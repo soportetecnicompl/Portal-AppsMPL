@@ -27,6 +27,14 @@ describe('transicionesValidas', () => {
   it('pagado_cerrado solo lo reabre un admin (a en_proceso)', () => {
     expect(transicionesValidas('pagado_cerrado', true)).toEqual(['en_proceso'])
   })
+
+  it('devuelve una copia, no la referencia interna (no se puede mutar el estado del módulo)', () => {
+    const a = transicionesValidas('nuevo', false)
+    a.push('pagado_cerrado')
+    const b = transicionesValidas('nuevo', false)
+    expect(b).not.toContain('pagado_cerrado')
+    expect(b.length).toBe(2)
+  })
 })
 
 describe('puedeTransicionar', () => {

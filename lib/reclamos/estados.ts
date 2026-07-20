@@ -22,7 +22,7 @@ const TRANSICIONES: Record<EstadoReclamo, EstadoReclamo[]> = {
 
 export function transicionesValidas(actual: EstadoReclamo, esAdmin: boolean): EstadoReclamo[] {
   if (actual === 'pagado_cerrado') return esAdmin ? ['en_proceso'] : []
-  return TRANSICIONES[actual]
+  return [...TRANSICIONES[actual]]
 }
 
 export function puedeTransicionar(actual: EstadoReclamo, siguiente: EstadoReclamo, esAdmin: boolean): boolean {
