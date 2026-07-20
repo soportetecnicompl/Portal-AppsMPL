@@ -1,0 +1,531 @@
+﻿Object;ApiName;DataType;Label
+Case;AccountId;Buscar(Cliente);Nombre del cliente
+Poliza__c;Agente__c;Buscar(Agente);Agente
+Case;agf__ADM_Work__c;Buscar(Work);Work
+Case;Ajustador__c;Área de texto(255);Ajustador
+Poliza_Detalle__c;Anio_Fabricacion__c;Lista de selección;Año de Fabricación
+Case;Antiguedad_Dias__c;Fórmula (Número);Antigüedad Días Laborales
+Poliza__c;Antiguedad_Orden__c;Fórmula (Número);Antigüedad Orden
+Poliza__c;Antiguedad_Poliza__c;Fórmula (Texto);Antigüedad Póliza
+Case;Area_Gestion__c;Lista de selección;Área de Gestión
+Case;AssetId;Buscar(Activo);Activo
+Case;Asunto__c;Texto(255);Asunto1
+Case;Atencion_a__c;Texto(255);Atención a
+Poliza_Detalle__c;Banco__c;Lista de selección;Banco
+Case;Beneficiario__c;Buscar(Beneficiario);Beneficiario
+Poliza_Detalle__c;Beneficiario_Preferente__c;Texto(50);Beneficiario Preferente
+Poliza__c;Beneficiario_Preferente_Vigentes__c;Resumen (COUNT Beneficiario Preferente);Beneficiario Preferente Vigentes
+Case;BusinessHoursId;Buscar(Horario de oficina);Horario de oficina
+Poliza__c;Cambio_Etapa_OT__c;Fecha;Cambio Etapa OT
+Poliza_Detalle__c;Cantidad__c;Número(18, 0);Cantidad
+Case;CaseNumber;Numeración automática;Número del reclamo
+Case;Caso_Cerrado__c;Casilla;Caso Cerrado
+Poliza_Detalle__c;Categoria__c;Lista de selección;Categoria
+Poliza_Detalle__c;Certificado__c;Texto(15)  (Id. externo);Certificado
+Case;Certificado__c;Texto(15);Certificado
+Dependiente__c;Certificado__c;Texto(15);Certificado
+Case;Certificado_Poliza__c;Fórmula (Texto);Certificado Póliza
+Poliza__c;Cia_Aseguradora__c;Buscar(Corredor de Reaseguro);Partner
+Poliza__c;Cirrus_Collection_Id__c;Texto(255);Cirrus Collection Id
+Case;Cirrus_Collection_Id__c;Texto(255);Cirrus Collection Id
+Poliza__c;Cirrus_Files_Folder_Group__c;Fórmula (Texto);Cirrus Files Folder Group
+Poliza__c;Cirrus_Files_Folder_Name__c;Fórmula (Texto);Cirrus Files Folder Name
+Case;Cirrus_Files_Folder_Name__c;Fórmula (Texto);Cirrus Files Folder Name
+Poliza__c;Cirrus_Files_Nest_Under__c;Fórmula (Texto);Cirrus Files Nest Under
+Case;Cirrus_Files_Nest_Under__c;Fórmula (Texto);Cirrus Files Nest Under
+Case;cirrusadv__Created_by_Cirrus_Insight__c;Casilla;Created by Cirrus Insight
+Poliza_Detalle__c;Clase__c;Lista de selección;Clase
+Poliza_Detalle__c;Cliente__c;Buscar(Cliente);Nombre Titular
+Poliza__c;Cliente__c;Buscar(Cliente);Contratante
+Poliza__c;Cliente_Principal__c;Fórmula (Texto);Cliente Principal
+Case;Cliente_Principal__c;Fórmula (Texto);Cliente Principal
+Case;ClosedDate;Fecha/hora;Fecha/Hora de cierre
+Case;Coaseguro__c;Divisa(16, 2);Coaseguro
+Case;Cobertura__c;Buscar(Coberturas);Cobertura
+Poliza_Detalle__c;Codigo__c;Texto(30)  (Id. externo);Codigo
+Poliza__c;Collection_Id__c;Texto(255);Collection Id
+Poliza_Detalle__c;Color__c;Lista de selección;Color
+Poliza__c;Comision_Agente__c;Fórmula (Divisa);Comisión Agente
+Case;Comments;Área de texto(4000);Comentarios internos
+Case;CommunityId;Buscar(Zona);Zona
+Case;Compania_Aseguradora__c;Fórmula (Texto);Compañía Aseguradora
+Poliza__c;Compania_Seguro_Texto__c;Fórmula (Texto);Compania Seguro Texto
+Poliza__c;Compania_Seguros__c;Buscar(Compañía);Compañía de Seguro
+Poliza_Detalle__c;Concepto__c;Fórmula (Texto);Concepto
+Poliza__c;Concepto__c;Área de texto largo(1000);Concepto
+Poliza__c;Concepto_Formula__c;Fórmula (Texto);Concepto_Formula
+Case;Concepto_Siniestro__c;Área de texto largo(32768);Concepto del Siniestro
+Poliza__c;Condiciones_de_Pago__c;Lista de selección;Condiciones de Pago
+Poliza_Detalle__c;Conductor_Habitual__c;Texto(50);Conductor Habitual
+Case;ContactEmail;Correo electrónico;Correo electrónico del contacto
+Case;ContactFax;Teléfono;Fax de contacto
+Case;ContactId;Buscar(Contacto);Nombre del contacto
+Case;ContactMobile;Teléfono;Teléfono móvil del contacto
+Poliza__c;Contacto__c;Buscar(Contacto);Contacto
+Poliza__c;Contacto_Text__c;Fórmula (Texto);Contacto Text
+Case;ContactPhone;Teléfono;Teléfono del contacto
+Case;Convenio__c;Divisa(16, 2);Convenio
+Case;Correo_Electronico_Opcional_1__c;Correo electrónico;Correo Electronico Opcional 1
+Case;Correo_Electronico_Opcional_2__c;Correo electrónico;Correo Electronico Opcional 2
+Case;Correo_Electronico_para_Reclamos__c;Correo electrónico;Correo Electronico para Reclamos
+Poliza__c;Count_Incisos__c;Resumen (COUNT Póliza Detalle);Count Incisos
+Poliza_Detalle__c;CreatedById;Buscar(Usuario);Creado por
+Poliza__c;CreatedById;Buscar(Usuario);Creado por
+Case;CreatedById;Buscar(Usuario);Creado por
+Dependiente__c;CreatedById;Buscar(Usuario);Creado por
+Poliza_Detalle__c;CreatedDate;Fecha/hora;Fecha de creación
+Poliza__c;CreatedDate;Fecha/hora;Fecha de creación
+Case;CreatedDate;Fecha/hora;Fecha/Hora de apertura
+Dependiente__c;CreatedDate;Fecha/hora;Fecha de creación
+Case;CreatorFullPhotoUrl;Texto(255);URL de fotografía de perfil del creador
+Case;CreatorName;Texto(121);Nombre del creador
+Case;CreatorSmallPhotoUrl;Texto(255);URL de fotografía en miniatura del creador
+Poliza_Detalle__c;Cuenta_Bancaria__c;Texto(25);Cuenta Bancaria
+Poliza_Detalle__c;CurrencyIsoCode;Lista de selección;Divisa
+Poliza__c;CurrencyIsoCode;Lista de selección;Divisa
+Case;CurrencyIsoCode;Lista de selección;Divisa del reclamo
+Dependiente__c;CurrencyIsoCode;Lista de selección;Divisa
+Poliza_Detalle__c;Deducible__c;Área de texto(255);Deducible
+Case;Deducible__c;Divisa(16, 2);Deducible
+Poliza_Detalle__c;Deducible_P_endiente__c;Fórmula (Número);Deducible Pendiente
+Dependiente__c;Deducible_P_endiente__c;Fórmula (Número);Deducible Pendiente
+Poliza_Detalle__c;Deducible_P_liza__c;Fórmula (Número);Deducible Póliza
+Dependiente__c;Deducible_P_liza__c;Fórmula (Número);Deducible Póliza
+Poliza_Detalle__c;Deducible_Pendiente__c;Número(16, 2);Deducible Pendiente
+Poliza_Detalle__c;Deducible_Poliza__c;Número(16, 2);Deducible Poliza
+Case;Dependiente__c;Buscar(Dependiente);Dependiente
+Poliza__c;Dependientes_Vigentes__c;Resumen (SUM Póliza Detalle);Dependientes Vigentes
+Poliza_Detalle__c;Descripcion__c;Área de texto largo(5000);Descripción
+Case;Descripcion_Afectado__c;Área de texto largo(32768);Descripción de lo Afectado
+Case;Descripcion2__c;Área de texto largo(100000);Descripción
+Case;Description;Área de texto largo(32000);Descripción
+Poliza_Detalle__c;Destino__c;Texto(150);Destino
+Case;Diagnostico__c;Texto(255);Diagnóstico
+Case;Diagnostico2__c;Buscar(Diagnostico);Diagnostico
+Poliza__c;Dias_CIerre__c;Fórmula (Número);Días CIerre
+Case;Dias_desde_creacion__c;Fórmula (Número);Días desde la creación
+Poliza__c;Dias_Emision_Opp__c;Fórmula (Número);Dias Emision Opp
+Poliza_Detalle__c;Direccion__c;Área de texto largo(1000);Ubicación del Riesgo
+Poliza__c;Direccion__c;Buscar(Dirección);Dirección
+Case;Direccion_Cliente__c;Fórmula (Texto);Dirección Cliente
+Poliza__c;Direccion_Compania__c;Fórmula (Texto);Dirección Compañía
+Poliza__c;Direccion_Completa__c;Fórmula (Texto);Dirección Completa
+Poliza_Detalle__c;Documento_Alta__c;Texto(30);Documento de Alta
+Dependiente__c;Documento_Alta__c;Texto(30);Documento Alta
+Poliza_Detalle__c;Documento_Baja__c;Texto(30);Documento de Baja
+Dependiente__c;Documento_Baja__c;Texto(30);Documento Baja
+Poliza_Detalle__c;Edad__c;Fórmula (Texto);Edad
+Case;Edad__c;Fórmula (Texto);Edad
+Dependiente__c;Edad__c;Fórmula (Texto);Edad
+Poliza__c;Ejecutivo_Compania__c;Buscar(Contacto);Ejecutivo de Compañía
+Poliza__c;Ejecutivo_Correduria__c;Buscar(Usuario);Ejecutivo Correduria
+Poliza_Detalle__c;Eliminar__c;Casilla;Eliminar
+Dependiente__c;Eliminar__c;Casilla;Eliminar
+Poliza_Detalle__c;Email__c;Correo electrónico;Email
+Dependiente__c;Email__c;Correo electrónico;Email
+Case;Email_Gestion__c;Correo electrónico;Email Gestion
+Poliza_Detalle__c;Embalaje__c;Lista de selección;Embalaje
+Poliza_Detalle__c;Empaque__c;Lista de selección;Empaque
+Poliza_Detalle__c;Equipo_Especial__c;Texto(30);Equipo Especial
+Poliza_Detalle__c;Equipo_Montaje__c;Área de texto enriquecido(32768);Equipo de Montaje
+Case;Estado_Compania__c;Texto(100);Estado Compañia
+Case;EstadoBusqueda__c;Fórmula (Texto);Estado
+Poliza_Detalle__c;Estatus__c;Lista de selección;Estatus
+Poliza__c;Estatus__c;Lista de selección;Estatus
+Dependiente__c;Estatus__c;Lista de selección;Estatus
+Case;Estatus_Inciso__c;Fórmula (Texto);Estatus Inciso
+Case;Estatus_Precertificaci_n__c;Lista de selección;Estatus Precertificación
+Case;Estimacion__c;Divisa(16, 2);Estimación
+Poliza__c;Etapa__c;Lista de selección;Etapa
+Poliza__c;Exenta_de_ISV__c;Casilla;Exenta de ISV
+Poliza_Detalle__c;Extra_Prima__c;Divisa(16, 2);Extra-Prima
+Dependiente__c;Extra_Prima__c;Divisa(16, 2);Extra-Prima
+Poliza__c;Facultativa__c;Fórmula (Casilla);Facultativa
+Dependiente__c;Familiar__c;Buscar(Familiar);Dependiente
+Poliza_Detalle__c;Fecha__c;Fecha;Fecha
+Poliza_Detalle__c;Fecha_Alta__c;Fecha;Fecha de Alta
+Dependiente__c;Fecha_Alta__c;Fecha;Fecha de Alta
+Poliza__c;Fecha_Antiguedad__c;Fecha;Fecha de Antigüedad
+Case;Fecha_Aviso_Compania__c;Fecha/hora;Fecha Aviso Compañia
+Poliza_Detalle__c;Fecha_Baja__c;Fecha;Fecha de Baja
+Dependiente__c;Fecha_Baja__c;Fecha;Fecha de Baja
+Poliza__c;Fecha_Cancelacion__c;Fecha;Fecha Cancelación
+Poliza__c;Fecha_Cierre__c;Fecha;Fecha Cierre
+Poliza__c;Fecha_Creacion_Opp__c;Fórmula (Fecha);Fecha Creacion Opp
+Case;Fecha_de_Fallecimiento__c;Fecha;Fecha de Fallecimiento
+Case;Fecha_de_la_Precertificaci_n__c;Fecha;Fecha de la Precertificación
+Case;Fecha_del_procedimiento__c;Fecha;Fecha del procedimiento.
+Case;Fecha_Elaboracion__c;Fecha;Fecha Elaboración
+Poliza__c;Fecha_Emision__c;Fecha;Fecha Emisión
+Case;Fecha_Envio__c;Fecha;Fecha Envío
+Case;Fecha_Escalado__c;Fecha/hora;Fecha Escalado
+Case;Fecha_Incompleto__c;Fecha/hora;Fecha Incompleto
+Poliza_Detalle__c;Fecha_Ingreso__c;Fecha;Fecha de Ingreso
+Dependiente__c;Fecha_Ingreso__c;Fecha;Fecha de Ingreso
+Poliza_Detalle__c;Fecha_Nacimiento__c;Fecha;Fecha Nacimiento
+Dependiente__c;Fecha_Nacimiento__c;Fecha;Fecha de Nacimiento
+Poliza_Detalle__c;Fecha_Nacimiento_F__c;Fórmula (Fecha);Fecha_Nacimiento.
+Case;Fecha_Pago__c;Fecha;Fecha de Pago
+Case;Fecha_Proceso__c;Fecha/hora;Fecha En Proceso
+Case;Fecha_Promesa_Terminacion__c;Fecha;Fecha Promesa Terminación
+Case;Fecha_Recepcion__c;Fecha;Fecha Recibido Compañía  
+Case;Fecha_Reclamacion__c;Fecha;Fecha Reclamación
+Case;Fecha_Siniestro__c;Fecha;Fecha del Siniestro
+Case;Firma__c;Buscar(Usuario);Firma Documentación
+Case;FMensajeria_Cliente__c;Fecha;F. Mensajeria Cliente
+Case;FMensajeria_Compania__c;Fecha;F. Mensajeria Compañia
+Case;Forma_Pago__c;Lista de selección;Forma de Pago
+Poliza_Detalle__c;Forma_Pago_Reclamos__c;Lista de selección;Forma Pago Reclamos
+Poliza_Detalle__c;Formas_Contratacion__c;Lista de selección;Formas de Contratación
+Poliza__c;Frecuencia_Pago__c;Lista de selección;Frecuencia de Pago
+Poliza_Detalle__c;Fuerza_Motor__c;Texto(30);Fuerza de Motor
+Poliza_Detalle__c;Fuerza_Motriz__c;Texto(30);Fuerza Motriz
+Case;Gasto_No_Cubierto__c;Divisa(16, 2);Gasto No Cubierto
+Poliza__c;Gastos_Emision__c;Divisa(16, 2);Gastos Emisión
+Poliza__c;Gastos_Emision_Oportunidad__c;Fórmula (Divisa);Gastos de Emisión
+Poliza_Detalle__c;Genero__c;Lista de selección;Genero
+Case;Genero__c;Fórmula (Texto);Genero
+Dependiente__c;Genero__c;Lista de selección;Género
+Case;Gestion_Asignada_A__c;Buscar(Usuario Portal);Propietario Asignado
+Case;Gestion_Creada_Por__c;Correo electrónico;Gestion Creada Por
+Poliza_Detalle__c;Giro__c;Área de texto largo(5000);Giro
+Poliza__c;Grupo__c;Fórmula (Texto);Grupo
+Poliza_Detalle__c;Id;Buscar();Número de registro
+Poliza__c;Id;Buscar();Número de registro
+Case;Id;Buscar();Id. del reclamo
+Dependiente__c;Id;Buscar();Número de registro
+Case;Id_Contratante_Poliza_Texto__c;Fórmula (Texto);Id Contratante Poliza Texto
+Dependiente__c;Id_Ficohsa__c;Texto(50);Id Ficohsa
+Poliza_Detalle__c;id_ficticio__c;Texto(50);id ficticio
+Dependiente__c;id_ficticio__c;Texto(50);id ficticio
+Case;Id_Reclamo_Compania__c;Texto(100);Id Reclamo Compañia
+Poliza_Detalle__c;Id_Renovacion__c;Texto(30);Id Renovacion
+Poliza_Detalle__c;Identidad__c;Fórmula (Texto);Identidad Formula
+Poliza_Detalle__c;Identidad_texto__c;Texto(100);Identidad
+Case;IGD__Collection_Id__c;Texto(255);Collection Id
+Poliza_Detalle__c;Importe__c;Divisa(16, 2);Importe
+Case;Importe__c;Divisa(16, 2);Importe del Pago
+Case;Importe_Pago__c;Fórmula (Divisa);Importe
+Poliza__c;Impuesto__c;Fórmula (Divisa);Impuesto
+Poliza_Detalle__c;Inciso__c;Número(6, 0);Inciso
+Case;Inciso__c;Texto(5);Inciso
+Poliza_Detalle__c;Inspeccion__c;Casilla;Inspección
+Case;Integrado__c;Fórmula (Casilla);Integrado?
+Case;IsClosed;Casilla;Cerrado
+Case;IsClosedOnCreate;Casilla;Cerrado tras su creación
+Poliza_Detalle__c;IsDeleted;Casilla;Eliminado
+Poliza__c;IsDeleted;Casilla;Eliminado
+Case;IsDeleted;Casilla;Eliminado
+Dependiente__c;IsDeleted;Casilla;Eliminado
+Case;IsEscalated;Casilla;Distribuido
+Poliza__c;ISV_Oportunidad__c;Fórmula (Divisa);Impuesto.
+Case;IsVRBypassed__c;Fórmula (Casilla);IsVRBypassed
+Case;Language;Lista de selección;Idioma
+Poliza_Detalle__c;LastActivityDate;Fecha;Última fecha de actividad
+Poliza__c;LastActivityDate;Fecha;Última fecha de actividad
+Dependiente__c;LastActivityDate;Fecha;Última fecha de actividad
+Poliza_Detalle__c;LastModifiedById;Buscar(Usuario);Última modificación por
+Poliza__c;LastModifiedById;Buscar(Usuario);Última modificación por
+Case;LastModifiedById;Buscar(Usuario);Última modificación por
+Dependiente__c;LastModifiedById;Buscar(Usuario);Última modificación por
+Poliza_Detalle__c;LastModifiedDate;Fecha/hora;Fecha de la última modificación
+Poliza__c;LastModifiedDate;Fecha/hora;Fecha de la última modificación
+Case;LastModifiedDate;Fecha/hora;Fecha de la última modificación
+Dependiente__c;LastModifiedDate;Fecha/hora;Fecha de la última modificación
+Poliza_Detalle__c;LastReferencedDate;Fecha/hora;Última fecha de referencia
+Poliza__c;LastReferencedDate;Fecha/hora;Última fecha de referencia
+Case;LastReferencedDate;Fecha/hora;Última fecha de referencia
+Dependiente__c;LastReferencedDate;Fecha/hora;Última fecha de referencia
+Poliza_Detalle__c;LastViewedDate;Fecha/hora;Fecha de última visualización
+Poliza__c;LastViewedDate;Fecha/hora;Fecha de última visualización
+Case;LastViewedDate;Fecha/hora;Fecha de última visualización
+Dependiente__c;LastViewedDate;Fecha/hora;Fecha de última visualización
+Poliza_Detalle__c;Limite_Navegacion__c;Texto(30);Límite de Navegación
+Poliza_Detalle__c;LimiteMaximoEmbarque__c;Divisa(16, 2);Limite Máximo por Embarque
+Poliza__c;Linea_Negocio__c;Lista de selección;Linea de Negocio
+Case;Link_Hoja_Liquidaci_n__c;Área de texto(255);Link Hoja Liquidación
+Case;Listado_Diagnostico__c;Lista de selección;Listado de Diagnósticos
+Poliza_Detalle__c;Marca__c;Lista de selección;Marca
+Poliza_Detalle__c;Marca_Avion__c;Lista de selección;Marca
+Poliza_Detalle__c;Marca_Motor__c;Texto(30);Marca del Motor
+Case;MasterRecordId;Buscar(Reclamo);Reclamo
+Poliza_Detalle__c;Material_Casco__c;Texto(30);Material de Casco
+Poliza_Detalle__c;Matricula__c;Texto(20);Matrícula
+Poliza_Detalle__c;Mercancia__c;Texto(30);Mercancía
+Poliza_Detalle__c;Modelo__c;Texto(30);Modelo
+Poliza_Detalle__c;Modelo_Anio__c;Lista de selección;Año
+Poliza__c;Motivo_Cancelacion__c;Área de texto largo(32768);Motivo Cancelación
+Poliza_Detalle__c;Motivo_Extra_Prima__c;Texto(50);Motivo de Extra-Prima
+Dependiente__c;Motivo_ExtraPrima__c;Texto(50);Motivo de Extra-Prima
+Poliza_Detalle__c;Motor__c;Texto(30);Motor
+Poliza_Detalle__c;Muros__c;Lista de selección;Muros
+Poliza_Detalle__c;Name;Numeración automática;Numero de  Detalle
+Poliza__c;Name;Texto(80);Número de Poliza
+Dependiente__c;Name;Numeración automática;Inciso
+Poliza_Detalle__c;No_Asientos__c;Número(18, 0);No. de Asientos
+Poliza_Detalle__c;No_Celular__c;Texto(16);No. Celular
+Dependiente__c;No_Celular__c;Texto(12);No. Celular
+Case;No_Cheque__c;Texto(50);No. de Cheque
+Poliza_Detalle__c;No_Factura__c;Texto(100);No. Factura
+Poliza__c;No_Facturacion_Mensual__c;Casilla;Facturación Anual
+Poliza_Detalle__c;No_Identidad__c;Texto(30);No. Identidad
+Dependiente__c;No_Identidad__c;Texto(15);No. Identidad
+Poliza_Detalle__c;No_Ocupantes__c;Número(18, 0);No. Ocupantes
+Case;No_Poliza__c;Texto(50);No. Póliza
+Poliza__c;No_Poliza_Compania__c;Texto(50);No Poliza Compañia
+Case;No_Procede__c;Divisa(16, 2);No Procede
+Dependiente__c;Nombre__c;Texto(50);Nombre
+Case;Nombre_Asegurado__c;Buscar(Póliza Detalle);Inciso
+Case;Nombre_Asegurado_Prom__c;Texto(255);Nombre del Asegurado
+Case;Nombre_Completo_Asegurado__c;Fórmula (Texto);Nombre Asegurado
+Poliza__c;Nombre_Completo_Cliente__c;Fórmula (Texto);Nombre Completo Cliente
+Case;Nombre_de_la_compa_a_de_seguros__c;Buscar(Compañía);Nombre de la compañía de seguros.
+Case;Nombre_del_proveedor__c;Texto(255);Nombre del proveedor.
+Case;Nombre_Dependiente__c;Fórmula (Texto);Nombre Dependiente
+Case;Nombre_Diagnostico__c;Fórmula (Texto);Nombre Diagnostico
+Poliza_Detalle__c;Nombre_Embarcacion__c;Texto(30);Nombre de Embarcación
+Dependiente__c;Nombre_Familiar__c;Fórmula (Texto);Nombre Familiar
+Poliza_Detalle__c;Nombre_Pilotos__c;Área de texto enriquecido(32768);Nombre de Pilotos
+Poliza_Detalle__c;Nombre_Proyecto__c;Texto(255);Nombre Proyecto
+Poliza_Detalle__c;Nombre_Titular__c;Texto(50);Nombre Asegurado
+Poliza_Detalle__c;Nombre_Titular_F__c;Fórmula (Texto);Nombre Titular F
+Case;Notificacion_Reclamo_Enviada__c;Casilla;Notificacion Reclamo Enviada
+Dependiente__c;Nro_Pariente__c;Texto(50);Nro_Pariente
+Case;Numero__c;Fórmula (Texto);Numero
+Case;Numero_Gestion__c;Fórmula (Texto);Numero Gestion
+Poliza__c;Numero_Solicitud__c;Numeración automática  (Id. externo);Número Solicitud
+Poliza__c;Observaciones__c;Área de texto enriquecido(32768);Observaciones
+Case;Observaciones_Cerrar_Caso__c;Área de texto largo(2550);Observaciones Cerrar Caso
+Poliza_Detalle__c;Ocupacion__c;Lista de selección;Ocupación
+Poliza__c;Oportunidad__c;Buscar(Oportunidad);Oportunidad
+Poliza__c;Oportunidad_creada__c;Casilla;Oportunidad creada
+Poliza__c;Oportunidad_Formula__c;Fórmula (Texto);Oportunidad.
+Poliza_Detalle__c;Origen__c;Texto(150);Origen
+Case;Origin;Lista de selección;Origen del reclamo
+Poliza__c;Otros_Cargos__c;Divisa(16, 2);Otros Cargos
+Poliza_Detalle__c;Otros_Cargos_Afiliacion_1__c;Divisa(16, 2);Otros Cargos (Afiliacion 1)
+Poliza__c;Otros_Cargos_Afiliacion_1__c;Resumen (SUM Póliza Detalle);Otros Cargos (Afiliacion 1)
+Poliza_Detalle__c;Otros_Cargos_Afiliacion_2__c;Divisa(16, 2);Otros Cargos (Afiliacion 2)
+Poliza__c;Otros_Cargos_Afiliacion_2__c;Resumen (SUM Póliza Detalle);Otros Cargos (Afiliacion 2)
+Poliza__c;OwnerId;Buscar(Usuario,Grupo);Propietario
+Case;OwnerId;Buscar(Usuario,Grupo);Propietario del reclamo
+Case;Pagado__c;Fórmula (Divisa);Pagado
+Case;Pagado_Prom__c;Divisa(16, 2);Pagado
+Dependiente__c;Parentesco__c;Lista de selección;Parentesco
+Case;ParentId;Buscar(Reclamo);Reclamo principal
+Case;Participacion__c;Divisa(16, 2);Participación
+Poliza_Detalle__c;Pisos__c;Número(10, 0);Pisos
+Poliza_Detalle__c;Placa__c;Texto(30);Placa
+Poliza__c;Plan_de_Pago__c;Lista de selección;Plan de Pago
+Case;Poliza__c;Buscar(Poliza);Póliza
+Poliza__c;Poliza_Anterior__c;Texto(30);Póliza Anterior
+Dependiente__c;Poliza_Detalle__c;Principal-detalle(Póliza Detalle);Póliza Detalle
+Case;Poliza_Formula__c;Fórmula (Texto);Poliza
+Poliza_Detalle__c;Poliza_Principal__c;Principal-detalle(Poliza);Póliza Principal
+Poliza__c;Poliza_Principal__c;Buscar(Poliza);Poliza Principal
+Poliza_Detalle__c;Porcentaje__c;Porcentaje(16, 2);Porcentaje
+Dependiente__c;Porcentaje__c;Porcentaje(16, 2);Porcentaje
+Poliza__c;Porcentaje_Comision__c;Porcentaje(2, 2);Porcentaje Comisión(NO)
+Poliza__c;Porcentaje_Comision_Agente__c;Porcentaje(4, 2);Porcentaje Comisión Agente
+Poliza__c;Porcentaje_Comision_Poliza__c;Fórmula (Porcentaje);Porcentaje Comisión Póliza
+Case;Porcentaje_Recuperacion__c;Fórmula (Porcentaje);Porcentaje Recuperación
+Poliza_Detalle__c;Prima__c;Divisa(16, 2);Prima
+Poliza__c;Prima__c;Número(16, 2);Prima
+Dependiente__c;Prima__c;Divisa(16, 2);Prima
+Poliza_Detalle__c;Prima_AP__c;Divisa(16, 2);Prima AP
+Poliza_Detalle__c;Prima_Exenta__c;Divisa(16, 2);Prima Exenta
+Poliza__c;Prima_Exenta__c;Resumen (SUM Póliza Detalle);Prima Exenta
+Poliza_Detalle__c;Prima_GM_AP_y_Vida__c;Fórmula (Divisa);Prima GM AP y Vida
+Poliza__c;Prima_Neta_Oportunidad__c;Fórmula (Divisa);Opr Prima Neta
+Case;Prima_Pendiente__c;Divisa(16, 2);Prima Pendiente
+Poliza__c;Prima_resumen__c;Resumen (SUM Póliza Detalle);Prima Neta
+Poliza__c;Prima_Total__c;Fórmula (Divisa);Prima Total
+Poliza__c;Prima_Total_Oportunidad__c;Fórmula (Divisa);Opr Prima Total
+Poliza_Detalle__c;Prima_Vida__c;Divisa(16, 2);Prima Vida
+Case;Primer_Sintoma__c;Fecha;Fecha del Gasto
+Case;Priority;Lista de selección;Prioridad
+Case;Proceso_Reclamos__c;Fórmula (Número);Total Días Reclamación
+Poliza_Detalle__c;Producto__c;Fórmula (Texto);Producto
+Poliza__c;Producto__c;Buscar(Producto);Producto
+Poliza__c;Propietario_Asignado__c;Buscar(Usuario Portal);Propietario Asignado
+Poliza__c;Propietario_Renovacion_ID__c;Fórmula (Texto);Propietario Renovacion ID
+Poliza_Detalle__c;Proyecto__c;Texto(50);Proyecto
+Poliza_Detalle__c;Puertas__c;Número(18, 0);Puertas
+Poliza_Detalle__c;Puerto_Base__c;Texto(30);Puerto Base
+Poliza_Detalle__c;Puesto__c;Texto(30);Puesto
+Dependiente__c;Puesto__c;Texto(50);Puesto
+Poliza__c;Ramo__c;Buscar(Ramo);Ramo
+Poliza__c;Ramo_DDL__c;Lista de selección;Ramo.
+Poliza_Detalle__c;Ramo_Poliza__c;Fórmula (Texto);Ramo Poliza
+Case;Ramo_Poliza__c;Fórmula (Texto);Ramo
+Dependiente__c;Ramo_Poliza__c;Fórmula (Texto);Ramo Poliza
+Poliza__c;Ramo_Texto__c;Fórmula (Texto);Ramo Texto
+Poliza__c;Rango_Antiguedad__c;Fórmula (Texto);Rango Antigüedad
+Case;Rango_Antiguedad__c;Fórmula (Texto);Rango Antigüedad
+Case;Reason;Lista de selección;Motivo del reclamo
+Case;Reclamado__c;Resumen (SUM Detalle Reclamo);Reclamado
+Case;Reclamado2__c;Divisa(16, 2);Reclamado Daños
+Poliza_Detalle__c;RecordTypeId;Tipo de registro;Tipo de registro
+Case;RecordTypeId;Tipo de registro;Tipo de registro del reclamo
+Dependiente__c;RecordTypeId;Tipo de registro;Tipo de registro
+Poliza_Detalle__c;Recuento_Dependientes__c;Resumen (COUNT Dependiente);Recuento Dependientes
+Dependiente__c;Referencia__c;Texto(255);Referencia / Grupo
+Poliza__c;Referidor_Formula__c;Fórmula (Texto);Referidor
+Poliza__c;Renovacion__c;Fórmula (Número);Renovación
+Case;Reporte__c;Fecha;Reporte
+Case;Requisitos__c;Lista de selección (selección múltiple);Requisitos
+Poliza__c;Responsable_Cobros__c;Lista de selección;Responsable de Cobros
+Poliza_Detalle__c;RollUp_Prima__c;Resumen (SUM Bienes Asegurados);RollUp Prima
+Poliza_Detalle__c;RollUp_Suma_Asegurada__c;Resumen (SUM Bienes Asegurados);RollUp Suma Asegurada
+Poliza_Detalle__c;SA_Vida__c;Divisa(16, 2);SA Vida
+Poliza_Detalle__c;Salario__c;Divisa(16, 2);Salario
+Dependiente__c;Salario__c;Divisa(16, 2);Salario
+Poliza__c;Salario_Total__c;Resumen (SUM Póliza Detalle);Salario Total
+Poliza_Detalle__c;Serie__c;Texto(40);Serie
+Poliza_Detalle__c;Serie_Motor__c;Texto(30);Serie del Motor
+Case;sf4twitter__Author_External_Id__c;Texto(255);Id. externo de autor
+Case;sf4twitter__Twitter_Username__c;Texto(255);Nombre de usuario de autor
+Case;sf4twitter__twitterId__c;Texto(40)  (Id. externo);Id. externo de conversación
+Case;SourceId;Buscar(Publicación social,Mensaje de correo electrónico);Origen de caso
+Case;Status;Lista de selección;Estado
+Poliza__c;Sub_Ramo__c;Lista de selección;Sub-Ramo
+Case;Subject;Texto(255);Asunto
+Poliza_Detalle__c;Suma_Asegurada__c;Divisa(16, 2);Suma Asegurada
+Poliza__c;Suma_Asegurada__c;Número(16, 2);Suma Asegurada.
+Case;Suma_Asegurada__c;Fórmula (Divisa);Suma Asegurada
+Dependiente__c;Suma_Asegurada__c;Divisa(16, 2);Suma Asegurada
+Poliza__c;Suma_Asegurada_Oportunidad__c;Fórmula (Divisa);Suma Asegurada,
+Poliza__c;Suma_Asegurada_Resumen__c;Resumen (SUM Póliza Detalle);Suma Asegurada_
+Poliza_Detalle__c;SumaEquipoEspecial__c;Divisa(16, 2);Suma de Equipo Especial
+Case;SuppliedCompany;Texto(80);Compañía Web
+Case;SuppliedEmail;Correo electrónico;Correo electrónico Web
+Case;SuppliedName;Texto(80);Nombre Web
+Case;SuppliedPhone;Texto(40);Teléfono Web
+Poliza_Detalle__c;SystemModstamp;Fecha/hora;Modstamp del sistema
+Poliza__c;SystemModstamp;Fecha/hora;Modstamp del sistema
+Case;SystemModstamp;Fecha/hora;Modstamp del sistema
+Dependiente__c;SystemModstamp;Fecha/hora;Modstamp del sistema
+Poliza__c;Tasa_Cambio__c;Número(2, 6);Tasa de Cambio
+Poliza__c;Tasa_Oportunidad__c;Fórmula (Porcentaje);Tasa
+Case;Tiempo_Abierto_m__c;Número(18, 0);Tiempo Abierto (m)
+Case;Tiempo_Incompleto_m__c;Número(18, 0);Tiempo Incompleto (m)
+Case;Tiempo_Proceso_m__c;Número(18, 0);Tiempo Proceso (m)
+Poliza_Detalle__c;Tipo__c;Lista de selección;Tipo
+Case;Tipo_Asegurado__c;Fórmula (Texto);Tipo de Asegurado
+Poliza_Detalle__c;Tipo_Avion__c;Lista de selección;Tipo de Avión
+Poliza_Detalle__c;Tipo_de_Cuenta__c;Lista de selección;Tipo de Cuenta
+Case;Tipo_de_procedimiento__c;Texto(255);Tipo de procedimiento.
+Dependiente__c;Tipo_Dependiente__c;Lista de selección;Tipo de Dependiente
+Case;Tipo_Gestion__c;Lista de selección;Tipo de Gestión
+Poliza_Detalle__c;Tipo_Inmueble__c;Lista de selección;Tipo de Inmueble
+Poliza__c;Tipo_Oportunidad__c;Fórmula (Texto);Tipo Oportunidad
+Poliza__c;Tipo_Plan__c;Lista de selección;Tipo de Plan
+Case;Tipo_Reclamo__c;Lista de selección;Tipo de Reclamo
+Poliza_Detalle__c;Tipo_Transporte__c;Lista de selección;Tipo de Transporte
+Poliza_Detalle__c;TipoUso__c;Lista de selección;Tipo de Uso
+Case;Titular__c;Texto(255);Titular
+Poliza__c;Titulares_Vigentes__c;Resumen (COUNT Póliza Detalle);Titulares Vigentes
+Poliza_Detalle__c;Tonelaje__c;Texto(30);Tonelaje
+Case;Total_Reclamado__c;Fórmula (Divisa);Total Reclamado
+Poliza_Detalle__c;Transmision__c;Lista de selección;Transmisión
+Poliza_Detalle__c;Transporte__c;Lista de selección;Tipo Transporte
+Case;Tratamiento__c;Texto(255);Tratamiento
+Case;Type;Lista de selección;Tipo
+Poliza__c;Ultimo_inciso__c;Resumen (MAX Póliza Detalle);Ultimo inciso
+Case;Url_Case__c;Fórmula (Texto);Url Case
+Poliza_Detalle__c;UserRecordAccessId;Buscar(Acceso al registro de usuario);Nivel de acceso de objeto
+Poliza__c;UserRecordAccessId;Buscar(Acceso al registro de usuario);Nivel de acceso de objeto
+Case;UserRecordAccessId;Buscar(Acceso al registro de usuario);Nivel de acceso de objeto
+Dependiente__c;UserRecordAccessId;Buscar(Acceso al registro de usuario);Nivel de acceso de objeto
+Poliza_Detalle__c;Uso__c;Lista de selección;Uso
+Case;ValidationBypassDateTime__c;Fecha/hora;ValidationBypassDateTime
+Poliza__c;Valor_Comision__c;Fórmula (Divisa);Valor Comisión
+Case;Valor_Reclamado__c;Divisa(16, 2);Valor Reclamado
+Poliza__c;Vendedor__c;Buscar(Vendedor);Vendedor
+Poliza_Detalle__c;Venta_Anual__c;Divisa(16, 2);Valor Factura
+Poliza__c;Vigencia_Desde__c;Fecha;Vigencia Desde
+Poliza_Detalle__c;Vigencia_desde_Poliza__c;Fórmula (Fecha);Vigencia desde (Póliza)
+Poliza__c;Vigencia_Hasta__c;Fecha;Vigencia Hasta
+Poliza_Detalle__c;Vigencia_hasta_Poliza__c;Fórmula (Fecha);Vigencia hasta (Póliza)
+Poliza_Detalle__c;Vigencia_P_oiza__c;Fórmula (Texto);Vigencia (Póliza)
+Poliza_Detalle__c;Xfiles_Folder_Path__c;Fórmula (Texto);Xfiles Folder Path
+Poliza__c;Xfiles_Folder_Path__c;Fórmula (Texto);Xfiles Folder Path
+Case;Xfiles_Folder_Path__c;Fórmula (Texto);Xfiles Folder Path
+Poliza__c;Zona__c;Lista de selección;Zona
+Case;Zona__c;Fórmula (Texto);Zona
+Dependiente__c;Id;Buscar();Número de registro
+Dependiente__c;IsDeleted;Casilla;Eliminado
+Dependiente__c;Name;Numeración automática;Inciso
+Dependiente__c;CurrencyIsoCode;Lista de selección;Divisa
+Dependiente__c;RecordTypeId;Tipo de registro;Tipo de registro
+Dependiente__c;CreatedDate;Fecha/hora;Fecha de creación
+Dependiente__c;CreatedById;Buscar(Usuario);Creado por
+Dependiente__c;LastModifiedDate;Fecha/hora;Fecha de la última modificación
+Dependiente__c;LastModifiedById;Buscar(Usuario);Última modificación por
+Dependiente__c;SystemModstamp;Fecha/hora;Modstamp del sistema
+Dependiente__c;LastActivityDate;Fecha;Última fecha de actividad
+Dependiente__c;LastViewedDate;Fecha/hora;Fecha de última visualización
+Dependiente__c;LastReferencedDate;Fecha/hora;Última fecha de referencia
+Dependiente__c;UserRecordAccessId;Buscar(Acceso al registro de usuario);Nivel de acceso de objeto
+Dependiente__c;Poliza_Detalle__c;Principal-detalle(Póliza Detalle);Póliza Detalle
+Dependiente__c;Certificado__c;Texto(15);Certificado
+Dependiente__c;Documento_Alta__c;Texto(30);Documento Alta
+Dependiente__c;Documento_Baja__c;Texto(30);Documento Baja
+Dependiente__c;Edad__c;Fórmula (Texto);Edad
+Dependiente__c;Estatus__c;Lista de selección;Estatus
+Dependiente__c;Extra_Prima__c;Divisa(16, 2);Extra-Prima
+Dependiente__c;Familiar__c;Buscar(Familiar);Dependiente
+Dependiente__c;Fecha_Alta__c;Fecha;Fecha de Alta
+Dependiente__c;Fecha_Baja__c;Fecha;Fecha de Baja
+Dependiente__c;Fecha_Ingreso__c;Fecha;Fecha de Ingreso
+Dependiente__c;Fecha_Nacimiento__c;Fecha;Fecha de Nacimiento
+Dependiente__c;Genero__c;Lista de selección;Género
+Dependiente__c;Motivo_ExtraPrima__c;Texto(50);Motivo de Extra-Prima
+Dependiente__c;No_Identidad__c;Texto(15);No. Identidad
+Dependiente__c;Nombre__c;Texto(50);Nombre
+Dependiente__c;Parentesco__c;Lista de selección;Parentesco
+Dependiente__c;Porcentaje__c;Porcentaje(16, 2);Porcentaje
+Dependiente__c;Prima__c;Divisa(16, 2);Prima
+Dependiente__c;Puesto__c;Texto(50);Puesto
+Dependiente__c;Referencia__c;Texto(255);Referencia / Grupo
+Dependiente__c;Salario__c;Divisa(16, 2);Salario
+Dependiente__c;Suma_Asegurada__c;Divisa(16, 2);Suma Asegurada
+Dependiente__c;Tipo_Dependiente__c;Lista de selección;Tipo de Dependiente
+Dependiente__c;id_ficticio__c;Texto(50);id ficticio
+Dependiente__c;Ramo_Poliza__c;Fórmula (Texto);Ramo Poliza
+Dependiente__c;Nombre_Familiar__c;Fórmula (Texto);Nombre Familiar
+Dependiente__c;Eliminar__c;Casilla;Eliminar
+Dependiente__c;Email__c;Correo electrónico;Email
+Dependiente__c;No_Celular__c;Texto(12);No. Celular
+Dependiente__c;Id_Ficohsa__c;Texto(50);Id Ficohsa
+Dependiente__c;Nro_Pariente__c;Texto(50);Nro_Pariente
+Dependiente__c;Deducible_P_endiente__c;Fórmula (Número);Deducible Pendiente
+Dependiente__c;Deducible_P_liza__c;Fórmula (Número);Deducible Póliza
+Beneficiario__c;Id;Buscar();Número de registro
+Beneficiario__c;IsDeleted;Casilla;Eliminado
+Beneficiario__c;Name;Texto(80);Nombre de Beneficiario
+Beneficiario__c;CurrencyIsoCode;Lista de selección;Divisa
+Beneficiario__c;RecordTypeId;Tipo de registro;Tipo de registro
+Beneficiario__c;CreatedDate;Fecha/hora;Fecha de creación
+Beneficiario__c;CreatedById;Buscar(Usuario);Creado por
+Beneficiario__c;LastModifiedDate;Fecha/hora;Fecha de la última modificación
+Beneficiario__c;LastModifiedById;Buscar(Usuario);Última modificación por
+Beneficiario__c;SystemModstamp;Fecha/hora;Modstamp del sistema
+Beneficiario__c;LastViewedDate;Fecha/hora;Fecha de última visualización
+Beneficiario__c;LastReferencedDate;Fecha/hora;Última fecha de referencia
+Beneficiario__c;UserRecordAccessId;Buscar(Acceso al registro de usuario);Nivel de acceso de objeto
+Beneficiario__c;Poliza_Detalle__c;Principal-detalle(Póliza Detalle);Póliza Detalle
+Beneficiario__c;Parentesco__c;Lista de selección;Parentesco
+Beneficiario__c;Porcentaje__c;Porcentaje(16, 2);Porcentaje
+Beneficiario__c;Suma_Asegurada__c;Divisa(16, 2);Suma Asegurada
+Beneficiario__c;Tipo_Beneficiario__c;Lista de selección;Tipo de Beneficiario
+Beneficiario__c;Estatus__c;Lista de selección;Estatus
+Beneficiario__c;id_ficticio__c;Texto(50);id ficticio
+Beneficiario__c;Referencia__c;Texto(255);Referencia
+Beneficiario__c;Fecha_Alta__c;Fecha;Fecha Alta
+Beneficiario__c;Documento_Alta__c;Texto(255);Documento Alta
+Beneficiario__c;Fecha_Baja__c;Fecha;Fecha Baja
+Beneficiario__c;Documento_Baja__c;Texto(255);Documento Baja
+Beneficiario__c;Conector__c;Texto(255);Nombre Titular
+Beneficiario__c;Eliminar__c;Casilla;Eliminar
+Beneficiario__c;Poliza__c;Fórmula (Texto);Poliza

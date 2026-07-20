@@ -1,0 +1,463 @@
+{
+  "name": "MPL-Flujo-Reclamo-Gastos-Medicos",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "reclamo-gastos-medicos",
+        "responseMode": "lastNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -624,
+        -96
+      ],
+      "id": "03b689e8-c147-43eb-a294-8aa630529d4d",
+      "name": "Webhook",
+      "webhookId": "9d0ad1d2-e39f-4187-af2d-9451f2da2906"
+    },
+    {
+      "parameters": {
+        "resource": "customObject",
+        "operation": "get",
+        "customObject": "Poliza_Detalle__c",
+        "recordId": "={{ $('Webhook').item.json.body.iddetalle }}"
+      },
+      "id": "c4a8acb0-92ec-4bed-bb02-a6054a6efd5b",
+      "name": "Buscar Poliza Detalle1",
+      "type": "n8n-nodes-base.salesforce",
+      "typeVersion": 1,
+      "position": [
+        -400,
+        -96
+      ],
+      "credentials": {
+        "salesforceOAuth2Api": {
+          "id": "QczLsmFBeID6m2Qz",
+          "name": "Salesforce account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "customObject",
+        "operation": "get",
+        "customObject": "Poliza__c",
+        "recordId": "={{ $json.Poliza_Principal__c }}"
+      },
+      "id": "5db074d9-7084-49bf-9e70-3afa497e599a",
+      "name": "Obtener Datos de Poliza",
+      "type": "n8n-nodes-base.salesforce",
+      "typeVersion": 1,
+      "position": [
+        -176,
+        -96
+      ],
+      "credentials": {
+        "salesforceOAuth2Api": {
+          "id": "QczLsmFBeID6m2Qz",
+          "name": "Salesforce account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "case",
+        "type": "Claim",
+        "additionalFields": {
+          "customFieldsUi": {
+            "customFieldsValues": [
+              {
+                "fieldId": "Poliza__c",
+                "value": "={{ $json.Id }}"
+              },
+              {
+                "fieldId": "AccountId",
+                "value": "={{ $json.Cliente__c }}"
+              },
+              {
+                "fieldId": "Diagnostico__c",
+                "value": "={{ $('Webhook').item.json.body.Diagnostico }}"
+              },
+              {
+                "fieldId": "Nombre_Asegurado__c",
+                "value": "={{ $('Buscar Poliza Detalle1').item.json.Id }}"
+              },
+              {
+                "fieldId": "Tipo_Reclamo__c",
+                "value": "Reclamacion"
+              },
+              {
+                "fieldId": "Valor_Reclamado__c",
+                "value": "={{ $('Webhook').item.json.body.total }}"
+              },
+              {
+                "fieldId": "Fecha_Reclamacion__c",
+                "value": "={{ new Date().toISOString().split('T')[0] }}"
+              },
+              {
+                "fieldId": "Dependiente__c",
+                "value": "={{ $('Webhook').item.json.body.dependienteid || undefined }}"
+              }
+            ]
+          },
+          "recordTypeId": "012o0000000424bAAA"
+        }
+      },
+      "id": "da3e8c54-4a06-451c-af5d-0df8cfa49ee4",
+      "name": "Crear Reclamo Final",
+      "type": "n8n-nodes-base.salesforce",
+      "typeVersion": 1,
+      "position": [
+        48,
+        -96
+      ],
+      "credentials": {
+        "salesforceOAuth2Api": {
+          "id": "QczLsmFBeID6m2Qz",
+          "name": "Salesforce account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "case",
+        "operation": "get",
+        "caseId": "={{ $json.id }}"
+      },
+      "type": "n8n-nodes-base.salesforce",
+      "typeVersion": 1,
+      "position": [
+        272,
+        -96
+      ],
+      "id": "0630f2c1-696f-4a5e-b3ad-c351a5101e62",
+      "name": "Datos del Reclamo",
+      "credentials": {
+        "salesforceOAuth2Api": {
+          "id": "QczLsmFBeID6m2Qz",
+          "name": "Salesforce account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const webhookData = $('Webhook').first();\nconst binaryData = webhookData.binary || {};\nreturn {\n  json: $input.item.json,\n  binary: Object.keys(binaryData).length > 0 ? binaryData : undefined\n};"
+      },
+      "id": "b07eda44-3a4b-41a0-9958-6023c6db8d91",
+      "name": "Restaurar Archivos Adjuntos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        496,
+        -96
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0A964U46AZ",
+          "mode": "list",
+          "cachedResultName": "pruebasautomatizaciones"
+        },
+        "text": "=🚨 *ALERTA DE RECLAMO MÉDICO * \n\n🏥\n*NÚMERO: `{{ $json.CaseNumber }}`\n*PACIENTE: `{{ $json.Subject }}`\n*DIAGNÓSTICO: `{{ $json.Diagnostico__c }}`\n\n🏥 \n*Aseguradora:* `{{ $json.Compania_Aseguradora__c }}`\n💰 *Valor:* `{{ $json.Valor_Reclamado__c }}`\n📊 *Estatus Inciso:* `{{ $json.Estatus_Inciso__c }}`\n\n*Vínculos:*\n🏢 `{{ $('Obtener Datos de Poliza').item.json.Nombre_Completo_Cliente__c }}`\n📝 Póliza: `{{ $json.Poliza_Formula__c }}`\n⚡ *Acceso: https://mpl.lightning.force.com/lightning/r/Case/{{ $json.Id }}/view",
+        "otherOptions": {
+          "botProfile": {
+            "imageValues": {
+              "profilePhotoType": "emoji",
+              "icon_emoji": "🧾"
+            }
+          },
+          "mrkdwn": false
+        }
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.4,
+      "position": [
+        720,
+        -192
+      ],
+      "id": "948b71e5-17bb-4a3b-9c40-46d23675badb",
+      "name": "Send a message",
+      "webhookId": "4c72c6b7-6b5c-4212-9871-00c24314ea79",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "onxzvU2hI4xlrnEb",
+          "name": "Slack API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "karen.rodriguez@mpl.hn",
+        "subject": " 🚨 RECLAMO MÉDICO CREADO DESDE PORTAL  🚨",
+        "message": "=<!DOCTYPE html>\n<html lang=\"es\">\n<head>\n    <meta charset=\"UTF-8\">\n    <style>\n        body {\n            font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;\n            background-color: #f0f4f7;\n            margin: 0;\n            padding: 20px;\n        }\n        .container {\n            max-width: 600px;\n            margin: 0 auto;\n            background-color: #ffffff;\n            border-radius: 8px;\n            overflow: hidden;\n            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);\n            border: 1px solid #d1d9e0;\n        }\n        .header {\n            background-color: #1a3a5a;\n            color: #ffffff;\n            padding: 20px;\n            text-align: center;\n        }\n        .header h1 {\n            margin: 0;\n            font-size: 18px;\n            text-transform: uppercase;\n            letter-spacing: 1px;\n        }\n        .content {\n            padding: 25px;\n        }\n        .section-title {\n            color: #5a67d8;\n            font-size: 12px;\n            font-weight: bold;\n            text-transform: uppercase;\n            margin-bottom: 10px;\n            border-bottom: 1px solid #e2e8f0;\n            padding-bottom: 5px;\n        }\n        .data-table {\n            width: 100%;\n            border-collapse: collapse;\n            margin-bottom: 20px;\n        }\n        .data-table td {\n            padding: 10px 5px;\n            border-bottom: 1px solid #f7fafc;\n            vertical-align: top;\n        }\n        .label {\n            color: #718096;\n            font-size: 13px;\n            font-weight: 600;\n            width: 35%;\n        }\n        .value {\n            color: #2d3748;\n            font-size: 14px;\n            font-weight: 400;\n        }\n        .highlight {\n            color: #2b6cb0;\n            font-weight: bold;\n        }\n        .footer {\n            background-color: #f8fafc;\n            padding: 20px;\n            text-align: center;\n            border-top: 1px solid #e2e8f0;\n        }\n        .button {\n            display: inline-block;\n            background-color: #2b6cb0;\n            color: #ffffff !important;\n            padding: 12px 25px;\n            border-radius: 6px;\n            text-decoration: none;\n            font-weight: bold;\n            font-size: 14px;\n        }\n    </style>\n</head>\n<body>\n    <div class=\"container\">\n        <div class=\"header\">\n            <h1>🚨 ALERTA DE RECLAMO MÉDICO</h1>\n        </div>\n        \n        <div class=\"content\">\n            <div class=\"section-title\">🏥 Información Médica</div>\n            <table class=\"data-table\">\n                <tr>\n                    <td class=\"label\">NÚMERO:</td>\n                    <td class=\"value highlight\">{{ $json.CaseNumber }}</td>\n                </tr>\n                <tr>\n                    <td class=\"label\">PACIENTE:</td>\n                    <td class=\"value\">{{ $json.Subject }}</td>\n                </tr>\n                <tr>\n                    <td class=\"label\">DIAGNÓSTICO:</td>\n                    <td class=\"value\">{{ $json.Diagnostico__c }}</td>\n                </tr>\n            </table>\n\n            <div class=\"section-title\">💰 Detalles del Reclamo</div>\n            <table class=\"data-table\">\n                <tr>\n                    <td class=\"label\">ASEGURADORA:</td>\n                    <td class=\"value\">{{ $json.Compania_Aseguradora__c }}</td>\n                </tr>\n                <tr>\n                    <td class=\"label\">VALOR:</td>\n                    <td class=\"value\" style=\"color: #2f855a; font-weight: bold;\">{{ $json.Valor_Reclamado__c }}</td>\n                </tr>\n                <tr>\n                    <td class=\"label\">ESTATUS INCISO:</td>\n                    <td class=\"value\">{{ $json.Estatus_Inciso__c }}</td>\n                </tr>\n            </table>\n\n            <div class=\"section-title\">🏢 Vínculos y Póliza</div>\n            <table class=\"data-table\">\n                <tr>\n                    <td class=\"label\">CLIENTE:</td>\n                    <td class=\"value\">{{ $('Obtener Datos de Poliza').item.json.Nombre_Completo_Cliente__c }}</td>\n                </tr>\n                <tr>\n                    <td class=\"label\">PÓLIZA:</td>\n                    <td class=\"value\">{{ $json.Poliza_Formula__c }}</td>\n                </tr>\n            </table>\n        </div>\n\n        <div class=\"footer\">\n            <a href=\"https://mpl.lightning.force.com/lightning/r/Case/{{ $json.Id }}/view\" class=\"button\">⚡ ACCEDER A SALESFORCE</a>\n        </div>\n    </div>\n</body>\n</html>",
+        "options": {
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {
+                "binaryPropertyName": "data"
+              }
+            ]
+          },
+          "ccList": "soportetecnico@mpl.hn"
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        0
+      ],
+      "id": "7cbd64c1-b4f1-42d6-98dd-a75d3c6756e2",
+      "name": "Send a message1",
+      "webhookId": "46a90368-7c0a-4616-89cb-688fe4fd8961",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "AKBhItkGKq3uEoGN",
+          "name": "Gmail SoporteIT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": 15,
+        "unit": "seconds"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        192
+      ],
+      "id": "a1b2c3d4-e5f6-7890-abcd-wait00xfiles",
+      "name": "Esperar XFiles"
+    },
+    {
+      "parameters": {
+        "queryString": "=name = '{{ $('Datos del Reclamo').item.json.CaseNumber }}' and mimeType = 'application/vnd.google-apps.folder'",
+        "returnAll": false,
+        "limit": 1,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        944,
+        192
+      ],
+      "id": "b2c3d4e5-f6a7-8901-bcde-searchfolder",
+      "name": "Buscar Carpeta XFiles",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "CONFIGURAR_ID",
+          "name": "Google Drive API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = [];\nconst binaryData = $('Restaurar Archivos Adjuntos').first().binary;\nconst folderId = $input.item.json.id;\n\nif (binaryData) {\n  for (const key of Object.keys(binaryData)) {\n    items.push({\n      json: { folderId, fileName: binaryData[key].fileName || key },\n      binary: { data: binaryData[key] }\n    });\n  }\n}\n\nreturn items.length > 0 ? items : [{ json: { folderId, fileName: 'sin_adjuntos' } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1168,
+        192
+      ],
+      "id": "c3d4e5f6-a7b8-9012-cdef-preparchivos",
+      "name": "Preparar Archivos"
+    },
+    {
+      "parameters": {
+        "operation": "upload",
+        "name": "={{ $json.fileName }}",
+        "folderId": {
+          "__rl": true,
+          "value": "={{ $json.folderId }}",
+          "mode": "id"
+        },
+        "inputDataFieldName": "data",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1392,
+        192
+      ],
+      "id": "d4e5f6a7-b8c9-0123-defa-uploadgdrive",
+      "name": "Subir a Google Drive",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "CONFIGURAR_ID",
+          "name": "Google Drive API"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Buscar Poliza Detalle1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Poliza Detalle1": {
+      "main": [
+        [
+          {
+            "node": "Obtener Datos de Poliza",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Obtener Datos de Poliza": {
+      "main": [
+        [
+          {
+            "node": "Crear Reclamo Final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crear Reclamo Final": {
+      "main": [
+        [
+          {
+            "node": "Datos del Reclamo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Datos del Reclamo": {
+      "main": [
+        [
+          {
+            "node": "Restaurar Archivos Adjuntos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restaurar Archivos Adjuntos": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send a message1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Esperar XFiles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Esperar XFiles": {
+      "main": [
+        [
+          {
+            "node": "Buscar Carpeta XFiles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Carpeta XFiles": {
+      "main": [
+        [
+          {
+            "node": "Preparar Archivos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Archivos": {
+      "main": [
+        [
+          {
+            "node": "Subir a Google Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a message": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "f72adcea-cdd8-4ac7-b1f6-833adb82a3f2",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "0c9b096957d95825be21c8ee5e6700639ea4b8e0714a9a7f48ba49751ad7e673"
+  },
+  "id": "BIKJ1yQQYQpWnIbK9DYd1",
+  "tags": [
+    {
+      "updatedAt": "2026-01-09T05:22:25.037Z",
+      "createdAt": "2026-01-09T05:22:25.037Z",
+      "id": "Nl47ZdNEOsy0Eq4o",
+      "name": "Seguros"
+    },
+    {
+      "updatedAt": "2026-01-09T05:22:29.672Z",
+      "createdAt": "2026-01-09T05:22:29.672Z",
+      "id": "xQYfWyYYJvYMF1kJ",
+      "name": "Salesforce"
+    },
+    {
+      "updatedAt": "2026-01-09T05:22:32.953Z",
+      "createdAt": "2026-01-09T05:22:32.953Z",
+      "id": "jWnFFGkUF2p3HIZg",
+      "name": "Slack"
+    },
+    {
+      "updatedAt": "2026-01-12T20:51:36.501Z",
+      "createdAt": "2026-01-12T20:51:36.501Z",
+      "id": "M5NfmjmV20HPlY3g",
+      "name": "Adminstracion"
+    }
+  ]
+}

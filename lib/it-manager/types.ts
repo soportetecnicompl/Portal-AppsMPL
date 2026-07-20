@@ -1,0 +1,138 @@
+export type Sede = 'TGU' | 'SPS' | 'OS' | 'CHL' | ''
+export type TicketType     = 'soporte' | 'acceso' | 'equipo' | 'incidente'
+export type TicketStatus   = 'abierto' | 'en_progreso' | 'pendiente' | 'resuelto' | 'cancelado' | 'escalado'
+export type TicketPriority = 'baja' | 'media' | 'alta' | 'critica'
+export type EmployeeStatus = 'active' | 'inactive'
+export type AssetStatus = 'available' | 'assigned' | 'maintenance' | 'retired'
+export type AssetType = 'laptop' | 'desktop' | 'monitor' | 'phone' | 'accessory' | 'other'
+export type BillingCycle = 'monthly' | 'annual'
+export type ActivityType =
+  | 'onboarding'
+  | 'offboarding'
+  | 'asset_assign'
+  | 'asset_return'
+  | 'license_assign'
+  | 'license_revoke'
+
+export interface Employee {
+  id: string
+  first_name: string
+  last_name: string
+  email: string
+  sede: Sede
+  dept: string
+  status: EmployeeStatus
+  start_date: string | null
+  end_date: string | null
+  id_usuario: string
+  notes: string
+  created_at: string
+  updated_at: string
+}
+
+export interface Asset {
+  id: string
+  type: AssetType
+  brand: string
+  model: string
+  serie: string
+  purchase_date: string | null
+  purchase_price: number
+  status: AssetStatus
+  assigned_to_id: string | null
+  assigned_date: string | null
+  anydesk: string
+  it_tag: string
+  notes: string
+  created_at: string
+  updated_at: string
+  employee?: Pick<Employee, 'id' | 'first_name' | 'last_name' | 'email'>
+}
+
+export interface License {
+  id: string
+  name: string
+  provider: string
+  plan: string
+  company: string
+  cost_per_unit: number
+  billing_cycle: BillingCycle
+  total_units: number
+  renewal_date: string
+  payment_method: string
+  notes: string
+  created_at: string
+  updated_at: string
+  assigned_count?: number
+}
+
+export interface LicenseAssignment {
+  id: string
+  license_id: string
+  employee_id: string
+  assigned_date: string
+  created_at: string
+  license?: License
+  employee?: Pick<Employee, 'id' | 'first_name' | 'last_name' | 'email'>
+}
+
+export interface ActivityLog {
+  id: string
+  type: ActivityType
+  description: string
+  employee_id: string | null
+  asset_id: string | null
+  license_id: string | null
+  created_at: string
+  employee?: Pick<Employee, 'id' | 'first_name' | 'last_name'>
+}
+
+export interface Ticket {
+  id: string
+  number: number
+  title: string
+  description: string
+  type: TicketType
+  status: TicketStatus
+  priority: TicketPriority
+  employee_id: string | null
+  asset_id: string | null
+  license_id: string | null
+  assigned_to: string
+  created_by: string
+  notes: string
+  resolved_at: string | null
+  created_at: string
+  updated_at: string
+  employee?: Pick<Employee, 'id' | 'first_name' | 'last_name' | 'email' | 'sede' | 'dept'>
+  asset?: Pick<Asset, 'id' | 'brand' | 'model' | 'type'>
+  license?: Pick<License, 'id' | 'name' | 'plan'>
+}
+
+export interface TicketComment {
+  id: string
+  ticket_id: string
+  author: string
+  message: string
+  created_at: string
+}
+
+export interface DashboardStats {
+  activeEmployees: number
+  inactiveEmployees: number
+  availableAssets: number
+  assignedAssets: number
+  totalLicenses: number
+  monthlyLicenses: number
+  annualLicenseCost: number
+  upcomingRenewals: (License & { daysUntil: number })[]
+  recentActivity: ActivityLog[]
+}
+
+export function empName(e: Pick<Employee, 'first_name' | 'last_name'>) {
+  return `${e.first_name} ${e.last_name}`
+}
+
+export function licAnnualCost(l: Pick<License, 'cost_per_unit' | 'billing_cycle'>) {
+  return l.billing_cycle === 'monthly' ? l.cost_per_unit * 12 : l.cost_per_unit
+}

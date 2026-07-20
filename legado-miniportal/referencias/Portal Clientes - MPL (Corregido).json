@@ -1,0 +1,380 @@
+{
+  "name": "Portal Clientes - MPL (Corregido)",
+  "nodes": [
+    {
+      "parameters": {
+        "respondWith": "allIncomingItems",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        12816,
+        6768
+      ],
+      "id": "9803b239-a3c6-4153-98bc-d52d1d9235aa",
+      "name": "Respuesta Final"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"mensaje\": \"No se encontró ningún cliente registrado con esa identidad.\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        11968,
+        6944
+      ],
+      "id": "f1726fc2-e073-451e-9777-73695a6551fd",
+      "name": "Respuesta No Cliente"
+    },
+    {
+      "parameters": {
+        "jsCode": "const polizasDetalle = $node[\"SOQL Query Polizas SF\"].json.records || [];\nconst reclamos = $node[\"Consultar Reclamos\"].json.records || [];\nconst deps = $node[\"Consultar Dependientes\"].json.records || [];\n\nif (polizasDetalle.length === 0) {\n    return [{ json: { mensaje: \"El cliente no tiene pólizas vigentes.\" } }];\n}\n\nreturn polizasDetalle.map(p => {\n    const principal = p.Poliza_Principal__r || {};\n\n    return {\n        json: {\n            detalle_id: p.Id,\n            numero_poliza: p.Name || 'N/D',\n            nombre_titular: p.Nombre_Titular__c || principal.Nombre_Completo_Cliente__c || 'N/D',\n            certificado: p.Certificado__c || 'N/A',\n            identidad: p.Identidad_texto__c || '',\n            poliza_maestra: principal.Name || 'N/A',\n            ramo: principal.Ramo_Texto__c || 'N/D',\n            aseguradora: principal.Compania_Seguro_Texto__c || 'N/D',\n            cliente_principal: principal.Cliente__r?.Name || principal.Nombre_Completo_Cliente__c || 'N/D',\n            vencimiento: principal.Vigencia_Hasta__c || 'N/D',\n            estado: principal.Etapa__c || 'Vigente',\n            reclamos: reclamos.filter(r => r.Nombre_Asegurado__c === p.Id).map(r => ({\n                numero: r.CaseNumber,\n                estado: r.Status,\n                diagnostico: r.Diagnostico__c || '',\n                monto: r.Total_Reclamado__c || r.Valor_Reclamado__c || 0,\n                total_reclamado: r.Total_Reclamado__c || 0,\n                valor_reclamado: r.Valor_Reclamado__c || 0,\n                importe_pago: r.Importe_Pago__c || 0,\n                deducible: r.Deducible__c || 0,\n                coaseguro: r.Coaseguro__c || 0,\n                fecha: r.CreatedDate,\n                asegurado: r.Nombre_Asegurado__r?.Name || 'N/D',\n                nombre_paciente: r.Nombre_Completo_Asegurado__c || r.Nombre_Asegurado__r?.Name || 'N/D',\n                nombre_dependiente: r.Nombre_Dependiente__c || '',\n                tipo_asegurado: r.Tipo_Asegurado__c || ''\n            })),\n            dependientes: deps.filter(d => d.Poliza_Detalle__c === p.Id).map(d => ({\n                id: d.Id,\n                nombre: d.Nombre_Familiar__c || d.Nombre__c || 'Desconocido',\n                estatus: d.Estatus__c || 'N/A',\n                parentesco: d.Parentesco__c || 'N/A',\n                certificado: d.Certificado__c || ''\n            }))\n        }\n    };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        12592,
+        6768
+      ],
+      "id": "ff009c4a-a8a9-4b12-8fb0-0ef3b09dbb3d",
+      "name": "Mapeo Final"
+    },
+    {
+      "parameters": {
+        "mode": "chooseBranch"
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        12368,
+        6768
+      ],
+      "id": "5972d13a-6cbc-4b12-bb15-56d08042a1a6",
+      "name": "Semaforo Data"
+    },
+    {
+      "parameters": {
+        "url": "=https://mpl.my.salesforce.com/services/data/v59.0/query",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "salesforceOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "={{ \"SELECT Id, Nombre__c, Estatus__c, Parentesco__c, Certificado__c, Nombre_Familiar__c, Poliza_Detalle__c FROM Dependiente__c WHERE Poliza_Detalle__c IN (\" + ($node[\"SOQL Query Polizas SF\"].json.records && $node[\"SOQL Query Polizas SF\"].json.records.length > 0 ? $node[\"SOQL Query Polizas SF\"].json.records.map(r => \"'\" + r.Id + \"'\").join(\",\") : \"''\") + \")\" }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        12144,
+        6864
+      ],
+      "id": "323acb6e-fe0a-4ef6-851a-f0b23ac49ac4",
+      "name": "Consultar Dependientes",
+      "credentials": {
+        "salesforceOAuth2Api": {
+          "id": "QczLsmFBeID6m2Qz",
+          "name": "Salesforce account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "=https://mpl.my.salesforce.com/services/data/v59.0/query",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "salesforceOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "={{ \"SELECT Id, CaseNumber, Subject, Status, CreatedDate, Nombre_Asegurado__c, Nombre_Asegurado__r.Name, Nombre_Completo_Asegurado__c, Nombre_Dependiente__c, Tipo_Asegurado__c, Total_Reclamado__c, Diagnostico__c, Valor_Reclamado__c, Importe_Pago__c, Coaseguro__c, Deducible__c, Fecha_Reclamacion__c, Antiguedad_Dias__c, Poliza__c FROM Case WHERE Nombre_Asegurado__c IN (\" + ($node[\"SOQL Query Polizas SF\"].json.records && $node[\"SOQL Query Polizas SF\"].json.records.length > 0 ? $node[\"SOQL Query Polizas SF\"].json.records.map(r => \"'\" + r.Id + \"'\").join(\",\") : \"''\") + \") ORDER BY CaseNumber DESC\" }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        12144,
+        6672
+      ],
+      "id": "6dacdbad-7d7f-48dd-af1a-5e1e2e1e4bb0",
+      "name": "Consultar Reclamos",
+      "credentials": {
+        "salesforceOAuth2Api": {
+          "id": "QczLsmFBeID6m2Qz",
+          "name": "Salesforce account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "=https://mpl.my.salesforce.com/services/data/v59.0/query",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "salesforceOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "={{ $json.soql }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        11920,
+        6768
+      ],
+      "id": "5d5f7ec5-a0b8-4733-a21c-5378bf86942a",
+      "name": "SOQL Query Polizas SF",
+      "credentials": {
+        "salesforceOAuth2Api": {
+          "id": "QczLsmFBeID6m2Qz",
+          "name": "Salesforce account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "dataType": "string",
+        "value1": "={{ $json.error_tipo }}",
+        "rules": {
+          "rules": [
+            {
+              "value2": "NINGUNO"
+            },
+            {
+              "value2": "NO_CLIENTE",
+              "output": 1
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 1,
+      "position": [
+        11648,
+        6848
+      ],
+      "id": "ad12bfda-85a5-4fa3-8550-60397e42a8f8",
+      "name": "Router de Flujo"
+    },
+    {
+      "parameters": {
+        "jsCode": "const records = $node[\"Buscar Cliente Account\"].json.records || [];\n\nif (records.length === 0) {\n    return { json: { error_tipo: \"NO_CLIENTE\" } };\n}\n\nconst account = records[0];\nconst fields = \"SELECT Id, Name, Nombre_Titular__c, Certificado__c, Identidad_texto__c, Poliza_Principal__r.Name, Poliza_Principal__r.Nombre_Completo_Cliente__c, Poliza_Principal__r.Etapa__c, Poliza_Principal__r.Ramo_Texto__c, Poliza_Principal__r.Compania_Seguro_Texto__c, Poliza_Principal__r.Vigencia_Hasta__c, Poliza_Principal__r.Cliente__r.Name FROM Poliza_Detalle__c\";\n\nconst soql = fields + \" WHERE Poliza_Principal__r.Cliente__c = '\" + account.Id + \"' AND Poliza_Principal__r.Etapa__c = 'Vigente' AND Poliza_Principal__r.Ramo_Texto__c = 'Gastos Médicos Individual'\";\n\nreturn { \n    json: { \n        error_tipo: \"NINGUNO\", \n        soql: soql \n    } \n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        11472,
+        6864
+      ],
+      "id": "84157983-1273-4676-b5ad-5f1ccab7e4b4",
+      "name": "Procesar Lógica"
+    },
+    {
+      "parameters": {
+        "url": "=https://mpl.my.salesforce.com/services/data/v59.0/query",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "salesforceOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "={{ \"SELECT Id, Name FROM Account WHERE Identidad__c LIKE '%\" + ($node[\"Webhook Landing\"].json.body.identidad || \"\").toString().replace(/\\D/g, \"\") + \"%' OR Identidad__c = '\" + ($node[\"Webhook Landing\"].json.body.identidad || \"\").trim() + \"' LIMIT 1\" }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        11248,
+        6864
+      ],
+      "id": "ba740979-f093-4d40-97b2-daed2d083a8e",
+      "name": "Buscar Cliente Account",
+      "credentials": {
+        "salesforceOAuth2Api": {
+          "id": "QczLsmFBeID6m2Qz",
+          "name": "Salesforce account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "consultar-polizas",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        11024,
+        6864
+      ],
+      "id": "61881518-4722-4c96-ae00-b12504479da7",
+      "name": "Webhook Landing",
+      "webhookId": "50d6cb9f-e104-4811-aec9-714bb1f19071"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Mapeo Final": {
+      "main": [
+        [
+          {
+            "node": "Respuesta Final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Semaforo Data": {
+      "main": [
+        [
+          {
+            "node": "Mapeo Final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar Dependientes": {
+      "main": [
+        [
+          {
+            "node": "Semaforo Data",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Consultar Reclamos": {
+      "main": [
+        [
+          {
+            "node": "Semaforo Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SOQL Query Polizas SF": {
+      "main": [
+        [
+          {
+            "node": "Consultar Dependientes",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Consultar Reclamos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Router de Flujo": {
+      "main": [
+        [
+          {
+            "node": "SOQL Query Polizas SF",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respuesta No Cliente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Procesar Lógica": {
+      "main": [
+        [
+          {
+            "node": "Router de Flujo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Cliente Account": {
+      "main": [
+        [
+          {
+            "node": "Procesar Lógica",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook Landing": {
+      "main": [
+        [
+          {
+            "node": "Buscar Cliente Account",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true,
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "4b53780e-4cc9-40d0-8a62-25a536ffde79",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "0c9b096957d95825be21c8ee5e6700639ea4b8e0714a9a7f48ba49751ad7e673"
+  },
+  "id": "8rYnGI07hUpsROLNFdZsP",
+  "tags": []
+}

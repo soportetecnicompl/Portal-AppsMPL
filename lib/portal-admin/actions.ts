@@ -1,0 +1,120 @@
+'use server'
+import { revalidatePath } from 'next/cache'
+import { getSupabase } from '@/lib/supabase/server'
+import { countUsersWithRole } from './queries'
+
+const revalidate = () => revalidatePath('/portales', 'layout')
+
+// ── Usuarios ────────────────────────────────────────────────────
+
+export async function createPortalUser(email: string, full_name: string) {
+  if (!email.trim().endsWith('@mpl.hn')) return { error: 'El correo debe ser @mpl.hn' }
+  const sb = getSupabase()
+  const { error } = await sb.from('portal_users').insert({
+    email: email.toLowerCase().trim(),
+    full_name: full_name.trim(),
+  })
+  if (error) return { error: error.code === '23505' ? 'Este correo ya existe' : error.message }
+  revalidate()
+  return { success: true }
+}
+
+export async function updatePortalUser(id: string, data: Partial<{
+  full_name: string
+  is_super_admin: boolean
+  active: boolean
+}>) {
+  const sb = getSupabase()
+  const { error } = await sb
+    .from('portal_users')
+    .update({ ...data, updated_at: new Date().toISOString() })
+    .eq('id', id)
+  if (error) return { error: error.message }
+  revalidate()
+  return { success: true }
+}
+
+export async function deletePortalUser(id: string) {
+  const sb = getSupabase()
+  const { error } = await sb.from('portal_users').delete().eq('id', id)
+  if (error) return { error: error.message }
+  revalidate()
+  return { success: true }
+}
+
+export async function grantPortalAccess(user_id: string, portal_id: string, role: string) {
+  const sb = getSupabase()
+  const { error } = await sb
+    .from('user_portal_access')
+    .upsert({ user_id, portal_id, role }, { onConflict: 'user_id,portal_id' })
+  if (error) return { error: error.message }
+  revalidate()
+  return { success: true }
+}
+
+export async function revokePortalAccess(user_id: string, portal_id: string) {
+  const sb = getSupabase()
+  const { error } = await sb
+    .from('user_portal_access')
+    .delete()
+    .eq('user_id', user_id)
+    .eq('portal_id', portal_id)
+  if (error) return { error: error.message }
+  revalidate()
+  return { success: true }
+}
+
+// ── Roles ───────────────────────────────────────────────────────
+
+export async function createPortalRole(data: {
+  portal_id: string
+  key: string
+  label: string
+  description: string
+  color: string
+  can_create: boolean
+  can_edit: boolean
+  can_delete: boolean
+  can_ticket: boolean
+}) {
+  if (!data.key.match(/^[a-z0-9_-]+$/)) return { error: 'El identificador solo puede contener letras minúsculas, números, guiones y guión bajo' }
+  if (!data.label.trim()) return { error: 'El nombre del rol es requerido' }
+  const sb = getSupabase()
+  const { error } = await sb.from('portal_roles').insert({
+    ...data,
+    label: data.label.trim(),
+    description: data.description.trim(),
+  })
+  if (error) return { error: error.code === '23505' ? 'Ya existe un rol con ese identificador en este portal' : error.message }
+  revalidate()
+  return { success: true }
+}
+
+export async function updatePortalRole(id: string, data: Partial<{
+  label: string
+  description: string
+  color: string
+  can_create: boolean
+  can_edit: boolean
+  can_delete: boolean
+  can_ticket: boolean
+}>) {
+  const sb = getSupabase()
+  const patch: Record<string, unknown> = { ...data, updated_at: new Date().toISOString() }
+  if (data.label !== undefined) patch.label = data.label.trim()
+  if (data.description !== undefined) patch.description = data.description.trim()
+  const { error } = await sb.from('portal_roles').update(patch).eq('id', id)
+  if (error) return { error: error.message }
+  revalidate()
+  return { success: true }
+}
+
+export async function deletePortalRole(id: string, portalId: string, roleKey: string) {
+  const inUse = await countUsersWithRole(portalId, roleKey)
+  if (inUse > 0) return { error: `${inUse} usuario${inUse !== 1 ? 's tienen' : ' tiene'} este rol asignado. Cambia su rol antes de eliminar.` }
+  const sb = getSupabase()
+  const { error } = await sb.from('portal_roles').delete().eq('id', id)
+  if (error) return { error: error.message }
+  revalidate()
+  return { success: true }
+}

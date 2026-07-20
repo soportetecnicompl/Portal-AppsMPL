@@ -1,0 +1,82 @@
+import { getSupabase } from '@/lib/supabase/server'
+import type { PortalUser, UserPortalAccess, PortalRoleDB } from './types'
+
+export async function getPortalUsers(): Promise<PortalUser[]> {
+  const sb = getSupabase()
+  const { data: users } = await sb
+    .from('portal_users')
+    .select('*')
+    .order('full_name')
+
+  if (!users?.length) return []
+
+  const { data: access } = await sb
+    .from('user_portal_access')
+    .select('*')
+
+  const accessByUser = (access ?? []).reduce<Record<string, UserPortalAccess[]>>((map, a) => {
+    ;(map[a.user_id] ??= []).push(a)
+    return map
+  }, {})
+
+  return users.map(u => ({ ...u, access: accessByUser[u.id] ?? [] }))
+}
+
+export async function getPortalUserByEmail(email: string): Promise<(PortalUser & { access: UserPortalAccess[] }) | null> {
+  const sb = getSupabase()
+  const { data: user } = await sb
+    .from('portal_users')
+    .select('*')
+    .eq('email', email.toLowerCase())
+    .single()
+
+  if (!user) return null
+
+  const { data: access } = await sb
+    .from('user_portal_access')
+    .select('*')
+    .eq('user_id', user.id)
+
+  return { ...user, access: access ?? [] }
+}
+
+export async function getAllPortalRoles(): Promise<PortalRoleDB[]> {
+  const sb = getSupabase()
+  const { data } = await sb
+    .from('portal_roles')
+    .select('*')
+    .order('portal_id')
+    .order('created_at')
+  return data ?? []
+}
+
+export async function getPortalRolesByPortalId(portalId: string): Promise<PortalRoleDB[]> {
+  const sb = getSupabase()
+  const { data } = await sb
+    .from('portal_roles')
+    .select('*')
+    .eq('portal_id', portalId)
+    .order('created_at')
+  return data ?? []
+}
+
+export async function getPortalRoleByKey(portalId: string, key: string): Promise<PortalRoleDB | null> {
+  const sb = getSupabase()
+  const { data } = await sb
+    .from('portal_roles')
+    .select('*')
+    .eq('portal_id', portalId)
+    .eq('key', key)
+    .single()
+  return data ?? null
+}
+
+export async function countUsersWithRole(portalId: string, roleKey: string): Promise<number> {
+  const sb = getSupabase()
+  const { count } = await sb
+    .from('user_portal_access')
+    .select('*', { count: 'exact', head: true })
+    .eq('portal_id', portalId)
+    .eq('role', roleKey)
+  return count ?? 0
+}

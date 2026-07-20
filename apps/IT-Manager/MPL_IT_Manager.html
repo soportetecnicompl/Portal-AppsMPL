@@ -1,0 +1,1339 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MPL · IT Manager</title>
+<style>
+:root{--bg:#f0f4f8;--s1:#ffffff;--s2:#f7f9fc;--s3:#edf0f7;--bd:#dde3ed;--ac:#3b6cf7;--ac2:#7c3aed;--gr:#16a34a;--rd:#dc2626;--yw:#d97706;--tx:#1a2035;--mu:#6b7a99;--fnt:'Inter','Segoe UI',system-ui,sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--tx);font-family:var(--fnt);font-size:14px;display:flex;height:100vh;overflow:hidden}
+
+/* SIDEBAR */
+#sidebar{width:220px;min-width:220px;background:var(--s1);border-right:1px solid var(--bd);display:flex;flex-direction:column;overflow-y:auto}
+.sb-logo{padding:18px 16px;border-bottom:1px solid var(--bd);display:flex;align-items:center;gap:10px}
+.sb-logo-icon{width:32px;height:32px;background:var(--ac);border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;color:#fff;flex-shrink:0}
+.sb-logo-text{font-size:15px;font-weight:700;color:var(--tx)}
+.sb-logo-sub{font-size:11px;color:var(--mu)}
+.sb-section{padding:12px 16px 4px;font-size:10px;font-weight:700;color:var(--mu);text-transform:uppercase;letter-spacing:1px}
+.sb-item{display:flex;align-items:center;gap:9px;padding:8px 12px;border-radius:7px;margin:1px 8px;cursor:pointer;color:var(--mu);transition:.15s;font-size:13px;font-weight:500}
+.sb-item:hover{background:var(--s2);color:var(--tx)}
+.sb-item.active{background:rgba(59,108,247,.1);color:var(--ac);font-weight:600}
+.sb-item .ic{width:18px;text-align:center;flex-shrink:0}
+.sb-badge{margin-left:auto;background:var(--s3);border-radius:10px;padding:1px 7px;font-size:11px;color:var(--mu);font-weight:600}
+.sb-item.active .sb-badge{background:rgba(59,108,247,.15);color:var(--ac)}
+
+/* MAIN */
+#main{flex:1;display:flex;flex-direction:column;overflow:hidden}
+.topbar{height:56px;border-bottom:1px solid var(--bd);display:flex;align-items:center;padding:0 24px;gap:12px;background:var(--s1);flex-shrink:0}
+.topbar-title{font-size:17px;font-weight:700;color:var(--tx)}
+.topbar-actions{margin-left:auto;display:flex;gap:8px}
+.page{flex:1;overflow-y:auto;padding:20px 24px}
+
+/* BUTTONS */
+.btn{display:inline-flex;align-items:center;gap:6px;padding:7px 16px;border-radius:8px;border:none;cursor:pointer;font-size:13px;font-weight:600;transition:.15s;font-family:var(--fnt)}
+.btn-primary{background:var(--ac);color:#fff}.btn-primary:hover{background:#2856e8}
+.btn-success{background:var(--gr);color:#fff}.btn-success:hover{background:#15803d}
+.btn-danger{background:var(--rd);color:#fff}.btn-danger:hover{background:#b91c1c}
+.btn-ghost{background:#fff;color:var(--mu);border:1.5px solid var(--bd)}.btn-ghost:hover{color:var(--tx);border-color:var(--mu);background:var(--s2)}
+.btn-sm{padding:4px 10px;font-size:12px}
+.btn-icon{padding:6px;border-radius:6px;background:var(--s2);border:1px solid var(--bd);color:var(--mu);cursor:pointer;font-size:13px;transition:.15s}.btn-icon:hover{color:var(--tx);background:var(--s3)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+
+/* CARDS */
+.stat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:20px}
+.stat-card{background:var(--s1);border:1px solid var(--bd);border-radius:12px;padding:18px 20px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+.stat-card .lbl{font-size:11px;color:var(--mu);text-transform:uppercase;letter-spacing:.6px;margin-bottom:8px;font-weight:700}
+.stat-card .val{font-size:26px;font-weight:800}
+.stat-card .sub{font-size:11px;color:var(--mu);margin-top:4px}
+.c-blue .val{color:var(--ac)}.c-gr .val{color:var(--gr)}.c-yw .val{color:var(--yw)}.c-pu .val{color:var(--ac2)}
+
+/* TABLE */
+.tbl-wrap{border:1px solid var(--bd);border-radius:10px;overflow:hidden;background:var(--s1);box-shadow:0 1px 3px rgba(0,0,0,.05)}
+table{width:100%;border-collapse:collapse}
+thead{background:var(--s2)}
+th{padding:10px 14px;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--mu);font-weight:700;white-space:nowrap;cursor:pointer;border-bottom:1px solid var(--bd)}
+th:hover{color:var(--tx)}
+td{padding:10px 14px;border-top:1px solid var(--s3);vertical-align:middle}
+tr:hover td{background:rgba(59,108,247,.03)}
+.td-name{font-weight:600;color:var(--tx)}
+.td-em{font-size:12px;color:var(--mu)}
+
+/* BADGES */
+.badge{display:inline-flex;align-items:center;gap:3px;border-radius:5px;padding:2px 8px;font-size:11px;font-weight:700;white-space:nowrap}
+.b-gr{background:#dcfce7;color:#15803d}
+.b-rd{background:#fee2e2;color:#b91c1c}
+.b-yw{background:#fef3c7;color:#92400e}
+.b-bl{background:#dbeafe;color:#1d4ed8}
+.b-pu{background:#ede9fe;color:#6d28d9}
+.b-gy{background:#f1f5f9;color:#64748b}
+.b-cy{background:#cffafe;color:#0e7490}
+
+/* SERIAL */
+.serial{font-family:'Consolas',monospace;font-size:12px;background:var(--s2);border:1px solid var(--bd);border-radius:4px;padding:1px 6px;color:#2563eb}
+
+/* TOOLBAR */
+.toolbar{display:flex;gap:10px;margin-bottom:14px;align-items:center;flex-wrap:wrap}
+.search{background:var(--s1);border:1.5px solid var(--bd);border-radius:8px;padding:7px 12px;color:var(--tx);font-size:13px;width:240px;outline:none;font-family:var(--fnt);transition:.15s}
+.search:focus{border-color:var(--ac);box-shadow:0 0 0 3px rgba(59,108,247,.1)}
+.sel{background:var(--s1);border:1.5px solid var(--bd);border-radius:8px;padding:7px 10px;color:var(--tx);font-size:13px;outline:none;cursor:pointer;font-family:var(--fnt)}
+.sel:focus{border-color:var(--ac)}
+.ml-auto{margin-left:auto}
+.count-lbl{font-size:12px;color:var(--mu);font-weight:600}
+
+/* MODAL */
+#overlay{display:none;position:fixed;inset:0;background:rgba(15,23,42,.35);z-index:200;align-items:center;justify-content:center;backdrop-filter:blur(2px)}
+#overlay.show{display:flex}
+.modal{background:var(--s1);border:1px solid var(--bd);border-radius:16px;width:600px;max-width:95vw;max-height:90vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.15)}
+.modal.modal-lg{width:760px}
+.modal.modal-sm{width:440px}
+.modal-head{padding:20px 24px;border-bottom:1px solid var(--bd);display:flex;align-items:center;gap:10px}
+.modal-head h3{font-size:16px;font-weight:700;flex:1;color:var(--tx)}
+.modal-body{padding:20px 24px;overflow-y:auto;flex:1}
+.modal-foot{padding:14px 24px;border-top:1px solid var(--bd);display:flex;gap:8px;justify-content:flex-end;background:var(--s2);border-radius:0 0 16px 16px}
+
+/* FORM */
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.form-grid.g1{grid-template-columns:1fr}
+.form-grid.g3{grid-template-columns:1fr 1fr 1fr}
+.field{display:flex;flex-direction:column;gap:5px}
+.field label{font-size:11px;font-weight:700;color:var(--mu);text-transform:uppercase;letter-spacing:.5px}
+.field input,.field select,.field textarea{background:var(--s1);border:1.5px solid var(--bd);border-radius:8px;padding:8px 12px;color:var(--tx);font-size:13px;outline:none;font-family:var(--fnt);transition:.15s}
+.field input:focus,.field select:focus,.field textarea:focus{border-color:var(--ac);box-shadow:0 0 0 3px rgba(59,108,247,.1)}
+.field textarea{resize:vertical;min-height:60px}
+.field-full{grid-column:1/-1}
+.field-hint{font-size:11px;color:var(--mu);margin-top:2px}
+
+/* WIZARD */
+.wiz-steps{display:flex;gap:0;margin-bottom:24px;border:1px solid var(--bd);border-radius:10px;overflow:hidden}
+.wiz-step{flex:1;padding:10px 8px;text-align:center;font-size:12px;font-weight:500;color:var(--mu);background:var(--s2);border-right:1px solid var(--bd);transition:.15s}
+.wiz-step:last-child{border-right:none}
+.wiz-step.done{background:#dcfce7;color:#15803d;font-weight:600}
+.wiz-step.active{background:#dbeafe;color:#1d4ed8;font-weight:700}
+.wiz-step .wiz-num{display:inline-block;width:20px;height:20px;border-radius:50%;background:var(--s3);font-size:11px;line-height:20px;margin-bottom:3px}
+.wiz-step.done .wiz-num{background:#16a34a;color:#fff}
+.wiz-step.active .wiz-num{background:var(--ac);color:#fff}
+
+/* ASSET PICKER */
+.asset-picker{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;max-height:240px;overflow-y:auto}
+.asset-item{border:1.5px solid var(--bd);border-radius:8px;padding:10px 12px;cursor:pointer;transition:.15s;background:var(--s1)}
+.asset-item:hover{border-color:var(--ac);background:rgba(59,108,247,.04)}
+.asset-item.selected{border-color:var(--ac);background:rgba(59,108,247,.08)}
+.asset-item.unavailable{opacity:.4;cursor:not-allowed}
+.asset-name{font-weight:600;font-size:13px;color:var(--tx)}
+.asset-sub{font-size:11px;color:var(--mu);margin-top:2px}
+
+/* LICENSE PICKER */
+.lic-picker{display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto}
+.lic-item{border:1.5px solid var(--bd);border-radius:8px;padding:9px 12px;cursor:pointer;transition:.15s;background:var(--s1);display:flex;align-items:center;gap:10px}
+.lic-item:hover{border-color:var(--ac);background:rgba(59,108,247,.04)}
+.lic-item.selected{border-color:var(--ac);background:rgba(59,108,247,.08)}
+.lic-item.full{opacity:.45;cursor:not-allowed}
+.lic-chk{width:16px;height:16px;border-radius:4px;border:2px solid var(--bd);flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:10px}
+.lic-item.selected .lic-chk{background:var(--ac);border-color:var(--ac);color:#fff}
+.lic-info{flex:1}
+.lic-name{font-weight:600;font-size:13px;color:var(--tx)}
+.lic-sub{font-size:11px;color:var(--mu);margin-top:1px}
+.lic-cost{font-size:12px;font-weight:700;color:var(--ac)}
+
+/* COST VIEW */
+.cost-row{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--bd)}
+.cost-row:last-child{border-bottom:none}
+.cost-label{flex:1;color:var(--tx)}
+.cost-val{font-family:'Consolas',monospace;font-weight:700;color:var(--ac)}
+
+/* RENEWAL */
+.renew-card{background:var(--s1);border:1px solid var(--bd);border-radius:10px;padding:14px 16px;display:flex;align-items:center;gap:14px;margin-bottom:8px;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+.renew-days{width:52px;height:52px;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;flex-shrink:0;font-weight:700}
+.renew-days .dn{font-size:20px}
+.renew-days .dl{font-size:10px;text-transform:uppercase;font-weight:600}
+.renew-info{flex:1}
+.renew-name{font-weight:700;color:var(--tx)}
+.renew-sub{font-size:12px;color:var(--mu);margin-top:2px}
+.renew-cost{text-align:right}
+.renew-cost .amt{font-size:16px;font-weight:800;color:var(--ac)}
+.renew-cost .lbl{font-size:11px;color:var(--mu)}
+
+/* ACTIVITY */
+.act-item{display:flex;gap:12px;padding:8px 0;border-bottom:1px solid var(--s3)}
+.act-item:last-child{border-bottom:none}
+.act-icon{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0}
+.act-info{flex:1}
+.act-title{font-size:13px;color:var(--tx)}
+.act-sub{font-size:11px;color:var(--mu);margin-top:2px}
+
+/* EMPTY */
+.empty{text-align:center;padding:48px 20px;color:var(--mu)}
+.empty-ic{font-size:36px;margin-bottom:10px;opacity:.4}
+
+/* TOAST */
+#toasts{position:fixed;bottom:20px;right:20px;z-index:300;display:flex;flex-direction:column;gap:8px;pointer-events:none}
+.toast{background:var(--s1);border:1.5px solid var(--bd);border-radius:10px;padding:10px 16px;font-size:13px;display:flex;align-items:center;gap:8px;box-shadow:0 4px 16px rgba(0,0,0,.1);animation:fadeIn .2s ease;pointer-events:auto;font-weight:500;color:var(--tx)}
+.toast.t-ok{border-color:#16a34a;color:#15803d}.toast.t-err{border-color:var(--rd);color:#b91c1c}.toast.t-inf{border-color:var(--ac);color:#1d4ed8}
+@keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+/* MISC */
+.divider{height:1px;background:var(--bd);margin:16px 0}
+.section-hd{font-size:12px;font-weight:700;color:var(--mu);text-transform:uppercase;letter-spacing:.6px;margin-bottom:10px}
+.pills{display:flex;gap:6px;flex-wrap:wrap}
+.pill{padding:2px 8px;border-radius:20px;font-size:11px;border:1px solid var(--bd);background:var(--s2);color:var(--mu)}
+.summary-box{background:var(--s2);border:1px solid var(--bd);border-radius:10px;padding:16px}
+.user-profile{display:flex;align-items:center;gap:14px;padding:14px;background:var(--s2);border-radius:10px;border:1px solid var(--bd);margin-bottom:16px}
+.avatar{width:44px;height:44px;border-radius:10px;background:linear-gradient(135deg,var(--ac),var(--ac2));display:flex;align-items:center;justify-content:center;font-weight:800;font-size:16px;color:#fff;flex-shrink:0}
+.progress-bar{height:6px;background:var(--s3);border-radius:3px;overflow:hidden}
+.progress-fill{height:100%;border-radius:3px}
+
+@media(max-width:900px){
+  #sidebar{display:none}
+  .stat-grid{grid-template-columns:repeat(2,1fr)}
+}
+</style>
+</head>
+<body>
+
+<div id="sidebar">
+  <div class="sb-logo">
+    <div class="sb-logo-icon">MPL</div>
+    <div><div class="sb-logo-text">IT Manager</div><div class="sb-logo-sub">Grupo MPL</div></div>
+  </div>
+  <div class="sb-section">Principal</div>
+  <div class="sb-item active" onclick="nav('dashboard')" id="nav-dashboard"><span class="ic">🏠</span> Dashboard</div>
+  <div class="sb-item" onclick="nav('employees')" id="nav-employees"><span class="ic">👥</span> Usuarios <span class="sb-badge" id="cnt-emp">0</span></div>
+  <div class="sb-item" onclick="nav('assets')" id="nav-assets"><span class="ic">💻</span> Equipos <span class="sb-badge" id="cnt-ast">0</span></div>
+  <div class="sb-item" onclick="nav('licenses')" id="nav-licenses"><span class="ic">🔑</span> Licencias <span class="sb-badge" id="cnt-lic">0</span></div>
+  <div class="sb-section">Procesos</div>
+  <div class="sb-item" onclick="nav('onboarding')" id="nav-onboarding"><span class="ic">✅</span> Onboarding</div>
+  <div class="sb-item" onclick="nav('offboarding')" id="nav-offboarding"><span class="ic">🚪</span> Offboarding</div>
+  <div class="sb-section">Reportes</div>
+  <div class="sb-item" onclick="nav('costs')" id="nav-costs"><span class="ic">💰</span> Costo por Usuario</div>
+  <div class="sb-item" onclick="nav('renewals')" id="nav-renewals"><span class="ic">🔄</span> Renovaciones</div>
+</div>
+
+<div id="main">
+  <div class="topbar">
+    <div class="topbar-title" id="page-title">Dashboard</div>
+    <div class="topbar-actions" id="page-actions"></div>
+  </div>
+  <div class="page" id="page-content"></div>
+</div>
+
+<!-- MODAL -->
+<div id="overlay" onclick="if(event.target===this)closeModal()">
+  <div class="modal" id="modal-box">
+    <div class="modal-head"><h3 id="modal-title"></h3><button class="btn-icon" onclick="closeModal()">✕</button></div>
+    <div class="modal-body" id="modal-body"></div>
+    <div class="modal-foot" id="modal-foot"></div>
+  </div>
+</div>
+
+<div id="toasts"></div>
+
+<script>
+// =====================================================================
+// STORAGE
+// =====================================================================
+const DB = {
+  get: k => JSON.parse(localStorage.getItem('mpl_'+k)||'null'),
+  set: (k,v) => localStorage.setItem('mpl_'+k, JSON.stringify(v)),
+};
+function load(k){ return DB.get(k) || [] }
+function save(k,v){ DB.set(k,v); updateCounts() }
+function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,6) }
+
+// =====================================================================
+// SEED DATA
+// =====================================================================
+function seedIfEmpty(){
+  if(DB.get('seeded')) return;
+
+  const emps = [
+    {id:'e01',firstName:'Alejandra',lastName:'Cordoba',email:'alejandra.cordoba@mpl.hn',sede:'SPS',dept:'',status:'active',startDate:'',idUsuario:'SPS-0001',notes:''},
+    {id:'e02',firstName:'Alfredo',lastName:'Lara',email:'alfredo.lara@mpl.hn',sede:'TGU',dept:'',status:'active',startDate:'',idUsuario:'TGU-0001',notes:''},
+    {id:'e03',firstName:'Alicia',lastName:'Sierra',email:'alicia.sierra@mpl.hn',sede:'TGU',dept:'',status:'active',startDate:'',idUsuario:'TGU-0002',notes:''},
+    {id:'e04',firstName:'Cesar',lastName:'Alvarado',email:'cesar.alvarado@mpl.hn',sede:'TGU',dept:'',status:'active',startDate:'',idUsuario:'TGU-0003',notes:''},
+    {id:'e05',firstName:'Cristiam',lastName:'Quintana',email:'cristiam.quintana@mpl.hn',sede:'TGU',dept:'',status:'active',startDate:'',idUsuario:'TGU-0004',notes:''},
+    {id:'e06',firstName:'Cruz',lastName:'Medina',email:'cruz.medina@mpl.hn',sede:'SPS',dept:'',status:'active',startDate:'',idUsuario:'SPS-0002',notes:''},
+    {id:'e07',firstName:'Daniel',lastName:'Baquedano',email:'produccion.tga1@mpl.hn',sede:'TGU',dept:'Producción',status:'active',startDate:'',idUsuario:'TGU-0005',notes:''},
+    {id:'e08',firstName:'Eduardo',lastName:'Pedemonte Lara',email:'eduardo.pedemonte@mpl.hn',sede:'TGU',dept:'',status:'active',startDate:'',idUsuario:'TGU-0006',notes:''},
+    {id:'e09',firstName:'Elizabeth',lastName:'Gomez',email:'oficialsac1@mpl.hn',sede:'TGU',dept:'SAC',status:'active',startDate:'',idUsuario:'TGU-0007',notes:''},
+    {id:'e10',firstName:'Gerardo',lastName:'Sarmiento',email:'gerardo.sarmiento@mpl.hn',sede:'SPS',dept:'',status:'active',startDate:'',idUsuario:'SPS-0003',notes:''},
+    {id:'e11',firstName:'Giselle',lastName:'Vasquez',email:'auxiliardanos@mpl.hn',sede:'SPS',dept:'Daños',status:'active',startDate:'',idUsuario:'SPS-0004',notes:''},
+    {id:'e12',firstName:'Gloria',lastName:'Irias',email:'gloria.irias@mpl.hn',sede:'SPS',dept:'',status:'active',startDate:'',idUsuario:'SPS-0005',notes:''},
+    {id:'e13',firstName:'Greicy',lastName:'Almendares',email:'greicy.almendares@mpl.hn',sede:'OS',dept:'',status:'active',startDate:'',idUsuario:'OS-0001',notes:''},
+    {id:'e14',firstName:'Harold',lastName:'Sierra',email:'harold.sierra@mpl.hn',sede:'TGU',dept:'',status:'active',startDate:'',idUsuario:'TGU-0008',notes:''},
+    {id:'e15',firstName:'Himelda',lastName:'Lopez',email:'himelda.lopez@mpl.hn',sede:'TGU',dept:'',status:'active',startDate:'',idUsuario:'TGU-0009',notes:''},
+    {id:'e16',firstName:'Ingrid',lastName:'Turcios',email:'cobros@mpl.hn',sede:'TGU',dept:'Cobros',status:'active',startDate:'',idUsuario:'TGU-0010',notes:''},
+    {id:'e17',firstName:'Iris',lastName:'Caballero',email:'iris.caballero@mpl.hn',sede:'SPS',dept:'',status:'active',startDate:'',idUsuario:'SPS-0006',notes:''},
+    {id:'e18',firstName:'Isaac',lastName:'Ventura',email:'reclamos.tgu@mpl.hn',sede:'TGU',dept:'Reclamos',status:'active',startDate:'',idUsuario:'TGU-0011',notes:''},
+    {id:'e19',firstName:'Jacobo',lastName:'Paz',email:'jacobo.paz@mpl.hn',sede:'OS',dept:'',status:'active',startDate:'',idUsuario:'OS-0002',notes:''},
+    {id:'e20',firstName:'Jeffrey',lastName:'Martinez',email:'soportetecnico@mpl.hn',sede:'OS',dept:'IT',status:'active',startDate:'',idUsuario:'OS-0003',notes:'Soporte Técnico'},
+    {id:'e21',firstName:'Jose',lastName:'Espinoza',email:'jose.espinoza@mpl.hn',sede:'SPS',dept:'',status:'active',startDate:'',idUsuario:'SPS-0007',notes:''},
+    {id:'e22',firstName:'Jose Rutilio',lastName:'Flores',email:'joserutilio.flores@mpl.hn',sede:'CHL',dept:'',status:'active',startDate:'',idUsuario:'CHL-0001',notes:''},
+    {id:'e23',firstName:'Julio',lastName:'Vasquez',email:'julio.vasquez@mpl.hn',sede:'OS',dept:'',status:'active',startDate:'',idUsuario:'OS-0004',notes:''},
+    {id:'e24',firstName:'Karen',lastName:'Rodriguez Velasquez',email:'karen.rodriguez@mpl.hn',sede:'TGU',dept:'',status:'active',startDate:'',idUsuario:'TGU-0012',notes:''},
+    {id:'e25',firstName:'Kevin',lastName:'Murillo',email:'kevin.murillo@mpl.hn',sede:'SPS',dept:'',status:'active',startDate:'',idUsuario:'SPS-0008',notes:''},
+    {id:'e26',firstName:'Marcelo C',lastName:'Pedemonte del Castillo',email:'mcpedemonte@mpl.hn',sede:'TGU',dept:'Gerencia',status:'active',startDate:'',idUsuario:'TGU-0013',notes:''},
+    {id:'e27',firstName:'Marcelo',lastName:'Pedemonte Lara',email:'marcelo.pedemonte@mpl.hn',sede:'TGU',dept:'Gerencia',status:'active',startDate:'',idUsuario:'TGU-0014',notes:''},
+    {id:'e28',firstName:'Martin',lastName:'Andrade',email:'martin.andrade@mpl.hn',sede:'SPS',dept:'',status:'active',startDate:'',idUsuario:'SPS-0009',notes:''},
+    {id:'e29',firstName:'Michelle',lastName:'Ruiz',email:'rrhh@mpl.hn',sede:'SPS',dept:'RRHH',status:'active',startDate:'',idUsuario:'SPS-0011',notes:''},
+    {id:'e30',firstName:'Nancy',lastName:'Aguilera',email:'nancy.aguilera@mpl.hn',sede:'SPS',dept:'',status:'active',startDate:'',idUsuario:'SPS-0012',notes:''},
+    {id:'e31',firstName:'Nelson',lastName:'Hernandez',email:'nelson.hernandez@mpl.hn',sede:'TGU',dept:'',status:'active',startDate:'',idUsuario:'TGU-0016',notes:''},
+    {id:'e32',firstName:'Ogla',lastName:'Ramos',email:'ogla.ramos@mpl.hn',sede:'TGU',dept:'',status:'active',startDate:'',idUsuario:'TGU-0018',notes:''},
+    {id:'e33',firstName:'Olga',lastName:'Vargas',email:'olga.vargas@mpl.hn',sede:'TGU',dept:'',status:'active',startDate:'',idUsuario:'TGU-0019',notes:''},
+    {id:'e34',firstName:'Cindy',lastName:'Flores',email:'produccion.tga@mpl.hn',sede:'TGU',dept:'Producción TGA',status:'active',startDate:'',idUsuario:'TGU-0020',notes:''},
+    {id:'e35',firstName:'Roberto',lastName:'Lara',email:'roberto.lara@mpl.hn',sede:'OS',dept:'',status:'active',startDate:'',idUsuario:'OS-0006',notes:''},
+    {id:'e36',firstName:'Rosana',lastName:'Andino',email:'rosana.andino@mpl.hn',sede:'TGU',dept:'',status:'active',startDate:'',idUsuario:'TGU-0022',notes:''},
+    {id:'e37',firstName:'Ruth',lastName:'Flores',email:'ruth.flores@mpl.hn',sede:'TGU',dept:'',status:'active',startDate:'',idUsuario:'TGU-0023',notes:''},
+    {id:'e38',firstName:'Sergio',lastName:'Sabillon',email:'sergio.sabillon@mpl.hn',sede:'SPS',dept:'',status:'active',startDate:'',idUsuario:'SPS-0013',notes:''},
+    {id:'e39',firstName:'Silvia',lastName:'Paredes',email:'silvia.paredes@mpl.hn',sede:'OS',dept:'',status:'active',startDate:'',idUsuario:'OS-0007',notes:''},
+    {id:'e40',firstName:'Suhany',lastName:'Antunez',email:'suhany.antunez@mpl.hn',sede:'SPS',dept:'',status:'active',startDate:'',idUsuario:'SPS-0014',notes:''},
+    {id:'e41',firstName:'Yessica',lastName:'Nuñez Estrada',email:'yessica.estrada@mpl.hn',sede:'CHL',dept:'',status:'active',startDate:'',idUsuario:'CHL-0002',notes:''},
+    {id:'e42',firstName:'Jesus',lastName:'Hernandez',email:'reclamos.tgu@mpl.hn',sede:'TGU',dept:'Reclamos',status:'active',startDate:'',idUsuario:'SPS-0015',notes:''},
+    {id:'e43',firstName:'Silvia',lastName:'Pineda',email:'reclamos.sps@mpl.hn',sede:'SPS',dept:'Reclamos',status:'inactive',startDate:'',idUsuario:'SPS-0016',notes:'Suspendida'},
+    {id:'e44',firstName:'Noel',lastName:'Aguirre',email:'contabilidad@mpl.hn',sede:'TGU',dept:'Contabilidad',status:'active',startDate:'',idUsuario:'TGU-0017',notes:''},
+  ];
+
+  const assets = [
+    // Lenovo V15 assigned
+    {id:'a01',type:'laptop',brand:'Lenovo',model:'V15 G4 1RU',serie:'PF9XB5625013',purchaseDate:'',purchasePrice:580,status:'assigned',assignedToId:'e11',assignedDate:'',anydesk:'1221936971',itTag:'MPL5546149',notes:''},
+    {id:'a02',type:'laptop',brand:'Lenovo',model:'V15 G4 1RU',serie:'PF9XB5626008',purchaseDate:'',purchasePrice:580,status:'assigned',assignedToId:'e40',assignedDate:'',anydesk:'1831144930',itTag:'',notes:''},
+    {id:'a03',type:'laptop',brand:'Lenovo',model:'V15 G4 1RU',serie:'PF9XB5825013',purchaseDate:'',purchasePrice:580,status:'assigned',assignedToId:'e42',assignedDate:'',anydesk:'',itTag:'',notes:''},
+    {id:'a04',type:'laptop',brand:'Lenovo',model:'V15 G4 1RU',serie:'PF9XB5A31278',purchaseDate:'',purchasePrice:580,status:'assigned',assignedToId:'e43',assignedDate:'',anydesk:'',itTag:'',notes:''},
+    {id:'a05',type:'laptop',brand:'Lenovo',model:'V15 G4 1RU',serie:'PF9XB5B01020',purchaseDate:'',purchasePrice:580,status:'available',assignedToId:null,assignedDate:'',anydesk:'',itTag:'TI-51',notes:'Spare Soporte IT'},
+    {id:'a06',type:'laptop',brand:'Lenovo',model:'V15 G4 ABP',serie:'PF9XB5C26004',purchaseDate:'',purchasePrice:580,status:'available',assignedToId:null,assignedDate:'',anydesk:'',itTag:'TI-53',notes:'Sin asignar'},
+    // Dell Latitude
+    {id:'a07',type:'laptop',brand:'Dell',model:'Latitude 7410',serie:'GRV8Z33',purchaseDate:'',purchasePrice:950,status:'assigned',assignedToId:'e12',assignedDate:'',anydesk:'1470437957',itTag:'',notes:''},
+    {id:'a08',type:'laptop',brand:'Dell',model:'Latitude 7410',serie:'2JQPR73',purchaseDate:'',purchasePrice:950,status:'assigned',assignedToId:'e25',assignedDate:'',anydesk:'1080982994',itTag:'',notes:''},
+    {id:'a09',type:'laptop',brand:'Dell',model:'Latitude 7410',serie:'3GXXP73',purchaseDate:'',purchasePrice:950,status:'assigned',assignedToId:'e38',assignedDate:'',anydesk:'',itTag:'',notes:''},
+    // Dell Inspiron
+    {id:'a10',type:'laptop',brand:'Dell',model:'Inspiron 15 3510',serie:'HSGC4L3',purchaseDate:'',purchasePrice:600,status:'assigned',assignedToId:'e07',assignedDate:'',anydesk:'',itTag:'',notes:''},
+    // HP Laptops (serial extraída manualmente)
+    {id:'a11',type:'laptop',brand:'HP',model:'',serie:'C1G3573',purchaseDate:'',purchasePrice:0,status:'assigned',assignedToId:'e24',assignedDate:'',anydesk:'',itTag:'',notes:''},
+    {id:'a12',type:'laptop',brand:'HP',model:'',serie:'5CD4294ZZW',purchaseDate:'',purchasePrice:0,status:'assigned',assignedToId:'e36',assignedDate:'',anydesk:'',itTag:'',notes:''},
+    {id:'a13',type:'laptop',brand:'HP',model:'',serie:'5CD4294ZZ9',purchaseDate:'',purchasePrice:0,status:'assigned',assignedToId:'e34',assignedDate:'',anydesk:'',itTag:'',notes:''},
+    {id:'a14',type:'laptop',brand:'HP',model:'',serie:'8J4Y373',purchaseDate:'',purchasePrice:0,status:'assigned',assignedToId:'e03',assignedDate:'',anydesk:'',itTag:''},
+    {id:'a15',type:'laptop',brand:'HP',model:'',serie:'GMGBS73',purchaseDate:'',purchasePrice:0,status:'assigned',assignedToId:'e16',assignedDate:'',anydesk:'',itTag:''},
+    {id:'a16',type:'laptop',brand:'HP',model:'',serie:'HT9Z8L2',purchaseDate:'',purchasePrice:0,status:'assigned',assignedToId:'e15',assignedDate:'',anydesk:'',itTag:''},
+    {id:'a17',type:'laptop',brand:'HP',model:'',serie:'CQQD5L2',purchaseDate:'',purchasePrice:0,status:'assigned',assignedToId:'e09',assignedDate:'',anydesk:'',itTag:''},
+    {id:'a18',type:'laptop',brand:'HP',model:'',serie:'BZYZZ53',purchaseDate:'',purchasePrice:0,status:'assigned',assignedToId:'e31',assignedDate:'',anydesk:'',itTag:''},
+    {id:'a19',type:'laptop',brand:'HP',model:'',serie:'8FDQ5G3',purchaseDate:'',purchasePrice:0,status:'assigned',assignedToId:'e18',assignedDate:'',anydesk:'',itTag:''},
+    {id:'a20',type:'laptop',brand:'HP',model:'',serie:'1YZK8L2',purchaseDate:'',purchasePrice:0,status:'assigned',assignedToId:'e14',assignedDate:'',anydesk:'',itTag:''},
+    {id:'a21',type:'laptop',brand:'HP',model:'',serie:'9JDQDL',purchaseDate:'',purchasePrice:0,status:'assigned',assignedToId:'e37',assignedDate:'',anydesk:'',itTag:''},
+    {id:'a22',type:'laptop',brand:'HP',model:'',serie:'5N3QQ73',purchaseDate:'',purchasePrice:0,status:'assigned',assignedToId:'e33',assignedDate:'',anydesk:'',itTag:''},
+    {id:'a23',type:'laptop',brand:'HP',model:'',serie:'2K392J3',purchaseDate:'',purchasePrice:0,status:'assigned',assignedToId:'e05',assignedDate:'',anydesk:'',itTag:''},
+    {id:'a24',type:'laptop',brand:'HP',model:'',serie:'BQQFBZ1',purchaseDate:'',purchasePrice:0,status:'available',assignedToId:null,assignedDate:'',anydesk:'',itTag:'',notes:'Recepción - sin asignar'},
+  ];
+
+  const licenses = [
+    {id:'l01',name:'Google Workspace',provider:'Nubosoft',plan:'Enterprise Standard',company:'MPL Asesores',costPerUnit:194.4,billingCycle:'annual',totalUnits:56,renewalDate:'2027-04',paymentMethod:'Plataforma Nubosoft',notes:''},
+    {id:'l02',name:'Salesforce',provider:'Salesforce',plan:'Lightning Platform Starter',company:'MPL Asesores',costPerUnit:11.92,billingCycle:'annual',totalUnits:15,renewalDate:'2026-09',paymentMethod:'Débito',notes:''},
+    {id:'l03',name:'Salesforce',provider:'Salesforce',plan:'Sales & Service Cloud',company:'MPL Asesores',costPerUnit:90.18,billingCycle:'annual',totalUnits:14,renewalDate:'2026-09',paymentMethod:'Débito',notes:''},
+    {id:'l04',name:'Salesforce Community',provider:'Salesforce',plan:'Customer Community',company:'MPL Asesores',costPerUnit:3.15,billingCycle:'annual',totalUnits:9,renewalDate:'2026-09',paymentMethod:'Débito',notes:''},
+    {id:'l05',name:'Tableau Creator',provider:'Salesforce',plan:'Creator',company:'MPL Asesores',costPerUnit:75,billingCycle:'annual',totalUnits:1,renewalDate:'2027-02',paymentMethod:'',notes:''},
+    {id:'l06',name:'Tableau Explorer',provider:'Salesforce',plan:'Explorer',company:'MPL Asesores',costPerUnit:42,billingCycle:'annual',totalUnits:1,renewalDate:'2027-02',paymentMethod:'',notes:''},
+    {id:'l07',name:'Tableau Viewer',provider:'Salesforce',plan:'Viewer',company:'MPL Asesores',costPerUnit:15,billingCycle:'annual',totalUnits:1,renewalDate:'2027-02',paymentMethod:'',notes:''},
+    {id:'l08',name:'XFILES PRO',provider:'CEPTES Software',plan:'Standard',company:'MPL Asesores',costPerUnit:59.88,billingCycle:'annual',totalUnits:35,renewalDate:'2026-08',paymentMethod:'PayPal',notes:''},
+    {id:'l09',name:'QuickBooks',provider:'Intuit',plan:'Online Plus',company:'MPL Asesores',costPerUnit:388.8,billingCycle:'annual',totalUnits:1,renewalDate:'2024-05',paymentMethod:'Amex MPLA 7001',notes:''},
+    {id:'l10',name:'Microsoft Office 365',provider:'Microsoft',plan:'Office 365 Personal',company:'MPL Asesores',costPerUnit:79.99,billingCycle:'annual',totalUnits:3,renewalDate:'2025-01',paymentMethod:'VISA-6650',notes:''},
+    {id:'l11',name:'ChatGPT Plus',provider:'OpenAI',plan:'ChatGPT Plus',company:'MPL Asesores',costPerUnit:20,billingCycle:'monthly',totalUnits:1,renewalDate:'2026-03',paymentMethod:'VISA-1530',notes:''},
+    {id:'l12',name:'Canva Pro',provider:'Canva',plan:'Pro',company:'MPL Asesores',costPerUnit:55,billingCycle:'annual',totalUnits:1,renewalDate:'2026-04',paymentMethod:'VISA-1530',notes:''},
+    {id:'l13',name:'Claude Pro',provider:'Anthropic',plan:'Pro',company:'MPL Asesores',costPerUnit:20,billingCycle:'monthly',totalUnits:3,renewalDate:'2026-07',paymentMethod:'Mastercard-8797',notes:''},
+    {id:'l14',name:'Google Workspace',provider:'Google',plan:'Workspace Starter',company:'Aisa Asistencias',costPerUnit:6,billingCycle:'monthly',totalUnits:3,renewalDate:'2024-01',paymentMethod:'VISA-0509',notes:''},
+    {id:'l15',name:'QuickBooks',provider:'Intuit',plan:'Online Plus',company:'Aisa Asistencias',costPerUnit:410.4,billingCycle:'annual',totalUnits:1,renewalDate:'2025-01',paymentMethod:'VISA-0509',notes:''},
+  ];
+
+  // Default license assignments (Google for all active)
+  const licAssign = [];
+  emps.filter(e=>e.status==='active').forEach(e=>{
+    licAssign.push({id:uid(),licId:'l01',empId:e.id,assignedDate:'2024-01-01'});
+  });
+
+  save('employees', emps);
+  save('assets', assets);
+  save('licenses', licenses);
+  save('licAssign', licAssign);
+  save('activity', []);
+  DB.set('seeded', true);
+}
+
+// =====================================================================
+// DATA HELPERS
+// =====================================================================
+function getEmployees(){ return load('employees') }
+function getAssets(){ return load('assets') }
+function getLicenses(){ return load('licenses') }
+function getLicAssign(){ return load('licAssign') }
+function getActivity(){ return load('activity') }
+
+function saveEmployees(d){ save('employees',d) }
+function saveAssets(d){ save('assets',d) }
+function saveLicenses(d){ save('licenses',d) }
+function saveLicAssign(d){ save('licAssign',d) }
+
+function logActivity(type, desc, empId=''){
+  const acts = getActivity();
+  acts.unshift({id:uid(), type, desc, empId, date: new Date().toISOString()});
+  save('activity', acts.slice(0,200));
+}
+
+function empName(e){ return e.firstName + ' ' + e.lastName }
+function empInitials(e){ return (e.firstName[0]||'')+(e.lastName[0]||'') }
+function assetLabel(a){ return [a.brand, a.model, a.serie].filter(Boolean).join(' · ') || 'Equipo sin descripción' }
+
+function getEmpAssets(empId){ return getAssets().filter(a=>a.assignedToId===empId) }
+function getEmpLicenses(empId){ return getLicAssign().filter(x=>x.empId===empId).map(x=>{
+  const l = getLicenses().find(l=>l.id===x.licId);
+  return l ? {...l, assignId:x.id, assignedDate:x.assignedDate} : null;
+}).filter(Boolean) }
+
+function licAssignedCount(licId){ return getLicAssign().filter(x=>x.licId===licId).length }
+
+function licAnnualCost(l){
+  if(l.billingCycle==='monthly') return l.costPerUnit * 12;
+  return l.costPerUnit;
+}
+
+const ASSET_ICONS = {laptop:'💻',desktop:'🖥️',monitor:'🖥️',phone:'📱',accessory:'🔌',other:'📦'};
+const SEDE_COLOR = {TGU:'b-bl',SPS:'b-pu',OS:'b-gr',CHL:'b-yw','':'b-gy'};
+const STATUS_ASSET = {available:'b-gr',assigned:'b-bl',maintenance:'b-yw',retired:'b-gy'};
+const STATUS_ASSET_LBL = {available:'Disponible',assigned:'Asignado',maintenance:'Mantenimiento',retired:'Dado de baja'};
+const EMP_STATUS = {active:'b-gr',inactive:'b-gy'};
+
+// =====================================================================
+// ROUTER
+// =====================================================================
+let currentPage = 'dashboard';
+function nav(page){
+  currentPage = page;
+  document.querySelectorAll('.sb-item').forEach(el=>{
+    el.classList.toggle('active', el.id==='nav-'+page);
+  });
+  const titles = {dashboard:'Dashboard',employees:'Usuarios',assets:'Equipos',licenses:'Licencias',
+    onboarding:'Onboarding',offboarding:'Offboarding',costs:'Costo por Usuario',renewals:'Renovaciones'};
+  document.getElementById('page-title').textContent = titles[page]||page;
+  document.getElementById('page-actions').innerHTML = '';
+  const pages = {dashboard:renderDashboard,employees:renderEmployees,assets:renderAssets,
+    licenses:renderLicenses,onboarding:renderOnboarding,offboarding:renderOffboarding,
+    costs:renderCosts,renewals:renderRenewals};
+  (pages[page]||renderDashboard)();
+}
+
+function updateCounts(){
+  const emps = getEmployees();
+  const asts = getAssets();
+  const lics = getLicenses();
+  document.getElementById('cnt-emp').textContent = emps.filter(e=>e.status==='active').length;
+  document.getElementById('cnt-ast').textContent = asts.length;
+  document.getElementById('cnt-lic').textContent = lics.length;
+}
+
+// =====================================================================
+// DASHBOARD
+// =====================================================================
+function renderDashboard(){
+  const emps = getEmployees();
+  const asts = getAssets();
+  const lics = getLicenses();
+  const acts = getActivity();
+
+  const active = emps.filter(e=>e.status==='active').length;
+  const inactive = emps.filter(e=>e.status==='inactive').length;
+  const available = asts.filter(a=>a.status==='available').length;
+  const assigned = asts.filter(a=>a.status==='assigned').length;
+  const totalLicCost = lics.reduce((s,l)=>s+licAnnualCost(l)*l.totalUnits,0);
+
+  // Upcoming renewals
+  const now = new Date();
+  const upcoming = lics.filter(l=>{
+    if(!l.renewalDate) return false;
+    const d = new Date(l.renewalDate+'-01');
+    const diff = (d-now)/(1000*60*60*24);
+    return diff >= 0 && diff <= 90;
+  }).sort((a,b)=>a.renewalDate.localeCompare(b.renewalDate));
+
+  const pc = document.getElementById('page-content');
+  pc.innerHTML = `
+  <div class="stat-grid">
+    <div class="stat-card c-blue"><div class="lbl">Usuarios Activos</div><div class="val">${active}</div><div class="sub">${inactive} inactivos</div></div>
+    <div class="stat-card c-gr"><div class="lbl">Equipos Disponibles</div><div class="val">${available}</div><div class="sub">${assigned} asignados</div></div>
+    <div class="stat-card c-yw"><div class="lbl">Licencias</div><div class="val">${lics.length}</div><div class="sub">${lics.filter(l=>l.billingCycle==='monthly').length} mensuales</div></div>
+    <div class="stat-card c-pu"><div class="lbl">Gasto Anual Licencias</div><div class="val">$${Math.round(totalLicCost).toLocaleString()}</div><div class="sub">Total suscripciones</div></div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+    <div>
+      <div class="section-hd">⚠️ Renovaciones próximas (90 días)</div>
+      ${upcoming.length === 0 ? '<div class="empty"><div class="empty-ic">✅</div>Sin vencimientos próximos</div>' :
+        upcoming.slice(0,5).map(l=>{
+          const d = new Date(l.renewalDate+'-01');
+          const diff = Math.ceil((d-now)/(1000*60*60*24));
+          const color = diff<30?'#dc2626':diff<60?'#d97706':'#16a34a';
+          const bgColor = diff<30?'#fee2e2':diff<60?'#fef3c7':'#dcfce7';
+          return `<div class="renew-card">
+            <div class="renew-days" style="background:${bgColor};color:${color}"><div class="dn">${diff}</div><div class="dl">días</div></div>
+            <div class="renew-info"><div class="renew-name">${l.name} <span style="font-weight:400;font-size:12px;color:var(--mu)">${l.plan}</span></div>
+            <div class="renew-sub">${l.company} · ${l.provider} · Vence: ${l.renewalDate}</div></div>
+            <div class="renew-cost"><div class="amt">$${(licAnnualCost(l)*l.totalUnits).toLocaleString()}</div><div class="lbl">/ año</div></div>
+          </div>`;
+        }).join('')}
+    </div>
+    <div>
+      <div class="section-hd">📋 Actividad reciente</div>
+      ${acts.length === 0 ? '<div class="empty"><div class="empty-ic">📋</div>Sin actividad aún</div>' :
+        `<div style="background:var(--s1);border:1px solid var(--bd);border-radius:10px;padding:14px">
+          ${acts.slice(0,8).map(a=>{
+            const icons = {onboarding:'✅',offboarding:'🚪',asset_assign:'💻',asset_return:'↩️',license_assign:'🔑',license_revoke:'🗑️'};
+            const cols = {onboarding:'#15803d',offboarding:'#b91c1c',asset_assign:'#1d4ed8',asset_return:'#92400e',license_assign:'#6d28d9',license_revoke:'#64748b'};
+            const bgs = {onboarding:'#dcfce7',offboarding:'#fee2e2',asset_assign:'#dbeafe',asset_return:'#fef3c7',license_assign:'#ede9fe',license_revoke:'#f1f5f9'};
+            return `<div class="act-item">
+              <div class="act-icon" style="background:${bgs[a.type]||'#f1f5f9'};color:${cols[a.type]||'#64748b'}">${icons[a.type]||'📋'}</div>
+              <div class="act-info"><div class="act-title">${a.desc}</div><div class="act-sub">${new Date(a.date).toLocaleString('es-HN')}</div></div>
+            </div>`;
+          }).join('')}
+        </div>`}
+    </div>
+  </div>`;
+}
+
+// =====================================================================
+// EMPLOYEES
+// =====================================================================
+function renderEmployees(){
+  const actions = document.getElementById('page-actions');
+  actions.innerHTML = `<button class="btn btn-primary" onclick="openEmpModal()">+ Nuevo Usuario</button>`;
+  refreshEmployees();
+}
+
+function refreshEmployees(){
+  const q = (document.getElementById('emp-search')||{}).value?.toLowerCase()||'';
+  const sf = (document.getElementById('emp-sede')||{}).value||'';
+  const st = (document.getElementById('emp-status')||{}).value||'';
+  let emps = getEmployees().filter(e=>{
+    const m = !q || [empName(e),e.email,e.idUsuario].some(v=>v.toLowerCase().includes(q));
+    const sm = !sf || e.sede===sf;
+    const stm = !st || e.status===st;
+    return m && sm && stm;
+  }).sort((a,b)=>empName(a).localeCompare(empName(b)));
+
+  document.getElementById('page-content').innerHTML = `
+  <div class="toolbar">
+    <input class="search" id="emp-search" placeholder="🔍 Buscar nombre, correo..." oninput="refreshEmployees()" value="${q}">
+    <select class="sel" id="emp-sede" onchange="refreshEmployees()">
+      <option value="">Todas las sedes</option>
+      <option value="TGU" ${sf==='TGU'?'selected':''}>TGU</option>
+      <option value="SPS" ${sf==='SPS'?'selected':''}>SPS</option>
+      <option value="OS" ${sf==='OS'?'selected':''}>OS</option>
+      <option value="CHL" ${sf==='CHL'?'selected':''}>CHL</option>
+    </select>
+    <select class="sel" id="emp-status" onchange="refreshEmployees()">
+      <option value="">Todos</option>
+      <option value="active" ${st==='active'?'selected':''}>Activos</option>
+      <option value="inactive" ${st==='inactive'?'selected':''}>Inactivos</option>
+    </select>
+    <span class="count-lbl ml-auto">${emps.length} usuarios</span>
+  </div>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr>
+        <th>Nombre</th><th>Correo</th><th>Sede</th><th>Depto</th><th>ID Usuario</th><th>Estado</th><th>Equipos</th><th>Licencias</th><th></th>
+      </tr></thead>
+      <tbody>
+        ${emps.length===0?`<tr><td colspan="9"><div class="empty"><div class="empty-ic">👥</div>Sin resultados</div></td></tr>`:
+          emps.map(e=>{
+            const ea = getEmpAssets(e.id).length;
+            const el = getEmpLicenses(e.id).length;
+            return `<tr>
+              <td class="td-name">${empName(e)}</td>
+              <td class="td-em">${e.email}</td>
+              <td><span class="badge ${SEDE_COLOR[e.sede]||'b-gy'}">${e.sede||'—'}</span></td>
+              <td class="td-em">${e.dept||'—'}</td>
+              <td class="td-em">${e.idUsuario||'—'}</td>
+              <td><span class="badge ${EMP_STATUS[e.status]}">${e.status==='active'?'● Activo':'○ Inactivo'}</span></td>
+              <td><span class="badge b-gy">💻 ${ea}</span></td>
+              <td><span class="badge b-gy">🔑 ${el}</span></td>
+              <td style="display:flex;gap:6px">
+                <button class="btn-icon" title="Ver detalle" onclick="viewEmployee('${e.id}')">👁</button>
+                <button class="btn-icon" title="Editar" onclick="openEmpModal('${e.id}')">✏️</button>
+                <button class="btn-icon" title="Eliminar" onclick="deleteEmployee('${e.id}')">🗑</button>
+              </td>
+            </tr>`;
+          }).join('')}
+      </tbody>
+    </table>
+  </div>`;
+}
+
+function openEmpModal(id){
+  const emps = getEmployees();
+  const e = id ? emps.find(x=>x.id===id) : null;
+  setModal(e?'Editar Usuario':'Nuevo Usuario','modal-sm',`
+    <div class="form-grid">
+      <div class="field"><label>Nombre</label><input id="ef-fn" value="${e?.firstName||''}"></div>
+      <div class="field"><label>Apellido</label><input id="ef-ln" value="${e?.lastName||''}"></div>
+      <div class="field field-full"><label>Correo</label><input id="ef-email" type="email" value="${e?.email||''}"></div>
+      <div class="field"><label>Sede</label><select id="ef-sede">
+        ${['TGU','SPS','OS','CHL'].map(s=>`<option ${e?.sede===s?'selected':''}>${s}</option>`).join('')}
+      </select></div>
+      <div class="field"><label>Departamento</label><input id="ef-dept" value="${e?.dept||''}"></div>
+      <div class="field"><label>ID Usuario</label><input id="ef-uid" value="${e?.idUsuario||''}"></div>
+      <div class="field"><label>Fecha Inicio</label><input id="ef-sd" type="date" value="${e?.startDate||''}"></div>
+      <div class="field"><label>Estado</label><select id="ef-st">
+        <option value="active" ${(!e||e.status==='active')?'selected':''}>Activo</option>
+        <option value="inactive" ${e?.status==='inactive'?'selected':''}>Inactivo</option>
+      </select></div>
+      <div class="field field-full"><label>Notas</label><textarea id="ef-notes">${e?.notes||''}</textarea></div>
+    </div>`,
+    `<button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
+     <button class="btn btn-primary" onclick="saveEmployee('${id||''}')">Guardar</button>`
+  );
+}
+
+function saveEmployee(id){
+  const emps = getEmployees();
+  const data = {
+    firstName: v('ef-fn'), lastName: v('ef-ln'), email: v('ef-email'),
+    sede: v('ef-sede'), dept: v('ef-dept'), idUsuario: v('ef-uid'),
+    startDate: v('ef-sd'), status: v('ef-st'), notes: v('ef-notes')
+  };
+  if(!data.firstName||!data.lastName){ toast('Nombre requerido','err'); return; }
+  if(id){
+    const i = emps.findIndex(x=>x.id===id);
+    emps[i] = {...emps[i],...data};
+    toast('Usuario actualizado');
+  } else {
+    emps.push({id:uid(),...data});
+    toast('Usuario creado','ok');
+    logActivity('onboarding',`Nuevo usuario: ${data.firstName} ${data.lastName}`);
+  }
+  saveEmployees(emps); closeModal(); refreshEmployees();
+}
+
+function deleteEmployee(id){
+  if(!confirm('¿Eliminar este usuario?')) return;
+  const emps = getEmployees().filter(e=>e.id!==id);
+  saveEmployees(emps); refreshEmployees(); toast('Usuario eliminado');
+}
+
+function viewEmployee(id){
+  const e = getEmployees().find(x=>x.id===id);
+  if(!e) return;
+  const ea = getEmpAssets(id);
+  const el = getEmpLicenses(id);
+  const annualLicCost = el.reduce((s,l)=>s+licAnnualCost(l),0);
+  const hwCost = ea.reduce((s,a)=>s+(a.purchasePrice||0),0);
+
+  setModal(`Perfil: ${empName(e)}`, 'modal-lg', `
+    <div class="user-profile">
+      <div class="avatar">${empInitials(e)}</div>
+      <div>
+        <div style="font-size:16px;font-weight:600">${empName(e)}</div>
+        <div class="td-em">${e.email}</div>
+        <div style="margin-top:6px;display:flex;gap:6px">
+          <span class="badge ${SEDE_COLOR[e.sede]||'b-gy'}">${e.sede||'—'}</span>
+          <span class="badge ${EMP_STATUS[e.status]}">${e.status==='active'?'● Activo':'○ Inactivo'}</span>
+          ${e.dept?`<span class="badge b-gy">${e.dept}</span>`:''}
+        </div>
+      </div>
+      <div style="margin-left:auto;text-align:right">
+        <div style="font-size:11px;color:var(--mu)">Costo anual estimado</div>
+        <div style="font-size:20px;font-weight:700;color:#3b6cf7">$${(annualLicCost).toFixed(0)}<span style="font-size:12px;color:var(--mu)">/año licencias</span></div>
+        ${hwCost?`<div style="font-size:12px;color:var(--mu)">+$${hwCost} hardware</div>`:''}
+      </div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+      <div>
+        <div class="section-hd">💻 Equipos asignados (${ea.length})</div>
+        ${ea.length===0?'<div class="td-em" style="padding:8px 0">Sin equipos asignados</div>':
+          ea.map(a=>`<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--bd)">
+            <span>${ASSET_ICONS[a.type]||'📦'}</span>
+            <div><div style="font-size:13px">${a.brand} ${a.model}</div>
+            <div class="td-em"><span class="serial">${a.serie}</span> ${a.anydesk?`· AnyDesk: ${a.anydesk}`:''}</div></div>
+          </div>`).join('')}
+      </div>
+      <div>
+        <div class="section-hd">🔑 Licencias asignadas (${el.length})</div>
+        ${el.length===0?'<div class="td-em" style="padding:8px 0">Sin licencias asignadas</div>':
+          el.map(l=>`<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--bd)">
+            <div style="flex:1"><div style="font-size:13px">${l.name} <span class="td-em">${l.plan}</span></div>
+            <div class="td-em">${l.provider}</div></div>
+            <div style="font-size:12px;font-weight:600;color:#3b6cf7">$${licAnnualCost(l).toFixed(0)}/año</div>
+          </div>`).join('')}
+      </div>
+    </div>`,
+    `<button class="btn btn-ghost" onclick="closeModal()">Cerrar</button>
+     <button class="btn btn-primary" onclick="closeModal();openEmpModal('${id}')">Editar</button>`
+  );
+}
+
+// =====================================================================
+// ASSETS
+// =====================================================================
+function renderAssets(){
+  document.getElementById('page-actions').innerHTML = `<button class="btn btn-primary" onclick="openAssetModal()">+ Nuevo Equipo</button>`;
+  refreshAssets();
+}
+
+function refreshAssets(){
+  const q = (document.getElementById('ast-search')||{}).value?.toLowerCase()||'';
+  const tf = (document.getElementById('ast-type')||{}).value||'';
+  const sf = (document.getElementById('ast-status')||{}).value||'';
+  const emps = getEmployees();
+
+  let asts = getAssets().filter(a=>{
+    const m = !q||[a.brand,a.model,a.serie,a.anydesk,a.itTag].some(v=>v&&v.toLowerCase().includes(q));
+    const tm = !tf||a.type===tf;
+    const sm = !sf||a.status===sf;
+    return m&&tm&&sm;
+  }).sort((a,b)=>a.brand.localeCompare(b.brand));
+
+  document.getElementById('page-content').innerHTML = `
+  <div class="toolbar">
+    <input class="search" id="ast-search" placeholder="🔍 Buscar marca, serie, modelo..." oninput="refreshAssets()" value="${q}">
+    <select class="sel" id="ast-type" onchange="refreshAssets()">
+      <option value="">Todos los tipos</option>
+      ${['laptop','desktop','monitor','phone','accessory','other'].map(t=>`<option value="${t}" ${tf===t?'selected':''}>${t}</option>`).join('')}
+    </select>
+    <select class="sel" id="ast-status" onchange="refreshAssets()">
+      <option value="">Todos los estados</option>
+      ${Object.entries(STATUS_ASSET_LBL).map(([k,v])=>`<option value="${k}" ${sf===k?'selected':''}>${v}</option>`).join('')}
+    </select>
+    <span class="count-lbl ml-auto">${asts.length} equipos</span>
+  </div>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr>
+        <th>Tipo</th><th>Marca / Modelo</th><th>Serie</th><th>Estado</th><th>Asignado a</th><th>AnyDesk</th><th>Tag IT</th><th>Precio</th><th></th>
+      </tr></thead>
+      <tbody>
+        ${asts.length===0?`<tr><td colspan="9"><div class="empty"><div class="empty-ic">💻</div>Sin equipos</div></td></tr>`:
+          asts.map(a=>{
+            const emp = a.assignedToId ? emps.find(e=>e.id===a.assignedToId) : null;
+            return `<tr>
+              <td><span title="${a.type}">${ASSET_ICONS[a.type]||'📦'}</span></td>
+              <td class="td-name">${a.brand} <span class="td-em">${a.model}</span></td>
+              <td>${a.serie?`<span class="serial">${a.serie}</span>`:'-'}</td>
+              <td><span class="badge ${STATUS_ASSET[a.status]||'b-gy'}">${STATUS_ASSET_LBL[a.status]||a.status}</span></td>
+              <td class="td-em">${emp?empName(emp):'<span style="color:var(--mu)">—</span>'}</td>
+              <td class="td-em" style="font-family:monospace">${a.anydesk||'—'}</td>
+              <td class="td-em">${a.itTag||'—'}</td>
+              <td class="td-em">${a.purchasePrice?'$'+a.purchasePrice:'—'}</td>
+              <td style="display:flex;gap:6px">
+                <button class="btn-icon" onclick="openAssetModal('${a.id}')">✏️</button>
+                <button class="btn-icon" onclick="deleteAsset('${a.id}')">🗑</button>
+              </td>
+            </tr>`;
+          }).join('')}
+      </tbody>
+    </table>
+  </div>`;
+}
+
+function openAssetModal(id){
+  const asts = getAssets();
+  const emps = getEmployees().filter(e=>e.status==='active');
+  const a = id ? asts.find(x=>x.id===id) : null;
+  setModal(a?'Editar Equipo':'Nuevo Equipo','',`
+    <div class="form-grid">
+      <div class="field"><label>Tipo</label><select id="af-type">
+        ${['laptop','desktop','monitor','phone','accessory','other'].map(t=>`<option value="${t}" ${a?.type===t?'selected':''}>${ASSET_ICONS[t]} ${t}</option>`).join('')}
+      </select></div>
+      <div class="field"><label>Estado</label><select id="af-status">
+        ${Object.entries(STATUS_ASSET_LBL).map(([k,v])=>`<option value="${k}" ${a?.status===k?'selected':''}>${v}</option>`).join('')}
+      </select></div>
+      <div class="field"><label>Marca</label><input id="af-brand" value="${a?.brand||''}"></div>
+      <div class="field"><label>Modelo</label><input id="af-model" value="${a?.model||''}"></div>
+      <div class="field field-full"><label>Número de Serie</label><input id="af-serie" value="${a?.serie||''}"></div>
+      <div class="field"><label>Precio Compra (USD)</label><input id="af-price" type="number" value="${a?.purchasePrice||''}"></div>
+      <div class="field"><label>Fecha Compra</label><input id="af-pd" type="date" value="${a?.purchaseDate||''}"></div>
+      <div class="field"><label>AnyDesk ID</label><input id="af-anydesk" value="${a?.anydesk||''}"></div>
+      <div class="field"><label>Tag IT</label><input id="af-ittag" value="${a?.itTag||''}"></div>
+      <div class="field"><label>Asignado a</label><select id="af-emp">
+        <option value="">Sin asignar</option>
+        ${emps.map(e=>`<option value="${e.id}" ${a?.assignedToId===e.id?'selected':''}>${empName(e)}</option>`).join('')}
+      </select></div>
+      <div class="field field-full"><label>Notas</label><textarea id="af-notes">${a?.notes||''}</textarea></div>
+    </div>`,
+    `<button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
+     <button class="btn btn-primary" onclick="saveAsset('${id||''}')">Guardar</button>`
+  );
+}
+
+function saveAsset(id){
+  const asts = getAssets();
+  const empId = v('af-emp');
+  const status = v('af-status');
+  const data = {
+    type:v('af-type'), brand:v('af-brand'), model:v('af-model'), serie:v('af-serie'),
+    purchasePrice:parseFloat(v('af-price'))||0, purchaseDate:v('af-pd'),
+    anydesk:v('af-anydesk'), itTag:v('af-ittag'),
+    status: empId ? 'assigned' : status,
+    assignedToId: empId||null, assignedDate: empId?(id?asts.find(a=>a.id===id)?.assignedDate:new Date().toISOString().slice(0,10)):'',
+    notes:v('af-notes')
+  };
+  if(!data.brand){ toast('Marca requerida','err'); return; }
+  if(id){
+    const i = asts.findIndex(x=>x.id===id);
+    asts[i]={...asts[i],...data};
+    toast('Equipo actualizado');
+  } else {
+    asts.push({id:uid(),...data});
+    toast('Equipo registrado','ok');
+  }
+  saveAssets(asts); closeModal(); refreshAssets();
+}
+
+function deleteAsset(id){
+  if(!confirm('¿Eliminar este equipo?')) return;
+  saveAssets(getAssets().filter(a=>a.id!==id)); refreshAssets(); toast('Equipo eliminado');
+}
+
+// =====================================================================
+// LICENSES
+// =====================================================================
+function renderLicenses(){
+  document.getElementById('page-actions').innerHTML = `<button class="btn btn-primary" onclick="openLicModal()">+ Nueva Licencia</button>`;
+  refreshLicenses();
+}
+
+function refreshLicenses(){
+  const q = (document.getElementById('lic-search')||{}).value?.toLowerCase()||'';
+  let lics = getLicenses().filter(l=>!q||[l.name,l.provider,l.plan,l.company].some(v=>v&&v.toLowerCase().includes(q)));
+
+  const totalAnual = lics.reduce((s,l)=>s+licAnnualCost(l)*l.totalUnits,0);
+
+  document.getElementById('page-content').innerHTML = `
+  <div class="toolbar">
+    <input class="search" id="lic-search" placeholder="🔍 Buscar servicio, proveedor..." oninput="refreshLicenses()" value="${q}">
+    <span class="count-lbl ml-auto">Total anual: <strong style="color:#3b6cf7">$${totalAnual.toLocaleString('en-US',{minimumFractionDigits:0})}</strong></span>
+  </div>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr>
+        <th>Servicio</th><th>Plan</th><th>Empresa</th><th>Proveedor</th><th>Costo/unidad</th><th>Ciclo</th><th>Total unidades</th><th>Asignadas</th><th>Total Anual</th><th>Renovación</th><th>Método Pago</th><th></th>
+      </tr></thead>
+      <tbody>
+        ${lics.length===0?`<tr><td colspan="12"><div class="empty"><div class="empty-ic">🔑</div>Sin licencias</div></td></tr>`:
+          lics.map(l=>{
+            const asgn = licAssignedCount(l.id);
+            const pct = l.totalUnits>0?Math.round(asgn/l.totalUnits*100):0;
+            const ann = licAnnualCost(l)*l.totalUnits;
+            return `<tr>
+              <td class="td-name">${l.name}</td>
+              <td class="td-em">${l.plan}</td>
+              <td><span class="badge b-bl" style="font-size:10px">${l.company}</span></td>
+              <td class="td-em">${l.provider}</td>
+              <td style="font-family:monospace;font-weight:600;color:#3b6cf7">$${l.costPerUnit}</td>
+              <td><span class="badge ${l.billingCycle==='monthly'?'b-yw':'b-bl'}">${l.billingCycle==='monthly'?'Mensual':'Anual'}</span></td>
+              <td style="text-align:center">${l.totalUnits}</td>
+              <td>
+                <div style="display:flex;align-items:center;gap:6px">
+                  <div class="progress-bar" style="width:60px"><div class="progress-fill" style="width:${pct}%;background:${pct>90?'var(--rd)':pct>70?'var(--yw)':'var(--ac)'}"></div></div>
+                  <span class="td-em">${asgn}/${l.totalUnits}</span>
+                </div>
+              </td>
+              <td style="font-family:monospace;font-weight:600;color:#3b6cf7">$${ann.toFixed(0)}</td>
+              <td><span class="badge ${!l.renewalDate?'b-gy':new Date(l.renewalDate+'-01')<new Date()?'b-rd':'b-bl'}">${l.renewalDate||'—'}</span></td>
+              <td class="td-em">${l.paymentMethod||'—'}</td>
+              <td style="display:flex;gap:4px">
+                <button class="btn-icon" onclick="openLicModal('${l.id}')">✏️</button>
+                <button class="btn-icon" onclick="deleteLicense('${l.id}')">🗑</button>
+              </td>
+            </tr>`;
+          }).join('')}
+      </tbody>
+    </table>
+  </div>`;
+}
+
+function openLicModal(id){
+  const lics = getLicenses();
+  const l = id ? lics.find(x=>x.id===id) : null;
+  setModal(l?'Editar Licencia':'Nueva Licencia','',`
+    <div class="form-grid">
+      <div class="field"><label>Nombre del Servicio</label><input id="lf-name" value="${l?.name||''}"></div>
+      <div class="field"><label>Proveedor</label><input id="lf-prov" value="${l?.provider||''}"></div>
+      <div class="field field-full"><label>Plan / Tipo</label><input id="lf-plan" value="${l?.plan||''}"></div>
+      <div class="field"><label>Empresa</label><select id="lf-comp">
+        ${['MPL Asesores','Aisa Asistencias','Marcelo Pedemonte'].map(c=>`<option ${l?.company===c?'selected':''}>${c}</option>`).join('')}
+      </select></div>
+      <div class="field"><label>Ciclo de Pago</label><select id="lf-cycle">
+        <option value="annual" ${(!l||l.billingCycle==='annual')?'selected':''}>Anual</option>
+        <option value="monthly" ${l?.billingCycle==='monthly'?'selected':''}>Mensual</option>
+      </select></div>
+      <div class="field"><label>Costo por Unidad (USD)</label><input id="lf-cost" type="number" step="0.01" value="${l?.costPerUnit||''}"></div>
+      <div class="field"><label>Total Unidades / Asientos</label><input id="lf-units" type="number" value="${l?.totalUnits||1}"></div>
+      <div class="field"><label>Fecha Renovación</label><input id="lf-renew" type="month" value="${l?.renewalDate||''}"></div>
+      <div class="field field-full"><label>Método de Pago</label><input id="lf-pay" value="${l?.paymentMethod||''}"></div>
+      <div class="field field-full"><label>Notas</label><textarea id="lf-notes">${l?.notes||''}</textarea></div>
+    </div>`,
+    `<button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
+     <button class="btn btn-primary" onclick="saveLicense('${id||''}')">Guardar</button>`
+  );
+}
+
+function saveLicense(id){
+  const lics = getLicenses();
+  const data = {
+    name:v('lf-name'), provider:v('lf-prov'), plan:v('lf-plan'),
+    company:v('lf-comp'), billingCycle:v('lf-cycle'),
+    costPerUnit:parseFloat(v('lf-cost'))||0, totalUnits:parseInt(v('lf-units'))||1,
+    renewalDate:v('lf-renew'), paymentMethod:v('lf-pay'), notes:v('lf-notes')
+  };
+  if(!data.name){ toast('Nombre requerido','err'); return; }
+  if(id){ const i=lics.findIndex(x=>x.id===id); lics[i]={...lics[i],...data}; toast('Licencia actualizada'); }
+  else { lics.push({id:uid(),...data}); toast('Licencia registrada','ok'); }
+  saveLicenses(lics); closeModal(); refreshLicenses();
+}
+
+function deleteLicense(id){
+  if(!confirm('¿Eliminar esta licencia?')) return;
+  saveLicenses(getLicenses().filter(l=>l.id!==id));
+  saveLicAssign(getLicAssign().filter(x=>x.licId!==id));
+  refreshLicenses(); toast('Licencia eliminada');
+}
+
+// =====================================================================
+// ONBOARDING WIZARD
+// =====================================================================
+let OB = {};
+function renderOnboarding(){
+  OB = {step:1, empId:'', newEmp:{}, assets:[], licenses:[]};
+  renderOBStep();
+}
+
+function renderOBStep(){
+  const steps=['Empleado','Equipos','Licencias','Resumen'];
+  const stepsHtml = steps.map((s,i)=>`<div class="wiz-step ${OB.step===i+1?'active':OB.step>i+1?'done':''}">
+    <div class="wiz-num">${OB.step>i+1?'✓':i+1}</div><div>${s}</div></div>`).join('');
+  const emps = getEmployees().filter(e=>e.status==='active');
+  let body='';
+
+  if(OB.step===1){
+    body=`<div class="form-grid">
+      <div class="field field-full"><label>Seleccionar usuario existente</label>
+        <select id="ob-emp-sel" onchange="OB.empId=this.value">
+          <option value="">— Nuevo usuario —</option>
+          ${emps.map(e=>`<option value="${e.id}">${empName(e)} (${e.email})</option>`).join('')}
+        </select>
+      </div>
+    </div>
+    <div class="divider"></div>
+    <div style="font-size:12px;font-weight:600;color:var(--mu);margin-bottom:10px">O CREAR NUEVO USUARIO</div>
+    <div class="form-grid">
+      <div class="field"><label>Nombre</label><input id="ob-fn" placeholder="Nombre"></div>
+      <div class="field"><label>Apellido</label><input id="ob-ln" placeholder="Apellido"></div>
+      <div class="field field-full"><label>Correo</label><input id="ob-email" type="email" placeholder="correo@mpl.hn"></div>
+      <div class="field"><label>Sede</label><select id="ob-sede">${['TGU','SPS','OS','CHL'].map(s=>`<option>${s}</option>`).join('')}</select></div>
+      <div class="field"><label>Departamento</label><input id="ob-dept" placeholder="Depto"></div>
+    </div>`;
+  }
+
+  if(OB.step===2){
+    const available = getAssets().filter(a=>a.status==='available');
+    body=`<div class="section-hd">Selecciona los equipos a asignar (disponibles: ${available.length})</div>
+    <div class="asset-picker">
+      ${available.length===0?'<div class="td-em">No hay equipos disponibles</div>':
+        available.map(a=>`<div class="asset-item ${OB.assets.includes(a.id)?'selected':''}" onclick="toggleOBAsset('${a.id}')">
+          <div class="asset-name">${ASSET_ICONS[a.type]||'📦'} ${a.brand} ${a.model}</div>
+          <div class="asset-sub"><span class="serial">${a.serie||'—'}</span> ${a.purchasePrice?'· $'+a.purchasePrice:''}</div>
+        </div>`).join('')}
+    </div>
+    ${OB.assets.length?`<div style="margin-top:10px;font-size:12px;color:var(--gr)">✓ ${OB.assets.length} equipo(s) seleccionado(s)</div>`:''}`;
+  }
+
+  if(OB.step===3){
+    const lics = getLicenses();
+    body=`<div class="section-hd">Selecciona las licencias a asignar</div>
+    <div class="lic-picker">
+      ${lics.map(l=>{
+        const asgn = licAssignedCount(l.id);
+        const avail = l.totalUnits - asgn;
+        const isFull = avail <= 0;
+        const sel = OB.licenses.includes(l.id);
+        return `<div class="lic-item ${sel?'selected':''} ${isFull&&!sel?'full':''}" onclick="${isFull&&!sel?'':``toggleOBLic('${l.id}')``}">
+          <div class="lic-chk">${sel?'✓':''}</div>
+          <div class="lic-info">
+            <div class="lic-name">${l.name} <span class="td-em">${l.plan}</span></div>
+            <div class="lic-sub">${l.provider} · ${l.company} · Disponibles: ${isFull?'<span style="color:var(--rd)">Sin cupo</span>':avail+'/'+l.totalUnits}</div>
+          </div>
+          <div class="lic-cost">$${licAnnualCost(l).toFixed(0)}/año</div>
+        </div>`;
+      }).join('')}
+    </div>`;
+  }
+
+  if(OB.step===4){
+    const empId = OB.empId;
+    const empData = empId ? getEmployees().find(e=>e.id===empId) : OB.newEmp;
+    const selAssets = getAssets().filter(a=>OB.assets.includes(a.id));
+    const selLics = getLicenses().filter(l=>OB.licenses.includes(l.id));
+    const hwCost = selAssets.reduce((s,a)=>s+(a.purchasePrice||0),0);
+    const annLicCost = selLics.reduce((s,l)=>s+licAnnualCost(l),0);
+    body=`
+    <div class="user-profile" style="margin-bottom:16px">
+      <div class="avatar">${(empData?.firstName?.[0]||'?')+(empData?.lastName?.[0]||'')}</div>
+      <div><div style="font-size:15px;font-weight:600">${empData?.firstName||''} ${empData?.lastName||''}</div>
+      <div class="td-em">${empData?.email||''} · ${empData?.sede||''}</div></div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+      <div>
+        <div class="section-hd">💻 Equipos (${selAssets.length})</div>
+        ${selAssets.length===0?'<div class="td-em">Ninguno</div>':selAssets.map(a=>`
+          <div style="padding:6px 0;border-bottom:1px solid var(--bd);font-size:13px">
+            ${ASSET_ICONS[a.type]} ${a.brand} ${a.model}<br>
+            <span class="serial" style="font-size:11px">${a.serie}</span>
+          </div>`).join('')}
+      </div>
+      <div>
+        <div class="section-hd">🔑 Licencias (${selLics.length})</div>
+        ${selLics.length===0?'<div class="td-em">Ninguna</div>':selLics.map(l=>`
+          <div style="padding:6px 0;border-bottom:1px solid var(--bd);font-size:13px;display:flex;justify-content:space-between">
+            <span>${l.name}</span><span style="color:#3b6cf7;font-size:12px">$${licAnnualCost(l).toFixed(0)}/año</span>
+          </div>`).join('')}
+      </div>
+    </div>
+    <div class="divider"></div>
+    <div class="summary-box">
+      <div class="section-hd">💰 Costo Estimado Usuario Nuevo</div>
+      ${hwCost?`<div class="cost-row"><div class="cost-label">Hardware (costo directo)</div><div class="cost-val">$${hwCost.toFixed(0)}</div></div>`:''}
+      <div class="cost-row"><div class="cost-label">Licencias / año</div><div class="cost-val">$${annLicCost.toFixed(0)}</div></div>
+      <div class="cost-row" style="border:none"><div class="cost-label" style="font-weight:700">Total primer año</div><div class="cost-val" style="font-size:16px">$${(hwCost+annLicCost).toFixed(0)}</div></div>
+    </div>`;
+  }
+
+  document.getElementById('page-content').innerHTML = `
+    <div style="max-width:680px;margin:0 auto">
+      <div class="wiz-steps">${stepsHtml}</div>
+      <div style="background:var(--s1);border:1px solid var(--bd);border-radius:12px;padding:24px">
+        ${body}
+        <div style="display:flex;justify-content:space-between;margin-top:20px">
+          <button class="btn btn-ghost" onclick="${OB.step===1?`nav('dashboard')`:`OB.step--;renderOBStep()`}">${OB.step===1?'Cancelar':'← Atrás'}</button>
+          <button class="btn btn-primary" onclick="${OB.step<4?'obNext()':'confirmOnboarding()'}">${OB.step===4?'✅ Confirmar Onboarding':'Siguiente →'}</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function toggleOBAsset(id){ OB.assets.includes(id)?OB.assets=OB.assets.filter(x=>x!==id):OB.assets.push(id); renderOBStep(); }
+function toggleOBLic(id){ OB.licenses.includes(id)?OB.licenses=OB.licenses.filter(x=>x!==id):OB.licenses.push(id); renderOBStep(); }
+
+function obNext(){
+  if(OB.step===1){
+    const selId = document.getElementById('ob-emp-sel')?.value;
+    if(selId){ OB.empId=selId; }
+    else {
+      const fn=v('ob-fn'), ln=v('ob-ln'), email=v('ob-email');
+      if(!fn||!ln||!email){ toast('Completa nombre, apellido y correo','err'); return; }
+      OB.newEmp={firstName:fn,lastName:ln,email,sede:v('ob-sede'),dept:v('ob-dept')};
+      OB.empId='';
+    }
+  }
+  OB.step++; renderOBStep();
+}
+
+function confirmOnboarding(){
+  const emps = getEmployees();
+  let empId = OB.empId;
+
+  // Create new employee if needed
+  if(!empId && OB.newEmp.firstName){
+    const ne = {id:uid(), ...OB.newEmp, status:'active', startDate:new Date().toISOString().slice(0,10), idUsuario:'', notes:'Creado via Onboarding'};
+    emps.push(ne); empId = ne.id;
+    saveEmployees(emps);
+  }
+
+  const emp = getEmployees().find(e=>e.id===empId);
+  if(!emp){ toast('Error: usuario no encontrado','err'); return; }
+
+  // Assign assets
+  if(OB.assets.length){
+    const asts = getAssets();
+    OB.assets.forEach(aid=>{
+      const i=asts.findIndex(a=>a.id===aid);
+      if(i>=0){ asts[i].status='assigned'; asts[i].assignedToId=empId; asts[i].assignedDate=new Date().toISOString().slice(0,10); }
+    });
+    saveAssets(asts);
+  }
+
+  // Assign licenses
+  if(OB.licenses.length){
+    const la = getLicAssign();
+    OB.licenses.forEach(lid=>{ la.push({id:uid(),licId:lid,empId:empId,assignedDate:new Date().toISOString().slice(0,10)}); });
+    saveLicAssign(la);
+  }
+
+  logActivity('onboarding',`Onboarding: ${empName(emp)} — ${OB.assets.length} equipo(s), ${OB.licenses.length} licencia(s)`, empId);
+  toast(`Onboarding de ${empName(emp)} completado 🎉`,'ok');
+  updateCounts();
+  nav('dashboard');
+}
+
+// =====================================================================
+// OFFBOARDING WIZARD
+// =====================================================================
+let OFF = {};
+function renderOffboarding(){
+  OFF = {step:1, empId:'', assets:[], licenses:[]};
+  renderOFFStep();
+}
+
+function renderOFFStep(){
+  const steps=['Empleado','Recuperar Equipos','Revocar Licencias','Confirmar'];
+  const stepsHtml = steps.map((s,i)=>`<div class="wiz-step ${OFF.step===i+1?'active':OFF.step>i+1?'done':''}">
+    <div class="wiz-num">${OFF.step>i+1?'✓':i+1}</div><div>${s}</div></div>`).join('');
+  const emps = getEmployees().filter(e=>e.status==='active');
+  let body='';
+
+  if(OFF.step===1){
+    body=`<div class="field"><label>Seleccionar usuario a dar de baja</label>
+      <select id="off-emp-sel" onchange="OFF.empId=this.value">
+        <option value="">— Seleccionar —</option>
+        ${emps.map(e=>`<option value="${e.id}">${empName(e)} (${e.email})</option>`).join('')}
+      </select></div>`;
+  }
+
+  if(OFF.step===2){
+    const ea = getEmpAssets(OFF.empId);
+    body=`<div class="section-hd">Selecciona los equipos recuperados</div>
+    <div class="asset-picker">
+      ${ea.length===0?'<div class="td-em">Sin equipos asignados</div>':
+        ea.map(a=>`<div class="asset-item ${OFF.assets.includes(a.id)?'selected':''}" onclick="toggleOFFAsset('${a.id}')">
+          <div class="asset-name">${ASSET_ICONS[a.type]} ${a.brand} ${a.model}</div>
+          <div class="asset-sub"><span class="serial">${a.serie||'—'}</span></div>
+        </div>`).join('')}
+    </div>`;
+  }
+
+  if(OFF.step===3){
+    const el = getEmpLicenses(OFF.empId);
+    body=`<div class="section-hd">Selecciona las licencias a revocar</div>
+    <div class="lic-picker">
+      ${el.length===0?'<div class="td-em">Sin licencias asignadas</div>':
+        el.map(l=>`<div class="lic-item ${OFF.licenses.includes(l.id)?'selected':''}" onclick="toggleOFFLic('${l.id}')">
+          <div class="lic-chk">${OFF.licenses.includes(l.id)?'✓':''}</div>
+          <div class="lic-info"><div class="lic-name">${l.name} <span class="td-em">${l.plan}</span></div>
+          <div class="lic-sub">${l.provider}</div></div>
+          <div class="lic-cost">$${licAnnualCost(l).toFixed(0)}/año</div>
+        </div>`).join('')}
+    </div>`;
+  }
+
+  if(OFF.step===4){
+    const emp = getEmployees().find(e=>e.id===OFF.empId);
+    const selAssets = getAssets().filter(a=>OFF.assets.includes(a.id));
+    const selLics = getLicenses().filter(l=>OFF.licenses.includes(l.id));
+    const savingsYear = selLics.reduce((s,l)=>s+licAnnualCost(l),0);
+    body=`
+    <div class="user-profile" style="margin-bottom:16px">
+      <div class="avatar" style="background:var(--rd)20;color:var(--rd)">${empInitials(emp||{firstName:'?',lastName:'?'})}</div>
+      <div><div style="font-size:15px;font-weight:600">${emp?empName(emp):'—'}</div>
+      <div class="td-em">${emp?.email||''}</div></div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+      <div><div class="section-hd">💻 Equipos a recuperar (${selAssets.length})</div>
+        ${selAssets.length===0?'<div class="td-em">Ninguno</div>':selAssets.map(a=>`<div style="padding:5px 0;border-bottom:1px solid var(--bd);font-size:13px">${ASSET_ICONS[a.type]} ${a.brand} ${a.model} · <span class="serial" style="font-size:11px">${a.serie}</span></div>`).join('')}
+      </div>
+      <div><div class="section-hd">🔑 Licencias a revocar (${selLics.length})</div>
+        ${selLics.length===0?'<div class="td-em">Ninguna</div>':selLics.map(l=>`<div style="padding:5px 0;border-bottom:1px solid var(--bd);font-size:13px;display:flex;justify-content:space-between"><span>${l.name}</span><span style="color:var(--gr);font-size:12px">-$${licAnnualCost(l).toFixed(0)}/año</span></div>`).join('')}
+      </div>
+    </div>
+    <div class="divider"></div>
+    <div class="summary-box">
+      <div class="section-hd">Ahorro al dar de baja</div>
+      <div class="cost-row"><div class="cost-label">Licencias liberadas / año</div><div class="cost-val" style="color:var(--gr)">-$${savingsYear.toFixed(0)}</div></div>
+      <div class="cost-row" style="border:none"><div class="cost-label">Equipos liberados</div><div class="cost-val" style="color:var(--gr)">${selAssets.length} disponible(s)</div></div>
+    </div>
+    <div style="margin-top:12px;padding:10px;background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.2);border-radius:8px;font-size:12px;color:var(--rd)">
+      ⚠️ Esta acción marcará al usuario como <strong>Inactivo</strong> y liberará los activos seleccionados.
+    </div>`;
+  }
+
+  document.getElementById('page-content').innerHTML = `
+    <div style="max-width:680px;margin:0 auto">
+      <div class="wiz-steps">${stepsHtml}</div>
+      <div style="background:var(--s1);border:1px solid var(--bd);border-radius:12px;padding:24px">
+        ${body}
+        <div style="display:flex;justify-content:space-between;margin-top:20px">
+          <button class="btn btn-ghost" onclick="${OFF.step===1?`nav('dashboard')`:`OFF.step--;renderOFFStep()`}">${OFF.step===1?'Cancelar':'← Atrás'}</button>
+          <button class="btn ${OFF.step===4?'btn-danger':'btn-primary'}" onclick="${OFF.step<4?'offNext()':'confirmOffboarding()'}">${OFF.step===4?'🚪 Confirmar Offboarding':'Siguiente →'}</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function toggleOFFAsset(id){ OFF.assets.includes(id)?OFF.assets=OFF.assets.filter(x=>x!==id):OFF.assets.push(id); renderOFFStep(); }
+function toggleOFFLic(id){ OFF.licenses.includes(id)?OFF.licenses=OFF.licenses.filter(x=>x!==id):OFF.licenses.push(id); renderOFFStep(); }
+
+function offNext(){
+  if(OFF.step===1 && !OFF.empId){ toast('Selecciona un usuario','err'); return; }
+  if(OFF.step===1){ const sel=document.getElementById('off-emp-sel'); OFF.empId=sel?.value||OFF.empId; }
+  OFF.step++; renderOFFStep();
+}
+
+function confirmOffboarding(){
+  if(!OFF.empId){ toast('Error: usuario no encontrado','err'); return; }
+  const emps = getEmployees();
+  const i = emps.findIndex(e=>e.id===OFF.empId);
+  const emp = emps[i];
+  if(!emp) return;
+
+  // Return assets
+  if(OFF.assets.length){
+    const asts = getAssets();
+    OFF.assets.forEach(aid=>{
+      const j=asts.findIndex(a=>a.id===aid);
+      if(j>=0){ asts[j].status='available'; asts[j].assignedToId=null; asts[j].assignedDate=''; }
+    });
+    saveAssets(asts);
+  }
+
+  // Revoke licenses
+  if(OFF.licenses.length){
+    let la = getLicAssign();
+    OFF.licenses.forEach(lid=>{ la=la.filter(x=>!(x.empId===OFF.empId && x.licId===lid)); });
+    saveLicAssign(la);
+  }
+
+  // Deactivate employee
+  emps[i] = {...emp, status:'inactive', endDate:new Date().toISOString().slice(0,10)};
+  saveEmployees(emps);
+
+  logActivity('offboarding',`Offboarding: ${empName(emp)} — ${OFF.assets.length} equipo(s) recuperado(s), ${OFF.licenses.length} licencia(s) revocada(s)`, OFF.empId);
+  toast(`Offboarding de ${empName(emp)} completado`,'ok');
+  updateCounts();
+  nav('dashboard');
+}
+
+// =====================================================================
+// COSTS
+// =====================================================================
+function renderCosts(){
+  const q = '';
+  document.getElementById('page-actions').innerHTML='';
+  const emps = getEmployees().filter(e=>e.status==='active').sort((a,b)=>empName(a).localeCompare(empName(b)));
+
+  const rows = emps.map(e=>{
+    const ea = getEmpAssets(e.id);
+    const el = getEmpLicenses(e.id);
+    const hw = ea.reduce((s,a)=>s+(a.purchasePrice||0),0);
+    const lc = el.reduce((s,l)=>s+licAnnualCost(l),0);
+    return {emp:e, ea, el, hw, lc, total:hw+lc};
+  }).sort((a,b)=>b.total-a.total);
+
+  const avgTotal = rows.length ? rows.reduce((s,r)=>s+r.lc,0)/rows.length : 0;
+
+  document.getElementById('page-content').innerHTML = `
+  <div class="stat-grid" style="margin-bottom:20px">
+    <div class="stat-card c-pu"><div class="lbl">Costo Lic. Promedio/usuario</div><div class="val">$${Math.round(avgTotal)}</div><div class="sub">por año</div></div>
+    <div class="stat-card c-blue"><div class="lbl">Usuarios activos</div><div class="val">${rows.length}</div><div class="sub"></div></div>
+    <div class="stat-card c-yw"><div class="lbl">Total licencias/año</div><div class="val">$${Math.round(rows.reduce((s,r)=>s+r.lc,0)).toLocaleString()}</div><div class="sub">todos los usuarios</div></div>
+    <div class="stat-card c-gr"><div class="lbl">Hardware inventariado</div><div class="val">$${Math.round(rows.reduce((s,r)=>s+r.hw,0)).toLocaleString()}</div><div class="sub">valor compra total</div></div>
+  </div>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Usuario</th><th>Sede</th><th>Equipos</th><th>Valor HW</th><th>Licencias</th><th>Costo Lic/año</th><th>Total Primer Año</th></tr></thead>
+      <tbody>
+        ${rows.map(r=>`<tr>
+          <td class="td-name">${empName(r.emp)}</td>
+          <td><span class="badge ${SEDE_COLOR[r.emp.sede]||'b-gy'}">${r.emp.sede||'—'}</span></td>
+          <td><span class="badge b-gy">${r.ea.length}</span></td>
+          <td style="font-family:monospace">${r.hw?'$'+r.hw.toFixed(0):'—'}</td>
+          <td><span class="badge b-gy">${r.el.length}</span></td>
+          <td style="font-family:monospace;color:#3b6cf7;font-weight:600">${r.lc?'$'+r.lc.toFixed(0):'—'}</td>
+          <td style="font-family:monospace;font-weight:700;color:${r.total>500?'var(--yw)':'var(--tx)'}">${r.total?'$'+r.total.toFixed(0):'—'}</td>
+        </tr>`).join('')}
+      </tbody>
+    </table>
+  </div>`;
+}
+
+// =====================================================================
+// RENEWALS
+// =====================================================================
+function renderRenewals(){
+  document.getElementById('page-actions').innerHTML='';
+  const lics = getLicenses().filter(l=>l.renewalDate).sort((a,b)=>a.renewalDate.localeCompare(b.renewalDate));
+  const now = new Date();
+
+  const groups = {overdue:[],soon:[],later:[]};
+  lics.forEach(l=>{
+    const d = new Date(l.renewalDate+'-01');
+    const diff = Math.ceil((d-now)/(1000*60*60*24));
+    if(diff<0) groups.overdue.push({...l,diff});
+    else if(diff<=90) groups.soon.push({...l,diff});
+    else groups.later.push({...l,diff});
+  });
+
+  function licCard(l){
+    const d = new Date(l.renewalDate+'-01');
+    const diff = l.diff;
+    const color = diff<0?'#dc2626':diff<30?'#dc2626':diff<60?'#d97706':'#16a34a';
+    const bgColor = diff<0?'#fee2e2':diff<30?'#fee2e2':diff<60?'#fef3c7':'#dcfce7';
+    const ann = licAnnualCost(l)*l.totalUnits;
+    return `<div class="renew-card">
+      <div class="renew-days" style="background:${bgColor};color:${color}">
+        <div class="dn">${Math.abs(diff)}</div>
+        <div class="dl">${diff<0?'vencido':'días'}</div>
+      </div>
+      <div class="renew-info">
+        <div class="renew-name">${l.name} <span style="font-weight:400;font-size:12px;color:var(--mu)">${l.plan}</span></div>
+        <div class="renew-sub">${l.company} · ${l.provider} · ${l.totalUnits} unidad(es) · ${l.paymentMethod||'Sin método'}</div>
+        <div class="renew-sub">Renovación: <strong>${l.renewalDate}</strong></div>
+      </div>
+      <div class="renew-cost">
+        <div class="amt">$${ann.toLocaleString('en-US',{minimumFractionDigits:0})}</div>
+        <div class="lbl">/ año</div>
+        <div style="margin-top:4px"><button class="btn btn-ghost btn-sm" onclick="openLicModal('${l.id}')">✏️ Editar</button></div>
+      </div>
+    </div>`;
+  }
+
+  document.getElementById('page-content').innerHTML = `
+    ${groups.overdue.length?`<div class="section-hd" style="color:var(--rd)">🚨 Vencidas (${groups.overdue.length})</div>${groups.overdue.map(licCard).join('')}<div class="divider"></div>`:''}
+    <div class="section-hd" style="color:var(--yw)">⚠️ Próximos 90 días (${groups.soon.length})</div>
+    ${groups.soon.length===0?'<div class="empty"><div class="empty-ic">✅</div>Sin vencimientos próximos</div>':groups.soon.map(licCard).join('')}
+    <div class="divider"></div>
+    <div class="section-hd" style="color:var(--mu)">📅 Más de 90 días (${groups.later.length})</div>
+    ${groups.later.map(licCard).join('')}`;
+}
+
+// =====================================================================
+// MODAL
+// =====================================================================
+function setModal(title, size, body, foot){
+  document.getElementById('modal-title').textContent = title;
+  document.getElementById('modal-body').innerHTML = body;
+  document.getElementById('modal-foot').innerHTML = foot||'';
+  const box = document.getElementById('modal-box');
+  box.className = 'modal' + (size?' '+size:'');
+  document.getElementById('overlay').classList.add('show');
+}
+function closeModal(){ document.getElementById('overlay').classList.remove('show'); }
+
+// =====================================================================
+// TOAST
+// =====================================================================
+function toast(msg, type='inf'){
+  const tc = document.getElementById('toasts');
+  const t = document.createElement('div');
+  const icons = {ok:'✅',err:'❌',inf:'ℹ️'};
+  t.className = `toast t-${type}`;
+  t.innerHTML = `<span>${icons[type]||'ℹ️'}</span> ${msg}`;
+  tc.appendChild(t);
+  setTimeout(()=>t.remove(), 3200);
+}
+
+// =====================================================================
+// HELPERS
+// =====================================================================
+function v(id){ const el=document.getElementById(id); return el?el.value.trim():''; }
+
+// =====================================================================
+// INIT
+// =====================================================================
+seedIfEmpty();
+updateCounts();
+nav('dashboard');
+</script>
+</body>
+</html>
