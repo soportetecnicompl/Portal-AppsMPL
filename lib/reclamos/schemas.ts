@@ -7,7 +7,7 @@ export const IDENTIDAD_REGEX = /^\d{4}-\d{4}-\d{5}$/
 // son de la póliza y sirven para la sincronización a Salesforce (incremento 2).
 export const gastosMedicosSchema = z.object({
   diagnostico:    z.string().trim().min(1, 'El diagnóstico es requerido'),
-  total:          z.number({ invalid_type_error: 'El monto es requerido' }).positive('El monto debe ser mayor a 0'),
+  total:          z.number({ error: 'El monto es requerido' }).positive('El monto debe ser mayor a 0'),
   detalle_id:     z.string().trim().min(1, 'Falta la referencia de la póliza (detalle_id)'),
   dependiente_id: z.string().trim().default(''),
   certificado:    z.string().trim().default(''),

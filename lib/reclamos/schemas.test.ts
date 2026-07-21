@@ -29,6 +29,14 @@ describe('gastosMedicosSchema', () => {
     const r = gastosMedicosSchema.safeParse({ diagnostico: 'X', total: 10, detalle_id: '' })
     expect(r.success).toBe(false)
   })
+  it('rechaza total no numérico con el mensaje en español', () => {
+    const r = gastosMedicosSchema.safeParse({ diagnostico: 'X', detalle_id: 'a0X' })
+    expect(r.success).toBe(false)
+    if (!r.success) {
+      const totalIssue = r.error.issues.find(i => i.path[0] === 'total')
+      expect(totalIssue?.message).toBe('El monto es requerido')
+    }
+  })
   it('rellena dependiente_id y certificado como vacíos por defecto', () => {
     const r = gastosMedicosSchema.parse({ diagnostico: 'X', total: 10, detalle_id: 'a0X' })
     expect(r.dependiente_id).toBe('')
