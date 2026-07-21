@@ -51,12 +51,13 @@ export async function crearReclamoGM(
 
   if (error || !reclamo) return { error: error?.message ?? 'No se pudo crear el reclamo' }
 
-  await sb.from('reclamo_notas').insert({
+  const { error: notaError } = await sb.from('reclamo_notas').insert({
     reclamo_id: reclamo.id,
     autor_email: email,
     tipo: 'sistema',
     contenido: `Reclamo ${reclamo.numero} creado (Gastos Médicos). Pendiente de sincronizar con Salesforce.`,
   })
+  if (notaError) console.error(`[reclamos] nota de creación no registrada para ${reclamo.id}:`, notaError.message)
   await logAudit(email, 'crear', reclamo.id, { tipo: 'gastos_medicos', numero: reclamo.numero })
   revalidate()
   return { success: true, id: reclamo.id }
@@ -83,7 +84,7 @@ export async function cambiarEstado(
     .eq('id', reclamoId)
   if (error) return { error: error.message }
 
-  await sb.from('reclamo_notas').insert({
+  const { error: notaError } = await sb.from('reclamo_notas').insert({
     reclamo_id: reclamoId,
     autor_email: email,
     tipo: 'cambio_estado',
@@ -91,6 +92,7 @@ export async function cambiarEstado(
     estado_anterior: reclamo.estado,
     estado_nuevo: siguiente,
   })
+  if (notaError) console.error(`[reclamos] nota de cambio de estado no registrada para ${reclamoId}:`, notaError.message)
   await logAudit(email, 'cambiar_estado', reclamoId, { de: reclamo.estado, a: siguiente })
   revalidate()
   return { success: true }
