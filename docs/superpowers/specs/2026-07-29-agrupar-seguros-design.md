@@ -173,7 +173,7 @@ build verificado en worktree limpio antes de mergear.
 
 ## Fuera de alcance
 
-- Cualquier cambio al modelo de permisos, a `portal_access` o a `portal_roles`.
+- Cualquier cambio al modelo de permisos, a `user_portal_access` o a `portal_roles`.
 - Los paneles de admin (`usuarios`, `roles`): siguen operando sobre el catálogo `portales`.
 - Construir la funcionalidad de Pólizas y Órdenes de Trabajo: siguen como "en construcción".
 - Los módulos RRHH, Nómina e Inventario: se quedan como "Próximamente".
