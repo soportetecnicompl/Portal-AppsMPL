@@ -146,7 +146,7 @@ export function TableroView({ reclamos, tipos }: Props) {
                 return (
                   <tr
                     key={r.id}
-                    onClick={() => router.push(`/portales/reclamos/${r.id}`)}
+                    onClick={() => router.push(`/portales/seguros/reclamos/${r.id}`)}
                     className="border-b border-brand-10/50 last:border-0 hover:bg-brand-10/40 cursor-pointer"
                   >
                     <td className="px-4 py-3 font-mono text-xs font-semibold text-brand-100">{r.numero}</td>

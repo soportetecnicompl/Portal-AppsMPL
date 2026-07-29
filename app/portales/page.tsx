@@ -2,7 +2,7 @@ import { auth } from "@/auth"
 import { redirect } from "next/navigation"
 import { Header } from "@/components/header"
 import { PortalCard } from "@/components/portal-card"
-import { portales } from "@/lib/portales"
+import { portalesRaiz, GRUPO_SEGUROS, buscarPortalPorId, puedeVerSeguros } from "@/lib/portales"
 import { getPortalUserByEmail } from "@/lib/portal-admin/queries"
 import { Lock, Settings } from "lucide-react"
 import Link from "next/link"
@@ -30,7 +30,7 @@ export default async function PortalesPage({
 
   // Nombre del portal bloqueado (si viene del redirect)
   const blockedPortal = sin_acceso
-    ? portales.find(p => p.id === sin_acceso)?.nombre ?? sin_acceso
+    ? buscarPortalPorId(sin_acceso)?.nombre ?? sin_acceso
     : null
 
   return (
@@ -66,11 +66,15 @@ export default async function PortalesPage({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {portales.map(portal => (
+            {[...portalesRaiz(), GRUPO_SEGUROS].map(portal => (
               <PortalCard
                 key={portal.id}
                 portal={portal}
-                locked={!canAccess(portal.id)}
+                locked={
+                  portal.id === GRUPO_SEGUROS.id
+                    ? !puedeVerSeguros(accessSet, isSuperAdmin)
+                    : !canAccess(portal.id)
+                }
               />
             ))}
           </div>

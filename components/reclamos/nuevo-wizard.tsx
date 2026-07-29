@@ -81,7 +81,7 @@ export function NuevoWizard() {
         },
       })
       if ('error' in res) { setError(res.error); return }
-      router.push(`/portales/reclamos/${res.id}`)
+      router.push(`/portales/seguros/reclamos/${res.id}`)
     })
   }
 
