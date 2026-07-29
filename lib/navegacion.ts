@@ -37,12 +37,17 @@ export function rutaAMigaja(pathname: string): Miga[] {
 
   const migas: Miga[] = []
   let acumulado = ''
+  let ultimoSegmentoProdujoMiga = false
   for (const seg of segmentos) {
     acumulado += `/${seg}`
     const label = nombrarSegmento(seg)
+    ultimoSegmentoProdujoMiga = label !== null
     if (label) migas.push({ label, href: acumulado })
   }
-  // La pantalla actual no se enlaza a sí misma
-  if (migas.length > 0) delete migas[migas.length - 1].href
+  // La pantalla actual no se enlaza a sí misma, pero solo cuando el último
+  // segmento de la ruta fue el que generó esa miga. Si se omitió (p. ej. un
+  // uuid), la última miga sigue siendo un nivel de navegación real — no la
+  // pantalla actual — y debe conservar su enlace.
+  if (migas.length > 0 && ultimoSegmentoProdujoMiga) delete migas[migas.length - 1].href
   return migas
 }

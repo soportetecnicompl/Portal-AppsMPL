@@ -32,6 +32,11 @@ describe('rutaAMigaja', () => {
     expect(migas.map(m => m.label)).toEqual(['Portales', 'Seguros', 'Reclamos'])
   })
 
+  it('cuando el uuid se omite, Reclamos deja de ser la última miga y conserva su enlace', () => {
+    const migas = rutaAMigaja('/portales/seguros/reclamos/3f8b7c2e-1a4d-4c9e-8b2a-9f1e5d6c7a8b')
+    expect(migas[2]).toEqual({ label: 'Reclamos', href: '/portales/seguros/reclamos' })
+  })
+
   it('devuelve vacío fuera de portales', () => {
     expect(rutaAMigaja('/')).toEqual([])
   })
