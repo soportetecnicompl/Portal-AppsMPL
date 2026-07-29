@@ -2,12 +2,11 @@ import {
   Users,
   Wallet,
   Package,
-  BarChart3,
   Laptop,
-  Handshake,
   ClipboardList,
   FileText,
   FolderKanban,
+  Umbrella,
   type LucideIcon,
 } from "lucide-react"
 import type { PortalIconName } from "@/lib/portales"
@@ -21,12 +20,11 @@ const ICONS: Record<PortalIconName, LucideIcon> = {
   Users,
   Wallet,
   Package,
-  BarChart3,
   Laptop,
-  Handshake,
   ClipboardList,
   FileText,
   FolderKanban,
+  Umbrella,
 }
 
 interface PortalIconProps {
