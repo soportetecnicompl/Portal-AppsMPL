@@ -9,7 +9,7 @@ import { buscarPolizas, type Poliza } from './polizas'
 import { getReclamo } from './queries'
 import type { EstadoReclamo } from './types'
 
-const revalidate = () => revalidatePath('/portales/reclamos', 'layout')
+const revalidate = () => revalidatePath('/portales/seguros/reclamos', 'layout')
 
 export async function buscarPolizasAction(
   identidad: string,

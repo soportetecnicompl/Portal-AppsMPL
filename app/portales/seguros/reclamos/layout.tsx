@@ -16,7 +16,7 @@ export default async function ReclamosLayout({ children }: { children: React.Rea
   const isSuperAdmin = portalUser?.is_super_admin ?? false
   const access = portalUser?.access?.find(a => a.portal_id === PORTAL_ID)
 
-  if (!isSuperAdmin && !access) redirect(`/portales?sin_acceso=${PORTAL_ID}`)
+  if (!isSuperAdmin && !access) redirect(`/portales/seguros?sin_acceso=${PORTAL_ID}`)
 
   const roleKey = isSuperAdmin ? 'admin' : (access?.role ?? 'viewer')
 

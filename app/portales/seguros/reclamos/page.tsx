@@ -20,7 +20,7 @@ export default async function ReclamosPage() {
         </div>
         {ctx.perms.canCreate && (
           <Link
-            href="/portales/reclamos/nuevo"
+            href="/portales/seguros/reclamos/nuevo"
             className="inline-flex items-center gap-1.5 bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors"
           >
             <Plus className="w-4 h-4" strokeWidth={2} aria-hidden />

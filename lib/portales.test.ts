@@ -70,3 +70,15 @@ describe('puedeVerSeguros', () => {
     expect(puedeVerSeguros(new Set(), false)).toBe(false)
   })
 })
+
+describe('direcciones de los módulos de seguros', () => {
+  it('todas viven bajo /portales/seguros/', () => {
+    for (const portal of portalesDeSeguros()) {
+      expect(portal.url.startsWith('/portales/seguros/')).toBe(true)
+    }
+  })
+
+  it('la tarjeta de grupo apunta al índice de Seguros', () => {
+    expect(GRUPO_SEGUROS.url).toBe('/portales/seguros')
+  })
+})
