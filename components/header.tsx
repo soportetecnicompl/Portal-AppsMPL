@@ -1,6 +1,8 @@
 import Image from "next/image"
+import Link from "next/link"
 import { LayoutGrid } from "lucide-react"
 import { auth, signOut } from "@/auth"
+import { Migaja } from "@/components/migaja"
 
 export async function Header() {
   const session = await auth()
@@ -11,9 +13,12 @@ export async function Header() {
   return (
     <header className="bg-ink-0 border-b border-brand-10 sticky top-0 z-10">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2.5">
-          <LayoutGrid className="w-6 h-6 text-brand" strokeWidth={2} aria-hidden />
-          <span className="font-bold text-brand-100 text-lg tracking-tight">Portal MPL</span>
+        <div className="flex items-center gap-4 min-w-0">
+          <Link href="/portales" className="flex items-center gap-2.5 flex-shrink-0 group">
+            <LayoutGrid className="w-6 h-6 text-brand" strokeWidth={2} aria-hidden />
+            <span className="font-bold text-brand-100 text-lg tracking-tight group-hover:text-brand transition-colors">Portal MPL</span>
+          </Link>
+          <Migaja />
         </div>
 
         <div className="flex items-center gap-4">

@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react'
 import { getReclamos, getReclamoTipos } from '@/lib/reclamos/queries'
 import { requireReclamosPerms } from '@/lib/reclamos/guard'
 import { TableroView } from '@/components/reclamos/tablero-view'
+import { VolverA } from '@/components/volver-a'
 
 export default async function ReclamosPage() {
   const [reclamos, tipos, ctx] = await Promise.all([
@@ -13,6 +14,7 @@ export default async function ReclamosPage() {
 
   return (
     <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+      <VolverA href="/portales/seguros" label="Volver a Seguros" />
       <div className="mb-6 flex items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-brand-100">Reclamos</h1>

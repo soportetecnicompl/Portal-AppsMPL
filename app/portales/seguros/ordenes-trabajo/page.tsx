@@ -1,8 +1,10 @@
 import { Construction } from 'lucide-react'
+import { VolverA } from '@/components/volver-a'
 
 export default function OrdenesTrabajoPage() {
   return (
     <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+      <VolverA href="/portales/seguros" label="Volver a Seguros" />
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-brand-100">Órdenes de Trabajo</h1>
         <p className="text-ink-60 mt-1 text-sm">Solicitudes de endoso, renovación y póliza nueva — de la solicitud a la aprobación</p>
