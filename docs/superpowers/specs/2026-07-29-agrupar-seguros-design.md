@@ -181,14 +181,18 @@ build verificado en worktree limpio antes de mergear.
 ## Pendiente de dato del usuario
 
 El admin permite asignar acceso a cualquier módulo del catálogo, incluidos los que están en
-"Próximamente". Si existen filas de `portal_access` con `portal_id` en `('crm','reportes')`,
-al quitarlos del catálogo esos registros quedan en la tabla pero **invisibles en el admin**,
-imposibles de revocar desde la interfaz. No rompen nada, porque no hay rutas que proteger,
-pero queda basura. El usuario correrá:
+"Próximamente". Si existen filas de `user_portal_access` (accesos de usuarios) o de
+`portal_roles` (roles configurados) con `portal_id` en `('crm','reportes')`, al quitarlos del
+catálogo esos registros quedan en la base pero **invisibles en el admin**, imposibles de
+revocar desde la interfaz. No rompen nada, porque no hay rutas que proteger, pero queda
+basura. El usuario correrá:
 
 ```sql
-select portal_id, count(*) from portal_access
-where portal_id in ('crm','reportes') group by portal_id;
+select 'user_portal_access' as tabla, portal_id, count(*)
+from user_portal_access where portal_id in ('crm','reportes') group by portal_id
+union all
+select 'portal_roles', portal_id, count(*)
+from portal_roles where portal_id in ('crm','reportes') group by portal_id;
 ```
 
 Si devuelve filas, el plan incluirá el `delete` correspondiente. Si no, no se hace nada.
