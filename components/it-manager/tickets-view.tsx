@@ -2,6 +2,7 @@
 
 import { useState, useTransition, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
+import { CheckCircle, XCircle, AlertTriangle, Clock, Timer, BarChart3, Zap, X, Search, MessageCircle, Pencil, Ticket as TicketIcon, User, Laptop, KeyRound, UserCog, Trash2 } from 'lucide-react'
 import { updateTicket, deleteTicket, addComment, createTicket } from '@/lib/it-manager/ticket-actions'
 import { empName } from '@/lib/it-manager/types'
 import type { Ticket, TicketComment, TicketType, TicketStatus, TicketPriority, Employee, Asset, License } from '@/lib/it-manager/types'
@@ -10,19 +11,19 @@ import { usePerms } from './permission-context'
 
 // ─── Meta ─────────────────────────────────────────────────────
 const STATUS_META: Record<TicketStatus, { label: string; color: string; bg: string; dot: string }> = {
-  abierto:     { label: 'Abierto',      color: 'text-blue-700',   bg: 'bg-blue-50 border-blue-200',   dot: 'bg-blue-500'   },
-  en_progreso: { label: 'En progreso',  color: 'text-amber-700',  bg: 'bg-amber-50 border-amber-200', dot: 'bg-amber-500'  },
-  pendiente:   { label: 'Pendiente',    color: 'text-yellow-700', bg: 'bg-yellow-50 border-yellow-200', dot: 'bg-yellow-500'},
-  resuelto:    { label: 'Resuelto',     color: 'text-green-700',  bg: 'bg-green-50 border-green-200', dot: 'bg-green-500'  },
-  cancelado:   { label: 'Cancelado',    color: 'text-gray-600',   bg: 'bg-gray-100 border-gray-200',  dot: 'bg-gray-400'   },
-  escalado:    { label: 'Escalado',     color: 'text-red-700',    bg: 'bg-red-50 border-red-200',     dot: 'bg-red-500'    },
+  abierto:     { label: 'Abierto',      color: 'text-info-150',    bg: 'bg-info-10 border-info-150/20',       dot: 'bg-info-100'    },
+  en_progreso: { label: 'En progreso',  color: 'text-warning-150', bg: 'bg-warning-10 border-warning-150/20', dot: 'bg-warning-100' },
+  pendiente:   { label: 'Pendiente',    color: 'text-warning-150', bg: 'bg-warning-10 border-warning-150/20', dot: 'bg-warning-100' },
+  resuelto:    { label: 'Resuelto',     color: 'text-success-150', bg: 'bg-success-10 border-success-150/20', dot: 'bg-success-100' },
+  cancelado:   { label: 'Cancelado',    color: 'text-ink-60',      bg: 'bg-ink-10 border-brand-10',           dot: 'bg-ink-40'      },
+  escalado:    { label: 'Escalado',     color: 'text-error-150',   bg: 'bg-error-10 border-error-100/20',     dot: 'bg-error-100'   },
 }
 
 const PRIORITY_META: Record<TicketPriority, { label: string; color: string; bg: string }> = {
-  baja:    { label: 'Baja',    color: 'text-gray-600',   bg: 'bg-gray-100'    },
-  media:   { label: 'Media',   color: 'text-blue-700',   bg: 'bg-blue-50'     },
-  alta:    { label: 'Alta',    color: 'text-orange-700', bg: 'bg-orange-50'   },
-  critica: { label: 'Crítica', color: 'text-red-700',    bg: 'bg-red-50'      },
+  baja:    { label: 'Baja',    color: 'text-ink-60',      bg: 'bg-ink-10'      },
+  media:   { label: 'Media',   color: 'text-info-150',    bg: 'bg-info-10'     },
+  alta:    { label: 'Alta',    color: 'text-warning-150', bg: 'bg-warning-10'  },
+  critica: { label: 'Crítica', color: 'text-error-150',   bg: 'bg-error-10'    },
 }
 
 const TYPE_META: Record<TicketType, { label: string; icon: string }> = {
@@ -61,10 +62,10 @@ const STATUS_FLOW: Record<TicketStatus, { label: string; next: TicketStatus; var
 }
 
 const VARIANT_CLASS = {
-  primary: 'bg-blue-600 hover:bg-blue-700 text-white',
-  success: 'bg-green-600 hover:bg-green-700 text-white',
-  danger:  'bg-red-100 hover:bg-red-200 text-red-700 border border-red-200',
-  warn:    'bg-amber-100 hover:bg-amber-200 text-amber-700 border border-amber-200',
+  primary: 'bg-brand-hover hover:bg-brand text-ink-0',
+  success: 'bg-success-150 hover:bg-success-200 text-ink-0',
+  danger:  'bg-error-10 hover:bg-error-100/10 text-error-150 border border-error-100/20',
+  warn:    'bg-warning-10 hover:bg-warning-100/10 text-warning-150 border border-warning-150/20',
 }
 
 function timeAgo(iso: string) {
@@ -84,21 +85,21 @@ function SlaBadge({ ticket }: { ticket: Ticket }) {
   const isFinished = ticket.status === 'resuelto' || ticket.status === 'cancelado'
 
   if (isFinished) {
-    if (info.resolvedOnTime === true)  return <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-green-50 text-green-700 border border-green-200">✓ En SLA</span>
-    if (info.resolvedOnTime === false) return <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200">✗ Fuera SLA</span>
+    if (info.resolvedOnTime === true)  return <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-success-10 text-success-150 border border-success-150/20"><CheckCircle className="w-3 h-3" strokeWidth={2} aria-hidden /> En SLA</span>
+    if (info.resolvedOnTime === false) return <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-error-10 text-error-150 border border-error-100/20"><XCircle className="w-3 h-3" strokeWidth={2} aria-hidden /> Fuera SLA</span>
     return null
   }
 
   const cls =
-    info.status === 'breached' ? 'bg-red-50 text-red-700 border-red-200 animate-pulse' :
-    info.status === 'warning'  ? 'bg-amber-50 text-amber-700 border-amber-200' :
-                                 'bg-gray-50 text-gray-500 border-gray-200'
+    info.status === 'breached' ? 'bg-error-10 text-error-150 border-error-100/20 animate-pulse' :
+    info.status === 'warning'  ? 'bg-warning-10 text-warning-150 border-warning-150/20' :
+                                 'bg-page text-ink-60 border-brand-10'
 
-  const icon = info.status === 'breached' ? '🚨' : info.status === 'warning' ? '⏳' : '⏱'
+  const Icon = info.status === 'breached' ? AlertTriangle : info.status === 'warning' ? Clock : Timer
 
   return (
     <span className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border ${cls}`}>
-      {icon} {info.label}
+      <Icon className="w-3 h-3" strokeWidth={2} aria-hidden /> {info.label}
     </span>
   )
 }
@@ -110,57 +111,57 @@ function SLADashboard({ tickets }: { tickets: Ticket[] }) {
   return (
     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
       {/* Vencidos */}
-      <div className={`rounded-xl border p-3.5 ${stats.breached > 0 ? 'bg-red-50 border-red-200' : 'bg-white border-gray-200'}`}>
+      <div className={`rounded-md border p-3.5 ${stats.breached > 0 ? 'bg-error-10 border-error-100/20' : 'bg-ink-0 border-brand-10'}`}>
         <div className="flex items-center justify-between mb-1">
-          <span className="text-xs font-semibold text-[#6b7a99] uppercase tracking-wide">Vencidos</span>
-          <span className="text-lg">🚨</span>
+          <span className="text-xs font-semibold text-ink-60 uppercase tracking-wide">Vencidos</span>
+          <AlertTriangle className="w-5 h-5 text-ink-60" strokeWidth={2} aria-hidden />
         </div>
-        <p className={`text-2xl font-black ${stats.breached > 0 ? 'text-red-600' : 'text-gray-400'}`}>{stats.breached}</p>
-        <p className="text-[10px] text-[#6b7a99] mt-0.5">tickets activos fuera de SLA</p>
+        <p className={`text-2xl font-black ${stats.breached > 0 ? 'text-error-150' : 'text-ink-40'}`}>{stats.breached}</p>
+        <p className="text-[10px] text-ink-60 mt-0.5">tickets activos fuera de SLA</p>
       </div>
 
       {/* En riesgo */}
-      <div className={`rounded-xl border p-3.5 ${stats.warning > 0 ? 'bg-amber-50 border-amber-200' : 'bg-white border-gray-200'}`}>
+      <div className={`rounded-md border p-3.5 ${stats.warning > 0 ? 'bg-warning-10 border-warning-150/20' : 'bg-ink-0 border-brand-10'}`}>
         <div className="flex items-center justify-between mb-1">
-          <span className="text-xs font-semibold text-[#6b7a99] uppercase tracking-wide">En riesgo</span>
-          <span className="text-lg">⏳</span>
+          <span className="text-xs font-semibold text-ink-60 uppercase tracking-wide">En riesgo</span>
+          <Clock className="w-5 h-5 text-ink-60" strokeWidth={2} aria-hidden />
         </div>
-        <p className={`text-2xl font-black ${stats.warning > 0 ? 'text-amber-600' : 'text-gray-400'}`}>{stats.warning}</p>
-        <p className="text-[10px] text-[#6b7a99] mt-0.5">menos del 25% del tiempo</p>
+        <p className={`text-2xl font-black ${stats.warning > 0 ? 'text-warning-150' : 'text-ink-40'}`}>{stats.warning}</p>
+        <p className="text-[10px] text-ink-60 mt-0.5">menos del 25% del tiempo</p>
       </div>
 
       {/* Cumplimiento histórico */}
-      <div className="rounded-xl border bg-white border-gray-200 p-3.5">
+      <div className="rounded-md border bg-ink-0 border-brand-10 p-3.5">
         <div className="flex items-center justify-between mb-1">
-          <span className="text-xs font-semibold text-[#6b7a99] uppercase tracking-wide">Cumplimiento</span>
-          <span className="text-lg">📊</span>
+          <span className="text-xs font-semibold text-ink-60 uppercase tracking-wide">Cumplimiento</span>
+          <BarChart3 className="w-5 h-5 text-ink-60" strokeWidth={2} aria-hidden />
         </div>
         {stats.compliancePct !== null ? (
           <>
-            <p className={`text-2xl font-black ${stats.compliancePct >= 80 ? 'text-green-600' : stats.compliancePct >= 60 ? 'text-amber-600' : 'text-red-600'}`}>
+            <p className={`text-2xl font-black ${stats.compliancePct >= 80 ? 'text-success-150' : stats.compliancePct >= 60 ? 'text-warning-150' : 'text-error-150'}`}>
               {stats.compliancePct}%
             </p>
-            <div className="h-1 bg-gray-100 rounded-full mt-1.5 mb-0.5 overflow-hidden">
-              <div className={`h-full rounded-full transition-all ${stats.compliancePct >= 80 ? 'bg-green-500' : stats.compliancePct >= 60 ? 'bg-amber-400' : 'bg-red-500'}`}
+            <div className="h-1 bg-ink-10 rounded-full mt-1.5 mb-0.5 overflow-hidden">
+              <div className={`h-full rounded-full transition-all ${stats.compliancePct >= 80 ? 'bg-success-100' : stats.compliancePct >= 60 ? 'bg-warning-100' : 'bg-error-100'}`}
                 style={{ width: `${stats.compliancePct}%` }} />
             </div>
-            <p className="text-[10px] text-[#6b7a99]">{stats.resolvedOnTime} de {stats.resolvedOnTime + stats.resolvedOffTime} resueltos</p>
+            <p className="text-[10px] text-ink-60">{stats.resolvedOnTime} de {stats.resolvedOnTime + stats.resolvedOffTime} resueltos</p>
           </>
         ) : (
-          <><p className="text-2xl font-black text-gray-300">—</p><p className="text-[10px] text-[#6b7a99]">Sin tickets resueltos</p></>
+          <><p className="text-2xl font-black text-ink-40">—</p><p className="text-[10px] text-ink-60">Sin tickets resueltos</p></>
         )}
       </div>
 
       {/* Tiempo promedio resolución */}
-      <div className="rounded-xl border bg-white border-gray-200 p-3.5">
+      <div className="rounded-md border bg-ink-0 border-brand-10 p-3.5">
         <div className="flex items-center justify-between mb-1">
-          <span className="text-xs font-semibold text-[#6b7a99] uppercase tracking-wide">Prom. resolución</span>
-          <span className="text-lg">⚡</span>
+          <span className="text-xs font-semibold text-ink-60 uppercase tracking-wide">Prom. resolución</span>
+          <Zap className="w-5 h-5 text-ink-60" strokeWidth={2} aria-hidden />
         </div>
-        <p className={`text-2xl font-black ${stats.avgResolutionLabel ? 'text-blue-600' : 'text-gray-300'}`}>
+        <p className={`text-2xl font-black ${stats.avgResolutionLabel ? 'text-brand' : 'text-ink-40'}`}>
           {stats.avgResolutionLabel ?? '—'}
         </p>
-        <p className="text-[10px] text-[#6b7a99] mt-0.5">
+        <p className="text-[10px] text-ink-60 mt-0.5">
           {activeTotal > 0 ? `${activeTotal} activos` : 'Sin activos'}
           {' · '}
           <span className="font-medium">critica≤2h alta≤8h media≤24h</span>
@@ -182,7 +183,7 @@ function useToast() {
   return { toasts, show }
 }
 
-const INP = 'border border-gray-200 rounded-lg px-3 py-2 text-sm text-[#1a2035] outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 w-full bg-white'
+const INP = 'border border-brand-10 rounded-sm px-3 py-2 text-sm text-brand-100 outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full bg-ink-0'
 
 // ─── Modal de comentarios + detalle ───────────────────────────
 function TicketDetailModal({
@@ -283,33 +284,37 @@ function TicketDetailModal({
 
   return (
     <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-[720px] max-w-full max-h-[90vh] flex flex-col">
+      <div className="bg-ink-0 rounded-md shadow-12 w-[720px] max-w-full max-h-[90vh] flex flex-col">
 
         {/* Header */}
-        <div className="px-6 py-4 border-b border-gray-100 flex-shrink-0">
+        <div className="px-6 py-4 border-b border-brand-10 flex-shrink-0">
           <div className="flex items-start justify-between gap-3">
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 mb-1">
-                <span className="text-xs font-mono text-[#6b7a99] font-semibold">#{ticket.number}</span>
+                <span className="text-xs font-mono text-ink-60 font-semibold">#{ticket.number}</span>
                 <span className={`text-xs font-semibold px-2 py-0.5 rounded-full border ${sm.bg} ${sm.color}`}>{sm.label}</span>
                 <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${pm.bg} ${pm.color}`}>{pm.label}</span>
-                <span className="text-xs text-[#6b7a99]">{tm.icon} {tm.label}</span>
+                <span className="text-xs text-ink-60">{tm.icon} {tm.label}</span>
               </div>
-              <p className="font-bold text-[#1a2035] text-base leading-snug truncate">{ticket.title}</p>
-              <p className="text-xs text-[#6b7a99] mt-0.5">{timeAgo(ticket.created_at)} · por {ticket.created_by || 'IT'}</p>
+              <p className="font-bold text-brand-100 text-base leading-snug truncate">{ticket.title}</p>
+              <p className="text-xs text-ink-60 mt-0.5">{timeAgo(ticket.created_at)} · por {ticket.created_by || 'IT'}</p>
             </div>
-            <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl leading-none flex-shrink-0">✕</button>
+            <button onClick={onClose} className="text-ink-40 hover:text-ink-60 text-xl leading-none flex-shrink-0"><X className="w-5 h-5" strokeWidth={2} aria-hidden /></button>
           </div>
 
           {/* Tabs */}
-          <div className="flex gap-1 mt-3 border-b border-gray-100 -mb-4 pb-0">
+          <div className="flex gap-1 mt-3 border-b border-brand-10 -mb-4 pb-0">
             {(['detalle','comentarios', ...(canEdit ? ['editar'] : [])] as ('detalle'|'comentarios'|'editar')[]).map(t => (
               <button key={t} onClick={() => setTab(t)}
                 className={`px-3 py-2 text-xs font-medium border-b-2 transition-colors ${
-                  tab === t ? 'border-blue-600 text-blue-600' : 'border-transparent text-[#6b7a99] hover:text-[#1a2035]'
+                  tab === t ? 'border-brand text-brand' : 'border-transparent text-ink-60 hover:text-brand-100'
                 }`}
               >
-                {t === 'detalle' ? '🔎 Detalle' : t === 'comentarios' ? `💬 Comentarios${comments ? ` (${comments.length})` : ''}` : '✏️ Editar'}
+                {t === 'detalle'
+                  ? <span className="inline-flex items-center gap-1.5"><Search className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> Detalle</span>
+                  : t === 'comentarios'
+                  ? <span className="inline-flex items-center gap-1.5"><MessageCircle className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> Comentarios{comments ? ` (${comments.length})` : ''}</span>
+                  : <span className="inline-flex items-center gap-1.5"><Pencil className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> Editar</span>}
               </button>
             ))}
           </div>
@@ -327,12 +332,12 @@ function TicketDetailModal({
                   {ticket.employee ? (
                     <div>
                       <p className="font-medium">{empName(ticket.employee)}</p>
-                      <p className="text-[#6b7a99] text-xs">{ticket.employee.email} · {ticket.employee.sede}</p>
+                      <p className="text-ink-60 text-xs">{ticket.employee.email} · {ticket.employee.sede}</p>
                     </div>
-                  ) : <span className="text-[#6b7a99]">—</span>}
+                  ) : <span className="text-ink-60">—</span>}
                 </DetailRow>
                 <DetailRow label="Asignado a">
-                  <p className="font-medium">{ticket.assigned_to || <span className="text-[#6b7a99] font-normal">Sin asignar</span>}</p>
+                  <p className="font-medium">{ticket.assigned_to || <span className="text-ink-60 font-normal">Sin asignar</span>}</p>
                 </DetailRow>
                 {ticket.asset && (
                   <DetailRow label="Equipo vinculado">
@@ -357,16 +362,16 @@ function TicketDetailModal({
               {/* Descripción */}
               {ticket.description && (
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-widest text-[#6b7a99] mb-2">Descripción</p>
-                  <p className="text-sm text-[#1a2035] whitespace-pre-wrap bg-gray-50 rounded-lg p-3 border border-gray-100">{ticket.description}</p>
+                  <p className="text-xs font-bold uppercase tracking-widest text-ink-60 mb-2">Descripción</p>
+                  <p className="text-sm text-brand-100 whitespace-pre-wrap bg-page rounded-sm p-3 border border-brand-10">{ticket.description}</p>
                 </div>
               )}
 
               {/* Notas internas */}
               {ticket.notes && (
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-widest text-[#6b7a99] mb-2">Notas internas</p>
-                  <p className="text-sm text-amber-800 whitespace-pre-wrap bg-amber-50 rounded-lg p-3 border border-amber-100">{ticket.notes}</p>
+                  <p className="text-xs font-bold uppercase tracking-widest text-ink-60 mb-2">Notas internas</p>
+                  <p className="text-sm text-warning-200 whitespace-pre-wrap bg-warning-10 rounded-sm p-3 border border-warning-150/20">{ticket.notes}</p>
                 </div>
               )}
             </div>
@@ -377,27 +382,27 @@ function TicketDetailModal({
             <div className="flex flex-col h-full">
               <div className="flex-1 px-6 py-4 space-y-3 min-h-[200px]">
                 {comments === null ? (
-                  <p className="text-sm text-center text-[#6b7a99] py-8">Cargando comentarios...</p>
+                  <p className="text-sm text-center text-ink-60 py-8">Cargando comentarios...</p>
                 ) : comments.length === 0 ? (
-                  <p className="text-sm text-center text-[#6b7a99] py-8 opacity-60">Sin comentarios todavía</p>
+                  <p className="text-sm text-center text-ink-60 py-8 opacity-60">Sin comentarios todavía</p>
                 ) : comments.map(c => (
                   <div key={c.id} className="flex gap-3">
-                    <div className="w-7 h-7 rounded-full bg-gradient-to-br from-blue-600 to-purple-600 flex items-center justify-center text-white text-[10px] font-bold flex-shrink-0 mt-0.5">
+                    <div className="w-7 h-7 rounded-full bg-gradient-to-br from-brand to-brand-hover flex items-center justify-center text-ink-0 text-[10px] font-bold flex-shrink-0 mt-0.5">
                       {c.author.charAt(0).toUpperCase()}
                     </div>
-                    <div className="flex-1 bg-gray-50 rounded-xl rounded-tl-sm px-3 py-2 border border-gray-100">
+                    <div className="flex-1 bg-page rounded-md rounded-tl-sm px-3 py-2 border border-brand-10">
                       <div className="flex items-center gap-2 mb-1">
-                        <span className="text-xs font-semibold text-[#1a2035]">{c.author}</span>
-                        <span className="text-[10px] text-[#6b7a99]">{timeAgo(c.created_at)}</span>
+                        <span className="text-xs font-semibold text-brand-100">{c.author}</span>
+                        <span className="text-[10px] text-ink-60">{timeAgo(c.created_at)}</span>
                       </div>
-                      <p className="text-sm text-[#1a2035] whitespace-pre-wrap">{c.message}</p>
+                      <p className="text-sm text-brand-100 whitespace-pre-wrap">{c.message}</p>
                     </div>
                   </div>
                 ))}
                 <div ref={commentsEndRef} />
               </div>
               {/* Form nuevo comentario */}
-              <div className="border-t border-gray-100 px-6 py-4 bg-gray-50/50 flex-shrink-0 space-y-2">
+              <div className="border-t border-brand-10 px-6 py-4 bg-page flex-shrink-0 space-y-2">
                 <input
                   className={INP}
                   placeholder="Tu nombre o iniciales..."
@@ -416,7 +421,7 @@ function TicketDetailModal({
                   <button
                     onClick={handleSendComment}
                     disabled={!commentText.trim() || !commentAuthor.trim() || isPending}
-                    className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 rounded-lg transition-colors disabled:opacity-40 flex-shrink-0"
+                    className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 rounded-sm transition-colors disabled:opacity-40 flex-shrink-0"
                   >
                     Enviar
                   </button>
@@ -429,25 +434,25 @@ function TicketDetailModal({
           {tab === 'editar' && (
             <div className="px-6 py-5 space-y-4">
               <div>
-                <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] block mb-1.5">Título</label>
+                <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Título</label>
                 <input className={INP} value={editForm.title} onChange={e => setEditForm(f => ({ ...f, title: e.target.value }))} />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] block mb-1.5">Tipo</label>
+                  <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Tipo</label>
                   <select className={INP} value={editForm.type} onChange={e => setEditForm(f => ({ ...f, type: e.target.value as TicketType }))}>
                     {Object.entries(TYPE_META).map(([v, m]) => <option key={v} value={v}>{m.icon} {m.label}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] block mb-1.5">Prioridad</label>
+                  <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Prioridad</label>
                   <select className={INP} value={editForm.priority} onChange={e => setEditForm(f => ({ ...f, priority: e.target.value as TicketPriority }))}>
                     {Object.entries(PRIORITY_META).map(([v, m]) => <option key={v} value={v}>{m.label}</option>)}
                   </select>
                 </div>
               </div>
               <div>
-                <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] block mb-1.5">Empleado afectado</label>
+                <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Empleado afectado</label>
                 <select className={INP} value={editForm.employee_id} onChange={e => setEditForm(f => ({ ...f, employee_id: e.target.value }))}>
                   <option value="">— Sin empleado —</option>
                   {activeEmployees.map(e => <option key={e.id} value={e.id}>{empName(e)} ({e.email})</option>)}
@@ -455,14 +460,14 @@ function TicketDetailModal({
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] block mb-1.5">Equipo vinculado</label>
+                  <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Equipo vinculado</label>
                   <select className={INP} value={editForm.asset_id} onChange={e => setEditForm(f => ({ ...f, asset_id: e.target.value, license_id: '' }))}>
                     <option value="">— Sin equipo —</option>
                     {availableAssets.map(a => <option key={a.id} value={a.id}>{a.brand} {a.model}{a.serie ? ` · ${a.serie}` : ''}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] block mb-1.5">Licencia vinculada</label>
+                  <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Licencia vinculada</label>
                   <select className={INP} value={editForm.license_id} onChange={e => setEditForm(f => ({ ...f, license_id: e.target.value, asset_id: '' }))}>
                     <option value="">— Sin licencia —</option>
                     {allLicenses.map(l => <option key={l.id} value={l.id}>{l.name}{l.plan ? ` · ${l.plan}` : ''}</option>)}
@@ -470,15 +475,15 @@ function TicketDetailModal({
                 </div>
               </div>
               <div>
-                <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] block mb-1.5">Asignado a</label>
+                <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Asignado a</label>
                 <input className={INP} placeholder="Nombre del técnico IT..." value={editForm.assigned_to} onChange={e => handleAssignedChange(e.target.value)} />
               </div>
               <div>
-                <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] block mb-1.5">Descripción</label>
+                <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Descripción</label>
                 <textarea className={`${INP} min-h-[80px] resize-y`} value={editForm.description} onChange={e => setEditForm(f => ({ ...f, description: e.target.value }))} />
               </div>
               <div>
-                <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] block mb-1.5">Notas internas (IT)</label>
+                <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Notas internas (IT)</label>
                 <textarea className={`${INP} min-h-[60px] resize-y`} value={editForm.notes} onChange={e => setEditForm(f => ({ ...f, notes: e.target.value }))} />
               </div>
             </div>
@@ -486,14 +491,14 @@ function TicketDetailModal({
         </div>
 
         {/* Footer con acciones */}
-        <div className="px-6 py-4 border-t border-gray-100 bg-gray-50/50 flex items-center justify-between gap-3 flex-shrink-0 rounded-b-2xl">
+        <div className="px-6 py-4 border-t border-brand-10 bg-page flex items-center justify-between gap-3 flex-shrink-0 rounded-b-md">
           <div className="flex gap-2 flex-wrap">
             {canEdit && flows.map(f => (
               <button
                 key={f.next}
                 onClick={() => handleStatusChange(f.next)}
                 disabled={isPending}
-                className={`text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50 ${VARIANT_CLASS[f.variant]}`}
+                className={`text-xs font-semibold px-3 py-1.5 rounded-sm transition-colors disabled:opacity-50 ${VARIANT_CLASS[f.variant]}`}
               >
                 {f.label}
               </button>
@@ -501,11 +506,11 @@ function TicketDetailModal({
           </div>
           <div className="flex gap-2 flex-shrink-0">
             {tab === 'editar' && canEdit && (
-              <button onClick={handleSaveEdit} disabled={isPending} className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2 rounded-lg disabled:opacity-50">
+              <button onClick={handleSaveEdit} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm disabled:opacity-50">
                 {isPending ? 'Guardando...' : 'Guardar cambios'}
               </button>
             )}
-            <button onClick={onClose} className="border border-gray-200 text-gray-500 hover:text-gray-700 text-sm px-4 py-2 rounded-lg bg-white">
+            <button onClick={onClose} className="border border-brand-10 text-ink-60 hover:text-ink-100 text-sm px-4 py-2 rounded-sm bg-ink-0">
               Cerrar
             </button>
           </div>
@@ -515,8 +520,8 @@ function TicketDetailModal({
       {/* Toasts locales */}
       <div className="fixed bottom-5 right-5 z-[200] flex flex-col gap-2 pointer-events-none">
         {toasts.map(t => (
-          <div key={t.id} className={`pointer-events-auto flex items-center gap-2 px-4 py-2.5 rounded-xl shadow-lg border text-sm font-medium ${t.ok ? 'bg-white border-green-300 text-green-700' : 'bg-white border-red-300 text-red-700'}`}>
-            <span>{t.ok ? '✅' : '❌'}</span>{t.msg}
+          <div key={t.id} className={`pointer-events-auto flex items-center gap-2 px-4 py-2.5 rounded-md shadow-8 border text-sm font-medium ${t.ok ? 'bg-ink-0 border-success-150/20 text-success-150' : 'bg-ink-0 border-error-100/20 text-error-150'}`}>
+            <span>{t.ok ? <CheckCircle className="w-4 h-4" strokeWidth={2} aria-hidden /> : <XCircle className="w-4 h-4" strokeWidth={2} aria-hidden />}</span>{t.msg}
           </div>
         ))}
       </div>
@@ -526,9 +531,9 @@ function TicketDetailModal({
 
 function DetailRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="bg-gray-50 rounded-lg p-3 border border-gray-100">
-      <p className="text-[10px] font-bold uppercase tracking-widest text-[#6b7a99] mb-1">{label}</p>
-      <div className="text-sm text-[#1a2035]">{children}</div>
+    <div className="bg-page rounded-sm p-3 border border-brand-10">
+      <p className="text-[10px] font-bold uppercase tracking-widest text-ink-60 mb-1">{label}</p>
+      <div className="text-sm text-brand-100">{children}</div>
     </div>
   )
 }
@@ -582,33 +587,33 @@ function CreateTicketModal({
 
   return (
     <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-[580px] max-w-full max-h-[90vh] flex flex-col">
-        <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between flex-shrink-0">
-          <h3 className="font-bold text-[#1a2035]">Nuevo Ticket</h3>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl leading-none">✕</button>
+      <div className="bg-ink-0 rounded-md shadow-12 w-[580px] max-w-full max-h-[90vh] flex flex-col">
+        <div className="px-6 py-4 border-b border-brand-10 flex items-center justify-between flex-shrink-0">
+          <h3 className="font-bold text-brand-100">Nuevo Ticket</h3>
+          <button onClick={onClose} className="text-ink-40 hover:text-ink-60 text-xl leading-none"><X className="w-5 h-5" strokeWidth={2} aria-hidden /></button>
         </div>
         <div className="px-6 py-5 overflow-y-auto flex-1 space-y-4">
-          {error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">❌ {error}</p>}
+          {error && <p className="inline-flex items-center gap-1.5 text-xs text-error-150 bg-error-10 border border-error-100/20 rounded-sm px-3 py-2"><XCircle className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> {error}</p>}
           <div>
-            <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] block mb-1.5">Título *</label>
+            <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Título *</label>
             <input className={INP} placeholder="Describe brevemente el problema..." value={form.title} onChange={e => set('title', e.target.value)} />
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] block mb-1.5">Tipo</label>
+              <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Tipo</label>
               <select className={INP} value={form.type} onChange={e => set('type', e.target.value as TicketType)}>
                 {Object.entries(TYPE_META).map(([v, m]) => <option key={v} value={v}>{m.icon} {m.label}</option>)}
               </select>
             </div>
             <div>
-              <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] block mb-1.5">Prioridad</label>
+              <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Prioridad</label>
               <select className={INP} value={form.priority} onChange={e => set('priority', e.target.value as TicketPriority)}>
                 {Object.entries(PRIORITY_META).map(([v, m]) => <option key={v} value={v}>{m.label}</option>)}
               </select>
             </div>
           </div>
           <div>
-            <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] block mb-1.5">Empleado afectado</label>
+            <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Empleado afectado</label>
             <select className={INP} value={form.employee_id} onChange={e => set('employee_id', e.target.value)}>
               <option value="">— Seleccionar empleado —</option>
               {activeEmployees.map(e => <option key={e.id} value={e.id}>{empName(e)} · {e.sede} · {e.dept}</option>)}
@@ -616,14 +621,14 @@ function CreateTicketModal({
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] block mb-1.5">Equipo vinculado</label>
+              <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Equipo vinculado</label>
               <select className={INP} value={form.asset_id} onChange={e => set('asset_id', e.target.value)}>
                 <option value="">— Sin equipo —</option>
                 {assets.map(a => <option key={a.id} value={a.id}>{a.brand} {a.model}{a.serie ? ` · ${a.serie}` : ''}</option>)}
               </select>
             </div>
             <div>
-              <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] block mb-1.5">Licencia vinculada</label>
+              <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Licencia vinculada</label>
               <select className={INP} value={form.license_id} onChange={e => set('license_id', e.target.value)}>
                 <option value="">— Sin licencia —</option>
                 {licenses.map(l => <option key={l.id} value={l.id}>{l.name}{l.plan ? ` · ${l.plan}` : ''}</option>)}
@@ -632,26 +637,26 @@ function CreateTicketModal({
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] block mb-1.5">Creado por</label>
+              <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Creado por</label>
               <input className={INP} placeholder="Nombre de quien reporta..." value={form.created_by} onChange={e => set('created_by', e.target.value)} />
             </div>
             <div>
-              <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] block mb-1.5">Asignar a (opcional)</label>
+              <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Asignar a (opcional)</label>
               <input className={INP} placeholder="Técnico IT..." value={form.assigned_to} onChange={e => set('assigned_to', e.target.value)} />
             </div>
           </div>
           <div>
-            <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] block mb-1.5">Descripción</label>
+            <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Descripción</label>
             <textarea className={`${INP} min-h-[80px] resize-y`} placeholder="Detalle del problema..." value={form.description} onChange={e => set('description', e.target.value)} />
           </div>
           <div>
-            <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] block mb-1.5">Notas internas (IT)</label>
+            <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Notas internas (IT)</label>
             <textarea className={`${INP} min-h-[50px] resize-y`} value={form.notes} onChange={e => set('notes', e.target.value)} />
           </div>
         </div>
-        <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-2 bg-gray-50 rounded-b-2xl flex-shrink-0">
-          <button onClick={onClose} className="border border-gray-200 text-gray-500 text-sm px-4 py-2 rounded-lg bg-white">Cancelar</button>
-          <button onClick={handleSubmit} disabled={isPending} className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-5 py-2 rounded-lg disabled:opacity-50">
+        <div className="px-6 py-4 border-t border-brand-10 flex justify-end gap-2 bg-page rounded-b-md flex-shrink-0">
+          <button onClick={onClose} className="border border-brand-10 text-ink-60 text-sm px-4 py-2 rounded-sm bg-ink-0">Cancelar</button>
+          <button onClick={handleSubmit} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-5 py-2 rounded-sm disabled:opacity-50">
             {isPending ? 'Creando...' : 'Crear Ticket'}
           </button>
         </div>
@@ -730,25 +735,25 @@ export function TicketsView({ tickets, employees, assets, licenses }: Props) {
       {/* Toolbar */}
       <div className="flex gap-3 mb-4 items-center flex-wrap">
         <input
-          className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 bg-white w-56"
-          placeholder="🔍 Buscar tickets..."
+          className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 bg-ink-0 w-56"
+          placeholder="Buscar tickets..."
           value={q} onChange={e => setQ(e.target.value)}
         />
-        <select className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 bg-white"
+        <select className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand bg-ink-0"
           value={typeFilter} onChange={e => setTypeFilter(e.target.value as TicketType | '')}>
           <option value="">Todos los tipos</option>
           {Object.entries(TYPE_META).map(([v, m]) => <option key={v} value={v}>{m.icon} {m.label}</option>)}
         </select>
-        <select className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 bg-white"
+        <select className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand bg-ink-0"
           value={priorityFilter} onChange={e => setPriorityFilter(e.target.value as TicketPriority | '')}>
           <option value="">Todas las prioridades</option>
           {Object.entries(PRIORITY_META).map(([v, m]) => <option key={v} value={v}>{m.label}</option>)}
         </select>
-        <span className="text-sm text-[#6b7a99] font-medium">{filtered.length} ticket{filtered.length !== 1 ? 's' : ''}</span>
+        <span className="text-sm text-ink-60 font-medium">{filtered.length} ticket{filtered.length !== 1 ? 's' : ''}</span>
         {canTicket && (
           <button
             onClick={() => setShowCreate(true)}
-            className="ml-auto bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2 rounded-lg transition-colors"
+            className="ml-auto bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors"
           >
             + Nuevo Ticket
           </button>
@@ -768,15 +773,15 @@ export function TicketsView({ tickets, employees, assets, licenses }: Props) {
             <button
               key={key}
               onClick={() => setStatusFilter(key)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors border ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-xs font-medium transition-colors border ${
                 isActive
-                  ? 'bg-blue-600 text-white border-blue-600'
-                  : 'bg-white text-[#6b7a99] border-gray-200 hover:border-blue-300 hover:text-[#1a2035]'
+                  ? 'bg-brand text-ink-0 border-brand'
+                  : 'bg-ink-0 text-ink-60 border-brand-10 hover:border-brand-30 hover:text-brand-100'
               }`}
             >
-              {sm && <span className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-white' : sm.dot}`} />}
+              {sm && <span className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-ink-0' : sm.dot}`} />}
               {label}
-              <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${isActive ? 'bg-blue-500 text-white' : 'bg-gray-100 text-gray-500'}`}>
+              <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${isActive ? 'bg-brand-hover text-ink-0' : 'bg-ink-10 text-ink-60'}`}>
                 {count}
               </span>
             </button>
@@ -786,8 +791,8 @@ export function TicketsView({ tickets, employees, assets, licenses }: Props) {
 
       {/* Lista de tickets */}
       {filtered.length === 0 ? (
-        <div className="text-center py-20 text-[#6b7a99]">
-          <p className="text-4xl mb-3 opacity-30">🎫</p>
+        <div className="text-center py-20 text-ink-60">
+          <TicketIcon className="w-10 h-10 mx-auto mb-3 opacity-30" strokeWidth={1.75} aria-hidden />
           <p className="text-sm">Sin tickets {statusFilter !== 'todos' ? 'en este estado' : ''}</p>
         </div>
       ) : (
@@ -799,34 +804,34 @@ export function TicketsView({ tickets, employees, assets, licenses }: Props) {
             return (
               <div
                 key={t.id}
-                className="bg-white rounded-xl border border-gray-200 hover:border-blue-300 hover:shadow-sm transition-all"
+                className="bg-ink-0 rounded-md border border-brand-10 hover:border-brand-30 hover:shadow-2 transition-all"
               >
                 <div className="px-4 py-3 flex items-start gap-4">
                   {/* Indicador de prioridad */}
                   <div className={`w-1 self-stretch rounded-full flex-shrink-0 ${
-                    t.priority === 'critica' ? 'bg-red-500' :
-                    t.priority === 'alta'    ? 'bg-orange-400' :
-                    t.priority === 'media'   ? 'bg-blue-400' : 'bg-gray-300'
+                    t.priority === 'critica' ? 'bg-error-100' :
+                    t.priority === 'alta'    ? 'bg-warning-100' :
+                    t.priority === 'media'   ? 'bg-info-100' : 'bg-ink-40'
                   }`} />
 
                   {/* Contenido */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1 flex-wrap">
-                      <span className="text-xs font-mono text-[#6b7a99] font-semibold">#{t.number}</span>
+                      <span className="text-xs font-mono text-ink-60 font-semibold">#{t.number}</span>
                       <span className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border ${sm.bg} ${sm.color}`}>
                         <span className={`w-1.5 h-1.5 rounded-full ${sm.dot}`} />{sm.label}
                       </span>
                       <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${pm.bg} ${pm.color}`}>{pm.label}</span>
-                      <span className="text-xs text-[#6b7a99]">{tm.icon} {tm.label}</span>
+                      <span className="text-xs text-ink-60">{tm.icon} {tm.label}</span>
                     </div>
 
-                    <p className="font-semibold text-[#1a2035] text-sm leading-snug truncate">{t.title}</p>
+                    <p className="font-semibold text-brand-100 text-sm leading-snug truncate">{t.title}</p>
 
-                    <div className="flex flex-wrap gap-x-4 gap-y-0.5 mt-1 text-xs text-[#6b7a99]">
-                      {t.employee && <span>👤 {empName(t.employee)} · {t.employee.sede}</span>}
-                      {t.asset    && <span>💻 {t.asset.brand} {t.asset.model}</span>}
-                      {t.license  && <span>🔑 {t.license.name}</span>}
-                      {t.assigned_to ? <span>🧑‍💻 {t.assigned_to}</span> : <span className="text-gray-400">Sin asignar</span>}
+                    <div className="flex flex-wrap gap-x-4 gap-y-0.5 mt-1 text-xs text-ink-60">
+                      {t.employee && <span className="inline-flex items-center gap-1"><User className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> {empName(t.employee)} · {t.employee.sede}</span>}
+                      {t.asset    && <span className="inline-flex items-center gap-1"><Laptop className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> {t.asset.brand} {t.asset.model}</span>}
+                      {t.license  && <span className="inline-flex items-center gap-1"><KeyRound className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> {t.license.name}</span>}
+                      {t.assigned_to ? <span className="inline-flex items-center gap-1"><UserCog className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> {t.assigned_to}</span> : <span className="text-ink-40">Sin asignar</span>}
                       <span>{timeAgo(t.created_at)}</span>
                     </div>
                     <div className="mt-1.5">
@@ -838,7 +843,7 @@ export function TicketsView({ tickets, employees, assets, licenses }: Props) {
                   <div className="flex gap-1 flex-shrink-0">
                     <button
                       onClick={() => setDetailTicket(t)}
-                      className="text-xs px-3 py-1.5 rounded-lg border border-gray-200 text-gray-500 hover:border-blue-300 hover:text-blue-600 hover:bg-blue-50 transition-colors font-medium"
+                      className="text-xs px-3 py-1.5 rounded-sm border border-brand-10 text-ink-60 hover:border-brand-30 hover:text-brand hover:bg-brand-10 transition-colors font-medium"
                     >
                       Abrir
                     </button>
@@ -846,9 +851,9 @@ export function TicketsView({ tickets, employees, assets, licenses }: Props) {
                       <button
                         onClick={() => handleDelete(t)}
                         disabled={isPending}
-                        className="p-1.5 rounded-lg border border-gray-200 text-gray-400 hover:border-red-200 hover:text-red-500 hover:bg-red-50 transition-colors text-xs"
+                        className="p-1.5 rounded-sm border border-brand-10 text-ink-40 hover:border-error-100/20 hover:text-error-150 hover:bg-error-10 transition-colors text-xs"
                       >
-                        🗑
+                        <Trash2 className="w-4 h-4" strokeWidth={2} aria-hidden />
                       </button>
                     )}
                   </div>
@@ -886,8 +891,8 @@ export function TicketsView({ tickets, employees, assets, licenses }: Props) {
       {/* Toasts globales */}
       <div className="fixed bottom-5 right-5 z-[100] flex flex-col gap-2 pointer-events-none">
         {toasts.map(t => (
-          <div key={t.id} className={`pointer-events-auto flex items-center gap-2 px-4 py-2.5 rounded-xl shadow-lg border text-sm font-medium ${t.ok ? 'bg-white border-green-300 text-green-700' : 'bg-white border-red-300 text-red-700'}`}>
-            <span>{t.ok ? '✅' : '❌'}</span>{t.msg}
+          <div key={t.id} className={`pointer-events-auto flex items-center gap-2 px-4 py-2.5 rounded-md shadow-8 border text-sm font-medium ${t.ok ? 'bg-ink-0 border-success-150/20 text-success-150' : 'bg-ink-0 border-error-100/20 text-error-150'}`}>
+            <span>{t.ok ? <CheckCircle className="w-4 h-4" strokeWidth={2} aria-hidden /> : <XCircle className="w-4 h-4" strokeWidth={2} aria-hidden />}</span>{t.msg}
           </div>
         ))}
       </div>

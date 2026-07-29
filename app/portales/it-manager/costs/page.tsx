@@ -15,8 +15,8 @@ export default async function CostsPage() {
   return (
     <div className="p-6">
       <div className="mb-6">
-        <h1 className="text-xl font-bold text-[#1a2035]">Reporte de Costos</h1>
-        <p className="text-sm text-[#6b7a99] mt-0.5">Distribución de licencias y gasto por empresa, departamento y usuario</p>
+        <h1 className="text-xl font-bold text-brand-100">Reporte de Costos</h1>
+        <p className="text-sm text-ink-60 mt-0.5">Distribución de licencias y gasto por empresa, departamento y usuario</p>
       </div>
       <CostsView licenses={licenses} assignments={assignments as any} />
     </div>

@@ -8,20 +8,30 @@ import type { Employee, Asset, License, Sede } from '@/lib/it-manager/types'
 import { AsyncActivityFeed } from './activity-feed'
 import { useViewMode, ViewToggle } from './view-toggle'
 import { usePerms } from './permission-context'
+import { User, Laptop, Monitor, Smartphone, Cable, Package, KeyRound, ClipboardList, Eye, Pencil, Trash2, X, CircleCheck, CircleX } from 'lucide-react'
 
 const SEDE_BADGE: Record<string, string> = {
-  TGU: 'bg-blue-50 text-blue-700',
-  SPS: 'bg-purple-50 text-purple-700',
-  OS:  'bg-green-50 text-green-700',
-  CHL: 'bg-amber-50 text-amber-700',
-  '':  'bg-gray-100 text-gray-500',
+  TGU: 'bg-info-10 text-info-150',
+  SPS: 'bg-brand-10 text-brand',
+  OS:  'bg-success-10 text-success-150',
+  CHL: 'bg-warning-10 text-warning-150',
+  '':  'bg-ink-10 text-ink-40',
 }
 
 const ASSET_ICON: Record<string, string> = {
   laptop: '💻', desktop: '🖥️', monitor: '🖥️', phone: '📱', accessory: '🔌', other: '📦',
 }
 
-const INP = 'border border-gray-200 rounded-lg px-3 py-2 text-sm text-[#1a2035] outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 w-full bg-white'
+// Iconos lucide para renderizado standalone (los <option> no pueden contener SVG)
+const ASSET_TYPE_ICON: Record<string, typeof Laptop> = {
+  laptop: Laptop, desktop: Monitor, monitor: Monitor, phone: Smartphone, accessory: Cable, other: Package,
+}
+function AssetTypeIcon({ type, className }: { type: string; className?: string }) {
+  const Icon = ASSET_TYPE_ICON[type] ?? Package
+  return <Icon className={className} strokeWidth={2} aria-hidden />
+}
+
+const INP = 'border border-brand-10 rounded-sm px-3 py-2 text-sm text-brand-100 outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full bg-ink-0'
 
 interface ToastItem { id: number; msg: string; ok: boolean }
 function useToast() {
@@ -37,7 +47,7 @@ function useToast() {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99]">{label}</label>
+      <label className="text-xs font-semibold uppercase tracking-wide text-ink-60">{label}</label>
       {children}
     </div>
   )
@@ -45,9 +55,9 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 
 function InfoRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="bg-gray-50 rounded-lg p-3 border border-gray-100">
-      <p className="text-[10px] font-bold uppercase tracking-widest text-[#6b7a99] mb-1">{label}</p>
-      <div className="text-sm text-[#1a2035]">{children}</div>
+    <div className="bg-page rounded-sm p-3 border border-brand-10">
+      <p className="text-[10px] font-bold uppercase tracking-widest text-ink-60 mb-1">{label}</p>
+      <div className="text-sm text-brand-100">{children}</div>
     </div>
   )
 }
@@ -97,19 +107,19 @@ function EmployeeDetailPanel(p: PanelProps) {
   return (
     <>
       {/* Tabs */}
-      <div className={`flex border-b border-gray-100 flex-shrink-0 ${compact ? '' : ''}`}>
+      <div className={`flex border-b border-brand-10 flex-shrink-0 ${compact ? '' : ''}`}>
         {(['perfil','equipos','licencias','historial'] as ViewTab[]).map(tab => (
           <button
             key={tab}
             onClick={() => setViewTab(tab)}
             className={`flex-1 py-2.5 text-xs font-medium transition-colors border-b-2 ${
-              viewTab === tab ? 'border-blue-600 text-blue-600' : 'border-transparent text-[#6b7a99] hover:text-[#1a2035]'
+              viewTab === tab ? 'border-brand text-brand' : 'border-transparent text-ink-60 hover:text-brand-100'
             }`}
           >
-            {tab === 'perfil'    && '👤 Perfil'}
-            {tab === 'equipos'   && `💻 Equipos (${empAssets.length})`}
-            {tab === 'licencias' && `🔑 Lic. (${empLicenses.length})`}
-            {tab === 'historial' && '📋 Historial'}
+            {tab === 'perfil'    && <span className="inline-flex items-center gap-1.5"><User className="w-4 h-4" strokeWidth={2} aria-hidden /> Perfil</span>}
+            {tab === 'equipos'   && <span className="inline-flex items-center gap-1.5"><Laptop className="w-4 h-4" strokeWidth={2} aria-hidden /> Equipos ({empAssets.length})</span>}
+            {tab === 'licencias' && <span className="inline-flex items-center gap-1.5"><KeyRound className="w-4 h-4" strokeWidth={2} aria-hidden /> Lic. ({empLicenses.length})</span>}
+            {tab === 'historial' && <span className="inline-flex items-center gap-1.5"><ClipboardList className="w-4 h-4" strokeWidth={2} aria-hidden /> Historial</span>}
           </button>
         ))}
       </div>
@@ -122,7 +132,7 @@ function EmployeeDetailPanel(p: PanelProps) {
             <div className="grid grid-cols-2 gap-2.5">
               <InfoRow label="Sede">
                 {selected.sede ? (
-                  <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold ${SEDE_BADGE[selected.sede] ?? 'bg-gray-100 text-gray-500'}`}>
+                  <span className={`inline-flex items-center rounded-sm px-2 py-0.5 text-xs font-semibold ${SEDE_BADGE[selected.sede] ?? 'bg-ink-10 text-ink-40'}`}>
                     {selected.sede}
                   </span>
                 ) : '—'}
@@ -132,7 +142,7 @@ function EmployeeDetailPanel(p: PanelProps) {
                 <span className="font-mono text-sm">{selected.id_usuario || '—'}</span>
               </InfoRow>
               <InfoRow label="Estado">
-                <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold ${selected.status === 'active' ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
+                <span className={`inline-flex items-center rounded-sm px-2 py-0.5 text-xs font-semibold ${selected.status === 'active' ? 'bg-success-10 text-success-150' : 'bg-ink-10 text-ink-40'}`}>
                   {selected.status === 'active' ? '● Activo' : '○ Inactivo'}
                 </span>
               </InfoRow>
@@ -140,8 +150,8 @@ function EmployeeDetailPanel(p: PanelProps) {
               <InfoRow label="Fecha Baja">{selected.end_date || '—'}</InfoRow>
             </div>
             {selected.notes && (
-              <div className="p-3 bg-amber-50 border border-amber-100 rounded-lg">
-                <p className="text-xs text-amber-700"><span className="font-semibold">Notas: </span>{selected.notes}</p>
+              <div className="p-3 bg-warning-10 border border-warning-150/20 rounded-sm">
+                <p className="text-xs text-warning-150"><span className="font-semibold">Notas: </span>{selected.notes}</p>
               </div>
             )}
           </div>
@@ -150,19 +160,19 @@ function EmployeeDetailPanel(p: PanelProps) {
         {viewTab === 'equipos' && (
           <div className="space-y-4">
             {empAssets.length === 0 ? (
-              <div className="text-center py-8 text-[#6b7a99]">
-                <p className="text-3xl mb-2 opacity-40">💻</p>
+              <div className="text-center py-8 text-ink-60">
+                <Laptop className="w-12 h-12 mx-auto mb-2 text-ink-40 opacity-40" strokeWidth={1.75} aria-hidden />
                 <p className="text-sm">Sin equipos asignados</p>
               </div>
             ) : (
               <div className="space-y-2">
                 {empAssets.map(a => (
-                  <div key={a.id} className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg border border-gray-100">
-                    <span className="text-lg flex-shrink-0">{ASSET_ICON[a.type] ?? '📦'}</span>
+                  <div key={a.id} className="flex items-center gap-3 p-3 bg-page rounded-sm border border-brand-10">
+                    <AssetTypeIcon type={a.type} className="w-5 h-5 flex-shrink-0 text-ink-60" />
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-[#1a2035]">{a.brand} {a.model}</p>
-                      <p className="text-xs text-[#6b7a99] flex flex-wrap gap-x-3 mt-0.5">
-                        {a.serie && <span className="font-mono bg-white border border-gray-200 rounded px-1">{a.serie}</span>}
+                      <p className="text-sm font-medium text-brand-100">{a.brand} {a.model}</p>
+                      <p className="text-xs text-ink-60 flex flex-wrap gap-x-3 mt-0.5">
+                        {a.serie && <span className="font-mono bg-ink-0 border border-brand-10 rounded px-1">{a.serie}</span>}
                         {a.anydesk && <span>AnyDesk: {a.anydesk}</span>}
                         {a.it_tag && <span>Tag: {a.it_tag}</span>}
                       </p>
@@ -171,7 +181,7 @@ function EmployeeDetailPanel(p: PanelProps) {
                       <button
                         onClick={() => p.onUnassignAsset(a.id)}
                         disabled={p.isPending}
-                        className="text-xs px-2.5 py-1.5 rounded-lg border border-gray-200 text-gray-500 hover:border-red-300 hover:text-red-600 hover:bg-red-50 transition-colors disabled:opacity-50 flex-shrink-0"
+                        className="text-xs px-2.5 py-1.5 rounded-sm border border-brand-10 text-ink-60 hover:border-error-100 hover:text-error-100 hover:bg-error-10 transition-colors disabled:opacity-50 flex-shrink-0"
                       >
                         Liberar
                       </button>
@@ -181,8 +191,8 @@ function EmployeeDetailPanel(p: PanelProps) {
               </div>
             )}
             {canEdit && availableAssets.length > 0 && (
-              <div className="border-t border-gray-100 pt-3">
-                <p className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] mb-2">Asignar equipo disponible</p>
+              <div className="border-t border-brand-10 pt-3">
+                <p className="text-xs font-semibold uppercase tracking-wide text-ink-60 mb-2">Asignar equipo disponible</p>
                 <div className="flex gap-2">
                   <select className={`${INP} flex-1`} value={p.quickAsset} onChange={e => p.setQuickAsset(e.target.value)}>
                     <option value="">— Seleccionar equipo —</option>
@@ -191,7 +201,7 @@ function EmployeeDetailPanel(p: PanelProps) {
                     ))}
                   </select>
                   <button onClick={p.onAssignAsset} disabled={!p.quickAsset || p.isPending}
-                    className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2 rounded-lg transition-colors disabled:opacity-40 flex-shrink-0">
+                    className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors disabled:opacity-40 flex-shrink-0">
                     Asignar
                   </button>
                 </div>
@@ -203,27 +213,27 @@ function EmployeeDetailPanel(p: PanelProps) {
         {viewTab === 'licencias' && (
           <div className="space-y-4">
             {empLicenses.length === 0 ? (
-              <div className="text-center py-8 text-[#6b7a99]">
-                <p className="text-3xl mb-2 opacity-40">🔑</p>
+              <div className="text-center py-8 text-ink-60">
+                <KeyRound className="w-12 h-12 mx-auto mb-2 text-ink-40 opacity-40" strokeWidth={1.75} aria-hidden />
                 <p className="text-sm">Sin licencias asignadas</p>
               </div>
             ) : (
               <div className="space-y-2">
                 {empLicenses.map(l => (
-                  <div key={l.id} className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg border border-gray-100">
+                  <div key={l.id} className="flex items-center gap-3 p-3 bg-page rounded-sm border border-brand-10">
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-[#1a2035]">
-                        {l.name}{l.plan && <span className="font-normal text-[#6b7a99]"> · {l.plan}</span>}
+                      <p className="text-sm font-medium text-brand-100">
+                        {l.name}{l.plan && <span className="font-normal text-ink-60"> · {l.plan}</span>}
                       </p>
-                      <p className="text-xs text-[#6b7a99] mt-0.5">
-                        {l.provider} · <span className="font-medium text-blue-600">${licAnnualCost(l).toFixed(0)}/año</span>
+                      <p className="text-xs text-ink-60 mt-0.5">
+                        {l.provider} · <span className="font-medium text-brand">${licAnnualCost(l).toFixed(0)}/año</span>
                       </p>
                     </div>
                     {canEdit && (
                       <button
                         onClick={() => p.onRevokeLicense(l.id)}
                         disabled={p.isPending}
-                        className="text-xs px-2.5 py-1.5 rounded-lg border border-gray-200 text-gray-500 hover:border-red-300 hover:text-red-600 hover:bg-red-50 transition-colors disabled:opacity-50 flex-shrink-0"
+                        className="text-xs px-2.5 py-1.5 rounded-sm border border-brand-10 text-ink-60 hover:border-error-100 hover:text-error-100 hover:bg-error-10 transition-colors disabled:opacity-50 flex-shrink-0"
                       >
                         Revocar
                       </button>
@@ -233,8 +243,8 @@ function EmployeeDetailPanel(p: PanelProps) {
               </div>
             )}
             {canEdit && assignableLicenses.length > 0 && (
-              <div className="border-t border-gray-100 pt-3">
-                <p className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] mb-2">Asignar licencia</p>
+              <div className="border-t border-brand-10 pt-3">
+                <p className="text-xs font-semibold uppercase tracking-wide text-ink-60 mb-2">Asignar licencia</p>
                 <div className="flex gap-2">
                   <select className={`${INP} flex-1`} value={p.quickLicense} onChange={e => p.setQuickLicense(e.target.value)}>
                     <option value="">— Seleccionar licencia —</option>
@@ -248,7 +258,7 @@ function EmployeeDetailPanel(p: PanelProps) {
                     })}
                   </select>
                   <button onClick={p.onAssignLicense} disabled={!p.quickLicense || p.isPending}
-                    className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2 rounded-lg transition-colors disabled:opacity-40 flex-shrink-0">
+                    className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors disabled:opacity-40 flex-shrink-0">
                     Asignar
                   </button>
                 </div>
@@ -401,26 +411,26 @@ export function EmployeesView({ employees, assets, licenses, allAssignments }: P
       {/* Toolbar */}
       <div className="flex gap-3 mb-4 items-center flex-wrap">
         <input
-          className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 bg-white w-56"
-          placeholder="🔍 Buscar nombre, correo..."
+          className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 bg-ink-0 w-56"
+          placeholder="Buscar nombre, correo..."
           value={q} onChange={e => setQ(e.target.value)}
         />
-        <select className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 bg-white"
+        <select className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand bg-ink-0"
           value={sedeFilter} onChange={e => setSedeFilter(e.target.value)}>
           <option value="">Todas las sedes</option>
           {(['TGU','SPS','OS','CHL'] as Sede[]).map(s => <option key={s} value={s}>{s}</option>)}
         </select>
-        <select className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 bg-white"
+        <select className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand bg-ink-0"
           value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
           <option value="">Todos</option>
           <option value="active">Activos</option>
           <option value="inactive">Inactivos</option>
         </select>
-        <span className="text-sm text-[#6b7a99] font-medium">{filtered.length} usuarios</span>
+        <span className="text-sm text-ink-60 font-medium">{filtered.length} usuarios</span>
         <div className="ml-auto flex gap-2">
           <ViewToggle mode={viewMode} onChange={setViewMode} />
           {canCreate && (
-            <button onClick={openCreate} className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2 rounded-lg transition-colors">
+            <button onClick={openCreate} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors">
               + Nuevo Usuario
             </button>
           )}
@@ -429,44 +439,44 @@ export function EmployeesView({ employees, assets, licenses, allAssignments }: P
 
       {/* ─── Vista Listado ─── */}
       {viewMode === 'list' && (
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+        <div className="bg-ink-0 rounded-md border border-brand-10 shadow-2 overflow-hidden">
           <table className="w-full border-collapse">
             <thead>
-              <tr className="bg-gray-50 border-b border-gray-200">
+              <tr className="bg-page border-b border-brand-10">
                 {['Nombre','Correo','Sede','Depto','ID Usuario','Estado','Equipos',''].map((h, i) => (
-                  <th key={i} className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-[#6b7a99]">{h}</th>
+                  <th key={i} className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-ink-60">{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {filtered.length === 0 ? (
-                <tr><td colSpan={8} className="text-center py-12 text-[#6b7a99]">Sin resultados</td></tr>
+                <tr><td colSpan={8} className="text-center py-12 text-ink-60">Sin resultados</td></tr>
               ) : filtered.map(e => {
                 const ea = assets.filter(a => a.assigned_to_id === e.id).length
                 return (
-                  <tr key={e.id} className="border-t border-gray-100 hover:bg-blue-50/30">
-                    <td className="px-4 py-3 font-semibold text-[#1a2035] text-sm">{empName(e)}</td>
-                    <td className="px-4 py-3 text-xs text-[#6b7a99]">{e.email}</td>
+                  <tr key={e.id} className="border-t border-brand-10 hover:bg-brand-10/30">
+                    <td className="px-4 py-3 font-semibold text-brand-100 text-sm">{empName(e)}</td>
+                    <td className="px-4 py-3 text-xs text-ink-60">{e.email}</td>
                     <td className="px-4 py-3">
                       {e.sede && (
-                        <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold ${SEDE_BADGE[e.sede] ?? 'bg-gray-100 text-gray-500'}`}>{e.sede}</span>
+                        <span className={`inline-flex items-center rounded-sm px-2 py-0.5 text-xs font-semibold ${SEDE_BADGE[e.sede] ?? 'bg-ink-10 text-ink-40'}`}>{e.sede}</span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-xs text-[#6b7a99]">{e.dept || '—'}</td>
-                    <td className="px-4 py-3 text-xs text-[#6b7a99] font-mono">{e.id_usuario || '—'}</td>
+                    <td className="px-4 py-3 text-xs text-ink-60">{e.dept || '—'}</td>
+                    <td className="px-4 py-3 text-xs text-ink-60 font-mono">{e.id_usuario || '—'}</td>
                     <td className="px-4 py-3">
-                      <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold ${e.status === 'active' ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
+                      <span className={`inline-flex items-center rounded-sm px-2 py-0.5 text-xs font-semibold ${e.status === 'active' ? 'bg-success-10 text-success-150' : 'bg-ink-10 text-ink-40'}`}>
                         {e.status === 'active' ? '● Activo' : '○ Inactivo'}
                       </span>
                     </td>
                     <td className="px-4 py-3">
-                      <span className="inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold bg-gray-100 text-gray-600">💻 {ea}</span>
+                      <span className="inline-flex items-center gap-1 rounded-sm px-2 py-0.5 text-xs font-semibold bg-ink-10 text-ink-60"><Laptop className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> {ea}</span>
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex gap-1">
-                        <button onClick={() => openView(e)} title="Ver perfil" className="p-1.5 rounded-md bg-gray-50 border border-gray-200 text-gray-400 hover:text-gray-700 hover:bg-gray-100 text-sm">👁</button>
-                        {canEdit && <button onClick={() => openEdit(e)} title="Editar" className="p-1.5 rounded-md bg-gray-50 border border-gray-200 text-gray-400 hover:text-gray-700 hover:bg-gray-100 text-sm">✏️</button>}
-                        {canDelete && <button onClick={() => handleDelete(e)} title="Eliminar" className="p-1.5 rounded-md bg-gray-50 border border-gray-200 text-gray-400 hover:text-red-600 hover:bg-red-50 text-sm">🗑</button>}
+                        <button onClick={() => openView(e)} title="Ver perfil" className="p-1.5 rounded-sm bg-page border border-brand-10 text-ink-40 hover:text-ink-100 hover:bg-ink-10"><Eye className="w-4 h-4" strokeWidth={2} aria-hidden /></button>
+                        {canEdit && <button onClick={() => openEdit(e)} title="Editar" className="p-1.5 rounded-sm bg-page border border-brand-10 text-ink-40 hover:text-ink-100 hover:bg-ink-10"><Pencil className="w-4 h-4" strokeWidth={2} aria-hidden /></button>}
+                        {canDelete && <button onClick={() => handleDelete(e)} title="Eliminar" className="p-1.5 rounded-sm bg-page border border-brand-10 text-ink-40 hover:text-error-100 hover:bg-error-10"><Trash2 className="w-4 h-4" strokeWidth={2} aria-hidden /></button>}
                       </div>
                     </td>
                   </tr>
@@ -481,45 +491,45 @@ export function EmployeesView({ employees, assets, licenses, allAssignments }: P
       {viewMode === 'grid' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {filtered.length === 0 && (
-            <div className="col-span-full text-center py-12 text-[#6b7a99]">Sin resultados</div>
+            <div className="col-span-full text-center py-12 text-ink-60">Sin resultados</div>
           )}
           {filtered.map(e => {
             const ea = assets.filter(a => a.assigned_to_id === e.id).length
             const el = allAssignments.filter(a => a.employee_id === e.id).length
             return (
-              <div key={e.id} className="bg-white rounded-xl border border-gray-200 p-4 hover:border-blue-300 hover:shadow-md transition-all flex flex-col gap-3">
+              <div key={e.id} className="bg-ink-0 rounded-md border border-brand-10 p-4 hover:border-brand-30 hover:shadow-4 transition-all flex flex-col gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-purple-600 flex items-center justify-center text-white font-bold text-sm flex-shrink-0">
+                  <div className="w-10 h-10 rounded-md bg-gradient-brand-v flex items-center justify-center text-ink-0 font-bold text-sm flex-shrink-0">
                     {e.first_name[0]}{e.last_name[0]}
                   </div>
                   <div className="min-w-0">
-                    <p className="font-semibold text-[#1a2035] text-sm truncate">{empName(e)}</p>
-                    <p className="text-xs text-[#6b7a99] truncate">{e.email}</p>
+                    <p className="font-semibold text-brand-100 text-sm truncate">{empName(e)}</p>
+                    <p className="text-xs text-ink-60 truncate">{e.email}</p>
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-1.5 items-center text-xs">
-                  {e.sede && <span className={`px-2 py-0.5 rounded font-semibold ${SEDE_BADGE[e.sede] ?? 'bg-gray-100 text-gray-500'}`}>{e.sede}</span>}
-                  {e.dept && <span className="text-[#6b7a99]">{e.dept}</span>}
-                  <span className={`ml-auto px-2 py-0.5 rounded font-semibold ${e.status === 'active' ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
+                  {e.sede && <span className={`px-2 py-0.5 rounded font-semibold ${SEDE_BADGE[e.sede] ?? 'bg-ink-10 text-ink-40'}`}>{e.sede}</span>}
+                  {e.dept && <span className="text-ink-60">{e.dept}</span>}
+                  <span className={`ml-auto px-2 py-0.5 rounded font-semibold ${e.status === 'active' ? 'bg-success-10 text-success-150' : 'bg-ink-10 text-ink-40'}`}>
                     {e.status === 'active' ? '● Activo' : '○ Inactivo'}
                   </span>
                 </div>
-                <div className="flex gap-4 text-xs text-[#6b7a99]">
-                  <span>💻 {ea} equipo{ea !== 1 ? 's' : ''}</span>
-                  <span>🔑 {el} licencia{el !== 1 ? 's' : ''}</span>
+                <div className="flex gap-4 text-xs text-ink-60">
+                  <span className="inline-flex items-center gap-1"><Laptop className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> {ea} equipo{ea !== 1 ? 's' : ''}</span>
+                  <span className="inline-flex items-center gap-1"><KeyRound className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> {el} licencia{el !== 1 ? 's' : ''}</span>
                 </div>
-                <div className="flex gap-1.5 pt-1 border-t border-gray-100">
-                  <button onClick={() => openView(e)} className="flex-1 text-xs py-1.5 rounded-lg border border-gray-200 text-gray-500 hover:border-blue-300 hover:text-blue-600 hover:bg-blue-50 transition-colors text-center">
-                    👁 Ver
+                <div className="flex gap-1.5 pt-1 border-t border-brand-10">
+                  <button onClick={() => openView(e)} className="flex-1 inline-flex items-center justify-center gap-1 text-xs py-1.5 rounded-sm border border-brand-10 text-ink-60 hover:border-brand-30 hover:text-brand hover:bg-brand-10 transition-colors text-center">
+                    <Eye className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> Ver
                   </button>
                   {canEdit && (
-                    <button onClick={() => openEdit(e)} className="flex-1 text-xs py-1.5 rounded-lg border border-gray-200 text-gray-500 hover:border-gray-300 hover:text-gray-700 hover:bg-gray-50 transition-colors text-center">
-                      ✏️ Editar
+                    <button onClick={() => openEdit(e)} className="flex-1 inline-flex items-center justify-center gap-1 text-xs py-1.5 rounded-sm border border-brand-10 text-ink-60 hover:border-brand-30 hover:text-ink-100 hover:bg-page transition-colors text-center">
+                      <Pencil className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> Editar
                     </button>
                   )}
                   {canDelete && (
-                    <button onClick={() => handleDelete(e)} className="px-2.5 py-1.5 rounded-lg border border-gray-200 text-gray-400 hover:border-red-200 hover:text-red-500 hover:bg-red-50 transition-colors text-xs">
-                      🗑
+                    <button onClick={() => handleDelete(e)} className="px-2.5 py-1.5 rounded-sm border border-brand-10 text-ink-40 hover:border-error-100/20 hover:text-error-100 hover:bg-error-10 transition-colors text-xs">
+                      <Trash2 className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
                     </button>
                   )}
                 </div>
@@ -531,29 +541,29 @@ export function EmployeesView({ employees, assets, licenses, allAssignments }: P
 
       {/* ─── Vista Lateral ─── */}
       {viewMode === 'lateral' && (
-        <div className="flex rounded-xl border border-gray-200 shadow-sm overflow-hidden bg-white" style={{ maxHeight: 'calc(100vh - 220px)', minHeight: '500px' }}>
+        <div className="flex rounded-md border border-brand-10 shadow-2 overflow-hidden bg-ink-0" style={{ maxHeight: 'calc(100vh - 220px)', minHeight: '500px' }}>
           {/* Panel izquierdo */}
-          <div className="w-72 flex-shrink-0 border-r border-gray-200 overflow-y-auto">
+          <div className="w-72 flex-shrink-0 border-r border-brand-10 overflow-y-auto">
             {filtered.length === 0 ? (
-              <div className="text-center py-12 text-sm text-[#6b7a99]">Sin resultados</div>
+              <div className="text-center py-12 text-sm text-ink-60">Sin resultados</div>
             ) : filtered.map(e => (
               <button
                 key={e.id}
                 onClick={() => { setSelected(e); setViewTab('perfil'); setQuickAsset(''); setQuickLicense('') }}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 border-b border-gray-50 transition-colors text-left ${
+                className={`w-full flex items-center gap-3 px-3 py-2.5 border-b border-brand-10 transition-colors text-left ${
                   selected?.id === e.id
-                    ? 'bg-blue-50 border-l-[3px] border-l-blue-600 pl-[9px]'
-                    : 'hover:bg-gray-50 border-l-[3px] border-l-transparent'
+                    ? 'bg-brand-10 border-l-[3px] border-l-brand pl-[9px]'
+                    : 'hover:bg-page border-l-[3px] border-l-transparent'
                 }`}
               >
-                <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-600 to-purple-600 flex items-center justify-center text-white font-bold text-xs flex-shrink-0">
+                <div className="w-8 h-8 rounded-sm bg-gradient-brand-v flex items-center justify-center text-ink-0 font-bold text-xs flex-shrink-0">
                   {e.first_name[0]}{e.last_name[0]}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-[#1a2035] truncate">{empName(e)}</p>
-                  <p className="text-xs text-[#6b7a99] truncate">{e.dept || e.sede || '—'}</p>
+                  <p className="text-sm font-medium text-brand-100 truncate">{empName(e)}</p>
+                  <p className="text-xs text-ink-60 truncate">{e.dept || e.sede || '—'}</p>
                 </div>
-                <span className={`w-2 h-2 rounded-full flex-shrink-0 ${e.status === 'active' ? 'bg-green-500' : 'bg-gray-300'}`} />
+                <span className={`w-2 h-2 rounded-full flex-shrink-0 ${e.status === 'active' ? 'bg-success-150' : 'bg-ink-40'}`} />
               </button>
             ))}
           </div>
@@ -561,30 +571,30 @@ export function EmployeesView({ employees, assets, licenses, allAssignments }: P
           {/* Panel derecho */}
           <div className="flex-1 overflow-y-auto flex flex-col">
             {!selected ? (
-              <div className="flex flex-col items-center justify-center h-full text-[#6b7a99] gap-3 select-none">
-                <span className="text-5xl opacity-20">👤</span>
+              <div className="flex flex-col items-center justify-center h-full text-ink-60 gap-3 select-none">
+                <User className="w-16 h-16 text-ink-40 opacity-20" strokeWidth={1.75} aria-hidden />
                 <p className="text-sm">Selecciona un usuario para ver su detalle</p>
               </div>
             ) : (
               <>
                 {/* Header panel */}
-                <div className="px-5 py-4 border-b border-gray-100 flex items-center gap-3 flex-shrink-0">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-purple-600 flex items-center justify-center text-white font-bold text-sm flex-shrink-0">
+                <div className="px-5 py-4 border-b border-brand-10 flex items-center gap-3 flex-shrink-0">
+                  <div className="w-10 h-10 rounded-md bg-gradient-brand-v flex items-center justify-center text-ink-0 font-bold text-sm flex-shrink-0">
                     {selected.first_name[0]}{selected.last_name[0]}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="font-bold text-[#1a2035] leading-tight truncate">{empName(selected)}</p>
-                    <p className="text-xs text-[#6b7a99] truncate">{selected.email}</p>
+                    <p className="font-bold text-brand-100 leading-tight truncate">{empName(selected)}</p>
+                    <p className="text-xs text-ink-60 truncate">{selected.email}</p>
                   </div>
                   <div className="flex gap-1 flex-shrink-0">
                     {canEdit && (
-                      <button onClick={() => openEdit(selected)} className="text-xs px-3 py-1.5 rounded-lg border border-gray-200 text-gray-500 hover:border-blue-300 hover:text-blue-600 hover:bg-blue-50 transition-colors">
-                        ✏️ Editar
+                      <button onClick={() => openEdit(selected)} className="text-xs inline-flex items-center gap-1 px-3 py-1.5 rounded-sm border border-brand-10 text-ink-60 hover:border-brand-30 hover:text-brand hover:bg-brand-10 transition-colors">
+                        <Pencil className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> Editar
                       </button>
                     )}
                     {canDelete && (
-                      <button onClick={() => handleDelete(selected)} className="text-xs px-2 py-1.5 rounded-lg border border-gray-200 text-gray-400 hover:border-red-200 hover:text-red-500 hover:bg-red-50 transition-colors">
-                        🗑
+                      <button onClick={() => handleDelete(selected)} className="text-xs px-2 py-1.5 rounded-sm border border-brand-10 text-ink-40 hover:border-error-100/20 hover:text-error-100 hover:bg-error-10 transition-colors">
+                        <Trash2 className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
                       </button>
                     )}
                   </div>
@@ -599,10 +609,10 @@ export function EmployeesView({ employees, assets, licenses, allAssignments }: P
       {/* ─── Modal Crear / Editar ─── */}
       {(modalMode === 'create' || modalMode === 'edit') && (
         <div className="fixed inset-0 bg-black/30 backdrop-blur-sm flex items-center justify-center z-50">
-          <div className="bg-white rounded-2xl shadow-xl w-[520px] max-w-[95vw] max-h-[90vh] flex flex-col">
-            <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
-              <h3 className="font-bold text-[#1a2035]">{modalMode === 'create' ? 'Nuevo Usuario' : 'Editar Usuario'}</h3>
-              <button onClick={closeModal} className="text-gray-400 hover:text-gray-600 text-xl leading-none">✕</button>
+          <div className="bg-ink-0 rounded-md shadow-12 w-[520px] max-w-[95vw] max-h-[90vh] flex flex-col">
+            <div className="px-6 py-4 border-b border-brand-10 flex items-center justify-between">
+              <h3 className="font-bold text-brand-100">{modalMode === 'create' ? 'Nuevo Usuario' : 'Editar Usuario'}</h3>
+              <button onClick={closeModal} className="text-ink-40 hover:text-ink-100 leading-none"><X className="w-5 h-5" strokeWidth={2} aria-hidden /></button>
             </div>
             <div className="px-6 py-4 overflow-y-auto flex-1 space-y-4">
               <div className="grid grid-cols-2 gap-4">
@@ -644,9 +654,9 @@ export function EmployeesView({ employees, assets, licenses, allAssignments }: P
                 <textarea className={`${INP} min-h-[60px] resize-y`} value={form.notes} onChange={e => setField('notes', e.target.value)} />
               </Field>
             </div>
-            <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-2 bg-gray-50 rounded-b-2xl">
-              <button onClick={closeModal} className="border border-gray-200 text-gray-500 hover:text-gray-700 hover:border-gray-300 text-sm px-4 py-2 rounded-lg bg-white">Cancelar</button>
-              <button onClick={handleSave} disabled={isPending} className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2 rounded-lg transition-colors disabled:opacity-50">
+            <div className="px-6 py-4 border-t border-brand-10 flex justify-end gap-2 bg-page rounded-b-md">
+              <button onClick={closeModal} className="border border-brand-10 text-ink-60 hover:text-ink-100 hover:border-brand-30 text-sm px-4 py-2 rounded-sm bg-ink-0">Cancelar</button>
+              <button onClick={handleSave} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors disabled:opacity-50">
                 {isPending ? 'Guardando...' : 'Guardar'}
               </button>
             </div>
@@ -657,25 +667,25 @@ export function EmployeesView({ employees, assets, licenses, allAssignments }: P
       {/* ─── Modal Ver Perfil (modo listado / cuadrícula) ─── */}
       {modalMode === 'view' && selected && (
         <div className="fixed inset-0 bg-black/30 backdrop-blur-sm flex items-center justify-center z-50">
-          <div className="bg-white rounded-2xl shadow-xl w-[660px] max-w-[95vw] max-h-[90vh] flex flex-col">
-            <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between flex-shrink-0">
+          <div className="bg-ink-0 rounded-md shadow-12 w-[660px] max-w-[95vw] max-h-[90vh] flex flex-col">
+            <div className="px-6 py-4 border-b border-brand-10 flex items-center justify-between flex-shrink-0">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-purple-600 flex items-center justify-center text-white font-bold text-base flex-shrink-0">
+                <div className="w-10 h-10 rounded-md bg-gradient-brand-v flex items-center justify-center text-ink-0 font-bold text-base flex-shrink-0">
                   {selected.first_name[0]}{selected.last_name[0]}
                 </div>
                 <div>
-                  <p className="font-bold text-[#1a2035] leading-tight">{empName(selected)}</p>
-                  <p className="text-xs text-[#6b7a99]">{selected.email}</p>
+                  <p className="font-bold text-brand-100 leading-tight">{empName(selected)}</p>
+                  <p className="text-xs text-ink-60">{selected.email}</p>
                 </div>
               </div>
-              <button onClick={closeModal} className="text-gray-400 hover:text-gray-600 text-xl leading-none">✕</button>
+              <button onClick={closeModal} className="text-ink-40 hover:text-ink-100 leading-none"><X className="w-5 h-5" strokeWidth={2} aria-hidden /></button>
             </div>
             <EmployeeDetailPanel {...panelProps} />
-            <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-2 bg-gray-50 rounded-b-2xl flex-shrink-0">
-              <button onClick={closeModal} className="border border-gray-200 text-gray-500 hover:text-gray-700 text-sm px-4 py-2 rounded-lg bg-white">Cerrar</button>
+            <div className="px-6 py-4 border-t border-brand-10 flex justify-end gap-2 bg-page rounded-b-md flex-shrink-0">
+              <button onClick={closeModal} className="border border-brand-10 text-ink-60 hover:text-ink-100 text-sm px-4 py-2 rounded-sm bg-ink-0">Cerrar</button>
               {canEdit && (
-                <button onClick={() => { closeModal(); setTimeout(() => openEdit(selected), 50) }} className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2 rounded-lg">
-                  ✏️ Editar datos
+                <button onClick={() => { closeModal(); setTimeout(() => openEdit(selected), 50) }} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm inline-flex items-center gap-1">
+                  <Pencil className="w-4 h-4" strokeWidth={2} aria-hidden /> Editar datos
                 </button>
               )}
             </div>
@@ -686,8 +696,8 @@ export function EmployeesView({ employees, assets, licenses, allAssignments }: P
       {/* Toasts */}
       <div className="fixed bottom-5 right-5 z-[100] flex flex-col gap-2 pointer-events-none">
         {toasts.map(t => (
-          <div key={t.id} className={`pointer-events-auto flex items-center gap-2 px-4 py-2.5 rounded-xl shadow-lg border text-sm font-medium ${t.ok ? 'bg-white border-green-300 text-green-700' : 'bg-white border-red-300 text-red-700'}`}>
-            <span>{t.ok ? '✅' : '❌'}</span>{t.msg}
+          <div key={t.id} className={`pointer-events-auto flex items-center gap-2 px-4 py-2.5 rounded-md shadow-8 border text-sm font-medium ${t.ok ? 'bg-ink-0 border-success-150 text-success-150' : 'bg-ink-0 border-error-100 text-error-100'}`}>
+            {t.ok ? <CircleCheck className="w-4 h-4" strokeWidth={2} aria-hidden /> : <CircleX className="w-4 h-4" strokeWidth={2} aria-hidden />}{t.msg}
           </div>
         ))}
       </div>

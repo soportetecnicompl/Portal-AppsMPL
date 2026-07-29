@@ -1,3 +1,88 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* ============================================================
+   Merlin Design System — tokens
+   Fuente única de verdad para colores, tipografía, radios y
+   sombras de la plataforma. Referenciados desde tailwind.config.ts.
+   ============================================================ */
+:root {
+  /* ── Tipografía (la variable --font-poppins la inyecta next/font) ── */
+  --font-family: var(--font-poppins), 'Poppins', sans-serif;
+
+  /* Los colores se declaran como canales RGB (espacios) para que el
+     modificador de opacidad de Tailwind (p. ej. border-error-100/20)
+     funcione. Se consumen como rgb(var(--token) / <alpha-value>). */
+
+  /* ── Brand Blue ── */
+  --blue-hover: 35 38 92; /* #23265c — Hover azul */
+  --blue-100: 43 46 112; /* #2b2e70 — Títulos, CTAs sec., labels */
+  --blue-80: 85 88 141; /* #55588d */
+  --blue-60: 128 130 169; /* #8082a9 */
+  --blue-50: 149 151 184; /* #9597b8 */
+  --blue-40: 170 171 198; /* #aaabc6 */
+  --blue-30: 191 192 212; /* #bfc0d4 — Deshabilitado / subtle */
+  --blue-20: 213 213 226; /* #d5d5e2 */
+  --blue-10: 234 234 241; /* #eaeaf1 — Fondo botón Tertiary */
+
+  /* ── Coral / CTA ── */
+  --coral-hover: 119 121 122; /* #77797a — Hover CTA */
+  --coral-100: 145 147 149; /* #919395 — CTA primario, destructivo */
+  --coral-60: 189 190 191; /* #bdbebf — Deshabilitado fondo */
+  --coral-30: 222 223 223; /* #dedfdf — Deshabilitado texto */
+  --coral-10: 244 244 244; /* #f4f4f4 */
+
+  /* ── Neutrals ── */
+  --black-100: 30 30 30; /* #1e1e1e — Texto body principal */
+  --black-60: 96 96 96; /* #606060 — Placeholder, helper */
+  --black-40: 150 150 150; /* #969696 — Texto deshabilitado */
+  --black-10: 243 243 243; /* #f3f3f3 — Hover inputs */
+  --black-0: 255 255 255; /* #ffffff — Cards, botón secondary */
+
+  /* ── Background ── */
+  --background-page: 247 248 251; /* #f7f8fb — Fondo pantalla, inputs */
+
+  /* ── Error ── */
+  --error-200: 97 0 23; /* #610017 */
+  --error-150: 145 0 34; /* #910022 — Border y texto de error */
+  --error-100: 195 26 47; /* #c31a2f */
+  --error-10: 251 243 245; /* #fbf3f5 */
+
+  /* ── Warning ── */
+  --warning-200: 91 49 0; /* #5b3100 */
+  --warning-150: 161 107 0; /* #a16b00 */
+  --warning-100: 255 194 23; /* #ffc217 */
+  --warning-10: 255 243 209; /* #fff3d1 */
+
+  /* ── Success ── */
+  --success-200: 11 59 38; /* #0b3b26 */
+  --success-150: 27 137 89; /* #1b8959 */
+  --success-100: 108 220 171; /* #6cdcab */
+  --success-10: 244 253 249; /* #f4fdf9 */
+
+  /* ── Informative ── */
+  --info-200: 5 45 101; /* #052d65 */
+  --info-150: 10 83 165; /* #0a53a5 */
+  --info-100: 34 122 209; /* #227ad1 */
+  --info-10: 241 249 255; /* #f1f9ff */
+
+  /* ── Gradientes ── */
+  --gradient-horizontal: linear-gradient(to right, #121e6c, #919395);
+  --gradient-vertical: linear-gradient(to bottom, #919395, #121e6c);
+
+  /* ── Sombras (sombra base de marca azul) ── */
+  --shadow-2: 0px 4px 12px 0px rgba(18, 30, 108, 0.08);
+  --shadow-4: 0px 4px 16px 0px rgba(18, 30, 108, 0.08);
+  --shadow-8: 0px 8px 20px 0px rgba(18, 30, 108, 0.08);
+  --shadow-12: 0px 12px 28px 0px rgba(18, 30, 108, 0.08);
+}
+
+@layer base {
+  body {
+    font-family: var(--font-family);
+    background-color: rgb(var(--background-page));
+    color: rgb(var(--black-100));
+    -webkit-font-smoothing: antialiased;
+  }
+}

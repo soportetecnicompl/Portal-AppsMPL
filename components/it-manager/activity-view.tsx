@@ -1,5 +1,6 @@
 'use client'
 import { useState } from 'react'
+import { Search } from 'lucide-react'
 import type { ActivityLog, ActivityType } from '@/lib/it-manager/types'
 import { ActivityFeed } from './activity-feed'
 
@@ -45,29 +46,32 @@ export function ActivityView({ logs }: Props) {
     <div>
       {/* Toolbar */}
       <div className="flex gap-3 mb-5 items-center flex-wrap">
-        <div className="flex bg-white border border-gray-200 rounded-lg overflow-hidden">
+        <div className="flex bg-ink-0 border border-brand-10 rounded-sm overflow-hidden">
           {(Object.keys(FILTER_LABELS) as FilterGroup[]).map(f => (
             <button
               key={f}
               onClick={() => setFilter(f)}
-              className={`px-3 py-2 text-sm font-medium transition-colors border-r last:border-r-0 border-gray-200 ${
-                filter === f ? 'bg-blue-600 text-white' : 'text-[#6b7a99] hover:text-[#1a2035] hover:bg-gray-50'
+              className={`px-3 py-2 text-sm font-medium transition-colors border-r last:border-r-0 border-brand-10 ${
+                filter === f ? 'bg-brand-hover text-ink-0' : 'text-ink-60 hover:text-brand-100 hover:bg-page'
               }`}
             >
               {FILTER_LABELS[f]}
-              <span className={`ml-1.5 text-xs rounded-full px-1.5 py-0.5 ${filter === f ? 'bg-blue-500 text-white' : 'bg-gray-100 text-gray-500'}`}>
+              <span className={`ml-1.5 text-xs rounded-full px-1.5 py-0.5 ${filter === f ? 'bg-brand text-ink-0' : 'bg-ink-10 text-ink-60'}`}>
                 {counts[f]}
               </span>
             </button>
           ))}
         </div>
-        <input
-          className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 bg-white w-56"
-          placeholder="🔍 Buscar en historial..."
-          value={q}
-          onChange={e => setQ(e.target.value)}
-        />
-        <span className="ml-auto text-sm text-[#6b7a99]">{filtered.length} movimiento{filtered.length !== 1 ? 's' : ''}</span>
+        <div className="relative w-56">
+          <Search className="w-4 h-4 text-ink-40 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" strokeWidth={2} aria-hidden />
+          <input
+            className="border border-brand-10 rounded-sm pl-9 pr-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 bg-ink-0 w-full"
+            placeholder="Buscar en historial..."
+            value={q}
+            onChange={e => setQ(e.target.value)}
+          />
+        </div>
+        <span className="ml-auto text-sm text-ink-60">{filtered.length} movimiento{filtered.length !== 1 ? 's' : ''}</span>
       </div>
 
       <ActivityFeed logs={filtered} />

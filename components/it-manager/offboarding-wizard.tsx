@@ -1,12 +1,14 @@
 'use client'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { Laptop, Monitor, Smartphone, Plug, Package, Check, KeyRound, DollarSign, AlertTriangle, ArrowDown, ArrowLeft, ArrowRight } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { confirmOffboarding } from '@/lib/it-manager/actions'
 import { empName, licAnnualCost } from '@/lib/it-manager/types'
 import type { Employee, Asset, License } from '@/lib/it-manager/types'
 
-const ASSET_ICONS: Record<string, string> = {
-  laptop: '💻', desktop: '🖥️', monitor: '🖥️', phone: '📱', accessory: '🔌', other: '📦',
+const ASSET_ICONS: Record<string, LucideIcon> = {
+  laptop: Laptop, desktop: Monitor, monitor: Monitor, phone: Smartphone, accessory: Plug, other: Package,
 }
 
 const STEPS = ['Empleado', 'Equipos', 'Licencias', 'Resumen']
@@ -90,7 +92,7 @@ export function OffboardingWizard({ employees, assets, licenses, allAssignments 
   return (
     <div className="max-w-2xl mx-auto">
       {/* Steps */}
-      <div className="flex border border-gray-200 rounded-xl overflow-hidden bg-white mb-6">
+      <div className="flex border border-brand-10 rounded-md overflow-hidden bg-ink-0 mb-6">
         {STEPS.map((label, i) => {
           const n = i + 1
           const done = step > n
@@ -98,18 +100,18 @@ export function OffboardingWizard({ employees, assets, licenses, allAssignments 
           return (
             <div
               key={label}
-              className={`flex-1 flex items-center justify-center py-3 px-2 text-sm border-r last:border-r-0 border-gray-200 transition-colors ${
-                done ? 'bg-green-50 text-green-700 font-semibold' :
-                active ? 'bg-orange-50 text-orange-700 font-semibold' :
-                'bg-gray-50 text-[#6b7a99]'
+              className={`flex-1 flex items-center justify-center py-3 px-2 text-sm border-r last:border-r-0 border-brand-10 transition-colors ${
+                done ? 'bg-success-10 text-success-150 font-semibold' :
+                active ? 'bg-brand-10 text-brand font-semibold' :
+                'bg-page text-ink-60'
               }`}
             >
               <span className={`w-6 h-6 rounded-full text-xs flex items-center justify-center mr-2 flex-shrink-0 ${
-                done ? 'bg-green-500 text-white' :
-                active ? 'bg-orange-500 text-white' :
-                'bg-gray-200 text-gray-500'
+                done ? 'bg-success-150 text-ink-0' :
+                active ? 'bg-brand text-ink-0' :
+                'bg-ink-10 text-ink-60'
               }`}>
-                {done ? '✓' : n}
+                {done ? <Check className="w-3.5 h-3.5" strokeWidth={2.5} aria-hidden /> : n}
               </span>
               <span className="hidden sm:inline">{label}</span>
             </div>
@@ -118,17 +120,17 @@ export function OffboardingWizard({ employees, assets, licenses, allAssignments 
       </div>
 
       {/* Panel */}
-      <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
+      <div className="bg-ink-0 rounded-md border border-brand-10 shadow-2 p-6">
 
         {/* Step 1: Selección de empleado */}
         {step === 1 && (
           <div className="space-y-4">
             <div>
-              <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] mb-1 block">
+              <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 mb-1 block">
                 Usuario a dar de baja
               </label>
               <select
-                className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-100 w-full text-[#1a2035]"
+                className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full text-brand-100"
                 value={empId}
                 onChange={e => handleEmpChange(e.target.value)}
               >
@@ -140,16 +142,16 @@ export function OffboardingWizard({ employees, assets, licenses, allAssignments 
             </div>
 
             {selectedEmp && (
-              <div className="border border-orange-100 rounded-xl overflow-hidden">
-                <div className="bg-orange-50 p-4">
+              <div className="border border-brand-10 rounded-md overflow-hidden">
+                <div className="bg-brand-10 p-4">
                   <div className="flex items-center gap-4">
-                    <div className="w-14 h-14 rounded-xl bg-gradient-to-br from-orange-400 to-red-500 flex items-center justify-center text-white font-bold text-xl flex-shrink-0">
+                    <div className="w-14 h-14 rounded-md bg-gradient-brand-v flex items-center justify-center text-ink-0 font-bold text-xl flex-shrink-0">
                       {initials.toUpperCase()}
                     </div>
                     <div>
-                      <div className="font-bold text-[#1a2035] text-lg">{empName(selectedEmp)}</div>
-                      <div className="text-sm text-[#6b7a99]">{selectedEmp.email}</div>
-                      <div className="text-xs text-[#6b7a99] mt-0.5">
+                      <div className="font-bold text-brand-100 text-lg">{empName(selectedEmp)}</div>
+                      <div className="text-sm text-ink-60">{selectedEmp.email}</div>
+                      <div className="text-xs text-ink-60 mt-0.5">
                         {selectedEmp.sede} {selectedEmp.dept ? `· ${selectedEmp.dept}` : ''}
                         {selectedEmp.start_date && ` · Desde ${selectedEmp.start_date}`}
                       </div>
@@ -157,21 +159,22 @@ export function OffboardingWizard({ employees, assets, licenses, allAssignments 
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 divide-x divide-gray-100 border-t border-orange-100 bg-white text-center text-sm">
+                <div className="grid grid-cols-2 divide-x divide-brand-10 border-t border-brand-10 bg-ink-0 text-center text-sm">
                   <div className="py-3">
-                    <div className="font-bold text-2xl text-[#1a2035]">{empAssets.length}</div>
-                    <div className="text-xs text-[#6b7a99] mt-0.5">Equipo(s)</div>
+                    <div className="font-bold text-2xl text-brand-100">{empAssets.length}</div>
+                    <div className="text-xs text-ink-60 mt-0.5">Equipo(s)</div>
                   </div>
                   <div className="py-3">
-                    <div className="font-bold text-2xl text-[#1a2035]">{empLicenses.length}</div>
-                    <div className="text-xs text-[#6b7a99] mt-0.5">Licencia(s)</div>
+                    <div className="font-bold text-2xl text-brand-100">{empLicenses.length}</div>
+                    <div className="text-xs text-ink-60 mt-0.5">Licencia(s)</div>
                   </div>
                 </div>
               </div>
             )}
 
-            <div className="text-xs bg-orange-50 border border-orange-100 rounded-lg px-3 py-2 text-orange-700">
-              ⚠️ Al completar el offboarding, el usuario quedará inactivo en el sistema.
+            <div className="text-xs bg-warning-10 border border-warning-150/20 rounded-sm px-3 py-2 text-warning-150 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
+              <span>Al completar el offboarding, el usuario quedará inactivo en el sistema.</span>
             </div>
           </div>
         )}
@@ -180,51 +183,54 @@ export function OffboardingWizard({ employees, assets, licenses, allAssignments 
         {step === 2 && (
           <div>
             <div className="flex items-center justify-between mb-4">
-              <p className="text-sm text-[#6b7a99]">
+              <p className="text-sm text-ink-60">
                 {empAssets.length} equipo(s) asignado(s)
-                {assetsToReturn.length > 0 && <span className="ml-2 text-orange-600 font-medium">· {assetsToReturn.length} a recuperar</span>}
+                {assetsToReturn.length > 0 && <span className="ml-2 text-brand font-medium">· {assetsToReturn.length} a recuperar</span>}
               </p>
               {empAssets.length > 0 && (
                 <button
                   onClick={selectAllAssets}
-                  className="text-xs text-orange-600 hover:underline"
+                  className="text-xs text-brand hover:underline"
                 >
                   Seleccionar todos
                 </button>
               )}
             </div>
             {empAssets.length === 0 ? (
-              <div className="text-center py-10 text-[#6b7a99]">
-                <div className="text-3xl mb-2 opacity-50">💻</div>
+              <div className="text-center py-10 text-ink-60">
+                <Laptop className="w-8 h-8 mx-auto mb-2 opacity-50" strokeWidth={1.75} aria-hidden />
                 <p className="text-sm">El usuario no tiene equipos asignados</p>
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-3">
-                {empAssets.map(a => (
-                  <div
-                    key={a.id}
-                    onClick={() => toggleAsset(a.id)}
-                    className={`border rounded-lg p-3 cursor-pointer transition-colors ${
-                      assetsToReturn.includes(a.id)
-                        ? 'border-orange-500 bg-orange-50'
-                        : 'border-gray-200 bg-gray-50 hover:border-orange-300'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 mb-1">
-                      <span>{ASSET_ICONS[a.type] ?? '📦'}</span>
-                      <span className="font-medium text-sm text-[#1a2035]">{a.brand} {a.model}</span>
+                {empAssets.map(a => {
+                  const Icon = ASSET_ICONS[a.type] ?? Package
+                  return (
+                    <div
+                      key={a.id}
+                      onClick={() => toggleAsset(a.id)}
+                      className={`border rounded-sm p-3 cursor-pointer transition-colors ${
+                        assetsToReturn.includes(a.id)
+                          ? 'border-brand bg-brand-10'
+                          : 'border-brand-10 bg-page hover:border-brand-30'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 mb-1">
+                        <Icon className="w-4 h-4 text-ink-60" strokeWidth={2} aria-hidden />
+                        <span className="font-medium text-sm text-brand-100">{a.brand} {a.model}</span>
+                      </div>
+                      <div className="font-mono text-xs text-brand bg-ink-0 border border-brand-10 rounded px-1.5 py-0.5 inline-block">
+                        {a.serie || '—'}
+                      </div>
+                      {a.anydesk && (
+                        <div className="text-xs text-ink-60 mt-1">AnyDesk: {a.anydesk}</div>
+                      )}
+                      {a.it_tag && (
+                        <div className="text-xs text-ink-60">Tag: {a.it_tag}</div>
+                      )}
                     </div>
-                    <div className="font-mono text-xs text-orange-700 bg-white border border-gray-200 rounded px-1.5 py-0.5 inline-block">
-                      {a.serie || '—'}
-                    </div>
-                    {a.anydesk && (
-                      <div className="text-xs text-[#6b7a99] mt-1">AnyDesk: {a.anydesk}</div>
-                    )}
-                    {a.it_tag && (
-                      <div className="text-xs text-[#6b7a99]">Tag: {a.it_tag}</div>
-                    )}
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             )}
           </div>
@@ -234,22 +240,22 @@ export function OffboardingWizard({ employees, assets, licenses, allAssignments 
         {step === 3 && (
           <div>
             <div className="flex items-center justify-between mb-4">
-              <p className="text-sm text-[#6b7a99]">
+              <p className="text-sm text-ink-60">
                 {empLicenses.length} licencia(s) activa(s)
-                {licensesToRevoke.length > 0 && <span className="ml-2 text-orange-600 font-medium">· {licensesToRevoke.length} a revocar</span>}
+                {licensesToRevoke.length > 0 && <span className="ml-2 text-brand font-medium">· {licensesToRevoke.length} a revocar</span>}
               </p>
               {empLicenses.length > 0 && (
                 <button
                   onClick={selectAllLicenses}
-                  className="text-xs text-orange-600 hover:underline"
+                  className="text-xs text-brand hover:underline"
                 >
                   Seleccionar todas
                 </button>
               )}
             </div>
             {empLicenses.length === 0 ? (
-              <div className="text-center py-10 text-[#6b7a99]">
-                <div className="text-3xl mb-2 opacity-50">🔑</div>
+              <div className="text-center py-10 text-ink-60">
+                <KeyRound className="w-8 h-8 mx-auto mb-2 opacity-50" strokeWidth={1.75} aria-hidden />
                 <p className="text-sm">El usuario no tiene licencias asignadas</p>
               </div>
             ) : (
@@ -260,20 +266,20 @@ export function OffboardingWizard({ employees, assets, licenses, allAssignments 
                     <div
                       key={l.id}
                       onClick={() => toggleLicense(l.id)}
-                      className={`flex items-center border rounded-lg p-3 gap-3 cursor-pointer transition-colors ${
-                        sel ? 'border-orange-500 bg-orange-50' : 'border-gray-200 bg-white hover:border-orange-300'
+                      className={`flex items-center border rounded-sm p-3 gap-3 cursor-pointer transition-colors ${
+                        sel ? 'border-brand bg-brand-10' : 'border-brand-10 bg-ink-0 hover:border-brand-30'
                       }`}
                     >
-                      <div className={`w-4 h-4 rounded border-2 flex items-center justify-center flex-shrink-0 text-white text-xs ${
-                        sel ? 'bg-orange-500 border-orange-500' : 'border-gray-300'
+                      <div className={`w-4 h-4 rounded border-2 flex items-center justify-center flex-shrink-0 text-ink-0 text-xs ${
+                        sel ? 'bg-brand border-brand' : 'border-brand-30'
                       }`}>
-                        {sel && '✓'}
+                        {sel && <Check className="w-3 h-3" strokeWidth={3} aria-hidden />}
                       </div>
                       <div className="flex-1 min-w-0">
-                        <div className="text-sm font-medium text-[#1a2035]">{l.name} <span className="text-[#6b7a99] font-normal">{l.plan}</span></div>
-                        <div className="text-xs text-[#6b7a99]">{l.provider} · {l.company}</div>
+                        <div className="text-sm font-medium text-brand-100">{l.name} <span className="text-ink-60 font-normal">{l.plan}</span></div>
+                        <div className="text-xs text-ink-60">{l.provider} · {l.company}</div>
                       </div>
-                      <div className="text-xs font-semibold text-orange-600 flex-shrink-0">
+                      <div className="text-xs font-semibold text-brand flex-shrink-0">
                         ${licAnnualCost(l).toFixed(0)}/año
                       </div>
                     </div>
@@ -288,98 +294,102 @@ export function OffboardingWizard({ employees, assets, licenses, allAssignments 
         {step === 4 && selectedEmp && (
           <div>
             {/* Perfil */}
-            <div className="flex items-center gap-4 p-4 bg-orange-50 border border-orange-100 rounded-xl mb-4">
-              <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-orange-400 to-red-500 flex items-center justify-center text-white font-bold text-lg flex-shrink-0">
+            <div className="flex items-center gap-4 p-4 bg-brand-10 border border-brand-10 rounded-md mb-4">
+              <div className="w-12 h-12 rounded-md bg-gradient-brand-v flex items-center justify-center text-ink-0 font-bold text-lg flex-shrink-0">
                 {initials.toUpperCase()}
               </div>
               <div>
-                <div className="font-semibold text-[#1a2035]">{empName(selectedEmp)}</div>
-                <div className="text-sm text-[#6b7a99]">{selectedEmp.email}</div>
-                <div className="text-xs text-[#6b7a99]">
+                <div className="font-semibold text-brand-100">{empName(selectedEmp)}</div>
+                <div className="text-sm text-ink-60">{selectedEmp.email}</div>
+                <div className="text-xs text-ink-60">
                   {selectedEmp.sede} {selectedEmp.dept ? `· ${selectedEmp.dept}` : ''}
                 </div>
               </div>
               <div className="ml-auto">
-                <span className="text-xs bg-red-100 text-red-700 border border-red-200 rounded-full px-2 py-1 font-medium">
-                  ↓ Inactivo
+                <span className="text-xs bg-error-10 text-error-150 border border-error-100/20 rounded-full px-2 py-1 font-medium inline-flex items-center gap-1">
+                  <ArrowDown className="w-3 h-3" strokeWidth={2.5} aria-hidden /> Inactivo
                 </span>
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-4 mb-4">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] mb-2">💻 Equipos a recuperar ({returnAssetObjs.length})</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-ink-60 mb-2 flex items-center gap-1.5"><Laptop className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> Equipos a recuperar ({returnAssetObjs.length})</p>
                 {returnAssetObjs.length === 0 ? (
-                  <p className="text-sm text-[#6b7a99]">Ninguno</p>
-                ) : returnAssetObjs.map(a => (
-                  <div key={a.id} className="text-sm text-[#1a2035] py-1 border-b border-gray-100 last:border-0">
-                    {ASSET_ICONS[a.type]} {a.brand} {a.model}
-                    <div className="font-mono text-xs text-[#6b7a99]">{a.serie}</div>
-                  </div>
-                ))}
+                  <p className="text-sm text-ink-60">Ninguno</p>
+                ) : returnAssetObjs.map(a => {
+                  const Icon = ASSET_ICONS[a.type] ?? Package
+                  return (
+                    <div key={a.id} className="text-sm text-brand-100 py-1 border-b border-brand-10 last:border-0">
+                      <span className="inline-flex items-center gap-1"><Icon className="w-3.5 h-3.5 text-ink-60" strokeWidth={2} aria-hidden /> {a.brand} {a.model}</span>
+                      <div className="font-mono text-xs text-ink-60">{a.serie}</div>
+                    </div>
+                  )
+                })}
               </div>
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] mb-2">🔑 Licencias a revocar ({revokeLicenseObjs.length})</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-ink-60 mb-2 flex items-center gap-1.5"><KeyRound className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> Licencias a revocar ({revokeLicenseObjs.length})</p>
                 {revokeLicenseObjs.length === 0 ? (
-                  <p className="text-sm text-[#6b7a99]">Ninguna</p>
+                  <p className="text-sm text-ink-60">Ninguna</p>
                 ) : revokeLicenseObjs.map(l => (
-                  <div key={l.id} className="flex justify-between text-sm py-1 border-b border-gray-100 last:border-0">
-                    <span className="text-[#1a2035]">{l.name}</span>
-                    <span className="text-orange-600 font-medium">${licAnnualCost(l).toFixed(0)}/año</span>
+                  <div key={l.id} className="flex justify-between text-sm py-1 border-b border-brand-10 last:border-0">
+                    <span className="text-brand-100">{l.name}</span>
+                    <span className="text-brand font-medium">${licAnnualCost(l).toFixed(0)}/año</span>
                   </div>
                 ))}
               </div>
             </div>
 
-            <div className="bg-green-50 border border-green-100 rounded-xl p-4 mb-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-green-700 mb-3">💰 Ahorro estimado</p>
+            <div className="bg-success-10 border border-success-150/20 rounded-md p-4 mb-4">
+              <p className="text-xs font-semibold uppercase tracking-wide text-success-150 mb-3 flex items-center gap-1.5"><DollarSign className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> Ahorro estimado</p>
               {hwRecovered > 0 && (
-                <div className="flex justify-between text-sm py-1.5 border-b border-green-200">
-                  <span className="text-[#1a2035]">Hardware recuperado</span>
-                  <span className="font-mono font-semibold text-[#1a2035]">${hwRecovered.toFixed(0)}</span>
+                <div className="flex justify-between text-sm py-1.5 border-b border-success-150/20">
+                  <span className="text-brand-100">Hardware recuperado</span>
+                  <span className="font-mono font-semibold text-brand-100">${hwRecovered.toFixed(0)}</span>
                 </div>
               )}
               <div className="flex justify-between text-sm py-1.5 font-bold">
-                <span className="text-[#1a2035]">Ahorro en licencias / año</span>
-                <span className="font-mono text-green-700">${licSavings.toFixed(0)}</span>
+                <span className="text-brand-100">Ahorro en licencias / año</span>
+                <span className="font-mono text-success-150">${licSavings.toFixed(0)}</span>
               </div>
             </div>
 
-            <div className="text-xs bg-red-50 border border-red-200 rounded-lg p-3 text-red-700">
-              ⚠️ Esta acción es permanente. El usuario será marcado como inactivo con fecha de hoy y no podrá revertirse fácilmente.
+            <div className="text-xs bg-error-10 border border-error-100/20 rounded-sm p-3 text-error-150 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
+              <span>Esta acción es permanente. El usuario será marcado como inactivo con fecha de hoy y no podrá revertirse fácilmente.</span>
             </div>
           </div>
         )}
 
         {/* Error */}
         {error && (
-          <div className="mt-3 text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+          <div className="mt-3 text-xs text-error-100 bg-error-10 border border-error-100/20 rounded-sm px-3 py-2">
             {error}
           </div>
         )}
 
         {/* Footer */}
-        <div className="flex justify-between mt-6 pt-4 border-t border-gray-100">
+        <div className="flex justify-between mt-6 pt-4 border-t border-brand-10">
           <button
             onClick={() => step === 1 ? router.push('/portales/it-manager') : setStep(s => s - 1)}
-            className="border border-gray-200 text-gray-500 px-4 py-2 rounded-lg text-sm hover:bg-gray-50"
+            className="border border-brand-10 text-ink-60 px-4 py-2 rounded-sm text-sm hover:bg-page"
           >
-            {step === 1 ? 'Cancelar' : '← Atrás'}
+            {step === 1 ? 'Cancelar' : <span className="inline-flex items-center gap-1"><ArrowLeft className="w-4 h-4" strokeWidth={2} aria-hidden /> Atrás</span>}
           </button>
           {step < 4 ? (
             <button
               onClick={handleNext}
-              className="bg-orange-500 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-orange-600"
+              className="bg-brand-hover text-ink-0 px-4 py-2 rounded-sm text-sm font-semibold hover:bg-brand"
             >
-              Siguiente →
+              <span className="inline-flex items-center gap-1">Siguiente <ArrowRight className="w-4 h-4" strokeWidth={2} aria-hidden /></span>
             </button>
           ) : (
             <button
               onClick={handleConfirm}
               disabled={loading}
-              className="bg-red-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-red-700 disabled:opacity-50"
+              className="bg-error-150 text-ink-0 px-4 py-2 rounded-sm text-sm font-semibold hover:bg-error-100 disabled:opacity-50"
             >
-              {loading ? 'Procesando...' : '⚠️ Confirmar Offboarding'}
+              {loading ? 'Procesando...' : <span className="inline-flex items-center gap-1"><AlertTriangle className="w-4 h-4" strokeWidth={2} aria-hidden /> Confirmar Offboarding</span>}
             </button>
           )}
         </div>

@@ -8,8 +8,8 @@ export default async function AdminRolesPage() {
   return (
     <div>
       <div className="mb-6">
-        <h1 className="text-xl font-bold text-gray-900">Roles por Portal</h1>
-        <p className="text-sm text-gray-400 mt-0.5">
+        <h1 className="text-xl font-bold text-brand-100">Roles por Portal</h1>
+        <p className="text-sm text-ink-40 mt-0.5">
           Define qué puede hacer cada rol en cada portal
         </p>
       </div>
