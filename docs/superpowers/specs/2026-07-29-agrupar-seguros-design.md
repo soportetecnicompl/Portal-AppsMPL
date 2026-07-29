@@ -28,8 +28,8 @@ bajo una sola entrada, sin tocar el modelo de permisos ni la administración de 
 - el catálogo de módulos asignables del admin (`app/portales/admin/usuarios/page.tsx` y
   `app/portales/admin/roles/page.tsx`).
 
-Los permisos viven en la tabla `portal_access` (`user_id`, `portal_id`, `role`) y los roles por
-módulo en `portal_roles`. Cada módulo aplica su propio guard en su `layout.tsx` con su
+Los permisos viven en la tabla `user_portal_access` (`user_id`, `portal_id`, `role`) y los
+roles por módulo en `portal_roles`. Cada módulo aplica su propio guard en su `layout.tsx` con su
 `PORTAL_ID`. Pólizas y Órdenes de Trabajo son hoy pantallas "Módulo en construcción";
 Reclamos es el único con funcionalidad real y acaba de entrar a producción.
 
@@ -178,7 +178,14 @@ build verificado en worktree limpio antes de mergear.
 - Construir la funcionalidad de Pólizas y Órdenes de Trabajo: siguen como "en construcción".
 - Los módulos RRHH, Nómina e Inventario: se quedan como "Próximamente".
 
-## Pendiente de dato del usuario
+## Accesos huérfanos: verificado, no hay
+
+**Resuelto el 2026-07-29: la consulta volvió vacía.** No existen accesos de usuario ni roles
+configurados para `crm` ni `reportes`, así que quitarlos del catálogo no deja registros
+huérfanos y **el plan no incluye ningún paso de limpieza de datos**. Se conserva abajo el
+razonamiento y la consulta por si el caso reaparece al retirar otro módulo del catálogo.
+
+### Razonamiento (para futuras retiradas de módulos)
 
 El admin permite asignar acceso a cualquier módulo del catálogo, incluidos los que están en
 "Próximamente". Si existen filas de `user_portal_access` (accesos de usuarios) o de
@@ -195,4 +202,5 @@ select 'portal_roles', portal_id, count(*)
 from portal_roles where portal_id in ('crm','reportes') group by portal_id;
 ```
 
-Si devuelve filas, el plan incluirá el `delete` correspondiente. Si no, no se hace nada.
+Si en un caso futuro devuelve filas, hay que revocar esos accesos antes de retirar el módulo
+del catálogo, porque después ya no son visibles en el admin.
