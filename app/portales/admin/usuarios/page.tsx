@@ -17,8 +17,8 @@ export default async function AdminUsuariosPage() {
   return (
     <div>
       <div className="mb-6">
-        <h1 className="text-xl font-bold text-gray-900">Usuarios y Roles</h1>
-        <p className="text-sm text-gray-400 mt-0.5">
+        <h1 className="text-xl font-bold text-brand-100">Usuarios y Roles</h1>
+        <p className="text-sm text-ink-40 mt-0.5">
           {users.length} usuario{users.length !== 1 ? 's' : ''} registrado{users.length !== 1 ? 's' : ''} ·{' '}
           {users.filter(u => u.active).length} activo{users.filter(u => u.active).length !== 1 ? 's' : ''}
         </p>

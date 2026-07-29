@@ -1,5 +1,6 @@
 'use client'
 import { useState } from 'react'
+import { Calendar, CreditCard, User, AlertTriangle, Search } from 'lucide-react'
 import type { License } from '@/lib/it-manager/types'
 import { licAnnualCost } from '@/lib/it-manager/types'
 
@@ -12,19 +13,19 @@ interface Props {
 }
 
 function urgencyBadge(days: number) {
-  if (days < 0) return { label: 'Vencida', cls: 'bg-red-100 text-red-700 border border-red-200', dot: 'bg-red-500' }
-  if (days <= 7) return { label: `${days}d`, cls: 'bg-red-50 text-red-600 border border-red-200', dot: 'bg-red-500' }
-  if (days <= 30) return { label: `${days}d`, cls: 'bg-amber-50 text-amber-700 border border-amber-200', dot: 'bg-amber-400' }
-  if (days <= 90) return { label: `${days}d`, cls: 'bg-blue-50 text-blue-700 border border-blue-200', dot: 'bg-blue-400' }
-  return { label: `${days}d`, cls: 'bg-gray-50 text-gray-600 border border-gray-200', dot: 'bg-gray-400' }
+  if (days < 0) return { label: 'Vencida', cls: 'bg-error-10 text-error-150 border border-error-100/20', dot: 'bg-error-100' }
+  if (days <= 7) return { label: `${days}d`, cls: 'bg-error-10 text-error-100 border border-error-100/20', dot: 'bg-error-100' }
+  if (days <= 30) return { label: `${days}d`, cls: 'bg-warning-10 text-warning-150 border border-warning-100/20', dot: 'bg-warning-100' }
+  if (days <= 90) return { label: `${days}d`, cls: 'bg-info-10 text-info-150 border border-info-100/20', dot: 'bg-info-100' }
+  return { label: `${days}d`, cls: 'bg-page text-ink-60 border border-brand-10', dot: 'bg-ink-40' }
 }
 
 function SectionHeader({ title, count, accent }: { title: string; count: number; accent: string }) {
   return (
     <div className={`flex items-center gap-2 mb-3 mt-6 first:mt-0`}>
       <span className={`w-2 h-2 rounded-full ${accent}`} />
-      <h2 className="text-sm font-bold text-[#1a2035]">{title}</h2>
-      <span className="text-xs text-[#6b7a99]">({count})</span>
+      <h2 className="text-sm font-bold text-brand-100">{title}</h2>
+      <span className="text-xs text-ink-60">({count})</span>
     </div>
   )
 }
@@ -34,7 +35,7 @@ function LicenseCard({ lic }: { lic: LicenseWithDays }) {
   const annualCost = licAnnualCost(lic) * lic.total_units
 
   return (
-    <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 flex gap-4 hover:shadow-md transition-shadow">
+    <div className="bg-ink-0 rounded-md border border-brand-10 shadow-2 p-4 flex gap-4 hover:shadow-4 transition-shadow">
       {/* Urgency indicator */}
       <div className="flex flex-col items-center justify-center w-14 flex-shrink-0">
         <div className={`w-2 h-2 rounded-full ${badge.dot} mb-1`} />
@@ -46,35 +47,38 @@ function LicenseCard({ lic }: { lic: LicenseWithDays }) {
       <div className="flex-1 min-w-0">
         <div className="flex items-start justify-between gap-2">
           <div>
-            <p className="text-sm font-bold text-[#1a2035]">{lic.name}</p>
-            <p className="text-xs text-[#6b7a99] mt-0.5">{lic.provider} · {lic.plan}</p>
+            <p className="text-sm font-bold text-brand-100">{lic.name}</p>
+            <p className="text-xs text-ink-60 mt-0.5">{lic.provider} · {lic.plan}</p>
           </div>
           <div className="text-right flex-shrink-0">
-            <p className="text-sm font-bold text-blue-600 font-mono">${annualCost.toFixed(0)}</p>
-            <p className="text-[10px] text-[#6b7a99]">anual · {lic.total_units} seat{lic.total_units > 1 ? 's' : ''}</p>
+            <p className="text-sm font-bold text-brand font-mono">${annualCost.toFixed(0)}</p>
+            <p className="text-[10px] text-ink-60">anual · {lic.total_units} seat{lic.total_units > 1 ? 's' : ''}</p>
           </div>
         </div>
 
         <div className="flex items-center gap-3 mt-3 flex-wrap">
-          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-blue-50 text-blue-700">
+          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-brand-10 text-brand">
             {lic.company}
           </span>
-          <span className={`inline-flex px-2 py-0.5 rounded text-xs font-semibold ${lic.billing_cycle === 'monthly' ? 'bg-amber-50 text-amber-700' : 'bg-gray-100 text-gray-600'}`}>
+          <span className={`inline-flex px-2 py-0.5 rounded text-xs font-semibold ${lic.billing_cycle === 'monthly' ? 'bg-warning-10 text-warning-150' : 'bg-ink-10 text-ink-60'}`}>
             {lic.billing_cycle === 'monthly' ? 'Mensual' : 'Anual'}
           </span>
           {lic.renewal_date && (
-            <span className="text-xs text-[#6b7a99]">
-              📅 {lic.renewal_date}
+            <span className="inline-flex items-center gap-1 text-xs text-ink-60">
+              <Calendar className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
+              {lic.renewal_date}
             </span>
           )}
           {lic.payment_method && (
-            <span className="text-xs text-[#6b7a99]">
-              💳 {lic.payment_method}
+            <span className="inline-flex items-center gap-1 text-xs text-ink-60">
+              <CreditCard className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
+              {lic.payment_method}
             </span>
           )}
           {(lic.assigned_count ?? 0) > 0 && (
-            <span className="text-xs text-[#6b7a99]">
-              👤 {lic.assigned_count} asignados
+            <span className="inline-flex items-center gap-1 text-xs text-ink-60">
+              <User className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
+              {lic.assigned_count} asignados
             </span>
           )}
         </div>
@@ -117,59 +121,62 @@ export function RenewalsView({ allLicenses }: Props) {
   ]
 
   const filterColors: Record<string, string> = {
-    gray: 'bg-gray-600 text-white',
-    red: 'bg-red-600 text-white',
-    amber: 'bg-amber-500 text-white',
-    blue: 'bg-blue-600 text-white',
-    green: 'bg-green-600 text-white',
+    gray: 'bg-ink-100 text-ink-0',
+    red: 'bg-error-150 text-ink-0',
+    amber: 'bg-warning-150 text-ink-0',
+    blue: 'bg-info-150 text-ink-0',
+    green: 'bg-success-150 text-ink-0',
   }
 
   return (
     <div>
       {/* Alert banner */}
       {overdue.length > 0 && (
-        <div className="mb-4 bg-red-50 border border-red-200 rounded-xl px-4 py-3 flex items-center gap-3">
-          <span className="text-red-500 text-lg">⚠️</span>
+        <div className="mb-4 bg-error-10 border border-error-100/20 rounded-md px-4 py-3 flex items-center gap-3">
+          <AlertTriangle className="w-5 h-5 text-error-100 flex-shrink-0" strokeWidth={2} aria-hidden />
           <div>
-            <p className="text-sm font-bold text-red-700">
+            <p className="text-sm font-bold text-error-150">
               {overdue.length} licencia{overdue.length > 1 ? 's' : ''} vencida{overdue.length > 1 ? 's' : ''}
             </p>
-            <p className="text-xs text-red-600">Revisar y renovar a la brevedad posible.</p>
+            <p className="text-xs text-error-100">Revisar y renovar a la brevedad posible.</p>
           </div>
         </div>
       )}
 
       {/* Cost summary banner */}
       {totalDue90 > 0 && (
-        <div className="mb-4 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
-          <p className="text-sm font-semibold text-amber-800">
+        <div className="mb-4 bg-warning-10 border border-warning-100/20 rounded-md px-4 py-3">
+          <p className="text-sm font-semibold text-warning-150">
             Gasto en renovaciones próximas (90 días):{' '}
-            <span className="text-blue-700 font-bold font-mono">${totalDue90.toFixed(2)}</span>
+            <span className="text-brand font-bold font-mono">${totalDue90.toFixed(2)}</span>
           </p>
         </div>
       )}
 
       {/* Toolbar */}
       <div className="flex gap-2 mb-4 flex-wrap items-center">
-        <input
-          className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 bg-white w-60"
-          placeholder="🔍 Buscar servicio..."
-          value={q}
-          onChange={e => setQ(e.target.value)}
-        />
+        <div className="relative w-60">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-40" strokeWidth={2} aria-hidden />
+          <input
+            className="border border-brand-10 rounded-sm pl-9 pr-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 bg-ink-0 w-full"
+            placeholder="Buscar servicio..."
+            value={q}
+            onChange={e => setQ(e.target.value)}
+          />
+        </div>
         <div className="flex gap-1.5 flex-wrap ml-auto">
           {FILTERS.map(f => (
             <button
               key={f.key}
               onClick={() => setFilter(f.key)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 rounded-sm text-xs font-semibold transition-colors flex items-center gap-1.5 ${
                 filter === f.key
                   ? filterColors[f.color]
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                  : 'bg-ink-10 text-ink-60 hover:bg-brand-10'
               }`}
             >
               {f.label}
-              <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${filter === f.key ? 'bg-white/30' : 'bg-gray-200 text-gray-600'}`}>
+              <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${filter === f.key ? 'bg-ink-0/30' : 'bg-brand-10 text-ink-60'}`}>
                 {f.count}
               </span>
             </button>
@@ -179,15 +186,15 @@ export function RenewalsView({ allLicenses }: Props) {
 
       {/* Cards */}
       {filtered.length === 0 ? (
-        <div className="text-center py-16 text-[#6b7a99]">
-          <div className="text-4xl mb-3 opacity-30">📅</div>
+        <div className="text-center py-16 text-ink-60">
+          <Calendar className="w-12 h-12 mx-auto mb-3 text-ink-40 opacity-30" strokeWidth={1.75} aria-hidden />
           <p className="text-sm">Sin licencias en este período</p>
         </div>
       ) : filter === 'all' ? (
         <div className="space-y-1">
           {overdue.length > 0 && (
             <>
-              <SectionHeader title="Vencidas" count={overdue.length} accent="bg-red-500" />
+              <SectionHeader title="Vencidas" count={overdue.length} accent="bg-error-100" />
               <div className="space-y-2">
                 {overdue.filter(l => !q || [l.name, l.provider, l.plan, l.company].some(v => v?.toLowerCase().includes(q.toLowerCase()))).map(l => (
                   <LicenseCard key={l.id} lic={l} />
@@ -197,7 +204,7 @@ export function RenewalsView({ allLicenses }: Props) {
           )}
           {due30.length > 0 && (
             <>
-              <SectionHeader title="Próximos 30 días" count={due30.length} accent="bg-amber-400" />
+              <SectionHeader title="Próximos 30 días" count={due30.length} accent="bg-warning-100" />
               <div className="space-y-2">
                 {due30.filter(l => !q || [l.name, l.provider, l.plan, l.company].some(v => v?.toLowerCase().includes(q.toLowerCase()))).map(l => (
                   <LicenseCard key={l.id} lic={l} />
@@ -207,7 +214,7 @@ export function RenewalsView({ allLicenses }: Props) {
           )}
           {due90.length > 0 && (
             <>
-              <SectionHeader title="Próximos 60–90 días" count={due90.length} accent="bg-blue-400" />
+              <SectionHeader title="Próximos 60–90 días" count={due90.length} accent="bg-info-100" />
               <div className="space-y-2">
                 {due90.filter(l => !q || [l.name, l.provider, l.plan, l.company].some(v => v?.toLowerCase().includes(q.toLowerCase()))).map(l => (
                   <LicenseCard key={l.id} lic={l} />
@@ -217,7 +224,7 @@ export function RenewalsView({ allLicenses }: Props) {
           )}
           {upcoming.length > 0 && (
             <>
-              <SectionHeader title="Más de 90 días" count={upcoming.length} accent="bg-green-400" />
+              <SectionHeader title="Más de 90 días" count={upcoming.length} accent="bg-success-100" />
               <div className="space-y-2">
                 {upcoming.filter(l => !q || [l.name, l.provider, l.plan, l.company].some(v => v?.toLowerCase().includes(q.toLowerCase()))).map(l => (
                   <LicenseCard key={l.id} lic={l} />

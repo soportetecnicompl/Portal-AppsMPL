@@ -6,6 +6,8 @@ import type { PortalRoleDB } from '@/lib/portal-admin/types'
 import { ROLE_COLORS } from '@/lib/portal-admin/types'
 import { createPortalRole, updatePortalRole, deletePortalRole } from '@/lib/portal-admin/actions'
 import type { Portal } from '@/lib/portales'
+import { PortalIcon } from '@/components/portal-icon'
+import { X, AlertCircle, Pencil, Trash2, Ticket, Plus, Shield, CircleCheck } from 'lucide-react'
 
 // ─── Toast ─────────────────────────────────────────────────────
 function useToast() {
@@ -37,8 +39,8 @@ function PermChips({ role }: { role: PortalRoleDB }) {
       {perms.map(p => (
         <span key={p.key} className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
           p.val
-            ? 'bg-green-50 text-green-700 border-green-200'
-            : 'bg-gray-50 text-gray-400 border-gray-200 line-through'
+            ? 'bg-success-10 text-success-150 border-success-150/20'
+            : 'bg-page text-ink-40 border-brand-10 line-through'
         }`}>
           {p.label}
         </span>
@@ -108,21 +110,21 @@ function RoleModal({
 
   return (
     <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-[520px] max-w-full">
+      <div className="bg-ink-0 rounded-md shadow-12 w-[520px] max-w-full">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
-          <h3 className="font-bold text-gray-900">{editing ? 'Editar rol' : 'Nuevo rol'}</h3>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl leading-none">✕</button>
+        <div className="px-6 py-4 border-b border-brand-10 flex items-center justify-between">
+          <h3 className="font-bold text-brand-100">{editing ? 'Editar rol' : 'Nuevo rol'}</h3>
+          <button onClick={onClose} className="text-ink-40 hover:text-ink-60 leading-none"><X className="w-5 h-5" strokeWidth={2} aria-hidden /></button>
         </div>
 
         <div className="px-6 py-5 space-y-4">
-          {error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">❌ {error}</p>}
+          {error && <p className="text-xs text-error-100 bg-error-10 border border-error-100/20 rounded-sm px-3 py-2 flex items-center gap-1.5"><AlertCircle className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={2} aria-hidden />{error}</p>}
 
           {/* Nombre */}
           <div>
-            <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 block mb-1.5">Nombre del rol</label>
+            <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Nombre del rol</label>
             <input
-              className="border border-gray-200 rounded-lg px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 w-full"
+              className="border border-brand-10 rounded-sm px-3 py-2.5 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full"
               placeholder="Ej: Supervisor, Auditor..."
               value={label}
               onChange={e => handleLabelChange(e.target.value)}
@@ -132,24 +134,24 @@ function RoleModal({
 
           {/* Key */}
           <div>
-            <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 block mb-1.5">
-              Identificador{editing && <span className="ml-1 font-normal normal-case text-gray-400">(no editable)</span>}
+            <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">
+              Identificador{editing && <span className="ml-1 font-normal normal-case text-ink-40">(no editable)</span>}
             </label>
             <input
-              className={`border border-gray-200 rounded-lg px-3 py-2.5 text-sm font-mono outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 w-full ${editing ? 'bg-gray-50 text-gray-400' : ''}`}
+              className={`border border-brand-10 rounded-sm px-3 py-2.5 text-sm font-mono outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full ${editing ? 'bg-page text-ink-40' : ''}`}
               placeholder="ej: supervisor"
               value={key}
               onChange={e => !editing && setKey(slugify(e.target.value))}
               readOnly={!!editing}
             />
-            <p className="text-[10px] text-gray-400 mt-1">Identificador único, solo minúsculas, números, _ y -</p>
+            <p className="text-[10px] text-ink-40 mt-1">Identificador único, solo minúsculas, números, _ y -</p>
           </div>
 
           {/* Descripción */}
           <div>
-            <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 block mb-1.5">Descripción</label>
+            <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Descripción</label>
             <input
-              className="border border-gray-200 rounded-lg px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 w-full"
+              className="border border-brand-10 rounded-sm px-3 py-2.5 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full"
               placeholder="Qué puede hacer este rol..."
               value={desc}
               onChange={e => setDesc(e.target.value)}
@@ -158,7 +160,7 @@ function RoleModal({
 
           {/* Color */}
           <div>
-            <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 block mb-2">Color</label>
+            <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-2">Color</label>
             <div className="flex flex-wrap gap-2">
               {COLORS.map(c => {
                 const cls = ROLE_COLORS[c]
@@ -166,8 +168,8 @@ function RoleModal({
                   <button
                     key={c}
                     onClick={() => setColor(c)}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-all ${
-                      color === c ? `${cls.bg} ${cls.text} ${cls.border} ring-2 ring-offset-1 ring-current` : 'bg-white border-gray-200 text-gray-500 hover:border-gray-300'
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-sm border text-xs font-medium transition-all ${
+                      color === c ? `${cls.bg} ${cls.text} ${cls.border} ring-2 ring-offset-1 ring-current` : 'bg-ink-0 border-brand-10 text-ink-60 hover:border-brand-30'
                     }`}
                   >
                     <ColorDot color={c} size="sm" />
@@ -180,30 +182,30 @@ function RoleModal({
 
           {/* Permisos */}
           <div>
-            <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 block mb-2">Permisos</label>
+            <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-2">Permisos</label>
             <div className="grid grid-cols-2 gap-2">
               {[
-                { k: 'can_create' as const, label: 'Crear registros',    icon: '➕', desc: 'Crear empleados, equipos, licencias, tickets' },
-                { k: 'can_edit'   as const, label: 'Editar y asignar',   icon: '✏️', desc: 'Editar datos y asignar equipos/licencias'      },
-                { k: 'can_delete' as const, label: 'Eliminar registros', icon: '🗑️', desc: 'Eliminar permanentemente cualquier registro'    },
-                { k: 'can_ticket' as const, label: 'Gestionar tickets',  icon: '🎫', desc: 'Crear tickets, cambiar estado, comentar'        },
+                { k: 'can_create' as const, label: 'Crear registros',    Icon: Plus,    desc: 'Crear empleados, equipos, licencias, tickets' },
+                { k: 'can_edit'   as const, label: 'Editar y asignar',   Icon: Pencil,  desc: 'Editar datos y asignar equipos/licencias'      },
+                { k: 'can_delete' as const, label: 'Eliminar registros', Icon: Trash2,  desc: 'Eliminar permanentemente cualquier registro'    },
+                { k: 'can_ticket' as const, label: 'Gestionar tickets',  Icon: Ticket,  desc: 'Crear tickets, cambiar estado, comentar'        },
               ].map(p => (
                 <button
                   key={p.k}
                   onClick={() => toggle(p.k)}
-                  className={`flex items-start gap-2.5 p-3 rounded-xl border text-left transition-all ${
+                  className={`flex items-start gap-2.5 p-3 rounded-md border text-left transition-all ${
                     perms[p.k]
-                      ? 'bg-blue-50 border-blue-200 text-blue-700'
-                      : 'bg-white border-gray-200 text-gray-400 hover:border-gray-300'
+                      ? 'bg-brand-10 border-brand-30 text-brand'
+                      : 'bg-ink-0 border-brand-10 text-ink-40 hover:border-brand-30'
                   }`}
                 >
-                  <span className="text-base flex-shrink-0 mt-0.5">{p.icon}</span>
+                  <p.Icon className="w-4 h-4 flex-shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
                   <div>
-                    <p className={`text-xs font-semibold ${perms[p.k] ? 'text-blue-700' : 'text-gray-500'}`}>{p.label}</p>
-                    <p className="text-[10px] text-gray-400 mt-0.5 leading-relaxed">{p.desc}</p>
+                    <p className={`text-xs font-semibold ${perms[p.k] ? 'text-brand' : 'text-ink-60'}`}>{p.label}</p>
+                    <p className="text-[10px] text-ink-40 mt-0.5 leading-relaxed">{p.desc}</p>
                   </div>
                   <span className={`ml-auto flex-shrink-0 w-4 h-4 rounded-full border-2 mt-0.5 transition-colors ${
-                    perms[p.k] ? 'bg-blue-600 border-blue-600' : 'border-gray-300'
+                    perms[p.k] ? 'bg-brand border-brand' : 'border-brand-30'
                   }`} />
                 </button>
               ))}
@@ -212,12 +214,12 @@ function RoleModal({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-4 border-t border-gray-100 bg-gray-50 rounded-b-2xl flex justify-end gap-2">
-          <button onClick={onClose} className="border border-gray-200 text-gray-500 text-sm px-4 py-2 rounded-lg bg-white hover:bg-gray-50">Cancelar</button>
+        <div className="px-6 py-4 border-t border-brand-10 bg-page rounded-b-md flex justify-end gap-2">
+          <button onClick={onClose} className="border border-brand-10 text-ink-60 text-sm px-4 py-2 rounded-sm bg-ink-0 hover:bg-ink-10">Cancelar</button>
           <button
             onClick={handleSubmit}
             disabled={isPending}
-            className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-5 py-2 rounded-lg disabled:opacity-50 transition-colors"
+            className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-5 py-2 rounded-sm disabled:opacity-50 transition-colors"
           >
             {isPending ? 'Guardando...' : editing ? 'Guardar cambios' : 'Crear rol'}
           </button>
@@ -239,33 +241,33 @@ function RoleCard({
 }) {
   const cls = ROLE_COLORS[role.color] ?? ROLE_COLORS.gray
   return (
-    <div className={`rounded-xl border p-4 ${cls.bg} ${cls.border}`}>
+    <div className={`rounded-md border p-4 ${cls.bg} ${cls.border}`}>
       <div className="flex items-start gap-3">
         <ColorDot color={role.color} />
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <p className={`font-bold text-sm ${cls.text}`}>{role.label}</p>
-            <span className="text-[10px] font-mono bg-white/70 border border-current/20 px-1.5 py-0.5 rounded text-gray-500">{role.key}</span>
+            <span className="text-[10px] font-mono bg-ink-0/70 border border-current/20 px-1.5 py-0.5 rounded text-ink-60">{role.key}</span>
           </div>
           {role.description && (
-            <p className="text-xs text-gray-500 mt-0.5 leading-relaxed">{role.description}</p>
+            <p className="text-xs text-ink-60 mt-0.5 leading-relaxed">{role.description}</p>
           )}
           <PermChips role={role} />
         </div>
         <div className="flex items-center gap-1 flex-shrink-0">
           <button
             onClick={onEdit}
-            className="text-gray-400 hover:text-gray-700 text-xs px-2 py-1 rounded-lg hover:bg-white/60 transition-colors"
+            className="text-ink-40 hover:text-ink-100 px-2 py-1 rounded-sm hover:bg-ink-0/60 transition-colors"
             title="Editar rol"
           >
-            ✏️
+            <Pencil className="w-4 h-4" strokeWidth={2} aria-hidden />
           </button>
           <button
             onClick={onDelete}
-            className="text-gray-400 hover:text-red-500 text-xs px-2 py-1 rounded-lg hover:bg-white/60 transition-colors"
+            className="text-ink-40 hover:text-error-100 px-2 py-1 rounded-sm hover:bg-ink-0/60 transition-colors"
             title="Eliminar rol"
           >
-            🗑
+            <Trash2 className="w-4 h-4" strokeWidth={2} aria-hidden />
           </button>
         </div>
       </div>
@@ -315,12 +317,12 @@ export function RolesPortalView({
   }
 
   return (
-    <div className="flex rounded-2xl border border-gray-200 shadow-sm overflow-hidden bg-white" style={{ height: 'calc(100vh - 220px)', minHeight: '520px' }}>
+    <div className="flex rounded-md border border-brand-10 shadow-2 overflow-hidden bg-ink-0" style={{ height: 'calc(100vh - 220px)', minHeight: '520px' }}>
 
       {/* ── Panel izquierdo: portales ── */}
-      <div className="w-56 flex-shrink-0 border-r border-gray-200 flex flex-col bg-gray-50/50">
-        <div className="px-4 py-3 border-b border-gray-100">
-          <p className="text-[10px] font-bold uppercase tracking-widest text-gray-400">Portales</p>
+      <div className="w-56 flex-shrink-0 border-r border-brand-10 flex flex-col bg-page/50">
+        <div className="px-4 py-3 border-b border-brand-10">
+          <p className="text-[10px] font-bold uppercase tracking-widest text-ink-40">Portales</p>
         </div>
         <nav className="flex-1 overflow-y-auto p-2 space-y-0.5">
           {availablePortals.map(portal => {
@@ -330,16 +332,16 @@ export function RolesPortalView({
               <button
                 key={portal.id}
                 onClick={() => setSelectedPortalId(portal.id)}
-                className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left transition-all ${
+                className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-left transition-all ${
                   isSelected
-                    ? 'bg-white shadow-sm border border-gray-200 text-gray-900'
-                    : 'text-gray-500 hover:bg-white/70 hover:text-gray-700'
+                    ? 'bg-ink-0 shadow-2 border border-brand-10 text-brand-100'
+                    : 'text-ink-60 hover:bg-ink-0/70 hover:text-ink-100'
                 }`}
               >
-                <span className="text-base flex-shrink-0">{portal.emoji}</span>
+                <PortalIcon name={portal.icon} className="w-4 h-4 flex-shrink-0 text-brand" strokeWidth={2} />
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium truncate leading-tight">{portal.nombre}</p>
-                  <p className="text-[10px] text-gray-400">{count} rol{count !== 1 ? 'es' : ''}</p>
+                  <p className="text-[10px] text-ink-40">{count} rol{count !== 1 ? 'es' : ''}</p>
                 </div>
               </button>
             )
@@ -350,31 +352,31 @@ export function RolesPortalView({
       {/* ── Panel derecho: roles ── */}
       <div className="flex-1 flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between flex-shrink-0">
+        <div className="px-6 py-4 border-b border-brand-10 flex items-center justify-between flex-shrink-0">
           <div>
-            <h2 className="font-bold text-gray-900 flex items-center gap-2">
-              <span>{selectedPortal?.emoji}</span>
+            <h2 className="font-bold text-brand-100 flex items-center gap-2">
+              {selectedPortal && <PortalIcon name={selectedPortal.icon} className="w-5 h-5 text-brand" strokeWidth={2} />}
               <span>{selectedPortal?.nombre}</span>
             </h2>
-            <p className="text-xs text-gray-400 mt-0.5">
+            <p className="text-xs text-ink-40 mt-0.5">
               {portalRoles.length} rol{portalRoles.length !== 1 ? 'es' : ''} definido{portalRoles.length !== 1 ? 's' : ''}
             </p>
           </div>
           <button
             onClick={openCreate}
-            className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2 rounded-lg transition-colors flex items-center gap-1.5"
+            className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors flex items-center gap-1.5"
           >
-            <span>+</span> Nuevo rol
+            <Plus className="w-4 h-4" strokeWidth={2} aria-hidden /> Nuevo rol
           </button>
         </div>
 
         {/* Lista de roles */}
         <div className="flex-1 overflow-y-auto p-6">
           {portalRoles.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-full text-gray-300 gap-3 select-none">
-              <span className="text-5xl opacity-30">🛡️</span>
-              <p className="text-sm text-gray-400">No hay roles definidos para este portal</p>
-              <button onClick={openCreate} className="text-blue-600 text-sm underline underline-offset-2 hover:text-blue-700">
+            <div className="flex flex-col items-center justify-center h-full text-ink-40 gap-3 select-none">
+              <Shield className="w-12 h-12 opacity-30" strokeWidth={1.75} aria-hidden />
+              <p className="text-sm text-ink-40">No hay roles definidos para este portal</p>
+              <button onClick={openCreate} className="text-brand text-sm underline underline-offset-2 hover:text-brand-hover">
                 Crear el primer rol
               </button>
             </div>
@@ -405,8 +407,8 @@ export function RolesPortalView({
 
       {/* Toast */}
       {toast && (
-        <div className={`fixed bottom-5 right-5 z-[100] flex items-center gap-2 px-4 py-2.5 rounded-xl shadow-lg border text-sm font-medium ${toast.ok ? 'bg-white border-green-300 text-green-700' : 'bg-white border-red-300 text-red-700'}`}>
-          {toast.ok ? '✅' : '❌'} {toast.msg}
+        <div className={`fixed bottom-5 right-5 z-[100] flex items-center gap-2 px-4 py-2.5 rounded-md shadow-8 border text-sm font-medium ${toast.ok ? 'bg-ink-0 border-success-150/20 text-success-150' : 'bg-ink-0 border-error-100/20 text-error-100'}`}>
+          {toast.ok ? <CircleCheck className="w-4 h-4 flex-shrink-0" strokeWidth={2} aria-hidden /> : <AlertCircle className="w-4 h-4 flex-shrink-0" strokeWidth={2} aria-hidden />} {toast.msg}
         </div>
       )}
     </div>

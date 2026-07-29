@@ -19,8 +19,8 @@ export default async function OffboardingPage() {
   return (
     <div className="p-6">
       <div className="mb-6">
-        <h1 className="text-xl font-bold text-[#1a2035]">Offboarding</h1>
-        <p className="text-sm text-[#6b7a99] mt-0.5">Dar de baja a un usuario y recuperar sus recursos</p>
+        <h1 className="text-xl font-bold text-brand-100">Offboarding</h1>
+        <p className="text-sm text-ink-60 mt-0.5">Dar de baja a un usuario y recuperar sus recursos</p>
       </div>
       <OffboardingWizard
         employees={activeEmployees}

@@ -28,14 +28,14 @@ export function ViewToggle({ mode, onChange }: { mode: ViewMode; onChange: (m: V
     { id: 'lateral', title: 'Vista lateral', icon: <LateralIcon /> },
   ]
   return (
-    <div className="flex bg-white border border-gray-200 rounded-lg overflow-hidden">
+    <div className="flex bg-ink-0 border border-brand-10 rounded-sm overflow-hidden">
       {opts.map((o, i) => (
         <button
           key={o.id}
           title={o.title}
           onClick={() => onChange(o.id)}
-          className={`px-2.5 py-2 transition-colors ${i < opts.length - 1 ? 'border-r border-gray-200' : ''} ${
-            mode === o.id ? 'bg-blue-600 text-white' : 'text-[#6b7a99] hover:text-[#1a2035] hover:bg-gray-50'
+          className={`px-2.5 py-2 transition-colors ${i < opts.length - 1 ? 'border-r border-brand-10' : ''} ${
+            mode === o.id ? 'bg-brand-hover text-ink-0' : 'text-ink-60 hover:text-brand-100 hover:bg-page'
           }`}
         >
           {o.icon}

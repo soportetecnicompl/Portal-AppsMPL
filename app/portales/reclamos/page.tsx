@@ -1,18 +1,35 @@
-export default function ReclamosPage() {
+import Link from 'next/link'
+import { Plus } from 'lucide-react'
+import { getReclamos, getReclamoTipos } from '@/lib/reclamos/queries'
+import { requireReclamosPerms } from '@/lib/reclamos/guard'
+import { TableroView } from '@/components/reclamos/tablero-view'
+
+export default async function ReclamosPage() {
+  const [reclamos, tipos, ctx] = await Promise.all([
+    getReclamos(),
+    getReclamoTipos(),
+    requireReclamosPerms(),
+  ])
+
   return (
     <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-      <div className="mb-8">
-        <h1 className="text-2xl font-bold text-gray-900">Reclamos</h1>
-        <p className="text-gray-500 mt-1 text-sm">Todos los ramos — gastos médicos, autos, incendio, etc.</p>
+      <div className="mb-6 flex items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-brand-100">Reclamos</h1>
+          <p className="text-ink-60 mt-1 text-sm">Todos los ramos — gastos médicos, autos, incendio, etc.</p>
+        </div>
+        {ctx.perms.canCreate && (
+          <Link
+            href="/portales/reclamos/nuevo"
+            className="inline-flex items-center gap-1.5 bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors"
+          >
+            <Plus className="w-4 h-4" strokeWidth={2} aria-hidden />
+            Nuevo reclamo
+          </Link>
+        )}
       </div>
 
-      <div className="bg-white border border-gray-100 rounded-2xl p-10 text-center">
-        <p className="text-4xl mb-3">🚧</p>
-        <p className="text-gray-700 font-semibold">Módulo en construcción</p>
-        <p className="text-gray-400 text-sm mt-1 max-w-md mx-auto">
-          Este módulo va a fusionar el MiniPortal de reclamos actual con este Hub, ampliado a todos los tipos de reclamo.
-        </p>
-      </div>
+      <TableroView reclamos={reclamos} tipos={tipos} canCreate={ctx.perms.canCreate} />
     </main>
   )
 }

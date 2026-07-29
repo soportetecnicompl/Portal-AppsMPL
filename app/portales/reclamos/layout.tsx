@@ -4,6 +4,7 @@ import { Header } from '@/components/header'
 import { getPortalUserByEmail, getPortalRoleByKey } from '@/lib/portal-admin/queries'
 import { buildPerms, type Perms, type ReclamosRole } from '@/lib/reclamos/permissions'
 import { ROLE_COLORS } from '@/lib/portal-admin/types'
+import { Lock } from 'lucide-react'
 
 const PORTAL_ID = 'reclamos'
 
@@ -35,11 +36,11 @@ export default async function ReclamosLayout({ children }: { children: React.Rea
   const isFullAdmin = perms.canCreate && perms.canEdit && perms.canDelete
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-page">
       <Header />
       {!isFullAdmin && (
         <div className={`flex items-center gap-2 px-5 py-2 text-xs font-medium border-b ${bannerColor.bg} ${bannerColor.text} ${bannerColor.border}`}>
-          <span>🔒</span>
+          <Lock className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden />
           <span>Estás viendo Reclamos como <strong>{bannerLabel}</strong>{!perms.canCreate ? ' — solo lectura' : !perms.canDelete ? ' — sin permiso para eliminar' : ''}</span>
         </div>
       )}

@@ -8,6 +8,8 @@ import {
   grantPortalAccess, revokePortalAccess,
 } from '@/lib/portal-admin/actions'
 import type { Portal } from '@/lib/portales'
+import { PortalIcon } from '@/components/portal-icon'
+import { X, Check, Pencil, Zap, CircleCheck, CircleX, Search, Plus, User, AlertCircle } from 'lucide-react'
 
 type RoleOption = { value: string; label: string; desc: string }
 
@@ -26,7 +28,7 @@ function Avatar({ name, size = 'md' }: { name: string; size?: 'sm' | 'md' | 'lg'
   const initials = name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?'
   const sz = size === 'sm' ? 'w-7 h-7 text-[10px]' : size === 'lg' ? 'w-12 h-12 text-base' : 'w-9 h-9 text-xs'
   return (
-    <div className={`${sz} rounded-full bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center text-white font-bold flex-shrink-0`}>
+    <div className={`${sz} rounded-full bg-gradient-to-br from-brand to-brand-hover flex items-center justify-center text-ink-0 font-bold flex-shrink-0`}>
       {initials}
     </div>
   )
@@ -35,9 +37,9 @@ function Avatar({ name, size = 'md' }: { name: string; size?: 'sm' | 'md' | 'lg'
 // ─── Role Badge ───────────────────────────────────────────────
 function RoleBadge({ role }: { role: string }) {
   const cls =
-    role === 'admin'   ? 'bg-red-50 text-red-700 border-red-200' :
-    role === 'tecnico' ? 'bg-blue-50 text-blue-700 border-blue-200' :
-                         'bg-gray-100 text-gray-600 border-gray-200'
+    role === 'admin'   ? 'bg-error-10 text-error-150 border-error-100/20' :
+    role === 'tecnico' ? 'bg-info-10 text-info-150 border-info-150/20' :
+                         'bg-ink-10 text-ink-60 border-brand-10'
   const label =
     role === 'admin'   ? 'Admin' :
     role === 'tecnico' ? 'Técnico' : 'Lectura'
@@ -64,17 +66,17 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
 
   return (
     <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-[420px] max-w-full">
-        <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
-          <h3 className="font-bold text-gray-900">Añadir usuario</h3>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl leading-none">✕</button>
+      <div className="bg-ink-0 rounded-md shadow-12 w-[420px] max-w-full">
+        <div className="px-6 py-4 border-b border-brand-10 flex items-center justify-between">
+          <h3 className="font-bold text-brand-100">Añadir usuario</h3>
+          <button onClick={onClose} className="text-ink-40 hover:text-ink-60 leading-none"><X className="w-5 h-5" strokeWidth={2} aria-hidden /></button>
         </div>
         <div className="px-6 py-5 space-y-4">
-          {error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">❌ {error}</p>}
+          {error && <p className="text-xs text-error-100 bg-error-10 border border-error-100/20 rounded-sm px-3 py-2 flex items-center gap-1.5"><AlertCircle className="w-4 h-4 flex-shrink-0" strokeWidth={2} aria-hidden />{error}</p>}
           <div>
-            <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 block mb-1.5">Nombre completo</label>
+            <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Nombre completo</label>
             <input
-              className="border border-gray-200 rounded-lg px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 w-full"
+              className="border border-brand-10 rounded-sm px-3 py-2.5 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full"
               placeholder="Ej: Juan Pérez"
               value={full_name}
               onChange={e => setFullName(e.target.value)}
@@ -82,20 +84,20 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
             />
           </div>
           <div>
-            <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 block mb-1.5">Correo electrónico</label>
+            <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Correo electrónico</label>
             <input
-              className="border border-gray-200 rounded-lg px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 w-full"
+              className="border border-brand-10 rounded-sm px-3 py-2.5 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full"
               placeholder="usuario@mpl.hn"
               value={email}
               onChange={e => setEmail(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && handleSubmit()}
             />
-            <p className="text-[10px] text-gray-400 mt-1">Solo cuentas @mpl.hn</p>
+            <p className="text-[10px] text-ink-40 mt-1">Solo cuentas @mpl.hn</p>
           </div>
         </div>
-        <div className="px-6 py-4 border-t border-gray-100 bg-gray-50 rounded-b-2xl flex justify-end gap-2">
-          <button onClick={onClose} className="border border-gray-200 text-gray-500 text-sm px-4 py-2 rounded-lg bg-white">Cancelar</button>
-          <button onClick={handleSubmit} disabled={isPending} className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-5 py-2 rounded-lg disabled:opacity-50">
+        <div className="px-6 py-4 border-t border-brand-10 bg-page rounded-b-md flex justify-end gap-2">
+          <button onClick={onClose} className="border border-brand-10 text-ink-60 text-sm px-4 py-2 rounded-sm bg-ink-0">Cancelar</button>
+          <button onClick={handleSubmit} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-5 py-2 rounded-sm disabled:opacity-50">
             {isPending ? 'Creando...' : 'Crear usuario'}
           </button>
         </div>
@@ -171,29 +173,29 @@ function UserDetailPanel({
   return (
     <div className="flex flex-col h-full overflow-hidden">
       {/* Header del usuario */}
-      <div className="px-6 py-5 border-b border-gray-100 flex-shrink-0">
+      <div className="px-6 py-5 border-b border-brand-10 flex-shrink-0">
         <div className="flex items-center gap-4 mb-4">
           <Avatar name={user.full_name || user.email} size="lg" />
           <div className="flex-1 min-w-0">
             {editingName ? (
               <div className="flex gap-2 items-center">
                 <input
-                  className="border border-gray-200 rounded-lg px-2 py-1.5 text-sm outline-none focus:border-blue-500 flex-1"
+                  className="border border-brand-10 rounded-sm px-2 py-1.5 text-sm outline-none focus:border-brand flex-1"
                   value={editName}
                   onChange={e => setEditName(e.target.value)}
                   onKeyDown={e => { if (e.key === 'Enter') handleSaveName(); if (e.key === 'Escape') setEditingName(false) }}
                   autoFocus
                 />
-                <button onClick={handleSaveName} disabled={isPending} className="text-xs bg-blue-600 text-white px-2.5 py-1.5 rounded-lg font-semibold">✓</button>
-                <button onClick={() => setEditingName(false)} className="text-xs text-gray-400 px-1.5 py-1.5 hover:text-gray-600">✕</button>
+                <button onClick={handleSaveName} disabled={isPending} className="bg-brand-hover text-ink-0 px-2.5 py-1.5 rounded-sm font-semibold"><Check className="w-4 h-4" strokeWidth={2} aria-hidden /></button>
+                <button onClick={() => setEditingName(false)} className="text-ink-40 px-1.5 py-1.5 hover:text-ink-60"><X className="w-4 h-4" strokeWidth={2} aria-hidden /></button>
               </div>
             ) : (
               <div className="flex items-center gap-2">
-                <p className="font-bold text-gray-900 text-base truncate">{user.full_name || '(sin nombre)'}</p>
-                <button onClick={() => { setEditName(user.full_name); setEditingName(true) }} className="text-gray-300 hover:text-gray-500 text-xs flex-shrink-0">✏️</button>
+                <p className="font-bold text-brand-100 text-base truncate">{user.full_name || '(sin nombre)'}</p>
+                <button onClick={() => { setEditName(user.full_name); setEditingName(true) }} className="text-ink-40 hover:text-ink-60 flex-shrink-0"><Pencil className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /></button>
               </div>
             )}
-            <p className="text-sm text-gray-400 truncate">{user.email}</p>
+            <p className="text-sm text-ink-40 truncate">{user.email}</p>
           </div>
         </div>
 
@@ -204,14 +206,14 @@ function UserDetailPanel({
             value={user.active}
             onClick={() => handleToggleProp('active', user.active)}
             disabled={isPending}
-            onColor="bg-green-500"
+            onColor="bg-success-150"
           />
           <Toggle
             label="Super Admin"
             value={user.is_super_admin}
             onClick={() => handleToggleProp('is_super_admin', user.is_super_admin)}
             disabled={isPending}
-            onColor="bg-red-500"
+            onColor="bg-error-150"
           />
         </div>
       </div>
@@ -219,11 +221,12 @@ function UserDetailPanel({
       {/* Acceso a portales */}
       <div className="flex-1 overflow-y-auto">
         <div className="px-6 py-4">
-          <p className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-3">Acceso a Portales</p>
+          <p className="text-xs font-bold uppercase tracking-widest text-ink-40 mb-3">Acceso a Portales</p>
 
           {user.is_super_admin && (
-            <div className="mb-4 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 text-xs text-amber-700 font-medium">
-              ⚡ Super admin — tiene acceso total a todos los portales sin restricción
+            <div className="mb-4 bg-warning-10 border border-warning-150/20 rounded-md px-3 py-2.5 text-xs text-warning-150 font-medium flex items-center gap-2">
+              <Zap className="w-4 h-4 flex-shrink-0" strokeWidth={2} aria-hidden />
+              Super admin — tiene acceso total a todos los portales sin restricción
             </div>
           )}
 
@@ -269,8 +272,9 @@ function UserDetailPanel({
 
       {/* Toast */}
       {toast && (
-        <div className={`fixed bottom-5 right-5 z-[200] flex items-center gap-2 px-4 py-2.5 rounded-xl shadow-lg border text-sm font-medium ${toast.ok ? 'bg-white border-green-300 text-green-700' : 'bg-white border-red-300 text-red-700'}`}>
-          {toast.ok ? '✅' : '❌'} {toast.msg}
+        <div className={`fixed bottom-5 right-5 z-[200] flex items-center gap-2 px-4 py-2.5 rounded-md shadow-8 border text-sm font-medium ${toast.ok ? 'bg-ink-0 border-success-150/20 text-success-150' : 'bg-ink-0 border-error-100/20 text-error-150'}`}>
+          {toast.ok ? <CircleCheck className="w-4 h-4 flex-shrink-0" strokeWidth={2} aria-hidden /> : <CircleX className="w-4 h-4 flex-shrink-0" strokeWidth={2} aria-hidden />}
+          {toast.msg}
         </div>
       )}
     </div>
@@ -284,11 +288,11 @@ function Toggle({ label, value, onClick, disabled, onColor }: {
     <button
       onClick={onClick}
       disabled={disabled}
-      className={`flex items-center gap-2 text-xs font-medium px-3 py-1.5 rounded-lg border transition-colors ${
-        value ? `${onColor ?? 'bg-blue-500'} border-transparent text-white` : 'bg-gray-50 border-gray-200 text-gray-500'
+      className={`flex items-center gap-2 text-xs font-medium px-3 py-1.5 rounded-sm border transition-colors ${
+        value ? `${onColor ?? 'bg-brand'} border-transparent text-ink-0` : 'bg-page border-brand-10 text-ink-60'
       } disabled:opacity-50`}
     >
-      <span className={`w-3.5 h-3.5 rounded-full border-2 flex-shrink-0 ${value ? 'bg-white border-white' : 'border-gray-400'}`} />
+      <span className={`w-3.5 h-3.5 rounded-full border-2 flex-shrink-0 ${value ? 'bg-ink-0 border-ink-0' : 'border-ink-40'}`} />
       {label}
     </button>
   )
@@ -305,25 +309,25 @@ function PortalAccessRow({ portal, hasAccess, currentRole, roles, disabled, onTo
   comingSoon?: boolean
 }) {
   return (
-    <div className={`rounded-xl border p-3 transition-all ${
-      hasAccess ? 'border-blue-200 bg-blue-50/50' : 'border-gray-100 bg-white'
+    <div className={`rounded-md border p-3 transition-all ${
+      hasAccess ? 'border-brand-30 bg-brand-10/50' : 'border-brand-10 bg-ink-0'
     } ${comingSoon ? 'opacity-50' : ''}`}>
       <div className="flex items-center gap-3">
         {/* Toggle */}
         <button
           onClick={onToggle}
           disabled={disabled || comingSoon}
-          className={`w-9 h-5 rounded-full transition-colors relative flex-shrink-0 ${hasAccess ? 'bg-blue-600' : 'bg-gray-200'} disabled:opacity-50`}
+          className={`w-9 h-5 rounded-full transition-colors relative flex-shrink-0 ${hasAccess ? 'bg-brand' : 'bg-ink-10'} disabled:opacity-50`}
           aria-label={hasAccess ? 'Revocar acceso' : 'Dar acceso'}
         >
-          <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${hasAccess ? 'translate-x-4' : 'translate-x-0'}`} />
+          <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-ink-0 shadow-4 transition-transform ${hasAccess ? 'translate-x-4' : 'translate-x-0'}`} />
         </button>
 
         {/* Icono y nombre */}
-        <span className="text-lg flex-shrink-0">{portal.emoji}</span>
+        <PortalIcon name={portal.icon} className="w-5 h-5 flex-shrink-0 text-brand" strokeWidth={2} />
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-semibold text-gray-900 leading-none">{portal.nombre}</p>
-          <p className="text-[10px] text-gray-400 mt-0.5">{portal.categoria}{comingSoon ? ' · Próximamente' : ''}</p>
+          <p className="text-sm font-semibold text-brand-100 leading-none">{portal.nombre}</p>
+          <p className="text-[10px] text-ink-40 mt-0.5">{portal.categoria}{comingSoon ? ' · Próximamente' : ''}</p>
         </div>
 
         {/* Role selector */}
@@ -332,7 +336,7 @@ function PortalAccessRow({ portal, hasAccess, currentRole, roles, disabled, onTo
             value={currentRole ?? roles[roles.length - 1].value}
             onChange={e => onRoleChange(e.target.value)}
             disabled={disabled}
-            className="text-xs border border-blue-200 rounded-lg px-2 py-1 outline-none focus:border-blue-500 bg-white text-blue-700 font-medium cursor-pointer flex-shrink-0"
+            className="text-xs border border-brand-30 rounded-sm px-2 py-1 outline-none focus:border-brand bg-ink-0 text-brand font-medium cursor-pointer flex-shrink-0"
           >
             {roles.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
           </select>
@@ -341,7 +345,7 @@ function PortalAccessRow({ portal, hasAccess, currentRole, roles, disabled, onTo
 
       {/* Descripción del rol seleccionado */}
       {hasAccess && currentRole && !comingSoon && (
-        <p className="text-[10px] text-gray-400 mt-2 ml-8 pl-3 border-l-2 border-blue-200">
+        <p className="text-[10px] text-ink-40 mt-2 ml-8 pl-3 border-l-2 border-brand-30">
           {roles.find(r => r.value === currentRole)?.desc}
         </p>
       )}
@@ -390,30 +394,34 @@ export function UsersPortalView({
   }
 
   return (
-    <div className="flex rounded-2xl border border-gray-200 shadow-sm overflow-hidden bg-white" style={{ height: 'calc(100vh - 220px)', minHeight: '520px' }}>
+    <div className="flex rounded-md border border-brand-10 shadow-2 overflow-hidden bg-ink-0" style={{ height: 'calc(100vh - 220px)', minHeight: '520px' }}>
 
       {/* ── Panel izquierdo: lista de usuarios ── */}
-      <div className="w-80 flex-shrink-0 border-r border-gray-200 flex flex-col">
+      <div className="w-80 flex-shrink-0 border-r border-brand-10 flex flex-col">
         {/* Toolbar */}
-        <div className="px-4 py-3 border-b border-gray-100 space-y-2">
-          <input
-            className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 bg-white w-full"
-            placeholder="🔍 Buscar usuario..."
-            value={q}
-            onChange={e => setQ(e.target.value)}
-          />
+        <div className="px-4 py-3 border-b border-brand-10 space-y-2">
+          <div className="relative">
+            <Search className="w-4 h-4 text-ink-40 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" strokeWidth={2} aria-hidden />
+            <input
+              className="border border-brand-10 rounded-sm pl-9 pr-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 bg-ink-0 w-full"
+              placeholder="Buscar usuario..."
+              value={q}
+              onChange={e => setQ(e.target.value)}
+            />
+          </div>
           <button
             onClick={() => setShowCreate(true)}
-            className="w-full bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold py-2 rounded-lg transition-colors text-center"
+            className="w-full bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold py-2 rounded-sm transition-colors flex items-center justify-center gap-1.5"
           >
-            + Añadir usuario
+            <Plus className="w-4 h-4 flex-shrink-0" strokeWidth={2} aria-hidden />
+            Añadir usuario
           </button>
         </div>
 
         {/* Lista */}
         <div className="overflow-y-auto flex-1">
           {filtered.length === 0 ? (
-            <p className="text-center text-sm text-gray-400 py-12">Sin usuarios</p>
+            <p className="text-center text-sm text-ink-40 py-12">Sin usuarios</p>
           ) : filtered.map(u => {
             const isSelected = selected?.id === u.id
             const accessCount = u.access?.length ?? 0
@@ -421,34 +429,34 @@ export function UsersPortalView({
               <button
                 key={u.id}
                 onClick={() => setSelected(u)}
-                className={`w-full flex items-center gap-3 px-4 py-3 border-b border-gray-50 text-left transition-colors ${
+                className={`w-full flex items-center gap-3 px-4 py-3 border-b border-brand-10 text-left transition-colors ${
                   isSelected
-                    ? 'bg-blue-50 border-l-[3px] border-l-blue-600 pl-[13px]'
-                    : 'hover:bg-gray-50 border-l-[3px] border-l-transparent'
+                    ? 'bg-brand-10 border-l-[3px] border-l-brand pl-[13px]'
+                    : 'hover:bg-page border-l-[3px] border-l-transparent'
                 }`}
               >
                 <Avatar name={u.full_name || u.email} size="sm" />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <p className="text-sm font-medium text-gray-900 truncate leading-tight">
-                      {u.full_name || <span className="text-gray-400 italic">(sin nombre)</span>}
+                    <p className="text-sm font-medium text-brand-100 truncate leading-tight">
+                      {u.full_name || <span className="text-ink-40 italic">(sin nombre)</span>}
                     </p>
-                    {u.is_super_admin && <span className="text-[9px] px-1 py-0.5 rounded bg-red-100 text-red-600 font-bold flex-shrink-0">SA</span>}
+                    {u.is_super_admin && <span className="text-[9px] px-1 py-0.5 rounded bg-error-10 text-error-100 font-bold flex-shrink-0">SA</span>}
                   </div>
-                  <p className="text-xs text-gray-400 truncate">{u.email}</p>
-                  <p className="text-[10px] text-gray-300 mt-0.5">
+                  <p className="text-xs text-ink-40 truncate">{u.email}</p>
+                  <p className="text-[10px] text-ink-40 mt-0.5">
                     {u.is_super_admin ? 'Todos los portales' : accessCount === 0 ? 'Sin acceso' : `${accessCount} portal${accessCount !== 1 ? 'es' : ''}`}
                   </p>
                 </div>
                 <div className="flex flex-col items-end gap-1 flex-shrink-0">
-                  <span className={`w-2 h-2 rounded-full ${u.active ? 'bg-green-400' : 'bg-gray-300'}`} />
+                  <span className={`w-2 h-2 rounded-full ${u.active ? 'bg-success-150' : 'bg-ink-40'}`} />
                   <button
                     onClick={e => { e.stopPropagation(); handleDelete(u) }}
                     disabled={isPending}
-                    className="text-gray-300 hover:text-red-400 text-[10px] transition-colors"
+                    className="text-ink-40 hover:text-error-100 transition-colors"
                     title="Eliminar usuario"
                   >
-                    ✕
+                    <X className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
                   </button>
                 </div>
               </button>
@@ -457,17 +465,17 @@ export function UsersPortalView({
         </div>
 
         {/* Footer count */}
-        <div className="px-4 py-2.5 border-t border-gray-100 bg-gray-50">
-          <p className="text-xs text-gray-400">{filtered.length} usuario{filtered.length !== 1 ? 's' : ''} · {users.filter(u => u.active).length} activos</p>
+        <div className="px-4 py-2.5 border-t border-brand-10 bg-page">
+          <p className="text-xs text-ink-40">{filtered.length} usuario{filtered.length !== 1 ? 's' : ''} · {users.filter(u => u.active).length} activos</p>
         </div>
       </div>
 
       {/* ── Panel derecho: detalle ── */}
       <div className="flex-1 overflow-hidden">
         {!selected ? (
-          <div className="flex flex-col items-center justify-center h-full text-gray-300 gap-3 select-none">
-            <span className="text-6xl opacity-30">👤</span>
-            <p className="text-sm text-gray-400">Selecciona un usuario para gestionar sus permisos</p>
+          <div className="flex flex-col items-center justify-center h-full text-ink-40 gap-3 select-none">
+            <User className="w-16 h-16 opacity-30" strokeWidth={1.75} aria-hidden />
+            <p className="text-sm text-ink-40">Selecciona un usuario para gestionar sus permisos</p>
           </div>
         ) : (
           <UserDetailPanel
@@ -490,8 +498,9 @@ export function UsersPortalView({
 
       {/* Toast global */}
       {toast && (
-        <div className={`fixed bottom-5 right-5 z-[100] flex items-center gap-2 px-4 py-2.5 rounded-xl shadow-lg border text-sm font-medium ${toast.ok ? 'bg-white border-green-300 text-green-700' : 'bg-white border-red-300 text-red-700'}`}>
-          {toast.ok ? '✅' : '❌'} {toast.msg}
+        <div className={`fixed bottom-5 right-5 z-[100] flex items-center gap-2 px-4 py-2.5 rounded-md shadow-8 border text-sm font-medium ${toast.ok ? 'bg-ink-0 border-success-150/20 text-success-150' : 'bg-ink-0 border-error-100/20 text-error-150'}`}>
+          {toast.ok ? <CircleCheck className="w-4 h-4 flex-shrink-0" strokeWidth={2} aria-hidden /> : <CircleX className="w-4 h-4 flex-shrink-0" strokeWidth={2} aria-hidden />}
+          {toast.msg}
         </div>
       )}
     </div>

@@ -1,5 +1,6 @@
 import { auth, signIn } from "@/auth"
 import { redirect } from "next/navigation"
+import { LayoutGrid, AlertTriangle } from "lucide-react"
 
 interface LoginPageProps {
   searchParams: Promise<{ error?: string }>
@@ -12,30 +13,30 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
   const { error } = await searchParams
 
   return (
-    <main className="min-h-screen bg-gradient-to-br from-blue-950 via-blue-900 to-indigo-900 flex items-center justify-center p-4">
+    <main className="min-h-screen bg-gradient-brand-h flex items-center justify-center p-4">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-white/10 backdrop-blur rounded-2xl mb-4 border border-white/10">
-            <span className="text-3xl">🏢</span>
+          <div className="inline-flex items-center justify-center w-16 h-16 mb-4">
+            <LayoutGrid className="w-12 h-12 text-white" strokeWidth={1.75} aria-hidden />
           </div>
           <h1 className="text-3xl font-bold text-white tracking-tight">Portal MPL</h1>
-          <p className="text-blue-200/80 mt-2 text-sm">Acceso interno para colaboradores</p>
+          <p className="text-white/80 mt-2 text-sm">Acceso interno para colaboradores</p>
         </div>
 
-        <div className="bg-white rounded-2xl shadow-2xl shadow-black/30 p-8">
+        <div className="bg-ink-0 rounded-md shadow-12 p-8">
           {error && (
-            <div className="bg-red-50 border border-red-100 rounded-xl p-4 mb-6 flex items-start gap-3">
-              <span className="text-lg leading-none mt-0.5">⚠️</span>
+            <div className="bg-error-10 border border-error-100/20 rounded-sm p-4 mb-6 flex items-start gap-3">
+              <AlertTriangle className="w-5 h-5 text-error-150 flex-shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
               <div>
-                <p className="text-red-800 font-semibold text-sm">Acceso denegado</p>
-                <p className="text-red-600 text-sm mt-0.5">
+                <p className="text-error-150 font-semibold text-sm">Acceso denegado</p>
+                <p className="text-error-100 text-sm mt-0.5">
                   Solo se permiten cuentas <strong>@mpl.hn</strong>. Usa tu correo corporativo.
                 </p>
               </div>
             </div>
           )}
 
-          <p className="text-gray-600 text-sm text-center mb-6">
+          <p className="text-ink-60 text-sm text-center mb-6">
             Inicia sesión con tu cuenta de Google corporativa
           </p>
 
@@ -47,19 +48,19 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           >
             <button
               type="submit"
-              className="w-full flex items-center justify-center gap-3 border-2 border-gray-200 rounded-xl px-6 py-3.5 text-gray-700 font-semibold hover:border-blue-400 hover:bg-blue-50 active:scale-[0.99] transition-all duration-150 cursor-pointer"
+              className="w-full flex items-center justify-center gap-3 border-2 border-brand-20 rounded-sm px-6 py-3.5 text-brand-100 font-semibold hover:border-brand-60 hover:bg-brand-10 active:scale-[0.99] transition-all duration-150 cursor-pointer"
             >
               <GoogleIcon />
               Continuar con Google
             </button>
           </form>
 
-          <p className="text-center text-xs text-gray-400 mt-5">
-            Solo correos <span className="font-medium text-gray-500">@mpl.hn</span>
+          <p className="text-center text-xs text-ink-40 mt-5">
+            Solo correos <span className="font-medium text-ink-60">@mpl.hn</span>
           </p>
         </div>
 
-        <p className="text-center text-blue-300/50 text-xs mt-6">
+        <p className="text-center text-white/50 text-xs mt-6">
           © {new Date().getFullYear()} MPL — Uso exclusivamente interno
         </p>
       </div>

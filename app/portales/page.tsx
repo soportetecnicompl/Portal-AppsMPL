@@ -4,6 +4,7 @@ import { Header } from "@/components/header"
 import { PortalCard } from "@/components/portal-card"
 import { portales } from "@/lib/portales"
 import { getPortalUserByEmail } from "@/lib/portal-admin/queries"
+import { Lock, Settings } from "lucide-react"
 import Link from "next/link"
 
 export default async function PortalesPage({
@@ -35,31 +36,31 @@ export default async function PortalesPage({
   return (
     <>
       <Header />
-      <main className="min-h-[calc(100vh-4rem)] bg-gray-50">
+      <main className="min-h-[calc(100vh-4rem)] bg-page">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
 
           {/* Mensaje de acceso denegado */}
           {blockedPortal && (
-            <div className="mb-6 bg-red-50 border border-red-200 rounded-xl px-5 py-3.5 flex items-center gap-3">
-              <span className="text-xl">🔒</span>
+            <div className="mb-6 bg-error-10 border border-error-100/20 rounded-sm px-5 py-3.5 flex items-center gap-3">
+              <Lock className="w-5 h-5 text-error-150 flex-shrink-0" strokeWidth={2} aria-hidden />
               <div>
-                <p className="text-sm font-semibold text-red-800">Sin acceso a {blockedPortal}</p>
-                <p className="text-xs text-red-600 mt-0.5">No tienes permiso para acceder a este portal. Contacta a un administrador.</p>
+                <p className="text-sm font-semibold text-error-150">Sin acceso a {blockedPortal}</p>
+                <p className="text-xs text-error-100 mt-0.5">No tienes permiso para acceder a este portal. Contacta a un administrador.</p>
               </div>
             </div>
           )}
 
           <div className="mb-8 flex items-end justify-between gap-4">
             <div>
-              <h1 className="text-2xl font-bold text-gray-900">Bienvenido, {nombre} 👋</h1>
-              <p className="text-gray-500 mt-1 text-sm">Selecciona el portal al que deseas acceder</p>
+              <h1 className="text-2xl font-bold text-brand-100">Bienvenido, {nombre}</h1>
+              <p className="text-ink-60 mt-1 text-sm">Selecciona el portal al que deseas acceder</p>
             </div>
             {isSuperAdmin && (
               <Link
                 href="/portales/admin/usuarios"
-                className="flex items-center gap-2 text-sm font-semibold text-gray-600 bg-white border border-gray-200 hover:border-gray-300 hover:shadow-sm px-4 py-2 rounded-xl transition-all"
+                className="flex items-center gap-2 text-sm font-semibold text-brand-100 bg-ink-0 border border-brand-10 hover:border-brand-30 hover:shadow-4 px-4 py-2 rounded-sm transition-all"
               >
-                ⚙️ Administración
+                <Settings className="w-4 h-4" strokeWidth={2} aria-hidden /> Administración
               </Link>
             )}
           </div>
@@ -75,19 +76,19 @@ export default async function PortalesPage({
           </div>
 
           {!isSuperAdmin && accessSet.size === 0 && (
-            <div className="mt-8 text-center bg-white border border-gray-100 rounded-2xl p-10">
-              <p className="text-4xl mb-3">🔒</p>
-              <p className="text-gray-700 font-semibold">Sin acceso a portales</p>
-              <p className="text-gray-400 text-sm mt-1">Contacta al administrador para solicitar acceso.</p>
-              <a href="mailto:soportetecnico@mpl.hn" className="inline-block mt-4 text-sm text-blue-600 hover:underline">
+            <div className="mt-8 text-center bg-ink-0 border border-brand-10 rounded-md p-10">
+              <Lock className="w-10 h-10 text-brand-30 mx-auto mb-3" strokeWidth={1.75} aria-hidden />
+              <p className="text-brand-100 font-semibold">Sin acceso a portales</p>
+              <p className="text-ink-40 text-sm mt-1">Contacta al administrador para solicitar acceso.</p>
+              <a href="mailto:soportetecnico@mpl.hn" className="inline-block mt-4 text-sm text-brand hover:underline">
                 soportetecnico@mpl.hn
               </a>
             </div>
           )}
 
-          <p className="text-center text-xs text-gray-400 mt-12">
+          <p className="text-center text-xs text-ink-40 mt-12">
             ¿Necesitas acceso a otro sistema?{" "}
-            <a href="mailto:soportetecnico@mpl.hn" className="text-blue-500 hover:underline">
+            <a href="mailto:soportetecnico@mpl.hn" className="text-brand hover:underline">
               Contacta a TI
             </a>
           </p>

@@ -1,4 +1,5 @@
 import Image from "next/image"
+import { LayoutGrid } from "lucide-react"
 import { auth, signOut } from "@/auth"
 
 export async function Header() {
@@ -8,11 +9,11 @@ export async function Header() {
   const { name, email, image } = session.user
 
   return (
-    <header className="bg-white border-b border-gray-100 sticky top-0 z-10">
+    <header className="bg-ink-0 border-b border-brand-10 sticky top-0 z-10">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
         <div className="flex items-center gap-2.5">
-          <span className="text-2xl">🏢</span>
-          <span className="font-bold text-gray-900 text-lg tracking-tight">Portal MPL</span>
+          <LayoutGrid className="w-6 h-6 text-brand" strokeWidth={2} aria-hidden />
+          <span className="font-bold text-brand-100 text-lg tracking-tight">Portal MPL</span>
         </div>
 
         <div className="flex items-center gap-4">
@@ -23,12 +24,12 @@ export async function Header() {
                 alt={name ?? "Usuario"}
                 width={36}
                 height={36}
-                className="rounded-full ring-2 ring-gray-100"
+                className="rounded-full ring-2 ring-brand-10"
               />
             )}
             <div className="hidden sm:block leading-tight">
-              <p className="text-sm font-medium text-gray-900">{name}</p>
-              <p className="text-xs text-gray-400">{email}</p>
+              <p className="text-sm font-medium text-brand-100">{name}</p>
+              <p className="text-xs text-ink-40">{email}</p>
             </div>
           </div>
 
@@ -40,7 +41,7 @@ export async function Header() {
           >
             <button
               type="submit"
-              className="text-sm text-gray-500 hover:text-gray-900 px-3 py-1.5 rounded-lg hover:bg-gray-100 transition-colors cursor-pointer"
+              className="text-sm text-ink-60 hover:text-brand-100 px-3 py-1.5 rounded-sm hover:bg-brand-10 transition-colors cursor-pointer"
             >
               Cerrar sesión
             </button>

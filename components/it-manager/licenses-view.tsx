@@ -1,6 +1,7 @@
 'use client'
 import { useState, useTransition, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
+import { KeyRound, DollarSign, CheckCircle, XCircle, Users, ClipboardList, Check, Pencil, Trash2, X, AlertTriangle, AlertCircle, Clock } from 'lucide-react'
 import type { License, Employee } from '@/lib/it-manager/types'
 import { licAnnualCost, empName } from '@/lib/it-manager/types'
 import { createLicense, updateLicense, deleteLicense, assignLicense, revokeLicense } from '@/lib/it-manager/actions'
@@ -30,14 +31,14 @@ function RenewalAlert({ days, name }: { days: number; name: string }) {
   const isUrgent  = days >= 0 && days <= 7
   const isWarning = days > 7 && days <= 30
   if (!isOverdue && !isUrgent && !isWarning) return null
-  const cls = isOverdue ? 'bg-red-50 border-red-300 text-red-700' :
-              isUrgent  ? 'bg-orange-50 border-orange-300 text-orange-700' :
-                          'bg-amber-50 border-amber-200 text-amber-700'
-  const icon = isOverdue ? '🔴' : isUrgent ? '🟠' : '🟡'
+  const cls = isOverdue ? 'bg-error-10 border-error-100/20 text-error-150' :
+              isUrgent  ? 'bg-warning-10 border-warning-150/20 text-warning-150' :
+                          'bg-warning-10 border-warning-150/20 text-warning-150'
+  const Icon = isOverdue ? AlertTriangle : isUrgent ? AlertCircle : Clock
   const label = isOverdue ? `Venció hace ${Math.abs(days)}d` : days === 0 ? 'Hoy' : `${days}d`
   return (
-    <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg border ${cls}`}>
-      {icon} {name} · <span className="font-bold">{label}</span>
+    <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-sm border ${cls}`}>
+      <Icon className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> {name} · <span className="font-bold">{label}</span>
     </span>
   )
 }
@@ -45,38 +46,38 @@ function RenewalAlert({ days, name }: { days: number; name: string }) {
 function SavingsBadge({ savings }: { savings: number }) {
   if (savings <= 0) return null
   return (
-    <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-green-50 text-green-700 border border-green-200">
-      💰 Ahorro: ${Math.round(savings).toLocaleString()}/año
+    <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-success-10 text-success-150 border border-success-150/20">
+      <DollarSign className="w-3 h-3" strokeWidth={2} aria-hidden /> Ahorro: ${Math.round(savings).toLocaleString()}/año
     </span>
   )
 }
 
 function Toast({ msg, type }: { msg: string; type: 'ok' | 'err' }) {
   return (
-    <div className={`fixed bottom-5 right-5 z-[200] flex items-center gap-2 px-4 py-3 rounded-xl shadow-lg text-sm font-medium border ${type === 'ok' ? 'bg-white border-green-300 text-green-700' : 'bg-white border-red-300 text-red-700'}`}>
-      {type === 'ok' ? '✅' : '❌'} {msg}
+    <div className={`fixed bottom-5 right-5 z-[200] flex items-center gap-2 px-4 py-3 rounded-md shadow-8 text-sm font-medium border ${type === 'ok' ? 'bg-ink-0 border-success-150/20 text-success-150' : 'bg-ink-0 border-error-100/20 text-error-150'}`}>
+      {type === 'ok' ? <CheckCircle className="w-4 h-4" strokeWidth={2} aria-hidden /> : <XCircle className="w-4 h-4" strokeWidth={2} aria-hidden />} {msg}
     </div>
   )
 }
 
 function ProgressBar({ value, max }: { value: number; max: number }) {
   const pct = max > 0 ? Math.round((value / max) * 100) : 0
-  const color = pct > 90 ? 'bg-red-500' : pct > 70 ? 'bg-amber-400' : 'bg-blue-500'
+  const color = pct > 90 ? 'bg-error-100' : pct > 70 ? 'bg-warning-100' : 'bg-info-100'
   return (
     <div className="flex items-center gap-2">
-      <div className="w-16 h-1.5 bg-gray-100 rounded-full overflow-hidden">
+      <div className="w-16 h-1.5 bg-ink-10 rounded-full overflow-hidden">
         <div className={`h-full rounded-full ${color}`} style={{ width: `${pct}%` }} />
       </div>
-      <span className="text-xs text-[#6b7a99]">{value}/{max}</span>
+      <span className="text-xs text-ink-60">{value}/{max}</span>
     </div>
   )
 }
 
 function RenewalBadge({ date }: { date: string }) {
-  if (!date) return <span className="text-xs text-gray-400">—</span>
+  if (!date) return <span className="text-xs text-ink-40">—</span>
   const past = new Date(date + '-01') < new Date()
   return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold ${past ? 'bg-red-50 text-red-700' : 'bg-blue-50 text-blue-700'}`}>
+    <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold ${past ? 'bg-error-10 text-error-150' : 'bg-info-10 text-info-150'}`}>
       {date}
     </span>
   )
@@ -135,14 +136,16 @@ function AssignmentsPanel({
   return (
     <div className="flex flex-col flex-1 overflow-hidden">
       {/* Tabs */}
-      <div className="flex border-b border-gray-100 flex-shrink-0">
+      <div className="flex border-b border-brand-10 flex-shrink-0">
         {(['asignaciones','historial'] as const).map(t => (
           <button key={t} onClick={() => setTab(t)}
             className={`flex-1 py-2.5 text-xs font-medium transition-colors border-b-2 ${
-              tab === t ? 'border-blue-600 text-blue-600' : 'border-transparent text-[#6b7a99] hover:text-[#1a2035]'
+              tab === t ? 'border-brand text-brand' : 'border-transparent text-ink-60 hover:text-brand-100'
             }`}
           >
-            {t === 'asignaciones' ? '👥 Asignaciones' : '📋 Historial'}
+            {t === 'asignaciones'
+              ? <span className="inline-flex items-center justify-center gap-1.5"><Users className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> Asignaciones</span>
+              : <span className="inline-flex items-center justify-center gap-1.5"><ClipboardList className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> Historial</span>}
           </button>
         ))}
       </div>
@@ -151,20 +154,20 @@ function AssignmentsPanel({
         <>
           <div className="px-4 pt-3 pb-2 flex-shrink-0">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-xs text-[#6b7a99]">
+              <span className="text-xs text-ink-60">
                 {assignedIds.size}/{license.total_units} asignados ·{' '}
-                <span className={available <= 0 ? 'text-red-600 font-semibold' : 'text-green-600 font-semibold'}>
+                <span className={available <= 0 ? 'text-error-150 font-semibold' : 'text-success-150 font-semibold'}>
                   {available} disponibles
                 </span>
               </span>
             </div>
-            <input className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 bg-white w-full"
-              placeholder="🔍 Buscar empleado..."
+            <input className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 bg-ink-0 w-full"
+              placeholder="Buscar empleado..."
               value={q} onChange={e => setQ(e.target.value)} />
           </div>
           <div className="overflow-y-auto flex-1 px-4 pb-4">
             {loading ? (
-              <div className="text-center py-8 text-[#6b7a99] text-sm">Cargando...</div>
+              <div className="text-center py-8 text-ink-60 text-sm">Cargando...</div>
             ) : (
               <div className="flex flex-col gap-1">
                 {filtered.map(e => {
@@ -183,24 +186,24 @@ function AssignmentsPanel({
                         })
                         onToggle(license.id, e.id, now)
                       }}
-                      className={`flex items-center gap-3 px-3 py-2.5 rounded-lg border text-left transition-colors ${
-                        isAssigned ? 'border-blue-300 bg-blue-50'
-                          : isFull ? 'border-gray-100 bg-gray-50 opacity-50 cursor-not-allowed'
-                          : 'border-gray-200 bg-white hover:border-blue-300 hover:bg-blue-50/40'
+                      className={`flex items-center gap-3 px-3 py-2.5 rounded-sm border text-left transition-colors ${
+                        isAssigned ? 'border-brand-30 bg-brand-10'
+                          : isFull ? 'border-brand-10 bg-page opacity-50 cursor-not-allowed'
+                          : 'border-brand-10 bg-ink-0 hover:border-brand-30 hover:bg-brand-10/40'
                       }`}
                     >
-                      <div className={`w-4 h-4 rounded flex items-center justify-center flex-shrink-0 border-2 text-[10px] ${isAssigned ? 'bg-blue-600 border-blue-600 text-white' : 'border-gray-300'}`}>
-                        {isAssigned ? '✓' : ''}
+                      <div className={`w-4 h-4 rounded flex items-center justify-center flex-shrink-0 border-2 text-[10px] ${isAssigned ? 'bg-brand-hover border-brand-hover text-ink-0' : 'border-brand-30'}`}>
+                        {isAssigned && <Check className="w-3 h-3" strokeWidth={3} aria-hidden />}
                       </div>
                       <div className="flex-1 min-w-0">
-                        <div className="text-sm font-medium text-[#1a2035] truncate">{empName(e)}</div>
-                        <div className="text-xs text-[#6b7a99] truncate">{e.email}</div>
+                        <div className="text-sm font-medium text-brand-100 truncate">{empName(e)}</div>
+                        <div className="text-xs text-ink-60 truncate">{e.email}</div>
                       </div>
                       <span className={`text-xs px-2 py-0.5 rounded font-semibold ${
-                        e.sede === 'TGU' ? 'bg-blue-50 text-blue-700' :
-                        e.sede === 'SPS' ? 'bg-purple-50 text-purple-700' :
-                        e.sede === 'OS'  ? 'bg-green-50 text-green-700' :
-                        'bg-amber-50 text-amber-700'
+                        e.sede === 'TGU' ? 'bg-info-10 text-info-150' :
+                        e.sede === 'SPS' ? 'bg-brand-10 text-brand' :
+                        e.sede === 'OS'  ? 'bg-success-10 text-success-150' :
+                        'bg-warning-10 text-warning-150'
                       }`}>{e.sede}</span>
                     </button>
                   )
@@ -313,10 +316,10 @@ export function LicensesView({ licenses, employees }: Props) {
 
       {/* Banner renovaciones próximas */}
       {renewalAlerts.length > 0 && (
-        <div className="mb-4 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
+        <div className="mb-4 bg-warning-10 border border-warning-150/20 rounded-md px-4 py-3">
           <div className="flex items-center gap-2 mb-2">
-            <span className="text-sm font-bold text-amber-800">⚠️ Renovaciones próximas</span>
-            <span className="text-xs text-amber-600">{renewalAlerts.length} licencia{renewalAlerts.length !== 1 ? 's' : ''} en los próximos 30 días</span>
+            <span className="inline-flex items-center gap-1.5 text-sm font-bold text-warning-200"><AlertTriangle className="w-4 h-4" strokeWidth={2} aria-hidden /> Renovaciones próximas</span>
+            <span className="text-xs text-warning-150">{renewalAlerts.length} licencia{renewalAlerts.length !== 1 ? 's' : ''} en los próximos 30 días</span>
           </div>
           <div className="flex flex-wrap gap-2">
             {renewalAlerts.map(({ l, days }) => (
@@ -328,32 +331,32 @@ export function LicensesView({ licenses, employees }: Props) {
 
       {/* Banner ahorro potencial */}
       {totalSavings > 0 && (
-        <div className="mb-4 bg-green-50 border border-green-200 rounded-xl px-4 py-3 flex items-center justify-between gap-4">
+        <div className="mb-4 bg-success-10 border border-success-150/20 rounded-md px-4 py-3 flex items-center justify-between gap-4">
           <div>
-            <p className="text-sm font-bold text-green-800">💰 Ahorro potencial al renovar</p>
-            <p className="text-xs text-green-700 mt-0.5">
+            <p className="inline-flex items-center gap-1.5 text-sm font-bold text-success-200"><DollarSign className="w-4 h-4" strokeWidth={2} aria-hidden /> Ahorro potencial al renovar</p>
+            <p className="text-xs text-success-150 mt-0.5">
               Existen unidades sin asignar. Reducir las licencias al uso actual ahorraría:
             </p>
           </div>
           <div className="text-right flex-shrink-0">
-            <p className="text-xl font-black text-green-700">${Math.round(totalSavings).toLocaleString()}</p>
-            <p className="text-[10px] text-green-600 font-semibold">por año</p>
+            <p className="text-xl font-black text-success-150">${Math.round(totalSavings).toLocaleString()}</p>
+            <p className="text-[10px] text-success-150 font-semibold">por año</p>
           </div>
         </div>
       )}
 
       {/* Toolbar */}
       <div className="flex gap-3 mb-4 items-center flex-wrap">
-        <input className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 bg-white w-64"
-          placeholder="🔍 Buscar servicio, proveedor..."
+        <input className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 bg-ink-0 w-64"
+          placeholder="Buscar servicio, proveedor..."
           value={q} onChange={e => setQ(e.target.value)} />
-        <span className="text-sm text-[#6b7a99]">
-          Total anual: <strong className="text-blue-600">${Math.round(totalAnual).toLocaleString()}</strong>
+        <span className="text-sm text-ink-60">
+          Total anual: <strong className="text-brand">${Math.round(totalAnual).toLocaleString()}</strong>
         </span>
         <div className="ml-auto flex gap-2">
           <ViewToggle mode={viewMode} onChange={setViewMode} />
           {canCreate && (
-            <button onClick={openNew} className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2 rounded-lg transition-colors">
+            <button onClick={openNew} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors">
               + Nueva Licencia
             </button>
           )}
@@ -362,29 +365,29 @@ export function LicensesView({ licenses, employees }: Props) {
 
       {/* ─── Vista Listado ─── */}
       {viewMode === 'list' && (
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+        <div className="bg-ink-0 rounded-md border border-brand-10 shadow-2 overflow-hidden">
           <table className="w-full border-collapse text-sm">
-            <thead className="bg-gray-50 border-b border-gray-200">
+            <thead className="bg-page border-b border-brand-10">
               <tr>
                 {['Servicio','Plan','Empresa','Proveedor','Costo/unidad','Ciclo','Uso','Total anual','Renovación','Método pago',''].map(h => (
-                  <th key={h} className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-[#6b7a99] whitespace-nowrap">{h}</th>
+                  <th key={h} className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-ink-60 whitespace-nowrap">{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {filtered.length === 0 ? (
-                <tr><td colSpan={11} className="text-center py-12 text-[#6b7a99]"><div className="text-3xl mb-2 opacity-40">🔑</div>Sin licencias</td></tr>
+                <tr><td colSpan={11} className="text-center py-12 text-ink-60"><KeyRound className="w-8 h-8 mx-auto mb-2 opacity-40" strokeWidth={1.75} aria-hidden />Sin licencias</td></tr>
               ) : filtered.map(l => (
-                <tr key={l.id} className="border-t border-gray-100 hover:bg-blue-50/30">
-                  <td className="px-4 py-3 font-semibold text-[#1a2035]">
-                    <button className="hover:text-blue-600 text-left" onClick={() => openAssignments(l)}>{l.name}</button>
+                <tr key={l.id} className="border-t border-brand-10 hover:bg-brand-10/30">
+                  <td className="px-4 py-3 font-semibold text-brand-100">
+                    <button className="hover:text-brand text-left" onClick={() => openAssignments(l)}>{l.name}</button>
                   </td>
-                  <td className="px-4 py-3 text-[#6b7a99] text-xs">{l.plan}</td>
-                  <td className="px-4 py-3"><span className="inline-flex px-2 py-0.5 rounded text-xs font-semibold bg-blue-50 text-blue-700">{l.company}</span></td>
-                  <td className="px-4 py-3 text-[#6b7a99] text-xs">{l.provider}</td>
-                  <td className="px-4 py-3 font-mono font-semibold text-blue-600 text-xs">${l.cost_per_unit}</td>
+                  <td className="px-4 py-3 text-ink-60 text-xs">{l.plan}</td>
+                  <td className="px-4 py-3"><span className="inline-flex px-2 py-0.5 rounded text-xs font-semibold bg-brand-10 text-brand">{l.company}</span></td>
+                  <td className="px-4 py-3 text-ink-60 text-xs">{l.provider}</td>
+                  <td className="px-4 py-3 font-mono font-semibold text-brand text-xs">${l.cost_per_unit}</td>
                   <td className="px-4 py-3">
-                    <span className={`inline-flex px-2 py-0.5 rounded text-xs font-semibold ${l.billing_cycle === 'monthly' ? 'bg-amber-50 text-amber-700' : 'bg-blue-50 text-blue-700'}`}>
+                    <span className={`inline-flex px-2 py-0.5 rounded text-xs font-semibold ${l.billing_cycle === 'monthly' ? 'bg-warning-10 text-warning-150' : 'bg-brand-10 text-brand'}`}>
                       {l.billing_cycle === 'monthly' ? 'Mensual' : 'Anual'}
                     </span>
                   </td>
@@ -392,13 +395,13 @@ export function LicensesView({ licenses, employees }: Props) {
                     <ProgressBar value={l.assigned_count ?? 0} max={l.total_units} />
                     <SavingsBadge savings={savingsPerYear(l)} />
                   </td>
-                  <td className="px-4 py-3 font-mono font-semibold text-blue-600 text-xs">${(licAnnualCost(l) * l.total_units).toFixed(0)}</td>
+                  <td className="px-4 py-3 font-mono font-semibold text-brand text-xs">${(licAnnualCost(l) * l.total_units).toFixed(0)}</td>
                   <td className="px-4 py-3"><RenewalBadge date={l.renewal_date} /></td>
-                  <td className="px-4 py-3 text-xs text-[#6b7a99]">{l.payment_method || '—'}</td>
+                  <td className="px-4 py-3 text-xs text-ink-60">{l.payment_method || '—'}</td>
                   <td className="px-4 py-3">
                     <div className="flex gap-1">
-                      {canEdit && <button onClick={() => openEdit(l)} className="p-1.5 rounded-md bg-gray-50 border border-gray-200 text-gray-400 hover:text-gray-700 hover:bg-gray-100 text-sm">✏️</button>}
-                      {canDelete && <button onClick={() => handleDelete(l)} className="p-1.5 rounded-md bg-gray-50 border border-gray-200 text-gray-400 hover:text-red-600 hover:bg-red-50 text-sm">🗑</button>}
+                      {canEdit && <button onClick={() => openEdit(l)} className="p-1.5 rounded-sm bg-page border border-brand-10 text-ink-40 hover:text-ink-100 hover:bg-ink-10 text-sm"><Pencil className="w-4 h-4" strokeWidth={2} aria-hidden /></button>}
+                      {canDelete && <button onClick={() => handleDelete(l)} className="p-1.5 rounded-sm bg-page border border-brand-10 text-ink-40 hover:text-error-150 hover:bg-error-10 text-sm"><Trash2 className="w-4 h-4" strokeWidth={2} aria-hidden /></button>}
                     </div>
                   </td>
                 </tr>
@@ -412,48 +415,48 @@ export function LicensesView({ licenses, employees }: Props) {
       {viewMode === 'grid' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {filtered.length === 0 && (
-            <div className="col-span-full text-center py-12 text-[#6b7a99]">Sin licencias</div>
+            <div className="col-span-full text-center py-12 text-ink-60">Sin licencias</div>
           )}
           {filtered.map(l => {
             const annual = licAnnualCost(l) * l.total_units
             const used = l.assigned_count ?? 0
             const pct = l.total_units > 0 ? Math.round((used / l.total_units) * 100) : 0
-            const barColor = pct > 90 ? 'bg-red-500' : pct > 70 ? 'bg-amber-400' : 'bg-blue-500'
+            const barColor = pct > 90 ? 'bg-error-100' : pct > 70 ? 'bg-warning-100' : 'bg-info-100'
             return (
-              <div key={l.id} className="bg-white rounded-xl border border-gray-200 p-4 hover:border-blue-300 hover:shadow-md transition-all flex flex-col gap-3">
+              <div key={l.id} className="bg-ink-0 rounded-md border border-brand-10 p-4 hover:border-brand-30 hover:shadow-4 transition-all flex flex-col gap-3">
                 <div>
-                  <p className="font-semibold text-[#1a2035] text-sm truncate">{l.name}</p>
-                  {l.plan && <p className="text-xs text-[#6b7a99] truncate">{l.plan}</p>}
+                  <p className="font-semibold text-brand-100 text-sm truncate">{l.name}</p>
+                  {l.plan && <p className="text-xs text-ink-60 truncate">{l.plan}</p>}
                 </div>
                 <div className="flex gap-1.5 flex-wrap text-[10px]">
-                  <span className="px-2 py-0.5 rounded font-semibold bg-blue-50 text-blue-700">{l.company}</span>
-                  <span className={`px-2 py-0.5 rounded font-semibold ${l.billing_cycle === 'monthly' ? 'bg-amber-50 text-amber-700' : 'bg-gray-100 text-gray-600'}`}>
+                  <span className="px-2 py-0.5 rounded font-semibold bg-brand-10 text-brand">{l.company}</span>
+                  <span className={`px-2 py-0.5 rounded font-semibold ${l.billing_cycle === 'monthly' ? 'bg-warning-10 text-warning-150' : 'bg-ink-10 text-ink-60'}`}>
                     {l.billing_cycle === 'monthly' ? 'Mensual' : 'Anual'}
                   </span>
                 </div>
                 {/* Barra de uso */}
                 <div>
-                  <div className="flex justify-between text-[10px] text-[#6b7a99] mb-1">
+                  <div className="flex justify-between text-[10px] text-ink-60 mb-1">
                     <span>Uso: {used}/{l.total_units}</span>
                     <span>{pct}%</span>
                   </div>
-                  <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                  <div className="h-1.5 bg-ink-10 rounded-full overflow-hidden">
                     <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
                   </div>
                 </div>
                 <div className="flex justify-between text-xs">
-                  <span className="text-[#6b7a99]">Renueva: <span className={`font-medium ${(() => { const d = daysUntilRenewal(l.renewal_date); return d !== null && d <= 7 ? 'text-red-600' : d !== null && d <= 30 ? 'text-amber-600' : 'text-[#1a2035]' })()}`}>{l.renewal_date || '—'}</span></span>
-                  <span className="font-semibold text-blue-600">${Math.round(annual).toLocaleString()}/año</span>
+                  <span className="text-ink-60">Renueva: <span className={`font-medium ${(() => { const d = daysUntilRenewal(l.renewal_date); return d !== null && d <= 7 ? 'text-error-150' : d !== null && d <= 30 ? 'text-warning-150' : 'text-brand-100' })()}`}>{l.renewal_date || '—'}</span></span>
+                  <span className="font-semibold text-brand">${Math.round(annual).toLocaleString()}/año</span>
                 </div>
                 {savingsPerYear(l) > 0 && (
                   <SavingsBadge savings={savingsPerYear(l)} />
                 )}
-                <div className="flex gap-1.5 pt-1 border-t border-gray-100">
-                  <button onClick={() => openAssignments(l)} className="flex-1 text-xs py-1.5 rounded-lg border border-gray-200 text-gray-500 hover:border-blue-300 hover:text-blue-600 hover:bg-blue-50 transition-colors text-center">
-                    {canEdit ? '👥 Asignar' : '👥 Ver'}
+                <div className="flex gap-1.5 pt-1 border-t border-brand-10">
+                  <button onClick={() => openAssignments(l)} className="flex-1 text-xs py-1.5 rounded-sm border border-brand-10 text-ink-60 hover:border-brand-30 hover:text-brand hover:bg-brand-10 transition-colors text-center">
+                    <span className="inline-flex items-center justify-center gap-1"><Users className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> {canEdit ? 'Asignar' : 'Ver'}</span>
                   </button>
-                  {canEdit && <button onClick={() => openEdit(l)} className="px-2.5 py-1.5 rounded-lg border border-gray-200 text-gray-400 hover:border-gray-300 hover:text-gray-700 hover:bg-gray-50 transition-colors text-xs">✏️</button>}
-                  {canDelete && <button onClick={() => handleDelete(l)} className="px-2.5 py-1.5 rounded-lg border border-gray-200 text-gray-400 hover:border-red-200 hover:text-red-500 hover:bg-red-50 transition-colors text-xs">🗑</button>}
+                  {canEdit && <button onClick={() => openEdit(l)} className="px-2.5 py-1.5 rounded-sm border border-brand-10 text-ink-40 hover:border-brand-30 hover:text-ink-100 hover:bg-page transition-colors text-xs"><Pencil className="w-4 h-4" strokeWidth={2} aria-hidden /></button>}
+                  {canDelete && <button onClick={() => handleDelete(l)} className="px-2.5 py-1.5 rounded-sm border border-brand-10 text-ink-40 hover:border-error-100/20 hover:text-error-150 hover:bg-error-10 transition-colors text-xs"><Trash2 className="w-4 h-4" strokeWidth={2} aria-hidden /></button>}
                 </div>
               </div>
             )
@@ -463,27 +466,27 @@ export function LicensesView({ licenses, employees }: Props) {
 
       {/* ─── Vista Lateral ─── */}
       {viewMode === 'lateral' && (
-        <div className="flex rounded-xl border border-gray-200 shadow-sm overflow-hidden bg-white" style={{ maxHeight: 'calc(100vh - 240px)', minHeight: '500px' }}>
+        <div className="flex rounded-md border border-brand-10 shadow-2 overflow-hidden bg-ink-0" style={{ maxHeight: 'calc(100vh - 240px)', minHeight: '500px' }}>
           {/* Panel izquierdo */}
-          <div className="w-72 flex-shrink-0 border-r border-gray-200 overflow-y-auto">
+          <div className="w-72 flex-shrink-0 border-r border-brand-10 overflow-y-auto">
             {filtered.length === 0 ? (
-              <div className="text-center py-12 text-sm text-[#6b7a99]">Sin licencias</div>
+              <div className="text-center py-12 text-sm text-ink-60">Sin licencias</div>
             ) : filtered.map(l => {
               const used = l.assigned_count ?? 0
               return (
                 <button key={l.id} onClick={() => setSelectedLic(l)}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 border-b border-gray-50 transition-colors text-left ${
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 border-b border-brand-10 transition-colors text-left ${
                     selectedLic?.id === l.id
-                      ? 'bg-blue-50 border-l-[3px] border-l-blue-600 pl-[9px]'
-                      : 'hover:bg-gray-50 border-l-[3px] border-l-transparent'
+                      ? 'bg-brand-10 border-l-[3px] border-l-brand pl-[9px]'
+                      : 'hover:bg-page border-l-[3px] border-l-transparent'
                   }`}
                 >
-                  <div className="w-8 h-8 rounded-lg bg-purple-100 flex items-center justify-center flex-shrink-0 text-sm">🔑</div>
+                  <div className="w-8 h-8 rounded-sm bg-brand-10 flex items-center justify-center flex-shrink-0"><KeyRound className="w-4 h-4 text-brand" strokeWidth={2} aria-hidden /></div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-[#1a2035] truncate">{l.name}</p>
-                    <p className="text-xs text-[#6b7a99] truncate">{used}/{l.total_units} · {l.company}</p>
+                    <p className="text-sm font-medium text-brand-100 truncate">{l.name}</p>
+                    <p className="text-xs text-ink-60 truncate">{used}/{l.total_units} · {l.company}</p>
                   </div>
-                  <span className={`w-2 h-2 rounded-full flex-shrink-0 ${used >= l.total_units ? 'bg-red-500' : used > l.total_units * 0.7 ? 'bg-amber-400' : 'bg-green-500'}`} />
+                  <span className={`w-2 h-2 rounded-full flex-shrink-0 ${used >= l.total_units ? 'bg-error-100' : used > l.total_units * 0.7 ? 'bg-warning-100' : 'bg-success-100'}`} />
                 </button>
               )
             })}
@@ -492,22 +495,22 @@ export function LicensesView({ licenses, employees }: Props) {
           {/* Panel derecho */}
           <div className="flex-1 overflow-hidden flex flex-col">
             {!selectedLic ? (
-              <div className="flex flex-col items-center justify-center h-full text-[#6b7a99] gap-3 select-none">
-                <span className="text-5xl opacity-20">🔑</span>
+              <div className="flex flex-col items-center justify-center h-full text-ink-60 gap-3 select-none">
+                <KeyRound className="w-12 h-12 opacity-20" strokeWidth={1.75} aria-hidden />
                 <p className="text-sm">Selecciona una licencia para gestionar sus asignaciones</p>
               </div>
             ) : (
               <>
-                <div className="px-5 py-4 border-b border-gray-100 flex items-center gap-3 flex-shrink-0">
-                  <div className="w-10 h-10 rounded-xl bg-purple-100 flex items-center justify-center text-xl flex-shrink-0">🔑</div>
+                <div className="px-5 py-4 border-b border-brand-10 flex items-center gap-3 flex-shrink-0">
+                  <div className="w-10 h-10 rounded-md bg-brand-10 flex items-center justify-center flex-shrink-0"><KeyRound className="w-5 h-5 text-brand" strokeWidth={2} aria-hidden /></div>
                   <div className="flex-1 min-w-0">
-                    <p className="font-bold text-[#1a2035] leading-tight truncate">{selectedLic.name}</p>
-                    <p className="text-xs text-[#6b7a99]">{selectedLic.provider}{selectedLic.plan ? ` · ${selectedLic.plan}` : ''} · ${licAnnualCost(selectedLic).toFixed(0)}/año</p>
+                    <p className="font-bold text-brand-100 leading-tight truncate">{selectedLic.name}</p>
+                    <p className="text-xs text-ink-60">{selectedLic.provider}{selectedLic.plan ? ` · ${selectedLic.plan}` : ''} · ${licAnnualCost(selectedLic).toFixed(0)}/año</p>
                     {savingsPerYear(selectedLic) > 0 && <div className="mt-1"><SavingsBadge savings={savingsPerYear(selectedLic)} /></div>}
                   </div>
                   <div className="flex gap-1 flex-shrink-0">
-                    {canEdit && <button onClick={() => openEdit(selectedLic)} className="text-xs px-3 py-1.5 rounded-lg border border-gray-200 text-gray-500 hover:border-blue-300 hover:text-blue-600 hover:bg-blue-50 transition-colors">✏️</button>}
-                    {canDelete && <button onClick={() => handleDelete(selectedLic)} className="text-xs px-2 py-1.5 rounded-lg border border-gray-200 text-gray-400 hover:border-red-200 hover:text-red-500 hover:bg-red-50 transition-colors">🗑</button>}
+                    {canEdit && <button onClick={() => openEdit(selectedLic)} className="text-xs px-3 py-1.5 rounded-sm border border-brand-10 text-ink-60 hover:border-brand-30 hover:text-brand hover:bg-brand-10 transition-colors"><Pencil className="w-4 h-4" strokeWidth={2} aria-hidden /></button>}
+                    {canDelete && <button onClick={() => handleDelete(selectedLic)} className="text-xs px-2 py-1.5 rounded-sm border border-brand-10 text-ink-40 hover:border-error-100/20 hover:text-error-150 hover:bg-error-10 transition-colors"><Trash2 className="w-4 h-4" strokeWidth={2} aria-hidden /></button>}
                   </div>
                 </div>
                 <AssignmentsPanel
@@ -525,63 +528,63 @@ export function LicensesView({ licenses, employees }: Props) {
       {/* ─── Modal Formulario Licencia ─── */}
       {licModal.open && (
         <div className="fixed inset-0 bg-black/30 backdrop-blur-sm flex items-center justify-center z-50">
-          <div className="bg-white rounded-2xl shadow-xl w-[560px] max-w-[95vw] max-h-[90vh] flex flex-col">
-            <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
-              <h3 className="text-base font-bold text-[#1a2035]">{licModal.editing ? 'Editar Licencia' : 'Nueva Licencia'}</h3>
-              <button onClick={closeModal} className="text-gray-400 hover:text-gray-600 text-xl leading-none">✕</button>
+          <div className="bg-ink-0 rounded-md shadow-12 w-[560px] max-w-[95vw] max-h-[90vh] flex flex-col">
+            <div className="px-6 py-4 border-b border-brand-10 flex items-center justify-between">
+              <h3 className="text-base font-bold text-brand-100">{licModal.editing ? 'Editar Licencia' : 'Nueva Licencia'}</h3>
+              <button onClick={closeModal} className="text-ink-40 hover:text-ink-60 text-xl leading-none"><X className="w-5 h-5" strokeWidth={2} aria-hidden /></button>
             </div>
             <div className="px-6 py-4 overflow-y-auto flex-1">
               <div className="grid grid-cols-2 gap-4">
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99]">Nombre del Servicio</label>
-                  <input className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 w-full" value={form.name} onChange={e => setField('name', e.target.value)} />
+                  <label className="text-xs font-semibold uppercase tracking-wide text-ink-60">Nombre del Servicio</label>
+                  <input className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full" value={form.name} onChange={e => setField('name', e.target.value)} />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99]">Proveedor</label>
-                  <input className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 w-full" value={form.provider} onChange={e => setField('provider', e.target.value)} />
+                  <label className="text-xs font-semibold uppercase tracking-wide text-ink-60">Proveedor</label>
+                  <input className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full" value={form.provider} onChange={e => setField('provider', e.target.value)} />
                 </div>
                 <div className="col-span-2 flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99]">Plan / Tipo</label>
-                  <input className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 w-full" value={form.plan} onChange={e => setField('plan', e.target.value)} />
+                  <label className="text-xs font-semibold uppercase tracking-wide text-ink-60">Plan / Tipo</label>
+                  <input className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full" value={form.plan} onChange={e => setField('plan', e.target.value)} />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99]">Empresa</label>
-                  <select className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 w-full bg-white" value={form.company} onChange={e => setField('company', e.target.value)}>
+                  <label className="text-xs font-semibold uppercase tracking-wide text-ink-60">Empresa</label>
+                  <select className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand w-full bg-ink-0" value={form.company} onChange={e => setField('company', e.target.value)}>
                     {COMPANIES.map(c => <option key={c}>{c}</option>)}
                   </select>
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99]">Ciclo de Pago</label>
-                  <select className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 w-full bg-white" value={form.billing_cycle} onChange={e => setField('billing_cycle', e.target.value as 'annual' | 'monthly')}>
+                  <label className="text-xs font-semibold uppercase tracking-wide text-ink-60">Ciclo de Pago</label>
+                  <select className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand w-full bg-ink-0" value={form.billing_cycle} onChange={e => setField('billing_cycle', e.target.value as 'annual' | 'monthly')}>
                     <option value="annual">Anual</option>
                     <option value="monthly">Mensual</option>
                   </select>
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99]">Costo por Unidad (USD)</label>
-                  <input type="number" step="0.01" className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 w-full" value={form.cost_per_unit} onChange={e => setField('cost_per_unit', e.target.value)} />
+                  <label className="text-xs font-semibold uppercase tracking-wide text-ink-60">Costo por Unidad (USD)</label>
+                  <input type="number" step="0.01" className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full" value={form.cost_per_unit} onChange={e => setField('cost_per_unit', e.target.value)} />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99]">Total Unidades</label>
-                  <input type="number" className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 w-full" value={form.total_units} onChange={e => setField('total_units', e.target.value)} />
+                  <label className="text-xs font-semibold uppercase tracking-wide text-ink-60">Total Unidades</label>
+                  <input type="number" className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full" value={form.total_units} onChange={e => setField('total_units', e.target.value)} />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99]">Fecha Renovación</label>
-                  <input type="month" className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 w-full" value={form.renewal_date} onChange={e => setField('renewal_date', e.target.value)} />
+                  <label className="text-xs font-semibold uppercase tracking-wide text-ink-60">Fecha Renovación</label>
+                  <input type="month" className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full" value={form.renewal_date} onChange={e => setField('renewal_date', e.target.value)} />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99]">Método de Pago</label>
-                  <input className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 w-full" value={form.payment_method} onChange={e => setField('payment_method', e.target.value)} />
+                  <label className="text-xs font-semibold uppercase tracking-wide text-ink-60">Método de Pago</label>
+                  <input className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full" value={form.payment_method} onChange={e => setField('payment_method', e.target.value)} />
                 </div>
                 <div className="col-span-2 flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99]">Notas</label>
-                  <textarea rows={2} className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 w-full resize-none" value={form.notes} onChange={e => setField('notes', e.target.value)} />
+                  <label className="text-xs font-semibold uppercase tracking-wide text-ink-60">Notas</label>
+                  <textarea rows={2} className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full resize-none" value={form.notes} onChange={e => setField('notes', e.target.value)} />
                 </div>
               </div>
             </div>
-            <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-2 bg-gray-50 rounded-b-2xl">
-              <button onClick={closeModal} className="border border-gray-200 text-gray-500 text-sm px-4 py-2 rounded-lg bg-white hover:bg-gray-50">Cancelar</button>
-              <button onClick={handleSave} disabled={isPending} className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2 rounded-lg disabled:opacity-50">
+            <div className="px-6 py-4 border-t border-brand-10 flex justify-end gap-2 bg-page rounded-b-md">
+              <button onClick={closeModal} className="border border-brand-10 text-ink-60 text-sm px-4 py-2 rounded-sm bg-ink-0 hover:bg-page">Cancelar</button>
+              <button onClick={handleSave} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm disabled:opacity-50">
                 {isPending ? 'Guardando...' : 'Guardar'}
               </button>
             </div>
@@ -592,13 +595,13 @@ export function LicensesView({ licenses, employees }: Props) {
       {/* ─── Modal Asignaciones (modo listado / cuadrícula) ─── */}
       {assignModal.open && assignModal.license && (
         <div className="fixed inset-0 bg-black/30 backdrop-blur-sm flex items-center justify-center z-50">
-          <div className="bg-white rounded-2xl shadow-xl w-[540px] max-w-[95vw] max-h-[90vh] flex flex-col">
-            <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between flex-shrink-0">
+          <div className="bg-ink-0 rounded-md shadow-12 w-[540px] max-w-[95vw] max-h-[90vh] flex flex-col">
+            <div className="px-6 py-4 border-b border-brand-10 flex items-center justify-between flex-shrink-0">
               <div>
-                <h3 className="text-base font-bold text-[#1a2035]">{assignModal.license.name}</h3>
-                <p className="text-xs text-[#6b7a99] mt-0.5">{assignModal.license.provider}{assignModal.license.plan ? ` · ${assignModal.license.plan}` : ''}</p>
+                <h3 className="text-base font-bold text-brand-100">{assignModal.license.name}</h3>
+                <p className="text-xs text-ink-60 mt-0.5">{assignModal.license.provider}{assignModal.license.plan ? ` · ${assignModal.license.plan}` : ''}</p>
               </div>
-              <button onClick={() => { setAssignModal({ open: false, license: null }); router.refresh() }} className="text-gray-400 hover:text-gray-600 text-xl leading-none">✕</button>
+              <button onClick={() => { setAssignModal({ open: false, license: null }); router.refresh() }} className="text-ink-40 hover:text-ink-60 text-xl leading-none"><X className="w-5 h-5" strokeWidth={2} aria-hidden /></button>
             </div>
             <AssignmentsPanel
               license={assignModal.license}
@@ -606,8 +609,8 @@ export function LicensesView({ licenses, employees }: Props) {
               onToggle={handleToggleAssign}
               pending={assignPending}
             />
-            <div className="px-6 py-4 border-t border-gray-100 bg-gray-50 rounded-b-2xl flex justify-end flex-shrink-0">
-              <button onClick={() => { setAssignModal({ open: false, license: null }); router.refresh() }} className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-5 py-2 rounded-lg">
+            <div className="px-6 py-4 border-t border-brand-10 bg-page rounded-b-md flex justify-end flex-shrink-0">
+              <button onClick={() => { setAssignModal({ open: false, license: null }); router.refresh() }} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-5 py-2 rounded-sm">
                 Listo
               </button>
             </div>

@@ -1,12 +1,14 @@
 'use client'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { Laptop, Monitor, Smartphone, Plug, Package, Check, KeyRound, DollarSign, Info, CircleCheck, ArrowLeft, ArrowRight } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { createEmployee, confirmOnboarding } from '@/lib/it-manager/actions'
 import { empName, licAnnualCost } from '@/lib/it-manager/types'
 import type { Employee, Asset, License } from '@/lib/it-manager/types'
 
-const ASSET_ICONS: Record<string, string> = {
-  laptop: '💻', desktop: '🖥️', monitor: '🖥️', phone: '📱', accessory: '🔌', other: '📦',
+const ASSET_ICONS: Record<string, LucideIcon> = {
+  laptop: Laptop, desktop: Monitor, monitor: Monitor, phone: Smartphone, accessory: Plug, other: Package,
 }
 
 const SEDE_LABELS = ['TGU', 'SPS', 'OS', 'CHL']
@@ -116,7 +118,7 @@ export function OnboardingWizard({ employees, availableAssets, licenses }: Props
   return (
     <div className="max-w-2xl mx-auto">
       {/* Steps */}
-      <div className="flex border border-gray-200 rounded-xl overflow-hidden bg-white mb-6">
+      <div className="flex border border-brand-10 rounded-md overflow-hidden bg-ink-0 mb-6">
         {STEPS.map((label, i) => {
           const n = i + 1
           const done = step > n
@@ -124,18 +126,18 @@ export function OnboardingWizard({ employees, availableAssets, licenses }: Props
           return (
             <div
               key={label}
-              className={`flex-1 flex items-center justify-center py-3 px-2 text-sm border-r last:border-r-0 border-gray-200 transition-colors ${
-                done ? 'bg-green-50 text-green-700 font-semibold' :
-                active ? 'bg-blue-50 text-blue-700 font-semibold' :
-                'bg-gray-50 text-[#6b7a99]'
+              className={`flex-1 flex items-center justify-center py-3 px-2 text-sm border-r last:border-r-0 border-brand-10 transition-colors ${
+                done ? 'bg-success-10 text-success-150 font-semibold' :
+                active ? 'bg-brand-10 text-brand font-semibold' :
+                'bg-page text-ink-60'
               }`}
             >
               <span className={`w-6 h-6 rounded-full text-xs flex items-center justify-center mr-2 flex-shrink-0 ${
-                done ? 'bg-green-500 text-white' :
-                active ? 'bg-blue-600 text-white' :
-                'bg-gray-200 text-gray-500'
+                done ? 'bg-success-150 text-ink-0' :
+                active ? 'bg-brand text-ink-0' :
+                'bg-ink-10 text-ink-60'
               }`}>
-                {done ? '✓' : n}
+                {done ? <Check className="w-3.5 h-3.5" strokeWidth={2.5} aria-hidden /> : n}
               </span>
               <span className="hidden sm:inline">{label}</span>
             </div>
@@ -144,17 +146,17 @@ export function OnboardingWizard({ employees, availableAssets, licenses }: Props
       </div>
 
       {/* Panel */}
-      <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
+      <div className="bg-ink-0 rounded-md border border-brand-10 shadow-2 p-6">
 
         {/* Step 1: Empleado */}
         {step === 1 && (
           <div className="space-y-4">
             <div>
-              <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] mb-1 block">
+              <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 mb-1 block">
                 Seleccionar usuario existente
               </label>
               <select
-                className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 w-full text-[#1a2035]"
+                className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full text-brand-100"
                 value={empId}
                 onChange={e => setEmpId(e.target.value)}
               >
@@ -168,44 +170,44 @@ export function OnboardingWizard({ employees, availableAssets, licenses }: Props
             {!isExisting && (
               <>
                 <div className="flex items-center gap-3 my-2">
-                  <div className="flex-1 h-px bg-gray-200" />
-                  <span className="text-xs text-[#6b7a99] font-medium">O CREAR NUEVO USUARIO</span>
-                  <div className="flex-1 h-px bg-gray-200" />
+                  <div className="flex-1 h-px bg-brand-10" />
+                  <span className="text-xs text-ink-60 font-medium">O CREAR NUEVO USUARIO</span>
+                  <div className="flex-1 h-px bg-brand-10" />
                 </div>
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] mb-1 block">Nombre</label>
+                    <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 mb-1 block">Nombre</label>
                     <input
-                      className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 w-full text-[#1a2035]"
+                      className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full text-brand-100"
                       value={newEmpData.first_name}
                       onChange={e => setNewEmpData(d => ({ ...d, first_name: e.target.value }))}
                       placeholder="Nombre"
                     />
                   </div>
                   <div>
-                    <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] mb-1 block">Apellido</label>
+                    <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 mb-1 block">Apellido</label>
                     <input
-                      className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 w-full text-[#1a2035]"
+                      className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full text-brand-100"
                       value={newEmpData.last_name}
                       onChange={e => setNewEmpData(d => ({ ...d, last_name: e.target.value }))}
                       placeholder="Apellido"
                     />
                   </div>
                   <div className="col-span-2">
-                    <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] mb-1 block">Correo</label>
+                    <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 mb-1 block">Correo</label>
                     <input
                       type="email"
-                      className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 w-full text-[#1a2035]"
+                      className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full text-brand-100"
                       value={newEmpData.email}
                       onChange={e => setNewEmpData(d => ({ ...d, email: e.target.value }))}
                       placeholder="correo@mpl.hn"
                     />
                   </div>
                   <div>
-                    <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] mb-1 block">Sede</label>
+                    <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 mb-1 block">Sede</label>
                     <select
-                      className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 w-full text-[#1a2035]"
+                      className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full text-brand-100"
                       value={newEmpData.sede}
                       onChange={e => setNewEmpData(d => ({ ...d, sede: e.target.value }))}
                     >
@@ -213,9 +215,9 @@ export function OnboardingWizard({ employees, availableAssets, licenses }: Props
                     </select>
                   </div>
                   <div>
-                    <label className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] mb-1 block">Departamento</label>
+                    <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 mb-1 block">Departamento</label>
                     <input
-                      className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 w-full text-[#1a2035]"
+                      className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full text-brand-100"
                       value={newEmpData.dept}
                       onChange={e => setNewEmpData(d => ({ ...d, dept: e.target.value }))}
                       placeholder="Depto"
@@ -226,14 +228,14 @@ export function OnboardingWizard({ employees, availableAssets, licenses }: Props
             )}
 
             {isExisting && selectedEmp && (
-              <div className="flex items-center gap-4 p-4 bg-gray-50 border border-gray-200 rounded-xl">
-                <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white font-bold text-lg flex-shrink-0">
+              <div className="flex items-center gap-4 p-4 bg-page border border-brand-10 rounded-md">
+                <div className="w-12 h-12 rounded-md bg-gradient-brand-v flex items-center justify-center text-ink-0 font-bold text-lg flex-shrink-0">
                   {(selectedEmp.first_name[0] ?? '') + (selectedEmp.last_name[0] ?? '')}
                 </div>
                 <div>
-                  <div className="font-semibold text-[#1a2035]">{empName(selectedEmp)}</div>
-                  <div className="text-sm text-[#6b7a99]">{selectedEmp.email}</div>
-                  <div className="text-xs text-[#6b7a99] mt-0.5">{selectedEmp.sede} {selectedEmp.dept ? `· ${selectedEmp.dept}` : ''}</div>
+                  <div className="font-semibold text-brand-100">{empName(selectedEmp)}</div>
+                  <div className="text-sm text-ink-60">{selectedEmp.email}</div>
+                  <div className="text-xs text-ink-60 mt-0.5">{selectedEmp.sede} {selectedEmp.dept ? `· ${selectedEmp.dept}` : ''}</div>
                 </div>
               </div>
             )}
@@ -243,39 +245,42 @@ export function OnboardingWizard({ employees, availableAssets, licenses }: Props
         {/* Step 2: Equipos */}
         {step === 2 && (
           <div>
-            <p className="text-sm text-[#6b7a99] mb-4">
+            <p className="text-sm text-ink-60 mb-4">
               Equipos disponibles: {availableAssets.length}
-              {selectedAssets.length > 0 && <span className="ml-2 text-blue-600 font-medium">· {selectedAssets.length} seleccionado(s)</span>}
+              {selectedAssets.length > 0 && <span className="ml-2 text-brand font-medium">· {selectedAssets.length} seleccionado(s)</span>}
             </p>
             {availableAssets.length === 0 ? (
-              <div className="text-center py-10 text-[#6b7a99]">
-                <div className="text-3xl mb-2 opacity-50">💻</div>
+              <div className="text-center py-10 text-ink-60">
+                <Laptop className="w-8 h-8 mx-auto mb-2 opacity-50" strokeWidth={1.75} aria-hidden />
                 <p className="text-sm">No hay equipos disponibles en este momento</p>
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-3">
-                {availableAssets.map(a => (
-                  <div
-                    key={a.id}
-                    onClick={() => toggleAsset(a.id)}
-                    className={`border rounded-lg p-3 cursor-pointer transition-colors ${
-                      selectedAssets.includes(a.id)
-                        ? 'border-blue-500 bg-blue-50'
-                        : 'border-gray-200 bg-gray-50 hover:border-blue-300'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 mb-1">
-                      <span>{ASSET_ICONS[a.type] ?? '📦'}</span>
-                      <span className="font-medium text-sm text-[#1a2035]">{a.brand} {a.model}</span>
+                {availableAssets.map(a => {
+                  const Icon = ASSET_ICONS[a.type] ?? Package
+                  return (
+                    <div
+                      key={a.id}
+                      onClick={() => toggleAsset(a.id)}
+                      className={`border rounded-sm p-3 cursor-pointer transition-colors ${
+                        selectedAssets.includes(a.id)
+                          ? 'border-brand bg-brand-10'
+                          : 'border-brand-10 bg-page hover:border-brand-30'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 mb-1">
+                        <Icon className="w-4 h-4 text-ink-60" strokeWidth={2} aria-hidden />
+                        <span className="font-medium text-sm text-brand-100">{a.brand} {a.model}</span>
+                      </div>
+                      <div className="font-mono text-xs text-brand bg-ink-0 border border-brand-10 rounded px-1.5 py-0.5 inline-block">
+                        {a.serie || '—'}
+                      </div>
+                      {a.purchase_price > 0 && (
+                        <div className="text-xs text-ink-60 mt-1">${a.purchase_price}</div>
+                      )}
                     </div>
-                    <div className="font-mono text-xs text-blue-700 bg-white border border-gray-200 rounded px-1.5 py-0.5 inline-block">
-                      {a.serie || '—'}
-                    </div>
-                    {a.purchase_price > 0 && (
-                      <div className="text-xs text-[#6b7a99] mt-1">${a.purchase_price}</div>
-                    )}
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             )}
           </div>
@@ -284,9 +289,9 @@ export function OnboardingWizard({ employees, availableAssets, licenses }: Props
         {/* Step 3: Licencias */}
         {step === 3 && (
           <div>
-            <p className="text-sm text-[#6b7a99] mb-4">
+            <p className="text-sm text-ink-60 mb-4">
               Selecciona las licencias a asignar
-              {selectedLicenses.length > 0 && <span className="ml-2 text-blue-600 font-medium">· {selectedLicenses.length} seleccionada(s)</span>}
+              {selectedLicenses.length > 0 && <span className="ml-2 text-brand font-medium">· {selectedLicenses.length} seleccionada(s)</span>}
             </p>
             <div className="flex flex-col gap-2">
               {licenses.map(l => {
@@ -297,26 +302,26 @@ export function OnboardingWizard({ employees, availableAssets, licenses }: Props
                   <div
                     key={l.id}
                     onClick={() => !isFull && toggleLicense(l.id)}
-                    className={`flex items-center border rounded-lg p-3 gap-3 transition-colors ${
-                      isFull && !sel ? 'opacity-50 cursor-not-allowed border-gray-200 bg-white' :
-                      sel ? 'border-blue-500 bg-blue-50 cursor-pointer' :
-                      'border-gray-200 bg-white cursor-pointer hover:border-blue-300'
+                    className={`flex items-center border rounded-sm p-3 gap-3 transition-colors ${
+                      isFull && !sel ? 'opacity-50 cursor-not-allowed border-brand-10 bg-ink-0' :
+                      sel ? 'border-brand bg-brand-10 cursor-pointer' :
+                      'border-brand-10 bg-ink-0 cursor-pointer hover:border-brand-30'
                     }`}
                   >
-                    <div className={`w-4 h-4 rounded border-2 flex items-center justify-center flex-shrink-0 text-white text-xs ${
-                      sel ? 'bg-blue-600 border-blue-600' : 'border-gray-300'
+                    <div className={`w-4 h-4 rounded border-2 flex items-center justify-center flex-shrink-0 text-ink-0 text-xs ${
+                      sel ? 'bg-brand border-brand' : 'border-brand-30'
                     }`}>
-                      {sel && '✓'}
+                      {sel && <Check className="w-3 h-3" strokeWidth={3} aria-hidden />}
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="text-sm font-medium text-[#1a2035]">{l.name} <span className="text-[#6b7a99] font-normal">{l.plan}</span></div>
-                      <div className="text-xs text-[#6b7a99]">
+                      <div className="text-sm font-medium text-brand-100">{l.name} <span className="text-ink-60 font-normal">{l.plan}</span></div>
+                      <div className="text-xs text-ink-60">
                         {l.provider} · {l.company} · {isFull
-                          ? <span className="text-red-500">Sin cupo</span>
+                          ? <span className="text-error-100">Sin cupo</span>
                           : `${avail}/${l.total_units} disponibles`}
                       </div>
                     </div>
-                    <div className="text-xs font-semibold text-blue-600 flex-shrink-0">
+                    <div className="text-xs font-semibold text-brand flex-shrink-0">
                       ${licAnnualCost(l).toFixed(0)}/año
                     </div>
                   </div>
@@ -330,16 +335,16 @@ export function OnboardingWizard({ employees, availableAssets, licenses }: Props
         {step === 4 && (
           <div>
             {/* Perfil */}
-            <div className="flex items-center gap-4 p-4 bg-gray-50 border border-gray-200 rounded-xl mb-4">
-              <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white font-bold text-lg flex-shrink-0">
+            <div className="flex items-center gap-4 p-4 bg-page border border-brand-10 rounded-md mb-4">
+              <div className="w-12 h-12 rounded-md bg-gradient-brand-v flex items-center justify-center text-ink-0 font-bold text-lg flex-shrink-0">
                 {initials.toUpperCase() || '?'}
               </div>
               <div>
-                <div className="font-semibold text-[#1a2035]">{displayName}</div>
-                <div className="text-sm text-[#6b7a99]">
+                <div className="font-semibold text-brand-100">{displayName}</div>
+                <div className="text-sm text-ink-60">
                   {isExisting ? selectedEmp?.email : newEmpData.email}
                 </div>
-                <div className="text-xs text-[#6b7a99]">
+                <div className="text-xs text-ink-60">
                   {isExisting ? selectedEmp?.sede : newEmpData.sede}
                   {(isExisting ? selectedEmp?.dept : newEmpData.dept) ? ` · ${isExisting ? selectedEmp?.dept : newEmpData.dept}` : ''}
                 </div>
@@ -348,82 +353,86 @@ export function OnboardingWizard({ employees, availableAssets, licenses }: Props
 
             <div className="grid grid-cols-2 gap-4 mb-4">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] mb-2">💻 Equipos ({selectedAssetObjs.length})</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-ink-60 mb-2 flex items-center gap-1.5"><Laptop className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> Equipos ({selectedAssetObjs.length})</p>
                 {selectedAssetObjs.length === 0 ? (
-                  <p className="text-sm text-[#6b7a99]">Ninguno</p>
-                ) : selectedAssetObjs.map(a => (
-                  <div key={a.id} className="text-sm text-[#1a2035] py-1 border-b border-gray-100 last:border-0">
-                    {ASSET_ICONS[a.type]} {a.brand} {a.model}
-                    <div className="font-mono text-xs text-[#6b7a99]">{a.serie}</div>
-                  </div>
-                ))}
+                  <p className="text-sm text-ink-60">Ninguno</p>
+                ) : selectedAssetObjs.map(a => {
+                  const Icon = ASSET_ICONS[a.type] ?? Package
+                  return (
+                    <div key={a.id} className="text-sm text-brand-100 py-1 border-b border-brand-10 last:border-0">
+                      <span className="inline-flex items-center gap-1"><Icon className="w-3.5 h-3.5 text-ink-60" strokeWidth={2} aria-hidden /> {a.brand} {a.model}</span>
+                      <div className="font-mono text-xs text-ink-60">{a.serie}</div>
+                    </div>
+                  )
+                })}
               </div>
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] mb-2">🔑 Licencias ({selectedLicenseObjs.length})</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-ink-60 mb-2 flex items-center gap-1.5"><KeyRound className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> Licencias ({selectedLicenseObjs.length})</p>
                 {selectedLicenseObjs.length === 0 ? (
-                  <p className="text-sm text-[#6b7a99]">Ninguna</p>
+                  <p className="text-sm text-ink-60">Ninguna</p>
                 ) : selectedLicenseObjs.map(l => (
-                  <div key={l.id} className="flex justify-between text-sm py-1 border-b border-gray-100 last:border-0">
-                    <span className="text-[#1a2035]">{l.name}</span>
-                    <span className="text-blue-600 font-medium">${licAnnualCost(l).toFixed(0)}/año</span>
+                  <div key={l.id} className="flex justify-between text-sm py-1 border-b border-brand-10 last:border-0">
+                    <span className="text-brand-100">{l.name}</span>
+                    <span className="text-brand font-medium">${licAnnualCost(l).toFixed(0)}/año</span>
                   </div>
                 ))}
               </div>
             </div>
 
-            <div className="bg-gray-50 border border-gray-200 rounded-xl p-4 mb-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-[#6b7a99] mb-3">💰 Costo estimado</p>
+            <div className="bg-page border border-brand-10 rounded-md p-4 mb-4">
+              <p className="text-xs font-semibold uppercase tracking-wide text-ink-60 mb-3 flex items-center gap-1.5"><DollarSign className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> Costo estimado</p>
               {hwCost > 0 && (
-                <div className="flex justify-between text-sm py-1.5 border-b border-gray-200">
-                  <span className="text-[#1a2035]">Hardware</span>
-                  <span className="font-mono font-semibold text-[#1a2035]">${hwCost.toFixed(0)}</span>
+                <div className="flex justify-between text-sm py-1.5 border-b border-brand-10">
+                  <span className="text-brand-100">Hardware</span>
+                  <span className="font-mono font-semibold text-brand-100">${hwCost.toFixed(0)}</span>
                 </div>
               )}
-              <div className="flex justify-between text-sm py-1.5 border-b border-gray-200">
-                <span className="text-[#1a2035]">Licencias / año</span>
-                <span className="font-mono font-semibold text-blue-600">${licCost.toFixed(0)}</span>
+              <div className="flex justify-between text-sm py-1.5 border-b border-brand-10">
+                <span className="text-brand-100">Licencias / año</span>
+                <span className="font-mono font-semibold text-brand">${licCost.toFixed(0)}</span>
               </div>
               <div className="flex justify-between text-sm py-1.5 font-bold">
-                <span className="text-[#1a2035]">Total primer año</span>
-                <span className="font-mono text-blue-700">${(hwCost + licCost).toFixed(0)}</span>
+                <span className="text-brand-100">Total primer año</span>
+                <span className="font-mono text-brand">${(hwCost + licCost).toFixed(0)}</span>
               </div>
             </div>
 
-            <div className="text-xs text-[#6b7a99] bg-blue-50 border border-blue-100 rounded-lg p-3">
-              ℹ️ Esta acción registrará el usuario y asignará los recursos seleccionados.
+            <div className="text-xs text-ink-60 bg-info-10 border border-info-150/20 rounded-sm p-3 flex items-start gap-2">
+              <Info className="w-4 h-4 text-info-150 flex-shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
+              <span>Esta acción registrará el usuario y asignará los recursos seleccionados.</span>
             </div>
           </div>
         )}
 
         {/* Error */}
         {error && (
-          <div className="mt-3 text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+          <div className="mt-3 text-xs text-error-100 bg-error-10 border border-error-100/20 rounded-sm px-3 py-2">
             {error}
           </div>
         )}
 
         {/* Footer */}
-        <div className="flex justify-between mt-6 pt-4 border-t border-gray-100">
+        <div className="flex justify-between mt-6 pt-4 border-t border-brand-10">
           <button
             onClick={() => step === 1 ? router.push('/portales/it-manager') : setStep(s => s - 1)}
-            className="border border-gray-200 text-gray-500 px-4 py-2 rounded-lg text-sm hover:bg-gray-50"
+            className="border border-brand-10 text-ink-60 px-4 py-2 rounded-sm text-sm hover:bg-page"
           >
-            {step === 1 ? 'Cancelar' : '← Atrás'}
+            {step === 1 ? 'Cancelar' : <span className="inline-flex items-center gap-1"><ArrowLeft className="w-4 h-4" strokeWidth={2} aria-hidden /> Atrás</span>}
           </button>
           {step < 4 ? (
             <button
               onClick={handleNext}
-              className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-blue-700"
+              className="bg-brand-hover text-ink-0 px-4 py-2 rounded-sm text-sm font-semibold hover:bg-brand"
             >
-              Siguiente →
+              <span className="inline-flex items-center gap-1">Siguiente <ArrowRight className="w-4 h-4" strokeWidth={2} aria-hidden /></span>
             </button>
           ) : (
             <button
               onClick={handleConfirm}
               disabled={loading}
-              className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-50"
+              className="bg-brand-hover text-ink-0 px-4 py-2 rounded-sm text-sm font-semibold hover:bg-brand disabled:opacity-50"
             >
-              {loading ? 'Procesando...' : '✅ Confirmar Onboarding'}
+              {loading ? 'Procesando...' : <span className="inline-flex items-center gap-1"><CircleCheck className="w-4 h-4" strokeWidth={2} aria-hidden /> Confirmar Onboarding</span>}
             </button>
           )}
         </div>

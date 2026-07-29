@@ -22,9 +22,9 @@ export default async function RenewalsPage() {
   return (
     <div className="p-6">
       <div className="mb-6">
-        <h1 className="text-xl font-bold text-[#1a2035]">Renovaciones</h1>
-        <p className="text-sm text-[#6b7a99] mt-0.5">
-          {overdue.length > 0 && <span className="text-red-600 font-semibold">{overdue.length} vencida{overdue.length > 1 ? 's' : ''} · </span>}
+        <h1 className="text-xl font-bold text-brand-100">Renovaciones</h1>
+        <p className="text-sm text-ink-60 mt-0.5">
+          {overdue.length > 0 && <span className="text-error-100 font-semibold">{overdue.length} vencida{overdue.length > 1 ? 's' : ''} · </span>}
           {due30.length} en los próximos 30 días · {due90.length} en los próximos 90 días
         </p>
       </div>

@@ -15,8 +15,8 @@ export default async function EmployeesPage() {
   return (
     <div className="p-6">
       <div className="mb-6">
-        <h1 className="text-xl font-bold text-[#1a2035]">Usuarios</h1>
-        <p className="text-sm text-[#6b7a99] mt-0.5">
+        <h1 className="text-xl font-bold text-brand-100">Usuarios</h1>
+        <p className="text-sm text-ink-60 mt-0.5">
           {employees.filter(e => e.status === 'active').length} activos ·{' '}
           {employees.filter(e => e.status === 'inactive').length} inactivos
         </p>

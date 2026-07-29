@@ -1,0 +1,201 @@
+'use client'
+
+import { useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
+import { XCircle } from 'lucide-react'
+import { buscarPolizasAction, crearReclamoGM } from '@/lib/reclamos/actions'
+import type { Poliza, PolizaDependiente } from '@/lib/reclamos/polizas'
+
+const INP = 'border border-brand-10 rounded-sm px-3 py-2 text-sm text-brand-100 outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full bg-ink-0'
+
+// Formatea a ####-####-##### mientras se escribe
+function formatIdentidad(v: string) {
+  const d = v.replace(/\D/g, '').slice(0, 13)
+  const p = [d.slice(0, 4), d.slice(4, 8), d.slice(8, 13)].filter(Boolean)
+  return p.join('-')
+}
+
+interface Afectado { nombre: string; dependiente_id: string; certificado: string }
+
+export function NuevoWizard() {
+  const router = useRouter()
+  const [paso, setPaso] = useState<1 | 2 | 3>(1)
+  const [isPending, startTransition] = useTransition()
+  const [error, setError] = useState('')
+
+  // Paso 1
+  const [identidad, setIdentidad] = useState('')
+  const [polizas, setPolizas] = useState<Poliza[] | null>(null)
+  const [poliza, setPoliza] = useState<Poliza | null>(null)
+  const [afectado, setAfectado] = useState<Afectado | null>(null)
+
+  // Paso 2
+  const [diagnostico, setDiagnostico] = useState('')
+  const [total, setTotal] = useState('')
+
+  function buscar() {
+    setError('')
+    startTransition(async () => {
+      const res = await buscarPolizasAction(identidad)
+      if (!res.ok) { setError(res.error); setPolizas(null); return }
+      setPolizas(res.polizas)
+      if (res.polizas.length === 0) setError('No se encontraron pólizas para esa identidad.')
+    })
+  }
+
+  function elegirTitular(p: Poliza) {
+    setPoliza(p)
+    setAfectado({ nombre: p.nombre_titular ?? '', dependiente_id: '', certificado: p.certificado ?? '' })
+    setPaso(2)
+  }
+  function elegirDependiente(p: Poliza, dep: PolizaDependiente) {
+    setPoliza(p)
+    setAfectado({ nombre: dep.nombre, dependiente_id: dep.id, certificado: dep.certificado })
+    setPaso(2)
+  }
+
+  function irAResumen() {
+    setError('')
+    if (!diagnostico.trim()) { setError('El diagnóstico es requerido'); return }
+    const t = Number(total)
+    if (!Number.isFinite(t) || t <= 0) { setError('El monto debe ser mayor a 0'); return }
+    setPaso(3)
+  }
+
+  function crear() {
+    if (!poliza || !afectado) return
+    setError('')
+    startTransition(async () => {
+      const res = await crearReclamoGM({
+        afectado_nombre: afectado.nombre,
+        poliza_numero: poliza.numero_poliza ?? '',
+        aseguradora: poliza.aseguradora ?? '',
+        asegurado_nombre: poliza.nombre_titular ?? poliza.cliente_principal ?? '',
+        asegurado_identidad: poliza.identidad ?? identidad,
+        datos_tipo: {
+          diagnostico: diagnostico.trim(),
+          total: Number(total),
+          detalle_id: poliza.detalle_id,
+          dependiente_id: afectado.dependiente_id,
+          certificado: afectado.certificado,
+        },
+      })
+      if ('error' in res) { setError(res.error); return }
+      router.push(`/portales/reclamos/${res.id}`)
+    })
+  }
+
+  return (
+    <div>
+      {/* Indicador de pasos */}
+      <div className="flex items-center gap-2 mb-6 text-xs font-medium">
+        {[1, 2, 3].map(n => (
+          <div key={n} className={`flex items-center gap-2 ${paso >= n ? 'text-brand' : 'text-ink-40'}`}>
+            <span className={`w-6 h-6 rounded-full flex items-center justify-center border ${paso >= n ? 'border-brand bg-brand-10' : 'border-brand-10'}`}>{n}</span>
+            {n === 1 ? 'Póliza' : n === 2 ? 'Datos' : 'Resumen'}
+            {n < 3 && <span className="w-8 h-px bg-brand-10" />}
+          </div>
+        ))}
+      </div>
+
+      {error && (
+        <p className="inline-flex items-center gap-1.5 text-xs text-error-150 bg-error-10 border border-error-100/20 rounded-sm px-3 py-2 mb-4">
+          <XCircle className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> {error}
+        </p>
+      )}
+
+      {/* Paso 1 */}
+      {paso === 1 && (
+        <div className="space-y-4">
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">No. de identidad del titular</label>
+            <div className="flex gap-2">
+              <input
+                className={INP}
+                placeholder="Ej. 0801-1990-12345"
+                inputMode="numeric"
+                value={identidad}
+                onChange={e => setIdentidad(formatIdentidad(e.target.value))}
+                onKeyDown={e => { if (e.key === 'Enter') buscar() }}
+              />
+              <button onClick={buscar} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 rounded-sm disabled:opacity-50 whitespace-nowrap transition-colors">
+                {isPending ? 'Buscando...' : 'Buscar'}
+              </button>
+            </div>
+          </div>
+
+          {polizas && polizas.map((p, i) => (
+            <div key={p.detalle_id || i} className="border border-brand-10 rounded-md p-4 bg-ink-0">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <div>
+                  <p className="font-semibold text-brand-100 text-sm">{p.poliza_maestra && p.poliza_maestra !== 'N/A' ? p.poliza_maestra : p.numero_poliza}</p>
+                  <p className="text-xs text-ink-60">{p.aseguradora} · {p.ramo} · {p.estado}</p>
+                </div>
+                <span className="text-[11px] text-ink-60">{p.numero_poliza}</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button onClick={() => elegirTitular(p)} className="text-xs font-medium px-3 py-1.5 rounded-sm bg-brand-10 text-brand-100 border border-brand-10 hover:bg-brand-10/70 transition-colors">
+                  Reclamar titular: {p.nombre_titular}
+                </button>
+                {(p.dependientes ?? []).map(dep => (
+                  <button key={dep.id} onClick={() => elegirDependiente(p, dep)} className="text-xs font-medium px-3 py-1.5 rounded-sm bg-page text-ink-60 border border-brand-10 hover:border-brand-30 transition-colors">
+                    <span className={`inline-block w-1.5 h-1.5 rounded-full mr-1 ${dep.estatus === 'Vigente' ? 'bg-success-100' : 'bg-error-100'}`} />
+                    {dep.nombre} ({dep.parentesco})
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Paso 2 */}
+      {paso === 2 && afectado && (
+        <div className="space-y-4">
+          <div className="bg-page border border-brand-10 rounded-sm p-3 text-sm">
+            <p className="text-brand-100"><strong>Afectado:</strong> {afectado.nombre}</p>
+            <p className="text-ink-60 text-xs">Póliza {poliza?.numero_poliza} · {poliza?.aseguradora}</p>
+          </div>
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Diagnóstico *</label>
+            <input className={INP} list="diagnosticos-list" value={diagnostico} onChange={e => setDiagnostico(e.target.value)} placeholder="Ej. Rinitis" autoComplete="off" />
+            <datalist id="diagnosticos-list">
+              {['Tratamiento Dental','Embarazo','Rinitis','Astigmatismo','Control Niño Sano','Rinofaringitis','Miopia','Hipertensión Arterial','Caries','Hipotiroidismo','Tratamiento Medico','Dislipidemia','Bronquitis','Diabetes','Dermatitis','Lumbalgia','Rinitis Alergica','Dolor Abdominal','Faringitis','Cefalea','Gastritis','Control Prenatal','Reflujo','Otitis','COVID-19','Conjuntivitis','Gastroenteritis Aguda'].map(d => <option key={d} value={d} />)}
+            </datalist>
+          </div>
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Monto total facturado (L.) *</label>
+            <input className={INP} type="number" step="0.01" min="0" value={total} onChange={e => setTotal(e.target.value)} placeholder="0.00" />
+          </div>
+          <div className="flex justify-between">
+            <button onClick={() => setPaso(1)} className="text-sm text-ink-60 hover:text-brand-100 px-4 py-2 transition-colors">← Atrás</button>
+            <button onClick={irAResumen} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-5 py-2 rounded-sm transition-colors">Continuar</button>
+          </div>
+        </div>
+      )}
+
+      {/* Paso 3 */}
+      {paso === 3 && afectado && poliza && (
+        <div className="space-y-4">
+          <div className="bg-page border border-brand-10 rounded-sm p-4 text-sm space-y-1.5">
+            <p className="text-brand-100"><strong>Tipo:</strong> 🏥 Gastos Médicos</p>
+            <p className="text-brand-100"><strong>Afectado:</strong> {afectado.nombre}</p>
+            <p className="text-brand-100"><strong>Póliza:</strong> {poliza.numero_poliza} · {poliza.aseguradora}</p>
+            <p className="text-brand-100"><strong>Titular:</strong> {poliza.nombre_titular}</p>
+            <p className="text-brand-100"><strong>Diagnóstico:</strong> {diagnostico}</p>
+            <p className="text-brand-100"><strong>Monto:</strong> L. {Number(total).toLocaleString('es-HN', { minimumFractionDigits: 2 })}</p>
+          </div>
+          <p className="text-xs text-warning-200 bg-warning-10 border border-warning-150/20 rounded-sm px-3 py-2">
+            El reclamo se guardará en el Hub como <strong>pendiente de sincronizar</strong> con Salesforce. La sincronización y los adjuntos se agregan en la siguiente versión.
+          </p>
+          <div className="flex justify-between">
+            <button onClick={() => setPaso(2)} className="text-sm text-ink-60 hover:text-brand-100 px-4 py-2 transition-colors">← Atrás</button>
+            <button onClick={crear} disabled={isPending} className="bg-success-150 hover:bg-success-200 text-ink-0 text-sm font-semibold px-5 py-2 rounded-sm disabled:opacity-50 transition-colors">
+              {isPending ? 'Creando...' : 'Crear reclamo'}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
