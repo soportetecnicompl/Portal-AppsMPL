@@ -2470,7 +2470,6 @@ Reemplaza los chips por listas desplegables y añade rango de fechas, agente, or
 - Create: `lib/reclamos/filtros.test.ts`
 - Modify: `lib/reclamos/queries.ts` (límite explícito)
 - Modify: `components/reclamos/tablero-view.tsx` (reescritura de la zona de filtros)
-- Modify: `app/portales/seguros/reclamos/page.tsx` (pasar el total)
 
 **Interfaces:**
 - Consumes: `fecha_gasto` de la Task 2, `Reclamo` de `./types`.
