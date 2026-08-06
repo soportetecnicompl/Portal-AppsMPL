@@ -1,0 +1,47 @@
+import { describe, it, expect } from 'vitest'
+import { construirFormData } from './sync-sf'
+
+const PAYLOAD = {
+  identidad: '0801-1990-12345',
+  iddetalle: 'a0X000000000001',
+  Diagnostico: 'Rinitis',
+  total: 1500.5,
+  dependienteid: '',
+}
+
+describe('construirFormData', () => {
+  it('manda los campos con los nombres exactos que espera el webhook', () => {
+    const fd = construirFormData(PAYLOAD, [])
+    expect(fd.get('identidad')).toBe('0801-1990-12345')
+    expect(fd.get('iddetalle')).toBe('a0X000000000001')
+    expect(fd.get('Diagnostico')).toBe('Rinitis')
+    expect(fd.get('total')).toBe('1500.5')
+  })
+
+  it('omite dependienteid cuando está vacío, porque el flujo espera null', () => {
+    const fd = construirFormData(PAYLOAD, [])
+    expect(fd.has('dependienteid')).toBe(false)
+  })
+
+  it('incluye dependienteid cuando tiene valor', () => {
+    const fd = construirFormData({ ...PAYLOAD, dependienteid: 'dep-1' }, [])
+    expect(fd.get('dependienteid')).toBe('dep-1')
+  })
+
+  it('agrega un campo por archivo, numerado', () => {
+    const fd = construirFormData(PAYLOAD, [
+      { nombre: 'factura.pdf', tipo: 'application/pdf', datos: new Blob(['x']) },
+      { nombre: 'receta.jpg', tipo: 'image/jpeg', datos: new Blob(['y']) },
+    ])
+    expect(fd.has('archivo0')).toBe(true)
+    expect(fd.has('archivo1')).toBe(true)
+    expect((fd.get('archivo0') as File).name).toBe('factura.pdf')
+  })
+
+  it('conserva el nombre original del archivo, que es el que usa Drive', () => {
+    const fd = construirFormData(PAYLOAD, [
+      { nombre: 'Factura Clínica 2026.pdf', tipo: 'application/pdf', datos: new Blob(['x']) },
+    ])
+    expect((fd.get('archivo0') as File).name).toBe('Factura Clínica 2026.pdf')
+  })
+})

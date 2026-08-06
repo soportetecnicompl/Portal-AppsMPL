@@ -30,6 +30,7 @@ export interface Reclamo {
   asegurado_nombre: string
   asegurado_identidad: string
   afectado_nombre: string
+  fecha_gasto: string | null
   datos_tipo: Record<string, unknown>
   sf_reclamo_id: string | null
   sf_sync_estado: SyncEstado
@@ -48,5 +49,26 @@ export interface ReclamoNota {
   contenido: string
   estado_anterior: string | null
   estado_nuevo: string | null
+  created_at: string
+}
+
+export interface ReclamoAdjunto {
+  id: string
+  reclamo_id: string
+  storage_path: string
+  nombre_original: string
+  tipo_mime: string
+  tamano_bytes: number
+  subido_por_email: string
+  sf_sync_estado: SyncEstado
+  created_at: string
+}
+
+export interface ReclamoBusqueda {
+  id: string
+  usuario_email: string
+  identidad: string
+  nombre_titular: string
+  polizas: number
   created_at: string
 }

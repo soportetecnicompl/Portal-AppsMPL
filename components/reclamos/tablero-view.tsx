@@ -1,23 +1,13 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { FileText } from 'lucide-react'
+import { FileText, X } from 'lucide-react'
 import { ESTADO_META } from '@/lib/reclamos/estados'
+import { filtrarReclamos, CRITERIOS_VACIOS, SIN_ASIGNAR, LIMITE_RECLAMOS, type CriteriosFiltro, type Orden } from '@/lib/reclamos/filtros'
 import type { Reclamo, ReclamoTipo, EstadoReclamo } from '@/lib/reclamos/types'
 
-// Mapea el color del catálogo a clases de badge de tipo
-const TIPO_COLOR: Record<string, string> = {
-  teal:   'bg-teal-50 text-teal-700 border-teal-200',
-  cyan:   'bg-cyan-50 text-cyan-700 border-cyan-200',
-  blue:   'bg-blue-50 text-blue-700 border-blue-200',
-  orange: 'bg-orange-50 text-orange-700 border-orange-200',
-  purple: 'bg-purple-50 text-purple-700 border-purple-200',
-  indigo: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-  rose:   'bg-rose-50 text-rose-700 border-rose-200',
-  gray:   'bg-gray-100 text-gray-600 border-gray-200',
-}
-const tipoColor = (c: string) => TIPO_COLOR[c] ?? TIPO_COLOR.gray
+const SEL = 'border border-brand-10 rounded-sm px-2.5 py-2 text-sm text-brand-100 bg-ink-0 outline-none focus:border-brand focus:ring-2 focus:ring-brand-10'
 
 function diasDesde(iso: string) {
   return Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000)
@@ -35,88 +25,114 @@ interface Props {
 
 export function TableroView({ reclamos, tipos }: Props) {
   const router = useRouter()
-  const [tipoFiltro, setTipoFiltro] = useState<string>('todos')
-  const [estadoFiltro, setEstadoFiltro] = useState<EstadoReclamo | 'todos'>('todos')
-  const [q, setQ] = useState('')
+  const [c, setC] = useState<CriteriosFiltro>(CRITERIOS_VACIOS)
 
   const tipoById = Object.fromEntries(tipos.map(t => [t.id, t]))
+  const filtrados = useMemo(() => filtrarReclamos(reclamos, c), [reclamos, c])
 
-  const filtrados = reclamos.filter(r => {
-    const mTipo = tipoFiltro === 'todos' || r.tipo_id === tipoFiltro
-    const mEstado = estadoFiltro === 'todos' || r.estado === estadoFiltro
-    const texto = q.trim().toLowerCase()
-    const mQ = !texto || [r.numero, r.asegurado_nombre, r.asegurado_identidad, r.poliza_numero, r.afectado_nombre]
-      .some(v => (v ?? '').toLowerCase().includes(texto))
-    return mTipo && mEstado && mQ
-  })
+  const set = <K extends keyof CriteriosFiltro>(k: K, v: CriteriosFiltro[K]) =>
+    setC(prev => ({ ...prev, [k]: v }))
 
-  const contarTipo = (id: string) => (id === 'todos' ? reclamos.length : reclamos.filter(r => r.tipo_id === id).length)
-  const contarEstado = (e: EstadoReclamo | 'todos') => (e === 'todos' ? reclamos.length : reclamos.filter(r => r.estado === e).length)
+  const agentes = useMemo(
+    () => Array.from(new Set(reclamos.map(r => r.agente_email).filter((a): a is string => !!a))).sort(),
+    [reclamos],
+  )
+
+  const contarTipo = (id: string) => reclamos.filter(r => r.tipo_id === id).length
+  const contarEstado = (e: EstadoReclamo) => reclamos.filter(r => r.estado === e).length
+  const hayFiltros = JSON.stringify(c) !== JSON.stringify(CRITERIOS_VACIOS)
 
   return (
     <div>
-      {/* Chips por tipo */}
-      <div className="flex gap-2 mb-3 flex-wrap">
-        <button
-          onClick={() => setTipoFiltro('todos')}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-xs font-medium border transition-colors ${
-            tipoFiltro === 'todos' ? 'bg-brand text-ink-0 border-brand' : 'bg-ink-0 text-ink-60 border-brand-10 hover:border-brand-30 hover:text-brand-100'
-          }`}
-        >
-          Todos
-          <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${tipoFiltro === 'todos' ? 'bg-brand-hover text-ink-0' : 'bg-ink-10 text-ink-60'}`}>{contarTipo('todos')}</span>
-        </button>
-        {tipos.map(t => {
-          const active = tipoFiltro === t.id
-          return (
+      <div className="bg-ink-0 border border-brand-10 rounded-md p-3 mb-4">
+        <div className="flex flex-wrap gap-2 items-end">
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-ink-60">Tipo</span>
+            <select className={SEL} value={c.tipo} onChange={e => set('tipo', e.target.value)}>
+              <option value="todos">Todos ({reclamos.length})</option>
+              {tipos.map(t => (
+                <option key={t.id} value={t.id}>{t.nombre} ({contarTipo(t.id)})</option>
+              ))}
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-ink-60">Estado</span>
+            <select className={SEL} value={c.estado} onChange={e => set('estado', e.target.value as CriteriosFiltro['estado'])}>
+              <option value="todos">Todos ({reclamos.length})</option>
+              {ESTADOS.map(e => (
+                <option key={e} value={e}>{ESTADO_META[e].label} ({contarEstado(e)})</option>
+              ))}
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-ink-60">Agente</span>
+            <select className={SEL} value={c.agente} onChange={e => set('agente', e.target.value)}>
+              <option value="todos">Todos</option>
+              <option value={SIN_ASIGNAR}>Sin asignar</option>
+              {agentes.map(a => <option key={a} value={a}>{a}</option>)}
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-ink-60">Fecha</span>
+            <select className={SEL} value={c.campoFecha} onChange={e => set('campoFecha', e.target.value as CriteriosFiltro['campoFecha'])}>
+              <option value="reclamo">Del reclamo</option>
+              <option value="gasto">Del gasto</option>
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-ink-60">Desde</span>
+            <input className={SEL} type="date" value={c.desde} onChange={e => set('desde', e.target.value)} />
+          </label>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-ink-60">Hasta</span>
+            <input className={SEL} type="date" value={c.hasta} onChange={e => set('hasta', e.target.value)} />
+          </label>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-ink-60">Ordenar</span>
+            <select className={SEL} value={c.orden} onChange={e => set('orden', e.target.value as Orden)}>
+              <option value="reciente">Más reciente</option>
+              <option value="antiguo">Más antiguo</option>
+              <option value="monto">Mayor monto</option>
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1 flex-1 min-w-[12rem]">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-ink-60">Buscar</span>
+            <input
+              className={SEL}
+              placeholder="Número, asegurado, identidad, póliza..."
+              value={c.texto}
+              onChange={e => set('texto', e.target.value)}
+            />
+          </label>
+        </div>
+
+        <div className="flex items-center gap-3 mt-2.5">
+          <p className="text-xs text-ink-60">
+            {filtrados.length} de {reclamos.length} reclamo(s)
+          </p>
+          {hayFiltros && (
             <button
-              key={t.id}
-              onClick={() => setTipoFiltro(t.id)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-xs font-medium border transition-colors ${
-                active ? tipoColor(t.color) + ' ring-2 ring-offset-1 ring-current' : 'bg-ink-0 text-ink-60 border-brand-10 hover:border-brand-30 hover:text-brand-100'
-              }`}
+              onClick={() => setC(CRITERIOS_VACIOS)}
+              className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:text-brand-100 transition-colors"
             >
-              <span>{t.emoji}</span>{t.nombre}
-              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-ink-0/60">{contarTipo(t.id)}</span>
+              <X className="w-3 h-3" strokeWidth={2} aria-hidden /> Limpiar filtros
             </button>
-          )
-        })}
+          )}
+        </div>
       </div>
 
-      {/* Filtros por estado + buscador */}
-      <div className="flex gap-2 mb-4 flex-wrap items-center">
-        <button
-          onClick={() => setEstadoFiltro('todos')}
-          className={`px-3 py-1.5 rounded-sm text-xs font-medium border transition-colors ${
-            estadoFiltro === 'todos' ? 'bg-brand text-ink-0 border-brand' : 'bg-ink-0 text-ink-60 border-brand-10 hover:border-brand-30 hover:text-brand-100'
-          }`}
-        >
-          Todos los estados <span className="text-[10px]">({contarEstado('todos')})</span>
-        </button>
-        {ESTADOS.map(e => {
-          const m = ESTADO_META[e]
-          const active = estadoFiltro === e
-          return (
-            <button
-              key={e}
-              onClick={() => setEstadoFiltro(e)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-xs font-medium border transition-colors ${
-                active ? 'bg-brand text-ink-0 border-brand' : 'bg-ink-0 text-ink-60 border-brand-10 hover:border-brand-30 hover:text-brand-100'
-              }`}
-            >
-              <span className={`w-1.5 h-1.5 rounded-full ${active ? 'bg-ink-0' : m.dot}`} />
-              {m.label}
-              <span className="text-[10px]">({contarEstado(e)})</span>
-            </button>
-          )
-        })}
-        <input
-          className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 bg-ink-0 w-56 ml-auto"
-          placeholder="🔍 Buscar (número, asegurado, póliza...)"
-          value={q}
-          onChange={e => setQ(e.target.value)}
-        />
-      </div>
+      {reclamos.length >= LIMITE_RECLAMOS && (
+        <p className="text-xs text-warning-200 bg-warning-10 border border-warning-150/20 rounded-sm px-3 py-2 mb-3">
+          Se muestran los {LIMITE_RECLAMOS} reclamos más recientes. Usa los filtros de fecha para ver los anteriores.
+        </p>
+      )}
 
       {/* Tabla */}
       {filtrados.length === 0 ? (
@@ -151,8 +167,8 @@ export function TableroView({ reclamos, tipos }: Props) {
                   >
                     <td className="px-4 py-3 font-mono text-xs font-semibold text-brand-100">{r.numero}</td>
                     <td className="px-4 py-3">
-                      <span className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border ${tipoColor(t?.color ?? 'gray')}`}>
-                        {t?.emoji} {t?.nombre ?? r.tipo_id}
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border border-brand-10 bg-brand-10 text-brand-100">
+                        {t?.nombre ?? r.tipo_id}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-brand-100">
@@ -168,9 +184,9 @@ export function TableroView({ reclamos, tipos }: Props) {
                     <td className="px-4 py-3 text-ink-60">{r.agente_email || <span className="text-ink-40">Sin asignar</span>}</td>
                     <td className="px-4 py-3 text-ink-60">{diasDesde(r.created_at)}d</td>
                     <td className="px-4 py-3">
-                      {r.sf_sync_estado === 'sincronizado' ? <span title="Sincronizado">☁️</span>
-                        : r.sf_sync_estado === 'error' ? <span title={r.sf_sync_error ?? 'Error de sincronización'}>⚠️</span>
-                        : <span className="text-[11px] text-warning-150" title="Aún no sincronizado con Salesforce">pendiente</span>}
+                      {r.sf_sync_estado === 'sincronizado' ? <span className="text-[11px] text-success-150">Sincronizado</span>
+                        : r.sf_sync_estado === 'error' ? <span className="text-[11px] text-error-150" title={r.sf_sync_error ?? 'Error de sincronización'}>Error</span>
+                        : <span className="text-[11px] text-warning-150">Pendiente</span>}
                     </td>
                   </tr>
                 )

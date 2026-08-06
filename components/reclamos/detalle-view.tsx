@@ -2,10 +2,11 @@
 
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { XCircle } from 'lucide-react'
+import { XCircle, AlertTriangle } from 'lucide-react'
 import { ESTADO_META, transicionesValidas } from '@/lib/reclamos/estados'
-import { cambiarEstado, agregarNota } from '@/lib/reclamos/actions'
-import type { Reclamo, ReclamoTipo, ReclamoNota, EstadoReclamo } from '@/lib/reclamos/types'
+import { cambiarEstado, agregarNota, reintentarSincronizacionAction } from '@/lib/reclamos/actions'
+import { AdjuntosDrop } from '@/components/reclamos/adjuntos-drop'
+import type { Reclamo, ReclamoTipo, ReclamoNota, ReclamoAdjunto, EstadoReclamo } from '@/lib/reclamos/types'
 
 const NOTA_META: Record<ReclamoNota['tipo'], { icon: string; label: string }> = {
   nota:          { icon: '💬', label: 'Nota' },
@@ -21,15 +22,17 @@ interface Props {
   reclamo: Reclamo
   tipo: ReclamoTipo | null
   notas: ReclamoNota[]
+  adjuntos: ReclamoAdjunto[]
   canEdit: boolean
   esAdmin: boolean
 }
 
-export function DetalleView({ reclamo, tipo, notas, canEdit, esAdmin }: Props) {
+export function DetalleView({ reclamo, tipo, notas, adjuntos, canEdit, esAdmin }: Props) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [error, setError] = useState('')
   const [nota, setNota] = useState('')
+  const [confirmandoReintento, setConfirmandoReintento] = useState(false)
 
   const em = ESTADO_META[reclamo.estado]
   const siguientes = transicionesValidas(reclamo.estado, esAdmin)
@@ -40,6 +43,16 @@ export function DetalleView({ reclamo, tipo, notas, canEdit, esAdmin }: Props) {
     startTransition(async () => {
       const res = await cambiarEstado(reclamo.id, siguiente)
       if ('error' in res) { setError(res.error); return }
+      router.refresh()
+    })
+  }
+
+  function reintentarEnvio() {
+    setError('')
+    startTransition(async () => {
+      const res = await reintentarSincronizacionAction(reclamo.id)
+      setConfirmandoReintento(false)
+      if (!res.ok) { setError(res.error); return }
       router.refresh()
     })
   }
@@ -71,7 +84,49 @@ export function DetalleView({ reclamo, tipo, notas, canEdit, esAdmin }: Props) {
         {reclamo.sf_sync_estado === 'pendiente' && (
           <span className="text-xs text-warning-150 bg-warning-10 border border-warning-150/20 rounded-full px-2 py-0.5">Pendiente de Salesforce</span>
         )}
+        {reclamo.sf_sync_estado === 'sincronizado' && reclamo.sf_reclamo_id && (
+          <span className="text-xs text-success-150 bg-success-10 border border-success-150/20 rounded-full px-2 py-0.5">Salesforce: {reclamo.sf_reclamo_id}</span>
+        )}
       </div>
+
+      {reclamo.sf_sync_estado === 'error' && canEdit && (
+        <div className="bg-error-10 border border-error-100/20 rounded-sm px-3 py-2 mb-4">
+          <p className="text-xs text-error-150 font-semibold">No se envió a Salesforce</p>
+          {reclamo.sf_sync_error && <p className="text-[11px] text-error-100 mt-0.5">{reclamo.sf_sync_error}</p>}
+          {confirmandoReintento ? (
+            <div className="mt-2">
+              <p className="inline-flex items-start gap-1.5 text-[11px] text-error-150 mb-2">
+                <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
+                Si el envío anterior sí llegó a Salesforce antes de fallar (por ejemplo, por un tiempo de espera agotado), reintentar creará un caso duplicado y repetirá los archivos en Drive. Verifica en Salesforce si tienes duda antes de continuar.
+              </p>
+              <div className="flex gap-2">
+                <button
+                  onClick={reintentarEnvio}
+                  disabled={isPending}
+                  className="text-xs font-semibold text-ink-0 bg-error-150 hover:bg-error-100 px-3 py-1.5 rounded-sm disabled:opacity-50 transition-colors"
+                >
+                  {isPending ? 'Reintentando...' : 'Confirmar reintento'}
+                </button>
+                <button
+                  onClick={() => setConfirmandoReintento(false)}
+                  disabled={isPending}
+                  className="text-xs font-semibold text-ink-60 border border-brand-10 hover:bg-page px-3 py-1.5 rounded-sm disabled:opacity-50 transition-colors"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              onClick={() => setConfirmandoReintento(true)}
+              disabled={isPending}
+              className="mt-2 text-xs font-semibold text-ink-0 bg-brand-hover hover:bg-brand px-3 py-1.5 rounded-sm disabled:opacity-50 transition-colors"
+            >
+              Reintentar envío
+            </button>
+          )}
+        </div>
+      )}
 
       {error && (
         <p className="inline-flex items-center gap-1.5 text-xs text-error-150 bg-error-10 border border-error-100/20 rounded-sm px-3 py-2 mb-4">
@@ -100,7 +155,14 @@ export function DetalleView({ reclamo, tipo, notas, canEdit, esAdmin }: Props) {
         <Campo label="Aseguradora">{reclamo.aseguradora || '—'}</Campo>
         <Campo label="Diagnóstico">{datos.diagnostico ?? '—'}</Campo>
         <Campo label="Monto facturado">{typeof datos.total === 'number' ? `L. ${datos.total.toLocaleString('es-HN', { minimumFractionDigits: 2 })}` : '—'}</Campo>
+        <Campo label="Fecha del gasto">{reclamo.fecha_gasto ?? 'No registrada'}</Campo>
       </div>
+
+      {/* Documentos */}
+      <section className="mb-6">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-ink-60 mb-2">Documentos</h2>
+        <AdjuntosDrop reclamoId={reclamo.id} iniciales={adjuntos} />
+      </section>
 
       {/* Bitácora */}
       <h2 className="text-sm font-bold text-brand-100 mb-3">Bitácora</h2>

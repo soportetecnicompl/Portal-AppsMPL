@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { gastosMedicosSchema, crearReclamoGMSchema, IDENTIDAD_REGEX } from './schemas'
+import { gastosMedicosSchema, crearReclamoGMSchema, adjuntoPendienteSchema, IDENTIDAD_REGEX } from './schemas'
+import { MAX_ARCHIVOS } from './adjuntos'
 
 describe('IDENTIDAD_REGEX', () => {
   it('acepta el formato ####-####-#####', () => {
@@ -44,23 +45,79 @@ describe('gastosMedicosSchema', () => {
   })
 })
 
-describe('crearReclamoGMSchema', () => {
-  it('acepta un payload completo', () => {
-    const r = crearReclamoGMSchema.safeParse({
-      afectado_nombre: 'Juan Pérez',
-      poliza_numero: 'POL-1',
-      aseguradora: 'Ficohsa',
-      asegurado_nombre: 'Empresa X',
-      asegurado_identidad: '0801-1990-12345',
-      datos_tipo: { diagnostico: 'Rinitis', total: 100, detalle_id: 'a0X', dependiente_id: '', certificado: '01' },
+describe('adjuntoPendienteSchema', () => {
+  it('acepta un metadato válido', () => {
+    const r = adjuntoPendienteSchema.safeParse({
+      path: 'rec-1/uuid-factura.pdf', nombre: 'factura.pdf', tipo_mime: 'application/pdf', tamano_bytes: 1024,
     })
     expect(r.success).toBe(true)
   })
+  it('rechaza un path vacío', () => {
+    const r = adjuntoPendienteSchema.safeParse({ path: '', nombre: 'factura.pdf', tipo_mime: 'application/pdf', tamano_bytes: 1024 })
+    expect(r.success).toBe(false)
+  })
+  it('rechaza un tamaño no positivo', () => {
+    const r = adjuntoPendienteSchema.safeParse({ path: 'rec-1/x.pdf', nombre: 'x.pdf', tipo_mime: 'application/pdf', tamano_bytes: 0 })
+    expect(r.success).toBe(false)
+  })
+})
+
+describe('crearReclamoGMSchema', () => {
+  const BASE = {
+    id: '3f8b7c2e-1a4d-4c9e-8b2a-9f1e5d6c7a8b',
+    afectado_nombre: 'Juan Pérez',
+    fecha_gasto: '2026-07-29',
+    poliza_numero: 'POL-1',
+    aseguradora: 'Ficohsa',
+    asegurado_nombre: 'Empresa X',
+    asegurado_identidad: '0801-1990-12345',
+    datos_tipo: { diagnostico: 'Rinitis', total: 100, detalle_id: 'a0X', dependiente_id: '', certificado: '01' },
+  }
+
+  it('acepta un payload completo', () => {
+    const r = crearReclamoGMSchema.safeParse(BASE)
+    expect(r.success).toBe(true)
+  })
+  it('rellena adjuntos como lista vacía por defecto, si no se manda', () => {
+    const r = crearReclamoGMSchema.parse(BASE)
+    expect(r.adjuntos).toEqual([])
+  })
+  it('acepta un payload con adjuntos válidos', () => {
+    const r = crearReclamoGMSchema.safeParse({
+      ...BASE,
+      adjuntos: [{ path: 'rec-1/x-a.pdf', nombre: 'a.pdf', tipo_mime: 'application/pdf', tamano_bytes: 100 }],
+    })
+    expect(r.success).toBe(true)
+  })
+  it('rechaza si algún adjunto tiene un shape inválido', () => {
+    const r = crearReclamoGMSchema.safeParse({
+      ...BASE,
+      adjuntos: [{ path: '', nombre: 'a.pdf', tipo_mime: 'application/pdf', tamano_bytes: 100 }],
+    })
+    expect(r.success).toBe(false)
+  })
+  it('rechaza más adjuntos que el tope permitido', () => {
+    const adjuntos = Array.from({ length: MAX_ARCHIVOS + 1 }, (_, i) => ({
+      path: `rec-1/x-${i}.pdf`, nombre: `${i}.pdf`, tipo_mime: 'application/pdf', tamano_bytes: 100,
+    }))
+    const r = crearReclamoGMSchema.safeParse({ ...BASE, adjuntos })
+    expect(r.success).toBe(false)
+  })
   it('rechaza afectado vacío', () => {
     const r = crearReclamoGMSchema.safeParse({
-      afectado_nombre: '', poliza_numero: '', aseguradora: '', asegurado_nombre: '', asegurado_identidad: '',
+      id: '3f8b7c2e-1a4d-4c9e-8b2a-9f1e5d6c7a8b',
+      afectado_nombre: '', fecha_gasto: '2026-07-29', poliza_numero: '', aseguradora: '', asegurado_nombre: '', asegurado_identidad: '',
       datos_tipo: { diagnostico: 'X', total: 100, detalle_id: 'a0X' },
     })
     expect(r.success).toBe(false)
+  })
+  it('rechaza la fecha del gasto ausente o mal formada', () => {
+    const base = {
+      id: '3f8b7c2e-1a4d-4c9e-8b2a-9f1e5d6c7a8b',
+      afectado_nombre: 'Juan Pérez', poliza_numero: '', aseguradora: '', asegurado_nombre: '', asegurado_identidad: '',
+      datos_tipo: { diagnostico: 'X', total: 100, detalle_id: 'a0X' },
+    }
+    expect(crearReclamoGMSchema.safeParse(base).success).toBe(false)
+    expect(crearReclamoGMSchema.safeParse({ ...base, fecha_gasto: '29/07/2026' }).success).toBe(false)
   })
 })

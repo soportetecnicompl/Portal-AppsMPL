@@ -1,0 +1,129 @@
+import 'server-only'
+import { getSupabase } from '@/lib/supabase/server'
+import { getAdjuntos, BUCKET } from './adjuntos-server'
+import { getReclamo } from './queries'
+
+/**
+ * Campos que espera `POST /webhook/reclamo-gastos-medicos`. Los nombres son
+ * los del flujo y no se pueden cambiar desde aquí: `iddetalle` en minúsculas,
+ * `Diagnostico` con mayúscula inicial.
+ *
+ * La fecha del gasto NO viaja: el nodo "Crear Reclamo Final" del flujo no
+ * tiene un campo de Salesforce para ella (solo Fecha_Reclamacion__c, que se
+ * auto-asigna con la fecha de hoy). Se queda registrada en el portal.
+ */
+export interface PayloadReclamoSF {
+  identidad: string
+  iddetalle: string
+  Diagnostico: string
+  total: number
+  dependienteid: string
+}
+
+export interface ArchivoAdjunto {
+  nombre: string
+  tipo: string
+  datos: Blob
+}
+
+/**
+ * Arma el multipart. El flujo recibe los binarios y los reenvía a Drive
+ * usando su `fileName`, así que el nombre original tiene que viajar intacto.
+ */
+export function construirFormData(payload: PayloadReclamoSF, archivos: ArchivoAdjunto[]): FormData {
+  const fd = new FormData()
+  fd.append('identidad', payload.identidad)
+  fd.append('iddetalle', payload.iddetalle)
+  fd.append('Diagnostico', payload.Diagnostico)
+  fd.append('total', String(payload.total))
+  // El flujo hace `dependienteid || null`: mandarlo vacío no aporta nada
+  if (payload.dependienteid) fd.append('dependienteid', payload.dependienteid)
+
+  archivos.forEach((a, i) => {
+    fd.append(`archivo${i}`, new File([a.datos], a.nombre, { type: a.tipo }))
+  })
+  return fd
+}
+
+const TIMEOUT_MS = 120_000
+
+/**
+ * Envía el reclamo al webhook y devuelve el identificador de Salesforce.
+ * Se llama después de haber guardado en Supabase: si esto falla, el reclamo
+ * ya está a salvo y se puede reintentar.
+ */
+export async function enviarReclamoASalesforce(
+  reclamoId: string,
+): Promise<{ ok: true; sfId: string } | { ok: false; error: string }> {
+  const url = process.env.RECLAMO_GM_WEBHOOK_URL
+  if (!url) return { ok: false, error: 'Configuración faltante: RECLAMO_GM_WEBHOOK_URL' }
+
+  const reclamo = await getReclamo(reclamoId)
+  if (!reclamo) return { ok: false, error: 'El reclamo no existe' }
+
+  const datos = reclamo.datos_tipo as {
+    diagnostico?: string
+    total?: number
+    detalle_id?: string
+    dependiente_id?: string
+  }
+  if (!datos.detalle_id) return { ok: false, error: 'El reclamo no tiene la referencia de la póliza (detalle_id)' }
+
+  const sb = getSupabase()
+  const adjuntos = await getAdjuntos(reclamoId)
+  const archivos: ArchivoAdjunto[] = []
+  for (const a of adjuntos) {
+    const { data, error } = await sb.storage.from(BUCKET).download(a.storage_path)
+    if (error || !data) {
+      return { ok: false, error: `No se pudo leer el archivo ${a.nombre_original} del bucket` }
+    }
+    archivos.push({ nombre: a.nombre_original, tipo: a.tipo_mime, datos: data })
+  }
+
+  const fd = construirFormData(
+    {
+      identidad: reclamo.asegurado_identidad,
+      iddetalle: datos.detalle_id,
+      Diagnostico: datos.diagnostico ?? '',
+      total: datos.total ?? 0,
+      dependienteid: datos.dependiente_id ?? '',
+    },
+    archivos,
+  )
+
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS)
+  try {
+    const res = await fetch(url, { method: 'POST', body: fd, signal: controller.signal, cache: 'no-store' })
+    if (!res.ok) return { ok: false, error: `El flujo respondió ${res.status}` }
+
+    const cuerpo: unknown = await res.json().catch(() => null)
+    const sfId = extraerSfId(cuerpo)
+    if (!sfId) return { ok: false, error: 'El flujo respondió sin identificador de Salesforce' }
+    return { ok: true, sfId }
+  } catch (e) {
+    if (e instanceof Error && e.name === 'AbortError') {
+      return { ok: false, error: 'El envío a Salesforce tardó demasiado. Puedes reintentarlo.' }
+    }
+    return { ok: false, error: 'No se pudo conectar con el flujo de Salesforce' }
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
+/**
+ * El flujo responde con `{ case_number, status }` desde su nodo "Responder
+ * Cliente". Se aceptan también otras formas plausibles por si el flujo cambia,
+ * antes de darlo por fallido.
+ */
+function extraerSfId(cuerpo: unknown): string | null {
+  if (!cuerpo || typeof cuerpo !== 'object') return null
+  if (Array.isArray(cuerpo)) return cuerpo.length > 0 ? extraerSfId(cuerpo[0]) : null
+  const o = cuerpo as Record<string, unknown>
+  for (const clave of ['case_number', 'id', 'Id', 'caseId', 'CaseNumber', 'caseNumber', 'sf_id']) {
+    const v = o[clave]
+    if (typeof v === 'string' && v.trim()) return v
+    if (typeof v === 'number' && Number.isFinite(v)) return String(v)
+  }
+  return null
+}

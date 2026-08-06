@@ -2,9 +2,13 @@
 
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { XCircle } from 'lucide-react'
-import { buscarPolizasAction, crearReclamoGM } from '@/lib/reclamos/actions'
+import { XCircle, History } from 'lucide-react'
+import { buscarPolizasAction, busquedasRecientesAction, crearReclamoGM } from '@/lib/reclamos/actions'
+import { validarFechaGasto, hoyISO } from '@/lib/reclamos/fecha-gasto'
 import type { Poliza, PolizaDependiente } from '@/lib/reclamos/polizas'
+import { AdjuntosDrop } from '@/components/reclamos/adjuntos-drop'
+import type { AdjuntoPendiente } from '@/lib/reclamos/schemas'
+import type { ReclamoBusqueda } from '@/lib/reclamos/types'
 
 const INP = 'border border-brand-10 rounded-sm px-3 py-2 text-sm text-brand-100 outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full bg-ink-0'
 
@@ -17,7 +21,7 @@ function formatIdentidad(v: string) {
 
 interface Afectado { nombre: string; dependiente_id: string; certificado: string }
 
-export function NuevoWizard() {
+export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: ReclamoBusqueda[] }) {
   const router = useRouter()
   const [paso, setPaso] = useState<1 | 2 | 3>(1)
   const [isPending, startTransition] = useTransition()
@@ -28,19 +32,42 @@ export function NuevoWizard() {
   const [polizas, setPolizas] = useState<Poliza[] | null>(null)
   const [poliza, setPoliza] = useState<Poliza | null>(null)
   const [afectado, setAfectado] = useState<Afectado | null>(null)
+  const [busquedas, setBusquedas] = useState<ReclamoBusqueda[]>(busquedasIniciales)
 
   // Paso 2
   const [diagnostico, setDiagnostico] = useState('')
   const [total, setTotal] = useState('')
+  const [fechaGasto, setFechaGasto] = useState('')
+  const [avisoFecha, setAvisoFecha] = useState('')
+  // El id se genera aquí para poder subir los archivos antes de crear el
+  // reclamo; la server action lo usa como id del insert.
+  const [reclamoId] = useState(() => crypto.randomUUID())
+  const [totalAdjuntos, setTotalAdjuntos] = useState(0)
+  const [adjuntosPendientes, setAdjuntosPendientes] = useState<AdjuntoPendiente[]>([])
+  // Bloquea "Continuar" mientras haya una subida en curso: el snapshot de
+  // adjuntosPendientes que se manda a crearReclamoGM solo incluye archivos
+  // ya subidos, así que avanzar antes de que termine perdería ese archivo
+  // (queda en el bucket pero nunca se registra en reclamo_adjuntos).
+  const [hayAdjuntosSubiendo, setHayAdjuntosSubiendo] = useState(false)
 
-  function buscar() {
+  function buscar(identidadABuscar = identidad) {
     setError('')
     startTransition(async () => {
-      const res = await buscarPolizasAction(identidad)
+      const res = await buscarPolizasAction(identidadABuscar)
       if (!res.ok) { setError(res.error); setPolizas(null); return }
       setPolizas(res.polizas)
-      if (res.polizas.length === 0) setError('No se encontraron pólizas para esa identidad.')
+      if (res.polizas.length === 0) {
+        setError('No se encontraron pólizas para esa identidad.')
+        return
+      }
+      // El historial cambió con esta búsqueda: se relee para que la lista quede al día
+      setBusquedas(await busquedasRecientesAction())
     })
+  }
+
+  function retomar(b: ReclamoBusqueda) {
+    setIdentidad(b.identidad)
+    buscar(b.identidad)
   }
 
   function elegirTitular(p: Poliza) {
@@ -56,9 +83,16 @@ export function NuevoWizard() {
 
   function irAResumen() {
     setError('')
+    setAvisoFecha('')
+    if (hayAdjuntosSubiendo) { setError('Espera a que terminen de subirse los documentos antes de continuar.'); return }
     if (!diagnostico.trim()) { setError('El diagnóstico es requerido'); return }
     const t = Number(total)
     if (!Number.isFinite(t) || t <= 0) { setError('El monto debe ser mayor a 0'); return }
+
+    const v = validarFechaGasto(fechaGasto, hoyISO(), poliza?.vigencia_desde, poliza?.vencimiento)
+    if (!v.ok) { setError(v.error); return }
+    if (v.aviso) setAvisoFecha(v.aviso)
+
     setPaso(3)
   }
 
@@ -67,7 +101,10 @@ export function NuevoWizard() {
     setError('')
     startTransition(async () => {
       const res = await crearReclamoGM({
+        id: reclamoId,
+        adjuntos: adjuntosPendientes,
         afectado_nombre: afectado.nombre,
+        fecha_gasto: fechaGasto,
         poliza_numero: poliza.numero_poliza ?? '',
         aseguradora: poliza.aseguradora ?? '',
         asegurado_nombre: poliza.nombre_titular ?? poliza.cliente_principal ?? '',
@@ -118,11 +155,36 @@ export function NuevoWizard() {
                 onChange={e => setIdentidad(formatIdentidad(e.target.value))}
                 onKeyDown={e => { if (e.key === 'Enter') buscar() }}
               />
-              <button onClick={buscar} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 rounded-sm disabled:opacity-50 whitespace-nowrap transition-colors">
+              <button onClick={() => buscar()} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 rounded-sm disabled:opacity-50 whitespace-nowrap transition-colors">
                 {isPending ? 'Buscando...' : 'Buscar'}
               </button>
             </div>
           </div>
+
+          {busquedas.length > 0 && !polizas && (
+            <div className="border border-brand-10 rounded-md bg-ink-0 overflow-hidden">
+              <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-ink-60 px-3 py-2 border-b border-brand-10">
+                <History className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> Búsquedas recientes
+              </p>
+              <ul>
+                {busquedas.map(b => (
+                  <li key={b.id}>
+                    <button
+                      onClick={() => retomar(b)}
+                      disabled={isPending}
+                      className="w-full text-left px-3 py-2 flex items-center justify-between gap-3 hover:bg-brand-10/40 disabled:opacity-50 transition-colors border-b border-brand-10/50 last:border-0"
+                    >
+                      <span className="min-w-0">
+                        <span className="block text-sm text-brand-100 truncate">{b.nombre_titular || 'Sin nombre'}</span>
+                        <span className="block text-[11px] font-mono text-ink-40">{b.identidad}</span>
+                      </span>
+                      <span className="text-[11px] text-ink-60 flex-shrink-0">{b.polizas} póliza(s)</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {polizas && polizas.map((p, i) => (
             <div key={p.detalle_id || i} className="border border-brand-10 rounded-md p-4 bg-ink-0">
@@ -144,14 +206,40 @@ export function NuevoWizard() {
                   </button>
                 ))}
               </div>
+              {(p.reclamos ?? []).length > 0 && (
+                <div className="mt-3 pt-3 border-t border-brand-10">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-60 mb-1.5">
+                    Ya tiene {(p.reclamos ?? []).length} reclamo(s) en Salesforce
+                  </p>
+                  <ul className="space-y-1">
+                    {(p.reclamos ?? []).slice(0, 5).map(r => (
+                      <li key={r.numero} className="text-xs text-ink-60 flex flex-wrap items-baseline gap-x-2">
+                        <span className="font-mono font-semibold text-brand-100">{r.numero}</span>
+                        <span>{r.estado}</span>
+                        {r.diagnostico && <span>· {r.diagnostico}</span>}
+                        {r.monto > 0 && <span>· L. {r.monto.toLocaleString('es-HN', { minimumFractionDigits: 2 })}</span>}
+                        {r.fecha && <span className="text-ink-40">· {r.fecha.slice(0, 10)}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                  {(p.reclamos ?? []).length > 5 && (
+                    <p className="text-[11px] text-ink-40 mt-1">y {(p.reclamos ?? []).length - 5} más</p>
+                  )}
+                  <p className="text-[11px] text-warning-200 mt-1.5">Revisa que el gasto que vas a registrar no sea uno de estos.</p>
+                </div>
+              )}
             </div>
           ))}
         </div>
       )}
 
-      {/* Paso 2 */}
-      {paso === 2 && afectado && (
-        <div className="space-y-4">
+      {/* Paso 2. Se mantiene montado (oculto con `hidden`) mientras `afectado`
+          exista, aunque el paso activo sea otro: AdjuntosDrop guarda su
+          estado de subidas en local, y desmontarlo al navegar entre pasos
+          vacía la lista visible, desconecta los adjuntos ya subidos y puede
+          dejar "Continuar" bloqueado si había una subida en vuelo. */}
+      {afectado && (
+        <div className={paso === 2 ? 'space-y-4' : 'hidden'}>
           <div className="bg-page border border-brand-10 rounded-sm p-3 text-sm">
             <p className="text-brand-100"><strong>Afectado:</strong> {afectado.nombre}</p>
             <p className="text-ink-60 text-xs">Póliza {poliza?.numero_poliza} · {poliza?.aseguradora}</p>
@@ -167,9 +255,40 @@ export function NuevoWizard() {
             <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Monto total facturado (L.) *</label>
             <input className={INP} type="number" step="0.01" min="0" value={total} onChange={e => setTotal(e.target.value)} placeholder="0.00" />
           </div>
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Fecha del gasto *</label>
+            <input
+              className={INP}
+              type="date"
+              max={hoyISO()}
+              value={fechaGasto}
+              onChange={e => { setFechaGasto(e.target.value); setAvisoFecha('') }}
+            />
+            <p className="text-[11px] text-ink-40 mt-1">Cuándo ocurrió el gasto. La fecha del reclamo es la de hoy y se asigna automáticamente.</p>
+          </div>
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Documentos (opcional)</label>
+            <AdjuntosDrop
+              reclamoId={reclamoId}
+              registroDiferido
+              onCambio={(cantidad, subiendo) => { setTotalAdjuntos(cantidad); setHayAdjuntosSubiendo(subiendo) }}
+              onAdjuntosPendientesCambio={setAdjuntosPendientes}
+            />
+            {hayAdjuntosSubiendo && (
+              <p className="text-[11px] text-warning-150 bg-warning-10 border border-warning-150/20 rounded-sm px-3 py-2 mt-2">
+                Espera a que terminen de subirse los documentos antes de continuar.
+              </p>
+            )}
+          </div>
           <div className="flex justify-between">
             <button onClick={() => setPaso(1)} className="text-sm text-ink-60 hover:text-brand-100 px-4 py-2 transition-colors">← Atrás</button>
-            <button onClick={irAResumen} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-5 py-2 rounded-sm transition-colors">Continuar</button>
+            <button
+              onClick={irAResumen}
+              disabled={hayAdjuntosSubiendo}
+              className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-5 py-2 rounded-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            >
+              Continuar
+            </button>
           </div>
         </div>
       )}
@@ -184,9 +303,16 @@ export function NuevoWizard() {
             <p className="text-brand-100"><strong>Titular:</strong> {poliza.nombre_titular}</p>
             <p className="text-brand-100"><strong>Diagnóstico:</strong> {diagnostico}</p>
             <p className="text-brand-100"><strong>Monto:</strong> L. {Number(total).toLocaleString('es-HN', { minimumFractionDigits: 2 })}</p>
+            <p className="text-brand-100"><strong>Fecha del gasto:</strong> {fechaGasto}</p>
+            <p className="text-brand-100"><strong>Documentos:</strong> {totalAdjuntos > 0 ? `${totalAdjuntos} archivo(s)` : 'ninguno'}</p>
           </div>
-          <p className="text-xs text-warning-200 bg-warning-10 border border-warning-150/20 rounded-sm px-3 py-2">
-            El reclamo se guardará en el Hub como <strong>pendiente de sincronizar</strong> con Salesforce. La sincronización y los adjuntos se agregan en la siguiente versión.
+          {avisoFecha && (
+            <p className="text-xs text-warning-200 bg-warning-10 border border-warning-150/20 rounded-sm px-3 py-2">
+              {avisoFecha}
+            </p>
+          )}
+          <p className="text-xs text-ink-60 bg-page border border-brand-10 rounded-sm px-3 py-2">
+            Al crear, el reclamo se registra en el Hub y se envía a Salesforce con sus documentos. Si el envío falla, el reclamo queda guardado y podrás reintentarlo desde su detalle.
           </p>
           <div className="flex justify-between">
             <button onClick={() => setPaso(2)} className="text-sm text-ink-60 hover:text-brand-100 px-4 py-2 transition-colors">← Atrás</button>
