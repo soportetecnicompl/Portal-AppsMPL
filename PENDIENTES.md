@@ -182,11 +182,11 @@ Esto reemplaza la forma en que n8n se conecta a Salesforce, porque Salesforce es
 
 ## Checklist
 
-- [ ] API key de n8n rotada
-- [ ] Contraseña FTP de Hostinger rotada
-- [ ] SQL corrido en Supabase (dice "Success")
-- [ ] Nueva API key de n8n pegada en `.env.local`
-- [ ] Certificado digital generado
-- [ ] Connected App creado en Salesforce
-- [ ] Usuario de integración creado
-- [ ] Credencial JWT nueva en n8n, probada en los 4 workflows
+- [x] API key de n8n rotada (2026-07-20). Nota: actualizar la nueva key en `.env.local` si se usan los scripts de `legado-miniportal/scripts-n8n/`.
+- [x] Contraseña FTP de Hostinger rotada (2026-07-08, cuenta `u270753484.localizadoc.com`)
+- [ ] SQL corrido en Supabase (dice "Success") — la migración Fase 0 está aplicada en el stack **local**; falta confirmar que corrió en la Supabase nube (`mssdtyludtbjdijexunr`). Las migraciones de Reclamos Incremento 1 y 2 sí están aplicadas en la nube.
+- [ ] Nueva API key de n8n pegada en `.env.local` (solo hace falta si se usan los scripts de `legado-miniportal/scripts-n8n/`)
+- [x] Certificado digital generado (2026-07-08, 10 años, en `C:\Users\IT\.mpl-certs\` — fuera de OneDrive a propósito)
+- [x] App creada en Salesforce (2026-07-08). Nota: los Connected Apps clásicos están deshabilitados en la org; se creó una **External Client App**: "n8n JWT MPL" (API `n8n_JWT_MPL`), flujo JWT Bearer, ámbitos `api` + `refresh_token/offline_access`.
+- [x] Usuario de integración: se usa **marcelo@mpl.hn** (no hay licencias para un usuario dedicado), pre-autorizado por perfil Administrador del sistema.
+- [x] Credencial JWT nueva en n8n ("Salesforce JWT account"), en uso por los 4 nodos Salesforce del workflow MPL-Flujo-Reclamo-Gastos-Medicos. Verificada con una ejecución real completa en el E2E del Incremento 2 (2026-08-06, creó un Case real).
