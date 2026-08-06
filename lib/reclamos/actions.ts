@@ -10,8 +10,9 @@ import { buscarPolizas, type Poliza } from './polizas'
 import { getReclamo } from './queries'
 import { registrarBusqueda, getBusquedasRecientes } from './busquedas'
 import { validarArchivo, validarLote, rutaAdjunto } from './adjuntos'
+import { validarFechaGasto, hoyISO } from './fecha-gasto'
 import { enviarReclamoASalesforce } from './sync-sf'
-import { getAdjuntos, getAdjunto, BUCKET } from './adjuntos-server'
+import { getAdjuntos, getAdjunto, verificarObjetoSubido, BUCKET } from './adjuntos-server'
 import type { EstadoReclamo, ReclamoBusqueda, ReclamoAdjunto } from './types'
 
 const revalidate = () => revalidatePath('/portales/seguros/reclamos', 'layout')
@@ -52,6 +53,15 @@ export async function crearReclamoGM(
   }
   const d = parsed.data
 
+  // El schema solo valida el formato (AAAA-MM-DD); la regla de negocio (vacía
+  // o futura bloquean, fecha calendárica real) vive en validarFechaGasto y en
+  // el cliente (nuevo-wizard) corre para dar feedback inmediato. Aquí se
+  // repite porque una llamada directa a esta action se saltaría el cliente.
+  // El aviso de vigencia no aplica: es solo advertencia y necesita datos de
+  // póliza que esta action no tiene.
+  const fechaCheck = validarFechaGasto(d.fecha_gasto, hoyISO())
+  if (!fechaCheck.ok) return { error: fechaCheck.error }
+
   const sb = getSupabase()
   const { data: reclamo, error } = await sb
     .from('reclamos')
@@ -85,20 +95,31 @@ export async function crearReclamoGM(
   // Los archivos ya están en el bucket (se subieron en el paso 2, antes de que
   // este reclamo existiera): ahora que hay una fila en reclamos, se registran
   // todos de una vez. Tiene que pasar antes del envío a Salesforce, que lee
-  // los adjuntos con getAdjuntos. Si el insert falla, se registra el error y
-  // el reclamo se crea igual: el mismo criterio que la nota de creación.
+  // los adjuntos con getAdjuntos. Antes de insertar cada fila se verifica
+  // contra el objeto real del bucket (el navegador pudo reportar mal el
+  // tamaño o el tipo): si no coincide se omite esa fila y se deja constancia
+  // en consola, pero el reclamo se crea igual — el mismo criterio que la nota
+  // de creación. Si el insert del lote falla, mismo criterio.
   if (d.adjuntos.length > 0) {
-    const { error: adjError } = await sb.from('reclamo_adjuntos').insert(
-      d.adjuntos.map(a => ({
-        reclamo_id: reclamo.id,
-        storage_path: a.path,
-        nombre_original: a.nombre,
-        tipo_mime: a.tipo_mime,
-        tamano_bytes: a.tamano_bytes,
-        subido_por_email: email,
-      })),
-    )
-    if (adjError) console.error(`[reclamos] adjuntos no registrados para ${reclamo.id}:`, adjError.message)
+    const validos: typeof d.adjuntos = []
+    for (const a of d.adjuntos) {
+      const v = await verificarObjetoSubido(a.path, a.tamano_bytes, a.tipo_mime)
+      if (v.ok) validos.push(a)
+      else console.error(`[reclamos] adjunto omitido para ${reclamo.id} (${a.nombre}):`, v.error)
+    }
+    if (validos.length > 0) {
+      const { error: adjError } = await sb.from('reclamo_adjuntos').insert(
+        validos.map(a => ({
+          reclamo_id: reclamo.id,
+          storage_path: a.path,
+          nombre_original: a.nombre,
+          tipo_mime: a.tipo_mime,
+          tamano_bytes: a.tamano_bytes,
+          subido_por_email: email,
+        })),
+      )
+      if (adjError) console.error(`[reclamos] adjuntos no registrados para ${reclamo.id}:`, adjError.message)
+    }
   }
 
   await logAudit(email, 'crear', reclamo.id, { tipo: 'gastos_medicos', numero: reclamo.numero })
@@ -113,6 +134,7 @@ export async function crearReclamoGM(
     await sb.from('reclamo_adjuntos')
       .update({ sf_sync_estado: 'sincronizado' })
       .eq('reclamo_id', reclamo.id)
+    await logAudit(email, 'sincronizar', reclamo.id, { sfId: envio.sfId })
   } else {
     await sb.from('reclamos')
       .update({ sf_sync_estado: 'error', sf_sync_error: envio.error })
@@ -123,6 +145,7 @@ export async function crearReclamoGM(
       tipo: 'sistema',
       contenido: `No se pudo enviar a Salesforce: ${envio.error}`,
     })
+    await logAudit(email, 'sincronizar', reclamo.id, { error: envio.error })
   }
 
   revalidate()
@@ -238,6 +261,9 @@ export async function registrarAdjuntoAction(
   const { email, perms } = await requireReclamosPerms()
   if (!perms.canCreate && !perms.canEdit) return { ok: false, error: 'No tienes permiso para adjuntar documentos' }
 
+  const verificacion = await verificarObjetoSubido(storagePath, bytes, tipoMime)
+  if (!verificacion.ok) return { ok: false, error: verificacion.error }
+
   const { data, error } = await getSupabase()
     .from('reclamo_adjuntos')
     .insert({
@@ -304,6 +330,7 @@ export async function reintentarSincronizacionAction(
 
   if (!envio.ok) {
     await sb.from('reclamos').update({ sf_sync_estado: 'error', sf_sync_error: envio.error }).eq('id', reclamoId)
+    await logAudit(email, 'sincronizar', reclamoId, { error: envio.error })
     revalidate()
     return { ok: false, error: envio.error }
   }
@@ -318,6 +345,7 @@ export async function reintentarSincronizacionAction(
     tipo: 'sistema',
     contenido: 'Reenviado a Salesforce correctamente.',
   })
+  await logAudit(email, 'sincronizar', reclamoId, { sfId: envio.sfId })
   revalidate()
   return { ok: true }
 }

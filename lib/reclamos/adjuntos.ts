@@ -82,3 +82,32 @@ export function decidirAccionAlQuitar(fila: { estado: string; id?: string; path?
 export function haySubidaEnCurso(filas: { estado: string }[]): boolean {
   return filas.some(f => f.estado === 'subiendo')
 }
+
+/** Lo que reportó el navegador al terminar la subida. */
+export interface MetadatoReportado {
+  tamano_bytes: number
+  tipo_mime: string
+}
+
+/** Lo que devuelve el bucket para ese objeto (ver `verificarObjetoSubido`). */
+export interface ObjetoEncontrado {
+  size: number
+  mimetype?: string | null
+}
+
+/**
+ * Compara el metadato que reportó el navegador contra el objeto real del
+ * bucket. El navegador puede desincronizarse (o mentir): lo que importa para
+ * lo que se manda a Salesforce es el tamaño y el tipo reales del archivo ya
+ * subido, no lo que vino en la llamada de registro.
+ */
+export function coincideObjetoSubido(reportado: MetadatoReportado, objeto: ObjetoEncontrado | null): Resultado {
+  if (!objeto) return { ok: false, error: 'El archivo no existe en el bucket' }
+  if (objeto.size !== reportado.tamano_bytes) {
+    return { ok: false, error: 'El tamaño del archivo no coincide con el objeto subido' }
+  }
+  if (objeto.mimetype && objeto.mimetype !== reportado.tipo_mime) {
+    return { ok: false, error: 'El tipo del archivo no coincide con el objeto subido' }
+  }
+  return { ok: true }
+}

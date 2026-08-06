@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { validarArchivo, validarLote, rutaAdjunto, decidirAccionAlQuitar, haySubidaEnCurso, MAX_ARCHIVOS, MAX_BYTES } from './adjuntos'
+import { validarArchivo, validarLote, rutaAdjunto, decidirAccionAlQuitar, haySubidaEnCurso, coincideObjetoSubido, MAX_ARCHIVOS, MAX_BYTES } from './adjuntos'
 
 const UUID = '3f8b7c2e-1a4d-4c9e-8b2a-9f1e5d6c7a8b'
 
@@ -110,5 +110,35 @@ describe('haySubidaEnCurso', () => {
 
   it('es false con la lista vacía', () => {
     expect(haySubidaEnCurso([])).toBe(false)
+  })
+})
+
+describe('coincideObjetoSubido', () => {
+  const REPORTADO = { tamano_bytes: 1024, tipo_mime: 'application/pdf' }
+
+  it('acepta cuando el tamaño y el tipo coinciden', () => {
+    expect(coincideObjetoSubido(REPORTADO, { size: 1024, mimetype: 'application/pdf' })).toEqual({ ok: true })
+  })
+
+  it('acepta cuando el objeto no expone mimetype (solo compara tamaño)', () => {
+    expect(coincideObjetoSubido(REPORTADO, { size: 1024 })).toEqual({ ok: true })
+  })
+
+  it('rechaza cuando el objeto no existe en el bucket', () => {
+    const r = coincideObjetoSubido(REPORTADO, null)
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.error).toContain('no existe')
+  })
+
+  it('rechaza cuando el tamaño real no coincide con el reportado', () => {
+    const r = coincideObjetoSubido(REPORTADO, { size: 999, mimetype: 'application/pdf' })
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.error).toContain('tamaño')
+  })
+
+  it('rechaza cuando el tipo real no coincide con el reportado', () => {
+    const r = coincideObjetoSubido(REPORTADO, { size: 1024, mimetype: 'image/png' })
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.error).toContain('tipo')
   })
 })
