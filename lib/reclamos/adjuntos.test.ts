@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { validarArchivo, validarLote, rutaAdjunto, decidirAccionAlQuitar, MAX_ARCHIVOS, MAX_BYTES } from './adjuntos'
+import { validarArchivo, validarLote, rutaAdjunto, decidirAccionAlQuitar, haySubidaEnCurso, MAX_ARCHIVOS, MAX_BYTES } from './adjuntos'
 
 const UUID = '3f8b7c2e-1a4d-4c9e-8b2a-9f1e5d6c7a8b'
 
@@ -96,5 +96,19 @@ describe('decidirAccionAlQuitar', () => {
 
   it('no hace ninguna llamada al servidor cuando la fila quedó en error', () => {
     expect(decidirAccionAlQuitar({ estado: 'error' })).toBe('quitar_local')
+  })
+})
+
+describe('haySubidaEnCurso', () => {
+  it('detecta una fila subiendo entre otras', () => {
+    expect(haySubidaEnCurso([{ estado: 'listo' }, { estado: 'subiendo' }, { estado: 'error' }])).toBe(true)
+  })
+
+  it('no cuenta las filas listas ni las que quedaron en error', () => {
+    expect(haySubidaEnCurso([{ estado: 'listo' }, { estado: 'error' }])).toBe(false)
+  })
+
+  it('es false con la lista vacía', () => {
+    expect(haySubidaEnCurso([])).toBe(false)
   })
 })

@@ -68,3 +68,17 @@ export function decidirAccionAlQuitar(fila: { estado: string; id?: string; path?
   if (fila.path) return 'eliminar_no_registrado'
   return 'quitar_local'
 }
+
+/**
+ * True si alguna fila de `AdjuntosDrop` todavía se está subiendo. El wizard
+ * lo usa para bloquear "Continuar" en el paso 2: el snapshot de adjuntos
+ * pendientes que se manda a `crearReclamoGM` solo incluye filas en estado
+ * `listo` (ver `avisar` en el componente), así que si se avanza con una
+ * subida en vuelo, ese archivo terminaría subido al bucket pero nunca
+ * registrado en `reclamo_adjuntos` — se perdería en silencio. Las filas en
+ * `error` no cuentan: el usuario ya ve el error y puede quitarlas o no, pero
+ * no bloquean el avance.
+ */
+export function haySubidaEnCurso(filas: { estado: string }[]): boolean {
+  return filas.some(f => f.estado === 'subiendo')
+}

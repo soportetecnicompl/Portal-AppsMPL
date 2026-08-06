@@ -44,6 +44,11 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
   const [reclamoId] = useState(() => crypto.randomUUID())
   const [totalAdjuntos, setTotalAdjuntos] = useState(0)
   const [adjuntosPendientes, setAdjuntosPendientes] = useState<AdjuntoPendiente[]>([])
+  // Bloquea "Continuar" mientras haya una subida en curso: el snapshot de
+  // adjuntosPendientes que se manda a crearReclamoGM solo incluye archivos
+  // ya subidos, así que avanzar antes de que termine perdería ese archivo
+  // (queda en el bucket pero nunca se registra en reclamo_adjuntos).
+  const [hayAdjuntosSubiendo, setHayAdjuntosSubiendo] = useState(false)
 
   function buscar(identidadABuscar = identidad) {
     setError('')
@@ -79,6 +84,7 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
   function irAResumen() {
     setError('')
     setAvisoFecha('')
+    if (hayAdjuntosSubiendo) { setError('Espera a que terminen de subirse los documentos antes de continuar.'); return }
     if (!diagnostico.trim()) { setError('El diagnóstico es requerido'); return }
     const t = Number(total)
     if (!Number.isFinite(t) || t <= 0) { setError('El monto debe ser mayor a 0'); return }
@@ -261,13 +267,24 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
             <AdjuntosDrop
               reclamoId={reclamoId}
               registroDiferido
-              onCambio={setTotalAdjuntos}
+              onCambio={(cantidad, subiendo) => { setTotalAdjuntos(cantidad); setHayAdjuntosSubiendo(subiendo) }}
               onAdjuntosPendientesCambio={setAdjuntosPendientes}
             />
+            {hayAdjuntosSubiendo && (
+              <p className="text-[11px] text-warning-150 bg-warning-10 border border-warning-150/20 rounded-sm px-3 py-2 mt-2">
+                Espera a que terminen de subirse los documentos antes de continuar.
+              </p>
+            )}
           </div>
           <div className="flex justify-between">
             <button onClick={() => setPaso(1)} className="text-sm text-ink-60 hover:text-brand-100 px-4 py-2 transition-colors">← Atrás</button>
-            <button onClick={irAResumen} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-5 py-2 rounded-sm transition-colors">Continuar</button>
+            <button
+              onClick={irAResumen}
+              disabled={hayAdjuntosSubiendo}
+              className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-5 py-2 rounded-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            >
+              Continuar
+            </button>
           </div>
         </div>
       )}

@@ -10,7 +10,7 @@ import {
   urlDescargaAction,
 } from '@/lib/reclamos/actions'
 import { getSupabaseBrowser } from '@/lib/supabase/client'
-import { validarArchivo, validarLote, decidirAccionAlQuitar, MAX_ARCHIVOS, TIPOS_PERMITIDOS } from '@/lib/reclamos/adjuntos'
+import { validarArchivo, validarLote, decidirAccionAlQuitar, haySubidaEnCurso, MAX_ARCHIVOS, TIPOS_PERMITIDOS } from '@/lib/reclamos/adjuntos'
 import type { AdjuntoPendiente } from '@/lib/reclamos/schemas'
 import type { ReclamoAdjunto } from '@/lib/reclamos/types'
 
@@ -46,7 +46,14 @@ interface Props {
    * de crear el reclamo.
    */
   registroDiferido?: boolean
-  onCambio?: (cantidad: number) => void
+  /**
+   * `subiendo` es true si hay al menos una fila todavía en curso. El wizard
+   * lo usa para bloquear "Continuar" mientras haya subidas pendientes: de lo
+   * contrario podría avanzar con un archivo que termina de subirse después
+   * del snapshot que se manda a crearReclamoGM, y ese archivo se perdería
+   * (queda en el bucket pero nunca se registra).
+   */
+  onCambio?: (cantidad: number, subiendo: boolean) => void
   onAdjuntosPendientesCambio?: (adjuntos: AdjuntoPendiente[]) => void
 }
 
@@ -72,7 +79,7 @@ export function AdjuntosDrop({ reclamoId, iniciales = [], registroDiferido = fal
 
   function avisar(siguientes: Fila[]) {
     const listas = siguientes.filter(f => f.estado === 'listo')
-    onCambio?.(listas.length)
+    onCambio?.(listas.length, haySubidaEnCurso(siguientes))
     if (registroDiferido) {
       onAdjuntosPendientesCambio?.(
         listas
