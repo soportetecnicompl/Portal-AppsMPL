@@ -9,7 +9,7 @@ import { puedeTransicionar, ESTADO_META } from './estados'
 import { buscarPolizas, type Poliza } from './polizas'
 import { getReclamo } from './queries'
 import { registrarBusqueda, getBusquedasRecientes } from './busquedas'
-import { validarArchivo, validarLote, rutaAdjunto } from './adjuntos'
+import { validarArchivo, validarLote, rutaAdjunto, perteneceAlReclamo, formaValidaDePath } from './adjuntos'
 import { validarFechaGasto, hoyISO } from './fecha-gasto'
 import { enviarReclamoASalesforce } from './sync-sf'
 import { getAdjuntos, getAdjunto, verificarObjetoSubido, BUCKET } from './adjuntos-server'
@@ -95,14 +95,20 @@ export async function crearReclamoGM(
   // Los archivos ya están en el bucket (se subieron en el paso 2, antes de que
   // este reclamo existiera): ahora que hay una fila en reclamos, se registran
   // todos de una vez. Tiene que pasar antes del envío a Salesforce, que lee
-  // los adjuntos con getAdjuntos. Antes de insertar cada fila se verifica
-  // contra el objeto real del bucket (el navegador pudo reportar mal el
-  // tamaño o el tipo): si no coincide se omite esa fila y se deja constancia
-  // en consola, pero el reclamo se crea igual — el mismo criterio que la nota
-  // de creación. Si el insert del lote falla, mismo criterio.
+  // los adjuntos con getAdjuntos. Antes de insertar cada fila se verifica que
+  // el path pertenezca a este reclamo (un cliente manipulado podría mandar el
+  // path de OTRO reclamo) y, además, contra el objeto real del bucket (el
+  // navegador pudo reportar mal el tamaño o el tipo): si algo no coincide se
+  // omite esa fila y se deja constancia en consola, pero el reclamo se crea
+  // igual — el mismo criterio que la nota de creación. Si el insert del lote
+  // falla, mismo criterio.
   if (d.adjuntos.length > 0) {
     const validos: typeof d.adjuntos = []
     for (const a of d.adjuntos) {
+      if (!perteneceAlReclamo(a.path, reclamo.id)) {
+        console.error(`[reclamos] adjunto omitido para ${reclamo.id} (${a.nombre}): el path no pertenece a este reclamo`)
+        continue
+      }
       const v = await verificarObjetoSubido(a.path, a.tamano_bytes, a.tipo_mime)
       if (v.ok) validos.push(a)
       else console.error(`[reclamos] adjunto omitido para ${reclamo.id} (${a.nombre}):`, v.error)
@@ -261,6 +267,10 @@ export async function registrarAdjuntoAction(
   const { email, perms } = await requireReclamosPerms()
   if (!perms.canCreate && !perms.canEdit) return { ok: false, error: 'No tienes permiso para adjuntar documentos' }
 
+  if (!perteneceAlReclamo(storagePath, reclamoId)) {
+    return { ok: false, error: 'La ruta del archivo no corresponde a este reclamo' }
+  }
+
   const verificacion = await verificarObjetoSubido(storagePath, bytes, tipoMime)
   if (!verificacion.ok) return { ok: false, error: verificacion.error }
 
@@ -293,7 +303,16 @@ export async function eliminarObjetoSubidoAction(path: string): Promise<{ ok: tr
   const { perms } = await requireReclamosPerms()
   if (!perms.canCreate && !perms.canEdit) return { ok: false, error: 'No tienes permiso para adjuntar documentos' }
 
-  const { error } = await getSupabase().storage.from(BUCKET).remove([path])
+  if (!formaValidaDePath(path)) return { ok: false, error: 'Ruta de archivo inválida' }
+
+  const sb = getSupabase()
+  // Un objeto ya registrado en reclamo_adjuntos solo se borra por
+  // eliminarAdjuntoAction (que también borra su fila): si esta action lo
+  // tocara, quedaría un metadato huérfano apuntando a un archivo inexistente.
+  const { data: registrado } = await sb.from('reclamo_adjuntos').select('id').eq('storage_path', path).maybeSingle()
+  if (registrado) return { ok: false, error: 'Este archivo ya está registrado' }
+
+  const { error } = await sb.storage.from(BUCKET).remove([path])
   if (error) return { ok: false, error: error.message }
   return { ok: true }
 }

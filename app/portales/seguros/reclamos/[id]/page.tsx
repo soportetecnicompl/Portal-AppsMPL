@@ -5,6 +5,10 @@ import { getAdjuntos } from '@/lib/reclamos/adjuntos-server'
 import { DetalleView } from '@/components/reclamos/detalle-view'
 import { VolverA } from '@/components/volver-a'
 
+// El envío al flujo puede arrastrar hasta 100 MB de adjuntos y el flujo
+// espera a que Drive responda, con reintentos propios.
+export const maxDuration = 300
+
 export default async function ReclamoDetallePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const [reclamo, ctx] = await Promise.all([getReclamo(id), requireReclamosPerms()])

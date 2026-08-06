@@ -48,6 +48,31 @@ export function rutaAdjunto(reclamoId: string, nombre: string, uuid: string): st
   return `${reclamoId}/${uuid}-${base}${ext}`
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * True si el path del bucket pertenece a este reclamo (vive bajo su carpeta).
+ * Sin esta comprobación, un cliente manipulado podría registrar bajo su
+ * reclamo el objeto de OTRO reclamo, y `eliminarAdjuntoAction` borraría luego
+ * el archivo ajeno.
+ */
+export function perteneceAlReclamo(path: string, reclamoId: string): boolean {
+  return path.startsWith(`${reclamoId}/`)
+}
+
+/**
+ * True si el path tiene exactamente la forma que produce `rutaAdjunto`:
+ * `<uuid del reclamo>/<uuid>-<nombre>`. Se usa antes de tocar storage con un
+ * path arbitrario que un cliente pudo mandar con cualquier forma.
+ */
+export function formaValidaDePath(path: string): boolean {
+  const partes = path.split('/')
+  if (partes.length !== 2) return false
+  const [carpeta, archivo] = partes
+  if (!UUID_RE.test(carpeta)) return false
+  return archivo.length > 37 && archivo[36] === '-' && UUID_RE.test(archivo.slice(0, 36))
+}
+
 export type AccionQuitar = 'cancelar_subida' | 'eliminar_registrado' | 'eliminar_no_registrado' | 'quitar_local'
 
 /**

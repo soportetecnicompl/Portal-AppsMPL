@@ -1,7 +1,19 @@
 import { describe, it, expect } from 'vitest'
-import { validarArchivo, validarLote, rutaAdjunto, decidirAccionAlQuitar, haySubidaEnCurso, coincideObjetoSubido, MAX_ARCHIVOS, MAX_BYTES } from './adjuntos'
+import {
+  validarArchivo,
+  validarLote,
+  rutaAdjunto,
+  decidirAccionAlQuitar,
+  haySubidaEnCurso,
+  coincideObjetoSubido,
+  perteneceAlReclamo,
+  formaValidaDePath,
+  MAX_ARCHIVOS,
+  MAX_BYTES,
+} from './adjuntos'
 
 const UUID = '3f8b7c2e-1a4d-4c9e-8b2a-9f1e5d6c7a8b'
+const UUID_2 = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
 
 describe('validarArchivo', () => {
   it('acepta un pdf normal', () => {
@@ -140,5 +152,42 @@ describe('coincideObjetoSubido', () => {
     const r = coincideObjetoSubido(REPORTADO, { size: 1024, mimetype: 'image/png' })
     expect(r.ok).toBe(false)
     if (!r.ok) expect(r.error).toContain('tipo')
+  })
+})
+
+describe('perteneceAlReclamo', () => {
+  it('acepta un path bajo la carpeta del reclamo', () => {
+    expect(perteneceAlReclamo(`${UUID}/${UUID_2}-factura.pdf`, UUID)).toBe(true)
+  })
+
+  it('rechaza el path de otro reclamo', () => {
+    expect(perteneceAlReclamo(`${UUID_2}/${UUID}-factura.pdf`, UUID)).toBe(false)
+  })
+
+  it('rechaza un prefijo parcial que no sea la carpeta completa', () => {
+    // Un id que es prefijo de otro no debe pasar por un match parcial de string
+    expect(perteneceAlReclamo(`${UUID}extra/${UUID_2}-factura.pdf`, UUID)).toBe(false)
+  })
+})
+
+describe('formaValidaDePath', () => {
+  it('acepta la forma que produce rutaAdjunto', () => {
+    expect(formaValidaDePath(rutaAdjunto(UUID, 'factura.pdf', UUID_2))).toBe(true)
+  })
+
+  it('rechaza un path sin carpeta', () => {
+    expect(formaValidaDePath('factura.pdf')).toBe(false)
+  })
+
+  it('rechaza un path con más de un nivel de carpeta', () => {
+    expect(formaValidaDePath(`${UUID}/sub/${UUID_2}-factura.pdf`)).toBe(false)
+  })
+
+  it('rechaza cuando la carpeta no es un uuid', () => {
+    expect(formaValidaDePath(`no-es-uuid/${UUID_2}-factura.pdf`)).toBe(false)
+  })
+
+  it('rechaza cuando el nombre de archivo no empieza con un uuid seguido de guion', () => {
+    expect(formaValidaDePath(`${UUID}/factura.pdf`)).toBe(false)
   })
 })
