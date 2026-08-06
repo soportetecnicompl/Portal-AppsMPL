@@ -2,6 +2,7 @@ import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { getAdjuntos, BUCKET } from './adjuntos-server'
 import { getReclamo } from './queries'
+import { cabecerasWebhook } from './webhook-auth'
 
 /**
  * Campos que espera `POST /webhook/reclamo-gastos-medicos`. Los nombres son
@@ -18,6 +19,7 @@ export interface PayloadReclamoSF {
   Diagnostico: string
   total: number
   dependienteid: string
+  reclamo_id: string
 }
 
 export interface ArchivoAdjunto {
@@ -38,6 +40,7 @@ export function construirFormData(payload: PayloadReclamoSF, archivos: ArchivoAd
   fd.append('total', String(payload.total))
   // El flujo hace `dependienteid || null`: mandarlo vacío no aporta nada
   if (payload.dependienteid) fd.append('dependienteid', payload.dependienteid)
+  fd.append('reclamo_id', payload.reclamo_id)
 
   archivos.forEach((a, i) => {
     fd.append(`archivo${i}`, new File([a.datos], a.nombre, { type: a.tipo }))
@@ -57,6 +60,8 @@ export async function enviarReclamoASalesforce(
 ): Promise<{ ok: true; sfId: string } | { ok: false; error: string }> {
   const url = process.env.RECLAMO_GM_WEBHOOK_URL
   if (!url) return { ok: false, error: 'Configuración faltante: RECLAMO_GM_WEBHOOK_URL' }
+  const auth = cabecerasWebhook()
+  if (!auth.ok) return auth
 
   const reclamo = await getReclamo(reclamoId)
   if (!reclamo) return { ok: false, error: 'El reclamo no existe' }
@@ -87,6 +92,7 @@ export async function enviarReclamoASalesforce(
       Diagnostico: datos.diagnostico ?? '',
       total: datos.total ?? 0,
       dependienteid: datos.dependiente_id ?? '',
+      reclamo_id: reclamoId,
     },
     archivos,
   )
@@ -94,7 +100,13 @@ export async function enviarReclamoASalesforce(
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS)
   try {
-    const res = await fetch(url, { method: 'POST', body: fd, signal: controller.signal, cache: 'no-store' })
+    const res = await fetch(url, {
+      method: 'POST',
+      body: fd,
+      headers: auth.headers,
+      signal: controller.signal,
+      cache: 'no-store',
+    })
     if (!res.ok) return { ok: false, error: `El flujo respondió ${res.status}` }
 
     const cuerpo: unknown = await res.json().catch(() => null)
