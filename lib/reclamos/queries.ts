@@ -1,4 +1,5 @@
 import { getSupabase } from '@/lib/supabase/server'
+import { LIMITE_RECLAMOS } from './filtros'
 import type { Reclamo, ReclamoTipo, ReclamoNota } from './types'
 
 export async function getReclamoTipos(soloActivos = false): Promise<ReclamoTipo[]> {
@@ -13,6 +14,7 @@ export async function getReclamos(): Promise<Reclamo[]> {
     .from('reclamos')
     .select('*')
     .order('created_at', { ascending: false })
+    .limit(LIMITE_RECLAMOS)
   return (data ?? []) as Reclamo[]
 }
 
