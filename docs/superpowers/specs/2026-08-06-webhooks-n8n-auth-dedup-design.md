@@ -49,8 +49,7 @@ duplicado. Hoy solo lo mitiga la confirmación manual en la UI del portal.
 - Secreto aleatorio fuerte (≥32 bytes, hex/base64), generado localmente.
 - **Portal:** variable `N8N_WEBHOOK_SECRET` en `.env.local`, documentada en
   `.env.local.example`, y cargada en Vercel (Production + Preview).
-- **n8n:** credencial tipo **Header Auth** (nombre sugerido: "Portal MPL
-  Webhook Secret") con cabecera `x-mpl-webhook-secret` y el mismo valor.
+- **n8n:** credencial tipo **Header Auth** (nombre sugerido: "Webhook Portal MPL") con cabecera `x-mpl-webhook-secret` y el mismo valor.
 - Los nodos `Webhook` (reclamo) y `Webhook Landing` (pólizas) pasan a
   `authentication: headerAuth` con esa credencial. Sin cabecera correcta, n8n
   responde 403 y el flujo no se ejecuta.

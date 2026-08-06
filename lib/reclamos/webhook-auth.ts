@@ -11,7 +11,7 @@ export const CABECERA_SECRETO = 'x-mpl-webhook-secret'
 export function cabecerasWebhook():
   | { ok: true; headers: Record<string, string> }
   | { ok: false; error: string } {
-  const secreto = process.env.N8N_WEBHOOK_SECRET
+  const secreto = process.env.N8N_WEBHOOK_SECRET?.trim()
   if (!secreto) return { ok: false, error: 'Configuración faltante: N8N_WEBHOOK_SECRET' }
   return { ok: true, headers: { [CABECERA_SECRETO]: secreto } }
 }

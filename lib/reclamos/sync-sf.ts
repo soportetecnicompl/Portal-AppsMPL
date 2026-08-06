@@ -12,6 +12,8 @@ import { cabecerasWebhook } from './webhook-auth'
  * La fecha del gasto NO viaja: el nodo "Crear Reclamo Final" del flujo no
  * tiene un campo de Salesforce para ella (solo Fecha_Reclamacion__c, que se
  * auto-asigna con la fecha de hoy). Se queda registrada en el portal.
+ *
+ * `reclamo_id` (UUID de Supabase) viaja como llave de deduplicación en n8n.
  */
 export interface PayloadReclamoSF {
   identidad: string
