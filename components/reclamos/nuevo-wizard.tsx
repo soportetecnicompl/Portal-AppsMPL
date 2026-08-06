@@ -2,10 +2,11 @@
 
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { XCircle } from 'lucide-react'
-import { buscarPolizasAction, crearReclamoGM } from '@/lib/reclamos/actions'
+import { XCircle, History } from 'lucide-react'
+import { buscarPolizasAction, busquedasRecientesAction, crearReclamoGM } from '@/lib/reclamos/actions'
 import { validarFechaGasto, hoyISO } from '@/lib/reclamos/fecha-gasto'
 import type { Poliza, PolizaDependiente } from '@/lib/reclamos/polizas'
+import type { ReclamoBusqueda } from '@/lib/reclamos/types'
 
 const INP = 'border border-brand-10 rounded-sm px-3 py-2 text-sm text-brand-100 outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full bg-ink-0'
 
@@ -18,7 +19,7 @@ function formatIdentidad(v: string) {
 
 interface Afectado { nombre: string; dependiente_id: string; certificado: string }
 
-export function NuevoWizard() {
+export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: ReclamoBusqueda[] }) {
   const router = useRouter()
   const [paso, setPaso] = useState<1 | 2 | 3>(1)
   const [isPending, startTransition] = useTransition()
@@ -29,6 +30,7 @@ export function NuevoWizard() {
   const [polizas, setPolizas] = useState<Poliza[] | null>(null)
   const [poliza, setPoliza] = useState<Poliza | null>(null)
   const [afectado, setAfectado] = useState<Afectado | null>(null)
+  const [busquedas, setBusquedas] = useState<ReclamoBusqueda[]>(busquedasIniciales)
 
   // Paso 2
   const [diagnostico, setDiagnostico] = useState('')
@@ -36,14 +38,24 @@ export function NuevoWizard() {
   const [fechaGasto, setFechaGasto] = useState('')
   const [avisoFecha, setAvisoFecha] = useState('')
 
-  function buscar() {
+  function buscar(identidadABuscar = identidad) {
     setError('')
     startTransition(async () => {
-      const res = await buscarPolizasAction(identidad)
+      const res = await buscarPolizasAction(identidadABuscar)
       if (!res.ok) { setError(res.error); setPolizas(null); return }
       setPolizas(res.polizas)
-      if (res.polizas.length === 0) setError('No se encontraron pólizas para esa identidad.')
+      if (res.polizas.length === 0) {
+        setError('No se encontraron pólizas para esa identidad.')
+        return
+      }
+      // El historial cambió con esta búsqueda: se relee para que la lista quede al día
+      setBusquedas(await busquedasRecientesAction())
     })
+  }
+
+  function retomar(b: ReclamoBusqueda) {
+    setIdentidad(b.identidad)
+    buscar(b.identidad)
   }
 
   function elegirTitular(p: Poliza) {
@@ -128,11 +140,36 @@ export function NuevoWizard() {
                 onChange={e => setIdentidad(formatIdentidad(e.target.value))}
                 onKeyDown={e => { if (e.key === 'Enter') buscar() }}
               />
-              <button onClick={buscar} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 rounded-sm disabled:opacity-50 whitespace-nowrap transition-colors">
+              <button onClick={() => buscar()} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 rounded-sm disabled:opacity-50 whitespace-nowrap transition-colors">
                 {isPending ? 'Buscando...' : 'Buscar'}
               </button>
             </div>
           </div>
+
+          {busquedas.length > 0 && !polizas && (
+            <div className="border border-brand-10 rounded-md bg-ink-0 overflow-hidden">
+              <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-ink-60 px-3 py-2 border-b border-brand-10">
+                <History className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> Búsquedas recientes
+              </p>
+              <ul>
+                {busquedas.map(b => (
+                  <li key={b.id}>
+                    <button
+                      onClick={() => retomar(b)}
+                      disabled={isPending}
+                      className="w-full text-left px-3 py-2 flex items-center justify-between gap-3 hover:bg-brand-10/40 disabled:opacity-50 transition-colors border-b border-brand-10/50 last:border-0"
+                    >
+                      <span className="min-w-0">
+                        <span className="block text-sm text-brand-100 truncate">{b.nombre_titular || 'Sin nombre'}</span>
+                        <span className="block text-[11px] font-mono text-ink-40">{b.identidad}</span>
+                      </span>
+                      <span className="text-[11px] text-ink-60 flex-shrink-0">{b.polizas} póliza(s)</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {polizas && polizas.map((p, i) => (
             <div key={p.detalle_id || i} className="border border-brand-10 rounded-md p-4 bg-ink-0">

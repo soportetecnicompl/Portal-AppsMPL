@@ -7,16 +7,33 @@ import { crearReclamoGMSchema } from './schemas'
 import { puedeTransicionar, ESTADO_META } from './estados'
 import { buscarPolizas, type Poliza } from './polizas'
 import { getReclamo } from './queries'
-import type { EstadoReclamo } from './types'
+import { registrarBusqueda, getBusquedasRecientes } from './busquedas'
+import type { EstadoReclamo, ReclamoBusqueda } from './types'
 
 const revalidate = () => revalidatePath('/portales/seguros/reclamos', 'layout')
 
 export async function buscarPolizasAction(
   identidad: string,
 ): Promise<{ ok: true; polizas: Poliza[] } | { ok: false; error: string }> {
-  const { perms } = await requireReclamosPerms()
+  const { email, perms } = await requireReclamosPerms()
   if (!perms.canCreate) return { ok: false, error: 'No tienes permiso para crear reclamos' }
-  return buscarPolizas(identidad)
+
+  const res = await buscarPolizas(identidad)
+  if (res.ok && res.polizas.length > 0) {
+    await registrarBusqueda(
+      email,
+      identidad,
+      res.polizas[0].nombre_titular ?? res.polizas[0].cliente_principal ?? '',
+      res.polizas.length,
+    )
+  }
+  return res
+}
+
+export async function busquedasRecientesAction(): Promise<ReclamoBusqueda[]> {
+  const { email, perms } = await requireReclamosPerms()
+  if (!perms.canCreate) return []
+  return getBusquedasRecientes(email)
 }
 
 export async function crearReclamoGM(
