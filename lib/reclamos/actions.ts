@@ -42,6 +42,7 @@ export async function crearReclamoGM(
       asegurado_nombre: d.asegurado_nombre,
       asegurado_identidad: d.asegurado_identidad,
       afectado_nombre: d.afectado_nombre,
+      fecha_gasto: d.fecha_gasto,
       datos_tipo: d.datos_tipo,
       sf_sync_estado: 'pendiente',
       creado_por_email: email,

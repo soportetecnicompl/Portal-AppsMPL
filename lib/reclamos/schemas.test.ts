@@ -48,6 +48,7 @@ describe('crearReclamoGMSchema', () => {
   it('acepta un payload completo', () => {
     const r = crearReclamoGMSchema.safeParse({
       afectado_nombre: 'Juan Pérez',
+      fecha_gasto: '2026-07-29',
       poliza_numero: 'POL-1',
       aseguradora: 'Ficohsa',
       asegurado_nombre: 'Empresa X',
@@ -58,9 +59,17 @@ describe('crearReclamoGMSchema', () => {
   })
   it('rechaza afectado vacío', () => {
     const r = crearReclamoGMSchema.safeParse({
-      afectado_nombre: '', poliza_numero: '', aseguradora: '', asegurado_nombre: '', asegurado_identidad: '',
+      afectado_nombre: '', fecha_gasto: '2026-07-29', poliza_numero: '', aseguradora: '', asegurado_nombre: '', asegurado_identidad: '',
       datos_tipo: { diagnostico: 'X', total: 100, detalle_id: 'a0X' },
     })
     expect(r.success).toBe(false)
+  })
+  it('rechaza la fecha del gasto ausente o mal formada', () => {
+    const base = {
+      afectado_nombre: 'Juan Pérez', poliza_numero: '', aseguradora: '', asegurado_nombre: '', asegurado_identidad: '',
+      datos_tipo: { diagnostico: 'X', total: 100, detalle_id: 'a0X' },
+    }
+    expect(crearReclamoGMSchema.safeParse(base).success).toBe(false)
+    expect(crearReclamoGMSchema.safeParse({ ...base, fecha_gasto: '29/07/2026' }).success).toBe(false)
   })
 })

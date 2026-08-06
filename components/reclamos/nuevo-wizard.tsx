@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { XCircle } from 'lucide-react'
 import { buscarPolizasAction, crearReclamoGM } from '@/lib/reclamos/actions'
+import { validarFechaGasto, hoyISO } from '@/lib/reclamos/fecha-gasto'
 import type { Poliza, PolizaDependiente } from '@/lib/reclamos/polizas'
 
 const INP = 'border border-brand-10 rounded-sm px-3 py-2 text-sm text-brand-100 outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full bg-ink-0'
@@ -32,6 +33,8 @@ export function NuevoWizard() {
   // Paso 2
   const [diagnostico, setDiagnostico] = useState('')
   const [total, setTotal] = useState('')
+  const [fechaGasto, setFechaGasto] = useState('')
+  const [avisoFecha, setAvisoFecha] = useState('')
 
   function buscar() {
     setError('')
@@ -56,9 +59,15 @@ export function NuevoWizard() {
 
   function irAResumen() {
     setError('')
+    setAvisoFecha('')
     if (!diagnostico.trim()) { setError('El diagnóstico es requerido'); return }
     const t = Number(total)
     if (!Number.isFinite(t) || t <= 0) { setError('El monto debe ser mayor a 0'); return }
+
+    const v = validarFechaGasto(fechaGasto, hoyISO(), poliza?.vigencia_desde, poliza?.vencimiento)
+    if (!v.ok) { setError(v.error); return }
+    if (v.aviso) setAvisoFecha(v.aviso)
+
     setPaso(3)
   }
 
@@ -68,6 +77,7 @@ export function NuevoWizard() {
     startTransition(async () => {
       const res = await crearReclamoGM({
         afectado_nombre: afectado.nombre,
+        fecha_gasto: fechaGasto,
         poliza_numero: poliza.numero_poliza ?? '',
         aseguradora: poliza.aseguradora ?? '',
         asegurado_nombre: poliza.nombre_titular ?? poliza.cliente_principal ?? '',
@@ -167,6 +177,17 @@ export function NuevoWizard() {
             <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Monto total facturado (L.) *</label>
             <input className={INP} type="number" step="0.01" min="0" value={total} onChange={e => setTotal(e.target.value)} placeholder="0.00" />
           </div>
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Fecha del gasto *</label>
+            <input
+              className={INP}
+              type="date"
+              max={hoyISO()}
+              value={fechaGasto}
+              onChange={e => { setFechaGasto(e.target.value); setAvisoFecha('') }}
+            />
+            <p className="text-[11px] text-ink-40 mt-1">Cuándo ocurrió el gasto. La fecha del reclamo es la de hoy y se asigna automáticamente.</p>
+          </div>
           <div className="flex justify-between">
             <button onClick={() => setPaso(1)} className="text-sm text-ink-60 hover:text-brand-100 px-4 py-2 transition-colors">← Atrás</button>
             <button onClick={irAResumen} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-5 py-2 rounded-sm transition-colors">Continuar</button>
@@ -184,7 +205,13 @@ export function NuevoWizard() {
             <p className="text-brand-100"><strong>Titular:</strong> {poliza.nombre_titular}</p>
             <p className="text-brand-100"><strong>Diagnóstico:</strong> {diagnostico}</p>
             <p className="text-brand-100"><strong>Monto:</strong> L. {Number(total).toLocaleString('es-HN', { minimumFractionDigits: 2 })}</p>
+            <p className="text-brand-100"><strong>Fecha del gasto:</strong> {fechaGasto}</p>
           </div>
+          {avisoFecha && (
+            <p className="text-xs text-warning-200 bg-warning-10 border border-warning-150/20 rounded-sm px-3 py-2">
+              {avisoFecha}
+            </p>
+          )}
           <p className="text-xs text-warning-200 bg-warning-10 border border-warning-150/20 rounded-sm px-3 py-2">
             El reclamo se guardará en el Hub como <strong>pendiente de sincronizar</strong> con Salesforce. La sincronización y los adjuntos se agregan en la siguiente versión.
           </p>

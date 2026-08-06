@@ -100,6 +100,7 @@ export function DetalleView({ reclamo, tipo, notas, canEdit, esAdmin }: Props) {
         <Campo label="Aseguradora">{reclamo.aseguradora || '—'}</Campo>
         <Campo label="Diagnóstico">{datos.diagnostico ?? '—'}</Campo>
         <Campo label="Monto facturado">{typeof datos.total === 'number' ? `L. ${datos.total.toLocaleString('es-HN', { minimumFractionDigits: 2 })}` : '—'}</Campo>
+        <Campo label="Fecha del gasto">{reclamo.fecha_gasto ?? 'No registrada'}</Campo>
       </div>
 
       {/* Bitácora */}

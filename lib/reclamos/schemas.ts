@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { FECHA_ISO } from './fecha-gasto'
 
 export const IDENTIDAD_REGEX = /^\d{4}-\d{4}-\d{5}$/
 
@@ -17,6 +18,7 @@ export type GastosMedicosData = z.infer<typeof gastosMedicosSchema>
 // Payload que recibe la server action crearReclamoGM.
 export const crearReclamoGMSchema = z.object({
   afectado_nombre:     z.string().trim().min(1, 'El afectado (paciente) es requerido'),
+  fecha_gasto:         z.string().regex(FECHA_ISO, 'La fecha del gasto es requerida (AAAA-MM-DD)'),
   poliza_numero:       z.string().trim().default(''),
   aseguradora:         z.string().trim().default(''),
   asegurado_nombre:    z.string().trim().default(''),
