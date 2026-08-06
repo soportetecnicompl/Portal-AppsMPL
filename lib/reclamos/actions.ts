@@ -120,3 +120,16 @@ export async function agregarNota(
   revalidate()
   return { success: true }
 }
+
+/**
+ * Consulta en Salesforce los reclamos de un cliente, para el panel del tablero.
+ * A diferencia de buscarPolizasAction no exige `canCreate`: consultar es lectura
+ * y quien puede ver el tablero puede consultar. No registra la búsqueda en el
+ * historial, que es una comodidad del wizard.
+ */
+export async function reclamosDeSalesforceAction(
+  identidad: string,
+): Promise<{ ok: true; polizas: Poliza[] } | { ok: false; error: string }> {
+  await requireReclamosPerms()
+  return buscarPolizas(identidad)
+}

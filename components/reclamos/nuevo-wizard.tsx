@@ -154,6 +154,28 @@ export function NuevoWizard() {
                   </button>
                 ))}
               </div>
+              {(p.reclamos ?? []).length > 0 && (
+                <div className="mt-3 pt-3 border-t border-brand-10">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-60 mb-1.5">
+                    Ya tiene {(p.reclamos ?? []).length} reclamo(s) en Salesforce
+                  </p>
+                  <ul className="space-y-1">
+                    {(p.reclamos ?? []).slice(0, 5).map(r => (
+                      <li key={r.numero} className="text-xs text-ink-60 flex flex-wrap items-baseline gap-x-2">
+                        <span className="font-mono font-semibold text-brand-100">{r.numero}</span>
+                        <span>{r.estado}</span>
+                        {r.diagnostico && <span>· {r.diagnostico}</span>}
+                        {r.monto > 0 && <span>· L. {r.monto.toLocaleString('es-HN', { minimumFractionDigits: 2 })}</span>}
+                        {r.fecha && <span className="text-ink-40">· {r.fecha.slice(0, 10)}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                  {(p.reclamos ?? []).length > 5 && (
+                    <p className="text-[11px] text-ink-40 mt-1">y {(p.reclamos ?? []).length - 5} más</p>
+                  )}
+                  <p className="text-[11px] text-warning-200 mt-1.5">Revisa que el gasto que vas a registrar no sea uno de estos.</p>
+                </div>
+              )}
             </div>
           ))}
         </div>

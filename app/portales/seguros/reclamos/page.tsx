@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react'
 import { getReclamos, getReclamoTipos } from '@/lib/reclamos/queries'
 import { requireReclamosPerms } from '@/lib/reclamos/guard'
 import { TableroView } from '@/components/reclamos/tablero-view'
+import { BuscarEnSalesforce } from '@/components/reclamos/buscar-en-salesforce'
 import { VolverA } from '@/components/volver-a'
 
 export default async function ReclamosPage() {
@@ -30,6 +31,8 @@ export default async function ReclamosPage() {
           </Link>
         )}
       </div>
+
+      <BuscarEnSalesforce />
 
       <TableroView reclamos={reclamos} tipos={tipos} canCreate={ctx.perms.canCreate} />
     </main>

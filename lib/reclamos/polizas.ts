@@ -9,6 +9,57 @@ export interface PolizaDependiente {
   estatus: string
 }
 
+/**
+ * Reclamo que ya existe en Salesforce, tal como lo devuelve el flujo
+ * `consultar-polizas` en el array `reclamos` de cada póliza.
+ */
+export interface ReclamoSalesforce {
+  numero: string
+  estado: string
+  diagnostico: string
+  monto: number
+  total_reclamado: number
+  valor_reclamado: number
+  importe_pago: number
+  deducible: number
+  coaseguro: number
+  fecha: string
+  asegurado: string
+}
+
+function aNumero(v: unknown): number {
+  const n = typeof v === 'string' ? Number(v) : v
+  return typeof n === 'number' && Number.isFinite(n) ? n : 0
+}
+
+function aTexto(v: unknown): string {
+  return typeof v === 'string' ? v : ''
+}
+
+/**
+ * Normaliza el array `reclamos` del flujo. Todo campo se trata como opcional
+ * a propósito: el flujo vive fuera del portal y puede cambiar sin avisar, y un
+ * campo ausente no debe romper la pantalla de creación.
+ */
+export function normalizarReclamosSF(valor: unknown): ReclamoSalesforce[] {
+  if (!Array.isArray(valor)) return []
+  return valor
+    .filter((r): r is Record<string, unknown> => typeof r === 'object' && r !== null)
+    .map(r => ({
+      numero:          aTexto(r.numero),
+      estado:          aTexto(r.estado) || 'Sin estado',
+      diagnostico:     aTexto(r.diagnostico),
+      monto:           aNumero(r.monto),
+      total_reclamado: aNumero(r.total_reclamado),
+      valor_reclamado: aNumero(r.valor_reclamado),
+      importe_pago:    aNumero(r.importe_pago),
+      deducible:       aNumero(r.deducible),
+      coaseguro:       aNumero(r.coaseguro),
+      fecha:           aTexto(r.fecha),
+      asegurado:       aTexto(r.asegurado),
+    }))
+}
+
 export interface Poliza {
   detalle_id: string
   numero_poliza: string
@@ -26,6 +77,7 @@ export interface Poliza {
   suma_asegurada?: string | number
   deducible?: string | number
   dependientes?: PolizaDependiente[]
+  reclamos?: ReclamoSalesforce[]
 }
 
 type Resultado = { ok: true; polizas: Poliza[] } | { ok: false; error: string }
@@ -59,7 +111,11 @@ export async function buscarPolizas(identidad: string): Promise<Resultado> {
     if (primero && typeof primero.mensaje === 'string') {
       return { ok: false, error: primero.mensaje }
     }
-    return { ok: true, polizas: data as Poliza[] }
+    const polizas = (data as Record<string, unknown>[]).map(p => ({
+      ...(p as unknown as Poliza),
+      reclamos: normalizarReclamosSF(p.reclamos),
+    }))
+    return { ok: true, polizas }
   } catch (e) {
     if (e instanceof Error && e.name === 'AbortError') {
       return { ok: false, error: 'La búsqueda tardó demasiado. Intenta de nuevo.' }
