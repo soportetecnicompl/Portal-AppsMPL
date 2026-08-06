@@ -1,0 +1,49 @@
+export const MAX_ARCHIVOS = 10
+export const MAX_BYTES = 10 * 1024 * 1024 // 10 MB
+
+/** Lo que la aseguradora acepta: facturas, recetas y exámenes. */
+export const TIPOS_PERMITIDOS = [
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+]
+
+type Resultado = { ok: true } | { ok: false; error: string }
+
+export function validarArchivo(nombre: string, tipoMime: string, bytes: number): Resultado {
+  if (!nombre.trim()) return { ok: false, error: 'El archivo no tiene nombre' }
+  if (bytes <= 0) return { ok: false, error: `El archivo ${nombre} está vacío` }
+  if (bytes > MAX_BYTES) {
+    return { ok: false, error: `${nombre} pesa más de 10 MB. Reduce el archivo e intenta de nuevo.` }
+  }
+  if (!TIPOS_PERMITIDOS.includes(tipoMime)) {
+    return { ok: false, error: `El tipo de ${nombre} no está permitido. Solo PDF e imágenes.` }
+  }
+  return { ok: true }
+}
+
+export function validarLote(cantidadActual: number, nuevos: number): Resultado {
+  if (cantidadActual + nuevos > MAX_ARCHIVOS) {
+    return {
+      ok: false,
+      error: `Máximo ${MAX_ARCHIVOS} archivos por reclamo. Ya hay ${cantidadActual}.`,
+    }
+  }
+  return { ok: true }
+}
+
+/**
+ * Ruta dentro del bucket: agrupada por reclamo y prefijada con un uuid, para
+ * que dos archivos con el mismo nombre no se sobreescriban. El uuid se recibe
+ * como parámetro para que la función sea pura y comprobable.
+ */
+export function rutaAdjunto(reclamoId: string, nombre: string, uuid: string): string {
+  const punto = nombre.lastIndexOf('.')
+  const ext = punto > 0 ? nombre.slice(punto).toLowerCase() : ''
+  const base = (punto > 0 ? nombre.slice(0, punto) : nombre)
+    .replace(/[^a-zA-Z0-9._-]+/g, '_')
+    .slice(0, 60)
+  return `${reclamoId}/${uuid}-${base}${ext}`
+}

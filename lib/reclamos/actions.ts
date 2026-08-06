@@ -1,4 +1,5 @@
 'use server'
+import { randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
 import { requireReclamosPerms } from './guard'
@@ -8,7 +9,9 @@ import { puedeTransicionar, ESTADO_META } from './estados'
 import { buscarPolizas, type Poliza } from './polizas'
 import { getReclamo } from './queries'
 import { registrarBusqueda, getBusquedasRecientes } from './busquedas'
-import type { EstadoReclamo, ReclamoBusqueda } from './types'
+import { validarArchivo, validarLote, rutaAdjunto } from './adjuntos'
+import { getAdjuntos, getAdjunto, BUCKET } from './adjuntos-server'
+import type { EstadoReclamo, ReclamoBusqueda, ReclamoAdjunto } from './types'
 
 const revalidate = () => revalidatePath('/portales/seguros/reclamos', 'layout')
 
@@ -149,4 +152,96 @@ export async function reclamosDeSalesforceAction(
 ): Promise<{ ok: true; polizas: Poliza[] } | { ok: false; error: string }> {
   await requireReclamosPerms()
   return buscarPolizas(identidad)
+}
+
+/**
+ * Firma un permiso de subida. El archivo NO pasa por aquí: las server actions
+ * de Next cortan el cuerpo en 1 MB, así que el navegador sube directo al
+ * bucket con este token y por el servidor solo viajan unos bytes.
+ */
+export async function firmarSubidaAction(
+  reclamoId: string,
+  nombre: string,
+  tipoMime: string,
+  bytes: number,
+): Promise<{ ok: true; path: string; token: string } | { ok: false; error: string }> {
+  const { perms } = await requireReclamosPerms()
+  if (!perms.canCreate && !perms.canEdit) return { ok: false, error: 'No tienes permiso para adjuntar documentos' }
+
+  const v = validarArchivo(nombre, tipoMime, bytes)
+  if (!v.ok) return { ok: false, error: v.error }
+
+  const actuales = await getAdjuntos(reclamoId)
+  const lote = validarLote(actuales.length, 1)
+  if (!lote.ok) return { ok: false, error: lote.error }
+
+  const path = rutaAdjunto(reclamoId, nombre, randomUUID())
+  const { data, error } = await getSupabase().storage.from(BUCKET).createSignedUploadUrl(path)
+  if (error || !data) return { ok: false, error: error?.message ?? 'No se pudo preparar la subida' }
+
+  return { ok: true, path: data.path, token: data.token }
+}
+
+/** Registra el metadato después de que el navegador subió el archivo al bucket. */
+export async function registrarAdjuntoAction(
+  reclamoId: string,
+  storagePath: string,
+  nombre: string,
+  tipoMime: string,
+  bytes: number,
+): Promise<{ ok: true; adjunto: ReclamoAdjunto } | { ok: false; error: string }> {
+  const { email, perms } = await requireReclamosPerms()
+  if (!perms.canCreate && !perms.canEdit) return { ok: false, error: 'No tienes permiso para adjuntar documentos' }
+
+  const { data, error } = await getSupabase()
+    .from('reclamo_adjuntos')
+    .insert({
+      reclamo_id: reclamoId,
+      storage_path: storagePath,
+      nombre_original: nombre,
+      tipo_mime: tipoMime,
+      tamano_bytes: bytes,
+      subido_por_email: email,
+    })
+    .select('*')
+    .single()
+
+  if (error || !data) return { ok: false, error: error?.message ?? 'No se pudo registrar el archivo' }
+  await logAudit(email, 'adjuntar', reclamoId, { nombre, bytes })
+  revalidate()
+  return { ok: true, adjunto: data as ReclamoAdjunto }
+}
+
+export async function eliminarAdjuntoAction(id: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { email, perms } = await requireReclamosPerms()
+  if (!perms.canCreate && !perms.canEdit) return { ok: false, error: 'No tienes permiso para quitar documentos' }
+
+  const adjunto = await getAdjunto(id)
+  if (!adjunto) return { ok: false, error: 'El archivo ya no existe' }
+
+  const sb = getSupabase()
+  // Primero el archivo, después el metadato: si se borrara el metadato antes y
+  // fallara el archivo, quedaría un huérfano invisible ocupando espacio.
+  const { error: eStorage } = await sb.storage.from(BUCKET).remove([adjunto.storage_path])
+  if (eStorage) return { ok: false, error: `No se pudo borrar el archivo: ${eStorage.message}` }
+
+  const { error } = await sb.from('reclamo_adjuntos').delete().eq('id', id)
+  if (error) return { ok: false, error: error.message }
+
+  await logAudit(email, 'eliminar_adjunto', adjunto.reclamo_id, { nombre: adjunto.nombre_original })
+  revalidate()
+  return { ok: true }
+}
+
+/** URL de descarga de vida corta. El bucket es privado: son datos médicos. */
+export async function urlDescargaAction(id: string): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+  await requireReclamosPerms()
+  const adjunto = await getAdjunto(id)
+  if (!adjunto) return { ok: false, error: 'El archivo ya no existe' }
+
+  const { data, error } = await getSupabase().storage
+    .from(BUCKET)
+    .createSignedUrl(adjunto.storage_path, 300)
+  if (error || !data) return { ok: false, error: error?.message ?? 'No se pudo generar el enlace' }
+  return { ok: true, url: data.signedUrl }
 }

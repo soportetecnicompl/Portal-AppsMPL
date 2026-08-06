@@ -1,0 +1,77 @@
+import { describe, it, expect } from 'vitest'
+import { validarArchivo, validarLote, rutaAdjunto, MAX_ARCHIVOS, MAX_BYTES } from './adjuntos'
+
+const UUID = '3f8b7c2e-1a4d-4c9e-8b2a-9f1e5d6c7a8b'
+
+describe('validarArchivo', () => {
+  it('acepta un pdf normal', () => {
+    expect(validarArchivo('factura.pdf', 'application/pdf', 1024)).toEqual({ ok: true })
+  })
+
+  it('acepta una imagen', () => {
+    expect(validarArchivo('receta.jpg', 'image/jpeg', 2048)).toEqual({ ok: true })
+  })
+
+  it('acepta un archivo de exactamente 10 MB', () => {
+    expect(validarArchivo('grande.pdf', 'application/pdf', MAX_BYTES)).toEqual({ ok: true })
+  })
+
+  it('rechaza un archivo de 10 MB más un byte', () => {
+    const r = validarArchivo('grande.pdf', 'application/pdf', MAX_BYTES + 1)
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.error).toContain('10 MB')
+  })
+
+  it('rechaza un archivo vacío', () => {
+    const r = validarArchivo('vacio.pdf', 'application/pdf', 0)
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.error).toContain('vacío')
+  })
+
+  it('rechaza un ejecutable', () => {
+    const r = validarArchivo('virus.exe', 'application/x-msdownload', 1024)
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.error).toContain('permitido')
+  })
+
+  it('rechaza un nombre vacío', () => {
+    expect(validarArchivo('', 'application/pdf', 1024).ok).toBe(false)
+  })
+})
+
+describe('validarLote', () => {
+  it('acepta llegar justo al tope', () => {
+    expect(validarLote(9, 1)).toEqual({ ok: true })
+  })
+
+  it('rechaza pasarse del tope', () => {
+    const r = validarLote(9, 2)
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.error).toContain(String(MAX_ARCHIVOS))
+  })
+
+  it('rechaza cuando ya está lleno', () => {
+    expect(validarLote(MAX_ARCHIVOS, 1).ok).toBe(false)
+  })
+
+  it('acepta un lote completo desde cero', () => {
+    expect(validarLote(0, MAX_ARCHIVOS)).toEqual({ ok: true })
+  })
+})
+
+describe('rutaAdjunto', () => {
+  it('agrupa por reclamo y prefija con el uuid para no colisionar', () => {
+    expect(rutaAdjunto('rec-1', 'factura.pdf', UUID)).toBe(`rec-1/${UUID}-factura.pdf`)
+  })
+
+  it('limpia caracteres problemáticos del nombre', () => {
+    expect(rutaAdjunto('rec-1', 'factura final (2).pdf', UUID)).toBe(`rec-1/${UUID}-factura_final_2_.pdf`)
+  })
+
+  it('conserva la extensión al recortar un nombre larguísimo', () => {
+    const largo = 'a'.repeat(200) + '.pdf'
+    const ruta = rutaAdjunto('rec-1', largo, UUID)
+    expect(ruta.endsWith('.pdf')).toBe(true)
+    expect(ruta.length).toBeLessThan(150)
+  })
+})
