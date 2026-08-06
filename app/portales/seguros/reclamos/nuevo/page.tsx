@@ -4,6 +4,10 @@ import { getBusquedasRecientes } from '@/lib/reclamos/busquedas'
 import { NuevoWizard } from '@/components/reclamos/nuevo-wizard'
 import { VolverA } from '@/components/volver-a'
 
+// El envío al flujo puede arrastrar hasta 100 MB de adjuntos y el flujo
+// espera a que Drive responda, con reintentos propios.
+export const maxDuration = 300
+
 export default async function NuevoReclamoPage() {
   const { email, perms } = await requireReclamosPerms()
   if (!perms.canCreate) redirect('/portales/seguros/reclamos')

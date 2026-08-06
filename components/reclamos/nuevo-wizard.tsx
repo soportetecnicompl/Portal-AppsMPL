@@ -282,8 +282,8 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
               {avisoFecha}
             </p>
           )}
-          <p className="text-xs text-warning-200 bg-warning-10 border border-warning-150/20 rounded-sm px-3 py-2">
-            El reclamo se guardará en el Hub como <strong>pendiente de sincronizar</strong> con Salesforce. La sincronización y los adjuntos se agregan en la siguiente versión.
+          <p className="text-xs text-ink-60 bg-page border border-brand-10 rounded-sm px-3 py-2">
+            Al crear, el reclamo se registra en el Hub y se envía a Salesforce con sus documentos. Si el envío falla, el reclamo queda guardado y podrás reintentarlo desde su detalle.
           </p>
           <div className="flex justify-between">
             <button onClick={() => setPaso(2)} className="text-sm text-ink-60 hover:text-brand-100 px-4 py-2 transition-colors">← Atrás</button>

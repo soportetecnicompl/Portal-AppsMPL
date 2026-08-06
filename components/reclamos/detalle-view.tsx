@@ -4,7 +4,7 @@ import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { XCircle } from 'lucide-react'
 import { ESTADO_META, transicionesValidas } from '@/lib/reclamos/estados'
-import { cambiarEstado, agregarNota } from '@/lib/reclamos/actions'
+import { cambiarEstado, agregarNota, reintentarSincronizacionAction } from '@/lib/reclamos/actions'
 import { AdjuntosDrop } from '@/components/reclamos/adjuntos-drop'
 import type { Reclamo, ReclamoTipo, ReclamoNota, ReclamoAdjunto, EstadoReclamo } from '@/lib/reclamos/types'
 
@@ -73,7 +73,28 @@ export function DetalleView({ reclamo, tipo, notas, adjuntos, canEdit, esAdmin }
         {reclamo.sf_sync_estado === 'pendiente' && (
           <span className="text-xs text-warning-150 bg-warning-10 border border-warning-150/20 rounded-full px-2 py-0.5">Pendiente de Salesforce</span>
         )}
+        {reclamo.sf_sync_estado === 'sincronizado' && reclamo.sf_reclamo_id && (
+          <span className="text-xs text-success-150 bg-success-10 border border-success-150/20 rounded-full px-2 py-0.5">Salesforce: {reclamo.sf_reclamo_id}</span>
+        )}
       </div>
+
+      {reclamo.sf_sync_estado === 'error' && canEdit && (
+        <div className="bg-error-10 border border-error-100/20 rounded-sm px-3 py-2 mb-4">
+          <p className="text-xs text-error-150 font-semibold">No se envió a Salesforce</p>
+          {reclamo.sf_sync_error && <p className="text-[11px] text-error-100 mt-0.5">{reclamo.sf_sync_error}</p>}
+          <button
+            onClick={() => startTransition(async () => {
+              const res = await reintentarSincronizacionAction(reclamo.id)
+              if (!res.ok) { setError(res.error); return }
+              router.refresh()
+            })}
+            disabled={isPending}
+            className="mt-2 text-xs font-semibold text-ink-0 bg-brand-hover hover:bg-brand px-3 py-1.5 rounded-sm disabled:opacity-50 transition-colors"
+          >
+            {isPending ? 'Reintentando...' : 'Reintentar envío'}
+          </button>
+        </div>
+      )}
 
       {error && (
         <p className="inline-flex items-center gap-1.5 text-xs text-error-150 bg-error-10 border border-error-100/20 rounded-sm px-3 py-2 mb-4">

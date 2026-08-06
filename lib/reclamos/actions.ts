@@ -10,6 +10,7 @@ import { buscarPolizas, type Poliza } from './polizas'
 import { getReclamo } from './queries'
 import { registrarBusqueda, getBusquedasRecientes } from './busquedas'
 import { validarArchivo, validarLote, rutaAdjunto } from './adjuntos'
+import { enviarReclamoASalesforce } from './sync-sf'
 import { getAdjuntos, getAdjunto, BUCKET } from './adjuntos-server'
 import type { EstadoReclamo, ReclamoBusqueda, ReclamoAdjunto } from './types'
 
@@ -77,10 +78,33 @@ export async function crearReclamoGM(
     reclamo_id: reclamo.id,
     autor_email: email,
     tipo: 'sistema',
-    contenido: `Reclamo ${reclamo.numero} creado (Gastos Médicos). Pendiente de sincronizar con Salesforce.`,
+    contenido: `Reclamo ${reclamo.numero} creado (Gastos Médicos).`,
   })
   if (notaError) console.error(`[reclamos] nota de creación no registrada para ${reclamo.id}:`, notaError.message)
   await logAudit(email, 'crear', reclamo.id, { tipo: 'gastos_medicos', numero: reclamo.numero })
+
+  // El reclamo ya está a salvo en Supabase. Si el envío falla, se marca y se
+  // puede reintentar: al revés se perdería la captura del usuario.
+  const envio = await enviarReclamoASalesforce(reclamo.id)
+  if (envio.ok) {
+    await sb.from('reclamos')
+      .update({ sf_reclamo_id: envio.sfId, sf_sync_estado: 'sincronizado', sf_sync_error: null })
+      .eq('id', reclamo.id)
+    await sb.from('reclamo_adjuntos')
+      .update({ sf_sync_estado: 'sincronizado' })
+      .eq('reclamo_id', reclamo.id)
+  } else {
+    await sb.from('reclamos')
+      .update({ sf_sync_estado: 'error', sf_sync_error: envio.error })
+      .eq('id', reclamo.id)
+    await sb.from('reclamo_notas').insert({
+      reclamo_id: reclamo.id,
+      autor_email: email,
+      tipo: 'sistema',
+      contenido: `No se pudo enviar a Salesforce: ${envio.error}`,
+    })
+  }
+
   revalidate()
   return { success: true, id: reclamo.id }
 }
@@ -230,6 +254,35 @@ export async function eliminarAdjuntoAction(id: string): Promise<{ ok: true } | 
   if (error) return { ok: false, error: error.message }
 
   await logAudit(email, 'eliminar_adjunto', adjunto.reclamo_id, { nombre: adjunto.nombre_original })
+  revalidate()
+  return { ok: true }
+}
+
+export async function reintentarSincronizacionAction(
+  reclamoId: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { email, perms } = await requireReclamosPerms()
+  if (!perms.canEdit) return { ok: false, error: 'No tienes permiso para reintentar la sincronización' }
+
+  const envio = await enviarReclamoASalesforce(reclamoId)
+  const sb = getSupabase()
+
+  if (!envio.ok) {
+    await sb.from('reclamos').update({ sf_sync_estado: 'error', sf_sync_error: envio.error }).eq('id', reclamoId)
+    revalidate()
+    return { ok: false, error: envio.error }
+  }
+
+  await sb.from('reclamos')
+    .update({ sf_reclamo_id: envio.sfId, sf_sync_estado: 'sincronizado', sf_sync_error: null })
+    .eq('id', reclamoId)
+  await sb.from('reclamo_adjuntos').update({ sf_sync_estado: 'sincronizado' }).eq('reclamo_id', reclamoId)
+  await sb.from('reclamo_notas').insert({
+    reclamo_id: reclamoId,
+    autor_email: email,
+    tipo: 'sistema',
+    contenido: 'Reenviado a Salesforce correctamente.',
+  })
   revalidate()
   return { ok: true }
 }
