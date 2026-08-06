@@ -91,7 +91,14 @@ export function AdjuntosDrop({ reclamoId, iniciales = [], registroDiferido = fal
 
   async function subirUno(file: File) {
     const key = `${file.name}-${file.size}-${Date.now()}-${Math.round(Math.random() * 1e6)}`
-    setFilas(prev => [...prev, { key, nombre: file.name, tipo: file.type, bytes: file.size, estado: 'subiendo' as EstadoFila }])
+    // Avisar también al agregar (no solo al terminar): con un solo archivo
+    // subiendo, si no se avisa aquí, `hayAdjuntosSubiendo` del wizard queda en
+    // false durante toda la subida y "Continuar" quedaría habilitado.
+    setFilas(prev => {
+      const sig = [...prev, { key, nombre: file.name, tipo: file.type, bytes: file.size, estado: 'subiendo' as EstadoFila }]
+      avisar(sig)
+      return sig
+    })
 
     const marcar = (cambio: Partial<Fila>) =>
       setFilas(prev => {
@@ -108,7 +115,9 @@ export function AdjuntosDrop({ reclamoId, iniciales = [], registroDiferido = fal
       .storage.from('reclamos-adjuntos')
       .uploadToSignedUrl(firma.path, firma.token, file)
     if (canceladas.current.delete(key)) {
-      if (!eSubida) void getSupabaseBrowser().storage.from('reclamos-adjuntos').remove([firma.path])
+      // El bucket es privado y sin políticas para la clave anónima: la
+      // limpieza tiene que pasar por la server action, no por el cliente.
+      if (!eSubida) void eliminarObjetoSubidoAction(firma.path)
       return
     }
     if (eSubida) { marcar({ estado: 'error', error: eSubida.message }); return }
@@ -121,11 +130,11 @@ export function AdjuntosDrop({ reclamoId, iniciales = [], registroDiferido = fal
     const reg = await registrarAdjuntoAction(reclamoId, firma.path, file.name, file.type, file.size)
     if (canceladas.current.delete(key)) {
       if (reg.ok) void eliminarAdjuntoAction(reg.adjunto.id)
-      else void getSupabaseBrowser().storage.from('reclamos-adjuntos').remove([firma.path])
+      else void eliminarObjetoSubidoAction(firma.path)
       return
     }
     if (!reg.ok) {
-      void getSupabaseBrowser().storage.from('reclamos-adjuntos').remove([firma.path])
+      void eliminarObjetoSubidoAction(firma.path)
       marcar({ estado: 'error', error: reg.error })
       return
     }

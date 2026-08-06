@@ -233,9 +233,13 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
         </div>
       )}
 
-      {/* Paso 2 */}
-      {paso === 2 && afectado && (
-        <div className="space-y-4">
+      {/* Paso 2. Se mantiene montado (oculto con `hidden`) mientras `afectado`
+          exista, aunque el paso activo sea otro: AdjuntosDrop guarda su
+          estado de subidas en local, y desmontarlo al navegar entre pasos
+          vacía la lista visible, desconecta los adjuntos ya subidos y puede
+          dejar "Continuar" bloqueado si había una subida en vuelo. */}
+      {afectado && (
+        <div className={paso === 2 ? 'space-y-4' : 'hidden'}>
           <div className="bg-page border border-brand-10 rounded-sm p-3 text-sm">
             <p className="text-brand-100"><strong>Afectado:</strong> {afectado.nombre}</p>
             <p className="text-ink-60 text-xs">Póliza {poliza?.numero_poliza} · {poliza?.aseguradora}</p>
