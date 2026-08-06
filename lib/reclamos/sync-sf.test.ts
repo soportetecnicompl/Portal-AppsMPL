@@ -7,6 +7,7 @@ const PAYLOAD = {
   Diagnostico: 'Rinitis',
   total: 1500.5,
   dependienteid: '',
+  reclamo_id: 'b7e6a1c2-0000-4000-8000-000000000001',
 }
 
 describe('construirFormData', () => {
@@ -43,5 +44,10 @@ describe('construirFormData', () => {
       { nombre: 'Factura Clínica 2026.pdf', tipo: 'application/pdf', datos: new Blob(['x']) },
     ])
     expect((fd.get('archivo0') as File).name).toBe('Factura Clínica 2026.pdf')
+  })
+
+  it('incluye reclamo_id, la llave de dedup del flujo', () => {
+    const fd = construirFormData(PAYLOAD, [])
+    expect(fd.get('reclamo_id')).toBe('b7e6a1c2-0000-4000-8000-000000000001')
   })
 })

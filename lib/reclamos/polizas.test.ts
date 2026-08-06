@@ -1,5 +1,10 @@
-import { describe, it, expect } from 'vitest'
-import { normalizarReclamosSF } from './polizas'
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { normalizarReclamosSF, buscarPolizas } from './polizas'
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+})
 
 describe('normalizarReclamosSF', () => {
   it('devuelve vacío cuando el campo no viene', () => {
@@ -53,5 +58,31 @@ describe('normalizarReclamosSF', () => {
   it('convierte montos que llegan como texto', () => {
     const r = normalizarReclamosSF([{ numero: '1', monto: '2500.50' }])
     expect(r[0].monto).toBe(2500.5)
+  })
+})
+
+describe('buscarPolizas — autenticación del webhook', () => {
+  it('manda la cabecera secreta al servicio de pólizas', async () => {
+    vi.stubEnv('CONSULTAR_POLIZAS_URL', 'https://n8n.example/webhook/consultar-polizas')
+    vi.stubEnv('N8N_WEBHOOK_SECRET', 'secreto-de-prueba')
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => [] })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const r = await buscarPolizas('0801-1990-12345')
+    expect(r).toEqual({ ok: true, polizas: [] })
+    const [, init] = fetchMock.mock.calls[0]
+    expect(init.headers['x-mpl-webhook-secret']).toBe('secreto-de-prueba')
+    expect(init.headers['Content-Type']).toBe('application/json')
+  })
+
+  it('no llama al servicio si falta el secreto', async () => {
+    vi.stubEnv('CONSULTAR_POLIZAS_URL', 'https://n8n.example/webhook/consultar-polizas')
+    vi.stubEnv('N8N_WEBHOOK_SECRET', '')
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const r = await buscarPolizas('0801-1990-12345')
+    expect(r).toEqual({ ok: false, error: 'Configuración faltante: N8N_WEBHOOK_SECRET' })
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

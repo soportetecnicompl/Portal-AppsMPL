@@ -1,5 +1,6 @@
 import 'server-only'
 import { IDENTIDAD_REGEX } from './schemas'
+import { cabecerasWebhook } from './webhook-auth'
 
 export interface PolizaDependiente {
   nombre: string
@@ -85,6 +86,8 @@ type Resultado = { ok: true; polizas: Poliza[] } | { ok: false; error: string }
 export async function buscarPolizas(identidad: string): Promise<Resultado> {
   const url = process.env.CONSULTAR_POLIZAS_URL
   if (!url) return { ok: false, error: 'Configuración faltante: CONSULTAR_POLIZAS_URL' }
+  const auth = cabecerasWebhook()
+  if (!auth.ok) return auth
   if (!IDENTIDAD_REGEX.test(identidad)) {
     return { ok: false, error: 'La identidad debe tener el formato 0000-0000-00000' }
   }
@@ -94,7 +97,7 @@ export async function buscarPolizas(identidad: string): Promise<Resultado> {
   try {
     const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...auth.headers },
       body: JSON.stringify({ identidad }),
       signal: controller.signal,
       cache: 'no-store',
