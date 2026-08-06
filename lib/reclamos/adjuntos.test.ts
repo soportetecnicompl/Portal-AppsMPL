@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { validarArchivo, validarLote, rutaAdjunto, MAX_ARCHIVOS, MAX_BYTES } from './adjuntos'
+import { validarArchivo, validarLote, rutaAdjunto, decidirAccionAlQuitar, MAX_ARCHIVOS, MAX_BYTES } from './adjuntos'
 
 const UUID = '3f8b7c2e-1a4d-4c9e-8b2a-9f1e5d6c7a8b'
 
@@ -73,5 +73,28 @@ describe('rutaAdjunto', () => {
     const ruta = rutaAdjunto('rec-1', largo, UUID)
     expect(ruta.endsWith('.pdf')).toBe(true)
     expect(ruta.length).toBeLessThan(150)
+  })
+})
+
+describe('decidirAccionAlQuitar', () => {
+  it('cancela una subida en curso, sin importar si ya tiene path', () => {
+    expect(decidirAccionAlQuitar({ estado: 'subiendo' })).toBe('cancelar_subida')
+    expect(decidirAccionAlQuitar({ estado: 'subiendo', path: 'rec-1/x-a.pdf' })).toBe('cancelar_subida')
+  })
+
+  it('borra en BD y bucket cuando ya está registrada (modo inmediato)', () => {
+    expect(decidirAccionAlQuitar({ estado: 'listo', id: 'adj-1' })).toBe('eliminar_registrado')
+  })
+
+  it('borra solo del bucket cuando está subida pero no registrada (modo diferido)', () => {
+    expect(decidirAccionAlQuitar({ estado: 'listo', path: 'rec-1/x-a.pdf' })).toBe('eliminar_no_registrado')
+  })
+
+  it('prioriza el id sobre el path si por algún motivo tuviera ambos', () => {
+    expect(decidirAccionAlQuitar({ estado: 'listo', id: 'adj-1', path: 'rec-1/x-a.pdf' })).toBe('eliminar_registrado')
+  })
+
+  it('no hace ninguna llamada al servidor cuando la fila quedó en error', () => {
+    expect(decidirAccionAlQuitar({ estado: 'error' })).toBe('quitar_local')
   })
 })

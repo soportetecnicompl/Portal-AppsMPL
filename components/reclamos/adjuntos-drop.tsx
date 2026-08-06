@@ -6,18 +6,22 @@ import {
   firmarSubidaAction,
   registrarAdjuntoAction,
   eliminarAdjuntoAction,
+  eliminarObjetoSubidoAction,
   urlDescargaAction,
 } from '@/lib/reclamos/actions'
 import { getSupabaseBrowser } from '@/lib/supabase/client'
-import { validarArchivo, validarLote, MAX_ARCHIVOS, TIPOS_PERMITIDOS } from '@/lib/reclamos/adjuntos'
+import { validarArchivo, validarLote, decidirAccionAlQuitar, MAX_ARCHIVOS, TIPOS_PERMITIDOS } from '@/lib/reclamos/adjuntos'
+import type { AdjuntoPendiente } from '@/lib/reclamos/schemas'
 import type { ReclamoAdjunto } from '@/lib/reclamos/types'
 
 type EstadoFila = 'subiendo' | 'listo' | 'error'
 
 interface Fila {
   key: string
-  id?: string
+  id?: string // en reclamo_adjuntos, cuando ya está registrada (modo inmediato)
+  path?: string // ruta en el bucket: se usa mientras sube y, en modo diferido, también una vez lista sin registrar
   nombre: string
+  tipo: string
   bytes: number
   estado: EstadoFila
   error?: string
@@ -32,10 +36,21 @@ function pesoLegible(bytes: number) {
 interface Props {
   reclamoId: string
   iniciales?: ReclamoAdjunto[]
+  /**
+   * Modo diferido: el reclamo todavía no existe (paso 2 del wizard, con un id
+   * generado en el cliente). Los archivos sí se suben al bucket como
+   * siempre, pero NO se registran en reclamo_adjuntos (la fila padre en
+   * reclamos no existe todavía y la FK lo rechazaría). El componente reporta
+   * los metadatos de lo ya subido por onAdjuntosPendientesCambio para que el
+   * padre los mande a crearReclamoGM, que los registra a todos justo después
+   * de crear el reclamo.
+   */
+  registroDiferido?: boolean
   onCambio?: (cantidad: number) => void
+  onAdjuntosPendientesCambio?: (adjuntos: AdjuntoPendiente[]) => void
 }
 
-export function AdjuntosDrop({ reclamoId, iniciales = [], onCambio }: Props) {
+export function AdjuntosDrop({ reclamoId, iniciales = [], registroDiferido = false, onCambio, onAdjuntosPendientesCambio }: Props) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [arrastrando, setArrastrando] = useState(false)
   const [error, setError] = useState('')
@@ -44,40 +59,69 @@ export function AdjuntosDrop({ reclamoId, iniciales = [], onCambio }: Props) {
       key: a.id,
       id: a.id,
       nombre: a.nombre_original,
+      tipo: a.tipo_mime,
       bytes: a.tamano_bytes,
       estado: 'listo' as EstadoFila,
     })),
   )
+  // Filas cuya subida está en curso y que el usuario ya pidió quitar: cuando
+  // la promesa de subida resuelva, no debe registrarse ni quedar en el
+  // bucket. Es un ref (no estado) porque solo lo lee código async, nunca el
+  // render.
+  const canceladas = useRef<Set<string>>(new Set())
 
-  function avisarCambio(siguientes: Fila[]) {
-    onCambio?.(siguientes.filter(f => f.estado === 'listo').length)
+  function avisar(siguientes: Fila[]) {
+    const listas = siguientes.filter(f => f.estado === 'listo')
+    onCambio?.(listas.length)
+    if (registroDiferido) {
+      onAdjuntosPendientesCambio?.(
+        listas
+          .filter(f => f.path)
+          .map(f => ({ path: f.path as string, nombre: f.nombre, tipo_mime: f.tipo, tamano_bytes: f.bytes })),
+      )
+    }
   }
 
   async function subirUno(file: File) {
     const key = `${file.name}-${file.size}-${Date.now()}-${Math.round(Math.random() * 1e6)}`
-    setFilas(prev => {
-      const sig = [...prev, { key, nombre: file.name, bytes: file.size, estado: 'subiendo' as EstadoFila }]
-      return sig
-    })
+    setFilas(prev => [...prev, { key, nombre: file.name, tipo: file.type, bytes: file.size, estado: 'subiendo' as EstadoFila }])
 
     const marcar = (cambio: Partial<Fila>) =>
       setFilas(prev => {
         const sig = prev.map(f => (f.key === key ? { ...f, ...cambio } : f))
-        avisarCambio(sig)
+        avisar(sig)
         return sig
       })
 
     const firma = await firmarSubidaAction(reclamoId, file.name, file.type, file.size)
+    if (canceladas.current.delete(key)) return // se quitó mientras se firmaba: nada que limpiar todavía
     if (!firma.ok) { marcar({ estado: 'error', error: firma.error }); return }
 
     const { error: eSubida } = await getSupabaseBrowser()
       .storage.from('reclamos-adjuntos')
       .uploadToSignedUrl(firma.path, firma.token, file)
+    if (canceladas.current.delete(key)) {
+      if (!eSubida) void getSupabaseBrowser().storage.from('reclamos-adjuntos').remove([firma.path])
+      return
+    }
     if (eSubida) { marcar({ estado: 'error', error: eSubida.message }); return }
 
-    const reg = await registrarAdjuntoAction(reclamoId, firma.path, file.name, file.type, file.size)
-    if (!reg.ok) { marcar({ estado: 'error', error: reg.error }); return }
+    if (registroDiferido) {
+      marcar({ estado: 'listo', path: firma.path })
+      return
+    }
 
+    const reg = await registrarAdjuntoAction(reclamoId, firma.path, file.name, file.type, file.size)
+    if (canceladas.current.delete(key)) {
+      if (reg.ok) void eliminarAdjuntoAction(reg.adjunto.id)
+      else void getSupabaseBrowser().storage.from('reclamos-adjuntos').remove([firma.path])
+      return
+    }
+    if (!reg.ok) {
+      void getSupabaseBrowser().storage.from('reclamos-adjuntos').remove([firma.path])
+      marcar({ estado: 'error', error: reg.error })
+      return
+    }
     marcar({ estado: 'listo', id: reg.adjunto.id })
   }
 
@@ -97,13 +141,21 @@ export function AdjuntosDrop({ reclamoId, iniciales = [], onCambio }: Props) {
   }
 
   async function quitar(fila: Fila) {
-    if (!fila.id) {
-      setFilas(prev => { const sig = prev.filter(f => f.key !== fila.key); avisarCambio(sig); return sig })
+    const accion = decidirAccionAlQuitar(fila)
+
+    if (accion === 'cancelar_subida') {
+      canceladas.current.add(fila.key)
+      setFilas(prev => { const sig = prev.filter(f => f.key !== fila.key); avisar(sig); return sig })
       return
     }
-    const res = await eliminarAdjuntoAction(fila.id)
-    if (!res.ok) { setError(res.error); return }
-    setFilas(prev => { const sig = prev.filter(f => f.key !== fila.key); avisarCambio(sig); return sig })
+    if (accion === 'eliminar_registrado' && fila.id) {
+      const res = await eliminarAdjuntoAction(fila.id)
+      if (!res.ok) { setError(res.error); return }
+    } else if (accion === 'eliminar_no_registrado' && fila.path) {
+      const res = await eliminarObjetoSubidoAction(fila.path)
+      if (!res.ok) { setError(res.error); return }
+    }
+    setFilas(prev => { const sig = prev.filter(f => f.key !== fila.key); avisar(sig); return sig })
   }
 
   async function descargar(fila: Fila) {

@@ -81,6 +81,26 @@ export async function crearReclamoGM(
     contenido: `Reclamo ${reclamo.numero} creado (Gastos Médicos).`,
   })
   if (notaError) console.error(`[reclamos] nota de creación no registrada para ${reclamo.id}:`, notaError.message)
+
+  // Los archivos ya están en el bucket (se subieron en el paso 2, antes de que
+  // este reclamo existiera): ahora que hay una fila en reclamos, se registran
+  // todos de una vez. Tiene que pasar antes del envío a Salesforce, que lee
+  // los adjuntos con getAdjuntos. Si el insert falla, se registra el error y
+  // el reclamo se crea igual: el mismo criterio que la nota de creación.
+  if (d.adjuntos.length > 0) {
+    const { error: adjError } = await sb.from('reclamo_adjuntos').insert(
+      d.adjuntos.map(a => ({
+        reclamo_id: reclamo.id,
+        storage_path: a.path,
+        nombre_original: a.nombre,
+        tipo_mime: a.tipo_mime,
+        tamano_bytes: a.tamano_bytes,
+        subido_por_email: email,
+      })),
+    )
+    if (adjError) console.error(`[reclamos] adjuntos no registrados para ${reclamo.id}:`, adjError.message)
+  }
+
   await logAudit(email, 'crear', reclamo.id, { tipo: 'gastos_medicos', numero: reclamo.numero })
 
   // El reclamo ya está a salvo en Supabase. Si el envío falla, se marca y se
@@ -235,6 +255,21 @@ export async function registrarAdjuntoAction(
   await logAudit(email, 'adjuntar', reclamoId, { nombre, bytes })
   revalidate()
   return { ok: true, adjunto: data as ReclamoAdjunto }
+}
+
+/**
+ * Borra del bucket un archivo que ya se subió pero que todavía no tiene fila
+ * en reclamo_adjuntos: el caso del paso 2 del wizard, donde el reclamo aún no
+ * existe. Mismos permisos que firmarSubidaAction, porque es la contraparte:
+ * quien puede subir puede limpiar lo que subió antes de registrarlo.
+ */
+export async function eliminarObjetoSubidoAction(path: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { perms } = await requireReclamosPerms()
+  if (!perms.canCreate && !perms.canEdit) return { ok: false, error: 'No tienes permiso para adjuntar documentos' }
+
+  const { error } = await getSupabase().storage.from(BUCKET).remove([path])
+  if (error) return { ok: false, error: error.message }
+  return { ok: true }
 }
 
 export async function eliminarAdjuntoAction(id: string): Promise<{ ok: true } | { ok: false; error: string }> {

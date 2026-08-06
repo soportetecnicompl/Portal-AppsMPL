@@ -47,3 +47,24 @@ export function rutaAdjunto(reclamoId: string, nombre: string, uuid: string): st
     .slice(0, 60)
   return `${reclamoId}/${uuid}-${base}${ext}`
 }
+
+export type AccionQuitar = 'cancelar_subida' | 'eliminar_registrado' | 'eliminar_no_registrado' | 'quitar_local'
+
+/**
+ * Decide qué hacer al pulsar "quitar" sobre una fila de `AdjuntosDrop`, según
+ * su estado. Se aísla del componente para poder probarla sin un entorno de
+ * React:
+ * - 'subiendo': la subida sigue en curso; hay que cancelarla para que, al
+ *   resolver, no se registre en BD ni quede huérfana en el bucket.
+ * - ya registrada en `reclamo_adjuntos` (tiene `id`): borrar en BD y bucket.
+ * - subida al bucket pero sin registrar todavía (modo diferido del wizard,
+ *   tiene `path` pero no `id`): borrar solo del bucket.
+ * - cualquier otro caso (fila en error, nada persistido): solo se quita de
+ *   la vista.
+ */
+export function decidirAccionAlQuitar(fila: { estado: string; id?: string; path?: string }): AccionQuitar {
+  if (fila.estado === 'subiendo') return 'cancelar_subida'
+  if (fila.id) return 'eliminar_registrado'
+  if (fila.path) return 'eliminar_no_registrado'
+  return 'quitar_local'
+}

@@ -7,6 +7,7 @@ import { buscarPolizasAction, busquedasRecientesAction, crearReclamoGM } from '@
 import { validarFechaGasto, hoyISO } from '@/lib/reclamos/fecha-gasto'
 import type { Poliza, PolizaDependiente } from '@/lib/reclamos/polizas'
 import { AdjuntosDrop } from '@/components/reclamos/adjuntos-drop'
+import type { AdjuntoPendiente } from '@/lib/reclamos/schemas'
 import type { ReclamoBusqueda } from '@/lib/reclamos/types'
 
 const INP = 'border border-brand-10 rounded-sm px-3 py-2 text-sm text-brand-100 outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full bg-ink-0'
@@ -42,6 +43,7 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
   // reclamo; la server action lo usa como id del insert.
   const [reclamoId] = useState(() => crypto.randomUUID())
   const [totalAdjuntos, setTotalAdjuntos] = useState(0)
+  const [adjuntosPendientes, setAdjuntosPendientes] = useState<AdjuntoPendiente[]>([])
 
   function buscar(identidadABuscar = identidad) {
     setError('')
@@ -94,6 +96,7 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
     startTransition(async () => {
       const res = await crearReclamoGM({
         id: reclamoId,
+        adjuntos: adjuntosPendientes,
         afectado_nombre: afectado.nombre,
         fecha_gasto: fechaGasto,
         poliza_numero: poliza.numero_poliza ?? '',
@@ -255,7 +258,12 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
           </div>
           <div>
             <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Documentos (opcional)</label>
-            <AdjuntosDrop reclamoId={reclamoId} onCambio={setTotalAdjuntos} />
+            <AdjuntosDrop
+              reclamoId={reclamoId}
+              registroDiferido
+              onCambio={setTotalAdjuntos}
+              onAdjuntosPendientesCambio={setAdjuntosPendientes}
+            />
           </div>
           <div className="flex justify-between">
             <button onClick={() => setPaso(1)} className="text-sm text-ink-60 hover:text-brand-100 px-4 py-2 transition-colors">← Atrás</button>

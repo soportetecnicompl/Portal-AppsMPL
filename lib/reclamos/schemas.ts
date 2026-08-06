@@ -1,7 +1,20 @@
 import { z } from 'zod'
 import { FECHA_ISO } from './fecha-gasto'
+import { MAX_ARCHIVOS } from './adjuntos'
 
 export const IDENTIDAD_REGEX = /^\d{4}-\d{4}-\d{5}$/
+
+// Metadato de un archivo que ya se subió al bucket pero que todavía no tiene
+// fila en reclamo_adjuntos: el wizard lo acumula mientras el reclamo aún no
+// existe (paso 2) y crearReclamoGM los registra a todos justo después de
+// insertar la fila de reclamos, antes de sincronizar con Salesforce.
+export const adjuntoPendienteSchema = z.object({
+  path:         z.string().trim().min(1, 'Falta la ruta del archivo'),
+  nombre:       z.string().trim().min(1, 'Falta el nombre del archivo'),
+  tipo_mime:    z.string().trim().min(1, 'Falta el tipo del archivo'),
+  tamano_bytes: z.number().positive('El tamaño del archivo debe ser mayor a 0'),
+})
+export type AdjuntoPendiente = z.infer<typeof adjuntoPendienteSchema>
 
 // Datos específicos de Gastos Médicos guardados en reclamos.datos_tipo.
 // diagnostico/total los captura el usuario; detalle_id/dependiente_id/certificado
@@ -25,5 +38,6 @@ export const crearReclamoGMSchema = z.object({
   asegurado_nombre:    z.string().trim().default(''),
   asegurado_identidad: z.string().trim().default(''),
   datos_tipo:          gastosMedicosSchema,
+  adjuntos:            z.array(adjuntoPendienteSchema).max(MAX_ARCHIVOS, `Máximo ${MAX_ARCHIVOS} archivos por reclamo.`).default([]),
 })
 export type CrearReclamoGMInput = z.infer<typeof crearReclamoGMSchema>
