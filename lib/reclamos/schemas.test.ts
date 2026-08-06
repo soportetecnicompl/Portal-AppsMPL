@@ -47,6 +47,7 @@ describe('gastosMedicosSchema', () => {
 describe('crearReclamoGMSchema', () => {
   it('acepta un payload completo', () => {
     const r = crearReclamoGMSchema.safeParse({
+      id: '3f8b7c2e-1a4d-4c9e-8b2a-9f1e5d6c7a8b',
       afectado_nombre: 'Juan Pérez',
       fecha_gasto: '2026-07-29',
       poliza_numero: 'POL-1',
@@ -59,6 +60,7 @@ describe('crearReclamoGMSchema', () => {
   })
   it('rechaza afectado vacío', () => {
     const r = crearReclamoGMSchema.safeParse({
+      id: '3f8b7c2e-1a4d-4c9e-8b2a-9f1e5d6c7a8b',
       afectado_nombre: '', fecha_gasto: '2026-07-29', poliza_numero: '', aseguradora: '', asegurado_nombre: '', asegurado_identidad: '',
       datos_tipo: { diagnostico: 'X', total: 100, detalle_id: 'a0X' },
     })
@@ -66,6 +68,7 @@ describe('crearReclamoGMSchema', () => {
   })
   it('rechaza la fecha del gasto ausente o mal formada', () => {
     const base = {
+      id: '3f8b7c2e-1a4d-4c9e-8b2a-9f1e5d6c7a8b',
       afectado_nombre: 'Juan Pérez', poliza_numero: '', aseguradora: '', asegurado_nombre: '', asegurado_identidad: '',
       datos_tipo: { diagnostico: 'X', total: 100, detalle_id: 'a0X' },
     }

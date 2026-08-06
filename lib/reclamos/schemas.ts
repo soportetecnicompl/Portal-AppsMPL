@@ -17,6 +17,7 @@ export type GastosMedicosData = z.infer<typeof gastosMedicosSchema>
 
 // Payload que recibe la server action crearReclamoGM.
 export const crearReclamoGMSchema = z.object({
+  id:                  z.string().uuid('El identificador del reclamo no es válido'),
   afectado_nombre:     z.string().trim().min(1, 'El afectado (paciente) es requerido'),
   fecha_gasto:         z.string().regex(FECHA_ISO, 'La fecha del gasto es requerida (AAAA-MM-DD)'),
   poliza_numero:       z.string().trim().default(''),

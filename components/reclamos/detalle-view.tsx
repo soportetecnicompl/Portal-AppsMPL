@@ -5,7 +5,8 @@ import { useRouter } from 'next/navigation'
 import { XCircle } from 'lucide-react'
 import { ESTADO_META, transicionesValidas } from '@/lib/reclamos/estados'
 import { cambiarEstado, agregarNota } from '@/lib/reclamos/actions'
-import type { Reclamo, ReclamoTipo, ReclamoNota, EstadoReclamo } from '@/lib/reclamos/types'
+import { AdjuntosDrop } from '@/components/reclamos/adjuntos-drop'
+import type { Reclamo, ReclamoTipo, ReclamoNota, ReclamoAdjunto, EstadoReclamo } from '@/lib/reclamos/types'
 
 const NOTA_META: Record<ReclamoNota['tipo'], { icon: string; label: string }> = {
   nota:          { icon: '💬', label: 'Nota' },
@@ -21,11 +22,12 @@ interface Props {
   reclamo: Reclamo
   tipo: ReclamoTipo | null
   notas: ReclamoNota[]
+  adjuntos: ReclamoAdjunto[]
   canEdit: boolean
   esAdmin: boolean
 }
 
-export function DetalleView({ reclamo, tipo, notas, canEdit, esAdmin }: Props) {
+export function DetalleView({ reclamo, tipo, notas, adjuntos, canEdit, esAdmin }: Props) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [error, setError] = useState('')
@@ -102,6 +104,12 @@ export function DetalleView({ reclamo, tipo, notas, canEdit, esAdmin }: Props) {
         <Campo label="Monto facturado">{typeof datos.total === 'number' ? `L. ${datos.total.toLocaleString('es-HN', { minimumFractionDigits: 2 })}` : '—'}</Campo>
         <Campo label="Fecha del gasto">{reclamo.fecha_gasto ?? 'No registrada'}</Campo>
       </div>
+
+      {/* Documentos */}
+      <section className="mb-6">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-ink-60 mb-2">Documentos</h2>
+        <AdjuntosDrop reclamoId={reclamo.id} iniciales={adjuntos} />
+      </section>
 
       {/* Bitácora */}
       <h2 className="text-sm font-bold text-brand-100 mb-3">Bitácora</h2>

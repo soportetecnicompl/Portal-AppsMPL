@@ -55,6 +55,7 @@ export async function crearReclamoGM(
   const { data: reclamo, error } = await sb
     .from('reclamos')
     .insert({
+      id: d.id,
       tipo_id: 'gastos_medicos',
       estado: 'nuevo',
       poliza_numero: d.poliza_numero,

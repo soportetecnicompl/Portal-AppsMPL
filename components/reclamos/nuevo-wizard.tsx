@@ -6,6 +6,7 @@ import { XCircle, History } from 'lucide-react'
 import { buscarPolizasAction, busquedasRecientesAction, crearReclamoGM } from '@/lib/reclamos/actions'
 import { validarFechaGasto, hoyISO } from '@/lib/reclamos/fecha-gasto'
 import type { Poliza, PolizaDependiente } from '@/lib/reclamos/polizas'
+import { AdjuntosDrop } from '@/components/reclamos/adjuntos-drop'
 import type { ReclamoBusqueda } from '@/lib/reclamos/types'
 
 const INP = 'border border-brand-10 rounded-sm px-3 py-2 text-sm text-brand-100 outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full bg-ink-0'
@@ -37,6 +38,10 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
   const [total, setTotal] = useState('')
   const [fechaGasto, setFechaGasto] = useState('')
   const [avisoFecha, setAvisoFecha] = useState('')
+  // El id se genera aquí para poder subir los archivos antes de crear el
+  // reclamo; la server action lo usa como id del insert.
+  const [reclamoId] = useState(() => crypto.randomUUID())
+  const [totalAdjuntos, setTotalAdjuntos] = useState(0)
 
   function buscar(identidadABuscar = identidad) {
     setError('')
@@ -88,6 +93,7 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
     setError('')
     startTransition(async () => {
       const res = await crearReclamoGM({
+        id: reclamoId,
         afectado_nombre: afectado.nombre,
         fecha_gasto: fechaGasto,
         poliza_numero: poliza.numero_poliza ?? '',
@@ -247,6 +253,10 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
             />
             <p className="text-[11px] text-ink-40 mt-1">Cuándo ocurrió el gasto. La fecha del reclamo es la de hoy y se asigna automáticamente.</p>
           </div>
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Documentos (opcional)</label>
+            <AdjuntosDrop reclamoId={reclamoId} onCambio={setTotalAdjuntos} />
+          </div>
           <div className="flex justify-between">
             <button onClick={() => setPaso(1)} className="text-sm text-ink-60 hover:text-brand-100 px-4 py-2 transition-colors">← Atrás</button>
             <button onClick={irAResumen} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-5 py-2 rounded-sm transition-colors">Continuar</button>
@@ -265,6 +275,7 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
             <p className="text-brand-100"><strong>Diagnóstico:</strong> {diagnostico}</p>
             <p className="text-brand-100"><strong>Monto:</strong> L. {Number(total).toLocaleString('es-HN', { minimumFractionDigits: 2 })}</p>
             <p className="text-brand-100"><strong>Fecha del gasto:</strong> {fechaGasto}</p>
+            <p className="text-brand-100"><strong>Documentos:</strong> {totalAdjuntos > 0 ? `${totalAdjuntos} archivo(s)` : 'ninguno'}</p>
           </div>
           {avisoFecha && (
             <p className="text-xs text-warning-200 bg-warning-10 border border-warning-150/20 rounded-sm px-3 py-2">
