@@ -1,0 +1,52 @@
+import 'server-only'
+import { auth } from '@/auth'
+import { getPortalUserByEmail, getPortalRoleByKey } from '@/lib/portal-admin/queries'
+import { buildPerms, type Perms, type ITManagerRole } from './permissions'
+
+const PORTAL_ID = 'it-manager'
+
+/**
+ * Autorización server-side para el portal IT Manager. Resuelve la sesión de
+ * NextAuth, comprueba acceso al portal y deriva los permisos desde la BD (con
+ * fallback a los permisos por defecto del rol). Lanza si no hay sesión o acceso.
+ *
+ * Debe invocarse al inicio de CADA Server Action que muta datos de it-manager.
+ * Los permisos del cliente (PermissionProvider) son solo cosméticos.
+ */
+export async function requireITManagerPerms(): Promise<{ email: string; perms: Perms; esAdmin: boolean }> {
+  const session = await auth()
+  const email = session?.user?.email
+  if (!email) throw new Error('No autenticado')
+
+  const portalUser = await getPortalUserByEmail(email)
+  const isSuperAdmin = portalUser?.is_super_admin ?? false
+  const access = portalUser?.access?.find(a => a.portal_id === PORTAL_ID)
+  if (!isSuperAdmin && !access) throw new Error('Sin acceso al portal de IT Manager')
+
+  const roleKey = (isSuperAdmin ? 'admin' : (access?.role ?? 'viewer')) as ITManagerRole
+  const dbRole = await getPortalRoleByKey(PORTAL_ID, roleKey)
+  const perms: Perms = dbRole
+    ? {
+        role: roleKey,
+        canCreate: dbRole.can_create,
+        canEdit: dbRole.can_edit,
+        canDelete: dbRole.can_delete,
+        canTicket: dbRole.can_ticket,
+      }
+    : buildPerms(roleKey)
+
+  const esAdmin = isSuperAdmin || roleKey === 'admin'
+  return { email, perms, esAdmin }
+}
+
+/**
+ * Chequeo booleano de acceso al portal, para los route handlers de solo lectura
+ * (`/api/it-manager/*`). No distingue rol: cualquier miembro del portal puede leer.
+ */
+export async function ensureITManagerAccess(): Promise<boolean> {
+  const session = await auth()
+  const email = session?.user?.email
+  if (!email) return false
+  const portalUser = await getPortalUserByEmail(email)
+  return !!(portalUser?.is_super_admin || portalUser?.access?.some(a => a.portal_id === PORTAL_ID))
+}

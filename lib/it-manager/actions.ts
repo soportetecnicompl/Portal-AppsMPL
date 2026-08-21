@@ -1,10 +1,15 @@
 'use server'
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
+import { requireITManagerPerms } from './guard'
+import { notifyITManagerChange } from './realtime'
 import type { Employee, Asset, License, ActivityType } from './types'
 
 const PATH = '/portales/it-manager'
-const revalidate = () => revalidatePath(PATH, 'layout')
+const revalidate = async () => {
+  revalidatePath(PATH, 'layout')
+  await notifyITManagerChange()
+}
 
 // ─── Activity Log ───────────────────────────────────────────
 async function logActivity(
@@ -26,56 +31,70 @@ async function logActivity(
 
 // ─── Employees ──────────────────────────────────────────────
 export async function createEmployee(data: Omit<Employee, 'id' | 'created_at' | 'updated_at'>) {
+  const { perms } = await requireITManagerPerms()
+  if (!perms.canCreate) return { error: 'No autorizado' }
   const sb = getSupabase()
   const { data: emp, error } = await sb.from('employees').insert(data).select().single()
   if (error) return { error: error.message }
   await logActivity('onboarding', `Nuevo usuario: ${data.first_name} ${data.last_name}`, emp.id)
-  revalidate()
+  await revalidate()
   return { data: emp }
 }
 
 export async function updateEmployee(id: string, data: Partial<Employee>) {
+  const { perms } = await requireITManagerPerms()
+  if (!perms.canEdit) return { error: 'No autorizado' }
   const sb = getSupabase()
   const { error } = await sb.from('employees').update(data).eq('id', id)
   if (error) return { error: error.message }
-  revalidate()
+  await revalidate()
   return { success: true }
 }
 
 export async function deleteEmployee(id: string) {
+  const { perms } = await requireITManagerPerms()
+  if (!perms.canDelete) return { error: 'No autorizado' }
   const sb = getSupabase()
   const { error } = await sb.from('employees').delete().eq('id', id)
   if (error) return { error: error.message }
-  revalidate()
+  await revalidate()
   return { success: true }
 }
 
 // ─── Assets ─────────────────────────────────────────────────
 export async function createAsset(data: Omit<Asset, 'id' | 'created_at' | 'updated_at' | 'employee'>) {
+  const { perms } = await requireITManagerPerms()
+  if (!perms.canCreate) return { error: 'No autorizado' }
   const sb = getSupabase()
   const { error } = await sb.from('assets').insert(data)
   if (error) return { error: error.message }
-  revalidate()
+  await revalidate()
   return { success: true }
 }
 
 export async function updateAsset(id: string, data: Partial<Omit<Asset, 'employee'>>) {
+  const { perms } = await requireITManagerPerms()
+  if (!perms.canEdit) return { error: 'No autorizado' }
   const sb = getSupabase()
   const { error } = await sb.from('assets').update(data).eq('id', id)
   if (error) return { error: error.message }
-  revalidate()
+  await revalidate()
   return { success: true }
 }
 
 export async function deleteAsset(id: string) {
+  const { perms } = await requireITManagerPerms()
+  if (!perms.canDelete) return { error: 'No autorizado' }
   const sb = getSupabase()
   const { error } = await sb.from('assets').delete().eq('id', id)
   if (error) return { error: error.message }
-  revalidate()
+  await revalidate()
   return { success: true }
 }
 
 export async function assignAsset(assetId: string, employeeId: string | null) {
+  const { perms } = await requireITManagerPerms()
+  if (!perms.canEdit) return { error: 'No autorizado' }
   const sb = getSupabase()
   const { data: asset } = await sb.from('assets').select('brand,model,assigned_to_id').eq('id', assetId).single()
 
@@ -96,37 +115,45 @@ export async function assignAsset(assetId: string, employeeId: string | null) {
     const desc = prev ? `${label} devuelto por ${prev.first_name} ${prev.last_name}` : `${label} liberado al inventario`
     await logActivity('asset_return', desc, asset.assigned_to_id, assetId)
   }
-  revalidate()
+  await revalidate()
   return { success: true }
 }
 
 // ─── Licenses ───────────────────────────────────────────────
 export async function createLicense(data: Omit<License, 'id' | 'created_at' | 'updated_at' | 'assigned_count'>) {
+  const { perms } = await requireITManagerPerms()
+  if (!perms.canCreate) return { error: 'No autorizado' }
   const sb = getSupabase()
   const { error } = await sb.from('licenses').insert(data)
   if (error) return { error: error.message }
-  revalidate()
+  await revalidate()
   return { success: true }
 }
 
 export async function updateLicense(id: string, data: Partial<License>) {
+  const { perms } = await requireITManagerPerms()
+  if (!perms.canEdit) return { error: 'No autorizado' }
   const sb = getSupabase()
   const { error } = await sb.from('licenses').update(data).eq('id', id)
   if (error) return { error: error.message }
-  revalidate()
+  await revalidate()
   return { success: true }
 }
 
 export async function deleteLicense(id: string) {
+  const { perms } = await requireITManagerPerms()
+  if (!perms.canDelete) return { error: 'No autorizado' }
   const sb = getSupabase()
   const { error } = await sb.from('licenses').delete().eq('id', id)
   if (error) return { error: error.message }
-  revalidate()
+  await revalidate()
   return { success: true }
 }
 
 // ─── License Assignments ────────────────────────────────────
 export async function assignLicense(licenseId: string, employeeId: string) {
+  const { perms } = await requireITManagerPerms()
+  if (!perms.canEdit) return { error: 'No autorizado' }
   const sb = getSupabase()
   const { error } = await sb.from('license_assignments').insert({
     license_id: licenseId,
@@ -141,11 +168,13 @@ export async function assignLicense(licenseId: string, employeeId: string) {
   ])
   if (emp && lic) await logActivity('license_assign', `Licencia ${lic.name} asignada a ${emp.first_name} ${emp.last_name}`, employeeId, undefined, licenseId)
 
-  revalidate()
+  await revalidate()
   return { success: true }
 }
 
 export async function revokeLicense(licenseId: string, employeeId: string) {
+  const { perms } = await requireITManagerPerms()
+  if (!perms.canEdit) return { error: 'No autorizado' }
   const sb = getSupabase()
 
   const [{ data: emp }, { data: lic }] = await Promise.all([
@@ -162,12 +191,14 @@ export async function revokeLicense(licenseId: string, employeeId: string) {
 
   if (emp && lic) await logActivity('license_revoke', `Licencia ${lic.name} revocada de ${emp.first_name} ${emp.last_name}`, employeeId, undefined, licenseId)
 
-  revalidate()
+  await revalidate()
   return { success: true }
 }
 
 // ─── Onboarding ─────────────────────────────────────────────
 export async function confirmOnboarding(employeeId: string, assetIds: string[], licenseIds: string[]) {
+  const { perms } = await requireITManagerPerms()
+  if (!perms.canEdit) return { error: 'No autorizado' }
   const sb = getSupabase()
   const { data: emp } = await sb.from('employees').select('first_name,last_name').eq('id', employeeId).single()
   if (!emp) return { error: 'Empleado no encontrado' }
@@ -201,12 +232,14 @@ export async function confirmOnboarding(employeeId: string, assetIds: string[], 
   }
 
   await logActivity('onboarding', `Onboarding: ${emp.first_name} ${emp.last_name} — ${assetIds.length} equipo(s), ${licenseIds.length} licencia(s)`, employeeId)
-  revalidate()
+  await revalidate()
   return { success: true }
 }
 
 // ─── Offboarding ────────────────────────────────────────────
 export async function confirmOffboarding(employeeId: string, assetIds: string[], licenseIds: string[]) {
+  const { perms } = await requireITManagerPerms()
+  if (!perms.canEdit) return { error: 'No autorizado' }
   const sb = getSupabase()
   const { data: emp } = await sb.from('employees').select('first_name,last_name').eq('id', employeeId).single()
   if (!emp) return { error: 'Empleado no encontrado' }
@@ -229,6 +262,6 @@ export async function confirmOffboarding(employeeId: string, assetIds: string[],
 
   await sb.from('employees').update({ status: 'inactive', end_date: new Date().toISOString().slice(0, 10) }).eq('id', employeeId)
   await logActivity('offboarding', `Offboarding: ${emp.first_name} ${emp.last_name} — ${assetIds.length} equipo(s) recuperado(s), ${licenseIds.length} licencia(s) revocada(s)`, employeeId)
-  revalidate()
+  await revalidate()
   return { success: true }
 }
