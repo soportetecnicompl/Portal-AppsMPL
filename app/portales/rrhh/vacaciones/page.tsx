@@ -23,12 +23,20 @@ export default async function VacacionesPage() {
   return (
     <div className="p-6 space-y-5">
       <Migaja />
-      <header>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
         <h1 className="text-title text-brand-100">Vacaciones y permisos</h1>
         <p className="text-sm text-ink-60 mt-1">
           {solicitudes.filter(s => s.estado === 'pendiente').length} pendientes de{' '}
           {solicitudes.length} en total · {describirAlcance(alcance).toLowerCase()}
         </p>
+        </div>
+        {perms.canEdit && (
+          <a href="/portales/rrhh/vacaciones/carga"
+             className="text-sm font-medium text-brand-100 hover:text-brand-hover underline decoration-brand-30">
+            Carga inicial de saldos
+          </a>
+        )}
       </header>
       <SolicitudesView
         solicitudes={solicitudes}

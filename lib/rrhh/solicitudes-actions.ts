@@ -302,3 +302,76 @@ export async function registrarAusenciaDirecta(datos: {
   revalidar()
   return { ok: true, dias: rango.dias }
 }
+
+// ── Carga inicial de saldos ─────────────────────────────────────────────────────
+
+/**
+ * Escribe los períodos de vacaciones de un colaborador con el ajuste de la carga inicial.
+ *
+ * ── Qué queda escrito, y por qué así ──
+ * Los períodos se escriben CALCULADOS —`dias_derecho` según el artículo 346— y el ajuste que hace
+ * falta para que el sistema coincida con el Excel va en `dias_iniciales` del período más reciente.
+ *
+ * Así, siempre se puede responder la pregunta que importa: "¿este número lo calculó el sistema o
+ * vino del Excel?". Si el ajuste estuviera mezclado en `dias_derecho`, un error de importación
+ * quedaría indistinguible de un error de cálculo — que es exactamente lo que la conciliación
+ * existe para evitar.
+ *
+ * ── El ajuste puede ser NEGATIVO, y está bien ──
+ * El caso más común es que el Excel diga MENOS días que el artículo: casi siempre porque se
+ * tomaron días antes de que existiera el sistema y no hay ausencias que los registren. Un ajuste
+ * negativo es la forma honesta de decir "esta es la historia que el sistema no vio", en vez de
+ * inventar ausencias con fechas que nadie recuerda.
+ *
+ * Es idempotente: se puede volver a correr para corregir una carga mal hecha.
+ */
+export async function cargarSaldoInicial(
+  employeeId: string,
+  ajuste: number,
+): Promise<Resultado<{ periodos: number }>> {
+  const { perms, alcance } = await requireRrhhPerms()
+  if (!perms.canEdit) return { ok: false, error: 'No tenés permiso para cargar saldos' }
+  if (!alcanzaA(alcance, employeeId)) {
+    return { ok: false, error: 'Ese colaborador está fuera de tu alcance' }
+  }
+
+  const sb = getSupabase()
+  const hoy = new Date().toISOString().slice(0, 10)
+
+  const { data: emp, error: errorEmp } = await sb
+    .from('employees').select('start_date').eq('id', employeeId).maybeSingle()
+  if (errorEmp) return { ok: false, error: errorEmp.message }
+
+  const inicio = (emp as { start_date: string | null } | null)?.start_date ?? null
+  if (!inicio) {
+    return {
+      ok: false,
+      error: 'Ese colaborador no tiene fecha de ingreso. Cargala primero: sin ella no se puede ' +
+        'calcular a qué períodos tiene derecho, y cargar un saldo sobre eso sería apoyarlo en una ' +
+        'suposición.',
+    }
+  }
+
+  const periodos = periodosDe(inicio, hoy)
+  if (periodos.length === 0) {
+    return { ok: false, error: 'Ese colaborador todavía no cumple un año: no tiene períodos que cargar.' }
+  }
+
+  const { error } = await sb.from('rrhh_periodos_vacaciones').upsert(
+    periodos.map((p, i) => ({
+      employee_id: employeeId,
+      numero: p.numero,
+      desde: p.desde,
+      hasta: p.hasta,
+      dias_derecho: p.dias_derecho,
+      // El ajuste va entero en el ÚLTIMO período: es el más reciente y el que sigue vivo, así que
+      // es donde el saldo lo va a poder usar. Repartirlo entre todos escondería su origen.
+      dias_iniciales: i === periodos.length - 1 ? ajuste : 0,
+    })),
+    { onConflict: 'employee_id,numero' },
+  )
+  if (error) return { ok: false, error: `No se pudieron cargar los períodos: ${error.message}` }
+
+  revalidar()
+  return { ok: true, periodos: periodos.length }
+}

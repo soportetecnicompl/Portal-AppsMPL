@@ -29,14 +29,18 @@ describe('las acciones de solicitudes', () => {
       .join('\n')
   }
 
-  it('encuentra las tres acciones', () => {
-    for (const n of ['crearSolicitud', 'resolverSolicitud', 'registrarAusenciaDirecta']) {
+  /**
+   * La lista explícita obliga a que agregar una acción sea un acto consciente: cuando este test
+   * falla por una acción nueva, la pregunta a responder es si llama al guard antes de escribir.
+   */
+  it('encuentra las cuatro acciones', () => {
+    for (const n of ['crearSolicitud', 'resolverSolicitud', 'registrarAusenciaDirecta', 'cargarSaldoInicial']) {
       expect(fuente).toContain(`export async function ${n}`)
     }
   })
 
   it('toda acción llama al guard antes de escribir', () => {
-    for (const n of ['crearSolicitud', 'resolverSolicitud', 'registrarAusenciaDirecta']) {
+    for (const n of ['crearSolicitud', 'resolverSolicitud', 'registrarAusenciaDirecta', 'cargarSaldoInicial']) {
       const c = codigo(bloque(n))
       const guard = c.indexOf('await requireRrhhPerms()')
       expect(guard, `${n} no llama al guard`).toBeGreaterThan(-1)
