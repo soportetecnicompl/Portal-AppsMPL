@@ -212,16 +212,16 @@ Las cinco mutaciones que probé a mano rompen tests distintos, y la más importa
 
 ---
 
-### Task 4: Consultas y alcance
+### Task 4: Consultas y alcance ✅
 
 **Files:**
 - Create: `lib/rrhh/procesos-server.ts`
 
-- [ ] **Step 1: `getProcesos(alcance, filtros)` y `getProceso(alcance, id)`**
+- [x] **Step 1: `getProcesos(alcance, filtros)` y `getProceso(alcance, id)`**
 
 Con `aplicarAlcance(q, alcance, 'employee_id')` y columnas enumeradas, como todo `lib/rrhh/`. Una jefatura ve los procesos de su equipo; un colaborador, el suyo.
 
-- [ ] **Step 2: `getRealidad(employeeId)` — la consulta que sostiene el bloqueo**
+- [x] **Step 2: `getRealidad(employeeId)` — la consulta que sostiene el bloqueo**
 
 Lee `assets` (asignados a la persona, con `purchase_price`) y `license_assignments` con su licencia (con el costo anual). Es la única lectura de tablas de IT Manager que hace RRHH, y va acá y no en `lib/it-manager/` porque el consumidor es el motor de procesos.
 
@@ -237,18 +237,18 @@ Como IT Manager no limpia `assigned_to_id` al retirar un activo, un equipo retir
 
 **Sin `select('*')`,** aunque sea sobre tablas de IT: la regla es del directorio, y enumerar columnas es lo que impide que una columna sensible futura de `assets` viaje sin querer.
 
-- [ ] **Step 3: `getProcesosAbiertos()` para IT**
+- [x] **Step 3: `getProcesosAbiertos()` para IT**
 
 Sin alcance de RRHH: la usa el portal de IT, que tiene sus propios permisos. Devuelve lo mínimo —persona, tipo, fecha objetivo, avance del carril de IT— porque IT no necesita ver el carril de RRHH y no tiene por qué recibirlo.
 
 ---
 
-### Task 5: Las acciones
+### Task 5: Las acciones ✅
 
 **Files:**
 - Create: `lib/rrhh/procesos-actions.ts`, `lib/rrhh/procesos-actions.test.ts`
 
-- [ ] **Step 1: `iniciarProceso(employeeId, tipo, fechaObjetivo)`**
+- [x] **Step 1: `iniciarProceso(employeeId, tipo, fechaObjetivo)`**
 
 Guard primero, `canCreate` y alcance. Copia las tareas activas de la plantilla. Si ya hay uno abierto **no crea el segundo**: devuelve el que existe, con un mensaje que lo diga. El índice único es la red; esto es la puerta, para que el caso normal no llegue como un error de base de datos.
 
@@ -258,25 +258,46 @@ Guard primero, `canCreate` y alcance. Copia las tareas activas de la plantilla. 
 
 El orden es persona → proceso → tickets, y se elige por cómo falla: si se corta después de crear la persona, queda alguien en el padrón sin proceso, que se ve y se arregla con un clic. Al revés no hay a quién colgarle el proceso.
 
-- [ ] **Step 2: `materializarTickets(procesoId)`**
+- [x] **Step 2: `materializarTickets(procesoId)`**
 
 Exige `canTicket` —el permiso que la matriz ya reserva para esto desde el Incremento 0— y crea un `ticket` por cada tarea de clase `ticket` del carril de IT que no tenga uno. `type` según la plantilla (`acceso` o `equipo`), `employee_id` puesto, y **el título y la descripción llevan la fecha objetivo**: es como IT se entera del ingreso real sin que nadie le escriba por WhatsApp.
 
 **Idempotente por construcción:** solo crea tickets para tareas con `ticket_id` nulo, y escribe el `ticket_id` inmediatamente después de cada creación. Un reintento a media máquina no duplica trabajo en la cola de IT. Es la misma disciplina del `upsert` de ausencias, con otra herramienta: acá no hay unique que la garantice, así que la garantiza el orden.
 
-- [ ] **Step 3: `completarTarea(tareaId, notas)`**
+- [x] **Step 3: `completarTarea(tareaId, notas)`**
 
 Solo tareas de clase `declarativa`. Una `derivada` se rechaza con el motivo — "esta tarea se comprueba contra el inventario, no se marca" — y una de clase `ticket` también: se cierra cerrando el ticket. Guarda quién y cuándo.
 
-- [ ] **Step 4: `cerrarProceso(procesoId)` — la compuerta**
+- [x] **Step 4: `cerrarProceso(procesoId)` — la compuerta**
 
 Recalcula bloqueos **desde la base** en el momento de cerrar, nunca desde lo que la pantalla traía. Entre que se pintó la pantalla y el clic pudo pasar cualquier cosa; es el mismo motivo por el que la aprobación de vacaciones revalida el saldo en vez de confiar en el número con el que se pidió.
 
 Si hay bloqueos, no cierra y devuelve la lista con montos. **Ningún permiso lo salta.**
 
-- [ ] **Step 5: Cierre del hallazgo §4-ter de `PENDIENTES.md`**
+- [x] **Step 5: Cierre del hallazgo §4-ter de `PENDIENTES.md`**
 
 Al completar un offboarding, `estado_laboral` pasa a `'inactivo'` junto con `status`. Hoy la baja de IT deja el estado fino de RRHH en `'activo'` — dos columnas diciendo cosas distintas de la misma persona. Verificado contra la base en el cierre del Incremento 2, y este es el incremento al que le toca.
+
+
+**Cómo quedaron (Tasks 4 y 5)**
+
+- `lib/rrhh/procesos-server.ts` trae los datos y llama al motor; el cálculo sigue viviendo en el módulo puro. El semáforo de la lista y el del detalle salen de la **misma** función: calcularlos distinto en dos pantallas es como empiezan a discrepar.
+- **`getRealidad` lanza si el inventario no se pudo leer.** No es paranoia: "sin equipos asignados" es exactamente lo que desbloquea una baja, así que un error de red se leería como "ya devolvió todo". Mismo criterio que el padrón, que lanza en vez de devolver lista vacía.
+- **El estado del ticket llega por join** (`ticket:tickets(status,number)`), no guardado. Es lo que hace que reabrir un ticket reabra la tarea sola.
+- **La vista para IT solo manda el carril de IT.** Que el contrato esté firmado o el alta del IHSS haya salido no es asunto de IT: lo que no se necesita, no se manda. Misma disciplina que el cortafuegos de compensación.
+- `iniciarProceso` **asegura la checklist también cuando el proceso ya existía**. Si la copia se cortó a medio camino la primera vez, el segundo intento la completa en vez de dejar un proceso con media checklist para siempre.
+- `materializarTickets` es idempotente **por el orden**, no por un unique: `tickets` no tiene ninguna restricción que impida crear dos iguales, así que se crea el ticket y se escribe `ticket_id` inmediatamente después, tarea por tarea. Un reintento a media máquina retoma en la primera sin ticket.
+- `completarTarea` acepta **solo declarativas**, y rechaza las otras dos con el motivo — no con un "no se puede". La base además lo impide para las derivadas: esto es la puerta y el CHECK es la red.
+- `cerrarProceso` **recalcula desde la base** y da de baja a la persona **antes** de cerrar el proceso. Y escribe `estado_laboral: 'inactivo'` junto con `status`, que cierra el hallazgo §4-ter del Incremento 2, con `end_date` = la fecha **real** de salida y no la de hoy que escribe `confirmOffboarding`.
+- Se agregó `desmarcarTarea`: una casilla que no se puede desmarcar es una trampa.
+
+**Un ajuste a la migración que salió de escribir la materialización.** La copia de la plantilla no traía `ticket_type`, así que al materializar no había forma de saber si el ticket era de acceso o de equipo — y consultarlo en la plantilla en ese momento habría roto el "se copia, no se referencia": un cambio de plantilla en 2027 haría que un proceso de 2026 materializara con el tipo nuevo.
+
+Se agregó la columna a la copia, con un `alter table ... if not exists` para quien ya hubiera corrido la migración. Y el CHECK se saca de la definición en línea y se pone con nombre propio en un bloque `do`, para que **el esquema quede idéntico se haya llegado por instalación limpia o por el ALTER** — dos CHECK equivalentes con nombres distintos según el camino es la diferencia que confunde al comparar entornos. Los dos caminos verificados contra un Postgres real: misma lista de seis restricciones.
+
+**El flujo completo, probado contra la base.** Una baja con dos equipos y una licencia asignados: el bloqueo reporta **L 36,500 en equipo y L 8,400 al año en licencias**. Se retira el equipo extraviado del inventario y deja de bloquear —quedando la fila apuntando a la persona, que es data desordenada y no un pendiente—, se devuelve el resto, y el cierre deja las tres columnas de la persona coherentes con la fecha real de salida. Después se puede abrir un proceso nuevo: la recontratación funciona.
+
+Las siete mutaciones que probé a mano rompen siete tests distintos, entre ellas las dos que más importan: que cerrar confíe en lo que trajo la pantalla, y que se invierta el orden de las dos escrituras.
 
 ---
 

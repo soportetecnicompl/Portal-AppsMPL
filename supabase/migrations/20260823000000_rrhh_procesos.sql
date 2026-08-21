@@ -189,6 +189,14 @@ create table if not exists rrhh_proceso_tareas (
   orden          integer not null default 100,
   obligatoria    boolean not null default true,
   bloquea_cierre boolean not null default false,
+  -- También se copia: al materializar hay que saber si el ticket es de acceso o de equipo, y
+  -- consultarlo en la plantilla en ese momento rompería el "se copia, no se referencia" — un
+  -- cambio de plantilla en 2027 haría que un proceso de 2026 materializara con el tipo nuevo.
+  -- El CHECK no va en línea: lo pone el bloque `do` de más abajo, con nombre propio, para que el
+  -- esquema quede IDÉNTICO se haya llegado por instalación limpia o por el ALTER. Dos CHECK
+  -- equivalentes con nombres distintos según el camino es la diferencia que confunde al comparar
+  -- entornos.
+  ticket_type    text not null default '',
 
   -- Estado propio. `completada` NO aplica a las de clase 'derivada': esas se comprueban al leer,
   -- y guardarles un booleano sería el contador denormalizado que este módulo evita en todas
@@ -220,6 +228,22 @@ create table if not exists rrhh_proceso_tareas (
   -- Solo las de clase 'ticket' pueden tener ticket.
   constraint rrhh_tarea_ticket_solo_clase_ticket check (clase = 'ticket' or ticket_id is null)
 );
+
+-- Para quien ya corrió esta migración antes de que `ticket_type` se agregara a la copia: el
+-- `create table if not exists` de arriba no toca una tabla que ya existe, así que la columna se
+-- agrega aparte. Correr el archivo entero de nuevo es seguro.
+alter table rrhh_proceso_tareas
+  add column if not exists ticket_type text not null default '';
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+     where conrelid = 'rrhh_proceso_tareas'::regclass and conname = 'rrhh_tarea_ticket_type_valido'
+  ) then
+    alter table rrhh_proceso_tareas
+      add constraint rrhh_tarea_ticket_type_valido check (ticket_type in ('', 'acceso', 'equipo'));
+  end if;
+end $$;
 
 create index if not exists rrhh_proceso_tareas_proceso_idx
   on rrhh_proceso_tareas (proceso_id, carril, orden);

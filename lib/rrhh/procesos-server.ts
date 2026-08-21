@@ -1,0 +1,364 @@
+import 'server-only'
+import { getSupabase } from '@/lib/supabase/server'
+import { licAnnualCost } from '@/lib/it-manager/types'
+import { alcanzaA, aplicarAlcance, type Alcance } from './alcance'
+import type { ClienteRrhh } from './cliente'
+import {
+  avance, bloqueos, diasHastaObjetivo, estadoDerivado, montoBloqueado, puedeCerrar, resolverTareas,
+  type Avance, type Bloqueo, type Carril, type ClaseTarea, type Decision, type EstadoProceso,
+  type EstadoTicket, type Realidad, type TareaProceso, type TareaResuelta,
+} from './procesos'
+
+/**
+ * Lecturas de los procesos de onboarding y offboarding.
+ *
+ * El cálculo NO vive acá: vive en `lib/rrhh/procesos.ts`, que es puro y está probado. Este archivo
+ * trae los datos y llama al motor.
+ *
+ * ── La regla del directorio, también sobre tablas ajenas ──
+ * `getRealidad` lee `assets` y `license_assignments`, que son de IT Manager, y aun así enumera
+ * columnas: la prohibición de `select('*')` es del directorio, no de la tabla. Es lo que impide que
+ * una columna sensible futura de `assets` viaje sin que nadie lo haya decidido.
+ */
+
+export interface Proceso {
+  id: string
+  employee_id: string
+  tipo: 'onboarding' | 'offboarding'
+  estado: EstadoProceso
+  fecha_objetivo: string | null
+  iniciado_por_email: string
+  cerrado_el: string | null
+  notas: string
+  created_at: string
+}
+
+/** Una tarea del proceso, con el número del ticket para poder enlazarlo. */
+export interface TareaConTicket extends TareaProceso {
+  ticket_numero: number | null
+  ticket_type: string
+}
+
+export interface ProcesoEnLista extends Proceso {
+  colaborador: string
+  sede: string
+  /** Derivado del motor, no de la columna `estado`. Ver `estadoDerivado`. */
+  estadoReal: EstadoProceso
+  avance: Avance
+  bloqueos: Bloqueo[]
+  montoBloqueado: number
+  diasRestantes: number | null
+}
+
+export interface ProcesoDetalle extends ProcesoEnLista {
+  tareas: TareaResuelta[]
+  realidad: Realidad
+  cierre: Decision
+}
+
+const COL_PROCESO =
+  'id,employee_id,tipo,estado,fecha_objetivo,iniciado_por_email,cerrado_el,notas,created_at'
+
+const COL_TAREA =
+  'id,carril,clase,clave,titulo,orden,obligatoria,bloquea_cierre,completada,completada_el,' +
+  'completada_por_email,ticket_id,ticket_type'
+
+/** Una fila de la plantilla, para copiarla al iniciar un proceso. */
+export interface FilaPlantilla {
+  carril: Carril
+  clase: ClaseTarea
+  clave: string
+  titulo: string
+  orden: number
+  obligatoria: boolean
+  bloquea_cierre: boolean
+  ticket_type: string
+}
+
+export async function getPlantilla(tipo: Proceso['tipo']): Promise<FilaPlantilla[]> {
+  const { data, error } = await getSupabase()
+    .from('rrhh_plantilla_tareas')
+    .select('carril,clase,clave,titulo,orden,obligatoria,bloquea_cierre,ticket_type')
+    .eq('tipo_proceso', tipo)
+    .eq('activo', true)
+    .order('orden')
+
+  if (error) throw new Error(`No se pudo leer la plantilla de tareas: ${error.message}`)
+  return (data ?? []) as unknown as FilaPlantilla[]
+}
+
+/**
+ * Lo que el inventario dice de una persona. Es la consulta que sostiene el bloqueo.
+ *
+ * ── La condición del equipo, y por qué excluye los retirados ──
+ * `assigned_to_id = persona AND status <> 'retired'`. Un equipo extraviado o robado se retira del
+ * inventario con su motivo y deja de ser un pendiente: **deja de bloquear porque dejó de existir,
+ * no porque alguien apretó un botón**. Esa es la única salida al caso del equipo que no va a
+ * volver, y queda registrada en IT Manager con nombre y fecha.
+ *
+ * IT Manager no limpia `assigned_to_id` al retirar un activo, así que un equipo retirado puede
+ * seguir apuntando a la persona. El filtro por `status` lo tolera a propósito: es data
+ * desordenada, no un pendiente.
+ */
+export async function getRealidad(employeeId: string): Promise<Realidad> {
+  const sb = getSupabase()
+  const cliente = sb as unknown as ClienteRrhh
+
+  const [equipos, licencias] = await Promise.all([
+    sb.from('assets')
+      .select('id,type,brand,model,serie,purchase_price')
+      .eq('assigned_to_id', employeeId)
+      .neq('status', 'retired'),
+    cliente.from('license_assignments')
+      .select('license_id,licencia:licenses(id,name,cost_per_unit,billing_cycle)')
+      .eq('employee_id', employeeId),
+  ])
+
+  // Un fallo de estas consultas NO puede devolver una realidad vacía: "sin equipos asignados" es
+  // exactamente lo que desbloquea una baja, así que un error de red se leería como "ya devolvió
+  // todo". Es el mismo motivo por el que el padrón lanza en vez de devolver lista vacía.
+  if (equipos.error) throw new Error(`No se pudo leer el inventario de equipos: ${equipos.error.message}`)
+  if (licencias.error) throw new Error(`No se pudieron leer las licencias asignadas: ${licencias.error.message}`)
+
+  type FilaAsset = {
+    id: string; type: string; brand: string; model: string | null
+    serie: string | null; purchase_price: number | null
+  }
+  type FilaAsignacion = {
+    license_id: string
+    licencia: { id: string; name: string; cost_per_unit: number; billing_cycle: string } | null
+  }
+
+  return {
+    equipos: ((equipos.data ?? []) as unknown as FilaAsset[]).map(a => ({
+      id: a.id,
+      descripcion: `${a.brand} ${a.model ?? ''}`.trim() || a.type,
+      serie: a.serie ?? '',
+      valor_compra: a.purchase_price === null ? null : Number(a.purchase_price),
+    })),
+    licencias: ((licencias.data ?? []) as unknown as FilaAsignacion[])
+      .filter(l => l.licencia !== null)
+      .map(l => ({
+        id: l.licencia!.id,
+        nombre: l.licencia!.name,
+        // Se reutiliza `licAnnualCost` de IT Manager en vez de repetir la regla mensual→anual:
+        // dos versiones de ese cálculo terminarían dando cifras distintas en dos pantallas.
+        costo_anual: licAnnualCost({
+          cost_per_unit: Number(l.licencia!.cost_per_unit),
+          billing_cycle: l.licencia!.billing_cycle as 'monthly' | 'annual',
+        }),
+      })),
+  }
+}
+
+/** Las tareas de un proceso, con el estado REAL del ticket traído por el join. */
+export async function getTareas(procesoId: string): Promise<TareaConTicket[]> {
+  const cliente = getSupabase() as unknown as ClienteRrhh
+  const { data, error } = await cliente
+    .from('rrhh_proceso_tareas')
+    // El estado del ticket viene del join y NO se guarda en la tarea. Por eso reabrir un ticket
+    // reabre la tarea sola: no hay copia que actualizar.
+    .select(`${COL_TAREA},ticket:tickets(status,number)`)
+    .eq('proceso_id', procesoId)
+    .order('orden')
+
+  if (error) throw new Error(`No se pudieron leer las tareas del proceso: ${error.message}`)
+
+  type Fila = TareaProceso & {
+    ticket_type: string
+    ticket: { status: string; number: number } | null
+  }
+  return ((data ?? []) as unknown as Fila[]).map(t => ({
+    ...t,
+    ticket_estado: (t.ticket?.status as EstadoTicket | undefined) ?? null,
+    ticket_numero: t.ticket?.number ?? null,
+  }))
+}
+
+function armar(
+  proceso: Proceso,
+  colaborador: string,
+  sede: string,
+  tareas: readonly TareaConTicket[],
+  realidad: Realidad,
+  hoy: string,
+): ProcesoEnLista & { tareas: TareaResuelta[] } {
+  const resueltas = resolverTareas(tareas, realidad)
+  const bl = bloqueos(tareas, realidad)
+  return {
+    ...proceso,
+    colaborador,
+    sede,
+    // El estado que la pantalla muestra se DERIVA. La columna `estado` existe para que el
+    // Incremento 5 pueda preguntarle a la base, pero acá manda el motor: si alguien reasignó una
+    // licencia después de cerrar, el proceso se ve bloqueado otra vez, que es la verdad.
+    estadoReal: proceso.estado === 'cancelado' ? 'cancelado' : estadoDerivado(resueltas, bl),
+    avance: avance(resueltas),
+    bloqueos: bl,
+    montoBloqueado: montoBloqueado(bl),
+    diasRestantes: diasHastaObjetivo(proceso.fecha_objetivo, hoy),
+    tareas: resueltas,
+  }
+}
+
+/**
+ * Los procesos del alcance de quien consulta.
+ *
+ * Trae las tareas y la realidad de cada uno porque el semáforo de la lista es el mismo que el del
+ * detalle: calcularlo distinto en las dos pantallas es como empiezan a discrepar. Con los procesos
+ * abiertos de una empresa de 45 personas son unas pocas consultas; si algún día fueran cientos, el
+ * lugar de la optimización es acá y no en el motor.
+ */
+export async function getProcesos(
+  alcance: Alcance,
+  hoy: string,
+  filtros: { abiertos?: boolean; employeeId?: string } = {},
+): Promise<ProcesoEnLista[]> {
+  const cliente = getSupabase() as unknown as ClienteRrhh
+  let q = cliente
+    .from('rrhh_procesos')
+    .select(`${COL_PROCESO},empleado:employees(first_name,last_name,sede)`)
+  if (filtros.abiertos) q = q.in('estado', ['abierto', 'bloqueado'])
+  if (filtros.employeeId) q = q.eq('employee_id', filtros.employeeId)
+  q = aplicarAlcance(q, alcance, 'employee_id')
+
+  const { data, error } = await q.order('created_at', { ascending: false })
+  if (error) throw new Error(`No se pudieron leer los procesos: ${error.message}`)
+
+  type Fila = Proceso & { empleado: { first_name: string; last_name: string; sede: string } | null }
+  const filas = (data ?? []) as unknown as Fila[]
+
+  const armados = await Promise.all(filas.map(async f => {
+    const [tareas, realidad] = await Promise.all([getTareas(f.id), getRealidad(f.employee_id)])
+    const { tareas: _resueltas, ...resto } = armar(
+      f,
+      f.empleado ? `${f.empleado.first_name} ${f.empleado.last_name}` : '—',
+      f.empleado?.sede ?? '',
+      tareas,
+      realidad,
+      hoy,
+    )
+    return resto
+  }))
+
+  // Los bloqueados primero: es lo que hay que resolver. Después por fecha objetivo, que es cuándo
+  // deja de importar.
+  return armados.sort((a, b) => {
+    const pa = a.estadoReal === 'bloqueado' ? 0 : a.estadoReal === 'abierto' ? 1 : 2
+    const pb = b.estadoReal === 'bloqueado' ? 0 : b.estadoReal === 'abierto' ? 1 : 2
+    if (pa !== pb) return pa - pb
+    return (a.fecha_objetivo ?? '9999').localeCompare(b.fecha_objetivo ?? '9999')
+  })
+}
+
+/** Un proceso con todo lo que el detalle necesita, o null si está fuera del alcance. */
+export async function getProceso(
+  alcance: Alcance,
+  id: string,
+  hoy: string,
+): Promise<ProcesoDetalle | null> {
+  const cliente = getSupabase() as unknown as ClienteRrhh
+  let q = cliente
+    .from('rrhh_procesos')
+    .select(`${COL_PROCESO},empleado:employees(first_name,last_name,sede)`)
+    .eq('id', id)
+  // El alcance va en la MISMA consulta que el id: si el proceso existe pero es de alguien fuera
+  // del alcance, la consulta devuelve cero filas y el dato nunca sale de la base.
+  q = aplicarAlcance(q, alcance, 'employee_id')
+
+  const { data, error } = await q.maybeSingle()
+  if (error) throw new Error(`No se pudo leer el proceso: ${error.message}`)
+  if (!data) return null
+
+  type Fila = Proceso & { empleado: { first_name: string; last_name: string; sede: string } | null }
+  const f = data as unknown as Fila
+
+  const [tareas, realidad] = await Promise.all([getTareas(f.id), getRealidad(f.employee_id)])
+  const base = armar(
+    f,
+    f.empleado ? `${f.empleado.first_name} ${f.empleado.last_name}` : '—',
+    f.empleado?.sede ?? '',
+    tareas,
+    realidad,
+    hoy,
+  )
+
+  return { ...base, realidad, cierre: puedeCerrar(base.tareas, base.bloqueos) }
+}
+
+/** El proceso abierto de una persona, si tiene. Lo usa la ficha y lo usa `iniciarProceso`. */
+export async function getProcesoAbierto(
+  alcance: Alcance,
+  employeeId: string,
+  tipo: Proceso['tipo'],
+): Promise<Proceso | null> {
+  if (!alcanzaA(alcance, employeeId)) return null
+
+  let q = getSupabase()
+    .from('rrhh_procesos')
+    .select(COL_PROCESO)
+    .eq('employee_id', employeeId)
+    .eq('tipo', tipo)
+    .in('estado', ['abierto', 'bloqueado'])
+  q = aplicarAlcance(q, alcance, 'employee_id')
+
+  const { data, error } = await q.maybeSingle()
+  if (error) throw new Error(`No se pudo leer el proceso abierto: ${error.message}`)
+  return (data as unknown as Proceso) ?? null
+}
+
+/**
+ * Los procesos abiertos, para el portal de IT.
+ *
+ * NO recibe alcance de RRHH: la usa IT Manager, que tiene sus propios permisos y ve el padrón
+ * completo. Y devuelve **solo el carril de IT**: el avance del carril de RRHH —si el contrato está
+ * firmado, si el alta en el IHSS salió— no es asunto de IT y no tiene por qué viajar hasta allá.
+ * Es la misma disciplina del cortafuegos de compensación: lo que no se necesita, no se manda.
+ */
+export interface ProcesoParaIt {
+  id: string
+  employee_id: string
+  tipo: Proceso['tipo']
+  colaborador: string
+  sede: string
+  fecha_objetivo: string | null
+  diasRestantes: number | null
+  /** Solo el carril de IT. */
+  pendientesIt: number
+  totalIt: number
+  /** Las tareas de IT que todavía no tienen ticket. */
+  sinMaterializar: number
+}
+
+export async function getProcesosAbiertosParaIt(hoy: string): Promise<ProcesoParaIt[]> {
+  const cliente = getSupabase() as unknown as ClienteRrhh
+  const { data, error } = await cliente
+    .from('rrhh_procesos')
+    .select('id,employee_id,tipo,fecha_objetivo,empleado:employees(first_name,last_name,sede)')
+    .in('estado', ['abierto', 'bloqueado'])
+    .order('fecha_objetivo')
+
+  if (error) throw new Error(`No se pudieron leer los procesos en curso: ${error.message}`)
+
+  type Fila = {
+    id: string; employee_id: string; tipo: Proceso['tipo']; fecha_objetivo: string | null
+    empleado: { first_name: string; last_name: string; sede: string } | null
+  }
+
+  return Promise.all(((data ?? []) as unknown as Fila[]).map(async f => {
+    const [tareas, realidad] = await Promise.all([getTareas(f.id), getRealidad(f.employee_id)])
+    const soloIt = resolverTareas(tareas, realidad).filter(t => t.carril === 'it')
+    return {
+      id: f.id,
+      employee_id: f.employee_id,
+      tipo: f.tipo,
+      colaborador: f.empleado ? `${f.empleado.first_name} ${f.empleado.last_name}` : '—',
+      sede: f.empleado?.sede ?? '',
+      fecha_objetivo: f.fecha_objetivo,
+      diasRestantes: diasHastaObjetivo(f.fecha_objetivo, hoy),
+      pendientesIt: soloIt.filter(t => t.estado !== 'completada').length,
+      totalIt: soloIt.length,
+      sinMaterializar: soloIt.filter(t => t.clase === 'ticket' && t.ticket_id === null).length,
+    }
+  }))
+}
