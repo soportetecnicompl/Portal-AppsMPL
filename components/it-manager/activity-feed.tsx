@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react'
 import { type LucideIcon, UserPlus, UserMinus, Laptop, RotateCcw, KeyRound, Trash2, ClipboardList, Pencil, Ticket, MessageCircle } from 'lucide-react'
 import type { ActivityLog, ActivityType } from '@/lib/it-manager/types'
+import { diaCompleto, hora } from '@/lib/formato'
 
 export const META: Record<ActivityType, { icon: LucideIcon; bg: string; color: string; label: string }> = {
   onboarding:      { icon: UserPlus,      bg: 'bg-success-10', color: 'text-success-150', label: 'Onboarding'     },
@@ -29,9 +30,7 @@ function groupByDate(logs: ActivityLog[]) {
   const groups: { label: string; items: ActivityLog[] }[] = []
   let currentLabel = ''
   for (const log of logs) {
-    const label = new Date(log.created_at).toLocaleDateString('es-HN', {
-      weekday: 'long', day: '2-digit', month: 'long', year: 'numeric',
-    })
+    const label = diaCompleto(log.created_at)
     if (label !== currentLabel) {
       currentLabel = label
       groups.push({ label, items: [] })
@@ -74,7 +73,7 @@ export function ActivityFeed({ logs, compact = false }: Props) {
             {group.items.map(log => {
               const meta = META[log.type as ActivityType] ?? { icon: ClipboardList, bg: 'bg-ink-10', color: 'text-ink-60', label: log.type }
               const Icon = meta.icon
-              const time = new Date(log.created_at).toLocaleTimeString('es-HN', { hour: '2-digit', minute: '2-digit' })
+              const time = hora(log.created_at)
               return (
                 <div key={log.id} className={`flex items-start gap-3 hover:bg-page/60 transition-colors ${compact ? 'px-3 py-2.5' : 'px-4 py-3'}`}>
                   <div className={`rounded-sm ${meta.bg} ${meta.color} flex items-center justify-center flex-shrink-0 mt-0.5 ${compact ? 'w-7 h-7 text-xs' : 'w-8 h-8 text-sm'}`}>
