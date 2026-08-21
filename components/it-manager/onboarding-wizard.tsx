@@ -6,6 +6,7 @@ import type { LucideIcon } from 'lucide-react'
 import { createEmployee, confirmOnboarding } from '@/lib/it-manager/actions'
 import { empName, licAnnualCost } from '@/lib/it-manager/types'
 import type { Employee, Asset, License } from '@/lib/it-manager/types'
+import type { Departamento } from '@/lib/rrhh/types'
 
 const ASSET_ICONS: Record<string, LucideIcon> = {
   laptop: Laptop, desktop: Monitor, monitor: Monitor, phone: Smartphone, accessory: Plug, other: Package,
@@ -17,6 +18,8 @@ interface Props {
   employees: Employee[]
   availableAssets: Asset[]
   licenses: License[]
+  /** Catálogo de RRHH. El departamento dejó de ser texto libre. */
+  departamentos: Departamento[]
 }
 
 interface NewEmpData {
@@ -24,17 +27,19 @@ interface NewEmpData {
   last_name: string
   email: string
   sede: string
+  /** Se conserva para el paso de resumen. Lo que se persiste es departamento_id. */
   dept: string
+  departamento_id: string | null
 }
 
 const STEPS = ['Empleado', 'Equipos', 'Licencias', 'Resumen']
 
-export function OnboardingWizard({ employees, availableAssets, licenses }: Props) {
+export function OnboardingWizard({ employees, availableAssets, licenses, departamentos }: Props) {
   const router = useRouter()
   const [step, setStep] = useState(1)
   const [empId, setEmpId] = useState('')
   const [newEmpData, setNewEmpData] = useState<NewEmpData>({
-    first_name: '', last_name: '', email: '', sede: 'TGU', dept: '',
+    first_name: '', last_name: '', email: '', sede: 'TGU', dept: '', departamento_id: null,
   })
   const [selectedAssets, setSelectedAssets] = useState<string[]>([])
   const [selectedLicenses, setSelectedLicenses] = useState<string[]>([])
@@ -91,7 +96,7 @@ export function OnboardingWizard({ employees, availableAssets, licenses }: Props
           // Capa organizacional de RRHH: el alta desde IT no la decide. empresa_id en null lo
           // resuelve el trigger de la migración, que asigna la empresa principal.
           empresa_id: null,
-          departamento_id: null,
+          departamento_id: newEmpData.departamento_id,
           puesto_id: null,
           jefe_id: null,
           tipo_contrato: '',
@@ -224,12 +229,27 @@ export function OnboardingWizard({ employees, availableAssets, licenses }: Props
                   </div>
                   <div>
                     <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 mb-1 block">Departamento</label>
-                    <input
+                    {/*
+                      Segundo formulario que escribía dept como texto libre. Convertirlo también
+                      es obligatorio: si solo se cambiara el de Usuarios, el onboarding seguiría
+                      creando departamentos fantasma. Guarda el id y el nombre — el nombre solo
+                      para el paso de Resumen, que se renderiza en el cliente.
+                    */}
+                    <select
                       className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full text-brand-100"
-                      value={newEmpData.dept}
-                      onChange={e => setNewEmpData(d => ({ ...d, dept: e.target.value }))}
-                      placeholder="Depto"
-                    />
+                      value={newEmpData.departamento_id ?? ''}
+                      onChange={e => {
+                        const id = e.target.value || null
+                        setNewEmpData(d => ({
+                          ...d,
+                          departamento_id: id,
+                          dept: departamentos.find(x => x.id === id)?.nombre ?? '',
+                        }))
+                      }}
+                    >
+                      <option value="">Sin departamento</option>
+                      {departamentos.map(d => <option key={d.id} value={d.id}>{d.nombre}</option>)}
+                    </select>
                   </div>
                 </div>
               </>

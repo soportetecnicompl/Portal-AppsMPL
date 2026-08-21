@@ -103,8 +103,23 @@ export async function actualizarDepartamento(
   if (datos.jefe_id !== undefined) parche.jefe_id = datos.jefe_id
   if (datos.activo !== undefined) parche.activo = datos.activo
 
-  const { error } = await getSupabase().from('rrhh_departamentos').update(parche).eq('id', id)
+  const sb = getSupabase()
+  const { error } = await sb.from('rrhh_departamentos').update(parche).eq('id', id)
   if (error) return { error: error.message }
+
+  // Al renombrar hay que propagar el nombre a la columna desnormalizada `dept` de su gente.
+  // El trigger de la base solo se dispara cuando se toca la fila del EMPLEADO, no cuando cambia
+  // el nombre del departamento: sin esto, IT Manager seguiría mostrando el nombre viejo en la
+  // tabla, el reporte de costos y el selector de tickets hasta que alguien editara a cada
+  // persona una por una.
+  if (parche.nombre !== undefined) {
+    const { error: errorDept } = await sb
+      .from('employees')
+      .update({ dept: parche.nombre as string })
+      .eq('departamento_id', id)
+    if (errorDept) return { error: errorDept.message }
+  }
+
   revalidar()
   return { ok: true }
 }

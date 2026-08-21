@@ -1,11 +1,13 @@
 import { getEmployees, getAssets, getLicenses } from '@/lib/it-manager/queries'
+import { getDepartamentos } from '@/lib/rrhh/catalogos'
 import { OnboardingWizard } from '@/components/it-manager/onboarding-wizard'
 
 export default async function OnboardingPage() {
-  const [employees, assets, licenses] = await Promise.all([
+  const [employees, assets, licenses, departamentos] = await Promise.all([
     getEmployees(),
     getAssets(),
     getLicenses(),
+    getDepartamentos(),
   ])
   const availableAssets = assets.filter(a => a.status === 'available')
   const activeEmployees = employees.filter(e => e.status === 'active')
@@ -20,6 +22,7 @@ export default async function OnboardingPage() {
         employees={activeEmployees}
         availableAssets={availableAssets}
         licenses={licenses}
+        departamentos={departamentos}
       />
     </div>
   )

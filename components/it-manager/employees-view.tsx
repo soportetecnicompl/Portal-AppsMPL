@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { createEmployee, updateEmployee, deleteEmployee, assignAsset, assignLicense, revokeLicense } from '@/lib/it-manager/actions'
 import { empName, licAnnualCost } from '@/lib/it-manager/types'
 import type { Employee, Asset, License, Sede } from '@/lib/it-manager/types'
+import type { Departamento } from '@/lib/rrhh/types'
 import { AsyncActivityFeed } from './activity-feed'
 import { useViewMode, ViewToggle } from './view-toggle'
 import { usePerms } from './permission-context'
@@ -83,6 +84,8 @@ interface Props {
   assets: Asset[]
   licenses: License[]
   allAssignments: Assignment[]
+  /** Catálogo de RRHH. El departamento dejó de ser texto libre: ver el select de abajo. */
+  departamentos: Departamento[]
 }
 
 type ModalMode = 'create' | 'edit' | 'view' | null
@@ -284,7 +287,7 @@ function EmployeeDetailPanel(p: PanelProps) {
 }
 
 // ─── Main component ───────────────────────────────────────────
-export function EmployeesView({ employees, assets, licenses, allAssignments }: Props) {
+export function EmployeesView({ employees, assets, licenses, allAssignments, departamentos }: Props) {
   const router = useRouter()
   const { canCreate, canEdit, canDelete } = usePerms()
   const [isPending, startTransition] = useTransition()
@@ -645,7 +648,23 @@ export function EmployeesView({ employees, assets, licenses, allAssignments }: P
                   </select>
                 </Field>
                 <Field label="Departamento">
-                  <input className={INP} value={form.dept} onChange={e => setField('dept', e.target.value)} />
+                  {/*
+                    Era un <input> de texto libre, y es lo que llenó el padrón de 'Producción',
+                    'Produccion ' y 'Prod'. Ahora escribe departamento_id y un trigger de la base
+                    desnormaliza el nombre del catálogo a `dept`, así que teclear a mano aquí no
+                    tendría efecto: el guardado lo sobrescribiría en el mismo statement.
+                    Los departamentos se administran en /portales/rrhh.
+                  */}
+                  <select
+                    className={INP}
+                    value={form.departamento_id ?? ''}
+                    onChange={e => setField('departamento_id', e.target.value || null)}
+                  >
+                    <option value="">Sin departamento</option>
+                    {departamentos.map(d => (
+                      <option key={d.id} value={d.id}>{d.nombre}</option>
+                    ))}
+                  </select>
                 </Field>
               </div>
               <div className="grid grid-cols-2 gap-4">
