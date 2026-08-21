@@ -344,3 +344,59 @@ Es lo que hace que el organigrama exista como dato. Con dos validaciones: no pue
 2. **Retención del expediente** (§11.7 del spec, sigue abierta). ¿Cuánto se conserva el de alguien que ya salió, y quién puede consultarlo? Afecta este incremento porque es donde se empiezan a guardar los datos.
 3. **¿El colaborador ve su propio salario en este incremento?** Por la matriz de permisos, sí: `canSeeCompensation` × alcance `propio`. Confirmar que se quiere eso ya, o si la pestaña de contrato se le oculta hasta que exista el comprobante de pago del Incremento 5.
 4. **¿Quién carga los 44 expedientes?** El Excel de RRHH es la fuente, pero nadie lo ha visto todavía. Si tiene los datos, vale una carga masiva; si no, es captura a mano y conviene priorizar qué campos.
+
+---
+
+## Estado de la implementación (2026-08-21)
+
+Las siete tareas están implementadas en la rama `claude/hr-module-brainstorm-7kw9dg`, y **las
+tres migraciones ya están aplicadas en la Supabase de la nube** (las corrió el usuario).
+
+**Verificación.** De 182 tests al cerrar el Incremento 0 a **273 en 22 archivos**;
+`npx tsc --noEmit` exit 0; `npm run build` exit 0 con las cuatro rutas de RRHH compilando. Los 3
+errores de `supabaseUrl is required` del build son preexistentes.
+
+### El cortafuegos, auditado al cierre
+
+- Los **cuatro** tipos (`ContratoVisible`, `ExpedienteVisible`, `MovimientoVisible`,
+  `PuestoVisible`) rechazan leer un campo de compensación sin comprobar el discriminante:
+  verificado con un archivo de prueba que intenta las cuatro lecturas y produce cuatro `TS2339`.
+- **Ninguna consulta de `lib/rrhh/` usa `select('*')`.** Las únicas coincidencias del grep son
+  comentarios que explican por qué.
+- Las tres guardas de `compensacion.ts` se verificaron rompiéndolas a propósito: la unión
+  discriminada, la cobertura de la tupla y el `satisfies keyof`.
+- Dos tests estructurales cubren lo que el compilador no ve: que toda acción que escriba
+  compensación pida `compensacion: true`, y que las dos defensas de documentos estén en el orden
+  correcto. Ambos verificados rompiéndolos.
+
+### Lo que la implementación encontró y el plan no anticipaba
+
+Cinco cosas, todas descubiertas por un test o por el compilador.
+
+| Hallazgo | Cómo apareció |
+|---|---|
+| **`rutaDocumento` no saneaba la "extensión".** `'../../etc/passwd'.lastIndexOf('.')` da 4, así que `./etc/passwd` pasaba sin sanear y producía un path con barras de más. **La misma lógica está en `lib/reclamos/adjuntos.ts:rutaAdjunto`, en producción** — no explotable porque `formaValidaDePath` rechaza el registro, pero mal. Fuera de alcance; anotado para reportar. | Un test de saneado de rutas |
+| **La antigüedad daba días negativos.** El "préstamo" de días no alcanza cuando el día de ingreso excede los del mes prestado (31 de enero a 1 de marzo). Reescrita con aritmética de calendario y recorte al último día del mes. | Un test de corte de mes |
+| **`TS2589` en un select anidado.** La inferencia de `supabase-js` parsea la cadena del `select` y revienta. Confirmó la segunda razón de ser de `ClienteRrhh`, que se extrajo a `lib/rrhh/cliente.ts`. | El compilador |
+| **`getPuestos` omitía la banda salarial por accidente**, con una lista de columnas fija de cuando la banda no existía. | Conectar el cortafuegos |
+| **Dos errores de nulabilidad en mis propios tests** pasaron vitest y los atrapó `tsc`. | El compilador, dos veces |
+
+### Desviaciones respecto de este plan
+
+| Desviación | Por qué |
+|---|---|
+| `lib/rrhh/costo.ts` y `lib/rrhh/organigrama.ts` no estaban en el plan como archivos propios. | Salieron de separar la lógica pura de la que toca la base, que es el patrón del repo (`adjuntos.ts` / `adjuntos-server.ts`). Es lo que hace testeable el cálculo del costo y el árbol. |
+| La Task 6 quedó de última, no antes de organigrama. | El organigrama es el puente al Incremento 2 y la Task 6 es la más simple: dejarla al final no bloqueaba nada. |
+| El aniversario del 29 de febrero se resuelve como el 28. | Es una convención que el código no puede deducir. Es la habitual y la más favorable al colaborador. Queda documentada en el código y en su test. |
+
+### Preguntas abiertas que siguen abiertas
+
+1. **La cuenta bancaria no se cifra.** Va en claro en una tabla que solo alcanza la service role
+   key. Cifrarla exige una gestión de claves que hoy no existe, y hacerlo sin eso sería seguridad
+   aparente. Queda como endurecimiento.
+2. **Retención del expediente** (§11.7 del spec). Sin resolver, y ahora sí urge: la base ya guarda
+   identidad, salud y salarios.
+3. **`abrirContrato` no es atómico.** Son tres escrituras y `supabase-js` no hace transacciones
+   multi-sentencia. Hay compensación si falla el alta, pero la versión atómica necesita una función
+   de Postgres — y el repo no tiene ni un `.rpc()`.
+4. **Quién carga los 44 expedientes.** El Excel de RRHH sigue sin verse.
