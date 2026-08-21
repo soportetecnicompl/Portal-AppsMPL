@@ -18,7 +18,9 @@ export default async function RrhhPage() {
   const [empresas, departamentos, puestos, conteos, colaboradores] = await Promise.all([
     getEmpresas(),
     getDepartamentos({ incluirInactivos: true }),
-    getPuestos({ incluirInactivos: true }),
+    // El permiso decide si la banda salarial viaja; el catálogo no tiene alcance porque no
+    // contiene filas de nadie.
+    getPuestos(perms.canSeeCompensation, { incluirInactivos: true }),
     contarPorDepartamento(),
     // El alcance decide a quién ve: un analista ve las 44 personas, una jefatura solo su equipo.
     getColaboradores(alcance),

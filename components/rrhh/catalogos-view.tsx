@@ -2,7 +2,8 @@
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Building2, Briefcase, FolderTree, Merge, Pencil, Plus, TriangleAlert, UserMinus, X, CircleCheck } from 'lucide-react'
-import type { Colaborador, Departamento, Empresa, Puesto } from '@/lib/rrhh/types'
+import type { PuestoVisible } from '@/lib/rrhh/compensacion'
+import type { Colaborador, Departamento, Empresa } from '@/lib/rrhh/types'
 import { normalizarNombre } from '@/lib/rrhh/normalizar'
 import {
   actualizarDepartamento, asignarDepartamento, crearDepartamento,
@@ -15,7 +16,7 @@ const INP = 'w-full px-3 py-2 rounded-sm border border-brand-20 bg-page text-sm 
 interface Props {
   empresas: Empresa[]
   departamentos: Departamento[]
-  puestos: Puesto[]
+  puestos: PuestoVisible[]
   conteos: { porDepartamento: Record<string, number>; sinDepartamento: number }
   colaboradores: Colaborador[]
   puedeEditar: boolean

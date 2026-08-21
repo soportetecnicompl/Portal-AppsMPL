@@ -1,6 +1,7 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
-import type { Departamento, Empresa, Puesto } from './types'
+import { columnasPuesto, marcarCompensacion, type PuestoBase, type PuestoCompensacion, type PuestoVisible } from './compensacion'
+import type { Departamento, Empresa } from './types'
 
 /**
  * Lectura de los catálogos del módulo: empresas, departamentos y puestos.
@@ -23,8 +24,7 @@ import type { Departamento, Empresa, Puesto } from './types'
 const COLUMNAS_EMPRESA = 'id,nombre,razon_social,rtn,es_principal,activo,created_at,updated_at'
 const COLUMNAS_DEPARTAMENTO =
   'id,empresa_id,nombre,sede,jefe_id,centro_costo,activo,created_at,updated_at'
-const COLUMNAS_PUESTO =
-  'id,empresa_id,departamento_id,nombre,descripcion,activo,created_at,updated_at'
+
 
 export async function getEmpresas(): Promise<Empresa[]> {
   const { data, error } = await getSupabase()
@@ -46,14 +46,29 @@ export async function getDepartamentos(
   return (data ?? []) as unknown as Departamento[]
 }
 
+/**
+ * Los puestos del catálogo.
+ *
+ * A diferencia de las dos funciones de arriba, esta SÍ recibe un permiso: desde el Incremento 1
+ * `rrhh_puestos` tiene banda salarial, y una banda salarial es compensación. Es la distinción
+ * que vale la pena tener presente en todo el módulo:
+ *
+ *   el ALCANCE decide QUÉ FILAS se devuelven — y un catálogo global no tiene filas de nadie,
+ *   el PERMISO decide QUÉ COLUMNAS trae cada fila — y eso aplica igual a un catálogo.
+ *
+ * Sin el permiso, `salario_min` y `salario_max` no se piden, así que no llegan al servidor de
+ * render y menos al navegador. El tipo devuelto es la unión discriminada, de modo que la interfaz
+ * tampoco puede leerlos sin comprobar antes.
+ */
 export async function getPuestos(
+  puedeVerCompensacion: boolean,
   opciones: { incluirInactivos?: boolean } = {},
-): Promise<Puesto[]> {
-  let q = getSupabase().from('rrhh_puestos').select(COLUMNAS_PUESTO)
+): Promise<PuestoVisible[]> {
+  let q = getSupabase().from('rrhh_puestos').select(columnasPuesto(puedeVerCompensacion))
   if (!opciones.incluirInactivos) q = q.eq('activo', true)
   const { data, error } = await q.order('nombre')
   if (error) throw new Error(`No se pudieron leer los puestos: ${error.message}`)
-  return (data ?? []) as unknown as Puesto[]
+  return marcarCompensacion<PuestoBase, PuestoCompensacion>(data ?? [], puedeVerCompensacion)
 }
 
 /**

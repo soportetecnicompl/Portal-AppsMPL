@@ -90,3 +90,101 @@ export const COLUMNAS_COLABORADOR =
 
 /** Columnas del organigrama. Dos columnas: el padrón entero cabe en unos pocos KB. */
 export const COLUMNAS_MANDO = 'id,jefe_id'
+
+// ── Expediente digital (Incremento 1) ───────────────────────────────────────────
+//
+// Estas cuatro interfaces son la FUENTE ÚNICA de la que derivan, en lib/rrhh/compensacion.ts:
+//   - la separación entre lo que es compensación y lo que no,
+//   - los tipos que ve la interfaz (uniones discriminadas),
+//   - y las listas de columnas que viajan en el `select`.
+//
+// Declaran la fila COMPLETA, con la compensación incluida. Quién puede leer qué no se decide
+// aquí: se decide en compensacion.ts, y el compilador impone la decisión.
+
+/** Fila de rrhh_expediente. 1:1 con employees; la PK es la FK. */
+export interface Expediente {
+  employee_id: string
+  /** Unique y nullable: no se puede inventar la de los 44 que ya existen. */
+  identidad: string | null
+  rtn: string | null
+  num_ihss: string | null
+  num_rap: string | null
+  fecha_nacimiento: string | null
+  genero: string
+  estado_civil: string
+  direccion: string
+  telefono_personal: string
+  contacto_emergencia_nombre: string
+  contacto_emergencia_telefono: string
+  contacto_emergencia_parentesco: string
+  /** COMPENSACIÓN. */
+  banco: string
+  /** COMPENSACIÓN. */
+  cuenta_bancaria: string
+  created_at: string
+  updated_at: string
+}
+
+/** Fila de rrhh_contratos. Una por contrato: el historial salarial sale de las filas viejas. */
+export interface Contrato {
+  id: string
+  employee_id: string
+  tipo: string
+  jornada: string
+  /** COMPENSACIÓN. */
+  salario_base: number
+  /** COMPENSACIÓN. Viaja con el monto; no tiene uso sin él. */
+  moneda: string
+  fecha_inicio: string
+  fecha_fin: string | null
+  vigente: boolean
+  notas: string
+  created_at: string
+  updated_at: string
+}
+
+/** Fila de rrhh_movimientos. La bitácora de cambios del expediente. */
+export interface Movimiento {
+  id: string
+  employee_id: string
+  tipo: string
+  fecha: string
+  motivo: string
+  valor_anterior: string
+  valor_nuevo: string
+  /** COMPENSACIÓN. Un aumento revela los dos salarios, así que las dos van. */
+  salario_anterior: number | null
+  /** COMPENSACIÓN. */
+  salario_nuevo: number | null
+  registrado_por_email: string
+  created_at: string
+}
+
+/** Fila de rrhh_puestos, ahora con la banda salarial que el Incremento 0 dejó fuera. */
+export interface PuestoCompleto {
+  id: string
+  empresa_id: string | null
+  departamento_id: string | null
+  nombre: string
+  descripcion: string
+  activo: boolean
+  /** COMPENSACIÓN. */
+  salario_min: number | null
+  /** COMPENSACIÓN. */
+  salario_max: number | null
+  created_at: string
+  updated_at: string
+}
+
+/**
+ * Una fila tal como la devuelve la consulta: con la compensación o sin ella, y con un
+ * discriminante que dice cuál de las dos es.
+ *
+ * Es lo que hace que el cortafuegos lo imponga el COMPILADOR y no la disciplina. La interfaz no
+ * puede leer `salario_base` sin haber comprobado antes `compensacion === true`, porque en la
+ * otra rama de la unión ese campo no existe. Misma idea que la marca del `Alcance` del
+ * Incremento 0: convertir una regla que se recuerda en un error que no compila.
+ */
+export type ConCompensacion<Base, Comp> =
+  | ({ compensacion: false } & Base)
+  | ({ compensacion: true } & Base & Comp)
