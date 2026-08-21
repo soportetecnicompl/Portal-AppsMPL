@@ -53,7 +53,6 @@ export default function SoportePage() {
         description: form.descripcion.trim(),
         type: form.tipo as TicketType,
         priority: form.tipo === 'incidente' ? 'alta' : 'media',
-        created_by: `${form.nombre.trim()} (${form.email.trim()})`,
         sede: form.sede,
       })
       if (res.error) { setError(res.error); return }

@@ -201,7 +201,6 @@ function TicketDetailModal({
   const [isPending, startTransition] = useTransition()
   const [comments, setComments] = useState<TicketComment[] | null>(null)
   const [commentText, setCommentText] = useState('')
-  const [commentAuthor, setCommentAuthor] = useState('')
   const [tab, setTab] = useState<'detalle' | 'comentarios' | 'editar'>('detalle')
   const [editForm, setEditForm] = useState({
     title: ticket.title,
@@ -242,9 +241,10 @@ function TicketDetailModal({
   }
 
   function handleSendComment() {
-    if (!commentText.trim() || !commentAuthor.trim()) return
+    if (!commentText.trim()) return
     startTransition(async () => {
-      const res = await addComment(ticket.id, commentAuthor.trim(), commentText.trim())
+      // El autor lo pone el servidor desde la sesión: antes se escribía a mano.
+      const res = await addComment({ ticket_id: ticket.id, message: commentText.trim() })
       if (res.error) { show(res.error, false); return }
       setCommentText('')
       // Re-fetch comments
@@ -403,12 +403,6 @@ function TicketDetailModal({
               </div>
               {/* Form nuevo comentario */}
               <div className="border-t border-brand-10 px-6 py-4 bg-page flex-shrink-0 space-y-2">
-                <input
-                  className={INP}
-                  placeholder="Tu nombre o iniciales..."
-                  value={commentAuthor}
-                  onChange={e => setCommentAuthor(e.target.value)}
-                />
                 <div className="flex gap-2">
                   <textarea
                     className={`${INP} resize-none`}
@@ -420,7 +414,7 @@ function TicketDetailModal({
                   />
                   <button
                     onClick={handleSendComment}
-                    disabled={!commentText.trim() || !commentAuthor.trim() || isPending}
+                    disabled={!commentText.trim() || isPending}
                     className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 rounded-sm transition-colors disabled:opacity-40 flex-shrink-0"
                   >
                     Enviar
