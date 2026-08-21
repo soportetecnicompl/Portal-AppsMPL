@@ -1,14 +1,28 @@
 'use client'
-import { type LucideIcon, UserPlus, UserMinus, Laptop, RotateCcw, KeyRound, Trash2, ClipboardList } from 'lucide-react'
+import { useState, useEffect } from 'react'
+import { type LucideIcon, UserPlus, UserMinus, Laptop, RotateCcw, KeyRound, Trash2, ClipboardList, Pencil, Ticket, MessageCircle } from 'lucide-react'
 import type { ActivityLog, ActivityType } from '@/lib/it-manager/types'
 
-export const META: Partial<Record<ActivityType, { icon: LucideIcon; bg: string; color: string; label: string }>> = {
-  onboarding:     { icon: UserPlus,      bg: 'bg-success-10', color: 'text-success-150', label: 'Onboarding'    },
-  offboarding:    { icon: UserMinus,     bg: 'bg-error-10',   color: 'text-error-150',   label: 'Offboarding'   },
-  asset_assign:   { icon: Laptop,        bg: 'bg-info-10',    color: 'text-info-150',    label: 'Asignación'    },
-  asset_return:   { icon: RotateCcw,     bg: 'bg-warning-10', color: 'text-warning-150', label: 'Devolución'    },
-  license_assign: { icon: KeyRound,      bg: 'bg-brand-10',   color: 'text-brand',       label: 'Lic. asignada' },
-  license_revoke: { icon: Trash2,        bg: 'bg-ink-10',     color: 'text-ink-60',      label: 'Lic. revocada' },
+export const META: Record<ActivityType, { icon: LucideIcon; bg: string; color: string; label: string }> = {
+  onboarding:      { icon: UserPlus,      bg: 'bg-success-10', color: 'text-success-150', label: 'Onboarding'     },
+  offboarding:     { icon: UserMinus,     bg: 'bg-error-10',   color: 'text-error-150',   label: 'Offboarding'    },
+  asset_assign:    { icon: Laptop,        bg: 'bg-info-10',    color: 'text-info-150',    label: 'Asignación'     },
+  asset_return:    { icon: RotateCcw,     bg: 'bg-warning-10', color: 'text-warning-150', label: 'Devolución'     },
+  license_assign:  { icon: KeyRound,      bg: 'bg-brand-10',   color: 'text-brand',       label: 'Lic. asignada'  },
+  license_revoke:  { icon: Trash2,        bg: 'bg-ink-10',     color: 'text-ink-60',      label: 'Lic. revocada'  },
+  employee_create: { icon: UserPlus,      bg: 'bg-success-10', color: 'text-success-150', label: 'Usuario nuevo'  },
+  employee_update: { icon: Pencil,        bg: 'bg-ink-10',     color: 'text-ink-60',      label: 'Usuario edit.'  },
+  employee_delete: { icon: UserMinus,     bg: 'bg-error-10',   color: 'text-error-150',   label: 'Usuario elim.'  },
+  asset_create:    { icon: Laptop,        bg: 'bg-success-10', color: 'text-success-150', label: 'Equipo nuevo'   },
+  asset_update:    { icon: Pencil,        bg: 'bg-ink-10',     color: 'text-ink-60',      label: 'Equipo edit.'   },
+  asset_delete:    { icon: Trash2,        bg: 'bg-error-10',   color: 'text-error-150',   label: 'Equipo elim.'   },
+  license_create:  { icon: KeyRound,      bg: 'bg-success-10', color: 'text-success-150', label: 'Lic. nueva'     },
+  license_update:  { icon: Pencil,        bg: 'bg-ink-10',     color: 'text-ink-60',      label: 'Lic. editada'   },
+  license_delete:  { icon: Trash2,        bg: 'bg-error-10',   color: 'text-error-150',   label: 'Lic. eliminada' },
+  ticket_create:   { icon: Ticket,        bg: 'bg-info-10',    color: 'text-info-150',    label: 'Ticket nuevo'   },
+  ticket_update:   { icon: Pencil,        bg: 'bg-ink-10',     color: 'text-ink-60',      label: 'Ticket edit.'   },
+  ticket_delete:   { icon: Trash2,        bg: 'bg-error-10',   color: 'text-error-150',   label: 'Ticket elim.'   },
+  ticket_comment:  { icon: MessageCircle, bg: 'bg-brand-10',   color: 'text-brand',       label: 'Comentario'     },
 }
 
 function groupByDate(logs: ActivityLog[]) {
@@ -68,9 +82,11 @@ export function ActivityFeed({ logs, compact = false }: Props) {
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className={`text-brand-100 leading-snug ${compact ? 'text-xs' : 'text-sm'}`}>{log.description}</p>
-                    {log.employee && (
+                    {(log.employee || log.actor_email) && (
                       <p className="text-[10px] text-ink-60 mt-0.5">
-                        {log.employee.first_name} {log.employee.last_name}
+                        {log.employee && <>{log.employee.first_name} {log.employee.last_name}</>}
+                        {log.employee && log.actor_email && ' · '}
+                        {log.actor_email && <>por {log.actor_email}</>}
                       </p>
                     )}
                   </div>
@@ -96,17 +112,18 @@ interface AsyncFeedProps {
 }
 
 export function AsyncActivityFeed({ url, compact }: AsyncFeedProps) {
-  return <_Loader url={url} compact={compact} />
-}
-
-import { useState, useEffect } from 'react'
-
-function _Loader({ url, compact }: AsyncFeedProps) {
   const [logs, setLogs] = useState<ActivityLog[] | null>(null)
 
+  // AbortController: al cambiar de `url`, la respuesta vieja podía llegar
+  // después y pisar la nueva.
   useEffect(() => {
+    const controlador = new AbortController()
     setLogs(null)
-    fetch(url).then(r => r.json()).then(setLogs).catch(() => setLogs([]))
+    fetch(url, { signal: controlador.signal })
+      .then(r => r.json())
+      .then(setLogs)
+      .catch((e: Error) => { if (e.name !== 'AbortError') setLogs([]) })
+    return () => controlador.abort()
   }, [url])
 
   if (logs === null) {
