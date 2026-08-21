@@ -165,20 +165,20 @@ el `update` escrito en un comentario, listo para pegar en el SQL Editor.
 
 ---
 
-### Task 2: El motor puro del reparto y de los días
+### Task 2: El motor puro del reparto y de los días ✅
 
 **Files:**
-- Create: `lib/rrhh/incapacidades.ts`, `lib/rrhh/incapacidades.test.ts`
+- Created: `lib/rrhh/incapacidades.ts`, `lib/rrhh/incapacidades.test.ts`
 
-- [ ] **Step 1: Los tests que fallan primero**
+- [x] **Step 1: Los tests que fallan primero**
 
 Casos obligatorios: una incapacidad de un día; una que cruza fin de semana; una que cruza un feriado; una de más días que el tope del empleador; una exactamente en el tope; una de maternidad (su propio plazo); **el parámetro ausente**; el parámetro con vigencia posterior a la fecha de la incapacidad; dos vigencias y la incapacidad en medio.
 
-- [ ] **Step 2: `parametroVigente(claves, clave, fecha)`**
+- [x] **Step 2: `parametroVigente(claves, clave, fecha)`**
 
 Devuelve el parámetro cuya vigencia cubre la fecha, o `null`. Puro, con las fechas como texto ISO. Que devuelva `null` y no un valor por defecto es la decisión: un valor por defecto sería el número inventado que este plan evita.
 
-- [ ] **Step 3: `repartir(dias, tipo, parametros, fechaInicio)`**
+- [x] **Step 3: `repartir(dias, tipo, parametros, fechaInicio)`**
 
 Devuelve un resultado **discriminado**:
 
@@ -196,11 +196,64 @@ La unión discriminada es lo que impide que una pantalla imprima `empleador: 0` 
 
 El resultado lleva la **fuente** del parámetro: quien mire un reparto tiene que poder ver de qué decreto salió y desde cuándo rige, sin salir de la pantalla.
 
-- [ ] **Step 4: `diasDeIncapacidad(desde, hasta, feriados)`**
+- [x] **Step 4: `diasDeIncapacidad(desde, hasta, feriados)`**
 
 Reutiliza `contarDiasHabiles` y `expandirDias` de `lib/rrhh/habiles.ts`. **No se reimplementa nada de calendario:** si esta función contara distinto que el motor de vacaciones, el mismo rango de fechas daría dos números en dos pantallas.
 
 Devuelve además los días **calendario**, que son los que suele contar una boleta médica. Los dos, nombrados distinto, para que nadie confunda uno con otro — y ninguno de los dos se guarda: la Task 1 dejó en la tabla solo `dias_boleta`, el número del médico, para poder contrastarlo.
+
+#### Cierre de la Task 2
+
+44 pruebas nuevas, escritas antes del módulo. 571 en total (eran 527), `npx tsc --noEmit` exit 0.
+
+**`repartir` se niega a dar un número por cinco motivos, no por dos.** El plan preveía
+`sin_parametro` y `unidad_desconocida`; los otros tres aparecieron escribiendo los casos, y cada uno
+tiene una causa concreta y un arreglo distinto — por eso no se colapsan en un solo error:
+
+| Motivo | Cuándo | Por qué no se puede repartir igual |
+| --- | --- | --- |
+| `sin_parametro` | La clave no está, o está con `valor` nulo | Es el estado de HOY para los tres tipos |
+| `valor_invalido` | El valor cargado no es un entero >= 0 | Se cargan a mano en el SQL Editor y la columna es `numeric`: un `-3` o un `2.5` es un typo a una tecla de distancia, y redondearlo lo esconde |
+| `unidad_desconocida` | La unidad no es de días | `porcentaje` y `lempiras` son unidades legítimas de la tabla —el Incremento 5 las usa— y no significan nada para un reparto de días |
+| `vigencia_ambigua` | Dos vigencias cubren la fecha | El índice único sólo impide dos vigencias ABIERTAS. Elegir la más reciente sería defendible y sería un número inventado a partir de datos malos |
+| `feriados_incompletos` | Unidad en días hábiles y falta un año de feriados | La base del reparto estaría inflada, y el número saldría plausible |
+
+El último tiene una precisión que vale la pena anotar: **dispara sólo cuando cambia el resultado.**
+Con la unidad en días calendario los feriados no entran en la cuenta, así que bloquear ahí sería un
+falso positivo — y un aviso que sale cuando no hace falta es un aviso que la gente aprende a ignorar.
+
+**Lo que la unión discriminada compra, medido:** un parámetro de **cero días** devuelve `ok: true` con
+`patrono: 0`. Sin la unión eso se vería idéntico a "no sé cuántos días paga el patrono". Hay una prueba
+dedicada sólo a esa distinción, porque es la que justifica el diseño entero.
+
+#### Dos cosas que se apartan del plan
+
+**1. `parametroVigente` no devuelve `null`: devuelve un estado de tres.** El plan decía "el parámetro
+que cubre la fecha, o `null`". Con `null`, "no hay ninguno" y "hay dos solapados" se verían igual, y
+el segundo caso necesita un mensaje distinto: uno se arregla cargando el parámetro, el otro
+corrigiendo las vigencias.
+
+**2. `diasDeIncapacidad` recibe también `aniosCargados`, y devuelve el aviso adentro del conteo.**
+El plan le pasaba sólo los feriados. Que el aviso viaje dentro del `ConteoIncapacidad` es lo que hace
+imposible olvidarse de él: `repartir` recibe el conteo entero, así que no hay forma de repartir sin
+que el dato esté a mano. Con los feriados móviles de 2026 y 2027 sin cargar, esto no es una
+precaución teórica.
+
+**Invariantes con prueba propia**, porque son las que se rompen sin que nadie lo note:
+
+- `fechasHabiles.length === habiles` siempre. La lista es lo que se escribe en `rrhh_ausencias` y el
+  número es lo que se le muestra a la gente; si discreparan, la pantalla y la planilla dirían cosas
+  distintas.
+- `patrono + ihss === base` y ninguno negativo, probado sobre seis valores de parámetro. El mínimo no
+  es defensivo: sin él, dos días con un tope de cinco daría `ihss: -3`, y un negativo en una planilla
+  es un cobro.
+- Un rango invertido da cero en los dos conteos, no un negativo.
+- El orden en que llegan las filas de parámetros no cambia cuál se elige.
+
+**`unidad` está tipada como `string`, no como la unión de las cuatro.** Es un dato que cruza la
+frontera de la base: tiparlo estrecho le haría creer al compilador que un `switch` es exhaustivo
+cuando una migración futura puede agregar un valor. Lo que protege de verdad es que `repartir` rechace
+lo que no reconoce.
 
 ---
 
