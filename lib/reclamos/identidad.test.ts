@@ -24,4 +24,19 @@ describe('identidadAsegurado', () => {
   it('devuelve vacío cuando no hay ninguna de las dos', () => {
     expect(identidadAsegurado({ identidad: '' }, '  ')).toBe('')
   })
+
+  // Con la búsqueda ampliada el término puede ser un nombre o un número de
+  // póliza: eso NO es una identidad y no debe guardarse como tal (el flujo de
+  // reclamos la valida contra la póliza y respondería 403 para siempre).
+  it('no cae al término buscado cuando es un nombre', () => {
+    expect(identidadAsegurado({ identidad: '' }, 'lara watson')).toBe('')
+  })
+
+  it('no cae al término buscado cuando es un número de póliza', () => {
+    expect(identidadAsegurado({ identidad: '' }, '687180')).toBe('')
+  })
+
+  it('cae al término formateándolo cuando es una identidad sin guiones', () => {
+    expect(identidadAsegurado({ identidad: '' }, '0801199012345')).toBe('0801-1990-12345')
+  })
 })

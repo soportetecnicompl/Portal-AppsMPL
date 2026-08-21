@@ -6,19 +6,13 @@ import { XCircle, History } from 'lucide-react'
 import { buscarPolizasAction, busquedasRecientesAction, crearReclamoGM } from '@/lib/reclamos/actions'
 import { validarFechaGasto, hoyISO } from '@/lib/reclamos/fecha-gasto'
 import { identidadAsegurado } from '@/lib/reclamos/identidad'
+import { formatTerminoBusqueda } from '@/lib/reclamos/termino-busqueda'
 import type { Poliza, PolizaDependiente } from '@/lib/reclamos/polizas'
 import { AdjuntosDrop } from '@/components/reclamos/adjuntos-drop'
 import type { AdjuntoPendiente } from '@/lib/reclamos/schemas'
 import type { ReclamoBusqueda } from '@/lib/reclamos/types'
 
 const INP = 'border border-brand-10 rounded-sm px-3 py-2 text-sm text-brand-100 outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full bg-ink-0'
-
-// Formatea a ####-####-##### mientras se escribe
-function formatIdentidad(v: string) {
-  const d = v.replace(/\D/g, '').slice(0, 13)
-  const p = [d.slice(0, 4), d.slice(4, 8), d.slice(8, 13)].filter(Boolean)
-  return p.join('-')
-}
 
 interface Afectado { nombre: string; dependiente_id: string; certificado: string }
 
@@ -29,7 +23,7 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
   const [error, setError] = useState('')
 
   // Paso 1
-  const [identidad, setIdentidad] = useState('')
+  const [termino, setTermino] = useState('')
   const [polizas, setPolizas] = useState<Poliza[] | null>(null)
   const [poliza, setPoliza] = useState<Poliza | null>(null)
   const [afectado, setAfectado] = useState<Afectado | null>(null)
@@ -51,14 +45,14 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
   // (queda en el bucket pero nunca se registra en reclamo_adjuntos).
   const [hayAdjuntosSubiendo, setHayAdjuntosSubiendo] = useState(false)
 
-  function buscar(identidadABuscar = identidad) {
+  function buscar(terminoABuscar = termino) {
     setError('')
     startTransition(async () => {
-      const res = await buscarPolizasAction(identidadABuscar)
+      const res = await buscarPolizasAction(terminoABuscar)
       if (!res.ok) { setError(res.error); setPolizas(null); return }
       setPolizas(res.polizas)
       if (res.polizas.length === 0) {
-        setError('No se encontraron pólizas para esa identidad.')
+        setError('No se encontraron pólizas para esa búsqueda.')
         return
       }
       // El historial cambió con esta búsqueda: se relee para que la lista quede al día
@@ -67,7 +61,7 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
   }
 
   function retomar(b: ReclamoBusqueda) {
-    setIdentidad(b.identidad)
+    setTermino(b.identidad)
     buscar(b.identidad)
   }
 
@@ -109,7 +103,7 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
         poliza_numero: poliza.numero_poliza ?? '',
         aseguradora: poliza.aseguradora ?? '',
         asegurado_nombre: poliza.nombre_titular ?? poliza.cliente_principal ?? '',
-        asegurado_identidad: identidadAsegurado(poliza, identidad),
+        asegurado_identidad: identidadAsegurado(poliza, termino),
         datos_tipo: {
           diagnostico: diagnostico.trim(),
           total: Number(total),
@@ -146,14 +140,13 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
       {paso === 1 && (
         <div className="space-y-4">
           <div>
-            <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">No. de identidad del titular</label>
+            <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Buscar póliza</label>
             <div className="flex gap-2">
               <input
                 className={INP}
-                placeholder="Ej. 0801-1990-12345"
-                inputMode="numeric"
-                value={identidad}
-                onChange={e => setIdentidad(formatIdentidad(e.target.value))}
+                placeholder="Identidad, no. de póliza o nombre"
+                value={termino}
+                onChange={e => setTermino(formatTerminoBusqueda(e.target.value))}
                 onKeyDown={e => { if (e.key === 'Enter') buscar() }}
               />
               <button onClick={() => buscar()} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 rounded-sm disabled:opacity-50 whitespace-nowrap transition-colors">

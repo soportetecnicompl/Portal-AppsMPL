@@ -18,16 +18,16 @@ import type { EstadoReclamo, ReclamoBusqueda, ReclamoAdjunto } from './types'
 const revalidate = () => revalidatePath('/portales/seguros/reclamos', 'layout')
 
 export async function buscarPolizasAction(
-  identidad: string,
+  termino: string,
 ): Promise<{ ok: true; polizas: Poliza[] } | { ok: false; error: string }> {
   const { email, perms } = await requireReclamosPerms()
   if (!perms.canCreate) return { ok: false, error: 'No tienes permiso para crear reclamos' }
 
-  const res = await buscarPolizas(identidad)
+  const res = await buscarPolizas(termino)
   if (res.ok && res.polizas.length > 0) {
     await registrarBusqueda(
       email,
-      identidad,
+      termino,
       res.polizas[0].nombre_titular ?? res.polizas[0].cliente_principal ?? '',
       res.polizas.length,
     )
