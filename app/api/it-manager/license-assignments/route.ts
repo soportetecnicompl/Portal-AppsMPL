@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getSupabase } from '@/lib/supabase/server'
+import { ensureITManagerAccess } from '@/lib/it-manager/guard'
 
 export async function GET(req: NextRequest) {
+  if (!(await ensureITManagerAccess())) {
+    return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
+  }
+
   const { searchParams } = new URL(req.url)
   const licenseId = searchParams.get('licenseId')
 
