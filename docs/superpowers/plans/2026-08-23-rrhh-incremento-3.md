@@ -154,36 +154,61 @@ El botón exige **alcance `todos`**, no solo `canCreate`: una jefatura tiene `ca
 
 ---
 
-### Task 3: El motor puro
+### Task 3: El motor puro ✅
 
 Es la lógica que decide si un proceso está listo, y la que no se puede equivocar sin que alguien pague licencias de más.
 
 **Files:**
 - Create: `lib/rrhh/procesos.ts`, `lib/rrhh/procesos.test.ts`
 
-- [ ] **Step 1: Los tests que fallan primero**
+- [x] **Step 1: Los tests que fallan primero**
 
 Casos obligatorios del semáforo: proceso sin tareas; todas completas; una obligatoria pendiente; una no obligatoria pendiente (no bloquea, sí baja el porcentaje); una `bloquea_cierre` pendiente. Del bloqueo: un equipo aún asignado; una licencia aún asignada; los dos; ninguno. De la clase `derivada`: una clave que el motor no conoce.
 
-- [ ] **Step 2: `avance(tareas)` → el semáforo**
+- [x] **Step 2: `avance(tareas)` → el semáforo**
 
 Devuelve `{ total, completadas, pendientes, obligatoriasPendientes, porcentaje, porCarril }`. Puro, sin fechas ni IO.
 
 El porcentaje cuenta **todas** las tareas y los bloqueos solo las obligatorias: son dos preguntas distintas ("cuánto falta" y "se puede cerrar") y juntarlas en un número haría que agregar una tarea opcional pareciera un retroceso.
 
-- [ ] **Step 3: `bloqueos(realidad)` → por qué NO se puede cerrar**
+- [x] **Step 3: `bloqueos(realidad)` → por qué NO se puede cerrar**
 
 Recibe lo que la realidad dice —equipos aún asignados con su valor de compra, licencias aún asignadas con su costo anual— y devuelve la lista de bloqueos con su motivo y su monto. No recibe las tareas: **un bloqueo no se calcula de una casilla.**
 
 Devuelve monto porque es lo que hace que alguien actúe: "3 pendientes" se ignora, "L 45,000 en equipo sin devolver y L 18,000 al año en licencias" no. Es el mismo criterio del aviso de vencimiento de vacaciones.
 
-- [ ] **Step 4: `estadoDerivado(tareas, bloqueos)` y `puedeCerrar(...)`**
+- [x] **Step 4: `estadoDerivado(tareas, bloqueos)` y `puedeCerrar(...)`**
 
 `abierto` mientras falte algo, `bloqueado` si hay bloqueos, `completado` cuando no falta nada. `puedeCerrar` devuelve el resultado discriminado del repo (`{ ok: true } | { ok: false, error }`) con el motivo escrito para que se pueda mostrar tal cual — no un booleano que obligue a la pantalla a redactar la explicación.
 
-- [ ] **Step 5: `comprobarDerivada(clave, realidad)`**
+- [x] **Step 5: `comprobarDerivada(clave, realidad)`**
 
 Cada clave derivada tiene su comprobación, en una tabla `Record<ClaveDerivada, (r: Realidad) => boolean>` escrita entera, para que el compilador exija la fila al agregar una clave. Una clave que no esté en la tabla **no se da por cumplida**: se reporta como no comprobable. Dar por buena una comprobación que no existe es el fallo silencioso de este módulo.
+
+
+**Cómo quedó**
+
+`lib/rrhh/procesos.ts`, puro, 43 tests. La pieza central es `resolverTareas`: la única función que decide si algo está hecho, y el resto del motor consume su salida.
+
+- **`COMPROBACIONES` es un `Record` completo**, no un `Partial`: agregar una clave a `CLAVES_DERIVADAS` sin escribir su comprobación no compila. Y una clave que el motor no conoce devuelve `'no_comprobable'` — nunca `'completada'`. La distinción importa: "pendiente" dice que falta trabajo, "no comprobable" dice que el sistema no sabe cómo averiguarlo, y eso se arregla en la plantilla.
+- **`bloqueos` recibe las tareas pero no les cree.** Entran solo para saber *qué* bloqueos están en juego (cuáles marca la plantilla con `bloquea_cierre`); el bloqueo se calcula **siempre** contra `realidad`. Hay un test que fuerza `completada: true` en las dos tareas bloqueantes y comprueba que el bloqueo sigue ahí.
+- **El monto va en el bloqueo.** "3 pendientes" se ignora; "L 62,900 en juego" no. Mismo criterio que el aviso de vencimiento de vacaciones.
+- **El porcentaje redondea hacia abajo salvo cuando está todo hecho.** 199 de 200 daría 100 al redondear y la pantalla diría "listo" sobre un proceso que no lo está.
+- **Un ticket cancelado no cierra la tarea.** IT decidió no hacerla, pero la tarea sigue haciendo falta.
+- **`puedeCerrar` distingue tres motivos** —bloqueo, no comprobable, obligatoria pendiente— y devuelve el texto listo para mostrar, como `puedeAccionar` en las solicitudes.
+
+**Refinamiento del plan que salió de construirlo.** El plan decía (Task 6 Step 1) que al resolver un ticket había que escribir `completada` en la tarea. El motor lo hace mejor: **deriva la tarea del ESTADO del ticket**, que llega por el join. Consecuencias:
+
+- No hay nada que sincronizar, así que no hay nada que pueda quedar desincronizado. Guardar el estado del ticket en la tarea sería el mismo contador denormalizado que el módulo evita en el saldo de vacaciones.
+- **Reabrir un ticket reabre la tarea sola.** Con la copia guardada, un ticket reabierto habría dejado la tarea cerrada y el semáforo en verde.
+- Task 6 Step 1 deja de ser una escritura y pasa a ser un join en la consulta. Menos código y un punto de fallo menos.
+- Costo: `getProceso` tiene que unir `tickets`. Una consulta más ancha a cambio de una clase entera de desincronización.
+
+Y si el join no trae el estado (`ticket_id` presente, estado ausente), la tarea es `'no_comprobable'` y no se asume nada: asumir resuelto cerraría una tarea por un dato ausente, y asumir abierto esconderían el problema de la consulta.
+
+**Un test estructural que ya se pagó.** Compara las claves derivadas del motor con las del seed de la migración. La primera vez que corrió falló — pero no por un desfase real: mi propio recorte del SQL llegaba hasta el CHECK de `rrhh_proceso_tareas`, que repite `clase in ('derivada','ticket','declarativa')`, y colaba `'ticket'` como si fuera una clave derivada. El test estaba mal medido y lo dijo de inmediato.
+
+Las cinco mutaciones que probé a mano rompen tests distintos, y la más importante —que `bloqueos` lea la casilla en vez del inventario— rompe cinco.
 
 ---
 
@@ -262,9 +287,11 @@ Es el "no se reescribe, se conecta". El cambio en IT Manager tiene que ser peque
 **Files:**
 - Modify: `lib/it-manager/actions.ts`, `components/it-manager/offboarding-wizard.tsx`
 
-- [ ] **Step 1: Que el ticket resuelto cierre la tarea**
+- [x] ~~**Step 1: Que el ticket resuelto cierre la tarea**~~ **Resuelto por el motor (Task 3), sin escritura.**
 
-Donde IT resuelve un ticket, si ese ticket es el `ticket_id` de una tarea, la tarea queda completa. Una sola función exportada desde `lib/rrhh/procesos-server.ts` que IT llama: la lógica de RRHH se queda en RRHH.
+El motor **deriva** la tarea del estado del ticket en vez de guardar una copia de ese estado, así que IT no tiene que avisar nada al resolver: la tarea se ve completa porque el ticket lo está. Reabrir el ticket reabre la tarea sola.
+
+Lo que queda de este step es una consulta, no una acción: `getProceso` une `tickets` para traer `ticket_estado`. Va en la Task 4.
 
 - [ ] **Step 2: Que `confirmOnboarding` y `confirmOffboarding` refresquen el proceso**
 
