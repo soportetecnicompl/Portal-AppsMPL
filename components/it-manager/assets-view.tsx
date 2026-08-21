@@ -11,7 +11,7 @@ import { usePerms } from './permission-context'
 import { Laptop, Monitor, Smartphone, Cable, Package, User, Search, ClipboardList, Eye, Link2, Pencil, Trash2, AlertTriangle } from 'lucide-react'
 import { moneda } from '@/lib/formato'
 import { generarCsv } from '@/lib/csv'
-import { INP, Field, InfoRow, Modal, Toasts, useConfirm, useToast, BotonExportar } from './ui'
+import { BotonExportar, Field, INP, InfoRow, Modal, Toasts, useConfirm, usePestanas, useToast } from './ui'
 
 const TYPE_ICON: Record<string, string> = {
   laptop: '💻', desktop: '🖥️', monitor: '🖥️', phone: '📱', accessory: '🔌', other: '📦',
@@ -55,11 +55,12 @@ type ViewTab = 'detalle' | 'historial'
 
 // ─── Panel de detalle compartido ─────────────────────────────
 function AssetDetailPanel({ asset, viewTab, setViewTab }: { asset: Asset; viewTab: ViewTab; setViewTab: (t: ViewTab) => void }) {
+  const aria = usePestanas(['detalle', 'historial'] as const, viewTab, setViewTab)
   return (
     <>
-      <div className="flex border-b border-brand-10 flex-shrink-0">
+      <div className="flex border-b border-brand-10 flex-shrink-0" {...aria.tablist}>
         {(['detalle','historial'] as ViewTab[]).map(tab => (
-          <button key={tab} onClick={() => setViewTab(tab)}
+          <button key={tab} {...aria.tab(tab)}
             className={`flex-1 py-2.5 text-xs font-medium transition-colors border-b-2 ${
               viewTab === tab ? 'border-brand text-brand' : 'border-transparent text-ink-60 hover:text-brand-100'
             }`}
@@ -70,7 +71,7 @@ function AssetDetailPanel({ asset, viewTab, setViewTab }: { asset: Asset; viewTa
           </button>
         ))}
       </div>
-      <div className="px-5 py-4 overflow-y-auto flex-1">
+      <div className="px-5 py-4 overflow-y-auto flex-1" {...aria.panel}>
         {viewTab === 'detalle' && (
           <div className="grid grid-cols-2 gap-2.5">
             <InfoRow label="Estado">
