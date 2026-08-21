@@ -136,3 +136,20 @@ export function puedeVerSeguros(accessSet: Set<string>, isSuperAdmin: boolean): 
   if (isSuperAdmin) return true
   return portalesDeSeguros().some(p => accessSet.has(p.id))
 }
+
+/**
+ * Módulos que se pintan en la pantalla principal para un usuario concreto: los
+ * que tiene asignados más la tarjeta del grupo Seguros, si puede ver alguno de
+ * sus módulos. Lo que no sale en esta lista no se muestra bloqueado: no se
+ * muestra. El acceso real lo sigue comprobando el guard de cada módulo.
+ */
+export function portalesRaizVisibles(accessSet: Set<string>, isSuperAdmin: boolean): Portal[] {
+  const propios = isSuperAdmin ? portalesRaiz() : portalesRaiz().filter(p => accessSet.has(p.id))
+  return puedeVerSeguros(accessSet, isSuperAdmin) ? [...propios, GRUPO_SEGUROS] : propios
+}
+
+/** Módulos del grupo Seguros que se pintan para un usuario concreto. */
+export function portalesDeSegurosVisibles(accessSet: Set<string>, isSuperAdmin: boolean): Portal[] {
+  if (isSuperAdmin) return portalesDeSeguros()
+  return portalesDeSeguros().filter(p => accessSet.has(p.id))
+}

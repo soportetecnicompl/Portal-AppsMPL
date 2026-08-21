@@ -2,7 +2,7 @@ import { auth } from "@/auth"
 import { redirect } from "next/navigation"
 import { Header } from "@/components/header"
 import { PortalCard } from "@/components/portal-card"
-import { portalesRaiz, GRUPO_SEGUROS, buscarPortalPorId, puedeVerSeguros } from "@/lib/portales"
+import { portalesRaizVisibles, buscarPortalPorId } from "@/lib/portales"
 import { getPortalUserByEmail } from "@/lib/portal-admin/queries"
 import { Lock, Settings } from "lucide-react"
 import Link from "next/link"
@@ -24,11 +24,10 @@ export default async function PortalesPage({
   const isSuperAdmin = portalUser?.is_super_admin ?? false
   const accessSet = new Set(portalUser?.access?.map(a => a.portal_id) ?? [])
 
-  function canAccess(portalId: string) {
-    return isSuperAdmin || accessSet.has(portalId)
-  }
+  // Solo los módulos del usuario: los demás no se pintan bloqueados, no se pintan
+  const visibles = portalesRaizVisibles(accessSet, isSuperAdmin)
 
-  // Nombre del portal bloqueado (si viene del redirect)
+  // Nombre del portal bloqueado (si viene del redirect de un guard, p. ej. por un enlace guardado)
   const blockedPortal = sin_acceso
     ? buscarPortalPorId(sin_acceso)?.nombre ?? sin_acceso
     : null
@@ -65,22 +64,14 @@ export default async function PortalesPage({
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {[...portalesRaiz(), GRUPO_SEGUROS].map(portal => (
-              <PortalCard
-                key={portal.id}
-                portal={portal}
-                locked={
-                  portal.id === GRUPO_SEGUROS.id
-                    ? !puedeVerSeguros(accessSet, isSuperAdmin)
-                    : !canAccess(portal.id)
-                }
-              />
-            ))}
-          </div>
-
-          {!isSuperAdmin && accessSet.size === 0 && (
-            <div className="mt-8 text-center bg-ink-0 border border-brand-10 rounded-md p-10">
+          {visibles.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {visibles.map(portal => (
+                <PortalCard key={portal.id} portal={portal} />
+              ))}
+            </div>
+          ) : (
+            <div className="text-center bg-ink-0 border border-brand-10 rounded-md p-10">
               <Lock className="w-10 h-10 text-brand-30 mx-auto mb-3" strokeWidth={1.75} aria-hidden />
               <p className="text-brand-100 font-semibold">Sin acceso a portales</p>
               <p className="text-ink-40 text-sm mt-1">Contacta al administrador para solicitar acceso.</p>

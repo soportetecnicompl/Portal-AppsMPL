@@ -4,7 +4,7 @@ import Link from "next/link"
 import { ArrowLeft, Lock } from "lucide-react"
 import { Header } from "@/components/header"
 import { PortalCard } from "@/components/portal-card"
-import { GRUPO_SEGUROS, portalesDeSeguros, buscarPortalPorId, puedeVerSeguros } from "@/lib/portales"
+import { GRUPO_SEGUROS, portalesDeSegurosVisibles, buscarPortalPorId, puedeVerSeguros } from "@/lib/portales"
 import { getPortalUserByEmail } from "@/lib/portal-admin/queries"
 
 export default async function SegurosPage({
@@ -25,6 +25,9 @@ export default async function SegurosPage({
   if (!puedeVerSeguros(accessSet, isSuperAdmin)) {
     redirect(`/portales?sin_acceso=${GRUPO_SEGUROS.id}`)
   }
+
+  // Solo los módulos del usuario: los demás no se pintan bloqueados, no se pintan
+  const visibles = portalesDeSegurosVisibles(accessSet, isSuperAdmin)
 
   // Nombre del módulo bloqueado, cuando el guard de uno de los hijos rechaza al usuario
   const blockedPortal = sin_acceso
@@ -57,12 +60,8 @@ export default async function SegurosPage({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {portalesDeSeguros().map(portal => (
-              <PortalCard
-                key={portal.id}
-                portal={portal}
-                locked={!isSuperAdmin && !accessSet.has(portal.id)}
-              />
+            {visibles.map(portal => (
+              <PortalCard key={portal.id} portal={portal} />
             ))}
           </div>
 
