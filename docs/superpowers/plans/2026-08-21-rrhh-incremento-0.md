@@ -181,10 +181,13 @@ Abrir `/portales/admin/roles` (ya abre en RRHH: `roles-view.tsx:291-292` selecci
 - Test: `lib/rrhh/normalizar.test.ts`
 
 **Interfaces:**
-- Produces: tablas `rrhh_departamentos` y `rrhh_puestos`; columnas `departamento_id`, `puesto_id`, `jefe_id`, `tipo_contrato`, `estado_laboral` en `employees`; `normalizarNombre()` en `lib/rrhh/normalizar.ts`.
+- Produces: tablas `rrhh_empresas`, `rrhh_departamentos` y `rrhh_puestos`; columnas `empresa_id`, `departamento_id`, `puesto_id`, `jefe_id`, `tipo_contrato`, `estado_laboral` en `employees`; `normalizarNombre()` en `lib/rrhh/normalizar.ts`.
 - Consumes: `employees.dept` (solo lectura, para el backfill).
 
-**Nota de alcance:** `jefe_id` está en el Incremento 1 del spec (§5.1), pero es el **único** insumo del alcance `equipo`. Sin ella el rol `jefatura` existe y no ve a nadie, o sea que el escalón intermedio del piso de permisos queda inerte. Se adelanta a este incremento por eso, **decidido y aprobado** (ver Decisiones resueltas).
+**Notas de alcance — dos columnas se adelantan a este incremento:**
+
+- **`jefe_id`** está en el Incremento 1 del spec (§5.1), pero es el **único** insumo del alcance `equipo`. Sin ella el rol `jefatura` existe y no ve a nadie, o sea que el escalón intermedio del piso de permisos queda inerte. **Decidido y aprobado** (ver Decisiones resueltas).
+- **`empresa_id`** no estaba en el spec original: el demo de Legadmi reveló que **MPL son tres empresas** (MPL Asesores con 39 en nómina, más dos con ~3 cada una — spec §12.2). Es una columna de la capa organizacional, o sea de este incremento. Agregarla después obliga a migrar cada fila de `employees`, `rrhh_departamentos` y `rrhh_puestos`, y a revisar cada consulta ya escrita. Ahora es un catálogo de tres filas, una columna nulable y un backfill trivial. **El resto del multi-empresa —planillas separadas, numeración y logo por empresa— es del Incremento 5, no de este.**
 
 - [ ] **Step 1: Escribir el test que falla**
 
@@ -229,14 +232,15 @@ Run: `npx vitest run lib/rrhh/normalizar.test.ts` → FAIL, no existe el módulo
 
 Puntos que no son negociables:
 
-- `rrhh_departamentos`: `nombre` (unique sobre el nombre normalizado), `sede text check (sede in ('TGU','SPS','OS','CHL',''))` — espejo exacto del union de `types.ts:1`, sin abrir un segundo catálogo de sedes —, `jefe_id uuid references employees(id) on delete set null`, `centro_costo`, `activo`.
+- `rrhh_empresas`: `nombre`, `razon_social`, `rtn`, `activo`. Tres filas sembradas, con MPL Asesores como la principal. **Sin datos de compensación** — el logo para los documentos y la numeración de planilla son del Incremento 5.
+- `rrhh_departamentos`: `empresa_id uuid references rrhh_empresas(id)`, `nombre` (unique sobre el nombre normalizado **por empresa**, no global: dos empresas pueden tener su propio "Contabilidad"), `sede text check (sede in ('TGU','SPS','OS','CHL',''))` — espejo exacto del union de `types.ts:1`, sin abrir un segundo catálogo de sedes —, `jefe_id uuid references employees(id) on delete set null`, `centro_costo`, `activo`.
 - `rrhh_puestos`: `nombre`, `descripcion`, `departamento_id`, `activo`. **Sin banda salarial**: es dato de compensación y este incremento no la toca (Global Constraints). Se agrega en el Incremento 1, junto al permiso que la protege.
-- Columnas en `employees`: `departamento_id`, `puesto_id`, `jefe_id` (todas `uuid null` con FK `on delete set null`), `tipo_contrato text`, `estado_laboral text`. **Todas nulables o con default**, porque `createEmployee` inserta el objeto del formulario tal cual y una columna `not null` sin default rompería el alta desde IT Manager.
+- Columnas en `employees`: `empresa_id`, `departamento_id`, `puesto_id`, `jefe_id` (todas `uuid null` con FK `on delete set null`), `tipo_contrato text`, `estado_laboral text`. **Todas nulables o con default**, porque `createEmployee` inserta el objeto del formulario tal cual y una columna `not null` sin default rompería el alta desde IT Manager.
 - `check (jefe_id is null or jefe_id <> id)`: corta el auto-ciclo. **No** corta el ciclo de dos (A jefe de B, B jefe de A); de eso se encarga el `Set` de visitados de la Task 4.
-- Índices: `employees(jefe_id)` —lo camina el alcance `equipo`—, `employees(departamento_id)`, y el unique del nombre normalizado del catálogo.
+- Índices: `employees(jefe_id)` —lo camina el alcance `equipo`—, `employees(departamento_id)`, `employees(empresa_id)`, y el unique de `(empresa_id, nombre_normalizado)` del catálogo de departamentos.
 - **RLS: `enable row level security` con CERO políticas** en las dos tablas nuevas. `20240102000000_grants.sql` hizo `ALTER DEFAULT PRIVILEGES … GRANT ALL ON TABLES TO anon`, así que sin RLS el catálogo nace legible con la clave anónima que ya viaja al navegador. Con la service key el servidor sigue leyendo igual.
 - Trigger `set_updated_at` en las dos tablas nuevas, con `drop trigger if exists` antes (el estilo `create trigger` del repo no es idempotente).
-- Backfill como **paso de datos de una pasada**: crear un departamento por cada valor distinto de `nullif(btrim(dept),'')` normalizado, y ligar cada empleado. Debe dejar auditable cuántas filas resolvió.
+- Backfill como **paso de datos de una pasada**: sembrar las tres empresas, poner `empresa_id` de MPL Asesores en las 44 filas existentes (los ~6 de las otras dos empresas los reasigna RRHH desde la pantalla de la Task 5 — el sistema no tiene hoy el dato de quién pertenece a cuál), crear un departamento por cada valor distinto de `nullif(btrim(dept),'')` normalizado, y ligar cada empleado. Debe dejar auditable cuántas filas resolvió.
 
 - [ ] **Step 5: Aplicar y auditar el backfill**
 
@@ -248,17 +252,17 @@ select count(*) filter (where departamento_id is not null) as ligados,
 from employees;
 select nombre, sede from rrhh_departamentos order by nombre;
 ```
-Expected contra el padrón de `seed.sql`: **13 ligados, 31 sin ligar, 44 total**, y **10 departamentos** creados, entre ellos `Producción` y `Producción TGA` como filas **separadas**. Si en la nube los números difieren del seed, anotarlos: son el inventario real que RRHH va a limpiar en la Task 5.
+Expected contra el padrón de `seed.sql`: **13 ligados, 31 sin ligar, 44 total**, y **10 departamentos** creados, entre ellos `Producción` y `Producción TGA` como filas **separadas**. Y `select count(*) from employees where empresa_id is null` → **0**: las 44 quedan en MPL Asesores. Si en la nube los números difieren del seed, anotarlos: son el inventario real que RRHH va a limpiar en la Task 5.
 
 - [ ] **Step 6: `lib/it-manager/types.ts`**
 
-Agregar a la interfaz `Employee`: `departamento_id: string | null`, `puesto_id: string | null`, `jefe_id: string | null`, `tipo_contrato: string`, `estado_laboral: string`.
+Agregar a la interfaz `Employee`: `empresa_id: string | null`, `departamento_id: string | null`, `puesto_id: string | null`, `jefe_id: string | null`, `tipo_contrato: string`, `estado_laboral: string`.
 
 Declararlas **requeridas** (sin `?`) es deliberado: hace saltar el error en `onboarding-wizard.tsx:83-91`, que es un literal de objeto y el único sitio de escritura que el compilador defiende. El otro formulario (`employees-view.tsx:337,341`) usa `as` y una variable, así que ahí TypeScript no protege y hay que revisarlo a mano.
 
 - [ ] **Step 7: Arreglar los sitios de escritura que el compilador señale**
 
-`npx tsc --noEmit` va a marcar `onboarding-wizard.tsx`. Añadir los cinco campos a `NewEmpData` y al literal de `createEmployee` con sus valores neutros (`null`, `''`). **Y a mano**, sin ayuda del compilador: añadir `departamento_id` al prefill de `openEdit()` en `employees-view.tsx:316`. Si se omite, **cada edición de un empleado borraría su `departamento_id`**, porque el objeto `form` viaja completo al `update`.
+`npx tsc --noEmit` va a marcar `onboarding-wizard.tsx`. Añadir los seis campos a `NewEmpData` y al literal de `createEmployee` con sus valores neutros (`null`, `''`). **Y a mano**, sin ayuda del compilador: añadir `departamento_id` al prefill de `openEdit()` en `employees-view.tsx:316`. Si se omite, **cada edición de un empleado borraría su `departamento_id`**, porque el objeto `form` viaja completo al `update`.
 
 - [ ] **Step 8: Verificar**
 
@@ -267,7 +271,7 @@ Expected: 134 + 3 tests en verde, `tsc` exit 0, build limpio.
 
 - [ ] **Step 9: Commit**
 
-`feat(rrhh): catalogos de departamentos y puestos y capa organizacional de employees`
+`feat(rrhh): catalogos de empresas departamentos y puestos y capa organizacional`
 
 ---
 
@@ -476,6 +480,8 @@ Los catálogos son globales y **no** reciben `Alcance`. Forzar un alcance de rel
 - [ ] **Step 5: La pantalla que limpia el backfill**
 
 El backfill de la Task 2 deja departamentos derivados de texto libre: `Producción` y `Producción TGA` como filas separadas, y 31 empleados sin ligar. Esta pantalla es donde RRHH **fusiona, renombra y asigna** — con `normalizarNombre` avisando de colisiones antes de crear un duplicado, y una vista de "empleados sin departamento" para resolverlos. Es parte real del incremento y es lo que suele olvidarse.
+
+También es donde RRHH **reasigna la empresa** de los ~6 colaboradores que no son de MPL Asesores. El backfill los deja todos en la empresa principal porque el sistema no tiene hoy el dato de quién pertenece a cuál; es un dato que solo RRHH conoce.
 
 - [ ] **Step 6: Verificar** — `npm test && npx tsc --noEmit && npm run build`.
 

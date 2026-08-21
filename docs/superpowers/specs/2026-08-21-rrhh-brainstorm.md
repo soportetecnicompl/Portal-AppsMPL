@@ -331,6 +331,7 @@ modelo de datos les dé cabida, no como valores de producción.
 | **Décimo cuarto mes** | Decreto 135-94 — pagadero en junio | Igual, con su propio período de causación |
 | **IHSS** | Régimen del Seguro Social: enfermedad-maternidad e invalidez-vejez-muerte, con techos distintos; riesgos profesionales a cargo del empleador | Tasas y techos por régimen y por vigencia, cuota patronal y cuota del trabajador separadas |
 | **RAP** | Ley del Régimen de Aportaciones Privadas — sobre el excedente del techo del IHSS | Tasa y base configurables; aplica según número de trabajadores |
+| **INFOP** | Aportación patronal al Instituto Nacional de Formación Profesional | Tasa configurable sobre la base que fije la ley; es **solo patronal**, no se deduce al trabajador. Lo nombró el demo de Legadmi (§12.1) y faltaba en esta tabla. |
 | **ISR** | Tabla progresiva anual del SAR, con deducción de gastos médicos sin comprobante | Tabla de tramos versionada por año; retención mensual proyectada con ajuste anual |
 | **Incapacidades** | Primeros días a cargo del empleador, subsidio del IHSS después; maternidad con su propio plazo | Días a cargo de cada parte como parámetro, no como número en el código |
 | **Preaviso** | Código del Trabajo, art. 116 — escala por antigüedad | Tabla de escala parametrizada |
@@ -408,3 +409,151 @@ para el colaborador.
    ¿Se crean con el correo `@mpl.hn` en `portal_users` durante el Incremento 2?
 7. **Retención de datos**: ¿cuánto tiempo se conserva el expediente de alguien que ya salió, y quién
    puede consultarlo?
+
+---
+
+## 12. Lo que aporta el demo de Legadmi (2026-06-24)
+
+Fuente: `Legadmi-MPL: Demo RRHH — 2026-06-24 11:00 CST`, transcripción automática de Gemini
+(1h09m). Participaron Marcelo Pedemonte Lara y Jeffrey Martínez por MPL, y Teresa Guzmán,
+ejecutiva de Legadmi. **Todo lo atribuido a Legadmi son afirmaciones de un demo comercial, no
+hechos verificados.** La transcripción es automática y trae errores de nombres propios
+("LegatMi", "D vivienda" por Davivienda, "residuo de pago" por recibo de pago), así que las
+cifras exactas conviene confirmarlas.
+
+### 12.1 Datos de MPL que el demo dejó en firme
+
+Esto es lo más valioso de la transcripción: no es información sobre Legadmi, es información
+sobre MPL que no estaba en ninguna parte del repositorio.
+
+| Dato | Valor | Qué resuelve |
+|---|---|---|
+| **Número de empresas** | **Tres.** MPL Asesores con 39 en nómina, más dos empresas con ~3 cada una. Todas en Honduras. | **Cambia el modelo de datos** (§12.2). El spec asumía una sola empresa. |
+| **Periodicidad de la planilla** | **Quincenal**, con base de sueldo mensual. | Resuelve la Pregunta Abierta 1 de §11. |
+| **Cómo se lleva hoy** | Excel. No hay sistema. | Resuelve la Pregunta Abierta 4 de §11: la migración inicial del expediente sale de un Excel. |
+| **Reloj marcador** | **Ya existe hardware biométrico**, y hacen **interpretación humana** de las marcas ("es que él hoy tenía una reunión en la mañana"). | Resuelve la Pregunta Abierta 3 de §11, y fija un requisito de diseño (§12.4). |
+| **Banco de pago** | Davivienda, con archivo TXT de dispersión bancaria. | Insumo del Incremento 5. |
+| **Contabilidad** | QuickBooks. El asiento contable de nómina va por centro de costo. | Define el destino de la integración contable. |
+| **Centros de costo** | Comercial y administrativo. | Confirma que `centro_costo` en `rrhh_departamentos` tiene uso real. |
+| **Política de vacaciones** | "Las de ley nada más." | Simplifica: no hay política extra-legal que parametrizar. |
+| **Aportes patronales nombrados** | Aporte, RAP e **INFOP**. | **INFOP faltaba en la tabla de §8.** Se agrega. |
+
+### 12.2 El hallazgo estructural: MPL es multi-empresa
+
+`employees` no tiene ninguna noción de empresa. Los 44 empleados del padrón conviven en una
+sola tabla plana, y el spec entero se escribió asumiendo una sola razón social.
+
+Con tres empresas, cada planilla, cada liquidación, cada constancia laboral y cada archivo
+gubernamental es **por empresa**. Un empleado pertenece a una, y el aguinaldo de una empresa no
+se mezcla con el de otra.
+
+La consecuencia práctica es de secuencia, no de tamaño: **`empresa_id` es una columna de la capa
+organizacional, o sea del Incremento 0.** Agregarla después obliga a migrar cada fila de
+`rrhh_departamentos`, `rrhh_puestos` y `employees`, y a revisar cada consulta ya escrita. Ahora
+es una columna nulable, una tabla de catálogo con tres filas y un backfill trivial (todos a MPL
+Asesores). El resto del multi-empresa —planillas separadas, numeración por empresa, logo por
+empresa en los documentos— vive en el Incremento 5, donde ya existe la planilla.
+
+### 12.3 Requisitos nuevos que el demo reveló
+
+Ninguno cambia el Incremento 0; todos son insumo de los incrementos 1 a 5.
+
+- **Cartas y constancias con parámetros autocompletables.** Constancia salarial, contrato laboral
+  y acciones de personal, generadas desde plantilla con los datos del expediente. El colaborador
+  las **solicita** y RRHH las emite. Es el caso de uso de autoservicio más pedido en cualquier
+  RRHH, y §9 solo lo mencionaba de pasada.
+- **Préstamos con amortización**, visibles al colaborador para que no llame a RRHH a preguntar su
+  saldo. No estaba en el spec.
+- **Comprobante de pago con firma del trabajador**, dentro del portal y no por correo,
+  precisamente para tener trazabilidad de que lo vio. Teresa fue explícita: por correo "no nos
+  damos cuenta".
+- **El colaborador propone cambios a su expediente y RRHH aprueba** antes de que se reflejen. Es
+  un punto medio entre "solo consulta" y "autoservicio de escritura" que resuelve mejor la
+  decisión de §2: el colaborador mantiene sus datos no sensibles al día sin poder alterar nada
+  por su cuenta.
+- **Pasivo laboral** (o "pasivo máximo teórico"): Marcelo lo pidió explícitamente. Es la
+  provisión acumulada de cesantía, vacaciones y décimos a una fecha, con desglose por centro de
+  costo. §7 tiene las provisiones pero no nombraba el reporte.
+- **Conceptos de pago con banderas de comportamiento**: si es gasto o nómina, si suma o resta, si
+  es costo directo o indirecto, sus cuentas contables de débito y crédito, y **si afecta el
+  aguinaldo, las vacaciones y la liquidación**. Esas banderas son la diferencia entre un catálogo
+  de conceptos que sirve y uno decorativo. §5.2 las tenía a medias.
+- **Variación contable**: reasignar el costo de un colaborador a otro centro de costo por un
+  período ("trabajó en comercial este mes, aunque es de administrativo"). Sofisticado, y Marcelo
+  lo entendió al instante.
+- **Feriados en el calendario**, para que el conteo de días hábiles de vacaciones sea correcto.
+- **Información social**: cumpleaños del mes, aniversarios y nuevos ingresos. Cuesta poco y es lo
+  que hace que la gente entre al portal.
+
+### 12.4 El requisito que el demo dejó como advertencia
+
+Teresa fue clara en que su sistema **no** hace interpretación humana de las marcas: si el horario
+es de 8 a 5 y alguien marcó 8:30, descuenta los 30 minutos, sin excepción. MPL hoy hace
+exactamente lo contrario: Jeffrey confirmó que se revisa entrada y salida y "se hace la gestión".
+
+Para el Incremento 4 eso es un requisito, no un detalle: **la marca cruda y la incidencia
+aprobada son dos cosas distintas.** El sistema importa las marcas del reloj, propone la
+incidencia, y una persona la confirma, la ajusta o la descarta con su justificación. Un motor que
+descuente automáticamente sería un retroceso frente al Excel actual.
+
+### 12.5 Dónde el portal ya gana y dónde no
+
+Marcelo le preguntó a Teresa si Legadmi tiene módulo de control de equipos y licencias. La
+respuesta fue **"dotaciones"**: un registro de qué se le entregó a cada persona —laptop,
+suministros, uniformes— con solicitud y aprobación. Es un acta de entrega, no gestión de activos.
+
+Eso deja el mapa competitivo bastante nítido:
+
+| | Portal AppsMPL | Legadmi (según el demo) |
+|---|---|---|
+| Inventario de equipos con serie, precio, estado y AnyDesk | **Existe y está en uso** | No: solo acta de entrega |
+| Licencias con costo, ciclo de facturación y renovaciones | **Existe y está en uso** | No |
+| Costo total por colaborador (salario + equipo + licencias) | Diseñado (§4.4) | Parcial: llega al costo de planilla con conceptos configurables |
+| Tickets con SLA | **Existe y está en uso** | No |
+| Onboarding/offboarding que cruza RRHH e IT | Diseñado (§4.2, §4.3) | No: son módulos separados |
+| Motor de planilla, ISR/IHSS/RAP/INFOP, archivos gubernamentales | Por construir (Incremento 5) | **Su producto principal, 28 años, 18 países** |
+| Archivo bancario y asiento contable | Por construir | Existe, con QuickBooks **sin confirmar** |
+| Autogestión del colaborador | Diseñado | Existe y es maduro |
+| Capacitaciones | No | Solo informativo, sin e-learning |
+
+Y el marco que puso Marcelo al cerrar es el que importa: *"nosotros estamos viendo un ERP que se
+está formando... queremos ver qué otros sistemas podemos complementar o hacer API a nuestro
+ERP"*. No es una disyuntiva de todo o nada. La lectura honesta es que **la planilla es la pieza
+donde comprar tiene más sentido y construir tiene más riesgo** —toca dinero, cambia por decreto
+cada año y exige archivos gubernamentales con formato propio—, mientras que el expediente,
+vacaciones, activos, licencias y el onboarding cruzado son justo donde el portal ya tiene la
+mitad hecha y una integración externa no aportaría nada.
+
+Eso no decide nada por sí solo: falta la propuesta comercial de Legadmi, que Teresa condicionó a
+un formulario de levantamiento y de la que no quiso dar ni un estimado. Su modelo es costo único
+de implementación por horas de consultoría, más suscripción por trabajador en el rango de 0 a
+100. Cuando llegue, la comparación útil no es contra el costo de construir la planilla, sino
+contra el costo de **mantenerla al día cada año** cuando cambien la tabla del ISR, los techos del
+IHSS y el salario mínimo.
+
+### 12.6 Preguntas de §11 que el demo resolvió
+
+- **§11.1 Periodicidad:** quincenal, base mensual. **Resuelta.**
+- **§11.3 Reloj marcador:** ya existe hardware biométrico y hoy la interpretación es humana.
+  **Resuelta**, con el requisito de §12.4.
+- **§11.4 El Excel de RRHH:** confirmado que la nómina se lleva en Excel y que no hay sistema.
+  Falta ver el archivo, pero la fuente de la migración ya no es una incógnita.
+
+Siguen abiertas §11.2 (quién valida el cálculo), §11.5 (super admin y compensación — resuelta
+aparte en el plan del Incremento 0), §11.6 (cuentas de los colaboradores) y §11.7 (retención).
+
+### 12.7 Lo que valida el diseño ya aprobado
+
+Vale registrarlo porque son coincidencias independientes, no confirmación buscada:
+
+- Legadmi tiene exactamente **dos roles en autogestión**: usuario, y supervisor con personal bajo
+  su línea de mando, que ve las vacaciones, incapacidades y expediente **solo de su equipo**. Es
+  el alcance `equipo` de §6, con otro nombre.
+- **Marcelo preguntó dos veces** cómo evitar que contabilidad o el pagador vean los valores
+  individuales de la planilla. Es la separación entre `can_approve` y `can_see_compensation` de
+  §6, planteada por él sin que nadie la propusiera. Y añade un requisito: **generar el archivo
+  bancario es una acción de nivel compensación**, porque el TXT lleva el monto por trabajador
+  sí o sí.
+- **Marcelo pidió el costo total del empleado** con celular y seguros incluidos, que es §4.4.
+- La solicitud de vacaciones con saldo, calendario de hábiles y feriados, y flujo de aprobación
+  por jefatura es, paso por paso, el Incremento 2.
