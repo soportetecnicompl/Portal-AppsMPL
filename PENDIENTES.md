@@ -651,3 +651,100 @@ Los dos están en los recorridos de §7-quater y §8-quater.
 
 **Sigue abierto y no depende de código:** con cuánta antelación se inicia un onboarding. El sistema
 no lo impone, pero de eso depende que el correo esté listo el primer día.
+
+---
+
+# Incremento 4 — Task 1 (incapacidades y parámetros legales)
+
+## 1-quinquies. La undécima migración
+
+`supabase/migrations/20260824000000_rrhh_incapacidades.sql`, después de las diez anteriores.
+
+Crea `rrhh_parametros_legales` y `rrhh_incapacidades`, agrega `rrhh_ausencias.incapacidad_id`, y
+extiende el CHECK de `rrhh_documentos.tipo` con tres tipos nuevos (`boleta_incapacidad`,
+`amonestacion`, `evaluacion`).
+
+**Se puede correr en cualquier momento y no rompe nada que esté funcionando hoy.** A diferencia de la
+migración del Incremento 3, ninguna pantalla existente consulta estas tablas todavía: las pantallas
+que las van a usar son las Tasks 3 en adelante. Aplicada tres veces contra un Postgres 16 real, sin
+errores.
+
+Una sola cosa cambia de comportamiento al aplicarla: el `select` de tipo de documento del expediente
+empieza a ofrecer las tres opciones nuevas.
+
+## 2-quinquies. ⚠️ LO QUE FALTA PARA QUE EL REPARTO FUNCIONE: los días patrono / IHSS
+
+Es el mismo caso que los feriados móviles del Incremento 2, y se resolvió igual: **la estructura
+queda cargada, el número no.**
+
+La migración siembra tres claves con `valor` en nulo:
+
+| Clave | Qué falta confirmar |
+| --- | --- |
+| `incapacidad.enfermedad.dias_patrono` | Cuántos días calendario paga el patrono antes del subsidio del IHSS |
+| `incapacidad.maternidad.dias_patrono` | La maternidad tiene su propio plazo, y no es el de enfermedad |
+| `incapacidad.riesgo_profesional.dias_patrono` | El riesgo profesional lo cubre el IHSS con reglas propias |
+
+**Mientras el valor esté en nulo, la pantalla registra la incapacidad completa —los días, el tipo, la
+boleta, el médico— y AVISA en lugar de mostrar un reparto.** Un reparto mal calculado es dinero mal
+pagado a una persona, y sale plausible. Preferimos no tener el número y decirlo.
+
+Hay una segunda incógnita, más chica y más fácil de pasar por alto: **si esos días se cuentan
+calendario o hábiles.** Está sembrado como `dias_calendario`, que es la práctica habitual, pero
+también es parámetro (columna `unidad`) y conviene confirmarlo en la misma conversación.
+
+Para cargar uno, en el SQL Editor:
+
+```sql
+update rrhh_parametros_legales
+   set valor = <dias>, fuente = '<decreto o artículo>', nota = '', updated_at = now()
+ where clave = 'incapacidad.enfermedad.dias_patrono' and vigente_hasta is null;
+```
+
+Re-aplicar la migración **no** pisa un valor ya cargado: el sembrado va con `on conflict do nothing`,
+y se comprobó cargando un valor y volviendo a correrla entera.
+
+**Si el número cambia más adelante** (un decreto nuevo), no se edita la fila: se le pone
+`vigente_hasta` a la vieja y se inserta la nueva con su `vigente_desde`. Así una incapacidad de marzo
+se sigue recalculando con el parámetro que regía en marzo. El índice único parcial impide dejar dos
+vigencias abiertas de la misma clave, que es el error que de verdad se comete.
+
+### Verificación después de aplicar
+
+```sql
+-- Los tres parámetros. `valor` en null es lo esperado hasta que el contador lo confirme.
+select clave, valor, unidad, vigente_desde, vigente_hasta, fuente
+from rrhh_parametros_legales order by clave;
+
+-- El CHECK de documentos debe listar 14 tipos.
+select pg_get_constraintdef(oid) from pg_constraint
+where conrelid = 'rrhh_documentos'::regclass and conname = 'rrhh_documentos_tipo_check';
+
+-- La columna del vínculo, nullable.
+select column_name, data_type, is_nullable from information_schema.columns
+where table_name = 'rrhh_ausencias' and column_name = 'incapacidad_id';
+```
+
+## 3-quinquies. Lo que YA quedó verificado contra un Postgres 16 real
+
+Sobre una copia del esquema con las diez migraciones anteriores, con **filas de verdad** — que es la
+lección del Incremento 1, donde reporté un CHECK como "no dispara" cuando lo que pasaba era que la
+tabla estaba vacía:
+
+- Tres pasadas de la migración, `exit=0` y cero errores en las tres.
+- Rechazan lo que deben: un `tipo` de documento inventado, `unidad = 'manzanas'`, una vigencia con
+  `vigente_hasta` anterior a `vigente_desde`, una segunda vigencia abierta de la misma clave, una
+  incapacidad con `hasta` anterior a `desde`, `dias_boleta = 0`, y anular sin motivo.
+- Aceptan lo que deben: los tres tipos de documento nuevos, y una vigencia cerrada junto a una abierta
+  de la misma clave.
+- Las tres cascadas, que son las que fallan en silencio: borrar el **documento** deja la incapacidad
+  viva con la boleta en null; borrar la **incapacidad** se lleva sus días de `rrhh_ausencias` y deja
+  intacto el día que no le pertenecía; borrar el **empleado** limpia todo con un solo `delete`, que es
+  lo único que hace `deleteEmployee` de IT Manager.
+
+## 4-quinquies. Sigue pendiente para el resto del Incremento 4
+
+**Un archivo de muestra del reloj marcador**, aunque sea de un solo día, y saber **qué número usa el
+reloj para identificar a cada persona**. Sin eso, el importador se escribiría adivinando el formato de
+las columnas, y un importador que las interpreta mal produce incidencias falsas para las 45 personas
+de la planilla. Las Tasks 2 a 5 no dependen de él; la Task 6 sí.

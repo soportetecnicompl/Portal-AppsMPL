@@ -51,12 +51,13 @@ Un reparto mal calculado es dinero mal pagado a una persona, y sale plausible. P
 
 ---
 
-### Task 1: La migración de incapacidades y parámetros
+### Task 1: La migración de incapacidades y parámetros ✅
 
 **Files:**
-- Create: `supabase/migrations/20260824000000_rrhh_incapacidades.sql`
+- Created: `supabase/migrations/20260824000000_rrhh_incapacidades.sql`
+- Modified: `lib/rrhh/documentos.ts`, `lib/rrhh/documentos.test.ts`
 
-- [ ] **Step 1: `rrhh_parametros_legales` — versionada por vigencia**
+- [x] **Step 1: `rrhh_parametros_legales` — versionada por vigencia**
 
 `clave`, `valor` (numeric), `unidad`, `vigente_desde`, `vigente_hasta` (nullable = vigente), `nota`, `fuente` (el decreto o artículo). Unique por `(clave, vigente_desde)`.
 
@@ -64,19 +65,103 @@ Versionada y no una fila por clave: recalcular una incapacidad de marzo con el p
 
 Se siembran las **claves** de los tres tipos de incapacidad con `valor` nulo y una nota que dice qué falta confirmar. Una clave sin valor es lo que hace que la pantalla avise en vez de calcular.
 
-- [ ] **Step 2: `rrhh_incapacidades` — extiende la ausencia, no la duplica**
+- [x] **Step 2: `rrhh_incapacidades` — extiende la ausencia, no la duplica**
 
 `employee_id`, `tipo` (`enfermedad` | `maternidad` | `riesgo_profesional`), `desde`, `hasta`, `dias_calendario`, `dias_habiles`, `diagnostico`, `medico`, `centro_medico`, `boleta_documento_id` (referencia a `rrhh_documentos`), `estado` (`registrada` | `anulada`), `registrado_por_email`, `notas`.
 
 **NO lleva `dias_empleador` ni `dias_ihss`.** Se derivan del parámetro vigente a la fecha de inicio, con el motor puro de la Task 2. Guardarlos sería el mismo contador denormalizado que el módulo evita en el saldo de vacaciones: el día que el contador confirme el parámetro correcto, las filas viejas mentirían.
 
-- [ ] **Step 3: Extender el CHECK de `rrhh_documentos.tipo`**
+- [x] **Step 3: Extender el CHECK de `rrhh_documentos.tipo`**
 
 Hoy admite once tipos y ninguno sirve para la boleta de incapacidad ni para una amonestación. Se agregan `boleta_incapacidad`, `amonestacion` y `evaluacion`, con el patrón idempotente de siempre: `drop constraint if exists` + `add constraint`, no un `alter` que falle en la segunda pasada.
 
-- [ ] **Step 4: RLS, grants, índices y probar contra un Postgres real**
+- [x] **Step 4: RLS, grants, índices y probar contra un Postgres real**
 
 Índice por `(employee_id, desde)`. RLS con cero políticas y `grant` a `service_role`. Tres pasadas de idempotencia, y comprobar que `deleteEmployee` de IT Manager sigue borrando en cascada con las tablas nuevas colgando — ya son quince.
+
+#### Cierre de la Task 1
+
+Aplicada tres veces contra un Postgres 16 real, sobre una copia del esquema con las diez
+migraciones anteriores: `exit=0` y cero errores en las tres pasadas.
+
+**Lo que se comprobó con datos, no con lectura del SQL.** Es la lección del Incremento 1, donde
+reporté un CHECK como "no dispara" cuando lo que pasaba era que la tabla estaba vacía y el UPDATE
+tocaba cero filas. Diez comprobaciones, cada una con su fila:
+
+| Se intentó | Resultado |
+| --- | --- |
+| Un `tipo` de documento inventado | rechazado por `rrhh_documentos_tipo_check` |
+| Los tres tipos nuevos (`boleta_incapacidad`, `amonestacion`, `evaluacion`) | aceptados |
+| `unidad = 'manzanas'` | rechazada por el CHECK de `unidad` |
+| `vigente_hasta` anterior a `vigente_desde` | rechazada |
+| Una segunda vigencia ABIERTA de la misma clave | rechazada por el índice único parcial |
+| Una vigencia cerrada + una abierta de la misma clave | aceptadas las dos |
+| Una incapacidad con `hasta` anterior a `desde` | rechazada |
+| `dias_boleta = 0` | rechazado |
+| `estado = 'anulada'` sin motivo | rechazada |
+| Borrar el empleado con todo colgando | cascada limpia, sin error |
+
+Y las tres cascadas, que son las que se equivocan en silencio: borrar el **documento** deja la
+incapacidad viva con `boleta_documento_id` en null; borrar la **incapacidad** se lleva sus tres días
+de `rrhh_ausencias` y deja intacto el día que no le pertenecía; borrar el **empleado** limpia todo
+en un solo `delete`, que es lo único que hace `deleteEmployee`.
+
+**Que la re-aplicación no pise un valor cargado, comprobado aparte.** Se cargó `valor = 3` en un
+parámetro, se volvió a correr la migración entera, y el valor siguió ahí. El `on conflict do nothing`
+del sembrado es lo que lo garantiza: una migración idempotente que borra datos cargados no es
+idempotente, es destructiva.
+
+#### Tres decisiones que se apartan de lo que decía este plan
+
+**1. `rrhh_incapacidades` NO guarda `dias_calendario` ni `dias_habiles`; guarda `dias_boleta`.**
+
+El plan los listaba como columnas. Es el mismo error que el módulo evita en el saldo de vacaciones,
+y acá tiene un motivo concreto y presente: **los feriados móviles de 2026 y 2027 todavía no están
+cargados** (PENDIENTES.md §2-ter). Cualquier conteo de días hábiles que se guardara hoy quedaría mal
+el día que se carguen, y quedaría mal en silencio, en una tabla donde el número se traduce a dinero.
+`dias_calendario` es peor todavía: es `hasta - desde + 1`, aritmética pura sobre dos columnas que ya
+están en la fila.
+
+Lo que sí se guarda es `dias_boleta`: **el número que escribió el médico**. Eso no es un cálculo, es
+un hecho del documento, y existe precisamente para poder contrastarlo con el conteo del sistema y
+que una discrepancia se vea, en vez de que el sistema imponga su número sin decir nada.
+
+**2. `unidad` no es decorativa: el motor la lee, y una que no reconozca la rechaza.**
+
+El plan la mencionaba como columna sin más. Al escribir el sembrado apareció la pregunta que faltaba:
+los días del reparto, ¿son calendario o hábiles? Es una segunda incógnita, y la respuesta honesta es
+la misma que para el número — **la unidad también es parámetro**. Queda en la fila (`dias_calendario`
+en el sembrado), y el motor de la Task 2 tiene que leerla en vez de suponerla. Eso agrega una variante
+al resultado discriminado: `'unidad_desconocida'`.
+
+**3. Hacía falta una columna que el plan no había previsto: `rrhh_ausencias.incapacidad_id`.**
+
+Apareció al pensar cómo se anula. Sin la columna, anular tendría que borrar los días por rango de
+fechas — y borraría también los de otra incapacidad que comparta un día. Va con `on delete cascade`
+y no `set null`: un día con `tipo = 'incapacidad'` cuya incapacidad ya no existe es un día que nadie
+puede explicar. Las filas que ya existían quedan en null, y está bien: son las que puso
+`registrarAusenciaDirecta` cuando no había ningún caso al que colgarlas.
+
+#### Y una que el plan no pedía: la prueba del espejo
+
+`TIPOS_DOCUMENTO` en `lib/rrhh/documentos.ts` dice "espejo del CHECK … si cambia uno, cambia el otro"
+desde el Incremento 1, y hasta hoy eso dependía de que alguien leyera el comentario. Esta migración
+es la primera vez que el CHECK cambia, así que se agregó la prueba estructural que lo comprueba: lee
+la **última** definición del CHECK en orden de migración —la que rige— y la compara con la lista.
+
+Las dos formas de romper el espejo son distintas y las dos son malas: un tipo en la lista y no en el
+CHECK hace que la pantalla lo ofrezca y la base lo rechace al subir el archivo; un tipo en el CHECK y
+no en la lista hace que nadie pueda elegirlo.
+
+Probada rompiéndola cuatro veces, y las cuatro la detecta: quitar un tipo del CHECK, quitar un tipo
+de la lista, tomar la **primera** definición en vez de la última, y mover `'otro'` del final al
+principio.
+
+**Verificación:** 527 pruebas en 32 archivos (eran 523), `npx tsc --noEmit` exit 0, `npm run build`
+exit 0.
+
+**Pendiente para MPL:** cargar los tres parámetros cuando el contador los confirme. La migración deja
+el `update` escrito en un comentario, listo para pegar en el SQL Editor.
 
 ---
 
@@ -98,9 +183,14 @@ Devuelve el parámetro cuya vigencia cubre la fecha, o `null`. Puro, con las fec
 Devuelve un resultado **discriminado**:
 
 ```
-| { ok: true; empleador: number; ihss: number; parametro: { valor, fuente, vigente_desde } }
+| { ok: true; empleador: number; ihss: number; parametro: { valor, unidad, fuente, vigente_desde } }
 | { ok: false; motivo: 'sin_parametro'; clave: string }
+| { ok: false; motivo: 'unidad_desconocida'; clave: string; unidad: string }
 ```
+
+La tercera variante salió de la Task 1: la `unidad` del parámetro dice contra qué conteo aplicar el
+número, y suponerla sería inventar la mitad de la respuesta. `repartir` recibe los dos conteos y elige
+por la unidad; si no la reconoce, lo dice.
 
 La unión discriminada es lo que impide que una pantalla imprima `empleador: 0` cuando lo que pasó es que no hay parámetro. Sin ella, "cero días a cargo del empleador" y "no sé cuántos días" se ven igual — y son cosas muy distintas cuando hay un pago de por medio.
 
@@ -110,7 +200,7 @@ El resultado lleva la **fuente** del parámetro: quien mire un reparto tiene que
 
 Reutiliza `contarDiasHabiles` y `expandirDias` de `lib/rrhh/habiles.ts`. **No se reimplementa nada de calendario:** si esta función contara distinto que el motor de vacaciones, el mismo rango de fechas daría dos números en dos pantallas.
 
-Devuelve además los días **calendario**, que son los que suele contar una boleta médica. Los dos, nombrados distinto, para que nadie confunda uno con otro.
+Devuelve además los días **calendario**, que son los que suele contar una boleta médica. Los dos, nombrados distinto, para que nadie confunda uno con otro — y ninguno de los dos se guarda: la Task 1 dejó en la tabla solo `dias_boleta`, el número del médico, para poder contrastarlo.
 
 ---
 

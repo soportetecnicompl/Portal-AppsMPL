@@ -19,7 +19,16 @@ export const TIPOS_PERMITIDOS = [
   'image/heic',
 ]
 
-/** Espejo del CHECK de `rrhh_documentos.tipo` en la migración. Si cambia uno, cambia el otro. */
+/**
+ * Espejo del CHECK de `rrhh_documentos.tipo` en la migración. Si cambia uno, cambia el otro.
+ *
+ * El orden importa y no es alfabético: 'otro' va último porque es el cajón de sastre, y en el
+ * `select` de la pantalla tiene que quedar al final.
+ *
+ * Que este espejo esté al día ya no depende de que alguien lea este comentario: hay una prueba
+ * estructural que lee la última definición del CHECK en las migraciones y la compara con esta
+ * lista. Ver documentos.test.ts.
+ */
 export const TIPOS_DOCUMENTO = [
   { valor: 'contrato', label: 'Contrato laboral' },
   { valor: 'identidad', label: 'Documento de identidad' },
@@ -31,6 +40,9 @@ export const TIPOS_DOCUMENTO = [
   { valor: 'carnet_ihss', label: 'Carné del IHSS' },
   { valor: 'licencia_conducir', label: 'Licencia de conducir' },
   { valor: 'constancia', label: 'Constancia' },
+  { valor: 'boleta_incapacidad', label: 'Boleta de incapacidad' },
+  { valor: 'amonestacion', label: 'Amonestación' },
+  { valor: 'evaluacion', label: 'Evaluación de desempeño' },
   { valor: 'otro', label: 'Otro' },
 ] as const
 

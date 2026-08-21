@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
 import {
-  MAX_BYTES, agruparPorVencimiento, diasHasta, estadoVencimiento,
+  MAX_BYTES, TIPOS_DOCUMENTO, agruparPorVencimiento, diasHasta, estadoVencimiento,
   formaValidaDePath, perteneceAlColaborador, rutaDocumento, validarDocumento,
 } from './documentos'
 
@@ -147,5 +149,71 @@ describe('perteneceAlColaborador y formaValidaDePath', () => {
     expect(formaValidaDePath('no-es-uuid/x.pdf')).toBe(false)
     expect(formaValidaDePath(`${EMP}/sub/carpeta/x.pdf`)).toBe(false)
     expect(formaValidaDePath(EMP)).toBe(false)
+  })
+})
+
+/**
+ * ── El espejo entre el CHECK de la migración y TIPOS_DOCUMENTO ──
+ *
+ * `TIPOS_DOCUMENTO` dice "espejo del CHECK … si cambia uno, cambia el otro" desde el Incremento 1,
+ * y hasta ahora eso dependía de que alguien leyera el comentario. El Incremento 4 agregó tres
+ * tipos, y la próxima vez que se agregue uno el comentario va a seguir ahí sin que nadie lo lea.
+ *
+ * Las dos formas de romperlo son distintas y las dos son malas:
+ *   - un tipo en la lista y no en el CHECK → la pantalla lo ofrece y la base lo rechaza al subir
+ *   - un tipo en el CHECK y no en la lista → nadie puede elegirlo, y el CHECK dice que sí se puede
+ *
+ * Se compara contra la ÚLTIMA definición del CHECK en orden de migración, que es la que rige: el
+ * CHECK se define en 20260822000001 y se redefine en 20260824000000, y quedarse con la primera
+ * daría por buena una lista vieja.
+ */
+describe('TIPOS_DOCUMENTO es espejo del CHECK de la migración', () => {
+  const definicionesDelCheck = (): string[][] => {
+    const dir = join(process.cwd(), 'supabase', 'migrations')
+    const archivos = readdirSync(dir).filter(f => f.endsWith('.sql')).sort()
+    const encontradas: string[][] = []
+    for (const archivo of archivos) {
+      const sql = readFileSync(join(dir, archivo), 'utf8')
+      // `[^;]*?` no puede cruzar un punto y coma, así que la coincidencia queda encerrada en una
+      // sola sentencia y no puede tomar el CHECK de `tipo` de otra tabla (rrhh_ausencias y
+      // rrhh_incapacidades también tienen uno).
+      const re = /rrhh_documentos[^;]*?check \(tipo in \(([^)]*)\)/g
+      let m: RegExpExecArray | null
+      while ((m = re.exec(sql)) !== null) {
+        encontradas.push(
+          m[1].split(',').map(v => v.trim().replace(/^'|'$/g, '')).filter(Boolean),
+        )
+      }
+    }
+    return encontradas
+  }
+
+  it('el CHECK está definido más de una vez, así que tomar la última importa', () => {
+    // Si esto falla porque quedó una sola definición, la prueba de abajo sigue siendo correcta
+    // pero ya no está comprobando que se toma la última. Es un aviso, no un problema.
+    expect(definicionesDelCheck().length).toBeGreaterThan(1)
+  })
+
+  it('los tipos de la última definición del CHECK son exactamente los de TIPOS_DOCUMENTO', () => {
+    const definiciones = definicionesDelCheck()
+    const enLaBase = definiciones[definiciones.length - 1]
+    const enElCodigo = TIPOS_DOCUMENTO.map(t => t.valor)
+
+    expect([...enLaBase].sort()).toEqual([...enElCodigo].sort())
+  })
+
+  it('los tres tipos del Incremento 4 están en las dos puntas', () => {
+    const definiciones = definicionesDelCheck()
+    const enLaBase = definiciones[definiciones.length - 1]
+    const enElCodigo = TIPOS_DOCUMENTO.map(t => t.valor)
+
+    for (const tipo of ['boleta_incapacidad', 'amonestacion', 'evaluacion']) {
+      expect(enLaBase).toContain(tipo)
+      expect(enElCodigo).toContain(tipo)
+    }
+  })
+
+  it("'otro' queda último en la lista: es el cajón de sastre del select", () => {
+    expect(TIPOS_DOCUMENTO[TIPOS_DOCUMENTO.length - 1].valor).toBe('otro')
   })
 })
