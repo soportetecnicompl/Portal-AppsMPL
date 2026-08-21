@@ -3,6 +3,8 @@ import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA } from './alcance'
 import { requireRrhhPerms } from './guard'
+import { crearíaCiclo } from './organigrama'
+import { COLUMNAS_MANDO, type AristaMando } from './types'
 
 const RUTA = '/portales/rrhh'
 const revalidar = () => revalidatePath(RUTA, 'layout')
@@ -262,6 +264,76 @@ export async function registrarMovimiento(
     registrado_por_email: permitido.email,
   })
   if (error) return { error: error.message }
+  revalidar()
+  return { ok: true }
+}
+
+// ── Organigrama ─────────────────────────────────────────────────────────────────
+
+/**
+ * Asigna la jefatura de un colaborador.
+ *
+ * Es la acción que hace que el organigrama exista como dato: hoy los ~60 colaboradores tienen
+ * `jefe_id` en NULL, así que el rol `jefatura` existe y no ve a nadie.
+ *
+ * ── La validación que la base NO puede dar ──
+ * El CHECK `employees_jefe_no_es_si_mismo` corta el auto-ciclo, pero un CHECK no puede mirar
+ * otras filas: A→B→A es perfectamente insertable en Postgres. Y un ciclo no es un error
+ * cosmético — deja a esas personas fuera del árbol y, sobre todo, rompería el alcance 'equipo' si
+ * la caminata no fuera a prueba de ciclos.
+ *
+ * Se lee el organigrama COMPLETO, sin filtrar por alcance, y es deliberado: un ciclo puede pasar
+ * por alguien que quien asigna no ve. Comprobarlo solo dentro de su alcance dejaría pasar
+ * exactamente los ciclos que no puede ver. Se leen dos columnas de ~60 filas.
+ */
+export async function asignarJefe(
+  employeeId: string,
+  jefeId: string | null,
+): Promise<Resultado> {
+  const permitido = await exigir(employeeId)
+  if ('error' in permitido) return permitido
+
+  const sb = getSupabase()
+
+  if (jefeId) {
+    if (jefeId === employeeId) {
+      return { error: 'Un colaborador no puede ser su propia jefatura' }
+    }
+
+    const { data, error } = await sb.from('employees').select(COLUMNAS_MANDO)
+    if (error) return { error: `No se pudo leer el organigrama: ${error.message}` }
+
+    const aristas = (data ?? []) as unknown as AristaMando[]
+    if (crearíaCiclo(aristas, employeeId, jefeId)) {
+      return {
+        error: 'Esa asignación crearía un ciclo en el organigrama: la persona que elegiste ya ' +
+          'reporta, directa o indirectamente, a este colaborador.',
+      }
+    }
+  }
+
+  const { data: antes } = await sb
+    .from('employees')
+    .select('jefe_id')
+    .eq('id', employeeId)
+    .maybeSingle()
+
+  const { error } = await sb.from('employees').update({ jefe_id: jefeId }).eq('id', employeeId)
+  if (error) return { error: error.message }
+
+  // El cambio de jefatura queda en la bitácora: es un movimiento del expediente, igual que un
+  // traslado. Sin esto, "¿quién cambió esto y cuándo?" no tendría respuesta.
+  const anterior = (antes as { jefe_id: string | null } | null)?.jefe_id ?? null
+  if (anterior !== jefeId) {
+    await sb.from('rrhh_movimientos').insert({
+      employee_id: employeeId,
+      tipo: 'cambio_jefatura',
+      valor_anterior: anterior ?? 'sin jefatura',
+      valor_nuevo: jefeId ?? 'sin jefatura',
+      registrado_por_email: permitido.email,
+    })
+  }
+
   revalidar()
   return { ok: true }
 }

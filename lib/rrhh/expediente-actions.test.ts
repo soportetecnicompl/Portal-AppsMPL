@@ -29,12 +29,18 @@ describe('las acciones que tocan compensación piden el permiso', () => {
 
   const funciones = funcionesExportadas()
 
+  /**
+   * La lista explícita es a propósito: obliga a que agregar una acción sea un acto consciente y
+   * no algo que pasa desapercibido. Cuando este test falla por una acción nueva, la pregunta que
+   * hay que responder es si esa acción necesita `compensacion: true`.
+   */
   it('encuentra las acciones del archivo', () => {
     expect(funciones.map(f => f.nombre)).toEqual([
       'guardarDatosPersonales',
       'guardarDatosBancarios',
       'abrirContrato',
       'registrarMovimiento',
+      'asignarJefe',
     ])
   })
 
