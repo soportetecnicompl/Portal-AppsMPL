@@ -1,7 +1,7 @@
 'use client'
 import type { DashboardStats, License, ActivityLog } from '@/lib/it-manager/types'
 import { licAnnualCost } from '@/lib/it-manager/types'
-import { moneda } from '@/lib/formato'
+import { fechaCorta, moneda } from '@/lib/formato'
 import { estadoRenovacion } from '@/lib/it-manager/fechas'
 import {
   Users,
@@ -180,9 +180,7 @@ function RecentActivity({ activity }: { activity: ActivityLog[] }) {
             {activity.slice(0, 8).map((a) => {
               const meta = ACTIVITY_META[a.type] ?? { icon: ClipboardList, bg: 'bg-ink-10', color: 'text-ink-60' }
               const Icon = meta.icon
-              const date = new Date(a.created_at).toLocaleDateString('es-HN', {
-                day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
-              })
+              const date = fechaCorta(a.created_at)
               return (
                 <div key={a.id} className="flex items-start gap-3 py-2 border-b border-brand-10 last:border-0">
                   <div className={`w-8 h-8 rounded-sm ${meta.bg} ${meta.color} flex items-center justify-center shrink-0`}>

@@ -12,11 +12,11 @@
  * en el mes en curso figuraba VENCIDA seis horas antes de tiempo.
  */
 
+import { ZONA } from '@/lib/formato'
+
 /** `licenses.renewal_date` es texto 'YYYY-MM' (el formulario usa `type="month"`). */
 export const MES_ISO = /^\d{4}-(0[1-9]|1[0-2])$/
 
-/** Zona horaria de la operación. Honduras no tiene horario de verano. */
-export const ZONA = 'America/Tegucigalpa'
 
 const MS_DIA = 86_400_000
 

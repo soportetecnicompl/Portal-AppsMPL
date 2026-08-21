@@ -14,6 +14,7 @@ import { STATUS_META, PRIORITY_META, TYPE_META, timeAgo } from './tickets/meta'
 import { SlaBadge, SLADashboard } from './tickets/sla'
 import { TicketDetailModal } from './tickets/detalle-modal'
 import { CreateTicketModal } from './tickets/crear-modal'
+import { fechaHora } from '@/lib/formato'
 
 // ─── Vista principal ───────────────────────────────────────────
 interface Props {
@@ -119,8 +120,8 @@ export function TicketsView({ tickets }: Props) {
               { encabezado: 'Asignado a', valor: t => t.assigned_to },
               { encabezado: 'Reportó',    valor: t => t.created_by },
               { encabezado: 'Correo',     valor: t => t.created_by_email },
-              { encabezado: 'Creado',     valor: t => new Date(t.created_at).toLocaleString('es-HN') },
-              { encabezado: 'Resuelto',   valor: t => (t.resolved_at ? new Date(t.resolved_at).toLocaleString('es-HN') : '') },
+              { encabezado: 'Creado',     valor: t => fechaHora(t.created_at) },
+              { encabezado: 'Resuelto',   valor: t => (t.resolved_at ? fechaHora(t.resolved_at) : '') },
               { encabezado: 'SLA',        valor: t => getSlaInfo(t).label },
             ])}
           />

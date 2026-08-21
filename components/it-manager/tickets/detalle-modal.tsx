@@ -8,6 +8,7 @@ import type { Ticket, TicketComment, TicketStatus, TicketType, TicketPriority } 
 import { INP, Modal, Toasts, useToast } from '../ui'
 import { STATUS_META, PRIORITY_META, TYPE_META, STATUS_FLOW, VARIANT_CLASS, timeAgo } from './meta'
 import { useCatalogos } from './use-catalogos'
+import { fechaCorta, fechaHora } from '@/lib/formato'
 
 export function TicketDetailModal({
   ticket, canEdit, onClose, onUpdated,
@@ -192,11 +193,11 @@ export function TicketDetailModal({
                   </DetailRow>
                 )}
                 <DetailRow label="Fecha creación">
-                  {new Date(ticket.created_at).toLocaleDateString('es-HN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                  {fechaHora(ticket.created_at)}
                 </DetailRow>
                 {ticket.resolved_at && (
                   <DetailRow label="Fecha resolución">
-                    {new Date(ticket.resolved_at).toLocaleDateString('es-HN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                    {fechaCorta(ticket.resolved_at)}
                   </DetailRow>
                 )}
               </div>

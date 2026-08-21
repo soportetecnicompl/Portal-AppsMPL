@@ -44,7 +44,7 @@ function SavingsBadge({ savings }: { savings: number }) {
   if (savings <= 0) return null
   return (
     <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-success-10 text-success-150 border border-success-150/20">
-      <DollarSign className="w-3 h-3" strokeWidth={2} aria-hidden /> Ahorro: ${Math.round(savings).toLocaleString()}/año
+      <DollarSign className="w-3 h-3" strokeWidth={2} aria-hidden /> Ahorro: {moneda(savings)}/año
     </span>
   )
 }
@@ -340,7 +340,7 @@ export function LicensesView({ licenses, employees }: Props) {
             </p>
           </div>
           <div className="text-right flex-shrink-0">
-            <p className="text-xl font-black text-success-150">${Math.round(totalSavings).toLocaleString()}</p>
+            <p className="text-xl font-black text-success-150">{moneda(totalSavings)}</p>
             <p className="text-[10px] text-success-150 font-semibold">por año</p>
           </div>
         </div>
@@ -352,7 +352,7 @@ export function LicensesView({ licenses, employees }: Props) {
           placeholder="Buscar servicio, proveedor..."
           value={q} onChange={e => setQ(e.target.value)} />
         <span className="text-sm text-ink-60">
-          Total anual: <strong className="text-brand">${Math.round(totalAnual).toLocaleString()}</strong>
+          Total anual: <strong className="text-brand">{moneda(totalAnual)}</strong>
         </span>
         <div className="ml-auto flex gap-2">
           <BotonExportar
@@ -465,7 +465,7 @@ export function LicensesView({ licenses, employees }: Props) {
                 </div>
                 <div className="flex justify-between text-xs">
                   <span className="text-ink-60">Renueva: <span className={`font-medium ${(() => { const d = diasHastaRenovacion(l.renewal_date); return d !== null && d <= 7 ? 'text-error-150' : d !== null && d <= 30 ? 'text-warning-150' : 'text-brand-100' })()}`}>{l.renewal_date || '—'}</span></span>
-                  <span className="font-semibold text-brand">${Math.round(annual).toLocaleString()}/año</span>
+                  <span className="font-semibold text-brand">{moneda(annual)}/año</span>
                 </div>
                 {savingsPerYear(l) > 0 && (
                   <SavingsBadge savings={savingsPerYear(l)} />
