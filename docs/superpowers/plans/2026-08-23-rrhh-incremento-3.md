@@ -406,11 +406,11 @@ Lo reescribí para que afirme solo lo que verifica —que el `disabled` usa el r
 
 ---
 
-### Task 9: Verificación y cierre
+### Task 9: Verificación y cierre ✅
 
-- [ ] La tríada. Probar la migración contra un Postgres real, incluida la cascada de `deleteEmployee` con las tres tablas nuevas y el índice único parcial. Recorrido de no-regresión de IT Manager con foco en tickets, onboarding y offboarding. Actualizar `PENDIENTES.md`.
+- [x] La tríada. Probar la migración contra un Postgres real, incluida la cascada de `deleteEmployee` con las tres tablas nuevas y el índice único parcial. Recorrido de no-regresión de IT Manager con foco en tickets, onboarding y offboarding. Actualizar `PENDIENTES.md`.
 
-- [ ] **Lo que hay que comprobar por el cambio de dirección del padrón**, que es lo más delicado de este incremento:
+- [x] **Lo que hay que comprobar por el cambio de dirección del padrón**, que es lo más delicado de este incremento:
   - Que **exista un solo camino** para crear un empleado. Un test estructural que falle si `createEmployee` reaparece, o si algún componente de `components/it-manager/` vuelve a insertar en `employees`. Es el mismo tipo de guarda que `lib/rrhh/esquema.test.ts` puso sobre las columnas sensibles: la decisión la sostiene una prueba, no la memoria de quien la tomó.
   - Que el alta de RRHH escriba las seis columnas organizacionales y la fecha de ingreso, contra un Postgres real.
   - Que el correo duplicado responda con la ficha existente y no con un `23505`.
@@ -424,3 +424,50 @@ Lo reescribí para que afirme solo lo que verifica —que el `disabled` usa el r
 2. **¿La checklist estándar de MPL es la que trae el seed?** El seed va a ser una propuesta razonable (contrato, IHSS, RAP, inducción, correo, equipo, licencias, accesos). La checklist real la tiene RRHH en la cabeza y hay que sentarse a escribirla — es media hora que ahorra que la pantalla nazca con tareas que nadie hace y sin las que sí.
 3. ~~**¿El proceso de onboarding lo inicia RRHH siempre?**~~ **Resuelta por MPL:** sí. *"IT debe alimentarse de los empleados de RRHH; el onboarding tiene fecha de inicio en RRHH y de ahí también se hace la solicitud a IT, para asignación de equipo y licencias."* IT deja de crear personas (Task 6 Step 3) y RRHH gana el alta que hoy no tiene (Task 2). Consecuencia de orden: la Task 2 va antes que la Task 6, o el portal se queda sin forma de contratar.
 4. **¿Cuánto antes de la fecha de ingreso se inicia el proceso?** De eso depende que el correo esté listo el primer día. No es una decisión de código —el sistema no la impone— pero sí de qué avisar y cuándo, y conviene escribirla antes de que la primera persona llegue sin equipo.
+
+**La tríada:** 523 pruebas en 32 archivos, `tsc --noEmit` exit 0, `npm run build` exit 0. Diez rutas de RRHH y las diez de IT Manager compilando. Línea base al cerrar el Incremento 2: 422 pruebas — el Incremento 3 sumó 101.
+
+**Las DIEZ migraciones desde cero contra un Postgres 16.** Base restaurada al esquema previo a RRHH, las diez aplicadas en orden, **tres pasadas completas sin un error**. Sobre esa instalación limpia:
+
+- **17 tablas** `rrhh_*`, todas con RLS activo y **cero políticas**, todas con grant a `service_role`.
+- **`employees` sigue en 19 columnas y cero sensibles** — la premisa del cortafuegos intacta después de diez migraciones.
+- **`tickets` sigue en 16 columnas y ninguna de proceso.** El vínculo vive del lado de RRHH, como se prometió.
+- Los 5 roles en el orden correcto de `created_at`, con `colaborador` último.
+- Los tres triggers sobre `employees` conviven en el orden que dice su nombre.
+- La plantilla con sus 17 tareas, sin duplicar en tres pasadas.
+- `rrhh_proceso_tareas` con **seis** restricciones y ninguna duplicada — el esquema queda idéntico se haya llegado por instalación limpia o por el `ALTER`.
+
+**`deleteEmployee` de IT Manager sigue funcionando, ahora con la cascada de DOS niveles.** Una persona con filas en las trece tablas satélite se borra con un `delete` plano: se van las once directas y también las **siete tareas del proceso**, que cuelgan de `rrhh_procesos` y no de `employees`. El catálogo de plantillas queda intacto. Sin un error de clave ajena.
+
+**Dieciocho restricciones probadas una por una, por código de salida**, sobre la instalación limpia: el correo duplicado y el duplicado de capitalización, el correo con guion bajo que un `ilike` habría confundido, las cuatro combinaciones del índice único parcial (incluida la recontratación, que **sí** se acepta), las cinco de la tarea derivada que no se marca, la idempotencia de la aprobación de vacaciones, que `'incapacidad'` no puede ser una solicitud —la base coincide con `TipoSolicitable`—, `jefe_id` apuntándose a sí mismo, y el `RESTRICT` de una empresa en uso.
+
+**Lo que queda para el recorrido manual** está en `PENDIENTES.md` §7-quater y §8-quater. Los dos puntos que ninguna prueba automática cubre, y por qué:
+
+1. **Resolver un ticket en IT y ver la tarea cumplida en RRHH sin que nadie la marque** — y reabrirlo y verla volver a pendiente. Es la prueba de punta a punta de lo derivado, y cruza dos portales y una base real.
+2. **Que el motivo del cierre esté renderizado junto al botón apagado.** El test verifica que el dato llega a la vista; que esté pintado se comprueba mirando. Está dicho en el propio test.
+
+---
+
+## Cierre del Incremento 3
+
+Nueve tareas, nueve cerradas. Lo que el módulo hace hoy que no hacía antes:
+
+| | |
+|---|---|
+| **El padrón** | Se escribe en RRHH, con fecha de ingreso. IT lo consume. Un test comprueba que hay **un solo** `insert` sobre `employees` en todo el repo. |
+| **El proceso** | Dos carriles, checklist copiada de una plantilla editable sin desplegar. Un solo proceso abierto por persona y tipo. |
+| **El avance** | **Derivado**, no declarado. Una tarea derivada no se puede marcar ni desde la app ni desde la base. |
+| **El carril de IT** | Tickets reales con los `type` que IT ya usa, su SLA sin cambios, y la fecha objetivo escrita en el ticket. |
+| **La compuerta** | Una baja no se cierra con equipo sin devolver o licencias sin revocar, con el monto a la vista. Ningún permiso la salta. |
+| **La salida honesta** | El equipo extraviado se retira del inventario con su motivo. Deja de bloquear porque dejó de existir. |
+| **El semáforo** | Compartido: RRHH ve el avance de los dos carriles, IT ve el suyo y la fecha real. |
+
+**Tres cosas que este incremento descubrió y arregló, que no estaban en el plan:**
+
+1. El UNIQUE de `employees.email` **distingue mayúsculas** — dos fichas de la misma persona, antigüedad partida en dos, y el vínculo del portal apuntando a una de las dos. Cerrado con un índice sobre `lower(btrim(email))`.
+2. La copia de la plantilla no traía `ticket_type`, así que al materializar no se sabía si el ticket era de acceso o de equipo. Agregado a la copia, no consultado en la plantilla — que habría roto el "se copia, no se referencia".
+3. El hallazgo §4-ter del Incremento 2: el offboarding dejaba `estado_laboral` en `'activo'`. Ahora se escribe junto con `status`, y `end_date` toma la fecha **real** de salida y no la de hoy.
+
+**Y dos correcciones a mis propios tests**, las dos por medir lo que no decían medir: el recorte del SQL que colaba `'ticket'` como clave derivada, y el test de la pantalla que "protegía" el motivo del cierre y seguía pasando con el mensaje apagado. Los dos reescritos para afirmar solo lo que verifican.
+
+**Lo que sigue pendiente y no depende de código:** los feriados móviles de 2026 y 2027 (`PENDIENTES.md` §2-ter) y la checklist real de MPL (§5-quater). Y **la pregunta abierta 4** sigue abierta: con cuánta antelación se inicia un onboarding. No es una decisión de código —el sistema no la impone— pero de ella depende que el correo esté listo el primer día.

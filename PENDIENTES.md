@@ -620,3 +620,34 @@ volver a tener altas sin fecha de ingreso, que es de donde salía el problema.
       escrito al lado**. Es lo único de estas pantallas que ninguna prueba automática cubre: el test
       verifica que el dato llega, no que esté renderizado.
 - [ ] Cancelar un proceso de prueba con un motivo y confirmar que el motivo queda visible.
+
+## 9-quater. Cierre del Incremento 3 — lo verificado y lo que falta
+
+**Verificado contra un Postgres 16, sobre una instalación LIMPIA de las diez migraciones:**
+tres pasadas sin errores; 17 tablas `rrhh_*` con RLS y cero políticas; `employees` sigue en 19
+columnas y **cero sensibles**; `tickets` sigue en 16 columnas y **ninguna de proceso**;
+`deleteEmployee` arrastra en cascada las once tablas directas **y las siete tareas del proceso**,
+que cuelgan de `rrhh_procesos` (cascada de dos niveles), dejando el catálogo intacto; y dieciocho
+restricciones probadas una por una por código de salida.
+
+**Las 523 pruebas y `tsc --noEmit` cubren la lógica.** Lo que NO cubren, y por qué:
+
+1. **Que la pantalla pinte lo que el servidor calculó.** Los tests estructurales verifican que el
+   dato llega a la vista, no que esté renderizado. Un caso concreto está anotado en el propio test:
+   el motivo del cierre junto al botón apagado.
+2. **El cruce de los dos portales sobre datos reales.** Resolver un ticket en IT y ver la tarea
+   cumplida en RRHH sin que nadie la marque es la prueba de punta a punta de todo el diseño, y no
+   hay forma de escribirla sin las dos aplicaciones y una base.
+
+Los dos están en los recorridos de §7-quater y §8-quater.
+
+**Orden para poner esto en marcha:**
+
+1. Correr las consultas de §2-quater (duplicados de correo). Si devuelven filas, resolverlas.
+2. Correr `20260823000000_rrhh_procesos.sql`.
+3. Revisar la checklist sembrada con RRHH (§5-quater) y ajustarla desde la tabla.
+4. Recorrido de §8-quater (las pantallas nuevas) y §7-quater (no-regresión de IT Manager).
+5. Cargar los feriados móviles (§2-ter). Es lo único que sigue bloqueando el uso de vacaciones.
+
+**Sigue abierto y no depende de código:** con cuánta antelación se inicia un onboarding. El sistema
+no lo impone, pero de eso depende que el correo esté listo el primer día.
