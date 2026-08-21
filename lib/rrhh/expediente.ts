@@ -1,5 +1,6 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
+import type { ClienteRrhh } from './cliente'
 import { alcanzaA, aplicarAlcance, type Alcance } from './alcance'
 import {
   columnasContrato, columnasExpediente, columnasMovimiento, marcarCompensacion,
@@ -34,29 +35,6 @@ import {
  * de esquema en una lista vacía sin mensaje. Aquí "no tiene contratos" y "la consulta falló" no
  * pueden verse igual.
  */
-
-type Resultado = { data: unknown; error: { message: string } | null }
-
-/**
- * Lo mínimo que se necesita del cliente de Supabase, declarado estructuralmente.
- *
- * No es abstracción por gusto: es lo que permite que las pruebas inyecten un doble que RECUERDA
- * qué lista de columnas se pidió. Sin eso, la propiedad más importante del módulo —que la
- * consulta use la lista base cuando falta el permiso— quedaría sin probar, y es justo donde el
- * error es fácil de cometer y difícil de notar.
- */
-export interface ConsultaRrhh extends PromiseLike<Resultado> {
-  select(columnas: string): ConsultaRrhh
-  eq(columna: string, valor: unknown): ConsultaRrhh
-  in(columna: string, valores: readonly string[]): ConsultaRrhh
-  order(columna: string, opciones?: { ascending?: boolean }): ConsultaRrhh
-  limit(n: number): ConsultaRrhh
-  maybeSingle(): PromiseLike<Resultado>
-}
-
-export interface ClienteRrhh {
-  from(tabla: string): ConsultaRrhh
-}
 
 /** El cliente real. El cast es el único de este archivo y vive aquí, no en cada función. */
 function clientePorDefecto(): ClienteRrhh {

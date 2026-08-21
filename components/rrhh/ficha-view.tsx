@@ -1,7 +1,7 @@
 'use client'
 import { useState } from 'react'
 import {
-  Banknote, Briefcase, EyeOff, History, IdCard, Laptop, Lock,
+  Banknote, Briefcase, EyeOff, FileText, History, IdCard, Laptop, Lock,
   Monitor, Package, Phone, Plug, Smartphone, TriangleAlert,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -9,13 +9,16 @@ import type { ContratoVisible, ExpedienteVisible, MovimientoVisible } from '@/li
 import type { Colaborador } from '@/lib/rrhh/types'
 import type { EquipoAsignado, LicenciaAsignada } from '@/lib/rrhh/ficha'
 import { ANIOS_AMORTIZACION, lempiras, type Costo } from '@/lib/rrhh/costo'
+import type { Documento } from '@/lib/rrhh/documentos-server'
+import { agruparPorVencimiento } from '@/lib/rrhh/documentos'
+import { DocumentosDrop } from './documentos-drop'
 
 const ICONO_EQUIPO: Record<string, LucideIcon> = {
   laptop: Laptop, desktop: Monitor, monitor: Monitor,
   phone: Smartphone, accessory: Plug, other: Package,
 }
 
-type Pestania = 'expediente' | 'contrato' | 'equipos' | 'trayectoria'
+type Pestania = 'expediente' | 'contrato' | 'documentos' | 'equipos' | 'trayectoria'
 
 interface Props {
   colaborador: Colaborador
@@ -25,14 +28,19 @@ interface Props {
   movimientos: MovimientoVisible[]
   equipos: EquipoAsignado[]
   licencias: LicenciaAsignada[]
+  documentos: Documento[]
+  /** Fecha de referencia del servidor: el navegador no decide qué día es hoy. */
+  hoy: string
   costo: Costo
   puedeVerCompensacion: boolean
   puedeEditar: boolean
+  puedeEliminar: boolean
 }
 
 export function FichaView({
   colaborador: c, departamento, expediente, contratos, movimientos,
-  equipos, licencias, costo, puedeVerCompensacion,
+  equipos, licencias, documentos, hoy, costo, puedeVerCompensacion,
+  puedeEditar, puedeEliminar,
 }: Props) {
   const [pestania, setPestania] = useState<Pestania>('expediente')
 
@@ -43,6 +51,7 @@ export function FichaView({
     ...(puedeVerCompensacion
       ? [{ k: 'contrato' as const, label: 'Contrato', Icon: Banknote, n: contratos.length }]
       : []),
+    { k: 'documentos', label: 'Documentos', Icon: FileText, n: documentos.length },
     { k: 'equipos', label: 'Equipos y licencias', Icon: Laptop, n: equipos.length + licencias.length },
     { k: 'trayectoria', label: 'Trayectoria', Icon: History, n: movimientos.length },
   ]
@@ -95,6 +104,18 @@ export function FichaView({
 
       {pestania === 'expediente' && <Expediente expediente={expediente} puedeVerCompensacion={puedeVerCompensacion} />}
       {pestania === 'contrato' && <Contratos contratos={contratos} vigente={vigente} />}
+      {pestania === 'documentos' && (
+        <div className="space-y-3">
+          <Vencimientos documentos={documentos} hoy={hoy} />
+          <DocumentosDrop
+            employeeId={c.id}
+            documentos={documentos}
+            hoy={hoy}
+            puedeEditar={puedeEditar}
+            puedeEliminar={puedeEliminar}
+          />
+        </div>
+      )}
       {pestania === 'equipos' && <EquiposYLicencias equipos={equipos} licencias={licencias} />}
       {pestania === 'trayectoria' && <Trayectoria movimientos={movimientos} />}
     </div>
@@ -308,6 +329,31 @@ function Trayectoria({ movimientos }: { movimientos: MovimientoVisible[] }) {
         </li>
       ))}
     </ol>
+  )
+}
+
+/**
+ * Aviso de lo que requiere atención: vencido más lo que vence en 30 días. Solo aparece cuando hay
+ * algo que hacer — un tablero que siempre está en pantalla deja de leerse.
+ */
+function Vencimientos({ documentos, hoy }: { documentos: Documento[]; hoy: string }) {
+  const g = agruparPorVencimiento(documentos, hoy)
+  if (g.requierenAtencion === 0) return null
+  return (
+    <div className="bg-warning-10 border border-warning-150/25 rounded-md px-4 py-3 flex items-start gap-2">
+      <TriangleAlert className="w-4 h-4 text-warning-150 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
+      <p className="text-sm text-ink-60 leading-relaxed">
+        {g.vencidos.length > 0 && (
+          <><strong className="text-warning-200">{g.vencidos.length}</strong>{' '}
+          {g.vencidos.length === 1 ? 'documento vencido' : 'documentos vencidos'}</>
+        )}
+        {g.vencidos.length > 0 && g.porVencer30.length > 0 && ' · '}
+        {g.porVencer30.length > 0 && (
+          <><strong className="text-warning-200">{g.porVencer30.length}</strong>{' '}
+          {g.porVencer30.length === 1 ? 'vence' : 'vencen'} en los próximos 30 días</>
+        )}
+      </p>
+    </div>
   )
 }
 

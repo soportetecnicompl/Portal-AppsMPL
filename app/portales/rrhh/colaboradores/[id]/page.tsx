@@ -3,6 +3,7 @@ import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getColaborador } from '@/lib/rrhh/queries'
 import { getContratos, getContratoVigente, getExpediente, getMovimientos } from '@/lib/rrhh/expediente'
 import { getEquiposAsignados, getLicenciasAsignadas } from '@/lib/rrhh/ficha'
+import { getDocumentos } from '@/lib/rrhh/documentos-server'
 import { getDepartamentos } from '@/lib/rrhh/catalogos'
 import { costoAnual } from '@/lib/rrhh/costo'
 import { FichaView } from '@/components/rrhh/ficha-view'
@@ -22,7 +23,7 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
   // no existe. Distinguir "no existe" de "existe y no podés verla" filtra información.
   if (!colaborador) notFound()
 
-  const [expediente, contratos, vigente, movimientos, equipos, licencias, departamentos] =
+  const [expediente, contratos, vigente, movimientos, equipos, licencias, documentos, departamentos] =
     await Promise.all([
       getExpediente(alcance, verComp, id),
       getContratos(alcance, verComp, id),
@@ -30,11 +31,16 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
       getMovimientos(alcance, verComp, id),
       getEquiposAsignados(alcance, id),
       getLicenciasAsignadas(alcance, id),
+      getDocumentos(alcance, id),
       getDepartamentos({ incluirInactivos: true }),
     ])
 
   // El salario solo entra al cálculo si el contrato vigente vino con compensación. La unión
   // discriminada obliga a comprobarlo: sin el `vigente.compensacion` esto no compila.
+  // La fecha de referencia se calcula en el SERVIDOR. Si el cálculo de vencimientos usara la
+  // fecha del navegador, cambiar el reloj de la máquina cambiaría qué documentos están vencidos.
+  const hoy = new Date().toISOString().slice(0, 10)
+
   const salarioMensual = vigente && vigente.compensacion ? vigente.salario_base : null
   const costo = costoAnual({ salarioMensual, equipos, licencias })
 
@@ -49,9 +55,12 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
         movimientos={movimientos}
         equipos={equipos}
         licencias={licencias}
+        documentos={documentos}
+        hoy={hoy}
         costo={costo}
         puedeVerCompensacion={verComp}
         puedeEditar={perms.canEdit}
+        puedeEliminar={perms.canDelete}
       />
     </div>
   )

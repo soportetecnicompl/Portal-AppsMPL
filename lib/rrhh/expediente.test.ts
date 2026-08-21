@@ -5,7 +5,7 @@ import {
   COLUMNAS_EXPEDIENTE_BASE, COLUMNAS_EXPEDIENTE_COMPLETO,
 } from './compensacion'
 import { getContratos, getContratoVigente, getExpediente } from './expediente'
-import type { ClienteRrhh } from './expediente'
+import type { ClienteRrhh } from './cliente'
 
 /**
  * Doble de prueba del builder de PostgREST que RECUERDA lo que se le pidió.
