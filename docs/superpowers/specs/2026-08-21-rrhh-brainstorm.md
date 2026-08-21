@@ -364,6 +364,17 @@ Motor de derecho por antigüedad, `rrhh_solicitudes` con bandeja de aprobación 
 calendario de ausencias por sede y departamento, autoservicio de consulta para el colaborador.
 *Es el incremento que más carga administrativa quita a RRHH.*
 
+**Añadido tras el demo de Legadmi (§12):**
+- **Carga de los saldos de vacaciones existentes**, con pantalla de conciliación contra el Excel
+  de RRHH. Es lo que faltaba y sin ello el módulo arranca con el saldo equivocado para las 45
+  personas: un motor de devengo correcto sobre un saldo inicial inventado da resultados
+  incorrectos. Teresa describió su propia implementación como "carga de históricos, de saldos…
+  los saldos de vacaciones, la antigüedad de los trabajadores".
+- **Calendario de feriados de Honduras**, incluida la Semana Morazánica, que se mueve. Sin él una
+  solicitud de 3 días descuenta 3 corridos en vez de 3 hábiles.
+- **Notificación por correo al aprobador** y **campanita de pendientes**. El spec asumía que la
+  jefatura entra al portal por su cuenta; sin aviso las solicitudes se quedan esperando.
+
 ### Incremento 3 — Onboarding y offboarding unificados
 Proceso de dos carriles, tareas de IT materializadas como tickets, semáforo compartido, y el
 bloqueo de la liquidación hasta que IT confirme devolución de equipos y revocación de licencias.
@@ -373,10 +384,33 @@ bloqueo de la liquidación hasta que IT confirme devolución de equipos y revoca
 `rrhh_incapacidades` con reparto empleador/IHSS, `rrhh_marcajes` con índices y particionado,
 evaluaciones por período, amonestaciones con documento.
 
+**Añadido tras el demo de Legadmi (§12):**
+- **La marca cruda y la incidencia aprobada son dos entidades distintas** (§12.4). El sistema
+  importa del reloj, *propone* la incidencia, y una persona la confirma, ajusta o descarta con su
+  justificación. Un motor que descuente automáticamente sería un retroceso frente al Excel.
+- **Turno / horario del colaborador**: sin él no hay contra qué comparar la marca.
+- **Horas extras cargadas por la jefatura** sobre alguien de su equipo, pasando por aprobación.
+
 ### Incremento 5 — Planilla y liquidaciones
 `rrhh_parametros_legales`, catálogo de conceptos, motor de cálculo con snapshot inmutable,
-planilla quincenal o mensual, décimo tercero y décimo cuarto, liquidaciones, comprobante de pago
-para el colaborador.
+planilla **quincenal con base de sueldo mensual** (confirmado en §12.1), décimo tercero y décimo
+cuarto, liquidaciones, comprobante de pago para el colaborador.
+
+**Añadido tras el demo de Legadmi (§12):**
+- **Grupo de pago** como concepto propio (frecuencia, base salarial, días hábiles), distinto del
+  contrato laboral de `rrhh_contratos`.
+- **Retroactivos**: un aumento con fecha pasada sobre una planilla ya cerrada. El principio de
+  inmutabilidad obliga a resolverlo como ajuste en el período siguiente, y hay que escribirlo.
+- **Cierre contable independiente del cierre de nómina**: son dos cierres, no uno. Afecta la
+  máquina de estados de la planilla.
+- **Archivo bancario de Davivienda y archivos gubernamentales de RAP, ISR, IHSS e INFOP.**
+  Generar el archivo bancario es una acción de nivel compensación: el TXT lleva el monto por
+  trabajador sí o sí, y por eso lo debe emitir RRHH y no el pagador (§12.7).
+- **Pasivo laboral** por centro de costo, pedido explícitamente por Marcelo.
+- **Firma del colaborador en el comprobante de pago**, dentro del portal y no por correo, para
+  tener trazabilidad de que lo vio.
+- **Multi-empresa en la planilla**: tres planillas separadas, numeración y logo por empresa.
+  La columna `empresa_id` la aporta el Incremento 0.
 
 ---
 
