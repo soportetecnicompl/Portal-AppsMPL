@@ -7,7 +7,7 @@ import { ROLE_COLORS } from '@/lib/portal-admin/types'
 import { createPortalRole, updatePortalRole, deletePortalRole } from '@/lib/portal-admin/actions'
 import type { Portal } from '@/lib/portales'
 import { PortalIcon } from '@/components/portal-icon'
-import { X, AlertCircle, Pencil, Trash2, Ticket, Plus, Shield, CircleCheck } from 'lucide-react'
+import { X, AlertCircle, Pencil, Trash2, Ticket, Plus, Shield, CircleCheck, CheckCircle2, Banknote, EyeOff } from 'lucide-react'
 
 // ─── Toast ─────────────────────────────────────────────────────
 function useToast() {
@@ -29,10 +29,13 @@ function ColorDot({ color, size = 'md' }: { color: string; size?: 'sm' | 'md' })
 // ─── Permission chips ─────────────────────────────────────────
 function PermChips({ role }: { role: PortalRoleDB }) {
   const perms = [
-    { key: 'can_create', label: 'Crear',    val: role.can_create },
-    { key: 'can_edit',   label: 'Editar',   val: role.can_edit   },
-    { key: 'can_delete', label: 'Eliminar', val: role.can_delete  },
-    { key: 'can_ticket', label: 'Tickets',  val: role.can_ticket  },
+    { key: 'can_create',           label: 'Crear',       val: role.can_create           },
+    { key: 'can_edit',             label: 'Editar',      val: role.can_edit             },
+    { key: 'can_delete',           label: 'Eliminar',    val: role.can_delete           },
+    { key: 'can_ticket',           label: 'Tickets',     val: role.can_ticket           },
+    { key: 'can_approve',          label: 'Aprobar',     val: role.can_approve          ?? false },
+    { key: 'can_payroll',          label: 'Planilla',    val: role.can_payroll          ?? false },
+    { key: 'can_see_compensation', label: 'Compensación', val: role.can_see_compensation ?? false },
   ]
   return (
     <div className="flex flex-wrap gap-1 mt-2">
@@ -69,10 +72,13 @@ function RoleModal({
   const [desc, setDesc]   = useState(editing?.description ?? '')
   const [color, setColor] = useState(editing?.color ?? 'gray')
   const [perms, setPerms] = useState({
-    can_create: editing?.can_create ?? false,
-    can_edit:   editing?.can_edit   ?? false,
-    can_delete: editing?.can_delete ?? false,
-    can_ticket: editing?.can_ticket ?? false,
+    can_create:           editing?.can_create           ?? false,
+    can_edit:             editing?.can_edit             ?? false,
+    can_delete:           editing?.can_delete           ?? false,
+    can_ticket:           editing?.can_ticket           ?? false,
+    can_approve:          editing?.can_approve          ?? false,
+    can_payroll:          editing?.can_payroll          ?? false,
+    can_see_compensation: editing?.can_see_compensation ?? false,
   })
   const [error, setError] = useState('')
 
@@ -185,10 +191,13 @@ function RoleModal({
             <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-2">Permisos</label>
             <div className="grid grid-cols-2 gap-2">
               {[
-                { k: 'can_create' as const, label: 'Crear registros',    Icon: Plus,    desc: 'Crear empleados, equipos, licencias, tickets' },
-                { k: 'can_edit'   as const, label: 'Editar y asignar',   Icon: Pencil,  desc: 'Editar datos y asignar equipos/licencias'      },
-                { k: 'can_delete' as const, label: 'Eliminar registros', Icon: Trash2,  desc: 'Eliminar permanentemente cualquier registro'    },
-                { k: 'can_ticket' as const, label: 'Gestionar tickets',  Icon: Ticket,  desc: 'Crear tickets, cambiar estado, comentar'        },
+                { k: 'can_create'           as const, label: 'Crear registros',    Icon: Plus,         desc: 'Crear empleados, equipos, licencias, tickets' },
+                { k: 'can_edit'             as const, label: 'Editar y asignar',   Icon: Pencil,       desc: 'Editar datos y asignar equipos/licencias'      },
+                { k: 'can_delete'           as const, label: 'Eliminar registros', Icon: Trash2,       desc: 'Eliminar permanentemente cualquier registro'    },
+                { k: 'can_ticket'           as const, label: 'Gestionar tickets',  Icon: Ticket,       desc: 'Crear tickets, cambiar estado, comentar'        },
+                { k: 'can_approve'          as const, label: 'Aprobar solicitudes', Icon: CheckCircle2, desc: 'Aprobar endosos, vacaciones y permisos'        },
+                { k: 'can_payroll'          as const, label: 'Correr planilla',    Icon: Banknote,     desc: 'Calcular y cerrar planilla, generar archivo bancario' },
+                { k: 'can_see_compensation' as const, label: 'Ver compensación',   Icon: EyeOff,       desc: 'Ver salarios y compensación de otras personas'  },
               ].map(p => (
                 <button
                   key={p.k}
