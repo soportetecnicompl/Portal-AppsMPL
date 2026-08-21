@@ -568,3 +568,36 @@ update rrhh_plantilla_tareas set activo = false where clave = 'induccion';
 motor sabe comprobar (`equipo_asignado`, `licencias_asignadas`, `equipos_devueltos`,
 `licencias_revocadas`). Una clave derivada que el motor no conozca es una tarea que no se va a
 poder cerrar nunca.
+
+## 7-quater. ⚠️ Recorrido de no-regresión de IT Manager — el cambio de dirección del padrón
+
+Este es el cambio de este incremento que **toca IT Manager en producción**. Ninguna de esas
+pantallas tiene tests, así que la única red es este recorrido. Hacerlo **después** de correr la
+décima migración.
+
+- [ ] `/portales/it-manager/employees` — la lista carga y muestra datos. El botón de arriba a la
+      derecha ahora dice **"Dar de alta en RRHH"** y lleva a `/portales/rrhh/colaboradores`.
+- [ ] **Editar** un empleado desde esa lista sigue funcionando y guarda. (Se quitó el alta, no la
+      edición.)
+- [ ] **Borrar** un empleado sigue funcionando. La cascada por las trece tablas satélite está
+      probada contra un Postgres real, pero conviene verlo una vez en la nube.
+- [ ] `/portales/it-manager/onboarding` — el paso 1 **ya no tiene formulario de alta**. Muestra los
+      onboardings en curso de RRHH (si hay) y el selector del padrón. Completar un onboarding
+      entero: asignar equipo y licencias, y confirmar.
+- [ ] Después de ese onboarding, abrir el proceso en RRHH y confirmar que **"Equipo asignado" y
+      "Licencias asignadas" aparecen cumplidas** sin que nadie las haya marcado. Es la prueba de que
+      lo derivado funciona de punta a punta.
+- [ ] `/portales/it-manager/offboarding` — **desmarcar** una licencia a propósito en el paso 3 y
+      llegar al resumen: tiene que aparecer el aviso amarillo con lo que se queda asignado y su
+      costo anual. Confirmar la baja.
+- [ ] Abrir el proceso de baja en RRHH: esa licencia tiene que aparecer como **bloqueo**, con su
+      monto, y el proceso no debe poder cerrarse.
+- [ ] Revocar la licencia en IT y volver: el bloqueo desaparece y el cierre se habilita.
+- [ ] `/portales/it-manager/tickets` — la cola sigue mostrando tickets. Los tickets creados desde un
+      proceso de RRHH aparecen como `acceso` o `equipo`, con su SLA, dentro de los filtros de
+      siempre.
+- [ ] `costs`, `assets`, `licenses`, `renewals`, `actividad` y el tablero: que muestren datos.
+
+**Si algo del alta hace falta con urgencia y RRHH no está disponible**, el camino no es volver a
+crear desde IT: es darle acceso al portal de RRHH a quien lo necesite. Volver a abrir esa puerta es
+volver a tener altas sin fecha de ingreso, que es de donde salía el problema.

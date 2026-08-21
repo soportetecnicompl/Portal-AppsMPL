@@ -4,7 +4,32 @@ import { getSupabase } from '@/lib/supabase/server'
 import type { Employee, Asset, License, ActivityType } from './types'
 
 const PATH = '/portales/it-manager'
-const revalidate = () => revalidatePath(PATH, 'layout')
+
+/**
+ * Se revalidan LOS DOS portales.
+ *
+ * Desde el Incremento 3 los dos leen los mismos hechos: asignar un equipo o revocar una licencia
+ * mueve el semáforo de un proceso de RRHH, porque esas tareas se DERIVAN del inventario. No hay
+ * nada que escribirle a RRHH —por eso este cambio es tan chico— pero su pantalla tiene que
+ * refrescarse o mostraría un bloqueo que ya no existe.
+ */
+const revalidate = () => {
+  revalidatePath(PATH, 'layout')
+  revalidatePath('/portales/rrhh', 'layout')
+}
+
+/*
+  ── El alta de empleados NO vive acá ──
+
+  `createEmployee` se eliminó en el Incremento 3. El padrón se escribe en RRHH
+  (`lib/rrhh/padron-actions.ts`), que es donde está la fecha de ingreso, la empresa, el puesto y la
+  jefatura — y ese era el problema de fondo: el alta la hacía el portal que no tenía el dato.
+
+  No se dejó "por si acaso": una server action sin llamadores sigue siendo un endpoint HTTP que
+  crea empleados sin fecha de ingreso ni capa organizacional, o sea la puerta que este cambio vino
+  a cerrar. `updateEmployee` y `deleteEmployee` se quedan: lo que cambió es quién da de alta, no
+  quién administra.
+*/
 
 // ─── Activity Log ───────────────────────────────────────────
 async function logActivity(
@@ -25,15 +50,6 @@ async function logActivity(
 }
 
 // ─── Employees ──────────────────────────────────────────────
-export async function createEmployee(data: Omit<Employee, 'id' | 'created_at' | 'updated_at'>) {
-  const sb = getSupabase()
-  const { data: emp, error } = await sb.from('employees').insert(data).select().single()
-  if (error) return { error: error.message }
-  await logActivity('onboarding', `Nuevo usuario: ${data.first_name} ${data.last_name}`, emp.id)
-  revalidate()
-  return { data: emp }
-}
-
 export async function updateEmployee(id: string, data: Partial<Employee>) {
   const sb = getSupabase()
   const { error } = await sb.from('employees').update(data).eq('id', id)

@@ -101,3 +101,73 @@ describe('el esquema de employees', () => {
     }
   })
 })
+
+/**
+ * ESTRUCTURAL: hay UN SOLO camino para incorporar a alguien al padrón.
+ *
+ * Decisión de MPL en el Incremento 3: *"IT debe alimentarse de los empleados de RRHH"*. Antes era
+ * al revés — `employees` solo se podía crear desde IT Manager — y el problema de fondo era que el
+ * alta la hacía el portal que **no tenía la fecha de ingreso**, de la que dependen la antigüedad,
+ * el derecho a vacaciones del artículo 346 y la preparación del equipo.
+ *
+ * Una decisión así se erosiona sola: alguien necesita crear a alguien rápido, agrega un formulario
+ * "temporal" en IT, y la fecha de ingreso vuelve a viajar por WhatsApp. Este test la sostiene, para
+ * que no dependa de que alguien se acuerde de por qué se tomó.
+ */
+describe('el padrón se escribe en un solo lugar', () => {
+  const RRHH = 'lib/rrhh/padron-actions.ts'
+
+  it('el alta de RRHH existe y es la que inserta en employees', () => {
+    const fuente = readFileSync(RRHH, 'utf8')
+    expect(fuente).toContain('export async function crearColaborador')
+    expect(fuente).toContain("from('employees')")
+    expect(fuente).toContain('.insert(')
+  })
+
+  /**
+   * No se dejó sin llamadores: una server action huérfana sigue siendo un endpoint HTTP que crea
+   * empleados sin fecha de ingreso ni capa organizacional, o sea la puerta que el cambio cerró.
+   */
+  it('createEmployee de IT Manager ya no existe', () => {
+    const fuente = readFileSync('lib/it-manager/actions.ts', 'utf8')
+    expect(fuente).not.toContain('export async function createEmployee')
+    // `updateEmployee` y `deleteEmployee` SÍ se quedan: cambió quién da de alta, no quién administra.
+    expect(fuente).toContain('export async function updateEmployee')
+    expect(fuente).toContain('export async function deleteEmployee')
+  })
+
+  it('ningún componente de IT Manager inserta en employees', () => {
+    for (const f of readdirSync('components/it-manager').filter(f => f.endsWith('.tsx'))) {
+      const fuente = readFileSync(`components/it-manager/${f}`, 'utf8')
+      expect(fuente.includes('createEmployee'), `components/it-manager/${f} crea empleados`).toBe(false)
+      expect(fuente.includes("from('employees')"), `components/it-manager/${f} escribe employees`).toBe(false)
+    }
+  })
+
+  /**
+   * Y en todo el repo hay exactamente UN `insert` sobre `employees`. Es la comprobación que cierra
+   * la puerta de verdad: las tres de arriba miran archivos concretos, esta mira todos.
+   */
+  it('en todo el repo hay un solo insert sobre employees', () => {
+    const archivos: string[] = []
+    const recorrer = (dir: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        if (e.name === 'node_modules' || e.name === '.next' || e.name === '.git') continue
+        const ruta = `${dir}/${e.name}`
+        if (e.isDirectory()) recorrer(ruta)
+        else if (/\.tsx?$/.test(e.name) && !e.name.endsWith('.test.ts')) archivos.push(ruta)
+      }
+    }
+    recorrer('lib')
+    recorrer('components')
+    recorrer('app')
+
+    const insertan = archivos.filter(f => {
+      const fuente = readFileSync(f, 'utf8')
+      // `.from('employees')` seguido de `.insert(` en las líneas siguientes.
+      return /from\('employees'\)[\s\S]{0,200}?\.insert\(/.test(fuente)
+    })
+
+    expect(insertan).toEqual([`./${RRHH}`.replace('./', '')])
+  })
+})

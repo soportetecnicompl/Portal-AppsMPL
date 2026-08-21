@@ -2,14 +2,14 @@
 
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { createEmployee, updateEmployee, deleteEmployee, assignAsset, assignLicense, revokeLicense } from '@/lib/it-manager/actions'
+import { updateEmployee, deleteEmployee, assignAsset, assignLicense, revokeLicense } from '@/lib/it-manager/actions'
 import { empName, licAnnualCost } from '@/lib/it-manager/types'
 import type { Employee, Asset, License, Sede } from '@/lib/it-manager/types'
 import type { Departamento } from '@/lib/rrhh/types'
 import { AsyncActivityFeed } from './activity-feed'
 import { useViewMode, ViewToggle } from './view-toggle'
 import { usePerms } from './permission-context'
-import { User, Laptop, Monitor, Smartphone, Cable, Package, KeyRound, ClipboardList, Eye, Pencil, Trash2, X, CircleCheck, CircleX } from 'lucide-react'
+import { Cable, CircleCheck, CircleX, ClipboardList, Eye, KeyRound, Laptop, Monitor, Package, Pencil, Smartphone, Trash2, User, UserPlus, X } from 'lucide-react'
 
 const SEDE_BADGE: Record<string, string> = {
   TGU: 'bg-info-10 text-info-150',
@@ -88,7 +88,13 @@ interface Props {
   departamentos: Departamento[]
 }
 
-type ModalMode = 'create' | 'edit' | 'view' | null
+/**
+ * Sin 'create': el alta del padrón se hace en RRHH desde el Incremento 3.
+ *
+ * Se saca del TIPO y no solo del formulario, para que el compilador cace cualquier camino que
+ * vuelva a intentar crear un empleado desde este portal.
+ */
+type ModalMode = 'edit' | 'view' | null
 type ViewTab = 'perfil' | 'equipos' | 'licencias' | 'historial'
 
 // ─── Shared detail panel content ─────────────────────────────
@@ -320,7 +326,6 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
   const availableAssets = assets.filter(a => a.status === 'available')
   const assignableLicenses = licenses.filter(l => !empLicenseIds.includes(l.id) && (l.assigned_count ?? 0) < l.total_units)
 
-  function openCreate() { setForm({ ...BLANK_EMP }); setSelected(null); setModalMode('create') }
   function openEdit(e: Employee) {
     setForm({
       first_name: e.first_name, last_name: e.last_name, email: e.email,
@@ -348,11 +353,7 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
       show('Nombre, apellido y correo son requeridos', false); return
     }
     startTransition(async () => {
-      if (modalMode === 'create') {
-        const res = await createEmployee(form)
-        if (res.error) { show(res.error, false); return }
-        show('Usuario creado')
-      } else if (modalMode === 'edit' && selected) {
+      if (modalMode === 'edit' && selected) {
         const res = await updateEmployee(selected.id, form)
         if (res.error) { show(res.error, false); return }
         show('Usuario actualizado')
@@ -444,10 +445,20 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
         <span className="text-sm text-ink-60 font-medium">{filtered.length} usuarios</span>
         <div className="ml-auto flex gap-2">
           <ViewToggle mode={viewMode} onChange={setViewMode} />
+          {/*
+            El alta ya no se hace acá: el padrón se escribe en RRHH, que es donde está la fecha de
+            ingreso, la empresa, el puesto y la jefatura. Este portal consume ese padrón. El enlace
+            queda porque quitar el botón sin decir dónde quedó el alta sería peor que dejarlo.
+          */}
           {canCreate && (
-            <button onClick={openCreate} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors">
-              + Nuevo Usuario
-            </button>
+            <a
+              href="/portales/rrhh/colaboradores"
+              className="border border-brand-20 text-brand-100 hover:bg-brand-10 text-sm font-semibold px-4 py-2 rounded-sm transition-colors flex items-center gap-1.5"
+              title="El alta de colaboradores se hace en Recursos Humanos"
+            >
+              <UserPlus className="w-4 h-4" strokeWidth={2.5} aria-hidden />
+              Dar de alta en RRHH
+            </a>
           )}
         </div>
       </div>
@@ -622,11 +633,11 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
       )}
 
       {/* ─── Modal Crear / Editar ─── */}
-      {(modalMode === 'create' || modalMode === 'edit') && (
+      {modalMode === 'edit' && (
         <div className="fixed inset-0 bg-black/30 backdrop-blur-sm flex items-center justify-center z-50">
           <div className="bg-ink-0 rounded-md shadow-12 w-[520px] max-w-[95vw] max-h-[90vh] flex flex-col">
             <div className="px-6 py-4 border-b border-brand-10 flex items-center justify-between">
-              <h3 className="font-bold text-brand-100">{modalMode === 'create' ? 'Nuevo Usuario' : 'Editar Usuario'}</h3>
+              <h3 className="font-bold text-brand-100">Editar Usuario</h3>
               <button onClick={closeModal} className="text-ink-40 hover:text-ink-100 leading-none"><X className="w-5 h-5" strokeWidth={2} aria-hidden /></button>
             </div>
             <div className="px-6 py-4 overflow-y-auto flex-1 space-y-4">

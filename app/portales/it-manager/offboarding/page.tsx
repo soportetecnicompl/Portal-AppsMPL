@@ -1,12 +1,15 @@
 import { getEmployees, getAssets, getLicenses, getEmpLicenseAssignments, getEmpAssets } from '@/lib/it-manager/queries'
 import { getSupabase } from '@/lib/supabase/server'
+import { getProcesosAbiertosParaIt } from '@/lib/rrhh/procesos-server'
 import { OffboardingWizard } from '@/components/it-manager/offboarding-wizard'
 
 export default async function OffboardingPage() {
-  const [employees, assets, licenses] = await Promise.all([
+  const hoy = new Date().toISOString().slice(0, 10)
+  const [employees, assets, licenses, procesos] = await Promise.all([
     getEmployees(),
     getAssets(),
     getLicenses(),
+    getProcesosAbiertosParaIt(hoy),
   ])
 
   // Fetch all license_assignments in one query so the wizard has them
@@ -27,6 +30,7 @@ export default async function OffboardingPage() {
         assets={assets}
         licenses={licenses}
         allAssignments={allAssignments ?? []}
+        procesos={procesos.filter(p => p.tipo === 'offboarding')}
       />
     </div>
   )

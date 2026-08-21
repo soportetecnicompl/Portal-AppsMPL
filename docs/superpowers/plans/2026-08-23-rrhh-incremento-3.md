@@ -301,7 +301,7 @@ Las siete mutaciones que probé a mano rompen siete tests distintos, entre ellas
 
 ---
 
-### Task 6: La conexión con IT Manager
+### Task 6: La conexión con IT Manager ✅
 
 Es el "no se reescribe, se conecta". El cambio en IT Manager tiene que ser pequeño y evidente.
 
@@ -314,11 +314,11 @@ El motor **deriva** la tarea del estado del ticket en vez de guardar una copia d
 
 Lo que queda de este step es una consulta, no una acción: `getProceso` une `tickets` para traer `ticket_estado`. Va en la Task 4.
 
-- [ ] **Step 2: Que `confirmOnboarding` y `confirmOffboarding` refresquen el proceso**
+- [x] **Step 2: Que `confirmOnboarding` y `confirmOffboarding` refresquen el proceso**
 
 No hay transacciones, así que el orden importa y se elige por **cómo falla**: primero lo real (asignar o liberar el equipo, la licencia), después el proceso. Si falla lo segundo, el proceso muestra pendiente algo que ya se hizo — visible y corregible al recalcular, porque las tareas que importan son derivadas. Al revés quedaría un semáforo en verde sobre trabajo que no ocurrió.
 
-- [ ] **Step 3: IT deja de crear empleados**
+- [x] **Step 3: IT deja de crear empleados**
 
 Es la mitad de la decisión de MPL que toca código ajeno, y **solo se hace cuando la Task 2 está verificada**.
 
@@ -333,11 +333,29 @@ Hoy hay dos caminos que crean personas desde IT:
 
 `updateEmployee` y `deleteEmployee` **se quedan**. IT sigue corrigiendo el correo o el usuario de red de alguien, y sigue pudiendo borrar — la cascada por las diez tablas satélite está probada contra un Postgres real. Lo que cambia es quién da de alta, no quién administra.
 
-- [ ] **Step 4: El aviso en el wizard de offboarding**
+- [x] **Step 4: El aviso en el wizard de offboarding**
 
 Cuando el técnico desmarca algo, el paso de resumen le dice **qué se va a quedar asignado y cuánto cuesta al año**. No lo bloquea —desmarcar puede ser legítimo, un equipo extraviado se reporta distinto— pero deja de ser invisible. Y lo que quede sin devolver aparece como bloqueo en el proceso de RRHH, que es donde tiene consecuencia.
 
 Mismo criterio que el solapamiento del calendario: mostrar donde se decide, no prohibir desde lejos.
+
+
+**Cómo quedó**
+
+**El Step 2 también se encogió, por el mismo motivo que el Step 1.** El plan pedía que `confirmOnboarding` y `confirmOffboarding` "refrescaran el proceso". Con las tareas derivadas del inventario no hay nada que refrescar: asignar un equipo ya satisface `equipo_asignado` la próxima vez que alguien lea el proceso. Lo único que hacía falta era **revalidar la ruta de RRHH**, o su pantalla mostraría un bloqueo que ya no existe. Dos steps del plan reducidos a un join y a una línea de `revalidatePath`: es el retorno de haber derivado en vez de guardar.
+
+**IT dejó de crear empleados.** Los dos caminos:
+
+- El paso 1 del wizard ahora arranca desde los **onboardings en curso de RRHH**, con la fecha de ingreso real y qué falta del carril de IT — el "IT sabe la fecha y no la escucha por WhatsApp" de §4.2. Debajo queda el selector del padrón completo, para el caso de asignarle equipo a alguien que ya trabaja acá.
+- El botón "+ Nuevo Usuario" de la lista pasó a ser un **enlace al alta de RRHH**. Quitarlo sin decir dónde quedó el alta habría sido peor que dejarlo.
+
+`createEmployee` se eliminó, y `ModalMode` perdió el valor `'create'` — se saca del **tipo** y no solo del formulario, para que el compilador cace cualquier camino que vuelva a intentar crear desde ahí.
+
+**El aviso del wizard de offboarding.** Lo que el técnico desmarca se calcula de **lo que la persona tiene menos lo seleccionado**, nunca de lo que se va a mandar — calcularlo de lo enviado es lo que hacía el error invisible. El resumen dice qué se queda asignado, con su serie y su costo anual, y cuánto va a seguir pagando la empresa. No bloquea: desmarcar puede ser legítimo, y lo que quede sin devolver va a aparecer como bloqueo en el proceso de RRHH, que es donde tiene consecuencia. Mismo criterio que el solapamiento del calendario — mostrar donde se decide, no prohibir desde lejos.
+
+**El test que sostiene la decisión.** `lib/rrhh/esquema.test.ts` comprueba ahora que en **todo el repo haya un solo `insert` sobre `employees`**. Las comprobaciones por archivo son útiles, pero esta es la que cierra la puerta: recorre `lib`, `components` y `app`. Verificada agregando un `createEmployee` "temporal" en IT — falla con la lista de archivos que insertan.
+
+Una decisión así se erosiona sola: alguien necesita crear a alguien rápido, agrega un formulario provisional, y la fecha de ingreso vuelve a viajar por WhatsApp. El test la sostiene para que no dependa de que alguien recuerde por qué se tomó.
 
 ---
 

@@ -6,6 +6,7 @@ import type { LucideIcon } from 'lucide-react'
 import { confirmOffboarding } from '@/lib/it-manager/actions'
 import { empName, licAnnualCost } from '@/lib/it-manager/types'
 import type { Employee, Asset, License } from '@/lib/it-manager/types'
+import type { ProcesoParaIt } from '@/lib/rrhh/procesos-server'
 
 const ASSET_ICONS: Record<string, LucideIcon> = {
   laptop: Laptop, desktop: Monitor, monitor: Monitor, phone: Smartphone, accessory: Plug, other: Package,
@@ -20,9 +21,11 @@ interface Props {
   assets: Asset[]
   licenses: License[]
   allAssignments: Assignment[]
+  /** Las bajas que RRHH tiene en curso, con la fecha de salida REAL. */
+  procesos: ProcesoParaIt[]
 }
 
-export function OffboardingWizard({ employees, assets, licenses, allAssignments }: Props) {
+export function OffboardingWizard({ employees, assets, licenses, allAssignments, procesos }: Props) {
   const router = useRouter()
   const [step, setStep] = useState(1)
   const [empId, setEmpId] = useState('')
@@ -85,6 +88,16 @@ export function OffboardingWizard({ employees, assets, licenses, allAssignments 
   const licSavings = revokeLicenseObjs.reduce((s, l) => s + licAnnualCost(l), 0)
   const hwRecovered = returnAssetObjs.reduce((s, a) => s + (a.purchase_price ?? 0), 0)
 
+  // Lo que el técnico DESMARCÓ y por lo tanto se queda asignado. Se calcula de lo que la persona
+  // tiene menos lo seleccionado — no de lo que se va a mandar, que es justo lo que hacía el error
+  // invisible.
+  const seQuedanAssets = empAssets.filter(a => !assetsToReturn.includes(a.id))
+  const seQuedanLicencias = empLicenses.filter(l => !licensesToRevoke.includes(l.id))
+  const costoQueSigue = seQuedanLicencias.reduce((n, l) => n + licAnnualCost(l), 0)
+
+  /** La baja que RRHH tiene en curso para esta persona, si hay. */
+  const procesoDe = procesos.find(p => p.employee_id === empId && p.tipo === 'offboarding')
+
   const initials = selectedEmp
     ? (selectedEmp.first_name[0] ?? '') + (selectedEmp.last_name[0] ?? '')
     : '?'
@@ -125,9 +138,48 @@ export function OffboardingWizard({ employees, assets, licenses, allAssignments 
         {/* Step 1: Selección de empleado */}
         {step === 1 && (
           <div className="space-y-4">
+            {/*
+              Las bajas que RRHH tiene en curso, con la fecha de salida REAL. Es el otro lado del
+              §4.3 del spec: "cuando RRHH registra la fecha de salida, IT recibe el offboarding en
+              su cola sin que nadie avise".
+            */}
+            {procesos.length > 0 && (
+              <div className="space-y-2">
+                <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block">
+                  Bajas en curso de Recursos Humanos
+                </label>
+                {procesos.map(p => {
+                  const elegido = empId === p.employee_id
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => handleEmpChange(p.employee_id)}
+                      className={`w-full text-left border rounded-sm px-3 py-2.5 transition-colors ${
+                        elegido ? 'border-brand bg-brand-10' : 'border-brand-10 bg-page hover:border-brand-30'
+                      }`}
+                    >
+                      <span className="flex flex-wrap items-center gap-x-2">
+                        <span className="text-sm font-semibold text-brand-100">{p.colaborador}</span>
+                        {p.sede && <span className="text-xs text-ink-60">{p.sede}</span>}
+                        <span className="text-xs text-ink-60 ml-auto">
+                          {p.fecha_objetivo ? `Sale el ${p.fecha_objetivo}` : 'Sin fecha de salida'}
+                        </span>
+                      </span>
+                      <span className="block text-xs text-ink-60 mt-0.5">
+                        {p.pendientesIt === 0
+                          ? 'Nada pendiente del carril de IT'
+                          : `${p.pendientesIt} de ${p.totalIt} pendientes en el carril de IT`}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+
             <div>
               <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 mb-1 block">
-                Usuario a dar de baja
+                {procesos.length > 0 ? 'O cualquier usuario del padrón' : 'Usuario a dar de baja'}
               </label>
               <select
                 className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full text-brand-100"
@@ -154,6 +206,7 @@ export function OffboardingWizard({ employees, assets, licenses, allAssignments 
                       <div className="text-xs text-ink-60 mt-0.5">
                         {selectedEmp.sede} {selectedEmp.dept ? `· ${selectedEmp.dept}` : ''}
                         {selectedEmp.start_date && ` · Desde ${selectedEmp.start_date}`}
+                        {procesoDe?.fecha_objetivo && ` · sale el ${procesoDe.fecha_objetivo}`}
                       </div>
                     </div>
                   </div>
@@ -353,6 +406,50 @@ export function OffboardingWizard({ employees, assets, licenses, allAssignments 
                 <span className="font-mono text-success-150">${licSavings.toFixed(0)}</span>
               </div>
             </div>
+
+            {/*
+              ── Lo que se QUEDA asignado ──
+
+              El wizard preselecciona todo, pero se puede desmarcar, y hasta el Incremento 3 eso era
+              invisible: la persona quedaba inactiva y la licencia seguía facturándose. No se
+              bloquea —desmarcar puede ser legítimo: un equipo extraviado se reporta distinto— pero
+              deja de ser invisible, y lo que quede sin devolver va a aparecer como BLOQUEO en el
+              proceso de RRHH, que es donde tiene consecuencia.
+
+              Mismo criterio que el solapamiento del calendario de ausencias: mostrar donde se
+              decide, no prohibir desde lejos.
+            */}
+            {(seQuedanAssets.length > 0 || seQuedanLicencias.length > 0) && (
+              <div className="text-xs bg-warning-10 border border-warning-150/25 rounded-sm p-3 mb-4 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5 text-warning-150" strokeWidth={2} aria-hidden />
+                <div className="text-ink-60 leading-relaxed space-y-1">
+                  <p>
+                    <strong className="text-warning-200">
+                      Esto se queda asignado a {empName(selectedEmp)}
+                    </strong>{' '}
+                    después de la baja:
+                  </p>
+                  <ul className="list-disc pl-4 space-y-0.5">
+                    {seQuedanAssets.map(a => (
+                      <li key={a.id}>
+                        {a.brand} {a.model}{a.serie ? ` (serie ${a.serie})` : ''}
+                        {a.purchase_price ? ` — $${a.purchase_price.toFixed(0)}` : ''}
+                      </li>
+                    ))}
+                    {seQuedanLicencias.map(l => (
+                      <li key={l.id}>{l.name} — ${licAnnualCost(l).toFixed(0)} al año, que se siguen pagando</li>
+                    ))}
+                  </ul>
+                  {costoQueSigue > 0 && (
+                    <p>
+                      Son <strong className="text-warning-200">${costoQueSigue.toFixed(0)} al año</strong> que
+                      la empresa va a seguir pagando. Si un equipo se extravió, dalo de baja en el
+                      inventario con su motivo en vez de dejarlo asignado.
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
 
             <div className="text-xs bg-error-10 border border-error-100/20 rounded-sm p-3 text-error-150 flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" strokeWidth={2} aria-hidden />

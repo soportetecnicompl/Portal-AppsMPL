@@ -3,51 +3,51 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Laptop, Monitor, Smartphone, Plug, Package, Check, KeyRound, DollarSign, Info, CircleCheck, ArrowLeft, ArrowRight } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { createEmployee, confirmOnboarding } from '@/lib/it-manager/actions'
+import { confirmOnboarding } from '@/lib/it-manager/actions'
 import { empName, licAnnualCost } from '@/lib/it-manager/types'
 import type { Employee, Asset, License } from '@/lib/it-manager/types'
-import type { Departamento } from '@/lib/rrhh/types'
+import type { ProcesoParaIt } from '@/lib/rrhh/procesos-server'
 
 const ASSET_ICONS: Record<string, LucideIcon> = {
   laptop: Laptop, desktop: Monitor, monitor: Monitor, phone: Smartphone, accessory: Plug, other: Package,
 }
 
-const SEDE_LABELS = ['TGU', 'SPS', 'OS', 'CHL']
-
 interface Props {
   employees: Employee[]
   availableAssets: Asset[]
   licenses: License[]
-  /** Catálogo de RRHH. El departamento dejó de ser texto libre. */
-  departamentos: Departamento[]
-}
-
-interface NewEmpData {
-  first_name: string
-  last_name: string
-  email: string
-  sede: string
-  /** Se conserva para el paso de resumen. Lo que se persiste es departamento_id. */
-  dept: string
-  departamento_id: string | null
+  /**
+   * Los onboardings que RRHH tiene en curso, con la fecha de ingreso REAL.
+   *
+   * Es el "IT sabe la fecha de ingreso y no la escucha por WhatsApp" de §4.2 del spec. Solo trae
+   * el carril de IT: el avance del carril de RRHH no es asunto de este portal.
+   */
+  procesos: ProcesoParaIt[]
 }
 
 const STEPS = ['Empleado', 'Equipos', 'Licencias', 'Resumen']
 
-export function OnboardingWizard({ employees, availableAssets, licenses, departamentos }: Props) {
+/**
+ * El carril de IT del onboarding: equipo y licencias.
+ *
+ * ── Ya no crea personas ──
+ * Hasta el Incremento 3 el paso 1 tenía un formulario de alta, y era el problema de fondo: el
+ * portal que daba de alta NO tenía la fecha de ingreso, ni la empresa, ni el puesto, ni la
+ * jefatura. Por decisión de MPL el padrón se escribe en RRHH y este portal lo consume; acá se
+ * elige a quién, no se inventa.
+ */
+export function OnboardingWizard({ employees, availableAssets, licenses, procesos }: Props) {
   const router = useRouter()
   const [step, setStep] = useState(1)
   const [empId, setEmpId] = useState('')
-  const [newEmpData, setNewEmpData] = useState<NewEmpData>({
-    first_name: '', last_name: '', email: '', sede: 'TGU', dept: '', departamento_id: null,
-  })
   const [selectedAssets, setSelectedAssets] = useState<string[]>([])
   const [selectedLicenses, setSelectedLicenses] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  const isExisting = empId !== ''
   const selectedEmp = employees.find(e => e.id === empId)
+  /** El proceso de RRHH de la persona elegida, si tiene uno abierto. */
+  const procesoDe = procesos.find(p => p.employee_id === empId && p.tipo === 'onboarding')
 
   function toggleAsset(id: string) {
     setSelectedAssets(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
@@ -57,24 +57,11 @@ export function OnboardingWizard({ employees, availableAssets, licenses, departa
     setSelectedLicenses(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
   }
 
-  function validateStep1(): string {
-    if (isExisting) return ''
-    if (!newEmpData.first_name.trim()) return 'Nombre requerido'
-    if (!newEmpData.last_name.trim()) return 'Apellido requerido'
-    if (!newEmpData.email.trim() || !newEmpData.email.includes('@')) return 'Correo válido requerido'
-    return ''
-  }
-
   function handleNext() {
     setError('')
-    if (step === 1) {
-      if (!isExisting) {
-        const err = validateStep1()
-        if (err) { setError(err); return }
-      } else if (!empId) {
-        setError('Selecciona un empleado o crea uno nuevo')
-        return
-      }
+    if (step === 1 && !empId) {
+      setError('Elegí a la persona. Si no está en la lista, RRHH tiene que darla de alta primero.')
+      return
     }
     setStep(s => s + 1)
   }
@@ -83,29 +70,11 @@ export function OnboardingWizard({ employees, availableAssets, licenses, departa
     setLoading(true)
     setError('')
     try {
-      let finalEmpId = empId
-      if (!isExisting) {
-        const res = await createEmployee({
-          ...newEmpData,
-          sede: newEmpData.sede as Employee['sede'],
-          status: 'active',
-          start_date: new Date().toISOString().slice(0, 10),
-          end_date: null,
-          id_usuario: '',
-          notes: 'Creado via Onboarding',
-          // Capa organizacional de RRHH: el alta desde IT no la decide. empresa_id en null lo
-          // resuelve el trigger de la migración, que asigna la empresa principal.
-          empresa_id: null,
-          departamento_id: newEmpData.departamento_id,
-          puesto_id: null,
-          jefe_id: null,
-          tipo_contrato: '',
-          estado_laboral: 'activo',
-        })
-        if (res.error || !res.data) { setError(res.error ?? 'Error al crear usuario'); return }
-        finalEmpId = res.data.id
-      }
-      const res = await confirmOnboarding(finalEmpId, selectedAssets, selectedLicenses)
+      // Asignar el equipo y las licencias es TODO lo que hace este wizard. Las tareas derivadas del
+      // proceso de RRHH —"equipo asignado", "licencias asignadas"— se resuelven contra el
+      // inventario al leerlas, así que no hay nada que avisarle a nadie: quedan cumplidas porque
+      // el inventario lo dice.
+      const res = await confirmOnboarding(empId, selectedAssets, selectedLicenses)
       if (res.error) { setError(res.error); return }
       router.push('/portales/it-manager')
     } finally {
@@ -118,15 +87,10 @@ export function OnboardingWizard({ employees, availableAssets, licenses, departa
   const hwCost = selectedAssetObjs.reduce((s, a) => s + (a.purchase_price ?? 0), 0)
   const licCost = selectedLicenseObjs.reduce((s, l) => s + licAnnualCost(l), 0)
 
-  const displayName = isExisting && selectedEmp
-    ? empName(selectedEmp)
-    : (newEmpData.first_name || newEmpData.last_name)
-      ? `${newEmpData.first_name} ${newEmpData.last_name}`.trim()
-      : 'Nuevo usuario'
-
-  const initials = isExisting && selectedEmp
+  const displayName = selectedEmp ? empName(selectedEmp) : 'Sin elegir'
+  const initials = selectedEmp
     ? (selectedEmp.first_name[0] ?? '') + (selectedEmp.last_name[0] ?? '')
-    : (newEmpData.first_name[0] ?? '') + (newEmpData.last_name[0] ?? '')
+    : '?'
 
   return (
     <div className="max-w-2xl mx-auto">
@@ -164,98 +128,88 @@ export function OnboardingWizard({ employees, availableAssets, licenses, departa
         {/* Step 1: Empleado */}
         {step === 1 && (
           <div className="space-y-4">
+            {/*
+              Los onboardings que RRHH tiene en curso, con la fecha de ingreso REAL. Es lo que este
+              portal no tenía: la fecha llegaba por WhatsApp o no llegaba.
+            */}
+            {procesos.length > 0 && (
+              <div className="space-y-2">
+                <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block">
+                  Onboardings en curso de Recursos Humanos
+                </label>
+                <div className="space-y-2">
+                  {procesos.filter(p => p.tipo === 'onboarding').map(p => {
+                    const elegido = empId === p.employee_id
+                    const urgente = p.diasRestantes !== null && p.diasRestantes <= 3
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setEmpId(p.employee_id)}
+                        className={`w-full text-left border rounded-sm px-3 py-2.5 transition-colors ${
+                          elegido ? 'border-brand bg-brand-10' : 'border-brand-10 bg-page hover:border-brand-30'
+                        }`}
+                      >
+                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="text-sm font-semibold text-brand-100">{p.colaborador}</span>
+                          {p.sede && <span className="text-xs text-ink-60">{p.sede}</span>}
+                          <span className={`text-xs font-medium ml-auto ${urgente ? 'text-error-150' : 'text-ink-60'}`}>
+                            {p.fecha_objetivo
+                              ? p.diasRestantes === null ? `Ingresa el ${p.fecha_objetivo}`
+                                : p.diasRestantes < 0 ? `Ingresó el ${p.fecha_objetivo}`
+                                : p.diasRestantes === 0 ? `Ingresa HOY (${p.fecha_objetivo})`
+                                : `Ingresa el ${p.fecha_objetivo} · en ${p.diasRestantes} días`
+                              : 'Sin fecha de ingreso'}
+                          </span>
+                        </span>
+                        <span className="block text-xs text-ink-60 mt-0.5">
+                          {p.pendientesIt === 0
+                            ? 'Nada pendiente del carril de IT'
+                            : `${p.pendientesIt} de ${p.totalIt} pendientes en el carril de IT`}
+                          {p.sinMaterializar > 0 && ` · ${p.sinMaterializar} sin ticket todavía`}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
             <div>
               <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 mb-1 block">
-                Seleccionar usuario existente
+                {procesos.length > 0 ? 'O elegir cualquier persona del padrón' : 'Seleccionar usuario'}
               </label>
               <select
                 className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full text-brand-100"
                 value={empId}
                 onChange={e => setEmpId(e.target.value)}
               >
-                <option value="">— Nuevo usuario —</option>
+                <option value="">— Elegir persona —</option>
                 {employees.map(e => (
                   <option key={e.id} value={e.id}>{empName(e)} ({e.email})</option>
                 ))}
               </select>
             </div>
 
-            {!isExisting && (
-              <>
-                <div className="flex items-center gap-3 my-2">
-                  <div className="flex-1 h-px bg-brand-10" />
-                  <span className="text-xs text-ink-60 font-medium">O CREAR NUEVO USUARIO</span>
-                  <div className="flex-1 h-px bg-brand-10" />
-                </div>
+            {/*
+              El alta se movió a RRHH, que es donde está la fecha de ingreso, la empresa, el puesto
+              y la jefatura. Quitar el formulario sin decir dónde quedó el alta sería peor que
+              dejarlo: este aviso es la mitad útil del cambio.
+            */}
+            <div className="flex items-start gap-2 bg-info-10 border border-info-150/25 rounded-sm px-3 py-2.5">
+              <Info className="w-4 h-4 text-info-150 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
+              <p className="text-sm text-ink-60 leading-relaxed">
+                Si la persona no aparece,{' '}
+                <a href="/portales/rrhh/colaboradores"
+                   className="font-medium text-brand-100 hover:text-brand-hover underline decoration-brand-30">
+                  Recursos Humanos tiene que darla de alta
+                </a>{' '}
+                primero. Ahí se captura la fecha de ingreso, y de ahí sale la solicitud a este
+                portal para el equipo y las licencias.
+              </p>
+            </div>
 
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 mb-1 block">Nombre</label>
-                    <input
-                      className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full text-brand-100"
-                      value={newEmpData.first_name}
-                      onChange={e => setNewEmpData(d => ({ ...d, first_name: e.target.value }))}
-                      placeholder="Nombre"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 mb-1 block">Apellido</label>
-                    <input
-                      className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full text-brand-100"
-                      value={newEmpData.last_name}
-                      onChange={e => setNewEmpData(d => ({ ...d, last_name: e.target.value }))}
-                      placeholder="Apellido"
-                    />
-                  </div>
-                  <div className="col-span-2">
-                    <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 mb-1 block">Correo</label>
-                    <input
-                      type="email"
-                      className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full text-brand-100"
-                      value={newEmpData.email}
-                      onChange={e => setNewEmpData(d => ({ ...d, email: e.target.value }))}
-                      placeholder="correo@mpl.hn"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 mb-1 block">Sede</label>
-                    <select
-                      className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full text-brand-100"
-                      value={newEmpData.sede}
-                      onChange={e => setNewEmpData(d => ({ ...d, sede: e.target.value }))}
-                    >
-                      {SEDE_LABELS.map(s => <option key={s}>{s}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 mb-1 block">Departamento</label>
-                    {/*
-                      Segundo formulario que escribía dept como texto libre. Convertirlo también
-                      es obligatorio: si solo se cambiara el de Usuarios, el onboarding seguiría
-                      creando departamentos fantasma. Guarda el id y el nombre — el nombre solo
-                      para el paso de Resumen, que se renderiza en el cliente.
-                    */}
-                    <select
-                      className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full text-brand-100"
-                      value={newEmpData.departamento_id ?? ''}
-                      onChange={e => {
-                        const id = e.target.value || null
-                        setNewEmpData(d => ({
-                          ...d,
-                          departamento_id: id,
-                          dept: departamentos.find(x => x.id === id)?.nombre ?? '',
-                        }))
-                      }}
-                    >
-                      <option value="">Sin departamento</option>
-                      {departamentos.map(d => <option key={d.id} value={d.id}>{d.nombre}</option>)}
-                    </select>
-                  </div>
-                </div>
-              </>
-            )}
-
-            {isExisting && selectedEmp && (
+            {selectedEmp && (
               <div className="flex items-center gap-4 p-4 bg-page border border-brand-10 rounded-md">
                 <div className="w-12 h-12 rounded-md bg-gradient-brand-v flex items-center justify-center text-ink-0 font-bold text-lg flex-shrink-0">
                   {(selectedEmp.first_name[0] ?? '') + (selectedEmp.last_name[0] ?? '')}
@@ -263,8 +217,16 @@ export function OnboardingWizard({ employees, availableAssets, licenses, departa
                 <div>
                   <div className="font-semibold text-brand-100">{empName(selectedEmp)}</div>
                   <div className="text-sm text-ink-60">{selectedEmp.email}</div>
-                  <div className="text-xs text-ink-60 mt-0.5">{selectedEmp.sede} {selectedEmp.dept ? `· ${selectedEmp.dept}` : ''}</div>
+                  <div className="text-xs text-ink-60 mt-0.5">
+                    {selectedEmp.sede} {selectedEmp.dept ? `· ${selectedEmp.dept}` : ''}
+                    {selectedEmp.start_date && ` · ingresa el ${selectedEmp.start_date}`}
+                  </div>
                 </div>
+                {procesoDe && (
+                  <span className="ml-auto text-[10px] font-semibold px-2 py-0.5 rounded-full bg-info-10 text-info-150 shrink-0">
+                    Con onboarding en curso
+                  </span>
+                )}
               </div>
             )}
           </div>
@@ -369,12 +331,11 @@ export function OnboardingWizard({ employees, availableAssets, licenses, departa
               </div>
               <div>
                 <div className="font-semibold text-brand-100">{displayName}</div>
-                <div className="text-sm text-ink-60">
-                  {isExisting ? selectedEmp?.email : newEmpData.email}
-                </div>
+                <div className="text-sm text-ink-60">{selectedEmp?.email}</div>
                 <div className="text-xs text-ink-60">
-                  {isExisting ? selectedEmp?.sede : newEmpData.sede}
-                  {(isExisting ? selectedEmp?.dept : newEmpData.dept) ? ` · ${isExisting ? selectedEmp?.dept : newEmpData.dept}` : ''}
+                  {selectedEmp?.sede}
+                  {selectedEmp?.dept ? ` · ${selectedEmp.dept}` : ''}
+                  {procesoDe?.fecha_objetivo && ` · ingresa el ${procesoDe.fecha_objetivo}`}
                 </div>
               </div>
             </div>
