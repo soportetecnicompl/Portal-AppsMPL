@@ -522,12 +522,13 @@ Se modela como una incidencia de tipo `horas_extra` en estado `propuesta`, cread
 
 ---
 
-### Task 9: Evaluaciones y disciplina
+### Task 9: Evaluaciones y disciplina ✅
 
 **Files:**
-- Create: `supabase/migrations/20260824000002_rrhh_desempeno.sql`, `lib/rrhh/desempeno.ts` + test, `lib/rrhh/desempeno-server.ts`, `lib/rrhh/desempeno-actions.ts`, `components/rrhh/evaluaciones-view.tsx`, `components/rrhh/amonestaciones-view.tsx`
+- Created: `supabase/migrations/20260824000001_rrhh_desempeno.sql`, `lib/rrhh/desempeno.ts` + test, `lib/rrhh/desempeno-server.ts`, `lib/rrhh/desempeno-actions.ts` + test, `components/rrhh/evaluaciones-view.tsx`, `components/rrhh/amonestaciones-view.tsx`, `components/rrhh/desempeno-de-la-ficha.tsx`, `app/portales/rrhh/desempeno/page.tsx`
+- Modified: `app/portales/rrhh/layout.tsx`, `lib/navegacion.ts`, `app/portales/rrhh/colaboradores/[id]/page.tsx`, `lib/rrhh/documentos-actions.ts`
 
-- [ ] **Step 1: `rrhh_evaluaciones` + `rrhh_evaluacion_respuestas`**
+- [x] **Step 1: `rrhh_evaluaciones` + `rrhh_evaluacion_respuestas`**
 
 Cabecera: `employee_id`, `periodo`, `evaluador_email`, `estado` (`borrador` | `enviada` | `firmada`), `calificacion_global`, `plan_accion`, `firmada_el`. Detalle: una fila por competencia, con su peso y su calificación.
 
@@ -535,7 +536,7 @@ La **firma del colaborador** dentro del portal, como pide el spec: es la trazabi
 
 El catálogo de competencias va en tabla, no en código: cambia por puesto y por año.
 
-- [ ] **Step 2: `rrhh_amonestaciones`**
+- [x] **Step 2: `rrhh_amonestaciones`**
 
 `tipo` (`verbal` | `escrita` | `suspension`), `fecha`, `motivo`, `descargo` (lo que dijo la persona), `documento_id`, `dias_suspension`, `registrado_por_email`.
 
@@ -543,13 +544,99 @@ En Honduras la constancia escrita es lo que sostiene un despido con causa justif
 
 El **descargo** existe porque una amonestación sin la versión de la persona es la mitad del expediente, y es la mitad que un juzgado va a pedir.
 
-- [ ] **Step 3: Permisos — la pregunta que hay que decidir**
+- [x] **Step 3: Permisos — la pregunta que hay que decidir**
 
 Una jefatura **evalúa** a su equipo, pero hoy `jefatura` no tiene `canEdit`. La propuesta: evaluar exige `canCreate` (que jefatura sí tiene) más el alcance, que la limita a su equipo. Amonestar exige `canEdit` — es RRHH quien la registra, aunque el hecho lo reporte la jefatura. Ver Preguntas abiertas.
 
-- [ ] **Step 4: Las dos pantallas**, y las dos en la ficha del colaborador.
+- [x] **Step 4: Las dos pantallas**, y las dos en la ficha del colaborador.
 
 ---
+
+#### Cierre de la Task 9
+
+646 pruebas en 36 archivos (eran 588), `npx tsc --noEmit` exit 0, `npm run build` exit 0 con la ruta
+`/portales/rrhh/desempeno` registrada.
+
+#### La pregunta abierta 4, resuelta — con un agujero que apareció al mirar la matriz
+
+La propuesta del plan era: evaluar con `canCreate` + alcance, amonestar con `canEdit`. Se cumple. Pero
+`colaborador` **también** tiene `canCreate` desde el Incremento 2 —para pedir sus vacaciones— con
+alcance `propio`, así que exigir sólo eso dejaba que alguien se evaluara y firmara su propia
+evaluación.
+
+Se agregan **dos compuertas que ningún permiso salta**, de la misma clase que "nadie aprueba su propia
+solicitud":
+
+1. **Nadie se evalúa a sí mismo**, ni un administrador. Y el correo con el que se compara sale del
+   PADRÓN, no de la pantalla: recibirlo por parámetro dejaría que el cliente eligiera contra qué se
+   compara, que es la forma más simple de saltarse la compuerta.
+2. **Sólo el evaluado firma.** Se compara el correo de la sesión con el del padrón; `canEdit` no
+   alcanza, y no alcanzar es el punto — una evaluación que el evaluador puede marcar como firmada no
+   prueba nada.
+
+#### Dos veces que la pantalla NO rellena un hueco
+
+**No hay etiqueta para la calificación.** Un 4.2 se muestra como "4.2 de 5", nunca como "Destacado".
+Un rótulo así es una rúbrica y MPL no la definió; inventarla sería dejar en el expediente de alguien un
+veredicto que el sistema se sacó de encima. Lo que sí lleva la pantalla es la leyenda de la escala
+(1 = muy por debajo … 5 = muy por encima), que es lo que cualquier formulario de 1 a 5 necesita para
+poder llenarse — el significado de la escala, no un veredicto sobre el resultado.
+
+**No hay recomendación de sanción.** `historialDisciplinario` devuelve conteos: los de una ventana
+reciente y los históricos, los dos, porque sólo la ventana esconde el antecedente viejo y sólo el
+histórico hace que algo de hace seis años pese igual que lo de ayer. La escalada disciplinaria es
+política de MPL y no está definida; un umbral inventado acá aparecería como recomendación del sistema
+en un expediente que después va a un juzgado.
+
+Es la misma disciplina que los feriados móviles y los días del IHSS, aplicada dos veces más.
+
+#### Un conflicto de esquema encontrado probando, no leyendo
+
+`rrhh_amonestaciones.documento_id` estaba con `on delete set null`, y eso **pelea con el CHECK** que
+exige la constancia: al borrar el documento, Postgres intenta poner la columna en null y el CHECK lo
+rechaza. El resultado era que la constancia no se podía borrar NUNCA, con un error de constraint que
+nadie entiende.
+
+Quedó en `on delete restrict`, que dice lo mismo de frente —la constancia de una amonestación escrita
+es la evidencia, no un documento que se borre— y `eliminarDocumento` traduce el `23503` a una frase.
+Verificado después el riesgo real del `restrict`: `deleteEmployee` sigue borrando en cascada con una
+amonestación escrita y su constancia colgando.
+
+#### Un bug silencioso que encontré antes de commitear
+
+`getEvaluaciones` (la lista) medía el progreso contra el catálogo **general**, y `getEvaluacion` (el
+detalle) contra el del **puesto**. Los dos números se veían plausibles, y las consecuencias eran dos:
+una competencia de puesto no se podía calificar desde la lista, y el promedio que la lista mostraba
+salía de menos competencias de las que correspondían.
+
+Peor: la pantalla tenía un respaldo al catálogo general cuando el de la evaluación venía vacío — y ese
+respaldo era justamente lo que hacía que el hueco no se notara.
+
+Arreglado sacando el filtro a una función pura, `aplicablesA(puestoId, todas)`, que usan la lista y el
+detalle. Una sola consulta trae el catálogo completo y el filtro corre por fila, en memoria. El
+respaldo de la pantalla se eliminó. La prueba que faltaba y ahora existe: **el progreso de una
+evaluación es el mismo se mida por lista o por detalle.**
+
+#### Decisiones de alcance y de permisos que conviene que MPL confirme
+
+- **Un borrador no se le muestra al evaluado.** Es la única regla de visibilidad que el alcance no
+  expresa solo, y se filtra en la CONSULTA (`alcance.tipo === 'propio'` → `estado <> 'borrador'`), no
+  en la pantalla.
+- **Una jefatura ve las amonestaciones de su equipo**, por el `aplicarAlcance` de siempre. Si MPL
+  prefiere que la disciplina sea sólo de RRHH, es una línea.
+- **El descargo lo puede escribir RRHH o la propia persona.** Las dos vías, por el mismo motivo que
+  las solicitudes de vacaciones se habilitaron por las dos.
+- **Borrar una amonestación exige `canDelete`** — sólo el admin de RRHH. No se "anula" como una
+  incapacidad porque no tiene efectos que revertir; lo que tiene es peso en un expediente.
+
+#### Pruebas estructurales, verificadas rompiéndolas
+
+Ocho mutaciones deliberadas sobre las acciones, las ocho detectadas: quitar la compuerta de
+`puedeEvaluar`; firmar por permiso en vez de por identidad; enviar creyéndole a un parámetro en vez de
+a la base; permitir editar una evaluación ya enviada; amonestar con `canCreate`; validar la
+amonestación después de insertar; recibir el correo del cliente en vez de leerlo del padrón; y borrar
+amonestaciones con `canEdit`.
+
 
 ### Task 10: Verificación y cierre
 

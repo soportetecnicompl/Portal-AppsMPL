@@ -8,10 +8,12 @@ import { getDetalle } from '@/lib/rrhh/detalle-server'
 import { getDepartamentos } from '@/lib/rrhh/catalogos'
 import { getProcesos } from '@/lib/rrhh/procesos-server'
 import { getIncapacidadesDe } from '@/lib/rrhh/incapacidades-server'
+import { getAmonestaciones, getEvaluaciones, resumirDisciplina } from '@/lib/rrhh/desempeno-server'
 import { costoAnual } from '@/lib/rrhh/costo'
 import { FichaView } from '@/components/rrhh/ficha-view'
 import { ProcesosDeLaFicha } from '@/components/rrhh/procesos-de-la-ficha'
 import { IncapacidadesDeLaFicha } from '@/components/rrhh/incapacidades-de-la-ficha'
+import { DesempenoDeLaFicha } from '@/components/rrhh/desempeno-de-la-ficha'
 import { Migaja } from '@/components/migaja'
 
 /**
@@ -30,7 +32,7 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
 
   const hoy = new Date().toISOString().slice(0, 10)
 
-  const [expediente, contratos, vigente, movimientos, equipos, licencias, documentos, detalle, departamentos, procesos, incapacidades] =
+  const [expediente, contratos, vigente, movimientos, equipos, licencias, documentos, detalle, departamentos, procesos, incapacidades, evaluaciones, amonestaciones] =
     await Promise.all([
       getExpediente(alcance, verComp, id),
       getContratos(alcance, verComp, id),
@@ -45,6 +47,8 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
       // El alcance ya se comprobó arriba con `getColaborador`: si no alcanzara, la página
       // ya devolvió notFound antes de llegar acá.
       getIncapacidadesDe(alcance, id),
+      getEvaluaciones(alcance, { employeeId: id }),
+      getAmonestaciones(alcance, { employeeId: id }),
     ])
 
   // El salario solo entra al cálculo si el contrato vigente vino con compensación. La unión
@@ -75,6 +79,11 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
         puedeIniciar={perms.canCreate && alcance.tipo === 'todos'}
       />
       <IncapacidadesDeLaFicha incapacidades={incapacidades} />
+      <DesempenoDeLaFicha
+        evaluaciones={evaluaciones}
+        amonestaciones={amonestaciones}
+        historial={resumirDisciplina(amonestaciones, hoy)}
+      />
       <FichaView
         colaborador={colaborador}
         departamento={departamentos.find(d => d.id === colaborador.departamento_id)?.nombre ?? null}

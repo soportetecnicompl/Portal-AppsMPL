@@ -807,3 +807,107 @@ línea de `lib/rrhh/incapacidades-server.ts` (la función `columnas`). Decidilo 
 7. Anular la de prueba con un motivo. Volver al calendario: los días ya no deben estar.
 8. Entrar con un usuario de jefatura, si hay uno, y comprobar que ve el caso de su equipo **sin** el
    diagnóstico ("Diagnóstico reservado").
+
+---
+
+# Incremento 4 — Task 9 (evaluaciones y disciplina)
+
+## 6-quinquies. La duodécima migración
+
+`supabase/migrations/20260824000001_rrhh_desempeno.sql`, después de `20260824000000`.
+
+Crea `rrhh_competencias`, `rrhh_evaluaciones`, `rrhh_evaluacion_respuestas` y `rrhh_amonestaciones`.
+**Requiere la migración anterior**, que es la que agrega `evaluacion` y `amonestacion` a los tipos de
+documento. Aplicada tres veces contra un Postgres 16 real, sin errores, y las siete competencias
+sembradas siguen siendo siete tras las tres pasadas.
+
+Ninguna pantalla existente consulta estas tablas, así que se puede correr cuando quieras.
+
+## 7-quinquies. ⚠️ Las siete competencias sembradas son una PROPUESTA
+
+Igual que la checklist de onboarding del Incremento 3. Están para que la pantalla no salga vacía, no
+porque sean las de MPL:
+
+| Competencia | Categoría | Peso |
+| --- | --- | --- |
+| Cumplimiento de objetivos | general | 2 |
+| Calidad del trabajo | general | 2 |
+| Conocimiento técnico | técnica | 1 |
+| Puntualidad y asistencia | conducta | 1 |
+| Trabajo en equipo | conducta | 1 |
+| Servicio al cliente | general | 1 |
+| Iniciativa | general | 1 |
+
+**Se ajustan desde la tabla, sin desplegar.** Y se pueden hacer competencias por puesto: una fila con
+`puesto_id` aplica sólo a ese puesto, y se suma a las generales. Una con `puesto_id` nulo aplica a
+todos.
+
+Lo que **no** hay que hacer es borrar una competencia que ya se usó en una evaluación: se desactiva
+(`activo = false`). Las evaluaciones viejas sobreviven igual —el nombre y el peso quedan copiados en
+cada respuesta— pero desactivar es más limpio que borrar.
+
+## 8-quinquies. La escala es de 1 a 5, y no hay etiquetas
+
+La pantalla muestra la leyenda (1 = muy por debajo de lo esperado … 5 = muy por encima) y el promedio
+ponderado, por ejemplo "4.2 de 5". **No dice "Destacado" ni "Insuficiente".**
+
+Es deliberado: un rótulo así es una rúbrica, y MPL no la definió. Inventarla sería dejar en el
+expediente de alguien un veredicto que el sistema se sacó de encima — el mismo criterio que con los
+feriados móviles y los días del IHSS. **Si MPL quiere una rúbrica**, decime los cortes (por ejemplo
+"3.5 a 4.2 = cumple") y la agrego como dato.
+
+Lo mismo con la disciplina: la pantalla muestra cuántas amonestaciones hay en los últimos 12 meses y
+cuántas en total, y ahí para. **No recomienda sanciones.** La escalada disciplinaria es política de
+MPL; un umbral inventado aparecería como recomendación del sistema en un expediente que después puede
+ir a un juzgado. Si MPL define la escalada, se agrega.
+
+## 9-quinquies. Quién puede qué — confirmalo o decime
+
+| Acción | Permiso | Quién, hoy |
+| --- | --- | --- |
+| Crear y llenar una evaluación | `canCreate` + alcance | RRHH y **jefatura** (sobre su equipo) |
+| Enviarla al colaborador | `canCreate` + alcance | igual |
+| **Firmarla** | sólo la persona evaluada | nadie más, ni un administrador |
+| Borrar un borrador | `canDelete` | admin de RRHH |
+| Registrar una amonestación | `canEdit` | **sólo RRHH** — la jefatura reporta, RRHH registra |
+| Escribir el descargo | `canEdit` **o** la propia persona | RRHH transcribe, o la persona lo escribe |
+| Borrar una amonestación | `canDelete` | admin de RRHH |
+
+**Dos reglas que ningún permiso salta**, de la misma clase que "nadie aprueba su propia solicitud":
+
+1. **Nadie se evalúa a sí mismo**, ni un administrador. Hacía falta: `colaborador` tiene `canCreate`
+   desde el Incremento 2 para pedir sus vacaciones, así que sin esta regla podía evaluarse y firmarse
+   solo. Si MPL quiere autoevaluación, va como una casilla aparte y explícita.
+2. **Sólo el evaluado firma su evaluación.** Es lo único que hace que la firma signifique algo.
+
+**Si MPL quiere que la jefatura amoneste directamente**, es un permiso nuevo en la matriz de roles —
+decime y lo agrego.
+
+## 10-quinquies. Tres decisiones de visibilidad
+
+- **Un borrador no se le muestra al evaluado.** `borrador` significa "el evaluador la está
+  escribiendo"; que el colaborador la vea a medias sería mostrarle notas que todavía pueden cambiar.
+  Se filtra en la consulta, no en la pantalla.
+- **Una jefatura ve las amonestaciones de su equipo.** Es el `aplicarAlcance` de siempre. Si MPL
+  prefiere que la disciplina sea sólo de RRHH, se cambia en una línea de `desempeno-server.ts`.
+- **La constancia de una amonestación escrita no se puede borrar** mientras la amonestación exista. El
+  mensaje lo explica. Si se registró por error, primero se corrige la amonestación.
+
+## 11-quinquies. Recorrido de estreno, en este orden
+
+1. Entrar a **Desempeño**. Dos pestañas: Evaluaciones y Amonestaciones.
+2. Revisar las siete competencias con RRHH (§7-quinquies) y ajustarlas desde la tabla si hace falta.
+3. Crear una evaluación de prueba de alguien que **no** seas vos. Intentar crearla sobre vos mismo:
+   debe rechazarla diciendo que nadie se evalúa a sí mismo.
+4. Calificar todas las competencias tocando los números 1 a 5. Con una sin calificar, el botón de
+   enviar debe estar apagado y decir cuál falta.
+5. Enviarla. El promedio ponderado debe aparecer al lado — con peso 2, "Cumplimiento de objetivos"
+   pesa como dos de las otras.
+6. Entrar con el usuario de esa persona: debe ver la evaluación y el botón **Firmar mi evaluación**.
+   Firmarla con un comentario. Con tu usuario de RRHH ese botón no debe aparecer.
+7. En **Amonestaciones**, intentar registrar una **escrita sin adjuntar constancia**: debe rechazarla
+   explicando que en Honduras es el documento el que la sostiene.
+8. Registrarla con constancia. Agregar el descargo. Intentar borrar esa constancia desde el expediente
+   de la persona: debe rechazarlo con la frase, no con un error de base.
+9. Abrir la ficha de la persona: las evaluaciones y las amonestaciones deben aparecer en su bloque, con
+   el conteo de los últimos 12 meses.

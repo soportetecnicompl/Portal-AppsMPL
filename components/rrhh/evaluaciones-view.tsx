@@ -1,0 +1,361 @@
+'use client'
+import { useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
+import {
+  ChevronDown, ChevronRight, CircleCheck, ClipboardList, PenLine, Plus, Send, Trash2,
+  TriangleAlert, X,
+} from 'lucide-react'
+import { ESCALA_MAX, ESCALA_MIN, type EstadoEvaluacion } from '@/lib/rrhh/desempeno'
+import type { EvaluacionResuelta } from '@/lib/rrhh/desempeno-server'
+import {
+  crearEvaluacion, eliminarEvaluacion, enviarEvaluacion, firmarEvaluacion, guardarRespuesta,
+} from '@/lib/rrhh/desempeno-actions'
+
+/**
+ * Las evaluaciones de desempeño.
+ *
+ * ── Lo que esta pantalla NO muestra ──
+ * Una etiqueta para la calificación. Un 4.2 se muestra como "4.2 de 5", no como "Destacado". Un
+ * rótulo así es una rúbrica y MPL no la definió; inventarla sería dejar en el expediente de alguien
+ * un veredicto que el sistema se sacó de encima.
+ *
+ * ── La firma ──
+ * El botón de firmar sólo aparece para la persona evaluada, y sólo cuando la evaluación está enviada.
+ * El servidor lo comprueba comparando el correo de la sesión con el del padrón — acá se oculta el
+ * botón para no ofrecer algo que va a fallar, pero lo que MANDA es la acción.
+ */
+
+const INP = 'px-2 py-1.5 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand transition-colors w-full'
+
+const ESTADO_META: Record<EstadoEvaluacion, { label: string; chip: string }> = {
+  borrador: { label: 'Borrador', chip: 'bg-ink-10 text-ink-40' },
+  enviada:  { label: 'Enviada — pendiente de firma', chip: 'bg-warning-10 text-warning-150' },
+  firmada:  { label: 'Firmada', chip: 'bg-success-10 text-success-150' },
+}
+
+/** La escala necesita significado para que el evaluador pueda usarla. No es una rúbrica global. */
+const LEYENDA = [
+  '1 · muy por debajo de lo esperado',
+  '2 · por debajo',
+  '3 · lo esperado',
+  '4 · por encima',
+  '5 · muy por encima',
+]
+
+interface Colaborador { id: string; nombre: string }
+
+interface Props {
+  evaluaciones: EvaluacionResuelta[]
+  colaboradores: Colaborador[]
+  /** El correo de quien está mirando. Decide si se le ofrece firmar. */
+  miEmail: string
+  puedeCrear: boolean
+  puedeBorrar: boolean
+}
+
+export function EvaluacionesView({
+  evaluaciones, colaboradores, miEmail, puedeCrear, puedeBorrar,
+}: Props) {
+  const router = useRouter()
+  const [isPending, startTransition] = useTransition()
+  const [aviso, setAviso] = useState<{ msg: string; ok: boolean } | null>(null)
+  const [abierto, setAbierto] = useState(false)
+  const [expandida, setExpandida] = useState<string | null>(null)
+  const [firmando, setFirmando] = useState<string | null>(null)
+  const [comentarioFirma, setComentarioFirma] = useState('')
+  const [nueva, setNueva] = useState({ employeeId: '', periodo: '' })
+
+  function mostrar(msg: string, ok = true) {
+    setAviso({ msg, ok })
+    setTimeout(() => setAviso(null), 8000)
+  }
+
+  const unico = colaboradores.length === 1 ? colaboradores[0] : null
+
+  function crear() {
+    const employeeId = unico ? unico.id : nueva.employeeId
+    if (!employeeId) { mostrar('Elegí a quién se evalúa', false); return }
+    startTransition(async () => {
+      const r = await crearEvaluacion({ employeeId, periodo: nueva.periodo })
+      if (!r.ok) { mostrar(r.error, false); return }
+      mostrar(r.yaExistia
+        ? 'Ya había una evaluación de ese período: se abrió esa.'
+        : 'Evaluación creada como borrador.')
+      setAbierto(false)
+      setNueva({ employeeId: '', periodo: '' })
+      setExpandida(r.id)
+      router.refresh()
+    })
+  }
+
+  function calificar(evaluacionId: string, competenciaId: string, calificacion: number) {
+    startTransition(async () => {
+      const r = await guardarRespuesta(evaluacionId, { competenciaId, calificacion })
+      if (!r.ok) { mostrar(r.error, false); return }
+      router.refresh()
+    })
+  }
+
+  function enviar(id: string) {
+    startTransition(async () => {
+      const r = await enviarEvaluacion(id)
+      if (!r.ok) { mostrar(r.error, false); return }
+      mostrar('Evaluación enviada. El colaborador ya la puede ver y firmar.')
+      router.refresh()
+    })
+  }
+
+  function firmar(id: string) {
+    startTransition(async () => {
+      const r = await firmarEvaluacion(id, comentarioFirma)
+      if (!r.ok) { mostrar(r.error, false); return }
+      mostrar('Evaluación firmada.')
+      setFirmando(null)
+      setComentarioFirma('')
+      router.refresh()
+    })
+  }
+
+  function borrar(id: string) {
+    if (!confirm('¿Borrar este borrador? No se puede deshacer.')) return
+    startTransition(async () => {
+      const r = await eliminarEvaluacion(id)
+      if (!r.ok) { mostrar(r.error, false); return }
+      mostrar('Borrador eliminado.')
+      router.refresh()
+    })
+  }
+
+  return (
+    <div className="space-y-4">
+      {aviso && (
+        <div className={`flex items-start gap-2 px-4 py-2.5 rounded-sm text-sm border ${
+          aviso.ok ? 'bg-success-10 text-success-200 border-success-150/25'
+                   : 'bg-error-10 text-error-150 border-error-150/25'
+        }`} role="status">
+          {aviso.ok ? <CircleCheck className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
+                    : <TriangleAlert className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />}
+          <span className="leading-relaxed">{aviso.msg}</span>
+        </div>
+      )}
+
+      {puedeCrear && (
+        <div className="bg-ink-0 border border-brand-10 rounded-md">
+          <button type="button" onClick={() => setAbierto(v => !v)}
+                  className="w-full flex items-center gap-2 px-4 py-3 text-sm font-medium text-ink-100 hover:bg-brand-10/40 transition-colors">
+            {abierto ? <X className="w-4 h-4 text-ink-60" strokeWidth={2} aria-hidden />
+                     : <Plus className="w-4 h-4 text-brand-100" strokeWidth={2} aria-hidden />}
+            {abierto ? 'Cancelar' : 'Nueva evaluación'}
+          </button>
+          {abierto && (
+            <div className="border-t border-brand-10 p-4 grid gap-3 sm:grid-cols-[2fr_1fr_auto] items-end">
+              <label className="text-sm">
+                <span className="block text-ink-60 mb-1">Colaborador</span>
+                {unico ? (
+                  <input className={`${INP} text-ink-60`} value={unico.nombre} disabled readOnly />
+                ) : (
+                  <select className={INP} value={nueva.employeeId}
+                          onChange={e => setNueva({ ...nueva, employeeId: e.target.value })}>
+                    <option value="">Elegí a quién</option>
+                    {colaboradores.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+                  </select>
+                )}
+              </label>
+              <label className="text-sm">
+                <span className="block text-ink-60 mb-1">Período</span>
+                <input className={INP} value={nueva.periodo} placeholder="2026-S1"
+                       onChange={e => setNueva({ ...nueva, periodo: e.target.value })} />
+              </label>
+              <button type="button" onClick={crear} disabled={isPending}
+                      className="px-4 py-2 rounded-sm bg-brand-100 text-ink-0 text-sm font-medium hover:bg-brand-hover disabled:opacity-50 transition-colors">
+                {isPending ? 'Creando…' : 'Crear borrador'}
+              </button>
+              <p className="sm:col-span-3 text-xs text-ink-40">
+                Nadie se evalúa a sí mismo: si aparecés en la lista, esa evaluación la tiene que crear
+                otra persona.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {evaluaciones.length === 0 ? (
+        <div className="bg-ink-0 border border-brand-10 rounded-md p-10 text-center">
+          <ClipboardList className="w-6 h-6 text-ink-40 mx-auto mb-2" strokeWidth={1.5} aria-hidden />
+          <p className="text-sm text-ink-100 font-medium">No hay evaluaciones.</p>
+          <p className="text-sm text-ink-60 mt-1.5">
+            Se crea una por persona y período, y el colaborador la firma cuando la recibe.
+          </p>
+        </div>
+      ) : (
+        <ul className="bg-ink-0 border border-brand-10 rounded-md divide-y divide-brand-10">
+          {evaluaciones.map(e => {
+            const meta = ESTADO_META[e.estado]
+            const abierta = expandida === e.id
+            const esMia = !!e.colaborador_email &&
+              e.colaborador_email.trim().toLowerCase() === miEmail.trim().toLowerCase()
+            const puedoFirmar = esMia && e.estado === 'enviada'
+            const respondidas = new Map(e.respuestas.map(r => [r.competencia_nombre, r]))
+            // El catálogo viene con la evaluación, resuelto para el puesto de la persona. Antes
+            // había acá un respaldo al catálogo general, y ese respaldo era justamente lo que
+            // escondía que la lista midiera contra el catálogo equivocado.
+            const catalogo = e.catalogo
+
+            return (
+              <li key={e.id}>
+                <div className="px-4 py-3">
+                  <div className="flex items-start justify-between gap-3 flex-wrap">
+                    <button type="button" onClick={() => setExpandida(abierta ? null : e.id)}
+                            className="flex items-start gap-2 text-left min-w-0 group">
+                      {abierta ? <ChevronDown className="w-4 h-4 text-ink-40 mt-0.5 shrink-0" strokeWidth={2} aria-hidden />
+                               : <ChevronRight className="w-4 h-4 text-ink-40 mt-0.5 shrink-0" strokeWidth={2} aria-hidden />}
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-medium text-ink-100 group-hover:text-brand-100 transition-colors">
+                            {e.colaborador}
+                          </span>
+                          <span className="text-xs text-ink-40 tabular-nums">{e.periodo}</span>
+                          <span className={`text-xs px-2 py-0.5 rounded-full ${meta.chip}`}>{meta.label}</span>
+                        </div>
+                        <p className="text-xs text-ink-40 mt-0.5 tabular-nums">
+                          {e.progreso.respondidas} de {e.progreso.total} competencias
+                          {e.evaluador_email && ` · evalúa ${e.evaluador_email}`}
+                          {e.firmada_el && ` · firmada ${e.firmada_el.slice(0, 10)}`}
+                        </p>
+                      </div>
+                    </button>
+
+                    <div className="text-right shrink-0">
+                      {e.global.ok ? (
+                        <p className="text-sm text-ink-100 tabular-nums">
+                          <strong>{e.global.valor}</strong>
+                          <span className="text-ink-40"> de {ESCALA_MAX}</span>
+                        </p>
+                      ) : (
+                        <p className="text-xs text-ink-40">
+                          {e.global.motivo === 'sin_respuestas'
+                            ? 'Sin calificar'
+                            : 'Hay una calificación fuera de escala'}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {abierta && (
+                    <div className="mt-3 pl-6 space-y-3">
+                      <p className="text-xs text-ink-40">{LEYENDA.join('   ·   ')}</p>
+
+                      <ul className="space-y-1.5">
+                        {catalogo.map(c => {
+                          const r = respondidas.get(c.nombre)
+                          const editable = e.estado === 'borrador' && puedeCrear
+                          return (
+                            <li key={c.id} className="flex items-center justify-between gap-3 flex-wrap">
+                              <span className="text-sm text-ink-60 min-w-0">
+                                {c.nombre}
+                                {c.peso !== 1 && (
+                                  <span className="text-xs text-ink-40 tabular-nums"> · peso {c.peso}</span>
+                                )}
+                              </span>
+                              <div className="flex items-center gap-1 shrink-0">
+                                {Array.from({ length: ESCALA_MAX - ESCALA_MIN + 1 }, (_, i) => i + ESCALA_MIN).map(n => (
+                                  <button key={n} type="button" disabled={!editable || isPending}
+                                          onClick={() => calificar(e.id, c.id, n)}
+                                          aria-label={`${c.nombre}: ${n}`}
+                                          aria-pressed={r?.calificacion === n}
+                                          className={`w-7 h-7 rounded-sm text-xs tabular-nums border transition-colors ${
+                                            r?.calificacion === n
+                                              ? 'bg-brand-100 text-ink-0 border-brand-100'
+                                              : 'border-brand-20 text-ink-60 hover:border-brand disabled:hover:border-brand-20'
+                                          } disabled:opacity-60`}>
+                                    {n}
+                                  </button>
+                                ))}
+                              </div>
+                            </li>
+                          )
+                        })}
+                      </ul>
+
+                      {/* Las respuestas de competencias que ya no están en el catálogo. Se muestran
+                          porque forman parte de la evaluación firmada, aunque no se puedan cambiar. */}
+                      {e.respuestas.filter(r => !catalogo.some(c => c.nombre === r.competencia_nombre)).map(r => (
+                        <p key={r.id} className="text-xs text-ink-40">
+                          {r.competencia_nombre}: {r.calificacion} de {ESCALA_MAX}
+                          <span className="ml-1">(competencia retirada del catálogo)</span>
+                        </p>
+                      ))}
+
+                      {e.plan_accion && (
+                        <p className="text-sm text-ink-60">
+                          <span className="text-ink-40">Plan de acción: </span>{e.plan_accion}
+                        </p>
+                      )}
+                      {e.comentario_evaluador && (
+                        <p className="text-sm text-ink-60">
+                          <span className="text-ink-40">Comentario del evaluador: </span>
+                          {e.comentario_evaluador}
+                        </p>
+                      )}
+                      {e.comentario_colaborador && (
+                        <p className="text-sm text-ink-60">
+                          <span className="text-ink-40">Comentario del colaborador: </span>
+                          {e.comentario_colaborador}
+                        </p>
+                      )}
+
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {e.estado === 'borrador' && puedeCrear && (
+                          <button type="button" onClick={() => enviar(e.id)}
+                                  disabled={isPending || e.progreso.faltan.length > 0}
+                                  className="text-xs px-2.5 py-1 rounded-sm bg-brand-100 text-ink-0 hover:bg-brand-hover disabled:opacity-50 transition-colors inline-flex items-center gap-1.5">
+                            <Send className="w-3 h-3" strokeWidth={2} aria-hidden />
+                            Enviar al colaborador
+                          </button>
+                        )}
+                        {e.estado === 'borrador' && e.progreso.faltan.length > 0 && (
+                          <span className="text-xs text-ink-40">
+                            Faltan: {e.progreso.faltan.join(', ')}
+                          </span>
+                        )}
+                        {e.estado === 'borrador' && puedeBorrar && (
+                          <button type="button" onClick={() => borrar(e.id)} disabled={isPending}
+                                  className="text-xs px-2.5 py-1 rounded-sm border border-brand-20 text-ink-60 hover:border-error-150 hover:text-error-150 disabled:opacity-50 transition-colors inline-flex items-center gap-1.5">
+                            <Trash2 className="w-3 h-3" strokeWidth={2} aria-hidden />
+                            Borrar borrador
+                          </button>
+                        )}
+
+                        {puedoFirmar && (firmando === e.id ? (
+                          <div className="flex items-center gap-2 flex-1 min-w-[16rem]">
+                            <input className={`${INP} text-xs py-1`} value={comentarioFirma} autoFocus
+                                   placeholder="Tu comentario (opcional)"
+                                   onChange={ev => setComentarioFirma(ev.target.value)} />
+                            <button type="button" onClick={() => firmar(e.id)} disabled={isPending}
+                                    className="text-xs px-2.5 py-1 rounded-sm bg-success-150 text-ink-0 hover:opacity-90 disabled:opacity-50 transition-opacity shrink-0">
+                              Firmar
+                            </button>
+                            <button type="button" onClick={() => { setFirmando(null); setComentarioFirma('') }}
+                                    className="text-xs px-2 py-1 text-ink-40 hover:text-ink-100 transition-colors shrink-0">
+                              Cancelar
+                            </button>
+                          </div>
+                        ) : (
+                          <button type="button" onClick={() => setFirmando(e.id)}
+                                  className="text-xs px-2.5 py-1 rounded-sm border border-success-150/40 text-success-150 hover:bg-success-10 transition-colors inline-flex items-center gap-1.5">
+                            <PenLine className="w-3 h-3" strokeWidth={2} aria-hidden />
+                            Firmar mi evaluación
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
+  )
+}
