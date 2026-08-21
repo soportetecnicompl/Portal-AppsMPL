@@ -1,23 +1,21 @@
 import { getLicenses } from '@/lib/it-manager/queries'
 import { RenewalsView } from '@/components/it-manager/renewals-view'
+import { diasHastaRenovacion } from '@/lib/it-manager/fechas'
 
 export default async function RenewalsPage() {
   const licenses = await getLicenses()
 
-  const now = new Date()
+  // La renovación es el último día del mes indicado (ver lib/it-manager/fechas).
+  // El cálculo anterior vivía aquí duplicado y daba por vencida toda licencia
+  // que renovara este mes desde el día 2.
   const withDays = licenses
-    .filter(l => l.renewal_date)
-    .map(l => {
-      const d = new Date(l.renewal_date + '-01')
-      const daysUntil = Math.ceil((d.getTime() - now.getTime()) / 86400000)
-      return { ...l, daysUntil }
-    })
+    .map(l => ({ ...l, daysUntil: diasHastaRenovacion(l.renewal_date) }))
+    .filter((l): l is typeof l & { daysUntil: number } => l.daysUntil !== null)
     .sort((a, b) => a.daysUntil - b.daysUntil)
 
   const overdue = withDays.filter(l => l.daysUntil < 0)
-  const due30 = withDays.filter(l => l.daysUntil >= 0 && l.daysUntil <= 30)
-  const due90 = withDays.filter(l => l.daysUntil > 30 && l.daysUntil <= 90)
-  const upcoming = withDays.filter(l => l.daysUntil > 90)
+  const due30   = withDays.filter(l => l.daysUntil >= 0 && l.daysUntil <= 30)
+  const due90   = withDays.filter(l => l.daysUntil > 30 && l.daysUntil <= 90)
 
   return (
     <div className="p-6">
@@ -28,7 +26,7 @@ export default async function RenewalsPage() {
           {due30.length} en los próximos 30 días · {due90.length} en los próximos 90 días
         </p>
       </div>
-      <RenewalsView allLicenses={withDays as any} />
+      <RenewalsView allLicenses={withDays} />
     </div>
   )
 }

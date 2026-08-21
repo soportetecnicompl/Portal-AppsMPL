@@ -5,6 +5,7 @@ import { Laptop, Monitor, Smartphone, Plug, Package, Check, KeyRound, DollarSign
 import type { LucideIcon } from 'lucide-react'
 import { createEmployee, confirmOnboarding } from '@/lib/it-manager/actions'
 import { empName, licAnnualCost } from '@/lib/it-manager/types'
+import { moneda } from '@/lib/formato'
 import type { Employee, Asset, License } from '@/lib/it-manager/types'
 
 const ASSET_ICONS: Record<string, LucideIcon> = {
@@ -322,7 +323,7 @@ export function OnboardingWizard({ employees, availableAssets, licenses }: Props
                       </div>
                     </div>
                     <div className="text-xs font-semibold text-brand flex-shrink-0">
-                      ${licAnnualCost(l).toFixed(0)}/año
+                      {moneda(licAnnualCost(l))}/año
                     </div>
                   </div>
                 )
@@ -373,7 +374,7 @@ export function OnboardingWizard({ employees, availableAssets, licenses }: Props
                 ) : selectedLicenseObjs.map(l => (
                   <div key={l.id} className="flex justify-between text-sm py-1 border-b border-brand-10 last:border-0">
                     <span className="text-brand-100">{l.name}</span>
-                    <span className="text-brand font-medium">${licAnnualCost(l).toFixed(0)}/año</span>
+                    <span className="text-brand font-medium">{moneda(licAnnualCost(l))}/año</span>
                   </div>
                 ))}
               </div>
@@ -384,16 +385,16 @@ export function OnboardingWizard({ employees, availableAssets, licenses }: Props
               {hwCost > 0 && (
                 <div className="flex justify-between text-sm py-1.5 border-b border-brand-10">
                   <span className="text-brand-100">Hardware</span>
-                  <span className="font-mono font-semibold text-brand-100">${hwCost.toFixed(0)}</span>
+                  <span className="font-mono font-semibold text-brand-100">{moneda(hwCost)}</span>
                 </div>
               )}
               <div className="flex justify-between text-sm py-1.5 border-b border-brand-10">
                 <span className="text-brand-100">Licencias / año</span>
-                <span className="font-mono font-semibold text-brand">${licCost.toFixed(0)}</span>
+                <span className="font-mono font-semibold text-brand">{moneda(licCost)}</span>
               </div>
               <div className="flex justify-between text-sm py-1.5 font-bold">
                 <span className="text-brand-100">Total primer año</span>
-                <span className="font-mono text-brand">${(hwCost + licCost).toFixed(0)}</span>
+                <span className="font-mono text-brand">{moneda(hwCost + licCost)}</span>
               </div>
             </div>
 
