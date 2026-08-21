@@ -190,3 +190,95 @@ Esto reemplaza la forma en que n8n se conecta a Salesforce, porque Salesforce es
 - [x] App creada en Salesforce (2026-07-08). Nota: los Connected Apps clásicos están deshabilitados en la org; se creó una **External Client App**: "n8n JWT MPL" (API `n8n_JWT_MPL`), flujo JWT Bearer, ámbitos `api` + `refresh_token/offline_access`.
 - [x] Usuario de integración: se usa **marcelo@mpl.hn** (no hay licencias para un usuario dedicado), pre-autorizado por perfil Administrador del sistema.
 - [x] Credencial JWT nueva en n8n ("Salesforce JWT account"), en uso por los 4 nodos Salesforce del workflow MPL-Flujo-Reclamo-Gastos-Medicos. Verificada con una ejecución real completa en el E2E del Incremento 2 (2026-08-06, creó un Case real).
+
+---
+
+# Pendientes del Incremento 0 de RRHH (2026-08-21)
+
+## 1. Correr las cuatro migraciones en Supabase, EN ESTE ORDEN
+
+Van al SQL Editor del proyecto de la nube, una por una. Las cuatro son idempotentes: se pueden
+correr dos veces sin duplicar nada. Ya se probaron contra un Postgres 16 con los 44 empleados del
+seed, en los dos escenarios (con la Fase 0 aplicada y sin ella).
+
+1. `supabase/migrations/20260821000000_rrhh_permisos.sql` — las tres columnas de permiso.
+2. `supabase/migrations/20260821000001_rrhh_catalogos.sql` — empresas, departamentos, puestos y la
+   capa organizacional de `employees`, con el backfill.
+3. `supabase/migrations/20260821000002_rrhh_roles.sql` — los cinco roles del portal.
+4. `supabase/migrations/20260821000003_rrhh_sync_dept.sql` — el trigger que sincroniza `dept`.
+
+**El orden importa.** La 3 depende de la 1 (necesita las columnas nuevas), y la 4 depende de la 2
+(necesita el catálogo). Correr la 4 antes de la 2 no rompe nada, pero el trigger no tendría de
+dónde leer el nombre.
+
+### Después de la 2, correr esta auditoría y anotar el resultado
+
+```sql
+select count(*) filter (where departamento_id is not null) as ligados,
+       count(*) filter (where departamento_id is null)     as sin_ligar,
+       count(*) filter (where empresa_id is null)          as sin_empresa,
+       count(*)                                            as total
+from employees;
+
+select nombre from rrhh_departamentos order by nombre;
+```
+
+Contra el padrón del seed daba: **13 ligados, 31 sin ligar, 0 sin empresa, 44 total**, y 10
+departamentos con `Producción` y `Producción TGA` separados. Si en la nube los números difieren,
+ese es el inventario real que RRHH va a limpiar desde `/portales/rrhh`.
+
+## 2. Puesta en marcha (solo el super admin puede)
+
+`app/portales/admin/*` exige `is_super_admin` estricto, así que esto solo lo puede hacer
+`soportetecnico@mpl.hn`.
+
+- [ ] Abrir `/portales/admin/roles`. Debe abrir en RRHH mostrando **5 roles**, y al editar
+      cualquier rol deben verse **7 toggles de permiso, no 4**.
+- [ ] Abrir `/portales/admin/usuarios`. Debe cargar sin error (es el escenario del crash que se
+      blindó) y RRHH debe aparecer en el bloque activo, ya no en "Próximamente".
+- [ ] Crear la fila de `portal_users` para **`rrhh@mpl.hn` (Michelle Ruiz)**. Ya está en
+      `employees` (`seed.sql:36`) pero **no** en `portal_users`, así que hoy el módulo no tiene
+      ni un usuario real.
+- [ ] Darle acceso a RRHH y **subirla de `colaborador` a `admin_rrhh`**: el toggle asigna el
+      mínimo privilegio por diseño.
+- [ ] Entrar con ella y confirmar que la franja dice "Administrador RRHH" y que
+      `/portales/rrhh` abre.
+
+## 3. Recorrido de no-regresión de IT Manager
+
+Ninguna de estas pantallas tiene tests, así que la única red es manual. El modo de fallo de este
+repo es **silencioso** (una consulta que falla devuelve lista vacía), así que hay que confirmar
+que cada pantalla **muestra datos**, no que "no da error":
+
+- [ ] `/portales/it-manager/tickets` — la cola **tiene** tickets. Es el punto más delicado:
+      `ticket-queries.ts:7` nombra `dept` en un select anidado y devuelve `data ?? []`.
+- [ ] `/portales/it-manager/costs`, pestaña "Por Departamento" — el total **no** es `$0.00`, y
+      las licencias se agrupan por los nombres del catálogo en vez de colapsar en
+      "Sin departamento".
+- [ ] `/portales/it-manager/employees` — editar un empleado: el campo Departamento ahora es un
+      **selector**, no un campo de texto. Guardar y confirmar que la columna "Depto" muestra el
+      nombre del catálogo.
+- [ ] La lista lateral de Usuarios **cambia de aspecto** para los empleados recién ligados: pasa
+      de mostrar la sede a mostrar el departamento. Es esperado, no una regresión.
+- [ ] `/portales/it-manager/onboarding` — el paso 1 tiene selector de departamento; completar un
+      onboarding entero.
+- [ ] `/portales/it-manager/offboarding`, `assets`, `licenses`, `renewals`, `actividad` y el
+      tablero: que muestren datos.
+
+## 4. Datos que el sistema todavía no tiene
+
+- [ ] **El organigrama.** Los ~60 empleados tienen `jefe_id` en NULL y no hay ninguna fuente en el
+      sistema de quién reporta a quién. Mientras esté vacío, el rol `jefatura` existe pero cada
+      jefatura se ve solo a sí misma — correcto y seguro, pero el rol queda inerte.
+- [ ] **Las otras dos empresas.** El backfill puso las 44 filas en MPL Asesores porque el sistema
+      no tiene el dato de quién pertenece a cuál. Los ~6 de las otras dos los reasigna RRHH.
+      Y las empresas están sembradas como "Empresa 2" y "Empresa 3": hay que ponerles su nombre y
+      su RTN reales.
+
+## 5. Bug preexistente, ajeno a este incremento
+
+`lib/it-manager/ticket-actions.ts:68-80` — `createTicketPublic` hace
+`.insert({ ...data, ... })` y `data` incluye `sede`, pero la tabla `tickets` **no tiene** columna
+`sede` (verificado: cero coincidencias en todas las migraciones). El formulario público de
+`/portales/soporte` debe estar fallando con `PGRST204` en cada envío. La intención era guardarla
+en `notes`. Se arregla con `const { sede, ...rest } = data` antes del insert.

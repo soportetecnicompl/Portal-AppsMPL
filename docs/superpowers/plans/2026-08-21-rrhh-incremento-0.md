@@ -618,3 +618,42 @@ Ninguna bloquea el arranque; las tres son de puesta en marcha o de convención.
 2. **¿Se acepta que `lib/rrhh/queries.ts` lance en vez de devolver `[]` cuando Supabase da error?** Rompe a propósito la convención del resto del repo, y la justificación es que ese patrón es justo el que hoy convertiría un error de esquema en una cola de tickets vacía sin mensaje. Si se acepta, vale anotarlo como el patrón para los módulos que vengan.
 
 3. **El organigrama no existe como dato.** Los ~60 empleados tienen `jefe_id` en NULL y no hay ninguna fuente en el sistema de quién reporta a quién. ¿Quién lo llena y con qué? Mientras esté en NULL una jefatura se ve solo a sí misma — correcto y seguro, pero deja el rol inerte hasta que se cargue. **No bloquea el Incremento 0**: la columna, el guard y los tests se entregan funcionando; lo que falta es el dato.
+
+---
+
+## Estado de la implementación (2026-08-21)
+
+Las ocho tareas están implementadas en la rama `claude/hr-module-brainstorm-7kw9dg`.
+**Las cuatro migraciones están escritas y probadas, pero NO aplicadas en la Supabase de la nube**
+— eso lo hace una persona en el SQL Editor, en el orden que dice `PENDIENTES.md`.
+
+**Verificación.** Línea base preservada y ampliada: **182 tests en verde** (eran 131),
+`npx tsc --noEmit` exit 0, `npm run build` exit 0. Los 3 errores de `supabaseUrl is required` del
+build son preexistentes: aparecen idénticos en el commit anterior, y son del prerender sin
+`.env.local`.
+
+Las migraciones se probaron contra un **Postgres 16 desechable** con las migraciones reales del
+repo y los 44 empleados del seed, en los dos escenarios que importan: con la Fase 0 aplicada y sin
+ella. Idempotencia confirmada con tres corridas seguidas. El backfill dio exactamente lo predicho
+(13 ligados, 31 sin ligar, 0 sin empresa, 44 total, 10 departamentos con `Producción` y
+`Producción TGA` separados), los CHECK disparan, y el orden de los triggers y su convivencia con
+`employees_updated_at` se verificó ejecutándolos, no razonándolos.
+
+### Desviaciones respecto de este plan y del spec
+
+Cinco, y las tres primeras salieron de probar contra una base real.
+
+| Desviación | Por qué |
+|---|---|
+| **`status` NO se deriva de `estado_laboral` por trigger**, contra lo que dice el spec §5.1. | `employees-view.tsx:648` tiene un `<select>` que escribe `status` directo. Un trigger que lo derivara pelearía con ese selector: el usuario pone "inactivo", el trigger lo devuelve a "activo" desde `estado_laboral`, y nadie entiende por qué. Las dos columnas conviven: `status` es de IT Manager, `estado_laboral` es el estado fino de RRHH. |
+| **Trigger `a_rrhh_empresa_por_defecto`**, que no estaba planificado. | La prueba mostró que un alta desde IT Manager quedaba con `empresa_id` en NULL: el backfill arregla las 44 filas existentes, no las futuras. Con NULL el empleado sale de toda consulta por empresa, en silencio. |
+| **`actualizarDepartamento` propaga el nombre a `employees.dept`**, que no estaba planificado. | La prueba del renombrado mostró que el trigger solo se dispara al tocar la fila del *empleado*: cambiar el nombre del departamento dejaba el `dept` viejo en IT Manager hasta que alguien editara a cada persona una por una. |
+| **No se declara `ROLE_LABELS`** en `lib/rrhh/permissions.ts`. | Los otros cuatro módulos del portal la exportan y **ninguno la consume**: los layouts resuelven el color con `ROLE_COLORS[dbRole.color]`, que sale de la base. Era código muerto replicado cuatro veces. |
+| **Se quitó el `as` de `createEmployee(form)`** en `employees-view.tsx`. | Ahora que `BLANK_EMP` declara las seis columnas nuevas, el cast ya no hace falta — y quitarlo convierte ese formulario en un sitio que el compilador defiende, que antes no lo era. |
+
+### Lo que no se pudo verificar aquí
+
+- El recorrido manual de las pantallas: requiere la aplicación corriendo contra la Supabase real.
+  La lista exacta de qué abrir y qué esperar está en `PENDIENTES.md`.
+- Que el crash de `/portales/admin/usuarios` esté efectivamente conjurado: el blindaje es un
+  acceso null-safe de una línea, pero confirmarlo en pantalla es parte del recorrido manual.
