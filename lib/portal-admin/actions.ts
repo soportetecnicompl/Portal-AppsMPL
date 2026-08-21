@@ -1,7 +1,8 @@
 'use server'
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
-import { countUsersWithRole } from './queries'
+import { getPortalUsers, countUsersWithRole } from './queries'
+import { quitariaElUltimoSuperAdmin, MENSAJE_ULTIMO_SUPER_ADMIN } from './super-admin'
 import { requireSuperAdmin } from './guard'
 
 const revalidate = () => revalidatePath('/portales', 'layout')
@@ -27,6 +28,16 @@ export async function updatePortalUser(id: string, data: Partial<{
   active: boolean
 }>) {
   await requireSuperAdmin()
+
+  // El invariante lo garantiza un trigger en la BD; esto es para que la UI
+  // reciba un mensaje claro en vez de un error de Postgres.
+  if (data.is_super_admin === false || data.active === false) {
+    const usuarios = await getPortalUsers()
+    if (quitariaElUltimoSuperAdmin(usuarios, id, data)) {
+      return { error: MENSAJE_ULTIMO_SUPER_ADMIN }
+    }
+  }
+
   const sb = getSupabase()
   const { error } = await sb
     .from('portal_users')
@@ -39,6 +50,12 @@ export async function updatePortalUser(id: string, data: Partial<{
 
 export async function deletePortalUser(id: string) {
   await requireSuperAdmin()
+
+  const usuarios = await getPortalUsers()
+  if (quitariaElUltimoSuperAdmin(usuarios, id, { eliminar: true })) {
+    return { error: MENSAJE_ULTIMO_SUPER_ADMIN }
+  }
+
   const sb = getSupabase()
   const { error } = await sb.from('portal_users').delete().eq('id', id)
   if (error) return { error: error.message }
