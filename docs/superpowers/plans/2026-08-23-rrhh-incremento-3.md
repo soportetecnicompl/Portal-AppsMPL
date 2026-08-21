@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Que el alta y la baja de una persona dejen de ocurrir dos veces. RRHH inicia el proceso, el carril de IT se materializa como tickets reales en la cola que IT ya usa, los dos portales ven el mismo semáforo, y **una baja no se puede cerrar mientras haya equipo sin devolver o licencia sin revocar**.
+**Goal:** Que el alta y la baja de una persona dejen de ocurrir dos veces. **El padrón pasa a escribirse en RRHH** —con la fecha de ingreso, que es el dato que hoy IT escucha por WhatsApp— el carril de IT se materializa como tickets reales en la cola que IT ya usa, los dos portales ven el mismo semáforo, y **una baja no se puede cerrar mientras haya equipo sin devolver o licencia sin revocar**.
 
 **Architecture:** Un proceso con dos carriles y una tabla de tareas copiadas de una plantilla. La pieza que decide el diseño es que **el avance no se declara: se deriva de donde haya realidad que consultar.** Que el equipo esté devuelto no es una casilla que alguien marca — es `assets where assigned_to_id = <persona>` dando cero filas. Solo las tareas que no tienen realidad consultable ("contrato firmado", "inducción dada") son declarativas.
 
@@ -27,6 +27,8 @@ Y estas, propias de este incremento:
 - **Los tickets del carril de IT usan los `type` que YA existen** — `acceso` para correo, accesos y licencias; `equipo` para hardware. El CHECK de `tickets` no se amplía. Un `type` nuevo dejaría estos tickets fuera de los filtros y de los tableros que IT ya usa, que es justo lo contrario de "su SLA aplica sin cambios". La fecha de ingreso real viaja en el título y la descripción del ticket, no en una columna que la interfaz de IT no pintaría.
 - **Ningún trigger escribe en la tabla de otro módulo.** Los tres triggers que existen hoy sobre `employees` solo tocan su propia fila. Crear tickets desde un trigger haría aparecer trabajo en la cola de IT sin que nadie pueda rastrear de dónde salió. La materialización es una server action explícita y probable.
 - **El bloqueo del offboarding no lo puede saltar ningún permiso.** Es la segunda regla del módulo de ese tipo, junto con "nadie resuelve su propia solicitud". No es cuestión de permisos —un permiso se puede otorgar— sino de que la empresa deje de pagar licencias de gente que se fue.
+- **El padrón lo escribe RRHH; IT lo consume.** Decidido por MPL: *"IT debe alimentarse de los empleados de RRHH"*. Hoy es al revés — `employees` solo se puede crear desde IT Manager (`onboarding-wizard.tsx:88` y `employees-view.tsx:352`), y `lib/rrhh/` no tiene un solo `insert` sobre `employees`. Este incremento invierte esa dirección: el alta ocurre en RRHH, con la fecha de ingreso, y de ahí sale la solicitud a IT para equipo y licencias.
+- **ORDEN OBLIGATORIO:** el alta de RRHH (Task 2) tiene que existir y estar verificada **antes** de quitarle a IT la creación de empleados (Task 6). Invertir ese orden deja al portal sin ninguna forma de contratar a nadie. Es el mismo riesgo de despliegue que el Incremento 0 tuvo al apuntar la url de rrhh antes de sembrar los roles, y se maneja igual: ordenando las tareas.
 - **La liquidación es del Incremento 5.** Acá se construye la **compuerta**, no la puerta: el proceso de baja no puede llegar a `completado` con bloqueos pendientes, y el Incremento 5 leerá `rrhh_procesos.estado` antes de permitir cerrar una liquidación. Prometer más sería prometer una pantalla que no existe.
 
 ### La decisión central: derivado contra declarado
@@ -94,7 +96,40 @@ RLS con cero políticas y `grant` a `service_role`, como las catorce tablas ante
 
 ---
 
-### Task 2: El motor puro
+### Task 2: El alta del colaborador en RRHH
+
+Es la tarea que la decisión de MPL vuelve prerrequisito de todo lo demás: hoy **RRHH no puede crear a nadie**. `lib/rrhh/` no tiene un solo `insert` sobre `employees` — verificado — así que el módulo administra un padrón que solo IT puede alimentar.
+
+**Files:**
+- Modify: `lib/rrhh/actions.ts` (o crear `lib/rrhh/padron-actions.ts`), `components/rrhh/colaboradores-view.tsx`
+
+- [ ] **Step 1: `crearColaborador(datos)`**
+
+Guard primero, `canCreate`. Lo que RRHH sabe y el wizard de IT nunca supo: **fecha de ingreso**, empresa, departamento, puesto, jefatura y tipo de contrato. Es la razón de fondo de la decisión — el alta la hacía el portal que no tenía el dato.
+
+`estado_laboral` arranca en `'activo'`; el `CHECK` de la base admite `periodo_prueba`, pero cuál corresponde es política de MPL y el sistema no la inventa.
+
+- [ ] **Step 2: El correo duplicado, con nombre y apellido**
+
+`employees.email` es **UNIQUE** (`20240101000000_init.sql:11`), y no es un detalle de esquema: ese correo es el vínculo con `portal_users` del que depende todo el alcance del módulo. Un `insert` duplicado devuelve un `23505` de PostgREST que en pantalla no dice nada útil.
+
+Se comprueba antes y se responde con la persona que ya existe y un enlace a su ficha. El caso real no es un error de dedo: es alguien recontratado, o alguien que RRHH cree nuevo y ya está en el padrón porque IT lo creó. Mandar a esa persona a la ficha existente es la respuesta correcta; crear un segundo `employees` con el mismo correo no lo es, y la base tampoco lo permitiría.
+
+- [ ] **Step 3: El formulario en `/portales/rrhh/colaboradores`**
+
+Con los catálogos ya normalizados como selectores —empresa, departamento, puesto, jefatura— no como texto libre. Al guardar, a la ficha de la persona.
+
+`empresa_id` se puede dejar vacío: el trigger `a_rrhh_empresa_por_defecto` pone la principal. Está probado contra un Postgres real en el cierre del Incremento 2.
+
+- [ ] **Step 4: La casilla de onboarding**
+
+El alta ofrece **iniciar el proceso de onboarding**, marcada por defecto **solo si la fecha de ingreso es hoy o futura**. Un ingreso con fecha pasada normalmente es RRHH poniendo al día el padrón, y arrancarle un onboarding a alguien que trabaja acá desde 2019 llenaría la pantalla de procesos que nadie va a cerrar.
+
+El cableado con el proceso llega en la Task 5; acá la casilla existe y decide.
+
+---
+
+### Task 3: El motor puro
 
 Es la lógica que decide si un proceso está listo, y la que no se puede equivocar sin que alguien pague licencias de más.
 
@@ -127,7 +162,7 @@ Cada clave derivada tiene su comprobación, en una tabla `Record<ClaveDerivada, 
 
 ---
 
-### Task 3: Consultas y alcance
+### Task 4: Consultas y alcance
 
 **Files:**
 - Create: `lib/rrhh/procesos-server.ts`
@@ -158,7 +193,7 @@ Sin alcance de RRHH: la usa el portal de IT, que tiene sus propios permisos. Dev
 
 ---
 
-### Task 4: Las acciones
+### Task 5: Las acciones
 
 **Files:**
 - Create: `lib/rrhh/procesos-actions.ts`, `lib/rrhh/procesos-actions.test.ts`
@@ -166,6 +201,12 @@ Sin alcance de RRHH: la usa el portal de IT, que tiene sus propios permisos. Dev
 - [ ] **Step 1: `iniciarProceso(employeeId, tipo, fechaObjetivo)`**
 
 Guard primero, `canCreate` y alcance. Copia las tareas activas de la plantilla. Si ya hay uno abierto **no crea el segundo**: devuelve el que existe, con un mensaje que lo diga. El índice único es la red; esto es la puerta, para que el caso normal no llegue como un error de base de datos.
+
+`fechaObjetivo` es la **fecha de ingreso que RRHH capturó en el alta**, no la de hoy. Es el dato que hoy IT escucha por WhatsApp, y todo el carril de IT existe para que llegue escrito.
+
+**Se cablea con la Task 2:** cuando el alta viene con la casilla marcada, el mismo camino que crea la persona inicia su proceso y materializa la solicitud a IT. Es la frase de MPL hecha código: *"el onboarding tiene fecha de inicio en RRHH, y de ahí también se hace la solicitud a IT para asignación de equipo y licencias"*.
+
+El orden es persona → proceso → tickets, y se elige por cómo falla: si se corta después de crear la persona, queda alguien en el padrón sin proceso, que se ve y se arregla con un clic. Al revés no hay a quién colgarle el proceso.
 
 - [ ] **Step 2: `materializarTickets(procesoId)`**
 
@@ -189,7 +230,7 @@ Al completar un offboarding, `estado_laboral` pasa a `'inactivo'` junto con `sta
 
 ---
 
-### Task 5: La conexión con los wizards de IT
+### Task 6: La conexión con IT Manager
 
 Es el "no se reescribe, se conecta". El cambio en IT Manager tiene que ser pequeño y evidente.
 
@@ -204,7 +245,22 @@ Donde IT resuelve un ticket, si ese ticket es el `ticket_id` de una tarea, la ta
 
 No hay transacciones, así que el orden importa y se elige por **cómo falla**: primero lo real (asignar o liberar el equipo, la licencia), después el proceso. Si falla lo segundo, el proceso muestra pendiente algo que ya se hizo — visible y corregible al recalcular, porque las tareas que importan son derivadas. Al revés quedaría un semáforo en verde sobre trabajo que no ocurrió.
 
-- [ ] **Step 3: El aviso en el wizard de offboarding**
+- [ ] **Step 3: IT deja de crear empleados**
+
+Es la mitad de la decisión de MPL que toca código ajeno, y **solo se hace cuando la Task 2 está verificada**.
+
+Hoy hay dos caminos que crean personas desde IT:
+
+| Dónde | Qué pasa a ser |
+|---|---|
+| `onboarding-wizard.tsx:88` — el formulario del paso 1 | Se reemplaza por elegir un **proceso abierto** o una persona del padrón. El wizard deja de crear y se dedica a lo suyo: equipo y licencias. |
+| `employees-view.tsx:352` — el botón "nuevo" de la lista | Se quita. La lista queda de consulta y edición, con un enlace a `/portales/rrhh/colaboradores` para dar de alta. |
+
+`createEmployee` queda sin llamadores y **se elimina**, no se deja muerta: una acción de servidor sin llamadores sigue siendo un endpoint HTTP que crea empleados sin fecha de ingreso ni capa organizacional. Dejarla "por si acaso" es dejar abierta la puerta que este cambio viene a cerrar.
+
+`updateEmployee` y `deleteEmployee` **se quedan**. IT sigue corrigiendo el correo o el usuario de red de alguien, y sigue pudiendo borrar — la cascada por las diez tablas satélite está probada contra un Postgres real. Lo que cambia es quién da de alta, no quién administra.
+
+- [ ] **Step 4: El aviso en el wizard de offboarding**
 
 Cuando el técnico desmarca algo, el paso de resumen le dice **qué se va a quedar asignado y cuánto cuesta al año**. No lo bloquea —desmarcar puede ser legítimo, un equipo extraviado se reporta distinto— pero deja de ser invisible. Y lo que quede sin devolver aparece como bloqueo en el proceso de RRHH, que es donde tiene consecuencia.
 
@@ -212,7 +268,7 @@ Mismo criterio que el solapamiento del calendario: mostrar donde se decide, no p
 
 ---
 
-### Task 6: La pantalla de procesos en RRHH
+### Task 7: La pantalla de procesos en RRHH
 
 **Files:**
 - Create: `app/portales/rrhh/procesos/page.tsx`, `app/portales/rrhh/procesos/[id]/page.tsx`, `components/rrhh/procesos-view.tsx`, `components/rrhh/proceso-detalle-view.tsx`
@@ -228,7 +284,7 @@ Mismo criterio que el solapamiento del calendario: mostrar donde se decide, no p
 
 ---
 
-### Task 7: El semáforo en IT Manager
+### Task 8: El semáforo en IT Manager
 
 **Files:**
 - Modify: `app/portales/it-manager/onboarding/page.tsx`, `app/portales/it-manager/offboarding/page.tsx`
@@ -239,15 +295,21 @@ Mismo criterio que el solapamiento del calendario: mostrar donde se decide, no p
 
 ---
 
-### Task 8: Verificación y cierre
+### Task 9: Verificación y cierre
 
 - [ ] La tríada. Probar la migración contra un Postgres real, incluida la cascada de `deleteEmployee` con las tres tablas nuevas y el índice único parcial. Recorrido de no-regresión de IT Manager con foco en tickets, onboarding y offboarding. Actualizar `PENDIENTES.md`.
+
+- [ ] **Lo que hay que comprobar por el cambio de dirección del padrón**, que es lo más delicado de este incremento:
+  - Que **exista un solo camino** para crear un empleado. Un test estructural que falle si `createEmployee` reaparece, o si algún componente de `components/it-manager/` vuelve a insertar en `employees`. Es el mismo tipo de guarda que `lib/rrhh/esquema.test.ts` puso sobre las columnas sensibles: la decisión la sostiene una prueba, no la memoria de quien la tomó.
+  - Que el alta de RRHH escriba las seis columnas organizacionales y la fecha de ingreso, contra un Postgres real.
+  - Que el correo duplicado responda con la ficha existente y no con un `23505`.
+  - Que ningún camino del portal quede sin forma de dar de alta antes de quitarle la suya a IT — se verifica en ese orden, y se despliega en ese orden.
 
 ---
 
 ## Preguntas abiertas
 
-1. ~~**¿Quién puede cerrar un proceso de baja con bloqueos?**~~ **Resuelta al escribir el plan.** Nadie, y no hace falta una excepción: `assets.status` ya admite `'retired'`, así que el equipo extraviado o robado se retira del inventario con su motivo y deja de bloquear. La salida existe y es una que queda registrada. Ver Task 3 Step 2.
+1. ~~**¿Quién puede cerrar un proceso de baja con bloqueos?**~~ **Resuelta al escribir el plan.** Nadie, y no hace falta una excepción: `assets.status` ya admite `'retired'`, así que el equipo extraviado o robado se retira del inventario con su motivo y deja de bloquear. La salida existe y es una que queda registrada. Ver Task 4 Step 2.
 2. **¿La checklist estándar de MPL es la que trae el seed?** El seed va a ser una propuesta razonable (contrato, IHSS, RAP, inducción, correo, equipo, licencias, accesos). La checklist real la tiene RRHH en la cabeza y hay que sentarse a escribirla — es media hora que ahorra que la pantalla nazca con tareas que nadie hace y sin las que sí.
-3. **¿El proceso de onboarding lo inicia RRHH siempre?** §4.2 dice que RRHH crea el expediente y eso genera el proceso. Pero hoy IT también crea empleados desde su wizard, y esa vía seguiría sin generar proceso. Las dos opciones son que el alta de IT también inicie el proceso, o que la de IT quede como la vía rápida sin proceso. La primera es más consistente; la segunda respeta que IT a veces crea a alguien que RRHH todavía no contrató formalmente.
+3. ~~**¿El proceso de onboarding lo inicia RRHH siempre?**~~ **Resuelta por MPL:** sí. *"IT debe alimentarse de los empleados de RRHH; el onboarding tiene fecha de inicio en RRHH y de ahí también se hace la solicitud a IT, para asignación de equipo y licencias."* IT deja de crear personas (Task 6 Step 3) y RRHH gana el alta que hoy no tiene (Task 2). Consecuencia de orden: la Task 2 va antes que la Task 6, o el portal se queda sin forma de contratar.
 4. **¿Cuánto antes de la fecha de ingreso se inicia el proceso?** De eso depende que el correo esté listo el primer día. No es una decisión de código —el sistema no la impone— pero sí de qué avisar y cuándo, y conviene escribirla antes de que la primera persona llegue sin equipo.
