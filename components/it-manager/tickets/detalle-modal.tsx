@@ -5,7 +5,7 @@ import { Search, MessageCircle, Pencil } from 'lucide-react'
 import { updateTicket, addComment } from '@/lib/it-manager/ticket-actions'
 import { empName } from '@/lib/it-manager/types'
 import type { Ticket, TicketComment, TicketStatus, TicketType, TicketPriority } from '@/lib/it-manager/types'
-import { INP, Modal, Toasts, useToast } from '../ui'
+import { INP, Modal, Toasts, usePestanas, useToast } from '../ui'
 import { STATUS_META, PRIORITY_META, TYPE_META, STATUS_FLOW, VARIANT_CLASS, timeAgo } from './meta'
 import { useCatalogos } from './use-catalogos'
 import { fechaCorta, fechaHora } from '@/lib/formato'
@@ -102,6 +102,13 @@ export function TicketDetailModal({
 
   // Los catálogos solo se piden cuando se abre la pestaña de edición.
   const { catalogos } = useCatalogos(tab === 'editar')
+
+  // La pestaña de edición solo existe si el usuario puede editar, así que las
+  // flechas deben recorrer dos o tres según el permiso.
+  const idsPestanas: ('detalle' | 'comentarios' | 'editar')[] = canEdit
+    ? ['detalle', 'comentarios', 'editar']
+    : ['detalle', 'comentarios']
+  const aria = usePestanas(idsPestanas, tab, setTab)
   const activeEmployees = catalogos.employees.filter(e => e.status === 'active')
 
   const titulo = (
@@ -118,9 +125,9 @@ export function TicketDetailModal({
   )
 
   const pestanas = (
-    <div className="flex gap-1 mt-3 border-b border-brand-10 -mb-4 pb-0">
-            {(['detalle','comentarios', ...(canEdit ? ['editar'] : [])] as ('detalle'|'comentarios'|'editar')[]).map(t => (
-              <button key={t} onClick={() => setTab(t)}
+    <div className="flex gap-1 mt-3 border-b border-brand-10 -mb-4 pb-0" {...aria.tablist}>
+            {idsPestanas.map(t => (
+              <button key={t} {...aria.tab(t)}
                 className={`px-3 py-2 text-xs font-medium border-b-2 transition-colors ${
                   tab === t ? 'border-brand text-brand' : 'border-transparent text-ink-60 hover:text-brand-100'
                 }`}
@@ -164,7 +171,7 @@ export function TicketDetailModal({
 
   return (
     <Modal titulo={titulo} encabezado={pestanas} pie={pie} ancho="w-[720px]" onClose={onClose}>
-      <>
+      <div {...aria.panel}>
 
           {/* ─── Tab Detalle ─── */}
           {tab === 'detalle' && (
@@ -325,7 +332,7 @@ export function TicketDetailModal({
               </div>
             </div>
           )}
-      </>
+      </div>
       <Toasts toasts={toasts} />
     </Modal>
   )

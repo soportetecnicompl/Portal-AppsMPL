@@ -11,7 +11,7 @@ import { usePerms } from './permission-context'
 import { moneda } from '@/lib/formato'
 import { generarCsv } from '@/lib/csv'
 import { diasHastaRenovacion, estadoRenovacion } from '@/lib/it-manager/fechas'
-import { Modal, Toasts, useConfirm, useToast, BotonExportar } from './ui'
+import { BotonExportar, Modal, Toasts, useConfirm, usePestanas, useToast } from './ui'
 
 interface Props { licenses: License[]; employees: Employee[] }
 
@@ -114,6 +114,7 @@ function AssignmentsPanel({
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState('')
   const [tab, setTab] = useState<'asignaciones' | 'historial'>('asignaciones')
+  const aria = usePestanas(['asignaciones', 'historial'] as const, tab, setTab)
 
   useEffect(() => {
     setLoading(true)
@@ -133,9 +134,9 @@ function AssignmentsPanel({
   return (
     <div className="flex flex-col flex-1 overflow-hidden">
       {/* Tabs */}
-      <div className="flex border-b border-brand-10 flex-shrink-0">
+      <div className="flex border-b border-brand-10 flex-shrink-0" {...aria.tablist}>
         {(['asignaciones','historial'] as const).map(t => (
-          <button key={t} onClick={() => setTab(t)}
+          <button key={t} {...aria.tab(t)}
             className={`flex-1 py-2.5 text-xs font-medium transition-colors border-b-2 ${
               tab === t ? 'border-brand text-brand' : 'border-transparent text-ink-60 hover:text-brand-100'
             }`}
@@ -147,6 +148,7 @@ function AssignmentsPanel({
         ))}
       </div>
 
+      <div {...aria.panel} className="flex flex-col flex-1 overflow-hidden">
       {tab === 'asignaciones' && (
         <>
           <div className="px-4 pt-3 pb-2 flex-shrink-0">
@@ -216,6 +218,7 @@ function AssignmentsPanel({
           <AsyncActivityFeed url={`/api/it-manager/activity?licenseId=${license.id}`} compact />
         </div>
       )}
+      </div>
     </div>
   )
 }

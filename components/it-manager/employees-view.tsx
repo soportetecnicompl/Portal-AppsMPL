@@ -11,7 +11,7 @@ import { usePerms } from './permission-context'
 import { User, Laptop, Monitor, Smartphone, Cable, Package, KeyRound, ClipboardList, Eye, Pencil, Trash2 } from 'lucide-react'
 import { moneda } from '@/lib/formato'
 import { generarCsv } from '@/lib/csv'
-import { INP, Field, InfoRow, Modal, Toasts, useConfirm, useToast, BotonExportar } from './ui'
+import { BotonExportar, Field, INP, InfoRow, Modal, Toasts, useConfirm, usePestanas, useToast } from './ui'
 
 const SEDE_BADGE: Record<string, string> = {
   TGU: 'bg-info-10 text-info-150',
@@ -75,15 +75,16 @@ interface PanelProps {
 
 function EmployeeDetailPanel(p: PanelProps) {
   const { selected, viewTab, setViewTab, empAssets, empLicenses, availableAssets, assignableLicenses, compact } = p
+  const aria = usePestanas(['perfil', 'equipos', 'licencias', 'historial'] as const, viewTab, setViewTab)
   const { canEdit } = usePerms()
   return (
     <>
       {/* Tabs */}
-      <div className={`flex border-b border-brand-10 flex-shrink-0 ${compact ? '' : ''}`}>
+      <div className={`flex border-b border-brand-10 flex-shrink-0 ${compact ? '' : ''}`} {...aria.tablist}>
         {(['perfil','equipos','licencias','historial'] as ViewTab[]).map(tab => (
           <button
             key={tab}
-            onClick={() => setViewTab(tab)}
+            {...aria.tab(tab)}
             className={`flex-1 py-2.5 text-xs font-medium transition-colors border-b-2 ${
               viewTab === tab ? 'border-brand text-brand' : 'border-transparent text-ink-60 hover:text-brand-100'
             }`}
@@ -97,7 +98,7 @@ function EmployeeDetailPanel(p: PanelProps) {
       </div>
 
       {/* Content */}
-      <div className="px-5 py-4 overflow-y-auto flex-1">
+      <div className="px-5 py-4 overflow-y-auto flex-1" {...aria.panel}>
 
         {viewTab === 'perfil' && (
           <div className="space-y-3">

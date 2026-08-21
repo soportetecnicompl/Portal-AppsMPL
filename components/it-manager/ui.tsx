@@ -1,8 +1,9 @@
 'use client'
 
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useId } from 'react'
 import { CheckCircle, XCircle, X, AlertTriangle, Download } from 'lucide-react'
 import { descargarCsv } from '@/lib/csv'
+import { siguientePestana } from '@/lib/pestanas'
 
 // Piezas compartidas del portal IT Manager. Antes `useToast` y la constante
 // `INP` estaban copiadas en tres vistas (y `INP` una cuarta vez en el portal de
@@ -227,6 +228,63 @@ export function ConfirmDialog({
       </div>
     </Modal>
   )
+}
+
+// ─── Pestañas accesibles ──────────────────────────────────────
+/**
+ * Implementa el patrón de pestañas de WAI-ARIA una sola vez, para los cuatro
+ * paneles que lo usan (detalle de ticket, asignaciones de licencia, detalle de
+ * equipo y expediente del usuario).
+ *
+ * Antes eran `<button>` sueltos: un lector de pantalla no anunciaba que fueran
+ * pestañas ni cuál estaba activa, y no se podían recorrer con las flechas.
+ *
+ * Incluye "tabindex móvil" (solo la activa es tabulable, las flechas mueven
+ * entre ellas) y activación automática: moverse con la flecha ya cambia de
+ * pestaña, que es lo esperado cuando el panel no tarda en cargar.
+ */
+export function usePestanas<T extends string>(
+  ids: readonly T[],
+  activa: T,
+  onCambio: (id: T) => void,
+) {
+  const base = useId()
+
+  function onKeyDown(e: React.KeyboardEvent) {
+    // La aritmética del recorrido vive en lib/pestanas.ts, con tests.
+    const siguiente = siguientePestana(ids, activa, e.key)
+    if (!siguiente) return
+
+    e.preventDefault()
+    onCambio(siguiente)
+    document.getElementById(`${base}-tab-${siguiente}`)?.focus()
+  }
+
+  return {
+    /** Va en el contenedor de las pestañas. */
+    tablist: { role: 'tablist' as const },
+    /** Va en cada `<button>` de pestaña. */
+    tab: (id: T) => ({
+      role: 'tab' as const,
+      id: `${base}-tab-${id}`,
+      'aria-selected': activa === id,
+      'aria-controls': `${base}-panel`,
+      tabIndex: activa === id ? 0 : -1,
+      onClick: () => onCambio(id),
+      onKeyDown,
+    }),
+    /**
+     * Va en el contenedor del contenido. Es UN solo panel cuyo `aria-labelledby`
+     * sigue a la pestaña activa: ARIA lo permite y evita reestructurar cuatro
+     * marcados distintos para envolver cada pestaña por separado.
+     */
+    panel: {
+      role: 'tabpanel' as const,
+      id: `${base}-panel`,
+      'aria-labelledby': `${base}-tab-${activa}`,
+      tabIndex: 0,
+    },
+  }
 }
 
 // ─── Campos ───────────────────────────────────────────────────
