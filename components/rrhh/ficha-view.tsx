@@ -1,0 +1,357 @@
+'use client'
+import { useState } from 'react'
+import {
+  Banknote, Briefcase, EyeOff, History, IdCard, Laptop, Lock,
+  Monitor, Package, Phone, Plug, Smartphone, TriangleAlert,
+} from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import type { ContratoVisible, ExpedienteVisible, MovimientoVisible } from '@/lib/rrhh/compensacion'
+import type { Colaborador } from '@/lib/rrhh/types'
+import type { EquipoAsignado, LicenciaAsignada } from '@/lib/rrhh/ficha'
+import { ANIOS_AMORTIZACION, lempiras, type Costo } from '@/lib/rrhh/costo'
+
+const ICONO_EQUIPO: Record<string, LucideIcon> = {
+  laptop: Laptop, desktop: Monitor, monitor: Monitor,
+  phone: Smartphone, accessory: Plug, other: Package,
+}
+
+type Pestania = 'expediente' | 'contrato' | 'equipos' | 'trayectoria'
+
+interface Props {
+  colaborador: Colaborador
+  departamento: string | null
+  expediente: ExpedienteVisible | null
+  contratos: ContratoVisible[]
+  movimientos: MovimientoVisible[]
+  equipos: EquipoAsignado[]
+  licencias: LicenciaAsignada[]
+  costo: Costo
+  puedeVerCompensacion: boolean
+  puedeEditar: boolean
+}
+
+export function FichaView({
+  colaborador: c, departamento, expediente, contratos, movimientos,
+  equipos, licencias, costo, puedeVerCompensacion,
+}: Props) {
+  const [pestania, setPestania] = useState<Pestania>('expediente')
+
+  const PESTANIAS: { k: Pestania; label: string; Icon: LucideIcon; n?: number }[] = [
+    { k: 'expediente', label: 'Expediente', Icon: IdCard },
+    // La pestaña de contrato solo existe con el permiso. Y no es una decisión visual: sin el
+    // permiso el salario NO LLEGÓ al servidor de render, porque la consulta pidió la lista base.
+    ...(puedeVerCompensacion
+      ? [{ k: 'contrato' as const, label: 'Contrato', Icon: Banknote, n: contratos.length }]
+      : []),
+    { k: 'equipos', label: 'Equipos y licencias', Icon: Laptop, n: equipos.length + licencias.length },
+    { k: 'trayectoria', label: 'Trayectoria', Icon: History, n: movimientos.length },
+  ]
+
+  const vigente = contratos.find(x => x.vigente)
+
+  return (
+    <div className="space-y-5">
+      {/* Encabezado */}
+      <header className="bg-ink-0 border border-brand-10 rounded-md p-5 flex flex-wrap items-start gap-4">
+        <span className="w-14 h-14 rounded-full bg-brand-10 text-brand-100 text-lg font-semibold grid place-items-center shrink-0">
+          {(c.first_name[0] ?? '') + (c.last_name[0] ?? '')}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h1 className="text-title text-brand-100 leading-tight">{c.first_name} {c.last_name}</h1>
+          <p className="text-sm text-ink-60 mt-0.5">{c.email}</p>
+          <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2 text-xs text-ink-60">
+            {departamento && <span className="px-2 py-0.5 rounded-full bg-brand-10 text-brand-100 font-medium">{departamento}</span>}
+            {c.sede && <span>{c.sede}</span>}
+            {c.start_date && <span>Desde {c.start_date}</span>}
+            <span className={`px-2 py-0.5 rounded-full font-semibold ${
+              c.status === 'active' ? 'bg-success-10 text-success-150' : 'bg-ink-10 text-ink-40'
+            }`}>
+              {c.status === 'active' ? 'Activo' : 'Inactivo'}
+            </span>
+          </div>
+        </div>
+        <CostoTarjeta costo={costo} />
+      </header>
+
+      {/* Pestañas */}
+      <nav className="flex flex-wrap gap-1 border-b border-brand-10" aria-label="Secciones del expediente">
+        {PESTANIAS.map(p => (
+          <button
+            key={p.k}
+            onClick={() => setPestania(p.k)}
+            aria-current={pestania === p.k ? 'page' : undefined}
+            className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
+              pestania === p.k
+                ? 'border-brand text-brand-100'
+                : 'border-transparent text-ink-60 hover:text-ink-100'
+            }`}
+          >
+            <p.Icon className="w-4 h-4" strokeWidth={2} aria-hidden />
+            {p.label}
+            {p.n !== undefined && <span className="text-xs text-ink-40 tabular-nums">{p.n}</span>}
+          </button>
+        ))}
+      </nav>
+
+      {pestania === 'expediente' && <Expediente expediente={expediente} puedeVerCompensacion={puedeVerCompensacion} />}
+      {pestania === 'contrato' && <Contratos contratos={contratos} vigente={vigente} />}
+      {pestania === 'equipos' && <EquiposYLicencias equipos={equipos} licencias={licencias} />}
+      {pestania === 'trayectoria' && <Trayectoria movimientos={movimientos} />}
+    </div>
+  )
+}
+
+/** El costo total. Sin el permiso muestra solo lo de IT y lo dice, en vez de mostrar un total falso. */
+function CostoTarjeta({ costo }: { costo: Costo }) {
+  return (
+    <div className="bg-page border border-brand-10 rounded-sm px-4 py-3 min-w-[13rem]">
+      <p className="text-[10px] font-semibold uppercase tracking-wide text-brand-60">
+        {costo.parcial ? 'Costo anual de IT' : 'Costo anual total'}
+      </p>
+      <p className="text-xl font-semibold text-brand-100 tabular-nums mt-0.5">{lempiras(costo.total)}</p>
+      <dl className="text-[11px] text-ink-60 mt-1.5 space-y-0.5">
+        {costo.salarioAnual !== null && (
+          <div className="flex justify-between gap-3"><dt>Salario</dt><dd className="tabular-nums">{lempiras(costo.salarioAnual)}</dd></div>
+        )}
+        <div className="flex justify-between gap-3"><dt>Licencias</dt><dd className="tabular-nums">{lempiras(costo.licenciasAnual)}</dd></div>
+        <div className="flex justify-between gap-3">
+          <dt>Equipo ({ANIOS_AMORTIZACION} años)</dt>
+          <dd className="tabular-nums">{lempiras(costo.equipoAnual)}</dd>
+        </div>
+      </dl>
+      {costo.parcial && (
+        <p className="text-[10px] text-warning-150 mt-1.5 flex items-start gap-1 leading-snug">
+          <EyeOff className="w-3 h-3 shrink-0 mt-px" strokeWidth={2} aria-hidden />
+          No incluye salario: sin permiso de compensación
+        </p>
+      )}
+      <p className="text-[10px] text-ink-40 mt-1 leading-snug">
+        Amortización a {ANIOS_AMORTIZACION} años: supuesto a confirmar con contabilidad
+      </p>
+    </div>
+  )
+}
+
+function Expediente({ expediente, puedeVerCompensacion }: { expediente: ExpedienteVisible | null; puedeVerCompensacion: boolean }) {
+  if (!expediente) {
+    return (
+      <Aviso>
+        Este colaborador todavía no tiene expediente. Se crea al guardar sus datos personales por
+        primera vez.
+      </Aviso>
+    )
+  }
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      <Bloque titulo="Identidad" Icon={IdCard}>
+        <Dato k="Identidad" v={expediente.identidad} />
+        <Dato k="RTN" v={expediente.rtn} />
+        <Dato k="IHSS" v={expediente.num_ihss} />
+        <Dato k="RAP" v={expediente.num_rap} />
+        <Dato k="Nacimiento" v={expediente.fecha_nacimiento} />
+        <Dato k="Género" v={expediente.genero} />
+        <Dato k="Estado civil" v={expediente.estado_civil} />
+      </Bloque>
+      <Bloque titulo="Contacto" Icon={Phone}>
+        <Dato k="Teléfono" v={expediente.telefono_personal} />
+        <Dato k="Dirección" v={expediente.direccion} />
+        <Dato k="Emergencia" v={expediente.contacto_emergencia_nombre} />
+        <Dato k="Tel. emergencia" v={expediente.contacto_emergencia_telefono} />
+        <Dato k="Parentesco" v={expediente.contacto_emergencia_parentesco} />
+      </Bloque>
+      {/*
+        El discriminante es lo que hace legible el cortafuegos: `expediente.compensacion` no es un
+        booleano cualquiera, es la prueba de que estos dos campos EXISTEN en el objeto. Sin el
+        `&&`, TypeScript rechaza leerlos.
+      */}
+      {expediente.compensacion ? (
+        <Bloque titulo="Datos bancarios" Icon={Banknote}>
+          <Dato k="Banco" v={expediente.banco} />
+          <Dato k="Cuenta" v={expediente.cuenta_bancaria} />
+        </Bloque>
+      ) : (
+        !puedeVerCompensacion && (
+          <Bloque titulo="Datos bancarios" Icon={Lock}>
+            <p className="text-xs text-ink-40 leading-relaxed">
+              Requiere permiso de compensación. Estos datos no se cargaron en esta pantalla.
+            </p>
+          </Bloque>
+        )
+      )}
+    </div>
+  )
+}
+
+function Contratos({ contratos, vigente }: { contratos: ContratoVisible[]; vigente?: ContratoVisible }) {
+  if (contratos.length === 0) return <Aviso>Este colaborador todavía no tiene contratos registrados.</Aviso>
+  return (
+    <div className="space-y-4">
+      {vigente?.compensacion && (
+        <div className="bg-ink-0 border border-brand-10 rounded-md p-4 flex flex-wrap gap-x-8 gap-y-2">
+          <Metrica k="Salario base mensual" v={lempiras(vigente.salario_base)} />
+          <Metrica k="Moneda" v={vigente.moneda} />
+          <Metrica k="Tipo" v={vigente.tipo} />
+          <Metrica k="Jornada" v={vigente.jornada} />
+          <Metrica k="Desde" v={vigente.fecha_inicio} />
+        </div>
+      )}
+      <div className="bg-ink-0 border border-brand-10 rounded-md overflow-hidden">
+        <div className="px-4 py-2.5 border-b border-brand-10 text-xs font-semibold uppercase tracking-wide text-brand-60">
+          Historial salarial
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm min-w-[34rem]">
+            <thead>
+              <tr className="bg-page text-left text-[10px] uppercase tracking-wide text-brand-60">
+                <th className="px-4 py-2 font-semibold">Desde</th>
+                <th className="px-4 py-2 font-semibold">Hasta</th>
+                <th className="px-4 py-2 font-semibold">Tipo</th>
+                <th className="px-4 py-2 font-semibold text-right">Salario</th>
+                <th className="px-4 py-2 font-semibold">Estado</th>
+              </tr>
+            </thead>
+            <tbody>
+              {contratos.map(x => (
+                <tr key={x.id} className="border-t border-brand-10">
+                  <td className="px-4 py-2 text-ink-100">{x.fecha_inicio}</td>
+                  <td className="px-4 py-2 text-ink-60">{x.fecha_fin ?? '—'}</td>
+                  <td className="px-4 py-2 text-ink-60">{x.tipo}</td>
+                  <td className="px-4 py-2 text-right tabular-nums text-ink-100">
+                    {x.compensacion ? lempiras(x.salario_base) : '—'}
+                  </td>
+                  <td className="px-4 py-2">
+                    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                      x.vigente ? 'bg-success-10 text-success-150' : 'bg-ink-10 text-ink-40'
+                    }`}>
+                      {x.vigente ? 'Vigente' : 'Cerrado'}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Aquí se ve la conexión: estos datos son de IT Manager, leídos en vivo del mismo employees.id. */
+function EquiposYLicencias({ equipos, licencias }: { equipos: EquipoAsignado[]; licencias: LicenciaAsignada[] }) {
+  return (
+    <div className="space-y-4">
+      <p className="text-xs text-ink-40 flex items-center gap-1.5">
+        <Laptop className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden />
+        Leído en vivo de IT Manager. Se administra desde ahí, no desde acá.
+      </p>
+      <Bloque titulo={`Equipos (${equipos.length})`} Icon={Laptop}>
+        {equipos.length === 0 ? <Vacio>Sin equipos asignados.</Vacio> : (
+          <ul className="space-y-2">
+            {equipos.map(e => {
+              const Icon = ICONO_EQUIPO[e.type] ?? Package
+              return (
+                <li key={e.id} className="flex items-start gap-2.5">
+                  <Icon className="w-4 h-4 text-brand-60 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
+                  <span className="min-w-0">
+                    <span className="block text-sm text-ink-100">{e.brand} {e.model}</span>
+                    <span className="block text-xs text-ink-60">
+                      {[e.serie && `Serie ${e.serie}`, e.it_tag, e.assigned_date && `Asignado ${e.assigned_date}`]
+                        .filter(Boolean).join(' · ')}
+                    </span>
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </Bloque>
+      <Bloque titulo={`Licencias (${licencias.length})`} Icon={Briefcase}>
+        {licencias.length === 0 ? <Vacio>Sin licencias asignadas.</Vacio> : (
+          <ul className="space-y-2">
+            {licencias.map(l => (
+              <li key={l.license_id} className="flex items-baseline gap-2 flex-wrap">
+                <span className="text-sm text-ink-100">{l.name}</span>
+                {l.plan && <span className="text-xs text-ink-60">{l.plan}</span>}
+                {l.provider && <span className="text-xs text-ink-40">{l.provider}</span>}
+                {l.renewal_date && <span className="text-xs text-ink-40 ml-auto">Renueva {l.renewal_date}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Bloque>
+    </div>
+  )
+}
+
+function Trayectoria({ movimientos }: { movimientos: MovimientoVisible[] }) {
+  if (movimientos.length === 0) return <Aviso>Sin movimientos registrados todavía.</Aviso>
+  return (
+    <ol className="bg-ink-0 border border-brand-10 rounded-md divide-y divide-brand-10">
+      {movimientos.map(m => (
+        <li key={m.id} className="px-4 py-3">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span className="text-sm font-medium text-ink-100 capitalize">{m.tipo.replace(/_/g, ' ')}</span>
+            <span className="text-xs text-ink-40 tabular-nums">{m.fecha}</span>
+            {m.compensacion && m.salario_anterior !== null && m.salario_nuevo !== null && (
+              <span className="text-xs text-success-150 font-medium tabular-nums">
+                {lempiras(m.salario_anterior)} → {lempiras(m.salario_nuevo)}
+              </span>
+            )}
+          </div>
+          {m.motivo && <p className="text-xs text-ink-60 mt-0.5">{m.motivo}</p>}
+          {(m.valor_anterior || m.valor_nuevo) && (
+            <p className="text-xs text-ink-40 mt-0.5">{m.valor_anterior || '—'} → {m.valor_nuevo || '—'}</p>
+          )}
+          {m.registrado_por_email && (
+            <p className="text-[10px] text-ink-40 mt-1">Registrado por {m.registrado_por_email}</p>
+          )}
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+// ── Piezas compartidas ──────────────────────────────────────────────────────────
+
+function Bloque({ titulo, Icon, children }: { titulo: string; Icon: LucideIcon; children: React.ReactNode }) {
+  return (
+    <section className="bg-ink-0 border border-brand-10 rounded-md p-4">
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-brand-60 flex items-center gap-1.5 mb-3">
+        <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden />
+        {titulo}
+      </h2>
+      {children}
+    </section>
+  )
+}
+
+function Dato({ k, v }: { k: string; v: string | null | undefined }) {
+  return (
+    <div className="flex justify-between gap-4 py-1 border-b border-brand-10/60 last:border-0">
+      <dt className="text-xs text-ink-60 shrink-0">{k}</dt>
+      <dd className="text-sm text-ink-100 text-right min-w-0 break-words">{v || '—'}</dd>
+    </div>
+  )
+}
+
+function Metrica({ k, v }: { k: string; v: string }) {
+  return (
+    <div>
+      <p className="text-[10px] font-semibold uppercase tracking-wide text-brand-60">{k}</p>
+      <p className="text-sm text-ink-100 mt-0.5 tabular-nums">{v}</p>
+    </div>
+  )
+}
+
+function Aviso({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="bg-warning-10 border border-warning-150/25 rounded-md p-4 flex items-start gap-2">
+      <TriangleAlert className="w-4 h-4 text-warning-150 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
+      <p className="text-sm text-ink-60 leading-relaxed">{children}</p>
+    </div>
+  )
+}
+
+function Vacio({ children }: { children: React.ReactNode }) {
+  return <p className="text-sm text-ink-40">{children}</p>
+}

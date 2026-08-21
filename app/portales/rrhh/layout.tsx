@@ -1,5 +1,6 @@
+import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { Lock, Users, AlertCircle } from 'lucide-react'
+import { FolderTree, Lock, Users, AlertCircle } from 'lucide-react'
 import { requireRrhhPerms, ErrorRrhh } from '@/lib/rrhh/guard'
 import { describirAlcance } from '@/lib/rrhh/alcance'
 import { getPortalRoleByKey } from '@/lib/portal-admin/queries'
@@ -51,10 +52,26 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
               </span>
             </div>
           )}
+          <nav className="flex-shrink-0 flex items-center gap-1 px-5 py-2 border-b border-brand-10 bg-ink-0" aria-label="Secciones de Recursos Humanos">
+            <Enlace href="/portales/rrhh/colaboradores" Icon={Users} label="Colaboradores" />
+            <Enlace href="/portales/rrhh" Icon={FolderTree} label="Catálogos" />
+          </nav>
           {children}
         </main>
       </div>
     </PermisosProvider>
+  )
+}
+
+function Enlace({ href, Icon, label }: { href: string; Icon: typeof Users; label: string }) {
+  return (
+    <Link
+      href={href}
+      className="flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-sm font-medium text-ink-60 hover:text-brand-100 hover:bg-brand-10/50 transition-colors"
+    >
+      <Icon className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden />
+      {label}
+    </Link>
   )
 }
 
