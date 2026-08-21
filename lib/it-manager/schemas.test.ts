@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   empleadoCrearSchema, empleadoEditarSchema,
   equipoCrearSchema, equipoEditarSchema,
-  licenciaCrearSchema, licenciaEditarSchema, ticketEditarSchema,
+  licenciaCrearSchema, licenciaEditarSchema, ticketEditarSchema, vincularSchema,
   ticketCrearSchema, ticketPublicoSchema, comentarioSchema,
   idSchema, primerError,
 } from './schemas'
@@ -225,5 +225,50 @@ describe('primerError', () => {
 
   it('devuelve un genérico si no hay issues', () => {
     expect(primerError({ success: true })).toBe('Los datos enviados no son válidos')
+  })
+})
+
+describe('vincularSchema', () => {
+  const UUID_2 = '7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d'
+
+  it('acepta un padre y varios hijos', () => {
+    expect(vincularSchema.safeParse({ padre_id: UUID, hijos: [UUID_2] }).success).toBe(true)
+  })
+
+  it('exige al menos un hijo', () => {
+    expect(vincularSchema.safeParse({ padre_id: UUID, hijos: [] }).success).toBe(false)
+  })
+
+  it('rechaza ids que no sean uuid', () => {
+    expect(vincularSchema.safeParse({ padre_id: '123', hijos: [UUID_2] }).success).toBe(false)
+    expect(vincularSchema.safeParse({ padre_id: UUID, hijos: ['123'] }).success).toBe(false)
+  })
+})
+
+describe('parent_id en los esquemas de equipo', () => {
+  const equipoOk = {
+    type: 'monitor', brand: 'Dell', model: 'P2419', serie: 'M1',
+    purchase_date: null, purchase_price: 0, status: 'available',
+    assigned_to_id: null, assigned_date: null, anydesk: '', it_tag: '', notes: '',
+  }
+
+  it('acepta un parent_id uuid al crear', () => {
+    const r = equipoCrearSchema.safeParse({ ...equipoOk, parent_id: UUID })
+    expect(r.success && r.data.parent_id).toBe(UUID)
+  })
+
+  it('la cadena vacía se guarda como null', () => {
+    const r = equipoCrearSchema.safeParse({ ...equipoOk, parent_id: '' })
+    expect(r.success && r.data.parent_id).toBeNull()
+  })
+
+  it('sin parent_id queda null', () => {
+    const r = equipoCrearSchema.safeParse(equipoOk)
+    expect(r.success && r.data.parent_id).toBeNull()
+  })
+
+  it('editar solo el parent_id no inventa los demás campos', () => {
+    const r = equipoEditarSchema.safeParse({ parent_id: UUID })
+    expect(r.success && r.data).toEqual({ parent_id: UUID })
   })
 })

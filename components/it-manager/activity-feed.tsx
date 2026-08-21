@@ -1,6 +1,6 @@
 'use client'
 import { useState, useEffect } from 'react'
-import { type LucideIcon, UserPlus, UserMinus, Laptop, RotateCcw, KeyRound, Trash2, ClipboardList, Pencil, Ticket, MessageCircle } from 'lucide-react'
+import { type LucideIcon, UserPlus, UserMinus, Laptop, RotateCcw, KeyRound, Trash2, ClipboardList, Pencil, Ticket, MessageCircle, Link2, Unlink } from 'lucide-react'
 import type { ActivityLog, ActivityType } from '@/lib/it-manager/types'
 import { diaCompleto, hora } from '@/lib/formato'
 
@@ -17,6 +17,8 @@ export const META: Record<ActivityType, { icon: LucideIcon; bg: string; color: s
   asset_create:    { icon: Laptop,        bg: 'bg-success-10', color: 'text-success-150', label: 'Equipo nuevo'   },
   asset_update:    { icon: Pencil,        bg: 'bg-ink-10',     color: 'text-ink-60',      label: 'Equipo edit.'   },
   asset_delete:    { icon: Trash2,        bg: 'bg-error-10',   color: 'text-error-150',   label: 'Equipo elim.'   },
+  asset_link:      { icon: Link2,         bg: 'bg-info-10',    color: 'text-info-150',    label: 'Vinculado'      },
+  asset_unlink:    { icon: Unlink,        bg: 'bg-ink-10',     color: 'text-ink-60',      label: 'Desvinculado'   },
   license_create:  { icon: KeyRound,      bg: 'bg-success-10', color: 'text-success-150', label: 'Lic. nueva'     },
   license_update:  { icon: Pencil,        bg: 'bg-ink-10',     color: 'text-ink-60',      label: 'Lic. editada'   },
   license_delete:  { icon: Trash2,        bg: 'bg-error-10',   color: 'text-error-150',   label: 'Lic. eliminada' },
