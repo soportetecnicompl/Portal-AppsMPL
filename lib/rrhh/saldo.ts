@@ -158,3 +158,35 @@ export function calcularSaldo(entrada: {
 
   return { detalle, disponible, tomado, vencido, excedido: sinImputar }
 }
+
+function diaSiguiente(iso: string): string {
+  return new Date(Date.parse(`${iso}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+}
+
+/**
+ * Qué días están por vencerse y cuándo, o null si no hay nada en riesgo.
+ *
+ * Es la única cifra del autoservicio que sirve para ACTUAR: "tenés 10 días disponibles" no le dice
+ * a nadie que se apure; "10 días se vencen el 15 de marzo" sí.
+ *
+ * La fecha se DERIVA de `PERIODOS_ACUMULABLES`, no se inventa: con dos períodos acumulables, el
+ * más viejo de los vivos se cae cuando se abre el siguiente, y el siguiente se abre el día después
+ * de que cierra el último — o sea, en el próximo aniversario de ingreso. Si todavía no hay tantos
+ * períodos como los acumulables, no hay nada por vencerse: al cumplir el año siguiente van a
+ * seguir estando todos vivos.
+ */
+export function proximoVencimiento(
+  saldo: Saldo,
+): { numero: number; dias: number; fecha: string } | null {
+  const vivos = saldo.detalle.filter(d => !d.vencido_total)
+  if (vivos.length < PERIODOS_ACUMULABLES) return null
+
+  const masViejo = vivos[0]
+  const ultimo = saldo.detalle[saldo.detalle.length - 1]
+  if (!masViejo || !ultimo) return null
+  // Sin días disponibles no hay nada que perder, y avisar de un vencimiento de cero días sería
+  // una alarma que enseña a ignorar las alarmas.
+  if (masViejo.disponible <= 0) return null
+
+  return { numero: masViejo.numero, dias: masViejo.disponible, fecha: diaSiguiente(ultimo.hasta) }
+}

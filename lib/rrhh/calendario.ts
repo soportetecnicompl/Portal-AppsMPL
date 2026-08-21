@@ -20,6 +20,8 @@
  * cronológico y la aritmética se hace en UTC, así que no hay zona horaria que corra un día.
  */
 
+import { esHabil } from './habiles'
+
 const MS_DIA = 86_400_000
 
 /** Sábado (6) y domingo (0), en la numeración de `getUTCDay`. */
@@ -314,4 +316,55 @@ export function resumenPorGrupo(
 
   // Por días-persona descendente: el equipo con más ausencia arriba, que es lo que se va a mirar.
   return filas.sort((a, b) => b.diasPersona - a.diasPersona || a.etiqueta.localeCompare(b.etiqueta, 'es'))
+}
+
+/** Un tramo de ausencia continua del mismo tipo, para leer un historial sin contar día por día. */
+export interface TramoAusencia {
+  tipo: string
+  desde: string
+  hasta: string
+  /** Días de ausencia REALES del tramo, no días corridos entre las dos fechas. */
+  dias: number
+}
+
+/**
+ * Junta las ausencias día por día en tramos continuos del mismo tipo.
+ *
+ * `rrhh_ausencias` guarda una fila por día porque es lo que la planilla necesita preguntar (ver la
+ * migración). Para un historial eso es ilegible: una incapacidad de cinco días aparecería como
+ * cinco renglones. Esto los junta SIN perder el conteo — `dias` cuenta las filas del tramo, no los
+ * días corridos entre las puntas.
+ *
+ * Dos ausencias son del mismo tramo si entre ellas no hay ningún día HÁBIL: un viernes y el lunes
+ * siguiente son el mismo permiso, y contar el fin de semana como interrupción partiría en dos algo
+ * que la persona vivió como una sola ausencia. Por eso hacen falta los feriados.
+ */
+export function agruparEnTramos(
+  ausencias: readonly { fecha: string; tipo: string }[],
+  feriados: ReadonlySet<string>,
+): TramoAusencia[] {
+  const ordenadas = [...ausencias].sort(
+    (a, b) => a.tipo.localeCompare(b.tipo) || a.fecha.localeCompare(b.fecha),
+  )
+
+  const tramos: TramoAusencia[] = []
+  for (const a of ordenadas) {
+    const abierto = tramos[tramos.length - 1]
+    if (abierto && abierto.tipo === a.tipo && continua(abierto.hasta, a.fecha, feriados)) {
+      abierto.hasta = a.fecha
+      abierto.dias++
+      continue
+    }
+    tramos.push({ tipo: a.tipo, desde: a.fecha, hasta: a.fecha, dias: 1 })
+  }
+
+  // Más reciente primero: un historial se lee desde arriba.
+  return tramos.sort((a, b) => b.desde.localeCompare(a.desde))
+}
+
+/** ¿`siguiente` continúa el tramo que venía cerrando en `ultima`? Solo si en medio no hay hábiles. */
+function continua(ultima: string, siguiente: string, feriados: ReadonlySet<string>): boolean {
+  if (siguiente <= ultima) return false
+  const enMedio = diasDelRango(ultima, siguiente).slice(1, -1)
+  return !enMedio.some(d => esHabil(d, feriados))
 }

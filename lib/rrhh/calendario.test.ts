@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
-  agruparPorFecha, construirMes, desplazarMes, diasDelRango, mesDe, mesValido, nombreMes,
-  rangoDelMes, rangoVisible, resumenPorGrupo, resumirSolapamiento,
+  agruparEnTramos, agruparPorFecha, construirMes, desplazarMes, diasDelRango, mesDe, mesValido,
+  nombreMes, rangoDelMes, rangoVisible, resumenPorGrupo, resumirSolapamiento,
   type AusenciaCalendario,
 } from './calendario'
 
@@ -419,5 +419,89 @@ describe('el solapamiento es dato, no regla', () => {
   it('el módulo del calendario no lanza', () => {
     const fuente = readFileSync('lib/rrhh/calendario.ts', 'utf8')
     expect(fuente).not.toMatch(/^\s*throw /m)
+  })
+})
+
+describe('agruparEnTramos', () => {
+  /** 2026-09-11 es viernes; el 12 y 13 son fin de semana; el 14 es lunes. */
+  const d = (fecha: string, tipo = 'vacaciones') => ({ fecha, tipo })
+
+  it('sin ausencias no hay tramos', () => {
+    expect(agruparEnTramos([], SIN_FERIADOS)).toEqual([])
+  })
+
+  it('un día suelto es un tramo de un día', () => {
+    expect(agruparEnTramos([d('2026-09-10')], SIN_FERIADOS)).toEqual([
+      { tipo: 'vacaciones', desde: '2026-09-10', hasta: '2026-09-10', dias: 1 },
+    ])
+  })
+
+  it('días corridos se juntan', () => {
+    expect(agruparEnTramos([d('2026-09-08'), d('2026-09-09'), d('2026-09-10')], SIN_FERIADOS))
+      .toEqual([{ tipo: 'vacaciones', desde: '2026-09-08', hasta: '2026-09-10', dias: 3 }])
+  })
+
+  /**
+   * El viernes y el lunes siguiente son el MISMO permiso: la persona lo vivió como una sola
+   * ausencia. Partirlo en dos porque hay un fin de semana en medio sería un artefacto del
+   * almacenamiento día por día, no un hecho.
+   */
+  it('el fin de semana no parte el tramo', () => {
+    expect(agruparEnTramos([d('2026-09-11'), d('2026-09-14')], SIN_FERIADOS)).toEqual([
+      { tipo: 'vacaciones', desde: '2026-09-11', hasta: '2026-09-14', dias: 2 },
+    ])
+  })
+
+  it('un feriado en medio tampoco lo parte', () => {
+    // 2026-09-15 es martes (Independencia). Lunes 14 y miércoles 16 son el mismo tramo.
+    expect(agruparEnTramos([d('2026-09-14'), d('2026-09-16')], new Set(['2026-09-15'])))
+      .toEqual([{ tipo: 'vacaciones', desde: '2026-09-14', hasta: '2026-09-16', dias: 2 }])
+  })
+
+  /** `dias` cuenta las ausencias reales, no los días corridos entre las puntas. */
+  it('dias cuenta filas, no el largo del rango', () => {
+    const t = agruparEnTramos([d('2026-09-11'), d('2026-09-14')], SIN_FERIADOS)[0]!
+    expect(t.dias).toBe(2)
+    expect(diasDelRango(t.desde, t.hasta)).toHaveLength(4) // 11, 12, 13, 14
+  })
+
+  it('un día hábil en medio SÍ parte el tramo', () => {
+    const tramos = agruparEnTramos([d('2026-09-08'), d('2026-09-10')], SIN_FERIADOS)
+    expect(tramos).toHaveLength(2)
+    expect(tramos.map(t => t.desde)).toEqual(['2026-09-10', '2026-09-08']) // más reciente primero
+  })
+
+  it('dos tipos el mismo día no se mezclan', () => {
+    const tramos = agruparEnTramos(
+      [d('2026-09-10'), d('2026-09-10', 'incapacidad'), d('2026-09-11', 'incapacidad')],
+      SIN_FERIADOS,
+    )
+    expect(tramos).toHaveLength(2)
+    expect(tramos.find(t => t.tipo === 'incapacidad')).toMatchObject({ dias: 2, hasta: '2026-09-11' })
+    expect(tramos.find(t => t.tipo === 'vacaciones')).toMatchObject({ dias: 1 })
+  })
+
+  it('la entrada desordenada da el mismo resultado', () => {
+    const desordenada = [d('2026-09-10'), d('2026-09-08'), d('2026-09-09')]
+    expect(agruparEnTramos(desordenada, SIN_FERIADOS))
+      .toEqual([{ tipo: 'vacaciones', desde: '2026-09-08', hasta: '2026-09-10', dias: 3 }])
+  })
+
+  it('ordena los tramos del más reciente al más viejo', () => {
+    const tramos = agruparEnTramos(
+      [d('2026-01-05'), d('2026-06-10'), d('2026-03-03')],
+      SIN_FERIADOS,
+    )
+    expect(tramos.map(t => t.desde)).toEqual(['2026-06-10', '2026-03-03', '2026-01-05'])
+  })
+
+  /** INVARIANTE: los tramos suman exactamente las ausencias que entraron. */
+  it('no pierde ni duplica días', () => {
+    const entrada = [
+      d('2026-09-08'), d('2026-09-09'), d('2026-09-11'), d('2026-09-14'),
+      d('2026-10-01', 'incapacidad'), d('2026-10-02', 'incapacidad'),
+    ]
+    const total = agruparEnTramos(entrada, SIN_FERIADOS).reduce((n, t) => n + t.dias, 0)
+    expect(total).toBe(entrada.length)
   })
 })

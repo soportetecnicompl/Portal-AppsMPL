@@ -160,6 +160,22 @@ async function resolverAlcance(email: string, role: RrhhRole): Promise<Alcance> 
   return alcanceEquipo(cadenaDeMando(aristas, employeeId))
 }
 
+/**
+ * Qué colaborador ES quien consulta, o null si no está en el padrón.
+ *
+ * El autoservicio necesita esto y el alcance no lo da: un rol de alcance 'todos' alcanza a TODAS
+ * las personas pero no dice cuál de ellas es. Y puede no ser ninguna — un contador externo o una
+ * cuenta de servicio administra RRHH sin ser empleado (ver `resolverAlcance`), y ahí null es la
+ * respuesta correcta, no un error.
+ *
+ * No abre ningún camino de lectura: devuelve un id y nada más. Todo lo que se lea después sigue
+ * pasando por `alcanzaA` o `aplicarAlcance`, así que aunque se llamara con el correo de otra
+ * persona, sus datos no salen de la base si el alcance no llega.
+ */
+export async function miColaboradorId(email: string): Promise<string | null> {
+  return getEmployeeIdPorEmail(email)
+}
+
 /** El vínculo. Correo normalizado en los dos lados; ver normalizarEmail en ./alcance. */
 async function getEmployeeIdPorEmail(email: string): Promise<string | null> {
   const { data } = await getSupabase()

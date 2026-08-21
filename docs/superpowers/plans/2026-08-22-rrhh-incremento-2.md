@@ -196,10 +196,23 @@ Filtra por el alcance: una jefatura ve las de su equipo. Con el aviso de años s
 
 ---
 
-### Task 7: Autoservicio del colaborador
+### Task 7: Autoservicio del colaborador ✅
 
-- [ ] **Step 1: Su saldo y su historial**, con alcance `propio`.
-- [ ] **Step 2: Solicitar.** Es la primera escritura del rol `colaborador`, así que revisar la matriz: hoy tiene `canCreate: false`. **Decisión pendiente** (ver Preguntas abiertas).
+- [x] **Step 1: Su saldo y su historial**, con alcance `propio`.
+- [x] **Step 2: Solicitar.** Es la primera escritura del rol `colaborador`, así que revisar la matriz: hoy tiene `canCreate: false`. **Decisión pendiente** (ver Preguntas abiertas).
+
+**Cómo quedó**
+
+- `/portales/rrhh/mis-vacaciones` — componente de SERVIDOR, sin estado ni acciones. Responde tres preguntas: cuántos días tengo, cuáles se me vencen, y qué pedí. No lleva formulario: el de `/vacaciones` ya funciona con alcance `propio` y duplicarlo serían dos validaciones del mismo dato en dos lugares.
+- La pregunta abierta 2 quedó resuelta desde el Incremento 2: `colaborador` tiene `canCreate: true` y las DOS vías están abiertas —él desde el portal y RRHH por él— porque hay gente que va a usar el portal y gente que va a pedirlo de palabra.
+- Sirve a **todos los roles**, no solo al colaborador: una jefatura y quien administra RRHH también tienen vacaciones. Un usuario sin fila en el padrón (una cuenta de servicio, un contador externo) ve una explicación, no una pantalla en cero — cero se leería como "no te corresponden vacaciones".
+- **`proximoVencimiento`** (`lib/rrhh/saldo.ts`, puro) es la única cifra de la pantalla que sirve para actuar: "tenés 10 días" no apura a nadie, "10 días se vencen el 15 de marzo" sí. La fecha se DERIVA de `PERIODOS_ACUMULABLES` y del cierre del último período — no se inventa — y no avisa cuando no hay días que perder, porque una alarma de cero enseña a ignorar las alarmas.
+- **`agruparEnTramos`** (`lib/rrhh/calendario.ts`, puro) junta las ausencias día por día en tramos del mismo tipo. Dos días son del mismo tramo si entre ellos no hay ningún día HÁBIL: el viernes y el lunes siguiente son el mismo permiso, y partirlos sería un artefacto de guardar una fila por día. Hay una invariante en test: los tramos suman exactamente las filas que entraron.
+- El formulario de `/vacaciones` ahora dice el saldo disponible — pero solo cuando el alcance llega a **una** persona. Para una jefatura o para RRHH, que eligen a quién, "tu saldo" sería el saldo de la persona equivocada.
+
+**Deuda pagada de paso: el saldo se leía en dos lugares.** La consulta vivía dentro de `solicitudes-actions.ts` como helper privado y esta pantalla necesitaba la misma. Se extrajo a `lib/rrhh/saldo-server.ts` (`getSaldo`, `getDisponible`) y las acciones pasan por ahí; hay un test estructural que lo fija. De paso, la nueva lectura **respeta `periodo_id`** cuando viene: la anterior seleccionaba la columna y la descartaba, así que una imputación futura se habría ignorado en silencio.
+
+**Bug real encontrado y corregido:** el selector de colaborador del formulario miraba `puedeEditar`. Una jefatura tiene `canCreate: true` con `canEdit: false` y alcance `equipo`, así que caía en la rama del campo fijo y **registrar la solicitud de cualquiera de su equipo la creaba a nombre de `colaboradores[0]`** — el primero por orden alfabético — sin ningún error, con las fechas correctas y la persona equivocada. El criterio correcto no es el permiso sino el alcance: si alcanza a una persona no hay nada que elegir, si alcanza a varias hay que elegir tenga `canEdit` o no. Con test de regresión.
 
 ---
 

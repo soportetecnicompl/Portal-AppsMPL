@@ -3,6 +3,7 @@ import { getAusenciasDelRango, getFeriados, getSolicitudes } from '@/lib/rrhh/so
 import { getColaboradores } from '@/lib/rrhh/queries'
 import { describirAlcance } from '@/lib/rrhh/alcance'
 import { resumirSolapamiento, type ResumenSolapamiento } from '@/lib/rrhh/calendario'
+import { getSaldo } from '@/lib/rrhh/saldo-server'
 import { SolicitudesView } from '@/components/rrhh/solicitudes-view'
 import { Migaja } from '@/components/migaja'
 
@@ -45,6 +46,13 @@ export default async function VacacionesPage() {
     }
   }
 
+  // El saldo propio, solo cuando el alcance llega a UNA persona — o sea, el colaborador pidiendo
+  // para sí mismo. Es el número que necesita antes de elegir las fechas, y con la lista de una
+  // sola fila no hay ambigüedad sobre de quién es. Para una jefatura o para RRHH, que eligen a
+  // quién, mostrar "tu saldo" sería el saldo de la persona equivocada.
+  const unico = colaboradores.length === 1 ? colaboradores[0] : undefined
+  const saldoPropio = unico ? (await getSaldo(alcance, unico.id, hoy))?.saldo.disponible ?? null : null
+
   return (
     <div className="p-6 space-y-5">
       <Migaja />
@@ -74,6 +82,7 @@ export default async function VacacionesPage() {
         colaboradores={colaboradores}
         aniosFaltantes={aniosFaltantes}
         solapamientos={solapamientos}
+        saldoPropio={saldoPropio}
         miEmail={email}
         hoy={hoy}
         puedeAprobar={perms.canApprove}

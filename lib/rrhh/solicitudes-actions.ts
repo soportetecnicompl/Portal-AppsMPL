@@ -5,7 +5,8 @@ import { alcanzaA } from './alcance'
 import { requireRrhhPerms } from './guard'
 import { aniosSinFeriados, contarDiasHabiles, expandirDias } from './habiles'
 import { puedeAccionar, type EstadoSolicitud, type TipoSolicitable } from './estados-solicitud'
-import { calcularSaldo, periodosDe } from './saldo'
+import { periodosDe } from './saldo'
+import { getDisponible } from './saldo-server'
 import { getAusencias, getFeriados, getSolicitud } from './solicitudes'
 
 const RUTA = '/portales/rrhh'
@@ -53,47 +54,6 @@ async function diasDelRango(
   return { ok: true, dias, fechas: expandirDias(desde, hasta, feriados) }
 }
 
-/**
- * El saldo disponible de vacaciones de una persona, derivado.
- *
- * Se recalcula cada vez que se necesita, desde los períodos y las ausencias. No hay contador que
- * consultar ni que mantener.
- */
-async function saldoDisponible(employeeId: string, hoy: string): Promise<number> {
-  const sb = getSupabase()
-
-  const [{ data: emp }, { data: periodosBase }] = await Promise.all([
-    sb.from('employees').select('start_date').eq('id', employeeId).maybeSingle(),
-    sb.from('rrhh_periodos_vacaciones').select('numero,desde,hasta,dias_derecho,dias_iniciales')
-      .eq('employee_id', employeeId),
-  ])
-
-  const inicio = (emp as { start_date: string | null } | null)?.start_date ?? null
-
-  // Los períodos de la base (que traen la carga inicial) tienen prioridad sobre los calculados:
-  // si RRHH ya conció los saldos, esa es la verdad. Si no hay filas, se derivan de la antigüedad.
-  const guardados = (periodosBase ?? []) as unknown as {
-    numero: number; desde: string; hasta: string; dias_derecho: number; dias_iniciales: number
-  }[]
-  const periodos = guardados.length > 0
-    ? guardados.map(p => ({
-        numero: p.numero, desde: p.desde, hasta: p.hasta,
-        dias_derecho: Number(p.dias_derecho), dias_iniciales: Number(p.dias_iniciales),
-      }))
-    : periodosDe(inicio, hoy)
-
-  const { data: ausencias } = await sb
-    .from('rrhh_ausencias')
-    .select('periodo_id')
-    .eq('employee_id', employeeId)
-    .eq('tipo', 'vacaciones')
-
-  const tomados = ((ausencias ?? []) as unknown as { periodo_id: string | null }[])
-    .map(() => ({ periodo: null, dias: 1 }))
-
-  return calcularSaldo({ periodos, tomados, hoy }).disponible
-}
-
 export async function crearSolicitud(datos: {
   employeeId: string
   tipo: TipoSolicitable
@@ -116,7 +76,7 @@ export async function crearSolicitud(datos: {
 
   if (CONSUME_SALDO.has(datos.tipo)) {
     const hoy = new Date().toISOString().slice(0, 10)
-    const disponible = await saldoDisponible(datos.employeeId, hoy)
+    const disponible = await getDisponible(alcance, datos.employeeId, hoy)
     if (rango.dias > disponible) {
       return {
         ok: false,
@@ -195,7 +155,7 @@ export async function resolverSolicitud(
     if (!rango.ok) return rango
 
     if (CONSUME_SALDO.has(solicitud.tipo)) {
-      const disponible = await saldoDisponible(solicitud.employee_id, hoy)
+      const disponible = await getDisponible(alcance, solicitud.employee_id, hoy)
       if (rango.dias > disponible) {
         return {
           ok: false,

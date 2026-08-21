@@ -97,7 +97,7 @@ describe('las acciones de solicitudes', () => {
    */
   it('la aprobación revalida el saldo', () => {
     const c = codigo(bloque('resolverSolicitud'))
-    expect(c).toContain('saldoDisponible(')
+    expect(c).toContain('getDisponible(')
   })
 
   it('crear y aprobar rechazan el rango si faltan feriados del año', () => {
@@ -109,5 +109,51 @@ describe('las acciones de solicitudes', () => {
   /** La decisión de derivar: no se guarda la atribución a período, se calcula al leer. */
   it('no guarda periodo_id: el motor lo atribuye FIFO al leer', () => {
     expect(codigo(bloque('resolverSolicitud'))).toContain('periodo_id: null')
+  })
+
+  /**
+   * ESTRUCTURAL: el saldo se lee en UN solo lugar.
+   *
+   * La consulta del saldo vivía acá como helper privado y la pantalla de autoservicio necesitaba la
+   * misma. Dos lecturas paralelas del mismo número es la forma de que un día devuelvan cosas
+   * distintas y nadie sepa cuál vale — el mismo motivo por el que el saldo no es una columna.
+   * Ahora las dos pasan por `lib/rrhh/saldo-server.ts`.
+   */
+  it('las acciones no vuelven a consultar los períodos por su cuenta al validar', () => {
+    for (const nombre of ['crearSolicitud', 'resolverSolicitud']) {
+      const c = codigo(bloque(nombre))
+      expect(c, `${nombre} vuelve a leer los períodos`).not.toContain('rrhh_periodos_vacaciones')
+      expect(c, `${nombre} recalcula el saldo por su cuenta`).not.toContain('calcularSaldo')
+      expect(c).toContain('getDisponible(')
+    }
+    // `cargarSaldoInicial` SÍ escribe períodos: es la única que puede, y por eso no está arriba.
+    expect(codigo(bloque('cargarSaldoInicial'))).toContain('rrhh_periodos_vacaciones')
+  })
+})
+
+/**
+ * ESTRUCTURAL: en el formulario de la bandeja, quién elige lo decide el ALCANCE y no el permiso.
+ *
+ * Este test existe por un bug real. El formulario miraba `puedeEditar` para decidir si mostraba el
+ * selector de colaborador, y una jefatura tiene `canCreate: true` con `canEdit: false` y alcance
+ * 'equipo': caía en la rama del campo fijo, así que registrar la solicitud de cualquiera de su
+ * equipo la creaba a nombre de `colaboradores[0]` —el primero por orden alfabético— sin ningún
+ * error. Fallo silencioso con fechas correctas y la persona equivocada.
+ *
+ * La distinción es la misma que sostiene todo el módulo: el ALCANCE decide qué filas, el PERMISO
+ * decide qué columnas y qué escrituras. Cuántas personas hay para elegir es una pregunta de
+ * alcance.
+ */
+describe('la bandeja distingue alcance de permiso', () => {
+  const vista = readFileSync('components/rrhh/solicitudes-view.tsx', 'utf8')
+
+  it('el selector de colaborador depende de cuántas personas alcanza, no de canEdit', () => {
+    expect(vista).toContain('colaboradores.length > 1 ?')
+    expect(vista).not.toContain('puedeEditar ? (')
+  })
+
+  it('el id que se envía sale del mismo criterio', () => {
+    expect(vista).toContain('colaboradores.length > 1 ? nueva.employeeId : colaboradores[0]?.id')
+    expect(vista).not.toContain('puedeEditar ? nueva.employeeId')
   })
 })

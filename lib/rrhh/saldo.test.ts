@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { PERIODOS_ACUMULABLES, calcularSaldo, periodosDe } from './saldo'
+import { PERIODOS_ACUMULABLES, calcularSaldo, periodosDe, proximoVencimiento } from './saldo'
 
 const HOY = '2026-08-21'
 
@@ -107,5 +107,59 @@ describe('calcularSaldo', () => {
     const s = calcularSaldo({ periodos: [], tomados: [], hoy: HOY })
     expect(s).toMatchObject({ disponible: 0, tomado: 0, vencido: 0, excedido: 0 })
     expect(s.detalle).toEqual([])
+  })
+})
+
+describe('proximoVencimiento', () => {
+  /** Un ingreso el 15 de marzo de 2023: al 2026-06-01 tiene tres períodos cumplidos. */
+  const tres = periodosDe('2023-03-15', '2026-06-01')
+
+  it('con un solo período no hay nada por vencerse', () => {
+    const saldo = calcularSaldo({ periodos: periodosDe('2025-03-15', '2026-06-01'), tomados: [], hoy: '2026-06-01' })
+    expect(saldo.detalle).toHaveLength(1)
+    expect(proximoVencimiento(saldo)).toBeNull()
+  })
+
+  /**
+   * Con dos períodos vivos, el más viejo se cae al abrirse el siguiente — y el siguiente se abre
+   * el día después de que cierra el último. La fecha se deriva de eso, no se inventa.
+   */
+  it('avisa del período más viejo y de la fecha en que se cae', () => {
+    const saldo = calcularSaldo({ periodos: tres, tomados: [], hoy: '2026-06-01' })
+    const v = proximoVencimiento(saldo)
+    expect(v).not.toBeNull()
+    // Los vivos son el 2 y el 3 (PERIODOS_ACUMULABLES = 2), así que el que se cae es el 2.
+    expect(v!.numero).toBe(2)
+    expect(v!.dias).toBe(saldo.detalle.find(d => d.numero === 2)!.disponible)
+    // El último período cierra el 2026-03-14, así que el siguiente abre el 2026-03-15.
+    expect(v!.fecha).toBe('2026-03-15')
+  })
+
+  /** Sin días disponibles no hay nada que perder: avisar enseñaría a ignorar el aviso. */
+  it('no avisa si el período más viejo ya está consumido', () => {
+    const saldo = calcularSaldo({ periodos: tres, tomados: [], hoy: '2026-06-01' })
+    const delMasViejo = saldo.detalle.find(d => d.numero === 2)!.derecho
+    const consumido = calcularSaldo({
+      periodos: tres,
+      tomados: [{ periodo: null, dias: delMasViejo }],
+      hoy: '2026-06-01',
+    })
+    expect(consumido.detalle.find(d => d.numero === 2)!.disponible).toBe(0)
+    expect(proximoVencimiento(consumido)).toBeNull()
+  })
+
+  it('sin períodos no hay vencimiento', () => {
+    expect(proximoVencimiento(calcularSaldo({ periodos: [], tomados: [], hoy: '2026-06-01' }))).toBeNull()
+  })
+
+  /**
+   * La fecha del aviso es SIEMPRE el día después del cierre del último período, sin importar
+   * cuántos períodos vencidos haya atrás. Un vencido no mueve el próximo aniversario.
+   */
+  it('los períodos ya vencidos no corren la fecha', () => {
+    const cinco = periodosDe('2021-03-15', '2026-06-01')
+    const saldo = calcularSaldo({ periodos: cinco, tomados: [], hoy: '2026-06-01' })
+    expect(saldo.detalle.filter(d => d.vencido_total).length).toBe(cinco.length - PERIODOS_ACUMULABLES)
+    expect(proximoVencimiento(saldo)!.fecha).toBe('2026-03-15')
   })
 })

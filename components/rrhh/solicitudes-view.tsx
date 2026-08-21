@@ -24,6 +24,8 @@ interface Props {
    * Es un DATO, no una validación: ninguna de estas cifras impide aprobar.
    */
   solapamientos: Record<string, ResumenSolapamiento>
+  /** Días disponibles de quien consulta, solo cuando su alcance llega a una sola persona. */
+  saldoPropio: number | null
   miEmail: string
   hoy: string
   puedeAprobar: boolean
@@ -32,7 +34,7 @@ interface Props {
 }
 
 export function SolicitudesView({
-  solicitudes, colaboradores, aniosFaltantes, solapamientos, miEmail, hoy,
+  solicitudes, colaboradores, aniosFaltantes, solapamientos, saldoPropio, miEmail, hoy,
   puedeAprobar, puedeCrear, puedeEditar,
 }: Props) {
   const router = useRouter()
@@ -96,9 +98,34 @@ export function SolicitudesView({
 
       {puedeCrear && (
         <section className="bg-ink-0 border border-brand-10 rounded-md p-4 space-y-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-brand-60">Nueva solicitud</h2>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-brand-60">Nueva solicitud</h2>
+            {saldoPropio !== null && (
+              <span className="text-xs text-ink-60">
+                Tenés <strong className="text-ink-100 tabular-nums">{saldoPropio}</strong> días de
+                vacaciones disponibles ·{' '}
+                <a href="/portales/rrhh/mis-vacaciones"
+                   className="text-brand-100 hover:text-brand-hover underline decoration-brand-30">
+                  ver el detalle
+                </a>
+              </span>
+            )}
+          </div>
           <div className="grid gap-2 sm:grid-cols-[1fr_1fr_9rem_9rem]">
-            {puedeEditar ? (
+            {/*
+              Quién elige NO depende del permiso, depende del ALCANCE.
+
+              Esto miraba `puedeEditar`, y estaba mal: una jefatura tiene canCreate sin canEdit y
+              alcance 'equipo', así que caía en la rama del campo fijo y el formulario quedaba
+              atado a `colaboradores[0]` — el primero de su equipo por orden alfabético. Registrar
+              la solicitud de otra persona del equipo la habría creado a nombre de esa primera, en
+              silencio y con la fecha correcta.
+
+              El criterio correcto es cuántas personas alcanza: si es UNA, no hay nada que elegir
+              (el alcance 'propio' del colaborador); si son varias, hay que elegir, tenga canEdit
+              o no.
+            */}
+            {colaboradores.length > 1 ? (
               <select className={INP} value={nueva.employeeId}
                 onChange={e => setNueva(n => ({ ...n, employeeId: e.target.value }))}>
                 <option value="">Colaborador…</option>
@@ -107,8 +134,6 @@ export function SolicitudesView({
                 ))}
               </select>
             ) : (
-              // Un colaborador solo se solicita a sí mismo: su alcance es 'propio', así que la
-              // lista trae exactamente una persona y no hay nada que elegir.
               <input className={INP} disabled
                 value={colaboradores[0] ? `${colaboradores[0].first_name} ${colaboradores[0].last_name}` : ''} />
             )}
@@ -129,7 +154,7 @@ export function SolicitudesView({
             <button
               disabled={isPending || !nueva.desde || !nueva.hasta}
               onClick={() => startTransition(async () => {
-                const employeeId = puedeEditar ? nueva.employeeId : colaboradores[0]?.id
+                const employeeId = colaboradores.length > 1 ? nueva.employeeId : colaboradores[0]?.id
                 if (!employeeId) { mostrar('Elegí un colaborador', false); return }
                 const r = await crearSolicitud({ ...nueva, employeeId })
                 if (!r.ok) { mostrar(r.error, false); return }
