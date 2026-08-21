@@ -376,7 +376,30 @@ fila entera.
 `delete` acierte con las filas. Las dos necesitan una base con datos.
 
 
-### Task 4: La migración de asistencia
+> ## ⏸ El bloque de asistencia queda diferido (decisión de MPL, 2026-08-24)
+>
+> MPL decidió dejar el importador del reloj para después. Eso difiere **las Tasks 4, 5, 6, 7 y 8
+> completas**, no sólo la 6, y conviene dejar escrito por qué:
+>
+> - **Tasks 4 y 5** (la migración y el motor) se podrían escribir hoy, y serían un diseño a ciegas.
+>   El particionado de `rrhh_marcajes`, la columna `crudo` y la columna `employees.codigo_reloj`
+>   dependen del formato real del archivo y de con qué número el reloj identifica a cada persona.
+>   El spec §10 pide particionar desde el diseño precisamente porque rehacerlo después es caro — y
+>   eso vale también para acertarle a la primera.
+> - **Task 7** (la bandeja) no tiene qué mostrar sin marcas.
+> - **Task 8** (horas extra a mano) es lo único que no necesita el reloj, y aun así se difiere: se
+>   modela a propósito como una incidencia en `rrhh_incidencias`, la tabla de la Task 4, para usar la
+>   misma bandeja, la misma máquina de estados y el mismo alcance. Sacarla aparte significaría
+>   diseñar esa tabla igual, sin el archivo, o construirle una segunda cola con sus propias reglas —
+>   que es exactamente lo que el plan evita.
+>
+> **Para retomarlo hace falta:** un archivo de muestra del reloj (aunque sea de un día), saber con qué
+> número identifica a cada persona, y los turnos y la tolerancia reales de MPL (pregunta abierta 3).
+>
+> La **Task 9** no depende de nada de esto y se hace ahora. La Task 1 ya dejó `evaluacion` y
+> `amonestacion` admitidos en el CHECK de `rrhh_documentos`.
+
+### Task 4: La migración de asistencia ⏸ DIFERIDA
 
 **Files:**
 - Create: `supabase/migrations/20260824000001_rrhh_asistencia.sql`
@@ -415,7 +438,7 @@ Además de lo de siempre: comprobar que el **particionado funciona** —insertar
 
 ---
 
-### Task 5: El motor puro de la asistencia
+### Task 5: El motor puro de la asistencia ⏸ DIFERIDA
 
 **Files:**
 - Create: `lib/rrhh/asistencia.ts`, `lib/rrhh/asistencia.test.ts`
@@ -444,7 +467,7 @@ Los totales que la planilla del Incremento 5 va a consumir: minutos de llegada t
 
 ---
 
-### Task 6: El importador del reloj
+### Task 6: El importador del reloj ⏸ DIFERIDA
 
 **Files:**
 - Create: `lib/rrhh/importar-marcajes.ts` + test, `lib/rrhh/marcajes-actions.ts`, `components/rrhh/importar-marcajes-view.tsx`, `app/portales/rrhh/asistencia/importar/page.tsx`
@@ -469,7 +492,7 @@ Escribe el lote, después las marcas con `on conflict do nothing`, y al final re
 
 ---
 
-### Task 7: La bandeja de incidencias
+### Task 7: La bandeja de incidencias ⏸ DIFERIDA
 
 **Files:**
 - Create: `lib/rrhh/incidencias-actions.ts` + test, `components/rrhh/incidencias-view.tsx`, `app/portales/rrhh/asistencia/page.tsx`
@@ -486,7 +509,7 @@ Ajustar guarda `minutos_ajustados` **junto** al valor propuesto, no encima: la p
 
 ---
 
-### Task 8: Horas extra de la jefatura
+### Task 8: Horas extra de la jefatura ⏸ DIFERIDA
 
 **Files:**
 - Modify: `lib/rrhh/incidencias-actions.ts`, `components/rrhh/incidencias-view.tsx`
@@ -545,5 +568,5 @@ Una jefatura **evalúa** a su equipo, pero hoy `jefatura` no tiene `canEdit`. La
 1. **Los días a cargo del empleador y del IHSS, por tipo de incapacidad.** El parámetro queda creado y sin valor: hay que confirmarlo con el contador, con la cita del decreto o el artículo. Hasta entonces la pantalla registra la incapacidad y avisa que no puede calcular el reparto.
 2. **El archivo del reloj.** Hace falta una muestra real, aunque sea de un día, y saber con qué número identifica a cada persona — de eso depende la columna `employees.codigo_reloj` y todo el mapeo.
 3. **La tolerancia de llegada tarde y los turnos reales.** ¿Cuántos minutos de gracia? ¿Todos tienen el mismo horario, o hay turnos por sede? El sistema lo trata como parámetro del turno; el valor es de MPL.
-4. **¿Quién evalúa y quién amonesta?** La propuesta está en la Task 9 Step 3: evaluar con `canCreate` + alcance, amonestar con `canEdit`. Si MPL quiere que la jefatura amoneste directamente, es un permiso nuevo en la matriz y conviene decidirlo antes de escribir la pantalla.
+4. **¿Quién evalúa y quién amonesta?** ~~Pregunta~~ → **resuelta en la Task 9 con la propuesta del plan, más un agujero que apareció al mirar la matriz.** Evaluar exige `canCreate` + alcance, amonestar exige `canEdit`. Pero `colaborador` TAMBIÉN tiene `canCreate` (para pedir sus vacaciones, desde el Incremento 2) con alcance `propio`, así que "canCreate + alcance" a secas dejaba que alguien se evaluara a sí mismo y firmara su propia evaluación. Se agrega la regla dura, la misma que "nadie aprueba su propia solicitud": **nadie se evalúa a sí mismo, ni un administrador.** Si MPL quiere autoevaluación, es una casilla aparte y explícita, no un efecto secundario de un permiso que existe para otra cosa. Si MPL quiere que la jefatura amoneste directamente, sigue siendo un permiso nuevo en la matriz.
 5. **¿Qué se hace con las horas extra?** ¿Se pagan, se compensan con tiempo, o se registran nada más? Cambia lo que el Incremento 5 tiene que leer de la bandeja, no lo que este incremento construye.

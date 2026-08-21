@@ -162,7 +162,22 @@ export async function eliminarDocumento(
   }
 
   const { error: errorBorrado } = await sb.from('rrhh_documentos').delete().eq('id', documentoId)
-  if (errorBorrado) return { ok: false, error: errorBorrado.message }
+  if (errorBorrado) {
+    // ── Un documento puede ser la EVIDENCIA de otra cosa ──
+    // La constancia de una amonestación escrita o de una suspensión se referencia con
+    // `on delete restrict` a propósito: sin ella la amonestación no sostiene nada, y en Honduras es
+    // el documento el que sostiene un despido con causa justificada. Postgres devuelve 23503
+    // (violación de clave foránea) y sin esta traducción el usuario vería el nombre de un
+    // constraint en vez de una frase.
+    if (errorBorrado.code === '23503') {
+      return {
+        ok: false,
+        error: 'Ese documento es la constancia de una amonestación y no se puede borrar. Si la ' +
+          'amonestación se registró por error, hay que corregirla primero.',
+      }
+    }
+    return { ok: false, error: errorBorrado.message }
+  }
 
   const { error: errorObjeto } = await sb.storage.from(BUCKET).remove([fila.storage_path])
   if (errorObjeto) {
