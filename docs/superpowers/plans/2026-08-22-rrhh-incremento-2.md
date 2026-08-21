@@ -216,9 +216,51 @@ Filtra por el alcance: una jefatura ve las de su equipo. Con el aviso de años s
 
 ---
 
-### Task 8: Verificación y cierre
+### Task 8: Verificación y cierre ✅
 
-- [ ] La tríada. Probar la migración contra un Postgres real. Recorrido de no-regresión de IT Manager. Actualizar `PENDIENTES.md`.
+- [x] La tríada. Probar la migración contra un Postgres real. Recorrido de no-regresión de IT Manager. Actualizar `PENDIENTES.md`.
+
+**La tríada:** 422 pruebas en 29 archivos, `tsc --noEmit` exit 0, `npm run build` exit 0 con siete rutas de RRHH. Línea base al cerrar el Incremento 1: 273 pruebas — el Incremento 2 sumó 149.
+
+`tsc` volvió a cachar algo que vitest dejó pasar: una bandera `s` de expresión regular que no existe con `target: ES2017`. Es la tercera vez en este módulo, y confirma que las dos comprobaciones son necesarias y no redundantes.
+
+**Contra un Postgres 16 real.** Se levantó un clúster desechable, se restauró el esquema previo a RRHH y se aplicaron **las nueve migraciones desde cero**. Lo que se probó y el resultado está en `PENDIENTES.md` §5-ter; lo esencial:
+
+- Idempotencia: **tres pasadas** completas, cero errores.
+- 14 tablas `rrhh_*`, todas con RLS activo y **cero políticas**, todas con grant a `service_role`.
+- Los 5 roles en el orden correcto de `created_at`, `colaborador` último.
+- **`deleteEmployee` de IT Manager sigue funcionando:** un empleado con filas en las diez tablas satélite se borra con un `delete` plano y arrastra las 15 filas en cascada, sin un error de clave ajena. Era el riesgo real de colgarle nueve migraciones a `employees`.
+- Las restricciones se probaron **una por una y por código de salida**, no mirando la salida: los dos `unique`, los CHECK de tipo/estado/origen, la PK de feriados, `jefe_id` apuntándose a sí mismo, el `RESTRICT` de una empresa en uso, y que al borrar a un jefe los subordinados y su departamento sobrevivan sin jefe.
+- La base **coincide con el compilador** en algo que se descubrió por separado: `'incapacidad'` no puede ser una solicitud. El CHECK de `rrhh_solicitudes` lo rechaza y `TipoSolicitable` no lo admite.
+- La idempotencia de la aprobación: reinsertar la misma ausencia falla, con `on conflict do nothing` no — que es de lo que depende reintentar una aprobación a medio camino.
+
+**Se corrigió un falso positivo propio.** En el Incremento 1 reporté que el CHECK de banda salarial de `rrhh_puestos` "no disparaba". Era mentira: la tabla estaba vacía y el UPDATE tocaba cero filas. Reprobado con datos, rechaza `max < min` tanto en insert como en update.
+
+**La premisa del cortafuegos, ahora en un test.** Todo `lib/rrhh/compensacion.ts` protege lo que RRHH lee, pero `lib/it-manager/queries.ts` hace `select('*')` sobre `employees` en cinco lugares y ahí no hay lista de columnas que filtrar. Lo único que impide que un técnico de IT vea un salario es que el salario **no esté** en `employees` — y eso no lo sostenía ningún tipo ni ninguna consulta, lo sostenía el esquema. Un `alter table employees add column salario_base` en una migración futura habría roto el cortafuegos **sin tocar una línea de TypeScript**, y todo habría seguido compilando. `lib/rrhh/esquema.test.ts` lee las migraciones y falla si aparece una columna sensible; se verificó agregando `salario_base` a propósito.
+
+**Hallazgos nuevos, en `PENDIENTES.md` §4-ter:** el offboarding de IT no toca `estado_laboral` (le toca al Incremento 3); borrar una solicitud dejaría sus ausencias huérfanas (hoy no pasa, el flujo cancela); y la banda salarial de los puestos existe en la base sin pantalla que la exponga.
+
+**Reportado sin corregir, fuera de alcance:** `lib/reclamos/adjuntos.ts:42` tiene el mismo error de saneo que ya se corrigió en `lib/rrhh/documentos.ts:68` — reproducido, `'../../etc/passwd'` produce un path con barras de más. Detalle y corrección propuesta en `PENDIENTES.md` §6-ter.
+
+---
+
+## Cierre del Incremento 2
+
+Ocho tareas, ocho cerradas. Lo que el módulo hace hoy que no hacía antes:
+
+| | |
+|---|---|
+| **Saldo** | Derivado del artículo 346, nunca almacenado. No existe una columna que alguien pueda actualizar mal. |
+| **Días hábiles** | Lógica pura con los feriados como datos. Un año sin feriados cargados **bloquea** en vez de contar de más en silencio. |
+| **Solicitudes** | Una tabla, una bandeja, una máquina de estados. Nadie resuelve la propia, ni un administrador. |
+| **Aprobación** | Materializa las ausencias **antes** de cambiar el estado, para que un fallo a medio camino se auto-cure al reintentar en vez de mentir. |
+| **Carga inicial** | Conciliación contra el Excel con detección de desajuste sistemático. No hay importación a ciegas. |
+| **Calendario** | Quién está fuera y cuándo, con el solapamiento como dato y no como prohibición. |
+| **Autoservicio** | Saldo, vencimientos e historial propios, para todos los roles. |
+
+**Lo que sigue bloqueado y no depende de código:** los feriados móviles de 2026 y 2027 (`PENDIENTES.md` §2-ter). Semana Santa tiene fechas candidatas por confirmar; la Semana Morazánica necesita que MPL diga qué días aplica.
+
+**Preguntas abiertas que quedan:** la 1 (cuántos períodos se acumulan) sigue con `PERIODOS_ACUMULABLES = 2` como valor por defecto documentado, pendiente de confirmar con el contador. La 2 (quién solicita) se resolvió: las dos vías. La 3 son los móviles. La 4 (hábiles o corridos) la va a responder la conciliación de la carga inicial la primera vez que se corra contra el Excel real — si aparece un desajuste sistemático, la respuesta es "corridos".
 
 ---
 

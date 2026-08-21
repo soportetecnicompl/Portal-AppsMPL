@@ -316,3 +316,145 @@ que cada pantalla **muestra datos**, no que "no da error":
 `sede` (verificado: cero coincidencias en todas las migraciones). El formulario público de
 `/portales/soporte` debe estar fallando con `PGRST204` en cada envío. La intención era guardarla
 en `notes`. Se arregla con `const { sede, ...rest } = data` antes del insert.
+
+---
+
+# Pendientes del Incremento 2 de RRHH — Vacaciones y ausencias (2026-08-22)
+
+## 1-ter. Las dos migraciones del Incremento 2
+
+Van **después** de las siete anteriores. Ya las corriste; quedan anotadas para el registro.
+
+8. `supabase/migrations/20260822000003_rrhh_vacaciones.sql` — feriados, períodos de vacaciones,
+   solicitudes y `rrhh_ausencias` (una fila por día, que es el contrato con la planilla del
+   Incremento 5).
+9. `supabase/migrations/20260822000004_rrhh_colaborador_solicita.sql` — sube `can_create` del rol
+   `colaborador` para que pueda pedir sus propias vacaciones.
+
+## 2-ter. LO ÚNICO QUE BLOQUEA EL USO: los feriados móviles
+
+Hasta que estén cargados, **crear y aprobar solicitudes en 2026 y 2027 está bloqueado a
+propósito**, y el calendario avisa arriba que está pintando esos días como hábiles. No es un error:
+sin los móviles el conteo de días hábiles da MÁS días de los reales y el número sale plausible, así
+que nadie lo notaría. Un feriado mal contado descuenta un día de vacaciones que no corresponde, y
+eso el colaborador sí lo nota.
+
+Están sembrados los **5 fijos** de 2026 a 2030 (1 de enero, 14 de abril, 1 de mayo, 15 de
+septiembre, 25 de diciembre) y **cero móviles**. Verificado contra la base: 25 filas, todas `fijo`.
+
+**Semana Santa** — jueves, viernes y sábado. Estas fechas son **candidatas y hay que confirmarlas**
+contra el calendario oficial antes de cargarlas; no salen de ningún cálculo del sistema:
+
+```sql
+-- CONFIRMAR LAS FECHAS ANTES DE CORRER. Es seguro correrlo más de una vez.
+insert into rrhh_feriados (fecha, nombre, tipo) values
+  ('2026-04-02', 'Jueves Santo',  'movil'),
+  ('2026-04-03', 'Viernes Santo', 'movil'),
+  ('2026-04-04', 'Sábado Santo',  'movil'),
+  ('2027-03-25', 'Jueves Santo',  'movil'),
+  ('2027-03-26', 'Viernes Santo', 'movil'),
+  ('2027-03-27', 'Sábado Santo',  'movil')
+on conflict (fecha) do nothing;
+```
+
+**Semana Morazánica** — la regla del Decreto 130-2014 (que consolidó el 3, 12 y 21 de octubre) **no
+se puede afirmar con certeza desde acá**, y por eso no hay ni fechas candidatas. Hace falta que
+alguien de MPL confirme qué días exactos aplica la empresa en 2026 y 2027. Con esas fechas la carga
+es el mismo `insert` de arriba cambiando el nombre a `'Semana Morazánica'`.
+
+### Verificación después de cargarlos
+
+```sql
+-- Debe listar 2026 y 2027 con moviles > 0. Los años que sigan en 0 siguen bloqueados.
+select substring(fecha::text,1,4) as anio,
+       count(*) filter (where tipo='fijo')  as fijos,
+       count(*) filter (where tipo='movil') as moviles
+  from rrhh_feriados group by 1 order by 1;
+```
+
+## 3-ter. Recorrido de no-regresión y de estreno del Incremento 2
+
+Lo que sí está automatizado son las 422 pruebas y la verificación contra un Postgres real (ver §5).
+Lo que **ninguna prueba puede cubrir** es que la pantalla muestre lo que RRHH espera:
+
+- [ ] `/portales/rrhh/vacaciones` — la bandeja abre. Con los feriados aún sin cargar debe mostrar
+      el aviso amarillo arriba, y crear una solicitud de 2026 debe ser **rechazado con un mensaje
+      que explique por qué**, no aceptado en silencio.
+- [ ] `/portales/rrhh/vacaciones/carga` — la conciliación contra el Excel de RRHH. Es la pantalla
+      que más importa: si **todas** las diferencias son el mismo número, no son 44 errores sino un
+      desajuste de criterio (lo más común: el Excel en días corridos y el artículo 346 en hábiles)
+      y hay que resolverlo **antes** de cargar, no fila por fila.
+- [ ] `/portales/rrhh/vacaciones/calendario` — navegar entre meses. Las celdas de relleno (los días
+      del mes anterior y del siguiente) deben mostrar ausencias si las hay; si aparecieran siempre
+      vacías, la consulta se achicó al mes.
+- [ ] `/portales/rrhh/mis-vacaciones` — con `soportetecnico@mpl.hn` debe mostrar saldo propio
+      (está en `employees`). Confirmar que el aviso de vencimiento aparece solo cuando hay días que
+      perder de verdad.
+- [ ] **Aprobar una solicitud y verificar que la planilla la ve:**
+      `select count(*) from rrhh_ausencias where solicitud_id = '<id>'` debe dar tantas filas como
+      días hábiles dijo la solicitud. Si da 0, la aprobación no materializó.
+- [ ] **Cancelar esa misma aprobación** y verificar que las filas se fueron. Si quedaran, el saldo
+      seguiría descontando días que la persona no tomó.
+- [ ] Entrar con un usuario de rol `jefatura` (cuando exista) y confirmar que el formulario de nueva
+      solicitud le muestra un **selector** de colaborador, no un campo fijo. Era un bug: la jefatura
+      quedaba atada al primero de su equipo por orden alfabético (corregido, con test de regresión).
+
+## 4-ter. Hallazgos nuevos de la verificación — no bloquean, conviene decidirlos
+
+1. **El offboarding de IT no toca `estado_laboral`.** `lib/it-manager/actions.ts:230` pone
+   `status='inactive'` y `end_date`, y `estado_laboral` se queda en `'activo'`. Verificado contra la
+   base. Hoy no hace daño porque el padrón de RRHH filtra por `status`, pero son dos columnas que
+   dicen cosas distintas de la misma persona. **Le corresponde al Incremento 3**, que unifica
+   onboarding y offboarding entre IT y RRHH.
+2. **Borrar una `rrhh_solicitud` deja sus ausencias huérfanas** (`solicitud_id` queda nulo, por
+   `on delete set null`). Siguen consumiendo saldo y se vuelven indistinguibles de una ausencia
+   registrada directamente por RRHH. Hoy no pasa —el flujo cancela, nunca borra— y conservar el
+   hecho es más seguro que borrarlo, pero conviene saberlo antes de escribir cualquier limpieza.
+3. **`rrhh_puestos` tiene banda salarial y `lib/rrhh/catalogos.ts` no la expone todavía.** La
+   columna existe desde el Incremento 1 y el CHECK de coherencia funciona (verificado con datos:
+   rechaza `max < min` tanto en insert como en update). Falta la pantalla.
+
+## 5-ter. Lo que YA quedó verificado contra un Postgres 16 real
+
+Para que no haya que repetirlo: se levantó un clúster desechable, se restauró el esquema previo a
+RRHH y se aplicaron **las nueve migraciones desde cero**.
+
+- **Idempotencia:** tres pasadas completas de las nueve, cero errores.
+- **14 tablas** `rrhh_*`, todas con RLS activo y **cero políticas** (solo entra la service role del
+  servidor), y todas con grant a `service_role`.
+- **Los 5 roles** en el orden correcto de `created_at`, con `colaborador` **último** — de eso depende
+  que el `roles.at(-1)` de `/portales/admin/usuarios` asigne el mínimo privilegio.
+- **La premisa del cortafuegos:** `employees` tiene 19 columnas y **ninguna** de compensación. Es lo
+  que hace que el `select('*')` de IT Manager no pueda filtrar un salario. Ahora hay un test
+  (`lib/rrhh/esquema.test.ts`) que falla si una migración futura agrega una columna sensible ahí.
+- **Triggers sobre `employees`:** los tres conviven en el orden que dice su nombre —
+  `a_rrhh_empresa_por_defecto` (BEFORE INSERT), `b_rrhh_sincronizar_dept` (BEFORE INSERT/UPDATE) y
+  `employees_updated_at` (BEFORE UPDATE), que sigue reescribiendo la marca de tiempo.
+- **`deleteEmployee` de IT Manager sigue funcionando:** un empleado con filas en las **diez** tablas
+  satélite se borra con un `delete` plano y arrastra las 15 filas en cascada, sin un solo error de
+  clave ajena.
+- **Las cuatro escrituras de IT Manager sobre `employees`** (onboarding, alta desde la lista, cambio
+  de estado y edición completa) pasan tal como las manda el código hoy.
+- **Restricciones probadas una por una, por código de salida y no mirando la salida:** los dos
+  `unique` (períodos y ausencias), que la misma fecha con **tipo distinto** sí se permite, los CHECK
+  de tipo/estado/origen, que `'incapacidad'` **no** puede ser una solicitud (la base coincide con el
+  `TipoSolicitable` de TypeScript), la PK de feriados, `jefe_id` apuntándose a sí mismo, `RESTRICT`
+  al borrar una empresa en uso, y que al borrar a un jefe los subordinados y su departamento
+  sobreviven sin jefe en vez de desaparecer.
+- **La idempotencia de la aprobación:** reinsertar la misma ausencia falla, pero con
+  `on conflict do nothing` no — que es exactamente de lo que depende poder reintentar una aprobación
+  a medio camino.
+
+## 6-ter. Otro bug preexistente, ajeno a este incremento
+
+`lib/reclamos/adjuntos.ts:42` — `rutaAdjunto` toma como extensión **todo lo que sigue al último
+punto**, sin comprobar que parezca una extensión. En `'../../etc/passwd'` el último punto está en la
+posición 4, así que `/etc/passwd` se concatena **sin sanear** y sale
+`rec-1/<uuid>-.._../etc/passwd`: barras de más dentro del bucket, en un path que la aplicación no
+puede predecir. Reproducido.
+
+No es explotable hoy —`perteneceAlReclamo` exige que el path empiece con la carpeta del reclamo, y
+el nombre lo pone el navegador del propio usuario— pero es el mismo error que ya se corrigió en
+`lib/rrhh/documentos.ts:68`, donde la cola solo se acepta como extensión si cumple
+`/^\.[a-zA-Z0-9]{1,10}$/`. **La corrección es portar esas tres líneas**; no se tocó acá porque
+Reclamos está fuera del alcance de este incremento y tiene sus propias pruebas que hay que revisar.
