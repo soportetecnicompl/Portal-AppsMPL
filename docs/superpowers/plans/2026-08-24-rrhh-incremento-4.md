@@ -1,0 +1,315 @@
+# RRHH Incremento 4 (Incapacidades, asistencia, evaluaciones y disciplina) — Plan de Implementación
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Que RRHH deje de llevar en papel y en la cabeza las cuatro cosas que hoy no tienen registro: las incapacidades y su reparto entre empleador e IHSS, la asistencia contra el turno de cada persona, las evaluaciones por período, y las amonestaciones con su constancia escrita.
+
+**Architecture:** La pieza que decide el diseño de la mitad de este incremento es la del demo de Legadmi (§12.4): **la marca cruda y la incidencia aprobada son dos entidades distintas.** El sistema importa del reloj, *propone* una incidencia, y una persona la confirma, la ajusta o la descarta con su justificación. Un motor que descuente automáticamente sería un retroceso frente al Excel actual, no un avance.
+
+**Tech Stack:** Next.js 15 (App Router, Server Components y server actions), TypeScript, Supabase, Tailwind con tokens Merlin, lucide-react, Vitest.
+
+**Spec:** `docs/superpowers/specs/2026-08-21-rrhh-brainstorm.md` — §7 (modelo de datos: incapacidades, desempeño y disciplina, asistencia), §8 (marco legal: incapacidades, IHSS), §9 Incremento 4, §10 (el riesgo de `rrhh_marcajes`), §12.4 (la marca cruda y la incidencia).
+
+**Depende de:** Incrementos 0 a 3, implementados y con sus diez migraciones aplicadas. Reutiliza `Alcance`, el motor de días hábiles de `lib/rrhh/habiles.ts`, `rrhh_ausencias` como contrato con la planilla, y `rrhh_documentos` para la boleta y la constancia.
+
+**Decisiones de MPL que fijan el alcance:**
+
+- **Hay reloj marcador y exporta archivo.** Cierra la pregunta abierta 3 del spec, que decía que esto "cambia por completo el Incremento 4". Así que la asistencia lleva **importador**, no pantalla de captura diaria.
+- **Las cuatro partes, en el orden del spec:** incapacidades → asistencia → evaluaciones → disciplina.
+
+---
+
+## Global Constraints
+
+Heredadas y vigentes: rama `claude/hr-module-brainstorm-7kw9dg`, nunca `main`; commits como `MPL Soporte Tecnico <soportetecnico@mpl.hn>`; todo en español; tokens Merlin; migraciones idempotentes aplicadas a mano; `supabase/schema.sql` no se toca; nada bajo `app/api/rrhh/*`; `select('*')` prohibido en `lib/rrhh/`; toda server action llama al guard antes de tocar la base; verificación con `npm test`, `npx tsc --noEmit` y `npm run build`, **nunca `npm run lint`**.
+
+**Línea base a preservar:** al cerrar el Incremento 3 eran **523 pruebas en 32 archivos** y `tsc --noEmit` exit 0.
+
+Y estas, propias de este incremento:
+
+- **`rrhh_ausencias` sigue siendo el contrato con la planilla.** Una incapacidad no crea un registro paralelo de días: **extiende** la ausencia (§7 del spec lo dice así). El caso —tipo, boleta, médico, reparto— vive en `rrhh_incapacidades`, y sus días se materializan en `rrhh_ausencias` con `tipo = 'incapacidad'`, igual que hace la aprobación de vacaciones. Dos tablas contando los mismos días es la forma más rápida de que la planilla y el expediente discrepen.
+- **El sistema PROPONE, una persona decide.** Ninguna incidencia de asistencia se convierte en descuento, falta ni amonestación sin que alguien la confirme con su nombre. Es requisito, no preferencia: el Excel actual tiene a una persona mirando cada caso, y un motor automático sería peor que lo que hay.
+- **La marca cruda no se corrige: se interpreta.** `rrhh_marcajes` guarda lo que el reloj dijo, tal cual. Si la marca está mal, lo que se ajusta es la INCIDENCIA, con su justificación — y la marca original sigue ahí. Borrar o editar la marca destruye la única evidencia de lo que realmente pasó.
+- **Los días a cargo del empleador y del IHSS son un PARÁMETRO, no un número en el código.** Es la regla del spec §8 y §10.1 para todo lo legal. Ver la sección siguiente.
+- **`rrhh_marcajes` va con índice y particionado desde el diseño**, no después. Es el riesgo que el spec §10 nombra: 60 personas × 2 marcajes × 250 días son 30 000 filas al año, y crece para siempre.
+
+### La decisión del reparto empleador / IHSS
+
+El spec §8 dice: *"Primeros días a cargo del empleador, subsidio del IHSS después; maternidad con su propio plazo. Días a cargo de cada parte como parámetro, no como número en el código."*
+
+**Cuántos días son exactamente NO se puede afirmar desde acá con certeza.** Es la misma situación que los feriados móviles del Incremento 2, y se resuelve igual:
+
+1. Se crea `rrhh_parametros_legales` **ahora**, versionada por vigencia, aunque el spec la ubique en el Incremento 5. La necesita este incremento, y adelantarla es más barato que hardcodear un número que después haya que perseguir por el código. El Incremento 5 la extiende con ISR, IHSS, RAP e INFOP.
+2. Se siembra la **estructura**, no el valor. Los días de cada parte quedan pendientes de confirmar con el contador.
+3. Mientras el parámetro no esté cargado, la pantalla **avisa y no calcula el reparto**. La incapacidad se registra igual —los días, el tipo, la boleta, el médico— porque eso no depende del parámetro; lo que no se muestra es un reparto que el sistema no puede justificar.
+
+Un reparto mal calculado es dinero mal pagado a una persona, y sale plausible. Preferimos no tener el número y decirlo, que tenerlo mal y callarlo.
+
+### Lo que hace falta de MPL para la Task 6
+
+**Un archivo de muestra del reloj**, aunque sea de un solo día. Sin él, el importador se escribiría adivinando el formato, y un importador que interpreta mal las columnas produce incidencias falsas para 45 personas — el peor resultado posible de este incremento. El parser se diseña detrás de un adaptador que **rechaza lo que no reconoce** en vez de suponer, así que el trabajo previo se puede hacer sin el archivo; lo que no se puede es dar por bueno un formato inventado.
+
+---
+
+### Task 1: La migración de incapacidades y parámetros
+
+**Files:**
+- Create: `supabase/migrations/20260824000000_rrhh_incapacidades.sql`
+
+- [ ] **Step 1: `rrhh_parametros_legales` — versionada por vigencia**
+
+`clave`, `valor` (numeric), `unidad`, `vigente_desde`, `vigente_hasta` (nullable = vigente), `nota`, `fuente` (el decreto o artículo). Unique por `(clave, vigente_desde)`.
+
+Versionada y no una fila por clave: recalcular una incapacidad de marzo con el parámetro de agosto daría un número distinto al que se pagó, y el spec §10.1 ya fijó que los parámetros legales se versionan por vigencia para poder **recalcular un período histórico con los parámetros de su época**.
+
+Se siembran las **claves** de los tres tipos de incapacidad con `valor` nulo y una nota que dice qué falta confirmar. Una clave sin valor es lo que hace que la pantalla avise en vez de calcular.
+
+- [ ] **Step 2: `rrhh_incapacidades` — extiende la ausencia, no la duplica**
+
+`employee_id`, `tipo` (`enfermedad` | `maternidad` | `riesgo_profesional`), `desde`, `hasta`, `dias_calendario`, `dias_habiles`, `diagnostico`, `medico`, `centro_medico`, `boleta_documento_id` (referencia a `rrhh_documentos`), `estado` (`registrada` | `anulada`), `registrado_por_email`, `notas`.
+
+**NO lleva `dias_empleador` ni `dias_ihss`.** Se derivan del parámetro vigente a la fecha de inicio, con el motor puro de la Task 2. Guardarlos sería el mismo contador denormalizado que el módulo evita en el saldo de vacaciones: el día que el contador confirme el parámetro correcto, las filas viejas mentirían.
+
+- [ ] **Step 3: Extender el CHECK de `rrhh_documentos.tipo`**
+
+Hoy admite once tipos y ninguno sirve para la boleta de incapacidad ni para una amonestación. Se agregan `boleta_incapacidad`, `amonestacion` y `evaluacion`, con el patrón idempotente de siempre: `drop constraint if exists` + `add constraint`, no un `alter` que falle en la segunda pasada.
+
+- [ ] **Step 4: RLS, grants, índices y probar contra un Postgres real**
+
+Índice por `(employee_id, desde)`. RLS con cero políticas y `grant` a `service_role`. Tres pasadas de idempotencia, y comprobar que `deleteEmployee` de IT Manager sigue borrando en cascada con las tablas nuevas colgando — ya son quince.
+
+---
+
+### Task 2: El motor puro del reparto y de los días
+
+**Files:**
+- Create: `lib/rrhh/incapacidades.ts`, `lib/rrhh/incapacidades.test.ts`
+
+- [ ] **Step 1: Los tests que fallan primero**
+
+Casos obligatorios: una incapacidad de un día; una que cruza fin de semana; una que cruza un feriado; una de más días que el tope del empleador; una exactamente en el tope; una de maternidad (su propio plazo); **el parámetro ausente**; el parámetro con vigencia posterior a la fecha de la incapacidad; dos vigencias y la incapacidad en medio.
+
+- [ ] **Step 2: `parametroVigente(claves, clave, fecha)`**
+
+Devuelve el parámetro cuya vigencia cubre la fecha, o `null`. Puro, con las fechas como texto ISO. Que devuelva `null` y no un valor por defecto es la decisión: un valor por defecto sería el número inventado que este plan evita.
+
+- [ ] **Step 3: `repartir(dias, tipo, parametros, fechaInicio)`**
+
+Devuelve un resultado **discriminado**:
+
+```
+| { ok: true; empleador: number; ihss: number; parametro: { valor, fuente, vigente_desde } }
+| { ok: false; motivo: 'sin_parametro'; clave: string }
+```
+
+La unión discriminada es lo que impide que una pantalla imprima `empleador: 0` cuando lo que pasó es que no hay parámetro. Sin ella, "cero días a cargo del empleador" y "no sé cuántos días" se ven igual — y son cosas muy distintas cuando hay un pago de por medio.
+
+El resultado lleva la **fuente** del parámetro: quien mire un reparto tiene que poder ver de qué decreto salió y desde cuándo rige, sin salir de la pantalla.
+
+- [ ] **Step 4: `diasDeIncapacidad(desde, hasta, feriados)`**
+
+Reutiliza `contarDiasHabiles` y `expandirDias` de `lib/rrhh/habiles.ts`. **No se reimplementa nada de calendario:** si esta función contara distinto que el motor de vacaciones, el mismo rango de fechas daría dos números en dos pantallas.
+
+Devuelve además los días **calendario**, que son los que suele contar una boleta médica. Los dos, nombrados distinto, para que nadie confunda uno con otro.
+
+---
+
+### Task 3: Registrar una incapacidad
+
+**Files:**
+- Create: `lib/rrhh/incapacidades-server.ts`, `lib/rrhh/incapacidades-actions.ts` + test, `components/rrhh/incapacidades-view.tsx`, `app/portales/rrhh/incapacidades/page.tsx`
+- Modify: `app/portales/rrhh/layout.tsx`, `lib/navegacion.ts`
+
+- [ ] **Step 1: `registrarIncapacidad`**
+
+Guard, `canEdit`, alcance. Crea el caso **y materializa sus días** en `rrhh_ausencias` con `tipo = 'incapacidad'`.
+
+**El orden se elige por cómo falla**, igual que en la aprobación de vacaciones: primero las ausencias, después el caso. Si se corta en medio quedan ausencias registradas sin su caso — visibles, y el reintento las completa porque el `upsert` es idempotente por el `unique (employee_id, fecha, tipo)`. Al revés quedaría un caso que la planilla no ve.
+
+Reutiliza `registrarAusenciaDirecta` o su cuerpo: ya existe desde el Incremento 2 y hace exactamente esta materialización.
+
+- [ ] **Step 2: `anularIncapacidad`**
+
+Una incapacidad mal capturada se **anula con motivo**, no se borra: el caso queda con `estado = 'anulada'` y sus días se revierten de `rrhh_ausencias`. Borrar la fila destruiría el rastro de que existió, y una incapacidad registrada por error igual pasó por las manos de alguien.
+
+- [ ] **Step 3: La pantalla**
+
+La lista con el reparto al lado de cada caso — o el aviso de que falta el parámetro, con la clave que hay que cargar. Y el formulario de registro, con la boleta subiéndose por el mismo camino de `rrhh_documentos` que ya existe.
+
+- [ ] **Step 4: En la ficha del colaborador**
+
+Las incapacidades de la persona en su ficha, junto a lo demás. Es donde RRHH ya está mirando cuando alguien llega con una boleta.
+
+---
+
+### Task 4: La migración de asistencia
+
+**Files:**
+- Create: `supabase/migrations/20260824000001_rrhh_asistencia.sql`
+
+- [ ] **Step 1: `rrhh_turnos` — sin turno no hay contra qué comparar**
+
+El catálogo: `nombre`, `hora_entrada`, `hora_salida`, `minutos_almuerzo`, `tolerancia_minutos`, `dias_semana` (qué días aplica), `activo`. Más `employees.turno_id` (nullable) para asignarlo.
+
+Es lo que el demo de Legadmi señaló como faltante: una marca sin turno no dice nada. La **tolerancia** es un parámetro del turno y no una constante: cuántos minutos de gracia hay antes de que una llegada sea tarde es política de MPL.
+
+- [ ] **Step 2: `rrhh_marcajes` — la marca CRUDA, con particionado**
+
+`employee_id`, `fecha`, `hora`, `tipo` (`entrada` | `salida`), `origen` (`reloj` | `manual`), `lote_id` (qué importación la trajo), `crudo` (la línea original del archivo, tal cual).
+
+Particionado por año desde el diseño y con índice por `(employee_id, fecha)` — es el riesgo que el spec §10 nombra. Se implementa como tabla particionada por rango sobre `fecha`, con las particiones de 2026 y 2027 creadas, y se documenta cómo se agrega la del año siguiente.
+
+**`crudo` existe para poder auditar el importador.** Cuando una incidencia se vea rara, la pregunta va a ser "¿qué decía el archivo?", y sin esa columna la respuesta es "no sé".
+
+`unique (employee_id, fecha, hora, tipo)`: reimportar el mismo archivo no duplica marcas. Es lo que hace el reintento seguro, igual que el `unique` de las ausencias.
+
+- [ ] **Step 3: `rrhh_lotes_importacion` — de dónde salió cada marca**
+
+`archivo`, `hash`, `importado_por_email`, `filas_leidas`, `filas_aceptadas`, `filas_rechazadas`, `estado`, `detalle_rechazos`.
+
+El `hash` es lo que permite avisar "este archivo ya se importó el martes" en vez de importarlo dos veces en silencio. Y las filas rechazadas se **guardan**: un importador que descarta líneas sin decir cuáles es un importador en el que no se puede confiar.
+
+- [ ] **Step 4: `rrhh_incidencias` — la INTERPRETACIÓN, separada de la marca**
+
+`employee_id`, `fecha`, `tipo` (`llegada_tarde` | `salida_temprana` | `sin_marca_entrada` | `sin_marca_salida` | `ausencia_sin_justificar` | `horas_extra`), `minutos`, `estado` (`propuesta` | `confirmada` | `ajustada` | `descartada`), `minutos_ajustados`, `justificacion`, `resuelto_por_email`, `resuelto_el`, `marcaje_entrada_id`, `marcaje_salida_id`.
+
+Es la entidad de §12.4. La propuesta la hace el motor; el estado lo mueve una persona. `unique (employee_id, fecha, tipo)` para que recalcular no duplique propuestas.
+
+- [ ] **Step 5: RLS, grants y probar contra un Postgres real**
+
+Además de lo de siempre: comprobar que el **particionado funciona** —insertar en 2026 y en 2027 y ver que caen en particiones distintas—, que una fecha fuera de las particiones creadas **falla de forma visible** en vez de perderse, y que el `unique` sobrevive al particionado (en Postgres, un unique sobre una tabla particionada tiene que incluir la clave de partición).
+
+---
+
+### Task 5: El motor puro de la asistencia
+
+**Files:**
+- Create: `lib/rrhh/asistencia.ts`, `lib/rrhh/asistencia.test.ts`
+
+- [ ] **Step 1: Los tests que fallan primero**
+
+Casos obligatorios: entrada puntual; entrada dentro de la tolerancia; entrada tarde por un minuto sobre la tolerancia; salida temprana; **falta la marca de entrada**; falta la de salida; **cuatro marcas en un día** (salió a almorzar y marcó); marcas fuera de orden; una marca a medianoche; un día que **no es laborable según el turno**; un día con **ausencia aprobada** (vacaciones, permiso, incapacidad) — que no puede generar incidencia; un feriado; una persona **sin turno asignado**.
+
+- [ ] **Step 2: `evaluarDia(marcas, turno, contexto)`**
+
+Puro. Devuelve las incidencias **propuestas** de un día, o ninguna. `contexto` lleva los feriados y **las ausencias ya aprobadas de esa persona ese día**.
+
+Esa última parte es la que evita el error más obvio y más caro: **proponer "ausencia sin justificar" a alguien que está de vacaciones aprobadas.** Si eso ocurriera una vez, nadie volvería a confiar en la bandeja.
+
+Sin turno asignado no propone nada y lo dice: `sin_turno`. No es lo mismo que "todo en orden", y confundirlos dejaría a media empresa sin control de asistencia sin que nadie lo note.
+
+- [ ] **Step 3: `emparejar(marcas)` — el par entrada/salida**
+
+Con cuatro marcas hay que decidir cuál es la entrada del día y cuál la salida. La regla: **la primera entrada y la última salida**, y las de en medio se guardan como información pero no mueven la incidencia. Es la regla que menos supone: cualquier otra —pares consecutivos, descontar el almuerzo por las marcas— exige saber cosas del turno que el archivo del reloj no dice.
+
+Marcas fuera de orden (una salida antes de la primera entrada) producen una incidencia de **dato inconsistente**, no un cálculo. Es un problema del reloj o del importador, y esconderlo detrás de un número sería peor.
+
+- [ ] **Step 4: `resumirPeriodo(incidencias)`**
+
+Los totales que la planilla del Incremento 5 va a consumir: minutos de llegada tarde confirmados, faltas confirmadas, horas extra aprobadas. **Solo cuenta lo confirmado o ajustado** — una propuesta pendiente no es un hecho, y sumarla haría que el total cambiara solo por el paso del tiempo.
+
+---
+
+### Task 6: El importador del reloj
+
+**Files:**
+- Create: `lib/rrhh/importar-marcajes.ts` + test, `lib/rrhh/marcajes-actions.ts`, `components/rrhh/importar-marcajes-view.tsx`, `app/portales/rrhh/asistencia/importar/page.tsx`
+
+**Bloqueada por el archivo de muestra.** Lo de abajo se puede escribir sin él salvo el Step 2, que es el que necesita el formato real.
+
+- [ ] **Step 1: `detectarFormato(texto)` — reconocer o rechazar, nunca suponer**
+
+Devuelve el formato reconocido o `null`. Un archivo que no se reconoce **no se importa**: la pantalla dice qué se esperaba y muestra las primeras líneas de lo que llegó. Adivinar el orden de las columnas es cómo un importador convierte 45 personas puntuales en 45 llegadas tarde.
+
+- [ ] **Step 2: El parser del formato real** — con el archivo de muestra de MPL en la mano, y con ese archivo convertido en caso de test.
+
+- [ ] **Step 3: `conciliarImportacion(marcas, padron)`**
+
+Antes de escribir nada, la pantalla muestra: cuántas marcas trae, de cuántas personas, qué **identificadores del reloj no coinciden con nadie** del padrón, y qué fechas cubre. Es la misma pantalla de conciliación de la carga de saldos del Incremento 2, y existe por el mismo motivo: un error de importación tiene que verse **antes** de escribir, no después.
+
+El vínculo persona ↔ reloj es el punto flojo: el reloj identifica por un número que no es el `employee_id`. Hace falta una columna `employees.codigo_reloj` y una pantalla para mapear los que no cuadren.
+
+- [ ] **Step 4: `importar(lote)` con el hash**
+
+Escribe el lote, después las marcas con `on conflict do nothing`, y al final recalcula las incidencias propuestas del rango importado. Si el hash ya existe, avisa y no reimporta.
+
+---
+
+### Task 7: La bandeja de incidencias
+
+**Files:**
+- Create: `lib/rrhh/incidencias-actions.ts` + test, `components/rrhh/incidencias-view.tsx`, `app/portales/rrhh/asistencia/page.tsx`
+
+- [ ] **Step 1: Confirmar, ajustar o descartar** — las tres con justificación obligatoria salvo confirmar sin cambios.
+
+Ajustar guarda `minutos_ajustados` **junto** al valor propuesto, no encima: la pregunta "¿qué dijo el reloj y qué decidió RRHH?" tiene que poder responderse, y con un solo campo se pierde la mitad.
+
+- [ ] **Step 2: La marca original a la vista**, con su hora y su línea cruda. Quien decide tiene que poder ver la evidencia sin salir de la pantalla.
+
+- [ ] **Step 3: Alcance.** Una jefatura ve y resuelve las incidencias de su equipo; RRHH todas. Es el mismo `aplicarAlcance` del resto del módulo.
+
+- [ ] **Step 4: Confirmar en lote lo evidente**, con un aviso de cuántas y de qué tipo. Sin esto, 45 personas × 20 días son cientos de clics y la bandeja se abandona — y una bandeja abandonada es peor que no tenerla.
+
+---
+
+### Task 8: Horas extra de la jefatura
+
+**Files:**
+- Modify: `lib/rrhh/incidencias-actions.ts`, `components/rrhh/incidencias-view.tsx`
+
+- [ ] **Step 1: La jefatura carga horas extra** sobre alguien de su equipo, y **pasa por aprobación**. Es el pedido explícito del demo (§12).
+
+Se modela como una incidencia de tipo `horas_extra` en estado `propuesta`, creada por la jefatura en vez de por el motor. Así usa la misma bandeja, la misma máquina de estados y el mismo alcance — en vez de una segunda cola con sus propias reglas.
+
+- [ ] **Step 2: Quien las carga no las aprueba.** Es la misma regla que "nadie resuelve su propia solicitud" del Incremento 2, y por el mismo motivo: son horas que se pagan.
+
+---
+
+### Task 9: Evaluaciones y disciplina
+
+**Files:**
+- Create: `supabase/migrations/20260824000002_rrhh_desempeno.sql`, `lib/rrhh/desempeno.ts` + test, `lib/rrhh/desempeno-server.ts`, `lib/rrhh/desempeno-actions.ts`, `components/rrhh/evaluaciones-view.tsx`, `components/rrhh/amonestaciones-view.tsx`
+
+- [ ] **Step 1: `rrhh_evaluaciones` + `rrhh_evaluacion_respuestas`**
+
+Cabecera: `employee_id`, `periodo`, `evaluador_email`, `estado` (`borrador` | `enviada` | `firmada`), `calificacion_global`, `plan_accion`, `firmada_el`. Detalle: una fila por competencia, con su peso y su calificación.
+
+La **firma del colaborador** dentro del portal, como pide el spec: es la trazabilidad de que la vio, y sin ella una evaluación es un documento que nadie puede probar que se entregó.
+
+El catálogo de competencias va en tabla, no en código: cambia por puesto y por año.
+
+- [ ] **Step 2: `rrhh_amonestaciones`**
+
+`tipo` (`verbal` | `escrita` | `suspension`), `fecha`, `motivo`, `descargo` (lo que dijo la persona), `documento_id`, `dias_suspension`, `registrado_por_email`.
+
+En Honduras la constancia escrita es lo que sostiene un despido con causa justificada, así que el documento adjunto no es opcional para las de tipo `escrita` y `suspension` — un CHECK lo exige.
+
+El **descargo** existe porque una amonestación sin la versión de la persona es la mitad del expediente, y es la mitad que un juzgado va a pedir.
+
+- [ ] **Step 3: Permisos — la pregunta que hay que decidir**
+
+Una jefatura **evalúa** a su equipo, pero hoy `jefatura` no tiene `canEdit`. La propuesta: evaluar exige `canCreate` (que jefatura sí tiene) más el alcance, que la limita a su equipo. Amonestar exige `canEdit` — es RRHH quien la registra, aunque el hecho lo reporte la jefatura. Ver Preguntas abiertas.
+
+- [ ] **Step 4: Las dos pantallas**, y las dos en la ficha del colaborador.
+
+---
+
+### Task 10: Verificación y cierre
+
+- [ ] La tríada. Las **trece** migraciones desde cero contra un Postgres real, tres pasadas. Cascada de `deleteEmployee` con las quince tablas satélite. Recorrido de no-regresión. Actualizar `PENDIENTES.md`.
+
+- [ ] **Lo propio de este incremento:**
+  - Que el **particionado** de `rrhh_marcajes` funcione, y que una fecha sin partición falle de forma visible.
+  - Que una ausencia aprobada **nunca** genere una incidencia de ausencia sin justificar. Es el error que arruinaría la bandeja, y merece su propio test contra datos reales.
+  - Que el reparto empleador/IHSS **no muestre un número** mientras el parámetro no esté cargado.
+  - Que reimportar el mismo archivo no duplique marcas ni incidencias.
+
+---
+
+## Preguntas abiertas
+
+1. **Los días a cargo del empleador y del IHSS, por tipo de incapacidad.** El parámetro queda creado y sin valor: hay que confirmarlo con el contador, con la cita del decreto o el artículo. Hasta entonces la pantalla registra la incapacidad y avisa que no puede calcular el reparto.
+2. **El archivo del reloj.** Hace falta una muestra real, aunque sea de un día, y saber con qué número identifica a cada persona — de eso depende la columna `employees.codigo_reloj` y todo el mapeo.
+3. **La tolerancia de llegada tarde y los turnos reales.** ¿Cuántos minutos de gracia? ¿Todos tienen el mismo horario, o hay turnos por sede? El sistema lo trata como parámetro del turno; el valor es de MPL.
+4. **¿Quién evalúa y quién amonesta?** La propuesta está en la Task 9 Step 3: evaluar con `canCreate` + alcance, amonestar con `canEdit`. Si MPL quiere que la jefatura amoneste directamente, es un permiso nuevo en la matriz y conviene decidirlo antes de escribir la pantalla.
+5. **¿Qué se hace con las horas extra?** ¿Se pagan, se compensan con tiempo, o se registran nada más? Cambia lo que el Incremento 5 tiene que leer de la bandeja, no lo que este incremento construye.
