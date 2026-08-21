@@ -32,9 +32,21 @@ describe('buildPerms — la tabla del spec §6, hecha ejecutable', () => {
   it('el colaborador ve compensación, y su alcance la limita a la suya', () => {
     const c = buildPerms('colaborador')
     expect(c.canSeeCompensation).toBe(true)
-    expect(c.canCreate).toBe(false)
     expect(c.canEdit).toBe(false)
     expect(c.canApprove).toBe(false)
+  })
+
+  /**
+   * Desde el Incremento 2 el colaborador solicita sus vacaciones. canCreate NO le abre nada más:
+   * todas las escrituras de catálogos, expediente, documentos y detalle exigen canEdit.
+   */
+  it('el colaborador crea solicitudes pero no edita ni aprueba', () => {
+    const c = buildPerms('colaborador')
+    expect(c.canCreate).toBe(true)
+    expect(c.canEdit).toBe(false)
+    expect(c.canDelete).toBe(false)
+    expect(c.canApprove).toBe(false)
+    expect(c.canPayroll).toBe(false)
   })
 
   it('el auditor ve todo y no escribe nada', () => {
@@ -70,7 +82,7 @@ describe('buildPerms — la tabla del spec §6, hecha ejecutable', () => {
       analista_rrhh: [true,  true,  false, true,  false, false, true ],
       auditor:       [false, false, false, false, false, false, true ],
       jefatura:      [true,  false, false, false, true,  false, false],
-      colaborador:   [false, false, false, false, false, false, true ],
+      colaborador:   [true,  false, false, false, false, false, true ],
     }
     for (const r of ROLES) {
       const p = buildPerms(r)
@@ -103,16 +115,36 @@ describe('rolDeClave — una clave desconocida baja al rol mínimo, no hereda pe
     expect(rolDeClave('   ')).toBe(ROL_MINIMO)
   })
 
-  it('un rol inventado desde /portales/admin/roles no obtiene nada por descarte', () => {
+  /**
+   * Una clave inventada cae en el rol mínimo, y ahí no puede obtener NINGÚN permiso peligroso.
+   *
+   * `canCreate` queda deliberadamente fuera de esta lista desde el Incremento 2: crear una
+   * solicitud para uno mismo —que es lo único que habilita, por el alcance 'propio'— es la
+   * escritura menos peligrosa del módulo, y sigue necesitando que alguien con canApprove la
+   * apruebe. Lo que no puede hacer un rol desconocido es editar, borrar, aprobar ni correr
+   * planilla.
+   */
+  it('un rol inventado desde /portales/admin/roles no obtiene ningún permiso peligroso', () => {
     const p = buildPerms(rolDeClave('super_rrhh_2026'))
-    expect(p.canCreate || p.canEdit || p.canDelete || p.canPayroll).toBe(false)
+    expect(p.canEdit || p.canDelete || p.canApprove || p.canPayroll).toBe(false)
   })
 
-  it('el rol mínimo es el de menos permisos de la tabla', () => {
-    const cuenta = (r: RrhhRole) =>
-      Object.values(buildPerms(r)).filter(v => v === true).length
-    const minimo = Math.min(...ROLES.map(cuenta))
-    expect(cuenta(ROL_MINIMO)).toBe(minimo)
+  /**
+   * Antes este test contaba cuántas banderas tenía en `true` cada rol y exigía que el mínimo
+   * fuera el más bajo. Esa medida NUNCA fue válida y el Incremento 2 lo dejó a la vista: `auditor`
+   * tiene una sola bandera pero ve la compensación de TODA la empresa, mientras `colaborador`
+   * tiene dos y solo se ve a sí mismo. Contar banderas ignora el alcance, que es justamente lo
+   * que decide cuánto puede ver alguien.
+   *
+   * Lo que sí significa algo es esto: el rol mínimo no puede escribir sobre el expediente de
+   * nadie, ni aprobar, ni correr planilla.
+   */
+  it('el rol mínimo no puede editar, borrar, aprobar ni correr planilla', () => {
+    const p = buildPerms(ROL_MINIMO)
+    expect(p.canEdit).toBe(false)
+    expect(p.canDelete).toBe(false)
+    expect(p.canApprove).toBe(false)
+    expect(p.canPayroll).toBe(false)
   })
 
   it('esRrhhRole no acepta claves ajenas', () => {

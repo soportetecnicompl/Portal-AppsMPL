@@ -85,11 +85,19 @@ const TABLA: Record<RrhhRole, Omit<Perms, 'role'>> = {
     canPayroll: false,
     canSeeCompensation: false,
   },
-  // Solo consulta. canSeeCompensation true + alcance 'propio' = ve su propio salario y nada más
-  // (el comprobante de pago del Incremento 5). El seed de la migración dice lo mismo: la
-  // discrepancia que existía entre tabla y seed se resolvió a favor de esta lectura.
+  // canSeeCompensation true + alcance 'propio' = ve su propio salario y nada más (el comprobante
+  // de pago del Incremento 5). El seed de la migración dice lo mismo.
+  //
+  // canCreate true desde el Incremento 2: solicita sus propias vacaciones y permisos. Se
+  // habilitaron las DOS vías —él desde el portal y RRHH por él— porque hay gente que va a usar el
+  // portal y gente que va a pedirlo de palabra.
+  //
+  // No habilita nada más: todas las acciones de catálogos, expediente, documentos y detalle
+  // exigen canEdit, que sigue en false. Y aprobar es canApprove, que tampoco tiene — además de
+  // la regla de la máquina de estados que ningún permiso puede saltarse: nadie aprueba su propia
+  // solicitud, ni siquiera un administrador.
   colaborador: {
-    canCreate: false,
+    canCreate: true,
     canEdit: false,
     canDelete: false,
     canTicket: false,
