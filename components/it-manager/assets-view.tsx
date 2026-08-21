@@ -166,10 +166,13 @@ export function AssetsView({ assets, employees }: Props) {
   }
 
   async function handleSave() {
-    if (!form.brand.trim() || !form.model.trim()) { show('Marca y modelo son requeridos', false); return }
+    // Solo la marca es obligatoria, igual que en el esquema del servidor
+    // (`model` tiene default ''). Exigir el modelo dejaba fuera justo lo que se
+    // vincula: un monitor del que solo se sabe la marca, un cable genérico.
+    if (!form.brand.trim()) { show('La marca es requerida', false); return }
     startTransition(async () => {
       if (modalMode === 'create') {
-        const res = await createAsset(form as Omit<Asset, 'id' | 'created_at' | 'updated_at' | 'employee'>)
+        const res = await createAsset(form)
         if (res.error) { show(res.error, false); return }
         show('Equipo creado')
       } else if (modalMode === 'edit' && selected) {
