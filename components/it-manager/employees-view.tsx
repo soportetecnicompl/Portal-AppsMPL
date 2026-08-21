@@ -11,6 +11,7 @@ import { usePerms } from './permission-context'
 import { User, Laptop, Monitor, Smartphone, Cable, Package, KeyRound, ClipboardList, Eye, Pencil, Trash2 } from 'lucide-react'
 import { moneda } from '@/lib/formato'
 import { generarCsv } from '@/lib/csv'
+import { hijosDe, etiquetaEquipo } from '@/lib/it-manager/vinculos'
 import { BotonExportar, Field, INP, InfoRow, Modal, Toasts, useConfirm, usePestanas, useToast } from './ui'
 
 const SEDE_BADGE: Record<string, string> = {
@@ -139,11 +140,40 @@ function EmployeeDetailPanel(p: PanelProps) {
               </div>
             ) : (
               <div className="space-y-2">
-                {empAssets.map(a => (
-                  <div key={a.id} className="flex items-center gap-3 p-3 bg-page rounded-sm border border-brand-10">
+                {(() => {
+                  // Los equipos vinculados van debajo de su principal, para que no
+                  // parezca que la persona tiene tres cosas sueltas cuando en
+                  // realidad tiene un kit.
+                  //
+                  // `huerfanos` son los hijos cuyo padre está con OTRA persona (se
+                  // puede mover un hijo solo). Van al final, sin sangría, para que
+                  // no queden colgando de un padre que no está en esta lista.
+                  const padres = empAssets.filter(a => !a.parent_id)
+                  const huerfanos = empAssets.filter(a => a.parent_id && !empAssets.some(x => x.id === a.parent_id))
+                  return [
+                    ...padres.flatMap(padre => [
+                      { a: padre, esHijo: false },
+                      ...hijosDe(empAssets, padre.id).map(h => ({ a: h, esHijo: true })),
+                    ]),
+                    ...huerfanos.map(a => ({ a, esHijo: false })),
+                  ]
+                })().map(({ a, esHijo }) => (
+                  <div
+                    key={a.id}
+                    className={`flex items-center gap-3 p-3 bg-page rounded-sm border border-brand-10 ${
+                      esHijo ? 'ml-6 border-l-2 border-l-brand-30' : ''
+                    }`}
+                  >
                     <AssetTypeIcon type={a.type} className="w-5 h-5 flex-shrink-0 text-ink-60" />
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-brand-100">{a.brand} {a.model}</p>
+                      <p className="text-sm font-medium text-brand-100">
+                        {a.brand} {a.model}
+                        {esHijo && (
+                          <span className="ml-1.5 text-[10px] font-normal text-ink-60">
+                            · viene con {etiquetaEquipo(empAssets.find(x => x.id === a.parent_id)!)}
+                          </span>
+                        )}
+                      </p>
                       <p className="text-xs text-ink-60 flex flex-wrap gap-x-3 mt-0.5">
                         {a.serie && <span className="font-mono bg-ink-0 border border-brand-10 rounded px-1">{a.serie}</span>}
                         {a.anydesk && <span>AnyDesk: {a.anydesk}</span>}

@@ -8,8 +8,9 @@ import {
   empleadoCrearSchema, empleadoEditarSchema,
   equipoCrearSchema, equipoEditarSchema,
   licenciaCrearSchema, licenciaEditarSchema,
-  idSchema, idsSchema, primerError,
+  idSchema, idsSchema, primerError, vincularSchema,
 } from './schemas'
+import { etiquetaEquipo } from './vinculos'
 import type { ActivityType, Employee } from './types'
 
 /**
@@ -325,6 +326,130 @@ export async function revokeLicense(licenseId: string, employeeId: string): Prom
   const quien = emp ? `${emp.first_name} ${emp.last_name}` : 'un usuario'
   const cual = lic?.name ?? 'desconocida'
   await logActivity(email, 'license_revoke', `Licencia ${cual} revocada de ${quien}`, { employeeId, licenseId })
+
+  await revalidate()
+  return { success: true }
+}
+
+// ─── Equipos vinculados ─────────────────────────────────────
+export async function vincularEquipos(input: unknown): Promise<Resultado> {
+  const { perms, email } = await requireITManagerPerms()
+  if (!perms.canEdit) return NO_AUTORIZADO
+
+  const parsed = vincularSchema.safeParse(input)
+  if (!parsed.success) return { error: primerError(parsed) }
+  const { padre_id, hijos } = parsed.data
+
+  if (hijos.includes(padre_id)) return { error: 'Un equipo no puede colgar de sí mismo.' }
+
+  const sb = getSupabase()
+  const { data: padre } = await sb.from('assets').select('brand,model,serie').eq('id', padre_id).single()
+  if (!padre) return { error: 'El equipo principal indicado no existe.' }
+
+  const { data: aVincular } = await sb.from('assets').select('id,brand,model,serie').in('id', hijos)
+
+  // La regla de un solo nivel la garantiza el trigger `assets_un_solo_nivel`;
+  // su mensaje ya viene en español y `falla` lo propaga tal cual.
+  const { error } = await sb.from('assets').update({ parent_id: padre_id }).in('id', hijos)
+  if (error) return falla(error, { porDefecto: 'No se pudieron vincular los equipos.' })
+
+  const etiquetaPadre = etiquetaEquipo(padre)
+  for (const h of aVincular ?? []) {
+    await logActivity(email, 'asset_link', `${etiquetaEquipo(h)} vinculado a ${etiquetaPadre}`, { assetId: h.id })
+  }
+
+  await revalidate()
+  return { success: true }
+}
+
+export async function desvincularEquipo(hijoId: string): Promise<Resultado> {
+  const { perms, email } = await requireITManagerPerms()
+  if (!perms.canEdit) return NO_AUTORIZADO
+
+  const idOk = idSchema.safeParse(hijoId)
+  if (!idOk.success) return { error: primerError(idOk) }
+
+  const sb = getSupabase()
+  const { data: hijo } = await sb
+    .from('assets')
+    .select('brand,model,serie,parent_id')
+    .eq('id', hijoId)
+    .single()
+  if (!hijo) return { error: 'El equipo indicado no existe.' }
+  if (!hijo.parent_id) return { error: 'Ese equipo no está vinculado a ninguno.' }
+
+  const { error } = await sb.from('assets').update({ parent_id: null }).eq('id', hijoId)
+  if (error) return falla(error, { porDefecto: 'No se pudo desvincular el equipo.' })
+
+  await logActivity(email, 'asset_unlink', `${etiquetaEquipo(hijo)} desvinculado`, { assetId: hijoId })
+
+  await revalidate()
+  return { success: true }
+}
+
+/**
+ * Asigna o libera un equipo Y los que cuelgan de él, en una sola escritura.
+ *
+ * `assignAsset` sigue existiendo y moviendo un solo equipo: la cascada es una
+ * action aparte a propósito, para que no se dispare sin querer y para que se
+ * pueda mover un hijo solo sin desvincularlo.
+ *
+ * La confirmación la pide la vista ANTES de llamar acá, con las frases de
+ * `consecuenciasAlAsignar` / `consecuenciasAlLiberar`.
+ */
+export async function asignarConVinculados(
+  assetId: string,
+  employeeId: string | null,
+): Promise<Resultado> {
+  const { perms, email } = await requireITManagerPerms()
+  if (!perms.canEdit) return NO_AUTORIZADO
+
+  const assetOk = idSchema.safeParse(assetId)
+  if (!assetOk.success) return { error: primerError(assetOk) }
+  if (employeeId !== null) {
+    const empOk = idSchema.safeParse(employeeId)
+    if (!empOk.success) return { error: primerError(empOk) }
+  }
+
+  const sb = getSupabase()
+  const { data: padre } = await sb
+    .from('assets')
+    .select('id,brand,model,serie,parent_id,assigned_to_id')
+    .eq('id', assetId)
+    .single()
+  if (!padre) return { error: 'El equipo indicado no existe.' }
+
+  const { data: hijos } = await sb
+    .from('assets')
+    .select('id,brand,model,serie,parent_id,assigned_to_id')
+    .eq('parent_id', assetId)
+
+  const conjunto = [padre, ...(hijos ?? [])]
+
+  const update = employeeId
+    ? { status: 'assigned', assigned_to_id: employeeId, assigned_date: new Date().toISOString().slice(0, 10) }
+    : { status: 'available', assigned_to_id: null, assigned_date: null }
+
+  // Un solo UPDATE con `in`: es atómico, así que el conjunto nunca queda a medias.
+  const { error } = await sb.from('assets').update(update).in('id', conjunto.map(a => a.id))
+  if (error) return falla(error, { porDefecto: 'No se pudo asignar el conjunto de equipos.' })
+
+  let quien = 'un usuario'
+  if (employeeId) {
+    const { data: emp } = await sb.from('employees').select('first_name,last_name').eq('id', employeeId).single()
+    if (emp) quien = `${emp.first_name} ${emp.last_name}`
+  }
+
+  for (const a of conjunto) {
+    const etiqueta = etiquetaEquipo(a)
+    if (employeeId) {
+      await logActivity(email, 'asset_assign', `${etiqueta} asignado a ${quien}`, { employeeId, assetId: a.id })
+    } else {
+      await logActivity(email, 'asset_return', `${etiqueta} liberado al inventario`, {
+        employeeId: a.assigned_to_id, assetId: a.id,
+      })
+    }
+  }
 
   await revalidate()
   return { success: true }

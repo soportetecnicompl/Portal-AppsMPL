@@ -1,7 +1,7 @@
 import { getSupabase } from '@/lib/supabase/server'
 import { diasHastaRenovacion } from './fechas'
 import { licAnnualCost } from './types'
-import type { DashboardStats, License } from './types'
+import type { Asset, DashboardStats, License } from './types'
 
 export async function getEmployees() {
   const { data } = await getSupabase()
@@ -16,7 +16,36 @@ export async function getAssets() {
     .from('assets')
     .select('*, employee:employees(id,first_name,last_name,email)')
     .order('brand')
-  return data ?? []
+
+  const equipos = (data ?? []) as Asset[]
+
+  // `parent` y `children` se derivan acá y no con un embed de PostgREST: en una
+  // FK autorreferenciada las dos direcciones comparten el nombre del constraint
+  // (`assets_parent_id_fkey`) y PostgREST no distingue de forma fiable el padre
+  // de los hijos. Como esta consulta ya trae TODOS los equipos, armarlo en
+  // memoria no cuesta una consulta más y es inequívoco.
+  const porId = new Map(equipos.map(e => [e.id, e]))
+  const hijosPorPadre = new Map<string, Asset[]>()
+  for (const e of equipos) {
+    if (!e.parent_id) continue
+    const lista = hijosPorPadre.get(e.parent_id)
+    if (lista) lista.push(e)
+    else hijosPorPadre.set(e.parent_id, [e])
+  }
+
+  return equipos.map(e => {
+    const padre = e.parent_id ? porId.get(e.parent_id) : undefined
+    return {
+      ...e,
+      parent: padre
+        ? { id: padre.id, brand: padre.brand, model: padre.model, serie: padre.serie }
+        : null,
+      children: (hijosPorPadre.get(e.id) ?? []).map(h => ({
+        id: h.id, brand: h.brand, model: h.model, serie: h.serie,
+        type: h.type, status: h.status, assigned_to_id: h.assigned_to_id,
+      })),
+    }
+  })
 }
 
 export async function getLicenses() {

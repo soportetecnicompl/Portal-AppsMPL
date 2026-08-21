@@ -19,6 +19,8 @@ export type ActivityType =
   | 'asset_create'
   | 'asset_update'
   | 'asset_delete'
+  | 'asset_link'
+  | 'asset_unlink'
   | 'license_create'
   | 'license_update'
   | 'license_delete'
@@ -54,12 +56,16 @@ export interface Asset {
   status: AssetStatus
   assigned_to_id: string | null
   assigned_date: string | null
+  /** Equipo principal del que cuelga este (monitor, teclado, dock…). NULL = independiente. */
+  parent_id: string | null
   anydesk: string
   it_tag: string
   notes: string
   created_at: string
   updated_at: string
   employee?: Pick<Employee, 'id' | 'first_name' | 'last_name' | 'email'>
+  parent?: Pick<Asset, 'id' | 'brand' | 'model' | 'serie'> | null
+  children?: Pick<Asset, 'id' | 'brand' | 'model' | 'serie' | 'type' | 'status' | 'assigned_to_id'>[]
 }
 
 export interface License {

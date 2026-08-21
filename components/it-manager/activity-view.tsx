@@ -19,6 +19,8 @@ const GRUPO: Record<ActivityType, FilterGroup> = {
   asset_create:    'equipos',
   asset_update:    'equipos',
   asset_delete:    'equipos',
+  asset_link:      'equipos',
+  asset_unlink:    'equipos',
   license_assign:  'licencias',
   license_revoke:  'licencias',
   license_create:  'licencias',

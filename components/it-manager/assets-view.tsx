@@ -2,15 +2,16 @@
 
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { createAsset, updateAsset, deleteAsset, assignAsset } from '@/lib/it-manager/actions'
+import { createAsset, updateAsset, deleteAsset, assignAsset, asignarConVinculados, vincularEquipos, desvincularEquipo } from '@/lib/it-manager/actions'
 import { empName } from '@/lib/it-manager/types'
 import type { Asset, Employee, AssetType, AssetStatus } from '@/lib/it-manager/types'
 import { AsyncActivityFeed } from './activity-feed'
 import { useViewMode, ViewToggle } from './view-toggle'
 import { usePerms } from './permission-context'
-import { Laptop, Monitor, Smartphone, Cable, Package, User, Search, ClipboardList, Eye, Link2, Pencil, Trash2, AlertTriangle } from 'lucide-react'
+import { Laptop, Monitor, Smartphone, Cable, Package, User, Search, ClipboardList, Eye, Link2, Unlink, Pencil, Trash2, AlertTriangle } from 'lucide-react'
 import { moneda } from '@/lib/formato'
 import { generarCsv } from '@/lib/csv'
+import { candidatosAHijo, candidatosAPadre, hijosDe, etiquetaEquipo, consecuenciasAlAsignar, consecuenciasAlLiberar } from '@/lib/it-manager/vinculos'
 import { BotonExportar, Field, INP, InfoRow, Modal, Toasts, useConfirm, usePestanas, useToast } from './ui'
 
 const TYPE_ICON: Record<string, string> = {
@@ -44,6 +45,7 @@ const BLANK_ASSET = {
   status: 'available' as AssetStatus,
   assigned_to_id: null as string | null,
   assigned_date: null as string | null,
+  parent_id: null as string | null,
   purchase_price: 0 as number,
   purchase_date: null as string | null,
   notes: '',
@@ -126,6 +128,8 @@ export function AssetsView({ assets, employees }: Props) {
   const [selected, setSelected] = useState<Asset | null>(null)
   const [form, setForm] = useState<typeof BLANK_ASSET>(BLANK_ASSET)
   const [assignTarget, setAssignTarget] = useState<string>('')
+  const [vincularPara, setVincularPara] = useState<Asset | null>(null)
+  const [hijosElegidos, setHijosElegidos] = useState<string[]>([])
   const [viewTab, setViewTab] = useState<ViewTab>('detalle')
 
   const activeEmployees = employees.filter(e => e.status === 'active')
@@ -144,7 +148,8 @@ export function AssetsView({ assets, employees }: Props) {
     setForm({
       type: a.type, brand: a.brand, model: a.model, serie: a.serie, it_tag: a.it_tag,
       anydesk: a.anydesk, status: a.status, assigned_to_id: a.assigned_to_id,
-      assigned_date: a.assigned_date, purchase_price: a.purchase_price,
+      assigned_date: a.assigned_date, parent_id: a.parent_id,
+      purchase_price: a.purchase_price,
       purchase_date: a.purchase_date, notes: a.notes,
     })
     setSelected(a); setModalMode('edit')
@@ -161,10 +166,13 @@ export function AssetsView({ assets, employees }: Props) {
   }
 
   async function handleSave() {
-    if (!form.brand.trim() || !form.model.trim()) { show('Marca y modelo son requeridos', false); return }
+    // Solo la marca es obligatoria, igual que en el esquema del servidor
+    // (`model` tiene default ''). Exigir el modelo dejaba fuera justo lo que se
+    // vincula: un monitor del que solo se sabe la marca, un cable genérico.
+    if (!form.brand.trim()) { show('La marca es requerida', false); return }
     startTransition(async () => {
       if (modalMode === 'create') {
-        const res = await createAsset(form as Omit<Asset, 'id' | 'created_at' | 'updated_at' | 'employee'>)
+        const res = await createAsset(form)
         if (res.error) { show(res.error, false); return }
         show('Equipo creado')
       } else if (modalMode === 'edit' && selected) {
@@ -176,13 +184,35 @@ export function AssetsView({ assets, employees }: Props) {
     })
   }
 
-  async function handleAssign() {
+  function handleAssign() {
     if (!selected) return
-    startTransition(async () => {
-      const res = await assignAsset(selected.id, assignTarget || null)
-      if (res.error) { show(res.error, false); return }
-      show(assignTarget ? 'Equipo asignado' : 'Equipo liberado')
-      closeModal(); router.refresh()
+    const destino = assignTarget || null
+    const frases = destino
+      ? consecuenciasAlAsignar(assets, selected.id)
+      : consecuenciasAlLiberar(assets, selected.id)
+
+    // Sin hijos que arrastrar no hay nada que confirmar: se asigna directo.
+    if (frases.length === 0) {
+      startTransition(async () => {
+        const res = await assignAsset(selected.id, destino)
+        if (res.error) { show(res.error, false); return }
+        show(destino ? 'Equipo asignado' : 'Equipo liberado')
+        closeModal(); router.refresh()
+      })
+      return
+    }
+
+    pedir({
+      titulo: destino ? 'Asignar el conjunto' : 'Liberar el conjunto',
+      mensaje: `${etiquetaEquipo(selected)} tiene ${frases.length} equipo(s) vinculado(s).`,
+      consecuencias: frases,
+      confirmar: destino ? 'Asignar todo' : 'Liberar todo',
+      onConfirm: () => startTransition(async () => {
+        const res = await asignarConVinculados(selected.id, destino)
+        if (res.error) { show(res.error, false); return }
+        show(destino ? 'Conjunto asignado' : 'Conjunto liberado')
+        closeModal(); router.refresh()
+      }),
     })
   }
 
@@ -284,7 +314,21 @@ export function AssetsView({ assets, employees }: Props) {
                   <td className="px-4 py-3 text-center"><TypeIcon type={a.type} className="w-5 h-5 inline-block text-ink-60" /></td>
                   <td className="px-4 py-3">
                     <p className="font-semibold text-brand-100 text-sm">{a.brand}</p>
-                    <p className="text-xs text-ink-60">{a.model}</p>
+                    <p className="text-xs text-ink-60">
+                      {a.model}
+                      {a.parent && (
+                        <span className="ml-1.5 inline-flex items-center gap-1 text-[10px] text-ink-60" title={`Cuelga de ${etiquetaEquipo(a.parent)}`}>
+                          <Link2 className="w-3 h-3 flex-shrink-0" strokeWidth={2} aria-hidden />
+                          vinculado
+                        </span>
+                      )}
+                      {(a.children?.length ?? 0) > 0 && (
+                        <span className="ml-1.5 inline-flex items-center gap-1 text-[10px] font-semibold text-brand" title={`Tiene ${a.children!.length} equipo(s) vinculado(s)`}>
+                          <Link2 className="w-3 h-3 flex-shrink-0" strokeWidth={2} aria-hidden />
+                          +{a.children!.length}
+                        </span>
+                      )}
+                    </p>
                   </td>
                   <td className="px-4 py-3">
                     {a.serie ? <span className="font-mono text-xs bg-ink-10 border border-brand-10 rounded px-1.5 py-0.5 text-brand">{a.serie}</span>
@@ -306,7 +350,8 @@ export function AssetsView({ assets, employees }: Props) {
                   <td className="px-4 py-3">
                     <div className="flex gap-1">
                       <button onClick={() => openView(a)} title="Ver detalle" className="p-1.5 rounded-sm bg-page border border-brand-10 text-ink-40 hover:text-ink-100 hover:bg-ink-10"><Eye className="w-4 h-4" strokeWidth={2} aria-hidden /></button>
-                      {canEdit && <button onClick={() => openAssign(a)} title="Asignar" className="p-1.5 rounded-sm bg-page border border-brand-10 text-ink-40 hover:text-brand hover:bg-brand-10"><Link2 className="w-4 h-4" strokeWidth={2} aria-hidden /></button>}
+                      {canEdit && <button onClick={() => openAssign(a)} title="Asignar" className="p-1.5 rounded-sm bg-page border border-brand-10 text-ink-40 hover:text-brand hover:bg-brand-10"><User className="w-4 h-4" strokeWidth={2} aria-hidden /></button>}
+                      {canEdit && !a.parent_id && <button onClick={() => { setVincularPara(a); setHijosElegidos([]) }} title="Vincular equipos" className="p-1.5 rounded-sm bg-page border border-brand-10 text-ink-40 hover:text-brand hover:bg-brand-10"><Link2 className="w-4 h-4" strokeWidth={2} aria-hidden /></button>}
                       {canEdit && <button onClick={() => openEdit(a)} title="Editar" className="p-1.5 rounded-sm bg-page border border-brand-10 text-ink-40 hover:text-ink-100 hover:bg-ink-10"><Pencil className="w-4 h-4" strokeWidth={2} aria-hidden /></button>}
                       {canDelete && <button onClick={() => handleDelete(a)} title="Eliminar" className="p-1.5 rounded-sm bg-page border border-brand-10 text-ink-40 hover:text-error-100 hover:bg-error-10"><Trash2 className="w-4 h-4" strokeWidth={2} aria-hidden /></button>}
                     </div>
@@ -495,6 +540,14 @@ export function AssetsView({ assets, employees }: Props) {
               <Field label="Fecha de Compra">
                 <input className={INP} type="date" value={form.purchase_date ?? ''} onChange={e => setField('purchase_date', e.target.value || null)} />
               </Field>
+              <Field label="Pertenece a (equipo principal)">
+                <select className={INP} value={form.parent_id ?? ''} onChange={e => setField('parent_id', e.target.value || null)}>
+                  <option value="">— Equipo independiente —</option>
+                  {candidatosAPadre(assets, selected?.id ?? '').map(c => (
+                    <option key={c.id} value={c.id}>{etiquetaEquipo(c)}</option>
+                  ))}
+                </select>
+              </Field>
               <Field label="Notas">
                 <textarea className={`${INP} min-h-[60px] resize-y`} value={form.notes} onChange={e => setField('notes', e.target.value)} />
               </Field>
@@ -539,6 +592,89 @@ export function AssetsView({ assets, employees }: Props) {
                 </p>
               )}
             </div>
+        </Modal>
+      )}
+
+      {/* ─── Modal Vincular equipos ─── */}
+      {vincularPara && (
+        <Modal
+          ancho="w-[560px]"
+          titulo={`Vincular equipos a ${etiquetaEquipo(vincularPara)}`}
+          onClose={() => setVincularPara(null)}
+          pie={
+            <>
+              <button onClick={() => setVincularPara(null)} className="border border-brand-10 text-ink-60 text-sm px-4 py-2 rounded-sm bg-ink-0">Cancelar</button>
+              <button
+                onClick={() => startTransition(async () => {
+                  const res = await vincularEquipos({ padre_id: vincularPara.id, hijos: hijosElegidos })
+                  if (res.error) { show(res.error, false); return }
+                  show(`${hijosElegidos.length} equipo(s) vinculado(s)`)
+                  setVincularPara(null); router.refresh()
+                })}
+                disabled={hijosElegidos.length === 0 || isPending}
+                className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm disabled:opacity-40"
+              >
+                Vincular{hijosElegidos.length > 0 ? ` (${hijosElegidos.length})` : ''}
+              </button>
+            </>
+          }
+        >
+          <div className="px-6 py-5 space-y-4">
+            {hijosDe(assets, vincularPara.id).length > 0 && (
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-ink-60 mb-2">Ya vinculados</p>
+                <div className="space-y-1.5">
+                  {hijosDe(assets, vincularPara.id).map(h => (
+                    <div key={h.id} className="flex items-center justify-between gap-2 bg-page border border-brand-10 rounded-sm px-3 py-2">
+                      <span className="text-sm text-brand-100 inline-flex items-center gap-2">
+                        <TypeIcon type={h.type} className="w-4 h-4 text-ink-60" />
+                        {etiquetaEquipo(h)}
+                      </span>
+                      <button
+                        onClick={() => startTransition(async () => {
+                          const res = await desvincularEquipo(h.id)
+                          if (res.error) { show(res.error, false); return }
+                          show('Equipo desvinculado')
+                          router.refresh()
+                        })}
+                        disabled={isPending}
+                        className="text-xs text-ink-60 hover:text-error-150 inline-flex items-center gap-1 disabled:opacity-40"
+                      >
+                        <Unlink className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={2} aria-hidden />
+                        Desvincular
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-ink-60 mb-2">Equipos disponibles para vincular</p>
+              {candidatosAHijo(assets, vincularPara.id).length === 0 ? (
+                <p className="text-sm text-ink-60">
+                  No hay equipos que se puedan vincular. Solo se permite un nivel, así que no
+                  aparecen los que ya cuelgan de otro ni los que ya tienen equipos vinculados.
+                </p>
+              ) : (
+                <div className="space-y-1.5 max-h-64 overflow-y-auto">
+                  {candidatosAHijo(assets, vincularPara.id).map(c => (
+                    <label key={c.id} className="flex items-center gap-2.5 bg-ink-0 border border-brand-10 rounded-sm px-3 py-2 cursor-pointer hover:border-brand-30">
+                      <input
+                        type="checkbox"
+                        checked={hijosElegidos.includes(c.id)}
+                        onChange={() => setHijosElegidos(prev =>
+                          prev.includes(c.id) ? prev.filter(x => x !== c.id) : [...prev, c.id])}
+                      />
+                      <TypeIcon type={c.type} className="w-4 h-4 text-ink-60" />
+                      <span className="text-sm text-brand-100">{etiquetaEquipo(c)}</span>
+                      {c.employee && <span className="ml-auto text-xs text-ink-60">{empName(c.employee)}</span>}
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         </Modal>
       )}
 

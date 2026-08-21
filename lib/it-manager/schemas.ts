@@ -78,6 +78,7 @@ const equipoCampos = {
   status: z.enum(['available', 'assigned', 'maintenance', 'retired'], { error: 'El estado no es válido' }),
   assigned_to_id: relacionOpcional,
   assigned_date:  fechaOpcional,
+  parent_id: relacionOpcional,
   anydesk: texto(80),
   it_tag:  texto(80),
   notes:   texto(2000),
@@ -91,6 +92,7 @@ export const equipoCrearSchema = z.object(equipoCampos).extend({
   status: equipoCampos.status.default('available'),
   assigned_to_id: equipoCampos.assigned_to_id.default(null),
   assigned_date:  equipoCampos.assigned_date.default(null),
+  parent_id:      equipoCampos.parent_id.default(null),
   anydesk: equipoCampos.anydesk.default(''),
   it_tag:  equipoCampos.it_tag.default(''),
   notes:   equipoCampos.notes.default(''),
@@ -170,6 +172,12 @@ export const ticketPublicoSchema = z.object({
   sede:        z.enum(SEDES_REALES, { error: 'Selecciona tu sede' }),
 })
 
+/** Vincular varios equipos a un principal de una sola vez. */
+export const vincularSchema = z.object({
+  padre_id: idSchema,
+  hijos: z.array(idSchema).min(1, 'Selecciona al menos un equipo').max(50, 'Demasiados equipos seleccionados'),
+})
+
 export const comentarioSchema = z.object({
   ticket_id: idSchema,
   message:   z.string().trim().min(1, 'El comentario no puede estar vacío').max(5000, 'El comentario es demasiado largo'),
@@ -193,3 +201,4 @@ export type TicketCrear    = z.infer<typeof ticketCrearSchema>
 export type TicketEditar   = z.infer<typeof ticketEditarSchema>
 export type TicketPublico  = z.infer<typeof ticketPublicoSchema>
 export type Comentario     = z.infer<typeof comentarioSchema>
+export type Vincular       = z.infer<typeof vincularSchema>
