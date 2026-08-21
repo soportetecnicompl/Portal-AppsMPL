@@ -227,6 +227,40 @@ Contra el padrón del seed daba: **13 ligados, 31 sin ligar, 0 sin empresa, 44 t
 departamentos con `Producción` y `Producción TGA` separados. Si en la nube los números difieren,
 ese es el inventario real que RRHH va a limpiar desde `/portales/rrhh`.
 
+## 1-bis. Las tres migraciones del Incremento 1
+
+Van **después** de las cuatro del Incremento 0, en este orden. También idempotentes, y también
+probadas contra un Postgres 16 con las 7 migraciones aplicadas desde cero sobre los 44 empleados
+del seed.
+
+5. `supabase/migrations/20260822000000_rrhh_expediente.sql` — expediente sensible, contratos con
+   historial salarial, movimientos, y la banda salarial de los puestos.
+6. `supabase/migrations/20260822000001_rrhh_documentos.sql` — documentos con vencimiento y el
+   bucket privado `rrhh-documentos`.
+7. `supabase/migrations/20260822000002_rrhh_expediente_detalle.sql` — dependientes, educación e
+   historial laboral.
+
+**Aviso:** de la 5 en adelante la base ya contiene salarios y cuentas bancarias. La capa de
+consulta que los protege (`lib/rrhh/compensacion.ts` y el resto del Incremento 1) **todavía no
+está escrita**: las tablas tienen RLS con cero políticas, así que solo entra la service role key
+del servidor y nadie puede leerlas desde el navegador, pero conviene no cargar salarios reales
+hasta que el cortafuegos de la aplicación esté implementado y verificado.
+
+### Después de la 5, correr esta verificación
+
+```sql
+-- Debe dar 0 filas: ninguna columna de compensación entró a employees.
+select column_name from information_schema.columns
+where table_name = 'employees'
+  and (column_name like '%salario%' or column_name like '%cuenta%' or column_name = 'banco');
+
+-- Las tres tablas nuevas: rls debe ser true y politicas 0.
+select c.relname, c.relrowsecurity as rls, count(p.polname) as politicas
+from pg_class c left join pg_policy p on p.polrelid = c.oid
+where c.relname in ('rrhh_expediente','rrhh_contratos','rrhh_movimientos')
+group by 1,2;
+```
+
 ## 2. Puesta en marcha (solo el super admin puede)
 
 `app/portales/admin/*` exige `is_super_admin` estricto, así que esto solo lo puede hacer
