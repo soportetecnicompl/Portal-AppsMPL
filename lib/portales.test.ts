@@ -27,6 +27,25 @@ describe('catálogo de portales', () => {
   })
 })
 
+describe('rrhh — el modulo de Recursos Humanos', () => {
+  it('apunta a su ruta real, no a "#"', () => {
+    expect(portales.find(p => p.id === 'rrhh')?.url).toBe('/portales/rrhh')
+  })
+
+  /**
+   * No es cosmetico: users-view.tsx particiona los portales por `url !== '#'`, y en el bloque
+   * activo renderiza un <select> con los roles del portal. Si rrhh sale de "Proximamente" sin
+   * que su seed de roles haya corrido, esa pantalla se queda sin roles que mostrar.
+   */
+  it('vive dentro del catalogo de modulos con permiso propio', () => {
+    expect(portales.map(p => p.id)).toContain('rrhh')
+  })
+
+  it('no pertenece al grupo Seguros', () => {
+    expect(portales.find(p => p.id === 'rrhh')?.grupo).toBeUndefined()
+  })
+})
+
 describe('portalesRaiz', () => {
   it('devuelve los módulos de la pantalla principal, sin los hijos de Seguros', () => {
     expect(portalesRaiz().map(p => p.id)).toEqual(['rrhh', 'nomina', 'inventario', 'it-manager'])

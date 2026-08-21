@@ -333,7 +333,12 @@ function PortalAccessRow({ portal, hasAccess, currentRole, roles, disabled, onTo
         {/* Role selector */}
         {hasAccess && !comingSoon && (
           <select
-            value={currentRole ?? roles[roles.length - 1].value}
+            // `roles.at(-1)?.value ?? ''` y no `roles[roles.length - 1].value`: el indexado
+            // directo revienta el componente si el portal tiene acceso otorgado y CERO filas en
+            // portal_roles. Era inalcanzable mientras rrhh estuviera en "Próximamente" (su
+            // toggle estaba deshabilitado); al apuntar su url deja de estarlo, y esta pantalla
+            // es justamente la que se necesitaría para arreglarlo.
+            value={currentRole ?? roles.at(-1)?.value ?? ''}
             onChange={e => onRoleChange(e.target.value)}
             disabled={disabled}
             className="text-xs border border-brand-30 rounded-sm px-2 py-1 outline-none focus:border-brand bg-ink-0 text-brand font-medium cursor-pointer flex-shrink-0"
