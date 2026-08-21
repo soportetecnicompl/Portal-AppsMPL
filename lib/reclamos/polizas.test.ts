@@ -86,3 +86,31 @@ describe('buscarPolizas — autenticación del webhook', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })
+
+describe('buscarPolizas — término de búsqueda', () => {
+  it('manda el término como `termino`, que el flujo entiende junto al viejo `identidad`', async () => {
+    vi.stubEnv('CONSULTAR_POLIZAS_URL', 'https://n8n.example/webhook/consultar-polizas')
+    vi.stubEnv('N8N_WEBHOOK_SECRET', 'secreto-de-prueba')
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => [] })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const r = await buscarPolizas('  lara watson  ')
+    expect(r).toEqual({ ok: true, polizas: [] })
+    const [, init] = fetchMock.mock.calls[0]
+    expect(JSON.parse(init.body)).toEqual({ termino: 'lara watson' })
+  })
+
+  it('rechaza términos de menos de 3 caracteres sin llamar al servicio', async () => {
+    vi.stubEnv('CONSULTAR_POLIZAS_URL', 'https://n8n.example/webhook/consultar-polizas')
+    vi.stubEnv('N8N_WEBHOOK_SECRET', 'secreto-de-prueba')
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const r = await buscarPolizas(' ab ')
+    expect(r).toEqual({
+      ok: false,
+      error: 'Escribe al menos 3 caracteres: una identidad, un número de póliza o un nombre',
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})

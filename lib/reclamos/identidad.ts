@@ -1,16 +1,20 @@
+import { identidadDelTermino } from './termino-busqueda'
+
 /**
  * Identidad del asegurado que se guarda en el reclamo y viaja al flujo de
  * Salesforce.
  *
- * El flujo `consultar-polizas` mapea `identidad` desde `Identidad_texto__c`,
- * que en Salesforce viene nulo, así que la póliza llega con la identidad
- * vacía. Hay que caer entonces a la identidad con la que se buscó: es la que
- * localizó la póliza, así que corresponde al mismo asegurado.
+ * El flujo `consultar-polizas` mapea `identidad` desde Identidad_texto__c
+ * (con respaldo en el Identidad__c del Account del titular), pero puede venir
+ * vacía. Se cae entonces al término con el que se buscó — solo cuando ese
+ * término ES una identidad: con la búsqueda ampliada puede ser un nombre o un
+ * número de póliza, y guardar eso como identidad haría que el nodo "Validar
+ * Identidad" del flujo de reclamos responda 403 para siempre.
  *
- * Un `??` no sirve aquí porque no cae con cadena vacía, y una identidad vacía
- * hace que el nodo "Validar Identidad" del flujo de reclamos responda 403
- * ("La identidad ingresada no coincide con la póliza seleccionada").
+ * Un `??` no sirve aquí porque no cae con cadena vacía.
  */
-export function identidadAsegurado(poliza: { identidad?: string }, identidadBuscada: string): string {
-  return poliza.identidad?.trim() || identidadBuscada.trim()
+export function identidadAsegurado(poliza: { identidad?: string }, terminoBuscado: string): string {
+  const propia = poliza.identidad?.trim()
+  if (propia) return propia
+  return identidadDelTermino(terminoBuscado) ?? ''
 }
