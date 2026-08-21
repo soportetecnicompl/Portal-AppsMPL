@@ -282,3 +282,76 @@ describe('las consultas de procesos', () => {
     }
   })
 })
+
+/**
+ * ESTRUCTURAL: la pantalla no ofrece lo que la acción va a rechazar.
+ *
+ * Es la misma disciplina que la bandeja de vacaciones, que consulta `puedeAccionar` para decidir si
+ * dibuja el botón: un botón que existe y falla enseña a desconfiar de la pantalla, y un botón
+ * apagado sin explicación se lee como que el sistema está roto.
+ */
+describe('el detalle del proceso', () => {
+  const vista = readFileSync('components/rrhh/proceso-detalle-view.tsx', 'utf8')
+
+  /** Solo las declarativas se marcan a mano. Las otras dos clases no tienen botón. */
+  it('el botón de marcar solo existe para las tareas declarativas', () => {
+    expect(vista).toContain("tarea.clase === 'declarativa'")
+    const i = vista.indexOf("tarea.clase === 'declarativa'")
+    const j = vista.indexOf('</li>', i)
+    const rama = vista.slice(i, j)
+    expect(rama).toContain('onMarcar')
+    expect(rama).toContain('onDesmarcar')
+  })
+
+  /**
+   * El botón de cerrar se apaga con el resultado de `puedeCerrar` que ya calculó el servidor —no
+   * con un booleano local que pudiera decir otra cosa— y el motivo viaja hasta la vista para poder
+   * mostrarlo.
+   *
+   * LO QUE ESTE TEST NO CUBRE: que el motivo esté efectivamente RENDERIZADO junto al botón. Lo
+   * comprobé rompiéndolo —cambiando la condición del bloque del mensaje por `false`— y el test
+   * seguía pasando, porque `!proceso.cierre.ok` sigue apareciendo en el `disabled`. Un grep puede
+   * confirmar que las piezas existen, no que estén cableadas a la condición correcta; eso se
+   * verifica mirando la pantalla, y está en el recorrido manual de PENDIENTES.
+   */
+  it('el cierre se decide con el resultado del servidor, no con un booleano local', () => {
+    expect(vista).toContain('disabled={isPending || !proceso.cierre.ok}')
+    expect(vista).toContain('proceso.cierre.error')
+  })
+
+  /** El panel de bloqueos lleva el monto: es lo que hace que alguien actúe. */
+  it('el panel de bloqueos muestra el monto y el detalle', () => {
+    expect(vista).toContain('proceso.montoBloqueado')
+    expect(vista).toContain('b.detalle')
+  })
+
+  /**
+   * Y dice cuál es la salida al equipo que no va a volver. Sin esa frase, el bloqueo parece un
+   * callejón sin salida y alguien va a pedir que se le quite.
+   */
+  it('el panel explica que la salida es retirar el activo del inventario', () => {
+    expect(vista).toContain('retira del inventario')
+  })
+
+  /** `comprobacion` es lo que distingue esto de una checklist: dice contra qué se midió. */
+  it('cada tarea muestra cómo se comprobó', () => {
+    expect(vista).toContain('tarea.comprobacion')
+  })
+})
+
+describe('la lista de procesos', () => {
+  const vista = readFileSync('components/rrhh/procesos-view.tsx', 'utf8')
+
+  /**
+   * El estado que se pinta es el DERIVADO, no la columna `estado` de la base. Si alguien reasignó
+   * una licencia después de cerrar una baja, la lista tiene que decirlo.
+   */
+  it('pinta el estado derivado y no la columna de la base', () => {
+    expect(vista).toContain('p.estadoReal')
+    expect(vista).not.toMatch(/ESTADO_META\[p\.estado\]/)
+  })
+
+  it('el monto retenido aparece en la lista, no solo en el detalle', () => {
+    expect(vista).toContain('p.montoBloqueado')
+  })
+})

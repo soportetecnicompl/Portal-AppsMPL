@@ -359,30 +359,50 @@ Una decisión así se erosiona sola: alguien necesita crear a alguien rápido, a
 
 ---
 
-### Task 7: La pantalla de procesos en RRHH
+### Task 7: La pantalla de procesos en RRHH ✅
 
 **Files:**
 - Create: `app/portales/rrhh/procesos/page.tsx`, `app/portales/rrhh/procesos/[id]/page.tsx`, `components/rrhh/procesos-view.tsx`, `components/rrhh/proceso-detalle-view.tsx`
 - Modify: `app/portales/rrhh/layout.tsx`, `lib/navegacion.ts`
 
-- [ ] **Step 1: La lista** con el semáforo por carril, la fecha objetivo y los días que faltan. Los bloqueados arriba.
+- [x] **Step 1: La lista** con el semáforo por carril, la fecha objetivo y los días que faltan. Los bloqueados arriba.
 
-- [ ] **Step 2: El detalle** — los dos carriles lado a lado. Cada tarea dice **cómo se cierra**: la derivada muestra contra qué se comprueba, la de ticket enlaza a su ticket con su estado y su SLA, la declarativa tiene el botón.
+- [x] **Step 2: El detalle** — los dos carriles lado a lado. Cada tarea dice **cómo se cierra**: la derivada muestra contra qué se comprueba, la de ticket enlaza a su ticket con su estado y su SLA, la declarativa tiene el botón.
 
-- [ ] **Step 3: El panel de bloqueos**, con la lista exacta de qué falta devolver y el valor de compra al lado, como pide §4.3. Es lo que RRHH va a mirar antes de liquidar, y en el Incremento 5 es lo que la liquidación va a leer.
+- [x] **Step 3: El panel de bloqueos**, con la lista exacta de qué falta devolver y el valor de compra al lado, como pide §4.3. Es lo que RRHH va a mirar antes de liquidar, y en el Incremento 5 es lo que la liquidación va a leer.
 
-- [ ] **Step 4: Iniciar un proceso** desde la ficha del colaborador, que es donde RRHH ya está trabajando cuando contrata o da de baja.
+- [x] **Step 4: Iniciar un proceso** desde la ficha del colaborador, que es donde RRHH ya está trabajando cuando contrata o da de baja.
 
 ---
 
-### Task 8: El semáforo en IT Manager
+### Task 8: El semáforo en IT Manager ✅
 
 **Files:**
 - Modify: `app/portales/it-manager/onboarding/page.tsx`, `app/portales/it-manager/offboarding/page.tsx`
 
-- [ ] **Step 1: Los procesos abiertos que vienen de RRHH**, arriba de cada wizard: quién, la fecha real de ingreso o salida, y qué falta del carril de IT. Es el "IT sabe la fecha de ingreso real" de §4.2.
+- [x] **Step 1: Los procesos abiertos que vienen de RRHH**, arriba de cada wizard: quién, la fecha real de ingreso o salida, y qué falta del carril de IT. Es el "IT sabe la fecha de ingreso real" de §4.2.
 
-- [ ] **Step 2: Del proceso al wizard.** Elegir un proceso abierto arranca el wizard con esa persona ya seleccionada. Nada más: el wizard sigue siendo el wizard.
+- [x] **Step 2: Del proceso al wizard.** Elegir un proceso abierto arranca el wizard con esa persona ya seleccionada. Nada más: el wizard sigue siendo el wizard.
+
+
+**Cómo quedaron (Tasks 7 y 8)**
+
+`/portales/rrhh/procesos` con la lista y `/procesos/[id]` con el detalle. Los dos son componentes de servidor salvo el detalle, que necesita las acciones.
+
+- **La lista pinta el estado DERIVADO**, no la columna `estado`: si alguien le reasignó una licencia a una persona después de cerrar su baja, la lista lo dice. Y el **monto retenido va en la lista**, no solo en el detalle — "1 bloqueo" se ignora, "L 36,500 sin devolver" hace que alguien entre. Arriba, la suma de todo lo retenido por bajas que nadie terminó de cerrar.
+- **El detalle son los dos carriles lado a lado**, y cada tarea dice **cómo se comprobó** — no solo si está hecha. Es lo que separa esto de una checklist: una derivada muestra contra qué se midió ("2 equipos siguen asignados"), una de ticket enlaza al suyo con su estado, y solo la declarativa tiene botón.
+- **La leyenda de las tres clases** está en la pantalla. No es decoración: la primera pregunta que va a aparecer es "¿por qué esta tarea no tiene botón?".
+- **El panel de bloqueos** lleva la lista exacta con serie y valor de compra, como pide §4.3 — y **la salida escrita**: si un equipo se extravió, se retira del inventario con su motivo. Sin esa frase el bloqueo parece un callejón sin salida y alguien va a pedir que se le quite.
+- **El botón de cerrar se apaga con el motivo al lado.** Un botón apagado sin explicación se lee como que el sistema está roto.
+- Se agregó `cancelarProceso` con motivo obligatorio, y `desmarcarTarea`: una casilla que no se puede desmarcar es una trampa.
+- **Iniciar un proceso desde la ficha**, que es donde RRHH ya está cuando contrata o da de baja. Va en la página y no dentro de `FichaView`: la ficha es una pantalla de consulta con pestañas y meterle un formulario la obligaría a conocer algo que no le toca. La baja pide la **fecha de salida real**, no la de hoy.
+- Iniciar exige `canCreate` **y alcance total**, igual que el alta: una jefatura tiene `canCreate` para las solicitudes de su equipo, no para mover la cola de IT.
+
+**La Task 8 ya estaba hecha.** Sus dos steps —los procesos abiertos arriba de cada wizard, y que elegir uno arranque el wizard con la persona seleccionada— se implementaron en la Task 6, porque era el mismo cambio: para que el wizard dejara de crear personas había que darle de dónde elegirlas. Se marca cerrada sin trabajo nuevo en vez de inventar una pantalla que ya existe.
+
+**Un test que corregí por overclaiming.** Escribí uno que decía proteger "que el motivo del cierre esté a la vista", y al romperlo a propósito —cambiando la condición del bloque del mensaje por `false`— **seguía pasando**: el string `!proceso.cierre.ok` sigue apareciendo en el `disabled`. Un grep confirma que las piezas existen, no que estén cableadas a la condición correcta.
+
+Lo reescribí para que afirme solo lo que verifica —que el `disabled` usa el resultado del servidor y no un booleano local, que sí se rompe— y dejé escrito en el propio test qué NO cubre y dónde se verifica: mirando la pantalla, en el recorrido de `PENDIENTES.md`.
 
 ---
 

@@ -601,3 +601,22 @@ décima migración.
 **Si algo del alta hace falta con urgencia y RRHH no está disponible**, el camino no es volver a
 crear desde IT: es darle acceso al portal de RRHH a quien lo necesite. Volver a abrir esa puerta es
 volver a tener altas sin fecha de ingreso, que es de donde salía el problema.
+
+## 8-quater. Las pantallas nuevas de procesos
+
+- [ ] `/portales/rrhh/procesos` — la lista abre. Con la migración recién corrida está vacía y el
+      mensaje explica desde dónde se inicia un proceso.
+- [ ] Iniciar un onboarding desde la ficha de alguien: el panel "Altas y bajas" está arriba de la
+      ficha. Lleva al detalle del proceso.
+- [ ] En el detalle, **abrir los tickets del carril de IT** y confirmar que aparecen en
+      `/portales/it-manager/tickets` con su número, su `type` (`acceso` o `equipo`) y su SLA.
+- [ ] Marcar una tarea del carril de RRHH ("Contrato firmado") y confirmar que queda con tu correo
+      y la fecha. Desmarcarla y confirmar que vuelve.
+- [ ] Intentar marcar "Equipos devueltos": **no tiene botón**, y la línea de abajo dice contra qué
+      se comprueba. Es lo esperado, no un error.
+- [ ] Resolver en IT uno de los tickets creados y volver al detalle: la tarea aparece **hecha** sin
+      que nadie la marque. Reabrir el ticket y confirmar que la tarea **vuelve a estar pendiente**.
+- [ ] Con una baja bloqueada, comprobar que el botón de cerrar está apagado **y que el motivo está
+      escrito al lado**. Es lo único de estas pantallas que ninguna prueba automática cubre: el test
+      verifica que el dato llega, no que esté renderizado.
+- [ ] Cancelar un proceso de prueba con un motivo y confirmar que el motivo queda visible.
