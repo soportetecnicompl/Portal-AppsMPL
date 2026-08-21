@@ -8,17 +8,14 @@ import { createLicense, updateLicense, deleteLicense, assignLicense, revokeLicen
 import { AsyncActivityFeed } from './activity-feed'
 import { useViewMode, ViewToggle } from './view-toggle'
 import { usePerms } from './permission-context'
+import { moneda } from '@/lib/formato'
+import { generarCsv } from '@/lib/csv'
+import { diasHastaRenovacion, estadoRenovacion } from '@/lib/it-manager/fechas'
+import { Modal, Toasts, useConfirm, useToast, BotonExportar } from './ui'
 
 interface Props { licenses: License[]; employees: Employee[] }
 
 const COMPANIES = ['MPL Asesores', 'Aisa Asistencias', 'Marcelo Pedemonte']
-
-function daysUntilRenewal(renewal_date: string): number | null {
-  if (!renewal_date) return null
-  const d = new Date(renewal_date + '-01')
-  const now = new Date(); now.setHours(0, 0, 0, 0)
-  return Math.floor((d.getTime() - now.getTime()) / 86_400_000)
-}
 
 function savingsPerYear(l: License): number {
   const unused = l.total_units - (l.assigned_count ?? 0)
@@ -27,10 +24,10 @@ function savingsPerYear(l: License): number {
 }
 
 function RenewalAlert({ days, name }: { days: number; name: string }) {
-  const isOverdue = days < 0
-  const isUrgent  = days >= 0 && days <= 7
-  const isWarning = days > 7 && days <= 30
-  if (!isOverdue && !isUrgent && !isWarning) return null
+  const estado = estadoRenovacion(days)
+  if (estado === 'lejana') return null
+  const isOverdue = estado === 'vencida'
+  const isUrgent  = estado === 'urgente'
   const cls = isOverdue ? 'bg-error-10 border-error-100/20 text-error-150' :
               isUrgent  ? 'bg-warning-10 border-warning-150/20 text-warning-150' :
                           'bg-warning-10 border-warning-150/20 text-warning-150'
@@ -229,7 +226,8 @@ export function LicensesView({ licenses, employees }: Props) {
   const { canCreate, canEdit, canDelete } = usePerms()
   const [isPending, startTransition] = useTransition()
   const [q, setQ] = useState('')
-  const [toast, setToast] = useState<{ msg: string; type: 'ok' | 'err' } | null>(null)
+  const { toasts, show } = useToast()
+  const { pedir, dialogo } = useConfirm()
   const [viewMode, setViewMode] = useViewMode('licenses')
 
   const [licModal, setLicModal] = useState<{ open: boolean; editing: License | null }>({ open: false, editing: null })
@@ -240,11 +238,6 @@ export function LicensesView({ licenses, employees }: Props) {
 
   const [selectedLic, setSelectedLic] = useState<License | null>(null)
 
-  function showToast(msg: string, type: 'ok' | 'err' = 'ok') {
-    setToast({ msg, type })
-    setTimeout(() => setToast(null), 3000)
-  }
-
   function openNew() { setForm(emptyForm); setLicModal({ open: true, editing: null }) }
   function openEdit(l: License) { setForm(licenseToForm(l)); setLicModal({ open: true, editing: l }) }
   function closeModal() { setLicModal({ open: false, editing: null }) }
@@ -254,7 +247,7 @@ export function LicensesView({ licenses, employees }: Props) {
   }
 
   function handleSave() {
-    if (!form.name.trim()) { showToast('Nombre requerido', 'err'); return }
+    if (!form.name.trim()) { show('Nombre requerido', false); return }
     const data = {
       name: form.name.trim(), provider: form.provider.trim(), plan: form.plan.trim(),
       company: form.company, billing_cycle: form.billing_cycle,
@@ -264,20 +257,27 @@ export function LicensesView({ licenses, employees }: Props) {
     }
     startTransition(async () => {
       const res = licModal.editing ? await updateLicense(licModal.editing.id, data) : await createLicense(data)
-      if ('error' in res && res.error) { showToast(res.error, 'err'); return }
-      showToast(licModal.editing ? 'Licencia actualizada' : 'Licencia creada')
+      if ('error' in res && res.error) { show(res.error, false); return }
+      show(licModal.editing ? 'Licencia actualizada' : 'Licencia creada')
       closeModal(); router.refresh()
     })
   }
 
   function handleDelete(l: License) {
-    if (!confirm(`¿Eliminar "${l.name}"?`)) return
-    startTransition(async () => {
-      const res = await deleteLicense(l.id)
-      if ('error' in res && res.error) { showToast(res.error, 'err'); return }
-      showToast('Licencia eliminada')
-      if (selectedLic?.id === l.id) setSelectedLic(null)
-      router.refresh()
+    pedir({
+      titulo: 'Eliminar licencia',
+      mensaje: `"${l.name}" se eliminará del catálogo.`,
+      consecuencias: [
+        `Se revocan sus ${l.assigned_count ?? 0} asignación(es) actuales`,
+        'Los tickets vinculados quedan sin licencia asociada',
+      ],
+      onConfirm: () => startTransition(async () => {
+        const res = await deleteLicense(l.id)
+        if (res.error) { show(res.error, false); return }
+        show('Licencia eliminada')
+        if (selectedLic?.id === l.id) setSelectedLic(null)
+        router.refresh()
+      }),
     })
   }
 
@@ -285,8 +285,8 @@ export function LicensesView({ licenses, employees }: Props) {
     setAssignPending(empId)
     const res = currently ? await revokeLicense(licenseId, empId) : await assignLicense(licenseId, empId)
     setAssignPending(null)
-    if ('error' in res && res.error) { showToast(res.error, 'err'); return }
-    showToast(currently ? 'Licencia revocada' : 'Licencia asignada')
+    if ('error' in res && res.error) { show(res.error, false); return }
+    show(currently ? 'Licencia revocada' : 'Licencia asignada')
     router.refresh()
   }
 
@@ -303,7 +303,7 @@ export function LicensesView({ licenses, employees }: Props) {
 
   // Alertas de renovación
   const renewalAlerts = licenses
-    .map(l => ({ l, days: daysUntilRenewal(l.renewal_date) }))
+    .map(l => ({ l, days: diasHastaRenovacion(l.renewal_date) }))
     .filter(({ days }) => days !== null && days <= 30)
     .sort((a, b) => (a.days ?? 999) - (b.days ?? 999))
 
@@ -312,7 +312,8 @@ export function LicensesView({ licenses, employees }: Props) {
 
   return (
     <div>
-      {toast && <Toast msg={toast.msg} type={toast.type} />}
+      {dialogo}
+      <Toasts toasts={toasts} />
 
       {/* Banner renovaciones próximas */}
       {renewalAlerts.length > 0 && (
@@ -354,6 +355,24 @@ export function LicensesView({ licenses, employees }: Props) {
           Total anual: <strong className="text-brand">${Math.round(totalAnual).toLocaleString()}</strong>
         </span>
         <div className="ml-auto flex gap-2">
+          <BotonExportar
+            nombreArchivo="licencias"
+            deshabilitado={filtered.length === 0}
+            onGenerar={() => generarCsv(filtered, [
+              { encabezado: 'Licencia',          valor: l => l.name },
+              { encabezado: 'Proveedor',         valor: l => l.provider },
+              { encabezado: 'Plan',              valor: l => l.plan },
+              { encabezado: 'Empresa',           valor: l => l.company },
+              { encabezado: 'Ciclo',             valor: l => (l.billing_cycle === 'monthly' ? 'Mensual' : 'Anual') },
+              { encabezado: 'Costo unitario',    valor: l => l.cost_per_unit },
+              { encabezado: 'Unidades',          valor: l => l.total_units },
+              { encabezado: 'Asignadas',         valor: l => l.assigned_count ?? 0 },
+              { encabezado: 'Costo anual total', valor: l => licAnnualCost(l) * l.total_units },
+              { encabezado: 'Renovación',        valor: l => l.renewal_date },
+              { encabezado: 'Días para renovar', valor: l => diasHastaRenovacion(l.renewal_date) ?? '' },
+              { encabezado: 'Forma de pago',     valor: l => l.payment_method },
+            ])}
+          />
           <ViewToggle mode={viewMode} onChange={setViewMode} />
           {canCreate && (
             <button onClick={openNew} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors">
@@ -395,7 +414,7 @@ export function LicensesView({ licenses, employees }: Props) {
                     <ProgressBar value={l.assigned_count ?? 0} max={l.total_units} />
                     <SavingsBadge savings={savingsPerYear(l)} />
                   </td>
-                  <td className="px-4 py-3 font-mono font-semibold text-brand text-xs">${(licAnnualCost(l) * l.total_units).toFixed(0)}</td>
+                  <td className="px-4 py-3 font-mono font-semibold text-brand text-xs">{moneda(licAnnualCost(l) * l.total_units)}</td>
                   <td className="px-4 py-3"><RenewalBadge date={l.renewal_date} /></td>
                   <td className="px-4 py-3 text-xs text-ink-60">{l.payment_method || '—'}</td>
                   <td className="px-4 py-3">
@@ -445,7 +464,7 @@ export function LicensesView({ licenses, employees }: Props) {
                   </div>
                 </div>
                 <div className="flex justify-between text-xs">
-                  <span className="text-ink-60">Renueva: <span className={`font-medium ${(() => { const d = daysUntilRenewal(l.renewal_date); return d !== null && d <= 7 ? 'text-error-150' : d !== null && d <= 30 ? 'text-warning-150' : 'text-brand-100' })()}`}>{l.renewal_date || '—'}</span></span>
+                  <span className="text-ink-60">Renueva: <span className={`font-medium ${(() => { const d = diasHastaRenovacion(l.renewal_date); return d !== null && d <= 7 ? 'text-error-150' : d !== null && d <= 30 ? 'text-warning-150' : 'text-brand-100' })()}`}>{l.renewal_date || '—'}</span></span>
                   <span className="font-semibold text-brand">${Math.round(annual).toLocaleString()}/año</span>
                 </div>
                 {savingsPerYear(l) > 0 && (
@@ -505,7 +524,7 @@ export function LicensesView({ licenses, employees }: Props) {
                   <div className="w-10 h-10 rounded-md bg-brand-10 flex items-center justify-center flex-shrink-0"><KeyRound className="w-5 h-5 text-brand" strokeWidth={2} aria-hidden /></div>
                   <div className="flex-1 min-w-0">
                     <p className="font-bold text-brand-100 leading-tight truncate">{selectedLic.name}</p>
-                    <p className="text-xs text-ink-60">{selectedLic.provider}{selectedLic.plan ? ` · ${selectedLic.plan}` : ''} · ${licAnnualCost(selectedLic).toFixed(0)}/año</p>
+                    <p className="text-xs text-ink-60">{selectedLic.provider}{selectedLic.plan ? ` · ${selectedLic.plan}` : ''} · {moneda(licAnnualCost(selectedLic))}/año</p>
                     {savingsPerYear(selectedLic) > 0 && <div className="mt-1"><SavingsBadge savings={savingsPerYear(selectedLic)} /></div>}
                   </div>
                   <div className="flex gap-1 flex-shrink-0">
@@ -527,13 +546,20 @@ export function LicensesView({ licenses, employees }: Props) {
 
       {/* ─── Modal Formulario Licencia ─── */}
       {licModal.open && (
-        <div className="fixed inset-0 bg-black/30 backdrop-blur-sm flex items-center justify-center z-50">
-          <div className="bg-ink-0 rounded-md shadow-12 w-[560px] max-w-[95vw] max-h-[90vh] flex flex-col">
-            <div className="px-6 py-4 border-b border-brand-10 flex items-center justify-between">
-              <h3 className="text-base font-bold text-brand-100">{licModal.editing ? 'Editar Licencia' : 'Nueva Licencia'}</h3>
-              <button onClick={closeModal} className="text-ink-40 hover:text-ink-60 text-xl leading-none"><X className="w-5 h-5" strokeWidth={2} aria-hidden /></button>
-            </div>
-            <div className="px-6 py-4 overflow-y-auto flex-1">
+        <Modal
+          ancho="w-[560px]"
+          onClose={closeModal}
+          titulo={licModal.editing ? 'Editar Licencia' : 'Nueva Licencia'}
+          pie={
+            <>
+              <button onClick={closeModal} className="border border-brand-10 text-ink-60 text-sm px-4 py-2 rounded-sm bg-ink-0 hover:bg-page">Cancelar</button>
+              <button onClick={handleSave} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm disabled:opacity-50">
+                {isPending ? 'Guardando...' : 'Guardar'}
+              </button>
+            </>
+          }
+        >
+            <div className="px-6 py-4">
               <div className="grid grid-cols-2 gap-4">
                 <div className="flex flex-col gap-1.5">
                   <label className="text-xs font-semibold uppercase tracking-wide text-ink-60">Nombre del Servicio</label>
@@ -582,40 +608,33 @@ export function LicensesView({ licenses, employees }: Props) {
                 </div>
               </div>
             </div>
-            <div className="px-6 py-4 border-t border-brand-10 flex justify-end gap-2 bg-page rounded-b-md">
-              <button onClick={closeModal} className="border border-brand-10 text-ink-60 text-sm px-4 py-2 rounded-sm bg-ink-0 hover:bg-page">Cancelar</button>
-              <button onClick={handleSave} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm disabled:opacity-50">
-                {isPending ? 'Guardando...' : 'Guardar'}
-              </button>
-            </div>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {/* ─── Modal Asignaciones (modo listado / cuadrícula) ─── */}
       {assignModal.open && assignModal.license && (
-        <div className="fixed inset-0 bg-black/30 backdrop-blur-sm flex items-center justify-center z-50">
-          <div className="bg-ink-0 rounded-md shadow-12 w-[540px] max-w-[95vw] max-h-[90vh] flex flex-col">
-            <div className="px-6 py-4 border-b border-brand-10 flex items-center justify-between flex-shrink-0">
-              <div>
-                <h3 className="text-base font-bold text-brand-100">{assignModal.license.name}</h3>
-                <p className="text-xs text-ink-60 mt-0.5">{assignModal.license.provider}{assignModal.license.plan ? ` · ${assignModal.license.plan}` : ''}</p>
-              </div>
-              <button onClick={() => { setAssignModal({ open: false, license: null }); router.refresh() }} className="text-ink-40 hover:text-ink-60 text-xl leading-none"><X className="w-5 h-5" strokeWidth={2} aria-hidden /></button>
-            </div>
-            <AssignmentsPanel
-              license={assignModal.license}
-              employees={employees}
-              onToggle={handleToggleAssign}
-              pending={assignPending}
-            />
-            <div className="px-6 py-4 border-t border-brand-10 bg-page rounded-b-md flex justify-end flex-shrink-0">
-              <button onClick={() => { setAssignModal({ open: false, license: null }); router.refresh() }} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-5 py-2 rounded-sm">
-                Listo
-              </button>
-            </div>
-          </div>
-        </div>
+        <Modal
+          ancho="w-[540px]"
+          onClose={() => { setAssignModal({ open: false, license: null }); router.refresh() }}
+          titulo={
+            <>
+              <span className="block truncate">{assignModal.license.name}</span>
+              <span className="block text-xs text-ink-60 mt-0.5 font-normal">{assignModal.license.provider}{assignModal.license.plan ? ` · ${assignModal.license.plan}` : ''}</span>
+            </>
+          }
+          pie={
+            <button onClick={() => { setAssignModal({ open: false, license: null }); router.refresh() }} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-5 py-2 rounded-sm">
+              Listo
+            </button>
+          }
+        >
+          <AssignmentsPanel
+            license={assignModal.license}
+            employees={employees}
+            onToggle={handleToggleAssign}
+            pending={assignPending}
+          />
+        </Modal>
       )}
     </div>
   )

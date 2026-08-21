@@ -8,7 +8,10 @@ import type { Employee, Asset, License, Sede } from '@/lib/it-manager/types'
 import { AsyncActivityFeed } from './activity-feed'
 import { useViewMode, ViewToggle } from './view-toggle'
 import { usePerms } from './permission-context'
-import { User, Laptop, Monitor, Smartphone, Cable, Package, KeyRound, ClipboardList, Eye, Pencil, Trash2, X, CircleCheck, CircleX } from 'lucide-react'
+import { User, Laptop, Monitor, Smartphone, Cable, Package, KeyRound, ClipboardList, Eye, Pencil, Trash2 } from 'lucide-react'
+import { moneda } from '@/lib/formato'
+import { generarCsv } from '@/lib/csv'
+import { INP, Field, InfoRow, Modal, Toasts, useConfirm, useToast, BotonExportar } from './ui'
 
 const SEDE_BADGE: Record<string, string> = {
   TGU: 'bg-info-10 text-info-150',
@@ -29,37 +32,6 @@ const ASSET_TYPE_ICON: Record<string, typeof Laptop> = {
 function AssetTypeIcon({ type, className }: { type: string; className?: string }) {
   const Icon = ASSET_TYPE_ICON[type] ?? Package
   return <Icon className={className} strokeWidth={2} aria-hidden />
-}
-
-const INP = 'border border-brand-10 rounded-sm px-3 py-2 text-sm text-brand-100 outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full bg-ink-0'
-
-interface ToastItem { id: number; msg: string; ok: boolean }
-function useToast() {
-  const [toasts, setToasts] = useState<ToastItem[]>([])
-  const show = (msg: string, ok = true) => {
-    const id = Date.now()
-    setToasts(t => [...t, { id, msg, ok }])
-    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 3000)
-  }
-  return { toasts, show }
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label className="text-xs font-semibold uppercase tracking-wide text-ink-60">{label}</label>
-      {children}
-    </div>
-  )
-}
-
-function InfoRow({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="bg-page rounded-sm p-3 border border-brand-10">
-      <p className="text-[10px] font-bold uppercase tracking-widest text-ink-60 mb-1">{label}</p>
-      <div className="text-sm text-brand-100">{children}</div>
-    </div>
-  )
 }
 
 const BLANK_EMP = {
@@ -226,7 +198,7 @@ function EmployeeDetailPanel(p: PanelProps) {
                         {l.name}{l.plan && <span className="font-normal text-ink-60"> · {l.plan}</span>}
                       </p>
                       <p className="text-xs text-ink-60 mt-0.5">
-                        {l.provider} · <span className="font-medium text-brand">${licAnnualCost(l).toFixed(0)}/año</span>
+                        {l.provider} · <span className="font-medium text-brand">{moneda(licAnnualCost(l))}/año</span>
                       </p>
                     </div>
                     {canEdit && (
@@ -281,6 +253,7 @@ export function EmployeesView({ employees, assets, licenses, allAssignments }: P
   const { canCreate, canEdit, canDelete } = usePerms()
   const [isPending, startTransition] = useTransition()
   const { toasts, show } = useToast()
+  const { pedir, dialogo } = useConfirm()
   const [viewMode, setViewMode] = useViewMode('employees')
 
   const [q, setQ] = useState('')
@@ -346,14 +319,23 @@ export function EmployeesView({ employees, assets, licenses, allAssignments }: P
     })
   }
 
-  async function handleDelete(e: Employee) {
-    if (!window.confirm(`¿Eliminar a ${empName(e)}?`)) return
-    startTransition(async () => {
-      const res = await deleteEmployee(e.id)
-      if (res.error) { show(res.error, false); return }
-      show('Usuario eliminado')
-      if (selected?.id === e.id) setSelected(null)
-      router.refresh()
+  function handleDelete(e: Employee) {
+    pedir({
+      titulo: 'Eliminar usuario',
+      mensaje: `${empName(e)} (${e.email}) se eliminará del portal.`,
+      consecuencias: [
+        'Sus equipos quedan liberados al inventario',
+        'Se revocan todas sus licencias asignadas',
+        'Sus tickets quedan sin usuario asociado',
+        'Su historial de movimientos deja de estar vinculado a él',
+      ],
+      onConfirm: () => startTransition(async () => {
+        const res = await deleteEmployee(e.id)
+        if (res.error) { show(res.error, false); return }
+        show('Usuario eliminado')
+        if (selected?.id === e.id) { setSelected(null); closeModal() }
+        router.refresh()
+      }),
     })
   }
 
@@ -428,6 +410,23 @@ export function EmployeesView({ employees, assets, licenses, allAssignments }: P
         </select>
         <span className="text-sm text-ink-60 font-medium">{filtered.length} usuarios</span>
         <div className="ml-auto flex gap-2">
+          <BotonExportar
+            nombreArchivo="usuarios-it"
+            deshabilitado={filtered.length === 0}
+            onGenerar={() => generarCsv(filtered, [
+              { encabezado: 'Nombre',       valor: e => e.first_name },
+              { encabezado: 'Apellido',     valor: e => e.last_name },
+              { encabezado: 'Correo',       valor: e => e.email },
+              { encabezado: 'Sede',         valor: e => e.sede },
+              { encabezado: 'Departamento', valor: e => e.dept },
+              { encabezado: 'Estado',       valor: e => (e.status === 'active' ? 'Activo' : 'Inactivo') },
+              { encabezado: 'Ingreso',      valor: e => e.start_date ?? '' },
+              { encabezado: 'Salida',       valor: e => e.end_date ?? '' },
+              { encabezado: 'Usuario',      valor: e => e.id_usuario },
+              { encabezado: 'Equipos',      valor: e => assets.filter(a => a.assigned_to_id === e.id).length },
+              { encabezado: 'Licencias',    valor: e => allAssignments.filter(a => a.employee_id === e.id).length },
+            ])}
+          />
           <ViewToggle mode={viewMode} onChange={setViewMode} />
           {canCreate && (
             <button onClick={openCreate} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors">
@@ -608,13 +607,20 @@ export function EmployeesView({ employees, assets, licenses, allAssignments }: P
 
       {/* ─── Modal Crear / Editar ─── */}
       {(modalMode === 'create' || modalMode === 'edit') && (
-        <div className="fixed inset-0 bg-black/30 backdrop-blur-sm flex items-center justify-center z-50">
-          <div className="bg-ink-0 rounded-md shadow-12 w-[520px] max-w-[95vw] max-h-[90vh] flex flex-col">
-            <div className="px-6 py-4 border-b border-brand-10 flex items-center justify-between">
-              <h3 className="font-bold text-brand-100">{modalMode === 'create' ? 'Nuevo Usuario' : 'Editar Usuario'}</h3>
-              <button onClick={closeModal} className="text-ink-40 hover:text-ink-100 leading-none"><X className="w-5 h-5" strokeWidth={2} aria-hidden /></button>
-            </div>
-            <div className="px-6 py-4 overflow-y-auto flex-1 space-y-4">
+        <Modal
+          ancho="w-[520px]"
+          onClose={closeModal}
+          titulo={modalMode === 'create' ? 'Nuevo Usuario' : 'Editar Usuario'}
+          pie={
+            <>
+              <button onClick={closeModal} className="border border-brand-10 text-ink-60 hover:text-ink-100 hover:border-brand-30 text-sm px-4 py-2 rounded-sm bg-ink-0">Cancelar</button>
+              <button onClick={handleSave} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors disabled:opacity-50">
+                {isPending ? 'Guardando...' : 'Guardar'}
+              </button>
+            </>
+          }
+        >
+            <div className="px-6 py-4 space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <Field label="Nombre">
                   <input className={INP} value={form.first_name} onChange={e => setField('first_name', e.target.value)} />
@@ -654,53 +660,42 @@ export function EmployeesView({ employees, assets, licenses, allAssignments }: P
                 <textarea className={`${INP} min-h-[60px] resize-y`} value={form.notes} onChange={e => setField('notes', e.target.value)} />
               </Field>
             </div>
-            <div className="px-6 py-4 border-t border-brand-10 flex justify-end gap-2 bg-page rounded-b-md">
-              <button onClick={closeModal} className="border border-brand-10 text-ink-60 hover:text-ink-100 hover:border-brand-30 text-sm px-4 py-2 rounded-sm bg-ink-0">Cancelar</button>
-              <button onClick={handleSave} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors disabled:opacity-50">
-                {isPending ? 'Guardando...' : 'Guardar'}
-              </button>
-            </div>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {/* ─── Modal Ver Perfil (modo listado / cuadrícula) ─── */}
       {modalMode === 'view' && selected && (
-        <div className="fixed inset-0 bg-black/30 backdrop-blur-sm flex items-center justify-center z-50">
-          <div className="bg-ink-0 rounded-md shadow-12 w-[660px] max-w-[95vw] max-h-[90vh] flex flex-col">
-            <div className="px-6 py-4 border-b border-brand-10 flex items-center justify-between flex-shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-md bg-gradient-brand-v flex items-center justify-center text-ink-0 font-bold text-base flex-shrink-0">
-                  {selected.first_name[0]}{selected.last_name[0]}
-                </div>
-                <div>
-                  <p className="font-bold text-brand-100 leading-tight">{empName(selected)}</p>
-                  <p className="text-xs text-ink-60">{selected.email}</p>
-                </div>
-              </div>
-              <button onClick={closeModal} className="text-ink-40 hover:text-ink-100 leading-none"><X className="w-5 h-5" strokeWidth={2} aria-hidden /></button>
-            </div>
-            <EmployeeDetailPanel {...panelProps} />
-            <div className="px-6 py-4 border-t border-brand-10 flex justify-end gap-2 bg-page rounded-b-md flex-shrink-0">
+        <Modal
+          ancho="w-[660px]"
+          onClose={closeModal}
+          titulo={
+            <span className="flex items-center gap-3">
+              <span className="w-10 h-10 rounded-md bg-gradient-brand-v flex items-center justify-center text-ink-0 font-bold text-base flex-shrink-0">
+                {selected.first_name[0]}{selected.last_name[0]}
+              </span>
+              <span className="min-w-0">
+                <span className="block leading-tight truncate">{empName(selected)}</span>
+                <span className="block text-xs text-ink-60 font-normal truncate">{selected.email}</span>
+              </span>
+            </span>
+          }
+          pie={
+            <>
               <button onClick={closeModal} className="border border-brand-10 text-ink-60 hover:text-ink-100 text-sm px-4 py-2 rounded-sm bg-ink-0">Cerrar</button>
               {canEdit && (
-                <button onClick={() => { closeModal(); setTimeout(() => openEdit(selected), 50) }} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm inline-flex items-center gap-1">
+                <button onClick={() => { const e = selected; closeModal(); openEdit(e) }} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm inline-flex items-center gap-1">
                   <Pencil className="w-4 h-4" strokeWidth={2} aria-hidden /> Editar datos
                 </button>
               )}
-            </div>
-          </div>
-        </div>
+            </>
+          }
+        >
+          <EmployeeDetailPanel {...panelProps} />
+        </Modal>
       )}
 
-      {/* Toasts */}
-      <div className="fixed bottom-5 right-5 z-[100] flex flex-col gap-2 pointer-events-none">
-        {toasts.map(t => (
-          <div key={t.id} className={`pointer-events-auto flex items-center gap-2 px-4 py-2.5 rounded-md shadow-8 border text-sm font-medium ${t.ok ? 'bg-ink-0 border-success-150 text-success-150' : 'bg-ink-0 border-error-100 text-error-100'}`}>
-            {t.ok ? <CircleCheck className="w-4 h-4" strokeWidth={2} aria-hidden /> : <CircleX className="w-4 h-4" strokeWidth={2} aria-hidden />}{t.msg}
-          </div>
-        ))}
-      </div>
+      {dialogo}
+      <Toasts toasts={toasts} />
     </div>
   )
 }
