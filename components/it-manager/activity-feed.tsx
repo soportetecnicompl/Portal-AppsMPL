@@ -2,7 +2,7 @@
 import { type LucideIcon, UserPlus, UserMinus, Laptop, RotateCcw, KeyRound, Trash2, ClipboardList } from 'lucide-react'
 import type { ActivityLog, ActivityType } from '@/lib/it-manager/types'
 
-export const META: Record<ActivityType, { icon: LucideIcon; bg: string; color: string; label: string }> = {
+export const META: Partial<Record<ActivityType, { icon: LucideIcon; bg: string; color: string; label: string }>> = {
   onboarding:     { icon: UserPlus,      bg: 'bg-success-10', color: 'text-success-150', label: 'Onboarding'    },
   offboarding:    { icon: UserMinus,     bg: 'bg-error-10',   color: 'text-error-150',   label: 'Offboarding'   },
   asset_assign:   { icon: Laptop,        bg: 'bg-info-10',    color: 'text-info-150',    label: 'Asignación'    },
