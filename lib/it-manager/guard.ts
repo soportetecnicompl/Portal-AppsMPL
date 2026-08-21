@@ -1,6 +1,7 @@
 import 'server-only'
 import { auth } from '@/auth'
 import { getPortalUserByEmail, getPortalRoleByKey } from '@/lib/portal-admin/queries'
+import type { PortalRoleDB } from '@/lib/portal-admin/types'
 import { buildPerms, type Perms, type ITManagerRole } from './permissions'
 
 const PORTAL_ID = 'it-manager'
@@ -13,7 +14,13 @@ const PORTAL_ID = 'it-manager'
  * Debe invocarse al inicio de CADA Server Action que muta datos de it-manager.
  * Los permisos del cliente (PermissionProvider) son solo cosméticos.
  */
-export async function requireITManagerPerms(): Promise<{ email: string; perms: Perms; esAdmin: boolean }> {
+export async function requireITManagerPerms(): Promise<{
+  email: string
+  perms: Perms
+  esAdmin: boolean
+  /** Rol tal como está en la BD, para que el layout pinte la etiqueta sin repetir la consulta. */
+  rolDB: PortalRoleDB | null
+}> {
   const session = await auth()
   const email = session?.user?.email
   if (!email) throw new Error('No autenticado')
@@ -36,7 +43,7 @@ export async function requireITManagerPerms(): Promise<{ email: string; perms: P
     : buildPerms(roleKey)
 
   const esAdmin = isSuperAdmin || roleKey === 'admin'
-  return { email, perms, esAdmin }
+  return { email, perms, esAdmin, rolDB: dbRole }
 }
 
 /**
