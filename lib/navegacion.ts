@@ -19,6 +19,7 @@ const NOMBRES: Record<string, string> = {
   soporte: 'Soporte',
   colaboradores: 'Colaboradores',
   organigrama: 'Organigrama',
+  vacaciones: 'Vacaciones',
 }
 
 /** Nombre legible de un segmento, o null si no debe mostrarse. */
