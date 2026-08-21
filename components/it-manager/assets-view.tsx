@@ -8,9 +8,10 @@ import type { Asset, Employee, AssetType, AssetStatus } from '@/lib/it-manager/t
 import { AsyncActivityFeed } from './activity-feed'
 import { useViewMode, ViewToggle } from './view-toggle'
 import { usePerms } from './permission-context'
-import { Laptop, Monitor, Smartphone, Cable, Package, User, Search, ClipboardList, Eye, Link2, Pencil, Trash2, X, AlertTriangle, CircleCheck, CircleX } from 'lucide-react'
-
-const INP = 'border border-brand-10 rounded-sm px-3 py-2 text-sm text-brand-100 outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full bg-ink-0'
+import { Laptop, Monitor, Smartphone, Cable, Package, User, Search, ClipboardList, Eye, Link2, Pencil, Trash2, AlertTriangle } from 'lucide-react'
+import { moneda } from '@/lib/formato'
+import { generarCsv } from '@/lib/csv'
+import { INP, Field, InfoRow, Modal, Toasts, useConfirm, useToast, BotonExportar } from './ui'
 
 const TYPE_ICON: Record<string, string> = {
   laptop: '💻', desktop: '🖥️', monitor: '🖥️', phone: '📱', accessory: '🔌', other: '📦',
@@ -35,35 +36,6 @@ const STATUS_BADGE: Record<string, string> = {
 const STATUS_LABEL: Record<string, string> = {
   available: 'Disponible', assigned: 'Asignado',
   maintenance: 'Mantenimiento', retired: 'Dado de baja',
-}
-
-interface ToastItem { id: number; msg: string; ok: boolean }
-function useToast() {
-  const [toasts, setToasts] = useState<ToastItem[]>([])
-  const show = (msg: string, ok = true) => {
-    const id = Date.now()
-    setToasts(t => [...t, { id, msg, ok }])
-    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 3000)
-  }
-  return { toasts, show }
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label className="text-xs font-semibold uppercase tracking-wide text-ink-60">{label}</label>
-      {children}
-    </div>
-  )
-}
-
-function InfoRow({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="bg-page rounded-sm p-3 border border-brand-10">
-      <p className="text-[10px] font-bold uppercase tracking-widest text-ink-60 mb-1">{label}</p>
-      <div className="text-sm text-brand-100">{children}</div>
-    </div>
-  )
 }
 
 const BLANK_ASSET = {
@@ -117,7 +89,7 @@ function AssetDetailPanel({ asset, viewTab, setViewTab }: { asset: Asset; viewTa
             </InfoRow>
             <InfoRow label="Tag IT">{asset.it_tag || '—'}</InfoRow>
             <InfoRow label="Precio de Compra">
-              {asset.purchase_price > 0 ? `$${asset.purchase_price.toLocaleString()}` : '—'}
+              {asset.purchase_price > 0 ? moneda(asset.purchase_price) : '—'}
             </InfoRow>
             <InfoRow label="Fecha de Compra">{asset.purchase_date || '—'}</InfoRow>
             <InfoRow label="Fecha de Asignación">{asset.assigned_date || '—'}</InfoRow>
@@ -142,6 +114,7 @@ export function AssetsView({ assets, employees }: Props) {
   const { canCreate, canEdit, canDelete } = usePerms()
   const [isPending, startTransition] = useTransition()
   const { toasts, show } = useToast()
+  const { pedir, dialogo } = useConfirm()
   const [viewMode, setViewMode] = useViewMode('assets')
 
   const [q, setQ] = useState('')
@@ -212,14 +185,21 @@ export function AssetsView({ assets, employees }: Props) {
     })
   }
 
-  async function handleDelete(a: Asset) {
-    if (!window.confirm(`¿Eliminar ${a.brand} ${a.model}?`)) return
-    startTransition(async () => {
-      const res = await deleteAsset(a.id)
-      if (res.error) { show(res.error, false); return }
-      show('Equipo eliminado')
-      if (selected?.id === a.id) setSelected(null)
-      router.refresh()
+  function handleDelete(a: Asset) {
+    pedir({
+      titulo: 'Eliminar equipo',
+      mensaje: `${a.brand} ${a.model}${a.serie ? ` · ${a.serie}` : ''} se eliminará del inventario.`,
+      consecuencias: [
+        'Se pierde su historial de asignaciones',
+        'Los tickets vinculados quedan sin equipo asociado',
+      ],
+      onConfirm: () => startTransition(async () => {
+        const res = await deleteAsset(a.id)
+        if (res.error) { show(res.error, false); return }
+        show('Equipo eliminado')
+        if (selected?.id === a.id) setSelected(null)
+        router.refresh()
+      }),
     })
   }
 
@@ -258,6 +238,23 @@ export function AssetsView({ assets, employees }: Props) {
         </select>
         <span className="text-sm text-ink-60 font-medium">{filtered.length} equipos</span>
         <div className="ml-auto flex gap-2">
+          <BotonExportar
+            nombreArchivo="inventario-equipos"
+            deshabilitado={filtered.length === 0}
+            onGenerar={() => generarCsv(filtered, [
+              { encabezado: 'Tipo',        valor: a => a.type },
+              { encabezado: 'Marca',       valor: a => a.brand },
+              { encabezado: 'Modelo',      valor: a => a.model },
+              { encabezado: 'Serie',       valor: a => a.serie },
+              { encabezado: 'Etiqueta IT', valor: a => a.it_tag },
+              { encabezado: 'AnyDesk',     valor: a => a.anydesk },
+              { encabezado: 'Estado',      valor: a => STATUS_LABEL[a.status] ?? a.status },
+              { encabezado: 'Asignado a',  valor: a => (a.employee ? empName(a.employee) : '') },
+              { encabezado: 'Correo',      valor: a => a.employee?.email ?? '' },
+              { encabezado: 'Compra',      valor: a => a.purchase_date ?? '' },
+              { encabezado: 'Precio',      valor: a => a.purchase_price },
+            ])}
+          />
           <ViewToggle mode={viewMode} onChange={setViewMode} />
           {canCreate && (
             <button onClick={openCreate} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors">
@@ -303,7 +300,7 @@ export function AssetsView({ assets, employees }: Props) {
                     {a.employee ? <div><p className="font-medium text-brand-100">{empName(a.employee)}</p><p>{a.employee.email}</p></div> : '—'}
                   </td>
                   <td className="px-4 py-3 text-xs text-ink-60 font-medium">
-                    {a.purchase_price > 0 ? `$${a.purchase_price.toLocaleString()}` : '—'}
+                    {a.purchase_price > 0 ? moneda(a.purchase_price) : '—'}
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex gap-1">
@@ -349,7 +346,7 @@ export function AssetsView({ assets, employees }: Props) {
               <div className="flex gap-3 text-xs text-ink-60">
                 {a.anydesk && <span>AnyDesk: {a.anydesk}</span>}
                 {a.it_tag && <span>Tag: {a.it_tag}</span>}
-                {a.purchase_price > 0 && <span className="ml-auto font-medium text-brand-100">${a.purchase_price.toLocaleString()}</span>}
+                {a.purchase_price > 0 && <span className="ml-auto font-medium text-brand-100">{moneda(a.purchase_price)}</span>}
               </div>
               <div className="flex gap-1.5 pt-1 border-t border-brand-10">
                 <button onClick={() => openView(a)} className="flex-1 inline-flex items-center justify-center gap-1 text-xs py-1.5 rounded-sm border border-brand-10 text-ink-60 hover:border-brand-30 hover:text-brand hover:bg-brand-10 transition-colors text-center">
@@ -423,40 +420,49 @@ export function AssetsView({ assets, employees }: Props) {
 
       {/* ─── Modal Ver Detalle (modo listado / cuadrícula) ─── */}
       {selected && viewMode !== 'lateral' && modalMode === null && (
-        <div className="fixed inset-0 bg-black/30 backdrop-blur-sm flex items-center justify-center z-50">
-          <div className="bg-ink-0 rounded-md shadow-12 w-[600px] max-w-[95vw] max-h-[90vh] flex flex-col">
-            <div className="px-6 py-4 border-b border-brand-10 flex items-center justify-between flex-shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-md bg-ink-10 flex items-center justify-center"><TypeIcon type={selected.type} className="w-5 h-5 text-ink-60" /></div>
-                <div>
-                  <p className="font-bold text-brand-100">{selected.brand} {selected.model}</p>
-                  <p className="text-xs text-ink-60">{selected.serie || 'Sin serie'}</p>
-                </div>
-              </div>
-              <button onClick={() => setSelected(null)} className="text-ink-40 hover:text-ink-100 leading-none"><X className="w-5 h-5" strokeWidth={2} aria-hidden /></button>
-            </div>
-            <AssetDetailPanel asset={selected} viewTab={viewTab} setViewTab={setViewTab} />
-            <div className="px-6 py-4 border-t border-brand-10 flex justify-end gap-2 bg-page rounded-b-md flex-shrink-0">
+        <Modal
+          ancho="w-[600px]"
+          onClose={() => setSelected(null)}
+          titulo={
+            <span className="flex items-center gap-3">
+              <span className="w-10 h-10 rounded-md bg-ink-10 flex items-center justify-center flex-shrink-0"><TypeIcon type={selected.type} className="w-5 h-5 text-ink-60" /></span>
+              <span className="min-w-0">
+                <span className="block truncate">{selected.brand} {selected.model}</span>
+                <span className="block text-xs text-ink-60 font-normal">{selected.serie || 'Sin serie'}</span>
+              </span>
+            </span>
+          }
+          pie={
+            <>
               <button onClick={() => setSelected(null)} className="border border-brand-10 text-ink-60 text-sm px-4 py-2 rounded-sm bg-ink-0">Cerrar</button>
               {canEdit && (
-                <button onClick={() => { setSelected(null); setTimeout(() => openEdit(selected!), 50) }} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm inline-flex items-center gap-1">
+                <button onClick={() => { const a = selected; setSelected(null); openEdit(a) }} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm inline-flex items-center gap-1">
                   <Pencil className="w-4 h-4" strokeWidth={2} aria-hidden /> Editar
                 </button>
               )}
-            </div>
-          </div>
-        </div>
+            </>
+          }
+        >
+          <AssetDetailPanel asset={selected} viewTab={viewTab} setViewTab={setViewTab} />
+        </Modal>
       )}
 
       {/* ─── Modal Crear / Editar ─── */}
       {(modalMode === 'create' || modalMode === 'edit') && (
-        <div className="fixed inset-0 bg-black/30 backdrop-blur-sm flex items-center justify-center z-50">
-          <div className="bg-ink-0 rounded-md shadow-12 w-[560px] max-w-[95vw] max-h-[90vh] flex flex-col">
-            <div className="px-6 py-4 border-b border-brand-10 flex items-center justify-between">
-              <h3 className="font-bold text-brand-100">{modalMode === 'create' ? 'Nuevo Equipo' : 'Editar Equipo'}</h3>
-              <button onClick={closeModal} className="text-ink-40 hover:text-ink-100 leading-none"><X className="w-5 h-5" strokeWidth={2} aria-hidden /></button>
-            </div>
-            <div className="px-6 py-4 overflow-y-auto flex-1 space-y-4">
+        <Modal
+          ancho="w-[560px]"
+          onClose={closeModal}
+          titulo={modalMode === 'create' ? 'Nuevo Equipo' : 'Editar Equipo'}
+          pie={
+            <>
+              <button onClick={closeModal} className="border border-brand-10 text-ink-60 hover:text-ink-100 hover:border-brand-30 text-sm px-4 py-2 rounded-sm bg-ink-0">Cancelar</button>
+              <button onClick={handleSave} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors disabled:opacity-50">
+                {isPending ? 'Guardando...' : 'Guardar'}
+              </button>
+            </>
+          }
+        >
+            <div className="px-6 py-4 space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <Field label="Tipo">
                   <select className={INP} value={form.type} onChange={e => setField('type', e.target.value as AssetType)}>
@@ -492,24 +498,24 @@ export function AssetsView({ assets, employees }: Props) {
                 <textarea className={`${INP} min-h-[60px] resize-y`} value={form.notes} onChange={e => setField('notes', e.target.value)} />
               </Field>
             </div>
-            <div className="px-6 py-4 border-t border-brand-10 flex justify-end gap-2 bg-page rounded-b-md">
-              <button onClick={closeModal} className="border border-brand-10 text-ink-60 hover:text-ink-100 hover:border-brand-30 text-sm px-4 py-2 rounded-sm bg-ink-0">Cancelar</button>
-              <button onClick={handleSave} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors disabled:opacity-50">
-                {isPending ? 'Guardando...' : 'Guardar'}
-              </button>
-            </div>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {/* ─── Modal Asignar ─── */}
       {modalMode === 'assign' && selected && (
-        <div className="fixed inset-0 bg-black/30 backdrop-blur-sm flex items-center justify-center z-50">
-          <div className="bg-ink-0 rounded-md shadow-12 w-[420px] max-w-[95vw] flex flex-col">
-            <div className="px-6 py-4 border-b border-brand-10 flex items-center justify-between">
-              <h3 className="font-bold text-brand-100">Asignar Equipo</h3>
-              <button onClick={closeModal} className="text-ink-40 hover:text-ink-100 leading-none"><X className="w-5 h-5" strokeWidth={2} aria-hidden /></button>
-            </div>
+        <Modal
+          ancho="w-[420px]"
+          onClose={closeModal}
+          titulo="Asignar Equipo"
+          pie={
+            <>
+              <button onClick={closeModal} className="border border-brand-10 text-ink-60 hover:text-ink-100 text-sm px-4 py-2 rounded-sm bg-ink-0">Cancelar</button>
+              <button onClick={handleAssign} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors disabled:opacity-50">
+                {isPending ? 'Guardando...' : assignTarget ? 'Asignar' : 'Liberar'}
+              </button>
+            </>
+          }
+        >
             <div className="px-6 py-5 space-y-4">
               <div className="flex items-center gap-3 p-3 bg-page rounded-md border border-brand-10">
                 <TypeIcon type={selected.type} className="w-5 h-5 text-ink-60" />
@@ -532,24 +538,11 @@ export function AssetsView({ assets, employees }: Props) {
                 </p>
               )}
             </div>
-            <div className="px-6 py-4 border-t border-brand-10 flex justify-end gap-2 bg-page rounded-b-md">
-              <button onClick={closeModal} className="border border-brand-10 text-ink-60 hover:text-ink-100 text-sm px-4 py-2 rounded-sm bg-ink-0">Cancelar</button>
-              <button onClick={handleAssign} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors disabled:opacity-50">
-                {isPending ? 'Guardando...' : assignTarget ? 'Asignar' : 'Liberar'}
-              </button>
-            </div>
-          </div>
-        </div>
+        </Modal>
       )}
 
-      {/* Toasts */}
-      <div className="fixed bottom-5 right-5 z-[100] flex flex-col gap-2 pointer-events-none">
-        {toasts.map(t => (
-          <div key={t.id} className={`pointer-events-auto flex items-center gap-2 px-4 py-2.5 rounded-md shadow-8 border text-sm font-medium ${t.ok ? 'bg-ink-0 border-success-150 text-success-150' : 'bg-ink-0 border-error-100 text-error-100'}`}>
-            {t.ok ? <CircleCheck className="w-4 h-4" strokeWidth={2} aria-hidden /> : <CircleX className="w-4 h-4" strokeWidth={2} aria-hidden />}{t.msg}
-          </div>
-        ))}
-      </div>
+      {dialogo}
+      <Toasts toasts={toasts} />
     </div>
   )
 }

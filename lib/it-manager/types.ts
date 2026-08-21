@@ -13,6 +13,19 @@ export type ActivityType =
   | 'asset_return'
   | 'license_assign'
   | 'license_revoke'
+  | 'employee_create'
+  | 'employee_update'
+  | 'employee_delete'
+  | 'asset_create'
+  | 'asset_update'
+  | 'asset_delete'
+  | 'license_create'
+  | 'license_update'
+  | 'license_delete'
+  | 'ticket_create'
+  | 'ticket_update'
+  | 'ticket_delete'
+  | 'ticket_comment'
 
 export interface Employee {
   id: string
@@ -83,6 +96,8 @@ export interface ActivityLog {
   employee_id: string | null
   asset_id: string | null
   license_id: string | null
+  /** Correo del usuario del portal que originó el movimiento. '' en registros anteriores. */
+  actor_email: string
   created_at: string
   employee?: Pick<Employee, 'id' | 'first_name' | 'last_name'>
 }
@@ -100,6 +115,8 @@ export interface Ticket {
   license_id: string | null
   assigned_to: string
   created_by: string
+  /** Correo (de la sesión) de quien reportó el ticket. Permite "mis solicitudes". */
+  created_by_email: string
   notes: string
   resolved_at: string | null
   created_at: string
@@ -125,7 +142,7 @@ export interface DashboardStats {
   totalLicenses: number
   monthlyLicenses: number
   annualLicenseCost: number
-  upcomingRenewals: (License & { daysUntil: number })[]
+  upcomingRenewals: (License & { assigned_count: number; daysUntil: number })[]
   recentActivity: ActivityLog[]
 }
 
