@@ -24,6 +24,7 @@ const NOMBRES: Record<string, string> = {
   calendario: 'Calendario',
   'mis-vacaciones': 'Mis vacaciones',
   procesos: 'Altas y bajas',
+  incapacidades: 'Incapacidades',
 }
 
 /** Nombre legible de un segmento, o null si no debe mostrarse. */

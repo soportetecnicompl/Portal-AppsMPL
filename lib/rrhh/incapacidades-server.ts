@@ -1,0 +1,276 @@
+import 'server-only'
+import { getSupabase } from '@/lib/supabase/server'
+import { aplicarAlcance, type Alcance } from './alcance'
+import {
+  contrasteBoleta, diasDeIncapacidad, repartir,
+  type ConteoIncapacidad, type ContrasteBoleta, type ParametroLegal, type Reparto,
+  type TipoIncapacidad,
+} from './incapacidades'
+import { getFeriados } from './solicitudes'
+
+/**
+ * Lecturas de las incapacidades.
+ *
+ * El cálculo NO vive acá: vive en `lib/rrhh/incapacidades.ts`, que es puro y está probado. Este
+ * archivo trae los datos y llama al motor, igual que `procesos-server.ts`.
+ *
+ * ── Lo que se DERIVA en cada lectura, y por qué no está guardado ──
+ * El conteo de días, el reparto patrono/IHSS y el contraste con la boleta se calculan al leer. La
+ * tabla guarda sólo los hechos: el rango, el tipo, y los días que escribió el médico. El día que el
+ * contador confirme el parámetro, todas las incapacidades ya registradas empiezan a mostrar su
+ * reparto sin tocar una sola fila — y si el parámetro cambia por un decreto nuevo, cada una sigue
+ * repartiéndose con la regla de SU fecha.
+ *
+ * ── El diagnóstico se protege por COLUMNA, no por fila ──
+ * El alcance decide qué filas se ven; el diagnóstico decide qué columnas. Es el mismo cortafuegos
+ * que protege el salario en `expediente.ts`, aplicado al otro dato sensible que este incremento
+ * introduce: una jefatura necesita saber que alguien está incapacitado y hasta cuándo — eso es lo
+ * que le desarma el equipo esta semana— y NO necesita saber de qué.
+ *
+ * Quién lo ve: RRHH (alcance sobre todo el padrón) y la propia persona sobre sí misma. Una jefatura
+ * no. La protección es la lista de columnas del `select`, no un `if` en la pantalla: lo que no se
+ * pide no puede filtrarse por un componente que alguien agregue después.
+ *
+ * ── Los días registrados también se derivan ──
+ * `diasRegistrados` cuenta las filas de `rrhh_ausencias` que cuelgan del caso, y se compara con las
+ * que el conteo dice que deberían ser. Es lo que hace visible una materialización a medias en vez de
+ * dejarla escondida: un caso con menos días de los que le corresponden se ve en la lista.
+ */
+
+export interface Incapacidad {
+  id: string
+  employee_id: string
+  tipo: TipoIncapacidad
+  desde: string
+  hasta: string
+  dias_boleta: number | null
+  diagnostico: string
+  medico: string
+  centro_medico: string
+  boleta_documento_id: string | null
+  estado: 'registrada' | 'anulada'
+  registrado_por_email: string
+  notas: string
+  anulado_por_email: string
+  anulado_en: string | null
+  motivo_anulacion: string
+  created_at: string
+}
+
+export interface IncapacidadResuelta extends Incapacidad {
+  colaborador: string
+  conteo: ConteoIncapacidad
+  /** El reparto, o el motivo por el que no se puede calcular. Ver `repartir`. */
+  reparto: Reparto
+  contraste: ContrasteBoleta
+  /** Cuántos días tiene de verdad en `rrhh_ausencias`. Ver el bloque de arriba. */
+  diasRegistrados: number
+  /** `true` cuando `diasRegistrados` no llega a los días hábiles del rango. */
+  diasIncompletos: boolean
+  /**
+   * `false` cuando el diagnóstico no se pidió por permiso. La pantalla lo usa para decir "oculto"
+   * en vez de mostrar un vacío que se lee como "no lo escribieron".
+   */
+  verDiagnostico: boolean
+}
+
+const COL_BASE =
+  'id,employee_id,tipo,desde,hasta,dias_boleta,medico,centro_medico,' +
+  'boleta_documento_id,estado,registrado_por_email,notas,anulado_por_email,anulado_en,' +
+  'motivo_anulacion,created_at'
+
+/**
+ * La lista de columnas según quién consulta. Ver el bloque de cabecera.
+ *
+ * Una jefatura (`alcance.tipo === 'equipo'`) no recibe la columna `diagnostico`: no se filtra en la
+ * pantalla, no se pide. El colaborador sobre sí mismo sí, porque es su propio dato.
+ */
+function columnas(alcance: Alcance): { select: string; verDiagnostico: boolean } {
+  const verDiagnostico = alcance.tipo !== 'equipo'
+  return {
+    select: verDiagnostico ? `${COL_BASE},diagnostico` : COL_BASE,
+    verDiagnostico,
+  }
+}
+
+/**
+ * Un techo, por el mismo motivo que el de las ausencias: una lista recortada en silencio se lee
+ * igual que una completa. Con 45 personas es inalcanzable en la práctica.
+ */
+const LIMITE = 2000
+
+/**
+ * Los parámetros de los tres tipos de incapacidad, con todas sus vigencias.
+ *
+ * Se traen TODAS las vigencias y no sólo la actual: el motor elige por la fecha de inicio de cada
+ * incapacidad, y una incapacidad de marzo tiene que repartirse con la regla de marzo. Filtrar acá
+ * por la vigencia de hoy haría imposible ese cálculo, y lo haría en silencio.
+ */
+export async function getParametrosIncapacidad(): Promise<ParametroLegal[]> {
+  const { data, error } = await getSupabase()
+    .from('rrhh_parametros_legales')
+    .select('clave,valor,unidad,vigente_desde,vigente_hasta,fuente,nota')
+    .like('clave', 'incapacidad.%')
+    .order('clave')
+    .order('vigente_desde')
+
+  // Un fallo acá NO puede devolver lista vacía: sin parámetros el motor diría "sin_parametro", que
+  // es un mensaje tranquilizador y falso. Es el mismo criterio que `getRealidad` en procesos.
+  if (error) throw new Error(`No se pudieron leer los parámetros legales: ${error.message}`)
+
+  return ((data ?? []) as unknown as ParametroLegal[]).map(p => ({
+    ...p,
+    // PostgREST devuelve `numeric` como string. Sin esta conversión, `Number.isInteger` fallaría
+    // sobre '3' y todo parámetro cargado se reportaría como valor inválido.
+    valor: p.valor === null ? null : Number(p.valor),
+  }))
+}
+
+// `diagnostico` es opcional en la fila cruda a propósito: cuando no se pide, PostgREST no lo
+// devuelve, y tiparlo como obligatorio haría que el compilador diera por presente algo ausente.
+type FilaCruda = Omit<Incapacidad, 'diagnostico'> & {
+  diagnostico?: string
+  colaborador: { first_name: string; last_name: string } | null
+}
+
+/** Cuántos días tiene cada caso en `rrhh_ausencias`, por `incapacidad_id`. */
+async function contarDias(ids: readonly string[]): Promise<Map<string, number>> {
+  const cuenta = new Map<string, number>()
+  if (ids.length === 0) return cuenta
+
+  const { data, error } = await getSupabase()
+    .from('rrhh_ausencias')
+    .select('incapacidad_id')
+    .in('incapacidad_id', ids as string[])
+
+  if (error) throw new Error(`No se pudieron leer los días de las incapacidades: ${error.message}`)
+
+  for (const fila of (data ?? []) as unknown as { incapacidad_id: string | null }[]) {
+    if (fila.incapacidad_id === null) continue
+    cuenta.set(fila.incapacidad_id, (cuenta.get(fila.incapacidad_id) ?? 0) + 1)
+  }
+  return cuenta
+}
+
+async function resolver(
+  filas: readonly FilaCruda[],
+  verDiagnostico: boolean,
+): Promise<IncapacidadResuelta[]> {
+  const [{ fechas: feriados, anios }, dias] = await Promise.all([
+    getFeriados(),
+    contarDias(filas.map(f => f.id)),
+  ])
+
+  return filas.map(f => {
+    const conteo = diasDeIncapacidad(f.desde, f.hasta, feriados, anios)
+    const registrados = dias.get(f.id) ?? 0
+    const { colaborador, ...caso } = f
+
+    return {
+      ...caso,
+      // Cadena vacía cuando no se pidió. `verDiagnostico` es lo que distingue "no lo puedo ver" de
+      // "nadie lo escribió", que en una pantalla se ven igual y no son lo mismo.
+      diagnostico: caso.diagnostico ?? '',
+      verDiagnostico,
+      colaborador: colaborador
+        ? `${colaborador.first_name} ${colaborador.last_name}`.trim()
+        : 'Sin nombre',
+      conteo,
+      // Los parámetros los pone quien llama: así una lista de 40 casos los lee UNA vez.
+      reparto: { ok: false, motivo: 'sin_parametro', clave: '' } as Reparto,
+      contraste: contrasteBoleta(f.dias_boleta, conteo),
+      diasRegistrados: registrados,
+      // Una anulada no tiene días a propósito: `anularIncapacidad` los revirtió. Marcarla como
+      // incompleta la pintaría en rojo para siempre por haber hecho lo correcto.
+      diasIncompletos: f.estado === 'registrada' && registrados < conteo.habiles,
+    }
+  })
+}
+
+/** Le pone a cada caso el reparto que le toca según su fecha de inicio. */
+function conReparto(
+  casos: readonly IncapacidadResuelta[],
+  parametros: readonly ParametroLegal[],
+): IncapacidadResuelta[] {
+  return casos.map(c => ({
+    ...c,
+    reparto: repartir(c.conteo, c.tipo, parametros, c.desde),
+  }))
+}
+
+/**
+ * Las incapacidades del alcance de quien consulta.
+ *
+ * El alcance decide QUÉ filas, no qué columnas: es el mismo `aplicarAlcance` de todo el módulo. Una
+ * jefatura ve las de su equipo, RRHH todas, un colaborador sólo las suyas.
+ *
+ * El diagnóstico viaja en la lista, y es dato de salud. Va porque la pantalla de RRHH lo necesita
+ * para saber qué está mirando, y porque `alcanzaA` ya limitó a quién puede ver: la protección está
+ * en las filas, que es donde el módulo la pone siempre.
+ */
+export async function getIncapacidades(
+  alcance: Alcance,
+  opciones?: { soloRegistradas?: boolean },
+): Promise<IncapacidadResuelta[]> {
+  const { select, verDiagnostico } = columnas(alcance)
+  let q = getSupabase().from('rrhh_incapacidades')
+    .select(`${select},colaborador:employees(first_name,last_name)`)
+  if (opciones?.soloRegistradas) q = q.eq('estado', 'registrada')
+
+  const { data, error } = await aplicarAlcance(q, alcance, 'employee_id')
+    .order('desde', { ascending: false })
+    .limit(LIMITE)
+
+  if (error) throw new Error(`No se pudieron leer las incapacidades: ${error.message}`)
+
+  const parametros = await getParametrosIncapacidad()
+  return conReparto(
+    await resolver((data ?? []) as unknown as FilaCruda[], verDiagnostico), parametros,
+  )
+}
+
+/**
+ * Las incapacidades de una persona, para su ficha.
+ *
+ * El alcance lo comprueba quien llama —la ficha ya hizo `getColaborador` y devolvió notFound si no
+ * alcanzaba— pero el `alcance` se recibe igual, porque de él depende si el diagnóstico se pide.
+ */
+export async function getIncapacidadesDe(
+  alcance: Alcance,
+  employeeId: string,
+): Promise<IncapacidadResuelta[]> {
+  const { select, verDiagnostico } = columnas(alcance)
+  const { data, error } = await getSupabase()
+    .from('rrhh_incapacidades')
+    .select(`${select},colaborador:employees(first_name,last_name)`)
+    .eq('employee_id', employeeId)
+    .order('desde', { ascending: false })
+    .limit(LIMITE)
+
+  if (error) throw new Error(`No se pudieron leer las incapacidades: ${error.message}`)
+
+  const parametros = await getParametrosIncapacidad()
+  return conReparto(
+    await resolver((data ?? []) as unknown as FilaCruda[], verDiagnostico), parametros,
+  )
+}
+
+/**
+ * Un caso solo. Devuelve `null` si no existe; el alcance lo comprueba quien llama.
+ *
+ * Las acciones lo usan para releer el caso desde la base antes de escribir, así que trae el
+ * diagnóstico siempre: no es una lectura de pantalla.
+ */
+export async function getIncapacidad(id: string): Promise<IncapacidadResuelta | null> {
+  const { data, error } = await getSupabase()
+    .from('rrhh_incapacidades')
+    .select(`${COL_BASE},diagnostico,colaborador:employees(first_name,last_name)`)
+    .eq('id', id)
+    .maybeSingle()
+
+  if (error) throw new Error(`No se pudo leer la incapacidad: ${error.message}`)
+  if (!data) return null
+
+  const parametros = await getParametrosIncapacidad()
+  return conReparto(await resolver([data as unknown as FilaCruda], true), parametros)[0]
+}

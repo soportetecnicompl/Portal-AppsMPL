@@ -257,13 +257,13 @@ lo que no reconoce.
 
 ---
 
-### Task 3: Registrar una incapacidad
+### Task 3: Registrar una incapacidad ✅
 
 **Files:**
-- Create: `lib/rrhh/incapacidades-server.ts`, `lib/rrhh/incapacidades-actions.ts` + test, `components/rrhh/incapacidades-view.tsx`, `app/portales/rrhh/incapacidades/page.tsx`
-- Modify: `app/portales/rrhh/layout.tsx`, `lib/navegacion.ts`
+- Created: `lib/rrhh/incapacidades-server.ts`, `lib/rrhh/incapacidades-actions.ts` + test, `components/rrhh/incapacidades-view.tsx`, `components/rrhh/incapacidades-de-la-ficha.tsx`, `app/portales/rrhh/incapacidades/page.tsx`
+- Modified: `app/portales/rrhh/layout.tsx`, `lib/navegacion.ts`, `app/portales/rrhh/colaboradores/[id]/page.tsx`
 
-- [ ] **Step 1: `registrarIncapacidad`**
+- [x] **Step 1: `registrarIncapacidad`**
 
 Guard, `canEdit`, alcance. Crea el caso **y materializa sus días** en `rrhh_ausencias` con `tipo = 'incapacidad'`.
 
@@ -271,19 +271,110 @@ Guard, `canEdit`, alcance. Crea el caso **y materializa sus días** en `rrhh_aus
 
 Reutiliza `registrarAusenciaDirecta` o su cuerpo: ya existe desde el Incremento 2 y hace exactamente esta materialización.
 
-- [ ] **Step 2: `anularIncapacidad`**
+- [x] **Step 2: `anularIncapacidad`**
 
 Una incapacidad mal capturada se **anula con motivo**, no se borra: el caso queda con `estado = 'anulada'` y sus días se revierten de `rrhh_ausencias`. Borrar la fila destruiría el rastro de que existió, y una incapacidad registrada por error igual pasó por las manos de alguien.
 
-- [ ] **Step 3: La pantalla**
+- [x] **Step 3: La pantalla**
 
 La lista con el reparto al lado de cada caso — o el aviso de que falta el parámetro, con la clave que hay que cargar. Y el formulario de registro, con la boleta subiéndose por el mismo camino de `rrhh_documentos` que ya existe.
 
-- [ ] **Step 4: En la ficha del colaborador**
+- [x] **Step 4: En la ficha del colaborador**
 
 Las incapacidades de la persona en su ficha, junto a lo demás. Es donde RRHH ya está mirando cuando alguien llega con una boleta.
 
 ---
+
+#### Cierre de la Task 3
+
+588 pruebas en 34 archivos (eran 571), `npx tsc --noEmit` exit 0, `npm run build` exit 0 con la ruta
+`/portales/rrhh/incapacidades` registrada.
+
+#### El orden de las escrituras es al REVÉS de lo que decía el plan, y no por gusto
+
+El plan decía "primero las ausencias, después el caso". **No se puede:** los días llevan
+`incapacidad_id` con clave foránea —la columna que la Task 1 agregó— así que no pueden existir antes
+que el caso. La base lo impide, y está bien que lo impida: un día de incapacidad que no cuelga de
+ningún caso es un día que nadie puede explicar.
+
+Así que el caso va primero, y el riesgo que el plan quería evitar —un caso que la planilla no ve— se
+resuelve haciéndolo **visible y reparable** en vez de imposible:
+
+- `getIncapacidades` cuenta los días que el caso tiene de verdad en `rrhh_ausencias` y los compara
+  con los que el rango dice que debería tener. La diferencia se pinta como "días incompletos", con
+  un aviso agregado arriba de la lista.
+- `repararDias` los completa. Es idempotente y seguro de repetir.
+
+Es el mismo patrón que `asegurarChecklist` en los procesos, y el mismo motivo: lo que puede quedar a
+medias tiene que poder verse y arreglarse, no depender de que la escritura nunca falle.
+
+**El orden de la ANULACIÓN sí se eligió por cómo falla**, y quedó al contrario: primero los días,
+después el estado. Si se corta en medio queda un caso `registrada` sin sus días — que la lista marca
+y que reintentar termina. Al revés quedaría un caso `anulada` cuyos días la planilla sigue contando
+como ausencia: un error que no se ve y que cuesta dinero. Entre dos formas de fallar, la que se nota.
+
+#### Tres decisiones que el plan no tenía
+
+**1. No se puede registrar una incapacidad que se solape con otra vigente.**
+
+No es una regla inventada: `rrhh_ausencias` tiene `unique (employee_id, fecha, tipo)`, así que dos
+casos que compartan un día se pelearían por la misma fila. El segundo quedaría con menos días de los
+que le corresponden y marcado como incompleto **para siempre**, porque repararlo significaría
+robarle el día al primero. Vale más rechazarlo nombrando el caso que estorba. El solapamiento sólo
+mira las **registradas**: una anulada ya devolvió sus días, y bloquear por ella impediría corregir
+una captura mala — que es justo para lo que existe la anulación.
+
+**2. NO se escribe en `activity_log`.**
+
+Los procesos de onboarding y offboarding sí lo hacen, porque IT trabaja en ellos. Una incapacidad no:
+`activity_log` es el feed que se muestra en IT Manager (`components/it-manager/activity-feed.tsx`,
+que rotula por `type` con un fallback al texto crudo), así que una línea que diga "incapacidad por
+enfermedad del 3 al 12" pondría un dato de salud delante de una audiencia que no tiene por qué verlo.
+La trazabilidad no se pierde: cambia de tabla, a una que el alcance de RRHH protege.
+
+**3. El cortafuegos del diagnóstico.**
+
+El alcance decide qué FILAS; el diagnóstico decide qué COLUMNAS. Es el cortafuegos del salario
+aplicado al otro dato sensible que este incremento introduce. Una jefatura necesita saber que alguien
+está incapacitado y hasta cuándo —eso es lo que le desarma el equipo esta semana— y no necesita saber
+de qué. Lo ven RRHH (alcance sobre todo el padrón) y la propia persona sobre sí misma; una jefatura
+no.
+
+La protección está en la lista de columnas del `select`, no en un `if` de la pantalla: un filtro en el
+componente lo desarma cualquiera que agregue otro componente después, y **lo que no se pide no puede
+filtrarse**. La pantalla recibe además `verDiagnostico`, para poder decir "diagnóstico reservado" en
+vez de pintar un vacío — "no lo puedo ver" y "nadie lo escribió" se ven igual y no son lo mismo.
+
+`getIncapacidad` es la excepción y trae la fila entera: no es una lectura de pantalla, es la relectura
+que hacen las acciones desde la base antes de escribir.
+
+#### Y una diferencia deliberada con las vacaciones
+
+**Los feriados no bloquean registrar una incapacidad, y sí bloquean crear vacaciones.** No es un
+descuido: unas vacaciones **consumen un saldo**, así que un conteo inflado por feriados sin cargar le
+roba días a una persona y hay que detenerlo. Una incapacidad no consume nada — es un hecho médico que
+ya ocurrió, y negarse a registrarlo porque falta cargar la Semana Morazánica sería peor que
+registrarlo con un aviso. El aviso viaja en el conteo, y el reparto sí se niega cuando de verdad
+depende de eso (`feriados_incompletos`).
+
+#### Lo que la pantalla dice cuando no puede calcular
+
+Cada uno de los cinco motivos tiene su propio texto, con el nombre de lo que falta y quién lo
+arregla, porque cada uno se arregla distinto. Y arriba de la lista hay un aviso agregado que nombra
+las **claves exactas** a cargar y para cuántos casos, en vez de repetir "falta el parámetro" en cada
+fila.
+
+#### Pruebas estructurales, todas verificadas rompiéndolas
+
+Ocho mutaciones deliberadas, las ocho detectadas: invertir el orden de la anulación; volver a
+escribir en `activity_log`; ignorar duplicados al materializar los días; borrar los días por rango de
+fechas en vez de por `incapacidad_id`; quitar el `canEdit` de `repararDias`; meter `diagnostico` en la
+lista base de columnas; hacer que `columnas()` lo mande siempre; y que `getIncapacidadesDe` pida la
+fila entera.
+
+**Lo que NO cubren, anotado en cada prueba:** que el `upsert` adopte de verdad la fila vieja, y que el
+`delete` acierte con las filas. Las dos necesitan una base con datos.
+
 
 ### Task 4: La migración de asistencia
 

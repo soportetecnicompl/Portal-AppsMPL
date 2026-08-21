@@ -7,9 +7,11 @@ import { getDocumentos } from '@/lib/rrhh/documentos-server'
 import { getDetalle } from '@/lib/rrhh/detalle-server'
 import { getDepartamentos } from '@/lib/rrhh/catalogos'
 import { getProcesos } from '@/lib/rrhh/procesos-server'
+import { getIncapacidadesDe } from '@/lib/rrhh/incapacidades-server'
 import { costoAnual } from '@/lib/rrhh/costo'
 import { FichaView } from '@/components/rrhh/ficha-view'
 import { ProcesosDeLaFicha } from '@/components/rrhh/procesos-de-la-ficha'
+import { IncapacidadesDeLaFicha } from '@/components/rrhh/incapacidades-de-la-ficha'
 import { Migaja } from '@/components/migaja'
 
 /**
@@ -28,7 +30,7 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
 
   const hoy = new Date().toISOString().slice(0, 10)
 
-  const [expediente, contratos, vigente, movimientos, equipos, licencias, documentos, detalle, departamentos, procesos] =
+  const [expediente, contratos, vigente, movimientos, equipos, licencias, documentos, detalle, departamentos, procesos, incapacidades] =
     await Promise.all([
       getExpediente(alcance, verComp, id),
       getContratos(alcance, verComp, id),
@@ -40,6 +42,9 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
       getDetalle(alcance, id),
       getDepartamentos({ incluirInactivos: true }),
       getProcesos(alcance, hoy, { employeeId: id, abiertos: true }),
+      // El alcance ya se comprobó arriba con `getColaborador`: si no alcanzara, la página
+      // ya devolvió notFound antes de llegar acá.
+      getIncapacidadesDe(alcance, id),
     ])
 
   // El salario solo entra al cálculo si el contrato vigente vino con compensación. La unión
@@ -69,6 +74,7 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
         abiertos={procesos.map(p => ({ id: p.id, tipo: p.tipo }))}
         puedeIniciar={perms.canCreate && alcance.tipo === 'todos'}
       />
+      <IncapacidadesDeLaFicha incapacidades={incapacidades} />
       <FichaView
         colaborador={colaborador}
         departamento={departamentos.find(d => d.id === colaborador.departamento_id)?.nombre ?? null}

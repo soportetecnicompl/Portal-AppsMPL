@@ -748,3 +748,62 @@ tabla estaba vacía:
 reloj para identificar a cada persona**. Sin eso, el importador se escribiría adivinando el formato de
 las columnas, y un importador que las interpreta mal produce incidencias falsas para las 45 personas
 de la planilla. Las Tasks 2 a 5 no dependen de él; la Task 6 sí.
+
+## 5-quinquies. La pantalla de incapacidades — lo que cambia para RRHH
+
+`/portales/rrhh/incapacidades`, nueva en el menú, y un bloque de incapacidades en la ficha de cada
+persona.
+
+**Se registra una incapacidad con:** el colaborador, el tipo (enfermedad, maternidad o riesgo
+profesional), las fechas, opcionalmente los días que escribió el médico en la boleta, el médico, el
+centro y el diagnóstico. La boleta escaneada se puede subir desde el mismo formulario: se guarda en el
+expediente de la persona como `boleta_incapacidad` y queda enlazada al caso.
+
+**Los días se registran automáticamente en `rrhh_ausencias`** con `tipo = 'incapacidad'`, que es lo
+que la planilla ya consume desde el Incremento 2. No hay que capturarlos aparte.
+
+**El reparto entre patrono e IHSS no se va a ver todavía**, y la pantalla dice por qué y qué clave hay
+que cargar (§2-quinquies). No es un error: es la decisión de no mostrar un número que el sistema no
+puede justificar.
+
+**Una incapacidad no se borra: se anula con motivo.** El caso queda con su historia y sus días se
+revierten de `rrhh_ausencias`. El motivo es obligatorio y queda con el nombre de quien anuló.
+
+**Dos incapacidades de la misma persona no pueden solaparse.** Si hay que corregir fechas, primero se
+anula la que está y después se registra la corregida.
+
+**Los feriados sin cargar NO bloquean registrar una incapacidad**, a diferencia de las vacaciones.
+Unas vacaciones consumen saldo y un conteo inflado le roba días a alguien; una incapacidad es un hecho
+médico que ya ocurrió. Lo que sí se bloquea es el reparto, y sólo si el parámetro se cuenta en días
+hábiles.
+
+### El diagnóstico: quién lo ve
+
+| Quién | Ve el diagnóstico |
+| --- | --- |
+| RRHH y super admin (alcance sobre todo el padrón) | Sí |
+| La propia persona, sobre sí misma | Sí |
+| Una jefatura, sobre su equipo | **No** — ve las fechas, el tipo y los días |
+
+Una jefatura necesita saber que alguien está incapacitado y hasta cuándo, que es lo que le desarma el
+equipo esta semana, y no necesita saber de qué. La columna no se pide en la consulta, así que no viaja
+al navegador: no es un filtro de pantalla que se pueda desarmar agregando otro componente.
+
+**Si MPL prefiere otra política** —por ejemplo que la jefatura sí vea el diagnóstico— se cambia en una
+línea de `lib/rrhh/incapacidades-server.ts` (la función `columnas`). Decidilo y lo ajusto.
+
+### Recorrido de estreno, en este orden
+
+1. Entrar a **Incapacidades**. Debería estar vacía y mostrar el aviso amarillo de los parámetros que
+   faltan sólo cuando haya casos registrados.
+2. Registrar una incapacidad de prueba de tres días con una boleta en PDF. Comprobar que aparece con
+   sus días calendario y hábiles, y que el clip de la boleta se ve.
+3. Abrir la ficha de esa persona: el bloque de incapacidades debe mostrar el mismo caso.
+4. Ir a **Vacaciones → calendario de ausencias** en el mes de la prueba: los días deben aparecer como
+   ausencia por incapacidad. Es la comprobación de que la planilla los ve.
+5. Poner en la boleta un número de días distinto al del rango: debe salir el aviso de discrepancia con
+   los dos números. El sistema no corrige la boleta ni al revés.
+6. Intentar registrar otra incapacidad que se solape: debe rechazarla nombrando la que estorba.
+7. Anular la de prueba con un motivo. Volver al calendario: los días ya no deben estar.
+8. Entrar con un usuario de jefatura, si hay uno, y comprobar que ve el caso de su equipo **sin** el
+   diagnóstico ("Diagnóstico reservado").

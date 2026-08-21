@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { CalendarDays, CalendarRange, FolderTree, Lock, Network, UserCheck, Users, Workflow, AlertCircle } from 'lucide-react'
+import { CalendarDays, CalendarRange, FolderTree, HeartPulse, Lock, Network, UserCheck, Users, Workflow, AlertCircle } from 'lucide-react'
 import { requireRrhhPerms, ErrorRrhh } from '@/lib/rrhh/guard'
 import { describirAlcance } from '@/lib/rrhh/alcance'
 import { getPortalRoleByKey } from '@/lib/portal-admin/queries'
@@ -58,6 +58,7 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
             <Enlace href="/portales/rrhh/vacaciones/calendario" Icon={CalendarRange} label="Calendario" />
             <Enlace href="/portales/rrhh/mis-vacaciones" Icon={UserCheck} label="Mis vacaciones" />
             <Enlace href="/portales/rrhh/procesos" Icon={Workflow} label="Altas y bajas" />
+            <Enlace href="/portales/rrhh/incapacidades" Icon={HeartPulse} label="Incapacidades" />
             <Enlace href="/portales/rrhh/organigrama" Icon={Network} label="Organigrama" />
             <Enlace href="/portales/rrhh" Icon={FolderTree} label="Catálogos" />
           </nav>
