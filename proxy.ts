@@ -7,11 +7,11 @@ import { NextResponse } from "next/server"
 
 // Content-Security-Policy con nonce por petición (auditoría 2026-08-17, M1).
 //
-// ROLLOUT: arranca en Report-Only (no bloquea; solo reporta violaciones en la
-// consola del navegador) para poder calibrar en el preview sin romper nada.
-// Una vez verificado que no hay violaciones legítimas, cambiar a `false` para
-// pasar a enforcing.
-const CSP_REPORT_ONLY = true
+// ROLLOUT: se calibró en Report-Only (2026-08-21) navegando it-manager (scripts
+// con nonce, realtime wss, avatar de Google) y /soporte, sin violaciones tras
+// forzar render dinámico. Ahora en enforcing. Para volver a diagnosticar futuras
+// violaciones sin romper, poner `true` temporalmente.
+const CSP_REPORT_ONLY = false
 
 function buildCsp(nonce: string): string {
   // Supabase: REST/Storage (https) y Realtime (wss). Derivamos el origen wss
