@@ -53,12 +53,12 @@ O sea: hoy se puede dar de baja a alguien dejándole tres licencias asignadas, y
 
 ---
 
-### Task 1: La migración
+### Task 1: La migración ✅
 
 **Files:**
 - Create: `supabase/migrations/20260823000000_rrhh_procesos.sql`
 
-- [ ] **Step 1: `rrhh_plantilla_tareas` — la checklist como DATO**
+- [x] **Step 1: `rrhh_plantilla_tareas` — la checklist como DATO**
 
 `tipo_proceso` (`onboarding` | `offboarding`), `carril` (`rrhh` | `it`), `clase` (`derivada` | `ticket` | `declarativa`), `clave` (identificador estable, p. ej. `equipos_devueltos`), `titulo`, `descripcion`, `orden`, `obligatoria`, `bloquea_cierre`, `ticket_type` (`acceso` | `equipo`, solo para las de clase `ticket`), `activo`.
 
@@ -66,7 +66,7 @@ En tabla y no en código por el mismo principio del spec que rige los parámetro
 
 Seed de la checklist estándar de las dos clases de proceso. Las de clase `derivada` llevan claves que el motor conoce —`equipos_devueltos`, `licencias_revocadas`, `equipo_asignado`, `licencias_asignadas`— porque cada una necesita su propia consulta; el motor rechaza una clave derivada que no sepa comprobar en vez de darla por buena.
 
-- [ ] **Step 2: `rrhh_procesos`**
+- [x] **Step 2: `rrhh_procesos`**
 
 `employee_id`, `tipo`, `estado` (`abierto` | `bloqueado` | `completado` | `cancelado`), `fecha_objetivo` (el ingreso real o la salida), `iniciado_por_email`, `cerrado_el`, `notas`.
 
@@ -80,7 +80,7 @@ create unique index if not exists rrhh_procesos_uno_abierto
 
 Parcial y no `unique (employee_id, tipo)` a secas: una persona puede ser recontratada y tener un segundo onboarding años después. Lo que no puede es tener dos abiertos a la vez — eso son dos semáforos contradictorios de la misma cosa.
 
-- [ ] **Step 3: `rrhh_proceso_tareas`**
+- [x] **Step 3: `rrhh_proceso_tareas`**
 
 `proceso_id`, y **copia** de la plantilla: `carril`, `clase`, `clave`, `titulo`, `orden`, `obligatoria`, `bloquea_cierre`. Más el estado propio: `completada`, `completada_el`, `completada_por_email`, `ticket_id` (referencia nullable a `tickets`, `on delete set null`), `notas`.
 
@@ -88,7 +88,7 @@ Parcial y no `unique (employee_id, tipo)` a secas: una persona puede ser recontr
 
 `ticket_id` va acá y no un `proceso_tarea_id` en `tickets`: la dependencia nueva vive en el módulo nuevo.
 
-- [ ] **Step 4: RLS, grants, índices, y probar contra un Postgres real**
+- [x] **Step 4: RLS, grants, índices, y probar contra un Postgres real**
 
 RLS con cero políticas y `grant` a `service_role`, como las catorce tablas anteriores. Índices por `employee_id` y por `proceso_id`. Y las mismas comprobaciones del cierre del Incremento 2: idempotencia en tres pasadas, y que `deleteEmployee` de IT Manager siga borrando en cascada con las tablas nuevas colgando.
 
@@ -96,36 +96,61 @@ RLS con cero políticas y `grant` a `service_role`, como las catorce tablas ante
 
 ---
 
-### Task 2: El alta del colaborador en RRHH
+### Task 2: El alta del colaborador en RRHH ✅
 
 Es la tarea que la decisión de MPL vuelve prerrequisito de todo lo demás: hoy **RRHH no puede crear a nadie**. `lib/rrhh/` no tiene un solo `insert` sobre `employees` — verificado — así que el módulo administra un padrón que solo IT puede alimentar.
 
 **Files:**
 - Modify: `lib/rrhh/actions.ts` (o crear `lib/rrhh/padron-actions.ts`), `components/rrhh/colaboradores-view.tsx`
 
-- [ ] **Step 1: `crearColaborador(datos)`**
+- [x] **Step 1: `crearColaborador(datos)`**
 
 Guard primero, `canCreate`. Lo que RRHH sabe y el wizard de IT nunca supo: **fecha de ingreso**, empresa, departamento, puesto, jefatura y tipo de contrato. Es la razón de fondo de la decisión — el alta la hacía el portal que no tenía el dato.
 
 `estado_laboral` arranca en `'activo'`; el `CHECK` de la base admite `periodo_prueba`, pero cuál corresponde es política de MPL y el sistema no la inventa.
 
-- [ ] **Step 2: El correo duplicado, con nombre y apellido**
+- [x] **Step 2: El correo duplicado, con nombre y apellido**
 
 `employees.email` es **UNIQUE** (`20240101000000_init.sql:11`), y no es un detalle de esquema: ese correo es el vínculo con `portal_users` del que depende todo el alcance del módulo. Un `insert` duplicado devuelve un `23505` de PostgREST que en pantalla no dice nada útil.
 
 Se comprueba antes y se responde con la persona que ya existe y un enlace a su ficha. El caso real no es un error de dedo: es alguien recontratado, o alguien que RRHH cree nuevo y ya está en el padrón porque IT lo creó. Mandar a esa persona a la ficha existente es la respuesta correcta; crear un segundo `employees` con el mismo correo no lo es, y la base tampoco lo permitiría.
 
-- [ ] **Step 3: El formulario en `/portales/rrhh/colaboradores`**
+- [x] **Step 3: El formulario en `/portales/rrhh/colaboradores`**
 
 Con los catálogos ya normalizados como selectores —empresa, departamento, puesto, jefatura— no como texto libre. Al guardar, a la ficha de la persona.
 
 `empresa_id` se puede dejar vacío: el trigger `a_rrhh_empresa_por_defecto` pone la principal. Está probado contra un Postgres real en el cierre del Incremento 2.
 
-- [ ] **Step 4: La casilla de onboarding**
+- [x] **Step 4: La casilla de onboarding**
 
 El alta ofrece **iniciar el proceso de onboarding**, marcada por defecto **solo si la fecha de ingreso es hoy o futura**. Un ingreso con fecha pasada normalmente es RRHH poniendo al día el padrón, y arrancarle un onboarding a alguien que trabaja acá desde 2019 llenaría la pantalla de procesos que nadie va a cerrar.
 
 El cableado con el proceso llega en la Task 5; acá la casilla existe y decide.
+
+
+**Cómo quedó (Tasks 1 y 2)**
+
+- Tres tablas: `rrhh_plantilla_tareas` (17 tareas sembradas), `rrhh_procesos` y `rrhh_proceso_tareas`. `tickets` sin tocar: 16 columnas, verificado.
+- El índice único **parcial** funciona como se diseñó: rechaza dos procesos abiertos del mismo tipo, y acepta uno completado más uno nuevo — la recontratación.
+- **La regla "una derivada no se marca a mano" vive en la base**, no solo en la acción: un CHECK rechaza `completada = true` sobre una tarea derivada, al insertar y al actualizar. Es la que hace que el bloqueo del offboarding signifique algo.
+- Dos CHECK más que salieron de pensar en cómo se siembra mal una plantilla: una tarea de clase `ticket` sin `ticket_type` y una `derivada` en el carril de RRHH (no hay realidad que consultar) se rechazan.
+- `ticket_id` con `on delete set null`: si IT borra un ticket, la tarea vuelve a estar sin materializar. Borrar el ticket no puede borrar el hecho de que la tarea hace falta.
+
+**Un hallazgo que cambió la migración.** Al probar el alta contra un Postgres real: el UNIQUE de `employees.email` **distingue mayúsculas**. `Ana.Cruz@MPL.HN` y `ana.cruz@mpl.hn` entran como dos filas y la base no dice nada — y ese correo es la única llave entre `employees` y `portal_users`, sin FK. La comprobación de duplicado de la acción busca por el valor normalizado, así que no habría encontrado a alguien que IT creó con mayúsculas antes de este cambio: dos fichas de la misma persona, antigüedad partida en dos, sin un error en pantalla.
+
+Se cerró con un índice único sobre `lower(btrim(email))`, que lo impide para **todo** escritor y no solo para el alta. Si el padrón ya tuviera duplicados, la migración **falla ahí**, con el detalle del correo repetido — y fallar es lo correcto: cuál ficha conserva la antigüedad es una decisión a mano. La consulta para verlo antes está en `PENDIENTES.md` §2-quater.
+
+Se descartó comparar con `ilike`: un correo con guion bajo (`ana_cruz@mpl.hn`) haría de `_` un comodín y bloquearía un alta legítima. Probado: con el índice, ese correo entra bien.
+
+**El alta.** `lib/rrhh/padron.ts` es puro y probado (25 tests); la acción solo trae el permiso, el duplicado y el insert. Tres cosas que decidió la validación:
+
+- **La fecha de ingreso es obligatoria** aunque la columna sea nulable: es la razón de que el alta se haya movido a RRHH.
+- **Filtro de dedo en la fecha:** más de un año adelante se rechaza. Un `2036` donde iba `2026` no se ve — la persona queda sin antigüedad y sin períodos de vacaciones, indistinguible de un ingreso reciente porque `periodosDe` devuelve lista vacía en los dos casos.
+- **Los uuid vacíos viajan como `null`, nunca como `''`**: la cadena vacía produce un `invalid input syntax for type uuid` en vez de dejar el campo sin asignar. Verificado en la base.
+
+`status` y `estado_laboral` son fijos y no vienen de la entrada. `dept` **no se escribe**: la sincroniza el trigger desde `departamento_id`, y escribirla sería un segundo autor sobre la misma columna.
+
+El botón exige **alcance `todos`**, no solo `canCreate`: una jefatura tiene `canCreate` para registrar solicitudes de su equipo, no para incorporar gente a la empresa. La pantalla no lo ofrece y la acción lo rechaza igual.
 
 ---
 

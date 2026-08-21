@@ -1,18 +1,30 @@
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getColaboradores } from '@/lib/rrhh/queries'
-import { getDepartamentos } from '@/lib/rrhh/catalogos'
+import { getDepartamentos, getEmpresas, getPuestos } from '@/lib/rrhh/catalogos'
 import { describirAlcance } from '@/lib/rrhh/alcance'
 import { ColaboradoresView } from '@/components/rrhh/colaboradores-view'
+import { AltaColaborador } from '@/components/rrhh/alta-colaborador'
 import { Migaja } from '@/components/migaja'
 
 export default async function ColaboradoresPage() {
   const { perms, alcance } = await requireRrhhPerms()
+  const hoy = new Date().toISOString().slice(0, 10)
 
-  const [colaboradores, departamentos] = await Promise.all([
+  // Dar de alta incorpora a alguien al padrón de toda la empresa, así que exige alcance 'todos'
+  // igual que la acción. Una jefatura tiene canCreate para registrar solicitudes de su equipo
+  // (Incremento 2), no para contratar: mostrarle el formulario sería ofrecerle un botón que la
+  // acción va a rechazar.
+  const puedeDarDeAlta = perms.canCreate && alcance.tipo === 'todos'
+
+  const [colaboradores, departamentos, empresas, puestos] = await Promise.all([
     // El alcance decide a quién ve: un analista las 44 personas, una jefatura solo su equipo,
     // un colaborador solo a sí mismo.
     getColaboradores(alcance),
     getDepartamentos(),
+    puedeDarDeAlta ? getEmpresas() : Promise.resolve([]),
+    // `false`: el alta no necesita la banda salarial, así que no se pide. Lo que no se pide,
+    // no viaja — ni al servidor de render ni al navegador.
+    puedeDarDeAlta ? getPuestos(false) : Promise.resolve([]),
   ])
 
   return (
@@ -25,6 +37,17 @@ export default async function ColaboradoresPage() {
           {describirAlcance(alcance).toLowerCase()}
         </p>
       </header>
+      {puedeDarDeAlta && (
+        <AltaColaborador
+          empresas={empresas}
+          departamentos={departamentos}
+          puestos={puestos}
+          jefaturas={colaboradores.map(c => ({
+            id: c.id, first_name: c.first_name, last_name: c.last_name,
+          }))}
+          hoy={hoy}
+        />
+      )}
       <ColaboradoresView
         colaboradores={colaboradores}
         departamentos={departamentos}

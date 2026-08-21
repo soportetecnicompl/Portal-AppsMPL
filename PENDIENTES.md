@@ -458,3 +458,113 @@ el nombre lo pone el navegador del propio usuario— pero es el mismo error que 
 `lib/rrhh/documentos.ts:68`, donde la cola solo se acepta como extensión si cumple
 `/^\.[a-zA-Z0-9]{1,10}$/`. **La corrección es portar esas tres líneas**; no se tocó acá porque
 Reclamos está fuera del alcance de este incremento y tiene sus propias pruebas que hay que revisar.
+
+---
+
+# Pendientes del Incremento 3 de RRHH — Onboarding y offboarding (2026-08-23)
+
+## 1-quater. La décima migración
+
+`supabase/migrations/20260823000000_rrhh_procesos.sql` — la plantilla de tareas, los procesos y sus
+tareas, más un índice sobre `employees` que conviene leer antes de correr (§2-quater).
+
+Va después de las nueve anteriores. Probada contra un Postgres 16 con las nueve aplicadas desde
+cero: tres pasadas sin errores, y las diez restricciones nuevas comprobadas una por una.
+
+## 2-quater. ⚠️ ANTES DE CORRERLA: el correo del padrón
+
+La migración crea un índice único sobre `lower(btrim(email))` en `employees`, y **puede fallar**.
+Si falla, no es un error de la migración: es que el padrón ya tiene dos fichas de la misma persona
+escritas con distinta capitalización.
+
+**Correr esto primero.** Si devuelve filas, hay que resolverlas a mano antes de la migración:
+
+```sql
+-- Duplicados de capitalización. Debe dar 0 filas.
+select lower(btrim(email)) as correo, count(*) as fichas, array_agg(id) as ids
+from employees group by 1 having count(*) > 1;
+
+-- Correos guardados sin normalizar. Debe dar 0 filas.
+select id, first_name, last_name, email from employees where email <> lower(btrim(email));
+```
+
+**Por qué importa tanto:** `employees.email` ya tenía UNIQUE, pero **distingue mayúsculas** —
+verificado contra un Postgres real: `Ana.Cruz@MPL.HN` y `ana.cruz@mpl.hn` entran como dos filas y
+la base no dice nada. Y ese correo es la **única** llave entre `employees` y `portal_users`: no hay
+FK. Dos fichas de la misma persona significan la antigüedad partida en dos, el expediente partido
+en dos, y el vínculo del portal apuntando a una de las dos sin que nadie sepa a cuál.
+
+Si la segunda consulta devuelve filas pero la primera no, no hay duplicado: solo hay que
+normalizarlas, y entonces la migración pasa.
+
+```sql
+update employees set email = lower(btrim(email)) where email <> lower(btrim(email));
+```
+
+## 3-quater. El alta de colaborador — lo que cambia para RRHH
+
+Decisión de MPL: **el padrón se escribe en RRHH e IT lo consume.** Hasta ahora era al revés, y el
+alta la hacía el portal que no tenía la fecha de ingreso.
+
+- [ ] `/portales/rrhh/colaboradores` tiene ahora **Nuevo colaborador**. Pide nombre, apellido,
+      correo, sede y **fecha de ingreso** (obligatoria), más empresa, departamento, puesto,
+      jefatura y tipo de contrato.
+- [ ] El botón solo aparece con **alcance `todos`** — `admin_rrhh`, `analista_rrhh`. Una jefatura
+      tiene `canCreate` para registrar solicitudes de su equipo, no para contratar; la acción lo
+      rechaza además de que la pantalla no lo ofrezca.
+- [ ] La casilla **iniciar onboarding** viene marcada solo si el ingreso es hoy o futuro. Para
+      registrar a alguien que ya trabaja acá, dejala desmarcada.
+- [ ] **El correo que ya existe** no crea una segunda ficha: avisa quién es y enlaza a su ficha. Si
+      la persona está inactiva, el mensaje dice que hay que reactivarla para que conserve su
+      antigüedad.
+- [ ] Probar que el departamento elegido aparece en la columna "Depto" de
+      `/portales/it-manager/employees`: lo sincroniza el trigger, no la aplicación.
+
+**Todavía NO se le quitó a IT su formulario de alta.** Es la Task 6 del plan, y el orden importa:
+primero esta pantalla tiene que estar probada con datos reales. Mientras las dos existan, las dos
+funcionan — la de IT sigue creando gente sin fecha de ingreso, así que conviene usar la de RRHH.
+
+## 4-quater. Lo que YA quedó verificado contra un Postgres 16 real
+
+- **Idempotencia:** tres pasadas de la migración, cero errores.
+- **El índice único parcial** (un solo proceso abierto por persona y tipo) hace exactamente lo que
+  dice: rechaza dos onboardings abiertos, rechaza uno abierto más uno bloqueado, y **acepta** un
+  onboarding completado más uno nuevo — que es el caso de la recontratación.
+- **Una tarea derivada no se puede marcar a mano**, ni al insertarla ni con un update: lo impide un
+  CHECK, no solo la acción. Es la regla que hace que el bloqueo del offboarding signifique algo.
+- **`deleteEmployee` de IT Manager sigue funcionando** con las tres tablas nuevas colgando: el
+  proceso y sus diez tareas se van en cascada, el **catálogo de plantillas queda intacto**, y el
+  ticket sobrevive con `employee_id` nulo como siempre hizo.
+- **Borrar un ticket no borra la tarea:** vuelve a estar sin materializar. Borrar el ticket no puede
+  borrar el hecho de que la tarea hace falta.
+- **La tabla `tickets` no cambió:** 16 columnas, ninguna de proceso.
+- **El alta, con el insert exacto que manda la acción:** los dos triggers hacen su parte — la
+  empresa principal se asigna sola y `dept` se sincroniza desde `departamento_id`.
+- **El índice nuevo de correo** rechaza el duplicado de capitalización y el de espacios, acepta un
+  correo genuinamente distinto, y acepta uno con guion bajo (que una comparación con `ilike` habría
+  confundido con cualquier carácter).
+
+## 5-quater. La checklist sembrada — es una PROPUESTA
+
+17 tareas: onboarding 5 de RRHH + 5 de IT, offboarding 4 de RRHH + 3 de IT. Están en
+`rrhh_plantilla_tareas` y **se ajustan desde la tabla, sin desplegar nada**.
+
+- [ ] Revisarla con RRHH y corregirla. Es la pregunta abierta 2 del plan, y media hora sentados
+      evita que la pantalla nazca con tareas que nadie hace y sin las que sí.
+
+Las dos que **bloquean** el cierre de una baja son `equipos_devueltos` y `licencias_revocadas`, y
+las dos son derivadas: se comprueban contra el inventario y nadie las puede marcar.
+
+```sql
+-- Ver la checklist actual
+select tipo_proceso, carril, orden, clase, clave, titulo, obligatoria, bloquea_cierre
+from rrhh_plantilla_tareas where activo order by tipo_proceso, carril, orden;
+
+-- Desactivar una tarea que MPL no usa (no se borra: los procesos ya corridos la conservan)
+update rrhh_plantilla_tareas set activo = false where clave = 'induccion';
+```
+
+⚠️ Si se agrega una tarea de clase `derivada`, su `clave` tiene que ser una de las cuatro que el
+motor sabe comprobar (`equipo_asignado`, `licencias_asignadas`, `equipos_devueltos`,
+`licencias_revocadas`). Una clave derivada que el motor no conozca es una tarea que no se va a
+poder cerrar nunca.
