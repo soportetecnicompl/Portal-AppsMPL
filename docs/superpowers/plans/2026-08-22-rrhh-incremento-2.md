@@ -1,0 +1,205 @@
+# RRHH Incremento 2 (Vacaciones y ausencias) — Plan de Implementación
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Que RRHH deje de llevar las vacaciones en Excel: saldo por antigüedad calculado desde el Código del Trabajo, solicitudes con aprobación de jefatura, calendario de ausencias, y el registro de ausencias que la planilla del Incremento 5 va a consumir.
+
+**Architecture:** Una sola tabla de solicitudes para todo lo que se aprueba, una sola bandeja para la jefatura. El saldo no se guarda como número: se **deriva** de los períodos de servicio menos lo tomado, para que no exista un contador que pueda quedar desincronizado de los hechos. Los días hábiles y los feriados son lógica pura y datos, nunca constantes en el código.
+
+**Tech Stack:** Next.js 15 (App Router, Server Components y server actions), TypeScript, Supabase, Tailwind con tokens Merlin, lucide-react, Vitest.
+
+**Spec:** `docs/superpowers/specs/2026-08-21-rrhh-brainstorm.md` (§9 Incremento 2, §8 marco legal, §12 demo de Legadmi)
+
+**Depende de:** Incrementos 0 y 1, ya implementados y con sus siete migraciones aplicadas en la nube. Reutiliza `diasVacacionesPorAntiguedad` y `antiguedad` de `lib/rrhh/organigrama.ts`, que ya calculan el derecho del artículo 346.
+
+## Global Constraints
+
+Heredadas y vigentes: rama `claude/hr-module-brainstorm-7kw9dg`, nunca `main`; commits como `MPL Soporte Tecnico <soportetecnico@mpl.hn>`; todo en español; tokens Merlin; migraciones idempotentes aplicadas a mano; `supabase/schema.sql` no se toca; nada bajo `app/api/rrhh/*`; `select('*')` prohibido en `lib/rrhh/`; toda server action llama al guard antes de tocar la base; verificación con `npm test`, `npx tsc --noEmit` y `npm run build`, **nunca `npm run lint`**.
+
+**Línea base a preservar:** al cerrar el Incremento 1 eran **273 tests** y `tsc --noEmit` exit 0.
+
+Y estas, propias de este incremento:
+
+- **Los feriados son DATOS, no código.** Ver §"La decisión de los feriados" abajo. Ninguna fecha de feriado se calcula con un algoritmo dentro del código.
+- **El saldo se deriva, no se almacena.** No hay una columna `dias_disponibles` que alguien pueda actualizar mal. El saldo es una función de los períodos y de las ausencias aprobadas, y se calcula al leer. Un contador denormalizado es la forma más común de que un módulo de vacaciones empiece a mentir.
+- **Nada de compensación entra en este incremento.** Las vacaciones pagadas y el descuento por permiso sin sueldo son cálculo de planilla: Incremento 5. Acá se registra el hecho (cuántos días, de qué tipo), no su valor en lempiras.
+- **Toda fecha se maneja como texto ISO `YYYY-MM-DD`**, igual que en documentos y antigüedad. El orden alfabético es el cronológico y eso elimina los errores de zona horaria. La fecha de referencia la calcula siempre el servidor.
+- **`rrhh_ausencias` es el contrato con el Incremento 5.** Es lo que la planilla va a leer para saber qué descontar. Su forma se diseña pensando en ese consumidor, no solo en la pantalla de hoy.
+
+### La decisión de los feriados
+
+Los feriados nacionales de Honduras se dividen en dos clases:
+
+- **Fijos:** 1 de enero, 14 de abril (Día de las Américas), 1 de mayo (Día del Trabajo), 15 de septiembre (Independencia), 25 de diciembre.
+- **Móviles:** Semana Santa (jueves, viernes y sábado, que dependen de la Pascua) y la **Semana Morazánica**, que el Decreto 130-2014 creó consolidando los feriados del 3, 12 y 21 de octubre en una sola semana.
+
+**Los móviles NO se calculan en código.** Dos razones:
+
+1. La regla exacta de la Semana Morazánica no se puede afirmar con certeza desde aquí, y un feriado mal calculado descuenta un día de vacaciones que no corresponde — un error que el colaborador nota y que erosiona la confianza en el módulo entero.
+2. Es exactamente el mismo principio que el spec ya fijó para la planilla: **parámetros versionados en tabla, nunca constantes en el código**. Un algoritmo de Pascua enterrado en un `.ts` es una constante disfrazada.
+
+Así que van en `rrhh_feriados`, una fila por fecha y por año, con un seed de los fijos hasta 2030 y **los móviles pendientes de cargar**. La pantalla avisa cuando un año no tiene feriados cargados, en vez de calcular días hábiles con datos incompletos y no decir nada.
+
+---
+
+### Task 1: La migración
+
+**Files:**
+- Create: `supabase/migrations/20260822000003_rrhh_vacaciones.sql`
+
+- [ ] **Step 1: `rrhh_feriados`**
+
+`fecha date primary key`, `nombre`, `tipo` (`fijo` | `movil`), `anio` generado o índice por año. La PK es la fecha: un feriado es una fecha, y eso impide duplicarlo por descuido.
+
+Seed de los cinco fijos de 2026 a 2030. Los móviles **no** se siembran: se cargan a mano y hay una consulta de verificación que dice qué años están incompletos.
+
+- [ ] **Step 2: `rrhh_periodos_vacaciones`**
+
+Un período por año de servicio: `employee_id`, `numero` (1, 2, 3…), `desde`, `hasta`, `dias_derecho`, `dias_iniciales` (lo que venía del Excel), `vence_el`, `cerrado`.
+
+`dias_iniciales` existe para la carga inicial: es el saldo que traía la persona del Excel, y va **separado** de `dias_derecho` para que siempre se pueda distinguir lo que el sistema calculó de lo que se importó. Sin esa separación, un error de importación se vuelve indistinguible de un error de cálculo.
+
+Unique por `(employee_id, numero)`.
+
+- [ ] **Step 3: `rrhh_solicitudes` — una sola tabla**
+
+`tipo` (`vacaciones`, `permiso_con_sueldo`, `permiso_sin_sueldo`, `home_office`), `estado` (`borrador`, `pendiente`, `aprobada`, `rechazada`, `cancelada`), `desde`, `hasta`, `dias_habiles`, `motivo`, `solicitante_email`, `aprobador_email`, `resuelto_el`, `resolucion`.
+
+Una tabla y no una por tipo: es **una sola bandeja de aprobación** para la jefatura, un solo motor de estados y un solo lugar donde auditar quién aprobó qué. Misma lección que `lib/reclamos/estados.ts`.
+
+`dias_habiles` se guarda calculado y no se recalcula al leer: los feriados de un año pueden cargarse después, y una solicitud ya aprobada no puede cambiar de días retroactivamente. Es el mismo principio del snapshot de la planilla.
+
+- [ ] **Step 4: `rrhh_ausencias` — el contrato con la planilla**
+
+`employee_id`, `tipo`, `fecha` (una fila por DÍA, no un rango), `solicitud_id` opcional, `periodo_id` opcional, `origen` (`solicitud` | `directa`).
+
+**Una fila por día** y no un rango: es lo que la planilla necesita para preguntar "cuántos días de permiso sin sueldo cayeron en esta quincena", que es una pregunta sobre un período de pago que puede cortar un rango por la mitad. Con rangos, esa consulta requiere aritmética de intersección en cada corrida.
+
+Unique por `(employee_id, fecha, tipo)`: la misma persona no puede tener dos veces el mismo tipo de ausencia el mismo día.
+
+- [ ] **Step 5: RLS, grants, índices, y probar contra un Postgres real**
+
+Como en los incrementos anteriores: RLS con cero políticas, `grant` a `service_role`, y verificar con SQL —no razonando— la idempotencia, los unique, y que `deleteEmployee` de IT Manager siga funcionando con las tablas nuevas colgando.
+
+---
+
+### Task 2: Días hábiles y feriados
+
+Es la lógica que más se puede equivocar y la que más vale testear: aritmética de fechas con exclusiones.
+
+**Files:**
+- Create: `lib/rrhh/habiles.ts`, `lib/rrhh/habiles.test.ts`
+
+- [ ] **Step 1: Los tests que fallan**
+
+Casos obligatorios: un solo día; un rango que empieza y termina el mismo día hábil; un rango entero de fin de semana (0 días); un rango que cruza un fin de semana; un feriado en medio; un feriado que cae en sábado (no descuenta dos veces); cruce de mes; cruce de año; `desde > hasta` (0, no negativo); año bisiesto.
+
+- [ ] **Step 2: `contarDiasHabiles(desde, hasta, feriados)`**
+
+Cuenta días hábiles inclusivos, excluyendo sábados, domingos y las fechas del conjunto de feriados. El conjunto entra por parámetro: la función no sabe de dónde salen los feriados y por eso es pura.
+
+- [ ] **Step 3: `expandirDias(desde, hasta, feriados)`**
+
+Devuelve la lista de fechas hábiles del rango. Es lo que alimenta las filas de `rrhh_ausencias` — una por día.
+
+- [ ] **Step 4: `aniosSinFeriados(desde, hasta, feriadosCargados)`**
+
+Devuelve los años del rango que **no** tienen feriados cargados. Es lo que permite que la pantalla avise en vez de calcular con datos incompletos. Sin esto, una solicitud de enero de 2027 contaría los feriados de 2027 como inexistentes y daría más días hábiles de los reales.
+
+---
+
+### Task 3: El motor de saldo
+
+**Files:**
+- Create: `lib/rrhh/saldo.ts`, `lib/rrhh/saldo.test.ts`
+
+- [ ] **Step 1: Los períodos que le corresponden a alguien**
+
+`periodosDe(fechaIngreso, hoy)` genera un período por año de servicio cumplido, cada uno con sus días de derecho según el artículo 346 —reutilizando `diasVacacionesPorAntiguedad`— y su fecha de vencimiento.
+
+- [ ] **Step 2: El saldo, derivado**
+
+`calcularSaldo(periodos, ausencias, hoy)` devuelve, por período: derecho, tomado, vencido, disponible. Y un total.
+
+**No hay ninguna columna de saldo en la base.** El saldo es esta función. Un contador almacenado es la forma más común de que un módulo de vacaciones empiece a mentir: alguien corrige una ausencia a mano, el contador no se enteró, y a partir de ahí los dos números discrepan sin que nadie sepa cuál es el bueno.
+
+- [ ] **Step 3: El vencimiento**
+
+El Código del Trabajo limita la acumulación. La regla exacta (cuántos períodos se pueden acumular antes de perderse) **es una pregunta abierta para el contador** — se implementa parametrizable con un valor por defecto documentado, no cableada.
+
+- [ ] **Step 4: Tests de los casos que importan**
+
+Alguien con menos de un año (0 días); exactamente un año; varios períodos acumulados; un período parcialmente tomado; un período vencido; una solicitud que cruza dos períodos.
+
+---
+
+### Task 4: La carga de saldos iniciales
+
+**Es el hueco que el demo de Legadmi reveló y que bloqueaba este incremento.** Sin esto, el día uno el saldo está mal para las 45 personas.
+
+**Files:**
+- Create: `app/portales/rrhh/vacaciones/carga/page.tsx`, `components/rrhh/carga-saldos-view.tsx`, `lib/rrhh/carga-saldos.ts` + test
+
+- [ ] **Step 1: Conciliación, no importación a ciegas**
+
+La pantalla muestra, por colaborador: lo que **el sistema calcula** desde su fecha de ingreso, lo que **RRHH dice** que tiene en el Excel, y la **diferencia**. RRHH confirma o corrige fila por fila.
+
+Importar el Excel sin conciliar sería peor que capturar a mano: un error de importación quedaría indistinguible de un cálculo correcto, y nadie volvería a revisarlo.
+
+- [ ] **Step 2: Lo importado queda marcado**
+
+Va a `dias_iniciales`, separado de `dias_derecho`. Siempre se puede responder "¿este número lo calculó el sistema o vino del Excel?".
+
+---
+
+### Task 5: Solicitudes y bandeja de aprobación
+
+**Files:**
+- Create: `lib/rrhh/solicitudes.ts`, `lib/rrhh/solicitudes-actions.ts`, `lib/rrhh/estados-solicitud.ts` + tests, `app/portales/rrhh/vacaciones/page.tsx`, `components/rrhh/solicitudes-view.tsx`
+
+- [ ] **Step 1: La máquina de estados, pura y testeada**
+
+`transicionesValidas(estado)` y `puedeTransicionar(de, a, perms)`. Modelada como `lib/reclamos/estados.ts`. Reglas: solo `pendiente` se aprueba o rechaza; una `aprobada` solo se cancela; nadie aprueba su propia solicitud —**ni siquiera un admin**, porque eso es control interno y no un permiso.
+
+- [ ] **Step 2: Aprobar es un acto con consecuencias**
+
+Aprobar una solicitud **materializa las ausencias**: una fila por día hábil en `rrhh_ausencias`. En la misma acción, no en dos — igual que el movimiento al cambiar un salario. Si no, existiría una solicitud aprobada que la planilla no ve.
+
+- [ ] **Step 3: Validar contra el saldo al aprobar, no solo al solicitar**
+
+Entre solicitar y aprobar puede haber pasado otra solicitud. Se revalida en la aprobación, que es el momento en que el saldo se compromete.
+
+- [ ] **Step 4: La bandeja**
+
+Filtra por el alcance: una jefatura ve las de su equipo. Con el aviso de años sin feriados cargados de la Task 2.
+
+---
+
+### Task 6: Calendario de ausencias
+
+**Files:** `components/rrhh/calendario-view.tsx`, `lib/rrhh/calendario.ts` + test
+
+- [ ] **Step 1: Quién está fuera y cuándo**, por sede y departamento, con el alcance aplicado. Es lo que evita aprobar tres vacaciones simultáneas en un equipo de cuatro.
+- [ ] **Step 2: El solapamiento como dato, no como prohibición.** La pantalla lo muestra al aprobar; no lo bloquea. Cuántas personas pueden faltar a la vez es una decisión de la jefatura, no una regla que el sistema deba imponer.
+
+---
+
+### Task 7: Autoservicio del colaborador
+
+- [ ] **Step 1: Su saldo y su historial**, con alcance `propio`.
+- [ ] **Step 2: Solicitar.** Es la primera escritura del rol `colaborador`, así que revisar la matriz: hoy tiene `canCreate: false`. **Decisión pendiente** (ver Preguntas abiertas).
+
+---
+
+### Task 8: Verificación y cierre
+
+- [ ] La tríada. Probar la migración contra un Postgres real. Recorrido de no-regresión de IT Manager. Actualizar `PENDIENTES.md`.
+
+---
+
+## Preguntas abiertas
+
+1. **¿Cuántos períodos de vacaciones se pueden acumular antes de vencerse?** El Código del Trabajo limita la acumulación pero la regla exacta hay que confirmarla con el contador. Se implementa parametrizable con un valor por defecto documentado.
+2. **¿El colaborador solicita, o solicita RRHH por él?** Hoy `colaborador` tiene `canCreate: false` y el spec dice "autoservicio de consulta". Pero una solicitud de vacaciones es el caso de autoservicio más natural que existe. Si se abre, es un cambio de una línea en el seed — y conviene decidirlo antes de acostumbrar a nadie al flujo contrario.
+3. **Los feriados móviles de 2026 en adelante.** Semana Santa y Semana Morazánica: hay que cargarlos. ¿Quién los confirma?
+4. **¿Las vacaciones se piden en días hábiles o corridos?** El artículo 346 habla de días hábiles y este plan asume eso, pero vale confirmar cómo lo lleva MPL hoy en el Excel: si lo lleva en corridos, los saldos importados no van a cuadrar con lo calculado y la conciliación de la Task 4 lo va a mostrar como diferencia sistemática.
