@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { XCircle, History } from 'lucide-react'
 import { buscarPolizasAction, busquedasRecientesAction, crearReclamoGM } from '@/lib/reclamos/actions'
 import { validarFechaGasto, hoyISO } from '@/lib/reclamos/fecha-gasto'
+import { identidadAsegurado } from '@/lib/reclamos/identidad'
 import type { Poliza, PolizaDependiente } from '@/lib/reclamos/polizas'
 import { AdjuntosDrop } from '@/components/reclamos/adjuntos-drop'
 import type { AdjuntoPendiente } from '@/lib/reclamos/schemas'
@@ -108,7 +109,7 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
         poliza_numero: poliza.numero_poliza ?? '',
         aseguradora: poliza.aseguradora ?? '',
         asegurado_nombre: poliza.nombre_titular ?? poliza.cliente_principal ?? '',
-        asegurado_identidad: poliza.identidad ?? identidad,
+        asegurado_identidad: identidadAsegurado(poliza, identidad),
         datos_tipo: {
           diagnostico: diagnostico.trim(),
           total: Number(total),
