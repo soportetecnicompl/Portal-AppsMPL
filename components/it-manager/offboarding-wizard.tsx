@@ -1,11 +1,12 @@
 'use client'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Laptop, Monitor, Smartphone, Plug, Package, Check, KeyRound, DollarSign, AlertTriangle, ArrowDown, ArrowLeft, ArrowRight } from 'lucide-react'
+import { Laptop, Monitor, Smartphone, Plug, Package, Check, KeyRound, DollarSign, AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, Link2 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { confirmOffboarding } from '@/lib/it-manager/actions'
 import { empName, licAnnualCost } from '@/lib/it-manager/types'
 import { moneda } from '@/lib/formato'
+import { etiquetaEquipo } from '@/lib/it-manager/vinculos'
 import type { Employee, Asset, License } from '@/lib/it-manager/types'
 
 const ASSET_ICONS: Record<string, LucideIcon> = {
@@ -219,6 +220,12 @@ export function OffboardingWizard({ employees, assets, licenses, allAssignments 
                       <div className="flex items-center gap-2 mb-1">
                         <Icon className="w-4 h-4 text-ink-60" strokeWidth={2} aria-hidden />
                         <span className="font-medium text-sm text-brand-100">{a.brand} {a.model}</span>
+                        {a.parent_id && (
+                          <span className="inline-flex items-center gap-1 text-[10px] text-ink-60" title="Cuelga de otro equipo">
+                            <Link2 className="w-3 h-3 flex-shrink-0" strokeWidth={2} aria-hidden />
+                            vinculado
+                          </span>
+                        )}
                       </div>
                       <div className="font-mono text-xs text-brand bg-ink-0 border border-brand-10 rounded px-1.5 py-0.5 inline-block">
                         {a.serie || '—'}

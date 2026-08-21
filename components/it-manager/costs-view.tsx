@@ -177,7 +177,7 @@ export function CostsView({ licenses, assignments }: Props) {
                     {l.billing_cycle === 'monthly' ? 'Mensual' : 'Anual'}
                   </span>
                 </td>
-                <td className="px-4 py-2.5 font-mono text-xs font-semibold text-brand">${l.cost_per_unit}</td>
+                <td className="px-4 py-2.5 font-mono text-xs font-semibold text-brand">{moneda(l.cost_per_unit, { decimales: 2 })}</td>
                 <td className="px-4 py-2.5">
                   <div className="flex items-center gap-2">
                     <div className="w-16 h-1.5 bg-ink-10 rounded-full overflow-hidden">

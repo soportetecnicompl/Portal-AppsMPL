@@ -407,7 +407,7 @@ export function LicensesView({ licenses, employees }: Props) {
                   <td className="px-4 py-3 text-ink-60 text-xs">{l.plan}</td>
                   <td className="px-4 py-3"><span className="inline-flex px-2 py-0.5 rounded text-xs font-semibold bg-brand-10 text-brand">{l.company}</span></td>
                   <td className="px-4 py-3 text-ink-60 text-xs">{l.provider}</td>
-                  <td className="px-4 py-3 font-mono font-semibold text-brand text-xs">${l.cost_per_unit}</td>
+                  <td className="px-4 py-3 font-mono font-semibold text-brand text-xs">{moneda(l.cost_per_unit, { decimales: 2 })}</td>
                   <td className="px-4 py-3">
                     <span className={`inline-flex px-2 py-0.5 rounded text-xs font-semibold ${l.billing_cycle === 'monthly' ? 'bg-warning-10 text-warning-150' : 'bg-brand-10 text-brand'}`}>
                       {l.billing_cycle === 'monthly' ? 'Mensual' : 'Anual'}

@@ -6,6 +6,7 @@ import type { LucideIcon } from 'lucide-react'
 import { createEmployee, confirmOnboarding } from '@/lib/it-manager/actions'
 import { empName, licAnnualCost } from '@/lib/it-manager/types'
 import { moneda } from '@/lib/formato'
+import { hijosDe, etiquetaEquipo } from '@/lib/it-manager/vinculos'
 import type { Employee, Asset, License } from '@/lib/it-manager/types'
 
 const ASSET_ICONS: Record<string, LucideIcon> = {
@@ -46,7 +47,14 @@ export function OnboardingWizard({ employees, availableAssets, licenses }: Props
   const selectedEmp = employees.find(e => e.id === empId)
 
   function toggleAsset(id: string) {
-    setSelectedAssets(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
+    // Marcar un equipo principal marca lo que cuelga de él: se entregan juntos.
+    const hijos = hijosDe(availableAssets, id).map(h => h.id)
+    const conjunto = [id, ...hijos]
+    setSelectedAssets(prev =>
+      prev.includes(id)
+        ? prev.filter(x => !conjunto.includes(x))
+        : [...prev.filter(x => !conjunto.includes(x)), ...conjunto],
+    )
   }
 
   function toggleLicense(id: string) {
@@ -257,8 +265,15 @@ export function OnboardingWizard({ employees, availableAssets, licenses }: Props
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-3">
-                {availableAssets.map(a => {
+                {/* Los hijos no llevan tarjeta propia: van dentro de la de su
+                    principal, porque se entregan con él. Los que cuelgan de un
+                    equipo que NO está disponible sí se muestran solos, para no
+                    perderlos de la lista. */}
+                {availableAssets
+                  .filter(a => !a.parent_id || !availableAssets.some(x => x.id === a.parent_id))
+                  .map(a => {
                   const Icon = ASSET_ICONS[a.type] ?? Package
+                  const hijos = hijosDe(availableAssets, a.id)
                   return (
                     <div
                       key={a.id}
@@ -277,7 +292,15 @@ export function OnboardingWizard({ employees, availableAssets, licenses }: Props
                         {a.serie || '—'}
                       </div>
                       {a.purchase_price > 0 && (
-                        <div className="text-xs text-ink-60 mt-1">${a.purchase_price}</div>
+                        <div className="text-xs text-ink-60 mt-1">{moneda(a.purchase_price)}</div>
+                      )}
+                      {hijos.length > 0 && (
+                        <div className="mt-2 pt-2 border-t border-brand-10 space-y-1">
+                          <p className="text-[10px] uppercase tracking-wide text-ink-60 font-semibold">Se entrega con</p>
+                          {hijos.map(h => (
+                            <p key={h.id} className="text-xs text-ink-60">· {etiquetaEquipo(h)}</p>
+                          ))}
+                        </div>
                       )}
                     </div>
                   )
