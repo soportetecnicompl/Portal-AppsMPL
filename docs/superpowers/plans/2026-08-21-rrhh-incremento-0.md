@@ -184,7 +184,7 @@ Abrir `/portales/admin/roles` (ya abre en RRHH: `roles-view.tsx:291-292` selecci
 - Produces: tablas `rrhh_departamentos` y `rrhh_puestos`; columnas `departamento_id`, `puesto_id`, `jefe_id`, `tipo_contrato`, `estado_laboral` en `employees`; `normalizarNombre()` en `lib/rrhh/normalizar.ts`.
 - Consumes: `employees.dept` (solo lectura, para el backfill).
 
-**Nota de alcance:** `jefe_id` está en el Incremento 1 del spec (§5.1), pero es el **único** insumo del alcance `equipo`. Sin ella el rol `jefatura` existe y no ve a nadie, o sea que el escalón intermedio del piso de permisos queda inerte. Se adelanta a este incremento por eso. **Ver Pregunta Abierta 4.**
+**Nota de alcance:** `jefe_id` está en el Incremento 1 del spec (§5.1), pero es el **único** insumo del alcance `equipo`. Sin ella el rol `jefatura` existe y no ve a nadie, o sea que el escalón intermedio del piso de permisos queda inerte. Se adelanta a este incremento por eso, **decidido y aprobado** (ver Decisiones resueltas).
 
 - [ ] **Step 1: Escribir el test que falla**
 
@@ -289,12 +289,17 @@ Patrón `insert … select … where not exists`, igual que la Fase 0.
 | `admin_rrhh` | Administrador RRHH | red | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `analista_rrhh` | Analista de RRHH | blue | ✓ | ✓ | — | ✓ | — | — | ✓ |
 | `auditor` | Auditor | amber | — | — | — | — | — | — | ✓ |
-| `jefatura` | Jefatura | purple | — | — | — | — | ✓ | — | — |
-| `colaborador` | Colaborador | gray | — | — | — | — | — | — | — |
+| `jefatura` | Jefatura | purple | ✓ | — | — | — | ✓ | — | — |
+| `colaborador` | Colaborador | gray | — | — | — | — | — | — | ✓ |
 
 Colores según la convención ya establecida en los seeds: `red` = admin en los 4 portales, `blue` = rol operativo, `purple` = aprobador (igual que el `aprobador` de Órdenes de Trabajo — la jefatura aprueba), `gray` = mínimo privilegio, `amber` estaba libre. `amber`, `purple` y `gray` ya existen en `ROLE_COLORS` y en el array `COLORS` de `roles-view.tsx:53`, así que no hay que tocar ninguno de los dos.
 
 Las `description` deben decir **explícitamente** si el rol ve compensación (p. ej. "Ve la compensación de toda la empresa"): es el único texto que el super admin va a leer al otorgar el acceso.
+
+Dos filas de esta tabla vienen de decisiones tomadas, no del spec original:
+
+- **`jefatura` lleva `can_create`**, para que pueda registrar la solicitud de alguien de su equipo que no tiene cuenta. Sigue **sin** `can_edit`, `can_delete` ni `can_ticket`, y sin ver compensación: aprueba y captura, nada más.
+- **`colaborador` lleva `can_see_compensation`**, que combinado con su alcance `propio` significa exactamente "ve la suya y solo la suya". El permiso dice qué columnas se leen; el alcance, de quién.
 
 - [ ] **Step 2: Aplicar y verificar el orden**
 
@@ -382,9 +387,18 @@ describe('buildPerms', () => {
     }
   })
 
-  it('la jefatura aprueba sin ver compensación', () => {
-    expect(buildPerms('jefatura').canApprove).toBe(true)
-    expect(buildPerms('jefatura').canSeeCompensation).toBe(false)
+  it('la jefatura aprueba y captura, sin ver compensación', () => {
+    const j = buildPerms('jefatura')
+    expect(j.canApprove).toBe(true)
+    expect(j.canCreate).toBe(true)    // registra la solicitud de su equipo
+    expect(j.canEdit).toBe(false)
+    expect(j.canSeeCompensation).toBe(false)
+  })
+
+  // 'Ve la propia' = permiso true x alcance 'propio'. No es un tercer valor del permiso.
+  it('el colaborador ve compensación, y su alcance la limita a la suya', () => {
+    expect(buildPerms('colaborador').canSeeCompensation).toBe(true)
+    expect(buildPerms('colaborador').canCreate).toBe(false)
   })
 })
 ```
@@ -440,6 +454,7 @@ Sin la marca, la firma obligatoria no protege nada: el olvido pasa de error de c
 Molde de `lib/reclamos/guard.ts` (el patrón más reciente, el único con archivo dedicado e `import 'server-only'`), más:
 
 - **`is_super_admin` se traduce a la clave `admin_rrhh`**, no a `'admin'`. Los otros cuatro módulos copian `roleKey = isSuperAdmin ? 'admin' : access.role`; aquí eso haría que `getPortalRoleByKey('rrhh','admin')` devuelva `null` y el super admin caiga **siempre** al fallback de código — un comportamiento decidido por accidente al elegir el nombre de la clave. Se expresa con una constante `ROL_SUPER_ADMIN`, para que el acoplamiento sea visible en vez de implícito.
+- **`SUPER_ADMIN_VE_COMPENSACION = true`**, como constante exportada y no como efecto lateral de heredar el rol admin. Decidido y aprobado: el super admin ya administra `portal_roles` y `user_portal_access`, así que podría concedérselo en dos clics — negarlo sería teatro, no seguridad. La constante existe para que la decisión quede escrita y auditable en un solo lugar.
 - El vínculo `portal_users → employees` es el **correo normalizado** (`trim().toLowerCase()`), con `.eq('email', normalizarEmail(email))`. **No** `.ilike()`: sin comodines parece un match exacto insensible a mayúsculas, pero trata `%` y `_` del correo como comodines.
 - Los roles de alcance `todos` no necesitan fila en `employees`. Los de alcance `equipo` y `propio` **sí**, y si falta se lanza `ErrorRrhh('sin_vinculo')` con el correo en el mensaje. **No degradar a lista vacía**: en pantalla se lee como "no hay datos" y esconde una configuración incompleta.
 - Las tres columnas nuevas se leen con `?? codigo.canX`, porque en `PortalRoleDB` son opcionales.
@@ -577,20 +592,23 @@ En `PENDIENTES.md`: las 4 migraciones de este incremento y si corrieron en la nu
 
 ---
 
-## Preguntas abiertas — resolver antes de codificar
+## Decisiones resueltas (2026-08-21)
 
-Cuatro de las siete cambian código de este incremento.
+Las cuatro que cambiaban código de este incremento ya están tomadas y aplicadas arriba.
 
-1. **`colaborador` y su propia compensación.** El seed de la Task 3 pone `can_see_compensation = false` para `colaborador`, pero el spec §6 dice "la propia". Con el diseño de la Task 4 ("ver la propia" = `canSeeCompensation: true` × `alcance: 'propio'`), la tabla del spec exige `true`. Hoy la BD gana en runtime, así que el efecto es *fail-closed* — nadie ve más de lo debido —, pero **el seed y el spec se contradicen** y hay que elegir uno. *(Cambia el seed de la Task 3.)*
+| Decisión | Resolución | Qué cambió |
+|---|---|---|
+| ¿Adelantar `jefe_id` del Incremento 1 a este? | **Sí.** Es el único insumo del alcance `equipo`; sin ella el rol `jefatura` existe y no ve a nadie. | Task 2: la columna entra en la migración de catálogos. |
+| `colaborador` y su propia compensación | **`can_see_compensation = true`.** Combinado con el alcance `propio` significa "ve la suya y solo la suya", que es lo que dice el spec §6. | Task 3: la fila del seed. Task 4: la tabla de `buildPerms` y su test. |
+| ¿La `jefatura` escribe? | **Aprueba y puede registrar solicitudes por su equipo.** Sin `can_edit`, `can_delete` ni `can_ticket`, y sin ver compensación. | Task 3: `can_create = true` en su fila. Task 4: la tabla de `buildPerms` y su test. |
+| ¿`is_super_admin` ve compensación? | **Sí**, con `SUPER_ADMIN_VE_COMPENSACION = true` como constante explícita. Ya administra los permisos: podría concedérselo en dos clics. | Task 5: el guard. |
 
-2. **¿La `jefatura` escribe algo, o solo aprueba?** El seed la deja en `create/edit/ticket = false` y el código se alineó hacia abajo (regla: el fallback nunca concede más que el seed). Pero el spec §2 dice "RRHH y jefaturas operan", lo que sugiere que debería poder al menos registrar una solicitud por un miembro de su equipo. *(Cambia el seed de la Task 3 y la tabla de `buildPerms`.)*
+## Preguntas abiertas
 
-3. **Super admin y compensación (§11.5 del spec).** La propuesta es `SUPER_ADMIN_VE_COMPENSACION = true`, con el argumento de que el super admin ya administra `portal_roles` y podría concedérselo en dos clics. Es la única decisión de esta pieza que no se deduce del spec y necesita confirmación explícita. *(Cambia el guard de la Task 5.)*
+Ninguna bloquea el arranque; las tres son de puesta en marcha o de convención.
 
-4. **¿Se acepta adelantar `jefe_id` a este incremento?** Estrictamente el spec la pone en el Incremento 1 (§5.1). Se pidió porque es el **único** insumo del alcance `equipo`: sin ella el rol `jefatura` existe y no ve a nadie. *(Cambia la migración de la Task 2.)*
+1. **La fila de `portal_users` para Michelle (`rrhh@mpl.hn`).** ¿Entra en este incremento o se hace después? Ya está en `employees` (`seed.sql:36`) pero no en `portal_users`, así que hasta que exista el módulo no tiene ni un usuario real. Solo un super admin puede crearla (Task 8, Step 4).
 
-5. **La fila de `portal_users` para Michelle.** ¿Entra en este incremento? Sin ella el módulo no tiene ni un usuario real, y solo un super admin puede crearla.
+2. **¿Se acepta que `lib/rrhh/queries.ts` lance en vez de devolver `[]` cuando Supabase da error?** Rompe a propósito la convención del resto del repo, y la justificación es que ese patrón es justo el que hoy convertiría un error de esquema en una cola de tickets vacía sin mensaje. Si se acepta, vale anotarlo como el patrón para los módulos que vengan.
 
-6. **¿Se acepta que `lib/rrhh/queries.ts` lance en vez de devolver `[]`?** Rompe a propósito la convención del resto del repo. Si se acepta, vale anotarlo como el patrón para los módulos que vengan.
-
-7. **El organigrama no existe como dato.** Los ~60 empleados tienen `jefe_id` en NULL y no hay ninguna fuente en el sistema. ¿Quién lo llena y con qué? Mientras esté en NULL, una jefatura se ve solo a sí misma —lo cual es correcto y seguro, pero deja el rol inerte.
+3. **El organigrama no existe como dato.** Los ~60 empleados tienen `jefe_id` en NULL y no hay ninguna fuente en el sistema de quién reporta a quién. ¿Quién lo llena y con qué? Mientras esté en NULL una jefatura se ve solo a sí misma — correcto y seguro, pero deja el rol inerte hasta que se cargue. **No bloquea el Incremento 0**: la columna, el guard y los tests se entregan funcionando; lo que falta es el dato.
