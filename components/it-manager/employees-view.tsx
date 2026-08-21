@@ -66,6 +66,14 @@ const BLANK_EMP = {
   first_name: '', last_name: '', email: '', sede: 'TGU' as Sede, dept: '',
   id_usuario: '', start_date: '' as string | null, end_date: null as string | null,
   status: 'active' as 'active' | 'inactive', notes: '',
+  // Capa organizacional de RRHH. Van aquí aunque este formulario todavía no las edite, porque
+  // `form` viaja completo al update: si faltaran, cada edición de un empleado las borraría.
+  // empresa_id en null lo resuelve el trigger de la migración, que pone la empresa principal.
+  empresa_id: null as string | null,
+  departamento_id: null as string | null,
+  puesto_id: null as string | null,
+  jefe_id: null as string | null,
+  tipo_contrato: '', estado_laboral: 'activo',
 }
 
 interface Assignment { license_id: string; employee_id: string }
@@ -315,6 +323,10 @@ export function EmployeesView({ employees, assets, licenses, allAssignments }: P
       first_name: e.first_name, last_name: e.last_name, email: e.email,
       sede: e.sede || 'TGU', dept: e.dept, id_usuario: e.id_usuario,
       start_date: e.start_date, end_date: e.end_date, status: e.status, notes: e.notes,
+      // Sin estas seis, cada edición desde IT Manager borraría el departamento, el puesto y la
+      // jefatura del empleado, porque `form` se manda completo al update.
+      empresa_id: e.empresa_id, departamento_id: e.departamento_id, puesto_id: e.puesto_id,
+      jefe_id: e.jefe_id, tipo_contrato: e.tipo_contrato, estado_laboral: e.estado_laboral,
     })
     setSelected(e); setModalMode('edit')
   }
@@ -334,7 +346,7 @@ export function EmployeesView({ employees, assets, licenses, allAssignments }: P
     }
     startTransition(async () => {
       if (modalMode === 'create') {
-        const res = await createEmployee(form as Omit<Employee, 'id' | 'created_at' | 'updated_at'>)
+        const res = await createEmployee(form)
         if (res.error) { show(res.error, false); return }
         show('Usuario creado')
       } else if (modalMode === 'edit' && selected) {

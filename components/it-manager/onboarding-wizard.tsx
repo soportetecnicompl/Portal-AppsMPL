@@ -88,6 +88,14 @@ export function OnboardingWizard({ employees, availableAssets, licenses }: Props
           end_date: null,
           id_usuario: '',
           notes: 'Creado via Onboarding',
+          // Capa organizacional de RRHH: el alta desde IT no la decide. empresa_id en null lo
+          // resuelve el trigger de la migración, que asigna la empresa principal.
+          empresa_id: null,
+          departamento_id: null,
+          puesto_id: null,
+          jefe_id: null,
+          tipo_contrato: '',
+          estado_laboral: 'activo',
         })
         if (res.error || !res.data) { setError(res.error ?? 'Error al crear usuario'); return }
         finalEmpId = res.data.id
