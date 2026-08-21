@@ -175,12 +175,24 @@ Filtra por el alcance: una jefatura ve las de su equipo. Con el aviso de años s
 
 ---
 
-### Task 6: Calendario de ausencias
+### Task 6: Calendario de ausencias ✅
 
 **Files:** `components/rrhh/calendario-view.tsx`, `lib/rrhh/calendario.ts` + test
 
-- [ ] **Step 1: Quién está fuera y cuándo**, por sede y departamento, con el alcance aplicado. Es lo que evita aprobar tres vacaciones simultáneas en un equipo de cuatro.
-- [ ] **Step 2: El solapamiento como dato, no como prohibición.** La pantalla lo muestra al aprobar; no lo bloquea. Cuántas personas pueden faltar a la vez es una decisión de la jefatura, no una regla que el sistema deba imponer.
+- [x] **Step 1: Quién está fuera y cuándo**, por sede y departamento, con el alcance aplicado. Es lo que evita aprobar tres vacaciones simultáneas en un equipo de cuatro.
+- [x] **Step 2: El solapamiento como dato, no como prohibición.** La pantalla lo muestra al aprobar; no lo bloquea. Cuántas personas pueden faltar a la vez es una decisión de la jefatura, no una regla que el sistema deba imponer.
+
+**Cómo quedó**
+
+- `lib/rrhh/calendario.ts` es puro: los feriados entran como conjunto y el "hoy" como parámetro. Fechas como texto ISO, meses como `YYYY-MM`, aritmética en UTC.
+- La rejilla se arma en el servidor y el mes viaja en la URL (`?mes=2026-09`), así que el enlace se comparte y abre en el mes correcto. Un `mes` inválido cae al mes de hoy en vez de romper.
+- La consulta pide el **rango visible** (semanas completas de lunes a domingo), no el mes: si trajera solo el mes, la última semana de agosto se vería vacía al mirar septiembre y eso se lee como "no falta nadie". La invariante está en un test — toda ausencia del rango visible aparece exactamente una vez en la rejilla.
+- El resumen de cobertura agrupa por `departamento_id`, no por el nombre: dos departamentos homónimos en sedes distintas son equipos distintos. El dato que importa no es el total de días-persona sino el **pico** — treinta días repartidos no son un problema, cuatro el mismo martes sí.
+- El paso 2 quedó donde se decide: la bandeja calcula el solapamiento de cada pendiente en el servidor (una sola consulta para todas) y lo muestra en la fila y, más grande, en el diálogo de aprobación. Ningún camino lo convierte en validación, y hay un test estructural que lo fija: `solicitudes-actions.ts` no importa `./calendario`.
+- De paso se unificó el vocabulario de tipos de ausencia en `estados-solicitud.ts` (`TIPOS_AUSENCIA`, `TIPOS_SOLICITABLES`, `TIPO_AUSENCIA_META`, `metaTipoAusencia`), con un test estructural que lo compara contra el CHECK de la migración. Un tipo desconocido se pinta en gris con su nombre crudo en vez de desaparecer.
+- `getAusenciasDelRango` ahora falla fuerte por encima de 5000 filas en vez de truncar: un calendario recortado se ve idéntico a uno completo.
+
+**Sin migración.** El calendario solo lee `rrhh_ausencias` y `employees`; no hay SQL que correr.
 
 ---
 

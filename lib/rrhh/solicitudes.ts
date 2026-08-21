@@ -38,11 +38,42 @@ export interface Ausencia {
   periodo_id: string | null
 }
 
+interface EmpleadoDeAusencia {
+  first_name: string
+  last_name: string
+  sede: string
+  dept: string
+  departamento_id: string | null
+}
+
+/**
+ * Ausencia con lo que el calendario necesita para agrupar.
+ *
+ * Es asignable a `AusenciaCalendario` de lib/rrhh/calendario.ts, que declara el subconjunto
+ * estructural que consumen las funciones puras: acá viven los ids y allá la aritmética.
+ */
+export interface AusenciaConPersona extends Ausencia {
+  colaborador: string
+  sede: string
+  departamento: string
+  departamentoId: string | null
+}
+
 const COL_SOLICITUD =
   'id,employee_id,tipo,estado,desde,hasta,dias_habiles,motivo,solicitante_email,' +
   'aprobador_email,resolucion,resuelto_el,created_at'
 
 const COL_AUSENCIA = 'id,employee_id,fecha,tipo,origen,solicitud_id,periodo_id'
+
+/**
+ * Techo de filas del calendario, para FALLAR FUERTE en vez de truncar.
+ *
+ * Un rango que devolviera más ausencias de las que caben mostraría un calendario incompleto que se
+ * lee igual que uno completo: días sin nadie fuera. Con 45 personas un mes son decenas de filas y
+ * un año son cientos, así que este techo es inalcanzable en la práctica; existe para que el día
+ * que alguien pida un rango absurdo lo sepa, en vez de aprobar sobre datos recortados.
+ */
+const LIMITE_AUSENCIAS = 5000
 
 /** Los feriados cargados, como conjunto de fechas y de años. */
 export async function getFeriados(): Promise<{ fechas: Set<string>; anios: Set<number> }> {
@@ -136,22 +167,38 @@ export async function getAusenciasDelRango(
   alcance: Alcance,
   desde: string,
   hasta: string,
-): Promise<(Ausencia & { colaborador: string; sede: string })[]> {
+): Promise<AusenciaConPersona[]> {
   const cliente = getSupabase() as unknown as ClienteRrhh
   let q = cliente
     .from('rrhh_ausencias')
-    .select('id,employee_id,fecha,tipo,origen,solicitud_id,periodo_id,empleado:employees(first_name,last_name,sede)')
+    .select(
+      'id,employee_id,fecha,tipo,origen,solicitud_id,periodo_id,' +
+        'empleado:employees(first_name,last_name,sede,dept,departamento_id)',
+    )
     .not('fecha', 'lt', desde)
     .not('fecha', 'gt', hasta)
   q = aplicarAlcance(q, alcance, 'employee_id')
 
-  const { data, error } = await q.order('fecha')
+  const { data, error } = await q.order('fecha').limit(LIMITE_AUSENCIAS)
   if (error) throw new Error(`No se pudo leer el calendario de ausencias: ${error.message}`)
 
-  type Fila = Ausencia & { empleado: { first_name: string; last_name: string; sede: string } | null }
-  return ((data ?? []) as unknown as Fila[]).map(f => ({
+  const filas = (data ?? []) as unknown[]
+  if (filas.length >= LIMITE_AUSENCIAS) {
+    throw new Error(
+      `El rango ${desde} a ${hasta} devuelve ${LIMITE_AUSENCIAS} ausencias o más y el calendario ` +
+      'quedaría incompleto sin decirlo. Acotá el rango.',
+    )
+  }
+
+  type Fila = Ausencia & { empleado: EmpleadoDeAusencia | null }
+  return (filas as Fila[]).map(f => ({
     ...f,
     colaborador: f.empleado ? `${f.empleado.first_name} ${f.empleado.last_name}` : '—',
     sede: f.empleado?.sede ?? '',
+    // `dept` es la etiqueta y `departamento_id` la identidad. El calendario agrupa por el id
+    // porque dos departamentos homónimos en sedes distintas son equipos distintos, y junta bajo
+    // el nombre solo cuando no hay id — que es lo que queda de la transición de IT Manager.
+    departamento: f.empleado?.dept ?? '',
+    departamentoId: f.empleado?.departamento_id ?? null,
   }))
 }

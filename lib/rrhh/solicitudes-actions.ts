@@ -4,7 +4,7 @@ import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA } from './alcance'
 import { requireRrhhPerms } from './guard'
 import { aniosSinFeriados, contarDiasHabiles, expandirDias } from './habiles'
-import { puedeAccionar, type EstadoSolicitud } from './estados-solicitud'
+import { puedeAccionar, type EstadoSolicitud, type TipoSolicitable } from './estados-solicitud'
 import { calcularSaldo, periodosDe } from './saldo'
 import { getAusencias, getFeriados, getSolicitud } from './solicitudes'
 
@@ -96,7 +96,7 @@ async function saldoDisponible(employeeId: string, hoy: string): Promise<number>
 
 export async function crearSolicitud(datos: {
   employeeId: string
-  tipo: 'vacaciones' | 'permiso_con_sueldo' | 'permiso_sin_sueldo' | 'home_office'
+  tipo: TipoSolicitable
   desde: string
   hasta: string
   motivo: string

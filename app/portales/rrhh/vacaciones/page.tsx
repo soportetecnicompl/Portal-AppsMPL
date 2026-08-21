@@ -1,7 +1,8 @@
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
-import { getFeriados, getSolicitudes } from '@/lib/rrhh/solicitudes'
+import { getAusenciasDelRango, getFeriados, getSolicitudes } from '@/lib/rrhh/solicitudes'
 import { getColaboradores } from '@/lib/rrhh/queries'
 import { describirAlcance } from '@/lib/rrhh/alcance'
+import { resumirSolapamiento, type ResumenSolapamiento } from '@/lib/rrhh/calendario'
 import { SolicitudesView } from '@/components/rrhh/solicitudes-view'
 import { Migaja } from '@/components/migaja'
 
@@ -20,6 +21,30 @@ export default async function VacacionesPage() {
   // antes de que alguien apruebe con un conteo que sabemos incompleto.
   const aniosFaltantes = [anioActual, anioActual + 1].filter(a => !feriados.anios.has(a))
 
+  // ── El solapamiento, calculado ACÁ para que esté a la vista al aprobar ──
+  //
+  // No es una validación: nada de esto puede impedir una aprobación (ver lib/rrhh/calendario.ts).
+  // Es el número que evita aprobar tres vacaciones simultáneas en un equipo de cuatro sin saberlo.
+  //
+  // Una sola consulta para todas las pendientes: el rango va del `desde` más temprano al `hasta`
+  // más tardío, y cada solicitud se resume sobre el mismo conjunto de filas. Pedir las ausencias
+  // por solicitud serían N consultas para leer, en su mayoría, las mismas filas.
+  const pendientes = solicitudes.filter(s => s.estado === 'pendiente')
+  const solapamientos: Record<string, ResumenSolapamiento> = {}
+  if (pendientes.length > 0) {
+    const desde = pendientes.reduce((m, s) => (s.desde < m ? s.desde : m), pendientes[0]!.desde)
+    const hasta = pendientes.reduce((m, s) => (s.hasta > m ? s.hasta : m), pendientes[0]!.hasta)
+    const ausencias = await getAusenciasDelRango(alcance, desde, hasta)
+    const deptoDe = new Map(colaboradores.map(c => [c.id, c.departamento_id]))
+    for (const s of pendientes) {
+      solapamientos[s.id] = resumirSolapamiento(
+        ausencias,
+        { desde: s.desde, hasta: s.hasta },
+        { excluir: s.employee_id, departamentoId: deptoDe.get(s.employee_id) ?? null },
+      )
+    }
+  }
+
   return (
     <div className="p-6 space-y-5">
       <Migaja />
@@ -31,17 +56,24 @@ export default async function VacacionesPage() {
           {solicitudes.length} en total · {describirAlcance(alcance).toLowerCase()}
         </p>
         </div>
-        {perms.canEdit && (
-          <a href="/portales/rrhh/vacaciones/carga"
+        <div className="flex items-center gap-4">
+          <a href="/portales/rrhh/vacaciones/calendario"
              className="text-sm font-medium text-brand-100 hover:text-brand-hover underline decoration-brand-30">
-            Carga inicial de saldos
+            Calendario de ausencias
           </a>
-        )}
+          {perms.canEdit && (
+            <a href="/portales/rrhh/vacaciones/carga"
+               className="text-sm font-medium text-brand-100 hover:text-brand-hover underline decoration-brand-30">
+              Carga inicial de saldos
+            </a>
+          )}
+        </div>
       </header>
       <SolicitudesView
         solicitudes={solicitudes}
         colaboradores={colaboradores}
         aniosFaltantes={aniosFaltantes}
+        solapamientos={solapamientos}
         miEmail={email}
         hoy={hoy}
         puedeAprobar={perms.canApprove}

@@ -2,26 +2,28 @@
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import {
-  CalendarDays, Check, CircleCheck, Info, Plus, TriangleAlert, X,
+  CalendarDays, Check, CircleCheck, Info, Plus, TriangleAlert, Users, X,
 } from 'lucide-react'
 import type { SolicitudConPersona } from '@/lib/rrhh/solicitudes'
 import type { Colaborador } from '@/lib/rrhh/types'
-import { ESTADO_SOLICITUD_META, puedeAccionar, type EstadoSolicitud } from '@/lib/rrhh/estados-solicitud'
+import type { ResumenSolapamiento } from '@/lib/rrhh/calendario'
+import {
+  ESTADO_SOLICITUD_META, TIPOS_SOLICITABLES, metaTipoAusencia, puedeAccionar,
+  type EstadoSolicitud, type TipoSolicitable,
+} from '@/lib/rrhh/estados-solicitud'
 import { crearSolicitud, resolverSolicitud } from '@/lib/rrhh/solicitudes-actions'
 
 const INP = 'px-3 py-2 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand transition-colors'
-
-const TIPOS = [
-  { v: 'vacaciones', l: 'Vacaciones' },
-  { v: 'permiso_con_sueldo', l: 'Permiso con sueldo' },
-  { v: 'permiso_sin_sueldo', l: 'Permiso sin sueldo' },
-  { v: 'home_office', l: 'Home office' },
-] as const
 
 interface Props {
   solicitudes: SolicitudConPersona[]
   colaboradores: Colaborador[]
   aniosFaltantes: number[]
+  /**
+   * Quién más del mismo equipo está fuera en las fechas de cada pendiente, por id de solicitud.
+   * Es un DATO, no una validación: ninguna de estas cifras impide aprobar.
+   */
+  solapamientos: Record<string, ResumenSolapamiento>
   miEmail: string
   hoy: string
   puedeAprobar: boolean
@@ -30,7 +32,7 @@ interface Props {
 }
 
 export function SolicitudesView({
-  solicitudes, colaboradores, aniosFaltantes, miEmail, hoy,
+  solicitudes, colaboradores, aniosFaltantes, solapamientos, miEmail, hoy,
   puedeAprobar, puedeCrear, puedeEditar,
 }: Props) {
   const router = useRouter()
@@ -38,7 +40,7 @@ export function SolicitudesView({
   const [aviso, setAviso] = useState<{ msg: string; ok: boolean } | null>(null)
   const [filtro, setFiltro] = useState<'pendiente' | 'todas'>('pendiente')
   const [nueva, setNueva] = useState({
-    employeeId: '', tipo: 'vacaciones' as (typeof TIPOS)[number]['v'],
+    employeeId: '', tipo: 'vacaciones' as TipoSolicitable,
     desde: '', hasta: '', motivo: '',
   })
   const [resolviendo, setResolviendo] = useState<{ s: SolicitudConPersona; a: EstadoSolicitud } | null>(null)
@@ -112,7 +114,9 @@ export function SolicitudesView({
             )}
             <select className={INP} value={nueva.tipo}
               onChange={e => setNueva(n => ({ ...n, tipo: e.target.value as typeof n.tipo }))}>
-              {TIPOS.map(t => <option key={t.v} value={t.v}>{t.l}</option>)}
+              {TIPOS_SOLICITABLES.map(t => (
+                <option key={t} value={t}>{metaTipoAusencia(t).label}</option>
+              ))}
             </select>
             <input type="date" className={INP} value={nueva.desde} min={hoy}
               onChange={e => setNueva(n => ({ ...n, desde: e.target.value }))} />
@@ -179,7 +183,7 @@ export function SolicitudesView({
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm text-ink-100">
                     {s.colaborador}
-                    <span className="text-ink-60"> · {TIPOS.find(t => t.v === s.tipo)?.l ?? s.tipo}</span>
+                    <span className="text-ink-60"> · {metaTipoAusencia(s.tipo).label}</span>
                   </span>
                   <span className="block text-xs text-ink-60">
                     {s.desde} a {s.hasta} · <strong className="text-ink-100 tabular-nums">{s.dias_habiles}</strong> días hábiles
@@ -190,6 +194,7 @@ export function SolicitudesView({
                       {s.aprobador_email}: {s.resolucion}
                     </span>
                   )}
+                  {s.estado === 'pendiente' && <SolapeCompacto resumen={solapamientos[s.id]} />}
                 </span>
                 <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${meta.bg} ${meta.color}`}>
                   {meta.label}
@@ -235,9 +240,12 @@ export function SolicitudesView({
             <p className="text-sm text-ink-60 leading-relaxed">
               {resolviendo.s.desde} a {resolviendo.s.hasta} ·{' '}
               <strong className="text-ink-100">{resolviendo.s.dias_habiles} días hábiles</strong> de{' '}
-              {TIPOS.find(t => t.v === resolviendo.s.tipo)?.l}.
+              {metaTipoAusencia(resolviendo.s.tipo).label}.
               {resolviendo.a === 'aprobada' && ' Al aprobar se registran las ausencias día por día.'}
             </p>
+            {resolviendo.a === 'aprobada' && (
+              <SolapeBloque resumen={solapamientos[resolviendo.s.id]} />
+            )}
             <textarea className={`${INP} w-full h-20 resize-none`} value={nota}
               onChange={e => setNota(e.target.value)}
               placeholder={resolviendo.a === 'aprobada' ? 'Nota (opcional)' : 'Motivo del rechazo'} />
@@ -257,6 +265,66 @@ export function SolicitudesView({
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+/*
+  ── El solapamiento como dato, no como prohibición ──
+
+  Estos dos componentes MUESTRAN cuánta gente del mismo equipo va a estar fuera en las mismas
+  fechas. Ninguno bloquea nada, y eso es deliberado: cuántas personas pueden faltar a la vez
+  depende del cierre de mes, de quién cubre a quién y de cosas que no están en la base. Un límite
+  duro acá sería la primera regla que alguien pediría saltarse, y la salida sería un permiso
+  especial para saltarla — peor que no tenerla.
+
+  Lo que sí resuelve el problema real (aprobar tres vacaciones simultáneas en un equipo de cuatro)
+  es que el número esté delante de los ojos EN EL MOMENTO de aprobar. Por eso el bloque grande
+  aparece solo cuando la acción es 'aprobada': al rechazar no cambia la decisión.
+*/
+
+function SolapeCompacto({ resumen }: { resumen: ResumenSolapamiento | undefined }) {
+  if (resumen === undefined || resumen.pico === null) return null
+  return (
+    <span className="flex items-center gap-1 text-xs text-warning-150 mt-0.5">
+      <Users className="w-3 h-3 shrink-0" strokeWidth={2} aria-hidden />
+      {resumen.personas.length === 1
+        ? `${resumen.personas[0]} también está fuera esos días`
+        : `${resumen.personas.length} personas del equipo también están fuera`}
+      {resumen.pico.cantidad > 1 && ` · ${resumen.pico.cantidad} a la vez el ${resumen.pico.fecha}`}
+    </span>
+  )
+}
+
+function SolapeBloque({ resumen }: { resumen: ResumenSolapamiento | undefined }) {
+  if (resumen === undefined) return null
+
+  if (resumen.pico === null) {
+    return (
+      <p className="flex items-start gap-2 text-sm text-ink-60 bg-success-10 border border-success-150/25 rounded-sm px-3 py-2">
+        <Users className="w-4 h-4 text-success-150 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
+        <span>Nadie más del equipo está fuera en esas fechas.</span>
+      </p>
+    )
+  }
+
+  return (
+    <div className="flex items-start gap-2 bg-warning-10 border border-warning-150/25 rounded-sm px-3 py-2">
+      <Users className="w-4 h-4 text-warning-150 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
+      <div className="text-sm text-ink-60 leading-relaxed">
+        <p>
+          <strong className="text-warning-200">
+            {resumen.personas.length === 1 ? '1 persona' : `${resumen.personas.length} personas`}
+          </strong>{' '}
+          del equipo van a estar fuera en esas fechas: {resumen.personas.join(', ')}.
+        </p>
+        <p className="text-xs text-ink-40 mt-0.5">
+          {resumen.dias === 1 ? 'Coincide 1 día' : `Coinciden ${resumen.dias} días`}; el de mayor
+          coincidencia es el {resumen.pico.fecha} con {resumen.pico.cantidad}
+          {resumen.pico.cantidad === 1 ? ' persona' : ' personas'} fuera. Cuántas pueden faltar a la
+          vez lo decidís vos: el sistema no lo impide.
+        </p>
+      </div>
     </div>
   )
 }

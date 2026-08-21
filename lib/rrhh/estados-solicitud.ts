@@ -22,6 +22,58 @@ export const ESTADO_SOLICITUD_META: Record<
   cancelada: { label: 'Cancelada', color: 'text-ink-40',      bg: 'bg-ink-10',      dot: 'bg-ink-40'      },
 }
 
+/**
+ * Los tipos de ausencia, en el mismo orden del CHECK de `rrhh_ausencias`.
+ *
+ * Son SEIS, y solo cuatro se solicitan: la incapacidad y la falta injustificada las registra RRHH
+ * directamente (`origen = 'directa'`) porque no hay nada que aprobar. Las seis son ausencias
+ * reales y el calendario y la planilla las tratan igual.
+ */
+export const TIPOS_AUSENCIA = [
+  'vacaciones', 'permiso_con_sueldo', 'permiso_sin_sueldo', 'home_office',
+  'incapacidad', 'falta_injustificada',
+] as const
+
+export type TipoAusencia = (typeof TIPOS_AUSENCIA)[number]
+
+/** Los que un colaborador o una jefatura pueden pedir. Subconjunto de `TIPOS_AUSENCIA`. */
+export const TIPOS_SOLICITABLES = [
+  'vacaciones', 'permiso_con_sueldo', 'permiso_sin_sueldo', 'home_office',
+] as const satisfies readonly TipoAusencia[]
+
+/**
+ * El tipo que una solicitud PUEDE llevar.
+ *
+ * Es más angosto que `TipoAusencia` a propósito: una incapacidad no se solicita, se registra. El
+ * compilador ya usó esta distinción una vez —al unificar las etiquetas, intentar mandar un
+ * `TipoAusencia` a `crearSolicitud` no compiló— y esa es exactamente la barrera que se busca.
+ */
+export type TipoSolicitable = (typeof TIPOS_SOLICITABLES)[number]
+
+export const TIPO_AUSENCIA_META: Record<
+  TipoAusencia,
+  { label: string; corto: string; dot: string; chip: string }
+> = {
+  vacaciones:          { label: 'Vacaciones',          corto: 'Vac',  dot: 'bg-info-100',    chip: 'bg-info-10 text-info-150'       },
+  permiso_con_sueldo:  { label: 'Permiso con sueldo',  corto: 'PCS',  dot: 'bg-success-150', chip: 'bg-success-10 text-success-150' },
+  permiso_sin_sueldo:  { label: 'Permiso sin sueldo',  corto: 'PSS',  dot: 'bg-coral-100',   chip: 'bg-coral-10 text-ink-60'        },
+  home_office:         { label: 'Home office',         corto: 'HO',   dot: 'bg-brand-60',    chip: 'bg-brand-10 text-brand-100'     },
+  incapacidad:         { label: 'Incapacidad',         corto: 'Inc',  dot: 'bg-warning-100', chip: 'bg-warning-10 text-warning-150' },
+  falta_injustificada: { label: 'Falta injustificada', corto: 'Falta', dot: 'bg-error-100',  chip: 'bg-error-10 text-error-150'     },
+}
+
+/**
+ * La meta de un tipo que llega como texto de la base.
+ *
+ * Un tipo desconocido NO desaparece: se muestra tal cual, en gris. El CHECK de la tabla puede
+ * crecer antes que este archivo, y una ausencia invisible en el calendario se lee como un día en
+ * que no falta nadie — el error exacto que esta pantalla existe para evitar.
+ */
+export function metaTipoAusencia(tipo: string): (typeof TIPO_AUSENCIA_META)[TipoAusencia] {
+  return TIPO_AUSENCIA_META[tipo as TipoAusencia]
+    ?? { label: tipo, corto: tipo.slice(0, 5), dot: 'bg-ink-40', chip: 'bg-ink-10 text-ink-60' }
+}
+
 const TRANSICIONES: Record<EstadoSolicitud, EstadoSolicitud[]> = {
   borrador:  ['pendiente', 'cancelada'],
   pendiente: ['aprobada', 'rechazada', 'cancelada'],

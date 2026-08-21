@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
 import {
-  ESTADO_SOLICITUD_META, esTerminal, puedeAccionar, transicionesValidas,
+  ESTADO_SOLICITUD_META, TIPO_AUSENCIA_META, TIPOS_AUSENCIA, TIPOS_SOLICITABLES,
+  esTerminal, metaTipoAusencia, puedeAccionar, transicionesValidas,
 } from './estados-solicitud'
 
 const JEFA = { email: 'jefa@mpl.hn', canApprove: true, canEdit: true }
@@ -113,5 +115,46 @@ describe('ESTADO_SOLICITUD_META', () => {
     for (const e of ['borrador', 'pendiente', 'aprobada', 'rechazada', 'cancelada'] as const) {
       expect(ESTADO_SOLICITUD_META[e].label).toBeTruthy()
     }
+  })
+})
+
+describe('TIPO_AUSENCIA_META', () => {
+  it('cubre los seis tipos con etiqueta, punto y chip', () => {
+    for (const t of TIPOS_AUSENCIA) {
+      const m = TIPO_AUSENCIA_META[t]
+      expect(m.label).toBeTruthy()
+      expect(m.corto).toBeTruthy()
+      expect(m.dot).toBeTruthy()
+      expect(m.chip).toBeTruthy()
+    }
+  })
+
+  /**
+   * ESTRUCTURAL: los tipos del código son EXACTAMENTE los del CHECK de la migración.
+   *
+   * Es el desfase que el compilador no ve. Si mañana alguien agrega 'suspension' al CHECK y no
+   * acá, la ausencia se guardaría bien y el calendario la pintaría en gris sin nombre; si lo
+   * quita del CHECK, el insert falla en producción y no en los tests.
+   */
+  it('coincide con el CHECK de rrhh_ausencias', () => {
+    const sql = readFileSync('supabase/migrations/20260822000003_rrhh_vacaciones.sql', 'utf8')
+    const desde = sql.indexOf('create table if not exists rrhh_ausencias')
+    expect(desde).toBeGreaterThan(-1)
+    const check = /check \(tipo in \(([^)]+)\)\)/.exec(sql.slice(desde))
+    expect(check).not.toBeNull()
+    const enSql = [...check![1]!.matchAll(/'([a-z_]+)'/g)].map(m => m[1])
+    expect([...enSql].sort()).toEqual([...TIPOS_AUSENCIA].sort())
+  })
+
+  /** Un tipo que la base conoce y el código no se muestra tal cual, no invisible. */
+  it('un tipo desconocido no desaparece', () => {
+    const m = metaTipoAusencia('suspension')
+    expect(m.label).toBe('suspension')
+    expect(m.dot).toBeTruthy()
+  })
+
+  it('los solicitables son un subconjunto de los tipos de ausencia', () => {
+    for (const t of TIPOS_SOLICITABLES) expect(TIPOS_AUSENCIA).toContain(t)
+    expect(TIPOS_SOLICITABLES).not.toContain('incapacidad')
   })
 })
