@@ -638,19 +638,84 @@ amonestación después de insertar; recibir el correo del cliente en vez de leer
 amonestaciones con `canEdit`.
 
 
-### Task 10: Verificación y cierre
+### Task 10: Verificación y cierre ✅
 
-- [ ] La tríada. Las **trece** migraciones desde cero contra un Postgres real, tres pasadas. Cascada de `deleteEmployee` con las quince tablas satélite. Recorrido de no-regresión. Actualizar `PENDIENTES.md`.
+Reescrita al cerrar: cuatro de sus comprobaciones eran del bloque de asistencia, que quedó diferido.
+Las de `rrhh_marcajes` y la reimportación se mueven al plan de ese bloque cuando llegue el archivo del
+reloj; la de "una ausencia aprobada nunca genera una incidencia" también, porque no hay incidencias
+todavía. Queda lo que sí se puede verificar hoy.
 
-- [ ] **Lo propio de este incremento:**
-  - Que el **particionado** de `rrhh_marcajes` funcione, y que una fecha sin partición falle de forma visible.
-  - Que una ausencia aprobada **nunca** genere una incidencia de ausencia sin justificar. Es el error que arruinaría la bandeja, y merece su propio test contra datos reales.
-  - Que el reparto empleador/IHSS **no muestre un número** mientras el parámetro no esté cargado.
-  - Que reimportar el mismo archivo no duplique marcas ni incidencias.
+- [x] **La tríada.** 646 pruebas en 36 archivos (eran 523 al cerrar el Incremento 3),
+  `npx tsc --noEmit` exit 0, `npm run build` exit 0. Los tres `Error: supabaseUrl is required` del
+  build son de rutas de IT Manager que prerenderizan sin variables de entorno, preexistentes y
+  ajenas a este incremento — comprobado en el rastro de pila, que nombra
+  `api/it-manager/*` y `portales/it-manager/employees`.
+
+- [x] **Las migraciones desde cero contra un Postgres 16 real, tres pasadas.** Base vacía más un
+  stub de lo que Supabase administra (`auth.users`, `storage.buckets`, la publicación
+  `supabase_realtime`, el rol `service_role`).
+
+  Resultado, y hay que leerlo con precisión:
+
+  | | Pasada 1 | Pasadas 2 y 3 |
+  | --- | --- | --- |
+  | Las **doce** migraciones de RRHH (`20260821*` → `20260824*`) | limpias | **limpias** |
+  | Las dos de reclamos (`20260720`, `20260729`) | limpias | limpias |
+  | Cinco migraciones VIEJAS (`init`, `activity_entity_ids`, `tickets`, `portal_users`, `portal_roles`) | limpias | **fallan** |
+  | `20260707_fase0` | falla | falla |
+
+  **Las doce de RRHH son idempotentes; las cinco viejas no lo son y nunca lo fueron.** El motivo es
+  concreto y no tiene arreglo bonito: Postgres no tiene `create policy if not exists`, así que
+  `init.sql` explota en la segunda pasada al recrear la política `allow_all`. Es de antes de este
+  trabajo, no afecta a producción —ahí se corrieron una vez— y queda anotado en `PENDIENTES.md`
+  §12-quinquies.
+
+  `20260707_fase0` falla por `auth.uid()`, que es una función real de Supabase que el stub no tiene.
+  Limitación del stub, no de la migración.
+
+- [x] **La cascada de `deleteEmployee`, con todo colgando.** Sobre la base creada desde cero: una
+  persona con 2 documentos, 1 incapacidad con su boleta, 5 días de ausencia, 1 amonestación **escrita
+  con su constancia** (la del `on delete restrict`, que era el riesgo real), 1 evaluación con sus 7
+  respuestas y 1 proceso abierto. Un solo `delete from employees` — lo único que hace
+  `deleteEmployee` de IT Manager — y **todo queda en cero, sin un error**. Son **15 tablas satélite**
+  con `on delete cascade` sobre `employees`, contadas desde `pg_constraint`.
+
+  Los catálogos sobreviven, como debe ser: las 7 competencias y los 3 parámetros legales no son de
+  nadie en particular.
+
+- [x] **El reparto NO muestra un número mientras el parámetro no esté cargado.** Verificado en las dos
+  puntas: en la base creada desde cero las tres claves están sembradas con `valor` nulo, y el motor
+  puro tiene su prueba dedicada de que eso devuelve `sin_parametro` y no un cero. La pantalla imprime
+  el motivo y la clave que falta cargar.
+
+- [x] **23 tablas `rrhh_*` creadas desde cero**, y los datos sembrados en su sitio: 3 parámetros
+  legales sin valor, 7 competencias (peso total 9), y los 17 pasos de la plantilla de procesos
+  (10 de onboarding, 7 de offboarding).
+
+- [x] **`PENDIENTES.md` actualizado** con las secciones §1 a §12-quinquies: las dos migraciones, los
+  parámetros que faltan, la matriz de permisos confirmada por MPL, y dos recorridos de estreno de
+  9 pasos cada uno.
+
+#### Lo que NO se pudo verificar, y por qué
+
+**El recorrido de no-regresión en el navegador.** Hace falta la aplicación corriendo contra una base
+real con sesión de Google, y eso no existe en este entorno. Los recorridos están escritos paso a paso
+en `PENDIENTES.md` §11-quinquies y §5-quinquies para que alguien los haga; lo que las pruebas
+estructurales cubren es que el dato llegue a la vista, no que se pinte.
+
+**Las dos compuertas contra datos reales.** Que "nadie se evalúa a sí mismo" y "sólo el evaluado
+firma" están probadas como propiedades del código —y cada una con su mutación deliberada que las
+rompe— pero no ejecutadas contra dos sesiones distintas. El paso 3 y el 6 del recorrido de
+§11-quinquies existen para eso.
 
 ---
 
 ## Preguntas abiertas
+
+> **Estado al cerrar el incremento.** MPL confirmó las tres decisiones de la Task 9: las siete
+> competencias sembradas quedan como están para empezar; la jefatura evalúa y NO amonesta; y la
+> jefatura SÍ ve las amonestaciones de su equipo. Las preguntas 4 y las de visibilidad quedan
+> cerradas. Siguen abiertas la 1, la 2, la 3 y la 5.
 
 1. **Los días a cargo del empleador y del IHSS, por tipo de incapacidad.** El parámetro queda creado y sin valor: hay que confirmarlo con el contador, con la cita del decreto o el artículo. Hasta entonces la pantalla registra la incapacidad y avisa que no puede calcular el reparto.
 2. **El archivo del reloj.** Hace falta una muestra real, aunque sea de un día, y saber con qué número identifica a cada persona — de eso depende la columna `employees.codigo_reloj` y todo el mapeo.

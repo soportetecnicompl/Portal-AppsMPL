@@ -911,3 +911,82 @@ decime y lo agrego.
    de la persona: debe rechazarlo con la frase, no con un error de base.
 9. Abrir la ficha de la persona: las evaluaciones y las amonestaciones deben aparecer en su bloque, con
    el conteo de los últimos 12 meses.
+
+---
+
+# Incremento 4 — cierre
+
+## 12-quinquies. Lo que quedó verificado, y lo que no
+
+**Verificado contra un Postgres 16 real, sobre una base creada DESDE CERO** (vacía más un stub de lo
+que Supabase administra):
+
+- **Las doce migraciones de RRHH son idempotentes**: tres pasadas, limpias las tres.
+- **Cinco migraciones VIEJAS no son idempotentes y nunca lo fueron**: `init`, `activity_entity_ids`,
+  `tickets`, `portal_users` y `portal_roles` fallan en la segunda pasada. El motivo no tiene arreglo
+  bonito: Postgres no tiene `create policy if not exists`, así que `init.sql` explota al recrear la
+  política `allow_all`. **No afecta a producción** —ahí se corrieron una vez, hace meses— y es de
+  antes de este trabajo. Lo importante en la práctica: **no vuelvas a correr las migraciones de 2024**.
+  Las de RRHH sí se pueden repetir sin miedo.
+- **23 tablas `rrhh_*`** creadas desde cero, con sus datos sembrados: 3 parámetros legales sin valor,
+  7 competencias, y los 17 pasos de la plantilla de procesos.
+- **La cascada de borrado de un colaborador**, con todo colgando: 2 documentos, 1 incapacidad con su
+  boleta, 5 días de ausencia, 1 amonestación escrita **con su constancia** (la del `restrict`, que era
+  el riesgo real), 1 evaluación con sus 7 respuestas y 1 proceso abierto. Un solo `delete` y todo
+  queda en cero, sin un error. Son **15 tablas satélite** en cascada sobre `employees`.
+- **El reparto no muestra un número mientras el parámetro no esté cargado**, en las dos puntas: las
+  tres claves están sembradas con valor nulo y el motor devuelve "sin parámetro", no cero.
+
+**La tríada:** 646 pruebas en 36 archivos (eran 523 al cerrar el Incremento 3), `npx tsc --noEmit`
+exit 0, `npm run build` exit 0.
+
+**Lo que NO se pudo verificar acá:** el recorrido en el navegador. Hace falta la aplicación corriendo
+contra una base real con sesión de Google. Los pasos están escritos en §5-quinquies (incapacidades) y
+§11-quinquies (desempeño) para que alguien los haga. Las pruebas estructurales cubren que el dato
+llegue a la vista, no que se pinte.
+
+Y en particular **las dos compuertas necesitan dos sesiones distintas**: que nadie se evalúe a sí
+mismo y que sólo el evaluado firme están probadas como propiedades del código —cada una con su
+mutación deliberada que las rompe— pero no ejecutadas con dos usuarios. Son los pasos 3 y 6 del
+recorrido de §11-quinquies.
+
+## 13-quinquies. Orden para poner en marcha el Incremento 4
+
+1. Correr `20260824000000_rrhh_incapacidades.sql`.
+2. Correr `20260824000001_rrhh_desempeno.sql`.
+3. Recorrido de §5-quinquies (incapacidades, 8 pasos).
+4. Revisar las siete competencias con RRHH (§7-quinquies) y ajustarlas desde la tabla si hace falta.
+5. Recorrido de §11-quinquies (desempeño, 9 pasos).
+6. Cargar los tres parámetros de incapacidad cuando el contador los confirme (§2-quinquies). Hasta
+   entonces la pantalla registra todo y avisa que no calcula el reparto.
+
+## 14-quinquies. Lo que sigue abierto
+
+**Bloquea el uso de vacaciones (desde el Incremento 2):** los feriados móviles de 2026 y 2027
+(§2-ter). Es lo único que sigue impidiendo crear y aprobar solicitudes en esos años. Y ahora también
+afecta al reparto de una incapacidad si el parámetro se cuenta en días hábiles.
+
+**Bloquea el bloque de asistencia (Tasks 4 a 8, diferidas por decisión de MPL):**
+
+- Un **archivo de muestra del reloj**, aunque sea de un solo día.
+- Con qué **número identifica el reloj a cada persona** — de eso depende `employees.codigo_reloj`.
+- Los **turnos reales** y la **tolerancia** de llegada tarde en minutos.
+
+Sin esas tres cosas, `rrhh_marcajes` se diseñaría a ciegas: el particionado, la columna con la línea
+cruda y el mapeo persona ↔ reloj dependen del formato real. El spec pide particionar desde el diseño
+justamente porque rehacerlo después es caro.
+
+**No bloquea nada, para decidir cuando se quiera:**
+
+- **La rúbrica de la calificación**, si MPL quiere que un 4.2 diga algo además del número
+  (§8-quinquies).
+- **La escalada disciplinaria**, si MPL quiere que el sistema señale cuándo un historial amerita algo
+  (§8-quinquies).
+- **¿Qué se hace con las horas extra** — se pagan, se compensan con tiempo, o se registran nada más?
+  Cambia lo que el Incremento 5 lee, no lo que se construyó.
+- Con cuánta antelación se inicia un onboarding (abierto desde el Incremento 3).
+
+**Bug preexistente, ajeno a estos incrementos:** `lib/reclamos/adjuntos.ts:42` — `rutaAdjunto` trata
+todo lo que sigue al último punto como extensión, así que `'../../etc/passwd'` produce
+`rec-1/<uuid>-.._../etc/passwd`. El mismo bug ya está corregido en `lib/rrhh/documentos.ts:68`. Ver
+§6-ter.
