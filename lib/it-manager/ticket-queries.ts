@@ -17,3 +17,13 @@ export async function getTicketComments(ticketId: string) {
     .order('created_at', { ascending: true })
   return (data ?? []) as TicketComment[]
 }
+
+/** Tickets reportados por una persona, para la vista "mis solicitudes" de Soporte. */
+export async function getTicketsDeUsuario(email: string): Promise<Ticket[]> {
+  const { data } = await getSupabase()
+    .from('tickets')
+    .select('*, employee:employees(id,first_name,last_name,email,sede,dept), asset:assets(id,brand,model,type), license:licenses(id,name,plan)')
+    .eq('created_by_email', email.toLowerCase())
+    .order('created_at', { ascending: false })
+  return (data ?? []) as Ticket[]
+}
