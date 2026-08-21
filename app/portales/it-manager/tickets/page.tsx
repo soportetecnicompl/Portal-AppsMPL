@@ -1,18 +1,15 @@
 import { getTickets } from '@/lib/it-manager/ticket-queries'
-import { getEmployees, getAssets, getLicenses } from '@/lib/it-manager/queries'
 import { TicketsView } from '@/components/it-manager/tickets-view'
 
 export default async function TicketsPage() {
-  const [tickets, employees, assets, licenses] = await Promise.all([
-    getTickets(),
-    getEmployees(),
-    getAssets(),
-    getLicenses(),
-  ])
+  // Los catálogos de empleados, equipos y licencias ya no se precargan aquí:
+  // solo servían para los `<select>` de los modales, y ahora se piden a
+  // /api/it-manager/catalogos cuando se abre uno.
+  const tickets = await getTickets()
 
-  const open     = tickets.filter(t => t.status === 'abierto').length
-  const progress = tickets.filter(t => t.status === 'en_progreso').length
-  const pending  = tickets.filter(t => t.status === 'pendiente').length
+  const open      = tickets.filter(t => t.status === 'abierto').length
+  const progress  = tickets.filter(t => t.status === 'en_progreso').length
+  const pending   = tickets.filter(t => t.status === 'pendiente').length
   const escalated = tickets.filter(t => t.status === 'escalado').length
 
   return (
@@ -30,12 +27,7 @@ export default async function TicketsPage() {
           {escalated > 0 && <span className="text-error-150 font-medium">{escalated} escalados</span>}
         </p>
       </div>
-      <TicketsView
-        tickets={tickets}
-        employees={employees}
-        assets={assets}
-        licenses={licenses}
-      />
+      <TicketsView tickets={tickets} />
     </div>
   )
 }
