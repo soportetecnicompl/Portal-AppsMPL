@@ -7,6 +7,7 @@ import {
   createPortalUser, updatePortalUser, deletePortalUser,
   grantPortalAccess, revokePortalAccess,
 } from '@/lib/portal-admin/actions'
+import { esUltimoSuperAdminActivo } from '@/lib/portal-admin/super-admin'
 import type { Portal } from '@/lib/portales'
 import { PortalIcon } from '@/components/portal-icon'
 import { X, Check, Pencil, Zap, CircleCheck, CircleX, Search, Plus, User, AlertCircle } from 'lucide-react'
@@ -108,11 +109,13 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
 
 // ─── Panel derecho: detalle del usuario ──────────────────────
 function UserDetailPanel({
-  user, portals, rolesByPortal, onUpdated,
+  user, portals, rolesByPortal, esUltimoSuperAdmin, onUpdated,
 }: {
   user: PortalUser
   portals: Portal[]
   rolesByPortal: Record<string, RoleOption[]>
+  /** Es el único super admin activo: no se le puede quitar el flag ni desactivar. */
+  esUltimoSuperAdmin: boolean
   onUpdated: () => void
 }) {
   const [isPending, startTransition] = useTransition()
@@ -205,17 +208,24 @@ function UserDetailPanel({
             label="Activo"
             value={user.active}
             onClick={() => handleToggleProp('active', user.active)}
-            disabled={isPending}
+            disabled={isPending || esUltimoSuperAdmin}
             onColor="bg-success-150"
           />
           <Toggle
             label="Super Admin"
             value={user.is_super_admin}
             onClick={() => handleToggleProp('is_super_admin', user.is_super_admin)}
-            disabled={isPending}
+            disabled={isPending || esUltimoSuperAdmin}
             onColor="bg-error-150"
           />
         </div>
+        {esUltimoSuperAdmin && (
+          <p className="mt-2 flex items-start gap-1.5 text-xs text-warning-150 font-medium">
+            <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
+            Es el único super administrador activo. Otorga super admin a otro
+            usuario antes de quitárselo o desactivarlo.
+          </p>
+        )}
       </div>
 
       {/* Acceso a portales */}
@@ -452,9 +462,11 @@ export function UsersPortalView({
                   <span className={`w-2 h-2 rounded-full ${u.active ? 'bg-success-150' : 'bg-ink-40'}`} />
                   <button
                     onClick={e => { e.stopPropagation(); handleDelete(u) }}
-                    disabled={isPending}
-                    className="text-ink-40 hover:text-error-100 transition-colors"
-                    title="Eliminar usuario"
+                    disabled={isPending || esUltimoSuperAdminActivo(users, u.id)}
+                    className="text-ink-40 hover:text-error-100 transition-colors disabled:opacity-30 disabled:hover:text-ink-40"
+                    title={esUltimoSuperAdminActivo(users, u.id)
+                      ? 'No se puede eliminar: es el único super administrador activo'
+                      : 'Eliminar usuario'}
                   >
                     <X className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
                   </button>
@@ -483,6 +495,7 @@ export function UsersPortalView({
             user={users.find(u => u.id === selected.id) ?? selected}
             portals={portals}
             rolesByPortal={rolesByPortal}
+            esUltimoSuperAdmin={esUltimoSuperAdminActivo(users, selected.id)}
             onUpdated={() => { router.refresh() }}
           />
         )}
