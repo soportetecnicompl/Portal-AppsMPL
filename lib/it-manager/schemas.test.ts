@@ -1,0 +1,229 @@
+import { describe, it, expect } from 'vitest'
+import {
+  empleadoCrearSchema, empleadoEditarSchema,
+  equipoCrearSchema, equipoEditarSchema,
+  licenciaCrearSchema, licenciaEditarSchema, ticketEditarSchema,
+  ticketCrearSchema, ticketPublicoSchema, comentarioSchema,
+  idSchema, primerError,
+} from './schemas'
+
+const empleadoOk = {
+  first_name: 'Ana', last_name: 'López', email: 'ana@mpl.hn',
+  sede: 'TGU', dept: 'Finanzas', status: 'active',
+  start_date: '2026-01-15', end_date: null, id_usuario: 'alopez', notes: '',
+}
+
+const UUID = '3f4d2b7e-1a2b-4c3d-8e9f-0a1b2c3d4e5f'
+
+describe('empleadoCrearSchema', () => {
+  it('acepta un empleado válido', () => {
+    expect(empleadoCrearSchema.safeParse(empleadoOk).success).toBe(true)
+  })
+
+  it('recorta espacios', () => {
+    const r = empleadoCrearSchema.safeParse({ ...empleadoOk, first_name: '  Ana  ' })
+    expect(r.success && r.data.first_name).toBe('Ana')
+  })
+
+  it('exige nombre y apellido', () => {
+    expect(empleadoCrearSchema.safeParse({ ...empleadoOk, first_name: '' }).success).toBe(false)
+    expect(empleadoCrearSchema.safeParse({ ...empleadoOk, last_name: '   ' }).success).toBe(false)
+  })
+
+  it('exige un correo válido', () => {
+    expect(empleadoCrearSchema.safeParse({ ...empleadoOk, email: 'no-es-correo' }).success).toBe(false)
+  })
+
+  it('rechaza sedes fuera del catálogo', () => {
+    expect(empleadoCrearSchema.safeParse({ ...empleadoOk, sede: 'XYZ' }).success).toBe(false)
+  })
+
+  it('descarta campos que el cliente no debe poder escribir', () => {
+    const r = empleadoCrearSchema.safeParse({ ...empleadoOk, id: 'inyectado', created_at: '1999-01-01' })
+    expect(r.success).toBe(true)
+    expect(r.success && 'id' in r.data).toBe(false)
+    expect(r.success && 'created_at' in r.data).toBe(false)
+  })
+
+  it('acepta fechas vacías como null', () => {
+    const r = empleadoCrearSchema.safeParse({ ...empleadoOk, start_date: '' })
+    expect(r.success && r.data.start_date).toBeNull()
+  })
+
+  it('rechaza fechas con formato inválido', () => {
+    expect(empleadoCrearSchema.safeParse({ ...empleadoOk, start_date: '15/01/2026' }).success).toBe(false)
+  })
+})
+
+describe('empleadoEditarSchema', () => {
+  it('acepta un cambio parcial', () => {
+    const r = empleadoEditarSchema.safeParse({ dept: 'TI' })
+    expect(r.success && r.data).toEqual({ dept: 'TI' })
+  })
+
+  it('rechaza un objeto vacío', () => {
+    expect(empleadoEditarSchema.safeParse({}).success).toBe(false)
+  })
+
+  it('sigue validando los campos que sí vienen', () => {
+    expect(empleadoEditarSchema.safeParse({ email: 'malo' }).success).toBe(false)
+  })
+})
+
+// Regresión: en zod 4 `.partial()` conserva los `.default()`. Si los esquemas
+// de edición llevaran defaults, editar un solo campo sobrescribiría el resto de
+// la fila con valores en blanco.
+describe('los esquemas de edición no inventan campos', () => {
+  it('equipoEditarSchema devuelve solo lo enviado', () => {
+    const r = equipoEditarSchema.safeParse({ status: 'maintenance' })
+    expect(r.success && r.data).toEqual({ status: 'maintenance' })
+  })
+
+  it('licenciaEditarSchema devuelve solo lo enviado', () => {
+    const r = licenciaEditarSchema.safeParse({ total_units: 5 })
+    expect(r.success && r.data).toEqual({ total_units: 5 })
+  })
+
+  it('ticketEditarSchema devuelve solo lo enviado', () => {
+    const r = ticketEditarSchema.safeParse({ status: 'resuelto' })
+    expect(r.success && r.data).toEqual({ status: 'resuelto' })
+  })
+
+  it('los tres rechazan un objeto vacío', () => {
+    expect(equipoEditarSchema.safeParse({}).success).toBe(false)
+    expect(licenciaEditarSchema.safeParse({}).success).toBe(false)
+    expect(ticketEditarSchema.safeParse({}).success).toBe(false)
+  })
+})
+
+describe('equipoCrearSchema', () => {
+  const equipoOk = {
+    type: 'laptop', brand: 'Dell', model: 'Latitude', serie: 'SN1',
+    purchase_date: '2026-02-01', purchase_price: 950, status: 'available',
+    assigned_to_id: null, assigned_date: null, anydesk: '', it_tag: '', notes: '',
+  }
+
+  it('acepta un equipo válido', () => {
+    expect(equipoCrearSchema.safeParse(equipoOk).success).toBe(true)
+  })
+
+  it('exige marca', () => {
+    expect(equipoCrearSchema.safeParse({ ...equipoOk, brand: '' }).success).toBe(false)
+  })
+
+  it('rechaza precios negativos', () => {
+    expect(equipoCrearSchema.safeParse({ ...equipoOk, purchase_price: -1 }).success).toBe(false)
+  })
+
+  it('rechaza tipos y estados fuera del catálogo', () => {
+    expect(equipoCrearSchema.safeParse({ ...equipoOk, type: 'tostadora' }).success).toBe(false)
+    expect(equipoCrearSchema.safeParse({ ...equipoOk, status: 'perdido' }).success).toBe(false)
+  })
+})
+
+describe('licenciaCrearSchema', () => {
+  const licOk = {
+    name: 'Zoom', provider: 'Zoom', plan: 'Pro', company: 'MPL Asesores',
+    cost_per_unit: 15, billing_cycle: 'monthly', total_units: 10,
+    renewal_date: '2026-12', payment_method: 'Tarjeta', notes: '',
+  }
+
+  it('acepta una licencia válida', () => {
+    expect(licenciaCrearSchema.safeParse(licOk).success).toBe(true)
+  })
+
+  it('exige nombre', () => {
+    expect(licenciaCrearSchema.safeParse({ ...licOk, name: '' }).success).toBe(false)
+  })
+
+  it('exige al menos una unidad', () => {
+    expect(licenciaCrearSchema.safeParse({ ...licOk, total_units: 0 }).success).toBe(false)
+  })
+
+  it('rechaza unidades no enteras', () => {
+    expect(licenciaCrearSchema.safeParse({ ...licOk, total_units: 2.5 }).success).toBe(false)
+  })
+
+  it('acepta renewal_date vacío pero rechaza formatos que no sean AAAA-MM', () => {
+    expect(licenciaCrearSchema.safeParse({ ...licOk, renewal_date: '' }).success).toBe(true)
+    expect(licenciaCrearSchema.safeParse({ ...licOk, renewal_date: '2026-12-01' }).success).toBe(false)
+    expect(licenciaCrearSchema.safeParse({ ...licOk, renewal_date: '2026-13' }).success).toBe(false)
+  })
+})
+
+describe('ticketCrearSchema', () => {
+  const tOk = { title: 'No enciende', description: 'detalle', type: 'soporte', priority: 'alta' }
+
+  it('acepta un ticket válido', () => {
+    expect(ticketCrearSchema.safeParse(tOk).success).toBe(true)
+  })
+
+  it('exige título', () => {
+    expect(ticketCrearSchema.safeParse({ ...tOk, title: '   ' }).success).toBe(false)
+  })
+
+  it('limita el largo del título', () => {
+    expect(ticketCrearSchema.safeParse({ ...tOk, title: 'x'.repeat(201) }).success).toBe(false)
+  })
+
+  it('convierte cadenas vacías de relaciones en null', () => {
+    const r = ticketCrearSchema.safeParse({ ...tOk, employee_id: '', asset_id: '', license_id: '' })
+    expect(r.success && r.data.employee_id).toBeNull()
+  })
+
+  it('rechaza un employee_id que no sea uuid', () => {
+    expect(ticketCrearSchema.safeParse({ ...tOk, employee_id: '123' }).success).toBe(false)
+  })
+
+  it('no permite que el cliente fije el estado', () => {
+    const r = ticketCrearSchema.safeParse({ ...tOk, status: 'resuelto' })
+    expect(r.success && 'status' in r.data).toBe(false)
+  })
+
+  it('no permite que el cliente fije created_by ni created_by_email', () => {
+    const r = ticketCrearSchema.safeParse({ ...tOk, created_by: 'Otro', created_by_email: 'otro@mpl.hn' })
+    expect(r.success && 'created_by' in r.data).toBe(false)
+    expect(r.success && 'created_by_email' in r.data).toBe(false)
+  })
+})
+
+describe('ticketPublicoSchema', () => {
+  it('exige sede del catálogo', () => {
+    const base = { title: 'Internet caído', description: '', type: 'soporte', sede: 'TGU' }
+    expect(ticketPublicoSchema.safeParse(base).success).toBe(true)
+    expect(ticketPublicoSchema.safeParse({ ...base, sede: 'XX' }).success).toBe(false)
+  })
+
+  it('no acepta prioridad del cliente: la decide el servidor', () => {
+    const r = ticketPublicoSchema.safeParse({ title: 't', description: '', type: 'soporte', sede: 'TGU', priority: 'critica' })
+    expect(r.success && 'priority' in r.data).toBe(false)
+  })
+})
+
+describe('comentarioSchema', () => {
+  it('exige mensaje no vacío', () => {
+    expect(comentarioSchema.safeParse({ ticket_id: UUID, message: '' }).success).toBe(false)
+  })
+
+  it('acepta un comentario válido', () => {
+    expect(comentarioSchema.safeParse({ ticket_id: UUID, message: 'Ya se revisó' }).success).toBe(true)
+  })
+})
+
+describe('idSchema', () => {
+  it('exige uuid', () => {
+    expect(idSchema.safeParse(UUID).success).toBe(true)
+    expect(idSchema.safeParse('123').success).toBe(false)
+  })
+})
+
+describe('primerError', () => {
+  it('devuelve el primer mensaje de validación', () => {
+    const r = empleadoCrearSchema.safeParse({ ...empleadoOk, first_name: '' })
+    expect(primerError(r)).toBe('El nombre es requerido')
+  })
+
+  it('devuelve un genérico si no hay issues', () => {
+    expect(primerError({ success: true })).toBe('Los datos enviados no son válidos')
+  })
+})

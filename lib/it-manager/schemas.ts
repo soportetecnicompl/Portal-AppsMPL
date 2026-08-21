@@ -1,0 +1,195 @@
+import { z } from 'zod'
+import { MES_ISO } from './fechas'
+
+// Validación de todo lo que entra por Server Action al portal de IT Manager.
+//
+// Una Server Action es un endpoint público: antes estas funciones recibían un
+// `Partial<Employee>` y lo pasaban tal cual a Supabase, así que se podía
+// escribir cualquier columna (incluidas `id` o `created_at`) y sin límites de
+// largo. Estos esquemas son listas blancas: zod descarta lo que no declaren.
+//
+// Los campos se declaran UNA vez, sin `.default()`, en un objeto `*Campos`. De
+// ahí salen dos esquemas:
+//
+//   - `*CrearSchema`  = los campos + los defaults de alta.
+//   - `*EditarSchema` = los mismos campos en `.partial()`, SIN defaults.
+//
+// Esa separación es deliberada: en zod 4 `.partial()` conserva los `.default()`,
+// así que un esquema de edición con defaults rellenaría los campos ausentes y un
+// `update` de una sola columna terminaría sobrescribiendo el resto de la fila.
+
+const FECHA_ISO = /^\d{4}-\d{2}-\d{2}$/
+
+const SEDES = ['TGU', 'SPS', 'OS', 'CHL', ''] as const
+const SEDES_REALES = ['TGU', 'SPS', 'OS', 'CHL'] as const
+
+export const idSchema  = z.string().uuid('El identificador no es válido')
+export const idsSchema = z.array(idSchema).max(200, 'Demasiados elementos seleccionados')
+
+/** Fecha opcional 'AAAA-MM-DD'; la cadena vacía se guarda como null. */
+const fechaOpcional = z
+  .union([z.literal(''), z.null(), z.string().regex(FECHA_ISO, 'La fecha debe tener el formato AAAA-MM-DD')])
+  .transform(v => (v === '' ? null : v))
+
+/** UUID opcional de una relación; la cadena vacía se guarda como null. */
+const relacionOpcional = z
+  .union([z.literal(''), z.null(), idSchema])
+  .transform(v => (v === '' ? null : v))
+
+const texto = (max: number) => z.string().trim().max(max, `El texto no puede pasar de ${max} caracteres`)
+
+const SIN_CAMBIOS = 'No hay cambios que guardar'
+
+// ─── Empleados ──────────────────────────────────────────────
+const empleadoCampos = {
+  first_name: z.string().trim().min(1, 'El nombre es requerido').max(80, 'El nombre es demasiado largo'),
+  last_name:  z.string().trim().min(1, 'El apellido es requerido').max(80, 'El apellido es demasiado largo'),
+  email:      z.string().trim().toLowerCase().email('El correo no es válido'),
+  sede:       z.enum(SEDES, { error: 'La sede no es válida' }),
+  dept:       texto(80),
+  status:     z.enum(['active', 'inactive'], { error: 'El estado no es válido' }),
+  start_date: fechaOpcional,
+  end_date:   fechaOpcional,
+  id_usuario: texto(80),
+  notes:      texto(2000),
+}
+
+export const empleadoCrearSchema = z.object(empleadoCampos).extend({
+  sede:       empleadoCampos.sede.default(''),
+  dept:       empleadoCampos.dept.default(''),
+  status:     empleadoCampos.status.default('active'),
+  start_date: empleadoCampos.start_date.default(null),
+  end_date:   empleadoCampos.end_date.default(null),
+  id_usuario: empleadoCampos.id_usuario.default(''),
+  notes:      empleadoCampos.notes.default(''),
+})
+
+export const empleadoEditarSchema = z.object(empleadoCampos).partial()
+  .refine(d => Object.keys(d).length > 0, SIN_CAMBIOS)
+
+// ─── Equipos ────────────────────────────────────────────────
+const equipoCampos = {
+  type:   z.enum(['laptop', 'desktop', 'monitor', 'phone', 'accessory', 'other'], { error: 'El tipo de equipo no es válido' }),
+  brand:  z.string().trim().min(1, 'La marca es requerida').max(80, 'La marca es demasiado larga'),
+  model:  texto(80),
+  serie:  texto(80),
+  purchase_date:  fechaOpcional,
+  purchase_price: z.number({ error: 'El precio debe ser un número' }).min(0, 'El precio no puede ser negativo'),
+  status: z.enum(['available', 'assigned', 'maintenance', 'retired'], { error: 'El estado no es válido' }),
+  assigned_to_id: relacionOpcional,
+  assigned_date:  fechaOpcional,
+  anydesk: texto(80),
+  it_tag:  texto(80),
+  notes:   texto(2000),
+}
+
+export const equipoCrearSchema = z.object(equipoCampos).extend({
+  model:  equipoCampos.model.default(''),
+  serie:  equipoCampos.serie.default(''),
+  purchase_date:  equipoCampos.purchase_date.default(null),
+  purchase_price: equipoCampos.purchase_price.default(0),
+  status: equipoCampos.status.default('available'),
+  assigned_to_id: equipoCampos.assigned_to_id.default(null),
+  assigned_date:  equipoCampos.assigned_date.default(null),
+  anydesk: equipoCampos.anydesk.default(''),
+  it_tag:  equipoCampos.it_tag.default(''),
+  notes:   equipoCampos.notes.default(''),
+})
+
+export const equipoEditarSchema = z.object(equipoCampos).partial()
+  .refine(d => Object.keys(d).length > 0, SIN_CAMBIOS)
+
+// ─── Licencias ──────────────────────────────────────────────
+const licenciaCampos = {
+  name:     z.string().trim().min(1, 'El nombre de la licencia es requerido').max(120, 'El nombre es demasiado largo'),
+  provider: texto(80),
+  plan:     texto(80),
+  company:  texto(80),
+  cost_per_unit: z.number({ error: 'El costo debe ser un número' }).min(0, 'El costo no puede ser negativo'),
+  billing_cycle: z.enum(['monthly', 'annual'], { error: 'El ciclo de facturación no es válido' }),
+  total_units:   z.number({ error: 'Las unidades deben ser un número' }).int('Las unidades deben ser un número entero').min(1, 'Debe haber al menos una unidad'),
+  renewal_date:  z.union([z.literal(''), z.string().regex(MES_ISO, 'La fecha de renovación debe tener el formato AAAA-MM')]),
+  payment_method: texto(80),
+  notes:          texto(2000),
+}
+
+export const licenciaCrearSchema = z.object(licenciaCampos).extend({
+  provider: licenciaCampos.provider.default(''),
+  plan:     licenciaCampos.plan.default(''),
+  company:  licenciaCampos.company.default('MPL Asesores'),
+  cost_per_unit:  licenciaCampos.cost_per_unit.default(0),
+  billing_cycle:  licenciaCampos.billing_cycle.default('annual'),
+  total_units:    licenciaCampos.total_units.default(1),
+  renewal_date:   licenciaCampos.renewal_date.default(''),
+  payment_method: licenciaCampos.payment_method.default(''),
+  notes:          licenciaCampos.notes.default(''),
+})
+
+export const licenciaEditarSchema = z.object(licenciaCampos).partial()
+  .refine(d => Object.keys(d).length > 0, SIN_CAMBIOS)
+
+// ─── Tickets ────────────────────────────────────────────────
+// `created_by` y `created_by_email` NO están en ningún esquema: la identidad se
+// deriva de la sesión, no del cliente. `status` solo está en el de edición: en
+// el alta lo fija el servidor.
+const ticketCampos = {
+  title:       z.string().trim().min(1, 'El título es requerido').max(200, 'El título es demasiado largo'),
+  description: texto(5000),
+  type:        z.enum(['soporte', 'acceso', 'equipo', 'incidente'], { error: 'El tipo de solicitud no es válido' }),
+  priority:    z.enum(['baja', 'media', 'alta', 'critica'], { error: 'La prioridad no es válida' }),
+  employee_id: relacionOpcional,
+  asset_id:    relacionOpcional,
+  license_id:  relacionOpcional,
+  assigned_to: texto(120),
+  notes:       texto(5000),
+}
+
+export const ticketCrearSchema = z.object(ticketCampos).extend({
+  description: ticketCampos.description.default(''),
+  priority:    ticketCampos.priority.default('media'),
+  employee_id: ticketCampos.employee_id.default(null),
+  asset_id:    ticketCampos.asset_id.default(null),
+  license_id:  ticketCampos.license_id.default(null),
+  assigned_to: ticketCampos.assigned_to.default(''),
+  notes:       ticketCampos.notes.default(''),
+})
+
+export const ticketEditarSchema = z
+  .object({
+    ...ticketCampos,
+    status: z.enum(['abierto', 'en_progreso', 'pendiente', 'resuelto', 'cancelado', 'escalado'], { error: 'El estado no es válido' }),
+  })
+  .partial()
+  .refine(d => Object.keys(d).length > 0, SIN_CAMBIOS)
+
+/** Alta desde /portales/soporte: la prioridad la decide el servidor por tipo. */
+export const ticketPublicoSchema = z.object({
+  title:       z.string().trim().min(1, 'Escribe un título para tu solicitud').max(200, 'El título es demasiado largo'),
+  description: texto(5000).default(''),
+  type:        z.enum(['soporte', 'acceso', 'equipo', 'incidente'], { error: 'Selecciona el tipo de solicitud' }),
+  sede:        z.enum(SEDES_REALES, { error: 'Selecciona tu sede' }),
+})
+
+export const comentarioSchema = z.object({
+  ticket_id: idSchema,
+  message:   z.string().trim().min(1, 'El comentario no puede estar vacío').max(5000, 'El comentario es demasiado largo'),
+})
+
+// ─── Utilidad ───────────────────────────────────────────────
+/** Primer mensaje de validación de un `safeParse`, listo para la interfaz. */
+export function primerError(
+  resultado: { success: boolean; error?: { issues: { message: string }[] } },
+): string {
+  return resultado.error?.issues[0]?.message ?? 'Los datos enviados no son válidos'
+}
+
+export type EmpleadoCrear  = z.infer<typeof empleadoCrearSchema>
+export type EmpleadoEditar = z.infer<typeof empleadoEditarSchema>
+export type EquipoCrear    = z.infer<typeof equipoCrearSchema>
+export type EquipoEditar   = z.infer<typeof equipoEditarSchema>
+export type LicenciaCrear  = z.infer<typeof licenciaCrearSchema>
+export type LicenciaEditar = z.infer<typeof licenciaEditarSchema>
+export type TicketCrear    = z.infer<typeof ticketCrearSchema>
+export type TicketEditar   = z.infer<typeof ticketEditarSchema>
+export type TicketPublico  = z.infer<typeof ticketPublicoSchema>
+export type Comentario     = z.infer<typeof comentarioSchema>
