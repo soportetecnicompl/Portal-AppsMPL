@@ -14,6 +14,12 @@ export const metadata: Metadata = {
   description: "Portal interno de aplicaciones MPL",
 }
 
+// La CSP por nonce (ver proxy.ts) requiere render dinámico: Next solo inyecta el
+// nonce del momento en los <script> de páginas renderizadas por petición. Sin
+// esto, las rutas estáticas (/portales/soporte, /_not-found) servían scripts sin
+// nonce y violaban la política. El resto de rutas ya eran dinámicas.
+export const dynamic = "force-dynamic"
+
 export default function RootLayout({
   children,
 }: Readonly<{
