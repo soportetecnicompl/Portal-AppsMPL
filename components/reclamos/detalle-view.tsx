@@ -2,10 +2,12 @@
 
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { XCircle, AlertTriangle } from 'lucide-react'
+import { XCircle, AlertTriangle, ExternalLink } from 'lucide-react'
 import { ESTADO_META, transicionesValidas } from '@/lib/reclamos/estados'
 import { cambiarEstado, agregarNota, reintentarSincronizacionAction } from '@/lib/reclamos/actions'
+import { armarDatosReclamo, linkCaseSalesforce } from '@/lib/reclamos/copiar-datos'
 import { AdjuntosDrop } from '@/components/reclamos/adjuntos-drop'
+import { BotonCopiar } from '@/components/reclamos/boton-copiar'
 import type { Reclamo, ReclamoTipo, ReclamoNota, ReclamoAdjunto, EstadoReclamo } from '@/lib/reclamos/types'
 
 const NOTA_META: Record<ReclamoNota['tipo'], { icon: string; label: string }> = {
@@ -37,6 +39,18 @@ export function DetalleView({ reclamo, tipo, notas, adjuntos, canEdit, esAdmin }
   const em = ESTADO_META[reclamo.estado]
   const siguientes = transicionesValidas(reclamo.estado, esAdmin)
   const datos = reclamo.datos_tipo as { diagnostico?: string; total?: number }
+  const linkSalesforce = linkCaseSalesforce(reclamo.sf_case_id)
+  const datosParaCopiar = armarDatosReclamo({
+    caso: reclamo.sf_reclamo_id,
+    paciente: reclamo.afectado_nombre,
+    titular: reclamo.asegurado_nombre,
+    identidad: reclamo.asegurado_identidad,
+    poliza: reclamo.poliza_numero,
+    aseguradora: reclamo.aseguradora,
+    diagnostico: datos.diagnostico,
+    monto: typeof datos.total === 'number' ? datos.total : null,
+    fecha_gasto: reclamo.fecha_gasto,
+  })
 
   function cambiar(siguiente: EstadoReclamo) {
     setError('')
@@ -81,12 +95,27 @@ export function DetalleView({ reclamo, tipo, notas, adjuntos, canEdit, esAdmin }
             <span className={`w-1.5 h-1.5 rounded-full ${em.dot}`} />{em.label}
           </span>
         </div>
-        {reclamo.sf_sync_estado === 'pendiente' && (
-          <span className="text-xs text-warning-150 bg-warning-10 border border-warning-150/20 rounded-full px-2 py-0.5">Pendiente de Salesforce</span>
-        )}
-        {reclamo.sf_sync_estado === 'sincronizado' && reclamo.sf_reclamo_id && (
-          <span className="text-xs text-success-150 bg-success-10 border border-success-150/20 rounded-full px-2 py-0.5">Salesforce: {reclamo.sf_reclamo_id}</span>
-        )}
+        <div className="flex flex-col items-end gap-1.5">
+          {reclamo.sf_sync_estado === 'pendiente' && (
+            <span className="text-xs text-warning-150 bg-warning-10 border border-warning-150/20 rounded-full px-2 py-0.5">Pendiente de Salesforce</span>
+          )}
+          {reclamo.sf_sync_estado === 'sincronizado' && reclamo.sf_reclamo_id && (
+            <span className="text-xs text-success-150 bg-success-10 border border-success-150/20 rounded-full px-2 py-0.5">Salesforce: {reclamo.sf_reclamo_id}</span>
+          )}
+          <div className="flex items-center gap-2">
+            {linkSalesforce && (
+              <a
+                href={linkSalesforce}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-sm border border-brand-10 text-brand-100 bg-ink-0 hover:bg-brand-10/40 transition-colors"
+              >
+                <ExternalLink className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> Abrir en Salesforce
+              </a>
+            )}
+            <BotonCopiar texto={datosParaCopiar} />
+          </div>
+        </div>
       </div>
 
       {reclamo.sf_sync_estado === 'error' && canEdit && (

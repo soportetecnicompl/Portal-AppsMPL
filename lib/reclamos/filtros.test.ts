@@ -7,7 +7,7 @@ function reclamo(over: Partial<Reclamo> = {}): Reclamo {
     id: 'r1', numero: 'REC-2026-00001', tipo_id: 'gastos_medicos', estado: 'nuevo',
     poliza_numero: 'POL-1', aseguradora: 'Aseguradora A', asegurado_nombre: 'Juan Pérez',
     asegurado_identidad: '0801-1990-12345', afectado_nombre: 'Ana Pérez', fecha_gasto: '2026-07-10',
-    datos_tipo: { total: 1500 }, sf_reclamo_id: null, sf_sync_estado: 'pendiente', sf_sync_error: null,
+    datos_tipo: { total: 1500 }, sf_reclamo_id: null, sf_case_id: null, sf_sync_estado: 'pendiente', sf_sync_error: null,
     agente_email: 'agente@mpl.hn', creado_por_email: 'user@mpl.hn',
     created_at: '2026-07-20T10:00:00.000Z', updated_at: '2026-07-20T10:00:00.000Z',
     ...over,
