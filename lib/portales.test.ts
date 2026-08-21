@@ -6,6 +6,8 @@ import {
   portalesDeSeguros,
   buscarPortalPorId,
   puedeVerSeguros,
+  portalesRaizVisibles,
+  portalesDeSegurosVisibles,
 } from './portales'
 
 describe('catálogo de portales', () => {
@@ -80,5 +82,44 @@ describe('direcciones de los módulos de seguros', () => {
 
   it('la tarjeta de grupo apunta al índice de Seguros', () => {
     expect(GRUPO_SEGUROS.url).toBe('/portales/seguros')
+  })
+})
+
+describe('portalesRaizVisibles', () => {
+  it('el super admin ve todos los módulos raíz más la tarjeta de Seguros', () => {
+    expect(portalesRaizVisibles(new Set(), true).map(p => p.id))
+      .toEqual(['rrhh', 'nomina', 'inventario', 'it-manager', 'seguros'])
+  })
+
+  it('oculta los módulos sin acceso en lugar de mostrarlos bloqueados', () => {
+    expect(portalesRaizVisibles(new Set(['it-manager']), false).map(p => p.id)).toEqual(['it-manager'])
+  })
+
+  it('añade la tarjeta de Seguros a quien tenga acceso a un módulo del grupo', () => {
+    expect(portalesRaizVisibles(new Set(['polizas']), false).map(p => p.id)).toEqual(['seguros'])
+  })
+
+  it('no añade la tarjeta de Seguros a quien no tenga ningún módulo del grupo', () => {
+    expect(portalesRaizVisibles(new Set(['inventario']), false).map(p => p.id)).toEqual(['inventario'])
+  })
+
+  it('devuelve la lista vacía para quien no tenga ningún acceso', () => {
+    expect(portalesRaizVisibles(new Set(), false)).toEqual([])
+  })
+})
+
+describe('portalesDeSegurosVisibles', () => {
+  it('el super admin ve los tres módulos del grupo', () => {
+    expect(portalesDeSegurosVisibles(new Set(), true).map(p => p.id))
+      .toEqual(['reclamos', 'polizas', 'ordenes-trabajo'])
+  })
+
+  it('solo devuelve los módulos asignados, en el orden del catálogo', () => {
+    expect(portalesDeSegurosVisibles(new Set(['ordenes-trabajo', 'reclamos']), false).map(p => p.id))
+      .toEqual(['reclamos', 'ordenes-trabajo'])
+  })
+
+  it('ignora los accesos de fuera del grupo', () => {
+    expect(portalesDeSegurosVisibles(new Set(['it-manager']), false)).toEqual([])
   })
 })
