@@ -4,6 +4,7 @@ import { getColaborador } from '@/lib/rrhh/queries'
 import { getContratos, getContratoVigente, getExpediente, getMovimientos } from '@/lib/rrhh/expediente'
 import { getEquiposAsignados, getLicenciasAsignadas } from '@/lib/rrhh/ficha'
 import { getDocumentos } from '@/lib/rrhh/documentos-server'
+import { getDetalle } from '@/lib/rrhh/detalle-server'
 import { getDepartamentos } from '@/lib/rrhh/catalogos'
 import { costoAnual } from '@/lib/rrhh/costo'
 import { FichaView } from '@/components/rrhh/ficha-view'
@@ -23,7 +24,7 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
   // no existe. Distinguir "no existe" de "existe y no podés verla" filtra información.
   if (!colaborador) notFound()
 
-  const [expediente, contratos, vigente, movimientos, equipos, licencias, documentos, departamentos] =
+  const [expediente, contratos, vigente, movimientos, equipos, licencias, documentos, detalle, departamentos] =
     await Promise.all([
       getExpediente(alcance, verComp, id),
       getContratos(alcance, verComp, id),
@@ -32,6 +33,7 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
       getEquiposAsignados(alcance, id),
       getLicenciasAsignadas(alcance, id),
       getDocumentos(alcance, id),
+      getDetalle(alcance, id),
       getDepartamentos({ incluirInactivos: true }),
     ])
 
@@ -56,6 +58,9 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
         equipos={equipos}
         licencias={licencias}
         documentos={documentos}
+        dependientes={detalle.dependientes}
+        educacion={detalle.educacion}
+        empleos={detalle.empleos}
         hoy={hoy}
         costo={costo}
         puedeVerCompensacion={verComp}

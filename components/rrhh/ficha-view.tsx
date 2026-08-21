@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import {
   Banknote, Briefcase, EyeOff, FileText, History, IdCard, Laptop, Lock,
-  Monitor, Package, Phone, Plug, Smartphone, TriangleAlert,
+  Monitor, Package, Phone, Plug, Smartphone, TriangleAlert, Users,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { ContratoVisible, ExpedienteVisible, MovimientoVisible } from '@/lib/rrhh/compensacion'
@@ -12,13 +12,15 @@ import { ANIOS_AMORTIZACION, lempiras, type Costo } from '@/lib/rrhh/costo'
 import type { Documento } from '@/lib/rrhh/documentos-server'
 import { agruparPorVencimiento } from '@/lib/rrhh/documentos'
 import { DocumentosDrop } from './documentos-drop'
+import type { Dependiente, Educacion, EmpleoAnterior } from '@/lib/rrhh/detalle-server'
+import { DetalleView } from './detalle-view'
 
 const ICONO_EQUIPO: Record<string, LucideIcon> = {
   laptop: Laptop, desktop: Monitor, monitor: Monitor,
   phone: Smartphone, accessory: Plug, other: Package,
 }
 
-type Pestania = 'expediente' | 'contrato' | 'documentos' | 'equipos' | 'trayectoria'
+type Pestania = 'expediente' | 'contrato' | 'detalle' | 'documentos' | 'equipos' | 'trayectoria'
 
 interface Props {
   colaborador: Colaborador
@@ -29,6 +31,9 @@ interface Props {
   equipos: EquipoAsignado[]
   licencias: LicenciaAsignada[]
   documentos: Documento[]
+  dependientes: Dependiente[]
+  educacion: Educacion[]
+  empleos: EmpleoAnterior[]
   /** Fecha de referencia del servidor: el navegador no decide qué día es hoy. */
   hoy: string
   costo: Costo
@@ -39,8 +44,8 @@ interface Props {
 
 export function FichaView({
   colaborador: c, departamento, expediente, contratos, movimientos,
-  equipos, licencias, documentos, hoy, costo, puedeVerCompensacion,
-  puedeEditar, puedeEliminar,
+  equipos, licencias, documentos, dependientes, educacion, empleos, hoy, costo,
+  puedeVerCompensacion, puedeEditar, puedeEliminar,
 }: Props) {
   const [pestania, setPestania] = useState<Pestania>('expediente')
 
@@ -51,6 +56,8 @@ export function FichaView({
     ...(puedeVerCompensacion
       ? [{ k: 'contrato' as const, label: 'Contrato', Icon: Banknote, n: contratos.length }]
       : []),
+    { k: 'detalle', label: 'Familia y trayectoria previa', Icon: Users,
+      n: dependientes.filter(d => d.activo).length + educacion.length + empleos.length },
     { k: 'documentos', label: 'Documentos', Icon: FileText, n: documentos.length },
     { k: 'equipos', label: 'Equipos y licencias', Icon: Laptop, n: equipos.length + licencias.length },
     { k: 'trayectoria', label: 'Trayectoria', Icon: History, n: movimientos.length },
@@ -104,6 +111,17 @@ export function FichaView({
 
       {pestania === 'expediente' && <Expediente expediente={expediente} puedeVerCompensacion={puedeVerCompensacion} />}
       {pestania === 'contrato' && <Contratos contratos={contratos} vigente={vigente} />}
+      {pestania === 'detalle' && (
+        <DetalleView
+          employeeId={c.id}
+          dependientes={dependientes}
+          educacion={educacion}
+          empleos={empleos}
+          hoy={hoy}
+          puedeEditar={puedeEditar}
+          puedeEliminar={puedeEliminar}
+        />
+      )}
       {pestania === 'documentos' && (
         <div className="space-y-3">
           <Vencimientos documentos={documentos} hoy={hoy} />
