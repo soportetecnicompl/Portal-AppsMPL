@@ -1,0 +1,410 @@
+# Recursos Humanos — Brainstorming y arquitectura
+
+Fecha: 2026-08-21
+Estado: **brainstorming** — decisiones de fondo tomadas, pendiente de aprobación y plan de implementación
+Rama: `claude/hr-module-brainstorm-7kw9dg`
+
+---
+
+## 1. Punto de partida
+
+RRHH no arranca de cero. El portal ya tiene, en producción, la mitad del modelo de datos que
+un módulo de recursos humanos necesita — solo que hoy lo usa IT.
+
+| Lo que ya existe | Dónde | Qué aporta a RRHH |
+|---|---|---|
+| `employees` (~60 filas reales, 4 sedes: TGU, SPS, OS, CHL) | `20240101000000_init.sql` | El padrón de colaboradores ya está cargado y en uso |
+| `assets` + `license_assignments` | idem | Qué tiene asignado cada persona: insumo del offboarding |
+| `activity_log` con `employee_id` | `20240103000000_activity_entity_ids.sql` | Bitácora por persona, ya con FK al empleado |
+| `tickets` + `ticket_comments` + motor de SLA | `20240105000000_tickets.sql`, `lib/it-manager/sla.ts` | Cola de trabajo y medición de cumplimiento, reutilizables |
+| `portal_users` / `user_portal_access` / `portal_roles` | `20240110…`, `20240115…` | Modelo de accesos por módulo y rol, con `can_approve` ya agregado en Fase 0 |
+| Wizards de onboarding y offboarding | `components/it-manager/*-wizard.tsx` | El carril de IT del proceso de alta/baja ya está escrito |
+| `rrhh` en el catálogo de módulos | `lib/portales.ts` | La tarjeta existe con `url: "#"`; solo hay que apuntarla |
+| Adjuntos en Supabase Storage con validación de pertenencia | `lib/reclamos/adjuntos-server.ts` | Patrón probado para los documentos del expediente |
+
+Dos detalles del estado actual que vale la pena nombrar porque son oportunidad, no deuda:
+
+- **`employees.dept` es texto libre y está vacío en la mayoría de las filas.** Normalizarlo en un
+  catálogo de departamentos con jefatura y centro de costo es requisito de RRHH — y de paso le
+  da a IT Manager filtros y reportes por departamento que hoy no puede hacer.
+- **`rrhh@mpl.hn` (Michelle Ruiz, SPS, dept RRHH) ya está en `employees`.** La primera usuaria del
+  módulo ya es una fila de la tabla que el módulo va a administrar.
+
+---
+
+## 2. Decisiones tomadas
+
+| Decisión | Elección | Motivo |
+|---|---|---|
+| Fuente de verdad del empleado | **Extender `employees`** — una sola tabla | Un empleado = una fila. Cero sincronización, cero duplicados, cero "¿cuál de los dos registros es el bueno?". Es lo que hace que la conexión con IT sea real y no un puente de datos. |
+| Alcance de nómina | **RRHH incluye el cálculo de planilla** | Deducciones IHSS/RAP, ISR, décimo tercer y décimo cuarto mes, y liquidaciones viven dentro del módulo. Se construye al final porque consume todo lo anterior (§7). |
+| Quién entra | **Jefaturas con aprobación + colaborador solo de consulta** | RRHH y jefaturas operan; el colaborador ve su expediente y su saldo de vacaciones pero no escribe. Reduce la superficie de escritura sin perder el valor percibido. |
+| Alcance de la primera entrega | Expediente, vacaciones y permisos, onboarding/offboarding unificado, incapacidades/asistencia/evaluaciones | Todo el ciclo de vida del colaborador. Se ordena en incrementos (§9), no en un solo entregable. |
+
+### El ajuste que exige la primera decisión
+
+Una sola tabla es la decisión correcta, pero tiene un filo: `lib/it-manager/queries.ts` hace
+`select('*')` sobre `employees` en cinco lugares. Si el salario fuera una columna de `employees`,
+cualquier técnico de IT con acceso al módulo vería la planilla completa de la empresa.
+
+La solución no es partir la tabla, es **partir las capas**:
+
+- **`employees` carga la capa organizacional** — puesto, jefatura, departamento, tipo de contrato,
+  estado laboral, fechas de ingreso y salida. Datos que IT legítimamente aprovecha: saber el
+  departamento y la jefatura de alguien mejora los tickets y los reportes de costo.
+- **Todo lo sensible vive en tablas satélite** — identidad, RTN, número de IHSS y RAP, fecha de
+  nacimiento, dirección, cuenta bancaria, salario, historial salarial. IT no las consulta nunca,
+  no aparecen en ningún `select('*')` suyo, y sus permisos se controlan por separado.
+
+Un empleado sigue siendo una fila. El sueldo simplemente no está en esa fila.
+
+---
+
+## 3. La tesis: un solo empleado, dos portales
+
+El módulo no es "RRHH al lado de IT Manager". Es **el otro lado del mismo expediente**.
+
+La ficha de un colaborador en RRHH muestra su contrato, su salario y sus vacaciones, y en la misma
+pantalla muestra la laptop que tiene asignada y las licencias que consume — leídos en vivo de las
+tablas de IT, sin copiar nada. La ficha del mismo colaborador en IT Manager muestra sus equipos y
+licencias, y ahora también su puesto, su jefatura y su departamento — sin ver un solo lempira.
+
+Esa es la conexión: no un webhook entre dos sistemas, sino dos vistas con permisos distintos sobre
+un mismo registro.
+
+---
+
+## 4. Las seis conexiones con IT Manager
+
+### 4.1 Un solo padrón
+
+Ya descrito. Es la base de las otras cinco: sin registro compartido, todo lo demás sería
+sincronización.
+
+### 4.2 Onboarding de dos carriles
+
+Hoy el alta de una persona ocurre dos veces: RRHH la contrata en su Excel, IT la crea en el wizard.
+Nadie sabe si el correo ya está listo cuando la persona llega.
+
+Propuesta: RRHH crea el expediente y eso **genera un proceso de onboarding con dos carriles**.
+
+- **Carril RRHH**: contrato firmado, alta en IHSS y RAP, expediente completo, inducción.
+- **Carril IT**: correo, equipo, licencias, accesos. Este carril *es* el wizard que ya existe —
+  no se reescribe, se conecta. Cada tarea se materializa como un `ticket` real con `employee_id`,
+  así IT trabaja en su cola de siempre y su SLA aplica sin cambios.
+
+Ambos portales ven el mismo semáforo de avance. RRHH sabe si el equipo está listo; IT sabe la
+fecha de ingreso real y no la escucha por WhatsApp.
+
+### 4.3 Offboarding con bloqueo real
+
+Es la conexión que paga el módulo. Hoy nada impide que una licencia de Microsoft 365 siga
+facturándose seis meses después de que la persona se fue.
+
+Propuesta: **la liquidación no se puede cerrar mientras IT no confirme la devolución de equipos y
+la revocación de licencias.** RRHH ve la lista exacta de qué falta devolver, con el valor de compra
+del equipo al lado, dentro de la pantalla de liquidación. Y al contrario: cuando RRHH registra la
+fecha de salida, IT recibe el offboarding en su cola automáticamente, sin que nadie avise.
+
+### 4.4 Costo total por colaborador
+
+`components/it-manager/costs-view.tsx` ya calcula el costo anual de licencias. RRHH aporta el
+salario y el centro de costo. Juntos producen el reporte que la Gerencia quiere y que hoy no
+existe en ninguna parte: **costo total por colaborador, por departamento y por sede** — planilla,
+equipo amortizado y licencias en una sola cifra.
+
+Este reporte vive en RRHH (donde está el permiso de ver compensación), no en IT.
+
+### 4.5 Bitácora unificada
+
+`activity_log` ya tiene `employee_id`, `asset_id` y `license_id`. Extendiendo su `type` con eventos
+de RRHH, el feed cuenta la historia completa de una persona en una sola línea de tiempo:
+contratada → laptop asignada → licencia de Office → ascenso → vacaciones → aumento → salida →
+equipo devuelto. Hoy esa historia está partida entre un Excel y una tabla.
+
+### 4.6 Catálogos compartidos
+
+Los departamentos y puestos normalizados que RRHH necesita para su organigrama son los mismos que
+IT Manager necesita para segmentar tickets, equipos y costos. Se definen una vez, en RRHH, y IT
+los consume. `employees.dept` (texto libre) se migra a `departamento_id` una sola vez.
+
+---
+
+## 5. Modelo de datos
+
+### 5.1 Extensiones a `employees`
+
+Solo la capa organizacional. Nada sensible.
+
+```sql
+alter table employees
+  add column if not exists departamento_id  uuid references rrhh_departamentos(id),
+  add column if not exists puesto_id        uuid references rrhh_puestos(id),
+  add column if not exists jefe_id          uuid references employees(id),   -- organigrama
+  add column if not exists tipo_contrato    text,   -- permanente | temporal | servicios | pasantia
+  add column if not exists estado_laboral   text default 'activo';
+  -- activo | periodo_prueba | suspendido | licencia | inactivo
+```
+
+`status` (`active`/`inactive`) se conserva tal cual: IT Manager lo usa en toda su UI. `estado_laboral`
+es el estado fino de RRHH y `status` pasa a derivarse de él con un trigger, para que IT no cambie.
+
+`jefe_id` autorreferencial es lo que habilita el alcance "mi equipo" de las jefaturas (§6) y el
+organigrama, con una CTE recursiva para la cadena de mando.
+
+### 5.2 Tablas nuevas
+
+**Catálogos y expediente**
+
+| Tabla | Contenido | Sensible |
+|---|---|---|
+| `rrhh_departamentos` | nombre, sede, jefatura, centro de costo, activo | No |
+| `rrhh_puestos` | nombre, descripción, rango salarial, departamento | Parcial |
+| `rrhh_expediente` | 1:1 con `employees`: identidad, RTN, IHSS, RAP, nacimiento, estado civil, dependientes, dirección, contacto de emergencia, banco y cuenta | **Sí** |
+| `rrhh_documentos` | tipo, archivo en Storage, fecha de emisión, **fecha de vencimiento**, estado | **Sí** |
+| `rrhh_contratos` | tipo, salario base, moneda, jornada, vigencia, vigente | **Sí** |
+| `rrhh_movimientos` | ascenso, aumento, traslado, cambio de jefatura — con valor anterior y nuevo | **Sí** |
+
+`rrhh_documentos.fecha_vencimiento` no es decorativa: alimenta un tablero de vencimientos
+(contratos temporales, carnés, licencias de conducir, exámenes médicos) que es una de las cosas
+que un módulo de RRHH hace y un Excel no.
+
+`rrhh_contratos` como tabla y no como columna es lo que da historial salarial gratis: el salario
+vigente es la fila vigente, y el aumento del año pasado sigue ahí para la liquidación.
+
+**Ausencias**
+
+| Tabla | Contenido |
+|---|---|
+| `rrhh_periodos_vacaciones` | Un período por año de servicio: días de derecho, tomados, pagados, fecha de vencimiento |
+| `rrhh_solicitudes` | **Una sola tabla para todo lo que se aprueba**: vacaciones, permiso con y sin sueldo, home office, adelanto. Estado, fechas, días hábiles, motivo, solicitante, aprobador, resolución |
+| `rrhh_ausencias` | El resultado: lo aprobado más lo registrado directo (incapacidad, falta injustificada). **Es lo que consume la planilla** |
+| `rrhh_incapacidades` | Extiende la ausencia: tipo (enfermedad, maternidad, riesgo profesional), días a cargo del empleador vs. del IHSS, boleta, subsidio |
+
+Una sola tabla de solicitudes en lugar de una por tipo significa **una sola bandeja de aprobación**
+para la jefatura, un solo motor de estados y un solo lugar donde auditar quién aprobó qué. Es la
+misma lección de `lib/reclamos/estados.ts`.
+
+**Desempeño y disciplina**
+
+`rrhh_evaluaciones` + `rrhh_evaluacion_respuestas` (período, competencias, calificación, plan de
+acción, firma del colaborador) y `rrhh_amonestaciones` (verbal, escrita, suspensión — con
+documento adjunto, porque en Honduras la constancia escrita es lo que sostiene un despido con
+causa justificada).
+
+**Asistencia**
+
+`rrhh_marcajes` a nivel de día u hora. Es la tabla que más crece de todo el módulo: 60 personas ×
+2 marcajes × 250 días son 30 000 filas al año. Va con índice por `(employee_id, fecha)` y
+particionado por año desde el diseño, no después.
+
+**Planilla**
+
+| Tabla | Contenido |
+|---|---|
+| `rrhh_parametros_legales` | **Versionada por vigencia**: tabla de ISR, techos y tasas de IHSS, tasa de RAP, salario mínimo por sector |
+| `rrhh_conceptos` | Catálogo de ingresos y deducciones: gravable o no, fórmula o manual, orden de cálculo |
+| `rrhh_planillas` | Período, tipo (quincenal, mensual, décimo tercero, décimo cuarto, liquidación), estado |
+| `rrhh_planilla_lineas` | Una por colaborador: devengados, deducciones, neto, **más un snapshot JSON del salario y los parámetros usados** |
+| `rrhh_liquidaciones` | Finiquito: preaviso, auxilio de cesantía, vacaciones y décimos proporcionales |
+
+---
+
+## 6. Permisos y alcance — el punto más delicado del módulo
+
+Hasta hoy todos los módulos del portal comparten un supuesto: **quien entra es staff con permiso
+explícito, y ve todo lo del módulo**. Las políticas RLS son `allow_all` y la autorización real la
+hace Next.js del lado del servidor con la service key.
+
+RRHH rompe ese supuesto por primera vez. Una jefatura debe ver a su equipo y no al resto. Un
+colaborador debe verse solo a sí mismo. Y lo que está detrás de esa frontera son los salarios de
+toda la empresa.
+
+### Por qué no RLS de Postgres
+
+La autenticación es NextAuth, no Supabase Auth: `auth.uid()` no existe en las consultas del portal.
+Mover la autenticación completa a Supabase solo para tener RLS es un proyecto aparte, no parte de
+este módulo.
+
+### El diseño propuesto: alcance obligatorio por tipos
+
+Se mantiene el patrón del repo (guard + server actions), pero endurecido para que **la consulta sin
+alcance no se pueda escribir**:
+
+```ts
+// lib/rrhh/guard.ts
+export type Alcance =
+  | { tipo: 'todos' }                              // admin_rrhh, analista_rrhh
+  | { tipo: 'equipo'; employeeIds: string[] }      // jefatura: su cadena de mando
+  | { tipo: 'propio'; employeeId: string }         // colaborador
+
+export async function requireRrhhPerms(): Promise<{
+  email: string
+  perms: Perms          // + canPayroll, canSeeCompensation
+  alcance: Alcance
+}>
+```
+
+Y en `lib/rrhh/queries.ts`, **ninguna función exportada recibe menos que el alcance**:
+
+```ts
+export async function getColaboradores(alcance: Alcance): Promise<Colaborador[]>
+export async function getExpediente(alcance: Alcance, id: string): Promise<Expediente | null>
+```
+
+No es una convención que se recuerda, es una firma que el compilador exige. Olvidar el filtro deja
+de ser posible; se convierte en un error de tipos. La misma idea que `lib/reclamos/guard.ts`, pero
+con el alcance como parámetro obligatorio en lugar de un chequeo que se puede omitir.
+
+### Roles y dos permisos nuevos
+
+`portal_roles` tiene `can_create`, `can_edit`, `can_delete`, `can_ticket` y `can_approve`. La
+planilla necesita dos más, porque "puede editar" y "puede ver sueldos" son cosas distintas:
+
+```sql
+alter table portal_roles
+  add column if not exists can_payroll           boolean not null default false,
+  add column if not exists can_see_compensation  boolean not null default false;
+```
+
+| Rol | Alcance | Aprueba | Ve compensación | Corre planilla |
+|---|---|---|---|---|
+| `admin_rrhh` | Todos | Sí | Sí | Sí |
+| `analista_rrhh` | Todos | No | Sí | No |
+| `jefatura` | Su equipo | Sí | No | No |
+| `colaborador` | Solo él | No | Solo la propia | No |
+| `auditor` | Todos, solo lectura | No | Sí | No |
+
+`jefatura` aprueba vacaciones de su equipo sin ver un solo salario: es el caso que justifica separar
+`can_approve` de `can_see_compensation`.
+
+### El super admin
+
+Hoy `is_super_admin` da acceso total a todo módulo. Con salarios en juego, vale preguntarse si
+también debe implicar `can_see_compensation` — o si RRHH es el primer módulo donde el acceso a un
+dato se concede explícitamente incluso al super admin. **Queda como pregunta abierta (§11).**
+
+---
+
+## 7. Planilla: por qué va al final
+
+La planilla está en alcance. La recomendación es construirla en el último incremento, y el motivo
+es que **todos sus insumos los produce lo anterior**:
+
+| La planilla necesita | Lo produce |
+|---|---|
+| Salario vigente y su historial | `rrhh_contratos` (Incremento 1) |
+| Días de ausencia y su tipo | `rrhh_ausencias` (Incremento 2) |
+| Días de incapacidad a cargo del empleador vs. IHSS | `rrhh_incapacidades` (Incremento 4) |
+| Antigüedad exacta para cesantía y vacaciones | `employees.start_date` + períodos (Incrementos 1–2) |
+| Departamento y centro de costo | `rrhh_departamentos` (Incremento 0) |
+
+Construirla primero obliga a inventar y capturar a mano cada uno de esos insumos, y a reescribir el
+motor cuando lleguen de verdad. Construirla al final es construirla una vez.
+
+### Los dos principios no negociables del motor
+
+**1. Parámetros versionados, nunca constantes en el código.** Las tasas y techos del IHSS, la tabla
+del ISR y el salario mínimo cambian por acuerdo y decreto, típicamente cada año. Un `const
+TASA_IHSS = 0.025` obliga a un despliegue por cada cambio de ley y hace imposible recalcular una
+planilla de hace dos años. Van en `rrhh_parametros_legales` con vigencia desde y hasta, y el
+cálculo siempre resuelve los parámetros **a la fecha del período**.
+
+**2. Planilla cerrada es inmutable, con snapshot.** Cada línea guarda un JSON con el salario y los
+parámetros exactos que se usaron. Recalcular nunca reescribe una planilla cerrada: genera un ajuste
+en la siguiente. Sin esto, un cambio de salario retroactivo altera silenciosamente la historia
+contable y el módulo deja de ser auditable — que es justo lo que se le pide a un sistema que toca
+dinero.
+
+---
+
+## 8. Marco legal hondureño — parametrizado, no cableado
+
+Estos son los conceptos que el motor debe modelar. **Todas las cifras son parámetros con vigencia y
+deben validarse con el contador de MPL antes de la primera corrida.** Se listan aquí para que el
+modelo de datos les dé cabida, no como valores de producción.
+
+| Concepto | Base legal | Cómo se modela |
+|---|---|---|
+| **Vacaciones** | Código del Trabajo, art. 346: 10 días hábiles al primer año, 12 al segundo, 15 al tercero, 20 del cuarto en adelante | Tabla de derecho por antigüedad en `rrhh_parametros_legales`, un período por año de servicio, tope de acumulación configurable |
+| **Décimo tercer mes** (aguinaldo) | Decreto 112-82 — pagadero en diciembre | Tipo de planilla propio; proporcional por tiempo trabajado en el período de causación |
+| **Décimo cuarto mes** | Decreto 135-94 — pagadero en junio | Igual, con su propio período de causación |
+| **IHSS** | Régimen del Seguro Social: enfermedad-maternidad e invalidez-vejez-muerte, con techos distintos; riesgos profesionales a cargo del empleador | Tasas y techos por régimen y por vigencia, cuota patronal y cuota del trabajador separadas |
+| **RAP** | Ley del Régimen de Aportaciones Privadas — sobre el excedente del techo del IHSS | Tasa y base configurables; aplica según número de trabajadores |
+| **ISR** | Tabla progresiva anual del SAR, con deducción de gastos médicos sin comprobante | Tabla de tramos versionada por año; retención mensual proyectada con ajuste anual |
+| **Incapacidades** | Primeros días a cargo del empleador, subsidio del IHSS después; maternidad con su propio plazo | Días a cargo de cada parte como parámetro, no como número en el código |
+| **Preaviso** | Código del Trabajo, art. 116 — escala por antigüedad | Tabla de escala parametrizada |
+| **Auxilio de cesantía** | Art. 120 — un mes de salario por año de servicio, con tope legal de meses | Cálculo con tope configurable, sobre el salario promedio del período que defina la ley |
+| **Derechos adquiridos** | Vacaciones y décimos proporcionales, se deben siempre | Se calculan en la liquidación con independencia de la causa de la salida |
+
+La liquidación debe distinguir **prestaciones** (preaviso y cesantía, que dependen de la causa de la
+terminación) de **derechos adquiridos** (proporcionales, que se deben siempre). Es la distinción que
+más errores produce cuando se hace a mano.
+
+---
+
+## 9. Incrementos propuestos
+
+### Incremento 0 — Cimientos
+Portal `rrhh` apuntado a su ruta, roles en `portal_roles` con las dos columnas nuevas,
+`lib/rrhh/guard.ts` con alcance obligatorio, catálogos de departamentos y puestos, migración de
+`employees.dept` (texto libre) a `departamento_id`.
+*Sin esto, todo lo demás se construye sobre permisos que no distinguen a una jefatura de un
+administrador.*
+
+### Incremento 1 — Expediente digital
+Extensión de `employees`, `rrhh_expediente`, `rrhh_contratos` con historial salarial,
+`rrhh_movimientos`, `rrhh_documentos` con tablero de vencimientos, organigrama por `jefe_id`.
+**La ficha 360 muestra desde el primer día los equipos y licencias leídos de IT Manager** — la
+conexión se ve, no se promete.
+
+### Incremento 2 — Vacaciones y ausencias
+Motor de derecho por antigüedad, `rrhh_solicitudes` con bandeja de aprobación para jefaturas,
+calendario de ausencias por sede y departamento, autoservicio de consulta para el colaborador.
+*Es el incremento que más carga administrativa quita a RRHH.*
+
+### Incremento 3 — Onboarding y offboarding unificados
+Proceso de dos carriles, tareas de IT materializadas como tickets, semáforo compartido, y el
+bloqueo de la liquidación hasta que IT confirme devolución de equipos y revocación de licencias.
+*Es el incremento que se paga solo en licencias no canceladas.*
+
+### Incremento 4 — Incapacidades, asistencia, evaluaciones y disciplina
+`rrhh_incapacidades` con reparto empleador/IHSS, `rrhh_marcajes` con índices y particionado,
+evaluaciones por período, amonestaciones con documento.
+
+### Incremento 5 — Planilla y liquidaciones
+`rrhh_parametros_legales`, catálogo de conceptos, motor de cálculo con snapshot inmutable,
+planilla quincenal o mensual, décimo tercero y décimo cuarto, liquidaciones, comprobante de pago
+para el colaborador.
+
+---
+
+## 10. Riesgos
+
+| Riesgo | Mitigación |
+|---|---|
+| **Fuga de salarios por un `select('*')`** en IT Manager o en una consulta nueva de RRHH | Compensación en tablas satélite que IT nunca consulta + alcance obligatorio por tipos en toda función de consulta (§6) |
+| **Cálculo de planilla equivocado** — toca dinero real y sueldos de personas | Parámetros versionados y validados por el contador; corrida en paralelo con el proceso actual durante al menos dos períodos antes de sustituirlo |
+| **Historia contable alterada** por un recálculo retroactivo | Planilla cerrada inmutable con snapshot; los ajustes van en el período siguiente |
+| **`rrhh_marcajes` crece sin control** | Índice por `(employee_id, fecha)` y particionado por año desde el diseño |
+| **Migración de `dept` a `departamento_id`** rompe vistas de IT Manager | La columna `dept` se conserva y se sincroniza por trigger durante la transición |
+| **Un módulo de 15 tablas se vuelve inmanejable** de una sola vez | Seis incrementos, cada uno entregable y usable por sí mismo |
+| **Datos personales sin política de retención** — el expediente guarda identidad, salud y salarios | Definir retención y borrado antes del Incremento 1, no después |
+
+---
+
+## 11. Preguntas abiertas
+
+1. **Periodicidad de la planilla**: ¿quincenal, mensual, o ambas según tipo de colaborador?
+2. **Quién valida el cálculo**: ¿hay un contador o firma externa que apruebe los parámetros legales
+   y firme la corrida en paralelo?
+3. **Reloj marcador**: ¿existe hardware de marcaje hoy, o la asistencia se captura a mano? Cambia
+   por completo el Incremento 4.
+4. **El Excel actual de RRHH**: ¿qué tiene y en qué estado? Es la fuente de la migración inicial del
+   expediente y define cuánto trabajo es el Incremento 1.
+5. **Super admin y compensación**: ¿`is_super_admin` implica ver salarios, o RRHH es el primer módulo
+   donde ese acceso se concede aparte? (§6)
+6. **Cuentas de los colaboradores**: ~60 personas necesitan acceso para el autoservicio de consulta.
+   ¿Se crean con el correo `@mpl.hn` en `portal_users` durante el Incremento 2?
+7. **Retención de datos**: ¿cuánto tiempo se conserva el expediente de alguien que ya salió, y quién
+   puede consultarlo?
