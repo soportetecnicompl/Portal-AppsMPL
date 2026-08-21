@@ -78,11 +78,24 @@ export function Modal({
   const caja = useRef<HTMLDivElement>(null)
   const tituloId = useRef(`modal-titulo-${siguienteId++}`).current
 
+  // El efecto de abajo corre UNA sola vez, así que lee `onClose` por ref para no
+  // quedarse con la versión del primer render.
+  const onCloseRef = useRef(onClose)
+  useEffect(() => { onCloseRef.current = onClose }, [onClose])
+
+  // Deps vacías A PROPÓSITO: montar y desmontar, nada más.
+  //
+  // Antes dependía de `[onClose]`, y como los llamadores pasan una función
+  // declarada en el cuerpo del componente (`closeModal`, o una arrow inline), su
+  // identidad cambia en CADA render. Resultado: cada tecla que se escribía en un
+  // campo disparaba la limpieza (`previo?.focus()`, que saca el foco del modal) y
+  // la re-ejecución (que lo mandaba al primer enfocable, el botón de cerrar). Los
+  // formularios eran inusables: cada letra saltaba el foco a "Cerrar".
   useEffect(() => {
     const previo = document.activeElement as HTMLElement | null
 
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') { e.stopPropagation(); onClose(); return }
+      if (e.key === 'Escape') { e.stopPropagation(); onCloseRef.current(); return }
       if (e.key !== 'Tab' || !caja.current) return
 
       const enfocables = Array.from(caja.current.querySelectorAll<HTMLElement>(SELECTOR_ENFOCABLE))
@@ -97,14 +110,20 @@ export function Modal({
     }
 
     document.addEventListener('keydown', onKeyDown)
-    // Enfocar el primer control del modal al abrir.
-    caja.current?.querySelector<HTMLElement>(SELECTOR_ENFOCABLE)?.focus()
+
+    // El foco inicial va al primer control REAL, no al botón de cerrar: la
+    // cabecera va antes del contenido en el DOM, así que sin esto un formulario
+    // se abría con el foco en la X.
+    const enfocables = Array.from(caja.current?.querySelectorAll<HTMLElement>(SELECTOR_ENFOCABLE) ?? [])
+    const objetivo = enfocables.find(el => el.dataset.cerrarModal === undefined) ?? enfocables[0]
+    objetivo?.focus()
 
     return () => {
       document.removeEventListener('keydown', onKeyDown)
       previo?.focus()
     }
-  }, [onClose])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   return (
     <div
@@ -126,6 +145,7 @@ export function Modal({
             <button
               onClick={onClose}
               aria-label="Cerrar"
+              data-cerrar-modal
               className="text-ink-40 hover:text-ink-60 flex-shrink-0"
             >
               <X className="w-5 h-5" strokeWidth={2} aria-hidden />
