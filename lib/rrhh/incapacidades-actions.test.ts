@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
+import { columnas } from './incapacidades-server'
+import { alcanceEquipo, alcancePropio, alcanceTodos } from './alcance'
 
 /**
  * Propiedades ESTRUCTURALES de las acciones de incapacidades.
@@ -186,11 +188,35 @@ describe('el diagnóstico se protege por columna', () => {
     })
     .join('\n')
 
-  it('la lista base de columnas NO incluye el diagnóstico', () => {
-    const i = codigo.indexOf('const COL_BASE =')
-    expect(i, 'no existe COL_BASE').toBeGreaterThan(-1)
-    const bloque = codigo.slice(i, codigo.indexOf('\n\n', i))
-    expect(bloque).not.toContain('diagnostico')
+  /**
+   * El cortafuegos, comprobado sobre lo que `columnas()` DEVUELVE.
+   *
+   * Antes esto leía la declaración de `COL_BASE` como texto y afirmaba que no nombraba el
+   * diagnóstico. El recorte terminaba en la primera línea vacía posterior a la constante, y esa
+   * marca no aparece cuando el archivo está con finales de línea de Windows: el corte se llevaba
+   * medio archivo, incluida `columnas()`, que nombra la columna con todo derecho. El test fallaba
+   * con la producción intacta, y sólo en las máquinas que trabajan sobre el checkout de Windows.
+   *
+   * Lo que hay que proteger no es el texto de una constante sino la lista de columnas que sale
+   * hacia el `select`, así que se le pregunta a ella.
+   */
+  it('un alcance de equipo no recibe la columna del diagnóstico', () => {
+    const { select, verDiagnostico } = columnas(alcanceEquipo(['emp-1', 'emp-2']))
+
+    expect(verDiagnostico).toBe(false)
+    expect(select).not.toContain('diagnostico')
+    // Y no por haber vaciado el select: quitar el diagnóstico no puede apagar la pantalla.
+    expect(select.split(',')).toContain('desde')
+    expect(select.split(',')).toContain('hasta')
+  })
+
+  it('los otros dos alcances la piden como una columna más', () => {
+    for (const alcance of [alcanceTodos(), alcancePropio('emp-1')]) {
+      const { select, verDiagnostico } = columnas(alcance)
+
+      expect(verDiagnostico, alcance.tipo).toBe(true)
+      expect(select.split(','), alcance.tipo).toContain('diagnostico')
+    }
   })
 
   it('la decisión se toma por el tipo de alcance, en una sola función', () => {

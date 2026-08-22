@@ -84,8 +84,11 @@ const COL_BASE =
  *
  * Una jefatura (`alcance.tipo === 'equipo'`) no recibe la columna `diagnostico`: no se filtra en la
  * pantalla, no se pide. El colaborador sobre sí mismo sí, porque es su propio dato.
+ *
+ * Se exporta para el test: comprobar el cortafuegos por COMPORTAMIENTO —los dos alcances, las dos
+ * listas de columnas— es más firme que leer este archivo como texto y buscar la palabra.
  */
-function columnas(alcance: Alcance): { select: string; verDiagnostico: boolean } {
+export function columnas(alcance: Alcance): { select: string; verDiagnostico: boolean } {
   const verDiagnostico = alcance.tipo !== 'equipo'
   return {
     select: verDiagnostico ? `${COL_BASE},diagnostico` : COL_BASE,
