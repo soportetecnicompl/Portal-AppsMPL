@@ -43,6 +43,14 @@ const SECCIONES: SeccionMenu[] = [
   },
 ]
 
-export function ITManagerSidebar() {
-  return <PortalSidebar titulo="IT Manager" secciones={SECCIONES} raiz="/portales/it-manager" />
+/** `colapsadoInicial` lo lee el layout de la cookie, en el servidor: es lo que evita el parpadeo. */
+export function ITManagerSidebar({ colapsadoInicial }: { colapsadoInicial: boolean }) {
+  return (
+    <PortalSidebar
+      titulo="IT Manager"
+      secciones={SECCIONES}
+      raiz="/portales/it-manager"
+      colapsadoInicial={colapsadoInicial}
+    />
+  )
 }

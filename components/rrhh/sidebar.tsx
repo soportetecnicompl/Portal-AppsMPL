@@ -47,6 +47,14 @@ const SECCIONES: SeccionMenu[] = [
   },
 ]
 
-export function RrhhSidebar() {
-  return <PortalSidebar titulo="Recursos Humanos" secciones={SECCIONES} raiz="/portales/rrhh" />
+/** `colapsadoInicial` lo lee el layout de la cookie, en el servidor: es lo que evita el parpadeo. */
+export function RrhhSidebar({ colapsadoInicial }: { colapsadoInicial: boolean }) {
+  return (
+    <PortalSidebar
+      titulo="Recursos Humanos"
+      secciones={SECCIONES}
+      raiz="/portales/rrhh"
+      colapsadoInicial={colapsadoInicial}
+    />
+  )
 }

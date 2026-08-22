@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation'
 import { Lock } from 'lucide-react'
 import { ITManagerSidebar } from '@/components/it-manager/sidebar'
+import { sidebarColapsado } from '@/lib/sidebar-cookie'
 import { RealtimeProvider } from '@/components/it-manager/realtime-provider'
 import { PermissionProvider } from '@/components/it-manager/permission-context'
 import { requireITManagerPerms } from '@/lib/it-manager/guard'
@@ -23,6 +24,7 @@ export default async function ITManagerLayout({ children }: { children: React.Re
     redirect('/portales?sin_acceso=it-manager')
   }
 
+  const colapsado = await sidebarColapsado()
   const isFullAdmin = perms.canCreate && perms.canEdit && perms.canDelete && perms.canTicket
   const bannerLabel = rolDB?.label ?? perms.role
   const bannerColor = rolDB ? (ROLE_COLORS[rolDB.color] ?? ROLE_COLORS.gray) : ROLE_COLORS.gray
@@ -35,7 +37,7 @@ export default async function ITManagerLayout({ children }: { children: React.Re
   return (
     <PermissionProvider perms={perms}>
       <div className="flex h-screen overflow-hidden bg-page">
-        <ITManagerSidebar />
+        <ITManagerSidebar colapsadoInicial={colapsado} />
         <RealtimeProvider>
           <main className="flex-1 overflow-y-auto flex flex-col">
             {!isFullAdmin && (

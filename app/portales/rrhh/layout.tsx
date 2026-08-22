@@ -6,6 +6,7 @@ import { getPortalRoleByKey } from '@/lib/portal-admin/queries'
 import { ROLE_COLORS } from '@/lib/portal-admin/types'
 import { PermisosProvider } from '@/components/rrhh/permisos-context'
 import { RrhhSidebar } from '@/components/rrhh/sidebar'
+import { sidebarColapsado } from '@/lib/sidebar-cookie'
 
 /**
  * Guard del árbol de rutas de RRHH. Molde de app/portales/it-manager/layout.tsx, con dos
@@ -41,12 +42,13 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
   const dbRole = await getPortalRoleByKey('rrhh', perms.role)
   const etiqueta = dbRole?.label ?? perms.role
   const color = dbRole ? (ROLE_COLORS[dbRole.color] ?? ROLE_COLORS.gray) : ROLE_COLORS.gray
+  const colapsado = await sidebarColapsado()
   const esAdminTotal = perms.canCreate && perms.canEdit && perms.canDelete && perms.canPayroll
 
   return (
     <PermisosProvider perms={perms}>
       <div className="flex h-screen overflow-hidden bg-page">
-        <RrhhSidebar />
+        <RrhhSidebar colapsadoInicial={colapsado} />
         <main className="flex-1 overflow-y-auto flex flex-col">
           {!esAdminTotal && (
             <div className={`flex-shrink-0 flex items-center gap-2 px-5 py-2 text-xs font-medium border-b ${color.bg} ${color.text} ${color.border}`}>

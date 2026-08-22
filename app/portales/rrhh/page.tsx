@@ -1,6 +1,8 @@
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getColaboradores } from '@/lib/rrhh/queries'
-import { contarPorDepartamento, getDepartamentos, getEmpresas, getPuestos } from '@/lib/rrhh/catalogos'
+import {
+  contarPorDepartamento, getCentrosCosto, getDepartamentos, getEmpresas, getPuestos,
+} from '@/lib/rrhh/catalogos'
 import { CatalogosView } from '@/components/rrhh/catalogos-view'
 import { Migaja } from '@/components/migaja'
 
@@ -15,9 +17,12 @@ import { Migaja } from '@/components/migaja'
 export default async function RrhhPage() {
   const { perms, alcance } = await requireRrhhPerms()
 
-  const [empresas, departamentos, puestos, conteos, colaboradores] = await Promise.all([
+  const [empresas, departamentos, centrosCosto, puestos, conteos, colaboradores] = await Promise.all([
     getEmpresas(),
     getDepartamentos({ incluirInactivos: true }),
+    // Los inactivos también: un departamento puede seguir apuntando a uno desactivado, y la
+    // pantalla tiene que poder nombrarlo en vez de mostrar un guion.
+    getCentrosCosto({ incluirInactivos: true }),
     // El permiso decide si la banda salarial viaja; el catálogo no tiene alcance porque no
     // contiene filas de nadie.
     getPuestos(perms.canSeeCompensation, { incluirInactivos: true }),
@@ -32,6 +37,7 @@ export default async function RrhhPage() {
       <CatalogosView
         empresas={empresas}
         departamentos={departamentos}
+        centrosCosto={centrosCosto}
         puestos={puestos}
         conteos={conteos}
         colaboradores={colaboradores}
