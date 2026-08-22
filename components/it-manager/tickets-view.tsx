@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Ticket as TicketIcon, User, Laptop, KeyRound, UserCog, Trash2 } from 'lucide-react'
 import { deleteTicket } from '@/lib/it-manager/ticket-actions'
@@ -19,16 +19,22 @@ import { fechaHora } from '@/lib/formato'
 // ─── Vista principal ───────────────────────────────────────────
 interface Props {
   tickets: Ticket[]
+  /** Feriados como fechas ISO. El SLA corre en horario laboral y se detiene en ellos (issue #13). */
+  feriados: string[]
+  /** Los años que TIENEN feriados cargados, para que el panel avise si falta alguno. */
+  aniosFeriados: number[]
 }
 
 type StatusFilter = TicketStatus | 'todos' | 'activos'
 
-export function TicketsView({ tickets }: Props) {
+export function TicketsView({ tickets, feriados, aniosFeriados }: Props) {
   const router = useRouter()
   const { canCreate, canEdit, canDelete, canTicket } = usePerms()
   const [isPending, startTransition] = useTransition()
   const { toasts, show } = useToast()
   const { pedir, dialogo } = useConfirm()
+
+  const feriadosSet = useMemo(() => new Set(feriados), [feriados])
 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('activos')
   const [typeFilter, setTypeFilter] = useState<TicketType | ''>('')
@@ -122,7 +128,7 @@ export function TicketsView({ tickets }: Props) {
               { encabezado: 'Correo',     valor: t => t.created_by_email },
               { encabezado: 'Creado',     valor: t => fechaHora(t.created_at) },
               { encabezado: 'Resuelto',   valor: t => (t.resolved_at ? fechaHora(t.resolved_at) : '') },
-              { encabezado: 'SLA',        valor: t => getSlaInfo(t).label },
+              { encabezado: 'SLA',        valor: t => getSlaInfo(t, feriadosSet).label },
             ])}
           />
           {canTicket && (
@@ -137,7 +143,7 @@ export function TicketsView({ tickets }: Props) {
       </div>
 
       {/* Dashboard SLA */}
-      <SLADashboard tickets={tickets} />
+      <SLADashboard tickets={tickets} feriados={feriadosSet} aniosFeriados={aniosFeriados} />
 
       {/* Tabs de estado */}
       <div className="flex gap-1 mb-4 flex-wrap">
@@ -211,7 +217,7 @@ export function TicketsView({ tickets }: Props) {
                       <span>{timeAgo(t.created_at)}</span>
                     </div>
                     <div className="mt-1.5">
-                      <SlaBadge ticket={t} />
+                      <SlaBadge ticket={t} feriados={feriadosSet} />
                     </div>
                   </div>
 
