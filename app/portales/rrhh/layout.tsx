@@ -1,11 +1,11 @@
-import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { CalendarDays, CalendarRange, ClipboardList, FolderTree, HeartPulse, Lock, Network, UserCheck, Users, Workflow, AlertCircle } from 'lucide-react'
+import { AlertCircle, Lock, Users } from 'lucide-react'
 import { requireRrhhPerms, ErrorRrhh } from '@/lib/rrhh/guard'
 import { describirAlcance } from '@/lib/rrhh/alcance'
 import { getPortalRoleByKey } from '@/lib/portal-admin/queries'
 import { ROLE_COLORS } from '@/lib/portal-admin/types'
 import { PermisosProvider } from '@/components/rrhh/permisos-context'
+import { RrhhSidebar } from '@/components/rrhh/sidebar'
 
 /**
  * Guard del árbol de rutas de RRHH. Molde de app/portales/it-manager/layout.tsx, con dos
@@ -18,6 +18,11 @@ import { PermisosProvider } from '@/components/rrhh/permisos-context'
  *  - La franja de rol dice también el ALCANCE. Una jefatura y un analista pueden tener el mismo
  *    color de franja y ver conjuntos de personas completamente distintos: decirlo evita que
  *    alguien crea que "no hay datos" cuando lo que pasa es que su alcance es su propio equipo.
+ *
+ * El menú era una barra horizontal de nueve enlaces y **sin ninguna vuelta al catálogo de
+ * portales**: quien entraba a RRHH se quedaba adentro. Ahora es el mismo `PortalSidebar` contraíble
+ * que usa IT Manager, y el enlace de vuelta vive en ese componente, donde ningún portal nuevo puede
+ * olvidarlo.
  */
 export default async function RrhhLayout({ children }: { children: React.ReactNode }) {
   let contexto
@@ -41,6 +46,7 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
   return (
     <PermisosProvider perms={perms}>
       <div className="flex h-screen overflow-hidden bg-page">
+        <RrhhSidebar />
         <main className="flex-1 overflow-y-auto flex flex-col">
           {!esAdminTotal && (
             <div className={`flex-shrink-0 flex items-center gap-2 px-5 py-2 text-xs font-medium border-b ${color.bg} ${color.text} ${color.border}`}>
@@ -52,33 +58,10 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
               </span>
             </div>
           )}
-          <nav className="flex-shrink-0 flex items-center gap-1 px-5 py-2 border-b border-brand-10 bg-ink-0" aria-label="Secciones de Recursos Humanos">
-            <Enlace href="/portales/rrhh/colaboradores" Icon={Users} label="Colaboradores" />
-            <Enlace href="/portales/rrhh/vacaciones" Icon={CalendarDays} label="Vacaciones" />
-            <Enlace href="/portales/rrhh/vacaciones/calendario" Icon={CalendarRange} label="Calendario" />
-            <Enlace href="/portales/rrhh/mis-vacaciones" Icon={UserCheck} label="Mis vacaciones" />
-            <Enlace href="/portales/rrhh/procesos" Icon={Workflow} label="Altas y bajas" />
-            <Enlace href="/portales/rrhh/incapacidades" Icon={HeartPulse} label="Incapacidades" />
-            <Enlace href="/portales/rrhh/desempeno" Icon={ClipboardList} label="Desempeño" />
-            <Enlace href="/portales/rrhh/organigrama" Icon={Network} label="Organigrama" />
-            <Enlace href="/portales/rrhh" Icon={FolderTree} label="Catálogos" />
-          </nav>
           {children}
         </main>
       </div>
     </PermisosProvider>
-  )
-}
-
-function Enlace({ href, Icon, label }: { href: string; Icon: typeof Users; label: string }) {
-  return (
-    <Link
-      href={href}
-      className="flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-sm font-medium text-ink-60 hover:text-brand-100 hover:bg-brand-10/50 transition-colors"
-    >
-      <Icon className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden />
-      {label}
-    </Link>
   )
 }
 
