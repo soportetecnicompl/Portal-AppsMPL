@@ -2,13 +2,14 @@
 
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { createEmployee, updateEmployee, deleteEmployee, assignAsset, assignLicense, revokeLicense } from '@/lib/it-manager/actions'
+import { updateEmployee, deleteEmployee, assignAsset, assignLicense, revokeLicense } from '@/lib/it-manager/actions'
 import { empName, licAnnualCost } from '@/lib/it-manager/types'
 import type { Employee, Asset, License, Sede } from '@/lib/it-manager/types'
+import type { Departamento } from '@/lib/rrhh/types'
 import { AsyncActivityFeed } from './activity-feed'
 import { useViewMode, ViewToggle } from './view-toggle'
 import { usePerms } from './permission-context'
-import { User, Laptop, Monitor, Smartphone, Cable, Package, KeyRound, ClipboardList, Eye, Pencil, Trash2 } from 'lucide-react'
+import { User, Laptop, Monitor, Smartphone, Cable, Package, KeyRound, ClipboardList, Eye, Pencil, Trash2, UserPlus } from 'lucide-react'
 import { moneda } from '@/lib/formato'
 import { generarCsv } from '@/lib/csv'
 import { hijosDe, etiquetaEquipo } from '@/lib/it-manager/vinculos'
@@ -39,6 +40,14 @@ const BLANK_EMP = {
   first_name: '', last_name: '', email: '', sede: 'TGU' as Sede, dept: '',
   id_usuario: '', start_date: '' as string | null, end_date: null as string | null,
   status: 'active' as 'active' | 'inactive', notes: '',
+  // Capa organizacional de RRHH. Van aquí aunque este formulario todavía no las edite, porque
+  // `form` viaja completo al update: si faltaran, cada edición de un empleado las borraría.
+  // empresa_id en null lo resuelve el trigger de la migración, que pone la empresa principal.
+  empresa_id: null as string | null,
+  departamento_id: null as string | null,
+  puesto_id: null as string | null,
+  jefe_id: null as string | null,
+  tipo_contrato: '', estado_laboral: 'activo',
 }
 
 interface Assignment { license_id: string; employee_id: string }
@@ -48,9 +57,17 @@ interface Props {
   assets: Asset[]
   licenses: License[]
   allAssignments: Assignment[]
+  /** Catálogo de RRHH. El departamento dejó de ser texto libre: ver el select de abajo. */
+  departamentos: Departamento[]
 }
 
-type ModalMode = 'create' | 'edit' | 'view' | null
+/**
+ * Sin 'create': el alta del padrón se hace en RRHH desde el Incremento 3.
+ *
+ * Se saca del TIPO y no solo del formulario, para que el compilador cace cualquier camino que
+ * vuelva a intentar crear un empleado desde este portal.
+ */
+type ModalMode = 'edit' | 'view' | null
 type ViewTab = 'perfil' | 'equipos' | 'licencias' | 'historial'
 
 // ─── Shared detail panel content ─────────────────────────────
@@ -279,7 +296,7 @@ function EmployeeDetailPanel(p: PanelProps) {
 }
 
 // ─── Main component ───────────────────────────────────────────
-export function EmployeesView({ employees, assets, licenses, allAssignments }: Props) {
+export function EmployeesView({ employees, assets, licenses, allAssignments, departamentos }: Props) {
   const router = useRouter()
   const { canCreate, canEdit, canDelete } = usePerms()
   const [isPending, startTransition] = useTransition()
@@ -313,12 +330,15 @@ export function EmployeesView({ employees, assets, licenses, allAssignments }: P
   const availableAssets = assets.filter(a => a.status === 'available')
   const assignableLicenses = licenses.filter(l => !empLicenseIds.includes(l.id) && (l.assigned_count ?? 0) < l.total_units)
 
-  function openCreate() { setForm({ ...BLANK_EMP }); setSelected(null); setModalMode('create') }
   function openEdit(e: Employee) {
     setForm({
       first_name: e.first_name, last_name: e.last_name, email: e.email,
       sede: e.sede || 'TGU', dept: e.dept, id_usuario: e.id_usuario,
       start_date: e.start_date, end_date: e.end_date, status: e.status, notes: e.notes,
+      // Sin estas seis, cada edición desde IT Manager borraría el departamento, el puesto y la
+      // jefatura del empleado, porque `form` se manda completo al update.
+      empresa_id: e.empresa_id, departamento_id: e.departamento_id, puesto_id: e.puesto_id,
+      jefe_id: e.jefe_id, tipo_contrato: e.tipo_contrato, estado_laboral: e.estado_laboral,
     })
     setSelected(e); setModalMode('edit')
   }
@@ -337,11 +357,7 @@ export function EmployeesView({ employees, assets, licenses, allAssignments }: P
       show('Nombre, apellido y correo son requeridos', false); return
     }
     startTransition(async () => {
-      if (modalMode === 'create') {
-        const res = await createEmployee(form as Omit<Employee, 'id' | 'created_at' | 'updated_at'>)
-        if (res.error) { show(res.error, false); return }
-        show('Usuario creado')
-      } else if (modalMode === 'edit' && selected) {
+      if (modalMode === 'edit' && selected) {
         const res = await updateEmployee(selected.id, form)
         if (res.error) { show(res.error, false); return }
         show('Usuario actualizado')
@@ -459,10 +475,20 @@ export function EmployeesView({ employees, assets, licenses, allAssignments }: P
             ])}
           />
           <ViewToggle mode={viewMode} onChange={setViewMode} />
+          {/*
+            El alta ya no se hace acá: el padrón se escribe en RRHH, que es donde está la fecha de
+            ingreso, la empresa, el puesto y la jefatura. Este portal consume ese padrón. El enlace
+            queda porque quitar el botón sin decir dónde quedó el alta sería peor que dejarlo.
+          */}
           {canCreate && (
-            <button onClick={openCreate} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors">
-              + Nuevo Usuario
-            </button>
+            <a
+              href="/portales/rrhh/colaboradores"
+              className="border border-brand-20 text-brand-100 hover:bg-brand-10 text-sm font-semibold px-4 py-2 rounded-sm transition-colors flex items-center gap-1.5"
+              title="El alta de colaboradores se hace en Recursos Humanos"
+            >
+              <UserPlus className="w-4 h-4" strokeWidth={2.5} aria-hidden />
+              Dar de alta en RRHH
+            </a>
           )}
         </div>
       </div>
@@ -636,12 +662,12 @@ export function EmployeesView({ employees, assets, licenses, allAssignments }: P
         </div>
       )}
 
-      {/* ─── Modal Crear / Editar ─── */}
-      {(modalMode === 'create' || modalMode === 'edit') && (
+      {/* ─── Modal Editar ─── */}
+      {modalMode === 'edit' && (
         <Modal
           ancho="w-[520px]"
           onClose={closeModal}
-          titulo={modalMode === 'create' ? 'Nuevo Usuario' : 'Editar Usuario'}
+          titulo="Editar Usuario"
           pie={
             <>
               <button onClick={closeModal} className="border border-brand-10 text-ink-60 hover:text-ink-100 hover:border-brand-30 text-sm px-4 py-2 rounded-sm bg-ink-0">Cancelar</button>
@@ -670,7 +696,23 @@ export function EmployeesView({ employees, assets, licenses, allAssignments }: P
                   </select>
                 </Field>
                 <Field label="Departamento">
-                  <input className={INP} value={form.dept} onChange={e => setField('dept', e.target.value)} />
+                  {/*
+                    Era un <input> de texto libre, y es lo que llenó el padrón de 'Producción',
+                    'Produccion ' y 'Prod'. Ahora escribe departamento_id y un trigger de la base
+                    desnormaliza el nombre del catálogo a `dept`, así que teclear a mano aquí no
+                    tendría efecto: el guardado lo sobrescribiría en el mismo statement.
+                    Los departamentos se administran en /portales/rrhh.
+                  */}
+                  <select
+                    className={INP}
+                    value={form.departamento_id ?? ''}
+                    onChange={e => setField('departamento_id', e.target.value || null)}
+                  >
+                    <option value="">Sin departamento</option>
+                    {departamentos.map(d => (
+                      <option key={d.id} value={d.id}>{d.nombre}</option>
+                    ))}
+                  </select>
                 </Field>
               </div>
               <div className="grid grid-cols-2 gap-4">

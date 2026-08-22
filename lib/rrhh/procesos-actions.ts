@@ -1,0 +1,415 @@
+'use server'
+import { revalidatePath } from 'next/cache'
+import { getSupabase } from '@/lib/supabase/server'
+import { alcanzaA } from './alcance'
+import { requireRrhhPerms } from './guard'
+import { bloqueos, puedeCerrar, resolverTareas } from './procesos'
+import {
+  getPlantilla, getProceso, getProcesoAbierto, getRealidad, getTareas, type Proceso,
+} from './procesos-server'
+
+const RUTA = '/portales/rrhh'
+
+/** Los procesos crean tickets, así que la cola de IT también se revalida. */
+function revalidar() {
+  revalidatePath(RUTA, 'layout')
+  revalidatePath('/portales/it-manager', 'layout')
+}
+
+type Resultado<T = unknown> = ({ ok: true } & T) | { ok: false; error: string }
+
+/**
+ * Escrituras de los procesos de onboarding y offboarding.
+ *
+ * Cada acción llama al guard ANTES de tocar la base: una server action es un endpoint HTTP real y
+ * el layout no la protege.
+ *
+ * ── La compuerta no la salta ningún permiso ──
+ * `cerrarProceso` recalcula los bloqueos **desde la base** en el momento de cerrar, y si hay
+ * alguno no cierra. No es cuestión de permisos —un permiso se puede otorgar— sino de que la
+ * empresa deje de pagar licencias de gente que se fue. Es la segunda regla de ese tipo del módulo,
+ * junto con "nadie resuelve su propia solicitud".
+ */
+
+// ── Iniciar ─────────────────────────────────────────────────────────────────────
+
+/**
+ * Copia las tareas de la plantilla que le falten al proceso.
+ *
+ * Idempotente por el `unique (proceso_id, clave)`: llamarla dos veces no duplica nada. Se llama al
+ * crear el proceso **y** al encontrar uno que ya existía, y eso es a propósito — si la copia se
+ * cortó a medio camino la primera vez, el segundo intento la completa en vez de dejar un proceso
+ * con media checklist para siempre. Es la misma decisión que el `upsert` de las ausencias.
+ */
+async function asegurarChecklist(
+  procesoId: string,
+  tipo: Proceso['tipo'],
+): Promise<{ ok: true; agregadas: number } | { ok: false; error: string }> {
+  const [plantilla, existentes] = await Promise.all([getPlantilla(tipo), getTareas(procesoId)])
+  const yaEstan = new Set(existentes.map(t => t.clave))
+  const faltan = plantilla.filter(p => !yaEstan.has(p.clave))
+  if (faltan.length === 0) return { ok: true, agregadas: 0 }
+
+  const { error } = await getSupabase().from('rrhh_proceso_tareas').insert(
+    faltan.map(p => ({
+      proceso_id: procesoId,
+      carril: p.carril,
+      clase: p.clase,
+      clave: p.clave,
+      titulo: p.titulo,
+      orden: p.orden,
+      obligatoria: p.obligatoria,
+      bloquea_cierre: p.bloquea_cierre,
+      ticket_type: p.ticket_type,
+    })),
+  )
+  if (error) return { ok: false, error: `No se pudo copiar la checklist: ${error.message}` }
+  return { ok: true, agregadas: faltan.length }
+}
+
+/**
+ * Inicia un proceso. Es la puerta; el índice único parcial de la base es la red.
+ *
+ * `fechaObjetivo` es la fecha de ingreso o de salida REAL —la que RRHH capturó— y no la de hoy. Es
+ * el dato que hoy IT escucha por WhatsApp, y todo el carril de IT existe para que llegue escrito.
+ *
+ * Si ya hay un proceso abierto del mismo tipo **no crea el segundo**: devuelve el que existe con un
+ * aviso. Dos procesos abiertos de la misma cosa son dos semáforos que se contradicen.
+ */
+export async function iniciarProceso(
+  employeeId: string,
+  tipo: Proceso['tipo'],
+  fechaObjetivo: string | null,
+): Promise<Resultado<{ id: string; yaExistia: boolean }>> {
+  const { email, perms, alcance } = await requireRrhhPerms()
+
+  if (!perms.canCreate) return { ok: false, error: 'No tenés permiso para iniciar procesos' }
+  if (!alcanzaA(alcance, employeeId)) {
+    return { ok: false, error: 'Ese colaborador está fuera de tu alcance' }
+  }
+
+  const abierto = await getProcesoAbierto(alcance, employeeId, tipo)
+  if (abierto) {
+    // Se completa la checklist igual: si la copia quedó a medias, este es el intento que la cierra.
+    const r = await asegurarChecklist(abierto.id, tipo)
+    if (!r.ok) return r
+    revalidar()
+    return { ok: true, id: abierto.id, yaExistia: true }
+  }
+
+  const { data, error } = await getSupabase()
+    .from('rrhh_procesos')
+    .insert({
+      employee_id: employeeId,
+      tipo,
+      estado: 'abierto',
+      fecha_objetivo: fechaObjetivo,
+      iniciado_por_email: email,
+    })
+    .select('id')
+    .maybeSingle()
+
+  if (error || !data) {
+    return { ok: false, error: `No se pudo iniciar el proceso: ${error?.message ?? 'sin datos'}` }
+  }
+  const id = (data as { id: string }).id
+
+  // Proceso primero, checklist después. Si se corta en medio queda un proceso con la checklist
+  // incompleta —visible, con menos tareas de las que debería— y el siguiente `iniciarProceso` la
+  // completa. Al revés no hay a quién colgarle las tareas.
+  const r = await asegurarChecklist(id, tipo)
+  if (!r.ok) return r
+
+  await getSupabase().from('activity_log').insert({
+    type: tipo,
+    description: `${tipo === 'onboarding' ? 'Onboarding' : 'Offboarding'} iniciado` +
+      `${fechaObjetivo ? ` — fecha objetivo ${fechaObjetivo}` : ''}`,
+    employee_id: employeeId,
+  })
+
+  revalidar()
+  return { ok: true, id, yaExistia: false }
+}
+
+// ── Materializar los tickets del carril de IT ───────────────────────────────────
+
+/**
+ * Crea un ticket por cada tarea de clase `ticket` del carril de IT que no tenga uno.
+ *
+ * ── Idempotente por el ORDEN, no por un unique ──
+ * `tickets` no tiene ninguna restricción que impida crear dos iguales, así que la garantía la da la
+ * secuencia: se crea el ticket y **se escribe `ticket_id` inmediatamente después**, tarea por
+ * tarea. Un reintento a media máquina retoma en la primera tarea sin ticket y no duplica trabajo en
+ * la cola de IT. Es la misma disciplina que el `upsert` de las ausencias, con otra herramienta.
+ *
+ * Si un ticket se crea y falla el update del `ticket_id`, queda un ticket huérfano en la cola: eso
+ * se ve y se cancela. Al revés —marcar la tarea y no crear el ticket— dejaría a IT sin el trabajo
+ * y a RRHH creyendo que ya lo pidió.
+ */
+export async function materializarTickets(procesoId: string): Promise<Resultado<{ creados: number }>> {
+  const { email, perms, alcance } = await requireRrhhPerms()
+
+  // `canTicket` es el permiso que la matriz de roles reserva para esto desde el Incremento 0.
+  if (!perms.canTicket) {
+    return { ok: false, error: 'No tenés permiso para abrir tickets en la cola de IT' }
+  }
+
+  const hoy = new Date().toISOString().slice(0, 10)
+  const proceso = await getProceso(alcance, procesoId, hoy)
+  if (!proceso) return { ok: false, error: 'El proceso no existe o está fuera de tu alcance' }
+  if (proceso.estado === 'completado' || proceso.estado === 'cancelado') {
+    return { ok: false, error: 'El proceso ya está cerrado: no se le pueden abrir tickets nuevos' }
+  }
+
+  const tareas = await getTareas(procesoId)
+  const pendientes = tareas.filter(t => t.clase === 'ticket' && t.ticket_id === null)
+  if (pendientes.length === 0) return { ok: true, creados: 0 }
+
+  const sb = getSupabase()
+  const esAlta = proceso.tipo === 'onboarding'
+  const cuando = proceso.fecha_objetivo
+    ? `${esAlta ? 'Ingreso' : 'Salida'}: ${proceso.fecha_objetivo}`
+    : `Sin fecha ${esAlta ? 'de ingreso' : 'de salida'} definida`
+
+  let creados = 0
+  for (const t of pendientes) {
+    const { data, error } = await sb
+      .from('tickets')
+      .insert({
+        // El título lleva la persona y la fecha: es como IT se entera del ingreso real sin que
+        // nadie le escriba. La tabla `tickets` no se tocó, así que el dato viaja en el texto.
+        title: `${t.titulo} — ${proceso.colaborador}`,
+        description:
+          `${esAlta ? 'Onboarding' : 'Offboarding'} de ${proceso.colaborador}` +
+          `${proceso.sede ? ` (${proceso.sede})` : ''}. ${cuando}. ` +
+          `Solicitado desde Recursos Humanos por ${email}.`,
+        // Los `type` que YA acepta el CHECK de tickets: así estos caen en los filtros y los
+        // tableros que IT usa hoy, y su SLA aplica sin cambios.
+        type: t.ticket_type || 'acceso',
+        status: 'abierto',
+        priority: 'media',
+        employee_id: proceso.employee_id,
+        created_by: email,
+      })
+      .select('id')
+      .maybeSingle()
+
+    if (error || !data) {
+      return {
+        ok: false,
+        error: `Se crearon ${creados} de ${pendientes.length} tickets y falló "${t.titulo}": ` +
+          `${error?.message ?? 'sin datos'}. Reintentá: los ya creados no se duplican.`,
+      }
+    }
+
+    const { error: errorVinculo } = await sb
+      .from('rrhh_proceso_tareas')
+      .update({ ticket_id: (data as { id: string }).id })
+      .eq('id', t.id)
+
+    if (errorVinculo) {
+      return {
+        ok: false,
+        error: `El ticket de "${t.titulo}" se creó pero no quedó vinculado a la tarea: ` +
+          `${errorVinculo.message}. Reintentá; el ticket suelto se puede cancelar en IT.`,
+      }
+    }
+    creados++
+  }
+
+  revalidar()
+  return { ok: true, creados }
+}
+
+// ── Las tareas declarativas ─────────────────────────────────────────────────────
+
+async function tareaDelAlcance(
+  tareaId: string,
+): Promise<{ ok: true; email: string; proceso: string; clase: string; titulo: string } | { ok: false; error: string }> {
+  const { email, perms, alcance } = await requireRrhhPerms()
+  if (!perms.canEdit) return { ok: false, error: 'No tenés permiso para modificar tareas' }
+
+  const { data, error } = await getSupabase()
+    .from('rrhh_proceso_tareas')
+    .select('id,clase,titulo,proceso_id')
+    .eq('id', tareaId)
+    .maybeSingle()
+
+  if (error) return { ok: false, error: `No se pudo leer la tarea: ${error.message}` }
+  if (!data) return { ok: false, error: 'La tarea no existe' }
+
+  const fila = data as unknown as { clase: string; titulo: string; proceso_id: string }
+
+  // El alcance se comprueba a través del proceso: la tarea no tiene `employee_id` propio, y
+  // `getProceso` ya aplica el filtro en la misma consulta que el id.
+  const hoy = new Date().toISOString().slice(0, 10)
+  const proceso = await getProceso(alcance, fila.proceso_id, hoy)
+  if (!proceso) return { ok: false, error: 'Esa tarea pertenece a un proceso fuera de tu alcance' }
+
+  return { ok: true, email, proceso: fila.proceso_id, clase: fila.clase, titulo: fila.titulo }
+}
+
+/**
+ * Marca una tarea DECLARATIVA como hecha.
+ *
+ * Las otras dos clases se rechazan con el motivo, no con un "no se puede":
+ *   derivada → se comprueba contra el inventario; marcarla sería la casilla que miente.
+ *   ticket   → se cierra cerrando el ticket en la cola de IT.
+ *
+ * La base además lo impide para las derivadas (hay un CHECK), así que esto es la puerta y el CHECK
+ * es la red — igual que el índice único de los procesos.
+ */
+export async function completarTarea(tareaId: string, notas = ''): Promise<Resultado> {
+  const ctx = await tareaDelAlcance(tareaId)
+  if (!ctx.ok) return ctx
+
+  if (ctx.clase === 'derivada') {
+    return {
+      ok: false,
+      error: `"${ctx.titulo}" se comprueba contra el inventario de IT Manager, no se marca a mano. ` +
+        `Se cierra sola cuando el inventario lo refleje.`,
+    }
+  }
+  if (ctx.clase === 'ticket') {
+    return {
+      ok: false,
+      error: `"${ctx.titulo}" se cierra resolviendo su ticket en la cola de IT, no marcándola acá.`,
+    }
+  }
+
+  const { error } = await getSupabase()
+    .from('rrhh_proceso_tareas')
+    .update({
+      completada: true,
+      completada_el: new Date().toISOString(),
+      completada_por_email: ctx.email,
+      notas: notas.trim(),
+    })
+    .eq('id', tareaId)
+
+  if (error) return { ok: false, error: `No se pudo marcar la tarea: ${error.message}` }
+  revalidar()
+  return { ok: true }
+}
+
+/** Desmarca una declarativa. Una casilla que no se puede desmarcar es una trampa. */
+export async function desmarcarTarea(tareaId: string): Promise<Resultado> {
+  const ctx = await tareaDelAlcance(tareaId)
+  if (!ctx.ok) return ctx
+  if (ctx.clase !== 'declarativa') {
+    return { ok: false, error: `"${ctx.titulo}" no se marca a mano, así que tampoco se desmarca.` }
+  }
+
+  const { error } = await getSupabase()
+    .from('rrhh_proceso_tareas')
+    .update({ completada: false, completada_el: null, completada_por_email: '' })
+    .eq('id', tareaId)
+
+  if (error) return { ok: false, error: `No se pudo desmarcar la tarea: ${error.message}` }
+  revalidar()
+  return { ok: true }
+}
+
+// ── Cerrar: la compuerta ────────────────────────────────────────────────────────
+
+/**
+ * Cierra el proceso, si se puede.
+ *
+ * ── Se recalcula desde la BASE, no desde lo que la pantalla traía ──
+ * Entre que se pintó la pantalla y el clic pudo pasar cualquier cosa: alguien pudo reasignarle una
+ * licencia. Es el mismo motivo por el que la aprobación de vacaciones revalida el saldo en vez de
+ * confiar en el número con el que se pidió.
+ *
+ * ── Al completar un offboarding, la persona queda inactiva ──
+ * Y `estado_laboral` pasa a `'inactivo'` junto con `status`. Cierra el hallazgo §4-ter del cierre
+ * del Incremento 2: hoy la baja de IT deja el estado fino de RRHH en `'activo'`, o sea dos columnas
+ * diciendo cosas distintas de la misma persona.
+ *
+ * `end_date` toma la **fecha objetivo del proceso** —la fecha real de salida— y no la de hoy, que
+ * es lo que escribe `confirmOffboarding` de IT Manager. La liquidación se calcula sobre la fecha
+ * real, no sobre el día en que alguien se acordó de cerrar el trámite.
+ */
+export async function cerrarProceso(procesoId: string): Promise<Resultado> {
+  const { perms, alcance } = await requireRrhhPerms()
+  if (!perms.canEdit) return { ok: false, error: 'No tenés permiso para cerrar procesos' }
+
+  const hoy = new Date().toISOString().slice(0, 10)
+  const proceso = await getProceso(alcance, procesoId, hoy)
+  if (!proceso) return { ok: false, error: 'El proceso no existe o está fuera de tu alcance' }
+  if (proceso.estado === 'completado') return { ok: false, error: 'El proceso ya está cerrado' }
+  if (proceso.estado === 'cancelado') return { ok: false, error: 'El proceso está cancelado' }
+
+  // Se recalcula todo acá, contra la base. No se usa nada de lo que trajo la pantalla.
+  const [tareas, realidad] = await Promise.all([getTareas(procesoId), getRealidad(proceso.employee_id)])
+  const bl = bloqueos(tareas, realidad)
+  const decision = puedeCerrar(resolverTareas(tareas, realidad), bl)
+  if (!decision.ok) return { ok: false, error: decision.error }
+
+  const sb = getSupabase()
+
+  // ── El orden, elegido por cómo falla ──
+  // Primero la persona, después el proceso. Si se corta en medio queda alguien inactivo con su
+  // proceso de baja aún abierto: se ve y se reintenta. Al revés quedaría un offboarding
+  // "completado" de alguien que el sistema sigue considerando activo — la respuesta equivocada, en
+  // silencio, y justo la que la planilla leería.
+  if (proceso.tipo === 'offboarding') {
+    const { error } = await sb
+      .from('employees')
+      .update({
+        status: 'inactive',
+        end_date: proceso.fecha_objetivo ?? hoy,
+        estado_laboral: 'inactivo',
+      })
+      .eq('id', proceso.employee_id)
+    if (error) return { ok: false, error: `No se pudo dar de baja al colaborador: ${error.message}` }
+  }
+
+  const { error } = await sb
+    .from('rrhh_procesos')
+    .update({ estado: 'completado', cerrado_el: new Date().toISOString() })
+    .eq('id', procesoId)
+
+  if (error) return { ok: false, error: `No se pudo cerrar el proceso: ${error.message}` }
+
+  await sb.from('activity_log').insert({
+    type: proceso.tipo,
+    description: `${proceso.tipo === 'onboarding' ? 'Onboarding' : 'Offboarding'} completado de ` +
+      `${proceso.colaborador}`,
+    employee_id: proceso.employee_id,
+  })
+
+  revalidar()
+  return { ok: true }
+}
+
+/**
+ * Cancela un proceso: la contratación que no se concretó, la renuncia que se retiró.
+ *
+ * No pasa por la compuerta —no hay nada que verificar en algo que no va a ocurrir— pero exige un
+ * motivo. Un proceso cancelado sin explicación es indistinguible de uno abandonado.
+ */
+export async function cancelarProceso(procesoId: string, motivo: string): Promise<Resultado> {
+  const { email, perms, alcance } = await requireRrhhPerms()
+  if (!perms.canEdit) return { ok: false, error: 'No tenés permiso para cancelar procesos' }
+  if (!motivo.trim()) return { ok: false, error: 'Escribí el motivo de la cancelación' }
+
+  const hoy = new Date().toISOString().slice(0, 10)
+  const proceso = await getProceso(alcance, procesoId, hoy)
+  if (!proceso) return { ok: false, error: 'El proceso no existe o está fuera de tu alcance' }
+  if (proceso.estado === 'completado') {
+    return { ok: false, error: 'Un proceso ya completado no se cancela' }
+  }
+
+  const { error } = await getSupabase()
+    .from('rrhh_procesos')
+    .update({
+      estado: 'cancelado',
+      cerrado_el: new Date().toISOString(),
+      notas: `Cancelado por ${email}: ${motivo.trim()}`,
+    })
+    .eq('id', procesoId)
+
+  if (error) return { ok: false, error: `No se pudo cancelar el proceso: ${error.message}` }
+  revalidar()
+  return { ok: true }
+}

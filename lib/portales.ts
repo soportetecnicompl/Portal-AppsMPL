@@ -36,8 +36,10 @@ export const portales: Portal[] = [
   {
     id: "rrhh",
     nombre: "Recursos Humanos",
-    descripcion: "Gestión de personal, nómina, vacaciones y beneficios",
-    url: "#",
+    // La descripción dice lo que el módulo hace HOY. La anterior prometía nómina, vacaciones y
+    // beneficios: nada de eso existe todavía y la tarjeta es lo primero que alguien lee.
+    descripcion: "Expediente del personal, departamentos y puestos",
+    url: "/portales/rrhh",
     icon: "Users",
     categoria: "Administración",
   },

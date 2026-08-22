@@ -5,7 +5,7 @@ import { requireITManagerPerms } from './guard'
 import { notifyITManagerChange } from './realtime'
 import { falla } from './errores'
 import {
-  empleadoCrearSchema, empleadoEditarSchema,
+  empleadoEditarSchema,
   equipoCrearSchema, equipoEditarSchema,
   licenciaCrearSchema, licenciaEditarSchema,
   idSchema, idsSchema, primerError, vincularSchema,
@@ -23,8 +23,17 @@ export type Resultado = { error?: string; success?: true }
 export type ResultadoCon<T> = { error?: string; data?: T }
 
 const PATH = '/portales/it-manager'
+/**
+ * Se revalidan LOS DOS portales.
+ *
+ * Desde el Incremento 3 los dos leen los mismos hechos: asignar un equipo o revocar una licencia
+ * mueve el semáforo de un proceso de RRHH, porque esas tareas se DERIVAN del inventario. No hay
+ * nada que escribirle a RRHH —por eso este cambio es tan chico— pero su pantalla tiene que
+ * refrescarse o mostraría un bloqueo que ya no existe.
+ */
 const revalidate = async () => {
   revalidatePath(PATH, 'layout')
+  revalidatePath('/portales/rrhh', 'layout')
   await notifyITManagerChange()
 }
 
@@ -56,23 +65,22 @@ async function logActivity(
   if (error) console.error('[it-manager] no se pudo registrar la actividad', error.message)
 }
 
+/*
+  ── El alta de empleados NO vive acá ──
+
+  `createEmployee` se eliminó en el Incremento 3. El padrón se escribe en RRHH
+  (`lib/rrhh/padron-actions.ts`), que es donde está la fecha de ingreso, la empresa, el puesto y la
+  jefatura — y ese era el problema de fondo: el alta la hacía el portal que no tenía el dato.
+
+  No se dejó "por si acaso": una server action sin llamadores sigue siendo un endpoint HTTP que
+  crea empleados sin fecha de ingreso ni capa organizacional, o sea la puerta que este cambio vino
+  a cerrar. `updateEmployee` y `deleteEmployee` se quedan: lo que cambió es quién da de alta, no
+  quién administra.
+
+  `empleadoCrearSchema` se queda en schemas.ts con sus pruebas: el schema no es el endpoint.
+*/
+
 // ─── Empleados ──────────────────────────────────────────────
-export async function createEmployee(input: unknown): Promise<ResultadoCon<Employee>> {
-  const { perms, email } = await requireITManagerPerms()
-  if (!perms.canCreate) return NO_AUTORIZADO
-
-  const parsed = empleadoCrearSchema.safeParse(input)
-  if (!parsed.success) return { error: primerError(parsed) }
-
-  const sb = getSupabase()
-  const { data: emp, error } = await sb.from('employees').insert(parsed.data).select().single()
-  if (error) return falla(error, { porCodigo: { '23505': 'Ya existe un usuario con ese correo.' } })
-
-  await logActivity(email, 'onboarding', `Nuevo usuario: ${parsed.data.first_name} ${parsed.data.last_name}`, { employeeId: emp.id })
-  await revalidate()
-  return { data: emp }
-}
-
 export async function updateEmployee(id: string, input: unknown): Promise<Resultado> {
   const { perms, email } = await requireITManagerPerms()
   if (!perms.canEdit) return NO_AUTORIZADO

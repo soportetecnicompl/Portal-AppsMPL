@@ -35,9 +35,64 @@ export interface PortalRoleDB {
   can_edit: boolean
   can_delete: boolean
   can_ticket: boolean
+  /**
+   * Las tres se declaran OPCIONALES a propósito, a diferencia de las cuatro de arriba.
+   * Las migraciones de este repo se aplican a mano en el SQL Editor y `PENDIENTES.md` dice que
+   * la de Fase 0 puede no haber corrido en la nube: declararlas `boolean` requerido haría que
+   * TypeScript prometa un booleano donde en runtime llega `undefined`. Opcionales, cada
+   * consumidor está obligado a decidir su fallback.
+   */
+  can_approve?: boolean
+  can_payroll?: boolean
+  can_see_compensation?: boolean
   created_at: string
   updated_at: string
 }
+
+/**
+ * Fuente de verdad de las columnas de permiso de `portal_roles`.
+ *
+ * Existe porque agregar un permiso son seis puntos de edición repartidos en tres archivos
+ * (la migración, este tipo, las dos firmas de `actions.ts` y los tres arrays de
+ * `roles-view.tsx`), y olvidar cualquiera produce un fallo silencioso distinto. Eso ya pasó:
+ * `can_approve` vivió en la base sin estar en el tipo ni en la pantalla, así que solo se podía
+ * fijar por SQL crudo.
+ *
+ * El chequeo de que esta lista cubre todas las claves `can_*` del tipo lo hace el compilador
+ * (ver `_COLUMNAS_PERMISO_COMPLETAS`). Que cada columna llegue a la UI y a las server actions
+ * lo verifica `permisos.test.ts`, porque eso el compilador no lo ve.
+ */
+export const COLUMNAS_PERMISO = [
+  'can_create',
+  'can_edit',
+  'can_delete',
+  'can_ticket',
+  'can_approve',
+  'can_payroll',
+  'can_see_compensation',
+] as const
+
+export type ColumnaPermiso = (typeof COLUMNAS_PERMISO)[number]
+
+/**
+ * Claves `can_*` declaradas en PortalRoleDB.
+ *
+ * El `-?` no es decorativo: tres de las columnas son opcionales, y un mapped type que preserva
+ * la opcionalidad mete `undefined` en la unión resultante, con lo que el Exclude de abajo nunca
+ * llega a `never` y la guarda falla siempre.
+ */
+type ClavePermisoDelTipo = {
+  [K in keyof PortalRoleDB]-?: K extends `can_${string}` ? K : never
+}[keyof PortalRoleDB]
+
+/**
+ * Rompe la compilación si se agrega una columna `can_*` a `PortalRoleDB` y no se suma a
+ * `COLUMNAS_PERMISO`. No tiene efecto en runtime.
+ */
+type _COLUMNAS_PERMISO_COMPLETAS =
+  Exclude<ClavePermisoDelTipo, ColumnaPermiso> extends never ? true : never
+const _COLUMNAS_PERMISO_COMPLETAS: _COLUMNAS_PERMISO_COMPLETAS = true
+void _COLUMNAS_PERMISO_COMPLETAS
 
 const DEFAULT_ROLES: PortalRole[] = [
   { value: 'admin',  label: 'Administrador', desc: 'Acceso total al portal',          color: 'red'  },

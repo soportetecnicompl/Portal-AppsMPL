@@ -1,11 +1,16 @@
 import { getEmployees, getAssets, getLicenses } from '@/lib/it-manager/queries'
+import { getProcesosAbiertosParaIt } from '@/lib/rrhh/procesos-server'
 import { OnboardingWizard } from '@/components/it-manager/onboarding-wizard'
 
 export default async function OnboardingPage() {
-  const [employees, assets, licenses] = await Promise.all([
+  const hoy = new Date().toISOString().slice(0, 10)
+  const [employees, assets, licenses, procesos] = await Promise.all([
     getEmployees(),
     getAssets(),
     getLicenses(),
+    // Los onboardings que RRHH tiene en curso. Solo el carril de IT: el avance del carril de RRHH
+    // no viaja hasta acá.
+    getProcesosAbiertosParaIt(hoy),
   ])
   const availableAssets = assets.filter(a => a.status === 'available')
   const activeEmployees = employees.filter(e => e.status === 'active')
@@ -20,6 +25,7 @@ export default async function OnboardingPage() {
         employees={activeEmployees}
         availableAssets={availableAssets}
         licenses={licenses}
+        procesos={procesos.filter(p => p.tipo === 'onboarding')}
       />
     </div>
   )

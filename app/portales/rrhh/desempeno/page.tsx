@@ -1,0 +1,106 @@
+import { requireRrhhPerms } from '@/lib/rrhh/guard'
+import { describirAlcance } from '@/lib/rrhh/alcance'
+import { getColaboradores } from '@/lib/rrhh/queries'
+import { VENTANA_MESES, getAmonestaciones, getEvaluaciones } from '@/lib/rrhh/desempeno-server'
+import { EvaluacionesView } from '@/components/rrhh/evaluaciones-view'
+import { AmonestacionesView } from '@/components/rrhh/amonestaciones-view'
+import { Migaja } from '@/components/migaja'
+
+/**
+ * Desempeño: evaluaciones y disciplina, en dos pestañas.
+ *
+ * Van juntas en una sola entrada del menú a propósito: la barra de RRHH ya tiene ocho secciones, y
+ * dos más la volverían una lista donde no se encuentra nada. Son la misma conversación —cómo le va a
+ * una persona en su puesto— vista desde dos lados.
+ *
+ * La calificación global de cada evaluación se DERIVA de sus respuestas en cada lectura. No hay
+ * columna que se pueda quedar desactualizada.
+ */
+export default async function DesempenoPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ ver?: string }>
+}) {
+  const { email, perms, alcance } = await requireRrhhPerms()
+  const { ver } = await searchParams
+  const hoy = new Date().toISOString().slice(0, 10)
+
+  const enDisciplina = ver === 'disciplina'
+
+  const [evaluaciones, amonestaciones, colaboradores] = await Promise.all([
+    getEvaluaciones(alcance),
+    getAmonestaciones(alcance),
+    getColaboradores(alcance),
+  ])
+
+  // Sólo se conoce cuando el alcance es de una persona — el colaborador en autoservicio, que es
+  // justo quien necesita poder escribir su propio descargo. Para RRHH el permiso ya alcanza.
+  const miEmployeeId = alcance.tipo === 'propio' ? alcance.employeeId : null
+
+  const sinFirmar = evaluaciones.filter(e => e.estado === 'enviada').length
+  const sinDescargo = amonestaciones.filter(a => !a.descargo).length
+
+  const pestanas = [
+    { clave: '', label: 'Evaluaciones', cuenta: evaluaciones.length, pendientes: sinFirmar },
+    { clave: 'disciplina', label: 'Amonestaciones', cuenta: amonestaciones.length, pendientes: sinDescargo },
+  ] as const
+
+  return (
+    <div className="p-6 space-y-5">
+      <Migaja />
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-title text-brand-100">Desempeño</h1>
+          <p className="text-sm text-ink-60 mt-1">
+            {describirAlcance(alcance)}
+          </p>
+        </div>
+        <div className="flex gap-1 border border-brand-10 rounded-sm overflow-hidden">
+          {pestanas.map(p => {
+            const activa = (p.clave === 'disciplina') === enDisciplina
+            return (
+              <a key={p.label}
+                 href={p.clave ? `/portales/rrhh/desempeno?ver=${p.clave}` : '/portales/rrhh/desempeno'}
+                 aria-current={activa ? 'page' : undefined}
+                 className={`px-3 py-1.5 text-xs font-medium transition-colors ${
+                   activa ? 'bg-brand-10 text-brand-100' : 'text-ink-60 hover:text-ink-100'
+                 }`}>
+                {p.label}
+                <span className="text-ink-40 tabular-nums ml-1.5">{p.cuenta}</span>
+                {p.pendientes > 0 && (
+                  <span className="ml-1.5 inline-block w-1.5 h-1.5 rounded-full bg-warning-100 align-middle"
+                        aria-label={`${p.pendientes} pendientes`} />
+                )}
+              </a>
+            )
+          })}
+        </div>
+      </header>
+
+      {enDisciplina ? (
+        <AmonestacionesView
+          amonestaciones={amonestaciones}
+          colaboradores={colaboradores.map(c => ({
+            id: c.id, nombre: `${c.first_name} ${c.last_name}`.trim(),
+          }))}
+          miEmail={email}
+          miEmployeeId={miEmployeeId}
+          hoy={hoy}
+          ventanaMeses={VENTANA_MESES}
+          puedeEditar={perms.canEdit}
+          puedeBorrar={perms.canDelete}
+        />
+      ) : (
+        <EvaluacionesView
+          evaluaciones={evaluaciones}
+          colaboradores={colaboradores.map(c => ({
+            id: c.id, nombre: `${c.first_name} ${c.last_name}`.trim(),
+          }))}
+          miEmail={email}
+          puedeCrear={perms.canCreate}
+          puedeBorrar={perms.canDelete}
+        />
+      )}
+    </div>
+  )
+}

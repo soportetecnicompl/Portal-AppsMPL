@@ -190,3 +190,803 @@ Esto reemplaza la forma en que n8n se conecta a Salesforce, porque Salesforce es
 - [x] App creada en Salesforce (2026-07-08). Nota: los Connected Apps clásicos están deshabilitados en la org; se creó una **External Client App**: "n8n JWT MPL" (API `n8n_JWT_MPL`), flujo JWT Bearer, ámbitos `api` + `refresh_token/offline_access`.
 - [x] Usuario de integración: se usa **marcelo@mpl.hn** (no hay licencias para un usuario dedicado), pre-autorizado por perfil Administrador del sistema.
 - [x] Credencial JWT nueva en n8n ("Salesforce JWT account"), en uso por los 4 nodos Salesforce del workflow MPL-Flujo-Reclamo-Gastos-Medicos. Verificada con una ejecución real completa en el E2E del Incremento 2 (2026-08-06, creó un Case real).
+
+---
+
+# Pendientes del Incremento 0 de RRHH (2026-08-21)
+
+## 1. Correr las cuatro migraciones en Supabase, EN ESTE ORDEN
+
+Van al SQL Editor del proyecto de la nube, una por una. Las cuatro son idempotentes: se pueden
+correr dos veces sin duplicar nada. Ya se probaron contra un Postgres 16 con los 44 empleados del
+seed, en los dos escenarios (con la Fase 0 aplicada y sin ella).
+
+1. `supabase/migrations/20260821000000_rrhh_permisos.sql` — las tres columnas de permiso.
+2. `supabase/migrations/20260821000001_rrhh_catalogos.sql` — empresas, departamentos, puestos y la
+   capa organizacional de `employees`, con el backfill.
+3. `supabase/migrations/20260821000002_rrhh_roles.sql` — los cinco roles del portal.
+4. `supabase/migrations/20260821000003_rrhh_sync_dept.sql` — el trigger que sincroniza `dept`.
+
+**El orden importa.** La 3 depende de la 1 (necesita las columnas nuevas), y la 4 depende de la 2
+(necesita el catálogo). Correr la 4 antes de la 2 no rompe nada, pero el trigger no tendría de
+dónde leer el nombre.
+
+### Después de la 2, correr esta auditoría y anotar el resultado
+
+```sql
+select count(*) filter (where departamento_id is not null) as ligados,
+       count(*) filter (where departamento_id is null)     as sin_ligar,
+       count(*) filter (where empresa_id is null)          as sin_empresa,
+       count(*)                                            as total
+from employees;
+
+select nombre from rrhh_departamentos order by nombre;
+```
+
+Contra el padrón del seed daba: **13 ligados, 31 sin ligar, 0 sin empresa, 44 total**, y 10
+departamentos con `Producción` y `Producción TGA` separados. Si en la nube los números difieren,
+ese es el inventario real que RRHH va a limpiar desde `/portales/rrhh`.
+
+## 1-bis. Las tres migraciones del Incremento 1
+
+Van **después** de las cuatro del Incremento 0, en este orden. También idempotentes, y también
+probadas contra un Postgres 16 con las 7 migraciones aplicadas desde cero sobre los 44 empleados
+del seed.
+
+5. `supabase/migrations/20260822000000_rrhh_expediente.sql` — expediente sensible, contratos con
+   historial salarial, movimientos, y la banda salarial de los puestos.
+6. `supabase/migrations/20260822000001_rrhh_documentos.sql` — documentos con vencimiento y el
+   bucket privado `rrhh-documentos`.
+7. `supabase/migrations/20260822000002_rrhh_expediente_detalle.sql` — dependientes, educación e
+   historial laboral.
+
+**Aviso:** de la 5 en adelante la base ya contiene salarios y cuentas bancarias. La capa de
+consulta que los protege (`lib/rrhh/compensacion.ts` y el resto del Incremento 1) **todavía no
+está escrita**: las tablas tienen RLS con cero políticas, así que solo entra la service role key
+del servidor y nadie puede leerlas desde el navegador, pero conviene no cargar salarios reales
+hasta que el cortafuegos de la aplicación esté implementado y verificado.
+
+### Después de la 5, correr esta verificación
+
+```sql
+-- Debe dar 0 filas: ninguna columna de compensación entró a employees.
+select column_name from information_schema.columns
+where table_name = 'employees'
+  and (column_name like '%salario%' or column_name like '%cuenta%' or column_name = 'banco');
+
+-- Las tres tablas nuevas: rls debe ser true y politicas 0.
+select c.relname, c.relrowsecurity as rls, count(p.polname) as politicas
+from pg_class c left join pg_policy p on p.polrelid = c.oid
+where c.relname in ('rrhh_expediente','rrhh_contratos','rrhh_movimientos')
+group by 1,2;
+```
+
+## 2. Puesta en marcha (solo el super admin puede)
+
+`app/portales/admin/*` exige `is_super_admin` estricto, así que esto solo lo puede hacer
+`soportetecnico@mpl.hn`.
+
+- [ ] Abrir `/portales/admin/roles`. Debe abrir en RRHH mostrando **5 roles**, y al editar
+      cualquier rol deben verse **7 toggles de permiso, no 4**.
+- [ ] Abrir `/portales/admin/usuarios`. Debe cargar sin error (es el escenario del crash que se
+      blindó) y RRHH debe aparecer en el bloque activo, ya no en "Próximamente".
+- [ ] Crear la fila de `portal_users` para **`rrhh@mpl.hn` (Michelle Ruiz)**. Ya está en
+      `employees` (`seed.sql:36`) pero **no** en `portal_users`, así que hoy el módulo no tiene
+      ni un usuario real.
+- [ ] Darle acceso a RRHH y **subirla de `colaborador` a `admin_rrhh`**: el toggle asigna el
+      mínimo privilegio por diseño.
+- [ ] Entrar con ella y confirmar que la franja dice "Administrador RRHH" y que
+      `/portales/rrhh` abre.
+
+## 3. Recorrido de no-regresión de IT Manager
+
+Ninguna de estas pantallas tiene tests, así que la única red es manual. El modo de fallo de este
+repo es **silencioso** (una consulta que falla devuelve lista vacía), así que hay que confirmar
+que cada pantalla **muestra datos**, no que "no da error":
+
+- [ ] `/portales/it-manager/tickets` — la cola **tiene** tickets. Es el punto más delicado:
+      `ticket-queries.ts:7` nombra `dept` en un select anidado y devuelve `data ?? []`.
+- [ ] `/portales/it-manager/costs`, pestaña "Por Departamento" — el total **no** es `$0.00`, y
+      las licencias se agrupan por los nombres del catálogo en vez de colapsar en
+      "Sin departamento".
+- [ ] `/portales/it-manager/employees` — editar un empleado: el campo Departamento ahora es un
+      **selector**, no un campo de texto. Guardar y confirmar que la columna "Depto" muestra el
+      nombre del catálogo.
+- [ ] La lista lateral de Usuarios **cambia de aspecto** para los empleados recién ligados: pasa
+      de mostrar la sede a mostrar el departamento. Es esperado, no una regresión.
+- [ ] `/portales/it-manager/onboarding` — el paso 1 tiene selector de departamento; completar un
+      onboarding entero.
+- [ ] `/portales/it-manager/offboarding`, `assets`, `licenses`, `renewals`, `actividad` y el
+      tablero: que muestren datos.
+
+## 4. Datos que el sistema todavía no tiene
+
+- [ ] **El organigrama.** Los ~60 empleados tienen `jefe_id` en NULL y no hay ninguna fuente en el
+      sistema de quién reporta a quién. Mientras esté vacío, el rol `jefatura` existe pero cada
+      jefatura se ve solo a sí misma — correcto y seguro, pero el rol queda inerte.
+- [ ] **Las otras dos empresas.** El backfill puso las 44 filas en MPL Asesores porque el sistema
+      no tiene el dato de quién pertenece a cuál. Los ~6 de las otras dos los reasigna RRHH.
+      Y las empresas están sembradas como "Empresa 2" y "Empresa 3": hay que ponerles su nombre y
+      su RTN reales.
+
+## 5. Bug preexistente, ajeno a este incremento
+
+`lib/it-manager/ticket-actions.ts:68-80` — `createTicketPublic` hace
+`.insert({ ...data, ... })` y `data` incluye `sede`, pero la tabla `tickets` **no tiene** columna
+`sede` (verificado: cero coincidencias en todas las migraciones). El formulario público de
+`/portales/soporte` debe estar fallando con `PGRST204` en cada envío. La intención era guardarla
+en `notes`. Se arregla con `const { sede, ...rest } = data` antes del insert.
+
+---
+
+# Pendientes del Incremento 2 de RRHH — Vacaciones y ausencias (2026-08-22)
+
+## 1-ter. Las dos migraciones del Incremento 2
+
+Van **después** de las siete anteriores. Ya las corriste; quedan anotadas para el registro.
+
+8. `supabase/migrations/20260822000003_rrhh_vacaciones.sql` — feriados, períodos de vacaciones,
+   solicitudes y `rrhh_ausencias` (una fila por día, que es el contrato con la planilla del
+   Incremento 5).
+9. `supabase/migrations/20260822000004_rrhh_colaborador_solicita.sql` — sube `can_create` del rol
+   `colaborador` para que pueda pedir sus propias vacaciones.
+
+## 2-ter. LO ÚNICO QUE BLOQUEA EL USO: los feriados móviles
+
+Hasta que estén cargados, **crear y aprobar solicitudes en 2026 y 2027 está bloqueado a
+propósito**, y el calendario avisa arriba que está pintando esos días como hábiles. No es un error:
+sin los móviles el conteo de días hábiles da MÁS días de los reales y el número sale plausible, así
+que nadie lo notaría. Un feriado mal contado descuenta un día de vacaciones que no corresponde, y
+eso el colaborador sí lo nota.
+
+Están sembrados los **5 fijos** de 2026 a 2030 (1 de enero, 14 de abril, 1 de mayo, 15 de
+septiembre, 25 de diciembre) y **cero móviles**. Verificado contra la base: 25 filas, todas `fijo`.
+
+**Semana Santa** — jueves, viernes y sábado. Estas fechas son **candidatas y hay que confirmarlas**
+contra el calendario oficial antes de cargarlas; no salen de ningún cálculo del sistema:
+
+```sql
+-- CONFIRMAR LAS FECHAS ANTES DE CORRER. Es seguro correrlo más de una vez.
+insert into rrhh_feriados (fecha, nombre, tipo) values
+  ('2026-04-02', 'Jueves Santo',  'movil'),
+  ('2026-04-03', 'Viernes Santo', 'movil'),
+  ('2026-04-04', 'Sábado Santo',  'movil'),
+  ('2027-03-25', 'Jueves Santo',  'movil'),
+  ('2027-03-26', 'Viernes Santo', 'movil'),
+  ('2027-03-27', 'Sábado Santo',  'movil')
+on conflict (fecha) do nothing;
+```
+
+**Semana Morazánica** — la regla del Decreto 130-2014 (que consolidó el 3, 12 y 21 de octubre) **no
+se puede afirmar con certeza desde acá**, y por eso no hay ni fechas candidatas. Hace falta que
+alguien de MPL confirme qué días exactos aplica la empresa en 2026 y 2027. Con esas fechas la carga
+es el mismo `insert` de arriba cambiando el nombre a `'Semana Morazánica'`.
+
+### Verificación después de cargarlos
+
+```sql
+-- Debe listar 2026 y 2027 con moviles > 0. Los años que sigan en 0 siguen bloqueados.
+select substring(fecha::text,1,4) as anio,
+       count(*) filter (where tipo='fijo')  as fijos,
+       count(*) filter (where tipo='movil') as moviles
+  from rrhh_feriados group by 1 order by 1;
+```
+
+## 3-ter. Recorrido de no-regresión y de estreno del Incremento 2
+
+Lo que sí está automatizado son las 422 pruebas y la verificación contra un Postgres real (ver §5).
+Lo que **ninguna prueba puede cubrir** es que la pantalla muestre lo que RRHH espera:
+
+- [ ] `/portales/rrhh/vacaciones` — la bandeja abre. Con los feriados aún sin cargar debe mostrar
+      el aviso amarillo arriba, y crear una solicitud de 2026 debe ser **rechazado con un mensaje
+      que explique por qué**, no aceptado en silencio.
+- [ ] `/portales/rrhh/vacaciones/carga` — la conciliación contra el Excel de RRHH. Es la pantalla
+      que más importa: si **todas** las diferencias son el mismo número, no son 44 errores sino un
+      desajuste de criterio (lo más común: el Excel en días corridos y el artículo 346 en hábiles)
+      y hay que resolverlo **antes** de cargar, no fila por fila.
+- [ ] `/portales/rrhh/vacaciones/calendario` — navegar entre meses. Las celdas de relleno (los días
+      del mes anterior y del siguiente) deben mostrar ausencias si las hay; si aparecieran siempre
+      vacías, la consulta se achicó al mes.
+- [ ] `/portales/rrhh/mis-vacaciones` — con `soportetecnico@mpl.hn` debe mostrar saldo propio
+      (está en `employees`). Confirmar que el aviso de vencimiento aparece solo cuando hay días que
+      perder de verdad.
+- [ ] **Aprobar una solicitud y verificar que la planilla la ve:**
+      `select count(*) from rrhh_ausencias where solicitud_id = '<id>'` debe dar tantas filas como
+      días hábiles dijo la solicitud. Si da 0, la aprobación no materializó.
+- [ ] **Cancelar esa misma aprobación** y verificar que las filas se fueron. Si quedaran, el saldo
+      seguiría descontando días que la persona no tomó.
+- [ ] Entrar con un usuario de rol `jefatura` (cuando exista) y confirmar que el formulario de nueva
+      solicitud le muestra un **selector** de colaborador, no un campo fijo. Era un bug: la jefatura
+      quedaba atada al primero de su equipo por orden alfabético (corregido, con test de regresión).
+
+## 4-ter. Hallazgos nuevos de la verificación — no bloquean, conviene decidirlos
+
+1. **El offboarding de IT no toca `estado_laboral`.** `lib/it-manager/actions.ts:230` pone
+   `status='inactive'` y `end_date`, y `estado_laboral` se queda en `'activo'`. Verificado contra la
+   base. Hoy no hace daño porque el padrón de RRHH filtra por `status`, pero son dos columnas que
+   dicen cosas distintas de la misma persona. **Le corresponde al Incremento 3**, que unifica
+   onboarding y offboarding entre IT y RRHH.
+2. **Borrar una `rrhh_solicitud` deja sus ausencias huérfanas** (`solicitud_id` queda nulo, por
+   `on delete set null`). Siguen consumiendo saldo y se vuelven indistinguibles de una ausencia
+   registrada directamente por RRHH. Hoy no pasa —el flujo cancela, nunca borra— y conservar el
+   hecho es más seguro que borrarlo, pero conviene saberlo antes de escribir cualquier limpieza.
+3. **`rrhh_puestos` tiene banda salarial y `lib/rrhh/catalogos.ts` no la expone todavía.** La
+   columna existe desde el Incremento 1 y el CHECK de coherencia funciona (verificado con datos:
+   rechaza `max < min` tanto en insert como en update). Falta la pantalla.
+
+## 5-ter. Lo que YA quedó verificado contra un Postgres 16 real
+
+Para que no haya que repetirlo: se levantó un clúster desechable, se restauró el esquema previo a
+RRHH y se aplicaron **las nueve migraciones desde cero**.
+
+- **Idempotencia:** tres pasadas completas de las nueve, cero errores.
+- **14 tablas** `rrhh_*`, todas con RLS activo y **cero políticas** (solo entra la service role del
+  servidor), y todas con grant a `service_role`.
+- **Los 5 roles** en el orden correcto de `created_at`, con `colaborador` **último** — de eso depende
+  que el `roles.at(-1)` de `/portales/admin/usuarios` asigne el mínimo privilegio.
+- **La premisa del cortafuegos:** `employees` tiene 19 columnas y **ninguna** de compensación. Es lo
+  que hace que el `select('*')` de IT Manager no pueda filtrar un salario. Ahora hay un test
+  (`lib/rrhh/esquema.test.ts`) que falla si una migración futura agrega una columna sensible ahí.
+- **Triggers sobre `employees`:** los tres conviven en el orden que dice su nombre —
+  `a_rrhh_empresa_por_defecto` (BEFORE INSERT), `b_rrhh_sincronizar_dept` (BEFORE INSERT/UPDATE) y
+  `employees_updated_at` (BEFORE UPDATE), que sigue reescribiendo la marca de tiempo.
+- **`deleteEmployee` de IT Manager sigue funcionando:** un empleado con filas en las **diez** tablas
+  satélite se borra con un `delete` plano y arrastra las 15 filas en cascada, sin un solo error de
+  clave ajena.
+- **Las cuatro escrituras de IT Manager sobre `employees`** (onboarding, alta desde la lista, cambio
+  de estado y edición completa) pasan tal como las manda el código hoy.
+- **Restricciones probadas una por una, por código de salida y no mirando la salida:** los dos
+  `unique` (períodos y ausencias), que la misma fecha con **tipo distinto** sí se permite, los CHECK
+  de tipo/estado/origen, que `'incapacidad'` **no** puede ser una solicitud (la base coincide con el
+  `TipoSolicitable` de TypeScript), la PK de feriados, `jefe_id` apuntándose a sí mismo, `RESTRICT`
+  al borrar una empresa en uso, y que al borrar a un jefe los subordinados y su departamento
+  sobreviven sin jefe en vez de desaparecer.
+- **La idempotencia de la aprobación:** reinsertar la misma ausencia falla, pero con
+  `on conflict do nothing` no — que es exactamente de lo que depende poder reintentar una aprobación
+  a medio camino.
+
+## 6-ter. Otro bug preexistente, ajeno a este incremento
+
+`lib/reclamos/adjuntos.ts:42` — `rutaAdjunto` toma como extensión **todo lo que sigue al último
+punto**, sin comprobar que parezca una extensión. En `'../../etc/passwd'` el último punto está en la
+posición 4, así que `/etc/passwd` se concatena **sin sanear** y sale
+`rec-1/<uuid>-.._../etc/passwd`: barras de más dentro del bucket, en un path que la aplicación no
+puede predecir. Reproducido.
+
+No es explotable hoy —`perteneceAlReclamo` exige que el path empiece con la carpeta del reclamo, y
+el nombre lo pone el navegador del propio usuario— pero es el mismo error que ya se corrigió en
+`lib/rrhh/documentos.ts:68`, donde la cola solo se acepta como extensión si cumple
+`/^\.[a-zA-Z0-9]{1,10}$/`. **La corrección es portar esas tres líneas**; no se tocó acá porque
+Reclamos está fuera del alcance de este incremento y tiene sus propias pruebas que hay que revisar.
+
+---
+
+# Pendientes del Incremento 3 de RRHH — Onboarding y offboarding (2026-08-23)
+
+## 1-quater. La décima migración
+
+`supabase/migrations/20260823000000_rrhh_procesos.sql` — la plantilla de tareas, los procesos y sus
+tareas, más un índice sobre `employees` que conviene leer antes de correr (§2-quater).
+
+Va después de las nueve anteriores. Probada contra un Postgres 16 con las nueve aplicadas desde
+cero: tres pasadas sin errores, y las diez restricciones nuevas comprobadas una por una.
+
+## 2-quater. ⚠️ ANTES DE CORRERLA: el correo del padrón
+
+La migración crea un índice único sobre `lower(btrim(email))` en `employees`, y **puede fallar**.
+Si falla, no es un error de la migración: es que el padrón ya tiene dos fichas de la misma persona
+escritas con distinta capitalización.
+
+**Correr esto primero.** Si devuelve filas, hay que resolverlas a mano antes de la migración:
+
+```sql
+-- Duplicados de capitalización. Debe dar 0 filas.
+select lower(btrim(email)) as correo, count(*) as fichas, array_agg(id) as ids
+from employees group by 1 having count(*) > 1;
+
+-- Correos guardados sin normalizar. Debe dar 0 filas.
+select id, first_name, last_name, email from employees where email <> lower(btrim(email));
+```
+
+**Por qué importa tanto:** `employees.email` ya tenía UNIQUE, pero **distingue mayúsculas** —
+verificado contra un Postgres real: `Ana.Cruz@MPL.HN` y `ana.cruz@mpl.hn` entran como dos filas y
+la base no dice nada. Y ese correo es la **única** llave entre `employees` y `portal_users`: no hay
+FK. Dos fichas de la misma persona significan la antigüedad partida en dos, el expediente partido
+en dos, y el vínculo del portal apuntando a una de las dos sin que nadie sepa a cuál.
+
+Si la segunda consulta devuelve filas pero la primera no, no hay duplicado: solo hay que
+normalizarlas, y entonces la migración pasa.
+
+```sql
+update employees set email = lower(btrim(email)) where email <> lower(btrim(email));
+```
+
+## 3-quater. El alta de colaborador — lo que cambia para RRHH
+
+Decisión de MPL: **el padrón se escribe en RRHH e IT lo consume.** Hasta ahora era al revés, y el
+alta la hacía el portal que no tenía la fecha de ingreso.
+
+- [ ] `/portales/rrhh/colaboradores` tiene ahora **Nuevo colaborador**. Pide nombre, apellido,
+      correo, sede y **fecha de ingreso** (obligatoria), más empresa, departamento, puesto,
+      jefatura y tipo de contrato.
+- [ ] El botón solo aparece con **alcance `todos`** — `admin_rrhh`, `analista_rrhh`. Una jefatura
+      tiene `canCreate` para registrar solicitudes de su equipo, no para contratar; la acción lo
+      rechaza además de que la pantalla no lo ofrezca.
+- [ ] La casilla **iniciar onboarding** viene marcada solo si el ingreso es hoy o futuro. Para
+      registrar a alguien que ya trabaja acá, dejala desmarcada.
+- [ ] **El correo que ya existe** no crea una segunda ficha: avisa quién es y enlaza a su ficha. Si
+      la persona está inactiva, el mensaje dice que hay que reactivarla para que conserve su
+      antigüedad.
+- [ ] Probar que el departamento elegido aparece en la columna "Depto" de
+      `/portales/it-manager/employees`: lo sincroniza el trigger, no la aplicación.
+
+**Todavía NO se le quitó a IT su formulario de alta.** Es la Task 6 del plan, y el orden importa:
+primero esta pantalla tiene que estar probada con datos reales. Mientras las dos existan, las dos
+funcionan — la de IT sigue creando gente sin fecha de ingreso, así que conviene usar la de RRHH.
+
+## 4-quater. Lo que YA quedó verificado contra un Postgres 16 real
+
+- **Idempotencia:** tres pasadas de la migración, cero errores.
+- **El índice único parcial** (un solo proceso abierto por persona y tipo) hace exactamente lo que
+  dice: rechaza dos onboardings abiertos, rechaza uno abierto más uno bloqueado, y **acepta** un
+  onboarding completado más uno nuevo — que es el caso de la recontratación.
+- **Una tarea derivada no se puede marcar a mano**, ni al insertarla ni con un update: lo impide un
+  CHECK, no solo la acción. Es la regla que hace que el bloqueo del offboarding signifique algo.
+- **`deleteEmployee` de IT Manager sigue funcionando** con las tres tablas nuevas colgando: el
+  proceso y sus diez tareas se van en cascada, el **catálogo de plantillas queda intacto**, y el
+  ticket sobrevive con `employee_id` nulo como siempre hizo.
+- **Borrar un ticket no borra la tarea:** vuelve a estar sin materializar. Borrar el ticket no puede
+  borrar el hecho de que la tarea hace falta.
+- **La tabla `tickets` no cambió:** 16 columnas, ninguna de proceso.
+- **El alta, con el insert exacto que manda la acción:** los dos triggers hacen su parte — la
+  empresa principal se asigna sola y `dept` se sincroniza desde `departamento_id`.
+- **El índice nuevo de correo** rechaza el duplicado de capitalización y el de espacios, acepta un
+  correo genuinamente distinto, y acepta uno con guion bajo (que una comparación con `ilike` habría
+  confundido con cualquier carácter).
+
+## 5-quater. La checklist sembrada — es una PROPUESTA
+
+17 tareas: onboarding 5 de RRHH + 5 de IT, offboarding 4 de RRHH + 3 de IT. Están en
+`rrhh_plantilla_tareas` y **se ajustan desde la tabla, sin desplegar nada**.
+
+- [ ] Revisarla con RRHH y corregirla. Es la pregunta abierta 2 del plan, y media hora sentados
+      evita que la pantalla nazca con tareas que nadie hace y sin las que sí.
+
+Las dos que **bloquean** el cierre de una baja son `equipos_devueltos` y `licencias_revocadas`, y
+las dos son derivadas: se comprueban contra el inventario y nadie las puede marcar.
+
+```sql
+-- Ver la checklist actual
+select tipo_proceso, carril, orden, clase, clave, titulo, obligatoria, bloquea_cierre
+from rrhh_plantilla_tareas where activo order by tipo_proceso, carril, orden;
+
+-- Desactivar una tarea que MPL no usa (no se borra: los procesos ya corridos la conservan)
+update rrhh_plantilla_tareas set activo = false where clave = 'induccion';
+```
+
+⚠️ Si se agrega una tarea de clase `derivada`, su `clave` tiene que ser una de las cuatro que el
+motor sabe comprobar (`equipo_asignado`, `licencias_asignadas`, `equipos_devueltos`,
+`licencias_revocadas`). Una clave derivada que el motor no conozca es una tarea que no se va a
+poder cerrar nunca.
+
+## 7-quater. ⚠️ Recorrido de no-regresión de IT Manager — el cambio de dirección del padrón
+
+Este es el cambio de este incremento que **toca IT Manager en producción**. Ninguna de esas
+pantallas tiene tests, así que la única red es este recorrido. Hacerlo **después** de correr la
+décima migración.
+
+- [ ] `/portales/it-manager/employees` — la lista carga y muestra datos. El botón de arriba a la
+      derecha ahora dice **"Dar de alta en RRHH"** y lleva a `/portales/rrhh/colaboradores`.
+- [ ] **Editar** un empleado desde esa lista sigue funcionando y guarda. (Se quitó el alta, no la
+      edición.)
+- [ ] **Borrar** un empleado sigue funcionando. La cascada por las trece tablas satélite está
+      probada contra un Postgres real, pero conviene verlo una vez en la nube.
+- [ ] `/portales/it-manager/onboarding` — el paso 1 **ya no tiene formulario de alta**. Muestra los
+      onboardings en curso de RRHH (si hay) y el selector del padrón. Completar un onboarding
+      entero: asignar equipo y licencias, y confirmar.
+- [ ] Después de ese onboarding, abrir el proceso en RRHH y confirmar que **"Equipo asignado" y
+      "Licencias asignadas" aparecen cumplidas** sin que nadie las haya marcado. Es la prueba de que
+      lo derivado funciona de punta a punta.
+- [ ] `/portales/it-manager/offboarding` — **desmarcar** una licencia a propósito en el paso 3 y
+      llegar al resumen: tiene que aparecer el aviso amarillo con lo que se queda asignado y su
+      costo anual. Confirmar la baja.
+- [ ] Abrir el proceso de baja en RRHH: esa licencia tiene que aparecer como **bloqueo**, con su
+      monto, y el proceso no debe poder cerrarse.
+- [ ] Revocar la licencia en IT y volver: el bloqueo desaparece y el cierre se habilita.
+- [ ] `/portales/it-manager/tickets` — la cola sigue mostrando tickets. Los tickets creados desde un
+      proceso de RRHH aparecen como `acceso` o `equipo`, con su SLA, dentro de los filtros de
+      siempre.
+- [ ] `costs`, `assets`, `licenses`, `renewals`, `actividad` y el tablero: que muestren datos.
+
+**Si algo del alta hace falta con urgencia y RRHH no está disponible**, el camino no es volver a
+crear desde IT: es darle acceso al portal de RRHH a quien lo necesite. Volver a abrir esa puerta es
+volver a tener altas sin fecha de ingreso, que es de donde salía el problema.
+
+## 8-quater. Las pantallas nuevas de procesos
+
+- [ ] `/portales/rrhh/procesos` — la lista abre. Con la migración recién corrida está vacía y el
+      mensaje explica desde dónde se inicia un proceso.
+- [ ] Iniciar un onboarding desde la ficha de alguien: el panel "Altas y bajas" está arriba de la
+      ficha. Lleva al detalle del proceso.
+- [ ] En el detalle, **abrir los tickets del carril de IT** y confirmar que aparecen en
+      `/portales/it-manager/tickets` con su número, su `type` (`acceso` o `equipo`) y su SLA.
+- [ ] Marcar una tarea del carril de RRHH ("Contrato firmado") y confirmar que queda con tu correo
+      y la fecha. Desmarcarla y confirmar que vuelve.
+- [ ] Intentar marcar "Equipos devueltos": **no tiene botón**, y la línea de abajo dice contra qué
+      se comprueba. Es lo esperado, no un error.
+- [ ] Resolver en IT uno de los tickets creados y volver al detalle: la tarea aparece **hecha** sin
+      que nadie la marque. Reabrir el ticket y confirmar que la tarea **vuelve a estar pendiente**.
+- [ ] Con una baja bloqueada, comprobar que el botón de cerrar está apagado **y que el motivo está
+      escrito al lado**. Es lo único de estas pantallas que ninguna prueba automática cubre: el test
+      verifica que el dato llega, no que esté renderizado.
+- [ ] Cancelar un proceso de prueba con un motivo y confirmar que el motivo queda visible.
+
+## 9-quater. Cierre del Incremento 3 — lo verificado y lo que falta
+
+**Verificado contra un Postgres 16, sobre una instalación LIMPIA de las diez migraciones:**
+tres pasadas sin errores; 17 tablas `rrhh_*` con RLS y cero políticas; `employees` sigue en 19
+columnas y **cero sensibles**; `tickets` sigue en 16 columnas y **ninguna de proceso**;
+`deleteEmployee` arrastra en cascada las once tablas directas **y las siete tareas del proceso**,
+que cuelgan de `rrhh_procesos` (cascada de dos niveles), dejando el catálogo intacto; y dieciocho
+restricciones probadas una por una por código de salida.
+
+**Las 523 pruebas y `tsc --noEmit` cubren la lógica.** Lo que NO cubren, y por qué:
+
+1. **Que la pantalla pinte lo que el servidor calculó.** Los tests estructurales verifican que el
+   dato llega a la vista, no que esté renderizado. Un caso concreto está anotado en el propio test:
+   el motivo del cierre junto al botón apagado.
+2. **El cruce de los dos portales sobre datos reales.** Resolver un ticket en IT y ver la tarea
+   cumplida en RRHH sin que nadie la marque es la prueba de punta a punta de todo el diseño, y no
+   hay forma de escribirla sin las dos aplicaciones y una base.
+
+Los dos están en los recorridos de §7-quater y §8-quater.
+
+**Orden para poner esto en marcha:**
+
+1. Correr las consultas de §2-quater (duplicados de correo). Si devuelven filas, resolverlas.
+2. Correr `20260823000000_rrhh_procesos.sql`.
+3. Revisar la checklist sembrada con RRHH (§5-quater) y ajustarla desde la tabla.
+4. Recorrido de §8-quater (las pantallas nuevas) y §7-quater (no-regresión de IT Manager).
+5. Cargar los feriados móviles (§2-ter). Es lo único que sigue bloqueando el uso de vacaciones.
+
+**Sigue abierto y no depende de código:** con cuánta antelación se inicia un onboarding. El sistema
+no lo impone, pero de eso depende que el correo esté listo el primer día.
+
+---
+
+# Incremento 4 — Task 1 (incapacidades y parámetros legales)
+
+## 1-quinquies. La undécima migración
+
+`supabase/migrations/20260824000000_rrhh_incapacidades.sql`, después de las diez anteriores.
+
+Crea `rrhh_parametros_legales` y `rrhh_incapacidades`, agrega `rrhh_ausencias.incapacidad_id`, y
+extiende el CHECK de `rrhh_documentos.tipo` con tres tipos nuevos (`boleta_incapacidad`,
+`amonestacion`, `evaluacion`).
+
+**Se puede correr en cualquier momento y no rompe nada que esté funcionando hoy.** A diferencia de la
+migración del Incremento 3, ninguna pantalla existente consulta estas tablas todavía: las pantallas
+que las van a usar son las Tasks 3 en adelante. Aplicada tres veces contra un Postgres 16 real, sin
+errores.
+
+Una sola cosa cambia de comportamiento al aplicarla: el `select` de tipo de documento del expediente
+empieza a ofrecer las tres opciones nuevas.
+
+## 2-quinquies. ⚠️ LO QUE FALTA PARA QUE EL REPARTO FUNCIONE: los días patrono / IHSS
+
+Es el mismo caso que los feriados móviles del Incremento 2, y se resolvió igual: **la estructura
+queda cargada, el número no.**
+
+La migración siembra tres claves con `valor` en nulo:
+
+| Clave | Qué falta confirmar |
+| --- | --- |
+| `incapacidad.enfermedad.dias_patrono` | Cuántos días calendario paga el patrono antes del subsidio del IHSS |
+| `incapacidad.maternidad.dias_patrono` | La maternidad tiene su propio plazo, y no es el de enfermedad |
+| `incapacidad.riesgo_profesional.dias_patrono` | El riesgo profesional lo cubre el IHSS con reglas propias |
+
+**Mientras el valor esté en nulo, la pantalla registra la incapacidad completa —los días, el tipo, la
+boleta, el médico— y AVISA en lugar de mostrar un reparto.** Un reparto mal calculado es dinero mal
+pagado a una persona, y sale plausible. Preferimos no tener el número y decirlo.
+
+Hay una segunda incógnita, más chica y más fácil de pasar por alto: **si esos días se cuentan
+calendario o hábiles.** Está sembrado como `dias_calendario`, que es la práctica habitual, pero
+también es parámetro (columna `unidad`) y conviene confirmarlo en la misma conversación.
+
+Para cargar uno, en el SQL Editor:
+
+```sql
+update rrhh_parametros_legales
+   set valor = <dias>, fuente = '<decreto o artículo>', nota = '', updated_at = now()
+ where clave = 'incapacidad.enfermedad.dias_patrono' and vigente_hasta is null;
+```
+
+Re-aplicar la migración **no** pisa un valor ya cargado: el sembrado va con `on conflict do nothing`,
+y se comprobó cargando un valor y volviendo a correrla entera.
+
+**Si el número cambia más adelante** (un decreto nuevo), no se edita la fila: se le pone
+`vigente_hasta` a la vieja y se inserta la nueva con su `vigente_desde`. Así una incapacidad de marzo
+se sigue recalculando con el parámetro que regía en marzo. El índice único parcial impide dejar dos
+vigencias abiertas de la misma clave, que es el error que de verdad se comete.
+
+### Verificación después de aplicar
+
+```sql
+-- Los tres parámetros. `valor` en null es lo esperado hasta que el contador lo confirme.
+select clave, valor, unidad, vigente_desde, vigente_hasta, fuente
+from rrhh_parametros_legales order by clave;
+
+-- El CHECK de documentos debe listar 14 tipos.
+select pg_get_constraintdef(oid) from pg_constraint
+where conrelid = 'rrhh_documentos'::regclass and conname = 'rrhh_documentos_tipo_check';
+
+-- La columna del vínculo, nullable.
+select column_name, data_type, is_nullable from information_schema.columns
+where table_name = 'rrhh_ausencias' and column_name = 'incapacidad_id';
+```
+
+## 3-quinquies. Lo que YA quedó verificado contra un Postgres 16 real
+
+Sobre una copia del esquema con las diez migraciones anteriores, con **filas de verdad** — que es la
+lección del Incremento 1, donde reporté un CHECK como "no dispara" cuando lo que pasaba era que la
+tabla estaba vacía:
+
+- Tres pasadas de la migración, `exit=0` y cero errores en las tres.
+- Rechazan lo que deben: un `tipo` de documento inventado, `unidad = 'manzanas'`, una vigencia con
+  `vigente_hasta` anterior a `vigente_desde`, una segunda vigencia abierta de la misma clave, una
+  incapacidad con `hasta` anterior a `desde`, `dias_boleta = 0`, y anular sin motivo.
+- Aceptan lo que deben: los tres tipos de documento nuevos, y una vigencia cerrada junto a una abierta
+  de la misma clave.
+- Las tres cascadas, que son las que fallan en silencio: borrar el **documento** deja la incapacidad
+  viva con la boleta en null; borrar la **incapacidad** se lleva sus días de `rrhh_ausencias` y deja
+  intacto el día que no le pertenecía; borrar el **empleado** limpia todo con un solo `delete`, que es
+  lo único que hace `deleteEmployee` de IT Manager.
+
+## 4-quinquies. Sigue pendiente para el resto del Incremento 4
+
+**Un archivo de muestra del reloj marcador**, aunque sea de un solo día, y saber **qué número usa el
+reloj para identificar a cada persona**. Sin eso, el importador se escribiría adivinando el formato de
+las columnas, y un importador que las interpreta mal produce incidencias falsas para las 45 personas
+de la planilla. Las Tasks 2 a 5 no dependen de él; la Task 6 sí.
+
+## 5-quinquies. La pantalla de incapacidades — lo que cambia para RRHH
+
+`/portales/rrhh/incapacidades`, nueva en el menú, y un bloque de incapacidades en la ficha de cada
+persona.
+
+**Se registra una incapacidad con:** el colaborador, el tipo (enfermedad, maternidad o riesgo
+profesional), las fechas, opcionalmente los días que escribió el médico en la boleta, el médico, el
+centro y el diagnóstico. La boleta escaneada se puede subir desde el mismo formulario: se guarda en el
+expediente de la persona como `boleta_incapacidad` y queda enlazada al caso.
+
+**Los días se registran automáticamente en `rrhh_ausencias`** con `tipo = 'incapacidad'`, que es lo
+que la planilla ya consume desde el Incremento 2. No hay que capturarlos aparte.
+
+**El reparto entre patrono e IHSS no se va a ver todavía**, y la pantalla dice por qué y qué clave hay
+que cargar (§2-quinquies). No es un error: es la decisión de no mostrar un número que el sistema no
+puede justificar.
+
+**Una incapacidad no se borra: se anula con motivo.** El caso queda con su historia y sus días se
+revierten de `rrhh_ausencias`. El motivo es obligatorio y queda con el nombre de quien anuló.
+
+**Dos incapacidades de la misma persona no pueden solaparse.** Si hay que corregir fechas, primero se
+anula la que está y después se registra la corregida.
+
+**Los feriados sin cargar NO bloquean registrar una incapacidad**, a diferencia de las vacaciones.
+Unas vacaciones consumen saldo y un conteo inflado le roba días a alguien; una incapacidad es un hecho
+médico que ya ocurrió. Lo que sí se bloquea es el reparto, y sólo si el parámetro se cuenta en días
+hábiles.
+
+### El diagnóstico: quién lo ve
+
+| Quién | Ve el diagnóstico |
+| --- | --- |
+| RRHH y super admin (alcance sobre todo el padrón) | Sí |
+| La propia persona, sobre sí misma | Sí |
+| Una jefatura, sobre su equipo | **No** — ve las fechas, el tipo y los días |
+
+Una jefatura necesita saber que alguien está incapacitado y hasta cuándo, que es lo que le desarma el
+equipo esta semana, y no necesita saber de qué. La columna no se pide en la consulta, así que no viaja
+al navegador: no es un filtro de pantalla que se pueda desarmar agregando otro componente.
+
+**Si MPL prefiere otra política** —por ejemplo que la jefatura sí vea el diagnóstico— se cambia en una
+línea de `lib/rrhh/incapacidades-server.ts` (la función `columnas`). Decidilo y lo ajusto.
+
+### Recorrido de estreno, en este orden
+
+1. Entrar a **Incapacidades**. Debería estar vacía y mostrar el aviso amarillo de los parámetros que
+   faltan sólo cuando haya casos registrados.
+2. Registrar una incapacidad de prueba de tres días con una boleta en PDF. Comprobar que aparece con
+   sus días calendario y hábiles, y que el clip de la boleta se ve.
+3. Abrir la ficha de esa persona: el bloque de incapacidades debe mostrar el mismo caso.
+4. Ir a **Vacaciones → calendario de ausencias** en el mes de la prueba: los días deben aparecer como
+   ausencia por incapacidad. Es la comprobación de que la planilla los ve.
+5. Poner en la boleta un número de días distinto al del rango: debe salir el aviso de discrepancia con
+   los dos números. El sistema no corrige la boleta ni al revés.
+6. Intentar registrar otra incapacidad que se solape: debe rechazarla nombrando la que estorba.
+7. Anular la de prueba con un motivo. Volver al calendario: los días ya no deben estar.
+8. Entrar con un usuario de jefatura, si hay uno, y comprobar que ve el caso de su equipo **sin** el
+   diagnóstico ("Diagnóstico reservado").
+
+---
+
+# Incremento 4 — Task 9 (evaluaciones y disciplina)
+
+## 6-quinquies. La duodécima migración
+
+`supabase/migrations/20260824000001_rrhh_desempeno.sql`, después de `20260824000000`.
+
+Crea `rrhh_competencias`, `rrhh_evaluaciones`, `rrhh_evaluacion_respuestas` y `rrhh_amonestaciones`.
+**Requiere la migración anterior**, que es la que agrega `evaluacion` y `amonestacion` a los tipos de
+documento. Aplicada tres veces contra un Postgres 16 real, sin errores, y las siete competencias
+sembradas siguen siendo siete tras las tres pasadas.
+
+Ninguna pantalla existente consulta estas tablas, así que se puede correr cuando quieras.
+
+## 7-quinquies. ⚠️ Las siete competencias sembradas son una PROPUESTA
+
+Igual que la checklist de onboarding del Incremento 3. Están para que la pantalla no salga vacía, no
+porque sean las de MPL:
+
+| Competencia | Categoría | Peso |
+| --- | --- | --- |
+| Cumplimiento de objetivos | general | 2 |
+| Calidad del trabajo | general | 2 |
+| Conocimiento técnico | técnica | 1 |
+| Puntualidad y asistencia | conducta | 1 |
+| Trabajo en equipo | conducta | 1 |
+| Servicio al cliente | general | 1 |
+| Iniciativa | general | 1 |
+
+**Se ajustan desde la tabla, sin desplegar.** Y se pueden hacer competencias por puesto: una fila con
+`puesto_id` aplica sólo a ese puesto, y se suma a las generales. Una con `puesto_id` nulo aplica a
+todos.
+
+Lo que **no** hay que hacer es borrar una competencia que ya se usó en una evaluación: se desactiva
+(`activo = false`). Las evaluaciones viejas sobreviven igual —el nombre y el peso quedan copiados en
+cada respuesta— pero desactivar es más limpio que borrar.
+
+## 8-quinquies. La escala es de 1 a 5, y no hay etiquetas
+
+La pantalla muestra la leyenda (1 = muy por debajo de lo esperado … 5 = muy por encima) y el promedio
+ponderado, por ejemplo "4.2 de 5". **No dice "Destacado" ni "Insuficiente".**
+
+Es deliberado: un rótulo así es una rúbrica, y MPL no la definió. Inventarla sería dejar en el
+expediente de alguien un veredicto que el sistema se sacó de encima — el mismo criterio que con los
+feriados móviles y los días del IHSS. **Si MPL quiere una rúbrica**, decime los cortes (por ejemplo
+"3.5 a 4.2 = cumple") y la agrego como dato.
+
+Lo mismo con la disciplina: la pantalla muestra cuántas amonestaciones hay en los últimos 12 meses y
+cuántas en total, y ahí para. **No recomienda sanciones.** La escalada disciplinaria es política de
+MPL; un umbral inventado aparecería como recomendación del sistema en un expediente que después puede
+ir a un juzgado. Si MPL define la escalada, se agrega.
+
+## 9-quinquies. Quién puede qué — confirmalo o decime
+
+| Acción | Permiso | Quién, hoy |
+| --- | --- | --- |
+| Crear y llenar una evaluación | `canCreate` + alcance | RRHH y **jefatura** (sobre su equipo) |
+| Enviarla al colaborador | `canCreate` + alcance | igual |
+| **Firmarla** | sólo la persona evaluada | nadie más, ni un administrador |
+| Borrar un borrador | `canDelete` | admin de RRHH |
+| Registrar una amonestación | `canEdit` | **sólo RRHH** — la jefatura reporta, RRHH registra |
+| Escribir el descargo | `canEdit` **o** la propia persona | RRHH transcribe, o la persona lo escribe |
+| Borrar una amonestación | `canDelete` | admin de RRHH |
+
+**Dos reglas que ningún permiso salta**, de la misma clase que "nadie aprueba su propia solicitud":
+
+1. **Nadie se evalúa a sí mismo**, ni un administrador. Hacía falta: `colaborador` tiene `canCreate`
+   desde el Incremento 2 para pedir sus vacaciones, así que sin esta regla podía evaluarse y firmarse
+   solo. Si MPL quiere autoevaluación, va como una casilla aparte y explícita.
+2. **Sólo el evaluado firma su evaluación.** Es lo único que hace que la firma signifique algo.
+
+**Si MPL quiere que la jefatura amoneste directamente**, es un permiso nuevo en la matriz de roles —
+decime y lo agrego.
+
+## 10-quinquies. Tres decisiones de visibilidad
+
+- **Un borrador no se le muestra al evaluado.** `borrador` significa "el evaluador la está
+  escribiendo"; que el colaborador la vea a medias sería mostrarle notas que todavía pueden cambiar.
+  Se filtra en la consulta, no en la pantalla.
+- **Una jefatura ve las amonestaciones de su equipo.** Es el `aplicarAlcance` de siempre. Si MPL
+  prefiere que la disciplina sea sólo de RRHH, se cambia en una línea de `desempeno-server.ts`.
+- **La constancia de una amonestación escrita no se puede borrar** mientras la amonestación exista. El
+  mensaje lo explica. Si se registró por error, primero se corrige la amonestación.
+
+## 11-quinquies. Recorrido de estreno, en este orden
+
+1. Entrar a **Desempeño**. Dos pestañas: Evaluaciones y Amonestaciones.
+2. Revisar las siete competencias con RRHH (§7-quinquies) y ajustarlas desde la tabla si hace falta.
+3. Crear una evaluación de prueba de alguien que **no** seas vos. Intentar crearla sobre vos mismo:
+   debe rechazarla diciendo que nadie se evalúa a sí mismo.
+4. Calificar todas las competencias tocando los números 1 a 5. Con una sin calificar, el botón de
+   enviar debe estar apagado y decir cuál falta.
+5. Enviarla. El promedio ponderado debe aparecer al lado — con peso 2, "Cumplimiento de objetivos"
+   pesa como dos de las otras.
+6. Entrar con el usuario de esa persona: debe ver la evaluación y el botón **Firmar mi evaluación**.
+   Firmarla con un comentario. Con tu usuario de RRHH ese botón no debe aparecer.
+7. En **Amonestaciones**, intentar registrar una **escrita sin adjuntar constancia**: debe rechazarla
+   explicando que en Honduras es el documento el que la sostiene.
+8. Registrarla con constancia. Agregar el descargo. Intentar borrar esa constancia desde el expediente
+   de la persona: debe rechazarlo con la frase, no con un error de base.
+9. Abrir la ficha de la persona: las evaluaciones y las amonestaciones deben aparecer en su bloque, con
+   el conteo de los últimos 12 meses.
+
+---
+
+# Incremento 4 — cierre
+
+## 12-quinquies. Lo que quedó verificado, y lo que no
+
+**Verificado contra un Postgres 16 real, sobre una base creada DESDE CERO** (vacía más un stub de lo
+que Supabase administra):
+
+- **Las doce migraciones de RRHH son idempotentes**: tres pasadas, limpias las tres.
+- **Cinco migraciones VIEJAS no son idempotentes y nunca lo fueron**: `init`, `activity_entity_ids`,
+  `tickets`, `portal_users` y `portal_roles` fallan en la segunda pasada. El motivo no tiene arreglo
+  bonito: Postgres no tiene `create policy if not exists`, así que `init.sql` explota al recrear la
+  política `allow_all`. **No afecta a producción** —ahí se corrieron una vez, hace meses— y es de
+  antes de este trabajo. Lo importante en la práctica: **no vuelvas a correr las migraciones de 2024**.
+  Las de RRHH sí se pueden repetir sin miedo.
+- **23 tablas `rrhh_*`** creadas desde cero, con sus datos sembrados: 3 parámetros legales sin valor,
+  7 competencias, y los 17 pasos de la plantilla de procesos.
+- **La cascada de borrado de un colaborador**, con todo colgando: 2 documentos, 1 incapacidad con su
+  boleta, 5 días de ausencia, 1 amonestación escrita **con su constancia** (la del `restrict`, que era
+  el riesgo real), 1 evaluación con sus 7 respuestas y 1 proceso abierto. Un solo `delete` y todo
+  queda en cero, sin un error. Son **15 tablas satélite** en cascada sobre `employees`.
+- **El reparto no muestra un número mientras el parámetro no esté cargado**, en las dos puntas: las
+  tres claves están sembradas con valor nulo y el motor devuelve "sin parámetro", no cero.
+
+**La tríada:** 646 pruebas en 36 archivos (eran 523 al cerrar el Incremento 3), `npx tsc --noEmit`
+exit 0, `npm run build` exit 0.
+
+**Lo que NO se pudo verificar acá:** el recorrido en el navegador. Hace falta la aplicación corriendo
+contra una base real con sesión de Google. Los pasos están escritos en §5-quinquies (incapacidades) y
+§11-quinquies (desempeño) para que alguien los haga. Las pruebas estructurales cubren que el dato
+llegue a la vista, no que se pinte.
+
+Y en particular **las dos compuertas necesitan dos sesiones distintas**: que nadie se evalúe a sí
+mismo y que sólo el evaluado firme están probadas como propiedades del código —cada una con su
+mutación deliberada que las rompe— pero no ejecutadas con dos usuarios. Son los pasos 3 y 6 del
+recorrido de §11-quinquies.
+
+## 13-quinquies. Orden para poner en marcha el Incremento 4
+
+1. Correr `20260824000000_rrhh_incapacidades.sql`.
+2. Correr `20260824000001_rrhh_desempeno.sql`.
+3. Recorrido de §5-quinquies (incapacidades, 8 pasos).
+4. Revisar las siete competencias con RRHH (§7-quinquies) y ajustarlas desde la tabla si hace falta.
+5. Recorrido de §11-quinquies (desempeño, 9 pasos).
+6. Cargar los tres parámetros de incapacidad cuando el contador los confirme (§2-quinquies). Hasta
+   entonces la pantalla registra todo y avisa que no calcula el reparto.
+
+## 14-quinquies. Lo que sigue abierto
+
+**Bloquea el uso de vacaciones (desde el Incremento 2):** los feriados móviles de 2026 y 2027
+(§2-ter). Es lo único que sigue impidiendo crear y aprobar solicitudes en esos años. Y ahora también
+afecta al reparto de una incapacidad si el parámetro se cuenta en días hábiles.
+
+**Bloquea el bloque de asistencia (Tasks 4 a 8, diferidas por decisión de MPL):**
+
+- Un **archivo de muestra del reloj**, aunque sea de un solo día.
+- Con qué **número identifica el reloj a cada persona** — de eso depende `employees.codigo_reloj`.
+- Los **turnos reales** y la **tolerancia** de llegada tarde en minutos.
+
+Sin esas tres cosas, `rrhh_marcajes` se diseñaría a ciegas: el particionado, la columna con la línea
+cruda y el mapeo persona ↔ reloj dependen del formato real. El spec pide particionar desde el diseño
+justamente porque rehacerlo después es caro.
+
+**No bloquea nada, para decidir cuando se quiera:**
+
+- **La rúbrica de la calificación**, si MPL quiere que un 4.2 diga algo además del número
+  (§8-quinquies).
+- **La escalada disciplinaria**, si MPL quiere que el sistema señale cuándo un historial amerita algo
+  (§8-quinquies).
+- **¿Qué se hace con las horas extra** — se pagan, se compensan con tiempo, o se registran nada más?
+  Cambia lo que el Incremento 5 lee, no lo que se construyó.
+- Con cuánta antelación se inicia un onboarding (abierto desde el Incremento 3).
+
+**Bug preexistente, ajeno a estos incrementos:** `lib/reclamos/adjuntos.ts:42` — `rutaAdjunto` trata
+todo lo que sigue al último punto como extensión, así que `'../../etc/passwd'` produce
+`rec-1/<uuid>-.._../etc/passwd`. El mismo bug ya está corregido en `lib/rrhh/documentos.ts:68`. Ver
+§6-ter.

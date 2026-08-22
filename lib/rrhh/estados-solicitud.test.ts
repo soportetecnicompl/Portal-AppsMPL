@@ -1,0 +1,160 @@
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import {
+  ESTADO_SOLICITUD_META, TIPO_AUSENCIA_META, TIPOS_AUSENCIA, TIPOS_SOLICITABLES,
+  esTerminal, metaTipoAusencia, puedeAccionar, transicionesValidas,
+} from './estados-solicitud'
+
+const JEFA = { email: 'jefa@mpl.hn', canApprove: true, canEdit: true }
+const ANALISTA = { email: 'analista@mpl.hn', canApprove: false, canEdit: true }
+const COLAB = { email: 'colab@mpl.hn', canApprove: false, canEdit: false }
+
+const solicitud = (estado: string, solicitante = COLAB.email) =>
+  ({ estado, solicitante_email: solicitante }) as Parameters<typeof puedeAccionar>[0]
+
+describe('transicionesValidas', () => {
+  it('de borrador se envía o se cancela', () => {
+    expect(transicionesValidas('borrador').sort()).toEqual(['cancelada', 'pendiente'])
+  })
+
+  it('de pendiente se aprueba, se rechaza o se cancela', () => {
+    expect(transicionesValidas('pendiente').sort()).toEqual(['aprobada', 'cancelada', 'rechazada'])
+  })
+
+  it('una aprobada solo se cancela', () => {
+    expect(transicionesValidas('aprobada')).toEqual(['cancelada'])
+  })
+
+  it('rechazada y cancelada son terminales', () => {
+    expect(transicionesValidas('rechazada')).toEqual([])
+    expect(transicionesValidas('cancelada')).toEqual([])
+    expect(esTerminal('rechazada')).toBe(true)
+    expect(esTerminal('aprobada')).toBe(false)
+  })
+})
+
+describe('puedeAccionar — aprobar y rechazar', () => {
+  it('una jefatura aprueba la solicitud de otra persona', () => {
+    expect(puedeAccionar(solicitud('pendiente'), 'aprobada', JEFA).ok).toBe(true)
+  })
+
+  it('quien no tiene canApprove no aprueba', () => {
+    const r = puedeAccionar(solicitud('pendiente'), 'aprobada', ANALISTA)
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.error).toContain('permiso')
+  })
+
+  /**
+   * LA REGLA QUE NINGÚN PERMISO PUEDE SALTARSE.
+   *
+   * Nadie aprueba su propia solicitud, ni siquiera un administrador con todos los permisos. No es
+   * una cuestión de permisos: es control interno. Un permiso se puede otorgar; esto no.
+   */
+  it('nadie aprueba su propia solicitud, ni con canApprove', () => {
+    const propia = solicitud('pendiente', JEFA.email)
+    const r = puedeAccionar(propia, 'aprobada', JEFA)
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.error).toContain('propia')
+  })
+
+  it('tampoco rechaza la propia', () => {
+    expect(puedeAccionar(solicitud('pendiente', JEFA.email), 'rechazada', JEFA).ok).toBe(false)
+  })
+
+  it('el correo se compara normalizado: mayúsculas no burlan la regla', () => {
+    const propia = solicitud('pendiente', 'JEFA@MPL.HN')
+    expect(puedeAccionar(propia, 'aprobada', JEFA).ok).toBe(false)
+  })
+
+  it('no se aprueba una que ya está aprobada', () => {
+    expect(puedeAccionar(solicitud('aprobada'), 'aprobada', JEFA).ok).toBe(false)
+  })
+
+  it('no se aprueba una cancelada', () => {
+    expect(puedeAccionar(solicitud('cancelada'), 'aprobada', JEFA).ok).toBe(false)
+  })
+})
+
+describe('puedeAccionar — cancelar', () => {
+  it('el solicitante cancela la suya mientras esté pendiente', () => {
+    expect(puedeAccionar(solicitud('pendiente'), 'cancelada', COLAB).ok).toBe(true)
+  })
+
+  it('una jefatura cancela la de otro', () => {
+    expect(puedeAccionar(solicitud('pendiente'), 'cancelada', JEFA).ok).toBe(true)
+  })
+
+  it('un tercero sin permisos no cancela la de otro', () => {
+    const ajena = solicitud('pendiente', 'otro@mpl.hn')
+    expect(puedeAccionar(ajena, 'cancelada', COLAB).ok).toBe(false)
+  })
+
+  /**
+   * Una aprobada ya materializó ausencias, así que cancelarla exige revertirlas. Por eso solo
+   * puede hacerlo quien aprueba: el solicitante no debería poder deshacer por su cuenta algo que
+   * la planilla ya podría estar leyendo.
+   */
+  it('una aprobada solo la cancela quien tiene canApprove', () => {
+    expect(puedeAccionar(solicitud('aprobada'), 'cancelada', COLAB).ok).toBe(false)
+    expect(puedeAccionar(solicitud('aprobada'), 'cancelada', JEFA).ok).toBe(true)
+  })
+})
+
+describe('puedeAccionar — enviar', () => {
+  it('el solicitante envía su borrador', () => {
+    expect(puedeAccionar(solicitud('borrador'), 'pendiente', COLAB).ok).toBe(true)
+  })
+
+  it('nadie envía el borrador de otro', () => {
+    expect(puedeAccionar(solicitud('borrador', 'otro@mpl.hn'), 'pendiente', COLAB).ok).toBe(false)
+  })
+})
+
+describe('ESTADO_SOLICITUD_META', () => {
+  it('cubre los cinco estados con etiqueta', () => {
+    for (const e of ['borrador', 'pendiente', 'aprobada', 'rechazada', 'cancelada'] as const) {
+      expect(ESTADO_SOLICITUD_META[e].label).toBeTruthy()
+    }
+  })
+})
+
+describe('TIPO_AUSENCIA_META', () => {
+  it('cubre los seis tipos con etiqueta, punto y chip', () => {
+    for (const t of TIPOS_AUSENCIA) {
+      const m = TIPO_AUSENCIA_META[t]
+      expect(m.label).toBeTruthy()
+      expect(m.corto).toBeTruthy()
+      expect(m.dot).toBeTruthy()
+      expect(m.chip).toBeTruthy()
+    }
+  })
+
+  /**
+   * ESTRUCTURAL: los tipos del código son EXACTAMENTE los del CHECK de la migración.
+   *
+   * Es el desfase que el compilador no ve. Si mañana alguien agrega 'suspension' al CHECK y no
+   * acá, la ausencia se guardaría bien y el calendario la pintaría en gris sin nombre; si lo
+   * quita del CHECK, el insert falla en producción y no en los tests.
+   */
+  it('coincide con el CHECK de rrhh_ausencias', () => {
+    const sql = readFileSync('supabase/migrations/20260822000003_rrhh_vacaciones.sql', 'utf8')
+    const desde = sql.indexOf('create table if not exists rrhh_ausencias')
+    expect(desde).toBeGreaterThan(-1)
+    const check = /check \(tipo in \(([^)]+)\)\)/.exec(sql.slice(desde))
+    expect(check).not.toBeNull()
+    const enSql = [...check![1]!.matchAll(/'([a-z_]+)'/g)].map(m => m[1])
+    expect([...enSql].sort()).toEqual([...TIPOS_AUSENCIA].sort())
+  })
+
+  /** Un tipo que la base conoce y el código no se muestra tal cual, no invisible. */
+  it('un tipo desconocido no desaparece', () => {
+    const m = metaTipoAusencia('suspension')
+    expect(m.label).toBe('suspension')
+    expect(m.dot).toBeTruthy()
+  })
+
+  it('los solicitables son un subconjunto de los tipos de ausencia', () => {
+    for (const t of TIPOS_SOLICITABLES) expect(TIPOS_AUSENCIA).toContain(t)
+    expect(TIPOS_SOLICITABLES).not.toContain('incapacidad')
+  })
+})

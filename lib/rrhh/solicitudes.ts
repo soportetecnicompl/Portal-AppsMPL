@@ -1,0 +1,204 @@
+import 'server-only'
+import { getSupabase } from '@/lib/supabase/server'
+import { alcanzaA, aplicarAlcance, type Alcance } from './alcance'
+import type { ClienteRrhh } from './cliente'
+import type { EstadoSolicitud } from './estados-solicitud'
+
+/** Fila de rrhh_solicitudes. Nada de compensación: el valor en lempiras es de la planilla. */
+export interface Solicitud {
+  id: string
+  employee_id: string
+  tipo: string
+  estado: EstadoSolicitud
+  desde: string
+  hasta: string
+  dias_habiles: number
+  motivo: string
+  solicitante_email: string
+  aprobador_email: string
+  resolucion: string
+  resuelto_el: string | null
+  created_at: string
+}
+
+/** Solicitud con el nombre de la persona, para la bandeja. */
+export interface SolicitudConPersona extends Solicitud {
+  colaborador: string
+  sede: string
+}
+
+/** Fila de rrhh_ausencias. Es el contrato con la planilla del Incremento 5. */
+export interface Ausencia {
+  id: string
+  employee_id: string
+  fecha: string
+  tipo: string
+  origen: string
+  solicitud_id: string | null
+  periodo_id: string | null
+}
+
+interface EmpleadoDeAusencia {
+  first_name: string
+  last_name: string
+  sede: string
+  dept: string
+  departamento_id: string | null
+}
+
+/**
+ * Ausencia con lo que el calendario necesita para agrupar.
+ *
+ * Es asignable a `AusenciaCalendario` de lib/rrhh/calendario.ts, que declara el subconjunto
+ * estructural que consumen las funciones puras: acá viven los ids y allá la aritmética.
+ */
+export interface AusenciaConPersona extends Ausencia {
+  colaborador: string
+  sede: string
+  departamento: string
+  departamentoId: string | null
+}
+
+const COL_SOLICITUD =
+  'id,employee_id,tipo,estado,desde,hasta,dias_habiles,motivo,solicitante_email,' +
+  'aprobador_email,resolucion,resuelto_el,created_at'
+
+const COL_AUSENCIA = 'id,employee_id,fecha,tipo,origen,solicitud_id,periodo_id'
+
+/**
+ * Techo de filas del calendario, para FALLAR FUERTE en vez de truncar.
+ *
+ * Un rango que devolviera más ausencias de las que caben mostraría un calendario incompleto que se
+ * lee igual que uno completo: días sin nadie fuera. Con 45 personas un mes son decenas de filas y
+ * un año son cientos, así que este techo es inalcanzable en la práctica; existe para que el día
+ * que alguien pida un rango absurdo lo sepa, en vez de aprobar sobre datos recortados.
+ */
+const LIMITE_AUSENCIAS = 5000
+
+/** Los feriados cargados, como conjunto de fechas y de años. */
+export async function getFeriados(): Promise<{ fechas: Set<string>; anios: Set<number> }> {
+  const { data, error } = await getSupabase().from('rrhh_feriados').select('fecha')
+  if (error) throw new Error(`No se pudieron leer los feriados: ${error.message}`)
+
+  const fechas = new Set<string>()
+  const anios = new Set<number>()
+  for (const f of (data ?? []) as unknown as { fecha: string }[]) {
+    fechas.add(f.fecha)
+    anios.add(Number(f.fecha.slice(0, 4)))
+  }
+  return { fechas, anios }
+}
+
+/**
+ * La bandeja: las solicitudes del alcance de quien consulta.
+ *
+ * Una jefatura ve las de su equipo, RRHH todas, un colaborador solo las suyas. El mismo par de
+ * parámetros que el resto del módulo — solo que acá no hay compensación, así que solo alcance.
+ */
+export async function getSolicitudes(
+  alcance: Alcance,
+  filtros: { estado?: EstadoSolicitud; employeeId?: string } = {},
+): Promise<SolicitudConPersona[]> {
+  const cliente = getSupabase() as unknown as ClienteRrhh
+  let q = cliente
+    .from('rrhh_solicitudes')
+    .select(
+      'id,employee_id,tipo,estado,desde,hasta,dias_habiles,motivo,solicitante_email,' +
+        'aprobador_email,resolucion,resuelto_el,created_at,' +
+        'empleado:employees(first_name,last_name,sede)',
+    )
+  if (filtros.estado) q = q.eq('estado', filtros.estado)
+  if (filtros.employeeId) q = q.eq('employee_id', filtros.employeeId)
+  q = aplicarAlcance(q, alcance, 'employee_id')
+
+  const { data, error } = await q.order('created_at', { ascending: false })
+  if (error) throw new Error(`No se pudieron leer las solicitudes: ${error.message}`)
+
+  type Fila = Solicitud & { empleado: { first_name: string; last_name: string; sede: string } | null }
+  return ((data ?? []) as unknown as Fila[]).map(f => ({
+    ...f,
+    colaborador: f.empleado ? `${f.empleado.first_name} ${f.empleado.last_name}` : '—',
+    sede: f.empleado?.sede ?? '',
+  }))
+}
+
+export async function getSolicitud(alcance: Alcance, id: string): Promise<Solicitud | null> {
+  let q = getSupabase().from('rrhh_solicitudes').select(COL_SOLICITUD).eq('id', id)
+  q = aplicarAlcance(q, alcance, 'employee_id')
+
+  const { data, error } = await q.maybeSingle()
+  if (error) throw new Error(`No se pudo leer la solicitud: ${error.message}`)
+  return (data as unknown as Solicitud) ?? null
+}
+
+/**
+ * Las ausencias de una persona, que es lo que el motor de saldo consume.
+ *
+ * `periodo_id` viene nulo para las vacaciones y eso es deliberado: el motor lo atribuye FIFO al
+ * leer. Es la misma decisión que el saldo derivado — no guardar una atribución que después pueda
+ * quedar desincronizada de los hechos si alguien corrige una ausencia.
+ */
+export async function getAusencias(
+  alcance: Alcance,
+  employeeId: string,
+  filtros: { desde?: string; hasta?: string; tipo?: string } = {},
+): Promise<Ausencia[]> {
+  if (!alcanzaA(alcance, employeeId)) return []
+
+  const cliente = getSupabase() as unknown as ClienteRrhh
+  let q = cliente.from('rrhh_ausencias').select(COL_AUSENCIA).eq('employee_id', employeeId)
+  if (filtros.tipo) q = q.eq('tipo', filtros.tipo)
+  if (filtros.desde) q = q.not('fecha', 'lt', filtros.desde)
+  if (filtros.hasta) q = q.not('fecha', 'gt', filtros.hasta)
+  q = aplicarAlcance(q, alcance, 'employee_id')
+
+  const { data, error } = await q.order('fecha', { ascending: false })
+  if (error) throw new Error(`No se pudieron leer las ausencias: ${error.message}`)
+  return (data ?? []) as unknown as Ausencia[]
+}
+
+/**
+ * Las ausencias de TODO el alcance en un rango, para el calendario.
+ *
+ * Es la consulta que aprovecha el índice por fecha: no filtra por persona, así que responde
+ * "quién está fuera esta semana" sin recorrer el padrón.
+ */
+export async function getAusenciasDelRango(
+  alcance: Alcance,
+  desde: string,
+  hasta: string,
+): Promise<AusenciaConPersona[]> {
+  const cliente = getSupabase() as unknown as ClienteRrhh
+  let q = cliente
+    .from('rrhh_ausencias')
+    .select(
+      'id,employee_id,fecha,tipo,origen,solicitud_id,periodo_id,' +
+        'empleado:employees(first_name,last_name,sede,dept,departamento_id)',
+    )
+    .not('fecha', 'lt', desde)
+    .not('fecha', 'gt', hasta)
+  q = aplicarAlcance(q, alcance, 'employee_id')
+
+  const { data, error } = await q.order('fecha').limit(LIMITE_AUSENCIAS)
+  if (error) throw new Error(`No se pudo leer el calendario de ausencias: ${error.message}`)
+
+  const filas = (data ?? []) as unknown[]
+  if (filas.length >= LIMITE_AUSENCIAS) {
+    throw new Error(
+      `El rango ${desde} a ${hasta} devuelve ${LIMITE_AUSENCIAS} ausencias o más y el calendario ` +
+      'quedaría incompleto sin decirlo. Acotá el rango.',
+    )
+  }
+
+  type Fila = Ausencia & { empleado: EmpleadoDeAusencia | null }
+  return (filas as Fila[]).map(f => ({
+    ...f,
+    colaborador: f.empleado ? `${f.empleado.first_name} ${f.empleado.last_name}` : '—',
+    sede: f.empleado?.sede ?? '',
+    // `dept` es la etiqueta y `departamento_id` la identidad. El calendario agrupa por el id
+    // porque dos departamentos homónimos en sedes distintas son equipos distintos, y junta bajo
+    // el nombre solo cuando no hay id — que es lo que queda de la transición de IT Manager.
+    departamento: f.empleado?.dept ?? '',
+    departamentoId: f.empleado?.departamento_id ?? null,
+  }))
+}

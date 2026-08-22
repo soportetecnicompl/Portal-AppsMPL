@@ -1,13 +1,18 @@
 import { getEmployees, getAssets, getLicenses } from '@/lib/it-manager/queries'
 import { getSupabase } from '@/lib/supabase/server'
+import { getDepartamentos } from '@/lib/rrhh/catalogos'
 import { EmployeesView } from '@/components/it-manager/employees-view'
 
 export default async function EmployeesPage() {
-  const [employees, assets, licenses, assignRes] = await Promise.all([
+  const [employees, assets, licenses, assignRes, departamentos] = await Promise.all([
     getEmployees(),
     getAssets(),
     getLicenses(),
     getSupabase().from('license_assignments').select('license_id, employee_id'),
+    // El catálogo de RRHH. El campo de departamento dejó de ser texto libre: un trigger
+    // desnormaliza el nombre del catálogo a employees.dept, así que lo que se teclee a mano se
+    // pierde en el mismo guardado.
+    getDepartamentos(),
   ])
 
   const allAssignments = assignRes.data ?? []
@@ -26,6 +31,7 @@ export default async function EmployeesPage() {
         assets={assets}
         licenses={licenses}
         allAssignments={allAssignments}
+        departamentos={departamentos}
       />
     </div>
   )

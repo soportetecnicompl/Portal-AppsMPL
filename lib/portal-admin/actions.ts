@@ -99,6 +99,9 @@ export async function createPortalRole(data: {
   can_edit: boolean
   can_delete: boolean
   can_ticket: boolean
+  can_approve: boolean
+  can_payroll: boolean
+  can_see_compensation: boolean
 }) {
   await requireSuperAdmin()
   if (!data.key.match(/^[a-z0-9_-]+$/)) return { error: 'El identificador solo puede contener letras minúsculas, números, guiones y guión bajo' }
@@ -122,6 +125,9 @@ export async function updatePortalRole(id: string, data: Partial<{
   can_edit: boolean
   can_delete: boolean
   can_ticket: boolean
+  can_approve: boolean
+  can_payroll: boolean
+  can_see_compensation: boolean
 }>) {
   await requireSuperAdmin()
   const sb = getSupabase()

@@ -1,0 +1,146 @@
+// Permisos del portal de Recursos Humanos.
+//
+// Módulo PURO: no importa 'server-only', no toca Supabase ni NextAuth. Todo lo que hay aquí es
+// testeable con vitest (`include: ['lib/**/*.test.ts']`). El IO vive en lib/rrhh/guard.ts.
+//
+// Dos diferencias deliberadas con los otros módulos del portal:
+//
+// 1. `buildPerms` es una TABLA EXPLÍCITA (Record<RrhhRole, Perms>), no una cadena de negaciones
+//    tipo `canEdit: role !== 'viewer'`. Con negaciones, una clave de rol desconocida hereda casi
+//    todos los permisos; aquí una clave desconocida no existe: `rolDeClave()` la baja a
+//    'colaborador' antes de llegar a la tabla. Esta tabla es el FALLBACK de cuando portal_roles
+//    no tiene la fila del rol, así que su regla es no conceder nunca MÁS que el seed de la
+//    migración: si las dos difieren, un rol sin fila en la base escalaría en silencio.
+// 2. "Ve compensación" no es un permiso de tres valores. La tabla del spec §6 dice que el
+//    colaborador ve "solo la propia": eso es `canSeeCompensation: true` × `alcance: 'propio'`.
+//    El permiso dice QUÉ columnas se pueden leer; el alcance dice DE QUIÉN. Por eso el alcance
+//    es obligatorio en toda consulta (lib/rrhh/queries.ts): sin él, este mismo permiso deja al
+//    colaborador viendo la planilla completa.
+
+/** Claves de rol de portal_roles con portal_id = 'rrhh'. Son las del spec §6. */
+export type RrhhRole =
+  | 'admin_rrhh'
+  | 'analista_rrhh'
+  | 'jefatura'
+  | 'colaborador'
+  | 'auditor'
+
+export interface Perms {
+  role: RrhhRole
+  /** Crear colaboradores, solicitudes, movimientos. */
+  canCreate: boolean
+  /** Editar expediente, avanzar estados. */
+  canEdit: boolean
+  /** Eliminar registros (destructivo). */
+  canDelete: boolean
+  /** Abrir tickets del carril de IT (onboarding/offboarding, Incremento 3). */
+  canTicket: boolean
+  /** Aprobar solicitudes de vacaciones y permisos (Incremento 2). */
+  canApprove: boolean
+  /** Correr y cerrar planillas (Incremento 5). */
+  canPayroll: boolean
+  /** Leer las columnas de compensación. Qué filas se ven lo decide el Alcance, no este flag. */
+  canSeeCompensation: boolean
+}
+
+/**
+ * El rol más restrictivo del módulo. Es el destino de cualquier clave desconocida:
+ * si mañana alguien crea el rol 'viewer' desde /portales/admin/roles (que es el default de
+ * `roles.at(-1)` en users-view.tsx), cae aquí y no en un permiso heredado por descarte.
+ */
+export const ROL_MINIMO: RrhhRole = 'colaborador'
+
+/** Tabla del spec §6, escrita entera. Agregar un rol es agregar una fila: el compilador lo exige. */
+const TABLA: Record<RrhhRole, Omit<Perms, 'role'>> = {
+  admin_rrhh: {
+    canCreate: true,
+    canEdit: true,
+    canDelete: true,
+    canTicket: true,
+    canApprove: true,
+    canPayroll: true,
+    canSeeCompensation: true,
+  },
+  analista_rrhh: {
+    canCreate: true,
+    canEdit: true,
+    canDelete: false,
+    canTicket: true,
+    canApprove: false,
+    canPayroll: false,
+    canSeeCompensation: true,
+  },
+  // El caso que justifica separar can_approve de can_see_compensation: la jefatura aprueba las
+  // vacaciones de su equipo sin ver un solo salario.
+  //
+  // canCreate true por decisión explícita: registra la solicitud de alguien de su equipo que no
+  // tiene cuenta. Sigue sin canEdit ni canDelete — no toca el expediente— y sin compensación.
+  // Espejo exacto de la fila del seed, por la regla de arriba.
+  jefatura: {
+    canCreate: true,
+    canEdit: false,
+    canDelete: false,
+    canTicket: false,
+    canApprove: true,
+    canPayroll: false,
+    canSeeCompensation: false,
+  },
+  // canSeeCompensation true + alcance 'propio' = ve su propio salario y nada más (el comprobante
+  // de pago del Incremento 5). El seed de la migración dice lo mismo.
+  //
+  // canCreate true desde el Incremento 2: solicita sus propias vacaciones y permisos. Se
+  // habilitaron las DOS vías —él desde el portal y RRHH por él— porque hay gente que va a usar el
+  // portal y gente que va a pedirlo de palabra.
+  //
+  // No habilita nada más: todas las acciones de catálogos, expediente, documentos y detalle
+  // exigen canEdit, que sigue en false. Y aprobar es canApprove, que tampoco tiene — además de
+  // la regla de la máquina de estados que ningún permiso puede saltarse: nadie aprueba su propia
+  // solicitud, ni siquiera un administrador.
+  colaborador: {
+    canCreate: true,
+    canEdit: false,
+    canDelete: false,
+    canTicket: false,
+    canApprove: false,
+    canPayroll: false,
+    canSeeCompensation: true,
+  },
+  // Todos, solo lectura: ni una escritura, ni aprobación, ni planilla.
+  auditor: {
+    canCreate: false,
+    canEdit: false,
+    canDelete: false,
+    canTicket: false,
+    canApprove: false,
+    canPayroll: false,
+    canSeeCompensation: true,
+  },
+}
+
+const CLAVES = Object.keys(TABLA) as RrhhRole[]
+
+/** True si la clave que viene de user_portal_access.role es un rol conocido de rrhh. */
+export function esRrhhRole(clave: string): clave is RrhhRole {
+  return (CLAVES as string[]).includes(clave)
+}
+
+/**
+ * Normaliza la clave de rol que viene de la base al union de TypeScript.
+ * Cualquier clave desconocida ('viewer', 'admin', un rol nuevo creado a mano) baja a ROL_MINIMO.
+ * Nunca hace `as RrhhRole`: ese cast es justamente lo que en los otros módulos deja pasar una
+ * clave desconocida hasta un buildPerms escrito con negaciones.
+ */
+export function rolDeClave(clave: string | null | undefined): RrhhRole {
+  const c = (clave ?? '').trim()
+  return esRrhhRole(c) ? c : ROL_MINIMO
+}
+
+/** Permisos de código. Es el fallback cuando portal_roles no tiene la fila del rol. */
+export function buildPerms(role: RrhhRole): Perms {
+  return { role, ...TABLA[role] }
+}
+
+// No se declara ROLE_LABELS. Los otros cuatro módulos del portal la exportan y NINGUNO la
+// consume: los layouts resuelven el color del rol con ROLE_COLORS[dbRole.color] de
+// lib/portal-admin/types.ts, que sale de la base. Es código muerto replicado cuatro veces y no
+// hace falta una quinta copia.

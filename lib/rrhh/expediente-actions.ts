@@ -1,0 +1,339 @@
+'use server'
+import { revalidatePath } from 'next/cache'
+import { getSupabase } from '@/lib/supabase/server'
+import { alcanzaA } from './alcance'
+import { requireRrhhPerms } from './guard'
+import { crearíaCiclo } from './organigrama'
+import { COLUMNAS_MANDO, type AristaMando } from './types'
+
+const RUTA = '/portales/rrhh'
+const revalidar = () => revalidatePath(RUTA, 'layout')
+
+type Resultado = { error: string } | { ok: true }
+
+/**
+ * Escrituras del expediente.
+ *
+ * ── Cada acción llama al guard ANTES de tocar la base ──
+ * Una server action de Next es un endpoint HTTP real: cualquiera con la sesión abierta puede
+ * invocarla sin pasar por la pantalla. El guard del layout protege la navegación; esto protege la
+ * escritura.
+ *
+ * ── Dos permisos para escribir compensación ──
+ * Escribir un salario exige `canEdit` **y** `canSeeCompensation`. No es redundante: un analista
+ * con canEdit y sin el segundo puede corregir una dirección y no puede tocar un sueldo. Y no
+ * tendría sentido dejar escribir a ciegas algo que no se puede leer.
+ */
+
+/** Permiso + alcance en un solo paso. Todas las acciones empiezan por aquí. */
+async function exigir(
+  employeeId: string,
+  opciones: { compensacion?: boolean; borrado?: boolean } = {},
+): Promise<{ error: string } | { ok: true; email: string }> {
+  const { email, perms, alcance } = await requireRrhhPerms()
+
+  if (opciones.borrado ? !perms.canDelete : !perms.canEdit) {
+    return { error: 'No tienes permiso para modificar expedientes' }
+  }
+  if (opciones.compensacion && !perms.canSeeCompensation) {
+    return { error: 'No tienes permiso para ver ni modificar datos de compensación' }
+  }
+  // El alcance también se comprueba en la escritura, no solo en la lectura: una jefatura con
+  // canCreate no puede escribir sobre alguien que no es de su equipo.
+  if (!alcanzaA(alcance, employeeId)) {
+    return { error: 'Ese colaborador está fuera de tu alcance' }
+  }
+  return { ok: true, email }
+}
+
+// ── Expediente: los datos personales ────────────────────────────────────────────
+
+/**
+ * Los campos NO sensibles del expediente. Identidad, IHSS y contacto de emergencia entran aquí
+ * a propósito: son datos personales y los protege el alcance, no `canSeeCompensation`. Meterlos
+ * detrás de ese permiso impediría que una jefatura vea el teléfono de emergencia de alguien de
+ * su equipo, que es justo cuando se necesita.
+ */
+export async function guardarDatosPersonales(
+  employeeId: string,
+  datos: {
+    identidad?: string | null
+    rtn?: string | null
+    num_ihss?: string | null
+    num_rap?: string | null
+    fecha_nacimiento?: string | null
+    genero?: string
+    estado_civil?: string
+    direccion?: string
+    telefono_personal?: string
+    contacto_emergencia_nombre?: string
+    contacto_emergencia_telefono?: string
+    contacto_emergencia_parentesco?: string
+  },
+): Promise<Resultado> {
+  const permitido = await exigir(employeeId)
+  if ('error' in permitido) return permitido
+
+  // upsert y no update: el expediente puede no existir todavía. La PK es employee_id, así que
+  // el upsert crea la fila la primera vez y la actualiza después, sin un `if` previo.
+  const { error } = await getSupabase()
+    .from('rrhh_expediente')
+    .upsert({ employee_id: employeeId, ...datos }, { onConflict: 'employee_id' })
+  if (error) {
+    return {
+      error: error.code === '23505'
+        ? 'Esa identidad ya está registrada en otro colaborador'
+        : error.message,
+    }
+  }
+  revalidar()
+  return { ok: true }
+}
+
+/** Banco y cuenta. Van aparte porque son compensación: el archivo bancario del Incremento 5 los usa. */
+export async function guardarDatosBancarios(
+  employeeId: string,
+  datos: { banco: string; cuenta_bancaria: string },
+): Promise<Resultado> {
+  const permitido = await exigir(employeeId, { compensacion: true })
+  if ('error' in permitido) return permitido
+
+  const { error } = await getSupabase()
+    .from('rrhh_expediente')
+    .upsert(
+      { employee_id: employeeId, banco: datos.banco.trim(), cuenta_bancaria: datos.cuenta_bancaria.trim() },
+      { onConflict: 'employee_id' },
+    )
+  if (error) return { error: error.message }
+  revalidar()
+  return { ok: true }
+}
+
+// ── Contratos: donde cambiar un salario deja rastro obligatoriamente ────────────
+
+/**
+ * Abre un contrato nuevo y cierra el anterior, registrando el movimiento.
+ *
+ * ── Por qué las tres cosas van en UNA acción ──
+ * Porque si fueran tres, existiría un camino que cambia un salario sin dejar rastro — y ese
+ * camino se usaría el día que alguien tenga prisa. Es el mismo criterio de `logActivity` en
+ * lib/it-manager/actions.ts: la bitácora no es un paso aparte, es parte de la operación.
+ *
+ * ── La atomicidad, dicha en voz alta ──
+ * Son tres escrituras y supabase-js no hace transacciones multi-sentencia, así que NO son
+ * atómicas. El orden elegido y la compensación acotan el daño:
+ *
+ *   1. Cerrar el anterior (vigente = false, fecha_fin).
+ *   2. Insertar el nuevo (vigente = true).
+ *   3. Registrar el movimiento.
+ *
+ * Si falla el paso 2, el colaborador se queda SIN contrato vigente, y la planilla del Incremento
+ * 5 leería eso como "sin salario". Por eso el paso 2 tiene compensación explícita: si falla, se
+ * reabre el anterior y se devuelve el error. Si falla el paso 3, el contrato queda bien y lo que
+ * falta es la bitácora: se avisa, porque un cambio de sueldo sin registro es un problema de
+ * auditoría, no un detalle.
+ *
+ * El orden inverso (insertar antes de cerrar) no sirve: el índice unique parcial
+ * `rrhh_contratos_uno_vigente` rechazaría el segundo vigente. La versión realmente atómica
+ * necesita una función de Postgres, y el repo no tiene ni un `.rpc()`: queda anotado como
+ * decisión pendiente, no como olvido.
+ */
+export async function abrirContrato(
+  employeeId: string,
+  datos: {
+    tipo: string
+    jornada: string
+    salario_base: number
+    moneda: string
+    fecha_inicio: string
+    fecha_fin?: string | null
+    notas?: string
+    motivo?: string
+  },
+): Promise<Resultado> {
+  const permitido = await exigir(employeeId, { compensacion: true })
+  if ('error' in permitido) return permitido
+  if (!(datos.salario_base >= 0)) return { error: 'El salario base no puede ser negativo' }
+  if (!datos.fecha_inicio) return { error: 'La fecha de inicio es requerida' }
+
+  const sb = getSupabase()
+
+  // El anterior, para el movimiento y para poder reabrirlo si algo falla.
+  const { data: anterior, error: errorLectura } = await sb
+    .from('rrhh_contratos')
+    .select('id,salario_base,fecha_fin')
+    .eq('employee_id', employeeId)
+    .eq('vigente', true)
+    .maybeSingle()
+  if (errorLectura) return { error: `No se pudo leer el contrato vigente: ${errorLectura.message}` }
+
+  const previo = anterior as { id: string; salario_base: number; fecha_fin: string | null } | null
+
+  // 1. Cerrar el anterior.
+  if (previo) {
+    const { error } = await sb
+      .from('rrhh_contratos')
+      .update({ vigente: false, fecha_fin: previo.fecha_fin ?? datos.fecha_inicio })
+      .eq('id', previo.id)
+    if (error) return { error: `No se pudo cerrar el contrato anterior: ${error.message}` }
+  }
+
+  // 2. Abrir el nuevo. Con compensación si falla: sin esto el colaborador quedaría sin vigente.
+  const { data: nuevo, error: errorAlta } = await sb
+    .from('rrhh_contratos')
+    .insert({
+      employee_id: employeeId,
+      tipo: datos.tipo,
+      jornada: datos.jornada,
+      salario_base: datos.salario_base,
+      moneda: datos.moneda,
+      fecha_inicio: datos.fecha_inicio,
+      fecha_fin: datos.fecha_fin ?? null,
+      vigente: true,
+      notas: datos.notas ?? '',
+    })
+    .select('id')
+    .maybeSingle()
+
+  if (errorAlta || !nuevo) {
+    if (previo) {
+      const { error: errorReapertura } = await sb
+        .from('rrhh_contratos')
+        .update({ vigente: true, fecha_fin: previo.fecha_fin })
+        .eq('id', previo.id)
+      if (errorReapertura) {
+        return {
+          error: `No se pudo crear el contrato nuevo (${errorAlta?.message ?? 'sin datos'}) y ` +
+            `tampoco reabrir el anterior (${errorReapertura.message}). ` +
+            `El colaborador quedó SIN contrato vigente: hay que corregirlo a mano.`,
+        }
+      }
+    }
+    return { error: `No se pudo crear el contrato: ${errorAlta?.message ?? 'sin datos'}` }
+  }
+
+  // 3. La bitácora. El contrato ya está bien; si esto falla, se avisa en vez de callarlo.
+  const esAumento = previo && previo.salario_base !== datos.salario_base
+  const { error: errorMovimiento } = await sb.from('rrhh_movimientos').insert({
+    employee_id: employeeId,
+    tipo: esAumento ? 'aumento' : previo ? 'cambio_contrato' : 'ingreso',
+    fecha: datos.fecha_inicio,
+    motivo: datos.motivo ?? '',
+    salario_anterior: previo?.salario_base ?? null,
+    salario_nuevo: datos.salario_base,
+    registrado_por_email: permitido.email,
+  })
+
+  revalidar()
+  if (errorMovimiento) {
+    return {
+      error: `El contrato se guardó, pero no se pudo registrar el movimiento en la bitácora ` +
+        `(${errorMovimiento.message}). Un cambio de salario sin registro es un problema de ` +
+        `auditoría: avisá a soporte.`,
+    }
+  }
+  return { ok: true }
+}
+
+// ── Movimientos que no son salariales ───────────────────────────────────────────
+
+/**
+ * Registra un movimiento que no toca el salario: un traslado, un cambio de jefatura, un ascenso
+ * sin aumento. No exige `canSeeCompensation` porque no escribe ninguna columna de compensación.
+ */
+export async function registrarMovimiento(
+  employeeId: string,
+  datos: {
+    tipo: 'ascenso' | 'traslado' | 'cambio_jefatura' | 'salida'
+    fecha: string
+    motivo: string
+    valor_anterior?: string
+    valor_nuevo?: string
+  },
+): Promise<Resultado> {
+  const permitido = await exigir(employeeId)
+  if ('error' in permitido) return permitido
+
+  const { error } = await getSupabase().from('rrhh_movimientos').insert({
+    employee_id: employeeId,
+    tipo: datos.tipo,
+    fecha: datos.fecha,
+    motivo: datos.motivo.trim(),
+    valor_anterior: datos.valor_anterior ?? '',
+    valor_nuevo: datos.valor_nuevo ?? '',
+    registrado_por_email: permitido.email,
+  })
+  if (error) return { error: error.message }
+  revalidar()
+  return { ok: true }
+}
+
+// ── Organigrama ─────────────────────────────────────────────────────────────────
+
+/**
+ * Asigna la jefatura de un colaborador.
+ *
+ * Es la acción que hace que el organigrama exista como dato: hoy los ~60 colaboradores tienen
+ * `jefe_id` en NULL, así que el rol `jefatura` existe y no ve a nadie.
+ *
+ * ── La validación que la base NO puede dar ──
+ * El CHECK `employees_jefe_no_es_si_mismo` corta el auto-ciclo, pero un CHECK no puede mirar
+ * otras filas: A→B→A es perfectamente insertable en Postgres. Y un ciclo no es un error
+ * cosmético — deja a esas personas fuera del árbol y, sobre todo, rompería el alcance 'equipo' si
+ * la caminata no fuera a prueba de ciclos.
+ *
+ * Se lee el organigrama COMPLETO, sin filtrar por alcance, y es deliberado: un ciclo puede pasar
+ * por alguien que quien asigna no ve. Comprobarlo solo dentro de su alcance dejaría pasar
+ * exactamente los ciclos que no puede ver. Se leen dos columnas de ~60 filas.
+ */
+export async function asignarJefe(
+  employeeId: string,
+  jefeId: string | null,
+): Promise<Resultado> {
+  const permitido = await exigir(employeeId)
+  if ('error' in permitido) return permitido
+
+  const sb = getSupabase()
+
+  if (jefeId) {
+    if (jefeId === employeeId) {
+      return { error: 'Un colaborador no puede ser su propia jefatura' }
+    }
+
+    const { data, error } = await sb.from('employees').select(COLUMNAS_MANDO)
+    if (error) return { error: `No se pudo leer el organigrama: ${error.message}` }
+
+    const aristas = (data ?? []) as unknown as AristaMando[]
+    if (crearíaCiclo(aristas, employeeId, jefeId)) {
+      return {
+        error: 'Esa asignación crearía un ciclo en el organigrama: la persona que elegiste ya ' +
+          'reporta, directa o indirectamente, a este colaborador.',
+      }
+    }
+  }
+
+  const { data: antes } = await sb
+    .from('employees')
+    .select('jefe_id')
+    .eq('id', employeeId)
+    .maybeSingle()
+
+  const { error } = await sb.from('employees').update({ jefe_id: jefeId }).eq('id', employeeId)
+  if (error) return { error: error.message }
+
+  // El cambio de jefatura queda en la bitácora: es un movimiento del expediente, igual que un
+  // traslado. Sin esto, "¿quién cambió esto y cuándo?" no tendría respuesta.
+  const anterior = (antes as { jefe_id: string | null } | null)?.jefe_id ?? null
+  if (anterior !== jefeId) {
+    await sb.from('rrhh_movimientos').insert({
+      employee_id: employeeId,
+      tipo: 'cambio_jefatura',
+      valor_anterior: anterior ?? 'sin jefatura',
+      valor_nuevo: jefeId ?? 'sin jefatura',
+      registrado_por_email: permitido.email,
+    })
+  }
+
+  revalidar()
+  return { ok: true }
+}

@@ -41,6 +41,25 @@ export interface Employee {
   end_date: string | null
   id_usuario: string
   notes: string
+  /**
+   * Capa organizacional que aporta el Incremento 0 de RRHH. Se declaran REQUERIDAS a
+   * propósito, aunque en la base sean nulables: así el compilador marca los sitios que crean
+   * empleados y obliga a decidir el valor. Sin eso, el único formulario que TypeScript
+   * defiende (el literal de onboarding-wizard.tsx) las omitiría en silencio.
+   *
+   * `status` se conserva intacto y NO se deriva de `estado_laboral`: el <select> de
+   * employees-view.tsx lo escribe directo, y dos escritores sobre la misma columna se pisan.
+   * `estado_laboral` es el estado fino de RRHH y convive con él.
+   *
+   * Nada de compensación vive aquí: lib/it-manager/queries.ts hace select('*') sobre esta
+   * tabla, así que el salario y lo sensible van en tablas satélite del Incremento 1.
+   */
+  empresa_id: string | null
+  departamento_id: string | null
+  puesto_id: string | null
+  jefe_id: string | null
+  tipo_contrato: string
+  estado_laboral: string
   created_at: string
   updated_at: string
 }

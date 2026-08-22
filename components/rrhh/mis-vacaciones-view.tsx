@@ -1,0 +1,249 @@
+import Link from 'next/link'
+import { CalendarDays, CircleAlert, Hourglass, Info, Plus, TriangleAlert } from 'lucide-react'
+import type { SolicitudConPersona } from '@/lib/rrhh/solicitudes'
+import type { SaldoDeColaborador } from '@/lib/rrhh/saldo-server'
+import type { TramoAusencia } from '@/lib/rrhh/calendario'
+import { ESTADO_SOLICITUD_META, metaTipoAusencia } from '@/lib/rrhh/estados-solicitud'
+
+interface Props {
+  saldo: SaldoDeColaborador | null
+  vencimiento: { numero: number; dias: number; fecha: string } | null
+  solicitudes: SolicitudConPersona[]
+  directas: TramoAusencia[]
+  startDate: string | null
+}
+
+/**
+ * Autoservicio del colaborador. Componente de SERVIDOR: no tiene estado ni acciones.
+ *
+ * Es deliberado. Todo lo que se puede hacer con las vacaciones —pedirlas, aprobarlas, cargar el
+ * saldo— ya vive en otra pantalla con su validación. Esta solo responde tres preguntas: cuántos
+ * días tengo, cuáles se me vencen, y qué pedí. Agregarle un formulario sería duplicar la
+ * validación de /vacaciones en un segundo lugar.
+ */
+export function MisVacacionesView({ saldo, vencimiento, solicitudes, directas, startDate }: Props) {
+  if (saldo === null) {
+    return (
+      <div className="bg-ink-0 border border-brand-10 rounded-md p-10 text-center">
+        <CircleAlert className="w-6 h-6 text-ink-40 mx-auto mb-3" strokeWidth={1.5} aria-hidden />
+        <p className="text-sm text-ink-60">No se pudo leer tu saldo.</p>
+      </div>
+    )
+  }
+
+  const s = saldo.saldo
+  const sinPeriodos = s.detalle.length === 0
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Tarjeta etiqueta="Días disponibles" valor={s.disponible} destacada />
+        <Tarjeta etiqueta="Días tomados" valor={s.tomado} />
+        <Tarjeta etiqueta="Días vencidos" valor={s.vencido} alerta={s.vencido > 0} />
+        <Tarjeta etiqueta="Tomados de más" valor={s.excedido} alerta={s.excedido > 0} />
+      </div>
+
+      {/*
+        El único número de esta pantalla que sirve para ACTUAR. "Tenés 10 días" no apura a nadie;
+        "10 días se vencen el 15 de marzo" sí.
+      */}
+      {vencimiento !== null && (
+        <div className="bg-warning-10 border border-warning-150/25 rounded-md px-4 py-3 flex items-start gap-2">
+          <Hourglass className="w-4 h-4 text-warning-150 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
+          <p className="text-sm text-ink-60 leading-relaxed">
+            <strong className="text-warning-200">
+              {vencimiento.dias} {vencimiento.dias === 1 ? 'día se vence' : 'días se vencen'} el{' '}
+              {vencimiento.fecha}
+            </strong>{' '}
+            — son los del período {vencimiento.numero}, que se cierra cuando cumplís tu próximo año
+            de servicio. Los días que se piden se descuentan siempre del período más viejo, así que
+            pedirlos antes de esa fecha es lo que evita perderlos.
+          </p>
+        </div>
+      )}
+
+      {s.excedido > 0 && (
+        <div className="bg-error-10 border border-error-150/25 rounded-md px-4 py-3 flex items-start gap-2">
+          <TriangleAlert className="w-4 h-4 text-error-150 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
+          <p className="text-sm text-ink-60 leading-relaxed">
+            Tenés <strong className="text-error-200">{s.excedido} días tomados por encima</strong> de
+            lo que otorgan tus períodos. Normalmente es un adelanto acordado o un error de captura;
+            en cualquier caso conviene revisarlo con Recursos Humanos.
+          </p>
+        </div>
+      )}
+
+      {sinPeriodos ? (
+        <div className="bg-info-10 border border-info-150/25 rounded-md px-4 py-3 flex items-start gap-2">
+          <Info className="w-4 h-4 text-info-150 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
+          <p className="text-sm text-ink-60 leading-relaxed">
+            {startDate === null
+              ? 'Tu expediente no tiene fecha de ingreso, así que todavía no se puede calcular tu derecho a vacaciones. Recursos Humanos puede cargarla.'
+              : `Ingresaste el ${startDate} y el derecho a vacaciones se gana al CUMPLIR el año de servicio, no durante. Tu primer período se abre en tu primer aniversario.`}
+          </p>
+        </div>
+      ) : (
+        <section className="bg-ink-0 border border-brand-10 rounded-md overflow-x-auto">
+          <header className="px-4 py-3 border-b border-brand-10 flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-brand-60">
+              Mis períodos de vacaciones
+            </h2>
+            {/*
+              De dónde salió el número. Es la diferencia entre "el sistema lo calculó del artículo
+              346" y "RRHH lo declaró en la carga inicial", y sin decirlo un saldo importado con un
+              error se lee igual que uno bien calculado.
+            */}
+            <span className="text-xs text-ink-40">
+              {saldo.origen === 'cargados'
+                ? 'Incluye el saldo que Recursos Humanos declaró en la carga inicial'
+                : 'Calculados desde tu fecha de ingreso según el artículo 346'}
+            </span>
+          </header>
+          <table className="w-full text-sm min-w-[34rem]">
+            <thead>
+              <tr className="text-left text-xs text-ink-40 border-b border-brand-10">
+                <th className="px-4 py-2 font-medium">Período</th>
+                <th className="px-4 py-2 font-medium">Año de servicio</th>
+                <th className="px-4 py-2 font-medium text-right">Derecho</th>
+                <th className="px-4 py-2 font-medium text-right">Tomado</th>
+                <th className="px-4 py-2 font-medium text-right">Disponible</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-brand-10">
+              {s.detalle.map(d => (
+                <tr key={d.numero} className={d.vencido_total ? 'text-ink-40' : ''}>
+                  <td className="px-4 py-2 tabular-nums">
+                    {d.numero}
+                    {d.vencido_total && (
+                      <span className="ml-2 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-ink-10 text-ink-40">
+                        Vencido
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-4 py-2 text-ink-60">{d.desde} a {d.hasta}</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{d.derecho}</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{d.tomado}</td>
+                  <td className={`px-4 py-2 text-right tabular-nums ${
+                    d.vencido_total ? '' : 'text-ink-100 font-medium'
+                  }`}>
+                    {d.disponible}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
+      <div className="flex flex-wrap items-center gap-3">
+        <Link href="/portales/rrhh/vacaciones"
+              className="px-4 py-2 rounded-sm bg-brand-hover text-ink-0 text-sm font-semibold flex items-center gap-1.5">
+          <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden /> Pedir vacaciones o un permiso
+        </Link>
+        <Link href="/portales/rrhh/vacaciones/calendario"
+              className="text-sm font-medium text-brand-100 hover:text-brand-hover underline decoration-brand-30">
+          Ver quién más está fuera
+        </Link>
+      </div>
+
+      <section className="bg-ink-0 border border-brand-10 rounded-md">
+        <header className="px-4 py-3 border-b border-brand-10">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-brand-60">
+            Mis solicitudes
+          </h2>
+        </header>
+        {solicitudes.length === 0 ? (
+          <p className="px-4 py-8 text-sm text-ink-60 text-center">Todavía no pediste nada.</p>
+        ) : (
+          <ul className="divide-y divide-brand-10">
+            {solicitudes.map(sol => {
+              const meta = ESTADO_SOLICITUD_META[sol.estado]
+              return (
+                <li key={sol.id} className="px-4 py-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className={`w-2 h-2 rounded-full shrink-0 ${meta.dot}`} aria-hidden />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm text-ink-100">
+                      {metaTipoAusencia(sol.tipo).label}
+                      <span className="text-ink-60">
+                        {' · '}{sol.desde} a {sol.hasta} ·{' '}
+                        <strong className="text-ink-100 tabular-nums">{sol.dias_habiles}</strong>{' '}
+                        días hábiles
+                      </span>
+                    </span>
+                    {sol.motivo && <span className="block text-xs text-ink-60">{sol.motivo}</span>}
+                    {sol.resolucion && (
+                      <span className="block text-xs text-ink-40 mt-0.5">
+                        {sol.aprobador_email}: {sol.resolucion}
+                      </span>
+                    )}
+                  </span>
+                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${meta.bg} ${meta.color}`}>
+                    {meta.label}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </section>
+
+      {/*
+        Las incapacidades y las faltas las registra RRHH directamente: no hay solicitud, así que no
+        aparecerían arriba. Van agrupadas en tramos porque la base guarda una fila por día y una
+        incapacidad de cinco días serían cinco renglones idénticos.
+      */}
+      {directas.length > 0 && (
+        <section className="bg-ink-0 border border-brand-10 rounded-md">
+          <header className="px-4 py-3 border-b border-brand-10">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-brand-60">
+              Ausencias registradas por Recursos Humanos
+            </h2>
+          </header>
+          <ul className="divide-y divide-brand-10">
+            {directas.map(t => {
+              const meta = metaTipoAusencia(t.tipo)
+              return (
+                <li key={`${t.tipo}-${t.desde}`}
+                    className="px-4 py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className={`w-2 h-2 rounded-full shrink-0 ${meta.dot}`} aria-hidden />
+                  <span className="text-sm text-ink-100">{meta.label}</span>
+                  <span className="text-xs text-ink-60">
+                    {t.desde === t.hasta ? t.desde : `${t.desde} a ${t.hasta}`} ·{' '}
+                    <strong className="text-ink-100 tabular-nums">{t.dias}</strong>{' '}
+                    {t.dias === 1 ? 'día' : 'días'}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
+
+      {solicitudes.length === 0 && directas.length === 0 && !sinPeriodos && (
+        <p className="text-xs text-ink-40 flex items-center gap-1.5 px-1">
+          <CalendarDays className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
+          No hay ausencias registradas a tu nombre.
+        </p>
+      )}
+    </div>
+  )
+}
+
+function Tarjeta({
+  etiqueta, valor, destacada = false, alerta = false,
+}: { etiqueta: string; valor: number; destacada?: boolean; alerta?: boolean }) {
+  return (
+    <div className={`rounded-md border px-4 py-3 ${
+      alerta ? 'bg-warning-10 border-warning-150/25'
+        : destacada ? 'bg-brand-10 border-brand-20'
+        : 'bg-ink-0 border-brand-10'
+    }`}>
+      <p className="text-xs text-ink-60">{etiqueta}</p>
+      <p className={`text-2xl font-semibold tabular-nums mt-0.5 ${
+        alerta ? 'text-warning-200' : destacada ? 'text-brand-100' : 'text-ink-100'
+      }`}>
+        {valor}
+      </p>
+    </div>
+  )
+}
