@@ -1,10 +1,28 @@
 'use server'
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
-import type { Employee, Asset, License, ActivityType } from './types'
+import { requireITManagerPerms } from './guard'
+import { notifyITManagerChange } from './realtime'
+import { falla } from './errores'
+import {
+  empleadoEditarSchema,
+  equipoCrearSchema, equipoEditarSchema,
+  licenciaCrearSchema, licenciaEditarSchema,
+  idSchema, idsSchema, primerError, vincularSchema,
+} from './schemas'
+import { etiquetaEquipo } from './vinculos'
+import type { ActivityType, Employee } from './types'
+
+/**
+ * Contrato de retorno de las Server Actions: o `error` con un mensaje en
+ * español, o `success`. Se declara explícito (en vez de dejar que TypeScript
+ * infiera la unión) para que los componentes puedan leer `res.error` sin
+ * estrechar el tipo a mano.
+ */
+export type Resultado = { error?: string; success?: true }
+export type ResultadoCon<T> = { error?: string; data?: T }
 
 const PATH = '/portales/it-manager'
-
 /**
  * Se revalidan LOS DOS portales.
  *
@@ -13,9 +31,38 @@ const PATH = '/portales/it-manager'
  * nada que escribirle a RRHH —por eso este cambio es tan chico— pero su pantalla tiene que
  * refrescarse o mostraría un bloqueo que ya no existe.
  */
-const revalidate = () => {
+const revalidate = async () => {
   revalidatePath(PATH, 'layout')
   revalidatePath('/portales/rrhh', 'layout')
+  await notifyITManagerChange()
+}
+
+const NO_AUTORIZADO = { error: 'No tienes permiso para esta acción' }
+
+// ─── Activity Log ───────────────────────────────────────────
+/**
+ * Registra un movimiento. `actor` es el correo de la sesión: sin él el
+ * historial no dice quién hizo el cambio, que era el hueco más grande de la
+ * auditoría 2026-08-21.
+ */
+async function logActivity(
+  actor: string,
+  type: ActivityType,
+  description: string,
+  ids: { employeeId?: string | null; assetId?: string | null; licenseId?: string | null } = {},
+) {
+  const sb = getSupabase()
+  const { error } = await sb.from('activity_log').insert({
+    type,
+    description,
+    employee_id: ids.employeeId ?? null,
+    asset_id:    ids.assetId    ?? null,
+    license_id:  ids.licenseId  ?? null,
+    actor_email: actor,
+  })
+  // El log es best-effort: no debe tumbar la mutación que ya se hizo, pero
+  // tampoco desaparecer en silencio.
+  if (error) console.error('[it-manager] no se pudo registrar la actividad', error.message)
 }
 
 /*
@@ -29,141 +76,249 @@ const revalidate = () => {
   crea empleados sin fecha de ingreso ni capa organizacional, o sea la puerta que este cambio vino
   a cerrar. `updateEmployee` y `deleteEmployee` se quedan: lo que cambió es quién da de alta, no
   quién administra.
+
+  `empleadoCrearSchema` se queda en schemas.ts con sus pruebas: el schema no es el endpoint.
 */
 
-// ─── Activity Log ───────────────────────────────────────────
-async function logActivity(
-  type: ActivityType,
-  description: string,
-  employeeId?: string,
-  assetId?: string,
-  licenseId?: string,
-) {
-  const sb = getSupabase()
-  await sb.from('activity_log').insert({
-    type,
-    description,
-    employee_id: employeeId ?? null,
-    asset_id:   assetId   ?? null,
-    license_id: licenseId ?? null,
-  })
-}
+// ─── Empleados ──────────────────────────────────────────────
+export async function updateEmployee(id: string, input: unknown): Promise<Resultado> {
+  const { perms, email } = await requireITManagerPerms()
+  if (!perms.canEdit) return NO_AUTORIZADO
 
-// ─── Employees ──────────────────────────────────────────────
-export async function updateEmployee(id: string, data: Partial<Employee>) {
+  const idOk = idSchema.safeParse(id)
+  if (!idOk.success) return { error: primerError(idOk) }
+  const parsed = empleadoEditarSchema.safeParse(input)
+  if (!parsed.success) return { error: primerError(parsed) }
+
   const sb = getSupabase()
-  const { error } = await sb.from('employees').update(data).eq('id', id)
-  if (error) return { error: error.message }
-  revalidate()
+  const { data: antes } = await sb.from('employees').select('first_name,last_name').eq('id', id).single()
+  const { error } = await sb.from('employees').update(parsed.data).eq('id', id)
+  if (error) return falla(error, { porCodigo: { '23505': 'Ya existe un usuario con ese correo.' } })
+
+  const nombre = antes ? `${antes.first_name} ${antes.last_name}` : 'usuario'
+  const campos = Object.keys(parsed.data).join(', ')
+  await logActivity(email, 'employee_update', `Usuario actualizado: ${nombre} (${campos})`, { employeeId: id })
+  await revalidate()
   return { success: true }
 }
 
-export async function deleteEmployee(id: string) {
+export async function deleteEmployee(id: string): Promise<Resultado> {
+  const { perms, email } = await requireITManagerPerms()
+  if (!perms.canDelete) return NO_AUTORIZADO
+
+  const idOk = idSchema.safeParse(id)
+  if (!idOk.success) return { error: primerError(idOk) }
+
   const sb = getSupabase()
+  const { data: antes } = await sb.from('employees').select('first_name,last_name,email').eq('id', id).single()
   const { error } = await sb.from('employees').delete().eq('id', id)
-  if (error) return { error: error.message }
-  revalidate()
+  if (error) return falla(error, { porDefecto: 'No se pudo eliminar el usuario.' })
+
+  // Sin employeeId: la fila ya no existe y la FK es ON DELETE SET NULL.
+  const nombre = antes ? `${antes.first_name} ${antes.last_name} (${antes.email})` : id
+  await logActivity(email, 'employee_delete', `Usuario eliminado: ${nombre}`)
+  await revalidate()
   return { success: true }
 }
 
-// ─── Assets ─────────────────────────────────────────────────
-export async function createAsset(data: Omit<Asset, 'id' | 'created_at' | 'updated_at' | 'employee'>) {
+// ─── Equipos ────────────────────────────────────────────────
+export async function createAsset(input: unknown): Promise<Resultado> {
+  const { perms, email } = await requireITManagerPerms()
+  if (!perms.canCreate) return NO_AUTORIZADO
+
+  const parsed = equipoCrearSchema.safeParse(input)
+  if (!parsed.success) return { error: primerError(parsed) }
+
   const sb = getSupabase()
-  const { error } = await sb.from('assets').insert(data)
-  if (error) return { error: error.message }
-  revalidate()
+  const { data: asset, error } = await sb.from('assets').insert(parsed.data).select('id').single()
+  if (error) return falla(error, { porDefecto: 'No se pudo crear el equipo.' })
+
+  await logActivity(email, 'asset_create', `Equipo agregado al inventario: ${parsed.data.brand} ${parsed.data.model}`.trimEnd(), { assetId: asset.id })
+  await revalidate()
   return { success: true }
 }
 
-export async function updateAsset(id: string, data: Partial<Omit<Asset, 'employee'>>) {
+export async function updateAsset(id: string, input: unknown): Promise<Resultado> {
+  const { perms, email } = await requireITManagerPerms()
+  if (!perms.canEdit) return NO_AUTORIZADO
+
+  const idOk = idSchema.safeParse(id)
+  if (!idOk.success) return { error: primerError(idOk) }
+  const parsed = equipoEditarSchema.safeParse(input)
+  if (!parsed.success) return { error: primerError(parsed) }
+
   const sb = getSupabase()
-  const { error } = await sb.from('assets').update(data).eq('id', id)
-  if (error) return { error: error.message }
-  revalidate()
+  const { data: antes } = await sb.from('assets').select('brand,model').eq('id', id).single()
+  const { error } = await sb.from('assets').update(parsed.data).eq('id', id)
+  if (error) return falla(error, { porDefecto: 'No se pudo guardar el equipo.' })
+
+  const etiqueta = antes ? `${antes.brand} ${antes.model}`.trimEnd() : 'Equipo'
+  await logActivity(email, 'asset_update', `Equipo actualizado: ${etiqueta} (${Object.keys(parsed.data).join(', ')})`, { assetId: id })
+  await revalidate()
   return { success: true }
 }
 
-export async function deleteAsset(id: string) {
+export async function deleteAsset(id: string): Promise<Resultado> {
+  const { perms, email } = await requireITManagerPerms()
+  if (!perms.canDelete) return NO_AUTORIZADO
+
+  const idOk = idSchema.safeParse(id)
+  if (!idOk.success) return { error: primerError(idOk) }
+
   const sb = getSupabase()
+  const { data: antes } = await sb.from('assets').select('brand,model,serie').eq('id', id).single()
   const { error } = await sb.from('assets').delete().eq('id', id)
-  if (error) return { error: error.message }
-  revalidate()
+  if (error) return falla(error, { porDefecto: 'No se pudo eliminar el equipo.' })
+
+  const etiqueta = antes ? `${antes.brand} ${antes.model}${antes.serie ? ` · ${antes.serie}` : ''}` : id
+  await logActivity(email, 'asset_delete', `Equipo eliminado: ${etiqueta}`)
+  await revalidate()
   return { success: true }
 }
 
-export async function assignAsset(assetId: string, employeeId: string | null) {
+export async function assignAsset(assetId: string, employeeId: string | null): Promise<Resultado> {
+  const { perms, email } = await requireITManagerPerms()
+  if (!perms.canEdit) return NO_AUTORIZADO
+
+  const assetOk = idSchema.safeParse(assetId)
+  if (!assetOk.success) return { error: primerError(assetOk) }
+  if (employeeId !== null) {
+    const empOk = idSchema.safeParse(employeeId)
+    if (!empOk.success) return { error: primerError(empOk) }
+  }
+
   const sb = getSupabase()
   const { data: asset } = await sb.from('assets').select('brand,model,assigned_to_id').eq('id', assetId).single()
+  if (!asset) return { error: 'El equipo indicado no existe.' }
 
   const update = employeeId
     ? { status: 'assigned', assigned_to_id: employeeId, assigned_date: new Date().toISOString().slice(0, 10) }
     : { status: 'available', assigned_to_id: null, assigned_date: null }
 
   const { error } = await sb.from('assets').update(update).eq('id', assetId)
-  if (error) return { error: error.message }
+  if (error) return falla(error, { porDefecto: 'No se pudo asignar el equipo.' })
 
-  const label = asset ? `${asset.brand} ${asset.model}` : 'Equipo'
+  const label = `${asset.brand} ${asset.model}`.trimEnd()
 
   if (employeeId) {
     const { data: emp } = await sb.from('employees').select('first_name,last_name').eq('id', employeeId).single()
-    if (emp) await logActivity('asset_assign', `${label} asignado a ${emp.first_name} ${emp.last_name}`, employeeId, assetId)
-  } else if (asset?.assigned_to_id) {
+    const quien = emp ? `${emp.first_name} ${emp.last_name}` : 'un usuario'
+    await logActivity(email, 'asset_assign', `${label} asignado a ${quien}`, { employeeId, assetId })
+  } else if (asset.assigned_to_id) {
     const { data: prev } = await sb.from('employees').select('first_name,last_name').eq('id', asset.assigned_to_id).single()
-    const desc = prev ? `${label} devuelto por ${prev.first_name} ${prev.last_name}` : `${label} liberado al inventario`
-    await logActivity('asset_return', desc, asset.assigned_to_id, assetId)
+    const desc = prev
+      ? `${label} devuelto por ${prev.first_name} ${prev.last_name}`
+      : `${label} liberado al inventario`
+    await logActivity(email, 'asset_return', desc, { employeeId: asset.assigned_to_id, assetId })
   }
-  revalidate()
+
+  await revalidate()
   return { success: true }
 }
 
-// ─── Licenses ───────────────────────────────────────────────
-export async function createLicense(data: Omit<License, 'id' | 'created_at' | 'updated_at' | 'assigned_count'>) {
+// ─── Licencias ──────────────────────────────────────────────
+export async function createLicense(input: unknown): Promise<Resultado> {
+  const { perms, email } = await requireITManagerPerms()
+  if (!perms.canCreate) return NO_AUTORIZADO
+
+  const parsed = licenciaCrearSchema.safeParse(input)
+  if (!parsed.success) return { error: primerError(parsed) }
+
   const sb = getSupabase()
-  const { error } = await sb.from('licenses').insert(data)
-  if (error) return { error: error.message }
-  revalidate()
+  const { data: lic, error } = await sb.from('licenses').insert(parsed.data).select('id').single()
+  if (error) return falla(error, { porDefecto: 'No se pudo crear la licencia.' })
+
+  await logActivity(email, 'license_create', `Licencia creada: ${parsed.data.name} (${parsed.data.total_units} unidad(es))`, { licenseId: lic.id })
+  await revalidate()
   return { success: true }
 }
 
-export async function updateLicense(id: string, data: Partial<License>) {
+export async function updateLicense(id: string, input: unknown): Promise<Resultado> {
+  const { perms, email } = await requireITManagerPerms()
+  if (!perms.canEdit) return NO_AUTORIZADO
+
+  const idOk = idSchema.safeParse(id)
+  if (!idOk.success) return { error: primerError(idOk) }
+  const parsed = licenciaEditarSchema.safeParse(input)
+  if (!parsed.success) return { error: primerError(parsed) }
+
   const sb = getSupabase()
-  const { error } = await sb.from('licenses').update(data).eq('id', id)
-  if (error) return { error: error.message }
-  revalidate()
+  const { data: antes } = await sb.from('licenses').select('name').eq('id', id).single()
+  const { error } = await sb.from('licenses').update(parsed.data).eq('id', id)
+  if (error) return falla(error, { porDefecto: 'No se pudo guardar la licencia.' })
+
+  await logActivity(email, 'license_update', `Licencia actualizada: ${antes?.name ?? id} (${Object.keys(parsed.data).join(', ')})`, { licenseId: id })
+  await revalidate()
   return { success: true }
 }
 
-export async function deleteLicense(id: string) {
+export async function deleteLicense(id: string): Promise<Resultado> {
+  const { perms, email } = await requireITManagerPerms()
+  if (!perms.canDelete) return NO_AUTORIZADO
+
+  const idOk = idSchema.safeParse(id)
+  if (!idOk.success) return { error: primerError(idOk) }
+
   const sb = getSupabase()
+  const { data: antes } = await sb.from('licenses').select('name').eq('id', id).single()
   const { error } = await sb.from('licenses').delete().eq('id', id)
-  if (error) return { error: error.message }
-  revalidate()
+  if (error) return falla(error, { porDefecto: 'No se pudo eliminar la licencia.' })
+
+  await logActivity(email, 'license_delete', `Licencia eliminada: ${antes?.name ?? id}`)
+  await revalidate()
   return { success: true }
 }
 
-// ─── License Assignments ────────────────────────────────────
-export async function assignLicense(licenseId: string, employeeId: string) {
+// ─── Asignaciones de licencias ──────────────────────────────
+export async function assignLicense(licenseId: string, employeeId: string): Promise<Resultado> {
+  const { perms, email } = await requireITManagerPerms()
+  if (!perms.canEdit) return NO_AUTORIZADO
+
+  const licOk = idSchema.safeParse(licenseId)
+  if (!licOk.success) return { error: primerError(licOk) }
+  const empOk = idSchema.safeParse(employeeId)
+  if (!empOk.success) return { error: primerError(empOk) }
+
   const sb = getSupabase()
+
+  // El cupo lo garantiza el trigger `license_assignments_cupo`; esto es para
+  // dar un mensaje mejor sin esperar el error de Postgres.
+  const [{ data: lic }, { count: usados }] = await Promise.all([
+    sb.from('licenses').select('name,total_units').eq('id', licenseId).single(),
+    sb.from('license_assignments').select('*', { count: 'exact', head: true }).eq('license_id', licenseId),
+  ])
+  if (!lic) return { error: 'La licencia indicada no existe.' }
+  if ((usados ?? 0) >= lic.total_units) {
+    return { error: `La licencia ${lic.name} no tiene cupo disponible (${usados} de ${lic.total_units} asignadas). Aumenta las unidades o libera una.` }
+  }
+
   const { error } = await sb.from('license_assignments').insert({
     license_id: licenseId,
     employee_id: employeeId,
     assigned_date: new Date().toISOString().slice(0, 10),
   })
-  if (error) return { error: error.message }
+  if (error) {
+    return falla(error, { porCodigo: { '23505': `${lic.name} ya está asignada a esa persona.` } })
+  }
 
-  const [{ data: emp }, { data: lic }] = await Promise.all([
-    sb.from('employees').select('first_name,last_name').eq('id', employeeId).single(),
-    sb.from('licenses').select('name').eq('id', licenseId).single(),
-  ])
-  if (emp && lic) await logActivity('license_assign', `Licencia ${lic.name} asignada a ${emp.first_name} ${emp.last_name}`, employeeId, undefined, licenseId)
+  const { data: emp } = await sb.from('employees').select('first_name,last_name').eq('id', employeeId).single()
+  const quien = emp ? `${emp.first_name} ${emp.last_name}` : 'un usuario'
+  await logActivity(email, 'license_assign', `Licencia ${lic.name} asignada a ${quien}`, { employeeId, licenseId })
 
-  revalidate()
+  await revalidate()
   return { success: true }
 }
 
-export async function revokeLicense(licenseId: string, employeeId: string) {
-  const sb = getSupabase()
+export async function revokeLicense(licenseId: string, employeeId: string): Promise<Resultado> {
+  const { perms, email } = await requireITManagerPerms()
+  if (!perms.canEdit) return NO_AUTORIZADO
 
+  const licOk = idSchema.safeParse(licenseId)
+  if (!licOk.success) return { error: primerError(licOk) }
+  const empOk = idSchema.safeParse(employeeId)
+  if (!empOk.success) return { error: primerError(empOk) }
+
+  const sb = getSupabase()
   const [{ data: emp }, { data: lic }] = await Promise.all([
     sb.from('employees').select('first_name,last_name').eq('id', employeeId).single(),
     sb.from('licenses').select('name').eq('id', licenseId).single(),
@@ -174,77 +329,188 @@ export async function revokeLicense(licenseId: string, employeeId: string) {
     .delete()
     .eq('license_id', licenseId)
     .eq('employee_id', employeeId)
-  if (error) return { error: error.message }
+  if (error) return falla(error, { porDefecto: 'No se pudo revocar la licencia.' })
 
-  if (emp && lic) await logActivity('license_revoke', `Licencia ${lic.name} revocada de ${emp.first_name} ${emp.last_name}`, employeeId, undefined, licenseId)
+  const quien = emp ? `${emp.first_name} ${emp.last_name}` : 'un usuario'
+  const cual = lic?.name ?? 'desconocida'
+  await logActivity(email, 'license_revoke', `Licencia ${cual} revocada de ${quien}`, { employeeId, licenseId })
 
-  revalidate()
+  await revalidate()
   return { success: true }
 }
 
-// ─── Onboarding ─────────────────────────────────────────────
-export async function confirmOnboarding(employeeId: string, assetIds: string[], licenseIds: string[]) {
+// ─── Equipos vinculados ─────────────────────────────────────
+export async function vincularEquipos(input: unknown): Promise<Resultado> {
+  const { perms, email } = await requireITManagerPerms()
+  if (!perms.canEdit) return NO_AUTORIZADO
+
+  const parsed = vincularSchema.safeParse(input)
+  if (!parsed.success) return { error: primerError(parsed) }
+  const { padre_id, hijos } = parsed.data
+
+  if (hijos.includes(padre_id)) return { error: 'Un equipo no puede colgar de sí mismo.' }
+
   const sb = getSupabase()
-  const { data: emp } = await sb.from('employees').select('first_name,last_name').eq('id', employeeId).single()
-  if (!emp) return { error: 'Empleado no encontrado' }
+  const { data: padre } = await sb.from('assets').select('brand,model,serie').eq('id', padre_id).single()
+  if (!padre) return { error: 'El equipo principal indicado no existe.' }
 
-  if (assetIds.length) {
-    const { error } = await sb.from('assets').update({
-      status: 'assigned',
-      assigned_to_id: employeeId,
-      assigned_date: new Date().toISOString().slice(0, 10),
-    }).in('id', assetIds)
-    if (error) return { error: error.message }
+  const { data: aVincular } = await sb.from('assets').select('id,brand,model,serie').in('id', hijos)
 
-    for (const assetId of assetIds) {
-      const { data: a } = await sb.from('assets').select('brand,model').eq('id', assetId).single()
-      if (a) await logActivity('asset_assign', `${a.brand} ${a.model} asignado a ${emp.first_name} ${emp.last_name}`, employeeId, assetId)
-    }
+  // La regla de un solo nivel la garantiza el trigger `assets_un_solo_nivel`;
+  // su mensaje ya viene en español y `falla` lo propaga tal cual.
+  const { error } = await sb.from('assets').update({ parent_id: padre_id }).in('id', hijos)
+  if (error) return falla(error, { porDefecto: 'No se pudieron vincular los equipos.' })
+
+  const etiquetaPadre = etiquetaEquipo(padre)
+  for (const h of aVincular ?? []) {
+    await logActivity(email, 'asset_link', `${etiquetaEquipo(h)} vinculado a ${etiquetaPadre}`, { assetId: h.id })
   }
 
-  if (licenseIds.length) {
-    const rows = licenseIds.map(lid => ({
-      license_id: lid, employee_id: employeeId,
-      assigned_date: new Date().toISOString().slice(0, 10),
-    }))
-    const { error } = await sb.from('license_assignments').insert(rows)
-    if (error) return { error: error.message }
-
-    for (const licenseId of licenseIds) {
-      const { data: l } = await sb.from('licenses').select('name').eq('id', licenseId).single()
-      if (l) await logActivity('license_assign', `Licencia ${l.name} asignada a ${emp.first_name} ${emp.last_name}`, employeeId, undefined, licenseId)
-    }
-  }
-
-  await logActivity('onboarding', `Onboarding: ${emp.first_name} ${emp.last_name} — ${assetIds.length} equipo(s), ${licenseIds.length} licencia(s)`, employeeId)
-  revalidate()
+  await revalidate()
   return { success: true }
 }
 
-// ─── Offboarding ────────────────────────────────────────────
-export async function confirmOffboarding(employeeId: string, assetIds: string[], licenseIds: string[]) {
+export async function desvincularEquipo(hijoId: string): Promise<Resultado> {
+  const { perms, email } = await requireITManagerPerms()
+  if (!perms.canEdit) return NO_AUTORIZADO
+
+  const idOk = idSchema.safeParse(hijoId)
+  if (!idOk.success) return { error: primerError(idOk) }
+
   const sb = getSupabase()
-  const { data: emp } = await sb.from('employees').select('first_name,last_name').eq('id', employeeId).single()
-  if (!emp) return { error: 'Empleado no encontrado' }
+  const { data: hijo } = await sb
+    .from('assets')
+    .select('brand,model,serie,parent_id')
+    .eq('id', hijoId)
+    .single()
+  if (!hijo) return { error: 'El equipo indicado no existe.' }
+  if (!hijo.parent_id) return { error: 'Ese equipo no está vinculado a ninguno.' }
 
-  if (assetIds.length) {
-    await sb.from('assets').update({ status: 'available', assigned_to_id: null, assigned_date: null }).in('id', assetIds)
-    for (const assetId of assetIds) {
-      const { data: a } = await sb.from('assets').select('brand,model').eq('id', assetId).single()
-      if (a) await logActivity('asset_return', `${a.brand} ${a.model} devuelto por ${emp.first_name} ${emp.last_name}`, employeeId, assetId)
+  const { error } = await sb.from('assets').update({ parent_id: null }).eq('id', hijoId)
+  if (error) return falla(error, { porDefecto: 'No se pudo desvincular el equipo.' })
+
+  await logActivity(email, 'asset_unlink', `${etiquetaEquipo(hijo)} desvinculado`, { assetId: hijoId })
+
+  await revalidate()
+  return { success: true }
+}
+
+/**
+ * Asigna o libera un equipo Y los que cuelgan de él, en una sola escritura.
+ *
+ * `assignAsset` sigue existiendo y moviendo un solo equipo: la cascada es una
+ * action aparte a propósito, para que no se dispare sin querer y para que se
+ * pueda mover un hijo solo sin desvincularlo.
+ *
+ * La confirmación la pide la vista ANTES de llamar acá, con las frases de
+ * `consecuenciasAlAsignar` / `consecuenciasAlLiberar`.
+ */
+export async function asignarConVinculados(
+  assetId: string,
+  employeeId: string | null,
+): Promise<Resultado> {
+  const { perms, email } = await requireITManagerPerms()
+  if (!perms.canEdit) return NO_AUTORIZADO
+
+  const assetOk = idSchema.safeParse(assetId)
+  if (!assetOk.success) return { error: primerError(assetOk) }
+  if (employeeId !== null) {
+    const empOk = idSchema.safeParse(employeeId)
+    if (!empOk.success) return { error: primerError(empOk) }
+  }
+
+  const sb = getSupabase()
+  const { data: padre } = await sb
+    .from('assets')
+    .select('id,brand,model,serie,parent_id,assigned_to_id')
+    .eq('id', assetId)
+    .single()
+  if (!padre) return { error: 'El equipo indicado no existe.' }
+
+  const { data: hijos } = await sb
+    .from('assets')
+    .select('id,brand,model,serie,parent_id,assigned_to_id')
+    .eq('parent_id', assetId)
+
+  const conjunto = [padre, ...(hijos ?? [])]
+
+  const update = employeeId
+    ? { status: 'assigned', assigned_to_id: employeeId, assigned_date: new Date().toISOString().slice(0, 10) }
+    : { status: 'available', assigned_to_id: null, assigned_date: null }
+
+  // Un solo UPDATE con `in`: es atómico, así que el conjunto nunca queda a medias.
+  const { error } = await sb.from('assets').update(update).in('id', conjunto.map(a => a.id))
+  if (error) return falla(error, { porDefecto: 'No se pudo asignar el conjunto de equipos.' })
+
+  let quien = 'un usuario'
+  if (employeeId) {
+    const { data: emp } = await sb.from('employees').select('first_name,last_name').eq('id', employeeId).single()
+    if (emp) quien = `${emp.first_name} ${emp.last_name}`
+  }
+
+  for (const a of conjunto) {
+    const etiqueta = etiquetaEquipo(a)
+    if (employeeId) {
+      await logActivity(email, 'asset_assign', `${etiqueta} asignado a ${quien}`, { employeeId, assetId: a.id })
+    } else {
+      await logActivity(email, 'asset_return', `${etiqueta} liberado al inventario`, {
+        employeeId: a.assigned_to_id, assetId: a.id,
+      })
     }
   }
 
-  if (licenseIds.length) {
-    await sb.from('license_assignments').delete().eq('employee_id', employeeId).in('license_id', licenseIds)
-    for (const licenseId of licenseIds) {
-      const { data: l } = await sb.from('licenses').select('name').eq('id', licenseId).single()
-      if (l) await logActivity('license_revoke', `Licencia ${l.name} revocada de ${emp.first_name} ${emp.last_name}`, employeeId, undefined, licenseId)
-    }
-  }
+  await revalidate()
+  return { success: true }
+}
 
-  await sb.from('employees').update({ status: 'inactive', end_date: new Date().toISOString().slice(0, 10) }).eq('id', employeeId)
-  await logActivity('offboarding', `Offboarding: ${emp.first_name} ${emp.last_name} — ${assetIds.length} equipo(s) recuperado(s), ${licenseIds.length} licencia(s) revocada(s)`, employeeId)
-  revalidate()
+// ─── Onboarding / Offboarding ───────────────────────────────
+// Las dos operaciones son atómicas en Postgres (`it_onboarding_confirmar` /
+// `it_offboarding_confirmar`). Antes eran 3-4 escrituras sueltas más un SELECT
+// por equipo y por licencia dentro de un bucle, y el offboarding ni siquiera
+// revisaba el error de dos de esas escrituras: un fallo a mitad dejaba equipos
+// asignados a alguien que ya salió, con `success: true` de vuelta.
+export async function confirmOnboarding(employeeId: string, assetIds: string[], licenseIds: string[]): Promise<Resultado> {
+  const { perms, email } = await requireITManagerPerms()
+  if (!perms.canEdit) return NO_AUTORIZADO
+
+  const empOk = idSchema.safeParse(employeeId)
+  if (!empOk.success) return { error: primerError(empOk) }
+  const assetsOk = idsSchema.safeParse(assetIds)
+  if (!assetsOk.success) return { error: primerError(assetsOk) }
+  const licsOk = idsSchema.safeParse(licenseIds)
+  if (!licsOk.success) return { error: primerError(licsOk) }
+
+  const { error } = await getSupabase().rpc('it_onboarding_confirmar', {
+    p_employee_id: employeeId,
+    p_asset_ids:   assetsOk.data,
+    p_license_ids: licsOk.data,
+    p_actor:       email,
+  })
+  if (error) return falla(error, { porDefecto: 'No se pudo completar el onboarding.' })
+
+  await revalidate()
+  return { success: true }
+}
+
+export async function confirmOffboarding(employeeId: string, assetIds: string[], licenseIds: string[]): Promise<Resultado> {
+  const { perms, email } = await requireITManagerPerms()
+  if (!perms.canEdit) return NO_AUTORIZADO
+
+  const empOk = idSchema.safeParse(employeeId)
+  if (!empOk.success) return { error: primerError(empOk) }
+  const assetsOk = idsSchema.safeParse(assetIds)
+  if (!assetsOk.success) return { error: primerError(assetsOk) }
+  const licsOk = idsSchema.safeParse(licenseIds)
+  if (!licsOk.success) return { error: primerError(licsOk) }
+
+  const { error } = await getSupabase().rpc('it_offboarding_confirmar', {
+    p_employee_id: employeeId,
+    p_asset_ids:   assetsOk.data,
+    p_license_ids: licsOk.data,
+    p_actor:       email,
+  })
+  if (error) return falla(error, { porDefecto: 'No se pudo completar el offboarding.' })
+
+  await revalidate()
   return { success: true }
 }

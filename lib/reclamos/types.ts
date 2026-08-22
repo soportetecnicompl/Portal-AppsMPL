@@ -33,6 +33,7 @@ export interface Reclamo {
   fecha_gasto: string | null
   datos_tipo: Record<string, unknown>
   sf_reclamo_id: string | null
+  sf_case_id: string | null
   sf_sync_estado: SyncEstado
   sf_sync_error: string | null
   agente_email: string | null

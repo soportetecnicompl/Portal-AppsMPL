@@ -1,5 +1,6 @@
 import { getLicenses, getEmployees } from '@/lib/it-manager/queries'
 import { LicensesView } from '@/components/it-manager/licenses-view'
+import { moneda } from '@/lib/formato'
 
 export default async function LicensesPage() {
   const [licenses, employees] = await Promise.all([getLicenses(), getEmployees()])
@@ -13,7 +14,7 @@ export default async function LicensesPage() {
         <h1 className="text-xl font-bold text-brand-100">Licencias</h1>
         <p className="text-sm text-ink-60 mt-0.5">
           {licenses.length} servicios · Gasto anual total:{' '}
-          <span className="font-semibold text-brand">${Math.round(total).toLocaleString()}</span>
+          <span className="font-semibold text-brand">{moneda(total)}</span>
         </p>
       </div>
       <LicensesView licenses={licenses} employees={employees} />

@@ -5,6 +5,8 @@ import { Laptop, Monitor, Smartphone, Plug, Package, Check, KeyRound, DollarSign
 import type { LucideIcon } from 'lucide-react'
 import { confirmOnboarding } from '@/lib/it-manager/actions'
 import { empName, licAnnualCost } from '@/lib/it-manager/types'
+import { moneda } from '@/lib/formato'
+import { hijosDe, etiquetaEquipo } from '@/lib/it-manager/vinculos'
 import type { Employee, Asset, License } from '@/lib/it-manager/types'
 import type { ProcesoParaIt } from '@/lib/rrhh/procesos-server'
 
@@ -50,7 +52,14 @@ export function OnboardingWizard({ employees, availableAssets, licenses, proceso
   const procesoDe = procesos.find(p => p.employee_id === empId && p.tipo === 'onboarding')
 
   function toggleAsset(id: string) {
-    setSelectedAssets(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
+    // Marcar un equipo principal marca lo que cuelga de él: se entregan juntos.
+    const hijos = hijosDe(availableAssets, id).map(h => h.id)
+    const conjunto = [id, ...hijos]
+    setSelectedAssets(prev =>
+      prev.includes(id)
+        ? prev.filter(x => !conjunto.includes(x))
+        : [...prev.filter(x => !conjunto.includes(x)), ...conjunto],
+    )
   }
 
   function toggleLicense(id: string) {
@@ -246,8 +255,15 @@ export function OnboardingWizard({ employees, availableAssets, licenses, proceso
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-3">
-                {availableAssets.map(a => {
+                {/* Los hijos no llevan tarjeta propia: van dentro de la de su
+                    principal, porque se entregan con él. Los que cuelgan de un
+                    equipo que NO está disponible sí se muestran solos, para no
+                    perderlos de la lista. */}
+                {availableAssets
+                  .filter(a => !a.parent_id || !availableAssets.some(x => x.id === a.parent_id))
+                  .map(a => {
                   const Icon = ASSET_ICONS[a.type] ?? Package
+                  const hijos = hijosDe(availableAssets, a.id)
                   return (
                     <div
                       key={a.id}
@@ -266,7 +282,15 @@ export function OnboardingWizard({ employees, availableAssets, licenses, proceso
                         {a.serie || '—'}
                       </div>
                       {a.purchase_price > 0 && (
-                        <div className="text-xs text-ink-60 mt-1">${a.purchase_price}</div>
+                        <div className="text-xs text-ink-60 mt-1">{moneda(a.purchase_price)}</div>
+                      )}
+                      {hijos.length > 0 && (
+                        <div className="mt-2 pt-2 border-t border-brand-10 space-y-1">
+                          <p className="text-[10px] uppercase tracking-wide text-ink-60 font-semibold">Se entrega con</p>
+                          {hijos.map(h => (
+                            <p key={h.id} className="text-xs text-ink-60">· {etiquetaEquipo(h)}</p>
+                          ))}
+                        </div>
                       )}
                     </div>
                   )
@@ -312,7 +336,7 @@ export function OnboardingWizard({ employees, availableAssets, licenses, proceso
                       </div>
                     </div>
                     <div className="text-xs font-semibold text-brand flex-shrink-0">
-                      ${licAnnualCost(l).toFixed(0)}/año
+                      {moneda(licAnnualCost(l))}/año
                     </div>
                   </div>
                 )
@@ -362,7 +386,7 @@ export function OnboardingWizard({ employees, availableAssets, licenses, proceso
                 ) : selectedLicenseObjs.map(l => (
                   <div key={l.id} className="flex justify-between text-sm py-1 border-b border-brand-10 last:border-0">
                     <span className="text-brand-100">{l.name}</span>
-                    <span className="text-brand font-medium">${licAnnualCost(l).toFixed(0)}/año</span>
+                    <span className="text-brand font-medium">{moneda(licAnnualCost(l))}/año</span>
                   </div>
                 ))}
               </div>
@@ -373,16 +397,16 @@ export function OnboardingWizard({ employees, availableAssets, licenses, proceso
               {hwCost > 0 && (
                 <div className="flex justify-between text-sm py-1.5 border-b border-brand-10">
                   <span className="text-brand-100">Hardware</span>
-                  <span className="font-mono font-semibold text-brand-100">${hwCost.toFixed(0)}</span>
+                  <span className="font-mono font-semibold text-brand-100">{moneda(hwCost)}</span>
                 </div>
               )}
               <div className="flex justify-between text-sm py-1.5 border-b border-brand-10">
                 <span className="text-brand-100">Licencias / año</span>
-                <span className="font-mono font-semibold text-brand">${licCost.toFixed(0)}</span>
+                <span className="font-mono font-semibold text-brand">{moneda(licCost)}</span>
               </div>
               <div className="flex justify-between text-sm py-1.5 font-bold">
                 <span className="text-brand-100">Total primer año</span>
-                <span className="font-mono text-brand">${(hwCost + licCost).toFixed(0)}</span>
+                <span className="font-mono text-brand">{moneda(hwCost + licCost)}</span>
               </div>
             </div>
 

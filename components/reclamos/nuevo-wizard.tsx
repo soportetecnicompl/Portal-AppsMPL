@@ -2,9 +2,13 @@
 
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { XCircle, History } from 'lucide-react'
-import { buscarPolizasAction, busquedasRecientesAction, crearReclamoGM } from '@/lib/reclamos/actions'
+import { XCircle, History, CheckCircle2, AlertTriangle, ExternalLink } from 'lucide-react'
+import { buscarPolizasAction, busquedasRecientesAction, crearReclamoGM, type SincronizacionResultado } from '@/lib/reclamos/actions'
 import { validarFechaGasto, hoyISO } from '@/lib/reclamos/fecha-gasto'
+import { identidadAsegurado } from '@/lib/reclamos/identidad'
+import { formatTerminoBusqueda } from '@/lib/reclamos/termino-busqueda'
+import { armarDatosReclamo, linkCaseSalesforce } from '@/lib/reclamos/copiar-datos'
+import { BotonCopiar } from '@/components/reclamos/boton-copiar'
 import type { Poliza, PolizaDependiente } from '@/lib/reclamos/polizas'
 import { AdjuntosDrop } from '@/components/reclamos/adjuntos-drop'
 import type { AdjuntoPendiente } from '@/lib/reclamos/schemas'
@@ -12,23 +16,17 @@ import type { ReclamoBusqueda } from '@/lib/reclamos/types'
 
 const INP = 'border border-brand-10 rounded-sm px-3 py-2 text-sm text-brand-100 outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full bg-ink-0'
 
-// Formatea a ####-####-##### mientras se escribe
-function formatIdentidad(v: string) {
-  const d = v.replace(/\D/g, '').slice(0, 13)
-  const p = [d.slice(0, 4), d.slice(4, 8), d.slice(8, 13)].filter(Boolean)
-  return p.join('-')
-}
-
 interface Afectado { nombre: string; dependiente_id: string; certificado: string }
 
 export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: ReclamoBusqueda[] }) {
   const router = useRouter()
-  const [paso, setPaso] = useState<1 | 2 | 3>(1)
+  const [paso, setPaso] = useState<1 | 2 | 3 | 4>(1)
+  const [creado, setCreado] = useState<{ id: string; numero: string; sync: SincronizacionResultado } | null>(null)
   const [isPending, startTransition] = useTransition()
   const [error, setError] = useState('')
 
   // Paso 1
-  const [identidad, setIdentidad] = useState('')
+  const [termino, setTermino] = useState('')
   const [polizas, setPolizas] = useState<Poliza[] | null>(null)
   const [poliza, setPoliza] = useState<Poliza | null>(null)
   const [afectado, setAfectado] = useState<Afectado | null>(null)
@@ -50,14 +48,14 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
   // (queda en el bucket pero nunca se registra en reclamo_adjuntos).
   const [hayAdjuntosSubiendo, setHayAdjuntosSubiendo] = useState(false)
 
-  function buscar(identidadABuscar = identidad) {
+  function buscar(terminoABuscar = termino) {
     setError('')
     startTransition(async () => {
-      const res = await buscarPolizasAction(identidadABuscar)
+      const res = await buscarPolizasAction(terminoABuscar)
       if (!res.ok) { setError(res.error); setPolizas(null); return }
       setPolizas(res.polizas)
       if (res.polizas.length === 0) {
-        setError('No se encontraron pólizas para esa identidad.')
+        setError('No se encontraron pólizas para esa búsqueda.')
         return
       }
       // El historial cambió con esta búsqueda: se relee para que la lista quede al día
@@ -66,7 +64,7 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
   }
 
   function retomar(b: ReclamoBusqueda) {
-    setIdentidad(b.identidad)
+    setTermino(b.identidad)
     buscar(b.identidad)
   }
 
@@ -108,7 +106,7 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
         poliza_numero: poliza.numero_poliza ?? '',
         aseguradora: poliza.aseguradora ?? '',
         asegurado_nombre: poliza.nombre_titular ?? poliza.cliente_principal ?? '',
-        asegurado_identidad: poliza.identidad ?? identidad,
+        asegurado_identidad: identidadAsegurado(poliza, termino),
         datos_tipo: {
           diagnostico: diagnostico.trim(),
           total: Number(total),
@@ -118,7 +116,8 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
         },
       })
       if ('error' in res) { setError(res.error); return }
-      router.push(`/portales/seguros/reclamos/${res.id}`)
+      setCreado({ id: res.id, numero: res.numero, sync: res.sync })
+      setPaso(4)
     })
   }
 
@@ -126,11 +125,11 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
     <div>
       {/* Indicador de pasos */}
       <div className="flex items-center gap-2 mb-6 text-xs font-medium">
-        {[1, 2, 3].map(n => (
+        {[1, 2, 3, 4].map(n => (
           <div key={n} className={`flex items-center gap-2 ${paso >= n ? 'text-brand' : 'text-ink-40'}`}>
             <span className={`w-6 h-6 rounded-full flex items-center justify-center border ${paso >= n ? 'border-brand bg-brand-10' : 'border-brand-10'}`}>{n}</span>
-            {n === 1 ? 'Póliza' : n === 2 ? 'Datos' : 'Resumen'}
-            {n < 3 && <span className="w-8 h-px bg-brand-10" />}
+            {n === 1 ? 'Póliza' : n === 2 ? 'Datos' : n === 3 ? 'Resumen' : 'Envío'}
+            {n < 4 && <span className="w-8 h-px bg-brand-10" />}
           </div>
         ))}
       </div>
@@ -145,14 +144,13 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
       {paso === 1 && (
         <div className="space-y-4">
           <div>
-            <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">No. de identidad del titular</label>
+            <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Buscar póliza</label>
             <div className="flex gap-2">
               <input
                 className={INP}
-                placeholder="Ej. 0801-1990-12345"
-                inputMode="numeric"
-                value={identidad}
-                onChange={e => setIdentidad(formatIdentidad(e.target.value))}
+                placeholder="Identidad, no. de póliza o nombre"
+                value={termino}
+                onChange={e => setTermino(formatTerminoBusqueda(e.target.value))}
                 onKeyDown={e => { if (e.key === 'Enter') buscar() }}
               />
               <button onClick={() => buscar()} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 rounded-sm disabled:opacity-50 whitespace-nowrap transition-colors">
@@ -322,6 +320,81 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
           </div>
         </div>
       )}
+
+      {/* Paso 4: resultado del envío */}
+      {paso === 4 && creado && afectado && poliza && (() => {
+        const linkSalesforce = creado.sync.ok ? linkCaseSalesforce(creado.sync.caseId) : null
+        const datosParaCopiar = armarDatosReclamo({
+          caso: creado.sync.ok ? creado.sync.caseNumber : null,
+          paciente: afectado.nombre,
+          titular: poliza.nombre_titular ?? poliza.cliente_principal,
+          identidad: identidadAsegurado(poliza, termino),
+          poliza: poliza.numero_poliza,
+          aseguradora: poliza.aseguradora,
+          diagnostico: diagnostico.trim(),
+          monto: Number(total),
+          fecha_gasto: fechaGasto,
+        })
+        return (
+          <div className="space-y-4">
+            {creado.sync.ok ? (
+              <div className="bg-success-10 border border-success-150/20 rounded-md p-4">
+                <p className="inline-flex items-center gap-2 text-sm font-semibold text-success-200">
+                  <CheckCircle2 className="w-4 h-4" strokeWidth={2} aria-hidden /> Reclamo enviado a Salesforce
+                </p>
+                <p className="text-sm text-brand-100 mt-2">
+                  Caso: <span className="font-mono font-semibold">{creado.sync.caseNumber}</span>
+                  <span className="text-ink-60"> · Hub: {creado.numero}</span>
+                </p>
+              </div>
+            ) : (
+              <div className="bg-warning-10 border border-warning-150/20 rounded-md p-4">
+                <p className="inline-flex items-center gap-2 text-sm font-semibold text-warning-200">
+                  <AlertTriangle className="w-4 h-4" strokeWidth={2} aria-hidden /> El reclamo se guardó, pero el envío a Salesforce falló
+                </p>
+                <p className="text-xs text-warning-200 mt-1.5">{creado.sync.error}</p>
+                <p className="text-xs text-ink-60 mt-1">Nada se perdió: podés reintentar el envío desde el detalle del reclamo.</p>
+              </div>
+            )}
+
+            <div className="bg-page border border-brand-10 rounded-sm p-4 text-sm space-y-1.5">
+              {datosParaCopiar.split('\n').map(linea => {
+                const [etiqueta, ...resto] = linea.split(': ')
+                return <p key={etiqueta} className="text-brand-100"><strong>{etiqueta}:</strong> {resto.join(': ')}</p>
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <BotonCopiar texto={datosParaCopiar} />
+              {linkSalesforce && (
+                <a
+                  href={linkSalesforce}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-sm border border-brand-10 text-brand-100 bg-ink-0 hover:bg-brand-10/40 transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> Abrir en Salesforce
+                </a>
+              )}
+            </div>
+
+            <div className="flex justify-between pt-2">
+              <button
+                onClick={() => window.location.reload()}
+                className="text-sm text-ink-60 hover:text-brand-100 px-4 py-2 transition-colors"
+              >
+                Crear otro reclamo
+              </button>
+              <button
+                onClick={() => router.push(`/portales/seguros/reclamos/${creado.id}`)}
+                className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-5 py-2 rounded-sm transition-colors"
+              >
+                Ver reclamo →
+              </button>
+            </div>
+          </div>
+        )
+      })()}
     </div>
   )
 }

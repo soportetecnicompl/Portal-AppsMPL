@@ -1,9 +1,11 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import { CircleCheck, AlertCircle, ArrowRight, Ticket, Wrench, KeyRound, Laptop, ShieldAlert, type LucideIcon } from 'lucide-react'
+import Link from 'next/link'
+import { CircleCheck, AlertCircle, ArrowRight, Ticket, Wrench, KeyRound, Laptop, ShieldAlert, ListChecks, type LucideIcon } from 'lucide-react'
 import { createTicketPublic } from '@/lib/it-manager/ticket-actions'
 import type { TicketType } from '@/lib/it-manager/types'
+import { INP } from '@/components/it-manager/ui'
 
 const SEDES = ['TGU', 'SPS', 'OS', 'CHL']
 
@@ -14,15 +16,13 @@ const TIPOS: { value: TicketType; label: string; icon: LucideIcon; desc: string 
   { value: 'incidente', label: 'Incidente de seguridad', icon: ShieldAlert, desc: 'Virus, phishing, acceso sospechoso...' },
 ]
 
-const INP = 'border border-brand-10 rounded-sm px-4 py-3 text-sm text-brand-100 outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full bg-ink-0 transition-colors placeholder-ink-40'
-
 export default function SoportePage() {
   const [isPending, startTransition] = useTransition()
   const [submitted, setSubmitted] = useState<number | null>(null)
   const [error, setError] = useState('')
+  // Ni nombre ni correo: quien reporta ya está autenticado, así que la
+  // identidad la pone el servidor desde la sesión.
   const [form, setForm] = useState({
-    nombre: '',
-    email: '',
     sede: '',
     tipo: '' as TicketType | '',
     titulo: '',
@@ -35,8 +35,6 @@ export default function SoportePage() {
   }
 
   function validate() {
-    if (!form.nombre.trim()) return 'Ingresa tu nombre completo'
-    if (!form.email.trim() || !form.email.includes('@')) return 'Ingresa un correo válido'
     if (!form.sede) return 'Selecciona tu sede'
     if (!form.tipo) return 'Selecciona el tipo de solicitud'
     if (!form.titulo.trim()) return 'Escribe un título para tu solicitud'
@@ -53,7 +51,6 @@ export default function SoportePage() {
         description: form.descripcion.trim(),
         type: form.tipo as TicketType,
         priority: form.tipo === 'incidente' ? 'alta' : 'media',
-        created_by: `${form.nombre.trim()} (${form.email.trim()})`,
         sede: form.sede,
       })
       if (res.error) { setError(res.error); return }
@@ -72,9 +69,15 @@ export default function SoportePage() {
             <p className="text-xs text-brand font-semibold uppercase tracking-widest mb-1">Número de ticket</p>
             <p className="text-4xl font-black text-brand-hover">#{submitted}</p>
           </div>
-          <p className="text-xs text-ink-60 mb-6">Guarda este número para dar seguimiento a tu solicitud con el departamento de IT.</p>
+          <Link
+            href="/portales/soporte/mis-tickets"
+            className="inline-flex items-center gap-1.5 mb-6 text-sm font-semibold text-brand hover:text-brand-hover"
+          >
+            Ver el estado de mis solicitudes
+            <ArrowRight className="w-4 h-4 flex-shrink-0" strokeWidth={2} aria-hidden />
+          </Link>
           <button
-            onClick={() => { setSubmitted(null); setForm({ nombre: '', email: '', sede: '', tipo: '', titulo: '', descripcion: '' }) }}
+            onClick={() => { setSubmitted(null); setForm({ sede: '', tipo: '', titulo: '', descripcion: '' }) }}
             className="bg-brand-hover hover:bg-brand text-ink-0 font-semibold px-6 py-3 rounded-sm transition-colors w-full"
           >
             Enviar otra solicitud
@@ -94,37 +97,29 @@ export default function SoportePage() {
           </div>
           <h1 className="text-2xl font-black text-brand-100">Portal de Soporte IT</h1>
           <p className="text-sm text-ink-60 mt-1">Grupo MPL — Envía tu solicitud al departamento de IT</p>
+          <Link
+            href="/portales/soporte/mis-tickets"
+            className="inline-flex items-center gap-1.5 mt-3 text-sm font-semibold text-brand hover:text-brand-hover"
+          >
+            <ListChecks className="w-4 h-4 flex-shrink-0" strokeWidth={2} aria-hidden />
+            Ver el estado de mis solicitudes
+          </Link>
         </div>
 
         <form onSubmit={handleSubmit} className="bg-ink-0 rounded-md shadow-12 overflow-hidden">
           <div className="px-6 py-5 space-y-5">
 
-            {/* Datos personales */}
+            {/* Sede */}
             <div>
-              <p className="text-xs font-bold uppercase tracking-widest text-ink-60 mb-3">Tus datos</p>
-              <div className="space-y-3">
-                <input
-                  className={INP}
-                  placeholder="Nombre completo *"
-                  value={form.nombre}
-                  onChange={e => set('nombre', e.target.value)}
-                />
-                <input
-                  className={INP}
-                  type="email"
-                  placeholder="Correo electrónico *"
-                  value={form.email}
-                  onChange={e => set('email', e.target.value)}
-                />
-                <select
-                  className={`${INP} ${!form.sede ? 'text-ink-40' : ''}`}
-                  value={form.sede}
-                  onChange={e => set('sede', e.target.value)}
-                >
-                  <option value="">Selecciona tu sede *</option>
-                  {SEDES.map(s => <option key={s} value={s}>{s}</option>)}
-                </select>
-              </div>
+              <p className="text-xs font-bold uppercase tracking-widest text-ink-60 mb-3">Tu sede</p>
+              <select
+                className={`${INP} ${!form.sede ? 'text-ink-40' : ''}`}
+                value={form.sede}
+                onChange={e => set('sede', e.target.value)}
+              >
+                <option value="">Selecciona tu sede *</option>
+                {SEDES.map(s => <option key={s} value={s}>{s}</option>)}
+              </select>
             </div>
 
             {/* Tipo de solicitud */}

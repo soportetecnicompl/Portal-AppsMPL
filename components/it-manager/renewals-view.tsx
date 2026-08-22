@@ -3,6 +3,10 @@ import { useState } from 'react'
 import { Calendar, CreditCard, User, AlertTriangle, Search } from 'lucide-react'
 import type { License } from '@/lib/it-manager/types'
 import { licAnnualCost } from '@/lib/it-manager/types'
+import { estadoRenovacion } from '@/lib/it-manager/fechas'
+import { moneda } from '@/lib/formato'
+import { generarCsv } from '@/lib/csv'
+import { BotonExportar } from '@/components/it-manager/ui'
 
 interface LicenseWithDays extends License {
   daysUntil: number
@@ -51,7 +55,7 @@ function LicenseCard({ lic }: { lic: LicenseWithDays }) {
             <p className="text-xs text-ink-60 mt-0.5">{lic.provider} · {lic.plan}</p>
           </div>
           <div className="text-right flex-shrink-0">
-            <p className="text-sm font-bold text-brand font-mono">${annualCost.toFixed(0)}</p>
+            <p className="text-sm font-bold text-brand font-mono">{moneda(annualCost)}</p>
             <p className="text-[10px] text-ink-60">anual · {lic.total_units} seat{lic.total_units > 1 ? 's' : ''}</p>
           </div>
         </div>
@@ -148,7 +152,7 @@ export function RenewalsView({ allLicenses }: Props) {
         <div className="mb-4 bg-warning-10 border border-warning-100/20 rounded-md px-4 py-3">
           <p className="text-sm font-semibold text-warning-150">
             Gasto en renovaciones próximas (90 días):{' '}
-            <span className="text-brand font-bold font-mono">${totalDue90.toFixed(2)}</span>
+            <span className="text-brand font-bold font-mono">{moneda(totalDue90, { decimales: 2 })}</span>
           </p>
         </div>
       )}
@@ -164,6 +168,21 @@ export function RenewalsView({ allLicenses }: Props) {
             onChange={e => setQ(e.target.value)}
           />
         </div>
+        <BotonExportar
+          nombreArchivo="renovaciones"
+          deshabilitado={allLicenses.length === 0}
+          onGenerar={() => generarCsv(allLicenses, [
+            { encabezado: 'Licencia',          valor: l => l.name },
+            { encabezado: 'Empresa',           valor: l => l.company },
+            { encabezado: 'Proveedor',         valor: l => l.provider },
+            { encabezado: 'Renovación',        valor: l => l.renewal_date },
+            { encabezado: 'Días',              valor: l => l.daysUntil },
+            { encabezado: 'Estado',            valor: l => estadoRenovacion(l.daysUntil) },
+            { encabezado: 'Unidades',          valor: l => l.total_units },
+            { encabezado: 'Costo anual total', valor: l => licAnnualCost(l) * l.total_units },
+            { encabezado: 'Forma de pago',     valor: l => l.payment_method },
+          ])}
+        />
         <div className="flex gap-1.5 flex-wrap ml-auto">
           {FILTERS.map(f => (
             <button

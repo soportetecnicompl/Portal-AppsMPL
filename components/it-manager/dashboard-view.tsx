@@ -1,6 +1,8 @@
 'use client'
 import type { DashboardStats, License, ActivityLog } from '@/lib/it-manager/types'
 import { licAnnualCost } from '@/lib/it-manager/types'
+import { fechaCorta, moneda } from '@/lib/formato'
+import { estadoRenovacion } from '@/lib/it-manager/fechas'
 import {
   Users,
   Laptop,
@@ -59,7 +61,7 @@ function StatGrid({ stats }: { stats: DashboardStats }) {
     },
     {
       label: 'Gasto Anual Licencias',
-      value: `$${Math.round(stats.annualLicenseCost).toLocaleString('en-US')}`,
+      value: moneda(stats.annualLicenseCost),
       sub: 'Total suscripciones',
       color: 'text-brand',
       bg: 'bg-brand-10',
@@ -128,10 +130,20 @@ function RenewalCard({ license: l }: { license: License & { daysUntil: number } 
       </div>
       <div className="flex-1 min-w-0">
         <p className="text-sm font-semibold text-brand-100 truncate">{l.name} <span className="font-normal text-ink-60">{l.plan}</span></p>
-        <p className="text-[11px] text-ink-60 truncate">{l.company} · {l.provider} · Vence: {l.renewal_date}</p>
+        <p className="text-[11px] text-ink-60 truncate">
+          {l.company} · {l.provider} · Vence: {l.renewal_date}
+          {' · '}
+          <span className={
+            estadoRenovacion(days) === 'urgente' ? 'text-error-150 font-semibold' :
+            estadoRenovacion(days) === 'proxima' ? 'text-warning-150 font-medium' :
+            'text-ink-60'
+          }>
+            {days === 0 ? 'último día' : `en ${days} día${days === 1 ? '' : 's'}`}
+          </span>
+        </p>
       </div>
       <div className="text-right shrink-0">
-        <p className="text-sm font-bold text-brand">${annual.toLocaleString('en-US', { maximumFractionDigits: 0 })}</p>
+        <p className="text-sm font-bold text-brand">{moneda(annual)}</p>
         <p className="text-[10px] text-ink-60">/año</p>
       </div>
     </div>
@@ -168,9 +180,7 @@ function RecentActivity({ activity }: { activity: ActivityLog[] }) {
             {activity.slice(0, 8).map((a) => {
               const meta = ACTIVITY_META[a.type] ?? { icon: ClipboardList, bg: 'bg-ink-10', color: 'text-ink-60' }
               const Icon = meta.icon
-              const date = new Date(a.created_at).toLocaleDateString('es-HN', {
-                day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
-              })
+              const date = fechaCorta(a.created_at)
               return (
                 <div key={a.id} className="flex items-start gap-3 py-2 border-b border-brand-10 last:border-0">
                   <div className={`w-8 h-8 rounded-sm ${meta.bg} ${meta.color} flex items-center justify-center shrink-0`}>

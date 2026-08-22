@@ -1,13 +1,16 @@
 'use server'
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
-import { countUsersWithRole } from './queries'
+import { getPortalUsers, countUsersWithRole } from './queries'
+import { quitariaElUltimoSuperAdmin, MENSAJE_ULTIMO_SUPER_ADMIN } from './super-admin'
+import { requireSuperAdmin } from './guard'
 
 const revalidate = () => revalidatePath('/portales', 'layout')
 
 // ── Usuarios ────────────────────────────────────────────────────
 
 export async function createPortalUser(email: string, full_name: string) {
+  await requireSuperAdmin()
   if (!email.trim().endsWith('@mpl.hn')) return { error: 'El correo debe ser @mpl.hn' }
   const sb = getSupabase()
   const { error } = await sb.from('portal_users').insert({
@@ -24,6 +27,17 @@ export async function updatePortalUser(id: string, data: Partial<{
   is_super_admin: boolean
   active: boolean
 }>) {
+  await requireSuperAdmin()
+
+  // El invariante lo garantiza un trigger en la BD; esto es para que la UI
+  // reciba un mensaje claro en vez de un error de Postgres.
+  if (data.is_super_admin === false || data.active === false) {
+    const usuarios = await getPortalUsers()
+    if (quitariaElUltimoSuperAdmin(usuarios, id, data)) {
+      return { error: MENSAJE_ULTIMO_SUPER_ADMIN }
+    }
+  }
+
   const sb = getSupabase()
   const { error } = await sb
     .from('portal_users')
@@ -35,6 +49,13 @@ export async function updatePortalUser(id: string, data: Partial<{
 }
 
 export async function deletePortalUser(id: string) {
+  await requireSuperAdmin()
+
+  const usuarios = await getPortalUsers()
+  if (quitariaElUltimoSuperAdmin(usuarios, id, { eliminar: true })) {
+    return { error: MENSAJE_ULTIMO_SUPER_ADMIN }
+  }
+
   const sb = getSupabase()
   const { error } = await sb.from('portal_users').delete().eq('id', id)
   if (error) return { error: error.message }
@@ -43,6 +64,7 @@ export async function deletePortalUser(id: string) {
 }
 
 export async function grantPortalAccess(user_id: string, portal_id: string, role: string) {
+  await requireSuperAdmin()
   const sb = getSupabase()
   const { error } = await sb
     .from('user_portal_access')
@@ -53,6 +75,7 @@ export async function grantPortalAccess(user_id: string, portal_id: string, role
 }
 
 export async function revokePortalAccess(user_id: string, portal_id: string) {
+  await requireSuperAdmin()
   const sb = getSupabase()
   const { error } = await sb
     .from('user_portal_access')
@@ -80,6 +103,7 @@ export async function createPortalRole(data: {
   can_payroll: boolean
   can_see_compensation: boolean
 }) {
+  await requireSuperAdmin()
   if (!data.key.match(/^[a-z0-9_-]+$/)) return { error: 'El identificador solo puede contener letras minúsculas, números, guiones y guión bajo' }
   if (!data.label.trim()) return { error: 'El nombre del rol es requerido' }
   const sb = getSupabase()
@@ -105,6 +129,7 @@ export async function updatePortalRole(id: string, data: Partial<{
   can_payroll: boolean
   can_see_compensation: boolean
 }>) {
+  await requireSuperAdmin()
   const sb = getSupabase()
   const patch: Record<string, unknown> = { ...data, updated_at: new Date().toISOString() }
   if (data.label !== undefined) patch.label = data.label.trim()
@@ -116,6 +141,7 @@ export async function updatePortalRole(id: string, data: Partial<{
 }
 
 export async function deletePortalRole(id: string, portalId: string, roleKey: string) {
+  await requireSuperAdmin()
   const inUse = await countUsersWithRole(portalId, roleKey)
   if (inUse > 0) return { error: `${inUse} usuario${inUse !== 1 ? 's tienen' : ' tiene'} este rol asignado. Cambia su rol antes de eliminar.` }
   const sb = getSupabase()

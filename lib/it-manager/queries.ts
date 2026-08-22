@@ -1,6 +1,7 @@
 import { getSupabase } from '@/lib/supabase/server'
+import { diasHastaRenovacion } from './fechas'
 import { licAnnualCost } from './types'
-import type { DashboardStats, License } from './types'
+import type { Asset, DashboardStats, License } from './types'
 
 export async function getEmployees() {
   const { data } = await getSupabase()
@@ -15,20 +16,49 @@ export async function getAssets() {
     .from('assets')
     .select('*, employee:employees(id,first_name,last_name,email)')
     .order('brand')
-  return data ?? []
+
+  const equipos = (data ?? []) as Asset[]
+
+  // `parent` y `children` se derivan acá y no con un embed de PostgREST: en una
+  // FK autorreferenciada las dos direcciones comparten el nombre del constraint
+  // (`assets_parent_id_fkey`) y PostgREST no distingue de forma fiable el padre
+  // de los hijos. Como esta consulta ya trae TODOS los equipos, armarlo en
+  // memoria no cuesta una consulta más y es inequívoco.
+  const porId = new Map(equipos.map(e => [e.id, e]))
+  const hijosPorPadre = new Map<string, Asset[]>()
+  for (const e of equipos) {
+    if (!e.parent_id) continue
+    const lista = hijosPorPadre.get(e.parent_id)
+    if (lista) lista.push(e)
+    else hijosPorPadre.set(e.parent_id, [e])
+  }
+
+  return equipos.map(e => {
+    const padre = e.parent_id ? porId.get(e.parent_id) : undefined
+    return {
+      ...e,
+      parent: padre
+        ? { id: padre.id, brand: padre.brand, model: padre.model, serie: padre.serie }
+        : null,
+      children: (hijosPorPadre.get(e.id) ?? []).map(h => ({
+        id: h.id, brand: h.brand, model: h.model, serie: h.serie,
+        type: h.type, status: h.status, assigned_to_id: h.assigned_to_id,
+      })),
+    }
+  })
 }
 
 export async function getLicenses() {
   const sb = getSupabase()
-  const { data: licenses } = await sb.from('licenses').select('*').order('name')
-  const { data: counts } = await sb
-    .from('license_assignments')
-    .select('license_id')
+  // El conteo lo hace Postgres (vista license_assignment_counts): antes se
+  // traía license_assignments completa solo para contar en JS.
+  const [{ data: licenses }, { data: counts }] = await Promise.all([
+    sb.from('licenses').select('*').order('name'),
+    sb.from('license_assignment_counts').select('license_id, assigned_count'),
+  ])
 
-  const countMap: Record<string, number> = {}
-  counts?.forEach(r => { countMap[r.license_id] = (countMap[r.license_id] ?? 0) + 1 })
-
-  return (licenses ?? []).map(l => ({ ...l, assigned_count: countMap[l.id] ?? 0 }))
+  const countMap = new Map<string, number>((counts ?? []).map(c => [c.license_id, c.assigned_count]))
+  return (licenses ?? []).map(l => ({ ...l, assigned_count: countMap.get(l.id) ?? 0 }))
 }
 
 export async function getEmpLicenseAssignments(employeeId: string) {
@@ -89,45 +119,42 @@ export async function getLicenseActivity(licenseId: string, limit = 100) {
 export async function getDashboardStats(): Promise<DashboardStats> {
   const sb = getSupabase()
 
-  const [empRes, astRes, licRes, assignRes, actRes] = await Promise.all([
+  const [empRes, astRes, licRes, countRes, actRes] = await Promise.all([
     sb.from('employees').select('status'),
     sb.from('assets').select('status'),
     sb.from('licenses').select('*'),
-    sb.from('license_assignments').select('license_id'),
-    sb.from('activity_log').select('*, employee:employees(id,first_name,last_name)').order('created_at', { ascending: false }).limit(10),
+    sb.from('license_assignment_counts').select('license_id, assigned_count'),
+    sb.from('activity_log')
+      .select('*, employee:employees(id,first_name,last_name)')
+      .order('created_at', { ascending: false })
+      .limit(10),
   ])
 
   const employees = empRes.data ?? []
-  const assets = astRes.data ?? []
-  const licenses = (licRes.data ?? []) as License[]
-  const assignments = assignRes.data ?? []
-  const activity = actRes.data ?? []
+  const assets    = astRes.data ?? []
+  const licenses  = (licRes.data ?? []) as License[]
+  const activity  = actRes.data ?? []
 
-  const countMap: Record<string, number> = {}
-  assignments.forEach(r => { countMap[r.license_id] = (countMap[r.license_id] ?? 0) + 1 })
+  const countMap = new Map<string, number>((countRes.data ?? []).map(c => [c.license_id, c.assigned_count]))
 
-  const now = new Date()
+  // La renovación es el último día del mes indicado (ver lib/it-manager/fechas).
+  // Con el cálculo anterior, una licencia que renovaba este mes desaparecía de
+  // aquí el día 2 y la página de Renovaciones la daba por vencida.
   const upcomingRenewals = licenses
-    .filter(l => l.renewal_date)
-    .map(l => {
-      const d = new Date(l.renewal_date + '-01')
-      const daysUntil = Math.ceil((d.getTime() - now.getTime()) / 86400000)
-      return { ...l, assigned_count: countMap[l.id] ?? 0, daysUntil }
-    })
+    .map(l => ({ ...l, assigned_count: countMap.get(l.id) ?? 0, daysUntil: diasHastaRenovacion(l.renewal_date) }))
+    .filter((l): l is typeof l & { daysUntil: number } => l.daysUntil !== null)
     .filter(l => l.daysUntil >= 0 && l.daysUntil <= 90)
     .sort((a, b) => a.daysUntil - b.daysUntil)
 
-  const annualLicenseCost = licenses.reduce(
-    (s, l) => s + licAnnualCost(l) * l.total_units, 0
-  )
+  const annualLicenseCost = licenses.reduce((s, l) => s + licAnnualCost(l) * l.total_units, 0)
 
   return {
-    activeEmployees: employees.filter(e => e.status === 'active').length,
+    activeEmployees:   employees.filter(e => e.status === 'active').length,
     inactiveEmployees: employees.filter(e => e.status === 'inactive').length,
-    availableAssets: assets.filter(a => a.status === 'available').length,
-    assignedAssets: assets.filter(a => a.status === 'assigned').length,
-    totalLicenses: licenses.length,
-    monthlyLicenses: licenses.filter(l => l.billing_cycle === 'monthly').length,
+    availableAssets:   assets.filter(a => a.status === 'available').length,
+    assignedAssets:    assets.filter(a => a.status === 'assigned').length,
+    totalLicenses:     licenses.length,
+    monthlyLicenses:   licenses.filter(l => l.billing_cycle === 'monthly').length,
     annualLicenseCost,
     upcomingRenewals,
     recentActivity: activity,

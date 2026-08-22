@@ -18,16 +18,16 @@ import type { EstadoReclamo, ReclamoBusqueda, ReclamoAdjunto } from './types'
 const revalidate = () => revalidatePath('/portales/seguros/reclamos', 'layout')
 
 export async function buscarPolizasAction(
-  identidad: string,
+  termino: string,
 ): Promise<{ ok: true; polizas: Poliza[] } | { ok: false; error: string }> {
   const { email, perms } = await requireReclamosPerms()
   if (!perms.canCreate) return { ok: false, error: 'No tienes permiso para crear reclamos' }
 
-  const res = await buscarPolizas(identidad)
+  const res = await buscarPolizas(termino)
   if (res.ok && res.polizas.length > 0) {
     await registrarBusqueda(
       email,
-      identidad,
+      termino,
       res.polizas[0].nombre_titular ?? res.polizas[0].cliente_principal ?? '',
       res.polizas.length,
     )
@@ -41,9 +41,14 @@ export async function busquedasRecientesAction(): Promise<ReclamoBusqueda[]> {
   return getBusquedasRecientes(email)
 }
 
+/** Resultado del envío a Salesforce que el wizard muestra en su paso final. */
+export type SincronizacionResultado =
+  | { ok: true; caseNumber: string; caseId: string | null }
+  | { ok: false; error: string }
+
 export async function crearReclamoGM(
   input: unknown,
-): Promise<{ success: true; id: string } | { error: string }> {
+): Promise<{ success: true; id: string; numero: string; sync: SincronizacionResultado } | { error: string }> {
   const { email, perms } = await requireReclamosPerms()
   if (!perms.canCreate) return { error: 'No tienes permiso para crear reclamos' }
 
@@ -135,7 +140,7 @@ export async function crearReclamoGM(
   const envio = await enviarReclamoASalesforce(reclamo.id)
   if (envio.ok) {
     await sb.from('reclamos')
-      .update({ sf_reclamo_id: envio.sfId, sf_sync_estado: 'sincronizado', sf_sync_error: null })
+      .update({ sf_reclamo_id: envio.sfId, sf_case_id: envio.sfCaseId, sf_sync_estado: 'sincronizado', sf_sync_error: null })
       .eq('id', reclamo.id)
     await sb.from('reclamo_adjuntos')
       .update({ sf_sync_estado: 'sincronizado' })
@@ -155,7 +160,14 @@ export async function crearReclamoGM(
   }
 
   revalidate()
-  return { success: true, id: reclamo.id }
+  return {
+    success: true,
+    id: reclamo.id,
+    numero: reclamo.numero,
+    sync: envio.ok
+      ? { ok: true, caseNumber: envio.sfId, caseId: envio.sfCaseId }
+      : { ok: false, error: envio.error },
+  }
 }
 
 export async function cambiarEstado(
@@ -355,7 +367,7 @@ export async function reintentarSincronizacionAction(
   }
 
   await sb.from('reclamos')
-    .update({ sf_reclamo_id: envio.sfId, sf_sync_estado: 'sincronizado', sf_sync_error: null })
+    .update({ sf_reclamo_id: envio.sfId, sf_case_id: envio.sfCaseId, sf_sync_estado: 'sincronizado', sf_sync_error: null })
     .eq('id', reclamoId)
   await sb.from('reclamo_adjuntos').update({ sf_sync_estado: 'sincronizado' }).eq('reclamo_id', reclamoId)
   await sb.from('reclamo_notas').insert({

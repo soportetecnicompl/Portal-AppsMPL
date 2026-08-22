@@ -4,15 +4,32 @@ import { Search } from 'lucide-react'
 import type { ActivityLog, ActivityType } from '@/lib/it-manager/types'
 import { ActivityFeed } from './activity-feed'
 
-type FilterGroup = 'all' | 'usuarios' | 'equipos' | 'licencias'
+type FilterGroup = 'all' | 'usuarios' | 'equipos' | 'licencias' | 'tickets'
 
+// Record completo a propósito: si se añade un ActivityType, TypeScript obliga a
+// decidir en qué grupo del filtro cae.
 const GRUPO: Record<ActivityType, FilterGroup> = {
-  onboarding:     'usuarios',
-  offboarding:    'usuarios',
-  asset_assign:   'equipos',
-  asset_return:   'equipos',
-  license_assign: 'licencias',
-  license_revoke: 'licencias',
+  onboarding:      'usuarios',
+  offboarding:     'usuarios',
+  employee_create: 'usuarios',
+  employee_update: 'usuarios',
+  employee_delete: 'usuarios',
+  asset_assign:    'equipos',
+  asset_return:    'equipos',
+  asset_create:    'equipos',
+  asset_update:    'equipos',
+  asset_delete:    'equipos',
+  asset_link:      'equipos',
+  asset_unlink:    'equipos',
+  license_assign:  'licencias',
+  license_revoke:  'licencias',
+  license_create:  'licencias',
+  license_update:  'licencias',
+  license_delete:  'licencias',
+  ticket_create:   'tickets',
+  ticket_update:   'tickets',
+  ticket_delete:   'tickets',
+  ticket_comment:  'tickets',
 }
 
 const FILTER_LABELS: Record<FilterGroup, string> = {
@@ -20,6 +37,7 @@ const FILTER_LABELS: Record<FilterGroup, string> = {
   usuarios:  'Usuarios',
   equipos:   'Equipos',
   licencias: 'Licencias',
+  tickets:   'Tickets',
 }
 
 interface Props { logs: ActivityLog[] }
@@ -28,10 +46,15 @@ export function ActivityView({ logs }: Props) {
   const [filter, setFilter] = useState<FilterGroup>('all')
   const [q, setQ] = useState('')
 
+  const qNorm = q.trim().toLowerCase()
+
   const filtered = logs.filter(log => {
     const matchGroup = filter === 'all' || GRUPO[log.type as ActivityType] === filter
-    const matchQ = !q || log.description.toLowerCase().includes(q.toLowerCase()) ||
-      (log.employee ? `${log.employee.first_name} ${log.employee.last_name}`.toLowerCase().includes(q.toLowerCase()) : false)
+    const matchQ = !qNorm || [
+      log.description,
+      log.actor_email,
+      log.employee ? `${log.employee.first_name} ${log.employee.last_name}` : '',
+    ].some(v => v.toLowerCase().includes(qNorm))
     return matchGroup && matchQ
   })
 
@@ -40,6 +63,7 @@ export function ActivityView({ logs }: Props) {
     usuarios:  logs.filter(l => GRUPO[l.type as ActivityType] === 'usuarios').length,
     equipos:   logs.filter(l => GRUPO[l.type as ActivityType] === 'equipos').length,
     licencias: logs.filter(l => GRUPO[l.type as ActivityType] === 'licencias').length,
+    tickets:   logs.filter(l => GRUPO[l.type as ActivityType] === 'tickets').length,
   }
 
   return (
@@ -66,7 +90,7 @@ export function ActivityView({ logs }: Props) {
           <Search className="w-4 h-4 text-ink-40 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" strokeWidth={2} aria-hidden />
           <input
             className="border border-brand-10 rounded-sm pl-9 pr-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 bg-ink-0 w-full"
-            placeholder="Buscar en historial..."
+            placeholder="Buscar en historial (descripción, persona, quién)..."
             value={q}
             onChange={e => setQ(e.target.value)}
           />

@@ -2,8 +2,11 @@
 import { useState, useMemo } from 'react'
 import type { License, Employee } from '@/lib/it-manager/types'
 import { licAnnualCost } from '@/lib/it-manager/types'
+import { moneda } from '@/lib/formato'
+import { generarCsv } from '@/lib/csv'
+import { BotonExportar } from './ui'
 
-interface Assignment {
+export interface Assignment {
   license_id: string
   employee_id: string
   assigned_date: string
@@ -16,10 +19,6 @@ interface Props {
 }
 
 type GroupBy = 'company' | 'sede' | 'dept' | 'license'
-
-function fmt(n: number) {
-  return n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
-}
 
 function StatCard({ label, value, sub, color = 'blue' }: { label: string; value: string; sub?: string; color?: string }) {
   const colors: Record<string, string> = {
@@ -146,10 +145,10 @@ export function CostsView({ licenses, assignments }: Props) {
     <div className="space-y-6">
       {/* Summary cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <StatCard label="Gasto Anual Total" value={`$${fmt(totalAnnual)}`} sub="todas las licencias" color="blue" />
-        <StatCard label="Gasto Asignado" value={`$${fmt(totalAssigned)}`} sub={`${assignments.length} seats activos`} color="green" />
-        <StatCard label="Sin Asignar" value={`$${fmt(unassigned)}`} sub="capacidad sin usar" color="amber" />
-        <StatCard label="Mensual Estimado" value={`$${fmt(totalAnnual / 12)}`} sub="promedio mensual" color="purple" />
+        <StatCard label="Gasto Anual Total" value={`${moneda(totalAnnual, { decimales: 2 })}`} sub="todas las licencias" color="blue" />
+        <StatCard label="Gasto Asignado" value={`${moneda(totalAssigned, { decimales: 2 })}`} sub={`${assignments.length} seats activos`} color="green" />
+        <StatCard label="Sin Asignar" value={`${moneda(unassigned, { decimales: 2 })}`} sub="capacidad sin usar" color="amber" />
+        <StatCard label="Mensual Estimado" value={`${moneda(totalAnnual / 12, { decimales: 2 })}`} sub="promedio mensual" color="purple" />
       </div>
 
       {/* License breakdown table */}
@@ -178,7 +177,7 @@ export function CostsView({ licenses, assignments }: Props) {
                     {l.billing_cycle === 'monthly' ? 'Mensual' : 'Anual'}
                   </span>
                 </td>
-                <td className="px-4 py-2.5 font-mono text-xs font-semibold text-brand">${l.cost_per_unit}</td>
+                <td className="px-4 py-2.5 font-mono text-xs font-semibold text-brand">{moneda(l.cost_per_unit, { decimales: 2 })}</td>
                 <td className="px-4 py-2.5">
                   <div className="flex items-center gap-2">
                     <div className="w-16 h-1.5 bg-ink-10 rounded-full overflow-hidden">
@@ -197,16 +196,16 @@ export function CostsView({ licenses, assignments }: Props) {
                     <span className="text-xs text-success-150">—</span>
                   )}
                 </td>
-                <td className="px-4 py-2.5 font-mono text-xs font-semibold text-brand">${fmt(l.totalCost)}</td>
-                <td className="px-4 py-2.5 font-mono text-xs font-semibold text-success-150">${fmt(l.usedCost)}</td>
+                <td className="px-4 py-2.5 font-mono text-xs font-semibold text-brand">{moneda(l.totalCost, { decimales: 2 })}</td>
+                <td className="px-4 py-2.5 font-mono text-xs font-semibold text-success-150">{moneda(l.usedCost, { decimales: 2 })}</td>
               </tr>
             ))}
           </tbody>
           <tfoot className="border-t-2 border-brand-10 bg-page">
             <tr>
               <td className="px-4 py-2.5 font-bold text-brand-100 text-xs" colSpan={6}>TOTAL ANUAL</td>
-              <td className="px-4 py-2.5 font-bold font-mono text-brand text-xs">${fmt(totalAnnual)}</td>
-              <td className="px-4 py-2.5 font-bold font-mono text-success-150 text-xs">${fmt(totalAssigned)}</td>
+              <td className="px-4 py-2.5 font-bold font-mono text-brand text-xs">{moneda(totalAnnual, { decimales: 2 })}</td>
+              <td className="px-4 py-2.5 font-bold font-mono text-success-150 text-xs">{moneda(totalAssigned, { decimales: 2 })}</td>
             </tr>
           </tfoot>
         </table>
@@ -240,7 +239,7 @@ export function CostsView({ licenses, assignments }: Props) {
                 />
               </div>
               <div className="w-32 text-right text-xs font-semibold text-brand font-mono flex-shrink-0">
-                ${fmt(g.annualCost)}
+                {moneda(g.annualCost, { decimales: 2 })}
               </div>
               <div className="w-20 text-right text-xs text-ink-60 flex-shrink-0">
                 {g.count} seat{g.count !== 1 ? 's' : ''}

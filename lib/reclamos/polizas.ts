@@ -1,5 +1,4 @@
 import 'server-only'
-import { IDENTIDAD_REGEX } from './schemas'
 import { cabecerasWebhook } from './webhook-auth'
 
 export interface PolizaDependiente {
@@ -83,13 +82,19 @@ export interface Poliza {
 
 type Resultado = { ok: true; polizas: Poliza[] } | { ok: false; error: string }
 
-export async function buscarPolizas(identidad: string): Promise<Resultado> {
+/**
+ * Busca pólizas por identidad (de titular o dependiente), número de póliza o
+ * nombre con similares. La detección del tipo de término vive en el flujo
+ * consultar-polizas de n8n; aquí solo se exige un mínimo razonable.
+ */
+export async function buscarPolizas(termino: string): Promise<Resultado> {
   const url = process.env.CONSULTAR_POLIZAS_URL
   if (!url) return { ok: false, error: 'Configuración faltante: CONSULTAR_POLIZAS_URL' }
   const auth = cabecerasWebhook()
   if (!auth.ok) return auth
-  if (!IDENTIDAD_REGEX.test(identidad)) {
-    return { ok: false, error: 'La identidad debe tener el formato 0000-0000-00000' }
+  const t = termino.trim()
+  if (t.length < 3) {
+    return { ok: false, error: 'Escribe al menos 3 caracteres: una identidad, un número de póliza o un nombre' }
   }
 
   const controller = new AbortController()
@@ -98,7 +103,7 @@ export async function buscarPolizas(identidad: string): Promise<Resultado> {
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...auth.headers },
-      body: JSON.stringify({ identidad }),
+      body: JSON.stringify({ termino: t }),
       signal: controller.signal,
       cache: 'no-store',
     })

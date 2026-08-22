@@ -59,7 +59,7 @@ const TIMEOUT_MS = 120_000
  */
 export async function enviarReclamoASalesforce(
   reclamoId: string,
-): Promise<{ ok: true; sfId: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; sfId: string; sfCaseId: string | null } | { ok: false; error: string }> {
   const url = process.env.RECLAMO_GM_WEBHOOK_URL
   if (!url) return { ok: false, error: 'Configuración faltante: RECLAMO_GM_WEBHOOK_URL' }
   const auth = cabecerasWebhook()
@@ -114,7 +114,7 @@ export async function enviarReclamoASalesforce(
     const cuerpo: unknown = await res.json().catch(() => null)
     const sfId = extraerSfId(cuerpo)
     if (!sfId) return { ok: false, error: 'El flujo respondió sin identificador de Salesforce' }
-    return { ok: true, sfId }
+    return { ok: true, sfId, sfCaseId: extraerCaseId(cuerpo) }
   } catch (e) {
     if (e instanceof Error && e.name === 'AbortError') {
       return { ok: false, error: 'El envío a Salesforce tardó demasiado. Puedes reintentarlo.' }
@@ -140,4 +140,16 @@ function extraerSfId(cuerpo: unknown): string | null {
     if (typeof v === 'number' && Number.isFinite(v)) return String(v)
   }
   return null
+}
+
+/**
+ * Id del registro Case (`case_id`), que el flujo devuelve junto al
+ * `case_number` y sirve para armar el link directo a Salesforce. Las
+ * respuestas viejas y la de dedup no lo traen: null.
+ */
+export function extraerCaseId(cuerpo: unknown): string | null {
+  if (!cuerpo || typeof cuerpo !== 'object') return null
+  if (Array.isArray(cuerpo)) return cuerpo.length > 0 ? extraerCaseId(cuerpo[0]) : null
+  const v = (cuerpo as Record<string, unknown>).case_id
+  return typeof v === 'string' && v.trim() ? v.trim() : null
 }
