@@ -40,6 +40,24 @@ export async function getPortalUserByEmail(email: string): Promise<(PortalUser &
   return { ...user, access: access ?? [] }
 }
 
+export async function getPortalUserById(id: string): Promise<PortalUser | null> {
+  const sb = getSupabase()
+  const { data: user } = await sb
+    .from('portal_users')
+    .select('*')
+    .eq('id', id)
+    .single()
+
+  if (!user) return null
+
+  const { data: access } = await sb
+    .from('user_portal_access')
+    .select('*')
+    .eq('user_id', user.id)
+
+  return { ...user, access: access ?? [] }
+}
+
 export async function getAllPortalRoles(): Promise<PortalRoleDB[]> {
   const sb = getSupabase()
   const { data } = await sb

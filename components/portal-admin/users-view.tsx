@@ -5,12 +5,13 @@ import { useRouter } from 'next/navigation'
 import type { PortalUser } from '@/lib/portal-admin/types'
 import {
   createPortalUser, updatePortalUser, deletePortalUser,
-  grantPortalAccess, revokePortalAccess,
+  grantPortalAccess, revokePortalAccess, enviarCorreoBienvenida,
 } from '@/lib/portal-admin/actions'
 import { esUltimoSuperAdminActivo } from '@/lib/portal-admin/super-admin'
 import type { Portal } from '@/lib/portales'
 import { PortalIcon } from '@/components/portal-icon'
-import { X, Check, Pencil, Zap, CircleCheck, CircleX, Search, Plus, User, AlertCircle } from 'lucide-react'
+import { fechaCorta } from '@/lib/formato'
+import { X, Check, Pencil, Zap, CircleCheck, CircleX, Search, Plus, User, AlertCircle, Mail } from 'lucide-react'
 
 type RoleOption = { value: string; label: string; desc: string }
 
@@ -226,6 +227,8 @@ function UserDetailPanel({
             usuario antes de quitárselo o desactivarlo.
           </p>
         )}
+
+        <BotonBienvenida user={user} disabled={isPending} onSent={onUpdated} notificar={show} />
       </div>
 
       {/* Acceso a portales */}
@@ -286,6 +289,56 @@ function UserDetailPanel({
           {toast.ok ? <CircleCheck className="w-4 h-4 flex-shrink-0" strokeWidth={2} aria-hidden /> : <CircleX className="w-4 h-4 flex-shrink-0" strokeWidth={2} aria-hidden />}
           {toast.msg}
         </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Manda el correo con el link al portal y los módulos asignados.
+ *
+ * Va aquí y no en el modal de alta porque al crear el usuario todavía no tiene
+ * ningún módulo: el correo se manda cuando ya se le marcaron sus accesos. La
+ * server action rechaza el envío si la lista sigue vacía.
+ */
+function BotonBienvenida({ user, disabled, onSent, notificar }: {
+  user: PortalUser
+  disabled: boolean
+  onSent: () => void
+  notificar: (msg: string, ok?: boolean) => void
+}) {
+  const [isPending, startTransition] = useTransition()
+  const yaSeEnvio = !!user.welcome_sent_at
+
+  function handleClick() {
+    // Solo el reenvío pregunta: el primer envío es lo que el botón anuncia, pero
+    // un segundo correo al mismo usuario casi siempre es un clic de más.
+    if (yaSeEnvio && !window.confirm(`¿Reenviar el correo de bienvenida a ${user.email}?`)) return
+
+    startTransition(async () => {
+      const res = await enviarCorreoBienvenida(user.id)
+      if (res.error) { notificar(res.error, false); return }
+      notificar(`Correo de bienvenida enviado a ${user.email}`)
+      onSent()
+    })
+  }
+
+  return (
+    <div className="mt-3">
+      <button
+        onClick={handleClick}
+        disabled={disabled || isPending}
+        className={`flex items-center gap-2 text-sm font-semibold px-4 py-2 rounded-sm border transition-colors disabled:opacity-50 ${
+          yaSeEnvio
+            ? 'bg-ink-0 border-brand-10 text-ink-60 hover:border-brand-30'
+            : 'bg-brand-hover hover:bg-brand border-transparent text-ink-0'
+        }`}
+      >
+        <Mail className="w-4 h-4 flex-shrink-0" strokeWidth={2} aria-hidden />
+        {isPending ? 'Enviando...' : yaSeEnvio ? 'Reenviar bienvenida' : 'Enviar correo de bienvenida'}
+      </button>
+      {yaSeEnvio && (
+        <p className="text-[10px] text-ink-40 mt-1.5">Enviado el {fechaCorta(user.welcome_sent_at)}</p>
       )}
     </div>
   )

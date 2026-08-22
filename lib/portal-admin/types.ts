@@ -4,6 +4,11 @@ export interface PortalUser {
   full_name: string
   is_super_admin: boolean
   active: boolean
+  /**
+   * Cuándo se le mandó el correo de bienvenida, o null si nunca. Solo sirve para
+   * distinguir un envío de un reenvío en la UI: no es un permiso ni bloquea nada.
+   */
+  welcome_sent_at: string | null
   created_at: string
   updated_at: string
   access?: UserPortalAccess[]
