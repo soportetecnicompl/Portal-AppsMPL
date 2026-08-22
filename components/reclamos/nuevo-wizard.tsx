@@ -2,11 +2,12 @@
 
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { XCircle, History, CheckCircle2, AlertTriangle, ExternalLink } from 'lucide-react'
+import { XCircle, History, CheckCircle2, AlertTriangle, ExternalLink, CalendarDays } from 'lucide-react'
 import { buscarPolizasAction, busquedasRecientesAction, crearReclamoGM, type SincronizacionResultado } from '@/lib/reclamos/actions'
 import { validarFechaGasto, hoyISO } from '@/lib/reclamos/fecha-gasto'
 import { identidadAsegurado } from '@/lib/reclamos/identidad'
 import { formatTerminoBusqueda } from '@/lib/reclamos/termino-busqueda'
+import { cubreFecha, ordenarPolizasPorVigencia, esColectiva, formatoFechaCorta } from '@/lib/reclamos/vigencia-poliza'
 import { armarDatosReclamo, linkCaseSalesforce } from '@/lib/reclamos/copiar-datos'
 import { BotonCopiar } from '@/components/reclamos/boton-copiar'
 import type { Poliza, PolizaDependiente } from '@/lib/reclamos/polizas'
@@ -184,14 +185,37 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
             </div>
           )}
 
-          {polizas && polizas.map((p, i) => (
-            <div key={p.detalle_id || i} className="border border-brand-10 rounded-md p-4 bg-ink-0">
-              <div className="flex items-center justify-between gap-2 mb-2">
+          {polizas && ordenarPolizasPorVigencia(polizas, hoyISO()).map((p, i) => {
+            const cubreHoy = cubreFecha(p, hoyISO())
+            const desde = formatoFechaCorta(p.vigencia_desde)
+            const hasta = formatoFechaCorta(p.vencimiento)
+            return (
+            <div key={p.detalle_id || i} className={`border rounded-md p-4 bg-ink-0 ${cubreHoy ? 'border-success-150/40' : 'border-brand-10'}`}>
+              <div className="flex items-start justify-between gap-2 mb-1.5">
                 <div>
                   <p className="font-semibold text-brand-100 text-sm">{p.poliza_maestra && p.poliza_maestra !== 'N/A' ? p.poliza_maestra : p.numero_poliza}</p>
-                  <p className="text-xs text-ink-60">{p.aseguradora} · {p.ramo} · {p.estado}</p>
+                  <p className="text-xs text-ink-60">{p.aseguradora} · {p.ramo}</p>
                 </div>
                 <span className="text-[11px] text-ink-60">{p.numero_poliza}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 mb-2.5">
+                <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${esColectiva(p.ramo) ? 'bg-brand-10 text-brand-100 border-brand-10' : 'bg-page text-ink-60 border-brand-10'}`}>
+                  {esColectiva(p.ramo) ? 'Colectiva' : 'Individual'}
+                </span>
+                {p.estado && (
+                  <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${p.estado === 'Vigente' ? 'bg-success-10 text-success-200 border-success-150/20' : p.estado === 'Renovada' ? 'bg-warning-10 text-warning-200 border-warning-150/20' : 'bg-page text-ink-60 border-brand-10'}`}>
+                    {p.estado}
+                  </span>
+                )}
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-brand-100">
+                  <CalendarDays className="w-3.5 h-3.5 text-ink-60" strokeWidth={2} aria-hidden />
+                  {desde && hasta ? `${desde} → ${hasta}` : 'Sin fechas de vigencia'}
+                </span>
+                {cubreHoy && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-success-200 bg-success-10 border border-success-150/20 px-2 py-0.5 rounded-full">
+                    <CheckCircle2 className="w-3 h-3" strokeWidth={2.5} aria-hidden /> Cubre la fecha actual
+                  </span>
+                )}
               </div>
               <div className="flex flex-wrap gap-2">
                 <button onClick={() => elegirTitular(p)} className="text-xs font-medium px-3 py-1.5 rounded-sm bg-brand-10 text-brand-100 border border-brand-10 hover:bg-brand-10/70 transition-colors">
@@ -227,7 +251,8 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
                 </div>
               )}
             </div>
-          ))}
+            )
+          })}
         </div>
       )}
 
