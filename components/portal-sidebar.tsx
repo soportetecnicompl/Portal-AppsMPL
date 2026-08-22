@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { ArrowLeft, PanelLeftClose, PanelLeftOpen, type LucideIcon } from 'lucide-react'
@@ -12,22 +12,21 @@ import { ArrowLeft, PanelLeftClose, PanelLeftOpen, type LucideIcon } from 'lucid
  * buscar el menú en otro lado cada vez. Y RRHH no tenía NINGUNA forma de volver al catálogo de
  * portales: el enlace de vuelta vive acá, así que agregar un portal nuevo no puede olvidarlo.
  *
- * ── El estado contraído se recuerda, y con cuidado ──
- * Vive en `localStorage`, con UNA clave para todos los portales: quien contrae el menú lo contrae
- * porque quiere pantalla, no porque quiera pantalla sólo en RRHH.
+ * ── El estado contraído se recuerda en una COOKIE, y por eso no parpadea ──
+ * Antes vivía en `localStorage`, y eso costaba un parpadeo en cada primera carga: el servidor no
+ * tiene `localStorage`, así que renderizaba expandido y el cliente lo corregía después de montar.
+ * Leerlo antes del primer render no era una opción — el HTML del servidor y el del cliente no
+ * coincidirían y React descarta el árbol por error de hidratación.
  *
- * El primer render es SIEMPRE expandido, aunque en `localStorage` diga contraído. Es a propósito:
- * este componente se renderiza en el servidor, que no tiene `localStorage`, y leerlo en el
- * inicializador del `useState` haría que el HTML del servidor y el del cliente no coincidan —
- * React lo reporta como error de hidratación y descarta el árbol. Así que se lee en un `useEffect`,
- * después de montar.
+ * Una cookie sí viaja en la petición, así que el SERVIDOR ya sabe si el menú va contraído y lo
+ * renderiza así de entrada. El estado inicial entra por prop (`colapsadoInicial`), y el primer
+ * render del cliente coincide con el del servidor por construcción.
  *
- * El costo es que en la primera carga el menú aparece expandido y se contrae en el siguiente frame.
- * Para que eso no se vea como una animación, la transición de ancho se habilita SÓLO después de
- * montar: al cargar el menú ya está en su sitio, y a partir de ahí el botón sí anima.
+ * UNA cookie para todos los portales: quien contrae el menú lo contrae porque quiere pantalla, no
+ * porque quiera pantalla sólo en RRHH.
  *
- * Y todo acceso a `localStorage` va en try/catch: en una ventana privada o con las cookies de sitio
- * bloqueadas, leerlo LANZA. Sin el catch, el portal entero se cae por una preferencia de menú.
+ * Es una preferencia de interfaz, no una credencial: `SameSite=Lax` y sin `Secure` para que
+ * funcione igual en desarrollo. No lleva nada que identifique a nadie — es un '1' o un '0'.
  */
 
 export interface ItemMenu {
@@ -41,22 +40,16 @@ export interface SeccionMenu {
   items: ItemMenu[]
 }
 
-const CLAVE = 'mpl:sidebar:colapsado'
+/** El nombre de la cookie. Se exporta porque los layouts la LEEN en el servidor. */
+export const COOKIE_SIDEBAR = 'mpl_sidebar'
 
-function leerPreferencia(): boolean {
-  try {
-    return localStorage.getItem(CLAVE) === '1'
-  } catch {
-    return false
-  }
-}
+const UN_ANIO = 60 * 60 * 24 * 365
 
 function guardarPreferencia(colapsado: boolean) {
-  try {
-    localStorage.setItem(CLAVE, colapsado ? '1' : '0')
-  } catch {
-    // Sin persistencia el menú sigue funcionando; sólo no se recuerda.
-  }
+  // `path=/` para que valga en los dos portales; sin él la cookie quedaría atada a la ruta actual y
+  // contraer en RRHH no se notaría en IT Manager.
+  document.cookie =
+    `${COOKIE_SIDEBAR}=${colapsado ? '1' : '0'}; path=/; max-age=${UN_ANIO}; samesite=lax`
 }
 
 interface Props {
@@ -68,17 +61,16 @@ interface Props {
    * TODAS sus subrutas por prefijo, así que sólo se marca activa cuando la ruta es exactamente ella.
    */
   raiz: string
+  /**
+   * Cómo arranca el menú, leído de la cookie EN EL SERVIDOR. Es lo que elimina el parpadeo: el
+   * primer render del cliente coincide con el del servidor porque los dos parten de este valor.
+   */
+  colapsadoInicial?: boolean
 }
 
-export function PortalSidebar({ titulo, secciones, raiz }: Props) {
+export function PortalSidebar({ titulo, secciones, raiz, colapsadoInicial = false }: Props) {
   const pathname = usePathname()
-  const [colapsado, setColapsado] = useState(false)
-  const [montado, setMontado] = useState(false)
-
-  useEffect(() => {
-    setColapsado(leerPreferencia())
-    setMontado(true)
-  }, [])
+  const [colapsado, setColapsado] = useState(colapsadoInicial)
 
   function alternar() {
     const siguiente = !colapsado
@@ -109,11 +101,13 @@ export function PortalSidebar({ titulo, secciones, raiz }: Props) {
       mejor === null || item.href.length > mejor.length ? item.href : mejor
     ), null)
 
+  // La transición ya no necesita esperar a que monte: el menú nace en su ancho correcto, así que
+  // animar de entrada no puede ocurrir. Lo que anima es el clic en el botón.
   const ancho = colapsado ? 'w-[60px] min-w-[60px]' : 'w-[220px] min-w-[220px]'
 
   return (
     <aside
-      className={`${ancho} ${montado ? 'transition-[width,min-width] duration-200' : ''} bg-ink-0 border-r border-brand-10 flex flex-col overflow-y-auto overflow-x-hidden`}
+      className={`${ancho} transition-[width,min-width] duration-200 bg-ink-0 border-r border-brand-10 flex flex-col overflow-y-auto overflow-x-hidden`}
       aria-label={`Secciones de ${titulo}`}
     >
       <div className={`flex items-center gap-2.5 py-[18px] border-b border-brand-10 ${colapsado ? 'px-3 justify-center' : 'px-4'}`}>

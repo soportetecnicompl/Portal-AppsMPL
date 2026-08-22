@@ -2,8 +2,9 @@
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
 import { requireRrhhPerms } from './guard'
-import { normalizarNombre } from './normalizar'
-import { getDepartamentos } from './catalogos'
+import { normalizarCodigo, normalizarNombre } from './normalizar'
+import { getCentrosCosto, getDepartamentos } from './catalogos'
+import type { CentroCosto } from './types'
 
 const RUTA = '/portales/rrhh'
 const revalidar = () => revalidatePath(RUTA, 'layout')
@@ -58,7 +59,8 @@ export async function crearDepartamento(datos: {
   empresa_id: string | null
   nombre: string
   sede: string
-  centro_costo: string
+  /** Referencia al catálogo. Cadena vacía y null significan lo mismo: sin centro asignado. */
+  centro_costo_id: string | null
 }): Promise<Resultado> {
   const permitido = await exigirEdicion()
   if ('error' in permitido) return permitido
@@ -73,7 +75,8 @@ export async function crearDepartamento(datos: {
     empresa_id: datos.empresa_id,
     nombre,
     sede: datos.sede,
-    centro_costo: datos.centro_costo.trim(),
+    // Cadena vacía a null: un uuid vacío rompe la clave foránea con un mensaje que no ayuda.
+    centro_costo_id: datos.centro_costo_id?.trim() || null,
   })
   if (error) return { error: error.message }
   revalidar()
@@ -82,7 +85,13 @@ export async function crearDepartamento(datos: {
 
 export async function actualizarDepartamento(
   id: string,
-  datos: { nombre?: string; sede?: string; centro_costo?: string; jefe_id?: string | null; activo?: boolean },
+  datos: {
+    nombre?: string
+    sede?: string
+    centro_costo_id?: string | null
+    jefe_id?: string | null
+    activo?: boolean
+  },
 ): Promise<Resultado> {
   const permitido = await exigirEdicion()
   if ('error' in permitido) return permitido
@@ -99,7 +108,9 @@ export async function actualizarDepartamento(
     parche.nombre = nombre
   }
   if (datos.sede !== undefined) parche.sede = datos.sede
-  if (datos.centro_costo !== undefined) parche.centro_costo = datos.centro_costo.trim()
+  if (datos.centro_costo_id !== undefined) {
+    parche.centro_costo_id = datos.centro_costo_id?.trim() || null
+  }
   if (datos.jefe_id !== undefined) parche.jefe_id = datos.jefe_id
   if (datos.activo !== undefined) parche.activo = datos.activo
 
@@ -244,6 +255,90 @@ export async function eliminarPuesto(id: string): Promise<Resultado> {
   if ('error' in permitido) return permitido
 
   const { error } = await getSupabase().from('rrhh_puestos').delete().eq('id', id)
+  if (error) return { error: error.message }
+  revalidar()
+  return { ok: true }
+}
+
+
+// ─── Centros de costo ───────────────────────────────────────────────────────────
+
+/**
+ * Avisa si el código colisiona con un centro existente.
+ *
+ * Compara NORMALIZADO, con `normalizarCodigo`: el índice único de la base hace lo mismo, y sin esta
+ * comprobación previa la pantalla mostraría "duplicate key value violates unique constraint", que no
+ * le dice nada a nadie. La colisión es el caso esperado, no la excepción — 'ADM-01' y 'adm 01' son
+ * el mismo centro escrito por dos personas.
+ */
+async function codigoYaUsado(codigo: string, excluirId?: string): Promise<CentroCosto | undefined> {
+  const norma = normalizarCodigo(codigo)
+  const existentes = await getCentrosCosto({ incluirInactivos: true })
+  return existentes.find(c => c.id !== excluirId && normalizarCodigo(c.codigo) === norma)
+}
+
+export async function crearCentroCosto(datos: {
+  codigo: string
+  nombre: string
+  empresa_id?: string | null
+}): Promise<Resultado> {
+  const permitido = await exigirEdicion()
+  if ('error' in permitido) return permitido
+
+  const codigo = datos.codigo.trim()
+  if (!codigo) return { error: 'El código del centro de costo es requerido' }
+  // Un código de sólo puntuación pasa el `trim` y normaliza a vacío: no identifica nada.
+  if (!normalizarCodigo(codigo)) {
+    return { error: 'El código tiene que llevar al menos una letra o un número' }
+  }
+
+  const choque = await codigoYaUsado(codigo)
+  if (choque) {
+    return {
+      error: `Ya existe el centro de costo "${choque.codigo}"` +
+        `${choque.activo ? '' : ' (está inactivo: reactivalo en vez de crearlo de nuevo)'}`,
+    }
+  }
+
+  const { error } = await getSupabase().from('rrhh_centros_costo').insert({
+    codigo,
+    nombre: datos.nombre.trim(),
+    empresa_id: datos.empresa_id ?? null,
+  })
+  if (error) return { error: error.message }
+  revalidar()
+  return { ok: true }
+}
+
+/**
+ * Edita un centro de costo. NO se borra: se desactiva.
+ *
+ * Un centro con historia en la planilla no se puede hacer desaparecer sin dejar sin explicación los
+ * períodos que ya se pagaron con él. `activo = false` lo saca de las listas y lo deja en el archivo.
+ */
+export async function actualizarCentroCosto(
+  id: string,
+  datos: { codigo?: string; nombre?: string; activo?: boolean },
+): Promise<Resultado> {
+  const permitido = await exigirEdicion()
+  if ('error' in permitido) return permitido
+
+  const parche: Record<string, unknown> = {}
+
+  if (datos.codigo !== undefined) {
+    const codigo = datos.codigo.trim()
+    if (!codigo) return { error: 'El código del centro de costo es requerido' }
+    if (!normalizarCodigo(codigo)) {
+      return { error: 'El código tiene que llevar al menos una letra o un número' }
+    }
+    const choque = await codigoYaUsado(codigo, id)
+    if (choque) return { error: `Ya existe el centro de costo "${choque.codigo}"` }
+    parche.codigo = codigo
+  }
+  if (datos.nombre !== undefined) parche.nombre = datos.nombre.trim()
+  if (datos.activo !== undefined) parche.activo = datos.activo
+
+  const { error } = await getSupabase().from('rrhh_centros_costo').update(parche).eq('id', id)
   if (error) return { error: error.message }
   revalidar()
   return { ok: true }

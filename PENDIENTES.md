@@ -990,3 +990,92 @@ justamente porque rehacerlo después es caro.
 todo lo que sigue al último punto como extensión, así que `'../../etc/passwd'` produce
 `rec-1/<uuid>-.._../etc/passwd`. El mismo bug ya está corregido en `lib/rrhh/documentos.ts:68`. Ver
 §6-ter.
+
+---
+
+# Menú lateral, y el centro de costo como catálogo
+
+## 15-quinquies. La decimotercera migración
+
+`supabase/migrations/20260825000000_rrhh_centros_costo.sql`.
+
+Crea `rrhh_centros_costo`, agrega `rrhh_departamentos.centro_costo_id`, **migra a la tabla nueva lo
+que haya escrito a mano en la columna vieja, y sólo entonces la borra.**
+
+### ⚠️ Correr esto ANTES de aplicar, para poder comparar después
+
+```sql
+select coalesce(nullif(btrim(centro_costo), ''), '(vacío)') as centro_costo, count(*)
+from rrhh_departamentos group by 1 order by 2 desc;
+```
+
+Anotá el resultado. Lo esperado es que estén todos vacíos —el sembrado no puso ninguno— pero si
+alguien tecleó centros de costo desde la pantalla, esta consulta los muestra y la de abajo comprueba
+que llegaron completos al catálogo.
+
+### Después de aplicar
+
+```sql
+-- Los centros que salieron de la migración, con sus departamentos.
+-- Los conteos tienen que coincidir con la consulta de arriba.
+select c.codigo, c.nombre, count(d.id) as departamentos
+from rrhh_centros_costo c
+left join rrhh_departamentos d on d.centro_costo_id = c.id
+group by c.id, c.codigo, c.nombre order by c.codigo;
+
+-- La columna vieja ya no está (0 filas).
+select column_name from information_schema.columns
+where table_name = 'rrhh_departamentos' and column_name = 'centro_costo';
+```
+
+**Probada contra un Postgres 16 real con datos sucios a propósito**: cinco departamentos con el mismo
+centro escrito de tres formas (`ADM-01`, `adm 01`, ` ADM-01 `), uno distinto (`VEN-02`) y uno vacío.
+Resultado: **dos** centros, con los tres primeros departamentos enganchados al mismo. Tres pasadas
+seguidas, sin errores.
+
+## 16-quinquies. Los códigos se comparan sin puntuación, y eso salió de probar
+
+El catálogo usa un normalizador propio, `rrhh_normalizar_codigo`, distinto del de nombres.
+
+`rrhh_normalizar_nombre` colapsa espacios y quita acentos, pero **conserva los guiones** — correcto
+para un nombre, porque "Recursos Humanos" y "RecursosHumanos" no son lo mismo. Para un código es al
+revés: es un identificador, y la puntuación no lo distingue.
+
+La primera versión de la migración usaba el de nombres, y al probarla con datos sucios **'ADM-01' y
+'adm 01' entraron como dos centros distintos** — justo el desorden que el catálogo vino a eliminar.
+Con el normalizador de códigos, estas siete formas son el mismo centro:
+
+`ADM-01` · `adm 01` · ` ADM-01 ` · `ADM01` · `adm.01` · `ADM_01` · `a d m 0 1`
+
+**Consecuencia práctica:** al crear un centro, si ya existe con otra grafía la pantalla lo dice y
+nombra el que ya está. Y un código de sólo puntuación (`---`) se rechaza: no identifica nada.
+
+## 17-quinquies. Qué cambia en la pantalla de Catálogos
+
+**Centros de costo, sección nueva**, arriba de Departamentos — un departamento elige el suyo de esa
+lista, así que si está vacía hay que poder llenarla sin buscar dónde. Cada centro lleva **código**
+(obligatorio, el que usa contabilidad) y **nombre** (opcional), y muestra cuántos departamentos lo
+usan.
+
+**Un centro no se borra: se desactiva.** Un centro con historia en la planilla no puede desaparecer
+sin dejar sin explicación los períodos que ya se pagaron con él. Desactivarlo lo saca de las listas y
+lo deja en el archivo; un departamento que ya lo tenía lo sigue mostrando, marcado como inactivo.
+
+**Editar un departamento ahora cambia las tres cosas: nombre, sede y centro de costo.** Antes el
+lápiz solo renombraba — la acción del servidor ya aceptaba sede y centro, pero la pantalla nunca los
+mandaba, así que una vez creado el departamento esos dos campos eran inmutables.
+
+## 18-quinquies. El menú lateral
+
+Los dos portales de panel —IT Manager y RRHH— usan el mismo menú lateral contraíble, y **RRHH ya
+tiene vuelta al catálogo de portales**, que era lo que le faltaba.
+
+El estado contraído se guarda en una **cookie** (`mpl_sidebar`), no en `localStorage`. Es lo que quita
+el parpadeo de la primera carga: la cookie viaja en la petición, así que el servidor ya sabe si el
+menú va contraído y lo renderiza así. Con `localStorage` no podía saberlo —no existe del lado del
+servidor— y el menú aparecía expandido y se corregía después de montar.
+
+Es una preferencia de interfaz, no una credencial: la cookie lleva un `1` o un `0` y nada que
+identifique a nadie.
+
+**Nada de esto necesita migración ni configuración.** Entra con el despliegue.

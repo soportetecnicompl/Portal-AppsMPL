@@ -1,7 +1,7 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { columnasPuesto, marcarCompensacion, type PuestoBase, type PuestoCompensacion, type PuestoVisible } from './compensacion'
-import type { Departamento, Empresa } from './types'
+import type { CentroCosto, Departamento, Empresa } from './types'
 
 /**
  * Lectura de los catálogos del módulo: empresas, departamentos y puestos.
@@ -23,7 +23,9 @@ import type { Departamento, Empresa } from './types'
 
 const COLUMNAS_EMPRESA = 'id,nombre,razon_social,rtn,es_principal,activo,created_at,updated_at'
 const COLUMNAS_DEPARTAMENTO =
-  'id,empresa_id,nombre,sede,jefe_id,centro_costo,activo,created_at,updated_at'
+  'id,empresa_id,nombre,sede,jefe_id,centro_costo_id,activo,created_at,updated_at'
+const COLUMNAS_CENTRO_COSTO =
+  'id,codigo,nombre,empresa_id,activo,created_at,updated_at'
 
 
 export async function getEmpresas(): Promise<Empresa[]> {
@@ -44,6 +46,22 @@ export async function getDepartamentos(
   const { data, error } = await q.order('nombre')
   if (error) throw new Error(`No se pudieron leer los departamentos: ${error.message}`)
   return (data ?? []) as unknown as Departamento[]
+}
+
+/**
+ * Los centros de costo.
+ *
+ * Se ordenan por código y no por nombre: el código es el identificador que usa contabilidad, y es
+ * por el que alguien los va a buscar en una lista.
+ */
+export async function getCentrosCosto(
+  opciones: { incluirInactivos?: boolean } = {},
+): Promise<CentroCosto[]> {
+  let q = getSupabase().from('rrhh_centros_costo').select(COLUMNAS_CENTRO_COSTO)
+  if (!opciones.incluirInactivos) q = q.eq('activo', true)
+  const { data, error } = await q.order('codigo')
+  if (error) throw new Error(`No se pudieron leer los centros de costo: ${error.message}`)
+  return (data ?? []) as unknown as CentroCosto[]
 }
 
 /**

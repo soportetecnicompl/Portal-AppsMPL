@@ -18,6 +18,12 @@ import { PortalSidebar, type SeccionMenu } from './portal-sidebar'
 let rutaActual = '/portales/rrhh/colaboradores'
 vi.mock('next/navigation', () => ({ usePathname: () => rutaActual }))
 
+/** Lee la cookie como la leería el servidor, para comprobar qué escribió el botón. */
+function cookieDelMenu(): string | null {
+  const par = document.cookie.split('; ').find(c => c.startsWith('mpl_sidebar='))
+  return par ? par.split('=')[1] : null
+}
+
 const SECCIONES: SeccionMenu[] = [
   {
     title: 'Personas',
@@ -35,13 +41,20 @@ const SECCIONES: SeccionMenu[] = [
   },
 ]
 
-function montar() {
-  return render(<PortalSidebar titulo="Recursos Humanos" secciones={SECCIONES} raiz="/portales/rrhh" />)
+function montar(colapsadoInicial = false) {
+  return render(
+    <PortalSidebar
+      titulo="Recursos Humanos"
+      secciones={SECCIONES}
+      raiz="/portales/rrhh"
+      colapsadoInicial={colapsadoInicial}
+    />,
+  )
 }
 
 beforeEach(() => {
   rutaActual = '/portales/rrhh/colaboradores'
-  localStorage.clear()
+  document.cookie = 'mpl_sidebar=; path=/; max-age=0'
   vi.restoreAllMocks()
 })
 
@@ -107,46 +120,54 @@ describe('contraer y expandir', () => {
   })
 })
 
-describe('la preferencia se recuerda', () => {
-  it('contraer lo escribe en localStorage', async () => {
+describe('la preferencia se recuerda en una cookie', () => {
+  /**
+   * La cookie es lo que quita el parpadeo: viaja en la petición, así que el servidor ya sabe si el
+   * menú va contraído y lo renderiza así. Con `localStorage` no podía saberlo, y el menú aparecía
+   * expandido y se corregía después de montar.
+   */
+  it('contraer la escribe con path=/ para que valga en los dos portales', async () => {
     const usuario = userEvent.setup()
     montar()
     await usuario.click(screen.getByRole('button', { name: /contraer el menú/i }))
-    expect(localStorage.getItem('mpl:sidebar:colapsado')).toBe('1')
+    expect(cookieDelMenu()).toBe('1')
   })
 
-  it('al montar con la preferencia guardada aparece contraído', () => {
-    localStorage.setItem('mpl:sidebar:colapsado', '1')
-    montar()
-    expect(screen.getByRole('button', { name: /expandir el menú/i })).toBeInTheDocument()
-    expect(screen.queryByText('Personas')).not.toBeInTheDocument()
-  })
-
-  it('expandir lo escribe también: la preferencia va en las dos direcciones', async () => {
-    localStorage.setItem('mpl:sidebar:colapsado', '1')
+  it('expandir la escribe también: la preferencia va en las dos direcciones', async () => {
     const usuario = userEvent.setup()
-    montar()
+    montar(true)
     await usuario.click(screen.getByRole('button', { name: /expandir el menú/i }))
-    expect(localStorage.getItem('mpl:sidebar:colapsado')).toBe('0')
+    expect(cookieDelMenu()).toBe('0')
   })
 
   /**
-   * En una ventana privada o con las cookies de sitio bloqueadas, `localStorage` LANZA al leerlo.
-   * Sin el try/catch el portal entero se cae por una preferencia de menú — y se caería en el
-   * navegador de la persona, no en el nuestro.
+   * El primer render obedece a la prop, no a un efecto. Es la propiedad entera del arreglo: si esto
+   * dependiera de un `useEffect`, volvería el parpadeo — el servidor renderizaría una cosa y el
+   * cliente otra en el frame siguiente.
    */
-  it('un localStorage que lanza no tumba el menú', async () => {
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('bloqueado') })
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('bloqueado') })
+  it('arranca contraído cuando el servidor lo dice, sin pasar por expandido', () => {
+    montar(true)
+    expect(screen.getByRole('button', { name: /expandir el menú/i })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('Personas')).not.toBeInTheDocument()
+  })
 
-    const usuario = userEvent.setup()
-    montar()
-
-    // Renderiza expandido, que es el valor por defecto seguro.
+  it('y expandido cuando el servidor dice que no', () => {
+    montar(false)
+    expect(screen.getByRole('button', { name: /contraer el menú/i })).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByText('Personas')).toBeInTheDocument()
-    // Y sigue alternando, sólo sin recordarlo.
-    await usuario.click(screen.getByRole('button', { name: /contraer el menú/i }))
-    expect(screen.getByRole('button', { name: /expandir el menú/i })).toBeInTheDocument()
+  })
+
+  /**
+   * El componente NO lee `localStorage`. Se comprueba de frente porque el arreglo del parpadeo
+   * consiste precisamente en eso: si alguien volviera a leerlo, el parpadeo volvería con él y nada
+   * más dejaría de funcionar — o sea, no se notaría en ninguna otra prueba.
+   */
+  it('no toca localStorage', () => {
+    const leer = vi.spyOn(Storage.prototype, 'getItem')
+    const escribir = vi.spyOn(Storage.prototype, 'setItem')
+    montar(true)
+    expect(leer).not.toHaveBeenCalled()
+    expect(escribir).not.toHaveBeenCalled()
   })
 })
 

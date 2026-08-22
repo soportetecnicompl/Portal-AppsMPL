@@ -17,6 +17,19 @@ export interface Empresa {
   updated_at: string
 }
 
+/** Fila de rrhh_centros_costo. Catálogo global, igual que empresas y departamentos. */
+export interface CentroCosto {
+  id: string
+  /** El identificador que usa contabilidad. Es lo que viaja a la planilla. */
+  codigo: string
+  nombre: string
+  /** Nulo = aplica a todo el grupo. */
+  empresa_id: string | null
+  activo: boolean
+  created_at: string
+  updated_at: string
+}
+
 /** Fila de rrhh_departamentos. Catálogo global: no tiene alcance. */
 export interface Departamento {
   id: string
@@ -25,7 +38,15 @@ export interface Departamento {
   sede: Sede
   /** employees.id de la jefatura del departamento. Nullable: puede estar vacante. */
   jefe_id: string | null
-  centro_costo: string
+  /**
+   * El centro de costo, ahora por referencia al catálogo `rrhh_centros_costo`.
+   *
+   * Era un `text` que se teclea por departamento, y terminaba como terminó `employees.dept` antes
+   * del Incremento 0: 'ADM-01', 'adm 01' y 'ADM01' conviviendo como si fueran tres centros. Un
+   * centro de costo es dato contable —lo consume la planilla— y un dato contable con tres grafías
+   * no se puede sumar.
+   */
+  centro_costo_id: string | null
   activo: boolean
   created_at: string
   updated_at: string

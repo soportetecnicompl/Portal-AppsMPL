@@ -1,13 +1,13 @@
 'use client'
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { Building2, Briefcase, FolderTree, Merge, Pencil, Plus, TriangleAlert, UserMinus, X, CircleCheck } from 'lucide-react'
+import { Building2, Briefcase, Coins, EyeOff, FolderTree, Merge, Pencil, Plus, RotateCcw, TriangleAlert, UserMinus, X, CircleCheck } from 'lucide-react'
 import type { PuestoVisible } from '@/lib/rrhh/compensacion'
-import type { Colaborador, Departamento, Empresa } from '@/lib/rrhh/types'
+import type { CentroCosto, Colaborador, Departamento, Empresa } from '@/lib/rrhh/types'
 import { normalizarNombre } from '@/lib/rrhh/normalizar'
 import {
-  actualizarDepartamento, asignarDepartamento, crearDepartamento,
-  crearPuesto, fusionarDepartamentos,
+  actualizarCentroCosto, actualizarDepartamento, asignarDepartamento, crearCentroCosto,
+  crearDepartamento, crearPuesto, fusionarDepartamentos,
 } from '@/lib/rrhh/actions'
 
 const SEDES = ['TGU', 'SPS', 'OS', 'CHL'] as const
@@ -16,6 +16,7 @@ const INP = 'w-full px-3 py-2 rounded-sm border border-brand-20 bg-page text-sm 
 interface Props {
   empresas: Empresa[]
   departamentos: Departamento[]
+  centrosCosto: CentroCosto[]
   puestos: PuestoVisible[]
   conteos: { porDepartamento: Record<string, number>; sinDepartamento: number }
   colaboradores: Colaborador[]
@@ -23,14 +24,22 @@ interface Props {
   puedeEliminar: boolean
 }
 
-export function CatalogosView({ empresas, departamentos, puestos, conteos, colaboradores, puedeEditar }: Props) {
+export function CatalogosView({ empresas, departamentos, centrosCosto, puestos, conteos, colaboradores, puedeEditar }: Props) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [aviso, setAviso] = useState<{ msg: string; ok: boolean } | null>(null)
-  const [nuevoDepto, setNuevoDepto] = useState({ nombre: '', sede: '', centro_costo: '' })
+  const [nuevoDepto, setNuevoDepto] = useState({ nombre: '', sede: '', centro_costo_id: '' })
+  const [nuevoCentro, setNuevoCentro] = useState({ codigo: '', nombre: '' })
+  const [editandoCentro, setEditandoCentro] = useState<{ id: string; codigo: string; nombre: string } | null>(null)
   const [nuevoPuesto, setNuevoPuesto] = useState({ nombre: '', descripcion: '', departamento_id: '' })
   const [fusion, setFusion] = useState<{ origen: Departamento } | null>(null)
-  const [renombrando, setRenombrando] = useState<{ id: string; nombre: string } | null>(null)
+  /**
+   * La edición de un departamento. Antes se llamaba `renombrando` y sólo llevaba el nombre — la
+   * acción ya aceptaba sede y centro de costo, pero la pantalla nunca los mandaba, así que
+   * cambiarlos era imposible una vez creado el departamento.
+   */
+  const [editando, setEditando] =
+    useState<{ id: string; nombre: string; sede: string; centro_costo_id: string } | null>(null)
 
   const principal = empresas.find(e => e.es_principal) ?? empresas[0]
 
@@ -50,6 +59,8 @@ export function CatalogosView({ empresas, departamentos, puestos, conteos, colab
 
   const activos = departamentos.filter(d => d.activo)
   const inactivos = departamentos.filter(d => !d.activo)
+  const centrosActivos = centrosCosto.filter(c => c.activo)
+  const centrosInactivos = centrosCosto.filter(c => !c.activo)
 
   /**
    * Departamentos que el backfill probablemente duplicó: distinto nombre, misma forma
@@ -124,6 +135,118 @@ export function CatalogosView({ empresas, departamentos, puestos, conteos, colab
         </section>
       )}
 
+      {/*
+        Centros de costo. Va ANTES de Departamentos a propósito: un departamento elige su centro de
+        esta lista, así que si está vacía hay que poder llenarla sin buscar dónde.
+      */}
+      <section className="bg-ink-0 border border-brand-10 rounded-md overflow-hidden">
+        <div className="px-4 py-3 border-b border-brand-10 flex items-center justify-between gap-3">
+          <h2 className="text-subtitle text-brand-100 flex items-center gap-2">
+            <Coins className="w-4 h-4" strokeWidth={2} aria-hidden />
+            Centros de costo
+          </h2>
+          <span className="text-xs text-ink-40 font-mono tabular-nums">
+            {centrosActivos.length} activos{centrosInactivos.length > 0 && ` · ${centrosInactivos.length} inactivos`}
+          </span>
+        </div>
+
+        {puedeEditar && (
+          <div className="px-4 py-3 border-b border-brand-10 bg-page/60 grid gap-2 sm:grid-cols-[10rem_1fr_auto]">
+            <input className={`${INP} font-mono`} placeholder="Código" value={nuevoCentro.codigo}
+              aria-label="Código del centro de costo"
+              onChange={e => setNuevoCentro(c => ({ ...c, codigo: e.target.value }))} />
+            <input className={INP} placeholder="Nombre (opcional)" value={nuevoCentro.nombre}
+              aria-label="Nombre del centro de costo"
+              onChange={e => setNuevoCentro(c => ({ ...c, nombre: e.target.value }))} />
+            <button
+              disabled={isPending || !nuevoCentro.codigo.trim()}
+              onClick={() => {
+                correr(
+                  () => crearCentroCosto({ ...nuevoCentro, empresa_id: principal?.id ?? null }),
+                  `Centro de costo "${nuevoCentro.codigo.trim()}" creado`,
+                )
+                setNuevoCentro({ codigo: '', nombre: '' })
+              }}
+              className="px-3 py-2 rounded-sm bg-brand-hover text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30 flex items-center gap-1.5 justify-center"
+            >
+              <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden /> Agregar
+            </button>
+          </div>
+        )}
+
+        <ul className="divide-y divide-brand-10">
+          {[...centrosActivos, ...centrosInactivos].map(c => {
+            const cuantos = departamentos.filter(d => d.centro_costo_id === c.id).length
+            return (
+              <li key={c.id} className={`px-4 py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 ${c.activo ? '' : 'opacity-60'}`}>
+                {editandoCentro?.id === c.id ? (
+                  <>
+                    <input autoFocus className={`${INP} max-w-[10rem] font-mono`} value={editandoCentro.codigo}
+                      aria-label="Código" onChange={e => setEditandoCentro({ ...editandoCentro, codigo: e.target.value })} />
+                    <input className={`${INP} max-w-[16rem]`} value={editandoCentro.nombre}
+                      aria-label="Nombre" onChange={e => setEditandoCentro({ ...editandoCentro, nombre: e.target.value })} />
+                    <button disabled={isPending}
+                      onClick={() => {
+                        correr(
+                          () => actualizarCentroCosto(c.id, {
+                            codigo: editandoCentro.codigo,
+                            nombre: editandoCentro.nombre,
+                          }),
+                          'Centro de costo actualizado',
+                        )
+                        setEditandoCentro(null)
+                      }}
+                      className="text-xs font-semibold text-brand-100 hover:text-brand-hover">Guardar</button>
+                    <button onClick={() => setEditandoCentro(null)} className="text-xs text-ink-60 hover:text-ink-100">Cancelar</button>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-sm font-medium text-ink-100 font-mono">{c.codigo}</span>
+                    {c.nombre && <span className="text-sm text-ink-60">{c.nombre}</span>}
+                    {!c.activo && (
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-ink-10 text-ink-40">Inactivo</span>
+                    )}
+                    <span className="text-xs text-ink-60 font-mono tabular-nums">
+                      {cuantos} {cuantos === 1 ? 'departamento' : 'departamentos'}
+                    </span>
+                    {puedeEditar && (
+                      <span className="ml-auto flex items-center gap-2">
+                        <button onClick={() => setEditandoCentro({ id: c.id, codigo: c.codigo, nombre: c.nombre })}
+                          className="text-ink-40 hover:text-brand-100 transition-colors" aria-label={`Editar ${c.codigo}`}>
+                          <Pencil className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
+                        </button>
+                        {/*
+                          Se desactiva, no se borra. Un centro con historia en la planilla no puede
+                          desaparecer sin dejar sin explicación los períodos que ya se pagaron con
+                          él — y desactivarlo lo saca de las listas, que es lo que se busca.
+                        */}
+                        <button
+                          onClick={() => correr(
+                            () => actualizarCentroCosto(c.id, { activo: !c.activo }),
+                            c.activo ? `"${c.codigo}" desactivado` : `"${c.codigo}" reactivado`,
+                          )}
+                          className="text-ink-40 hover:text-brand-100 transition-colors"
+                          aria-label={`${c.activo ? 'Desactivar' : 'Reactivar'} ${c.codigo}`}>
+                          {c.activo
+                            ? <EyeOff className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
+                            : <RotateCcw className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />}
+                        </button>
+                      </span>
+                    )}
+                  </>
+                )}
+              </li>
+            )
+          })}
+          {centrosCosto.length === 0 && (
+            <li className="px-4 py-6 text-sm text-ink-40">
+              Todavía no hay centros de costo. Se crean acá y los departamentos los eligen de esta
+              lista.
+            </li>
+          )}
+        </ul>
+      </section>
+
       {/* Departamentos */}
       <section className="bg-ink-0 border border-brand-10 rounded-md overflow-hidden">
         <div className="px-4 py-3 border-b border-brand-10 flex items-center justify-between gap-3">
@@ -139,8 +262,17 @@ export function CatalogosView({ empresas, departamentos, puestos, conteos, colab
               <option value="">Sede…</option>
               {SEDES.map(s => <option key={s} value={s}>{s}</option>)}
             </select>
-            <input className={INP} placeholder="Centro de costo" value={nuevoDepto.centro_costo}
-              onChange={e => setNuevoDepto(d => ({ ...d, centro_costo: e.target.value }))} />
+            {/*
+              Era un <input> de texto libre, y así entraban 'ADM-01', 'adm 01' y 'ADM01' como tres
+              centros. Ahora se elige del catálogo de abajo.
+            */}
+            <select className={INP} value={nuevoDepto.centro_costo_id}
+              onChange={e => setNuevoDepto(d => ({ ...d, centro_costo_id: e.target.value }))}>
+              <option value="">Centro de costo…</option>
+              {centrosCosto.filter(c => c.activo).map(c => (
+                <option key={c.id} value={c.id}>{c.codigo}{c.nombre ? ` — ${c.nombre}` : ''}</option>
+              ))}
+            </select>
             <button
               disabled={isPending || !nuevoDepto.nombre.trim()}
               onClick={() => {
@@ -148,7 +280,7 @@ export function CatalogosView({ empresas, departamentos, puestos, conteos, colab
                   () => crearDepartamento({ empresa_id: principal?.id ?? null, ...nuevoDepto }),
                   `Departamento "${nuevoDepto.nombre.trim()}" creado`,
                 )
-                setNuevoDepto({ nombre: '', sede: '', centro_costo: '' })
+                setNuevoDepto({ nombre: '', sede: '', centro_costo_id: '' })
               }}
               className="px-3 py-2 rounded-sm bg-brand-hover text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30 flex items-center gap-1.5 justify-center"
             >
@@ -160,27 +292,67 @@ export function CatalogosView({ empresas, departamentos, puestos, conteos, colab
         <ul className="divide-y divide-brand-10">
           {activos.map(d => (
             <li key={d.id} className="px-4 py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-              {renombrando?.id === d.id ? (
+              {editando?.id === d.id ? (
                 <>
-                  <input autoFocus className={`${INP} max-w-xs`} value={renombrando.nombre}
-                    onChange={e => setRenombrando({ id: d.id, nombre: e.target.value })} />
+                  <input autoFocus className={`${INP} max-w-[14rem]`} value={editando.nombre}
+                    aria-label="Nombre del departamento"
+                    onChange={e => setEditando({ ...editando, nombre: e.target.value })} />
+                  <select className={`${INP} max-w-[7rem]`} value={editando.sede}
+                    aria-label="Sede del departamento"
+                    onChange={e => setEditando({ ...editando, sede: e.target.value })}>
+                    <option value="">Sin sede</option>
+                    {SEDES.map(x => <option key={x} value={x}>{x}</option>)}
+                  </select>
+                  <select className={`${INP} max-w-[14rem]`} value={editando.centro_costo_id}
+                    aria-label="Centro de costo del departamento"
+                    onChange={e => setEditando({ ...editando, centro_costo_id: e.target.value })}>
+                    <option value="">Sin centro de costo</option>
+                    {centrosCosto.filter(c => c.activo || c.id === d.centro_costo_id).map(c => (
+                      <option key={c.id} value={c.id}>
+                        {c.codigo}{c.nombre ? ` — ${c.nombre}` : ''}{c.activo ? '' : ' (inactivo)'}
+                      </option>
+                    ))}
+                  </select>
                   <button disabled={isPending}
-                    onClick={() => { correr(() => actualizarDepartamento(d.id, { nombre: renombrando.nombre }), 'Departamento renombrado'); setRenombrando(null) }}
+                    onClick={() => {
+                      // Los tres campos van juntos: la acción acepta un parche parcial, pero
+                      // mandar sólo lo que cambió obligaría a comparar contra el valor original
+                      // y a acertar en esa comparación. Mandarlos siempre es más simple y no
+                      // pierde nada — el `update` escribe lo mismo que ya estaba.
+                      correr(
+                        () => actualizarDepartamento(d.id, {
+                          nombre: editando.nombre,
+                          sede: editando.sede,
+                          centro_costo_id: editando.centro_costo_id || null,
+                        }),
+                        'Departamento actualizado',
+                      )
+                      setEditando(null)
+                    }}
                     className="text-xs font-semibold text-brand-100 hover:text-brand-hover">Guardar</button>
-                  <button onClick={() => setRenombrando(null)} className="text-xs text-ink-60 hover:text-ink-100">Cancelar</button>
+                  <button onClick={() => setEditando(null)} className="text-xs text-ink-60 hover:text-ink-100">Cancelar</button>
                 </>
               ) : (
                 <>
                   <span className="text-sm font-medium text-ink-100">{d.nombre}</span>
                   {d.sede && <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-brand-10 text-brand-100">{d.sede}</span>}
-                  {d.centro_costo && <span className="text-xs text-ink-40">{d.centro_costo}</span>}
+                  {d.centro_costo_id && (
+                    <span className="text-xs text-ink-40 font-mono">
+                      {centrosCosto.find(c => c.id === d.centro_costo_id)?.codigo ?? '—'}
+                    </span>
+                  )}
                   <span className="text-xs text-ink-60 font-mono tabular-nums">
                     {conteos.porDepartamento[d.id] ?? 0} {(conteos.porDepartamento[d.id] ?? 0) === 1 ? 'persona' : 'personas'}
                   </span>
                   {puedeEditar && (
                     <span className="ml-auto flex items-center gap-2">
-                      <button onClick={() => setRenombrando({ id: d.id, nombre: d.nombre })}
-                        className="text-ink-40 hover:text-brand-100 transition-colors" aria-label={`Renombrar ${d.nombre}`}>
+                      <button onClick={() => setEditando({
+                          id: d.id,
+                          nombre: d.nombre,
+                          sede: d.sede ?? '',
+                          centro_costo_id: d.centro_costo_id ?? '',
+                        })}
+                        className="text-ink-40 hover:text-brand-100 transition-colors" aria-label={`Editar ${d.nombre}`}>
                         <Pencil className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
                       </button>
                       <button onClick={() => setFusion({ origen: d })}
