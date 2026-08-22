@@ -1,11 +1,18 @@
 import { getTickets } from '@/lib/it-manager/ticket-queries'
+import { getFeriados } from '@/lib/rrhh/solicitudes'
 import { TicketsView } from '@/components/it-manager/tickets-view'
 
 export default async function TicketsPage() {
   // Los catálogos de empleados, equipos y licencias ya no se precargan aquí:
   // solo servían para los `<select>` de los modales, y ahora se piden a
   // /api/it-manager/catalogos cuando se abre uno.
-  const tickets = await getTickets()
+  //
+  // Los feriados sí: el SLA corre en horario laboral y se detiene en ellos
+  // (issue #13). Se leen de `rrhh_feriados` —los feriados son datos, no un
+  // algoritmo— y bajan como props porque la vista es un componente cliente.
+  // Un fallo acá NO se traga: sin feriados los plazos salen cortos, y es mejor
+  // que la pantalla lo diga que calcular mal en silencio.
+  const [tickets, feriados] = await Promise.all([getTickets(), getFeriados()])
 
   const open      = tickets.filter(t => t.status === 'abierto').length
   const progress  = tickets.filter(t => t.status === 'en_progreso').length
@@ -27,7 +34,11 @@ export default async function TicketsPage() {
           {escalated > 0 && <span className="text-error-150 font-medium">{escalated} escalados</span>}
         </p>
       </div>
-      <TicketsView tickets={tickets} />
+      <TicketsView
+        tickets={tickets}
+        feriados={[...feriados.fechas]}
+        aniosFeriados={[...feriados.anios]}
+      />
     </div>
   )
 }
