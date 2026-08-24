@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { numeroPolizaVisible, etiquetaTipo, fechaTablero } from './presentacion'
+import { numeroPolizaVisible, subtipoRamo, fechaTablero } from './presentacion'
 
 describe('numeroPolizaVisible', () => {
   it('prefiere la póliza maestra, que es la que muestra el selector de búsqueda', () => {
@@ -13,26 +13,26 @@ describe('numeroPolizaVisible', () => {
   })
 })
 
-describe('etiquetaTipo', () => {
-  it('agrega Colectiva o Individual según el ramo', () => {
-    expect(etiquetaTipo('Gastos Médicos', 'Gastos Médicos Colectivo')).toBe('Gastos Médicos · Colectiva')
-    expect(etiquetaTipo('Gastos Médicos', 'Gastos Médicos Individual')).toBe('Gastos Médicos · Individual')
+describe('subtipoRamo', () => {
+  it('distingue Colectiva de Individual según el ramo', () => {
+    expect(subtipoRamo('Gastos Médicos Colectivo')).toBe('Colectiva')
+    expect(subtipoRamo('Gastos Médicos Individual')).toBe('Individual')
   })
 
-  it('deja solo el nombre cuando el ramo no viene (reclamos viejos)', () => {
-    expect(etiquetaTipo('Gastos Médicos', undefined)).toBe('Gastos Médicos')
-    expect(etiquetaTipo('Gastos Médicos', '')).toBe('Gastos Médicos')
-    expect(etiquetaTipo('Gastos Médicos', 123)).toBe('Gastos Médicos')
+  it('null cuando el ramo no viene', () => {
+    expect(subtipoRamo(undefined)).toBeNull()
+    expect(subtipoRamo('')).toBeNull()
+    expect(subtipoRamo(123)).toBeNull()
   })
 })
 
 describe('fechaTablero', () => {
   it('convierte el instante UTC a día y hora de Honduras (UTC-6), compactos', () => {
-    expect(fechaTablero('2026-08-24T18:42:22.000Z')).toEqual({ dia: '24 ago 2026', hora: '12:42' })
+    expect(fechaTablero('2026-08-24T18:42:22.000Z')).toEqual({ dia: '24/08/26', hora: '12:42' })
   })
 
   it('el corrimiento de zona puede cambiar el día', () => {
-    expect(fechaTablero('2026-08-25T03:10:00.000Z')).toEqual({ dia: '24 ago 2026', hora: '21:10' })
+    expect(fechaTablero('2026-08-25T03:10:00.000Z')).toEqual({ dia: '24/08/26', hora: '21:10' })
   })
 
   it('null con fechas ausentes o inválidas', () => {
