@@ -2,12 +2,12 @@
 
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { XCircle, History, CheckCircle2, AlertTriangle, ExternalLink, CalendarDays } from 'lucide-react'
+import { XCircle, History, CheckCircle2, AlertTriangle, ExternalLink, CalendarDays, Building2, User, ChevronDown, ChevronRight } from 'lucide-react'
 import { buscarPolizasAction, busquedasRecientesAction, crearReclamoGM, type SincronizacionResultado } from '@/lib/reclamos/actions'
 import { validarFechaGasto, hoyISO } from '@/lib/reclamos/fecha-gasto'
 import { identidadAsegurado } from '@/lib/reclamos/identidad'
 import { formatTerminoBusqueda } from '@/lib/reclamos/termino-busqueda'
-import { cubreFecha, ordenarPolizasPorVigencia, esColectiva, formatoFechaCorta } from '@/lib/reclamos/vigencia-poliza'
+import { cubreFecha, esColectiva, formatoFechaCorta, agruparPolizas, polizaInicial } from '@/lib/reclamos/vigencia-poliza'
 import { armarDatosReclamo, linkCaseSalesforce } from '@/lib/reclamos/copiar-datos'
 import { BotonCopiar } from '@/components/reclamos/boton-copiar'
 import type { Poliza, PolizaDependiente } from '@/lib/reclamos/polizas'
@@ -29,6 +29,9 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
   // Paso 1
   const [termino, setTermino] = useState('')
   const [polizas, setPolizas] = useState<Poliza[] | null>(null)
+  // Selector compacto: qué póliza está expandida y si se muestran las anteriores
+  const [expandida, setExpandida] = useState<string | null>(null)
+  const [verAnteriores, setVerAnteriores] = useState(false)
   const [poliza, setPoliza] = useState<Poliza | null>(null)
   const [afectado, setAfectado] = useState<Afectado | null>(null)
   const [busquedas, setBusquedas] = useState<ReclamoBusqueda[]>(busquedasIniciales)
@@ -55,6 +58,8 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
       const res = await buscarPolizasAction(terminoABuscar)
       if (!res.ok) { setError(res.error); setPolizas(null); return }
       setPolizas(res.polizas)
+      setExpandida(polizaInicial(res.polizas, hoyISO()))
+      setVerAnteriores(false)
       if (res.polizas.length === 0) {
         setError('No se encontraron pólizas para esa búsqueda.')
         return
@@ -185,74 +190,122 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
             </div>
           )}
 
-          {polizas && ordenarPolizasPorVigencia(polizas, hoyISO()).map((p, i) => {
-            const cubreHoy = cubreFecha(p, hoyISO())
-            const desde = formatoFechaCorta(p.vigencia_desde)
-            const hasta = formatoFechaCorta(p.vencimiento)
-            return (
-            <div key={p.detalle_id || i} className={`border rounded-md p-4 bg-ink-0 ${cubreHoy ? 'border-success-150/40' : 'border-brand-10'}`}>
-              <div className="flex items-start justify-between gap-2 mb-1.5">
-                <div>
-                  <p className="font-semibold text-brand-100 text-sm">{p.poliza_maestra && p.poliza_maestra !== 'N/A' ? p.poliza_maestra : p.numero_poliza}</p>
-                  <p className="text-xs text-ink-60">{p.aseguradora} · {p.ramo}</p>
-                </div>
-                <span className="text-[11px] text-ink-60">{p.numero_poliza}</span>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5 mb-2.5">
-                <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${esColectiva(p.ramo) ? 'bg-brand-10 text-brand-100 border-brand-10' : 'bg-page text-ink-60 border-brand-10'}`}>
-                  {esColectiva(p.ramo) ? 'Colectiva' : 'Individual'}
-                </span>
-                {p.estado && (
-                  <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${p.estado === 'Vigente' ? 'bg-success-10 text-success-200 border-success-150/20' : p.estado === 'Renovada' ? 'bg-warning-10 text-warning-200 border-warning-150/20' : 'bg-page text-ink-60 border-brand-10'}`}>
-                    {p.estado}
-                  </span>
-                )}
-                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-brand-100">
-                  <CalendarDays className="w-3.5 h-3.5 text-ink-60" strokeWidth={2} aria-hidden />
-                  {desde && hasta ? `${desde} → ${hasta}` : 'Sin fechas de vigencia'}
-                </span>
-                {cubreHoy && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-success-200 bg-success-10 border border-success-150/20 px-2 py-0.5 rounded-full">
-                    <CheckCircle2 className="w-3 h-3" strokeWidth={2.5} aria-hidden /> Cubre la fecha actual
-                  </span>
-                )}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button onClick={() => elegirTitular(p)} className="text-xs font-medium px-3 py-1.5 rounded-sm bg-brand-10 text-brand-100 border border-brand-10 hover:bg-brand-10/70 transition-colors">
-                  Reclamar titular: {p.nombre_titular}
-                </button>
-                {(p.dependientes ?? []).map(dep => (
-                  <button key={dep.id} onClick={() => elegirDependiente(p, dep)} className="text-xs font-medium px-3 py-1.5 rounded-sm bg-page text-ink-60 border border-brand-10 hover:border-brand-30 transition-colors">
-                    <span className={`inline-block w-1.5 h-1.5 rounded-full mr-1 ${dep.estatus === 'Vigente' ? 'bg-success-100' : 'bg-error-100'}`} />
-                    {dep.nombre} ({dep.parentesco})
+          {polizas && polizas.length > 0 && (() => {
+            const grupos = agruparPolizas(polizas, hoyISO())
+
+            const fila = (p: Poliza) => {
+              const colectiva = esColectiva(p.ramo)
+              const abierta = expandida === p.detalle_id
+              const cubreHoy = cubreFecha(p, hoyISO())
+              const desde = formatoFechaCorta(p.vigencia_desde)
+              const hasta = formatoFechaCorta(p.vencimiento)
+              const Icono = colectiva ? Building2 : User
+              const Flecha = abierta ? ChevronDown : ChevronRight
+              const numero = p.poliza_maestra && p.poliza_maestra !== 'N/A' ? p.poliza_maestra : p.numero_poliza
+              // Las coincidencias de la búsqueda van primero dentro de la fila
+              const deps = [...(p.dependientes ?? [])].sort((a, b) => Number(Boolean(b.coincide)) - Number(Boolean(a.coincide)))
+              const hayCoincidencia = Boolean(p.coincide_titular) || deps.some(d => d.coincide)
+
+              return (
+                <div key={p.detalle_id} className={`border rounded-md bg-ink-0 overflow-hidden ${cubreHoy ? 'border-success-150/40' : 'border-brand-10'}`}>
+                  <button
+                    onClick={() => setExpandida(abierta ? null : p.detalle_id)}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-left transition-colors ${colectiva ? 'bg-brand-10/40 hover:bg-brand-10/60' : 'hover:bg-page'}`}
+                  >
+                    <Icono className={`w-5 h-5 flex-shrink-0 ${colectiva ? 'text-brand' : 'text-ink-60'}`} strokeWidth={2} aria-hidden />
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-sm font-semibold text-brand-100 truncate">
+                        {colectiva ? `Colectiva · ${p.cliente_principal ?? p.nombre_titular}` : `Individual · ${p.nombre_titular ?? p.cliente_principal}`}
+                      </span>
+                      <span className="block text-[11px] text-ink-60 truncate">
+                        {numero} · {p.aseguradora} · {p.estado}{desde && hasta ? ` · ${desde} → ${hasta}` : ''}
+                      </span>
+                    </span>
+                    {cubreHoy && (
+                      <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold text-success-200 bg-success-10 border border-success-150/20 px-2 py-0.5 rounded-full flex-shrink-0">
+                        <CheckCircle2 className="w-3 h-3" strokeWidth={2.5} aria-hidden /> Cubre hoy
+                      </span>
+                    )}
+                    <Flecha className="w-4 h-4 text-ink-40 flex-shrink-0" strokeWidth={2} aria-hidden />
                   </button>
-                ))}
-              </div>
-              {(p.reclamos ?? []).length > 0 && (
-                <div className="mt-3 pt-3 border-t border-brand-10">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-60 mb-1.5">
-                    Ya tiene {(p.reclamos ?? []).length} reclamo(s) en Salesforce
-                  </p>
-                  <ul className="space-y-1">
-                    {(p.reclamos ?? []).slice(0, 5).map(r => (
-                      <li key={r.numero} className="text-xs text-ink-60 flex flex-wrap items-baseline gap-x-2">
-                        <span className="font-mono font-semibold text-brand-100">{r.numero}</span>
-                        <span>{r.estado}</span>
-                        {r.diagnostico && <span>· {r.diagnostico}</span>}
-                        {r.monto > 0 && <span>· L. {r.monto.toLocaleString('es-HN', { minimumFractionDigits: 2 })}</span>}
-                        {r.fecha && <span className="text-ink-40">· {r.fecha.slice(0, 10)}</span>}
-                      </li>
-                    ))}
-                  </ul>
-                  {(p.reclamos ?? []).length > 5 && (
-                    <p className="text-[11px] text-ink-40 mt-1">y {(p.reclamos ?? []).length - 5} más</p>
+
+                  {abierta && (
+                    <div className="px-3 py-3 border-t border-brand-10">
+                      {hayCoincidencia && (
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-60 mb-1.5">Coincide con tu búsqueda</p>
+                      )}
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          onClick={() => elegirTitular(p)}
+                          className={`text-xs font-medium px-3 py-1.5 rounded-sm border transition-colors ${p.coincide_titular ? 'bg-brand-10 text-brand-100 border-brand-30 font-semibold' : 'bg-brand-10 text-brand-100 border-brand-10 hover:bg-brand-10/70'}`}
+                        >
+                          {colectiva ? 'Reclamar empleado' : 'Reclamar titular'}: {p.nombre_titular}
+                        </button>
+                        {deps.map(dep => (
+                          <button
+                            key={dep.id}
+                            onClick={() => elegirDependiente(p, dep)}
+                            className={`text-xs font-medium px-3 py-1.5 rounded-sm border transition-colors ${dep.coincide ? 'bg-brand-10 text-brand-100 border-brand-30 font-semibold' : 'bg-page text-ink-60 border-brand-10 hover:border-brand-30'}`}
+                          >
+                            <span className={`inline-block w-1.5 h-1.5 rounded-full mr-1 ${dep.estatus === 'Vigente' ? 'bg-success-100' : 'bg-error-100'}`} />
+                            {dep.nombre} ({dep.parentesco})
+                          </button>
+                        ))}
+                      </div>
+                      {(p.reclamos ?? []).length > 0 && (
+                        <div className="mt-3 pt-3 border-t border-brand-10">
+                          <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-60 mb-1.5">
+                            Ya tiene {(p.reclamos ?? []).length} reclamo(s) en Salesforce
+                          </p>
+                          <ul className="space-y-1">
+                            {(p.reclamos ?? []).slice(0, 5).map(r => (
+                              <li key={r.numero} className="text-xs text-ink-60 flex flex-wrap items-baseline gap-x-2">
+                                <span className="font-mono font-semibold text-brand-100">{r.numero}</span>
+                                <span>{r.estado}</span>
+                                {r.diagnostico && <span>· {r.diagnostico}</span>}
+                                {r.monto > 0 && <span>· L. {r.monto.toLocaleString('es-HN', { minimumFractionDigits: 2 })}</span>}
+                                {r.fecha && <span className="text-ink-40">· {r.fecha.slice(0, 10)}</span>}
+                              </li>
+                            ))}
+                          </ul>
+                          {(p.reclamos ?? []).length > 5 && (
+                            <p className="text-[11px] text-ink-40 mt-1">y {(p.reclamos ?? []).length - 5} más</p>
+                          )}
+                          <p className="text-[11px] text-warning-200 mt-1.5">Revisa que el gasto que vas a registrar no sea uno de estos.</p>
+                        </div>
+                      )}
+                    </div>
                   )}
-                  <p className="text-[11px] text-warning-200 mt-1.5">Revisa que el gasto que vas a registrar no sea uno de estos.</p>
                 </div>
-              )}
-            </div>
+              )
+            }
+
+            return (
+              <div className="space-y-2">
+                {grupos.cubrenHoy.length > 0 && (
+                  <p className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-success-200">
+                    <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={2.5} aria-hidden /> Cubren hoy
+                  </p>
+                )}
+                {grupos.cubrenHoy.map(fila)}
+                {grupos.anteriores.length > 0 && !verAnteriores && (
+                  <button
+                    onClick={() => setVerAnteriores(true)}
+                    className="w-full inline-flex items-center justify-center gap-1.5 text-xs text-ink-60 hover:text-brand-100 py-2 transition-colors"
+                  >
+                    <History className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
+                    Ver {grupos.anteriores.length} póliza(s) anterior(es)
+                  </button>
+                )}
+                {grupos.anteriores.length > 0 && verAnteriores && (
+                  <>
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-60 pt-1">Anteriores — para gastos de fechas pasadas</p>
+                    {grupos.anteriores.map(fila)}
+                  </>
+                )}
+              </div>
             )
-          })}
+          })()}
         </div>
       )}
 

@@ -28,6 +28,43 @@ export function esColectiva(ramo: string | undefined): boolean {
   return /colectivo/i.test(ramo ?? '')
 }
 
+interface ConCoincidencia {
+  coincide_titular?: boolean
+  dependientes?: { coincide?: boolean }[]
+}
+
+/** true si el titular o alguno de sus dependientes coincidió con la búsqueda. */
+export function tieneCoincidencia(p: ConCoincidencia): boolean {
+  return Boolean(p.coincide_titular) || (p.dependientes ?? []).some(d => Boolean(d.coincide))
+}
+
+/**
+ * Grupos para el selector: las que cubren hoy y las anteriores, con las
+ * coincidencias de la búsqueda primero dentro de cada grupo.
+ */
+export function agruparPolizas<T extends VigenciaPoliza & ConCoincidencia>(
+  polizas: T[],
+  hoyISO: string,
+): { cubrenHoy: T[]; anteriores: T[] } {
+  const porCoincidencia = (lista: T[]) => [
+    ...lista.filter(tieneCoincidencia),
+    ...lista.filter(p => !tieneCoincidencia(p)),
+  ]
+  return {
+    cubrenHoy: porCoincidencia(polizas.filter(p => cubreFecha(p, hoyISO))),
+    anteriores: porCoincidencia(polizas.filter(p => !cubreFecha(p, hoyISO))),
+  }
+}
+
+/** La póliza que abre expandida: coincidencia y vigente primero, luego vigente, luego la primera. */
+export function polizaInicial<T extends VigenciaPoliza & ConCoincidencia & { detalle_id: string }>(
+  polizas: T[],
+  hoyISO: string,
+): string | null {
+  const { cubrenHoy, anteriores } = agruparPolizas(polizas, hoyISO)
+  return cubrenHoy[0]?.detalle_id ?? anteriores[0]?.detalle_id ?? null
+}
+
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
 
 /** "2026-06-01" → "01 jun 2026". Null si la fecha no viene o no es ISO. */

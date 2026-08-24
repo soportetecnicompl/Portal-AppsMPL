@@ -7,6 +7,8 @@ export interface PolizaDependiente {
   id: string
   parentesco: string
   estatus: string
+  /** true cuando este dependiente fue el que coincidió con la búsqueda */
+  coincide?: boolean
 }
 
 /**
@@ -62,6 +64,8 @@ export function normalizarReclamosSF(valor: unknown): ReclamoSalesforce[] {
 
 export interface Poliza {
   detalle_id: string
+  /** true cuando el titular del detalle (p. ej. el empleado de una colectiva) coincidió con la búsqueda */
+  coincide_titular?: boolean
   numero_poliza: string
   poliza_maestra?: string
   certificado?: string
