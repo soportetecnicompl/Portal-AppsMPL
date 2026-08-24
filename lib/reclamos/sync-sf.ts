@@ -22,6 +22,8 @@ export interface PayloadReclamoSF {
   total: number
   dependienteid: string
   reclamo_id: string
+  /** Correo del usuario del portal que creó el reclamo: el flujo lo usa para asignar el propietario del Case. */
+  creador_email: string
 }
 
 export interface ArchivoAdjunto {
@@ -43,6 +45,7 @@ export function construirFormData(payload: PayloadReclamoSF, archivos: ArchivoAd
   // El flujo hace `dependienteid || null`: mandarlo vacío no aporta nada
   if (payload.dependienteid) fd.append('dependienteid', payload.dependienteid)
   fd.append('reclamo_id', payload.reclamo_id)
+  fd.append('creador_email', payload.creador_email)
 
   archivos.forEach((a, i) => {
     fd.append(`archivo${i}`, new File([a.datos], a.nombre, { type: a.tipo }))
@@ -95,6 +98,7 @@ export async function enviarReclamoASalesforce(
       total: datos.total ?? 0,
       dependienteid: datos.dependiente_id ?? '',
       reclamo_id: reclamoId,
+      creador_email: reclamo.creado_por_email ?? '',
     },
     archivos,
   )
