@@ -8,6 +8,7 @@ const PAYLOAD = {
   total: 1500.5,
   dependienteid: '',
   reclamo_id: 'b7e6a1c2-0000-4000-8000-000000000001',
+  creador_email: 'karen.rodriguez@mpl.hn',
 }
 
 describe('construirFormData', () => {
@@ -44,6 +45,11 @@ describe('construirFormData', () => {
       { nombre: 'Factura Clínica 2026.pdf', tipo: 'application/pdf', datos: new Blob(['x']) },
     ])
     expect((fd.get('archivo0') as File).name).toBe('Factura Clínica 2026.pdf')
+  })
+
+  it('incluye creador_email, con el que el flujo asigna el propietario del Case', () => {
+    const fd = construirFormData(PAYLOAD, [])
+    expect(fd.get('creador_email')).toBe('karen.rodriguez@mpl.hn')
   })
 
   it('incluye reclamo_id, la llave de dedup del flujo', () => {
