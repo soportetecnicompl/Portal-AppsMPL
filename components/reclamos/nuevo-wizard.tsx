@@ -8,6 +8,7 @@ import { validarFechaGasto, hoyISO } from '@/lib/reclamos/fecha-gasto'
 import { identidadAsegurado } from '@/lib/reclamos/identidad'
 import { formatTerminoBusqueda } from '@/lib/reclamos/termino-busqueda'
 import { cubreFecha, esColectiva, formatoFechaCorta, agruparPolizas, polizaInicial } from '@/lib/reclamos/vigencia-poliza'
+import { numeroPolizaVisible } from '@/lib/reclamos/presentacion'
 import { armarDatosReclamo, linkCaseSalesforce } from '@/lib/reclamos/copiar-datos'
 import { BotonCopiar } from '@/components/reclamos/boton-copiar'
 import type { Poliza, PolizaDependiente } from '@/lib/reclamos/polizas'
@@ -109,7 +110,7 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
         adjuntos: adjuntosPendientes,
         afectado_nombre: afectado.nombre,
         fecha_gasto: fechaGasto,
-        poliza_numero: poliza.numero_poliza ?? '',
+        poliza_numero: numeroPolizaVisible(poliza),
         aseguradora: poliza.aseguradora ?? '',
         asegurado_nombre: poliza.nombre_titular ?? poliza.cliente_principal ?? '',
         asegurado_identidad: identidadAsegurado(poliza, termino),
@@ -119,6 +120,7 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
           detalle_id: poliza.detalle_id,
           dependiente_id: afectado.dependiente_id,
           certificado: afectado.certificado,
+          ramo: poliza.ramo ?? '',
         },
       })
       if ('error' in res) { setError(res.error); return }
@@ -201,7 +203,7 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
               const hasta = formatoFechaCorta(p.vencimiento)
               const Icono = colectiva ? Building2 : User
               const Flecha = abierta ? ChevronDown : ChevronRight
-              const numero = p.poliza_maestra && p.poliza_maestra !== 'N/A' ? p.poliza_maestra : p.numero_poliza
+              const numero = numeroPolizaVisible(p)
               // Las coincidencias de la búsqueda van primero dentro de la fila
               const deps = [...(p.dependientes ?? [])].sort((a, b) => Number(Boolean(b.coincide)) - Number(Boolean(a.coincide)))
               const hayCoincidencia = Boolean(p.coincide_titular) || deps.some(d => d.coincide)
@@ -318,7 +320,7 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
         <div className={paso === 2 ? 'space-y-4' : 'hidden'}>
           <div className="bg-page border border-brand-10 rounded-sm p-3 text-sm">
             <p className="text-brand-100"><strong>Afectado:</strong> {afectado.nombre}</p>
-            <p className="text-ink-60 text-xs">Póliza {poliza?.numero_poliza} · {poliza?.aseguradora}</p>
+            <p className="text-ink-60 text-xs">Póliza {poliza && numeroPolizaVisible(poliza)} · {poliza?.aseguradora}</p>
           </div>
           <div>
             <label className="text-xs font-semibold uppercase tracking-wide text-ink-60 block mb-1.5">Diagnóstico *</label>
@@ -375,7 +377,7 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
           <div className="bg-page border border-brand-10 rounded-sm p-4 text-sm space-y-1.5">
             <p className="text-brand-100"><strong>Tipo:</strong> 🏥 Gastos Médicos</p>
             <p className="text-brand-100"><strong>Afectado:</strong> {afectado.nombre}</p>
-            <p className="text-brand-100"><strong>Póliza:</strong> {poliza.numero_poliza} · {poliza.aseguradora}</p>
+            <p className="text-brand-100"><strong>Póliza:</strong> {numeroPolizaVisible(poliza)} · {poliza.aseguradora}</p>
             <p className="text-brand-100"><strong>Titular:</strong> {poliza.nombre_titular}</p>
             <p className="text-brand-100"><strong>Diagnóstico:</strong> {diagnostico}</p>
             <p className="text-brand-100"><strong>Monto:</strong> L. {Number(total).toLocaleString('es-HN', { minimumFractionDigits: 2 })}</p>
@@ -407,7 +409,7 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
           paciente: afectado.nombre,
           titular: poliza.nombre_titular ?? poliza.cliente_principal,
           identidad: identidadAsegurado(poliza, termino),
-          poliza: poliza.numero_poliza,
+          poliza: numeroPolizaVisible(poliza),
           aseguradora: poliza.aseguradora,
           diagnostico: diagnostico.trim(),
           monto: Number(total),
