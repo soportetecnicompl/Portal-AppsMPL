@@ -5,7 +5,7 @@
  * enseñen siempre lo mismo.
  */
 
-import { esColectiva, formatoFechaCorta } from './vigencia-poliza'
+import { esColectiva } from './vigencia-poliza'
 import { ZONA } from '@/lib/formato'
 
 interface ConNumeroPoliza {
@@ -24,24 +24,27 @@ export function numeroPolizaVisible(p: ConNumeroPoliza): string {
   return p.numero_poliza
 }
 
-/** "Gastos Médicos · Colectiva" / "· Individual"; sin ramo (reclamos viejos), solo el nombre. */
-export function etiquetaTipo(nombre: string, ramo: unknown): string {
-  if (typeof ramo !== 'string' || !ramo.trim()) return nombre
-  return `${nombre} · ${esColectiva(ramo) ? 'Colectiva' : 'Individual'}`
+/**
+ * "Colectiva" / "Individual" según el ramo de la póliza, para la segunda
+ * línea de la columna Tipo. Null sin ramo (reclamos sin el dato).
+ */
+export function subtipoRamo(ramo: unknown): string | null {
+  if (typeof ramo !== 'string' || !ramo.trim()) return null
+  return esColectiva(ramo) ? 'Colectiva' : 'Individual'
 }
 
-// 'en-CA' porque su formato es AAAA-MM-DD, el que espera formatoFechaCorta;
-// las zonas explícitas evitan el corrimiento de día de Vercel (corre en UTC).
+// 'en-CA' porque su formato es AAAA-MM-DD; las zonas explícitas evitan el
+// corrimiento de día de Vercel (corre en UTC).
 const DIA_HONDURAS = new Intl.DateTimeFormat('en-CA', { timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit' })
 const HORA_HONDURAS = new Intl.DateTimeFormat('en-GB', { timeZone: ZONA, hour: '2-digit', minute: '2-digit', hour12: false })
 
-/** Fecha compacta para la tabla del tablero: día en una línea, hora en otra. */
+/** Fecha compacta para la tabla del tablero: "24/08/26" en una línea, la hora en otra. */
 export function fechaTablero(iso: string | null | undefined): { dia: string; hora: string } | null {
   if (!iso) return null
   const ms = Date.parse(iso)
   if (!Number.isFinite(ms)) return null
   const d = new Date(ms)
-  const dia = formatoFechaCorta(DIA_HONDURAS.format(d))
-  if (!dia) return null
-  return { dia, hora: HORA_HONDURAS.format(d) }
+  const [anio, mes, dia] = DIA_HONDURAS.format(d).split('-')
+  if (!anio || !mes || !dia) return null
+  return { dia: `${dia}/${mes}/${anio.slice(2)}`, hora: HORA_HONDURAS.format(d) }
 }
