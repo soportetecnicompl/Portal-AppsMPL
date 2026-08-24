@@ -405,16 +405,16 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
 
             <div className="flex justify-between pt-2">
               <button
-                onClick={() => window.location.reload()}
-                className="text-sm text-ink-60 hover:text-brand-100 px-4 py-2 transition-colors"
+                onClick={() => router.push(`/portales/seguros/reclamos/${creado.id}`)}
+                className="text-sm font-semibold px-4 py-2 rounded-sm border border-brand-10 text-brand-100 bg-ink-0 hover:bg-brand-10/40 transition-colors"
               >
-                Crear otro reclamo
+                Ver reclamo
               </button>
               <button
-                onClick={() => router.push(`/portales/seguros/reclamos/${creado.id}`)}
+                onClick={() => window.location.reload()}
                 className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-5 py-2 rounded-sm transition-colors"
               >
-                Ver reclamo →
+                Crear otro reclamo
               </button>
             </div>
           </div>
