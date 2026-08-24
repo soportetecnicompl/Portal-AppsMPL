@@ -5,7 +5,8 @@
  * enseñen siempre lo mismo.
  */
 
-import { esColectiva } from './vigencia-poliza'
+import { esColectiva, formatoFechaCorta } from './vigencia-poliza'
+import { ZONA } from '@/lib/formato'
 
 interface ConNumeroPoliza {
   poliza_maestra?: string
@@ -27,4 +28,20 @@ export function numeroPolizaVisible(p: ConNumeroPoliza): string {
 export function etiquetaTipo(nombre: string, ramo: unknown): string {
   if (typeof ramo !== 'string' || !ramo.trim()) return nombre
   return `${nombre} · ${esColectiva(ramo) ? 'Colectiva' : 'Individual'}`
+}
+
+// 'en-CA' porque su formato es AAAA-MM-DD, el que espera formatoFechaCorta;
+// las zonas explícitas evitan el corrimiento de día de Vercel (corre en UTC).
+const DIA_HONDURAS = new Intl.DateTimeFormat('en-CA', { timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit' })
+const HORA_HONDURAS = new Intl.DateTimeFormat('en-GB', { timeZone: ZONA, hour: '2-digit', minute: '2-digit', hour12: false })
+
+/** Fecha compacta para la tabla del tablero: día en una línea, hora en otra. */
+export function fechaTablero(iso: string | null | undefined): { dia: string; hora: string } | null {
+  if (!iso) return null
+  const ms = Date.parse(iso)
+  if (!Number.isFinite(ms)) return null
+  const d = new Date(ms)
+  const dia = formatoFechaCorta(DIA_HONDURAS.format(d))
+  if (!dia) return null
+  return { dia, hora: HORA_HONDURAS.format(d) }
 }
