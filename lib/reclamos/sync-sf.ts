@@ -9,10 +9,6 @@ import { cabecerasWebhook } from './webhook-auth'
  * los del flujo y no se pueden cambiar desde aquí: `iddetalle` en minúsculas,
  * `Diagnostico` con mayúscula inicial.
  *
- * La fecha del gasto NO viaja: el nodo "Crear Reclamo Final" del flujo no
- * tiene un campo de Salesforce para ella (solo Fecha_Reclamacion__c, que se
- * auto-asigna con la fecha de hoy). Se queda registrada en el portal.
- *
  * `reclamo_id` (UUID de Supabase) viaja como llave de deduplicación en n8n.
  */
 export interface PayloadReclamoSF {
@@ -24,6 +20,8 @@ export interface PayloadReclamoSF {
   reclamo_id: string
   /** Correo del usuario del portal que creó el reclamo: el flujo lo usa para asignar el propietario del Case. */
   creador_email: string
+  /** AAAA-MM-DD; el flujo la mapea al campo "Fecha del Gasto" (Primer_Sintoma__c) del Case. */
+  fecha_gasto: string
 }
 
 export interface ArchivoAdjunto {
@@ -46,6 +44,8 @@ export function construirFormData(payload: PayloadReclamoSF, archivos: ArchivoAd
   if (payload.dependienteid) fd.append('dependienteid', payload.dependienteid)
   fd.append('reclamo_id', payload.reclamo_id)
   fd.append('creador_email', payload.creador_email)
+  // El flujo hace `fecha_gasto || null`: vacía no aporta nada
+  if (payload.fecha_gasto) fd.append('fecha_gasto', payload.fecha_gasto)
 
   archivos.forEach((a, i) => {
     fd.append(`archivo${i}`, new File([a.datos], a.nombre, { type: a.tipo }))
@@ -99,6 +99,7 @@ export async function enviarReclamoASalesforce(
       dependienteid: datos.dependiente_id ?? '',
       reclamo_id: reclamoId,
       creador_email: reclamo.creado_por_email ?? '',
+      fecha_gasto: reclamo.fecha_gasto ?? '',
     },
     archivos,
   )
