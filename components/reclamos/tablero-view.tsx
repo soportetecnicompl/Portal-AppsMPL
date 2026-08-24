@@ -162,8 +162,8 @@ export function TableroView({ reclamos, tipos }: Props) {
                     onClick={() => router.push(`/portales/seguros/reclamos/${r.id}`)}
                     className="border-b border-brand-10/50 last:border-0 hover:bg-brand-10/40 cursor-pointer"
                   >
-                    <td className="px-4 py-3 font-mono text-xs font-semibold text-brand-100">{r.numero}</td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 align-top font-mono text-xs font-semibold text-brand-100">{r.numero}</td>
+                    <td className="px-4 py-3 align-top">
                       <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border border-brand-10 bg-brand-10 text-brand-100 whitespace-nowrap">
                         {t?.nombre ?? r.tipo_id}
                       </span>
@@ -172,24 +172,24 @@ export function TableroView({ reclamos, tipos }: Props) {
                         return st && <span className="block text-[11px] text-ink-60 mt-0.5 pl-2">{st}</span>
                       })()}
                     </td>
-                    <td className="px-4 py-3 text-brand-100">
+                    <td className="px-4 py-3 align-top text-brand-100">
                       {r.afectado_nombre || r.asegurado_nombre || '—'}
                       {r.asegurado_identidad && <span className="block text-[11px] text-ink-40">{r.asegurado_identidad}</span>}
                     </td>
-                    <td className="px-4 py-3 text-[11px] text-ink-60">{r.poliza_numero || '—'}</td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 align-top text-[11px] text-ink-60">{r.poliza_numero || '—'}</td>
+                    <td className="px-4 py-3 align-top">
                       <span className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border ${em.bg} ${em.color}`}>
                         <span className={`w-1.5 h-1.5 rounded-full ${em.dot}`} />{em.label}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-xs text-ink-60">{agenteDe(r) || <span className="text-ink-40">Sin asignar</span>}</td>
-                    <td className="px-4 py-3 text-xs text-ink-60 whitespace-nowrap">
+                    <td className="px-4 py-3 align-top text-xs text-ink-60">{agenteDe(r) || <span className="text-ink-40">Sin asignar</span>}</td>
+                    <td className="px-4 py-3 align-top text-xs text-ink-60 whitespace-nowrap">
                       {(() => {
                         const f = fechaTablero(r.created_at)
                         return f ? <>{f.dia}<span className="block text-[11px] text-ink-40">{f.hora}</span></> : '—'
                       })()}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 align-top">
                       {r.sf_sync_estado === 'sincronizado'
                         ? <span title="Sincronizado"><CheckCircle2 className="w-4 h-4 text-success-150" strokeWidth={2} aria-label="Sincronizado" /></span>
                         : r.sf_sync_estado === 'error'
