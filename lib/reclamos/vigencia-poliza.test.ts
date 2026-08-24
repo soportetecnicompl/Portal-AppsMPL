@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { cubreFecha, ordenarPolizasPorVigencia, esColectiva, formatoFechaCorta } from './vigencia-poliza'
+import { cubreFecha, ordenarPolizasPorVigencia, esColectiva, formatoFechaCorta, tieneCoincidencia, agruparPolizas, polizaInicial } from './vigencia-poliza'
 
 describe('cubreFecha', () => {
   it('true cuando la fecha cae dentro de la vigencia (inclusive)', () => {
@@ -48,5 +48,68 @@ describe('formatoFechaCorta', () => {
   it('devuelve null con fechas ausentes o no ISO', () => {
     expect(formatoFechaCorta('N/D')).toBeNull()
     expect(formatoFechaCorta(undefined)).toBeNull()
+  })
+})
+
+describe('tieneCoincidencia', () => {
+  it('true cuando el titular coincidió con la búsqueda', () => {
+    expect(tieneCoincidencia({ coincide_titular: true })).toBe(true)
+  })
+
+  it('true cuando algún dependiente coincidió', () => {
+    expect(tieneCoincidencia({ dependientes: [{ coincide: false }, { coincide: true }] })).toBe(true)
+  })
+
+  it('false sin coincidencias', () => {
+    expect(tieneCoincidencia({ dependientes: [{}] })).toBe(false)
+    expect(tieneCoincidencia({})).toBe(false)
+  })
+})
+
+describe('agruparPolizas', () => {
+  const hoy = '2026-08-24'
+  const vigente = { detalle_id: 'a', vigencia_desde: '2026-01-01', vencimiento: '2027-01-01' }
+  const vigenteCoincide = { detalle_id: 'b', vigencia_desde: '2026-01-01', vencimiento: '2027-01-01', coincide_titular: true }
+  const vieja = { detalle_id: 'c', vigencia_desde: '2024-01-01', vencimiento: '2025-01-01' }
+  const viejaCoincide = { detalle_id: 'd', vigencia_desde: '2024-01-01', vencimiento: '2025-01-01', coincide_titular: true }
+
+  it('separa las que cubren hoy de las anteriores', () => {
+    const g = agruparPolizas([vieja, vigente], hoy)
+    expect(g.cubrenHoy.map(p => p.detalle_id)).toEqual(['a'])
+    expect(g.anteriores.map(p => p.detalle_id)).toEqual(['c'])
+  })
+
+  it('dentro de cada grupo, las coincidencias van primero', () => {
+    const g = agruparPolizas([vigente, vigenteCoincide, vieja, viejaCoincide], hoy)
+    expect(g.cubrenHoy.map(p => p.detalle_id)).toEqual(['b', 'a'])
+    expect(g.anteriores.map(p => p.detalle_id)).toEqual(['d', 'c'])
+  })
+})
+
+describe('polizaInicial', () => {
+  const hoy = '2026-08-24'
+  it('prefiere la que coincide y cubre hoy', () => {
+    const polizas = [
+      { detalle_id: 'a', vigencia_desde: '2026-01-01', vencimiento: '2027-01-01' },
+      { detalle_id: 'b', vigencia_desde: '2026-01-01', vencimiento: '2027-01-01', coincide_titular: true },
+    ]
+    expect(polizaInicial(polizas, hoy)).toBe('b')
+  })
+
+  it('sin coincidencias, la primera que cubre hoy', () => {
+    const polizas = [
+      { detalle_id: 'c', vigencia_desde: '2024-01-01', vencimiento: '2025-01-01' },
+      { detalle_id: 'a', vigencia_desde: '2026-01-01', vencimiento: '2027-01-01' },
+    ]
+    expect(polizaInicial(polizas, hoy)).toBe('a')
+  })
+
+  it('sin vigentes, la primera de la lista', () => {
+    const polizas = [{ detalle_id: 'c', vigencia_desde: '2024-01-01', vencimiento: '2025-01-01' }]
+    expect(polizaInicial(polizas, hoy)).toBe('c')
+  })
+
+  it('null con lista vacía', () => {
+    expect(polizaInicial([], hoy)).toBeNull()
   })
 })
