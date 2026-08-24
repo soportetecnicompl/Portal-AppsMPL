@@ -4,14 +4,12 @@ import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { FileText, X } from 'lucide-react'
 import { ESTADO_META } from '@/lib/reclamos/estados'
-import { filtrarReclamos, CRITERIOS_VACIOS, SIN_ASIGNAR, LIMITE_RECLAMOS, type CriteriosFiltro, type Orden } from '@/lib/reclamos/filtros'
+import { filtrarReclamos, agenteDe, CRITERIOS_VACIOS, SIN_ASIGNAR, LIMITE_RECLAMOS, type CriteriosFiltro, type Orden } from '@/lib/reclamos/filtros'
+import { etiquetaTipo } from '@/lib/reclamos/presentacion'
+import { fechaHora } from '@/lib/formato'
 import type { Reclamo, ReclamoTipo, EstadoReclamo } from '@/lib/reclamos/types'
 
 const SEL = 'border border-brand-10 rounded-sm px-2.5 py-2 text-sm text-brand-100 bg-ink-0 outline-none focus:border-brand focus:ring-2 focus:ring-brand-10'
-
-function diasDesde(iso: string) {
-  return Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000)
-}
 
 const ESTADOS: EstadoReclamo[] = [
   'nuevo', 'documentacion_incompleta', 'en_proceso', 'enviado_aseguradora', 'aprobado', 'rechazado', 'pagado_cerrado',
@@ -34,7 +32,7 @@ export function TableroView({ reclamos, tipos }: Props) {
     setC(prev => ({ ...prev, [k]: v }))
 
   const agentes = useMemo(
-    () => Array.from(new Set(reclamos.map(r => r.agente_email).filter((a): a is string => !!a))).sort(),
+    () => Array.from(new Set(reclamos.map(agenteDe).filter((a): a is string => !!a))).sort(),
     [reclamos],
   )
 
@@ -151,7 +149,7 @@ export function TableroView({ reclamos, tipos }: Props) {
                 <th className="px-4 py-3 font-semibold">Póliza</th>
                 <th className="px-4 py-3 font-semibold">Estado</th>
                 <th className="px-4 py-3 font-semibold">Agente</th>
-                <th className="px-4 py-3 font-semibold">Días</th>
+                <th className="px-4 py-3 font-semibold">Fecha</th>
                 <th className="px-4 py-3 font-semibold">Sync</th>
               </tr>
             </thead>
@@ -168,7 +166,7 @@ export function TableroView({ reclamos, tipos }: Props) {
                     <td className="px-4 py-3 font-mono text-xs font-semibold text-brand-100">{r.numero}</td>
                     <td className="px-4 py-3">
                       <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border border-brand-10 bg-brand-10 text-brand-100">
-                        {t?.nombre ?? r.tipo_id}
+                        {etiquetaTipo(t?.nombre ?? r.tipo_id, (r.datos_tipo as { ramo?: unknown }).ramo)}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-brand-100">
@@ -181,8 +179,8 @@ export function TableroView({ reclamos, tipos }: Props) {
                         <span className={`w-1.5 h-1.5 rounded-full ${em.dot}`} />{em.label}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-ink-60">{r.agente_email || <span className="text-ink-40">Sin asignar</span>}</td>
-                    <td className="px-4 py-3 text-ink-60">{diasDesde(r.created_at)}d</td>
+                    <td className="px-4 py-3 text-ink-60">{agenteDe(r) || <span className="text-ink-40">Sin asignar</span>}</td>
+                    <td className="px-4 py-3 text-ink-60 whitespace-nowrap">{fechaHora(r.created_at)}</td>
                     <td className="px-4 py-3">
                       {r.sf_sync_estado === 'sincronizado' ? <span className="text-[11px] text-success-150">Sincronizado</span>
                         : r.sf_sync_estado === 'error' ? <span className="text-[11px] text-error-150" title={r.sf_sync_error ?? 'Error de sincronización'}>Error</span>

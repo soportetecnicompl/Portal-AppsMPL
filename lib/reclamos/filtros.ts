@@ -28,6 +28,14 @@ export const CRITERIOS_VACIOS: CriteriosFiltro = {
   orden: 'reciente',
 }
 
+/**
+ * Agente efectivo del reclamo: el asignado, y si no hay, quien lo creó.
+ * Es lo que muestra la columna Agente y lo que usa su filtro.
+ */
+export function agenteDe(r: Pick<Reclamo, 'agente_email' | 'creado_por_email'>): string | null {
+  return r.agente_email || r.creado_por_email || null
+}
+
 /** Monto del reclamo. Vive en datos_tipo, que es jsonb y puede traer texto. */
 export function montoDe(r: Reclamo): number {
   const v = (r.datos_tipo as { total?: unknown }).total
@@ -49,9 +57,10 @@ export function filtrarReclamos(reclamos: Reclamo[], c: CriteriosFiltro): Reclam
     if (c.estado !== 'todos' && r.estado !== c.estado) return false
 
     if (c.agente !== 'todos') {
+      const agente = agenteDe(r)
       if (c.agente === SIN_ASIGNAR) {
-        if (r.agente_email) return false
-      } else if (r.agente_email !== c.agente) return false
+        if (agente) return false
+      } else if (agente !== c.agente) return false
     }
 
     if (texto) {

@@ -25,6 +25,8 @@ export const gastosMedicosSchema = z.object({
   detalle_id:     z.string().trim().min(1, 'Falta la referencia de la póliza (detalle_id)'),
   dependiente_id: z.string().trim().default(''),
   certificado:    z.string().trim().default(''),
+  /** Ramo de la póliza ("Gastos Médicos Colectivo" / "... Individual"): el tablero rotula el tipo con él. */
+  ramo:           z.string().trim().default(''),
 })
 export type GastosMedicosData = z.infer<typeof gastosMedicosSchema>
 
