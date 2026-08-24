@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { numeroPolizaVisible, etiquetaTipo } from './presentacion'
+import { numeroPolizaVisible, etiquetaTipo, fechaTablero } from './presentacion'
 
 describe('numeroPolizaVisible', () => {
   it('prefiere la póliza maestra, que es la que muestra el selector de búsqueda', () => {
@@ -23,5 +23,20 @@ describe('etiquetaTipo', () => {
     expect(etiquetaTipo('Gastos Médicos', undefined)).toBe('Gastos Médicos')
     expect(etiquetaTipo('Gastos Médicos', '')).toBe('Gastos Médicos')
     expect(etiquetaTipo('Gastos Médicos', 123)).toBe('Gastos Médicos')
+  })
+})
+
+describe('fechaTablero', () => {
+  it('convierte el instante UTC a día y hora de Honduras (UTC-6), compactos', () => {
+    expect(fechaTablero('2026-08-24T18:42:22.000Z')).toEqual({ dia: '24 ago 2026', hora: '12:42' })
+  })
+
+  it('el corrimiento de zona puede cambiar el día', () => {
+    expect(fechaTablero('2026-08-25T03:10:00.000Z')).toEqual({ dia: '24 ago 2026', hora: '21:10' })
+  })
+
+  it('null con fechas ausentes o inválidas', () => {
+    expect(fechaTablero('')).toBeNull()
+    expect(fechaTablero('no-es-fecha')).toBeNull()
   })
 })

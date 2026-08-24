@@ -5,8 +5,7 @@ import { useRouter } from 'next/navigation'
 import { FileText, X } from 'lucide-react'
 import { ESTADO_META } from '@/lib/reclamos/estados'
 import { filtrarReclamos, agenteDe, CRITERIOS_VACIOS, SIN_ASIGNAR, LIMITE_RECLAMOS, type CriteriosFiltro, type Orden } from '@/lib/reclamos/filtros'
-import { etiquetaTipo } from '@/lib/reclamos/presentacion'
-import { fechaHora } from '@/lib/formato'
+import { etiquetaTipo, fechaTablero } from '@/lib/reclamos/presentacion'
 import type { Reclamo, ReclamoTipo, EstadoReclamo } from '@/lib/reclamos/types'
 
 const SEL = 'border border-brand-10 rounded-sm px-2.5 py-2 text-sm text-brand-100 bg-ink-0 outline-none focus:border-brand focus:ring-2 focus:ring-brand-10'
@@ -179,8 +178,13 @@ export function TableroView({ reclamos, tipos }: Props) {
                         <span className={`w-1.5 h-1.5 rounded-full ${em.dot}`} />{em.label}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-ink-60">{agenteDe(r) || <span className="text-ink-40">Sin asignar</span>}</td>
-                    <td className="px-4 py-3 text-ink-60 whitespace-nowrap">{fechaHora(r.created_at)}</td>
+                    <td className="px-4 py-3 text-xs text-ink-60">{agenteDe(r) || <span className="text-ink-40">Sin asignar</span>}</td>
+                    <td className="px-4 py-3 text-xs text-ink-60 whitespace-nowrap">
+                      {(() => {
+                        const f = fechaTablero(r.created_at)
+                        return f ? <>{f.dia}<span className="block text-[11px] text-ink-40">{f.hora}</span></> : '—'
+                      })()}
+                    </td>
                     <td className="px-4 py-3">
                       {r.sf_sync_estado === 'sincronizado' ? <span className="text-[11px] text-success-150">Sincronizado</span>
                         : r.sf_sync_estado === 'error' ? <span className="text-[11px] text-error-150" title={r.sf_sync_error ?? 'Error de sincronización'}>Error</span>
