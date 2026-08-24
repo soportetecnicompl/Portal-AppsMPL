@@ -9,6 +9,7 @@ const PAYLOAD = {
   dependienteid: '',
   reclamo_id: 'b7e6a1c2-0000-4000-8000-000000000001',
   creador_email: 'karen.rodriguez@mpl.hn',
+  fecha_gasto: '2026-08-22',
 }
 
 describe('construirFormData', () => {
@@ -55,6 +56,16 @@ describe('construirFormData', () => {
   it('incluye reclamo_id, la llave de dedup del flujo', () => {
     const fd = construirFormData(PAYLOAD, [])
     expect(fd.get('reclamo_id')).toBe('b7e6a1c2-0000-4000-8000-000000000001')
+  })
+
+  it('incluye fecha_gasto, que el flujo mapea a Fecha del Gasto del Case', () => {
+    const fd = construirFormData(PAYLOAD, [])
+    expect(fd.get('fecha_gasto')).toBe('2026-08-22')
+  })
+
+  it('omite fecha_gasto cuando está vacía, porque el flujo espera null', () => {
+    const fd = construirFormData({ ...PAYLOAD, fecha_gasto: '' }, [])
+    expect(fd.has('fecha_gasto')).toBe(false)
   })
 })
 
