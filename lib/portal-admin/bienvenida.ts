@@ -27,6 +27,37 @@ export interface CorreoBienvenida {
 
 const ROL_SUPER_ADMIN = 'Super administrador'
 
+/**
+ * URL base con la que se arman los links del correo, sin slash final, o null si
+ * no hay ninguna.
+ *
+ * `NEXTAUTH_URL` gana cuando está: es la forma de apuntar a un dominio propio.
+ * Si no, cae a la URL que Vercel expone sola, para que el correo no dependa de
+ * configurar una variable que ninguna otra parte de la aplicación usa —
+ * NextAuth v5 deduce su URL de las cabeceras y nunca lee `NEXTAUTH_URL`, así que
+ * en producción puede perfectamente no existir.
+ *
+ * Es `VERCEL_PROJECT_PRODUCTION_URL` y no `VERCEL_URL` a propósito: la segunda
+ * apunta al deployment que está corriendo, así que un envío hecho desde un
+ * preview mandaría al usuario a una URL efímera que muere en unos días.
+ */
+export function resolverUrlBase(env: {
+  NEXTAUTH_URL?: string
+  VERCEL_PROJECT_PRODUCTION_URL?: string
+}): string | null {
+  const sinSlashFinal = (url: string) => url.replace(/\/+$/, '')
+
+  const explicita = env.NEXTAUTH_URL?.trim()
+  if (explicita) return sinSlashFinal(explicita)
+
+  // Vercel la entrega como host pelado ("algo.vercel.app"), pero se normaliza el
+  // protocolo por si eso cambia: concatenar a ciegas daría "https://https://…".
+  const deVercel = env.VERCEL_PROJECT_PRODUCTION_URL?.trim()
+  if (deVercel) return `https://${sinSlashFinal(deVercel).replace(/^https?:\/\//, '')}`
+
+  return null
+}
+
 /** Un módulo con `url: '#'` está anunciado pero no existe: no se enlaza. */
 function existe(portal: Portal): boolean {
   return portal.url !== '#'
