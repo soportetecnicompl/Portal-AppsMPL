@@ -351,15 +351,25 @@ laborable le descontaría vacaciones a alguien que tuvo la oficina cerrada.
 fin de semana y `esHabil` ya los excluye por día de la semana, así que esas filas no cambiarían
 ningún cálculo. Si algún día hay turnos de sábado, se agregan con un insert de una línea.
 
-### ⚠️ Lo que queda: 2028, 2029 y 2030 están a medias
+### ✅ 2028, 2029 y 2030 también están cargados (2026-08-24)
 
-Esos tres años tienen los 5 fijos y **cero móviles**, y ése es el caso que el aviso del panel **no
-detecta**: `aniosSinFeriados` avisa cuando un año no tiene NINGÚN feriado, no cuando le faltan
-algunos. O sea que calculan de más y en silencio.
+Migración `20260825000002_rrhh_feriados_moviles_2028_2030.sql`. Con eso **ningún año del rango
+2026-2030 queda a medias**, que era el caso que el aviso del panel no detecta: `aniosSinFeriados`
+avisa cuando un año no tiene NINGÚN feriado, no cuando le faltan algunos.
 
-No bloquea nada hoy —una solicitud de vacaciones de 2028 es improbable— pero hay que cargarlos antes
-de que termine 2027. Las fechas ya están calculadas y anotadas al pie de esa migración; falta
-confirmar la semana de octubre con MPL, como se hizo con 2026.
+| | Semana Santa | Semana Morazánica |
+| --- | --- | --- |
+| **2028** | jue 13 de abril (ver abajo) | mié 4, jue 5 y vie 6 de octubre |
+| **2029** | jue 29 y vie 30 de marzo | mié 3, jue 4 y vie 5 de octubre |
+| **2030** | jue 18 y vie 19 de abril | mié 2, jue 3 y vie 4 de octubre |
+
+**2028 queda con 4 móviles y no 5, y no es un faltante:** el Viernes Santo de 2028 cae el **14 de
+abril**, que ya estaba sembrado como Día de las Américas desde el Incremento 2. La fecha es la clave
+primaria, así que la fila se conserva como `fijo` y sólo se le ajustó el nombre a "Día de las
+Américas y Viernes Santo". El día no es más ni menos feriado por tener dos motivos y ningún cálculo
+cambia — la app sólo lee `fecha`, nunca el nombre.
+
+**El conteo esperado**, entonces: 5 fijos y 5 móviles por año, salvo 2028 que tiene 5 y 4.
 
 ### Verificación después de cargarlos
 
@@ -962,9 +972,8 @@ recorrido de §11-quinquies.
 ## 14-quinquies. Lo que sigue abierto
 
 **~~Bloquea el uso de vacaciones (desde el Incremento 2):~~ ✅ resuelto el 2026-08-24.** Los feriados
-móviles de 2026 y 2027 se cargaron (§2-ter). Queda anotado ahí que 2028-2030 siguen con los fijos y
-sin móviles: no bloquea nada hoy, pero es un año a medias, que es justo lo que el aviso del panel no
-detecta.
+móviles están cargados de **2026 a 2030**, o sea todo el rango que tiene feriados fijos (§2-ter). No
+queda ningún año a medias, que era el caso que el aviso del panel no detecta.
 
 **Bloquea el bloque de asistencia (Tasks 4 a 8, diferidas por decisión de MPL):**
 
