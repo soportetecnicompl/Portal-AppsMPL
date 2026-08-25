@@ -150,7 +150,7 @@ describe('las acciones de incapacidades', () => {
    */
   it('registrar no se apoya en el bloqueo por feriados de las solicitudes', () => {
     expect(codigo(fuente)).not.toContain('diasDelRango')
-    expect(codigo(fuente)).not.toContain('aniosSinFeriados')
+    expect(codigo(fuente)).not.toContain('aniosIncompletos')
   })
 
   it('anular exige un motivo antes de tocar la base', () => {

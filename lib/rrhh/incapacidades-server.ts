@@ -159,13 +159,13 @@ async function resolver(
   filas: readonly FilaCruda[],
   verDiagnostico: boolean,
 ): Promise<IncapacidadResuelta[]> {
-  const [{ fechas: feriados, anios }, dias] = await Promise.all([
+  const [{ fechas: feriados, aniosConMoviles }, dias] = await Promise.all([
     getFeriados(),
     contarDias(filas.map(f => f.id)),
   ])
 
   return filas.map(f => {
-    const conteo = diasDeIncapacidad(f.desde, f.hasta, feriados, anios)
+    const conteo = diasDeIncapacidad(f.desde, f.hasta, feriados, aniosConMoviles)
     const registrados = dias.get(f.id) ?? 0
     const { colaborador, ...caso } = f
 

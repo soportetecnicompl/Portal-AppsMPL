@@ -354,8 +354,8 @@ ningún cálculo. Si algún día hay turnos de sábado, se agregan con un insert
 ### ✅ 2028, 2029 y 2030 también están cargados (2026-08-24)
 
 Migración `20260825000002_rrhh_feriados_moviles_2028_2030.sql`. Con eso **ningún año del rango
-2026-2030 queda a medias**, que era el caso que el aviso del panel no detecta: `aniosSinFeriados`
-avisa cuando un año no tiene NINGÚN feriado, no cuando le faltan algunos.
+2026-2030 queda a medias**. El punto ciego que dejaba pasar ese caso —el aviso miraba si el año
+tenía ALGÚN feriado, no si tenía los móviles— se cerró aparte: ver §19-quinquies.
 
 | | Semana Santa | Semana Morazánica |
 | --- | --- | --- |
@@ -978,7 +978,7 @@ recorrido de §11-quinquies.
 
 **~~Bloquea el uso de vacaciones (desde el Incremento 2):~~ ✅ resuelto el 2026-08-24.** Los feriados
 móviles están cargados de **2026 a 2030**, o sea todo el rango que tiene feriados fijos (§2-ter). No
-queda ningún año a medias, que era el caso que el aviso del panel no detecta.
+queda ningún año a medias, y el punto ciego que no detectaba ese caso también se cerró (§19-quinquies).
 
 **Bloquea el bloque de asistencia (Tasks 4 a 8, diferidas por decisión de MPL):**
 
@@ -1094,3 +1094,53 @@ Es una preferencia de interfaz, no una credencial: la cookie lleva un `1` o un `
 identifique a nadie.
 
 **Nada de esto necesita migración ni configuración.** Entra con el despliegue.
+
+---
+
+# El punto ciego del aviso de feriados (2026-08-24)
+
+## 19-quinquies. El aviso miraba si el año tenía feriados, no si tenía los que faltan
+
+**No necesita migración ni configuración.** Entra con el despliegue.
+
+Los feriados **fijos** se siembran de corrido para varios años; los **móviles** se cargan año por
+año, porque dependen de la Pascua y de un decreto. La comprobación preguntaba "¿este año aparece en
+`rrhh_feriados`?", así que un año con los fijos sembrados y sin los móviles **pasaba el filtro** —
+teniendo cinco días de menos. No es hipotético: 2028, 2029 y 2030 estuvieron exactamente así, y el
+sistema no dijo nada.
+
+Lo que cambia:
+
+- `getFeriados()` ahora lee la columna `tipo` y devuelve **los años que tienen al menos un móvil**,
+  en lugar de los años que tienen algún feriado. El campo viejo se eliminó en vez de dejarlo al
+  lado: así el compilador obliga a los seis consumidores a moverse, y el conjunto equivocado no
+  queda disponible para que alguien lo use por descuido.
+- `aniosSinFeriados` pasa a llamarse **`aniosIncompletos`**. El cuerpo no cambió: lo que estaba mal
+  era el conjunto que se le pasaba, no cómo recorre el rango.
+- Los avisos ya no dicen "no hay feriados cargados para 2031" —que sería falso si los fijos están—
+  sino "faltan los feriados móviles de 2031: Semana Santa y la Semana Morazánica".
+
+**Dónde se nota**, que son los seis lugares donde se hacía la pregunta:
+
+| Dónde | Qué hace |
+| --- | --- |
+| `solicitudes-actions.ts` | **Impide crear** la solicitud de vacaciones |
+| `incapacidades.ts` | **Impide calcular** el reparto patrono / IHSS |
+| Vacaciones, Calendario, panel de SLA de tickets | Avisan |
+| `incapacidades-server.ts` | Alimenta el conteo de cada caso |
+
+**En producción no cambia el comportamiento de ningún año que hoy funcione:** 2026-2030 tienen sus
+móviles desde ayer, y 2031 en adelante no tiene ni fijos ni móviles, así que ya estaba bloqueado. Lo
+que cambia es el día que alguien siembre fijos de 2031-2035 sin los móviles: ahora el sistema lo
+dice, en vez de contar de más.
+
+### Lo que sigue sin detectar
+
+Un año con la Semana Santa cargada y la Morazánica no: tiene móviles, así que pasa. Detectarlo
+pediría saber en qué meses caen, o sea meter el calendario hondureño dentro de `habiles.ts` — lo
+mismo que ese módulo prohíbe para la Pascua. **La defensa es cargar los dos grupos juntos**, como
+hacen las dos migraciones de feriados móviles.
+
+Tampoco puede exigirse un número de móviles por año: lo normal son cinco, pero 2028 tiene cuatro
+porque el Viernes Santo cae sobre el Día de las Américas y esa fila se conserva como fija. Una
+alarma que suena en un año legítimo enseña a ignorar la alarma.

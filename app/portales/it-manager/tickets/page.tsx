@@ -37,7 +37,7 @@ export default async function TicketsPage() {
       <TicketsView
         tickets={tickets}
         feriados={[...feriados.fechas]}
-        aniosFeriados={[...feriados.anios]}
+        aniosConMoviles={[...feriados.aniosConMoviles]}
       />
     </div>
   )

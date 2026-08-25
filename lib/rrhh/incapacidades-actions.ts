@@ -71,8 +71,8 @@ async function asegurarDias(
   hasta: string,
   email: string,
 ): Promise<Resultado<{ dias: number }>> {
-  const { fechas: feriados, anios } = await getFeriados()
-  const conteo = diasDeIncapacidad(desde, hasta, feriados, anios)
+  const { fechas: feriados, aniosConMoviles } = await getFeriados()
+  const conteo = diasDeIncapacidad(desde, hasta, feriados, aniosConMoviles)
 
   if (conteo.fechasHabiles.length === 0) {
     return { ok: true, dias: 0 }

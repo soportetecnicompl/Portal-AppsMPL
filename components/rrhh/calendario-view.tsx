@@ -47,9 +47,9 @@ export function CalendarioView({
         <div className="bg-warning-10 border border-warning-150/25 rounded-md px-4 py-3 flex items-start gap-2">
           <TriangleAlert className="w-4 h-4 text-warning-150 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
           <p className="text-sm text-ink-60 leading-relaxed">
-            No hay feriados cargados para <strong className="text-warning-200">{mes.slice(0, 4)}</strong>,
-            así que este mes los pinta todos como días hábiles. Faltan los móviles — Semana Santa y
-            Semana Morazánica.
+            Faltan los feriados móviles de <strong className="text-warning-200">{mes.slice(0, 4)}</strong>
+            — Semana Santa y la Semana Morazánica —, así que este mes los pinta como días hábiles
+            cualquiera.
           </p>
         </div>
       )}

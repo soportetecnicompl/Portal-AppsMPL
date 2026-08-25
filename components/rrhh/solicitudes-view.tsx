@@ -88,10 +88,10 @@ export function SolicitudesView({
         <div className="bg-warning-10 border border-warning-150/25 rounded-md px-4 py-3 flex items-start gap-2">
           <TriangleAlert className="w-4 h-4 text-warning-150 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
           <p className="text-sm text-ink-60 leading-relaxed">
-            Falta cargar los feriados de <strong className="text-warning-200">{aniosFaltantes.join(' y ')}</strong>.
+            Faltan los feriados móviles de <strong className="text-warning-200">{aniosFaltantes.join(' y ')}</strong>.
             Sin ellos el conteo de días hábiles daría más días de los reales, así que crear y
-            aprobar solicitudes en esos años está bloqueado. Los fijos ya están sembrados; faltan
-            los móviles — Semana Santa y Semana Morazánica.
+            aprobar solicitudes en esos años está bloqueado. Los fijos pueden estar sembrados y aun así
+            faltar éstos: Semana Santa y la Semana Morazánica.
           </p>
         </div>
       )}

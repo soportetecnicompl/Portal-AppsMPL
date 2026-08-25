@@ -21,13 +21,13 @@ interface Props {
   tickets: Ticket[]
   /** Feriados como fechas ISO. El SLA corre en horario laboral y se detiene en ellos (issue #13). */
   feriados: string[]
-  /** Los años que TIENEN feriados cargados, para que el panel avise si falta alguno. */
-  aniosFeriados: number[]
+  /** Los años con los feriados MÓVILES cargados, para que el panel avise si falta alguno. */
+  aniosConMoviles: number[]
 }
 
 type StatusFilter = TicketStatus | 'todos' | 'activos'
 
-export function TicketsView({ tickets, feriados, aniosFeriados }: Props) {
+export function TicketsView({ tickets, feriados, aniosConMoviles }: Props) {
   const router = useRouter()
   const { canCreate, canEdit, canDelete, canTicket } = usePerms()
   const [isPending, startTransition] = useTransition()
@@ -143,7 +143,7 @@ export function TicketsView({ tickets, feriados, aniosFeriados }: Props) {
       </div>
 
       {/* Dashboard SLA */}
-      <SLADashboard tickets={tickets} feriados={feriadosSet} aniosFeriados={aniosFeriados} />
+      <SLADashboard tickets={tickets} feriados={feriadosSet} aniosConMoviles={aniosConMoviles} />
 
       {/* Tabs de estado */}
       <div className="flex gap-1 mb-4 flex-wrap">
