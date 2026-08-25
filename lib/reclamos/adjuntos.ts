@@ -41,8 +41,19 @@ export function validarLote(cantidadActual: number, nuevos: number): Resultado {
  */
 export function rutaAdjunto(reclamoId: string, nombre: string, uuid: string): string {
   const punto = nombre.lastIndexOf('.')
-  const ext = punto > 0 ? nombre.slice(punto).toLowerCase() : ''
-  const base = (punto > 0 ? nombre.slice(0, punto) : nombre)
+  const cola = punto > 0 ? nombre.slice(punto) : ''
+
+  // La cola solo se acepta como extensión si PARECE una extensión. No es un
+  // detalle: en '../../etc/passwd' el último punto está en la posición 4, así
+  // que tomar todo lo que sigue como extensión dejaba './etc/passwd' sin sanear
+  // y metía barras en la clave del objeto. Con eso la clave dejaba de tener dos
+  // segmentos, y `formaValidaDePath` —que el borrado exige— la rechazaba: el
+  // archivo se subía, se registraba y ya no se podía borrar. Con este filtro
+  // esa cola no califica y el nombre entero pasa por el saneado.
+  // Es la misma corrección que `rutaDocumento` en lib/rrhh/documentos.ts.
+  const esExtension = /^\.[a-zA-Z0-9]{1,10}$/.test(cola)
+  const ext = esExtension ? cola.toLowerCase() : ''
+  const base = (esExtension ? nombre.slice(0, punto) : nombre)
     .replace(/[^a-zA-Z0-9._-]+/g, '_')
     .slice(0, 60)
   return `${reclamoId}/${uuid}-${base}${ext}`

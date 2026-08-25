@@ -86,6 +86,33 @@ describe('rutaAdjunto', () => {
     expect(ruta.endsWith('.pdf')).toBe(true)
     expect(ruta.length).toBeLessThan(150)
   })
+
+  /**
+   * El nombre lo manda el cliente, y todo lo que seguía al último punto se tomaba como extensión
+   * SIN pasar por el saneado. Con '../../etc/passwd' el último punto está en la posición 4, así que
+   * './etc/passwd' entraba crudo y la clave del objeto terminaba con barras de más.
+   *
+   * Lo que eso rompe hoy: la clave deja de tener dos segmentos, y `formaValidaDePath` —que el
+   * borrado exige— la rechaza. O sea que el archivo se sube, se registra, y después NO se puede
+   * borrar. Y cualquier consumidor que trate esa clave como ruta de disco tendría un traversal de
+   * verdad. Es el mismo agujero que `lib/rrhh/documentos.ts` ya cerró.
+   */
+  it('no deja que el nombre inyecte barras en la clave del objeto', () => {
+    const ruta = rutaAdjunto('rec-1', '../../etc/passwd', UUID)
+
+    expect(ruta).toBe(`rec-1/${UUID}-.._.._etc_passwd`)
+    expect(ruta.split('/')).toHaveLength(2)
+    expect(formaValidaDePath(rutaAdjunto(UUID_2, '../../etc/passwd', UUID))).toBe(true)
+  })
+
+  it('la cola sólo es extensión si parece una extensión', () => {
+    // Sin el filtro, '.de vacaciones' pasaba entero y dejaba un espacio en la clave del bucket.
+    expect(rutaAdjunto('rec-1', 'foto.de vacaciones', UUID)).toBe(`rec-1/${UUID}-foto.de_vacaciones`)
+  })
+
+  it('la extensión de verdad se conserva, en minúsculas', () => {
+    expect(rutaAdjunto('rec-1', 'Factura.PDF', UUID)).toBe(`rec-1/${UUID}-Factura.pdf`)
+  })
 })
 
 describe('decidirAccionAlQuitar', () => {
