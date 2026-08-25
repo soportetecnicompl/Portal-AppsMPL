@@ -331,36 +331,35 @@ Van **después** de las siete anteriores. Ya las corriste; quedan anotadas para 
 9. `supabase/migrations/20260822000004_rrhh_colaborador_solicita.sql` — sube `can_create` del rol
    `colaborador` para que pueda pedir sus propias vacaciones.
 
-## 2-ter. LO ÚNICO QUE BLOQUEA EL USO: los feriados móviles
+## 2-ter. ~~LO ÚNICO QUE BLOQUEA EL USO: los feriados móviles~~ ✅ RESUELTO (2026-08-24)
 
-Hasta que estén cargados, **crear y aprobar solicitudes en 2026 y 2027 está bloqueado a
-propósito**, y el calendario avisa arriba que está pintando esos días como hábiles. No es un error:
-sin los móviles el conteo de días hábiles da MÁS días de los reales y el número sale plausible, así
-que nadie lo notaría. Un feriado mal contado descuenta un día de vacaciones que no corresponde, y
-eso el colaborador sí lo nota.
+Los móviles de **2026 y 2027 ya están** en la migración `20260825000001_rrhh_feriados_moviles.sql`.
+Con eso se desbloquea crear y aprobar solicitudes en esos dos años.
 
-Están sembrados los **5 fijos** de 2026 a 2030 (1 de enero, 14 de abril, 1 de mayo, 15 de
-septiembre, 25 de diciembre) y **cero móviles**. Verificado contra la base: 25 filas, todas `fijo`.
+| | Semana Santa | Semana Morazánica |
+| --- | --- | --- |
+| **2026** | jue 2 y vie 3 de abril | mié 7, jue 8 y vie 9 de octubre |
+| **2027** | jue 25 y vie 26 de marzo | mié 6, jue 7 y vie 8 de octubre |
 
-**Semana Santa** — jueves, viernes y sábado. Estas fechas son **candidatas y hay que confirmarlas**
-contra el calendario oficial antes de cargarlas; no salen de ningún cálculo del sistema:
+Las de Semana Santa salen de la Pascua (algoritmo de Meeus: 5 de abril de 2026 y 28 de marzo de
+2027) y coinciden con las candidatas que estaban anotadas acá, calculadas por separado. La semana de
+octubre la **confirmó MPL**: cierra miércoles, jueves y viernes completos. El decreto habla del
+miércoles a partir del mediodía, pero la tabla guarda días enteros y contar ese medio día como
+laborable le descontaría vacaciones a alguien que tuvo la oficina cerrada.
 
-```sql
--- CONFIRMAR LAS FECHAS ANTES DE CORRER. Es seguro correrlo más de una vez.
-insert into rrhh_feriados (fecha, nombre, tipo) values
-  ('2026-04-02', 'Jueves Santo',  'movil'),
-  ('2026-04-03', 'Viernes Santo', 'movil'),
-  ('2026-04-04', 'Sábado Santo',  'movil'),
-  ('2027-03-25', 'Jueves Santo',  'movil'),
-  ('2027-03-26', 'Viernes Santo', 'movil'),
-  ('2027-03-27', 'Sábado Santo',  'movil')
-on conflict (fecha) do nothing;
-```
+**No se carga el Sábado de Gloria** (ni el sábado y domingo de la Morazánica): en MPL no se trabaja
+fin de semana y `esHabil` ya los excluye por día de la semana, así que esas filas no cambiarían
+ningún cálculo. Si algún día hay turnos de sábado, se agregan con un insert de una línea.
 
-**Semana Morazánica** — la regla del Decreto 130-2014 (que consolidó el 3, 12 y 21 de octubre) **no
-se puede afirmar con certeza desde acá**, y por eso no hay ni fechas candidatas. Hace falta que
-alguien de MPL confirme qué días exactos aplica la empresa en 2026 y 2027. Con esas fechas la carga
-es el mismo `insert` de arriba cambiando el nombre a `'Semana Morazánica'`.
+### ⚠️ Lo que queda: 2028, 2029 y 2030 están a medias
+
+Esos tres años tienen los 5 fijos y **cero móviles**, y ése es el caso que el aviso del panel **no
+detecta**: `aniosSinFeriados` avisa cuando un año no tiene NINGÚN feriado, no cuando le faltan
+algunos. O sea que calculan de más y en silencio.
+
+No bloquea nada hoy —una solicitud de vacaciones de 2028 es improbable— pero hay que cargarlos antes
+de que termine 2027. Las fechas ya están calculadas y anotadas al pie de esa migración; falta
+confirmar la semana de octubre con MPL, como se hizo con 2026.
 
 ### Verificación después de cargarlos
 
@@ -962,9 +961,10 @@ recorrido de §11-quinquies.
 
 ## 14-quinquies. Lo que sigue abierto
 
-**Bloquea el uso de vacaciones (desde el Incremento 2):** los feriados móviles de 2026 y 2027
-(§2-ter). Es lo único que sigue impidiendo crear y aprobar solicitudes en esos años. Y ahora también
-afecta al reparto de una incapacidad si el parámetro se cuenta en días hábiles.
+**~~Bloquea el uso de vacaciones (desde el Incremento 2):~~ ✅ resuelto el 2026-08-24.** Los feriados
+móviles de 2026 y 2027 se cargaron (§2-ter). Queda anotado ahí que 2028-2030 siguen con los fijos y
+sin móviles: no bloquea nada hoy, pero es un año a medias, que es justo lo que el aviso del panel no
+detecta.
 
 **Bloquea el bloque de asistencia (Tasks 4 a 8, diferidas por decisión de MPL):**
 
