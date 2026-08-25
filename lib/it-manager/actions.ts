@@ -11,7 +11,7 @@ import {
   idSchema, idsSchema, primerError, vincularSchema,
 } from './schemas'
 import { etiquetaEquipo } from './vinculos'
-import type { ActivityType, Employee } from './types'
+import type { ActivityType } from './types'
 
 /**
  * Contrato de retorno de las Server Actions: o `error` con un mensaje en

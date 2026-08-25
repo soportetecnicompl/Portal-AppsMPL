@@ -54,7 +54,7 @@ interface Props {
 }
 
 export function AmonestacionesView({
-  amonestaciones, colaboradores, miEmail, miEmployeeId, hoy, ventanaMeses, puedeEditar, puedeBorrar,
+  amonestaciones, colaboradores, miEmployeeId, hoy, ventanaMeses, puedeEditar, puedeBorrar,
 }: Props) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()

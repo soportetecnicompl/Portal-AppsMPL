@@ -6,7 +6,6 @@ import type { LucideIcon } from 'lucide-react'
 import { confirmOffboarding } from '@/lib/it-manager/actions'
 import { empName, licAnnualCost } from '@/lib/it-manager/types'
 import { moneda } from '@/lib/formato'
-import { etiquetaEquipo } from '@/lib/it-manager/vinculos'
 import type { Employee, Asset, License } from '@/lib/it-manager/types'
 import type { ProcesoParaIt } from '@/lib/rrhh/procesos-server'
 

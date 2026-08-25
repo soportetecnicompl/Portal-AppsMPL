@@ -1,7 +1,7 @@
 'use client'
 import { useState, useTransition, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
-import { KeyRound, DollarSign, CheckCircle, XCircle, Users, ClipboardList, Check, Pencil, Trash2, X, AlertTriangle, AlertCircle, Clock } from 'lucide-react'
+import { KeyRound, DollarSign, Users, ClipboardList, Check, Pencil, Trash2, AlertTriangle, AlertCircle, Clock } from 'lucide-react'
 import type { License, Employee } from '@/lib/it-manager/types'
 import { licAnnualCost, empName } from '@/lib/it-manager/types'
 import { createLicense, updateLicense, deleteLicense, assignLicense, revokeLicense } from '@/lib/it-manager/actions'
@@ -46,14 +46,6 @@ function SavingsBadge({ savings }: { savings: number }) {
     <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-success-10 text-success-150 border border-success-150/20">
       <DollarSign className="w-3 h-3" strokeWidth={2} aria-hidden /> Ahorro: {moneda(savings)}/año
     </span>
-  )
-}
-
-function Toast({ msg, type }: { msg: string; type: 'ok' | 'err' }) {
-  return (
-    <div className={`fixed bottom-5 right-5 z-[200] flex items-center gap-2 px-4 py-3 rounded-md shadow-8 text-sm font-medium border ${type === 'ok' ? 'bg-ink-0 border-success-150/20 text-success-150' : 'bg-ink-0 border-error-100/20 text-error-150'}`}>
-      {type === 'ok' ? <CheckCircle className="w-4 h-4" strokeWidth={2} aria-hidden /> : <XCircle className="w-4 h-4" strokeWidth={2} aria-hidden />} {msg}
-    </div>
   )
 }
 

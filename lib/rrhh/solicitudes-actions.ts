@@ -7,7 +7,7 @@ import { aniosIncompletos, contarDiasHabiles, expandirDias } from './habiles'
 import { puedeAccionar, type EstadoSolicitud, type TipoSolicitable } from './estados-solicitud'
 import { periodosDe } from './saldo'
 import { getDisponible } from './saldo-server'
-import { getAusencias, getFeriados, getSolicitud } from './solicitudes'
+import { getFeriados, getSolicitud } from './solicitudes'
 
 const RUTA = '/portales/rrhh'
 const revalidar = () => revalidatePath(RUTA, 'layout')

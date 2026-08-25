@@ -1,6 +1,7 @@
 'use client'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import { Laptop, Monitor, Smartphone, Plug, Package, Check, KeyRound, DollarSign, Info, CircleCheck, ArrowLeft, ArrowRight } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { confirmOnboarding } from '@/lib/it-manager/actions'
@@ -209,10 +210,10 @@ export function OnboardingWizard({ employees, availableAssets, licenses, proceso
               <Info className="w-4 h-4 text-info-150 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
               <p className="text-sm text-ink-60 leading-relaxed">
                 Si la persona no aparece,{' '}
-                <a href="/portales/rrhh/colaboradores"
+                <Link href="/portales/rrhh/colaboradores"
                    className="font-medium text-brand-100 hover:text-brand-hover underline decoration-brand-30">
                   Recursos Humanos tiene que darla de alta
-                </a>{' '}
+                </Link>{' '}
                 primero. Ahí se captura la fecha de ingreso, y de ahí sale la solicitud a este
                 portal para el equipo y las licencias.
               </p>

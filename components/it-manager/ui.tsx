@@ -76,7 +76,11 @@ export function Modal({
   encabezado?: React.ReactNode
 }) {
   const caja = useRef<HTMLDivElement>(null)
-  const tituloId = useRef(`modal-titulo-${siguienteId++}`).current
+
+  // `useId` y no un contador propio: el contador avanza por separado en el servidor y en el
+  // cliente, así que el `aria-labelledby` podía no coincidir entre el HTML servido y el
+  // hidratado. `useId` da un id estable en las dos puntas — es para lo que existe.
+  const tituloId = useId()
 
   // El efecto de abajo corre UNA sola vez, así que lee `onClose` por ref para no
   // quedarse con la versión del primer render.
@@ -122,7 +126,8 @@ export function Modal({
       document.removeEventListener('keydown', onKeyDown)
       previo?.focus()
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Sin `eslint-disable`: la regla ya no reclama estas deps vacías, porque `onClose` se lee por
+    // la ref de arriba. Dejar el disable puesto taparía el día que sí tuviera algo que decir.
   }, [])
 
   return (

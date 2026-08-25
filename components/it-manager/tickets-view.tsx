@@ -29,7 +29,7 @@ type StatusFilter = TicketStatus | 'todos' | 'activos'
 
 export function TicketsView({ tickets, feriados, aniosConMoviles }: Props) {
   const router = useRouter()
-  const { canCreate, canEdit, canDelete, canTicket } = usePerms()
+  const { canDelete, canTicket } = usePerms()
   const [isPending, startTransition] = useTransition()
   const { toasts, show } = useToast()
   const { pedir, dialogo } = useConfirm()

@@ -37,17 +37,6 @@ function Avatar({ name, size = 'md' }: { name: string; size?: 'sm' | 'md' | 'lg'
 }
 
 // ─── Role Badge ───────────────────────────────────────────────
-function RoleBadge({ role }: { role: string }) {
-  const cls =
-    role === 'admin'   ? 'bg-error-10 text-error-150 border-error-100/20' :
-    role === 'tecnico' ? 'bg-info-10 text-info-150 border-info-150/20' :
-                         'bg-ink-10 text-ink-60 border-brand-10'
-  const label =
-    role === 'admin'   ? 'Admin' :
-    role === 'tecnico' ? 'Técnico' : 'Lectura'
-  return <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${cls}`}>{label}</span>
-}
-
 // ─── Modal crear usuario ──────────────────────────────────────
 function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
   const [isPending, startTransition] = useTransition()
@@ -454,12 +443,6 @@ export function UsersPortalView({
     })
   }
 
-  function refresh() {
-    router.refresh()
-    // Keep selected user updated after refresh
-    const updated = users.find(u => u.id === selected?.id)
-    if (updated) setSelected(updated)
-  }
 
   return (
     <div className="flex rounded-md border border-brand-10 shadow-2 overflow-hidden bg-ink-0" style={{ height: 'calc(100vh - 220px)', minHeight: '520px' }}>

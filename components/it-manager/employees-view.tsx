@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import { updateEmployee, deleteEmployee, assignAsset, assignLicense, revokeLicense } from '@/lib/it-manager/actions'
 import { empName, licAnnualCost } from '@/lib/it-manager/types'
 import type { Employee, Asset, License, Sede } from '@/lib/it-manager/types'
@@ -481,14 +482,14 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
             queda porque quitar el botón sin decir dónde quedó el alta sería peor que dejarlo.
           */}
           {canCreate && (
-            <a
+            <Link
               href="/portales/rrhh/colaboradores"
               className="border border-brand-20 text-brand-100 hover:bg-brand-10 text-sm font-semibold px-4 py-2 rounded-sm transition-colors flex items-center gap-1.5"
               title="El alta de colaboradores se hace en Recursos Humanos"
             >
               <UserPlus className="w-4 h-4" strokeWidth={2.5} aria-hidden />
               Dar de alta en RRHH
-            </a>
+            </Link>
           )}
         </div>
       </div>
