@@ -1,9 +1,12 @@
 'use server'
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
-import { getPortalUsers, countUsersWithRole } from './queries'
+import { getPortalUsers, countUsersWithRole, getPortalUserById, getAllPortalRoles } from './queries'
 import { quitariaElUltimoSuperAdmin, MENSAJE_ULTIMO_SUPER_ADMIN } from './super-admin'
 import { requireSuperAdmin } from './guard'
+import { modulosAsignados, construirBienvenida, razonParaNoEnviar } from './bienvenida'
+import { portales } from '@/lib/portales'
+import { enviarCorreo } from '@/lib/correo'
 
 const revalidate = () => revalidatePath('/portales', 'layout')
 
@@ -83,6 +86,52 @@ export async function revokePortalAccess(user_id: string, portal_id: string) {
     .eq('user_id', user_id)
     .eq('portal_id', portal_id)
   if (error) return { error: error.message }
+  revalidate()
+  return { success: true }
+}
+
+/**
+ * Manda el correo de bienvenida con el link al portal y los módulos asignados.
+ *
+ * Es explícito y no automático al crear el usuario a propósito: al momento del
+ * alta todavía no tiene ningún módulo, así que el correo no tendría nada que
+ * decir. Se manda cuando el administrador ya terminó de marcarle sus accesos.
+ *
+ * Reenviable: `welcome_sent_at` solo registra el último envío, no lo bloquea.
+ */
+export async function enviarCorreoBienvenida(userId: string) {
+  await requireSuperAdmin()
+
+  const baseUrl = process.env.NEXTAUTH_URL?.trim()
+  if (!baseUrl) return { error: 'Falta configurar NEXTAUTH_URL en el entorno' }
+
+  const user = await getPortalUserById(userId)
+  if (!user) return { error: 'El usuario ya no existe' }
+
+  const roles = await getAllPortalRoles()
+  const modulos = modulosAsignados(user, portales, roles, baseUrl)
+
+  const razon = razonParaNoEnviar(user, modulos)
+  if (razon) return { error: razon }
+
+  const { asunto, html, texto } = construirBienvenida(user, portales, roles, baseUrl)
+  const envio = await enviarCorreo({ to: user.email, subject: asunto, html, text: texto })
+  // Se reenvía como literal, no `return envio`: así el tipo de retorno queda con
+  // la misma forma que el del resto de las actions y la UI puede leer `res.error`.
+  if ('error' in envio) return { error: envio.error }
+
+  // El sello va después del envío: si Resend falla, el botón debe seguir
+  // ofreciendo "Enviar" y no "Reenviar".
+  const sb = getSupabase()
+  const ahora = new Date().toISOString()
+  const { error } = await sb
+    .from('portal_users')
+    .update({ welcome_sent_at: ahora, updated_at: ahora })
+    .eq('id', userId)
+  // El correo ya salió: un fallo al sellar no es motivo para reportar un error
+  // al administrador, solo se pierde el "Enviado el ..." de la pantalla.
+  if (error) console.error('[portal-admin] no se pudo sellar welcome_sent_at', error)
+
   revalidate()
   return { success: true }
 }
