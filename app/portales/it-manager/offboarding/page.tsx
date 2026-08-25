@@ -1,4 +1,4 @@
-import { getEmployees, getAssets, getLicenses, getEmpLicenseAssignments, getEmpAssets } from '@/lib/it-manager/queries'
+import { getEmployees, getAssets, getLicenses } from '@/lib/it-manager/queries'
 import { getSupabase } from '@/lib/supabase/server'
 import { getProcesosAbiertosParaIt } from '@/lib/rrhh/procesos-server'
 import { OffboardingWizard } from '@/components/it-manager/offboarding-wizard'

@@ -293,7 +293,7 @@ export function RolesPortalView({
   portals: Portal[]
 }) {
   const router = useRouter()
-  const [isPending, startTransition] = useTransition()
+  const [, startTransition] = useTransition()
   const { toast, show } = useToast()
 
   // Select first available portal

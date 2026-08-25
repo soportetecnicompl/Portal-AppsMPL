@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { XCircle, History, CheckCircle2, AlertTriangle, ExternalLink, CalendarDays, Building2, User, ChevronDown, ChevronRight } from 'lucide-react'
+import { XCircle, History, CheckCircle2, AlertTriangle, ExternalLink, Building2, User, ChevronDown, ChevronRight } from 'lucide-react'
 import { buscarPolizasAction, busquedasRecientesAction, crearReclamoGM, type SincronizacionResultado } from '@/lib/reclamos/actions'
 import { validarFechaGasto, hoyISO } from '@/lib/reclamos/fecha-gasto'
 import { identidadAsegurado } from '@/lib/reclamos/identidad'

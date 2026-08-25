@@ -1,7 +1,7 @@
 'use client'
 import { useState, useTransition, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
-import { KeyRound, DollarSign, CheckCircle, XCircle, Users, ClipboardList, Check, Pencil, Trash2, X, AlertTriangle, AlertCircle, Clock } from 'lucide-react'
+import { KeyRound, DollarSign, Users, ClipboardList, Check, Pencil, Trash2, AlertTriangle, AlertCircle, Clock } from 'lucide-react'
 import type { License, Employee } from '@/lib/it-manager/types'
 import { licAnnualCost, empName } from '@/lib/it-manager/types'
 import { createLicense, updateLicense, deleteLicense, assignLicense, revokeLicense } from '@/lib/it-manager/actions'
@@ -49,13 +49,8 @@ function SavingsBadge({ savings }: { savings: number }) {
   )
 }
 
-function Toast({ msg, type }: { msg: string; type: 'ok' | 'err' }) {
-  return (
-    <div className={`fixed bottom-5 right-5 z-[200] flex items-center gap-2 px-4 py-3 rounded-md shadow-8 text-sm font-medium border ${type === 'ok' ? 'bg-ink-0 border-success-150/20 text-success-150' : 'bg-ink-0 border-error-100/20 text-error-150'}`}>
-      {type === 'ok' ? <CheckCircle className="w-4 h-4" strokeWidth={2} aria-hidden /> : <XCircle className="w-4 h-4" strokeWidth={2} aria-hidden />} {msg}
-    </div>
-  )
-}
+/** Referencia estable para cuando las asignaciones todavía no llegaron. */
+const VACIO_IDS: ReadonlySet<string> = new Set()
 
 function ProgressBar({ value, max }: { value: number; max: number }) {
   const pct = max > 0 ? Math.round((value / max) * 100) : 0
@@ -110,19 +105,27 @@ function AssignmentsPanel({
   onToggle: (licId: string, empId: string, currently: boolean) => void
   pending: string | null
 }) {
-  const [assignedIds, setAssignedIds] = useState<Set<string>>(new Set())
-  const [loading, setLoading] = useState(true)
+  // Las asignaciones se guardan CON el id de la licencia del que salieron. Antes había un `loading`
+  // aparte que el efecto ponía en true de forma sincrónica — un render en cascada. Con el id
+  // guardado, "todavía no hay datos de ESTA licencia" se deriva, y de paso una respuesta que llegue
+  // tarde no puede mostrar las asignaciones de otra licencia.
+  const [datos, setDatos] = useState<{ id: string; ids: Set<string> } | null>(null)
   const [q, setQ] = useState('')
   const [tab, setTab] = useState<'asignaciones' | 'historial'>('asignaciones')
   const aria = usePestanas(['asignaciones', 'historial'] as const, tab, setTab)
 
   useEffect(() => {
-    setLoading(true)
     fetch(`/api/it-manager/license-assignments?licenseId=${license.id}`)
       .then(r => r.json())
-      .then((data: { employee_id: string }[]) => { setAssignedIds(new Set(data.map(d => d.employee_id))); setLoading(false) })
-      .catch(() => setLoading(false))
+      .then((data: { employee_id: string }[]) =>
+        setDatos({ id: license.id, ids: new Set(data.map(d => d.employee_id)) }))
+      // Un fallo deja la lista vacía y no cargando para siempre.
+      .catch(() => setDatos({ id: license.id, ids: new Set() }))
   }, [license.id])
+
+  const cargado = datos !== null && datos.id === license.id
+  const assignedIds = cargado ? datos.ids : VACIO_IDS
+  const loading = !cargado
 
   const activeEmployees = employees.filter(e => e.status === 'active')
   const filtered = activeEmployees.filter(e => {
@@ -178,10 +181,12 @@ function AssignmentsPanel({
                       onClick={() => {
                         if (isFull) return
                         const now = isAssigned
-                        setAssignedIds(prev => {
-                          const next = new Set(prev)
+                        setDatos(prev => {
+                          // Si los datos ya no son de esta licencia, el clic quedó viejo.
+                          if (!prev || prev.id !== license.id) return prev
+                          const next = new Set(prev.ids)
                           if (now) next.delete(e.id); else next.add(e.id)
-                          return next
+                          return { id: prev.id, ids: next }
                         })
                         onToggle(license.id, e.id, now)
                       }}

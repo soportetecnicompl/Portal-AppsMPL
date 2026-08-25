@@ -1,14 +1,57 @@
-import { dirname } from 'path'
-import { fileURLToPath } from 'url'
-import { FlatCompat } from '@eslint/eslintrc'
+import nextCoreWebVitals from 'eslint-config-next/core-web-vitals'
+import nextTypescript from 'eslint-config-next/typescript'
 
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = dirname(__filename)
-
-const compat = new FlatCompat({ baseDirectory: __dirname })
-
-const eslintConfig = [
-  ...compat.extends('next/core-web-vitals', 'next/typescript'),
+/**
+ * Configuración de ESLint, en flat config puro.
+ *
+ * ── Por qué no se usa FlatCompat ──
+ * Antes esto era `compat.extends('next/core-web-vitals', 'next/typescript')` con el `FlatCompat` de
+ * `@eslint/eslintrc`, y `npm run lint` no corría: reventaba con
+ * `TypeError: Converting circular structure to JSON`.
+ *
+ * Ese error no era el problema, era el síntoma. `FlatCompat` es el puente al formato VIEJO: resuelve
+ * el nombre como un shareable config de eslintrc y lo pasa por el validador de ese formato. Pero
+ * `eslint-config-next` 16 ya exporta flat config —un array cuyas entradas traen `plugins` como
+ * objeto y `languageOptions`—, que el esquema viejo rechaza. Al formatear ese error de validación,
+ * `JSON.stringify` se topaba con la referencia circular de los plugins
+ * (`plugins.react` → `configs` → `plugins` → `react`) y explotaba ahí, tapando el mensaje real.
+ *
+ * O sea: el puente sobraba. Importando los configs directamente no hay conversión ni validador
+ * viejo, y `@eslint/eslintrc` deja de hacer falta.
+ *
+ * Los dos configs traen sus propios `ignores` (`.next/**`, `out/**`, `build/**`, `next-env.d.ts`),
+ * así que no hay que repetirlos acá.
+ */
+const config = [
+  {
+    /**
+     * El portal VIEJO no se lintea. No es código de esta app: son el JS del sitio original, los
+     * scripts de Node que hablan con n8n y su documentación, guardados como referencia. Medirlos con
+     * las reglas de Next da ruido y no información — `require()` en un script de Node es correcto,
+     * no un error, y las funciones "sin usar" del sitio viejo las llama el HTML por `onclick`.
+     */
+    ignores: ['legado-miniportal/**'],
+  },
+  ...nextCoreWebVitals,
+  ...nextTypescript,
+  {
+    rules: {
+      /**
+       * El guion bajo delante significa "esto no se usa, y es a propósito".
+       *
+       * El caso que lo pide es descartar una propiedad al desestructurar:
+       * `const { tareas: _resueltas, ...resto } = armar(...)` en `procesos-server.ts` existe para
+       * QUITAR `tareas` del objeto. La variable sobra por definición, y sin esta opción la regla
+       * pide borrar justo lo que hace el trabajo.
+       */
+      '@typescript-eslint/no-unused-vars': ['warn', {
+        varsIgnorePattern: '^_',
+        argsIgnorePattern: '^_',
+        caughtErrorsIgnorePattern: '^_',
+        destructuredArrayIgnorePattern: '^_',
+      }],
+    },
+  },
 ]
 
-export default eslintConfig
+export default config

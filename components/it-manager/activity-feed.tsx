@@ -113,19 +113,24 @@ interface AsyncFeedProps {
 }
 
 export function AsyncActivityFeed({ url, compact }: AsyncFeedProps) {
-  const [logs, setLogs] = useState<ActivityLog[] | null>(null)
+  // Los datos se guardan CON la url de la que salieron. Antes el efecto hacía `setLogs(null)` de
+  // forma sincrónica para limpiar la pantalla al cambiar de url — un render en cascada. Guardando la
+  // url junto a los datos, "todavía no hay datos de ESTA url" se deriva y el reseteo desaparece.
+  //
+  // De paso refuerza el AbortController: una respuesta vieja que llegue tarde queda etiquetada con
+  // su url, así que no puede mostrarse bajo otra.
+  const [datos, setDatos] = useState<{ url: string; logs: ActivityLog[] } | null>(null)
 
-  // AbortController: al cambiar de `url`, la respuesta vieja podía llegar
-  // después y pisar la nueva.
   useEffect(() => {
     const controlador = new AbortController()
-    setLogs(null)
     fetch(url, { signal: controlador.signal })
       .then(r => r.json())
-      .then(setLogs)
-      .catch((e: Error) => { if (e.name !== 'AbortError') setLogs([]) })
+      .then((logs: ActivityLog[]) => setDatos({ url, logs }))
+      .catch((e: Error) => { if (e.name !== 'AbortError') setDatos({ url, logs: [] }) })
     return () => controlador.abort()
   }, [url])
+
+  const logs = datos?.url === url ? datos.logs : null
 
   if (logs === null) {
     return (

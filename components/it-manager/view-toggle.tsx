@@ -1,22 +1,54 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useCallback, useSyncExternalStore } from 'react'
 
 export type ViewMode = 'list' | 'grid' | 'lateral'
 
-export function useViewMode(key: string): [ViewMode, (m: ViewMode) => void] {
-  const [mode, setMode] = useState<ViewMode>('list')
+const MODOS: readonly string[] = ['list', 'grid', 'lateral']
+const POR_DEFECTO: ViewMode = 'list'
 
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(`it-mgr-view-${key}`) as ViewMode | null
-      if (saved && ['list', 'grid', 'lateral'].includes(saved)) setMode(saved)
-    } catch {}
-  }, [key])
+/**
+ * El modo de vista vive en `localStorage`, que es estado EXTERNO a React.
+ *
+ * Antes esto era `useState` más un `useEffect` que leía el almacenamiento al montar y hacía
+ * `setMode`. Funcionaba, pero es un render en cascada por cada vista que usa el hook, y
+ * `react-hooks/set-state-in-effect` lo marcaba con razón: escribir estado sincrónicamente en un
+ * efecto es precisamente lo que la regla pide evitar.
+ *
+ * `useSyncExternalStore` es la herramienta para esto: React lee el valor cuando lo necesita, sin
+ * efecto y sin render extra. El tercer argumento es el valor del SERVIDOR, donde no hay
+ * `localStorage`; React usa ése durante la hidratación y pasa al del cliente después, que es lo que
+ * evita el desajuste en vez de taparlo.
+ */
+const escuchas = new Set<() => void>()
 
-  function change(m: ViewMode) {
-    setMode(m)
-    try { localStorage.setItem(`it-mgr-view-${key}`, m) } catch {}
+function leer(key: string): ViewMode {
+  try {
+    const guardado = localStorage.getItem(`it-mgr-view-${key}`)
+    return guardado && MODOS.includes(guardado) ? (guardado as ViewMode) : POR_DEFECTO
+  } catch {
+    // Modo privado, o el almacenamiento deshabilitado. El default sirve igual.
+    return POR_DEFECTO
   }
+}
+
+export function useViewMode(key: string): [ViewMode, (m: ViewMode) => void] {
+  const suscribir = useCallback((avisar: () => void) => {
+    escuchas.add(avisar)
+    // `storage` avisa de los cambios de OTRAS pestañas; los de esta los avisa `cambiar`.
+    window.addEventListener('storage', avisar)
+    return () => {
+      escuchas.delete(avisar)
+      window.removeEventListener('storage', avisar)
+    }
+  }, [])
+
+  const mode = useSyncExternalStore(suscribir, () => leer(key), () => POR_DEFECTO)
+
+  const change = useCallback((m: ViewMode) => {
+    try { localStorage.setItem(`it-mgr-view-${key}`, m) } catch {}
+    // El evento `storage` NO dispara en la pestaña que escribió, así que hay que avisar a mano.
+    for (const avisar of escuchas) avisar()
+  }, [key])
 
   return [mode, change]
 }

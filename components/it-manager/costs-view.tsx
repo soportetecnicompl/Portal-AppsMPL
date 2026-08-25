@@ -1,10 +1,8 @@
 'use client'
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useCallback } from 'react'
 import type { License, Employee } from '@/lib/it-manager/types'
 import { licAnnualCost } from '@/lib/it-manager/types'
 import { moneda } from '@/lib/formato'
-import { generarCsv } from '@/lib/csv'
-import { BotonExportar } from './ui'
 
 export interface Assignment {
   license_id: string
@@ -46,12 +44,16 @@ export function CostsView({ licenses, assignments }: Props) {
     return m
   }, [licenses])
 
-  // Cost per assignment (annual per user)
-  function costPerAssignment(licId: string) {
+  // Cost per assignment (annual per user).
+  //
+  // Memoizada porque los `useMemo` de abajo la usan: sin esto su identidad cambiaba en cada
+  // render, así que las deps tenían que listar `licMap` en su lugar y la regla exhaustive-deps
+  // reclamaba con razón. `licMap` ya está memoizado, así que esto no cambia ningún resultado.
+  const costPerAssignment = useCallback((licId: string) => {
     const lic = licMap[licId]
     if (!lic) return 0
     return licAnnualCost(lic) // cost per seat annually
-  }
+  }, [licMap])
 
   // Total stats
   const totalAnnual = useMemo(() =>
@@ -61,7 +63,7 @@ export function CostsView({ licenses, assignments }: Props) {
 
   const totalAssigned = useMemo(() =>
     assignments.reduce((s, a) => s + costPerAssignment(a.license_id), 0),
-    [assignments, licMap]
+    [assignments, costPerAssignment]
   )
 
   const unassigned = totalAnnual - totalAssigned
@@ -118,7 +120,7 @@ export function CostsView({ licenses, assignments }: Props) {
       m[key].annualCost += costPerAssignment(a.license_id)
     })
     return Object.values(m).sort((a, b) => b.annualCost - a.annualCost)
-  }, [groupBy, licenses, assignments, licMap])
+  }, [groupBy, licenses, assignments, licMap, costPerAssignment])
 
   const maxGroupCost = groups[0]?.annualCost ?? 1
 
@@ -131,7 +133,9 @@ export function CostsView({ licenses, assignments }: Props) {
       const unused = l.total_units - assigned
       return { ...l, assigned, usedCost, totalCost, unused }
     }).sort((a, b) => b.totalCost - a.totalCost),
-    [licenses, assignments, licMap]
+    // Sin `licMap`: este memo no lo usa, calcula el costo desde cada licencia. Listarlo lo hacía
+    // recalcular de más, no de menos, así que sacarlo no cambia ningún resultado.
+    [licenses, assignments]
   )
 
   const TABS: { key: GroupBy; label: string }[] = [
