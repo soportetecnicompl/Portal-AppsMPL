@@ -20,7 +20,7 @@ export default async function VacacionesPage() {
 
   // Los años que la pantalla va a necesitar y que no tienen feriados cargados. Se avisa arriba,
   // antes de que alguien apruebe con un conteo que sabemos incompleto.
-  const aniosFaltantes = [anioActual, anioActual + 1].filter(a => !feriados.anios.has(a))
+  const aniosFaltantes = [anioActual, anioActual + 1].filter(a => !feriados.aniosConMoviles.has(a))
 
   // ── El solapamiento, calculado ACÁ para que esté a la vista al aprobar ──
   //

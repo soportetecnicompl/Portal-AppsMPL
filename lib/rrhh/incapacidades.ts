@@ -31,7 +31,7 @@
  * que hace que comparar vigencias sea comparar strings, sin zona horaria que corra un día.
  */
 
-import { aniosSinFeriados, contarDiasHabiles, expandirDias } from './habiles'
+import { aniosIncompletos, contarDiasHabiles, expandirDias } from './habiles'
 
 const MS_DIA = 86_400_000
 
@@ -67,7 +67,7 @@ export type ConteoIncapacidad = {
   /** Una fecha por día hábil: lo que se escribe en `rrhh_ausencias`. */
   fechasHabiles: string[]
   /** Los años del rango sin feriados cargados. Si trae algo, `habiles` está inflado. */
-  aniosSinFeriados: number[]
+  aniosIncompletos: number[]
 }
 
 export type Vigencia =
@@ -150,7 +150,7 @@ export function diasDeIncapacidad(
     calendario,
     habiles: contarDiasHabiles(desde, hasta, feriados),
     fechasHabiles: expandirDias(desde, hasta, feriados),
-    aniosSinFeriados: calendario === 0 ? [] : aniosSinFeriados(desde, hasta, aniosCargados),
+    aniosIncompletos: calendario === 0 ? [] : aniosIncompletos(desde, hasta, aniosCargados),
   }
 }
 
@@ -227,8 +227,8 @@ export function repartir(
   // El aviso de feriados dispara sólo cuando cambia el resultado. Con la unidad en días hábiles, un
   // año sin feriados cargados infla la base y con ella el reparto; con la unidad en días calendario,
   // los feriados no entran en la cuenta y bloquear sería un falso positivo que enseña a ignorar avisos.
-  if (unidad === 'dias_habiles' && conteo.aniosSinFeriados.length > 0) {
-    return { ok: false, motivo: 'feriados_incompletos', clave, anios: conteo.aniosSinFeriados }
+  if (unidad === 'dias_habiles' && conteo.aniosIncompletos.length > 0) {
+    return { ok: false, motivo: 'feriados_incompletos', clave, anios: conteo.aniosIncompletos }
   }
 
   const base = unidad === 'dias_calendario' ? conteo.calendario : conteo.habiles

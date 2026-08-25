@@ -41,21 +41,21 @@ function ticket(anio: number = ANIO): Ticket {
 describe('SLADashboard', () => {
   it('dice siempre en qué horario corre el plazo', () => {
     const { container } = render(
-      <SLADashboard tickets={[ticket()]} feriados={new Set()} aniosFeriados={[ANIO]} />,
+      <SLADashboard tickets={[ticket()]} feriados={new Set()} aniosConMoviles={[ANIO]} />,
     )
     expect(container.textContent).toContain('lunes a viernes de 8:30 a 17:30')
   })
 
   it('avisa cuando al año de un ticket le faltan los feriados', () => {
     const { container } = render(
-      <SLADashboard tickets={[ticket()]} feriados={new Set()} aniosFeriados={[]} />,
+      <SLADashboard tickets={[ticket()]} feriados={new Set()} aniosConMoviles={[]} />,
     )
     expect(container.textContent).toContain(`Sin feriados cargados de ${ANIO}`)
   })
 
   it('no avisa cuando el año está cargado', () => {
     const { container } = render(
-      <SLADashboard tickets={[ticket()]} feriados={new Set()} aniosFeriados={[ANIO]} />,
+      <SLADashboard tickets={[ticket()]} feriados={new Set()} aniosConMoviles={[ANIO]} />,
     )
     expect(container.textContent).not.toContain('Sin feriados cargados')
   })
@@ -64,7 +64,7 @@ describe('SLADashboard', () => {
     // Un ticket de hace dos años, con sólo el año intermedio cargado: el aviso tiene que nombrar el
     // primero y el actual, y no el que sí está.
     const { container } = render(
-      <SLADashboard tickets={[ticket(ANIO - 2)]} feriados={new Set()} aniosFeriados={[ANIO - 1]} />,
+      <SLADashboard tickets={[ticket(ANIO - 2)]} feriados={new Set()} aniosConMoviles={[ANIO - 1]} />,
     )
     expect(container.textContent).toContain(`Sin feriados cargados de ${ANIO - 2}, ${ANIO}`)
     expect(container.textContent).not.toContain(String(ANIO - 1))
@@ -72,7 +72,7 @@ describe('SLADashboard', () => {
 
   it('sin tickets no avisa nada: no hay plazo que calcular', () => {
     const { container } = render(
-      <SLADashboard tickets={[]} feriados={new Set()} aniosFeriados={[]} />,
+      <SLADashboard tickets={[]} feriados={new Set()} aniosConMoviles={[]} />,
     )
     expect(container.textContent).not.toContain('Sin feriados cargados')
   })

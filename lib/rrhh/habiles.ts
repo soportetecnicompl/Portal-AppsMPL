@@ -13,7 +13,7 @@
  * Los móviles NO se calculan acá. Un algoritmo de Pascua o una regla de la Semana Morazánica
  * enterrados en este archivo serían una constante disfrazada, y un feriado mal calculado descuenta
  * un día de vacaciones que no corresponde — un error que el colaborador nota. Van en la tabla
- * `rrhh_feriados`, y `aniosSinFeriados` existe para que la pantalla AVISE cuando faltan, en vez de
+ * `rrhh_feriados`, y `aniosIncompletos` existe para que la pantalla AVISE cuando faltan, en vez de
  * calcular con datos incompletos y no decir nada.
  *
  * ── Fechas como texto ISO ──
@@ -93,16 +93,20 @@ export function expandirDias(
 }
 
 /**
- * Los años del rango que NO tienen feriados cargados.
+ * Los años del rango a los que les FALTAN feriados.
  *
  * Sin esta comprobación, una solicitud de un año sin feriados cargados contaría MÁS días hábiles
  * de los reales y nadie se enteraría: el número saldría plausible. La pantalla usa esto para
  * avisar antes de que alguien apruebe con un cálculo incompleto.
+ *
+ * El conjunto que hay que pasarle es el de años **con móviles** (`resumirFeriados`), no el de años
+ * con algún feriado. Antes se le pasaba el segundo y por eso un año a medias —con los fijos
+ * sembrados y sin los móviles— pasaba el filtro. Ver el bloque de `resumirFeriados`.
  */
-export function aniosSinFeriados(
+export function aniosIncompletos(
   desde: string,
   hasta: string,
-  aniosCargados: ReadonlySet<number>,
+  aniosConMoviles: ReadonlySet<number>,
 ): number[] {
   const primero = Number(desde.slice(0, 4))
   const ultimo = Number(hasta.slice(0, 4))
@@ -110,7 +114,50 @@ export function aniosSinFeriados(
 
   const faltantes: number[] = []
   for (let a = primero; a <= ultimo; a++) {
-    if (!aniosCargados.has(a)) faltantes.push(a)
+    if (!aniosConMoviles.has(a)) faltantes.push(a)
   }
   return faltantes
+}
+
+/** Una fila de `rrhh_feriados`, con lo poco que hace falta para resumirla. */
+export interface FilaFeriado {
+  fecha: string
+  tipo: string
+}
+
+/**
+ * Las filas de `rrhh_feriados`, resumidas en lo que consumen el conteo y el aviso.
+ *
+ * ── Por qué el año se mide por los MÓVILES ──
+ * Los fijos se siembran de corrido para varios años; los móviles se cargan año por año, porque
+ * dependen de la Pascua y de un decreto. Un año con los fijos y sin los móviles TIENE feriados, así
+ * que la comprobación vieja —que sólo miraba si el año aparecía— lo daba por bueno; pero le faltan
+ * cinco días y el conteo de hábiles sale de más, en silencio. No es hipotético: 2028, 2029 y 2030
+ * estuvieron exactamente así hasta que se cargaron.
+ *
+ * ── Por qué "al menos uno" y no una cuenta ──
+ * Lo normal son cinco móviles al año (dos de Semana Santa y tres de la Semana Morazánica), pero un
+ * año en que el Viernes Santo cae sobre un feriado fijo tiene cuatro, porque esa fecha ya existe y
+ * se conserva como fija — pasa en 2028. Exigir un número convertiría ese año legítimo en una alarma
+ * permanente, y una alarma que siempre suena enseña a ignorarla.
+ *
+ * ── Lo que esto NO detecta ──
+ * Un año con la Semana Santa cargada y la Morazánica no: tiene móviles, así que pasa. Detectarlo
+ * pediría saber en qué meses caen, o sea meter el calendario hondureño dentro de este módulo — que
+ * es justo lo que el bloque de arriba prohíbe. La defensa contra eso es cargar los dos grupos
+ * juntos, como hacen las migraciones.
+ */
+export function resumirFeriados(filas: readonly FilaFeriado[]): {
+  fechas: Set<string>
+  aniosConMoviles: Set<number>
+} {
+  const fechas = new Set<string>()
+  const aniosConMoviles = new Set<number>()
+
+  for (const f of filas) {
+    // Para CONTAR días, un feriado es un feriado: fijos y móviles entran igual.
+    fechas.add(f.fecha)
+    if (f.tipo === 'movil') aniosConMoviles.add(Number(f.fecha.slice(0, 4)))
+  }
+  return { fechas, aniosConMoviles }
 }

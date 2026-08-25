@@ -46,7 +46,7 @@ describe('diasDeIncapacidad', () => {
     // 2026-03-02 es lunes.
     const c = diasDeIncapacidad('2026-03-02', '2026-03-02', FERIADOS, CARGADOS)
     expect(c).toEqual({
-      calendario: 1, habiles: 1, fechasHabiles: ['2026-03-02'], aniosSinFeriados: [],
+      calendario: 1, habiles: 1, fechasHabiles: ['2026-03-02'], aniosIncompletos: [],
     })
   })
 
@@ -103,11 +103,11 @@ describe('diasDeIncapacidad', () => {
    */
   it('avisa de los años sin feriados cargados, y de todos los que cruce el rango', () => {
     const c = diasDeIncapacidad('2026-12-28', '2028-01-04', FERIADOS, CARGADOS)
-    expect(c.aniosSinFeriados).toEqual([2027, 2028])
+    expect(c.aniosIncompletos).toEqual([2027, 2028])
   })
 
   it('con los feriados del año cargados no avisa de nada', () => {
-    expect(diasDeIncapacidad('2026-03-02', '2026-03-06', FERIADOS, CARGADOS).aniosSinFeriados)
+    expect(diasDeIncapacidad('2026-03-02', '2026-03-06', FERIADOS, CARGADOS).aniosIncompletos)
       .toEqual([])
   })
 })

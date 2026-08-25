@@ -1,6 +1,7 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA, aplicarAlcance, type Alcance } from './alcance'
+import { resumirFeriados, type FilaFeriado } from './habiles'
 import type { ClienteRrhh } from './cliente'
 import type { EstadoSolicitud } from './estados-solicitud'
 
@@ -75,18 +76,19 @@ const COL_AUSENCIA = 'id,employee_id,fecha,tipo,origen,solicitud_id,periodo_id'
  */
 const LIMITE_AUSENCIAS = 5000
 
-/** Los feriados cargados, como conjunto de fechas y de años. */
-export async function getFeriados(): Promise<{ fechas: Set<string>; anios: Set<number> }> {
-  const { data, error } = await getSupabase().from('rrhh_feriados').select('fecha')
+/**
+ * Los feriados cargados: las fechas para contar, y los años que tienen MÓVILES para avisar.
+ *
+ * Se devuelven los años con móviles y no los años con algún feriado, y no da lo mismo: los fijos se
+ * siembran de corrido para varios años, así que un año a medias —fijos sí, móviles no— parecería
+ * cargado y el conteo de días hábiles saldría de más sin que nadie lo note. El criterio y sus
+ * límites están en `resumirFeriados`.
+ */
+export async function getFeriados(): Promise<{ fechas: Set<string>; aniosConMoviles: Set<number> }> {
+  const { data, error } = await getSupabase().from('rrhh_feriados').select('fecha,tipo')
   if (error) throw new Error(`No se pudieron leer los feriados: ${error.message}`)
 
-  const fechas = new Set<string>()
-  const anios = new Set<number>()
-  for (const f of (data ?? []) as unknown as { fecha: string }[]) {
-    fechas.add(f.fecha)
-    anios.add(Number(f.fecha.slice(0, 4)))
-  }
-  return { fechas, anios }
+  return resumirFeriados((data ?? []) as unknown as FilaFeriado[])
 }
 
 /**

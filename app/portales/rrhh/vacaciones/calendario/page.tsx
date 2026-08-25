@@ -47,7 +47,7 @@ export default async function CalendarioPage({
   const porSede = resumenPorGrupo(soloDelMes, 'sede')
   const porDepartamento = resumenPorGrupo(soloDelMes, 'departamento')
 
-  const anioSinFeriados = !feriados.anios.has(Number(mes.slice(0, 4)))
+  const anioSinFeriados = !feriados.aniosConMoviles.has(Number(mes.slice(0, 4)))
 
   return (
     <div className="p-6 space-y-5">

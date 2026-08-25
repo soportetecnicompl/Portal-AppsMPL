@@ -3,7 +3,7 @@ import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA } from './alcance'
 import { requireRrhhPerms } from './guard'
-import { aniosSinFeriados, contarDiasHabiles, expandirDias } from './habiles'
+import { aniosIncompletos, contarDiasHabiles, expandirDias } from './habiles'
 import { puedeAccionar, type EstadoSolicitud, type TipoSolicitable } from './estados-solicitud'
 import { periodosDe } from './saldo'
 import { getDisponible } from './saldo-server'
@@ -35,15 +35,15 @@ async function diasDelRango(
   desde: string,
   hasta: string,
 ): Promise<{ ok: true; dias: number; fechas: string[] } | { ok: false; error: string }> {
-  const { fechas: feriados, anios } = await getFeriados()
+  const { fechas: feriados, aniosConMoviles } = await getFeriados()
 
-  const faltantes = aniosSinFeriados(desde, hasta, anios)
+  const faltantes = aniosIncompletos(desde, hasta, aniosConMoviles)
   if (faltantes.length > 0) {
     return {
       ok: false,
-      error: `No hay feriados cargados para ${faltantes.join(' y ')}. Sin ellos el conteo de días ` +
-        `hábiles daría más días de los reales. Cargalos en el catálogo de feriados antes de ` +
-        `continuar.`,
+      error: `Faltan los feriados móviles de ${faltantes.join(' y ')} — Semana Santa y la Semana ` +
+        `Morazánica. Sin ellos el conteo de días hábiles daría más días de los reales. Los fijos ` +
+        `pueden estar sembrados y aun así faltar éstos. Cargalos antes de continuar.`,
     }
   }
 

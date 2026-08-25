@@ -4,7 +4,7 @@ import { useMemo } from 'react'
 import { CalendarX, CheckCircle, XCircle, AlertTriangle, Clock, Timer, BarChart3, Zap } from 'lucide-react'
 import { getSlaInfo, slaComplianceStats } from '@/lib/it-manager/sla'
 import { fechaEnHonduras } from '@/lib/it-manager/fechas'
-import { aniosSinFeriados } from '@/lib/rrhh/habiles'
+import { aniosIncompletos } from '@/lib/rrhh/habiles'
 import type { Ticket } from '@/lib/it-manager/types'
 
 /**
@@ -38,11 +38,11 @@ export function SlaBadge({ ticket, feriados }: { ticket: Ticket; feriados: Reado
 interface DashboardProps {
   tickets: Ticket[]
   feriados: ReadonlySet<string>
-  /** Los años que TIENEN feriados cargados. */
-  aniosFeriados: number[]
+  /** Los años que tienen cargados los feriados MÓVILES. Ver resumirFeriados. */
+  aniosConMoviles: number[]
 }
 
-export function SLADashboard({ tickets, feriados, aniosFeriados }: DashboardProps) {
+export function SLADashboard({ tickets, feriados, aniosConMoviles }: DashboardProps) {
   const stats = slaComplianceStats(tickets, feriados)
   const activeTotal = stats.ok + stats.warning + stats.breached
 
@@ -58,8 +58,8 @@ export function SLADashboard({ tickets, feriados, aniosFeriados }: DashboardProp
   const faltantes = useMemo(() => {
     if (tickets.length === 0) return []
     const masViejo = tickets.reduce((a, t) => (t.created_at < a ? t.created_at : a), tickets[0].created_at)
-    return aniosSinFeriados(masViejo.slice(0, 10), fechaEnHonduras(), new Set(aniosFeriados))
-  }, [tickets, aniosFeriados])
+    return aniosIncompletos(masViejo.slice(0, 10), fechaEnHonduras(), new Set(aniosConMoviles))
+  }, [tickets, aniosConMoviles])
 
   return (
     <>

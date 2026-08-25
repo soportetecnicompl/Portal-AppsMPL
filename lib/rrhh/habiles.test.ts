@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { aniosSinFeriados, contarDiasHabiles, esHabil, expandirDias } from './habiles'
+import { aniosIncompletos, contarDiasHabiles, esHabil, expandirDias, resumirFeriados } from './habiles'
 
 /**
  * Calendario de referencia. Agosto de 2026: el 21 es viernes, el 22 sábado, el 23 domingo.
@@ -126,20 +126,74 @@ describe('expandirDias', () => {
  * Sin esto, una solicitud de un año cuyos feriados no se cargaron contaría MÁS días hábiles de
  * los reales, y nadie se enteraría: el número saldría plausible.
  */
-describe('aniosSinFeriados', () => {
+describe('aniosIncompletos', () => {
   it('detecta el año sin feriados cargados', () => {
-    expect(aniosSinFeriados('2027-01-05', '2027-01-10', new Set([2026]))).toEqual([2027])
+    expect(aniosIncompletos('2027-01-05', '2027-01-10', new Set([2026]))).toEqual([2027])
   })
 
   it('no reclama cuando el año está cargado', () => {
-    expect(aniosSinFeriados('2026-08-20', '2026-08-24', new Set([2026]))).toEqual([])
+    expect(aniosIncompletos('2026-08-20', '2026-08-24', new Set([2026]))).toEqual([])
   })
 
   it('detecta los dos años de un rango que cruza el fin de año', () => {
-    expect(aniosSinFeriados('2026-12-28', '2027-01-05', new Set([]))).toEqual([2026, 2027])
+    expect(aniosIncompletos('2026-12-28', '2027-01-05', new Set([]))).toEqual([2026, 2027])
   })
 
   it('reclama solo el año faltante de un rango que cruza', () => {
-    expect(aniosSinFeriados('2026-12-28', '2027-01-05', new Set([2026]))).toEqual([2027])
+    expect(aniosIncompletos('2026-12-28', '2027-01-05', new Set([2026]))).toEqual([2027])
+  })
+})
+
+/**
+ * El punto ciego que esto cierra.
+ *
+ * Los feriados FIJOS se siembran de corrido para varios años; los MÓVILES se cargan año por año,
+ * porque dependen de la Pascua y de un decreto. Un año con los fijos y sin los móviles tiene
+ * feriados —así que la comprobación vieja, que sólo miraba si el año aparecía, lo daba por bueno—
+ * pero le faltan cinco días, y el conteo de hábiles sale de más en silencio. Pasó de verdad: 2028
+ * a 2030 estuvieron así hasta que se cargaron.
+ *
+ * Por eso el conjunto que alimenta a `aniosIncompletos` se arma sólo con los años que tienen al
+ * menos un MÓVIL.
+ */
+describe('resumirFeriados', () => {
+  it('un año con sólo feriados fijos NO cuenta como cargado', () => {
+    const { aniosConMoviles } = resumirFeriados([
+      { fecha: '2031-01-01', tipo: 'fijo' },
+      { fecha: '2031-05-01', tipo: 'fijo' },
+    ])
+    expect(aniosConMoviles.has(2031)).toBe(false)
+  })
+
+  it('basta un móvil para dar el año por cargado', () => {
+    // No puede ser un conteo: lo normal son 5 móviles, pero un año en que el Viernes Santo cae
+    // sobre un feriado fijo tiene 4, y esa fila se conserva como fija.
+    const { aniosConMoviles } = resumirFeriados([
+      { fecha: '2026-01-01', tipo: 'fijo' },
+      { fecha: '2026-04-02', tipo: 'movil' },
+    ])
+    expect(aniosConMoviles.has(2026)).toBe(true)
+  })
+
+  it('las fechas salen todas, fijas y móviles: para el conteo valen igual', () => {
+    const { fechas } = resumirFeriados([
+      { fecha: '2026-01-01', tipo: 'fijo' },
+      { fecha: '2026-04-02', tipo: 'movil' },
+    ])
+    expect([...fechas].sort()).toEqual(['2026-01-01', '2026-04-02'])
+  })
+
+  it('separa los años: uno completo no cubre al de al lado', () => {
+    const { aniosConMoviles } = resumirFeriados([
+      { fecha: '2026-04-02', tipo: 'movil' },
+      { fecha: '2027-01-01', tipo: 'fijo' },
+    ])
+    expect([...aniosConMoviles]).toEqual([2026])
+  })
+
+  it('sin filas no hay ningún año cargado', () => {
+    const { fechas, aniosConMoviles } = resumirFeriados([])
+    expect(fechas.size).toBe(0)
+    expect(aniosConMoviles.size).toBe(0)
   })
 })
