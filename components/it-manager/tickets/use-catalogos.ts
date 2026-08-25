@@ -16,19 +16,22 @@ const VACIO: Catalogos = { employees: [], assets: [], licenses: [] }
  * para esto; ahora se piden cuando de verdad se abre un modal.
  */
 export function useCatalogos(activo: boolean): { catalogos: Catalogos; cargando: boolean } {
-  const [catalogos, setCatalogos] = useState<Catalogos>(VACIO)
-  const [cargando, setCargando] = useState(false)
+  // `null` significa "todavía no llegaron". Antes había un `cargando` aparte que el efecto ponía en
+  // true de forma sincrónica, o sea un render en cascada por cada apertura de modal. El estado de
+  // carga NO es un dato nuevo: es no tener los datos, así que se deriva en vez de guardarse.
+  const [datos, setDatos] = useState<Catalogos | null>(null)
 
   useEffect(() => {
     if (!activo) return
     const controlador = new AbortController()
-    setCargando(true)
     fetch('/api/it-manager/catalogos', { signal: controlador.signal })
       .then(r => r.json())
-      .then((d: Catalogos) => { setCatalogos(d); setCargando(false) })
-      .catch((e: Error) => { if (e.name !== 'AbortError') setCargando(false) })
+      .then((d: Catalogos) => setDatos(d))
+      // Un fallo deja los catálogos VACÍOS y no cargando para siempre: los `select` salen sin
+      // opciones, que es lo mismo que se veía antes, en vez de un spinner eterno.
+      .catch((e: Error) => { if (e.name !== 'AbortError') setDatos(VACIO) })
     return () => controlador.abort()
   }, [activo])
 
-  return { catalogos, cargando }
+  return { catalogos: datos ?? VACIO, cargando: activo && datos === null }
 }
