@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 
 /**
  * La premisa del cortafuegos de compensación, verificada contra las MIGRACIONES.
@@ -148,7 +149,19 @@ describe('el padrón se escribe en un solo lugar', () => {
    * Y en todo el repo hay exactamente UN `insert` sobre `employees`. Es la comprobación que cierra
    * la puerta de verdad: las tres de arriba miran archivos concretos, esta mira todos.
    */
-  it('en todo el repo hay un solo insert sobre employees', () => {
+  /**
+   * Las lecturas van en PARALELO, y no es una optimización gratuita.
+   *
+   * Son ~200 archivos para 1.3 MB: el costo no es el tamaño, es la latencia de cada apertura. En una
+   * carpeta sincronizada por OneDrive esa latencia se dispara cuando el disco está ocupado, y en
+   * serie se suman las 200 esperas — este test llegó a pasarse del límite de 5 s de vitest y a
+   * fallar por timeout con el código intacto. Solapándolas tarda 96 ms en vez de 341 con el caché
+   * caliente, y la diferencia crece justo cuando el disco va lento, que es cuando fallaba.
+   *
+   * El límite explícito de 20 s es el cinturón, por si aun así le toca un momento malo: es una
+   * prueba de I/O, no de CPU, y su duración depende de la máquina más que del código.
+   */
+  it('en todo el repo hay un solo insert sobre employees', async () => {
     const archivos: string[] = []
     const recorrer = (dir: string) => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -162,12 +175,13 @@ describe('el padrón se escribe en un solo lugar', () => {
     recorrer('components')
     recorrer('app')
 
-    const insertan = archivos.filter(f => {
-      const fuente = readFileSync(f, 'utf8')
-      // `.from('employees')` seguido de `.insert(` en las líneas siguientes.
-      return /from\('employees'\)[\s\S]{0,200}?\.insert\(/.test(fuente)
-    })
+    const fuentes = await Promise.all(archivos.map(f => readFile(f, 'utf8')))
 
-    expect(insertan).toEqual([`./${RRHH}`.replace('./', '')])
-  })
+    // `.from('employees')` seguido de `.insert(` en las líneas siguientes.
+    const insertan = archivos.filter(
+      (_, i) => /from\('employees'\)[\s\S]{0,200}?\.insert\(/.test(fuentes[i]),
+    )
+
+    expect(insertan).toEqual([RRHH])
+  }, 20_000)
 })
