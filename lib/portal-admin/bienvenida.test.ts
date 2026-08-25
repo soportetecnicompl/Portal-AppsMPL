@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { modulosAsignados, construirBienvenida, razonParaNoEnviar } from './bienvenida'
+import { modulosAsignados, construirBienvenida, razonParaNoEnviar, resolverUrlBase } from './bienvenida'
 import type { PortalUser, PortalRoleDB } from './types'
 import type { Portal } from '@/lib/portales'
 
@@ -178,5 +178,35 @@ describe('razonParaNoEnviar', () => {
     const admin = usuario({ is_super_admin: true })
 
     expect(razonParaNoEnviar(admin, modulosAsignados(admin, CATALOGO, ROLES, BASE))).toBeNull()
+  })
+})
+
+describe('resolverUrlBase', () => {
+  const EN_VERCEL = { VERCEL_PROJECT_PRODUCTION_URL: 'portal-apps-mpl.vercel.app' }
+
+  it('cae a la URL de produccion de Vercel cuando no hay NEXTAUTH_URL', () => {
+    expect(resolverUrlBase(EN_VERCEL)).toBe('https://portal-apps-mpl.vercel.app')
+  })
+
+  it('prefiere NEXTAUTH_URL, que es como se apunta a un dominio propio', () => {
+    expect(resolverUrlBase({ ...EN_VERCEL, NEXTAUTH_URL: 'https://portal.mpl.hn' }))
+      .toBe('https://portal.mpl.hn')
+  })
+
+  it('quita el slash final para no armar links con doble barra', () => {
+    expect(resolverUrlBase({ NEXTAUTH_URL: 'https://portal.mpl.hn/' })).toBe('https://portal.mpl.hn')
+  })
+
+  it('no duplica el protocolo si Vercel llegara a incluirlo', () => {
+    expect(resolverUrlBase({ VERCEL_PROJECT_PRODUCTION_URL: 'https://portal-apps-mpl.vercel.app' }))
+      .toBe('https://portal-apps-mpl.vercel.app')
+  })
+
+  it('trata una variable en blanco como ausente', () => {
+    expect(resolverUrlBase({ NEXTAUTH_URL: '  ', ...EN_VERCEL })).toBe('https://portal-apps-mpl.vercel.app')
+  })
+
+  it('devuelve null cuando no hay ninguna de las dos', () => {
+    expect(resolverUrlBase({})).toBeNull()
   })
 })

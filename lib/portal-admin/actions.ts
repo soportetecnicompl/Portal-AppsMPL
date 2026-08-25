@@ -4,7 +4,7 @@ import { getSupabase } from '@/lib/supabase/server'
 import { getPortalUsers, countUsersWithRole, getPortalUserById, getAllPortalRoles } from './queries'
 import { quitariaElUltimoSuperAdmin, MENSAJE_ULTIMO_SUPER_ADMIN } from './super-admin'
 import { requireSuperAdmin } from './guard'
-import { modulosAsignados, construirBienvenida, razonParaNoEnviar } from './bienvenida'
+import { modulosAsignados, construirBienvenida, razonParaNoEnviar, resolverUrlBase } from './bienvenida'
 import { portales } from '@/lib/portales'
 import { enviarCorreo } from '@/lib/correo'
 
@@ -102,8 +102,13 @@ export async function revokePortalAccess(user_id: string, portal_id: string) {
 export async function enviarCorreoBienvenida(userId: string) {
   await requireSuperAdmin()
 
-  const baseUrl = process.env.NEXTAUTH_URL?.trim()
-  if (!baseUrl) return { error: 'Falta configurar NEXTAUTH_URL en el entorno' }
+  // Se nombran una por una y no se pasa `process.env` entero: es lo que Next
+  // necesita para inlinearlas en el bundle del servidor.
+  const baseUrl = resolverUrlBase({
+    NEXTAUTH_URL: process.env.NEXTAUTH_URL,
+    VERCEL_PROJECT_PRODUCTION_URL: process.env.VERCEL_PROJECT_PRODUCTION_URL,
+  })
+  if (!baseUrl) return { error: 'No se pudo resolver la URL del portal: configura NEXTAUTH_URL en el entorno' }
 
   const user = await getPortalUserById(userId)
   if (!user) return { error: 'El usuario ya no existe' }
