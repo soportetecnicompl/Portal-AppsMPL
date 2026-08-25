@@ -454,19 +454,24 @@ RRHH y se aplicaron **las nueve migraciones desde cero**.
   `on conflict do nothing` no — que es exactamente de lo que depende poder reintentar una aprobación
   a medio camino.
 
-## 6-ter. Otro bug preexistente, ajeno a este incremento
+## 6-ter. ~~Otro bug preexistente, ajeno a este incremento~~ ✅ CORREGIDO (2026-08-24, PR #41)
 
-`lib/reclamos/adjuntos.ts:42` — `rutaAdjunto` toma como extensión **todo lo que sigue al último
-punto**, sin comprobar que parezca una extensión. En `'../../etc/passwd'` el último punto está en la
-posición 4, así que `/etc/passwd` se concatena **sin sanear** y sale
-`rec-1/<uuid>-.._../etc/passwd`: barras de más dentro del bucket, en un path que la aplicación no
-puede predecir. Reproducido.
+`lib/reclamos/adjuntos.ts` — `rutaAdjunto` tomaba como extensión **todo lo que sigue al último
+punto**, sin comprobar que pareciera una extensión. En `'../../etc/passwd'` el último punto está en
+la posición 4, así que `/etc/passwd` se concatenaba **sin sanear** y salía
+`rec-1/<uuid>-.._../etc/passwd`.
 
-No es explotable hoy —`perteneceAlReclamo` exige que el path empiece con la carpeta del reclamo, y
-el nombre lo pone el navegador del propio usuario— pero es el mismo error que ya se corrigió en
-`lib/rrhh/documentos.ts:68`, donde la cola solo se acepta como extensión si cumple
-`/^\.[a-zA-Z0-9]{1,10}$/`. **La corrección es portar esas tres líneas**; no se tocó acá porque
-Reclamos está fuera del alcance de este incremento y tiene sus propias pruebas que hay que revisar.
+Se corrigió portando las tres líneas de `lib/rrhh/documentos.ts`: la cola sólo se acepta como
+extensión si cumple `/^\.[a-zA-Z0-9]{1,10}$/`.
+
+**Dos cosas que se aprendieron al arreglarlo**, y que corrigen lo que decía esta nota:
+
+- **Sí era alcanzable.** El nombre no lo pone sólo el navegador: llega por `firmarSubidaAction`, que
+  es una server action, y `validarArchivo` únicamente mira tamaño y tipo MIME. Una llamada fabricada
+  por alguien con permiso de adjuntar podía mandar cualquier cadena.
+- **El daño no era escaparse a otro reclamo** —Supabase Storage trata la clave como texto opaco, así
+  que el objeto seguía colgando de `rec-1/`— sino que la clave dejaba de tener dos segmentos y
+  `formaValidaDePath` la rechazaba: el archivo se subía, se registraba y **ya no se podía borrar**.
 
 ---
 
@@ -995,10 +1000,11 @@ justamente porque rehacerlo después es caro.
   Cambia lo que el Incremento 5 lee, no lo que se construyó.
 - Con cuánta antelación se inicia un onboarding (abierto desde el Incremento 3).
 
-**Bug preexistente, ajeno a estos incrementos:** `lib/reclamos/adjuntos.ts:42` — `rutaAdjunto` trata
-todo lo que sigue al último punto como extensión, así que `'../../etc/passwd'` produce
-`rec-1/<uuid>-.._../etc/passwd`. El mismo bug ya está corregido en `lib/rrhh/documentos.ts:68`. Ver
-§6-ter.
+**~~Bug preexistente, ajeno a estos incrementos:~~ ✅ corregido el 2026-08-24 (PR #41).**
+`rutaAdjunto` en `lib/reclamos/adjuntos.ts` ya no toma como extensión cualquier cosa que siga al
+último punto. Ver §6-ter, que además corrige dos cosas que esa nota daba por ciertas: sí era
+alcanzable (el nombre viaja por una server action, no lo pone sólo el navegador) y el daño era que
+el adjunto quedaba imborrable, no que se escapara a otro reclamo.
 
 ---
 
