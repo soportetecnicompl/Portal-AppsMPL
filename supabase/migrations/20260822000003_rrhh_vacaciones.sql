@@ -27,8 +27,10 @@
 --   2. Un feriado mal calculado descuenta un día de vacaciones que no corresponde, y eso el
 --      colaborador lo nota. Es mejor no tener el dato y avisarlo que tenerlo mal y callarlo.
 --
--- lib/rrhh/habiles.ts:aniosSinFeriados existe justamente para que la pantalla AVISE cuando un año
--- no tiene feriados cargados, en vez de contar días hábiles con datos incompletos.
+-- lib/rrhh/habiles.ts:aniosIncompletos existe justamente para que la pantalla AVISE cuando a un año
+-- le faltan feriados, en vez de contar días hábiles con datos incompletos. (Se llamaba
+-- `aniosSinFeriados` y medía si el año tenía ALGÚN feriado; con los fijos sembrados de corrido eso
+-- daba por bueno un año sin móviles. Ahora se mide por los móviles.)
 create table if not exists rrhh_feriados (
   -- La fecha ES la clave: un feriado es una fecha, y así no se puede duplicar por descuido.
   fecha      date primary key,

@@ -1144,3 +1144,72 @@ hacen las dos migraciones de feriados móviles.
 Tampoco puede exigirse un número de móviles por año: lo normal son cinco, pero 2028 tiene cuatro
 porque el Viernes Santo cae sobre el Día de las Américas y esa fila se conserva como fija. Una
 alarma que suena en un año legítimo enseña a ignorar la alarma.
+
+
+---
+
+# Feriados móviles — cerrado
+
+## 19-quinquies. Los móviles de 2026 a 2030 están cargados
+
+Tres migraciones los dejaron completos:
+
+| Migración | Qué carga |
+| --- | --- |
+| `20260822000003_rrhh_vacaciones` | los 5 **fijos** de 2026 a 2030 |
+| `20260825000001_rrhh_feriados_moviles` | los **móviles** de 2026 y 2027 |
+| `20260825000002_rrhh_feriados_moviles_2028_2030` | los **móviles** de 2028, 2029 y 2030 |
+
+Comprobalo con:
+
+```sql
+select substring(fecha::text,1,4) as anio,
+       count(*) filter (where tipo='fijo')  as fijos,
+       count(*) filter (where tipo='movil') as moviles
+  from rrhh_feriados group by 1 order by 1;
+```
+
+Lo esperado: **5 fijos y 5 móviles** por año, de 2026 a 2030. La excepción legítima es **2028 con 4
+móviles**: ese año el Viernes Santo cae el 14 de abril, que ya existe como feriado fijo (Día de las
+Américas), así que la fecha está una sola vez y se conserva como fija.
+
+**Si algún año da 0 móviles, esa migración no se aplicó.** Decime cuál y te paso el archivo.
+
+## 20-quinquies. La Semana Morazánica: la fecha estaba bien, el argumento no
+
+Al revisar las fechas encontré que el comentario de `20260825000001` afirmaba que en 2026 y 2027 las
+dos lecturas del Decreto 130-2014 —"primer miércoles de octubre" y "miércoles de la semana del 3 de
+octubre"— caían en el mismo día. **Es falso, y es falso precisamente en esos dos años**: son los
+únicos de 2026 a 2030 en que difieren, y difieren por una semana entera.
+
+| Año | Primer miércoles de octubre | Miércoles de la semana del 3 |
+| --- | --- | --- |
+| 2026 | **7 de octubre** | 30 de septiembre |
+| 2027 | **6 de octubre** | 29 de septiembre |
+| 2028 | 4 de octubre | 4 de octubre (coinciden) |
+| 2029 | 3 de octubre | 3 de octubre (coinciden) |
+| 2030 | 2 de octubre | 2 de octubre (coinciden) |
+
+**MPL confirmó el 2026-08-25 que es el primer miércoles de octubre**, así que las fechas cargadas
+eran correctas — lo que estaba mal era el razonamiento que las sostenía. Quedó escrito en la
+migración, porque una fecha correcta apoyada en un argumento falso es una fecha que nadie puede
+volver a verificar.
+
+La Semana Santa de los cinco años se verificó aparte, recalculando la Pascua con el algoritmo de
+Meeus/Jones/Butcher: coincide con lo cargado en los cinco.
+
+## 21-quinquies. Lo que esto desbloquea
+
+- **Crear y aprobar vacaciones en 2026 y 2027.** Era lo único que seguía bloqueado.
+- **El conteo de días hábiles** en incapacidades, si el parámetro del reparto se cuenta en hábiles.
+- **El SLA de tickets**, que corre en horario laboral.
+
+## 22-quinquies. Lo que sigue abierto
+
+- **Los tres parámetros de incapacidad** (§2-quinquies): días a cargo del patrono por enfermedad,
+  maternidad y riesgo profesional. Hasta cargarlos, la pantalla registra la incapacidad completa y
+  avisa que no calcula el reparto.
+- **El archivo del reloj marcador**, si en algún momento se retoma el bloque de asistencia
+  (§14-quinquies).
+- **Los feriados de 2031 en adelante.** Los fijos se sembraron hasta 2030, así que 2031 no tiene
+  ninguno — y eso el aviso sí lo detecta. Hay tiempo.

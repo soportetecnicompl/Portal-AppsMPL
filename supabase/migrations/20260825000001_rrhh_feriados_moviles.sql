@@ -21,9 +21,28 @@
 --   jueves y el viernes; el decreto habla del miércoles a partir del mediodía, pero esta tabla
 --   guarda días enteros y contar medio día como laborable le descontaría vacaciones a alguien que
 --   tuvo la oficina cerrada.
---   En 2026 y 2027 las dos lecturas posibles de la regla —"primer miércoles de octubre" y
---   "miércoles de la primera semana"— caen en el mismo día, así que no hay ambigüedad: el 1 de
---   octubre es jueves en 2026 y viernes en 2027.
+--
+--   ⚠️ CORRECCIÓN (2026-08-25). Este comentario decía que en 2026 y 2027 las dos lecturas posibles
+--   de la regla —"primer miércoles de octubre" y "miércoles de la semana del 3 de octubre"— caen en
+--   el mismo día. Es FALSO, y es falso precisamente en estos dos años: son los únicos de 2026 a 2030
+--   en que difieren, porque el 1 de octubre cae jueves en 2026 y viernes en 2027, así que el 3 de
+--   octubre queda en la semana ANTERIOR a la del primer miércoles.
+--
+--     año   primer miércoles de octubre   miércoles de la semana del 3
+--     2026  7 de octubre                  30 de septiembre
+--     2027  6 de octubre                  29 de septiembre
+--     2028  4 de octubre                  4 de octubre        (coinciden)
+--     2029  3 de octubre                  3 de octubre        (coinciden)
+--     2030  2 de octubre                  2 de octubre        (coinciden)
+--
+--   Las fechas cargadas abajo siguen la primera lectura: el PRIMER MIÉRCOLES de octubre. **MPL lo
+--   confirmó el 2026-08-25**, preguntado con las dos alternativas y sus fechas a la vista. Así que
+--   las fechas son correctas; lo que estaba mal era el argumento que las justificaba, y por eso
+--   quedó escrito: una fecha correcta sostenida por un razonamiento falso es una fecha que nadie
+--   puede volver a verificar.
+--
+--   El 2026-08-24 MPL había confirmado los DÍAS DE LA SEMANA (miércoles completo, jueves y viernes);
+--   cuál de las dos semanas quedó confirmado el día siguiente.
 --
 -- ── Por qué no está el sábado ──
 -- El Código del Trabajo nombra también el Sábado de Gloria, y no se carga: en MPL no se trabaja
@@ -46,14 +65,14 @@ insert into rrhh_feriados (fecha, nombre, tipo) values
   ('2027-10-08', 'Semana Morazánica', 'movil')
 on conflict (fecha) do nothing;
 
--- ── 2028 a 2030 siguen INCOMPLETOS, y eso el aviso no lo detecta ──
--- Tienen los 5 fijos y cero móviles. `aniosSinFeriados` avisa cuando un año no tiene NINGÚN
--- feriado, no cuando le faltan algunos, así que esos tres años calculan de más y en silencio.
--- Cargarlos antes de que termine 2027. Las fechas, ya calculadas:
---   2028: Jueves y Viernes Santo 13 y 14 de abril; Morazánica 4, 5 y 6 de octubre.
---   2029: Jueves y Viernes Santo 29 y 30 de marzo;  Morazánica 3, 4 y 5 de octubre.
---   2030: Jueves y Viernes Santo 18 y 19 de abril;  Morazánica 2, 3 y 4 de octubre.
--- Confirmar la semana de octubre con MPL antes de cargarlas, como se hizo con 2026.
+-- ── 2028 a 2030 ── YA CARGADOS
+-- Esta nota decía que faltaban y había que cargarlos. Se hizo, en
+-- `20260825000002_rrhh_feriados_moviles_2028_2030.sql`. En esos tres años las dos lecturas de la
+-- regla SÍ coinciden —el 1 de octubre cae domingo, lunes y martes— así que no hubo nada que elegir.
+--
+-- Y el hueco del aviso que esta nota describía también se cerró: la comprobación pasó a medirse por
+-- los feriados MÓVILES del año (`aniosIncompletos` + `resumirFeriados` en lib/rrhh/habiles.ts), así
+-- que un año con los fijos y sin los móviles ya no pasa el filtro.
 
 -- ── Verificación ──
 -- Debe listar 2026 y 2027 con 5 fijos y 5 móviles cada uno:
@@ -61,3 +80,11 @@ on conflict (fecha) do nothing;
 --          count(*) filter (where tipo='fijo')  as fijos,
 --          count(*) filter (where tipo='movil') as moviles
 --     from rrhh_feriados group by 1 order by 1;
+
+
+-- ── La corrección que NO hizo falta ──
+-- Mientras la lectura estuvo sin confirmar, acá abajo estaba el `delete` + `insert` para mover las
+-- seis fechas a la semana del 3 de octubre. MPL confirmó el primer miércoles, así que se retiró en
+-- lugar de dejarlo: un bloque de SQL correctivo comentado en una migración aplicada es una trampa
+-- —alguien lo pega sin leer el encabezado— y el historial de git ya lo guarda si algún día hiciera
+-- falta reconstruirlo.
