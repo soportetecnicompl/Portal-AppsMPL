@@ -23,7 +23,7 @@ export default async function ProcesosPage({
   // Un colaborador no tiene procesos de alta y baja que mirar: el suyo lo lleva RRHH con IT, y el
   // de los demás no le corresponde. Con alcance 'propio' esta pantalla mostraba, en el mejor caso,
   // su propio onboarding cerrado — una entrada de menú que no le sirve para nada.
-  if (!alcanceVe(alcance.tipo, 'procesos')) redirect('/portales/rrhh/mis-vacaciones')
+  if (!alcanceVe(alcance.tipo, 'procesos')) redirect('/portales/rrhh/inicio')
 
   const { ver } = await searchParams
   const hoy = new Date().toISOString().slice(0, 10)

@@ -25,7 +25,7 @@ export default async function RrhhPage() {
   // vez de mostrar un error: la persona no hizo nada mal, sólo aterrizó en la puerta equivocada.
   if (!alcanceVe(alcance.tipo, 'catalogos')) {
     redirect(alcance.tipo === 'propio'
-      ? '/portales/rrhh/mis-vacaciones'
+      ? '/portales/rrhh/inicio'
       : '/portales/rrhh/colaboradores')
   }
 

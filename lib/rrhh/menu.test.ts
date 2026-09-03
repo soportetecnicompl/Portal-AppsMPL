@@ -31,17 +31,25 @@ describe('menuDeAlcance', () => {
   })
 
   // ── Lo que sí necesita ──
-  it('el alcance propio conserva organigrama, vacaciones, calendario, incapacidades y desempeño', () => {
+  it('el alcance propio conserva inicio, organigrama, calendario, incapacidades y desempeño', () => {
     const c = claves(menuDeAlcance('propio'))
-    for (const clave of ['organigrama', 'mis-vacaciones', 'vacaciones', 'calendario', 'incapacidades', 'desempeno']) {
+    for (const clave of ['inicio', 'organigrama', 'mis-vacaciones', 'calendario', 'incapacidades', 'desempeno']) {
       expect(c).toContain(clave)
     }
   })
 
-  it('el alcance propio ve /vacaciones, que es donde vive el formulario para pedir', () => {
-    // mis-vacaciones NO tiene formulario (lo dice su propio comentario): sin esta entrada, el
-    // colaborador no tendría por dónde solicitar.
-    expect(hrefs(menuDeAlcance('propio'))).toContain('/portales/rrhh/vacaciones')
+  it('el alcance propio NO ve una entrada "Solicitudes" en el menú', () => {
+    // Era una pantalla entera para responder una pregunta de una línea, y se leía como una sección
+    // aparte cuando decía lo mismo que "Mis vacaciones". Lo pendiente vive ahora en el tablero.
+    const items = menuDeAlcance('propio').flatMap(s => s.items)
+    expect(items.map(i => i.label)).not.toContain('Solicitudes')
+    expect(items.map(i => i.href)).not.toContain('/portales/rrhh/vacaciones')
+  })
+
+  it('el alcance propio empieza en el tablero', () => {
+    const primera = menuDeAlcance('propio')[0]!.items[0]!
+    expect(primera.clave).toBe('inicio')
+    expect(primera.href).toBe('/portales/rrhh/inicio')
   })
 
   it('los títulos del autoservicio hablan de una persona, no de un padrón', () => {
@@ -121,6 +129,26 @@ describe('alcanceVe', () => {
 
 const sinComentarios = (s: string) =>
   s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+
+describe('el colaborador sigue teniendo por dónde pedir vacaciones', () => {
+  // /vacaciones salió del menú, y el formulario para solicitar vive SÓLO ahí. Sin un camino, el
+  // colaborador se quedaría sin poder pedir — que es peor que el menú de más que se quitó. Las dos
+  // pantallas que se lo dan quedan fijadas acá.
+  it('el tablero de inicio enlaza al formulario', () => {
+    const s = sinComentarios(readFileSync('components/rrhh/tablero-view.tsx', 'utf8'))
+    expect(s).toContain('/portales/rrhh/vacaciones"')
+  })
+
+  it('"Mis vacaciones" enlaza al formulario', () => {
+    const s = sinComentarios(readFileSync('app/portales/rrhh/mis-vacaciones/page.tsx', 'utf8'))
+    expect(s).toContain('/portales/rrhh/vacaciones"')
+  })
+
+  it('el tablero es la primera pantalla: la raíz del portal lo manda ahí', () => {
+    const s = sinComentarios(readFileSync('app/portales/rrhh/page.tsx', 'utf8'))
+    expect(s).toContain("'/portales/rrhh/inicio'")
+  })
+})
 
 describe('las rutas administrativas se defienden solas', () => {
   it('la raíz del portal (catálogos) redirige a quien no tiene alcance "todos"', () => {

@@ -28,9 +28,10 @@ interface Props {
   mesSiguiente: string
   mesDeHoy: string
   /**
-   * True cuando quien mira es un colaborador: ve su departamento, pero el MOTIVO de las ausencias
-   * ajenas viene velado desde el servidor (ver getAusenciasDelDepartamento). Acá sólo cambia la
-   * leyenda — el dato ya llegó velado, este flag no esconde nada.
+   * True cuando quien mira es un colaborador: ve su departamento, y de las ausencias ajenas
+   * llegan veladas SÓLO las sensibles —incapacidad y falta injustificada— desde el servidor (ver
+   * getAusenciasDelDepartamento). Acá sólo cambia la leyenda: el dato ya llegó velado, este flag
+   * no esconde nada.
    */
   velado?: boolean
 }
@@ -287,14 +288,14 @@ function Detalle({ dia, onCerrar }: { dia: DiaCalendario; onCerrar: () => void }
 }
 
 function Leyenda({ velado }: { velado: boolean }) {
-  // Velado, los seis tipos siguen apareciendo porque las ausencias PROPIAS conservan su motivo:
-  // quien mira sabe por qué faltó él. Lo que se agrega es la entrada que explica el resto.
+  // Los seis tipos siguen en la leyenda: cuatro se ven en cualquier ausencia y los otros dos en
+  // las PROPIAS, que nunca se velan. Lo que se agrega es la entrada que explica el resto.
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-1">
       {velado && (
         <span className="flex items-center gap-1.5 text-xs text-ink-60">
           <span className={`w-2 h-2 rounded-full ${metaTipoAusencia(TIPO_AUSENCIA_VELADA).dot}`} aria-hidden />
-          Ausente <span className="text-ink-40">— de tus compañeros ves el día, no el motivo</span>
+          Ausente <span className="text-ink-40">— de tus compañeros, un motivo que no se comparte</span>
         </span>
       )}
       {TIPOS_AUSENCIA.map(t => {
