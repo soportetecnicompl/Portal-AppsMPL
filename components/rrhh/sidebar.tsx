@@ -1,58 +1,60 @@
 'use client'
 import {
-  CalendarDays, CalendarRange, ClipboardList, FolderTree, HeartPulse, Network, UserCheck, Users,
-  Workflow,
+  CalendarDays, CalendarRange, ClipboardList, FolderTree, HeartPulse, Network, UserCheck,
+  UserCircle, Users, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { PortalSidebar, type SeccionMenu } from '@/components/portal-sidebar'
+import { menuDeAlcance } from '@/lib/rrhh/menu'
+import type { TipoAlcance } from '@/lib/rrhh/alcance'
 
 /**
  * El menú de Recursos Humanos.
  *
- * Reemplaza la barra horizontal que tenía nueve enlaces en fila y ninguna vuelta al catálogo de
- * portales. Agrupadas, las nueve secciones se leen por lo que son: el padrón, el tiempo (vacaciones
- * y ausencias), los procesos de entrada y salida, y el expediente de desempeño.
+ * Ya no es una constante con las nueve entradas para todos: las entradas las decide
+ * `lib/rrhh/menu.ts` a partir del ALCANCE, que es lo que tiene tests. Acá sólo quedan los iconos,
+ * que son componentes de cliente y por eso no pueden vivir en un módulo puro.
  *
  * 'Catálogos' apunta a la raíz del portal, así que `PortalSidebar` la marca activa sólo en la raíz
- * exacta — con `startsWith` estaría activa en las nueve pantallas a la vez.
+ * exacta — con `startsWith` estaría activa en todas las pantallas a la vez. Y para el alcance
+ * 'propio' esa entrada no existe: la raíz queda sin ítem, que es el caso que `PortalSidebar` ya
+ * tiene cubierto (ninguna entrada marcada, en vez de la primera por descarte).
  */
-const SECCIONES: SeccionMenu[] = [
-  {
-    title: 'Personas',
-    items: [
-      { label: 'Colaboradores', href: '/portales/rrhh/colaboradores', icon: Users },
-      { label: 'Organigrama',   href: '/portales/rrhh/organigrama',   icon: Network },
-    ],
-  },
-  {
-    title: 'Tiempo',
-    items: [
-      { label: 'Vacaciones',     href: '/portales/rrhh/vacaciones',            icon: CalendarDays },
-      { label: 'Calendario',     href: '/portales/rrhh/vacaciones/calendario', icon: CalendarRange },
-      { label: 'Mis vacaciones', href: '/portales/rrhh/mis-vacaciones',        icon: UserCheck },
-      { label: 'Incapacidades',  href: '/portales/rrhh/incapacidades',         icon: HeartPulse },
-    ],
-  },
-  {
-    title: 'Procesos',
-    items: [
-      { label: 'Altas y bajas', href: '/portales/rrhh/procesos', icon: Workflow },
-    ],
-  },
-  {
-    title: 'Expediente',
-    items: [
-      { label: 'Desempeño', href: '/portales/rrhh/desempeno', icon: ClipboardList },
-      { label: 'Catálogos', href: '/portales/rrhh',           icon: FolderTree },
-    ],
-  },
-]
+const ICONOS: Record<string, LucideIcon> = {
+  'mi-expediente': UserCircle,
+  colaboradores: Users,
+  organigrama: Network,
+  vacaciones: CalendarDays,
+  calendario: CalendarRange,
+  'mis-vacaciones': UserCheck,
+  incapacidades: HeartPulse,
+  procesos: Workflow,
+  desempeno: ClipboardList,
+  catalogos: FolderTree,
+}
 
-/** `colapsadoInicial` lo lee el layout de la cookie, en el servidor: es lo que evita el parpadeo. */
-export function RrhhSidebar({ colapsadoInicial }: { colapsadoInicial: boolean }) {
+/**
+ * `colapsadoInicial` lo lee el layout de la cookie, en el servidor: es lo que evita el parpadeo.
+ * `alcance` también lo resuelve el layout, con el guard, y por eso el menú no puede discrepar de
+ * lo que las páginas dejan ver.
+ */
+export function RrhhSidebar({
+  alcance,
+  colapsadoInicial,
+}: {
+  alcance: TipoAlcance
+  colapsadoInicial: boolean
+}) {
+  const secciones: SeccionMenu[] = menuDeAlcance(alcance).map(s => ({
+    title: s.title,
+    // `?? Users` en vez de `!`: si mañana alguien agrega una entrada al menú y olvida el icono, el
+    // menú aparece igual con un icono genérico. Quedarse sin menú por un icono sería absurdo.
+    items: s.items.map(i => ({ label: i.label, href: i.href, icon: ICONOS[i.clave] ?? Users })),
+  }))
+
   return (
     <PortalSidebar
       titulo="Recursos Humanos"
-      secciones={SECCIONES}
+      secciones={secciones}
       raiz="/portales/rrhh"
       colapsadoInicial={colapsadoInicial}
     />

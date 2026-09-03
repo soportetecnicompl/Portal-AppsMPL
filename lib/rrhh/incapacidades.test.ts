@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
 import {
-  claveDelTipo, contrasteBoleta, diasDeIncapacidad, parametroVigente, repartir,
+  ESTADOS_INCAPACIDAD, TIPOS_INCAPACIDAD,
+  claveDelTipo, contrasteBoleta, diasDeIncapacidad, esVigente, parametroVigente, repartir,
+  tieneDiasMaterializados, transicionIncapacidadValida, validarReporte,
   type ParametroLegal,
 } from './incapacidades'
 
@@ -429,5 +432,119 @@ describe('contrasteBoleta', () => {
     expect(contrasteBoleta(2, finDeSemana)).toEqual({
       estado: 'difiere', diasBoleta: 2, calendario: 4, habiles: 2, diferencia: -2,
     })
+  })
+})
+
+
+// ── La máquina de estados y el reporte del colaborador ─────────────────────────
+
+describe('ESTADOS_INCAPACIDAD', () => {
+  it('es el espejo exacto del CHECK de la migración', () => {
+    const sql = readFileSync(
+      'supabase/migrations/20260903000002_rrhh_incapacidades_reportadas.sql', 'utf8')
+    const m = sql.match(/check \(estado in \(([^)]*)\)\)/)
+    expect(m, 'la migración no declara el CHECK de estado').not.toBeNull()
+    const enSql = [...m![1]!.matchAll(/'([a-z_]+)'/g)].map(x => x[1])
+    expect([...ESTADOS_INCAPACIDAD].sort()).toEqual(enSql.sort())
+  })
+})
+
+describe('transicionIncapacidadValida', () => {
+  it('una reportada se confirma o se anula', () => {
+    expect(transicionIncapacidadValida('reportada', 'registrada')).toBe(true)
+    expect(transicionIncapacidadValida('reportada', 'anulada')).toBe(true)
+  })
+
+  it('una registrada sólo se anula: NO vuelve a reportada', () => {
+    // Sus días ya existen, y desandarlos es exactamente lo que hace `anular`, que además exige un
+    // motivo. Una vuelta atrás silenciosa dejaría días huérfanos en rrhh_ausencias.
+    expect(transicionIncapacidadValida('registrada', 'anulada')).toBe(true)
+    expect(transicionIncapacidadValida('registrada', 'reportada')).toBe(false)
+  })
+
+  it('una anulada es terminal', () => {
+    for (const hacia of ESTADOS_INCAPACIDAD) {
+      expect(transicionIncapacidadValida('anulada', hacia)).toBe(false)
+    }
+  })
+
+  it('ningún estado transiciona a sí mismo', () => {
+    for (const e of ESTADOS_INCAPACIDAD) expect(transicionIncapacidadValida(e, e)).toBe(false)
+  })
+})
+
+describe('esVigente y tieneDiasMaterializados', () => {
+  it('vigentes son reportada y registrada; anulada no', () => {
+    expect(ESTADOS_INCAPACIDAD.filter(esVigente)).toEqual(['reportada', 'registrada'])
+  })
+
+  it('sólo la registrada tiene días: es lo que separa un aviso de un hecho de planilla', () => {
+    expect(ESTADOS_INCAPACIDAD.filter(tieneDiasMaterializados)).toEqual(['registrada'])
+  })
+
+  it('una reportada está vigente pero NO tiene días', () => {
+    // Las dos cosas a la vez son la razón de ser del estado: se ve en la lista y no cobra.
+    expect(esVigente('reportada')).toBe(true)
+    expect(tieneDiasMaterializados('reportada')).toBe(false)
+  })
+})
+
+describe('validarReporte', () => {
+  const HOY = '2026-09-15'
+  const base = {
+    tipo: 'enfermedad' as const, desde: '2026-09-10', hasta: '2026-09-12',
+    diasBoleta: 3, medico: 'Dra. Paz', centroMedico: 'IHSS', notas: '',
+  }
+
+  it('acepta un reporte del pasado, que es el caso normal', () => {
+    expect(validarReporte(base, HOY)).toEqual({ ok: true })
+  })
+
+  it('acepta uno que empieza HOY', () => {
+    expect(validarReporte({ ...base, desde: HOY, hasta: HOY }, HOY).ok).toBe(true)
+  })
+
+  it('rechaza uno que todavía no empezó', () => {
+    // Una incapacidad es un hecho médico ya ocurrido: la boleta la extiende un médico después de
+    // ver a la persona. Una futura dejaría días de ausencia que nadie puede contrastar con un papel.
+    const r = validarReporte({ ...base, desde: '2026-09-16', hasta: '2026-09-20' }, HOY)
+    expect(r.ok).toBe(false)
+    expect(r.ok === false && r.campo).toBe('futuro')
+  })
+
+  it('rechaza el rango invertido', () => {
+    const r = validarReporte({ ...base, desde: '2026-09-12', hasta: '2026-09-10' }, HOY)
+    expect(r.ok === false && r.campo).toBe('fechas')
+  })
+
+  it('rechaza fechas vacías', () => {
+    expect(validarReporte({ ...base, desde: '' }, HOY).ok).toBe(false)
+    expect(validarReporte({ ...base, hasta: '' }, HOY).ok).toBe(false)
+  })
+
+  it('rechaza un tipo que no existe', () => {
+    const r = validarReporte({ ...base, tipo: 'accidente' as never }, HOY)
+    expect(r.ok === false && r.campo).toBe('tipo')
+  })
+
+  it('acepta los tres tipos reales', () => {
+    for (const tipo of TIPOS_INCAPACIDAD) {
+      expect(validarReporte({ ...base, tipo }, HOY).ok).toBe(true)
+    }
+  })
+
+  it('null en días de boleta es válido: no toda boleta los dice', () => {
+    expect(validarReporte({ ...base, diasBoleta: null }, HOY).ok).toBe(true)
+  })
+
+  it.each([0, -1, 2.5, NaN])('rechaza %s días de boleta', n => {
+    const r = validarReporte({ ...base, diasBoleta: n }, HOY)
+    expect(r.ok === false && r.campo).toBe('dias_boleta')
+  })
+
+  it('el "hoy" es un parámetro: la misma entrada da distinto según el día', () => {
+    const futuro = { ...base, desde: '2026-09-20', hasta: '2026-09-22' }
+    expect(validarReporte(futuro, '2026-09-15').ok).toBe(false)
+    expect(validarReporte(futuro, '2026-09-25').ok).toBe(true)
   })
 })

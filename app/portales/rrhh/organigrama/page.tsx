@@ -1,12 +1,20 @@
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
-import { getPadronOrganigrama } from '@/lib/rrhh/organigrama-server'
+import { getLineaDeMando, getPadronOrganigrama } from '@/lib/rrhh/organigrama-server'
 import { describirAlcance } from '@/lib/rrhh/alcance'
 import { OrganigramaView } from '@/components/rrhh/organigrama-view'
 import { Migaja } from '@/components/migaja'
 
 export default async function OrganigramaPage() {
   const { perms, alcance } = await requireRrhhPerms()
-  const padron = await getPadronOrganigrama(alcance)
+
+  // Con alcance 'propio' el padrón filtrado trae UNA fila, y un organigrama de una persona no dice
+  // nada: ni a quién reporta, ni dónde queda. Un colaborador ve en cambio su LÍNEA DE MANDO —él y
+  // la cadena de jefes hacia arriba—, que es la respuesta a "dónde estoy". Nada lateral: ni sus
+  // pares, ni otras ramas.
+  const soloLinea = alcance.tipo === 'propio'
+  const padron = soloLinea
+    ? await getLineaDeMando(alcance.employeeId)
+    : await getPadronOrganigrama(alcance)
 
   return (
     <div className="p-6 space-y-5">
@@ -15,7 +23,7 @@ export default async function OrganigramaPage() {
         <h1 className="text-title text-brand-100">Organigrama</h1>
         <p className="text-sm text-ink-60 mt-1">
           {padron.length} {padron.length === 1 ? 'persona' : 'personas'} ·{' '}
-          {describirAlcance(alcance).toLowerCase()}
+          {soloLinea ? 'tu línea de mando' : describirAlcance(alcance).toLowerCase()}
         </p>
       </header>
       <OrganigramaView

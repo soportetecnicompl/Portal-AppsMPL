@@ -4,7 +4,9 @@ import Link from 'next/link'
 import { CalendarDays, ChevronLeft, ChevronRight, Info, TriangleAlert, Users } from 'lucide-react'
 import type { DiaCalendario, GrupoCalendario } from '@/lib/rrhh/calendario'
 import { DIAS_SEMANA } from '@/lib/rrhh/calendario'
-import { TIPOS_AUSENCIA, metaTipoAusencia } from '@/lib/rrhh/estados-solicitud'
+import {
+  TIPOS_AUSENCIA, TIPO_AUSENCIA_VELADA, metaTipoAusencia,
+} from '@/lib/rrhh/estados-solicitud'
 
 /*
   La clave de React es `employee_id + tipo`, no el uuid de la fila. `rrhh_ausencias` tiene
@@ -25,11 +27,17 @@ interface Props {
   mesAnterior: string
   mesSiguiente: string
   mesDeHoy: string
+  /**
+   * True cuando quien mira es un colaborador: ve su departamento, pero el MOTIVO de las ausencias
+   * ajenas viene velado desde el servidor (ver getAusenciasDelDepartamento). Acá sólo cambia la
+   * leyenda — el dato ya llegó velado, este flag no esconde nada.
+   */
+  velado?: boolean
 }
 
 export function CalendarioView({
   mes, etiquetaMes, semanas, porSede, porDepartamento, anioSinFeriados,
-  mesAnterior, mesSiguiente, mesDeHoy,
+  mesAnterior, mesSiguiente, mesDeHoy, velado = false,
 }: Props) {
   const [seleccionado, setSeleccionado] = useState<DiaCalendario | null>(null)
   const [agrupar, setAgrupar] = useState<'departamento' | 'sede'>('departamento')
@@ -177,7 +185,7 @@ export function CalendarioView({
         )}
       </section>
 
-      <Leyenda />
+      <Leyenda velado={velado} />
     </div>
   )
 }
@@ -278,9 +286,17 @@ function Detalle({ dia, onCerrar }: { dia: DiaCalendario; onCerrar: () => void }
   )
 }
 
-function Leyenda() {
+function Leyenda({ velado }: { velado: boolean }) {
+  // Velado, los seis tipos siguen apareciendo porque las ausencias PROPIAS conservan su motivo:
+  // quien mira sabe por qué faltó él. Lo que se agrega es la entrada que explica el resto.
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-1">
+      {velado && (
+        <span className="flex items-center gap-1.5 text-xs text-ink-60">
+          <span className={`w-2 h-2 rounded-full ${metaTipoAusencia(TIPO_AUSENCIA_VELADA).dot}`} aria-hidden />
+          Ausente <span className="text-ink-40">— de tus compañeros ves el día, no el motivo</span>
+        </span>
+      )}
       {TIPOS_AUSENCIA.map(t => {
         const meta = metaTipoAusencia(t)
         return (

@@ -2,6 +2,7 @@ import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA, aplicarAlcance, type Alcance } from './alcance'
 import { resumirFeriados, type FilaFeriado } from './habiles'
+import { velarAjenas } from './calendario'
 import type { ClienteRrhh } from './cliente'
 import type { EstadoSolicitud } from './estados-solicitud'
 
@@ -203,4 +204,105 @@ export async function getAusenciasDelRango(
     departamento: f.empleado?.dept ?? '',
     departamentoId: f.empleado?.departamento_id ?? null,
   }))
+}
+
+/**
+ * El calendario que ve un COLABORADOR: su departamento, con el motivo velado.
+ *
+ * ── El problema ──
+ * El alcance de un colaborador es 'propio', así que `getAusenciasDelRango` le devolvía sus propios
+ * días y nada más. La pantalla que existe para saber quién está fuera le mostraba un mes casi
+ * vacío, y elegir fechas sin ver al resto del equipo es justamente lo que produce tres vacaciones
+ * simultáneas en un equipo de cuatro.
+ *
+ * ── Por qué el departamento y no toda la empresa ──
+ * Con quien hay que coordinarse es con quien cubre el mismo trabajo. Abrir las 45 personas no
+ * agrega información útil y multiplica lo que se expone. El departamento es el mismo criterio con
+ * el que `resumirSolapamiento` ya mide la coincidencia al aprobar.
+ *
+ * ── Por qué se vela el motivo ──
+ * Ver el DÍA basta para coordinarse; ver el MOTIVO no hace falta y dos de los seis tipos son
+ * información sensible ('incapacidad', 'falta_injustificada'). Se vela ACÁ, en el servidor, antes
+ * de que el tipo real llegue al HTML — velar en el componente lo dejaría a la vista en el código
+ * fuente de la página.
+ *
+ * ── Qué NO hace ──
+ * No amplía el alcance de ninguna otra lectura. Devuelve fecha, nombre, sede y departamento: ni
+ * la solicitud, ni el período, ni las notas, ni el id de la ausencia ajena. Todo lo demás del
+ * módulo sigue pasando por `aplicarAlcance`.
+ */
+export async function getAusenciasDelDepartamento(
+  employeeId: string,
+  desde: string,
+  hasta: string,
+): Promise<AusenciaConPersona[]> {
+  const cliente = getSupabase() as unknown as ClienteRrhh
+
+  // Quiénes son sus compañeros. Se resuelve en una consulta aparte, y no con un filtro sobre el
+  // recurso embebido, para que el conjunto de personas sea EXPLÍCITO y auditable: lo que entra al
+  // `.in()` de abajo es exactamente esta lista y nada más.
+  const { data: yo, error: errorYo } = await cliente
+    .from('employees')
+    .select('id,departamento_id')
+    .eq('id', employeeId)
+    .maybeSingle()
+  if (errorYo) throw new Error(`No se pudo resolver tu departamento: ${errorYo.message}`)
+
+  const departamentoId = (yo as { departamento_id: string | null } | null)?.departamento_id ?? null
+
+  // Sin departamento no hay equipo con quien coordinarse, y agrupar por "los que tampoco tienen"
+  // sería juntar gente que no se conoce. Queda solo, que es lo mismo que veía antes — pero por una
+  // razón que la pantalla puede explicar.
+  let ids = [employeeId]
+  if (departamentoId) {
+    const { data: pares, error: errorPares } = await cliente
+      .from('employees')
+      .select('id')
+      .eq('departamento_id', departamentoId)
+      .eq('status', 'active')
+      .limit(LIMITE_AUSENCIAS)
+    if (errorPares) throw new Error(`No se pudo leer tu departamento: ${errorPares.message}`)
+    ids = [...new Set([employeeId, ...((pares ?? []) as { id: string }[]).map(p => p.id)])]
+  }
+
+  const { data, error } = await cliente
+    .from('rrhh_ausencias')
+    .select(
+      'employee_id,fecha,tipo,' +
+        'empleado:employees(first_name,last_name,sede,dept,departamento_id)',
+    )
+    .not('fecha', 'lt', desde)
+    .not('fecha', 'gt', hasta)
+    .in('employee_id', ids)
+    .order('fecha')
+    .limit(LIMITE_AUSENCIAS)
+  if (error) throw new Error(`No se pudo leer el calendario de ausencias: ${error.message}`)
+
+  const filas = (data ?? []) as unknown[]
+  if (filas.length >= LIMITE_AUSENCIAS) {
+    throw new Error(
+      `El rango ${desde} a ${hasta} devuelve ${LIMITE_AUSENCIAS} ausencias o más y el calendario ` +
+      'quedaría incompleto sin decirlo. Acotá el rango.',
+    )
+  }
+
+  type Fila = Pick<Ausencia, 'employee_id' | 'fecha' | 'tipo'> & {
+    empleado: EmpleadoDeAusencia | null
+  }
+  const ausencias = (filas as Fila[]).map(f => ({
+    // Los campos que esta vista no necesita se rellenan vacíos en vez de leerse: el id de una
+    // ausencia ajena no tiene por qué viajar, y `solicitud_id` sería un hilo para pedir la
+    // solicitud —con su motivo escrito a mano— por otra vía.
+    id: '',
+    origen: '',
+    solicitud_id: null,
+    periodo_id: null,
+    ...f,
+    colaborador: f.empleado ? `${f.empleado.first_name} ${f.empleado.last_name}` : '—',
+    sede: f.empleado?.sede ?? '',
+    departamento: f.empleado?.dept ?? '',
+    departamentoId: f.empleado?.departamento_id ?? null,
+  }))
+
+  return velarAjenas(ausencias, employeeId)
 }

@@ -21,6 +21,7 @@
  */
 
 import { esHabil } from './habiles'
+import { TIPO_AUSENCIA_VELADA } from './estados-solicitud'
 
 const MS_DIA = 86_400_000
 
@@ -367,4 +368,36 @@ function continua(ultima: string, siguiente: string, feriados: ReadonlySet<strin
   if (siguiente <= ultima) return false
   const enMedio = diasDelRango(ultima, siguiente).slice(1, -1)
   return !enMedio.some(d => esHabil(d, feriados))
+}
+
+// ── Velar el motivo de la ausencia ajena ────────────────────────────────────────
+
+/**
+ * Reemplaza el TIPO de toda ausencia que no sea de `miEmployeeId` por `TIPO_AUSENCIA_VELADA`.
+ *
+ * ── Por qué existe ──
+ * Un colaborador entraba al calendario y veía un mes vacío salvo sus propios días: el alcance
+ * 'propio' filtra a una persona, así que la pantalla que existe para saber quién está fuera no le
+ * decía nada. Coordinarse con el equipo —"¿puedo pedir esa semana?"— necesita ver a los demás.
+ *
+ * Pero de los seis tipos de ausencia, dos NO son coordinación: 'incapacidad' dice que alguien está
+ * enfermo y 'falta_injustificada' dice que faltó sin avisar. Abrirle el calendario del
+ * departamento a todo el mundo con el motivo a la vista publicaría eso entre compañeros, que es
+ * un precio que nadie pidió pagar por poder elegir fechas.
+ *
+ * Velar resuelve las dos cosas a la vez: el DÍA se ve —que es lo único que hace falta para no
+ * pedir la misma semana que otros tres— y el MOTIVO no. Las propias no se velan: cada quien ya
+ * sabe por qué faltó.
+ *
+ * Es una función pura y se aplica en el SERVIDOR (ver getAusenciasDelDepartamento en
+ * lib/rrhh/solicitudes.ts). Velar en el componente dejaría el tipo real viajando en el HTML, donde
+ * se lee con "ver código fuente": no sería velar, sería esconder.
+ */
+export function velarAjenas<T extends { employee_id: string; tipo: string }>(
+  ausencias: readonly T[],
+  miEmployeeId: string,
+): T[] {
+  return ausencias.map(a =>
+    a.employee_id === miEmployeeId ? a : { ...a, tipo: TIPO_AUSENCIA_VELADA },
+  )
 }

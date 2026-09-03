@@ -1,4 +1,6 @@
+import { redirect } from 'next/navigation'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
+import { alcanceVe } from '@/lib/rrhh/menu'
 import { getColaboradores } from '@/lib/rrhh/queries'
 import {
   contarPorDepartamento, getCentrosCosto, getDepartamentos, getEmpresas, getPuestos,
@@ -16,6 +18,16 @@ import { Migaja } from '@/components/migaja'
  */
 export default async function RrhhPage() {
   const { perms, alcance } = await requireRrhhPerms()
+
+  // Los catálogos administran departamentos, puestos, empresas y centros de costo: cosas que no
+  // son de nadie en particular. Quien no los tiene en el menú tampoco los abre escribiendo la URL
+  // —esta es la raíz del portal, así que es justo la que se escribe sin querer—. Se redirige en
+  // vez de mostrar un error: la persona no hizo nada mal, sólo aterrizó en la puerta equivocada.
+  if (!alcanceVe(alcance.tipo, 'catalogos')) {
+    redirect(alcance.tipo === 'propio'
+      ? '/portales/rrhh/mis-vacaciones'
+      : '/portales/rrhh/colaboradores')
+  }
 
   const [empresas, departamentos, centrosCosto, puestos, conteos, colaboradores] = await Promise.all([
     getEmpresas(),

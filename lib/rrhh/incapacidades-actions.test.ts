@@ -98,20 +98,101 @@ describe('las acciones de incapacidades', () => {
    * `incapacidad_id`. Lo que el test cuida es que el solapamiento se compruebe antes del insert —
    * después ya es tarde, el caso existe y sus días chocan con los del otro.
    */
-  it('el solapamiento se comprueba antes de insertar el caso', () => {
-    const c = codigo(bloque('registrarIncapacidad'))
-    const consulta = c.indexOf(".lte('desde'")
-    const insert = c.indexOf('.insert({')
+  it.each(['registrarIncapacidad', 'reportarIncapacidad'])(
+    '%s comprueba el solapamiento ANTES de insertar el caso',
+    nombre => {
+      const c = codigo(bloque(nombre))
+      const consulta = c.indexOf('choqueDeFechas(')
+      const insert = c.indexOf('.insert({')
 
-    expect(consulta, 'no comprueba el solapamiento').toBeGreaterThan(-1)
-    expect(insert, 'no inserta el caso').toBeGreaterThan(-1)
-    expect(consulta, 'inserta antes de comprobar el solapamiento').toBeLessThan(insert)
+      expect(consulta, 'no comprueba el solapamiento').toBeGreaterThan(-1)
+      expect(insert, 'no inserta el caso').toBeGreaterThan(-1)
+      expect(consulta, 'inserta antes de comprobar el solapamiento').toBeLessThan(insert)
+    },
+  )
+
+  it('confirmar vuelve a comprobar el solapamiento antes de materializar los días', () => {
+    // Entre el reporte y la confirmación pueden pasar días, y en el medio alguien pudo registrarle
+    // otra incapacidad que pise las mismas fechas. `asegurarDias` hace upsert, así que sin esta
+    // comprobación le robaría los días al otro caso EN SILENCIO y lo dejaría incompleto para
+    // siempre. Se excluye el propio id: si no, el caso chocaría consigo mismo.
+    const c = codigo(bloque('confirmarIncapacidad'))
+    const consulta = c.indexOf('choqueDeFechas(')
+    const dias = c.indexOf('asegurarDias(')
+
+    expect(consulta, 'no vuelve a comprobar el solapamiento').toBeGreaterThan(-1)
+    expect(dias, 'no materializa los días').toBeGreaterThan(-1)
+    expect(consulta).toBeLessThan(dias)
+    expect(c).toContain('choqueDeFechas(caso.employee_id, caso.desde, caso.hasta, id)')
   })
 
-  it('el solapamiento sólo mira las incapacidades REGISTRADAS', () => {
-    // Una anulada ya devolvió sus días, así que bloquear por ella impediría corregir una captura
-    // mala — que es justo para lo que existe la anulación.
-    expect(codigo(bloque('registrarIncapacidad'))).toContain("eq('estado', 'registrada')")
+  it('el solapamiento mira las reportadas Y las registradas, pero NO las anuladas', () => {
+    // Las reportadas cuentan desde que existe el reporte del colaborador: dos reportes del mismo
+    // período se convertirían, al confirmarse, en dos casos peleándose las mismas filas de
+    // `rrhh_ausencias` (que tiene unique (employee_id, fecha, tipo)).
+    //
+    // Una anulada NO cuenta: ya devolvió sus días, y bloquear por ella impediría corregir una
+    // captura mala — que es justo para lo que existe la anulación.
+    const c = codigo(fuente)
+    const decl = c.slice(c.indexOf('const OCUPAN_DIAS'), c.indexOf('const OCUPAN_DIAS') + 120)
+    expect(decl).toContain("'reportada'")
+    expect(decl).toContain("'registrada'")
+    expect(decl).not.toContain("'anulada'")
+    expect(codigo(fuente)).toContain(".in('estado', OCUPAN_DIAS)")
+  })
+
+  /**
+   * El estado se escribe ANTES que los días al confirmar, y es al revés de lo que parece natural.
+   *
+   * Si los días fueran primero y el update fallara, quedarían días materializados colgando de un
+   * caso todavía 'reportada': la planilla los contaría como ausencia de algo que nadie confirmó, y
+   * nada en la pantalla lo diría. En este orden, una interrupción deja una 'registrada' sin días —
+   * que la lista marca como incompleta y `repararDias` termina.
+   */
+  it('confirmar escribe el estado antes que los días', () => {
+    const c = codigo(bloque('confirmarIncapacidad'))
+    expect(c.indexOf("estado: 'registrada'")).toBeLessThan(c.indexOf('asegurarDias('))
+  })
+
+  /**
+   * `reportarIncapacidad` NO recibe un employeeId. Si lo recibiera sería un endpoint HTTP donde
+   * reportar la incapacidad de OTRA persona: que la interfaz mande el propio no es una barrera,
+   * porque una server action se puede llamar sin pasar por la interfaz.
+   */
+  it('reportar resuelve la persona del correo de la sesión, no de un parámetro', () => {
+    const c = codigo(bloque('reportarIncapacidad'))
+    const firma = c.slice(0, c.indexOf('): Promise'))
+    expect(firma).not.toContain('employeeId')
+    expect(c).toContain('await miColaboradorId(email)')
+  })
+
+  /** Reportar no materializa días: eso es lo que separa un aviso de un hecho de planilla. */
+  it('reportar NO escribe en rrhh_ausencias', () => {
+    const c = codigo(bloque('reportarIncapacidad'))
+    expect(c).not.toContain('asegurarDias')
+    expect(c).not.toContain('rrhh_ausencias')
+    expect(c).toContain("estado: 'reportada'")
+  })
+
+  /** Y no escribe diagnóstico: el dato de salud entra con la boleta, al confirmar. */
+  it('reportar guarda el diagnóstico vacío y no lo acepta como parámetro', () => {
+    const c = codigo(bloque('reportarIncapacidad'))
+    const firma = c.slice(0, c.indexOf('): Promise'))
+    expect(firma).not.toContain('diagnostico')
+    expect(c).toContain("diagnostico: ''")
+  })
+
+  /** Confirmar es de RRHH. Sin este permiso, el camino del colaborador movería la planilla solo. */
+  it('confirmar exige canEdit', () => {
+    expect(codigo(bloque('confirmarIncapacidad'))).toContain('perms.canEdit')
+  })
+
+  /**
+   * El update de confirmación filtra por `estado = 'reportada'`. Sin ese filtro, dos pestañas
+   * confirmando a la vez pasarían las dos y `asegurarDias` correría dos veces sobre el mismo caso.
+   */
+  it('confirmar sólo pisa una fila que siga reportada', () => {
+    expect(codigo(bloque('confirmarIncapacidad'))).toContain(".eq('estado', 'reportada')")
   })
 
   /**

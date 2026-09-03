@@ -2,9 +2,10 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
   agruparEnTramos, agruparPorFecha, construirMes, desplazarMes, diasDelRango, mesDe, mesValido,
-  nombreMes, rangoDelMes, rangoVisible, resumenPorGrupo, resumirSolapamiento,
+  nombreMes, rangoDelMes, rangoVisible, resumenPorGrupo, resumirSolapamiento, velarAjenas,
   type AusenciaCalendario,
 } from './calendario'
+import { TIPO_AUSENCIA_VELADA, TIPOS_AUSENCIA } from './estados-solicitud'
 
 /**
  * Calendario de referencia (verificado contra `getUTCDay`, no de memoria):
@@ -503,5 +504,97 @@ describe('agruparEnTramos', () => {
     ]
     const total = agruparEnTramos(entrada, SIN_FERIADOS).reduce((n, t) => n + t.dias, 0)
     expect(total).toBe(entrada.length)
+  })
+})
+
+// ── Velar el motivo de la ausencia ajena ────────────────────────────────────────
+
+describe('velarAjenas', () => {
+  const fila = (employee_id: string, tipo: string) => ({ employee_id, tipo, fecha: '2026-09-10' })
+
+  it('deja intacto el tipo de las ausencias propias', () => {
+    const r = velarAjenas([fila('yo', 'incapacidad'), fila('yo', 'falta_injustificada')], 'yo')
+    expect(r.map(a => a.tipo)).toEqual(['incapacidad', 'falta_injustificada'])
+  })
+
+  it('vela el tipo de las ajenas, cualquiera de los seis que sea', () => {
+    const r = velarAjenas(TIPOS_AUSENCIA.map(t => fila('otro', t)), 'yo')
+    expect(new Set(r.map(a => a.tipo))).toEqual(new Set([TIPO_AUSENCIA_VELADA]))
+  })
+
+  it('los dos tipos sensibles no sobreviven en NINGÚN campo de la fila ajena', () => {
+    // La razón de existir de la función: 'incapacidad' y 'falta_injustificada' son lo que no puede
+    // publicarse entre compañeros. Se comprueba sobre el JSON entero, no sobre `tipo`, porque
+    // agregar mañana otra columna con el motivo la haría fallar acá y no en producción.
+    const r = velarAjenas([fila('otro', 'incapacidad'), fila('otro', 'falta_injustificada')], 'yo')
+    expect(JSON.stringify(r)).not.toContain('incapacidad')
+    expect(JSON.stringify(r)).not.toContain('falta_injustificada')
+  })
+
+  it('conserva el resto de los campos de la fila ajena: el día sí se ve', () => {
+    const [a] = velarAjenas([{ ...fila('otro', 'incapacidad'), colaborador: 'Ana' }], 'yo')
+    expect(a!.fecha).toBe('2026-09-10')
+    expect(a!.colaborador).toBe('Ana')
+    expect(a!.employee_id).toBe('otro')
+  })
+
+  it('no muta la lista de entrada', () => {
+    const entrada = [fila('otro', 'incapacidad')]
+    velarAjenas(entrada, 'yo')
+    expect(entrada[0]!.tipo).toBe('incapacidad')
+  })
+
+  it('con la lista vacía devuelve vacío', () => {
+    expect(velarAjenas([], 'yo')).toEqual([])
+  })
+
+  it('un id propio que no aparece en la lista vela TODO, no falla abierto', () => {
+    const r = velarAjenas([fila('a', 'vacaciones'), fila('b', 'incapacidad')], 'nadie')
+    expect(r.every(a => a.tipo === TIPO_AUSENCIA_VELADA)).toBe(true)
+  })
+})
+
+// ── El velo se aplica en el SERVIDOR ───────────────────────────────────────────
+//
+// Velar en el componente dejaría el tipo real dentro del HTML, donde se lee con "ver código
+// fuente". Estas pruebas fijan dónde ocurre.
+
+const sinComentarios = (s: string) =>
+  s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+
+describe('el calendario del colaborador', () => {
+  it('la consulta del departamento vela antes de devolver', () => {
+    const s = sinComentarios(readFileSync('lib/rrhh/solicitudes.ts', 'utf8'))
+    const cuerpo = s.slice(s.indexOf('export async function getAusenciasDelDepartamento'))
+    expect(cuerpo).toContain('return velarAjenas(')
+  })
+
+  it('la consulta del departamento NO trae solicitud_id ni notas de la ausencia ajena', () => {
+    const s = sinComentarios(readFileSync('lib/rrhh/solicitudes.ts', 'utf8'))
+    const cuerpo = s.slice(s.indexOf('export async function getAusenciasDelDepartamento'))
+    const select = cuerpo.slice(cuerpo.indexOf("from('rrhh_ausencias')"))
+    const hasta = select.indexOf('.not(')
+    expect(select.slice(0, hasta)).not.toContain('solicitud_id')
+    expect(select.slice(0, hasta)).not.toContain('notas')
+  })
+
+  it('la página usa la consulta del departamento SÓLO con alcance propio', () => {
+    const s = sinComentarios(
+      readFileSync('app/portales/rrhh/vacaciones/calendario/page.tsx', 'utf8'))
+    expect(s).toMatch(/const velado = alcance\.tipo === 'propio'/)
+    expect(s).toMatch(/velado\s*\?\s*getAusenciasDelDepartamento/)
+    expect(s).toContain('getAusenciasDelRango(alcance,')
+  })
+
+  it('la consulta del departamento no recibe un Alcance: su conjunto de personas es explícito', () => {
+    // Si tomara un Alcance, alguien podría pasarle uno de tipo "todos" y abrir el padrón entero
+    // por esta puerta. Toma un employeeId y resuelve los compañeros ella misma.
+    const s = sinComentarios(readFileSync('lib/rrhh/solicitudes.ts', 'utf8'))
+    const firma = s.slice(
+      s.indexOf('export async function getAusenciasDelDepartamento'),
+      s.indexOf('export async function getAusenciasDelDepartamento') + 260,
+    )
+    expect(firma).not.toContain('Alcance')
+    expect(firma).toContain('employeeId: string')
   })
 })

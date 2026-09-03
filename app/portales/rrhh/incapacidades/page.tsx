@@ -20,11 +20,13 @@ export default async function IncapacidadesPage({
   const { perms, alcance } = await requireRrhhPerms()
   const { ver } = await searchParams
 
-  // Por defecto solo las vigentes: las anuladas son historia y se piden.
-  const soloRegistradas = ver !== 'todas'
+  // Por defecto sólo las vigentes: las anuladas son historia y se piden. "Vigentes" son DOS
+  // estados —la reportada que espera confirmación y la registrada—, no uno: filtrar por
+  // 'registrada' escondía justamente lo que hay que atender.
+  const soloVigentes = ver !== 'todas'
 
   const [incapacidades, colaboradores] = await Promise.all([
-    getIncapacidades(alcance, { soloRegistradas }),
+    getIncapacidades(alcance, { soloVigentes }),
     getColaboradores(alcance),
   ])
 
@@ -36,7 +38,7 @@ export default async function IncapacidadesPage({
           <h1 className="text-title text-brand-100">Incapacidades</h1>
           <p className="text-sm text-ink-60 mt-1">
             {incapacidades.length}{' '}
-            {soloRegistradas
+            {soloVigentes
               ? incapacidades.length === 1 ? 'incapacidad vigente' : 'incapacidades vigentes'
               : incapacidades.length === 1 ? 'incapacidad en total' : 'incapacidades en total'}
             {' · '}{describirAlcance(alcance).toLowerCase()}
@@ -45,9 +47,9 @@ export default async function IncapacidadesPage({
         <div className="flex gap-1 border border-brand-10 rounded-sm overflow-hidden">
           {([['', 'Vigentes'], ['todas', 'Todas']] as const).map(([v, l]) => (
             <a key={l} href={v ? `/portales/rrhh/incapacidades?ver=${v}` : '/portales/rrhh/incapacidades'}
-               aria-current={(v === 'todas') === !soloRegistradas ? 'page' : undefined}
+               aria-current={(v === 'todas') === !soloVigentes ? 'page' : undefined}
                className={`px-3 py-1.5 text-xs font-medium transition-colors ${
-                 (v === 'todas') === !soloRegistradas
+                 (v === 'todas') === !soloVigentes
                    ? 'bg-brand-10 text-brand-100' : 'text-ink-60 hover:text-ink-100'
                }`}>
               {l}
@@ -63,6 +65,11 @@ export default async function IncapacidadesPage({
           nombre: `${c.first_name} ${c.last_name}`.trim(),
         }))}
         puedeEditar={perms.canEdit}
+        // Quien no administra RRHH pero SÍ es una persona del padrón puede avisar de la suya. El
+        // alcance 'propio' es exactamente eso: alguien que sólo se alcanza a sí mismo. La acción
+        // resuelve el employee_id del correo de la sesión, así que este flag decide si se OFRECE
+        // el formulario, no a quién puede afectar.
+        puedeReportar={!perms.canEdit && alcance.tipo === 'propio'}
       />
     </div>
   )

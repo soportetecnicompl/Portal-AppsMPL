@@ -2,14 +2,15 @@
 import { useMemo, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import {
-  CircleCheck, FileText, HeartPulse, Info, Paperclip, Plus, TriangleAlert, Wrench, X,
+  CircleCheck, FileText, HeartPulse, Info, Paperclip, Plus, Send, ShieldCheck, TriangleAlert,
+  Wrench, X,
 } from 'lucide-react'
 import { crearUrlSubida, registrarDocumento } from '@/lib/rrhh/documentos-actions'
 import { validarDocumento } from '@/lib/rrhh/documentos'
 import type { Reparto, TipoIncapacidad } from '@/lib/rrhh/incapacidades'
 import type { IncapacidadResuelta } from '@/lib/rrhh/incapacidades-server'
 import {
-  anularIncapacidad, registrarIncapacidad, repararDias,
+  anularIncapacidad, confirmarIncapacidad, registrarIncapacidad, reportarIncapacidad, repararDias,
 } from '@/lib/rrhh/incapacidades-actions'
 
 /**
@@ -23,6 +24,16 @@ import {
  * Un reparto inventado se vería igual de bien que uno correcto, y saldría plausible. La incapacidad
  * se registra completa igual: los días, el tipo, la boleta, el médico. Nada de eso depende del
  * parámetro.
+ *
+ * ── Dos formularios, porque son dos cosas distintas ──
+ * `puedeEditar` (RRHH) abre "Registrar una incapacidad": crea el caso YA registrado, con sus días
+ * en `rrhh_ausencias`, que es lo que la planilla va a cobrar. `puedeReportar` (el colaborador sobre
+ * sí mismo) abre "Reportar mi incapacidad": crea el caso en estado 'reportada', SIN días, para que
+ * RRHH lo confirme cuando vea la boleta.
+ *
+ * No es el mismo formulario con otro permiso. El del colaborador no elige persona (es él), no pide
+ * diagnóstico (ver ReporteIncapacidad) y no mueve la planilla. Un solo formulario con condicionales
+ * escondería que la diferencia está en lo que cada uno ESCRIBE en la base, no en quién lo abre.
  */
 
 const INP = 'px-2 py-1.5 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand transition-colors w-full'
@@ -77,10 +88,15 @@ interface Colaborador { id: string; nombre: string }
 interface Props {
   incapacidades: IncapacidadResuelta[]
   colaboradores: Colaborador[]
+  /** RRHH: registra, confirma, anula. */
   puedeEditar: boolean
+  /** El colaborador sobre sí mismo: avisa de una incapacidad para que RRHH la confirme. */
+  puedeReportar: boolean
 }
 
-export function IncapacidadesView({ incapacidades, colaboradores, puedeEditar }: Props) {
+export function IncapacidadesView({
+  incapacidades, colaboradores, puedeEditar, puedeReportar,
+}: Props) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [aviso, setAviso] = useState<{ msg: string; ok: boolean } | null>(null)
@@ -94,6 +110,13 @@ export function IncapacidadesView({ incapacidades, colaboradores, puedeEditar }:
     employeeId: '', tipo: 'enfermedad' as TipoIncapacidad,
     desde: '', hasta: '', diasBoleta: '', diagnostico: '', medico: '', centroMedico: '', notas: '',
   })
+
+  const [abiertoReporte, setAbiertoReporte] = useState(false)
+  const REPORTE_VACIO = {
+    tipo: 'enfermedad' as TipoIncapacidad,
+    desde: '', hasta: '', diasBoleta: '', medico: '', centroMedico: '', notas: '',
+  }
+  const [reporte, setReporte] = useState(REPORTE_VACIO)
 
   function mostrar(msg: string, ok = true) {
     setAviso({ msg, ok })
@@ -114,6 +137,7 @@ export function IncapacidadesView({ incapacidades, colaboradores, puedeEditar }:
   }, [incapacidades])
 
   const incompletas = incapacidades.filter(i => i.diasIncompletos).length
+  const reportadas = incapacidades.filter(i => i.estado === 'reportada').length
 
   // El alcance decide QUÉ colaboradores, el permiso decide si se puede escribir. Con uno solo en el
   // alcance no hay nada que elegir, y un `select` de un elemento se ve como si hubiera opciones.
@@ -195,6 +219,35 @@ export function IncapacidadesView({ incapacidades, colaboradores, puedeEditar }:
     })
   }
 
+  function reportar() {
+    startTransition(async () => {
+      const r = await reportarIncapacidad({
+        tipo: reporte.tipo,
+        desde: reporte.desde,
+        hasta: reporte.hasta,
+        diasBoleta: reporte.diasBoleta === '' ? null : Number(reporte.diasBoleta),
+        medico: reporte.medico,
+        centroMedico: reporte.centroMedico,
+        notas: reporte.notas,
+      })
+      if (!r.ok) { mostrar(r.error, false); return }
+
+      mostrar('Incapacidad reportada. Recursos Humanos la confirma cuando reciba la boleta.')
+      setAbiertoReporte(false)
+      setReporte(REPORTE_VACIO)
+      router.refresh()
+    })
+  }
+
+  function confirmar(id: string) {
+    startTransition(async () => {
+      const r = await confirmarIncapacidad(id)
+      if (!r.ok) { mostrar(r.error, false); return }
+      mostrar(`Incapacidad confirmada con ${r.dias} ${r.dias === 1 ? 'día' : 'días'} hábiles`)
+      router.refresh()
+    })
+  }
+
   function reparar(id: string) {
     startTransition(async () => {
       const r = await repararDias(id)
@@ -255,6 +308,106 @@ export function IncapacidadesView({ incapacidades, colaboradores, puedeEditar }:
             tiene menos días registrados de los que le corresponden, así que la planilla no los ve
             todos. Usá &quot;completar días&quot; en cada una.
           </p>
+        </div>
+      )}
+
+      {puedeEditar && reportadas > 0 && (
+        <div className="bg-info-10 border border-info-150/25 rounded-md px-4 py-3 flex items-start gap-2">
+          <Send className="w-4 h-4 text-info-150 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
+          <p className="text-sm text-ink-60 leading-relaxed">
+            <strong className="text-info-150">
+              {reportadas === 1 ? 'Una incapacidad reportada' : `${reportadas} incapacidades reportadas`}
+            </strong>{' '}
+            {reportadas === 1 ? 'espera' : 'esperan'} confirmación. Mientras tanto{' '}
+            {reportadas === 1 ? 'no tiene días' : 'no tienen días'} de ausencia, así que la planilla
+            todavía no {reportadas === 1 ? 'la' : 'las'} ve. Confirmalas cuando tengas la boleta.
+          </p>
+        </div>
+      )}
+
+      {/*
+        El formulario del COLABORADOR. Separado del de RRHH a propósito: no elige persona, no pide
+        diagnóstico y no materializa días. Ver el bloque de cabecera.
+      */}
+      {puedeReportar && (
+        <div className="bg-ink-0 border border-brand-10 rounded-md">
+          <button type="button" onClick={() => setAbiertoReporte(v => !v)}
+                  className="w-full flex items-center gap-2 px-4 py-3 text-sm font-medium text-ink-100 hover:bg-brand-10/40 transition-colors">
+            {abiertoReporte ? <X className="w-4 h-4 text-ink-60" strokeWidth={2} aria-hidden />
+                            : <Plus className="w-4 h-4 text-brand-100" strokeWidth={2} aria-hidden />}
+            {abiertoReporte ? 'Cancelar' : 'Reportar mi incapacidad'}
+          </button>
+
+          {abiertoReporte && (
+            <div className="border-t border-brand-10 p-4 grid gap-3 sm:grid-cols-2">
+              <p className="sm:col-span-2 text-xs text-ink-40 leading-relaxed bg-page border border-brand-10 rounded-sm px-3 py-2">
+                Esto avisa a Recursos Humanos. Los días de ausencia se registran cuando alguien de
+                RRHH reciba tu boleta y confirme el caso, no ahora — así que{' '}
+                <strong className="text-ink-60">entregá la boleta igual</strong>. No hace falta que
+                escribas tu diagnóstico acá.
+              </p>
+
+              <label className="text-sm">
+                <span className="block text-ink-60 mb-1">Tipo</span>
+                <select className={INP} value={reporte.tipo}
+                        onChange={e => setReporte({ ...reporte, tipo: e.target.value as TipoIncapacidad })}>
+                  {(Object.keys(TIPO_META) as TipoIncapacidad[]).map(t => (
+                    <option key={t} value={t}>{TIPO_META[t].label}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="text-sm">
+                <span className="block text-ink-60 mb-1">
+                  Días según la boleta <span className="text-ink-40">(opcional)</span>
+                </span>
+                <input type="number" min={1} className={`${INP} tabular-nums`} value={reporte.diasBoleta}
+                       onChange={e => setReporte({ ...reporte, diasBoleta: e.target.value })}
+                       placeholder="Lo que escribió el médico" />
+              </label>
+
+              <label className="text-sm">
+                <span className="block text-ink-60 mb-1">Desde</span>
+                <input type="date" className={INP} value={reporte.desde}
+                       onChange={e => setReporte({ ...reporte, desde: e.target.value })} />
+              </label>
+
+              <label className="text-sm">
+                <span className="block text-ink-60 mb-1">Hasta</span>
+                <input type="date" className={INP} value={reporte.hasta}
+                       onChange={e => setReporte({ ...reporte, hasta: e.target.value })} />
+              </label>
+
+              <label className="text-sm">
+                <span className="block text-ink-60 mb-1">Médico</span>
+                <input className={INP} value={reporte.medico}
+                       onChange={e => setReporte({ ...reporte, medico: e.target.value })} />
+              </label>
+
+              <label className="text-sm">
+                <span className="block text-ink-60 mb-1">Centro médico</span>
+                <input className={INP} value={reporte.centroMedico}
+                       onChange={e => setReporte({ ...reporte, centroMedico: e.target.value })} />
+              </label>
+
+              <label className="text-sm sm:col-span-2">
+                <span className="block text-ink-60 mb-1">
+                  Notas <span className="text-ink-40">(opcional)</span>
+                </span>
+                <input className={INP} value={reporte.notas}
+                       onChange={e => setReporte({ ...reporte, notas: e.target.value })}
+                       placeholder="Algo que RRHH deba saber" />
+              </label>
+
+              <div className="sm:col-span-2 flex justify-end">
+                <button type="button" onClick={reportar} disabled={isPending}
+                        className="px-4 py-2 rounded-sm bg-brand-100 text-ink-0 text-sm font-medium hover:bg-brand-hover disabled:opacity-50 transition-colors inline-flex items-center gap-1.5">
+                  <Send className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
+                  {isPending ? 'Enviando…' : 'Reportar'}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -357,9 +510,13 @@ export function IncapacidadesView({ incapacidades, colaboradores, puedeEditar }:
       {incapacidades.length === 0 ? (
         <div className="bg-ink-0 border border-brand-10 rounded-md p-10 text-center">
           <HeartPulse className="w-6 h-6 text-ink-40 mx-auto mb-2" strokeWidth={1.5} aria-hidden />
-          <p className="text-sm text-ink-100 font-medium">No hay incapacidades registradas.</p>
+          <p className="text-sm text-ink-100 font-medium">
+            {puedeReportar ? 'No tenés incapacidades registradas.' : 'No hay incapacidades registradas.'}
+          </p>
           <p className="text-sm text-ink-60 mt-1.5">
-            Se registran cuando alguien entrega su boleta, con los días que dice el médico.
+            {puedeReportar
+              ? 'Si te dieron una boleta, reportala acá arriba y entregala en Recursos Humanos.'
+              : 'Se registran cuando alguien entrega su boleta, con los días que dice el médico.'}
           </p>
         </div>
       ) : (
@@ -367,6 +524,7 @@ export function IncapacidadesView({ incapacidades, colaboradores, puedeEditar }:
           {incapacidades.map(i => {
             const meta = TIPO_META[i.tipo]
             const anulada = i.estado === 'anulada'
+            const reportada = i.estado === 'reportada'
             return (
               <li key={i.id} className={`px-4 py-3 ${anulada ? 'opacity-60' : ''}`}>
                 <div className="flex items-start justify-between gap-3 flex-wrap">
@@ -376,6 +534,11 @@ export function IncapacidadesView({ incapacidades, colaboradores, puedeEditar }:
                       <span className={`text-xs px-2 py-0.5 rounded-full ${meta.chip}`}>{meta.label}</span>
                       {anulada && (
                         <span className="text-xs px-2 py-0.5 rounded-full bg-ink-10 text-ink-40">Anulada</span>
+                      )}
+                      {reportada && (
+                        <span className="text-xs px-2 py-0.5 rounded-full bg-info-10 text-info-150">
+                          Sin confirmar
+                        </span>
                       )}
                       {i.diasIncompletos && (
                         <span className="text-xs px-2 py-0.5 rounded-full bg-error-10 text-error-150">
@@ -390,7 +553,13 @@ export function IncapacidadesView({ incapacidades, colaboradores, puedeEditar }:
                     <p className="text-sm text-ink-60 mt-1 tabular-nums">
                       {i.desde} al {i.hasta} — {i.conteo.calendario} calendario,{' '}
                       {i.conteo.habiles} hábiles
-                      {!anulada && i.diasRegistrados !== i.conteo.habiles && (
+                      {/*
+                        Una reportada no tiene días y eso NO es un faltante: los pone la
+                        confirmación. Pintarlo en rojo diría que algo falló.
+                      */}
+                      {reportada ? (
+                        <span className="text-ink-40"> — sin días hasta que se confirme</span>
+                      ) : !anulada && i.diasRegistrados !== i.conteo.habiles && (
                         <span className="text-error-150"> ({i.diasRegistrados} registrados)</span>
                       )}
                     </p>
@@ -453,6 +622,13 @@ export function IncapacidadesView({ incapacidades, colaboradores, puedeEditar }:
 
                 {puedeEditar && !anulada && (
                   <div className="mt-2 flex items-center gap-2 flex-wrap">
+                    {reportada && (
+                      <button type="button" onClick={() => confirmar(i.id)} disabled={isPending}
+                              className="text-xs px-2.5 py-1 rounded-sm bg-brand-100 text-ink-0 hover:bg-brand-hover disabled:opacity-50 transition-colors inline-flex items-center gap-1.5">
+                        <ShieldCheck className="w-3 h-3" strokeWidth={2} aria-hidden />
+                        Confirmar y registrar los días
+                      </button>
+                    )}
                     {i.diasIncompletos && (
                       <button type="button" onClick={() => reparar(i.id)} disabled={isPending}
                               className="text-xs px-2.5 py-1 rounded-sm border border-brand-20 text-ink-60 hover:border-brand hover:text-ink-100 disabled:opacity-50 transition-colors inline-flex items-center gap-1.5">
