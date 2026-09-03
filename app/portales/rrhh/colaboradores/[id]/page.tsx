@@ -5,7 +5,7 @@ import { getContratos, getContratoVigente, getExpediente, getMovimientos } from 
 import { getEquiposAsignados, getLicenciasAsignadas } from '@/lib/rrhh/ficha'
 import { getDocumentos } from '@/lib/rrhh/documentos-server'
 import { getDetalle } from '@/lib/rrhh/detalle-server'
-import { getDepartamentos } from '@/lib/rrhh/catalogos'
+import { getDepartamentos, getPuestos } from '@/lib/rrhh/catalogos'
 import { getProcesos } from '@/lib/rrhh/procesos-server'
 import { getIncapacidadesDe } from '@/lib/rrhh/incapacidades-server'
 import { getAmonestaciones, getEvaluaciones, resumirDisciplina } from '@/lib/rrhh/desempeno-server'
@@ -32,7 +32,7 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
 
   const hoy = new Date().toISOString().slice(0, 10)
 
-  const [expediente, contratos, vigente, movimientos, equipos, licencias, documentos, detalle, departamentos, procesos, incapacidades, evaluaciones, amonestaciones] =
+  const [expediente, contratos, vigente, movimientos, equipos, licencias, documentos, detalle, departamentos, puestosCatalogo, procesos, incapacidades, evaluaciones, amonestaciones] =
     await Promise.all([
       getExpediente(alcance, verComp, id),
       getContratos(alcance, verComp, id),
@@ -43,6 +43,9 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
       getDocumentos(alcance, id),
       getDetalle(alcance, id),
       getDepartamentos({ incluirInactivos: true }),
+      // `false`: cambiar de puesto no necesita la banda salarial, así que no se pide. Lo que no
+      // se pide, no viaja — ni al servidor de render ni al navegador.
+      getPuestos(false),
       getProcesos(alcance, hoy, { employeeId: id, abiertos: true }),
       // El alcance ya se comprobó arriba con `getColaborador`: si no alcanzara, la página
       // ya devolvió notFound antes de llegar acá.
@@ -87,6 +90,7 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
       <FichaView
         colaborador={colaborador}
         departamento={departamentos.find(d => d.id === colaborador.departamento_id)?.nombre ?? null}
+        puestos={puestosCatalogo.map(p => ({ id: p.id, nombre: p.nombre }))}
         expediente={expediente}
         contratos={contratos}
         movimientos={movimientos}

@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
-  LIMITE_COMENTARIO, puedeEditarIncapacidad, puedeEditarSolicitud, validarComentario,
-  type QuienEdita,
+  LIMITE_COMENTARIO, puedeAdjuntarBoleta, puedeEditarIncapacidad, puedeEditarSolicitud,
+  validarComentario, type QuienEdita,
 } from './edicion'
 import { ESTADO_SOLICITUD_META } from './estados-solicitud'
 import type { EstadoSolicitud } from './estados-solicitud'
@@ -185,6 +185,166 @@ describe('la migración de comentarios', () => {
     // Dos de tres es un dato a medias que después nadie puede interpretar.
     for (const tabla of ['rrhh_solicitudes', 'rrhh_incapacidades']) {
       expect(sql).toContain(`${tabla}_modificacion_completa`)
+    }
+  })
+})
+
+
+// ── Adjuntar la boleta ─────────────────────────────────────────────────────────
+
+describe('puedeAdjuntarBoleta', () => {
+  const sinBoleta = { yaTieneBoleta: false }
+  const conBoleta = { yaTieneBoleta: true }
+
+  it('quien la tiene puede adjuntarla mientras está reportada', () => {
+    expect(puedeAdjuntarBoleta('reportada', { ...DUENO, ...sinBoleta }))
+      .toEqual({ ok: true, requiereJustificacion: false })
+  })
+
+  it('y TAMBIÉN después de que RRHH la confirme', () => {
+    // Es la diferencia con editar, y es el caso real: la persona avisa el lunes desde el teléfono
+    // y el papel escaneado llega dos días después, cuando la incapacidad ya está registrada.
+    // Adjuntar no mueve un solo día — agrega la evidencia de algo ya registrado.
+    expect(puedeAdjuntarBoleta('registrada', { ...DUENO, ...sinBoleta }))
+      .toEqual({ ok: true, requiereJustificacion: false })
+    expect(puedeEditarIncapacidad('registrada', DUENO).ok).toBe(false)
+  })
+
+  it('nunca pide justificación', () => {
+    // Nadie tiene que explicar por qué está adjuntando el papel que respalda su incapacidad.
+    for (const estado of ['reportada', 'registrada'] as const) {
+      for (const quien of [DUENO, RRHH]) {
+        const r = puedeAdjuntarBoleta(estado, { ...quien, ...sinBoleta })
+        expect(r.ok === true && r.requiereJustificacion).toBe(false)
+      }
+    }
+  })
+
+  it('un tercero no adjunta a la incapacidad ajena', () => {
+    const r = puedeAdjuntarBoleta('reportada', { ...AJENO, ...sinBoleta })
+    expect(r.ok).toBe(false)
+    expect(r.ok === false && r.motivo).toBe('ajena')
+  })
+
+  it('quien la tiene NO reemplaza una boleta ya adjunta', () => {
+    // Subir otra dejaría la primera colgando sin que nadie la vea.
+    const r = puedeAdjuntarBoleta('reportada', { ...DUENO, ...conBoleta })
+    expect(r.ok).toBe(false)
+    expect(r.ok === false && r.motivo).toBe('boleta_ya_adjunta')
+  })
+
+  it('RRHH sí reemplaza: puede borrar la vieja', () => {
+    expect(puedeAdjuntarBoleta('registrada', { ...RRHH, ...conBoleta }).ok).toBe(true)
+  })
+
+  it('a una anulada no se le adjunta nada, ni siquiera RRHH', () => {
+    for (const quien of [DUENO, RRHH]) {
+      const r = puedeAdjuntarBoleta('anulada', { ...quien, ...sinBoleta })
+      expect(r.ok).toBe(false)
+      expect(r.ok === false && r.motivo).toBe('terminal')
+    }
+  })
+
+  it('el rechazo por boleta ya adjunta dice qué hacer en su lugar', () => {
+    const r = puedeAdjuntarBoleta('reportada', { ...DUENO, ...conBoleta })
+    expect(r.ok === false && r.explicacion).toContain('comentarios')
+  })
+})
+
+// ── Las acciones de la boleta ──────────────────────────────────────────────────
+
+describe('las acciones de la boleta', () => {
+  const fuente = readFileSync('lib/rrhh/boleta-actions.ts', 'utf8')
+  const codigo = fuente.split('\n')
+    .filter(l => {
+      const t = l.trimStart()
+      return !t.startsWith('*') && !t.startsWith('//') && !t.startsWith('/*')
+    })
+    .join('\n')
+
+  it('el tipo de documento está ESCRITO, no es un parámetro', () => {
+    // Es lo que impide que este camino —el único que un colaborador puede usar— sirva para subir
+    // un contrato o una amonestación al expediente.
+    expect(codigo).toContain("tipo: 'boleta_incapacidad'")
+    expect(codigo).not.toMatch(/tipo:\s*datos\.tipo/)
+  })
+
+  it('el employee_id sale de la FILA, no de un parámetro', () => {
+    // Si se recibiera, sería un endpoint para escribir en el expediente de otra persona.
+    expect(codigo).toContain('employeeId: caso.employee_id')
+    expect(codigo).toContain('employee_id: permitido.employeeId')
+    const firmas = codigo.slice(codigo.indexOf('export async function crearUrlSubidaBoleta'))
+    expect(firmas).not.toMatch(/employeeId: string,/)
+  })
+
+  it('conserva las dos defensas del flujo de documentos', () => {
+    // (a) la forma del path y su pertenencia, (b) el objeto real del bucket. Sin (a) se podría
+    // registrar bajo alguien el documento de otro; sin (b), declarar 10 KB para un archivo de 2 GB.
+    expect(codigo).toContain('formaValidaDePath(')
+    expect(codigo).toContain('perteneceAlColaborador(')
+    expect(codigo).toContain('verificarObjetoSubido(')
+  })
+
+  it('vuelve a comprobar el permiso en el paso 2', () => {
+    // Son dos llamadas HTTP distintas y nada garantiza que la primera haya ocurrido.
+    const paso2 = codigo.slice(codigo.indexOf('export async function adjuntarBoleta'))
+    expect(paso2).toContain('await exigirBoleta(incapacidadId)')
+  })
+
+  it('registra el documento ANTES de ligarlo a la incapacidad', () => {
+    // Al revés es imposible —la clave foránea exige que el documento exista— y si lo fuera dejaría
+    // la incapacidad apuntando a la nada.
+    const paso2 = codigo.slice(codigo.indexOf('export async function adjuntarBoleta'))
+    expect(paso2.indexOf("from('rrhh_documentos')"))
+      .toBeLessThan(paso2.indexOf("from('rrhh_incapacidades')"))
+  })
+
+  it('"propia" es de la PERSONA de la incapacidad, no de quien la reportó', () => {
+    // Si RRHH la registró por ella, la boleta sigue siendo suya para adjuntar. Es la diferencia
+    // con editarIncapacidad, donde lo que importa es quién escribió la fila.
+    expect(codigo).toContain('mio === caso.employee_id')
+  })
+})
+
+// ── Cambiar de puesto ──────────────────────────────────────────────────────────
+
+describe('asignarPuesto', () => {
+  const fuente = readFileSync('lib/rrhh/actions.ts', 'utf8')
+  const bloque = fuente.slice(
+    fuente.indexOf('export async function asignarPuesto'),
+    fuente.indexOf('async function nombresDePuestos'),
+  )
+
+  it('escribe el puesto ANTES del movimiento', () => {
+    // Si falla el movimiento queda un hueco en la bitácora: visible. Al revés quedaría un
+    // movimiento diciendo que alguien cambió de puesto cuando no cambió — una bitácora que miente
+    // no sirve para nada.
+    expect(bloque.indexOf('update({ puesto_id: puestoId })'))
+      .toBeLessThan(bloque.indexOf("from('rrhh_movimientos')"))
+  })
+
+  it('no escribe nada cuando el puesto no cambió', () => {
+    // Un movimiento por guardar el mismo valor llenaría la bitácora de renglones que no dicen nada
+    // y taparía los que sí.
+    expect(bloque).toContain('if (anterior === puestoId) return { ok: true }')
+  })
+
+  it('guarda NOMBRES en la bitácora, no uuids', () => {
+    // Se lee años después, cuando el puesto pudo renombrarse o desactivarse.
+    expect(bloque).toContain('nombresDePuestos(')
+    expect(bloque).toContain("tipo: 'cambio_puesto'")
+  })
+
+  it("el tipo 'cambio_puesto' existe en el CHECK de la migración", () => {
+    const sql = readFileSync(
+      'supabase/migrations/20260903000004_rrhh_movimiento_cambio_puesto.sql', 'utf8')
+    const soloSql = sql.replace(/^\s*--.*$/gm, '')
+    expect(soloSql).toContain("'cambio_puesto'")
+    // Y los siete viejos siguen: un CHECK reescrito que se olvide uno haría fallar inserciones
+    // que hoy funcionan.
+    for (const t of ['ascenso', 'aumento', 'traslado', 'cambio_jefatura', 'cambio_contrato',
+                     'ingreso', 'salida']) {
+      expect(soloSql).toContain(`'${t}'`)
     }
   })
 })

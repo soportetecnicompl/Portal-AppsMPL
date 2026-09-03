@@ -177,9 +177,23 @@ describe('el padrón se escribe en un solo lugar', () => {
 
     const fuentes = await Promise.all(archivos.map(f => readFile(f, 'utf8')))
 
-    // `.from('employees')` seguido de `.insert(` en las líneas siguientes.
+    /*
+      `.from('employees')` seguido de `.insert(` SIN que en el medio aparezca otro `.from(`.
+      
+      La versión anterior era `[\s\S]{0,200}?` a secas, y eso mide proximidad, no pertenencia:
+      daba positivo cuando un `.from('employees').update(...)` quedaba a menos de 200 caracteres
+      de un `.insert(` sobre OTRA tabla. Pasó de verdad —`asignarPuesto` actualiza el puesto y
+      enseguida inserta el movimiento en `rrhh_movimientos`— y la prueba acusó un insert al padrón
+      que no existe. `asignarJefe` hace exactamente lo mismo y no lo acusaba: sólo porque el
+      comentario que tiene en medio empuja el `.insert(` más allá de los 200 caracteres. Un test
+      que depende de cuánto se comenta el código no está midiendo el código.
+      
+      Con el `(?!\.from\()` intercalado, la cadena tiene que llegar al `.insert(` sin pasar por
+      otra tabla. La ventana se amplía a 400 porque ya no hace falta que sea corta para acotar el
+      falso positivo: lo acota la condición, no la distancia.
+    */
     const insertan = archivos.filter(
-      (_, i) => /from\('employees'\)[\s\S]{0,200}?\.insert\(/.test(fuentes[i]),
+      (_, i) => /from\('employees'\)(?:(?!\.from\()[\s\S]){0,400}?\.insert\(/.test(fuentes[i]),
     )
 
     expect(insertan).toEqual([RRHH])

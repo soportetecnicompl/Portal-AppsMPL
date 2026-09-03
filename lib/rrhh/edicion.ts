@@ -42,6 +42,8 @@ export type MotivoNoEditable =
   | 'ajena'
   /** Ya se comprometió (aprobada / registrada) y quien pregunta no es RRHH. */
   | 'requiere_rrhh'
+  /** Ya hay una boleta adjunta: reemplazarla es cosa de RRHH. */
+  | 'boleta_ya_adjunta'
 
 const NO_EDITABLE: Record<MotivoNoEditable, string> = {
   terminal:
@@ -52,6 +54,9 @@ const NO_EDITABLE: Record<MotivoNoEditable, string> = {
   requiere_rrhh:
     'Ya fue aprobada, así que sus días están en la planilla. A partir de acá sólo Recursos Humanos ' +
     'la corrige, y tiene que dejar el motivo.',
+  boleta_ya_adjunta:
+    'Esta incapacidad ya tiene su boleta adjunta. Si la que está no corresponde, decilo en los ' +
+    'comentarios y Recursos Humanos la reemplaza.',
 }
 
 const no = (motivo: MotivoNoEditable): PermisoEdicion =>
@@ -104,6 +109,34 @@ export function puedeEditarIncapacidad(
     case 'anulada':
       return no('terminal')
   }
+}
+
+/**
+ * ¿Se le puede adjuntar la boleta a esta incapacidad?
+ *
+ * ── Por qué NO es la misma regla que editarla ──
+ * Adjuntar la boleta no mueve un solo día ni cambia una fecha: agrega la EVIDENCIA de algo que ya
+ * está registrado. Por eso quien la reportó puede adjuntarla incluso después de que RRHH la
+ * confirme, cuando editarla ya no puede — es exactamente el caso real, porque la boleta suele
+ * llegar escaneada días después de que la persona avisó por teléfono.
+ *
+ * Tampoco pide justificación nunca: nadie tiene que explicar por qué está adjuntando el papel que
+ * respalda su propia incapacidad.
+ *
+ * ── Reemplazar es otra cosa ──
+ * Si ya hay una boleta, subir otra dejaría la primera colgando sin que nadie la vea. Eso lo hace
+ * sólo RRHH, que además puede borrar la vieja. Para quien reportó, una boleta ya adjunta es el
+ * final del camino: si está mal, lo dice en el hilo de comentarios.
+ */
+export function puedeAdjuntarBoleta(
+  estado: EstadoIncapacidad,
+  quien: QuienEdita & { yaTieneBoleta: boolean },
+): PermisoEdicion {
+  if (estado === 'anulada') return no('terminal')
+  if (quien.canEdit) return { ok: true, requiereJustificacion: false }
+  if (!quien.esPropia) return no('ajena')
+  if (quien.yaTieneBoleta) return no('boleta_ya_adjunta')
+  return { ok: true, requiereJustificacion: false }
 }
 
 // ── Comentarios ─────────────────────────────────────────────────────────────────
