@@ -406,3 +406,97 @@ describe('los dos campos de catálogo de la ficha', () => {
     expect(fuente.match(/<CampoCatalogoFicha/g)).toHaveLength(2)
   })
 })
+
+
+// ── La bitácora no guarda uuids ────────────────────────────────────────────────
+//
+// Salió de un reporte real: la trayectoria de un expediente mostraba
+//
+//     cambio jefatura · sin jefatura → 69681c5b-5e91-4c1a-acd1-cd9883666011
+//
+// `asignarJefe` guardaba el id. Es la regla que `asignarPuesto` y `asignarDepartamento` ya
+// cumplían y que a ésta le faltaba, así que se comprueba sobre LAS TRES: una escritura nueva que
+// vuelva a guardar un id no debería poder pasar sin que alguien lo note.
+
+describe('los tres movimientos que escribe el módulo', () => {
+  const acciones = readFileSync('lib/rrhh/actions.ts', 'utf8')
+  const expediente = readFileSync('lib/rrhh/expediente-actions.ts', 'utf8')
+
+  function bloqueMovimiento(fuente: string, nombre: string): string {
+    const i = fuente.indexOf(`export async function ${nombre}`)
+    expect(i, `no existe ${nombre}`).toBeGreaterThan(-1)
+    const j = fuente.indexOf('\nexport async function ', i + 1)
+    const cuerpo = fuente.slice(i, j === -1 ? undefined : j)
+    const k = cuerpo.indexOf("from('rrhh_movimientos')")
+    expect(k, `${nombre} no escribe en la bitácora`).toBeGreaterThan(-1)
+    return cuerpo.slice(k, k + 600)
+  }
+
+  const CASOS = [
+    ['asignarPuesto', acciones],
+    ['asignarDepartamento', acciones],
+    ['asignarJefe', expediente],
+  ] as const
+
+  it.each(CASOS)('%s resuelve un NOMBRE antes de escribir el movimiento', (nombre, fuente) => {
+    const bloque = bloqueMovimiento(fuente, nombre)
+    expect(bloque).toMatch(/nombres\.get\(/)
+  })
+
+  /*
+    Se mide que CADA UNO de los dos campos pase por el diccionario de nombres.
+
+    El primer intento fue al revés —buscar el id crudo como valor— y daba falso positivo en los
+    tres: `valor_anterior: anterior ? nombres.get(anterior) : 'sin puesto'` usa `anterior` como
+    CONDICIÓN del ternario, no como valor, y la expresión regular no sabe distinguirlos. Un test
+    que falla con el código correcto no protege nada; lo que sí es comprobable es que el valor
+    escrito salga de la búsqueda.
+
+    Lo que NO cubre: que el diccionario se haya construido con los ids correctos. Eso necesita una
+    base, y lo cubre la prueba manual contra Postgres que acompaña a la migración.
+  */
+  it.each(CASOS)('%s resuelve los DOS campos por nombre, no sólo uno', (nombre, fuente) => {
+    const bloque = bloqueMovimiento(fuente, nombre)
+    for (const campo of ['valor_anterior', 'valor_nuevo']) {
+      const i = bloque.indexOf(`${campo}:`)
+      expect(i, `${nombre} no escribe ${campo}`).toBeGreaterThan(-1)
+      // Hasta el final de esa entrada del objeto: la coma que la cierra a nivel de línea.
+      const expresion = bloque.slice(i, bloque.indexOf('\n', bloque.indexOf(',\n', i)))
+      expect(expresion, `${nombre} escribe ${campo} sin resolver el nombre`)
+        .toContain('nombres.get(')
+    }
+  })
+
+  it('asignarJefe guarda el nombre completo, no sólo el primero', () => {
+    expect(expediente).toContain('`${e.first_name} ${e.last_name}`')
+  })
+})
+
+describe('la migración que repara la bitácora', () => {
+  const sql = readFileSync(
+    'supabase/migrations/20260903000005_rrhh_bitacora_nombres_jefatura.sql', 'utf8')
+  const soloSql = sql.replace(/^\s*--.*$/gm, '')
+
+  it('sólo toca los movimientos de cambio de jefatura', () => {
+    // Acotarlo evita pisar un `valor_nuevo` escrito a mano que casualmente parezca un uuid.
+    const updates = soloSql.match(/update rrhh_movimientos/g) ?? []
+    expect(updates).toHaveLength(2)
+    expect(soloSql.match(/tipo = 'cambio_jefatura'/g)).toHaveLength(2)
+  })
+
+  it('sólo reemplaza lo que TIENE forma de uuid', () => {
+    expect(soloSql.match(/\[0-9a-f\]\{8\}-/g)?.length).toBe(2)
+  })
+
+  it('deja intacta la fila cuyo uuid no resuelve contra employees', () => {
+    // El join es lo que la protege: si esa persona ya fue borrada, el id es lo único que queda de
+    // ella y reemplazarlo por "desconocido" perdería información.
+    expect(soloSql.match(/from employees e/g)).toHaveLength(2)
+    expect(soloSql.match(/e\.id = m\.valor_(anterior|nuevo)::uuid/g)).toHaveLength(2)
+  })
+
+  it('no borra ni inserta nada: sólo actualiza', () => {
+    expect(soloSql).not.toMatch(/\bdelete\b/i)
+    expect(soloSql).not.toMatch(/\binsert\b/i)
+  })
+})

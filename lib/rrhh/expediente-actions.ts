@@ -323,17 +323,52 @@ export async function asignarJefe(
 
   // El cambio de jefatura queda en la bitácora: es un movimiento del expediente, igual que un
   // traslado. Sin esto, "¿quién cambió esto y cuándo?" no tendría respuesta.
+  //
+  // ── Se guardan NOMBRES, no ids ──
+  // Esta función guardaba el uuid, y en la trayectoria del expediente se leía así:
+  //
+  //     sin jefatura → 69681c5b-5e91-4c1a-acd1-cd9883666011
+  //
+  // Un uuid no es una respuesta a "¿quién es su jefe desde septiembre?". La bitácora se lee años
+  // después y por gente que no tiene forma de resolver ese id — y resolverlo AL LEER tampoco
+  // sirve: daría el nombre de hoy para un movimiento de hace tres años, y no daría nada si esa
+  // persona ya no está en el padrón. Es la misma decisión que en `asignarPuesto` y
+  // `asignarDepartamento`; acá faltaba. La migración 20260903000005 repara las filas viejas.
   const anterior = (antes as { jefe_id: string | null } | null)?.jefe_id ?? null
   if (anterior !== jefeId) {
+    const nombres = await nombresDeEmpleados([anterior, jefeId])
     await sb.from('rrhh_movimientos').insert({
       employee_id: employeeId,
       tipo: 'cambio_jefatura',
-      valor_anterior: anterior ?? 'sin jefatura',
-      valor_nuevo: jefeId ?? 'sin jefatura',
+      valor_anterior: anterior ? nombres.get(anterior) ?? 'jefatura anterior' : 'sin jefatura',
+      valor_nuevo: jefeId ? nombres.get(jefeId) ?? 'jefatura no encontrada' : 'sin jefatura',
       registrado_por_email: permitido.email,
     })
   }
 
   revalidar()
   return { ok: true }
+}
+
+
+/**
+ * Los nombres de un puñado de colaboradores, para la bitácora. Ignora los nulos.
+ *
+ * No recibe alcance y no lo necesita: devuelve nombres de gente que YA está referenciada en una
+ * fila que quien llama pudo escribir, y sólo se usa para rotular ese renglón. No abre ninguna
+ * lectura nueva — el `employees` completo ya se lee unas líneas más arriba para detectar ciclos,
+ * por el mismo motivo: una jefatura puede estar fuera del alcance de quien asigna.
+ */
+async function nombresDeEmpleados(ids: (string | null)[]): Promise<Map<string, string>> {
+  const reales = ids.filter((x): x is string => x !== null)
+  if (reales.length === 0) return new Map()
+
+  const { data } = await getSupabase()
+    .from('employees')
+    .select('id,first_name,last_name')
+    .in('id', reales)
+
+  type Fila = { id: string; first_name: string; last_name: string }
+  return new Map(((data ?? []) as unknown as Fila[])
+    .map(e => [e.id, `${e.first_name} ${e.last_name}`.trim()]))
 }
