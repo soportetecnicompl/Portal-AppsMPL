@@ -1,6 +1,7 @@
 'use server'
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
+import { dominioDe, normalizarCorreo } from '@/lib/auth/acceso'
 import { getPortalUsers, countUsersWithRole, getPortalUserById, getAllPortalRoles } from './queries'
 import { quitariaElUltimoSuperAdmin, MENSAJE_ULTIMO_SUPER_ADMIN } from './super-admin'
 import { requireSuperAdmin } from './guard'
@@ -14,10 +15,14 @@ const revalidate = () => revalidatePath('/portales', 'layout')
 
 export async function createPortalUser(email: string, full_name: string) {
   await requireSuperAdmin()
-  if (!email.trim().endsWith('@mpl.hn')) return { error: 'El correo debe ser @mpl.hn' }
+  // Se aceptan otros dominios: las empresas del grupo no están todas en @mpl.hn. Para alguien de
+  // fuera del dominio propio, ESTA fila es lo único que lo deja iniciar sesión — y desactivarla se
+  // lo quita. Ver lib/auth/acceso.ts.
+  const correo = normalizarCorreo(email)
+  if (!dominioDe(correo)) return { error: 'Escribe un correo válido' }
   const sb = getSupabase()
   const { error } = await sb.from('portal_users').insert({
-    email: email.toLowerCase().trim(),
+    email: correo,
     full_name: full_name.trim(),
   })
   if (error) return { error: error.code === '23505' ? 'Este correo ya existe' : error.message }

@@ -16,7 +16,11 @@ export async function requireSuperAdmin(): Promise<string> {
   if (!email) throw new Error('No autenticado')
 
   const portalUser = await getPortalUserByEmail(email)
-  if (!portalUser?.is_super_admin) throw new Error('Requiere super administrador')
+  // `active` revoca también acá, y acá es lo más delicado: un super admin desactivado que siguiera
+  // administrando podría reactivarse a sí mismo. Ver lib/rrhh/guard.ts.
+  if (!portalUser?.is_super_admin || !portalUser.active) {
+    throw new Error('Requiere super administrador')
+  }
 
   return email
 }

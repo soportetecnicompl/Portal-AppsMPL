@@ -26,6 +26,10 @@ export async function requireITManagerPerms(): Promise<{
   if (!email) throw new Error('No autenticado')
 
   const portalUser = await getPortalUserByEmail(email)
+
+  // `active` revoca. Ver el bloque equivalente en lib/rrhh/guard.ts.
+  if (portalUser && !portalUser.active) throw new Error('Tu usuario del portal está desactivado')
+
   const isSuperAdmin = portalUser?.is_super_admin ?? false
   const access = portalUser?.access?.find(a => a.portal_id === PORTAL_ID)
   if (!isSuperAdmin && !access) throw new Error('Sin acceso al portal de IT Manager')
@@ -55,5 +59,6 @@ export async function ensureITManagerAccess(): Promise<boolean> {
   const email = session?.user?.email
   if (!email) return false
   const portalUser = await getPortalUserByEmail(email)
+  if (portalUser && !portalUser.active) return false
   return !!(portalUser?.is_super_admin || portalUser?.access?.some(a => a.portal_id === PORTAL_ID))
 }
