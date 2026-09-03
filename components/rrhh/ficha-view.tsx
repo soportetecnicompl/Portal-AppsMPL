@@ -1,7 +1,7 @@
 'use client'
 import { useState } from 'react'
 import {
-  Banknote, Briefcase, EyeOff, FileText, History, IdCard, Laptop, Lock,
+  Banknote, Briefcase, EyeOff, FileText, FolderTree, History, IdCard, Laptop, Lock,
   Monitor, Package, Phone, Plug, Smartphone, TriangleAlert, Users,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -14,7 +14,8 @@ import { agruparPorVencimiento } from '@/lib/rrhh/documentos'
 import { DocumentosDrop } from './documentos-drop'
 import type { Dependiente, Educacion, EmpleoAnterior } from '@/lib/rrhh/detalle-server'
 import { DetalleView } from './detalle-view'
-import { PuestoDeLaFicha } from '@/components/rrhh/puesto-de-la-ficha'
+import { CampoCatalogoFicha } from '@/components/rrhh/campo-catalogo-ficha'
+import { asignarDepartamento, asignarPuesto } from '@/lib/rrhh/actions'
 
 const ICONO_EQUIPO: Record<string, LucideIcon> = {
   laptop: Laptop, desktop: Monitor, monitor: Monitor,
@@ -25,8 +26,8 @@ type Pestania = 'expediente' | 'contrato' | 'detalle' | 'documentos' | 'equipos'
 
 interface Props {
   colaborador: Colaborador
-  departamento: string | null
-  /** El catálogo de puestos activos, para poder cambiar el de esta persona. */
+  /** Los catálogos activos, para poder cambiar los de esta persona desde el encabezado. */
+  departamentos: { id: string; nombre: string }[]
   puestos: { id: string; nombre: string }[]
   expediente: ExpedienteVisible | null
   contratos: ContratoVisible[]
@@ -46,7 +47,7 @@ interface Props {
 }
 
 export function FichaView({
-  colaborador: c, departamento, puestos, expediente, contratos, movimientos,
+  colaborador: c, departamentos, puestos, expediente, contratos, movimientos,
   equipos, licencias, documentos, dependientes, educacion, empleos, hoy, costo,
   puedeVerCompensacion, puedeEditar, puedeEliminar,
 }: Props) {
@@ -79,17 +80,32 @@ export function FichaView({
           <h1 className="text-title text-brand-100 leading-tight">{c.first_name} {c.last_name}</h1>
           <p className="text-sm text-ink-60 mt-0.5">{c.email}</p>
           <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2 text-xs text-ink-60">
-            {departamento && <span className="px-2 py-0.5 rounded-full bg-brand-10 text-brand-100 font-medium">{departamento}</span>}
             {/*
-              El puesto se edita acá y no en Catálogos: allá se administra la LISTA de puestos, y
-              quién ocupa cuál es un dato de la persona. Hasta ahora sólo se podía poner al dar de
-              alta, así que quien ascendía se quedaba con el puesto del día que entró.
+              El departamento y el puesto se editan ACÁ y no en Catálogos: allá se administra la
+              LISTA, y quién ocupa cuál es un dato de la persona.
+              
+              Ninguno de los dos se podía cambiar antes. `puesto_id` sólo se ponía al dar de alta, y
+              el departamento sólo se podía ASIGNAR desde la sección "Sin departamento", que por
+              definición lista únicamente a quien no tiene ninguno — a quien ya tenía uno no había
+              forma de moverlo.
             */}
-            <PuestoDeLaFicha
-              employeeId={c.id}
-              puestoId={c.puesto_id}
-              puestos={puestos}
+            <CampoCatalogoFicha
+              valorId={c.departamento_id}
+              opciones={departamentos}
+              Icono={FolderTree}
+              etiquetaVacia="Sin departamento"
+              ariaLabel="el departamento"
               puedeEditar={puedeEditar}
+              onGuardar={id => asignarDepartamento(c.id, id)}
+            />
+            <CampoCatalogoFicha
+              valorId={c.puesto_id}
+              opciones={puestos}
+              Icono={Briefcase}
+              etiquetaVacia="Sin puesto"
+              ariaLabel="el puesto"
+              puedeEditar={puedeEditar}
+              onGuardar={id => asignarPuesto(c.id, id)}
             />
             {c.sede && <span>{c.sede}</span>}
             {c.start_date && <span>Desde {c.start_date}</span>}

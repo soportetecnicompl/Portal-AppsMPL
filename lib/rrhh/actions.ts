@@ -170,7 +170,24 @@ export async function fusionarDepartamentos(origenId: string, destinoId: string)
   return { ok: true }
 }
 
-/** Asigna el departamento de un colaborador. Es cómo RRHH resuelve a los que el backfill dejó sin ligar. */
+/**
+ * Asigna o CAMBIA el departamento de un colaborador.
+ *
+ * Nació para resolver a los que el backfill dejó sin ligar —desde la sección "Sin departamento" de
+ * Catálogos— y hoy sirve para las dos cosas, porque cambiar de departamento tampoco tenía pantalla:
+ * esa sección sólo lista a quien no tiene ninguno, así que a quien ya tenía uno no se le podía
+ * mover. Ahora también se edita desde la ficha de la persona.
+ *
+ * ── Cuándo escribe en la bitácora, y cuándo NO ──
+ * Sólo cuando había un departamento ANTES. Pasar de ninguno a uno es completar un dato que faltaba
+ * —el backfill dejó 31 de 44 personas así— y registrarlo como 'traslado' llenaría 31 expedientes
+ * con un movimiento que dice que esa gente se movió de área cuando lo único que pasó es que
+ * alguien terminó de cargar la migración. Un traslado es de un lugar a otro; de la nada a un lugar
+ * no es un traslado, es una corrección.
+ *
+ * Cambiar de un departamento a otro SÍ es un hecho del expediente, y ahí 'traslado' es exactamente
+ * la palabra: es el único de los tipos del CHECK que significa "se movió de área".
+ */
 export async function asignarDepartamento(
   employeeId: string,
   departamentoId: string | null,
@@ -178,11 +195,38 @@ export async function asignarDepartamento(
   const permitido = await exigirEdicion()
   if ('error' in permitido) return permitido
 
-  const { error } = await getSupabase()
+  const sb = getSupabase()
+
+  const { data: antes, error: errorAntes } = await sb
+    .from('employees')
+    .select('departamento_id')
+    .eq('id', employeeId)
+    .maybeSingle()
+  if (errorAntes) return { error: `No se pudo leer el departamento actual: ${errorAntes.message}` }
+
+  const anterior = (antes as { departamento_id: string | null } | null)?.departamento_id ?? null
+  if (anterior === departamentoId) return { ok: true }
+
+  const { error } = await sb
     .from('employees')
     .update({ departamento_id: departamentoId })
     .eq('id', employeeId)
   if (error) return { error: error.message }
+
+  // Ver el bloque de arriba: de "sin departamento" a uno no es un traslado.
+  if (anterior !== null) {
+    const nombres = await nombresDeCatalogo('rrhh_departamentos', [anterior, departamentoId])
+    await sb.from('rrhh_movimientos').insert({
+      employee_id: employeeId,
+      tipo: 'traslado',
+      valor_anterior: nombres.get(anterior) ?? 'departamento eliminado',
+      valor_nuevo: departamentoId
+        ? nombres.get(departamentoId) ?? 'departamento eliminado'
+        : 'sin departamento',
+      registrado_por_email: permitido.email,
+    })
+  }
+
   revalidar()
   return { ok: true }
 }
@@ -235,7 +279,7 @@ export async function asignarPuesto(
   const { error } = await sb.from('employees').update({ puesto_id: puestoId }).eq('id', employeeId)
   if (error) return { error: error.message }
 
-  const nombres = await nombresDePuestos([anterior, puestoId])
+  const nombres = await nombresDeCatalogo('rrhh_puestos', [anterior, puestoId])
   await sb.from('rrhh_movimientos').insert({
     employee_id: employeeId,
     tipo: 'cambio_puesto',
@@ -248,15 +292,21 @@ export async function asignarPuesto(
   return { ok: true }
 }
 
-/** Los nombres de un puñado de puestos, para la bitácora. Ignora los nulos. */
-async function nombresDePuestos(ids: (string | null)[]): Promise<Map<string, string>> {
+/**
+ * Los nombres de un puñado de filas de un catálogo, para la bitácora. Ignora los nulos.
+ *
+ * La bitácora guarda NOMBRES y no ids porque se lee años después, cuando el puesto o el
+ * departamento pudo renombrarse, fusionarse o desactivarse. Un uuid ahí sería ilegible, y resolver
+ * el nombre al leer daría el nombre de HOY para un movimiento de hace tres años.
+ */
+async function nombresDeCatalogo(
+  tabla: 'rrhh_puestos' | 'rrhh_departamentos',
+  ids: (string | null)[],
+): Promise<Map<string, string>> {
   const reales = ids.filter((x): x is string => x !== null)
   if (reales.length === 0) return new Map()
 
-  const { data } = await getSupabase()
-    .from('rrhh_puestos')
-    .select('id,nombre')
-    .in('id', reales)
+  const { data } = await getSupabase().from(tabla).select('id,nombre').in('id', reales)
 
   return new Map(((data ?? []) as unknown as { id: string; nombre: string }[])
     .map(p => [p.id, p.nombre]))

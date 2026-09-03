@@ -89,7 +89,7 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
       />
       <FichaView
         colaborador={colaborador}
-        departamento={departamentos.find(d => d.id === colaborador.departamento_id)?.nombre ?? null}
+        departamentos={departamentos.filter(d => d.activo).map(d => ({ id: d.id, nombre: d.nombre }))}
         puestos={puestosCatalogo.map(p => ({ id: p.id, nombre: p.nombre }))}
         expediente={expediente}
         contratos={contratos}
