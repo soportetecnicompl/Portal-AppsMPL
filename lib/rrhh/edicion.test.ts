@@ -312,7 +312,7 @@ describe('asignarPuesto', () => {
   const fuente = readFileSync('lib/rrhh/actions.ts', 'utf8')
   const bloque = fuente.slice(
     fuente.indexOf('export async function asignarPuesto'),
-    fuente.indexOf('async function nombresDePuestos'),
+    fuente.indexOf('async function nombresDeCatalogo'),
   )
 
   it('escribe el puesto ANTES del movimiento', () => {
@@ -331,7 +331,7 @@ describe('asignarPuesto', () => {
 
   it('guarda NOMBRES en la bitácora, no uuids', () => {
     // Se lee años después, cuando el puesto pudo renombrarse o desactivarse.
-    expect(bloque).toContain('nombresDePuestos(')
+    expect(bloque).toContain('nombresDeCatalogo(')
     expect(bloque).toContain("tipo: 'cambio_puesto'")
   })
 
@@ -346,5 +346,63 @@ describe('asignarPuesto', () => {
                      'ingreso', 'salida']) {
       expect(soloSql).toContain(`'${t}'`)
     }
+  })
+})
+
+
+describe('asignarDepartamento', () => {
+  const fuente = readFileSync('lib/rrhh/actions.ts', 'utf8')
+  const bloque = fuente.slice(
+    fuente.indexOf('export async function asignarDepartamento'),
+    fuente.indexOf('export async function asignarPuesto'),
+  )
+
+  it('ahora también CAMBIA, no sólo asigna: lee el valor anterior', () => {
+    // La sección "Sin departamento" de Catálogos sólo lista a quien no tiene ninguno, así que a
+    // quien ya tenía uno no había forma de moverlo.
+    expect(bloque).toContain("select('departamento_id')")
+  })
+
+  it('no escribe nada cuando el departamento no cambió', () => {
+    expect(bloque).toContain('if (anterior === departamentoId) return { ok: true }')
+  })
+
+  it('escribe el departamento ANTES del movimiento', () => {
+    expect(bloque.indexOf('update({ departamento_id: departamentoId })'))
+      .toBeLessThan(bloque.indexOf("from('rrhh_movimientos')"))
+  })
+
+  it('NO registra movimiento cuando antes no había departamento', () => {
+    // El backfill dejó 31 de 44 personas sin departamento. Registrar esas asignaciones como
+    // 'traslado' llenaría 31 expedientes con un movimiento que dice que esa gente se movió de área
+    // cuando lo único que pasó es que alguien terminó de cargar la migración. De la nada a un
+    // lugar no es un traslado, es una corrección.
+    expect(bloque).toContain('if (anterior !== null) {')
+    const movimiento = bloque.indexOf("from('rrhh_movimientos')")
+    const guarda = bloque.indexOf('if (anterior !== null) {')
+    expect(guarda).toBeGreaterThan(-1)
+    expect(guarda).toBeLessThan(movimiento)
+  })
+
+  it("usa 'traslado', que es el único tipo del CHECK que significa moverse de área", () => {
+    expect(bloque).toContain("tipo: 'traslado'")
+  })
+
+  it('guarda NOMBRES en la bitácora, no uuids', () => {
+    expect(bloque).toContain("nombresDeCatalogo('rrhh_departamentos'")
+  })
+})
+
+describe('los dos campos de catálogo de la ficha', () => {
+  const fuente = readFileSync('components/rrhh/ficha-view.tsx', 'utf8')
+
+  it('se editan desde la ficha de la persona, no desde Catálogos', () => {
+    // Catálogos administra la LISTA; quién ocupa cuál es un dato de la persona.
+    expect(fuente).toContain('onGuardar={id => asignarDepartamento(c.id, id)}')
+    expect(fuente).toContain('onGuardar={id => asignarPuesto(c.id, id)}')
+  })
+
+  it('el mismo componente sirve para los dos: son el mismo gesto', () => {
+    expect(fuente.match(/<CampoCatalogoFicha/g)).toHaveLength(2)
   })
 })
