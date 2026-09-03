@@ -12,7 +12,8 @@ import type { IncapacidadResuelta } from '@/lib/rrhh/incapacidades-server'
 import {
   anularIncapacidad, confirmarIncapacidad, registrarIncapacidad, reportarIncapacidad, repararDias,
 } from '@/lib/rrhh/incapacidades-actions'
-import { puedeEditarIncapacidad } from '@/lib/rrhh/edicion'
+import { puedeAdjuntarBoleta, puedeEditarIncapacidad } from '@/lib/rrhh/edicion'
+import { AdjuntarBoleta } from '@/components/rrhh/adjuntar-boleta'
 import type { Comentario } from '@/lib/rrhh/comentarios-server'
 import { HiloComentarios } from '@/components/rrhh/hilo-comentarios'
 import { ModalEditarIncapacidad } from '@/components/rrhh/modal-editar-incapacidad'
@@ -97,12 +98,18 @@ interface Props {
   /** El colaborador sobre sí mismo: avisa de una incapacidad para que RRHH la confirme. */
   puedeReportar: boolean
   miEmail: string
+  /**
+   * Quién ES quien mira, en el padrón. Null si su usuario no está ligado a un colaborador — un
+   * contador externo administrando RRHH, por ejemplo. No abre nada: sólo decide si se le ofrece
+   * adjuntar la boleta de SU propia incapacidad.
+   */
+  miEmployeeId: string | null
   /** Los hilos de cada caso, por id. Un id sin hilo simplemente no está. */
   comentarios: Record<string, Comentario[]>
 }
 
 export function IncapacidadesView({
-  incapacidades, colaboradores, puedeEditar, puedeReportar, miEmail, comentarios,
+  incapacidades, colaboradores, puedeEditar, puedeReportar, miEmail, miEmployeeId, comentarios,
 }: Props) {
   // Uno a la vez: dos hilos abiertos hacen saltar la lista cada vez que se escribe.
   const [hilo, setHilo] = useState<string | null>(null)
@@ -666,6 +673,24 @@ export function IncapacidadesView({
                       <span className="tabular-nums font-semibold">{comentarios[i.id]!.length}</span>
                     )}
                   </button>
+
+                  {/*
+                    Adjuntar la boleta NO sigue la regla de editar: no mueve un solo día, agrega la
+                    evidencia de algo ya registrado. Por eso quien tiene la incapacidad puede
+                    adjuntarla incluso después de que RRHH la confirme, cuando editarla ya no puede
+                    — que es el caso real, porque el papel escaneado llega días después del aviso.
+                    Y "propia" acá es de la PERSONA de la incapacidad, no de quien la reportó.
+                  */}
+                  {puedeAdjuntarBoleta(i.estado, {
+                    esPropia: i.employee_id === miEmployeeId,
+                    canEdit: puedeEditar,
+                    yaTieneBoleta: i.boleta_documento_id !== null,
+                  }).ok && (
+                    <AdjuntarBoleta
+                      incapacidadId={i.id}
+                      yaTiene={i.boleta_documento_id !== null}
+                    />
+                  )}
 
                   {puedeEditarIncapacidad(i.estado, {
                     esPropia: i.registrado_por_email === miEmail, canEdit: puedeEditar,

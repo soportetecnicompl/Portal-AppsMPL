@@ -14,6 +14,7 @@ import { agruparPorVencimiento } from '@/lib/rrhh/documentos'
 import { DocumentosDrop } from './documentos-drop'
 import type { Dependiente, Educacion, EmpleoAnterior } from '@/lib/rrhh/detalle-server'
 import { DetalleView } from './detalle-view'
+import { PuestoDeLaFicha } from '@/components/rrhh/puesto-de-la-ficha'
 
 const ICONO_EQUIPO: Record<string, LucideIcon> = {
   laptop: Laptop, desktop: Monitor, monitor: Monitor,
@@ -25,6 +26,8 @@ type Pestania = 'expediente' | 'contrato' | 'detalle' | 'documentos' | 'equipos'
 interface Props {
   colaborador: Colaborador
   departamento: string | null
+  /** El catálogo de puestos activos, para poder cambiar el de esta persona. */
+  puestos: { id: string; nombre: string }[]
   expediente: ExpedienteVisible | null
   contratos: ContratoVisible[]
   movimientos: MovimientoVisible[]
@@ -43,7 +46,7 @@ interface Props {
 }
 
 export function FichaView({
-  colaborador: c, departamento, expediente, contratos, movimientos,
+  colaborador: c, departamento, puestos, expediente, contratos, movimientos,
   equipos, licencias, documentos, dependientes, educacion, empleos, hoy, costo,
   puedeVerCompensacion, puedeEditar, puedeEliminar,
 }: Props) {
@@ -77,6 +80,17 @@ export function FichaView({
           <p className="text-sm text-ink-60 mt-0.5">{c.email}</p>
           <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2 text-xs text-ink-60">
             {departamento && <span className="px-2 py-0.5 rounded-full bg-brand-10 text-brand-100 font-medium">{departamento}</span>}
+            {/*
+              El puesto se edita acá y no en Catálogos: allá se administra la LISTA de puestos, y
+              quién ocupa cuál es un dato de la persona. Hasta ahora sólo se podía poner al dar de
+              alta, así que quien ascendía se quedaba con el puesto del día que entró.
+            */}
+            <PuestoDeLaFicha
+              employeeId={c.id}
+              puestoId={c.puesto_id}
+              puestos={puestos}
+              puedeEditar={puedeEditar}
+            />
             {c.sede && <span>{c.sede}</span>}
             {c.start_date && <span>Desde {c.start_date}</span>}
             <span className={`px-2 py-0.5 rounded-full font-semibold ${

@@ -20,10 +20,13 @@ type Resultado = { error: string } | { ok: true }
  * módulo no expone nada bajo app/api/rrhh: el matcher de middleware.ts excluye `api`, así que
  * un route handler quedaría con la service role key y sin ningún chequeo.
  */
-async function exigirEdicion(): Promise<{ error: string } | { ok: true }> {
-  const { perms } = await requireRrhhPerms()
+// Devuelve el correo además del visto bueno: las acciones que escriben en la bitácora necesitan
+// saber QUIÉN lo hizo, y volver a llamar al guard para averiguarlo sería consultar dos veces lo
+// mismo. Las que no lo usan simplemente lo ignoran.
+async function exigirEdicion(): Promise<{ error: string } | { ok: true; email: string }> {
+  const { email, perms } = await requireRrhhPerms()
   if (!perms.canEdit) return { error: 'No tienes permiso para editar los catálogos' }
-  return { ok: true }
+  return { ok: true, email }
 }
 
 async function exigirBorrado(): Promise<{ error: string } | { ok: true }> {
@@ -182,6 +185,81 @@ export async function asignarDepartamento(
   if (error) return { error: error.message }
   revalidar()
   return { ok: true }
+}
+
+/**
+ * Cambia el puesto de un colaborador, y lo deja en la bitácora.
+ *
+ * ── El hueco que cierra ──
+ * `puesto_id` sólo se podía poner al dar de alta: no había pantalla ni acción para cambiarlo
+ * después. Quien ascendía o cambiaba de función se quedaba con el puesto del día que entró, y el
+ * catálogo de puestos mostraba una foto vieja de la empresa.
+ *
+ * ── El movimiento no es opcional ──
+ * Cambiar de puesto es un hecho del expediente, igual que cambiar de jefatura. Sin la fila de
+ * `rrhh_movimientos`, "¿desde cuándo es Analista Senior?" no tiene respuesta y el nuevo valor
+ * borra al anterior sin dejar rastro. Se escribe con el tipo 'cambio_puesto', que la migración
+ * 20260903000004 agregó al CHECK — no se reusó 'ascenso' porque no todo cambio de puesto lo es, ni
+ * 'traslado', que en el uso corriente significa cambiar de sede.
+ *
+ * ── El orden, y qué pasa si se corta ──
+ * Primero el `puesto_id`, después el movimiento. Si falla el segundo, el puesto queda cambiado sin
+ * su renglón en la bitácora: un hueco visible en el historial. Al revés quedaría un movimiento
+ * diciendo que alguien cambió de puesto cuando no cambió, que es una bitácora que MIENTE — y una
+ * bitácora en la que no se puede confiar no sirve para nada. Se elige el hueco.
+ *
+ * Se guardan los NOMBRES y no los ids: la bitácora se lee años después, y para entonces el puesto
+ * pudo haberse renombrado o desactivado. Un uuid ahí sería ilegible.
+ */
+export async function asignarPuesto(
+  employeeId: string,
+  puestoId: string | null,
+): Promise<Resultado> {
+  const permitido = await exigirEdicion()
+  if ('error' in permitido) return permitido
+
+  const sb = getSupabase()
+
+  const { data: antes, error: errorAntes } = await sb
+    .from('employees')
+    .select('puesto_id')
+    .eq('id', employeeId)
+    .maybeSingle()
+  if (errorAntes) return { error: `No se pudo leer el puesto actual: ${errorAntes.message}` }
+
+  const anterior = (antes as { puesto_id: string | null } | null)?.puesto_id ?? null
+  // Sin cambio no se escribe nada: un movimiento por guardar el mismo valor llenaría la bitácora
+  // de renglones que no dicen nada, y taparía los que sí.
+  if (anterior === puestoId) return { ok: true }
+
+  const { error } = await sb.from('employees').update({ puesto_id: puestoId }).eq('id', employeeId)
+  if (error) return { error: error.message }
+
+  const nombres = await nombresDePuestos([anterior, puestoId])
+  await sb.from('rrhh_movimientos').insert({
+    employee_id: employeeId,
+    tipo: 'cambio_puesto',
+    valor_anterior: anterior ? nombres.get(anterior) ?? 'puesto eliminado' : 'sin puesto',
+    valor_nuevo: puestoId ? nombres.get(puestoId) ?? 'puesto eliminado' : 'sin puesto',
+    registrado_por_email: permitido.email,
+  })
+
+  revalidar()
+  return { ok: true }
+}
+
+/** Los nombres de un puñado de puestos, para la bitácora. Ignora los nulos. */
+async function nombresDePuestos(ids: (string | null)[]): Promise<Map<string, string>> {
+  const reales = ids.filter((x): x is string => x !== null)
+  if (reales.length === 0) return new Map()
+
+  const { data } = await getSupabase()
+    .from('rrhh_puestos')
+    .select('id,nombre')
+    .in('id', reales)
+
+  return new Map(((data ?? []) as unknown as { id: string; nombre: string }[])
+    .map(p => [p.id, p.nombre]))
 }
 
 /** Asigna la empresa de un colaborador. El backfill los dejó todos en la principal. */

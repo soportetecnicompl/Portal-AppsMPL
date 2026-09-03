@@ -1,4 +1,4 @@
-import { requireRrhhPerms } from '@/lib/rrhh/guard'
+import { miColaboradorId, requireRrhhPerms } from '@/lib/rrhh/guard'
 import { describirAlcance } from '@/lib/rrhh/alcance'
 import { getColaboradores } from '@/lib/rrhh/queries'
 import { getIncapacidades } from '@/lib/rrhh/incapacidades-server'
@@ -30,6 +30,10 @@ export default async function IncapacidadesPage({
     getIncapacidades(alcance, { soloVigentes }),
     getColaboradores(alcance),
   ])
+
+  // Quién ES quien mira. Con alcance 'propio' se sabría del alcance, pero también hace falta para
+  // una jefatura o para RRHH: cualquiera puede tener su propia incapacidad en esta lista.
+  const miEmployeeId = await miColaboradorId(email)
 
   // Los hilos de toda la lista en UNA consulta, por el mismo motivo que en la bandeja de
   // vacaciones: pedirlos por fila serían N consultas para pintar una pantalla.
@@ -78,6 +82,7 @@ export default async function IncapacidadesPage({
         // el formulario, no a quién puede afectar.
         puedeReportar={!perms.canEdit && alcance.tipo === 'propio'}
         miEmail={email}
+        miEmployeeId={miEmployeeId}
         comentarios={comentarios}
       />
     </div>
