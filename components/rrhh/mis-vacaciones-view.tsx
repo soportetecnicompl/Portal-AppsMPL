@@ -4,8 +4,13 @@ import type { SolicitudConPersona } from '@/lib/rrhh/solicitudes'
 import type { SaldoDeColaborador } from '@/lib/rrhh/saldo-server'
 import type { TramoAusencia } from '@/lib/rrhh/calendario'
 import { ESTADO_SOLICITUD_META, metaTipoAusencia } from '@/lib/rrhh/estados-solicitud'
+import type { Comentario } from '@/lib/rrhh/comentarios-server'
+import { ConversacionSolicitud } from '@/components/rrhh/conversacion-solicitud'
 
 interface Props {
+  miEmail: string
+  /** Los hilos de cada solicitud, por id. */
+  comentarios: Record<string, Comentario[]>
   saldo: SaldoDeColaborador | null
   vencimiento: { numero: number; dias: number; fecha: string } | null
   solicitudes: SolicitudConPersona[]
@@ -21,7 +26,9 @@ interface Props {
  * días tengo, cuáles se me vencen, y qué pedí. Agregarle un formulario sería duplicar la
  * validación de /vacaciones en un segundo lugar.
  */
-export function MisVacacionesView({ saldo, vencimiento, solicitudes, directas, startDate }: Props) {
+export function MisVacacionesView({
+  miEmail, comentarios, saldo, vencimiento, solicitudes, directas, startDate,
+}: Props) {
   if (saldo === null) {
     return (
       <div className="bg-ink-0 border border-brand-10 rounded-md p-10 text-center">
@@ -159,7 +166,8 @@ export function MisVacacionesView({ saldo, vencimiento, solicitudes, directas, s
             {solicitudes.map(sol => {
               const meta = ESTADO_SOLICITUD_META[sol.estado]
               return (
-                <li key={sol.id} className="px-4 py-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <li key={sol.id} className="px-4 py-3">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className={`w-2 h-2 rounded-full shrink-0 ${meta.dot}`} aria-hidden />
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm text-ink-100">
@@ -176,10 +184,26 @@ export function MisVacacionesView({ saldo, vencimiento, solicitudes, directas, s
                         {sol.aprobador_email}: {sol.resolucion}
                       </span>
                     )}
+                    {sol.motivo_modificacion && (
+                      <span className="block text-xs text-warning-150 mt-0.5">
+                        Modificada por {sol.modificado_por_email}: {sol.motivo_modificacion}
+                      </span>
+                    )}
                   </span>
                   <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${meta.bg} ${meta.color}`}>
                     {meta.label}
                   </span>
+                  </div>
+                  {/*
+                    El hilo de la conversación, acá también. Es donde el colaborador entra a ver en
+                    qué va lo que pidió: si la respuesta de su jefatura vive sólo en la bandeja de
+                    /vacaciones, la pregunta "¿podés mover al lunes?" no le llega nunca.
+                  */}
+                  <ConversacionSolicitud
+                    solicitudId={sol.id}
+                    comentarios={comentarios[sol.id] ?? []}
+                    miEmail={miEmail}
+                  />
                 </li>
               )
             })}

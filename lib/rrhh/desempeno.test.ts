@@ -3,6 +3,8 @@ import {
   ESCALA_MAX, ESCALA_MIN, aplicablesA, calificacionGlobal, historialDisciplinario,
   progresoEvaluacion, puedeEnviar, puedeEvaluar, puedeFirmar, validarAmonestacion,
   type Amonestacion, type Competencia, type Respuesta,
+  panoramaDesempeno,
+  type EvaluacionResumible,
 } from './desempeno'
 
 const comp = (nombre: string, peso = 1, puestoId: string | null = null): Competencia =>
@@ -324,5 +326,91 @@ describe('aplicablesA', () => {
     expect(progresoEvaluacion(respuestas, catalogo)).toEqual({ respondidas: 3, total: 3, faltan: [] })
     // Y con el catálogo general —lo que hacía la lista antes— la de puesto ni aparecía:
     expect(progresoEvaluacion(respuestas, aplicablesA(null, todas)).total).toBe(2)
+  })
+})
+
+// ── El panorama ────────────────────────────────────────────────────────────────
+
+describe('panoramaDesempeno', () => {
+  const ESTADOS = ['borrador', 'enviada', 'firmada']
+  const con = (estado: string, valor: number): EvaluacionResumible =>
+    ({ estado, global: { ok: true, valor, pesoTotal: 1 } })
+  const sin = (
+    estado: string,
+    motivo: 'sin_respuestas' | 'peso_invalido' = 'sin_respuestas',
+  ): EvaluacionResumible => ({
+    estado,
+    global: motivo === 'sin_respuestas'
+      ? { ok: false, motivo: 'sin_respuestas' }
+      : { ok: false, motivo: 'peso_invalido', competencia: 'X', peso: 0 },
+  })
+
+  it('cuenta por estado, en el orden que le pasan', () => {
+    const p = panoramaDesempeno([con('firmada', 4), con('borrador', 3)], ESTADOS)
+    expect(p.porEstado.map(x => x.estado)).toEqual(ESTADOS)
+  })
+
+  it('un estado sin evaluaciones aparece en CERO, no desaparece', () => {
+    // Una fila faltante se lee como "no existe ese estado".
+    const p = panoramaDesempeno([con('firmada', 4)], ESTADOS)
+    expect(p.porEstado.find(x => x.estado === 'borrador')).toEqual({ estado: 'borrador', cuantas: 0 })
+  })
+
+  it('el histograma tiene un casillero por punto de la escala', () => {
+    expect(panoramaDesempeno([], ESTADOS).histograma).toHaveLength(5)
+  })
+
+  it('ubica cada nota en su casillero, con el índice 0 en la nota mínima', () => {
+    const p = panoramaDesempeno([con('firmada', 1), con('firmada', 5), con('firmada', 5)], ESTADOS)
+    expect(p.histograma).toEqual([1, 0, 0, 0, 2])
+  })
+
+  it('redondea al más cercano, no trunca', () => {
+    // Truncar correría el histograma entero hacia abajo: un 3.5 pertenece más al 4 que al 3.
+    expect(panoramaDesempeno([con('firmada', 3.5)], ESTADOS).histograma).toEqual([0, 0, 0, 1, 0])
+    expect(panoramaDesempeno([con('firmada', 3.4)], ESTADOS).histograma).toEqual([0, 0, 1, 0, 0])
+  })
+
+  it('promedia sólo las que tienen nota', () => {
+    const p = panoramaDesempeno([con('firmada', 4), con('firmada', 2), sin('borrador')], ESTADOS)
+    expect(p.promedio).toBe(3)
+  })
+
+  it('sin ninguna nota el promedio es null, NO cero', () => {
+    // Cero se leería como "el equipo sacó cero", que es una nota fuera de escala y una mentira.
+    expect(panoramaDesempeno([sin('borrador')], ESTADOS).promedio).toBeNull()
+    expect(panoramaDesempeno([], ESTADOS).promedio).toBeNull()
+  })
+
+  it('cuenta las que no se pudieron calificar y AGRUPA por motivo', () => {
+    const p = panoramaDesempeno(
+      [con('firmada', 4), sin('borrador'), sin('borrador'), sin('enviada', 'peso_invalido')],
+      ESTADOS,
+    )
+    expect(p.sinCalificar.cuantas).toBe(3)
+    expect(p.sinCalificar.motivos).toEqual([
+      { motivo: 'sin_respuestas', cuantas: 2 },
+      { motivo: 'peso_invalido', cuantas: 1 },
+    ])
+  })
+
+  it('las calificadas más las sin calificar suman el total', () => {
+    const lista = [con('firmada', 4), con('firmada', 1), sin('borrador')]
+    const p = panoramaDesempeno(lista, ESTADOS)
+    const enHistograma = p.histograma.reduce((a, b) => a + b, 0)
+    expect(enHistograma + p.sinCalificar.cuantas).toBe(lista.length)
+  })
+
+  it('no pone etiquetas: sólo cuenta', () => {
+    // La escala de MPL no está definida y el sistema no la inventa — misma regla que con los
+    // parámetros de incapacidad. Contar no requiere interpretar nada.
+    const p = panoramaDesempeno([con('firmada', 5)], ESTADOS)
+    expect(JSON.stringify(p)).not.toMatch(/excelente|bueno|malo|regular|deficiente/i)
+  })
+
+  it('con la lista vacía no rompe', () => {
+    const p = panoramaDesempeno([], ESTADOS)
+    expect(p.sinCalificar.cuantas).toBe(0)
+    expect(p.histograma).toEqual([0, 0, 0, 0, 0])
   })
 })

@@ -4,6 +4,7 @@ import { getColaboradores } from '@/lib/rrhh/queries'
 import { describirAlcance } from '@/lib/rrhh/alcance'
 import { resumirSolapamiento, type ResumenSolapamiento } from '@/lib/rrhh/calendario'
 import { getSaldo } from '@/lib/rrhh/saldo-server'
+import { getComentariosDeSolicitudes } from '@/lib/rrhh/comentarios-server'
 import { SolicitudesView } from '@/components/rrhh/solicitudes-view'
 import { Migaja } from '@/components/migaja'
 
@@ -30,6 +31,12 @@ export default async function VacacionesPage() {
   // Una sola consulta para todas las pendientes: el rango va del `desde` más temprano al `hasta`
   // más tardío, y cada solicitud se resume sobre el mismo conjunto de filas. Pedir las ausencias
   // por solicitud serían N consultas para leer, en su mayoría, las mismas filas.
+  // Los hilos de TODAS las solicitudes de la lista en UNA consulta. Pedirlos por fila serían 40
+  // consultas para pintar una bandeja, y cargarlos al abrir cada hilo obligaría a una server action
+  // por clic: son unos pocos KB de texto.
+  const comentariosPorId = await getComentariosDeSolicitudes(solicitudes.map(s => s.id))
+  const comentarios = Object.fromEntries(comentariosPorId)
+
   const pendientes = solicitudes.filter(s => s.estado === 'pendiente')
   const solapamientos: Record<string, ResumenSolapamiento> = {}
   if (pendientes.length > 0) {
@@ -88,6 +95,7 @@ export default async function VacacionesPage() {
         puedeAprobar={perms.canApprove}
         puedeCrear={perms.canCreate}
         puedeEditar={perms.canEdit}
+        comentarios={comentarios}
       />
     </div>
   )

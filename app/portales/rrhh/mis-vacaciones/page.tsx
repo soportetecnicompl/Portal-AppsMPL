@@ -5,9 +5,10 @@ import { proximoVencimiento } from '@/lib/rrhh/saldo'
 import { getAusencias, getFeriados, getSolicitudes } from '@/lib/rrhh/solicitudes'
 import { agruparEnTramos } from '@/lib/rrhh/calendario'
 import { antiguedad, diasVacacionesPorAntiguedad, textoAntiguedad } from '@/lib/rrhh/organigrama'
+import { getComentariosDeSolicitudes } from '@/lib/rrhh/comentarios-server'
 import { MisVacacionesView } from '@/components/rrhh/mis-vacaciones-view'
 import { Migaja } from '@/components/migaja'
-import { UserX } from 'lucide-react'
+import { CalendarPlus, UserX } from 'lucide-react'
 
 /**
  * Autoservicio: mi saldo y mi historial.
@@ -58,6 +59,10 @@ export default async function MisVacacionesPage() {
     getFeriados(),
   ])
 
+  const comentarios = Object.fromEntries(
+    await getComentariosDeSolicitudes(solicitudes.map(s => s.id)),
+  )
+
   const anios = antiguedad(yo?.start_date, hoy)
 
   // Las ausencias que RRHH registró directamente —incapacidades, faltas— no tienen solicitud, así
@@ -68,7 +73,8 @@ export default async function MisVacacionesPage() {
   return (
     <div className="p-6 space-y-5">
       <Migaja />
-      <header>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
         <h1 className="text-title text-brand-100">Mis vacaciones</h1>
         <p className="text-sm text-ink-60 mt-1">
           {yo ? `${yo.first_name} ${yo.last_name}` : email}
@@ -80,8 +86,22 @@ export default async function MisVacacionesPage() {
           */}
           {anios && ` · ${diasVacacionesPorAntiguedad(anios.anios + 1)} días al cumplir el próximo año`}
         </p>
+        </div>
+        {/*
+          El formulario para pedir vive en /vacaciones y no acá: duplicarlo serían dos formularios
+          validando lo mismo en dos lugares (ver el comentario de MisVacacionesView). Lo que hacía
+          falta era el CAMINO — desde que "Solicitudes" salió del menú del colaborador, esta
+          pantalla y el tablero son las dos puertas a ese formulario.
+        */}
+        <a href="/portales/rrhh/vacaciones"
+           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-brand-100 text-ink-0 text-sm font-medium hover:bg-brand-hover transition-colors shrink-0">
+          <CalendarPlus className="w-4 h-4" strokeWidth={2} aria-hidden />
+          Solicitar vacaciones
+        </a>
       </header>
       <MisVacacionesView
+        miEmail={email}
+        comentarios={comentarios}
         saldo={saldo}
         vencimiento={saldo ? proximoVencimiento(saldo.saldo) : null}
         solicitudes={solicitudes}

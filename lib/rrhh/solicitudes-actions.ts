@@ -5,6 +5,7 @@ import { alcanzaA } from './alcance'
 import { requireRrhhPerms } from './guard'
 import { aniosIncompletos, contarDiasHabiles, expandirDias } from './habiles'
 import { puedeAccionar, type EstadoSolicitud, type TipoSolicitable } from './estados-solicitud'
+import { puedeEditarSolicitud } from './edicion'
 import { periodosDe } from './saldo'
 import { getDisponible } from './saldo-server'
 import { getFeriados, getSolicitud } from './solicitudes'
@@ -334,4 +335,157 @@ export async function cargarSaldoInicial(
 
   revalidar()
   return { ok: true, periodos: periodos.length }
+}
+
+/**
+ * Modifica una solicitud: sus fechas, su tipo o su motivo.
+ *
+ * ── Las dos modificaciones son distintas ──
+ * Mientras está PENDIENTE, la persona cambia de opinión: no hay días materializados, no hay saldo
+ * comprometido, y no le debe explicación a nadie. Es un update y nada más.
+ *
+ * Una vez APROBADA, sus días ya están en `rrhh_ausencias` y su saldo ya se descontó. Modificarla
+ * es revertir los días viejos y poner otros, y sólo lo hace RRHH con un motivo escrito — sin ese
+ * rastro, un rango cambiado se ve exactamente igual que uno bien capturado desde el principio.
+ * Quién puede qué lo decide `puedeEditarSolicitud`, que es puro y tiene tests.
+ *
+ * ── El saldo se valida ANTES de borrar nada ──
+ * La tentación es borrar los días viejos, mirar el saldo y poner los nuevos. Si el saldo no
+ * alcanza, esa secuencia deja una solicitud aprobada SIN días: el saldo se infla y la planilla
+ * deja de ver una ausencia que sí ocurrió. Acá el disponible se corrige en memoria —se le suman
+ * los días que esta misma solicitud tiene tomados hoy, porque van a devolverse— y recién con la
+ * cuenta hecha se escribe. Si no alcanza, no se tocó nada.
+ *
+ * ── Y el orden de las dos escrituras es el mismo que al aprobar ──
+ * Ausencias primero, estado después, por el mismo motivo: si se corta en medio, quedan las
+ * ausencias nuevas con la fila sin actualizar —visible y auto-curable al reintentar— en vez de
+ * unas fechas nuevas cuyos días siguen siendo los viejos, que es la respuesta equivocada en
+ * silencio.
+ */
+export async function editarSolicitud(
+  solicitudId: string,
+  datos: {
+    tipo: TipoSolicitable
+    desde: string
+    hasta: string
+    motivo: string
+    /** Obligatorio si la solicitud ya está aprobada. Queda en el registro. */
+    justificacion?: string
+  },
+): Promise<Resultado<{ dias: number }>> {
+  const { email, perms, alcance } = await requireRrhhPerms()
+
+  const solicitud = await getSolicitud(alcance, solicitudId)
+  if (!solicitud) return { ok: false, error: 'La solicitud no existe o está fuera de tu alcance' }
+
+  // "Propia" es de quien la pidió, y se compara por el correo del solicitante — no por el alcance.
+  // Con alcance 'todos' cualquier fila "le alcanza" a quien administra, y eso no la vuelve suya.
+  const permiso = puedeEditarSolicitud(solicitud.estado, {
+    esPropia: solicitud.solicitante_email === email,
+    canEdit: perms.canEdit,
+  })
+  if (!permiso.ok) return { ok: false, error: permiso.explicacion }
+
+  const justificacion = (datos.justificacion ?? '').trim()
+  if (permiso.requiereJustificacion && !justificacion) {
+    return {
+      ok: false,
+      error: 'Escribí por qué se modifica: esta solicitud ya está aprobada y sus días están en la ' +
+        'planilla, así que el cambio queda registrado con tu nombre.',
+    }
+  }
+
+  if (datos.hasta < datos.desde) {
+    return { ok: false, error: 'La fecha de fin no puede ser anterior a la de inicio' }
+  }
+
+  const rango = await diasDelRango(datos.desde, datos.hasta)
+  if (!rango.ok) return rango
+
+  const sb = getSupabase()
+  const eraAprobada = solicitud.estado === 'aprobada'
+
+  if (CONSUME_SALDO.has(datos.tipo)) {
+    const hoy = new Date().toISOString().slice(0, 10)
+    const disponible = await getDisponible(alcance, solicitud.employee_id, hoy)
+
+    // Los días que esta solicitud tiene tomados HOY vuelven al saldo si se modifica, así que
+    // cuentan como disponibles para ella misma. Sin esto, mover una semana un día para adelante
+    // se rechazaría por "saldo insuficiente" comparando contra un disponible que ya la descontó.
+    const propios = eraAprobada && CONSUME_SALDO.has(solicitud.tipo) ? solicitud.dias_habiles : 0
+    const efectivo = disponible + propios
+
+    if (rango.dias > efectivo) {
+      return {
+        ok: false,
+        error: `La solicitud quedaría en ${rango.dias} días hábiles y el saldo disponible ` +
+          `${propios > 0 ? `—contando los ${propios} que esta misma libera— ` : ''}es ${efectivo}.`,
+      }
+    }
+  }
+
+  if (eraAprobada) {
+    // Se revierten los días viejos y se ponen los nuevos. Borrar por `solicitud_id` toca sólo los
+    // de esta solicitud: los de otra, o los que RRHH registró directo, no llevan este id.
+    const { error: errorBorrado } = await sb
+      .from('rrhh_ausencias').delete().eq('solicitud_id', solicitud.id)
+    if (errorBorrado) {
+      return { ok: false, error: `No se pudieron revertir los días viejos: ${errorBorrado.message}` }
+    }
+
+    const { error: errorAusencias } = await sb
+      .from('rrhh_ausencias')
+      .upsert(
+        rango.fechas.map(fecha => ({
+          employee_id: solicitud.employee_id,
+          fecha,
+          tipo: datos.tipo,
+          origen: 'solicitud',
+          solicitud_id: solicitud.id,
+          periodo_id: null,
+          registrado_por_email: email,
+        })),
+        { onConflict: 'employee_id,fecha,tipo', ignoreDuplicates: true },
+      )
+    if (errorAusencias) {
+      return {
+        ok: false,
+        error: `Los días viejos se revirtieron pero los nuevos no se pudieron registrar ` +
+          `(${errorAusencias.message}). La solicitud quedó aprobada sin días: volvé a guardarla.`,
+      }
+    }
+  }
+
+  const { error } = await sb
+    .from('rrhh_solicitudes')
+    .update({
+      tipo: datos.tipo,
+      desde: datos.desde,
+      hasta: datos.hasta,
+      dias_habiles: rango.dias,
+      motivo: datos.motivo.trim(),
+      // Los tres campos del rastro van juntos o ninguno: el CHECK de la base lo exige, y una
+      // modificación con autor pero sin motivo sería un dato a medias que nadie puede interpretar.
+      ...(justificacion
+        ? {
+            modificado_por_email: email,
+            modificado_en: new Date().toISOString(),
+            motivo_modificacion: justificacion,
+          }
+        : {}),
+    })
+    .eq('id', solicitud.id)
+
+  if (error) {
+    return {
+      ok: false,
+      error: eraAprobada
+        ? `Los días se actualizaron pero la solicitud no (${error.message}). Volvé a guardarla: ` +
+          `no se van a duplicar.`
+        : `No se pudo modificar la solicitud: ${error.message}`,
+    }
+  }
+
+  revalidar()
+  return { ok: true, dias: rango.dias }
 }

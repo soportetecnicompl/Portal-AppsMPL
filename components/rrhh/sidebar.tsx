@@ -1,7 +1,7 @@
 'use client'
 import {
-  CalendarDays, CalendarRange, ClipboardList, FolderTree, HeartPulse, Network, UserCheck,
-  UserCircle, Users, Workflow, type LucideIcon,
+  CalendarDays, CalendarRange, ClipboardList, FolderTree, HeartPulse, LayoutDashboard, Network,
+  UserCheck, UserCircle, Users, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { PortalSidebar, type SeccionMenu } from '@/components/portal-sidebar'
 import { menuDeAlcance } from '@/lib/rrhh/menu'
@@ -20,6 +20,7 @@ import type { TipoAlcance } from '@/lib/rrhh/alcance'
  * tiene cubierto (ninguna entrada marcada, en vez de la primera por descarte).
  */
 const ICONOS: Record<string, LucideIcon> = {
+  inicio: LayoutDashboard,
   'mi-expediente': UserCircle,
   colaboradores: Users,
   organigrama: Network,

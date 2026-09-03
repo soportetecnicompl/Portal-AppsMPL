@@ -42,9 +42,10 @@ export default async function CalendarioPage({
   // propios días y el resto en blanco, que se lee como "no falta nadie" — justo el error que la
   // pantalla existe para evitar. Para poder elegir fechas hay que ver con quién se coincide.
   //
-  // Así que el colaborador ve su DEPARTAMENTO, con el motivo VELADO en las ausencias ajenas: el
-  // día se ve, el motivo no. Ver quién está fuera es coordinación; ver quién está incapacitado o
-  // quién faltó sin justificar no lo es, y dos de los seis tipos dicen exactamente eso.
+  // Así que el colaborador ve su DEPARTAMENTO. De las ausencias ajenas se velan SÓLO las dos
+  // sensibles —incapacidad y falta injustificada—; vacaciones, permisos y home office se muestran
+  // con su nombre, porque son coordinación del equipo y no un dato de nadie. Velar las seis, que
+  // fue la primera versión, dejaba un calendario donde todo decía "Ausente".
   //
   // Es la ÚNICA lectura del módulo que sale del alcance, y por eso es una función aparte con su
   // propio conjunto explícito de personas (ver getAusenciasDelDepartamento). Todo lo demás —el

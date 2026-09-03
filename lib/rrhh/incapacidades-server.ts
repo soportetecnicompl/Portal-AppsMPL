@@ -58,6 +58,10 @@ export interface Incapacidad {
   /** Quién CONFIRMÓ que la boleta existe. Vacío en una reportada, y en las que creó RRHH directo. */
   confirmado_por_email: string
   confirmado_en: string | null
+  /** Rastro de una modificación posterior. Los tres van juntos o ninguno (CHECK en la base). */
+  modificado_por_email: string
+  modificado_en: string | null
+  motivo_modificacion: string
   notas: string
   anulado_por_email: string
   anulado_en: string | null
@@ -85,6 +89,7 @@ export interface IncapacidadResuelta extends Incapacidad {
 const COL_BASE =
   'id,employee_id,tipo,desde,hasta,dias_boleta,medico,centro_medico,' +
   'boleta_documento_id,estado,registrado_por_email,confirmado_por_email,confirmado_en,' +
+  'modificado_por_email,modificado_en,motivo_modificacion,' +
   'notas,anulado_por_email,anulado_en,motivo_anulacion,created_at'
 
 /**

@@ -294,3 +294,80 @@ export function historialDisciplinario(
 
   return { ventanaMeses, desde, enVentana, historico }
 }
+
+// ── El panorama de un conjunto de evaluaciones ──────────────────────────────────
+
+/** Lo mínimo que hace falta de una evaluación para resumirla. */
+export interface EvaluacionResumible {
+  estado: string
+  global: Global
+}
+
+export interface PanoramaDesempeno {
+  /** Cuántas hay en cada estado, en el orden del ciclo. */
+  porEstado: { estado: string; cuantas: number }[]
+  /**
+   * Cuántas evaluaciones caen en cada punto de la escala, redondeando la global.
+   *
+   * El índice 0 es `ESCALA_MIN`. Es un histograma, no un promedio: un equipo con la mitad en 5 y
+   * la mitad en 1 promedia 3, que es exactamente el número que esconde el problema.
+   */
+  histograma: number[]
+  /** El promedio de las que TIENEN calificación. Null si ninguna la tiene. */
+  promedio: number | null
+  /**
+   * Cuántas no pudieron calificarse, y por qué no.
+   *
+   * Se reporta y no se ignora: una evaluación sin nota puede ser una que nadie llenó o una con un
+   * peso mal cargado, y meterlas al promedio como cero —o dejarlas fuera sin decirlo— convierte
+   * un problema de datos en un número que parece bueno.
+   */
+  sinCalificar: { cuantas: number; motivos: { motivo: string; cuantas: number }[] }
+}
+
+/**
+ * El panorama de un conjunto de evaluaciones, para pintarlo.
+ *
+ * Módulo puro y sin etiquetas: no dice si un 4 es "bueno". Esa escala no está definida por MPL y
+ * el sistema no la inventa — es la misma regla que con los parámetros de incapacidad. Lo que sí
+ * hace es CONTAR, que no requiere interpretar nada.
+ */
+export function panoramaDesempeno(
+  evaluaciones: readonly EvaluacionResumible[],
+  ordenEstados: readonly string[],
+): PanoramaDesempeno {
+  const porEstadoMap = new Map<string, number>()
+  const histograma = new Array<number>(ESCALA_MAX - ESCALA_MIN + 1).fill(0)
+  const motivos = new Map<string, number>()
+  let suma = 0
+  let conNota = 0
+
+  for (const e of evaluaciones) {
+    porEstadoMap.set(e.estado, (porEstadoMap.get(e.estado) ?? 0) + 1)
+
+    if (e.global.ok) {
+      suma += e.global.valor
+      conNota++
+      // `Math.round` y no `Math.floor`: un 3.5 pertenece más al 4 que al 3, y truncar correría el
+      // histograma entero hacia abajo.
+      const i = Math.round(e.global.valor) - ESCALA_MIN
+      if (i >= 0 && i < histograma.length) histograma[i]!++
+    } else {
+      motivos.set(e.global.motivo, (motivos.get(e.global.motivo) ?? 0) + 1)
+    }
+  }
+
+  return {
+    // El orden lo pone quien llama —es el del ciclo de la evaluación— y los estados que no
+    // aparecen se muestran en cero: una fila faltante se lee como "no existe ese estado".
+    porEstado: ordenEstados.map(estado => ({ estado, cuantas: porEstadoMap.get(estado) ?? 0 })),
+    histograma,
+    promedio: conNota === 0 ? null : suma / conNota,
+    sinCalificar: {
+      cuantas: evaluaciones.length - conNota,
+      motivos: [...motivos.entries()]
+        .map(([motivo, cuantas]) => ({ motivo, cuantas }))
+        .sort((a, b) => b.cuantas - a.cuantas || a.motivo.localeCompare(b.motivo)),
+    },
+  }
+}

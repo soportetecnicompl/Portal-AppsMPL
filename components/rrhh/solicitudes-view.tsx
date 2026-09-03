@@ -2,7 +2,7 @@
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import {
-  CalendarDays, Check, CircleCheck, Info, Plus, TriangleAlert, Users, X,
+  CalendarDays, Check, CircleCheck, Info, MessageSquare, Pencil, Plus, TriangleAlert, Users, X,
 } from 'lucide-react'
 import type { SolicitudConPersona } from '@/lib/rrhh/solicitudes'
 import type { Colaborador } from '@/lib/rrhh/types'
@@ -11,7 +11,11 @@ import {
   ESTADO_SOLICITUD_META, TIPOS_SOLICITABLES, metaTipoAusencia, puedeAccionar,
   type EstadoSolicitud, type TipoSolicitable,
 } from '@/lib/rrhh/estados-solicitud'
-import { crearSolicitud, resolverSolicitud } from '@/lib/rrhh/solicitudes-actions'
+import { crearSolicitud, editarSolicitud, resolverSolicitud } from '@/lib/rrhh/solicitudes-actions'
+import { puedeEditarSolicitud } from '@/lib/rrhh/edicion'
+import type { Comentario } from '@/lib/rrhh/comentarios-server'
+import { HiloComentarios } from '@/components/rrhh/hilo-comentarios'
+import { ModalEditarSolicitud } from '@/components/rrhh/modal-editar-solicitud'
 
 const INP = 'px-3 py-2 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand transition-colors'
 
@@ -31,12 +35,18 @@ interface Props {
   puedeAprobar: boolean
   puedeCrear: boolean
   puedeEditar: boolean
+  /** Los hilos de cada solicitud, por id. Un id sin hilo simplemente no está. */
+  comentarios: Record<string, Comentario[]>
 }
 
 export function SolicitudesView({
   solicitudes, colaboradores, aniosFaltantes, solapamientos, saldoPropio, miEmail, hoy,
-  puedeAprobar, puedeCrear, puedeEditar,
+  puedeAprobar, puedeCrear, puedeEditar, comentarios,
 }: Props) {
+  // Qué hilo está abierto. Uno a la vez: dos hilos abiertos en una bandeja de 40 filas hacen que
+  // la lista salte cada vez que se escribe.
+  const [hilo, setHilo] = useState<string | null>(null)
+  const [editando, setEditando] = useState<SolicitudConPersona | null>(null)
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [aviso, setAviso] = useState<{ msg: string; ok: boolean } | null>(null)
@@ -203,7 +213,8 @@ export function SolicitudesView({
             const puedeNo = puedeAccionar(s, 'rechazada', { email: miEmail, canApprove: puedeAprobar, canEdit: puedeEditar }).ok
 
             return (
-              <li key={s.id} className="px-4 py-3 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <li key={s.id} className="px-4 py-3">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                 <span className={`w-2 h-2 rounded-full shrink-0 ${meta.dot}`} aria-hidden />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm text-ink-100">
@@ -232,28 +243,81 @@ export function SolicitudesView({
                   </span>
                 )}
 
-                {(puedeOk || puedeNo) && (
-                  <span className="flex items-center gap-1 shrink-0">
-                    {puedeOk && (
-                      <button onClick={() => setResolviendo({ s, a: 'aprobada' })} disabled={isPending}
-                        className="p-1.5 rounded-sm text-success-150 hover:bg-success-10 transition-colors"
-                        aria-label={`Aprobar la solicitud de ${s.colaborador}`}>
-                        <Check className="w-4 h-4" strokeWidth={2.5} aria-hidden />
-                      </button>
+                <span className="flex items-center gap-1 shrink-0">
+                  {/*
+                    El botón de editar se muestra según la MISMA función pura que valida el
+                    servidor, así que no aparece cuando la acción va a rechazarlo. Ofrecer un botón
+                    que siempre falla es peor que no tenerlo.
+                  */}
+                  {puedeEditarSolicitud(s.estado, {
+                    esPropia: s.solicitante_email === miEmail, canEdit: puedeEditar,
+                  }).ok && (
+                    <button onClick={() => setEditando(s)} disabled={isPending}
+                      className="p-1.5 rounded-sm text-ink-40 hover:text-brand-100 hover:bg-brand-10 transition-colors"
+                      aria-label={`Modificar la solicitud de ${s.colaborador}`}>
+                      <Pencil className="w-4 h-4" strokeWidth={2} aria-hidden />
+                    </button>
+                  )}
+                  <button onClick={() => setHilo(h => (h === s.id ? null : s.id))}
+                    aria-expanded={hilo === s.id}
+                    className={`p-1.5 rounded-sm transition-colors inline-flex items-center gap-1 ${
+                      hilo === s.id ? 'text-brand-100 bg-brand-10' : 'text-ink-40 hover:text-brand-100 hover:bg-brand-10'
+                    }`}
+                    aria-label={`Comentarios de la solicitud de ${s.colaborador}`}>
+                    <MessageSquare className="w-4 h-4" strokeWidth={2} aria-hidden />
+                    {(comentarios[s.id]?.length ?? 0) > 0 && (
+                      <span className="text-[10px] font-semibold tabular-nums">
+                        {comentarios[s.id]!.length}
+                      </span>
                     )}
-                    {puedeNo && (
-                      <button onClick={() => setResolviendo({ s, a: 'rechazada' })} disabled={isPending}
-                        className="p-1.5 rounded-sm text-error-150 hover:bg-error-10 transition-colors"
-                        aria-label={`Rechazar la solicitud de ${s.colaborador}`}>
-                        <X className="w-4 h-4" strokeWidth={2.5} aria-hidden />
-                      </button>
-                    )}
-                  </span>
+                  </button>
+                  {puedeOk && (
+                    <button onClick={() => setResolviendo({ s, a: 'aprobada' })} disabled={isPending}
+                      className="p-1.5 rounded-sm text-success-150 hover:bg-success-10 transition-colors"
+                      aria-label={`Aprobar la solicitud de ${s.colaborador}`}>
+                      <Check className="w-4 h-4" strokeWidth={2.5} aria-hidden />
+                    </button>
+                  )}
+                  {puedeNo && (
+                    <button onClick={() => setResolviendo({ s, a: 'rechazada' })} disabled={isPending}
+                      className="p-1.5 rounded-sm text-error-150 hover:bg-error-10 transition-colors"
+                      aria-label={`Rechazar la solicitud de ${s.colaborador}`}>
+                      <X className="w-4 h-4" strokeWidth={2.5} aria-hidden />
+                    </button>
+                  )}
+                </span>
+                </div>
+
+                {/* El rastro de una modificación posterior a la aprobación. Sin esto, un rango
+                    cambiado se ve igual que uno bien capturado desde el principio. */}
+                {s.motivo_modificacion && (
+                  <p className="text-xs text-warning-150 mt-1 leading-relaxed">
+                    Modificada por {s.modificado_por_email}: {s.motivo_modificacion}
+                  </p>
+                )}
+
+                {hilo === s.id && (
+                  <HiloComentarios
+                    sobre={{ tipo: 'solicitud', id: s.id }}
+                    comentarios={comentarios[s.id] ?? []}
+                    miEmail={miEmail}
+                    vacio="Nadie comentó esta solicitud todavía."
+                  />
                 )}
               </li>
             )
           })}
         </ul>
+      )}
+
+      {editando && (
+        <ModalEditarSolicitud
+          solicitud={editando}
+          miEmail={miEmail}
+          puedeEditar={puedeEditar}
+          onCerrar={() => setEditando(null)}
+          onGuardado={msg => { setEditando(null); mostrar(msg) }}
+        />
       )}
 
       {resolviendo && (

@@ -76,6 +76,32 @@ export const TIPO_AUSENCIA_META: Record<
  */
 export const TIPO_AUSENCIA_VELADA = 'ausente'
 
+/**
+ * Los tipos que NO se muestran a los compañeros: se velan.
+ *
+ * Son dos de los seis, y la línea entre unos y otros es si el motivo es asunto del equipo o de la
+ * persona. Que alguien esté de vacaciones, con permiso o en home office es coordinación: el equipo
+ * necesita saberlo y nadie lo considera privado. Que alguien esté incapacitado es un dato de
+ * salud, y que faltara sin justificar es materia disciplinaria — ninguno de los dos se publica
+ * entre compañeros porque la persona quiso pedir un día libre.
+ *
+ * Velar los seis (que fue el primer intento) protegía igual pero costaba demasiado: un calendario
+ * donde todo dice "Ausente" no deja distinguir la semana en que medio equipo se va de vacaciones,
+ * que es exactamente para lo que la pantalla existe.
+ *
+ * Queda una inferencia que esto NO cierra: en un equipo chico, ver "Ausente" y saber que no es
+ * ninguno de los cuatro tipos visibles acota bastante. Es el precio de mostrar el día, y el día es
+ * lo que hace falta para coordinarse. Lo que no se publica es la palabra.
+ */
+export const TIPOS_AUSENCIA_VELADOS = [
+  'incapacidad', 'falta_injustificada',
+] as const satisfies readonly TipoAusencia[]
+
+/** `true` si el motivo de esta ausencia no se le muestra a los compañeros de la persona. */
+export function seVela(tipo: string): boolean {
+  return (TIPOS_AUSENCIA_VELADOS as readonly string[]).includes(tipo)
+}
+
 const META_VELADA = {
   label: 'Ausente', corto: 'Aus', dot: 'bg-ink-40', chip: 'bg-ink-10 text-ink-60',
 } as const

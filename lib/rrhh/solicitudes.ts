@@ -20,6 +20,10 @@ export interface Solicitud {
   aprobador_email: string
   resolucion: string
   resuelto_el: string | null
+  /** Rastro de una modificación posterior. Los tres van juntos o ninguno (CHECK en la base). */
+  modificado_por_email: string
+  modificado_en: string | null
+  motivo_modificacion: string
   created_at: string
 }
 
@@ -63,7 +67,8 @@ export interface AusenciaConPersona extends Ausencia {
 
 const COL_SOLICITUD =
   'id,employee_id,tipo,estado,desde,hasta,dias_habiles,motivo,solicitante_email,' +
-  'aprobador_email,resolucion,resuelto_el,created_at'
+  'aprobador_email,resolucion,resuelto_el,' +
+  'modificado_por_email,modificado_en,motivo_modificacion,created_at'
 
 const COL_AUSENCIA = 'id,employee_id,fecha,tipo,origen,solicitud_id,periodo_id'
 

@@ -245,3 +245,63 @@ export function textoAntiguedad(a: Antiguedad | null): string {
 
   return partes.join(' y ')
 }
+
+// ── Agrupar por departamento ────────────────────────────────────────────────────
+
+export interface GrupoOrganigrama<T> {
+  /** `null` para el grupo de quienes no tienen departamento asignado. */
+  departamentoId: string | null
+  nombre: string
+  personas: T[]
+}
+
+/**
+ * El padrón agrupado por departamento.
+ *
+ * ── Por qué hace falta, teniendo el árbol ──
+ * El árbol (`construirArbol`) es la vista correcta y no sirve todavía: las 44 personas del padrón
+ * tienen `jefe_id` en NULL, así que todas son raíz y el árbol se dibuja como una lista plana. Eso
+ * NO es un defecto del árbol —es el dato que falta— pero mientras falte, el organigrama no ayuda
+ * a entender la empresa.
+ *
+ * El departamento sí está cargado. Agrupar por él da la otra lectura de la misma pregunta —quién
+ * trabaja con quién— con los datos que hoy existen, y sigue sirviendo después: son dos cortes de
+ * la organización, no uno provisional y uno definitivo.
+ *
+ * ── El grupo sin departamento va AL FINAL y se nombra ──
+ * No se esconde ni se mezcla: es la tarea pendiente que la pantalla de catálogos ya reporta, y
+ * verla acá es lo que hace evidente cuánto falta por asignar.
+ */
+export function agruparPorDepartamento<T extends { departamento_id: string | null }>(
+  personas: readonly T[],
+  nombreDe: ReadonlyMap<string, string>,
+): GrupoOrganigrama<T>[] {
+  const grupos = new Map<string | null, T[]>()
+  for (const p of personas) {
+    const clave = p.departamento_id
+    const ya = grupos.get(clave)
+    if (ya) ya.push(p)
+    else grupos.set(clave, [p])
+  }
+
+  const conDepto: GrupoOrganigrama<T>[] = []
+  let sinDepto: GrupoOrganigrama<T> | null = null
+
+  for (const [departamentoId, gente] of grupos) {
+    const grupo: GrupoOrganigrama<T> = {
+      departamentoId,
+      // Un id que el catálogo no conoce NO se colapsa con "sin departamento": son dos problemas
+      // distintos —uno es un dato faltante y el otro un catálogo desincronizado— y mostrarlos
+      // igual haría invisible al segundo.
+      nombre: departamentoId === null
+        ? 'Sin departamento'
+        : nombreDe.get(departamentoId) ?? 'Departamento desconocido',
+      personas: gente,
+    }
+    if (departamentoId === null) sinDepto = grupo
+    else conDepto.push(grupo)
+  }
+
+  conDepto.sort((a, b) => a.nombre.localeCompare(b.nombre))
+  return sinDepto ? [...conDepto, sinDepto] : conDepto
+}

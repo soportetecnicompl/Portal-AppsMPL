@@ -467,3 +467,60 @@ export function diasHastaObjetivo(fechaObjetivo: string | null, hoy: string): nu
   if (!Number.isFinite(ms)) return null
   return Math.round(ms / 86_400_000)
 }
+
+// ── Los filtros de la bandeja ───────────────────────────────────────────────────
+
+/**
+ * Cómo se agrupa la lista de altas y bajas.
+ *
+ * Antes eran dos pestañas —"En curso" y "Todos"— y la consulta filtraba en la base, así que
+ * ninguna podía decir cuántos había detrás sin hacer clic: la pantalla sólo conocía el conjunto
+ * que estaba mostrando. Una pestaña sin número obliga a probar las dos para saber si hay algo, y
+ * eso fue exactamente lo que se reportó de esta pantalla.
+ *
+ * Los cuatro salen del estado DERIVADO (`estadoReal`), no de la columna `estado`: un proceso que
+ * alguien marcó cerrado pero que sigue reteniendo una licencia aparece en "Bloqueados", que es
+ * donde tiene que estar.
+ *
+ * 'bloqueado' es un subconjunto de 'en_curso' a propósito. No son particiones disjuntas: son
+ * preguntas distintas, y "¿qué está trabado?" merece su propia pestaña sin dejar de contar en
+ * "¿qué está abierto?".
+ */
+export const FILTROS_PROCESO = ['en_curso', 'bloqueados', 'cerrados', 'todos'] as const
+
+export type FiltroProceso = (typeof FILTROS_PROCESO)[number]
+
+export const ETIQUETA_FILTRO: Record<FiltroProceso, string> = {
+  en_curso: 'En curso',
+  bloqueados: 'Bloqueados',
+  cerrados: 'Cerrados',
+  todos: 'Todos',
+}
+
+export function esFiltroProceso(v: string | undefined): v is FiltroProceso {
+  return (FILTROS_PROCESO as readonly string[]).includes(v ?? '')
+}
+
+/** Lo mínimo que hace falta de un proceso para clasificarlo. */
+export interface ProcesoClasificable {
+  estadoReal: EstadoProceso
+}
+
+/**
+ * La lista repartida en los cuatro filtros, cada uno con su contenido completo.
+ *
+ * Devuelve las cuatro listas y no cuatro números: la pantalla necesita el conteo de todas para
+ * rotular las pestañas Y el contenido de una para mostrarlo. Calcularlos por separado sería
+ * recorrer la lista dos veces con dos criterios que después pueden separarse.
+ */
+export function agruparProcesos<T extends ProcesoClasificable>(
+  procesos: readonly T[],
+): Record<FiltroProceso, T[]> {
+  const abierto = (p: T) => p.estadoReal === 'abierto' || p.estadoReal === 'bloqueado'
+  return {
+    en_curso: procesos.filter(abierto),
+    bloqueados: procesos.filter(p => p.estadoReal === 'bloqueado'),
+    cerrados: procesos.filter(p => !abierto(p)),
+    todos: [...procesos],
+  }
+}

@@ -5,7 +5,9 @@ import {
   nombreMes, rangoDelMes, rangoVisible, resumenPorGrupo, resumirSolapamiento, velarAjenas,
   type AusenciaCalendario,
 } from './calendario'
-import { TIPO_AUSENCIA_VELADA, TIPOS_AUSENCIA } from './estados-solicitud'
+import {
+  TIPO_AUSENCIA_VELADA, TIPOS_AUSENCIA, TIPOS_AUSENCIA_VELADOS,
+} from './estados-solicitud'
 
 /**
  * Calendario de referencia (verificado contra `getUTCDay`, no de memoria):
@@ -517,9 +519,30 @@ describe('velarAjenas', () => {
     expect(r.map(a => a.tipo)).toEqual(['incapacidad', 'falta_injustificada'])
   })
 
-  it('vela el tipo de las ajenas, cualquiera de los seis que sea', () => {
+  it('vela SÓLO los dos tipos sensibles de las ajenas', () => {
     const r = velarAjenas(TIPOS_AUSENCIA.map(t => fila('otro', t)), 'yo')
-    expect(new Set(r.map(a => a.tipo))).toEqual(new Set([TIPO_AUSENCIA_VELADA]))
+    const velados = r.filter(a => a.tipo === TIPO_AUSENCIA_VELADA)
+    expect(velados).toHaveLength(TIPOS_AUSENCIA_VELADOS.length)
+  })
+
+  it('las cuatro ausencias de coordinación se muestran ajenas con su nombre real', () => {
+    // Vacaciones, los dos permisos y home office. Velarlas también —que fue el primer intento—
+    // dejaba un calendario donde todo dice "Ausente" y no se distingue la semana en que medio
+    // equipo se va de vacaciones, que es justo para lo que la pantalla existe.
+    const visibles = TIPOS_AUSENCIA.filter(t => !(TIPOS_AUSENCIA_VELADOS as readonly string[]).includes(t))
+    expect(visibles).toEqual(['vacaciones', 'permiso_con_sueldo', 'permiso_sin_sueldo', 'home_office'])
+    const r = velarAjenas(visibles.map(t => fila('otro', t)), 'yo')
+    expect(r.map(a => a.tipo)).toEqual(visibles)
+  })
+
+  it('los dos velados son exactamente incapacidad y falta injustificada', () => {
+    // La línea entre unos y otros: si el motivo es asunto del equipo o de la persona. Cambiarla
+    // es una decisión de negocio, no un refactor — por eso está fijada acá.
+    expect([...TIPOS_AUSENCIA_VELADOS]).toEqual(['incapacidad', 'falta_injustificada'])
+  })
+
+  it('todo tipo velado es un tipo real de la base', () => {
+    for (const t of TIPOS_AUSENCIA_VELADOS) expect(TIPOS_AUSENCIA).toContain(t)
   })
 
   it('los dos tipos sensibles no sobreviven en NINGÚN campo de la fila ajena', () => {
@@ -548,9 +571,18 @@ describe('velarAjenas', () => {
     expect(velarAjenas([], 'yo')).toEqual([])
   })
 
-  it('un id propio que no aparece en la lista vela TODO, no falla abierto', () => {
+  it('un id propio que no aparece en la lista trata TODO como ajeno, no falla abierto', () => {
+    // Nada queda exento por no reconocer al dueño: lo sensible se vela igual.
     const r = velarAjenas([fila('a', 'vacaciones'), fila('b', 'incapacidad')], 'nadie')
-    expect(r.every(a => a.tipo === TIPO_AUSENCIA_VELADA)).toBe(true)
+    expect(r.map(a => a.tipo)).toEqual(['vacaciones', TIPO_AUSENCIA_VELADA])
+  })
+
+  it('un tipo desconocido de la base NO se vela: se muestra tal cual', () => {
+    // El CHECK de la tabla puede crecer antes que este archivo. Velar por descarte convertiría
+    // cada tipo nuevo en "Ausente" sin que nadie lo decida; mostrarlo hace visible que falta
+    // clasificarlo. Es el mismo criterio que `metaTipoAusencia`.
+    const [a] = velarAjenas([fila('otro', 'licencia_sindical')], 'yo')
+    expect(a!.tipo).toBe('licencia_sindical')
   })
 })
 

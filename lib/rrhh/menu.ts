@@ -45,13 +45,18 @@ const RAIZ = '/portales/rrhh'
  * un rodeo para llegar a la propia ficha. Esa ruta resuelve el id y redirige, así que el href es
  * estable y no depende de saber el id acá.
  *
- * "Solicitudes" es /vacaciones, donde vive el formulario para pedir. Con alcance propio esa
- * pantalla trae exactamente una persona, así que es su bandeja: lo que pidió y en qué va.
+ * ── Por qué NO hay una entrada "Solicitudes" ──
+ * La había, y apuntaba a /vacaciones. Era una pantalla entera para responder una pregunta de una
+ * línea —"¿en qué va lo que pedí?"— y se leía como una sección aparte cuando en realidad decía lo
+ * mismo que "Mis vacaciones". Ahora lo pendiente sale en el tablero de Inicio, y pedir es un botón
+ * ahí y un enlace en "Mis vacaciones". La ruta /vacaciones sigue existiendo y sigue siendo la
+ * única que valida una solicitud: lo que desapareció es la entrada de menú, no el formulario.
  */
 const AUTOSERVICIO: SeccionMenuRrhh[] = [
   {
     title: 'Yo',
     items: [
+      { clave: 'inicio',        label: 'Inicio',        href: `${RAIZ}/inicio` },
       { clave: 'mi-expediente', label: 'Mi expediente', href: `${RAIZ}/mi-expediente` },
       { clave: 'organigrama',   label: 'Organigrama',   href: `${RAIZ}/organigrama` },
     ],
@@ -60,9 +65,8 @@ const AUTOSERVICIO: SeccionMenuRrhh[] = [
     title: 'Tiempo',
     items: [
       { clave: 'mis-vacaciones', label: 'Mis vacaciones',    href: `${RAIZ}/mis-vacaciones` },
-      { clave: 'vacaciones',     label: 'Solicitudes',       href: `${RAIZ}/vacaciones` },
-      { clave: 'calendario',     label: 'Calendario',        href: `${RAIZ}/vacaciones/calendario` },
       { clave: 'incapacidades',  label: 'Mis incapacidades', href: `${RAIZ}/incapacidades` },
+      { clave: 'calendario',     label: 'Calendario',        href: `${RAIZ}/vacaciones/calendario` },
     ],
   },
   {

@@ -7,6 +7,7 @@ import {
   TIPOS_INCAPACIDAD, diasDeIncapacidad, transicionIncapacidadValida, validarReporte,
   type TipoIncapacidad,
 } from './incapacidades'
+import { puedeEditarIncapacidad } from './edicion'
 import { getIncapacidad } from './incapacidades-server'
 import { getFeriados } from './solicitudes'
 
@@ -500,6 +501,141 @@ export async function confirmarIncapacidad(
       ok: false,
       error: `${dias.error}. La incapacidad quedó confirmada, pero sin sus días: abrila y usá ` +
         `"completar días".`,
+    }
+  }
+
+  revalidar()
+  return { ok: true, dias: dias.dias }
+}
+
+/**
+ * Modifica una incapacidad: sus fechas, su tipo o sus datos de boleta.
+ *
+ * Es la gemela de `editarSolicitud`, con el mismo corte: mientras está REPORTADA la corrige quien
+ * la reportó —todavía no materializó días—, y una vez REGISTRADA sólo RRHH y con motivo escrito,
+ * porque sus días ya están en `rrhh_ausencias` y la planilla los cuenta.
+ *
+ * ── Lo que cambia respecto de la solicitud ──
+ * Una incapacidad no consume saldo de vacaciones, así que no hay nada que revalidar ahí. Lo que sí
+ * hay que volver a comprobar es el TRASLAPE: mover las fechas puede meterla encima de otro caso, y
+ * como `asegurarDias` hace upsert, sin esta comprobación le robaría los días al otro en silencio.
+ * Se excluye el propio id — si no, el caso chocaría consigo mismo.
+ *
+ * ── El diagnóstico ──
+ * Se acepta sólo si viene, y sólo lo manda la pantalla de RRHH. Quien reporta la suya no tiene ese
+ * campo (ver `ReporteIncapacidad`): el dato de salud entra con la boleta, no por un formulario.
+ * `undefined` no pisa lo que hubiera — pasar `''` sí lo borra, que es como se corrige un error.
+ */
+export async function editarIncapacidad(
+  id: string,
+  datos: {
+    tipo: TipoIncapacidad
+    desde: string
+    hasta: string
+    diasBoleta: number | null
+    medico?: string
+    centroMedico?: string
+    notas?: string
+    diagnostico?: string
+    /** Obligatorio si la incapacidad ya está registrada. Queda en el registro. */
+    justificacion?: string
+  },
+): Promise<Resultado<{ dias: number }>> {
+  const { email, perms, alcance } = await requireRrhhPerms()
+
+  const caso = await getIncapacidad(id)
+  if (!caso) return { ok: false, error: 'Esa incapacidad no existe' }
+  if (!alcanzaA(alcance, caso.employee_id)) {
+    return { ok: false, error: 'Ese colaborador está fuera de tu alcance' }
+  }
+
+  // "Propia" es de quien la REPORTÓ. Con alcance 'todos' cualquier fila le alcanza a RRHH, y eso
+  // no la vuelve suya — la distinción es la misma que en editarSolicitud.
+  const permiso = puedeEditarIncapacidad(caso.estado, {
+    esPropia: caso.registrado_por_email === email,
+    canEdit: perms.canEdit,
+  })
+  if (!permiso.ok) return { ok: false, error: permiso.explicacion }
+
+  const justificacion = (datos.justificacion ?? '').trim()
+  if (permiso.requiereJustificacion && !justificacion) {
+    return {
+      ok: false,
+      error: 'Escribí por qué se modifica: esta incapacidad ya está registrada y sus días están en ' +
+        'la planilla, así que el cambio queda registrado con tu nombre.',
+    }
+  }
+
+  if (!TIPOS.includes(datos.tipo)) return { ok: false, error: 'Tipo de incapacidad no válido' }
+  if (!datos.desde || !datos.hasta) return { ok: false, error: 'Faltan las fechas de la incapacidad' }
+  if (datos.hasta < datos.desde) {
+    return { ok: false, error: 'La fecha de fin es anterior a la de inicio' }
+  }
+  if (datos.diasBoleta !== null && (!Number.isInteger(datos.diasBoleta) || datos.diasBoleta <= 0)) {
+    return { ok: false, error: 'Los días de la boleta tienen que ser un número entero mayor que cero' }
+  }
+
+  let choque
+  try {
+    choque = await choqueDeFechas(caso.employee_id, datos.desde, datos.hasta, id)
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : 'No se pudo comprobar el traslape' }
+  }
+  if (choque) {
+    return {
+      ok: false,
+      error: `Con esas fechas se traslaparía con otra incapacidad ${choque.estado} del ` +
+        `${choque.desde} al ${choque.hasta}. Ajustá el rango o resolvé la otra primero.`,
+    }
+  }
+
+  const sb = getSupabase()
+  const eraRegistrada = caso.estado === 'registrada'
+
+  const { error } = await sb
+    .from('rrhh_incapacidades')
+    .update({
+      tipo: datos.tipo,
+      desde: datos.desde,
+      hasta: datos.hasta,
+      dias_boleta: datos.diasBoleta,
+      medico: datos.medico?.trim() ?? caso.medico,
+      centro_medico: datos.centroMedico?.trim() ?? caso.centro_medico,
+      notas: datos.notas?.trim() ?? caso.notas,
+      ...(datos.diagnostico !== undefined ? { diagnostico: datos.diagnostico.trim() } : {}),
+      ...(justificacion
+        ? {
+            modificado_por_email: email,
+            modificado_en: new Date().toISOString(),
+            motivo_modificacion: justificacion,
+          }
+        : {}),
+    })
+    .eq('id', id)
+
+  if (error) return { ok: false, error: `No se pudo modificar la incapacidad: ${error.message}` }
+
+  // Una reportada no tiene días y no debe tenerlos: acá termina.
+  if (!eraRegistrada) {
+    revalidar()
+    return { ok: true, dias: 0 }
+  }
+
+  // Los días viejos ya no corresponden al rango nuevo. Se borran por `incapacidad_id`, que toca
+  // sólo los de este caso, y se vuelven a materializar. El estado ya está guardado, así que si se
+  // corta acá el caso queda marcado como incompleto y `repararDias` lo termina.
+  const { error: errorBorrado } = await sb
+    .from('rrhh_ausencias').delete().eq('incapacidad_id', id)
+  if (errorBorrado) {
+    return { ok: false, error: `No se pudieron revertir los días viejos: ${errorBorrado.message}` }
+  }
+
+  const dias = await asegurarDias(id, caso.employee_id, datos.desde, datos.hasta, email)
+  if (!dias.ok) {
+    return {
+      ok: false,
+      error: `${dias.error}. Las fechas quedaron guardadas pero sin sus días: abrí la incapacidad ` +
+        `y usá "completar días".`,
     }
   }
 

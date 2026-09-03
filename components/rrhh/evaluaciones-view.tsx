@@ -1,11 +1,13 @@
 'use client'
-import { useState, useTransition } from 'react'
+import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   ChevronDown, ChevronRight, CircleCheck, ClipboardList, PenLine, Plus, Send, Trash2,
   TriangleAlert, X,
 } from 'lucide-react'
-import { ESCALA_MAX, ESCALA_MIN, type EstadoEvaluacion } from '@/lib/rrhh/desempeno'
+import {
+  ESCALA_MAX, ESCALA_MIN, panoramaDesempeno, type EstadoEvaluacion,
+} from '@/lib/rrhh/desempeno'
 import type { EvaluacionResuelta } from '@/lib/rrhh/desempeno-server'
 import {
   crearEvaluacion, eliminarEvaluacion, enviarEvaluacion, firmarEvaluacion, guardarRespuesta,
@@ -27,11 +29,14 @@ import {
 
 const INP = 'px-2 py-1.5 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand transition-colors w-full'
 
-const ESTADO_META: Record<EstadoEvaluacion, { label: string; chip: string }> = {
-  borrador: { label: 'Borrador', chip: 'bg-ink-10 text-ink-40' },
-  enviada:  { label: 'Enviada — pendiente de firma', chip: 'bg-warning-10 text-warning-150' },
-  firmada:  { label: 'Firmada', chip: 'bg-success-10 text-success-150' },
+const ESTADO_META: Record<EstadoEvaluacion, { label: string; chip: string; barra: string }> = {
+  borrador: { label: 'Borrador', chip: 'bg-ink-10 text-ink-40', barra: 'bg-ink-40' },
+  enviada:  { label: 'Enviada — pendiente de firma', chip: 'bg-warning-10 text-warning-150', barra: 'bg-warning-100' },
+  firmada:  { label: 'Firmada', chip: 'bg-success-10 text-success-150', barra: 'bg-success-150' },
 }
+
+/** El orden del ciclo, no el alfabético: es como avanza una evaluación. */
+const ORDEN_ESTADOS: EstadoEvaluacion[] = ['borrador', 'enviada', 'firmada']
 
 /** La escala necesita significado para que el evaluador pueda usarla. No es una rúbrica global. */
 const LEYENDA = [
@@ -57,6 +62,9 @@ export function EvaluacionesView({
   evaluaciones, colaboradores, miEmail, puedeCrear, puedeBorrar,
 }: Props) {
   const router = useRouter()
+  // El panorama se calcula en el módulo puro, que tiene tests. Acá sólo se dibuja.
+  const panorama = useMemo(
+    () => panoramaDesempeno(evaluaciones, ORDEN_ESTADOS), [evaluaciones])
   const [isPending, startTransition] = useTransition()
   const [aviso, setAviso] = useState<{ msg: string; ok: boolean } | null>(null)
   const [abierto, setAbierto] = useState(false)
@@ -128,6 +136,8 @@ export function EvaluacionesView({
 
   return (
     <div className="space-y-4">
+      {evaluaciones.length > 0 && <Panorama panorama={panorama} />}
+
       {aviso && (
         <div className={`flex items-start gap-2 px-4 py-2.5 rounded-sm text-sm border ${
           aviso.ok ? 'bg-success-10 text-success-200 border-success-150/25'
@@ -357,5 +367,90 @@ export function EvaluacionesView({
         </ul>
       )}
     </div>
+  )
+}
+
+/**
+ * El panorama del conjunto: en qué estado están y cómo se reparten las notas.
+ *
+ * ── Por qué un histograma y no un promedio grande ──
+ * Un equipo con la mitad en 5 y la mitad en 1 promedia 3, que es exactamente el número que
+ * esconde el problema. El promedio está —es útil— pero abajo y en chico; lo que ocupa el espacio
+ * es la distribución, que es lo que se mira para decidir algo.
+ *
+ * ── Y por qué las barras no llevan colores de "bueno" y "malo" ──
+ * Porque MPL no definió esa escala. Pintar el 5 de verde y el 1 de rojo sería el sistema
+ * inventando una rúbrica, que es lo mismo que no hacer con los parámetros de incapacidad. Las
+ * barras son de un solo color y la leyenda de la escala, que sí está escrita, vive en el
+ * formulario donde se califica.
+ */
+function Panorama({ panorama }: { panorama: ReturnType<typeof panoramaDesempeno> }) {
+  const pico = Math.max(1, ...panorama.histograma)
+  const total = panorama.porEstado.reduce((n, e) => n + e.cuantas, 0)
+
+  return (
+    <section className="bg-ink-0 border border-brand-10 rounded-md p-4 grid gap-5 sm:grid-cols-[1fr_auto]">
+      <div>
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-brand-60 mb-2">
+          Distribución de calificaciones
+        </h2>
+        <div className="flex items-end gap-1.5 h-24">
+          {panorama.histograma.map((cuantas, i) => {
+            const nota = ESCALA_MIN + i
+            return (
+              <div key={nota} className="flex-1 flex flex-col items-center justify-end gap-1">
+                <span className="text-[11px] text-ink-60 tabular-nums">{cuantas || ''}</span>
+                <div
+                  className="w-full bg-brand-60 rounded-t-sm min-h-[2px] transition-[height]"
+                  style={{ height: `${(cuantas / pico) * 100}%` }}
+                  role="img"
+                  aria-label={`${cuantas} ${cuantas === 1 ? 'evaluación' : 'evaluaciones'} en ${nota}`}
+                />
+                <span className="text-[11px] text-ink-40 tabular-nums">{nota}</span>
+              </div>
+            )
+          })}
+        </div>
+        <p className="text-xs text-ink-40 mt-2">
+          {panorama.promedio === null ? (
+            'Todavía no hay ninguna evaluación con calificación.'
+          ) : (
+            <>
+              Promedio <strong className="text-ink-100 tabular-nums">
+                {panorama.promedio.toFixed(1)}
+              </strong> de {ESCALA_MAX}
+              {panorama.sinCalificar.cuantas > 0 && (
+                <span className="text-warning-150">
+                  {' · '}{panorama.sinCalificar.cuantas} sin calificar
+                </span>
+              )}
+            </>
+          )}
+        </p>
+      </div>
+
+      <div className="sm:w-52">
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-brand-60 mb-2">
+          En qué van
+        </h2>
+        <ul className="space-y-1.5">
+          {panorama.porEstado.map(e => {
+            const meta = ESTADO_META[e.estado as EstadoEvaluacion]
+            return (
+              <li key={e.estado} className="text-xs">
+                <div className="flex items-center justify-between gap-2 text-ink-60">
+                  <span className="truncate">{meta?.label ?? e.estado}</span>
+                  <span className="tabular-nums text-ink-100 font-medium">{e.cuantas}</span>
+                </div>
+                <div className="h-1.5 bg-brand-10 rounded-full mt-0.5 overflow-hidden">
+                  <div className={`h-full rounded-full ${meta?.barra ?? 'bg-ink-40'}`}
+                       style={{ width: `${total === 0 ? 0 : (e.cuantas / total) * 100}%` }} />
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      </div>
+    </section>
   )
 }

@@ -21,7 +21,7 @@
  */
 
 import { esHabil } from './habiles'
-import { TIPO_AUSENCIA_VELADA } from './estados-solicitud'
+import { TIPO_AUSENCIA_VELADA, seVela } from './estados-solicitud'
 
 const MS_DIA = 86_400_000
 
@@ -373,7 +373,11 @@ function continua(ultima: string, siguiente: string, feriados: ReadonlySet<strin
 // ── Velar el motivo de la ausencia ajena ────────────────────────────────────────
 
 /**
- * Reemplaza el TIPO de toda ausencia que no sea de `miEmployeeId` por `TIPO_AUSENCIA_VELADA`.
+ * Reemplaza el TIPO de las ausencias ajenas SENSIBLES por `TIPO_AUSENCIA_VELADA`.
+ *
+ * Sensibles son dos de los seis: 'incapacidad' y 'falta_injustificada' (ver TIPOS_AUSENCIA_VELADOS).
+ * Las otras cuatro —vacaciones, los dos permisos y home office— se muestran con su nombre real,
+ * porque son coordinación del equipo y no un dato de nadie.
  *
  * ── Por qué existe ──
  * Un colaborador entraba al calendario y veía un mes vacío salvo sus propios días: el alcance
@@ -382,12 +386,13 @@ function continua(ultima: string, siguiente: string, feriados: ReadonlySet<strin
  *
  * Pero de los seis tipos de ausencia, dos NO son coordinación: 'incapacidad' dice que alguien está
  * enfermo y 'falta_injustificada' dice que faltó sin avisar. Abrirle el calendario del
- * departamento a todo el mundo con el motivo a la vista publicaría eso entre compañeros, que es
- * un precio que nadie pidió pagar por poder elegir fechas.
+ * departamento a todo el mundo con esos dos a la vista publicaría entre compañeros algo que nadie
+ * pidió publicar por querer elegir fechas.
  *
- * Velar resuelve las dos cosas a la vez: el DÍA se ve —que es lo único que hace falta para no
- * pedir la misma semana que otros tres— y el MOTIVO no. Las propias no se velan: cada quien ya
- * sabe por qué faltó.
+ * Así que se velan ESOS DOS y no los seis. La primera versión velaba todo, y protegía igual pero
+ * costaba demasiado: un calendario donde cada ausencia ajena dice "Ausente" no deja ver la semana
+ * en que medio equipo se va de vacaciones, que es justo para lo que sirve. Las propias no se velan
+ * nunca: cada quien ya sabe por qué faltó.
  *
  * Es una función pura y se aplica en el SERVIDOR (ver getAusenciasDelDepartamento en
  * lib/rrhh/solicitudes.ts). Velar en el componente dejaría el tipo real viajando en el HTML, donde
@@ -398,6 +403,8 @@ export function velarAjenas<T extends { employee_id: string; tipo: string }>(
   miEmployeeId: string,
 ): T[] {
   return ausencias.map(a =>
-    a.employee_id === miEmployeeId ? a : { ...a, tipo: TIPO_AUSENCIA_VELADA },
+    a.employee_id === miEmployeeId || !seVela(a.tipo)
+      ? a
+      : { ...a, tipo: TIPO_AUSENCIA_VELADA },
   )
 }
