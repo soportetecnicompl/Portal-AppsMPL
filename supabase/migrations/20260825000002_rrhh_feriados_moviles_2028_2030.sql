@@ -3,9 +3,10 @@
 -- ──────────────────────────────────────────────────────────────
 -- Cierra el hueco que dejó `20260825000001_rrhh_feriados_moviles.sql`: esos tres años tenían los 5
 -- fijos y cero móviles. No bloqueaba nada —una solicitud de vacaciones de 2028 es improbable hoy—
--- pero era un año A MEDIAS, y ése es justo el caso que `aniosSinFeriados` NO detecta: avisa cuando
--- un año no tiene NINGÚN feriado, no cuando le faltan algunos. O sea que esos tres años contaban
--- días hábiles de más, en silencio.
+-- pero era un año A MEDIAS, y ése era justo el caso que el aviso NO detectaba: avisaba cuando un
+-- año no tenía NINGÚN feriado, no cuando le faltaban algunos. O sea que esos tres años contaban
+-- días hábiles de más, en silencio. (Ese hueco ya se cerró aparte: `aniosIncompletos` se mide ahora
+-- por los feriados móviles del año. Ver lib/rrhh/habiles.ts.)
 --
 -- Misma regla y mismas fuentes que la migración anterior:
 --   SEMANA SANTA: jueves y viernes previos al domingo de Pascua (algoritmo de Meeus/Jones/Butcher).
