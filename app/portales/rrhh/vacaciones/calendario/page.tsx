@@ -1,5 +1,7 @@
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
-import { getAusenciasDelRango, getFeriados } from '@/lib/rrhh/solicitudes'
+import {
+  getAusenciasDelDepartamento, getAusenciasDelRango, getFeriados,
+} from '@/lib/rrhh/solicitudes'
 import { describirAlcance } from '@/lib/rrhh/alcance'
 import {
   construirMes, desplazarMes, mesDe, mesValido, nombreMes, rangoDelMes, rangoVisible,
@@ -33,8 +35,25 @@ export default async function CalendarioPage({
   const mes = mesPedido !== undefined && mesValido(mesPedido) ? mesPedido : mesDe(hoy)
 
   const visible = rangoVisible(mes)
+
+  // ── Qué ausencias trae, según quién mira ──
+  //
+  // Con alcance 'propio' este calendario mostraba UNA persona: quien lo abre. Una rejilla con sus
+  // propios días y el resto en blanco, que se lee como "no falta nadie" — justo el error que la
+  // pantalla existe para evitar. Para poder elegir fechas hay que ver con quién se coincide.
+  //
+  // Así que el colaborador ve su DEPARTAMENTO, con el motivo VELADO en las ausencias ajenas: el
+  // día se ve, el motivo no. Ver quién está fuera es coordinación; ver quién está incapacitado o
+  // quién faltó sin justificar no lo es, y dos de los seis tipos dicen exactamente eso.
+  //
+  // Es la ÚNICA lectura del módulo que sale del alcance, y por eso es una función aparte con su
+  // propio conjunto explícito de personas (ver getAusenciasDelDepartamento). Todo lo demás —el
+  // padrón, las solicitudes, el expediente— sigue pasando por `aplicarAlcance`.
+  const velado = alcance.tipo === 'propio'
   const [ausencias, feriados] = await Promise.all([
-    getAusenciasDelRango(alcance, visible.desde, visible.hasta),
+    velado
+      ? getAusenciasDelDepartamento(alcance.employeeId, visible.desde, visible.hasta)
+      : getAusenciasDelRango(alcance, visible.desde, visible.hasta),
     getFeriados(),
   ])
 
@@ -57,7 +76,7 @@ export default async function CalendarioPage({
           <h1 className="text-title text-brand-100">Calendario de ausencias</h1>
           <p className="text-sm text-ink-60 mt-1">
             {nombreMes(mes)} · {soloDelMes.length} días de ausencia ·{' '}
-            {describirAlcance(alcance).toLowerCase()}
+            {velado ? 'tu departamento' : describirAlcance(alcance).toLowerCase()}
           </p>
         </div>
         <a href="/portales/rrhh/vacaciones"
@@ -75,6 +94,7 @@ export default async function CalendarioPage({
         mesAnterior={desplazarMes(mes, -1)}
         mesSiguiente={desplazarMes(mes, 1)}
         mesDeHoy={mesDe(hoy)}
+        velado={velado}
       />
     </div>
   )

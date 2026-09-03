@@ -83,7 +83,15 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
               onChange={e => setEmail(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && handleSubmit()}
             />
-            <p className="text-[10px] text-ink-40 mt-1">Solo cuentas @mpl.hn</p>
+            {/*
+              Decía "Solo cuentas @mpl.hn", y dejó de ser cierto: el alta acepta cualquier dominio
+              desde que el portal permite invitar gente de las otras empresas del grupo. Lo que
+              importa que se entienda acá es la consecuencia — para alguien de fuera del dominio,
+              ESTA fila es lo único que lo deja iniciar sesión, y desactivarla se lo quita.
+            */}
+            <p className="text-[10px] text-ink-40 mt-1">
+              Cualquier dominio. Fuera de @mpl.hn, esta invitación es lo único que le permite entrar.
+            </p>
           </div>
         </div>
         <div className="px-6 py-4 border-t border-brand-10 bg-page rounded-b-md flex justify-end gap-2">

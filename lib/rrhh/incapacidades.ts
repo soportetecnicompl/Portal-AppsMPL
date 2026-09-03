@@ -38,6 +38,15 @@ const MS_DIA = 86_400_000
 export type TipoIncapacidad = 'enfermedad' | 'maternidad' | 'riesgo_profesional'
 
 /**
+ * Los tres tipos, como lista. Espejo del CHECK de `rrhh_incapacidades.tipo`.
+ * Existe para que las validaciones no tengan que repetir el arreglo: había una copia en
+ * lib/rrhh/incapacidades-actions.ts y ahora las dos leen de acá.
+ */
+export const TIPOS_INCAPACIDAD: readonly TipoIncapacidad[] = [
+  'enfermedad', 'maternidad', 'riesgo_profesional',
+]
+
+/**
  * Una fila de `rrhh_parametros_legales`.
  *
  * `unidad` es `string` y NO la unión de las cuatro que admite el CHECK, a propósito: es un dato que
@@ -267,4 +276,122 @@ export function contrasteBoleta(
     habiles: conteo.habiles,
     diferencia: diasBoleta - conteo.calendario,
   }
+}
+
+// ── La máquina de estados: de lo que alguien reporta a lo que la planilla paga ──
+
+/**
+ * Los tres estados de una incapacidad. Espejo del CHECK de `rrhh_incapacidades.estado`.
+ *
+ *   reportada  → la creó el propio colaborador. NO tiene días en `rrhh_ausencias`.
+ *   registrada → alguien de RRHH ya vio la boleta. Sus días existen y la planilla los va a usar.
+ *   anulada    → dejó de valer, con motivo escrito. Sus días fueron revertidos.
+ *
+ * La diferencia que importa está entre las dos primeras: los días de `rrhh_ausencias` son el
+ * contrato con la planilla, y materializarlos con lo que alguien escribió en un formulario —antes
+ * de que nadie viera el papel— dejaría que la planilla se mueva sin respaldo. Por eso una
+ * incapacidad reportada se VE en la lista pero no cuenta todavía.
+ */
+export const ESTADOS_INCAPACIDAD = ['reportada', 'registrada', 'anulada'] as const
+
+export type EstadoIncapacidad = (typeof ESTADOS_INCAPACIDAD)[number]
+
+/**
+ * Las transiciones permitidas. Tabla explícita, como `buildPerms`: agregar un estado obliga a
+ * decir a dónde va, en vez de heredar permisos por descarte.
+ *
+ * 'registrada' NO vuelve a 'reportada': sus días ya existen, y desandarlos es exactamente lo que
+ * hace `anular`, que además exige un motivo. Una vuelta atrás silenciosa dejaría días huérfanos.
+ */
+const TRANSICIONES_INCAPACIDAD: Record<EstadoIncapacidad, readonly EstadoIncapacidad[]> = {
+  reportada: ['registrada', 'anulada'],
+  registrada: ['anulada'],
+  anulada: [],
+}
+
+export function transicionIncapacidadValida(
+  desde: EstadoIncapacidad,
+  hacia: EstadoIncapacidad,
+): boolean {
+  return TRANSICIONES_INCAPACIDAD[desde].includes(hacia)
+}
+
+/** `true` si el caso todavía cuenta: no está anulado. Reportada y registrada son las dos vigentes. */
+export function esVigente(estado: EstadoIncapacidad): boolean {
+  return estado !== 'anulada'
+}
+
+/**
+ * `true` si este caso ya materializó sus días en `rrhh_ausencias`.
+ *
+ * Es la pregunta que decide si `diasIncompletos` tiene sentido: una reportada sin días no está
+ * incompleta, está esperando. Marcarla en rojo diría que algo falló cuando el sistema hizo
+ * exactamente lo que tenía que hacer.
+ */
+export function tieneDiasMaterializados(estado: EstadoIncapacidad): boolean {
+  return estado === 'registrada'
+}
+
+/**
+ * Lo que un colaborador puede escribir al reportar su propia incapacidad, y lo que NO.
+ *
+ * El diagnóstico no está en la lista. No es que no lo sepa —es suyo— sino que este formulario
+ * existe para AVISAR, y el avisado es RRHH: escribirlo acá lo metería en una fila que después ve
+ * quien administra el módulo, sin que nadie se lo haya pedido. El dato de salud entra al
+ * expediente cuando entra la boleta, que es un documento con su propio control de acceso.
+ *
+ * `medico` y `centro_medico` sí, porque son lo que hace verificable la boleta.
+ */
+export interface ReporteIncapacidad {
+  tipo: TipoIncapacidad
+  desde: string
+  hasta: string
+  diasBoleta: number | null
+  medico: string
+  centroMedico: string
+  notas: string
+}
+
+export type ValidacionReporte =
+  | { ok: true }
+  | { ok: false; campo: 'tipo' | 'fechas' | 'dias_boleta' | 'futuro'; error: string }
+
+/**
+ * Valida un reporte antes de que toque la base.
+ *
+ * `hoy` entra como parámetro y no se lee de `new Date()`: es la misma regla del resto del módulo,
+ * y acá además importa porque la única validación temporal —no reportar una incapacidad que
+ * todavía no empezó— tiene que poder probarse sin depender del reloj del runner.
+ *
+ * ── Por qué se rechaza el futuro y no el pasado ──
+ * Una incapacidad es un hecho médico que YA ocurrió: la boleta la extiende un médico después de
+ * ver a la persona. Una que empieza el mes que viene no es una incapacidad, es un plan, y
+ * aceptarla dejaría días de ausencia futuros que nadie va a poder contrastar contra un papel.
+ * El pasado, en cambio, es lo normal: la gente avisa cuando vuelve.
+ */
+export function validarReporte(r: ReporteIncapacidad, hoy: string): ValidacionReporte {
+  if (!TIPOS_INCAPACIDAD.includes(r.tipo)) {
+    return { ok: false, campo: 'tipo', error: 'Elegí el tipo de incapacidad' }
+  }
+  if (!r.desde || !r.hasta) {
+    return { ok: false, campo: 'fechas', error: 'Faltan las fechas de la incapacidad' }
+  }
+  if (r.hasta < r.desde) {
+    return { ok: false, campo: 'fechas', error: 'La fecha de fin es anterior a la de inicio' }
+  }
+  if (r.desde > hoy) {
+    return {
+      ok: false,
+      campo: 'futuro',
+      error: 'Una incapacidad se reporta cuando ya empezó: la fecha de inicio no puede ser futura',
+    }
+  }
+  if (r.diasBoleta !== null && (!Number.isInteger(r.diasBoleta) || r.diasBoleta <= 0)) {
+    return {
+      ok: false,
+      campo: 'dias_boleta',
+      error: 'Los días de la boleta tienen que ser un número entero mayor que cero',
+    }
+  }
+  return { ok: true }
 }

@@ -1,0 +1,137 @@
+// El menú de Recursos Humanos, decidido por el ALCANCE de quien mira.
+//
+// Módulo PURO: sin iconos, sin React, sin 'server-only'. Los iconos viven en
+// components/rrhh/sidebar.tsx porque son componentes de cliente; acá está la única decisión que
+// importa —qué entradas existen para esta persona— y por eso es lo único que tiene tests.
+//
+// ── Por qué el criterio es el alcance y no el permiso ──
+// El menú estaba escrito como una constante: las nueve entradas, iguales para todos. Un
+// colaborador entraba y veía "Altas y bajas" (procesos de gente que no es él), "Catálogos" (la
+// administración de departamentos, puestos y centros de costo) y una lista de "Colaboradores" con
+// una sola fila: él. Ninguna de las tres le servía, y dos le decían que el portal tiene una parte
+// administrativa a la que no llega.
+//
+// El criterio NO es un permiso de escritura. `colaborador` tiene canCreate en true desde el
+// Incremento 2 —pide sus propias vacaciones— así que filtrar por canCreate dejaría el menú igual.
+// Lo que distingue a esa persona no es qué puede escribir sino DE CUÁNTA GENTE habla: su alcance
+// es 'propio'. Una pantalla que trata de un conjunto de personas (el padrón, los procesos, los
+// catálogos) no tiene nada que decirle a quien sólo se alcanza a sí mismo.
+//
+// Esto NO reemplaza a ningún guard. Esconder un enlace no protege una ruta: las páginas siguen
+// llamando a `requireRrhhPerms` y filtrando por alcance, y las que son puramente administrativas
+// además redirigen. El menú es lo que la persona ve; el guard es lo que puede leer.
+
+import type { TipoAlcance } from './alcance'
+
+/** Una entrada del menú, ya resuelta para quien mira. */
+export interface ItemMenuRrhh {
+  /** Identidad estable de la entrada. El componente la usa para elegir el icono. */
+  clave: string
+  label: string
+  href: string
+}
+
+export interface SeccionMenuRrhh {
+  title: string
+  items: ItemMenuRrhh[]
+}
+
+const RAIZ = '/portales/rrhh'
+
+/**
+ * El menú de quien se alcanza sólo a sí mismo.
+ *
+ * "Mi expediente" apunta a /mi-expediente y no a /colaboradores: la lista con una sola fila era
+ * un rodeo para llegar a la propia ficha. Esa ruta resuelve el id y redirige, así que el href es
+ * estable y no depende de saber el id acá.
+ *
+ * "Solicitudes" es /vacaciones, donde vive el formulario para pedir. Con alcance propio esa
+ * pantalla trae exactamente una persona, así que es su bandeja: lo que pidió y en qué va.
+ */
+const AUTOSERVICIO: SeccionMenuRrhh[] = [
+  {
+    title: 'Yo',
+    items: [
+      { clave: 'mi-expediente', label: 'Mi expediente', href: `${RAIZ}/mi-expediente` },
+      { clave: 'organigrama',   label: 'Organigrama',   href: `${RAIZ}/organigrama` },
+    ],
+  },
+  {
+    title: 'Tiempo',
+    items: [
+      { clave: 'mis-vacaciones', label: 'Mis vacaciones',    href: `${RAIZ}/mis-vacaciones` },
+      { clave: 'vacaciones',     label: 'Solicitudes',       href: `${RAIZ}/vacaciones` },
+      { clave: 'calendario',     label: 'Calendario',        href: `${RAIZ}/vacaciones/calendario` },
+      { clave: 'incapacidades',  label: 'Mis incapacidades', href: `${RAIZ}/incapacidades` },
+    ],
+  },
+  {
+    title: 'Expediente',
+    items: [
+      { clave: 'desempeno', label: 'Mi desempeño', href: `${RAIZ}/desempeno` },
+    ],
+  },
+]
+
+/**
+ * El menú de quien habla de un conjunto de personas: jefatura (su equipo) y los roles de alcance
+ * 'todos' (admin_rrhh, analista_rrhh, auditor).
+ *
+ * 'Catálogos' apunta a la RAÍZ del portal y sólo aparece con alcance 'todos': administra
+ * departamentos, puestos, empresas y centros de costo, que no son de nadie en particular. Una
+ * jefatura no tiene nada que hacer ahí, y la propia página la redirige.
+ */
+function gestion(tipo: Exclude<TipoAlcance, 'propio'>): SeccionMenuRrhh[] {
+  const secciones: SeccionMenuRrhh[] = [
+    {
+      title: 'Personas',
+      items: [
+        { clave: 'colaboradores', label: 'Colaboradores', href: `${RAIZ}/colaboradores` },
+        { clave: 'organigrama',   label: 'Organigrama',   href: `${RAIZ}/organigrama` },
+      ],
+    },
+    {
+      title: 'Tiempo',
+      items: [
+        { clave: 'vacaciones',     label: 'Vacaciones',     href: `${RAIZ}/vacaciones` },
+        { clave: 'calendario',     label: 'Calendario',     href: `${RAIZ}/vacaciones/calendario` },
+        { clave: 'mis-vacaciones', label: 'Mis vacaciones', href: `${RAIZ}/mis-vacaciones` },
+        { clave: 'incapacidades',  label: 'Incapacidades',  href: `${RAIZ}/incapacidades` },
+      ],
+    },
+    {
+      title: 'Procesos',
+      items: [
+        { clave: 'procesos', label: 'Altas y bajas', href: `${RAIZ}/procesos` },
+      ],
+    },
+    {
+      title: 'Expediente',
+      items: [
+        { clave: 'desempeno', label: 'Desempeño', href: `${RAIZ}/desempeno` },
+      ],
+    },
+  ]
+
+  if (tipo === 'todos') {
+    secciones[secciones.length - 1]!.items.push(
+      { clave: 'catalogos', label: 'Catálogos', href: RAIZ },
+    )
+  }
+
+  return secciones
+}
+
+/** El menú que le corresponde a este alcance. */
+export function menuDeAlcance(tipo: TipoAlcance): SeccionMenuRrhh[] {
+  return tipo === 'propio' ? AUTOSERVICIO : gestion(tipo)
+}
+
+/**
+ * ¿Esta ruta es puramente administrativa? Es el criterio que usan las páginas para redirigir, y
+ * está acá —y no en cada página— para que no puedan discrepar del menú: si una ruta no aparece en
+ * el menú de alguien, tampoco tiene que poder abrirse escribiéndola a mano.
+ */
+export function alcanceVe(tipo: TipoAlcance, clave: string): boolean {
+  return menuDeAlcance(tipo).some(s => s.items.some(i => i.clave === clave))
+}

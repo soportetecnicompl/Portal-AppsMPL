@@ -2,8 +2,11 @@
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA } from './alcance'
-import { requireRrhhPerms } from './guard'
-import { diasDeIncapacidad, type TipoIncapacidad } from './incapacidades'
+import { miColaboradorId, requireRrhhPerms } from './guard'
+import {
+  TIPOS_INCAPACIDAD, diasDeIncapacidad, transicionIncapacidadValida, validarReporte,
+  type TipoIncapacidad,
+} from './incapacidades'
 import { getIncapacidad } from './incapacidades-server'
 import { getFeriados } from './solicitudes'
 
@@ -50,7 +53,39 @@ type Resultado<T = unknown> = ({ ok: true } & T) | { ok: false; error: string }
  * RRHH protege.
  */
 
-const TIPOS: readonly TipoIncapacidad[] = ['enfermedad', 'maternidad', 'riesgo_profesional']
+const TIPOS = TIPOS_INCAPACIDAD
+
+/** Los estados que ocupan días de una persona. Una anulada ya los devolvió. */
+const OCUPAN_DIAS = ['reportada', 'registrada']
+
+/**
+ * ¿Esta persona ya tiene otro caso vigente que comparta días con este rango?
+ *
+ * Se comprueba contra 'reportada' Y 'registrada', no sólo contra la segunda: dos reportes del
+ * mismo período se convertirían, al confirmarse, en dos casos peleándose las mismas filas de
+ * `rrhh_ausencias` (que tiene `unique (employee_id, fecha, tipo)`). El segundo quedaría incompleto
+ * para siempre. Vale más rechazarlo temprano, con el caso que estorba a la vista.
+ */
+async function choqueDeFechas(
+  employeeId: string,
+  desde: string,
+  hasta: string,
+  excluirId?: string,
+): Promise<{ desde: string; hasta: string; estado: string } | null> {
+  // Dos rangos se solapan si cada uno empieza antes de que el otro termine.
+  let q = getSupabase()
+    .from('rrhh_incapacidades')
+    .select('id,desde,hasta,estado')
+    .eq('employee_id', employeeId)
+    .in('estado', OCUPAN_DIAS)
+    .lte('desde', hasta)
+    .gte('hasta', desde)
+  if (excluirId) q = q.neq('id', excluirId)
+
+  const { data, error } = await q.limit(1)
+  if (error) throw new Error(`No se pudo comprobar si hay otra incapacidad: ${error.message}`)
+  return ((data ?? []) as unknown as { desde: string; hasta: string; estado: string }[])[0] ?? null
+}
 
 /**
  * Materializa los días hábiles del caso en `rrhh_ausencias`. Idempotente.
@@ -137,24 +172,11 @@ export async function registrarIncapacidad(datos: {
 
   const sb = getSupabase()
 
-  // Dos rangos se solapan si cada uno empieza antes de que el otro termine.
-  const { data: choques, error: errorChoques } = await sb
-    .from('rrhh_incapacidades')
-    .select('id,desde,hasta')
-    .eq('employee_id', datos.employeeId)
-    .eq('estado', 'registrada')
-    .lte('desde', datos.hasta)
-    .gte('hasta', datos.desde)
-    .limit(1)
-
-  if (errorChoques) {
-    return { ok: false, error: `No se pudo comprobar si hay otra incapacidad: ${errorChoques.message}` }
-  }
-  const choque = ((choques ?? []) as unknown as { desde: string; hasta: string }[])[0]
+  const choque = await choqueDeFechas(datos.employeeId, datos.desde, datos.hasta)
   if (choque) {
     return {
       ok: false,
-      error: `Esta persona ya tiene una incapacidad registrada del ${choque.desde} al ` +
+      error: `Esta persona ya tiene una incapacidad ${choque.estado} del ${choque.desde} al ` +
         `${choque.hasta}, y las dos comparten días. Anulá esa o ajustá las fechas.`,
     }
   }
@@ -216,6 +238,15 @@ export async function repararDias(id: string): Promise<Resultado<{ dias: number 
   }
   if (caso.estado === 'anulada') {
     return { ok: false, error: 'Esa incapacidad está anulada: sus días se revirtieron a propósito' }
+  }
+  // Una reportada no tiene días porque todavía no la confirmó nadie. "Completarlos" acá las
+  // materializaría saltándose la confirmación, que es justo lo que separa un aviso de un hecho.
+  if (caso.estado === 'reportada') {
+    return {
+      ok: false,
+      error: 'Esa incapacidad está reportada y todavía no se confirmó: sus días aparecen al ' +
+        'confirmarla, no antes',
+    }
   }
 
   const r = await asegurarDias(id, caso.employee_id, caso.desde, caso.hasta, email)
@@ -288,4 +319,190 @@ export async function anularIncapacidad(
 
   revalidar()
   return { ok: true, diasRevertidos: caso.diasRegistrados }
+}
+
+/**
+ * El colaborador reporta SU PROPIA incapacidad.
+ *
+ * ── Por qué es una acción aparte y no `registrarIncapacidad` con otro permiso ──
+ * Porque no hace lo mismo. `registrarIncapacidad` materializa los días en `rrhh_ausencias`, que es
+ * el contrato con la planilla: cada fila es un día que se va a pagar o descontar de una manera
+ * concreta. Esta acción NO los materializa. Deja el caso en 'reportada' —visible para RRHH, con
+ * su índice parcial— y los días aparecen al confirmar, cuando alguien ya vio la boleta.
+ *
+ * Dejar que un formulario mueva la planilla sin que nadie mire el papel sería el error caro de
+ * este módulo, y la única forma de no cometerlo es que el camino del colaborador no pase por ahí.
+ *
+ * ── El employee_id no se recibe: se resuelve del correo de la sesión ──
+ * Un parámetro `employeeId` acá sería un endpoint HTTP público donde reportar la incapacidad de
+ * otra persona: no basta con que la interfaz mande el propio. Se resuelve con `miColaboradorId`,
+ * así que el único caso que se puede crear por esta vía es el de quien está autenticado.
+ *
+ * ── Y el diagnóstico no se recibe ──
+ * Ver `ReporteIncapacidad` en lib/rrhh/incapacidades.ts. Este formulario existe para avisar, no
+ * para escribir un dato de salud en una fila que después lee quien administra el módulo.
+ */
+export async function reportarIncapacidad(datos: {
+  tipo: TipoIncapacidad
+  desde: string
+  hasta: string
+  diasBoleta: number | null
+  medico?: string
+  centroMedico?: string
+  notas?: string
+}): Promise<Resultado<{ id: string }>> {
+  const { email } = await requireRrhhPerms()
+
+  const employeeId = await miColaboradorId(email)
+  if (!employeeId) {
+    return {
+      ok: false,
+      error: `Tu usuario (${email}) no está vinculado a un colaborador del padrón, así que no hay ` +
+        `a quién asociarle la incapacidad. Pedile a RRHH que lo vincule.`,
+    }
+  }
+
+  const reporte = {
+    tipo: datos.tipo,
+    desde: datos.desde,
+    hasta: datos.hasta,
+    diasBoleta: datos.diasBoleta,
+    medico: datos.medico?.trim() ?? '',
+    centroMedico: datos.centroMedico?.trim() ?? '',
+    notas: datos.notas?.trim() ?? '',
+  }
+
+  // El "hoy" lo pone el SERVIDOR. Con la fecha del navegador, adelantar el reloj de la máquina
+  // dejaría reportar una incapacidad que todavía no empezó.
+  const v = validarReporte(reporte, new Date().toISOString().slice(0, 10))
+  if (!v.ok) return { ok: false, error: v.error }
+
+  let choque
+  try {
+    choque = await choqueDeFechas(employeeId, reporte.desde, reporte.hasta)
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : 'No se pudo comprobar el traslape' }
+  }
+  if (choque) {
+    return {
+      ok: false,
+      error: `Ya tenés una incapacidad ${choque.estado} del ${choque.desde} al ${choque.hasta}, y ` +
+        `las dos comparten días. Si son la misma, no hace falta reportarla otra vez.`,
+    }
+  }
+
+  const { data, error } = await getSupabase()
+    .from('rrhh_incapacidades')
+    .insert({
+      employee_id: employeeId,
+      tipo: reporte.tipo,
+      desde: reporte.desde,
+      hasta: reporte.hasta,
+      dias_boleta: reporte.diasBoleta,
+      // El diagnóstico queda vacío a propósito: esta vía no lo pide.
+      diagnostico: '',
+      medico: reporte.medico,
+      centro_medico: reporte.centroMedico,
+      estado: 'reportada',
+      registrado_por_email: email,
+      notas: reporte.notas,
+    })
+    .select('id')
+    .maybeSingle()
+
+  if (error || !data) {
+    return { ok: false, error: `No se pudo reportar la incapacidad: ${error?.message ?? 'sin datos'}` }
+  }
+
+  revalidar()
+  return { ok: true, id: (data as { id: string }).id }
+}
+
+/**
+ * RRHH confirma una incapacidad reportada: recién acá aparecen sus días.
+ *
+ * ── El orden lo elige cómo falla ──
+ * Primero el ESTADO, después los días. Al revés quedarían días materializados colgando de un caso
+ * todavía 'reportada': la planilla los contaría como ausencia de algo que nadie confirmó, y nada
+ * en la pantalla lo diría. En este orden, si se corta en medio queda una 'registrada' sin días —
+ * que la lista marca como incompleta y `repararDias` termina. Entre dos formas de fallar, se elige
+ * la que se ve.
+ *
+ * ── Se vuelve a comprobar el traslape ──
+ * Entre el reporte y la confirmación pueden pasar días, y en el medio alguien pudo registrarle
+ * otra incapacidad que pise las mismas fechas. `asegurarDias` hace `upsert`, así que sin esta
+ * comprobación le robaría los días al otro caso en silencio y lo dejaría incompleto para siempre.
+ */
+export async function confirmarIncapacidad(
+  id: string,
+  ajustes?: { diagnostico?: string; boletaDocumentoId?: string | null },
+): Promise<Resultado<{ dias: number }>> {
+  const { email, perms, alcance } = await requireRrhhPerms()
+  if (!perms.canEdit) return { ok: false, error: 'No tenés permiso para confirmar incapacidades' }
+
+  const caso = await getIncapacidad(id)
+  if (!caso) return { ok: false, error: 'Esa incapacidad no existe' }
+  if (!alcanzaA(alcance, caso.employee_id)) {
+    return { ok: false, error: 'Ese colaborador está fuera de tu alcance' }
+  }
+
+  // La máquina de estados, no un `if` suelto: 'registrada' → 'registrada' se responde "ya estaba"
+  // y 'anulada' → 'registrada' se rechaza, sin que esta función tenga que enumerar los casos.
+  if (caso.estado === 'registrada') return { ok: true, dias: caso.diasRegistrados }
+  if (!transicionIncapacidadValida(caso.estado, 'registrada')) {
+    return {
+      ok: false,
+      error: `Esa incapacidad está ${caso.estado} y no se puede confirmar. Si volvió a haber una, ` +
+        `registrala de nuevo.`,
+    }
+  }
+
+  let choque
+  try {
+    choque = await choqueDeFechas(caso.employee_id, caso.desde, caso.hasta, id)
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : 'No se pudo comprobar el traslape' }
+  }
+  if (choque) {
+    return {
+      ok: false,
+      error: `Desde que se reportó, esta persona quedó con otra incapacidad ${choque.estado} del ` +
+        `${choque.desde} al ${choque.hasta}, y comparten días. Resolvé cuál vale antes de confirmar.`,
+    }
+  }
+
+  const sb = getSupabase()
+  const { error } = await sb
+    .from('rrhh_incapacidades')
+    .update({
+      estado: 'registrada',
+      confirmado_por_email: email,
+      confirmado_en: new Date().toISOString(),
+      // El diagnóstico entra ACÁ y no en el reporte: lo escribe quien tiene la boleta delante.
+      // `undefined` no pisa lo que hubiera.
+      ...(ajustes?.diagnostico !== undefined ? { diagnostico: ajustes.diagnostico.trim() } : {}),
+      ...(ajustes?.boletaDocumentoId !== undefined
+        ? { boleta_documento_id: ajustes.boletaDocumentoId?.trim() || null }
+        : {}),
+    })
+    .eq('id', id)
+    // Sólo si sigue reportada: si otra pestaña la confirmó o la anuló mientras tanto, esto no
+    // pisa nada. Sin el filtro, dos confirmaciones simultáneas pasarían las dos.
+    .eq('estado', 'reportada')
+
+  if (error) {
+    return { ok: false, error: `No se pudo confirmar la incapacidad: ${error.message}` }
+  }
+
+  const dias = await asegurarDias(id, caso.employee_id, caso.desde, caso.hasta, email)
+  if (!dias.ok) {
+    return {
+      ok: false,
+      error: `${dias.error}. La incapacidad quedó confirmada, pero sin sus días: abrila y usá ` +
+        `"completar días".`,
+    }
+  }
+
+  revalidar()
+  return { ok: true, dias: dias.dias }
 }

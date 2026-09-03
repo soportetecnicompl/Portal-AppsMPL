@@ -37,6 +37,15 @@ export default async function DesempenoPage({
   // justo quien necesita poder escribir su propio descargo. Para RRHH el permiso ya alcanza.
   const miEmployeeId = alcance.tipo === 'propio' ? alcance.employeeId : null
 
+  // Crear una evaluación exige a QUIÉN evaluar, y con alcance 'propio' la lista trae exactamente
+  // una persona: quien mira. `puedeEvaluar` prohíbe evaluarse a uno mismo (lib/rrhh/desempeno.ts),
+  // así que el formulario se ofrecía para una acción que el servidor siempre iba a rechazar.
+  //
+  // El permiso no bastaba para verlo: `colaborador` tiene canCreate en true desde el Incremento 2
+  // —pide sus propias vacaciones—, así que la condición tiene que mirar el alcance. Quien sí
+  // evalúa a otros (una jefatura, RRHH) lo conserva intacto.
+  const puedeCrearEvaluaciones = perms.canCreate && alcance.tipo !== 'propio'
+
   const sinFirmar = evaluaciones.filter(e => e.estado === 'enviada').length
   const sinDescargo = amonestaciones.filter(a => !a.descargo).length
 
@@ -97,7 +106,7 @@ export default async function DesempenoPage({
             id: c.id, nombre: `${c.first_name} ${c.last_name}`.trim(),
           }))}
           miEmail={email}
-          puedeCrear={perms.canCreate}
+          puedeCrear={puedeCrearEvaluaciones}
           puedeBorrar={perms.canDelete}
         />
       )}

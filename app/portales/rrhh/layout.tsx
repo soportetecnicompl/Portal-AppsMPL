@@ -48,7 +48,7 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
   return (
     <PermisosProvider perms={perms}>
       <div className="flex h-screen overflow-hidden bg-page">
-        <RrhhSidebar colapsadoInicial={colapsado} />
+        <RrhhSidebar alcance={alcance.tipo} colapsadoInicial={colapsado} />
         <main className="flex-1 overflow-y-auto flex flex-col">
           {!esAdminTotal && (
             <div className={`flex-shrink-0 flex items-center gap-2 px-5 py-2 text-xs font-medium border-b ${color.bg} ${color.text} ${color.border}`}>

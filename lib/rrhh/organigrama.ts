@@ -100,6 +100,40 @@ export function crearíaCiclo(
 
 // ── Antigüedad ──────────────────────────────────────────────────────────────────
 
+/**
+ * La LÍNEA DE MANDO de una persona: ella, su jefe, el jefe de su jefe, hasta arriba.
+ *
+ * Es la inversa de `cadenaDeMando` (que baja) y existe por lo que un colaborador ve del
+ * organigrama. Con alcance 'propio' el padrón filtrado trae una sola fila, así que el "organigrama"
+ * era una tarjeta suelta: no decía dónde está la persona, que es exactamente lo único que un
+ * organigrama tiene que decirle.
+ *
+ * Devuelve los ids en orden, desde `hojaId` hacia la raíz. Un ciclo en los datos (A jefe de B, B
+ * jefe de A) termina la caminata en vez de colgarla: el conjunto de visitados corta. Es el mismo
+ * cuidado que `cadenaDeMando`, y por el mismo motivo — los ciclos son datos corruptos, pero un
+ * permiso no se puede colgar esperando que los datos estén bien.
+ *
+ * Subir la cadena NO es lo mismo que ampliar el alcance: son los nombres de quienes ya aparecen en
+ * la firma de cualquier aprobación de esa persona. Lo que se muestra de ellos lo decide el `select`
+ * del servidor, que no pide compensación.
+ */
+export function lineaDeMando(aristas: readonly AristaMando[], hojaId: string): string[] {
+  const jefeDe = new Map<string, string | null>()
+  for (const a of aristas) jefeDe.set(a.id, a.jefe_id)
+
+  const visitados = new Set<string>([hojaId])
+  const linea = [hojaId]
+
+  let actual: string | null = jefeDe.get(hojaId) ?? null
+  while (actual && !visitados.has(actual)) {
+    visitados.add(actual)
+    linea.push(actual)
+    actual = jefeDe.get(actual) ?? null
+  }
+
+  return linea
+}
+
 export interface Antiguedad {
   anios: number
   meses: number

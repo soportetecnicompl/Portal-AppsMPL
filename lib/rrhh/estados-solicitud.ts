@@ -63,6 +63,24 @@ export const TIPO_AUSENCIA_META: Record<
 }
 
 /**
+ * El tipo que ve un colaborador en la ausencia de OTRA persona.
+ *
+ * NO existe en la base: el CHECK de `rrhh_ausencias.tipo` sigue teniendo seis valores y por eso
+ * esta constante no entra en `TIPOS_AUSENCIA`, que es el espejo de ese CHECK. Es lo que queda
+ * después de VELAR el motivo (ver `velarAjenas` en lib/rrhh/calendario.ts): el día se ve, el
+ * motivo no.
+ *
+ * Existe porque el calendario tiene que poder decir "ese día falta gente de tu equipo" sin decir
+ * quién está incapacitado ni quién faltó sin justificar. Dos de los seis tipos —'incapacidad' y
+ * 'falta_injustificada'— son información que nadie pidió compartir con sus compañeros.
+ */
+export const TIPO_AUSENCIA_VELADA = 'ausente'
+
+const META_VELADA = {
+  label: 'Ausente', corto: 'Aus', dot: 'bg-ink-40', chip: 'bg-ink-10 text-ink-60',
+} as const
+
+/**
  * La meta de un tipo que llega como texto de la base.
  *
  * Un tipo desconocido NO desaparece: se muestra tal cual, en gris. El CHECK de la tabla puede
@@ -70,6 +88,7 @@ export const TIPO_AUSENCIA_META: Record<
  * que no falta nadie — el error exacto que esta pantalla existe para evitar.
  */
 export function metaTipoAusencia(tipo: string): (typeof TIPO_AUSENCIA_META)[TipoAusencia] {
+  if (tipo === TIPO_AUSENCIA_VELADA) return META_VELADA
   return TIPO_AUSENCIA_META[tipo as TipoAusencia]
     ?? { label: tipo, corto: tipo.slice(0, 5), dot: 'bg-ink-40', chip: 'bg-ink-10 text-ink-60' }
 }

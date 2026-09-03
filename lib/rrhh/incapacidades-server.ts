@@ -2,10 +2,14 @@ import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { aplicarAlcance, type Alcance } from './alcance'
 import {
-  contrasteBoleta, diasDeIncapacidad, repartir,
-  type ConteoIncapacidad, type ContrasteBoleta, type ParametroLegal, type Reparto,
-  type TipoIncapacidad,
+  contrasteBoleta, diasDeIncapacidad, esVigente, repartir, tieneDiasMaterializados,
+  ESTADOS_INCAPACIDAD,
+  type ConteoIncapacidad, type ContrasteBoleta, type EstadoIncapacidad, type ParametroLegal,
+  type Reparto, type TipoIncapacidad,
 } from './incapacidades'
+
+/** Los estados que todavía cuentan. Se deriva de `esVigente` para que no puedan discrepar. */
+const ESTADOS_VIGENTES: EstadoIncapacidad[] = ESTADOS_INCAPACIDAD.filter(esVigente)
 import { getFeriados } from './solicitudes'
 
 /**
@@ -48,8 +52,12 @@ export interface Incapacidad {
   medico: string
   centro_medico: string
   boleta_documento_id: string | null
-  estado: 'registrada' | 'anulada'
+  estado: EstadoIncapacidad
+  /** Quién REPORTÓ. Desde el reporte del colaborador puede ser la propia persona. */
   registrado_por_email: string
+  /** Quién CONFIRMÓ que la boleta existe. Vacío en una reportada, y en las que creó RRHH directo. */
+  confirmado_por_email: string
+  confirmado_en: string | null
   notas: string
   anulado_por_email: string
   anulado_en: string | null
@@ -76,8 +84,8 @@ export interface IncapacidadResuelta extends Incapacidad {
 
 const COL_BASE =
   'id,employee_id,tipo,desde,hasta,dias_boleta,medico,centro_medico,' +
-  'boleta_documento_id,estado,registrado_por_email,notas,anulado_por_email,anulado_en,' +
-  'motivo_anulacion,created_at'
+  'boleta_documento_id,estado,registrado_por_email,confirmado_por_email,confirmado_en,' +
+  'notas,anulado_por_email,anulado_en,motivo_anulacion,created_at'
 
 /**
  * La lista de columnas según quién consulta. Ver el bloque de cabecera.
@@ -185,7 +193,10 @@ async function resolver(
       diasRegistrados: registrados,
       // Una anulada no tiene días a propósito: `anularIncapacidad` los revirtió. Marcarla como
       // incompleta la pintaría en rojo para siempre por haber hecho lo correcto.
-      diasIncompletos: f.estado === 'registrada' && registrados < conteo.habiles,
+      // Sólo una REGISTRADA puede estar incompleta. Una reportada no tiene días a propósito —
+      // todavía nadie vio la boleta— y una anulada los revirtió: marcar a cualquiera de las dos
+      // en rojo diría que algo falló cuando el sistema hizo exactamente lo que tenía que hacer.
+      diasIncompletos: tieneDiasMaterializados(f.estado) && registrados < conteo.habiles,
     }
   })
 }
@@ -213,12 +224,15 @@ function conReparto(
  */
 export async function getIncapacidades(
   alcance: Alcance,
-  opciones?: { soloRegistradas?: boolean },
+  opciones?: { soloVigentes?: boolean },
 ): Promise<IncapacidadResuelta[]> {
   const { select, verDiagnostico } = columnas(alcance)
   let q = getSupabase().from('rrhh_incapacidades')
     .select(`${select},colaborador:employees(first_name,last_name)`)
-  if (opciones?.soloRegistradas) q = q.eq('estado', 'registrada')
+  // "Vigentes" son DOS estados, no uno: la reportada que espera confirmación y la registrada.
+  // Filtrar por `estado = 'registrada'` —como hacía antes— escondía justamente lo que hay que
+  // atender: una incapacidad reportada y nunca confirmada desaparecía de la vista por defecto.
+  if (opciones?.soloVigentes) q = q.in('estado', ESTADOS_VIGENTES)
 
   const { data, error } = await aplicarAlcance(q, alcance, 'employee_id')
     .order('desde', { ascending: false })

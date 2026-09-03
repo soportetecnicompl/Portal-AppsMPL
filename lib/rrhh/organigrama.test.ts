@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
-  antiguedad, construirArbol, crearíaCiclo, diasVacacionesPorAntiguedad, textoAntiguedad,
+  antiguedad, construirArbol, crearíaCiclo, diasVacacionesPorAntiguedad, lineaDeMando,
+  textoAntiguedad,
 } from './organigrama'
 
 const n = (id: string, jefe_id: string | null = null) => ({ id, jefe_id })
@@ -179,5 +180,63 @@ describe('textoAntiguedad', () => {
     expect(textoAntiguedad({ anios: 1, meses: 0, dias: 0 })).toBe('1 año')
     expect(textoAntiguedad({ anios: 6, meses: 3, dias: 0 })).toBe('6 años y 3 meses')
     expect(textoAntiguedad(null)).toBe('Sin fecha de ingreso')
+  })
+})
+
+
+// ── La línea de mando: dónde estoy yo ──────────────────────────────────────────
+
+describe('lineaDeMando', () => {
+  //  ceo ← gerente ← jefe ← ana        (y beto cuelga del mismo jefe)
+  const PADRON = [
+    { id: 'ceo',     jefe_id: null },
+    { id: 'gerente', jefe_id: 'ceo' },
+    { id: 'jefe',    jefe_id: 'gerente' },
+    { id: 'ana',     jefe_id: 'jefe' },
+    { id: 'beto',    jefe_id: 'jefe' },
+  ]
+
+  it('sube desde la persona hasta la raíz, en orden', () => {
+    expect(lineaDeMando(PADRON, 'ana')).toEqual(['ana', 'jefe', 'gerente', 'ceo'])
+  })
+
+  it('NO incluye a los pares: beto no aparece en la línea de ana', () => {
+    // Es la diferencia con `cadenaDeMando`, que baja. Un colaborador ve dónde está, no quiénes son
+    // sus compañeros de rama.
+    expect(lineaDeMando(PADRON, 'ana')).not.toContain('beto')
+  })
+
+  it('NO incluye a los subordinados: la línea de un jefe sube, no baja', () => {
+    expect(lineaDeMando(PADRON, 'jefe')).toEqual(['jefe', 'gerente', 'ceo'])
+  })
+
+  it('la raíz es su propia línea', () => {
+    expect(lineaDeMando(PADRON, 'ceo')).toEqual(['ceo'])
+  })
+
+  it('quien no está en el padrón se devuelve a sí mismo, no vacío', () => {
+    // Vacío se leería como "no existe" y dejaría la pantalla sin nada que mostrar.
+    expect(lineaDeMando(PADRON, 'fantasma')).toEqual(['fantasma'])
+  })
+
+  it('un ciclo termina la caminata en vez de colgarla', () => {
+    const ciclo = [
+      { id: 'a', jefe_id: 'b' },
+      { id: 'b', jefe_id: 'a' },
+    ]
+    expect(lineaDeMando(ciclo, 'a')).toEqual(['a', 'b'])
+  })
+
+  it('un auto-ciclo no se repite', () => {
+    expect(lineaDeMando([{ id: 'a', jefe_id: 'a' }], 'a')).toEqual(['a'])
+  })
+
+  it('no repite ids: cada persona aparece una sola vez', () => {
+    const l = lineaDeMando(PADRON, 'ana')
+    expect(new Set(l).size).toBe(l.length)
+  })
+
+  it('con el padrón vacío devuelve sólo a la persona', () => {
+    expect(lineaDeMando([], 'ana')).toEqual(['ana'])
   })
 })

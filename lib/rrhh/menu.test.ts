@@ -1,0 +1,137 @@
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { menuDeAlcance, alcanceVe, type SeccionMenuRrhh } from './menu'
+import type { TipoAlcance } from './alcance'
+
+const TIPOS: TipoAlcance[] = ['todos', 'equipo', 'propio']
+
+const claves = (secciones: SeccionMenuRrhh[]) => secciones.flatMap(s => s.items.map(i => i.clave))
+const hrefs = (secciones: SeccionMenuRrhh[]) => secciones.flatMap(s => s.items.map(i => i.href))
+
+describe('menuDeAlcance', () => {
+  // ── Lo que el colaborador reportó ver y no debía ──
+  it('el alcance propio NO ve los catálogos', () => {
+    expect(claves(menuDeAlcance('propio'))).not.toContain('catalogos')
+  })
+
+  it('el alcance propio NO ve altas y bajas', () => {
+    expect(claves(menuDeAlcance('propio'))).not.toContain('procesos')
+  })
+
+  it('el alcance propio NO ve la lista de colaboradores', () => {
+    expect(claves(menuDeAlcance('propio'))).not.toContain('colaboradores')
+  })
+
+  it('el alcance propio ve su propio expediente en lugar de la lista', () => {
+    const items = menuDeAlcance('propio').flatMap(s => s.items)
+    const mio = items.find(i => i.clave === 'mi-expediente')
+    expect(mio).toBeDefined()
+    expect(mio!.label).toBe('Mi expediente')
+    expect(mio!.href).toBe('/portales/rrhh/mi-expediente')
+  })
+
+  // ── Lo que sí necesita ──
+  it('el alcance propio conserva organigrama, vacaciones, calendario, incapacidades y desempeño', () => {
+    const c = claves(menuDeAlcance('propio'))
+    for (const clave of ['organigrama', 'mis-vacaciones', 'vacaciones', 'calendario', 'incapacidades', 'desempeno']) {
+      expect(c).toContain(clave)
+    }
+  })
+
+  it('el alcance propio ve /vacaciones, que es donde vive el formulario para pedir', () => {
+    // mis-vacaciones NO tiene formulario (lo dice su propio comentario): sin esta entrada, el
+    // colaborador no tendría por dónde solicitar.
+    expect(hrefs(menuDeAlcance('propio'))).toContain('/portales/rrhh/vacaciones')
+  })
+
+  it('los títulos del autoservicio hablan de una persona, no de un padrón', () => {
+    const items = menuDeAlcance('propio').flatMap(s => s.items)
+    expect(items.find(i => i.clave === 'incapacidades')!.label).toBe('Mis incapacidades')
+    expect(items.find(i => i.clave === 'desempeno')!.label).toBe('Mi desempeño')
+  })
+
+  // ── Gestión ──
+  it('sólo el alcance "todos" ve los catálogos', () => {
+    expect(claves(menuDeAlcance('todos'))).toContain('catalogos')
+    expect(claves(menuDeAlcance('equipo'))).not.toContain('catalogos')
+  })
+
+  it('la jefatura conserva su equipo: colaboradores, procesos y aprobaciones', () => {
+    const c = claves(menuDeAlcance('equipo'))
+    expect(c).toContain('colaboradores')
+    expect(c).toContain('procesos')
+    expect(c).toContain('vacaciones')
+  })
+
+  it('el menú de gestión no ofrece "Mi expediente": la lista ya incluye a quien mira', () => {
+    expect(claves(menuDeAlcance('todos'))).not.toContain('mi-expediente')
+    expect(claves(menuDeAlcance('equipo'))).not.toContain('mi-expediente')
+  })
+
+  // ── Invariantes de los tres menús ──
+  it.each(TIPOS)('el menú de %s no repite claves', tipo => {
+    const c = claves(menuDeAlcance(tipo))
+    expect(new Set(c).size).toBe(c.length)
+  })
+
+  it.each(TIPOS)('el menú de %s no repite hrefs', tipo => {
+    const h = hrefs(menuDeAlcance(tipo))
+    expect(new Set(h).size).toBe(h.length)
+  })
+
+  it.each(TIPOS)('todo href del menú de %s cuelga del portal de RRHH', tipo => {
+    for (const h of hrefs(menuDeAlcance(tipo))) {
+      expect(h === '/portales/rrhh' || h.startsWith('/portales/rrhh/')).toBe(true)
+    }
+  })
+
+  it.each(TIPOS)('ninguna sección del menú de %s queda vacía', tipo => {
+    for (const s of menuDeAlcance(tipo)) expect(s.items.length).toBeGreaterThan(0)
+  })
+
+  it('no devuelve el MISMO arreglo dos veces: mutarlo no puede contaminar la próxima llamada', () => {
+    // `gestion()` construye el arreglo en cada llamada justo por esto — hace `.push` del ítem de
+    // catálogos sobre la última sección, y con una constante compartida ese push se acumularía.
+    menuDeAlcance('todos')
+    const segunda = claves(menuDeAlcance('todos'))
+    expect(segunda.filter(c => c === 'catalogos')).toHaveLength(1)
+    expect(claves(menuDeAlcance('equipo'))).not.toContain('catalogos')
+  })
+})
+
+describe('alcanceVe', () => {
+  it('coincide exactamente con el menú, para los tres alcances', () => {
+    for (const tipo of TIPOS) {
+      for (const clave of claves(menuDeAlcance(tipo))) expect(alcanceVe(tipo, clave)).toBe(true)
+    }
+    expect(alcanceVe('propio', 'catalogos')).toBe(false)
+    expect(alcanceVe('propio', 'procesos')).toBe(false)
+    expect(alcanceVe('equipo', 'catalogos')).toBe(false)
+  })
+
+  it('una clave que no existe es false, no undefined', () => {
+    expect(alcanceVe('todos', 'planilla')).toBe(false)
+  })
+})
+
+// ── Tests estructurales: el menú esconde, el guard protege ─────────────────────
+//
+// Esconder un enlace no es una barrera. Estas pruebas fijan que las dos pantallas administrativas
+// además RECHACEN al alcance que no las ve, para que escribir la URL a mano no alcance.
+
+const sinComentarios = (s: string) =>
+  s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+
+describe('las rutas administrativas se defienden solas', () => {
+  it('la raíz del portal (catálogos) redirige a quien no tiene alcance "todos"', () => {
+    const s = sinComentarios(readFileSync('app/portales/rrhh/page.tsx', 'utf8'))
+    expect(s).toContain('redirect')
+    expect(s).toMatch(/alcanceVe\(\s*alcance\.tipo\s*,\s*'catalogos'\s*\)/)
+  })
+
+  it('altas y bajas redirige a quien no las ve en su menú', () => {
+    const s = sinComentarios(readFileSync('app/portales/rrhh/procesos/page.tsx', 'utf8'))
+    expect(s).toContain('redirect')
+    expect(s).toMatch(/alcanceVe\(\s*alcance\.tipo\s*,\s*'procesos'\s*\)/)
+  })
+})
