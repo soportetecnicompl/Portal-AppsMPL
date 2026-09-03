@@ -6,6 +6,19 @@ interface LoginPageProps {
   searchParams: Promise<{ error?: string }>
 }
 
+/**
+ * La pantalla de entrada, que es también la de error: `auth.ts` manda acá los fallos de OAuth.
+ *
+ * ── Por qué el mensaje NO dice "solo @mpl.hn" ──
+ * Decía eso, para CUALQUIER error. Dos problemas: dejó de ser cierto cuando el portal pasó a
+ * aceptar invitados de otros dominios, y sobre todo afirmaba una causa que esta pantalla no
+ * conoce. Un fallo de configuración de Google, una consulta caída o un consentimiento rechazado
+ * mostraban todos "usá tu correo corporativo" — y eso manda a buscar en la dirección equivocada.
+ * Pasó de verdad, depurando el acceso de un contratista externo.
+ *
+ * Ahora se distingue `AccessDenied` —el único caso en que el portal SÍ sabe que fue la cuenta— del
+ * resto, y para el resto se muestra el código crudo, que es lo que permite diagnosticarlo.
+ */
 export default async function LoginPage({ searchParams }: LoginPageProps) {
   const session = await auth()
   if (session) redirect("/portales")
@@ -28,16 +41,28 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             <div className="bg-error-10 border border-error-100/20 rounded-sm p-4 mb-6 flex items-start gap-3">
               <AlertTriangle className="w-5 h-5 text-error-150 flex-shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
               <div>
-                <p className="text-error-150 font-semibold text-sm">Acceso denegado</p>
+                <p className="text-error-150 font-semibold text-sm">
+                  {error === "AccessDenied" ? "Tu cuenta no tiene acceso" : "No se pudo iniciar sesión"}
+                </p>
                 <p className="text-error-100 text-sm mt-0.5">
-                  Solo se permiten cuentas <strong>@mpl.hn</strong>. Usa tu correo corporativo.
+                  {error === "AccessDenied" ? (
+                    <>
+                      Si sos de otra empresa del grupo, alguien de MPL tiene que invitarte antes de
+                      que puedas entrar.
+                    </>
+                  ) : (
+                    <>
+                      Volvé a intentarlo. Si sigue pasando, mostrale este código a soporte:{" "}
+                      <strong className="font-mono">{error}</strong>
+                    </>
+                  )}
                 </p>
               </div>
             </div>
           )}
 
           <p className="text-ink-60 text-sm text-center mb-6">
-            Inicia sesión con tu cuenta de Google corporativa
+            Inicia sesión con tu cuenta de Google
           </p>
 
           <form
@@ -56,7 +81,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           </form>
 
           <p className="text-center text-xs text-ink-40 mt-5">
-            Solo correos <span className="font-medium text-ink-60">@mpl.hn</span>
+            Cuentas <span className="font-medium text-ink-60">@mpl.hn</span> o invitadas
           </p>
         </div>
 
