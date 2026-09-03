@@ -2,6 +2,9 @@ import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { columnasPuesto, marcarCompensacion, type PuestoBase, type PuestoCompensacion, type PuestoVisible } from './compensacion'
 import type { CentroCosto, Departamento, Empresa } from './types'
+import {
+  resumirPuestos, type ContratoDePuesto, type PersonaDePuesto, type ResumenPuesto,
+} from './puestos-resumen'
 
 /**
  * Lectura de los catálogos del módulo: empresas, departamentos y puestos.
@@ -117,4 +120,29 @@ export async function contarPorDepartamento(): Promise<{
     else porDepartamento[f.departamento_id] = (porDepartamento[f.departamento_id] ?? 0) + 1
   }
   return { porDepartamento, sinDepartamento }
+}
+
+/**
+ * El resumen de ocupación de cada puesto: cuánta gente lo tiene y con qué contratos.
+ *
+ * No recibe alcance, igual que el resto de este archivo: no devuelve ni un nombre ni un correo,
+ * sólo conteos agregados por puesto. Y NO devuelve salarios — el tipo de contrato y la jornada no
+ * están en `CAMPOS_CONTRATO_COMPENSACION`, así que esta lectura no toca el cortafuegos.
+ *
+ * El cálculo entero está en lib/rrhh/puestos-resumen.ts, que es puro y tiene tests. Acá sólo se
+ * traen las dos listas.
+ */
+export async function getResumenPuestos(): Promise<Map<string, ResumenPuesto>> {
+  const sb = getSupabase()
+  const [{ data: personas, error: e1 }, { data: contratos, error: e2 }] = await Promise.all([
+    sb.from('employees').select('id,puesto_id').eq('status', 'active'),
+    sb.from('rrhh_contratos').select('employee_id,tipo,jornada').eq('vigente', true),
+  ])
+  if (e1) throw new Error(`No se pudo leer el padrón por puesto: ${e1.message}`)
+  if (e2) throw new Error(`No se pudieron leer los contratos vigentes: ${e2.message}`)
+
+  return resumirPuestos(
+    (personas ?? []) as unknown as PersonaDePuesto[],
+    (contratos ?? []) as unknown as ContratoDePuesto[],
+  )
 }

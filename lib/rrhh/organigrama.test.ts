@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
-  antiguedad, construirArbol, crearíaCiclo, diasVacacionesPorAntiguedad, lineaDeMando,
-  textoAntiguedad,
+  agruparPorDepartamento, antiguedad, construirArbol, crearíaCiclo, diasVacacionesPorAntiguedad,
+  lineaDeMando, textoAntiguedad,
 } from './organigrama'
 
 const n = (id: string, jefe_id: string | null = null) => ({ id, jefe_id })
@@ -238,5 +238,64 @@ describe('lineaDeMando', () => {
 
   it('con el padrón vacío devuelve sólo a la persona', () => {
     expect(lineaDeMando([], 'ana')).toEqual(['ana'])
+  })
+})
+
+
+// ── Agrupar por departamento ───────────────────────────────────────────────────
+
+describe('agruparPorDepartamento', () => {
+  const NOMBRES = new Map([['v', 'Ventas'], ['a', 'Administración']])
+  const q = (id: string, departamento_id: string | null) => ({ id, departamento_id })
+
+  it('junta a la gente del mismo departamento', () => {
+    const g = agruparPorDepartamento([q('1', 'v'), q('2', 'v'), q('3', 'a')], NOMBRES)
+    expect(g.map(x => [x.nombre, x.personas.length])).toEqual([
+      ['Administración', 1], ['Ventas', 2],
+    ])
+  })
+
+  it('ordena los departamentos por nombre, no por el orden de las filas', () => {
+    const g = agruparPorDepartamento([q('1', 'v'), q('2', 'a')], NOMBRES)
+    expect(g.map(x => x.nombre)).toEqual(['Administración', 'Ventas'])
+  })
+
+  it('el grupo sin departamento va AL FINAL, aunque alfabéticamente iría antes', () => {
+    // "Sin departamento" empezaría con S y caería en medio. Va al final porque es la tarea
+    // pendiente, no un departamento más.
+    const g = agruparPorDepartamento([q('1', null), q('2', 'v')], NOMBRES)
+    expect(g.map(x => x.nombre)).toEqual(['Ventas', 'Sin departamento'])
+    expect(g.at(-1)!.departamentoId).toBeNull()
+  })
+
+  it('no inventa el grupo sin departamento cuando no hace falta', () => {
+    const g = agruparPorDepartamento([q('1', 'v')], NOMBRES)
+    expect(g).toHaveLength(1)
+  })
+
+  it('un departamento que el catálogo no conoce NO se mezcla con "sin departamento"', () => {
+    // Son dos problemas distintos: uno es un dato faltante y el otro un catálogo desincronizado.
+    // Mostrarlos igual haría invisible al segundo.
+    const g = agruparPorDepartamento([q('1', 'fantasma'), q('2', null)], NOMBRES)
+    expect(g.map(x => x.nombre)).toEqual(['Departamento desconocido', 'Sin departamento'])
+    expect(g[0]!.departamentoId).toBe('fantasma')
+  })
+
+  it('no pierde ni duplica gente', () => {
+    const personas = [q('1', 'v'), q('2', 'a'), q('3', null), q('4', 'v'), q('5', 'x')]
+    const g = agruparPorDepartamento(personas, NOMBRES)
+    const ids = g.flatMap(x => x.personas.map(p => p.id))
+    expect(ids.sort()).toEqual(['1', '2', '3', '4', '5'])
+  })
+
+  it('con el padrón vacío devuelve vacío', () => {
+    expect(agruparPorDepartamento([], NOMBRES)).toEqual([])
+  })
+
+  it('conserva el orden de las personas dentro de cada grupo', () => {
+    // Quien llama ya las trajo ordenadas por nombre desde la consulta; reordenarlas acá sería
+    // decidir dos veces lo mismo.
+    const g = agruparPorDepartamento([q('b', 'v'), q('a', 'v')], NOMBRES)
+    expect(g[0]!.personas.map(p => p.id)).toEqual(['b', 'a'])
   })
 })

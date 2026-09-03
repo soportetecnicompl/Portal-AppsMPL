@@ -2,6 +2,9 @@ import { redirect } from 'next/navigation'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { alcanceVe } from '@/lib/rrhh/menu'
 import { getProcesos } from '@/lib/rrhh/procesos-server'
+import {
+  ETIQUETA_FILTRO, FILTROS_PROCESO, agruparProcesos, esFiltroProceso,
+} from '@/lib/rrhh/procesos'
 import { describirAlcance } from '@/lib/rrhh/alcance'
 import { ProcesosView } from '@/components/rrhh/procesos-view'
 import { Migaja } from '@/components/migaja'
@@ -28,11 +31,19 @@ export default async function ProcesosPage({
   const { ver } = await searchParams
   const hoy = new Date().toISOString().slice(0, 10)
 
-  // Por defecto solo los que están en curso: los cerrados son historia y se piden.
-  const soloAbiertos = ver !== 'todos'
-  const procesos = await getProcesos(alcance, hoy, { abiertos: soloAbiertos })
+  // ── Se traen TODOS y se filtra en memoria ──
+  //
+  // Antes la consulta filtraba, y por eso las dos pestañas —"En curso" y "Todos"— no podían decir
+  // cuántos había detrás de cada una sin hacer clic: la pantalla sólo conocía el conjunto que
+  // estaba mostrando. Una pestaña sin número obliga a probar las dos para saber si hay algo.
+  //
+  // Con todo en memoria cada filtro lleva su cuenta, y el precio es leer unas decenas de filas de
+  // más — los procesos son un puñado por año, no una tabla de movimientos.
+  const todos = await getProcesos(alcance, hoy)
 
-  const enCurso = procesos.filter(p => p.estadoReal === 'abierto' || p.estadoReal === 'bloqueado').length
+  const grupos = agruparProcesos(todos)
+  const filtro = esFiltroProceso(ver) ? ver : 'en_curso'
+  const procesos = grupos[filtro]
 
   return (
     <div className="p-6 space-y-5">
@@ -41,23 +52,35 @@ export default async function ProcesosPage({
         <div>
           <h1 className="text-title text-brand-100">Altas y bajas</h1>
           <p className="text-sm text-ink-60 mt-1">
-            {soloAbiertos
-              ? `${enCurso} ${enCurso === 1 ? 'proceso en curso' : 'procesos en curso'}`
-              : `${procesos.length} ${procesos.length === 1 ? 'proceso' : 'procesos'} en total`}
+            {procesos.length} {procesos.length === 1 ? 'proceso' : 'procesos'}
+            {' · '}{ETIQUETA_FILTRO[filtro].toLowerCase()}
             {' · '}{describirAlcance(alcance).toLowerCase()}
           </p>
         </div>
-        <div className="flex gap-1 border border-brand-10 rounded-sm overflow-hidden">
-          {([['', 'En curso'], ['todos', 'Todos']] as const).map(([v, l]) => (
-            <a key={l} href={v ? `/portales/rrhh/procesos?ver=${v}` : '/portales/rrhh/procesos'}
-               aria-current={(v === 'todos') === !soloAbiertos ? 'page' : undefined}
-               className={`px-3 py-1.5 text-xs font-medium transition-colors ${
-                 (v === 'todos') === !soloAbiertos
-                   ? 'bg-brand-10 text-brand-100' : 'text-ink-60 hover:text-ink-100'
-               }`}>
-              {l}
-            </a>
-          ))}
+        {/*
+          Cada pestaña dice CUÁNTOS hay detrás. Es la diferencia entre elegir y adivinar: sin el
+          número hay que abrir las dos para saber si alguna tiene algo.
+        */}
+        <div className="flex flex-wrap gap-1 border border-brand-10 rounded-sm overflow-hidden">
+          {FILTROS_PROCESO.map(f => {
+            const activo = f === filtro
+            const cuantos = grupos[f].length
+            return (
+              <a key={f}
+                 href={f === 'en_curso' ? '/portales/rrhh/procesos' : `/portales/rrhh/procesos?ver=${f}`}
+                 aria-current={activo ? 'page' : undefined}
+                 className={`px-3 py-1.5 text-xs font-medium transition-colors inline-flex items-center gap-1.5 ${
+                   activo ? 'bg-brand-10 text-brand-100' : 'text-ink-60 hover:text-ink-100'
+                 }`}>
+                {ETIQUETA_FILTRO[f]}
+                <span className={`tabular-nums ${
+                  cuantos === 0 ? 'text-ink-40' : activo ? 'text-brand-100' : 'text-ink-40'
+                }`}>
+                  {cuantos}
+                </span>
+              </a>
+            )
+          })}
         </div>
       </header>
       <ProcesosView procesos={procesos} hoy={hoy} />

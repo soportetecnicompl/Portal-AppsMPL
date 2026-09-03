@@ -4,6 +4,7 @@ import { alcanceVe } from '@/lib/rrhh/menu'
 import { getColaboradores } from '@/lib/rrhh/queries'
 import {
   contarPorDepartamento, getCentrosCosto, getDepartamentos, getEmpresas, getPuestos,
+  getResumenPuestos,
 } from '@/lib/rrhh/catalogos'
 import { CatalogosView } from '@/components/rrhh/catalogos-view'
 import { Migaja } from '@/components/migaja'
@@ -29,7 +30,7 @@ export default async function RrhhPage() {
       : '/portales/rrhh/colaboradores')
   }
 
-  const [empresas, departamentos, centrosCosto, puestos, conteos, colaboradores] = await Promise.all([
+  const [empresas, departamentos, centrosCosto, puestos, conteos, resumen, colaboradores] = await Promise.all([
     getEmpresas(),
     getDepartamentos({ incluirInactivos: true }),
     // Los inactivos también: un departamento puede seguir apuntando a uno desactivado, y la
@@ -39,6 +40,9 @@ export default async function RrhhPage() {
     // contiene filas de nadie.
     getPuestos(perms.canSeeCompensation, { incluirInactivos: true }),
     contarPorDepartamento(),
+    // Cuánta gente ocupa cada puesto y con qué contratos. Se DERIVA en cada lectura: una columna
+    // "cuántas personas" en el catálogo empezaría a mentir el día que alguien cambie de puesto.
+    getResumenPuestos(),
     // El alcance decide a quién ve: un analista ve las 44 personas, una jefatura solo su equipo.
     getColaboradores(alcance),
   ])
@@ -52,6 +56,7 @@ export default async function RrhhPage() {
         centrosCosto={centrosCosto}
         puestos={puestos}
         conteos={conteos}
+        resumenPuestos={Object.fromEntries(resumen)}
         colaboradores={colaboradores}
         puedeEditar={perms.canEdit}
         puedeEliminar={perms.canDelete}

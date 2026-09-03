@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
-  CLAVES_DERIVADAS, avance, bloqueos, comprobarDerivada, diasHastaObjetivo, esClaveDerivada,
-  estadoDerivado, montoBloqueado, puedeCerrar, resolverTareas,
-  type Realidad, type TareaProceso,
+  CLAVES_DERIVADAS, ETIQUETA_FILTRO, FILTROS_PROCESO, agruparProcesos, avance, bloqueos,
+  comprobarDerivada, diasHastaObjetivo, esClaveDerivada, esFiltroProceso, estadoDerivado,
+  montoBloqueado, puedeCerrar, resolverTareas,
+  type EstadoProceso, type Realidad, type TareaProceso,
 } from './procesos'
 
 const VACIA: Realidad = { equipos: [], licencias: [] }
@@ -434,5 +435,75 @@ describe('el motor y la migración conocen las mismas claves derivadas', () => {
     const bloqueantes = [...seedDeLaPlantilla().matchAll(/'(derivada|ticket|declarativa)',\s*'([a-z_]+)'[^\n]*true,\s*true,/g)]
     expect(bloqueantes.map(m => m[2]).sort()).toEqual(['equipos_devueltos', 'licencias_revocadas'])
     expect(bloqueantes.every(m => m[1] === 'derivada')).toBe(true)
+  })
+})
+
+// ── Los filtros de la bandeja ──────────────────────────────────────────────────
+
+describe('agruparProcesos', () => {
+  const p = (estadoReal: EstadoProceso) => ({ estadoReal })
+  const LISTA = [
+    p('abierto'), p('abierto'), p('bloqueado'), p('completado'), p('cancelado'),
+  ]
+
+  it('"en curso" son los abiertos MÁS los bloqueados', () => {
+    expect(agruparProcesos(LISTA).en_curso).toHaveLength(3)
+  })
+
+  it('"bloqueados" es un subconjunto de "en curso", no una partición aparte', () => {
+    // Son preguntas distintas: "¿qué está abierto?" y "¿qué está trabado?". Sacar los bloqueados
+    // de "en curso" haría que la primera pestaña mienta sobre cuánto trabajo hay.
+    const g = agruparProcesos(LISTA)
+    expect(g.bloqueados).toHaveLength(1)
+    expect(g.en_curso.length).toBeGreaterThan(g.bloqueados.length)
+  })
+
+  it('"cerrados" son los completados y los cancelados', () => {
+    expect(agruparProcesos(LISTA).cerrados).toHaveLength(2)
+  })
+
+  it('"en curso" y "cerrados" sí parten la lista sin solaparse', () => {
+    const g = agruparProcesos(LISTA)
+    expect(g.en_curso.length + g.cerrados.length).toBe(LISTA.length)
+  })
+
+  it('"todos" son todos', () => {
+    expect(agruparProcesos(LISTA).todos).toHaveLength(LISTA.length)
+  })
+
+  it('"todos" es una COPIA: mutarla no toca la lista original', () => {
+    const original = [p('abierto')]
+    agruparProcesos(original).todos.push(p('cancelado'))
+    expect(original).toHaveLength(1)
+  })
+
+  it('con la lista vacía los cuatro filtros están vacíos', () => {
+    const g = agruparProcesos([])
+    for (const f of FILTROS_PROCESO) expect(g[f]).toEqual([])
+  })
+
+  it('devuelve una entrada por cada filtro declarado', () => {
+    // Si mañana se agrega un filtro y no se agrupa, la pestaña quedaría con `undefined.length`.
+    const g = agruparProcesos(LISTA)
+    for (const f of FILTROS_PROCESO) expect(Array.isArray(g[f])).toBe(true)
+  })
+})
+
+describe('esFiltroProceso', () => {
+  it('acepta los cuatro declarados', () => {
+    for (const f of FILTROS_PROCESO) expect(esFiltroProceso(f)).toBe(true)
+  })
+
+  it('rechaza cualquier otra cosa, incluido undefined', () => {
+    // Es lo que impide que `?ver=<cualquier cosa>` deje la pantalla sin lista.
+    expect(esFiltroProceso('todas')).toBe(false)
+    expect(esFiltroProceso(undefined)).toBe(false)
+    expect(esFiltroProceso('')).toBe(false)
+  })
+})
+
+describe('ETIQUETA_FILTRO', () => {
+  it('nombra los cuatro: una pestaña sin etiqueta saldría vacía', () => {
+    for (const f of FILTROS_PROCESO) expect(ETIQUETA_FILTRO[f]).toBeTruthy()
   })
 })

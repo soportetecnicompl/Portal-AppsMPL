@@ -11,6 +11,10 @@ import {
 } from '@/lib/rrhh/actions'
 
 const SEDES = ['TGU', 'SPS', 'OS', 'CHL'] as const
+import {
+  RESUMEN_VACIO, etiquetaContrato, type ResumenPuesto,
+} from '@/lib/rrhh/puestos-resumen'
+
 const INP = 'w-full px-3 py-2 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand transition-colors'
 
 interface Props {
@@ -19,12 +23,14 @@ interface Props {
   centrosCosto: CentroCosto[]
   puestos: PuestoVisible[]
   conteos: { porDepartamento: Record<string, number>; sinDepartamento: number }
+  /** Ocupación de cada puesto, por id. Un puesto sin gente simplemente no está. */
+  resumenPuestos: Record<string, ResumenPuesto>
   colaboradores: Colaborador[]
   puedeEditar: boolean
   puedeEliminar: boolean
 }
 
-export function CatalogosView({ empresas, departamentos, centrosCosto, puestos, conteos, colaboradores, puedeEditar }: Props) {
+export function CatalogosView({ empresas, departamentos, centrosCosto, puestos, conteos, resumenPuestos, colaboradores, puedeEditar }: Props) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [aviso, setAviso] = useState<{ msg: string; ok: boolean } | null>(null)
@@ -369,6 +375,99 @@ export function CatalogosView({ empresas, departamentos, centrosCosto, puestos, 
         </ul>
       </section>
 
+      {/*
+        Puestos. Va JUNTO a Departamentos y antes de "sin departamento": las dos son la
+        estructura —dónde trabaja alguien y qué hace— mientras que la lista de gente sin
+        departamento es una TAREA pendiente sobre esa estructura, no parte de ella.
+      */}
+      <section className="bg-ink-0 border border-brand-10 rounded-md overflow-hidden">
+        <div className="px-4 py-3 border-b border-brand-10">
+          <h2 className="text-subtitle text-brand-100">Puestos</h2>
+        </div>
+        {puedeEditar && (
+          <div className="px-4 py-3 border-b border-brand-10 bg-page/60 grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
+            <input className={INP} placeholder="Nombre del puesto" value={nuevoPuesto.nombre}
+              onChange={e => setNuevoPuesto(p => ({ ...p, nombre: e.target.value }))} />
+            <input className={INP} placeholder="Descripción" value={nuevoPuesto.descripcion}
+              onChange={e => setNuevoPuesto(p => ({ ...p, descripcion: e.target.value }))} />
+            <select className={INP} value={nuevoPuesto.departamento_id}
+              onChange={e => setNuevoPuesto(p => ({ ...p, departamento_id: e.target.value }))}>
+              <option value="">Sin departamento</option>
+              {activos.map(d => <option key={d.id} value={d.id}>{d.nombre}</option>)}
+            </select>
+            <button
+              disabled={isPending || !nuevoPuesto.nombre.trim()}
+              onClick={() => { correr(() => crearPuesto({
+                empresa_id: principal?.id ?? null,
+                departamento_id: nuevoPuesto.departamento_id || null,
+                nombre: nuevoPuesto.nombre,
+                descripcion: nuevoPuesto.descripcion,
+              }), `Puesto "${nuevoPuesto.nombre.trim()}" creado`); setNuevoPuesto({ nombre: '', descripcion: '', departamento_id: '' }) }}
+              className="px-3 py-2 rounded-sm bg-brand-hover text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30 flex items-center gap-1.5 justify-center"
+            >
+              <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden /> Agregar
+            </button>
+          </div>
+        )}
+        <ul className="divide-y divide-brand-10">
+          {puestos.filter(p => p.activo).map(p => {
+            const r = resumenPuestos[p.id] ?? RESUMEN_VACIO
+            return (
+            <li key={p.id} className="px-4 py-2.5">
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <span className="text-sm font-medium text-ink-100">{p.nombre}</span>
+                <span className="text-xs text-ink-40">
+                  {activos.find(d => d.id === p.departamento_id)?.nombre ?? 'Sin departamento'}
+                </span>
+                {p.descripcion && <span className="text-xs text-ink-60">{p.descripcion}</span>}
+                {/*
+                  La banda salarial del puesto, si el permiso la dejó viajar. La unión discriminada
+                  obliga a comprobarlo: sin el `p.compensacion` estos campos no existen y no compila.
+                */}
+                {p.compensacion && (p.salario_min ?? 0) > 0 && (p.salario_max ?? 0) > 0 && (
+                  <span className="text-xs text-ink-60 tabular-nums ml-auto">
+                    {p.salario_min!.toLocaleString('es-HN')} – {p.salario_max!.toLocaleString('es-HN')}
+                  </span>
+                )}
+              </div>
+
+              {/*
+                Cómo se está USANDO el puesto: cuánta gente lo ocupa y con qué contratos. No es una
+                regla del puesto —un contrato es de una persona, no del puesto— sino la composición
+                real de hoy, que es lo que hace falta para saber si el catálogo refleja la empresa.
+              */}
+              <p className="text-xs text-ink-40 mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                {r.personas === 0 ? (
+                  <span>Sin nadie asignado</span>
+                ) : (
+                  <>
+                    <span className="tabular-nums">
+                      {r.personas} {r.personas === 1 ? 'persona' : 'personas'}
+                    </span>
+                    {r.porTipo.map(t => (
+                      <span key={t.tipo} className="px-1.5 py-0.5 rounded-full bg-brand-10 text-ink-60 tabular-nums">
+                        {t.cuantas} {etiquetaContrato(t.tipo)}
+                      </span>
+                    ))}
+                    {r.parciales > 0 && (
+                      <span className="tabular-nums">· {r.parciales} a media jornada</span>
+                    )}
+                    {r.sinContrato > 0 && (
+                      <span className="text-warning-150 tabular-nums">
+                        · {r.sinContrato} sin contrato vigente
+                      </span>
+                    )}
+                  </>
+                )}
+              </p>
+            </li>
+            )
+          })}
+          {puestos.filter(p => p.activo).length === 0 && (
+            <li className="px-4 py-6 text-sm text-ink-40">Todavía no hay puestos.</li>
+          )}
+        </ul>
+      </section>
       {/* Colaboradores sin departamento */}
       {sinDepto.length > 0 && (
         <section className="bg-ink-0 border border-brand-10 rounded-md overflow-hidden">
@@ -403,51 +502,6 @@ export function CatalogosView({ empresas, departamentos, centrosCosto, puestos, 
         </section>
       )}
 
-      {/* Puestos */}
-      <section className="bg-ink-0 border border-brand-10 rounded-md overflow-hidden">
-        <div className="px-4 py-3 border-b border-brand-10">
-          <h2 className="text-subtitle text-brand-100">Puestos</h2>
-        </div>
-        {puedeEditar && (
-          <div className="px-4 py-3 border-b border-brand-10 bg-page/60 grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
-            <input className={INP} placeholder="Nombre del puesto" value={nuevoPuesto.nombre}
-              onChange={e => setNuevoPuesto(p => ({ ...p, nombre: e.target.value }))} />
-            <input className={INP} placeholder="Descripción" value={nuevoPuesto.descripcion}
-              onChange={e => setNuevoPuesto(p => ({ ...p, descripcion: e.target.value }))} />
-            <select className={INP} value={nuevoPuesto.departamento_id}
-              onChange={e => setNuevoPuesto(p => ({ ...p, departamento_id: e.target.value }))}>
-              <option value="">Sin departamento</option>
-              {activos.map(d => <option key={d.id} value={d.id}>{d.nombre}</option>)}
-            </select>
-            <button
-              disabled={isPending || !nuevoPuesto.nombre.trim()}
-              onClick={() => { correr(() => crearPuesto({
-                empresa_id: principal?.id ?? null,
-                departamento_id: nuevoPuesto.departamento_id || null,
-                nombre: nuevoPuesto.nombre,
-                descripcion: nuevoPuesto.descripcion,
-              }), `Puesto "${nuevoPuesto.nombre.trim()}" creado`); setNuevoPuesto({ nombre: '', descripcion: '', departamento_id: '' }) }}
-              className="px-3 py-2 rounded-sm bg-brand-hover text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30 flex items-center gap-1.5 justify-center"
-            >
-              <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden /> Agregar
-            </button>
-          </div>
-        )}
-        <ul className="divide-y divide-brand-10">
-          {puestos.filter(p => p.activo).map(p => (
-            <li key={p.id} className="px-4 py-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <span className="text-sm font-medium text-ink-100">{p.nombre}</span>
-              <span className="text-xs text-ink-40">
-                {activos.find(d => d.id === p.departamento_id)?.nombre ?? 'Sin departamento'}
-              </span>
-              {p.descripcion && <span className="text-xs text-ink-60">{p.descripcion}</span>}
-            </li>
-          ))}
-          {puestos.filter(p => p.activo).length === 0 && (
-            <li className="px-4 py-6 text-sm text-ink-40">Todavía no hay puestos.</li>
-          )}
-        </ul>
-      </section>
 
       {/* Fusión */}
       {fusion && (

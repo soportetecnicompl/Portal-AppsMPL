@@ -2,32 +2,49 @@
 import { useMemo, useState, useTransition } from 'react'
 import Link from 'next/link'
 import {
-  CalendarClock, ChevronRight, CircleCheck, Info, Network, TriangleAlert, UserCog,
+  CalendarClock, ChevronRight, CircleCheck, FolderTree, Info, Network, TriangleAlert, UserCog,
 } from 'lucide-react'
 import {
-  antiguedad, construirArbol, diasVacacionesPorAntiguedad, textoAntiguedad,
+  agruparPorDepartamento, antiguedad, construirArbol, diasVacacionesPorAntiguedad, textoAntiguedad,
   type NodoArbol,
 } from '@/lib/rrhh/organigrama'
 import type { NodoPersona } from '@/lib/rrhh/organigrama-server'
+import type { Departamento } from '@/lib/rrhh/types'
+import type { GrupoOrganigrama } from '@/lib/rrhh/organigrama'
 import { asignarJefe } from '@/lib/rrhh/expediente-actions'
 
 const INP = 'px-3 py-2 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand transition-colors'
 
 interface Props {
   padron: NodoPersona[]
+  /** El catálogo, para poder nombrar cada departamento en la vista agrupada. */
+  departamentos: Departamento[]
   hoy: string
   puedeEditar: boolean
 }
 
-type Vista = 'arbol' | 'antiguedad'
+type Vista = 'arbol' | 'departamentos' | 'antiguedad'
 
-export function OrganigramaView({ padron, hoy, puedeEditar }: Props) {
-  const [vista, setVista] = useState<Vista>('arbol')
+export function OrganigramaView({ padron, departamentos, hoy, puedeEditar }: Props) {
+  /**
+   * La vista inicial depende de si el árbol dice algo.
+   *
+   * Con `jefe_id` en NULL en todo el padrón —que es el estado de hoy— el árbol se dibuja como una
+   * lista plana: técnicamente correcto y sin ninguna información. Abrir en "Por departamento", que
+   * sí tiene datos, es lo que hace que la pantalla sirva antes de que alguien cargue la jerarquía.
+   * En cuanto haya una sola jefatura asignada, la jerarquía vuelve a ser lo primero.
+   */
+  const arbolPlano = padron.length > 0 && padron.every(p => !p.jefe_id)
+  const [vista, setVista] = useState<Vista>(arbolPlano ? 'departamentos' : 'arbol')
   const [aviso, setAviso] = useState<{ msg: string; ok: boolean } | null>(null)
   const [isPending, startTransition] = useTransition()
   const [asignando, setAsignando] = useState<NodoPersona | null>(null)
 
   const arbol = useMemo(() => construirArbol(padron), [padron])
+  const nombreDeDepto = useMemo(
+    () => new Map(departamentos.map(d => [d.id, d.nombre])), [departamentos])
+  const grupos = useMemo(
+    () => agruparPorDepartamento(padron, nombreDeDepto), [padron, nombreDeDepto])
   const nombre = (p: NodoPersona) => `${p.first_name} ${p.last_name}`
 
   function mostrar(msg: string, ok = true) {
@@ -93,10 +110,13 @@ export function OrganigramaView({ padron, hoy, puedeEditar }: Props) {
 
       <div className="flex flex-wrap gap-1 border-b border-brand-10">
         <Solapa activa={vista === 'arbol'} onClick={() => setVista('arbol')} Icon={Network} label="Jerarquía" />
+        <Solapa activa={vista === 'departamentos'} onClick={() => setVista('departamentos')} Icon={FolderTree} label="Por departamento" />
         <Solapa activa={vista === 'antiguedad'} onClick={() => setVista('antiguedad')} Icon={CalendarClock} label="Antigüedad y vacaciones" />
       </div>
 
-      {vista === 'arbol' ? (
+      {vista === 'departamentos' ? (
+        <GruposPorDepartamento grupos={grupos} hoy={hoy} />
+      ) : vista === 'arbol' ? (
         arbol.raices.length === 0 && arbol.enCiclo.length === 0 ? (
           <p className="text-sm text-ink-40 py-6">No hay personas dentro de tu alcance.</p>
         ) : (
@@ -302,6 +322,66 @@ function ModalJefatura({ persona, padron, isPending, onCerrar, onElegir }: {
         </div>
         <button onClick={onCerrar} className="text-sm text-ink-60 hover:text-ink-100">Cancelar</button>
       </div>
+    </div>
+  )
+}
+
+/**
+ * El padrón por departamento: la otra lectura de "quién trabaja con quién".
+ *
+ * Existe porque el árbol de jerarquía no sirve hasta que alguien cargue las jefaturas —hoy las 44
+ * personas tienen `jefe_id` en NULL— y el departamento sí está cargado. No es un reemplazo: son
+ * dos cortes de la misma organización, y los dos siguen sirviendo después.
+ *
+ * Cada tarjeta muestra la cuenta arriba, porque "cuánta gente hay en Ventas" es la pregunta que
+ * más se hace de una lista así y no debería requerir contar renglones.
+ */
+function GruposPorDepartamento({ grupos, hoy }: {
+  grupos: GrupoOrganigrama<NodoPersona>[]
+  hoy: string
+}) {
+  if (grupos.length === 0) {
+    return <p className="text-sm text-ink-40 py-6">No hay personas dentro de tu alcance.</p>
+  }
+
+  return (
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 items-start">
+      {grupos.map(g => (
+        <section key={g.departamentoId ?? 'sin'}
+                 className={`bg-ink-0 border rounded-md overflow-hidden ${
+                   g.departamentoId === null ? 'border-warning-150/25' : 'border-brand-10'
+                 }`}>
+          <h3 className={`px-3 py-2 text-sm font-semibold border-b flex items-center justify-between gap-2 ${
+            g.departamentoId === null
+              ? 'text-warning-200 border-warning-150/25 bg-warning-10'
+              : 'text-brand-100 border-brand-10'
+          }`}>
+            <span className="truncate">{g.nombre}</span>
+            <span className="text-xs text-ink-40 tabular-nums shrink-0">{g.personas.length}</span>
+          </h3>
+          <ul className="divide-y divide-brand-10">
+            {g.personas.map(p => {
+              const a = antiguedad(p.start_date, hoy)
+              return (
+                <li key={p.id}>
+                  <Link href={`/portales/rrhh/colaboradores/${p.id}`}
+                        className="block px-3 py-2 hover:bg-brand-10/40 transition-colors">
+                    <span className="block text-sm text-ink-100 truncate">
+                      {p.first_name} {p.last_name}
+                      {p.status !== 'active' && (
+                        <span className="text-xs text-ink-40 ml-1.5">(inactivo)</span>
+                      )}
+                    </span>
+                    <span className="block text-xs text-ink-40 truncate">
+                      {p.sede || 'Sin sede'}{a && ` · ${textoAntiguedad(a)}`}
+                    </span>
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      ))}
     </div>
   )
 }

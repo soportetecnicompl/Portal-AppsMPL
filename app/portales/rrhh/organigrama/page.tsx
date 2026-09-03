@@ -1,5 +1,6 @@
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getLineaDeMando, getPadronOrganigrama } from '@/lib/rrhh/organigrama-server'
+import { getDepartamentos } from '@/lib/rrhh/catalogos'
 import { describirAlcance } from '@/lib/rrhh/alcance'
 import { OrganigramaView } from '@/components/rrhh/organigrama-view'
 import { Migaja } from '@/components/migaja'
@@ -12,9 +13,12 @@ export default async function OrganigramaPage() {
   // la cadena de jefes hacia arriba—, que es la respuesta a "dónde estoy". Nada lateral: ni sus
   // pares, ni otras ramas.
   const soloLinea = alcance.tipo === 'propio'
-  const padron = soloLinea
-    ? await getLineaDeMando(alcance.employeeId)
-    : await getPadronOrganigrama(alcance)
+  const [padron, departamentos] = await Promise.all([
+    soloLinea ? getLineaDeMando(alcance.employeeId) : getPadronOrganigrama(alcance),
+    // Los inactivos también: alguien puede seguir asignado a un departamento desactivado, y la
+    // vista agrupada tiene que poder nombrarlo en vez de decir "desconocido".
+    getDepartamentos({ incluirInactivos: true }),
+  ])
 
   return (
     <div className="p-6 space-y-5">
@@ -28,6 +32,7 @@ export default async function OrganigramaPage() {
       </header>
       <OrganigramaView
         padron={padron}
+        departamentos={departamentos}
         // La fecha la calcula el servidor: la antigüedad no puede depender del reloj del navegador.
         hoy={new Date().toISOString().slice(0, 10)}
         puedeEditar={perms.canEdit}
