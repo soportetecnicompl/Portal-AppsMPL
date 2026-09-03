@@ -2,8 +2,8 @@
 import { useMemo, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import {
-  CircleCheck, FileText, HeartPulse, Info, Paperclip, Plus, Send, ShieldCheck, TriangleAlert,
-  Wrench, X,
+  CircleCheck, FileText, HeartPulse, Info, MessageSquare, Paperclip, Pencil, Plus, Send,
+  ShieldCheck, TriangleAlert, Wrench, X,
 } from 'lucide-react'
 import { crearUrlSubida, registrarDocumento } from '@/lib/rrhh/documentos-actions'
 import { validarDocumento } from '@/lib/rrhh/documentos'
@@ -12,6 +12,10 @@ import type { IncapacidadResuelta } from '@/lib/rrhh/incapacidades-server'
 import {
   anularIncapacidad, confirmarIncapacidad, registrarIncapacidad, reportarIncapacidad, repararDias,
 } from '@/lib/rrhh/incapacidades-actions'
+import { puedeEditarIncapacidad } from '@/lib/rrhh/edicion'
+import type { Comentario } from '@/lib/rrhh/comentarios-server'
+import { HiloComentarios } from '@/components/rrhh/hilo-comentarios'
+import { ModalEditarIncapacidad } from '@/components/rrhh/modal-editar-incapacidad'
 
 /**
  * Las incapacidades: registrarlas, verlas y anularlas.
@@ -92,11 +96,17 @@ interface Props {
   puedeEditar: boolean
   /** El colaborador sobre sí mismo: avisa de una incapacidad para que RRHH la confirme. */
   puedeReportar: boolean
+  miEmail: string
+  /** Los hilos de cada caso, por id. Un id sin hilo simplemente no está. */
+  comentarios: Record<string, Comentario[]>
 }
 
 export function IncapacidadesView({
-  incapacidades, colaboradores, puedeEditar, puedeReportar,
+  incapacidades, colaboradores, puedeEditar, puedeReportar, miEmail, comentarios,
 }: Props) {
+  // Uno a la vez: dos hilos abiertos hacen saltar la lista cada vez que se escribe.
+  const [hilo, setHilo] = useState<string | null>(null)
+  const [editando, setEditando] = useState<IncapacidadResuelta | null>(null)
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [aviso, setAviso] = useState<{ msg: string; ok: boolean } | null>(null)
@@ -259,6 +269,16 @@ export function IncapacidadesView({
 
   return (
     <div className="space-y-4">
+      {editando && (
+        <ModalEditarIncapacidad
+          incapacidad={editando}
+          miEmail={miEmail}
+          puedeEditar={puedeEditar}
+          onCerrar={() => setEditando(null)}
+          onGuardado={msg => { setEditando(null); mostrar(msg) }}
+        />
+      )}
+
       {aviso && (
         <div className={`flex items-start gap-2 px-4 py-2.5 rounded-sm text-sm border ${
           aviso.ok ? 'bg-success-10 text-success-200 border-success-150/25'
@@ -592,6 +612,12 @@ export function IncapacidadesView({
                         Anulada por {i.anulado_por_email || 'alguien'}: {i.motivo_anulacion}
                       </p>
                     )}
+
+                    {i.motivo_modificacion && (
+                      <p className="text-xs text-warning-150 mt-1 leading-relaxed">
+                        Modificada por {i.modificado_por_email}: {i.motivo_modificacion}
+                      </p>
+                    )}
                   </div>
 
                   {/* El reparto, o el motivo por el que no hay. Nunca un número sin respaldo. */}
@@ -620,8 +646,39 @@ export function IncapacidadesView({
                   </div>
                 </div>
 
-                {puedeEditar && !anulada && (
-                  <div className="mt-2 flex items-center gap-2 flex-wrap">
+                <div className="mt-2 flex items-center gap-2 flex-wrap">
+                  {/*
+                    El hilo y el botón de editar NO dependen de `puedeEditar`: quien reportó su
+                    propia incapacidad puede corregirla mientras no esté confirmada, y comentar es
+                    de cualquiera cuyo alcance llegue a la fila. Lo que sí sigue siendo de RRHH es
+                    confirmar, completar días y anular.
+                  */}
+                  <button type="button" onClick={() => setHilo(h => (h === i.id ? null : i.id))}
+                          aria-expanded={hilo === i.id}
+                          className={`text-xs px-2.5 py-1 rounded-sm border transition-colors inline-flex items-center gap-1.5 ${
+                            hilo === i.id
+                              ? 'border-brand text-brand-100 bg-brand-10'
+                              : 'border-brand-20 text-ink-60 hover:border-brand hover:text-ink-100'
+                          }`}>
+                    <MessageSquare className="w-3 h-3" strokeWidth={2} aria-hidden />
+                    Comentarios
+                    {(comentarios[i.id]?.length ?? 0) > 0 && (
+                      <span className="tabular-nums font-semibold">{comentarios[i.id]!.length}</span>
+                    )}
+                  </button>
+
+                  {puedeEditarIncapacidad(i.estado, {
+                    esPropia: i.registrado_por_email === miEmail, canEdit: puedeEditar,
+                  }).ok && (
+                    <button type="button" onClick={() => setEditando(i)} disabled={isPending}
+                            className="text-xs px-2.5 py-1 rounded-sm border border-brand-20 text-ink-60 hover:border-brand hover:text-ink-100 disabled:opacity-50 transition-colors inline-flex items-center gap-1.5">
+                      <Pencil className="w-3 h-3" strokeWidth={2} aria-hidden />
+                      Modificar
+                    </button>
+                  )}
+
+                  {puedeEditar && !anulada && (
+                    <>
                     {reportada && (
                       <button type="button" onClick={() => confirmar(i.id)} disabled={isPending}
                               className="text-xs px-2.5 py-1 rounded-sm bg-brand-100 text-ink-0 hover:bg-brand-hover disabled:opacity-50 transition-colors inline-flex items-center gap-1.5">
@@ -657,7 +714,17 @@ export function IncapacidadesView({
                         Anular
                       </button>
                     )}
-                  </div>
+                    </>
+                  )}
+                </div>
+
+                {hilo === i.id && (
+                  <HiloComentarios
+                    sobre={{ tipo: 'incapacidad', id: i.id }}
+                    comentarios={comentarios[i.id] ?? []}
+                    miEmail={miEmail}
+                    vacio="Nadie comentó esta incapacidad todavía."
+                  />
                 )}
               </li>
             )

@@ -5,6 +5,7 @@ import { proximoVencimiento } from '@/lib/rrhh/saldo'
 import { getAusencias, getFeriados, getSolicitudes } from '@/lib/rrhh/solicitudes'
 import { agruparEnTramos } from '@/lib/rrhh/calendario'
 import { antiguedad, diasVacacionesPorAntiguedad, textoAntiguedad } from '@/lib/rrhh/organigrama'
+import { getComentariosDeSolicitudes } from '@/lib/rrhh/comentarios-server'
 import { MisVacacionesView } from '@/components/rrhh/mis-vacaciones-view'
 import { Migaja } from '@/components/migaja'
 import { CalendarPlus, UserX } from 'lucide-react'
@@ -58,6 +59,10 @@ export default async function MisVacacionesPage() {
     getFeriados(),
   ])
 
+  const comentarios = Object.fromEntries(
+    await getComentariosDeSolicitudes(solicitudes.map(s => s.id)),
+  )
+
   const anios = antiguedad(yo?.start_date, hoy)
 
   // Las ausencias que RRHH registró directamente —incapacidades, faltas— no tienen solicitud, así
@@ -95,6 +100,8 @@ export default async function MisVacacionesPage() {
         </a>
       </header>
       <MisVacacionesView
+        miEmail={email}
+        comentarios={comentarios}
         saldo={saldo}
         vencimiento={saldo ? proximoVencimiento(saldo.saldo) : null}
         solicitudes={solicitudes}

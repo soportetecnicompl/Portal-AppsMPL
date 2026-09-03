@@ -2,6 +2,7 @@ import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { describirAlcance } from '@/lib/rrhh/alcance'
 import { getColaboradores } from '@/lib/rrhh/queries'
 import { getIncapacidades } from '@/lib/rrhh/incapacidades-server'
+import { getComentariosDeIncapacidades } from '@/lib/rrhh/comentarios-server'
 import { IncapacidadesView } from '@/components/rrhh/incapacidades-view'
 import { Migaja } from '@/components/migaja'
 
@@ -17,7 +18,7 @@ export default async function IncapacidadesPage({
 }: {
   searchParams: Promise<{ ver?: string }>
 }) {
-  const { perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance } = await requireRrhhPerms()
   const { ver } = await searchParams
 
   // Por defecto sólo las vigentes: las anuladas son historia y se piden. "Vigentes" son DOS
@@ -29,6 +30,12 @@ export default async function IncapacidadesPage({
     getIncapacidades(alcance, { soloVigentes }),
     getColaboradores(alcance),
   ])
+
+  // Los hilos de toda la lista en UNA consulta, por el mismo motivo que en la bandeja de
+  // vacaciones: pedirlos por fila serían N consultas para pintar una pantalla.
+  const comentarios = Object.fromEntries(
+    await getComentariosDeIncapacidades(incapacidades.map(i => i.id)),
+  )
 
   return (
     <div className="p-6 space-y-5">
@@ -70,6 +77,8 @@ export default async function IncapacidadesPage({
         // resuelve el employee_id del correo de la sesión, así que este flag decide si se OFRECE
         // el formulario, no a quién puede afectar.
         puedeReportar={!perms.canEdit && alcance.tipo === 'propio'}
+        miEmail={email}
+        comentarios={comentarios}
       />
     </div>
   )
