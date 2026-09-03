@@ -1306,3 +1306,81 @@ update rrhh_parametros_legales
 Si el número cambia después por una reforma, **no se edita la fila**: se le pone `vigente_hasta` a la
 vieja y se inserta la nueva con su `vigente_desde`. Así una incapacidad de marzo se sigue
 recalculando con la regla que regía en marzo.
+
+---
+
+# Acceso para usuarios de otros dominios
+
+## 27-quinquies. ⚠️ ANTES de desplegar: quién quedaría fuera
+
+`portal_users.active` **pasa a revocar el acceso de verdad**. Hasta ahora esa columna sólo servía
+para no quedarse sin super admin: desactivar a alguien **no le quitaba nada** — seguía entrando y
+viendo lo mismo. Ahora los tres guards (RRHH, IT Manager y Administración) la respetan.
+
+**Corré esto antes de desplegar.** Si devuelve filas, esas personas pierden el acceso al desplegar:
+
+```sql
+select u.email, u.full_name, u.is_super_admin,
+       array_agg(a.portal_id || ':' || a.role) as accesos
+  from portal_users u
+  left join user_portal_access a on a.user_id = u.id
+ where u.active = false
+ group by u.id, u.email, u.full_name, u.is_super_admin;
+```
+
+Lo esperado es cero filas. Si sale alguna y su acceso debe seguir, reactivala
+(`update portal_users set active = true where email = '...'`) antes de desplegar.
+
+## 28-quinquies. La decimoquinta migración
+
+`20260903000001_portal_users_correo_normalizado.sql` — normaliza los correos existentes a minúsculas
+y crea `portal_users_email_lower_unico`.
+
+**Por qué ahora:** `portal_users.email` es UNIQUE, pero un UNIQUE de Postgres distingue mayúsculas, y
+`getPortalUserByEmail` busca con el correo ya en minúsculas. Una fila guardada como `Ana@Mpl.hn`
+queda **invisible para el portal**. Era latente mientras el único camino era la pantalla de
+administración (que ya guardaba en minúsculas); deja de serlo en cuanto se creen usuarios a mano en
+el SQL Editor. El síntoma sería el peor de diagnosticar: *"le creé el usuario y no puede entrar"*,
+con la fila a la vista en la tabla.
+
+Si la migración falla al crear el índice, hay dos filas que son la misma persona escrita distinto:
+
+```sql
+select lower(btrim(email)) as correo, count(*), array_agg(id)
+  from portal_users group by 1 having count(*) > 1;
+```
+
+## 29-quinquies. Cómo dar acceso a alguien de otro dominio
+
+**Desde la pantalla de Administración** (`/portales/admin`), que ya acepta cualquier dominio. Es el
+camino recomendado: crea la fila, normaliza el correo y manda el correo de bienvenida.
+
+**A mano**, si preferís SQL:
+
+```sql
+insert into portal_users (email, full_name, is_super_admin, active)
+values ('juan.perez@otraempresa.hn', 'Juan Pérez', false, true)
+on conflict (email) do update set active = true, full_name = excluded.full_name;
+
+insert into user_portal_access (user_id, portal_id, role)
+select u.id, 'rrhh', 'colaborador' from portal_users u
+ where u.email = 'juan.perez@otraempresa.hn'
+on conflict (user_id, portal_id) do update set role = excluded.role;
+```
+
+**Si el rol es `colaborador` o `jefatura`**, hace falta además una fila en `employees` con **el mismo
+correo**: esos dos roles tienen alcance propio o de equipo, y sin persona en el padrón el portal
+muestra *"Falta vincular tu usuario"* en lugar de las pantallas.
+
+**Para quitarle el acceso:** `update portal_users set active = false where email = '...'`. Ahora sí
+lo saca de todos los portales y le cierra el inicio de sesión.
+
+## 30-quinquies. Variable de entorno opcional
+
+`AUTH_DOMINIOS_PERMITIDOS` — lista separada por comas de dominios que entran **sin invitación**. Si
+no se define, sólo `mpl.hn`, que es el comportamiento de siempre.
+
+Sirve si alguna empresa del grupo tiene su propio dominio y querés que su gente entre sin invitarla
+una por una. **Pensalo dos veces:** abrir un dominio deja entrar a cualquiera que hoy o mañana tenga
+una dirección en él, incluida gente que ya se fue. Y no ahorra trabajo — para darle acceso a un
+portal hay que crear la fila de `portal_users` de todos modos.

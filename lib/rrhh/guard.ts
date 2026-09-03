@@ -88,6 +88,16 @@ export async function requireRrhhPerms(): Promise<ContextoRrhh> {
   if (!email) throw new ErrorRrhh('no_autenticado', 'No autenticado')
 
   const portalUser = await getPortalUserByEmail(email)
+
+  // `active` REVOCA. Hasta ahora esta columna sólo servía para no quedarse sin super admin, así que
+  // desactivar a alguien no le quitaba nada: seguía entrando y viendo lo mismo. Con gente invitada
+  // de fuera del dominio eso deja de ser tolerable — para ellos la invitación es lo único que los
+  // deja entrar, y desactivarla tiene que bastar. Se comprueba ANTES que el super admin: un super
+  // admin desactivado tampoco pasa.
+  if (portalUser && !portalUser.active) {
+    throw new ErrorRrhh('sin_acceso', 'Tu usuario del portal está desactivado')
+  }
+
   const isSuperAdmin = portalUser?.is_super_admin ?? false
   const access = portalUser?.access?.find(a => a.portal_id === PORTAL_ID)
   if (!isSuperAdmin && !access) {
