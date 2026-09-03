@@ -1213,3 +1213,96 @@ Meeus/Jones/Butcher: coincide con lo cargado en los cinco.
   (§14-quinquies).
 - **Los feriados de 2031 en adelante.** Los fijos se sembraron hasta 2030, así que 2031 no tiene
   ninguno — y eso el aviso sí lo detecta. Hay tiempo.
+
+---
+
+# Los tres parámetros de incapacidad — investigados, no cargados
+
+## 23-quinquies. El resultado, en una línea
+
+**Los tres siguen en nulo, y es el resultado correcto.** Se investigaron los tres tipos por tres
+ángulos independientes —la ley, el IHSS y la práctica de planilla hondureña— y cada número que
+apareció se sometió a refutación con tres lentes distintas: vigencia, ámbito, y si el modelo
+"N días a cargo del patrono" siquiera describe el caso.
+
+**Siete afirmaciones, las siete refutadas.** Ninguna sobrevivió.
+
+| Tipo | Los ángulos dijeron | Refutación | Resultado |
+| --- | --- | --- | --- |
+| Enfermedad | 3 días (los tres ángulos coincidieron) | 2/3, 3/3 y 3/3 en contra | no se puede afirmar |
+| Maternidad | 0 días (los tres) | 3/3 en cada uno | el modelo no encaja |
+| Riesgo profesional | dos nulos y un 3 | 3/3 en contra | no se puede afirmar |
+
+**La causa raíz:** la política de red del entorno donde se investigó deniega el acceso a
+`tsc.gob.hn`, `ihss.hn`, `bvs.hn`, `trabajo.gob.hn` y `congresonacional.hn`. **No se abrió un solo
+documento normativo.** Todo lo que circula viene de resúmenes de buscador y de guías de planilla que
+se copian entre sí — y ocho guías que se copian no son ocho confirmaciones.
+
+## 24-quinquies. Lo que sí cambió: la pregunta
+
+`20260903000000_rrhh_parametros_incapacidad_nota.sql` **no carga ningún valor.** Reemplaza la nota de
+las tres claves —que decía "confirmar con el contador"— por lo que hay que preguntar y dónde está la
+respuesta. Sólo toca filas con `valor is null`, así que si alguien ya cargó un número, no lo pisa.
+
+### Enfermedad: el "3" tiene un problema de fondo
+
+El "3 días a cargo del patrono" que repite toda la literatura **no tiene artículo citable**, y
+descansa en un salto lógico: el Art. 70 del Reglamento de Aplicación dice que el IHSS empieza a pagar
+el **cuarto día**. Eso es el período de carencia del asegurador, no una obligación del patrono.
+*"El IHSS no paga los días 1 a 3"* y *"el patrono paga los días 1 a 3"* son dos proposiciones
+distintas, y de la primera no se sigue la segunda.
+
+Y hay un origen alternativo muy plausible para ese número: el **Art. 48** del mismo reglamento de 2020
+fija un umbral de "tres días calendario" para la **facultad del médico de empresa** de extender
+incapacidades sin visto bueno de la jefatura médica. Nada que ver con quién paga.
+
+### Maternidad: no cargar 0, y el modelo necesita otra forma
+
+Un 0 en "días a cargo del patrono" **no** dice "no hay período de espera": el sistema lo lee como *el
+patrono no debe nada* y **apaga el aviso**. Es exactamente lo contrario de la realidad — en maternidad
+el patrono paga un **complemento todos los días**, o el 100% si la trabajadora no califica para el
+subsidio.
+
+**Nota de diseño:** para configurar maternidad correctamente hace falta una clave de otra forma
+(complemento porcentual sobre todo el período) más una bandera "sin derecho a subsidio IHSS → patrono
+100%". Mientras esa clave no exista, este parámetro no puede describir el caso, y dejarlo nulo es lo
+honesto.
+
+### Riesgo profesional: régimen equivocado, y puede que no esté pagando
+
+Es un **régimen separado** del IHSS, financiado con aportación exclusivamente patronal. El 66% que
+citan las fuentes queda **por debajo** del piso del 75% que el Código del Trabajo fija para la
+incapacidad temporal por riesgo profesional — señal de que ese pasaje describe enfermedad común.
+
+Y hay que **preguntarle por escrito al IHSS si hoy está pagando** estos subsidios: desde el memorando
+510-RSRP-20-IHSS de agosto de 2020 el régimen dejó de pagar por déficit y devolvía las incapacidades
+al patrono con reembolso posterior; en enero de 2025 se anunció la reanudación. Si sigue sin pagar, el
+patrono financia el 100% del período y ningún parámetro de "días" describe la realidad.
+
+## 25-quinquies. Dos cosas más que el contador tiene que cerrar
+
+**La vigencia está comprometida.** El Reglamento de Incapacidad Temporal de 2020 se emitió por
+resoluciones "CI IHSS-RSAS", dentro del régimen que creó el **Decreto 56-2015 — declarado
+inconstitucional en su totalidad** (certificación en La Gaceta No. 36,061 del 27-10-2022). Hay que
+preguntarle al IHSS bajo qué acto sigue aplicándose.
+
+**El techo de cotización es el dato que más dinero mueve.** El subsidio del 66% se calcula sobre el
+salario base **topado**, no sobre el salario real. En una correduría buena parte de la planilla está
+por encima del techo, así que el complemento a cargo del patrono es mucho mayor que el "34%" que
+repiten las guías. La regla correcta es *patrono = salario real del período menos el subsidio
+efectivamente otorgado*, nunca un porcentaje fijo.
+
+## 26-quinquies. Cuando lleguen los números
+
+Una clave por vez, con el artículo exacto en `fuente`:
+
+```sql
+update rrhh_parametros_legales
+   set valor = <dias>, unidad = 'dias_calendario',
+       fuente = '<ley, reglamento y ARTÍCULO exacto>', nota = '', updated_at = now()
+ where clave = 'incapacidad.enfermedad.dias_patrono' and vigente_hasta is null;
+```
+
+Si el número cambia después por una reforma, **no se edita la fila**: se le pone `vigente_hasta` a la
+vieja y se inserta la nueva con su `vigente_desde`. Así una incapacidad de marzo se sigue
+recalculando con la regla que regía en marzo.
