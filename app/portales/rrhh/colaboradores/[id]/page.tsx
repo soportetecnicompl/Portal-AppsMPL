@@ -5,6 +5,7 @@ import { getContratos, getContratoVigente, getExpediente, getMovimientos } from 
 import { getEquiposAsignados, getLicenciasAsignadas } from '@/lib/rrhh/ficha'
 import { getDocumentos } from '@/lib/rrhh/documentos-server'
 import { getDetalle } from '@/lib/rrhh/detalle-server'
+import { getContratoDocumento, getVistaPreviaContrato } from '@/lib/rrhh/contratos-documento-server'
 import { getDepartamentos, getPuestos } from '@/lib/rrhh/catalogos'
 import { getProcesos } from '@/lib/rrhh/procesos-server'
 import { getIncapacidadesDe } from '@/lib/rrhh/incapacidades-server'
@@ -40,6 +41,13 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
   */
   const esPropio = (await miColaboradorId(email)) === id
 
+  /*
+    ── El documento del contrato vigente ──
+    Se resuelve DESPUÉS de leer los contratos porque necesita el id del vigente. La vista previa
+    sólo se pide con permiso de compensación: el texto lleva el salario adentro, así que pedirla
+    sin el permiso sería la puerta de atrás al dato que el resto del módulo protege por columnas.
+  */
+
   const [expediente, contratos, vigente, movimientos, equipos, licencias, documentos, detalle, departamentos, puestosCatalogo, procesos, incapacidades, evaluaciones, amonestaciones] =
     await Promise.all([
       getExpediente(alcance, verComp, id),
@@ -66,6 +74,14 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
   // discriminada obliga a comprobarlo: sin el `vigente.compensacion` esto no compila.
   // `hoy` se calcula arriba, en el SERVIDOR: si el cálculo de vencimientos usara la fecha del
   // navegador, cambiar el reloj de la máquina cambiaría qué documentos están vencidos.
+  const idVigente = contratos.find(x => x.vigente)?.id ?? null
+  const [contratoDocumento, previa] = await Promise.all([
+    idVigente ? getContratoDocumento(alcance, verComp, idVigente) : Promise.resolve(null),
+    idVigente && verComp
+      ? getVistaPreviaContrato(alcance, idVigente, hoy)
+      : Promise.resolve(null),
+  ])
+
   const salarioMensual = vigente && vigente.compensacion ? vigente.salario_base : null
   const costo = costoAnual({ salarioMensual, equipos, licencias })
 
@@ -113,6 +129,10 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
         puedeVerCompensacion={verComp}
         puedeEditar={perms.canEdit}
         puedeEditarContacto={perms.canEdit || esPropio}
+        contratoDocumento={contratoDocumento}
+        contratoVistaPrevia={previa?.resolucion ?? null}
+        hayPlantillaContrato={(previa?.plantilla?.cuerpo ?? '').trim() !== ''}
+        esPropio={esPropio}
         puedeEliminar={perms.canDelete}
       />
     </div>

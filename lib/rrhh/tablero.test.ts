@@ -219,7 +219,7 @@ describe('pendientesDe', () => {
     ({ id, estado, desde: '2026-08-01', hasta: '2026-08-05' })
 
   it('junta solicitudes pendientes e incapacidades sin confirmar', () => {
-    const r = pendientesDe([sol('s1', 'pendiente')], [inc('i1', 'reportada')])
+    const r = pendientesDe([sol('s1', 'pendiente')], [inc('i1', 'reportada')], [])
     expect(r.map(x => x.clave)).toEqual(['incapacidad:i1', 'solicitud:s1'])
   })
 
@@ -227,28 +227,53 @@ describe('pendientesDe', () => {
     const r = pendientesDe(
       [sol('s1', 'aprobada'), sol('s2', 'rechazada'), sol('s3', 'cancelada')],
       [inc('i1', 'registrada'), inc('i2', 'anulada')],
+      [],
     )
     expect(r).toEqual([])
   })
 
   it('un borrador todavía no espera respuesta de nadie', () => {
-    expect(pendientesDe([sol('s1', 'borrador')], [])).toEqual([])
+    expect(pendientesDe([sol('s1', 'borrador')], [], [])).toEqual([])
   })
 
   it('cada pendiente lleva a dónde resolverlo', () => {
-    const r = pendientesDe([sol('s1', 'pendiente')], [inc('i1', 'reportada')])
+    const r = pendientesDe([sol('s1', 'pendiente')], [inc('i1', 'reportada')], [])
     expect(r.find(x => x.clave === 'solicitud:s1')!.href).toBe('/portales/rrhh/mis-vacaciones')
     expect(r.find(x => x.clave === 'incapacidad:i1')!.href).toBe('/portales/rrhh/incapacidades')
+  })
+
+  /**
+   * Un contrato sin firmar no caduca solo ni se resuelve esperando. Si no apareciera acá, el
+   * colaborador tendría que entrar a su expediente y abrir la pestaña de contrato para enterarse
+   * de que hay algo esperándolo — y nadie hace eso.
+   */
+  it('un contrato emitido espera la firma y lo dice', () => {
+    const r = pendientesDe([], [], [{ contratoId: 'c1', enviadoEl: '2026-10-01T12:00:00Z' }])
+    expect(r).toEqual([{
+      clave: 'contrato:c1',
+      etiqueta: 'Contrato pendiente de firma',
+      detalle: 'Emitido el 2026-10-01',
+      href: '/portales/rrhh/mi-expediente',
+    }])
+  })
+
+  it('las claves de contrato tampoco chocan con las otras dos', () => {
+    const r = pendientesDe(
+      [sol('mismo', 'pendiente')],
+      [inc('mismo', 'reportada')],
+      [{ contratoId: 'mismo', enviadoEl: '2026-10-01T12:00:00Z' }],
+    )
+    expect(new Set(r.map(x => x.clave)).size).toBe(3)
   })
 
   it('las claves no chocan entre los dos orígenes', () => {
     // Un id de solicitud y uno de incapacidad podrían coincidir; sin prefijo, React vería dos
     // hijos con la misma key y descartaría uno.
-    const r = pendientesDe([sol('mismo', 'pendiente')], [inc('mismo', 'reportada')])
+    const r = pendientesDe([sol('mismo', 'pendiente')], [inc('mismo', 'reportada')], [])
     expect(new Set(r.map(x => x.clave)).size).toBe(2)
   })
 
   it('sin nada pendiente devuelve vacío', () => {
-    expect(pendientesDe([], [])).toEqual([])
+    expect(pendientesDe([], [], [])).toEqual([])
   })
 })

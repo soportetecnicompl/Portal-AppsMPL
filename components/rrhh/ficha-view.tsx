@@ -16,6 +16,9 @@ import type { Dependiente, Educacion, EmpleoAnterior } from '@/lib/rrhh/detalle-
 import { DetalleView } from './detalle-view'
 import { CampoCatalogoFicha } from '@/components/rrhh/campo-catalogo-ficha'
 import { BloqueEditableFicha } from '@/components/rrhh/bloque-editable-ficha'
+import { ContratoDocumentoPanel } from '@/components/rrhh/contrato-documento-panel'
+import type { ContratoDocumento } from '@/lib/rrhh/contratos-documento-server'
+import type { Resolucion } from '@/lib/rrhh/contrato-documento'
 import { asignarDepartamento, asignarPuesto } from '@/lib/rrhh/actions'
 import { guardarContacto, guardarIdentidad } from '@/lib/rrhh/expediente-actions'
 
@@ -53,12 +56,20 @@ interface Props {
    */
   puedeEditarContacto: boolean
   puedeEliminar: boolean
+  /** El documento del contrato VIGENTE, si se generó. */
+  contratoDocumento: ContratoDocumento | null
+  /** Cómo quedaría el contrato vigente con los datos de hoy. null sin permiso de compensación. */
+  contratoVistaPrevia: Resolucion | null
+  hayPlantillaContrato: boolean
+  /** Si quien mira ES esta persona. Lo resuelve el servidor contra el padrón, no la URL. */
+  esPropio: boolean
 }
 
 export function FichaView({
   colaborador: c, departamentos, puestos, expediente, contratos, movimientos,
   equipos, licencias, documentos, dependientes, educacion, empleos, hoy, costo,
   puedeVerCompensacion, puedeEditar, puedeEditarContacto, puedeEliminar,
+  contratoDocumento, contratoVistaPrevia, hayPlantillaContrato, esPropio,
 }: Props) {
   const [pestania, setPestania] = useState<Pestania>('expediente')
 
@@ -157,7 +168,18 @@ export function FichaView({
           puedeEditarContacto={puedeEditarContacto}
         />
       )}
-      {pestania === 'contrato' && <Contratos contratos={contratos} vigente={vigente} />}
+      {pestania === 'contrato' && (
+        <Contratos
+          contratos={contratos}
+          vigente={vigente}
+          nombre={`${c.first_name} ${c.last_name}`.trim()}
+          documento={contratoDocumento}
+          vistaPrevia={contratoVistaPrevia}
+          hayPlantilla={hayPlantillaContrato}
+          puedeGenerar={puedeEditar && puedeVerCompensacion}
+          esPropio={esPropio}
+        />
+      )}
       {pestania === 'detalle' && (
         <DetalleView
           employeeId={c.id}
@@ -330,10 +352,37 @@ function Expediente({
   )
 }
 
-function Contratos({ contratos, vigente }: { contratos: ContratoVisible[]; vigente?: ContratoVisible }) {
+function Contratos({
+  contratos, vigente, nombre, documento, vistaPrevia, hayPlantilla, puedeGenerar, esPropio,
+}: {
+  contratos: ContratoVisible[]
+  vigente?: ContratoVisible
+  nombre: string
+  documento: ContratoDocumento | null
+  vistaPrevia: Resolucion | null
+  hayPlantilla: boolean
+  puedeGenerar: boolean
+  esPropio: boolean
+}) {
   if (contratos.length === 0) return <Aviso>Este colaborador todavía no tiene contratos registrados.</Aviso>
   return (
     <div className="space-y-4">
+      {/*
+        El documento va con el contrato VIGENTE y no con cada fila del historial. Un contrato
+        cerrado ya cumplió su función; el que se firma es el que rige. Los cerrados que tengan
+        documento se imprimen desde su propia ruta si hace falta.
+      */}
+      {vigente && (
+        <ContratoDocumentoPanel
+          contratoId={vigente.id}
+          documento={documento}
+          vistaPrevia={vistaPrevia}
+          hayPlantilla={hayPlantilla}
+          nombreDelColaborador={nombre}
+          puedeGenerar={puedeGenerar}
+          esElTitular={esPropio}
+        />
+      )}
       {vigente?.compensacion && (
         <div className="bg-ink-0 border border-brand-10 rounded-md p-4 flex flex-wrap gap-x-8 gap-y-2">
           <Metrica k="Salario base mensual" v={lempiras(vigente.salario_base)} />
