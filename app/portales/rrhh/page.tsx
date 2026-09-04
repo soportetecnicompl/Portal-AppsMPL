@@ -11,6 +11,8 @@ import { PoliticasView } from '@/components/rrhh/politicas-view'
 import { getPoliticas } from '@/lib/rrhh/politicas'
 import { PlantillaContratoView } from '@/components/rrhh/plantilla-contrato-view'
 import { getPlantillasContrato } from '@/lib/rrhh/contratos-documento-server'
+import { ParametrosLegalesView } from '@/components/rrhh/parametros-legales-view'
+import { getParametrosIncapacidad } from '@/lib/rrhh/incapacidades-server'
 import { Migaja } from '@/components/migaja'
 
 /**
@@ -34,7 +36,7 @@ export default async function RrhhPage() {
       : '/portales/rrhh/colaboradores')
   }
 
-  const [empresas, departamentos, centrosCosto, puestos, conteos, resumen, colaboradores, politicas, plantillas] = await Promise.all([
+  const [empresas, departamentos, centrosCosto, puestos, conteos, resumen, colaboradores, politicas, plantillas, parametros] = await Promise.all([
     getEmpresas(),
     getDepartamentos({ incluirInactivos: true }),
     // Los inactivos también: un departamento puede seguir apuntando a uno desactivado, y la
@@ -53,6 +55,9 @@ export default async function RrhhPage() {
     getPoliticas(),
     // La plantilla del contrato, por lo mismo: es el texto que va a firmar todo el mundo.
     getPlantillasContrato(),
+    // TODAS las vigencias, no sólo la abierta: la pantalla muestra la historia, que es la razón
+    // entera de que esta tabla esté versionada.
+    getParametrosIncapacidad(),
   ])
 
   return (
@@ -70,6 +75,7 @@ export default async function RrhhPage() {
         puedeEliminar={perms.canDelete}
       />
       <PoliticasView politicas={politicas} puedeEditar={perms.canEdit} />
+      <ParametrosLegalesView parametros={parametros} puedeEditar={perms.canEdit} />
       <PlantillaContratoView plantillas={plantillas} puedeEditar={perms.canEdit} />
     </div>
   )
