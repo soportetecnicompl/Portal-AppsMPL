@@ -193,6 +193,11 @@ export function MisVacacionesView({
                         {sol.aprobador_email}: {sol.resolucion}
                       </span>
                     )}
+                    {sol.excepcion_anticipacion && (
+                      <span className="block text-xs text-warning-150 mt-0.5">
+                        Autorizada sin la anticipación mínima: {sol.excepcion_anticipacion}
+                      </span>
+                    )}
                     {sol.motivo_modificacion && (
                       <span className="block text-xs text-warning-150 mt-0.5">
                         Modificada por {sol.modificado_por_email}: {sol.motivo_modificacion}

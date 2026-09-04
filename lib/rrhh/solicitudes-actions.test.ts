@@ -119,6 +119,52 @@ describe('las acciones de solicitudes', () => {
    * distintas y nadie sepa cuál vale — el mismo motivo por el que el saldo no es una columna.
    * Ahora las dos pasan por `lib/rrhh/saldo-server.ts`.
    */
+  /**
+   * ── Los DOS caminos que fijan una fecha ──
+   *
+   * Un mínimo de anticipación que sólo cuida la creación no es un mínimo: bastaría pedir para
+   * dentro de un mes y después editar la solicitud moviéndola a mañana. La regla tiene que estar
+   * en los dos lugares, y este test es lo que impide que el segundo se pierda en un refactor.
+   */
+  it('la anticipación mínima se comprueba al crear Y al editar', () => {
+    for (const accion of ['crearSolicitud', 'editarSolicitud']) {
+      expect(codigo(bloque(accion)), `${accion} no revisa la anticipación`)
+        .toMatch(/await revisarAnticipacion\(/)
+    }
+  })
+
+  /**
+   * La excepción se GUARDA en la solicitud, en los dos caminos. Validar y no guardar dejaría
+   * pasar la solicitud sin que quede rastro de que llegó tarde con permiso — que es justo lo que
+   * quien aprueba necesita ver.
+   */
+  it('las dos escriben la excepción que devolvió la validación', () => {
+    for (const accion of ['crearSolicitud', 'editarSolicitud']) {
+      expect(codigo(bloque(accion)), `${accion} no guarda la excepción`)
+        .toMatch(/excepcion_anticipacion: anticipacion\.excepcion/)
+    }
+  })
+
+  /** El helper privado que aplica la política, acotado para no arrastrar la acción siguiente. */
+  const revisor = () => codigo(fuente.slice(
+    fuente.indexOf('async function revisarAnticipacion'),
+    fuente.indexOf('export async function crearSolicitud'),
+  ))
+
+  /** `hoy` del navegador dejaría que cambiar el reloj de la máquina saltease la regla. */
+  it('la fecha de referencia de la anticipación sale del servidor', () => {
+    expect(revisor()).toMatch(/hoy: new Date\(\)\.toISOString\(\)/)
+  })
+
+  /** Quien aprueba es quien puede autorizar el retraso. Nunca el propio solicitante por serlo. */
+  it('la excepción se ata a canApprove y no a otro permiso', () => {
+    expect(revisor()).toMatch(/puedeExceptuar: canApprove/)
+    for (const accion of ['crearSolicitud', 'editarSolicitud']) {
+      expect(codigo(bloque(accion)), `${accion} no pasa canApprove`)
+        .toMatch(/revisarAnticipacion\([^)]*perms\.canApprove\)/)
+    }
+  })
+
   it('las acciones no vuelven a consultar los períodos por su cuenta al validar', () => {
     for (const nombre of ['crearSolicitud', 'resolverSolicitud']) {
       const c = codigo(bloque(nombre))

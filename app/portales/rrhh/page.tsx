@@ -7,6 +7,8 @@ import {
   getResumenPuestos,
 } from '@/lib/rrhh/catalogos'
 import { CatalogosView } from '@/components/rrhh/catalogos-view'
+import { PoliticasView } from '@/components/rrhh/politicas-view'
+import { getPoliticas } from '@/lib/rrhh/politicas'
 import { Migaja } from '@/components/migaja'
 
 /**
@@ -30,7 +32,7 @@ export default async function RrhhPage() {
       : '/portales/rrhh/colaboradores')
   }
 
-  const [empresas, departamentos, centrosCosto, puestos, conteos, resumen, colaboradores] = await Promise.all([
+  const [empresas, departamentos, centrosCosto, puestos, conteos, resumen, colaboradores, politicas] = await Promise.all([
     getEmpresas(),
     getDepartamentos({ incluirInactivos: true }),
     // Los inactivos también: un departamento puede seguir apuntando a uno desactivado, y la
@@ -45,6 +47,8 @@ export default async function RrhhPage() {
     getResumenPuestos(),
     // El alcance decide a quién ve: un analista ve las 44 personas, una jefatura solo su equipo.
     getColaboradores(alcance),
+    // Las políticas internas. No reciben alcance: no son la fila de nadie, aplican a todos.
+    getPoliticas(),
   ])
 
   return (
@@ -61,6 +65,7 @@ export default async function RrhhPage() {
         puedeEditar={perms.canEdit}
         puedeEliminar={perms.canDelete}
       />
+      <PoliticasView politicas={politicas} puedeEditar={perms.canEdit} />
     </div>
   )
 }

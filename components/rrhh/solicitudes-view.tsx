@@ -2,7 +2,8 @@
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import {
-  CalendarDays, Check, CircleCheck, Info, MessageSquare, Pencil, Plus, Send, TriangleAlert,
+  CalendarDays, Check, CircleCheck, Hourglass, Info, MessageSquare, Pencil, Plus, Send,
+  TriangleAlert,
   Users, X,
 } from 'lucide-react'
 import type { SolicitudConPersona } from '@/lib/rrhh/solicitudes'
@@ -34,6 +35,13 @@ interface Props {
   saldoPropio: number | null
   miEmail: string
   hoy: string
+  /**
+   * La anticipación mínima, ya resuelta por el servidor. `null` cuando no hay política
+   * configurada. Es una AYUDA para no equivocarse —el `min` del selector y una línea que dice la
+   * regla—, no la barrera: la barrera está en `crearSolicitud`, que la vuelve a comprobar con la
+   * fecha del servidor.
+   */
+  anticipacion: { dias: number; unidad: string; primerDia: string } | null
   puedeAprobar: boolean
   puedeCrear: boolean
   puedeEditar: boolean
@@ -43,7 +51,7 @@ interface Props {
 
 export function SolicitudesView({
   solicitudes, colaboradores, aniosFaltantes, solapamientos, saldoPropio, miEmail, hoy,
-  puedeAprobar, puedeCrear, puedeEditar, comentarios,
+  anticipacion, puedeAprobar, puedeCrear, puedeEditar, comentarios,
 }: Props) {
   // Qué hilo está abierto. Uno a la vez: dos hilos abiertos en una bandeja de 40 filas hacen que
   // la lista salte cada vez que se escribe.
@@ -56,10 +64,19 @@ export function SolicitudesView({
   const [filtro, setFiltro] = useState<'pendiente' | 'todas'>('pendiente')
   const [nueva, setNueva] = useState({
     employeeId: '', tipo: 'vacaciones' as TipoSolicitable,
-    desde: '', hasta: '', motivo: '',
+    desde: '', hasta: '', motivo: '', excepcionAnticipacion: '',
   })
   const [resolviendo, setResolviendo] = useState<{ s: SolicitudConPersona; a: EstadoSolicitud } | null>(null)
   const [nota, setNota] = useState('')
+
+  /*
+    Sólo las vacaciones tienen mínimo: un permiso por un velorio es inherentemente de hoy para hoy
+    (ver TIPOS_CON_ANTICIPACION en lib/rrhh/anticipacion.ts). La comparación es entre dos textos
+    ISO, así que no hay aritmética de fechas en el navegador que pueda correrse un día.
+  */
+  const pideAnticipacion = anticipacion !== null && nueva.tipo === 'vacaciones'
+  const necesitaExcepcion =
+    pideAnticipacion && puedeAprobar && nueva.desde !== '' && nueva.desde < anticipacion!.primerDia
 
   const visibles = useMemo(
     () => filtro === 'todas' ? solicitudes : solicitudes.filter(s => s.estado === filtro),
@@ -223,11 +240,45 @@ export function SolicitudesView({
                 <option key={t} value={t}>{metaTipoAusencia(t).label}</option>
               ))}
             </select>
-            <input type="date" className={INP} value={nueva.desde} min={hoy}
+            {/*
+              El `min` del selector es lo que evita el error ANTES de cometerlo: quien no puede
+              autorizar excepciones no llega siquiera a elegir una fecha que el servidor le va a
+              rechazar. A quien SÍ puede se le deja elegirla y se le pide el motivo abajo — si el
+              selector se lo bloqueara, la excepción no existiría en la práctica.
+            */}
+            <input type="date" className={INP} value={nueva.desde}
+              min={pideAnticipacion && !puedeAprobar ? anticipacion!.primerDia : hoy}
               onChange={e => setNueva(n => ({ ...n, desde: e.target.value }))} />
             <input type="date" className={INP} value={nueva.hasta} min={nueva.desde || hoy}
               onChange={e => setNueva(n => ({ ...n, hasta: e.target.value }))} />
           </div>
+          {pideAnticipacion && (
+            <p className="text-xs text-ink-40 leading-relaxed">
+              Las vacaciones se piden con al menos{' '}
+              <strong className="text-ink-60">
+                {anticipacion!.dias} {anticipacion!.unidad}
+              </strong>{' '}
+              de anticipación: el primer día que se puede pedir es el {anticipacion!.primerDia}.
+            </p>
+          )}
+
+          {/*
+            La excepción, sólo cuando de verdad hace falta: aparece al elegir una fecha que no
+            cumple, y sólo para quien aprueba. Un campo siempre visible se llenaría por costumbre y
+            dejaría de significar algo.
+          */}
+          {necesitaExcepcion && (
+            <div className="bg-warning-10 border border-warning-150/25 rounded-md px-3 py-2.5 space-y-2">
+              <p className="text-xs text-ink-60 leading-relaxed">
+                Esta fecha no cumple la anticipación mínima. Podés autorizarla, pero el motivo queda
+                guardado en la solicitud para quien la apruebe.
+              </p>
+              <input className={`${INP} w-full`} placeholder="Por qué se autoriza la excepción"
+                value={nueva.excepcionAnticipacion}
+                onChange={e => setNueva(n => ({ ...n, excepcionAnticipacion: e.target.value }))} />
+            </div>
+          )}
+
           <div className="flex flex-wrap gap-2">
             <input className={`${INP} flex-1 min-w-[12rem]`} placeholder="Motivo (opcional)"
               value={nueva.motivo} onChange={e => setNueva(n => ({ ...n, motivo: e.target.value }))} />
@@ -239,7 +290,7 @@ export function SolicitudesView({
                 const r = await crearSolicitud({ ...nueva, employeeId })
                 if (!r.ok) { mostrar(r.error, false); return }
                 mostrar('Solicitud creada y enviada a aprobación')
-                setNueva({ employeeId: '', tipo: 'vacaciones', desde: '', hasta: '', motivo: '' })
+                setNueva({ employeeId: '', tipo: 'vacaciones', desde: '', hasta: '', motivo: '', excepcionAnticipacion: '' })
                 router.refresh()
               })}
               className="px-4 py-2 rounded-sm bg-brand-hover text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30 flex items-center gap-1.5"
@@ -358,6 +409,18 @@ export function SolicitudesView({
                 </span>
                 </div>
 
+                {/* La excepción a la anticipación mínima, EN LA BANDEJA. Quien aprueba tiene que
+                    verla mientras decide: una solicitud que llegó tarde con permiso se ve, si no,
+                    igual que una que llegó a tiempo. */}
+                {s.excepcion_anticipacion && (
+                  <p className="text-xs text-warning-150 mt-1 leading-relaxed flex items-start gap-1">
+                    <Hourglass className="w-3 h-3 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
+                    <span>
+                      Pedida sin la anticipación mínima, autorizada: {s.excepcion_anticipacion}
+                    </span>
+                  </p>
+                )}
+
                 {/* El rastro de una modificación posterior a la aprobación. Sin esto, un rango
                     cambiado se ve igual que uno bien capturado desde el principio. */}
                 {s.motivo_modificacion && (
@@ -382,6 +445,8 @@ export function SolicitudesView({
 
       {editando && (
         <ModalEditarSolicitud
+          puedeAprobar={puedeAprobar}
+          anticipacion={anticipacion}
           solicitud={editando}
           miEmail={miEmail}
           puedeEditar={puedeEditar}

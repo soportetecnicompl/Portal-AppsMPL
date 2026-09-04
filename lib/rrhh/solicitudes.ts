@@ -24,6 +24,12 @@ export interface Solicitud {
   modificado_por_email: string
   modificado_en: string | null
   motivo_modificacion: string
+  /**
+   * Por qué se autorizó pedir con menos anticipación que la mínima. Vacío = cumplió la política.
+   * Viaja hasta la bandeja a propósito: quien aprueba tiene que verlo MIENTRAS decide, no después
+   * y en otra pantalla.
+   */
+  excepcion_anticipacion: string
   created_at: string
 }
 
@@ -68,7 +74,7 @@ export interface AusenciaConPersona extends Ausencia {
 const COL_SOLICITUD =
   'id,employee_id,tipo,estado,desde,hasta,dias_habiles,motivo,solicitante_email,' +
   'aprobador_email,resolucion,resuelto_el,' +
-  'modificado_por_email,modificado_en,motivo_modificacion,created_at'
+  'modificado_por_email,modificado_en,motivo_modificacion,excepcion_anticipacion,created_at'
 
 const COL_AUSENCIA = 'id,employee_id,fecha,tipo,origen,solicitud_id,periodo_id'
 
