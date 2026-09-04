@@ -22,9 +22,21 @@ import { readFile } from 'node:fs/promises'
 
 const DIR = 'supabase/migrations'
 
-/** Las columnas ORGANIZACIONALES que RRHH agregó a employees. Nada de esto es sensible. */
+/**
+ * Las columnas ORGANIZACIONALES y de CONTACTO LABORAL que RRHH agregó a employees. Nada de esto
+ * es sensible, y esa es la única razón por la que puede vivir acá.
+ *
+ * `telefono_trabajo` y `extension` entraron con el directorio. Están en `employees` y no en
+ * `rrhh_expediente` a propósito: el directorio los publica a toda la empresa, y una lectura así no
+ * puede tocar la tabla donde viven la identidad, el RTN y la cuenta bancaria. El teléfono
+ * PERSONAL sigue en el expediente y no sale de ahí — la distinción es el punto.
+ *
+ * Que esta lista exista es lo que hizo que agregar esas dos columnas fuera una decisión y no un
+ * descuido: el test falló al correr las migraciones nuevas y obligó a escribirlas acá.
+ */
 const COLUMNAS_PERMITIDAS = [
   'empresa_id', 'departamento_id', 'puesto_id', 'jefe_id', 'tipo_contrato', 'estado_laboral',
+  'telefono_trabajo', 'extension',
 ] as const
 
 /**

@@ -70,6 +70,13 @@ const AUTOSERVICIO: SeccionMenuRrhh[] = [
     ],
   },
   {
+    title: 'La empresa',
+    items: [
+      { clave: 'directorio', label: 'Directorio', href: `${RAIZ}/directorio` },
+      { clave: 'archivos',   label: 'Archivos',   href: `${RAIZ}/archivos` },
+    ],
+  },
+  {
     title: 'Expediente',
     items: [
       { clave: 'desempeno', label: 'Mi desempeño', href: `${RAIZ}/desempeno` },
@@ -91,6 +98,7 @@ function gestion(tipo: Exclude<TipoAlcance, 'propio'>): SeccionMenuRrhh[] {
       title: 'Personas',
       items: [
         { clave: 'colaboradores', label: 'Colaboradores', href: `${RAIZ}/colaboradores` },
+        { clave: 'directorio',    label: 'Directorio',    href: `${RAIZ}/directorio` },
         { clave: 'organigrama',   label: 'Organigrama',   href: `${RAIZ}/organigrama` },
       ],
     },
@@ -113,6 +121,7 @@ function gestion(tipo: Exclude<TipoAlcance, 'propio'>): SeccionMenuRrhh[] {
       title: 'Expediente',
       items: [
         { clave: 'desempeno', label: 'Desempeño', href: `${RAIZ}/desempeno` },
+        { clave: 'archivos',  label: 'Archivos',  href: `${RAIZ}/archivos` },
       ],
     },
   ]

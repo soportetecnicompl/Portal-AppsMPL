@@ -70,19 +70,32 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * y comprobable — quien llama usa `randomUUID()`.
  */
 export function rutaDocumento(employeeId: string, nombre: string, uuid: string): string {
+  return `${employeeId}/${uuid}-${saneadoDeNombre(nombre)}`
+}
+
+/**
+ * El nombre de archivo, saneado para usar como último tramo de un path de Storage.
+ *
+ * Se exporta porque lo usan DOS convenciones de ruta: la de los documentos de una persona
+ * (`rutaDocumento`) y la de los archivos de la empresa (`rutaArchivoEmpresa` en lib/rrhh/
+ * archivos.ts). Reimplementarlo en el segundo lugar sería reimplementar la defensa contra el
+ * path traversal, que es exactamente el código que no se debe escribir dos veces.
+ *
+ * La cola sólo se acepta como extensión si PARECE una extensión. No es un detalle: en
+ * '../../etc/passwd' el último punto está en la posición 4, así que tomar todo lo que sigue como
+ * extensión dejaría './etc/passwd' sin sanear y produciría un path con barras de más. Con este
+ * filtro esa cola no califica, y el nombre entero pasa por el saneado.
+ */
+export function saneadoDeNombre(nombre: string): string {
   const punto = nombre.lastIndexOf('.')
   const cola = punto > 0 ? nombre.slice(punto) : ''
 
-  // La cola solo se acepta como extensión si PARECE una extensión. No es un detalle: en
-  // '../../etc/passwd' el último punto está en la posición 4, así que tomar todo lo que sigue
-  // como extensión dejaría './etc/passwd' sin sanear y produciría un path con barras de más.
-  // Con este filtro esa cola no califica, y el nombre entero pasa por el saneado.
   const esExtension = /^\.[a-zA-Z0-9]{1,10}$/.test(cola)
   const ext = esExtension ? cola.toLowerCase() : ''
   const base = (esExtension ? nombre.slice(0, punto) : nombre)
     .replace(/[^a-zA-Z0-9._-]+/g, '_')
     .slice(0, 60)
-  return `${employeeId}/${uuid}-${base}${ext}`
+  return `${base}${ext}`
 }
 
 /**
