@@ -174,6 +174,8 @@ export interface Pendiente {
 export function pendientesDe(
   solicitudes: readonly { id: string; estado: string; tipo: string; desde: string; hasta: string }[],
   incapacidades: readonly { id: string; estado: string; desde: string; hasta: string }[],
+  /** Contratos emitidos que esperan la firma de la persona. */
+  contratos: readonly { contratoId: string; enviadoEl: string }[],
 ): Pendiente[] {
   const p: Pendiente[] = []
 
@@ -194,6 +196,18 @@ export function pendientesDe(
       etiqueta: 'Incapacidad sin confirmar',
       detalle: `${i.desde} al ${i.hasta}`,
       href: '/portales/rrhh/incapacidades',
+    })
+  }
+
+  // Un contrato sin firmar no caduca solo ni se resuelve esperando: si no aparece acá, el
+  // colaborador tendría que entrar a su expediente y abrir la pestaña de contrato para enterarse
+  // de que hay algo esperándolo. Nadie hace eso.
+  for (const c of contratos) {
+    p.push({
+      clave: `contrato:${c.contratoId}`,
+      etiqueta: 'Contrato pendiente de firma',
+      detalle: `Emitido el ${c.enviadoEl.slice(0, 10)}`,
+      href: '/portales/rrhh/mi-expediente',
     })
   }
 

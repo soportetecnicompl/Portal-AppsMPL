@@ -9,6 +9,8 @@ import {
 import { CatalogosView } from '@/components/rrhh/catalogos-view'
 import { PoliticasView } from '@/components/rrhh/politicas-view'
 import { getPoliticas } from '@/lib/rrhh/politicas'
+import { PlantillaContratoView } from '@/components/rrhh/plantilla-contrato-view'
+import { getPlantillasContrato } from '@/lib/rrhh/contratos-documento-server'
 import { Migaja } from '@/components/migaja'
 
 /**
@@ -32,7 +34,7 @@ export default async function RrhhPage() {
       : '/portales/rrhh/colaboradores')
   }
 
-  const [empresas, departamentos, centrosCosto, puestos, conteos, resumen, colaboradores, politicas] = await Promise.all([
+  const [empresas, departamentos, centrosCosto, puestos, conteos, resumen, colaboradores, politicas, plantillas] = await Promise.all([
     getEmpresas(),
     getDepartamentos({ incluirInactivos: true }),
     // Los inactivos también: un departamento puede seguir apuntando a uno desactivado, y la
@@ -49,6 +51,8 @@ export default async function RrhhPage() {
     getColaboradores(alcance),
     // Las políticas internas. No reciben alcance: no son la fila de nadie, aplican a todos.
     getPoliticas(),
+    // La plantilla del contrato, por lo mismo: es el texto que va a firmar todo el mundo.
+    getPlantillasContrato(),
   ])
 
   return (
@@ -66,6 +70,7 @@ export default async function RrhhPage() {
         puedeEliminar={perms.canDelete}
       />
       <PoliticasView politicas={politicas} puedeEditar={perms.canEdit} />
+      <PlantillaContratoView plantillas={plantillas} puedeEditar={perms.canEdit} />
     </div>
   )
 }
