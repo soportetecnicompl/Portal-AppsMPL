@@ -1,0 +1,241 @@
+import 'server-only'
+import { getSupabase } from '@/lib/supabase/server'
+import { enviarCorreo } from '@/lib/correo'
+import { resolverUrlBase } from '@/lib/portal-admin/bienvenida'
+import { getSaldosDelPadron } from './saldo-server'
+import { proximoVencimiento } from './saldo'
+import {
+  correoDeAviso, correoDeOnboarding, repartirAvisos,
+  type Aviso, type Omitido, type PersonaConVencimiento,
+} from './avisos'
+
+/**
+ * El proceso que manda los avisos de vencimiento de vacaciones.
+ *
+ * ── Qué NO hace ──
+ * No decide a quién avisar: eso lo decide `repartirAvisos`, que es puro y tiene tests. Acá está el
+ * IO —leer el padrón, reservar, enviar, confirmar— y nada más. La separación importa porque la
+ * regla ("¿a quién le toca hoy?") es lo que va a cambiar cuando MPL ajuste la cadencia, y no
+ * queremos tocar el envío para eso.
+ *
+ * ── Por qué reserva antes de enviar ──
+ * Ver el bloque de la migración 20260904000000. En corto: entre "mandar dos veces" y "perder un
+ * aviso", se elige perder — un correo repetido todos los días enseña a ignorar los correos.
+ */
+
+export interface ResultadoAvisos {
+  /** Cuántos salieron de verdad. */
+  enviados: number
+  /** Los que se reservaron y el envío falló. Se liberaron para reintentar. */
+  fallidos: { nombre: string; email: string; error: string }[]
+  /** Por qué cada uno de los demás no recibió nada. */
+  omitidos: Omitido[]
+  /** Cuántas personas se evaluaron. `enviados + fallidos + omitidos` debe dar esto. */
+  evaluados: number
+}
+
+/**
+ * Corre el proceso completo.
+ *
+ * `hoy` entra por parámetro para poder correrlo contra una fecha dada —y para que el endpoint
+ * decida la fecha del servidor una sola vez, en vez de que cada función pregunte el reloj.
+ */
+export async function correrAvisosDeVencimiento(hoy: string): Promise<ResultadoAvisos> {
+  const sb = getSupabase()
+
+  const [{ data: emps, error }, saldos] = await Promise.all([
+    sb.from('employees').select('id,first_name,last_name,email').eq('status', 'active'),
+    getSaldosDelPadron(hoy),
+  ])
+  if (error) throw new Error(`No se pudo leer el padrón: ${error.message}`)
+
+  type Emp = { id: string; first_name: string; last_name: string; email: string | null }
+  const padron: PersonaConVencimiento[] = ((emps ?? []) as unknown as Emp[]).map(e => ({
+    employeeId: e.id,
+    nombre: `${e.first_name} ${e.last_name}`.trim(),
+    email: e.email ?? '',
+    vencimiento: proximoVencimiento(saldos.get(e.id)?.saldo ?? VACIO),
+  }))
+
+  const yaAvisados = await getClavesEnviadas()
+  const { avisos, omitidos } = repartirAvisos(padron, hoy, yaAvisados)
+
+  const urlPortal = resolverUrlBase({
+    NEXTAUTH_URL: process.env.NEXTAUTH_URL,
+    VERCEL_PROJECT_PRODUCTION_URL: process.env.VERCEL_PROJECT_PRODUCTION_URL,
+  })
+
+  let enviados = 0
+  const fallidos: ResultadoAvisos['fallidos'] = []
+
+  // En serie y no en paralelo: son decenas de correos como mucho, y Resend limita la tasa. Un
+  // Promise.all de 44 envíos simultáneos se gana un 429 y falla la mitad por una razón que no
+  // tiene nada que ver con el aviso.
+  for (const aviso of avisos) {
+    const reservado = await reservar(aviso)
+    if (!reservado) {
+      // Otra corrida ganó la carrera. No es un error: es exactamente lo que la llave primaria
+      // tiene que hacer.
+      omitidos.push({ employeeId: aviso.employeeId, nombre: aviso.nombre, motivo: 'ya_avisado' })
+      continue
+    }
+
+    const contenido = correoDeAviso(aviso, urlPortal)
+    const envio = await enviarCorreo({
+      to: aviso.email,
+      subject: contenido.asunto,
+      html: contenido.html,
+      text: contenido.texto,
+    })
+
+    if ('error' in envio) {
+      await liberar(aviso.clave)
+      fallidos.push({ nombre: aviso.nombre, email: aviso.email, error: envio.error })
+      continue
+    }
+
+    await confirmar(aviso.clave)
+    enviados++
+  }
+
+  return { enviados, fallidos, omitidos, evaluados: padron.length }
+}
+
+/** Saldo neutro para alguien que no aparece en el mapa. No tiene nada que vencer. */
+const VACIO = { detalle: [], disponible: 0, tomado: 0, vencido: 0, excedido: 0 }
+
+/**
+ * Las claves ya reservadas.
+ *
+ * Incluye las que NO llegaron a enviarse. Es deliberado: una reserva sin envío la libera el propio
+ * proceso, así que si sigue ahí es porque el borrado también falló — y volver a intentarla sin
+ * saberlo es justo el camino al correo repetido.
+ */
+async function getClavesEnviadas(): Promise<Set<string>> {
+  const { data, error } = await getSupabase().from('rrhh_avisos_enviados').select('clave')
+  if (error) throw new Error(`No se pudieron leer los avisos ya enviados: ${error.message}`)
+  return new Set(((data ?? []) as unknown as { clave: string }[]).map(f => f.clave))
+}
+
+/** Reserva el aviso. `false` si otra corrida ya lo tenía: la llave primaria es la que decide. */
+async function reservar(aviso: Aviso): Promise<boolean> {
+  const { error } = await getSupabase()
+    .from('rrhh_avisos_enviados')
+    .insert({
+      clave: aviso.clave,
+      employee_id: aviso.employeeId,
+      destinatario: aviso.email,
+    })
+  return !error
+}
+
+async function confirmar(clave: string): Promise<void> {
+  await getSupabase()
+    .from('rrhh_avisos_enviados')
+    .update({ enviado_el: new Date().toISOString() })
+    .eq('clave', clave)
+}
+
+/** Libera una reserva cuyo envío falló, para que el próximo intento la reintente. */
+async function liberar(clave: string): Promise<void> {
+  await getSupabase().from('rrhh_avisos_enviados').delete().eq('clave', clave)
+}
+
+// ── La copia a RRHH de los accesos que se le pidieron a IT ──────────────────────
+
+/**
+ * A quién le llega la copia: las cuentas activas con rol de RRHH en el portal.
+ *
+ * ── Por qué del portal y no de una variable de entorno ──
+ * Una dirección fija en el entorno se queda vieja el día que la persona cambia, y nadie se entera
+ * hasta que alguien pregunta por qué no le llegó nada. Los roles del portal ya son la lista de
+ * quién administra RRHH, y se mantienen sola desde la pantalla de administración.
+ *
+ * Se excluye a los inactivos: `active` revoca el acceso, y seguir mandándole el expediente de los
+ * ingresos a alguien a quien se le revocó el portal sería una fuga por la puerta de atrás.
+ */
+export async function getDestinatariosRrhh(): Promise<string[]> {
+  const sb = getSupabase()
+
+  const { data: accesos, error } = await sb
+    .from('user_portal_access')
+    .select('user_id,role')
+    .eq('portal_id', 'rrhh')
+    .in('role', ['admin_rrhh', 'analista_rrhh'])
+  if (error) throw new Error(`No se pudo leer quién administra RRHH: ${error.message}`)
+
+  const ids = [...new Set(((accesos ?? []) as unknown as { user_id: string }[]).map(a => a.user_id))]
+  if (ids.length === 0) return []
+
+  const { data: usuarios, error: errorUsuarios } = await sb
+    .from('portal_users')
+    .select('email,active')
+    .in('id', ids)
+  if (errorUsuarios) {
+    throw new Error(`No se pudo leer a los administradores de RRHH: ${errorUsuarios.message}`)
+  }
+
+  type Fila = { email: string | null; active: boolean }
+  return [...new Set(
+    ((usuarios ?? []) as unknown as Fila[])
+      .filter(u => u.active && u.email?.trim())
+      .map(u => u.email!.trim().toLowerCase()),
+  )]
+}
+
+/**
+ * Le manda a RRHH la copia de las gestiones que el onboarding abrió con IT.
+ *
+ * ── Best-effort, y por qué ──
+ * A diferencia del correo de bienvenida —donde el envío ES la acción que alguien pidió— acá el
+ * envío es un efecto lateral de crear los tickets. Los tickets ya se crearon y son lo que importa;
+ * fallar la operación entera porque Resend no contestó dejaría a IT sin trabajo por un correo.
+ *
+ * Devuelve el error en vez de tragárselo: quien llama lo pone en el resultado para que la pantalla
+ * pueda decir "el proceso se abrió, pero el aviso a RRHH no salió" — que es distinto de no
+ * decir nada.
+ */
+export async function avisarOnboardingARrhh(datos: {
+  colaborador: string
+  fechaObjetivo: string | null
+  tareas: readonly string[]
+}): Promise<{ enviados: number } | { error: string }> {
+  if (datos.tareas.length === 0) return { enviados: 0 }
+
+  let destinatarios: string[]
+  try {
+    destinatarios = await getDestinatariosRrhh()
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : 'No se pudo resolver a quién avisar' }
+  }
+
+  if (destinatarios.length === 0) {
+    return {
+      error: 'Nadie tiene rol de Recursos Humanos en el portal, así que no hay a quién mandarle ' +
+        'la copia de los accesos',
+    }
+  }
+
+  const urlPortal = resolverUrlBase({
+    NEXTAUTH_URL: process.env.NEXTAUTH_URL,
+    VERCEL_PROJECT_PRODUCTION_URL: process.env.VERCEL_PROJECT_PRODUCTION_URL,
+  })
+  const contenido = correoDeOnboarding(datos, urlPortal)
+
+  let enviados = 0
+  const errores: string[] = []
+  for (const to of destinatarios) {
+    const envio = await enviarCorreo({
+      to,
+      subject: contenido.asunto,
+      html: contenido.html,
+      text: contenido.texto,
+    })
+    if ('error' in envio) errores.push(`${to}: ${envio.error}`)
+    else enviados++
+  }
+
+  // Si al menos uno salió, RRHH está enterado: se reporta el parcial pero no como fallo.
+  if (enviados === 0 && errores.length > 0) return { error: errores.join(' · ') }
+  return { enviados }
+}

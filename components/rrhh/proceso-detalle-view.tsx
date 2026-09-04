@@ -56,6 +56,27 @@ export function ProcesoDetalleView({ proceso, puedeEditar, puedeAbrirTickets }: 
     })
   }
 
+  /**
+   * Abrir los tickets tiene su propio manejador y no usa `correr` porque su resultado trae algo
+   * más que ok/error: si la copia a Recursos Humanos no salió, hay que DECIRLO sin llamar fallida
+   * a una operación que sí funcionó. Los tickets están abiertos; lo que faltó es el aviso.
+   */
+  function abrirTickets() {
+    setAviso(null)
+    startTransition(async () => {
+      const r = await materializarTickets(proceso.id)
+      if (!r.ok) { setAviso({ msg: r.error, ok: false }); return }
+      setAviso(r.avisoRrhh
+        ? {
+            msg: `Tickets abiertos en la cola de IT. La copia a Recursos Humanos no salió: ` +
+              `${r.avisoRrhh}`,
+            ok: false,
+          }
+        : { msg: 'Tickets abiertos en la cola de IT, con copia a Recursos Humanos', ok: true })
+      router.refresh()
+    })
+  }
+
   const sinTicket = proceso.tareas.filter(t => t.clase === 'ticket' && t.ticket_id === null)
 
   return (
@@ -167,14 +188,12 @@ export function ProcesoDetalleView({ proceso, puedeEditar, puedeAbrirTickets }: 
                     {sinTicket.length === 1
                       ? 'Una tarea de este carril no tiene ticket todavía.'
                       : `${sinTicket.length} tareas de este carril no tienen ticket todavía.`}{' '}
-                    Al abrirlos, IT los ve en su cola de siempre con la fecha objetivo escrita.
+                    Al abrirlos, IT los ve en su cola de siempre con la fecha objetivo escrita
+                    {proceso.tipo === 'onboarding' && ', y Recursos Humanos recibe copia'}.
                   </p>
                   <button
                     disabled={isPending}
-                    onClick={() => correr(
-                      () => materializarTickets(proceso.id),
-                      'Tickets abiertos en la cola de IT',
-                    )}
+                    onClick={abrirTickets}
                     className="px-3 py-1.5 rounded-sm bg-brand-hover text-ink-0 text-xs font-semibold disabled:bg-coral-60 disabled:text-coral-30 flex items-center gap-1.5"
                   >
                     <Ticket className="w-3.5 h-3.5" strokeWidth={2.5} aria-hidden />

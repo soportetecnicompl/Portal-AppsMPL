@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    {
+      "path": "/api/rrhh/avisos-vencimiento",
+      "schedule": "0 13 * * *"
+    }
+  ]
+}

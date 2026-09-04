@@ -7,6 +7,7 @@ import { bloqueos, puedeCerrar, resolverTareas } from './procesos'
 import {
   getPlantilla, getProceso, getProcesoAbierto, getRealidad, getTareas, type Proceso,
 } from './procesos-server'
+import { avisarOnboardingARrhh } from './avisos-server'
 
 const RUTA = '/portales/rrhh'
 
@@ -146,7 +147,9 @@ export async function iniciarProceso(
  * se ve y se cancela. Al revés —marcar la tarea y no crear el ticket— dejaría a IT sin el trabajo
  * y a RRHH creyendo que ya lo pidió.
  */
-export async function materializarTickets(procesoId: string): Promise<Resultado<{ creados: number }>> {
+export async function materializarTickets(
+  procesoId: string,
+): Promise<Resultado<{ creados: number; avisoRrhh?: string }>> {
   const { email, perms, alcance } = await requireRrhhPerms()
 
   // `canTicket` es el permiso que la matriz de roles reserva para esto desde el Incremento 0.
@@ -217,8 +220,30 @@ export async function materializarTickets(procesoId: string): Promise<Resultado<
     creados++
   }
 
+  // ── La copia a RRHH ──
+  //
+  // Acordado en la reunión del 3 de septiembre: Recursos Humanos recibe copia de la creación de
+  // correos y accesos para poder seguir la inducción. Va DESPUÉS del bucle y no dentro: un solo
+  // correo con las gestiones del ingreso, no uno por ticket.
+  //
+  // Sólo en las altas. Una baja también abre tickets, pero ahí la copia no le sirve a nadie: RRHH
+  // es quien inició la baja y ya sabe qué pidió.
+  //
+  // Es best-effort a propósito: los tickets ya están creados y son lo que importa. Si el correo no
+  // sale, se DICE en el resultado —la pantalla lo muestra— en vez de fallar la operación entera
+  // por un aviso, o de callarlo y que nadie se entere de que la copia nunca llegó.
+  let avisoRrhh: string | undefined
+  if (esAlta) {
+    const aviso = await avisarOnboardingARrhh({
+      colaborador: proceso.colaborador,
+      fechaObjetivo: proceso.fecha_objetivo,
+      tareas: pendientes.map(t => t.titulo),
+    })
+    if ('error' in aviso) avisoRrhh = aviso.error
+  }
+
   revalidar()
-  return { ok: true, creados }
+  return { ok: true, creados, avisoRrhh }
 }
 
 // ── Las tareas declarativas ─────────────────────────────────────────────────────

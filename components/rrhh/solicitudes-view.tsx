@@ -2,7 +2,8 @@
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import {
-  CalendarDays, Check, CircleCheck, Info, MessageSquare, Pencil, Plus, TriangleAlert, Users, X,
+  CalendarDays, Check, CircleCheck, Info, MessageSquare, Pencil, Plus, Send, TriangleAlert,
+  Users, X,
 } from 'lucide-react'
 import type { SolicitudConPersona } from '@/lib/rrhh/solicitudes'
 import type { Colaborador } from '@/lib/rrhh/types'
@@ -12,6 +13,7 @@ import {
   type EstadoSolicitud, type TipoSolicitable,
 } from '@/lib/rrhh/estados-solicitud'
 import { crearSolicitud, editarSolicitud, resolverSolicitud } from '@/lib/rrhh/solicitudes-actions'
+import { enviarAvisosDeVencimiento } from '@/lib/rrhh/avisos-actions'
 import { puedeEditarSolicitud } from '@/lib/rrhh/edicion'
 import type { Comentario } from '@/lib/rrhh/comentarios-server'
 import { HiloComentarios } from '@/components/rrhh/hilo-comentarios'
@@ -46,6 +48,7 @@ export function SolicitudesView({
   // Qué hilo está abierto. Uno a la vez: dos hilos abiertos en una bandeja de 40 filas hacen que
   // la lista salte cada vez que se escribe.
   const [hilo, setHilo] = useState<string | null>(null)
+  const [avisando, setAvisando] = useState(false)
   const [editando, setEditando] = useState<SolicitudConPersona | null>(null)
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
@@ -78,6 +81,43 @@ export function SolicitudesView({
     })
   }
 
+  /**
+   * El envío manual de los avisos de vencimiento.
+   *
+   * Existe además del cron porque un proceso automático que nadie puede disparar es un proceso que
+   * nadie puede comprobar. Y es idempotente: apretarlo cinco veces manda los correos UNA vez,
+   * porque la reserva por clave hace que las otras cuatro no encuentren nada que enviar. Por eso
+   * no pide confirmación.
+   */
+  function mandarAvisos() {
+    setAvisando(true)
+    startTransition(async () => {
+      const r = await enviarAvisosDeVencimiento()
+      setAvisando(false)
+      if (!r.ok) { mostrar(r.error, false); return }
+
+      const { enviados, fallidos, omitidos } = r.resultado
+      const sinCorreo = omitidos.filter(o => o.motivo === 'sin_correo')
+
+      const partes = [
+        enviados === 0
+          ? 'No había ningún aviso pendiente de mandar'
+          : `${enviados} ${enviados === 1 ? 'aviso enviado' : 'avisos enviados'}`,
+      ]
+      if (sinCorreo.length > 0) {
+        partes.push(
+          `${sinCorreo.length} sin correo en el padrón (${sinCorreo.map(o => o.nombre).join(', ')})`,
+        )
+      }
+      if (fallidos.length > 0) {
+        partes.push(`${fallidos.length} no salieron: ${fallidos.map(f => f.error).join(' · ')}`)
+      }
+
+      mostrar(partes.join(' · '), fallidos.length === 0)
+      router.refresh()
+    })
+  }
+
   return (
     <div className="space-y-4">
       {aviso && (
@@ -103,6 +143,32 @@ export function SolicitudesView({
             aprobar solicitudes en esos años está bloqueado. Los fijos pueden estar sembrados y aun así
             faltar éstos: Semana Santa y la Semana Morazánica.
           </p>
+        </div>
+      )}
+
+      {/*
+        El envío de los avisos de vencimiento. Sólo para quien administra RRHH: alcanza a todo el
+        padrón, así que la acción también exige alcance de toda la empresa.
+
+        Está acá y no en un panel de configuración porque es donde se mira el saldo de la gente —
+        el mismo lugar donde se nota que alguien va a perder días.
+      */}
+      {puedeEditar && (
+        <div className="bg-ink-0 border border-brand-10 rounded-md px-4 py-3 flex flex-wrap items-center gap-3">
+          <p className="text-xs text-ink-60 flex-1 leading-relaxed min-w-[16rem]">
+            El sistema avisa por correo a quien está por perder días, a los 60, 30 y 15 días del
+            vencimiento. Corre solo una vez al día; este botón lo adelanta y muestra el resultado.
+            Repetirlo no manda nada dos veces.
+          </p>
+          <button
+            type="button"
+            onClick={mandarAvisos}
+            disabled={isPending || avisando}
+            className="px-3 py-1.5 rounded-sm border border-brand-20 text-ink-60 text-xs font-medium hover:border-brand hover:text-ink-100 disabled:opacity-50 transition-colors inline-flex items-center gap-1.5 shrink-0"
+          >
+            <Send className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
+            {avisando ? 'Enviando…' : 'Enviar avisos de vencimiento'}
+          </button>
         </div>
       )}
 

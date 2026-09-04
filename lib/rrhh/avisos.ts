@@ -1,0 +1,281 @@
+// A quién hay que avisarle que se le vencen las vacaciones, y qué dice ese correo.
+//
+// Módulo PURO: sin Supabase, sin Resend, sin `new Date()`. El "hoy" entra por parámetro, igual que
+// en todo el resto del módulo, para que la decisión de a quién se avisa sea comprobable sin red.
+// El envío vive en lib/rrhh/avisos-server.ts.
+//
+// ── Por qué existe ──
+// El sistema ya CALCULA qué días se vencen y cuándo, y lo muestra en el tablero y en Mis
+// vacaciones. Pero mostrarlo a quien ya entró no sirve para lo que se pidió en la reunión: que el
+// sistema "presione" para que la gente tome sus días antes de perderlos. Quien está por perder
+// días es justamente quien no entra al portal.
+//
+// ── La cadencia es una decisión OPERATIVA, y se dice ──
+// Los umbrales de abajo no son un dato legal. El artículo 346 y el límite de acumulación sí lo
+// son, y de ahí sale la FECHA de vencimiento; cuántas veces se avisa antes es una elección de
+// MPL sobre cómo quiere molestar a su gente. Está acá, con nombre, para que cambiarla sea una
+// línea y una conversación, no una arqueología.
+//
+// Es una distinción deliberada con los parámetros de incapacidad, que el sistema se niega a
+// inventar: aquellos son un hecho legal que alguien tiene que confirmar; éste es una preferencia
+// que cualquiera puede fijar sin consultar a nadie.
+
+import { diferenciaEnDias } from './tablero'
+
+/** Días antes del vencimiento en los que se manda un aviso. De más lejano a más cercano. */
+export const UMBRALES_AVISO = [60, 30, 15] as const
+
+export type Umbral = (typeof UMBRALES_AVISO)[number]
+
+/** Qué tan cerca está el vencimiento. Cambia el tono del correo, no su contenido. */
+export type Urgencia = 'lejano' | 'proximo' | 'inminente'
+
+export function urgenciaDe(umbral: Umbral): Urgencia {
+  if (umbral >= 60) return 'lejano'
+  if (umbral >= 30) return 'proximo'
+  return 'inminente'
+}
+
+/** Lo mínimo que hace falta de una persona para decidir si se le avisa. */
+export interface PersonaConVencimiento {
+  employeeId: string
+  nombre: string
+  /** Puede venir vacío: hay gente del padrón sin correo cargado. */
+  email: string
+  /** Lo que devuelve `proximoVencimiento`. `null` si no hay nada que perder. */
+  vencimiento: { numero: number; dias: number; fecha: string } | null
+}
+
+export interface Aviso {
+  employeeId: string
+  nombre: string
+  email: string
+  /** Número del período que vence. */
+  periodo: number
+  /** Días que se pierden si no los toma. */
+  dias: number
+  /** Fecha en que se pierden. */
+  fecha: string
+  /** Días de calendario que faltan. */
+  restantes: number
+  umbral: Umbral
+  urgencia: Urgencia
+  /** Identidad del aviso, para no mandarlo dos veces. Ver `clave`. */
+  clave: string
+}
+
+/**
+ * La razón por la que alguien QUEDÓ FUERA del envío.
+ *
+ * Se reporta en vez de descartarse en silencio: "no se le avisó a nadie" y "no había a quién
+ * avisarle" se ven igual en un log vacío, y sólo uno de los dos es un problema. El caso
+ * `sin_correo` es el que RRHH tiene que arreglar en el padrón.
+ */
+export type MotivoOmision = 'sin_vencimiento' | 'sin_correo' | 'ya_avisado' | 'fuera_de_umbral'
+
+export interface Omitido {
+  employeeId: string
+  nombre: string
+  motivo: MotivoOmision
+}
+
+/**
+ * La identidad de un aviso: una persona, un período, un umbral.
+ *
+ * Con esta clave, alguien que cruza el umbral de 60 recibe un correo y no vuelve a recibir el
+ * mismo hasta cruzar el de 30. Sin ella, el envío diario mandaría el mismo aviso todos los días
+ * hasta que la persona tome sus días — que es la forma más rápida de que todo el mundo aprenda a
+ * ignorar los correos del portal.
+ */
+export function clave(employeeId: string, periodo: number, umbral: Umbral): string {
+  return `vencimiento:${employeeId}:${periodo}:${umbral}`
+}
+
+/**
+ * El umbral que le corresponde a un vencimiento que está a `restantes` días.
+ *
+ * Es el MÁS CERCANO de los que ya se cruzaron: a 40 días corresponde el de 60, porque el de 30
+ * todavía no se alcanzó. Devuelve null cuando falta más que el umbral más lejano —todavía no hay
+ * nada que decir— y también cuando la fecha ya pasó.
+ *
+ * ── Por qué no se avisa después del vencimiento ──
+ * Los días ya se perdieron. Un correo diciéndoselo a la persona no le devuelve nada y sólo sirve
+ * para que asocie los avisos del portal con malas noticias inevitables. Eso es información para
+ * RRHH, y va por otro camino: la pantalla de saldos, donde los días vencidos ya se muestran.
+ */
+export function umbralPara(restantes: number): Umbral | null {
+  if (restantes < 0) return null
+  const cruzados = UMBRALES_AVISO.filter(u => restantes <= u)
+  if (cruzados.length === 0) return null
+  return cruzados[cruzados.length - 1]!
+}
+
+/**
+ * Reparte al padrón entre quienes reciben aviso y quienes no, con el motivo.
+ *
+ * `yaAvisados` son las claves que ya se mandaron alguna vez. Quien llama las trae de la base; acá
+ * son un conjunto de texto, que es lo que hace esta función comprobable sin base.
+ */
+export function repartirAvisos(
+  padron: readonly PersonaConVencimiento[],
+  hoy: string,
+  yaAvisados: ReadonlySet<string>,
+): { avisos: Aviso[]; omitidos: Omitido[] } {
+  const avisos: Aviso[] = []
+  const omitidos: Omitido[] = []
+
+  for (const p of padron) {
+    const omitir = (motivo: MotivoOmision) =>
+      omitidos.push({ employeeId: p.employeeId, nombre: p.nombre, motivo })
+
+    if (!p.vencimiento) { omitir('sin_vencimiento'); continue }
+
+    const restantes = diferenciaEnDias(hoy, p.vencimiento.fecha)
+    const umbral = umbralPara(restantes)
+    if (umbral === null) { omitir('fuera_de_umbral'); continue }
+
+    const k = clave(p.employeeId, p.vencimiento.numero, umbral)
+    if (yaAvisados.has(k)) { omitir('ya_avisado'); continue }
+
+    // El correo se comprueba DESPUÉS del umbral a propósito: así "sin correo" sólo aparece para
+    // quien de verdad necesitaba el aviso, y no para las 44 personas del padrón todos los días.
+    if (!p.email.trim()) { omitir('sin_correo'); continue }
+
+    avisos.push({
+      employeeId: p.employeeId,
+      nombre: p.nombre,
+      email: p.email.trim(),
+      periodo: p.vencimiento.numero,
+      dias: p.vencimiento.dias,
+      fecha: p.vencimiento.fecha,
+      restantes,
+      umbral,
+      urgencia: urgenciaDe(umbral),
+      clave: k,
+    })
+  }
+
+  return { avisos, omitidos }
+}
+
+// ── El contenido del correo ─────────────────────────────────────────────────────
+//
+// Puro, como `lib/portal-admin/bienvenida.ts` y por el mismo motivo: el texto de un correo se
+// tiene que poder revisar sin mandar nada.
+
+export interface CorreoAviso {
+  asunto: string
+  html: string
+  texto: string
+}
+
+const ENCABEZADO: Record<Urgencia, string> = {
+  lejano: 'Tenés vacaciones por vencer',
+  proximo: 'Tus vacaciones vencen este mes',
+  inminente: 'Últimos días para tomar tus vacaciones',
+}
+
+/**
+ * El correo de un aviso.
+ *
+ * ── Qué NO dice ──
+ * No dice cuándo tomarlas ni pide una respuesta. Aprobar unas vacaciones depende de quién cubre a
+ * quién, y eso no está en la base — decidirlo desde un correo automático sería el sistema
+ * opinando sobre algo que no sabe. Dice el hecho (cuántos días, hasta cuándo) y a dónde ir.
+ *
+ * `urlPortal` puede ser null cuando no hay dominio configurado: entonces el correo sale sin enlace
+ * en vez de con uno roto.
+ */
+export function correoDeAviso(aviso: Aviso, urlPortal: string | null): CorreoAviso {
+  const dias = `${aviso.dias} ${aviso.dias === 1 ? 'día' : 'días'}`
+  const enlace = urlPortal ? `${urlPortal}/portales/rrhh/mis-vacaciones` : null
+
+  const asunto = `${ENCABEZADO[aviso.urgencia]}: ${dias} hasta el ${aviso.fecha}`
+
+  const lineas = [
+    `Hola ${aviso.nombre},`,
+    '',
+    `Tenés ${dias} de vacaciones del período ${aviso.periodo} que se vencen el ` +
+      `${aviso.fecha}. Después de esa fecha se pierden.`,
+    '',
+    enlace
+      ? `Podés pedirlas desde el portal: ${enlace}`
+      : 'Podés pedirlas desde el portal, en Recursos Humanos → Mis vacaciones.',
+    '',
+    'Si ya las tenés planificadas o no te corresponde tomarlas ahora, hablalo con tu jefatura ' +
+      'o con Recursos Humanos.',
+  ]
+
+  const html = [
+    '<div style="font-family:system-ui,-apple-system,sans-serif;font-size:15px;line-height:1.6;color:#1e1e1e">',
+    `<p>Hola ${escapar(aviso.nombre)},</p>`,
+    `<p>Tenés <strong>${dias}</strong> de vacaciones del período ${aviso.periodo} que se vencen ` +
+      `el <strong>${aviso.fecha}</strong>. Después de esa fecha se pierden.</p>`,
+    enlace
+      ? `<p><a href="${enlace}" style="color:#2b2e70">Pedirlas desde el portal</a></p>`
+      : '<p>Podés pedirlas desde el portal, en Recursos Humanos → Mis vacaciones.</p>',
+    '<p style="color:#606060;font-size:14px">Si ya las tenés planificadas o no te corresponde ' +
+      'tomarlas ahora, hablalo con tu jefatura o con Recursos Humanos.</p>',
+    '</div>',
+  ].join('')
+
+  return { asunto, html, texto: lineas.join('\n') }
+}
+
+/**
+ * El correo que recibe RRHH cuando se abre un onboarding: qué le pidió el sistema a IT.
+ *
+ * Es lo que se acordó en la reunión — que Recursos Humanos reciba copia de la creación de correos
+ * y accesos— y va por acá y no por `lib/it-manager/notificaciones.ts` porque el destinatario es
+ * RRHH, no IT: son dos audiencias con dos motivos distintos para leerlo.
+ */
+export function correoDeOnboarding(
+  datos: { colaborador: string; fechaObjetivo: string | null; tareas: readonly string[] },
+  urlPortal: string | null,
+): CorreoAviso {
+  const cuantas = datos.tareas.length
+  const asunto = `Onboarding de ${datos.colaborador}: ${cuantas} ` +
+    `${cuantas === 1 ? 'gestión abierta con IT' : 'gestiones abiertas con IT'}`
+
+  const cuando = datos.fechaObjetivo
+    ? `Fecha de ingreso: ${datos.fechaObjetivo}.`
+    : 'Sin fecha de ingreso registrada.'
+  const enlace = urlPortal ? `${urlPortal}/portales/rrhh/procesos` : null
+
+  const lineas = [
+    `Se abrió el proceso de alta de ${datos.colaborador}. ${cuando}`,
+    '',
+    'IT tiene estas gestiones pendientes:',
+    ...datos.tareas.map(t => `  · ${t}`),
+    '',
+    enlace ? `Seguimiento: ${enlace}` : 'Seguimiento en Recursos Humanos → Altas y bajas.',
+  ]
+
+  const html = [
+    '<div style="font-family:system-ui,-apple-system,sans-serif;font-size:15px;line-height:1.6;color:#1e1e1e">',
+    `<p>Se abrió el proceso de alta de <strong>${escapar(datos.colaborador)}</strong>. ${escapar(cuando)}</p>`,
+    '<p>IT tiene estas gestiones pendientes:</p>',
+    `<ul>${datos.tareas.map(t => `<li>${escapar(t)}</li>`).join('')}</ul>`,
+    enlace
+      ? `<p><a href="${enlace}" style="color:#2b2e70">Ver el proceso</a></p>`
+      : '<p>Seguimiento en Recursos Humanos → Altas y bajas.</p>',
+    '</div>',
+  ].join('')
+
+  return { asunto, html, texto: lineas.join('\n') }
+}
+
+/**
+ * Escapa lo que va dentro del HTML del correo.
+ *
+ * Los nombres salen de `employees`, que RRHH escribe a mano: un apellido con `&` o un nombre con
+ * comillas rompería el marcado, y no hace falta pensar en un ataque para que pase.
+ */
+export function escapar(texto: string): string {
+  return texto
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
