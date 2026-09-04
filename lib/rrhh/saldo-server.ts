@@ -109,3 +109,79 @@ export async function getDisponible(
   const s = await getSaldo(alcance, employeeId, hoy)
   return s?.saldo.disponible ?? 0
 }
+
+/**
+ * El saldo de TODO el padrón activo, en tres consultas.
+ *
+ * ── Por qué no se llama a `getSaldo` en un bucle ──
+ * Serían tres consultas por persona: con 44 colaboradores, 132 viajes a la base para responder
+ * una pregunta que el proceso de avisos hace todos los días. Acá se traen las tres tablas enteras
+ * una vez y el cálculo —que ya es puro— se hace en memoria, persona por persona.
+ *
+ * NO recibe alcance, y es deliberado: lo usa el proceso automático de avisos, que no actúa en
+ * nombre de nadie. No devuelve nombres ni correos ni salarios; devuelve un saldo por id, y quien
+ * llama decide qué hacer con él. La puerta de ese proceso es el secreto del endpoint, no un rol.
+ */
+export async function getSaldosDelPadron(
+  hoy: string,
+): Promise<Map<string, SaldoDeColaborador>> {
+  const sb = getSupabase()
+  const [{ data: emps, error: e1 }, { data: filas, error: e2 }, { data: ausencias, error: e3 }] =
+    await Promise.all([
+      sb.from('employees').select('id,start_date').eq('status', 'active'),
+      sb.from('rrhh_periodos_vacaciones')
+        .select('id,employee_id,numero,desde,hasta,dias_derecho,dias_iniciales'),
+      sb.from('rrhh_ausencias').select('employee_id,periodo_id').eq('tipo', 'vacaciones'),
+    ])
+
+  if (e1) throw new Error(`No se pudo leer el padrón: ${e1.message}`)
+  if (e2) throw new Error(`No se pudieron leer los períodos: ${e2.message}`)
+  if (e3) throw new Error(`No se pudieron leer las ausencias: ${e3.message}`)
+
+  const periodosPorEmpleado = new Map<string, (PeriodoFila & { employee_id: string })[]>()
+  for (const p of (filas ?? []) as unknown as (PeriodoFila & { employee_id: string })[]) {
+    const lista = periodosPorEmpleado.get(p.employee_id)
+    if (lista) lista.push(p)
+    else periodosPorEmpleado.set(p.employee_id, [p])
+  }
+
+  const ausenciasPorEmpleado = new Map<string, { periodo_id: string | null }[]>()
+  for (const a of (ausencias ?? []) as unknown as { employee_id: string; periodo_id: string | null }[]) {
+    const lista = ausenciasPorEmpleado.get(a.employee_id)
+    if (lista) lista.push(a)
+    else ausenciasPorEmpleado.set(a.employee_id, [a])
+  }
+
+  const saldos = new Map<string, SaldoDeColaborador>()
+
+  for (const emp of (emps ?? []) as unknown as { id: string; start_date: string | null }[]) {
+    const guardados = periodosPorEmpleado.get(emp.id) ?? []
+
+    // Las MISMAS dos reglas que `getSaldo`, y por eso conviene leerlas juntas: los períodos
+    // cargados por RRHH ganan sobre los derivados, y una imputación que no corresponda a ningún
+    // período cae a FIFO en vez de perderse.
+    const periodos: Periodo[] = guardados.length > 0
+      ? guardados.map(p => ({
+          numero: p.numero,
+          desde: p.desde,
+          hasta: p.hasta,
+          dias_derecho: Number(p.dias_derecho),
+          dias_iniciales: Number(p.dias_iniciales),
+        }))
+      : periodosDe(emp.start_date, hoy)
+
+    const numeroPorId = new Map(guardados.map(p => [p.id, p.numero]))
+    const tomados = (ausenciasPorEmpleado.get(emp.id) ?? []).map(a => ({
+      periodo: a.periodo_id === null ? null : (numeroPorId.get(a.periodo_id) ?? null),
+      dias: 1,
+    }))
+
+    saldos.set(emp.id, {
+      saldo: calcularSaldo({ periodos, tomados, hoy }),
+      origen: guardados.length > 0 ? 'cargados' : 'derivados',
+      start_date: emp.start_date,
+    })
+  }
+
+  return saldos
+}
