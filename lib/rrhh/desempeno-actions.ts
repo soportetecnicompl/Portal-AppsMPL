@@ -163,8 +163,11 @@ export async function guardarRespuesta(
         peso: competencia.peso,
         calificacion: datos.calificacion,
         comentario: datos.comentario?.trim() ?? '',
+        origen: 'evaluador',
       },
-      { onConflict: 'evaluacion_id,competencia_nombre' },
+      // Con el origen desde que existe la autoevaluación: sin él, esta escritura y la del
+      // colaborador se pisarían entre sí sobre la misma competencia.
+      { onConflict: 'evaluacion_id,competencia_nombre,origen' },
     )
 
   if (error) return { ok: false, error: `No se pudo guardar la calificación: ${error.message}` }

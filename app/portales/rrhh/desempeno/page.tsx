@@ -3,6 +3,9 @@ import { describirAlcance } from '@/lib/rrhh/alcance'
 import { getColaboradores } from '@/lib/rrhh/queries'
 import { VENTANA_MESES, getAmonestaciones, getEvaluaciones } from '@/lib/rrhh/desempeno-server'
 import { EvaluacionesView } from '@/components/rrhh/evaluaciones-view'
+import { MiAutoevaluacionView } from '@/components/rrhh/mi-autoevaluacion-view'
+import { getMisAutoevaluaciones } from '@/lib/rrhh/autoevaluacion-server'
+import { getPoliticaAutoevaluacion } from '@/lib/rrhh/politicas'
 import { AmonestacionesView } from '@/components/rrhh/amonestaciones-view'
 import { Migaja } from '@/components/migaja'
 
@@ -27,15 +30,26 @@ export default async function DesempenoPage({
 
   const enDisciplina = ver === 'disciplina'
 
-  const [evaluaciones, amonestaciones, colaboradores] = await Promise.all([
-    getEvaluaciones(alcance),
+  const [evaluaciones, amonestaciones, colaboradores, politicaAuto] = await Promise.all([
+    getEvaluaciones(alcance, email),
     getAmonestaciones(alcance),
     getColaboradores(alcance),
+    getPoliticaAutoevaluacion(),
   ])
 
   // Sólo se conoce cuando el alcance es de una persona — el colaborador en autoservicio, que es
   // justo quien necesita poder escribir su propio descargo. Para RRHH el permiso ya alcanza.
   const miEmployeeId = alcance.tipo === 'propio' ? alcance.employeeId : null
+
+  /*
+    Las autoevaluaciones abiertas de quien mira. Se piden con SU employee_id, resuelto del alcance
+    y no de la URL — y `getMisAutoevaluaciones` vuelve a filtrar por ese id igual: no tiene otro
+    alcance que ése. Es una puerta estrecha a un borrador, que en el resto del módulo el
+    colaborador no ve; ver el encabezado de ese archivo.
+  */
+  const mias = miEmployeeId
+    ? (await getMisAutoevaluaciones(miEmployeeId)).abiertas
+    : []
 
   // Crear una evaluación exige a QUIÉN evaluar, y con alcance 'propio' la lista trae exactamente
   // una persona: quien mira. `puedeEvaluar` prohíbe evaluarse a uno mismo (lib/rrhh/desempeno.ts),
@@ -100,15 +114,24 @@ export default async function DesempenoPage({
           puedeBorrar={perms.canDelete}
         />
       ) : (
-        <EvaluacionesView
-          evaluaciones={evaluaciones}
-          colaboradores={colaboradores.map(c => ({
-            id: c.id, nombre: `${c.first_name} ${c.last_name}`.trim(),
-          }))}
-          miEmail={email}
-          puedeCrear={puedeCrearEvaluaciones}
-          puedeBorrar={perms.canDelete}
-        />
+        <>
+          {/*
+            La autoevaluación va ARRIBA de la lista y no adentro: es lo único de esta pantalla que
+            el colaborador tiene que hacer, y las evaluaciones enviadas de años anteriores lo
+            dejarían enterrado. Sólo aparece si hay alguna abierta.
+          */}
+          <MiAutoevaluacionView abiertas={mias} />
+          <EvaluacionesView
+            evaluaciones={evaluaciones}
+            colaboradores={colaboradores.map(c => ({
+              id: c.id, nombre: `${c.first_name} ${c.last_name}`.trim(),
+            }))}
+            miEmail={email}
+            politicaAuto={politicaAuto}
+            puedeCrear={puedeCrearEvaluaciones}
+            puedeBorrar={perms.canDelete}
+          />
+        </>
       )}
     </div>
   )
