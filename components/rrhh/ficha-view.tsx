@@ -15,7 +15,9 @@ import { DocumentosDrop } from './documentos-drop'
 import type { Dependiente, Educacion, EmpleoAnterior } from '@/lib/rrhh/detalle-server'
 import { DetalleView } from './detalle-view'
 import { CampoCatalogoFicha } from '@/components/rrhh/campo-catalogo-ficha'
+import { BloqueEditableFicha } from '@/components/rrhh/bloque-editable-ficha'
 import { asignarDepartamento, asignarPuesto } from '@/lib/rrhh/actions'
+import { guardarContacto, guardarIdentidad } from '@/lib/rrhh/expediente-actions'
 
 const ICONO_EQUIPO: Record<string, LucideIcon> = {
   laptop: Laptop, desktop: Monitor, monitor: Monitor,
@@ -43,13 +45,20 @@ interface Props {
   costo: Costo
   puedeVerCompensacion: boolean
   puedeEditar: boolean
+  /**
+   * Si esta persona puede cambiar el teléfono, la dirección y el contacto de emergencia de la
+   * ficha. Es `puedeEditar` O que la ficha sea la SUYA: el autoservicio del colaborador. Va
+   * aparte y no como un `||` acá adentro porque quién es dueño de un expediente lo resuelve el
+   * servidor contra el padrón, no una pantalla.
+   */
+  puedeEditarContacto: boolean
   puedeEliminar: boolean
 }
 
 export function FichaView({
   colaborador: c, departamentos, puestos, expediente, contratos, movimientos,
   equipos, licencias, documentos, dependientes, educacion, empleos, hoy, costo,
-  puedeVerCompensacion, puedeEditar, puedeEliminar,
+  puedeVerCompensacion, puedeEditar, puedeEditarContacto, puedeEliminar,
 }: Props) {
   const [pestania, setPestania] = useState<Pestania>('expediente')
 
@@ -139,7 +148,15 @@ export function FichaView({
         ))}
       </nav>
 
-      {pestania === 'expediente' && <Expediente expediente={expediente} puedeVerCompensacion={puedeVerCompensacion} />}
+      {pestania === 'expediente' && (
+        <Expediente
+          employeeId={c.id}
+          expediente={expediente}
+          puedeVerCompensacion={puedeVerCompensacion}
+          puedeEditar={puedeEditar}
+          puedeEditarContacto={puedeEditarContacto}
+        />
+      )}
       {pestania === 'contrato' && <Contratos contratos={contratos} vigente={vigente} />}
       {pestania === 'detalle' && (
         <DetalleView
@@ -201,7 +218,29 @@ function CostoTarjeta({ costo }: { costo: Costo }) {
   )
 }
 
-function Expediente({ expediente, puedeVerCompensacion }: { expediente: ExpedienteVisible | null; puedeVerCompensacion: boolean }) {
+const GENEROS = [
+  { valor: 'F', label: 'Femenino' },
+  { valor: 'M', label: 'Masculino' },
+  { valor: 'otro', label: 'Otro' },
+]
+
+const ESTADOS_CIVILES = [
+  { valor: 'soltero', label: 'Soltero/a' },
+  { valor: 'casado', label: 'Casado/a' },
+  { valor: 'union_libre', label: 'Unión libre' },
+  { valor: 'divorciado', label: 'Divorciado/a' },
+  { valor: 'viudo', label: 'Viudo/a' },
+]
+
+function Expediente({
+  employeeId, expediente, puedeVerCompensacion, puedeEditar, puedeEditarContacto,
+}: {
+  employeeId: string
+  expediente: ExpedienteVisible | null
+  puedeVerCompensacion: boolean
+  puedeEditar: boolean
+  puedeEditarContacto: boolean
+}) {
   if (!expediente) {
     return (
       <Aviso>
@@ -211,23 +250,51 @@ function Expediente({ expediente, puedeVerCompensacion }: { expediente: Expedien
     )
   }
   return (
+    <div className="space-y-2">
     <div className="grid gap-4 md:grid-cols-2">
-      <Bloque titulo="Identidad" Icon={IdCard}>
-        <Dato k="Identidad" v={expediente.identidad} />
-        <Dato k="RTN" v={expediente.rtn} />
-        <Dato k="IHSS" v={expediente.num_ihss} />
-        <Dato k="RAP" v={expediente.num_rap} />
-        <Dato k="Nacimiento" v={expediente.fecha_nacimiento} />
-        <Dato k="Género" v={expediente.genero} />
-        <Dato k="Estado civil" v={expediente.estado_civil} />
-      </Bloque>
-      <Bloque titulo="Contacto" Icon={Phone}>
-        <Dato k="Teléfono" v={expediente.telefono_personal} />
-        <Dato k="Dirección" v={expediente.direccion} />
-        <Dato k="Emergencia" v={expediente.contacto_emergencia_nombre} />
-        <Dato k="Tel. emergencia" v={expediente.contacto_emergencia_telefono} />
-        <Dato k="Parentesco" v={expediente.contacto_emergencia_parentesco} />
-      </Bloque>
+      {/*
+        Identidad: SÓLO RRHH, aunque sean los datos más personales de la ficha. Son los
+        identificadores con los que se cotiza y se liquida, y un dígito cambiado sin que RRHH se
+        entere manda una planilla al lugar equivocado. La lista y el porqué viven en
+        lib/rrhh/autoservicio.ts.
+      */}
+      <BloqueEditableFicha
+        titulo="Identidad"
+        Icon={IdCard}
+        puedeEditar={puedeEditar}
+        nota="Estos datos los actualiza Recursos Humanos: son los identificadores con los que se cotiza al IHSS y al RAP."
+        onGuardar={datos => guardarIdentidad(employeeId, datos)}
+        campos={[
+          { clave: 'identidad', etiqueta: 'Identidad', valor: expediente.identidad ?? '' },
+          { clave: 'rtn', etiqueta: 'RTN', valor: expediente.rtn ?? '' },
+          { clave: 'num_ihss', etiqueta: 'IHSS', valor: expediente.num_ihss ?? '' },
+          { clave: 'num_rap', etiqueta: 'RAP', valor: expediente.num_rap ?? '' },
+          { clave: 'fecha_nacimiento', etiqueta: 'Nacimiento', valor: expediente.fecha_nacimiento ?? '', tipo: 'date' },
+          { clave: 'genero', etiqueta: 'Género', valor: expediente.genero, tipo: 'select', opciones: GENEROS },
+          { clave: 'estado_civil', etiqueta: 'Estado civil', valor: expediente.estado_civil, tipo: 'select', opciones: ESTADOS_CIVILES },
+        ]}
+      />
+
+      {/*
+        Contacto: lo edita el propio colaborador. Es lo que sólo él sabe y no cambia ningún hecho
+        legal ni de planilla — su teléfono, su dirección, a quién llamar en una emergencia.
+      */}
+      <BloqueEditableFicha
+        titulo="Contacto"
+        Icon={Phone}
+        puedeEditar={puedeEditarContacto}
+        nota="Cada quien actualiza su propio contacto desde su expediente."
+        onGuardar={datos => guardarContacto(employeeId, datos)}
+        campos={[
+          { clave: 'telefono_personal', etiqueta: 'Teléfono', valor: expediente.telefono_personal },
+          { clave: 'direccion', etiqueta: 'Dirección', valor: expediente.direccion },
+          { clave: 'contacto_emergencia_nombre', etiqueta: 'Emergencia', valor: expediente.contacto_emergencia_nombre,
+            ayuda: 'A quién llamar si te pasa algo en el trabajo' },
+          { clave: 'contacto_emergencia_telefono', etiqueta: 'Tel. emergencia', valor: expediente.contacto_emergencia_telefono },
+          { clave: 'contacto_emergencia_parentesco', etiqueta: 'Parentesco', valor: expediente.contacto_emergencia_parentesco },
+        ]}
+      />
+
       {/*
         El discriminante es lo que hace legible el cortafuegos: `expediente.compensacion` no es un
         booleano cualquiera, es la prueba de que estos dos campos EXISTEN en el objeto. Sin el
@@ -247,6 +314,18 @@ function Expediente({ expediente, puedeVerCompensacion }: { expediente: Expedien
           </Bloque>
         )
       )}
+    </div>
+    {/*
+      Quién guardó por última vez. Con el autoservicio, "esto lo escribió RRHH" dejó de ser la
+      única respuesta posible, así que la pantalla lo dice. Es una sola columna para toda la fila:
+      responde quién tocó el expediente, NO qué campo cambió — para los hechos del expediente
+      laboral (un traslado, un aumento, un cambio de jefatura) está la pestaña Trayectoria.
+    */}
+    {expediente.actualizado_por_email && (
+      <p className="text-[10px] text-ink-40 leading-snug">
+        Última actualización guardada por {expediente.actualizado_por_email}
+      </p>
+    )}
     </div>
   )
 }
