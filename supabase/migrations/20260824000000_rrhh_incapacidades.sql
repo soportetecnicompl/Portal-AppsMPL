@@ -89,7 +89,12 @@ grant all on rrhh_parametros_legales to service_role;
 -- pise un valor que el contador ya cargó. Una migración idempotente que borra datos cargados no
 -- es idempotente, es destructiva.
 --
--- Para cargar uno cuando esté confirmado, en el SQL Editor:
+-- Para cargarlos: Catálogos → Parámetros legales, en el portal. Esa pantalla obliga a citar la
+-- norma y a decir si un cambio es una CORRECCIÓN (el número estaba mal y nunca rigió) o una
+-- VIGENCIA NUEVA (la norma cambió) — una distinción que un `update` a mano se salta en silencio y
+-- que decide si una incapacidad vieja se sigue repartiendo bien.
+--
+-- El equivalente crudo, sólo si hiciera falta desde el SQL Editor:
 --   update rrhh_parametros_legales
 --      set valor = <dias>, fuente = '<decreto o artículo>', nota = '', updated_at = now()
 --    where clave = 'incapacidad.enfermedad.dias_patrono' and vigente_hasta is null;

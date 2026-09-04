@@ -223,8 +223,10 @@ export function repartir(
   // pantalla —falta cargar el número— y por eso comparten motivo.
   if (valor === null) return { ok: false, motivo: 'sin_parametro', clave }
 
-  // Los parámetros se cargan a mano en el SQL Editor y la columna es `numeric`: un valor imposible no
-  // es hipotético, es un typo a una tecla de distancia. Redondearlo escondería el error.
+  // La columna es `numeric` y el número lo teclea una persona: un valor imposible no es hipotético,
+  // es un typo a una tecla de distancia. Redondearlo escondería el error. `planDeCarga` ya filtra
+  // lo obvio en la pantalla, y esta comprobación igual se queda: es la que protege a las filas
+  // cargadas antes de que esa pantalla existiera, y a cualquier `update` hecho a mano.
   if (!Number.isInteger(valor) || valor < 0) {
     return { ok: false, motivo: 'valor_invalido', clave, valor }
   }
