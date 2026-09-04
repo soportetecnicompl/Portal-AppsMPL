@@ -24,10 +24,22 @@ import type { DirectorioPersona } from './directorio'
  * ── Sólo gente activa ──
  * Un directorio con quien ya no trabaja acá manda correos a direcciones muertas. Los inactivos
  * siguen en el padrón y en el organigrama, que son otra cosa.
+ *
+ * ── Los catálogos se leen aparte, y NO es una preferencia de estilo ──
+ * La primera versión traía el puesto y el departamento con recursos embebidos
+ * (`departamento:rrhh_departamentos(nombre)`). Esa consulta fallaba SIEMPRE: entre `employees` y
+ * `rrhh_departamentos` hay DOS llaves foráneas —`employees.departamento_id` va hacia el
+ * departamento y `rrhh_departamentos.jefe_id` vuelve hacia la persona— así que PostgREST no puede
+ * decidir por cuál embeber y rechaza la consulta entera con PGRST201. El directorio nunca cargó.
+ *
+ * Se podría desambiguar nombrando la constraint (`rrhh_departamentos!employees_departamento_id_fkey`),
+ * pero eso ata la consulta a un nombre que Postgres generó solo y que ninguna migración escribe.
+ * Dos lecturas de catálogo —una decena de filas cada una— y el cruce en memoria no dependen de
+ * nada de eso. `rrhh_puestos` hoy no es ambiguo y se lee igual, para que las dos ramas del mismo
+ * problema no tengan dos formas distintas.
  */
 const COLUMNAS =
-  'id,first_name,last_name,email,sede,dept,telefono_trabajo,extension,' +
-  'puesto:rrhh_puestos(nombre),departamento:rrhh_departamentos(nombre)'
+  'id,first_name,last_name,email,sede,dept,telefono_trabajo,extension,puesto_id,departamento_id'
 
 /**
  * Techo de filas, con el mismo criterio del resto del módulo: fallar fuerte antes que truncar en
@@ -37,12 +49,19 @@ const COLUMNAS =
 const LIMITE = 2000
 
 export async function getDirectorio(miEmail: string): Promise<DirectorioPersona[]> {
-  const { data, error } = await getSupabase()
-    .from('employees')
-    .select(COLUMNAS)
-    .eq('status', 'active')
-    .order('first_name')
-    .limit(LIMITE + 1)
+  const sb = getSupabase()
+
+  const [{ data, error }, { data: puestos }, { data: departamentos }] = await Promise.all([
+    sb.from('employees')
+      .select(COLUMNAS)
+      .eq('status', 'active')
+      .order('first_name')
+      .limit(LIMITE + 1),
+    // Los catálogos ENTEROS, incluidos los inactivos: alguien puede seguir apuntando a un puesto
+    // desactivado, y el directorio tiene que poder nombrarlo en vez de dejar el renglón en blanco.
+    sb.from('rrhh_puestos').select('id,nombre'),
+    sb.from('rrhh_departamentos').select('id,nombre'),
+  ])
 
   if (error) throw new Error(`No se pudo leer el directorio: ${error.message}`)
 
@@ -51,14 +70,20 @@ export async function getDirectorio(miEmail: string): Promise<DirectorioPersona[
     throw new Error(`El directorio supera las ${LIMITE} personas y quedaría incompleto sin decirlo.`)
   }
 
+  const nombreDe = (lista: unknown) =>
+    new Map(((lista ?? []) as { id: string; nombre: string }[]).map(x => [x.id, x.nombre]))
+  const puestoPorId = nombreDe(puestos)
+  const deptoPorId = nombreDe(departamentos)
+
   const mio = normalizarEmail(miEmail)
 
   return filas.map(f => ({
     id: f.id,
     nombre: `${f.first_name} ${f.last_name}`.trim(),
-    // El puesto del catálogo gana sobre `dept`, que es el texto libre que quedó de IT Manager.
-    puesto: f.puesto?.nombre ?? '',
-    departamento: f.departamento?.nombre ?? f.dept ?? '',
+    puesto: (f.puesto_id && puestoPorId.get(f.puesto_id)) || '',
+    // El departamento del catálogo gana sobre `dept`, que es el texto libre que quedó de IT
+    // Manager. Un id que ya no exista cae al texto libre en vez de dejar el renglón vacío.
+    departamento: (f.departamento_id && deptoPorId.get(f.departamento_id)) || f.dept || '',
     sede: f.sede ?? '',
     email: f.email ?? '',
     telefono: f.telefono_trabajo ?? '',
@@ -76,6 +101,6 @@ interface Fila {
   dept: string | null
   telefono_trabajo: string | null
   extension: string | null
-  puesto: { nombre: string } | null
-  departamento: { nombre: string } | null
+  puesto_id: string | null
+  departamento_id: string | null
 }
