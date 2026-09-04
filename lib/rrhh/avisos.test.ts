@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
-  UMBRALES_AVISO, clave, correoDeAviso, correoDeOnboarding, escapar, repartirAvisos, umbralPara,
-  urgenciaDe, type PersonaConVencimiento,
+  DIAS_RECORDATORIO_FIRMA, UMBRALES_AVISO, clave, claveFirma, correoDeAviso, correoDeEvaluacion,
+  correoDeFirmaPendiente, correoDeOnboarding, escapar, evaluacionesPorRecordar, repartirAvisos,
+  umbralPara, urgenciaDe, type EvaluacionParaAvisar, type PersonaConVencimiento,
 } from './avisos'
 
 const HOY = '2026-09-10'
@@ -372,7 +373,7 @@ describe('la copia a RRHH del onboarding', () => {
 })
 
 describe('el endpoint del cron', () => {
-  const ruta = codigo(readFileSync('app/api/rrhh/avisos-vencimiento/route.ts', 'utf8'))
+  const ruta = codigo(readFileSync('app/api/rrhh/avisos-diarios/route.ts', 'utf8'))
 
   it('falla CERRADO cuando no hay secreto configurado', () => {
     // Correr abierto sin secreto convierte un despliegue mal configurado en una URL pública que
@@ -396,11 +397,183 @@ describe('el endpoint del cron', () => {
     const vercel = JSON.parse(readFileSync('vercel.json', 'utf8')) as {
       crons: { path: string; schedule: string }[]
     }
-    const cron = vercel.crons.find(c => c.path === '/api/rrhh/avisos-vencimiento')
+    const cron = vercel.crons.find(c => c.path === '/api/rrhh/avisos-diarios')
     expect(cron).toBeDefined()
     // Una vez al día, no más: la idempotencia lo hace seguro de repetir, pero repetirlo no
     // agrega nada.
     expect(cron!.schedule.split(' ')).toHaveLength(5)
     expect(cron!.schedule.startsWith('0 ')).toBe(true)
+  })
+})
+
+
+// ── Evaluaciones: el aviso y el recordatorio de firma ──────────────────────────
+
+const evaluacion = (
+  id: string,
+  enviadaEl: string | null,
+  extra: Partial<EvaluacionParaAvisar> = {},
+): EvaluacionParaAvisar => ({
+  id,
+  employeeId: `emp-${id}`,
+  colaborador: `Colaborador ${id}`,
+  email: `${id}@mpl.hn`,
+  periodo: '2026',
+  enviadaEl,
+  ...extra,
+})
+
+describe('evaluacionesPorRecordar', () => {
+  it('recuerda la que lleva el umbral de días sin firmar', () => {
+    const hace8 = '2026-09-02T10:00:00Z'
+    const { recordatorios } = evaluacionesPorRecordar([evaluacion('a', hace8)], HOY, VACIO)
+    expect(recordatorios).toHaveLength(1)
+    expect(recordatorios[0]!.dias).toBe(8)
+  })
+
+  it('el umbral se cumple exactamente en su día', () => {
+    const justo = '2026-09-03T10:00:00Z' // 7 días antes del 10
+    const { recordatorios } = evaluacionesPorRecordar([evaluacion('a', justo)], HOY, VACIO)
+    expect(recordatorios).toHaveLength(1)
+    expect(recordatorios[0]!.dias).toBe(DIAS_RECORDATORIO_FIRMA)
+  })
+
+  it('no recuerda una recién enviada', () => {
+    const { recordatorios, omitidos } = evaluacionesPorRecordar(
+      [evaluacion('a', '2026-09-08T10:00:00Z')], HOY, VACIO)
+    expect(recordatorios).toHaveLength(0)
+    expect(omitidos[0]!.motivo).toBe('fuera_de_umbral')
+  })
+
+  it('recuerda UNA sola vez', () => {
+    // Insistirle a alguien tres veces para que firme deja de ser un recordatorio y pasa a ser
+    // presión, que es lo contrario de lo que una evaluación necesita.
+    const ya = new Set([claveFirma('a')])
+    const { recordatorios, omitidos } = evaluacionesPorRecordar(
+      [evaluacion('a', '2026-08-01T10:00:00Z')], HOY, ya)
+    expect(recordatorios).toHaveLength(0)
+    expect(omitidos[0]!.motivo).toBe('ya_avisado')
+  })
+
+  it('reporta la que está enviada pero sin fecha de envío', () => {
+    // Es un dato incoherente con el estado, y asumirle una fecha lo escondería.
+    const { omitidos } = evaluacionesPorRecordar([evaluacion('a', null)], HOY, VACIO)
+    expect(omitidos[0]!.motivo).toBe('sin_vencimiento')
+  })
+
+  it('reporta a quien no tiene correo', () => {
+    const { recordatorios, omitidos } = evaluacionesPorRecordar(
+      [evaluacion('a', '2026-08-01T10:00:00Z', { email: '' })], HOY, VACIO)
+    expect(recordatorios).toHaveLength(0)
+    expect(omitidos[0]!.motivo).toBe('sin_correo')
+  })
+
+  it('cada evaluación cae en recordatorios o en omitidos, nunca en las dos', () => {
+    const lista = [
+      evaluacion('a', '2026-08-01T10:00:00Z'),
+      evaluacion('b', '2026-09-09T10:00:00Z'),
+      evaluacion('c', null),
+    ]
+    const { recordatorios, omitidos } = evaluacionesPorRecordar(lista, HOY, VACIO)
+    expect(recordatorios.length + omitidos.length).toBe(lista.length)
+  })
+
+  it('la clave del recordatorio no choca con la del vencimiento', () => {
+    // Comparten la tabla `rrhh_avisos_enviados`: si las claves colisionaran, un aviso callaría al
+    // otro y nadie lo notaría.
+    expect(claveFirma('x')).not.toBe(clave('x', 1, 60))
+  })
+
+  it('con la lista vacía no rompe', () => {
+    expect(evaluacionesPorRecordar([], HOY, VACIO)).toEqual({ recordatorios: [], omitidos: [] })
+  })
+})
+
+describe('los correos de evaluación', () => {
+  const base = 'https://portal.mpl.hn'
+  const uno = evaluacion('ana', '2026-08-01T10:00:00Z', { colaborador: 'Ana Pérez' })
+  const recordatorio = evaluacionesPorRecordar([uno], HOY, VACIO).recordatorios[0]!
+
+  it('el aviso de envío nombra el período y lleva al portal', () => {
+    const c = correoDeEvaluacion(uno, base)
+    expect(c.asunto).toContain('2026')
+    expect(c.html).toContain(`${base}/portales/rrhh/desempeno`)
+  })
+
+  it('el recordatorio dice cuántos días lleva sin firmar', () => {
+    const c = correoDeFirmaPendiente(recordatorio, base)
+    expect(c.texto).toContain('40 días')
+  })
+
+  it('NINGUNO de los dos lleva la calificación', () => {
+    // Un correo pasa por servidores que no son de MPL, se reenvía sin querer y se lee en la
+    // pantalla del teléfono en una sala llena de gente. Que hay algo que revisar sí; el contenido
+    // vive detrás de la sesión. Misma línea que el diagnóstico de una incapacidad.
+    for (const c of [correoDeEvaluacion(uno, base), correoDeFirmaPendiente(recordatorio, base)]) {
+      for (const cuerpo of [c.asunto, c.html, c.texto]) {
+        expect(cuerpo).not.toMatch(/calificación|nota|puntaje|promedio|competencia/i)
+        expect(cuerpo).not.toMatch(/\b[1-5](\.\d)? de 5\b/)
+      }
+    }
+  })
+
+  it('los dos dicen que firmar no es estar de acuerdo', () => {
+    // Firmar es la trazabilidad de que la vio. Que el correo lo aclare evita que alguien no firme
+    // porque cree que está aceptando algo.
+    expect(correoDeEvaluacion(uno, base).texto).toContain('no de que estés de acuerdo')
+    expect(correoDeFirmaPendiente(recordatorio, base).texto).toContain('no estás de acuerdo')
+  })
+
+  it('sin dominio salen SIN enlace, no con uno roto', () => {
+    for (const c of [correoDeEvaluacion(uno, null), correoDeFirmaPendiente(recordatorio, null)]) {
+      expect(c.html).not.toContain('href="null')
+      expect(c.html).not.toContain('undefined')
+      expect(c.texto).toContain('Desempeño')
+    }
+  })
+
+  it('escapan el nombre y el período', () => {
+    const raro = { colaborador: '<b>Ana</b>', periodo: '2026 & 2027' }
+    const c = correoDeEvaluacion(raro, base)
+    expect(c.html).not.toContain('<b>Ana</b>')
+    expect(c.html).toContain('&amp;')
+  })
+})
+
+describe('el recordatorio de firma en el servidor', () => {
+  const servidor = codigo(readFileSync('lib/rrhh/avisos-server.ts', 'utf8'))
+  const cuerpo = servidor.slice(servidor.indexOf('export async function correrRecordatoriosDeFirma'))
+
+  it('sólo mira las evaluaciones ENVIADAS', () => {
+    // Un borrador no se firma y una firmada ya está: recordarlas sería ruido.
+    expect(cuerpo).toContain("eq('estado', 'enviada')")
+  })
+
+  it('reserva antes de enviar y libera si falla, igual que el otro proceso', () => {
+    expect(cuerpo.indexOf('await reservarClave(')).toBeLessThan(cuerpo.indexOf('await enviarCorreo('))
+    expect(cuerpo).toContain('await liberar(r.clave)')
+  })
+
+  it('comparte la tabla de reservas con el aviso de vencimiento', () => {
+    // Una tabla por proceso sería dos idempotencias que pueden divergir.
+    expect(cuerpo).toContain('await getClavesEnviadas()')
+  })
+})
+
+describe('el aviso al enviar una evaluación', () => {
+  const acciones = codigo(readFileSync('lib/rrhh/desempeno-actions.ts', 'utf8'))
+  const bloque = acciones.slice(
+    acciones.indexOf('export async function enviarEvaluacion'),
+    acciones.indexOf('export async function firmarEvaluacion'),
+  )
+
+  it('sale DESPUÉS de guardar el estado', () => {
+    // Al revés, un correo que sale y un update que falla le anuncia a la persona una evaluación
+    // que sigue en borrador.
+    expect(bloque.indexOf("estado: 'enviada'")).toBeLessThan(bloque.indexOf('avisarEvaluacionEnviada('))
+  })
+
+  it('no falla la operación si el correo no sale: lo reporta', () => {
+    expect(bloque).toContain("avisoColaborador: 'error' in aviso ? aviso.error : undefined")
   })
 })

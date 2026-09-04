@@ -265,6 +265,175 @@ export function correoDeOnboarding(
   return { asunto, html, texto: lineas.join('\n') }
 }
 
+// ── Evaluaciones de desempeño ───────────────────────────────────────────────────
+//
+// Dos momentos, dos correos: cuando el evaluador la manda, y cuando lleva días sin firmarse.
+//
+// ── Ninguno de los dos lleva la calificación ──
+// Ni la nota global, ni las competencias, ni el comentario del evaluador. Un correo pasa por
+// servidores que no son de MPL, se reenvía sin querer y se lee en la pantalla del teléfono en una
+// sala llena de gente. Lo que la persona necesita saber por correo es que TIENE algo que revisar;
+// el contenido está detrás de su sesión, que es donde puede leerlo tranquila.
+//
+// Es la misma línea que el módulo ya trazó con el diagnóstico de una incapacidad: el hecho circula,
+// el detalle no.
+
+/**
+ * Días que una evaluación puede quedarse sin firmar antes de que se mande un recordatorio.
+ *
+ * Como los umbrales de vencimiento, es una decisión OPERATIVA de MPL y no un dato legal. Una sola
+ * vez y no una escalera: insistirle a alguien tres veces para que firme su evaluación deja de ser
+ * un recordatorio y pasa a ser presión, que es lo contrario de lo que una evaluación necesita.
+ */
+export const DIAS_RECORDATORIO_FIRMA = 7
+
+/** Lo mínimo que hace falta de una evaluación para avisar sobre ella. */
+export interface EvaluacionParaAvisar {
+  id: string
+  employeeId: string
+  colaborador: string
+  email: string
+  periodo: string
+  /** Cuándo se envió. Null si todavía es borrador. */
+  enviadaEl: string | null
+}
+
+/** La identidad del recordatorio de firma: una evaluación, un recordatorio. */
+export function claveFirma(evaluacionId: string): string {
+  return `firma_evaluacion:${evaluacionId}`
+}
+
+export interface RecordatorioFirma {
+  evaluacion: EvaluacionParaAvisar
+  /** Días que lleva sin firmar. */
+  dias: number
+  clave: string
+}
+
+/**
+ * Cuáles de las evaluaciones enviadas merecen un recordatorio hoy.
+ *
+ * Recibe SÓLO las que están en estado 'enviada' — quien llama ya filtró por estado, porque eso lo
+ * sabe la consulta y no esta función. Acá se decide por el tiempo transcurrido y por si ya se
+ * avisó.
+ */
+export function evaluacionesPorRecordar(
+  enviadas: readonly EvaluacionParaAvisar[],
+  hoy: string,
+  yaAvisados: ReadonlySet<string>,
+): { recordatorios: RecordatorioFirma[]; omitidos: Omitido[] } {
+  const recordatorios: RecordatorioFirma[] = []
+  const omitidos: Omitido[] = []
+
+  for (const e of enviadas) {
+    const omitir = (motivo: MotivoOmision) =>
+      omitidos.push({ employeeId: e.employeeId, nombre: e.colaborador, motivo })
+
+    // Sin fecha de envío no se puede contar el tiempo. Es un dato incoherente con el estado
+    // 'enviada', así que se reporta en vez de asumir una fecha.
+    if (!e.enviadaEl) { omitir('sin_vencimiento'); continue }
+
+    const dias = diferenciaEnDias(e.enviadaEl.slice(0, 10), hoy)
+    if (dias < DIAS_RECORDATORIO_FIRMA) { omitir('fuera_de_umbral'); continue }
+
+    const k = claveFirma(e.id)
+    if (yaAvisados.has(k)) { omitir('ya_avisado'); continue }
+    if (!e.email.trim()) { omitir('sin_correo'); continue }
+
+    recordatorios.push({ evaluacion: { ...e, email: e.email.trim() }, dias, clave: k })
+  }
+
+  return { recordatorios, omitidos }
+}
+
+/**
+ * El correo que anuncia una evaluación recién enviada.
+ *
+ * No dice quién evaluó ni qué salió: dice que hay algo que revisar y firmar, y a dónde ir. Firmar
+ * es la trazabilidad de que la persona la vio, así que el correo tiene que llevarla a mirarla, no
+ * ahorrarle el viaje.
+ */
+export function correoDeEvaluacion(
+  evaluacion: Pick<EvaluacionParaAvisar, 'colaborador' | 'periodo'>,
+  urlPortal: string | null,
+): CorreoAviso {
+  const enlace = urlPortal ? `${urlPortal}/portales/rrhh/desempeno` : null
+
+  const lineas = [
+    `Hola ${evaluacion.colaborador},`,
+    '',
+    `Tenés tu evaluación de desempeño del período ${evaluacion.periodo} lista para revisar.`,
+    '',
+    enlace
+      ? `Abrila y firmala acá: ${enlace}`
+      : 'Abrila desde el portal, en Recursos Humanos → Desempeño.',
+    '',
+    'Al firmarla podés dejar tu propio comentario. Firmar deja constancia de que la viste, no de ' +
+      'que estés de acuerdo.',
+  ]
+
+  const html = [
+    '<div style="font-family:system-ui,-apple-system,sans-serif;font-size:15px;line-height:1.6;color:#1e1e1e">',
+    `<p>Hola ${escapar(evaluacion.colaborador)},</p>`,
+    `<p>Tenés tu evaluación de desempeño del período <strong>${escapar(evaluacion.periodo)}</strong> ` +
+      'lista para revisar.</p>',
+    enlace
+      ? `<p><a href="${enlace}" style="color:#2b2e70">Revisarla y firmarla</a></p>`
+      : '<p>Abrila desde el portal, en Recursos Humanos → Desempeño.</p>',
+    '<p style="color:#606060;font-size:14px">Al firmarla podés dejar tu propio comentario. Firmar ' +
+      'deja constancia de que la viste, no de que estés de acuerdo.</p>',
+    '</div>',
+  ].join('')
+
+  return {
+    asunto: `Tu evaluación de desempeño de ${evaluacion.periodo} está lista`,
+    html,
+    texto: lineas.join('\n'),
+  }
+}
+
+/** El recordatorio de una evaluación que lleva días sin firmar. */
+export function correoDeFirmaPendiente(
+  recordatorio: RecordatorioFirma,
+  urlPortal: string | null,
+): CorreoAviso {
+  const { evaluacion, dias } = recordatorio
+  const enlace = urlPortal ? `${urlPortal}/portales/rrhh/desempeno` : null
+
+  const lineas = [
+    `Hola ${evaluacion.colaborador},`,
+    '',
+    `Tu evaluación de desempeño del período ${evaluacion.periodo} sigue sin firmar desde hace ` +
+      `${dias} días.`,
+    '',
+    enlace
+      ? `Podés revisarla acá: ${enlace}`
+      : 'Podés revisarla desde el portal, en Recursos Humanos → Desempeño.',
+    '',
+    'Si no estás de acuerdo con algo, firmala igual y dejalo escrito en tu comentario: eso queda ' +
+      'en tu expediente.',
+  ]
+
+  const html = [
+    '<div style="font-family:system-ui,-apple-system,sans-serif;font-size:15px;line-height:1.6;color:#1e1e1e">',
+    `<p>Hola ${escapar(evaluacion.colaborador)},</p>`,
+    `<p>Tu evaluación de desempeño del período <strong>${escapar(evaluacion.periodo)}</strong> sigue ` +
+      `sin firmar desde hace <strong>${dias} días</strong>.</p>`,
+    enlace
+      ? `<p><a href="${enlace}" style="color:#2b2e70">Revisarla</a></p>`
+      : '<p>Podés revisarla desde el portal, en Recursos Humanos → Desempeño.</p>',
+    '<p style="color:#606060;font-size:14px">Si no estás de acuerdo con algo, firmala igual y ' +
+      'dejalo escrito en tu comentario: eso queda en tu expediente.</p>',
+    '</div>',
+  ].join('')
+
+  return {
+    asunto: `Te falta firmar tu evaluación de ${evaluacion.periodo}`,
+    html,
+    texto: lineas.join('\n'),
+  }
+}
+
 /**
  * Escapa lo que va dentro del HTML del correo.
  *
