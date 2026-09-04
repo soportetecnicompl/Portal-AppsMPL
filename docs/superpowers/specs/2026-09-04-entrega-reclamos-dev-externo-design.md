@@ -93,7 +93,7 @@ corresponde a lo que está en producción.
 
 Lo estrictamente necesario para que el árbol compile:
 
-- `auth.ts` — NextAuth con Entra ID.
+- `auth.ts` — NextAuth con Google OAuth, restringido al dominio `mpl.hn`.
 - `lib/supabase/` — cliente y servidor.
 - `lib/portal-admin/` — roles y permisos.
 - `lib/portales.ts` — **recortado** al grupo Seguros; los demás portales se
@@ -117,9 +117,15 @@ migraciones de reclamos más las tablas base de las que dependen.
 Copiar las cuatro migraciones tal cual no sirve: vienen entrelazadas con RRHH e
 IT-Manager y arrastran tablas que no tienen nada que ver.
 
-Tablas: `reclamos`, `reclamo_adjuntos`, `reclamo_notas`, `reclamo_tipos`,
-`reclamo_busquedas`, `adjuntos_temporales`, `tipo_endoso`, más `usuarios`,
-`portal_roles` y `audit_log`, con sus políticas de seguridad a nivel de fila.
+Tablas, verificadas contra lo que el código realmente consulta: `reclamos`,
+`reclamo_tipos`, `reclamo_notas`, `reclamo_adjuntos`, `reclamo_busquedas` y
+`audit_log`, más `portal_users`, `user_portal_access` y `portal_roles` para los
+permisos. Con sus índices, triggers y políticas de seguridad a nivel de fila,
+y la función `set_updated_at()` de la que dependen los triggers.
+
+Quedan fuera `usuarios`, `tipo_endoso` y `adjuntos_temporales`: son de la fase
+cero del portal de clientes, que nunca se construyó, y ningún archivo del
+paquete las consulta.
 
 La migración consolidada debe aplicarse contra una base limpia y verificarse
 antes de entregarla; una migración que no corre es peor que ninguna.
