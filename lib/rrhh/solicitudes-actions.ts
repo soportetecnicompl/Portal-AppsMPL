@@ -5,6 +5,8 @@ import { alcanzaA } from './alcance'
 import { requireRrhhPerms } from './guard'
 import { aniosIncompletos, contarDiasHabiles, expandirDias } from './habiles'
 import { puedeAccionar, type EstadoSolicitud, type TipoSolicitable } from './estados-solicitud'
+import { validarAnticipacion } from './anticipacion'
+import { getPoliticaAnticipacion } from './politicas'
 import { puedeEditarSolicitud } from './edicion'
 import { periodosDe } from './saldo'
 import { getDisponible } from './saldo-server'
@@ -55,12 +57,44 @@ async function diasDelRango(
   return { ok: true, dias, fechas: expandirDias(desde, hasta, feriados) }
 }
 
+/**
+ * La anticipación mínima, leída de la política y aplicada.
+ *
+ * Vive acá y no dentro de cada acción porque hay DOS caminos para fijar las fechas de una
+ * solicitud —crearla y editarla— y un mínimo que sólo cuida el primero no es un mínimo: bastaría
+ * pedir para dentro de un mes y mover la fecha a mañana.
+ *
+ * `hoy` sale del servidor. Si viniera del navegador, cambiar el reloj de la máquina alcanzaría
+ * para saltarse la regla.
+ */
+async function revisarAnticipacion(
+  datos: { tipo: TipoSolicitable; desde: string; excepcionAnticipacion?: string },
+  canApprove: boolean,
+): Promise<{ ok: true; excepcion: string } | { ok: false; error: string }> {
+  const [politica, { fechas: feriados }] = await Promise.all([
+    getPoliticaAnticipacion(),
+    getFeriados(),
+  ])
+
+  return validarAnticipacion({
+    tipo: datos.tipo,
+    desde: datos.desde,
+    hoy: new Date().toISOString().slice(0, 10),
+    politica,
+    feriados,
+    puedeExceptuar: canApprove,
+    justificacion: datos.excepcionAnticipacion,
+  })
+}
+
 export async function crearSolicitud(datos: {
   employeeId: string
   tipo: TipoSolicitable
   desde: string
   hasta: string
   motivo: string
+  /** Motivo para saltarse la anticipación mínima. Sólo lo puede usar quien aprueba. */
+  excepcionAnticipacion?: string
 }): Promise<Resultado<{ id: string }>> {
   const { email, perms, alcance } = await requireRrhhPerms()
 
@@ -74,6 +108,9 @@ export async function crearSolicitud(datos: {
 
   const rango = await diasDelRango(datos.desde, datos.hasta)
   if (!rango.ok) return rango
+
+  const anticipacion = await revisarAnticipacion(datos, perms.canApprove)
+  if (!anticipacion.ok) return { ok: false, error: anticipacion.error }
 
   if (CONSUME_SALDO.has(datos.tipo)) {
     const hoy = new Date().toISOString().slice(0, 10)
@@ -96,6 +133,7 @@ export async function crearSolicitud(datos: {
       hasta: datos.hasta,
       dias_habiles: rango.dias,
       motivo: datos.motivo.trim(),
+      excepcion_anticipacion: anticipacion.excepcion,
       solicitante_email: email,
     })
     .select('id')
@@ -371,6 +409,8 @@ export async function editarSolicitud(
     motivo: string
     /** Obligatorio si la solicitud ya está aprobada. Queda en el registro. */
     justificacion?: string
+    /** Motivo para saltarse la anticipación mínima. Sólo lo puede usar quien aprueba. */
+    excepcionAnticipacion?: string
   },
 ): Promise<Resultado<{ dias: number }>> {
   const { email, perms, alcance } = await requireRrhhPerms()
@@ -401,6 +441,12 @@ export async function editarSolicitud(
 
   const rango = await diasDelRango(datos.desde, datos.hasta)
   if (!rango.ok) return rango
+
+  // También al editar: sin esto bastaría pedir para dentro de un mes y después mover la fecha a
+  // mañana. La excepción ya escrita NO se arrastra sola — si el cambio vuelve a incumplir el
+  // mínimo, hay que volver a autorizarlo, porque autoriza una fecha concreta y no la solicitud.
+  const anticipacion = await revisarAnticipacion(datos, perms.canApprove)
+  if (!anticipacion.ok) return { ok: false, error: anticipacion.error }
 
   const sb = getSupabase()
   const eraAprobada = solicitud.estado === 'aprobada'
@@ -464,6 +510,10 @@ export async function editarSolicitud(
       hasta: datos.hasta,
       dias_habiles: rango.dias,
       motivo: datos.motivo.trim(),
+      // Se reescribe siempre, también con cadena vacía: si el cambio movió las fechas a un rango
+      // que SÍ cumple la política, la excepción vieja tiene que desaparecer. Dejarla pegada
+      // marcaría como excepcional una solicitud que dejó de serlo.
+      excepcion_anticipacion: anticipacion.excepcion,
       // Los tres campos del rastro van juntos o ninguno: el CHECK de la base lo exige, y una
       // modificación con autor pero sin motivo sería un dato a medias que nadie puede interpretar.
       ...(justificacion

@@ -21,11 +21,14 @@ const INP = 'px-3 py-2 rounded-sm border border-brand-20 bg-page text-sm text-in
  * pedir un campo obligatorio sin explicación. Es la diferencia entre una regla y un trámite.
  */
 export function ModalEditarSolicitud({
-  solicitud, miEmail, puedeEditar, onCerrar, onGuardado,
+  solicitud, miEmail, puedeEditar, puedeAprobar, anticipacion, onCerrar, onGuardado,
 }: {
   solicitud: SolicitudConPersona
   miEmail: string
   puedeEditar: boolean
+  /** Quien aprueba es quien puede autorizar que una fecha llegue sin la anticipación mínima. */
+  puedeAprobar: boolean
+  anticipacion: { dias: number; unidad: string; primerDia: string } | null
   onCerrar: () => void
   onGuardado: (mensaje: string) => void
 }) {
@@ -45,7 +48,19 @@ export function ModalEditarSolicitud({
     hasta: solicitud.hasta,
     motivo: solicitud.motivo,
     justificacion: '',
+    // Se arranca con la excepción que ya tenía: mover el rango un día dentro de la misma urgencia
+    // no debería obligar a reescribir el motivo. Pero se vuelve a VALIDAR contra las fechas
+    // nuevas, así que si el cambio ya cumple la política el servidor la borra.
+    excepcionAnticipacion: solicitud.excepcion_anticipacion,
   })
+
+  /*
+    La misma comparación que en el formulario de alta: sólo las vacaciones tienen mínimo, y son dos
+    textos ISO, así que no hay aritmética de fechas en el navegador.
+  */
+  const necesitaExcepcion =
+    anticipacion !== null && puedeAprobar && datos.tipo === 'vacaciones' &&
+    datos.desde !== '' && datos.desde < anticipacion.primerDia
 
   function guardar() {
     setError(null)
@@ -109,6 +124,17 @@ export function ModalEditarSolicitud({
             <input className={INP} value={datos.motivo}
                    onChange={e => setDatos({ ...datos, motivo: e.target.value })} />
           </label>
+
+          {necesitaExcepcion && (
+            <label className="text-sm sm:col-span-2">
+              <span className="block text-ink-60 mb-1">
+                Por qué se autoriza sin la anticipación mínima
+              </span>
+              <input className={INP} value={datos.excepcionAnticipacion}
+                     onChange={e => setDatos({ ...datos, excepcionAnticipacion: e.target.value })}
+                     placeholder={`Se piden con ${anticipacion!.dias} ${anticipacion!.unidad} de anticipación`} />
+            </label>
+          )}
 
           {requiereJustificacion && (
             <label className="text-sm sm:col-span-2">

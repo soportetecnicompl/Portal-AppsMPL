@@ -5,6 +5,8 @@ import { describirAlcance } from '@/lib/rrhh/alcance'
 import { resumirSolapamiento, type ResumenSolapamiento } from '@/lib/rrhh/calendario'
 import { getSaldo } from '@/lib/rrhh/saldo-server'
 import { getComentariosDeSolicitudes } from '@/lib/rrhh/comentarios-server'
+import { getPoliticaAnticipacion } from '@/lib/rrhh/politicas'
+import { ETIQUETA_UNIDAD, primeraFechaValida } from '@/lib/rrhh/anticipacion'
 import { SolicitudesView } from '@/components/rrhh/solicitudes-view'
 import { Migaja } from '@/components/migaja'
 
@@ -13,11 +15,27 @@ export default async function VacacionesPage() {
   const hoy = new Date().toISOString().slice(0, 10)
   const anioActual = Number(hoy.slice(0, 4))
 
-  const [solicitudes, colaboradores, feriados] = await Promise.all([
+  const [solicitudes, colaboradores, feriados, politica] = await Promise.all([
     getSolicitudes(alcance),
     getColaboradores(alcance),
     getFeriados(),
+    getPoliticaAnticipacion(),
   ])
+
+  /*
+    La anticipación mínima, resuelta ACÁ y no en el navegador. El formulario sólo necesita saber
+    desde qué día se puede pedir y cómo decirlo; el cálculo depende de los feriados y de la fecha
+    del servidor, y si lo hiciera el cliente, cambiar el reloj de la máquina correría la fecha.
+
+    Es una ayuda para no equivocarse, no la barrera: la barrera está en `crearSolicitud`.
+  */
+  const anticipacion = politica.dias && politica.dias > 0
+    ? {
+        dias: politica.dias,
+        unidad: ETIQUETA_UNIDAD[politica.unidad],
+        primerDia: primeraFechaValida(hoy, politica, feriados.fechas),
+      }
+    : null
 
   // Los años que la pantalla va a necesitar y que no tienen feriados cargados. Se avisa arriba,
   // antes de que alguien apruebe con un conteo que sabemos incompleto.
@@ -92,6 +110,7 @@ export default async function VacacionesPage() {
         saldoPropio={saldoPropio}
         miEmail={email}
         hoy={hoy}
+        anticipacion={anticipacion}
         puedeAprobar={perms.canApprove}
         puedeCrear={perms.canCreate}
         puedeEditar={perms.canEdit}

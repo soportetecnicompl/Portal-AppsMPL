@@ -100,6 +100,7 @@ export function CatalogosView({ empresas, departamentos, centrosCosto, puestos, 
         <h1 className="text-title text-brand-100">Catálogos</h1>
         <p className="text-sm text-ink-60 mt-1">
           Empresas, departamentos y puestos. Es la base sobre la que se construye el expediente.
+          Al final de la página están las políticas internas, como la anticipación para pedir vacaciones.
         </p>
       </header>
 
