@@ -1,9 +1,16 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
-import { correrAvisosDeVencimiento } from '@/lib/rrhh/avisos-server'
+import {
+  correrAvisosDeVencimiento, correrRecordatoriosDeFirma,
+} from '@/lib/rrhh/avisos-server'
 
 /**
- * El disparador automático de los avisos de vencimiento de vacaciones.
+ * El disparador automático de los avisos diarios del módulo.
+ *
+ * Hoy son dos: el vencimiento de vacaciones y las evaluaciones enviadas sin firmar. Van en UN
+ * endpoint y no en dos porque el plan de Vercel limita cuántos crons se pueden declarar, y porque
+ * las dos preguntas se hacen a la misma hora todos los días: partirlas en dos gastaría un cupo
+ * para no ganar nada.
  *
  * Lo llama Vercel Cron una vez al día (ver vercel.json). No hay sesión de por medio: la puerta es
  * un secreto compartido en la cabecera `Authorization`, que es lo que Vercel Cron manda.
@@ -40,13 +47,18 @@ export async function GET(request: Request) {
   const hoy = new Date().toISOString().slice(0, 10)
 
   try {
-    const resultado = await correrAvisosDeVencimiento(hoy)
+    // En serie y no con Promise.all: los dos procesos escriben en la misma tabla de reservas y los
+    // dos mandan correo por Resend. Solaparlos no ahorra nada apreciable —son decenas de filas— y
+    // duplicaría la tasa de envío contra el mismo límite.
+    const vencimientos = await correrAvisosDeVencimiento(hoy)
+    const firmas = await correrRecordatoriosDeFirma(hoy)
+
     // Los fallidos van en el cuerpo Y en el log: el cuerpo lo ve quien llame a mano, el log es lo
     // que queda cuando lo llamó el cron y nadie estaba mirando.
-    if (resultado.fallidos.length > 0) {
-      console.error('[avisos] envíos fallidos', resultado.fallidos)
-    }
-    return NextResponse.json({ hoy, ...resultado })
+    const fallidos = [...vencimientos.fallidos, ...firmas.fallidos]
+    if (fallidos.length > 0) console.error('[avisos] envíos fallidos', fallidos)
+
+    return NextResponse.json({ hoy, vencimientos, firmas })
   } catch (e) {
     console.error('[avisos] la corrida falló', e)
     return NextResponse.json(

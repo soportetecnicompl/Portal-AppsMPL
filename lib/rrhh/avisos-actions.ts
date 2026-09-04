@@ -1,12 +1,16 @@
 'use server'
 import { revalidatePath } from 'next/cache'
 import { requireRrhhPerms } from './guard'
-import { correrAvisosDeVencimiento, type ResultadoAvisos } from './avisos-server'
+import {
+  correrAvisosDeVencimiento, correrRecordatoriosDeFirma,
+  type ResultadoAvisos, type ResultadoRecordatorios,
+} from './avisos-server'
 
 type Resultado<T = unknown> = ({ ok: true } & T) | { ok: false; error: string }
 
 /**
- * Manda los avisos de vencimiento ahora, a pedido de RRHH.
+ * Manda los avisos diarios ahora, a pedido de RRHH: vencimiento de vacaciones y evaluaciones
+ * enviadas sin firmar.
  *
  * ── Por qué existe, si ya hay un cron ──
  * Porque el cron depende de que Vercel lo tenga habilitado en el plan, y porque un proceso
@@ -23,7 +27,9 @@ type Resultado<T = unknown> = ({ ok: true } & T) | { ok: false; error: string }
  * hace que las otras cuatro corridas no encuentren nada que enviar. Por eso el botón no necesita
  * confirmación ni bloqueo.
  */
-export async function enviarAvisosDeVencimiento(): Promise<Resultado<{ resultado: ResultadoAvisos }>> {
+export async function enviarAvisosDeVencimiento(): Promise<
+  Resultado<{ resultado: ResultadoAvisos; firmas: ResultadoRecordatorios }>
+> {
   const { perms, alcance } = await requireRrhhPerms()
 
   if (!perms.canEdit) {
@@ -41,9 +47,12 @@ export async function enviarAvisosDeVencimiento(): Promise<Resultado<{ resultado
   const hoy = new Date().toISOString().slice(0, 10)
 
   try {
+    // Los MISMOS dos procesos que corre el cron, en el mismo orden. Si el botón corriera sólo uno,
+    // el otro sería el que nadie puede comprobar.
     const resultado = await correrAvisosDeVencimiento(hoy)
+    const firmas = await correrRecordatoriosDeFirma(hoy)
     revalidatePath('/portales/rrhh', 'layout')
-    return { ok: true, resultado }
+    return { ok: true, resultado, firmas }
   } catch (e) {
     return {
       ok: false,

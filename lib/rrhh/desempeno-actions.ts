@@ -8,6 +8,7 @@ import {
   type TipoAmonestacion,
 } from './desempeno'
 import { getAmonestacion, getEvaluacion } from './desempeno-server'
+import { avisarEvaluacionEnviada } from './avisos-server'
 
 const RUTA = '/portales/rrhh'
 
@@ -182,7 +183,7 @@ export async function guardarRespuesta(
 export async function enviarEvaluacion(
   id: string,
   datos?: { planAccion?: string; comentario?: string },
-): Promise<Resultado> {
+): Promise<Resultado<{ avisoColaborador?: string }>> {
   const { perms, alcance } = await requireRrhhPerms()
   if (!perms.canCreate) return { ok: false, error: 'No tenés permiso para evaluar' }
 
@@ -219,8 +220,23 @@ export async function enviarEvaluacion(
 
   if (error) return { ok: false, error: `No se pudo enviar la evaluación: ${error.message}` }
 
+  // ── El aviso al colaborador ──
+  //
+  // Acordado en la reunión del 3 de septiembre. Va DESPUÉS del update y es best-effort: la
+  // evaluación ya quedó enviada, que es lo que el evaluador pidió, y fallar la operación entera
+  // porque Resend no contestó la dejaría en borrador por un correo.
+  //
+  // El correo NO lleva la calificación: dice que hay algo que revisar y a dónde ir. El detalle
+  // vive detrás de la sesión de la persona. Es la misma línea que el módulo ya trazó con el
+  // diagnóstico de una incapacidad.
+  const aviso = await avisarEvaluacionEnviada({
+    colaborador: evaluacion.colaborador,
+    periodo: evaluacion.periodo,
+    email: evaluacion.colaborador_email,
+  })
+
   revalidar()
-  return { ok: true }
+  return { ok: true, avisoColaborador: 'error' in aviso ? aviso.error : undefined }
 }
 
 /**

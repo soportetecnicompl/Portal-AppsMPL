@@ -108,7 +108,15 @@ export function EvaluacionesView({
     startTransition(async () => {
       const r = await enviarEvaluacion(id)
       if (!r.ok) { mostrar(r.error, false); return }
-      mostrar('Evaluación enviada. El colaborador ya la puede ver y firmar.')
+      // El aviso por correo es best-effort: la evaluación quedó enviada igual. Cuando no sale se
+      // DICE, porque "el colaborador ya la puede ver" y "al colaborador le avisamos" no son lo
+      // mismo, y quien evalúa necesita saber cuál de las dos pasó.
+      mostrar(
+        r.avisoColaborador
+          ? `Evaluación enviada, pero el aviso por correo no salió: ${r.avisoColaborador}`
+          : 'Evaluación enviada. Al colaborador le llegó el aviso para verla y firmarla.',
+        !r.avisoColaborador,
+      )
       router.refresh()
     })
   }

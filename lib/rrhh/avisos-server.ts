@@ -5,8 +5,9 @@ import { resolverUrlBase } from '@/lib/portal-admin/bienvenida'
 import { getSaldosDelPadron } from './saldo-server'
 import { proximoVencimiento } from './saldo'
 import {
-  correoDeAviso, correoDeOnboarding, repartirAvisos,
-  type Aviso, type Omitido, type PersonaConVencimiento,
+  correoDeAviso, correoDeEvaluacion, correoDeFirmaPendiente, correoDeOnboarding,
+  evaluacionesPorRecordar, repartirAvisos,
+  type Aviso, type EvaluacionParaAvisar, type Omitido, type PersonaConVencimiento,
 } from './avisos'
 
 /**
@@ -60,10 +61,7 @@ export async function correrAvisosDeVencimiento(hoy: string): Promise<ResultadoA
   const yaAvisados = await getClavesEnviadas()
   const { avisos, omitidos } = repartirAvisos(padron, hoy, yaAvisados)
 
-  const urlPortal = resolverUrlBase({
-    NEXTAUTH_URL: process.env.NEXTAUTH_URL,
-    VERCEL_PROJECT_PRODUCTION_URL: process.env.VERCEL_PROJECT_PRODUCTION_URL,
-  })
+  const urlPortal = urlDelPortal()
 
   let enviados = 0
   const fallidos: ResultadoAvisos['fallidos'] = []
@@ -117,15 +115,32 @@ async function getClavesEnviadas(): Promise<Set<string>> {
   return new Set(((data ?? []) as unknown as { clave: string }[]).map(f => f.clave))
 }
 
+/**
+ * La URL con la que se arman los enlaces de los correos.
+ *
+ * Está factorizada porque la usan los cuatro correos del módulo, y porque leer el entorno en
+ * cuatro lugares es cuatro lugares donde uno puede quedarse con la variable vieja.
+ */
+function urlDelPortal(): string | null {
+  return resolverUrlBase({
+    NEXTAUTH_URL: process.env.NEXTAUTH_URL,
+    VERCEL_PROJECT_PRODUCTION_URL: process.env.VERCEL_PROJECT_PRODUCTION_URL,
+  })
+}
+
 /** Reserva el aviso. `false` si otra corrida ya lo tenía: la llave primaria es la que decide. */
 async function reservar(aviso: Aviso): Promise<boolean> {
+  return reservarClave(aviso.clave, aviso.employeeId, aviso.email)
+}
+
+async function reservarClave(
+  clave: string,
+  employeeId: string,
+  destinatario: string,
+): Promise<boolean> {
   const { error } = await getSupabase()
     .from('rrhh_avisos_enviados')
-    .insert({
-      clave: aviso.clave,
-      employee_id: aviso.employeeId,
-      destinatario: aviso.email,
-    })
+    .insert({ clave, employee_id: employeeId, destinatario })
   return !error
 }
 
@@ -216,11 +231,7 @@ export async function avisarOnboardingARrhh(datos: {
     }
   }
 
-  const urlPortal = resolverUrlBase({
-    NEXTAUTH_URL: process.env.NEXTAUTH_URL,
-    VERCEL_PROJECT_PRODUCTION_URL: process.env.VERCEL_PROJECT_PRODUCTION_URL,
-  })
-  const contenido = correoDeOnboarding(datos, urlPortal)
+  const contenido = correoDeOnboarding(datos, urlDelPortal())
 
   let enviados = 0
   const errores: string[] = []
@@ -238,4 +249,125 @@ export async function avisarOnboardingARrhh(datos: {
   // Si al menos uno salió, RRHH está enterado: se reporta el parcial pero no como fallo.
   if (enviados === 0 && errores.length > 0) return { error: errores.join(' · ') }
   return { enviados }
+}
+
+
+// ── Evaluaciones de desempeño ───────────────────────────────────────────────────
+
+/**
+ * Le avisa al colaborador que tiene una evaluación para revisar y firmar.
+ *
+ * Best-effort y por el mismo motivo que la copia del onboarding: la evaluación YA quedó enviada —
+ * eso es lo que importa y lo que el evaluador pidió— y fallar la operación entera porque Resend no
+ * contestó dejaría la evaluación en borrador por un correo.
+ *
+ * El error se devuelve en vez de tragárselo, para que la pantalla pueda decir "se envió, pero el
+ * aviso no salió", que es distinto de no decir nada.
+ */
+export async function avisarEvaluacionEnviada(
+  evaluacion: Pick<EvaluacionParaAvisar, 'colaborador' | 'periodo' | 'email'>,
+): Promise<{ enviado: boolean } | { error: string }> {
+  const to = evaluacion.email.trim()
+  if (!to) {
+    return {
+      error: `${evaluacion.colaborador} no tiene correo cargado en el padrón, así que no se le ` +
+        `pudo avisar`,
+    }
+  }
+
+  const contenido = correoDeEvaluacion(evaluacion, urlDelPortal())
+  const envio = await enviarCorreo({
+    to,
+    subject: contenido.asunto,
+    html: contenido.html,
+    text: contenido.texto,
+  })
+  if ('error' in envio) return { error: envio.error }
+  return { enviado: true }
+}
+
+export interface ResultadoRecordatorios {
+  enviados: number
+  fallidos: { nombre: string; email: string; error: string }[]
+  omitidos: Omitido[]
+  evaluados: number
+}
+
+/**
+ * Recuerda las evaluaciones que llevan días enviadas y sin firmar.
+ *
+ * Comparte la tabla `rrhh_avisos_enviados` con el aviso de vencimiento, y con ella la misma
+ * disciplina: reservar antes de enviar, liberar si el envío falla. La clave es distinta
+ * (`firma_evaluacion:<id>`) así que los dos procesos no se pisan.
+ */
+export async function correrRecordatoriosDeFirma(hoy: string): Promise<ResultadoRecordatorios> {
+  const sb = getSupabase()
+
+  const { data, error } = await sb
+    .from('rrhh_evaluaciones')
+    .select('id,employee_id,periodo,enviada_el,colaborador:employees(first_name,last_name,email)')
+    .eq('estado', 'enviada')
+  if (error) throw new Error(`No se pudieron leer las evaluaciones enviadas: ${error.message}`)
+
+  type Fila = {
+    id: string
+    employee_id: string
+    periodo: string
+    enviada_el: string | null
+    colaborador: { first_name: string; last_name: string; email: string | null } | null
+  }
+
+  const enviadas: EvaluacionParaAvisar[] = ((data ?? []) as unknown as Fila[]).map(f => ({
+    id: f.id,
+    employeeId: f.employee_id,
+    colaborador: f.colaborador
+      ? `${f.colaborador.first_name} ${f.colaborador.last_name}`.trim()
+      : 'Sin nombre',
+    email: f.colaborador?.email ?? '',
+    periodo: f.periodo,
+    enviadaEl: f.enviada_el,
+  }))
+
+  const yaAvisados = await getClavesEnviadas()
+  const { recordatorios, omitidos } = evaluacionesPorRecordar(enviadas, hoy, yaAvisados)
+  const urlPortal = urlDelPortal()
+
+  let enviados = 0
+  const fallidos: ResultadoRecordatorios['fallidos'] = []
+
+  // En serie, por el límite de tasa de Resend. Ver el bucle de los avisos de vencimiento.
+  for (const r of recordatorios) {
+    const reservado = await reservarClave(r.clave, r.evaluacion.employeeId, r.evaluacion.email)
+    if (!reservado) {
+      omitidos.push({
+        employeeId: r.evaluacion.employeeId,
+        nombre: r.evaluacion.colaborador,
+        motivo: 'ya_avisado',
+      })
+      continue
+    }
+
+    const contenido = correoDeFirmaPendiente(r, urlPortal)
+    const envio = await enviarCorreo({
+      to: r.evaluacion.email,
+      subject: contenido.asunto,
+      html: contenido.html,
+      text: contenido.texto,
+    })
+
+    if ('error' in envio) {
+      await liberar(r.clave)
+      fallidos.push({
+        nombre: r.evaluacion.colaborador,
+        email: r.evaluacion.email,
+        error: envio.error,
+      })
+      continue
+    }
+
+    await confirmar(r.clave)
+    enviados++
+  }
+
+  return { enviados, fallidos, omitidos, evaluados: enviadas.length }
 }

@@ -96,18 +96,22 @@ export function SolicitudesView({
       setAvisando(false)
       if (!r.ok) { mostrar(r.error, false); return }
 
-      const { enviados, fallidos, omitidos } = r.resultado
-      const sinCorreo = omitidos.filter(o => o.motivo === 'sin_correo')
+      // Los dos procesos se resumen juntos: para quien aprieta el botón es una sola corrida.
+      const enviados = r.resultado.enviados + r.firmas.enviados
+      const fallidos = [...r.resultado.fallidos, ...r.firmas.fallidos]
+      const sinCorreo = [...r.resultado.omitidos, ...r.firmas.omitidos]
+        .filter(o => o.motivo === 'sin_correo')
 
       const partes = [
         enviados === 0
           ? 'No había ningún aviso pendiente de mandar'
-          : `${enviados} ${enviados === 1 ? 'aviso enviado' : 'avisos enviados'}`,
+          : `${enviados} ${enviados === 1 ? 'aviso enviado' : 'avisos enviados'}` +
+            ` (${r.resultado.enviados} de vacaciones, ${r.firmas.enviados} de firma)`,
       ]
       if (sinCorreo.length > 0) {
-        partes.push(
-          `${sinCorreo.length} sin correo en el padrón (${sinCorreo.map(o => o.nombre).join(', ')})`,
-        )
+        // Los nombres sin repetir: alguien puede estar en las dos listas por la misma razón.
+        const nombres = [...new Set(sinCorreo.map(o => o.nombre))]
+        partes.push(`${nombres.length} sin correo en el padrón (${nombres.join(', ')})`)
       }
       if (fallidos.length > 0) {
         partes.push(`${fallidos.length} no salieron: ${fallidos.map(f => f.error).join(' · ')}`)
@@ -156,9 +160,9 @@ export function SolicitudesView({
       {puedeEditar && (
         <div className="bg-ink-0 border border-brand-10 rounded-md px-4 py-3 flex flex-wrap items-center gap-3">
           <p className="text-xs text-ink-60 flex-1 leading-relaxed min-w-[16rem]">
-            El sistema avisa por correo a quien está por perder días, a los 60, 30 y 15 días del
-            vencimiento. Corre solo una vez al día; este botón lo adelanta y muestra el resultado.
-            Repetirlo no manda nada dos veces.
+            El sistema avisa por correo a quien está por perder días —a los 60, 30 y 15 del
+            vencimiento— y a quien lleva una semana sin firmar su evaluación. Corre solo una vez al
+            día; este botón lo adelanta y muestra el resultado. Repetirlo no manda nada dos veces.
           </p>
           <button
             type="button"
@@ -167,7 +171,7 @@ export function SolicitudesView({
             className="px-3 py-1.5 rounded-sm border border-brand-20 text-ink-60 text-xs font-medium hover:border-brand hover:text-ink-100 disabled:opacity-50 transition-colors inline-flex items-center gap-1.5 shrink-0"
           >
             <Send className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
-            {avisando ? 'Enviando…' : 'Enviar avisos de vencimiento'}
+            {avisando ? 'Enviando…' : 'Enviar avisos del día'}
           </button>
         </div>
       )}
