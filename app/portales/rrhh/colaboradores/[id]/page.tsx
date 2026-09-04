@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation'
-import { requireRrhhPerms } from '@/lib/rrhh/guard'
+import { miColaboradorId, requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getColaborador } from '@/lib/rrhh/queries'
 import { getContratos, getContratoVigente, getExpediente, getMovimientos } from '@/lib/rrhh/expediente'
 import { getEquiposAsignados, getLicenciasAsignadas } from '@/lib/rrhh/ficha'
@@ -22,7 +22,7 @@ import { Migaja } from '@/components/migaja'
  */
 export default async function FichaPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const { perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance } = await requireRrhhPerms()
   const verComp = perms.canSeeCompensation
 
   const colaborador = await getColaborador(alcance, id)
@@ -31,6 +31,14 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
   if (!colaborador) notFound()
 
   const hoy = new Date().toISOString().slice(0, 10)
+
+  /*
+    ── El autoservicio del expediente ──
+    Quién es dueño de esta ficha se resuelve ACÁ, contra el padrón y por el correo de la sesión —
+    nunca por el id de la URL. Es la misma comprobación que vuelve a hacer `guardarContacto` en el
+    servidor: ésta decide si se dibuja el lápiz, aquélla decide si la escritura ocurre.
+  */
+  const esPropio = (await miColaboradorId(email)) === id
 
   const [expediente, contratos, vigente, movimientos, equipos, licencias, documentos, detalle, departamentos, puestosCatalogo, procesos, incapacidades, evaluaciones, amonestaciones] =
     await Promise.all([
@@ -104,6 +112,7 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
         costo={costo}
         puedeVerCompensacion={verComp}
         puedeEditar={perms.canEdit}
+        puedeEditarContacto={perms.canEdit || esPropio}
         puedeEliminar={perms.canDelete}
       />
     </div>

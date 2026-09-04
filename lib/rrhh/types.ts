@@ -142,6 +142,12 @@ export interface Expediente {
   banco: string
   /** COMPENSACIÓN. */
   cuenta_bancaria: string
+  /**
+   * Correo de quien guardó por última vez. Puede ser el propio colaborador: desde el autoservicio
+   * escribe su contacto. NO es compensación —es quién escribió, no qué se le paga— así que viaja
+   * en la lista base y una jefatura lo ve.
+   */
+  actualizado_por_email: string
   created_at: string
   updated_at: string
 }

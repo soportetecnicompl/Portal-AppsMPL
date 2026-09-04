@@ -37,7 +37,7 @@ const CAMPOS_EXPEDIENTE = [
   'genero', 'estado_civil', 'direccion', 'telefono_personal',
   'contacto_emergencia_nombre', 'contacto_emergencia_telefono', 'contacto_emergencia_parentesco',
   'banco', 'cuenta_bancaria',
-  'created_at', 'updated_at',
+  'actualizado_por_email', 'created_at', 'updated_at',
 ] as const satisfies readonly (keyof Expediente)[]
 
 const CAMPOS_EXPEDIENTE_COMPENSACION = [

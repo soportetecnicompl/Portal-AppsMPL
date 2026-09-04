@@ -36,7 +36,8 @@ describe('las acciones que tocan compensación piden el permiso', () => {
    */
   it('encuentra las acciones del archivo', () => {
     expect(funciones.map(f => f.nombre)).toEqual([
-      'guardarDatosPersonales',
+      'guardarIdentidad',
+      'guardarContacto',
       'guardarDatosBancarios',
       'abrirContrato',
       'registrarMovimiento',
@@ -62,12 +63,31 @@ describe('las acciones que tocan compensación piden el permiso', () => {
     }
   })
 
-  it('toda acción llama al guard antes de escribir', () => {
+  /**
+   * Las acciones que NO pasan por `exigir()`, con el motivo escrito.
+   *
+   * `exigir` exige `canEdit`, y hay exactamente una escritura del expediente que un colaborador
+   * sin ese permiso tiene que poder hacer: la de sus propios datos de contacto. Esa excepción vive
+   * acá, enumerada, para que agregar una segunda sea imposible por descuido — el test de abajo
+   * falla si aparece otra.
+   */
+  const SIN_EXIGIR = ['guardarContacto']
+
+  /** Dónde empieza a estar protegida una función: el guard que efectivamente usa. */
+  function posicionDelGuard(cuerpo: string): number {
+    const conExigir = cuerpo.indexOf('await exigir(')
+    return conExigir !== -1 ? conExigir : cuerpo.indexOf('await requireRrhhPerms(')
+  }
+
+  it('toda acción llama a un guard antes de escribir', () => {
     for (const { nombre, cuerpo } of funciones) {
-      expect(cuerpo, `${nombre} no llama a exigir()`).toMatch(/await exigir\(/)
+      const posGuard = posicionDelGuard(cuerpo)
+      expect(posGuard, `${nombre} no llama a ningún guard`).toBeGreaterThanOrEqual(0)
+
       // El guard va ANTES de la primera escritura: si no, el chequeo no protege nada.
-      const posGuard = cuerpo.indexOf('await exigir(')
-      for (const escritura of ['.upsert(', '.insert(', '.update(', '.delete(']) {
+      // `escribirExpediente(` cuenta como escritura: es el escritor privado de la tabla, y sin
+      // nombrarlo acá una acción podría delegarle el upsert y saltarse esta comprobación.
+      for (const escritura of ['.upsert(', '.insert(', '.update(', '.delete(', 'escribirExpediente(']) {
         const pos = cuerpo.indexOf(escritura)
         if (pos === -1) continue
         expect(posGuard, `${nombre}: ${escritura} aparece antes del guard`).toBeLessThan(pos)
@@ -75,13 +95,55 @@ describe('las acciones que tocan compensación piden el permiso', () => {
     }
   })
 
-  /** El guard es el único camino: nadie puede saltarse `exigir` llamando directo a Supabase. */
+  /** El guard es el único camino: nadie puede saltárselo llamando directo a Supabase. */
   it('ninguna acción usa getSupabase antes de haber llamado al guard', () => {
     for (const { nombre, cuerpo } of funciones) {
-      const posGuard = cuerpo.indexOf('await exigir(')
       const posCliente = cuerpo.indexOf('getSupabase()')
       if (posCliente === -1) continue
-      expect(posGuard, `${nombre}: getSupabase() antes del guard`).toBeLessThan(posCliente)
+      expect(posicionDelGuard(cuerpo), `${nombre}: getSupabase() antes del guard`)
+        .toBeLessThan(posCliente)
     }
+  })
+
+  /**
+   * ── La excepción del autoservicio, acotada ──
+   *
+   * Sólo `guardarContacto` puede correr sin `canEdit`, y a cambio tiene que hacer las dos cosas
+   * que `exigir()` haría por ella: comprobar el ALCANCE y resolver quién es la persona de la
+   * sesión contra el padrón. Si resolviera "es mío" mirando el `employeeId` que le llega,
+   * cualquiera con la sesión abierta se declararía dueño de un expediente ajeno.
+   */
+  it('sólo las acciones enumeradas se saltan exigir(), y comprueban alcance y titularidad', () => {
+    for (const { nombre, cuerpo } of funciones) {
+      if (cuerpo.includes('await exigir(')) {
+        expect(SIN_EXIGIR, `${nombre} usa exigir(): no debería estar en la lista`).not.toContain(nombre)
+        continue
+      }
+      expect(SIN_EXIGIR, `${nombre} se salta exigir() sin estar enumerada`).toContain(nombre)
+      expect(cuerpo, `${nombre} no comprueba el alcance`).toMatch(/alcanzaA\(/)
+      expect(cuerpo, `${nombre} decide la titularidad sin resolver el correo de la sesión`)
+        .toMatch(/miColaboradorId\(/)
+      // Y el resultado de esa resolución tiene que COMPARARSE con el expediente que se está
+      // escribiendo. Llamar a `miColaboradorId` y no usar su respuesta pasaría la línea de arriba
+      // dejando la puerta abierta.
+      expect(cuerpo, `${nombre} no compara la persona de la sesión con el expediente`)
+        .toMatch(/miColaboradorId\([^)]*\)[\s\S]{0,200}===\s*employeeId/)
+    }
+  })
+
+  /**
+   * ── Un solo escritor del expediente ──
+   *
+   * `actualizado_por_email` sólo sirve si NINGUNA escritura se olvida de ponerlo, y la forma de
+   * garantizarlo no es acordarse: es que haya un único lugar que escriba la tabla. Este test es lo
+   * que impide que la próxima acción abra su propio upsert.
+   */
+  it('rrhh_expediente se escribe en un solo lugar, y es privado', () => {
+    const escritores = [...fuente.matchAll(/from\('rrhh_expediente'\)/g)]
+    expect(escritores).toHaveLength(1)
+    expect(fuente).toMatch(/\nasync function escribirExpediente\(/)
+    expect(fuente, 'escribirExpediente no puede ser una server action pública')
+      .not.toMatch(/export async function escribirExpediente\(/)
+    expect(fuente).toMatch(/actualizado_por_email: email/)
   })
 })

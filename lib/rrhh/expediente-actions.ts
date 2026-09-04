@@ -2,7 +2,8 @@
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA } from './alcance'
-import { requireRrhhPerms } from './guard'
+import { alcanceDeEdicion, sanearContacto, sanearIdentidad } from './autoservicio'
+import { miColaboradorId, requireRrhhPerms } from './guard'
 import { crearíaCiclo } from './organigrama'
 import { COLUMNAS_MANDO, type AristaMando } from './types'
 
@@ -46,40 +47,117 @@ async function exigir(
   return { ok: true, email }
 }
 
-// ── Expediente: los datos personales ────────────────────────────────────────────
+// ── Expediente: identidad y contacto ────────────────────────────────────────────
 
 /**
- * Los campos NO sensibles del expediente. Identidad, IHSS y contacto de emergencia entran aquí
- * a propósito: son datos personales y los protege el alcance, no `canSeeCompensation`. Meterlos
- * detrás de ese permiso impediría que una jefatura vea el teléfono de emergencia de alguien de
- * su equipo, que es justo cuando se necesita.
+ * Los identificadores con los que se le paga a alguien. **Sólo RRHH.**
+ *
+ * Identidad, RTN, IHSS, RAP y fecha de nacimiento son datos personalísimos y aun así no los edita
+ * la persona: son con lo que se cotiza y se liquida, y un dígito cambiado sin que RRHH se entere
+ * manda una planilla al lugar equivocado. De la fecha de nacimiento, además, no sale nada de la
+ * planilla pero sí la edad que piden los formularios del IHSS.
+ *
+ * No pide `canSeeCompensation` y es deliberado: son datos personales, y los protege el ALCANCE.
+ * Meterlos detrás de ese permiso impediría que una jefatura vea el contacto de emergencia de
+ * alguien de su equipo, que es justo cuando se necesita. (Ver la migración del expediente.)
+ *
+ * Antes se llamaba `guardarDatosPersonales` y escribía TAMBIÉN el contacto. Se partió en dos
+ * porque ahora hay dos permisos distintos: el contacto lo escribe el propio colaborador y esto no.
+ * Una sola acción con dos reglas adentro es la forma de que un día se aplique la equivocada.
  */
-export async function guardarDatosPersonales(
+export async function guardarIdentidad(
   employeeId: string,
   datos: {
-    identidad?: string | null
-    rtn?: string | null
-    num_ihss?: string | null
-    num_rap?: string | null
-    fecha_nacimiento?: string | null
+    identidad?: string
+    rtn?: string
+    num_ihss?: string
+    num_rap?: string
+    fecha_nacimiento?: string
     genero?: string
     estado_civil?: string
-    direccion?: string
-    telefono_personal?: string
-    contacto_emergencia_nombre?: string
-    contacto_emergencia_telefono?: string
-    contacto_emergencia_parentesco?: string
   },
 ): Promise<Resultado> {
   const permitido = await exigir(employeeId)
   if ('error' in permitido) return permitido
 
-  // upsert y no update: el expediente puede no existir todavía. La PK es employee_id, así que
-  // el upsert crea la fila la primera vez y la actualiza después, sin un `if` previo.
+  const saneado = sanearIdentidad(datos)
+  if ('error' in saneado) return saneado
+
+  return escribirExpediente(employeeId, saneado.datos, permitido.email)
+}
+
+/**
+ * El teléfono, la dirección y a quién llamar en una emergencia. **El propio colaborador o RRHH.**
+ *
+ * ── Por qué éstos y no otros ──
+ * Es lo que sólo la persona sabe y no cambia ningún hecho legal ni de planilla. Nadie más conoce
+ * su nueva dirección, cambia sin avisar a nadie, y tenerla vieja no rompe más que un envío. La
+ * lista exacta vive en `CAMPOS_PROPIOS` (lib/rrhh/autoservicio.ts), con la explicación al lado.
+ *
+ * ── Quién es "el propio" lo decide el SERVIDOR ──
+ * `esPropio` sale de resolver el correo de la sesión contra el padrón, no del `employeeId` que
+ * llega en la llamada. Confiar en el argumento sería dejar que cualquiera con la sesión abierta se
+ * declare dueño de un expediente ajeno — y una server action es un endpoint HTTP real, así que
+ * ese argumento se puede poner a mano.
+ *
+ * ── Una jefatura no entra por acá ──
+ * Tiene alcance de equipo y no tiene `canEdit`, así que `alcanceDeEdicion` la deja en 'nada'. Ve
+ * la dirección de su gente y no la cambia: ese dato es de la persona, y quien lo corrige es ella
+ * o RRHH.
+ */
+export async function guardarContacto(
+  employeeId: string,
+  datos: {
+    telefono_personal?: string
+    direccion?: string
+    contacto_emergencia_nombre?: string
+    contacto_emergencia_telefono?: string
+    contacto_emergencia_parentesco?: string
+  },
+): Promise<Resultado> {
+  const { email, perms, alcance } = await requireRrhhPerms()
+
+  // El alcance PRIMERO, y para todos: sin esto, "es mi expediente" sería la única barrera y un
+  // employeeId ajeno pasaría a la comprobación de permisos con la puerta ya abierta.
+  if (!alcanzaA(alcance, employeeId)) {
+    return { error: 'Ese colaborador está fuera de tu alcance' }
+  }
+
+  const mio = await miColaboradorId(email)
+  const esPropio = mio !== null && mio === employeeId
+
+  if (alcanceDeEdicion({ esPropio, canEdit: perms.canEdit }) === 'nada') {
+    return {
+      error: 'Sólo el propio colaborador o Recursos Humanos pueden cambiar estos datos de contacto',
+    }
+  }
+
+  const saneado = sanearContacto(datos)
+  if ('error' in saneado) return saneado
+
+  return escribirExpediente(employeeId, saneado.datos, email)
+}
+
+/**
+ * La única escritura del expediente, para que la fila de "quién lo tocó" no dependa de que cada
+ * acción se acuerde de ponerla.
+ *
+ * upsert y no update: el expediente puede no existir todavía. La PK es employee_id, así que el
+ * upsert crea la fila la primera vez y la actualiza después, sin un `if` previo.
+ */
+async function escribirExpediente(
+  employeeId: string,
+  datos: Record<string, string | null>,
+  email: string,
+): Promise<Resultado> {
   const { error } = await getSupabase()
     .from('rrhh_expediente')
-    .upsert({ employee_id: employeeId, ...datos }, { onConflict: 'employee_id' })
+    .upsert(
+      { employee_id: employeeId, ...datos, actualizado_por_email: email },
+      { onConflict: 'employee_id' },
+    )
   if (error) {
+    // `identidad` es el único UNIQUE de la tabla, así que un 23505 acá sólo puede ser eso.
     return {
       error: error.code === '23505'
         ? 'Esa identidad ya está registrada en otro colaborador'
@@ -98,15 +176,13 @@ export async function guardarDatosBancarios(
   const permitido = await exigir(employeeId, { compensacion: true })
   if ('error' in permitido) return permitido
 
-  const { error } = await getSupabase()
-    .from('rrhh_expediente')
-    .upsert(
-      { employee_id: employeeId, banco: datos.banco.trim(), cuenta_bancaria: datos.cuenta_bancaria.trim() },
-      { onConflict: 'employee_id' },
-    )
-  if (error) return { error: error.message }
-  revalidar()
-  return { ok: true }
+  // Pasa por el mismo escritor que las otras dos: si tuviera su propio upsert, sería el camino que
+  // se olvida de anotar quién tocó el expediente.
+  return escribirExpediente(
+    employeeId,
+    { banco: datos.banco.trim(), cuenta_bancaria: datos.cuenta_bancaria.trim() },
+    permitido.email,
+  )
 }
 
 // ── Contratos: donde cambiar un salario deja rastro obligatoriamente ────────────
