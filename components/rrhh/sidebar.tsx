@@ -1,7 +1,7 @@
 'use client'
 import {
-  CalendarDays, CalendarRange, ClipboardList, FolderTree, HeartPulse, LayoutDashboard, Network,
-  UserCheck, UserCircle, Users, Workflow, type LucideIcon,
+  BookUser, CalendarDays, CalendarRange, ClipboardList, FolderTree, HeartPulse, LayoutDashboard,
+  Library, Network, UserCheck, UserCircle, Users, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { PortalSidebar, type SeccionMenu } from '@/components/portal-sidebar'
 import { menuDeAlcance } from '@/lib/rrhh/menu'
@@ -31,6 +31,8 @@ const ICONOS: Record<string, LucideIcon> = {
   procesos: Workflow,
   desempeno: ClipboardList,
   catalogos: FolderTree,
+  directorio: BookUser,
+  archivos: Library,
 }
 
 /**
