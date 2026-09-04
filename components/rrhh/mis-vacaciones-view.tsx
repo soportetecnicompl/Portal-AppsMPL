@@ -6,6 +6,7 @@ import type { TramoAusencia } from '@/lib/rrhh/calendario'
 import { ESTADO_SOLICITUD_META, metaTipoAusencia } from '@/lib/rrhh/estados-solicitud'
 import type { Comentario } from '@/lib/rrhh/comentarios-server'
 import { ConversacionSolicitud } from '@/components/rrhh/conversacion-solicitud'
+import { LibroMayorSaldo } from '@/components/rrhh/libro-mayor-saldo'
 
 interface Props {
   miEmail: string
@@ -141,6 +142,14 @@ export function MisVacacionesView({
           </table>
         </section>
       )}
+
+      {/*
+        El libro mayor va DEBAJO de la tabla de períodos y no en su lugar. Son dos preguntas
+        distintas: la tabla dice cuánto hay en cada período, el libro dice cómo se llegó hasta acá.
+        La segunda es la que explica una baja que la persona no pidió —un vencimiento— y por eso
+        no alcanza con la primera.
+      */}
+      <LibroMayorSaldo movimientos={s.movimientos} />
 
       <div className="flex flex-wrap items-center gap-3">
         <Link href="/portales/rrhh/vacaciones"

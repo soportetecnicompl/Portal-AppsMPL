@@ -12,6 +12,20 @@ import { antiguedad, diasVacacionesPorAntiguedad } from './organigrama'
  * números discrepan sin que nadie sepa cuál es el bueno. Derivándolo, los hechos —las filas de
  * ausencia— son la única fuente, y no hay nada que sincronizar.
  *
+ * ── El libro mayor también se deriva ──
+ * `calcularSaldo` no calcula un número: REPRODUCE la historia en orden y devuelve cada movimiento
+ * con su saldo corriente. El disponible es el último renglón de esa lista, no un segundo cálculo.
+ *
+ * Eso resuelve dos cosas de una. La primera es que el vencimiento —la única resta que ocurre sola,
+ * sin que la persona pida nada— pasa a tener dónde leerse: antes el saldo bajaba y no había
+ * pantalla que lo explicara. La segunda es que las tomas viejas se cobran del período que estaba
+ * abierto ESE día. La versión anterior las repartía entre los períodos vivos AL DÍA DE HOY, y con
+ * eso unas vacaciones de 2021 le descontaban días de 2026 a alguien que ya los había pagado con un
+ * período que de todas formas se le iba a vencer.
+ *
+ * Y no hay tabla de movimientos, por la misma razón que no hay contador: guardarlos sería una
+ * segunda versión de la verdad que un día discreparía de la primera.
+ *
  * ── Módulo puro ──
  * Sin Supabase y sin `new Date()`. La fecha de referencia entra por parámetro.
  */
@@ -38,30 +52,6 @@ export interface Periodo {
    * vino importado.
    */
   dias_iniciales?: number
-}
-
-export interface DetallePeriodo {
-  numero: number
-  desde: string
-  hasta: string
-  derecho: number
-  tomado: number
-  disponible: number
-  /** True si el período completo ya venció por acumulación. */
-  vencido_total: boolean
-}
-
-export interface Saldo {
-  detalle: DetallePeriodo[]
-  disponible: number
-  tomado: number
-  vencido: number
-  /**
-   * Días tomados por encima del derecho. Se reporta en vez de esconderse: es un dato que RRHH
-   * tiene que ver —normalmente significa un adelanto o un error de captura— y dejarlo en un
-   * `disponible` negativo lo haría propagarse como si fuera crédito.
-   */
-  excedido: number
 }
 
 /**
@@ -100,63 +90,343 @@ function diaAnterior(iso: string): string {
 }
 
 /**
- * El saldo, derivado de los períodos y de lo tomado.
+ * Una toma: días de vacaciones efectivamente usados.
  *
- * Los días tomados llegan con el período al que se imputaron, o sin él. Los que llegan sin
- * imputar se consumen del período más VIEJO que siga vivo: es lo favorable al colaborador, porque
- * gasta primero lo que está por vencerse. Consumir del más nuevo le haría vencer días teniendo
- * saldo, que es el peor resultado posible.
+ * ── Por qué lleva fecha ──
+ * La versión anterior de este motor recibía solo `{periodo, dias}` y repartía lo no imputado entre
+ * los períodos VIVOS AL DÍA DE HOY. Eso da el número equivocado en cuanto pasa el tiempo: unas
+ * vacaciones tomadas en 2021 salían del período 1 —que era el que estaba abierto entonces— pero el
+ * cálculo se las cobraba al período 5, que es el más viejo de los vivos hoy. El colaborador perdía
+ * días que ya había pagado con un período que de todas formas se le iba a vencer.
+ *
+ * Con la fecha, el motor puede REPRODUCIR lo que pasó en orden, y ahí no hay ambigüedad: cada toma
+ * se cobra de lo que estaba abierto ESE día. Es también lo que hace posible el libro mayor: sin
+ * orden no hay saldo corriente que mostrar.
+ */
+export interface Toma {
+  /** El primer día de la ausencia. */
+  fecha: string
+  /** El último día. Igual a `fecha` cuando es un solo día; sirve para mostrar el rango. */
+  hasta?: string
+  /** Días REALES de ausencia, no días corridos entre las puntas. */
+  dias: number
+  /** El período al que se imputó, si alguno. Casi siempre null: el motor reparte FIFO. */
+  periodo: number | null
+  /** El motivo que escribió quien la pidió, cuando vino de una solicitud. */
+  motivo?: string
+}
+
+/**
+ * Qué le pasó al saldo y cuándo.
+ *
+ * `apertura` y `carga_inicial` suman; `toma` y `vencimiento` restan. Nunca hay un movimiento de
+ * cero días: un renglón que dice "se vencieron 0 días" es ruido que enseña a no leer el libro.
+ */
+export type TipoMovimiento = 'apertura' | 'carga_inicial' | 'toma' | 'vencimiento'
+
+export interface Movimiento {
+  fecha: string
+  tipo: TipoMovimiento
+  /** Firmado: positivo suma al saldo, negativo lo resta. */
+  dias: number
+  /** El saldo DESPUÉS de este movimiento. Puede ser negativo: ver `excedido`. */
+  saldo: number
+  /** El período involucrado. null en una toma que se repartió entre varios. */
+  periodo: number | null
+  /** El período que abre o vence, para poder nombrarlo sin volver a buscarlo. */
+  rango: { desde: string; hasta: string } | null
+  /** El último día de una toma, cuando abarca más de uno. */
+  hasta: string | null
+  motivo: string | null
+}
+
+export interface DetallePeriodo {
+  numero: number
+  desde: string
+  hasta: string
+  derecho: number
+  tomado: number
+  disponible: number
+  /** True si el período completo ya venció por acumulación. */
+  vencido_total: boolean
+}
+
+export interface Saldo {
+  detalle: DetallePeriodo[]
+  /**
+   * El libro mayor: cada movimiento en orden, con el saldo corriente.
+   *
+   * No se guarda en ninguna tabla. Se deriva de los mismos períodos y ausencias de los que sale el
+   * saldo — y de hecho `disponible` ES el último renglón de esta lista, no un segundo cálculo.
+   * Guardarlo sería crear una segunda versión de la verdad que un día discreparía de la primera.
+   */
+  movimientos: Movimiento[]
+  disponible: number
+  tomado: number
+  vencido: number
+  /**
+   * Días tomados por encima de lo que alcanzaron a respaldar los períodos. Se reporta en vez de
+   * esconderse: normalmente significa un adelanto o un error de captura, y dejarlo dentro de un
+   * `disponible` negativo lo haría propagarse como si fuera crédito.
+   *
+   * Es exactamente el saldo corriente en negativo al final del libro. Un adelanto tomado antes de
+   * cumplir el año NO queda acá para siempre: la siguiente apertura lo salda, igual que en la
+   * realidad.
+   */
+  excedido: number
+}
+
+/** El orden dentro de un mismo día. */
+const ORDEN: Record<TipoMovimiento, number> = {
+  apertura: 0,
+  carga_inicial: 1,
+  // Una toma el mismo día en que abre un período usa ese período; una el día en que otro se vence
+  // todavía alcanza a usar el que se está cayendo. Las dos cosas son favorables al colaborador y
+  // las dos salen de poner la toma en el medio.
+  toma: 2,
+  vencimiento: 3,
+}
+
+interface Evento {
+  fecha: string
+  tipo: TipoMovimiento
+  orden: number
+  periodo?: DetallePeriodo
+  dias?: number
+  toma?: Toma
+}
+
+/**
+ * El saldo, derivado de los períodos y de lo tomado — reproduciendo la historia en orden.
+ *
+ * ── Cómo funciona ──
+ * Se arman los eventos (cada período que abre, cada toma, cada vencimiento), se ordenan por fecha
+ * y se recorren llevando dos cosas: cuánto queda en cada período ABIERTO y cuánta deuda hay.
+ *
+ * - Una toma imputada se cobra de su período; si no alcanza, sigue por los demás.
+ * - Una toma sin imputar se cobra del período abierto más VIEJO. Es lo favorable al colaborador:
+ *   gasta primero lo que está por vencerse. Cobrar del más nuevo le haría vencer días teniendo
+ *   saldo, que es el peor resultado posible.
+ * - Lo que no alcanza a cobrarse queda como deuda, y la próxima apertura la salda. Así un adelanto
+ *   —vacaciones antes de cumplir el año— se comporta como lo que es: días prestados contra el
+ *   período siguiente, no un error permanente.
+ * - Un período vence cuando abre el que está `PERIODOS_ACUMULABLES` lugares más adelante, y lo que
+ *   le quedaba se pierde ahí, en esa fecha.
+ *
+ * El saldo corriente del último movimiento ES `disponible`. No hay dos cálculos que puedan
+ * discrepar.
+ *
+ * ── Por qué ya no recibe `hoy` ──
+ * La versión anterior lo pedía y no lo usaba: quién estaba vivo lo decidía la POSICIÓN en la lista
+ * (los últimos `PERIODOS_ACUMULABLES`). La reproducción dice lo mismo en fechas, así que el
+ * parámetro dejó de tener a qué referirse. Quién arma la lista de períodos es quien decide hasta
+ * qué fecha llega — `periodosDe` solo emite años CUMPLIDOS— y eso ya estaba resuelto ahí.
  */
 export function calcularSaldo(entrada: {
   periodos: readonly Periodo[]
-  tomados: readonly { periodo: number | null; dias: number }[]
-  hoy: string
+  tomas: readonly Toma[]
 }): Saldo {
-  const { periodos, tomados } = entrada
+  const ordenados = [...entrada.periodos].sort((a, b) => a.numero - b.numero)
 
-  // Los períodos vivos son los últimos PERIODOS_ACUMULABLES. Los anteriores vencieron.
-  const ordenados = [...periodos].sort((a, b) => a.numero - b.numero)
-  const primerVivo = Math.max(0, ordenados.length - PERIODOS_ACUMULABLES)
-
-  const detalle: DetallePeriodo[] = ordenados.map((p, i) => ({
+  const detalle: DetallePeriodo[] = ordenados.map(p => ({
     numero: p.numero,
     desde: p.desde,
     hasta: p.hasta,
-    derecho: p.dias_derecho + (p.dias_iniciales ?? 0),
+    derecho: p.dias_derecho + Math.max(0, p.dias_iniciales ?? 0),
     tomado: 0,
     disponible: 0,
-    vencido_total: i < primerVivo,
+    vencido_total: false,
   }))
 
-  // 1. Lo imputado a un período concreto va a ese período, vivo o vencido: es un hecho ocurrido.
-  for (const t of tomados) {
-    if (t.periodo === null) continue
-    const d = detalle.find(x => x.numero === t.periodo)
-    if (d) d.tomado += t.dias
+  const eventos: Evento[] = []
+
+  ordenados.forEach((p, i) => {
+    // El período se gana al CUMPLIR el año, o sea el día después de que cierra.
+    const abre = diaSiguiente(p.hasta)
+    const d = detalle[i]!
+    eventos.push({ fecha: abre, tipo: 'apertura', orden: ORDEN.apertura, periodo: d, dias: p.dias_derecho })
+    if ((p.dias_iniciales ?? 0) !== 0) {
+      eventos.push({
+        fecha: abre, tipo: 'carga_inicial', orden: ORDEN.carga_inicial, periodo: d,
+        dias: p.dias_iniciales!,
+      })
+    }
+
+    // Se vence cuando abre el que está PERIODOS_ACUMULABLES lugares más adelante. Si ese período
+    // todavía no existe, este sigue vivo: es la misma regla que "los últimos N están vivos",
+    // dicha en fechas en vez de en posiciones.
+    const releva = ordenados[i + PERIODOS_ACUMULABLES]
+    if (releva) {
+      d.vencido_total = true
+      eventos.push({ fecha: diaSiguiente(releva.hasta), tipo: 'vencimiento', orden: ORDEN.vencimiento, periodo: d })
+    }
+  })
+
+  for (const t of entrada.tomas) {
+    eventos.push({ fecha: t.fecha, tipo: 'toma', orden: ORDEN.toma, toma: t })
   }
 
-  // 2. Lo no imputado se reparte FIFO entre los vivos, del más viejo al más nuevo.
-  let sinImputar = tomados.filter(t => t.periodo === null).reduce((n, t) => n + t.dias, 0)
+  eventos.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.orden - b.orden)
+
+  /** Lo que queda en cada período abierto, en orden de apertura. El primero es el más viejo. */
+  const abiertos: { d: DetallePeriodo; restante: number }[] = []
+  let deuda = 0
+  let saldo = 0
+  const movimientos: Movimiento[] = []
+
+  /** Acredita días a un período. La deuda se salda antes que nada: son días que ya se usaron. */
+  const abrir = (fecha: string, d: DetallePeriodo, dias: number, tipo: TipoMovimiento) => {
+    const paga = Math.min(deuda, dias)
+    deuda -= paga
+    d.tomado += paga
+
+    const abierto = abiertos.find(a => a.d === d)
+    if (abierto) abierto.restante += dias - paga
+    else abiertos.push({ d, restante: dias - paga })
+
+    saldo += dias
+    movimientos.push({
+      fecha, tipo, dias, saldo, periodo: d.numero,
+      rango: { desde: d.desde, hasta: d.hasta }, hasta: null, motivo: null,
+    })
+  }
+
+  /**
+   * Cobra días de los períodos abiertos, del más VIEJO al más nuevo, y devuelve lo que no alcanzó
+   * a cubrirse. Lo usan las tomas y también el ajuste negativo de la carga inicial: los dos son
+   * días consumidos, y cobrarlos con la misma regla es lo que evita que un período quede con
+   * `derecho - tomado` distinto de su `disponible`.
+   */
+  const cobrar = (dias: number, preferido: number | null): number => {
+    let porCobrar = dias
+    const primero = preferido === null ? undefined : abiertos.find(a => a.d.numero === preferido)
+    const orden = primero ? [primero, ...abiertos.filter(x => x !== primero)] : abiertos
+    for (const a of orden) {
+      if (porCobrar <= 0) break
+      const usa = Math.min(a.restante, porCobrar)
+      a.restante -= usa
+      a.d.tomado += usa
+      porCobrar -= usa
+    }
+    return porCobrar
+  }
+
+  for (const e of eventos) {
+    if (e.tipo === 'apertura' || (e.tipo === 'carga_inicial' && e.dias! > 0)) {
+      abrir(e.fecha, e.periodo!, e.dias!, e.tipo)
+      continue
+    }
+
+    // ── El ajuste NEGATIVO de la carga inicial ──
+    // `dias_iniciales` puede ser negativo, y es el caso más común: el Excel dice menos días que el
+    // artículo 346 porque la persona tomó vacaciones antes de que existiera el sistema y no hay
+    // ausencias que lo registren (ver `cargarSaldoInicial`). Son días CONSUMIDOS, así que se
+    // cobran igual que una toma en vez de rebajar el derecho: la tabla de períodos dice entonces
+    // "te correspondían 10, usaste 4" y no "te correspondían 6", que es lo que de verdad pasó.
+    if (e.tipo === 'carga_inicial') {
+      deuda += cobrar(-e.dias!, null)
+      saldo += e.dias!
+      movimientos.push({
+        fecha: e.fecha, tipo: 'carga_inicial', dias: e.dias!, saldo, periodo: e.periodo!.numero,
+        rango: { desde: e.periodo!.desde, hasta: e.periodo!.hasta }, hasta: null, motivo: null,
+      })
+      continue
+    }
+
+    if (e.tipo === 'vencimiento') {
+      const i = abiertos.findIndex(a => a.d === e.periodo)
+      const perdido = i >= 0 ? abiertos[i]!.restante : 0
+      if (i >= 0) abiertos.splice(i, 1)
+      if (perdido <= 0) continue
+
+      saldo -= perdido
+      movimientos.push({
+        fecha: e.fecha, tipo: 'vencimiento', dias: -perdido, saldo, periodo: e.periodo!.numero,
+        rango: { desde: e.periodo!.desde, hasta: e.periodo!.hasta }, hasta: null, motivo: null,
+      })
+      continue
+    }
+
+    const t = e.toma!
+    // El período imputado va primero si está abierto —una imputación es un hecho registrado— y lo
+    // que no alcance sigue por los demás en vez de perderse.
+    deuda += cobrar(t.dias, t.periodo)
+
+    saldo -= t.dias
+    movimientos.push({
+      fecha: t.fecha, tipo: 'toma', dias: -t.dias, saldo, periodo: t.periodo,
+      rango: null, hasta: t.hasta ?? null, motivo: t.motivo ?? null,
+    })
+  }
+
   for (const d of detalle) {
-    if (sinImputar <= 0) break
-    if (d.vencido_total) continue
-    const cabe = Math.max(0, d.derecho - d.tomado)
-    const usa = Math.min(cabe, sinImputar)
-    d.tomado += usa
-    sinImputar -= usa
+    d.disponible = abiertos.find(a => a.d === d)?.restante ?? 0
   }
 
-  for (const d of detalle) {
-    d.disponible = d.vencido_total ? 0 : Math.max(0, d.derecho - d.tomado)
+  // Sale del libro y no de `entrada.tomas`, para que incluya el ajuste negativo de la carga
+  // inicial: también son días usados, y dejarlos fuera haría que `Σ detalle.tomado` no coincidiera
+  // con este número.
+  const tomado = movimientos
+    .filter(m => m.dias < 0 && m.tipo !== 'vencimiento')
+    .reduce((n, m) => n - m.dias, 0)
+  const vencido = movimientos
+    .filter(m => m.tipo === 'vencimiento')
+    .reduce((n, m) => n - m.dias, 0)
+
+  return {
+    detalle,
+    movimientos,
+    // El saldo corriente al final del libro. Negativo significa que se tomó de más.
+    disponible: Math.max(0, saldo),
+    tomado,
+    vencido,
+    excedido: Math.max(0, -saldo),
+  }
+}
+
+/**
+ * Junta las ausencias día por día en tomas, usando la solicitud que las originó.
+ *
+ * `rrhh_ausencias` guarda UNA FILA POR DÍA porque es lo que la planilla necesita preguntar. Para un
+ * libro mayor eso es ilegible: una semana de vacaciones serían cinco renglones de un día.
+ *
+ * Se agrupa por `solicitud_id` y no por fechas contiguas a propósito. La solicitud es el registro
+ * de lo que la persona pidió —con su motivo y sus puntas— así que agrupar por ella reconstruye
+ * exactamente eso, y de paso resuelve el fin de semana en el medio sin necesitar los feriados. Los
+ * días que RRHH registró directamente no tienen solicitud, y por eso quedan uno por renglón: no
+ * hay nada en la base que diga que fueron una sola ausencia, y juntarlos sería inventarlo.
+ */
+export function agruparTomas(
+  filas: readonly {
+    fecha: string
+    periodo: number | null
+    solicitud_id?: string | null
+    motivo?: string | null
+  }[],
+): Toma[] {
+  const porSolicitud = new Map<string, Toma>()
+  const sueltas: Toma[] = []
+
+  for (const f of filas) {
+    const una: Toma = {
+      fecha: f.fecha, hasta: f.fecha, dias: 1, periodo: f.periodo,
+      ...(f.motivo ? { motivo: f.motivo } : {}),
+    }
+    if (!f.solicitud_id) {
+      sueltas.push(una)
+      continue
+    }
+    const ya = porSolicitud.get(f.solicitud_id)
+    if (!ya) {
+      porSolicitud.set(f.solicitud_id, una)
+      continue
+    }
+    ya.dias++
+    if (f.fecha < ya.fecha) ya.fecha = f.fecha
+    if (f.fecha > (ya.hasta ?? f.fecha)) ya.hasta = f.fecha
   }
 
-  const disponible = detalle.reduce((n, d) => n + d.disponible, 0)
-  const tomado = detalle.reduce((n, d) => n + d.tomado, 0)
-  const vencido = detalle
-    .filter(d => d.vencido_total)
-    .reduce((n, d) => n + Math.max(0, d.derecho - d.tomado), 0)
-
-  return { detalle, disponible, tomado, vencido, excedido: sinImputar }
+  return [...porSolicitud.values(), ...sueltas].sort((a, b) => a.fecha.localeCompare(b.fecha))
 }
 
 function diaSiguiente(iso: string): string {

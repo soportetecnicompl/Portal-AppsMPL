@@ -1,7 +1,7 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA, type Alcance } from './alcance'
-import { calcularSaldo, periodosDe, type Periodo, type Saldo } from './saldo'
+import { agruparTomas, calcularSaldo, periodosDe, type Periodo, type Saldo } from './saldo'
 
 /**
  * El saldo de vacaciones, leído de la base.
@@ -26,6 +26,12 @@ export interface SaldoDeColaborador {
    */
   origen: 'cargados' | 'derivados'
   start_date: string | null
+}
+
+interface AusenciaFila {
+  fecha: string
+  periodo_id: string | null
+  solicitud_id: string | null
 }
 
 interface PeriodoFila {
@@ -57,7 +63,7 @@ export async function getSaldo(
       .select('id,numero,desde,hasta,dias_derecho,dias_iniciales')
       .eq('employee_id', employeeId),
     sb.from('rrhh_ausencias')
-      .select('periodo_id')
+      .select('fecha,periodo_id,solicitud_id')
       .eq('employee_id', employeeId)
       .eq('tipo', 'vacaciones'),
   ])
@@ -83,13 +89,29 @@ export async function getSaldo(
   // respeta: es un hecho registrado. Un id que no corresponda a ningún período cae a FIFO en vez
   // de perderse.
   const numeroPorId = new Map(guardados.map(p => [p.id, p.numero]))
-  const tomados = ((ausencias ?? []) as unknown as { periodo_id: string | null }[]).map(a => ({
+  const dias = (ausencias ?? []) as unknown as AusenciaFila[]
+
+  // El motivo que escribió la persona al pedir los días. Es lo que convierte un renglón del libro
+  // mayor de "−3 días" en "−3 días, viaje familiar": sin él, el libro dice cuánto se movió el
+  // saldo pero no por qué, que es justo la pregunta que lleva a alguien a abrirlo.
+  const idsSolicitud = [...new Set(dias.map(a => a.solicitud_id).filter((x): x is string => !!x))]
+  const motivoPorSolicitud = new Map<string, string>()
+  if (idsSolicitud.length > 0) {
+    const { data: sols } = await sb.from('rrhh_solicitudes').select('id,motivo').in('id', idsSolicitud)
+    for (const s of (sols ?? []) as unknown as { id: string; motivo: string | null }[]) {
+      if (s.motivo) motivoPorSolicitud.set(s.id, s.motivo)
+    }
+  }
+
+  const tomas = agruparTomas(dias.map(a => ({
+    fecha: a.fecha,
     periodo: a.periodo_id === null ? null : (numeroPorId.get(a.periodo_id) ?? null),
-    dias: 1,
-  }))
+    solicitud_id: a.solicitud_id,
+    motivo: a.solicitud_id ? (motivoPorSolicitud.get(a.solicitud_id) ?? null) : null,
+  })))
 
   return {
-    saldo: calcularSaldo({ periodos, tomados, hoy }),
+    saldo: calcularSaldo({ periodos, tomas }),
     origen: guardados.length > 0 ? 'cargados' : 'derivados',
     start_date,
   }
@@ -131,7 +153,10 @@ export async function getSaldosDelPadron(
       sb.from('employees').select('id,start_date').eq('status', 'active'),
       sb.from('rrhh_periodos_vacaciones')
         .select('id,employee_id,numero,desde,hasta,dias_derecho,dias_iniciales'),
-      sb.from('rrhh_ausencias').select('employee_id,periodo_id').eq('tipo', 'vacaciones'),
+      // Sin `solicitud_id` ni motivos: este camino alimenta los avisos automáticos, que solo
+      // necesitan el número. Traer el libro mayor de 44 personas para leerle el último renglón
+      // sería pagar por algo que nadie va a mirar.
+      sb.from('rrhh_ausencias').select('employee_id,fecha,periodo_id').eq('tipo', 'vacaciones'),
     ])
 
   if (e1) throw new Error(`No se pudo leer el padrón: ${e1.message}`)
@@ -145,8 +170,9 @@ export async function getSaldosDelPadron(
     else periodosPorEmpleado.set(p.employee_id, [p])
   }
 
-  const ausenciasPorEmpleado = new Map<string, { periodo_id: string | null }[]>()
-  for (const a of (ausencias ?? []) as unknown as { employee_id: string; periodo_id: string | null }[]) {
+  const ausenciasPorEmpleado = new Map<string, { fecha: string; periodo_id: string | null }[]>()
+  for (const a of (ausencias ?? []) as unknown as
+    { employee_id: string; fecha: string; periodo_id: string | null }[]) {
     const lista = ausenciasPorEmpleado.get(a.employee_id)
     if (lista) lista.push(a)
     else ausenciasPorEmpleado.set(a.employee_id, [a])
@@ -171,13 +197,13 @@ export async function getSaldosDelPadron(
       : periodosDe(emp.start_date, hoy)
 
     const numeroPorId = new Map(guardados.map(p => [p.id, p.numero]))
-    const tomados = (ausenciasPorEmpleado.get(emp.id) ?? []).map(a => ({
+    const tomas = agruparTomas((ausenciasPorEmpleado.get(emp.id) ?? []).map(a => ({
+      fecha: a.fecha,
       periodo: a.periodo_id === null ? null : (numeroPorId.get(a.periodo_id) ?? null),
-      dias: 1,
-    }))
+    })))
 
     saldos.set(emp.id, {
-      saldo: calcularSaldo({ periodos, tomados, hoy }),
+      saldo: calcularSaldo({ periodos, tomas }),
       origen: guardados.length > 0 ? 'cargados' : 'derivados',
       start_date: emp.start_date,
     })

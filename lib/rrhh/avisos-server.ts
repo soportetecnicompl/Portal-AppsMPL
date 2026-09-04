@@ -3,7 +3,7 @@ import { getSupabase } from '@/lib/supabase/server'
 import { enviarCorreo } from '@/lib/correo'
 import { resolverUrlBase } from '@/lib/portal-admin/bienvenida'
 import { getSaldosDelPadron } from './saldo-server'
-import { proximoVencimiento } from './saldo'
+import { proximoVencimiento, type Saldo } from './saldo'
 import {
   correoDeAviso, correoDeEvaluacion, correoDeFirmaPendiente, correoDeOnboarding,
   evaluacionesPorRecordar, repartirAvisos,
@@ -100,7 +100,9 @@ export async function correrAvisosDeVencimiento(hoy: string): Promise<ResultadoA
 }
 
 /** Saldo neutro para alguien que no aparece en el mapa. No tiene nada que vencer. */
-const VACIO = { detalle: [], disponible: 0, tomado: 0, vencido: 0, excedido: 0 }
+const VACIO: Saldo = {
+  detalle: [], movimientos: [], disponible: 0, tomado: 0, vencido: 0, excedido: 0,
+}
 
 /**
  * Las claves ya reservadas.
