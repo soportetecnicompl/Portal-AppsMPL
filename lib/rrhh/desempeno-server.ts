@@ -1,6 +1,10 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
-import { aplicarAlcance, type Alcance } from './alcance'
+import { aplicarAlcance, normalizarEmail, type Alcance } from './alcance'
+import {
+  veLaAutoevaluacion, type OrigenRespuesta, type PoliticaAutoevaluacion,
+} from './autoevaluacion'
+import { getPoliticaAutoevaluacion } from './politicas'
 import {
   aplicablesA, calificacionGlobal, historialDisciplinario, progresoEvaluacion,
   type Amonestacion as AmonestacionPura, type Competencia, type Conteo, type EstadoEvaluacion,
@@ -31,6 +35,8 @@ export interface Evaluacion {
   plan_accion: string
   comentario_evaluador: string
   comentario_colaborador: string
+  /** Cuándo el colaborador cerró su autoevaluación. Nulo mientras la puede escribir. */
+  autoevaluacion_enviada_el: string | null
   enviada_el: string | null
   firmada_el: string | null
   documento_id: string | null
@@ -56,6 +62,8 @@ export interface RespuestaFila extends Respuesta {
   id: string
   competencia_id: string | null
   comentario: string
+  /** Quién dio esta calificación. Las filas anteriores a la autoevaluación son del evaluador. */
+  origen: OrigenRespuesta
 }
 
 export interface AmonestacionFila {
@@ -79,9 +87,9 @@ export interface AmonestacionResuelta extends AmonestacionFila {
 
 const COL_EVAL =
   'id,employee_id,periodo,evaluador_email,estado,plan_accion,comentario_evaluador,' +
-  'comentario_colaborador,enviada_el,firmada_el,documento_id,created_at'
+  'comentario_colaborador,autoevaluacion_enviada_el,enviada_el,firmada_el,documento_id,created_at'
 
-const COL_RESP = 'id,competencia_id,competencia_nombre,peso,calificacion,comentario'
+const COL_RESP = 'id,competencia_id,competencia_nombre,peso,calificacion,comentario,origen'
 
 const COL_AMON =
   'id,employee_id,tipo,fecha,motivo,descargo,descargo_el,dias_suspension,documento_id,' +
@@ -117,7 +125,7 @@ export async function getCompetencias(puestoId?: string | null): Promise<Compete
 
 type FilaEval = Evaluacion & {
   colaborador: { first_name: string; last_name: string; email: string; puesto_id: string | null } | null
-  respuestas: (RespuestaFila & { peso: number | string })[] | null
+  respuestas: (Omit<RespuestaFila, 'origen'> & { peso: number | string; origen?: string })[] | null
 }
 
 /**
@@ -131,8 +139,23 @@ function resolverEval(
 ): EvaluacionResuelta[] {
   return filas.map(f => {
     const { colaborador, respuestas, ...cab } = f
-    const rs: RespuestaFila[] = (respuestas ?? []).map(r => ({ ...r, peso: Number(r.peso) }))
+    const rs: RespuestaFila[] = (respuestas ?? []).map(r => ({
+      ...r,
+      peso: Number(r.peso),
+      // Las filas escritas antes de que existiera la autoevaluación no traen origen. El default de
+      // la columna las deja como del evaluador, y esto lo repite del lado del código para que una
+      // fila leída de otro camino no caiga en `undefined` y se cuele en el promedio como si nada.
+      origen: (r.origen ?? 'evaluador') as OrigenRespuesta,
+    }))
     const catalogo = aplicablesA(colaborador?.puesto_id ?? null, todas)
+
+    // ── El promedio es SÓLO del evaluador ──
+    // `calificacionGlobal` promedia lo que se le pase, y desde la autoevaluación esta lista trae
+    // dos columnas. Sin este filtro, la nota de la persona se mezclaría con la de su jefatura en
+    // un solo número que no es ninguno de los dos — y el error saldría plausible, que es lo peor.
+    // Lo mismo con el progreso: "faltan tres competencias" es sobre lo que falta que califique el
+    // evaluador, no sobre lo que escribió el colaborador.
+    const delEvaluador = rs.filter(r => r.origen === 'evaluador')
 
     return {
       ...cab,
@@ -140,8 +163,8 @@ function resolverEval(
         ? `${colaborador.first_name} ${colaborador.last_name}`.trim()
         : 'Sin nombre',
       colaborador_email: colaborador?.email ?? '',
-      global: calificacionGlobal(rs),
-      progreso: progresoEvaluacion(rs, catalogo),
+      global: calificacionGlobal(delEvaluador),
+      progreso: progresoEvaluacion(delEvaluador, catalogo),
       respuestas: rs,
       catalogo,
     }
@@ -157,6 +180,13 @@ function resolverEval(
  */
 export async function getEvaluaciones(
   alcance: Alcance,
+  /**
+   * El correo de quien consulta. NO es opcional a propósito: de él sale si cada evaluación es la
+   * suya, y con eso si puede ver la autoevaluación. Un parámetro opcional que por defecto no es
+   * nadie haría que olvidarlo mostrara las notas de la persona a quien no debe verlas — y ese
+   * olvido no rompe nada visible.
+   */
+  miEmail: string,
   opciones?: { employeeId?: string },
 ): Promise<EvaluacionResuelta[]> {
   let q = getSupabase().from('rrhh_evaluaciones')
@@ -172,7 +202,37 @@ export async function getEvaluaciones(
 
   if (error) throw new Error(`No se pudieron leer las evaluaciones: ${error.message}`)
 
-  return resolverEval((data ?? []) as unknown as FilaEval[], await getTodasLasCompetencias())
+  const resueltas = resolverEval((data ?? []) as unknown as FilaEval[], await getTodasLasCompetencias())
+  return velarAutoevaluaciones(resueltas, miEmail, await getPoliticaAutoevaluacion())
+}
+
+/**
+ * Quita las respuestas del colaborador de las evaluaciones donde quien mira todavía no las puede
+ * ver.
+ *
+ * ── Por qué acá y no en la pantalla ──
+ * Porque esconderlas en el componente las dejaría en el HTML que llega al navegador, donde se leen
+ * con "ver código fuente". Es el mismo criterio que `velarAjenas` en el calendario y que el
+ * cortafuegos de compensación: lo que no se debe ver, no viaja.
+ *
+ * ── Qué decide ──
+ * `veLaAutoevaluacion`, la MISMA función pura que usa la pantalla para dibujar el bloque. Si acá
+ * hubiera una condición escrita a mano, un día diría algo distinto de la que la gente ve.
+ */
+function velarAutoevaluaciones(
+  evaluaciones: readonly EvaluacionResuelta[],
+  miEmail: string,
+  politica: PoliticaAutoevaluacion,
+): EvaluacionResuelta[] {
+  return evaluaciones.map(e => {
+    const puede = veLaAutoevaluacion({
+      politica,
+      esElEvaluado: normalizarEmail(e.colaborador_email) === normalizarEmail(miEmail),
+      estadoEvaluacion: e.estado,
+    })
+    if (puede) return e
+    return { ...e, respuestas: e.respuestas.filter(r => r.origen !== 'colaborador') }
+  })
 }
 
 /**

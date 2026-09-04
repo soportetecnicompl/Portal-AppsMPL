@@ -171,15 +171,17 @@ export interface Pendiente {
  * de vacaciones o permiso, y una incapacidad reportada sin confirmar— porque desde el lado de
  * quien espera son lo mismo: algo que mandó y que alguien tiene que resolver.
  */
-export function pendientesDe(
-  solicitudes: readonly { id: string; estado: string; tipo: string; desde: string; hasta: string }[],
-  incapacidades: readonly { id: string; estado: string; desde: string; hasta: string }[],
+export function pendientesDe(entrada: {
+  solicitudes: readonly { id: string; estado: string; tipo: string; desde: string; hasta: string }[]
+  incapacidades: readonly { id: string; estado: string; desde: string; hasta: string }[]
   /** Contratos emitidos que esperan la firma de la persona. */
-  contratos: readonly { contratoId: string; enviadoEl: string }[],
-): Pendiente[] {
+  contratos: readonly { contratoId: string; enviadoEl: string }[]
+  /** Evaluaciones en borrador cuya autoevaluación la persona todavía no envió. */
+  autoevaluaciones: readonly { evaluacionId: string; periodo: string }[]
+}): Pendiente[] {
   const p: Pendiente[] = []
 
-  for (const s of solicitudes) {
+  for (const s of entrada.solicitudes) {
     if (s.estado !== 'pendiente') continue
     p.push({
       clave: `solicitud:${s.id}`,
@@ -189,7 +191,7 @@ export function pendientesDe(
     })
   }
 
-  for (const i of incapacidades) {
+  for (const i of entrada.incapacidades) {
     if (i.estado !== 'reportada') continue
     p.push({
       clave: `incapacidad:${i.id}`,
@@ -202,12 +204,23 @@ export function pendientesDe(
   // Un contrato sin firmar no caduca solo ni se resuelve esperando: si no aparece acá, el
   // colaborador tendría que entrar a su expediente y abrir la pestaña de contrato para enterarse
   // de que hay algo esperándolo. Nadie hace eso.
-  for (const c of contratos) {
+  for (const c of entrada.contratos) {
     p.push({
       clave: `contrato:${c.contratoId}`,
       etiqueta: 'Contrato pendiente de firma',
       detalle: `Emitido el ${c.enviadoEl.slice(0, 10)}`,
       href: '/portales/rrhh/mi-expediente',
+    })
+  }
+
+  // Y la autoevaluación tiene una ventana que se cierra sola: cuando la jefatura envía la suya,
+  // ya no se puede escribir. Enterarse tarde no es "llegar tarde", es perder el turno.
+  for (const a of entrada.autoevaluaciones) {
+    p.push({
+      clave: `autoevaluacion:${a.evaluacionId}`,
+      etiqueta: 'Autoevaluación pendiente',
+      detalle: `Período ${a.periodo}`,
+      href: '/portales/rrhh/desempeno',
     })
   }
 

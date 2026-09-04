@@ -32,6 +32,17 @@ const UNIDADES = [
   { valor: 'dias_calendario', label: 'días corridos' },
 ]
 
+/**
+ * Una política con `unidad = 'ninguna'` es un sí/no, no un número.
+ *
+ * Es el caso que esa columna preveía desde que se creó la tabla. Se guarda como 1 y 0 —la columna
+ * es `numeric`— pero pedirle a alguien que teclee "1" para decir que sí sería trasladarle una
+ * decisión del esquema. Acá se muestra como lo que es.
+ */
+function esSiNo(unidad: string): boolean {
+  return unidad === 'ninguna'
+}
+
 export function PoliticasView({
   politicas, puedeEditar,
 }: {
@@ -122,20 +133,34 @@ export function PoliticasView({
 
                 {puedeEditar ? (
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <input
-                      type="number" min={0} max={365} className={`${INP} w-20`}
-                      placeholder="Sin exigir"
-                      aria-label={`Valor de ${p.etiqueta || p.clave}`}
-                      value={valorDe(p)}
-                      onChange={e => tocar(p, 'valor', e.target.value)}
-                    />
-                    <select
-                      className={INP} value={unidadDe(p)}
-                      aria-label={`Unidad de ${p.etiqueta || p.clave}`}
-                      onChange={e => tocar(p, 'unidad', e.target.value)}
-                    >
-                      {UNIDADES.map(u => <option key={u.valor} value={u.valor}>{u.label}</option>)}
-                    </select>
+                    {esSiNo(p.unidad) ? (
+                      <select
+                        className={INP}
+                        aria-label={p.etiqueta || p.clave}
+                        value={Number(valorDe(p) || 0) === 0 ? '0' : '1'}
+                        onChange={e => tocar(p, 'valor', e.target.value)}
+                      >
+                        <option value="1">Sí</option>
+                        <option value="0">No</option>
+                      </select>
+                    ) : (
+                      <>
+                        <input
+                          type="number" min={0} max={365} className={`${INP} w-20`}
+                          placeholder="Sin exigir"
+                          aria-label={`Valor de ${p.etiqueta || p.clave}`}
+                          value={valorDe(p)}
+                          onChange={e => tocar(p, 'valor', e.target.value)}
+                        />
+                        <select
+                          className={INP} value={unidadDe(p)}
+                          aria-label={`Unidad de ${p.etiqueta || p.clave}`}
+                          onChange={e => tocar(p, 'unidad', e.target.value)}
+                        >
+                          {UNIDADES.map(u => <option key={u.valor} value={u.valor}>{u.label}</option>)}
+                        </select>
+                      </>
+                    )}
                     <button
                       type="button" disabled={!sucia || isPending} onClick={() => guardar(p)}
                       className="px-3 py-1.5 rounded-sm bg-brand-hover text-ink-0 text-xs font-semibold disabled:bg-coral-60 disabled:text-coral-30"
@@ -145,7 +170,9 @@ export function PoliticasView({
                   </div>
                 ) : (
                   <span className="text-sm text-ink-60 tabular-nums shrink-0">
-                    {p.valor === null ? 'Sin exigir' : `${p.valor} ${etiquetaUnidad(p.unidad)}`}
+                    {esSiNo(p.unidad)
+                      ? (Number(p.valor ?? 0) === 0 ? 'No' : 'Sí')
+                      : p.valor === null ? 'Sin exigir' : `${p.valor} ${etiquetaUnidad(p.unidad)}`}
                   </span>
                 )}
               </div>
@@ -155,7 +182,12 @@ export function PoliticasView({
                 exige nada. Sin decirlo, un campo vacío se lee como "todavía no lo configuré" y no
                 como "está apagada".
               */}
-              {puedeEditar && apagada && (
+              {/*
+                Sólo para las políticas NUMÉRICAS: en un sí/no, el cero significa "no" y ya lo dice
+                el selector. Repetirlo como advertencia haría que la respuesta legítima "no" se
+                leyera como un error.
+              */}
+              {puedeEditar && apagada && !esSiNo(p.unidad) && (
                 <p className="text-xs text-warning-150 mt-2">
                   Así configurada no se exige nada: cualquiera puede pedir vacaciones para hoy.
                 </p>

@@ -1,6 +1,7 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import type { PoliticaAnticipacion, UnidadAnticipacion } from './anticipacion'
+import type { PoliticaAutoevaluacion } from './autoevaluacion'
 
 /**
  * Las políticas internas de MPL: lo que decide la gerencia, no lo que manda la ley.
@@ -16,6 +17,8 @@ import type { PoliticaAnticipacion, UnidadAnticipacion } from './anticipacion'
  */
 
 export const CLAVE_ANTICIPACION = 'vacaciones.anticipacion_minima'
+export const CLAVE_AUTOEVALUACION = 'desempeno.autoevaluacion'
+export const CLAVE_AUTOEVALUACION_VISIBLE = 'desempeno.autoevaluacion_visible_antes'
 
 export interface Politica {
   clave: string
@@ -71,4 +74,34 @@ export async function getPoliticaAnticipacion(): Promise<PoliticaAnticipacion> {
   const unidad: UnidadAnticipacion =
     fila.unidad === 'dias_calendario' ? 'dias_calendario' : 'dias_habiles'
   return { dias: Number(fila.valor), unidad }
+}
+
+/**
+ * Las dos políticas de la autoevaluación, resueltas a booleano.
+ *
+ * ── Falla CERRADO, al revés que la anticipación ──
+ * Sin las filas —la migración no corrió todavía— devuelve las dos en false. La comparación con la
+ * otra política es el punto: la anticipación falla abierto porque cerrarla dejaría a 44 personas
+ * sin poder pedir vacaciones, y esa política sólo ordena la planificación. Ésta decide QUIÉN VE la
+ * nota que alguien se puso a sí mismo. Ante la duda, no se muestra: una autoevaluación que no se
+ * pidió no molesta a nadie, y una que se muestra sin que MPL lo haya decidido no se puede deshacer.
+ */
+export async function getPoliticaAutoevaluacion(): Promise<PoliticaAutoevaluacion> {
+  const { data, error } = await getSupabase()
+    .from('rrhh_politicas')
+    .select('clave,valor')
+    .in('clave', [CLAVE_AUTOEVALUACION, CLAVE_AUTOEVALUACION_VISIBLE])
+
+  if (error) throw new Error(`No se pudo leer la política de autoevaluación: ${error.message}`)
+
+  const filas = (data ?? []) as unknown as { clave: string; valor: number | string | null }[]
+  const encendida = (clave: string) => {
+    const f = filas.find(x => x.clave === clave)
+    return f?.valor !== null && f?.valor !== undefined && Number(f.valor) !== 0
+  }
+
+  return {
+    activa: encendida(CLAVE_AUTOEVALUACION),
+    visibleAntes: encendida(CLAVE_AUTOEVALUACION_VISIBLE),
+  }
 }

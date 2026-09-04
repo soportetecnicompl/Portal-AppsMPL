@@ -12,6 +12,10 @@ import type { EvaluacionResuelta } from '@/lib/rrhh/desempeno-server'
 import {
   crearEvaluacion, eliminarEvaluacion, enviarEvaluacion, firmarEvaluacion, guardarRespuesta,
 } from '@/lib/rrhh/desempeno-actions'
+import {
+  compararRespuestas, mayoresDiferencias, veLaAutoevaluacion, type PoliticaAutoevaluacion,
+} from '@/lib/rrhh/autoevaluacion'
+import { ComparacionEvaluacion } from '@/components/rrhh/comparacion-evaluacion'
 
 /**
  * Las evaluaciones de desempeño.
@@ -54,12 +58,14 @@ interface Props {
   colaboradores: Colaborador[]
   /** El correo de quien está mirando. Decide si se le ofrece firmar. */
   miEmail: string
+  /** Las dos políticas de autoevaluación, resueltas por el servidor. */
+  politicaAuto: PoliticaAutoevaluacion
   puedeCrear: boolean
   puedeBorrar: boolean
 }
 
 export function EvaluacionesView({
-  evaluaciones, colaboradores, miEmail, puedeCrear, puedeBorrar,
+  evaluaciones, colaboradores, miEmail, politicaAuto, puedeCrear, puedeBorrar,
 }: Props) {
   const router = useRouter()
   // El panorama se calcula en el módulo puro, que tiene tests. Acá sólo se dibuja.
@@ -213,7 +219,12 @@ export function EvaluacionesView({
             const esMia = !!e.colaborador_email &&
               e.colaborador_email.trim().toLowerCase() === miEmail.trim().toLowerCase()
             const puedoFirmar = esMia && e.estado === 'enviada'
-            const respondidas = new Map(e.respuestas.map(r => [r.competencia_nombre, r]))
+            // SÓLO las del evaluador: desde la autoevaluación esta lista trae dos columnas, y sin
+            // el filtro los botones de la escala mostrarían marcada la nota que se puso la persona
+            // como si la hubiera puesto su jefatura.
+            const respondidas = new Map(
+              e.respuestas.filter(r => r.origen === 'evaluador').map(r => [r.competencia_nombre, r]),
+            )
             // El catálogo viene con la evaluación, resuelto para el puesto de la persona. Antes
             // había acá un respaldo al catálogo general, y ese respaldo era justamente lo que
             // escondía que la lista midiera contra el catálogo equivocado.
@@ -294,6 +305,25 @@ export function EvaluacionesView({
                           )
                         })}
                       </ul>
+
+                      {/*
+                        Las dos columnas. Se calcula acá con el módulo puro y con la MISMA política
+                        que el servidor usó para decidir qué respuestas mandar: si la política
+                        esconde la autoevaluación, `e.respuestas` no trae las del colaborador, y
+                        este bloque dice que existe sin revelar ninguna nota.
+                      */}
+                      {politicaAuto.activa && (
+                        <ComparacionEvaluacion
+                          filas={compararRespuestas(e.respuestas, catalogo)}
+                          mayores={mayoresDiferencias(compararRespuestas(e.respuestas, catalogo))}
+                          velada={!veLaAutoevaluacion({
+                            politica: politicaAuto,
+                            esElEvaluado: esMia,
+                            estadoEvaluacion: e.estado,
+                          })}
+                          autoevaluacionEnviada={e.autoevaluacion_enviada_el !== null}
+                        />
+                      )}
 
                       {/* Las respuestas de competencias que ya no están en el catálogo. Se muestran
                           porque forman parte de la evaluación firmada, aunque no se puedan cambiar. */}
