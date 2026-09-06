@@ -15,7 +15,7 @@ describe('identidadDelTermino', () => {
   })
 
   it('un número de póliza corto no es identidad', () => {
-    expect(identidadDelTermino('687180')).toBeNull()
+    expect(identidadDelTermino('100200')).toBeNull()
   })
 
   it('más de 13 dígitos no es identidad', () => {
@@ -27,7 +27,7 @@ describe('identidadDelTermino', () => {
   })
 
   it('una póliza alfanumérica no es identidad aunque tenga dígitos', () => {
-    expect(identidadDelTermino('SMH1-1000011094-GM')).toBeNull()
+    expect(identidadDelTermino('SMH1-1000000001-GM')).toBeNull()
   })
 })
 
@@ -37,10 +37,10 @@ describe('formatTerminoBusqueda', () => {
   })
 
   it('no parte un número de póliza con guiones', () => {
-    expect(formatTerminoBusqueda('687180')).toBe('687180')
+    expect(formatTerminoBusqueda('100200')).toBe('100200')
   })
 
   it('deja los nombres tal como se escriben', () => {
-    expect(formatTerminoBusqueda('lara watson')).toBe('lara watson')
+    expect(formatTerminoBusqueda('juan perez')).toBe('juan perez')
   })
 })

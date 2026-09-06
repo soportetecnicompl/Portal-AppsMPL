@@ -94,10 +94,10 @@ describe('buscarPolizas — término de búsqueda', () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => [] })
     vi.stubGlobal('fetch', fetchMock)
 
-    const r = await buscarPolizas('  lara watson  ')
+    const r = await buscarPolizas('  juan perez  ')
     expect(r).toEqual({ ok: true, polizas: [] })
     const [, init] = fetchMock.mock.calls[0]
-    expect(JSON.parse(init.body)).toEqual({ termino: 'lara watson' })
+    expect(JSON.parse(init.body)).toEqual({ termino: 'juan perez' })
   })
 
   it('rechaza términos de menos de 3 caracteres sin llamar al servicio', async () => {

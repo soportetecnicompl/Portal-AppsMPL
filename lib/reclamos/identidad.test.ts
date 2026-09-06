@@ -29,11 +29,11 @@ describe('identidadAsegurado', () => {
   // póliza: eso NO es una identidad y no debe guardarse como tal (el flujo de
   // reclamos la valida contra la póliza y respondería 403 para siempre).
   it('no cae al término buscado cuando es un nombre', () => {
-    expect(identidadAsegurado({ identidad: '' }, 'lara watson')).toBe('')
+    expect(identidadAsegurado({ identidad: '' }, 'juan perez')).toBe('')
   })
 
   it('no cae al término buscado cuando es un número de póliza', () => {
-    expect(identidadAsegurado({ identidad: '' }, '687180')).toBe('')
+    expect(identidadAsegurado({ identidad: '' }, '100200')).toBe('')
   })
 
   it('cae al término formateándolo cuando es una identidad sin guiones', () => {

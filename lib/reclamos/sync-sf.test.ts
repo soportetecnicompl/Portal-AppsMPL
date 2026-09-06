@@ -8,7 +8,7 @@ const PAYLOAD = {
   total: 1500.5,
   dependienteid: '',
   reclamo_id: 'b7e6a1c2-0000-4000-8000-000000000001',
-  creador_email: 'karen.rodriguez@mpl.hn',
+  creador_email: 'juan.perez@mpl.hn',
   fecha_gasto: '2026-08-22',
 }
 
@@ -50,7 +50,7 @@ describe('construirFormData', () => {
 
   it('incluye creador_email, con el que el flujo asigna el propietario del Case', () => {
     const fd = construirFormData(PAYLOAD, [])
-    expect(fd.get('creador_email')).toBe('karen.rodriguez@mpl.hn')
+    expect(fd.get('creador_email')).toBe('juan.perez@mpl.hn')
   })
 
   it('incluye reclamo_id, la llave de dedup del flujo', () => {
@@ -71,8 +71,8 @@ describe('construirFormData', () => {
 
 describe('extraerCaseId', () => {
   it('extrae el case_id que el flujo devuelve junto al case_number', () => {
-    expect(extraerCaseId({ case_number: 'Reclamo 2026-85139', case_id: '500PB00000io5pfYAA', status: 'ok' }))
-      .toBe('500PB00000io5pfYAA')
+    expect(extraerCaseId({ case_number: 'Reclamo 2026-00001', case_id: '500X000000000001AA', status: 'ok' }))
+      .toBe('500X000000000001AA')
   })
 
   it('devuelve null cuando la respuesta no trae case_id (flujo viejo o dedup)', () => {
@@ -82,6 +82,6 @@ describe('extraerCaseId', () => {
   })
 
   it('acepta la respuesta envuelta en un arreglo, como extraerSfId', () => {
-    expect(extraerCaseId([{ case_id: '500PB00000io5pfYAA' }])).toBe('500PB00000io5pfYAA')
+    expect(extraerCaseId([{ case_id: '500X000000000001AA' }])).toBe('500X000000000001AA')
   })
 })
