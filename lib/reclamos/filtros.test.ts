@@ -36,8 +36,8 @@ describe('filtrarReclamos', () => {
   })
 
   it('sin agente asignado, el filtro usa a quien creó el reclamo', () => {
-    const rs = [reclamo(), reclamo({ id: 'r2', agente_email: null, creado_por_email: 'karen@mpl.hn' })]
-    expect(filtrarReclamos(rs, { ...CRITERIOS_VACIOS, agente: 'karen@mpl.hn' }).map(r => r.id)).toEqual(['r2'])
+    const rs = [reclamo(), reclamo({ id: 'r2', agente_email: null, creado_por_email: 'creador@mpl.hn' })]
+    expect(filtrarReclamos(rs, { ...CRITERIOS_VACIOS, agente: 'creador@mpl.hn' }).map(r => r.id)).toEqual(['r2'])
   })
 
   it('el filtro sin asignar encuentra los que no tienen ni agente ni creador', () => {
