@@ -13,6 +13,11 @@ export default async function PolizasLayout({ children }: { children: React.Reac
   if (!session?.user?.email) redirect('/')
 
   const portalUser = await getPortalUserByEmail(session.user.email)
+  // `active` revoca. Ver lib/rrhh/guard.ts. Este módulo no tiene guard propio —no hay server
+  // actions— así que este layout es su ÚNICA puerta: si el chequeo no está acá, no está en ningún
+  // lado y desactivar a alguien no le quita nada.
+  if (portalUser && !portalUser.active) redirect(`/portales/seguros?sin_acceso=${PORTAL_ID}`)
+
   const isSuperAdmin = portalUser?.is_super_admin ?? false
   const access = portalUser?.access?.find(a => a.portal_id === PORTAL_ID)
 
