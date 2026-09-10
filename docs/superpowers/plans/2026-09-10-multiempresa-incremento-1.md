@@ -2878,10 +2878,21 @@ Agregar:
   (Incremento 2). Hasta entonces, un usuario de AISA ve los equipos y tickets de todo el grupo.
 - La vista `license_assignment_counts` agrega sobre todas las empresas y hay que recrearla con
   `empresa_id` en el Incremento 2. Ningún filtro de tabla la alcanza.
-- `empleadoCampos` de `lib/it-manager/schemas.ts` sigue descartando `departamento_id`,
-  `puesto_id`, `jefe_id` y `tipo_contrato`: el `<select>` de departamento de IT Manager no guarda.
-  Es un bug anterior al multiempresa. `empresa_id` NO debe agregarse a esa lista — se cambia solo
-  por la acción de traslado del Incremento 4.
+- **`empresa_id` en `empleadoCampos`: al alta sí, en edición no.** Los PR #67 y #68 (otra sesión,
+  ambos abiertos al 2026-09-10) agregan las seis columnas de la capa organizacional a
+  `empleadoCampos` de `lib/it-manager/schemas.ts`, `empresa_id` incluida — porque hasta entonces
+  zod las descartaba en silencio y el `<select>` de departamento no guardaba nada.
+
+  Eso choca de frente con el §8.1 del diseño, que dice que la empresa no se edita desde el
+  formulario. **La resolución es quedarse con las dos mitades:** `empresa_id` se queda en
+  `empleadoCrearSchema` —dar de alta a alguien exige elegirle empresa, y sin eso el alta no puede
+  cumplir el NOT NULL— y sale de `empleadoEditarSchema`, porque cambiar de empresa es un traslado
+  y el traslado tiene su propia acción validada (Incremento 4).
+
+  Quitarla del esquema de edición NO borra la columna: `empleadoEditarSchema` es `.partial()` sin
+  defaults, así que lo que no viaja no se toca. **Hay que hacerlo en el Incremento 4**, cuando
+  exista la acción de traslado que la reemplaza; hacerlo antes dejaría la empresa sin ningún
+  camino para cambiarse.
 - `employees.fecha_ingreso_grupo` existe y está vacía: la usa el Incremento 4.
 ```
 
