@@ -1,6 +1,6 @@
 'use client'
-import { useTransition } from 'react'
-import { Building2 } from 'lucide-react'
+import { useState, useTransition } from 'react'
+import { AlertCircle, Building2 } from 'lucide-react'
 import { cambiarEmpresaActiva } from '@/lib/empresas/actions'
 import {
   VALOR_CONSOLIDADO,
@@ -34,6 +34,7 @@ export function SelectorEmpresa({
   puedeVerConsolidado: boolean
 }) {
   const [pendiente, iniciar] = useTransition()
+  const [error, setError] = useState<string | null>(null)
 
   // `ambito.tipo === 'varias'` en vez de `esConsolidado(ambito)`: esta última no es un type guard
   // para TypeScript (devuelve `boolean`, no un predicado), así que no angosta el tipo de `ambito`
@@ -64,27 +65,44 @@ export function SelectorEmpresa({
     : ''
 
   return (
-    <label className="flex items-center gap-1.5 text-xs font-medium">
-      <Building2 className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden />
-      <span className="sr-only">Empresa activa</span>
-      <select
-        value={valor}
-        disabled={pendiente}
-        onChange={ev => {
-          const elegido = ev.target.value
-          iniciar(async () => {
-            await cambiarEmpresaActiva(elegido)
-          })
-        }}
-        className="bg-transparent border-0 text-xs font-medium focus:outline-none focus:underline cursor-pointer disabled:opacity-60"
-      >
-        {ofreceConsolidado && <option value={VALOR_CONSOLIDADO}>{etiquetaConsolidado}</option>}
-        {empresas.map(e => (
-          <option key={e.id} value={e.id}>
-            {e.nombre}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div className="space-y-1.5">
+      <label className="flex items-center gap-1.5 text-xs font-medium">
+        <Building2 className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden />
+        <span className="sr-only">Empresa activa</span>
+        <select
+          value={valor}
+          disabled={pendiente}
+          onChange={ev => {
+            const elegido = ev.target.value
+            setError(null)
+            iniciar(async () => {
+              try {
+                await cambiarEmpresaActiva(elegido)
+              } catch (err) {
+                const mensaje = err instanceof Error ? err.message : 'No se pudo cambiar la empresa'
+                setError(mensaje)
+              }
+            })
+          }}
+          className="bg-transparent border-0 text-xs font-medium focus:outline-none focus:underline cursor-pointer disabled:opacity-60"
+        >
+          {ofreceConsolidado && <option value={VALOR_CONSOLIDADO}>{etiquetaConsolidado}</option>}
+          {empresas.map(e => (
+            <option key={e.id} value={e.id}>
+              {e.nombre}
+            </option>
+          ))}
+        </select>
+      </label>
+      {error && (
+        <p
+          role="alert"
+          className="text-xs text-error-100 bg-error-10 border border-error-100/20 rounded-sm px-3 py-2 flex items-center gap-1.5"
+        >
+          <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={2} aria-hidden />
+          {error}
+        </p>
+      )}
+    </div>
   )
 }

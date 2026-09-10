@@ -90,4 +90,22 @@ describe('SelectorEmpresa', () => {
     await userEvent.selectOptions(screen.getByRole('combobox'), 'e-aisa')
     expect(cambiar).toHaveBeenCalledWith('e-aisa')
   })
+
+  it('cuando la accion falla, muestra un mensaje de error', async () => {
+    cambiar.mockRejectedValueOnce(new Error('Sesion vencida'))
+
+    render(
+      <SelectorEmpresa
+        ambito={ambitoUna('e-mpl')}
+        empresas={empresas}
+        puedeVerConsolidado={false}
+      />,
+    )
+
+    const select = screen.getByRole('combobox')
+    await userEvent.selectOptions(select, 'e-aisa')
+
+    // Debe aparecer un mensaje de error
+    expect(await screen.findByRole('alert')).toBeTruthy()
+  })
 })
