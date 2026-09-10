@@ -343,6 +343,22 @@ que valida.
 Cuidado con `zod`: un esquema de edición con `.partial()` conserva los `.default()`, así que sacar
 el campo del formulario no basta — hay que sacarlo del esquema de edición.
 
+**El estado real de esto en cada módulo es distinto, y hay que tratarlo distinto:**
+
+- **IT Manager ya no lo escribe, por accidente.** `empleadoCampos` en `lib/it-manager/schemas.ts`
+  es una lista blanca y `z.object()` descarta sin avisar lo que no declara; `empresa_id` no está
+  declarado. O sea que el invariante que este diseño quiere ya se cumple ahí — pero por omisión, no
+  por decisión. En el Incremento 1 hay que **dejarlo por escrito**: un comentario que diga que
+  `empresa_id` no va en esa lista a propósito y que se cambia solo por la acción de traslado. Sin
+  eso, el próximo que "complete la lista blanca" reabre el agujero creyendo que arregla un olvido.
+- **En RRHH hay que sacarlo de verdad**, del formulario y del esquema de edición del padrón.
+
+Ojo con el contexto: en `empleadoCampos` faltan además `departamento_id`, `puesto_id`, `jefe_id` y
+`tipo_contrato`, y por eso el `<select>` de departamento de IT Manager no guarda nada. **Es un bug
+aparte y no se arregla en este proyecto** — pero como el Incremento 1 empieza a filtrar los
+catálogos del grupo 4, conviene saber que ese formulario ya estaba roto antes de tocarlo, para no
+atribuirle la falla al multiempresa.
+
 ### 8.2 El flujo
 
 Server action guiada:
