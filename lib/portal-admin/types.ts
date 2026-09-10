@@ -3,6 +3,13 @@ export interface PortalUser {
   email: string
   full_name: string
   is_super_admin: boolean
+  /**
+   * Si ve la opción "Todas las empresas". Se CONCEDE, no se hereda de ningún rol.
+   *
+   * `is_super_admin` la implica en el guard (`resolverContextoEmpresa`) y no acá: el super admin
+   * ya ve todas las empresas, así que negarle el consolidado sería teatro.
+   */
+  puede_ver_consolidado: boolean
   active: boolean
   /**
    * Cuándo se le mandó el correo de bienvenida, o null si nunca. Solo sirve para
