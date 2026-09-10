@@ -37,18 +37,29 @@ function AssetTypeIcon({ type, className }: { type: string; className?: string }
   return <Icon className={className} strokeWidth={2} aria-hidden />
 }
 
+/*
+  Lo que este formulario EDITA, y nada más.
+
+  `handleSave` manda `form` entero a `updateEmployee`, así que cada clave de acá es una columna
+  que se escribe en todo guardado. Como `empleadoEditarSchema` es `.partial()` y no lleva
+  defaults, lo que no está en este objeto simplemente no viaja y el update no lo toca: quitar una
+  clave NO la borra de la fila.
+
+  Por eso la capa organizacional de RRHH —`empresa_id`, `puesto_id`, `jefe_id`, `tipo_contrato`—
+  no está acá: no hay un solo control para ella en este modal, se administra en /portales/rrhh, y
+  dejarla viajar significaba reponer el valor que tenía cuando se ABRIÓ la ficha. Si RRHH cambia
+  el jefe de alguien mientras un técnico de IT lo tiene abierto, IT le ganaba al guardar.
+
+  `departamento_id` sí está: es la única de las seis que este formulario edita, con el <select>
+  del catálogo. `dept` tampoco está, y esa es la otra mitad de la misma decisión — lo escribe el
+  trigger `b_rrhh_sincronizar_dept` desnormalizando el nombre del catálogo, y dos autores sobre
+  una columna se pisan.
+*/
 const BLANK_EMP = {
-  first_name: '', last_name: '', email: '', sede: 'TGU' as Sede, dept: '',
+  first_name: '', last_name: '', email: '', sede: 'TGU' as Sede,
   id_usuario: '', start_date: '' as string | null, end_date: null as string | null,
   status: 'active' as 'active' | 'inactive', notes: '',
-  // Capa organizacional de RRHH. Van aquí aunque este formulario todavía no las edite, porque
-  // `form` viaja completo al update: si faltaran, cada edición de un empleado las borraría.
-  // empresa_id en null lo resuelve el trigger de la migración, que pone la empresa principal.
-  empresa_id: null as string | null,
   departamento_id: null as string | null,
-  puesto_id: null as string | null,
-  jefe_id: null as string | null,
-  tipo_contrato: '', estado_laboral: 'activo',
 }
 
 interface Assignment { license_id: string; employee_id: string }
@@ -334,12 +345,12 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
   function openEdit(e: Employee) {
     setForm({
       first_name: e.first_name, last_name: e.last_name, email: e.email,
-      sede: e.sede || 'TGU', dept: e.dept, id_usuario: e.id_usuario,
+      sede: e.sede || 'TGU', id_usuario: e.id_usuario,
       start_date: e.start_date, end_date: e.end_date, status: e.status, notes: e.notes,
-      // Sin estas seis, cada edición desde IT Manager borraría el departamento, el puesto y la
-      // jefatura del empleado, porque `form` se manda completo al update.
-      empresa_id: e.empresa_id, departamento_id: e.departamento_id, puesto_id: e.puesto_id,
-      jefe_id: e.jefe_id, tipo_contrato: e.tipo_contrato, estado_laboral: e.estado_laboral,
+      // Sólo `departamento_id` de la capa organizacional: es la única que este formulario edita.
+      // Las otras cinco no se pierden por no estar acá — `empleadoEditarSchema` es `.partial()`
+      // sin defaults, así que una columna que no viaja no se toca. Ver el comentario de BLANK_EMP.
+      departamento_id: e.departamento_id,
     })
     setSelected(e); setModalMode('edit')
   }
@@ -699,10 +710,18 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
                 <Field label="Departamento">
                   {/*
                     Era un <input> de texto libre, y es lo que llenó el padrón de 'Producción',
-                    'Produccion ' y 'Prod'. Ahora escribe departamento_id y un trigger de la base
-                    desnormaliza el nombre del catálogo a `dept`, así que teclear a mano aquí no
-                    tendría efecto: el guardado lo sobrescribiría en el mismo statement.
+                    'Produccion ' y 'Prod'. Ahora escribe `departamento_id` y el trigger
+                    `b_rrhh_sincronizar_dept` desnormaliza el nombre del catálogo a `dept`.
                     Los departamentos se administran en /portales/rrhh.
+
+                    Elegir «Sin departamento» desliga la fila del catálogo pero NO vacía `dept`:
+                    el trigger sólo escribe cuando `departamento_id` no es nulo, a propósito —un
+                    `set dept = null` vaciaría de golpe el de los 31 empleados que nunca se
+                    ligaron y colapsaría la pestaña "Por Departamento" del reporte de costos.
+                    Así que `dept` queda con el último departamento que la persona tuvo de
+                    verdad, que es la única lectura honesta de una columna desnormalizada.
+                    Verificado contra Postgres 15 con la migración real: ligar, desligar, y una
+                    fila nunca ligada que no se toca.
                   */}
                   <select
                     className={INP}
