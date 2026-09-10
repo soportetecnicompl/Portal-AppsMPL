@@ -45,6 +45,24 @@ describe('la lista de tablas', () => {
 })
 
 describe('nadie consulta una tabla de tenant sin ambito', () => {
+  it('el recorrido de DIRS encuentra archivos en cada directorio', async () => {
+    // Sin esta asercion, el guardián puede aprobar sin leer un solo archivo: si archivosTs
+    // retornara lista vacia, el bucle no iteraría e infracciones quedaría [], y la siguiente
+    // asercion pasaría sin haber verificado nada.
+    //
+    // Por eso va FUERA del it.fails: si la asercion estuviera adentro y la lista fuera vacía,
+    // el test fallaría, pero como está marcado it.fails eso se reportaría como "falló como se
+    // esperaba" — o sea VERDE. Problema perfectamente escondido.
+    //
+    // Acá, si DIRS está mal (directorio inexistente o vacío), el test falla de verdad.
+    // Exigimos que CADA directorio aporte al menos un archivo: si uno estuviera sin cubrir,
+    // ese directorio retornaría [] y el test lo detecta.
+    for (const dir of DIRS) {
+      const archivos = await archivosTs(dir)
+      expect(archivos.length, `${dir} no aporta archivos al recorrido`).toBeGreaterThan(0)
+    }
+  })
+
   // Queda en rojo a propósito hasta la Task 10, que es la que migra las consultas de employees.
   // `it.fails` lo mantiene VISIBLE y ejecutándose: si alguien arregla las consultas antes de
   // tiempo, este test falla POR PASAR y avisa que hay que quitarle el `.fails`. Un `it.skip` no
