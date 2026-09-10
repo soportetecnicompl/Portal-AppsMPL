@@ -37,9 +37,9 @@ export const TABLAS_DERIVADAS: Readonly<Record<string, string>> = {
  * Cada entrada es una excepción consciente. Si esta lista crece sin un motivo escrito al lado, el
  * aislamiento se está deshaciendo de a poco.
  */
-export const ARCHIVOS_EXENTOS = [
+export const ARCHIVOS_EXENTOS: readonly string[] = [
   // Resuelve el vínculo correo→employee_id y la cadena de mando ANTES de que exista un ámbito:
   // es lo que lo produce. Filtrar acá sería circular. Lee dos columnas (id, jefe_id) y un id por
   // correo — no devuelve datos de nadie.
   'lib/rrhh/guard.ts',
-] as const
+]
