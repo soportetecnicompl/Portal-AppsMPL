@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { MES_ISO } from './fechas'
+import { ESTADOS_LABORALES } from '@/lib/rrhh/types'
 
 // Validación de todo lo que entra por Server Action al portal de IT Manager.
 //
@@ -48,6 +49,11 @@ const empleadoCampos = {
   sede:       z.enum(SEDES, { error: 'La sede no es válida' }),
   dept:       texto(80),
   status:     z.enum(['active', 'inactive'], { error: 'El estado no es válido' }),
+  // El vocabulario sale de lib/rrhh/types.ts, que es el mismo del CHECK de la base. Sin este
+  // campo el esquema descartaba en silencio el `estado_laboral` que el formulario ya mandaba:
+  // la lista blanca de `z.object()` se come lo que no declara, así que el <select> de
+  // employees-view.tsx habría guardado nada sin decirlo.
+  estado_laboral: z.enum(ESTADOS_LABORALES, { error: 'El estado laboral no es válido' }),
   start_date: fechaOpcional,
   end_date:   fechaOpcional,
   id_usuario: texto(80),
@@ -58,6 +64,7 @@ export const empleadoCrearSchema = z.object(empleadoCampos).extend({
   sede:       empleadoCampos.sede.default(''),
   dept:       empleadoCampos.dept.default(''),
   status:     empleadoCampos.status.default('active'),
+  estado_laboral: empleadoCampos.estado_laboral.default('activo'),
   start_date: empleadoCampos.start_date.default(null),
   end_date:   empleadoCampos.end_date.default(null),
   id_usuario: empleadoCampos.id_usuario.default(''),

@@ -8,8 +8,15 @@ import {
   getPlantilla, getProceso, getProcesoAbierto, getRealidad, getTareas, type Proceso,
 } from './procesos-server'
 import { avisarOnboardingARrhh } from './avisos-server'
+import type { EstadoLaboral } from './types'
 
 const RUTA = '/portales/rrhh'
+
+// El último de ESTADOS_LABORALES es la baja, pero se escribe el literal y se valida con
+// `satisfies`: leer «el último del ciclo de vida» en medio de un `update` obliga a ir a buscar la
+// constante para saber qué se guarda. Así el valor está a la vista y el compilador igual exige
+// que sea uno de los cinco.
+const ESTADO_DE_BAJA = 'inactivo' satisfies EstadoLaboral
 
 /** Los procesos crean tickets, así que la cola de IT también se revalida. */
 function revalidar() {
@@ -383,7 +390,7 @@ export async function cerrarProceso(procesoId: string): Promise<Resultado> {
       .update({
         status: 'inactive',
         end_date: proceso.fecha_objetivo ?? hoy,
-        estado_laboral: 'inactivo',
+        estado_laboral: ESTADO_DE_BAJA,
       })
       .eq('id', proceso.employee_id)
     if (error) return { ok: false, error: `No se pudo dar de baja al colaborador: ${error.message}` }

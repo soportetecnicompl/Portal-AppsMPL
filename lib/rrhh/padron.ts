@@ -1,5 +1,5 @@
 import { normalizarEmail } from './alcance'
-import type { Sede } from './types'
+import type { EstadoLaboral, Sede } from './types'
 
 /**
  * El alta de un colaborador: validación pura.
@@ -36,7 +36,7 @@ export interface DatosAlta {
 export interface FilaAlta extends DatosAlta {
   email: string
   status: 'active'
-  estado_laboral: 'activo'
+  estado_laboral: typeof ESTADO_DE_ALTA
   end_date: null
 }
 
@@ -46,6 +46,12 @@ const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const RE_FECHA = /^\d{4}-\d{2}-\d{2}$/
 
 const SEDES: readonly Sede[] = ['TGU', 'SPS', 'OS', 'CHL', '']
+
+// El alta es siempre 'activo': ver el comentario de `altaDeColaborador`. `satisfies` en vez de
+// `: EstadoLaboral` a propósito — conserva el tipo literal, que es lo que hace que `FilaAlta`
+// documente en el tipo que el estado del alta es fijo, y a la vez el compilador exige que sea uno
+// de los cinco. El día que RRHH renombre el estado inicial, esta línea deja de compilar.
+const ESTADO_DE_ALTA = 'activo' satisfies EstadoLaboral
 
 /**
  * Cuántos días hacia adelante se acepta una fecha de ingreso.
@@ -148,7 +154,7 @@ export function validarAlta(entrada: Partial<DatosAlta>, hoy: string): Resultado
       id_usuario: limpio(entrada.id_usuario),
       notes: limpio(entrada.notes),
       status: 'active',
-      estado_laboral: 'activo',
+      estado_laboral: ESTADO_DE_ALTA,
       end_date: null,
     },
   }

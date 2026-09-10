@@ -6,7 +6,9 @@ import Link from 'next/link'
 import { updateEmployee, deleteEmployee, assignAsset, assignLicense, revokeLicense } from '@/lib/it-manager/actions'
 import { empName, licAnnualCost } from '@/lib/it-manager/types'
 import type { Employee, Asset, License, Sede } from '@/lib/it-manager/types'
-import type { Departamento } from '@/lib/rrhh/types'
+import {
+  ESTADOS_LABORALES, ETIQUETA_ESTADO_LABORAL, type Departamento, type EstadoLaboral,
+} from '@/lib/rrhh/types'
 import { AsyncActivityFeed } from './activity-feed'
 import { useViewMode, ViewToggle } from './view-toggle'
 import { usePerms } from './permission-context'
@@ -48,7 +50,7 @@ const BLANK_EMP = {
   departamento_id: null as string | null,
   puesto_id: null as string | null,
   jefe_id: null as string | null,
-  tipo_contrato: '', estado_laboral: 'activo',
+  tipo_contrato: '', estado_laboral: 'activo' as EstadoLaboral,
 }
 
 interface Assignment { license_id: string; employee_id: string }
@@ -724,12 +726,30 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
                   <input className={INP} type="date" value={form.start_date ?? ''} onChange={e => setField('start_date', e.target.value || null)} />
                 </Field>
               </div>
-              <Field label="Estado">
-                <select className={INP} value={form.status} onChange={e => setField('status', e.target.value as 'active' | 'inactive')}>
-                  <option value="active">Activo</option>
-                  <option value="inactive">Inactivo</option>
-                </select>
-              </Field>
+              {/*
+                Dos estados, y son dos columnas distintas de la misma fila: `status` es el de IT
+                Manager (da o quita acceso, y es el que filtra la lista de arriba) y
+                `estado_laboral` es el fino de RRHH. Nadie deriva uno del otro —dos escritores
+                sobre una misma columna se pisan— así que van juntos y rotulados, porque un
+                "Estado" solo delante de dos selects es la manera de que alguien mueva el que no
+                era. Las cinco opciones salen de ESTADOS_LABORALES, en orden de ciclo de vida.
+              */}
+              <div className="grid grid-cols-2 gap-4">
+                <Field label="Estado (acceso)">
+                  <select className={INP} value={form.status} onChange={e => setField('status', e.target.value as 'active' | 'inactive')}>
+                    <option value="active">Activo</option>
+                    <option value="inactive">Inactivo</option>
+                  </select>
+                </Field>
+                <Field label="Estado laboral (RRHH)">
+                  <select className={INP} value={form.estado_laboral}
+                    onChange={e => setField('estado_laboral', e.target.value as EstadoLaboral)}>
+                    {ESTADOS_LABORALES.map(el => (
+                      <option key={el} value={el}>{ETIQUETA_ESTADO_LABORAL[el]}</option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
               <Field label="Notas">
                 <textarea className={`${INP} min-h-[60px] resize-y`} value={form.notes} onChange={e => setField('notes', e.target.value)} />
               </Field>

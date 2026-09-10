@@ -1384,3 +1384,105 @@ Sirve si alguna empresa del grupo tiene su propio dominio y querés que su gente
 una por una. **Pensalo dos veces:** abrir un dominio deja entrar a cualquiera que hoy o mañana tenga
 una dirección en él, incluida gente que ya se fue. Y no ahorra trabajo — para darle acceso a un
 portal hay que crear la fila de `portal_users` de todos modos.
+
+
+---
+
+# estado_laboral: los cinco estados, y el CHECK que decía otra cosa (2026-09-10)
+
+## 31-quinquies. El hallazgo, en una línea
+
+`employees.estado_laboral` **sí** tenía CHECK, y estaba equivocado: aceptaba `'licencia'`, un valor
+que el vocabulario oficial de RRHH no tiene, y rechazaba `'permiso_sin_sueldo'`, que sí.
+
+RRHH confirmó el 2026-09-10 que los estados son exactamente cinco, en este orden de ciclo de vida:
+
+| Valor en la base     | En pantalla          |
+|----------------------|----------------------|
+| `activo`             | Activo               |
+| `periodo_prueba`     | Período de prueba    |
+| `suspendido`         | Suspendido           |
+| `permiso_sin_sueldo` | Permiso sin sueldo   |
+| `inactivo`           | Inactivo             |
+
+El CHECK lo había puesto `20260821000001_rrhh_catalogos.sql` con el mismo nombre
+(`employees_estado_laboral_valido`) y la lista `('activo', 'periodo_prueba', 'suspendido',
+'licencia', 'inactivo')`. `'licencia'` no aparecía en ningún otro lugar del proyecto — ni en el
+código, ni en la interfaz, ni en un comentario. Sólo ahí.
+
+Ahora el vocabulario vive **una** vez, en `ESTADOS_LABORALES` (`lib/rrhh/types.ts`), y
+`lib/rrhh/padron.test.ts` compara esa constante contra **cada una de las cuatro listas** de la
+migración nueva. Si alguien agrega un estado en un lado y no en el otro, la prueba falla antes de
+llegar a producción.
+
+## 32-quinquies. Correr el SQL en Supabase
+
+1. Entra a `supabase.com` → proyecto de Portal-AppsMPL → **SQL Editor** → **New query**.
+2. Pegá el contenido completo de
+   `supabase/migrations/20260910000000_employees_estado_laboral.sql`.
+3. **Run**.
+
+La migración **no puede reventar**: normaliza lo que sabe traducir y, si queda algo que no, agrega
+el CHECK como `not valid` en vez de abortar. Es idempotente — se probó corriéndola tres veces
+seguidas contra Postgres 15, y también sobre datos sucios a propósito.
+
+**Lo único que hay que hacer es leer la tabla que sale al final.** Tiene una columna `checkeo`:
+
+- **`validado`** → terminado. No hay nada más que hacer.
+- **`NOT VALID`** → hay filas con un valor fuera de la lista. Son las que tienen
+  `esta_en_la_lista` en **false**, y salen primero. El CHECK ya está puesto y **rechaza filas
+  nuevas** con valores malos; lo único que tolera son esas viejas. Ver el paso siguiente.
+
+## 33-quinquies. Si quedó NOT VALID
+
+La migración normaliza sola dos casos, porque en los dos se sabe qué quiso decir el dato:
+
+- `'licencia'` → `'permiso_sin_sueldo'`. Es el mismo cuarto lugar del ciclo de vida: la persona
+  sigue en el padrón pero no está trabajando. Si RRHH quisiera distinguir una licencia **con**
+  sueldo de un permiso **sin** sueldo harían falta seis estados, y dijeron cinco.
+- Vacío o espacios → `'activo'`. La columna es `not null default 'activo'`, así que una cadena
+  vacía no dice nada que `'activo'` no diga.
+
+Cualquier otro valor **no se adivina**: sería inventar el estado laboral de una persona real, y eso
+lo decide RRHH, no una migración. El procedimiento es:
+
+1. Mirá los valores con `esta_en_la_lista = false` en el informe.
+2. Llevalos a RRHH y que digan a cuál de los cinco corresponde cada uno.
+3. Corré el `update` — por ejemplo:
+   ```sql
+   update employees set estado_laboral = 'permiso_sin_sueldo'
+    where estado_laboral = 'el_valor_raro';
+   ```
+4. **Volvé a correr la migración.** Al no quedar filas afuera, el mismo paso 3 del archivo agrega
+   el CHECK ya validado y el informe pasa a decir `validado`.
+
+## 34-quinquies. El `<select>` que guardaba en silencio nada
+
+Aparte del vocabulario, apareció un segundo problema en el camino, y este sí era un bug con
+consecuencias: `empleadoCampos` de `lib/it-manager/schemas.ts` **no declaraba** `estado_laboral`.
+
+Los esquemas de zod son listas blancas y `z.object()` descarta lo que no declara. El formulario de
+IT Manager ya mandaba `estado_laboral` dentro de `form` en cada edición, y el esquema lo tiraba a
+la basura sin decir nada. O sea que el campo no se podía editar desde IT Manager aunque el
+formulario lo llevara. Se agregó al esquema como `z.enum(ESTADOS_LABORALES)`, así que ahora el
+`<select>` nuevo guarda de verdad y un valor fuera de la lista se rechaza en el servidor, antes de
+llegar al CHECK.
+
+**Sigue abierto, y NO se tocó acá:** las otras cinco columnas de la capa organizacional
+—`empresa_id`, `departamento_id`, `puesto_id`, `jefe_id`, `tipo_contrato`— tampoco están en
+`empleadoCampos`, y les pasa lo mismo. La más visible es `departamento_id`: el formulario de IT
+Manager tiene un `<select>` de departamento con el catálogo de RRHH, y **hoy no guarda**. Merece su
+propio cambio, porque ahí hay que decidir además qué pasa con el trigger que desnormaliza `dept`.
+
+## 35-quinquies. Los dos «Estado» del formulario
+
+El formulario de empleados de IT Manager tenía un campo rotulado «Estado», que era `status`
+(`active`/`inactive`). Ahora hay dos, uno al lado del otro y rotulados aparte:
+
+- **Estado (acceso)** → `status`. El de IT Manager. Es el que filtra la lista y el que da o quita
+  acceso.
+- **Estado laboral (RRHH)** → `estado_laboral`. El fino, con las cinco opciones.
+
+Son dos columnas distintas y **nadie deriva una de la otra**: dos escritores sobre la misma columna
+se pisan. Van juntos y rotulados a propósito, porque un «Estado» solo delante de dos desplegables
+es la manera de que alguien mueva el que no era.
