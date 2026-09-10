@@ -36,10 +36,16 @@ mismo dueño. Con una excepción explícita — el consolidado del grupo para qu
 
 ### La escala del cambio
 
-Entre `lib/rrhh` y `lib/it-manager` hay **185 llamadas a `.from()` en 28 archivos**, sobre 32
+Entre `lib/rrhh` y `lib/it-manager` hay **279 llamadas a `.from()` en 44 archivos**, sobre 39
 tablas. Fuera de esos dos módulos solo las tocan **4 rutas API** (`/api/it-manager/*`); los otros
 cuatro portales —Seguros, Reclamos, Órdenes de Trabajo y Soporte— no leen ninguna de estas tablas
 y quedan intactos.
+
+Inventario, para que el plan no tenga que volver a derivarlo:
+
+```bash
+grep -rho "\.from('[a-z_]*'" lib/rrhh lib/it-manager | sed "s/\.from('//;s/'//" | sort | uniq -c | sort -rn
+```
 
 Ese número es el que manda en el diseño. Filtrar 185 consultas a mano y confiar en la revisión es
 exactamente el método con el que estos cambios fallan: el fallo típico no es una excepción, es una
@@ -174,19 +180,41 @@ No todas se comportan igual, y tratarlas parejo es lo que produce los errores.
 
 ### Grupo 1 — Tablas de hecho: llevan `empresa_id` y se quedan donde ocurrieron
 
-`employees`\* · `assets` · `licenses` · `tickets` · `activity_log` · `rrhh_ausencias` ·
-`rrhh_incapacidades` · `rrhh_evaluaciones` · `rrhh_amonestaciones` · `rrhh_contratos` ·
-`rrhh_movimientos` · `rrhh_procesos` · `rrhh_documentos` · `rrhh_solicitudes` ·
-`rrhh_periodos_vacaciones` · `rrhh_historial_laboral`
+**De IT Manager (5):** `employees`\* · `assets` · `licenses` · `tickets` · `activity_log`
+
+**De RRHH, ligadas a una persona (12):** `rrhh_ausencias` · `rrhh_incapacidades` ·
+`rrhh_evaluaciones` · `rrhh_amonestaciones` · `rrhh_contratos` · `rrhh_movimientos` ·
+`rrhh_procesos` · `rrhh_documentos` · `rrhh_solicitudes` · `rrhh_periodos_vacaciones` ·
+`rrhh_historial_laboral` · `rrhh_avisos_enviados`
+
+**De RRHH, propiedad de la empresa y de nadie en particular (3):** `rrhh_politicas` ·
+`rrhh_plantillas_contrato` · `rrhh_carpetas_archivo`
+
+Estas tres últimas merecen su renglón porque son el caso más claro de todo el diseño y el más
+fácil de olvidar: una política interna, una plantilla de contrato con la razón social y el RTN, y
+la carpeta del reglamento interno **son de una empresa** y no tienen `employee_id` por el que
+filtrarlas de rebote. Si no llevan `empresa_id`, AISA ve el reglamento de MPL Asesores.
+
+Cuidado con el nombre del archivo `20260905000000_rrhh_archivos_empresa.sql`: ahí "empresa"
+significa *archivos de la compañía* (en contraste con los del expediente personal), **no** el
+tenant. No confundir una cosa con la otra al leer esa migración.
 
 \* `employees.empresa_id` ya existe; pasa de nullable a obligatoria.
 
 ### Grupo 2 — Derivadas: heredan la empresa del padre
 
-`license_assignments` · `ticket_comments` · `rrhh_proceso_tareas` · `rrhh_evaluacion_respuestas`
+`license_assignments` (← `licenses`) · `ticket_comments` (← `tickets`) · `rrhh_proceso_tareas`
+(← `rrhh_procesos`) · `rrhh_evaluacion_respuestas` (← `rrhh_evaluaciones`) · `rrhh_archivos`
+(← `rrhh_carpetas_archivo`) · `rrhh_contratos_documento` (← `rrhh_contratos`)
 
 Se filtran por el `id` del padre, que ya viene filtrado. Darles columna propia sería duplicar un
 dato que puede desincronizarse.
+
+**`rrhh_comentarios` es el caso difícil y va aparte.** Es polimórfica: tiene FK anulables a
+`rrhh_solicitudes` y a `rrhh_incapacidades`, y el padre real es el que venga con valor. No se
+puede filtrar por "el padre" sin saber cuál es. Se filtra por el padre que corresponda en cada
+consulta, y el cliente con ámbito (§9.1) expone una función explícita para eso en vez de dejar que
+cada archivo improvise un `join`.
 
 ### Grupo 3 — De ficha: viajan con la persona
 
@@ -458,8 +486,13 @@ consultas al cliente con ámbito; las 4 rutas API; **recrear la vista
 `license_assignment_counts` con `empresa_id`** (§4, grupo 6); la validación de no-cruce al asignar
 equipo o licencia; costos y renovaciones por empresa; la columna de empresa en el consolidado.
 
-**Incremento 3 — RRHH, tablas de hecho.** `empresa_id` en las 11 tablas de hecho de RRHH; el
-encadenado Ámbito ∩ Alcance; el consolidado. Se elimina `licenses.company`.
+**Incremento 3 — RRHH, tablas de hecho.** `empresa_id` en las **15** tablas de hecho de RRHH (las
+12 ligadas a una persona y las 3 que son propiedad de la empresa); las derivadas por su padre;
+`rrhh_comentarios` por el padre que corresponda; el encadenado Ámbito ∩ Alcance; el consolidado.
+Se elimina `licenses.company`.
+
+Es el incremento más grande de los cuatro: por volumen conviene partirlo en dos PR —el expediente
+y las ausencias primero, los archivos y las plantillas después— pero eso lo decide su plan.
 
 **Incremento 4 — Traslado de personas.** La acción guiada, las dos fechas de ingreso, la opción de
 liquidación o continuidad, `empresa_id` fuera del formulario de edición.
