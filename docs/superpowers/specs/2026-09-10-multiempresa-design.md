@@ -1,0 +1,482 @@
+# Multiempresa para RRHH e IT Manager — diseño
+
+Fecha: 2026-09-10
+Estado: **diseño aprobado** — pendiente de plan de implementación
+Rama: `docs/multiempresa`
+
+---
+
+## 1. El problema
+
+MPL no es una empresa, es un grupo de empresas pequeñas: **MPL Asesores**, **AISA Asistencias**,
+**ACC** y las que vengan. Cada una lleva sus cosas por separado y no deben mezclarse — su gente,
+sus equipos, sus licencias, sus tickets y su historial. El portal, en cambio, nació asumiendo una
+sola razón social, y hoy cualquiera con acceso a RRHH o a IT Manager ve todo lo de todas.
+
+El comportamiento buscado es de tipo SaaS: aislamiento duro entre empresas, aunque todas sean del
+mismo dueño. Con una excepción explícita — el consolidado del grupo para quien lo necesite.
+
+### Lo que ya existe
+
+| Pieza | Dónde | Qué aporta |
+|---|---|---|
+| `rrhh_empresas` (nombre, razón social, RTN, `es_principal`, `activo`) | `20260821000001_rrhh_catalogos.sql` | La identidad de la empresa ya está modelada |
+| `empresa_id` en `employees`, `rrhh_departamentos`, `rrhh_puestos`, `rrhh_centros_costo` | idem y `20260825000000` | La columna existe y RRHH ya la muestra como catálogo |
+| El **Alcance** de RRHH (`todos` / `equipo` / `propio`) | `lib/rrhh/alcance.ts` | El patrón exacto que este diseño copia: tipo marcado, módulo puro con tests, un solo punto donde se aplica el filtro |
+| `portal_users` / `user_portal_access` / `portal_roles` | `20240110…`, `20240115…` | Acceso por portal y rol, con la pantalla de administración ya hecha |
+| La franja de rol de RRHH | `app/portales/rrhh/layout.tsx` | El lugar natural para el selector de empresa |
+
+### Lo que falta
+
+- **La empresa no es un eje de permiso.** Un `analista_rrhh` con alcance `todos` ve las tres
+  empresas y no hay forma de limitarlo.
+- **IT Manager no conoce la empresa.** `assets`, `tickets` y `activity_log` no la tienen, y
+  `licenses.company` es texto libre con default `MPL Asesores`.
+- **No hay dónde crear una empresa.** Hoy se insertan a mano en el SQL Editor.
+
+### La escala del cambio
+
+Entre `lib/rrhh` y `lib/it-manager` hay **185 llamadas a `.from()` en 28 archivos**, sobre 32
+tablas. Fuera de esos dos módulos solo las tocan **4 rutas API** (`/api/it-manager/*`); los otros
+cuatro portales —Seguros, Reclamos, Órdenes de Trabajo y Soporte— no leen ninguna de estas tablas
+y quedan intactos.
+
+Ese número es el que manda en el diseño. Filtrar 185 consultas a mano y confiar en la revisión es
+exactamente el método con el que estos cambios fallan: el fallo típico no es una excepción, es una
+fila de más en una pantalla que nadie volvió a mirar.
+
+---
+
+## 2. Decisiones tomadas
+
+| Decisión | Elección | Motivo |
+|---|---|---|
+| Naturaleza del aislamiento | **Tenant duro por empresa** | Cada empresa del grupo lleva lo suyo y no se mezcla, aunque el dueño sea el mismo |
+| Multi-empresa por usuario | **Sí, con selector, más "Todas las empresas" para quien lo tenga habilitado** | Soporte técnico, RRHH, gerencia y contabilidad necesitan el consolidado; el resto trabaja en una |
+| Granularidad del acceso | **Un solo conjunto de empresas por usuario**, no por módulo | Una matriz usuario × módulo × empresa se mantiene a mano y es donde se cometen los errores. Lo que ve dentro de un módulo ya lo limita el rol |
+| Cruces de equipos y licencias | **No existen** | Un activo y una licencia pertenecen a una empresa y solo se usan ahí |
+| Traslado de personas | **Sí, es un caso real** | Alguien puede pasar de MPL Asesores a AISA |
+| Historial de quien se traslada | **Se queda en la empresa donde ocurrió** | AISA no tiene por qué ver las incapacidades que la persona tuvo en MPL Asesores. Con la puerta abierta a cambiarlo (ver §8.4) |
+| Liquidación o continuidad al trasladar | **Opcional, lo decide RRHH en cada traslado** | Depende de la negociación con el empleado; el sistema no puede elegirlo |
+| Dónde se crean las empresas | **`/portales/admin`, solo super admin** | La empresa es infraestructura del portal, igual que un usuario |
+| Nombre de la tabla | **`rrhh_empresas` no se renombra** | Cinco FK la referencian; el rename es riesgo de migración a cambio de nada funcional. Lo que cambia es de quién es conceptualmente |
+| Dónde vive el filtro | **En TypeScript, no en RLS** | Todo el portal consulta con la service role key y RLS no interviene en ningún módulo. Ver §3.4 |
+
+---
+
+## 3. El modelo de acceso: el Ámbito
+
+### 3.1 La tabla de acceso
+
+```sql
+create table user_empresa_access (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null references portal_users(id) on delete cascade,
+  empresa_id uuid not null references rrhh_empresas(id) on delete restrict,
+  created_at timestamptz not null default now(),
+  unique (user_id, empresa_id)
+);
+
+alter table portal_users
+  add column puede_ver_consolidado boolean not null default false;
+```
+
+El acceso es **del usuario**, no del portal: el mismo conjunto de empresas aplica en RRHH, en IT
+Manager y en lo que venga después. `puede_ver_consolidado` habilita la opción "Todas las empresas"
+—soporte técnico, RRHH, gerencia y contabilidad—.
+
+El **super admin no necesita filas**: ve todas las empresas activas, incluidas las que se creen
+mañana. Sin esta regla, crear una empresa nueva la dejaría invisible para quien la acaba de crear.
+
+### 3.2 El tipo
+
+`lib/empresas/ambito.ts`, módulo **puro** con tests, mismo molde que `lib/rrhh/alcance.ts`:
+
+```ts
+declare const MARCA_AMBITO: unique symbol
+interface Marca { readonly [MARCA_AMBITO]: 'lib/empresas/ambito' }
+
+export type Ambito =
+  | ({ tipo: 'una';    empresaId: string }    & Marca)
+  | ({ tipo: 'varias'; empresaIds: string[] } & Marca)
+```
+
+La marca es un campo fantasma que solo este módulo puede producir. Sin ella el tipo sería
+estructural y cualquiera podría escribir un ámbito a mano; con ella, el único camino para obtener
+uno son las constructoras, y las llama el guard. No existe en runtime.
+
+**`varias` es una lista explícita, nunca "sin filtro".** Es la decisión más importante de esta
+sección. Si el consolidado fuera la ausencia de filtro, cualquier bug que perdiera el ámbito por
+el camino mostraría todo a todos. Así, el consolidado de quien tiene acceso a dos empresas filtra
+a esas dos aunque existan cinco, y perder el ámbito no compila.
+
+`alcanceEquipo` lanza si la lista viene vacía; `ambitoVarias` hace lo mismo y por la misma razón:
+un `in('empresa_id', [])` devuelve cero filas en el mejor caso y se malinterpreta como "sin
+filtro" en el peor.
+
+### 3.3 Un solo punto donde se aplica
+
+```ts
+export function aplicarAmbito<Q extends FiltrablePorEmpresa<Q>>(
+  consulta: Q, ambito: Ambito, columna = 'empresa_id',
+): Q
+```
+
+Espejo de `aplicarAlcance`, con el mismo builder declarado estructuralmente para que el módulo
+siga siendo puro y testeable con un doble de prueba.
+
+### 3.4 Por qué no RLS de Postgres
+
+RLS es el lugar correcto para un filtro de tenant, y no se puede usar hoy: todo el portal consulta
+con la **service role key**, que salta RLS por definición. Ponerlo ahí obligaría a cambiar antes el
+modelo de conexión completo —autenticación de Supabase, propagación del JWT, revisión de los cinco
+módulos—, que es un proyecto en sí mismo y mucho más grande que este. Queda anotado como el camino
+correcto a futuro. Mientras tanto, el filtro vive en TypeScript y §9 explica cómo se garantiza que
+no se escape ninguna consulta.
+
+### 3.5 La empresa activa viaja en cookie, y el guard no le cree
+
+El selector escribe una cookie con el `empresa_id`. El guard la lee y la **valida contra las
+empresas que el usuario realmente tiene**. Cookie ausente, ilegible o apuntando a una empresa a la
+que no tiene acceso → cae al valor por defecto, en este orden exacto:
+
+1. Si tiene **una sola** empresa, esa.
+2. Si tiene `puede_ver_consolidado`, el **consolidado** de sus empresas.
+3. Si no, **la primera de sus empresas ordenadas por nombre**.
+
+El paso 3 dice "de sus empresas" y no "la principal" a propósito: la empresa principal puede no
+estar en su conjunto, y caer ahí sería mostrarle datos de una empresa a la que no tiene acceso.
+
+Mismo criterio que `sidebarColapsado`: cualquier valor que no sea exactamente el esperado cae al
+estado que no muestra de más.
+
+### 3.6 Cómo se combina con el Alcance
+
+En RRHH quedan dos filtros encadenados, y el orden ayuda a razonarlos:
+
+- El **Ámbito** recorta *de qué empresas*.
+- El **Alcance** recorta *de qué personas*.
+
+Una jefatura de AISA ve `su equipo ∩ AISA`. Los dos guards (`requireRrhhPerms`,
+`requireITManagerPerms`) devuelven el ámbito en su contexto, y ninguna consulta lo recibe por otro
+camino.
+
+**Un usuario sin ninguna empresa asignada no entra** a RRHH ni a IT Manager. No cae a "ve todo" ni
+a "ve la principal": los dos son fallos silenciosos hacia el lado inseguro. Ve la misma pantalla de
+configuración incompleta que ya existe para el caso `sin_vinculo` de RRHH, con su correo, para que
+se pueda arreglar en dos clics.
+
+---
+
+## 4. Taxonomía de las tablas
+
+No todas se comportan igual, y tratarlas parejo es lo que produce los errores.
+
+### Grupo 1 — Tablas de hecho: llevan `empresa_id` y se quedan donde ocurrieron
+
+`employees`\* · `assets` · `licenses` · `tickets` · `activity_log` · `rrhh_ausencias` ·
+`rrhh_incapacidades` · `rrhh_evaluaciones` · `rrhh_amonestaciones` · `rrhh_contratos` ·
+`rrhh_movimientos` · `rrhh_procesos` · `rrhh_documentos` · `rrhh_solicitudes` ·
+`rrhh_periodos_vacaciones` · `rrhh_historial_laboral`
+
+\* `employees.empresa_id` ya existe; pasa de nullable a obligatoria.
+
+### Grupo 2 — Derivadas: heredan la empresa del padre
+
+`license_assignments` · `ticket_comments` · `rrhh_proceso_tareas` · `rrhh_evaluacion_respuestas`
+
+Se filtran por el `id` del padre, que ya viene filtrado. Darles columna propia sería duplicar un
+dato que puede desincronizarse.
+
+### Grupo 3 — De ficha: viajan con la persona
+
+`rrhh_expediente` · `rrhh_dependientes` · `rrhh_educacion`
+
+No son hechos con fecha, son el estado actual de alguien: sus hijos, sus estudios, su ficha. Si se
+traslada, esto lo acompaña. Se filtran vía `employee_id`, sin columna nueva.
+
+### Grupo 4 — Catálogos que ya tienen empresa
+
+`rrhh_departamentos` · `rrhh_puestos` · `rrhh_centros_costo`. Solo hay que empezar a filtrarlos.
+
+### Grupo 5 — Catálogos del grupo, sin empresa
+
+`rrhh_feriados` (son los feriados de Honduras) · `rrhh_parametros_legales` · `rrhh_competencias` ·
+`rrhh_plantilla_tareas`.
+
+### Grupo 6 — El registro de empresas y las vistas
+
+`rrhh_empresas` no lleva `empresa_id`: **es** la empresa. Se filtra por otra regla —qué empresas
+puede ver este usuario— y esa lectura vive en `lib/empresas/queries.ts`, no en el cliente con
+ámbito.
+
+`license_assignment_counts` (`20260821010000_it_manager_nucleo.sql`) es una **vista**, y merece
+mención propia porque es el agujero menos visible de todo el cambio: agrega asignaciones de
+licencias y hoy lo hace sobre todas las empresas. Ningún filtro sobre `licenses` o
+`license_assignments` la alcanza — la vista ya resolvió su propio `select` antes de que el ámbito
+entre en juego. En el Incremento 2 hay que **recrearla con `empresa_id` en el `select` y en el
+`group by`**, y filtrarla como una tabla del grupo 1.
+
+Regla general que se deriva de esto: **toda vista nueva sobre tablas del grupo 1 debe exponer
+`empresa_id`.** Una vista que no lo exponga no se puede filtrar y no se nota que no se filtra.
+
+---
+
+## 5. El esquema
+
+### 5.1 `empresa_id` es NOT NULL en el grupo 1
+
+Es la decisión más importante del esquema. Una fila sin empresa es una fila que ningún filtro
+alcanza y que por lo tanto nadie ve nunca — o peor, que aparece en el consolidado y en ningún otro
+lado. Con NOT NULL, un `insert` que se olvide de la empresa falla ruidosamente en desarrollo en vez
+de crear datos huérfanos en producción.
+
+**Podemos permitírnoslo justamente porque hoy solo existe MPL Asesores**: el backfill es una línea
+y queda completo por construcción. Dentro de seis meses, con tres empresas operando, esta migración
+ya no sería posible sin limpieza previa.
+
+FK con `on delete restrict`, y un índice por `empresa_id` en cada tabla del grupo 1: todas las
+consultas van a filtrar por esa columna.
+
+### 5.2 Verificaciones previas, a correr en el SQL Editor
+
+Las migraciones de este repo se aplican a mano y el MCP de Supabase no alcanza este proyecto
+(`mssdtyludtbjdijexunr`). Antes de la migración del Incremento 1:
+
+```sql
+-- Debe dar 0. Si no, hay que asignarle empresa a esas filas antes del NOT NULL.
+select count(*) from employees where empresa_id is null;
+
+-- Dice si licenses.company tiene valores que no sean MPL Asesores.
+select company, count(*) from licenses group by company order by 2 desc;
+
+-- Confirma que MPL Asesores existe y es la principal.
+select id, nombre, es_principal, activo from rrhh_empresas;
+```
+
+Si `licenses.company` tiene valores distintos de MPL, el backfill los **respeta** en vez de
+aplanarlos, cruzando el texto con `rrhh_normalizar_nombre`.
+
+### 5.3 `licenses.company` no se borra en la misma migración
+
+Se deja de leer en el Incremento 2 y se elimina en el 3. Si el backfill sale mal, el dato original
+sigue ahí para reconstruirlo.
+
+### 5.4 Cambios en `rrhh_empresas`
+
+```sql
+alter table rrhh_empresas
+  add column codigo text not null default '';
+
+create unique index rrhh_empresas_codigo_uq
+  on rrhh_empresas (upper(btrim(codigo))) where btrim(codigo) <> '';
+```
+
+El **código corto** (`MPL`, `AISA`, `ACC`) existe porque con tres empresas hace falta
+distinguirlas en una tabla apretada, en una etiqueta de estado y en un CSV exportado, y
+"MPL Asesores S. de R.L. de C.V." no entra en ninguno de los tres.
+
+Los campos de logo y numeración de planilla ya están previstos y quedan para el Incremento 5 de
+RRHH, como estaba planeado.
+
+### 5.5 Dos cosas que quedan como están
+
+- **La numeración de tickets sigue siendo del grupo.** `ticket_number_seq` es global. Numerar por
+  empresa obligaría a renumerar los tickets existentes, y un número que ya circuló en correos no
+  se puede cambiar. Si hace falta, se agrega un prefijo visual (`AISA-1042`) sin tocar la secuencia.
+- **`rrhh_empresas` no se renombra.** Ver §2.
+
+---
+
+## 6. El módulo de empresas
+
+`/portales/admin/empresas`, tercera sección junto a Usuarios y Roles. El layout de
+`/portales/admin` ya exige `is_super_admin` estricto, así que la restricción sale gratis y no hay
+un segundo lugar donde equivocarse.
+
+Campos: nombre, razón social, RTN, código corto, activa.
+
+**No se borra una empresa, se desactiva.** Las FK son `on delete restrict`, así que borrar una
+empresa con un solo empleado ya falla — pero fallaría con un error de Postgres en pantalla. Mejor
+que la opción no exista: desactivar la saca de los selectores y de las altas nuevas, y deja intacto
+el histórico. Una empresa del grupo puede cerrar; sus tickets y sus expedientes no dejan de haber
+existido.
+
+**La asignación de accesos** va en `/portales/admin/usuarios`, que ya existe: la lista de empresas
+del usuario (casillas) y la casilla "Puede ver el consolidado del grupo".
+
+---
+
+## 7. El selector y el consolidado
+
+**Va en la franja superior.** RRHH ya tiene una franja que dice "Estás viendo Recursos Humanos como
+*analista* — su equipo (12 personas)". El selector de empresa va ahí, y la franja pasa a mostrarse
+**siempre**, incluso para el admin total, que hoy no la ve. Saber en qué empresa estás parado no es
+una advertencia de permisos limitados, es contexto que necesita todo el mundo — y quien ve las tres
+es justamente quien más lo necesita. IT Manager gana la misma franja, que hoy no tiene.
+
+Tres comportamientos:
+
+1. **Con una sola empresa no hay selector**, solo el nombre. Es el caso de la mayoría de los
+   usuarios y un desplegable de un elemento no aporta nada.
+2. **Cambiar de empresa recarga.** Server action que reescribe la cookie y hace `revalidatePath`.
+   **Nada de estado de empresa en el cliente**: si el filtro viviera en React, una pantalla que se
+   olvidara de leerlo mostraría datos de otra empresa con el nombre correcto arriba. El servidor es
+   el único que sabe en qué empresa estás.
+3. **El consolidado se ve distinto.** Franja de otro color y una columna de empresa en cada tabla.
+   Es lectura y comparación, no operación: **en consolidado no se crea nada**. Los botones de alta
+   se desactivan con el texto "elegí una empresa para crear". Sin esto, la primera alta desde el
+   consolidado obligaría al sistema a adivinar la empresa, y va a adivinar mal.
+
+---
+
+## 8. El traslado de personas
+
+### 8.1 `empresa_id` sale del formulario de edición
+
+Es lo primero y es más importante que el flujo. Hoy la empresa es un desplegable más en la ficha
+del colaborador. Si se queda ahí, un cambio de dos clics deja a la persona en AISA con un
+departamento de MPL Asesores, un puesto de MPL Asesores y una laptop de MPL Asesores asignada — las
+tres violando el "no hay cruces". La empresa deja de ser editable y se cambia por un solo camino,
+que valida.
+
+Cuidado con `zod`: un esquema de edición con `.partial()` conserva los `.default()`, así que sacar
+el campo del formulario no basta — hay que sacarlo del esquema de edición.
+
+### 8.2 El flujo
+
+Server action guiada:
+
+1. **Empresa destino y fecha del traslado.**
+2. **La lista de lo que hay que resolver antes**, cada punto con su botón para resolverlo ahí mismo:
+   - Equipos asignados → devolverlos. El activo es de la empresa que lo compró y no puede seguirlo.
+   - Licencias asignadas → liberarlas, avisando cuántas unidades quedan libres en la origen.
+   - Departamento, puesto y centro de costo → elegir los de la destino; los actuales no existen ahí.
+   - Si es jefe de alguien → reasignar a su equipo, o quedarían reportando a otra empresa.
+   - Solicitudes de vacaciones pendientes → resolverlas o cancelarlas. Una solicitud aprobada
+     después del traslado la estaría aprobando una empresa que ya no es su empleadora.
+3. **Se escribe el movimiento** en `rrhh_movimientos`, que ya tiene el tipo `traslado` previsto,
+   con empresa anterior y nueva en `valor_anterior` / `valor_nuevo`.
+4. **Se actualiza `employees.empresa_id`.** Desde ese momento todo lo nuevo se genera en la destino;
+   lo viejo se queda en la origen.
+
+Es una **lista de verificación, no un bloqueo**. La alternativa —"no se puede trasladar, andá a
+arreglar cinco cosas en cuatro pantallas"— es cómo se consigue que la gente deje de usar el
+traslado y edite la base a mano.
+
+### 8.3 Liquidación o continuidad: lo decide RRHH en cada traslado
+
+`rrhh_periodos_vacaciones` calcula el derecho del artículo 346 por año de servicio contando desde
+la fecha de ingreso. Un traslado abre dos caminos con números distintos:
+
+- **Con liquidación** — se cierra el período en la origen, se pagan los días pendientes, y en la
+  destino la antigüedad arranca de cero.
+- **Con continuidad** — la antigüedad sigue corriendo y el saldo de días cruza con la persona.
+
+La acción **pregunta cuál de los dos** y guarda la respuesta en el movimiento. No es una
+configuración global: depende de la negociación con el empleado, y eso lo sabe RRHH, no el sistema.
+
+Y `employees` lleva **dos fechas**: ingreso al grupo e ingreso a la empresa actual. Con las dos,
+cualquiera de los dos cálculos es posible después, y el reporte de antigüedad puede decir la verdad
+completa — "12 años en el grupo, 2 en AISA".
+
+### 8.4 La puerta abierta al historial continuo
+
+El historial se queda donde ocurrió, pero eso puede cambiar. Por eso el filtro se concentra en
+`aplicarAmbito` y en el cliente con ámbito (§9): abrirlo mañana es cambiar una regla en un lugar,
+no recorrer treinta consultas.
+
+---
+
+## 9. Cómo se garantiza el aislamiento
+
+Esta sección decide si el multiempresa aísla de verdad o solo lo parece. La respuesta no es
+disciplina ni revisión: es **hacer que lo incorrecto sea difícil de escribir**.
+
+### 9.1 El cliente con ámbito
+
+Hoy toda consulta empieza con `getSupabase().from('assets')`. En estos dos módulos eso deja de ser
+posible para las tablas del grupo 1:
+
+```ts
+const db = clienteConAmbito(ambito)
+db.tabla('assets')   // el builder YA viene filtrado por empresa
+```
+
+Con dos refuerzos:
+
+1. **En escritura, `db.tabla()` inyecta el `empresa_id`.** No se puede insertar en la empresa
+   equivocada porque el llamador no elige la empresa. En consolidado, escribir lanza.
+2. **En las tablas del grupo 2** el cliente expone el filtro por el padre, para que la herencia sea
+   explícita y no un `join` improvisado en cada archivo.
+
+### 9.2 El test que recorre el repo
+
+Falla si aparece un `getSupabase().from('<tabla del grupo 1>')` fuera del cliente con ámbito. Hay
+precedente de tests así en el repo. Se escribe **comprobando comportamiento y no recortando texto
+del fuente**: los que parten el fuente por líneas en blanco ya fallaron acá en Windows por los
+saltos de línea CRLF.
+
+### 9.3 La prueba de aislamiento, a mano
+
+Es la que cuenta, porque el fallo típico no es una excepción sino una fila de más:
+
+1. Crear AISA con un empleado, un equipo y un ticket.
+2. Entrar con un usuario que **solo** tenga AISA y recorrer las nueve pantallas de RRHH y las once
+   de IT Manager: no debe aparecer ni una fila de MPL Asesores.
+3. El inverso: un usuario solo de MPL no debe ver nada de AISA.
+4. Un usuario con consolidado ve las dos, con la columna de empresa, y no puede crear nada.
+
+---
+
+## 10. Incrementos
+
+**Incremento 1 — Cimientos.** `user_empresa_access`, `puede_ver_consolidado`, `codigo` en
+`rrhh_empresas`, `empresa_id` NOT NULL en `employees`. `lib/empresas/` con el Ámbito puro y
+`clienteConAmbito`. El CRUD en `/portales/admin/empresas`, la asignación por usuario, el selector y
+la franja. Filtra `employees` y los catálogos del grupo 4. **Al terminar ya se pueden crear AISA y
+ACC de verdad** — es el incremento que desbloquea todo lo demás.
+
+**Incremento 2 — IT Manager.** `empresa_id` en `assets`, `licenses`, `tickets`, `activity_log`; las
+consultas al cliente con ámbito; las 4 rutas API; **recrear la vista
+`license_assignment_counts` con `empresa_id`** (§4, grupo 6); la validación de no-cruce al asignar
+equipo o licencia; costos y renovaciones por empresa; la columna de empresa en el consolidado.
+
+**Incremento 3 — RRHH, tablas de hecho.** `empresa_id` en las 11 tablas de hecho de RRHH; el
+encadenado Ámbito ∩ Alcance; el consolidado. Se elimina `licenses.company`.
+
+**Incremento 4 — Traslado de personas.** La acción guiada, las dos fechas de ingreso, la opción de
+liquidación o continuidad, `empresa_id` fuera del formulario de edición.
+
+2 y 3 son independientes entre sí y se pueden invertir. 4 depende de 3.
+
+---
+
+## 11. Despliegue
+
+**El riesgo operativo más grande no es el código, es el orden.** Las migraciones se aplican a mano
+en el SQL Editor de Supabase. Si el código sale antes que el SQL, cada consulta filtra por una
+columna que no existe y los dos módulos quedan caídos.
+
+Cada incremento se despliega en dos pasos explícitos:
+
+1. Correr el SQL y **verificarlo** con una consulta de comprobación.
+2. Recién entonces mergear el PR.
+
+Otras notas operativas que ya costaron tiempo en este repo:
+
+- `npm run build` local da falsos verdes: verificar en un worktree limpio con `npm ci`.
+- Al mover rutas de `app/`, `tsc` da TS2307 falsos: borrar `.next` y compilar de nuevo primero.
+- 4 tests de `rrhh/edicion` fallan en `main` desde antes del 2026-09-07; son preexistentes.
+- `gh` y `git` sin `GITHUB_TOKEN` en el entorno, para no salir con la cuenta equivocada.
+
+---
+
+## 12. Lo que queda afuera
+
+- **RLS en Postgres.** El camino correcto, imposible hoy sin cambiar el modelo de conexión entero.
+- **Numeración de tickets por empresa.** Ver §5.5.
+- **Logo y planilla por empresa.** Los campos ya están; se llenan en el Incremento 5 de RRHH.
+- **Préstamos de equipo entre empresas.** No existen hoy; se pueden agregar después sin rehacer nada.
+- **Los otros cuatro portales.** Seguros, Reclamos, Órdenes de Trabajo y Soporte siguen igual.
+- **Historial continuo al trasladar.** Decidido que no; §8.4 explica por dónde se abre si cambia.
