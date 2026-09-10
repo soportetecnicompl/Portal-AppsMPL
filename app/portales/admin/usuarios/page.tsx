@@ -1,9 +1,14 @@
 import { getPortalUsers, getAllPortalRoles } from '@/lib/portal-admin/queries'
+import { getEmpresas } from '@/lib/empresas/queries'
 import { portales } from '@/lib/portales'
 import { UsersPortalView } from '@/components/portal-admin/users-view'
 
 export default async function AdminUsuariosPage() {
-  const [users, allRoles] = await Promise.all([getPortalUsers(), getAllPortalRoles()])
+  const [users, allRoles, empresas] = await Promise.all([
+    getPortalUsers(),
+    getAllPortalRoles(),
+    getEmpresas({ incluirInactivas: true }),
+  ])
 
   const rolesByPortal: Record<string, { value: string; label: string; desc: string }[]> = {}
   for (const r of allRoles) {
@@ -23,7 +28,7 @@ export default async function AdminUsuariosPage() {
           {users.filter(u => u.active).length} activo{users.filter(u => u.active).length !== 1 ? 's' : ''}
         </p>
       </div>
-      <UsersPortalView users={users} portals={portales} rolesByPortal={rolesByPortal} />
+      <UsersPortalView users={users} portals={portales} rolesByPortal={rolesByPortal} empresas={empresas} />
     </div>
   )
 }

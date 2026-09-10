@@ -19,6 +19,14 @@ export interface PortalUser {
   created_at: string
   updated_at: string
   access?: UserPortalAccess[]
+  /**
+   * Ids de las empresas que este usuario puede ver (`user_empresa_access`).
+   *
+   * Opcional como `access`: no todas las consultas la traen. Para el super admin viene igual con
+   * lo que diga la tabla, aunque el guard le dé todas las activas — así la pantalla de
+   * administración muestra lo que hay guardado y no una ficción.
+   */
+  empresas?: string[]
 }
 
 export interface UserPortalAccess {

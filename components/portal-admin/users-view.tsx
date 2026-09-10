@@ -5,10 +5,11 @@ import { useRouter } from 'next/navigation'
 import type { PortalUser } from '@/lib/portal-admin/types'
 import {
   createPortalUser, updatePortalUser, deletePortalUser,
-  grantPortalAccess, revokePortalAccess, enviarCorreoBienvenida,
+  grantPortalAccess, revokePortalAccess, enviarCorreoBienvenida, setUserEmpresas,
 } from '@/lib/portal-admin/actions'
 import { esUltimoSuperAdminActivo } from '@/lib/portal-admin/super-admin'
 import type { Portal } from '@/lib/portales'
+import type { Empresa } from '@/lib/empresas/types'
 import { PortalIcon } from '@/components/portal-icon'
 import { fechaCorta } from '@/lib/formato'
 import { X, Check, Pencil, Zap, CircleCheck, CircleX, Search, Plus, User, AlertCircle, Mail } from 'lucide-react'
@@ -107,11 +108,12 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
 
 // ─── Panel derecho: detalle del usuario ──────────────────────
 function UserDetailPanel({
-  user, portals, rolesByPortal, esUltimoSuperAdmin, onUpdated,
+  user, portals, rolesByPortal, empresas, esUltimoSuperAdmin, onUpdated,
 }: {
   user: PortalUser
   portals: Portal[]
   rolesByPortal: Record<string, RoleOption[]>
+  empresas: Empresa[]
   /** Es el único super admin activo: no se le puede quitar el flag ni desactivar. */
   esUltimoSuperAdmin: boolean
   onUpdated: () => void
@@ -144,6 +146,27 @@ function UserDetailPanel({
       const res = await grantPortalAccess(user.id, portal.id, role)
       if (res.error) { show(res.error, false); return }
       show(`Rol actualizado en ${portal.nombre}`)
+      onUpdated()
+    })
+  }
+
+  function handleToggleEmpresa(empresa: Empresa) {
+    const actuales = user.empresas ?? []
+    const yaEsta = actuales.includes(empresa.id)
+    const nuevaLista = yaEsta ? actuales.filter(id => id !== empresa.id) : [...actuales, empresa.id]
+    startTransition(async () => {
+      const res = await setUserEmpresas(user.id, nuevaLista)
+      if (res.error) { show(res.error, false); return }
+      show(yaEsta ? `Acceso a ${empresa.nombre} removido` : `Acceso a ${empresa.nombre} otorgado`)
+      onUpdated()
+    })
+  }
+
+  function handleToggleConsolidado() {
+    startTransition(async () => {
+      const res = await updatePortalUser(user.id, { puede_ver_consolidado: !user.puede_ver_consolidado })
+      if (res.error) { show(res.error, false); return }
+      show(user.puede_ver_consolidado ? 'Consolidado del grupo removido' : 'Consolidado del grupo otorgado')
       onUpdated()
     })
   }
@@ -277,6 +300,67 @@ function UserDetailPanel({
               )
             })}
           </div>
+        </div>
+
+        {/* Empresas */}
+        <div className="px-6 py-4 border-t border-brand-10">
+          <p className="text-xs font-bold uppercase tracking-widest text-ink-40 mb-3">Empresas</p>
+
+          {user.is_super_admin ? (
+            <p className="text-xs text-ink-40">
+              Super administrador: ve todas las empresas activas, incluidas las que se creen después.
+            </p>
+          ) : (
+            <>
+              {(user.empresas?.length ?? 0) === 0 && (
+                <p className="text-xs text-amber-700 mb-3">
+                  Sin empresas asignadas: no puede entrar a Recursos Humanos ni a IT Manager.
+                </p>
+              )}
+              <div className="space-y-2">
+                {empresas.filter(e => e.activo).map(empresa => {
+                  const tieneAcceso = (user.empresas ?? []).includes(empresa.id)
+                  return (
+                    <button
+                      key={empresa.id}
+                      onClick={() => handleToggleEmpresa(empresa)}
+                      disabled={isPending}
+                      className={`w-full flex items-center gap-3 rounded-md border p-3 transition-all text-left ${
+                        tieneAcceso ? 'border-brand-30 bg-brand-10/50' : 'border-brand-10 bg-ink-0'
+                      } disabled:opacity-50`}
+                    >
+                      <span
+                        className={`w-9 h-5 rounded-full transition-colors relative flex-shrink-0 ${tieneAcceso ? 'bg-brand' : 'bg-ink-10'}`}
+                        aria-hidden
+                      >
+                        <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-ink-0 shadow-4 transition-transform ${tieneAcceso ? 'translate-x-4' : 'translate-x-0'}`} />
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-semibold text-brand-100 leading-none">{empresa.nombre}</p>
+                        <p className="text-[10px] text-ink-40 mt-0.5">{empresa.codigo}</p>
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+
+              <button
+                onClick={handleToggleConsolidado}
+                disabled={isPending}
+                className={`mt-3 w-full flex items-center gap-3 rounded-md border p-3 transition-all text-left ${
+                  user.puede_ver_consolidado ? 'border-brand-30 bg-brand-10/50' : 'border-brand-10 bg-ink-0'
+                } disabled:opacity-50`}
+              >
+                <span
+                  className={`w-9 h-5 rounded-full transition-colors relative flex-shrink-0 ${user.puede_ver_consolidado ? 'bg-brand' : 'bg-ink-10'}`}
+                  aria-hidden
+                >
+                  <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-ink-0 shadow-4 transition-transform ${user.puede_ver_consolidado ? 'translate-x-4' : 'translate-x-0'}`} />
+                </span>
+                <p className="text-sm font-semibold text-brand-100 leading-none">Puede ver el consolidado del grupo</p>
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -423,10 +507,12 @@ export function UsersPortalView({
   users,
   portals,
   rolesByPortal,
+  empresas,
 }: {
   users: PortalUser[]
   portals: Portal[]
   rolesByPortal: Record<string, RoleOption[]>
+  empresas: Empresa[]
 }) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
@@ -544,6 +630,7 @@ export function UsersPortalView({
             user={users.find(u => u.id === selected.id) ?? selected}
             portals={portals}
             rolesByPortal={rolesByPortal}
+            empresas={empresas}
             esUltimoSuperAdmin={esUltimoSuperAdminActivo(users, selected.id)}
             onUpdated={() => { router.refresh() }}
           />
