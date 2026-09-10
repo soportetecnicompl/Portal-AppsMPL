@@ -55,6 +55,73 @@ describe('empleadoCrearSchema', () => {
   })
 })
 
+/**
+ * La capa organizacional de RRHH que vive en `employees`. Es la prueba de que el esquema DEJA
+ * PASAR estas columnas: son una lista blanca, y mientras no estuvieran declaradas el formulario
+ * de IT Manager las mandaba y `z.object()` las tiraba en silencio — el <select> de departamento
+ * se movía y no guardaba nada.
+ */
+describe('empleadoCampos: la capa organizacional de RRHH', () => {
+  const RELACIONES = ['empresa_id', 'departamento_id', 'puesto_id', 'jefe_id'] as const
+
+  it.each(RELACIONES)('deja pasar %s cuando es un uuid', campo => {
+    const r = empleadoEditarSchema.safeParse({ [campo]: UUID })
+    expect(r.success && r.data[campo]).toBe(UUID)
+  })
+
+  it.each(RELACIONES)('guarda %s vacío como null, no como cadena', campo => {
+    const r = empleadoEditarSchema.safeParse({ [campo]: '' })
+    expect(r.success && r.data[campo]).toBeNull()
+  })
+
+  it.each(RELACIONES)('rechaza un %s que no es uuid', campo => {
+    expect(empleadoEditarSchema.safeParse({ [campo]: 'no-es-uuid' }).success).toBe(false)
+  })
+
+  it('deja pasar tipo_contrato como texto', () => {
+    const r = empleadoEditarSchema.safeParse({ tipo_contrato: 'indefinido' })
+    expect(r.success && r.data.tipo_contrato).toBe('indefinido')
+  })
+
+  it('acota el largo de tipo_contrato', () => {
+    expect(empleadoEditarSchema.safeParse({ tipo_contrato: 'x'.repeat(81) }).success).toBe(false)
+  })
+
+  /**
+   * El corazón del bug que este cambio cierra, escrito como el formulario lo manda: `form` viaja
+   * completo, así que si el esquema descarta una de estas columnas el usuario mueve el desplegable
+   * y no pasa nada. Comparar el objeto ENTERO —y no campo por campo— es lo que hace que agregar un
+   * campo al formulario sin agregarlo al esquema vuelva a fallar acá.
+   */
+  it('no descarta ninguna columna organizacional del formulario', () => {
+    const delFormulario = {
+      empresa_id: UUID, departamento_id: UUID, puesto_id: UUID, jefe_id: UUID,
+      tipo_contrato: 'indefinido',
+    }
+    const r = empleadoEditarSchema.safeParse(delFormulario)
+    expect(r.success && r.data).toEqual(delFormulario)
+  })
+
+  /**
+   * Los `.default()` van en el `.extend` del esquema de alta, NUNCA en `empleadoCampos`: en zod 4
+   * `.partial()` los conserva, y un `update` de una sola columna terminaría escribiendo null sobre
+   * la empresa, el departamento, el puesto y la jefatura de la fila.
+   */
+  it('editar una sola columna no arrastra defaults de las organizacionales', () => {
+    const r = empleadoEditarSchema.safeParse({ dept: 'TI' })
+    expect(r.success && Object.keys(r.data)).toEqual(['dept'])
+  })
+
+  it('el alta sí las rellena con sus defaults', () => {
+    const r = empleadoCrearSchema.safeParse(empleadoOk)
+    expect(r.success && r.data.empresa_id).toBeNull()
+    expect(r.success && r.data.departamento_id).toBeNull()
+    expect(r.success && r.data.puesto_id).toBeNull()
+    expect(r.success && r.data.jefe_id).toBeNull()
+    expect(r.success && r.data.tipo_contrato).toBe('')
+  })
+})
+
 describe('empleadoEditarSchema', () => {
   it('acepta un cambio parcial', () => {
     const r = empleadoEditarSchema.safeParse({ dept: 'TI' })
