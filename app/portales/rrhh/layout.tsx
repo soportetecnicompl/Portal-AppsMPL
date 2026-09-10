@@ -1,11 +1,12 @@
 import { redirect } from 'next/navigation'
-import { AlertCircle, Lock, Users } from 'lucide-react'
+import { AlertCircle, Users } from 'lucide-react'
 import { requireRrhhPerms, ErrorRrhh } from '@/lib/rrhh/guard'
 import { describirAlcance } from '@/lib/rrhh/alcance'
 import { getPortalRoleByKey } from '@/lib/portal-admin/queries'
 import { ROLE_COLORS } from '@/lib/portal-admin/types'
 import { PermisosProvider } from '@/components/rrhh/permisos-context'
 import { RrhhSidebar } from '@/components/rrhh/sidebar'
+import { FranjaEmpresa } from '@/components/empresas/franja-empresa'
 import { sidebarColapsado } from '@/lib/sidebar-cookie'
 
 /**
@@ -33,12 +34,14 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
     if (e instanceof ErrorRrhh) {
       if (e.motivo === 'no_autenticado') redirect('/')
       if (e.motivo === 'sin_acceso') redirect('/portales?sin_acceso=rrhh')
+      // 'sin_vinculo' y 'sin_empresas' son problemas de DATOS, no de permisos: redirigir por eso
+      // manda a la persona a una pantalla que no explica nada.
       return <AvisoDeConfiguracion mensaje={e.message} />
     }
     throw e
   }
 
-  const { perms, alcance } = contexto
+  const { perms, alcance, ambito, empresas, puedeVerConsolidado } = contexto
   const dbRole = await getPortalRoleByKey('rrhh', perms.role)
   const etiqueta = dbRole?.label ?? perms.role
   const color = dbRole ? (ROLE_COLORS[dbRole.color] ?? ROLE_COLORS.gray) : ROLE_COLORS.gray
@@ -50,16 +53,22 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
       <div className="flex h-screen overflow-hidden bg-page">
         <RrhhSidebar alcance={alcance.tipo} colapsadoInicial={colapsado} />
         <main className="flex-1 overflow-y-auto flex flex-col">
-          {!esAdminTotal && (
-            <div className={`flex-shrink-0 flex items-center gap-2 px-5 py-2 text-xs font-medium border-b ${color.bg} ${color.text} ${color.border}`}>
-              <Lock className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden />
-              <span>
-                Estás viendo Recursos Humanos como <strong>{etiqueta}</strong>
-                {' — '}{describirAlcance(alcance).toLowerCase()}
-                {!perms.canSeeCompensation && ', sin acceso a compensación'}
-              </span>
-            </div>
-          )}
+          <FranjaEmpresa
+            ambito={ambito}
+            empresas={empresas}
+            puedeVerConsolidado={puedeVerConsolidado}
+            modulo="Recursos Humanos"
+            etiquetaRol={esAdminTotal ? undefined : etiqueta}
+            claseRol={esAdminTotal ? undefined : `${color.bg} ${color.text} ${color.border}`}
+            detalle={
+              !esAdminTotal && (
+                <>
+                  {' — '}{describirAlcance(alcance).toLowerCase()}
+                  {!perms.canSeeCompensation && ', sin acceso a compensación'}
+                </>
+              )
+            }
+          />
           {children}
         </main>
       </div>

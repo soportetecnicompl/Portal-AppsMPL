@@ -7,7 +7,7 @@ import { AltaColaborador } from '@/components/rrhh/alta-colaborador'
 import { Migaja } from '@/components/migaja'
 
 export default async function ColaboradoresPage() {
-  const { perms, alcance } = await requireRrhhPerms()
+  const { perms, alcance, ambito } = await requireRrhhPerms()
   const hoy = new Date().toISOString().slice(0, 10)
 
   // Dar de alta incorpora a alguien al padrón de toda la empresa, así que exige alcance 'todos'
@@ -17,14 +17,14 @@ export default async function ColaboradoresPage() {
   const puedeDarDeAlta = perms.canCreate && alcance.tipo === 'todos'
 
   const [colaboradores, departamentos, empresas, puestos] = await Promise.all([
-    // El alcance decide a quién ve: un analista las 44 personas, una jefatura solo su equipo,
-    // un colaborador solo a sí mismo.
-    getColaboradores(alcance),
-    getDepartamentos(),
+    // El ámbito y el alcance deciden a quién ve: un analista las 44 personas de su empresa, una
+    // jefatura solo su equipo, un colaborador solo a sí mismo.
+    getColaboradores(ambito, alcance),
+    getDepartamentos(ambito),
     puedeDarDeAlta ? getEmpresas() : Promise.resolve([]),
     // `false`: el alta no necesita la banda salarial, así que no se pide. Lo que no se pide,
     // no viaja — ni al servidor de render ni al navegador.
-    puedeDarDeAlta ? getPuestos(false) : Promise.resolve([]),
+    puedeDarDeAlta ? getPuestos(ambito, false) : Promise.resolve([]),
   ])
 
   return (

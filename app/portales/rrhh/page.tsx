@@ -24,7 +24,7 @@ import { Migaja } from '@/components/migaja'
  * correrla quedan duplicados por acento y por mayúscula, y 31 de 44 personas sin departamento.
  */
 export default async function RrhhPage() {
-  const { perms, alcance } = await requireRrhhPerms()
+  const { perms, alcance, ambito } = await requireRrhhPerms()
 
   // Los catálogos administran departamentos, puestos, empresas y centros de costo: cosas que no
   // son de nadie en particular. Quien no los tiene en el menú tampoco los abre escribiendo la URL
@@ -37,20 +37,20 @@ export default async function RrhhPage() {
   }
 
   const [empresas, departamentos, centrosCosto, puestos, conteos, resumen, colaboradores, politicas, plantillas, parametros] = await Promise.all([
-    getEmpresas(),
-    getDepartamentos({ incluirInactivos: true }),
+    getEmpresas({ incluirInactivas: true }),
+    getDepartamentos(ambito, { incluirInactivos: true }),
     // Los inactivos también: un departamento puede seguir apuntando a uno desactivado, y la
     // pantalla tiene que poder nombrarlo en vez de mostrar un guion.
-    getCentrosCosto({ incluirInactivos: true }),
-    // El permiso decide si la banda salarial viaja; el catálogo no tiene alcance porque no
-    // contiene filas de nadie.
-    getPuestos(perms.canSeeCompensation, { incluirInactivos: true }),
-    contarPorDepartamento(),
+    getCentrosCosto(ambito, { incluirInactivos: true }),
+    // El permiso decide si la banda salarial viaja; el ámbito decide de qué empresa son las filas.
+    getPuestos(ambito, perms.canSeeCompensation, { incluirInactivos: true }),
+    contarPorDepartamento(ambito),
     // Cuánta gente ocupa cada puesto y con qué contratos. Se DERIVA en cada lectura: una columna
     // "cuántas personas" en el catálogo empezaría a mentir el día que alguien cambie de puesto.
-    getResumenPuestos(),
-    // El alcance decide a quién ve: un analista ve las 44 personas, una jefatura solo su equipo.
-    getColaboradores(alcance),
+    getResumenPuestos(ambito),
+    // El ámbito y el alcance deciden a quién ve: un analista ve las 44 personas de su empresa,
+    // una jefatura solo su equipo.
+    getColaboradores(ambito, alcance),
     // Las políticas internas. No reciben alcance: no son la fila de nadie, aplican a todos.
     getPoliticas(),
     // La plantilla del contrato, por lo mismo: es el texto que va a firmar todo el mundo.

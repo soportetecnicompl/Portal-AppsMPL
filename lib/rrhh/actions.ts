@@ -4,6 +4,7 @@ import { getSupabase } from '@/lib/supabase/server'
 import { requireRrhhPerms } from './guard'
 import { normalizarCodigo, normalizarNombre } from './normalizar'
 import { getCentrosCosto, getDepartamentos } from './catalogos'
+import type { Ambito } from '@/lib/empresas/ambito'
 import type { CentroCosto } from './types'
 
 const RUTA = '/portales/rrhh'
@@ -23,10 +24,12 @@ type Resultado = { error: string } | { ok: true }
 // Devuelve el correo además del visto bueno: las acciones que escriben en la bitácora necesitan
 // saber QUIÉN lo hizo, y volver a llamar al guard para averiguarlo sería consultar dos veces lo
 // mismo. Las que no lo usan simplemente lo ignoran.
-async function exigirEdicion(): Promise<{ error: string } | { ok: true; email: string }> {
-  const { email, perms } = await requireRrhhPerms()
+async function exigirEdicion(): Promise<
+  { error: string } | { ok: true; email: string; ambito: Ambito }
+> {
+  const { email, perms, ambito } = await requireRrhhPerms()
   if (!perms.canEdit) return { error: 'No tienes permiso para editar los catálogos' }
-  return { ok: true, email }
+  return { ok: true, email, ambito }
 }
 
 async function exigirBorrado(): Promise<{ error: string } | { ok: true }> {
@@ -44,12 +47,13 @@ async function exigirBorrado(): Promise<{ error: string } | { ok: true }> {
  * excepción — 'Producción' y 'Produccion ' son la misma cosa escrita distinto.
  */
 async function nombreYaUsado(
+  ambito: Ambito,
   empresaId: string | null,
   nombre: string,
   excluirId?: string,
 ): Promise<boolean> {
   const norma = normalizarNombre(nombre)
-  const existentes = await getDepartamentos({ incluirInactivos: true })
+  const existentes = await getDepartamentos(ambito, { incluirInactivos: true })
   return existentes.some(
     d =>
       d.id !== excluirId &&
@@ -70,7 +74,7 @@ export async function crearDepartamento(datos: {
 
   const nombre = datos.nombre.trim()
   if (!nombre) return { error: 'El nombre del departamento es requerido' }
-  if (await nombreYaUsado(datos.empresa_id, nombre)) {
+  if (await nombreYaUsado(permitido.ambito, datos.empresa_id, nombre)) {
     return { error: `Ya existe un departamento equivalente a "${nombre}" en esa empresa` }
   }
 
@@ -103,9 +107,9 @@ export async function actualizarDepartamento(
   if (datos.nombre !== undefined) {
     const nombre = datos.nombre.trim()
     if (!nombre) return { error: 'El nombre del departamento es requerido' }
-    const actuales = await getDepartamentos({ incluirInactivos: true })
+    const actuales = await getDepartamentos(permitido.ambito, { incluirInactivos: true })
     const propio = actuales.find(d => d.id === id)
-    if (propio && (await nombreYaUsado(propio.empresa_id, nombre, id))) {
+    if (propio && (await nombreYaUsado(permitido.ambito, propio.empresa_id, nombre, id))) {
       return { error: `Ya existe un departamento equivalente a "${nombre}" en esa empresa` }
     }
     parche.nombre = nombre
@@ -399,9 +403,13 @@ export async function eliminarPuesto(id: string): Promise<Resultado> {
  * le dice nada a nadie. La colisión es el caso esperado, no la excepción — 'ADM-01' y 'adm 01' son
  * el mismo centro escrito por dos personas.
  */
-async function codigoYaUsado(codigo: string, excluirId?: string): Promise<CentroCosto | undefined> {
+async function codigoYaUsado(
+  ambito: Ambito,
+  codigo: string,
+  excluirId?: string,
+): Promise<CentroCosto | undefined> {
   const norma = normalizarCodigo(codigo)
-  const existentes = await getCentrosCosto({ incluirInactivos: true })
+  const existentes = await getCentrosCosto(ambito, { incluirInactivos: true })
   return existentes.find(c => c.id !== excluirId && normalizarCodigo(c.codigo) === norma)
 }
 
@@ -420,7 +428,7 @@ export async function crearCentroCosto(datos: {
     return { error: 'El código tiene que llevar al menos una letra o un número' }
   }
 
-  const choque = await codigoYaUsado(codigo)
+  const choque = await codigoYaUsado(permitido.ambito, codigo)
   if (choque) {
     return {
       error: `Ya existe el centro de costo "${choque.codigo}"` +
@@ -459,7 +467,7 @@ export async function actualizarCentroCosto(
     if (!normalizarCodigo(codigo)) {
       return { error: 'El código tiene que llevar al menos una letra o un número' }
     }
-    const choque = await codigoYaUsado(codigo, id)
+    const choque = await codigoYaUsado(permitido.ambito, codigo, id)
     if (choque) return { error: `Ya existe el centro de costo "${choque.codigo}"` }
     parche.codigo = codigo
   }

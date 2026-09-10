@@ -35,7 +35,7 @@ import { Migaja } from '@/components/migaja'
 const VENTANA_DIAS = 14
 
 export default async function InicioPage() {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
   const hoy = new Date().toISOString().slice(0, 10)
 
   const employeeId = await miColaboradorId(email)
@@ -69,7 +69,7 @@ export default async function InicioPage() {
   const hasta = sumarDias(hoy, VENTANA_DIAS) > visible.hasta ? sumarDias(hoy, VENTANA_DIAS) : visible.hasta
 
   const [yo, saldo, solicitudes, incapacidades, ausencias, feriados, contratosPorFirmar, autoevaluaciones] = await Promise.all([
-    getColaborador(alcance, employeeId),
+    getColaborador(ambito, alcance, employeeId),
     getSaldo(alcance, employeeId, hoy),
     getSolicitudes(alcance, { employeeId }),
     getIncapacidadesDe(alcance, employeeId),

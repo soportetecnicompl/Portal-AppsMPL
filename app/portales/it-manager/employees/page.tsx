@@ -1,9 +1,17 @@
+import { auth } from '@/auth'
 import { getEmployees, getAssets, getLicenses } from '@/lib/it-manager/queries'
 import { getSupabase } from '@/lib/supabase/server'
 import { getDepartamentos } from '@/lib/rrhh/catalogos'
+import { resolverContextoEmpresa } from '@/lib/empresas/guard'
 import { EmployeesView } from '@/components/it-manager/employees-view'
 
 export default async function EmployeesPage() {
+  // El ámbito todavía no viaja en el contexto de IT Manager (eso lo agrega la Task 10 del
+  // multiempresa): esta página consume el catálogo `getDepartamentos` de RRHH, que ya lo exige, así
+  // que se resuelve acá con el mismo `resolverContextoEmpresa` que usan los guards de cada módulo.
+  const session = await auth()
+  const { ambito } = await resolverContextoEmpresa(session!.user!.email!)
+
   const [employees, assets, licenses, assignRes, departamentos] = await Promise.all([
     getEmployees(),
     getAssets(),
@@ -12,7 +20,7 @@ export default async function EmployeesPage() {
     // El catálogo de RRHH. El campo de departamento dejó de ser texto libre: un trigger
     // desnormaliza el nombre del catálogo a employees.dept, así que lo que se teclee a mano se
     // pierde en el mismo guardado.
-    getDepartamentos(),
+    getDepartamentos(ambito),
   ])
 
   const allAssignments = assignRes.data ?? []

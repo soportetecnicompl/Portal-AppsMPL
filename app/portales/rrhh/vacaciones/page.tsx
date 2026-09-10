@@ -11,13 +11,13 @@ import { SolicitudesView } from '@/components/rrhh/solicitudes-view'
 import { Migaja } from '@/components/migaja'
 
 export default async function VacacionesPage() {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
   const hoy = new Date().toISOString().slice(0, 10)
   const anioActual = Number(hoy.slice(0, 4))
 
   const [solicitudes, colaboradores, feriados, politica] = await Promise.all([
     getSolicitudes(alcance),
-    getColaboradores(alcance),
+    getColaboradores(ambito, alcance),
     getFeriados(),
     getPoliticaAnticipacion(),
   ])

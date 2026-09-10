@@ -23,10 +23,10 @@ import { Migaja } from '@/components/migaja'
  */
 export default async function FichaPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
   const verComp = perms.canSeeCompensation
 
-  const colaborador = await getColaborador(alcance, id)
+  const colaborador = await getColaborador(ambito, alcance, id)
   // notFound y no un mensaje de "sin permiso": para quien está fuera de su alcance, esa persona
   // no existe. Distinguir "no existe" de "existe y no podés verla" filtra información.
   if (!colaborador) notFound()
@@ -58,10 +58,10 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
       getLicenciasAsignadas(alcance, id),
       getDocumentos(alcance, id),
       getDetalle(alcance, id),
-      getDepartamentos({ incluirInactivos: true }),
+      getDepartamentos(ambito, { incluirInactivos: true }),
       // `false`: cambiar de puesto no necesita la banda salarial, así que no se pide. Lo que no
       // se pide, no viaja — ni al servidor de render ni al navegador.
-      getPuestos(false),
+      getPuestos(ambito, false),
       getProcesos(alcance, hoy, { employeeId: id, abiertos: true }),
       // El alcance ya se comprobó arriba con `getColaborador`: si no alcanzara, la página
       // ya devolvió notFound antes de llegar acá.

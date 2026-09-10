@@ -17,6 +17,10 @@ import { SelectorEmpresa } from './selector-empresa'
  *
  * `etiquetaRol` y `claseRol` son opcionales: RRHH ya tenía su propia franja de rol y la sigue
  * pasando; IT Manager no tiene una y no pasa nada.
+ *
+ * `detalle` es el texto que va después de la etiqueta del rol: RRHH lo usaba para el alcance
+ * ("tu equipo", "toda la organización") y el aviso de compensación, y sin este hueco esa franja
+ * perdería esa información al pasar por acá.
  */
 export function FranjaEmpresa({
   ambito,
@@ -25,6 +29,7 @@ export function FranjaEmpresa({
   modulo,
   etiquetaRol,
   claseRol,
+  detalle,
 }: {
   ambito: Ambito
   empresas: Empresa[]
@@ -32,6 +37,7 @@ export function FranjaEmpresa({
   modulo: string
   etiquetaRol?: string
   claseRol?: string
+  detalle?: React.ReactNode
 }) {
   const consolidado = esConsolidado(ambito)
   const clases = consolidado
@@ -47,6 +53,7 @@ export function FranjaEmpresa({
           <Lock className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden />
           <span>
             Estás viendo {modulo} como <strong>{etiquetaRol}</strong>
+            {detalle}
           </span>
         </>
       ) : (
