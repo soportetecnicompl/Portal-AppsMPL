@@ -30,7 +30,16 @@ const config = [
      * las reglas de Next da ruido y no información — `require()` en un script de Node es correcto,
      * no un error, y las funciones "sin usar" del sitio viejo las llama el HTML por `onclick`.
      */
-    ignores: ['legado-miniportal/**'],
+    ignores: [
+      'legado-miniportal/**',
+      /**
+       * `.claude/worktrees/**` son worktrees de otras sesiones del agente: cada uno trae su
+       * propia copia completa del repo, `legado-miniportal` incluido. Un worktree es descartable
+       * (scratch), nunca fuente, y lintearlo mide una copia del repo en vez del repo — de ahí que
+       * `npm run lint` inflara miles de errores que no eran de esta app.
+       */
+      '.claude/**',
+    ],
   },
   ...nextCoreWebVitals,
   ...nextTypescript,
