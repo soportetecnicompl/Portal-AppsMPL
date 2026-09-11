@@ -48,6 +48,24 @@ const empleadoCampos = {
   sede:       z.enum(SEDES, { error: 'La sede no es válida' }),
   dept:       texto(80),
   status:     z.enum(['active', 'inactive'], { error: 'El estado no es válido' }),
+  // ── Capa organizacional de RRHH ──────────────────────────
+  // Viven en `employees` (20260821000001_rrhh_catalogos.sql) y el formulario de IT Manager las
+  // manda dentro de `form` en cada edición. Mientras no estuvieran declaradas acá, `z.object()`
+  // las descartaba en silencio: el <select> de departamento se movía y no guardaba nada.
+  //
+  // Las cuatro relaciones son uuid nulables con FK. `relacionOpcional` convierte '' en null
+  // porque la columna es uuid y una cadena vacía rompería el update con un error de tipo.
+  //
+  // `jefe_id` NO valida el ciclo acá y no es un olvido: zod es sincrónico y el ciclo de dos
+  // (A jefe de B, B jefe de A) sólo se ve consultando la base. El auto-ciclo lo corta el CHECK
+  // `employees_jefe_no_es_si_mismo` y, antes que él, `updateEmployee`; los ciclos más largos los
+  // atraviesa sin colgarse `lib/rrhh/alcance.ts`, que camina con un conjunto de visitados.
+  empresa_id:      relacionOpcional,
+  departamento_id: relacionOpcional,
+  puesto_id:       relacionOpcional,
+  jefe_id:         relacionOpcional,
+  // Texto libre: la columna es `text not null default ''` y no tiene CHECK.
+  tipo_contrato: texto(80),
   start_date: fechaOpcional,
   end_date:   fechaOpcional,
   id_usuario: texto(80),
@@ -58,6 +76,11 @@ export const empleadoCrearSchema = z.object(empleadoCampos).extend({
   sede:       empleadoCampos.sede.default(''),
   dept:       empleadoCampos.dept.default(''),
   status:     empleadoCampos.status.default('active'),
+  empresa_id:      empleadoCampos.empresa_id.default(null),
+  departamento_id: empleadoCampos.departamento_id.default(null),
+  puesto_id:       empleadoCampos.puesto_id.default(null),
+  jefe_id:         empleadoCampos.jefe_id.default(null),
+  tipo_contrato:   empleadoCampos.tipo_contrato.default(''),
   start_date: empleadoCampos.start_date.default(null),
   end_date:   empleadoCampos.end_date.default(null),
   id_usuario: empleadoCampos.id_usuario.default(''),

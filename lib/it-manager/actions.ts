@@ -91,6 +91,16 @@ export async function updateEmployee(id: string, input: unknown): Promise<Result
   const parsed = empleadoEditarSchema.safeParse(input)
   if (!parsed.success) return { error: primerError(parsed) }
 
+  // El esquema valida que `jefe_id` sea un uuid, pero no puede saber de quién es la fila: zod
+  // recibe el cuerpo, no el `id` de la ruta. Sin esta línea la fila llega al CHECK
+  // `employees_jefe_no_es_si_mismo` y Supabase devuelve un 23514 que `falla()` no traduce, así
+  // que al usuario le saldría un error de base de datos en crudo.
+  //
+  // El ciclo de dos (A jefe de B, B jefe de A) NO se corta acá: haría falta consultar la base en
+  // cada guardado. Lo absorbe `lib/rrhh/alcance.ts`, que camina el organigrama con un conjunto
+  // de visitados y por construcción no se cuelga con datos así.
+  if (parsed.data.jefe_id === id) return { error: 'Un empleado no puede ser su propio jefe.' }
+
   const sb = getSupabase()
 
   // Leído y acotado ANTES de escribir: sin este corte, un `update` acotado por ámbito que no
