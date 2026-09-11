@@ -1,5 +1,6 @@
 import { getSupabase } from '@/lib/supabase/server'
-import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
+import type { Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { diasHastaRenovacion } from './fechas'
 import { licAnnualCost } from './types'
 import type { Asset, DashboardStats, License } from './types'
@@ -13,9 +14,8 @@ import type { Asset, DashboardStats, License } from './types'
  * Lo que sí cambia es de qué EMPRESA son las filas.
  */
 export async function getEmployees(ambito: Ambito) {
-  let q = getSupabase().from('employees').select('*')
-  q = aplicarAmbito(q, ambito)
-  const { data } = await q.order('first_name')
+  const db = clienteConAmbito(ambito)
+  const { data } = await db.tabla('employees', '*').order('first_name')
   return data ?? []
 }
 
@@ -129,8 +129,8 @@ export async function getDashboardStats(ambito: Ambito): Promise<DashboardStats>
 
   // assets, licenses y activity_log todavía no tienen empresa_id: los migra el Incremento 2 del
   // multiempresa. Filtrarlos acá haría fallar la consulta por una columna que no existe.
-  let qEmp = sb.from('employees').select('status')
-  qEmp = aplicarAmbito(qEmp, ambito)
+  const db = clienteConAmbito(ambito)
+  const qEmp = db.tabla('employees', 'status')
 
   const [empRes, astRes, licRes, countRes, actRes] = await Promise.all([
     qEmp,

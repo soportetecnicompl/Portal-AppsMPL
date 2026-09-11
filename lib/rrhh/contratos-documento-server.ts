@@ -2,7 +2,8 @@ import 'server-only'
 import { createHash } from 'node:crypto'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA, type Alcance } from './alcance'
-import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
+import type { Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import {
   montoDeContrato, resolverPlantilla, type DatosContrato, type Resolucion,
 } from './contrato-documento'
@@ -122,10 +123,9 @@ export async function getDatosDelContrato(
   // El alcance se comprueba con el employee_id del CONTRATO, no con uno que venga de afuera.
   if (!alcanzaA(alcance, contrato.employee_id)) return null
 
-  let qEmp = sb.from('employees')
-    .select('first_name,last_name,sede,empresa_id,puesto_id,departamento_id')
+  const db = clienteConAmbito(ambito)
+  const qEmp = db.tabla('employees', 'first_name,last_name,sede,empresa_id,puesto_id,departamento_id')
     .eq('id', contrato.employee_id)
-  qEmp = aplicarAmbito(qEmp, ambito)
 
   const [{ data: emp }, { data: exp }] = await Promise.all([
     qEmp.maybeSingle(),

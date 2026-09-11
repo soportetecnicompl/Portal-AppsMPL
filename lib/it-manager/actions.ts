@@ -5,6 +5,7 @@ import { requireITManagerPerms } from './guard'
 import { notifyITManagerChange } from './realtime'
 import { falla } from './errores'
 import { aplicarAmbito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import {
   empleadoEditarSchema,
   equipoCrearSchema, equipoEditarSchema,
@@ -102,15 +103,16 @@ export async function updateEmployee(id: string, input: unknown): Promise<Result
   if (parsed.data.jefe_id === id) return { error: 'Un empleado no puede ser su propio jefe.' }
 
   const sb = getSupabase()
+  const db = clienteConAmbito(ambito)
 
   // Leído y acotado ANTES de escribir: sin este corte, un `update` acotado por ámbito que no
   // encuentra su fila devuelve `error: null` (éxito silencioso) y encima loguea "usuario
   // actualizado" para alguien que nunca se tocó. Ver lib/empresas/escritura.ts.
-  let qAntes = sb.from('employees').select('first_name,last_name').eq('id', id)
-  qAntes = aplicarAmbito(qAntes, ambito)
-  const { data: antes } = await qAntes.maybeSingle()
+  const { data: antes } = await db.tabla('employees', 'first_name,last_name').eq('id', id).maybeSingle()
   if (!antes) return { error: 'Ese usuario no existe o está fuera de tu ámbito' }
 
+  // Sigue con `.from()` directo a propósito: `falla()` necesita el `.code` del error crudo de
+  // Postgres para traducir '23505' a un mensaje propio, y `db.escribir` lo colapsa a un string.
   let qUpdate = sb.from('employees').update(parsed.data).eq('id', id)
   qUpdate = aplicarAmbito(qUpdate, ambito)
   const { error } = await qUpdate
@@ -131,14 +133,17 @@ export async function deleteEmployee(id: string): Promise<Resultado> {
   if (!idOk.success) return { error: primerError(idOk) }
 
   const sb = getSupabase()
+  const db = clienteConAmbito(ambito)
 
   // Mismo corte que updateEmployee: sin él, borrar un id de otra empresa devolvía éxito sin
   // haber borrado nada, y el log decía "usuario eliminado" de alguien que sigue ahí.
-  let qAntes = sb.from('employees').select('first_name,last_name,email').eq('id', id)
-  qAntes = aplicarAmbito(qAntes, ambito)
-  const { data: antes } = await qAntes.maybeSingle()
+  const { data: antes } = await db.tabla('employees', 'first_name,last_name,email')
+    .eq('id', id)
+    .maybeSingle()
   if (!antes) return { error: 'Ese usuario no existe o está fuera de tu ámbito' }
 
+  // Sigue con `.from()` directo a propósito: `falla()` necesita el error crudo (código incluido)
+  // para su traducción por defecto, y `db.borrar` lo colapsa a un string. Ver updateEmployee.
   let qDelete = sb.from('employees').delete().eq('id', id)
   qDelete = aplicarAmbito(qDelete, ambito)
   const { error } = await qDelete
@@ -218,15 +223,16 @@ export async function assignAsset(assetId: string, employeeId: string | null): P
   }
 
   const sb = getSupabase()
+  const db = clienteConAmbito(ambito)
 
   // `assets` no tiene empresa_id todavía (lo migra el Incremento 2), pero `employeeId` SÍ apunta
   // a una fila de `employees` que sí lo tiene. Sin este corte, alguien podía asignar un equipo a
   // una persona de otra empresa con solo conocer su id. Se valida ANTES del update de `assets`.
   let quien: string | null = null
   if (employeeId) {
-    let qEmp = sb.from('employees').select('first_name,last_name').eq('id', employeeId)
-    qEmp = aplicarAmbito(qEmp, ambito)
-    const { data: emp } = await qEmp.maybeSingle()
+    const { data: emp } = await db.tabla('employees', 'first_name,last_name')
+      .eq('id', employeeId)
+      .maybeSingle()
     if (!emp) return { error: 'Ese usuario no existe o está fuera de tu ámbito' }
     quien = `${emp.first_name} ${emp.last_name}`
   }
@@ -249,9 +255,9 @@ export async function assignAsset(assetId: string, employeeId: string | null): P
     // Esta lectura es solo informativa (a quién se le devuelve el equipo): si esa persona ya no
     // está en tu ámbito no hay nada que bloquear, así que degrada al mensaje genérico en vez de
     // cortar la liberación del equipo.
-    let qPrev = sb.from('employees').select('first_name,last_name').eq('id', asset.assigned_to_id)
-    qPrev = aplicarAmbito(qPrev, ambito)
-    const { data: prev } = await qPrev.maybeSingle()
+    const { data: prev } = await db.tabla('employees', 'first_name,last_name')
+      .eq('id', asset.assigned_to_id)
+      .maybeSingle()
     const desc = prev
       ? `${label} devuelto por ${prev.first_name} ${prev.last_name}`
       : `${label} liberado al inventario`
@@ -326,13 +332,12 @@ export async function assignLicense(licenseId: string, employeeId: string): Prom
   if (!empOk.success) return { error: primerError(empOk) }
 
   const sb = getSupabase()
+  const db = clienteConAmbito(ambito)
 
   // `license_assignments` no tiene empresa_id todavía, pero `employeeId` sí apunta a una fila de
   // `employees` que la tiene: sin este corte, se podía asignar una licencia a alguien de otra
   // empresa con solo conocer su id. Se valida ANTES del insert.
-  let qEmp = sb.from('employees').select('first_name,last_name').eq('id', employeeId)
-  qEmp = aplicarAmbito(qEmp, ambito)
-  const { data: emp } = await qEmp.maybeSingle()
+  const { data: emp } = await db.tabla('employees', 'first_name,last_name').eq('id', employeeId).maybeSingle()
   if (!emp) return { error: 'Ese usuario no existe o está fuera de tu ámbito' }
 
   // El cupo lo garantiza el trigger `license_assignments_cupo`; esto es para
@@ -372,13 +377,12 @@ export async function revokeLicense(licenseId: string, employeeId: string): Prom
   if (!empOk.success) return { error: primerError(empOk) }
 
   const sb = getSupabase()
+  const db = clienteConAmbito(ambito)
 
   // Mismo corte que assignLicense: revocar una asignación de alguien de otra empresa es una
   // mutación cruzada igual que asignarla, aunque `license_assignments` tampoco tenga empresa_id.
-  let qEmp = sb.from('employees').select('first_name,last_name').eq('id', employeeId)
-  qEmp = aplicarAmbito(qEmp, ambito)
   const [{ data: emp }, { data: lic }] = await Promise.all([
-    qEmp.maybeSingle(),
+    db.tabla('employees', 'first_name,last_name').eq('id', employeeId).maybeSingle(),
     sb.from('licenses').select('name').eq('id', licenseId).single(),
   ])
   if (!emp) return { error: 'Ese usuario no existe o está fuera de tu ámbito' }
@@ -479,13 +483,14 @@ export async function asignarConVinculados(
   }
 
   const sb = getSupabase()
+  const db = clienteConAmbito(ambito)
 
   // Mismo corte que assignAsset: valida ANTES de tocar `assets` que el destino esté en tu ámbito.
   let quien = 'un usuario'
   if (employeeId) {
-    let qEmp = sb.from('employees').select('first_name,last_name').eq('id', employeeId)
-    qEmp = aplicarAmbito(qEmp, ambito)
-    const { data: emp } = await qEmp.maybeSingle()
+    const { data: emp } = await db.tabla('employees', 'first_name,last_name')
+      .eq('id', employeeId)
+      .maybeSingle()
     if (!emp) return { error: 'Ese usuario no existe o está fuera de tu ámbito' }
     quien = `${emp.first_name} ${emp.last_name}`
   }

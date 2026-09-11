@@ -121,7 +121,9 @@ describe('las acciones de procesos', () => {
    */
   it('al cerrar un offboarding, la persona se da de baja ANTES de cerrar el proceso', () => {
     const c = codigo(bloque('cerrarProceso'))
-    const baja = c.indexOf("from('employees')")
+    // Desde el cliente con ámbito (Incremento 2, Task 2) la baja es `db.escribir('employees', …)`,
+    // no un `.from('employees')` suelto.
+    const baja = c.indexOf('db.escribir(')
     const cierre = c.indexOf("from('rrhh_procesos')")
     expect(baja, 'no da de baja al colaborador').toBeGreaterThan(-1)
     expect(cierre, 'no cierra el proceso').toBeGreaterThan(-1)

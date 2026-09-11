@@ -3,7 +3,8 @@ import { auth } from '@/auth'
 import { getSupabase } from '@/lib/supabase/server'
 import { ensureITManagerAccess } from '@/lib/it-manager/guard'
 import { resolverContextoEmpresa, ErrorEmpresa } from '@/lib/empresas/guard'
-import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
+import type { Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 
 /**
  * Catálogos mínimos para poblar los `<select>` de los modales de tickets. La
@@ -53,11 +54,10 @@ export async function GET() {
   }
 
   const sb = getSupabase()
+  const db = clienteConAmbito(ambito)
 
-  let qEmpleados = sb.from('employees')
-    .select('id,first_name,last_name,email,sede,dept,status')
+  const qEmpleados = db.tabla('employees', 'id,first_name,last_name,email,sede,dept,status')
     .eq('status', 'active')
-  qEmpleados = aplicarAmbito(qEmpleados, ambito)
 
   // assets y licenses todavía no tienen empresa_id: los migra el Incremento 2 del multiempresa.
   // Filtrarlos acá haría fallar la consulta por una columna que no existe.

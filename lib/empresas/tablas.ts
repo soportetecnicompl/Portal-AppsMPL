@@ -71,4 +71,15 @@ export const ARCHIVOS_EXENTOS: readonly string[] = [
   // sobre la fila encontrada, no con un filtro en la consulta. Y la empresa del alta la decide
   // `empresaParaEscribir(ambito)`, no el formulario. Ver los comentarios en `crearColaborador`.
   'lib/rrhh/padron-actions.ts',
+  //
+  // `lib/rrhh/expediente-actions.ts` migró TODAS sus consultas de `employees` a `clienteConAmbito`
+  // en el Incremento 2 (Task 2), salvo una: dentro de `asignarJefe`, la detección de ciclos del
+  // organigrama lee `employees` COMPLETO, sin ámbito y sin alcance, a propósito (ver el docstring
+  // de la función). Un ciclo puede pasar por una arista vieja que cruza de empresa —nada lo
+  // impedía antes de esa misma validación—, así que acotar esa lectura dejaría pasar justo el
+  // ciclo que existe para detectar. Es dos columnas de ids de ~60 filas, no datos de nadie —mismo
+  // argumento que exime a `lib/rrhh/guard.ts`—. Con esa única lectura sin `aplicarAmbito` en todo
+  // el archivo (el resto pasa por el cliente), el guardián de co-ocurrencia ya no encuentra la
+  // referencia y necesita la exención.
+  'lib/rrhh/expediente-actions.ts',
 ]

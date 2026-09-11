@@ -3,7 +3,8 @@ import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA, normalizarEmail } from './alcance'
 import { requireRrhhPerms } from './guard'
-import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
+import type { Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import {
   ESCALA_MAX, ESCALA_MIN, puedeEnviar, puedeEvaluar, puedeFirmar, validarAmonestacion,
   type TipoAmonestacion,
@@ -43,9 +44,8 @@ type Resultado<T = unknown> = ({ ok: true } & T) | { ok: false; error: string }
 
 /** El correo de la persona en el padrón. Hace falta para las dos compuertas de arriba. */
 async function correoDe(ambito: Ambito, employeeId: string): Promise<string | null> {
-  let q = getSupabase().from('employees').select('email').eq('id', employeeId)
-  q = aplicarAmbito(q, ambito)
-  const { data, error } = await q.maybeSingle()
+  const db = clienteConAmbito(ambito)
+  const { data, error } = await db.tabla('employees', 'email').eq('id', employeeId).maybeSingle()
 
   if (error) throw new Error(`No se pudo leer el colaborador: ${error.message}`)
   if (!data) return null

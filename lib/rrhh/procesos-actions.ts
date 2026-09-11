@@ -3,8 +3,7 @@ import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA } from './alcance'
 import { requireRrhhPerms } from './guard'
-import { aplicarAmbito } from '@/lib/empresas/ambito'
-import { errorDeEscrituraAcotada } from '@/lib/empresas/escritura'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { bloqueos, puedeCerrar, resolverTareas } from './procesos'
 import {
   getPlantilla, getProceso, getProcesoAbierto, getRealidad, getTareas, type Proceso,
@@ -373,6 +372,7 @@ export async function cerrarProceso(procesoId: string): Promise<Resultado> {
   if (!decision.ok) return { ok: false, error: decision.error }
 
   const sb = getSupabase()
+  const db = clienteConAmbito(ambito)
 
   // ── El orden, elegido por cómo falla ──
   // Primero la persona, después el proceso. Si se corta en medio queda alguien inactivo con su
@@ -381,22 +381,17 @@ export async function cerrarProceso(procesoId: string): Promise<Resultado> {
   // silencio, y justo la que la planilla leería.
   //
   // ── Y por eso la baja tiene que COMPROBAR que tocó la fila ──
-  // El `aplicarAmbito` impide dar de baja a alguien de otra empresa, pero un update acotado que
+  // El ámbito del cliente impide dar de baja a alguien de otra empresa, pero un update acotado que
   // no encuentra la fila devuelve `error: null`: sin contar las filas afectadas, la baja no se
   // aplicaba y el proceso se marcaba `completado` igual — exactamente el estado que el párrafo de
-  // arriba existe para evitar. Se corta antes de tocar `rrhh_procesos`. Ver
-  // lib/empresas/escritura.ts.
+  // arriba existe para evitar. Se corta antes de tocar `rrhh_procesos`. Ver lib/empresas/cliente.ts.
   if (proceso.tipo === 'offboarding') {
-    let qBaja = sb
-      .from('employees')
-      .update({
-        status: 'inactive',
-        end_date: proceso.fecha_objetivo ?? hoy,
-        estado_laboral: 'inactivo',
-      })
-      .eq('id', proceso.employee_id)
-    qBaja = aplicarAmbito(qBaja, ambito)
-    const errorBaja = errorDeEscrituraAcotada(await qBaja.select('id'), 'El colaborador de este proceso')
+    const errorBaja = await db.escribir(
+      'employees',
+      proceso.employee_id,
+      { status: 'inactive', end_date: proceso.fecha_objetivo ?? hoy, estado_laboral: 'inactivo' },
+      'El colaborador de este proceso',
+    )
     if (errorBaja) return { ok: false, error: `No se pudo dar de baja al colaborador: ${errorBaja}` }
   }
 
