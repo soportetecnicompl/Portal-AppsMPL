@@ -223,6 +223,71 @@ describe('db.insertar', () => {
     const db = clienteConAmbito(ambitoVarias(['e-1', 'e-2']))
     await expect(db.insertar(ASSETS, { brand: 'Dell' })).rejects.toThrow(/consolidado/i)
   })
+
+  it('devuelve la empresa en la que escribió, para la bitácora del llamador', async () => {
+    // `createAsset`/`createLicense` necesitan la empresa del equipo o la licencia que acaban de
+    // crear para el renglón de `activity_log`: sale de acá y no de un segundo
+    // `empresaParaEscribir`.
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    expect((await db.insertar(ASSETS, { brand: 'Dell' })).empresa).toBe('e-1')
+  })
+})
+
+// La cuarta forma de alta, agregada en la ronda 2 de la Task 4 del Incremento 2. Es la de la fila
+// cuya empresa NO es la activa sino la de la cosa que cambió: un renglón de `activity_log`
+// pertenece a la empresa del equipo, la licencia o la persona que se tocó.
+//
+// El bug que la motivó: `logActivity` pasaba por `insertar`, que llama a `empresaParaEscribir`, que
+// LANZA en consolidado. Y el consolidado es el ámbito por DEFECTO de quien puede verlo, así que
+// toda mutación de IT Manager terminaba con la escritura aplicada y la acción rechazando después.
+describe('db.insertarEnEmpresa', () => {
+  it('inserta en la empresa indicada, también en CONSOLIDADO', async () => {
+    const db = clienteConAmbito(ambitoVarias(['e-1', 'e-2']))
+    const r = await db.insertarEnEmpresa(ASSETS, 'e-2', { brand: 'Dell' })
+    expect(r.error).toBeNull()
+    expect(builder.llamadas[0]).toBe('insert({"brand":"Dell","empresa_id":"e-2"})')
+  })
+
+  it('la empresa indicada gana sobre un empresa_id que venga en la fila', async () => {
+    const db = clienteConAmbito(ambitoVarias(['e-1', 'e-2']))
+    await db.insertarEnEmpresa(ASSETS, 'e-2', { brand: 'Dell', empresa_id: 'e-OTRA' })
+    expect(builder.llamadas[0]).toBe('insert({"brand":"Dell","empresa_id":"e-2"})')
+  })
+
+  it('RECHAZA una empresa fuera del ámbito en vez de escribirla', async () => {
+    // Es lo que impide que este verbo sea un agujero en la garantía de `insertar`: la empresa no la
+    // elige el llamador a voluntad, sale de una fila que ya leyó con ámbito, y acá se comprueba.
+    const db = clienteConAmbito(ambitoVarias(['e-1', 'e-2']))
+    const r = await db.insertarEnEmpresa(ASSETS, 'e-AJENA', { brand: 'Dell' })
+    expect(r.error).toMatch(/fuera de tu ámbito/i)
+    expect(builder.llamadas).toEqual([])
+  })
+
+  it('con ámbito de UNA empresa, rechaza cualquier otra', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    expect((await db.insertarEnEmpresa(ASSETS, 'e-2', { brand: 'Dell' })).error)
+      .toMatch(/fuera de tu ámbito/i)
+    expect(builder.llamadas).toEqual([])
+  })
+
+  it('sin empresa devuelve error en vez de insertar una fila que Postgres va a rechazar', async () => {
+    // `activity_log.empresa_id` es NOT NULL desde la Task 3: un insert sin ella termina en 23502.
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    for (const vacia of [null, undefined, '', '   ']) {
+      builder = new BuilderFalso({ data: [{ id: 'x' }], error: null })
+      expect((await db.insertarEnEmpresa(ASSETS, vacia, { brand: 'Dell' })).error)
+        .toMatch(/falta la empresa/i)
+      expect(builder.llamadas).toEqual([])
+    }
+  })
+
+  it('devuelve el error como VALOR, nunca como excepción: la bitácora es best-effort', async () => {
+    // Si lanzara, un fallo de la bitácora volvería a tumbar la mutación que ya ocurrió — el mismo
+    // bug con otra forma.
+    builder = new BuilderFalso({ data: null, error: { message: 'boom' } })
+    const db = clienteConAmbito(ambitoVarias(['e-1', 'e-2']))
+    expect((await db.insertarEnEmpresa(ASSETS, 'e-1', { brand: 'Dell' })).error).toBe('boom')
+  })
 })
 
 describe('db.escribir', () => {

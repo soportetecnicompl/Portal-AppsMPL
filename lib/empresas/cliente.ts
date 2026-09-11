@@ -1,6 +1,6 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
-import { aplicarAmbito, empresaParaEscribir, type Ambito } from './ambito'
+import { alcanzaAEmpresa, aplicarAmbito, empresaParaEscribir, type Ambito } from './ambito'
 import { errorDeEscrituraAcotada } from './escritura'
 import type { TablaConEmpresa } from './tablas'
 
@@ -16,12 +16,15 @@ import type { TablaConEmpresa } from './tablas'
 // Con este cliente el `.from()` desaparece de los módulos, así que la regla vuelve a ser
 // "cero `.from()` directo" — verificable POR CONSULTA. Ver §9.1 y §9.2 del diseño.
 //
-// ── Por qué tres verbos y no uno ──
-// Porque hay tres modos de falla distintos y cada verbo cierra el suyo:
+// ── Por qué varios verbos y no uno ──
+// Porque hay varios modos de falla distintos y cada verbo cierra el suyo:
 //   leer     → devolver filas de otra empresa
 //   insertar → crear una fila sin empresa (que nadie ve) o en la empresa equivocada
 //   escribir → tocar cero filas y reportarlo como éxito (PostgREST devuelve error: null)
 // Un verbo genérico los dejaría a criterio del llamador, que es lo que ya falló.
+//
+// `insertarEnEmpresa` se sumó en la ronda 2 de la Task 4 y es el caso de la fila cuya empresa NO es
+// la activa sino la de la cosa que cambió (la bitácora). Ver su docstring.
 
 /**
  * Lo que este módulo necesita de un builder de PostgREST. Estructural, no importado.
@@ -91,9 +94,40 @@ export interface ClienteConAmbito {
    */
   tabla(nombre: TablaConEmpresa, columnas?: string, opciones?: { count?: 'exact'; head?: boolean }): Builder
 
-  /** Alta. La empresa la pone el ámbito, no el llamador. Lanza en consolidado. */
+  /**
+   * Alta. La empresa la pone el ámbito, no el llamador. Lanza en consolidado.
+   *
+   * Devuelve además la `empresa` en la que escribió: quien acaba de crear una fila y necesita
+   * registrar el movimiento en la bitácora tiene ahí la empresa de esa fila sin volver a leerla
+   * ni llamar a `empresaParaEscribir` por su cuenta.
+   */
   insertar(
     nombre: TablaConEmpresa,
+    fila: Record<string, unknown>,
+  ): Promise<{ error: string | null; data: unknown[]; empresa: string }>
+
+  /**
+   * Alta en una empresa EXPLÍCITA, que tiene que estar dentro del ámbito.
+   *
+   * ── Por qué existe, y por qué no es un agujero en `insertar` ──
+   * Hay filas cuya empresa NO es la "empresa activa" de quien escribe, sino la de la fila que
+   * cambió: un renglón de `activity_log` pertenece a la empresa del equipo, la licencia o la
+   * persona que se tocó. Con `insertar` esas altas eran imposibles en el consolidado —
+   * `empresaParaEscribir` lanza— y ese `throw` tumbaba mutaciones YA APLICADAS: la escritura se
+   * hacía (el consolidado filtra con `in` y funciona) y después la acción rechazaba, dejando la
+   * fila modificada y un error en pantalla.
+   *
+   * No afloja la garantía de `insertar` porque la empresa no la elige el llamador a voluntad: es
+   * la de una fila que ya se LEYÓ por este mismo cliente (o sea, ya filtrada por ámbito), y acá se
+   * vuelve a comprobar con `alcanzaAEmpresa`. Escribir en una empresa fuera del ámbito devuelve
+   * error, no una fila.
+   *
+   * Devuelve el error como valor y no como excepción a propósito: su único uso hoy es la bitácora,
+   * que es best-effort y no debe tumbar la mutación que ya ocurrió.
+   */
+  insertarEnEmpresa(
+    nombre: TablaConEmpresa,
+    empresaId: string | null | undefined,
     fila: Record<string, unknown>,
   ): Promise<{ error: string | null; data: unknown[] }>
 
@@ -112,6 +146,17 @@ export interface ClienteConAmbito {
 export function clienteConAmbito(ambito: Ambito): ClienteConAmbito {
   const sb = getSupabase() as unknown as { from(t: string): Builder }
 
+  /** El insert de verdad, con la empresa ya decidida. Lo comparten los dos verbos de alta. */
+  async function insertarEn(nombre: TablaConEmpresa, empresa: string, fila: Record<string, unknown>) {
+    // El spread va PRIMERO y `empresa_id` después: así un `empresa_id` que venga en la fila
+    // queda pisado por el resuelto acá en vez de pisarlo. El llamador no elige la empresa.
+    const r = (await sb.from(nombre).insert({ ...fila, empresa_id: empresa }).select('id')) as unknown as {
+      data: unknown[] | null
+      error: { message: string } | null
+    }
+    return { error: r.error?.message ?? null, data: r.data ?? [] }
+  }
+
   return {
     tabla(nombre, columnas = '*', opciones) {
       return aplicarAmbito(sb.from(nombre).select(columnas, opciones), ambito)
@@ -121,13 +166,23 @@ export function clienteConAmbito(ambito: Ambito): ClienteConAmbito {
       // `empresaParaEscribir` lanza en consolidado, y esa es la barrera real detrás de los botones
       // deshabilitados de la interfaz: si llegara una petición igual, no hay empresa que elegir.
       const empresa = empresaParaEscribir(ambito)
-      // El spread va PRIMERO y `empresa_id` después: así un `empresa_id` que venga en la fila
-      // queda pisado por el del ámbito en vez de pisarlo. El llamador no elige la empresa.
-      const r = (await sb.from(nombre).insert({ ...fila, empresa_id: empresa }).select('id')) as unknown as {
-        data: unknown[] | null
-        error: { message: string } | null
+      return { ...(await insertarEn(nombre, empresa, fila)), empresa }
+    },
+
+    async insertarEnEmpresa(nombre, empresaId, fila) {
+      const empresa = (empresaId ?? '').trim()
+      // Sin empresa no se inventa una: `activity_log.empresa_id` es NOT NULL desde la Task 3, así
+      // que un insert sin ella lo rechaza Postgres igual — pero con un 23502 en vez de un mensaje
+      // que dice de dónde tenía que salir el dato.
+      if (!empresa) {
+        return { error: `Falta la empresa de la fila para insertar en '${nombre}'`, data: [] }
       }
-      return { error: r.error?.message ?? null, data: r.data ?? [] }
+      // La segunda mitad de la garantía: la empresa viene de una fila ya leída con ámbito, y acá se
+      // comprueba. Si no coincidiera, el llamador está escribiendo fuera de su ámbito.
+      if (!alcanzaAEmpresa(ambito, empresa)) {
+        return { error: `La empresa ${empresa} está fuera de tu ámbito`, data: [] }
+      }
+      return insertarEn(nombre, empresa, fila)
     },
 
     async escribir(nombre, id, cambios, sujeto) {
