@@ -315,6 +315,34 @@ describe('db.escribir', () => {
     const db = clienteConAmbito(ambitoUna('e-1'))
     expect(await db.escribir(ASSETS, 'a-1', { brand: 'HP' }, 'Ese equipo')).toBe('boom')
   })
+
+  // `escribir` era el único verbo del envoltorio que dejaba MOVER una fila de empresa: `cambios`
+  // iba tal cual al `.update()`. `insertar` ya se defendía (el spread va primero y `empresa_id`
+  // se pisa después); esto es la mitad que faltaba. Hoy no es alcanzable —ningún esquema zod
+  // declara `empresa_id` en edición— y ese es justamente el punto: el envoltorio existe para que
+  // la garantía no dependa de que ningún esquema lo declare mañana.
+  it('rechaza un cambio de empresa: eso es un traslado, no un update', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    await expect(
+      db.escribir(ASSETS, 'a-1', { brand: 'HP', empresa_id: 'e-2' }, 'Ese equipo'),
+    ).rejects.toThrow(/traslado/)
+    // Y no llegó a tocar la base: ni un update que después "no afectó filas".
+    expect(builder.llamadas).toEqual([])
+  })
+
+  it('tambien lo rechaza si empresa_id viene en null o undefined', async () => {
+    // `'empresa_id' in cambios` y no `cambios.empresa_id != null`: un `{ empresa_id: null }`
+    // sobre una columna NOT NULL es un error de la base, no un cambio válido, y un
+    // `{ empresa_id: undefined }` lo serializa PostgREST como que la columna no viaja —que
+    // parece inofensivo, pero significa que quien lo escribió creía estar cambiando la empresa.
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    await expect(
+      db.escribir(ASSETS, 'a-1', { empresa_id: null }, 'Ese equipo'),
+    ).rejects.toThrow(/traslado/)
+    await expect(
+      db.escribir(ASSETS, 'a-1', { empresa_id: undefined }, 'Ese equipo'),
+    ).rejects.toThrow(/traslado/)
+  })
 })
 
 describe('db.borrar', () => {

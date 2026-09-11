@@ -131,7 +131,17 @@ export interface ClienteConAmbito {
     fila: Record<string, unknown>,
   ): Promise<{ error: string | null; data: unknown[] }>
 
-  /** Update acotado por id y empresa. Devuelve el mensaje de error, o null si de verdad escribió. */
+  /**
+   * Update acotado por id y empresa. Devuelve el mensaje de error, o null si de verdad escribió.
+   *
+   * RECHAZA `empresa_id` entre los cambios. Es la contraparte del spread de `insertarEn`: sin
+   * esto, `escribir` era el único verbo del envoltorio que dejaba mover una fila de empresa
+   * —`cambios` iba tal cual al `.update()`, así que `db.escribir('assets', id, { empresa_id:
+   * otra }, …)` compilaba y mudaba el equipo—. Hoy no es alcanzable (ningún esquema zod declara
+   * `empresa_id` en edición: se lo quitó `ed8d8c8`), pero el envoltorio existe justamente para
+   * que la garantía no dependa de eso. Un traslado es un flujo con su propia decisión de
+   * liquidación o continuidad (§8 del diseño), no un update de formulario.
+   */
   escribir(
     nombre: TablaConEmpresa,
     id: string,
@@ -186,6 +196,15 @@ export function clienteConAmbito(ambito: Ambito): ClienteConAmbito {
     },
 
     async escribir(nombre, id, cambios, sujeto) {
+      // Simétrico al spread de `insertarEn`: allá `empresa_id` se PISA (el llamador no elige la
+      // empresa de una fila nueva), acá se RECHAZA. Pisarlo en un update sería peor que
+      // rechazarlo: dejaría pasar en silencio un intento de traslado y lo convertiría en un
+      // no-op, así que quien lo escribió creería que funcionó.
+      if ('empresa_id' in cambios) {
+        throw new Error(
+          `No se puede cambiar la empresa de una fila con un update ('${nombre}'): la empresa se cambia con un traslado, que decide liquidación o continuidad`,
+        )
+      }
       // El `.select('id')` no es decorativo: es lo único que distingue "actualicé la fila" de
       // "el filtro no encontró nada". Sin él, PostgREST devuelve error: null en los dos casos.
       const r = (await aplicarAmbito(
