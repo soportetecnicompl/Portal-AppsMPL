@@ -1,0 +1,234 @@
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+
+/**
+ * Las escrituras acotadas por ámbito, verificadas como PROPIEDAD ESTRUCTURAL del fuente.
+ *
+ * ── Por qué así y no con un test de comportamiento ──
+ * Estas son server actions: para ejercitarlas de verdad hace falta sesión, cookie y Postgres, y en
+ * este repo no hay doble de prueba de supabase (ningún test mockea `@/lib/supabase/server`). Lo
+ * que sí se puede fijar es la FORMA, y es donde vive el bug: un `update` acotado por ámbito que no
+ * encuentra su fila devuelve `error: null`, o sea que quien solo mira `error` devuelve `{ ok: true }`
+ * sobre una escritura que nunca ocurrió —y en las acciones que además dejan un renglón en
+ * `rrhh_movimientos`, con una bitácora que miente—. La decisión pura de qué cuenta como escritura
+ * fallida vive en `lib/empresas/escritura.ts` y tiene sus propios tests de comportamiento.
+ *
+ * Los COMENTARIOS se descartan antes de buscar. Un archivo que solo AFIRMA estar acotado en su
+ * encabezado es precisamente el hallazgo que abrió esta ronda (la exención falsa de
+ * `avisos-server.ts`), así que un test que se conforme con la afirmación no protege nada.
+ */
+
+const codigo = (texto: string) => texto.split('\n')
+  .filter(l => {
+    const t = l.trimStart()
+    return !t.startsWith('*') && !t.startsWith('//') && !t.startsWith('/*')
+  })
+  .join('\n')
+
+const FUENTES = {
+  acciones: codigo(readFileSync('lib/rrhh/actions.ts', 'utf8')),
+  expediente: codigo(readFileSync('lib/rrhh/expediente-actions.ts', 'utf8')),
+  procesos: codigo(readFileSync('lib/rrhh/procesos-actions.ts', 'utf8')),
+  avisosServidor: codigo(readFileSync('lib/rrhh/avisos-server.ts', 'utf8')),
+  avisosAccion: codigo(readFileSync('lib/rrhh/avisos-actions.ts', 'utf8')),
+  saldo: codigo(readFileSync('lib/rrhh/saldo-server.ts', 'utf8')),
+  cron: codigo(readFileSync('app/api/rrhh/avisos-diarios/route.ts', 'utf8')),
+}
+
+/**
+ * El cuerpo de una función, de su declaración a la siguiente.
+ *
+ * Corta por declaraciones y NUNCA por líneas en blanco: partir el fuente con `\n\n` ya hizo fallar
+ * tests de este repo solo en Windows, donde los saltos son `\r\n`.
+ */
+function cuerpoDe(fuente: string, nombre: string): string {
+  const i = fuente.indexOf(`async function ${nombre}(`)
+  expect(i, `no se encontró ${nombre}`).toBeGreaterThan(-1)
+  const siguientes = ['\nexport async function ', '\nasync function ', '\nexport function ']
+    .map(m => fuente.indexOf(m, i + 1))
+    .filter(k => k > -1)
+  return fuente.slice(i, siguientes.length > 0 ? Math.min(...siguientes) : undefined)
+}
+
+/** Que `a` esté y esté ANTES que `b`. */
+function antesQue(cuerpo: string, a: string, b: string, quien: string) {
+  const ia = cuerpo.indexOf(a)
+  const ib = cuerpo.indexOf(b)
+  expect(ia, `${quien}: falta ${a}`).toBeGreaterThan(-1)
+  expect(ib, `${quien}: falta ${b}`).toBeGreaterThan(-1)
+  expect(ia, `${quien}: ${a} tiene que ir antes que ${b}`).toBeLessThan(ib)
+}
+
+// ── El éxito silencioso ────────────────────────────────────────────────────────
+
+describe('toda escritura acotada comprueba que tocó su fila', () => {
+  /**
+   * La lista es explícita a propósito: agregar una escritura acotada tiene que ser un acto
+   * consciente. Cuando este test falle por una acción nueva, la pregunta a responder es si esa
+   * acción devuelve error cuando el ámbito no alcanza a la fila, o si devuelve un éxito que no
+   * ocurrió.
+   */
+  const CASOS = [
+    ['acciones', 'actualizarDepartamento'],
+    ['acciones', 'fusionarDepartamentos'],
+    ['acciones', 'asignarEmpresa'],
+    ['acciones', 'actualizarPuesto'],
+    ['acciones', 'eliminarPuesto'],
+    ['acciones', 'actualizarCentroCosto'],
+    ['procesos', 'cerrarProceso'],
+  ] as const
+
+  it.each(CASOS)('%s · %s cuenta las filas afectadas', (archivo, nombre) => {
+    const cuerpo = cuerpoDe(FUENTES[archivo], nombre)
+    expect(cuerpo, `${nombre} no pide las filas afectadas`).toContain(".select('id')")
+    expect(cuerpo, `${nombre} no comprueba el resultado de la escritura`)
+      .toContain('errorDeEscrituraAcotada(')
+  })
+
+  it.each(CASOS)('%s · %s aplica el ámbito a la escritura', (archivo, nombre) => {
+    expect(cuerpoDe(FUENTES[archivo], nombre)).toContain('aplicarAmbito(')
+  })
+
+  it('las dos hermanas que ya lo hacían por lectura previa siguen haciéndolo', () => {
+    // `asignarDepartamento` y `asignarPuesto` cortan con el `!antes` en vez de contar filas: leen
+    // el valor anterior igual porque lo necesitan para la bitácora. Las dos formas valen; lo que
+    // no vale es ninguna.
+    for (const nombre of ['asignarDepartamento', 'asignarPuesto']) {
+      const cuerpo = cuerpoDe(FUENTES.acciones, nombre)
+      antesQue(cuerpo, 'if (!antes) return', "from('rrhh_movimientos')", nombre)
+    }
+  })
+
+  it('cerrarProceso no marca completado si la baja no se aplicó', () => {
+    // Es el estado que el propio comentario de la función dice que hay que evitar: un offboarding
+    // "completado" de alguien que el sistema sigue considerando activo.
+    const cuerpo = cuerpoDe(FUENTES.procesos, 'cerrarProceso')
+    antesQue(cuerpo, 'errorDeEscrituraAcotada(', "estado: 'completado'", 'cerrarProceso')
+    antesQue(cuerpo, 'if (errorBaja) return', "estado: 'completado'", 'cerrarProceso')
+  })
+})
+
+// ── asignarJefe: el guard que le faltaba y el ciclo entre empresas ─────────────
+
+describe('asignarJefe', () => {
+  const cuerpo = cuerpoDe(FUENTES.expediente, 'asignarJefe')
+
+  it('corta con un colaborador fuera del ámbito ANTES de escribir', () => {
+    // Con un employeeId ajeno el update afectaba 0 filas, `error` era null, devolvía { ok: true }
+    // y encima escribía un renglón en rrhh_movimientos para alguien que nunca se tocó.
+    antesQue(cuerpo, 'if (!colaborador) return', 'update({ jefe_id: jefeId })', 'asignarJefe')
+    antesQue(cuerpo, 'if (!colaborador) return', "from('rrhh_movimientos')", 'asignarJefe')
+    expect(cuerpo).toContain('Ese colaborador no existe o está fuera de tu ámbito')
+  })
+
+  it('valida la JEFATURA contra el ámbito, no solo al colaborador', () => {
+    // `jefeId` llega del navegador: sin esto alcanzaba con conocer un uuid para poner como jefe a
+    // alguien de otra empresa.
+    expect(cuerpo).toContain('if (!jefe) return')
+    expect(cuerpo).toContain('Esa jefatura no existe o está fuera de tu ámbito')
+  })
+
+  it('exige que jefe y colaborador sean de la MISMA empresa', () => {
+    // En el consolidado los dos pueden estar dentro del ámbito y el cruce ser real igual.
+    expect(cuerpo).toContain('jefe.empresa_id !== colaborador.empresa_id')
+  })
+
+  it('la lectura de las dos personas SÍ va acotada', () => {
+    antesQue(cuerpo, "select('id,empresa_id,jefe_id')", 'aplicarAmbito(qPersonas', 'asignarJefe')
+  })
+
+  it('el organigrama para detectar ciclos se lee COMPLETO', () => {
+    // Un ciclo puede pasar por alguien de otra empresa: nada impidió hasta ahora una jefatura
+    // cruzada, así que acotar esta lectura escondería exactamente los ciclos que ya existen. Son
+    // dos columnas de ids y no revelan dato de nadie — mismo argumento que lib/rrhh/guard.ts.
+    const lectura = cuerpo.slice(
+      cuerpo.indexOf('select(COLUMNAS_MANDO)'),
+      cuerpo.indexOf('crearíaCiclo('),
+    )
+    expect(lectura.length, 'no se encontró la lectura del organigrama').toBeGreaterThan(0)
+    expect(lectura, 'la lectura de ciclos volvió a acotarse por ámbito').not.toContain('aplicarAmbito')
+  })
+})
+
+// ── asignarEmpresa y fusionarDepartamentos: el destino también se valida ───────
+
+describe('las escrituras que tienen DOS lados', () => {
+  it('asignarEmpresa valida la empresa de DESTINO, no solo la de origen', () => {
+    const cuerpo = cuerpoDe(FUENTES.acciones, 'asignarEmpresa')
+    antesQue(cuerpo, 'alcanzaAEmpresa(permitido.ambito, empresaId)', 'update({ empresa_id',
+      'asignarEmpresa')
+  })
+
+  it('fusionarDepartamentos valida origen, destino y que sean de la misma empresa', () => {
+    const cuerpo = cuerpoDe(FUENTES.acciones, 'fusionarDepartamentos')
+    expect(cuerpo).toContain('if (!origen) return')
+    expect(cuerpo).toContain('if (!destino) return')
+    expect(cuerpo).toContain('origen.empresa_id !== destino.empresa_id')
+    // Y todo eso ANTES de mover a nadie: mover primero y validar después deja gente con el
+    // departamento de otra empresa si la validación falla.
+    antesQue(cuerpo, 'if (!destino) return', 'update({ departamento_id: destinoId })',
+      'fusionarDepartamentos')
+  })
+})
+
+// ── Los avisos: el ámbito obligatorio, y el cron como única excepción ──────────
+
+describe('los procesos de aviso reciben ámbito', () => {
+  it('los dos lo llevan en la firma, y nulo es un valor explícito', () => {
+    // Obligatorio-pero-anulable y no opcional: así el único camino sin filtro es un `null`
+    // ESCRITO en el llamador, visible en la revisión, en vez de un argumento olvidado.
+    expect(FUENTES.avisosServidor.match(/ambito: Ambito \| null/g) ?? []).toHaveLength(2)
+    expect(FUENTES.saldo).toContain('ambito: Ambito | null')
+  })
+
+  it('el aviso de vencimiento acota el padrón y el saldo', () => {
+    const cuerpo = cuerpoDe(FUENTES.avisosServidor, 'correrAvisosDeVencimiento')
+    expect(cuerpo).toContain('if (ambito) qPadron = aplicarAmbito(qPadron, ambito)')
+    expect(cuerpo).toContain('getSaldosDelPadron(hoy, ambito)')
+  })
+
+  it('getSaldosDelPadron acota el padrón en vez de pasar de rebote', () => {
+    // Antes no recibía ámbito y no estaba en ARCHIVOS_EXENTOS: pasaba el guardián porque otra
+    // función del mismo archivo usa aplicarAmbito.
+    const cuerpo = cuerpoDe(FUENTES.saldo, 'getSaldosDelPadron')
+    expect(cuerpo).toContain('if (ambito) qPadron = aplicarAmbito(qPadron, ambito)')
+  })
+
+  it('el recordatorio de firma acota por el padrón, que es quien tiene la empresa', () => {
+    // rrhh_evaluaciones no tiene empresa_id hasta el Incremento 3, así que se filtra por el padre.
+    const cuerpo = cuerpoDe(FUENTES.avisosServidor, 'correrRecordatoriosDeFirma')
+    expect(cuerpo).toContain('idsDelPadron(ambito)')
+    expect(cuerpo).toContain("q.in('employee_id', ids)")
+  })
+
+  it('el BOTÓN de RRHH pasa su ámbito, nunca null', () => {
+    // El resultado de este camino vuelve al navegador con nombres de fallidos y omitidos, y la
+    // pantalla los renderiza: con ámbito nulo, un admin de AISA veía nombres de MPL Asesores.
+    expect(FUENTES.avisosAccion).toContain('correrAvisosDeVencimiento(hoy, ambito)')
+    expect(FUENTES.avisosAccion).toContain('correrRecordatoriosDeFirma(hoy, ambito)')
+    expect(FUENTES.avisosAccion, 'el botón no puede correr sin filtro').not.toContain('(hoy, null)')
+  })
+
+  it('el CRON es el único que puede pasar null', () => {
+    expect(FUENTES.cron).toContain('correrAvisosDeVencimiento(hoy, null)')
+    expect(FUENTES.cron).toContain('correrRecordatoriosDeFirma(hoy, null)')
+  })
+})
+
+// ── El saldo fuera del ámbito ──────────────────────────────────────────────────
+
+describe('getSaldo', () => {
+  const cuerpo = cuerpoDe(FUENTES.saldo, 'getSaldo')
+
+  it('devuelve null fuera del ámbito, no un saldo en cero', () => {
+    // Cero se leería como "no le quedan días", que es una afirmación sobre sus vacaciones y no
+    // sobre los permisos de quien consulta — lo que el docstring de la función ya rechazaba para
+    // el alcance. Sin este corte, el empleado nulo caía a start_date null y el motor devolvía 0.
+    antesQue(cuerpo, 'if (!emp) return null', 'calcularSaldo(', 'getSaldo')
+  })
+
+  it('el corte por alcance sigue estando, y va primero', () => {
+    antesQue(cuerpo, 'if (!alcanzaA(alcance, employeeId)) return null', 'if (!emp) return null',
+      'getSaldo')
+  })
+})

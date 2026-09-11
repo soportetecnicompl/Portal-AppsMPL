@@ -4,6 +4,7 @@ import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA } from './alcance'
 import { requireRrhhPerms } from './guard'
 import { aplicarAmbito } from '@/lib/empresas/ambito'
+import { errorDeEscrituraAcotada } from '@/lib/empresas/escritura'
 import { bloqueos, puedeCerrar, resolverTareas } from './procesos'
 import {
   getPlantilla, getProceso, getProcesoAbierto, getRealidad, getTareas, type Proceso,
@@ -378,6 +379,13 @@ export async function cerrarProceso(procesoId: string): Promise<Resultado> {
   // proceso de baja aún abierto: se ve y se reintenta. Al revés quedaría un offboarding
   // "completado" de alguien que el sistema sigue considerando activo — la respuesta equivocada, en
   // silencio, y justo la que la planilla leería.
+  //
+  // ── Y por eso la baja tiene que COMPROBAR que tocó la fila ──
+  // El `aplicarAmbito` impide dar de baja a alguien de otra empresa, pero un update acotado que
+  // no encuentra la fila devuelve `error: null`: sin contar las filas afectadas, la baja no se
+  // aplicaba y el proceso se marcaba `completado` igual — exactamente el estado que el párrafo de
+  // arriba existe para evitar. Se corta antes de tocar `rrhh_procesos`. Ver
+  // lib/empresas/escritura.ts.
   if (proceso.tipo === 'offboarding') {
     let qBaja = sb
       .from('employees')
@@ -388,8 +396,8 @@ export async function cerrarProceso(procesoId: string): Promise<Resultado> {
       })
       .eq('id', proceso.employee_id)
     qBaja = aplicarAmbito(qBaja, ambito)
-    const { error } = await qBaja
-    if (error) return { ok: false, error: `No se pudo dar de baja al colaborador: ${error.message}` }
+    const errorBaja = errorDeEscrituraAcotada(await qBaja.select('id'), 'El colaborador de este proceso')
+    if (errorBaja) return { ok: false, error: `No se pudo dar de baja al colaborador: ${errorBaja}` }
   }
 
   const { error } = await sb
