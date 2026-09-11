@@ -50,11 +50,13 @@ describe('nadie consulta una tabla de tenant sin ambito', () => {
     // retornara lista vacia, el bucle no iteraría e infracciones quedaría [], y la siguiente
     // asercion pasaría sin haber verificado nada.
     //
-    // Por eso va FUERA del it.fails: si la asercion estuviera adentro y la lista fuera vacía,
-    // el test fallaría, pero como está marcado it.fails eso se reportaría como "falló como se
-    // esperaba" — o sea VERDE. Problema perfectamente escondido.
+    // Esta asercion fue a propósito un test aparte (no dentro de un `it.fails` que hubo en la
+    // Task 3): si hubiera estado adentro de un `it.fails` y la lista fuera vacía, el `it.fails`
+    // se habría reportado como "falló como se esperaba" — o sea VERDE. Problema perfectamente
+    // escondido. La Task 10 quitó el `it.fails` del guardián y ya no existe, pero la aserción
+    // sigue separada por la misma razón: si DIRS está mal (directorio inexistente o vacío), el
+    // test falla de verdad.
     //
-    // Acá, si DIRS está mal (directorio inexistente o vacío), el test falla de verdad.
     // Exigimos que CADA directorio aporte al menos un archivo: si uno estuviera sin cubrir,
     // ese directorio retornaría [] y el test lo detecta.
     for (const dir of DIRS) {
