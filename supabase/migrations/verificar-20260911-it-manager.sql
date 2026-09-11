@@ -9,7 +9,13 @@
 -- que tendrian que existir y estar pobladas, y no lo estan.
 --
 -- Molde: verificar-20260910-multiempresa.sql. No hay filas informativas en esta
--- tarea: los nueve chequeos son duros.
+-- tarea: los diez chequeos son duros.
+--
+-- El chequeo #10 (el default temporal) espera que ESTE puesto, no que este ausente: este
+-- verificador se corre ANTES del merge, cuando el codigo viejo todavia sirve trafico y necesita
+-- ese default para no romper toda alta. Lo quita 20260911000001, DESPUES del deploy; si alguien
+-- corre este verificador despues de esa migracion, el #10 va a decir FALLA con 0 de 6 y eso es
+-- lo correcto en ese momento, no un problema.
 --
 -- El chequeo de `licenses.company` (antes el #10) NO esta aca: esa columna sigue existiendo a
 -- proposito hasta que el codigo de la Task 4 (que deja de escribirla) este desplegado, asi que
@@ -97,6 +103,18 @@ with chequeos as (
              and column_name = 'empresa_id'),
          1,
          'Antes agregaba sobre todas las empresas y ningun filtro de tabla la alcanzaba (§4, grupo 6)'
+
+  union all
+  select 10,
+         'default temporal de empresa_id puesto en las seis',
+         (select count(*) from information_schema.columns
+           where table_schema = 'public'
+             and column_name = 'empresa_id'
+             and column_default is not null
+             and table_name in ('assets','licenses','tickets','activity_log',
+                                 'license_assignments','ticket_comments')),
+         6,
+         'Sin el, el codigo VIEJO que sigue sirviendo trafico hasta el merge falla en toda alta. Lo quita 20260911000001 DESPUES del deploy'
 
 )
 select

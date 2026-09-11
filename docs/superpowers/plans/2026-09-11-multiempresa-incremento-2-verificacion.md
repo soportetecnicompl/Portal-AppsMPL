@@ -13,6 +13,16 @@ dos.** Léelo antes de tocar Supabase, no mientras estás en medio del despliegu
    NOT NULL en `assets`, `licenses`, `tickets`, `activity_log`, `license_assignments` y
    `ticket_comments`, más la vista `license_assignment_counts` recreada con `empresa_id`. **Antes
    del merge.**
+   Incluye un **DEFAULT temporal** de `empresa_id` a la empresa principal (paso 4b), puesto entre
+   el backfill y el `set not null`. Es lo que hace que esta migración se pueda correr antes del
+   merge sin romper nada: en esa ventana el código que sirve tráfico es el VIEJO, y el viejo no
+   escribe `empresa_id` en ninguna de las seis tablas (`lib/it-manager/actions.ts`,
+   `lib/it-manager/ticket-actions.ts` —incluido el alta pública de `/portales/soporte`— y
+   `materializarTickets` en `lib/rrhh/procesos-actions.ts`), así que sin el default **toda** alta
+   de IT Manager fallaría con `null value in column "empresa_id" violates not-null constraint` y
+   cada renglón de `activity_log` de ese rato se perdería en silencio. La migración 4 lo quita.
+   Si no hay ninguna empresa con `es_principal`, esta migración se detiene con un mensaje que lo
+   dice, en vez de dejar las seis columnas en NULL y fallar después en el `set not null`.
 2. `supabase/migrations/20260911000002_multiempresa_fix_rpc_onboarding_empresa.sql` — recrea
    `it_onboarding_confirmar` e `it_offboarding_confirmar` para que sus inserts en `activity_log` y
    `license_assignments` lleven `empresa_id`. **También antes del merge, en el mismo momento que
@@ -21,15 +31,22 @@ dos.** Léelo antes de tocar Supabase, no mientras estás en medio del despliegu
    constraint` — la migración 1 ya puso la columna en NOT NULL y estos dos RPC seguirían
    insertando sin ella.
 3. `supabase/migrations/verificar-20260911-it-manager.sql` — el verificador, de solo lectura.
-   Correr después de la 1 y la 2, confirmar **cero FALLA**.
+   Correr después de la 1 y la 2, confirmar **cero FALLA**. Son diez chequeos; el #10 exige que el
+   default temporal ESTÉ puesto, porque en este momento el código viejo todavía lo necesita.
 4. `supabase/migrations/20260911000001_multiempresa_drop_licenses_company.sql` — elimina
-   `licenses.company`. **Va DESPUÉS del merge, y solo después.** El código de este incremento ya
-   no escribe esa columna, pero mientras el deploy anterior (sin este código) siga sirviendo
-   tráfico, sigue mandando `company` en cada alta o edición de licencia. Si la columna se borra
-   antes de que ese deploy viejo termine de apagarse, crear o editar una licencia falla con
-   `column "company" of relation "licenses" does not exist` durante toda la ventana de despliegue.
-   Está en una migración aparte exactamente para que esa ventana no exista: se corre solo cuando
-   el código nuevo ya es el único que sirve tráfico.
+   `licenses.company` **y quita el default temporal de `empresa_id` de las seis tablas**. **Va
+   DESPUÉS del merge, y solo después.** El código de este incremento ya no escribe esa columna,
+   pero mientras el deploy anterior (sin este código) siga sirviendo tráfico, sigue mandando
+   `company` en cada alta o edición de licencia. Si la columna se borra antes de que ese deploy
+   viejo termine de apagarse, crear o editar una licencia falla con `column "company" of relation
+   "licenses" does not exist` durante toda la ventana de despliegue. Está en una migración aparte
+   exactamente para que esa ventana no exista: se corre solo cuando el código nuevo ya es el único
+   que sirve tráfico. El `drop default` va acá por el motivo simétrico: hasta este punto el
+   default es lo único que evita que toda alta falle, y a partir de este punto un default
+   permanente sería una puerta abierta —una consulta que se olvide de la empresa escribiría en MPL
+   en silencio— así que se saca en el mismo momento.
+   Después de esta migración, **el chequeo #10 del verificador pasa a decir FALLA (0 de 6) y eso
+   es lo correcto**: ese chequeo se lee antes del merge, no después.
 
 **Resumen del orden:** 1 y 2 antes del merge (juntas) → 3 para confirmar → merge y despliegue →
 4 al final, nunca antes.

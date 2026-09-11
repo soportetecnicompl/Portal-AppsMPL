@@ -30,10 +30,14 @@
 --   2. empresa_id en las dos derivadas (license_assignments, ticket_comments)
 --   3. Preflight de choques (verificado: no hace falta, ver el comentario)
 --   4. Backfill: las seis, todo a la empresa principal
+--   4b. Default TEMPORAL a la empresa principal en las seis (y el chequeo de que existe)
 --   5. set not null en las seis
 --   6. Indice por empresa_id en las seis
 --   7. Recrear la vista license_assignment_counts con empresa_id
 --   8. Verificaciones
+--
+-- El paso 4b es lo que hace que esta migracion se pueda correr ANTES del merge sin romper nada.
+-- Ver su comentario: el default lo quita 20260911000001, despues del deploy.
 --
 -- El drop de licenses.company (paso 8 del plan original) se movio a su propia migracion,
 -- 20260911000001_multiempresa_drop_licenses_company.sql: ver el comentario ahi.
@@ -119,6 +123,80 @@ update license_assignments
 update ticket_comments
    set empresa_id = (select id from rrhh_empresas where es_principal order by nombre limit 1)
  where empresa_id is null;
+
+
+-- ──────────────────────────────────────────────────────────────
+-- 4b. Default TEMPORAL a la empresa principal en las seis
+-- ──────────────────────────────────────────────────────────────
+-- ── El problema que resuelve ──
+--
+-- Esta migración corre ANTES del merge (ver el orden de despliegue en PENDIENTES.md y en la
+-- plantilla de verificación). O sea: cuando el paso 5 pone `empresa_id` en NOT NULL, el código
+-- que está sirviendo tráfico es todavía el VIEJO, y el viejo no escribe esa columna en NINGUNA de
+-- las seis tablas:
+--   - lib/it-manager/actions.ts        → inserts en assets, licenses, license_assignments
+--   - lib/it-manager/ticket-actions.ts → inserts en tickets (IT Manager y el alta pública de
+--                                        /portales/soporte) y en ticket_comments
+--   - lib/rrhh/procesos-actions.ts     → el insert de tickets de `materializarTickets`
+-- y CADA `logActivity`/`logTicket` de esos caminos inserta en activity_log igual de pelado.
+--
+-- Desde que corre el `set not null` hasta que el deploy nuevo es el único sirviendo, todas esas
+-- altas fallarían con `null value in column "empresa_id" violates not-null constraint`, y cada
+-- renglón de bitácora de esa ventana se perdería en silencio (la bitácora es best-effort: no
+-- tumba la mutación, pero tampoco se escribe).
+--
+-- Es exactamente la misma figura que hizo separar el `drop column licenses.company` a su propia
+-- migración post-merge (20260911000001): una ventana en la que el esquema y el código desplegado
+-- no coinciden. Acá NO se puede resolver moviendo el `set not null` después del merge —sin él, el
+-- código nuevo tampoco tiene garantía— así que se resuelve al revés: dándole a la columna un
+-- DEFAULT mientras dure la ventana.
+--
+-- ── Por qué la empresa principal, y por qué es seguro ──
+--
+-- Es adonde el backfill del paso 4 manda TODO igual, por el motivo escrito arriba (las otras dos
+-- empresas no tienen ni un empleado, así que no tienen equipos, licencias, tickets ni bitácora).
+-- O sea: durante la ventana, el código viejo escribe exactamente donde el backfill ya puso todo
+-- lo demás. No hay fila que quede en la empresa equivocada, porque hoy no hay otra empresa con
+-- datos de IT Manager.
+--
+-- El default se QUITA en 20260911000001_multiempresa_drop_licenses_company.sql (la post-merge),
+-- con `alter column empresa_id drop default` en las seis. A partir de ahí, un insert sin
+-- `empresa_id` vuelve a fallar, que es la garantía que este incremento existe para dar: la
+-- empresa la decide `clienteConAmbito`, nunca un default de la base.
+--
+-- Bonus: también cubre la ventana entre ESTA migración y 20260911000002 (los RPC de
+-- onboarding/offboarding), si alguien las corriera con un minuto de diferencia en vez de juntas.
+--
+-- ── El `raise exception` ──
+--
+-- Si no hay ninguna empresa con `es_principal`, el backfill del paso 4 escribió NULL en silencio
+-- (un `update ... set empresa_id = (select ... limit 1)` con subconsulta vacía da NULL, no error)
+-- y el `set not null` de abajo iba a fallar con un mensaje genérico de Postgres a mitad de un
+-- script SIN transacción: las seis columnas ya agregadas, ninguna en NOT NULL, y nadie sabiendo
+-- por qué. Este chequeo lo dice en una línea y para acá.
+do $$
+declare
+  v_principal uuid;
+  v_tabla     text;
+begin
+  select id into v_principal
+    from rrhh_empresas
+   where es_principal
+   order by nombre
+   limit 1;
+
+  if v_principal is null then
+    raise exception
+      'No hay ninguna empresa con es_principal en rrhh_empresas: el backfill de empresa_id dejo las seis tablas en NULL y el set not null de abajo iba a fallar sin decir por que. Carga la empresa principal y volve a correr esta migracion (es idempotente).';
+  end if;
+
+  foreach v_tabla in array array[
+    'assets', 'licenses', 'tickets', 'activity_log', 'license_assignments', 'ticket_comments'
+  ]
+  loop
+    execute format('alter table %I alter column empresa_id set default %L', v_tabla, v_principal);
+  end loop;
+end $$;
 
 
 -- ──────────────────────────────────────────────────────────────

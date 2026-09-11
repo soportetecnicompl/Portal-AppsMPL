@@ -1398,6 +1398,14 @@ Supabase, ver el orden de despliegue abajo — tiene una trampa real, no teóric
    NOT NULL en `assets`, `licenses`, `tickets`, `activity_log`, `license_assignments` y
    `ticket_comments`, más la vista `license_assignment_counts` recreada con `empresa_id`. **Antes
    del merge.**
+   **Y por eso pone un DEFAULT temporal** (paso 4b, `empresa_id` = la empresa principal) antes del
+   `set not null`: entre que esta migración corre y que el deploy nuevo es el único sirviendo
+   tráfico, el código que atiende es el VIEJO, y el viejo no escribe `empresa_id` en ninguna de
+   las seis tablas (`lib/it-manager/actions.ts`, `lib/it-manager/ticket-actions.ts` —incluido el
+   alta pública de `/portales/soporte`— y el `materializarTickets` de `lib/rrhh/procesos-actions.ts`).
+   Sin el default, **toda** alta de IT Manager en esa ventana fallaría con `null value in column
+   "empresa_id" violates not-null constraint` y cada renglón de bitácora se perdería en silencio.
+   El default apunta a MPL, que es adonde el backfill manda todo igual, y lo quita la migración 4.
 2. `supabase/migrations/20260911000002_multiempresa_fix_rpc_onboarding_empresa.sql` — recrea
    `it_onboarding_confirmar` e `it_offboarding_confirmar` para que sus inserts lleven
    `empresa_id`. **También antes del merge, junto con la 1.** Si se corre después, cualquier
@@ -1406,10 +1414,17 @@ Supabase, ver el orden de despliegue abajo — tiene una trampa real, no teóric
 3. `supabase/migrations/verificar-20260911-it-manager.sql` — el verificador, de solo lectura.
    Correr después de la 1 y la 2, confirmar cero FALLA.
 4. `supabase/migrations/20260911000001_multiempresa_drop_licenses_company.sql` — elimina
-   `licenses.company`. **Va DESPUÉS del merge, y solo después.** Mientras el deploy anterior siga
-   sirviendo tráfico, sigue mandando `company` en cada alta o edición de licencia; borrar la
-   columna antes de que ese deploy termine de apagarse rompe crear y editar licencias durante toda
-   la ventana. Está separada en su propia migración exactamente para que esa ventana no exista.
+   `licenses.company` **y quita el default temporal de `empresa_id` de las seis tablas**. **Va
+   DESPUÉS del merge, y solo después.** Mientras el deploy anterior siga sirviendo tráfico, sigue
+   mandando `company` en cada alta o edición de licencia; borrar la columna antes de que ese
+   deploy termine de apagarse rompe crear y editar licencias durante toda la ventana. Está
+   separada en su propia migración exactamente para que esa ventana no exista — y el `drop
+   default` va acá por el motivo simétrico: mientras el código viejo sirva tráfico, ese default es
+   lo único que evita que toda alta falle, y una vez que deja de servirlo hay que sacarlo, porque
+   un default permanente volvería a permitir escribir sin empresa (en MPL, en silencio) que es
+   justo lo que el NOT NULL vino a cerrar.
+   **Después de esta migración el verificador (3) va a marcar FALLA en su chequeo #10**, el del
+   default temporal, y eso es lo correcto: ese chequeo se lee antes del merge, no después.
 
 La plantilla de verificación (`docs/superpowers/plans/2026-09-11-multiempresa-incremento-2-verificacion.md`)
 trae el detalle y los casos de prueba manual, incluido el bug de onboarding/offboarding que motivó
