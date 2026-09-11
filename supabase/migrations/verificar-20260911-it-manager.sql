@@ -9,7 +9,12 @@
 -- que tendrian que existir y estar pobladas, y no lo estan.
 --
 -- Molde: verificar-20260910-multiempresa.sql. No hay filas informativas en esta
--- tarea: los diez chequeos son duros.
+-- tarea: los nueve chequeos son duros.
+--
+-- El chequeo de `licenses.company` (antes el #10) se movio al verificador de
+-- 20260911000001_multiempresa_drop_licenses_company.sql: esa columna sigue existiendo a proposito
+-- hasta que el codigo de la Task 4 (que deja de escribirla) este desplegado, asi que exigir su
+-- ausencia ACA marcaria FALLA en una migracion que hizo exactamente lo que tenia que hacer.
 
 with chequeos as (
 
@@ -90,15 +95,6 @@ with chequeos as (
              and column_name = 'empresa_id'),
          1,
          'Antes agregaba sobre todas las empresas y ningun filtro de tabla la alcanzaba (§4, grupo 6)'
-
-  union all
-  select 10,
-         'licenses.company eliminada',
-         (select count(*) from information_schema.columns
-           where table_schema = 'public'
-             and table_name = 'licenses' and column_name = 'company'),
-         0,
-         'Quedo sin leer desde el Incremento 1, reemplazada por empresa_id'
 
 )
 select

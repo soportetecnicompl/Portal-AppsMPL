@@ -6,11 +6,15 @@
 -- Diseño: docs/superpowers/specs/2026-09-10-multiempresa-design.md (§4 y §9.1)
 -- Molde:  20260910000000_multiempresa_cimientos.sql (bloques 3, 3b y 8)
 --
--- Esta migración SOLO pone esquema: columna, backfill, NOT NULL, FK, índice, la vista y el
--- drop de licenses.company. Ninguna consulta de la app se toca acá — eso es de las Tasks 4, 5
--- y 6 del plan del Incremento 2. Es esperado (y correcto) que, apenas esta migración corre, el
--- guardián de lib/empresas/tablas.test.ts empiece a marcar infracciones sobre lib/it-manager:
--- consultan las seis tablas nuevas sin `aplicarAmbito` todavía.
+-- Esta migración SOLO pone esquema: columna, backfill, NOT NULL, FK, índice y la vista. Ninguna
+-- consulta de la app se toca acá — eso es de las Tasks 4, 5 y 6 del plan del Incremento 2. Es
+-- esperado (y correcto) que, apenas esta migración corre, el guardián de
+-- lib/empresas/tablas.test.ts empiece a marcar infracciones sobre lib/it-manager: consultan las
+-- seis tablas nuevas sin `aplicarAmbito` todavía.
+--
+-- El `drop column licenses.company` NO va acá: vive en su propia migración
+-- (20260911000001_multiempresa_drop_licenses_company.sql), para correr DESPUÉS de que la Task 4
+-- despliegue el código que deja de escribirla. Ver el comentario de esa migración para el por qué.
 --
 -- Estado real de rrhh_empresas hoy (verificado en produccion, mssdtyludtbjdijexunr): tres filas
 -- —MPL Asesores (principal, codigo MPL, 15 empleados), Empresa 2 y Empresa 3, activas, CON
@@ -29,8 +33,10 @@
 --   5. set not null en las seis
 --   6. Indice por empresa_id en las seis
 --   7. Recrear la vista license_assignment_counts con empresa_id
---   8. Eliminar licenses.company
---   9. Verificaciones
+--   8. Verificaciones
+--
+-- El drop de licenses.company (paso 8 del plan original) se movio a su propia migracion,
+-- 20260911000001_multiempresa_drop_licenses_company.sql: ver el comentario ahi.
 
 -- ──────────────────────────────────────────────────────────────
 -- 1. empresa_id en las cuatro tablas de hecho
@@ -164,21 +170,7 @@ grant select on license_assignment_counts to service_role;
 
 
 -- ──────────────────────────────────────────────────────────────
--- 8. Eliminar licenses.company
--- ──────────────────────────────────────────────────────────────
--- Quedó sin leer desde el Incremento 1, reemplazada por empresa_id. Nadie la consulta hoy en
--- lib/it-manager (ni queries.ts ni actions.ts la seleccionan), pero SÍ la sigue ESCRIBIENDO
--- lib/it-manager/schemas.ts (licenciaCampos.company, con default 'MPL Asesores') en el alta y
--- la edición de licencias — eso es una consulta, y migrarla es la Task 4. Hasta que la Task 4
--- quite `company` de ese esquema, crear o editar una licencia desde el portal va a fallar contra
--- esta base con "column company of relation licenses does not exist". Es una ventana de
--- ruptura conocida y aceptada entre esta tarea y la Task 4, igual que las infracciones del
--- guardián: no se tapa acá, se corrige donde corresponde.
-alter table licenses drop column if exists company;
-
-
--- ──────────────────────────────────────────────────────────────
--- 9. Verificaciones — correr y leer, no asumir
+-- 8. Verificaciones — correr y leer, no asumir
 -- ──────────────────────────────────────────────────────────────
 -- Ver supabase/migrations/verificar-20260911-it-manager.sql para la version en tabla.
 -- Las consultas sueltas equivalentes:
@@ -209,6 +201,5 @@ alter table licenses drop column if exists company;
 --    where table_schema = 'public' and table_name = 'license_assignment_counts';
 --     -- license_id, empresa_id, assigned_count
 --
---   select count(*) from information_schema.columns
---    where table_schema = 'public' and table_name = 'licenses' and column_name = 'company';
---     -- 0 (la columna ya no existe)
+-- `licenses.company` NO se verifica acá: todavía existe a propósito hasta que corra
+-- 20260911000001_multiempresa_drop_licenses_company.sql (después del despliegue de la Task 4).
