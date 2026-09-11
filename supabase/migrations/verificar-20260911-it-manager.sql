@@ -11,10 +11,12 @@
 -- Molde: verificar-20260910-multiempresa.sql. No hay filas informativas en esta
 -- tarea: los nueve chequeos son duros.
 --
--- El chequeo de `licenses.company` (antes el #10) se movio al verificador de
--- 20260911000001_multiempresa_drop_licenses_company.sql: esa columna sigue existiendo a proposito
--- hasta que el codigo de la Task 4 (que deja de escribirla) este desplegado, asi que exigir su
--- ausencia ACA marcaria FALLA en una migracion que hizo exactamente lo que tenia que hacer.
+-- El chequeo de `licenses.company` (antes el #10) NO esta aca: esa columna sigue existiendo a
+-- proposito hasta que el codigo de la Task 4 (que deja de escribirla) este desplegado, asi que
+-- exigir su ausencia ACA marcaria FALLA en una migracion que hizo exactamente lo que tenia que
+-- hacer. Su verificacion vive al pie de la migracion que la elimina
+-- (20260911000001_multiempresa_drop_licenses_company.sql), como consulta comentada para correr
+-- despues de ese paso; no hay un archivo `verificar-` aparte para esa migracion de una linea.
 
 with chequeos as (
 

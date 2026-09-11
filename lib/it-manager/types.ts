@@ -93,8 +93,10 @@ export interface License {
   provider: string
   plan: string
   /**
-   * De qué empresa es esta licencia. Reemplaza a `company` (texto libre, eliminado en el
-   * Incremento 2, Task 3): antes era un campo editable a mano sin relación con ninguna tabla,
+   * De qué empresa es esta licencia. Reemplaza a `company` (texto libre): la Task 3 agregó esta
+   * columna y la Task 4 eliminó `company` —del esquema zod, del tipo y de la interfaz, y de la
+   * tabla con 20260911000001_multiempresa_drop_licenses_company.sql—. Antes era un campo editable
+   * a mano sin relación con ninguna tabla,
    * ahora es la misma columna que filtra `clienteConAmbito` y tiene FK a `rrhh_empresas`. Para
    * mostrar el nombre, resolvé con `nombresDeEmpresa(empresas)` de `lib/empresas/ambito.ts` — el
    * mismo patrón que usa el selector de empresa.
