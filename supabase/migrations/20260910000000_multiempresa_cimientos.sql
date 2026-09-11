@@ -66,6 +66,34 @@ update rrhh_empresas
  where rrhh_normalizar_nombre(nombre) = rrhh_normalizar_nombre('MPL Asesores')
    and not exists (select 1 from rrhh_empresas where es_principal = true);
 
+-- Y que no pueda haber DOS. El `order by nombre limit 1` de los pasos 3, 3b y 7 elige una de las
+-- dos en silencio, y los tres backfills dependen de que sea siempre la misma: con dos principales
+-- el destino del backfill pasa a depender del orden alfabetico, que nadie eligio. Hasta hoy eso
+-- era una verificacion a mano del bloque 8; el indice lo vuelve un hecho de la base.
+--
+-- El preflight va ANTES y con su propio mensaje porque `create unique index` sobre dos filas ya
+-- duplicadas falla con un `could not create unique index ... Key (es_principal)=(t) is duplicated`
+-- que no dice que hacer, y esta migracion se corre a mano en produccion. Mismo molde que el
+-- preflight de catalogos del paso 3b.
+do $$
+declare
+  cuantas int := (select count(*) from rrhh_empresas where es_principal);
+begin
+  if cuantas > 1 then
+    raise exception 'rrhh_empresas tiene % empresas marcadas como principal y solo puede haber una: '
+      'el backfill de los pasos 3, 3b y 7 elegiria entre ellas por orden alfabetico. Dejá una sola '
+      '(update rrhh_empresas set es_principal = false where id = ''<la que no va>'') y volve a '
+      'correr la migracion.', cuantas;
+  end if;
+end $$;
+
+-- Parcial `where es_principal`: solo indexa las filas en true, asi que las no-principales (que son
+-- todas menos una) no compiten entre si. Un unique sobre la columna entera prohibiria dos empresas
+-- NO principales, que es justo lo contrario de lo que hace falta.
+create unique index if not exists rrhh_empresas_una_principal_uq
+  on rrhh_empresas (es_principal)
+  where es_principal;
+
 
 -- ──────────────────────────────────────────────────────────────
 -- 3. employees.empresa_id: backfill y NOT NULL
@@ -249,13 +277,29 @@ on conflict (user_id, empresa_id) do nothing;
 -- ──────────────────────────────────────────────────────────────
 -- 8. Verificaciones — correr y leer, no asumir
 -- ──────────────────────────────────────────────────────────────
--- Las ocho deben dar 0 filas / el numero esperado. Si alguna no, NO mergear el codigo.
+-- Las verificaciones DURAS deben dar 0 filas / el numero esperado. Si alguna no, NO mergear el
+-- codigo. Las marcadas INFORMATIVAS se leen y se anotan: un numero distinto al sugerido no
+-- bloquea nada.
 --
 --   select count(*) from employees where empresa_id is null;              -- 0 (lo garantiza NOT NULL)
 --   select count(*) from portal_users u
 --     where not exists (select 1 from user_empresa_access a where a.user_id = u.id);  -- 0
---   select count(*) from rrhh_empresas where btrim(codigo) = '';          -- 0
---   select count(*) from rrhh_empresas where es_principal = true;         -- 1 (exactamente una principal)
+--
+--   -- DURA: la empresa PRINCIPAL tiene codigo. Es la unica que lo necesita en este incremento —
+--   -- es el destino de los tres backfills y la que aparece en toda pantalla que hoy tiene datos.
+--   select count(*) from rrhh_empresas where es_principal and btrim(codigo) <> '';  -- 1
+--
+--   -- INFORMATIVA: cuantas empresas siguen sin codigo. NO es un fallo. `rrhh_empresas` trae
+--   -- desde 20260821000001 dos filas de relleno ('Empresa 2', 'Empresa 3') sin codigo y sin
+--   -- empleados, y el indice unico del paso 1 es PARCIAL (`where btrim(codigo) <> ''`)
+--   -- justamente para permitirlas. Se les pone nombre, RTN y codigo desde
+--   -- /portales/admin/empresas, o se desactivan; ninguna de las dos cosas la decide una
+--   -- migracion. Anotar el numero y seguir.
+--   select id, nombre, activo from rrhh_empresas where btrim(codigo) = '' order by nombre;
+--
+--   select count(*) from rrhh_empresas where es_principal = true;         -- 1 (exactamente una principal,
+--                                                                         --    ahora garantizado por
+--                                                                         --    rrhh_empresas_una_principal_uq)
 --   select column_name, is_nullable from information_schema.columns
 --    where table_name = 'employees' and column_name in ('empresa_id','fecha_ingreso_grupo');
 --     -- empresa_id NO, fecha_ingreso_grupo YES
@@ -282,3 +326,8 @@ on conflict (user_id, empresa_id) do nothing;
 --      and conrelid in ('employees'::regclass, 'rrhh_departamentos'::regclass,
 --                       'rrhh_puestos'::regclass, 'rrhh_centros_costo'::regclass)
 --    order by 1;   -- las cuatro con confdeltype = 'r'
+--
+--   -- El indice que hace que "una sola principal" sea un hecho de la base y no una verificacion
+--   -- que alguien tiene que acordarse de correr.
+--   select count(*) from pg_indexes
+--    where schemaname = 'public' and indexname = 'rrhh_empresas_una_principal_uq';   -- 1
