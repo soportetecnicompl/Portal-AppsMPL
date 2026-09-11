@@ -13,6 +13,7 @@
 --   1. codigo en rrhh_empresas
 --   2. MPL Asesores garantizada, con su codigo, y con exactamente una empresa principal
 --   3. employees.empresa_id: backfill y NOT NULL
+--   3b. Los catalogos organizacionales (departamentos, puestos, centros de costo): lo mismo
 --   4. employees.fecha_ingreso_grupo
 --   5. user_empresa_access
 --   6. portal_users.puede_ver_consolidado
@@ -89,6 +90,105 @@ alter table employees
 
 
 -- ──────────────────────────────────────────────────────────────
+-- 3b. Los catalogos organizacionales: backfill y NOT NULL
+-- ──────────────────────────────────────────────────────────────
+-- Se numera 3b y no 4 para no correr los numeros de los pasos siguientes: el bloque 8 y el paso 7
+-- estan citados por numero en los briefs de las tareas 1 y 11.
+--
+-- `rrhh_departamentos.empresa_id` y `rrhh_puestos.empresa_id` (20260821000001) y
+-- `rrhh_centros_costo.empresa_id` (20260825000000) nacieron NULABLES, y hoy NADIE los rellena:
+-- 20260821000001 backfilleo `employees` y los departamentos que el mismo creo, pero nada mas; los
+-- centros de costo que salieron de 20260825000000 se insertaron SIN empresa (`insert into
+-- rrhh_centros_costo (codigo, nombre)`), asi que esos son nulos con seguridad; y cualquier fila
+-- creada desde la pantalla de catalogos cuando la lista de empresas venia vacia tambien quedo en
+-- null, porque el formulario mandaba `principal?.id ?? null`.
+--
+-- Por que esto no es cosmetico: el filtro de ambito es `.eq('empresa_id', X)` o
+-- `.in('empresa_id', [...])`, y en SQL ni `=` ni `in` alcanzan un NULL. En cuanto el filtro entra
+-- en vigor, una fila de catalogo sin empresa DESAPARECE de la pantalla de catalogos y de los
+-- desplegables del alta. En produccion eso es RRHH abriendo la pantalla y no encontrando sus
+-- departamentos: no un dato raro, un catalogo vacio.
+--
+-- El mismo argumento del paso 3, aplicado a los catalogos: una fila sin empresa es una fila que
+-- ningun filtro alcanza y que por lo tanto nadie ve nunca. Hoy hay una sola empresa cargada, asi
+-- que el backfill queda completo por construccion; con dos empresas operando esta migracion ya no
+-- seria posible sin limpieza previa.
+--
+-- Nota sobre `rrhh_centros_costo`: su comentario original decia "nulo = aplica a todo el grupo".
+-- Esa semantica nunca funciono bajo multiempresa —un centro "de todo el grupo" con empresa_id null
+-- es invisible para TODAS las empresas, no visible para todas—, asi que pasa a la principal. Un
+-- centro compartido, si algun dia hace falta, se modela con una fila por empresa o con una columna
+-- explicita, no con la ausencia de dato.
+--
+-- Va DESPUES del paso 3 porque depende de lo mismo: que exista exactamente una empresa principal.
+
+-- Preflight de los dos catalogos con unique POR EMPRESA. En un indice unico dos NULL no chocan
+-- entre si, asi que dos filas que hoy conviven (una en null y otra ya en la principal, o dos en
+-- null) colisionan RECIEN al backfillear. Sin esto la migracion moriria a mitad, a mano, en
+-- produccion, con un `duplicate key value violates unique constraint` que no dice que hacer.
+do $$
+declare
+  principal uuid := (select id from rrhh_empresas where es_principal order by nombre limit 1);
+  choques   text;
+begin
+  select string_agg(nombre_norm, ', ') into choques from (
+    select rrhh_normalizar_nombre(nombre) as nombre_norm
+      from rrhh_departamentos
+     where empresa_id is null or empresa_id = principal
+     group by rrhh_normalizar_nombre(nombre)
+    having count(*) > 1
+  ) c;
+  if choques is not null then
+    raise exception 'rrhh_departamentos: al pasar los empresa_id nulos a la empresa principal '
+      'chocarian estos nombres: %. Fusionalos o renombralos desde la pantalla de catalogos y '
+      'volve a correr la migracion.', choques;
+  end if;
+
+  select string_agg(nombre_norm, ', ') into choques from (
+    select rrhh_normalizar_nombre(nombre) as nombre_norm
+      from rrhh_puestos
+     where empresa_id is null or empresa_id = principal
+     group by rrhh_normalizar_nombre(nombre)
+    having count(*) > 1
+  ) p;
+  if choques is not null then
+    raise exception 'rrhh_puestos: al pasar los empresa_id nulos a la empresa principal '
+      'chocarian estos nombres: %. Fusionalos o renombralos desde la pantalla de catalogos y '
+      'volve a correr la migracion.', choques;
+  end if;
+end $$;
+
+update rrhh_departamentos
+   set empresa_id = (select id from rrhh_empresas where es_principal order by nombre limit 1)
+ where empresa_id is null;
+
+update rrhh_puestos
+   set empresa_id = (select id from rrhh_empresas where es_principal order by nombre limit 1)
+ where empresa_id is null;
+
+update rrhh_centros_costo
+   set empresa_id = (select id from rrhh_empresas where es_principal order by nombre limit 1)
+ where empresa_id is null;
+
+alter table rrhh_departamentos alter column empresa_id set not null;
+alter table rrhh_puestos       alter column empresa_id set not null;
+alter table rrhh_centros_costo alter column empresa_id set not null;
+
+-- Las FK de estas tres columnas NO se tocan, y esa es la conclusion de haberlas revisado: las tres
+-- ya son `on delete restrict` desde que se declararon (20260821000001 lineas 101 y 131,
+-- 20260825000000 linea 63). La que hubo que reemplazar en el paso 3 fue la de `employees`, que
+-- nacio `on delete set null` — incompatible con NOT NULL: al borrar la empresa Postgres intentaria
+-- escribir null y fallaria con un error que no explica nada. Las tres de acá ya fallan antes y
+-- diciendo la verdad. La verificacion del bloque 8 lo comprueba contra `pg_constraint`, para que
+-- sea un hecho leido de la base y no una afirmacion de este comentario.
+--
+-- No hace falta un trigger de "empresa por defecto" como el de `employees`: a partir de esta ronda
+-- las tres acciones de creacion (`crearDepartamento`, `crearPuesto`, `crearCentroCosto`) resuelven
+-- la empresa con `empresaParaEscribir(ambito)` del lado del servidor, y el NOT NULL de arriba es la
+-- red por si alguna vez se agrega una cuarta ruta de escritura que se olvide.
+
+
+-- ──────────────────────────────────────────────────────────────
 -- 4. employees.fecha_ingreso_grupo
 -- ──────────────────────────────────────────────────────────────
 -- Antiguedad en el GRUPO, distinta de la antiguedad en la empresa actual (que es start_date).
@@ -149,7 +249,7 @@ on conflict (user_id, empresa_id) do nothing;
 -- ──────────────────────────────────────────────────────────────
 -- 8. Verificaciones — correr y leer, no asumir
 -- ──────────────────────────────────────────────────────────────
--- Las cinco deben dar 0 filas / el numero esperado. Si alguna no, NO mergear el codigo.
+-- Las ocho deben dar 0 filas / el numero esperado. Si alguna no, NO mergear el codigo.
 --
 --   select count(*) from employees where empresa_id is null;              -- 0 (lo garantiza NOT NULL)
 --   select count(*) from portal_users u
@@ -159,3 +259,26 @@ on conflict (user_id, empresa_id) do nothing;
 --   select column_name, is_nullable from information_schema.columns
 --    where table_name = 'employees' and column_name in ('empresa_id','fecha_ingreso_grupo');
 --     -- empresa_id NO, fecha_ingreso_grupo YES
+--
+--   -- Los tres catalogos del paso 3b. Un solo NULL acá es un departamento, un puesto o un centro
+--   -- de costo que la pantalla de catalogos ya no muestra.
+--   select 'departamentos' as tabla, count(*) as sin_empresa from rrhh_departamentos where empresa_id is null
+--   union all select 'puestos',       count(*) from rrhh_puestos       where empresa_id is null
+--   union all select 'centros_costo', count(*) from rrhh_centros_costo where empresa_id is null;
+--     -- las tres en 0 (lo garantiza NOT NULL)
+--
+--   -- Las cuatro columnas empresa_id en NOT NULL, leido de la base y no de memoria.
+--   select table_name, is_nullable from information_schema.columns
+--    where column_name = 'empresa_id'
+--      and table_name in ('employees','rrhh_departamentos','rrhh_puestos','rrhh_centros_costo')
+--    order by 1;   -- las cuatro NO
+--
+--   -- Y las cuatro FK a rrhh_empresas en `restrict` ('r'). Un 'n' (set null) convive con NOT NULL
+--   -- hasta el dia que alguien borra una empresa: ahi Postgres intenta escribir null y falla con un
+--   -- error que no explica nada. Es exactamente lo que el paso 3 vino a arreglar en `employees`.
+--   select conrelid::regclass as tabla, conname, confdeltype
+--     from pg_constraint
+--    where contype = 'f' and confrelid = 'rrhh_empresas'::regclass
+--      and conrelid in ('employees'::regclass, 'rrhh_departamentos'::regclass,
+--                       'rrhh_puestos'::regclass, 'rrhh_centros_costo'::regclass)
+--    order by 1;   -- las cuatro con confdeltype = 'r'
