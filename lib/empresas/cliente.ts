@@ -32,6 +32,11 @@ import type { TablaConEmpresa } from './tablas'
  * resultado— aparecen en varias de ellas. Sin esto el envoltorio solo servía para el ejemplo del
  * diseño, no para la superficie real; es exactamente el "problema de diseño" que esta migración
  * buscaba encontrar antes de que la Task 3 sumara seis tablas más encima.
+ *
+ * `neq` se agrega en la Task 4: `getRealidad` (lib/rrhh/procesos-server.ts) excluye los equipos
+ * retirados con `.neq('status', 'retired')` y esa consulta es de `assets`. Mismo patrón que los
+ * tres anteriores: registrar en el doble de prueba y devolver `this`/el builder para seguir
+ * encadenando.
  */
 interface Builder extends PromiseLike<RespuestaLista> {
   select(columnas: string, opciones?: { count?: 'exact'; head?: boolean }): Builder
@@ -39,6 +44,7 @@ interface Builder extends PromiseLike<RespuestaLista> {
   update(cambios: unknown): Builder
   delete(): Builder
   eq(columna: string, valor: string): Builder
+  neq(columna: string, valor: string): Builder
   in(columna: string, valores: string[]): Builder
   order(columna: string, opciones?: { ascending?: boolean }): Builder
   limit(n: number): Builder

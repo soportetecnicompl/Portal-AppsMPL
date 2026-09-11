@@ -37,6 +37,7 @@ class BuilderFalso {
   update(cambios: unknown) { this.llamadas.push(`update(${JSON.stringify(cambios)})`); return this }
   delete() { this.llamadas.push('delete()'); return this }
   eq(c: string, v: string) { this.llamadas.push(`eq(${c},${v})`); return this }
+  neq(c: string, v: string) { this.llamadas.push(`neq(${c},${v})`); return this }
   in(c: string, v: string[]) { this.llamadas.push(`in(${c},[${v.join('|')}])`); return this }
   order(columna: string, opciones?: { ascending?: boolean }) {
     this.llamadas.push(opciones ? `order(${columna},${JSON.stringify(opciones)})` : `order(${columna})`)
@@ -109,6 +110,17 @@ describe('db.tabla — encadenar order/limit/maybeSingle no pierde el filtro', (
       'select(*)',
       'eq(empresa_id,e-1)',
       'order(created_at,{"ascending":false})',
+    ])
+  })
+
+  it('neq() se encadena DESPUÉS del filtro, que sigue presente (Task 4: assets retirados)', () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    db.tabla(ASSETS).eq('assigned_to_id', 'emp-1').neq('status', 'retired')
+    expect(builder.llamadas).toEqual([
+      'select(*)',
+      'eq(empresa_id,e-1)',
+      'eq(assigned_to_id,emp-1)',
+      'neq(status,retired)',
     ])
   })
 
