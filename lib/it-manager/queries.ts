@@ -1,4 +1,3 @@
-import { getSupabase } from '@/lib/supabase/server'
 import type { Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { diasHastaRenovacion } from './fechas'
@@ -61,13 +60,14 @@ export async function getLicenses(ambito: Ambito) {
   // El conteo lo hace Postgres (vista license_assignment_counts): antes se
   // traía license_assignments completa solo para contar en JS.
   //
-  // `license_assignment_counts` sigue con `getSupabase()` directo a propósito: filtrarla es la
-  // Task 6 (§ el no-cruce y el Reporte de Costos), que recibe la vista ya con `empresa_id` de la
-  // Task 3 y decide ahí cómo acotarla junto con el resto del Reporte de Costos.
-  const sb = getSupabase()
+  // La vista también va por el cliente con ámbito. Es una VISTA y no una tabla, pero tiene
+  // `empresa_id` desde la Task 3 y se filtra igual —por eso está en TABLAS_CON_EMPRESA y el
+  // guardián la marca—. Sin filtro devolvía el conteo de las licencias de todo el grupo; que el
+  // `countMap` después solo se consulte por las licencias del ámbito no lo arregla: el dato ya
+  // salió de la base. El Reporte de Costos (Task 6) se apoya en esta misma función.
   const [{ data: licenses }, { data: counts }] = await Promise.all([
     db.tabla('licenses', '*').order('name'),
-    sb.from('license_assignment_counts').select('license_id, assigned_count'),
+    db.tabla('license_assignment_counts', 'license_id, assigned_count'),
   ])
 
   const countMap = new Map<string, number>((counts ?? []).map(c => [c.license_id, c.assigned_count]))
@@ -130,16 +130,14 @@ export async function getLicenseActivity(ambito: Ambito, licenseId: string, limi
 }
 
 export async function getDashboardStats(ambito: Ambito): Promise<DashboardStats> {
-  const sb = getSupabase()
   const db = clienteConAmbito(ambito)
 
-  // `license_assignment_counts` sigue con `getSupabase()` directo a propósito: la Task 6 la
-  // filtra junto con el resto del Reporte de Costos (ver getLicenses, arriba en este archivo).
+  // `license_assignment_counts` también por el cliente (ver getLicenses, arriba en este archivo).
   const [empRes, astRes, licRes, countRes, actRes] = await Promise.all([
     db.tabla('employees', 'status'),
     db.tabla('assets', 'status'),
     db.tabla('licenses', '*'),
-    sb.from('license_assignment_counts').select('license_id, assigned_count'),
+    db.tabla('license_assignment_counts', 'license_id, assigned_count'),
     db.tabla('activity_log', '*, employee:employees(id,first_name,last_name)')
       .order('created_at', { ascending: false })
       .limit(10),

@@ -1,5 +1,5 @@
 import { getEmployees, getAssets, getLicenses } from '@/lib/it-manager/queries'
-import { getSupabase } from '@/lib/supabase/server'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { getProcesosAbiertosParaIt } from '@/lib/rrhh/procesos-server'
 import { requireITManagerPerms } from '@/lib/it-manager/guard'
 import { OffboardingWizard } from '@/components/it-manager/offboarding-wizard'
@@ -14,10 +14,11 @@ export default async function OffboardingPage() {
     getProcesosAbiertosParaIt(ambito, hoy),
   ])
 
-  // Fetch all license_assignments in one query so the wizard has them
-  const { data: allAssignments } = await getSupabase()
-    .from('license_assignments')
-    .select('employee_id, license_id')
+  // Todas las asignaciones del ÁMBITO en una consulta, para que el asistente las tenga. Por el
+  // cliente con ámbito: sin filtro esto mandaba al navegador los pares (licencia, persona) del
+  // grupo entero, y no hay RLS que lo tape.
+  const { data: allAssignments } = await clienteConAmbito(ambito)
+    .tabla('license_assignments', 'employee_id, license_id')
 
   const activeEmployees = employees.filter(e => e.status === 'active')
 
