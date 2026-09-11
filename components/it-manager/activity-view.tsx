@@ -2,6 +2,8 @@
 import { useState } from 'react'
 import { Search } from 'lucide-react'
 import type { ActivityLog, ActivityType } from '@/lib/it-manager/types'
+import { nombresDeEmpresa } from '@/lib/empresas/ambito'
+import type { Empresa } from '@/lib/empresas/types'
 import { ActivityFeed } from './activity-feed'
 
 type FilterGroup = 'all' | 'usuarios' | 'equipos' | 'licencias' | 'tickets'
@@ -40,11 +42,24 @@ const FILTER_LABELS: Record<FilterGroup, string> = {
   tickets:   'Tickets',
 }
 
-interface Props { logs: ActivityLog[] }
+interface Props {
+  logs: ActivityLog[]
+  /** Para resolver el nombre de la empresa de cada movimiento en el consolidado (§7). */
+  empresas: Empresa[]
+  /** `esConsolidado(ambito)`, resuelto en el servidor. Enciende la empresa por renglón. */
+  consolidado: boolean
+}
 
-export function ActivityView({ logs }: Props) {
+export function ActivityView({ logs, empresas, consolidado }: Props) {
   const [filter, setFilter] = useState<FilterGroup>('all')
   const [q, setQ] = useState('')
+
+  const nombresEmpresa = nombresDeEmpresa(empresas)
+  // En consolidado cada renglón dice de qué empresa es, y la búsqueda la alcanza: si la columna
+  // se ve pero no se puede buscar, con tres empresas mezcladas el filtro sirve la mitad.
+  const nombreEmpresa = consolidado
+    ? (log: ActivityLog) => nombresEmpresa.get(log.empresa_id) ?? 'Empresa desconocida'
+    : undefined
 
   const qNorm = q.trim().toLowerCase()
 
@@ -54,6 +69,7 @@ export function ActivityView({ logs }: Props) {
       log.description,
       log.actor_email,
       log.employee ? `${log.employee.first_name} ${log.employee.last_name}` : '',
+      nombreEmpresa ? nombreEmpresa(log) : '',
     ].some(v => v.toLowerCase().includes(qNorm))
     return matchGroup && matchQ
   })
@@ -90,7 +106,9 @@ export function ActivityView({ logs }: Props) {
           <Search className="w-4 h-4 text-ink-40 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" strokeWidth={2} aria-hidden />
           <input
             className="border border-brand-10 rounded-sm pl-9 pr-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 bg-ink-0 w-full"
-            placeholder="Buscar en historial (descripción, persona, quién)..."
+            placeholder={consolidado
+              ? 'Buscar en historial (descripción, persona, quién, empresa)...'
+              : 'Buscar en historial (descripción, persona, quién)...'}
             value={q}
             onChange={e => setQ(e.target.value)}
           />
@@ -98,7 +116,7 @@ export function ActivityView({ logs }: Props) {
         <span className="ml-auto text-sm text-ink-60">{filtered.length} movimiento{filtered.length !== 1 ? 's' : ''}</span>
       </div>
 
-      <ActivityFeed logs={filtered} />
+      <ActivityFeed logs={filtered} nombreEmpresa={nombreEmpresa} />
     </div>
   )
 }

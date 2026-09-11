@@ -66,6 +66,13 @@ export interface Employee {
 
 export interface Asset {
   id: string
+  /**
+   * De qué empresa es este equipo. NOT NULL en la base desde
+   * 20260911000000_multiempresa_it_manager.sql, y la columna por la que filtra `clienteConAmbito`.
+   * Se declara acá —igual que en `License`— para que el consolidado pueda decir de quién es cada
+   * renglón (§7): para el nombre, `nombresDeEmpresa(empresas)` de `lib/empresas/ambito.ts`.
+   */
+  empresa_id: string
   type: AssetType
   brand: string
   model: string
@@ -125,6 +132,8 @@ export interface LicenseAssignment {
 
 export interface ActivityLog {
   id: string
+  /** De qué empresa es el movimiento. Ver el comentario de `Asset.empresa_id`. */
+  empresa_id: string
   type: ActivityType
   description: string
   employee_id: string | null
@@ -138,6 +147,8 @@ export interface ActivityLog {
 
 export interface Ticket {
   id: string
+  /** De qué empresa es el ticket. Ver el comentario de `Asset.empresa_id`. */
+  empresa_id: string
   number: number
   title: string
   description: string

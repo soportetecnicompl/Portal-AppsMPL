@@ -9,7 +9,9 @@ import type { Ticket, TicketType, TicketStatus, TicketPriority } from '@/lib/it-
 import { getSlaInfo } from '@/lib/it-manager/sla'
 import { generarCsv } from '@/lib/csv'
 import { usePerms } from './permission-context'
-import { BotonExportar, Toasts, useConfirm, useToast } from './ui'
+import { BotonCrear, BotonExportar, Toasts, useConfirm, useToast } from './ui'
+import { nombresDeEmpresa } from '@/lib/empresas/ambito'
+import type { Empresa } from '@/lib/empresas/types'
 import { STATUS_META, PRIORITY_META, TYPE_META, timeAgo } from './tickets/meta'
 import { SlaBadge, SLADashboard } from './tickets/sla'
 import { TicketDetailModal } from './tickets/detalle-modal'
@@ -23,13 +25,19 @@ interface Props {
   feriados: string[]
   /** Los años con los feriados MÓVILES cargados, para que el panel avise si falta alguno. */
   aniosConMoviles: number[]
+  /** Para resolver el nombre de la empresa de cada ticket en el consolidado (§7). */
+  empresas: Empresa[]
+  /** `esConsolidado(ambito)`, resuelto en el servidor. Apaga el alta y enciende la empresa por fila. */
+  consolidado: boolean
 }
 
 type StatusFilter = TicketStatus | 'todos' | 'activos'
 
-export function TicketsView({ tickets, feriados, aniosConMoviles }: Props) {
+export function TicketsView({ tickets, feriados, aniosConMoviles, empresas, consolidado }: Props) {
   const router = useRouter()
   const { canDelete, canTicket } = usePerms()
+  const nombresEmpresa = useMemo(() => nombresDeEmpresa(empresas), [empresas])
+  const empresaNombre = (t: Ticket) => nombresEmpresa.get(t.empresa_id) ?? 'Empresa desconocida'
   const [isPending, startTransition] = useTransition()
   const { toasts, show } = useToast()
   const { pedir, dialogo } = useConfirm()
@@ -117,6 +125,7 @@ export function TicketsView({ tickets, feriados, aniosConMoviles }: Props) {
             deshabilitado={filtered.length === 0}
             onGenerar={() => generarCsv(filtered, [
               { encabezado: 'Número',     valor: t => t.number },
+              { encabezado: 'Empresa',    valor: t => empresaNombre(t) },
               { encabezado: 'Título',     valor: t => t.title },
               { encabezado: 'Tipo',       valor: t => TYPE_META[t.type].label },
               { encabezado: 'Estado',     valor: t => STATUS_META[t.status].label },
@@ -132,12 +141,7 @@ export function TicketsView({ tickets, feriados, aniosConMoviles }: Props) {
             ])}
           />
           {canTicket && (
-            <button
-              onClick={() => setShowCreate(true)}
-              className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors"
-            >
-              + Nuevo Ticket
-            </button>
+            <BotonCrear etiqueta="+ Nuevo Ticket" consolidado={consolidado} onClick={() => setShowCreate(true)} />
           )}
         </div>
       </div>
@@ -205,6 +209,9 @@ export function TicketsView({ tickets, feriados, aniosConMoviles }: Props) {
                       </span>
                       <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${pm.bg} ${pm.color}`}>{pm.label}</span>
                       <span className="text-xs text-ink-60">{tm.icon} {tm.label}</span>
+                      {consolidado && (
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-brand-10 text-brand">{empresaNombre(t)}</span>
+                      )}
                     </div>
 
                     <p className="font-semibold text-brand-100 text-sm leading-snug truncate">{t.title}</p>

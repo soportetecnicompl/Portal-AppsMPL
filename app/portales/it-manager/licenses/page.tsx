@@ -2,6 +2,7 @@ import { getLicenses, getEmployees } from '@/lib/it-manager/queries'
 import { requireITManagerPerms } from '@/lib/it-manager/guard'
 import { LicensesView } from '@/components/it-manager/licenses-view'
 import { moneda } from '@/lib/formato'
+import { esConsolidado } from '@/lib/empresas/ambito'
 
 export default async function LicensesPage() {
   const { ambito, empresas } = await requireITManagerPerms()
@@ -19,7 +20,12 @@ export default async function LicensesPage() {
           <span className="font-semibold text-brand">{moneda(total)}</span>
         </p>
       </div>
-      <LicensesView licenses={licenses} employees={employees} empresas={empresas} />
+      <LicensesView
+        licenses={licenses}
+        employees={employees}
+        empresas={empresas}
+        consolidado={esConsolidado(ambito)}
+      />
     </div>
   )
 }

@@ -13,9 +13,15 @@ import { usePerms } from './permission-context'
 import { moneda } from '@/lib/formato'
 import { generarCsv } from '@/lib/csv'
 import { diasHastaRenovacion, estadoRenovacion } from '@/lib/it-manager/fechas'
-import { BotonExportar, Modal, Toasts, useConfirm, usePestanas, useToast } from './ui'
+import { BotonCrear, BotonExportar, Modal, Toasts, useConfirm, usePestanas, useToast } from './ui'
 
-interface Props { licenses: License[]; employees: Employee[]; empresas: Empresa[] }
+interface Props {
+  licenses: License[]
+  employees: Employee[]
+  empresas: Empresa[]
+  /** `esConsolidado(ambito)`, resuelto en el servidor. Apaga el alta (§7). */
+  consolidado: boolean
+}
 
 function savingsPerYear(l: License): number {
   const unused = l.total_units - (l.assigned_count ?? 0)
@@ -229,7 +235,7 @@ function AssignmentsPanel({
 }
 
 // ─── Main component ───────────────────────────────────────────
-export function LicensesView({ licenses, employees, empresas }: Props) {
+export function LicensesView({ licenses, employees, empresas, consolidado }: Props) {
   const router = useRouter()
   const { canCreate, canEdit, canDelete } = usePerms()
   const nombresEmpresa = nombresDeEmpresa(empresas)
@@ -385,9 +391,7 @@ export function LicensesView({ licenses, employees, empresas }: Props) {
           />
           <ViewToggle mode={viewMode} onChange={setViewMode} />
           {canCreate && (
-            <button onClick={openNew} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors">
-              + Nueva Licencia
-            </button>
+            <BotonCrear etiqueta="+ Nueva Licencia" consolidado={consolidado} onClick={openNew} />
           )}
         </div>
       </div>

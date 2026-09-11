@@ -2,9 +2,10 @@ import { getTickets } from '@/lib/it-manager/ticket-queries'
 import { getFeriados } from '@/lib/rrhh/solicitudes'
 import { requireITManagerPerms } from '@/lib/it-manager/guard'
 import { TicketsView } from '@/components/it-manager/tickets-view'
+import { esConsolidado } from '@/lib/empresas/ambito'
 
 export default async function TicketsPage() {
-  const { ambito } = await requireITManagerPerms()
+  const { ambito, empresas } = await requireITManagerPerms()
 
   // Los catálogos de empleados, equipos y licencias ya no se precargan aquí:
   // solo servían para los `<select>` de los modales, y ahora se piden a
@@ -41,6 +42,8 @@ export default async function TicketsPage() {
         tickets={tickets}
         feriados={[...feriados.fechas]}
         aniosConMoviles={[...feriados.aniosConMoviles]}
+        empresas={empresas}
+        consolidado={esConsolidado(ambito)}
       />
     </div>
   )

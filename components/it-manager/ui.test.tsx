@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { useState } from 'react'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { Modal, ConfirmDialog, INP } from './ui'
+import { Modal, ConfirmDialog, BotonCrear, INP } from './ui'
 
 /**
  * Formulario dentro de un Modal, montado como lo hacen las vistas reales:
@@ -198,5 +198,37 @@ describe('ConfirmDialog', () => {
   it('sin consecuencias no muestra el aviso de irreversible', () => {
     render(<ConfirmDialog titulo="Eliminar" mensaje="¿Seguro?" onConfirm={() => {}} onCancel={() => {}} />)
     expect(screen.queryByText(/no se puede deshacer/i)).toBeNull()
+  })
+})
+
+/**
+ * §7 del diseño: «en consolidado no se crea nada. Los botones de alta se desactivan con el texto
+ * "elegí una empresa para crear"».
+ *
+ * El test importa porque la barrera del servidor (`empresaParaEscribir`) LANZA, y los tres call
+ * sites de IT Manager llaman a su server action dentro de un `startTransition` sin `try/catch`:
+ * si el botón se enciende en consolidado, el clic no da ni toast ni mensaje.
+ */
+describe('BotonCrear — el alta se apaga en el consolidado', () => {
+  it('con una empresa activa se puede clickear y dice lo que crea', async () => {
+    const usuario = userEvent.setup()
+    const onClick = vi.fn()
+    render(<BotonCrear etiqueta="+ Nuevo Equipo" consolidado={false} onClick={onClick} />)
+
+    const boton = screen.getByRole('button', { name: '+ Nuevo Equipo' })
+    expect(boton).not.toBeDisabled()
+    await usuario.click(boton)
+    expect(onClick).toHaveBeenCalledTimes(1)
+  })
+
+  it('en consolidado esta deshabilitado y dice que hay que elegir una empresa', async () => {
+    const usuario = userEvent.setup()
+    const onClick = vi.fn()
+    render(<BotonCrear etiqueta="+ Nuevo Equipo" consolidado onClick={onClick} />)
+
+    const boton = screen.getByRole('button', { name: 'Elegí una empresa para crear' })
+    expect(boton).toBeDisabled()
+    await usuario.click(boton)
+    expect(onClick).not.toHaveBeenCalled()
   })
 })
