@@ -359,13 +359,27 @@ export async function registrarMovimiento(
  * cosmético — deja a esas personas fuera del árbol y, sobre todo, rompería el alcance 'equipo' si
  * la caminata no fuera a prueba de ciclos.
  *
- * Se lee el organigrama COMPLETO, sin filtrar por alcance, y es deliberado: un ciclo puede pasar
- * por alguien que quien asigna no ve. Comprobarlo solo dentro de su alcance dejaría pasar
- * exactamente los ciclos que no puede ver. Se leen dos columnas de ~60 filas.
+ * ── La jefatura se valida contra el ÁMBITO, y eso es lo que impide el cruce ──
+ * `jefeId` llega del navegador: sin esta validación alcanzaba con conocer un uuid para poner como
+ * jefe a alguien de otra empresa, que es justo lo que el §8.2 del diseño trata como algo a
+ * impedir —"si es jefe de alguien, reasignar a su equipo, o quedarían reportando a otra empresa"—.
+ * Se exige además que jefe y colaborador sean de la MISMA empresa: en el consolidado las dos
+ * pueden estar dentro del ámbito y aun así el cruce sería real.
  *
- * SÍ se filtra por ÁMBITO: el organigrama no cruza de empresa (una jefatura es de la misma
- * empresa que su equipo), así que acotar la lectura a la empresa de quien asigna no pierde ningún
- * ciclo real y evita traer el padrón de las demás.
+ * Las dos personas se leen en UNA consulta acotada, que de paso responde la otra pregunta que
+ * esta acción necesita —cuál es la jefatura actual, para la bitácora— y da el "no existe o está
+ * fuera de tu ámbito" que sus hermanas `asignarDepartamento` y `asignarPuesto` ya daban. Sin ese
+ * corte, un `employeeId` ajeno terminaba en un `update` de cero filas con `error: null`: éxito
+ * silencioso, y encima un renglón en `rrhh_movimientos` para alguien a quien nunca se tocó.
+ *
+ * ── El organigrama para los ciclos se lee COMPLETO, sin ámbito y sin alcance ──
+ * Y es deliberado: un ciclo puede pasar por alguien que quien asigna no ve. La ronda anterior lo
+ * acotó por ámbito razonando que "el organigrama no cruza de empresa"; con la validación de acá
+ * arriba eso pasa a ser cierto de las aristas NUEVAS, pero no de las que ya están: nada lo
+ * impedía hasta hoy, y una arista vieja A(AISA)→X(MPL)→A es invisible para una lectura acotada,
+ * que es exactamente el ciclo que no se puede detectar de otra forma. La lectura son dos columnas
+ * de ids de ~60 filas y no revela dato de nadie —mismo argumento por el que `lib/rrhh/guard.ts`
+ * está exento—, así que el costo de leerla entera es cero y el de acotarla es un ciclo que pasa.
  */
 export async function asignarJefe(
   employeeId: string,
@@ -376,14 +390,33 @@ export async function asignarJefe(
 
   const sb = getSupabase()
 
+  if (jefeId === employeeId) {
+    return { error: 'Un colaborador no puede ser su propia jefatura' }
+  }
+
+  // Las dos personas de la operación, en una sola lectura acotada por ámbito.
+  let qPersonas = sb.from('employees').select('id,empresa_id,jefe_id')
+    .in('id', jefeId ? [employeeId, jefeId] : [employeeId])
+  qPersonas = aplicarAmbito(qPersonas, permitido.ambito)
+  const { data: personas, error: errorPersonas } = await qPersonas
+  if (errorPersonas) return { error: `No se pudo leer el padrón: ${errorPersonas.message}` }
+
+  type FilaPersona = { id: string; empresa_id: string | null; jefe_id: string | null }
+  const filas = (personas ?? []) as unknown as FilaPersona[]
+  const colaborador = filas.find(f => f.id === employeeId)
+  if (!colaborador) return { error: 'Ese colaborador no existe o está fuera de tu ámbito' }
+
   if (jefeId) {
-    if (jefeId === employeeId) {
-      return { error: 'Un colaborador no puede ser su propia jefatura' }
+    const jefe = filas.find(f => f.id === jefeId)
+    if (!jefe) return { error: 'Esa jefatura no existe o está fuera de tu ámbito' }
+    if (jefe.empresa_id !== colaborador.empresa_id) {
+      return {
+        error: 'Una jefatura tiene que ser de la misma empresa que su equipo. Si la persona se ' +
+          'mudó de empresa, el camino es el traslado, no el cambio de jefatura.',
+      }
     }
 
-    let qOrganigrama = sb.from('employees').select(COLUMNAS_MANDO)
-    qOrganigrama = aplicarAmbito(qOrganigrama, permitido.ambito)
-    const { data, error } = await qOrganigrama
+    const { data, error } = await sb.from('employees').select(COLUMNAS_MANDO)
     if (error) return { error: `No se pudo leer el organigrama: ${error.message}` }
 
     const aristas = (data ?? []) as unknown as AristaMando[]
@@ -394,10 +427,6 @@ export async function asignarJefe(
       }
     }
   }
-
-  let qAntes = sb.from('employees').select('jefe_id').eq('id', employeeId)
-  qAntes = aplicarAmbito(qAntes, permitido.ambito)
-  const { data: antes } = await qAntes.maybeSingle()
 
   let qUpdate = sb.from('employees').update({ jefe_id: jefeId }).eq('id', employeeId)
   qUpdate = aplicarAmbito(qUpdate, permitido.ambito)
@@ -417,7 +446,7 @@ export async function asignarJefe(
   // sirve: daría el nombre de hoy para un movimiento de hace tres años, y no daría nada si esa
   // persona ya no está en el padrón. Es la misma decisión que en `asignarPuesto` y
   // `asignarDepartamento`; acá faltaba. La migración 20260903000005 repara las filas viejas.
-  const anterior = (antes as { jefe_id: string | null } | null)?.jefe_id ?? null
+  const anterior = colaborador.jefe_id
   if (anterior !== jefeId) {
     const nombres = await nombresDeEmpleados(permitido.ambito, [anterior, jefeId])
     await sb.from('rrhh_movimientos').insert({
@@ -442,9 +471,10 @@ export async function asignarJefe(
  * lectura nueva — el `employees` completo ya se lee unas líneas más arriba para detectar ciclos,
  * por el mismo motivo: una jefatura puede estar fuera del alcance de quien asigna.
  *
- * SÍ recibe ámbito: si `jefeId` viniera de otra empresa (no debería, pero esta función no es el
- * lugar que lo impide), filtrar acá evita que su nombre viaje a la bitácora de una jefatura que no
- * debería verlo. Sin el nombre, cae al genérico "jefatura no encontrada" — degradación segura.
+ * SÍ recibe ámbito, como segunda barrera: `asignarJefe` ya rechaza una jefatura de otra empresa,
+ * pero el `valor_anterior` puede ser una jefatura VIEJA que sí era de otra empresa (nada lo
+ * impedía antes de esa validación). Filtrar acá evita que ese nombre viaje a la bitácora de quien
+ * no debería verlo: sin el nombre cae al genérico "jefatura anterior" — degradación segura.
  */
 async function nombresDeEmpleados(
   ambito: Ambito,
