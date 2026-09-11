@@ -33,6 +33,7 @@ const FUENTES = {
   avisosAccion: codigo(readFileSync('lib/rrhh/avisos-actions.ts', 'utf8')),
   saldo: codigo(readFileSync('lib/rrhh/saldo-server.ts', 'utf8')),
   cron: codigo(readFileSync('app/api/rrhh/avisos-diarios/route.ts', 'utf8')),
+  vistaCatalogos: codigo(readFileSync('components/rrhh/catalogos-view.tsx', 'utf8')),
 }
 
 /**
@@ -147,6 +148,50 @@ describe('asignarJefe', () => {
     )
     expect(lectura.length, 'no se encontró la lectura del organigrama').toBeGreaterThan(0)
     expect(lectura, 'la lectura de ciclos volvió a acotarse por ámbito').not.toContain('aplicarAmbito')
+  })
+})
+
+// ── Los tres crear* de los catálogos: la empresa la decide el servidor ─────────
+
+describe('crear un catálogo lo crea en la empresa del ÁMBITO, no en la principal', () => {
+  const CREAR = ['crearDepartamento', 'crearPuesto', 'crearCentroCosto'] as const
+
+  it.each(CREAR)('%s resuelve la empresa antes de insertar', nombre => {
+    // El bug: la pantalla mandaba `empresas.find(es_principal)`, así que un admin de AISA creaba
+    // el departamento en MPL Asesores —en silencio— y después no lo veía, porque `getDepartamentos`
+    // filtra por ámbito.
+    const cuerpo = cuerpoDe(FUENTES.acciones, nombre)
+    antesQue(cuerpo, 'empresaDelAmbito(permitido.ambito)', '.insert({', nombre)
+    expect(cuerpo, `${nombre} no escribe la empresa que resolvió`)
+      .toContain('empresa_id: empresa.empresaId')
+  })
+
+  it.each(CREAR)('%s ya no recibe empresa_id del cliente', nombre => {
+    // Sacarlo de la firma y no simplemente ignorarlo: un campo que se acepta y se pisa invita a
+    // que alguien lo vuelva a usar.
+    const firma = cuerpoDe(FUENTES.acciones, nombre).split('): Promise<')[0]
+    expect(firma, `${nombre} sigue aceptando empresa_id del cliente`).not.toContain('empresa_id')
+  })
+
+  it('el consolidado llega a la pantalla como mensaje, no como excepción', () => {
+    // `empresaParaEscribir` LANZA cuando el ámbito es `varias`, y eso está bien: en el consolidado
+    // no se crea nada. Lo que no puede pasar es que esa excepción salga cruda de la server action.
+    // `empresaDelAmbito` no es async, así que `cuerpoDe` no la encuentra: se corta a mano, igual
+    // de a declaración y nunca por líneas en blanco.
+    const i = FUENTES.acciones.indexOf('function empresaDelAmbito(')
+    expect(i, 'no se encontró empresaDelAmbito').toBeGreaterThan(-1)
+    const cuerpo = FUENTES.acciones.slice(
+      i, FUENTES.acciones.indexOf('async function nombreYaUsado(', i),
+    )
+    expect(cuerpo, 'empresaDelAmbito ya no atrapa la excepción').toContain('catch')
+    expect(cuerpo).toContain('empresaParaEscribir(ambito)')
+    expect(cuerpo, 'la excepción tiene que volverse un { error } como cualquier validación')
+      .toContain('error:')
+  })
+
+  it('la pantalla de catálogos ya no elige la empresa', () => {
+    expect(FUENTES.vistaCatalogos, 'catalogos-view volvió a elegir la empresa principal')
+      .not.toContain('es_principal')
   })
 })
 

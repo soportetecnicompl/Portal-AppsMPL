@@ -24,7 +24,7 @@ import { Migaja } from '@/components/migaja'
  * correrla quedan duplicados por acento y por mayúscula, y 31 de 44 personas sin departamento.
  */
 export default async function RrhhPage() {
-  const { perms, alcance, ambito } = await requireRrhhPerms()
+  const { perms, alcance, ambito, empresas: empresasDelAmbito } = await requireRrhhPerms()
 
   // Los catálogos administran departamentos, puestos, empresas y centros de costo: cosas que no
   // son de nadie en particular. Quien no los tiene en el menú tampoco los abre escribiendo la URL
@@ -35,6 +35,14 @@ export default async function RrhhPage() {
       ? '/portales/rrhh/inicio'
       : '/portales/rrhh/colaboradores')
   }
+
+  // Los catálogos nuevos ya no se crean en la empresa PRINCIPAL: se crean en la del ámbito, y el
+  // servidor es quien la resuelve (`empresaParaEscribir`). Acá sólo se resuelve su nombre para
+  // mostrarlo, igual que en el alta de colaboradores. En el consolidado no hay una: `null`, y la
+  // pantalla lo dice en vez de dejar que la acción lo rechace recién al apretar.
+  const empresaActiva = ambito.tipo === 'una'
+    ? empresasDelAmbito.find(e => e.id === ambito.empresaId)?.nombre ?? null
+    : null
 
   const [empresas, departamentos, centrosCosto, puestos, conteos, resumen, colaboradores, politicas, plantillas, parametros] = await Promise.all([
     getEmpresas({ incluirInactivas: true }),
@@ -65,6 +73,7 @@ export default async function RrhhPage() {
       <Migaja />
       <CatalogosView
         empresas={empresas}
+        empresaActiva={empresaActiva}
         departamentos={departamentos}
         centrosCosto={centrosCosto}
         puestos={puestos}

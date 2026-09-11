@@ -4,7 +4,9 @@ import { getSupabase } from '@/lib/supabase/server'
 import { requireRrhhPerms } from './guard'
 import { normalizarCodigo, normalizarNombre } from './normalizar'
 import { getCentrosCosto, getDepartamentos } from './catalogos'
-import { alcanzaAEmpresa, aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
+import {
+  alcanzaAEmpresa, aplicarAmbito, empresaParaEscribir, type Ambito,
+} from '@/lib/empresas/ambito'
 import { errorDeEscrituraAcotada } from '@/lib/empresas/escritura'
 import type { CentroCosto } from './types'
 
@@ -42,6 +44,33 @@ async function exigirBorrado(): Promise<{ error: string } | { ok: true; ambito: 
 }
 
 /**
+ * La empresa en la que se crea, resuelta del ÁMBITO y nunca del formulario.
+ *
+ * Los tres `crear*` de los catálogos recibían `empresa_id` del cliente, y la pantalla mandaba
+ * siempre `empresas.find(es_principal)`: un admin de AISA que creaba un departamento lo creaba en
+ * MPL Asesores, en silencio, y después no lo veía porque `getDepartamentos` filtra por ámbito. Es
+ * el mismo agujero que cerró `crearColaborador`, y se cierra igual: la empresa la decide el
+ * servidor, el cliente ni la manda.
+ *
+ * `empresaParaEscribir` LANZA en el consolidado, que es el comportamiento correcto —en consolidado
+ * no se crea nada, no hay forma de adivinar en cuál de las empresas nace el departamento—. Esta
+ * función convierte esa excepción en el `{ error }` que las acciones ya saben devolver, para que
+ * llegue a la pantalla como el mismo cartel rojo que cualquier otra validación y no como una
+ * explosión de server action.
+ */
+function empresaDelAmbito(ambito: Ambito): { error: string } | { empresaId: string } {
+  try {
+    return { empresaId: empresaParaEscribir(ambito) }
+  } catch (e) {
+    return {
+      error: e instanceof Error
+        ? e.message
+        : 'Elegí una empresa en la franja de arriba antes de crear',
+    }
+  }
+}
+
+/**
  * Avisa si el nombre colisiona con un departamento existente de la misma empresa.
  *
  * El unique de la base ya lo impide, pero un error de constraint en pantalla dice
@@ -65,8 +94,10 @@ async function nombreYaUsado(
   )
 }
 
+// Sin `empresa_id` en la firma: lo decide `empresaDelAmbito`. Sacarlo del parámetro y no
+// ignorarlo es a propósito — un campo que se recibe y se pisa invita a que alguien lo vuelva a
+// usar.
 export async function crearDepartamento(datos: {
-  empresa_id: string | null
   nombre: string
   sede: string
   /** Referencia al catálogo. Cadena vacía y null significan lo mismo: sin centro asignado. */
@@ -74,15 +105,17 @@ export async function crearDepartamento(datos: {
 }): Promise<Resultado> {
   const permitido = await exigirEdicion()
   if ('error' in permitido) return permitido
+  const empresa = empresaDelAmbito(permitido.ambito)
+  if ('error' in empresa) return empresa
 
   const nombre = datos.nombre.trim()
   if (!nombre) return { error: 'El nombre del departamento es requerido' }
-  if (await nombreYaUsado(permitido.ambito, datos.empresa_id, nombre)) {
+  if (await nombreYaUsado(permitido.ambito, empresa.empresaId, nombre)) {
     return { error: `Ya existe un departamento equivalente a "${nombre}" en esa empresa` }
   }
 
   const { error } = await getSupabase().from('rrhh_departamentos').insert({
-    empresa_id: datos.empresa_id,
+    empresa_id: empresa.empresaId,
     nombre,
     sede: datos.sede,
     // Cadena vacía a null: un uuid vacío rompe la clave foránea con un mensaje que no ayuda.
@@ -383,20 +416,22 @@ export async function asignarEmpresa(employeeId: string, empresaId: string): Pro
   return { ok: true }
 }
 
+// Sin `empresa_id`, por lo mismo que `crearDepartamento`.
 export async function crearPuesto(datos: {
-  empresa_id: string | null
   departamento_id: string | null
   nombre: string
   descripcion: string
 }): Promise<Resultado> {
   const permitido = await exigirEdicion()
   if ('error' in permitido) return permitido
+  const empresa = empresaDelAmbito(permitido.ambito)
+  if ('error' in empresa) return empresa
 
   const nombre = datos.nombre.trim()
   if (!nombre) return { error: 'El nombre del puesto es requerido' }
 
   const { error } = await getSupabase().from('rrhh_puestos').insert({
-    empresa_id: datos.empresa_id,
+    empresa_id: empresa.empresaId,
     departamento_id: datos.departamento_id,
     nombre,
     descripcion: datos.descripcion.trim(),
@@ -474,13 +509,17 @@ async function codigoYaUsado(
   return existentes.find(c => c.id !== excluirId && normalizarCodigo(c.codigo) === norma)
 }
 
+// Sin `empresa_id`, por lo mismo que los otros dos. Acá además era opcional, así que un llamador
+// que se olvidara de mandarlo creaba el centro con `null` — invisible para todas las empresas, que
+// es lo que el paso 3b de la migración de los cimientos vino a hacer imposible.
 export async function crearCentroCosto(datos: {
   codigo: string
   nombre: string
-  empresa_id?: string | null
 }): Promise<Resultado> {
   const permitido = await exigirEdicion()
   if ('error' in permitido) return permitido
+  const empresa = empresaDelAmbito(permitido.ambito)
+  if ('error' in empresa) return empresa
 
   const codigo = datos.codigo.trim()
   if (!codigo) return { error: 'El código del centro de costo es requerido' }
@@ -500,7 +539,7 @@ export async function crearCentroCosto(datos: {
   const { error } = await getSupabase().from('rrhh_centros_costo').insert({
     codigo,
     nombre: datos.nombre.trim(),
-    empresa_id: datos.empresa_id ?? null,
+    empresa_id: empresa.empresaId,
   })
   if (error) return { error: error.message }
   revalidar()

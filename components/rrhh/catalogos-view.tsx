@@ -19,6 +19,12 @@ const INP = 'w-full px-3 py-2 rounded-sm border border-brand-20 bg-page text-sm 
 
 interface Props {
   empresas: Empresa[]
+  /**
+   * El NOMBRE de la empresa en la que se van a crear los catálogos nuevos, o `null` si quien mira
+   * está en el consolidado. Igual que en el alta de colaboradores: no es una lista para elegir,
+   * es el dato que decide el ámbito, mostrado. La empresa la resuelve el servidor.
+   */
+  empresaActiva: string | null
   departamentos: Departamento[]
   centrosCosto: CentroCosto[]
   puestos: PuestoVisible[]
@@ -30,7 +36,7 @@ interface Props {
   puedeEliminar: boolean
 }
 
-export function CatalogosView({ empresas, departamentos, centrosCosto, puestos, conteos, resumenPuestos, colaboradores, puedeEditar }: Props) {
+export function CatalogosView({ empresas, empresaActiva, departamentos, centrosCosto, puestos, conteos, resumenPuestos, colaboradores, puedeEditar }: Props) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [aviso, setAviso] = useState<{ msg: string; ok: boolean } | null>(null)
@@ -47,7 +53,16 @@ export function CatalogosView({ empresas, departamentos, centrosCosto, puestos, 
   const [editando, setEditando] =
     useState<{ id: string; nombre: string; sede: string; centro_costo_id: string } | null>(null)
 
-  const principal = empresas.find(e => e.es_principal) ?? empresas[0]
+  /**
+   * En el consolidado no se crea nada: las tres acciones lo rechazan porque
+   * `empresaParaEscribir` lanza, y enterarse al apretar es peor que verlo antes. Es el mismo
+   * criterio que el botón del alta de colaboradores.
+   *
+   * Acá vivía `empresas.find(es_principal)`, que era el bug: la pantalla elegía la empresa y
+   * elegía SIEMPRE la principal, así que un admin de AISA creaba en MPL Asesores y después no
+   * veía lo que había creado.
+   */
+  const puedeCrear = puedeEditar && Boolean(empresaActiva)
 
   function mostrar(msg: string, ok = true) {
     setAviso({ msg, ok })
@@ -103,6 +118,22 @@ export function CatalogosView({ empresas, departamentos, centrosCosto, puestos, 
           Al final de la página están las políticas internas, como la anticipación para pedir vacaciones.
         </p>
       </header>
+
+      {/*
+        Dónde van a quedar los catálogos nuevos. Un solo aviso para los tres formularios en vez de
+        repetir el dato tres veces: lo que decide es el ámbito, que es uno solo para la pantalla.
+      */}
+      {puedeEditar && (
+        <p className={`text-xs px-4 py-2.5 rounded-sm border ${
+          empresaActiva
+            ? 'text-ink-60 bg-page/60 border-brand-10'
+            : 'text-error-150 bg-error-10 border-error-150/25'
+        }`}>
+          {empresaActiva
+            ? <>Lo que crees acá —departamentos, puestos y centros de costo— queda en <strong className="font-semibold text-ink-100">{empresaActiva}</strong>. Para crear en otra empresa, cambiá de empresa en la franja de arriba.</>
+            : 'Estás viendo el consolidado: elegí una empresa en la franja de arriba para crear departamentos, puestos o centros de costo.'}
+        </p>
+      )}
 
       {/* Resumen */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -166,10 +197,10 @@ export function CatalogosView({ empresas, departamentos, centrosCosto, puestos, 
               aria-label="Nombre del centro de costo"
               onChange={e => setNuevoCentro(c => ({ ...c, nombre: e.target.value }))} />
             <button
-              disabled={isPending || !nuevoCentro.codigo.trim()}
+              disabled={isPending || !puedeCrear || !nuevoCentro.codigo.trim()}
               onClick={() => {
                 correr(
-                  () => crearCentroCosto({ ...nuevoCentro, empresa_id: principal?.id ?? null }),
+                  () => crearCentroCosto(nuevoCentro),
                   `Centro de costo "${nuevoCentro.codigo.trim()}" creado`,
                 )
                 setNuevoCentro({ codigo: '', nombre: '' })
@@ -281,10 +312,10 @@ export function CatalogosView({ empresas, departamentos, centrosCosto, puestos, 
               ))}
             </select>
             <button
-              disabled={isPending || !nuevoDepto.nombre.trim()}
+              disabled={isPending || !puedeCrear || !nuevoDepto.nombre.trim()}
               onClick={() => {
                 correr(
-                  () => crearDepartamento({ empresa_id: principal?.id ?? null, ...nuevoDepto }),
+                  () => crearDepartamento(nuevoDepto),
                   `Departamento "${nuevoDepto.nombre.trim()}" creado`,
                 )
                 setNuevoDepto({ nombre: '', sede: '', centro_costo_id: '' })
@@ -397,9 +428,8 @@ export function CatalogosView({ empresas, departamentos, centrosCosto, puestos, 
               {activos.map(d => <option key={d.id} value={d.id}>{d.nombre}</option>)}
             </select>
             <button
-              disabled={isPending || !nuevoPuesto.nombre.trim()}
+              disabled={isPending || !puedeCrear || !nuevoPuesto.nombre.trim()}
               onClick={() => { correr(() => crearPuesto({
-                empresa_id: principal?.id ?? null,
                 departamento_id: nuevoPuesto.departamento_id || null,
                 nombre: nuevoPuesto.nombre,
                 descripcion: nuevoPuesto.descripcion,
