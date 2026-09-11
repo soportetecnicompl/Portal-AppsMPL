@@ -87,12 +87,25 @@ describe('nadie consulta una tabla de tenant sin ambito', () => {
   //
   // La co-ocurrencia NO verifica que TODAS las consultas del archivo estén filtradas: solo que el
   // archivo CONOCE el ámbito. Un archivo con diez `.from('employees')` y un solo `aplicarAmbito`
-  // en una función que ninguna de las diez usa pasaría este test igual. Verificar CADA consulta
-  // exige que el filtro sea inescapable en la propia consulta —el `clienteConAmbito` del §9.1 del
-  // diseño, donde `db.tabla('employees')` YA viene filtrado y no hay `.from()` suelto que auditar—,
-  // que es la tarea con la que abre el Incremento 2. Hasta entonces, esta co-ocurrencia es la red
-  // automática; la revisión de que cada consulta tenga su `aplicarAmbito` (hecha a mano en la
-  // Task 9 y en esta migración) sigue siendo la que realmente lo garantiza.
+  // en una función que ninguna de las diez usa pasaría este test igual. Y eso no es hipotético:
+  // la ronda 1 de la Task 9 dejó `getSaldosDelPadron` leyendo el padrón del grupo entero en
+  // `lib/rrhh/saldo-server.ts`, que pasaba de rebote porque OTRA función del mismo archivo usa
+  // `aplicarAmbito` — o sea, el hueco se aprovechó para no escribir la excepción.
+  //
+  // Y la detección es TEXTUAL, con `String.includes`: no mira el código, mira el archivo. Dos
+  // consecuencias que conviene tener escritas porque son de la misma clase que la de arriba:
+  //   - una mención de `aplicarAmbito` en un COMENTARIO o dentro de un string alcanza para eximir
+  //     al archivo entero, sin que se aplique ningún filtro en ninguna consulta;
+  //   - al revés, un `.from(tabla)` armado con una variable, con comillas dobles o partido en dos
+  //     líneas no se detecta como consulta, así que ese archivo no se marca aunque no filtre nada.
+  //
+  // Verificar CADA consulta exige que el filtro sea inescapable en la propia consulta —el
+  // `clienteConAmbito` del §9.1 del diseño, donde `db.tabla('employees')` YA viene filtrado y no
+  // hay `.from()` suelto que auditar—, que es la tarea con la que abre el Incremento 2 (ver la
+  // corrección del §10, que lo movió del Incremento 1 al 2 durante la ejecución). Hasta entonces,
+  // esta co-ocurrencia es la red automática; la revisión de que cada consulta tenga su
+  // `aplicarAmbito` (hecha a mano en la Task 9 y en esta migración) sigue siendo la que realmente
+  // lo garantiza.
   it.fails('todo archivo que consulta una tabla migrada conoce su ambito', async () => {
     const rutas = (await Promise.all(DIRS.map(archivosTs))).flat()
     const contenidos = await Promise.all(
