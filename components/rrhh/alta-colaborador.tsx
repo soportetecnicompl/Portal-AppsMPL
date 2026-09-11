@@ -3,7 +3,7 @@ import { useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { CircleCheck, Info, TriangleAlert, UserPlus, X } from 'lucide-react'
-import type { Colaborador, Departamento, Empresa, Puesto } from '@/lib/rrhh/types'
+import type { Colaborador, Departamento, Puesto } from '@/lib/rrhh/types'
 
 import { debeIniciarOnboarding, type DatosAlta } from '@/lib/rrhh/padron'
 import { crearColaborador } from '@/lib/rrhh/padron-actions'
@@ -28,7 +28,11 @@ const TIPOS_CONTRATO = [
 ] as const
 
 interface Props {
-  empresas: Empresa[]
+  /**
+   * El NOMBRE de la empresa donde va a quedar la persona, o `null` si quien mira está en el
+   * consolidado. No es una lista para elegir: es el dato que decide el ámbito, mostrado.
+   */
+  empresaActiva: string | null
   departamentos: Departamento[]
   puestos: PuestoParaElAlta[]
   /** Candidatos a jefatura: el padrón activo. */
@@ -36,21 +40,30 @@ interface Props {
   hoy: string
 }
 
+// Sin `empresa_id`: la empresa la decide el ámbito en el servidor (§8.1 del diseño del
+// multiempresa). Mandarla desde acá era mandar un dato que `crearColaborador` pisa.
 const VACIO: Partial<DatosAlta> = {
   first_name: '', last_name: '', email: '', sede: 'TGU', start_date: '',
-  empresa_id: null, departamento_id: null, puesto_id: null, jefe_id: null,
+  departamento_id: null, puesto_id: null, jefe_id: null,
   tipo_contrato: '', id_usuario: '', notes: '',
 }
 
 /**
  * El alta de un colaborador. La escritura que le faltaba a RRHH.
  *
- * Pide lo que RRHH sabe y el wizard de IT nunca supo: la **fecha de ingreso**, la empresa, el
- * departamento, el puesto y la jefatura. Es la razón de fondo de que el alta se haya movido acá —
- * el alta la hacía el portal que no tenía el dato del que dependen la antigüedad, el derecho a
- * vacaciones y la preparación del equipo.
+ * Pide lo que RRHH sabe y el wizard de IT nunca supo: la **fecha de ingreso**, el departamento, el
+ * puesto y la jefatura. Es la razón de fondo de que el alta se haya movido acá — el alta la hacía
+ * el portal que no tenía el dato del que dependen la antigüedad, el derecho a vacaciones y la
+ * preparación del equipo.
+ *
+ * ── La empresa NO se elige: se muestra ──
+ * El §8.1 del diseño del multiempresa la saca del formulario, y `crearColaborador` ya la resuelve
+ * con `empresaParaEscribir(ambito)`. El desplegable que había acá quedó mudo el día que el
+ * servidor dejó de leerlo: elegir "MPL Asesores" daba de alta en la empresa de la franja sin
+ * decir nada. Un dato silenciosamente equivocado es peor que uno que no se puede tocar, así que
+ * ahora se muestra como texto el lugar donde la persona va a quedar.
  */
-export function AltaColaborador({ empresas, departamentos, puestos, jefaturas, hoy }: Props) {
+export function AltaColaborador({ empresaActiva, departamentos, puestos, jefaturas, hoy }: Props) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [abierto, setAbierto] = useState(false)
@@ -97,8 +110,10 @@ export function AltaColaborador({ empresas, departamentos, puestos, jefaturas, h
     })
   }
 
+  // Sin empresa activa (consolidado) el botón queda desactivado: `crearColaborador` lo rechaza
+  // igual —`empresaParaEscribir` lanza—, pero enterarse al apretar es peor que verlo antes.
   const listo = Boolean(datos.first_name?.trim() && datos.last_name?.trim() &&
-    datos.email?.trim() && datos.start_date)
+    datos.email?.trim() && datos.start_date && empresaActiva)
 
   return (
     <div className="space-y-3">
@@ -185,13 +200,21 @@ export function AltaColaborador({ empresas, departamentos, puestos, jefaturas, h
                 {SEDES.map(s => <option key={s} value={s}>{s}</option>)}
               </select>
             </div>
+            {/*
+              La empresa, como TEXTO. Sale del ámbito —la franja de arriba es donde se cambia— y
+              se muestra porque quien da de alta tiene que ver dónde va a quedar la persona antes
+              de guardar, no enterarse después.
+            */}
             <div>
-              <label className={LBL} htmlFor="alta-empresa">Empresa</label>
-              <select id="alta-empresa" className={INP} value={datos.empresa_id ?? ''}
-                      onChange={e => set('empresa_id', e.target.value || null)}>
-                <option value="">La principal</option>
-                {empresas.map(e => <option key={e.id} value={e.id}>{e.nombre}</option>)}
-              </select>
+              <span className={LBL}>Empresa</span>
+              <p className="px-3 py-2 rounded-sm border border-brand-10 bg-page text-sm text-ink-100">
+                {empresaActiva ?? 'Sin definir'}
+              </p>
+              <p className="text-[11px] text-ink-40 mt-1 leading-snug">
+                {empresaActiva
+                  ? 'La de la franja de arriba. Para dar de alta en otra, cambiá de empresa ahí.'
+                  : 'Estás viendo el consolidado: elegí una empresa en la franja de arriba antes de dar de alta.'}
+              </p>
             </div>
             <div>
               <label className={LBL} htmlFor="alta-depto">Departamento</label>
