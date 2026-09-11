@@ -15,7 +15,7 @@ import { ARCHIVOS_EXENTOS, TABLAS_CON_EMPRESA } from './tablas'
  * este repo solo en Windows, por los saltos de línea CRLF.
  */
 
-const DIRS = ['lib/rrhh', 'lib/it-manager']
+const DIRS = ['lib/rrhh', 'lib/it-manager', 'app', 'lib/empresas']
 
 async function archivosTs(dir: string): Promise<string[]> {
   const entradas = await readdir(dir, { withFileTypes: true })
@@ -23,7 +23,12 @@ async function archivosTs(dir: string): Promise<string[]> {
   for (const e of entradas) {
     const ruta = join(dir, e.name)
     if (e.isDirectory()) salida.push(...(await archivosTs(ruta)))
-    else if (e.name.endsWith('.ts') && !e.name.endsWith('.test.ts')) salida.push(ruta)
+    else if (
+      (e.name.endsWith('.ts') || e.name.endsWith('.tsx')) &&
+      !e.name.endsWith('.test.ts') &&
+      !e.name.endsWith('.test.tsx')
+    )
+      salida.push(ruta)
   }
   return salida
 }
@@ -49,44 +54,45 @@ describe('nadie consulta una tabla de tenant sin ambito', () => {
     }
   })
 
-  // ── Por qué la detección es de CO-OCURRENCIA y no de ausencia de `.from()` ──
+  // ── Por qué la regla es "cero `.from()` directo" y no co-ocurrencia ──
   //
-  // La primera versión de este test (Task 3) marcaba como infracción cualquier archivo con
-  // `.from('employees')` fuera de ARCHIVOS_EXENTOS. Esa regla asumía una arquitectura —un cliente
-  // envolvente que reemplaza `.from()` por completo (`clienteConAmbito`, §9.1 del diseño)— que la
-  // Task 9 NO usó: en `lib/rrhh/queries.ts` y en el resto de los archivos migrados, el patrón es
-  // `getSupabase().from('employees')...` seguido de `q = aplicarAmbito(q, ambito)` sobre la MISMA
-  // consulta. El `.from('employees')` sigue ahí, a propósito, así que la regla original marcaba
-  // como infracción hasta a los archivos ya migrados — no podía pasar nunca con esta arquitectura.
+  // Esta ES la regla original (Task 3): un archivo no exento no puede contener
+  // `.from('<tabla de tenant>')`. Se bajó a co-ocurrencia en la Task 9 y volvió acá en esta tarea
+  // — vale la pena escribir por qué en los dos sentidos, para que a nadie se le ocurra bajarla nunca
+  // más sin volver a leer esto.
   //
-  // La regla que sí es cierta para este patrón es de CO-OCURRENCIA: un archivo que consulta una
-  // tabla de `TABLAS_CON_EMPRESA` tiene que además referenciar `aplicarAmbito` en alguna parte,
-  // salvo que esté en `ARCHIVOS_EXENTOS`.
+  // ── Por qué no se sostenía en el Incremento 1 ──
   //
-  // ── La limitación, dicha en voz alta y no disimulada ──
+  // Hasta la Task 9 de este incremento no existía un cliente envolvente: cada consulta hacía
+  // `getSupabase().from('employees')...` y le aplicaba `aplicarAmbito(q, ambito)` A LA MISMA
+  // consulta, a mano. El `.from('employees')` literal quedaba en el archivo A PROPÓSITO — es la
+  // forma en la que el filtro se aplicaba. Con esa arquitectura, "cero `.from()`" no era una regla
+  // estricta: era una regla que ningún archivo migrado correctamente podía cumplir jamás. Bajarla a
+  // co-ocurrencia (¿el archivo menciona `aplicarAmbito` en algún lado?) fue lo único verificable sin
+  // parsear el código — y quedó débil a propósito: un archivo con diez consultas y un solo
+  // `aplicarAmbito` en una función que ninguna de las diez usa pasaba igual. No era hipotético: la
+  // ronda 1 de la Task 9 dejó `getSaldosDelPadron` leyendo el padrón del grupo entero de rebote,
+  // porque OTRA función del mismo archivo usaba `aplicarAmbito`.
   //
-  // La co-ocurrencia NO verifica que TODAS las consultas del archivo estén filtradas: solo que el
-  // archivo CONOCE el ámbito. Un archivo con diez `.from('employees')` y un solo `aplicarAmbito`
-  // en una función que ninguna de las diez usa pasaría este test igual. Y eso no es hipotético:
-  // la ronda 1 de la Task 9 dejó `getSaldosDelPadron` leyendo el padrón del grupo entero en
-  // `lib/rrhh/saldo-server.ts`, que pasaba de rebote porque OTRA función del mismo archivo usa
-  // `aplicarAmbito` — o sea, el hueco se aprovechó para no escribir la excepción.
+  // ── Por qué sí se sostiene ahora ──
   //
-  // Y la detección es TEXTUAL, con `String.includes`: no mira el código, mira el archivo. Dos
-  // consecuencias que conviene tener escritas porque son de la misma clase que la de arriba:
-  //   - una mención de `aplicarAmbito` en un COMENTARIO o dentro de un string alcanza para eximir
-  //     al archivo entero, sin que se aplique ningún filtro en ninguna consulta;
-  //   - al revés, un `.from(tabla)` armado con una variable, con comillas dobles o partido en dos
-  //     líneas no se detecta como consulta, así que ese archivo no se marca aunque no filtre nada.
+  // La Task 9 (Incremento 2, Tasks 1-6 de este plan) construyó `clienteConAmbito` (`lib/empresas/
+  // cliente.ts`): `db.tabla('employees')` filtra DENTRO del envoltorio, y el `.from()` desaparece
+  // del módulo que llama. Con eso, un archivo migrado de verdad YA NO tiene `.from('employees')`
+  // literal — la regla estricta puede pasar, y donde no pasa (updates en bloque, deletes por clave
+  // compuesta, cron sin ámbito, lecturas ANTES de que exista un ámbito) es porque `aplicarAmbito` se
+  // sigue aplicando a mano por una limitación real de la API del cliente, no porque el archivo no
+  // filtre — y esos casos van con su motivo escrito en `ARCHIVOS_EXENTOS`, uno por uno.
   //
-  // Verificar CADA consulta exige que el filtro sea inescapable en la propia consulta —el
-  // `clienteConAmbito` del §9.1 del diseño, donde `db.tabla('employees')` YA viene filtrado y no
-  // hay `.from()` suelto que auditar—, que es la tarea con la que abre el Incremento 2 (ver la
-  // corrección del §10, que lo movió del Incremento 1 al 2 durante la ejecución). Hasta entonces,
-  // esta co-ocurrencia es la red automática; la revisión de que cada consulta tenga su
-  // `aplicarAmbito` (hecha a mano en la Task 9 y en esta migración) sigue siendo la que realmente
-  // lo garantiza.
-  it('todo archivo que consulta una tabla migrada conoce su ambito', async () => {
+  // ── Lo que esta regla SIGUE sin poder ver ──
+  //
+  // La detección es TEXTUAL, con `String.includes`: no mira el código, mira el archivo. Un
+  // `.from(tabla)` armado con una variable, con comillas dobles o partido en dos líneas no se
+  // detecta como consulta. Verificar por consulta cierra el hueco de la co-ocurrencia (un archivo ya
+  // no puede "tomar prestado" el `aplicarAmbito` de otra función), pero sigue dependiendo de que
+  // quien escriba una consulta nueva use `.from('tabla_literal')` — que es como se escribe siempre
+  // en este repo, y es lo que hace de este chequeo textual algo razonable y no una promesa vacía.
+  it('ningun archivo no exento hace .from() directo sobre una tabla de tenant', async () => {
     const rutas = (await Promise.all(DIRS.map(archivosTs))).flat()
     const contenidos = await Promise.all(
       rutas.map(async r => [r, await readFile(r, 'utf8')] as const),
@@ -97,10 +103,8 @@ describe('nadie consulta una tabla de tenant sin ambito', () => {
       const normalizada = ruta.replace(/\\/g, '/')
       if (ARCHIVOS_EXENTOS.includes(normalizada)) continue
       for (const tabla of TABLAS_CON_EMPRESA) {
-        if (texto.includes(`.from('${tabla}')`) && !texto.includes('aplicarAmbito')) {
-          infracciones.push(
-            `${normalizada} consulta '${tabla}' pero no referencia aplicarAmbito en ningun lado`,
-          )
+        if (texto.includes(`.from('${tabla}')`)) {
+          infracciones.push(`${normalizada} hace .from('${tabla}') directo, sin exencion`)
         }
       }
     }
