@@ -407,6 +407,12 @@ async function nombresDeCatalogo(
  *
  * Y el `.select('id')`, por lo de siempre: un `update` acotado que no toca ninguna fila devuelve
  * `error: null`, o sea éxito silencioso. Ver lib/empresas/escritura.ts.
+ *
+ * OJO, ESTA FUNCIÓN HOY LANZA SIEMPRE. El Incremento 2 le puso un guard a `db.escribir` que
+ * rechaza cualquier cambio que incluya `empresa_id`, y eso es justo lo único que esta función
+ * escribe. No tiene llamadores, así que no rompe nada en producción, pero no la conectes tal
+ * como está: el §8.2 necesita primero un verbo propio en `clienteConAmbito` para el traslado.
+ * Está explicado en PENDIENTES.md.
  */
 export async function asignarEmpresa(employeeId: string, empresaId: string): Promise<Resultado> {
   const permitido = await exigirEdicion()

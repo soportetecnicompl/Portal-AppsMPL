@@ -1540,3 +1540,21 @@ esto escrito, no tiene cómo saber si es el bug o es el plan.
 El resto de los pendientes de este grupo (la vista, `clienteConAmbito`, el guardián sin `app/`,
 las exenciones, `asignarDepartamento`/`asignarPuesto`) está en "Lo que este incremento cerró" y
 "Lo que queda para el Incremento 3" arriba — se consolidó ahí para no repetirlo dos veces.
+
+---
+
+## `asignarEmpresa` está incapacitada — el Incremento 4 tiene que arreglarla primero
+
+El Incremento 2 le puso un guard a `db.escribir` (`lib/empresas/cliente.ts`): lanza si los cambios
+incluyen `empresa_id`. Está bien que lo haga — sin eso, cualquier `update` genérico podía sacar una
+fila de su empresa, que es precisamente la fuga que el multiempresa existe para impedir.
+
+El efecto colateral es que **`asignarEmpresa` (`lib/rrhh/actions.ts`) ahora lanza siempre**: es la
+única función del repo cuyo trabajo *es* escribir esa columna. Hoy no tiene llamadores, así que no
+afecta producción, y su test es textual, así que la suite no lo nota.
+
+**Quien implemente el traslado de personas (§8.2 del diseño) se lo va a encontrar en el primer
+intento.** El arreglo no es quitarle el guard a `escribir` sino darle a `clienteConAmbito` un verbo
+aparte — algo tipo `trasladarEmpresa(tabla, id, empresaDestino)` — que valide que el destino está
+en el ámbito y sea el único camino autorizado para tocar `empresa_id`. Y que el test deje de ser
+textual: ejercitar la función, no leer el archivo.
