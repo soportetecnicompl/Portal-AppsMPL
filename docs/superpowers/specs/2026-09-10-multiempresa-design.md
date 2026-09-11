@@ -210,6 +210,17 @@ tenant. No confundir una cosa con la otra al leer esa migración.
 Se filtran por el `id` del padre, que ya viene filtrado. Darles columna propia sería duplicar un
 dato que puede desincronizarse.
 
+> **Revisado el 2026-09-11: este grupo se disuelve.** El argumento de arriba no sobrevivió al
+> Incremento 1. Filtrar por el padre es un **camino especial**, y cada camino especial de ese
+> incremento —los archivos exentos, la co-ocurrencia por archivo, los joins embebidos— fue por
+> donde se escapó un dato; la única fuga que llegó a `main` salió justamente de una derivada sin
+> empresa (`license_assignments` en el Reporte de Costos).
+>
+> **Las derivadas reciben `empresa_id` propia** y se filtran como cualquier otra tabla, empezando
+> por `license_assignments` y `ticket_comments` en el Incremento 2 (§9.1). Las cuatro de RRHH
+> siguen el mismo criterio en el Incremento 3. La duplicación que este párrafo temía es aceptable
+> mientras no haya cruces (§2); si algún día los hay, se agrega la propagación.
+
 **`rrhh_comentarios` es el caso difícil y va aparte.** Es polimórfica: tiene FK anulables a
 `rrhh_solicitudes` y a `rrhh_incapacidades`, y el padre real es el que venga con valor. No se
 puede filtrar por "el padre" sin saber cuál es. Se filtra por el padre que corresponda en cada
@@ -439,27 +450,82 @@ disciplina ni revisión: es **hacer que lo incorrecto sea difícil de escribir**
 
 ### 9.1 El cliente con ámbito
 
-Hoy toda consulta empieza con `getSupabase().from('assets')`. En estos dos módulos eso deja de ser
-posible para las tablas del grupo 1:
+> **Diseñado en detalle el 2026-09-11, después de ejecutar el Incremento 1.** Lo que sigue
+> reemplaza el boceto original de esta sección; el cambio de fondo está en el punto 2.
+
+Hoy toda consulta empieza con `getSupabase().from('assets')`. En RRHH e IT Manager eso deja de ser
+posible: `clienteConAmbito(ambito)` pasa a ser la única puerta a la base.
 
 ```ts
 const db = clienteConAmbito(ambito)
-db.tabla('assets')   // el builder YA viene filtrado por empresa
+
+db.tabla('assets')                  // lectura: el builder YA viene filtrado por empresa_id
+db.insertar('assets', { ... })      // alta: inyecta empresa_id; LANZA en consolidado
+db.escribir('assets', id)           // update/delete acotado que FALLA si toca cero filas
 ```
 
-Con dos refuerzos:
+Los tres verbos existen por separado porque los tres modos de falla son distintos:
 
-1. **En escritura, `db.tabla()` inyecta el `empresa_id`.** No se puede insertar en la empresa
-   equivocada porque el llamador no elige la empresa. En consolidado, escribir lanza.
-2. **En las tablas del grupo 2** el cliente expone el filtro por el padre, para que la herencia sea
-   explícita y no un `join` improvisado en cada archivo.
+1. **Leer sin filtro** devuelve filas de otra empresa. Es la fuga obvia.
+2. **Insertar sin empresa** deja una fila que ningún filtro alcanza, o en la empresa equivocada.
+   El llamador no elige la empresa: la pone el ámbito. En consolidado no hay una empresa que
+   elegir, así que lanza — es la barrera real detrás de los botones deshabilitados de §7.
+3. **Escribir acotado y tocar cero filas devuelve `error: null`.** Esto no estaba en el diseño
+   original y apareció unas diez veces en el Incremento 1: la fila estaba fuera del ámbito, el
+   `update` no hacía nada, la acción devolvía éxito y **escribía un renglón en la bitácora sobre
+   algo que nunca pasó**. `db.escribir()` comprueba que haya tocado la fila y devuelve
+   "no existe o está fuera de tu ámbito" si no.
+
+#### Las tablas derivadas llevan su propia `empresa_id`
+
+Cambio respecto del diseño original, que las había puesto en el grupo 2 sin columna, filtradas a
+través del padre. `license_assignments` y `ticket_comments` **reciben `empresa_id`** y se filtran
+igual que todas las demás.
+
+El motivo es lo que enseñó el Incremento 1: **cada camino especial fue una fuga.** Los archivos
+exentos, la co-ocurrencia por archivo, los joins embebidos — en los tres casos la regla distinta
+fue por donde se escapó el dato, y el reporte de costos se escapó justamente por una derivada sin
+empresa. Una sola regla aplicada a seis tablas se verifica; dos reglas bien razonadas se olvidan.
+
+El costo es dato duplicado que podría desincronizarse, y es aceptable: una licencia no cambia de
+empresa porque no hay cruces (§2). Si algún día los hubiera, la propagación se agrega entonces.
+
+#### Por qué esto cierra los joins embebidos
+
+Hay **36 joins** de la forma `employee:employees(...)` en el repo, y son invisibles para cualquier
+regla textual sobre `.from()`: así se escapó la única fuga que llegó a `main` en el Incremento 1.
+
+No hacen falta reglas nuevas para ellos. Casi todos son decorativos —traen `first_name, last_name`
+para pintar un nombre al lado de una fila— y la puerta de entrada al dato es la fila **padre**, no
+el embebido. Con toda tabla padre filtrada, el embebido queda seguro **por inducción**. El caso
+peligroso era exactamente el padre sin empresa, y la sección anterior lo elimina.
 
 ### 9.2 El test que recorre el repo
 
-Falla si aparece un `getSupabase().from('<tabla del grupo 1>')` fuera del cliente con ámbito. Hay
-precedente de tests así en el repo. Se escribe **comprobando comportamiento y no recortando texto
-del fuente**: los que parten el fuente por líneas en blanco ya fallaron acá en Windows por los
-saltos de línea CRLF.
+Falla si aparece un `getSupabase().from('<tabla de tenant>')` fuera del cliente con ámbito. Se
+escribe **comprobando comportamiento y no recortando texto del fuente**: los que parten el fuente
+por líneas en blanco ya fallaron acá en Windows por los saltos de línea CRLF.
+
+> **Historia de esta regla, que conviene no repetir.** El Incremento 1 la escribió así y **no podía
+> pasar nunca**: sin el envoltorio, la arquitectura deja el `.from()` en el archivo y le aplica
+> `aplicarAmbito` a continuación, así que el test marcaba como infracción hasta a los archivos
+> correctamente migrados. Hubo que bajarla a **co-ocurrencia por archivo** —el archivo debe
+> mencionar `aplicarAmbito`—, que es mucho más débil: un archivo con diez consultas y un solo
+> `aplicarAmbito` pasa, y durante la ejecución apareció un caso real aprovechando ese hueco.
+>
+> **El Incremento 2 la devuelve a la forma estricta**, que ahora sí es alcanzable porque el
+> `.from()` desaparece de los dos módulos. Es la verificación POR CONSULTA que el Incremento 1 no
+> pudo tener.
+
+Dos correcciones más que la ejecución del Incremento 1 dejó pendientes:
+
+- **`DIRS` incluye `app/`.** Hoy son solo `lib/rrhh` y `lib/it-manager`, así que una consulta en
+  una ruta de API o en un `page.tsx` no la mira nadie — y ahí vivía la única fuga que llegó a
+  `main`.
+- **Las exenciones se revisan.** Quedan dos de `employees` (`lib/rrhh/guard.ts`, que resuelve el
+  vínculo correo→empleado antes de que exista un ámbito, y `lib/rrhh/padron-actions.ts`, donde el
+  chequeo de correo duplicado debe mirar todo el grupo). Con el envoltorio, hay que confirmar que
+  siguen siendo necesarias y que la exención es de la consulta y no del archivo entero.
 
 ### 9.3 La prueba de aislamiento, a mano
 
@@ -496,22 +562,32 @@ es el incremento que desbloquea todo lo demás.
 > PRIMERA tarea del Incremento 2**, donde además entran cuatro tablas más y con ellas el segundo y
 > el tercer caso de uso que lo justifican.
 
-**Incremento 2 — IT Manager.** Abre con **`clienteConAmbito`** (§9.1), que el Incremento 1 no
-construyó: es la única forma de verificar el filtro POR CONSULTA y no por archivo. Después,
-`empresa_id` en `assets`, `licenses`, `tickets`, `activity_log`; las consultas al cliente con
-ámbito; las 4 rutas API; **recrear la vista `license_assignment_counts` con `empresa_id`** (§4,
-grupo 6); la validación de no-cruce al asignar equipo o licencia; costos y renovaciones por
-empresa; la columna de empresa en el consolidado.
+**Incremento 2 — IT Manager.** Diseñado en detalle el 2026-09-11 (ver §9.1 y §9.2).
 
-Dos cosas que la ejecución del Incremento 1 dejó anotadas para este plan:
+Alcance medido, no estimado: **64 consultas directas** sobre seis tablas (`assets` 21, `tickets` 11,
+`licenses` 10, `activity_log` 10, `license_assignments` 10, `ticket_comments` 2), **36 joins
+embebidos** y **4 rutas API**.
 
-- **Las ESCRITURAS también necesitan ámbito, no solo las lecturas.** Un `update` sin acotar puede
-  modificar a alguien de otra empresa, y un `update` acotado que afecta cero filas devuelve
-  `error: null` — o sea éxito silencioso. Toda escritura acotada necesita comprobar que realmente
-  tocó la fila, y devolver "fuera de tu ámbito" si no.
-- **El guardián no ve `app/`.** Sus `DIRS` son `lib/rrhh` y `lib/it-manager`, así que una consulta
-  en una ruta de `app/api/**` o en un `page.tsx` no la mira nadie. Hay al menos una
-  (`app/api/it-manager/catalogos/route.ts`).
+Cinco pasos, en este orden:
+
+1. **`clienteConAmbito`** (§9.1) y migrar `employees` a él. Va primero porque es la forma en que se
+   escribe todo lo demás; hacerlo al final obligaría a reescribir lo recién migrado.
+2. **Esquema**: `empresa_id` NOT NULL en las seis tablas —las cuatro de hecho **y las dos
+   derivadas** (§9.1)—, con backfill **todo a MPL Asesores**: las otras dos empresas del grupo no
+   tienen ni un empleado. Se elimina `licenses.company`, que quedó sin leer desde el Incremento 1.
+3. **Las 64 consultas** al cliente con ámbito, incluidas las 4 rutas API.
+4. **La vista `license_assignment_counts` recreada con `empresa_id`** (§4, grupo 6), la validación
+   de no-cruce al asignar equipo o licencia, y **el Reporte de Costos acotado a la empresa activa**
+   —hoy muestra el gasto y el catálogo de licencias de todo el grupo—.
+5. **El guardián estricto** (§9.2): cero `.from()` directo, con `app/` incluido en sus directorios.
+
+Decisiones tomadas con el usuario el 2026-09-11:
+
+| Pregunta | Decisión |
+|---|---|
+| ¿Las derivadas llevan `empresa_id` propia? | **Sí** — una sola regla para las seis tablas. El motivo, en §9.1 |
+| ¿El Reporte de Costos qué muestra? | **Solo la empresa activa**, coherente con el resto del portal |
+| ¿A qué empresa va el backfill? | **Todo a MPL Asesores**, sin deducirlo del empleado |
 
 **Incremento 3 — RRHH, tablas de hecho.** `empresa_id` en las **15** tablas de hecho de RRHH (las
 12 ligadas a una persona y las 3 que son propiedad de la empresa); las derivadas por su padre;
