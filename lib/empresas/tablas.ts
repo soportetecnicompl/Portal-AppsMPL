@@ -42,11 +42,17 @@ export const ARCHIVOS_EXENTOS: readonly string[] = [
   // es lo que lo produce. Filtrar acá sería circular. Lee dos columnas (id, jefe_id) y un id por
   // correo — no devuelve datos de nadie.
   'lib/rrhh/guard.ts',
-  // El proceso automático de avisos de vencimiento de vacaciones: no hay una sesión de usuario de
-  // la que resolver un ámbito, y el proceso corre para TODO el grupo en una sola pasada. No hay
-  // fuga porque no hay pantalla: cada persona recibe únicamente el correo de su propio
-  // vencimiento. Ver el comentario junto a `correrAvisosDeVencimiento`.
-  'lib/rrhh/avisos-server.ts',
+  //
+  // `lib/rrhh/avisos-server.ts` ESTUVO acá y se fue: la exención afirmaba algo falso.
+  //
+  // Decía "no hay fuga porque no hay pantalla", y eso solo era cierto del cron. La misma
+  // `correrAvisosDeVencimiento` la dispara un BOTÓN de RRHH (`enviarAvisosDeVencimiento`), cuyo
+  // resultado vuelve al navegador con los nombres de los fallidos y los omitidos del grupo
+  // entero, y con contadores que dicen cuánta gente tiene. Ahora los dos procesos reciben
+  // `Ambito | null` y el botón pasa el suyo; el `null` del cron es el único camino sin filtro y
+  // está escrito en el llamador (`app/api/rrhh/avisos-diarios/route.ts`), que es donde se ve.
+  // Como el archivo ya referencia `aplicarAmbito`, tampoco necesita exención para el guardián.
+  //
   // El chequeo de correo duplicado del alta NO se filtra por ámbito, y es a propósito:
   // `employees.email` es único sobre TODO el grupo —una persona es una sola fila aunque cambie de
   // empresa (ver §8 del diseño)— así que filtrar esa búsqueda dejaría pasar un alta duplicada de

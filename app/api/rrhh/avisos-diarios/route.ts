@@ -50,8 +50,13 @@ export async function GET(request: Request) {
     // En serie y no con Promise.all: los dos procesos escriben en la misma tabla de reservas y los
     // dos mandan correo por Resend. Solaparlos no ahorra nada apreciable —son decenas de filas— y
     // duplicaría la tasa de envío contra el mismo límite.
-    const vencimientos = await correrAvisosDeVencimiento(hoy)
-    const firmas = await correrRecordatoriosDeFirma(hoy)
+    // `null` es el ámbito, y es el ÚNICO llamador que puede pasarlo: acá no hay sesión de la que
+    // resolver una empresa y el proceso tiene que correr para todo el grupo —MPL Asesores, AISA,
+    // ACC y las que vengan— en una sola pasada. No hay fuga porque no hay pantalla: cada persona
+    // recibe solo el correo de su propio vencimiento y este resultado vuelve al cron y al log.
+    // El botón de RRHH (lib/rrhh/avisos-actions.ts) pasa el ámbito de quien lo aprieta.
+    const vencimientos = await correrAvisosDeVencimiento(hoy, null)
+    const firmas = await correrRecordatoriosDeFirma(hoy, null)
 
     // Los fallidos van en el cuerpo Y en el log: el cuerpo lo ve quien llame a mano, el log es lo
     // que queda cuando lo llamó el cron y nadie estaba mirando.
