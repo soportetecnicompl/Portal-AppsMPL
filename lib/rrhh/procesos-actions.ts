@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA } from './alcance'
 import { requireRrhhPerms } from './guard'
+import { aplicarAmbito } from '@/lib/empresas/ambito'
 import { bloqueos, puedeCerrar, resolverTareas } from './procesos'
 import {
   getPlantilla, getProceso, getProcesoAbierto, getRealidad, getTareas, type Proceso,
@@ -355,7 +356,7 @@ export async function desmarcarTarea(tareaId: string): Promise<Resultado> {
  * real, no sobre el día en que alguien se acordó de cerrar el trámite.
  */
 export async function cerrarProceso(procesoId: string): Promise<Resultado> {
-  const { perms, alcance } = await requireRrhhPerms()
+  const { perms, alcance, ambito } = await requireRrhhPerms()
   if (!perms.canEdit) return { ok: false, error: 'No tenés permiso para cerrar procesos' }
 
   const hoy = new Date().toISOString().slice(0, 10)
@@ -378,7 +379,7 @@ export async function cerrarProceso(procesoId: string): Promise<Resultado> {
   // "completado" de alguien que el sistema sigue considerando activo — la respuesta equivocada, en
   // silencio, y justo la que la planilla leería.
   if (proceso.tipo === 'offboarding') {
-    const { error } = await sb
+    let qBaja = sb
       .from('employees')
       .update({
         status: 'inactive',
@@ -386,6 +387,8 @@ export async function cerrarProceso(procesoId: string): Promise<Resultado> {
         estado_laboral: 'inactivo',
       })
       .eq('id', proceso.employee_id)
+    qBaja = aplicarAmbito(qBaja, ambito)
+    const { error } = await qBaja
     if (error) return { ok: false, error: `No se pudo dar de baja al colaborador: ${error.message}` }
   }
 

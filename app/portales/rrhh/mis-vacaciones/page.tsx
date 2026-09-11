@@ -53,7 +53,7 @@ export default async function MisVacacionesPage() {
 
   const [yo, saldo, solicitudes, ausencias, feriados] = await Promise.all([
     getColaborador(ambito, alcance, employeeId),
-    getSaldo(alcance, employeeId, hoy),
+    getSaldo(ambito, alcance, employeeId, hoy),
     getSolicitudes(alcance, { employeeId }),
     getAusencias(alcance, employeeId),
     getFeriados(),

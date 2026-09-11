@@ -78,7 +78,7 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
   const [contratoDocumento, previa] = await Promise.all([
     idVigente ? getContratoDocumento(alcance, verComp, idVigente) : Promise.resolve(null),
     idVigente && verComp
-      ? getVistaPreviaContrato(alcance, idVigente, hoy)
+      ? getVistaPreviaContrato(ambito, alcance, idVigente, hoy)
       : Promise.resolve(null),
   ])
 

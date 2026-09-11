@@ -70,13 +70,13 @@ export default async function InicioPage() {
 
   const [yo, saldo, solicitudes, incapacidades, ausencias, feriados, contratosPorFirmar, autoevaluaciones] = await Promise.all([
     getColaborador(ambito, alcance, employeeId),
-    getSaldo(alcance, employeeId, hoy),
+    getSaldo(ambito, alcance, employeeId, hoy),
     getSolicitudes(alcance, { employeeId }),
     getIncapacidadesDe(alcance, employeeId),
     // Mismo criterio que el calendario: con alcance 'propio' se ve el departamento con los motivos
     // sensibles velados; con cualquier otro, lo que el alcance ya permite.
     alcance.tipo === 'propio'
-      ? getAusenciasDelDepartamento(employeeId, visible.desde, hasta)
+      ? getAusenciasDelDepartamento(ambito, employeeId, visible.desde, hasta)
       : getAusenciasDelRango(alcance, visible.desde, hasta),
     getFeriados(),
     // Sólo el id y la fecha: el tablero necesita saber que hay algo pendiente, no leer el contrato.

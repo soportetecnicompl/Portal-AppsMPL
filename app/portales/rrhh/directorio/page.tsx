@@ -11,8 +11,8 @@ import { Migaja } from '@/components/migaja'
  * otra cosa. Lo que hace segura esa excepción es la lista de columnas, no un permiso.
  */
 export default async function DirectorioPage() {
-  const { email } = await requireRrhhPerms()
-  const personas = await getDirectorio(email)
+  const { email, ambito } = await requireRrhhPerms()
+  const personas = await getDirectorio(ambito, email)
 
   return (
     <div className="p-6 space-y-5">

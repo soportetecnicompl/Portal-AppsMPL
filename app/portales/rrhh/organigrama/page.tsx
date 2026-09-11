@@ -14,7 +14,7 @@ export default async function OrganigramaPage() {
   // pares, ni otras ramas.
   const soloLinea = alcance.tipo === 'propio'
   const [padron, departamentos] = await Promise.all([
-    soloLinea ? getLineaDeMando(alcance.employeeId) : getPadronOrganigrama(alcance),
+    soloLinea ? getLineaDeMando(ambito, alcance.employeeId) : getPadronOrganigrama(ambito, alcance),
     // Los inactivos también: alguien puede seguir asignado a un departamento desactivado, y la
     // vista agrupada tiene que poder nombrarlo en vez de decir "desconocido".
     getDepartamentos(ambito, { incluirInactivos: true }),

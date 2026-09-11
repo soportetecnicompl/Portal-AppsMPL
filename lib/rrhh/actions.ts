@@ -4,7 +4,7 @@ import { getSupabase } from '@/lib/supabase/server'
 import { requireRrhhPerms } from './guard'
 import { normalizarCodigo, normalizarNombre } from './normalizar'
 import { getCentrosCosto, getDepartamentos } from './catalogos'
-import type { Ambito } from '@/lib/empresas/ambito'
+import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
 import type { CentroCosto } from './types'
 
 const RUTA = '/portales/rrhh'
@@ -131,10 +131,9 @@ export async function actualizarDepartamento(
   // tabla, el reporte de costos y el selector de tickets hasta que alguien editara a cada
   // persona una por una.
   if (parche.nombre !== undefined) {
-    const { error: errorDept } = await sb
-      .from('employees')
-      .update({ dept: parche.nombre as string })
-      .eq('departamento_id', id)
+    let qDept = sb.from('employees').update({ dept: parche.nombre as string }).eq('departamento_id', id)
+    qDept = aplicarAmbito(qDept, permitido.ambito)
+    const { error: errorDept } = await qDept
     if (errorDept) return { error: errorDept.message }
   }
 
@@ -158,10 +157,9 @@ export async function fusionarDepartamentos(origenId: string, destinoId: string)
   if (origenId === destinoId) return { error: 'El departamento de origen y el de destino son el mismo' }
 
   const sb = getSupabase()
-  const { error: errorMover } = await sb
-    .from('employees')
-    .update({ departamento_id: destinoId })
-    .eq('departamento_id', origenId)
+  let qMover = sb.from('employees').update({ departamento_id: destinoId }).eq('departamento_id', origenId)
+  qMover = aplicarAmbito(qMover, permitido.ambito)
+  const { error: errorMover } = await qMover
   if (errorMover) return { error: errorMover.message }
 
   const { error: errorBaja } = await sb
@@ -201,20 +199,18 @@ export async function asignarDepartamento(
 
   const sb = getSupabase()
 
-  const { data: antes, error: errorAntes } = await sb
-    .from('employees')
-    .select('departamento_id')
-    .eq('id', employeeId)
-    .maybeSingle()
+  let qAntes = sb.from('employees').select('departamento_id').eq('id', employeeId)
+  qAntes = aplicarAmbito(qAntes, permitido.ambito)
+  const { data: antes, error: errorAntes } = await qAntes.maybeSingle()
   if (errorAntes) return { error: `No se pudo leer el departamento actual: ${errorAntes.message}` }
+  if (!antes) return { error: 'Ese colaborador no existe o está fuera de tu ámbito' }
 
   const anterior = (antes as { departamento_id: string | null } | null)?.departamento_id ?? null
   if (anterior === departamentoId) return { ok: true }
 
-  const { error } = await sb
-    .from('employees')
-    .update({ departamento_id: departamentoId })
-    .eq('id', employeeId)
+  let qUpdate = sb.from('employees').update({ departamento_id: departamentoId }).eq('id', employeeId)
+  qUpdate = aplicarAmbito(qUpdate, permitido.ambito)
+  const { error } = await qUpdate
   if (error) return { error: error.message }
 
   // Ver el bloque de arriba: de "sin departamento" a uno no es un traslado.
@@ -268,19 +264,20 @@ export async function asignarPuesto(
 
   const sb = getSupabase()
 
-  const { data: antes, error: errorAntes } = await sb
-    .from('employees')
-    .select('puesto_id')
-    .eq('id', employeeId)
-    .maybeSingle()
+  let qAntes = sb.from('employees').select('puesto_id').eq('id', employeeId)
+  qAntes = aplicarAmbito(qAntes, permitido.ambito)
+  const { data: antes, error: errorAntes } = await qAntes.maybeSingle()
   if (errorAntes) return { error: `No se pudo leer el puesto actual: ${errorAntes.message}` }
+  if (!antes) return { error: 'Ese colaborador no existe o está fuera de tu ámbito' }
 
   const anterior = (antes as { puesto_id: string | null } | null)?.puesto_id ?? null
   // Sin cambio no se escribe nada: un movimiento por guardar el mismo valor llenaría la bitácora
   // de renglones que no dicen nada, y taparía los que sí.
   if (anterior === puestoId) return { ok: true }
 
-  const { error } = await sb.from('employees').update({ puesto_id: puestoId }).eq('id', employeeId)
+  let qUpdate = sb.from('employees').update({ puesto_id: puestoId }).eq('id', employeeId)
+  qUpdate = aplicarAmbito(qUpdate, permitido.ambito)
+  const { error } = await qUpdate
   if (error) return { error: error.message }
 
   const nombres = await nombresDeCatalogo('rrhh_puestos', [anterior, puestoId])
@@ -316,15 +313,22 @@ async function nombresDeCatalogo(
     .map(p => [p.id, p.nombre]))
 }
 
-/** Asigna la empresa de un colaborador. El backfill los dejó todos en la principal. */
+/**
+ * Asigna la empresa de un colaborador. El backfill los dejó todos en la principal.
+ *
+ * El `.eq('id', employeeId)` se acota además con `aplicarAmbito`: sin eso, alguien con el ámbito
+ * de AISA podría escribir `empresa_id` sobre una fila de MPL Asesores con solo conocer su uuid.
+ * El filtro va sobre el valor ACTUAL de `empresa_id` —la empresa de la que sale la persona—, así
+ * que mover a alguien HACIA tu empresa exige tener acceso a la empresa de la que viene. Es la
+ * misma regla que "no editás lo que no es tuyo" aplicada a un traslado.
+ */
 export async function asignarEmpresa(employeeId: string, empresaId: string): Promise<Resultado> {
   const permitido = await exigirEdicion()
   if ('error' in permitido) return permitido
 
-  const { error } = await getSupabase()
-    .from('employees')
-    .update({ empresa_id: empresaId })
-    .eq('id', employeeId)
+  let q = getSupabase().from('employees').update({ empresa_id: empresaId }).eq('id', employeeId)
+  q = aplicarAmbito(q, permitido.ambito)
+  const { error } = await q
   if (error) return { error: error.message }
   revalidar()
   return { ok: true }

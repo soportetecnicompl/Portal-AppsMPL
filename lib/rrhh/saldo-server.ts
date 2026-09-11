@@ -1,6 +1,7 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA, type Alcance } from './alcance'
+import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
 import { agruparTomas, calcularSaldo, periodosDe, type Periodo, type Saldo } from './saldo'
 
 /**
@@ -50,6 +51,7 @@ interface PeriodoFila {
  * afirmación sobre sus vacaciones, no sobre los permisos de quien consulta.
  */
 export async function getSaldo(
+  ambito: Ambito,
   alcance: Alcance,
   employeeId: string,
   hoy: string,
@@ -57,8 +59,10 @@ export async function getSaldo(
   if (!alcanzaA(alcance, employeeId)) return null
 
   const sb = getSupabase()
+  let qEmp = sb.from('employees').select('start_date').eq('id', employeeId)
+  qEmp = aplicarAmbito(qEmp, ambito)
   const [{ data: emp }, { data: filas }, { data: ausencias }] = await Promise.all([
-    sb.from('employees').select('start_date').eq('id', employeeId).maybeSingle(),
+    qEmp.maybeSingle(),
     sb.from('rrhh_periodos_vacaciones')
       .select('id,numero,desde,hasta,dias_derecho,dias_iniciales')
       .eq('employee_id', employeeId),
@@ -124,11 +128,12 @@ export async function getSaldo(
  * solicitud igual, y 0 hace que la validación de saldo también la rechace. Falla cerrado.
  */
 export async function getDisponible(
+  ambito: Ambito,
   alcance: Alcance,
   employeeId: string,
   hoy: string,
 ): Promise<number> {
-  const s = await getSaldo(alcance, employeeId, hoy)
+  const s = await getSaldo(ambito, alcance, employeeId, hoy)
   return s?.saldo.disponible ?? 0
 }
 
@@ -143,6 +148,12 @@ export async function getDisponible(
  * NO recibe alcance, y es deliberado: lo usa el proceso automático de avisos, que no actúa en
  * nombre de nadie. No devuelve nombres ni correos ni salarios; devuelve un saldo por id, y quien
  * llama decide qué hacer con él. La puerta de ese proceso es el secreto del endpoint, no un rol.
+ *
+ * Tampoco recibe ámbito, por la misma razón: el proceso de avisos corre para TODO el grupo, no
+ * para la empresa de nadie en particular —no hay una sesión con un ámbito que pasarle—. Cada
+ * persona recibe SOLO el aviso de su propio vencimiento (ver `correrAvisosDeVencimiento` en
+ * avisos-server.ts, que está en `ARCHIVOS_EXENTOS` por el mismo motivo), así que no hay fuga:
+ * nadie ve el saldo de otra persona, de su empresa o de otra.
  */
 export async function getSaldosDelPadron(
   hoy: string,

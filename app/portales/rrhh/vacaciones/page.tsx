@@ -76,7 +76,7 @@ export default async function VacacionesPage() {
   // sola fila no hay ambigüedad sobre de quién es. Para una jefatura o para RRHH, que eligen a
   // quién, mostrar "tu saldo" sería el saldo de la persona equivocada.
   const unico = colaboradores.length === 1 ? colaboradores[0] : undefined
-  const saldoPropio = unico ? (await getSaldo(alcance, unico.id, hoy))?.saldo.disponible ?? null : null
+  const saldoPropio = unico ? (await getSaldo(ambito, alcance, unico.id, hoy))?.saldo.disponible ?? null : null
 
   return (
     <div className="p-6 space-y-5">

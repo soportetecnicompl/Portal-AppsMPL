@@ -1,6 +1,7 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA, aplicarAlcance, type Alcance } from './alcance'
+import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
 import { resumirFeriados, type FilaFeriado } from './habiles'
 import { velarAjenas } from './calendario'
 import type { ClienteRrhh } from './cliente'
@@ -243,6 +244,7 @@ export async function getAusenciasDelRango(
  * módulo sigue pasando por `aplicarAlcance`.
  */
 export async function getAusenciasDelDepartamento(
+  ambito: Ambito,
   employeeId: string,
   desde: string,
   hasta: string,
@@ -252,11 +254,9 @@ export async function getAusenciasDelDepartamento(
   // Quiénes son sus compañeros. Se resuelve en una consulta aparte, y no con un filtro sobre el
   // recurso embebido, para que el conjunto de personas sea EXPLÍCITO y auditable: lo que entra al
   // `.in()` de abajo es exactamente esta lista y nada más.
-  const { data: yo, error: errorYo } = await cliente
-    .from('employees')
-    .select('id,departamento_id')
-    .eq('id', employeeId)
-    .maybeSingle()
+  let qYo = cliente.from('employees').select('id,departamento_id').eq('id', employeeId)
+  qYo = aplicarAmbito(qYo, ambito)
+  const { data: yo, error: errorYo } = await qYo.maybeSingle()
   if (errorYo) throw new Error(`No se pudo resolver tu departamento: ${errorYo.message}`)
 
   const departamentoId = (yo as { departamento_id: string | null } | null)?.departamento_id ?? null
@@ -266,12 +266,14 @@ export async function getAusenciasDelDepartamento(
   // razón que la pantalla puede explicar.
   let ids = [employeeId]
   if (departamentoId) {
-    const { data: pares, error: errorPares } = await cliente
+    let qPares = cliente
       .from('employees')
       .select('id')
       .eq('departamento_id', departamentoId)
       .eq('status', 'active')
       .limit(LIMITE_AUSENCIAS)
+    qPares = aplicarAmbito(qPares, ambito)
+    const { data: pares, error: errorPares } = await qPares
     if (errorPares) throw new Error(`No se pudo leer tu departamento: ${errorPares.message}`)
     ids = [...new Set([employeeId, ...((pares ?? []) as { id: string }[]).map(p => p.id)])]
   }

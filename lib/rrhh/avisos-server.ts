@@ -22,6 +22,19 @@ import {
  * ── Por qué reserva antes de enviar ──
  * Ver el bloque de la migración 20260904000000. En corto: entre "mandar dos veces" y "perder un
  * aviso", se elige perder — un correo repetido todos los días enseña a ignorar los correos.
+ *
+ * ── Por qué `correrAvisosDeVencimiento` lee `employees` SIN ámbito ──
+ * Es un proceso automático, no una petición de un usuario: no hay una sesión con un ámbito que
+ * resolver, y el proceso tiene que correr para TODO el grupo —MPL Asesores, AISA, ACC y las que
+ * vengan— en una sola pasada, igual que hoy corre para toda la empresa única. Filtrar por ámbito
+ * acá no tendría de quién ser: no hay a nadie a quien preguntarle "¿qué empresa estás viendo?".
+ *
+ * Y no hace falta: no le muestra nada a nadie. Cada persona recibe SOLO el correo de su propio
+ * vencimiento —`aviso.email` es su propio correo, `correoDeAviso` arma el contenido con sus
+ * propios datos— así que no hay una pantalla ni una fila de más que una persona de otra empresa
+ * pueda ver. Es la misma razón por la que `lib/rrhh/guard.ts` está exento: acá tampoco hay ámbito
+ * que aplicar, solo que en vez de ser el módulo que LO PRODUCE, es un proceso que no lo necesita.
+ * Este archivo está en `ARCHIVOS_EXENTOS` (lib/empresas/tablas.ts) por este motivo.
  */
 
 export interface ResultadoAvisos {

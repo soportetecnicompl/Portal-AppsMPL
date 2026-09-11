@@ -42,4 +42,18 @@ export const ARCHIVOS_EXENTOS: readonly string[] = [
   // es lo que lo produce. Filtrar acá sería circular. Lee dos columnas (id, jefe_id) y un id por
   // correo — no devuelve datos de nadie.
   'lib/rrhh/guard.ts',
+  // El proceso automático de avisos de vencimiento de vacaciones: no hay una sesión de usuario de
+  // la que resolver un ámbito, y el proceso corre para TODO el grupo en una sola pasada. No hay
+  // fuga porque no hay pantalla: cada persona recibe únicamente el correo de su propio
+  // vencimiento. Ver el comentario junto a `correrAvisosDeVencimiento`.
+  'lib/rrhh/avisos-server.ts',
+  // El chequeo de correo duplicado del alta NO se filtra por ámbito, y es a propósito:
+  // `employees.email` es único sobre TODO el grupo —una persona es una sola fila aunque cambie de
+  // empresa (ver §8 del diseño)— así que filtrar esa búsqueda dejaría pasar un alta duplicada de
+  // alguien que ya está en OTRA empresa, y el `insert` fallaría igual pero con un 23505 de
+  // PostgREST en vez del mensaje amigable que este chequeo existe para dar. La fuga que sí importa
+  // —mostrar el NOMBRE de esa persona a quien no debería verlo— se cierra con `alcanzaAEmpresa`
+  // sobre la fila encontrada, no con un filtro en la consulta. Y la empresa del alta la decide
+  // `empresaParaEscribir(ambito)`, no el formulario. Ver los comentarios en `crearColaborador`.
+  'lib/rrhh/padron-actions.ts',
 ]

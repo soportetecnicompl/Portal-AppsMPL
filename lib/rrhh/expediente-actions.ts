@@ -6,6 +6,7 @@ import { alcanceDeEdicion, sanearContacto, sanearIdentidad } from './autoservici
 import { miColaboradorId, requireRrhhPerms } from './guard'
 import { crearíaCiclo } from './organigrama'
 import { COLUMNAS_MANDO, type AristaMando } from './types'
+import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
 
 const RUTA = '/portales/rrhh'
 const revalidar = () => revalidatePath(RUTA, 'layout')
@@ -30,8 +31,8 @@ type Resultado = { error: string } | { ok: true }
 async function exigir(
   employeeId: string,
   opciones: { compensacion?: boolean; borrado?: boolean } = {},
-): Promise<{ error: string } | { ok: true; email: string }> {
-  const { email, perms, alcance } = await requireRrhhPerms()
+): Promise<{ error: string } | { ok: true; email: string; ambito: Ambito }> {
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
   if (opciones.borrado ? !perms.canDelete : !perms.canEdit) {
     return { error: 'No tienes permiso para modificar expedientes' }
@@ -44,7 +45,7 @@ async function exigir(
   if (!alcanzaA(alcance, employeeId)) {
     return { error: 'Ese colaborador está fuera de tu alcance' }
   }
-  return { ok: true, email }
+  return { ok: true, email, ambito }
 }
 
 // ── Expediente: identidad y contacto ────────────────────────────────────────────
@@ -361,6 +362,10 @@ export async function registrarMovimiento(
  * Se lee el organigrama COMPLETO, sin filtrar por alcance, y es deliberado: un ciclo puede pasar
  * por alguien que quien asigna no ve. Comprobarlo solo dentro de su alcance dejaría pasar
  * exactamente los ciclos que no puede ver. Se leen dos columnas de ~60 filas.
+ *
+ * SÍ se filtra por ÁMBITO: el organigrama no cruza de empresa (una jefatura es de la misma
+ * empresa que su equipo), así que acotar la lectura a la empresa de quien asigna no pierde ningún
+ * ciclo real y evita traer el padrón de las demás.
  */
 export async function asignarJefe(
   employeeId: string,
@@ -376,7 +381,9 @@ export async function asignarJefe(
       return { error: 'Un colaborador no puede ser su propia jefatura' }
     }
 
-    const { data, error } = await sb.from('employees').select(COLUMNAS_MANDO)
+    let qOrganigrama = sb.from('employees').select(COLUMNAS_MANDO)
+    qOrganigrama = aplicarAmbito(qOrganigrama, permitido.ambito)
+    const { data, error } = await qOrganigrama
     if (error) return { error: `No se pudo leer el organigrama: ${error.message}` }
 
     const aristas = (data ?? []) as unknown as AristaMando[]
@@ -388,13 +395,13 @@ export async function asignarJefe(
     }
   }
 
-  const { data: antes } = await sb
-    .from('employees')
-    .select('jefe_id')
-    .eq('id', employeeId)
-    .maybeSingle()
+  let qAntes = sb.from('employees').select('jefe_id').eq('id', employeeId)
+  qAntes = aplicarAmbito(qAntes, permitido.ambito)
+  const { data: antes } = await qAntes.maybeSingle()
 
-  const { error } = await sb.from('employees').update({ jefe_id: jefeId }).eq('id', employeeId)
+  let qUpdate = sb.from('employees').update({ jefe_id: jefeId }).eq('id', employeeId)
+  qUpdate = aplicarAmbito(qUpdate, permitido.ambito)
+  const { error } = await qUpdate
   if (error) return { error: error.message }
 
   // El cambio de jefatura queda en la bitácora: es un movimiento del expediente, igual que un
@@ -412,7 +419,7 @@ export async function asignarJefe(
   // `asignarDepartamento`; acá faltaba. La migración 20260903000005 repara las filas viejas.
   const anterior = (antes as { jefe_id: string | null } | null)?.jefe_id ?? null
   if (anterior !== jefeId) {
-    const nombres = await nombresDeEmpleados([anterior, jefeId])
+    const nombres = await nombresDeEmpleados(permitido.ambito, [anterior, jefeId])
     await sb.from('rrhh_movimientos').insert({
       employee_id: employeeId,
       tipo: 'cambio_jefatura',
@@ -434,15 +441,21 @@ export async function asignarJefe(
  * fila que quien llama pudo escribir, y sólo se usa para rotular ese renglón. No abre ninguna
  * lectura nueva — el `employees` completo ya se lee unas líneas más arriba para detectar ciclos,
  * por el mismo motivo: una jefatura puede estar fuera del alcance de quien asigna.
+ *
+ * SÍ recibe ámbito: si `jefeId` viniera de otra empresa (no debería, pero esta función no es el
+ * lugar que lo impide), filtrar acá evita que su nombre viaje a la bitácora de una jefatura que no
+ * debería verlo. Sin el nombre, cae al genérico "jefatura no encontrada" — degradación segura.
  */
-async function nombresDeEmpleados(ids: (string | null)[]): Promise<Map<string, string>> {
+async function nombresDeEmpleados(
+  ambito: Ambito,
+  ids: (string | null)[],
+): Promise<Map<string, string>> {
   const reales = ids.filter((x): x is string => x !== null)
   if (reales.length === 0) return new Map()
 
-  const { data } = await getSupabase()
-    .from('employees')
-    .select('id,first_name,last_name')
-    .in('id', reales)
+  let q = getSupabase().from('employees').select('id,first_name,last_name').in('id', reales)
+  q = aplicarAmbito(q, ambito)
+  const { data } = await q
 
   type Fila = { id: string; first_name: string; last_name: string }
   return new Map(((data ?? []) as unknown as Fila[])
