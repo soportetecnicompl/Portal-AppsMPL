@@ -4,8 +4,9 @@ import { getSupabase } from '@/lib/supabase/server'
 import { requireITManagerPerms } from './guard'
 import { notifyITManagerChange } from './realtime'
 import { falla } from './errores'
-import { aplicarAmbito, empresaParaEscribir } from '@/lib/empresas/ambito'
+import { aplicarAmbito } from '@/lib/empresas/ambito'
 import { clienteConAmbito, type ClienteConAmbito } from '@/lib/empresas/cliente'
+import { errorDeEscrituraAcotada } from '@/lib/empresas/escritura'
 import {
   empleadoEditarSchema,
   equipoCrearSchema, equipoEditarSchema,
@@ -41,25 +42,53 @@ const revalidate = async () => {
 
 const NO_AUTORIZADO = { error: 'No tienes permiso para esta acción' }
 
+/**
+ * El §2 del diseño: NO HAY CRUCES entre empresas, sin excepción por modo de vista.
+ *
+ * Las validaciones de ámbito no alcanzan para esto. En el consolidado las dos lecturas se filtran
+ * con `in(empresa_id, [A,B])`, así que un empleado de A y un equipo de B pasan las DOS y la
+ * escritura procede. Lo que hace falta no es "cada uno está en mi ámbito" sino que las dos empresas
+ * COINCIDAN, y por eso cada acción con dos lados compara los `empresa_id` que ya leyó.
+ *
+ * Y es alcanzable con la interfaz normal: el §7 solo prohíbe CREAR en consolidado, no editar, y en
+ * "Todas las empresas" el selector lista personas y equipos de todas.
+ */
+const CRUCE_EQUIPO =
+  'El equipo y la persona son de empresas distintas: no se puede asignar entre empresas.'
+const CRUCE_LICENCIA =
+  'La licencia y la persona son de empresas distintas: no se puede asignar entre empresas.'
+
 // ─── Activity Log ───────────────────────────────────────────
 /**
  * Registra un movimiento. `actor` es el correo de la sesión: sin él el
  * historial no dice quién hizo el cambio, que era el hueco más grande de la
  * auditoría 2026-08-21.
  *
- * Recibe el `db` ya armado (no el `ambito`) porque cada llamador de este archivo ya tiene el suyo
- * para su propia escritura: pedirle un segundo `clienteConAmbito(ambito)` acá sería construir el
- * mismo cliente dos veces. `db.insertar` pone el `empresa_id` — `activity_log` lo exige desde la
- * Task 3 — y sigue siendo best-effort: un fallo se loguea pero no tumba la mutación que ya ocurrió.
+ * ── La empresa del renglón sale de la FILA AFECTADA, no del ámbito ──
+ * Un renglón de `activity_log` pertenece a la empresa de la cosa que cambió —el equipo, la
+ * licencia, la persona—, no a la empresa "activa" de quien lo hizo. Por eso `empresaId` es un
+ * parámetro y no se deduce acá.
+ *
+ * No es solo semántica: con `db.insertar` esto ROMPÍA toda mutación en el consolidado.
+ * `db.insertar` llama a `empresaParaEscribir`, que LANZA con `tipo: 'varias'`, y el ámbito
+ * consolidado no es un caso de borde —es el que `elegirAmbito` da por defecto a quien puede verlo—.
+ * La escritura se aplicaba (el consolidado filtra con `in` y funciona) y después la acción
+ * rechazaba: fila modificada y error en pantalla. La peor era `cerrarProceso` de RRHH, donde el
+ * reintento contestaba "El proceso ya está cerrado".
+ *
+ * Sigue recibiendo el `db` ya armado (no el `ambito`) porque cada llamador de este archivo ya tiene
+ * el suyo para su propia escritura, y sigue siendo best-effort: un fallo se loguea pero no tumba la
+ * mutación que ya ocurrió. Lo que cambió es que en consolidado ya no hay fallo que loguear.
  */
 async function logActivity(
   db: ClienteConAmbito,
+  empresaId: string | null | undefined,
   actor: string,
   type: ActivityType,
   description: string,
   ids: { employeeId?: string | null; assetId?: string | null; licenseId?: string | null } = {},
 ) {
-  const { error } = await db.insertar('activity_log', {
+  const { error } = await db.insertarEnEmpresa('activity_log', empresaId, {
     type,
     description,
     employee_id: ids.employeeId ?? null,
@@ -111,7 +140,9 @@ export async function updateEmployee(id: string, input: unknown): Promise<Result
   // Leído y acotado ANTES de escribir: sin este corte, un `update` acotado por ámbito que no
   // encuentra su fila devuelve `error: null` (éxito silencioso) y encima loguea "usuario
   // actualizado" para alguien que nunca se tocó. Ver lib/empresas/escritura.ts.
-  const { data: antes } = await db.tabla('employees', 'first_name,last_name').eq('id', id).maybeSingle()
+  // `empresa_id` viene en el MISMO select: es la empresa del renglón de bitácora de más abajo, y
+  // traerla acá no cuesta una consulta más. Ver el docstring de `logActivity`.
+  const { data: antes } = await db.tabla('employees', 'empresa_id,first_name,last_name').eq('id', id).maybeSingle()
   if (!antes) return { error: 'Ese usuario no existe o está fuera de tu ámbito' }
 
   // Sigue con `.from()` directo a propósito: `falla()` necesita el `.code` del error crudo de
@@ -123,7 +154,7 @@ export async function updateEmployee(id: string, input: unknown): Promise<Result
 
   const nombre = `${antes.first_name} ${antes.last_name}`
   const campos = Object.keys(parsed.data).join(', ')
-  await logActivity(db, email, 'employee_update', `Usuario actualizado: ${nombre} (${campos})`, { employeeId: id })
+  await logActivity(db, antes.empresa_id, email, 'employee_update', `Usuario actualizado: ${nombre} (${campos})`, { employeeId: id })
   await revalidate()
   return { success: true }
 }
@@ -140,7 +171,7 @@ export async function deleteEmployee(id: string): Promise<Resultado> {
 
   // Mismo corte que updateEmployee: sin él, borrar un id de otra empresa devolvía éxito sin
   // haber borrado nada, y el log decía "usuario eliminado" de alguien que sigue ahí.
-  const { data: antes } = await db.tabla('employees', 'first_name,last_name,email')
+  const { data: antes } = await db.tabla('employees', 'empresa_id,first_name,last_name,email')
     .eq('id', id)
     .maybeSingle()
   if (!antes) return { error: 'Ese usuario no existe o está fuera de tu ámbito' }
@@ -152,9 +183,10 @@ export async function deleteEmployee(id: string): Promise<Resultado> {
   const { error } = await qDelete
   if (error) return falla(error, { porDefecto: 'No se pudo eliminar el usuario.' })
 
-  // Sin employeeId: la fila ya no existe y la FK es ON DELETE SET NULL.
+  // Sin employeeId: la fila ya no existe y la FK es ON DELETE SET NULL. La EMPRESA sí se conserva
+  // —se leyó antes de borrar—: el renglón de bitácora es de la empresa de quien se dio de baja.
   const nombre = `${antes.first_name} ${antes.last_name} (${antes.email})`
-  await logActivity(db, email, 'employee_delete', `Usuario eliminado: ${nombre}`)
+  await logActivity(db, antes.empresa_id, email, 'employee_delete', `Usuario eliminado: ${nombre}`)
   await revalidate()
   return { success: true }
 }
@@ -168,11 +200,14 @@ export async function createAsset(input: unknown): Promise<Resultado> {
   if (!parsed.success) return { error: primerError(parsed) }
 
   const db = clienteConAmbito(ambito)
-  const { data, error } = await db.insertar('assets', parsed.data)
+  // `empresa` es la empresa en la que `insertar` escribió: la del equipo recién creado, que es la
+  // que va al renglón de bitácora. Acá no puede ser el consolidado —`insertar` lanza antes—, pero
+  // se toma del resultado y no de `empresaParaEscribir` para no resolver la empresa dos veces.
+  const { data, error, empresa } = await db.insertar('assets', parsed.data)
   if (error) return falla({ message: error }, { porDefecto: 'No se pudo crear el equipo.' })
   const asset = data[0] as { id: string }
 
-  await logActivity(db, email, 'asset_create', `Equipo agregado al inventario: ${parsed.data.brand} ${parsed.data.model}`.trimEnd(), { assetId: asset.id })
+  await logActivity(db, empresa, email, 'asset_create', `Equipo agregado al inventario: ${parsed.data.brand} ${parsed.data.model}`.trimEnd(), { assetId: asset.id })
   await revalidate()
   return { success: true }
 }
@@ -191,14 +226,14 @@ export async function updateAsset(id: string, input: unknown): Promise<Resultado
   // Leído y acotado ANTES de escribir, mismo motivo que updateEmployee: sin este corte el
   // `update` de abajo tocaba cero filas para un id de otra empresa (o inexistente) y `error`
   // salía `null` igual — éxito silencioso con la etiqueta "Equipo" en el log.
-  const { data: antes } = await db.tabla('assets', 'brand,model').eq('id', id).maybeSingle()
+  const { data: antes } = await db.tabla('assets', 'empresa_id,brand,model').eq('id', id).maybeSingle()
   if (!antes) return { error: 'Ese equipo no existe o está fuera de tu ámbito' }
 
   const error = await db.escribir('assets', id, parsed.data, 'Ese equipo')
   if (error) return { error }
 
   const etiqueta = `${antes.brand} ${antes.model}`.trimEnd()
-  await logActivity(db, email, 'asset_update', `Equipo actualizado: ${etiqueta} (${Object.keys(parsed.data).join(', ')})`, { assetId: id })
+  await logActivity(db, antes.empresa_id, email, 'asset_update', `Equipo actualizado: ${etiqueta} (${Object.keys(parsed.data).join(', ')})`, { assetId: id })
   await revalidate()
   return { success: true }
 }
@@ -211,14 +246,14 @@ export async function deleteAsset(id: string): Promise<Resultado> {
   if (!idOk.success) return { error: primerError(idOk) }
 
   const db = clienteConAmbito(ambito)
-  const { data: antes } = await db.tabla('assets', 'brand,model,serie').eq('id', id).maybeSingle()
+  const { data: antes } = await db.tabla('assets', 'empresa_id,brand,model,serie').eq('id', id).maybeSingle()
   if (!antes) return { error: 'Ese equipo no existe o está fuera de tu ámbito' }
 
   const error = await db.borrar('assets', id, 'Ese equipo')
   if (error) return { error }
 
   const etiqueta = `${antes.brand} ${antes.model}${antes.serie ? ` · ${antes.serie}` : ''}`
-  await logActivity(db, email, 'asset_delete', `Equipo eliminado: ${etiqueta}`)
+  await logActivity(db, antes.empresa_id, email, 'asset_delete', `Equipo eliminado: ${etiqueta}`)
   await revalidate()
   return { success: true }
 }
@@ -240,18 +275,25 @@ export async function assignAsset(assetId: string, employeeId: string | null): P
   // este corte, alguien podía asignar un equipo a una persona de otra empresa con solo conocer su
   // id. Se valida ANTES del update de `assets`.
   let quien: string | null = null
+  let empresaEmpleado: string | null = null
   if (employeeId) {
-    const { data: emp } = await db.tabla('employees', 'first_name,last_name')
+    const { data: emp } = await db.tabla('employees', 'empresa_id,first_name,last_name')
       .eq('id', employeeId)
       .maybeSingle()
     if (!emp) return { error: 'Ese usuario no existe o está fuera de tu ámbito' }
     quien = `${emp.first_name} ${emp.last_name}`
+    empresaEmpleado = emp.empresa_id
   }
 
   // El mismo cruce mirado del otro lado: `assets` ya lleva `empresa_id` (Task 3), así que un
   // equipo de otra empresa se corta acá aunque el `employeeId` sí estuviera en ámbito.
-  const { data: asset } = await db.tabla('assets', 'brand,model,assigned_to_id').eq('id', assetId).maybeSingle()
+  const { data: asset } = await db.tabla('assets', 'empresa_id,brand,model,assigned_to_id').eq('id', assetId).maybeSingle()
   if (!asset) return { error: 'El equipo indicado no existe o está fuera de tu ámbito.' }
+
+  // Y la comparación, que es lo único que cierra el cruce EN CONSOLIDADO: con `tipo: 'varias'` los
+  // dos cortes de arriba pasan (las dos filas están en el ámbito) y el cruce es real igual. Ver
+  // CRUCE_EQUIPO arriba.
+  if (empresaEmpleado && empresaEmpleado !== asset.empresa_id) return { error: CRUCE_EQUIPO }
 
   const update = employeeId
     ? { status: 'assigned', assigned_to_id: employeeId, assigned_date: new Date().toISOString().slice(0, 10) }
@@ -263,7 +305,7 @@ export async function assignAsset(assetId: string, employeeId: string | null): P
   const label = `${asset.brand} ${asset.model}`.trimEnd()
 
   if (employeeId) {
-    await logActivity(db, email, 'asset_assign', `${label} asignado a ${quien}`, { employeeId, assetId })
+    await logActivity(db, asset.empresa_id, email, 'asset_assign', `${label} asignado a ${quien}`, { employeeId, assetId })
   } else if (asset.assigned_to_id) {
     // Esta lectura es solo informativa (a quién se le devuelve el equipo): si esa persona ya no
     // está en tu ámbito no hay nada que bloquear, así que degrada al mensaje genérico en vez de
@@ -274,7 +316,7 @@ export async function assignAsset(assetId: string, employeeId: string | null): P
     const desc = prev
       ? `${label} devuelto por ${prev.first_name} ${prev.last_name}`
       : `${label} liberado al inventario`
-    await logActivity(db, email, 'asset_return', desc, { employeeId: asset.assigned_to_id, assetId })
+    await logActivity(db, asset.empresa_id, email, 'asset_return', desc, { employeeId: asset.assigned_to_id, assetId })
   }
 
   await revalidate()
@@ -290,11 +332,12 @@ export async function createLicense(input: unknown): Promise<Resultado> {
   if (!parsed.success) return { error: primerError(parsed) }
 
   const db = clienteConAmbito(ambito)
-  const { data, error } = await db.insertar('licenses', parsed.data)
+  // `empresa`, igual que en `createAsset`: la empresa de la licencia recién creada.
+  const { data, error, empresa } = await db.insertar('licenses', parsed.data)
   if (error) return falla({ message: error }, { porDefecto: 'No se pudo crear la licencia.' })
   const lic = data[0] as { id: string }
 
-  await logActivity(db, email, 'license_create', `Licencia creada: ${parsed.data.name} (${parsed.data.total_units} unidad(es))`, { licenseId: lic.id })
+  await logActivity(db, empresa, email, 'license_create', `Licencia creada: ${parsed.data.name} (${parsed.data.total_units} unidad(es))`, { licenseId: lic.id })
   await revalidate()
   return { success: true }
 }
@@ -309,13 +352,13 @@ export async function updateLicense(id: string, input: unknown): Promise<Resulta
   if (!parsed.success) return { error: primerError(parsed) }
 
   const db = clienteConAmbito(ambito)
-  const { data: antes } = await db.tabla('licenses', 'name').eq('id', id).maybeSingle()
+  const { data: antes } = await db.tabla('licenses', 'empresa_id,name').eq('id', id).maybeSingle()
   if (!antes) return { error: 'Esa licencia no existe o está fuera de tu ámbito' }
 
   const error = await db.escribir('licenses', id, parsed.data, 'Esa licencia')
   if (error) return { error }
 
-  await logActivity(db, email, 'license_update', `Licencia actualizada: ${antes.name} (${Object.keys(parsed.data).join(', ')})`, { licenseId: id })
+  await logActivity(db, antes.empresa_id, email, 'license_update', `Licencia actualizada: ${antes.name} (${Object.keys(parsed.data).join(', ')})`, { licenseId: id })
   await revalidate()
   return { success: true }
 }
@@ -328,13 +371,13 @@ export async function deleteLicense(id: string): Promise<Resultado> {
   if (!idOk.success) return { error: primerError(idOk) }
 
   const db = clienteConAmbito(ambito)
-  const { data: antes } = await db.tabla('licenses', 'name').eq('id', id).maybeSingle()
+  const { data: antes } = await db.tabla('licenses', 'empresa_id,name').eq('id', id).maybeSingle()
   if (!antes) return { error: 'Esa licencia no existe o está fuera de tu ámbito' }
 
   const error = await db.borrar('licenses', id, 'Esa licencia')
   if (error) return { error }
 
-  await logActivity(db, email, 'license_delete', `Licencia eliminada: ${antes.name}`)
+  await logActivity(db, antes.empresa_id, email, 'license_delete', `Licencia eliminada: ${antes.name}`)
   await revalidate()
   return { success: true }
 }
@@ -355,37 +398,44 @@ export async function assignLicense(licenseId: string, employeeId: string): Prom
   // `employeeId` apunta a una fila de `employees` con ámbito desde el Incremento 1: sin este
   // corte, se podía asignar una licencia a alguien de otra empresa con solo conocer su id.
   // Se valida ANTES del insert.
-  const { data: emp } = await db.tabla('employees', 'first_name,last_name').eq('id', employeeId).maybeSingle()
+  const { data: emp } = await db.tabla('employees', 'empresa_id,first_name,last_name').eq('id', employeeId).maybeSingle()
   if (!emp) return { error: 'Ese usuario no existe o está fuera de tu ámbito' }
 
   // El cupo lo garantiza el trigger `license_assignments_cupo`; esto es para dar un mensaje mejor
   // sin esperar el error de Postgres. Y con `licenses` migrada (Task 3), esta MISMA lectura cierra
   // el cruce del otro lado: una licencia de otra empresa no aparece acá.
   const [{ data: lic }, { count: usados }] = await Promise.all([
-    db.tabla('licenses', 'name,total_units').eq('id', licenseId).maybeSingle(),
+    db.tabla('licenses', 'empresa_id,name,total_units').eq('id', licenseId).maybeSingle(),
     db.tabla('license_assignments', '*', { count: 'exact', head: true }).eq('license_id', licenseId),
   ])
   if (!lic) return { error: 'La licencia indicada no existe o está fuera de tu ámbito.' }
+  // En consolidado los dos cortes anteriores pasan y el cruce es real igual: la igualdad es lo
+  // único que lo cierra. Ver CRUCE_LICENCIA arriba.
+  if (lic.empresa_id !== emp.empresa_id) return { error: CRUCE_LICENCIA }
   if ((usados ?? 0) >= lic.total_units) {
     return { error: `La licencia ${lic.name} no tiene cupo disponible (${usados} de ${lic.total_units} asignadas). Aumenta las unidades o libera una.` }
   }
 
   // Sigue con `.from()` directo a propósito: `falla()` necesita el `.code` crudo ('23505', la
   // pareja license_id+employee_id repetida) para su mensaje propio, y `db.insertar` lo colapsa a
-  // un string. El `empresa_id` lo pone `empresaParaEscribir(ambito)`, igual que hace `db.insertar`
-  // por dentro.
+  // un string.
+  //
+  // El `empresa_id` sale de la LICENCIA (que acá es también la del empleado, por la igualdad de
+  // arriba) y no de `empresaParaEscribir(ambito)`: esa función LANZA en consolidado, así que
+  // asignar una licencia desde "Todas las empresas" reventaba con una excepción cruda antes de
+  // insertar nada. La asignación pertenece a la empresa de la licencia, no a la vista activa.
   const { error } = await sb.from('license_assignments').insert({
     license_id: licenseId,
     employee_id: employeeId,
     assigned_date: new Date().toISOString().slice(0, 10),
-    empresa_id: empresaParaEscribir(ambito),
+    empresa_id: lic.empresa_id,
   })
   if (error) {
     return falla(error, { porCodigo: { '23505': `${lic.name} ya está asignada a esa persona.` } })
   }
 
   const quien = `${emp.first_name} ${emp.last_name}`
-  await logActivity(db, email, 'license_assign', `Licencia ${lic.name} asignada a ${quien}`, { employeeId, licenseId })
+  await logActivity(db, lic.empresa_id, email, 'license_assign', `Licencia ${lic.name} asignada a ${quien}`, { employeeId, licenseId })
 
   await revalidate()
   return { success: true }
@@ -407,11 +457,13 @@ export async function revokeLicense(licenseId: string, employeeId: string): Prom
   // alguien de otra empresa, o de una licencia de otra empresa, es la misma mutación cruzada
   // mirada de los dos lados.
   const [{ data: emp }, { data: lic }] = await Promise.all([
-    db.tabla('employees', 'first_name,last_name').eq('id', employeeId).maybeSingle(),
-    db.tabla('licenses', 'name').eq('id', licenseId).maybeSingle(),
+    db.tabla('employees', 'empresa_id,first_name,last_name').eq('id', employeeId).maybeSingle(),
+    db.tabla('licenses', 'empresa_id,name').eq('id', licenseId).maybeSingle(),
   ])
   if (!emp) return { error: 'Ese usuario no existe o está fuera de tu ámbito' }
   if (!lic) return { error: 'La licencia indicada no existe o está fuera de tu ámbito.' }
+  // Y la igualdad, que es el único corte que vale en consolidado. Ver CRUCE_LICENCIA arriba.
+  if (lic.empresa_id !== emp.empresa_id) return { error: CRUCE_LICENCIA }
 
   // El delete es por la pareja (license_id, employee_id), no por un `id` único: `db.borrar` solo
   // acota por UN id, así que esto sigue con `.from()` + `aplicarAmbito` directo.
@@ -421,11 +473,19 @@ export async function revokeLicense(licenseId: string, employeeId: string): Prom
     .eq('license_id', licenseId)
     .eq('employee_id', employeeId)
   qDelete = aplicarAmbito(qDelete, ambito)
-  const { error } = await qDelete
-  if (error) return falla(error, { porDefecto: 'No se pudo revocar la licencia.' })
+
+  // El `.select('id')` es lo único que distingue "revoqué la asignación" de "la pareja no existía":
+  // sin él PostgREST devuelve `error: null` en los dos casos, la acción contestaba éxito y la
+  // bitácora quedaba con un "Licencia X revocada de Y" sobre algo que nunca pasó. El conteo es el
+  // mismo de `db.escribir`/`db.borrar`, prestado desde lib/empresas/escritura.ts porque esta
+  // consulta no puede pasar por el cliente (la clave es compuesta).
+  const revocadas = await qDelete.select('id')
+  if (revocadas.error) return falla(revocadas.error, { porDefecto: 'No se pudo revocar la licencia.' })
+  const sinRevocar = errorDeEscrituraAcotada(revocadas, 'Esa asignación de licencia')
+  if (sinRevocar) return { error: sinRevocar }
 
   const quien = `${emp.first_name} ${emp.last_name}`
-  await logActivity(db, email, 'license_revoke', `Licencia ${lic.name} revocada de ${quien}`, { employeeId, licenseId })
+  await logActivity(db, lic.empresa_id, email, 'license_revoke', `Licencia ${lic.name} revocada de ${quien}`, { employeeId, licenseId })
 
   await revalidate()
   return { success: true }
@@ -445,15 +505,21 @@ export async function vincularEquipos(input: unknown): Promise<Resultado> {
   const sb = getSupabase()
   const db = clienteConAmbito(ambito)
 
-  const { data: padre } = await db.tabla('assets', 'brand,model,serie').eq('id', padre_id).maybeSingle()
+  const { data: padre } = await db.tabla('assets', 'empresa_id,brand,model,serie').eq('id', padre_id).maybeSingle()
   if (!padre) return { error: 'El equipo principal indicado no existe o está fuera de tu ámbito.' }
 
-  const { data: aVincular } = await db.tabla('assets', 'id,brand,model,serie').in('id', hijos)
+  const { data: aVincular } = await db.tabla('assets', 'id,empresa_id,brand,model,serie').in('id', hijos)
   // Ninguno de los hijos puede quedar fuera de la lectura acotada: si faltara alguno, es que no
   // existe o es de otra empresa, y vincularlo igual sería el mismo cruce que assignAsset cierra
   // del otro lado.
   if ((aVincular?.length ?? 0) !== hijos.length) {
     return { error: 'Alguno de los equipos a vincular no existe o está fuera de tu ámbito.' }
+  }
+  // En consolidado la lectura de arriba trae los equipos de TODAS tus empresas, así que un hijo de
+  // otra empresa pasa el conteo. Un conjunto vinculado se asigna y se libera junto: no puede quedar
+  // repartido entre dos empresas.
+  if ((aVincular ?? []).some(h => h.empresa_id !== padre.empresa_id)) {
+    return { error: 'Los equipos a vincular tienen que ser de la misma empresa que el equipo principal.' }
   }
 
   // La regla de un solo nivel la garantiza el trigger `assets_un_solo_nivel`; su mensaje ya viene
@@ -466,7 +532,7 @@ export async function vincularEquipos(input: unknown): Promise<Resultado> {
 
   const etiquetaPadre = etiquetaEquipo(padre)
   for (const h of aVincular ?? []) {
-    await logActivity(db, email, 'asset_link', `${etiquetaEquipo(h)} vinculado a ${etiquetaPadre}`, { assetId: h.id })
+    await logActivity(db, h.empresa_id, email, 'asset_link', `${etiquetaEquipo(h)} vinculado a ${etiquetaPadre}`, { assetId: h.id })
   }
 
   await revalidate()
@@ -482,7 +548,7 @@ export async function desvincularEquipo(hijoId: string): Promise<Resultado> {
 
   const db = clienteConAmbito(ambito)
   const { data: hijo } = await db
-    .tabla('assets', 'brand,model,serie,parent_id')
+    .tabla('assets', 'empresa_id,brand,model,serie,parent_id')
     .eq('id', hijoId)
     .maybeSingle()
   if (!hijo) return { error: 'El equipo indicado no existe o está fuera de tu ámbito.' }
@@ -491,7 +557,7 @@ export async function desvincularEquipo(hijoId: string): Promise<Resultado> {
   const error = await db.escribir('assets', hijoId, { parent_id: null }, 'Ese equipo')
   if (error) return { error }
 
-  await logActivity(db, email, 'asset_unlink', `${etiquetaEquipo(hijo)} desvinculado`, { assetId: hijoId })
+  await logActivity(db, hijo.empresa_id, email, 'asset_unlink', `${etiquetaEquipo(hijo)} desvinculado`, { assetId: hijoId })
 
   await revalidate()
   return { success: true }
@@ -526,27 +592,40 @@ export async function asignarConVinculados(
 
   // Mismo corte que assignAsset: valida ANTES de tocar `assets` que el destino esté en tu ámbito.
   let quien = 'un usuario'
+  let empresaEmpleado: string | null = null
   if (employeeId) {
-    const { data: emp } = await db.tabla('employees', 'first_name,last_name')
+    const { data: emp } = await db.tabla('employees', 'empresa_id,first_name,last_name')
       .eq('id', employeeId)
       .maybeSingle()
     if (!emp) return { error: 'Ese usuario no existe o está fuera de tu ámbito' }
     quien = `${emp.first_name} ${emp.last_name}`
+    empresaEmpleado = emp.empresa_id
   }
 
   // Mismo cruce que assignAsset del otro lado: `assets` ya lleva `empresa_id` (Task 3), así que
   // padre e hijos se leen acotados y un equipo de otra empresa nunca llega al `conjunto`.
   const { data: padre } = await db
-    .tabla('assets', 'id,brand,model,serie,parent_id,assigned_to_id')
+    .tabla('assets', 'id,empresa_id,brand,model,serie,parent_id,assigned_to_id')
     .eq('id', assetId)
     .maybeSingle()
   if (!padre) return { error: 'El equipo indicado no existe o está fuera de tu ámbito.' }
+  // Y la igualdad, que es el único corte que vale en consolidado. Ver CRUCE_EQUIPO arriba.
+  if (empresaEmpleado && empresaEmpleado !== padre.empresa_id) return { error: CRUCE_EQUIPO }
 
   const { data: hijos } = await db
-    .tabla('assets', 'id,brand,model,serie,parent_id,assigned_to_id')
+    .tabla('assets', 'id,empresa_id,brand,model,serie,parent_id,assigned_to_id')
     .eq('parent_id', assetId)
 
   const conjunto = [padre, ...(hijos ?? [])]
+
+  // Un vínculo cruzado entre empresas solo puede venir de datos viejos —`vincularEquipos` ya no lo
+  // permite—, y el UPDATE de abajo es en bloque: asignaría el equipo de otra empresa junto con el
+  // resto. Se corta en vez de descartarlo en silencio, que dejaría un conjunto asignado a medias.
+  if (conjunto.some(a => a.empresa_id !== padre.empresa_id)) {
+    return {
+      error: 'Alguno de los equipos vinculados es de otra empresa: desvinculalo antes de mover el conjunto.',
+    }
+  }
 
   const update = employeeId
     ? { status: 'assigned', assigned_to_id: employeeId, assigned_date: new Date().toISOString().slice(0, 10) }
@@ -563,9 +642,9 @@ export async function asignarConVinculados(
   for (const a of conjunto) {
     const etiqueta = etiquetaEquipo(a)
     if (employeeId) {
-      await logActivity(db, email, 'asset_assign', `${etiqueta} asignado a ${quien}`, { employeeId, assetId: a.id })
+      await logActivity(db, a.empresa_id, email, 'asset_assign', `${etiqueta} asignado a ${quien}`, { employeeId, assetId: a.id })
     } else {
-      await logActivity(db, email, 'asset_return', `${etiqueta} liberado al inventario`, {
+      await logActivity(db, a.empresa_id, email, 'asset_return', `${etiqueta} liberado al inventario`, {
         employeeId: a.assigned_to_id, assetId: a.id,
       })
     }
@@ -589,6 +668,11 @@ export async function asignarConVinculados(
  * un onboarding o un offboarding podía tocar el equipo o la licencia de OTRA empresa con solo
  * conocer su id — el mismo cruce que `assignAsset`/`assignLicense` cierran del lado de las
  * asignaciones sueltas, mirado desde estas dos operaciones atómicas.
+ *
+ * Y comprueba DOS cosas, no una: que cada fila esté en el ámbito (el conteo) y que todas sean de la
+ * MISMA empresa que la persona (la igualdad). En el consolidado la primera pasa sola —las filas de
+ * las dos empresas están en el ámbito— y el cruce del §2 sigue abierto; la segunda es la que lo
+ * cierra. Ver CRUCE_EQUIPO/CRUCE_LICENCIA arriba.
  */
 async function fueraDeAmbito(
   db: ClienteConAmbito,
@@ -596,20 +680,22 @@ async function fueraDeAmbito(
   assetIds: readonly string[],
   licenseIds: readonly string[],
 ): Promise<string | null> {
-  const { data: emp } = await db.tabla('employees', 'id').eq('id', employeeId).maybeSingle()
+  const { data: emp } = await db.tabla('employees', 'id,empresa_id').eq('id', employeeId).maybeSingle()
   if (!emp) return 'Ese usuario no existe o está fuera de tu ámbito'
 
   if (assetIds.length > 0) {
-    const { data: assets } = await db.tabla('assets', 'id').in('id', [...assetIds])
+    const { data: assets } = await db.tabla('assets', 'id,empresa_id').in('id', [...assetIds])
     if ((assets?.length ?? 0) !== assetIds.length) {
       return 'Alguno de los equipos indicados no existe o está fuera de tu ámbito.'
     }
+    if ((assets ?? []).some(a => a.empresa_id !== emp.empresa_id)) return CRUCE_EQUIPO
   }
   if (licenseIds.length > 0) {
-    const { data: licenses } = await db.tabla('licenses', 'id').in('id', [...licenseIds])
+    const { data: licenses } = await db.tabla('licenses', 'id,empresa_id').in('id', [...licenseIds])
     if ((licenses?.length ?? 0) !== licenseIds.length) {
       return 'Alguna de las licencias indicadas no existe o está fuera de tu ámbito.'
     }
+    if ((licenses ?? []).some(l => l.empresa_id !== emp.empresa_id)) return CRUCE_LICENCIA
   }
   return null
 }
