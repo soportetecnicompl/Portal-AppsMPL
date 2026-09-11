@@ -5,17 +5,11 @@
 /** Sedes de MPL. Espejo de `Sede` en lib/it-manager/types.ts: un empleado es una sola fila. */
 export type Sede = 'TGU' | 'SPS' | 'OS' | 'CHL' | ''
 
-/** Fila de rrhh_empresas. MPL son tres: MPL Asesores y dos más (demo de Legadmi). */
-export interface Empresa {
-  id: string
-  nombre: string
-  razon_social: string
-  rtn: string
-  es_principal: boolean
-  activo: boolean
-  created_at: string
-  updated_at: string
-}
+/**
+ * La empresa se mudó a lib/empresas/types.ts: desde el multiempresa dejó de ser un catálogo de
+ * RRHH y pasó a ser el eje de todo el portal. Se re-exporta para no romper a los consumidores.
+ */
+export type { Empresa } from '@/lib/empresas/types'
 
 /** Fila de rrhh_centros_costo. Catálogo global, igual que empresas y departamentos. */
 export interface CentroCosto {

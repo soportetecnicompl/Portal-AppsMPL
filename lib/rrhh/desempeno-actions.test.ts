@@ -76,8 +76,10 @@ describe('las acciones de desempeño', () => {
   it('la comparación usa el correo del PADRÓN, no uno que venga de la pantalla', () => {
     const c = codigo(bloque('crearEvaluacion'))
     // `correoDe` lee de `employees`. Recibir el correo por parámetro dejaría que el cliente eligiera
-    // con quién se compara, que es la forma más simple de saltarse la compuerta.
-    expect(c).toContain('correoDe(datos.employeeId)')
+    // con quién se compara, que es la forma más simple de saltarse la compuerta. El primer
+    // argumento es el ámbito (Incremento 1 del multiempresa): sigue siendo el mismo `employeeId`
+    // de `datos`, resuelto por el servidor, el que decide de quién es el correo.
+    expect(c).toContain('correoDe(ambito, datos.employeeId)')
     expect(c).toContain('puedeEvaluar(email, correo)')
   })
 

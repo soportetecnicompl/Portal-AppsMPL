@@ -26,7 +26,7 @@ export default async function CalendarioPage({
 }: {
   searchParams: Promise<{ mes?: string }>
 }) {
-  const { alcance } = await requireRrhhPerms()
+  const { alcance, ambito } = await requireRrhhPerms()
   const { mes: mesPedido } = await searchParams
 
   // El "hoy" se resuelve UNA vez acá y viaja como dato. Ninguna función del calendario llama a
@@ -53,7 +53,7 @@ export default async function CalendarioPage({
   const velado = alcance.tipo === 'propio'
   const [ausencias, feriados] = await Promise.all([
     velado
-      ? getAusenciasDelDepartamento(alcance.employeeId, visible.desde, visible.hasta)
+      ? getAusenciasDelDepartamento(ambito, alcance.employeeId, visible.desde, visible.hasta)
       : getAusenciasDelRango(alcance, visible.desde, visible.hasta),
     getFeriados(),
   ])

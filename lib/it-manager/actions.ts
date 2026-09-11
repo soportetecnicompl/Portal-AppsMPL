@@ -4,6 +4,7 @@ import { getSupabase } from '@/lib/supabase/server'
 import { requireITManagerPerms } from './guard'
 import { notifyITManagerChange } from './realtime'
 import { falla } from './errores'
+import { aplicarAmbito } from '@/lib/empresas/ambito'
 import {
   empleadoEditarSchema,
   equipoCrearSchema, equipoEditarSchema,
@@ -82,7 +83,7 @@ async function logActivity(
 
 // ─── Empleados ──────────────────────────────────────────────
 export async function updateEmployee(id: string, input: unknown): Promise<Resultado> {
-  const { perms, email } = await requireITManagerPerms()
+  const { perms, email, ambito } = await requireITManagerPerms()
   if (!perms.canEdit) return NO_AUTORIZADO
 
   const idOk = idSchema.safeParse(id)
@@ -101,11 +102,21 @@ export async function updateEmployee(id: string, input: unknown): Promise<Result
   if (parsed.data.jefe_id === id) return { error: 'Un empleado no puede ser su propio jefe.' }
 
   const sb = getSupabase()
-  const { data: antes } = await sb.from('employees').select('first_name,last_name').eq('id', id).single()
-  const { error } = await sb.from('employees').update(parsed.data).eq('id', id)
+
+  // Leído y acotado ANTES de escribir: sin este corte, un `update` acotado por ámbito que no
+  // encuentra su fila devuelve `error: null` (éxito silencioso) y encima loguea "usuario
+  // actualizado" para alguien que nunca se tocó. Ver lib/empresas/escritura.ts.
+  let qAntes = sb.from('employees').select('first_name,last_name').eq('id', id)
+  qAntes = aplicarAmbito(qAntes, ambito)
+  const { data: antes } = await qAntes.maybeSingle()
+  if (!antes) return { error: 'Ese usuario no existe o está fuera de tu ámbito' }
+
+  let qUpdate = sb.from('employees').update(parsed.data).eq('id', id)
+  qUpdate = aplicarAmbito(qUpdate, ambito)
+  const { error } = await qUpdate
   if (error) return falla(error, { porCodigo: { '23505': 'Ya existe un usuario con ese correo.' } })
 
-  const nombre = antes ? `${antes.first_name} ${antes.last_name}` : 'usuario'
+  const nombre = `${antes.first_name} ${antes.last_name}`
   const campos = Object.keys(parsed.data).join(', ')
   await logActivity(email, 'employee_update', `Usuario actualizado: ${nombre} (${campos})`, { employeeId: id })
   await revalidate()
@@ -113,19 +124,28 @@ export async function updateEmployee(id: string, input: unknown): Promise<Result
 }
 
 export async function deleteEmployee(id: string): Promise<Resultado> {
-  const { perms, email } = await requireITManagerPerms()
+  const { perms, email, ambito } = await requireITManagerPerms()
   if (!perms.canDelete) return NO_AUTORIZADO
 
   const idOk = idSchema.safeParse(id)
   if (!idOk.success) return { error: primerError(idOk) }
 
   const sb = getSupabase()
-  const { data: antes } = await sb.from('employees').select('first_name,last_name,email').eq('id', id).single()
-  const { error } = await sb.from('employees').delete().eq('id', id)
+
+  // Mismo corte que updateEmployee: sin él, borrar un id de otra empresa devolvía éxito sin
+  // haber borrado nada, y el log decía "usuario eliminado" de alguien que sigue ahí.
+  let qAntes = sb.from('employees').select('first_name,last_name,email').eq('id', id)
+  qAntes = aplicarAmbito(qAntes, ambito)
+  const { data: antes } = await qAntes.maybeSingle()
+  if (!antes) return { error: 'Ese usuario no existe o está fuera de tu ámbito' }
+
+  let qDelete = sb.from('employees').delete().eq('id', id)
+  qDelete = aplicarAmbito(qDelete, ambito)
+  const { error } = await qDelete
   if (error) return falla(error, { porDefecto: 'No se pudo eliminar el usuario.' })
 
   // Sin employeeId: la fila ya no existe y la FK es ON DELETE SET NULL.
-  const nombre = antes ? `${antes.first_name} ${antes.last_name} (${antes.email})` : id
+  const nombre = `${antes.first_name} ${antes.last_name} (${antes.email})`
   await logActivity(email, 'employee_delete', `Usuario eliminado: ${nombre}`)
   await revalidate()
   return { success: true }
@@ -187,7 +207,7 @@ export async function deleteAsset(id: string): Promise<Resultado> {
 }
 
 export async function assignAsset(assetId: string, employeeId: string | null): Promise<Resultado> {
-  const { perms, email } = await requireITManagerPerms()
+  const { perms, email, ambito } = await requireITManagerPerms()
   if (!perms.canEdit) return NO_AUTORIZADO
 
   const assetOk = idSchema.safeParse(assetId)
@@ -198,6 +218,19 @@ export async function assignAsset(assetId: string, employeeId: string | null): P
   }
 
   const sb = getSupabase()
+
+  // `assets` no tiene empresa_id todavía (lo migra el Incremento 2), pero `employeeId` SÍ apunta
+  // a una fila de `employees` que sí lo tiene. Sin este corte, alguien podía asignar un equipo a
+  // una persona de otra empresa con solo conocer su id. Se valida ANTES del update de `assets`.
+  let quien: string | null = null
+  if (employeeId) {
+    let qEmp = sb.from('employees').select('first_name,last_name').eq('id', employeeId)
+    qEmp = aplicarAmbito(qEmp, ambito)
+    const { data: emp } = await qEmp.maybeSingle()
+    if (!emp) return { error: 'Ese usuario no existe o está fuera de tu ámbito' }
+    quien = `${emp.first_name} ${emp.last_name}`
+  }
+
   const { data: asset } = await sb.from('assets').select('brand,model,assigned_to_id').eq('id', assetId).single()
   if (!asset) return { error: 'El equipo indicado no existe.' }
 
@@ -211,11 +244,14 @@ export async function assignAsset(assetId: string, employeeId: string | null): P
   const label = `${asset.brand} ${asset.model}`.trimEnd()
 
   if (employeeId) {
-    const { data: emp } = await sb.from('employees').select('first_name,last_name').eq('id', employeeId).single()
-    const quien = emp ? `${emp.first_name} ${emp.last_name}` : 'un usuario'
     await logActivity(email, 'asset_assign', `${label} asignado a ${quien}`, { employeeId, assetId })
   } else if (asset.assigned_to_id) {
-    const { data: prev } = await sb.from('employees').select('first_name,last_name').eq('id', asset.assigned_to_id).single()
+    // Esta lectura es solo informativa (a quién se le devuelve el equipo): si esa persona ya no
+    // está en tu ámbito no hay nada que bloquear, así que degrada al mensaje genérico en vez de
+    // cortar la liberación del equipo.
+    let qPrev = sb.from('employees').select('first_name,last_name').eq('id', asset.assigned_to_id)
+    qPrev = aplicarAmbito(qPrev, ambito)
+    const { data: prev } = await qPrev.maybeSingle()
     const desc = prev
       ? `${label} devuelto por ${prev.first_name} ${prev.last_name}`
       : `${label} liberado al inventario`
@@ -281,7 +317,7 @@ export async function deleteLicense(id: string): Promise<Resultado> {
 
 // ─── Asignaciones de licencias ──────────────────────────────
 export async function assignLicense(licenseId: string, employeeId: string): Promise<Resultado> {
-  const { perms, email } = await requireITManagerPerms()
+  const { perms, email, ambito } = await requireITManagerPerms()
   if (!perms.canEdit) return NO_AUTORIZADO
 
   const licOk = idSchema.safeParse(licenseId)
@@ -290,6 +326,14 @@ export async function assignLicense(licenseId: string, employeeId: string): Prom
   if (!empOk.success) return { error: primerError(empOk) }
 
   const sb = getSupabase()
+
+  // `license_assignments` no tiene empresa_id todavía, pero `employeeId` sí apunta a una fila de
+  // `employees` que la tiene: sin este corte, se podía asignar una licencia a alguien de otra
+  // empresa con solo conocer su id. Se valida ANTES del insert.
+  let qEmp = sb.from('employees').select('first_name,last_name').eq('id', employeeId)
+  qEmp = aplicarAmbito(qEmp, ambito)
+  const { data: emp } = await qEmp.maybeSingle()
+  if (!emp) return { error: 'Ese usuario no existe o está fuera de tu ámbito' }
 
   // El cupo lo garantiza el trigger `license_assignments_cupo`; esto es para
   // dar un mensaje mejor sin esperar el error de Postgres.
@@ -311,8 +355,7 @@ export async function assignLicense(licenseId: string, employeeId: string): Prom
     return falla(error, { porCodigo: { '23505': `${lic.name} ya está asignada a esa persona.` } })
   }
 
-  const { data: emp } = await sb.from('employees').select('first_name,last_name').eq('id', employeeId).single()
-  const quien = emp ? `${emp.first_name} ${emp.last_name}` : 'un usuario'
+  const quien = `${emp.first_name} ${emp.last_name}`
   await logActivity(email, 'license_assign', `Licencia ${lic.name} asignada a ${quien}`, { employeeId, licenseId })
 
   await revalidate()
@@ -320,7 +363,7 @@ export async function assignLicense(licenseId: string, employeeId: string): Prom
 }
 
 export async function revokeLicense(licenseId: string, employeeId: string): Promise<Resultado> {
-  const { perms, email } = await requireITManagerPerms()
+  const { perms, email, ambito } = await requireITManagerPerms()
   if (!perms.canEdit) return NO_AUTORIZADO
 
   const licOk = idSchema.safeParse(licenseId)
@@ -329,10 +372,16 @@ export async function revokeLicense(licenseId: string, employeeId: string): Prom
   if (!empOk.success) return { error: primerError(empOk) }
 
   const sb = getSupabase()
+
+  // Mismo corte que assignLicense: revocar una asignación de alguien de otra empresa es una
+  // mutación cruzada igual que asignarla, aunque `license_assignments` tampoco tenga empresa_id.
+  let qEmp = sb.from('employees').select('first_name,last_name').eq('id', employeeId)
+  qEmp = aplicarAmbito(qEmp, ambito)
   const [{ data: emp }, { data: lic }] = await Promise.all([
-    sb.from('employees').select('first_name,last_name').eq('id', employeeId).single(),
+    qEmp.maybeSingle(),
     sb.from('licenses').select('name').eq('id', licenseId).single(),
   ])
+  if (!emp) return { error: 'Ese usuario no existe o está fuera de tu ámbito' }
 
   const { error } = await sb
     .from('license_assignments')
@@ -341,7 +390,7 @@ export async function revokeLicense(licenseId: string, employeeId: string): Prom
     .eq('employee_id', employeeId)
   if (error) return falla(error, { porDefecto: 'No se pudo revocar la licencia.' })
 
-  const quien = emp ? `${emp.first_name} ${emp.last_name}` : 'un usuario'
+  const quien = `${emp.first_name} ${emp.last_name}`
   const cual = lic?.name ?? 'desconocida'
   await logActivity(email, 'license_revoke', `Licencia ${cual} revocada de ${quien}`, { employeeId, licenseId })
 
@@ -419,7 +468,7 @@ export async function asignarConVinculados(
   assetId: string,
   employeeId: string | null,
 ): Promise<Resultado> {
-  const { perms, email } = await requireITManagerPerms()
+  const { perms, email, ambito } = await requireITManagerPerms()
   if (!perms.canEdit) return NO_AUTORIZADO
 
   const assetOk = idSchema.safeParse(assetId)
@@ -430,6 +479,17 @@ export async function asignarConVinculados(
   }
 
   const sb = getSupabase()
+
+  // Mismo corte que assignAsset: valida ANTES de tocar `assets` que el destino esté en tu ámbito.
+  let quien = 'un usuario'
+  if (employeeId) {
+    let qEmp = sb.from('employees').select('first_name,last_name').eq('id', employeeId)
+    qEmp = aplicarAmbito(qEmp, ambito)
+    const { data: emp } = await qEmp.maybeSingle()
+    if (!emp) return { error: 'Ese usuario no existe o está fuera de tu ámbito' }
+    quien = `${emp.first_name} ${emp.last_name}`
+  }
+
   const { data: padre } = await sb
     .from('assets')
     .select('id,brand,model,serie,parent_id,assigned_to_id')
@@ -451,12 +511,6 @@ export async function asignarConVinculados(
   // Un solo UPDATE con `in`: es atómico, así que el conjunto nunca queda a medias.
   const { error } = await sb.from('assets').update(update).in('id', conjunto.map(a => a.id))
   if (error) return falla(error, { porDefecto: 'No se pudo asignar el conjunto de equipos.' })
-
-  let quien = 'un usuario'
-  if (employeeId) {
-    const { data: emp } = await sb.from('employees').select('first_name,last_name').eq('id', employeeId).single()
-    if (emp) quien = `${emp.first_name} ${emp.last_name}`
-  }
 
   for (const a of conjunto) {
     const etiqueta = etiquetaEquipo(a)

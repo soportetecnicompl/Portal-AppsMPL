@@ -1,14 +1,20 @@
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getColaboradores } from '@/lib/rrhh/queries'
-import { getDepartamentos, getEmpresas, getPuestos } from '@/lib/rrhh/catalogos'
+import { getDepartamentos, getPuestos } from '@/lib/rrhh/catalogos'
 import { describirAlcance } from '@/lib/rrhh/alcance'
 import { ColaboradoresView } from '@/components/rrhh/colaboradores-view'
 import { AltaColaborador } from '@/components/rrhh/alta-colaborador'
 import { Migaja } from '@/components/migaja'
 
 export default async function ColaboradoresPage() {
-  const { perms, alcance } = await requireRrhhPerms()
+  const { perms, alcance, ambito, empresas } = await requireRrhhPerms()
   const hoy = new Date().toISOString().slice(0, 10)
+
+  // El alta ya no PREGUNTA la empresa: la decide el ámbito (§8.1 del diseño). Acá solo se resuelve
+  // su nombre para mostrarlo. En el consolidado no hay una: `null`, y el formulario lo dice.
+  const empresaActiva = ambito.tipo === 'una'
+    ? empresas.find(e => e.id === ambito.empresaId)?.nombre ?? null
+    : null
 
   // Dar de alta incorpora a alguien al padrón de toda la empresa, así que exige alcance 'todos'
   // igual que la acción. Una jefatura tiene canCreate para registrar solicitudes de su equipo
@@ -16,15 +22,14 @@ export default async function ColaboradoresPage() {
   // acción va a rechazar.
   const puedeDarDeAlta = perms.canCreate && alcance.tipo === 'todos'
 
-  const [colaboradores, departamentos, empresas, puestos] = await Promise.all([
-    // El alcance decide a quién ve: un analista las 44 personas, una jefatura solo su equipo,
-    // un colaborador solo a sí mismo.
-    getColaboradores(alcance),
-    getDepartamentos(),
-    puedeDarDeAlta ? getEmpresas() : Promise.resolve([]),
+  const [colaboradores, departamentos, puestos] = await Promise.all([
+    // El ámbito y el alcance deciden a quién ve: un analista las 44 personas de su empresa, una
+    // jefatura solo su equipo, un colaborador solo a sí mismo.
+    getColaboradores(ambito, alcance),
+    getDepartamentos(ambito),
     // `false`: el alta no necesita la banda salarial, así que no se pide. Lo que no se pide,
     // no viaja — ni al servidor de render ni al navegador.
-    puedeDarDeAlta ? getPuestos(false) : Promise.resolve([]),
+    puedeDarDeAlta ? getPuestos(ambito, false) : Promise.resolve([]),
   ])
 
   return (
@@ -39,7 +44,7 @@ export default async function ColaboradoresPage() {
       </header>
       {puedeDarDeAlta && (
         <AltaColaborador
-          empresas={empresas}
+          empresaActiva={empresaActiva}
           departamentos={departamentos}
           puestos={puestos}
           jefaturas={colaboradores.map(c => ({

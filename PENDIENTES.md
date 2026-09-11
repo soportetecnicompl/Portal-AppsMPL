@@ -1384,3 +1384,101 @@ Sirve si alguna empresa del grupo tiene su propio dominio y querés que su gente
 una por una. **Pensalo dos veces:** abrir un dominio deja entrar a cualquiera que hoy o mañana tenga
 una dirección en él, incluida gente que ya se fue. Y no ahorra trabajo — para darle acceso a un
 portal hay que crear la fila de `portal_users` de todos modos.
+
+---
+
+## Multiempresa — después del Incremento 1
+
+- `licenses.company` sigue siendo texto libre y ya no se lee: se elimina en el Incremento 3.
+- `assets`, `licenses`, `tickets` y `activity_log` NO están filtrados por empresa todavía
+  (Incremento 2). Hasta entonces, un usuario de AISA ve los equipos y tickets de todo el grupo.
+
+### Lo que TODAVÍA se ve del grupo entero — las cinco pantallas de RRHH
+
+Es lo mismo que el punto de arriba pero del lado de RRHH, y hay que decirlo aparte porque acá lo
+que se ve son **nombres y apellidos de personas**, no números de serie de equipos.
+
+Estas cinco consultas filtran **solo por Alcance** (de qué personas), **nunca por Ámbito** (de qué
+empresas), y traen el nombre por un join embebido a `employees`:
+
+| Archivo | Pantalla |
+| --- | --- |
+| `lib/rrhh/incapacidades-server.ts` | `/portales/rrhh/incapacidades` y el bloque de la ficha |
+| `lib/rrhh/solicitudes.ts` (`getSolicitudes`, `getAusenciasDelRango`) | `/portales/rrhh/vacaciones` — la bandeja y el calendario |
+| `lib/rrhh/desempeno-server.ts` | `/portales/rrhh/desempeno` — evaluaciones y amonestaciones |
+| `lib/rrhh/procesos-server.ts` | `/portales/rrhh/procesos` — altas y bajas |
+| `lib/rrhh/documentos-server.ts` | los documentos del expediente |
+
+En concreto: un `admin_rrhh` de AISA, que tiene alcance `todos`, ve incapacidades, solicitudes,
+evaluaciones, procesos y documentos de MPL Asesores **con nombre y apellido**.
+
+**Es lo que el plan dice**, no un bug: esas cinco son tablas del grupo 1 de RRHH (§4 del diseño) y
+todavía no tienen `empresa_id` — se la agrega el **Incremento 3**, que es también donde se encadena
+Ámbito ∩ Alcance. No se puede filtrar por una columna que no existe.
+
+Está anotado acá y en la sección homónima de
+`docs/superpowers/plans/2026-09-10-multiempresa-incremento-1-verificacion.md` por un motivo
+práctico: el §9.3 del diseño manda recorrer "las nueve pantallas de RRHH" esperando "ni una fila de
+MPL Asesores", y quien corra esa prueba a mano **va a encontrar filas de MPL en estas cinco**. Sin
+esto escrito, no tiene cómo saber si es el bug o es el plan.
+- La vista `license_assignment_counts` agrega sobre todas las empresas y hay que recrearla con
+  `empresa_id` en el Incremento 2. Ningún filtro de tabla la alcanza.
+- **`empresa_id` en `empleadoCampos`: al alta sí, en edición no.** Los PR #67 y #68 (otra sesión,
+  ambos abiertos al 2026-09-10) agregan las seis columnas de la capa organizacional a
+  `empleadoCampos` de `lib/it-manager/schemas.ts`, `empresa_id` incluida — porque hasta entonces
+  zod las descartaba en silencio y el `<select>` de departamento no guardaba nada.
+
+  Eso choca de frente con el §8.1 del diseño, que dice que la empresa no se edita desde el
+  formulario. **La resolución es quedarse con las dos mitades:** `empresa_id` se queda en
+  `empleadoCrearSchema` —dar de alta a alguien exige elegirle empresa, y sin eso el alta no puede
+  cumplir el NOT NULL— y sale de `empleadoEditarSchema`, porque cambiar de empresa es un traslado
+  y el traslado tiene su propia acción validada (Incremento 4).
+
+  Quitarla del esquema de edición NO borra la columna: `empleadoEditarSchema` es `.partial()` sin
+  defaults, así que lo que no viaja no se toca. **Hay que hacerlo en el Incremento 4**, cuando
+  exista la acción de traslado que la reemplaza; hacerlo antes dejaría la empresa sin ningún
+  camino para cambiarse.
+- `employees.fecha_ingreso_grupo` existe y está vacía: la usa el Incremento 4.
+- **`clienteConAmbito` (§9.1 del diseño) no se construyó en este incremento** y es la primera
+  tarea del Incremento 2. Sin él, el test guardián de `lib/empresas/tablas.test.ts` verifica
+  co-ocurrencia POR ARCHIVO, no por consulta: un archivo con diez `.from('employees')` y un solo
+  `aplicarAmbito` en cualquier parte del archivo pasa igual, aunque las otras nueve consultas no
+  filtren nada. No es hipotético: la ronda 1 de la Task 9 dejó así a `getSaldosDelPadron` en
+  `lib/rrhh/saldo-server.ts`, y pasó de rebote porque otra función del mismo archivo sí usaba
+  `aplicarAmbito`.
+- **El guardián no mira `app/`.** Sus `DIRS` (en `lib/empresas/tablas.test.ts`) son solo
+  `lib/rrhh` y `lib/it-manager`, así que una consulta a una tabla de tenant escrita en una ruta de
+  `app/api/**` o en un `page.tsx`/`layout.tsx` no la revisa nadie.
+- **`resolverContextoEmpresa` (`lib/empresas/guard.ts`) corre sin memoización de request.** Se
+  invoca desde el layout y de nuevo desde cada página que lo necesita, así que cada navegación
+  duplica las mismas consultas de acceso. Candidato a envolver con `cache()` de React en el
+  Incremento 2.
+- **Dos exenciones vigentes en `ARCHIVOS_EXENTOS`** (`lib/empresas/tablas.ts`), cada una con su
+  motivo escrito ahí mismo:
+  - `lib/rrhh/guard.ts` — resuelve el vínculo correo→employee_id y la cadena de mando ANTES de
+    que exista un ámbito: es lo que lo produce, así que filtrar acá sería circular. Solo lee
+    `id`/`jefe_id` y un id por correo, sin devolver datos de nadie.
+  - `lib/rrhh/padron-actions.ts` — el chequeo de correo duplicado del alta no se filtra por
+    ámbito a propósito: `employees.email` es único sobre TODO el grupo, así que filtrar esa
+    búsqueda dejaría pasar un alta duplicada de alguien que ya está en otra empresa. La fuga que
+    sí importa (mostrar el nombre de esa persona a quien no debería verlo) se cierra aparte con
+    `alcanzaAEmpresa` sobre la fila encontrada, no con un filtro en la consulta.
+- **`asignarDepartamento`/`asignarPuesto` (`lib/rrhh/actions.ts`) no validan que el catálogo sea
+  de la empresa de la persona.** Se difiere al Incremento 3.
+
+  **Corrección del motivo, que estaba mal escrito.** Antes decía "solo explotable en modo
+  consolidado, donde ya está prohibido escribir". **No es cierto:** la prohibición de escribir en
+  consolidado vive únicamente donde se llama `empresaParaEscribir` (los tres `crear*` de catálogos
+  y `crearColaborador`). Estas dos acciones usan solo `aplicarAmbito`, que en consolidado es un
+  `in(...)` sobre varias empresas — o sea que pasan. Y con tres empresas en la base, un super
+  admin **arranca en consolidado** (`elegirAmbito` cae en ese fallback), así que el camino no es
+  teórico.
+
+  **El motivo real por el que igual se difiere:** es un cruce que requiere ser super admin en modo
+  consolidado y elegir a mano un catálogo de otra empresa. No expone datos de nadie — desordena
+  una asignación, y el trigger `b_rrhh_sincronizar_dept` desnormaliza ese `dept` a `employees`.
+
+  `asignarJefe` (`lib/rrhh/expediente-actions.ts:384`) ya tiene el patrón exacto de la validación
+  que falta: lee las dos filas en una sola consulta acotada por ámbito y rechaza si
+  `jefe.empresa_id !== colaborador.empresa_id`. Copiarlo es todo lo que hace falta el día que se
+  haga.

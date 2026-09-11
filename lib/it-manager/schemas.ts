@@ -87,7 +87,22 @@ export const empleadoCrearSchema = z.object(empleadoCampos).extend({
   notes:      empleadoCampos.notes.default(''),
 })
 
-export const empleadoEditarSchema = z.object(empleadoCampos).partial()
+// `empresa_id` se saca del esquema de EDICIÓN a propósito (docs/superpowers/specs/2026-09-10-
+// multiempresa-design.md, §8.1): la empresa de un empleado no se cambia editando su ficha en IT
+// Manager, se cambia con la acción de TRASLADO que describe el §8.2 — la única que además
+// devuelve los equipos, libera las licencias, reasigna departamento y puesto, reasigna a su gente
+// si es jefe, y resuelve las vacaciones pendientes de la persona. `updateEmployee`
+// (lib/it-manager/actions.ts) acota el `WHERE` por ámbito, pero no valida el valor NUEVO de
+// `empresa_id`: sin este `.omit()`, cualquiera con permiso de sólo EDITAR empleados podría mudar
+// a alguien de empresa desde este formulario, saltándose entero el flujo del §8.2.
+//
+// El `.omit()` no borra la columna de la base: `empleadoEditarSchema` es `.partial()` sin
+// defaults, así que un campo que no viaja en el `input` simplemente no se toca — `updateEmployee`
+// hace `.update(parsed.data)` con lo que zod dejó pasar, y `empresa_id` deja de estar declarada.
+// Si en el futuro alguien ve que este esquema no tiene las mismas seis columnas que
+// `empleadoCrearSchema` y agrega `empresa_id` de vuelta "para emparejarlos": NO es un olvido, es
+// esto.
+export const empleadoEditarSchema = z.object(empleadoCampos).omit({ empresa_id: true }).partial()
   .refine(d => Object.keys(d).length > 0, SIN_CAMBIOS)
 
 // ─── Equipos ────────────────────────────────────────────────

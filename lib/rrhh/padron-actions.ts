@@ -4,6 +4,7 @@ import { getSupabase } from '@/lib/supabase/server'
 import { requireRrhhPerms } from './guard'
 import { validarAlta, type DatosAlta } from './padron'
 import { COLUMNAS_COLABORADOR, type Colaborador } from './types'
+import { alcanzaAEmpresa, empresaParaEscribir } from '@/lib/empresas/ambito'
 
 const RUTA = '/portales/rrhh'
 const revalidar = () => revalidatePath(RUTA, 'layout')
@@ -30,7 +31,7 @@ type Resultado =
   | { ok: false; error: string; duplicado?: undefined }
 
 export async function crearColaborador(datos: Partial<DatosAlta>): Promise<Resultado> {
-  const { perms, alcance } = await requireRrhhPerms()
+  const { perms, alcance, ambito } = await requireRrhhPerms()
 
   if (!perms.canCreate) return { ok: false, error: 'No tenés permiso para dar de alta colaboradores' }
 
@@ -45,22 +46,46 @@ export async function crearColaborador(datos: Partial<DatosAlta>): Promise<Resul
     }
   }
 
+  // La empresa del alta la decide el ÁMBITO, no el formulario: `empresaParaEscribir` lanza en
+  // consolidado (no se puede adivinar en cuál de las empresas nace la persona) y, con una sola,
+  // la fuerza — así el trigger `a_rrhh_empresa_por_defecto` (que pone la empresa PRINCIPAL cuando
+  // llega null) nunca decide por nosotros: un admin de AISA que da de alta a alguien lo da de alta
+  // en AISA, no en la principal por default.
+  let empresaId: string
+  try {
+    empresaId = empresaParaEscribir(ambito)
+  } catch (e) {
+    return {
+      ok: false,
+      error: e instanceof Error
+        ? e.message
+        : 'Elegí una empresa antes de dar de alta a un colaborador',
+    }
+  }
+
   const hoy = new Date().toISOString().slice(0, 10)
-  const validacion = validarAlta(datos, hoy)
+  const validacion = validarAlta({ ...datos, empresa_id: empresaId }, hoy)
   if (!validacion.ok) return { ok: false, error: validacion.error }
   const fila = validacion.fila
 
   const sb = getSupabase()
 
-  // ── El correo duplicado, comprobado ANTES ──
+  // ── El correo duplicado, comprobado ANTES, y SIN ámbito ──
   //
-  // `employees.email` es UNIQUE, así que la base lo rechazaría igual — pero con un 23505 de
-  // PostgREST que en pantalla no dice nada útil. Y el caso real no es un error de dedo: es alguien
-  // recontratado, o alguien que RRHH cree nuevo y ya está en el padrón porque IT lo creó antes de
-  // este incremento. A esa persona hay que mandarla a su ficha, no crearle una segunda fila.
+  // `employees.email` es UNIQUE de verdad, sobre TODO el grupo: una persona es una sola fila
+  // aunque cambie de empresa (ver §8 del diseño del multiempresa — un traslado reutiliza la
+  // misma fila). Filtrar esta búsqueda por ámbito dejaría pasar un alta duplicada de alguien que
+  // ya está en OTRA empresa del grupo, y el `insert` de abajo fallaría igual, pero con un 23505 de
+  // PostgREST que en pantalla no dice nada útil — que es exactamente lo que este chequeo existe
+  // para evitar.
+  //
+  // Lo que SÍ se acota por ámbito es el DETALLE de la respuesta: si la persona ya existe en una
+  // empresa fuera de tu ámbito, no se le muestra su nombre a quien no debería verlo — un caso raro
+  // (alguien tipeando el correo de una persona de otra empresa del grupo) pero es exactamente la
+  // fuga que esta tarea existe para cerrar.
   const { data: existente, error: errorBusqueda } = await sb
     .from('employees')
-    .select('id,first_name,last_name,status')
+    .select('id,first_name,last_name,status,empresa_id')
     .eq('email', fila.email)
     .maybeSingle()
 
@@ -72,8 +97,18 @@ export async function crearColaborador(datos: Partial<DatosAlta>): Promise<Resul
 
   if (existente) {
     const e = existente as unknown as {
-      id: string; first_name: string; last_name: string; status: string
+      id: string; first_name: string; last_name: string; status: string; empresa_id: string | null
     }
+
+    if (e.empresa_id === null || !alcanzaAEmpresa(ambito, e.empresa_id)) {
+      return {
+        ok: false,
+        error: 'Ese correo ya está en uso por otra persona del grupo, en una empresa fuera de tu ' +
+          'ámbito. Si se trata de un traslado, contactá a Recursos Humanos para resolverlo desde ' +
+          'la ficha existente.',
+      }
+    }
+
     const nombre = `${e.first_name} ${e.last_name}`
     const activo = e.status === 'active'
     return {
@@ -87,8 +122,8 @@ export async function crearColaborador(datos: Partial<DatosAlta>): Promise<Resul
   }
 
   // `dept` NO se manda: la sincroniza el trigger `b_rrhh_sincronizar_dept` desde
-  // `departamento_id`. Y `empresa_id` en null lo resuelve `a_rrhh_empresa_por_defecto`, que pone
-  // la empresa principal. Las dos cosas están probadas contra un Postgres real.
+  // `departamento_id`. `empresa_id` ya viene resuelto por el ámbito, no por
+  // `a_rrhh_empresa_por_defecto` (que solo actúa si llega null, y acá nunca llega null).
   const { data, error } = await sb
     .from('employees')
     .insert(fila)

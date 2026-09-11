@@ -11,13 +11,13 @@ import { SolicitudesView } from '@/components/rrhh/solicitudes-view'
 import { Migaja } from '@/components/migaja'
 
 export default async function VacacionesPage() {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
   const hoy = new Date().toISOString().slice(0, 10)
   const anioActual = Number(hoy.slice(0, 4))
 
   const [solicitudes, colaboradores, feriados, politica] = await Promise.all([
     getSolicitudes(alcance),
-    getColaboradores(alcance),
+    getColaboradores(ambito, alcance),
     getFeriados(),
     getPoliticaAnticipacion(),
   ])
@@ -76,7 +76,7 @@ export default async function VacacionesPage() {
   // sola fila no hay ambigüedad sobre de quién es. Para una jefatura o para RRHH, que eligen a
   // quién, mostrar "tu saldo" sería el saldo de la persona equivocada.
   const unico = colaboradores.length === 1 ? colaboradores[0] : undefined
-  const saldoPropio = unico ? (await getSaldo(alcance, unico.id, hoy))?.saldo.disponible ?? null : null
+  const saldoPropio = unico ? (await getSaldo(ambito, alcance, unico.id, hoy))?.saldo.disponible ?? null : null
 
   return (
     <div className="p-6 space-y-5">

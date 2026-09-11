@@ -13,6 +13,9 @@ import {
   type Alcance,
 } from './alcance'
 import { COLUMNAS_MANDO, type AristaMando } from './types'
+import { ErrorEmpresa, resolverContextoEmpresa } from '@/lib/empresas/guard'
+import type { Ambito } from '@/lib/empresas/ambito'
+import type { Empresa } from '@/lib/empresas/types'
 
 export type { Alcance } from './alcance'
 
@@ -52,7 +55,7 @@ export const SUPER_ADMIN_VE_COMPENSACION: boolean = true
  */
 export const LIMITE_PADRON = 2000
 
-export type MotivoRrhh = 'no_autenticado' | 'sin_acceso' | 'sin_vinculo' | 'padron_excedido'
+export type MotivoRrhh = 'no_autenticado' | 'sin_acceso' | 'sin_vinculo' | 'padron_excedido' | 'sin_empresas'
 
 /**
  * Error del guard con el motivo distinguible.
@@ -72,6 +75,14 @@ export interface ContextoRrhh {
   email: string
   perms: Perms
   alcance: Alcance
+  /**
+   * De qué empresas son las filas. Encadenado con el alcance: el ámbito recorta de qué EMPRESAS,
+   * el alcance de qué PERSONAS. Una jefatura de AISA ve `su equipo ∩ AISA`.
+   */
+  ambito: Ambito
+  /** Para el selector de la franja. Ya está leído acá, así que el layout no lo pide de nuevo. */
+  empresas: Empresa[]
+  puedeVerConsolidado: boolean
 }
 
 /**
@@ -133,7 +144,28 @@ export async function requireRrhhPerms(): Promise<ContextoRrhh> {
   }
 
   const alcance = await resolverAlcance(email, role)
-  return { email, perms, alcance }
+
+  // El ámbito se resuelve acá y no en cada consulta: una vez por petición, en la puerta.
+  // `ErrorEmpresa` se traduce a `ErrorRrhh` para que el layout siga distinguiendo un solo tipo de
+  // error y no tenga que conocer el módulo de empresas.
+  let contextoEmpresa
+  try {
+    contextoEmpresa = await resolverContextoEmpresa(email)
+  } catch (e) {
+    if (e instanceof ErrorEmpresa && e.motivo === 'sin_empresas') {
+      throw new ErrorRrhh('sin_empresas', e.message)
+    }
+    throw e
+  }
+
+  return {
+    email,
+    perms,
+    alcance,
+    ambito: contextoEmpresa.ambito,
+    empresas: contextoEmpresa.empresas,
+    puedeVerConsolidado: contextoEmpresa.puedeVerConsolidado,
+  }
 }
 
 /**

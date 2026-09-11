@@ -3,6 +3,13 @@ export interface PortalUser {
   email: string
   full_name: string
   is_super_admin: boolean
+  /**
+   * Si ve la opción "Todas las empresas". Se CONCEDE, no se hereda de ningún rol.
+   *
+   * `is_super_admin` la implica en el guard (`resolverContextoEmpresa`) y no acá: el super admin
+   * ya ve todas las empresas, así que negarle el consolidado sería teatro.
+   */
+  puede_ver_consolidado: boolean
   active: boolean
   /**
    * Cuándo se le mandó el correo de bienvenida, o null si nunca. Solo sirve para
@@ -12,6 +19,14 @@ export interface PortalUser {
   created_at: string
   updated_at: string
   access?: UserPortalAccess[]
+  /**
+   * Ids de las empresas que este usuario puede ver (`user_empresa_access`).
+   *
+   * Opcional como `access`: no todas las consultas la traen. Para el super admin viene igual con
+   * lo que diga la tabla, aunque el guard le dé todas las activas — así la pantalla de
+   * administración muestra lo que hay guardado y no una ficción.
+   */
+  empresas?: string[]
 }
 
 export interface UserPortalAccess {

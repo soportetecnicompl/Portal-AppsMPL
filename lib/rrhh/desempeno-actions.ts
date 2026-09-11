@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA, normalizarEmail } from './alcance'
 import { requireRrhhPerms } from './guard'
+import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
 import {
   ESCALA_MAX, ESCALA_MIN, puedeEnviar, puedeEvaluar, puedeFirmar, validarAmonestacion,
   type TipoAmonestacion,
@@ -41,12 +42,10 @@ type Resultado<T = unknown> = ({ ok: true } & T) | { ok: false; error: string }
  */
 
 /** El correo de la persona en el padrón. Hace falta para las dos compuertas de arriba. */
-async function correoDe(employeeId: string): Promise<string | null> {
-  const { data, error } = await getSupabase()
-    .from('employees')
-    .select('email')
-    .eq('id', employeeId)
-    .maybeSingle()
+async function correoDe(ambito: Ambito, employeeId: string): Promise<string | null> {
+  let q = getSupabase().from('employees').select('email').eq('id', employeeId)
+  q = aplicarAmbito(q, ambito)
+  const { data, error } = await q.maybeSingle()
 
   if (error) throw new Error(`No se pudo leer el colaborador: ${error.message}`)
   if (!data) return null
@@ -59,7 +58,7 @@ export async function crearEvaluacion(datos: {
   employeeId: string
   periodo: string
 }): Promise<Resultado<{ id: string; yaExistia: boolean }>> {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
   if (!perms.canCreate) return { ok: false, error: 'No tenés permiso para crear evaluaciones' }
   if (!alcanzaA(alcance, datos.employeeId)) {
@@ -68,7 +67,7 @@ export async function crearEvaluacion(datos: {
   const periodo = datos.periodo.trim()
   if (!periodo) return { ok: false, error: 'Escribí el período que se evalúa, por ejemplo 2026-S1' }
 
-  const correo = await correoDe(datos.employeeId)
+  const correo = await correoDe(ambito, datos.employeeId)
   if (correo === null) return { ok: false, error: 'Ese colaborador no existe' }
 
   const permiso = puedeEvaluar(email, correo)
@@ -387,7 +386,7 @@ export async function registrarAmonestacion(datos: {
  * Un expediente con una sola versión de los hechos es la mitad que un juzgado va a pedir.
  */
 export async function registrarDescargo(id: string, texto: string): Promise<Resultado> {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
   const amonestacion = await getAmonestacion(id)
   if (!amonestacion) return { ok: false, error: 'Esa amonestación no existe' }
@@ -395,7 +394,7 @@ export async function registrarDescargo(id: string, texto: string): Promise<Resu
     return { ok: false, error: 'Esa amonestación está fuera de tu alcance' }
   }
 
-  const correo = await correoDe(amonestacion.employee_id)
+  const correo = await correoDe(ambito, amonestacion.employee_id)
   const esLaPersona = !!correo && normalizarEmail(correo) === normalizarEmail(email)
   if (!perms.canEdit && !esLaPersona) {
     return { ok: false, error: 'Sólo RRHH o la persona amonestada pueden escribir el descargo' }

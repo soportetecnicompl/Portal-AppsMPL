@@ -24,7 +24,7 @@ export default async function DesempenoPage({
 }: {
   searchParams: Promise<{ ver?: string }>
 }) {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
   const { ver } = await searchParams
   const hoy = new Date().toISOString().slice(0, 10)
 
@@ -33,7 +33,7 @@ export default async function DesempenoPage({
   const [evaluaciones, amonestaciones, colaboradores, politicaAuto] = await Promise.all([
     getEvaluaciones(alcance, email),
     getAmonestaciones(alcance),
-    getColaboradores(alcance),
+    getColaboradores(ambito, alcance),
     getPoliticaAutoevaluacion(),
   ])
 

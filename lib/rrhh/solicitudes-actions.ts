@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA } from './alcance'
 import { requireRrhhPerms } from './guard'
+import { aplicarAmbito } from '@/lib/empresas/ambito'
 import { aniosIncompletos, contarDiasHabiles, expandirDias } from './habiles'
 import { puedeAccionar, type EstadoSolicitud, type TipoSolicitable } from './estados-solicitud'
 import { validarAnticipacion } from './anticipacion'
@@ -96,7 +97,7 @@ export async function crearSolicitud(datos: {
   /** Motivo para saltarse la anticipación mínima. Sólo lo puede usar quien aprueba. */
   excepcionAnticipacion?: string
 }): Promise<Resultado<{ id: string }>> {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
   if (!perms.canCreate) return { ok: false, error: 'No tenés permiso para crear solicitudes' }
   if (!alcanzaA(alcance, datos.employeeId)) {
@@ -114,7 +115,7 @@ export async function crearSolicitud(datos: {
 
   if (CONSUME_SALDO.has(datos.tipo)) {
     const hoy = new Date().toISOString().slice(0, 10)
-    const disponible = await getDisponible(alcance, datos.employeeId, hoy)
+    const disponible = await getDisponible(ambito, alcance, datos.employeeId, hoy)
     if (rango.dias > disponible) {
       return {
         ok: false,
@@ -174,7 +175,7 @@ export async function resolverSolicitud(
   siguiente: EstadoSolicitud,
   resolucion = '',
 ): Promise<Resultado> {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
   const solicitud = await getSolicitud(alcance, solicitudId)
   if (!solicitud) return { ok: false, error: 'La solicitud no existe o está fuera de tu alcance' }
@@ -194,7 +195,7 @@ export async function resolverSolicitud(
     if (!rango.ok) return rango
 
     if (CONSUME_SALDO.has(solicitud.tipo)) {
-      const disponible = await getDisponible(alcance, solicitud.employee_id, hoy)
+      const disponible = await getDisponible(ambito, alcance, solicitud.employee_id, hoy)
       if (rango.dias > disponible) {
         return {
           ok: false,
@@ -328,7 +329,7 @@ export async function cargarSaldoInicial(
   employeeId: string,
   ajuste: number,
 ): Promise<Resultado<{ periodos: number }>> {
-  const { perms, alcance } = await requireRrhhPerms()
+  const { perms, alcance, ambito } = await requireRrhhPerms()
   if (!perms.canEdit) return { ok: false, error: 'No tenés permiso para cargar saldos' }
   if (!alcanzaA(alcance, employeeId)) {
     return { ok: false, error: 'Ese colaborador está fuera de tu alcance' }
@@ -337,8 +338,9 @@ export async function cargarSaldoInicial(
   const sb = getSupabase()
   const hoy = new Date().toISOString().slice(0, 10)
 
-  const { data: emp, error: errorEmp } = await sb
-    .from('employees').select('start_date').eq('id', employeeId).maybeSingle()
+  let qEmp = sb.from('employees').select('start_date').eq('id', employeeId)
+  qEmp = aplicarAmbito(qEmp, ambito)
+  const { data: emp, error: errorEmp } = await qEmp.maybeSingle()
   if (errorEmp) return { ok: false, error: errorEmp.message }
 
   const inicio = (emp as { start_date: string | null } | null)?.start_date ?? null
@@ -413,7 +415,7 @@ export async function editarSolicitud(
     excepcionAnticipacion?: string
   },
 ): Promise<Resultado<{ dias: number }>> {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
   const solicitud = await getSolicitud(alcance, solicitudId)
   if (!solicitud) return { ok: false, error: 'La solicitud no existe o está fuera de tu alcance' }
@@ -453,7 +455,7 @@ export async function editarSolicitud(
 
   if (CONSUME_SALDO.has(datos.tipo)) {
     const hoy = new Date().toISOString().slice(0, 10)
-    const disponible = await getDisponible(alcance, solicitud.employee_id, hoy)
+    const disponible = await getDisponible(ambito, alcance, solicitud.employee_id, hoy)
 
     // Los días que esta solicitud tiene tomados HOY vuelven al saldo si se modifica, así que
     // cuentan como disponibles para ella misma. Sin esto, mover una semana un día para adelante

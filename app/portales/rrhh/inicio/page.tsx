@@ -35,7 +35,7 @@ import { Migaja } from '@/components/migaja'
 const VENTANA_DIAS = 14
 
 export default async function InicioPage() {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
   const hoy = new Date().toISOString().slice(0, 10)
 
   const employeeId = await miColaboradorId(email)
@@ -69,14 +69,14 @@ export default async function InicioPage() {
   const hasta = sumarDias(hoy, VENTANA_DIAS) > visible.hasta ? sumarDias(hoy, VENTANA_DIAS) : visible.hasta
 
   const [yo, saldo, solicitudes, incapacidades, ausencias, feriados, contratosPorFirmar, autoevaluaciones] = await Promise.all([
-    getColaborador(alcance, employeeId),
-    getSaldo(alcance, employeeId, hoy),
+    getColaborador(ambito, alcance, employeeId),
+    getSaldo(ambito, alcance, employeeId, hoy),
     getSolicitudes(alcance, { employeeId }),
     getIncapacidadesDe(alcance, employeeId),
     // Mismo criterio que el calendario: con alcance 'propio' se ve el departamento con los motivos
     // sensibles velados; con cualquier otro, lo que el alcance ya permite.
     alcance.tipo === 'propio'
-      ? getAusenciasDelDepartamento(employeeId, visible.desde, hasta)
+      ? getAusenciasDelDepartamento(ambito, employeeId, visible.desde, hasta)
       : getAusenciasDelRango(alcance, visible.desde, hasta),
     getFeriados(),
     // Sólo el id y la fecha: el tablero necesita saber que hay algo pendiente, no leer el contrato.

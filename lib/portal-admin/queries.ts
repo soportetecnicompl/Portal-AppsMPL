@@ -19,7 +19,18 @@ export async function getPortalUsers(): Promise<PortalUser[]> {
     return map
   }, {})
 
-  return users.map(u => ({ ...u, access: accessByUser[u.id] ?? [] }))
+  const { data: empresas } = await sb.from('user_empresa_access').select('user_id,empresa_id')
+  const empresasByUser = (empresas ?? []).reduce<Record<string, string[]>>((map, e) => {
+    const fila = e as { user_id: string; empresa_id: string }
+    ;(map[fila.user_id] ??= []).push(fila.empresa_id)
+    return map
+  }, {})
+
+  return users.map(u => ({
+    ...u,
+    access: accessByUser[u.id] ?? [],
+    empresas: empresasByUser[u.id] ?? [],
+  }))
 }
 
 export async function getPortalUserByEmail(email: string): Promise<(PortalUser & { access: UserPortalAccess[] }) | null> {
@@ -37,7 +48,16 @@ export async function getPortalUserByEmail(email: string): Promise<(PortalUser &
     .select('*')
     .eq('user_id', user.id)
 
-  return { ...user, access: access ?? [] }
+  const { data: empresas } = await sb
+    .from('user_empresa_access')
+    .select('empresa_id')
+    .eq('user_id', user.id)
+
+  return {
+    ...user,
+    access: access ?? [],
+    empresas: (empresas ?? []).map(e => (e as { empresa_id: string }).empresa_id),
+  }
 }
 
 export async function getPortalUserById(id: string): Promise<PortalUser | null> {
@@ -55,7 +75,16 @@ export async function getPortalUserById(id: string): Promise<PortalUser | null> 
     .select('*')
     .eq('user_id', user.id)
 
-  return { ...user, access: access ?? [] }
+  const { data: empresas } = await sb
+    .from('user_empresa_access')
+    .select('empresa_id')
+    .eq('user_id', user.id)
+
+  return {
+    ...user,
+    access: access ?? [],
+    empresas: (empresas ?? []).map(e => (e as { empresa_id: string }).empresa_id),
+  }
 }
 
 export async function getAllPortalRoles(): Promise<PortalRoleDB[]> {

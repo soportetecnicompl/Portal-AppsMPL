@@ -23,7 +23,7 @@ import { CalendarPlus, UserX } from 'lucide-react'
  * serían dos formularios que validan lo mismo en dos lugares.
  */
 export default async function MisVacacionesPage() {
-  const { email, alcance } = await requireRrhhPerms()
+  const { email, alcance, ambito } = await requireRrhhPerms()
   const hoy = new Date().toISOString().slice(0, 10)
 
   const employeeId = await miColaboradorId(email)
@@ -52,8 +52,8 @@ export default async function MisVacacionesPage() {
   }
 
   const [yo, saldo, solicitudes, ausencias, feriados] = await Promise.all([
-    getColaborador(alcance, employeeId),
-    getSaldo(alcance, employeeId, hoy),
+    getColaborador(ambito, alcance, employeeId),
+    getSaldo(ambito, alcance, employeeId, hoy),
     getSolicitudes(alcance, { employeeId }),
     getAusencias(alcance, employeeId),
     getFeriados(),

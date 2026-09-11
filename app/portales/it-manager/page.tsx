@@ -1,8 +1,10 @@
 import { getDashboardStats } from '@/lib/it-manager/queries'
+import { requireITManagerPerms } from '@/lib/it-manager/guard'
 import { DashboardView } from '@/components/it-manager/dashboard-view'
 
 export default async function DashboardPage() {
-  const stats = await getDashboardStats()
+  const { ambito } = await requireITManagerPerms()
+  const stats = await getDashboardStats(ambito)
   return (
     <div className="p-6">
       <div className="mb-6">

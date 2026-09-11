@@ -4,6 +4,10 @@ import { getSupabase } from '@/lib/supabase/server'
 import { requireRrhhPerms } from './guard'
 import { normalizarCodigo, normalizarNombre } from './normalizar'
 import { getCentrosCosto, getDepartamentos } from './catalogos'
+import {
+  alcanzaAEmpresa, aplicarAmbito, empresaParaEscribir, type Ambito,
+} from '@/lib/empresas/ambito'
+import { errorDeEscrituraAcotada } from '@/lib/empresas/escritura'
 import type { CentroCosto } from './types'
 
 const RUTA = '/portales/rrhh'
@@ -23,16 +27,47 @@ type Resultado = { error: string } | { ok: true }
 // Devuelve el correo además del visto bueno: las acciones que escriben en la bitácora necesitan
 // saber QUIÉN lo hizo, y volver a llamar al guard para averiguarlo sería consultar dos veces lo
 // mismo. Las que no lo usan simplemente lo ignoran.
-async function exigirEdicion(): Promise<{ error: string } | { ok: true; email: string }> {
-  const { email, perms } = await requireRrhhPerms()
+async function exigirEdicion(): Promise<
+  { error: string } | { ok: true; email: string; ambito: Ambito }
+> {
+  const { email, perms, ambito } = await requireRrhhPerms()
   if (!perms.canEdit) return { error: 'No tienes permiso para editar los catálogos' }
-  return { ok: true, email }
+  return { ok: true, email, ambito }
 }
 
-async function exigirBorrado(): Promise<{ error: string } | { ok: true }> {
-  const { perms } = await requireRrhhPerms()
+// Devuelve el ámbito por la misma razón que `exigirEdicion`: un borrado también tiene que estar
+// acotado a la empresa, y volver a llamar al guard para conseguirlo sería resolverlo dos veces.
+async function exigirBorrado(): Promise<{ error: string } | { ok: true; ambito: Ambito }> {
+  const { perms, ambito } = await requireRrhhPerms()
   if (!perms.canDelete) return { error: 'No tienes permiso para eliminar registros' }
-  return { ok: true }
+  return { ok: true, ambito }
+}
+
+/**
+ * La empresa en la que se crea, resuelta del ÁMBITO y nunca del formulario.
+ *
+ * Los tres `crear*` de los catálogos recibían `empresa_id` del cliente, y la pantalla mandaba
+ * siempre `empresas.find(es_principal)`: un admin de AISA que creaba un departamento lo creaba en
+ * MPL Asesores, en silencio, y después no lo veía porque `getDepartamentos` filtra por ámbito. Es
+ * el mismo agujero que cerró `crearColaborador`, y se cierra igual: la empresa la decide el
+ * servidor, el cliente ni la manda.
+ *
+ * `empresaParaEscribir` LANZA en el consolidado, que es el comportamiento correcto —en consolidado
+ * no se crea nada, no hay forma de adivinar en cuál de las empresas nace el departamento—. Esta
+ * función convierte esa excepción en el `{ error }` que las acciones ya saben devolver, para que
+ * llegue a la pantalla como el mismo cartel rojo que cualquier otra validación y no como una
+ * explosión de server action.
+ */
+function empresaDelAmbito(ambito: Ambito): { error: string } | { empresaId: string } {
+  try {
+    return { empresaId: empresaParaEscribir(ambito) }
+  } catch (e) {
+    return {
+      error: e instanceof Error
+        ? e.message
+        : 'Elegí una empresa en la franja de arriba antes de crear',
+    }
+  }
 }
 
 /**
@@ -44,12 +79,13 @@ async function exigirBorrado(): Promise<{ error: string } | { ok: true }> {
  * excepción — 'Producción' y 'Produccion ' son la misma cosa escrita distinto.
  */
 async function nombreYaUsado(
+  ambito: Ambito,
   empresaId: string | null,
   nombre: string,
   excluirId?: string,
 ): Promise<boolean> {
   const norma = normalizarNombre(nombre)
-  const existentes = await getDepartamentos({ incluirInactivos: true })
+  const existentes = await getDepartamentos(ambito, { incluirInactivos: true })
   return existentes.some(
     d =>
       d.id !== excluirId &&
@@ -58,8 +94,10 @@ async function nombreYaUsado(
   )
 }
 
+// Sin `empresa_id` en la firma: lo decide `empresaDelAmbito`. Sacarlo del parámetro y no
+// ignorarlo es a propósito — un campo que se recibe y se pisa invita a que alguien lo vuelva a
+// usar.
 export async function crearDepartamento(datos: {
-  empresa_id: string | null
   nombre: string
   sede: string
   /** Referencia al catálogo. Cadena vacía y null significan lo mismo: sin centro asignado. */
@@ -67,15 +105,17 @@ export async function crearDepartamento(datos: {
 }): Promise<Resultado> {
   const permitido = await exigirEdicion()
   if ('error' in permitido) return permitido
+  const empresa = empresaDelAmbito(permitido.ambito)
+  if ('error' in empresa) return empresa
 
   const nombre = datos.nombre.trim()
   if (!nombre) return { error: 'El nombre del departamento es requerido' }
-  if (await nombreYaUsado(datos.empresa_id, nombre)) {
+  if (await nombreYaUsado(permitido.ambito, empresa.empresaId, nombre)) {
     return { error: `Ya existe un departamento equivalente a "${nombre}" en esa empresa` }
   }
 
   const { error } = await getSupabase().from('rrhh_departamentos').insert({
-    empresa_id: datos.empresa_id,
+    empresa_id: empresa.empresaId,
     nombre,
     sede: datos.sede,
     // Cadena vacía a null: un uuid vacío rompe la clave foránea con un mensaje que no ayuda.
@@ -103,9 +143,9 @@ export async function actualizarDepartamento(
   if (datos.nombre !== undefined) {
     const nombre = datos.nombre.trim()
     if (!nombre) return { error: 'El nombre del departamento es requerido' }
-    const actuales = await getDepartamentos({ incluirInactivos: true })
+    const actuales = await getDepartamentos(permitido.ambito, { incluirInactivos: true })
     const propio = actuales.find(d => d.id === id)
-    if (propio && (await nombreYaUsado(propio.empresa_id, nombre, id))) {
+    if (propio && (await nombreYaUsado(permitido.ambito, propio.empresa_id, nombre, id))) {
       return { error: `Ya existe un departamento equivalente a "${nombre}" en esa empresa` }
     }
     parche.nombre = nombre
@@ -118,8 +158,20 @@ export async function actualizarDepartamento(
   if (datos.activo !== undefined) parche.activo = datos.activo
 
   const sb = getSupabase()
-  const { error } = await sb.from('rrhh_departamentos').update(parche).eq('id', id)
-  if (error) return { error: error.message }
+
+  // ── El catálogo se acota igual que la gente ──
+  // Acá el filtro estaba SOLO en la propagación a `employees` de abajo: se podía renombrar o
+  // desactivar el departamento de otra empresa con solo conocer su id, y como la propagación sí
+  // estaba acotada, su gente se quedaba con la columna desnormalizada `dept` vieja —que es la que
+  // IT Manager muestra— mientras el catálogo decía otra cosa.
+  //
+  // El `.select('id')` no es decorativo: un `update` acotado que no encuentra la fila devuelve
+  // `error: null`, así que sin contar las filas afectadas esto devolvería `{ ok: true }` sobre una
+  // escritura que nunca ocurrió. Ver lib/empresas/escritura.ts.
+  let qDepto = sb.from('rrhh_departamentos').update(parche).eq('id', id)
+  qDepto = aplicarAmbito(qDepto, permitido.ambito)
+  const errorDepto = errorDeEscrituraAcotada(await qDepto.select('id'), 'Ese departamento')
+  if (errorDepto) return { error: errorDepto }
 
   // Al renombrar hay que propagar el nombre a la columna desnormalizada `dept` de su gente.
   // El trigger de la base solo se dispara cuando se toca la fila del EMPLEADO, no cuando cambia
@@ -127,10 +179,9 @@ export async function actualizarDepartamento(
   // tabla, el reporte de costos y el selector de tickets hasta que alguien editara a cada
   // persona una por una.
   if (parche.nombre !== undefined) {
-    const { error: errorDept } = await sb
-      .from('employees')
-      .update({ dept: parche.nombre as string })
-      .eq('departamento_id', id)
+    let qDept = sb.from('employees').update({ dept: parche.nombre as string }).eq('departamento_id', id)
+    qDept = aplicarAmbito(qDept, permitido.ambito)
+    const { error: errorDept } = await qDept
     if (errorDept) return { error: errorDept.message }
   }
 
@@ -147,24 +198,43 @@ export async function actualizarDepartamento(
  *
  * El origen se DESACTIVA en vez de borrarse: cuando el Incremento 1 empiece a colgar historial
  * de movimientos del departamento, borrarlo dejaría referencias huérfanas.
+ *
+ * ── Los DOS departamentos se validan, y además tienen que ser de la misma empresa ──
+ * Sólo la mudanza de la gente estaba acotada. El origen sin validar dejaba desactivar el catálogo
+ * de otra empresa; el destino sin validar es peor y es el cruce que el diseño prohíbe: mover a MI
+ * gente a un departamento de OTRA empresa. Que los dos estén en el ámbito no alcanza —en el
+ * consolidado los de dos empresas lo están—, así que se compara la empresa de cada uno.
  */
 export async function fusionarDepartamentos(origenId: string, destinoId: string): Promise<Resultado> {
   const permitido = await exigirEdicion()
   if ('error' in permitido) return permitido
   if (origenId === destinoId) return { error: 'El departamento de origen y el de destino son el mismo' }
 
+  // Una sola lectura, ya acotada por ámbito: `getDepartamentos` aplica el filtro.
+  const visibles = await getDepartamentos(permitido.ambito, { incluirInactivos: true })
+  const origen = visibles.find(d => d.id === origenId)
+  const destino = visibles.find(d => d.id === destinoId)
+  if (!origen) return { error: 'El departamento de origen no existe o está fuera de tu ámbito' }
+  if (!destino) return { error: 'El departamento de destino no existe o está fuera de tu ámbito' }
+  if (origen.empresa_id !== destino.empresa_id) {
+    return {
+      error: 'No se pueden fusionar departamentos de dos empresas distintas: su gente quedaría ' +
+        'con un departamento que no es de su empresa.',
+    }
+  }
+
   const sb = getSupabase()
-  const { error: errorMover } = await sb
-    .from('employees')
-    .update({ departamento_id: destinoId })
-    .eq('departamento_id', origenId)
+  let qMover = sb.from('employees').update({ departamento_id: destinoId }).eq('departamento_id', origenId)
+  qMover = aplicarAmbito(qMover, permitido.ambito)
+  const { error: errorMover } = await qMover
   if (errorMover) return { error: errorMover.message }
 
-  const { error: errorBaja } = await sb
-    .from('rrhh_departamentos')
-    .update({ activo: false })
-    .eq('id', origenId)
-  if (errorBaja) return { error: errorBaja.message }
+  // Acotada también, aunque el origen ya se validó arriba: el filtro es lo que IMPIDE la
+  // escritura, la validación es lo que da el mensaje.
+  let qBaja = sb.from('rrhh_departamentos').update({ activo: false }).eq('id', origenId)
+  qBaja = aplicarAmbito(qBaja, permitido.ambito)
+  const errorBaja = errorDeEscrituraAcotada(await qBaja.select('id'), 'El departamento de origen')
+  if (errorBaja) return { error: errorBaja }
 
   revalidar()
   return { ok: true }
@@ -197,20 +267,18 @@ export async function asignarDepartamento(
 
   const sb = getSupabase()
 
-  const { data: antes, error: errorAntes } = await sb
-    .from('employees')
-    .select('departamento_id')
-    .eq('id', employeeId)
-    .maybeSingle()
+  let qAntes = sb.from('employees').select('departamento_id').eq('id', employeeId)
+  qAntes = aplicarAmbito(qAntes, permitido.ambito)
+  const { data: antes, error: errorAntes } = await qAntes.maybeSingle()
   if (errorAntes) return { error: `No se pudo leer el departamento actual: ${errorAntes.message}` }
+  if (!antes) return { error: 'Ese colaborador no existe o está fuera de tu ámbito' }
 
   const anterior = (antes as { departamento_id: string | null } | null)?.departamento_id ?? null
   if (anterior === departamentoId) return { ok: true }
 
-  const { error } = await sb
-    .from('employees')
-    .update({ departamento_id: departamentoId })
-    .eq('id', employeeId)
+  let qUpdate = sb.from('employees').update({ departamento_id: departamentoId }).eq('id', employeeId)
+  qUpdate = aplicarAmbito(qUpdate, permitido.ambito)
+  const { error } = await qUpdate
   if (error) return { error: error.message }
 
   // Ver el bloque de arriba: de "sin departamento" a uno no es un traslado.
@@ -264,19 +332,20 @@ export async function asignarPuesto(
 
   const sb = getSupabase()
 
-  const { data: antes, error: errorAntes } = await sb
-    .from('employees')
-    .select('puesto_id')
-    .eq('id', employeeId)
-    .maybeSingle()
+  let qAntes = sb.from('employees').select('puesto_id').eq('id', employeeId)
+  qAntes = aplicarAmbito(qAntes, permitido.ambito)
+  const { data: antes, error: errorAntes } = await qAntes.maybeSingle()
   if (errorAntes) return { error: `No se pudo leer el puesto actual: ${errorAntes.message}` }
+  if (!antes) return { error: 'Ese colaborador no existe o está fuera de tu ámbito' }
 
   const anterior = (antes as { puesto_id: string | null } | null)?.puesto_id ?? null
   // Sin cambio no se escribe nada: un movimiento por guardar el mismo valor llenaría la bitácora
   // de renglones que no dicen nada, y taparía los que sí.
   if (anterior === puestoId) return { ok: true }
 
-  const { error } = await sb.from('employees').update({ puesto_id: puestoId }).eq('id', employeeId)
+  let qUpdate = sb.from('employees').update({ puesto_id: puestoId }).eq('id', employeeId)
+  qUpdate = aplicarAmbito(qUpdate, permitido.ambito)
+  const { error } = await qUpdate
   if (error) return { error: error.message }
 
   const nombres = await nombresDeCatalogo('rrhh_puestos', [anterior, puestoId])
@@ -312,34 +381,57 @@ async function nombresDeCatalogo(
     .map(p => [p.id, p.nombre]))
 }
 
-/** Asigna la empresa de un colaborador. El backfill los dejó todos en la principal. */
+/**
+ * Asigna la empresa de un colaborador. El backfill los dejó todos en la principal.
+ *
+ * El `.eq('id', employeeId)` se acota además con `aplicarAmbito`: sin eso, alguien con el ámbito
+ * de AISA podría escribir `empresa_id` sobre una fila de MPL Asesores con solo conocer su uuid.
+ * El filtro va sobre el valor ACTUAL de `empresa_id` —la empresa de la que sale la persona—, así
+ * que mover a alguien HACIA tu empresa exige tener acceso a la empresa de la que viene. Es la
+ * misma regla que "no editás lo que no es tuyo" aplicada a un traslado.
+ *
+ * ── El ORIGEN no es la única mitad ──
+ * El filtro de la consulta valida de dónde sale la persona; `alcanzaAEmpresa` valida a dónde
+ * entra. Sin lo segundo, alguien podía sacar a una persona de su ámbito y dejarla en una empresa
+ * a la que no tiene acceso —un traslado que él mismo no puede deshacer, y que a efectos prácticos
+ * es hacer desaparecer a alguien del padrón—. La función todavía no tiene llamadores; que esté
+ * cerrada de los dos lados es lo que la hace segura de conectar el día que el §8.2 se implemente.
+ *
+ * Y el `.select('id')`, por lo de siempre: un `update` acotado que no toca ninguna fila devuelve
+ * `error: null`, o sea éxito silencioso. Ver lib/empresas/escritura.ts.
+ */
 export async function asignarEmpresa(employeeId: string, empresaId: string): Promise<Resultado> {
   const permitido = await exigirEdicion()
   if ('error' in permitido) return permitido
 
-  const { error } = await getSupabase()
-    .from('employees')
-    .update({ empresa_id: empresaId })
-    .eq('id', employeeId)
-  if (error) return { error: error.message }
+  if (!alcanzaAEmpresa(permitido.ambito, empresaId)) {
+    return { error: 'Esa empresa de destino está fuera de tu ámbito' }
+  }
+
+  let q = getSupabase().from('employees').update({ empresa_id: empresaId }).eq('id', employeeId)
+  q = aplicarAmbito(q, permitido.ambito)
+  const error = errorDeEscrituraAcotada(await q.select('id'), 'Ese colaborador')
+  if (error) return { error }
   revalidar()
   return { ok: true }
 }
 
+// Sin `empresa_id`, por lo mismo que `crearDepartamento`.
 export async function crearPuesto(datos: {
-  empresa_id: string | null
   departamento_id: string | null
   nombre: string
   descripcion: string
 }): Promise<Resultado> {
   const permitido = await exigirEdicion()
   if ('error' in permitido) return permitido
+  const empresa = empresaDelAmbito(permitido.ambito)
+  if ('error' in empresa) return empresa
 
   const nombre = datos.nombre.trim()
   if (!nombre) return { error: 'El nombre del puesto es requerido' }
 
   const { error } = await getSupabase().from('rrhh_puestos').insert({
-    empresa_id: datos.empresa_id,
+    empresa_id: empresa.empresaId,
     departamento_id: datos.departamento_id,
     nombre,
     descripcion: datos.descripcion.trim(),
@@ -372,8 +464,13 @@ export async function actualizarPuesto(
   if (datos.departamento_id !== undefined) parche.departamento_id = datos.departamento_id
   if (datos.activo !== undefined) parche.activo = datos.activo
 
-  const { error } = await getSupabase().from('rrhh_puestos').update(parche).eq('id', id)
-  if (error) return { error: error.message }
+  // Acotado, por lo mismo que `actualizarDepartamento`: el catálogo es de una empresa desde el
+  // Incremento 0, y `getPuestos` ya no devuelve los de las demás. Poder editarlos sin poder
+  // verlos es el mismo agujero por la puerta de atrás.
+  let q = getSupabase().from('rrhh_puestos').update(parche).eq('id', id)
+  q = aplicarAmbito(q, permitido.ambito)
+  const error = errorDeEscrituraAcotada(await q.select('id'), 'Ese puesto')
+  if (error) return { error }
   revalidar()
   return { ok: true }
 }
@@ -382,8 +479,11 @@ export async function eliminarPuesto(id: string): Promise<Resultado> {
   const permitido = await exigirBorrado()
   if ('error' in permitido) return permitido
 
-  const { error } = await getSupabase().from('rrhh_puestos').delete().eq('id', id)
-  if (error) return { error: error.message }
+  // El borrado también: es la escritura más difícil de deshacer de las tres.
+  let q = getSupabase().from('rrhh_puestos').delete().eq('id', id)
+  q = aplicarAmbito(q, permitido.ambito)
+  const error = errorDeEscrituraAcotada(await q.select('id'), 'Ese puesto')
+  if (error) return { error }
   revalidar()
   return { ok: true }
 }
@@ -399,19 +499,27 @@ export async function eliminarPuesto(id: string): Promise<Resultado> {
  * le dice nada a nadie. La colisión es el caso esperado, no la excepción — 'ADM-01' y 'adm 01' son
  * el mismo centro escrito por dos personas.
  */
-async function codigoYaUsado(codigo: string, excluirId?: string): Promise<CentroCosto | undefined> {
+async function codigoYaUsado(
+  ambito: Ambito,
+  codigo: string,
+  excluirId?: string,
+): Promise<CentroCosto | undefined> {
   const norma = normalizarCodigo(codigo)
-  const existentes = await getCentrosCosto({ incluirInactivos: true })
+  const existentes = await getCentrosCosto(ambito, { incluirInactivos: true })
   return existentes.find(c => c.id !== excluirId && normalizarCodigo(c.codigo) === norma)
 }
 
+// Sin `empresa_id`, por lo mismo que los otros dos. Acá además era opcional, así que un llamador
+// que se olvidara de mandarlo creaba el centro con `null` — invisible para todas las empresas, que
+// es lo que el paso 3b de la migración de los cimientos vino a hacer imposible.
 export async function crearCentroCosto(datos: {
   codigo: string
   nombre: string
-  empresa_id?: string | null
 }): Promise<Resultado> {
   const permitido = await exigirEdicion()
   if ('error' in permitido) return permitido
+  const empresa = empresaDelAmbito(permitido.ambito)
+  if ('error' in empresa) return empresa
 
   const codigo = datos.codigo.trim()
   if (!codigo) return { error: 'El código del centro de costo es requerido' }
@@ -420,7 +528,7 @@ export async function crearCentroCosto(datos: {
     return { error: 'El código tiene que llevar al menos una letra o un número' }
   }
 
-  const choque = await codigoYaUsado(codigo)
+  const choque = await codigoYaUsado(permitido.ambito, codigo)
   if (choque) {
     return {
       error: `Ya existe el centro de costo "${choque.codigo}"` +
@@ -431,7 +539,7 @@ export async function crearCentroCosto(datos: {
   const { error } = await getSupabase().from('rrhh_centros_costo').insert({
     codigo,
     nombre: datos.nombre.trim(),
-    empresa_id: datos.empresa_id ?? null,
+    empresa_id: empresa.empresaId,
   })
   if (error) return { error: error.message }
   revalidar()
@@ -459,15 +567,18 @@ export async function actualizarCentroCosto(
     if (!normalizarCodigo(codigo)) {
       return { error: 'El código tiene que llevar al menos una letra o un número' }
     }
-    const choque = await codigoYaUsado(codigo, id)
+    const choque = await codigoYaUsado(permitido.ambito, codigo, id)
     if (choque) return { error: `Ya existe el centro de costo "${choque.codigo}"` }
     parche.codigo = codigo
   }
   if (datos.nombre !== undefined) parche.nombre = datos.nombre.trim()
   if (datos.activo !== undefined) parche.activo = datos.activo
 
-  const { error } = await getSupabase().from('rrhh_centros_costo').update(parche).eq('id', id)
-  if (error) return { error: error.message }
+  // Acotado, igual que los otros dos catálogos del grupo 4.
+  let q = getSupabase().from('rrhh_centros_costo').update(parche).eq('id', id)
+  q = aplicarAmbito(q, permitido.ambito)
+  const error = errorDeEscrituraAcotada(await q.select('id'), 'Ese centro de costo')
+  if (error) return { error }
   revalidar()
   return { ok: true }
 }

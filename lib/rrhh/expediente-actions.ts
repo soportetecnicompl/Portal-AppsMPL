@@ -6,6 +6,7 @@ import { alcanceDeEdicion, sanearContacto, sanearIdentidad } from './autoservici
 import { miColaboradorId, requireRrhhPerms } from './guard'
 import { crearíaCiclo } from './organigrama'
 import { COLUMNAS_MANDO, type AristaMando } from './types'
+import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
 
 const RUTA = '/portales/rrhh'
 const revalidar = () => revalidatePath(RUTA, 'layout')
@@ -30,8 +31,8 @@ type Resultado = { error: string } | { ok: true }
 async function exigir(
   employeeId: string,
   opciones: { compensacion?: boolean; borrado?: boolean } = {},
-): Promise<{ error: string } | { ok: true; email: string }> {
-  const { email, perms, alcance } = await requireRrhhPerms()
+): Promise<{ error: string } | { ok: true; email: string; ambito: Ambito }> {
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
   if (opciones.borrado ? !perms.canDelete : !perms.canEdit) {
     return { error: 'No tienes permiso para modificar expedientes' }
@@ -44,7 +45,7 @@ async function exigir(
   if (!alcanzaA(alcance, employeeId)) {
     return { error: 'Ese colaborador está fuera de tu alcance' }
   }
-  return { ok: true, email }
+  return { ok: true, email, ambito }
 }
 
 // ── Expediente: identidad y contacto ────────────────────────────────────────────
@@ -358,9 +359,27 @@ export async function registrarMovimiento(
  * cosmético — deja a esas personas fuera del árbol y, sobre todo, rompería el alcance 'equipo' si
  * la caminata no fuera a prueba de ciclos.
  *
- * Se lee el organigrama COMPLETO, sin filtrar por alcance, y es deliberado: un ciclo puede pasar
- * por alguien que quien asigna no ve. Comprobarlo solo dentro de su alcance dejaría pasar
- * exactamente los ciclos que no puede ver. Se leen dos columnas de ~60 filas.
+ * ── La jefatura se valida contra el ÁMBITO, y eso es lo que impide el cruce ──
+ * `jefeId` llega del navegador: sin esta validación alcanzaba con conocer un uuid para poner como
+ * jefe a alguien de otra empresa, que es justo lo que el §8.2 del diseño trata como algo a
+ * impedir —"si es jefe de alguien, reasignar a su equipo, o quedarían reportando a otra empresa"—.
+ * Se exige además que jefe y colaborador sean de la MISMA empresa: en el consolidado las dos
+ * pueden estar dentro del ámbito y aun así el cruce sería real.
+ *
+ * Las dos personas se leen en UNA consulta acotada, que de paso responde la otra pregunta que
+ * esta acción necesita —cuál es la jefatura actual, para la bitácora— y da el "no existe o está
+ * fuera de tu ámbito" que sus hermanas `asignarDepartamento` y `asignarPuesto` ya daban. Sin ese
+ * corte, un `employeeId` ajeno terminaba en un `update` de cero filas con `error: null`: éxito
+ * silencioso, y encima un renglón en `rrhh_movimientos` para alguien a quien nunca se tocó.
+ *
+ * ── El organigrama para los ciclos se lee COMPLETO, sin ámbito y sin alcance ──
+ * Y es deliberado: un ciclo puede pasar por alguien que quien asigna no ve. La ronda anterior lo
+ * acotó por ámbito razonando que "el organigrama no cruza de empresa"; con la validación de acá
+ * arriba eso pasa a ser cierto de las aristas NUEVAS, pero no de las que ya están: nada lo
+ * impedía hasta hoy, y una arista vieja A(AISA)→X(MPL)→A es invisible para una lectura acotada,
+ * que es exactamente el ciclo que no se puede detectar de otra forma. La lectura son dos columnas
+ * de ids de ~60 filas y no revela dato de nadie —mismo argumento por el que `lib/rrhh/guard.ts`
+ * está exento—, así que el costo de leerla entera es cero y el de acotarla es un ciclo que pasa.
  */
 export async function asignarJefe(
   employeeId: string,
@@ -371,9 +390,30 @@ export async function asignarJefe(
 
   const sb = getSupabase()
 
+  if (jefeId === employeeId) {
+    return { error: 'Un colaborador no puede ser su propia jefatura' }
+  }
+
+  // Las dos personas de la operación, en una sola lectura acotada por ámbito.
+  let qPersonas = sb.from('employees').select('id,empresa_id,jefe_id')
+    .in('id', jefeId ? [employeeId, jefeId] : [employeeId])
+  qPersonas = aplicarAmbito(qPersonas, permitido.ambito)
+  const { data: personas, error: errorPersonas } = await qPersonas
+  if (errorPersonas) return { error: `No se pudo leer el padrón: ${errorPersonas.message}` }
+
+  type FilaPersona = { id: string; empresa_id: string | null; jefe_id: string | null }
+  const filas = (personas ?? []) as unknown as FilaPersona[]
+  const colaborador = filas.find(f => f.id === employeeId)
+  if (!colaborador) return { error: 'Ese colaborador no existe o está fuera de tu ámbito' }
+
   if (jefeId) {
-    if (jefeId === employeeId) {
-      return { error: 'Un colaborador no puede ser su propia jefatura' }
+    const jefe = filas.find(f => f.id === jefeId)
+    if (!jefe) return { error: 'Esa jefatura no existe o está fuera de tu ámbito' }
+    if (jefe.empresa_id !== colaborador.empresa_id) {
+      return {
+        error: 'Una jefatura tiene que ser de la misma empresa que su equipo. Si la persona se ' +
+          'mudó de empresa, el camino es el traslado, no el cambio de jefatura.',
+      }
     }
 
     const { data, error } = await sb.from('employees').select(COLUMNAS_MANDO)
@@ -388,13 +428,9 @@ export async function asignarJefe(
     }
   }
 
-  const { data: antes } = await sb
-    .from('employees')
-    .select('jefe_id')
-    .eq('id', employeeId)
-    .maybeSingle()
-
-  const { error } = await sb.from('employees').update({ jefe_id: jefeId }).eq('id', employeeId)
+  let qUpdate = sb.from('employees').update({ jefe_id: jefeId }).eq('id', employeeId)
+  qUpdate = aplicarAmbito(qUpdate, permitido.ambito)
+  const { error } = await qUpdate
   if (error) return { error: error.message }
 
   // El cambio de jefatura queda en la bitácora: es un movimiento del expediente, igual que un
@@ -410,9 +446,9 @@ export async function asignarJefe(
   // sirve: daría el nombre de hoy para un movimiento de hace tres años, y no daría nada si esa
   // persona ya no está en el padrón. Es la misma decisión que en `asignarPuesto` y
   // `asignarDepartamento`; acá faltaba. La migración 20260903000005 repara las filas viejas.
-  const anterior = (antes as { jefe_id: string | null } | null)?.jefe_id ?? null
+  const anterior = colaborador.jefe_id
   if (anterior !== jefeId) {
-    const nombres = await nombresDeEmpleados([anterior, jefeId])
+    const nombres = await nombresDeEmpleados(permitido.ambito, [anterior, jefeId])
     await sb.from('rrhh_movimientos').insert({
       employee_id: employeeId,
       tipo: 'cambio_jefatura',
@@ -434,15 +470,22 @@ export async function asignarJefe(
  * fila que quien llama pudo escribir, y sólo se usa para rotular ese renglón. No abre ninguna
  * lectura nueva — el `employees` completo ya se lee unas líneas más arriba para detectar ciclos,
  * por el mismo motivo: una jefatura puede estar fuera del alcance de quien asigna.
+ *
+ * SÍ recibe ámbito, como segunda barrera: `asignarJefe` ya rechaza una jefatura de otra empresa,
+ * pero el `valor_anterior` puede ser una jefatura VIEJA que sí era de otra empresa (nada lo
+ * impedía antes de esa validación). Filtrar acá evita que ese nombre viaje a la bitácora de quien
+ * no debería verlo: sin el nombre cae al genérico "jefatura anterior" — degradación segura.
  */
-async function nombresDeEmpleados(ids: (string | null)[]): Promise<Map<string, string>> {
+async function nombresDeEmpleados(
+  ambito: Ambito,
+  ids: (string | null)[],
+): Promise<Map<string, string>> {
   const reales = ids.filter((x): x is string => x !== null)
   if (reales.length === 0) return new Map()
 
-  const { data } = await getSupabase()
-    .from('employees')
-    .select('id,first_name,last_name')
-    .in('id', reales)
+  let q = getSupabase().from('employees').select('id,first_name,last_name').in('id', reales)
+  q = aplicarAmbito(q, ambito)
+  const { data } = await q
 
   type Fila = { id: string; first_name: string; last_name: string }
   return new Map(((data ?? []) as unknown as Fila[])
