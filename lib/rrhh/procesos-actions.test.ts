@@ -155,7 +155,10 @@ describe('las acciones de procesos', () => {
     const bucle = c.indexOf('for (const t of pendientes)')
     expect(bucle).toBeGreaterThan(-1)
     const cuerpo = c.slice(bucle)
-    const creacion = cuerpo.indexOf("from('tickets')")
+    // Desde el cliente con ámbito (Incremento 2, Task 5) la creación es
+    // `db.insertarEnEmpresa('tickets', …)`, no un `.from('tickets')` suelto — mismo cambio que
+    // `cerrarProceso` ya tuvo con `db.escribir('employees', …)` más arriba en este archivo.
+    const creacion = cuerpo.indexOf("insertarEnEmpresa('tickets'")
     const vinculo = cuerpo.indexOf('ticket_id:')
     expect(creacion).toBeGreaterThan(-1)
     expect(vinculo, 'el ticket_id no se escribe dentro del bucle').toBeGreaterThan(creacion)

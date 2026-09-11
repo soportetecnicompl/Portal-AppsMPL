@@ -182,6 +182,7 @@ export async function materializarTickets(
   if (pendientes.length === 0) return { ok: true, creados: 0 }
 
   const sb = getSupabase()
+  const db = clienteConAmbito(ambito)
   const esAlta = proceso.tipo === 'onboarding'
   const cuando = proceso.fecha_objetivo
     ? `${esAlta ? 'Ingreso' : 'Salida'}: ${proceso.fecha_objetivo}`
@@ -189,38 +190,40 @@ export async function materializarTickets(
 
   let creados = 0
   for (const t of pendientes) {
-    const { data, error } = await sb
-      .from('tickets')
-      .insert({
-        // El título lleva la persona y la fecha: es como IT se entera del ingreso real sin que
-        // nadie le escriba. La tabla `tickets` no se tocó, así que el dato viaja en el texto.
-        title: `${t.titulo} — ${proceso.colaborador}`,
-        description:
-          `${esAlta ? 'Onboarding' : 'Offboarding'} de ${proceso.colaborador}` +
-          `${proceso.sede ? ` (${proceso.sede})` : ''}. ${cuando}. ` +
-          `Solicitado desde Recursos Humanos por ${email}.`,
-        // Los `type` que YA acepta el CHECK de tickets: así estos caen en los filtros y los
-        // tableros que IT usa hoy, y su SLA aplica sin cambios.
-        type: t.ticket_type || 'acceso',
-        status: 'abierto',
-        priority: 'media',
-        employee_id: proceso.employee_id,
-        created_by: email,
-      })
-      .select('id')
-      .maybeSingle()
+    // La empresa del ticket es la del COLABORADOR del proceso (§2 del diseño: el ticket es de
+    // quien lo necesita, no de quien lo pide) — `proceso.empresaId`, ya resuelto por `getProceso`
+    // en el mismo join que el nombre y la sede, no la del ámbito de quien materializa. Con
+    // `db.insertar` esto rompía en el consolidado (`empresaParaEscribir` lanza con `tipo:
+    // 'varias'`) aunque RRHH sí puede materializar tickets en consolidado, a diferencia de IT
+    // Manager creando uno suelto.
+    const { data, error } = await db.insertarEnEmpresa('tickets', proceso.empresaId, {
+      // El título lleva la persona y la fecha: es como IT se entera del ingreso real sin que
+      // nadie le escriba. La tabla `tickets` no se tocó, así que el dato viaja en el texto.
+      title: `${t.titulo} — ${proceso.colaborador}`,
+      description:
+        `${esAlta ? 'Onboarding' : 'Offboarding'} de ${proceso.colaborador}` +
+        `${proceso.sede ? ` (${proceso.sede})` : ''}. ${cuando}. ` +
+        `Solicitado desde Recursos Humanos por ${email}.`,
+      // Los `type` que YA acepta el CHECK de tickets: así estos caen en los filtros y los
+      // tableros que IT usa hoy, y su SLA aplica sin cambios.
+      type: t.ticket_type || 'acceso',
+      status: 'abierto',
+      priority: 'media',
+      employee_id: proceso.employee_id,
+      created_by: email,
+    })
 
-    if (error || !data) {
+    if (error || data.length === 0) {
       return {
         ok: false,
         error: `Se crearon ${creados} de ${pendientes.length} tickets y falló "${t.titulo}": ` +
-          `${error?.message ?? 'sin datos'}. Reintentá: los ya creados no se duplican.`,
+          `${error ?? 'sin datos'}. Reintentá: los ya creados no se duplican.`,
       }
     }
 
     const { error: errorVinculo } = await sb
       .from('rrhh_proceso_tareas')
-      .update({ ticket_id: (data as { id: string }).id })
+      .update({ ticket_id: (data[0] as { id: string }).id })
       .eq('id', t.id)
 
     if (errorVinculo) {

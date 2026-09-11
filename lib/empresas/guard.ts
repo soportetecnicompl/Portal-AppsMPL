@@ -1,5 +1,6 @@
 import 'server-only'
 import { getPortalUserByEmail } from '@/lib/portal-admin/queries'
+import { getSupabase } from '@/lib/supabase/server'
 import { elegirAmbito, type Ambito } from './ambito'
 import { empresaDeCookie } from './cookie'
 import { getEmpresasDeUsuario } from './queries'
@@ -62,4 +63,27 @@ export async function resolverContextoEmpresa(email: string): Promise<ContextoEm
   })
 
   return { ambito, empresas, puedeVerConsolidado }
+}
+
+/**
+ * La empresa del EMPLEADO por su correo — no la del usuario del portal.
+ *
+ * ── Por qué no alcanza con `resolverContextoEmpresa` ──
+ * Esa función exige una fila en `portal_users` con al menos una empresa asignada: es el ámbito de
+ * quien ADMINISTRA un módulo. El alta pública de tickets (`createTicketPublic`, y
+ * `getTicketsDeUsuario` para su propia lista) la usa cualquier colaborador autenticado, sea o no
+ * usuario del portal — es la misma idea que llevó a `lib/rrhh/guard.ts` a resolver el vínculo
+ * correo→employee_id ANTES de que exista un ámbito: acá el ámbito lo produce ESTA consulta, así
+ * que no hay uno que aplicarle.
+ *
+ * Devuelve `null` y no lanza cuando el correo no está en `employees`: quien llama decide qué decir
+ * (un empleado nuevo que aún no está en el padrón no es un error de esquema).
+ */
+export async function empresaDelSolicitante(email: string): Promise<string | null> {
+  const { data } = await getSupabase()
+    .from('employees')
+    .select('empresa_id')
+    .eq('email', email.trim().toLowerCase())
+    .maybeSingle()
+  return (data as { empresa_id: string } | null)?.empresa_id ?? null
 }
