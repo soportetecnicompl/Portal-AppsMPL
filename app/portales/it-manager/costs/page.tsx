@@ -11,12 +11,12 @@ export default async function CostsPage() {
   // El ámbito, igual que en las ocho páginas hermanas de IT Manager. Esta pantalla consulta el
   // padrón por un join embebido (`employee:employees(...)`) y trae nombre, correo, sede y
   // departamento: sin este filtro, un usuario de AISA lee el padrón entero del grupo.
-  const { ambito } = await requireITManagerPerms()
+  const { ambito, empresas } = await requireITManagerPerms()
 
   const sb = getSupabase()
 
   const [licenses, assignRes] = await Promise.all([
-    getLicenses(),
+    getLicenses(ambito),
     // `license_assignments` NO tiene `empresa_id` — se la agrega el Incremento 2 —, así que el
     // ámbito NO se puede aplicar a la tabla: el filtro va por el empleado embebido. Se pide
     // `empresa_id` en el select anidado y se descarta en memoria con `alcanzaAEmpresa` en vez de
@@ -65,7 +65,7 @@ export default async function CostsPage() {
         <h1 className="text-xl font-bold text-brand-100">Reporte de Costos</h1>
         <p className="text-sm text-ink-60 mt-0.5">Distribución de licencias y gasto por empresa, departamento y usuario</p>
       </div>
-      <CostsView licenses={licenses} assignments={assignments} />
+      <CostsView licenses={licenses} assignments={assignments} empresas={empresas} />
     </div>
   )
 }

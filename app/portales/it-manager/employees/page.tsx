@@ -11,8 +11,8 @@ export default async function EmployeesPage() {
 
   const [employees, assets, licenses, assignRes, departamentos] = await Promise.all([
     getEmployees(ambito),
-    getAssets(),
-    getLicenses(),
+    getAssets(ambito),
+    getLicenses(ambito),
     getSupabase().from('license_assignments').select('license_id, employee_id'),
     // El catálogo de RRHH. El campo de departamento dejó de ser texto libre: un trigger
     // desnormaliza el nombre del catálogo a employees.dept, así que lo que se teclee a mano se

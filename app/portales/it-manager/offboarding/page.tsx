@@ -5,13 +5,13 @@ import { requireITManagerPerms } from '@/lib/it-manager/guard'
 import { OffboardingWizard } from '@/components/it-manager/offboarding-wizard'
 
 export default async function OffboardingPage() {
-  const { ambito } = await requireITManagerPerms()
+  const { ambito, empresas } = await requireITManagerPerms()
   const hoy = new Date().toISOString().slice(0, 10)
   const [employees, assets, licenses, procesos] = await Promise.all([
     getEmployees(ambito),
-    getAssets(),
-    getLicenses(),
-    getProcesosAbiertosParaIt(hoy),
+    getAssets(ambito),
+    getLicenses(ambito),
+    getProcesosAbiertosParaIt(ambito, hoy),
   ])
 
   // Fetch all license_assignments in one query so the wizard has them
@@ -31,6 +31,7 @@ export default async function OffboardingPage() {
         employees={activeEmployees}
         assets={assets}
         licenses={licenses}
+        empresas={empresas}
         allAssignments={allAssignments ?? []}
         procesos={procesos.filter(p => p.tipo === 'offboarding')}
       />

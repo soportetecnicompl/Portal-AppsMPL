@@ -92,7 +92,14 @@ export interface License {
   name: string
   provider: string
   plan: string
-  company: string
+  /**
+   * De qué empresa es esta licencia. Reemplaza a `company` (texto libre, eliminado en el
+   * Incremento 2, Task 3): antes era un campo editable a mano sin relación con ninguna tabla,
+   * ahora es la misma columna que filtra `clienteConAmbito` y tiene FK a `rrhh_empresas`. Para
+   * mostrar el nombre, resolvé con `nombresDeEmpresa(empresas)` de `lib/empresas/ambito.ts` — el
+   * mismo patrón que usa el selector de empresa.
+   */
+  empresa_id: string
   cost_per_unit: number
   billing_cycle: BillingCycle
   total_units: number

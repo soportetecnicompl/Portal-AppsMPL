@@ -4,8 +4,8 @@ import { LicensesView } from '@/components/it-manager/licenses-view'
 import { moneda } from '@/lib/formato'
 
 export default async function LicensesPage() {
-  const { ambito } = await requireITManagerPerms()
-  const [licenses, employees] = await Promise.all([getLicenses(), getEmployees(ambito)])
+  const { ambito, empresas } = await requireITManagerPerms()
+  const [licenses, employees] = await Promise.all([getLicenses(ambito), getEmployees(ambito)])
   const total = licenses.reduce(
     (s, l) => s + (l.billing_cycle === 'monthly' ? l.cost_per_unit * 12 : l.cost_per_unit) * l.total_units,
     0
@@ -19,7 +19,7 @@ export default async function LicensesPage() {
           <span className="font-semibold text-brand">{moneda(total)}</span>
         </p>
       </div>
-      <LicensesView licenses={licenses} employees={employees} />
+      <LicensesView licenses={licenses} employees={employees} empresas={empresas} />
     </div>
   )
 }

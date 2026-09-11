@@ -2,6 +2,8 @@
 import { useState, useMemo, useCallback } from 'react'
 import type { License, Employee } from '@/lib/it-manager/types'
 import { licAnnualCost } from '@/lib/it-manager/types'
+import { nombresDeEmpresa } from '@/lib/empresas/ambito'
+import type { Empresa } from '@/lib/empresas/types'
 import { moneda } from '@/lib/formato'
 
 export interface Assignment {
@@ -14,6 +16,7 @@ export interface Assignment {
 interface Props {
   licenses: License[]
   assignments: Assignment[]
+  empresas: Empresa[]
 }
 
 type GroupBy = 'company' | 'sede' | 'dept' | 'license'
@@ -34,8 +37,9 @@ function StatCard({ label, value, sub, color = 'blue' }: { label: string; value:
   )
 }
 
-export function CostsView({ licenses, assignments }: Props) {
+export function CostsView({ licenses, assignments, empresas }: Props) {
   const [groupBy, setGroupBy] = useState<GroupBy>('company')
+  const nombresEmpresa = useMemo(() => nombresDeEmpresa(empresas), [empresas])
 
   // Build a license map
   const licMap = useMemo(() => {
@@ -86,13 +90,13 @@ export function CostsView({ licenses, assignments }: Props) {
     if (groupBy === 'company') {
       const m: Record<string, { name: string; count: number; annualCost: number }> = {}
       licenses.forEach(l => {
-        const key = l.company || 'Sin empresa'
+        const key = nombresEmpresa.get(l.empresa_id) ?? 'Sin empresa'
         if (!m[key]) m[key] = { name: key, count: 0, annualCost: 0 }
       })
       assignments.forEach(a => {
         const lic = licMap[a.license_id]
         if (!lic) return
-        const key = lic.company || 'Sin empresa'
+        const key = nombresEmpresa.get(lic.empresa_id) ?? 'Sin empresa'
         if (!m[key]) m[key] = { name: key, count: 0, annualCost: 0 }
         m[key].count++
         m[key].annualCost += licAnnualCost(lic)
@@ -120,7 +124,7 @@ export function CostsView({ licenses, assignments }: Props) {
       m[key].annualCost += costPerAssignment(a.license_id)
     })
     return Object.values(m).sort((a, b) => b.annualCost - a.annualCost)
-  }, [groupBy, licenses, assignments, licMap, costPerAssignment])
+  }, [groupBy, licenses, assignments, licMap, costPerAssignment, nombresEmpresa])
 
   const maxGroupCost = groups[0]?.annualCost ?? 1
 
@@ -174,7 +178,7 @@ export function CostsView({ licenses, assignments }: Props) {
               <tr key={l.id} className="border-t border-brand-10 hover:bg-brand-10/30">
                 <td className="px-4 py-2.5 font-semibold text-brand-100">{l.name}</td>
                 <td className="px-4 py-2.5">
-                  <span className="inline-flex px-2 py-0.5 rounded text-xs font-semibold bg-brand-10 text-brand">{l.company}</span>
+                  <span className="inline-flex px-2 py-0.5 rounded text-xs font-semibold bg-brand-10 text-brand">{nombresEmpresa.get(l.empresa_id) ?? 'Sin empresa'}</span>
                 </td>
                 <td className="px-4 py-2.5">
                   <span className={`inline-flex px-2 py-0.5 rounded text-xs font-semibold ${l.billing_cycle === 'monthly' ? 'bg-warning-10 text-warning-150' : 'bg-ink-10 text-ink-100'}`}>

@@ -1,8 +1,10 @@
 import { getActivityLog } from '@/lib/it-manager/queries'
+import { requireITManagerPerms } from '@/lib/it-manager/guard'
 import { ActivityView } from '@/components/it-manager/activity-view'
 
 export default async function ActividadPage() {
-  const logs = await getActivityLog(500)
+  const { ambito } = await requireITManagerPerms()
+  const logs = await getActivityLog(ambito, 500)
 
   return (
     <div className="p-6">
