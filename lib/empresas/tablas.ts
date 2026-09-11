@@ -18,6 +18,15 @@
 export const TABLAS_CON_EMPRESA = ['employees'] as const
 
 /**
+ * El nombre de una tabla que lleva `empresa_id`, como TIPO.
+ *
+ * Es lo que hace que `db.tabla('assets')` compile y `db.tabla('rrhh_feriados')` no: el cliente con
+ * ámbito solo acepta tablas de tenant, y para todo lo demás se sigue usando `getSupabase()`
+ * directo. Sin este tipo, el envoltorio sería una convención; con él, es el compilador.
+ */
+export type TablaConEmpresa = (typeof TABLAS_CON_EMPRESA)[number]
+
+/**
  * Derivadas: no llevan `empresa_id`, heredan la del padre. Hija → padre.
  *
  * Se filtran por el `id` del padre, que ya viene filtrado. Darles columna propia sería duplicar un
