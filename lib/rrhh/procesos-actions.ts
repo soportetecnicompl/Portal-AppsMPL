@@ -83,7 +83,7 @@ export async function iniciarProceso(
   tipo: Proceso['tipo'],
   fechaObjetivo: string | null,
 ): Promise<Resultado<{ id: string; yaExistia: boolean }>> {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
   if (!perms.canCreate) return { ok: false, error: 'No tenés permiso para iniciar procesos' }
   if (!alcanzaA(alcance, employeeId)) {
@@ -122,12 +122,15 @@ export async function iniciarProceso(
   const r = await asegurarChecklist(id, tipo)
   if (!r.ok) return r
 
-  await getSupabase().from('activity_log').insert({
+  const { error: errorLog } = await clienteConAmbito(ambito).insertar('activity_log', {
     type: tipo,
     description: `${tipo === 'onboarding' ? 'Onboarding' : 'Offboarding'} iniciado` +
       `${fechaObjetivo ? ` — fecha objetivo ${fechaObjetivo}` : ''}`,
     employee_id: employeeId,
   })
+  // Best-effort, mismo criterio que lib/it-manager/actions.ts: el proceso ya se creó, un fallo
+  // acá no debe tumbarlo, pero tampoco desaparecer en silencio.
+  if (errorLog) console.error('[rrhh] no se pudo registrar la actividad', errorLog)
 
   revalidar()
   return { ok: true, id, yaExistia: false }
@@ -151,7 +154,7 @@ export async function iniciarProceso(
 export async function materializarTickets(
   procesoId: string,
 ): Promise<Resultado<{ creados: number; avisoRrhh?: string }>> {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
   // `canTicket` es el permiso que la matriz de roles reserva para esto desde el Incremento 0.
   if (!perms.canTicket) {
@@ -159,7 +162,7 @@ export async function materializarTickets(
   }
 
   const hoy = new Date().toISOString().slice(0, 10)
-  const proceso = await getProceso(alcance, procesoId, hoy)
+  const proceso = await getProceso(alcance, ambito, procesoId, hoy)
   if (!proceso) return { ok: false, error: 'El proceso no existe o está fuera de tu alcance' }
   if (proceso.estado === 'completado' || proceso.estado === 'cancelado') {
     return { ok: false, error: 'El proceso ya está cerrado: no se le pueden abrir tickets nuevos' }
@@ -252,7 +255,7 @@ export async function materializarTickets(
 async function tareaDelAlcance(
   tareaId: string,
 ): Promise<{ ok: true; email: string; proceso: string; clase: string; titulo: string } | { ok: false; error: string }> {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
   if (!perms.canEdit) return { ok: false, error: 'No tenés permiso para modificar tareas' }
 
   const { data, error } = await getSupabase()
@@ -269,7 +272,7 @@ async function tareaDelAlcance(
   // El alcance se comprueba a través del proceso: la tarea no tiene `employee_id` propio, y
   // `getProceso` ya aplica el filtro en la misma consulta que el id.
   const hoy = new Date().toISOString().slice(0, 10)
-  const proceso = await getProceso(alcance, fila.proceso_id, hoy)
+  const proceso = await getProceso(alcance, ambito, fila.proceso_id, hoy)
   if (!proceso) return { ok: false, error: 'Esa tarea pertenece a un proceso fuera de tu alcance' }
 
   return { ok: true, email, proceso: fila.proceso_id, clase: fila.clase, titulo: fila.titulo }
@@ -360,13 +363,13 @@ export async function cerrarProceso(procesoId: string): Promise<Resultado> {
   if (!perms.canEdit) return { ok: false, error: 'No tenés permiso para cerrar procesos' }
 
   const hoy = new Date().toISOString().slice(0, 10)
-  const proceso = await getProceso(alcance, procesoId, hoy)
+  const proceso = await getProceso(alcance, ambito, procesoId, hoy)
   if (!proceso) return { ok: false, error: 'El proceso no existe o está fuera de tu alcance' }
   if (proceso.estado === 'completado') return { ok: false, error: 'El proceso ya está cerrado' }
   if (proceso.estado === 'cancelado') return { ok: false, error: 'El proceso está cancelado' }
 
   // Se recalcula todo acá, contra la base. No se usa nada de lo que trajo la pantalla.
-  const [tareas, realidad] = await Promise.all([getTareas(procesoId), getRealidad(proceso.employee_id)])
+  const [tareas, realidad] = await Promise.all([getTareas(procesoId), getRealidad(ambito, proceso.employee_id)])
   const bl = bloqueos(tareas, realidad)
   const decision = puedeCerrar(resolverTareas(tareas, realidad), bl)
   if (!decision.ok) return { ok: false, error: decision.error }
@@ -402,12 +405,15 @@ export async function cerrarProceso(procesoId: string): Promise<Resultado> {
 
   if (error) return { ok: false, error: `No se pudo cerrar el proceso: ${error.message}` }
 
-  await sb.from('activity_log').insert({
+  const { error: errorLog } = await db.insertar('activity_log', {
     type: proceso.tipo,
     description: `${proceso.tipo === 'onboarding' ? 'Onboarding' : 'Offboarding'} completado de ` +
       `${proceso.colaborador}`,
     employee_id: proceso.employee_id,
   })
+  // Best-effort, mismo criterio que lib/it-manager/actions.ts: el proceso ya se cerró, un fallo
+  // acá no debe tumbarlo, pero tampoco desaparecer en silencio.
+  if (errorLog) console.error('[rrhh] no se pudo registrar la actividad', errorLog)
 
   revalidar()
   return { ok: true }
@@ -420,12 +426,12 @@ export async function cerrarProceso(procesoId: string): Promise<Resultado> {
  * motivo. Un proceso cancelado sin explicación es indistinguible de uno abandonado.
  */
 export async function cancelarProceso(procesoId: string, motivo: string): Promise<Resultado> {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
   if (!perms.canEdit) return { ok: false, error: 'No tenés permiso para cancelar procesos' }
   if (!motivo.trim()) return { ok: false, error: 'Escribí el motivo de la cancelación' }
 
   const hoy = new Date().toISOString().slice(0, 10)
-  const proceso = await getProceso(alcance, procesoId, hoy)
+  const proceso = await getProceso(alcance, ambito, procesoId, hoy)
   if (!proceso) return { ok: false, error: 'El proceso no existe o está fuera de tu alcance' }
   if (proceso.estado === 'completado') {
     return { ok: false, error: 'Un proceso ya completado no se cancela' }

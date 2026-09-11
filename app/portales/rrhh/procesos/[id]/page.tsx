@@ -7,10 +7,10 @@ import { Migaja } from '@/components/migaja'
 
 export default async function ProcesoPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const { perms, alcance } = await requireRrhhPerms()
+  const { perms, alcance, ambito } = await requireRrhhPerms()
   const hoy = new Date().toISOString().slice(0, 10)
 
-  const proceso = await getProceso(alcance, id, hoy)
+  const proceso = await getProceso(alcance, ambito, id, hoy)
   // notFound y no "sin permiso": para quien está fuera de su alcance, ese proceso no existe.
   // Distinguir "no existe" de "existe y no podés verlo" filtra información.
   if (!proceso) notFound()

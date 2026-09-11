@@ -1,6 +1,8 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { licAnnualCost } from '@/lib/it-manager/types'
+import type { Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { alcanzaA, aplicarAlcance, type Alcance } from './alcance'
 import type { ClienteRrhh } from './cliente'
 import {
@@ -100,17 +102,14 @@ export async function getPlantilla(tipo: Proceso['tipo']): Promise<FilaPlantilla
  * seguir apuntando a la persona. El filtro por `status` lo tolera a propósito: es data
  * desordenada, no un pendiente.
  */
-export async function getRealidad(employeeId: string): Promise<Realidad> {
-  const sb = getSupabase()
-  const cliente = sb as unknown as ClienteRrhh
+export async function getRealidad(ambito: Ambito, employeeId: string): Promise<Realidad> {
+  const db = clienteConAmbito(ambito)
 
   const [equipos, licencias] = await Promise.all([
-    sb.from('assets')
-      .select('id,type,brand,model,serie,purchase_price')
+    db.tabla('assets', 'id,type,brand,model,serie,purchase_price')
       .eq('assigned_to_id', employeeId)
       .neq('status', 'retired'),
-    cliente.from('license_assignments')
-      .select('license_id,licencia:licenses(id,name,cost_per_unit,billing_cycle)')
+    db.tabla('license_assignments', 'license_id,licencia:licenses(id,name,cost_per_unit,billing_cycle)')
       .eq('employee_id', employeeId),
   ])
 
@@ -211,6 +210,7 @@ function armar(
  */
 export async function getProcesos(
   alcance: Alcance,
+  ambito: Ambito,
   hoy: string,
   filtros: { abiertos?: boolean; employeeId?: string } = {},
 ): Promise<ProcesoEnLista[]> {
@@ -229,7 +229,7 @@ export async function getProcesos(
   const filas = (data ?? []) as unknown as Fila[]
 
   const armados = await Promise.all(filas.map(async f => {
-    const [tareas, realidad] = await Promise.all([getTareas(f.id), getRealidad(f.employee_id)])
+    const [tareas, realidad] = await Promise.all([getTareas(f.id), getRealidad(ambito, f.employee_id)])
     const { tareas: _resueltas, ...resto } = armar(
       f,
       f.empleado ? `${f.empleado.first_name} ${f.empleado.last_name}` : '—',
@@ -251,9 +251,18 @@ export async function getProcesos(
   })
 }
 
-/** Un proceso con todo lo que el detalle necesita, o null si está fuera del alcance. */
+/**
+ * Un proceso con todo lo que el detalle necesita, o null si está fuera del alcance.
+ *
+ * `ambito` va SEGUNDO y no primero, al revés de la convención de `lib/rrhh/queries.ts`: los
+ * llamadores de `lib/rrhh/procesos-actions.ts` ya invocaban `getProceso(alcance, id, hoy)` desde
+ * antes del multiempresa, y ese orden literal (`getProceso(alcance,`) lo verifica
+ * `procesos-actions.test.ts`. Agregar `ambito` DESPUÉS de `alcance` conserva ese texto en cada
+ * llamador en vez de forzar un reordenamiento que no cambia ninguna garantía.
+ */
 export async function getProceso(
   alcance: Alcance,
+  ambito: Ambito,
   id: string,
   hoy: string,
 ): Promise<ProcesoDetalle | null> {
@@ -273,7 +282,7 @@ export async function getProceso(
   type Fila = Proceso & { empleado: { first_name: string; last_name: string; sede: string } | null }
   const f = data as unknown as Fila
 
-  const [tareas, realidad] = await Promise.all([getTareas(f.id), getRealidad(f.employee_id)])
+  const [tareas, realidad] = await Promise.all([getTareas(f.id), getRealidad(ambito, f.employee_id)])
   const base = armar(
     f,
     f.empleado ? `${f.empleado.first_name} ${f.empleado.last_name}` : '—',
@@ -330,7 +339,14 @@ export interface ProcesoParaIt {
   sinMaterializar: number
 }
 
-export async function getProcesosAbiertosParaIt(hoy: string): Promise<ProcesoParaIt[]> {
+/**
+ * `ambito` solo se usa para `getRealidad` (equipos y licencias de IT Manager, que ya llevan
+ * `empresa_id` desde la Task 3). La consulta de `rrhh_procesos` sigue SIN acotar por empresa: esa
+ * tabla todavía no tiene `empresa_id` propio (lo agrega el Incremento 3 de RRHH), así que no hay
+ * columna que filtrar acá — el mismo motivo por el que este archivo no toca `rrhh_procesos` en
+ * ningún otro lado de esta tarea.
+ */
+export async function getProcesosAbiertosParaIt(ambito: Ambito, hoy: string): Promise<ProcesoParaIt[]> {
   const cliente = getSupabase() as unknown as ClienteRrhh
   const { data, error } = await cliente
     .from('rrhh_procesos')
@@ -346,7 +362,7 @@ export async function getProcesosAbiertosParaIt(hoy: string): Promise<ProcesoPar
   }
 
   return Promise.all(((data ?? []) as unknown as Fila[]).map(async f => {
-    const [tareas, realidad] = await Promise.all([getTareas(f.id), getRealidad(f.employee_id)])
+    const [tareas, realidad] = await Promise.all([getTareas(f.id), getRealidad(ambito, f.employee_id)])
     const soloIt = resolverTareas(tareas, realidad).filter(t => t.carril === 'it')
     return {
       id: f.id,
