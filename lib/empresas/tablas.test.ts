@@ -63,11 +63,37 @@ describe('nadie consulta una tabla de tenant sin ambito', () => {
     }
   })
 
-  // Queda en rojo a propósito hasta la Task 10, que es la que migra las consultas de employees.
-  // `it.fails` lo mantiene VISIBLE y ejecutándose: si alguien arregla las consultas antes de
-  // tiempo, este test falla POR PASAR y avisa que hay que quitarle el `.fails`. Un `it.skip` no
-  // daría ese aviso — se quedaría apagado y nadie se enteraría.
-  it.fails('no hay .from() directo sobre las tablas ya migradas', async () => {
+  // Queda en rojo a propósito hasta la Task 10, que es la que migra las consultas de employees en
+  // IT Manager y recién ahí le quita el `it.fails`. `it.fails` lo mantiene VISIBLE y ejecutándose:
+  // si alguien arregla las consultas antes de tiempo, este test falla POR PASAR y avisa que hay
+  // que quitarle el `.fails`. Un `it.skip` no daría ese aviso — se quedaría apagado y nadie se
+  // enteraría.
+  //
+  // ── Por qué la detección es de CO-OCURRENCIA y no de ausencia de `.from()` ──
+  //
+  // La primera versión de este test (Task 3) marcaba como infracción cualquier archivo con
+  // `.from('employees')` fuera de ARCHIVOS_EXENTOS. Esa regla asumía una arquitectura —un cliente
+  // envolvente que reemplaza `.from()` por completo (`clienteConAmbito`, §9.1 del diseño)— que la
+  // Task 9 NO usó: en `lib/rrhh/queries.ts` y en el resto de los archivos migrados, el patrón es
+  // `getSupabase().from('employees')...` seguido de `q = aplicarAmbito(q, ambito)` sobre la MISMA
+  // consulta. El `.from('employees')` sigue ahí, a propósito, así que la regla original marcaba
+  // como infracción hasta a los archivos ya migrados — no podía pasar nunca con esta arquitectura.
+  //
+  // La regla que sí es cierta para este patrón es de CO-OCURRENCIA: un archivo que consulta una
+  // tabla de `TABLAS_CON_EMPRESA` tiene que además referenciar `aplicarAmbito` en alguna parte,
+  // salvo que esté en `ARCHIVOS_EXENTOS`.
+  //
+  // ── La limitación, dicha en voz alta y no disimulada ──
+  //
+  // La co-ocurrencia NO verifica que TODAS las consultas del archivo estén filtradas: solo que el
+  // archivo CONOCE el ámbito. Un archivo con diez `.from('employees')` y un solo `aplicarAmbito`
+  // en una función que ninguna de las diez usa pasaría este test igual. Verificar CADA consulta
+  // exige que el filtro sea inescapable en la propia consulta —el `clienteConAmbito` del §9.1 del
+  // diseño, donde `db.tabla('employees')` YA viene filtrado y no hay `.from()` suelto que auditar—,
+  // que es la tarea con la que abre el Incremento 2. Hasta entonces, esta co-ocurrencia es la red
+  // automática; la revisión de que cada consulta tenga su `aplicarAmbito` (hecha a mano en la
+  // Task 9 y en esta migración) sigue siendo la que realmente lo garantiza.
+  it.fails('todo archivo que consulta una tabla migrada conoce su ambito', async () => {
     const rutas = (await Promise.all(DIRS.map(archivosTs))).flat()
     const contenidos = await Promise.all(
       rutas.map(async r => [r, await readFile(r, 'utf8')] as const),
@@ -78,8 +104,10 @@ describe('nadie consulta una tabla de tenant sin ambito', () => {
       const normalizada = ruta.replace(/\\/g, '/')
       if (ARCHIVOS_EXENTOS.includes(normalizada)) continue
       for (const tabla of TABLAS_CON_EMPRESA) {
-        if (texto.includes(`.from('${tabla}')`)) {
-          infracciones.push(`${normalizada} consulta '${tabla}' sin pasar por el ambito`)
+        if (texto.includes(`.from('${tabla}')`) && !texto.includes('aplicarAmbito')) {
+          infracciones.push(
+            `${normalizada} consulta '${tabla}' pero no referencia aplicarAmbito en ningun lado`,
+          )
         }
       }
     }
