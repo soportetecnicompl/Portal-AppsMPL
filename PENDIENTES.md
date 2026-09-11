@@ -1392,6 +1392,35 @@ portal hay que crear la fila de `portal_users` de todos modos.
 - `licenses.company` sigue siendo texto libre y ya no se lee: se elimina en el Incremento 3.
 - `assets`, `licenses`, `tickets` y `activity_log` NO están filtrados por empresa todavía
   (Incremento 2). Hasta entonces, un usuario de AISA ve los equipos y tickets de todo el grupo.
+
+### Lo que TODAVÍA se ve del grupo entero — las cinco pantallas de RRHH
+
+Es lo mismo que el punto de arriba pero del lado de RRHH, y hay que decirlo aparte porque acá lo
+que se ve son **nombres y apellidos de personas**, no números de serie de equipos.
+
+Estas cinco consultas filtran **solo por Alcance** (de qué personas), **nunca por Ámbito** (de qué
+empresas), y traen el nombre por un join embebido a `employees`:
+
+| Archivo | Pantalla |
+| --- | --- |
+| `lib/rrhh/incapacidades-server.ts` | `/portales/rrhh/incapacidades` y el bloque de la ficha |
+| `lib/rrhh/solicitudes.ts` (`getSolicitudes`, `getAusenciasDelRango`) | `/portales/rrhh/vacaciones` — la bandeja y el calendario |
+| `lib/rrhh/desempeno-server.ts` | `/portales/rrhh/desempeno` — evaluaciones y amonestaciones |
+| `lib/rrhh/procesos-server.ts` | `/portales/rrhh/procesos` — altas y bajas |
+| `lib/rrhh/documentos-server.ts` | los documentos del expediente |
+
+En concreto: un `admin_rrhh` de AISA, que tiene alcance `todos`, ve incapacidades, solicitudes,
+evaluaciones, procesos y documentos de MPL Asesores **con nombre y apellido**.
+
+**Es lo que el plan dice**, no un bug: esas cinco son tablas del grupo 1 de RRHH (§4 del diseño) y
+todavía no tienen `empresa_id` — se la agrega el **Incremento 3**, que es también donde se encadena
+Ámbito ∩ Alcance. No se puede filtrar por una columna que no existe.
+
+Está anotado acá y en la sección homónima de
+`docs/superpowers/plans/2026-09-10-multiempresa-incremento-1-verificacion.md` por un motivo
+práctico: el §9.3 del diseño manda recorrer "las nueve pantallas de RRHH" esperando "ni una fila de
+MPL Asesores", y quien corra esa prueba a mano **va a encontrar filas de MPL en estas cinco**. Sin
+esto escrito, no tiene cómo saber si es el bug o es el plan.
 - La vista `license_assignment_counts` agrega sobre todas las empresas y hay que recrearla con
   `empresa_id` en el Incremento 2. Ningún filtro de tabla la alcanza.
 - **`empresa_id` en `empleadoCampos`: al alta sí, en edición no.** Los PR #67 y #68 (otra sesión,
@@ -1435,6 +1464,21 @@ portal hay que crear la fila de `portal_users` de todos modos.
     sí importa (mostrar el nombre de esa persona a quien no debería verlo) se cierra aparte con
     `alcanzaAEmpresa` sobre la fila encontrada, no con un filtro en la consulta.
 - **`asignarDepartamento`/`asignarPuesto` (`lib/rrhh/actions.ts`) no validan que el catálogo sea
-  de la empresa de la persona.** Hoy solo es explotable en modo consolidado, donde ya está
-  prohibido escribir, así que no hay camino real de explotación en este incremento. Para el
-  Incremento 3.
+  de la empresa de la persona.** Se difiere al Incremento 3.
+
+  **Corrección del motivo, que estaba mal escrito.** Antes decía "solo explotable en modo
+  consolidado, donde ya está prohibido escribir". **No es cierto:** la prohibición de escribir en
+  consolidado vive únicamente donde se llama `empresaParaEscribir` (los tres `crear*` de catálogos
+  y `crearColaborador`). Estas dos acciones usan solo `aplicarAmbito`, que en consolidado es un
+  `in(...)` sobre varias empresas — o sea que pasan. Y con tres empresas en la base, un super
+  admin **arranca en consolidado** (`elegirAmbito` cae en ese fallback), así que el camino no es
+  teórico.
+
+  **El motivo real por el que igual se difiere:** es un cruce que requiere ser super admin en modo
+  consolidado y elegir a mano un catálogo de otra empresa. No expone datos de nadie — desordena
+  una asignación, y el trigger `b_rrhh_sincronizar_dept` desnormaliza ese `dept` a `employees`.
+
+  `asignarJefe` (`lib/rrhh/expediente-actions.ts:384`) ya tiene el patrón exacto de la validación
+  que falta: lee las dos filas en una sola consulta acotada por ámbito y rechaza si
+  `jefe.empresa_id !== colaborador.empresa_id`. Copiarlo es todo lo que hace falta el día que se
+  haga.
