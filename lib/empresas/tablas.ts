@@ -12,10 +12,30 @@
  * Tablas del grupo 1 YA MIGRADAS: llevan `empresa_id` y solo se consultan con ámbito.
  *
  * Incremento 1: employees.
- * Incremento 2 agregará: assets, licenses, tickets, activity_log.
+ * Incremento 2, Task 3: assets, licenses, tickets, activity_log, license_assignments,
+ * ticket_comments, y la vista license_assignment_counts.
  * Incremento 3 agregará: las 15 de RRHH.
+ *
+ * `license_assignments` y `ticket_comments` entran acá, no en un grupo de "derivadas" (ver el
+ * comentario de más abajo sobre por qué ese grupo se disolvió): tienen su propia columna
+ * `empresa_id`, backfilleada y en NOT NULL por 20260911000000_multiempresa_it_manager.sql, así
+ * que se filtran exactamente igual que cualquier otra tabla de esta lista.
+ *
+ * `license_assignment_counts` es una VISTA, no una tabla, pero el tipo de abajo no distingue: una
+ * vista con `empresa_id` se filtra igual que una tabla, y dejarla afuera de esta lista hasta el
+ * Incremento 6 —como decía el plan original— habría dejado tres tareas enteras sin guardián sobre
+ * ella, justo la ventana en la que las Tasks 4 y 5 tocan las licencias (§4, grupo 6 del diseño).
  */
-export const TABLAS_CON_EMPRESA = ['employees'] as const
+export const TABLAS_CON_EMPRESA = [
+  'employees',
+  'assets',
+  'licenses',
+  'tickets',
+  'activity_log',
+  'license_assignments',
+  'ticket_comments',
+  'license_assignment_counts',
+] as const
 
 /**
  * El nombre de una tabla que lleva `empresa_id`, como TIPO.
@@ -27,18 +47,16 @@ export const TABLAS_CON_EMPRESA = ['employees'] as const
 export type TablaConEmpresa = (typeof TABLAS_CON_EMPRESA)[number]
 
 /**
- * Derivadas: no llevan `empresa_id`, heredan la del padre. Hija → padre.
+ * El grupo "derivadas" (hija sin `empresa_id` propia, filtrada por el `id` ya filtrado del padre)
+ * SE DISOLVIÓ en el Incremento 2, Task 3, y no vuelve a existir en este archivo.
  *
- * Se filtran por el `id` del padre, que ya viene filtrado. Darles columna propia sería duplicar un
- * dato que puede desincronizarse.
- *
- * `rrhh_comentarios` NO va acá: es polimórfica (FK anulables a rrhh_solicitudes y a
- * rrhh_incapacidades) y su padre real es el que venga con valor. Se resuelve en el Incremento 3.
+ * El diseño (§4) proponía ese grupo para `license_assignments` y `ticket_comments`, pero no
+ * sobrevivió al Incremento 1: cada camino especial que un grupo así habilita es un lugar más por
+ * donde un dato se puede escapar sin que el guardián lo note, y la única fuga que llegó a `main`
+ * en este proyecto salió de una tabla sin `empresa_id` propia. La Task 3 les dio columna propia a
+ * las dos derivadas de IT Manager en vez de mantener el grupo — una sola regla para las seis
+ * tablas nuevas, y un dato que no puede desincronizarse de un JOIN que alguien se olvide de hacer.
  */
-export const TABLAS_DERIVADAS: Readonly<Record<string, string>> = {
-  // Incremento 2 y 3 la van a llenar. Vacía hoy: employees no tiene derivadas propias — las
-  // satélite de RRHH cuelgan de employee_id pero son tablas de HECHO con su propia empresa.
-}
 
 /**
  * Los archivos que pueden usar `.from()` directo sobre una tabla de tenant, y por qué.

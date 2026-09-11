@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { ARCHIVOS_EXENTOS, TABLAS_CON_EMPRESA, TABLAS_DERIVADAS } from './tablas'
+import { ARCHIVOS_EXENTOS, TABLAS_CON_EMPRESA } from './tablas'
 
 /**
  * El guardián del aislamiento.
@@ -27,22 +27,6 @@ async function archivosTs(dir: string): Promise<string[]> {
   }
   return salida
 }
-
-describe('la lista de tablas', () => {
-  it('no repite una tabla en los dos grupos', () => {
-    for (const t of TABLAS_CON_EMPRESA) {
-      expect(Object.keys(TABLAS_DERIVADAS)).not.toContain(t)
-    }
-  })
-
-  it('toda derivada apunta a un padre que si lleva empresa_id', () => {
-    // Sin esto, una derivada podría "heredar" de otra derivada y la cadena nunca llegaría a una
-    // columna real.
-    for (const [hija, padre] of Object.entries(TABLAS_DERIVADAS)) {
-      expect(TABLAS_CON_EMPRESA, `${hija} hereda de ${padre}`).toContain(padre)
-    }
-  })
-})
 
 describe('nadie consulta una tabla de tenant sin ambito', () => {
   it('el recorrido de DIRS encuentra archivos en cada directorio', async () => {
