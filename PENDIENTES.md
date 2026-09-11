@@ -1482,13 +1482,18 @@ la migración 2.
   solicitudes/calendario de vacaciones, desempeño, procesos, y los documentos del expediente. Las
   cinco filtran solo por Alcance (de qué personas), nunca por Ámbito (de qué empresas) — no se
   puede filtrar por una columna que no existe. Se resuelve junto con el punto anterior.
-- **Las 9 entradas de `ARCHIVOS_EXENTOS`** (`lib/empresas/tablas.ts`), que tapan 18 consultas a
-  tablas de tenant. Son legítimas y cada una tiene su motivo escrito ahí mismo (resolución de
-  ámbito antes de que exista uno, escrituras masivas/con clave compuesta que ya validaron el
-  cruce con una lectura previa acotada, el envoltorio mismo). **El límite conocido**: la exención
-  es del archivo entero, no de la consulta — un archivo exento puede ganar mañana una consulta sin
-  filtro y el guardián no lo nota. No hay forma de acotarla a la línea exacta sin que el guardián
-  deje de comparar texto y pase a parsear el archivo, que es la fragilidad que evita a propósito.
+- **Las 9 entradas de `ARCHIVOS_EXENTOS`** (`lib/empresas/tablas.ts`), que tapan 18 apariciones de
+  `.from()` sobre tablas de tenant (17 consultas reales más una mención en prosa dentro de
+  `cliente.ts`). Son legítimas y cada una tiene su motivo escrito ahí mismo (resolución de ámbito
+  antes de que exista uno, escrituras masivas/con clave compuesta que ya validaron el cruce con
+  una lectura previa acotada, el envoltorio mismo). **El límite conocido sigue siendo** que la
+  exención es del archivo entero y no de la consulta: no hay forma de acotarla a la línea exacta
+  sin que el guardián deje de comparar texto y pase a parsear el archivo, que es la fragilidad que
+  evita a propósito. Lo que **ya no** es un límite: que una consulta nueva en un archivo exento
+  pase invisible. Cada entrada declara cuántas apariciones tapa y el guardián las cuenta
+  (`lib/empresas/tablas.test.ts`), así que agregar una consulta a un archivo exento rompe el test
+  — y quitar la última también, para que una exención sin uso se borre en vez de quedar para
+  siempre.
 - **El `BuilderFalso` de los tests nuevos** (`lib/it-manager/actions-consolidado.test.ts`,
   `lib/it-manager/ticket-actions.test.ts`) **ignora los filtros `.eq()`/`.in()`**: los registra
   pero no filtra ninguna lista con ellos. Un test que se apoya en ese doble prueba que la llamada

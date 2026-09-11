@@ -98,10 +98,11 @@ describe('nadie consulta una tabla de tenant sin ambito', () => {
       rutas.map(async r => [r, await readFile(r, 'utf8')] as const),
     )
 
+    const exentas = new Set(ARCHIVOS_EXENTOS.map(e => e.ruta))
     const infracciones: string[] = []
     for (const [ruta, texto] of contenidos) {
       const normalizada = ruta.replace(/\\/g, '/')
-      if (ARCHIVOS_EXENTOS.includes(normalizada)) continue
+      if (exentas.has(normalizada)) continue
       for (const tabla of TABLAS_CON_EMPRESA) {
         if (texto.includes(`.from('${tabla}')`)) {
           infracciones.push(`${normalizada} hace .from('${tabla}') directo, sin exencion`)
@@ -117,7 +118,39 @@ describe('nadie consulta una tabla de tenant sin ambito', () => {
     const rutas = (await Promise.all(DIRS.map(archivosTs))).flat()
     const existentes = rutas.map(r => r.replace(/\\/g, '/'))
     for (const exento of ARCHIVOS_EXENTOS) {
-      expect(existentes, `${exento} esta en ARCHIVOS_EXENTOS pero no existe`).toContain(exento)
+      expect(existentes, `${exento.ruta} esta en ARCHIVOS_EXENTOS pero no existe`).toContain(exento.ruta)
     }
+  })
+
+  // ── Por qué una exencion tiene que decir CUANTAS consultas tapa ──
+  //
+  // La exencion es del ARCHIVO entero, no de la consulta, y eso no se puede cambiar sin que el
+  // guardian pase de comparar texto a parsear codigo (la fragilidad que evita a proposito). Hasta
+  // esta tarea, la mitigacion de ese limite era una promesa escrita: «cada entrada dice
+  // EXACTAMENTE que consulta cubre, asi que una consulta nueva sin mencion la atrapa una revision
+  // de codigo». La promesa ya fallo una vez en esta misma rama: la entrada de `padron-actions.ts`
+  // decia "dos consultas" y habia tres. Lo atrapo un revisor, no el test.
+  //
+  // Con el conteo declarado, una consulta nueva en un archivo exento rompe el test en vez de
+  // pasar invisible. Y se compara con `toBe`, no con `toBeGreaterThan`: una de MENOS tambien
+  // falla, para que una exencion que quedo sin uso se borre en vez de seguir cubriendo el archivo
+  // para siempre.
+  it('cada exento tapa exactamente las consultas que declara', async () => {
+    const medidos: Record<string, number> = {}
+    const declarados: Record<string, number> = {}
+
+    for (const exento of ARCHIVOS_EXENTOS) {
+      const texto = await readFile(exento.ruta, 'utf8')
+      let hits = 0
+      for (const tabla of TABLAS_CON_EMPRESA) {
+        hits += texto.split(`.from('${tabla}')`).length - 1
+      }
+      medidos[exento.ruta] = hits
+      declarados[exento.ruta] = exento.apariciones
+    }
+
+    // Se comparan los dos objetos enteros y no una asercion por archivo: asi el mensaje de error
+    // muestra de una sola vez cual se movio y en cuanto, en vez de parar en el primero.
+    expect(medidos).toEqual(declarados)
   })
 })

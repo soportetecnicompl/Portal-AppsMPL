@@ -58,28 +58,49 @@ export type TablaConEmpresa = (typeof TABLAS_CON_EMPRESA)[number]
  * tablas nuevas, y un dato que no puede desincronizarse de un JOIN que alguien se olvide de hacer.
  */
 
+/** Una exención del guardián: qué archivo, y cuántas apariciones tapa. */
+export interface ArchivoExento {
+  /** Ruta relativa a la raíz del repo, con `/`. */
+  readonly ruta: string
+  /**
+   * Cuántas apariciones de `.from('<tabla de tenant>')` tapa esta entrada, EXACTAMENTE.
+   *
+   * Es el número que cuenta el guardián, no el que cuenta un humano: son apariciones TEXTUALES,
+   * así que una mención en un comentario suma igual (le pasa a `lib/empresas/cliente.ts`, que
+   * tapa 1 aparición y 0 consultas reales — ver su entrada). El test compara con `toBe`, no con
+   * `toBeGreaterThan`: una consulta de menos también falla, para que una exención que quedó sin
+   * uso se note y se borre en vez de seguir cubriendo el archivo para siempre.
+   */
+  readonly apariciones: number
+}
+
 /**
  * Los archivos que pueden usar `.from()` directo sobre una tabla de tenant, y por qué.
  *
  * Cada entrada es una excepción consciente. Si esta lista crece sin un motivo escrito al lado, el
  * aislamiento se está deshaciendo de a poco.
  *
- * ── El límite de esta lista, dicho en voz alta ──
- * La exención es del ARCHIVO entero, no de la consulta: un archivo exento puede ganar mañana una
- * lectura nueva sin filtro y el guardián no lo nota, porque ya dejó de mirar ese archivo. La
- * revisión de la Task 2 marcó esto mismo sobre `expediente-actions.ts` y quedó abierto a
- * propósito — acotar la exención a la línea exacta exigiría que el guardián supiera parsear el
- * archivo en vez de buscar una cadena, y ESO es la clase de fragilidad que el propio test evita
- * (ver el comentario de `tablas.test.ts` sobre por qué compara con `includes` y no recorta el
- * fuente). La mitigación real no es técnica: cada entrada de abajo dice EXACTAMENTE qué consulta
- * cubre, así que una consulta nueva que aparezca sin mención acá es una revisión de código la que
- * tiene que atraparla, no este test.
+ * ── El límite de esta lista, y por qué ahora se verifica en vez de prometerse ──
+ * La exención sigue siendo del ARCHIVO entero, no de la consulta: acotarla a la línea exacta
+ * exigiría que el guardián supiera parsear el archivo en vez de buscar una cadena, y ESA es la
+ * clase de fragilidad que el propio test evita a propósito (ver el comentario de `tablas.test.ts`
+ * sobre por qué compara con `includes` y no recorta el fuente).
+ *
+ * Lo que cambió es la mitigación. Antes decía «cada entrada dice EXACTAMENTE qué consulta cubre,
+ * así que una consulta nueva sin mención acá la atrapa una revisión de código». **Esa promesa ya
+ * falló una vez en esta misma rama**: la entrada de `padron-actions.ts` decía "dos consultas" y
+ * había tres; lo atrapó un revisor, no el test. Así que ahora cada entrada además DECLARA CUÁNTAS
+ * tapa y el guardián CUENTA (`lib/empresas/tablas.test.ts`). Una consulta nueva en un archivo
+ * exento ya no pasa invisible: rompe el test, y quien la agregue tiene que subir el número a mano
+ * y explicar por qué esa también es legítima.
+ *
+ * Los números de abajo se midieron contra el fuente, no se estimaron.
  */
-export const ARCHIVOS_EXENTOS: readonly string[] = [
+export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // Resuelve el vínculo correo→employee_id y la cadena de mando ANTES de que exista un ámbito:
   // es lo que lo produce. Filtrar acá sería circular. Lee dos columnas (id, jefe_id) y un id por
-  // correo — no devuelve datos de nadie.
-  'lib/rrhh/guard.ts',
+  // correo — no devuelve datos de nadie. Las dos apariciones son esas dos consultas.
+  { ruta: 'lib/rrhh/guard.ts', apariciones: 2 },
   //
   // Tres consultas SIN ámbito, a propósito:
   //
@@ -97,7 +118,7 @@ export const ARCHIVOS_EXENTOS: readonly string[] = [
   //    y no el llamador — no hace falta filtro en la consulta.
   // 3. El insert en `activity_log` del mismo alta: es una ESCRITURA con la empresa ya resuelta
   //    (la del alta), no una lectura — no hay fila de otra empresa que devolver.
-  'lib/rrhh/padron-actions.ts',
+  { ruta: 'lib/rrhh/padron-actions.ts', apariciones: 3 },
   //
   // `lib/rrhh/expediente-actions.ts` migró TODAS sus consultas de `employees` a `clienteConAmbito`
   // en el Incremento 2 (Task 2), salvo una: dentro de `asignarJefe`, la detección de ciclos del
@@ -106,26 +127,26 @@ export const ARCHIVOS_EXENTOS: readonly string[] = [
   // impedía antes de esa misma validación—, así que acotar esa lectura dejaría pasar justo el
   // ciclo que existe para detectar. Es dos columnas de ids de ~60 filas, no datos de nadie —mismo
   // argumento que exime a `lib/rrhh/guard.ts`.
-  'lib/rrhh/expediente-actions.ts',
+  { ruta: 'lib/rrhh/expediente-actions.ts', apariciones: 1 },
   //
   // `actualizarDepartamento` y `fusionarDepartamentos`: dos UPDATE masivos de `employees` filtrados
   // por `departamento_id` (una FK), no por `id`. `db.escribir` solo acota por UN id, así que un
   // quinto verbo del cliente para dos llamadas sería sobre-ingeniería (juzgado así en la revisión
   // de la Task 2). `aplicarAmbito` sigue siendo el filtro real sobre las dos — no es una lectura
   // sin filtrar, es una escritura que no pasa por el envoltorio.
-  'lib/rrhh/actions.ts',
+  { ruta: 'lib/rrhh/actions.ts', apariciones: 2 },
   //
   // `correrAvisosDeVencimiento`: recibe `Ambito | null`, y `null` es el camino del CRON que manda
   // los avisos de vencimiento a todo el grupo. `clienteConAmbito` exige un `Ambito` real —el tipo
   // existe justamente para que "sin filtro" no sea representable (§3.2)—, así que el cron no puede
   // pasar por él. El botón de RRHH que dispara el mismo proceso sí pasa su ámbito real; el `null`
   // es exclusivo del cron y está escrito en su llamador (`app/api/rrhh/avisos-diarios/route.ts`).
-  'lib/rrhh/avisos-server.ts',
+  { ruta: 'lib/rrhh/avisos-server.ts', apariciones: 1 },
   //
   // `getSaldosDelPadron`: mismo patrón que `avisos-server.ts` y su único llamador — recibe
   // `Ambito | null` y el cron le pasa `null` para poder calcular los saldos de TODO el padrón
   // antes de repartir avisos. Sin `clienteConAmbito` no hay forma de pedirle un modo sin filtro.
-  'lib/rrhh/saldo-server.ts',
+  { ruta: 'lib/rrhh/saldo-server.ts', apariciones: 1 },
   //
   // Seis consultas de `updateEmployee`, `deleteEmployee`, `assignLicense`, `revokeLicense`,
   // `vincularEquipos` y `asignarConVinculados`, todas revisadas en la Task 2 y la Task 4 y
@@ -143,7 +164,7 @@ export const ARCHIVOS_EXENTOS: readonly string[] = [
   // ámbito, así que el cruce entre empresas ya se validó antes de que la mutación sin envoltorio
   // se ejecute — lo que falta no es el filtro, es que `clienteConAmbito` todavía no expone un
   // verbo para "actualiza/borra e igual dame el error crudo" ni para clave compuesta o `in`.
-  'lib/it-manager/actions.ts',
+  { ruta: 'lib/it-manager/actions.ts', apariciones: 6 },
   //
   // El envoltorio mismo. `db.tabla/insertar/escribir/borrar` en `clienteConAmbito` llaman
   // `sb.from(nombre)` con `nombre: TablaConEmpresa` — es el ÚNICO lugar donde `.from()` directo
@@ -152,7 +173,13 @@ export const ARCHIVOS_EXENTOS: readonly string[] = [
   // cadena literal que busca el guardián — pero el propio archivo, en prosa, explica ese mismo
   // patrón nombrando una tabla entre comillas junto al método `.from`, y el guardián es textual:
   // sin esta entrada, esa mención también lo marcaría como infracción.)
-  'lib/empresas/cliente.ts',
+  //
+  // Por eso esta es la única entrada cuyo número NO son consultas: tapa 1 APARICIÓN y 0 consultas
+  // reales. La aparición es la línea de prosa de arriba, en el comentario de cabecera de
+  // `cliente.ts`. Si algún día se reescribe ese párrafo sin nombrar la tabla entre comillas, el
+  // guardián va a contar 0 donde acá dice 1 y el test va a fallar: la respuesta correcta ahí es
+  // BORRAR esta entrada, no bajar el número.
+  { ruta: 'lib/empresas/cliente.ts', apariciones: 1 },
   //
   // `empresaDelSolicitante`: la empresa del EMPLEADO por su correo, para el alta pública de
   // tickets de Soporte (`createTicketPublic`, `getTicketsDeUsuario`) — cualquier colaborador
@@ -161,5 +188,5 @@ export const ARCHIVOS_EXENTOS: readonly string[] = [
   // siempre el correo de la SESIÓN propia (verificado en la revisión de la Task 5) — nunca uno
   // que el formulario público pueda elegir — así que no es un oráculo para consultar la empresa de
   // otra persona. Lee una sola columna (`empresa_id`) por un correo exacto.
-  'lib/empresas/guard.ts',
+  { ruta: 'lib/empresas/guard.ts', apariciones: 1 },
 ]
