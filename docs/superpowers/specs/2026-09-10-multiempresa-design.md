@@ -476,15 +476,42 @@ Es la que cuenta, porque el fallo típico no es una excepción sino una fila de 
 ## 10. Incrementos
 
 **Incremento 1 — Cimientos.** `user_empresa_access`, `puede_ver_consolidado`, `codigo` en
-`rrhh_empresas`, `empresa_id` NOT NULL en `employees`. `lib/empresas/` con el Ámbito puro y
-`clienteConAmbito`. El CRUD en `/portales/admin/empresas`, la asignación por usuario, el selector y
-la franja. Filtra `employees` y los catálogos del grupo 4. **Al terminar ya se pueden crear AISA y
-ACC de verdad** — es el incremento que desbloquea todo lo demás.
+`rrhh_empresas`, `empresa_id` NOT NULL en `employees`. `lib/empresas/` con el Ámbito puro. El CRUD
+en `/portales/admin/empresas`, la asignación por usuario, el selector y la franja. Filtra
+`employees` y los catálogos del grupo 4. **Al terminar ya se pueden crear AISA y ACC de verdad** —
+es el incremento que desbloquea todo lo demás.
 
-**Incremento 2 — IT Manager.** `empresa_id` en `assets`, `licenses`, `tickets`, `activity_log`; las
-consultas al cliente con ámbito; las 4 rutas API; **recrear la vista
-`license_assignment_counts` con `empresa_id`** (§4, grupo 6); la validación de no-cruce al asignar
-equipo o licencia; costos y renovaciones por empresa; la columna de empresa en el consolidado.
+> **Corrección (2026-09-10, durante la ejecución):** este incremento decía también
+> `clienteConAmbito`, y **no se construyó**. El motivo: con una sola tabla migrada (`employees`),
+> un envoltorio sobre un solo caso es una abstracción escrita antes de tener con qué justificarla.
+> En su lugar, cada consulta aplica `aplicarAmbito` explícitamente y el test guardián verifica
+> **co-ocurrencia por archivo** (§9.2).
+>
+> Eso tiene un costo que hay que tener presente y que se descubrió ejecutando: la co-ocurrencia
+> **no verifica que todas las consultas de un archivo estén filtradas**, solo que el archivo conoce
+> el ámbito. Un archivo con diez consultas y un solo `aplicarAmbito` pasa — y durante la ejecución
+> ya apareció un caso real aprovechando justamente ese hueco (`getSaldosDelPadron`).
+>
+> **La verificación por consulta exige el envoltorio, y por eso el `clienteConAmbito` pasa a ser la
+> PRIMERA tarea del Incremento 2**, donde además entran cuatro tablas más y con ellas el segundo y
+> el tercer caso de uso que lo justifican.
+
+**Incremento 2 — IT Manager.** Abre con **`clienteConAmbito`** (§9.1), que el Incremento 1 no
+construyó: es la única forma de verificar el filtro POR CONSULTA y no por archivo. Después,
+`empresa_id` en `assets`, `licenses`, `tickets`, `activity_log`; las consultas al cliente con
+ámbito; las 4 rutas API; **recrear la vista `license_assignment_counts` con `empresa_id`** (§4,
+grupo 6); la validación de no-cruce al asignar equipo o licencia; costos y renovaciones por
+empresa; la columna de empresa en el consolidado.
+
+Dos cosas que la ejecución del Incremento 1 dejó anotadas para este plan:
+
+- **Las ESCRITURAS también necesitan ámbito, no solo las lecturas.** Un `update` sin acotar puede
+  modificar a alguien de otra empresa, y un `update` acotado que afecta cero filas devuelve
+  `error: null` — o sea éxito silencioso. Toda escritura acotada necesita comprobar que realmente
+  tocó la fila, y devolver "fuera de tu ámbito" si no.
+- **El guardián no ve `app/`.** Sus `DIRS` son `lib/rrhh` y `lib/it-manager`, así que una consulta
+  en una ruta de `app/api/**` o en un `page.tsx` no la mira nadie. Hay al menos una
+  (`app/api/it-manager/catalogos/route.ts`).
 
 **Incremento 3 — RRHH, tablas de hecho.** `empresa_id` en las **15** tablas de hecho de RRHH (las
 12 ligadas a una persona y las 3 que son propiedad de la empresa); las derivadas por su padre;
