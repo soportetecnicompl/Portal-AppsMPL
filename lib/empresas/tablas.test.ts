@@ -63,12 +63,6 @@ describe('nadie consulta una tabla de tenant sin ambito', () => {
     }
   })
 
-  // Queda en rojo a propósito hasta la Task 10, que es la que migra las consultas de employees en
-  // IT Manager y recién ahí le quita el `it.fails`. `it.fails` lo mantiene VISIBLE y ejecutándose:
-  // si alguien arregla las consultas antes de tiempo, este test falla POR PASAR y avisa que hay
-  // que quitarle el `.fails`. Un `it.skip` no daría ese aviso — se quedaría apagado y nadie se
-  // enteraría.
-  //
   // ── Por qué la detección es de CO-OCURRENCIA y no de ausencia de `.from()` ──
   //
   // La primera versión de este test (Task 3) marcaba como infracción cualquier archivo con
@@ -106,7 +100,7 @@ describe('nadie consulta una tabla de tenant sin ambito', () => {
   // esta co-ocurrencia es la red automática; la revisión de que cada consulta tenga su
   // `aplicarAmbito` (hecha a mano en la Task 9 y en esta migración) sigue siendo la que realmente
   // lo garantiza.
-  it.fails('todo archivo que consulta una tabla migrada conoce su ambito', async () => {
+  it('todo archivo que consulta una tabla migrada conoce su ambito', async () => {
     const rutas = (await Promise.all(DIRS.map(archivosTs))).flat()
     const contenidos = await Promise.all(
       rutas.map(async r => [r, await readFile(r, 'utf8')] as const),

@@ -1,19 +1,16 @@
-import { auth } from '@/auth'
 import { getEmployees, getAssets, getLicenses } from '@/lib/it-manager/queries'
 import { getSupabase } from '@/lib/supabase/server'
 import { getDepartamentos } from '@/lib/rrhh/catalogos'
-import { resolverContextoEmpresa } from '@/lib/empresas/guard'
+import { requireITManagerPerms } from '@/lib/it-manager/guard'
 import { EmployeesView } from '@/components/it-manager/employees-view'
 
 export default async function EmployeesPage() {
-  // El ámbito todavía no viaja en el contexto de IT Manager (eso lo agrega la Task 10 del
-  // multiempresa): esta página consume el catálogo `getDepartamentos` de RRHH, que ya lo exige, así
-  // que se resuelve acá con el mismo `resolverContextoEmpresa` que usan los guards de cada módulo.
-  const session = await auth()
-  const { ambito } = await resolverContextoEmpresa(session!.user!.email!)
+  // El ámbito ya viaja en el contexto de IT Manager desde la Task 10 del multiempresa: esta
+  // página consume el catálogo `getDepartamentos` de RRHH, que también lo exige.
+  const { ambito } = await requireITManagerPerms()
 
   const [employees, assets, licenses, assignRes, departamentos] = await Promise.all([
-    getEmployees(),
+    getEmployees(ambito),
     getAssets(),
     getLicenses(),
     getSupabase().from('license_assignments').select('license_id, employee_id'),

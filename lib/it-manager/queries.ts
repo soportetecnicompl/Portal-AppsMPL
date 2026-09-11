@@ -1,13 +1,21 @@
 import { getSupabase } from '@/lib/supabase/server'
+import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
 import { diasHastaRenovacion } from './fechas'
 import { licAnnualCost } from './types'
 import type { Asset, DashboardStats, License } from './types'
 
-export async function getEmployees() {
-  const { data } = await getSupabase()
-    .from('employees')
-    .select('*')
-    .order('first_name')
+/**
+ * El padrón que este usuario puede ver.
+ *
+ * Sigue haciendo `select('*')`, y eso está bien acá por una razón que no es obvia: lo que impide
+ * que un técnico de IT vea un salario NO es esta lista de columnas, es que el salario no está en
+ * `employees` (vive en `rrhh_contratos`). Esa premisa la verifica `lib/rrhh/esquema.test.ts`.
+ * Lo que sí cambia es de qué EMPRESA son las filas.
+ */
+export async function getEmployees(ambito: Ambito) {
+  let q = getSupabase().from('employees').select('*')
+  q = aplicarAmbito(q, ambito)
+  const { data } = await q.order('first_name')
   return data ?? []
 }
 
@@ -116,11 +124,16 @@ export async function getLicenseActivity(licenseId: string, limit = 100) {
   return data ?? []
 }
 
-export async function getDashboardStats(): Promise<DashboardStats> {
+export async function getDashboardStats(ambito: Ambito): Promise<DashboardStats> {
   const sb = getSupabase()
 
+  // assets, licenses y activity_log todavía no tienen empresa_id: los migra el Incremento 2 del
+  // multiempresa. Filtrarlos acá haría fallar la consulta por una columna que no existe.
+  let qEmp = sb.from('employees').select('status')
+  qEmp = aplicarAmbito(qEmp, ambito)
+
   const [empRes, astRes, licRes, countRes, actRes] = await Promise.all([
-    sb.from('employees').select('status'),
+    qEmp,
     sb.from('assets').select('status'),
     sb.from('licenses').select('*'),
     sb.from('license_assignment_counts').select('license_id, assigned_count'),

@@ -1,12 +1,14 @@
 import { getEmployees, getAssets, getLicenses } from '@/lib/it-manager/queries'
 import { getSupabase } from '@/lib/supabase/server'
 import { getProcesosAbiertosParaIt } from '@/lib/rrhh/procesos-server'
+import { requireITManagerPerms } from '@/lib/it-manager/guard'
 import { OffboardingWizard } from '@/components/it-manager/offboarding-wizard'
 
 export default async function OffboardingPage() {
+  const { ambito } = await requireITManagerPerms()
   const hoy = new Date().toISOString().slice(0, 10)
   const [employees, assets, licenses, procesos] = await Promise.all([
-    getEmployees(),
+    getEmployees(ambito),
     getAssets(),
     getLicenses(),
     getProcesosAbiertosParaIt(hoy),

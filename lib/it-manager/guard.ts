@@ -3,6 +3,9 @@ import { auth } from '@/auth'
 import { getPortalUserByEmail, getPortalRoleByKey } from '@/lib/portal-admin/queries'
 import type { PortalRoleDB } from '@/lib/portal-admin/types'
 import { buildPerms, type Perms, type ITManagerRole } from './permissions'
+import { resolverContextoEmpresa } from '@/lib/empresas/guard'
+import type { Ambito } from '@/lib/empresas/ambito'
+import type { Empresa } from '@/lib/empresas/types'
 
 const PORTAL_ID = 'it-manager'
 
@@ -20,6 +23,11 @@ export async function requireITManagerPerms(): Promise<{
   esAdmin: boolean
   /** Rol tal como está en la BD, para que el layout pinte la etiqueta sin repetir la consulta. */
   rolDB: PortalRoleDB | null
+  /** De qué empresas son las filas. Lo único que se le pasa a las consultas de employees. */
+  ambito: Ambito
+  /** Para el selector y la franja. Ya está leído acá, así que el layout no lo pide de nuevo. */
+  empresas: Empresa[]
+  puedeVerConsolidado: boolean
 }> {
   const session = await auth()
   const email = session?.user?.email
@@ -47,7 +55,12 @@ export async function requireITManagerPerms(): Promise<{
     : buildPerms(roleKey)
 
   const esAdmin = isSuperAdmin || roleKey === 'admin'
-  return { email, perms, esAdmin, rolDB: dbRole }
+
+  // Mismo molde que lib/rrhh/guard.ts. Acá no hay un `ErrorITManager` con motivos, así que el
+  // error de 'sin_empresas' viaja tal cual y el layout lo muestra: su mensaje ya dice qué hacer.
+  const { ambito, empresas, puedeVerConsolidado } = await resolverContextoEmpresa(email)
+
+  return { email, perms, esAdmin, rolDB: dbRole, ambito, empresas, puedeVerConsolidado }
 }
 
 /**

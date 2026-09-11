@@ -1,8 +1,10 @@
 import { getAssets, getEmployees } from '@/lib/it-manager/queries'
+import { requireITManagerPerms } from '@/lib/it-manager/guard'
 import { AssetsView } from '@/components/it-manager/assets-view'
 
 export default async function AssetsPage() {
-  const [assets, employees] = await Promise.all([getAssets(), getEmployees()])
+  const { ambito } = await requireITManagerPerms()
+  const [assets, employees] = await Promise.all([getAssets(), getEmployees(ambito)])
 
   const available = assets.filter(a => a.status === 'available').length
   const assigned = assets.filter(a => a.status === 'assigned').length
