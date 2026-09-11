@@ -51,7 +51,6 @@ export async function getEmpresasDeUsuario(
   return activas.filter(e => permitidas.has(e.id))
 }
 
-/** Los nombres por id, para `describirAmbito`, que es puro y no va a buscarlos. */
-export function nombresDeEmpresa(empresas: readonly Empresa[]): Map<string, string> {
-  return new Map(empresas.map(e => [e.id, e.nombre]))
-}
+// `nombresDeEmpresa` se mudó a ./ambito.ts. Es pura y su único consumidor —el selector de
+// empresa— es un componente de cliente, que no puede importar de acá: este módulo empieza con
+// `import 'server-only'`.

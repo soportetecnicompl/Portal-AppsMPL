@@ -6,6 +6,7 @@ import {
   VALOR_CONSOLIDADO,
   describirAmbito,
   ambitoVarias,
+  nombresDeEmpresa,
   type Ambito,
 } from '@/lib/empresas/ambito'
 import type { Empresa } from '@/lib/empresas/types'
@@ -53,15 +54,11 @@ export function SelectorEmpresa({
 
   // La etiqueta de la opcion consolidada sale de `describirAmbito`, la MISMA funcion que arma la
   // etiqueta de la franja: un solo autor para la cadena "Todas las empresas (N)". El mapa de
-  // nombres se arma ACA, a mano, en vez de traer `nombresDeEmpresa` de lib/empresas/queries.ts:
-  // ese modulo empieza con `import 'server-only'` y traerlo a este componente de cliente rompe
-  // el build de Next (el paquete `server-only` esta pensado para tronar si un bundle de cliente
-  // lo incluye), no solo el tipo. Un `Map` de dos campos no amerita esa importacion.
+  // nombres lo arma `nombresDeEmpresa`, que vive en lib/empresas/ambito.ts —puro— y no en
+  // lib/empresas/queries.ts: ese modulo empieza con `import 'server-only'` y traerlo a este
+  // componente de cliente rompe el build de Next, no solo el tipo.
   const etiquetaConsolidado = ofreceConsolidado
-    ? describirAmbito(
-        ambitoVarias(empresas.map(e => e.id)),
-        new Map(empresas.map(e => [e.id, e.nombre])),
-      )
+    ? describirAmbito(ambitoVarias(empresas.map(e => e.id)), nombresDeEmpresa(empresas))
     : ''
 
   return (
@@ -76,11 +73,16 @@ export function SelectorEmpresa({
             const elegido = ev.target.value
             setError(null)
             iniciar(async () => {
+              // La accion DEVUELVE el motivo cuando es de permiso, no lo lanza: en produccion
+              // Next reemplaza el mensaje de un `throw` de una server action por un generico con
+              // digest, y el cartel quedaba inutil justo en el caso que este mensaje vino a
+              // explicar. El catch sigue, para lo que si es un fallo de verdad (la red, la
+              // consulta de accesos caida), y ahi el texto generico es el correcto.
               try {
-                await cambiarEmpresaActiva(elegido)
-              } catch (err) {
-                const mensaje = err instanceof Error ? err.message : 'No se pudo cambiar la empresa'
-                setError(mensaje)
+                const res = await cambiarEmpresaActiva(elegido)
+                if (res?.error) setError(res.error)
+              } catch {
+                setError('No se pudo cambiar la empresa. Recargá la página e intentá de nuevo.')
               }
             })
           }}

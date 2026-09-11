@@ -91,8 +91,11 @@ describe('SelectorEmpresa', () => {
     expect(cambiar).toHaveBeenCalledWith('e-aisa')
   })
 
-  it('cuando la accion falla, muestra un mensaje de error', async () => {
-    cambiar.mockRejectedValueOnce(new Error('Sesion vencida'))
+  // La accion DEVUELVE `{ error }` en los casos de permiso en vez de lanzar: en produccion Next
+  // reemplaza el mensaje de un `throw` de una server action por un generico con digest, asi que
+  // por el camino del throw el texto NUNCA llegaria a la pantalla.
+  it('cuando la accion devuelve un error de permiso, muestra ESE texto', async () => {
+    cambiar.mockResolvedValueOnce({ error: 'No tenés acceso a esa empresa' })
 
     render(
       <SelectorEmpresa
@@ -102,10 +105,26 @@ describe('SelectorEmpresa', () => {
       />,
     )
 
-    const select = screen.getByRole('combobox')
-    await userEvent.selectOptions(select, 'e-aisa')
+    await userEvent.selectOptions(screen.getByRole('combobox'), 'e-aisa')
 
-    // Debe aparecer un mensaje de error
-    expect(await screen.findByRole('alert')).toBeTruthy()
+    const alerta = await screen.findByRole('alert')
+    expect(alerta.textContent).toContain('No tenés acceso a esa empresa')
+  })
+
+  it('cuando la accion lanza de verdad, muestra un mensaje generico', async () => {
+    cambiar.mockRejectedValueOnce(new Error('boom'))
+
+    render(
+      <SelectorEmpresa
+        ambito={ambitoUna('e-mpl')}
+        empresas={empresas}
+        puedeVerConsolidado={false}
+      />,
+    )
+
+    await userEvent.selectOptions(screen.getByRole('combobox'), 'e-aisa')
+
+    const alerta = await screen.findByRole('alert')
+    expect(alerta.textContent).toContain('No se pudo cambiar la empresa')
   })
 })

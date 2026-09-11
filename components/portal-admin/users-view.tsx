@@ -123,6 +123,13 @@ function UserDetailPanel({
   const [editName, setEditName] = useState(user.full_name)
   const [editingName, setEditingName] = useState(false)
 
+  // La lista de empresas llega con las inactivas incluidas (`getEmpresas({ incluirInactivas: true })`
+  // en app/portales/admin/usuarios/page.tsx): esta pantalla es la que las administra.
+  const empresasActivas = empresas.filter(e => e.activo)
+  const sinEmpresasActivas =
+    !user.is_super_admin &&
+    !empresasActivas.some(e => (user.empresas ?? []).includes(e.id))
+
   function handleTogglePortal(portal: Portal) {
     const current = new Map((user.access ?? []).map(a => [a.portal_id, a])).get(portal.id)
     startTransition(async () => {
@@ -312,13 +319,23 @@ function UserDetailPanel({
             </p>
           ) : (
             <>
-              {(user.empresas?.length ?? 0) === 0 && (
+              {/*
+                Se cuentan los accesos a empresas ACTIVAS, no las filas de `user_empresa_access`.
+                `getEmpresasDeUsuario` intersecta los accesos con las empresas activas: a quien le
+                quede una sola empresa y esa se desactive le devuelve `[]`, y el guard lo deja
+                afuera de RRHH y de IT Manager. Contando filas de acceso a secas, esta pantalla
+                —que es el ÚNICO lugar donde eso se arregla— no señalaba el problema y el usuario
+                quedaba bloqueado en silencio.
+              */}
+              {sinEmpresasActivas && (
                 <p className="text-xs text-amber-700 mb-3">
-                  Sin empresas asignadas: no puede entrar a Recursos Humanos ni a IT Manager.
+                  {(user.empresas?.length ?? 0) === 0
+                    ? 'Sin empresas asignadas: no puede entrar a Recursos Humanos ni a IT Manager.'
+                    : 'Sus empresas asignadas están todas desactivadas: no puede entrar a Recursos Humanos ni a IT Manager.'}
                 </p>
               )}
               <div className="space-y-2">
-                {empresas.filter(e => e.activo).map(empresa => {
+                {empresasActivas.map(empresa => {
                   const tieneAcceso = (user.empresas ?? []).includes(empresa.id)
                   return (
                     <button

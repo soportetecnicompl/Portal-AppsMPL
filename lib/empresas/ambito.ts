@@ -177,3 +177,19 @@ export function describirAmbito(ambito: Ambito, nombres: ReadonlyMap<string, str
   if (ambito.tipo === 'varias') return `Todas las empresas (${ambito.empresaIds.length})`
   return nombres.get(ambito.empresaId) ?? 'Empresa desconocida'
 }
+
+/**
+ * Los nombres por id, que es lo único que `describirAmbito` necesita y no va a buscar.
+ *
+ * Vive acá y no en lib/empresas/queries.ts —donde nació— por dos motivos. El primero es que es
+ * PURA: no toca la base, transforma una lista que ya está leída, y queries.ts empieza con
+ * `import 'server-only'`. El segundo es el que la dejaba sin usar: el único consumidor real es el
+ * selector de empresa, que es un componente de CLIENTE, y `server-only` está pensado para tronar
+ * el build si un bundle de cliente lo incluye. Desde acá sí se puede importar.
+ *
+ * Toma `EmpresaElegible` y no `Empresa` para que este módulo siga sin depender de `./types`: una
+ * `Empresa` entra igual, es estructuralmente compatible.
+ */
+export function nombresDeEmpresa(empresas: readonly EmpresaElegible[]): Map<string, string> {
+  return new Map(empresas.map(e => [e.id, e.nombre]))
+}
