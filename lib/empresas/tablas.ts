@@ -81,7 +81,7 @@ export const ARCHIVOS_EXENTOS: readonly string[] = [
   // correo — no devuelve datos de nadie.
   'lib/rrhh/guard.ts',
   //
-  // Dos consultas SIN ámbito, a propósito:
+  // Tres consultas SIN ámbito, a propósito:
   //
   // 1. El chequeo de correo duplicado del alta (`crearColaborador`): `employees.email` es único
   //    sobre TODO el grupo —una persona es una sola fila aunque cambie de empresa (ver §8 del
@@ -91,7 +91,11 @@ export const ARCHIVOS_EXENTOS: readonly string[] = [
   //    NOMBRE de esa persona a quien no debería verlo— se cierra con `alcanzaAEmpresa` sobre la
   //    fila encontrada, no con un filtro en la consulta. Y la empresa del alta la decide
   //    `empresaParaEscribir(ambito)`, no el formulario.
-  // 2. El insert en `activity_log` del mismo alta: es una ESCRITURA con la empresa ya resuelta
+  // 2. El insert en `employees` del alta: `empresa_id` no viene del formulario, sino que se
+  //    resuelve con `empresaParaEscribir(ambito)` y se agrega VIA SPREAD antes de validar
+  //    (línea 67: `{ ...datos, empresa_id: empresaId }`). Así, la empresa la decide el ámbito
+  //    y no el llamador — no hace falta filtro en la consulta.
+  // 3. El insert en `activity_log` del mismo alta: es una ESCRITURA con la empresa ya resuelta
   //    (la del alta), no una lectura — no hay fila de otra empresa que devolver.
   'lib/rrhh/padron-actions.ts',
   //
