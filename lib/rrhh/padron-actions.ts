@@ -135,11 +135,19 @@ export async function crearColaborador(datos: Partial<DatosAlta>): Promise<Resul
   }
 
   // La bitácora unificada de §4.5 del spec: la historia de una persona empieza acá.
-  await sb.from('activity_log').insert({
+  //
+  // `empresa_id` es la MISMA que la del alta —la fila afectada es esta persona— y va explícito:
+  // `activity_log.empresa_id` es NOT NULL desde la Task 3, así que sin él este insert lo rechazaba
+  // Postgres con un 23502 y, como tampoco se miraba el error, cada alta de colaborador perdía su
+  // renglón de bitácora EN SILENCIO. Best-effort igual que en IT Manager: la persona ya está dada
+  // de alta, un fallo acá se loguea y no tumba el alta, pero no desaparece.
+  const { error: errorLog } = await sb.from('activity_log').insert({
     type: 'onboarding',
     description: `Alta de ${fila.first_name} ${fila.last_name} en el padrón — ingreso ${fila.start_date}`,
     employee_id: (data as unknown as Colaborador).id,
+    empresa_id: empresaId,
   })
+  if (errorLog) console.error('[rrhh] no se pudo registrar el alta en la bitácora', errorLog)
 
   revalidar()
   // También la vista de empleados de IT Manager, que lee el mismo padrón.

@@ -122,7 +122,16 @@ export async function iniciarProceso(
   const r = await asegurarChecklist(id, tipo)
   if (!r.ok) return r
 
-  const { error: errorLog } = await clienteConAmbito(ambito).insertar('activity_log', {
+  // ── La empresa del renglón de bitácora sale de la PERSONA, no del ámbito ──
+  // `db.insertar` la tomaba del ámbito y por eso LANZABA en el consolidado (ver el docstring de
+  // `logActivity` en lib/it-manager/actions.ts): el proceso y su checklist quedaban creados y la
+  // acción rechazaba igual. Acá la fila afectada es el colaborador, y esta función no la tenía
+  // leída: es la ÚNICA consulta extra que este arreglo agregó en todo el repo. Paga además una
+  // comprobación que faltaba —`iniciarProceso` validaba el alcance pero nunca el ámbito— así que
+  // cuando no devuelve fila, la bitácora no se escribe.
+  const db = clienteConAmbito(ambito)
+  const { data: emp } = await db.tabla('employees', 'empresa_id').eq('id', employeeId).maybeSingle()
+  const { error: errorLog } = await db.insertarEnEmpresa('activity_log', emp?.empresa_id, {
     type: tipo,
     description: `${tipo === 'onboarding' ? 'Onboarding' : 'Offboarding'} iniciado` +
       `${fechaObjetivo ? ` — fecha objetivo ${fechaObjetivo}` : ''}`,
@@ -405,7 +414,11 @@ export async function cerrarProceso(procesoId: string): Promise<Resultado> {
 
   if (error) return { ok: false, error: `No se pudo cerrar el proceso: ${error.message}` }
 
-  const { error: errorLog } = await db.insertar('activity_log', {
+  // La empresa del renglón es la del COLABORADOR (viene en el join de `getProceso`), no la del
+  // ámbito: con `db.insertar` esto LANZABA en el consolidado, y era el peor caso de todos — la baja
+  // y el cierre ya estaban aplicados, el usuario veía un error, reintentaba y recibía "El proceso ya
+  // está cerrado". Ver el docstring de `logActivity` en lib/it-manager/actions.ts.
+  const { error: errorLog } = await db.insertarEnEmpresa('activity_log', proceso.empresaId, {
     type: proceso.tipo,
     description: `${proceso.tipo === 'onboarding' ? 'Onboarding' : 'Offboarding'} completado de ` +
       `${proceso.colaborador}`,

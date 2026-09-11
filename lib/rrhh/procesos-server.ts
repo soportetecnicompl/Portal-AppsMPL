@@ -56,6 +56,18 @@ export interface ProcesoDetalle extends ProcesoEnLista {
   tareas: TareaResuelta[]
   realidad: Realidad
   cierre: Decision
+  /**
+   * La empresa del COLABORADOR de este proceso, para el renglón de bitácora de `cerrarProceso`.
+   *
+   * Viene del join que ya existía (`empleado:employees(...)`), no de una consulta nueva:
+   * `rrhh_procesos` no tiene `empresa_id` —es del Incremento 3— y la empresa del renglón de
+   * `activity_log` es la de la fila afectada, no la del ámbito activo de quien cierra. Ver el
+   * docstring de `logActivity` en lib/it-manager/actions.ts.
+   *
+   * Nulo solo si el join no resolvió (FK en cascada: no debería pasar), y entonces la bitácora no
+   * se escribe en vez de escribirse en una empresa adivinada.
+   */
+  empresaId: string | null
 }
 
 const COL_PROCESO =
@@ -269,7 +281,9 @@ export async function getProceso(
   const cliente = getSupabase() as unknown as ClienteRrhh
   let q = cliente
     .from('rrhh_procesos')
-    .select(`${COL_PROCESO},empleado:employees(first_name,last_name,sede)`)
+    // `empresa_id` va en el MISMO join que el nombre y la sede: es la empresa del renglón de
+    // bitácora de `cerrarProceso` y no cuesta una consulta más. Ver `ProcesoDetalle.empresaId`.
+    .select(`${COL_PROCESO},empleado:employees(first_name,last_name,sede,empresa_id)`)
     .eq('id', id)
   // El alcance va en la MISMA consulta que el id: si el proceso existe pero es de alguien fuera
   // del alcance, la consulta devuelve cero filas y el dato nunca sale de la base.
@@ -279,7 +293,9 @@ export async function getProceso(
   if (error) throw new Error(`No se pudo leer el proceso: ${error.message}`)
   if (!data) return null
 
-  type Fila = Proceso & { empleado: { first_name: string; last_name: string; sede: string } | null }
+  type Fila = Proceso & {
+    empleado: { first_name: string; last_name: string; sede: string; empresa_id: string | null } | null
+  }
   const f = data as unknown as Fila
 
   const [tareas, realidad] = await Promise.all([getTareas(f.id), getRealidad(ambito, f.employee_id)])
@@ -292,7 +308,12 @@ export async function getProceso(
     hoy,
   )
 
-  return { ...base, realidad, cierre: puedeCerrar(base.tareas, base.bloqueos) }
+  return {
+    ...base,
+    realidad,
+    cierre: puedeCerrar(base.tareas, base.bloqueos),
+    empresaId: f.empleado?.empresa_id ?? null,
+  }
 }
 
 /** El proceso abierto de una persona, si tiene. Lo usa la ficha y lo usa `iniciarProceso`. */
