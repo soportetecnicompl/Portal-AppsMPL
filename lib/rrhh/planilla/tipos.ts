@@ -39,6 +39,18 @@ export interface Tramo {
   cuotaFija: number
 }
 
+/**
+ * Un escalón de una tabla por antigüedad: vacaciones, preaviso, cesantía.
+ *
+ * Antes vivía reinterpretando `Tramo` (leyendo `desde`/`cuotaFija` e ignorando `hasta`/`tasa`, que
+ * no aplican a esta forma). Tiene su propio tipo porque una escala de antigüedad no es un tramo
+ * progresivo: no tiene techo ni tasa, solo un año de corte y un valor.
+ */
+export interface EscalaAntiguedad {
+  desdeAnios: number
+  valor: number
+}
+
 export interface BaseDeclarada {
   conceptoId: string
   integraId: string
@@ -63,7 +75,10 @@ const ESQUEMAS = {
   }),
   porcentaje_sobre_excedente: z.object({ tasa: positivo, umbral: positivo }),
   tramos_progresivos: z.object({}),
-  proporcional_por_dias: z.object({ diasDelPeriodo: positivo }),
+  // Opcional: si el concepto no lo fija, el motor cae al `diasDelPeriodo` de la corrida. Cuando SÍ
+  // viene, tiene que ser estrictamente positivo — un cero acá no es "sin dato", es un catálogo mal
+  // configurado, y `.nonnegative()` lo habría dejado pasar hasta la fórmula.
+  proporcional_por_dias: z.object({ diasDelPeriodo: z.number().finite().positive().optional() }),
   tabla_por_antiguedad: z.object({}),
 } as const
 

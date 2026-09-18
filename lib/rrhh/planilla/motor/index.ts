@@ -3,6 +3,7 @@ import {
   parametrosDe,
   type BaseDeclarada,
   type Concepto,
+  type EscalaAntiguedad,
   type Naturaleza,
   type Tramo,
 } from '../tipos'
@@ -41,6 +42,13 @@ export interface EntradaMotor {
   bases: BaseDeclarada[]
   /** Los tramos de cada concepto progresivo, por id de concepto. */
   tramosPorConcepto: Record<string, Tramo[]>
+  /**
+   * La escala de cada concepto por antigüedad, por id de concepto.
+   *
+   * Campo propio, separado de `tramosPorConcepto`: una escala de antigüedad no es un tramo
+   * progresivo (no tiene techo ni tasa), así que no reinterpreta `Tramo` para esto.
+   */
+  escalasPorConcepto: Record<string, EscalaAntiguedad[]>
   /** Lo capturado a mano para este colaborador y período: bonos, comisiones, cuota de préstamo. */
   montosFijosPorConcepto: Record<string, number>
   salarioBase: number
@@ -142,16 +150,17 @@ function evaluar(concepto: Concepto, base: number, entrada: EntradaMotor): numbe
       return tramosProgresivos(base, entrada.tramosPorConcepto[concepto.id] ?? [])
 
     case 'proporcional_por_dias':
+      // `??` y no `||`: el catálogo pudo no fijar `diasDelPeriodo` (undefined, cae a la corrida) o
+      // fijarlo en un valor propio. Un CERO acá ya no es posible — el esquema de `tipos.ts` lo
+      // rechaza en la puerta — pero si `||` volviera, un cero se colaría en silencio hacia la
+      // corrida en vez de quedar rechazado.
       return proporcionalPorDias(base, {
         diasCausados: entrada.diasCausados,
-        diasDelPeriodo: p.diasDelPeriodo || entrada.diasDelPeriodo,
+        diasDelPeriodo: p.diasDelPeriodo ?? entrada.diasDelPeriodo,
       })
 
     case 'tabla_por_antiguedad': {
-      const escala = (entrada.tramosPorConcepto[concepto.id] ?? []).map(t => ({
-        desdeAnios: t.desde,
-        valor: t.cuotaFija,
-      }))
+      const escala = entrada.escalasPorConcepto[concepto.id] ?? []
       if (escala.length === 0) {
         throw new ErrorDeCatalogo(
           `El concepto '${concepto.clave}' es por antigüedad pero no tiene escala cargada`,
@@ -159,5 +168,13 @@ function evaluar(concepto: Concepto, base: number, entrada: EntradaMotor): numbe
       }
       return redondear(tablaPorAntiguedad(entrada.aniosDeAntiguedad, escala))
     }
+
+    default:
+      // Guarda de exhaustividad: un séptimo tipo de fórmula que se agregue a `TIPOS_FORMULA` sin
+      // agregar su caso acá tiene que fallar en tiempo de ejecución, no depender solo de que
+      // TypeScript lo detecte en compilación.
+      throw new ErrorDeCatalogo(
+        `Tipo de fórmula sin implementar en el motor: ${(p as { tipo: string }).tipo}`,
+      )
   }
 }

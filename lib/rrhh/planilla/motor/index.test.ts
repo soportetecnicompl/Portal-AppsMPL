@@ -31,6 +31,7 @@ const entradaBase = (): EntradaMotor => ({
       { desde: 10000, hasta: null, tasa: 0.15, cuotaFija: 0 },
     ],
   },
+  escalasPorConcepto: {},
   montosFijosPorConcepto: {},
   salarioBase: 15000,
   diasCausados: 15,
@@ -96,12 +97,13 @@ describe('calcular', () => {
   })
 
   it('resuelve un concepto por antiguedad con su escala', () => {
-    // La escala viaja en tramosPorConcepto: `desde` son los años y `cuotaFija` el valor del escalón.
+    // La escala tiene su propio campo, separado de los tramos progresivos: no comparte forma con
+    // un tramo (no tiene techo ni tasa), así que no tiene sentido reinterpretar `Tramo` para esto.
     const entrada = entradaBase()
     entrada.conceptos.push(concepto('vacaciones', 'devengado', 'tabla_por_antiguedad', {}, 50))
-    entrada.tramosPorConcepto.vacaciones = [
-      { desde: 1, hasta: null, tasa: 0, cuotaFija: 10 },
-      { desde: 3, hasta: null, tasa: 0, cuotaFija: 15 },
+    entrada.escalasPorConcepto.vacaciones = [
+      { desdeAnios: 1, valor: 10 },
+      { desdeAnios: 3, valor: 15 },
     ]
     entrada.aniosDeAntiguedad = 3
 
@@ -119,6 +121,56 @@ describe('calcular', () => {
     const entrada = entradaBase()
     entrada.tramosPorConcepto = {}
     expect(() => calcular(entrada)).toThrow(/sin tramos/)
+  })
+
+  it('proporcional_por_dias se resuelve a traves de calcular, con los dias de la corrida', () => {
+    // Este camino quedaba invisible a la suite: solo se probaba la formula pura, nunca a traves
+    // del motor, que es donde el bug del Critico (el `||` en vez de `??`) vivía.
+    const entrada = entradaBase()
+    entrada.conceptos.push(concepto('decimo', 'devengado', 'proporcional_por_dias', {}, 60))
+    entrada.diasCausados = 10
+    entrada.diasDelPeriodo = 20
+
+    const r = calcular(entrada)
+    // La base por defecto (sin BaseDeclarada propia) es el salarioBase: 15000 * (10/20) = 7500.
+    expect(r.lineas.find(l => l.clave === 'decimo')?.monto).toBe(7500)
+  })
+
+  it('rechaza un proporcional_por_dias con diasDelPeriodo en 0 en su catalogo, en vez de sustituirlo en silencio', () => {
+    // Es el test que habria detectado el Critico: un `diasDelPeriodo: 0` en los parametros del
+    // concepto tiene que LANZAR, no caer silenciosamente al `diasDelPeriodo` de la corrida.
+    const entrada = entradaBase()
+    entrada.conceptos.push(
+      concepto('decimo', 'devengado', 'proporcional_por_dias', { diasDelPeriodo: 0 }, 60),
+    )
+
+    expect(() => calcular(entrada)).toThrow()
+  })
+
+  it('lo capturado a mano en 0 gana sobre un monto del catalogo distinto de cero', () => {
+    // El caso que distingue `??` de `||`: 0 es un valor legítimo capturado a mano (el bono de este
+    // período fue cero), y no tiene que "caer" al monto del catálogo porque sea falsy.
+    const entrada = entradaBase()
+    entrada.conceptos.push(concepto('bono', 'devengado', 'monto_fijo', { monto: 500 }, 15))
+    entrada.montosFijosPorConcepto = { bono: 0 }
+
+    const r = calcular(entrada)
+    expect(r.lineas.find(l => l.clave === 'bono')?.monto).toBe(0)
+    expect(r.totalDevengado).toBe(15000)
+  })
+
+  it('la suma de las lineas cuadra con los totales, tambien para deduccion y aporte_patronal', () => {
+    const entrada = entradaBase()
+    entrada.conceptos.push(
+      concepto('infop', 'aporte_patronal', 'porcentaje_sobre_base', { tasa: 0.01 }, 40),
+    )
+    entrada.bases.push({ conceptoId: 'infop', integraId: 'sueldo', signo: 1 })
+
+    const r = calcular(entrada)
+    const deducido = r.lineas.filter(l => l.naturaleza === 'deduccion').reduce((s, l) => s + l.monto, 0)
+    const aportado = r.lineas.filter(l => l.naturaleza === 'aporte_patronal').reduce((s, l) => s + l.monto, 0)
+    expect(deducido).toBe(r.totalDeducido)
+    expect(aportado).toBe(r.totalAportePatronal)
   })
 })
 
