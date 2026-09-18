@@ -94,6 +94,7 @@ el `clienteConAmbito` del Incremento 2 de multiempresa lo resuelve de entrada.
 | `rrhh_conceptos` | Clave, nombre, naturaleza (`devengado` / `deduccion` / `aporte_patronal`), tipo de fórmula, sus parámetros, orden de evaluación, empresa y vigencia |
 | `rrhh_concepto_bases` | Qué conceptos integran la base de cálculo de otro concepto |
 | `rrhh_concepto_tramos` | Los tramos del ISR y de cualquier concepto progresivo, con vigencia propia |
+| `rrhh_concepto_escalas` | Los escalones por antigüedad: vacaciones, preaviso, cesantía. Tabla propia y no reusando la de tramos, porque un escalón es `(años, valor)` y un tramo es `(desde, hasta, tasa, cuota fija)`: meterlos en la misma tabla obliga a leer un campo como si fuera otro |
 | `rrhh_grupos_pago` | Frecuencia, base salarial y días hábiles. Distinto del contrato laboral |
 | `rrhh_planillas` | Empresa, grupo de pago, tipo, período, estado, numeración propia por empresa |
 | `rrhh_planilla_lineas` | Una por colaborador: devengado, deducido, neto, y el **snapshot** JSON |
