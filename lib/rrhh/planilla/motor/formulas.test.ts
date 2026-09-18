@@ -38,6 +38,18 @@ describe('porcentajeSobreBase', () => {
   it('una base negativa no genera un cobro al reves', () => {
     expect(porcentajeSobreBase(-500, { tasa: 0.025, techo: null, piso: 0 })).toBe(0)
   })
+
+  it('lanza si piso > techo', () => {
+    expect(() => porcentajeSobreBase(10000, { tasa: 0.025, techo: 5000, piso: 6000 })).toThrow()
+  })
+
+  it('lanza si base es NaN', () => {
+    expect(() => porcentajeSobreBase(NaN, { tasa: 0.025, techo: null, piso: 0 })).toThrow()
+  })
+
+  it('lanza si base es Infinity', () => {
+    expect(() => porcentajeSobreBase(Infinity, { tasa: 0.025, techo: null, piso: 0 })).toThrow()
+  })
 })
 
 describe('porcentajeSobreExcedente', () => {
@@ -47,5 +59,17 @@ describe('porcentajeSobreExcedente', () => {
 
   it('no cobra nada cuando la base no llega al umbral', () => {
     expect(porcentajeSobreExcedente(9000, { tasa: 0.015, umbral: 11000 })).toBe(0)
+  })
+
+  it('no cobra nada cuando la base es exactamente el umbral', () => {
+    expect(porcentajeSobreExcedente(11000, { tasa: 0.015, umbral: 11000 })).toBe(0)
+  })
+
+  it('lanza si base es NaN', () => {
+    expect(() => porcentajeSobreExcedente(NaN, { tasa: 0.015, umbral: 11000 })).toThrow()
+  })
+
+  it('lanza si base es Infinity', () => {
+    expect(() => porcentajeSobreExcedente(Infinity, { tasa: 0.015, umbral: 11000 })).toThrow()
   })
 })

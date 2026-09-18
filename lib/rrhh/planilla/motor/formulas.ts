@@ -1,3 +1,5 @@
+import { ErrorDeCatalogo } from '../tipos'
+
 /**
  * Los tipos de fórmula, uno por función pura.
  *
@@ -15,8 +17,8 @@
  * líneas del comprobante no cuadra con el neto, y esa diferencia de un centavo no hay forma de
  * explicarla tres meses después.
  *
- * El `+ Number.EPSILON` corrige el caso clásico del punto flotante binario: 0.125 se guarda como
- * algo apenas menor y `Math.round` lo tira para abajo sin él.
+ * El `+ Number.EPSILON` protege el caso de magnitud cercana a 1 (por ejemplo, 1.005 → 1.01); para
+ * montos de miles de lempiras `monto + Number.EPSILON === monto` así que no cambia nada en el dominio.
  */
 export function redondear(monto: number): number {
   return Math.round((monto + Number.EPSILON) * 100) / 100
@@ -36,7 +38,15 @@ export function porcentajeSobreBase(
   base: number,
   p: { tasa: number; techo: number | null; piso: number },
 ): number {
+  if (!Number.isFinite(base)) {
+    throw new Error('La base de cálculo no es un número utilizable')
+  }
   if (base <= 0) return 0
+  if (p.techo !== null && p.piso > p.techo) {
+    throw new ErrorDeCatalogo(
+      'El piso no puede ser mayor que el techo. Revisa la configuración del concepto',
+    )
+  }
   const conPiso = Math.max(base, p.piso)
   const aplicable = p.techo === null ? conPiso : Math.min(conPiso, p.techo)
   return redondear(aplicable * p.tasa)
@@ -50,6 +60,9 @@ export function porcentajeSobreExcedente(
   base: number,
   p: { tasa: number; umbral: number },
 ): number {
+  if (!Number.isFinite(base)) {
+    throw new Error('La base de cálculo no es un número utilizable')
+  }
   const excedente = base - p.umbral
   if (excedente <= 0) return 0
   return redondear(excedente * p.tasa)
