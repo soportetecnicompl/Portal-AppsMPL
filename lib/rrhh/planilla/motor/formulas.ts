@@ -78,14 +78,68 @@ export function porcentajeSobreExcedente(
  *
  * LANZA con la tabla vacía en vez de devolver cero. Cero sería "no le toca pagar ISR", y una tabla
  * que no se cargó no es lo mismo que un sueldo exento.
+ *
+ * Valida que los tramos sean contiguos sin huecos ni solapes, y que solo el último pueda tener
+ * hasta nulo.
  */
 export function tramosProgresivos(base: number, tramos: Tramo[]): number {
+  if (!Number.isFinite(base)) {
+    throw new Error('La base de cálculo no es un número utilizable')
+  }
   if (tramos.length === 0) {
     throw new Error('Concepto progresivo sin tramos cargados: falta configurar la tabla')
   }
   if (base <= 0) return 0
 
-  const tramo = tramos
+  // Ordenar por desde para validar y buscar
+  const tramosOrdenados = [...tramos].sort((a, b) => a.desde - b.desde)
+
+  // Validar continuidad y hasta nulo solo al final
+  for (let i = 0; i < tramosOrdenados.length; i++) {
+    const tramo = tramosOrdenados[i]
+    const esUltimo = i === tramosOrdenados.length - 1
+
+    if (!esUltimo && tramo.hasta === null) {
+      throw new ErrorDeCatalogo(
+        `El tramo con desde=${tramo.desde} tiene hasta nulo pero no es el último. ` +
+        `Solo el último tramo puede tener hasta nulo.`,
+      )
+    }
+
+    // Validar contigüidad con el siguiente
+    if (i < tramosOrdenados.length - 1) {
+      const siguiente = tramosOrdenados[i + 1]
+      if (tramo.hasta === null) {
+        throw new ErrorDeCatalogo(
+          `El tramo con desde=${tramo.desde} tiene hasta nulo pero hay un tramo siguiente. ` +
+          `Solo el último tramo puede tener hasta nulo.`,
+        )
+      }
+      if (tramo.hasta < siguiente.desde) {
+        throw new ErrorDeCatalogo(
+          `Hay un hueco entre el tramo desde=${tramo.desde} hasta=${tramo.hasta} ` +
+          `y el siguiente desde=${siguiente.desde}. Los tramos deben ser contiguos.`,
+        )
+      }
+      if (tramo.hasta > siguiente.desde) {
+        throw new ErrorDeCatalogo(
+          `Hay un solape entre el tramo desde=${tramo.desde} hasta=${tramo.hasta} ` +
+          `y el siguiente desde=${siguiente.desde}. El hasta debe ser igual al siguiente desde.`,
+        )
+      }
+    }
+  }
+
+  // Validar que la base no supera el hasta del último tramo (si no es nulo)
+  const ultimoTramo = tramosOrdenados[tramosOrdenados.length - 1]
+  if (ultimoTramo.hasta !== null && base > ultimoTramo.hasta) {
+    throw new ErrorDeCatalogo(
+      `La base ${base} supera el techo del último tramo (${ultimoTramo.hasta}). ` +
+      `La tabla no cubre este ingreso.`,
+    )
+  }
+
+  const tramo = tramosOrdenados
     .filter(t => base >= t.desde)
     .sort((a, b) => b.desde - a.desde)[0]
 
@@ -104,6 +158,9 @@ export function proporcionalPorDias(
   base: number,
   p: { diasCausados: number; diasDelPeriodo: number },
 ): number {
+  if (!Number.isFinite(base)) {
+    throw new Error('La base de cálculo no es un número utilizable')
+  }
   if (p.diasDelPeriodo <= 0) {
     throw new Error('Concepto proporcional con un periodo de cero dias')
   }
@@ -122,6 +179,9 @@ export function tablaPorAntiguedad(
   anios: number,
   escala: { desdeAnios: number; valor: number }[],
 ): number {
+  if (!Number.isFinite(anios)) {
+    throw new Error('La antigüedad no es un número utilizable')
+  }
   if (escala.length === 0) {
     throw new Error('Concepto por antiguedad sin escala cargada')
   }
