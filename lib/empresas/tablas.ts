@@ -15,7 +15,12 @@
  * Incremento 2 agregará: assets, licenses, tickets, activity_log.
  * Incremento 3 agregará: las 15 de RRHH.
  */
-export const TABLAS_CON_EMPRESA = ['employees'] as const
+export const TABLAS_CON_EMPRESA = [
+  'employees',
+  'rrhh_concepto_bases',
+  'rrhh_concepto_tramos',
+  'rrhh_conceptos',
+] as const
 
 /**
  * Derivadas: no llevan `empresa_id`, heredan la del padre. Hija → padre.
