@@ -92,3 +92,41 @@ export function tramosProgresivos(base: number, tramos: Tramo[]): number {
   if (!tramo) return 0
   return redondear(tramo.cuotaFija + (base - tramo.desde) * tramo.tasa)
 }
+
+/**
+ * La parte de una base que corresponde a los días causados.
+ *
+ * Es la forma de los décimos y de quien entra o sale a mitad de período. Se topa en el entero: más
+ * días causados que días del período es un error de datos, y pagar de más por un error de datos es
+ * peor que pagar el entero.
+ */
+export function proporcionalPorDias(
+  base: number,
+  p: { diasCausados: number; diasDelPeriodo: number },
+): number {
+  if (p.diasDelPeriodo <= 0) {
+    throw new Error('Concepto proporcional con un periodo de cero dias')
+  }
+  if (p.diasCausados <= 0) return 0
+  const proporcion = Math.min(p.diasCausados / p.diasDelPeriodo, 1)
+  return redondear(base * proporcion)
+}
+
+/**
+ * El escalón que corresponde a una antigüedad: vacaciones, preaviso, cesantía.
+ *
+ * Devuelve cero antes del primer escalón —quien no cumplió el primer año todavía no causó el
+ * derecho— y se queda en el último de ahí en adelante.
+ */
+export function tablaPorAntiguedad(
+  anios: number,
+  escala: { desdeAnios: number; valor: number }[],
+): number {
+  if (escala.length === 0) {
+    throw new Error('Concepto por antiguedad sin escala cargada')
+  }
+  const escalon = escala
+    .filter(e => anios >= e.desdeAnios)
+    .sort((a, b) => b.desdeAnios - a.desdeAnios)[0]
+  return escalon ? escalon.valor : 0
+}

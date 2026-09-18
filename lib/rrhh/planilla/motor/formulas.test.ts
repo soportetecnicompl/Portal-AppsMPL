@@ -82,7 +82,7 @@ describe('porcentajeSobreExcedente', () => {
   })
 })
 
-import { tramosProgresivos } from './formulas'
+import { tramosProgresivos, proporcionalPorDias, tablaPorAntiguedad } from './formulas'
 import type { Tramo } from '../tipos'
 
 // Una tabla de tres tramos con la forma de la del ISR: exento, una tasa, y otra mayor con su cuota
@@ -119,5 +119,54 @@ describe('tramosProgresivos', () => {
 
   it('rechaza una tabla vacia en vez de devolver cero', () => {
     expect(() => tramosProgresivos(15000, [])).toThrow(/sin tramos/)
+  })
+})
+
+describe('proporcionalPorDias', () => {
+  it('paga el periodo completo cuando se trabajo entero', () => {
+    expect(proporcionalPorDias(12000, { diasCausados: 360, diasDelPeriodo: 360 })).toBe(12000)
+  })
+
+  it('paga la parte causada: es el decimo de quien entro a mitad de ano', () => {
+    expect(proporcionalPorDias(12000, { diasCausados: 180, diasDelPeriodo: 360 })).toBe(6000)
+  })
+
+  it('no paga nada sin dias causados', () => {
+    expect(proporcionalPorDias(12000, { diasCausados: 0, diasDelPeriodo: 360 })).toBe(0)
+  })
+
+  it('no paga mas del entero aunque los dias causados se pasen', () => {
+    expect(proporcionalPorDias(12000, { diasCausados: 400, diasDelPeriodo: 360 })).toBe(12000)
+  })
+
+  it('rechaza un periodo de cero dias en vez de dividir por cero', () => {
+    expect(() => proporcionalPorDias(12000, { diasCausados: 10, diasDelPeriodo: 0 }))
+      .toThrow(/cero dias/)
+  })
+})
+
+describe('tablaPorAntiguedad', () => {
+  // La escala de vacaciones del Código del Trabajo, art. 346.
+  const VACACIONES = [
+    { desdeAnios: 1, valor: 10 },
+    { desdeAnios: 2, valor: 12 },
+    { desdeAnios: 3, valor: 15 },
+    { desdeAnios: 4, valor: 20 },
+  ]
+
+  it('toma el escalon que corresponde a la antiguedad', () => {
+    expect(tablaPorAntiguedad(2, VACACIONES)).toBe(12)
+  })
+
+  it('se queda en el ultimo escalon de ahi en adelante', () => {
+    expect(tablaPorAntiguedad(11, VACACIONES)).toBe(20)
+  })
+
+  it('devuelve cero antes del primer escalon', () => {
+    expect(tablaPorAntiguedad(0, VACACIONES)).toBe(0)
+  })
+
+  it('rechaza una escala vacia', () => {
+    expect(() => tablaPorAntiguedad(3, [])).toThrow(/sin escala/)
   })
 })
