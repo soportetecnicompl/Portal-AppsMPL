@@ -1,4 +1,5 @@
 import { ErrorDeCatalogo } from '../tipos'
+import type { Tramo } from '../tipos'
 
 /**
  * Los tipos de fórmula, uno por función pura.
@@ -66,4 +67,28 @@ export function porcentajeSobreExcedente(
   const excedente = base - p.umbral
   if (excedente <= 0) return 0
   return redondear(excedente * p.tasa)
+}
+
+/**
+ * La tabla progresiva del ISR.
+ *
+ * Cada tramo cobra su cuota fija más la tasa sobre lo que la base pasa del piso del tramo. El borde
+ * exacto entra al tramo que empieza ahí, no al que termina: es la convención de la tabla del SAR y
+ * la diferencia se nota en el sueldo que cae justo en el límite.
+ *
+ * LANZA con la tabla vacía en vez de devolver cero. Cero sería "no le toca pagar ISR", y una tabla
+ * que no se cargó no es lo mismo que un sueldo exento.
+ */
+export function tramosProgresivos(base: number, tramos: Tramo[]): number {
+  if (tramos.length === 0) {
+    throw new Error('Concepto progresivo sin tramos cargados: falta configurar la tabla')
+  }
+  if (base <= 0) return 0
+
+  const tramo = tramos
+    .filter(t => base >= t.desde)
+    .sort((a, b) => b.desde - a.desde)[0]
+
+  if (!tramo) return 0
+  return redondear(tramo.cuotaFija + (base - tramo.desde) * tramo.tasa)
 }

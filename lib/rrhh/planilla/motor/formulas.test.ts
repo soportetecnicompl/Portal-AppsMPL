@@ -81,3 +81,43 @@ describe('porcentajeSobreExcedente', () => {
     expect(() => porcentajeSobreExcedente(Infinity, { tasa: 0.015, umbral: 11000 })).toThrow()
   })
 })
+
+import { tramosProgresivos } from './formulas'
+import type { Tramo } from '../tipos'
+
+// Una tabla de tres tramos con la forma de la del ISR: exento, una tasa, y otra mayor con su cuota
+// fija acumulada. Los números son de prueba, NO los del año — los reales los carga el contador.
+const TABLA: Tramo[] = [
+  { desde: 0,      hasta: 10000, tasa: 0,    cuotaFija: 0 },
+  { desde: 10000,  hasta: 20000, tasa: 0.15, cuotaFija: 0 },
+  { desde: 20000,  hasta: null,  tasa: 0.20, cuotaFija: 1500 },
+]
+
+describe('tramosProgresivos', () => {
+  it('no cobra nada en el tramo exento', () => {
+    expect(tramosProgresivos(8000, TABLA)).toBe(0)
+  })
+
+  it('cobra solo sobre el excedente del tramo', () => {
+    // 15000 cae en el segundo tramo: (15000 - 10000) * 0.15 = 750
+    expect(tramosProgresivos(15000, TABLA)).toBe(750)
+  })
+
+  it('suma la cuota fija del tramo al excedente', () => {
+    // 25000 cae en el tercero: 1500 + (25000 - 20000) * 0.20 = 2500
+    expect(tramosProgresivos(25000, TABLA)).toBe(2500)
+  })
+
+  it('el borde exacto entra al tramo que empieza ahi', () => {
+    // 20000 es el piso del tercer tramo: 1500 + 0 = 1500
+    expect(tramosProgresivos(20000, TABLA)).toBe(1500)
+  })
+
+  it('una base negativa no cobra', () => {
+    expect(tramosProgresivos(-100, TABLA)).toBe(0)
+  })
+
+  it('rechaza una tabla vacia en vez de devolver cero', () => {
+    expect(() => tramosProgresivos(15000, [])).toThrow(/sin tramos/)
+  })
+})
