@@ -55,7 +55,15 @@ create table if not exists rrhh_conceptos (
   updated_at timestamptz not null default now(),
 
   constraint rrhh_conceptos_vigencia_coherente
-    check (vigente_hasta is null or vigente_hasta >= vigente_desde)
+    check (vigente_hasta is null or vigente_hasta >= vigente_desde),
+
+  -- El ancla para las FK compuestas de concepto_bases y concepto_tramos. El `id` de esta tabla es
+  -- un uuid global, así que por sí solo no alcanza para anclar una FK que además exija la misma
+  -- empresa: con este unique sobre (empresa_id, id), la hija puede declarar su FK contra el par
+  -- completo y Postgres rechaza cualquier fila cuyo empresa_id no coincida con el del concepto al
+  -- que apunta.
+  constraint rrhh_conceptos_id_por_empresa
+    unique (empresa_id, id)
 );
 
 -- Una clave no puede tener dos filas vigentes a la vez en la misma empresa: si las tuviera, el
@@ -69,15 +77,29 @@ create unique index if not exists rrhh_conceptos_clave_vigente
 create table if not exists rrhh_concepto_bases (
   id          uuid primary key default gen_random_uuid(),
   empresa_id  uuid not null references rrhh_empresas(id) on delete restrict,
-  concepto_id uuid not null references rrhh_conceptos(id) on delete cascade,
+  concepto_id uuid not null,
   -- El concepto que INTEGRA la base del de arriba.
-  integra_id  uuid not null references rrhh_conceptos(id) on delete cascade,
+  integra_id  uuid not null,
   -- Restar en vez de sumar: la base del ISR es el bruto MENOS el IHSS.
   signo       smallint not null default 1 check (signo in (1, -1)),
   created_at  timestamptz not null default now(),
 
   constraint rrhh_concepto_bases_sin_auto_referencia check (concepto_id <> integra_id),
-  unique (concepto_id, integra_id)
+  unique (concepto_id, integra_id),
+
+  -- FK compuesta contra (empresa_id, id) en vez de una FK simple contra `id`: así el propio
+  -- empresa_id de esta fila queda obligado a coincidir con el del concepto_id al que apunta. Con
+  -- una FK simple, `id` es un uuid global y nada impedía guardar empresa_id = X junto a un
+  -- concepto_id que en realidad pertenece a la empresa Y.
+  constraint rrhh_concepto_bases_concepto_misma_empresa
+    foreign key (empresa_id, concepto_id) references rrhh_conceptos (empresa_id, id) on delete cascade,
+
+  -- La misma obligación para integra_id, que es la mitad del hueco que de verdad importaba: es el
+  -- concepto AJENO que se sumaría (o restaría) a la base. Sin esta FK compuesta, una fórmula de la
+  -- empresa X podía integrar en su base un concepto de la empresa Y, mezclando datos de dos
+  -- empresas distintas en el mismo cálculo.
+  constraint rrhh_concepto_bases_integra_misma_empresa
+    foreign key (empresa_id, integra_id) references rrhh_conceptos (empresa_id, id) on delete cascade
 );
 
 -- Los tramos de un concepto progresivo. El ISR es una tabla, no un número, y por eso no cabe en
@@ -85,7 +107,7 @@ create table if not exists rrhh_concepto_bases (
 create table if not exists rrhh_concepto_tramos (
   id          uuid primary key default gen_random_uuid(),
   empresa_id  uuid not null references rrhh_empresas(id) on delete restrict,
-  concepto_id uuid not null references rrhh_conceptos(id) on delete cascade,
+  concepto_id uuid not null,
 
   desde       numeric(14,2) not null,
   -- Nulo = sin tope, el último tramo.
@@ -98,7 +120,13 @@ create table if not exists rrhh_concepto_tramos (
   vigente_hasta date,
   created_at    timestamptz not null default now(),
 
-  constraint rrhh_concepto_tramos_rango_coherente check (hasta is null or hasta > desde)
+  constraint rrhh_concepto_tramos_rango_coherente check (hasta is null or hasta > desde),
+
+  -- Misma obligación que en concepto_bases y por la misma razón: una FK compuesta contra
+  -- (empresa_id, id) de rrhh_conceptos, para que un tramo no pueda quedar colgado de un concepto
+  -- que en realidad es de otra empresa.
+  constraint rrhh_concepto_tramos_concepto_misma_empresa
+    foreign key (empresa_id, concepto_id) references rrhh_conceptos (empresa_id, id) on delete cascade
 );
 
 create index if not exists rrhh_conceptos_empresa on rrhh_conceptos (empresa_id);
