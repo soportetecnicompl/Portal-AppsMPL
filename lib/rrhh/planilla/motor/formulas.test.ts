@@ -39,8 +39,16 @@ describe('porcentajeSobreBase', () => {
     expect(porcentajeSobreBase(-500, { tasa: 0.025, techo: null, piso: 0 })).toBe(0)
   })
 
-  it('lanza si piso > techo', () => {
+  it('lanza si piso > techo (incluso con base positiva)', () => {
     expect(() => porcentajeSobreBase(10000, { tasa: 0.025, techo: 5000, piso: 6000 })).toThrow()
+  })
+
+  it('lanza si piso > techo aunque la base sea 0', () => {
+    expect(() => porcentajeSobreBase(0, { tasa: 0.025, techo: 5000, piso: 6000 })).toThrow()
+  })
+
+  it('lanza si piso > techo aunque la base sea negativa', () => {
+    expect(() => porcentajeSobreBase(-500, { tasa: 0.025, techo: 5000, piso: 6000 })).toThrow()
   })
 
   it('lanza si base es NaN', () => {

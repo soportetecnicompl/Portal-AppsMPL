@@ -41,12 +41,12 @@ export function porcentajeSobreBase(
   if (!Number.isFinite(base)) {
     throw new Error('La base de cálculo no es un número utilizable')
   }
-  if (base <= 0) return 0
   if (p.techo !== null && p.piso > p.techo) {
     throw new ErrorDeCatalogo(
       'El piso no puede ser mayor que el techo. Revisa la configuración del concepto',
     )
   }
+  if (base <= 0) return 0
   const conPiso = Math.max(base, p.piso)
   const aplicable = p.techo === null ? conPiso : Math.min(conPiso, p.techo)
   return redondear(aplicable * p.tasa)
