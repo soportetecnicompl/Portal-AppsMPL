@@ -108,17 +108,21 @@ export function tramosProgresivos(base: number, tramos: Tramo[]): number {
     // Validar contigüidad con el siguiente
     if (i < tramosOrdenados.length - 1) {
       const siguiente = tramosOrdenados[i + 1]
-      if (tramo.hasta < siguiente.desde) {
-        throw new ErrorDeCatalogo(
-          `Hay un hueco entre el tramo desde=${tramo.desde} hasta=${tramo.hasta} ` +
-          `y el siguiente desde=${siguiente.desde}. Los tramos deben ser contiguos.`,
-        )
-      }
-      if (tramo.hasta > siguiente.desde) {
-        throw new ErrorDeCatalogo(
-          `Hay un solape entre el tramo desde=${tramo.desde} hasta=${tramo.hasta} ` +
-          `y el siguiente desde=${siguiente.desde}. El hasta debe ser igual al siguiente desde.`,
-        )
+      // Si no es último y llegamos aquí, hasta no puede ser null (se lanzó arriba)
+      // Verificamos explícitamente para que TypeScript lo vea
+      if (tramo.hasta !== null) {
+        if (tramo.hasta < siguiente.desde) {
+          throw new ErrorDeCatalogo(
+            `Hay un hueco entre el tramo desde=${tramo.desde} hasta=${tramo.hasta} ` +
+            `y el siguiente desde=${siguiente.desde}. Los tramos deben ser contiguos.`,
+          )
+        }
+        if (tramo.hasta > siguiente.desde) {
+          throw new ErrorDeCatalogo(
+            `Hay un solape entre el tramo desde=${tramo.desde} hasta=${tramo.hasta} ` +
+            `y el siguiente desde=${siguiente.desde}. El hasta debe ser igual al siguiente desde.`,
+          )
+        }
       }
     }
   }
