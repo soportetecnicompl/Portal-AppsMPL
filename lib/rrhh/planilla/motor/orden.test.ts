@@ -46,7 +46,34 @@ describe('ordenarConceptos', () => {
   })
 
   it('ignora una base que apunta a un concepto que no esta en la corrida', () => {
+    // Acá se IGNORA a propósito: el trabajo de esta función es ordenar lo que hay. Quien no la deja
+    // pasar es `baseDe` en index.ts, que es donde valuarla en cero pagaría mal.
     const r = ordenarConceptos([c('a')], [base('a', 'fantasma')])
     expect(r.map(x => x.id)).toEqual(['a'])
+  })
+})
+
+describe('dos conceptos con la misma identidad en una corrida', () => {
+  /**
+   * El índice único de la base es PARCIAL (`where vigente_hasta is null`), así que dos filas con la
+   * misma clave y vigencias solapadas son legales en Postgres. El motor calculaba las dos: doble
+   * descuento, sin aviso.
+   */
+  it('rechaza dos conceptos con la misma clave', () => {
+    const uno = c('id1')
+    const otro = { ...c('id2'), clave: uno.clave }
+    expect(() => ordenarConceptos([uno, otro], [])).toThrow(ErrorDeCatalogo)
+  })
+
+  it('el error nombra la clave repetida', () => {
+    const uno = { ...c('id1'), clave: 'ihss' }
+    const otro = { ...c('id2'), clave: 'ihss' }
+    expect(() => ordenarConceptos([uno, otro], [])).toThrow(/ihss/)
+  })
+
+  it('rechaza dos conceptos con el mismo id', () => {
+    const uno = c('mismo')
+    const otro = { ...c('mismo'), clave: 'otra' }
+    expect(() => ordenarConceptos([uno, otro], [])).toThrow(ErrorDeCatalogo)
   })
 })

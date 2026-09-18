@@ -75,14 +75,17 @@ export interface ResultadoMotor {
 }
 
 export function calcular(entrada: EntradaMotor): ResultadoMotor {
+  validarEntrada(entrada)
+
   const orden = ordenarConceptos(entrada.conceptos, entrada.bases)
+  const idsEnLaCorrida = new Set(entrada.conceptos.map(c => c.id))
 
   // Lo ya calculado, para que los conceptos que vienen después puedan armar su base con esto.
   const montoPorConcepto = new Map<string, number>()
   const lineas: LineaCalculada[] = []
 
   for (const concepto of orden) {
-    const base = baseDe(concepto, entrada.bases, montoPorConcepto, entrada.salarioBase)
+    const base = baseDe(concepto, entrada.bases, montoPorConcepto, idsEnLaCorrida, entrada.salarioBase)
     const monto = evaluar(concepto, base, entrada)
 
     montoPorConcepto.set(concepto.id, monto)
@@ -113,21 +116,104 @@ export function calcular(entrada: EntradaMotor): ResultadoMotor {
 }
 
 /**
+ * Las validaciones del BORDE: lo que llega de afuera, antes de evaluar nada.
+ *
+ * Las guardas de finitud de `formulas.ts` cubren `base`, que es un valor INTERNO ya calculado por
+ * el motor. Los campos de `EntradaMotor` llegan de afuera y no las tenían: un `NaN` en
+ * `diasCausados` se colaba entero (los guards de `<= 0` no atrapan NaN) y salía como `monto: NaN` y
+ * `neto: NaN`, sin lanzar. Una novedad negativa sobre una DEDUCCIÓN era peor: -5000 capturado daba
+ * un neto de 20000 con un sueldo de 15000, o sea un pago disfrazado de descuento.
+ *
+ * Es `Error` y no `ErrorDeCatalogo` a propósito: acá no hay nada mal configurado, hay un DATO malo.
+ * Quien lo tiene que arreglar no va a la pantalla del catálogo, va a la novedad que capturó.
+ *
+ * Se corre ANTES del primer `evaluar` porque si no, un catálogo que lanza por otra razón taparía
+ * el error de datos y quien lo lee iría a arreglar lo que no era.
+ */
+function validarEntrada(entrada: EntradaMotor): void {
+  const numericos: [string, number][] = [
+    ['salarioBase', entrada.salarioBase],
+    ['diasCausados', entrada.diasCausados],
+    ['diasDelPeriodo', entrada.diasDelPeriodo],
+    ['aniosDeAntiguedad', entrada.aniosDeAntiguedad],
+  ]
+  for (const [campo, valor] of numericos) {
+    if (!Number.isFinite(valor)) {
+      throw new Error(`El campo '${campo}' de la corrida no es un número utilizable: ${valor}`)
+    }
+  }
+
+  const porId = new Map(entrada.conceptos.map(c => [c.id, c]))
+  for (const [conceptoId, monto] of Object.entries(entrada.montosFijosPorConcepto)) {
+    // La clave si el concepto vino en la corrida; el id si no, que es mejor que no decir nada.
+    const nombre = porId.get(conceptoId)?.clave ?? conceptoId
+
+    if (!Number.isFinite(monto)) {
+      throw new Error(
+        `La novedad capturada para el concepto '${nombre}' no es un número utilizable: ${monto}`,
+      )
+    }
+    if (monto < 0) {
+      throw new Error(
+        `La novedad capturada para el concepto '${nombre}' es negativa (${monto}). Sobre una deducción, un monto negativo sería un pago.`,
+      )
+    }
+
+    // Una novedad solo la puede recibir un `monto_fijo`: es el único tipo cuyo monto la novedad
+    // reemplaza. Sobre cualquier otro se descartaba en silencio — quien capturó 999 sobre el IHSS
+    // se iba creyendo que lo había cambiado.
+    const concepto = porId.get(conceptoId)
+    if (concepto && concepto.tipoFormula !== 'monto_fijo') {
+      throw new Error(
+        `Se capturó una novedad para el concepto '${concepto.clave}', que se calcula con '${concepto.tipoFormula}' y no con 'monto_fijo': su monto sale de su fórmula, no de una captura.`,
+      )
+    }
+  }
+}
+
+/**
  * La base de un concepto: la suma de los conceptos que la integran, con su signo.
  *
  * Un concepto sin base declarada se calcula sobre el salario base. Es el caso del IHSS de un
  * catálogo mínimo, y evita tener que declarar una base para lo más común.
+ *
+ * LANZA si una base declarada apunta a un concepto que no vino en la corrida. `ordenarConceptos`
+ * ignora esas mismas bases —ver el comentario gemelo en orden.ts— y las dos cosas son correctas:
+ * ORDENAR sin ella se puede, VALUARLA en cero no. Si el concepto que forma tu base no aplica en
+ * este período, tu base cambió de significado y nadie decidió eso. Con `signo: -1` se ve solo: el
+ * ISR sobre `sueldo − ihss` con el IHSS afuera se calculaba sobre el sueldo entero y deducía de
+ * más. Que la corrida se caiga es correcto; que pague mal, no. No unificar con orden.ts.
  */
 function baseDe(
   concepto: Concepto,
   bases: BaseDeclarada[],
   calculados: Map<string, number>,
+  idsEnLaCorrida: Set<string>,
   salarioBase: number,
 ): number {
   const suyas = bases.filter(b => b.conceptoId === concepto.id)
   if (suyas.length === 0) return salarioBase
 
-  const total = suyas.reduce((suma, b) => suma + b.signo * (calculados.get(b.integraId) ?? 0), 0)
+  const total = suyas.reduce((suma, b) => {
+    if (!idsEnLaCorrida.has(b.integraId)) {
+      throw new ErrorDeCatalogo(
+        `El concepto '${concepto.clave}' declara en su base al concepto '${b.integraId}', que no vino en esta corrida. Si no aplica a esta empresa o está fuera de vigencia, hay que decidir qué pasa con esta base en vez de calcularla como cero.`,
+      )
+    }
+
+    const monto = calculados.get(b.integraId)
+    if (monto === undefined) {
+      // Inalcanzable mientras `ordenarConceptos` haga su trabajo: está en la corrida y todavía no
+      // se calculó, o sea que el orden topológico se rompió. Lanza en vez de caer a cero, que es
+      // justo el silencio que este arreglo vino a sacar.
+      throw new Error(
+        `Orden interno inconsistente: '${concepto.clave}' se evaluó antes que '${b.integraId}', que integra su base.`,
+      )
+    }
+
+    return suma + b.signo * monto
+  }, 0)
+
   return redondear(total)
 }
 

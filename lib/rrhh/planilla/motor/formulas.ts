@@ -12,7 +12,12 @@ import type { Tramo } from '../tipos'
  */
 
 /**
- * Dos decimales, con el medio centavo hacia arriba.
+ * Dos decimales, con el medio centavo hacia +∞.
+ *
+ * Hacia +∞ y no "hacia arriba en valor absoluto": es lo que hace `Math.round`, así que 0.125 da
+ * 0.13 pero -0.125 da -0.12, no -0.13. En los montos del dominio, que son positivos, las dos
+ * lecturas coinciden; el comentario decía la que NO es, y en un negativo la diferencia es de un
+ * centavo que nadie sabría explicar.
  *
  * Se aplica POR CONCEPTO y no al total, a propósito: redondeando solo el total, la suma de las
  * líneas del comprobante no cuadra con el neto, y esa diferencia de un centavo no hay forma de

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { calcular, VERSION_MOTOR, type EntradaMotor } from './index'
-import type { Concepto, BaseDeclarada } from '../tipos'
+import { ErrorDeCatalogo, type Concepto, type BaseDeclarada } from '../tipos'
 
 const concepto = (
   id: string,
@@ -171,6 +171,89 @@ describe('calcular', () => {
     const aportado = r.lineas.filter(l => l.naturaleza === 'aporte_patronal').reduce((s, l) => s + l.monto, 0)
     expect(deducido).toBe(r.totalDeducido)
     expect(aportado).toBe(r.totalAportePatronal)
+  })
+})
+
+describe('el borde de la entrada', () => {
+  /**
+   * Las guardas de finitud del motor cubrían `base`, que es un valor INTERNO. Los campos que llegan
+   * de afuera no las tenían, y por ahí va a entrar el pegado desde Excel de la grilla de novedades
+   * del Plan 2: un `NaN` se propagaba hasta el neto y una novedad negativa sobre una deducción
+   * SUMABA al neto, las dos cosas sin lanzar.
+   */
+  it('rechaza un salarioBase que no es un numero utilizable', () => {
+    const entrada = entradaBase()
+    entrada.salarioBase = Number.NaN
+    expect(() => calcular(entrada)).toThrow(/salarioBase/)
+  })
+
+  it('rechaza diasCausados NaN, que los guards de <= 0 no atrapan', () => {
+    const entrada = entradaBase()
+    entrada.diasCausados = Number.NaN
+    expect(() => calcular(entrada)).toThrow(/diasCausados/)
+  })
+
+  it('rechaza diasDelPeriodo NaN', () => {
+    const entrada = entradaBase()
+    entrada.diasDelPeriodo = Number.NaN
+    expect(() => calcular(entrada)).toThrow(/diasDelPeriodo/)
+  })
+
+  it('rechaza aniosDeAntiguedad infinito', () => {
+    const entrada = entradaBase()
+    entrada.aniosDeAntiguedad = Number.POSITIVE_INFINITY
+    expect(() => calcular(entrada)).toThrow(/aniosDeAntiguedad/)
+  })
+
+  it('rechaza una novedad NaN, nombrando el concepto', () => {
+    const entrada = entradaBase()
+    entrada.conceptos.push(concepto('bono', 'devengado', 'monto_fijo', { monto: 0 }, 15))
+    entrada.montosFijosPorConcepto = { bono: Number.NaN }
+    expect(() => calcular(entrada)).toThrow(/bono/)
+  })
+
+  it('rechaza una novedad negativa: sobre una deduccion seria un pago', () => {
+    // -5000 capturado sobre una deducción daba un neto de 20000 con un sueldo de 15000.
+    const entrada = entradaBase()
+    entrada.conceptos.push(concepto('prestamo', 'deduccion', 'monto_fijo', { monto: 0 }, 15))
+    entrada.montosFijosPorConcepto = { prestamo: -5000 }
+    expect(() => calcular(entrada)).toThrow(/prestamo/)
+  })
+
+  it('rechaza una novedad sobre un concepto que no es monto_fijo, en vez de descartarla', () => {
+    // El IHSS se calcula con su fórmula: una novedad de 999 sobre él no se aplicaba ni avisaba.
+    const entrada = entradaBase()
+    entrada.montosFijosPorConcepto = { ihss: 999 }
+    expect(() => calcular(entrada)).toThrow(/ihss/)
+  })
+
+  it('valida el borde ANTES de evaluar nada', () => {
+    // Si validara sobre la marcha, un catálogo que lanza por otra razón taparía el error de datos.
+    const entrada = entradaBase()
+    entrada.salarioBase = Number.NaN
+    entrada.tramosPorConcepto = {}
+    expect(() => calcular(entrada)).toThrow(/salarioBase/)
+  })
+})
+
+describe('una base que apunta fuera de la corrida', () => {
+  /**
+   * `ordenarConceptos` las ignora a propósito —su trabajo es ordenar lo que hay—, pero valuarlas en
+   * cero es otra cosa: si el concepto que forma tu base no aplica en este período, tu base cambió
+   * de significado y nadie decidió eso. Con `signo: -1` es peor: el ISR sobre `sueldo − ihss` con
+   * el IHSS afuera se calculaba sobre el sueldo entero y deducía de más.
+   */
+  it('lanza en vez de sumarla como cero', () => {
+    const entrada = entradaBase()
+    entrada.conceptos = entrada.conceptos.filter(c => c.id !== 'ihss')
+    expect(() => calcular(entrada)).toThrow(ErrorDeCatalogo)
+  })
+
+  it('el error nombra los dos conceptos: el que declara la base y el que falta', () => {
+    const entrada = entradaBase()
+    entrada.conceptos = entrada.conceptos.filter(c => c.id !== 'ihss')
+    expect(() => calcular(entrada)).toThrow(/isr/)
+    expect(() => calcular(entrada)).toThrow(/ihss/)
   })
 })
 

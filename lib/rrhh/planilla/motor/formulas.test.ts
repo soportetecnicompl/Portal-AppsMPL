@@ -10,6 +10,12 @@ describe('redondear', () => {
   it('redondea el medio centavo hacia arriba', () => {
     expect(redondear(0.125)).toBe(0.13)
   })
+
+  it('el medio centavo de un negativo tambien va hacia arriba: el criterio es hacia +infinito', () => {
+    // No es "hacia arriba en valor absoluto": -0.125 da -0.12, no -0.13. Es lo que hace
+    // `Math.round`, y el comentario de `redondear` decía otra cosa.
+    expect(redondear(-0.125)).toBe(-0.12)
+  })
 })
 
 describe('montoFijo', () => {

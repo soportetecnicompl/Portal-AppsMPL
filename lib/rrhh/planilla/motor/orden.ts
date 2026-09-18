@@ -15,10 +15,36 @@ export function ordenarConceptos(
   conceptos: Concepto[],
   bases: BaseDeclarada[],
 ): Concepto[] {
+  // Dos filas con la misma clave y vigencias solapadas son LEGALES en la base: el índice único es
+  // parcial (`where vigente_hasta is null`), así que solo impide dos vigentes-sin-fin-de-vigencia a
+  // la vez. Si las dos llegan a la misma corrida, el motor calcula las dos: doble descuento, sin
+  // aviso. Acá se rechaza porque es el único punto por el que pasan todos los conceptos juntos.
+  const vistasPorClave = new Set<string>()
+  const vistosPorId = new Set<string>()
+  for (const c of conceptos) {
+    if (vistasPorClave.has(c.clave)) {
+      throw new ErrorDeCatalogo(
+        `El concepto '${c.clave}' viene dos veces en la corrida. Dos filas con la misma clave y vigencias solapadas se descontarían dos veces.`,
+      )
+    }
+    if (vistosPorId.has(c.id)) {
+      throw new ErrorDeCatalogo(
+        `El concepto '${c.clave}' viene dos veces en la corrida con el mismo id (${c.id}).`,
+      )
+    }
+    vistasPorClave.add(c.clave)
+    vistosPorId.add(c.id)
+  }
+
   const porId = new Map(conceptos.map(c => [c.id, c]))
 
-  // Una base que apunta afuera de la corrida se ignora: el concepto puede no aplicar a esta
-  // empresa o estar fuera de vigencia, y eso no es un error del catálogo.
+  // Una base que apunta afuera de la corrida se ignora PARA ARMAR EL GRAFO: el concepto puede no
+  // aplicar a esta empresa o estar fuera de vigencia, y el trabajo de esta función es ordenar lo
+  // que hay — no hay nada que ordenar contra algo que no vino.
+  //
+  // OJO, y por esto el comentario gemelo en index.ts: ignorarla acá NO significa que se pueda
+  // valuar en cero después. `baseDe` LANZA sobre la misma base que acá se saltea, y las dos cosas
+  // son correctas: ordenar sin ella se puede, calcular sin ella no. No unificar.
   const dependencias = new Map<string, string[]>()
   for (const c of conceptos) dependencias.set(c.id, [])
   for (const b of bases) {
