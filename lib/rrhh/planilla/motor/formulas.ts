@@ -89,7 +89,6 @@ export function tramosProgresivos(base: number, tramos: Tramo[]): number {
   if (tramos.length === 0) {
     throw new Error('Concepto progresivo sin tramos cargados: falta configurar la tabla')
   }
-  if (base <= 0) return 0
 
   // Ordenar por desde para validar y buscar
   const tramosOrdenados = [...tramos].sort((a, b) => a.desde - b.desde)
@@ -109,12 +108,6 @@ export function tramosProgresivos(base: number, tramos: Tramo[]): number {
     // Validar contigüidad con el siguiente
     if (i < tramosOrdenados.length - 1) {
       const siguiente = tramosOrdenados[i + 1]
-      if (tramo.hasta === null) {
-        throw new ErrorDeCatalogo(
-          `El tramo con desde=${tramo.desde} tiene hasta nulo pero hay un tramo siguiente. ` +
-          `Solo el último tramo puede tener hasta nulo.`,
-        )
-      }
       if (tramo.hasta < siguiente.desde) {
         throw new ErrorDeCatalogo(
           `Hay un hueco entre el tramo desde=${tramo.desde} hasta=${tramo.hasta} ` +
@@ -138,6 +131,8 @@ export function tramosProgresivos(base: number, tramos: Tramo[]): number {
       `La tabla no cubre este ingreso.`,
     )
   }
+
+  if (base <= 0) return 0
 
   const tramo = tramosOrdenados
     .filter(t => base >= t.desde)

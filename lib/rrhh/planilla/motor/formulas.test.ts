@@ -221,6 +221,33 @@ describe('tramosProgresivos - validación de tabla', () => {
     expect(() => tramosProgresivos(35000, tramoUltimoFinito)).toThrow()
   })
 
+  it('tabla con hueco + base 0 lanza', () => {
+    const conHueco: Tramo[] = [
+      { desde: 0,      hasta: 10000, tasa: 0,    cuotaFija: 0 },
+      { desde: 12000,  hasta: 20000, tasa: 0.15, cuotaFija: 0 }, // Hueco: 10000 a 12000
+      { desde: 20000,  hasta: null,  tasa: 0.20, cuotaFija: 1500 },
+    ]
+    expect(() => tramosProgresivos(0, conHueco)).toThrow()
+  })
+
+  it('tabla con hueco + base negativa lanza', () => {
+    const conHueco: Tramo[] = [
+      { desde: 0,      hasta: 10000, tasa: 0,    cuotaFija: 0 },
+      { desde: 12000,  hasta: 20000, tasa: 0.15, cuotaFija: 0 }, // Hueco: 10000 a 12000
+      { desde: 20000,  hasta: null,  tasa: 0.20, cuotaFija: 1500 },
+    ]
+    expect(() => tramosProgresivos(-100, conHueco)).toThrow()
+  })
+
+  it('hasta nulo en el medio + base 0 lanza', () => {
+    const hastaNuloEnMedio: Tramo[] = [
+      { desde: 0,      hasta: 10000, tasa: 0,    cuotaFija: 0 },
+      { desde: 10000,  hasta: null,  tasa: 0.15, cuotaFija: 0 }, // hasta nulo en el medio
+      { desde: 20000,  hasta: null,  tasa: 0.20, cuotaFija: 1500 },
+    ]
+    expect(() => tramosProgresivos(0, hastaNuloEnMedio)).toThrow()
+  })
+
   it('NaN en base lanza', () => {
     expect(() => tramosProgresivos(NaN, TABLA)).toThrow()
   })
