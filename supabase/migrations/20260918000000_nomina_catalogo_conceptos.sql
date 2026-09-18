@@ -57,11 +57,11 @@ create table if not exists rrhh_conceptos (
   constraint rrhh_conceptos_vigencia_coherente
     check (vigente_hasta is null or vigente_hasta >= vigente_desde),
 
-  -- El ancla para las FK compuestas de concepto_bases y concepto_tramos. El `id` de esta tabla es
-  -- un uuid global, así que por sí solo no alcanza para anclar una FK que además exija la misma
-  -- empresa: con este unique sobre (empresa_id, id), la hija puede declarar su FK contra el par
-  -- completo y Postgres rechaza cualquier fila cuyo empresa_id no coincida con el del concepto al
-  -- que apunta.
+  -- El ancla para las FK compuestas de concepto_bases, concepto_tramos y concepto_escalas. El `id`
+  -- de esta tabla es un uuid global, así que por sí solo no alcanza para anclar una FK que además
+  -- exija la misma empresa: con este unique sobre (empresa_id, id), la hija puede declarar su FK
+  -- contra el par completo y Postgres rechaza cualquier fila cuyo empresa_id no coincida con el
+  -- del concepto al que apunta.
   constraint rrhh_conceptos_id_por_empresa
     unique (empresa_id, id)
 );
@@ -129,8 +129,44 @@ create table if not exists rrhh_concepto_tramos (
     foreign key (empresa_id, concepto_id) references rrhh_conceptos (empresa_id, id) on delete cascade
 );
 
+-- La ESCALA de un concepto por antigüedad: vacaciones, preaviso, cesantía.
+--
+-- Tabla propia y no una reinterpretación de rrhh_concepto_tramos, por la misma razón por la que el
+-- motor tiene un `EscalaAntiguedad` separado de `Tramo`: una escala de antigüedad no es un tramo
+-- progresivo. No tiene techo (`hasta`) ni tasa ni cuota fija — tiene un año de corte y un valor, y
+-- se queda en el último escalón de ahí en adelante. Guardarla en la tabla de tramos obligaría a
+-- leer `desde` como años y `cuota_fija` como el valor, dejando `hasta` y `tasa` nulos y sin
+-- significado; esa reinterpretación es justo lo que se eliminó del motor y no vuelve por la base.
+create table if not exists rrhh_concepto_escalas (
+  id          uuid primary key default gen_random_uuid(),
+  empresa_id  uuid not null references rrhh_empresas(id) on delete restrict,
+  concepto_id uuid not null,
+
+  -- El año de antigüedad a partir del cual rige este escalón. Entero: la ley habla de años
+  -- cumplidos, no de fracciones.
+  desde_anios integer not null,
+  -- Lo que corresponde en ese escalón. Son días (de vacaciones, de preaviso) o lempiras, según el
+  -- concepto: el motor lo devuelve tal cual y quien configura el catálogo sabe cuál es.
+  valor       numeric(14,2) not null,
+
+  vigente_desde date not null,
+  vigente_hasta date,
+  created_at    timestamptz not null default now(),
+
+  constraint rrhh_concepto_escalas_desde_anios_no_negativo check (desde_anios >= 0),
+  constraint rrhh_concepto_escalas_vigencia_coherente
+    check (vigente_hasta is null or vigente_hasta >= vigente_desde),
+
+  -- Misma obligación que en concepto_bases y concepto_tramos, y por la misma razón: una FK
+  -- compuesta contra (empresa_id, id) de rrhh_conceptos, para que un escalón no pueda quedar
+  -- colgado de un concepto que en realidad es de otra empresa.
+  constraint rrhh_concepto_escalas_concepto_misma_empresa
+    foreign key (empresa_id, concepto_id) references rrhh_conceptos (empresa_id, id) on delete cascade
+);
+
 create index if not exists rrhh_conceptos_empresa on rrhh_conceptos (empresa_id);
 create index if not exists rrhh_concepto_bases_concepto on rrhh_concepto_bases (concepto_id);
 create index if not exists rrhh_concepto_tramos_concepto on rrhh_concepto_tramos (concepto_id);
+create index if not exists rrhh_concepto_escalas_concepto on rrhh_concepto_escalas (concepto_id);
 
 commit;

@@ -18,6 +18,7 @@
 export const TABLAS_CON_EMPRESA = [
   'employees',
   'rrhh_concepto_bases',
+  'rrhh_concepto_escalas',
   'rrhh_concepto_tramos',
   'rrhh_conceptos',
 ] as const
