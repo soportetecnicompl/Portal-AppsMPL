@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ARCHIVOS_EXENTOS, TABLAS_CON_EMPRESA, TABLAS_DERIVADAS } from './tablas'
+import { esCopiaDeConflicto } from '@/lib/copias-de-conflicto'
 
 /**
  * El guardián del aislamiento.
@@ -23,7 +24,11 @@ async function archivosTs(dir: string): Promise<string[]> {
   for (const e of entradas) {
     const ruta = join(dir, e.name)
     if (e.isDirectory()) salida.push(...(await archivosTs(ruta)))
-    else if (e.name.endsWith('.ts') && !e.name.endsWith('.test.ts')) salida.push(ruta)
+    // Las copias de conflicto de OneDrive no son código del proyecto: son fotos viejas del repo que
+    // este guardián leía como archivos nuevos y denunciaba en bloque. Ver lib/copias-de-conflicto.ts.
+    else if (e.name.endsWith('.ts') && !e.name.endsWith('.test.ts') && !esCopiaDeConflicto(e.name)) {
+      salida.push(ruta)
+    }
   }
   return salida
 }

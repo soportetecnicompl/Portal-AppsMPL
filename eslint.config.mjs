@@ -39,6 +39,14 @@ const config = [
        * `npm run lint` inflara miles de errores que no eran de esta app.
        */
       '.claude/**',
+      /**
+       * Las copias de conflicto de OneDrive. No son código del proyecto —son fotos viejas del
+       * repo, y las 75 que aparecieron el 2026-09-18 metieron 7 errores de lint que no eran de
+       * nadie— pero ESLint no lee `.gitignore`, así que hay que decírselo acá también. La
+       * explicación larga está en lib/copias-de-conflicto.ts.
+       */
+      '**/*-NEFI-PC*',
+      '**/*-Dell-29*',
     ],
   },
   ...nextCoreWebVitals,

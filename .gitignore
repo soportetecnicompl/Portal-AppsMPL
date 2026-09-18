@@ -52,3 +52,10 @@ next-env.d.ts
 .env*
 !.env.example
 !.env*.example
+
+# copias de conflicto de OneDrive (`page.tsx` -> `page-NEFI-PC.tsx`)
+# No son código del proyecto: son fotos del repo que deja OneDrive cuando las dos máquinas tocan
+# el mismo archivo. Ver lib/copias-de-conflicto.ts, que es donde ESLint, tsc y los tests las
+# reconocen — esta regla sólo evita commitearlas.
+*-NEFI-PC*
+*-Dell-29*
