@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const { requireAccionGoogle, tenantDeEmpresa, crearUsuario, obtenerUsuario, actualizarUsuario,
-        generarCodigos, cerrarSesionesGoogleApi, logActivity, empleado } = vi.hoisted(() => ({
+        generarCodigos, cerrarSesionesGoogleApi, logActivity, empleado, filtroEq, filtroIn } = vi.hoisted(() => ({
   requireAccionGoogle: vi.fn(), tenantDeEmpresa: vi.fn(), crearUsuario: vi.fn(),
   obtenerUsuario: vi.fn(), actualizarUsuario: vi.fn(), generarCodigos: vi.fn(),
   cerrarSesionesGoogleApi: vi.fn(), logActivity: vi.fn(), empleado: vi.fn(),
+  filtroEq: vi.fn(), filtroIn: vi.fn(),
 }))
 
 vi.mock('./google-guard', () => ({ requireAccionGoogle }))
@@ -24,8 +25,18 @@ vi.mock('@/lib/supabase/server', () => ({
       // `.eq` y `.in` se encadenan a sí mismos porque `aplicarAmbito` agrega su propio filtro
       // (`.eq('empresa_id', ...)` o `.in('empresa_id', ...)`) ANTES del `.eq('id', employeeId)`
       // de la consulta. `maybeSingle` es el mock `empleado`, que decide qué devuelve la fila.
+      //
+      // `filtroEq`/`filtroIn` GRABAN con qué columna y valor se llamó, en vez de ignorarlo: sin
+      // eso, esta cadena pasaría igual aunque `aplicarAmbito` desapareciera de
+      // `empleadoYTenant`, porque `maybeSingle` resuelve a `empleado` sin importar qué filtro se
+      // aplicó. Son la única red que prueba que la consulta SE FILTRÓ, no solo que el resultado
+      // "sin fila" se maneja bien.
       select: () => {
-        const cadena = { eq: () => cadena, in: () => cadena, maybeSingle: empleado }
+        const cadena = {
+          eq: (col: string, val: unknown) => { filtroEq(col, val); return cadena },
+          in: (col: string, vals: unknown) => { filtroIn(col, vals); return cadena },
+          maybeSingle: empleado,
+        }
         return cadena
       },
       update: () => ({ eq: vi.fn().mockResolvedValue({ error: null }) }),
@@ -207,6 +218,25 @@ describe('suspenderGoogle', () => {
     expect(res.error).toBe('Ese empleado no existe')
     expect(obtenerUsuario).not.toHaveBeenCalled()
     expect(actualizarUsuario).not.toHaveBeenCalled()
+  })
+
+  // Sin estas dos, borrar `aplicarAmbito` de `empleadoYTenant` no rompe ningún test: los mocks
+  // de arriba ignoraban con qué se filtró. Son la única red que protege el aislamiento hacia
+  // adelante.
+  it('la consulta del empleado lleva el filtro de empresa del ámbito', async () => {
+    await suspenderGoogle({ employeeId: 'emp-1' })
+    expect(filtroEq).toHaveBeenCalledWith('empresa_id', 'e1')
+  })
+
+  it('en consolidado filtra por TODAS las empresas del ámbito, nunca sin filtro', async () => {
+    requireAccionGoogle.mockResolvedValue({
+      email: 'jefe@mpl.hn', perms: { role: 'admin' },
+      ambito: { tipo: 'varias', empresaIds: ['e1', 'e2'] },
+    })
+
+    await suspenderGoogle({ employeeId: 'emp-1' })
+
+    expect(filtroIn).toHaveBeenCalledWith('empresa_id', ['e1', 'e2'])
   })
 })
 
