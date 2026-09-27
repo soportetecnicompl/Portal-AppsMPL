@@ -54,6 +54,9 @@ export async function asignacionesDeTenant(tenant: TenantGoogle): Promise<Map<st
       })
       if (!respuesta.ok) break
 
+      // A propósito NO se usa `AsignacionLicencia`: ese tipo declara `productId` y `skuId` como
+      // obligatorios, y acá solo se leen dos campos. Declarar de más sería afirmar sobre la
+      // respuesta cosas que este código nunca mira ni valida.
       const pagina = (await respuesta.json()) as {
         items?: { userId: string; skuName?: string }[]
         nextPageToken?: string
@@ -63,8 +66,14 @@ export async function asignacionesDeTenant(tenant: TenantGoogle): Promise<Map<st
       }
       pageToken = pagina.nextPageToken
     } while (pageToken)
-  } catch {
-    // Se devuelve lo que se haya juntado, aunque sea nada.
+  } catch (e) {
+    // Se devuelve lo que se haya juntado, aunque sea nada — este módulo NUNCA lanza.
+    // Pero tampoco puede callarse: sin este renglón, "nadie tiene licencia" y "no pudimos
+    // preguntar" se ven exactamente igual en la pantalla, y no hay forma de distinguirlos.
+    console.error('[google] no se pudieron leer las licencias', {
+      dominio: tenant.dominio,
+      message: (e as Error).message,
+    })
   }
 
   cache.set(tenant.admin_subject, { mapa, expira: Date.now() + TTL_MS })
