@@ -12,7 +12,7 @@ import type { TenantGoogle } from '@/lib/google/tipos'
 
 // Se REUSAN los contratos de actions.ts en vez de redeclararlos: dos definiciones del mismo tipo
 // en el mismo módulo divergen en cuanto alguien toque una.
-import type { Resultado, ResultadoCon } from './actions'
+import type { ResultadoCon } from './actions'
 
 const PATH = '/portales/it-manager'
 
@@ -113,9 +113,20 @@ export async function altaGoogle(entrada: {
 
     // Se completa el correo del empleado SOLO si estaba vacío: si ya tenía otro, esa diferencia la
     // decide una persona mirando la ficha, no esta acción.
+    //
+    // Best-effort, igual que `logActivity`: la cuenta YA existe en Google y la contraseña ya está
+    // en la mano, así que un fallo escribiendo esta columna no puede tumbar la acción entera.
+    // Pero tampoco puede ser silencioso, o nadie se entera de por qué la ficha quedó sin correo.
     if (!empleado.email) {
-      const db = getSupabase()
-      await db.from('employees').update({ email: correo }).eq('id', empleado.id)
+      const { error } = await getSupabase()
+        .from('employees')
+        .update({ email: correo })
+        .eq('id', empleado.id)
+      if (error) {
+        console.error('[google] no se pudo guardar el correo en la ficha del empleado', {
+          employeeId: empleado.id, code: error.code, message: error.message,
+        })
+      }
     }
 
     await logActivity(actor, 'google_user_create', `Cuenta de Google creada: ${correo}`, {
