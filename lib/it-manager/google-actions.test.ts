@@ -229,3 +229,69 @@ describe('cerrarSesionesGoogle', () => {
     expect(cerrarSesionesGoogleApi).not.toHaveBeenCalled()
   })
 })
+
+import { resetearGoogle, codigosGoogle } from './google-actions'
+
+describe('resetearGoogle', () => {
+  beforeEach(() => {
+    empleado.mockResolvedValue({
+      data: { id: 'emp-1', first_name: 'Ana', last_name: 'Paz', email: 'ana.paz@mpl.hn', empresa_id: 'e1' },
+    })
+    obtenerUsuario.mockResolvedValue(CUENTA)
+    actualizarUsuario.mockResolvedValue(CUENTA)
+  })
+
+  it('manda contraseña nueva y cambio obligatorio al ingresar', async () => {
+    const res = await resetearGoogle({ employeeId: 'emp-1' })
+
+    expect(res.data?.contrasena).toHaveLength(16)
+    expect(actualizarUsuario).toHaveBeenCalledWith(expect.anything(), 'ana.paz@mpl.hn', {
+      password: res.data!.contrasena,
+      changePasswordAtNextLogin: true,
+    })
+  })
+
+  // La regla más importante del incremento.
+  it('la contraseña no aparece en el registro de actividad', async () => {
+    const res = await resetearGoogle({ employeeId: 'emp-1' })
+    expect(JSON.stringify(logActivity.mock.calls)).not.toContain(res.data!.contrasena)
+  })
+
+  it('el técnico SÍ puede resetear', async () => {
+    requireAccionGoogle.mockResolvedValue({ email: 'tecnico@mpl.hn', perms: { role: 'tecnico' } })
+    const res = await resetearGoogle({ employeeId: 'emp-1' })
+    expect(res.error).toBeUndefined()
+  })
+
+  it('no resetea la contraseña de un admin de Google', async () => {
+    obtenerUsuario.mockResolvedValue({ ...CUENTA, isAdmin: true })
+    const res = await resetearGoogle({ employeeId: 'emp-1' })
+    expect(res.error).toContain('administrador')
+    expect(actualizarUsuario).not.toHaveBeenCalled()
+  })
+})
+
+describe('codigosGoogle', () => {
+  beforeEach(() => {
+    empleado.mockResolvedValue({
+      data: { id: 'emp-1', first_name: 'Ana', last_name: 'Paz', email: 'ana.paz@mpl.hn', empresa_id: 'e1' },
+    })
+    obtenerUsuario.mockResolvedValue(CUENTA)
+    generarCodigos.mockResolvedValue(['11111111', '22222222'])
+  })
+
+  it('devuelve los códigos y registra el hecho sin los códigos', async () => {
+    const res = await codigosGoogle({ employeeId: 'emp-1' })
+
+    expect(res.data?.codigos).toEqual(['11111111', '22222222'])
+    expect(JSON.stringify(logActivity.mock.calls)).not.toContain('11111111')
+  })
+
+  // Evita salir a la red para recibir un 412 que ya se podía anticipar.
+  it('sin 2FA en la cuenta, avisa antes de llamar a Google', async () => {
+    obtenerUsuario.mockResolvedValue({ ...CUENTA, isEnrolledIn2Sv: false })
+    const res = await codigosGoogle({ employeeId: 'emp-1' })
+    expect(res.error).toContain('verificación en dos pasos')
+    expect(generarCodigos).not.toHaveBeenCalled()
+  })
+})

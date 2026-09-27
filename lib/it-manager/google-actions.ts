@@ -5,7 +5,10 @@ import { requireAccionGoogle } from './google-guard'
 import { logActivity } from './actions'
 import { notifyITManagerChange } from './realtime'
 import { tenantDeEmpresa } from '@/lib/google/tenants'
-import { crearUsuario, obtenerUsuario, actualizarUsuario, cerrarSesiones as cerrarSesionesApi } from '@/lib/google/directorio'
+import {
+  crearUsuario, obtenerUsuario, actualizarUsuario,
+  cerrarSesiones as cerrarSesionesApi, generarCodigos as generarCodigosApi,
+} from '@/lib/google/directorio'
 import { proponerCorreo } from '@/lib/google/correo'
 import { generarContrasena } from '@/lib/google/contrasena'
 import type { TenantGoogle, UsuarioGoogle } from '@/lib/google/tipos'
@@ -241,6 +244,71 @@ export async function cerrarSesionesGoogle(entrada: { employeeId: string }): Pro
     })
     await revalidate()
     return { success: true }
+  } catch (e) {
+    return { error: (e as Error).message }
+  }
+}
+
+/**
+ * Contraseña nueva, con cambio obligatorio al ingresar.
+ *
+ * Vuelve en `data` y muere ahí: la pantalla la muestra una vez con botón de copiar. Si se pierde,
+ * se resetea de nuevo —cuesta un clic—, que es mucho mejor que guardarla en algún lado.
+ */
+export async function resetearGoogle(entrada: {
+  employeeId: string
+}): Promise<ResultadoCon<{ correo: string; contrasena: string }>> {
+  try {
+    const { email: actor } = await requireAccionGoogle('resetear')
+
+    const ctx = await cuentaExistente(entrada.employeeId)
+    if ('error' in ctx) return { error: ctx.error }
+
+    const contrasena = generarContrasena()
+    await actualizarUsuario(ctx.tenant, ctx.correo, {
+      password: contrasena,
+      changePasswordAtNextLogin: true,
+    })
+
+    // Se registra el HECHO, nunca el secreto.
+    await logActivity(actor, 'google_password_reset', `Contraseña de Google restablecida: ${ctx.correo}`, {
+      employeeId: ctx.empleado.id,
+    })
+    await revalidate()
+
+    return { data: { correo: ctx.correo, contrasena } }
+  } catch (e) {
+    return { error: (e as Error).message }
+  }
+}
+
+/**
+ * Diez códigos de respaldo nuevos, que invalidan los anteriores.
+ *
+ * Se chequea `isEnrolledIn2Sv` acá porque la cuenta ya se leyó: sin eso, la única forma de saberlo
+ * sería salir a la red para recibir un 412.
+ */
+export async function codigosGoogle(entrada: {
+  employeeId: string
+}): Promise<ResultadoCon<{ correo: string; codigos: string[] }>> {
+  try {
+    const { email: actor } = await requireAccionGoogle('codigos')
+
+    const ctx = await cuentaExistente(entrada.employeeId)
+    if ('error' in ctx) return { error: ctx.error }
+
+    if (!ctx.cuenta.isEnrolledIn2Sv) {
+      return {
+        error: 'Esa persona todavía no activó la verificación en dos pasos, así que Google no puede generarle códigos de respaldo.',
+      }
+    }
+
+    const codigos = await generarCodigosApi(ctx.tenant, ctx.correo)
+    await logActivity(actor, 'google_codes_generate', `Códigos de respaldo generados: ${ctx.correo}`, {
+      employeeId: ctx.empleado.id,
+    })
+
+    return { data: { correo: ctx.correo, codigos } }
   } catch (e) {
     return { error: (e as Error).message }
   }
