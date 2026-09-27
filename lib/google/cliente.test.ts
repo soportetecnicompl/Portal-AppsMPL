@@ -37,6 +37,17 @@ describe('tokenVigente', () => {
   it('con un token que vence en 5 minutos, lo reusa', () => {
     expect(tokenVigente({ token: 'abc', expira: 300_000 }, 0)).toBe('abc')
   })
+
+  // El borde exacto. Sin estos dos casos, cambiar `>` por `>=` o mover el margen un
+  // milisegundo no rompe ningún test, y el margen es justamente lo que evita que un token
+  // venza en pleno vuelo de la petición.
+  it('un token que vence exactamente en el margen NO se reusa', () => {
+    expect(tokenVigente({ token: 'abc', expira: 60_000 }, 0)).toBeNull()
+  })
+
+  it('un token que vence un milisegundo después del margen sí se reusa', () => {
+    expect(tokenVigente({ token: 'abc', expira: 60_001 }, 0)).toBe('abc')
+  })
 })
 
 describe('tokenPara', () => {
