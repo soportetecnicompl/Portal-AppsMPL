@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { ensureITManagerAccess } from '@/lib/it-manager/guard'
+import { requireITManagerPerms } from '@/lib/it-manager/guard'
 import { getSupabase } from '@/lib/supabase/server'
 import { tenantDeEmpresa } from '@/lib/google/tenants'
 import { obtenerUsuario } from '@/lib/google/directorio'
 import { asignacionesDeTenant } from '@/lib/google/licencias'
 import { ultimoAccesoReal } from '@/lib/google/cruce'
+import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
 
 /**
  * El estado vivo de una cuenta. NADA se guarda: es una consulta en vivo.
@@ -13,7 +14,10 @@ import { ultimoAccesoReal } from '@/lib/google/cruce'
  * componente carga después y muestra su propio error si Google no contesta.
  */
 export async function GET(req: NextRequest) {
-  if (!(await ensureITManagerAccess())) {
+  let ambito: Ambito
+  try {
+    ({ ambito } = await requireITManagerPerms())
+  } catch {
     return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
   }
 
@@ -23,11 +27,9 @@ export async function GET(req: NextRequest) {
   }
 
   const db = getSupabase()
-  const { data } = await db
-    .from('employees')
-    .select('id,email,empresa_id')
-    .eq('id', employeeId)
-    .maybeSingle()
+  let q = db.from('employees').select('id,email,empresa_id')
+  q = aplicarAmbito(q, ambito)
+  const { data } = await q.eq('id', employeeId).maybeSingle()
 
   // `empresa_id` es nullable en esta tabla: un empleado sin empresa asignada no tiene tenant,
   // y eso NO es un error, es el mismo "no conectado" que una empresa sin Workspace.

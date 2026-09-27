@@ -5,6 +5,7 @@ import { requireAccionGoogle } from './google-guard'
 import { logActivity } from './actions'
 import { notifyITManagerChange } from './realtime'
 import { tenantDeEmpresa } from '@/lib/google/tenants'
+import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
 import {
   crearUsuario, obtenerUsuario, actualizarUsuario,
   cerrarSesiones as cerrarSesionesApi, generarCodigos as generarCodigosApi,
@@ -39,11 +40,13 @@ interface FilaEmpleado {
 /** Lee el empleado y su tenant, o devuelve el error que corresponde. */
 async function empleadoYTenant(
   employeeId: string,
+  ambito: Ambito,
 ): Promise<{ error: string } | { empleado: FilaEmpleado; tenant: TenantGoogle }> {
   const db = getSupabase()
-  const { data } = await db
-    .from('employees')
-    .select('id,first_name,last_name,email,empresa_id')
+  const { data } = await aplicarAmbito(
+    db.from('employees').select('id,first_name,last_name,email,empresa_id'),
+    ambito,
+  )
     .eq('id', employeeId)
     .maybeSingle()
 
@@ -66,8 +69,8 @@ export async function correoSugerido(
   employeeId: string,
 ): Promise<ResultadoCon<{ correo: string; dominio: string; ou: string }>> {
   try {
-    await requireAccionGoogle('alta')
-    const ctx = await empleadoYTenant(employeeId)
+    const { ambito } = await requireAccionGoogle('alta')
+    const ctx = await empleadoYTenant(employeeId, ambito)
     if ('error' in ctx) return { error: ctx.error }
 
     return {
@@ -94,9 +97,9 @@ export async function altaGoogle(entrada: {
   ou?: string
 }): Promise<ResultadoCon<{ correo: string; contrasena: string }>> {
   try {
-    const { email: actor } = await requireAccionGoogle('alta')
+    const { email: actor, ambito } = await requireAccionGoogle('alta')
 
-    const ctx = await empleadoYTenant(entrada.employeeId)
+    const ctx = await empleadoYTenant(entrada.employeeId, ambito)
     if ('error' in ctx) return { error: ctx.error }
     const { empleado, tenant } = ctx
 
@@ -156,11 +159,12 @@ const ES_ADMIN_GOOGLE =
 /** Resuelve empleado + tenant + cuenta viva, aplicando el candado. */
 async function cuentaExistente(
   employeeId: string,
+  ambito: Ambito,
 ): Promise<
   | { error: string }
   | { empleado: FilaEmpleado; tenant: TenantGoogle; cuenta: UsuarioGoogle; correo: string }
 > {
-  const ctx = await empleadoYTenant(employeeId)
+  const ctx = await empleadoYTenant(employeeId, ambito)
   if ('error' in ctx) return ctx
 
   const correo = ctx.empleado.email.trim().toLowerCase()
@@ -180,9 +184,9 @@ export async function suspenderGoogle(entrada: {
   cerrarSesiones?: boolean
 }): Promise<Resultado> {
   try {
-    const { email: actor } = await requireAccionGoogle('suspender')
+    const { email: actor, ambito } = await requireAccionGoogle('suspender')
 
-    const ctx = await cuentaExistente(entrada.employeeId)
+    const ctx = await cuentaExistente(entrada.employeeId, ambito)
     if ('error' in ctx) return { error: ctx.error }
 
     await actualizarUsuario(ctx.tenant, ctx.correo, { suspended: true })
@@ -215,9 +219,9 @@ export async function suspenderGoogle(entrada: {
 
 export async function reactivarGoogle(entrada: { employeeId: string }): Promise<Resultado> {
   try {
-    const { email: actor } = await requireAccionGoogle('reactivar')
+    const { email: actor, ambito } = await requireAccionGoogle('reactivar')
 
-    const ctx = await cuentaExistente(entrada.employeeId)
+    const ctx = await cuentaExistente(entrada.employeeId, ambito)
     if ('error' in ctx) return { error: ctx.error }
 
     await actualizarUsuario(ctx.tenant, ctx.correo, { suspended: false })
@@ -233,9 +237,9 @@ export async function reactivarGoogle(entrada: { employeeId: string }): Promise<
 
 export async function cerrarSesionesGoogle(entrada: { employeeId: string }): Promise<Resultado> {
   try {
-    const { email: actor } = await requireAccionGoogle('cerrar_sesiones')
+    const { email: actor, ambito } = await requireAccionGoogle('cerrar_sesiones')
 
-    const ctx = await cuentaExistente(entrada.employeeId)
+    const ctx = await cuentaExistente(entrada.employeeId, ambito)
     if ('error' in ctx) return { error: ctx.error }
 
     await cerrarSesionesApi(ctx.tenant, ctx.correo)
@@ -259,9 +263,9 @@ export async function resetearGoogle(entrada: {
   employeeId: string
 }): Promise<ResultadoCon<{ correo: string; contrasena: string }>> {
   try {
-    const { email: actor } = await requireAccionGoogle('resetear')
+    const { email: actor, ambito } = await requireAccionGoogle('resetear')
 
-    const ctx = await cuentaExistente(entrada.employeeId)
+    const ctx = await cuentaExistente(entrada.employeeId, ambito)
     if ('error' in ctx) return { error: ctx.error }
 
     const contrasena = generarContrasena()
@@ -292,9 +296,9 @@ export async function codigosGoogle(entrada: {
   employeeId: string
 }): Promise<ResultadoCon<{ correo: string; codigos: string[] }>> {
   try {
-    const { email: actor } = await requireAccionGoogle('codigos')
+    const { email: actor, ambito } = await requireAccionGoogle('codigos')
 
-    const ctx = await cuentaExistente(entrada.employeeId)
+    const ctx = await cuentaExistente(entrada.employeeId, ambito)
     if ('error' in ctx) return { error: ctx.error }
 
     if (!ctx.cuenta.isEnrolledIn2Sv) {

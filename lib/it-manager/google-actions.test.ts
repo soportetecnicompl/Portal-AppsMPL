@@ -21,7 +21,13 @@ vi.mock('./actions', () => ({ logActivity }))
 vi.mock('@/lib/supabase/server', () => ({
   getSupabase: () => ({
     from: () => ({
-      select: () => ({ eq: () => ({ maybeSingle: empleado }) }),
+      // `.eq` y `.in` se encadenan a sí mismos porque `aplicarAmbito` agrega su propio filtro
+      // (`.eq('empresa_id', ...)` o `.in('empresa_id', ...)`) ANTES del `.eq('id', employeeId)`
+      // de la consulta. `maybeSingle` es el mock `empleado`, que decide qué devuelve la fila.
+      select: () => {
+        const cadena = { eq: () => cadena, in: () => cadena, maybeSingle: empleado }
+        return cadena
+      },
       update: () => ({ eq: vi.fn().mockResolvedValue({ error: null }) }),
     }),
   }),
@@ -36,9 +42,11 @@ const TENANT = {
   admin_subject: 'servicios@mpl.hn', ou_por_defecto: '/', activo: true,
 }
 
+const AMBITO = { tipo: 'una' as const, empresaId: 'e1' }
+
 beforeEach(() => {
   vi.clearAllMocks()
-  requireAccionGoogle.mockResolvedValue({ email: 'jefe@mpl.hn', perms: { role: 'admin' } })
+  requireAccionGoogle.mockResolvedValue({ email: 'jefe@mpl.hn', perms: { role: 'admin' }, ambito: AMBITO })
   tenantDeEmpresa.mockResolvedValue(TENANT)
   empleado.mockResolvedValue({
     data: { id: 'emp-1', first_name: 'Ana', last_name: 'Paz', email: '', empresa_id: 'e1' },
@@ -91,6 +99,18 @@ describe('altaGoogle', () => {
     crearUsuario.mockRejectedValue(new Error('Ya existe una cuenta con ese correo en mpl.hn'))
     const res = await altaGoogle({ employeeId: 'emp-1', correo: 'ana.paz@mpl.hn' })
     expect(res.error).toBe('Ya existe una cuenta con ese correo en mpl.hn')
+  })
+
+  // El hueco de aislamiento: un empleado de otra empresa tiene que verse igual que uno que no
+  // existe, porque una consulta con `aplicarAmbito` ya scopeada devuelve `data: null` para las
+  // dos situaciones.
+  it('un empleado de otra empresa no se encuentra, y no se crea nada en Google', async () => {
+    empleado.mockResolvedValue({ data: null })
+
+    const res = await altaGoogle({ employeeId: 'emp-de-otra-empresa', correo: 'ana.paz@mpl.hn' })
+
+    expect(res.error).toBe('Ese empleado no existe')
+    expect(crearUsuario).not.toHaveBeenCalled()
   })
 })
 
@@ -175,6 +195,19 @@ describe('suspenderGoogle', () => {
     const res = await suspenderGoogle({ employeeId: 'emp-1' })
     expect(res.error).toContain('No tienes permiso')
   })
+
+  // El hueco de aislamiento cruzado: un admin de IT Manager con ámbito en la empresa A no puede
+  // suspender la cuenta de un empleado de la empresa B pasando su employeeId a mano. La consulta
+  // scopeada por `aplicarAmbito` devuelve `data: null` para ese caso, igual que "no existe".
+  it('un empleado de otra empresa no se encuentra, y no se toca a Google', async () => {
+    empleado.mockResolvedValue({ data: null })
+
+    const res = await suspenderGoogle({ employeeId: 'emp-de-otra-empresa' })
+
+    expect(res.error).toBe('Ese empleado no existe')
+    expect(obtenerUsuario).not.toHaveBeenCalled()
+    expect(actualizarUsuario).not.toHaveBeenCalled()
+  })
 })
 
 describe('reactivarGoogle', () => {
@@ -258,7 +291,7 @@ describe('resetearGoogle', () => {
   })
 
   it('el técnico SÍ puede resetear', async () => {
-    requireAccionGoogle.mockResolvedValue({ email: 'tecnico@mpl.hn', perms: { role: 'tecnico' } })
+    requireAccionGoogle.mockResolvedValue({ email: 'tecnico@mpl.hn', perms: { role: 'tecnico' }, ambito: AMBITO })
     const res = await resetearGoogle({ employeeId: 'emp-1' })
     expect(res.error).toBeUndefined()
   })
