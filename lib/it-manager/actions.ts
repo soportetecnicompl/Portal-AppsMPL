@@ -14,7 +14,7 @@ import {
   idSchema, idsSchema, primerError, vincularSchema,
 } from './schemas'
 import { etiquetaEquipo } from './vinculos'
-import type { ActivityType } from './types'
+import { logActivity } from './activity'
 
 /**
  * Contrato de retorno de las Server Actions: o `error` con un mensaje en
@@ -59,45 +59,9 @@ const CRUCE_LICENCIA =
   'La licencia y la persona son de empresas distintas: no se puede asignar entre empresas.'
 
 // ─── Activity Log ───────────────────────────────────────────
-/**
- * Registra un movimiento. `actor` es el correo de la sesión: sin él el
- * historial no dice quién hizo el cambio, que era el hueco más grande de la
- * auditoría 2026-08-21.
- *
- * ── La empresa del renglón sale de la FILA AFECTADA, no del ámbito ──
- * Un renglón de `activity_log` pertenece a la empresa de la cosa que cambió —el equipo, la
- * licencia, la persona—, no a la empresa "activa" de quien lo hizo. Por eso `empresaId` es un
- * parámetro y no se deduce acá.
- *
- * No es solo semántica: con `db.insertar` esto ROMPÍA toda mutación en el consolidado.
- * `db.insertar` llama a `empresaParaEscribir`, que LANZA con `tipo: 'varias'`, y el ámbito
- * consolidado no es un caso de borde —es el que `elegirAmbito` da por defecto a quien puede verlo—.
- * La escritura se aplicaba (el consolidado filtra con `in` y funciona) y después la acción
- * rechazaba: fila modificada y error en pantalla. La peor era `cerrarProceso` de RRHH, donde el
- * reintento contestaba "El proceso ya está cerrado".
- *
- * Sigue recibiendo el `db` ya armado (no el `ambito`) porque cada llamador de este archivo ya tiene
- * el suyo para su propia escritura, y sigue siendo best-effort: un fallo se loguea pero no tumba la
- * mutación que ya ocurrió. Lo que cambió es que en consolidado ya no hay fallo que loguear.
- */
-async function logActivity(
-  db: ClienteConAmbito,
-  empresaId: string | null | undefined,
-  actor: string,
-  type: ActivityType,
-  description: string,
-  ids: { employeeId?: string | null; assetId?: string | null; licenseId?: string | null } = {},
-) {
-  const { error } = await db.insertarEnEmpresa('activity_log', empresaId, {
-    type,
-    description,
-    employee_id: ids.employeeId ?? null,
-    asset_id:    ids.assetId    ?? null,
-    license_id:  ids.licenseId  ?? null,
-    actor_email: actor,
-  })
-  if (error) console.error('[it-manager] no se pudo registrar la actividad', error)
-}
+// `logActivity` vive en `./activity` (con `import 'server-only'`), NO acá:
+// todo export de un módulo `'use server'` es una Server Action pública, y el
+// escritor del log no valida nada. Ver el comentario de `activity.ts`.
 
 /*
   ── El alta de empleados NO vive acá ──

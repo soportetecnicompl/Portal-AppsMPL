@@ -26,6 +26,14 @@ export const META: Record<ActivityType, { icon: LucideIcon; bg: string; color: s
   ticket_update:   { icon: Pencil,        bg: 'bg-ink-10',     color: 'text-ink-60',      label: 'Ticket edit.'   },
   ticket_delete:   { icon: Trash2,        bg: 'bg-error-10',   color: 'text-error-150',   label: 'Ticket elim.'   },
   ticket_comment:  { icon: MessageCircle, bg: 'bg-brand-10',   color: 'text-brand',       label: 'Comentario'     },
+  // Incremento 1 de Google Workspace (lib/google/): estas seis se registran desde
+  // los módulos que sí llaman al Admin SDK, no desde acá.
+  google_user_create:    { icon: UserPlus,  bg: 'bg-success-10', color: 'text-success-150', label: 'Alta en Google'      },
+  google_user_suspend:   { icon: UserMinus, bg: 'bg-error-10',   color: 'text-error-150',   label: 'Susp. en Google'     },
+  google_user_restore:   { icon: RotateCcw, bg: 'bg-warning-10', color: 'text-warning-150', label: 'React. en Google'    },
+  google_password_reset: { icon: KeyRound,  bg: 'bg-brand-10',   color: 'text-brand',       label: 'Reseteo contraseña'  },
+  google_codes_generate: { icon: ClipboardList, bg: 'bg-info-10', color: 'text-info-150',   label: 'Códigos generados'   },
+  google_signout:        { icon: Unlink,    bg: 'bg-ink-10',     color: 'text-ink-60',      label: 'Cierre de sesiones'  },
 }
 
 function groupByDate(logs: ActivityLog[]) {

@@ -10,11 +10,13 @@ import type { Departamento } from '@/lib/rrhh/types'
 import { AsyncActivityFeed } from './activity-feed'
 import { useViewMode, ViewToggle } from './view-toggle'
 import { usePerms } from './permission-context'
-import { User, Laptop, Monitor, Smartphone, Cable, Package, KeyRound, ClipboardList, Eye, Pencil, Trash2, UserPlus } from 'lucide-react'
+import { User, Laptop, Monitor, Smartphone, Cable, Package, KeyRound, ClipboardList, Eye, Pencil, Trash2, UserPlus, Cloud } from 'lucide-react'
 import { moneda } from '@/lib/formato'
 import { generarCsv } from '@/lib/csv'
 import { hijosDe, etiquetaEquipo } from '@/lib/it-manager/vinculos'
 import { BotonExportar, Field, INP, InfoRow, Modal, Toasts, useConfirm, usePestanas, useToast } from './ui'
+import { PanelCuentaGoogle } from './google/panel-cuenta'
+import { puedeGoogle } from '@/lib/google/permisos'
 
 const SEDE_BADGE: Record<string, string> = {
   TGU: 'bg-info-10 text-info-150',
@@ -80,7 +82,19 @@ interface Props {
  * vuelva a intentar crear un empleado desde este portal.
  */
 type ModalMode = 'edit' | 'view' | null
-type ViewTab = 'perfil' | 'equipos' | 'licencias' | 'historial'
+type ViewTab = 'perfil' | 'equipos' | 'licencias' | 'historial' | 'google'
+
+/**
+ * Las pestañas de la ficha. Hay DOS listas y no una con un filtro suelto porque la misma lista
+ * alimenta tres cosas —`usePestanas` (teclado y aria), el `map` del encabezado y el panel que se
+ * renderiza—: si se desincronizan queda una pestaña que no selecciona nada.
+ *
+ * El `viewer` no lleva 'google': §6 del diseño dice que no ve NADA de Google, ni siquiera de
+ * lectura, porque saber que una cuenta existe, cuándo entró por última vez y si tiene 2FA es
+ * información de seguridad, no de inventario. La pestaña se OMITE, no se deshabilita.
+ */
+const PESTANAS_BASE: readonly ViewTab[] = ['perfil', 'equipos', 'licencias', 'historial']
+const PESTANAS_CON_GOOGLE: readonly ViewTab[] = [...PESTANAS_BASE, 'google']
 
 // ─── Shared detail panel content ─────────────────────────────
 interface PanelProps {
@@ -103,15 +117,18 @@ interface PanelProps {
   compact?: boolean
 }
 
-function EmployeeDetailPanel(p: PanelProps) {
+/** Se exporta para que employees-view.test.tsx pruebe el juego de pestañas por rol renderizando. */
+export function EmployeeDetailPanel(p: PanelProps) {
   const { selected, viewTab, setViewTab, empAssets, empLicenses, availableAssets, assignableLicenses, compact } = p
-  const aria = usePestanas(['perfil', 'equipos', 'licencias', 'historial'] as const, viewTab, setViewTab)
-  const { canEdit } = usePerms()
+  const { canEdit, role } = usePerms()
+  const veGoogle = puedeGoogle(role, 'ver')
+  const pestanas = veGoogle ? PESTANAS_CON_GOOGLE : PESTANAS_BASE
+  const aria = usePestanas(pestanas, viewTab, setViewTab)
   return (
     <>
       {/* Tabs */}
       <div className={`flex border-b border-brand-10 flex-shrink-0 ${compact ? '' : ''}`} {...aria.tablist}>
-        {(['perfil','equipos','licencias','historial'] as ViewTab[]).map(tab => (
+        {pestanas.map(tab => (
           <button
             key={tab}
             {...aria.tab(tab)}
@@ -123,6 +140,7 @@ function EmployeeDetailPanel(p: PanelProps) {
             {tab === 'equipos'   && <span className="inline-flex items-center gap-1.5"><Laptop className="w-4 h-4" strokeWidth={2} aria-hidden /> Equipos ({empAssets.length})</span>}
             {tab === 'licencias' && <span className="inline-flex items-center gap-1.5"><KeyRound className="w-4 h-4" strokeWidth={2} aria-hidden /> Lic. ({empLicenses.length})</span>}
             {tab === 'historial' && <span className="inline-flex items-center gap-1.5"><ClipboardList className="w-4 h-4" strokeWidth={2} aria-hidden /> Historial</span>}
+            {tab === 'google'    && <span className="inline-flex items-center gap-1.5"><Cloud className="w-4 h-4" strokeWidth={2} aria-hidden /> Google</span>}
           </button>
         ))}
       </div>
@@ -301,6 +319,10 @@ function EmployeeDetailPanel(p: PanelProps) {
 
         {viewTab === 'historial' && (
           <AsyncActivityFeed url={`/api/it-manager/activity?employeeId=${selected.id}`} compact />
+        )}
+
+        {viewTab === 'google' && veGoogle && (
+          <PanelCuentaGoogle key={selected.id} employeeId={selected.id} />
         )}
       </div>
     </>

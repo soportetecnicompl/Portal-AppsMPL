@@ -1,0 +1,435 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+const { requireAccionGoogle, tenantDeEmpresa, crearUsuario, obtenerUsuario, actualizarUsuario,
+        generarCodigos, cerrarSesionesGoogleApi, logActivity, empleado, filtroEq, filtroIn } = vi.hoisted(() => ({
+  requireAccionGoogle: vi.fn(), tenantDeEmpresa: vi.fn(), crearUsuario: vi.fn(),
+  obtenerUsuario: vi.fn(), actualizarUsuario: vi.fn(), generarCodigos: vi.fn(),
+  cerrarSesionesGoogleApi: vi.fn(), logActivity: vi.fn(), empleado: vi.fn(),
+  filtroEq: vi.fn(), filtroIn: vi.fn(),
+}))
+
+vi.mock('./google-guard', () => ({ requireAccionGoogle }))
+vi.mock('@/lib/google/tenants', () => ({ tenantDeEmpresa, tenantsDeEmpresas: vi.fn() }))
+vi.mock('@/lib/google/directorio', () => ({
+  crearUsuario,
+  obtenerUsuario,
+  actualizarUsuario,
+  generarCodigos,
+  cerrarSesiones: cerrarSesionesGoogleApi,
+  ErrorGoogle: class extends Error {},
+}))
+// `logActivity` se mockea desde `./activity`: salió de `actions.ts` para dejar de ser una Server
+// Action pública. `Resultado`/`ResultadoCon` siguen viniendo de `./actions`, pero son type-only y
+// TypeScript los borra en compilación, así que no hay nada que mockear.
+vi.mock('./activity', () => ({ logActivity }))
+vi.mock('@/lib/supabase/server', () => ({
+  getSupabase: () => ({
+    from: () => ({
+      // `.eq` y `.in` se encadenan a sí mismos porque `aplicarAmbito` agrega su propio filtro
+      // (`.eq('empresa_id', ...)` o `.in('empresa_id', ...)`) ANTES del `.eq('id', employeeId)`
+      // de la consulta. `maybeSingle` es el mock `empleado`, que decide qué devuelve la fila.
+      //
+      // `filtroEq`/`filtroIn` GRABAN con qué columna y valor se llamó, en vez de ignorarlo: sin
+      // eso, esta cadena pasaría igual aunque el filtro de empresa desapareciera de
+      // `empleadoYTenant`, porque `maybeSingle` resuelve a `empleado` sin importar qué filtro se
+      // aplicó. Son la única red que prueba que la consulta SE FILTRÓ, no solo que el resultado
+      // "sin fila" se maneja bien.
+      //
+      // Desde que las dos consultas pasan por `clienteConAmbito`, el filtro lo aplica el
+      // envoltorio en vez de esta función — pero sobre ESTE mismo doble, así que `filtroEq` y
+      // `filtroIn` siguen viendo exactamente la misma llamada y las dos aserciones de aislamiento
+      // no cambiaron.
+      select: () => {
+        const cadena = {
+          eq: (col: string, val: unknown) => { filtroEq(col, val); return cadena },
+          in: (col: string, vals: unknown) => { filtroIn(col, vals); return cadena },
+          maybeSingle: empleado,
+        }
+        return cadena
+      },
+      // El camino de ESCRITURA (`db.escribir`, que usa `altaGoogle` para rellenar el correo de la
+      // ficha) encadena distinto que el de lectura: `update(...).eq('id', …)`, después el filtro de
+      // empresa que agrega el envoltorio, y al final un `.select('id')` — ese `select` no es
+      // decorativo, es lo único que distingue "actualicé la fila" de "el filtro no encontró nada".
+      // Por eso devuelve una fila: sin ella, `errorDeEscrituraAcotada` daría "está fuera de tu
+      // ámbito". Graba en los mismos `filtroEq`/`filtroIn` que la lectura, así que el update
+      // acotado también queda cubierto por las aserciones de aislamiento.
+      update: () => {
+        const cadena = {
+          eq: (col: string, val: unknown) => { filtroEq(col, val); return cadena },
+          in: (col: string, vals: unknown) => { filtroIn(col, vals); return cadena },
+          select: () => Promise.resolve({ data: [{ id: 'emp-1' }], error: null }),
+        }
+        return cadena
+      },
+    }),
+  }),
+}))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('./realtime', () => ({ notifyITManagerChange: vi.fn() }))
+
+import { altaGoogle } from './google-actions'
+
+const TENANT = {
+  id: 't1', empresa_id: 'e1', dominio: 'mpl.hn',
+  admin_subject: 'servicios@mpl.hn', ou_por_defecto: '/', activo: true,
+}
+
+const AMBITO = { tipo: 'una' as const, empresaId: 'e1' }
+
+/**
+ * Los dos argumentos que `logActivity` ganó al mergear multiempresa (Incremento 2): el cliente con
+ * ámbito y la empresa del renglón, ANTES del actor.
+ *
+ * La empresa se asierta EXACTA —`'e1'`, la del empleado del fixture— y no con `expect.anything()`:
+ * un renglón de `activity_log` pertenece a la empresa de la FILA AFECTADA, no al ámbito activo de
+ * quien opera. Si alguna acción de Google pasara el ámbito del operador, en consolidado quedaría
+ * atribuido mal (o rompería), y esta aserción es lo que lo atrapa.
+ */
+const DB_Y_EMPRESA = [
+  expect.objectContaining({ insertarEnEmpresa: expect.any(Function) }),
+  'e1',
+] as const
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  requireAccionGoogle.mockResolvedValue({ email: 'jefe@mpl.hn', perms: { role: 'admin' }, ambito: AMBITO })
+  tenantDeEmpresa.mockResolvedValue(TENANT)
+  empleado.mockResolvedValue({
+    data: { id: 'emp-1', first_name: 'Ana', last_name: 'Paz', email: '', empresa_id: 'e1' },
+  })
+  crearUsuario.mockResolvedValue({ primaryEmail: 'ana.paz@mpl.hn' })
+})
+
+describe('altaGoogle', () => {
+  it('crea la cuenta y devuelve la contraseña una sola vez', async () => {
+    const res = await altaGoogle({ employeeId: 'emp-1', correo: 'ana.paz@mpl.hn' })
+
+    expect(res.error).toBeUndefined()
+    expect(res.data?.correo).toBe('ana.paz@mpl.hn')
+    expect(res.data?.contrasena).toHaveLength(16)
+  })
+
+  it('la contraseña NO viaja al registro de actividad', async () => {
+    const res = await altaGoogle({ employeeId: 'emp-1', correo: 'ana.paz@mpl.hn' })
+
+    const textoRegistrado = JSON.stringify(logActivity.mock.calls)
+    expect(textoRegistrado).not.toContain(res.data!.contrasena)
+    expect(logActivity).toHaveBeenCalledWith(
+      ...DB_Y_EMPRESA, 'jefe@mpl.hn', 'google_user_create',
+      expect.stringContaining('ana.paz@mpl.hn'), { employeeId: 'emp-1' },
+    )
+  })
+
+  // Review Focus 1: es el estado inicial de todas las empresas.
+  it('sin tenant configurado, explica en vez de romper', async () => {
+    tenantDeEmpresa.mockResolvedValue(null)
+    const res = await altaGoogle({ employeeId: 'emp-1', correo: 'ana.paz@mpl.hn' })
+    expect(res.error).toContain('no tiene Google Workspace')
+    expect(crearUsuario).not.toHaveBeenCalled()
+  })
+
+  it('sin permiso, no llega a Google', async () => {
+    requireAccionGoogle.mockRejectedValue(new Error('No tienes permiso para esta acción sobre Google Workspace'))
+    const res = await altaGoogle({ employeeId: 'emp-1', correo: 'ana.paz@mpl.hn' })
+    expect(res.error).toContain('No tienes permiso')
+    expect(crearUsuario).not.toHaveBeenCalled()
+  })
+
+  it('un correo fuera del dominio del tenant se rechaza antes de salir a la red', async () => {
+    const res = await altaGoogle({ employeeId: 'emp-1', correo: 'ana.paz@gmail.com' })
+    expect(res.error).toContain('mpl.hn')
+    expect(crearUsuario).not.toHaveBeenCalled()
+  })
+
+  it('el error de Google llega traducido al resultado', async () => {
+    crearUsuario.mockRejectedValue(new Error('Ya existe una cuenta con ese correo en mpl.hn'))
+    const res = await altaGoogle({ employeeId: 'emp-1', correo: 'ana.paz@mpl.hn' })
+    expect(res.error).toBe('Ya existe una cuenta con ese correo en mpl.hn')
+  })
+
+  // El hueco de aislamiento: un empleado de otra empresa tiene que verse igual que uno que no
+  // existe, porque una consulta con `aplicarAmbito` ya scopeada devuelve `data: null` para las
+  // dos situaciones.
+  it('un empleado de otra empresa no se encuentra, y no se crea nada en Google', async () => {
+    empleado.mockResolvedValue({ data: null })
+
+    const res = await altaGoogle({ employeeId: 'emp-de-otra-empresa', correo: 'ana.paz@mpl.hn' })
+
+    expect(res.error).toBe('Ese empleado no existe')
+    expect(crearUsuario).not.toHaveBeenCalled()
+  })
+
+  /**
+   * §7.1, la otra mitad. `employees.email` es `text unique not null`, así que el empleado casi
+   * siempre YA tiene correo: si la cuenta se crea con otro (un homónimo obliga a `ana.paz2`), el
+   * portal pierde el vínculo con la cuenta que acaba de crear. No se corrige sola — se informa.
+   */
+  describe('cuando el correo creado difiere del de la ficha', () => {
+    beforeEach(() => {
+      empleado.mockResolvedValue({
+        data: { id: 'emp-1', first_name: 'Ana', last_name: 'Paz', email: 'ana.paz@mpl.hn', empresa_id: 'e1' },
+      })
+    })
+
+    it('devuelve el correo de la ficha para que la pantalla muestre la diferencia', async () => {
+      const res = await altaGoogle({ employeeId: 'emp-1', correo: 'ana.paz2@mpl.hn' })
+
+      expect(res.error).toBeUndefined()
+      expect(res.data?.correo).toBe('ana.paz2@mpl.hn')
+      expect(res.data?.correoFicha).toBe('ana.paz@mpl.hn')
+    })
+
+    it('la diferencia también queda escrita en la bitácora', async () => {
+      await altaGoogle({ employeeId: 'emp-1', correo: 'ana.paz2@mpl.hn' })
+
+      expect(logActivity).toHaveBeenCalledWith(
+        ...DB_Y_EMPRESA, 'jefe@mpl.hn', 'google_user_create',
+        expect.stringContaining('ana.paz@mpl.hn'), { employeeId: 'emp-1' },
+      )
+      // La descripcion se corrio del indice 2 al 4: `db` y `empresaId` van adelante.
+      expect(logActivity.mock.calls[0][4]).toContain('ana.paz2@mpl.hn')
+    })
+
+    it('si coinciden, no hay nada que avisar', async () => {
+      const res = await altaGoogle({ employeeId: 'emp-1', correo: 'Ana.Paz@mpl.hn' })
+
+      expect(res.data?.correo).toBe('ana.paz@mpl.hn')
+      expect(res.data?.correoFicha).toBeUndefined()
+    })
+  })
+})
+
+import { suspenderGoogle, reactivarGoogle, cerrarSesionesGoogle } from './google-actions'
+
+const CUENTA = {
+  primaryEmail: 'ana.paz@mpl.hn',
+  name: { givenName: 'Ana', familyName: 'Paz' },
+  suspended: false, isAdmin: false, isDelegatedAdmin: false, isEnrolledIn2Sv: true,
+  lastLoginTime: '2026-09-01T12:00:00.000Z', orgUnitPath: '/', creationTime: '2025-01-01T00:00:00.000Z',
+}
+
+describe('suspenderGoogle', () => {
+  beforeEach(() => {
+    empleado.mockResolvedValue({
+      data: { id: 'emp-1', first_name: 'Ana', last_name: 'Paz', email: 'ana.paz@mpl.hn', empresa_id: 'e1' },
+    })
+    obtenerUsuario.mockResolvedValue(CUENTA)
+    actualizarUsuario.mockResolvedValue({ ...CUENTA, suspended: true })
+  })
+
+  it('suspende y registra', async () => {
+    const res = await suspenderGoogle({ employeeId: 'emp-1' })
+
+    expect(res.success).toBe(true)
+    expect(actualizarUsuario).toHaveBeenCalledWith(expect.anything(), 'ana.paz@mpl.hn', { suspended: true })
+    expect(logActivity).toHaveBeenCalledWith(
+      ...DB_Y_EMPRESA, 'jefe@mpl.hn', 'google_user_suspend',
+      expect.stringContaining('ana.paz@mpl.hn'), { employeeId: 'emp-1' },
+    )
+  })
+
+  it('con cerrarSesiones, también cierra las sesiones abiertas', async () => {
+    const res = await suspenderGoogle({ employeeId: 'emp-1', cerrarSesiones: true })
+    expect(res.success).toBe(true)
+    expect(cerrarSesionesGoogleApi).toHaveBeenCalledWith(expect.anything(), 'ana.paz@mpl.hn')
+  })
+
+  // Si el signOut falla, la suspensión YA ocurrió: hay que decirlo, no fingir que falló todo.
+  it('si falla el cierre de sesiones, avisa que la suspensión sí quedó', async () => {
+    cerrarSesionesGoogleApi.mockRejectedValue(new Error('Google respondió 500: Boom'))
+    const res = await suspenderGoogle({ employeeId: 'emp-1', cerrarSesiones: true })
+    expect(res.error).toContain('quedó suspendida')
+    expect(res.error).toContain('Boom')
+  })
+
+  // Constraint global: el candado de super admins (§11 del diseño).
+  it('se niega a suspender a un super admin de Google', async () => {
+    obtenerUsuario.mockResolvedValue({ ...CUENTA, isAdmin: true })
+    const res = await suspenderGoogle({ employeeId: 'emp-1' })
+    expect(res.error).toContain('administrador')
+    expect(actualizarUsuario).not.toHaveBeenCalled()
+  })
+
+  it('tampoco a un admin delegado', async () => {
+    obtenerUsuario.mockResolvedValue({ ...CUENTA, isDelegatedAdmin: true })
+    const res = await suspenderGoogle({ employeeId: 'emp-1' })
+    expect(res.error).toContain('administrador')
+    expect(actualizarUsuario).not.toHaveBeenCalled()
+  })
+
+  // Review Focus 4: employees.email vacío.
+  it('con el empleado sin correo, no arma una ruta vacía', async () => {
+    empleado.mockResolvedValue({
+      data: { id: 'emp-1', first_name: 'Ana', last_name: 'Paz', email: '', empresa_id: 'e1' },
+    })
+    const res = await suspenderGoogle({ employeeId: 'emp-1' })
+    expect(res.error).toContain('no tiene correo')
+    expect(obtenerUsuario).not.toHaveBeenCalled()
+    expect(actualizarUsuario).not.toHaveBeenCalled()
+  })
+
+  it('si la cuenta no existe en Google, lo dice', async () => {
+    obtenerUsuario.mockResolvedValue(null)
+    const res = await suspenderGoogle({ employeeId: 'emp-1' })
+    expect(res.error).toContain('no existe')
+    expect(actualizarUsuario).not.toHaveBeenCalled()
+  })
+
+  it('el técnico no puede suspender', async () => {
+    requireAccionGoogle.mockRejectedValue(new Error('No tienes permiso para esta acción sobre Google Workspace'))
+    const res = await suspenderGoogle({ employeeId: 'emp-1' })
+    expect(res.error).toContain('No tienes permiso')
+  })
+
+  // El hueco de aislamiento cruzado: un admin de IT Manager con ámbito en la empresa A no puede
+  // suspender la cuenta de un empleado de la empresa B pasando su employeeId a mano. La consulta
+  // scopeada por `aplicarAmbito` devuelve `data: null` para ese caso, igual que "no existe".
+  it('un empleado de otra empresa no se encuentra, y no se toca a Google', async () => {
+    empleado.mockResolvedValue({ data: null })
+
+    const res = await suspenderGoogle({ employeeId: 'emp-de-otra-empresa' })
+
+    expect(res.error).toBe('Ese empleado no existe')
+    expect(obtenerUsuario).not.toHaveBeenCalled()
+    expect(actualizarUsuario).not.toHaveBeenCalled()
+  })
+
+  // Sin estas dos, borrar `aplicarAmbito` de `empleadoYTenant` no rompe ningún test: los mocks
+  // de arriba ignoraban con qué se filtró. Son la única red que protege el aislamiento hacia
+  // adelante.
+  it('la consulta del empleado lleva el filtro de empresa del ámbito', async () => {
+    await suspenderGoogle({ employeeId: 'emp-1' })
+    expect(filtroEq).toHaveBeenCalledWith('empresa_id', 'e1')
+  })
+
+  it('en consolidado filtra por TODAS las empresas del ámbito, nunca sin filtro', async () => {
+    requireAccionGoogle.mockResolvedValue({
+      email: 'jefe@mpl.hn', perms: { role: 'admin' },
+      ambito: { tipo: 'varias', empresaIds: ['e1', 'e2'] },
+    })
+
+    await suspenderGoogle({ employeeId: 'emp-1' })
+
+    expect(filtroIn).toHaveBeenCalledWith('empresa_id', ['e1', 'e2'])
+  })
+})
+
+describe('reactivarGoogle', () => {
+  beforeEach(() => {
+    empleado.mockResolvedValue({
+      data: { id: 'emp-1', first_name: 'Ana', last_name: 'Paz', email: 'ana.paz@mpl.hn', empresa_id: 'e1' },
+    })
+    obtenerUsuario.mockResolvedValue({ ...CUENTA, suspended: true })
+    actualizarUsuario.mockResolvedValue(CUENTA)
+  })
+
+  it('reactiva y registra con su propio tipo', async () => {
+    const res = await reactivarGoogle({ employeeId: 'emp-1' })
+
+    expect(res.success).toBe(true)
+    expect(actualizarUsuario).toHaveBeenCalledWith(expect.anything(), 'ana.paz@mpl.hn', { suspended: false })
+    expect(logActivity).toHaveBeenCalledWith(
+      ...DB_Y_EMPRESA, 'jefe@mpl.hn', 'google_user_restore',
+      expect.any(String), { employeeId: 'emp-1' },
+    )
+  })
+})
+
+describe('cerrarSesionesGoogle', () => {
+  beforeEach(() => {
+    empleado.mockResolvedValue({
+      data: { id: 'emp-1', first_name: 'Ana', last_name: 'Paz', email: 'ana.paz@mpl.hn', empresa_id: 'e1' },
+    })
+    obtenerUsuario.mockResolvedValue(CUENTA)
+    cerrarSesionesGoogleApi.mockResolvedValue(undefined)
+  })
+
+  it('cierra las sesiones y lo registra', async () => {
+    const res = await cerrarSesionesGoogle({ employeeId: 'emp-1' })
+
+    expect(res.success).toBe(true)
+    expect(cerrarSesionesGoogleApi).toHaveBeenCalledWith(expect.anything(), 'ana.paz@mpl.hn')
+    expect(logActivity).toHaveBeenCalledWith(
+      ...DB_Y_EMPRESA, 'jefe@mpl.hn', 'google_signout',
+      expect.stringContaining('ana.paz@mpl.hn'), { employeeId: 'emp-1' },
+    )
+  })
+
+  // El candado vale también acá: cerrar las sesiones de un super admin es empujarlo fuera de su
+  // propia consola, que es medio camino a quedarse con el tenant.
+  it('no cierra las sesiones de un admin de Google', async () => {
+    obtenerUsuario.mockResolvedValue({ ...CUENTA, isAdmin: true })
+
+    const res = await cerrarSesionesGoogle({ employeeId: 'emp-1' })
+
+    expect(res.error).toContain('administrador')
+    expect(cerrarSesionesGoogleApi).not.toHaveBeenCalled()
+  })
+})
+
+import { resetearGoogle, codigosGoogle } from './google-actions'
+
+describe('resetearGoogle', () => {
+  beforeEach(() => {
+    empleado.mockResolvedValue({
+      data: { id: 'emp-1', first_name: 'Ana', last_name: 'Paz', email: 'ana.paz@mpl.hn', empresa_id: 'e1' },
+    })
+    obtenerUsuario.mockResolvedValue(CUENTA)
+    actualizarUsuario.mockResolvedValue(CUENTA)
+  })
+
+  it('manda contraseña nueva y cambio obligatorio al ingresar', async () => {
+    const res = await resetearGoogle({ employeeId: 'emp-1' })
+
+    expect(res.data?.contrasena).toHaveLength(16)
+    expect(actualizarUsuario).toHaveBeenCalledWith(expect.anything(), 'ana.paz@mpl.hn', {
+      password: res.data!.contrasena,
+      changePasswordAtNextLogin: true,
+    })
+  })
+
+  // La regla más importante del incremento.
+  it('la contraseña no aparece en el registro de actividad', async () => {
+    const res = await resetearGoogle({ employeeId: 'emp-1' })
+    expect(JSON.stringify(logActivity.mock.calls)).not.toContain(res.data!.contrasena)
+  })
+
+  it('el técnico SÍ puede resetear', async () => {
+    requireAccionGoogle.mockResolvedValue({ email: 'tecnico@mpl.hn', perms: { role: 'tecnico' }, ambito: AMBITO })
+    const res = await resetearGoogle({ employeeId: 'emp-1' })
+    expect(res.error).toBeUndefined()
+  })
+
+  it('no resetea la contraseña de un admin de Google', async () => {
+    obtenerUsuario.mockResolvedValue({ ...CUENTA, isAdmin: true })
+    const res = await resetearGoogle({ employeeId: 'emp-1' })
+    expect(res.error).toContain('administrador')
+    expect(actualizarUsuario).not.toHaveBeenCalled()
+  })
+})
+
+describe('codigosGoogle', () => {
+  beforeEach(() => {
+    empleado.mockResolvedValue({
+      data: { id: 'emp-1', first_name: 'Ana', last_name: 'Paz', email: 'ana.paz@mpl.hn', empresa_id: 'e1' },
+    })
+    obtenerUsuario.mockResolvedValue(CUENTA)
+    generarCodigos.mockResolvedValue(['11111111', '22222222'])
+  })
+
+  it('devuelve los códigos y registra el hecho sin los códigos', async () => {
+    const res = await codigosGoogle({ employeeId: 'emp-1' })
+
+    expect(res.data?.codigos).toEqual(['11111111', '22222222'])
+    expect(JSON.stringify(logActivity.mock.calls)).not.toContain('11111111')
+  })
+
+  // Evita salir a la red para recibir un 412 que ya se podía anticipar.
+  it('sin 2FA en la cuenta, avisa antes de llamar a Google', async () => {
+    obtenerUsuario.mockResolvedValue({ ...CUENTA, isEnrolledIn2Sv: false })
+    const res = await codigosGoogle({ employeeId: 'emp-1' })
+    expect(res.error).toContain('verificación en dos pasos')
+    expect(generarCodigos).not.toHaveBeenCalled()
+  })
+})
