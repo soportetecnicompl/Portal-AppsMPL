@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+
+const { resetearGoogle } = vi.hoisted(() => ({ resetearGoogle: vi.fn() }))
 
 vi.mock('../permission-context', () => ({ usePerms: () => ({ role: 'admin' as const }) }))
 vi.mock('@/lib/it-manager/google-actions', () => ({
   altaGoogle: vi.fn(), correoSugerido: vi.fn(), suspenderGoogle: vi.fn(),
-  reactivarGoogle: vi.fn(), resetearGoogle: vi.fn(), codigosGoogle: vi.fn(),
+  reactivarGoogle: vi.fn(), resetearGoogle, codigosGoogle: vi.fn(),
   cerrarSesionesGoogle: vi.fn(),
 }))
 
@@ -70,5 +73,20 @@ describe('PanelCuentaGoogle', () => {
     render(<PanelCuentaGoogle employeeId="emp-1" />)
     expect(await screen.findByText(/nunca/i)).toBeTruthy()
     expect(screen.queryByText(/1970/)).toBeNull()
+  })
+
+  it('la contraseña del reseteo sigue en pantalla después de refrescar', async () => {
+    fetchMock.mockResolvedValue(respuesta({
+      conectado: true, existe: true, dominio: 'mpl.hn', correo: 'ana.paz@mpl.hn',
+      suspendido: false, esAdmin: false, tiene2FA: true,
+      ultimoAcceso: '2026-09-01T12:00:00.000Z', ou: '/', licencia: 'Enterprise Plus',
+    }))
+    resetearGoogle.mockResolvedValue({ data: { correo: 'ana.paz@mpl.hn', contrasena: 'Ab3-Xy7_Qw9#Zr2%' } })
+    const user = userEvent.setup()
+
+    render(<PanelCuentaGoogle employeeId="emp-1" />)
+    await user.click(await screen.findByRole('button', { name: /restablecer contraseña/i }))
+
+    expect(await screen.findByText('Ab3-Xy7_Qw9#Zr2%')).toBeTruthy()
   })
 })

@@ -117,4 +117,15 @@ describe('AccionesCuentaGoogle', () => {
 
     expect(alRefrescar).toHaveBeenCalled()
   })
+
+  it('si falla el correo sugerido, no intenta el alta', async () => {
+    correoSugerido.mockResolvedValue({ error: 'Esa empresa no tiene Google Workspace conectado.' })
+    const user = userEvent.setup()
+
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={{ conectado: true, existe: false, dominio: 'mpl.hn' }} alRefrescar={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /crear cuenta/i }))
+
+    expect(await screen.findByText(/no tiene Google Workspace/i)).toBeTruthy()
+    expect(altaGoogle).not.toHaveBeenCalled()
+  })
 })

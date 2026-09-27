@@ -49,7 +49,9 @@ export function PanelCuentaGoogle({ employeeId }: { employeeId: string }) {
     setIntento(i => i + 1)
   }
 
-  if (cargando) return <p className="text-sm text-gray-500">Consultando Google…</p>
+  // Solo en la PRIMERA carga. En un refresco la ficha se queda en pantalla: si se desmontara,
+  // se llevaría consigo el estado de los hijos — que es exactamente el bug que borraba el secreto.
+  if (cargando && !datos) return <p className="text-sm text-gray-500">Consultando Google…</p>
 
   // Google caído no puede dejar sin ficha al empleado: este bloque falla solo.
   if (error) {

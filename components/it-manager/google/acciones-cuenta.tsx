@@ -13,7 +13,15 @@ import type { EstadoCuentaGoogle } from './panel-cuenta'
  * No se persiste en ningún lado: si se pierde, se genera de nuevo. Por eso el aviso es parte del
  * componente y no un detalle de la pantalla que lo usa.
  */
-function SecretoUnaVez({ titulo, valores }: { titulo: string; valores: string[] }) {
+function SecretoUnaVez({
+  titulo,
+  valores,
+  alDescartar,
+}: {
+  titulo: string
+  valores: string[]
+  alDescartar: () => void
+}) {
   return (
     <div className="rounded border border-emerald-200 bg-emerald-50 p-3 text-sm">
       <p className="font-medium text-emerald-900">{titulo}</p>
@@ -26,6 +34,9 @@ function SecretoUnaVez({ titulo, valores }: { titulo: string; valores: string[] 
         className="mt-2 text-emerald-900 underline"
       >
         Copiar
+      </button>
+      <button type="button" onClick={alDescartar} className="mt-2 ml-3 text-emerald-900 underline">
+        Ya lo copié
       </button>
       <p className="mt-2 text-xs text-emerald-800">
         Guardalo ahora: no se vuelve a mostrar. Si se pierde, generá uno nuevo.
@@ -70,11 +81,20 @@ export function AccionesCuentaGoogle({
       if (res.error) { setError(res.error); return }
 
       const data = res.data as { contrasena?: string; codigos?: string[] } | undefined
-      if (titulo && data?.contrasena) setSecreto({ titulo, valores: [data.contrasena] })
-      else if (titulo && data?.codigos) setSecreto({ titulo, valores: data.codigos })
+      const valores = data?.contrasena ? [data.contrasena] : data?.codigos
+
+      // Con secreto en pantalla NO se refresca: refrescar remonta este componente y se lo lleva
+      // puesto. Lo destraba el botón "Ya lo copié" del propio `SecretoUnaVez`, que es además el
+      // momento honesto para hacerlo — recién ahí la persona ya tiene el secreto.
+      if (titulo && valores) { setSecreto({ titulo, valores }); return }
 
       alRefrescar()
     })
+  }
+
+  const descartarSecreto = () => {
+    setSecreto(null)
+    alRefrescar()
   }
 
   if (!estado.existe) {
@@ -94,7 +114,9 @@ export function AccionesCuentaGoogle({
           Crear cuenta de Google
         </button>
         {error && <p className="text-sm text-red-700">{error}</p>}
-        {secreto && <SecretoUnaVez titulo={secreto.titulo} valores={secreto.valores} />}
+        {secreto && (
+          <SecretoUnaVez titulo={secreto.titulo} valores={secreto.valores} alDescartar={descartarSecreto} />
+        )}
       </div>
     )
   }
@@ -148,7 +170,9 @@ export function AccionesCuentaGoogle({
       )}
 
       {error && <p className="text-sm text-red-700">{error}</p>}
-      {secreto && <SecretoUnaVez titulo={secreto.titulo} valores={secreto.valores} />}
+      {secreto && (
+        <SecretoUnaVez titulo={secreto.titulo} valores={secreto.valores} alDescartar={descartarSecreto} />
+      )}
     </div>
   )
 }
