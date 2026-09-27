@@ -18,7 +18,9 @@ export function normalizarLlavePrivada(bruta: string | undefined): string {
   }
 
   // Algunos paneles envuelven el valor en comillas al pegarlo.
-  const sinComillas = valor.replace(/^"(.*)"$/s, '$1')
+  // `[\s\S]` en vez del flag `s`: el target del proyecto es ES2017 y ahí ese flag no existe.
+  // Hace falta que abarque saltos de línea, porque la llave entre comillas es multilínea.
+  const sinComillas = valor.replace(/^"([\s\S]*)"$/, '$1')
   const conSaltos = sinComillas.replace(/\\n/g, '\n')
 
   if (!conSaltos.includes(MARCA)) {
