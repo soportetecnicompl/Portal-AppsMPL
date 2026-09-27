@@ -6,6 +6,8 @@ import { obtenerUsuario } from '@/lib/google/directorio'
 import { asignacionesDeTenant } from '@/lib/google/licencias'
 import { ultimoAccesoReal } from '@/lib/google/cruce'
 import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
+import { puedeGoogle } from '@/lib/google/permisos'
+import type { Perms } from '@/lib/it-manager/permissions'
 
 /**
  * El estado vivo de una cuenta. NADA se guarda: es una consulta en vivo.
@@ -15,10 +17,19 @@ import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
  */
 export async function GET(req: NextRequest) {
   let ambito: Ambito
+  let perms: Perms
   try {
-    ({ ambito } = await requireITManagerPerms())
+    ({ ambito, perms } = await requireITManagerPerms())
   } catch {
     return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
+  }
+
+  // Pertenecer al portal NO alcanza para leer esto. §6 del diseño: el `viewer` no ve nada de
+  // Google, ni siquiera de lectura — saber que una cuenta existe, cuándo entró por última vez y
+  // si tiene 2FA es información de seguridad, no de inventario. Es el mismo chequeo que ya hace
+  // app/portales/it-manager/google/page.tsx.
+  if (!puedeGoogle(perms.role, 'ver')) {
+    return NextResponse.json({ error: 'No autorizado' }, { status: 403 })
   }
 
   const employeeId = req.nextUrl.searchParams.get('employeeId')

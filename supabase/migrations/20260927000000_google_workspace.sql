@@ -31,3 +31,25 @@ create table if not exists google_cuentas_esperadas (
 
 create index if not exists idx_google_cuentas_esperadas_empresa
   on google_cuentas_esperadas (empresa_id);
+
+
+-- ──────────────────────────────────────────────────────────────
+-- Blindaje de las dos tablas (auditoría de seguridad 2026-08-17)
+-- ──────────────────────────────────────────────────────────────
+-- RLS con CERO políticas: solo la service role key entra. Igual que el resto del repo — la
+-- migración de grants dejó `GRANT ALL ON TABLES TO anon` como default, así que sin esto las
+-- tablas nacen legibles (y escribibles) con la clave anónima que viaja al navegador.
+--
+-- Acá lo que está en juego es concreto: `google_tenants.admin_subject` es la cuenta de super
+-- admin que el portal se hace pasar en CADA tenant, y `google_cuentas_esperadas` escribible
+-- dejaría a cualquiera esconder una cuenta del panel de huérfanas.
+--
+-- Las seis sentencias son idempotentes: esta migración se corre a mano y puede correrse más
+-- de una vez.
+alter table google_tenants enable row level security;
+revoke all on google_tenants from anon, authenticated;
+grant all on google_tenants to service_role;
+
+alter table google_cuentas_esperadas enable row level security;
+revoke all on google_cuentas_esperadas from anon, authenticated;
+grant all on google_cuentas_esperadas to service_role;

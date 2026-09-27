@@ -16,6 +16,7 @@ import { generarCsv } from '@/lib/csv'
 import { hijosDe, etiquetaEquipo } from '@/lib/it-manager/vinculos'
 import { BotonExportar, Field, INP, InfoRow, Modal, Toasts, useConfirm, usePestanas, useToast } from './ui'
 import { PanelCuentaGoogle } from './google/panel-cuenta'
+import { puedeGoogle } from '@/lib/google/permisos'
 
 const SEDE_BADGE: Record<string, string> = {
   TGU: 'bg-info-10 text-info-150',
@@ -83,6 +84,18 @@ interface Props {
 type ModalMode = 'edit' | 'view' | null
 type ViewTab = 'perfil' | 'equipos' | 'licencias' | 'historial' | 'google'
 
+/**
+ * Las pestañas de la ficha. Hay DOS listas y no una con un filtro suelto porque la misma lista
+ * alimenta tres cosas —`usePestanas` (teclado y aria), el `map` del encabezado y el panel que se
+ * renderiza—: si se desincronizan queda una pestaña que no selecciona nada.
+ *
+ * El `viewer` no lleva 'google': §6 del diseño dice que no ve NADA de Google, ni siquiera de
+ * lectura, porque saber que una cuenta existe, cuándo entró por última vez y si tiene 2FA es
+ * información de seguridad, no de inventario. La pestaña se OMITE, no se deshabilita.
+ */
+const PESTANAS_BASE: readonly ViewTab[] = ['perfil', 'equipos', 'licencias', 'historial']
+const PESTANAS_CON_GOOGLE: readonly ViewTab[] = [...PESTANAS_BASE, 'google']
+
 // ─── Shared detail panel content ─────────────────────────────
 interface PanelProps {
   selected: Employee
@@ -104,15 +117,18 @@ interface PanelProps {
   compact?: boolean
 }
 
-function EmployeeDetailPanel(p: PanelProps) {
+/** Se exporta para que employees-view.test.tsx pruebe el juego de pestañas por rol renderizando. */
+export function EmployeeDetailPanel(p: PanelProps) {
   const { selected, viewTab, setViewTab, empAssets, empLicenses, availableAssets, assignableLicenses, compact } = p
-  const aria = usePestanas(['perfil', 'equipos', 'licencias', 'historial', 'google'] as const, viewTab, setViewTab)
-  const { canEdit } = usePerms()
+  const { canEdit, role } = usePerms()
+  const veGoogle = puedeGoogle(role, 'ver')
+  const pestanas = veGoogle ? PESTANAS_CON_GOOGLE : PESTANAS_BASE
+  const aria = usePestanas(pestanas, viewTab, setViewTab)
   return (
     <>
       {/* Tabs */}
       <div className={`flex border-b border-brand-10 flex-shrink-0 ${compact ? '' : ''}`} {...aria.tablist}>
-        {(['perfil','equipos','licencias','historial','google'] as ViewTab[]).map(tab => (
+        {pestanas.map(tab => (
           <button
             key={tab}
             {...aria.tab(tab)}
@@ -305,7 +321,7 @@ function EmployeeDetailPanel(p: PanelProps) {
           <AsyncActivityFeed url={`/api/it-manager/activity?employeeId=${selected.id}`} compact />
         )}
 
-        {viewTab === 'google' && (
+        {viewTab === 'google' && veGoogle && (
           <PanelCuentaGoogle key={selected.id} employeeId={selected.id} />
         )}
       </div>
