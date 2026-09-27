@@ -108,20 +108,18 @@ Notas sobre las columnas:
 - Una empresa **sin** fila en `google_tenants` no es un error: el portal simplemente no le ofrece
   estas acciones, y el panel de huérfanos se lo dice explícitamente en vez de fallar.
 
-## Pendiente al mergear multiempresa
+## La empresa de las filas de Google en `activity_log`
 
-`activity_log` en esta rama **no** guarda `empresa_id` en las filas que registran acciones de
-Google (alta, suspensión, reactivación, reseteo, códigos, cierre de sesión). La versión de
-`logActivity` con seis argumentos — y la columna `empresa_id` en `activity_log` — vive en una rama
-de multiempresa todavía no mergeada a `main` (26 commits adelante de `origin/main` a la fecha de
-este documento).
+**Hecho al mergear multiempresa (Incremento 2).** `activity_log` ya lleva `empresa_id`, y las seis
+acciones de Google (`altaGoogle`, `suspenderGoogle`, `reactivarGoogle`, `cerrarSesionesGoogle`,
+`resetearGoogle`, `codigosGoogle`) lo escriben: cada una arma su `clienteConAmbito(ambito)` y llama
+a `logActivity` con la forma de seis argumentos.
 
-Cuando esa rama se mergee, hay que actualizar las llamadas a `logActivity` en
-`lib/it-manager/google-actions.ts` (`altaGoogle`, `suspenderGoogle`, `reactivarGoogle`,
-`cerrarSesionesGoogle`, `resetearGoogle`, `codigosGoogle`) para que pasen los dos argumentos
-nuevos. Si se olvida, el código sigue compilando y corriendo — el bug es silencioso: las filas de
-Google en `activity_log` quedan sin empresa, lo cual rompe cualquier filtro o reporte por empresa
-sobre esa tabla.
+La empresa que se guarda es la del **empleado afectado** (`ctx.empleado.empresa_id`), nunca el
+ámbito activo de quien opera. Es la regla general del log —un renglón pertenece a la empresa de la
+cosa que cambió— y acá importa especialmente: un admin con ámbito consolidado puede operar sobre
+gente de varias empresas en la misma sesión, así que atribuir el renglón a "su" empresa dejaría la
+bitácora mintiendo sobre a quién se le tocó la cuenta.
 
 ## Qué sí y qué no muestra el panel de licencias
 

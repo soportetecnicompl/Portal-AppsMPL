@@ -121,7 +121,9 @@ describe('las acciones de procesos', () => {
    */
   it('al cerrar un offboarding, la persona se da de baja ANTES de cerrar el proceso', () => {
     const c = codigo(bloque('cerrarProceso'))
-    const baja = c.indexOf("from('employees')")
+    // Desde el cliente con ámbito (Incremento 2, Task 2) la baja es `db.escribir('employees', …)`,
+    // no un `.from('employees')` suelto.
+    const baja = c.indexOf('db.escribir(')
     const cierre = c.indexOf("from('rrhh_procesos')")
     expect(baja, 'no da de baja al colaborador').toBeGreaterThan(-1)
     expect(cierre, 'no cierra el proceso').toBeGreaterThan(-1)
@@ -153,7 +155,10 @@ describe('las acciones de procesos', () => {
     const bucle = c.indexOf('for (const t of pendientes)')
     expect(bucle).toBeGreaterThan(-1)
     const cuerpo = c.slice(bucle)
-    const creacion = cuerpo.indexOf("from('tickets')")
+    // Desde el cliente con ámbito (Incremento 2, Task 5) la creación es
+    // `db.insertarEnEmpresa('tickets', …)`, no un `.from('tickets')` suelto — mismo cambio que
+    // `cerrarProceso` ya tuvo con `db.escribir('employees', …)` más arriba en este archivo.
+    const creacion = cuerpo.indexOf("insertarEnEmpresa('tickets'")
     const vinculo = cuerpo.indexOf('ticket_id:')
     expect(creacion).toBeGreaterThan(-1)
     expect(vinculo, 'el ticket_id no se escribe dentro del bucle').toBeGreaterThan(creacion)

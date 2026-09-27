@@ -6,6 +6,8 @@ import { Laptop, Monitor, Smartphone, Plug, Package, Check, KeyRound, DollarSign
 import type { LucideIcon } from 'lucide-react'
 import { confirmOnboarding } from '@/lib/it-manager/actions'
 import { empName, licAnnualCost } from '@/lib/it-manager/types'
+import { nombresDeEmpresa } from '@/lib/empresas/ambito'
+import type { Empresa } from '@/lib/empresas/types'
 import { moneda } from '@/lib/formato'
 import { hijosDe, etiquetaEquipo } from '@/lib/it-manager/vinculos'
 import type { Employee, Asset, License } from '@/lib/it-manager/types'
@@ -19,6 +21,7 @@ interface Props {
   employees: Employee[]
   availableAssets: Asset[]
   licenses: License[]
+  empresas: Empresa[]
   /**
    * Los onboardings que RRHH tiene en curso, con la fecha de ingreso REAL.
    *
@@ -39,8 +42,9 @@ const STEPS = ['Empleado', 'Equipos', 'Licencias', 'Resumen']
  * jefatura. Por decisión de MPL el padrón se escribe en RRHH y este portal lo consume; acá se
  * elige a quién, no se inventa.
  */
-export function OnboardingWizard({ employees, availableAssets, licenses, procesos }: Props) {
+export function OnboardingWizard({ employees, availableAssets, licenses, empresas, procesos }: Props) {
   const router = useRouter()
+  const nombresEmpresa = nombresDeEmpresa(empresas)
   const [step, setStep] = useState(1)
   const [empId, setEmpId] = useState('')
   const [selectedAssets, setSelectedAssets] = useState<string[]>([])
@@ -331,7 +335,7 @@ export function OnboardingWizard({ employees, availableAssets, licenses, proceso
                     <div className="flex-1 min-w-0">
                       <div className="text-sm font-medium text-brand-100">{l.name} <span className="text-ink-60 font-normal">{l.plan}</span></div>
                       <div className="text-xs text-ink-60">
-                        {l.provider} · {l.company} · {isFull
+                        {l.provider} · {nombresEmpresa.get(l.empresa_id) ?? 'Empresa desconocida'} · {isFull
                           ? <span className="text-error-100">Sin cupo</span>
                           : `${avail}/${l.total_units} disponibles`}
                       </div>

@@ -2,6 +2,8 @@
 import { useState, useMemo, useCallback } from 'react'
 import type { License, Employee } from '@/lib/it-manager/types'
 import { licAnnualCost } from '@/lib/it-manager/types'
+import { nombresDeEmpresa } from '@/lib/empresas/ambito'
+import type { Empresa } from '@/lib/empresas/types'
 import { moneda } from '@/lib/formato'
 
 export interface Assignment {
@@ -14,6 +16,7 @@ export interface Assignment {
 interface Props {
   licenses: License[]
   assignments: Assignment[]
+  empresas: Empresa[]
 }
 
 type GroupBy = 'company' | 'sede' | 'dept' | 'license'
@@ -34,8 +37,9 @@ function StatCard({ label, value, sub, color = 'blue' }: { label: string; value:
   )
 }
 
-export function CostsView({ licenses, assignments }: Props) {
+export function CostsView({ licenses, assignments, empresas }: Props) {
   const [groupBy, setGroupBy] = useState<GroupBy>('company')
+  const nombresEmpresa = useMemo(() => nombresDeEmpresa(empresas), [empresas])
 
   // Build a license map
   const licMap = useMemo(() => {
@@ -68,7 +72,25 @@ export function CostsView({ licenses, assignments }: Props) {
 
   const unassigned = totalAnnual - totalAssigned
 
+  // Si `licenses` (ya acotada por el cliente con ámbito) trae más de una empresa, estamos en el
+  // consolidado. Se deriva de los datos y no de `empresas` (esa lista es TODO lo que el usuario
+  // puede elegir, no lo que está viendo ahora) — con una sola empresa esto da `false` siempre,
+  // igual que el selector no aparece con una sola empresa (§7 del diseño).
+  const consolidado = useMemo(() => new Set(licenses.map(l => l.empresa_id)).size > 1, [licenses])
+
+  const nombreDeEmpresa = useCallback(
+    (empresaId: string | null | undefined) => nombresEmpresa.get(empresaId ?? '') ?? 'Sin empresa',
+    [nombresEmpresa],
+  )
+
   // Group the data
+  //
+  // En consolidado, agrupar por sede/departamento/licencia con el nombre suelto como clave
+  // mezclaría filas de empresas distintas bajo una sola barra —dos empresas con una sede
+  // "Tegucigalpa" sumarían su gasto en un solo renglón sin decir de quién es—, que es el mismo
+  // agregado-sin-filtrar del §4 grupo 6 aunque las dos empresas sean visibles para quien mira.
+  // Por eso la clave lleva la empresa y el nombre la muestra, siguiendo el mismo criterio que
+  // licenses-view/renewals-view/dashboard-view: en consolidado, cada renglón dice de qué empresa es.
   const groups = useMemo(() => {
     if (groupBy === 'license') {
       // Group by license
@@ -76,7 +98,8 @@ export function CostsView({ licenses, assignments }: Props) {
       assignments.forEach(a => {
         const lic = licMap[a.license_id]
         if (!lic) return
-        if (!m[lic.id]) m[lic.id] = { name: lic.name, count: 0, annualCost: 0 }
+        const nombre = consolidado ? `${lic.name} · ${nombreDeEmpresa(lic.empresa_id)}` : lic.name
+        if (!m[lic.id]) m[lic.id] = { name: nombre, count: 0, annualCost: 0 }
         m[lic.id].count++
         m[lic.id].annualCost += licAnnualCost(lic)
       })
@@ -86,13 +109,13 @@ export function CostsView({ licenses, assignments }: Props) {
     if (groupBy === 'company') {
       const m: Record<string, { name: string; count: number; annualCost: number }> = {}
       licenses.forEach(l => {
-        const key = l.company || 'Sin empresa'
+        const key = nombreDeEmpresa(l.empresa_id)
         if (!m[key]) m[key] = { name: key, count: 0, annualCost: 0 }
       })
       assignments.forEach(a => {
         const lic = licMap[a.license_id]
         if (!lic) return
-        const key = lic.company || 'Sin empresa'
+        const key = nombreDeEmpresa(lic.empresa_id)
         if (!m[key]) m[key] = { name: key, count: 0, annualCost: 0 }
         m[key].count++
         m[key].annualCost += licAnnualCost(lic)
@@ -103,8 +126,11 @@ export function CostsView({ licenses, assignments }: Props) {
     if (groupBy === 'sede') {
       const m: Record<string, { name: string; count: number; annualCost: number }> = {}
       assignments.forEach(a => {
-        const key = a.employee?.sede || 'Sin sede'
-        if (!m[key]) m[key] = { name: key, count: 0, annualCost: 0 }
+        const lic = licMap[a.license_id]
+        const sede = a.employee?.sede || 'Sin sede'
+        const key = consolidado ? `${lic?.empresa_id ?? ''}::${sede}` : sede
+        const nombre = consolidado ? `${sede} · ${nombreDeEmpresa(lic?.empresa_id)}` : sede
+        if (!m[key]) m[key] = { name: nombre, count: 0, annualCost: 0 }
         m[key].count++
         m[key].annualCost += costPerAssignment(a.license_id)
       })
@@ -114,13 +140,16 @@ export function CostsView({ licenses, assignments }: Props) {
     // dept
     const m: Record<string, { name: string; count: number; annualCost: number }> = {}
     assignments.forEach(a => {
-      const key = a.employee?.dept || 'Sin departamento'
-      if (!m[key]) m[key] = { name: key, count: 0, annualCost: 0 }
+      const lic = licMap[a.license_id]
+      const dept = a.employee?.dept || 'Sin departamento'
+      const key = consolidado ? `${lic?.empresa_id ?? ''}::${dept}` : dept
+      const nombre = consolidado ? `${dept} · ${nombreDeEmpresa(lic?.empresa_id)}` : dept
+      if (!m[key]) m[key] = { name: nombre, count: 0, annualCost: 0 }
       m[key].count++
       m[key].annualCost += costPerAssignment(a.license_id)
     })
     return Object.values(m).sort((a, b) => b.annualCost - a.annualCost)
-  }, [groupBy, licenses, assignments, licMap, costPerAssignment])
+  }, [groupBy, licenses, assignments, licMap, costPerAssignment, consolidado, nombreDeEmpresa])
 
   const maxGroupCost = groups[0]?.annualCost ?? 1
 
@@ -174,7 +203,7 @@ export function CostsView({ licenses, assignments }: Props) {
               <tr key={l.id} className="border-t border-brand-10 hover:bg-brand-10/30">
                 <td className="px-4 py-2.5 font-semibold text-brand-100">{l.name}</td>
                 <td className="px-4 py-2.5">
-                  <span className="inline-flex px-2 py-0.5 rounded text-xs font-semibold bg-brand-10 text-brand">{l.company}</span>
+                  <span className="inline-flex px-2 py-0.5 rounded text-xs font-semibold bg-brand-10 text-brand">{nombreDeEmpresa(l.empresa_id)}</span>
                 </td>
                 <td className="px-4 py-2.5">
                   <span className={`inline-flex px-2 py-0.5 rounded text-xs font-semibold ${l.billing_cycle === 'monthly' ? 'bg-warning-10 text-warning-150' : 'bg-ink-10 text-ink-100'}`}>
@@ -235,7 +264,7 @@ export function CostsView({ licenses, assignments }: Props) {
           {groups.map((g, i) => (
             <div key={g.name} className="flex items-center gap-3">
               <div className="w-5 text-right text-xs text-ink-60 flex-shrink-0">{i + 1}</div>
-              <div className="w-40 text-sm font-medium text-brand-100 truncate flex-shrink-0">{g.name}</div>
+              <div className="w-40 text-sm font-medium text-brand-100 truncate flex-shrink-0" title={g.name}>{g.name}</div>
               <div className="flex-1 h-5 bg-ink-10 rounded-full overflow-hidden">
                 <div
                   className="h-full bg-gradient-to-r from-brand to-brand-60 rounded-full transition-all"

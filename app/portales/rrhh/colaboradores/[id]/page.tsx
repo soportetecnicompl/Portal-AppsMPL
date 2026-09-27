@@ -54,15 +54,15 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
       getContratos(alcance, verComp, id),
       getContratoVigente(alcance, verComp, id),
       getMovimientos(alcance, verComp, id),
-      getEquiposAsignados(alcance, id),
-      getLicenciasAsignadas(alcance, id),
+      getEquiposAsignados(ambito, alcance, id),
+      getLicenciasAsignadas(ambito, alcance, id),
       getDocumentos(alcance, id),
       getDetalle(alcance, id),
       getDepartamentos(ambito, { incluirInactivos: true }),
       // `false`: cambiar de puesto no necesita la banda salarial, así que no se pide. Lo que no
       // se pide, no viaja — ni al servidor de render ni al navegador.
       getPuestos(ambito, false),
-      getProcesos(alcance, hoy, { employeeId: id, abiertos: true }),
+      getProcesos(alcance, ambito, hoy, { employeeId: id, abiertos: true }),
       // El alcance ya se comprobó arriba con `getColaborador`: si no alcanzara, la página
       // ya devolvió notFound antes de llegar acá.
       getIncapacidadesDe(alcance, id),

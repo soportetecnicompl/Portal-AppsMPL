@@ -319,8 +319,14 @@ describe('asignarPuesto', () => {
     // Si falla el movimiento queda un hueco en la bitácora: visible. Al revés quedaría un
     // movimiento diciendo que alguien cambió de puesto cuando no cambió — una bitácora que miente
     // no sirve para nada.
-    expect(bloque.indexOf('update({ puesto_id: puestoId })'))
-      .toBeLessThan(bloque.indexOf("from('rrhh_movimientos')"))
+    //
+    // Desde el cliente con ámbito (Incremento 2, Task 2) la escritura es `db.escribir('employees',
+    // …)`, no un `.update(...)` suelto. Se busca el argumento en su propia línea (el archivo es
+    // CRLF: una cadena que cruce el salto de línea con \n nunca matchea, ver
+    // docs sobre "Tests que leen el fuente + CRLF").
+    const i = bloque.indexOf("{ puesto_id: puestoId }, 'Ese colaborador'")
+    expect(i, 'no encuentra el db.escribir del puesto').toBeGreaterThan(-1)
+    expect(i).toBeLessThan(bloque.indexOf("from('rrhh_movimientos')"))
   })
 
   it('no escribe nada cuando el puesto no cambió', () => {
@@ -360,7 +366,11 @@ describe('asignarDepartamento', () => {
   it('ahora también CAMBIA, no sólo asigna: lee el valor anterior', () => {
     // La sección "Sin departamento" de Catálogos sólo lista a quien no tiene ninguno, así que a
     // quien ya tenía uno no había forma de moverlo.
-    expect(bloque).toContain("select('departamento_id')")
+    //
+    // Desde que `employees` pasa por `clienteConAmbito` (Incremento 2, Task 2), la lectura ya no
+    // es un `.select('departamento_id')` suelto: es `db.tabla('employees', 'departamento_id')`,
+    // que el cliente ya filtra por ámbito.
+    expect(bloque).toContain("db.tabla('employees', 'departamento_id')")
   })
 
   it('no escribe nada cuando el departamento no cambió', () => {
@@ -368,8 +378,11 @@ describe('asignarDepartamento', () => {
   })
 
   it('escribe el departamento ANTES del movimiento', () => {
-    expect(bloque.indexOf('update({ departamento_id: departamentoId })'))
-      .toBeLessThan(bloque.indexOf("from('rrhh_movimientos')"))
+    // Desde el cliente con ámbito (Incremento 2, Task 2) la escritura es
+    // `db.escribir('employees', …)`. Ver la nota de CRLF en el test análogo de asignarPuesto.
+    const i = bloque.indexOf("{ departamento_id: departamentoId }, 'Ese colaborador'")
+    expect(i, 'no encuentra el db.escribir del departamento').toBeGreaterThan(-1)
+    expect(i).toBeLessThan(bloque.indexOf("from('rrhh_movimientos')"))
   })
 
   it('NO registra movimiento cuando antes no había departamento', () => {

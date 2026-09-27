@@ -1,6 +1,8 @@
 'use client'
 import type { DashboardStats, License, ActivityLog } from '@/lib/it-manager/types'
 import { licAnnualCost } from '@/lib/it-manager/types'
+import { nombresDeEmpresa } from '@/lib/empresas/ambito'
+import type { Empresa } from '@/lib/empresas/types'
 import { fechaCorta, moneda } from '@/lib/formato'
 import { estadoRenovacion } from '@/lib/it-manager/fechas'
 import {
@@ -18,14 +20,14 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 
-interface Props { stats: DashboardStats }
+interface Props { stats: DashboardStats; empresas: Empresa[] }
 
-export function DashboardView({ stats }: Props) {
+export function DashboardView({ stats, empresas }: Props) {
   return (
     <div className="space-y-6">
       <StatGrid stats={stats} />
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <UpcomingRenewals renewals={stats.upcomingRenewals} />
+        <UpcomingRenewals renewals={stats.upcomingRenewals} empresas={empresas} />
         <RecentActivity activity={stats.recentActivity} />
       </div>
     </div>
@@ -91,7 +93,7 @@ function StatGrid({ stats }: { stats: DashboardStats }) {
 }
 
 // ─── Upcoming Renewals ───────────────────────────────────────
-function UpcomingRenewals({ renewals }: { renewals: (License & { daysUntil: number })[] }) {
+function UpcomingRenewals({ renewals, empresas }: { renewals: (License & { daysUntil: number })[]; empresas: Empresa[] }) {
   return (
     <div className="bg-ink-0 rounded-md border border-brand-10 shadow-2">
       <div className="px-5 py-4 border-b border-brand-10">
@@ -107,20 +109,21 @@ function UpcomingRenewals({ renewals }: { renewals: (License & { daysUntil: numb
             <p className="text-sm">Sin vencimientos próximos</p>
           </div>
         ) : (
-          renewals.slice(0, 5).map((l) => <RenewalCard key={l.id} license={l} />)
+          renewals.slice(0, 5).map((l) => <RenewalCard key={l.id} license={l} empresas={empresas} />)
         )}
       </div>
     </div>
   )
 }
 
-function RenewalCard({ license: l }: { license: License & { daysUntil: number } }) {
+function RenewalCard({ license: l, empresas }: { license: License & { daysUntil: number }; empresas: Empresa[] }) {
   const days = l.daysUntil
   const color = days < 30 ? { text: 'text-error-100', bg: 'bg-error-10' }
     : days < 60 ? { text: 'text-warning-150', bg: 'bg-warning-10' }
     : { text: 'text-success-150', bg: 'bg-success-10' }
 
   const annual = licAnnualCost(l) * l.total_units
+  const empresaNombre = nombresDeEmpresa(empresas).get(l.empresa_id) ?? 'Empresa desconocida'
 
   return (
     <div className="flex items-center gap-3 p-3 rounded-sm border border-brand-10 hover:border-brand-30 transition-colors">
@@ -131,7 +134,7 @@ function RenewalCard({ license: l }: { license: License & { daysUntil: number } 
       <div className="flex-1 min-w-0">
         <p className="text-sm font-semibold text-brand-100 truncate">{l.name} <span className="font-normal text-ink-60">{l.plan}</span></p>
         <p className="text-[11px] text-ink-60 truncate">
-          {l.company} · {l.provider} · Vence: {l.renewal_date}
+          {empresaNombre} · {l.provider} · Vence: {l.renewal_date}
           {' · '}
           <span className={
             estadoRenovacion(days) === 'urgente' ? 'text-error-150 font-semibold' :

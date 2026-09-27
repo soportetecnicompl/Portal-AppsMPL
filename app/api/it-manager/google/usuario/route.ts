@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireITManagerPerms } from '@/lib/it-manager/guard'
-import { getSupabase } from '@/lib/supabase/server'
 import { tenantDeEmpresa } from '@/lib/google/tenants'
 import { obtenerUsuario } from '@/lib/google/directorio'
 import { asignacionesDeTenant } from '@/lib/google/licencias'
 import { ultimoAccesoReal } from '@/lib/google/cruce'
-import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
+import { type Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { puedeGoogle } from '@/lib/google/permisos'
 import type { Perms } from '@/lib/it-manager/permissions'
 
@@ -37,10 +37,12 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Falta employeeId' }, { status: 400 })
   }
 
-  const db = getSupabase()
-  let q = db.from('employees').select('id,email,empresa_id')
-  q = aplicarAmbito(q, ambito)
-  const { data } = await q.eq('id', employeeId).maybeSingle()
+  // `clienteConAmbito` y no un `getSupabase()` crudo con `aplicarAmbito` encima: el filtro de
+  // empresa queda DENTRO del envoltorio, que es la regla estricta que verifica
+  // `lib/empresas/tablas.test.ts`. El `.eq('id', …)` y el `.maybeSingle()` encadenan igual, porque
+  // `tabla()` devuelve el builder ya filtrado.
+  const db = clienteConAmbito(ambito)
+  const { data } = await db.tabla('employees', 'id,email,empresa_id').eq('id', employeeId).maybeSingle()
 
   // `empresa_id` es nullable en esta tabla: un empleado sin empresa asignada no tiene tenant,
   // y eso NO es un error, es el mismo "no conectado" que una empresa sin Workspace.

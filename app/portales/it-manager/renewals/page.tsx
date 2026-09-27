@@ -1,9 +1,11 @@
 import { getLicenses } from '@/lib/it-manager/queries'
+import { requireITManagerPerms } from '@/lib/it-manager/guard'
 import { RenewalsView } from '@/components/it-manager/renewals-view'
 import { diasHastaRenovacion } from '@/lib/it-manager/fechas'
 
 export default async function RenewalsPage() {
-  const licenses = await getLicenses()
+  const { ambito, empresas } = await requireITManagerPerms()
+  const licenses = await getLicenses(ambito)
 
   // La renovación es el último día del mes indicado (ver lib/it-manager/fechas).
   // El cálculo anterior vivía aquí duplicado y daba por vencida toda licencia
@@ -26,7 +28,7 @@ export default async function RenewalsPage() {
           {due30.length} en los próximos 30 días · {due90.length} en los próximos 90 días
         </p>
       </div>
-      <RenewalsView allLicenses={withDays} />
+      <RenewalsView allLicenses={withDays} empresas={empresas} />
     </div>
   )
 }

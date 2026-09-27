@@ -7,6 +7,7 @@ import { getCentrosCosto, getDepartamentos } from './catalogos'
 import {
   alcanzaAEmpresa, aplicarAmbito, empresaParaEscribir, type Ambito,
 } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { errorDeEscrituraAcotada } from '@/lib/empresas/escritura'
 import type { CentroCosto } from './types'
 
@@ -178,6 +179,9 @@ export async function actualizarDepartamento(
   // el nombre del departamento: sin esto, IT Manager seguiría mostrando el nombre viejo en la
   // tabla, el reporte de costos y el selector de tickets hasta que alguien editara a cada
   // persona una por una.
+  // Sigue con `.from()` directo a propósito: es un UPDATE masivo filtrado por `departamento_id`
+  // (una FK, no la PK), y los cuatro verbos de `clienteConAmbito` no cubren ese caso —`escribir`
+  // acota siempre por `id`—. `aplicarAmbito` es el filtro real y sigue aplicándose.
   if (parche.nombre !== undefined) {
     let qDept = sb.from('employees').update({ dept: parche.nombre as string }).eq('departamento_id', id)
     qDept = aplicarAmbito(qDept, permitido.ambito)
@@ -224,6 +228,8 @@ export async function fusionarDepartamentos(origenId: string, destinoId: string)
   }
 
   const sb = getSupabase()
+  // Mismo caso que en `actualizarDepartamento`: UPDATE masivo por `departamento_id` (FK), no por
+  // `id`. No entra en `db.escribir`. `aplicarAmbito` sigue siendo el filtro real.
   let qMover = sb.from('employees').update({ departamento_id: destinoId }).eq('departamento_id', origenId)
   qMover = aplicarAmbito(qMover, permitido.ambito)
   const { error: errorMover } = await qMover
@@ -266,20 +272,21 @@ export async function asignarDepartamento(
   if ('error' in permitido) return permitido
 
   const sb = getSupabase()
+  const db = clienteConAmbito(permitido.ambito)
 
-  let qAntes = sb.from('employees').select('departamento_id').eq('id', employeeId)
-  qAntes = aplicarAmbito(qAntes, permitido.ambito)
-  const { data: antes, error: errorAntes } = await qAntes.maybeSingle()
+  const { data: antes, error: errorAntes } = await db.tabla('employees', 'departamento_id')
+    .eq('id', employeeId)
+    .maybeSingle()
   if (errorAntes) return { error: `No se pudo leer el departamento actual: ${errorAntes.message}` }
   if (!antes) return { error: 'Ese colaborador no existe o está fuera de tu ámbito' }
 
   const anterior = (antes as { departamento_id: string | null } | null)?.departamento_id ?? null
   if (anterior === departamentoId) return { ok: true }
 
-  let qUpdate = sb.from('employees').update({ departamento_id: departamentoId }).eq('id', employeeId)
-  qUpdate = aplicarAmbito(qUpdate, permitido.ambito)
-  const { error } = await qUpdate
-  if (error) return { error: error.message }
+  const errorUpdate = await db.escribir(
+    'employees', employeeId, { departamento_id: departamentoId }, 'Ese colaborador',
+  )
+  if (errorUpdate) return { error: errorUpdate }
 
   // Ver el bloque de arriba: de "sin departamento" a uno no es un traslado.
   if (anterior !== null) {
@@ -331,10 +338,11 @@ export async function asignarPuesto(
   if ('error' in permitido) return permitido
 
   const sb = getSupabase()
+  const db = clienteConAmbito(permitido.ambito)
 
-  let qAntes = sb.from('employees').select('puesto_id').eq('id', employeeId)
-  qAntes = aplicarAmbito(qAntes, permitido.ambito)
-  const { data: antes, error: errorAntes } = await qAntes.maybeSingle()
+  const { data: antes, error: errorAntes } = await db.tabla('employees', 'puesto_id')
+    .eq('id', employeeId)
+    .maybeSingle()
   if (errorAntes) return { error: `No se pudo leer el puesto actual: ${errorAntes.message}` }
   if (!antes) return { error: 'Ese colaborador no existe o está fuera de tu ámbito' }
 
@@ -343,10 +351,10 @@ export async function asignarPuesto(
   // de renglones que no dicen nada, y taparía los que sí.
   if (anterior === puestoId) return { ok: true }
 
-  let qUpdate = sb.from('employees').update({ puesto_id: puestoId }).eq('id', employeeId)
-  qUpdate = aplicarAmbito(qUpdate, permitido.ambito)
-  const { error } = await qUpdate
-  if (error) return { error: error.message }
+  const errorUpdate = await db.escribir(
+    'employees', employeeId, { puesto_id: puestoId }, 'Ese colaborador',
+  )
+  if (errorUpdate) return { error: errorUpdate }
 
   const nombres = await nombresDeCatalogo('rrhh_puestos', [anterior, puestoId])
   await sb.from('rrhh_movimientos').insert({
@@ -399,6 +407,12 @@ async function nombresDeCatalogo(
  *
  * Y el `.select('id')`, por lo de siempre: un `update` acotado que no toca ninguna fila devuelve
  * `error: null`, o sea éxito silencioso. Ver lib/empresas/escritura.ts.
+ *
+ * OJO, ESTA FUNCIÓN HOY LANZA SIEMPRE. El Incremento 2 le puso un guard a `db.escribir` que
+ * rechaza cualquier cambio que incluya `empresa_id`, y eso es justo lo único que esta función
+ * escribe. No tiene llamadores, así que no rompe nada en producción, pero no la conectes tal
+ * como está: el §8.2 necesita primero un verbo propio en `clienteConAmbito` para el traslado.
+ * Está explicado en PENDIENTES.md.
  */
 export async function asignarEmpresa(employeeId: string, empresaId: string): Promise<Resultado> {
   const permitido = await exigirEdicion()
@@ -408,9 +422,8 @@ export async function asignarEmpresa(employeeId: string, empresaId: string): Pro
     return { error: 'Esa empresa de destino está fuera de tu ámbito' }
   }
 
-  let q = getSupabase().from('employees').update({ empresa_id: empresaId }).eq('id', employeeId)
-  q = aplicarAmbito(q, permitido.ambito)
-  const error = errorDeEscrituraAcotada(await q.select('id'), 'Ese colaborador')
+  const db = clienteConAmbito(permitido.ambito)
+  const error = await db.escribir('employees', employeeId, { empresa_id: empresaId }, 'Ese colaborador')
   if (error) return { error }
   revalidar()
   return { ok: true }

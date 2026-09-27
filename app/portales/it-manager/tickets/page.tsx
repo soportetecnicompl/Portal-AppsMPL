@@ -1,8 +1,12 @@
 import { getTickets } from '@/lib/it-manager/ticket-queries'
 import { getFeriados } from '@/lib/rrhh/solicitudes'
+import { requireITManagerPerms } from '@/lib/it-manager/guard'
 import { TicketsView } from '@/components/it-manager/tickets-view'
+import { esConsolidado } from '@/lib/empresas/ambito'
 
 export default async function TicketsPage() {
+  const { ambito, empresas } = await requireITManagerPerms()
+
   // Los catálogos de empleados, equipos y licencias ya no se precargan aquí:
   // solo servían para los `<select>` de los modales, y ahora se piden a
   // /api/it-manager/catalogos cuando se abre uno.
@@ -12,7 +16,7 @@ export default async function TicketsPage() {
   // algoritmo— y bajan como props porque la vista es un componente cliente.
   // Un fallo acá NO se traga: sin feriados los plazos salen cortos, y es mejor
   // que la pantalla lo diga que calcular mal en silencio.
-  const [tickets, feriados] = await Promise.all([getTickets(), getFeriados()])
+  const [tickets, feriados] = await Promise.all([getTickets(ambito), getFeriados()])
 
   const open      = tickets.filter(t => t.status === 'abierto').length
   const progress  = tickets.filter(t => t.status === 'en_progreso').length
@@ -38,6 +42,8 @@ export default async function TicketsPage() {
         tickets={tickets}
         feriados={[...feriados.fechas]}
         aniosConMoviles={[...feriados.aniosConMoviles]}
+        empresas={empresas}
+        consolidado={esConsolidado(ambito)}
       />
     </div>
   )

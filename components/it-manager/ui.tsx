@@ -331,6 +331,41 @@ export function InfoRow({ label, children }: { label: string; children: React.Re
   )
 }
 
+// ─── Alta ─────────────────────────────────────────────────────
+/**
+ * El botón de alta de IT Manager, apagado en el consolidado.
+ *
+ * §7 del diseño: «en consolidado no se crea nada. Los botones de alta se desactivan con el texto
+ * "elegí una empresa para crear"». La barrera REAL está en el servidor —`empresaParaEscribir`
+ * lanza, y `clienteConAmbito` la llama antes de todo insert— pero esa barrera lanza, no devuelve
+ * un error: los tres call sites de IT Manager hacen `await createX(...)` dentro de un
+ * `startTransition` sin `try/catch`, así que sin este botón el primer clic de un super admin en
+ * el consolidado no da ni toast ni mensaje, y el modal se queda abierto.
+ *
+ * Existe como componente compartido —y no copiado tres veces— porque son tres pantallas con
+ * exactamente el mismo texto y el mismo criterio; el patrón equivalente de RRHH
+ * (`alta-colaborador.tsx`, `catalogos-view.tsx`) es el molde.
+ */
+export function BotonCrear({
+  etiqueta, consolidado, onClick,
+}: {
+  etiqueta: string
+  /** Si el ámbito activo es el consolidado. Sale de `esConsolidado(ambito)` en el server. */
+  consolidado: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={consolidado}
+      title={consolidado ? 'Elegí una empresa para crear' : undefined}
+      className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors disabled:bg-coral-60 disabled:text-coral-30 disabled:hover:bg-coral-60"
+    >
+      {consolidado ? 'Elegí una empresa para crear' : etiqueta}
+    </button>
+  )
+}
+
 // ─── Exportar ─────────────────────────────────────────────────
 export function BotonExportar({
   nombreArchivo, onGenerar, etiqueta = 'Exportar CSV', deshabilitado = false,

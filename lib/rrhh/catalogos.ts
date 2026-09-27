@@ -1,6 +1,7 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { columnasPuesto, marcarCompensacion, type PuestoBase, type PuestoCompensacion, type PuestoVisible } from './compensacion'
 import type { CentroCosto, Departamento } from './types'
 import {
@@ -113,9 +114,8 @@ export async function contarPorDepartamento(ambito: Ambito): Promise<{
   porDepartamento: Record<string, number>
   sinDepartamento: number
 }> {
-  let q = getSupabase().from('employees').select('departamento_id').eq('status', 'active')
-  q = aplicarAmbito(q, ambito)
-  const { data, error } = await q
+  const db = clienteConAmbito(ambito)
+  const { data, error } = await db.tabla('employees', 'departamento_id').eq('status', 'active')
   if (error) throw new Error(`No se pudo contar el padrón por departamento: ${error.message}`)
 
   const filas = (data ?? []) as unknown as { departamento_id: string | null }[]
@@ -143,8 +143,8 @@ export async function contarPorDepartamento(ambito: Ambito): Promise<{
  */
 export async function getResumenPuestos(ambito: Ambito): Promise<Map<string, ResumenPuesto>> {
   const sb = getSupabase()
-  let qPersonas = sb.from('employees').select('id,puesto_id').eq('status', 'active')
-  qPersonas = aplicarAmbito(qPersonas, ambito)
+  const db = clienteConAmbito(ambito)
+  const qPersonas = db.tabla('employees', 'id,puesto_id').eq('status', 'active')
   const [{ data: personas, error: e1 }, { data: contratos, error: e2 }] = await Promise.all([
     qPersonas,
     sb.from('rrhh_contratos').select('employee_id,tipo,jornada').eq('vigente', true),

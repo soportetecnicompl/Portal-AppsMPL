@@ -1,11 +1,11 @@
 'use server'
 import { revalidatePath } from 'next/cache'
-import { getSupabase } from '@/lib/supabase/server'
 import { requireAccionGoogle } from './google-guard'
 import { logActivity } from './activity'
 import { notifyITManagerChange } from './realtime'
 import { tenantDeEmpresa } from '@/lib/google/tenants'
-import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
+import { type Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito, type ClienteConAmbito } from '@/lib/empresas/cliente'
 import {
   crearUsuario, obtenerUsuario, actualizarUsuario,
   cerrarSesiones as cerrarSesionesApi, generarCodigos as generarCodigosApi,
@@ -37,15 +37,30 @@ interface FilaEmpleado {
   empresa_id: string | null
 }
 
-/** Lee el empleado y su tenant, o devuelve el error que corresponde. */
+/**
+ * Lee el empleado y su tenant, o devuelve el error que corresponde.
+ *
+ * Devuelve TAMBIÉN el `db` que usó. No es comodidad: es para que la acción que sigue escriba con
+ * el MISMO cliente con el que leyó —la bitácora, el relleno del correo— en vez de armar un segundo
+ * `clienteConAmbito` sobre el mismo ámbito.
+ */
 async function empleadoYTenant(
   employeeId: string,
   ambito: Ambito,
-): Promise<{ error: string } | { empleado: FilaEmpleado; tenant: TenantGoogle }> {
-  const db = getSupabase()
-  let consulta = db.from('employees').select('id,first_name,last_name,email,empresa_id')
-  consulta = aplicarAmbito(consulta, ambito)
-  const { data } = await consulta.eq('id', employeeId).maybeSingle()
+): Promise<
+  { error: string } | { empleado: FilaEmpleado; tenant: TenantGoogle; db: ClienteConAmbito }
+> {
+  // El filtro de empresa lo aplica `db.tabla(...)` adentro del envoltorio, no esta función: es la
+  // regla estricta del guardián (`lib/empresas/tablas.test.ts`), que no admite un `.from()` directo
+  // sobre una tabla de tenant. Antes acá había un `getSupabase()` crudo sobre el padrón seguido de
+  // `aplicarAmbito` a mano — filtraba igual, pero dejaba la garantía en manos de quien escribiera
+  // la próxima consulta. (El comentario tampoco puede NOMBRAR la tabla junto al método: el guardián
+  // compara texto, no código, y una mención en prosa cuenta igual que una consulta.)
+  const db = clienteConAmbito(ambito)
+  const { data } = await db
+    .tabla('employees', 'id,first_name,last_name,email,empresa_id')
+    .eq('id', employeeId)
+    .maybeSingle()
 
   const empleado = data as FilaEmpleado | null
   if (!empleado) return { error: 'Ese empleado no existe' }
@@ -58,7 +73,7 @@ async function empleadoYTenant(
   const tenant = await tenantDeEmpresa(empleado.empresa_id)
   if (!tenant) return { error: SIN_TENANT }
 
-  return { empleado, tenant }
+  return { empleado, tenant, db }
 }
 
 /** Lo que hay que mostrar en el formulario de alta antes de que el admin confirme. */
@@ -115,7 +130,7 @@ export async function altaGoogle(entrada: {
 
     const ctx = await empleadoYTenant(entrada.employeeId, ambito)
     if ('error' in ctx) return { error: ctx.error }
-    const { empleado, tenant } = ctx
+    const { empleado, tenant, db } = ctx
 
     const correo = entrada.correo.trim().toLowerCase()
     if (!correo.endsWith(`@${tenant.dominio}`)) {
@@ -139,13 +154,18 @@ export async function altaGoogle(entrada: {
     // Pero tampoco puede ser silencioso, o nadie se entera de por qué la ficha quedó sin correo.
     const correoFicha = (empleado.email ?? '').trim().toLowerCase()
     if (!correoFicha) {
-      const { error } = await getSupabase()
-        .from('employees')
-        .update({ email: correo })
-        .eq('id', empleado.id)
-      if (error) {
+      // `db.escribir` en vez de un `update(...).eq(...)` suelto: acota por id Y por empresa, y
+      // distingue "no escribí nada" de "escribí" (PostgREST devuelve `error: null` en los dos
+      // casos sin el `.select()` que el envoltorio agrega). Devuelve el mensaje, no un `{ error }`.
+      const fallo = await db.escribir(
+        'employees',
+        empleado.id,
+        { email: correo },
+        `la ficha de ${empleado.first_name} ${empleado.last_name}`,
+      )
+      if (fallo) {
         console.error('[google] no se pudo guardar el correo en la ficha del empleado', {
-          employeeId: empleado.id, code: error.code, message: error.message,
+          employeeId: empleado.id, fallo,
         })
       }
     }
@@ -153,8 +173,10 @@ export async function altaGoogle(entrada: {
     // La diferencia se registra en la bitácora ADEMÁS de mostrarse: quien mira la pantalla puede
     // cerrarla, pero el desenlace de "por qué esta cuenta quedó huérfana" tiene que quedar escrito.
     const distinto = !!correoFicha && correoFicha !== correo
+    // La empresa del renglón es la del EMPLEADO afectado, no el ámbito activo de quien opera: ver
+    // el docstring de `logActivity`. En consolidado el ámbito no sabe a qué empresa atribuirlo.
     await logActivity(
-      actor, 'google_user_create',
+      db, empleado.empresa_id, actor, 'google_user_create',
       distinto
         ? `Cuenta de Google creada: ${correo} (la ficha del empleado dice ${correoFicha})`
         : `Cuenta de Google creada: ${correo}`,
@@ -184,7 +206,13 @@ async function cuentaExistente(
   ambito: Ambito,
 ): Promise<
   | { error: string }
-  | { empleado: FilaEmpleado; tenant: TenantGoogle; cuenta: UsuarioGoogle; correo: string }
+  | {
+      empleado: FilaEmpleado
+      tenant: TenantGoogle
+      db: ClienteConAmbito
+      cuenta: UsuarioGoogle
+      correo: string
+    }
 > {
   const ctx = await empleadoYTenant(employeeId, ambito)
   if ('error' in ctx) return ctx
@@ -212,18 +240,20 @@ export async function suspenderGoogle(entrada: {
     if ('error' in ctx) return { error: ctx.error }
 
     await actualizarUsuario(ctx.tenant, ctx.correo, { suspended: true })
-    await logActivity(actor, 'google_user_suspend', `Cuenta de Google suspendida: ${ctx.correo}`, {
-      employeeId: ctx.empleado.id,
-    })
+    await logActivity(
+      ctx.db, ctx.empleado.empresa_id, actor, 'google_user_suspend',
+      `Cuenta de Google suspendida: ${ctx.correo}`, { employeeId: ctx.empleado.id },
+    )
 
     // Suspender no cierra las sesiones abiertas de inmediato en todos los productos. Si este paso
     // falla, la suspensión YA ocurrió: el mensaje tiene que decirlo o parece que no pasó nada.
     if (entrada.cerrarSesiones) {
       try {
         await cerrarSesionesApi(ctx.tenant, ctx.correo)
-        await logActivity(actor, 'google_signout', `Sesiones cerradas: ${ctx.correo}`, {
-          employeeId: ctx.empleado.id,
-        })
+        await logActivity(
+          ctx.db, ctx.empleado.empresa_id, actor, 'google_signout',
+          `Sesiones cerradas: ${ctx.correo}`, { employeeId: ctx.empleado.id },
+        )
       } catch (e) {
         await revalidate()
         return {
@@ -247,9 +277,10 @@ export async function reactivarGoogle(entrada: { employeeId: string }): Promise<
     if ('error' in ctx) return { error: ctx.error }
 
     await actualizarUsuario(ctx.tenant, ctx.correo, { suspended: false })
-    await logActivity(actor, 'google_user_restore', `Cuenta de Google reactivada: ${ctx.correo}`, {
-      employeeId: ctx.empleado.id,
-    })
+    await logActivity(
+      ctx.db, ctx.empleado.empresa_id, actor, 'google_user_restore',
+      `Cuenta de Google reactivada: ${ctx.correo}`, { employeeId: ctx.empleado.id },
+    )
     await revalidate()
     return { success: true }
   } catch (e) {
@@ -265,9 +296,10 @@ export async function cerrarSesionesGoogle(entrada: { employeeId: string }): Pro
     if ('error' in ctx) return { error: ctx.error }
 
     await cerrarSesionesApi(ctx.tenant, ctx.correo)
-    await logActivity(actor, 'google_signout', `Sesiones cerradas: ${ctx.correo}`, {
-      employeeId: ctx.empleado.id,
-    })
+    await logActivity(
+      ctx.db, ctx.empleado.empresa_id, actor, 'google_signout',
+      `Sesiones cerradas: ${ctx.correo}`, { employeeId: ctx.empleado.id },
+    )
     await revalidate()
     return { success: true }
   } catch (e) {
@@ -297,9 +329,10 @@ export async function resetearGoogle(entrada: {
     })
 
     // Se registra el HECHO, nunca el secreto.
-    await logActivity(actor, 'google_password_reset', `Contraseña de Google restablecida: ${ctx.correo}`, {
-      employeeId: ctx.empleado.id,
-    })
+    await logActivity(
+      ctx.db, ctx.empleado.empresa_id, actor, 'google_password_reset',
+      `Contraseña de Google restablecida: ${ctx.correo}`, { employeeId: ctx.empleado.id },
+    )
     await revalidate()
 
     return { data: { correo: ctx.correo, contrasena } }
@@ -330,9 +363,10 @@ export async function codigosGoogle(entrada: {
     }
 
     const codigos = await generarCodigosApi(ctx.tenant, ctx.correo)
-    await logActivity(actor, 'google_codes_generate', `Códigos de respaldo generados: ${ctx.correo}`, {
-      employeeId: ctx.empleado.id,
-    })
+    await logActivity(
+      ctx.db, ctx.empleado.empresa_id, actor, 'google_codes_generate',
+      `Códigos de respaldo generados: ${ctx.correo}`, { employeeId: ctx.empleado.id },
+    )
 
     return { data: { correo: ctx.correo, codigos } }
   } catch (e) {

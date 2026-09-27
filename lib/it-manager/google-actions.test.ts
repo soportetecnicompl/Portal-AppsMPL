@@ -30,10 +30,15 @@ vi.mock('@/lib/supabase/server', () => ({
       // de la consulta. `maybeSingle` es el mock `empleado`, que decide qué devuelve la fila.
       //
       // `filtroEq`/`filtroIn` GRABAN con qué columna y valor se llamó, en vez de ignorarlo: sin
-      // eso, esta cadena pasaría igual aunque `aplicarAmbito` desapareciera de
+      // eso, esta cadena pasaría igual aunque el filtro de empresa desapareciera de
       // `empleadoYTenant`, porque `maybeSingle` resuelve a `empleado` sin importar qué filtro se
       // aplicó. Son la única red que prueba que la consulta SE FILTRÓ, no solo que el resultado
       // "sin fila" se maneja bien.
+      //
+      // Desde que las dos consultas pasan por `clienteConAmbito`, el filtro lo aplica el
+      // envoltorio en vez de esta función — pero sobre ESTE mismo doble, así que `filtroEq` y
+      // `filtroIn` siguen viendo exactamente la misma llamada y las dos aserciones de aislamiento
+      // no cambiaron.
       select: () => {
         const cadena = {
           eq: (col: string, val: unknown) => { filtroEq(col, val); return cadena },
@@ -42,7 +47,21 @@ vi.mock('@/lib/supabase/server', () => ({
         }
         return cadena
       },
-      update: () => ({ eq: vi.fn().mockResolvedValue({ error: null }) }),
+      // El camino de ESCRITURA (`db.escribir`, que usa `altaGoogle` para rellenar el correo de la
+      // ficha) encadena distinto que el de lectura: `update(...).eq('id', …)`, después el filtro de
+      // empresa que agrega el envoltorio, y al final un `.select('id')` — ese `select` no es
+      // decorativo, es lo único que distingue "actualicé la fila" de "el filtro no encontró nada".
+      // Por eso devuelve una fila: sin ella, `errorDeEscrituraAcotada` daría "está fuera de tu
+      // ámbito". Graba en los mismos `filtroEq`/`filtroIn` que la lectura, así que el update
+      // acotado también queda cubierto por las aserciones de aislamiento.
+      update: () => {
+        const cadena = {
+          eq: (col: string, val: unknown) => { filtroEq(col, val); return cadena },
+          in: (col: string, vals: unknown) => { filtroIn(col, vals); return cadena },
+          select: () => Promise.resolve({ data: [{ id: 'emp-1' }], error: null }),
+        }
+        return cadena
+      },
     }),
   }),
 }))
@@ -57,6 +76,20 @@ const TENANT = {
 }
 
 const AMBITO = { tipo: 'una' as const, empresaId: 'e1' }
+
+/**
+ * Los dos argumentos que `logActivity` ganó al mergear multiempresa (Incremento 2): el cliente con
+ * ámbito y la empresa del renglón, ANTES del actor.
+ *
+ * La empresa se asierta EXACTA —`'e1'`, la del empleado del fixture— y no con `expect.anything()`:
+ * un renglón de `activity_log` pertenece a la empresa de la FILA AFECTADA, no al ámbito activo de
+ * quien opera. Si alguna acción de Google pasara el ámbito del operador, en consolidado quedaría
+ * atribuido mal (o rompería), y esta aserción es lo que lo atrapa.
+ */
+const DB_Y_EMPRESA = [
+  expect.objectContaining({ insertarEnEmpresa: expect.any(Function) }),
+  'e1',
+] as const
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -83,7 +116,7 @@ describe('altaGoogle', () => {
     const textoRegistrado = JSON.stringify(logActivity.mock.calls)
     expect(textoRegistrado).not.toContain(res.data!.contrasena)
     expect(logActivity).toHaveBeenCalledWith(
-      'jefe@mpl.hn', 'google_user_create',
+      ...DB_Y_EMPRESA, 'jefe@mpl.hn', 'google_user_create',
       expect.stringContaining('ana.paz@mpl.hn'), { employeeId: 'emp-1' },
     )
   })
@@ -151,10 +184,11 @@ describe('altaGoogle', () => {
       await altaGoogle({ employeeId: 'emp-1', correo: 'ana.paz2@mpl.hn' })
 
       expect(logActivity).toHaveBeenCalledWith(
-        'jefe@mpl.hn', 'google_user_create',
+        ...DB_Y_EMPRESA, 'jefe@mpl.hn', 'google_user_create',
         expect.stringContaining('ana.paz@mpl.hn'), { employeeId: 'emp-1' },
       )
-      expect(logActivity.mock.calls[0][2]).toContain('ana.paz2@mpl.hn')
+      // La descripcion se corrio del indice 2 al 4: `db` y `empresaId` van adelante.
+      expect(logActivity.mock.calls[0][4]).toContain('ana.paz2@mpl.hn')
     })
 
     it('si coinciden, no hay nada que avisar', async () => {
@@ -190,7 +224,7 @@ describe('suspenderGoogle', () => {
     expect(res.success).toBe(true)
     expect(actualizarUsuario).toHaveBeenCalledWith(expect.anything(), 'ana.paz@mpl.hn', { suspended: true })
     expect(logActivity).toHaveBeenCalledWith(
-      'jefe@mpl.hn', 'google_user_suspend',
+      ...DB_Y_EMPRESA, 'jefe@mpl.hn', 'google_user_suspend',
       expect.stringContaining('ana.paz@mpl.hn'), { employeeId: 'emp-1' },
     )
   })
@@ -296,7 +330,7 @@ describe('reactivarGoogle', () => {
     expect(res.success).toBe(true)
     expect(actualizarUsuario).toHaveBeenCalledWith(expect.anything(), 'ana.paz@mpl.hn', { suspended: false })
     expect(logActivity).toHaveBeenCalledWith(
-      'jefe@mpl.hn', 'google_user_restore',
+      ...DB_Y_EMPRESA, 'jefe@mpl.hn', 'google_user_restore',
       expect.any(String), { employeeId: 'emp-1' },
     )
   })
@@ -317,7 +351,7 @@ describe('cerrarSesionesGoogle', () => {
     expect(res.success).toBe(true)
     expect(cerrarSesionesGoogleApi).toHaveBeenCalledWith(expect.anything(), 'ana.paz@mpl.hn')
     expect(logActivity).toHaveBeenCalledWith(
-      'jefe@mpl.hn', 'google_signout',
+      ...DB_Y_EMPRESA, 'jefe@mpl.hn', 'google_signout',
       expect.stringContaining('ana.paz@mpl.hn'), { employeeId: 'emp-1' },
     )
   })

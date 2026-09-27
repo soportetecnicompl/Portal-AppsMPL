@@ -3,7 +3,7 @@ import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA } from './alcance'
 import { requireRrhhPerms } from './guard'
-import { aplicarAmbito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { aniosIncompletos, contarDiasHabiles, expandirDias } from './habiles'
 import { puedeAccionar, type EstadoSolicitud, type TipoSolicitable } from './estados-solicitud'
 import { validarAnticipacion } from './anticipacion'
@@ -338,9 +338,10 @@ export async function cargarSaldoInicial(
   const sb = getSupabase()
   const hoy = new Date().toISOString().slice(0, 10)
 
-  let qEmp = sb.from('employees').select('start_date').eq('id', employeeId)
-  qEmp = aplicarAmbito(qEmp, ambito)
-  const { data: emp, error: errorEmp } = await qEmp.maybeSingle()
+  const db = clienteConAmbito(ambito)
+  const { data: emp, error: errorEmp } = await db.tabla('employees', 'start_date')
+    .eq('id', employeeId)
+    .maybeSingle()
   if (errorEmp) return { ok: false, error: errorEmp.message }
 
   const inicio = (emp as { start_date: string | null } | null)?.start_date ?? null

@@ -53,9 +53,18 @@ function groupByDate(logs: ActivityLog[]) {
 interface Props {
   logs: ActivityLog[]
   compact?: boolean
+  /**
+   * Cómo se llama la empresa de un movimiento. SOLO se pasa en el consolidado (§7: «una columna
+   * de empresa en cada tabla»); en una empresa sola queda `undefined` y no se pinta nada, porque
+   * repetir el mismo nombre en cada renglón no dice nada que la franja de arriba no diga ya.
+   *
+   * Llega como función y no como lista de empresas para que el feed siga sin saber de
+   * `lib/empresas`: quien lo usa ya resolvió el mapa.
+   */
+  nombreEmpresa?: (log: ActivityLog) => string
 }
 
-export function ActivityFeed({ logs, compact = false }: Props) {
+export function ActivityFeed({ logs, compact = false, nombreEmpresa }: Props) {
   if (logs.length === 0) {
     return (
       <div className="text-center py-12 text-ink-60">
@@ -91,8 +100,11 @@ export function ActivityFeed({ logs, compact = false }: Props) {
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className={`text-brand-100 leading-snug ${compact ? 'text-xs' : 'text-sm'}`}>{log.description}</p>
-                    {(log.employee || log.actor_email) && (
+                    {(log.employee || log.actor_email || nombreEmpresa) && (
                       <p className="text-[10px] text-ink-60 mt-0.5">
+                        {nombreEmpresa && (
+                          <span className="font-semibold text-brand mr-1.5">{nombreEmpresa(log)}</span>
+                        )}
                         {log.employee && <>{log.employee.first_name} {log.employee.last_name}</>}
                         {log.employee && log.actor_email && ' · '}
                         {log.actor_email && <>por {log.actor_email}</>}
