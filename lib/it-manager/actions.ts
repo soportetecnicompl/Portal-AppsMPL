@@ -46,7 +46,7 @@ const NO_AUTORIZADO = { error: 'No tienes permiso para esta acción' }
  * historial no dice quién hizo el cambio, que era el hueco más grande de la
  * auditoría 2026-08-21.
  */
-async function logActivity(
+export async function logActivity(
   actor: string,
   type: ActivityType,
   description: string,
