@@ -30,6 +30,14 @@ const GRUPO: Record<ActivityType, FilterGroup> = {
   ticket_update:   'tickets',
   ticket_delete:   'tickets',
   ticket_comment:  'tickets',
+  // Incremento 1 de Google Workspace: las seis son acciones sobre la cuenta de
+  // un empleado, así que caen en el mismo grupo que onboarding/offboarding.
+  google_user_create:    'usuarios',
+  google_user_suspend:   'usuarios',
+  google_user_restore:   'usuarios',
+  google_password_reset: 'usuarios',
+  google_codes_generate: 'usuarios',
+  google_signout:        'usuarios',
 }
 
 const FILTER_LABELS: Record<FilterGroup, string> = {

@@ -28,6 +28,12 @@ export type ActivityType =
   | 'ticket_update'
   | 'ticket_delete'
   | 'ticket_comment'
+  | 'google_user_create'
+  | 'google_user_suspend'
+  | 'google_user_restore'
+  | 'google_password_reset'
+  | 'google_codes_generate'
+  | 'google_signout'
 
 export interface Employee {
   id: string
