@@ -94,7 +94,7 @@ describe('altaGoogle', () => {
   })
 })
 
-import { suspenderGoogle, reactivarGoogle } from './google-actions'
+import { suspenderGoogle, reactivarGoogle, cerrarSesionesGoogle } from './google-actions'
 
 const CUENTA = {
   primaryEmail: 'ana.paz@mpl.hn',
@@ -124,7 +124,8 @@ describe('suspenderGoogle', () => {
   })
 
   it('con cerrarSesiones, también cierra las sesiones abiertas', async () => {
-    await suspenderGoogle({ employeeId: 'emp-1', cerrarSesiones: true })
+    const res = await suspenderGoogle({ employeeId: 'emp-1', cerrarSesiones: true })
+    expect(res.success).toBe(true)
     expect(cerrarSesionesGoogleApi).toHaveBeenCalledWith(expect.anything(), 'ana.paz@mpl.hn')
   })
 
@@ -147,6 +148,7 @@ describe('suspenderGoogle', () => {
   it('tampoco a un admin delegado', async () => {
     obtenerUsuario.mockResolvedValue({ ...CUENTA, isDelegatedAdmin: true })
     const res = await suspenderGoogle({ employeeId: 'emp-1' })
+    expect(res.error).toContain('administrador')
     expect(actualizarUsuario).not.toHaveBeenCalled()
   })
 
@@ -193,5 +195,37 @@ describe('reactivarGoogle', () => {
       'jefe@mpl.hn', 'google_user_restore',
       expect.any(String), { employeeId: 'emp-1' },
     )
+  })
+})
+
+describe('cerrarSesionesGoogle', () => {
+  beforeEach(() => {
+    empleado.mockResolvedValue({
+      data: { id: 'emp-1', first_name: 'Ana', last_name: 'Paz', email: 'ana.paz@mpl.hn', empresa_id: 'e1' },
+    })
+    obtenerUsuario.mockResolvedValue(CUENTA)
+    cerrarSesionesGoogleApi.mockResolvedValue(undefined)
+  })
+
+  it('cierra las sesiones y lo registra', async () => {
+    const res = await cerrarSesionesGoogle({ employeeId: 'emp-1' })
+
+    expect(res.success).toBe(true)
+    expect(cerrarSesionesGoogleApi).toHaveBeenCalledWith(expect.anything(), 'ana.paz@mpl.hn')
+    expect(logActivity).toHaveBeenCalledWith(
+      'jefe@mpl.hn', 'google_signout',
+      expect.stringContaining('ana.paz@mpl.hn'), { employeeId: 'emp-1' },
+    )
+  })
+
+  // El candado vale también acá: cerrar las sesiones de un super admin es empujarlo fuera de su
+  // propia consola, que es medio camino a quedarse con el tenant.
+  it('no cierra las sesiones de un admin de Google', async () => {
+    obtenerUsuario.mockResolvedValue({ ...CUENTA, isAdmin: true })
+
+    const res = await cerrarSesionesGoogle({ employeeId: 'emp-1' })
+
+    expect(res.error).toContain('administrador')
+    expect(cerrarSesionesGoogleApi).not.toHaveBeenCalled()
   })
 })
