@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useState } from 'react'
+import { AccionesCuentaGoogle } from './acciones-cuenta'
 
 export interface EstadoCuentaGoogle {
   conectado: boolean
@@ -72,40 +73,36 @@ export function PanelCuentaGoogle({ employeeId }: { employeeId: string }) {
 
   if (!datos.existe) {
     return (
-      <p className="text-sm text-gray-600">
-        Esta persona no tiene cuenta en {datos.dominio}.
-      </p>
+      <div className="space-y-3">
+        <p className="text-sm text-gray-600">Esta persona no tiene cuenta en {datos.dominio}.</p>
+        <AccionesCuentaGoogle employeeId={employeeId} estado={datos} alRefrescar={reintentar} />
+      </div>
     )
   }
 
   return (
-    <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-      <dt className="text-gray-500">Cuenta</dt>
-      <dd className="font-medium">{datos.correo}</dd>
+    <div className="space-y-4">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+        <dt className="text-gray-500">Cuenta</dt>
+        <dd className="font-medium">{datos.correo}</dd>
 
-      <dt className="text-gray-500">Estado</dt>
-      <dd>{datos.suspendido ? 'Suspendida' : 'Activa'}</dd>
+        <dt className="text-gray-500">Estado</dt>
+        <dd>{datos.suspendido ? 'Suspendida' : 'Activa'}</dd>
 
-      <dt className="text-gray-500">Verificación en dos pasos</dt>
-      <dd>{datos.tiene2FA ? 'Sí' : 'No'}</dd>
+        <dt className="text-gray-500">Verificación en dos pasos</dt>
+        <dd>{datos.tiene2FA ? 'Sí' : 'No'}</dd>
 
-      <dt className="text-gray-500">Último acceso</dt>
-      <dd>{datos.ultimoAcceso ? fmt.format(new Date(datos.ultimoAcceso)) : 'Nunca'}</dd>
+        <dt className="text-gray-500">Último acceso</dt>
+        <dd>{datos.ultimoAcceso ? fmt.format(new Date(datos.ultimoAcceso)) : 'Nunca'}</dd>
 
-      <dt className="text-gray-500">Unidad organizativa</dt>
-      <dd>{datos.ou}</dd>
+        <dt className="text-gray-500">Unidad organizativa</dt>
+        <dd>{datos.ou}</dd>
 
-      <dt className="text-gray-500">Licencia</dt>
-      <dd>{datos.licencia ?? 'Sin licencia asignada'}</dd>
+        <dt className="text-gray-500">Licencia</dt>
+        <dd>{datos.licencia ?? 'Sin licencia asignada'}</dd>
+      </dl>
 
-      {datos.esAdmin && (
-        <>
-          <dt className="text-gray-500">Aviso</dt>
-          <dd className="text-amber-700">
-            Es administrador en Google: el portal no ejecuta acciones sobre esta cuenta.
-          </dd>
-        </>
-      )}
-    </dl>
+      <AccionesCuentaGoogle employeeId={employeeId} estado={datos} alRefrescar={reintentar} />
+    </div>
   )
 }

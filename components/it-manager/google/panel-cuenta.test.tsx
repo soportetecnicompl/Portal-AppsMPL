@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
+
+vi.mock('../permission-context', () => ({ usePerms: () => ({ role: 'admin' as const }) }))
+vi.mock('@/lib/it-manager/google-actions', () => ({
+  altaGoogle: vi.fn(), correoSugerido: vi.fn(), suspenderGoogle: vi.fn(),
+  reactivarGoogle: vi.fn(), resetearGoogle: vi.fn(), codigosGoogle: vi.fn(),
+  cerrarSesionesGoogle: vi.fn(),
+}))
+
 import { PanelCuentaGoogle } from './panel-cuenta'
 
 let fetchMock: ReturnType<typeof vi.fn>

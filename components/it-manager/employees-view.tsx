@@ -306,7 +306,7 @@ function EmployeeDetailPanel(p: PanelProps) {
         )}
 
         {viewTab === 'google' && (
-          <PanelCuentaGoogle employeeId={selected.id} />
+          <PanelCuentaGoogle key={selected.id} employeeId={selected.id} />
         )}
       </div>
     </>
