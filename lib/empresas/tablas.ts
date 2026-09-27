@@ -62,4 +62,16 @@ export const ARCHIVOS_EXENTOS: readonly string[] = [
   // sobre la fila encontrada, no con un filtro en la consulta. Y la empresa del alta la decide
   // `empresaParaEscribir(ambito)`, no el formulario. Ver los comentarios en `crearColaborador`.
   'lib/rrhh/padron-actions.ts',
+  //
+  // El panel de cuentas huérfanas de Google. Filtra por empresa, pero NO con `aplicarAmbito`, y
+  // es a propósito: la página recorre UN TENANT A LA VEZ. Los tenants salen de
+  // `tenantsDeEmpresas(empresaIds)` y `empresaIds` se deriva del ámbito que devolvió
+  // `requireITManagerPerms`, así que cada consulta lleva `.eq('empresa_id', tenant.empresa_id)`
+  // con un id que YA pasó por el ámbito. Meter `aplicarAmbito` encima agregaría un segundo filtro
+  // sobre la misma columna: en el caso "varias" sería un `.in()` redundante y en el caso "una"
+  // un `.eq()` repetido — ruido que sugiere que el filtro real está en otro lado.
+  //
+  // Lo que sostiene esta exención es que `empresaIds` no sale de la petición: sale del guard. El
+  // día que la página acepte una empresa por querystring, esta exención deja de ser cierta.
+  'app/portales/it-manager/google/page.tsx',
 ]

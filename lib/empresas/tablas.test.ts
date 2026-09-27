@@ -15,7 +15,25 @@ import { ARCHIVOS_EXENTOS, TABLAS_CON_EMPRESA, TABLAS_DERIVADAS } from './tablas
  * este repo solo en Windows, por los saltos de línea CRLF.
  */
 
-const DIRS = ['lib/rrhh', 'lib/it-manager']
+/**
+ * `app` entró con el Incremento de Google Workspace.
+ *
+ * Hasta entonces el guardián solo miraba `lib/`, y eso dejaba fuera a los route handlers y a las
+ * páginas de servidor, que consultan `employees` igual que cualquier módulo de `lib`. El agujero
+ * de aislamiento cruzado que este mismo branch cerró salió justamente de un archivo que nadie
+ * estaba mirando, así que la red se extiende a donde vive el código nuevo.
+ */
+const DIRS = ['lib/rrhh', 'lib/it-manager', 'app']
+
+/**
+ * Se aceptan `.ts` y `.tsx`: en `app/` una página de servidor es un `.tsx` y consulta la base
+ * igual que un `.ts`. Se excluyen los dos sufijos de test — un test que menciona la tabla no es
+ * una consulta de producción.
+ */
+function esFuente(nombre: string): boolean {
+  if (nombre.endsWith('.test.ts') || nombre.endsWith('.test.tsx')) return false
+  return nombre.endsWith('.ts') || nombre.endsWith('.tsx')
+}
 
 async function archivosTs(dir: string): Promise<string[]> {
   const entradas = await readdir(dir, { withFileTypes: true })
@@ -23,7 +41,7 @@ async function archivosTs(dir: string): Promise<string[]> {
   for (const e of entradas) {
     const ruta = join(dir, e.name)
     if (e.isDirectory()) salida.push(...(await archivosTs(ruta)))
-    else if (e.name.endsWith('.ts') && !e.name.endsWith('.test.ts')) salida.push(ruta)
+    else if (esFuente(e.name)) salida.push(ruta)
   }
   return salida
 }
