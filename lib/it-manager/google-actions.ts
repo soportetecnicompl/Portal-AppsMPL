@@ -2,7 +2,7 @@
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
 import { requireAccionGoogle } from './google-guard'
-import { logActivity } from './actions'
+import { logActivity } from './activity'
 import { notifyITManagerChange } from './realtime'
 import { tenantDeEmpresa } from '@/lib/google/tenants'
 import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
@@ -92,7 +92,24 @@ export async function altaGoogle(entrada: {
   employeeId: string
   correo: string
   ou?: string
-}): Promise<ResultadoCon<{ correo: string; contrasena: string }>> {
+}): Promise<ResultadoCon<{
+  correo: string
+  contrasena: string
+  /**
+   * El correo que tiene la FICHA del empleado, y SOLO cuando difiere del que se acaba de crear.
+   *
+   * `employees.email` es `text unique not null`, así que en producción casi nunca está vacío: el
+   * relleno de abajo es un camino muerto y el caso real es este otro. El portal enlaza la cuenta
+   * de Google con el empleado POR CORREO, así que si no coinciden pierde el vínculo con la cuenta
+   * que acaba de crear: la ficha sigue diciendo "no tiene cuenta", el panel la lista en "Cuentas
+   * sin empleado" y suspender/resetear/códigos fallan con "La cuenta X no existe".
+   *
+   * No se corrige sola a propósito (§7.1): se muestra la diferencia y se deja la decisión en
+   * manos de quien mira. Pisar `employees.email` desde acá sería escribir el padrón de RRHH
+   * desde IT sin que nadie lo pida.
+   */
+  correoFicha?: string
+}>> {
   try {
     const { email: actor, ambito } = await requireAccionGoogle('alta')
 
@@ -120,7 +137,8 @@ export async function altaGoogle(entrada: {
     // Best-effort, igual que `logActivity`: la cuenta YA existe en Google y la contraseña ya está
     // en la mano, así que un fallo escribiendo esta columna no puede tumbar la acción entera.
     // Pero tampoco puede ser silencioso, o nadie se entera de por qué la ficha quedó sin correo.
-    if (!empleado.email) {
+    const correoFicha = (empleado.email ?? '').trim().toLowerCase()
+    if (!correoFicha) {
       const { error } = await getSupabase()
         .from('employees')
         .update({ email: correo })
@@ -132,12 +150,19 @@ export async function altaGoogle(entrada: {
       }
     }
 
-    await logActivity(actor, 'google_user_create', `Cuenta de Google creada: ${correo}`, {
-      employeeId: empleado.id,
-    })
+    // La diferencia se registra en la bitácora ADEMÁS de mostrarse: quien mira la pantalla puede
+    // cerrarla, pero el desenlace de "por qué esta cuenta quedó huérfana" tiene que quedar escrito.
+    const distinto = !!correoFicha && correoFicha !== correo
+    await logActivity(
+      actor, 'google_user_create',
+      distinto
+        ? `Cuenta de Google creada: ${correo} (la ficha del empleado dice ${correoFicha})`
+        : `Cuenta de Google creada: ${correo}`,
+      { employeeId: empleado.id },
+    )
     await revalidate()
 
-    return { data: { correo, contrasena } }
+    return { data: { correo, contrasena, ...(distinto ? { correoFicha } : {}) } }
   } catch (e) {
     return { error: (e as Error).message }
   }

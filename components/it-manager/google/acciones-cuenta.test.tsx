@@ -129,3 +129,95 @@ describe('AccionesCuentaGoogle', () => {
     expect(altaGoogle).not.toHaveBeenCalled()
   })
 })
+
+const SIN_CUENTA = { conectado: true, existe: false, dominio: 'mpl.hn' }
+
+/**
+ * §7.1 del diseño: el correo se PROPONE, no se impone. Antes la sugerencia iba directo a
+ * `altaGoogle` sin pasar por nadie, así que con un homónimo (`juan.perez` ya tomado) el alta
+ * devolvía "Ya existe una cuenta con ese correo" y no había forma de crear `juan.perez2` desde
+ * el portal.
+ */
+describe('alta de Google: el correo sugerido es editable', () => {
+  beforeEach(() => {
+    correoSugerido.mockResolvedValue({ data: { correo: 'juan.perez@mpl.hn', dominio: 'mpl.hn', ou: '/' } })
+    altaGoogle.mockResolvedValue({ data: { correo: 'juan.perez@mpl.hn', contrasena: 'Temp-1234-abcd' } })
+  })
+
+  it('el botón abre el formulario con la sugerencia, sin crear nada todavía', async () => {
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={SIN_CUENTA} alRefrescar={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: 'Crear cuenta de Google' }))
+
+    expect(await screen.findByDisplayValue('juan.perez@mpl.hn')).toBeTruthy()
+    expect(altaGoogle).not.toHaveBeenCalled()
+  })
+
+  it('el correo editado es el que llega a altaGoogle', async () => {
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={SIN_CUENTA} alRefrescar={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: 'Crear cuenta de Google' }))
+    const campo = await screen.findByDisplayValue('juan.perez@mpl.hn')
+    await user.clear(campo)
+    await user.type(campo, 'juan.perez2@mpl.hn')
+    await user.click(screen.getByRole('button', { name: 'Crear cuenta' }))
+
+    expect(altaGoogle).toHaveBeenCalledWith({
+      employeeId: 'emp-1', correo: 'juan.perez2@mpl.hn', ou: '/',
+    })
+  })
+
+  it('Cancelar cierra el formulario sin crear la cuenta', async () => {
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={SIN_CUENTA} alRefrescar={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: 'Crear cuenta de Google' }))
+    await screen.findByDisplayValue('juan.perez@mpl.hn')
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }))
+
+    expect(screen.queryByDisplayValue('juan.perez@mpl.hn')).toBeNull()
+    expect(altaGoogle).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * La otra mitad de §7.1: si la cuenta se crea con un correo distinto al de la ficha, el portal
+ * pierde el vínculo con la cuenta que acaba de crear —la ficha sigue diciendo "no tiene cuenta" y
+ * la cuenta aparece en "Cuentas sin empleado"— sin nada que lo explique.
+ */
+describe('alta de Google: la diferencia con la ficha se muestra', () => {
+  beforeEach(() => {
+    correoSugerido.mockResolvedValue({ data: { correo: 'juan.perez@mpl.hn', dominio: 'mpl.hn', ou: '/' } })
+  })
+
+  it('avisa cuando el correo creado no coincide con el del empleado', async () => {
+    altaGoogle.mockResolvedValue({
+      data: { correo: 'juan.perez2@mpl.hn', contrasena: 'Temp-1234-abcd', correoFicha: 'juan.perez@mpl.hn' },
+    })
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={SIN_CUENTA} alRefrescar={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: 'Crear cuenta de Google' }))
+    await screen.findByDisplayValue('juan.perez@mpl.hn')
+    await user.click(screen.getByRole('button', { name: 'Crear cuenta' }))
+
+    const aviso = await screen.findByText(/no va a encontrar esta cuenta/i)
+    expect(aviso.textContent).toContain('juan.perez2@mpl.hn')
+    expect(aviso.textContent).toContain('juan.perez@mpl.hn')
+  })
+
+  it('sin diferencia no aparece ningún aviso', async () => {
+    altaGoogle.mockResolvedValue({ data: { correo: 'juan.perez@mpl.hn', contrasena: 'Temp-1234-abcd' } })
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={SIN_CUENTA} alRefrescar={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: 'Crear cuenta de Google' }))
+    await screen.findByDisplayValue('juan.perez@mpl.hn')
+    await user.click(screen.getByRole('button', { name: 'Crear cuenta' }))
+
+    await screen.findByText('Contraseña temporal')
+    expect(screen.queryByText(/no va a encontrar esta cuenta/i)).toBeNull()
+  })
+})

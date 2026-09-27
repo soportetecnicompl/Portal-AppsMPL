@@ -18,7 +18,10 @@ vi.mock('@/lib/google/directorio', () => ({
   cerrarSesiones: cerrarSesionesGoogleApi,
   ErrorGoogle: class extends Error {},
 }))
-vi.mock('./actions', () => ({ logActivity }))
+// `logActivity` se mockea desde `./activity`: salió de `actions.ts` para dejar de ser una Server
+// Action pública. `Resultado`/`ResultadoCon` siguen viniendo de `./actions`, pero son type-only y
+// TypeScript los borra en compilación, así que no hay nada que mockear.
+vi.mock('./activity', () => ({ logActivity }))
 vi.mock('@/lib/supabase/server', () => ({
   getSupabase: () => ({
     from: () => ({
@@ -122,6 +125,44 @@ describe('altaGoogle', () => {
 
     expect(res.error).toBe('Ese empleado no existe')
     expect(crearUsuario).not.toHaveBeenCalled()
+  })
+
+  /**
+   * §7.1, la otra mitad. `employees.email` es `text unique not null`, así que el empleado casi
+   * siempre YA tiene correo: si la cuenta se crea con otro (un homónimo obliga a `ana.paz2`), el
+   * portal pierde el vínculo con la cuenta que acaba de crear. No se corrige sola — se informa.
+   */
+  describe('cuando el correo creado difiere del de la ficha', () => {
+    beforeEach(() => {
+      empleado.mockResolvedValue({
+        data: { id: 'emp-1', first_name: 'Ana', last_name: 'Paz', email: 'ana.paz@mpl.hn', empresa_id: 'e1' },
+      })
+    })
+
+    it('devuelve el correo de la ficha para que la pantalla muestre la diferencia', async () => {
+      const res = await altaGoogle({ employeeId: 'emp-1', correo: 'ana.paz2@mpl.hn' })
+
+      expect(res.error).toBeUndefined()
+      expect(res.data?.correo).toBe('ana.paz2@mpl.hn')
+      expect(res.data?.correoFicha).toBe('ana.paz@mpl.hn')
+    })
+
+    it('la diferencia también queda escrita en la bitácora', async () => {
+      await altaGoogle({ employeeId: 'emp-1', correo: 'ana.paz2@mpl.hn' })
+
+      expect(logActivity).toHaveBeenCalledWith(
+        'jefe@mpl.hn', 'google_user_create',
+        expect.stringContaining('ana.paz@mpl.hn'), { employeeId: 'emp-1' },
+      )
+      expect(logActivity.mock.calls[0][2]).toContain('ana.paz2@mpl.hn')
+    })
+
+    it('si coinciden, no hay nada que avisar', async () => {
+      const res = await altaGoogle({ employeeId: 'emp-1', correo: 'Ana.Paz@mpl.hn' })
+
+      expect(res.data?.correo).toBe('ana.paz@mpl.hn')
+      expect(res.data?.correoFicha).toBeUndefined()
+    })
   })
 })
 

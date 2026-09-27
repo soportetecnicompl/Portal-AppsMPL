@@ -58,6 +58,10 @@ export function AccionesCuentaGoogle({
   const [pendiente, startTransition] = useTransition()
   const [error, setError] = useState<string | null>(null)
   const [secreto, setSecreto] = useState<{ titulo: string; valores: string[] } | null>(null)
+  /** El formulario del alta. `null` mientras no se pidió la sugerencia. */
+  const [formAlta, setFormAlta] = useState<{ correo: string; ou: string } | null>(null)
+  /** La diferencia entre el correo creado y el de la ficha. Ver §7.1. */
+  const [aviso, setAviso] = useState<string | null>(null)
 
   // Lo que se muestra u oculta acá es COSMÉTICO: quien decide es `requireAccionGoogle` en el
   // servidor. Esto solo evita ofrecer un botón que va a ser rechazado.
@@ -73,15 +77,33 @@ export function AccionesCuentaGoogle({
     )
   }
 
-  const correr = (fn: () => Promise<{ error?: string; data?: unknown; success?: true }>, titulo?: string) => {
+  const correr = (
+    fn: () => Promise<{ error?: string; data?: unknown; success?: true }>,
+    titulo?: string,
+    alExito?: () => void,
+  ) => {
     setError(null)
     setSecreto(null)
+    setAviso(null)
     startTransition(async () => {
       const res = await fn()
       if (res.error) { setError(res.error); return }
+      alExito?.()
 
-      const data = res.data as { contrasena?: string; codigos?: string[] } | undefined
+      const data = res.data as
+        { contrasena?: string; codigos?: string[]; correo?: string; correoFicha?: string } | undefined
       const valores = data?.contrasena ? [data.contrasena] : data?.codigos
+
+      // §7.1: si la cuenta se creó con un correo distinto al de la ficha, el portal PIERDE el
+      // vínculo con la cuenta que acaba de crear. No se arregla solo: se dice.
+      if (data?.correoFicha && data.correo) {
+        setAviso(
+          `La cuenta se creó como ${data.correo}, pero la ficha del empleado dice ${data.correoFicha}. ` +
+          'Mientras no coincidan, el portal no va a encontrar esta cuenta: la ficha va a seguir diciendo ' +
+          'que no tiene cuenta y la cuenta va a aparecer en «Cuentas sin empleado». Corregí el correo en ' +
+          'la ficha del empleado, o el de la cuenta en admin.google.com, para enlazarlos.',
+        )
+      }
 
       // Con secreto en pantalla NO se refresca: refrescar remonta este componente y se lo lleva
       // puesto. Lo destraba el botón "Ya lo copié" del propio `SecretoUnaVez`, que es además el
@@ -97,23 +119,81 @@ export function AccionesCuentaGoogle({
     alRefrescar()
   }
 
+  /**
+   * Pide la sugerencia y ABRE el formulario, en vez de crear la cuenta de una.
+   *
+   * §7.1: el correo se PROPONE, no se impone. Sin este paso, un homónimo (`juan.perez` ya
+   * tomado) devolvía "Ya existe una cuenta con ese correo" y no había forma de crear
+   * `juan.perez2` desde el portal.
+   */
+  const abrirAlta = () => {
+    setError(null)
+    setAviso(null)
+    startTransition(async () => {
+      const sugerido = await correoSugerido(employeeId)
+      if (sugerido.error) { setError(sugerido.error); return }
+      setFormAlta({ correo: sugerido.data!.correo, ou: sugerido.data!.ou })
+    })
+  }
+
+  const avisoAlta = aviso && <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded p-2">{aviso}</p>
+
   if (!estado.existe) {
     if (!puede('alta')) return null
     return (
       <div className="space-y-2">
-        <button
-          type="button"
-          disabled={pendiente}
-          onClick={() => correr(async () => {
-            const sugerido = await correoSugerido(employeeId)
-            if (sugerido.error) return { error: sugerido.error }
-            return altaGoogle({ employeeId, correo: sugerido.data!.correo, ou: sugerido.data!.ou })
-          }, 'Contraseña temporal')}
-          className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm disabled:opacity-40"
-        >
-          Crear cuenta de Google
-        </button>
+        {!formAlta ? (
+          <button
+            type="button"
+            disabled={pendiente}
+            onClick={abrirAlta}
+            className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm disabled:opacity-40"
+          >
+            Crear cuenta de Google
+          </button>
+        ) : (
+          <div className="space-y-2">
+            <label className="block text-xs font-medium text-ink-60" htmlFor="google-correo-alta">
+              Correo de la cuenta
+            </label>
+            <input
+              id="google-correo-alta"
+              type="text"
+              value={formAlta.correo}
+              onChange={e => setFormAlta({ ...formAlta, correo: e.target.value })}
+              className="w-full border border-brand-10 rounded-sm px-2 py-1.5 text-sm"
+            />
+            <p className="text-xs text-ink-60">
+              Se propone a partir del nombre. Podés editarlo: si ya hay un homónimo, usá otra
+              variante (por ejemplo, agregándole un número). Tiene que estar en el dominio de la
+              empresa.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={pendiente || !formAlta.correo.trim()}
+                onClick={() => correr(
+                  () => altaGoogle({ employeeId, correo: formAlta.correo, ou: formAlta.ou }),
+                  'Contraseña temporal',
+                  () => setFormAlta(null),
+                )}
+                className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm disabled:opacity-40"
+              >
+                Crear cuenta
+              </button>
+              <button
+                type="button"
+                disabled={pendiente}
+                onClick={() => { setFormAlta(null); setError(null) }}
+                className="border border-brand-10 text-sm px-3 py-1.5 rounded-sm disabled:opacity-40"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        )}
         {error && <p className="text-sm text-red-700">{error}</p>}
+        {avisoAlta}
         {secreto && (
           <SecretoUnaVez titulo={secreto.titulo} valores={secreto.valores} alDescartar={descartarSecreto} />
         )}
@@ -170,6 +250,7 @@ export function AccionesCuentaGoogle({
       )}
 
       {error && <p className="text-sm text-red-700">{error}</p>}
+      {avisoAlta}
       {secreto && (
         <SecretoUnaVez titulo={secreto.titulo} valores={secreto.valores} alDescartar={descartarSecreto} />
       )}

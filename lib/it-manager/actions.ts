@@ -12,7 +12,7 @@ import {
   idSchema, idsSchema, primerError, vincularSchema,
 } from './schemas'
 import { etiquetaEquipo } from './vinculos'
-import type { ActivityType } from './types'
+import { logActivity } from './activity'
 
 /**
  * Contrato de retorno de las Server Actions: o `error` con un mensaje en
@@ -41,30 +41,9 @@ const revalidate = async () => {
 const NO_AUTORIZADO = { error: 'No tienes permiso para esta acción' }
 
 // ─── Activity Log ───────────────────────────────────────────
-/**
- * Registra un movimiento. `actor` es el correo de la sesión: sin él el
- * historial no dice quién hizo el cambio, que era el hueco más grande de la
- * auditoría 2026-08-21.
- */
-export async function logActivity(
-  actor: string,
-  type: ActivityType,
-  description: string,
-  ids: { employeeId?: string | null; assetId?: string | null; licenseId?: string | null } = {},
-) {
-  const sb = getSupabase()
-  const { error } = await sb.from('activity_log').insert({
-    type,
-    description,
-    employee_id: ids.employeeId ?? null,
-    asset_id:    ids.assetId    ?? null,
-    license_id:  ids.licenseId  ?? null,
-    actor_email: actor,
-  })
-  // El log es best-effort: no debe tumbar la mutación que ya se hizo, pero
-  // tampoco desaparecer en silencio.
-  if (error) console.error('[it-manager] no se pudo registrar la actividad', error.message)
-}
+// `logActivity` vive en `./activity` (con `import 'server-only'`), NO acá:
+// todo export de un módulo `'use server'` es una Server Action pública, y el
+// escritor del log no valida nada. Ver el comentario de `activity.ts`.
 
 /*
   ── El alta de empleados NO vive acá ──
