@@ -5,14 +5,14 @@ import { requireAccionGoogle } from './google-guard'
 import { logActivity } from './actions'
 import { notifyITManagerChange } from './realtime'
 import { tenantDeEmpresa } from '@/lib/google/tenants'
-import { crearUsuario } from '@/lib/google/directorio'
+import { crearUsuario, obtenerUsuario, actualizarUsuario, cerrarSesiones as cerrarSesionesApi } from '@/lib/google/directorio'
 import { proponerCorreo } from '@/lib/google/correo'
 import { generarContrasena } from '@/lib/google/contrasena'
-import type { TenantGoogle } from '@/lib/google/tipos'
+import type { TenantGoogle, UsuarioGoogle } from '@/lib/google/tipos'
 
 // Se REUSAN los contratos de actions.ts en vez de redeclararlos: dos definiciones del mismo tipo
 // en el mismo módulo divergen en cuanto alguien toque una.
-import type { ResultadoCon } from './actions'
+import type { Resultado, ResultadoCon } from './actions'
 
 const PATH = '/portales/it-manager'
 
@@ -135,6 +135,112 @@ export async function altaGoogle(entrada: {
     await revalidate()
 
     return { data: { correo, contrasena } }
+  } catch (e) {
+    return { error: (e as Error).message }
+  }
+}
+
+/**
+ * El candado de §11: las cuentas que en Google son admin no se tocan desde el portal.
+ *
+ * Cuesta una llamada y cierra el peor escenario de tener la llave en Vercel — que alguien con rol
+ * `admin` en IT Manager se resetee la contraseña del super admin del dominio y herede el tenant.
+ * No aplica al alta: esa crea una cuenta que todavía no existe, y nace sin privilegios.
+ */
+const ES_ADMIN_GOOGLE =
+  'Esa cuenta es administrador en Google. Por seguridad, el portal no la toca: hacelo desde admin.google.com.'
+
+/** Resuelve empleado + tenant + cuenta viva, aplicando el candado. */
+async function cuentaExistente(
+  employeeId: string,
+): Promise<
+  | { error: string }
+  | { empleado: FilaEmpleado; tenant: TenantGoogle; cuenta: UsuarioGoogle; correo: string }
+> {
+  const ctx = await empleadoYTenant(employeeId)
+  if ('error' in ctx) return ctx
+
+  const correo = ctx.empleado.email.trim().toLowerCase()
+  if (!correo) {
+    return { error: 'Ese empleado no tiene correo cargado en el portal, así que no hay cuenta que buscar.' }
+  }
+
+  const cuenta = await obtenerUsuario(ctx.tenant, correo)
+  if (!cuenta) return { error: `La cuenta ${correo} no existe en ${ctx.tenant.dominio}` }
+  if (cuenta.isAdmin || cuenta.isDelegatedAdmin) return { error: ES_ADMIN_GOOGLE }
+
+  return { ...ctx, cuenta, correo }
+}
+
+export async function suspenderGoogle(entrada: {
+  employeeId: string
+  cerrarSesiones?: boolean
+}): Promise<Resultado> {
+  try {
+    const { email: actor } = await requireAccionGoogle('suspender')
+
+    const ctx = await cuentaExistente(entrada.employeeId)
+    if ('error' in ctx) return { error: ctx.error }
+
+    await actualizarUsuario(ctx.tenant, ctx.correo, { suspended: true })
+    await logActivity(actor, 'google_user_suspend', `Cuenta de Google suspendida: ${ctx.correo}`, {
+      employeeId: ctx.empleado.id,
+    })
+
+    // Suspender no cierra las sesiones abiertas de inmediato en todos los productos. Si este paso
+    // falla, la suspensión YA ocurrió: el mensaje tiene que decirlo o parece que no pasó nada.
+    if (entrada.cerrarSesiones) {
+      try {
+        await cerrarSesionesApi(ctx.tenant, ctx.correo)
+        await logActivity(actor, 'google_signout', `Sesiones cerradas: ${ctx.correo}`, {
+          employeeId: ctx.empleado.id,
+        })
+      } catch (e) {
+        await revalidate()
+        return {
+          error: `La cuenta quedó suspendida, pero no se pudieron cerrar sus sesiones abiertas: ${(e as Error).message}`,
+        }
+      }
+    }
+
+    await revalidate()
+    return { success: true }
+  } catch (e) {
+    return { error: (e as Error).message }
+  }
+}
+
+export async function reactivarGoogle(entrada: { employeeId: string }): Promise<Resultado> {
+  try {
+    const { email: actor } = await requireAccionGoogle('reactivar')
+
+    const ctx = await cuentaExistente(entrada.employeeId)
+    if ('error' in ctx) return { error: ctx.error }
+
+    await actualizarUsuario(ctx.tenant, ctx.correo, { suspended: false })
+    await logActivity(actor, 'google_user_restore', `Cuenta de Google reactivada: ${ctx.correo}`, {
+      employeeId: ctx.empleado.id,
+    })
+    await revalidate()
+    return { success: true }
+  } catch (e) {
+    return { error: (e as Error).message }
+  }
+}
+
+export async function cerrarSesionesGoogle(entrada: { employeeId: string }): Promise<Resultado> {
+  try {
+    const { email: actor } = await requireAccionGoogle('cerrar_sesiones')
+
+    const ctx = await cuentaExistente(entrada.employeeId)
+    if ('error' in ctx) return { error: ctx.error }
+
+    await cerrarSesionesApi(ctx.tenant, ctx.correo)
+    await logActivity(actor, 'google_signout', `Sesiones cerradas: ${ctx.correo}`, {
+      employeeId: ctx.empleado.id,
+    })
+    await revalidate()
+    return { success: true }
   } catch (e) {
     return { error: (e as Error).message }
   }
