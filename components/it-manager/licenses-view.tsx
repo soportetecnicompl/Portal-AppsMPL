@@ -5,17 +5,23 @@ import { KeyRound, DollarSign, Users, ClipboardList, Check, Pencil, Trash2, Aler
 import type { License, Employee } from '@/lib/it-manager/types'
 import { licAnnualCost, empName } from '@/lib/it-manager/types'
 import { createLicense, updateLicense, deleteLicense, assignLicense, revokeLicense } from '@/lib/it-manager/actions'
+import { nombresDeEmpresa } from '@/lib/empresas/ambito'
+import type { Empresa } from '@/lib/empresas/types'
 import { AsyncActivityFeed } from './activity-feed'
 import { useViewMode, ViewToggle } from './view-toggle'
 import { usePerms } from './permission-context'
 import { moneda } from '@/lib/formato'
 import { generarCsv } from '@/lib/csv'
 import { diasHastaRenovacion, estadoRenovacion } from '@/lib/it-manager/fechas'
-import { BotonExportar, Modal, Toasts, useConfirm, usePestanas, useToast } from './ui'
+import { BotonCrear, BotonExportar, Modal, Toasts, useConfirm, usePestanas, useToast } from './ui'
 
-interface Props { licenses: License[]; employees: Employee[] }
-
-const COMPANIES = ['MPL Asesores', 'Aisa Asistencias', 'Marcelo Pedemonte']
+interface Props {
+  licenses: License[]
+  employees: Employee[]
+  empresas: Empresa[]
+  /** `esConsolidado(ambito)`, resuelto en el servidor. Apaga el alta (§7). */
+  consolidado: boolean
+}
 
 function savingsPerYear(l: License): number {
   const unused = l.total_units - (l.assigned_count ?? 0)
@@ -76,20 +82,20 @@ function RenewalBadge({ date }: { date: string }) {
 }
 
 interface FormState {
-  name: string; provider: string; plan: string; company: string
+  name: string; provider: string; plan: string
   billing_cycle: 'annual' | 'monthly'; cost_per_unit: string; total_units: string
   renewal_date: string; payment_method: string; notes: string
 }
 
 const emptyForm: FormState = {
-  name: '', provider: '', plan: '', company: 'MPL Asesores',
+  name: '', provider: '', plan: '',
   billing_cycle: 'annual', cost_per_unit: '', total_units: '1',
   renewal_date: '', payment_method: '', notes: '',
 }
 
 function licenseToForm(l: License): FormState {
   return {
-    name: l.name, provider: l.provider, plan: l.plan, company: l.company,
+    name: l.name, provider: l.provider, plan: l.plan,
     billing_cycle: l.billing_cycle, cost_per_unit: String(l.cost_per_unit),
     total_units: String(l.total_units), renewal_date: l.renewal_date,
     payment_method: l.payment_method, notes: l.notes,
@@ -229,9 +235,11 @@ function AssignmentsPanel({
 }
 
 // ─── Main component ───────────────────────────────────────────
-export function LicensesView({ licenses, employees }: Props) {
+export function LicensesView({ licenses, employees, empresas, consolidado }: Props) {
   const router = useRouter()
   const { canCreate, canEdit, canDelete } = usePerms()
+  const nombresEmpresa = nombresDeEmpresa(empresas)
+  const empresaNombre = (l: License) => nombresEmpresa.get(l.empresa_id) ?? 'Empresa desconocida'
   const [isPending, startTransition] = useTransition()
   const [q, setQ] = useState('')
   const { toasts, show } = useToast()
@@ -258,7 +266,7 @@ export function LicensesView({ licenses, employees }: Props) {
     if (!form.name.trim()) { show('Nombre requerido', false); return }
     const data = {
       name: form.name.trim(), provider: form.provider.trim(), plan: form.plan.trim(),
-      company: form.company, billing_cycle: form.billing_cycle,
+      billing_cycle: form.billing_cycle,
       cost_per_unit: parseFloat(form.cost_per_unit) || 0,
       total_units: parseInt(form.total_units) || 1,
       renewal_date: form.renewal_date, payment_method: form.payment_method.trim(), notes: form.notes.trim(),
@@ -305,7 +313,7 @@ export function LicensesView({ licenses, employees }: Props) {
 
   const filtered = licenses.filter(l => {
     if (!q) return true
-    return [l.name, l.provider, l.plan, l.company].some(v => v.toLowerCase().includes(q.toLowerCase()))
+    return [l.name, l.provider, l.plan, empresaNombre(l)].some(v => v.toLowerCase().includes(q.toLowerCase()))
   })
   const totalAnual = filtered.reduce((s, l) => s + licAnnualCost(l) * l.total_units, 0)
 
@@ -370,7 +378,7 @@ export function LicensesView({ licenses, employees }: Props) {
               { encabezado: 'Licencia',          valor: l => l.name },
               { encabezado: 'Proveedor',         valor: l => l.provider },
               { encabezado: 'Plan',              valor: l => l.plan },
-              { encabezado: 'Empresa',           valor: l => l.company },
+              { encabezado: 'Empresa',           valor: l => empresaNombre(l) },
               { encabezado: 'Ciclo',             valor: l => (l.billing_cycle === 'monthly' ? 'Mensual' : 'Anual') },
               { encabezado: 'Costo unitario',    valor: l => l.cost_per_unit },
               { encabezado: 'Unidades',          valor: l => l.total_units },
@@ -383,9 +391,7 @@ export function LicensesView({ licenses, employees }: Props) {
           />
           <ViewToggle mode={viewMode} onChange={setViewMode} />
           {canCreate && (
-            <button onClick={openNew} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors">
-              + Nueva Licencia
-            </button>
+            <BotonCrear etiqueta="+ Nueva Licencia" consolidado={consolidado} onClick={openNew} />
           )}
         </div>
       </div>
@@ -410,7 +416,7 @@ export function LicensesView({ licenses, employees }: Props) {
                     <button className="hover:text-brand text-left" onClick={() => openAssignments(l)}>{l.name}</button>
                   </td>
                   <td className="px-4 py-3 text-ink-60 text-xs">{l.plan}</td>
-                  <td className="px-4 py-3"><span className="inline-flex px-2 py-0.5 rounded text-xs font-semibold bg-brand-10 text-brand">{l.company}</span></td>
+                  <td className="px-4 py-3"><span className="inline-flex px-2 py-0.5 rounded text-xs font-semibold bg-brand-10 text-brand">{empresaNombre(l)}</span></td>
                   <td className="px-4 py-3 text-ink-60 text-xs">{l.provider}</td>
                   <td className="px-4 py-3 font-mono font-semibold text-brand text-xs">{moneda(l.cost_per_unit, { decimales: 2 })}</td>
                   <td className="px-4 py-3">
@@ -456,7 +462,7 @@ export function LicensesView({ licenses, employees }: Props) {
                   {l.plan && <p className="text-xs text-ink-60 truncate">{l.plan}</p>}
                 </div>
                 <div className="flex gap-1.5 flex-wrap text-[10px]">
-                  <span className="px-2 py-0.5 rounded font-semibold bg-brand-10 text-brand">{l.company}</span>
+                  <span className="px-2 py-0.5 rounded font-semibold bg-brand-10 text-brand">{empresaNombre(l)}</span>
                   <span className={`px-2 py-0.5 rounded font-semibold ${l.billing_cycle === 'monthly' ? 'bg-warning-10 text-warning-150' : 'bg-ink-10 text-ink-60'}`}>
                     {l.billing_cycle === 'monthly' ? 'Mensual' : 'Anual'}
                   </span>
@@ -511,7 +517,7 @@ export function LicensesView({ licenses, employees }: Props) {
                   <div className="w-8 h-8 rounded-sm bg-brand-10 flex items-center justify-center flex-shrink-0"><KeyRound className="w-4 h-4 text-brand" strokeWidth={2} aria-hidden /></div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-brand-100 truncate">{l.name}</p>
-                    <p className="text-xs text-ink-60 truncate">{used}/{l.total_units} · {l.company}</p>
+                    <p className="text-xs text-ink-60 truncate">{used}/{l.total_units} · {empresaNombre(l)}</p>
                   </div>
                   <span className={`w-2 h-2 rounded-full flex-shrink-0 ${used >= l.total_units ? 'bg-error-100' : used > l.total_units * 0.7 ? 'bg-warning-100' : 'bg-success-100'}`} />
                 </button>
@@ -580,12 +586,6 @@ export function LicensesView({ licenses, employees }: Props) {
                 <div className="col-span-2 flex flex-col gap-1.5">
                   <label className="text-xs font-semibold uppercase tracking-wide text-ink-60">Plan / Tipo</label>
                   <input className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full" value={form.plan} onChange={e => setField('plan', e.target.value)} />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold uppercase tracking-wide text-ink-60">Empresa</label>
-                  <select className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand w-full bg-ink-0" value={form.company} onChange={e => setField('company', e.target.value)}>
-                    {COMPANIES.map(c => <option key={c}>{c}</option>)}
-                  </select>
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <label className="text-xs font-semibold uppercase tracking-wide text-ink-60">Ciclo de Pago</label>

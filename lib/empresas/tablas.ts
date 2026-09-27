@@ -12,23 +12,66 @@
  * Tablas del grupo 1 YA MIGRADAS: llevan `empresa_id` y solo se consultan con ámbito.
  *
  * Incremento 1: employees.
- * Incremento 2 agregará: assets, licenses, tickets, activity_log.
+ * Incremento 2, Task 3: assets, licenses, tickets, activity_log, license_assignments,
+ * ticket_comments, y la vista license_assignment_counts.
  * Incremento 3 agregará: las 15 de RRHH.
+ *
+ * `license_assignments` y `ticket_comments` entran acá, no en un grupo de "derivadas" (ver el
+ * comentario de más abajo sobre por qué ese grupo se disolvió): tienen su propia columna
+ * `empresa_id`, backfilleada y en NOT NULL por 20260911000000_multiempresa_it_manager.sql, así
+ * que se filtran exactamente igual que cualquier otra tabla de esta lista.
+ *
+ * `license_assignment_counts` es una VISTA, no una tabla, pero el tipo de abajo no distingue: una
+ * vista con `empresa_id` se filtra igual que una tabla, y dejarla afuera de esta lista hasta el
+ * Incremento 6 —como decía el plan original— habría dejado tres tareas enteras sin guardián sobre
+ * ella, justo la ventana en la que las Tasks 4 y 5 tocan las licencias (§4, grupo 6 del diseño).
  */
-export const TABLAS_CON_EMPRESA = ['employees'] as const
+export const TABLAS_CON_EMPRESA = [
+  'employees',
+  'assets',
+  'licenses',
+  'tickets',
+  'activity_log',
+  'license_assignments',
+  'ticket_comments',
+  'license_assignment_counts',
+] as const
 
 /**
- * Derivadas: no llevan `empresa_id`, heredan la del padre. Hija → padre.
+ * El nombre de una tabla que lleva `empresa_id`, como TIPO.
  *
- * Se filtran por el `id` del padre, que ya viene filtrado. Darles columna propia sería duplicar un
- * dato que puede desincronizarse.
- *
- * `rrhh_comentarios` NO va acá: es polimórfica (FK anulables a rrhh_solicitudes y a
- * rrhh_incapacidades) y su padre real es el que venga con valor. Se resuelve en el Incremento 3.
+ * Es lo que hace que `db.tabla('assets')` compile y `db.tabla('rrhh_feriados')` no: el cliente con
+ * ámbito solo acepta tablas de tenant, y para todo lo demás se sigue usando `getSupabase()`
+ * directo. Sin este tipo, el envoltorio sería una convención; con él, es el compilador.
  */
-export const TABLAS_DERIVADAS: Readonly<Record<string, string>> = {
-  // Incremento 2 y 3 la van a llenar. Vacía hoy: employees no tiene derivadas propias — las
-  // satélite de RRHH cuelgan de employee_id pero son tablas de HECHO con su propia empresa.
+export type TablaConEmpresa = (typeof TABLAS_CON_EMPRESA)[number]
+
+/**
+ * El grupo "derivadas" (hija sin `empresa_id` propia, filtrada por el `id` ya filtrado del padre)
+ * SE DISOLVIÓ en el Incremento 2, Task 3, y no vuelve a existir en este archivo.
+ *
+ * El diseño (§4) proponía ese grupo para `license_assignments` y `ticket_comments`, pero no
+ * sobrevivió al Incremento 1: cada camino especial que un grupo así habilita es un lugar más por
+ * donde un dato se puede escapar sin que el guardián lo note, y la única fuga que llegó a `main`
+ * en este proyecto salió de una tabla sin `empresa_id` propia. La Task 3 les dio columna propia a
+ * las dos derivadas de IT Manager en vez de mantener el grupo — una sola regla para las seis
+ * tablas nuevas, y un dato que no puede desincronizarse de un JOIN que alguien se olvide de hacer.
+ */
+
+/** Una exención del guardián: qué archivo, y cuántas apariciones tapa. */
+export interface ArchivoExento {
+  /** Ruta relativa a la raíz del repo, con `/`. */
+  readonly ruta: string
+  /**
+   * Cuántas apariciones de `.from('<tabla de tenant>')` tapa esta entrada, EXACTAMENTE.
+   *
+   * Es el número que cuenta el guardián, no el que cuenta un humano: son apariciones TEXTUALES,
+   * así que una mención en un comentario suma igual (le pasa a `lib/empresas/cliente.ts`, que
+   * tapa 1 aparición y 0 consultas reales — ver su entrada). El test compara con `toBe`, no con
+   * `toBeGreaterThan`: una consulta de menos también falla, para que una exención que quedó sin
+   * uso se note y se borre en vez de seguir cubriendo el archivo para siempre.
+   */
+  readonly apariciones: number
 }
 
 /**
@@ -36,30 +79,114 @@ export const TABLAS_DERIVADAS: Readonly<Record<string, string>> = {
  *
  * Cada entrada es una excepción consciente. Si esta lista crece sin un motivo escrito al lado, el
  * aislamiento se está deshaciendo de a poco.
+ *
+ * ── El límite de esta lista, y por qué ahora se verifica en vez de prometerse ──
+ * La exención sigue siendo del ARCHIVO entero, no de la consulta: acotarla a la línea exacta
+ * exigiría que el guardián supiera parsear el archivo en vez de buscar una cadena, y ESA es la
+ * clase de fragilidad que el propio test evita a propósito (ver el comentario de `tablas.test.ts`
+ * sobre por qué compara con `includes` y no recorta el fuente).
+ *
+ * Lo que cambió es la mitigación. Antes decía «cada entrada dice EXACTAMENTE qué consulta cubre,
+ * así que una consulta nueva sin mención acá la atrapa una revisión de código». **Esa promesa ya
+ * falló una vez en esta misma rama**: la entrada de `padron-actions.ts` decía "dos consultas" y
+ * había tres; lo atrapó un revisor, no el test. Así que ahora cada entrada además DECLARA CUÁNTAS
+ * tapa y el guardián CUENTA (`lib/empresas/tablas.test.ts`). Una consulta nueva en un archivo
+ * exento ya no pasa invisible: rompe el test, y quien la agregue tiene que subir el número a mano
+ * y explicar por qué esa también es legítima.
+ *
+ * Los números de abajo se midieron contra el fuente, no se estimaron.
  */
-export const ARCHIVOS_EXENTOS: readonly string[] = [
+export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // Resuelve el vínculo correo→employee_id y la cadena de mando ANTES de que exista un ámbito:
   // es lo que lo produce. Filtrar acá sería circular. Lee dos columnas (id, jefe_id) y un id por
-  // correo — no devuelve datos de nadie.
-  'lib/rrhh/guard.ts',
+  // correo — no devuelve datos de nadie. Las dos apariciones son esas dos consultas.
+  { ruta: 'lib/rrhh/guard.ts', apariciones: 2 },
   //
-  // `lib/rrhh/avisos-server.ts` ESTUVO acá y se fue: la exención afirmaba algo falso.
+  // Tres consultas SIN ámbito, a propósito:
   //
-  // Decía "no hay fuga porque no hay pantalla", y eso solo era cierto del cron. La misma
-  // `correrAvisosDeVencimiento` la dispara un BOTÓN de RRHH (`enviarAvisosDeVencimiento`), cuyo
-  // resultado vuelve al navegador con los nombres de los fallidos y los omitidos del grupo
-  // entero, y con contadores que dicen cuánta gente tiene. Ahora los dos procesos reciben
-  // `Ambito | null` y el botón pasa el suyo; el `null` del cron es el único camino sin filtro y
-  // está escrito en el llamador (`app/api/rrhh/avisos-diarios/route.ts`), que es donde se ve.
-  // Como el archivo ya referencia `aplicarAmbito`, tampoco necesita exención para el guardián.
+  // 1. El chequeo de correo duplicado del alta (`crearColaborador`): `employees.email` es único
+  //    sobre TODO el grupo —una persona es una sola fila aunque cambie de empresa (ver §8 del
+  //    diseño)— así que filtrar esa búsqueda dejaría pasar un alta duplicada de alguien que ya
+  //    está en OTRA empresa, y el `insert` fallaría igual pero con un 23505 de PostgREST en vez
+  //    del mensaje amigable que este chequeo existe para dar. La fuga que sí importa —mostrar el
+  //    NOMBRE de esa persona a quien no debería verlo— se cierra con `alcanzaAEmpresa` sobre la
+  //    fila encontrada, no con un filtro en la consulta. Y la empresa del alta la decide
+  //    `empresaParaEscribir(ambito)`, no el formulario.
+  // 2. El insert en `employees` del alta: `empresa_id` no viene del formulario, sino que se
+  //    resuelve con `empresaParaEscribir(ambito)` y se agrega VIA SPREAD antes de validar
+  //    (línea 67: `{ ...datos, empresa_id: empresaId }`). Así, la empresa la decide el ámbito
+  //    y no el llamador — no hace falta filtro en la consulta.
+  // 3. El insert en `activity_log` del mismo alta: es una ESCRITURA con la empresa ya resuelta
+  //    (la del alta), no una lectura — no hay fila de otra empresa que devolver.
+  { ruta: 'lib/rrhh/padron-actions.ts', apariciones: 3 },
   //
-  // El chequeo de correo duplicado del alta NO se filtra por ámbito, y es a propósito:
-  // `employees.email` es único sobre TODO el grupo —una persona es una sola fila aunque cambie de
-  // empresa (ver §8 del diseño)— así que filtrar esa búsqueda dejaría pasar un alta duplicada de
-  // alguien que ya está en OTRA empresa, y el `insert` fallaría igual pero con un 23505 de
-  // PostgREST en vez del mensaje amigable que este chequeo existe para dar. La fuga que sí importa
-  // —mostrar el NOMBRE de esa persona a quien no debería verlo— se cierra con `alcanzaAEmpresa`
-  // sobre la fila encontrada, no con un filtro en la consulta. Y la empresa del alta la decide
-  // `empresaParaEscribir(ambito)`, no el formulario. Ver los comentarios en `crearColaborador`.
-  'lib/rrhh/padron-actions.ts',
+  // `lib/rrhh/expediente-actions.ts` migró TODAS sus consultas de `employees` a `clienteConAmbito`
+  // en el Incremento 2 (Task 2), salvo una: dentro de `asignarJefe`, la detección de ciclos del
+  // organigrama lee `employees` COMPLETO, sin ámbito y sin alcance, a propósito (ver el docstring
+  // de la función). Un ciclo puede pasar por una arista vieja que cruza de empresa —nada lo
+  // impedía antes de esa misma validación—, así que acotar esa lectura dejaría pasar justo el
+  // ciclo que existe para detectar. Es dos columnas de ids de ~60 filas, no datos de nadie —mismo
+  // argumento que exime a `lib/rrhh/guard.ts`.
+  { ruta: 'lib/rrhh/expediente-actions.ts', apariciones: 1 },
+  //
+  // `actualizarDepartamento` y `fusionarDepartamentos`: dos UPDATE masivos de `employees` filtrados
+  // por `departamento_id` (una FK), no por `id`. `db.escribir` solo acota por UN id, así que un
+  // quinto verbo del cliente para dos llamadas sería sobre-ingeniería (juzgado así en la revisión
+  // de la Task 2). `aplicarAmbito` sigue siendo el filtro real sobre las dos — no es una lectura
+  // sin filtrar, es una escritura que no pasa por el envoltorio.
+  { ruta: 'lib/rrhh/actions.ts', apariciones: 2 },
+  //
+  // `correrAvisosDeVencimiento`: recibe `Ambito | null`, y `null` es el camino del CRON que manda
+  // los avisos de vencimiento a todo el grupo. `clienteConAmbito` exige un `Ambito` real —el tipo
+  // existe justamente para que "sin filtro" no sea representable (§3.2)—, así que el cron no puede
+  // pasar por él. El botón de RRHH que dispara el mismo proceso sí pasa su ámbito real; el `null`
+  // es exclusivo del cron y está escrito en su llamador (`app/api/rrhh/avisos-diarios/route.ts`).
+  { ruta: 'lib/rrhh/avisos-server.ts', apariciones: 1 },
+  //
+  // `getSaldosDelPadron`: mismo patrón que `avisos-server.ts` y su único llamador — recibe
+  // `Ambito | null` y el cron le pasa `null` para poder calcular los saldos de TODO el padrón
+  // antes de repartir avisos. Sin `clienteConAmbito` no hay forma de pedirle un modo sin filtro.
+  { ruta: 'lib/rrhh/saldo-server.ts', apariciones: 1 },
+  //
+  // Seis consultas de `updateEmployee`, `deleteEmployee`, `assignLicense`, `revokeLicense`,
+  // `vincularEquipos` y `asignarConVinculados`, todas revisadas en la Task 2 y la Task 4 y
+  // aceptadas como limitaciones reales de la API del cliente, no huecos:
+  //   - `updateEmployee`/`deleteEmployee` sobre `employees`: `falla()` necesita el `.code` crudo
+  //     de Postgres (p. ej. `23505`) para su traducción a mensaje propio, y `db.escribir`/
+  //     `db.borrar` lo colapsan a un string.
+  //   - `assignLicense` (insert en `license_assignments`) necesita el mismo `.code` crudo
+  //     (`23505`, la pareja license_id+employee_id repetida), y `db.insertar` también lo colapsa.
+  //   - `revokeLicense` (delete en `license_assignments`) es por la PAREJA
+  //     (license_id, employee_id), no por un `id` único: `db.borrar` solo acota por UN id.
+  //   - `vincularEquipos`/`asignarConVinculados` (dos updates en `assets`) son en BLOQUE con
+  //     `.in('id', [...])` sobre varios equipos a la vez: `db.escribir` solo acota por UN id.
+  // Las seis leen la fila (o las filas) ANTES de escribir con `db.tabla(...)`, ya acotadas por
+  // ámbito, así que el cruce entre empresas ya se validó antes de que la mutación sin envoltorio
+  // se ejecute — lo que falta no es el filtro, es que `clienteConAmbito` todavía no expone un
+  // verbo para "actualiza/borra e igual dame el error crudo" ni para clave compuesta o `in`.
+  { ruta: 'lib/it-manager/actions.ts', apariciones: 6 },
+  //
+  // El envoltorio mismo. `db.tabla/insertar/escribir/borrar` en `clienteConAmbito` llaman
+  // `sb.from(nombre)` con `nombre: TablaConEmpresa` — es el ÚNICO lugar donde `.from()` directo
+  // sobre una tabla de tenant es correcto por definición: es lo que hace que todo lo demás no lo
+  // necesite. (El texto real usa una variable, `sb.from(nombre)`, así que ni siquiera dispara la
+  // cadena literal que busca el guardián — pero el propio archivo, en prosa, explica ese mismo
+  // patrón nombrando una tabla entre comillas junto al método `.from`, y el guardián es textual:
+  // sin esta entrada, esa mención también lo marcaría como infracción.)
+  //
+  // Por eso esta es la única entrada cuyo número NO son consultas: tapa 1 APARICIÓN y 0 consultas
+  // reales. La aparición es la línea de prosa de arriba, en el comentario de cabecera de
+  // `cliente.ts`. Si algún día se reescribe ese párrafo sin nombrar la tabla entre comillas, el
+  // guardián va a contar 0 donde acá dice 1 y el test va a fallar: la respuesta correcta ahí es
+  // BORRAR esta entrada, no bajar el número.
+  { ruta: 'lib/empresas/cliente.ts', apariciones: 1 },
+  //
+  // `empresaDelSolicitante`: la empresa del EMPLEADO por su correo, para el alta pública de
+  // tickets de Soporte (`createTicketPublic`, `getTicketsDeUsuario`) — cualquier colaborador
+  // autenticado, sea o no usuario del portal. Mismo molde que `lib/rrhh/guard.ts`: resuelve el
+  // ámbito ANTES de que exista uno, así que filtrar acá sería circular. Sus dos llamadores pasan
+  // siempre el correo de la SESIÓN propia (verificado en la revisión de la Task 5) — nunca uno
+  // que el formulario público pueda elegir — así que no es un oráculo para consultar la empresa de
+  // otra persona. Lee una sola columna (`empresa_id`) por un correo exacto.
+  { ruta: 'lib/empresas/guard.ts', apariciones: 1 },
 ]

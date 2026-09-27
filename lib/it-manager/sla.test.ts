@@ -26,7 +26,7 @@ const FERIADOS = new Set(['2026-09-15'])
 
 function ticket(p: Partial<Ticket>): Ticket {
   return {
-    id: 'id', number: 1, title: 't', description: '', type: 'soporte',
+    id: 'id', empresa_id: 'emp-1', number: 1, title: 't', description: '', type: 'soporte',
     status: 'abierto', priority: 'media', employee_id: null, asset_id: null,
     license_id: null, assigned_to: '', created_by: '', created_by_email: '',
     notes: '', resolved_at: null,

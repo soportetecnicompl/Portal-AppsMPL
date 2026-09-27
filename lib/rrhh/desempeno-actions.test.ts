@@ -87,8 +87,9 @@ describe('las acciones de desempeño', () => {
     const i = fuente.indexOf('async function correoDe')
     expect(i, 'no existe correoDe').toBeGreaterThan(-1)
     const c = codigo(fuente.slice(i, fuente.indexOf('\nexport async function ', i)))
-    expect(c).toContain("from('employees')")
-    expect(c).toContain("select('email')")
+    // Desde el Incremento 2 (Task 2) la lectura pasa por `db.tabla(...)`, que ya viene acotada por
+    // ámbito, en vez de `getSupabase().from('employees')` + `aplicarAmbito` aparte.
+    expect(c).toContain("db.tabla('employees', 'email')")
     expect(c).not.toContain("select('*')")
   })
 

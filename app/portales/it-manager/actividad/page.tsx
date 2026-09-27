@@ -1,8 +1,11 @@
 import { getActivityLog } from '@/lib/it-manager/queries'
+import { requireITManagerPerms } from '@/lib/it-manager/guard'
 import { ActivityView } from '@/components/it-manager/activity-view'
+import { esConsolidado } from '@/lib/empresas/ambito'
 
 export default async function ActividadPage() {
-  const logs = await getActivityLog(500)
+  const { ambito, empresas } = await requireITManagerPerms()
+  const logs = await getActivityLog(ambito, 500)
 
   return (
     <div className="p-6">
@@ -12,7 +15,7 @@ export default async function ActividadPage() {
           Registro de todas las operaciones: equipos, usuarios y licencias
         </p>
       </div>
-      <ActivityView logs={logs} />
+      <ActivityView logs={logs} empresas={empresas} consolidado={esConsolidado(ambito)} />
     </div>
   )
 }

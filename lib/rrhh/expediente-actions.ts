@@ -6,7 +6,8 @@ import { alcanceDeEdicion, sanearContacto, sanearIdentidad } from './autoservici
 import { miColaboradorId, requireRrhhPerms } from './guard'
 import { crearíaCiclo } from './organigrama'
 import { COLUMNAS_MANDO, type AristaMando } from './types'
-import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
+import type { Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 
 const RUTA = '/portales/rrhh'
 const revalidar = () => revalidatePath(RUTA, 'layout')
@@ -389,16 +390,16 @@ export async function asignarJefe(
   if ('error' in permitido) return permitido
 
   const sb = getSupabase()
+  const db = clienteConAmbito(permitido.ambito)
 
   if (jefeId === employeeId) {
     return { error: 'Un colaborador no puede ser su propia jefatura' }
   }
 
   // Las dos personas de la operación, en una sola lectura acotada por ámbito.
-  let qPersonas = sb.from('employees').select('id,empresa_id,jefe_id')
+  const { data: personas, error: errorPersonas } = await db
+    .tabla('employees', 'id,empresa_id,jefe_id')
     .in('id', jefeId ? [employeeId, jefeId] : [employeeId])
-  qPersonas = aplicarAmbito(qPersonas, permitido.ambito)
-  const { data: personas, error: errorPersonas } = await qPersonas
   if (errorPersonas) return { error: `No se pudo leer el padrón: ${errorPersonas.message}` }
 
   type FilaPersona = { id: string; empresa_id: string | null; jefe_id: string | null }
@@ -416,6 +417,9 @@ export async function asignarJefe(
       }
     }
 
+    // Sigue con `.from()` directo a propósito: es la lectura COMPLETA sin ámbito que explica el
+    // encabezado de la función ("El organigrama para los ciclos se lee completo, sin ámbito y sin
+    // alcance"). `clienteConAmbito` no tiene un modo sin filtro para una tabla de tenant.
     const { data, error } = await sb.from('employees').select(COLUMNAS_MANDO)
     if (error) return { error: `No se pudo leer el organigrama: ${error.message}` }
 
@@ -428,10 +432,8 @@ export async function asignarJefe(
     }
   }
 
-  let qUpdate = sb.from('employees').update({ jefe_id: jefeId }).eq('id', employeeId)
-  qUpdate = aplicarAmbito(qUpdate, permitido.ambito)
-  const { error } = await qUpdate
-  if (error) return { error: error.message }
+  const errorUpdate = await db.escribir('employees', employeeId, { jefe_id: jefeId }, 'Ese colaborador')
+  if (errorUpdate) return { error: errorUpdate }
 
   // El cambio de jefatura queda en la bitácora: es un movimiento del expediente, igual que un
   // traslado. Sin esto, "¿quién cambió esto y cuándo?" no tendría respuesta.
@@ -483,9 +485,8 @@ async function nombresDeEmpleados(
   const reales = ids.filter((x): x is string => x !== null)
   if (reales.length === 0) return new Map()
 
-  let q = getSupabase().from('employees').select('id,first_name,last_name').in('id', reales)
-  q = aplicarAmbito(q, ambito)
-  const { data } = await q
+  const db = clienteConAmbito(ambito)
+  const { data } = await db.tabla('employees', 'id,first_name,last_name').in('id', reales)
 
   type Fila = { id: string; first_name: string; last_name: string }
   return new Map(((data ?? []) as unknown as Fila[])

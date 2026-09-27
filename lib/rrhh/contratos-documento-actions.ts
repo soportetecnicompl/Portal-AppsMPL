@@ -6,7 +6,7 @@ import { listoParaEnviar, puedeFirmar, resolverPlantilla } from './contrato-docu
 import {
   getDatosDelContrato, getPlantillaActiva, hashDeContrato,
 } from './contratos-documento-server'
-import { aplicarAmbito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 
 /**
  * Generar el contrato y firmarlo.
@@ -150,9 +150,8 @@ export async function firmarContrato(
   const dueno = (c as { employee_id: string } | null)?.employee_id
   if (!dueno) return { ok: false, error: 'Ese contrato no existe' }
 
-  let qEmp = sb.from('employees').select('first_name,last_name').eq('id', dueno)
-  qEmp = aplicarAmbito(qEmp, ambito)
-  const { data: emp } = await qEmp.maybeSingle()
+  const db = clienteConAmbito(ambito)
+  const { data: emp } = await db.tabla('employees', 'first_name,last_name').eq('id', dueno).maybeSingle()
   const persona = emp as { first_name: string; last_name: string } | null
   if (!persona) return { ok: false, error: 'El colaborador del contrato no está en el padrón' }
 

@@ -1,0 +1,360 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { ambitoUna, ambitoVarias } from './ambito'
+import type { TablaConEmpresa } from './tablas'
+import type { ClienteConAmbito } from './cliente'
+
+// El cliente hace IO, así que el módulo de Supabase se reemplaza por un doble que registra lo que
+// se le pidió. No se prueba que PostgREST funcione —eso es de Supabase—: se prueba que el cliente
+// NUNCA deje pasar una consulta sin filtro, que inyecte la empresa al insertar, y que una
+// escritura que no tocó filas no se reporte como éxito.
+
+// `assets` y `tickets` todavía no están en TABLAS_CON_EMPRESA —las agrega la Task 3—, así que se
+// castean acá. Este test verifica el COMPORTAMIENTO genérico del cliente (que filtra, que inyecta
+// la empresa, que cero filas no es éxito), no que estas dos tablas en particular ya sean de
+// tenant: esa lista y su guardián son responsabilidad de lib/empresas/tablas.test.ts.
+const ASSETS = 'assets' as TablaConEmpresa
+const TICKETS = 'tickets' as TablaConEmpresa
+
+/**
+ * Doble del builder de PostgREST. Registra la cadena de llamadas y devuelve lo que se le diga.
+ *
+ * `order`, `limit` y `maybeSingle` (Task 2 del Incremento 2) se agregan acá con el mismo patrón
+ * que los seis métodos originales de la Task 1: registrar en `llamadas` y devolver `this` para
+ * seguir encadenando. `maybeSingle` es la excepción: no devuelve `this`, devuelve una FILA (el
+ * primer elemento de `respuesta.data`, o `null`), igual que hace PostgREST de verdad — por eso el
+ * cliente real distingue `RespuestaFila` de `RespuestaLista` (ver cliente.ts).
+ */
+class BuilderFalso {
+  llamadas: string[] = []
+  constructor(
+    private respuesta: { data: unknown[] | null; error: { message: string } | null; count?: number | null },
+  ) {}
+  select(columnas: string, opciones?: { count?: 'exact'; head?: boolean }) {
+    this.llamadas.push(opciones ? `select(${columnas},${JSON.stringify(opciones)})` : `select(${columnas})`)
+    return this
+  }
+  insert(fila: unknown) { this.llamadas.push(`insert(${JSON.stringify(fila)})`); return this }
+  update(cambios: unknown) { this.llamadas.push(`update(${JSON.stringify(cambios)})`); return this }
+  delete() { this.llamadas.push('delete()'); return this }
+  eq(c: string, v: string) { this.llamadas.push(`eq(${c},${v})`); return this }
+  neq(c: string, v: string) { this.llamadas.push(`neq(${c},${v})`); return this }
+  in(c: string, v: string[]) { this.llamadas.push(`in(${c},[${v.join('|')}])`); return this }
+  order(columna: string, opciones?: { ascending?: boolean }) {
+    this.llamadas.push(opciones ? `order(${columna},${JSON.stringify(opciones)})` : `order(${columna})`)
+    return this
+  }
+  limit(n: number) { this.llamadas.push(`limit(${n})`); return this }
+  maybeSingle() {
+    this.llamadas.push('maybeSingle()')
+    const lista = (this.respuesta.data ?? []) as unknown[]
+    return Promise.resolve({ data: lista[0] ?? null, error: this.respuesta.error })
+  }
+  then(resolver: (r: unknown) => unknown) { return Promise.resolve(this.respuesta).then(resolver) }
+}
+
+let builder: BuilderFalso
+let tablaPedida: string
+
+vi.mock('@/lib/supabase/server', () => ({
+  getSupabase: () => ({
+    from: (t: string) => { tablaPedida = t; return builder },
+  }),
+}))
+
+const { clienteConAmbito } = await import('./cliente')
+
+beforeEach(() => {
+  builder = new BuilderFalso({ data: [{ id: 'x' }], error: null })
+  tablaPedida = ''
+})
+
+describe('db.tabla — lectura', () => {
+  it('filtra por empresa_id con eq cuando el ambito es una empresa', () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    db.tabla(ASSETS)
+    expect(tablaPedida).toBe('assets')
+    expect(builder.llamadas).toEqual(['select(*)', 'eq(empresa_id,e-1)'])
+  })
+
+  it('filtra con in cuando el ambito es consolidado', () => {
+    const db = clienteConAmbito(ambitoVarias(['e-1', 'e-2']))
+    db.tabla(ASSETS)
+    expect(builder.llamadas).toEqual(['select(*)', 'in(empresa_id,[e-1|e-2])'])
+  })
+
+  it('respeta las columnas pedidas, incluidos los joins embebidos', () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    db.tabla(ASSETS, '*, employee:employees(first_name)')
+    expect(builder.llamadas).toEqual([
+      'select(*, employee:employees(first_name))',
+      'eq(empresa_id,e-1)',
+    ])
+  })
+
+  it('el filtro va SIEMPRE: no hay camino que devuelva el builder sin filtrar', () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    db.tabla(TICKETS)
+    expect(builder.llamadas.some(l => l.startsWith('eq(empresa_id') || l.startsWith('in(empresa_id'))).toBe(true)
+  })
+})
+
+// La superficie que agregó la Task 2 migrando `employees`: `order`, `limit`, `maybeSingle` y la
+// opción `{ count, head }`. Ninguna de las cuatro tenía un test — la garantía descansaba en que
+// `tsc` compilara. Y la Task 3 va a reutilizar exactamente esta superficie para seis tablas más,
+// así que un agujero acá se multiplica por seis antes de que nadie lo note.
+describe('db.tabla — encadenar order/limit/maybeSingle no pierde el filtro', () => {
+  it('order() se encadena DESPUÉS del filtro, que sigue presente', () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    db.tabla(ASSETS).order('created_at', { ascending: false })
+    expect(builder.llamadas).toEqual([
+      'select(*)',
+      'eq(empresa_id,e-1)',
+      'order(created_at,{"ascending":false})',
+    ])
+  })
+
+  it('neq() se encadena DESPUÉS del filtro, que sigue presente (Task 4: assets retirados)', () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    db.tabla(ASSETS).eq('assigned_to_id', 'emp-1').neq('status', 'retired')
+    expect(builder.llamadas).toEqual([
+      'select(*)',
+      'eq(empresa_id,e-1)',
+      'eq(assigned_to_id,emp-1)',
+      'neq(status,retired)',
+    ])
+  })
+
+  it('limit() no pierde el filtro, también en consolidado (in, no eq)', () => {
+    const db = clienteConAmbito(ambitoVarias(['e-1', 'e-2']))
+    db.tabla(ASSETS).limit(10)
+    expect(builder.llamadas).toEqual(['select(*)', 'in(empresa_id,[e-1|e-2])', 'limit(10)'])
+  })
+
+  it('maybeSingle() se encadena después del filtro y devuelve UNA FILA, no un array', async () => {
+    builder = new BuilderFalso({ data: [{ id: 'a-1', brand: 'Dell' }], error: null })
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    const resultado = await db.tabla(ASSETS).eq('estado', 'activo').maybeSingle()
+    expect(builder.llamadas).toEqual([
+      'select(*)',
+      'eq(empresa_id,e-1)',
+      'eq(estado,activo)',
+      'maybeSingle()',
+    ])
+    expect(resultado.data).toEqual({ id: 'a-1', brand: 'Dell' })
+    expect(Array.isArray(resultado.data)).toBe(false)
+  })
+
+  it('maybeSingle() sin filas (id de otra empresa) devuelve null, no la primera fila de otra', async () => {
+    builder = new BuilderFalso({ data: [], error: null })
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    const resultado = await db.tabla(ASSETS).eq('id', 'a-ajeno').maybeSingle()
+    expect(resultado.data).toBeNull()
+    expect(builder.llamadas.some(l => l.startsWith('eq(empresa_id')))
+      .toBe(true)
+  })
+
+  it('la opción { count, head } también queda filtrada: un conteo ajeno es una fuga igual', async () => {
+    builder = new BuilderFalso({ data: null, error: null, count: 3 })
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    const resultado = await db.tabla(ASSETS, 'id', { count: 'exact', head: true })
+    expect(builder.llamadas).toEqual(['select(id,{"count":"exact","head":true})', 'eq(empresa_id,e-1)'])
+    expect(resultado.count).toBe(3)
+  })
+
+  it('{ count, head } en consolidado usa in(), no queda sin acotar a esas empresas', async () => {
+    builder = new BuilderFalso({ data: null, error: null, count: 7 })
+    const db = clienteConAmbito(ambitoVarias(['e-1', 'e-2']))
+    await db.tabla(ASSETS, 'id', { count: 'exact', head: true })
+    expect(builder.llamadas).toEqual([
+      'select(id,{"count":"exact","head":true})',
+      'in(empresa_id,[e-1|e-2])',
+    ])
+  })
+
+  it('esperar db.tabla(...) directamente (PromiseLike, sin encadenar nada más) también está filtrado', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    const resultado = await db.tabla(ASSETS)
+    expect(builder.llamadas).toEqual(['select(*)', 'eq(empresa_id,e-1)'])
+    expect(resultado.data).toEqual([{ id: 'x' }])
+  })
+
+  // El mismo chequeo genérico de "el filtro va SIEMPRE" de arriba, pero cubriendo cada método
+  // nuevo y varios órdenes de encadenamiento entre ellos — que es justo lo que PromiseLike podría
+  // abrir como atajo si algún camino devolviera el builder crudo antes de aplicar el ámbito.
+  const encadenamientos: Array<[string, (db: ClienteConAmbito) => PromiseLike<unknown>]> = [
+    ['order()', db => db.tabla(TICKETS).order('created_at')],
+    ['limit()', db => db.tabla(TICKETS).limit(5)],
+    ['order().limit()', db => db.tabla(TICKETS).order('created_at').limit(5)],
+    ['limit().order()', db => db.tabla(TICKETS).limit(5).order('created_at')],
+    ['maybeSingle()', db => db.tabla(TICKETS).maybeSingle()],
+    ['order().maybeSingle()', db => db.tabla(TICKETS).order('created_at').maybeSingle()],
+    ['eq().order().limit()', db => db.tabla(TICKETS).eq('estado', 'activo').order('created_at').limit(5)],
+    ['{count,head}', db => db.tabla(TICKETS, 'id', { count: 'exact', head: true })],
+  ]
+
+  it.each(encadenamientos)(
+    'el filtro de empresa sigue presente encadenando %s',
+    async (_nombre, encadenar) => {
+      const db = clienteConAmbito(ambitoUna('e-1'))
+      await encadenar(db)
+      expect(builder.llamadas.some(l => l.startsWith('eq(empresa_id') || l.startsWith('in(empresa_id'))).toBe(
+        true,
+      )
+    },
+  )
+})
+
+describe('db.insertar', () => {
+  it('inyecta empresa_id desde el ambito', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    await db.insertar(ASSETS, { brand: 'Dell' })
+    expect(builder.llamadas[0]).toBe('insert({"brand":"Dell","empresa_id":"e-1"})')
+  })
+
+  it('IGNORA un empresa_id que venga en la fila: la empresa la decide el ambito', async () => {
+    // Si el llamador pudiera elegirla, el formulario volveria a ser una via para escribir en otra
+    // empresa — que es justo lo que el §8.1 del diseño saca del formulario de edicion.
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    await db.insertar(ASSETS, { brand: 'Dell', empresa_id: 'e-OTRA' })
+    expect(builder.llamadas[0]).toBe('insert({"brand":"Dell","empresa_id":"e-1"})')
+  })
+
+  it('en consolidado LANZA en vez de adivinar la empresa', async () => {
+    const db = clienteConAmbito(ambitoVarias(['e-1', 'e-2']))
+    await expect(db.insertar(ASSETS, { brand: 'Dell' })).rejects.toThrow(/consolidado/i)
+  })
+
+  it('devuelve la empresa en la que escribió, para la bitácora del llamador', async () => {
+    // `createAsset`/`createLicense` necesitan la empresa del equipo o la licencia que acaban de
+    // crear para el renglón de `activity_log`: sale de acá y no de un segundo
+    // `empresaParaEscribir`.
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    expect((await db.insertar(ASSETS, { brand: 'Dell' })).empresa).toBe('e-1')
+  })
+})
+
+// La cuarta forma de alta, agregada en la ronda 2 de la Task 4 del Incremento 2. Es la de la fila
+// cuya empresa NO es la activa sino la de la cosa que cambió: un renglón de `activity_log`
+// pertenece a la empresa del equipo, la licencia o la persona que se tocó.
+//
+// El bug que la motivó: `logActivity` pasaba por `insertar`, que llama a `empresaParaEscribir`, que
+// LANZA en consolidado. Y el consolidado es el ámbito por DEFECTO de quien puede verlo, así que
+// toda mutación de IT Manager terminaba con la escritura aplicada y la acción rechazando después.
+describe('db.insertarEnEmpresa', () => {
+  it('inserta en la empresa indicada, también en CONSOLIDADO', async () => {
+    const db = clienteConAmbito(ambitoVarias(['e-1', 'e-2']))
+    const r = await db.insertarEnEmpresa(ASSETS, 'e-2', { brand: 'Dell' })
+    expect(r.error).toBeNull()
+    expect(builder.llamadas[0]).toBe('insert({"brand":"Dell","empresa_id":"e-2"})')
+  })
+
+  it('la empresa indicada gana sobre un empresa_id que venga en la fila', async () => {
+    const db = clienteConAmbito(ambitoVarias(['e-1', 'e-2']))
+    await db.insertarEnEmpresa(ASSETS, 'e-2', { brand: 'Dell', empresa_id: 'e-OTRA' })
+    expect(builder.llamadas[0]).toBe('insert({"brand":"Dell","empresa_id":"e-2"})')
+  })
+
+  it('RECHAZA una empresa fuera del ámbito en vez de escribirla', async () => {
+    // Es lo que impide que este verbo sea un agujero en la garantía de `insertar`: la empresa no la
+    // elige el llamador a voluntad, sale de una fila que ya leyó con ámbito, y acá se comprueba.
+    const db = clienteConAmbito(ambitoVarias(['e-1', 'e-2']))
+    const r = await db.insertarEnEmpresa(ASSETS, 'e-AJENA', { brand: 'Dell' })
+    expect(r.error).toMatch(/fuera de tu ámbito/i)
+    expect(builder.llamadas).toEqual([])
+  })
+
+  it('con ámbito de UNA empresa, rechaza cualquier otra', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    expect((await db.insertarEnEmpresa(ASSETS, 'e-2', { brand: 'Dell' })).error)
+      .toMatch(/fuera de tu ámbito/i)
+    expect(builder.llamadas).toEqual([])
+  })
+
+  it('sin empresa devuelve error en vez de insertar una fila que Postgres va a rechazar', async () => {
+    // `activity_log.empresa_id` es NOT NULL desde la Task 3: un insert sin ella termina en 23502.
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    for (const vacia of [null, undefined, '', '   ']) {
+      builder = new BuilderFalso({ data: [{ id: 'x' }], error: null })
+      expect((await db.insertarEnEmpresa(ASSETS, vacia, { brand: 'Dell' })).error)
+        .toMatch(/falta la empresa/i)
+      expect(builder.llamadas).toEqual([])
+    }
+  })
+
+  it('devuelve el error como VALOR, nunca como excepción: la bitácora es best-effort', async () => {
+    // Si lanzara, un fallo de la bitácora volvería a tumbar la mutación que ya ocurrió — el mismo
+    // bug con otra forma.
+    builder = new BuilderFalso({ data: null, error: { message: 'boom' } })
+    const db = clienteConAmbito(ambitoVarias(['e-1', 'e-2']))
+    expect((await db.insertarEnEmpresa(ASSETS, 'e-1', { brand: 'Dell' })).error).toBe('boom')
+  })
+})
+
+describe('db.escribir', () => {
+  it('acota por id y por empresa, y pide las filas afectadas', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    const error = await db.escribir(ASSETS, 'a-1', { brand: 'HP' }, 'Ese equipo')
+    expect(error).toBeNull()
+    expect(builder.llamadas).toEqual([
+      'update({"brand":"HP"})',
+      'eq(id,a-1)',
+      'eq(empresa_id,e-1)',
+      'select(id)',
+    ])
+  })
+
+  it('cero filas afectadas NO es exito', async () => {
+    builder = new BuilderFalso({ data: [], error: null })
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    const error = await db.escribir(ASSETS, 'a-ajeno', { brand: 'HP' }, 'Ese equipo')
+    expect(error).toBe('Ese equipo no existe o está fuera de tu ámbito')
+  })
+
+  it('propaga el error de la base cuando lo hay', async () => {
+    builder = new BuilderFalso({ data: null, error: { message: 'boom' } })
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    expect(await db.escribir(ASSETS, 'a-1', { brand: 'HP' }, 'Ese equipo')).toBe('boom')
+  })
+
+  // `escribir` era el único verbo del envoltorio que dejaba MOVER una fila de empresa: `cambios`
+  // iba tal cual al `.update()`. `insertar` ya se defendía (el spread va primero y `empresa_id`
+  // se pisa después); esto es la mitad que faltaba. Hoy no es alcanzable —ningún esquema zod
+  // declara `empresa_id` en edición— y ese es justamente el punto: el envoltorio existe para que
+  // la garantía no dependa de que ningún esquema lo declare mañana.
+  it('rechaza un cambio de empresa: eso es un traslado, no un update', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    await expect(
+      db.escribir(ASSETS, 'a-1', { brand: 'HP', empresa_id: 'e-2' }, 'Ese equipo'),
+    ).rejects.toThrow(/traslado/)
+    // Y no llegó a tocar la base: ni un update que después "no afectó filas".
+    expect(builder.llamadas).toEqual([])
+  })
+
+  it('tambien lo rechaza si empresa_id viene en null o undefined', async () => {
+    // `'empresa_id' in cambios` y no `cambios.empresa_id != null`: un `{ empresa_id: null }`
+    // sobre una columna NOT NULL es un error de la base, no un cambio válido, y un
+    // `{ empresa_id: undefined }` lo serializa PostgREST como que la columna no viaja —que
+    // parece inofensivo, pero significa que quien lo escribió creía estar cambiando la empresa.
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    await expect(
+      db.escribir(ASSETS, 'a-1', { empresa_id: null }, 'Ese equipo'),
+    ).rejects.toThrow(/traslado/)
+    await expect(
+      db.escribir(ASSETS, 'a-1', { empresa_id: undefined }, 'Ese equipo'),
+    ).rejects.toThrow(/traslado/)
+  })
+})
+
+describe('db.borrar', () => {
+  it('acota por id y por empresa', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    expect(await db.borrar(ASSETS, 'a-1', 'Ese equipo')).toBeNull()
+    expect(builder.llamadas).toEqual(['delete()', 'eq(id,a-1)', 'eq(empresa_id,e-1)', 'select(id)'])
+  })
+
+  it('cero filas borradas NO es exito', async () => {
+    builder = new BuilderFalso({ data: [], error: null })
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    expect(await db.borrar(ASSETS, 'a-ajeno', 'Ese equipo')).toBe('Ese equipo no existe o está fuera de tu ámbito')
+  })
+})
