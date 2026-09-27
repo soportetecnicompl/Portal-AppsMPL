@@ -43,12 +43,9 @@ async function empleadoYTenant(
   ambito: Ambito,
 ): Promise<{ error: string } | { empleado: FilaEmpleado; tenant: TenantGoogle }> {
   const db = getSupabase()
-  const { data } = await aplicarAmbito(
-    db.from('employees').select('id,first_name,last_name,email,empresa_id'),
-    ambito,
-  )
-    .eq('id', employeeId)
-    .maybeSingle()
+  let consulta = db.from('employees').select('id,first_name,last_name,email,empresa_id')
+  consulta = aplicarAmbito(consulta, ambito)
+  const { data } = await consulta.eq('id', employeeId).maybeSingle()
 
   const empleado = data as FilaEmpleado | null
   if (!empleado) return { error: 'Ese empleado no existe' }
