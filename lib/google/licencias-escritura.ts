@@ -1,6 +1,6 @@
 import 'server-only'
 import { tokenPara } from './cliente'
-import { leerFallo, traducirError } from './errores'
+import { leerFallo, traducirError, type FalloGoogle } from './errores'
 import { ErrorGoogle } from './directorio'
 import type { TenantGoogle } from './tipos'
 
@@ -19,18 +19,24 @@ const BASE = 'https://licensing.googleapis.com/apps/licensing/v1'
 const PRODUCTO = 'Google-Apps'
 
 /**
- * Código HTTP con el que Google rechaza una asignación cuando el plan no tiene más asientos.
+ * Cómo se reconoce el rechazo de Google por falta de asientos: status Y razón. AMBAS cosas están
+ * SIN VERIFICAR contra Google real: son una suposición (se espera 412 con `conditionNotMet`), no un
+ * dato observado. Se comprueban en la verificación manual (Task 14), provocando el caso con un plan
+ * sin asientos libres. Si los valores reales son otros, se corrigen ACÁ y en ningún otro lugar: la
+ * decisión se toma únicamente en `esRechazoPorSinPuestos`.
  *
- * SIN VERIFICAR CONTRA GOOGLE REAL: es una suposición (se espera 412 / `conditionNotMet`), no un
- * dato observado. Se comprueba en la verificación manual (Task 14) provocando el caso con un plan
- * sin asientos libres. Si el código real es otro, se corrige ACÁ y en ningún otro lugar: la
- * decisión de si un fallo es "sin puestos" se toma únicamente en `esRechazoPorSinPuestos`.
+ * Se exige también la razón porque el 412 NO significa una sola cosa: `traducirError` ya lo lee como
+ * "falta la verificación en dos pasos". Decidir sólo por status haría que cualquier 412 saliera como
+ * "no quedan puestos", una explicación segura de sí misma y falsa que manda al operador a contar
+ * asientos por un problema ajeno. Se falla CERRADO: si la suposición es incorrecta y no matchea, el
+ * operador ve el texto traducido o el crudo de Google (feo, pero cierto y buscable).
  */
 const STATUS_SIN_PUESTOS = 412
+const RAZON_SIN_PUESTOS = 'conditionNotMet'
 
 /** Única función que decide si un fallo de Google significa "no quedan puestos". */
-function esRechazoPorSinPuestos(status: number): boolean {
-  return status === STATUS_SIN_PUESTOS
+function esRechazoPorSinPuestos(fallo: FalloGoogle): boolean {
+  return fallo.status === STATUS_SIN_PUESTOS && fallo.razon === RAZON_SIN_PUESTOS
 }
 
 /**
@@ -66,8 +72,9 @@ export async function asignarLicencia(
   const fallo = leerFallo(respuesta.status, cuerpo)
 
   // Va ANTES del traductor genérico: `traducirError` interpreta el 412 como "falta la verificación
-  // en dos pasos" (pensado para los códigos de respaldo), y acá diría algo falso.
-  if (esRechazoPorSinPuestos(fallo.status)) throw new ErrorGoogle(fallo.status, SIN_PUESTOS)
+  // en dos pasos" (pensado para los códigos de respaldo), y acá diría algo falso. Un 412 que no
+  // cumpla el criterio estrecho de arriba sí cae en ese traductor: es lo que se quiere.
+  if (esRechazoPorSinPuestos(fallo)) throw new ErrorGoogle(fallo.status, SIN_PUESTOS)
 
   throw new ErrorGoogle(fallo.status, traducirError(fallo, tenant.dominio))
 }

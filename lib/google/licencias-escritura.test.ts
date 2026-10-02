@@ -51,8 +51,33 @@ describe('asignarLicencia', () => {
       .rejects.toThrowError(/puestos/i)
   })
 
-  it('el rechazo por falta de puestos es un ErrorGoogle que conserva el status', async () => {
+  // Falla cerrado: un 412 que no trae la razón esperada NO se presenta como "sin puestos". Si lo
+  // hiciera, mandaría al operador a contar asientos por un problema que no tiene nada que ver.
+  it('un 412 con otra razón NO sale como falta de puestos', async () => {
+    fetchMock.mockResolvedValue(falla(412, {
+      error: { code: 412, message: 'Precondition failed', errors: [{ reason: 'otraCosa' }] },
+    }))
+
+    const error = await asignarLicencia(TENANT, '1010020020', 'ana.paz@mpl.hn').catch((e) => e)
+
+    expect(error).toBeInstanceOf(ErrorGoogle)
+    expect((error as ErrorGoogle).status).toBe(412)
+    expect((error as ErrorGoogle).message).not.toMatch(/puestos/i)
+    expect((error as ErrorGoogle).message).toMatch(/dos pasos/i)
+  })
+
+  it('un 412 sin razón tampoco sale como falta de puestos', async () => {
     fetchMock.mockResolvedValue(falla(412, { error: { code: 412, message: 'Precondition failed' } }))
+
+    const error = await asignarLicencia(TENANT, '1010020020', 'ana.paz@mpl.hn').catch((e) => e)
+
+    expect((error as ErrorGoogle).message).not.toMatch(/puestos/i)
+  })
+
+  it('el rechazo por falta de puestos es un ErrorGoogle que conserva el status', async () => {
+    fetchMock.mockResolvedValue(falla(412, {
+      error: { code: 412, message: 'Precondition failed', errors: [{ reason: 'conditionNotMet' }] },
+    }))
 
     const error = await asignarLicencia(TENANT, '1010020020', 'ana.paz@mpl.hn').catch((e) => e)
 
