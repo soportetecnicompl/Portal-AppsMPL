@@ -62,6 +62,10 @@ export function AccionesCuentaGoogle({
   const [formAlta, setFormAlta] = useState<{ correo: string; ou: string } | null>(null)
   /** La diferencia entre el correo creado y el de la ficha. Ver §7.1. */
   const [aviso, setAviso] = useState<string | null>(null)
+  /** El formulario del reseteo. `null` mientras está cerrado. */
+  const [formContrasena, setFormContrasena] = useState<
+    { modo: 'generar' | 'escribir'; contrasena: string; cambiar: boolean } | null
+  >(null)
 
   // Lo que se muestra u oculta acá es COSMÉTICO: quien decide es `requireAccionGoogle` en el
   // servidor. Esto solo evita ofrecer un botón que va a ser rechazado.
@@ -91,8 +95,12 @@ export function AccionesCuentaGoogle({
       alExito?.()
 
       const data = res.data as
-        { contrasena?: string; codigos?: string[]; correo?: string; correoFicha?: string } | undefined
-      const valores = data?.contrasena ? [data.contrasena] : data?.codigos
+        { contrasena?: string; codigos?: string[]; correo?: string; correoFicha?: string; generada?: boolean } | undefined
+
+      // §4.4: una contraseña que escribió el operador NO se le muestra de vuelta con el aviso de
+      // "guardala, no se vuelve a ver": ya la sabe, y el aviso pierde fuerza para cuando importa.
+      const esSecreto = data?.generada !== false
+      const valores = data?.contrasena && esSecreto ? [data.contrasena] : data?.codigos
 
       // §7.1: si la cuenta se creó con un correo distinto al de la ficha, el portal PIERDE el
       // vínculo con la cuenta que acaba de crear. No se arregla solo: se dice.
@@ -104,6 +112,8 @@ export function AccionesCuentaGoogle({
           'la ficha del empleado, o el de la cuenta en admin.google.com, para enlazarlos.',
         )
       }
+
+      if (data?.contrasena && !esSecreto) setAviso(`Contraseña restablecida para ${data.correo}.`)
 
       // Con secreto en pantalla NO se refresca: refrescar remonta este componente y se lo lleva
       // puesto. Lo destraba el botón "Ya lo copié" del propio `SecretoUnaVez`, que es además el
@@ -206,7 +216,7 @@ export function AccionesCuentaGoogle({
       <div className="flex flex-wrap gap-2">
         {puede('resetear') && (
           <button type="button" disabled={pendiente}
-            onClick={() => correr(() => resetearGoogle({ employeeId }), 'Contraseña temporal')}
+            onClick={() => { setError(null); setAviso(null); setFormContrasena({ modo: 'generar', contrasena: '', cambiar: true }) }}
             className="border border-brand-10 text-sm px-3 py-1.5 rounded-sm disabled:opacity-40">
             Restablecer contraseña
           </button>
@@ -236,6 +246,56 @@ export function AccionesCuentaGoogle({
           </button>
         )}
       </div>
+
+      {formContrasena && (
+        <div className="rounded border border-brand-10 p-3 space-y-3 text-sm">
+          <label className="flex items-center gap-2">
+            <input type="radio" name="modo-contrasena" checked={formContrasena.modo === 'generar'}
+              onChange={() => setFormContrasena({ ...formContrasena, modo: 'generar' })} />
+            Generar automáticamente
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="radio" name="modo-contrasena" checked={formContrasena.modo === 'escribir'}
+              onChange={() => setFormContrasena({ ...formContrasena, modo: 'escribir' })} />
+            Escribir una
+          </label>
+
+          {formContrasena.modo === 'escribir' && (
+            <label className="block">
+              <span className="text-ink-60">Contraseña nueva</span>
+              <input type="text" value={formContrasena.contrasena}
+                onChange={e => setFormContrasena({ ...formContrasena, contrasena: e.target.value })}
+                className="mt-1 w-full border border-brand-10 rounded-sm px-2 py-1" />
+            </label>
+          )}
+
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={formContrasena.cambiar}
+              onChange={e => setFormContrasena({ ...formContrasena, cambiar: e.target.checked })} />
+            Pedir que la cambie al iniciar sesión
+          </label>
+
+          <div className="flex gap-2">
+            <button type="button" disabled={pendiente}
+              onClick={() => correr(
+                () => resetearGoogle({
+                  employeeId,
+                  ...(formContrasena.modo === 'escribir' ? { contrasena: formContrasena.contrasena } : {}),
+                  cambiarAlIngresar: formContrasena.cambiar,
+                }),
+                'Contraseña temporal',
+                () => setFormContrasena(null),
+              )}
+              className="bg-brand-hover hover:bg-brand text-ink-0 font-semibold px-4 py-2 rounded-sm disabled:opacity-40">
+              Restablecer
+            </button>
+            <button type="button" onClick={() => setFormContrasena(null)}
+              className="px-4 py-2 rounded-sm border border-brand-10">
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Los dos avisos van ANTES de apretar, no después: los dos son irreversibles a su manera. */}
       {puede('codigos') && estado.tiene2FA && (

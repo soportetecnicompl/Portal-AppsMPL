@@ -69,6 +69,7 @@ describe('AccionesCuentaGoogle', () => {
 
     render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
     await user.click(screen.getByRole('button', { name: /restablecer contraseña/i }))
+    await user.click(screen.getByRole('button', { name: /^restablecer$/i }))
 
     expect(await screen.findByText('Ab3-Xy7_Qw9#Zr2%')).toBeTruthy()
     expect(screen.getByText(/no se vuelve a mostrar/i)).toBeTruthy()
@@ -80,6 +81,7 @@ describe('AccionesCuentaGoogle', () => {
 
     render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
     await user.click(screen.getByRole('button', { name: /restablecer contraseña/i }))
+    await user.click(screen.getByRole('button', { name: /^restablecer$/i }))
 
     expect(await screen.findByText(/es administrador en Google/i)).toBeTruthy()
   })
@@ -219,5 +221,106 @@ describe('alta de Google: la diferencia con la ficha se muestra', () => {
 
     await screen.findByText('Contraseña temporal')
     expect(screen.queryByText(/no va a encontrar esta cuenta/i)).toBeNull()
+  })
+})
+
+describe('formulario de contraseña', () => {
+  beforeEach(() => {
+    resetearGoogle.mockResolvedValue({
+      data: { correo: 'ana.paz@mpl.hn', contrasena: 'Ab3-Xy7_Qw9#Zr2%', generada: true },
+    })
+  })
+
+  it('abre el formulario en vez de resetear de una', async () => {
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: /restablecer contraseña/i }))
+
+    expect(screen.getByRole('button', { name: /^restablecer$/i })).toBeTruthy()
+    expect(resetearGoogle).not.toHaveBeenCalled()
+  })
+
+  it('arranca en generar automáticamente y sin campo de texto', async () => {
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /restablecer contraseña/i }))
+
+    expect((screen.getByRole('radio', { name: /generar autom/i }) as HTMLInputElement).checked).toBe(true)
+    expect(screen.queryByLabelText(/contraseña nueva/i)).toBeNull()
+    expect((screen.getByRole('checkbox', { name: /cambie al iniciar/i }) as HTMLInputElement).checked).toBe(true)
+  })
+
+  it('al elegir escribir una aparece el campo y lo escrito llega a la acción', async () => {
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /restablecer contraseña/i }))
+    await user.click(screen.getByRole('radio', { name: /escribir una/i }))
+
+    await user.type(screen.getByLabelText(/contraseña nueva/i), 'Elegida-123#')
+    await user.click(screen.getByRole('button', { name: /^restablecer$/i }))
+
+    expect(resetearGoogle).toHaveBeenCalledWith({
+      employeeId: 'emp-1', contrasena: 'Elegida-123#', cambiarAlIngresar: true,
+    })
+  })
+
+  it('destildar el cambio obligatorio manda false', async () => {
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /restablecer contraseña/i }))
+    await user.click(screen.getByRole('checkbox', { name: /cambie al iniciar/i }))
+    await user.click(screen.getByRole('button', { name: /^restablecer$/i }))
+
+    expect(resetearGoogle).toHaveBeenCalledWith(
+      expect.objectContaining({ cambiarAlIngresar: false }),
+    )
+  })
+
+  // §4.4: mostrarle con "guardalo, no se vuelve a ver" algo que acaba de tipear entrena a
+  // ignorar ese aviso.
+  it('si la escribió el operador, NO muestra la tarjeta de secreto', async () => {
+    resetearGoogle.mockResolvedValue({
+      data: { correo: 'ana.paz@mpl.hn', contrasena: 'Elegida-123#', generada: false },
+    })
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /restablecer contraseña/i }))
+    await user.click(screen.getByRole('radio', { name: /escribir una/i }))
+    await user.type(screen.getByLabelText(/contraseña nueva/i), 'Elegida-123#')
+    await user.click(screen.getByRole('button', { name: /^restablecer$/i }))
+
+    await screen.findByText(/contraseña restablecida/i)
+    expect(screen.queryByText(/no se vuelve a mostrar/i)).toBeNull()
+  })
+
+  it('si la generó el portal, sí la muestra una vez', async () => {
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /restablecer contraseña/i }))
+    await user.click(screen.getByRole('button', { name: /^restablecer$/i }))
+
+    expect(await screen.findByText('Ab3-Xy7_Qw9#Zr2%')).toBeTruthy()
+    expect(screen.getByText(/no se vuelve a mostrar/i)).toBeTruthy()
+  })
+
+  it('en modo generar, la clave contrasena no viaja', async () => {
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /restablecer contraseña/i }))
+    await user.click(screen.getByRole('button', { name: /^restablecer$/i }))
+
+    expect(resetearGoogle).toHaveBeenCalledWith({ employeeId: 'emp-1', cambiarAlIngresar: true })
+    expect('contrasena' in resetearGoogle.mock.calls[0][0]).toBe(false)
+  })
+
+  it('Cancelar cierra el formulario sin llamar a la acción', async () => {
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /restablecer contraseña/i }))
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }))
+
+    expect(screen.queryByRole('radio', { name: /generar autom/i })).toBeNull()
+    expect(resetearGoogle).not.toHaveBeenCalled()
   })
 })

@@ -86,7 +86,28 @@ describe('PanelCuentaGoogle', () => {
 
     render(<PanelCuentaGoogle employeeId="emp-1" />)
     await user.click(await screen.findByRole('button', { name: /restablecer contraseña/i }))
+    await user.click(screen.getByRole('button', { name: /^restablecer$/i }))
 
     expect(await screen.findByText('Ab3-Xy7_Qw9#Zr2%')).toBeTruthy()
+  })
+
+  it('el aviso de la contraseña escrita sobrevive al refresco', async () => {
+    fetchMock.mockResolvedValue(respuesta({
+      conectado: true, existe: true, dominio: 'mpl.hn', correo: 'ana.paz@mpl.hn',
+      suspendido: false, esAdmin: false, tiene2FA: true,
+      ultimoAcceso: '2026-09-01T12:00:00.000Z', ou: '/', licencia: 'Enterprise Plus',
+    }))
+    resetearGoogle.mockResolvedValue({
+      data: { correo: 'ana.paz@mpl.hn', contrasena: 'Elegida-123#', generada: false },
+    })
+    const user = userEvent.setup()
+
+    render(<PanelCuentaGoogle employeeId="emp-1" />)
+    await user.click(await screen.findByRole('button', { name: /restablecer contraseña/i }))
+    await user.click(screen.getByRole('radio', { name: /escribir una/i }))
+    await user.type(screen.getByLabelText(/contraseña nueva/i), 'Elegida-123#')
+    await user.click(screen.getByRole('button', { name: /^restablecer$/i }))
+
+    expect(await screen.findByText(/contraseña restablecida/i)).toBeTruthy()
   })
 })
