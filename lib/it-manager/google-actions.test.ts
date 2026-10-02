@@ -560,7 +560,7 @@ describe('asignarLicenciaGoogle', () => {
 
     expect(res.success).toBe(true)
     expect(requireAccionGoogle).toHaveBeenCalledWith('asignar_licencia')
-    expect(asignarLicencia).toHaveBeenCalledWith(expect.anything(), '1010020020', 'ana.paz@mpl.hn')
+    expect(asignarLicencia).toHaveBeenCalledWith(TENANT, '1010020020', 'ana.paz@mpl.hn')
     expect(logActivity).toHaveBeenCalledWith(
       ...DB_Y_EMPRESA, 'jefe@mpl.hn', 'google_license_assign',
       expect.stringContaining('1010020020'), { employeeId: 'emp-1' },
@@ -594,6 +594,35 @@ describe('asignarLicenciaGoogle', () => {
     expect(logActivity).not.toHaveBeenCalled()
   })
 
+  // Aislamiento entre empresas: no hay RLS, el filtro vive solo en TypeScript, así que este test ES
+  // la defensa. Sin él, pasarle a `cuentaExistente` otro ámbito no rompería nada.
+  it('la consulta del empleado lleva el filtro de empresa del ámbito', async () => {
+    await asignarLicenciaGoogle({ employeeId: 'emp-1', skuId: '1010020020' })
+    expect(filtroEq).toHaveBeenCalledWith('empresa_id', 'e1')
+  })
+
+  it('en consolidado filtra por TODAS las empresas del ámbito, nunca sin filtro', async () => {
+    requireAccionGoogle.mockResolvedValue({
+      email: 'jefe@mpl.hn', perms: { role: 'admin' },
+      ambito: { tipo: 'varias', empresaIds: ['e1', 'e2'] },
+    })
+
+    await asignarLicenciaGoogle({ employeeId: 'emp-1', skuId: '1010020020' })
+
+    expect(filtroIn).toHaveBeenCalledWith('empresa_id', ['e1', 'e2'])
+  })
+
+  it('un empleado de otra empresa no se encuentra, y no se toca a Google', async () => {
+    empleado.mockResolvedValue({ data: null })
+
+    const res = await asignarLicenciaGoogle({ employeeId: 'emp-de-otra-empresa', skuId: '1010020020' })
+
+    expect(res.error).toBe('Ese empleado no existe')
+    expect(obtenerUsuario).not.toHaveBeenCalled()
+    expect(asignarLicencia).not.toHaveBeenCalled()
+    expect(logActivity).not.toHaveBeenCalled()
+  })
+
   it('sin permiso, corta antes de tocar nada', async () => {
     requireAccionGoogle.mockRejectedValue(new Error('No tienes permiso para esta acción sobre Google Workspace'))
 
@@ -619,7 +648,7 @@ describe('quitarLicenciaGoogle', () => {
 
     expect(res.success).toBe(true)
     expect(requireAccionGoogle).toHaveBeenCalledWith('quitar_licencia')
-    expect(quitarLicencia).toHaveBeenCalledWith(expect.anything(), '1010020020', 'ana.paz@mpl.hn')
+    expect(quitarLicencia).toHaveBeenCalledWith(TENANT, '1010020020', 'ana.paz@mpl.hn')
     expect(logActivity).toHaveBeenCalledWith(
       ...DB_Y_EMPRESA, 'jefe@mpl.hn', 'google_license_revoke',
       expect.stringContaining('1010020020'), { employeeId: 'emp-1' },
@@ -649,6 +678,35 @@ describe('quitarLicenciaGoogle', () => {
     const res = await quitarLicenciaGoogle({ employeeId: 'emp-1', skuId: '1010020020' })
 
     expect(res.error).toContain('Boom')
+    expect(logActivity).not.toHaveBeenCalled()
+  })
+
+  // Aislamiento entre empresas: no hay RLS, el filtro vive solo en TypeScript, así que este test ES
+  // la defensa. Sin él, pasarle a `cuentaExistente` otro ámbito no rompería nada.
+  it('la consulta del empleado lleva el filtro de empresa del ámbito', async () => {
+    await quitarLicenciaGoogle({ employeeId: 'emp-1', skuId: '1010020020' })
+    expect(filtroEq).toHaveBeenCalledWith('empresa_id', 'e1')
+  })
+
+  it('en consolidado filtra por TODAS las empresas del ámbito, nunca sin filtro', async () => {
+    requireAccionGoogle.mockResolvedValue({
+      email: 'jefe@mpl.hn', perms: { role: 'admin' },
+      ambito: { tipo: 'varias', empresaIds: ['e1', 'e2'] },
+    })
+
+    await quitarLicenciaGoogle({ employeeId: 'emp-1', skuId: '1010020020' })
+
+    expect(filtroIn).toHaveBeenCalledWith('empresa_id', ['e1', 'e2'])
+  })
+
+  it('un empleado de otra empresa no se encuentra, y no se toca a Google', async () => {
+    empleado.mockResolvedValue({ data: null })
+
+    const res = await quitarLicenciaGoogle({ employeeId: 'emp-de-otra-empresa', skuId: '1010020020' })
+
+    expect(res.error).toBe('Ese empleado no existe')
+    expect(obtenerUsuario).not.toHaveBeenCalled()
+    expect(quitarLicencia).not.toHaveBeenCalled()
     expect(logActivity).not.toHaveBeenCalled()
   })
 
