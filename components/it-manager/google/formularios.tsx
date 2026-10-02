@@ -8,6 +8,55 @@
 
 export type ValoresContrasena = { modo: 'generar' | 'escribir'; contrasena: string; cambiar: boolean }
 
+export type ValoresSuspension = { nota: string; liberar: boolean }
+
+export function FormularioSuspender({
+  valores,
+  pendiente,
+  onCambiar,
+  onConfirmar,
+  onCancelar,
+}: {
+  valores: ValoresSuspension
+  pendiente: boolean
+  onCambiar: (valores: ValoresSuspension) => void
+  onConfirmar: () => void
+  onCancelar: () => void
+}) {
+  return (
+    <div className="rounded border border-red-200 bg-red-50 p-3 space-y-3 text-sm">
+      <label className="block">
+        <span className="text-ink-80">Motivo de la suspensión</span>
+        <textarea value={valores.nota} rows={2} maxLength={500}
+          onChange={e => onCambiar({ ...valores, nota: e.target.value })}
+          className="mt-1 w-full border border-red-200 rounded-sm px-2 py-1" />
+      </label>
+
+      <label className="flex items-start gap-2">
+        <input type="checkbox" checked={valores.liberar} className="mt-1"
+          onChange={e => onCambiar({ ...valores, liberar: e.target.checked })} />
+        <span>
+          Liberar la licencia
+          <span className="block text-xs text-ink-60">
+            Suspender por sí solo no la libera: se sigue cobrando igual que una cuenta activa.
+          </span>
+        </span>
+      </label>
+
+      <div className="flex gap-2">
+        <button type="button" disabled={pendiente || !valores.nota.trim()} onClick={onConfirmar}
+          className="bg-red-700 hover:bg-red-800 text-ink-0 font-semibold px-4 py-2 rounded-sm disabled:opacity-40">
+          Confirmar suspensión
+        </button>
+        <button type="button" onClick={onCancelar}
+          className="px-4 py-2 rounded-sm border border-red-200">
+          Cancelar
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export function FormularioContrasena({
   valores,
   pendiente,

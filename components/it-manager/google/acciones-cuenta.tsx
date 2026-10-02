@@ -6,7 +6,9 @@ import {
   altaGoogle, correoSugerido, suspenderGoogle, reactivarGoogle, resetearGoogle, codigosGoogle,
 } from '@/lib/it-manager/google-actions'
 import type { EstadoCuentaGoogle } from './panel-cuenta'
-import { FormularioContrasena, type ValoresContrasena } from './formularios'
+import {
+  FormularioContrasena, FormularioSuspender, type ValoresContrasena, type ValoresSuspension,
+} from './formularios'
 
 /**
  * Un secreto que se muestra UNA vez.
@@ -65,6 +67,8 @@ export function AccionesCuentaGoogle({
   const [aviso, setAviso] = useState<string | null>(null)
   /** El formulario del reseteo. `null` mientras está cerrado. */
   const [formContrasena, setFormContrasena] = useState<ValoresContrasena | null>(null)
+  /** El formulario de la suspensión. `null` mientras está cerrado. */
+  const [formSuspender, setFormSuspender] = useState<ValoresSuspension | null>(null)
 
   // Lo que se muestra u oculta acá es COSMÉTICO: quien decide es `requireAccionGoogle` en el
   // servidor. Esto solo evita ofrecer un botón que va a ser rechazado.
@@ -215,7 +219,10 @@ export function AccionesCuentaGoogle({
       <div className="flex flex-wrap gap-2">
         {puede('resetear') && (
           <button type="button" disabled={pendiente}
-            onClick={() => { setError(null); setAviso(null); setFormContrasena({ modo: 'generar', contrasena: '', cambiar: true }) }}
+            onClick={() => {
+              setError(null); setAviso(null); setFormSuspender(null)
+              setFormContrasena({ modo: 'generar', contrasena: '', cambiar: true })
+            }}
             className="border border-brand-10 text-sm px-3 py-1.5 rounded-sm disabled:opacity-40">
             Restablecer contraseña
           </button>
@@ -231,7 +238,10 @@ export function AccionesCuentaGoogle({
 
         {puede('suspender') && !estado.suspendido && (
           <button type="button" disabled={pendiente}
-            onClick={() => correr(() => suspenderGoogle({ employeeId, cerrarSesiones: true }))}
+            onClick={() => {
+              setError(null); setAviso(null); setFormContrasena(null)
+              setFormSuspender({ nota: '', liberar: true })
+            }}
             className="border border-red-200 text-red-700 text-sm px-3 py-1.5 rounded-sm disabled:opacity-40">
             Suspender cuenta
           </button>
@@ -239,7 +249,11 @@ export function AccionesCuentaGoogle({
 
         {puede('reactivar') && estado.suspendido && (
           <button type="button" disabled={pendiente}
-            onClick={() => correr(() => reactivarGoogle({ employeeId }))}
+            onClick={() => correr(
+              () => reactivarGoogle({ employeeId }),
+              undefined,
+              () => setAviso('La cuenta quedó activa otra vez, pero la licencia no vuelve sola: si se liberó al suspenderla, hay que asignársela de nuevo.'),
+            )}
             className="border border-brand-10 text-sm px-3 py-1.5 rounded-sm disabled:opacity-40">
             Reactivar cuenta
           </button>
@@ -261,6 +275,21 @@ export function AccionesCuentaGoogle({
             () => setFormContrasena(null),
           )}
           onCancelar={() => setFormContrasena(null)}
+        />
+      )}
+
+      {formSuspender && (
+        <FormularioSuspender
+          valores={formSuspender}
+          pendiente={pendiente}
+          onCambiar={setFormSuspender}
+          onConfirmar={() => correr(
+            // `liberarLicencia` no se manda todavía: la acción no lo acepta hasta la Task 12.
+            () => suspenderGoogle({ employeeId, nota: formSuspender.nota, cerrarSesiones: true }),
+            undefined,
+            () => setFormSuspender(null),
+          )}
+          onCancelar={() => setFormSuspender(null)}
         />
       )}
 

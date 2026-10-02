@@ -60,7 +60,14 @@ function BloqueDeEmpresa({ bloque }: { bloque: BloqueEmpresa }) {
               type="button"
               disabled={pendiente}
               onClick={() => startTransition(async () => {
-                const res = await suspenderGoogle({ employeeId: x.empleadoId, cerrarSesiones: true })
+                // Sin formulario por fila: el panel existe para actuar rápido sobre una lista, y su
+                // premisa ES el motivo — todas las filas están acá porque el empleado ya no está
+                // activo en el portal y su cuenta sigue viva.
+                const res = await suspenderGoogle({
+                  employeeId: x.empleadoId,
+                  nota: 'Suspendida desde el panel de cuentas huérfanas: el empleado ya no está activo en el portal',
+                  cerrarSesiones: true,
+                })
                 if (res.error) setError(res.error)
               })}
               className="border border-red-200 text-red-700 text-xs px-2 py-1 rounded-sm disabled:opacity-40"

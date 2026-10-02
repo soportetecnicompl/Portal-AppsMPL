@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 const { resetearGoogle, suspenderGoogle, reactivarGoogle, codigosGoogle, altaGoogle, correoSugerido } =
@@ -115,9 +115,11 @@ describe('AccionesCuentaGoogle', () => {
     const user = userEvent.setup()
 
     render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={alRefrescar} />)
-    await user.click(screen.getByRole('button', { name: /suspender/i }))
+    await user.click(screen.getByRole('button', { name: /suspender cuenta/i }))
+    await user.type(screen.getByLabelText(/motivo/i), 'Renunció el 30/09')
+    await user.click(screen.getByRole('button', { name: /^confirmar suspensión$/i }))
 
-    expect(alRefrescar).toHaveBeenCalled()
+    await waitFor(() => expect(alRefrescar).toHaveBeenCalled())
   })
 
   it('si falla el correo sugerido, no intenta el alta', async () => {
@@ -322,5 +324,77 @@ describe('formulario de contraseña', () => {
 
     expect(screen.queryByRole('radio', { name: /generar autom/i })).toBeNull()
     expect(resetearGoogle).not.toHaveBeenCalled()
+  })
+})
+
+describe('formulario de suspensión', () => {
+  it('no suspende de un clic: abre el formulario', async () => {
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: /suspender cuenta/i }))
+
+    expect(suspenderGoogle).not.toHaveBeenCalled()
+    expect(screen.getByLabelText(/motivo/i)).toBeTruthy()
+  })
+
+  it('el botón de confirmar está deshabilitado sin motivo', async () => {
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /suspender cuenta/i }))
+
+    expect((screen.getByRole('button', { name: /^confirmar suspensión$/i }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('con motivo, suspende y lo manda', async () => {
+    suspenderGoogle.mockResolvedValue({ success: true })
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /suspender cuenta/i }))
+    await user.type(screen.getByLabelText(/motivo/i), 'Renunció el 30/09')
+    await user.click(screen.getByRole('button', { name: /^confirmar suspensión$/i }))
+
+    expect(suspenderGoogle).toHaveBeenCalledWith(
+      expect.objectContaining({ employeeId: 'emp-1', nota: 'Renunció el 30/09' }),
+    )
+  })
+
+  // §5.3: la casilla viene marcada, pero el texto tiene que estar igual — la casilla sola no
+  // explica por qué importa.
+  it('el formulario dice que suspender no libera la licencia', async () => {
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /suspender cuenta/i }))
+
+    expect(screen.getByText(/se sigue cobrando igual/i)).toBeTruthy()
+  })
+
+  it('al reactivar avisa que la licencia no vuelve sola', async () => {
+    reactivarGoogle.mockResolvedValue({ success: true })
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={{ ...ACTIVA, suspendido: true }} alRefrescar={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: /reactivar cuenta/i }))
+
+    expect(await screen.findByText(/la licencia no vuelve sola/i)).toBeTruthy()
+  })
+
+  // El límite es una guarda, no una función que haya que explicar: no hay contador ni texto.
+  it('el campo del motivo limita su largo a 500 caracteres', async () => {
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /suspender cuenta/i }))
+
+    expect((screen.getByLabelText(/motivo/i) as HTMLTextAreaElement).maxLength).toBe(500)
+  })
+
+  it('Cancelar cierra el formulario sin suspender', async () => {
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /suspender cuenta/i }))
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }))
+
+    expect(screen.queryByLabelText(/motivo/i)).toBeNull()
+    expect(suspenderGoogle).not.toHaveBeenCalled()
   })
 })
