@@ -68,13 +68,16 @@ export async function asignacionesDeTenant(tenant: TenantGoogle): Promise<Map<st
       if (!respuesta.ok) break
 
       // A propósito NO se usa `AsignacionLicencia`: ese tipo declara `productId` y `skuId` como
-      // obligatorios, y acá se leen sólo tres campos (y el id y el nombre del SKU pueden faltar).
+      // obligatorios, y acá se leen sólo tres campos y ninguno está garantizado.
       // Declarar de más sería afirmar sobre la respuesta cosas que este código nunca mira ni valida.
       const pagina = (await respuesta.json()) as {
-        items?: { userId: string; skuId?: string; skuName?: string }[]
+        items?: { userId?: string; skuId?: string; skuName?: string }[]
         nextPageToken?: string
       }
       for (const item of pagina.items ?? []) {
+        // Un item sin dueño no sirve para indexar; saltarlo, no dejar que rompa el bucle y se
+        // pierda el resto de la página (el mapa parcial quedaría cacheado 5 minutos).
+        if (!item.userId) continue
         mapa.set(item.userId.toLowerCase(), { skuId: item.skuId ?? null, skuName: item.skuName ?? '' })
       }
       pageToken = pagina.nextPageToken

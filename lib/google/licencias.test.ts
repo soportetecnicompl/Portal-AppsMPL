@@ -57,6 +57,24 @@ describe('asignacionesDeTenant', () => {
     )
   })
 
+  // Un item mal formado no puede llevarse puestos a los que vienen después en la página.
+  it('un item sin userId se salta y no corta el resto de la página', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    fetchMock.mockResolvedValue(ok({
+      items: [
+        { userId: 'a@mpl.hn', skuId: '1', skuName: 'Uno' },
+        { skuId: '2', skuName: 'Sin dueño' },
+        { userId: 'c@mpl.hn', skuId: '3', skuName: 'Tres' },
+      ],
+    }))
+
+    const mapa = await asignacionesDeTenant(TENANT)
+
+    expect([...mapa.keys()]).toEqual(['a@mpl.hn', 'c@mpl.hn'])
+    expect(error).not.toHaveBeenCalled()
+    error.mockRestore()
+  })
+
   it('pagina hasta agotar nextPageToken', async () => {
     fetchMock
       .mockResolvedValueOnce(ok({ items: [{ userId: 'a@mpl.hn', skuName: 'Enterprise Plus' }], nextPageToken: 'p2' }))
