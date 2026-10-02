@@ -47,8 +47,11 @@ describe('asignarLicencia', () => {
       error: { code: 412, message: 'Precondition failed', errors: [{ reason: 'conditionNotMet' }] },
     }))
 
-    await expect(asignarLicencia(TENANT, '1010020020', 'ana.paz@mpl.hn'))
-      .rejects.toThrowError(/puestos/i)
+    const error = await asignarLicencia(TENANT, '1010020020', 'ana.paz@mpl.hn').catch((e) => e)
+
+    expect((error as ErrorGoogle).message).toMatch(/puestos/i)
+    expect((error as ErrorGoogle).message).toMatch(/total/i)
+    expect((error as ErrorGoogle).message).toMatch(/desactualizado/i)
   })
 
   // Falla cerrado: un 412 que no trae la razón esperada NO se presenta como "sin puestos". Si lo
@@ -64,6 +67,20 @@ describe('asignarLicencia', () => {
     expect((error as ErrorGoogle).status).toBe(412)
     expect((error as ErrorGoogle).message).not.toMatch(/puestos/i)
     expect((error as ErrorGoogle).message).toMatch(/dos pasos/i)
+  })
+
+  // La otra mitad del criterio estrecho: `conditionNotMet` es una razón genérica de Google y puede
+  // venir con otros códigos. Con otro status NO es falta de puestos.
+  it.each([400, 403])('conditionNotMet con status %i NO sale como falta de puestos', async (status) => {
+    fetchMock.mockResolvedValue(falla(status, {
+      error: { code: status, message: 'Algo falló', errors: [{ reason: 'conditionNotMet' }] },
+    }))
+
+    const error = await asignarLicencia(TENANT, '1010020020', 'ana.paz@mpl.hn').catch((e) => e)
+
+    expect(error).toBeInstanceOf(ErrorGoogle)
+    expect((error as ErrorGoogle).status).toBe(status)
+    expect((error as ErrorGoogle).message).not.toMatch(/puestos/i)
   })
 
   it('un 412 sin razón tampoco sale como falta de puestos', async () => {
@@ -83,6 +100,8 @@ describe('asignarLicencia', () => {
 
     expect(error).toBeInstanceOf(ErrorGoogle)
     expect((error as ErrorGoogle).status).toBe(412)
+    // El status solo no distingue esta rama de la genérica (también devuelve ErrorGoogle(412)).
+    expect((error as ErrorGoogle).message).toMatch(/puestos/i)
   })
 
   it('cualquier otro error llega con el texto crudo de Google', async () => {
@@ -97,6 +116,19 @@ describe('asignarLicencia', () => {
 
     await expect(asignarLicencia(TENANT, '1010020020', 'ana.paz@mpl.hn'))
       .rejects.toThrowError(/delegación/)
+  })
+
+  // Contraparte de quitarLicencia: ahí el 404 es el resultado deseado; acá un `return` silencioso
+  // le diría al operador que la licencia se asignó cuando no pasó nada.
+  it('un 404 al asignar lanza ErrorGoogle: no se perdona', async () => {
+    fetchMock.mockResolvedValue(falla(404, {
+      error: { code: 404, message: 'Not Found', errors: [{ reason: 'notFound' }] },
+    }))
+
+    const error = await asignarLicencia(TENANT, '1010020020', 'ana.paz@mpl.hn').catch((e) => e)
+
+    expect(error).toBeInstanceOf(ErrorGoogle)
+    expect((error as ErrorGoogle).status).toBe(404)
   })
 
   it('si falla la red, el error llega a quien llamó', async () => {
