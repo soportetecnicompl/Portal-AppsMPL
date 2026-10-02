@@ -522,6 +522,44 @@ describe('licencias en la ficha', () => {
     expect(screen.getByText(/admin\.google\.com/i)).toBeTruthy()
   })
 
+  // `licencia` vale '' cuando Google manda la asignación sin nombre: tiene licencia igual. Si la
+  // comparación pasara a ser "falsy", '' se leería como "sin licencia" y se le ofrecería asignar
+  // a quien ya tiene una.
+  it('una licencia con nombre vacío y sin id cuenta como licencia: no ofrece asignar', () => {
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={{ ...CON_LICENCIA, skuId: null, licencia: '' }} alRefrescar={vi.fn()} />)
+
+    expect(screen.queryByRole('button', { name: /asignar licencia/i })).toBeNull()
+    expect(screen.queryByLabelText(/licencia a asignar/i)).toBeNull()
+    expect(screen.queryByRole('button', { name: /quitar licencia/i })).toBeNull()
+    expect(screen.getByText(/admin\.google\.com/i)).toBeTruthy()
+  })
+
+  // El componente no se remonta al refrescar: la lista puede llegar vacía y llenarse después. El
+  // selector muestra la primera opción, y eso es lo que tiene que mandarse (no el '' inicial).
+  it('si la lista de SKUs llega después del primer render, manda el que muestra el selector', async () => {
+    asignarLicenciaGoogle.mockResolvedValue({ success: true })
+    const user = userEvent.setup()
+    const { rerender } = render(
+      <AccionesCuentaGoogle employeeId="emp-1" estado={{ ...SIN_LICENCIA, skusDisponibles: [] }} alRefrescar={vi.fn()} />,
+    )
+
+    rerender(<AccionesCuentaGoogle employeeId="emp-1" estado={SIN_LICENCIA} alRefrescar={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /asignar licencia/i }))
+
+    expect(asignarLicenciaGoogle).toHaveBeenCalledWith({ employeeId: 'emp-1', skuId: '1010020020' })
+  })
+
+  it('el aviso de licencia sin id lo ve solo el admin', () => {
+    const sinId = { ...CON_LICENCIA, skuId: null, licencia: 'Enterprise Plus' }
+
+    for (const quien of ['tecnico', 'viewer'] as const) {
+      rol.actual = quien
+      const { unmount } = render(<AccionesCuentaGoogle employeeId="emp-1" estado={sinId} alRefrescar={vi.fn()} />)
+      expect(screen.queryByText(/admin\.google\.com/i)).toBeNull()
+      unmount()
+    }
+  })
+
   it('un error de la acción se muestra y no refresca', async () => {
     asignarLicenciaGoogle.mockResolvedValue({ error: 'No quedan licencias de ese tipo.' })
     const alRefrescar = vi.fn()
