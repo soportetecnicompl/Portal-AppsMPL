@@ -369,6 +369,15 @@ describe('formulario de suspensión', () => {
     expect(screen.getByText(/se sigue cobrando igual/i)).toBeTruthy()
   })
 
+  // No se renderiza un control que no hace nada: la casilla de liberar llega con la acción (Task 12).
+  it('no ofrece ninguna casilla mientras la acción no sepa liberar la licencia', async () => {
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /suspender cuenta/i }))
+
+    expect(screen.queryByRole('checkbox')).toBeNull()
+  })
+
   it('al reactivar avisa que la licencia no vuelve sola', async () => {
     reactivarGoogle.mockResolvedValue({ success: true })
     const user = userEvent.setup()

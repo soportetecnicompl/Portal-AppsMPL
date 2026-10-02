@@ -240,7 +240,7 @@ export function AccionesCuentaGoogle({
           <button type="button" disabled={pendiente}
             onClick={() => {
               setError(null); setAviso(null); setFormContrasena(null)
-              setFormSuspender({ nota: '', liberar: true })
+              setFormSuspender({ nota: '' })
             }}
             className="border border-red-200 text-red-700 text-sm px-3 py-1.5 rounded-sm disabled:opacity-40">
             Suspender cuenta

@@ -8,7 +8,7 @@
 
 export type ValoresContrasena = { modo: 'generar' | 'escribir'; contrasena: string; cambiar: boolean }
 
-export type ValoresSuspension = { nota: string; liberar: boolean }
+export type ValoresSuspension = { nota: string }
 
 export function FormularioSuspender({
   valores,
@@ -32,16 +32,12 @@ export function FormularioSuspender({
           className="mt-1 w-full border border-red-200 rounded-sm px-2 py-1" />
       </label>
 
-      <label className="flex items-start gap-2">
-        <input type="checkbox" checked={valores.liberar} className="mt-1"
-          onChange={e => onCambiar({ ...valores, liberar: e.target.checked })} />
-        <span>
-          Liberar la licencia
-          <span className="block text-xs text-ink-60">
-            Suspender por sí solo no la libera: se sigue cobrando igual que una cuenta activa.
-          </span>
-        </span>
-      </label>
+      {/* La casilla "Liberar la licencia" NO está acá todavía: llega con la acción que sabe liberarla
+          (Task 12), junto con su parámetro. No se muestra un control que no hace nada. La nota sí
+          es verdadera con o sin casilla. */}
+      <p className="text-xs text-ink-60">
+        Suspender por sí solo no libera la licencia: se sigue cobrando igual que una cuenta activa.
+      </p>
 
       <div className="flex gap-2">
         <button type="button" disabled={pendiente || !valores.nota.trim()} onClick={onConfirmar}

@@ -17,6 +17,9 @@ const cruce = {
 
 beforeEach(() => vi.clearAllMocks())
 
+// Nota para quien lea: que la nota VIAJE no lo guarda este test sino `tsc`, porque el servidor la
+// declara requerida y quitarla de la llamada es un error de compilación, no un test en rojo. Lo que
+// este test fija es que el TEXTO sea el acordado; no hay una mutación "sin nota" que buscar acá.
 describe('panel de cuentas huérfanas', () => {
   // Ninguna suspensión queda en el historial sin motivo. Acá no hay formulario por fila: el motivo
   // es la premisa del panel (el empleado ya no está activo y su cuenta sigue viva).
