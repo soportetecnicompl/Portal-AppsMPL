@@ -1,0 +1,64 @@
+/**
+ * Los cuerpos de los formularios de las acciones sobre una cuenta de Google.
+ *
+ * Son PRESENTACIONALES: reciben los valores y los callbacks, y no llaman al servidor ni guardan
+ * estado propio. Quien decide qué se muestra, qué se manda y qué pasa al terminar es
+ * `AccionesCuentaGoogle`; acá solo vive el marcado.
+ */
+
+export type ValoresContrasena = { modo: 'generar' | 'escribir'; contrasena: string; cambiar: boolean }
+
+export function FormularioContrasena({
+  valores,
+  pendiente,
+  onCambiar,
+  onConfirmar,
+  onCancelar,
+}: {
+  valores: ValoresContrasena
+  pendiente: boolean
+  onCambiar: (valores: ValoresContrasena) => void
+  onConfirmar: () => void
+  onCancelar: () => void
+}) {
+  return (
+    <div className="rounded border border-brand-10 p-3 space-y-3 text-sm">
+      <label className="flex items-center gap-2">
+        <input type="radio" name="modo-contrasena" checked={valores.modo === 'generar'}
+          onChange={() => onCambiar({ ...valores, modo: 'generar' })} />
+        Generar automáticamente
+      </label>
+      <label className="flex items-center gap-2">
+        <input type="radio" name="modo-contrasena" checked={valores.modo === 'escribir'}
+          onChange={() => onCambiar({ ...valores, modo: 'escribir' })} />
+        Escribir una
+      </label>
+
+      {valores.modo === 'escribir' && (
+        <label className="block">
+          <span className="text-ink-60">Contraseña nueva</span>
+          <input type="text" value={valores.contrasena}
+            onChange={e => onCambiar({ ...valores, contrasena: e.target.value })}
+            className="mt-1 w-full border border-brand-10 rounded-sm px-2 py-1" />
+        </label>
+      )}
+
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={valores.cambiar}
+          onChange={e => onCambiar({ ...valores, cambiar: e.target.checked })} />
+        Pedir que la cambie al iniciar sesión
+      </label>
+
+      <div className="flex gap-2">
+        <button type="button" disabled={pendiente} onClick={onConfirmar}
+          className="bg-brand-hover hover:bg-brand text-ink-0 font-semibold px-4 py-2 rounded-sm disabled:opacity-40">
+          Restablecer
+        </button>
+        <button type="button" onClick={onCancelar}
+          className="px-4 py-2 rounded-sm border border-brand-10">
+          Cancelar
+        </button>
+      </div>
+    </div>
+  )
+}

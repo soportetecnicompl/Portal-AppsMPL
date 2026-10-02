@@ -6,6 +6,7 @@ import {
   altaGoogle, correoSugerido, suspenderGoogle, reactivarGoogle, resetearGoogle, codigosGoogle,
 } from '@/lib/it-manager/google-actions'
 import type { EstadoCuentaGoogle } from './panel-cuenta'
+import { FormularioContrasena, type ValoresContrasena } from './formularios'
 
 /**
  * Un secreto que se muestra UNA vez.
@@ -63,9 +64,7 @@ export function AccionesCuentaGoogle({
   /** La diferencia entre el correo creado y el de la ficha. Ver §7.1. */
   const [aviso, setAviso] = useState<string | null>(null)
   /** El formulario del reseteo. `null` mientras está cerrado. */
-  const [formContrasena, setFormContrasena] = useState<
-    { modo: 'generar' | 'escribir'; contrasena: string; cambiar: boolean } | null
-  >(null)
+  const [formContrasena, setFormContrasena] = useState<ValoresContrasena | null>(null)
 
   // Lo que se muestra u oculta acá es COSMÉTICO: quien decide es `requireAccionGoogle` en el
   // servidor. Esto solo evita ofrecer un botón que va a ser rechazado.
@@ -248,53 +247,21 @@ export function AccionesCuentaGoogle({
       </div>
 
       {formContrasena && (
-        <div className="rounded border border-brand-10 p-3 space-y-3 text-sm">
-          <label className="flex items-center gap-2">
-            <input type="radio" name="modo-contrasena" checked={formContrasena.modo === 'generar'}
-              onChange={() => setFormContrasena({ ...formContrasena, modo: 'generar' })} />
-            Generar automáticamente
-          </label>
-          <label className="flex items-center gap-2">
-            <input type="radio" name="modo-contrasena" checked={formContrasena.modo === 'escribir'}
-              onChange={() => setFormContrasena({ ...formContrasena, modo: 'escribir' })} />
-            Escribir una
-          </label>
-
-          {formContrasena.modo === 'escribir' && (
-            <label className="block">
-              <span className="text-ink-60">Contraseña nueva</span>
-              <input type="text" value={formContrasena.contrasena}
-                onChange={e => setFormContrasena({ ...formContrasena, contrasena: e.target.value })}
-                className="mt-1 w-full border border-brand-10 rounded-sm px-2 py-1" />
-            </label>
+        <FormularioContrasena
+          valores={formContrasena}
+          pendiente={pendiente}
+          onCambiar={setFormContrasena}
+          onConfirmar={() => correr(
+            () => resetearGoogle({
+              employeeId,
+              ...(formContrasena.modo === 'escribir' ? { contrasena: formContrasena.contrasena } : {}),
+              cambiarAlIngresar: formContrasena.cambiar,
+            }),
+            'Contraseña temporal',
+            () => setFormContrasena(null),
           )}
-
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={formContrasena.cambiar}
-              onChange={e => setFormContrasena({ ...formContrasena, cambiar: e.target.checked })} />
-            Pedir que la cambie al iniciar sesión
-          </label>
-
-          <div className="flex gap-2">
-            <button type="button" disabled={pendiente}
-              onClick={() => correr(
-                () => resetearGoogle({
-                  employeeId,
-                  ...(formContrasena.modo === 'escribir' ? { contrasena: formContrasena.contrasena } : {}),
-                  cambiarAlIngresar: formContrasena.cambiar,
-                }),
-                'Contraseña temporal',
-                () => setFormContrasena(null),
-              )}
-              className="bg-brand-hover hover:bg-brand text-ink-0 font-semibold px-4 py-2 rounded-sm disabled:opacity-40">
-              Restablecer
-            </button>
-            <button type="button" onClick={() => setFormContrasena(null)}
-              className="px-4 py-2 rounded-sm border border-brand-10">
-              Cancelar
-            </button>
-          </div>
-        </div>
+          onCancelar={() => setFormContrasena(null)}
+        />
       )}
 
       {/* Los dos avisos van ANTES de apretar, no después: los dos son irreversibles a su manera. */}
