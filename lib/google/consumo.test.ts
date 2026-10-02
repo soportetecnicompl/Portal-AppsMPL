@@ -125,4 +125,22 @@ describe('consumoDeLicencia', () => {
     expect(consumoDeLicencia(consumo, { empresa_id: 'emp-3', google_sku_id: 'SKU-1' })).toBeNull()
     expect(consumoDeLicencia({}, { empresa_id: 'emp-1', google_sku_id: 'SKU-1' })).toBeNull()
   })
+
+  // El campo "Otro (escribirlo)" deja escribir cualquier cosa como SKU, así que `google_sku_id` es
+  // texto libre. Con un objeto plano, `consumo[emp]['constructor']` devuelve la función `Object`
+  // heredada del prototipo, no un conteo: la vista pintaba su texto donde iba un número.
+  it.each(['constructor', 'toString', 'hasOwnProperty', '__proto__', 'valueOf'])(
+    'un SKU llamado %s no tiene consumo (no se lee del prototipo)',
+    sku => {
+      expect(consumoDeLicencia(consumo, { empresa_id: 'emp-1', google_sku_id: sku })).toBeNull()
+    },
+  )
+
+  it('una empresa llamada como una propiedad del prototipo no tiene consumo', () => {
+    expect(consumoDeLicencia({}, { empresa_id: 'constructor', google_sku_id: 'SKU-1' })).toBeNull()
+  })
+
+  it('un conteo propio con ese mismo nombre sí se devuelve', () => {
+    expect(consumoDeLicencia({ 'emp-1': { constructor: 3 } }, { empresa_id: 'emp-1', google_sku_id: 'constructor' })).toBe(3)
+  })
 })

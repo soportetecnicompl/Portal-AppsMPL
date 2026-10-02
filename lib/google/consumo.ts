@@ -76,6 +76,12 @@ export function consumoDeLicencia(
   consumo: ConsumoPorEmpresa,
   licencia: { empresa_id: string; google_sku_id: string | null },
 ): number | null {
-  if (!licencia.google_sku_id) return null
-  return consumo[licencia.empresa_id]?.[licencia.google_sku_id] ?? null
+  const { empresa_id: empresa, google_sku_id: sku } = licencia
+  if (!sku) return null
+  // `Object.hasOwn` y no `consumo[empresa]?.[sku]`: el SKU es texto libre (el formulario deja
+  // escribir cualquiera) y un objeto plano hereda `constructor`, `toString`, `__proto__`… Un SKU
+  // llamado `constructor` devolvía la función `Object`, y la vista la pintaba como si fuera un número.
+  if (!Object.hasOwn(consumo, empresa)) return null
+  const deLaEmpresa = consumo[empresa]
+  return Object.hasOwn(deLaEmpresa, sku) ? deLaEmpresa[sku] : null
 }

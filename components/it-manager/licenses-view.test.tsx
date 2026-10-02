@@ -109,6 +109,76 @@ describe('consumo de Google en la lista de licencias', () => {
   })
 })
 
+// La vista tiene tres modos y el usuario usa los tres: el consumo tiene que salir en cada uno, y la
+// regla de "sin dato no se muestra nada" tiene que cumplirse en cada uno.
+describe('consumo de Google en la cuadrícula', () => {
+  beforeEach(() => localStorage.setItem('it-mgr-view-licenses', 'grid'))
+
+  it('muestra el conteo, por empresa', () => {
+    pintar(
+      [
+        licencia({ id: 'l1', empresa_id: 'emp-1', name: 'Workspace MPL', google_sku_id: '1010020020', total_units: 10 }),
+        licencia({ id: 'l2', empresa_id: 'emp-2', name: 'Workspace AISA', google_sku_id: '1010020020', total_units: 4 }),
+      ],
+      { consumo: { 'emp-1': { '1010020020': 7 }, 'emp-2': { '1010020020': 2 } } },
+    )
+    expect(screen.getByText('7 de 10 asignadas en Google')).toBeInTheDocument()
+    expect(screen.getByText('2 de 4 asignadas en Google')).toBeInTheDocument()
+  })
+
+  it('sin SKU, o con un SKU que nadie tiene, no muestra nada ni un cero', () => {
+    pintar(
+      [
+        licencia({ id: 'l1', name: 'Adobe', google_sku_id: null }),
+        licencia({ id: 'l2', name: 'Workspace nuevo', google_sku_id: '1010020999' }),
+      ],
+      { consumo: { 'emp-1': { '1010020020': 7 } } },
+    )
+    expect(screen.getByText('Adobe')).toBeInTheDocument()
+    expect(screen.queryByText(/en Google/)).toBeNull()
+    expect(screen.queryByText(/0 de/)).toBeNull()
+  })
+
+  it('un SKU llamado como una propiedad del prototipo no pinta basura', () => {
+    pintar(
+      [licencia({ google_sku_id: 'constructor' })],
+      { consumo: { 'emp-1': { '1010020020': 7 } } },
+    )
+    expect(screen.queryByText(/en Google/)).toBeNull()
+  })
+})
+
+describe('consumo de Google en el panel lateral', () => {
+  beforeEach(() => localStorage.setItem('it-mgr-view-licenses', 'lateral'))
+
+  it('muestra el conteo al seleccionar la licencia', async () => {
+    const usuario = userEvent.setup()
+    pintar(
+      [licencia({ google_sku_id: '1010020020', total_units: 10 })],
+      { consumo: { 'emp-1': { '1010020020': 7 } } },
+    )
+    expect(screen.queryByText(/en Google/)).toBeNull()
+
+    await usuario.click(screen.getByRole('button', { name: /Google Workspace/ }))
+
+    expect(screen.getByText('7 de 10 asignadas en Google')).toBeInTheDocument()
+  })
+
+  it('una licencia sin SKU seleccionada no muestra nada ni un cero', async () => {
+    const usuario = userEvent.setup()
+    pintar(
+      [licencia({ name: 'Adobe', google_sku_id: null })],
+      { consumo: { 'emp-1': { '1010020020': 7 } } },
+    )
+
+    await usuario.click(screen.getByRole('button', { name: /Adobe/ }))
+
+    expect(screen.getByText(/asignados/)).toBeInTheDocument() // el panel sí se abrió
+    expect(screen.queryByText(/en Google/)).toBeNull()
+    expect(screen.queryByText(/0 de/)).toBeNull()
+  })
+})
+
 describe('selector de SKU de Google al editar una licencia', () => {
   async function abrirEdicion(l: License) {
     const usuario = userEvent.setup()

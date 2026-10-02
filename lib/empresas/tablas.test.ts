@@ -15,7 +15,7 @@ import { ARCHIVOS_EXENTOS, TABLAS_CON_EMPRESA } from './tablas'
  * este repo solo en Windows, por los saltos de línea CRLF.
  */
 
-const DIRS = ['lib/rrhh', 'lib/it-manager', 'app', 'lib/empresas']
+const DIRS = ['lib/rrhh', 'lib/it-manager', 'app', 'lib/empresas', 'lib/google']
 
 async function archivosTs(dir: string): Promise<string[]> {
   const entradas = await readdir(dir, { withFileTypes: true })
