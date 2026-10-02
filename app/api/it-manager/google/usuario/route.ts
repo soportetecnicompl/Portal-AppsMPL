@@ -75,7 +75,7 @@ export async function GET(req: NextRequest) {
       tiene2FA: cuenta.isEnrolledIn2Sv,
       ultimoAcceso: ultimoAccesoReal(cuenta.lastLoginTime),
       ou: cuenta.orgUnitPath,
-      licencia: licencias.get(correo) ?? null,
+      licencia: licencias.get(correo)?.skuName ?? null,
     })
   } catch (e) {
     // 502: el portal está bien, quien no contestó fue Google.

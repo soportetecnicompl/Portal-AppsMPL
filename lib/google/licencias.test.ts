@@ -28,7 +28,25 @@ describe('asignacionesDeTenant', () => {
     }))
 
     const mapa = await asignacionesDeTenant(TENANT)
-    expect(mapa.get('ana.paz@mpl.hn')).toBe('Enterprise Plus')
+    expect(mapa.get('ana.paz@mpl.hn')).toEqual({ skuId: '1010020027', skuName: 'Enterprise Plus' })
+  })
+
+  it('devuelve el id del SKU además del nombre', async () => {
+    fetchMock.mockResolvedValue(ok({
+      items: [{ userId: 'Ana.Paz@MPL.hn', skuId: '1010020020', skuName: 'Enterprise Plus' }],
+    }))
+
+    const mapa = await asignacionesDeTenant(TENANT)
+
+    expect(mapa.get('ana.paz@mpl.hn')).toEqual({ skuId: '1010020020', skuName: 'Enterprise Plus' })
+  })
+
+  it('un item sin skuName no pierde el id', async () => {
+    fetchMock.mockResolvedValue(ok({ items: [{ userId: 'a@mpl.hn', skuId: '1010020020' }] }))
+
+    expect(await asignacionesDeTenant(TENANT)).toEqual(
+      new Map([['a@mpl.hn', { skuId: '1010020020', skuName: '' }]]),
+    )
   })
 
   it('pagina hasta agotar nextPageToken', async () => {

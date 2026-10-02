@@ -17,8 +17,14 @@ const BASE = 'https://licensing.googleapis.com/apps/licensing/v1'
 const PRODUCTO = 'Google-Apps'
 const TTL_MS = 5 * 60_000
 
+/** Lo que Google sabe de la licencia de una persona. */
+export interface SkuAsignado {
+  skuId: string
+  skuName: string
+}
+
 interface EntradaCache {
-  mapa: Map<string, string>
+  mapa: Map<string, SkuAsignado>
   expira: number
 }
 
@@ -30,16 +36,17 @@ export function limpiarCacheDeLicencias(): void {
 }
 
 /**
- * Correo en minúsculas → nombre del SKU.
+ * Correo en minúsculas → SKU asignado (`skuId` para contar consumo por licencia, `skuName` para
+ * mostrarlo). Si la API no trae alguno de los dos, queda como cadena vacía.
  *
  * Nunca lanza: si la API de licencias no responde, devuelve un mapa vacío. La licencia es un dato
  * accesorio de la ficha y del panel, y ninguno de los dos puede caerse por ella.
  */
-export async function asignacionesDeTenant(tenant: TenantGoogle): Promise<Map<string, string>> {
+export async function asignacionesDeTenant(tenant: TenantGoogle): Promise<Map<string, SkuAsignado>> {
   const guardada = cache.get(tenant.admin_subject)
   if (guardada && guardada.expira > Date.now()) return guardada.mapa
 
-  const mapa = new Map<string, string>()
+  const mapa = new Map<string, SkuAsignado>()
 
   try {
     const token = await tokenPara(tenant)
@@ -55,14 +62,14 @@ export async function asignacionesDeTenant(tenant: TenantGoogle): Promise<Map<st
       if (!respuesta.ok) break
 
       // A propósito NO se usa `AsignacionLicencia`: ese tipo declara `productId` y `skuId` como
-      // obligatorios, y acá solo se leen dos campos. Declarar de más sería afirmar sobre la
-      // respuesta cosas que este código nunca mira ni valida.
+      // obligatorios, y acá se leen sólo tres campos (y el id y el nombre del SKU pueden faltar).
+      // Declarar de más sería afirmar sobre la respuesta cosas que este código nunca mira ni valida.
       const pagina = (await respuesta.json()) as {
-        items?: { userId: string; skuName?: string }[]
+        items?: { userId: string; skuId?: string; skuName?: string }[]
         nextPageToken?: string
       }
       for (const item of pagina.items ?? []) {
-        mapa.set(item.userId.toLowerCase(), item.skuName ?? '')
+        mapa.set(item.userId.toLowerCase(), { skuId: item.skuId ?? '', skuName: item.skuName ?? '' })
       }
       pageToken = pagina.nextPageToken
     } while (pageToken)
