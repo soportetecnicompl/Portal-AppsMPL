@@ -243,6 +243,23 @@ describe('licenciaCrearSchema', () => {
     expect(licenciaCrearSchema.safeParse({ ...licOk, renewal_date: '2026-12-01' }).success).toBe(false)
     expect(licenciaCrearSchema.safeParse({ ...licOk, renewal_date: '2026-13' }).success).toBe(false)
   })
+
+  it('la licencia acepta un SKU de Google y la cadena vacía se guarda como null', () => {
+    const conSku = licenciaCrearSchema.safeParse({ name: 'Workspace', google_sku_id: '1010020020' })
+    expect(conSku.success && conSku.data.google_sku_id).toBe('1010020020')
+
+    const vacio = licenciaCrearSchema.safeParse({ name: 'Adobe', google_sku_id: '' })
+    expect(vacio.success && vacio.data.google_sku_id).toBeNull()
+
+    const ausente = licenciaCrearSchema.safeParse({ name: 'Adobe' })
+    expect(ausente.success && ausente.data.google_sku_id).toBeNull()
+  })
+
+  // La regla de este archivo: el esquema de edición NO rellena lo que no se mandó.
+  it('editar sin tocar el SKU no lo pisa', () => {
+    const r = licenciaEditarSchema.safeParse({ name: 'Otro nombre' })
+    expect(r.success && 'google_sku_id' in r.data).toBe(false)
+  })
 })
 
 describe('ticketCrearSchema', () => {

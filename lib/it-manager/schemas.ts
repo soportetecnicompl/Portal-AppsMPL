@@ -150,6 +150,8 @@ const licenciaCampos = {
   renewal_date:  z.union([z.literal(''), z.string().regex(MES_ISO, 'La fecha de renovación debe tener el formato AAAA-MM')]),
   payment_method: texto(80),
   notes:          texto(2000),
+  // SKU de Google al que corresponde la licencia; '' se guarda como null (no es de Google).
+  google_sku_id:  z.union([z.literal(''), z.null(), texto(60)]).transform(v => (v === '' ? null : v)),
 }
 
 export const licenciaCrearSchema = z.object(licenciaCampos).extend({
@@ -161,6 +163,7 @@ export const licenciaCrearSchema = z.object(licenciaCampos).extend({
   renewal_date:   licenciaCampos.renewal_date.default(''),
   payment_method: licenciaCampos.payment_method.default(''),
   notes:          licenciaCampos.notes.default(''),
+  google_sku_id:  licenciaCampos.google_sku_id.default(null),
 })
 
 export const licenciaEditarSchema = z.object(licenciaCampos).partial()
