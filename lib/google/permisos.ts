@@ -11,7 +11,12 @@ import type { AccionGoogle } from './tipos'
  * última vez y si tiene 2FA es información de seguridad, no de inventario.
  */
 const PERMITIDO: Record<ITManagerRole, readonly AccionGoogle[]> = {
-  admin: ['ver', 'alta', 'suspender', 'reactivar', 'resetear', 'codigos', 'cerrar_sesiones'],
+  admin: [
+    'ver', 'alta', 'suspender', 'reactivar', 'resetear', 'codigos', 'cerrar_sesiones',
+    // Quitar una licencia deja a alguien sin servicio y asignarla es gasto: las dos son escritura
+    // fuerte, del mismo peso que suspender. El `tecnico` las ve en la ficha, no las ejecuta.
+    'asignar_licencia', 'quitar_licencia',
+  ],
   tecnico: ['ver', 'resetear', 'codigos', 'cerrar_sesiones'],
   viewer: [],
 }

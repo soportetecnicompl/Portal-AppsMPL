@@ -43,3 +43,5 @@ export type AccionGoogle =
   | 'resetear'
   | 'codigos'
   | 'cerrar_sesiones'
+  | 'asignar_licencia'
+  | 'quitar_licencia'
