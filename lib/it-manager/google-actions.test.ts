@@ -121,6 +121,40 @@ describe('altaGoogle', () => {
     )
   })
 
+  it('con una contraseña escrita, la manda a Google y no genera otra', async () => {
+    const res = await altaGoogle({
+      employeeId: 'emp-1', correo: 'ana.paz@mpl.hn', contrasena: 'Elegida-123#', cambiarAlIngresar: false,
+    })
+
+    expect(res.data?.contrasena).toBe('Elegida-123#')
+    expect(res.data?.generada).toBe(false)
+    expect(crearUsuario).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      contrasena: 'Elegida-123#',
+      cambiarAlIngresar: false,
+    }))
+    const texto = JSON.stringify(logActivity.mock.calls)
+    expect(texto).not.toContain('Elegida-123#')
+    expect(texto).toContain('escrita a mano')
+  })
+
+  // El default lo pone el SERVIDOR: omitir los dos datos tiene que dar el camino seguro.
+  it('sin opciones genera la contraseña y fuerza el cambio', async () => {
+    const res = await altaGoogle({ employeeId: 'emp-1', correo: 'ana.paz@mpl.hn' })
+
+    expect(res.data?.generada).toBe(true)
+    expect(crearUsuario).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      contrasena: res.data!.contrasena,
+      cambiarAlIngresar: true,
+    }))
+  })
+
+  it('rechaza una contraseña de puros espacios antes de salir a Google', async () => {
+    const res = await altaGoogle({ employeeId: 'emp-1', correo: 'ana.paz@mpl.hn', contrasena: '  ' })
+
+    expect(res.error).toContain('contraseña')
+    expect(crearUsuario).not.toHaveBeenCalled()
+  })
+
   // Review Focus 1: es el estado inicial de todas las empresas.
   it('sin tenant configurado, explica en vez de romper', async () => {
     tenantDeEmpresa.mockResolvedValue(null)
@@ -393,6 +427,61 @@ describe('resetearGoogle', () => {
   it('la contraseña no aparece en el registro de actividad', async () => {
     const res = await resetearGoogle({ employeeId: 'emp-1' })
     expect(JSON.stringify(logActivity.mock.calls)).not.toContain(res.data!.contrasena)
+  })
+
+  it('con una contraseña escrita, la manda tal cual y no genera otra', async () => {
+    const res = await resetearGoogle({ employeeId: 'emp-1', contrasena: 'Elegida-123#' })
+
+    expect(res.data?.contrasena).toBe('Elegida-123#')
+    expect(res.data?.generada).toBe(false)
+    expect(actualizarUsuario).toHaveBeenCalledWith(expect.anything(), 'ana.paz@mpl.hn', {
+      password: 'Elegida-123#',
+      changePasswordAtNextLogin: true,
+    })
+  })
+
+  // Review Focus 2: el servidor pone el mensaje, no un 400 traducido de Google.
+  it('rechaza una contraseña de puros espacios antes de salir a Google', async () => {
+    const res = await resetearGoogle({ employeeId: 'emp-1', contrasena: '   ' })
+
+    expect(res.error).toContain('contraseña')
+    expect(actualizarUsuario).not.toHaveBeenCalled()
+  })
+
+  it('sin contraseña genera una de 16 y lo dice', async () => {
+    const res = await resetearGoogle({ employeeId: 'emp-1' })
+
+    expect(res.data?.contrasena).toHaveLength(16)
+    expect(res.data?.generada).toBe(true)
+  })
+
+  it('cambiarAlIngresar false se propaga a Google', async () => {
+    await resetearGoogle({ employeeId: 'emp-1', contrasena: 'Elegida-123#', cambiarAlIngresar: false })
+
+    expect(actualizarUsuario).toHaveBeenCalledWith(expect.anything(), 'ana.paz@mpl.hn', {
+      password: 'Elegida-123#',
+      changePasswordAtNextLogin: false,
+    })
+  })
+
+  // El default lo pone el SERVIDOR: omitirlo tiene que dar el camino seguro.
+  it('omitir cambiarAlIngresar fuerza el cambio igual', async () => {
+    await resetearGoogle({ employeeId: 'emp-1' })
+
+    expect(actualizarUsuario).toHaveBeenCalledWith(
+      expect.anything(), 'ana.paz@mpl.hn',
+      expect.objectContaining({ changePasswordAtNextLogin: true }),
+    )
+  })
+
+  it('el registro anota el modo, y nunca la contraseña', async () => {
+    const res = await resetearGoogle({ employeeId: 'emp-1', contrasena: 'Elegida-123#', cambiarAlIngresar: false })
+
+    const texto = JSON.stringify(logActivity.mock.calls)
+    expect(texto).not.toContain('Elegida-123#')
+    expect(texto).toContain('escrita a mano')
+    expect(texto).toContain('sin cambio obligatorio')
+    expect(res.error).toBeUndefined()
   })
 
   it('el técnico SÍ puede resetear', async () => {

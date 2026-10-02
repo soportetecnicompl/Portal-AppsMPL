@@ -91,7 +91,7 @@ describe('crearUsuario', () => {
 
     await crearUsuario(TENANT, {
       correo: 'ana.paz@mpl.hn', nombre: 'Ana', apellido: 'Paz',
-      contrasena: 'Temporal-123', ou: '/Personal',
+      contrasena: 'Temporal-123', ou: '/Personal', cambiarAlIngresar: true,
     })
 
     const [url, opciones] = fetchMock.mock.calls[0]
@@ -110,7 +110,7 @@ describe('crearUsuario', () => {
   it('el 409 de duplicado sale traducido', async () => {
     fetchMock.mockResolvedValue(falla(409, { error: { code: 409, message: 'Entity already exists.', errors: [{ reason: 'duplicate' }] } }))
     await expect(crearUsuario(TENANT, {
-      correo: 'ana.paz@mpl.hn', nombre: 'Ana', apellido: 'Paz', contrasena: 'x', ou: '/',
+      correo: 'ana.paz@mpl.hn', nombre: 'Ana', apellido: 'Paz', contrasena: 'x', ou: '/', cambiarAlIngresar: true,
     })).rejects.toThrowError('Ya existe una cuenta con ese correo en mpl.hn')
   })
 })
@@ -155,7 +155,7 @@ describe('ErrorGoogle', () => {
   it('conserva el status para que quien llama pueda decidir', async () => {
     fetchMock.mockResolvedValue(falla(500, { error: { code: 500, message: 'Boom' } }))
     const error = await crearUsuario(TENANT, {
-      correo: 'x@mpl.hn', nombre: 'X', apellido: 'Y', contrasena: 'z', ou: '/',
+      correo: 'x@mpl.hn', nombre: 'X', apellido: 'Y', contrasena: 'z', ou: '/', cambiarAlIngresar: true,
     }).catch(e => e)
     expect(error).toBeInstanceOf(ErrorGoogle)
     expect((error as ErrorGoogle).status).toBe(500)

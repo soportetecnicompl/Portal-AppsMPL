@@ -76,6 +76,35 @@ async function empleadoYTenant(
   return { empleado, tenant, db }
 }
 
+/**
+ * Resuelve la contraseña y describe el modo elegido.
+ *
+ * Los dos valores por defecto los pone ACÁ, no el formulario: un cliente que omita el dato
+ * obtiene el camino seguro, y para aflojarlo hay que pedirlo explícito.
+ *
+ * El texto no es decoración: es lo único que queda en la bitácora sobre una elección que puede
+ * dejar al operador conociendo una contraseña que la persona va a seguir usando.
+ */
+function resolverContrasena(
+  escrita: string | undefined,
+  cambiarAlIngresar: boolean | undefined,
+): { error: string } | { contrasena: string; generada: boolean; cambiar: boolean; modo: string } {
+  const cambiar = cambiarAlIngresar ?? true
+  const limpia = escrita?.trim()
+
+  if (escrita !== undefined && !limpia) {
+    return { error: 'La contraseña no puede estar vacía. Dejá el campo sin tocar si querés que se genere una.' }
+  }
+
+  const generada = !limpia
+  const contrasena = limpia ?? generarContrasena()
+  const modo =
+    `${generada ? 'generada' : 'escrita a mano'}, ` +
+    `${cambiar ? 'con cambio obligatorio' : 'sin cambio obligatorio'}`
+
+  return { contrasena, generada, cambiar, modo }
+}
+
 /** Lo que hay que mostrar en el formulario de alta antes de que el admin confirme. */
 export async function correoSugerido(
   employeeId: string,
@@ -107,9 +136,13 @@ export async function altaGoogle(entrada: {
   employeeId: string
   correo: string
   ou?: string
+  contrasena?: string
+  cambiarAlIngresar?: boolean
 }): Promise<ResultadoCon<{
   correo: string
   contrasena: string
+  /** `true` si la generó el servidor; `false` si vino escrita a mano. */
+  generada: boolean
   /**
    * El correo que tiene la FICHA del empleado, y SOLO cuando difiere del que se acaba de crear.
    *
@@ -128,6 +161,10 @@ export async function altaGoogle(entrada: {
   try {
     const { email: actor, ambito } = await requireAccionGoogle('alta')
 
+    // Antes de leer nada: una contraseña vacía no tiene por qué costar una consulta.
+    const elegida = resolverContrasena(entrada.contrasena, entrada.cambiarAlIngresar)
+    if ('error' in elegida) return { error: elegida.error }
+
     const ctx = await empleadoYTenant(entrada.employeeId, ambito)
     if ('error' in ctx) return { error: ctx.error }
     const { empleado, tenant, db } = ctx
@@ -137,13 +174,13 @@ export async function altaGoogle(entrada: {
       return { error: `El correo tiene que terminar en @${tenant.dominio}` }
     }
 
-    const contrasena = generarContrasena()
     await crearUsuario(tenant, {
       correo,
       nombre: empleado.first_name,
       apellido: empleado.last_name,
-      contrasena,
+      contrasena: elegida.contrasena,
       ou: entrada.ou?.trim() || tenant.ou_por_defecto,
+      cambiarAlIngresar: elegida.cambiar,
     })
 
     // Se completa el correo del empleado SOLO si estaba vacío: si ya tenía otro, esa diferencia la
@@ -178,13 +215,20 @@ export async function altaGoogle(entrada: {
     await logActivity(
       db, empleado.empresa_id, actor, 'google_user_create',
       distinto
-        ? `Cuenta de Google creada: ${correo} (la ficha del empleado dice ${correoFicha})`
-        : `Cuenta de Google creada: ${correo}`,
+        ? `Cuenta de Google creada: ${correo} (${elegida.modo}; la ficha del empleado dice ${correoFicha})`
+        : `Cuenta de Google creada: ${correo} (${elegida.modo})`,
       { employeeId: empleado.id },
     )
     await revalidate()
 
-    return { data: { correo, contrasena, ...(distinto ? { correoFicha } : {}) } }
+    return {
+      data: {
+        correo,
+        contrasena: elegida.contrasena,
+        generada: elegida.generada,
+        ...(distinto ? { correoFicha } : {}),
+      },
+    }
   } catch (e) {
     return { error: (e as Error).message }
   }
@@ -308,34 +352,39 @@ export async function cerrarSesionesGoogle(entrada: { employeeId: string }): Pro
 }
 
 /**
- * Contraseña nueva, con cambio obligatorio al ingresar.
+ * Contraseña nueva: generada o escrita a mano, con cambio obligatorio al ingresar por defecto.
  *
  * Vuelve en `data` y muere ahí: la pantalla la muestra una vez con botón de copiar. Si se pierde,
  * se resetea de nuevo —cuesta un clic—, que es mucho mejor que guardarla en algún lado.
  */
 export async function resetearGoogle(entrada: {
   employeeId: string
-}): Promise<ResultadoCon<{ correo: string; contrasena: string }>> {
+  contrasena?: string
+  cambiarAlIngresar?: boolean
+}): Promise<ResultadoCon<{ correo: string; contrasena: string; generada: boolean }>> {
   try {
     const { email: actor, ambito } = await requireAccionGoogle('resetear')
+
+    const elegida = resolverContrasena(entrada.contrasena, entrada.cambiarAlIngresar)
+    if ('error' in elegida) return { error: elegida.error }
 
     const ctx = await cuentaExistente(entrada.employeeId, ambito)
     if ('error' in ctx) return { error: ctx.error }
 
-    const contrasena = generarContrasena()
     await actualizarUsuario(ctx.tenant, ctx.correo, {
-      password: contrasena,
-      changePasswordAtNextLogin: true,
+      password: elegida.contrasena,
+      changePasswordAtNextLogin: elegida.cambiar,
     })
 
-    // Se registra el HECHO, nunca el secreto.
+    // Se registra el HECHO y el MODO, nunca el secreto.
     await logActivity(
       ctx.db, ctx.empleado.empresa_id, actor, 'google_password_reset',
-      `Contraseña de Google restablecida: ${ctx.correo}`, { employeeId: ctx.empleado.id },
+      `Contraseña de Google restablecida: ${ctx.correo} (${elegida.modo})`,
+      { employeeId: ctx.empleado.id },
     )
     await revalidate()
 
-    return { data: { correo: ctx.correo, contrasena } }
+    return { data: { correo: ctx.correo, contrasena: elegida.contrasena, generada: elegida.generada } }
   } catch (e) {
     return { error: (e as Error).message }
   }
