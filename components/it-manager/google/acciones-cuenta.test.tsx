@@ -3,15 +3,18 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-const { resetearGoogle, suspenderGoogle, reactivarGoogle, codigosGoogle, altaGoogle, correoSugerido } =
-  vi.hoisted(() => ({
-    resetearGoogle: vi.fn(), suspenderGoogle: vi.fn(), reactivarGoogle: vi.fn(),
-    codigosGoogle: vi.fn(), altaGoogle: vi.fn(), correoSugerido: vi.fn(),
-  }))
+const {
+  resetearGoogle, suspenderGoogle, reactivarGoogle, codigosGoogle, altaGoogle, correoSugerido,
+  cerrarSesionesGoogle,
+} = vi.hoisted(() => ({
+  resetearGoogle: vi.fn(), suspenderGoogle: vi.fn(), reactivarGoogle: vi.fn(),
+  codigosGoogle: vi.fn(), altaGoogle: vi.fn(), correoSugerido: vi.fn(),
+  cerrarSesionesGoogle: vi.fn(),
+}))
 
 vi.mock('@/lib/it-manager/google-actions', () => ({
   resetearGoogle, suspenderGoogle, reactivarGoogle, codigosGoogle, altaGoogle, correoSugerido,
-  cerrarSesionesGoogle: vi.fn(),
+  cerrarSesionesGoogle,
 }))
 
 const rol = { actual: 'admin' as 'admin' | 'tecnico' | 'viewer' }
@@ -359,8 +362,8 @@ describe('formulario de suspensión', () => {
     )
   })
 
-  // §5.3: la casilla viene marcada, pero el texto tiene que estar igual — la casilla sola no
-  // explica por qué importa.
+  // §5.3: el aviso de que la licencia se sigue cobrando tiene que estar escrito en el formulario;
+  // sin casilla que lo insinúe, el texto es lo único que se lo dice al operador.
   it('el formulario dice que suspender no libera la licencia', async () => {
     const user = userEvent.setup()
     render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
@@ -405,5 +408,34 @@ describe('formulario de suspensión', () => {
 
     expect(screen.queryByLabelText(/motivo/i)).toBeNull()
     expect(suspenderGoogle).not.toHaveBeenCalled()
+  })
+})
+
+describe('cerrar sesiones', () => {
+  it('el técnico lo ve y lo ejecuta', async () => {
+    rol.actual = 'tecnico'
+    cerrarSesionesGoogle.mockResolvedValue({ success: true })
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: /cerrar sesiones/i }))
+
+    expect(cerrarSesionesGoogle).toHaveBeenCalledWith({ employeeId: 'emp-1' })
+  })
+
+  // §6: sin este aviso, el operador prueba a los dos minutos, ve la sesión viva y concluye
+  // que no funcionó.
+  it('avisa del retardo de propagación antes de apretar', () => {
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+
+    expect(screen.getByText(/hasta 10 minutos/i)).toBeTruthy()
+    expect(screen.getByText(/una hora/i)).toBeTruthy()
+  })
+
+  it('el viewer no lo ve', () => {
+    rol.actual = 'viewer'
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+
+    expect(screen.queryByRole('button', { name: /cerrar sesiones/i })).toBeNull()
   })
 })

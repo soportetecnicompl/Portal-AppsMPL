@@ -4,6 +4,7 @@ import { usePerms } from '../permission-context'
 import { puedeGoogle } from '@/lib/google/permisos'
 import {
   altaGoogle, correoSugerido, suspenderGoogle, reactivarGoogle, resetearGoogle, codigosGoogle,
+  cerrarSesionesGoogle,
 } from '@/lib/it-manager/google-actions'
 import type { EstadoCuentaGoogle } from './panel-cuenta'
 import {
@@ -236,6 +237,14 @@ export function AccionesCuentaGoogle({
           </button>
         )}
 
+        {puede('cerrar_sesiones') && (
+          <button type="button" disabled={pendiente}
+            onClick={() => correr(() => cerrarSesionesGoogle({ employeeId }))}
+            className="border border-brand-10 text-sm px-3 py-1.5 rounded-sm disabled:opacity-40">
+            Cerrar sesiones en todos los dispositivos
+          </button>
+        )}
+
         {puede('suspender') && !estado.suspendido && (
           <button type="button" disabled={pendiente}
             onClick={() => {
@@ -302,6 +311,14 @@ export function AccionesCuentaGoogle({
       {puede('codigos') && !estado.tiene2FA && (
         <p className="text-xs text-ink-60">
           No se pueden generar códigos: esta persona todavía no activó la verificación en dos pasos.
+        </p>
+      )}
+
+      {puede('cerrar_sesiones') && (
+        <p className="text-xs text-ink-60">
+          Cerrar sesiones también restablece las cookies de inicio — en Google es la misma
+          operación. Google tarda hasta 10 minutos en propagarlo, y hasta una hora en las sesiones
+          de Gmail: que la sesión siga viva un rato después no significa que haya fallado.
         </p>
       )}
 
