@@ -1,5 +1,14 @@
 # Google Workspace en IT Manager — configuración
 
+> **Antes de desplegar esta rama: corré la migración `supabase/migrations/20261002000000_licencias_google_sku.sql`
+> en el SQL Editor de Supabase. Primero la migración, después el despliegue. Nunca al revés.**
+>
+> No es una cuestión de prolijidad. `createLicense` inserta el objeto completo que sale del esquema,
+> y ese esquema ahora siempre incluye `google_sku_id`. Si el código sale antes de que exista la
+> columna, **falla el alta de cualquier licencia** — también las que no tienen nada que ver con
+> Google (Microsoft, Adobe, lo que sea). En cambio, con la migración corrida y el código viejo
+> todavía desplegado no se rompe nada: la columna es opcional.
+
 Esta integración deja de ser código y pasa a funcionar recién cuando alguien completa seis pasos
 manuales: uno en Google Cloud, uno en cada tenant de Google Workspace, y uno en la base de datos.
 Sin ellos, cualquier acción sobre Google (alta, reseteo, suspensión, códigos) devuelve un 403 y no
@@ -133,6 +142,86 @@ alguien que ya no trabaja en la empresa (la lista "Cuentas activas de personas q
 Esa comparación no necesita saber cuántas licencias hay en total: solo cruza a quién está asignada
 cada una contra quién sigue activo en `employees`.
 
+## Licencias de Google: cómo enlazarlas y qué esperar
+
+Esta sección explica cómo se relaciona el módulo de licencias del portal con lo que Google tiene
+realmente. Leela antes de cargar el primer SKU.
+
+### El total de puestos lo cargás vos
+
+El "total" de cada licencia (el campo **Unidades** del formulario, `total_units` en la base) **lo
+escribe el operador**. Google no lo expone: la API de licenciamiento dice a quién está asignada cada
+licencia, pero no cuántas compraste. Si en la consola de Google comprás o das de baja puestos y no
+tocás el portal, el total del portal queda viejo y nadie avisa. Cuando cambies la cantidad en
+`admin.google.com`, cambiala también en la licencia del portal.
+
+Lo que **sí** viene de Google es el consumo: la línea "N de M asignadas en Google" debajo de cada
+licencia enlazada. Ese N es real; el M es lo que vos declaraste.
+
+### Suspender no libera la licencia
+
+En Google, una cuenta suspendida **sigue ocupando su licencia y se cobra igual que una activa**.
+Por eso el formulario de suspender trae marcada la casilla "Liberar la licencia para asignarla a
+otra persona". Si la dejás marcada, el portal suspende la cuenta y después le quita la licencia. Si
+la desmarcás, la cuenta queda suspendida y pagando.
+
+Al **reactivar**, la licencia **no vuelve sola**: el portal avisa que hay que reasignarla, y se
+reasigna a mano desde la ficha (selector "Licencia a asignar").
+
+### En plan anual solo se puede asignar hasta lo comprado
+
+Con un plan anual, Google no deja asignar más puestos que los comprados, y rechaza el intento. Si
+el operador ve el mensaje del portal sobre el **total declarado**, lo más probable es que el total
+cargado en el portal esté desactualizado (compraste puestos y no lo actualizaste, o al revés).
+Primero revisá cuántos puestos tenés en `admin.google.com` y corregí el total en el portal; recién
+después sospechá de otra cosa.
+
+> **El código con el que Google rechaza por falta de puestos está adivinado.** El portal supone
+> HTTP **412** con razón **`conditionNotMet`**, y exige **las dos cosas a la vez**. Si el rechazo
+> real viene con otro código u otra razón, el operador va a ver el mensaje crudo de Google en
+> lugar de la explicación sobre el total declarado. Está aislado en
+> `lib/google/licencias-escritura.ts`, en las constantes `STATUS_SIN_PUESTOS` y
+> `RAZON_SIN_PUESTOS`. El paso 6 de la verificación manual de más abajo existe para averiguarlo:
+> anotá el código **y la razón** exactos.
+
+### Cómo enlazar una licencia con su SKU
+
+Cada licencia del portal se enlaza con un plan de Google a través de su **SKU**, que es el
+identificador numérico del plan. El portal lo guarda en `google_sku_id`.
+
+1. En **IT Manager → Licencias**, abrí la licencia (o creala) y andá al campo **SKU de Google**.
+2. El selector lista los planes que Google reporta **porque alguien ya los tiene asignados**. Si el
+   plan que buscás está en la lista, elegilo por su nombre y listo.
+3. Si el plan **no** aparece —típico de uno recién comprado que nadie tiene todavía—, elegí
+   "Otro (escribirlo)" y escribí el SKU a mano. El SKU se ve en la consola de Google, en
+   **Facturación → Suscripciones**, y es un número (el campo muestra `1010020020` de ejemplo).
+4. Una licencia que no es de Google se deja en "No es una licencia de Google". Es la mayoría.
+5. Dos licencias de la misma empresa **no pueden** apuntar al mismo SKU (lo impide un índice único
+   en la base). Si el portal rechaza el guardado por eso, ya hay otra licencia enlazada a ese SKU.
+
+Una vez enlazada, el SKU alimenta dos cosas: la línea de consumo real de la licencia, y el selector
+"Licencia a asignar" de la ficha del empleado. Una licencia con SKU cargado aparece ahí aunque
+nadie la tenga asignada todavía.
+
+### Cosas a tener presentes
+
+- **Un SKU equivocado se ve como éxito.** Quitar una licencia que el usuario no tiene **no da
+  error, a propósito** (el resultado buscado ya es el que hay). Pero eso significa que si alguien
+  cargó a mano un SKU equivocado en una licencia del portal, quitarla se muestra como exitoso
+  aunque no haya pasado nada en Google. Al cargar un SKU a mano, copialo de la consola con cuidado
+  y comprobá que el nombre del plan coincida.
+- **El historial guarda el SKU numérico, no el nombre del plan.** Sirve para auditar, pero hay que
+  traducirlo mentalmente: ese número es el mismo que figura en Facturación → Suscripciones, y ahí
+  está el nombre.
+- **Límite conocido del conteo de consumo.** Si el tenant tuviera más de 1000 usuarios y fallara una
+  página intermedia de la consulta a Google, el consumo podría quedar por debajo del real, y ese
+  resultado se cachea 5 minutos. Con empresas de este tamaño no pasa: con una sola página, si
+  falla, directamente no se muestra ningún número (que es lo correcto).
+- **Dos tenants siguen sin delegación autorizada: `acctpa.com` y `aisaasistencias.com`.** Está
+  bien: las dos empresas tienen cero empleados. Se hace el día que entre alguien (paso 4 de este
+  documento). Mientras tanto, la ficha dice "La cuenta de servicio no está autorizada en
+  {dominio}", que es el mensaje correcto para ese estado.
+
 ## Cuando algo no funciona
 
 Estos son los mensajes que produce `lib/google/errores.ts` (`traducirError`) a partir de lo que
@@ -193,6 +282,38 @@ Con un empleado de prueba (no uno real), en este orden:
    reactivación → y, si de todas formas se invoca esa acción a mano (por ejemplo llamando la
    Server Action directamente), observar que el servidor la rechaza con el mensaje de permisos, no
    que simplemente el botón esté oculto.
+
+### Casos nuevos: contraseña, suspensión, sesiones y licencias
+
+Con el mismo empleado de prueba, tené `admin.google.com` abierto en otra pestaña para confirmar cada
+resultado del lado de Google. Esta lista tampoco fue ejecutada como parte de la tarea: la corre
+quien configura.
+
+1. **Resetear con contraseña escrita y sin forzar el cambio.** En "Restablecer contraseña" elegí
+   "Escribir una", escribí la contraseña y **desmarcá** "Pedir que la cambie al iniciar sesión" →
+   entrá con esa contraseña y confirmá que **no** pide cambiarla.
+2. **Resetear con generación automática** ("Generar automáticamente", casilla marcada) → entrá con
+   la contraseña que muestra el portal y confirmá que **sí** pide cambiarla.
+3. **Suspender con motivo y liberando la licencia.** Escribí un motivo (sin motivo el botón no se
+   habilita) y dejá marcada "Liberar la licencia para asignarla a otra persona" → en la consola,
+   confirmá que la cuenta quedó suspendida **y sin licencia**.
+4. **Reactivar** → confirmá que el portal avisa que la licencia hay que reasignarla, y que en la
+   consola efectivamente **no volvió**.
+5. **Asignar una licencia** desde "Licencia a asignar" → confirmá en la consola que la cuenta la
+   tiene.
+6. **Forzar el rechazo por falta de puestos.** Declará en el portal un `total_units` mayor al real
+   de una licencia enlazada y asigná hasta pasarte de lo comprado de verdad. **Anotá el código y la
+   razón exactos que devuelve Google** (el mensaje crudo, tal cual). Si no es 412 con razón
+   `conditionNotMet`, corregí `STATUS_SIN_PUESTOS` y `RAZON_SIN_PUESTOS` en
+   `lib/google/licencias-escritura.ts`. Es el único modo de saberlo. Después devolvé el total a su
+   valor real.
+7. **Cerrar sesiones** → confirmá que la sesión abierta se corta, teniendo en cuenta que Google
+   tarda **hasta 10 minutos** en propagarlo.
+8. **Quitar una licencia** → confirmá en la consola que la cuenta ya no la tiene.
+9. **Un plan recién comprado se puede asignar.** Cargá un `google_sku_id` (escribiéndolo con "Otro")
+   en una licencia que **nadie** tiene asignada en Google y confirmá que aparece en el selector
+   "Licencia a asignar" de la ficha del empleado. Antes de esta rama no se podía asignar un plan
+   recién comprado; ya tiene test, pero conviene verlo de punta a punta.
 
 Si algún paso de esta lista no se comporta como se describe, volver a la sección "Cuando algo no
 funciona" de arriba antes de sospechar del código.
