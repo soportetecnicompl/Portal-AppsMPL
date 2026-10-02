@@ -362,8 +362,8 @@ describe('formulario de suspensión', () => {
     )
   })
 
-  // §5.3: el aviso de que la licencia se sigue cobrando tiene que estar escrito en el formulario;
-  // sin casilla que lo insinúe, el texto es lo único que se lo dice al operador.
+  // §5.3: el aviso de que la licencia se sigue cobrando acompaña a la casilla: es lo que explica
+  // por qué existe y qué pasa si se la desmarca.
   it('el formulario dice que suspender no libera la licencia', async () => {
     const user = userEvent.setup()
     render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
@@ -372,13 +372,72 @@ describe('formulario de suspensión', () => {
     expect(screen.getByText(/se sigue cobrando igual/i)).toBeTruthy()
   })
 
-  // No se renderiza un control que no hace nada: la casilla de liberar llega con la acción (Task 12).
-  it('no ofrece ninguna casilla mientras la acción no sepa liberar la licencia', async () => {
+  // La casilla vuelve junto con su parámetro (Task 12). Antes de esto se había sacado porque estaba
+  // marcada y no mandaba nada: decía "liberada" cuando no pasaba nada. Estos tres tests son lo que
+  // impide que vuelva a mentir: lo que MUESTRA es lo que MANDA.
+  it('ofrece la casilla de liberar la licencia, marcada por defecto', async () => {
     const user = userEvent.setup()
     render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
     await user.click(screen.getByRole('button', { name: /suspender cuenta/i }))
 
-    expect(screen.queryByRole('checkbox')).toBeNull()
+    const casilla = screen.getByRole('checkbox', { name: /liberar la licencia/i }) as HTMLInputElement
+    expect(casilla.checked).toBe(true)
+    expect(screen.getAllByRole('checkbox')).toHaveLength(1)
+  })
+
+  it('marcada, manda liberarLicencia: true junto con la suspensión', async () => {
+    suspenderGoogle.mockResolvedValue({ success: true })
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /suspender cuenta/i }))
+    await user.type(screen.getByLabelText(/motivo/i), 'Renunció el 30/09')
+    await user.click(screen.getByRole('button', { name: /^confirmar suspensión$/i }))
+
+    expect(suspenderGoogle).toHaveBeenCalledWith({
+      employeeId: 'emp-1', nota: 'Renunció el 30/09', cerrarSesiones: true, liberarLicencia: true,
+    })
+  })
+
+  it('desmarcada, manda liberarLicencia: false (la casilla no es decorativa)', async () => {
+    suspenderGoogle.mockResolvedValue({ success: true })
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /suspender cuenta/i }))
+    await user.type(screen.getByLabelText(/motivo/i), 'Renunció el 30/09')
+    await user.click(screen.getByRole('checkbox', { name: /liberar la licencia/i }))
+    expect((screen.getByRole('checkbox', { name: /liberar la licencia/i }) as HTMLInputElement).checked).toBe(false)
+    await user.click(screen.getByRole('button', { name: /^confirmar suspensión$/i }))
+
+    expect(suspenderGoogle).toHaveBeenCalledWith({
+      employeeId: 'emp-1', nota: 'Renunció el 30/09', cerrarSesiones: true, liberarLicencia: false,
+    })
+  })
+
+  // Cada apertura del formulario arranca de cero: si la casilla heredara el "desmarcada" de la
+  // vez anterior, el operador vería un valor que no puso.
+  it('al reabrir el formulario, la casilla vuelve a venir marcada', async () => {
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /suspender cuenta/i }))
+    await user.click(screen.getByRole('checkbox', { name: /liberar la licencia/i }))
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }))
+    await user.click(screen.getByRole('button', { name: /suspender cuenta/i }))
+
+    expect((screen.getByRole('checkbox', { name: /liberar la licencia/i }) as HTMLInputElement).checked).toBe(true)
+  })
+
+  // La falla parcial llega a la pantalla tal cual: dice que la cuenta quedó suspendida.
+  it('si el servidor avisa que la suspensión quedó pero el quite falló, el aviso se muestra', async () => {
+    suspenderGoogle.mockResolvedValue({
+      error: 'La cuenta quedó suspendida, pero no se pudo liberar su licencia: Boom',
+    })
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /suspender cuenta/i }))
+    await user.type(screen.getByLabelText(/motivo/i), 'Renunció el 30/09')
+    await user.click(screen.getByRole('button', { name: /^confirmar suspensión$/i }))
+
+    expect(await screen.findByText(/quedó suspendida, pero no se pudo liberar su licencia/i)).toBeTruthy()
   })
 
   it('al reactivar avisa que la licencia no vuelve sola', async () => {

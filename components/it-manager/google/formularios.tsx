@@ -8,7 +8,7 @@
 
 export type ValoresContrasena = { modo: 'generar' | 'escribir'; contrasena: string; cambiar: boolean }
 
-export type ValoresSuspension = { nota: string }
+export type ValoresSuspension = { nota: string; liberar: boolean }
 
 export function FormularioSuspender({
   valores,
@@ -32,9 +32,16 @@ export function FormularioSuspender({
           className="mt-1 w-full border border-red-200 rounded-sm px-2 py-1" />
       </label>
 
-      {/* La casilla "Liberar la licencia" NO está acá todavía: llega con la acción que sabe liberarla
-          (Task 12), junto con su parámetro. No se muestra un control que no hace nada. La nota sí
-          es verdadera con o sin casilla. */}
+      {/* La casilla y su parámetro (`liberarLicencia`) van JUNTOS: una versión anterior mostraba la
+          casilla marcada sin mandar nada, y le decía al operador que la licencia se había liberado
+          cuando no pasaba nada. Viene marcada porque el caso normal es querer el puesto de vuelta
+          (§5.3); la nota de abajo explica por qué existe y qué pasa si se la desmarca. */}
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={valores.liberar}
+          onChange={e => onCambiar({ ...valores, liberar: e.target.checked })} />
+        Liberar la licencia para asignarla a otra persona
+      </label>
+
       <p className="text-xs text-ink-60">
         Suspender por sí solo no libera la licencia: se sigue cobrando igual que una cuenta activa.
       </p>

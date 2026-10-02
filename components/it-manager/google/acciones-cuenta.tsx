@@ -258,7 +258,7 @@ export function AccionesCuentaGoogle({
           <button type="button" disabled={pendiente}
             onClick={() => {
               setError(null); setAviso(null); setFormContrasena(null)
-              setFormSuspender({ nota: '' })
+              setFormSuspender({ nota: '', liberar: true })
             }}
             className="border border-red-200 text-red-700 text-sm px-3 py-1.5 rounded-sm disabled:opacity-40">
             Suspender cuenta
@@ -343,8 +343,13 @@ export function AccionesCuentaGoogle({
           pendiente={pendiente}
           onCambiar={setFormSuspender}
           onConfirmar={() => correr(
-            // `liberarLicencia` no se manda todavía: la acción no lo acepta hasta la Task 12.
-            () => suspenderGoogle({ employeeId, nota: formSuspender.nota, cerrarSesiones: true }),
+            () => suspenderGoogle({
+              employeeId,
+              nota: formSuspender.nota,
+              cerrarSesiones: true,
+              // Se manda SIEMPRE, también en false: lo que la casilla muestra es lo que viaja.
+              liberarLicencia: formSuspender.liberar,
+            }),
             undefined,
             () => setFormSuspender(null),
           )}

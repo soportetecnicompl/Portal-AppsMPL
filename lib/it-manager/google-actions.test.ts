@@ -2,16 +2,17 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const { requireAccionGoogle, tenantDeEmpresa, crearUsuario, obtenerUsuario, actualizarUsuario,
         generarCodigos, cerrarSesionesGoogleApi, logActivity, empleado, filtroEq, filtroIn,
-        asignarLicencia, quitarLicencia } = vi.hoisted(() => ({
+        asignarLicencia, quitarLicencia, asignacionesDeTenant } = vi.hoisted(() => ({
   requireAccionGoogle: vi.fn(), tenantDeEmpresa: vi.fn(), crearUsuario: vi.fn(),
   obtenerUsuario: vi.fn(), actualizarUsuario: vi.fn(), generarCodigos: vi.fn(),
   cerrarSesionesGoogleApi: vi.fn(), logActivity: vi.fn(), empleado: vi.fn(),
   filtroEq: vi.fn(), filtroIn: vi.fn(),
-  asignarLicencia: vi.fn(), quitarLicencia: vi.fn(),
+  asignarLicencia: vi.fn(), quitarLicencia: vi.fn(), asignacionesDeTenant: vi.fn(),
 }))
 
 vi.mock('./google-guard', () => ({ requireAccionGoogle }))
 vi.mock('@/lib/google/licencias-escritura', () => ({ asignarLicencia, quitarLicencia }))
+vi.mock('@/lib/google/licencias', () => ({ asignacionesDeTenant }))
 vi.mock('@/lib/google/tenants', () => ({ tenantDeEmpresa, tenantsDeEmpresas: vi.fn() }))
 vi.mock('@/lib/google/directorio', () => ({
   crearUsuario,
@@ -367,6 +368,184 @@ describe('suspenderGoogle', () => {
     expect(res.error).toContain('motivo')
     expect(obtenerUsuario).not.toHaveBeenCalled()
     expect(actualizarUsuario).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * Suspender NO libera la licencia: un suspendido se cobra igual que un activo (§5.3). Con
+ * `liberarLicencia` la acción hace DOS cosas —suspende y quita la asignación— y deja DOS renglones
+ * en la bitácora, porque son dos hechos y uno puede fallar sin el otro.
+ */
+describe('suspenderGoogle con liberarLicencia', () => {
+  const LICENCIA = { skuId: '1010020020', skuName: 'Enterprise Plus' }
+
+  beforeEach(() => {
+    empleado.mockResolvedValue({
+      data: { id: 'emp-1', first_name: 'Ana', last_name: 'Paz', email: 'ana.paz@mpl.hn', empresa_id: 'e1' },
+    })
+    obtenerUsuario.mockResolvedValue(CUENTA)
+    actualizarUsuario.mockResolvedValue({ ...CUENTA, suspended: true })
+    cerrarSesionesGoogleApi.mockResolvedValue(undefined)
+    quitarLicencia.mockResolvedValue(undefined)
+    asignacionesDeTenant.mockResolvedValue(new Map([['ana.paz@mpl.hn', LICENCIA]]))
+  })
+
+  it('con liberarLicencia quita la que Google reporta', async () => {
+    const res = await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció', liberarLicencia: true })
+
+    expect(res.success).toBe(true)
+    expect(quitarLicencia).toHaveBeenCalledWith(TENANT, '1010020020', 'ana.paz@mpl.hn')
+    expect(logActivity).toHaveBeenCalledWith(
+      ...DB_Y_EMPRESA, 'jefe@mpl.hn', 'google_license_revoke',
+      expect.stringContaining('1010020020'), { employeeId: 'emp-1' },
+    )
+  })
+
+  // Lo que la casilla NO marcada promete: que no se toque la licencia.
+  it('sin liberarLicencia no consulta ni quita ninguna licencia', async () => {
+    const res = await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció' })
+
+    expect(res.success).toBe(true)
+    expect(asignacionesDeTenant).not.toHaveBeenCalled()
+    expect(quitarLicencia).not.toHaveBeenCalled()
+    expect(logActivity.mock.calls.map(c => c[3])).toEqual(['google_user_suspend'])
+  })
+
+  it('con liberarLicencia en false tampoco la toca', async () => {
+    await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció', liberarLicencia: false })
+
+    expect(quitarLicencia).not.toHaveBeenCalled()
+  })
+
+  it('deja dos renglones separados en la bitácora: la suspensión y el quite', async () => {
+    await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció', liberarLicencia: true })
+
+    expect(logActivity.mock.calls.map(c => c[3])).toEqual(['google_user_suspend', 'google_license_revoke'])
+  })
+
+  // Review Focus 4: no tener licencia no es un error.
+  it('si no tiene licencia, la casilla no hace nada y no falla', async () => {
+    asignacionesDeTenant.mockResolvedValue(new Map())
+
+    const res = await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció', liberarLicencia: true })
+
+    expect(res.success).toBe(true)
+    expect(quitarLicencia).not.toHaveBeenCalled()
+    expect(logActivity.mock.calls.map(c => c[3])).toEqual(['google_user_suspend'])
+  })
+
+  // `SkuAsignado.skuId` es `string | null`: sin id no hay nada concreto que quitar.
+  it('una licencia que Google reporta sin id no se intenta quitar y no falla', async () => {
+    asignacionesDeTenant.mockResolvedValue(new Map([['ana.paz@mpl.hn', { skuId: null, skuName: 'Enterprise Plus' }]]))
+
+    const res = await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció', liberarLicencia: true })
+
+    expect(res.success).toBe(true)
+    expect(quitarLicencia).not.toHaveBeenCalled()
+  })
+
+  // El mapa trae TODOS los usuarios del dominio: quitar la de otro sería el peor error posible.
+  it('solo quita la licencia de la persona que se suspende', async () => {
+    asignacionesDeTenant.mockResolvedValue(new Map([
+      ['otra.persona@mpl.hn', { skuId: 'SKU-AJENO', skuName: 'Otra' }],
+      ['ana.paz@mpl.hn', LICENCIA],
+    ]))
+
+    await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció', liberarLicencia: true })
+
+    expect(quitarLicencia).toHaveBeenCalledTimes(1)
+    expect(quitarLicencia).toHaveBeenCalledWith(TENANT, '1010020020', 'ana.paz@mpl.hn')
+  })
+
+  it('el correo de la ficha con mayúsculas igual encuentra su licencia', async () => {
+    empleado.mockResolvedValue({
+      data: { id: 'emp-1', first_name: 'Ana', last_name: 'Paz', email: 'Ana.Paz@MPL.hn', empresa_id: 'e1' },
+    })
+
+    await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció', liberarLicencia: true })
+
+    expect(quitarLicencia).toHaveBeenCalledWith(TENANT, '1010020020', 'ana.paz@mpl.hn')
+  })
+
+  // Falla parcial: la suspensión YA ocurrió y el mensaje tiene que decirlo.
+  it('si el quite falla, avisa que la suspensión sí quedó', async () => {
+    quitarLicencia.mockRejectedValue(new Error('Google respondió 500: Boom'))
+
+    const res = await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció', liberarLicencia: true })
+
+    expect(res.success).toBeUndefined()
+    expect(res.error).toBe(
+      'La cuenta quedó suspendida, pero no se pudo liberar su licencia: Google respondió 500: Boom',
+    )
+    // Y es verdad: la suspensión se hizo y quedó escrita; el quite no dejó renglón.
+    expect(actualizarUsuario).toHaveBeenCalledWith(TENANT, 'ana.paz@mpl.hn', { suspended: true })
+    expect(logActivity.mock.calls.map(c => c[3])).toEqual(['google_user_suspend'])
+  })
+
+  // `asignacionesDeTenant` no lanza hacia afuera, pero si algo lo hiciera, es la misma falla parcial.
+  it('si falla la lectura de las licencias, también avisa que la suspensión sí quedó', async () => {
+    asignacionesDeTenant.mockRejectedValue(new Error('sin red'))
+
+    const res = await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció', liberarLicencia: true })
+
+    expect(res.error).toContain('quedó suspendida')
+    expect(res.error).toContain('sin red')
+    expect(quitarLicencia).not.toHaveBeenCalled()
+  })
+
+  // Si fallan las sesiones, la licencia igual se intenta: es lo que cuesta plata, y el mensaje
+  // no puede dar por hecho que se liberó (ni que no).
+  it('si fallan las sesiones, igual libera la licencia', async () => {
+    cerrarSesionesGoogleApi.mockRejectedValue(new Error('Google respondió 500: Sesiones'))
+
+    const res = await suspenderGoogle({
+      employeeId: 'emp-1', nota: 'Renunció', cerrarSesiones: true, liberarLicencia: true,
+    })
+
+    expect(quitarLicencia).toHaveBeenCalledWith(TENANT, '1010020020', 'ana.paz@mpl.hn')
+    expect(res.error).toContain('quedó suspendida')
+    expect(res.error).toContain('Sesiones')
+    expect(res.error).not.toContain('licencia')
+    expect(logActivity.mock.calls.map(c => c[3])).toEqual(['google_user_suspend', 'google_license_revoke'])
+  })
+
+  it('si fallan las dos cosas, el mensaje dice las dos', async () => {
+    cerrarSesionesGoogleApi.mockRejectedValue(new Error('Sesiones rotas'))
+    quitarLicencia.mockRejectedValue(new Error('Licencia rota'))
+
+    const res = await suspenderGoogle({
+      employeeId: 'emp-1', nota: 'Renunció', cerrarSesiones: true, liberarLicencia: true,
+    })
+
+    expect(res.error).toContain('quedó suspendida')
+    expect(res.error).toContain('Sesiones rotas')
+    expect(res.error).toContain('Licencia rota')
+  })
+
+  // `suspender` y `quitar_licencia` hoy son del mismo rol, pero son permisos distintos: quien
+  // pase `liberarLicencia` ejerce el segundo, y el servidor no puede suponer que coinciden.
+  it('liberar exige también el permiso de quitar licencias, antes de tocar nada', async () => {
+    requireAccionGoogle.mockImplementation(async (accion: string) => {
+      if (accion === 'quitar_licencia') throw new Error('No tienes permiso para esta acción sobre Google Workspace')
+      return { email: 'jefe@mpl.hn', perms: { role: 'admin' }, ambito: AMBITO }
+    })
+
+    const res = await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció', liberarLicencia: true })
+
+    expect(res.error).toContain('permiso')
+    expect(actualizarUsuario).not.toHaveBeenCalled()
+    expect(quitarLicencia).not.toHaveBeenCalled()
+  })
+
+  it('un empleado de otra empresa no se suspende ni se le libera nada', async () => {
+    empleado.mockResolvedValue({ data: null })
+
+    const res = await suspenderGoogle({ employeeId: 'emp-de-otra-empresa', nota: 'Renunció', liberarLicencia: true })
+
+    expect(res.error).toBe('Ese empleado no existe')
+    expect(actualizarUsuario).not.toHaveBeenCalled()
+    expect(asignacionesDeTenant).not.toHaveBeenCalled()
+    expect(quitarLicencia).not.toHaveBeenCalled()
   })
 })
 

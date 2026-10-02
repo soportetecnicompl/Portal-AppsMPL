@@ -11,6 +11,7 @@ import {
   cerrarSesiones as cerrarSesionesApi, generarCodigos as generarCodigosApi,
 } from '@/lib/google/directorio'
 import { asignarLicencia, quitarLicencia } from '@/lib/google/licencias-escritura'
+import { asignacionesDeTenant } from '@/lib/google/licencias'
 import { proponerCorreo } from '@/lib/google/correo'
 import { generarContrasena } from '@/lib/google/contrasena'
 import type { TenantGoogle, UsuarioGoogle } from '@/lib/google/tipos'
@@ -278,9 +279,15 @@ export async function suspenderGoogle(entrada: {
   employeeId: string
   nota: string
   cerrarSesiones?: boolean
+  /** Además de suspender, quita la licencia asignada. Sin esto, la licencia se sigue cobrando. */
+  liberarLicencia?: boolean
 }): Promise<Resultado> {
   try {
     const { email: actor, ambito } = await requireAccionGoogle('suspender')
+    // Liberar es OTRA acción con su propio permiso: hoy lo tienen los mismos roles que suspender,
+    // pero no son lo mismo, y este parámetro es la puerta por la que se ejerce el segundo. Se
+    // comprueba antes de tocar nada, para no suspender y después negarse a la mitad.
+    if (entrada.liberarLicencia) await requireAccionGoogle('quitar_licencia')
 
     // Validar la nota ANTES de `cuentaExistente`: una nota vacía no debe costar una lectura contra
     // Google (ni la búsqueda del empleado, ni `obtenerUsuario` que trae la cuenta). La restricción
@@ -299,8 +306,12 @@ export async function suspenderGoogle(entrada: {
       `Cuenta de Google suspendida: ${ctx.correo} — ${nota}`, { employeeId: ctx.empleado.id },
     )
 
-    // Suspender no cierra las sesiones abiertas de inmediato en todos los productos. Si este paso
-    // falla, la suspensión YA ocurrió: el mensaje tiene que decirlo o parece que no pasó nada.
+    // Desde acá la suspensión YA ocurrió. Cada paso opcional que falle se acumula en vez de cortar:
+    // el siguiente se intenta igual (la licencia es lo que cuesta plata), y el mensaje final tiene
+    // que decir que la cuenta quedó suspendida, o parece que no pasó nada y se reintenta.
+    const fallos: string[] = []
+
+    // Suspender no cierra las sesiones abiertas de inmediato en todos los productos.
     if (entrada.cerrarSesiones) {
       try {
         await cerrarSesionesApi(ctx.tenant, ctx.correo)
@@ -309,11 +320,35 @@ export async function suspenderGoogle(entrada: {
           `Sesiones cerradas: ${ctx.correo}`, { employeeId: ctx.empleado.id },
         )
       } catch (e) {
-        await revalidate()
-        return {
-          error: `La cuenta quedó suspendida, pero no se pudieron cerrar sus sesiones abiertas: ${(e as Error).message}`,
-        }
+        fallos.push(`no se pudieron cerrar sus sesiones abiertas: ${(e as Error).message}`)
       }
+    }
+
+    // Suspender NO libera la licencia: un suspendido se cobra igual que un activo (§5.3). Quitarla
+    // es una operación aparte, y por eso deja su propio renglón en la bitácora.
+    if (entrada.liberarLicencia) {
+      try {
+        const licencias = await asignacionesDeTenant(ctx.tenant)
+        const asignada = licencias.get(ctx.correo)
+
+        // No tener licencia es el resultado deseado, no un fallo. Una asignación sin id (Google a
+        // veces no lo manda) tampoco se puede quitar: sin id no hay nada concreto que pedirle.
+        if (asignada?.skuId) {
+          await quitarLicencia(ctx.tenant, asignada.skuId, ctx.correo)
+          await logActivity(
+            ctx.db, ctx.empleado.empresa_id, actor, 'google_license_revoke',
+            `Licencia de Google liberada al suspender: ${asignada.skuId} de ${ctx.correo}`,
+            { employeeId: ctx.empleado.id },
+          )
+        }
+      } catch (e) {
+        fallos.push(`no se pudo liberar su licencia: ${(e as Error).message}`)
+      }
+    }
+
+    if (fallos.length > 0) {
+      await revalidate()
+      return { error: `La cuenta quedó suspendida, pero ${fallos.join('. Además, ')}` }
     }
 
     await revalidate()
