@@ -1,5 +1,7 @@
 import 'server-only'
 import { tokenPara } from './cliente'
+import { ErrorGoogle } from './directorio'
+import { leerFallo, traducirError } from './errores'
 import type { TenantGoogle } from './tipos'
 
 /**
@@ -109,5 +111,56 @@ export async function asignacionesDeTenant(tenant: TenantGoogle): Promise<Map<st
   }
 
   cache.set(tenant.admin_subject, { mapa, expira: Date.now() + TTL_MS })
+  return mapa
+}
+
+/**
+ * Lo mismo que `asignacionesDeTenant`, pero para el camino de ESCRITURA: sin caché y LANZANDO.
+ *
+ * `asignacionesDeTenant` está hecha para pintar pantallas, donde la licencia es un dato accesorio y
+ * caerse sería peor que mostrar un hueco; por eso, si la API falla, devuelve un mapa vacío y lo
+ * guarda 5 minutos. Para decidir si se QUITA una licencia eso es una mentira: "no pude leer" se ve
+ * igual que "no tiene licencia", la acción diría que salió bien sin haber quitado nada, y la
+ * licencia seguiría facturándose. Es la misma división que ya existe entre `licencias.ts` (lee, no
+ * lanza) y `licencias-escritura.ts` (escribe, lanza).
+ *
+ * - Sin caché: una lectura vieja que diga "no tiene licencia" miente igual que una fallida. Y no
+ *   escribe en la compartida: un resultado pedido por una acción no debe alimentar las pantallas.
+ * - Un fallo en CUALQUIER página lanza; no se devuelve lo juntado hasta ahí, porque faltaría gente.
+ *
+ * El recorrido está DUPLICADO a propósito (no compartido con `asignacionesDeTenant`): esa función
+ * tiene un contrato de no-lanzar con su propio test, y meterle un parámetro de "estricto" o
+ * envolver esta en un `catch` para deshacerlo volvería frágil justo la garantía que no se puede
+ * romper. Lo que sí debe mantenerse igual es el mapeo (correo en minúsculas, `skuId` null si falta,
+ * saltar items sin dueño); un test compara las dos salidas con los mismos datos.
+ */
+export async function leerAsignacionesOFallar(tenant: TenantGoogle): Promise<Map<string, SkuAsignado>> {
+  const mapa = new Map<string, SkuAsignado>()
+  const token = await tokenPara(tenant)
+  let pageToken: string | undefined
+
+  do {
+    const params = new URLSearchParams({ customerId: 'my_customer', maxResults: '1000' })
+    if (pageToken) params.set('pageToken', pageToken)
+
+    const respuesta = await fetch(`${BASE}/product/${PRODUCTO}/users?${params}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!respuesta.ok) {
+      const cuerpo = await respuesta.json().catch(() => null)
+      throw new ErrorGoogle(respuesta.status, traducirError(leerFallo(respuesta.status, cuerpo), tenant.dominio))
+    }
+
+    const pagina = (await respuesta.json()) as {
+      items?: { userId?: string; skuId?: string; skuName?: string }[]
+      nextPageToken?: string
+    }
+    for (const item of pagina.items ?? []) {
+      if (!item.userId) continue
+      mapa.set(item.userId.toLowerCase(), { skuId: item.skuId ?? null, skuName: item.skuName ?? '' })
+    }
+    pageToken = pagina.nextPageToken
+  } while (pageToken)
+
   return mapa
 }

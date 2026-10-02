@@ -2,17 +2,17 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const { requireAccionGoogle, tenantDeEmpresa, crearUsuario, obtenerUsuario, actualizarUsuario,
         generarCodigos, cerrarSesionesGoogleApi, logActivity, empleado, filtroEq, filtroIn,
-        asignarLicencia, quitarLicencia, asignacionesDeTenant } = vi.hoisted(() => ({
+        asignarLicencia, quitarLicencia, asignacionesDeTenant, leerAsignacionesOFallar } = vi.hoisted(() => ({
   requireAccionGoogle: vi.fn(), tenantDeEmpresa: vi.fn(), crearUsuario: vi.fn(),
   obtenerUsuario: vi.fn(), actualizarUsuario: vi.fn(), generarCodigos: vi.fn(),
   cerrarSesionesGoogleApi: vi.fn(), logActivity: vi.fn(), empleado: vi.fn(),
   filtroEq: vi.fn(), filtroIn: vi.fn(),
-  asignarLicencia: vi.fn(), quitarLicencia: vi.fn(), asignacionesDeTenant: vi.fn(),
+  asignarLicencia: vi.fn(), quitarLicencia: vi.fn(), asignacionesDeTenant: vi.fn(), leerAsignacionesOFallar: vi.fn(),
 }))
 
 vi.mock('./google-guard', () => ({ requireAccionGoogle }))
 vi.mock('@/lib/google/licencias-escritura', () => ({ asignarLicencia, quitarLicencia }))
-vi.mock('@/lib/google/licencias', () => ({ asignacionesDeTenant }))
+vi.mock('@/lib/google/licencias', () => ({ asignacionesDeTenant, leerAsignacionesOFallar }))
 vi.mock('@/lib/google/tenants', () => ({ tenantDeEmpresa, tenantsDeEmpresas: vi.fn() }))
 vi.mock('@/lib/google/directorio', () => ({
   crearUsuario,
@@ -387,7 +387,7 @@ describe('suspenderGoogle con liberarLicencia', () => {
     actualizarUsuario.mockResolvedValue({ ...CUENTA, suspended: true })
     cerrarSesionesGoogleApi.mockResolvedValue(undefined)
     quitarLicencia.mockResolvedValue(undefined)
-    asignacionesDeTenant.mockResolvedValue(new Map([['ana.paz@mpl.hn', LICENCIA]]))
+    leerAsignacionesOFallar.mockResolvedValue(new Map([['ana.paz@mpl.hn', LICENCIA]]))
   })
 
   it('con liberarLicencia quita la que Google reporta', async () => {
@@ -406,7 +406,7 @@ describe('suspenderGoogle con liberarLicencia', () => {
     const res = await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció' })
 
     expect(res.success).toBe(true)
-    expect(asignacionesDeTenant).not.toHaveBeenCalled()
+    expect(leerAsignacionesOFallar).not.toHaveBeenCalled()
     expect(quitarLicencia).not.toHaveBeenCalled()
     expect(logActivity.mock.calls.map(c => c[3])).toEqual(['google_user_suspend'])
   })
@@ -425,7 +425,7 @@ describe('suspenderGoogle con liberarLicencia', () => {
 
   // Review Focus 4: no tener licencia no es un error.
   it('si no tiene licencia, la casilla no hace nada y no falla', async () => {
-    asignacionesDeTenant.mockResolvedValue(new Map())
+    leerAsignacionesOFallar.mockResolvedValue(new Map())
 
     const res = await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció', liberarLicencia: true })
 
@@ -436,7 +436,7 @@ describe('suspenderGoogle con liberarLicencia', () => {
 
   // `SkuAsignado.skuId` es `string | null`: sin id no hay nada concreto que quitar.
   it('una licencia que Google reporta sin id no se intenta quitar y no falla', async () => {
-    asignacionesDeTenant.mockResolvedValue(new Map([['ana.paz@mpl.hn', { skuId: null, skuName: 'Enterprise Plus' }]]))
+    leerAsignacionesOFallar.mockResolvedValue(new Map([['ana.paz@mpl.hn', { skuId: null, skuName: 'Enterprise Plus' }]]))
 
     const res = await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció', liberarLicencia: true })
 
@@ -446,7 +446,7 @@ describe('suspenderGoogle con liberarLicencia', () => {
 
   // El mapa trae TODOS los usuarios del dominio: quitar la de otro sería el peor error posible.
   it('solo quita la licencia de la persona que se suspende', async () => {
-    asignacionesDeTenant.mockResolvedValue(new Map([
+    leerAsignacionesOFallar.mockResolvedValue(new Map([
       ['otra.persona@mpl.hn', { skuId: 'SKU-AJENO', skuName: 'Otra' }],
       ['ana.paz@mpl.hn', LICENCIA],
     ]))
@@ -482,15 +482,30 @@ describe('suspenderGoogle con liberarLicencia', () => {
     expect(logActivity.mock.calls.map(c => c[3])).toEqual(['google_user_suspend'])
   })
 
-  // `asignacionesDeTenant` no lanza hacia afuera, pero si algo lo hiciera, es la misma falla parcial.
-  it('si falla la lectura de las licencias, también avisa que la suspensión sí quedó', async () => {
-    asignacionesDeTenant.mockRejectedValue(new Error('sin red'))
+  // El camino de ESCRITURA no puede usar la lectura "que nunca lanza" (`asignacionesDeTenant`): si
+  // la Licensing API falla esa devuelve un mapa vacío, y "no pude leer" se vería igual que "no
+  // tiene licencia" — la acción diría `success` sin haber quitado nada y la licencia seguiría
+  // facturándose. Por eso acá el doble de `asignacionesDeTenant` MIENTE (mapa vacío) y la lectura
+  // estricta falla: si la acción usara la equivocada, este test lo atrapa.
+  it('si falla la lectura de las licencias, no dice success: avisa que la suspensión sí quedó', async () => {
+    asignacionesDeTenant.mockResolvedValue(new Map())
+    leerAsignacionesOFallar.mockRejectedValue(new Error('Google respondió 500: sin red'))
 
     const res = await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció', liberarLicencia: true })
 
-    expect(res.error).toContain('quedó suspendida')
-    expect(res.error).toContain('sin red')
+    expect(res.success).toBeUndefined()
+    expect(res.error).toBe(
+      'La cuenta quedó suspendida, pero no se pudo liberar su licencia: Google respondió 500: sin red',
+    )
     expect(quitarLicencia).not.toHaveBeenCalled()
+    expect(logActivity.mock.calls.map(c => c[3])).toEqual(['google_user_suspend'])
+  })
+
+  it('lee las licencias con la lectura estricta, nunca con la que se traga los errores', async () => {
+    await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció', liberarLicencia: true })
+
+    expect(leerAsignacionesOFallar).toHaveBeenCalledWith(TENANT)
+    expect(asignacionesDeTenant).not.toHaveBeenCalled()
   })
 
   // Si fallan las sesiones, la licencia igual se intenta: es lo que cuesta plata, y el mensaje
@@ -544,7 +559,7 @@ describe('suspenderGoogle con liberarLicencia', () => {
 
     expect(res.error).toBe('Ese empleado no existe')
     expect(actualizarUsuario).not.toHaveBeenCalled()
-    expect(asignacionesDeTenant).not.toHaveBeenCalled()
+    expect(leerAsignacionesOFallar).not.toHaveBeenCalled()
     expect(quitarLicencia).not.toHaveBeenCalled()
   })
 })

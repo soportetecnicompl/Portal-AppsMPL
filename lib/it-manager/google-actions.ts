@@ -11,7 +11,7 @@ import {
   cerrarSesiones as cerrarSesionesApi, generarCodigos as generarCodigosApi,
 } from '@/lib/google/directorio'
 import { asignarLicencia, quitarLicencia } from '@/lib/google/licencias-escritura'
-import { asignacionesDeTenant } from '@/lib/google/licencias'
+import { leerAsignacionesOFallar } from '@/lib/google/licencias'
 import { proponerCorreo } from '@/lib/google/correo'
 import { generarContrasena } from '@/lib/google/contrasena'
 import type { TenantGoogle, UsuarioGoogle } from '@/lib/google/tipos'
@@ -328,7 +328,9 @@ export async function suspenderGoogle(entrada: {
     // es una operación aparte, y por eso deja su propio renglón en la bitácora.
     if (entrada.liberarLicencia) {
       try {
-        const licencias = await asignacionesDeTenant(ctx.tenant)
+        // La lectura ESTRICTA, no `asignacionesDeTenant`: esa devuelve un mapa vacío si Google falla,
+        // y "no pude leer" se vería igual que "no tiene licencia" — diríamos éxito sin quitar nada.
+        const licencias = await leerAsignacionesOFallar(ctx.tenant)
         const asignada = licencias.get(ctx.correo)
 
         // No tener licencia es el resultado deseado, no un fallo. Una asignación sin id (Google a

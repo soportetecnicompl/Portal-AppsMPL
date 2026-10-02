@@ -3,7 +3,9 @@ import type { TenantGoogle } from './tipos'
 
 vi.mock('./cliente', () => ({ tokenPara: vi.fn().mockResolvedValue('tok-1') }))
 
-import { asignacionesDeTenant, limpiarCacheDeLicencias, skusAsignables, type SkuAsignado } from './licencias'
+import {
+  asignacionesDeTenant, leerAsignacionesOFallar, limpiarCacheDeLicencias, skusAsignables, type SkuAsignado,
+} from './licencias'
 
 const TENANT: TenantGoogle = {
   id: 't1', empresa_id: 'e1', dominio: 'mpl.hn',
@@ -110,6 +112,90 @@ describe('asignacionesDeTenant', () => {
       expect.objectContaining({ dominio: 'mpl.hn', message: 'red caída' }),
     )
     error.mockRestore()
+  })
+})
+
+/**
+ * La lectura del camino de ESCRITURA. `asignacionesDeTenant` pinta pantallas y nunca lanza; esta
+ * decide si se quita una licencia, y ahí "no pude leer" no puede verse igual que "no tiene".
+ */
+describe('leerAsignacionesOFallar', () => {
+  it('lanza si la API responde con error, en vez de devolver un mapa vacío', async () => {
+    fetchMock.mockResolvedValue({
+      ok: false, status: 403, json: async () => ({ error: { message: 'Not Authorized' } }),
+    } as unknown as Response)
+
+    await expect(leerAsignacionesOFallar(TENANT)).rejects.toThrow()
+  })
+
+  it('lanza si fetch lanza', async () => {
+    fetchMock.mockRejectedValue(new Error('red caída'))
+
+    await expect(leerAsignacionesOFallar(TENANT)).rejects.toThrow('red caída')
+  })
+
+  // Un fallo en la segunda página no puede dar por bueno un mapa a medias: faltaría gente.
+  it('lanza si falla una página intermedia, no devuelve lo que llevaba', async () => {
+    fetchMock
+      .mockResolvedValueOnce(ok({ items: [{ userId: 'a@mpl.hn', skuId: '1' }], nextPageToken: 'p2' }))
+      .mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) } as unknown as Response)
+
+    await expect(leerAsignacionesOFallar(TENANT)).rejects.toThrow()
+  })
+
+  it('indexa y pagina igual que asignacionesDeTenant', async () => {
+    const paginas = () => {
+      fetchMock
+        .mockResolvedValueOnce(ok({
+          items: [
+            { userId: 'Ana.Paz@MPL.hn', skuId: '1010020020', skuName: 'Enterprise Plus' },
+            { skuId: '2', skuName: 'Sin dueño' },
+            { userId: 'sinid@mpl.hn', skuName: 'Sin id' },
+          ],
+          nextPageToken: 'p2',
+        }))
+        .mockResolvedValueOnce(ok({ items: [{ userId: 'b@mpl.hn', skuId: '3' }] }))
+    }
+
+    paginas()
+    const estricto = await leerAsignacionesOFallar(TENANT)
+    limpiarCacheDeLicencias()
+    paginas()
+    const tolerante = await asignacionesDeTenant(TENANT)
+
+    expect(estricto).toEqual(tolerante)
+    expect(estricto.get('ana.paz@mpl.hn')).toEqual({ skuId: '1010020020', skuName: 'Enterprise Plus' })
+    expect(estricto.get('sinid@mpl.hn')).toEqual({ skuId: null, skuName: 'Sin id' })
+    expect(estricto.get('b@mpl.hn')).toEqual({ skuId: '3', skuName: '' })
+    expect(estricto.size).toBe(3)
+  })
+
+  // Una lectura vieja que diga "no tiene licencia" miente igual que una fallida.
+  it('no usa la caché: cada llamada vuelve a la red', async () => {
+    fetchMock.mockResolvedValue(ok({ items: [] }))
+
+    await leerAsignacionesOFallar(TENANT)
+    await leerAsignacionesOFallar(TENANT)
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('ignora lo que la caché compartida ya tenía', async () => {
+    fetchMock.mockResolvedValueOnce(ok({ items: [] }))
+    await asignacionesDeTenant(TENANT) // deja una caché vacía de 5 minutos
+    fetchMock.mockResolvedValueOnce(ok({ items: [{ userId: 'a@mpl.hn', skuId: '1' }] }))
+
+    expect((await leerAsignacionesOFallar(TENANT)).get('a@mpl.hn')).toEqual({ skuId: '1', skuName: '' })
+  })
+
+  it('no escribe en la caché compartida', async () => {
+    fetchMock.mockResolvedValueOnce(ok({ items: [{ userId: 'a@mpl.hn', skuId: '1' }] }))
+    await leerAsignacionesOFallar(TENANT)
+    fetchMock.mockResolvedValueOnce(ok({ items: [] }))
+
+    // Si la estricta hubiera cacheado, esta devolvería a@mpl.hn sin salir a la red.
+    expect((await asignacionesDeTenant(TENANT)).size).toBe(0)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 })
 
