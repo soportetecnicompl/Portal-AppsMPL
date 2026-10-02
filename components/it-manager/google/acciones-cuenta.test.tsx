@@ -5,16 +5,16 @@ import userEvent from '@testing-library/user-event'
 
 const {
   resetearGoogle, suspenderGoogle, reactivarGoogle, codigosGoogle, altaGoogle, correoSugerido,
-  cerrarSesionesGoogle,
+  cerrarSesionesGoogle, asignarLicenciaGoogle, quitarLicenciaGoogle,
 } = vi.hoisted(() => ({
   resetearGoogle: vi.fn(), suspenderGoogle: vi.fn(), reactivarGoogle: vi.fn(),
   codigosGoogle: vi.fn(), altaGoogle: vi.fn(), correoSugerido: vi.fn(),
-  cerrarSesionesGoogle: vi.fn(),
+  cerrarSesionesGoogle: vi.fn(), asignarLicenciaGoogle: vi.fn(), quitarLicenciaGoogle: vi.fn(),
 }))
 
 vi.mock('@/lib/it-manager/google-actions', () => ({
   resetearGoogle, suspenderGoogle, reactivarGoogle, codigosGoogle, altaGoogle, correoSugerido,
-  cerrarSesionesGoogle,
+  cerrarSesionesGoogle, asignarLicenciaGoogle, quitarLicenciaGoogle,
 }))
 
 const rol = { actual: 'admin' as 'admin' | 'tecnico' | 'viewer' }
@@ -437,5 +437,111 @@ describe('cerrar sesiones', () => {
     render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
 
     expect(screen.queryByRole('button', { name: /cerrar sesiones/i })).toBeNull()
+    // El aviso está detrás del mismo permiso que el botón: sin esto, quitar la condición del
+    // párrafo dejaba los tests en verde y el viewer leyendo sobre un botón que no tiene.
+    expect(screen.queryByText(/hasta 10 minutos/i)).toBeNull()
+  })
+})
+
+describe('licencias en la ficha', () => {
+  const CON_LICENCIA = { ...ACTIVA, skuId: '1010020020', skusDisponibles: [
+    { skuId: '1010020020', skuName: 'Enterprise Plus' },
+    { skuId: '1010020027', skuName: 'Business Standard' },
+  ] }
+  // Sin licencia de verdad: ni id ni nombre. (`ACTIVA` trae `licencia` y no es "sin licencia".)
+  const SIN_LICENCIA = { ...CON_LICENCIA, skuId: null, licencia: null }
+
+  it('el admin puede quitar la que tiene', async () => {
+    quitarLicenciaGoogle.mockResolvedValue({ success: true })
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={CON_LICENCIA} alRefrescar={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: /quitar licencia/i }))
+
+    expect(quitarLicenciaGoogle).toHaveBeenCalledWith({ employeeId: 'emp-1', skuId: '1010020020' })
+  })
+
+  it('sin licencia ofrece asignar, eligiendo cuál', async () => {
+    asignarLicenciaGoogle.mockResolvedValue({ success: true })
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={SIN_LICENCIA} alRefrescar={vi.fn()} />)
+
+    await user.selectOptions(screen.getByLabelText(/licencia a asignar/i), '1010020027')
+    await user.click(screen.getByRole('button', { name: /asignar licencia/i }))
+
+    expect(asignarLicenciaGoogle).toHaveBeenCalledWith({ employeeId: 'emp-1', skuId: '1010020027' })
+  })
+
+  it('el técnico no ve ninguno de los dos', () => {
+    rol.actual = 'tecnico'
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={CON_LICENCIA} alRefrescar={vi.fn()} />)
+
+    expect(screen.queryByRole('button', { name: /quitar licencia/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /asignar licencia/i })).toBeNull()
+  })
+
+  it('el técnico tampoco ve el selector cuando no hay licencia', () => {
+    rol.actual = 'tecnico'
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={SIN_LICENCIA} alRefrescar={vi.fn()} />)
+
+    expect(screen.queryByRole('button', { name: /asignar licencia/i })).toBeNull()
+    expect(screen.queryByLabelText(/licencia a asignar/i)).toBeNull()
+  })
+
+  // Review Focus 1: el portal informa, Google decide. Nunca se bloquea por el total declarado.
+  it('ofrece asignar aunque el portal crea que no quedan puestos', () => {
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={SIN_LICENCIA} alRefrescar={vi.fn()} />)
+
+    expect((screen.getByRole('button', { name: /asignar licencia/i }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('con licencia no ofrece asignar, y sin ella no ofrece quitar', () => {
+    const { unmount } = render(<AccionesCuentaGoogle employeeId="emp-1" estado={CON_LICENCIA} alRefrescar={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: /asignar licencia/i })).toBeNull()
+    expect(screen.queryByLabelText(/licencia a asignar/i)).toBeNull()
+    unmount()
+
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={SIN_LICENCIA} alRefrescar={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: /quitar licencia/i })).toBeNull()
+  })
+
+  it('sin SKUs que ofrecer no dibuja un selector vacío', () => {
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={{ ...SIN_LICENCIA, skusDisponibles: [] }} alRefrescar={vi.fn()} />)
+
+    expect(screen.queryByLabelText(/licencia a asignar/i)).toBeNull()
+    expect(screen.queryByRole('button', { name: /asignar licencia/i })).toBeNull()
+  })
+
+  // Google a veces manda una asignación sin id (`skuId: null`): tiene licencia, pero no sabemos
+  // cuál. Ofrecerle "Asignar" a esa persona sería mentir; "Quitar" no se puede sin id.
+  it('una licencia sin id conocido no ofrece asignar ni quitar, y lo dice', () => {
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={{ ...CON_LICENCIA, skuId: null, licencia: 'Enterprise Plus' }} alRefrescar={vi.fn()} />)
+
+    expect(screen.queryByRole('button', { name: /asignar licencia/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /quitar licencia/i })).toBeNull()
+    expect(screen.getByText(/admin\.google\.com/i)).toBeTruthy()
+  })
+
+  it('un error de la acción se muestra y no refresca', async () => {
+    asignarLicenciaGoogle.mockResolvedValue({ error: 'No quedan licencias de ese tipo.' })
+    const alRefrescar = vi.fn()
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={SIN_LICENCIA} alRefrescar={alRefrescar} />)
+
+    await user.click(screen.getByRole('button', { name: /asignar licencia/i }))
+
+    expect(await screen.findByText(/no quedan licencias/i)).toBeTruthy()
+    expect(alRefrescar).not.toHaveBeenCalled()
+  })
+
+  it('tras asignar o quitar refresca el estado', async () => {
+    quitarLicenciaGoogle.mockResolvedValue({ success: true })
+    const alRefrescar = vi.fn()
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={CON_LICENCIA} alRefrescar={alRefrescar} />)
+
+    await user.click(screen.getByRole('button', { name: /quitar licencia/i }))
+
+    await waitFor(() => expect(alRefrescar).toHaveBeenCalled())
   })
 })

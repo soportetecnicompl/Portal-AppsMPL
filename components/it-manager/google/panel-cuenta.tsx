@@ -13,6 +13,8 @@ export interface EstadoCuentaGoogle {
   ultimoAcceso?: string | null
   ou?: string
   licencia?: string | null
+  skuId?: string | null
+  skusDisponibles?: { skuId: string; skuName: string }[]
 }
 
 const fmt = new Intl.DateTimeFormat('es-HN', {

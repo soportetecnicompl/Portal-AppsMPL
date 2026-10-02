@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireITManagerPerms } from '@/lib/it-manager/guard'
 import { tenantDeEmpresa } from '@/lib/google/tenants'
 import { obtenerUsuario } from '@/lib/google/directorio'
-import { asignacionesDeTenant } from '@/lib/google/licencias'
+import { asignacionesDeTenant, skusAsignables } from '@/lib/google/licencias'
 import { ultimoAccesoReal } from '@/lib/google/cruce'
 import { type Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
@@ -64,6 +64,7 @@ export async function GET(req: NextRequest) {
     }
 
     const licencias = await asignacionesDeTenant(tenant)
+    const asignado = licencias.get(correo) ?? null
 
     return NextResponse.json({
       conectado: true,
@@ -75,7 +76,11 @@ export async function GET(req: NextRequest) {
       tiene2FA: cuenta.isEnrolledIn2Sv,
       ultimoAcceso: ultimoAccesoReal(cuenta.lastLoginTime),
       ou: cuenta.orgUnitPath,
-      licencia: licencias.get(correo)?.skuName ?? null,
+      licencia: asignado?.skuName ?? null,
+      // `null` si no tiene licencia O si Google mandó la asignación sin id: la ficha distingue
+      // los dos casos mirando `licencia` (ver `AccionesCuentaGoogle`).
+      skuId: asignado?.skuId ?? null,
+      skusDisponibles: skusAsignables(licencias),
     })
   } catch (e) {
     // 502: el portal está bien, quien no contestó fue Google.

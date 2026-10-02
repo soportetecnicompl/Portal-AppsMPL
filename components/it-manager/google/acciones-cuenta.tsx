@@ -4,7 +4,7 @@ import { usePerms } from '../permission-context'
 import { puedeGoogle } from '@/lib/google/permisos'
 import {
   altaGoogle, correoSugerido, suspenderGoogle, reactivarGoogle, resetearGoogle, codigosGoogle,
-  cerrarSesionesGoogle,
+  cerrarSesionesGoogle, asignarLicenciaGoogle, quitarLicenciaGoogle,
 } from '@/lib/it-manager/google-actions'
 import type { EstadoCuentaGoogle } from './panel-cuenta'
 import {
@@ -70,10 +70,19 @@ export function AccionesCuentaGoogle({
   const [formContrasena, setFormContrasena] = useState<ValoresContrasena | null>(null)
   /** El formulario de la suspensión. `null` mientras está cerrado. */
   const [formSuspender, setFormSuspender] = useState<ValoresSuspension | null>(null)
+  /** El SKU elegido en el selector de asignar. Arranca en el primero de la lista. */
+  const [skuElegido, setSkuElegido] = useState('')
 
   // Lo que se muestra u oculta acá es COSMÉTICO: quien decide es `requireAccionGoogle` en el
   // servidor. Esto solo evita ofrecer un botón que va a ser rechazado.
   const puede = (accion: Parameters<typeof puedeGoogle>[1]) => puedeGoogle(role, accion)
+
+  // Lo elegido solo vale si sigue en la lista: el estado se refresca sin remontar este componente,
+  // y una lista nueva no puede dejar el selector mostrando una opción y mandando otra.
+  const disponibles = estado.skusDisponibles ?? []
+  const skuAAsignar = disponibles.some(s => s.skuId === skuElegido)
+    ? skuElegido
+    : (disponibles[0]?.skuId ?? '')
 
   // El candado de §11: una cuenta que es admin en Google no se toca desde el portal.
   if (estado.esAdmin) {
@@ -268,6 +277,47 @@ export function AccionesCuentaGoogle({
           </button>
         )}
       </div>
+
+      {/* Quitar y asignar son mutuamente excluyentes y salen del mismo dato (`estado.skuId`): si
+          llegara mal, la pantalla ofrecería asignar a quien ya tiene licencia. Por eso una
+          asignación sin id (`licencia` presente, `skuId` null) no muestra NINGUNO de los dos. */}
+      {puede('quitar_licencia') && estado.skuId && (
+        <div>
+          <button type="button" disabled={pendiente}
+            onClick={() => correr(() => quitarLicenciaGoogle({ employeeId, skuId: estado.skuId! }))}
+            className="border border-red-200 text-red-700 text-sm px-3 py-1.5 rounded-sm disabled:opacity-40">
+            Quitar licencia
+          </button>
+        </div>
+      )}
+
+      {puede('asignar_licencia') && !estado.skuId && estado.licencia != null && (
+        <p className="text-xs text-ink-60">
+          Tiene una licencia que el portal no puede identificar, así que no se puede quitar ni
+          reemplazar desde acá: hacelo desde admin.google.com.
+        </p>
+      )}
+
+      {puede('asignar_licencia') && !estado.skuId && estado.licencia == null && disponibles.length > 0 && (
+        <div className="flex items-end gap-2">
+          <label className="text-sm">
+            <span className="block text-ink-60">Licencia a asignar</span>
+            <select value={skuAAsignar} onChange={e => setSkuElegido(e.target.value)}
+              className="mt-1 border border-brand-10 rounded-sm px-2 py-1">
+              {disponibles.map(s => (
+                <option key={s.skuId} value={s.skuId}>{s.skuName || s.skuId}</option>
+              ))}
+            </select>
+          </label>
+          {/* El botón NUNCA se deshabilita por el total declarado en el portal: ese número lo cargó
+              una persona y puede estar viejo. El portal informa, Google decide (§7.2). */}
+          <button type="button" disabled={pendiente}
+            onClick={() => correr(() => asignarLicenciaGoogle({ employeeId, skuId: skuAAsignar }))}
+            className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-3 py-1.5 rounded-sm disabled:opacity-40">
+            Asignar licencia
+          </button>
+        </div>
+      )}
 
       {formContrasena && (
         <FormularioContrasena

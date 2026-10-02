@@ -3,7 +3,7 @@ import type { TenantGoogle } from './tipos'
 
 vi.mock('./cliente', () => ({ tokenPara: vi.fn().mockResolvedValue('tok-1') }))
 
-import { asignacionesDeTenant, limpiarCacheDeLicencias } from './licencias'
+import { asignacionesDeTenant, limpiarCacheDeLicencias, skusAsignables, type SkuAsignado } from './licencias'
 
 const TENANT: TenantGoogle = {
   id: 't1', empresa_id: 'e1', dominio: 'mpl.hn',
@@ -110,5 +110,36 @@ describe('asignacionesDeTenant', () => {
       expect.objectContaining({ dominio: 'mpl.hn', message: 'red caída' }),
     )
     error.mockRestore()
+  })
+})
+
+describe('skusAsignables', () => {
+  const mapa = (...filas: [string, SkuAsignado][]) => new Map(filas)
+
+  it('deduplica: un SKU que tienen varios aparece una vez', () => {
+    const lista = skusAsignables(mapa(
+      ['a@mpl.hn', { skuId: '1010020027', skuName: 'Business Standard' }],
+      ['b@mpl.hn', { skuId: '1010020027', skuName: 'Business Standard' }],
+      ['c@mpl.hn', { skuId: '1010020020', skuName: 'Enterprise Plus' }],
+    ))
+
+    expect(lista).toEqual([
+      { skuId: '1010020027', skuName: 'Business Standard' },
+      { skuId: '1010020020', skuName: 'Enterprise Plus' },
+    ])
+  })
+
+  // No se puede asignar un SKU cuyo id no conocemos: una opción con value="" no sirve de nada.
+  it('descarta las asignaciones sin id', () => {
+    const lista = skusAsignables(mapa(
+      ['a@mpl.hn', { skuId: null, skuName: 'Sin id' }],
+      ['b@mpl.hn', { skuId: '1010020020', skuName: 'Enterprise Plus' }],
+    ))
+
+    expect(lista).toEqual([{ skuId: '1010020020', skuName: 'Enterprise Plus' }])
+  })
+
+  it('un mapa vacío da una lista vacía', () => {
+    expect(skusAsignables(new Map())).toEqual([])
   })
 })

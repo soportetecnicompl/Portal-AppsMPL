@@ -36,6 +36,22 @@ interface EntradaCache {
 
 const cache = new Map<string, EntradaCache>()
 
+/**
+ * Los SKUs que se pueden ofrecer para asignar, derivados de las asignaciones existentes.
+ *
+ * No hay API que diga qué SKUs compraste (§7.2), pero un SKU que aparece en una asignación es,
+ * por definición, uno que tenés. Se descartan las asignaciones sin id: no se puede asignar un SKU
+ * cuyo id no conocemos, y una opción de menú sin valor no sirve para nada.
+ */
+export function skusAsignables(asignaciones: Map<string, SkuAsignado>): { skuId: string; skuName: string }[] {
+  const porId = new Map<string, { skuId: string; skuName: string }>()
+  for (const { skuId, skuName } of asignaciones.values()) {
+    if (!skuId || porId.has(skuId)) continue
+    porId.set(skuId, { skuId, skuName })
+  }
+  return [...porId.values()]
+}
+
 /** Solo para los tests. */
 export function limpiarCacheDeLicencias(): void {
   cache.clear()
