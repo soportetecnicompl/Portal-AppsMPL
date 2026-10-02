@@ -369,7 +369,11 @@ describe('formulario de suspensión', () => {
     render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
     await user.click(screen.getByRole('button', { name: /suspender cuenta/i }))
 
-    expect(screen.getByText(/se sigue cobrando igual/i)).toBeTruthy()
+    // La condición tiene que estar en el texto: al lado de una casilla MARCADA por defecto, decir
+    // sin más que "se sigue cobrando" se lee contradictorio.
+    expect(screen.getByText(
+      'Si la desmarcás, la licencia se sigue cobrando igual que la de una cuenta activa.',
+    )).toBeTruthy()
   })
 
   // La casilla vuelve junto con su parámetro (Task 12). Antes de esto se había sacado porque estaba

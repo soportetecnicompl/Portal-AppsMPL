@@ -43,7 +43,7 @@ export function FormularioSuspender({
       </label>
 
       <p className="text-xs text-ink-60">
-        Suspender por sí solo no libera la licencia: se sigue cobrando igual que una cuenta activa.
+        Si la desmarcás, la licencia se sigue cobrando igual que la de una cuenta activa.
       </p>
 
       <div className="flex gap-2">

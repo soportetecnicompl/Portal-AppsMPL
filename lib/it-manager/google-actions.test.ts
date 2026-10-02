@@ -435,13 +435,22 @@ describe('suspenderGoogle con liberarLicencia', () => {
   })
 
   // `SkuAsignado.skuId` es `string | null`: sin id no hay nada concreto que quitar.
-  it('una licencia que Google reporta sin id no se intenta quitar y no falla', async () => {
+  //
+  // Ojo con la distinción: SIN asignación en el mapa la persona no tiene licencia y `success` es
+  // correcto (el resultado deseado ya está). CON asignación pero sin id sí tiene licencia, no se
+  // puede quitar porque no se sabe cuál es, y decir `success` mentiría: se sigue facturando.
+  it('una licencia que Google reporta sin id no se puede quitar: no es success, avisa y la suspensión sí quedó', async () => {
     leerAsignacionesOFallar.mockResolvedValue(new Map([['ana.paz@mpl.hn', { skuId: null, skuName: 'Enterprise Plus' }]]))
 
     const res = await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció', liberarLicencia: true })
 
-    expect(res.success).toBe(true)
+    expect(res.success).toBeUndefined()
+    expect(res.error).toBe(
+      'La cuenta quedó suspendida, pero no se pudo liberar su licencia porque Google no informó su ' +
+      'identificador: quitala desde admin.google.com.',
+    )
     expect(quitarLicencia).not.toHaveBeenCalled()
+    expect(logActivity.mock.calls.map(c => c[3])).toEqual(['google_user_suspend'])
   })
 
   // El mapa trae TODOS los usuarios del dominio: quitar la de otro sería el peor error posible.
@@ -518,9 +527,11 @@ describe('suspenderGoogle con liberarLicencia', () => {
     })
 
     expect(quitarLicencia).toHaveBeenCalledWith(TENANT, '1010020020', 'ana.paz@mpl.hn')
-    expect(res.error).toContain('quedó suspendida')
-    expect(res.error).toContain('Sesiones')
-    expect(res.error).not.toContain('licencia')
+    // Igualdad exacta: es lo que el operador lee para decidir si reintenta, y `toContain` no
+    // protege la redacción de un refactor.
+    expect(res.error).toBe(
+      'La cuenta quedó suspendida, pero no se pudieron cerrar sus sesiones abiertas: Google respondió 500: Sesiones',
+    )
     expect(logActivity.mock.calls.map(c => c[3])).toEqual(['google_user_suspend', 'google_license_revoke'])
   })
 
@@ -532,9 +543,10 @@ describe('suspenderGoogle con liberarLicencia', () => {
       employeeId: 'emp-1', nota: 'Renunció', cerrarSesiones: true, liberarLicencia: true,
     })
 
-    expect(res.error).toContain('quedó suspendida')
-    expect(res.error).toContain('Sesiones rotas')
-    expect(res.error).toContain('Licencia rota')
+    expect(res.error).toBe(
+      'La cuenta quedó suspendida, pero no se pudieron cerrar sus sesiones abiertas: Sesiones rotas. ' +
+      'Además, no se pudo liberar su licencia: Licencia rota',
+    )
   })
 
   // `suspender` y `quitar_licencia` hoy son del mismo rol, pero son permisos distintos: quien

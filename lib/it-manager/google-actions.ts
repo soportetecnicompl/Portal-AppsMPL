@@ -333,9 +333,16 @@ export async function suspenderGoogle(entrada: {
         const licencias = await leerAsignacionesOFallar(ctx.tenant)
         const asignada = licencias.get(ctx.correo)
 
-        // No tener licencia es el resultado deseado, no un fallo. Una asignación sin id (Google a
-        // veces no lo manda) tampoco se puede quitar: sin id no hay nada concreto que pedirle.
-        if (asignada?.skuId) {
+        // Dos casos que NO son lo mismo. SIN asignación en el mapa: la persona no tiene licencia,
+        // el resultado deseado ya está y no es un fallo. CON asignación pero sin id (Google a veces
+        // no lo manda): SÍ tiene licencia y no se sabe cuál quitar, así que decir éxito mentiría —
+        // se seguiría facturando. Mismo criterio que la ficha, que manda a admin.google.com.
+        if (asignada && !asignada.skuId) {
+          fallos.push(
+            'no se pudo liberar su licencia porque Google no informó su identificador: ' +
+            'quitala desde admin.google.com.',
+          )
+        } else if (asignada?.skuId) {
           await quitarLicencia(ctx.tenant, asignada.skuId, ctx.correo)
           await logActivity(
             ctx.db, ctx.empleado.empresa_id, actor, 'google_license_revoke',
