@@ -49,6 +49,14 @@ describe('asignacionesDeTenant', () => {
     )
   })
 
+  it('un item sin skuId queda con skuId null, no con una cadena vacía', async () => {
+    fetchMock.mockResolvedValue(ok({ items: [{ userId: 'a@mpl.hn', skuName: 'Enterprise Plus' }] }))
+
+    expect(await asignacionesDeTenant(TENANT)).toEqual(
+      new Map([['a@mpl.hn', { skuId: null, skuName: 'Enterprise Plus' }]]),
+    )
+  })
+
   it('pagina hasta agotar nextPageToken', async () => {
     fetchMock
       .mockResolvedValueOnce(ok({ items: [{ userId: 'a@mpl.hn', skuName: 'Enterprise Plus' }], nextPageToken: 'p2' }))

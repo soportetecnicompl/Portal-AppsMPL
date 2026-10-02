@@ -17,9 +17,15 @@ const BASE = 'https://licensing.googleapis.com/apps/licensing/v1'
 const PRODUCTO = 'Google-Apps'
 const TTL_MS = 5 * 60_000
 
-/** Lo que Google sabe de la licencia de una persona. */
+/**
+ * Lo que Google sabe de la licencia de una persona.
+ *
+ * `skuId` es `null` cuando la respuesta no lo trae: se modela así, y no con una cadena vacía, para que
+ * el tipo obligue a cada consumidor a decidir qué hace sin id (si no, `''` pasa por válido).
+ * `skuName` es sólo para mostrar, y cae a `''`.
+ */
 export interface SkuAsignado {
-  skuId: string
+  skuId: string | null
   skuName: string
 }
 
@@ -37,7 +43,7 @@ export function limpiarCacheDeLicencias(): void {
 
 /**
  * Correo en minúsculas → SKU asignado (`skuId` para contar consumo por licencia, `skuName` para
- * mostrarlo). Si la API no trae alguno de los dos, queda como cadena vacía.
+ * mostrarlo). Si la API no trae el id queda `null`; si no trae el nombre, `''`.
  *
  * Nunca lanza: si la API de licencias no responde, devuelve un mapa vacío. La licencia es un dato
  * accesorio de la ficha y del panel, y ninguno de los dos puede caerse por ella.
@@ -69,7 +75,7 @@ export async function asignacionesDeTenant(tenant: TenantGoogle): Promise<Map<st
         nextPageToken?: string
       }
       for (const item of pagina.items ?? []) {
-        mapa.set(item.userId.toLowerCase(), { skuId: item.skuId ?? '', skuName: item.skuName ?? '' })
+        mapa.set(item.userId.toLowerCase(), { skuId: item.skuId ?? null, skuName: item.skuName ?? '' })
       }
       pageToken = pagina.nextPageToken
     } while (pageToken)
