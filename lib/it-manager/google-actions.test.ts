@@ -253,7 +253,7 @@ describe('suspenderGoogle', () => {
   })
 
   it('suspende y registra', async () => {
-    const res = await suspenderGoogle({ employeeId: 'emp-1' })
+    const res = await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció' })
 
     expect(res.success).toBe(true)
     expect(actualizarUsuario).toHaveBeenCalledWith(expect.anything(), 'ana.paz@mpl.hn', { suspended: true })
@@ -264,7 +264,7 @@ describe('suspenderGoogle', () => {
   })
 
   it('con cerrarSesiones, también cierra las sesiones abiertas', async () => {
-    const res = await suspenderGoogle({ employeeId: 'emp-1', cerrarSesiones: true })
+    const res = await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció', cerrarSesiones: true })
     expect(res.success).toBe(true)
     expect(cerrarSesionesGoogleApi).toHaveBeenCalledWith(expect.anything(), 'ana.paz@mpl.hn')
   })
@@ -272,7 +272,7 @@ describe('suspenderGoogle', () => {
   // Si el signOut falla, la suspensión YA ocurrió: hay que decirlo, no fingir que falló todo.
   it('si falla el cierre de sesiones, avisa que la suspensión sí quedó', async () => {
     cerrarSesionesGoogleApi.mockRejectedValue(new Error('Google respondió 500: Boom'))
-    const res = await suspenderGoogle({ employeeId: 'emp-1', cerrarSesiones: true })
+    const res = await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció', cerrarSesiones: true })
     expect(res.error).toContain('quedó suspendida')
     expect(res.error).toContain('Boom')
   })
@@ -280,14 +280,14 @@ describe('suspenderGoogle', () => {
   // Constraint global: el candado de super admins (§11 del diseño).
   it('se niega a suspender a un super admin de Google', async () => {
     obtenerUsuario.mockResolvedValue({ ...CUENTA, isAdmin: true })
-    const res = await suspenderGoogle({ employeeId: 'emp-1' })
+    const res = await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció' })
     expect(res.error).toContain('administrador')
     expect(actualizarUsuario).not.toHaveBeenCalled()
   })
 
   it('tampoco a un admin delegado', async () => {
     obtenerUsuario.mockResolvedValue({ ...CUENTA, isDelegatedAdmin: true })
-    const res = await suspenderGoogle({ employeeId: 'emp-1' })
+    const res = await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció' })
     expect(res.error).toContain('administrador')
     expect(actualizarUsuario).not.toHaveBeenCalled()
   })
@@ -297,7 +297,7 @@ describe('suspenderGoogle', () => {
     empleado.mockResolvedValue({
       data: { id: 'emp-1', first_name: 'Ana', last_name: 'Paz', email: '', empresa_id: 'e1' },
     })
-    const res = await suspenderGoogle({ employeeId: 'emp-1' })
+    const res = await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció' })
     expect(res.error).toContain('no tiene correo')
     expect(obtenerUsuario).not.toHaveBeenCalled()
     expect(actualizarUsuario).not.toHaveBeenCalled()
@@ -305,14 +305,14 @@ describe('suspenderGoogle', () => {
 
   it('si la cuenta no existe en Google, lo dice', async () => {
     obtenerUsuario.mockResolvedValue(null)
-    const res = await suspenderGoogle({ employeeId: 'emp-1' })
+    const res = await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció' })
     expect(res.error).toContain('no existe')
     expect(actualizarUsuario).not.toHaveBeenCalled()
   })
 
   it('el técnico no puede suspender', async () => {
     requireAccionGoogle.mockRejectedValue(new Error('No tienes permiso para esta acción sobre Google Workspace'))
-    const res = await suspenderGoogle({ employeeId: 'emp-1' })
+    const res = await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció' })
     expect(res.error).toContain('No tienes permiso')
   })
 
@@ -322,7 +322,7 @@ describe('suspenderGoogle', () => {
   it('un empleado de otra empresa no se encuentra, y no se toca a Google', async () => {
     empleado.mockResolvedValue({ data: null })
 
-    const res = await suspenderGoogle({ employeeId: 'emp-de-otra-empresa' })
+    const res = await suspenderGoogle({ employeeId: 'emp-de-otra-empresa', nota: 'Renunció' })
 
     expect(res.error).toBe('Ese empleado no existe')
     expect(obtenerUsuario).not.toHaveBeenCalled()
@@ -333,7 +333,7 @@ describe('suspenderGoogle', () => {
   // de arriba ignoraban con qué se filtró. Son la única red que protege el aislamiento hacia
   // adelante.
   it('la consulta del empleado lleva el filtro de empresa del ámbito', async () => {
-    await suspenderGoogle({ employeeId: 'emp-1' })
+    await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció' })
     expect(filtroEq).toHaveBeenCalledWith('empresa_id', 'e1')
   })
 
@@ -343,9 +343,26 @@ describe('suspenderGoogle', () => {
       ambito: { tipo: 'varias', empresaIds: ['e1', 'e2'] },
     })
 
-    await suspenderGoogle({ employeeId: 'emp-1' })
+    await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció' })
 
     expect(filtroIn).toHaveBeenCalledWith('empresa_id', ['e1', 'e2'])
+  })
+
+  it('la nota entra en la descripción del registro', async () => {
+    const res = await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció el 30/09' })
+
+    expect(res.success).toBe(true)
+    expect(logActivity).toHaveBeenCalledWith(
+      expect.anything(), 'e1', 'jefe@mpl.hn', 'google_user_suspend',
+      expect.stringContaining('Renunció el 30/09'), { employeeId: 'emp-1' },
+    )
+  })
+
+  it('sin nota no suspende', async () => {
+    const res = await suspenderGoogle({ employeeId: 'emp-1', nota: '   ' })
+
+    expect(res.error).toContain('motivo')
+    expect(actualizarUsuario).not.toHaveBeenCalled()
   })
 })
 

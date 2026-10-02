@@ -275,10 +275,17 @@ async function cuentaExistente(
 
 export async function suspenderGoogle(entrada: {
   employeeId: string
+  nota: string
   cerrarSesiones?: boolean
 }): Promise<Resultado> {
   try {
     const { email: actor, ambito } = await requireAccionGoogle('suspender')
+
+    // Validar la nota antes de tocar Google
+    const nota = entrada.nota?.trim()
+    if (!nota) {
+      return { error: 'Escribí el motivo de la suspensión: queda en el historial y es lo que explica por qué se hizo.' }
+    }
 
     const ctx = await cuentaExistente(entrada.employeeId, ambito)
     if ('error' in ctx) return { error: ctx.error }
@@ -286,7 +293,7 @@ export async function suspenderGoogle(entrada: {
     await actualizarUsuario(ctx.tenant, ctx.correo, { suspended: true })
     await logActivity(
       ctx.db, ctx.empleado.empresa_id, actor, 'google_user_suspend',
-      `Cuenta de Google suspendida: ${ctx.correo}`, { employeeId: ctx.empleado.id },
+      `Cuenta de Google suspendida: ${ctx.correo} — ${nota}`, { employeeId: ctx.empleado.id },
     )
 
     // Suspender no cierra las sesiones abiertas de inmediato en todos los productos. Si este paso
