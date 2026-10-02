@@ -72,4 +72,17 @@ describe('asignacionesDeTenant', () => {
     fetchMock.mockResolvedValue({ ok: false, status: 403, json: async () => ({}) } as unknown as Response)
     await expect(asignacionesDeTenant(TENANT)).resolves.toEqual(new Map())
   })
+
+  // `ok: false` sale por el `break` y nunca llega al `catch`: esta es la rama que atrapa errores de red.
+  it('si fetch lanza, devuelve un mapa vacío en vez de lanzar y deja registro del error', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    fetchMock.mockRejectedValue(new Error('red caída'))
+
+    await expect(asignacionesDeTenant(TENANT)).resolves.toEqual(new Map())
+    expect(error).toHaveBeenCalledWith(
+      '[google] no se pudieron leer las licencias',
+      expect.objectContaining({ dominio: 'mpl.hn', message: 'red caída' }),
+    )
+    error.mockRestore()
+  })
 })
