@@ -281,7 +281,9 @@ export async function suspenderGoogle(entrada: {
   try {
     const { email: actor, ambito } = await requireAccionGoogle('suspender')
 
-    // Validar la nota antes de tocar Google
+    // Validar la nota ANTES de `cuentaExistente`: una nota vacía no debe costar una lectura contra
+    // Google (ni la búsqueda del empleado, ni `obtenerUsuario` que trae la cuenta). La restricción
+    // es que la validación cierre el camino sin salir a la red.
     const nota = entrada.nota?.trim()
     if (!nota) {
       return { error: 'Escribí el motivo de la suspensión: queda en el historial y es lo que explica por qué se hizo.' }

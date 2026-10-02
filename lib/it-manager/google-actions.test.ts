@@ -362,6 +362,7 @@ describe('suspenderGoogle', () => {
     const res = await suspenderGoogle({ employeeId: 'emp-1', nota: '   ' })
 
     expect(res.error).toContain('motivo')
+    expect(obtenerUsuario).not.toHaveBeenCalled()
     expect(actualizarUsuario).not.toHaveBeenCalled()
   })
 })
