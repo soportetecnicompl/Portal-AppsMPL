@@ -34,6 +34,8 @@ export type ActivityType =
   | 'google_password_reset'
   | 'google_codes_generate'
   | 'google_signout'
+  | 'google_license_assign'
+  | 'google_license_revoke'
 
 export interface Employee {
   id: string

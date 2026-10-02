@@ -10,6 +10,7 @@ import {
   crearUsuario, obtenerUsuario, actualizarUsuario,
   cerrarSesiones as cerrarSesionesApi, generarCodigos as generarCodigosApi,
 } from '@/lib/google/directorio'
+import { asignarLicencia, quitarLicencia } from '@/lib/google/licencias-escritura'
 import { proponerCorreo } from '@/lib/google/correo'
 import { generarContrasena } from '@/lib/google/contrasena'
 import type { TenantGoogle, UsuarioGoogle } from '@/lib/google/tipos'
@@ -427,6 +428,63 @@ export async function codigosGoogle(entrada: {
     )
 
     return { data: { correo: ctx.correo, codigos } }
+  } catch (e) {
+    return { error: (e as Error).message }
+  }
+}
+
+/**
+ * Asignar y quitar una licencia de Google comparten forma; lo que cambia es el permiso, la llamada
+ * y lo que queda en el historial. Las dos exigen `requireAccionGoogle` PRIMERO: el permiso es la
+ * única puerta, no una validación de formulario.
+ */
+export async function asignarLicenciaGoogle(entrada: {
+  employeeId: string
+  skuId: string
+}): Promise<Resultado> {
+  try {
+    const { email: actor, ambito } = await requireAccionGoogle('asignar_licencia')
+
+    // Antes de `cuentaExistente`, igual que la nota de `suspenderGoogle`: un SKU vacío no debe
+    // costar la búsqueda del empleado ni la lectura de la cuenta contra Google.
+    const skuId = entrada.skuId?.trim()
+    if (!skuId) return { error: 'Elegí qué licencia asignar.' }
+
+    const ctx = await cuentaExistente(entrada.employeeId, ambito)
+    if ('error' in ctx) return { error: ctx.error }
+
+    await asignarLicencia(ctx.tenant, skuId, ctx.correo)
+    await logActivity(
+      ctx.db, ctx.empleado.empresa_id, actor, 'google_license_assign',
+      `Licencia de Google asignada: ${skuId} a ${ctx.correo}`, { employeeId: ctx.empleado.id },
+    )
+    await revalidate()
+    return { success: true }
+  } catch (e) {
+    return { error: (e as Error).message }
+  }
+}
+
+export async function quitarLicenciaGoogle(entrada: {
+  employeeId: string
+  skuId: string
+}): Promise<Resultado> {
+  try {
+    const { email: actor, ambito } = await requireAccionGoogle('quitar_licencia')
+
+    const skuId = entrada.skuId?.trim()
+    if (!skuId) return { error: 'Elegí qué licencia quitar.' }
+
+    const ctx = await cuentaExistente(entrada.employeeId, ambito)
+    if ('error' in ctx) return { error: ctx.error }
+
+    await quitarLicencia(ctx.tenant, skuId, ctx.correo)
+    await logActivity(
+      ctx.db, ctx.empleado.empresa_id, actor, 'google_license_revoke',
+      `Licencia de Google quitada: ${skuId} a ${ctx.correo}`, { employeeId: ctx.empleado.id },
+    )
+    await revalidate()
+    return { success: true }
   } catch (e) {
     return { error: (e as Error).message }
   }

@@ -34,6 +34,8 @@ export const META: Record<ActivityType, { icon: LucideIcon; bg: string; color: s
   google_password_reset: { icon: KeyRound,  bg: 'bg-brand-10',   color: 'text-brand',       label: 'Reseteo contraseña'  },
   google_codes_generate: { icon: ClipboardList, bg: 'bg-info-10', color: 'text-info-150',   label: 'Códigos generados'   },
   google_signout:        { icon: Unlink,    bg: 'bg-ink-10',     color: 'text-ink-60',      label: 'Cierre de sesiones'  },
+  google_license_assign: { icon: KeyRound,  bg: 'bg-success-10', color: 'text-success-150', label: 'Lic. Google asignada' },
+  google_license_revoke: { icon: Trash2,    bg: 'bg-ink-10',     color: 'text-ink-60',      label: 'Lic. Google quitada'  },
 }
 
 function groupByDate(logs: ActivityLog[]) {

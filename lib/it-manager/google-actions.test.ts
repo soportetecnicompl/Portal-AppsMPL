@@ -1,14 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const { requireAccionGoogle, tenantDeEmpresa, crearUsuario, obtenerUsuario, actualizarUsuario,
-        generarCodigos, cerrarSesionesGoogleApi, logActivity, empleado, filtroEq, filtroIn } = vi.hoisted(() => ({
+        generarCodigos, cerrarSesionesGoogleApi, logActivity, empleado, filtroEq, filtroIn,
+        asignarLicencia, quitarLicencia } = vi.hoisted(() => ({
   requireAccionGoogle: vi.fn(), tenantDeEmpresa: vi.fn(), crearUsuario: vi.fn(),
   obtenerUsuario: vi.fn(), actualizarUsuario: vi.fn(), generarCodigos: vi.fn(),
   cerrarSesionesGoogleApi: vi.fn(), logActivity: vi.fn(), empleado: vi.fn(),
   filtroEq: vi.fn(), filtroIn: vi.fn(),
+  asignarLicencia: vi.fn(), quitarLicencia: vi.fn(),
 }))
 
 vi.mock('./google-guard', () => ({ requireAccionGoogle }))
+vi.mock('@/lib/google/licencias-escritura', () => ({ asignarLicencia, quitarLicencia }))
 vi.mock('@/lib/google/tenants', () => ({ tenantDeEmpresa, tenantsDeEmpresas: vi.fn() }))
 vi.mock('@/lib/google/directorio', () => ({
   crearUsuario,
@@ -538,5 +541,124 @@ describe('codigosGoogle', () => {
     const res = await codigosGoogle({ employeeId: 'emp-1' })
     expect(res.error).toContain('verificación en dos pasos')
     expect(generarCodigos).not.toHaveBeenCalled()
+  })
+})
+
+import { asignarLicenciaGoogle, quitarLicenciaGoogle } from './google-actions'
+
+describe('asignarLicenciaGoogle', () => {
+  beforeEach(() => {
+    empleado.mockResolvedValue({
+      data: { id: 'emp-1', first_name: 'Ana', last_name: 'Paz', email: 'ana.paz@mpl.hn', empresa_id: 'e1' },
+    })
+    obtenerUsuario.mockResolvedValue(CUENTA)
+    asignarLicencia.mockResolvedValue(undefined)
+  })
+
+  it('asigna y lo registra con el SKU', async () => {
+    const res = await asignarLicenciaGoogle({ employeeId: 'emp-1', skuId: '1010020020' })
+
+    expect(res.success).toBe(true)
+    expect(requireAccionGoogle).toHaveBeenCalledWith('asignar_licencia')
+    expect(asignarLicencia).toHaveBeenCalledWith(expect.anything(), '1010020020', 'ana.paz@mpl.hn')
+    expect(logActivity).toHaveBeenCalledWith(
+      ...DB_Y_EMPRESA, 'jefe@mpl.hn', 'google_license_assign',
+      expect.stringContaining('1010020020'), { employeeId: 'emp-1' },
+    )
+  })
+
+  it('sin skuId no sale a Google', async () => {
+    const res = await asignarLicenciaGoogle({ employeeId: 'emp-1', skuId: '  ' })
+
+    expect(res.error).toContain('licencia')
+    expect(asignarLicencia).not.toHaveBeenCalled()
+    // Tampoco lee nada: una validación de formulario no debe costar una lectura contra Google.
+    expect(obtenerUsuario).not.toHaveBeenCalled()
+  })
+
+  it('el candado de super admins también aplica', async () => {
+    obtenerUsuario.mockResolvedValue({ ...CUENTA, isAdmin: true })
+
+    const res = await asignarLicenciaGoogle({ employeeId: 'emp-1', skuId: '1010020020' })
+
+    expect(res.error).toContain('administrador')
+    expect(asignarLicencia).not.toHaveBeenCalled()
+  })
+
+  it('el error de Google llega tal cual al resultado', async () => {
+    asignarLicencia.mockRejectedValue(new Error('Google rechazó la asignación: no quedan puestos'))
+
+    const res = await asignarLicenciaGoogle({ employeeId: 'emp-1', skuId: '1010020020' })
+
+    expect(res.error).toContain('no quedan puestos')
+    expect(logActivity).not.toHaveBeenCalled()
+  })
+
+  it('sin permiso, corta antes de tocar nada', async () => {
+    requireAccionGoogle.mockRejectedValue(new Error('No tienes permiso para esta acción sobre Google Workspace'))
+
+    const res = await asignarLicenciaGoogle({ employeeId: 'emp-1', skuId: '1010020020' })
+
+    expect(res.error).toContain('permiso')
+    expect(empleado).not.toHaveBeenCalled()
+    expect(asignarLicencia).not.toHaveBeenCalled()
+  })
+})
+
+describe('quitarLicenciaGoogle', () => {
+  beforeEach(() => {
+    empleado.mockResolvedValue({
+      data: { id: 'emp-1', first_name: 'Ana', last_name: 'Paz', email: 'ana.paz@mpl.hn', empresa_id: 'e1' },
+    })
+    obtenerUsuario.mockResolvedValue(CUENTA)
+    quitarLicencia.mockResolvedValue(undefined)
+  })
+
+  it('quita y lo registra', async () => {
+    const res = await quitarLicenciaGoogle({ employeeId: 'emp-1', skuId: '1010020020' })
+
+    expect(res.success).toBe(true)
+    expect(requireAccionGoogle).toHaveBeenCalledWith('quitar_licencia')
+    expect(quitarLicencia).toHaveBeenCalledWith(expect.anything(), '1010020020', 'ana.paz@mpl.hn')
+    expect(logActivity).toHaveBeenCalledWith(
+      ...DB_Y_EMPRESA, 'jefe@mpl.hn', 'google_license_revoke',
+      expect.stringContaining('1010020020'), { employeeId: 'emp-1' },
+    )
+  })
+
+  it('sin skuId no sale a Google', async () => {
+    const res = await quitarLicenciaGoogle({ employeeId: 'emp-1', skuId: '' })
+
+    expect(res.error).toContain('licencia')
+    expect(quitarLicencia).not.toHaveBeenCalled()
+    expect(obtenerUsuario).not.toHaveBeenCalled()
+  })
+
+  it('el candado de super admins también aplica', async () => {
+    obtenerUsuario.mockResolvedValue({ ...CUENTA, isDelegatedAdmin: true })
+
+    const res = await quitarLicenciaGoogle({ employeeId: 'emp-1', skuId: '1010020020' })
+
+    expect(res.error).toContain('administrador')
+    expect(quitarLicencia).not.toHaveBeenCalled()
+  })
+
+  it('el error de Google llega tal cual y no deja registro', async () => {
+    quitarLicencia.mockRejectedValue(new Error('Google respondió 500: Boom'))
+
+    const res = await quitarLicenciaGoogle({ employeeId: 'emp-1', skuId: '1010020020' })
+
+    expect(res.error).toContain('Boom')
+    expect(logActivity).not.toHaveBeenCalled()
+  })
+
+  it('sin permiso, corta antes de tocar nada', async () => {
+    requireAccionGoogle.mockRejectedValue(new Error('No tienes permiso para esta acción sobre Google Workspace'))
+
+    const res = await quitarLicenciaGoogle({ employeeId: 'emp-1', skuId: '1010020020' })
+
+    expect(res.error).toContain('permiso')
+    expect(empleado).not.toHaveBeenCalled()
+    expect(quitarLicencia).not.toHaveBeenCalled()
   })
 })
