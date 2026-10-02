@@ -4,6 +4,8 @@ import { tenantDeEmpresa } from '@/lib/google/tenants'
 import { obtenerUsuario } from '@/lib/google/directorio'
 import { asignacionesDeTenant, skusAsignables } from '@/lib/google/licencias'
 import { ultimoAccesoReal } from '@/lib/google/cruce'
+import { unirSkus } from '@/lib/google/consumo'
+import { skusDeLicenciasDeEmpresa } from '@/lib/google/skus-portal'
 import { type Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { puedeGoogle } from '@/lib/google/permisos'
@@ -66,6 +68,17 @@ export async function GET(req: NextRequest) {
     const licencias = await asignacionesDeTenant(tenant)
     const asignado = licencias.get(correo) ?? null
 
+    // Los SKU que se pueden asignar son la UNIÓN de dos fuentes. `skusAsignables` sólo deriva los
+    // que alguien ya tiene, así que un plan recién comprado y todavía sin asignar no aparecía y no
+    // se podía asignar desde el portal: la empresa compra diez puestos y el selector sale vacío.
+    // La segunda fuente son los `google_sku_id` de las licencias de ESTA empresa, que el operador
+    // mantiene a mano en el módulo de Licencias. Va por `db` (el cliente con ámbito) y filtrada a
+    // la empresa del empleado: en consolidado el ámbito alcanza a varias.
+    const skusDisponibles = unirSkus(
+      skusAsignables(licencias),
+      await skusDeLicenciasDeEmpresa(db, tenant.empresa_id),
+    )
+
     return NextResponse.json({
       conectado: true,
       existe: true,
@@ -80,7 +93,7 @@ export async function GET(req: NextRequest) {
       // `null` si no tiene licencia O si Google mandó la asignación sin id: la ficha distingue
       // los dos casos mirando `licencia` (ver `AccionesCuentaGoogle`).
       skuId: asignado?.skuId ?? null,
-      skusDisponibles: skusAsignables(licencias),
+      skusDisponibles,
     })
   } catch (e) {
     // 502: el portal está bien, quien no contestó fue Google.
