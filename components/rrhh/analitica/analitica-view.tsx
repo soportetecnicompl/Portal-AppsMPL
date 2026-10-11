@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
@@ -8,8 +8,12 @@ import { usePestanas } from '@/components/it-manager/ui'
 import { BarChart3, Download } from 'lucide-react'
 import { descargarCsv } from '@/lib/csv'
 import { csvDeAnalitica, nombreDeArchivo } from '@/lib/rrhh/analitica/csv'
-import type { ResultadoAnalitica } from '@/lib/rrhh/analitica/analitica-server'
-import type { Etiquetado, Par } from '@/lib/rrhh/analitica/analitica'
+import type { DatosAnalitica, Etiquetado, Par } from '@/lib/rrhh/analitica/analitica'
+import type { DetalleAnalitica } from '@/lib/rrhh/analitica/detalle'
+import { etiquetaTipo } from '@/lib/rrhh/analitica/etiquetas'
+import { LISTAS, type ColumnaDeLista } from '@/lib/rrhh/analitica/listas'
+import type { ListaClave } from '@/lib/rrhh/analitica/recorte'
+import { ListaDetalle } from './lista-detalle'
 import { PESTANAS, construirQuery, type Pestana } from '@/lib/rrhh/analitica/parametros'
 import { presetActivo, rangoDePreset, validarRango, type Preset } from '@/lib/rrhh/analitica/periodos'
 import { formatearPorcentaje, formatearVariacion, variacion } from '@/lib/rrhh/analitica/variacion'
@@ -18,34 +22,49 @@ const NOMBRE_PESTANA: Record<Pestana, string> = {
   plantilla: 'Plantilla y movimiento', ausentismo: 'Ausentismo',
   vacaciones: 'Vacaciones y saldos', contratos: 'Contratos y desempeño',
 }
-const NOMBRE_TIPO: Record<string, string> = {
-  permiso_con_sueldo: 'Permiso con sueldo', permiso_sin_sueldo: 'Permiso sin sueldo',
-  incapacidad: 'Incapacidad', falta_injustificada: 'Falta injustificada',
-  vacaciones: 'Vacaciones', home_office: 'Home office', enfermedad: 'Enfermedad',
-  maternidad: 'Maternidad', riesgo_profesional: 'Riesgo profesional',
-}
-const nombreTipo = (t: string) => NOMBRE_TIPO[t] ?? t
-
 const CAMPO = 'px-3 py-1.5 rounded-sm border border-brand-20 bg-ink-0 text-sm text-ink-100 outline-none focus:border-brand'
 
+const TARJETA = 'rounded-md border border-brand-10 bg-ink-0 p-4'
+const VER_PERSONAS = <span className="mt-1 block text-[11px] font-medium text-brand-hover">Ver personas</span>
+
+/** Con `onAbrir`, la tarjeta es un botón que despliega la lista de personas detrás de la cifra. */
 function Tarjeta({
-  titulo, valor, par, razon = false, ayuda,
-}: { titulo: string; valor: string; par?: Par; razon?: boolean; ayuda?: string }) {
+  titulo, valor, par, razon = false, ayuda, onAbrir, abierta = false,
+}: { titulo: string; valor: string; par?: Par; razon?: boolean; ayuda?: string; onAbrir?: () => void; abierta?: boolean }) {
   const delta = par && par.anterior !== null ? variacion(par.actual, par.anterior) : null
-  return (
-    <div role="group" aria-label={titulo} className="rounded-md border border-brand-10 bg-ink-0 p-4">
-      <p className="text-xs font-medium text-ink-60">{titulo}</p>
-      <p className="mt-1 text-2xl font-bold text-brand-100">{valor}</p>
+  const contenido = (
+    <>
+      <span className="block text-xs font-medium text-ink-60">{titulo}</span>
+      <span className="mt-1 block text-2xl font-bold text-brand-100">{valor}</span>
       {par && par.anterior !== null && (
-        <p className="mt-1 text-xs text-ink-60">{formatearVariacion(delta, razon ? 'razon' : 'numero')} frente al periodo anterior</p>
+        <span className="mt-1 block text-xs text-ink-60">{formatearVariacion(delta, razon ? 'razon' : 'numero')} frente al periodo anterior</span>
       )}
-      {ayuda && <p className="mt-1 text-[11px] text-ink-40">{ayuda}</p>}
+      {ayuda && <span className="mt-1 block text-[11px] text-ink-40">{ayuda}</span>}
+    </>
+  )
+  if (!onAbrir) return <div role="group" aria-label={titulo} className={TARJETA}>{contenido}</div>
+  return (
+    <div role="group" aria-label={titulo}>
+      <button type="button" aria-expanded={abierta} onClick={onAbrir}
+              className={`${TARJETA} block h-full w-full text-left hover:border-brand-30 ${abierta ? 'border-brand-30' : ''}`}>
+        {contenido}
+        {VER_PERSONAS}
+      </button>
     </div>
   )
 }
 
-function Barras({ titulo, items }: { titulo: string; items: Etiquetado[] }) {
+/** Con `onAbrir`, cada barra es un botón que abre la lista de ese ítem (recibe la clave del ítem). */
+function Barras({
+  titulo, items, onAbrir, abierta,
+}: { titulo: string; items: Etiquetado[]; onAbrir?: (i: Etiquetado) => void; abierta?: (i: Etiquetado) => boolean }) {
   const max = Math.max(1, ...items.map(i => i.valor))
+  const fila = (i: Etiquetado) => (
+    <>
+      <span className="flex justify-between"><span className="text-ink-100">{i.etiqueta}</span><span className="font-medium text-ink-100">{i.valor}</span></span>
+      <span className="mt-1 block h-2 rounded-full bg-brand-10"><span className="block h-2 rounded-full bg-brand-hover" style={{ width: `${(i.valor / max) * 100}%` }} /></span>
+    </>
+  )
   return (
     <section className="rounded-md border border-brand-10 bg-ink-0 p-4">
       <h3 className="mb-3 text-sm font-semibold text-brand-100">{titulo}</h3>
@@ -53,8 +72,14 @@ function Barras({ titulo, items }: { titulo: string; items: Etiquetado[] }) {
         <ul className="space-y-2">
           {items.map(i => (
             <li key={i.clave ?? 'sin'} className="text-sm">
-              <div className="flex justify-between"><span className="text-ink-100">{i.etiqueta}</span><span className="font-medium text-ink-100">{i.valor}</span></div>
-              <div className="mt-1 h-2 rounded-full bg-brand-10"><div className="h-2 rounded-full bg-brand-hover" style={{ width: `${(i.valor / max) * 100}%` }} /></div>
+              {onAbrir
+                ? (
+                  <button type="button" aria-expanded={abierta?.(i) ?? false} onClick={() => onAbrir(i)}
+                          className="block w-full rounded-sm text-left hover:bg-brand-10/50">
+                    {fila(i)}
+                  </button>
+                )
+                : fila(i)}
             </li>
           ))}
         </ul>
@@ -67,15 +92,38 @@ const num = (n: number | null) => (n === null ? '—' : String(Math.round(n * 10
 
 /** La incapacidad de ausentismo cuenta días hábiles; la de "registradas", días corridos: no son comparables. */
 const etiquetaTipoAusentismo = (tipo: string, cuenta: boolean) => {
-  const base = tipo === 'incapacidad' ? 'Incapacidad (días hábiles)' : nombreTipo(tipo)
+  const base = tipo === 'incapacidad' ? 'Incapacidad (días hábiles)' : etiquetaTipo(tipo)
   return `${base}${cuenta ? '' : ' (contexto)'}`
 }
 
+type Fila<K extends ListaClave> = DetalleAnalitica[K][number]
+type FilaBase = { id: string; nombre: string }
+/** La lista abierta: cuál, con qué título y qué filas de ella (sin filtro, todas). */
+interface Abierta { lista: ListaClave; titulo: string; filtro?: (f: never) => boolean }
+
+/**
+ * El tablero. Cada cifra con personas detrás abre su lista (una sola a la vez) con las columnas de
+ * `LISTAS`, que es lo único que se pinta: nada de compensación, salud ni contacto.
+ * `detalle` llega ya recortado; `totales` trae el tamaño real de cada lista.
+ */
 export function AnaliticaView({
-  datos, pestanaInicial, aviso,
-}: { datos: ResultadoAnalitica; pestanaInicial: Pestana; aviso: string | null }) {
+  datos, pestanaInicial, aviso, detalle, totales,
+}: {
+  datos: DatosAnalitica; pestanaInicial: Pestana; aviso: string | null
+  detalle: DetalleAnalitica; totales: Record<ListaClave, number>
+}) {
   const router = useRouter()
   const [pestana, setPestana] = useState<Pestana>(pestanaInicial)
+  const [abierta, setAbierta] = useState<Abierta | null>(null)
+  const esAbierta = (lista: ListaClave, titulo: string) => abierta?.lista === lista && abierta.titulo === titulo
+  /** Abre la lista; si ya estaba abierta, la cierra. */
+  function abrir<K extends ListaClave>(lista: K, titulo: string, filtro?: (f: Fila<K>) => boolean) {
+    setAbierta(esAbierta(lista, titulo) ? null : { lista, titulo, filtro: filtro as Abierta['filtro'] })
+  }
+  /** Las props de una tarjeta clicable. */
+  const abre = <K extends ListaClave>(lista: K, titulo: string, filtro?: (f: Fila<K>) => boolean) => ({
+    titulo, abierta: esAbierta(lista, titulo), onAbrir: () => abrir(lista, titulo, filtro),
+  })
   const comparar = datos.anterior !== null
   const activo = presetActivo(datos.rango, datos.hoy)
   /** Sin comparar no se pasa el par: la tarjeta no muestra variación. */
@@ -119,6 +167,7 @@ export function AnaliticaView({
   }
   function cambiarPestana(id: Pestana) {
     setPestana(id)
+    setAbierta(null)
     window.history.replaceState(null, '', `?${construirQuery({
       desde: datos.rango.desde, hasta: datos.rango.hasta, comparar, pestana: id,
     })}`)
@@ -129,6 +178,22 @@ export function AnaliticaView({
     { id: 'mes', etiqueta: 'Mes' }, { id: 'trimestre', etiqueta: 'Trimestre' }, { id: 'anio', etiqueta: 'Año' },
   ]
   const p = datos.plantilla, a = datos.ausentismo, v = datos.vacaciones, c = datos.contratos
+
+  let panelLista: ReactNode = null
+  if (abierta) {
+    const todas = detalle[abierta.lista] as FilaBase[]
+    const filtro = abierta.filtro as ((f: FilaBase) => boolean) | undefined
+    const filas = filtro ? todas.filter(filtro) : todas
+    // Sin filtro, el total real de la lista. Con filtro, el de las filas filtradas; pero si la lista
+    // llegó recortada no se sabe cuántas del filtro quedaron fuera: se avisa con el total real.
+    const recortada = totales[abierta.lista] > todas.length
+    const columnas = LISTAS[abierta.lista].columnas(p.porEmpresa !== null) as unknown as ColumnaDeLista<FilaBase>[]
+    panelLista = (
+      <ListaDetalle key={`${abierta.lista}|${abierta.titulo}`} titulo={abierta.titulo} columnas={columnas}
+                    filas={filas} total={!filtro || recortada ? totales[abierta.lista] : filas.length}
+                    onCerrar={() => setAbierta(null)} />
+    )
+  }
 
   return (
     <div className="p-6 space-y-5">
@@ -178,12 +243,18 @@ export function AnaliticaView({
             {p.datosIncompletos > 0 && (
               <p role="status" className="rounded-sm border border-warning-150/30 bg-warning-10 px-3 py-2 text-sm text-warning-200">
                 {p.datosIncompletos} {p.datosIncompletos === 1 ? 'persona' : 'personas'} con fechas de ingreso o baja incompletas o incoherentes: no cuentan en la plantilla hasta que RRHH las corrija.
+                {' '}
+                <button type="button" className="font-medium underline"
+                        aria-expanded={esAbierta('incompletos', LISTAS.incompletos.titulo)}
+                        onClick={() => abrir('incompletos', LISTAS.incompletos.titulo)}>
+                  Ver quiénes
+                </button>
               </p>
             )}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <Tarjeta titulo="Plantilla al cierre" valor={String(p.final)} ayuda={`Al inicio: ${p.inicial}`} />
-              <Tarjeta titulo="Altas" valor={num(p.altas.actual)} par={vp(p.altas)} />
-              <Tarjeta titulo="Bajas" valor={num(p.bajas.actual)} par={vp(p.bajas)} />
+              <Tarjeta {...abre('plantilla', 'Plantilla al cierre')} valor={String(p.final)} ayuda={`Al inicio: ${p.inicial}`} />
+              <Tarjeta {...abre('altas', 'Altas')} valor={num(p.altas.actual)} par={vp(p.altas)} />
+              <Tarjeta {...abre('bajas', 'Bajas')} valor={num(p.bajas.actual)} par={vp(p.bajas)} />
               <Tarjeta titulo="Rotación" valor={formatearPorcentaje(p.rotacion.actual)} par={vp(p.rotacion)} razon ayuda="Bajas ÷ plantilla promedio del periodo" />
             </div>
             <div className="grid gap-3 lg:grid-cols-2">
@@ -201,20 +272,33 @@ export function AnaliticaView({
           <>
             <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
               <Tarjeta titulo="Tasa de ausentismo" valor={formatearPorcentaje(a.tasa.actual)} par={vp(a.tasa)} razon ayuda="Días de ausencia ÷ (plantilla promedio × días hábiles). No incluye vacaciones ni home office." />
-              <Tarjeta titulo="Días de ausencia" valor={num(a.diasAusencia.actual)} par={vp(a.diasAusencia)} />
+              <Tarjeta {...abre('ausencias', 'Días de ausencia', f => f.cuenta)} valor={num(a.diasAusencia.actual)} par={vp(a.diasAusencia)} />
               <Tarjeta titulo="Días hábiles del periodo" valor={String(a.diasHabiles)} />
             </div>
             <Barras titulo="Por mes" items={a.serie.map(s => ({ clave: s.mes, etiqueta: s.mes, valor: s.dias }))} />
             <div className="grid gap-3 lg:grid-cols-2">
               <Barras titulo="Por departamento" items={a.porDepartamento} />
-              <Barras titulo="Por tipo" items={a.porTipo.map(t => ({ clave: t.tipo, etiqueta: etiquetaTipoAusentismo(t.tipo, t.cuenta), valor: t.dias }))} />
+              <Barras titulo="Por tipo" items={a.porTipo.map(t => ({ clave: t.tipo, etiqueta: etiquetaTipoAusentismo(t.tipo, t.cuenta), valor: t.dias }))}
+                      abierta={i => esAbierta('ausencias', `Ausencias: ${i.etiqueta}`)}
+                      onAbrir={i => abrir('ausencias', `Ausencias: ${i.etiqueta}`, f => f.tipo === i.clave)} />
             </div>
-            <Barras titulo="Incapacidades registradas (días corridos)" items={a.incapacidades.map(i => ({ clave: i.tipo, etiqueta: `${nombreTipo(i.tipo)} · ${i.casos} ${i.casos === 1 ? 'caso' : 'casos'}`, valor: i.dias }))} />
+            <Barras titulo="Incapacidades registradas (días corridos)" items={a.incapacidades.map(i => ({ clave: i.tipo, etiqueta: `${etiquetaTipo(i.tipo)} · ${i.casos} ${i.casos === 1 ? 'caso' : 'casos'}`, valor: i.dias }))}
+                    abierta={i => esAbierta('incapacidades', `Incapacidades registradas: ${etiquetaTipo(i.clave ?? '')}`)}
+                    onAbrir={i => abrir('incapacidades', `Incapacidades registradas: ${etiquetaTipo(i.clave ?? '')}`, f => f.tipo === i.clave)} />
             <section className="rounded-md border border-brand-10 bg-ink-0 p-4">
               <h3 className="mb-2 text-sm font-semibold text-brand-100">Fuera hoy</h3>
-              {a.fueraHoy.length === 0
+              {detalle.fueraHoy.length === 0
                 ? <EstadoVacio icono={BarChart3} titulo="Nadie está fuera hoy." className="p-6" />
-                : <ul className="space-y-1 text-sm">{a.fueraHoy.map(f => <li key={f.colaborador}><span className="text-ink-100">{f.colaborador}</span> <span className="text-ink-60">· {f.tipos.map(nombreTipo).join(', ')}</span></li>)}</ul>}
+                : (
+                  <ul className="space-y-1 text-sm">
+                    {detalle.fueraHoy.map(f => (
+                      <li key={f.id}>
+                        <a href={`/portales/rrhh/colaboradores/${f.id}`} className="text-brand-100 underline decoration-brand-30 hover:text-brand-hover">{f.nombre}</a>
+                        {' '}<span className="text-ink-60">· {f.tipos.map(etiquetaTipo).join(', ')}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
             </section>
           </>
         )}
@@ -224,45 +308,35 @@ export function AnaliticaView({
             <p className="text-sm text-ink-60">Foto de hoy ({datos.hoy}): los saldos no dependen del periodo seleccionado.</p>
             <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
               <Tarjeta titulo="Días de vacaciones acumulados" valor={String(v.total)} />
-              <Tarjeta titulo="Con más de 30 días" valor={String(v.sobreUmbral)} ayuda="Personas con más de 30 días de saldo" />
-              <Tarjeta titulo="Por vencer en 90 días" valor={String(v.porVencer)} />
+              <Tarjeta {...abre('saldos', 'Con más de 30 días', f => f.masDe30)} valor={String(v.sobreUmbral)} ayuda="Personas con más de 30 días de saldo" />
+              <Tarjeta {...abre('saldos', 'Por vencer en 90 días', f => f.porVencer)} valor={String(v.porVencer)} />
             </div>
             <Barras titulo="Saldo por departamento" items={v.porDepartamento} />
-            {v.listaPorVencer.length > 0 && (
-              <section className="rounded-md border border-brand-10 bg-ink-0 p-4">
-                <h3 className="mb-2 text-sm font-semibold text-brand-100">Saldos por vencer</h3>
-                <ul className="space-y-1 text-sm">{v.listaPorVencer.map(x => <li key={x.employee_id}><span className="text-ink-100">{datos.nombresDePersonas[x.employee_id] ?? '—'}</span> <span className="text-ink-60">· {x.dias} días el {x.fecha}</span></li>)}</ul>
-              </section>
-            )}
-            {v.listaSobreUmbral.length > 0 && (
-              <section className="rounded-md border border-brand-10 bg-ink-0 p-4">
-                <h3 className="mb-2 text-sm font-semibold text-brand-100">Con más de 30 días acumulados</h3>
-                <ul className="space-y-1 text-sm">{v.listaSobreUmbral.map(x => <li key={x.employee_id}><span className="text-ink-100">{datos.nombresDePersonas[x.employee_id] ?? '—'}</span> <span className="text-ink-60">· {x.disponible} días</span></li>)}</ul>
-              </section>
-            )}
           </>
         )}
 
         {pestana === 'contratos' && (
           <>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <Tarjeta titulo="Contratos que vencen en 30 días" valor={String(c.d30)} />
-              <Tarjeta titulo="En 31 a 60 días" valor={String(c.d60)} />
-              <Tarjeta titulo="En 61 a 90 días" valor={String(c.d90)} />
-              <Tarjeta titulo="Vencidos sin cerrar" valor={String(c.vencidos)} ayuda="Siguen vigentes con fecha de fin pasada" />
+              <Tarjeta {...abre('contratos', 'Contratos que vencen en 30 días', f => f.cubeta === '0-30')} valor={String(c.d30)} />
+              <Tarjeta {...abre('contratos', 'En 31 a 60 días', f => f.cubeta === '31-60')} valor={String(c.d60)} />
+              <Tarjeta {...abre('contratos', 'En 61 a 90 días', f => f.cubeta === '61-90')} valor={String(c.d90)} />
+              <Tarjeta {...abre('contratos', 'Vencidos sin cerrar', f => f.cubeta === 'vencido')} valor={String(c.vencidos)} ayuda="Siguen vigentes con fecha de fin pasada" />
             </div>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <Tarjeta titulo="Evaluaciones en borrador" valor={String(c.evaluaciones.borrador)} />
-              <Tarjeta titulo="Evaluaciones enviadas" valor={String(c.evaluaciones.enviada)} />
-              <Tarjeta titulo="Evaluaciones firmadas" valor={String(c.evaluaciones.firmada)} />
-              <Tarjeta titulo="Sin firmar hace más de 30 días" valor={String(c.evaluacionesSinFirmar)} />
+              <Tarjeta {...abre('evaluaciones', 'Evaluaciones en borrador', f => f.estado === 'borrador')} valor={String(c.evaluaciones.borrador)} />
+              <Tarjeta {...abre('evaluaciones', 'Evaluaciones enviadas', f => f.estado === 'enviada')} valor={String(c.evaluaciones.enviada)} />
+              <Tarjeta {...abre('evaluaciones', 'Evaluaciones firmadas', f => f.estado === 'firmada')} valor={String(c.evaluaciones.firmada)} />
+              <Tarjeta {...abre('evaluaciones', 'Sin firmar hace más de 30 días', f => f.sinFirmar30)} valor={String(c.evaluacionesSinFirmar)} />
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <Tarjeta titulo="Altas en curso" valor={String(c.procesos.onboarding)} />
-              <Tarjeta titulo="Bajas en curso" valor={String(c.procesos.offboarding)} />
+              <Tarjeta {...abre('procesos', 'Altas en curso', f => f.tipo === 'alta')} valor={String(c.procesos.onboarding)} />
+              <Tarjeta {...abre('procesos', 'Bajas en curso', f => f.tipo === 'baja')} valor={String(c.procesos.offboarding)} />
             </div>
           </>
         )}
+
+        {panelLista}
       </div>
     </div>
   )

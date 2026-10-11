@@ -39,7 +39,6 @@ export interface ParametrosAnalitica {
 
 export type ResultadoAnalitica = DatosAnalitica & {
   detalle: DetalleAnalitica
-  nombresDePersonas: Record<string, string>
 }
 
 /**
@@ -160,11 +159,7 @@ export async function getAnalitica(
     fueraHoy: ausentesDeHoy.map(x => ({ employeeId: x.employeeId, tipos: x.tipos })),
   })
 
-  return {
-    ...datos,
-    detalle,
-    nombresDePersonas: Object.fromEntries(personas.map(p => [p.id, `${p.first_name} ${p.last_name}`])),
-  }
+  return { ...datos, detalle }
 }
 
 async function nombresDeDepartamentos(
