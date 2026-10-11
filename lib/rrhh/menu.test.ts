@@ -76,6 +76,17 @@ describe('menuDeAlcance', () => {
     expect(claves(menuDeAlcance('equipo'))).not.toContain('mi-expediente')
   })
 
+  it('la analítica aparece para alcance todos y equipo, y no para propio', () => {
+    expect(claves(menuDeAlcance('todos'))).toContain('analitica')
+    expect(claves(menuDeAlcance('equipo'))).toContain('analitica')
+    expect(claves(menuDeAlcance('propio'))).not.toContain('analitica')
+  })
+
+  it('la analítica apunta a /portales/rrhh/analitica', () => {
+    const item = menuDeAlcance('todos').flatMap(s => s.items).find(i => i.clave === 'analitica')
+    expect(item?.href).toBe('/portales/rrhh/analitica')
+  })
+
   // ── Invariantes de los tres menús ──
   it.each(TIPOS)('el menú de %s no repite claves', tipo => {
     const c = claves(menuDeAlcance(tipo))

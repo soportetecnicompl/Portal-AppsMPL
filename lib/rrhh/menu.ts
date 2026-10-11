@@ -122,6 +122,7 @@ function gestion(tipo: Exclude<TipoAlcance, 'propio'>): SeccionMenuRrhh[] {
       items: [
         { clave: 'desempeno', label: 'Desempeño', href: `${RAIZ}/desempeno` },
         { clave: 'archivos',  label: 'Archivos',  href: `${RAIZ}/archivos` },
+        { clave: 'analitica', label: 'Analítica', href: `${RAIZ}/analitica` },
       ],
     },
   ]
