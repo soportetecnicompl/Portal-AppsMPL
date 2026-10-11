@@ -16,7 +16,7 @@ import { Loader2 } from 'lucide-react'
  * eso es un accidente esperando a ocurrir. Quien deba enviar lo pide con `type="submit"`.
  */
 export type VarianteBoton = 'primario' | 'secundario' | 'terciario' | 'destructivo'
-export type TamanoBoton = 'sm' | 'md'
+export type TamanoBoton = 'sm' | 'md' | 'lg'
 
 const BASE =
   'inline-flex items-center justify-center gap-1.5 rounded-sm font-semibold transition-colors ' +
@@ -35,6 +35,8 @@ const VARIANTES: Record<VarianteBoton, string> = {
 const TAMANOS: Record<TamanoBoton, string> = {
   sm: 'px-3 py-1.5 text-xs',
   md: 'px-4 py-2 text-sm',
+  /** El botón principal de una pantalla (p. ej. el envío del formulario de Soporte). */
+  lg: 'px-6 py-3 text-sm',
 }
 
 /** Las clases del botón, para quien necesite un `<Link>` con apariencia de botón. */

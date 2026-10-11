@@ -12,6 +12,8 @@ import { moneda } from '@/lib/formato'
 import { hijosDe, etiquetaEquipo } from '@/lib/it-manager/vinculos'
 import type { Employee, Asset, License } from '@/lib/it-manager/types'
 import type { ProcesoParaIt } from '@/lib/rrhh/procesos-server'
+import { Button } from '@/components/ui/button'
+import { EstadoVacio } from '@/components/ui/estado-vacio'
 
 const ASSET_ICONS: Record<string, LucideIcon> = {
   laptop: Laptop, desktop: Monitor, monitor: Monitor, phone: Smartphone, accessory: Plug, other: Package,
@@ -254,10 +256,7 @@ export function OnboardingWizard({ employees, availableAssets, licenses, empresa
               {selectedAssets.length > 0 && <span className="ml-2 text-brand font-medium">· {selectedAssets.length} seleccionado(s)</span>}
             </p>
             {availableAssets.length === 0 ? (
-              <div className="text-center py-10 text-ink-60">
-                <Laptop className="w-8 h-8 mx-auto mb-2 opacity-50" strokeWidth={1.75} aria-hidden />
-                <p className="text-sm">No hay equipos disponibles en este momento</p>
-              </div>
+              <EstadoVacio icono={Laptop} titulo="No hay equipos disponibles en este momento" />
             ) : (
               <div className="grid grid-cols-2 gap-3">
                 {/* Los hijos no llevan tarjeta propia: van dentro de la de su
@@ -438,20 +437,18 @@ export function OnboardingWizard({ employees, availableAssets, licenses, empresa
             {step === 1 ? 'Cancelar' : <span className="inline-flex items-center gap-1"><ArrowLeft className="w-4 h-4" strokeWidth={2} aria-hidden /> Atrás</span>}
           </button>
           {step < 4 ? (
-            <button
+            <Button
               onClick={handleNext}
-              className="bg-brand-hover text-ink-0 px-4 py-2 rounded-sm text-sm font-semibold hover:bg-brand"
             >
               <span className="inline-flex items-center gap-1">Siguiente <ArrowRight className="w-4 h-4" strokeWidth={2} aria-hidden /></span>
-            </button>
+            </Button>
           ) : (
-            <button
+            <Button
               onClick={handleConfirm}
               disabled={loading}
-              className="bg-brand-hover text-ink-0 px-4 py-2 rounded-sm text-sm font-semibold hover:bg-brand disabled:opacity-50"
             >
               {loading ? 'Procesando...' : <span className="inline-flex items-center gap-1"><CircleCheck className="w-4 h-4" strokeWidth={2} aria-hidden /> Confirmar Onboarding</span>}
-            </button>
+            </Button>
           )}
         </div>
       </div>

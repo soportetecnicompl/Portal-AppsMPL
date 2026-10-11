@@ -15,6 +15,7 @@ import type { Poliza, PolizaDependiente } from '@/lib/reclamos/polizas'
 import { AdjuntosDrop } from '@/components/reclamos/adjuntos-drop'
 import type { AdjuntoPendiente } from '@/lib/reclamos/schemas'
 import type { ReclamoBusqueda } from '@/lib/reclamos/types'
+import { Button } from '@/components/ui/button'
 
 const INP = 'border border-brand-10 rounded-sm px-3 py-2 text-sm text-brand-100 outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full bg-ink-0'
 
@@ -161,9 +162,9 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
                 onChange={e => setTermino(formatTerminoBusqueda(e.target.value))}
                 onKeyDown={e => { if (e.key === 'Enter') buscar() }}
               />
-              <button onClick={() => buscar()} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 rounded-sm disabled:opacity-50 whitespace-nowrap transition-colors">
+              <Button onClick={() => buscar()} disabled={isPending} className="whitespace-nowrap">
                 {isPending ? 'Buscando...' : 'Buscar'}
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -360,13 +361,12 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
           </div>
           <div className="flex justify-between">
             <button onClick={() => setPaso(1)} className="text-sm text-ink-60 hover:text-brand-100 px-4 py-2 transition-colors">← Atrás</button>
-            <button
+            <Button
               onClick={irAResumen}
               disabled={hayAdjuntosSubiendo}
-              className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-5 py-2 rounded-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               Continuar
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -465,12 +465,11 @@ export function NuevoWizard({ busquedasIniciales = [] }: { busquedasIniciales?: 
               >
                 Ver reclamo
               </button>
-              <button
+              <Button
                 onClick={() => window.location.reload()}
-                className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-5 py-2 rounded-sm transition-colors"
               >
                 Crear otro reclamo
-              </button>
+              </Button>
             </div>
           </div>
         )
