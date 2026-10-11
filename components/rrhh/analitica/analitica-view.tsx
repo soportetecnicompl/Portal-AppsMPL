@@ -9,7 +9,7 @@ import { BarChart3 } from 'lucide-react'
 import type { ResultadoAnalitica } from '@/lib/rrhh/analitica/analitica-server'
 import type { Etiquetado, Par } from '@/lib/rrhh/analitica/analitica'
 import { PESTANAS, construirQuery, type Pestana } from '@/lib/rrhh/analitica/parametros'
-import { presetActivo, rangoDePreset, type Preset } from '@/lib/rrhh/analitica/periodos'
+import { presetActivo, rangoDePreset, validarRango, type Preset } from '@/lib/rrhh/analitica/periodos'
 import { formatearPorcentaje, formatearVariacion, variacion } from '@/lib/rrhh/analitica/variacion'
 
 const NOMBRE_PESTANA: Record<Pestana, string> = {
@@ -80,9 +80,40 @@ export function AnaliticaView({
   const vp = (x: Par) => (comparar ? x : undefined)
 
   function ir(cambios: Partial<{ desde: string; hasta: string; comparar: boolean }>) {
-    router.replace(`?${construirQuery({
+    router.push(`?${construirQuery({
       desde: datos.rango.desde, hasta: datos.rango.hasta, comparar, pestana, ...cambios,
     })}`)
+  }
+  // Borradores: el campo date dispara change con valores válidos a medio teclear (año 0002, 0020...).
+  const [desdeBorrador, setDesdeBorrador] = useState(datos.rango.desde)
+  const [hastaBorrador, setHastaBorrador] = useState(datos.rango.hasta)
+  // Se reinician cuando el servidor responde con otro rango (ajuste de estado durante el render).
+  const rangoActual = `${datos.rango.desde}|${datos.rango.hasta}`
+  const [rangoVisto, setRangoVisto] = useState(rangoActual)
+  if (rangoVisto !== rangoActual) {
+    setRangoVisto(rangoActual)
+    setDesdeBorrador(datos.rango.desde)
+    setHastaBorrador(datos.rango.hasta)
+  }
+
+  /** Un rango candidato solo se navega si es completo, razonable y distinto del actual. */
+  function candidatoValido(desde: string, hasta: string) {
+    if (!desde || !hasta || Number(desde.slice(0, 4)) < 1900 || Number(hasta.slice(0, 4)) < 1900) return false
+    return !validarRango({ desde, hasta }, datos.hoy).corregido
+  }
+  function editarFecha(campo: 'desde' | 'hasta', valor: string) {
+    const desde = campo === 'desde' ? valor : desdeBorrador
+    const hasta = campo === 'hasta' ? valor : hastaBorrador
+    if (campo === 'desde') setDesdeBorrador(valor); else setHastaBorrador(valor)
+    if (candidatoValido(desde, hasta) && (desde !== datos.rango.desde || hasta !== datos.rango.hasta)) ir({ desde, hasta })
+  }
+  function salirDeFecha() {
+    if (!candidatoValido(desdeBorrador, hastaBorrador)) {
+      setDesdeBorrador(datos.rango.desde)
+      setHastaBorrador(datos.rango.hasta)
+    } else if (desdeBorrador !== datos.rango.desde || hastaBorrador !== datos.rango.hasta) {
+      ir({ desde: desdeBorrador, hasta: hastaBorrador })
+    }
   }
   function cambiarPestana(id: Pestana) {
     setPestana(id)
@@ -110,12 +141,12 @@ export function AnaliticaView({
           ))}
         </div>
         <label className="text-xs text-ink-60">Desde
-          <input type="date" aria-label="Desde" className={`${CAMPO} ml-2`} value={datos.rango.desde}
-                 onChange={e => e.target.value && ir({ desde: e.target.value })} />
+          <input type="date" aria-label="Desde" className={`${CAMPO} ml-2`} value={desdeBorrador}
+                 onChange={e => editarFecha('desde', e.target.value)} onBlur={salirDeFecha} />
         </label>
         <label className="text-xs text-ink-60">Hasta
-          <input type="date" aria-label="Hasta" className={`${CAMPO} ml-2`} value={datos.rango.hasta}
-                 onChange={e => e.target.value && ir({ hasta: e.target.value })} />
+          <input type="date" aria-label="Hasta" className={`${CAMPO} ml-2`} value={hastaBorrador}
+                 onChange={e => editarFecha('hasta', e.target.value)} onBlur={salirDeFecha} />
         </label>
         <label className="flex items-center gap-2 text-sm text-ink-100">
           <input type="checkbox" aria-label="Comparar con el periodo anterior" checked={comparar}

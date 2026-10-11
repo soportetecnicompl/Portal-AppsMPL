@@ -5,8 +5,8 @@ import userEvent from '@testing-library/user-event'
 import { AnaliticaView } from './analitica-view'
 import type { ResultadoAnalitica } from '@/lib/rrhh/analitica/analitica-server'
 
-const replace = vi.fn()
-vi.mock('next/navigation', () => ({ useRouter: () => ({ replace }) }))
+const push = vi.fn()
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }))
 
 const par = (actual: number | null, anterior: number | null = null) => ({ actual, anterior })
 
@@ -35,14 +35,14 @@ const DATOS: ResultadoAnalitica = {
   nombresDePersonas: {},
 }
 
-beforeEach(() => { replace.mockClear(); window.history.replaceState(null, '', '/portales/rrhh/analitica') })
+beforeEach(() => { push.mockClear(); window.history.replaceState(null, '', '/portales/rrhh/analitica') })
 
 describe('AnaliticaView — periodo', () => {
   it('el botón Trimestre navega al trimestre que contiene a hoy', async () => {
     render(<AnaliticaView datos={DATOS} pestanaInicial="plantilla" aviso={null} />)
     await userEvent.click(screen.getByRole('button', { name: 'Trimestre' }))
-    expect(replace).toHaveBeenCalledTimes(1)
-    expect(replace.mock.calls[0]![0]).toContain('desde=2026-04-01&hasta=2026-06-30')
+    expect(push).toHaveBeenCalledTimes(1)
+    expect(push.mock.calls[0]![0]).toContain('desde=2026-04-01&hasta=2026-06-30')
   })
   it('el botón del mes vigente está marcado como activo y los demás no', () => {
     render(<AnaliticaView datos={DATOS} pestanaInicial="plantilla" aviso={null} />)
@@ -60,12 +60,44 @@ describe('AnaliticaView — periodo', () => {
     render(<AnaliticaView datos={DATOS} pestanaInicial="plantilla" aviso={null} />)
     const desde = screen.getByLabelText('Desde')
     fireEvent.change(desde, { target: { value: '2026-05-10' } })
-    expect(replace.mock.calls.at(-1)![0]).toContain('desde=2026-05-10&hasta=2026-05-31')
+    expect(push.mock.calls.at(-1)![0]).toContain('desde=2026-05-10&hasta=2026-05-31')
   })
   it('apagar Comparar navega con comparar=0', async () => {
     render(<AnaliticaView datos={DATOS} pestanaInicial="plantilla" aviso={null} />)
     await userEvent.click(screen.getByLabelText('Comparar con el periodo anterior'))
-    expect(replace.mock.calls.at(-1)![0]).toContain('comparar=0')
+    expect(push.mock.calls.at(-1)![0]).toContain('comparar=0')
+  })
+  it('un valor parcial en Desde no navega y el campo conserva lo escrito', () => {
+    render(<AnaliticaView datos={DATOS} pestanaInicial="plantilla" aviso={null} />)
+    const desde = screen.getByLabelText('Desde')
+    fireEvent.change(desde, { target: { value: '0002-05-10' } })
+    expect(push).not.toHaveBeenCalled()
+    expect(desde).toHaveValue('0002-05-10')
+  })
+  it('un Desde posterior a Hasta no navega', () => {
+    render(<AnaliticaView datos={DATOS} pestanaInicial="plantilla" aviso={null} />)
+    fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '2026-06-15' } })
+    expect(push).not.toHaveBeenCalled()
+  })
+  it('un cambio válido navega una sola vez con el nuevo desde', () => {
+    render(<AnaliticaView datos={DATOS} pestanaInicial="plantilla" aviso={null} />)
+    fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '2026-05-10' } })
+    expect(push).toHaveBeenCalledTimes(1)
+    expect(push.mock.calls[0]![0]).toContain('desde=2026-05-10')
+  })
+  it('al salir del campo con un borrador inválido vuelve al valor del servidor', () => {
+    render(<AnaliticaView datos={DATOS} pestanaInicial="plantilla" aviso={null} />)
+    const desde = screen.getByLabelText('Desde')
+    fireEvent.change(desde, { target: { value: '0002-05-10' } })
+    fireEvent.blur(desde)
+    expect(desde).toHaveValue('2026-05-01')
+    expect(push).not.toHaveBeenCalled()
+  })
+  it('cambiar el rango con Ausentismo visible conserva la pestaña en la URL', async () => {
+    render(<AnaliticaView datos={DATOS} pestanaInicial="plantilla" aviso={null} />)
+    await userEvent.click(screen.getByRole('tab', { name: 'Ausentismo' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Trimestre' }))
+    expect(push.mock.calls.at(-1)![0]).toContain('pestana=ausentismo')
   })
 })
 
