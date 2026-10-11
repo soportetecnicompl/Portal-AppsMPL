@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { describe, it, expect } from 'vitest'
 import {
   COLUMNAS_CONTRATO, COLUMNAS_EVALUACION, COLUMNAS_INCAPACIDAD, COLUMNAS_PROCESO, COLUMNAS_PROHIBIDAS,
@@ -24,4 +26,9 @@ describe('las columnas que la analítica pide', () => {
     }
   })
 
+  it('el servidor no menciona ninguna columna prohibida ni pide select(*)', () => {
+    const fuente = readFileSync(path.join(process.cwd(), 'lib/rrhh/analitica/analitica-server.ts'), 'utf8')
+    for (const p of COLUMNAS_PROHIBIDAS) expect(fuente).not.toContain(p)
+    expect(fuente).not.toMatch(/select\(\s*['"`]\*['"`]/)
+  })
 })

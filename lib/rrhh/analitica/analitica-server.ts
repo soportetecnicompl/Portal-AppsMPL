@@ -1,0 +1,145 @@
+import 'server-only'
+import { getSupabase } from '@/lib/supabase/server'
+import { esConsolidado, nombresDeEmpresa, type Ambito } from '@/lib/empresas/ambito'
+import type { Empresa } from '@/lib/empresas/types'
+import { aplicarAlcance, type Alcance } from '../alcance'
+import { velarAjenas } from '../calendario'
+import type { ClienteRrhh, ConsultaRrhh } from '../cliente'
+import { getColaboradores } from '../queries'
+import { proximoVencimiento } from '../saldo'
+import { getSaldosDelPadron } from '../saldo-server'
+import { getAusenciasDelRango, getFeriados } from '../solicitudes'
+import { ausentesHoy } from '../tablero'
+import { armarAnalitica, type DatosAnalitica, type FueraHoy } from './analitica'
+import type { AusenciaAnalitica, IncapacidadAnalitica } from './ausentismo'
+import {
+  COLUMNAS_CONTRATO, COLUMNAS_EVALUACION, COLUMNAS_INCAPACIDAD, COLUMNAS_PROCESO,
+} from './columnas'
+import { idsDelConjunto, soloDelConjunto } from './conjunto'
+import type { ContratoAnalitico, EvaluacionAnalitica, ProcesoAnalitico } from './contratos'
+import { periodoAnterior, ventanasMensuales } from './periodos'
+import type { Rango } from './tipos'
+import type { SaldoAnalitico } from './vacaciones'
+
+export interface ContextoAnalitica {
+  ambito: Ambito
+  alcance: Alcance
+  empresas: Empresa[]
+  /** El id del colaborador de quien mira, para velar los tipos sensibles de las ausencias ajenas. */
+  miEmployeeId: string | null
+}
+
+export interface ParametrosAnalitica {
+  rango: Rango
+  comparar: boolean
+  hoy: string
+}
+
+export type ResultadoAnalitica = DatosAnalitica & { nombresDePersonas: Record<string, string> }
+
+/**
+ * Lee con ámbito y alcance y entrega el resultado ya armado.
+ *
+ * Dos cerrojos, a propósito:
+ *  1. Cada consulta aplica el ALCANCE (`aplicarAlcance`).
+ *  2. Lo leído se filtra en memoria por el conjunto de ids de `getColaboradores(ámbito, alcance)`.
+ *     Hace falta porque `getAusenciasDelRango` y las tablas satélite NO aplican el ámbito de
+ *     empresa: con alcance `todos` en una sola empresa traerían filas de las demás.
+ * Una lectura que falla lanza: nunca se convierte en lista vacía, porque "no hay datos" y "la
+ * consulta falló" no pueden verse igual en un tablero.
+ */
+export async function getAnalitica(
+  ctx: ContextoAnalitica, params: ParametrosAnalitica,
+): Promise<ResultadoAnalitica> {
+  const { ambito, alcance } = ctx
+  const { rango, comparar, hoy } = params
+  const anterior = comparar ? periodoAnterior(rango) : null
+  const desdeConsulta = anterior ? anterior.desde : rango.desde
+
+  const personas = await getColaboradores(ambito, alcance, { incluirInactivos: true })
+  const ids = idsDelConjunto(personas)
+
+  const cliente = getSupabase() as unknown as ClienteRrhh
+  const leer = async <T extends { employee_id: string }>(
+    tabla: string, columnas: string, filtrar: (q: ConsultaRrhh) => ConsultaRrhh = q => q,
+  ): Promise<T[]> => {
+    let q = cliente.from(tabla).select(columnas)
+    q = filtrar(q)
+    q = aplicarAlcance(q, alcance, 'employee_id')
+    const { data, error } = await q
+    if (error) throw new Error(`No se pudo leer ${tabla} para la analítica: ${error.message}`)
+    return soloDelConjunto((data ?? []) as unknown as T[], ids)
+  }
+
+  const ventanas = ventanasMensuales({ desde: desdeConsulta, hasta: rango.hasta })
+  const [
+    ausenciasPorVentana, ausenciasHoy, incapacidades, contratos, evaluaciones, procesos, feriados,
+    saldosMapa,
+  ] = await Promise.all([
+    Promise.all(ventanas.map(v => getAusenciasDelRango(alcance, v.desde, v.hasta))),
+    getAusenciasDelRango(alcance, hoy, hoy),
+    leer<IncapacidadAnalitica & { employee_id: string }>(
+      'rrhh_incapacidades', COLUMNAS_INCAPACIDAD,
+      q => q.eq('estado', 'registrada').not('hasta', 'lt', desdeConsulta).not('desde', 'gt', rango.hasta),
+    ),
+    leer<ContratoAnalitico>('rrhh_contratos', COLUMNAS_CONTRATO, q => q.eq('vigente', true)),
+    leer<EvaluacionAnalitica>('rrhh_evaluaciones', COLUMNAS_EVALUACION),
+    leer<ProcesoAnalitico>('rrhh_procesos', COLUMNAS_PROCESO, q => q.in('estado', ['abierto', 'bloqueado'])),
+    getFeriados(),
+    getSaldosDelPadron(rango.hasta > hoy ? hoy : rango.hasta, ambito),
+  ])
+
+  const ausencias: AusenciaAnalitica[] = soloDelConjunto(ausenciasPorVentana.flat(), ids).map(a => ({
+    employee_id: a.employee_id, fecha: a.fecha, tipo: a.tipo, departamentoId: a.departamentoId,
+  }))
+
+  // Quién está fuera hoy. Con alcance de equipo los tipos sensibles ajenos se velan en el
+  // SERVIDOR (velarAjenas): velar en el componente dejaría el tipo real viajando en el HTML.
+  const deHoy = soloDelConjunto(ausenciasHoy, ids)
+  const visibles = alcance.tipo === 'equipo' && ctx.miEmployeeId ? velarAjenas(deHoy, ctx.miEmployeeId) : deHoy
+  const fueraHoy: FueraHoy[] = ausentesHoy(visibles, hoy, ctx.miEmployeeId)
+    .map(x => ({ colaborador: x.colaborador, tipos: x.tipos }))
+
+  const departamentoDe = new Map(personas.map(p => [p.id, p.departamento_id]))
+  const saldos: SaldoAnalitico[] = []
+  for (const id of ids) {
+    const s = saldosMapa.get(id)
+    if (!s) continue
+    saldos.push({
+      employee_id: id,
+      departamentoId: departamentoDe.get(id) ?? null,
+      disponible: s.saldo.disponible,
+      vencimiento: proximoVencimiento(s.saldo),
+    })
+  }
+
+  // Los nombres de departamento salen del padrón ya leído: un departamento sin nadie no aparece.
+  const nombresDepartamento = await nombresDeDepartamentos(cliente, personas.map(p => p.departamento_id))
+
+  const datos = armarAnalitica({
+    hoy, rango, comparar,
+    personas, ausencias,
+    incapacidades,
+    saldos, contratos, evaluaciones, procesos,
+    feriados: feriados.fechas,
+    fueraHoy,
+    nombresDepartamento,
+    nombresEmpresa: nombresDeEmpresa(ctx.empresas),
+    consolidado: esConsolidado(ambito),
+  })
+
+  return {
+    ...datos,
+    nombresDePersonas: Object.fromEntries(personas.map(p => [p.id, `${p.first_name} ${p.last_name}`])),
+  }
+}
+
+async function nombresDeDepartamentos(
+  cliente: ClienteRrhh, ids: readonly (string | null)[],
+): Promise<Map<string, string>> {
+  const unicos = [...new Set(ids.filter((i): i is string => !!i))]
+  if (unicos.length === 0) return new Map()
+  const { data, error } = await cliente.from('rrhh_departamentos').select('id,nombre').in('id', unicos)
+  if (error) throw new Error(`No se pudieron leer los departamentos para la analítica: ${error.message}`)
+  return new Map(((data ?? []) as unknown as { id: string; nombre: string }[]).map(d => [d.id, d.nombre]))
+}
