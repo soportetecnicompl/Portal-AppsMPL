@@ -220,7 +220,7 @@ function UserDetailPanel({
                 />
                 <Button tamano="sm" onClick={handleSaveName} cargando={isPending} aria-label="Guardar nombre"
                   icono={<Check className="w-4 h-4" strokeWidth={2} aria-hidden />} />
-                <button onClick={() => setEditingName(false)} className="text-ink-40 px-1.5 py-1.5 hover:text-ink-60"><X className="w-4 h-4" strokeWidth={2} aria-hidden /></button>
+                <button onClick={() => setEditingName(false)} aria-label="Cancelar edición del nombre" className="text-ink-40 px-1.5 py-1.5 hover:text-ink-60"><X className="w-4 h-4" strokeWidth={2} aria-hidden /></button>
               </div>
             ) : (
               <div className="flex items-center gap-2">
