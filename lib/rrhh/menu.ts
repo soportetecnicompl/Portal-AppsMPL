@@ -36,6 +36,12 @@ export interface SeccionMenuRrhh {
   items: ItemMenuRrhh[]
 }
 
+/** Lo que el llamador sabe de quien mira y que el alcance solo no dice. */
+export interface OpcionesMenu {
+  /** Incluye la entrada Analítica: solo para quien `puedeVerAnalitica`. */
+  analitica?: boolean
+}
+
 const RAIZ = '/portales/rrhh'
 
 /**
@@ -88,11 +94,14 @@ const AUTOSERVICIO: SeccionMenuRrhh[] = [
  * El menú de quien habla de un conjunto de personas: jefatura (su equipo) y los roles de alcance
  * 'todos' (admin_rrhh, analista_rrhh, auditor).
  *
- * 'Catálogos' apunta a la RAÍZ del portal y sólo aparece con alcance 'todos': administra
- * departamentos, puestos, empresas y centros de costo, que no son de nadie en particular. Una
- * jefatura no tiene nada que hacer ahí, y la propia página la redirige.
+ * 'Catálogos' apunta a /catalogos y sólo aparece con alcance 'todos': administra departamentos,
+ * puestos, empresas y centros de costo, que no son de nadie en particular. Una jefatura no tiene
+ * nada que hacer ahí, y la propia página la redirige.
+ *
+ * 'Analítica' no depende del alcance sino del rol (`puedeVerAnalitica`): por eso llega por
+ * `opciones.analitica` y, si está, abre el menú en su propia sección 'Resumen'.
  */
-function gestion(tipo: Exclude<TipoAlcance, 'propio'>): SeccionMenuRrhh[] {
+function gestion(tipo: Exclude<TipoAlcance, 'propio'>, opciones: OpcionesMenu): SeccionMenuRrhh[] {
   const secciones: SeccionMenuRrhh[] = [
     {
       title: 'Personas',
@@ -122,23 +131,29 @@ function gestion(tipo: Exclude<TipoAlcance, 'propio'>): SeccionMenuRrhh[] {
       items: [
         { clave: 'desempeno', label: 'Desempeño', href: `${RAIZ}/desempeno` },
         { clave: 'archivos',  label: 'Archivos',  href: `${RAIZ}/archivos` },
-        { clave: 'analitica', label: 'Analítica', href: `${RAIZ}/analitica` },
       ],
     },
   ]
 
   if (tipo === 'todos') {
     secciones[secciones.length - 1]!.items.push(
-      { clave: 'catalogos', label: 'Catálogos', href: RAIZ },
+      { clave: 'catalogos', label: 'Catálogos', href: `${RAIZ}/catalogos` },
     )
+  }
+
+  if (opciones.analitica) {
+    secciones.unshift({
+      title: 'Resumen',
+      items: [{ clave: 'analitica', label: 'Analítica', href: `${RAIZ}/analitica` }],
+    })
   }
 
   return secciones
 }
 
 /** El menú que le corresponde a este alcance. */
-export function menuDeAlcance(tipo: TipoAlcance): SeccionMenuRrhh[] {
-  return tipo === 'propio' ? AUTOSERVICIO : gestion(tipo)
+export function menuDeAlcance(tipo: TipoAlcance, opciones: OpcionesMenu = {}): SeccionMenuRrhh[] {
+  return tipo === 'propio' ? AUTOSERVICIO : gestion(tipo, opciones)
 }
 
 /**
@@ -146,6 +161,6 @@ export function menuDeAlcance(tipo: TipoAlcance): SeccionMenuRrhh[] {
  * está acá —y no en cada página— para que no puedan discrepar del menú: si una ruta no aparece en
  * el menú de alguien, tampoco tiene que poder abrirse escribiéndola a mano.
  */
-export function alcanceVe(tipo: TipoAlcance, clave: string): boolean {
-  return menuDeAlcance(tipo).some(s => s.items.some(i => i.clave === clave))
+export function alcanceVe(tipo: TipoAlcance, clave: string, opciones: OpcionesMenu = {}): boolean {
+  return menuDeAlcance(tipo, opciones).some(s => s.items.some(i => i.clave === clave))
 }
