@@ -10,13 +10,14 @@ import type { Departamento } from '@/lib/rrhh/types'
 import { AsyncActivityFeed } from './activity-feed'
 import { useViewMode, ViewToggle } from './view-toggle'
 import { usePerms } from './permission-context'
-import { User, Laptop, Monitor, Smartphone, Cable, Package, KeyRound, ClipboardList, Eye, Pencil, Trash2, UserPlus, Cloud } from 'lucide-react'
+import { User, Laptop, Monitor, Smartphone, Cable, Package, KeyRound, ClipboardList, Eye, Pencil, Trash2, UserPlus, Cloud, Search } from 'lucide-react'
 import { moneda } from '@/lib/formato'
 import { generarCsv } from '@/lib/csv'
 import { hijosDe, etiquetaEquipo } from '@/lib/it-manager/vinculos'
 import { BotonExportar, Field, INP, InfoRow, Modal, Toasts, useConfirm, usePestanas, useToast } from './ui'
 import { PanelCuentaGoogle } from './google/panel-cuenta'
 import { puedeGoogle } from '@/lib/google/permisos'
+import { EstadoVacio } from '@/components/ui/estado-vacio'
 
 const SEDE_BADGE: Record<string, string> = {
   TGU: 'bg-info-10 text-info-150',
@@ -581,7 +582,7 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
       {viewMode === 'grid' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {filtered.length === 0 && (
-            <div className="col-span-full text-center py-12 text-ink-60">Sin resultados</div>
+            <EstadoVacio className="col-span-full" icono={Search} titulo="Sin resultados" />
           )}
           {filtered.map(e => {
             const ea = assets.filter(a => a.assigned_to_id === e.id).length

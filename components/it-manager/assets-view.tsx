@@ -15,6 +15,7 @@ import { candidatosAHijo, candidatosAPadre, hijosDe, etiquetaEquipo, consecuenci
 import { BotonCrear, BotonExportar, Field, INP, InfoRow, Modal, Toasts, useConfirm, usePestanas, useToast } from './ui'
 import { nombresDeEmpresa } from '@/lib/empresas/ambito'
 import type { Empresa } from '@/lib/empresas/types'
+import { EstadoVacio } from '@/components/ui/estado-vacio'
 
 const TYPE_ICON: Record<string, string> = {
   laptop: '💻', desktop: '🖥️', monitor: '🖥️', phone: '📱', accessory: '🔌', other: '📦',
@@ -382,7 +383,7 @@ export function AssetsView({ assets, employees, empresas, consolidado }: Props) 
       {viewMode === 'grid' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {filtered.length === 0 && (
-            <div className="col-span-full text-center py-12 text-ink-60">Sin resultados</div>
+            <EstadoVacio className="col-span-full" icono={Search} titulo="Sin resultados" />
           )}
           {filtered.map(a => (
             <div key={a.id} className="bg-ink-0 rounded-md border border-brand-10 p-4 hover:border-brand-30 hover:shadow-4 transition-all flex flex-col gap-3">

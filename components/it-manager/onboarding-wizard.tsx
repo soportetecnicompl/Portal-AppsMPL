@@ -13,6 +13,7 @@ import { hijosDe, etiquetaEquipo } from '@/lib/it-manager/vinculos'
 import type { Employee, Asset, License } from '@/lib/it-manager/types'
 import type { ProcesoParaIt } from '@/lib/rrhh/procesos-server'
 import { Button } from '@/components/ui/button'
+import { EstadoVacio } from '@/components/ui/estado-vacio'
 
 const ASSET_ICONS: Record<string, LucideIcon> = {
   laptop: Laptop, desktop: Monitor, monitor: Monitor, phone: Smartphone, accessory: Plug, other: Package,
@@ -255,10 +256,7 @@ export function OnboardingWizard({ employees, availableAssets, licenses, empresa
               {selectedAssets.length > 0 && <span className="ml-2 text-brand font-medium">· {selectedAssets.length} seleccionado(s)</span>}
             </p>
             {availableAssets.length === 0 ? (
-              <div className="text-center py-10 text-ink-60">
-                <Laptop className="w-8 h-8 mx-auto mb-2 opacity-50" strokeWidth={1.75} aria-hidden />
-                <p className="text-sm">No hay equipos disponibles en este momento</p>
-              </div>
+              <EstadoVacio icono={Laptop} titulo="No hay equipos disponibles en este momento" />
             ) : (
               <div className="grid grid-cols-2 gap-3">
                 {/* Los hijos no llevan tarjeta propia: van dentro de la de su
