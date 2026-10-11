@@ -11,6 +11,13 @@ export type Preset = 'mes' | 'trimestre' | 'anio'
 /** Cinco años. Más que eso casi seguro es un error de captura, y cada mes cuesta una consulta. */
 export const MAX_DIAS_RANGO = 1826
 
+/**
+ * Años admitidos. Sin tope, '9999-12-31' llega a `ventanasMensuales`, donde sumarDias devuelve
+ * '+010000-01' (y '+' < '9'), y el bucle no termina.
+ */
+export const ANIO_MIN = 1900
+export const ANIO_MAX = 2100
+
 const ISO = /^\d{4}-\d{2}-\d{2}$/
 const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -57,6 +64,10 @@ export function validarRango(entrada: { desde?: string; hasta?: string }, hoy: s
   const { desde, hasta } = entrada
   if (!esFechaIso(desde) || !esFechaIso(hasta)) {
     return { rango: defecto, corregido: true, motivo: 'Las fechas no son válidas; se muestra el mes en curso.' }
+  }
+  const anioDe = (f: string) => Number(f.slice(0, 4))
+  if (anioDe(desde) < ANIO_MIN || anioDe(desde) > ANIO_MAX || anioDe(hasta) < ANIO_MIN || anioDe(hasta) > ANIO_MAX) {
+    return { rango: defecto, corregido: true, motivo: `Las fechas deben estar entre ${ANIO_MIN} y ${ANIO_MAX}; se muestra el mes en curso.` }
   }
   if (desde > hasta) {
     return { rango: defecto, corregido: true, motivo: 'La fecha "desde" es posterior a "hasta"; se muestra el mes en curso.' }
