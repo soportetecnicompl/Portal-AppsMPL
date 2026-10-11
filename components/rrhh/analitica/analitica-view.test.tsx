@@ -32,6 +32,10 @@ const DATOS: ResultadoAnalitica = {
     vencidos: 0, d30: 2, d60: 1, d90: 0, evaluaciones: { borrador: 1, enviada: 2, firmada: 3 },
     evaluacionesSinFirmar: 1, procesos: { onboarding: 1, offboarding: 0 },
   },
+  detalle: {
+    plantilla: [], altas: [], bajas: [], incompletos: [], ausencias: [], incapacidades: [],
+    fueraHoy: [], saldos: [], contratos: [], evaluaciones: [], procesos: [],
+  },
   nombresDePersonas: {},
 }
 
