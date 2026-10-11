@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { contarPorSku, consumoDeLicencia, unirSkus } from './consumo'
+import { contarPorSku, consumoDeLicencia, unirSkus, usoDeLicencia, puestosDeLicencia, FUENTE_EN_LINEA } from './consumo'
 import type { SkuAsignado } from './licencias'
 
 const asignado = (skuId: string | null): SkuAsignado => ({ skuId, skuName: 'X' })
@@ -142,5 +142,71 @@ describe('consumoDeLicencia', () => {
 
   it('un conteo propio con ese mismo nombre sí se devuelve', () => {
     expect(consumoDeLicencia({ 'emp-1': { constructor: 3 } }, { empresa_id: 'emp-1', google_sku_id: 'constructor' })).toBe(3)
+  })
+})
+
+const lic = (extra: Partial<{ empresa_id: string; google_sku_id: string | null; assigned_count: number; total_units: number }> = {}) => ({
+  empresa_id: 'emp-1', google_sku_id: 'SKU-1', assigned_count: 0, total_units: 10, ...extra,
+})
+
+describe('usoDeLicencia', () => {
+  it('con SKU y dato de Google, manda Google y reemplaza al registro del portal', () => {
+    expect(usoDeLicencia(lic({ assigned_count: 0 }), { 'emp-1': { 'SKU-1': 10 } }))
+      .toEqual({ usadas: 10, fuente: 'google' })
+  })
+
+  it('con SKU pero sin dato de Google, cae al portal y lo dice', () => {
+    expect(usoDeLicencia(lic({ assigned_count: 3 }), { 'emp-1': {} }))
+      .toEqual({ usadas: 3, fuente: 'portal-sin-google' })
+    expect(usoDeLicencia(lic({ assigned_count: 3 }), {}))
+      .toEqual({ usadas: 3, fuente: 'portal-sin-google' })
+  })
+
+  it('sin SKU (Adobe y compañía), el portal es la única fuente', () => {
+    expect(usoDeLicencia(lic({ google_sku_id: null, assigned_count: 4 }), { 'emp-1': { 'SKU-1': 9 } }))
+      .toEqual({ usadas: 4, fuente: 'portal' })
+  })
+
+  it('el consumo es por empresa: el mismo SKU en otra empresa no cuenta', () => {
+    expect(usoDeLicencia(lic({ empresa_id: 'emp-2' }), { 'emp-1': { 'SKU-1': 10 } }).fuente)
+      .toBe('portal-sin-google')
+  })
+})
+
+describe('puestosDeLicencia', () => {
+  // El caso que motivó todo: el padrón interno dice que sobran 7, Google dice que está llena.
+  it('Google dice llena y el portal dice que sobran: está llena', () => {
+    const p = puestosDeLicencia(lic({ assigned_count: 3, total_units: 10 }), { 'emp-1': { 'SKU-1': 10 } })
+    expect(p).toEqual({ usadas: 10, disponibles: 0, llena: true, fuente: 'google' })
+  })
+
+  it('Google dice que sobran y el portal dice que está llena: manda Google', () => {
+    const p = puestosDeLicencia(lic({ assigned_count: 10, total_units: 10 }), { 'emp-1': { 'SKU-1': 4 } })
+    expect(p).toEqual({ usadas: 4, disponibles: 6, llena: false, fuente: 'google' })
+  })
+
+  // Nunca se bloquea por no haber podido leer Google: sin dato se usa el conteo interno, tal cual.
+  it('sin dato de Google usa el conteo interno y lo marca', () => {
+    expect(puestosDeLicencia(lic({ assigned_count: 3 }), {}))
+      .toEqual({ usadas: 3, disponibles: 7, llena: false, fuente: 'portal-sin-google' })
+  })
+
+  it('más asignadas que compradas no da disponibles negativos', () => {
+    const p = puestosDeLicencia(lic({ total_units: 10 }), { 'emp-1': { 'SKU-1': 12 } })
+    expect(p.disponibles).toBe(0)
+    expect(p.llena).toBe(true)
+  })
+
+  it('tolera assigned_count ausente (el campo es opcional)', () => {
+    const { assigned_count: _omitido, ...sinConteo } = lic()
+    expect(puestosDeLicencia(sinConteo, {})).toMatchObject({ usadas: 0, disponibles: 10, llena: false })
+  })
+})
+
+describe('FUENTE_EN_LINEA', () => {
+  it('nombra la fuente salvo en el caso sin otra con la que confundirla', () => {
+    expect(FUENTE_EN_LINEA.google).toMatch(/Google/)
+    expect(FUENTE_EN_LINEA['portal-sin-google']).toMatch(/portal.*sin dato de Google/)
+    expect(FUENTE_EN_LINEA.portal).toBeNull()
   })
 })

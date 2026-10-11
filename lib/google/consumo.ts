@@ -136,3 +136,45 @@ export function usoDeLicencia(l: LicenciaConUso, consumo: ConsumoPorEmpresa): { 
   if (deGoogle !== null) return { usadas: deGoogle, fuente: 'google' }
   return { usadas: l.assigned_count ?? 0, fuente: l.google_sku_id ? 'portal-sin-google' : 'portal' }
 }
+
+/**
+ * Cómo se dice la fuente dentro de una frase corta ("6 disponibles según Google", "3 asignados
+ * según el registro del portal, sin dato de Google"), para los lugares donde la cifra va en una
+ * línea o en una opción de menú y no hay renglón aparte para la etiqueta. `portal` no se etiqueta,
+ * por lo mismo que en `ETIQUETA_FUENTE`: no hay otra fuente con la que confundirla.
+ */
+export const FUENTE_EN_LINEA: Record<FuenteDeUso, string | null> = {
+  google: 'según Google',
+  'portal-sin-google': 'según el registro del portal, sin dato de Google',
+  portal: null,
+}
+
+/** Los puestos de una licencia: cuántos se usan, cuántos quedan y de quién sale la cifra. */
+export interface Puestos {
+  usadas: number
+  /** Nunca negativo: más asignadas que compradas se lee "0 disponibles", no "-2". */
+  disponibles: number
+  /** `true` cuando no queda ningún puesto. Es lo que apaga la opción en los selectores. */
+  llena: boolean
+  fuente: FuenteDeUso
+}
+
+/**
+ * Cuántos puestos quedan en una licencia, para las pantallas donde "disponibles" decide si se puede
+ * ELEGIRLA (Usuarios: «Asignar licencia»; asistente de alta: `isFull`).
+ *
+ * No es una segunda versión de la regla: parte de `usoDeLicencia` y sólo resta de `total_units`.
+ * Con dato de Google, una licencia que Google dice llena no se ofrece aunque el padrón interno diga
+ * que sobran (Google la rechazaría después). Sin dato de Google (no contestó, no hay tenant, el rol
+ * no ve Google) la cifra es la del padrón y la fuente lo dice: la ausencia del dato de Google nunca
+ * cambia por sí sola lo que se podía hacer antes. `llena` en ese caso sale del conteo interno, igual
+ * que antes de que existiera Google en esta pantalla.
+ */
+export function puestosDeLicencia(
+  l: LicenciaConUso & { total_units: number },
+  consumo: ConsumoPorEmpresa,
+): Puestos {
+  const { usadas, fuente } = usoDeLicencia(l, consumo)
+  const disponibles = Math.max(0, l.total_units - usadas)
+  return { usadas, disponibles, llena: disponibles === 0, fuente }
+}
