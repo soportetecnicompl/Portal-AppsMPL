@@ -66,7 +66,8 @@ describe('asignarLicencia', () => {
     expect(error).toBeInstanceOf(ErrorGoogle)
     expect((error as ErrorGoogle).status).toBe(412)
     expect((error as ErrorGoogle).message).not.toMatch(/puestos/i)
-    expect((error as ErrorGoogle).message).toMatch(/dos pasos/i)
+    // Cae al texto crudo de Google: no a un mensaje de otra operación.
+    expect((error as ErrorGoogle).message).toBe('Google respondió 412: Precondition failed')
   })
 
   // La otra mitad del criterio estrecho: `conditionNotMet` es una razón genérica de Google y puede
@@ -172,5 +173,110 @@ describe('quitarLicencia', () => {
 
     await expect(quitarLicencia(TENANT, '1010020020', 'ana.paz@mpl.hn'))
       .rejects.toThrowError(/Boom/)
+  })
+})
+
+// Si la promesa resuelve, el caso falla: estos tests existen para ver el error.
+const alResolver = (): never => { throw new Error('se esperaba que lanzara') }
+
+// Los mensajes de `traducirError` se escribieron para operaciones de CUENTA. En una licencia son
+// falsos, y este módulo traduce los suyos. Una fila por caso de la tabla de mensajes.
+describe('mensajes de error de licencias', () => {
+  const asignar = (status: number, razon?: string, mensaje = 'Detalle de Google') => {
+    fetchMock.mockResolvedValue(falla(status, {
+      error: { code: status, message: mensaje, ...(razon ? { errors: [{ reason: razon }] } : {}) },
+    }))
+    return asignarLicencia(TENANT, '1010020020', 'ana.paz@mpl.hn').then(alResolver, (e) => e as ErrorGoogle)
+  }
+
+  it('409 duplicate: ya tiene esa licencia, dicho en términos de licencia', async () => {
+    const error = await asignar(409, 'duplicate')
+    expect(error.status).toBe(409)
+    expect(error.message).toBe('Esa persona ya tiene esa licencia asignada.')
+  })
+
+  it('412 duplicate: ya tiene esa licencia y no se confunde con falta de puestos', async () => {
+    const error = await asignar(412, 'duplicate')
+    expect(error.status).toBe(412)
+    expect(error.message).toBe('Esa persona ya tiene esa licencia asignada.')
+  })
+
+  it('412 limitExceeded: texto crudo de Google, no verificación en dos pasos', async () => {
+    const error = await asignar(412, 'limitExceeded', 'Limit exceeded')
+    expect(error.message).toBe('Google respondió 412: Limit exceeded')
+  })
+
+  it('404 al asignar: nombra las dos causas posibles sin afirmar ninguna', async () => {
+    const error = await asignar(404, 'notFound', 'Not Found')
+    expect(error.status).toBe(404)
+    expect(error.message).toMatch(/SKU/)
+    expect(error.message).toMatch(/cuenta/i)
+    expect(error.message).toMatch(/mpl\.hn/)
+    expect(error.message).not.toMatch(/^Esa cuenta no existe/)
+  })
+
+  it('403: la delegación del dominio, que es el error real de un tenant sin configurar', async () => {
+    const error = await asignar(403, undefined, 'Forbidden')
+    expect(error.message).toMatch(/delegación de todo el dominio/)
+    expect(error.message).toMatch(/mpl\.hn/)
+  })
+
+  it('sin detalle de Google, igual dice que no hubo detalle', async () => {
+    fetchMock.mockResolvedValue(falla(500, null))
+    const error = await asignarLicencia(TENANT, '1010020020', 'ana.paz@mpl.hn').catch((e) => e)
+    expect(error.message).toBe('Google respondió 500: sin detalle')
+  })
+
+  // Lo que vuelve solo si alguien "unifica" los traductores: ningún mensaje de una operación de
+  // licencia puede hablar de dos pasos, códigos de respaldo ni de que ya existe una cuenta.
+  describe('nunca usa los mensajes de las operaciones de cuenta', () => {
+    const PROHIBIDO = /dos pasos|códigos de respaldo|Ya existe una cuenta/i
+    const STATUS = [400, 401, 403, 404, 409, 412, 429, 500]
+    const RAZONES = [undefined, 'duplicate', 'limitExceeded', 'conditionNotMet', 'notFound', 'otraCosa']
+
+    it('asignarLicencia, en toda combinación de status y razón', async () => {
+      for (const status of STATUS) {
+        for (const razon of RAZONES) {
+          const error = await asignar(status, razon, 'Algo sobre 2SV y password')
+          expect(error.message, `status ${status}, razón ${razon}`).not.toMatch(PROHIBIDO)
+        }
+      }
+    })
+
+    it('quitarLicencia, en toda combinación de status y razón', async () => {
+      for (const status of STATUS.filter((s) => s !== 404)) {
+        for (const razon of RAZONES) {
+          fetchMock.mockResolvedValue(falla(status, {
+            error: { code: status, message: 'Algo sobre 2SV y password', ...(razon ? { errors: [{ reason: razon }] } : {}) },
+          }))
+          const error = await quitarLicencia(TENANT, '1010020020', 'ana.paz@mpl.hn').catch((e) => e)
+          expect(error.message, `status ${status}, razón ${razon}`).not.toMatch(PROHIBIDO)
+        }
+      }
+    })
+  })
+
+  describe('quitarLicencia', () => {
+    const quitar = (status: number, razon?: string, mensaje = 'Detalle de Google') => {
+      fetchMock.mockResolvedValue(falla(status, {
+        error: { code: status, message: mensaje, ...(razon ? { errors: [{ reason: razon }] } : {}) },
+      }))
+      return quitarLicencia(TENANT, '1010020020', 'ana.paz@mpl.hn').then(alResolver, (e) => e as ErrorGoogle)
+    }
+
+    it('403: la delegación del dominio', async () => {
+      const error = await quitar(403)
+      expect(error.message).toMatch(/delegación de todo el dominio/)
+    })
+
+    it('409 duplicate no inventa "ya tiene la licencia": cae al texto crudo', async () => {
+      const error = await quitar(409, 'duplicate', 'Conflict')
+      expect(error.message).toBe('Google respondió 409: Conflict')
+    })
+
+    it('412 cae al texto crudo', async () => {
+      const error = await quitar(412, undefined, 'Precondition failed')
+      expect(error.message).toBe('Google respondió 412: Precondition failed')
+    })
   })
 })

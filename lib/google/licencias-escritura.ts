@@ -49,6 +49,46 @@ const SIN_PUESTOS =
   'portal lo cargaste vos y puede estar desactualizado — revisá en la consola de Google cuántos ' +
   'tenés contratados y corregí el total de la licencia.'
 
+const YA_TIENE_LA_LICENCIA = 'Esa persona ya tiene esa licencia asignada.'
+
+/**
+ * Traduce un fallo de Google para una operación de LICENCIA.
+ *
+ * NO delega en `traducirError` salvo para 401/403: ese traductor se escribió para operaciones de
+ * CUENTA (alta, suspensión, códigos de respaldo) y en una licencia sus mensajes son falsos — un 412
+ * hablaría de verificación en dos pasos, un 409 de que "ya existe una cuenta", un 404 de que la
+ * cuenta no existe cuando puede ser el SKU. Por eso cada caso se dice en términos de licencia y
+ * todo lo desconocido cae al texto crudo de Google: feo, pero cierto y se puede buscar.
+ */
+function traducirFalloDeLicencia(
+  fallo: FalloGoogle,
+  tenant: TenantGoogle,
+  operacion: 'asignar' | 'quitar',
+): string {
+  // La delegación del dominio es el error real de un tenant sin configurar, y es el mismo mensaje
+  // que en las cuentas: se reusa para que viva en un solo lugar.
+  // Se le pasa SOLO el status: `traducirError` mira la razón antes que el status y un `duplicate`
+  // acompañando a un 401/403 saldría como "ya existe una cuenta".
+  if (fallo.status === 401 || fallo.status === 403) {
+    return traducirError({ status: fallo.status, razon: '', mensaje: '' }, tenant.dominio)
+  }
+
+  if (operacion === 'asignar') {
+    if (fallo.razon === 'duplicate') return YA_TIENE_LA_LICENCIA
+
+    // No sabemos cuál de las dos es: el SKU se puede escribir a mano (campo "Otro") y un SKU mal
+    // tipeado devuelve lo mismo que una cuenta inexistente. Se nombran las dos.
+    if (fallo.status === 404) {
+      return (
+        `Google no encontró lo que se quiso asignar: o el SKU de la licencia no existe (o está mal ` +
+        `escrito), o la cuenta no existe en ${tenant.dominio}. Revisá las dos cosas.`
+      )
+    }
+  }
+
+  return `Google respondió ${fallo.status}: ${fallo.mensaje || 'sin detalle'}`
+}
+
 async function pedir(tenant: TenantGoogle, ruta: string, init: RequestInit): Promise<Response> {
   const token = await tokenPara(tenant)
   return fetch(`${BASE}${ruta}`, {
@@ -71,12 +111,11 @@ export async function asignarLicencia(
   const cuerpo = await respuesta.json().catch(() => null)
   const fallo = leerFallo(respuesta.status, cuerpo)
 
-  // Va ANTES del traductor genérico: `traducirError` interpreta el 412 como "falta la verificación
-  // en dos pasos" (pensado para los códigos de respaldo), y acá diría algo falso. Un 412 que no
-  // cumpla el criterio estrecho de arriba sí cae en ese traductor: es lo que se quiere.
+  // Va ANTES del traductor: un 412 que no cumpla el criterio estrecho de arriba cae en
+  // `traducirFalloDeLicencia`, y de ahí al texto crudo de Google.
   if (esRechazoPorSinPuestos(fallo)) throw new ErrorGoogle(fallo.status, SIN_PUESTOS)
 
-  throw new ErrorGoogle(fallo.status, traducirError(fallo, tenant.dominio))
+  throw new ErrorGoogle(fallo.status, traducirFalloDeLicencia(fallo, tenant, 'asignar'))
 }
 
 export async function quitarLicencia(
@@ -98,5 +137,5 @@ export async function quitarLicencia(
   // es idempotente a propósito, porque se la llama también desde la suspensión.
   if (fallo.status === 404) return
 
-  throw new ErrorGoogle(fallo.status, traducirError(fallo, tenant.dominio))
+  throw new ErrorGoogle(fallo.status, traducirFalloDeLicencia(fallo, tenant, 'quitar'))
 }
