@@ -13,6 +13,7 @@ import type { Empresa } from '@/lib/empresas/types'
 import { PortalIcon } from '@/components/portal-icon'
 import { fechaCorta } from '@/lib/formato'
 import { X, Check, Pencil, Zap, CircleCheck, CircleX, Search, Plus, User, AlertCircle, Mail } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 
 type RoleOption = { value: string; label: string; desc: string }
 
@@ -217,7 +218,8 @@ function UserDetailPanel({
                   onKeyDown={e => { if (e.key === 'Enter') handleSaveName(); if (e.key === 'Escape') setEditingName(false) }}
                   autoFocus
                 />
-                <button onClick={handleSaveName} disabled={isPending} className="bg-brand-hover text-ink-0 px-2.5 py-1.5 rounded-sm font-semibold"><Check className="w-4 h-4" strokeWidth={2} aria-hidden /></button>
+                <Button tamano="sm" onClick={handleSaveName} cargando={isPending} aria-label="Guardar nombre"
+                  icono={<Check className="w-4 h-4" strokeWidth={2} aria-hidden />} />
                 <button onClick={() => setEditingName(false)} className="text-ink-40 px-1.5 py-1.5 hover:text-ink-60"><X className="w-4 h-4" strokeWidth={2} aria-hidden /></button>
               </div>
             ) : (
