@@ -1,6 +1,6 @@
 'use client'
 import {
-  BookUser, CalendarDays, CalendarRange, ClipboardList, FolderTree, HeartPulse, LayoutDashboard,
+  BarChart3, BookUser, CalendarDays, CalendarRange, ClipboardList, FolderTree, HeartPulse, LayoutDashboard,
   Library, Network, UserCheck, UserCircle, Users, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { PortalSidebar, type SeccionMenu } from '@/components/portal-sidebar'
@@ -33,6 +33,7 @@ const ICONOS: Record<string, LucideIcon> = {
   catalogos: FolderTree,
   directorio: BookUser,
   archivos: Library,
+  analitica: BarChart3,
 }
 
 /**
