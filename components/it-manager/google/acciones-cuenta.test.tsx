@@ -573,6 +573,34 @@ describe('cerrar sesiones', () => {
     expect(screen.queryByRole('button', { name: /^confirmar cierre de sesiones$/i })).toBeNull()
   })
 
+  // Al confirmar, la confirmación desaparece: sin un acuse no queda NADA en pantalla, y como Google
+  // tarda hasta 10 minutos el operador no tiene ninguna señal de que salió bien. Mismo tratamiento
+  // que «Licencia quitada»: un aviso que dice que se ejecutó y repite el plazo.
+  it('al terminar bien deja un aviso de que se ejecutó, con el plazo de propagación', async () => {
+    cerrarSesionesGoogle.mockResolvedValue({ success: true })
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /^cerrar sesiones/i }))
+    expect(screen.queryByText(/^Sesiones cerradas\./)).toBeNull()
+    await user.click(screen.getByRole('button', { name: /^confirmar cierre de sesiones$/i }))
+
+    const aviso = await screen.findByText(/^Sesiones cerradas\./)
+    expect(aviso.textContent).toMatch(/hasta 10 minutos/i)
+    expect(aviso.textContent).toMatch(/una hora/i)
+    expect(screen.queryByRole('button', { name: /^confirmar cierre de sesiones$/i })).toBeNull()
+  })
+
+  it('si falla no hay acuse: sólo el error', async () => {
+    cerrarSesionesGoogle.mockResolvedValue({ error: 'Google no respondió' })
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /^cerrar sesiones/i }))
+    await user.click(screen.getByRole('button', { name: /^confirmar cierre de sesiones$/i }))
+
+    await screen.findByText('Google no respondió')
+    expect(screen.queryByText(/^Sesiones cerradas\./)).toBeNull()
+  })
+
   it('si falla, muestra el error y deja la confirmación abierta para reintentar', async () => {
     cerrarSesionesGoogle.mockResolvedValue({ error: 'Google no respondió' })
     const user = userEvent.setup()

@@ -412,7 +412,16 @@ export function AccionesCuentaGoogle({
               onClick={() => correr(
                 () => cerrarSesionesGoogle({ employeeId }),
                 undefined,
-                () => setConfirmarCierre(false),
+                () => {
+                  setConfirmarCierre(false)
+                  // La confirmación desaparece al confirmar y, sin esto, no queda NADA en pantalla:
+                  // Google tarda hasta 10 minutos y el operador no tendría ninguna señal de que
+                  // salió bien. Mismo acuse que «Licencia quitada», y repite el plazo.
+                  setAviso(
+                    'Sesiones cerradas. Google tarda hasta 10 minutos en propagarlo, y hasta una hora ' +
+                    'en las sesiones de Gmail: que la sesión siga viva un rato no significa que haya fallado.',
+                  )
+                },
               )}
               className="bg-red-700 hover:bg-red-800 text-ink-0 font-semibold px-4 py-2 rounded-sm disabled:opacity-40">
               Confirmar cierre de sesiones
