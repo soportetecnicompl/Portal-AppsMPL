@@ -70,6 +70,8 @@ export function AccionesCuentaGoogle({
   const [formContrasena, setFormContrasena] = useState<ValoresContrasena | null>(null)
   /** El formulario de la suspensión. `null` mientras está cerrado. */
   const [formSuspender, setFormSuspender] = useState<ValoresSuspension | null>(null)
+  /** La confirmación de cerrar sesiones. No lleva valores: alcanza con que esté abierta o no. */
+  const [confirmarCierre, setConfirmarCierre] = useState(false)
   /** El SKU elegido en el selector de asignar. Arranca en el primero de la lista. */
   const [skuElegido, setSkuElegido] = useState('')
 
@@ -230,7 +232,7 @@ export function AccionesCuentaGoogle({
         {puede('resetear') && (
           <button type="button" disabled={pendiente}
             onClick={() => {
-              setError(null); setAviso(null); setFormSuspender(null)
+              setError(null); setAviso(null); setFormSuspender(null); setConfirmarCierre(false)
               setFormContrasena({ modo: 'generar', contrasena: '', cambiar: true })
             }}
             className="border border-brand-10 text-sm px-3 py-1.5 rounded-sm disabled:opacity-40">
@@ -248,7 +250,10 @@ export function AccionesCuentaGoogle({
 
         {puede('cerrar_sesiones') && (
           <button type="button" disabled={pendiente}
-            onClick={() => correr(() => cerrarSesionesGoogle({ employeeId }))}
+            onClick={() => {
+              setError(null); setAviso(null); setFormContrasena(null); setFormSuspender(null)
+              setConfirmarCierre(true)
+            }}
             className="border border-brand-10 text-sm px-3 py-1.5 rounded-sm disabled:opacity-40">
             Cerrar sesiones en todos los dispositivos
           </button>
@@ -257,7 +262,7 @@ export function AccionesCuentaGoogle({
         {puede('suspender') && !estado.suspendido && (
           <button type="button" disabled={pendiente}
             onClick={() => {
-              setError(null); setAviso(null); setFormContrasena(null)
+              setError(null); setAviso(null); setFormContrasena(null); setConfirmarCierre(false)
               // Marcada solo si el rol puede liberar: sin ese permiso la casilla ni se ofrece.
               setFormSuspender({ nota: '', liberar: puede('quitar_licencia') })
             }}
@@ -387,7 +392,40 @@ export function AccionesCuentaGoogle({
         />
       )}
 
-      {/* Los dos avisos van ANTES de apretar, no después: los dos son irreversibles a su manera. */}
+      {confirmarCierre && puede('cerrar_sesiones') && (
+        <div className="rounded border border-red-200 bg-red-50 p-3 space-y-3 text-sm">
+          <p className="font-medium">
+            Se va a cerrar la sesión de esta persona en todos sus dispositivos.
+          </p>
+
+          {/* El aviso del retardo vive ACÁ y no suelto en la ficha: es lo que el operador tiene que
+              leer antes de confirmar, y lo que lo frena de concluir que falló si a los dos minutos
+              la sesión sigue viva. */}
+          <p className="text-xs text-ink-80">
+            También restablece las cookies de inicio — en Google es la misma operación. Google tarda
+            hasta 10 minutos en propagarlo, y hasta una hora en las sesiones de Gmail: que la sesión
+            siga viva un rato después no significa que haya fallado.
+          </p>
+
+          <div className="flex gap-2">
+            <button type="button" disabled={pendiente}
+              onClick={() => correr(
+                () => cerrarSesionesGoogle({ employeeId }),
+                undefined,
+                () => setConfirmarCierre(false),
+              )}
+              className="bg-red-700 hover:bg-red-800 text-ink-0 font-semibold px-4 py-2 rounded-sm disabled:opacity-40">
+              Confirmar cierre de sesiones
+            </button>
+            <button type="button" disabled={pendiente} onClick={() => setConfirmarCierre(false)}
+              className="px-4 py-2 rounded-sm border border-red-200 disabled:opacity-40">
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Estos avisos van ANTES de apretar, no después: generar códigos es irreversible a su manera. */}
       {puede('codigos') && estado.tiene2FA && (
         <p className="text-xs text-ink-60">
           Generar códigos invalida los códigos anteriores de esa persona.
@@ -396,14 +434,6 @@ export function AccionesCuentaGoogle({
       {puede('codigos') && !estado.tiene2FA && (
         <p className="text-xs text-ink-60">
           No se pueden generar códigos: esta persona todavía no activó la verificación en dos pasos.
-        </p>
-      )}
-
-      {puede('cerrar_sesiones') && (
-        <p className="text-xs text-ink-60">
-          Cerrar sesiones también restablece las cookies de inicio — en Google es la misma
-          operación. Google tarda hasta 10 minutos en propagarlo, y hasta una hora en las sesiones
-          de Gmail: que la sesión siga viva un rato después no significa que haya fallado.
         </p>
       )}
 

@@ -511,24 +511,94 @@ describe('formulario de suspensión', () => {
 })
 
 describe('cerrar sesiones', () => {
-  it('el técnico lo ve y lo ejecuta', async () => {
+  // Un clic accidental echa a la persona de TODOS sus equipos en medio del trabajo: se confirma,
+  // con el mismo criterio que suspender.
+  it('no cierra de un clic: abre la confirmación', async () => {
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: /^cerrar sesiones/i }))
+
+    expect(cerrarSesionesGoogle).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: /^confirmar cierre de sesiones$/i })).toBeTruthy()
+  })
+
+  it('el técnico lo ve y, al confirmar, lo ejecuta', async () => {
     rol.actual = 'tecnico'
     cerrarSesionesGoogle.mockResolvedValue({ success: true })
     const user = userEvent.setup()
     render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
 
-    await user.click(screen.getByRole('button', { name: /cerrar sesiones/i }))
+    await user.click(screen.getByRole('button', { name: /^cerrar sesiones/i }))
+    await user.click(screen.getByRole('button', { name: /^confirmar cierre de sesiones$/i }))
 
+    expect(cerrarSesionesGoogle).toHaveBeenCalledTimes(1)
     expect(cerrarSesionesGoogle).toHaveBeenCalledWith({ employeeId: 'emp-1' })
   })
 
   // §6: sin este aviso, el operador prueba a los dos minutos, ve la sesión viva y concluye
-  // que no funcionó.
-  it('avisa del retardo de propagación antes de apretar', () => {
+  // que no funcionó. Va DENTRO de la confirmación: es donde el operador lo lee de verdad.
+  it('el aviso del retardo está dentro de la confirmación, no suelto en la ficha', async () => {
+    const user = userEvent.setup()
     render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+
+    expect(screen.queryByText(/hasta 10 minutos/i)).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: /^cerrar sesiones/i }))
 
     expect(screen.getByText(/hasta 10 minutos/i)).toBeTruthy()
     expect(screen.getByText(/una hora/i)).toBeTruthy()
+  })
+
+  it('Cancelar cierra la confirmación sin llamar a la acción', async () => {
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /^cerrar sesiones/i }))
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }))
+
+    expect(screen.queryByRole('button', { name: /^confirmar cierre de sesiones$/i })).toBeNull()
+    expect(screen.queryByText(/hasta 10 minutos/i)).toBeNull()
+    expect(cerrarSesionesGoogle).not.toHaveBeenCalled()
+  })
+
+  it('al terminar bien, la confirmación se cierra y refresca el estado', async () => {
+    cerrarSesionesGoogle.mockResolvedValue({ success: true })
+    const alRefrescar = vi.fn()
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={alRefrescar} />)
+    await user.click(screen.getByRole('button', { name: /^cerrar sesiones/i }))
+    await user.click(screen.getByRole('button', { name: /^confirmar cierre de sesiones$/i }))
+
+    await waitFor(() => expect(alRefrescar).toHaveBeenCalled())
+    expect(screen.queryByRole('button', { name: /^confirmar cierre de sesiones$/i })).toBeNull()
+  })
+
+  it('si falla, muestra el error y deja la confirmación abierta para reintentar', async () => {
+    cerrarSesionesGoogle.mockResolvedValue({ error: 'Google no respondió' })
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: /^cerrar sesiones/i }))
+    await user.click(screen.getByRole('button', { name: /^confirmar cierre de sesiones$/i }))
+
+    expect(await screen.findByText('Google no respondió')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^confirmar cierre de sesiones$/i })).toBeTruthy()
+  })
+
+  it('abrir otro formulario cierra la confirmación, y al revés', async () => {
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: /^cerrar sesiones/i }))
+    await user.click(screen.getByRole('button', { name: /suspender cuenta/i }))
+    expect(screen.queryByRole('button', { name: /^confirmar cierre de sesiones$/i })).toBeNull()
+    expect(screen.getByRole('button', { name: /^confirmar suspensión$/i })).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: /^cerrar sesiones/i }))
+    expect(screen.queryByRole('button', { name: /^confirmar suspensión$/i })).toBeNull()
+    expect(screen.getByRole('button', { name: /^confirmar cierre de sesiones$/i })).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: /restablecer contraseña/i }))
+    expect(screen.queryByRole('button', { name: /^confirmar cierre de sesiones$/i })).toBeNull()
   })
 
   it('el viewer no lo ve', () => {
@@ -536,8 +606,6 @@ describe('cerrar sesiones', () => {
     render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
 
     expect(screen.queryByRole('button', { name: /cerrar sesiones/i })).toBeNull()
-    // El aviso está detrás del mismo permiso que el botón: sin esto, quitar la condición del
-    // párrafo dejaba los tests en verde y el viewer leyendo sobre un botón que no tiene.
     expect(screen.queryByText(/hasta 10 minutos/i)).toBeNull()
   })
 })
