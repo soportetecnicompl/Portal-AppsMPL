@@ -149,26 +149,45 @@ export const FUENTE_EN_LINEA: Record<FuenteDeUso, string | null> = {
   portal: null,
 }
 
-/** Los puestos de una licencia: cuántos se usan, cuántos quedan y de quién sale la cifra. */
+/**
+ * La fuente que LIMITA los puestos de una licencia. Son las de `FuenteDeUso` más una: `portal-limita`,
+ * cuando hay dato de Google pero el registro del portal tiene menos lugar (y el servidor cuenta el
+ * cupo contra el registro del portal, no contra Google).
+ */
+export type FuenteDePuestos = FuenteDeUso | 'portal-limita'
+
+/** Como `FUENTE_EN_LINEA`, para la fuente que limita los puestos. */
+export const FUENTE_DE_PUESTOS_EN_LINEA: Record<FuenteDePuestos, string | null> = {
+  ...FUENTE_EN_LINEA,
+  'portal-limita': 'según el registro del portal, que es el que valida el cupo',
+}
+
+/** Los puestos de una licencia: cuántos quedan y quién los limita. */
 export interface Puestos {
+  /** Las unidades en uso según `usoDeLicencia` (la fuente de uso, no la limitante). */
   usadas: number
   /** Nunca negativo: más asignadas que compradas se lee "0 disponibles", no "-2". */
   disponibles: number
   /** `true` cuando no queda ningún puesto. Es lo que apaga la opción en los selectores. */
   llena: boolean
-  fuente: FuenteDeUso
+  /** La fuente que decide `disponibles`: la que tiene MENOS lugar. */
+  fuente: FuenteDePuestos
 }
 
 /**
  * Cuántos puestos quedan en una licencia, para las pantallas donde "disponibles" decide si se puede
- * ELEGIRLA (Usuarios: «Asignar licencia»; asistente de alta: `isFull`).
+ * ELEGIRLA (Usuarios: «Asignar licencia»; asistente de alta).
  *
- * No es una segunda versión de la regla: parte de `usoDeLicencia` y sólo resta de `total_units`.
- * Con dato de Google, una licencia que Google dice llena no se ofrece aunque el padrón interno diga
- * que sobran (Google la rechazaría después). Sin dato de Google (no contestó, no hay tenant, el rol
- * no ve Google) la cifra es la del padrón y la fuente lo dice: la ausencia del dato de Google nunca
- * cambia por sí sola lo que se podía hacer antes. `llena` en ese caso sale del conteo interno, igual
- * que antes de que existiera Google en esta pantalla.
+ * Parte de `usoDeLicencia`, no es una segunda versión de la regla. Se ofrece sólo si las DOS
+ * fuentes tienen lugar, porque hay dos que pueden rechazar la asignación:
+ * - Google (si hay dato): si dice llena, la rechazaría aunque el padrón diga que sobran.
+ * - El registro del portal: `assignLicense` y el trigger `license_assignments_cupo` cuentan contra
+ *   `license_assignments`, así que si el padrón dice llena se rechaza aunque Google diga que sobran.
+ * Ofrecer algo que cualquiera de las dos va a rechazar es prometer algo falso. Lo que se muestra es
+ * lo de la fuente con MENOS lugar (empate: Google) y se etiqueta con ésa.
+ *
+ * Sin dato de Google (no contestó, no hay tenant, el rol no ve Google) el único conteo es el del
+ * padrón y la fuente lo dice: la ausencia de Google nunca cambia por sí sola lo que se podía hacer.
  */
 export function puestosDeLicencia(
   l: LicenciaConUso & { total_units: number },
@@ -176,5 +195,11 @@ export function puestosDeLicencia(
 ): Puestos {
   const { usadas, fuente } = usoDeLicencia(l, consumo)
   const disponibles = Math.max(0, l.total_units - usadas)
+  if (fuente !== 'google') return { usadas, disponibles, llena: disponibles === 0, fuente }
+
+  const disponiblesPortal = Math.max(0, l.total_units - (l.assigned_count ?? 0))
+  if (disponiblesPortal < disponibles) {
+    return { usadas, disponibles: disponiblesPortal, llena: disponiblesPortal === 0, fuente: 'portal-limita' }
+  }
   return { usadas, disponibles, llena: disponibles === 0, fuente }
 }

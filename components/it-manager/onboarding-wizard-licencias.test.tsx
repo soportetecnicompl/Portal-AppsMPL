@@ -64,9 +64,9 @@ describe('asistente de alta — paso de licencias: puestos según la fuente', ()
     expect(screen.queryByText(/1 seleccionada/)).toBeNull()
   })
 
-  it('Google dice que sobran aunque el padrón diga que está llena: se puede elegir, con la cifra de Google', async () => {
+  it('Google dice que sobran y el padrón también: se puede elegir, con la cifra de Google', async () => {
     const user = await irAlPasoDeLicencias(
-      [licencia({ assigned_count: 10, total_units: 10 })],
+      [licencia({ assigned_count: 0, total_units: 10 })],
       { 'emp-1': { 'SKU-1': 4 } },
     )
 
@@ -75,6 +75,29 @@ describe('asistente de alta — paso de licencias: puestos según la fuente', ()
     expect(screen.getByText(/según Google/)).toBeTruthy()
     await user.click(screen.getByText(/Google Workspace/))
     expect(screen.getByText(/1 seleccionada/)).toBeTruthy()
+  })
+
+  // El servidor (`confirmOnboarding`, trigger `license_assignments_cupo`) cuenta el cupo contra el
+  // padrón: ofrecerla sería prometer algo que se rechaza al confirmar.
+  it('Google dice que sobran pero el padrón dice que está llena: sin cupo según el portal, no se elige', async () => {
+    const user = await irAlPasoDeLicencias(
+      [licencia({ assigned_count: 10, total_units: 10 })],
+      { 'emp-1': { 'SKU-1': 4 } },
+    )
+
+    expect(screen.getByText(/Sin cupo según el registro del portal/)).toBeTruthy()
+    await user.click(screen.getByText(/Google Workspace/))
+    expect(screen.queryByText(/1 seleccionada/)).toBeNull()
+  })
+
+  it('si limita el portal (2 libres) y Google tiene más (6), la cifra es la del portal y lo dice', async () => {
+    await irAlPasoDeLicencias(
+      [licencia({ assigned_count: 8, total_units: 10 })],
+      { 'emp-1': { 'SKU-1': 4 } },
+    )
+
+    expect(screen.queryByText(SIN_CUPO)).toBeNull()
+    expect(screen.getByText(/2\/10 disponibles según el registro del portal/)).toBeTruthy()
   })
 
   // El caso "Google no contestó": consumo vacío, la licencia tiene SKU.

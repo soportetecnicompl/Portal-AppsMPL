@@ -59,55 +59,78 @@ async function abrirAsignarLicencia(licenses: License[], consumo?: ConsumoPorEmp
 }
 
 /**
- * Los textos de las opciones del selector «Asignar licencia» (sin el placeholder). Si no hay
- * ninguna licencia asignable, el selector ni se pinta y la lista es vacía.
+ * Las opciones del selector «Asignar licencia» (sin el placeholder). Las licencias sin cupo SE VEN,
+ * deshabilitadas y explicadas: que desaparezcan deja sin entender por qué no está a quien sabe que existe.
  */
-function opciones(): string[] {
+function opciones(): { texto: string; deshabilitada: boolean }[] {
   const selector = screen.queryByRole('option', { name: /Seleccionar licencia/ })?.closest('select')
   if (!selector) return []
-  return within(selector).getAllByRole('option').map(o => o.textContent ?? '').filter(t => !t.includes('Seleccionar'))
+  return within(selector).getAllByRole('option')
+    .filter(o => !(o.textContent ?? '').includes('Seleccionar'))
+    .map(o => ({ texto: o.textContent ?? '', deshabilitada: (o as HTMLOptionElement).disabled }))
 }
 
 beforeEach(() => { localStorage.clear() })
 
 describe('Usuarios — asignar licencia: puestos según la fuente', () => {
   // El caso que motivó el cambio: el padrón interno dice que sobran 7 y Google dice que no queda ninguno.
-  it('Google dice que está llena aunque el padrón diga que sobran: no se ofrece', async () => {
+  it('Google dice que está llena aunque el padrón diga que sobran: se ve, deshabilitada y explicada', async () => {
     await abrirAsignarLicencia(
       [licencia({ assigned_count: 3, total_units: 10 })],
       { 'emp-1': { 'SKU-1': 10 } },
     )
 
-    expect(opciones()).toEqual([])
+    const [o] = opciones()
+    expect(o.deshabilitada).toBe(true)
+    expect(o.texto).toMatch(/sin cupo según Google/i)
+    expect(o.texto).not.toMatch(/disponible/)
   })
 
-  it('Google dice que sobran: se ofrece con la cifra de Google y lo dice', async () => {
+  it('Google dice que sobran y el padrón también: se ofrece con la cifra de Google y lo dice', async () => {
     await abrirAsignarLicencia(
       [licencia({ assigned_count: 0, total_units: 10 })],
       { 'emp-1': { 'SKU-1': 4 } },
     )
 
     const [o] = opciones()
-    expect(o).toContain('6 disponibles')
-    expect(o).toMatch(/Google/)
-    expect(o).not.toMatch(/sin dato/)
+    expect(o.deshabilitada).toBe(false)
+    expect(o.texto).toContain('6 disponibles')
+    expect(o.texto).toMatch(/Google/)
+    expect(o.texto).not.toMatch(/sin dato/)
   })
 
-  it('Google dice que sobran aunque el padrón diga que está llena: se ofrece (manda Google)', async () => {
+  // El servidor cuenta el cupo contra el padrón: ofrecerla sería prometer algo que rechaza
+  // («no tiene cupo disponible (10 de 10 asignadas)»).
+  it('Google dice que sobran pero el padrón dice que está llena: deshabilitada, lo limita el portal', async () => {
     await abrirAsignarLicencia(
       [licencia({ assigned_count: 10, total_units: 10 })],
       { 'emp-1': { 'SKU-1': 4 } },
     )
 
-    expect(opciones()).toHaveLength(1)
+    const [o] = opciones()
+    expect(o.deshabilitada).toBe(true)
+    expect(o.texto).toMatch(/sin cupo según el registro del portal/i)
   })
 
-  it('sin dato de Google cae al conteo interno y lo etiqueta; no se esconde', async () => {
+  it('si limita el portal, la cifra es la del portal aunque Google tenga más', async () => {
+    await abrirAsignarLicencia(
+      [licencia({ assigned_count: 8, total_units: 10 })],
+      { 'emp-1': { 'SKU-1': 4 } },
+    )
+
+    const [o] = opciones()
+    expect(o.deshabilitada).toBe(false)
+    expect(o.texto).toContain('2 disponibles')
+    expect(o.texto).toMatch(/registro del portal/)
+  })
+
+  it('sin dato de Google cae al conteo interno y lo etiqueta; se ofrece', async () => {
     await abrirAsignarLicencia([licencia({ assigned_count: 3, total_units: 10 })], {})
 
     const [o] = opciones()
-    expect(o).toContain('7 disponibles')
-    expect(o).toMatch(/portal.*sin dato de Google/)
+    expect(o.deshabilitada).toBe(false)
+    expect(o.texto).toContain('7 disponibles')
+    expect(o.texto).toMatch(/portal.*sin dato de Google/)
   })
 
   // Si la Licensing API no contestó, la página no recibe `consumo` o lo recibe vacío: es lo mismo.
@@ -115,16 +138,18 @@ describe('Usuarios — asignar licencia: puestos según la fuente', () => {
     await abrirAsignarLicencia([licencia({ assigned_count: 3, total_units: 10 })])
 
     expect(opciones()).toHaveLength(1)
-    expect(opciones()[0]).toMatch(/portal.*sin dato de Google/)
+    expect(opciones()[0].deshabilitada).toBe(false)
+    expect(opciones()[0].texto).toMatch(/portal.*sin dato de Google/)
   })
 
-  it('el consumo es por empresa: lo de otra empresa con el mismo SKU no esconde ésta', async () => {
+  it('el consumo es por empresa: lo de otra empresa con el mismo SKU no la apaga', async () => {
     await abrirAsignarLicencia(
       [licencia({ empresa_id: 'emp-1', assigned_count: 3 })],
       { 'emp-2': { 'SKU-1': 10 } },
     )
 
-    expect(opciones()[0]).toContain('7 disponibles')
+    expect(opciones()[0].deshabilitada).toBe(false)
+    expect(opciones()[0].texto).toContain('7 disponibles')
   })
 
   it('una licencia que no es de Google (sin SKU) se comporta como siempre, sin etiqueta', async () => {
@@ -134,19 +159,35 @@ describe('Usuarios — asignar licencia: puestos según la fuente', () => {
     )
 
     const [o] = opciones()
-    expect(o).toContain('7 disponibles')
-    expect(o).not.toMatch(/Google|portal/)
+    expect(o.deshabilitada).toBe(false)
+    expect(o.texto).toContain('7 disponibles')
+    expect(o.texto).not.toMatch(/Google|portal/)
   })
 
-  it('sin SKU y llena en el padrón: sigue escondida (es la única fuente)', async () => {
+  it('sin SKU y llena en el padrón: se ve deshabilitada, sin etiqueta de fuente (es la única)', async () => {
     await abrirAsignarLicencia([licencia({ google_sku_id: null, assigned_count: 10, total_units: 10 })], {})
 
-    expect(opciones()).toEqual([])
+    const [o] = opciones()
+    expect(o.deshabilitada).toBe(true)
+    expect(o.texto).toMatch(/sin cupo/i)
+    expect(o.texto).not.toMatch(/según/)
+  })
+
+  it('una licencia sin cupo no impide elegir otra que sí tiene', async () => {
+    await abrirAsignarLicencia(
+      [
+        licencia({ id: 'l1', name: 'Llena', google_sku_id: null, assigned_count: 10, total_units: 10 }),
+        licencia({ id: 'l2', name: 'Con lugar', google_sku_id: null, assigned_count: 1, total_units: 10 }),
+      ],
+    )
+
+    expect(opciones().find(o => o.texto.startsWith('Llena'))).toMatchObject({ deshabilitada: true })
+    expect(opciones().find(o => o.texto.startsWith('Con lugar'))).toMatchObject({ deshabilitada: false })
   })
 
   it('singular: una sola disponible', async () => {
     await abrirAsignarLicencia([licencia({ google_sku_id: null, assigned_count: 9, total_units: 10 })])
 
-    expect(opciones()[0]).toContain('1 disponible)')
+    expect(opciones()[0].texto).toContain('1 disponible)')
   })
 })

@@ -12,7 +12,7 @@ import { moneda } from '@/lib/formato'
 import { hijosDe, etiquetaEquipo } from '@/lib/it-manager/vinculos'
 import type { Employee, Asset, License } from '@/lib/it-manager/types'
 import type { ProcesoParaIt } from '@/lib/rrhh/procesos-server'
-import { puestosDeLicencia, FUENTE_EN_LINEA, type ConsumoPorEmpresa } from '@/lib/google/consumo'
+import { puestosDeLicencia, FUENTE_DE_PUESTOS_EN_LINEA, type ConsumoPorEmpresa } from '@/lib/google/consumo'
 
 const ASSET_ICONS: Record<string, LucideIcon> = {
   laptop: Laptop, desktop: Monitor, monitor: Monitor, phone: Smartphone, accessory: Plug, other: Package,
@@ -325,11 +325,12 @@ export function OnboardingWizard({ employees, availableAssets, licenses, empresa
             </p>
             <div className="flex flex-col gap-2">
               {licenses.map(l => {
-                // Acá la cifra no es sólo texto: `isFull` apaga el clic. Con dato de Google manda
-                // Google (si dice llena, Google rechazaría la asignación aunque el padrón diga que
-                // sobran); sin él, el conteo interno etiquetado — ver `puestosDeLicencia`.
+                // Acá la cifra no es sólo texto: `isFull` apaga el clic. Se ofrece sólo si las DOS
+                // fuentes tienen lugar (Google, si hay dato, y el registro del portal, contra el que
+                // el servidor valida el cupo) y se etiqueta con la que limita; sin dato de Google,
+                // el conteo interno etiquetado — ver `puestosDeLicencia`.
                 const { disponibles: avail, llena: isFull, fuente } = puestosDeLicencia(l, consumo)
-                const fuenteEnLinea = FUENTE_EN_LINEA[fuente]
+                const fuenteEnLinea = FUENTE_DE_PUESTOS_EN_LINEA[fuente]
                 const sel = selectedLicenses.includes(l.id)
                 return (
                   <div

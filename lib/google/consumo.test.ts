@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { contarPorSku, consumoDeLicencia, unirSkus, usoDeLicencia, puestosDeLicencia, FUENTE_EN_LINEA } from './consumo'
+import { contarPorSku, consumoDeLicencia, unirSkus, usoDeLicencia, puestosDeLicencia, FUENTE_EN_LINEA, FUENTE_DE_PUESTOS_EN_LINEA } from './consumo'
 import type { SkuAsignado } from './licencias'
 
 const asignado = (skuId: string | null): SkuAsignado => ({ skuId, skuName: 'X' })
@@ -180,9 +180,31 @@ describe('puestosDeLicencia', () => {
     expect(p).toEqual({ usadas: 10, disponibles: 0, llena: true, fuente: 'google' })
   })
 
-  it('Google dice que sobran y el portal dice que está llena: manda Google', () => {
+  // El servidor cuenta el cupo contra el padrón (`assignLicense` y el trigger
+  // `license_assignments_cupo`), no contra Google. Ofrecer lo que el servidor va a rechazar es
+  // prometer algo falso: se ofrece sólo si las DOS fuentes tienen lugar.
+  it('Google dice que sobran y el portal dice que está llena: NO se ofrece, y lo limita el portal', () => {
     const p = puestosDeLicencia(lic({ assigned_count: 10, total_units: 10 }), { 'emp-1': { 'SKU-1': 4 } })
-    expect(p).toEqual({ usadas: 4, disponibles: 6, llena: false, fuente: 'google' })
+    expect(p).toMatchObject({ disponibles: 0, llena: true, fuente: 'portal-limita' })
+  })
+
+  it('las dos tienen lugar: lo que queda es lo de la que tiene MENOS, y se etiqueta con ésa', () => {
+    // Google: 4 usadas -> 6 libres. Portal: 8 anotadas -> 2 libres. Quien limita es el portal.
+    expect(puestosDeLicencia(lic({ assigned_count: 8, total_units: 10 }), { 'emp-1': { 'SKU-1': 4 } }))
+      .toMatchObject({ disponibles: 2, llena: false, fuente: 'portal-limita' })
+    // Al revés: Google 9 usadas -> 1 libre; portal 3 -> 7 libres. Limita Google.
+    expect(puestosDeLicencia(lic({ assigned_count: 3, total_units: 10 }), { 'emp-1': { 'SKU-1': 9 } }))
+      .toMatchObject({ disponibles: 1, llena: false, fuente: 'google' })
+  })
+
+  it('empate: se etiqueta con Google', () => {
+    expect(puestosDeLicencia(lic({ assigned_count: 4, total_units: 10 }), { 'emp-1': { 'SKU-1': 4 } }))
+      .toMatchObject({ disponibles: 6, llena: false, fuente: 'google' })
+  })
+
+  it('las dos dicen llena: se etiqueta con Google', () => {
+    expect(puestosDeLicencia(lic({ assigned_count: 10, total_units: 10 }), { 'emp-1': { 'SKU-1': 10 } }))
+      .toMatchObject({ disponibles: 0, llena: true, fuente: 'google' })
   })
 
   // Nunca se bloquea por no haber podido leer Google: sin dato se usa el conteo interno, tal cual.
@@ -208,5 +230,14 @@ describe('FUENTE_EN_LINEA', () => {
     expect(FUENTE_EN_LINEA.google).toMatch(/Google/)
     expect(FUENTE_EN_LINEA['portal-sin-google']).toMatch(/portal.*sin dato de Google/)
     expect(FUENTE_EN_LINEA.portal).toBeNull()
+  })
+})
+
+describe('FUENTE_DE_PUESTOS_EN_LINEA', () => {
+  it('repite las de uso y suma la del portal cuando es el que limita', () => {
+    expect(FUENTE_DE_PUESTOS_EN_LINEA.google).toBe(FUENTE_EN_LINEA.google)
+    expect(FUENTE_DE_PUESTOS_EN_LINEA['portal-sin-google']).toBe(FUENTE_EN_LINEA['portal-sin-google'])
+    expect(FUENTE_DE_PUESTOS_EN_LINEA.portal).toBeNull()
+    expect(FUENTE_DE_PUESTOS_EN_LINEA['portal-limita']).toMatch(/registro del portal/)
   })
 })
