@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   diasHabiles, esFechaIso, mesesDelRango, periodoAnterior, presetActivo,
-  rangoDePreset, validarRango, ventanasMensuales, MAX_DIAS_RANGO,
+  rangoDePreset, validarRango, ventanasMensuales, MAX_DIAS_RANGO, ANIO_MIN, ANIO_MAX,
 } from './periodos'
 
 describe('esFechaIso', () => {
@@ -66,6 +66,26 @@ describe('validarRango', () => {
     expect(MAX_DIAS_RANGO).toBe(1826)
     expect(validarRango({ desde: '2021-01-01', hasta: '2025-12-31' }, HOY).corregido).toBe(false) // 1826 días
     expect(validarRango({ desde: '2020-12-31', hasta: '2025-12-31' }, HOY).corregido).toBe(true)  // 1827 días
+  })
+  it('un año fuera de 1900..2100 vuelve al mes y avisa (9999 colgaba ventanasMensuales)', () => {
+    expect([ANIO_MIN, ANIO_MAX]).toEqual([1900, 2100])
+    const mes = { desde: '2026-05-01', hasta: '2026-05-31' }
+    const motivo = 'Las fechas deben estar entre 1900 y 2100; se muestra el mes en curso.'
+    expect(validarRango({ desde: '2026-01-01', hasta: '9999-12-31' }, HOY)).toEqual({ rango: mes, corregido: true, motivo })
+    const ambos = validarRango({ desde: '9999-12-01', hasta: '9999-12-31' }, HOY)
+    expect(ambos.rango).toEqual(mes)
+    expect(ambos.corregido).toBe(true)
+    const bajo = validarRango({ desde: '0001-01-01', hasta: '2026-01-01' }, HOY)
+    expect(bajo.corregido).toBe(true)
+    expect(bajo.rango).toEqual(mes)
+  })
+  it('el límite de años: 2100 pasa y 2101 no', () => {
+    expect(validarRango({ desde: '2100-12-01', hasta: '2100-12-31' }, HOY).corregido).toBe(false)
+    expect(validarRango({ desde: '2101-01-01', hasta: '2101-01-02' }, HOY).corregido).toBe(true)
+  })
+  it('un rango validado siempre termina de partirse en ventanas', () => {
+    const { rango } = validarRango({ desde: '9999-12-01', hasta: '9999-12-31' }, HOY)
+    expect(ventanasMensuales(rango).length).toBeLessThanOrEqual(2)
   })
 })
 

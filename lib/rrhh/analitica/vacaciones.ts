@@ -32,6 +32,10 @@ export function porVencer(
   saldos: readonly SaldoAnalitico[], hoy: string, ventana = VENTANA_VENCIMIENTO_DIAS,
 ): SaldoAnalitico[] {
   return saldos
-    .filter(s => s.vencimiento !== null && diferenciaEnDias(hoy, s.vencimiento.fecha) <= ventana)
+    .filter(s => {
+      if (s.vencimiento === null) return false
+      const dias = diferenciaEnDias(hoy, s.vencimiento.fecha)
+      return dias >= 0 && dias <= ventana // un vencimiento ya pasado no está "por vencer"
+    })
     .sort((a, b) => a.vencimiento!.fecha.localeCompare(b.vencimiento!.fecha))
 }

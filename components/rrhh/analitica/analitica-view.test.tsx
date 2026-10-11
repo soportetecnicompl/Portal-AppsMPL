@@ -128,6 +128,12 @@ describe('AnaliticaView — pestañas y contenido', () => {
     render(<AnaliticaView datos={sucio} pestanaInicial="plantilla" aviso={null} />)
     expect(screen.getByText(/2 personas con fechas/)).toBeInTheDocument()
   })
+  it('la pestaña de vacaciones avisa que es una foto de hoy, sin importar el periodo', () => {
+    render(<AnaliticaView datos={DATOS} pestanaInicial="vacaciones" aviso={null} />)
+    expect(screen.getByText(/Foto de hoy/)).toHaveTextContent(
+      `Foto de hoy (${DATOS.hoy}): los saldos no dependen del periodo seleccionado.`,
+    )
+  })
   it('muestra el aviso de rango corregido', () => {
     render(<AnaliticaView datos={DATOS} pestanaInicial="plantilla" aviso="El rango supera los 5 años; se muestra el mes en curso." />)
     expect(screen.getByRole('status')).toHaveTextContent('supera los 5 años')
@@ -141,5 +147,20 @@ describe('AnaliticaView — pestañas y contenido', () => {
     expect(screen.queryByText('Por empresa')).toBeNull()
     rerender(<AnaliticaView datos={{ ...DATOS, plantilla: { ...DATOS.plantilla, porEmpresa: [{ clave: 'e1', etiqueta: 'MPL', valor: 12 }] } }} pestanaInicial="plantilla" aviso={null} />)
     expect(screen.getByText('Por empresa')).toBeInTheDocument()
+  })
+})
+
+vi.mock('@/lib/csv', async orig => ({ ...(await orig<typeof import('@/lib/csv')>()), descargarCsv: vi.fn() }))
+
+describe('AnaliticaView — exportar', () => {
+  it('Exportar CSV descarga la pestaña visible con su nombre', async () => {
+    const { descargarCsv } = await import('@/lib/csv')
+    vi.mocked(descargarCsv).mockClear()
+    render(<AnaliticaView datos={DATOS} pestanaInicial="ausentismo" aviso={null} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }))
+    expect(descargarCsv).toHaveBeenCalledTimes(1)
+    const [nombre, contenido] = vi.mocked(descargarCsv).mock.calls[0]!
+    expect(nombre).toBe('analitica-ausentismo-2026-05-01-a-2026-05-31.csv')
+    expect(contenido.split('\r\n')[0]).toBe('Indicador,Detalle,Periodo,Valor')
   })
 })
