@@ -107,6 +107,21 @@ describe('crearUsuario', () => {
     })
   })
 
+  // §9: `cambiarAlIngresar` se PROPAGA, no se fija. Los demas tests pasan `true`, asi que un
+  // `changePasswordAtNextLogin: true` escrito a mano los dejaba a todos en verde y un alta hecha
+  // "sin cambio obligatorio" forzaria el cambio igual, en silencio.
+  it('cambiarAlIngresar: false se propaga: la cuenta se crea SIN cambio obligatorio', async () => {
+    fetchMock.mockResolvedValue(ok(usuario('ana.paz@mpl.hn')))
+
+    await crearUsuario(TENANT, {
+      correo: 'ana.paz@mpl.hn', nombre: 'Ana', apellido: 'Paz',
+      contrasena: 'Temporal-123', ou: '/Personal', cambiarAlIngresar: false,
+    })
+
+    const init = fetchMock.mock.calls[0][1] as RequestInit
+    expect(JSON.parse(init.body as string).changePasswordAtNextLogin).toBe(false)
+  })
+
   it('el 409 de duplicado sale traducido', async () => {
     fetchMock.mockResolvedValue(falla(409, { error: { code: 409, message: 'Entity already exists.', errors: [{ reason: 'duplicate' }] } }))
     await expect(crearUsuario(TENANT, {
