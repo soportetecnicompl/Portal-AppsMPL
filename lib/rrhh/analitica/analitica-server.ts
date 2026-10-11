@@ -86,7 +86,7 @@ export async function getAnalitica(
     leer<EvaluacionAnalitica>('rrhh_evaluaciones', COLUMNAS_EVALUACION),
     leer<ProcesoAnalitico>('rrhh_procesos', COLUMNAS_PROCESO, q => q.in('estado', ['abierto', 'bloqueado'])),
     getFeriados(),
-    getSaldosDelPadron(rango.hasta > hoy ? hoy : rango.hasta, ambito),
+    getSaldosDelPadron(hoy, ambito) // vacaciones: siempre la foto de hoy, no depende del periodo,
   ])
 
   const ausencias: AusenciaAnalitica[] = soloDelConjunto(ausenciasPorVentana.flat(), ids).map(a => ({

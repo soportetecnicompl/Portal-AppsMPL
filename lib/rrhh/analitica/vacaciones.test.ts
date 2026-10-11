@@ -41,6 +41,14 @@ describe('porVencer', () => {
     ]
     expect(porVencer(items, HOY).map(x => x.employee_id)).toEqual(['hoy', '90'])
   })
+  it('un vencimiento ya pasado no es "por vencer": ayer no, hoy y +90 sí', () => {
+    const items = [
+      s('ayer', 5, 'd1', v('2026-02-28')),  // -1 día
+      s('hoy', 5, 'd1', v('2026-03-01')),   // 0
+      s('90', 5, 'd1', v('2026-05-30')),    // +90
+    ]
+    expect(porVencer(items, HOY).map(x => x.employee_id)).toEqual(['hoy', '90'])
+  })
   it('ordena por fecha de vencimiento', () => {
     const items = [s('b', 5, 'd1', v('2026-04-10')), s('a', 5, 'd1', v('2026-03-10'))]
     expect(porVencer(items, HOY).map(x => x.employee_id)).toEqual(['a', 'b'])

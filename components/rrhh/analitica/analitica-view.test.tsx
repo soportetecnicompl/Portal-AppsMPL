@@ -128,6 +128,12 @@ describe('AnaliticaView — pestañas y contenido', () => {
     render(<AnaliticaView datos={sucio} pestanaInicial="plantilla" aviso={null} />)
     expect(screen.getByText(/2 personas con fechas/)).toBeInTheDocument()
   })
+  it('la pestaña de vacaciones avisa que es una foto de hoy, sin importar el periodo', () => {
+    render(<AnaliticaView datos={DATOS} pestanaInicial="vacaciones" aviso={null} />)
+    expect(screen.getByText(/Foto de hoy/)).toHaveTextContent(
+      `Foto de hoy (${DATOS.hoy}): los saldos no dependen del periodo seleccionado.`,
+    )
+  })
   it('muestra el aviso de rango corregido', () => {
     render(<AnaliticaView datos={DATOS} pestanaInicial="plantilla" aviso="El rango supera los 5 años; se muestra el mes en curso." />)
     expect(screen.getByRole('status')).toHaveTextContent('supera los 5 años')

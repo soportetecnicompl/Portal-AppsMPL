@@ -221,6 +221,7 @@ export function AnaliticaView({
 
         {pestana === 'vacaciones' && (
           <>
+            <p className="text-sm text-ink-60">Foto de hoy ({datos.hoy}): los saldos no dependen del periodo seleccionado.</p>
             <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
               <Tarjeta titulo="Días de vacaciones acumulados" valor={String(v.total)} />
               <Tarjeta titulo="Con más de 30 días" valor={String(v.sobreUmbral)} ayuda="Personas con más de 30 días de saldo" />
