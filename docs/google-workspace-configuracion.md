@@ -343,6 +343,8 @@ Con un empleado de prueba (no uno real), en este orden:
    cuentas activas de gente que ya no está en `employees` (idealmente ninguna, salvo que se arme el
    escenario a propósito), cuentas en Google sin dueño en el portal (buzones compartidos, alias),
    y empleados activos sin cuenta creada todavía.
+   Si hay una cuenta activa de un ex empleado, **Suspender** abre una confirmación con la casilla
+   "Liberar la licencia" (marcada): confirmá en la consola que quedó suspendida y sin licencia.
 7. **Entrar como un usuario con rol `tecnico`** en IT Manager → observar que ve el estado de la
    cuenta de Google y el botón de resetear, pero **no** ve botones de alta ni de suspensión/
    reactivación → y, si de todas formas se invoca esa acción a mano (por ejemplo llamando la
@@ -373,8 +375,9 @@ quien configura.
    `conditionNotMet`, corregí `STATUS_SIN_PUESTOS` y `RAZON_SIN_PUESTOS` en
    `lib/google/licencias-escritura.ts`. Es el único modo de saberlo. Después devolvé el total a su
    valor real.
-7. **Cerrar sesiones** → confirmá que la sesión abierta se corta, teniendo en cuenta que Google
-   tarda **hasta 10 minutos** en propagarlo.
+7. **Cerrar sesiones** → el botón abre una confirmación (con el aviso del retardo adentro); confirmá
+   y verificá que la sesión abierta se corta, teniendo en cuenta que Google tarda **hasta 10 minutos**
+   en propagarlo.
 8. **Quitar una licencia** → confirmá en la consola que la cuenta ya no la tiene.
 9. **Un plan recién comprado se puede asignar.** Cargá un `google_sku_id` (escribiéndolo con "Otro")
    en una licencia que **nadie** tiene asignada en Google y confirmá que aparece en el selector
