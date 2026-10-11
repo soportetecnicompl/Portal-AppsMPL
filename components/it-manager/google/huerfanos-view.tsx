@@ -49,8 +49,10 @@ function BloqueDeEmpresa({ bloque }: { bloque: BloqueEmpresa }) {
   const [confirmando, setConfirmando] = useState<{ correo: string; liberar: boolean } | null>(null)
   const { role } = usePerms()
 
-  // Cosmético: quien decide es `requireAccionGoogle` en el servidor. Esto solo evita ofrecer una
-  // casilla cuya suspensión el servidor rechazaría entera.
+  // Cosmético: quien decide es `requireAccionGoogle` en el servidor. Esto solo evita ofrecer un
+  // control que el servidor rechazaría. La página se abre con `ver` (que el `tecnico` tiene) pero
+  // suspender exige `suspender` (sólo el `admin`): sin él la lista se ve y el botón no se pinta.
+  const puedeSuspender = puedeGoogle(role, 'suspender')
   const puedeLiberar = puedeGoogle(role, 'quitar_licencia')
 
   if (bloque.error) {
@@ -74,18 +76,20 @@ function BloqueDeEmpresa({ bloque }: { bloque: BloqueEmpresa }) {
           <li key={x.correo} className="py-1.5">
             <div className="flex items-center justify-between">
               <span>{x.correo} <span className="text-ink-60">— {x.nombre}</span></span>
-              <button
-                type="button"
-                disabled={pendiente}
-                onClick={() => {
-                  setError(null)
-                  // Marcada solo si el rol puede liberar: sin ese permiso la casilla ni se ofrece.
-                  setConfirmando({ correo: x.correo, liberar: puedeLiberar })
-                }}
-                className="border border-red-200 text-red-700 text-xs px-2 py-1 rounded-sm disabled:opacity-40"
-              >
-                Suspender
-              </button>
+              {puedeSuspender && (
+                <button
+                  type="button"
+                  disabled={pendiente}
+                  onClick={() => {
+                    setError(null)
+                    // Marcada solo si el rol puede liberar: sin ese permiso la casilla ni se ofrece.
+                    setConfirmando({ correo: x.correo, liberar: puedeLiberar })
+                  }}
+                  className="border border-red-200 text-red-700 text-xs px-2 py-1 rounded-sm disabled:opacity-40"
+                >
+                  Suspender
+                </button>
+              )}
             </div>
 
             {/* Este panel NO reusa `FormularioSuspender`, a propósito: ese formulario existe para

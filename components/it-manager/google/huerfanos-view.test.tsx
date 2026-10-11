@@ -7,7 +7,7 @@ import type { Cruce } from '@/lib/google/cruce'
 const { suspenderGoogle } = vi.hoisted(() => ({ suspenderGoogle: vi.fn() }))
 vi.mock('@/lib/it-manager/google-actions', () => ({ suspenderGoogle }))
 
-// `admin` puede quitar licencias; `tecnico` no (ver `lib/google/permisos.ts`).
+// `admin` puede suspender y quitar licencias; `tecnico` no (ver `lib/google/permisos.ts`).
 const rol = vi.hoisted(() => ({ actual: 'admin' as 'admin' | 'tecnico' | 'viewer' }))
 vi.mock('../permission-context', () => ({ usePerms: () => ({ role: rol.actual }) }))
 
@@ -116,32 +116,24 @@ describe('panel de cuentas huérfanas', () => {
     })
   })
 
-  // El servidor exige `quitar_licencia` apenas llega `liberarLicencia: true` y rechazaría la
-  // suspensión entera: sin el permiso la casilla no se ofrece y viaja false.
-  describe('sin el permiso quitar_licencia', () => {
-    it('no ofrece la casilla ni su explicación', async () => {
-      rol.actual = 'tecnico'
-      const user = userEvent.setup()
-      vista()
-      await user.click(screen.getByRole('button', { name: 'Suspender' }))
+  // La página del panel se abre con `ver`, que el `tecnico` también tiene, pero el servidor exige
+  // `suspender` (sólo el `admin`). Un botón que el servidor va a rechazar promete algo falso: sin
+  // el permiso no se renderiza. La lista sigue a la vista: ver quién quedó activo sirve igual.
+  describe('sin el permiso suspender', () => {
+    it.each(['tecnico', 'viewer'] as const)('el %s ve la lista pero no el botón Suspender', rolSinPermiso => {
+      rol.actual = rolSinPermiso
+      vista(cruceDos)
 
-      expect(screen.queryByRole('checkbox')).toBeNull()
-      expect(screen.queryByText(/liberar la licencia/i)).toBeNull()
-      expect(screen.queryByText(/se sigue cobrando/i)).toBeNull()
+      expect(screen.getByText(/ana\.paz@mpl\.hn/)).toBeTruthy()
+      expect(screen.getByText(/luis\.mejia@mpl\.hn/)).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Suspender' })).toBeNull()
     })
 
-    it('suspende igual y manda liberarLicencia: false', async () => {
-      rol.actual = 'tecnico'
-      suspenderGoogle.mockResolvedValue({ success: true })
-      const user = userEvent.setup()
-      vista()
-      await user.click(screen.getByRole('button', { name: 'Suspender' }))
-      await user.click(screen.getByRole('button', { name: /^confirmar suspensión$/i }))
+    it('el admin sí lo ve (el contraste)', () => {
+      rol.actual = 'admin'
+      vista(cruceDos)
 
-      await waitFor(() => expect(suspenderGoogle).toHaveBeenCalledTimes(1))
-      expect(suspenderGoogle).toHaveBeenCalledWith({
-        employeeId: 'emp-1', nota: NOTA, cerrarSesiones: true, liberarLicencia: false,
-      })
+      expect(screen.getAllByRole('button', { name: 'Suspender' })).toHaveLength(2)
     })
   })
 
