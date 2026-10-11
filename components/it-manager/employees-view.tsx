@@ -17,6 +17,7 @@ import { hijosDe, etiquetaEquipo } from '@/lib/it-manager/vinculos'
 import { BotonExportar, Field, INP, InfoRow, Modal, Toasts, useConfirm, usePestanas, useToast } from './ui'
 import { PanelCuentaGoogle } from './google/panel-cuenta'
 import { puedeGoogle } from '@/lib/google/permisos'
+import { puestosDeLicencia, FUENTE_EN_LINEA, type ConsumoPorEmpresa } from '@/lib/google/consumo'
 
 const SEDE_BADGE: Record<string, string> = {
   TGU: 'bg-info-10 text-info-150',
@@ -73,7 +74,16 @@ interface Props {
   allAssignments: Assignment[]
   /** Catálogo de RRHH. El departamento dejó de ser texto libre: ver el select de abajo. */
   departamentos: Departamento[]
+  /**
+   * Cuántas asignaciones tiene cada SKU en Google, por empresa. Opcional y vacío por defecto: es un
+   * dato accesorio, y si Google no contestó (o el rol no ve Google) «Asignar licencia» cae al
+   * conteo interno, etiquetado, y NUNCA esconde una licencia por no haber podido leer Google.
+   */
+  consumo?: ConsumoPorEmpresa
 }
+
+/** Sin dato de Google: referencia estable, y nunca un `{}` nuevo por render. */
+const SIN_CONSUMO: ConsumoPorEmpresa = {}
 
 /**
  * Sin 'create': el alta del padrón se hace en RRHH desde el Incremento 3.
@@ -105,6 +115,8 @@ interface PanelProps {
   empLicenses: License[]
   availableAssets: Asset[]
   assignableLicenses: License[]
+  /** El consumo de Google con el que se rotulan los puestos disponibles; ver `Props.consumo`. */
+  consumo?: ConsumoPorEmpresa
   quickAsset: string
   setQuickAsset: (v: string) => void
   quickLicense: string
@@ -120,6 +132,7 @@ interface PanelProps {
 /** Se exporta para que employees-view.test.tsx pruebe el juego de pestañas por rol renderizando. */
 export function EmployeeDetailPanel(p: PanelProps) {
   const { selected, viewTab, setViewTab, empAssets, empLicenses, availableAssets, assignableLicenses, compact } = p
+  const consumo = p.consumo ?? SIN_CONSUMO
   const { canEdit, role } = usePerms()
   const veGoogle = puedeGoogle(role, 'ver')
   const pestanas = veGoogle ? PESTANAS_CON_GOOGLE : PESTANAS_BASE
@@ -299,10 +312,13 @@ export function EmployeeDetailPanel(p: PanelProps) {
                   <select className={`${INP} flex-1`} value={p.quickLicense} onChange={e => p.setQuickLicense(e.target.value)}>
                     <option value="">— Seleccionar licencia —</option>
                     {assignableLicenses.map(l => {
-                      const slots = l.total_units - (l.assigned_count ?? 0)
+                      // "Disponibles" es una afirmación sobre puestos: con dato de Google es la cifra
+                      // de Google; si no, la del padrón y la opción lo dice (`puestosDeLicencia`).
+                      const { disponibles: slots, fuente } = puestosDeLicencia(l, consumo)
+                      const fuenteEnLinea = FUENTE_EN_LINEA[fuente]
                       return (
                         <option key={l.id} value={l.id}>
-                          {l.name}{l.plan ? ` · ${l.plan}` : ''} ({slots} disponible{slots !== 1 ? 's' : ''})
+                          {l.name}{l.plan ? ` · ${l.plan}` : ''} ({slots} disponible{slots !== 1 ? 's' : ''}{fuenteEnLinea ? ` ${fuenteEnLinea}` : ''})
                         </option>
                       )
                     })}
@@ -330,7 +346,7 @@ export function EmployeeDetailPanel(p: PanelProps) {
 }
 
 // ─── Main component ───────────────────────────────────────────
-export function EmployeesView({ employees, assets, licenses, allAssignments, departamentos }: Props) {
+export function EmployeesView({ employees, assets, licenses, allAssignments, departamentos, consumo = SIN_CONSUMO }: Props) {
   const router = useRouter()
   const { canCreate, canEdit, canDelete } = usePerms()
   const [isPending, startTransition] = useTransition()
@@ -362,7 +378,10 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
   const empLicenseIds = selected ? allAssignments.filter(a => a.employee_id === selected.id).map(a => a.license_id) : []
   const empLicenses = licenses.filter(l => empLicenseIds.includes(l.id))
   const availableAssets = assets.filter(a => a.status === 'available')
-  const assignableLicenses = licenses.filter(l => !empLicenseIds.includes(l.id) && (l.assigned_count ?? 0) < l.total_units)
+  // Se esconden las llenas, así que esta cifra DECIDE qué se puede elegir: si Google dice que está
+  // llena no se ofrece (la rechazaría después) aunque el padrón diga que sobran, y sin dato de Google
+  // el que decide es el conteo interno, como antes de que esta pantalla supiera de Google.
+  const assignableLicenses = licenses.filter(l => !empLicenseIds.includes(l.id) && !puestosDeLicencia(l, consumo).llena)
 
   function openEdit(e: Employee) {
     setForm({
@@ -459,7 +478,7 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
     selected: selected!,
     viewTab, setViewTab,
     empAssets, empLicenses,
-    availableAssets, assignableLicenses,
+    availableAssets, assignableLicenses, consumo,
     quickAsset, setQuickAsset,
     quickLicense, setQuickLicense,
     onUnassignAsset: handleUnassignAsset,
