@@ -138,7 +138,7 @@ describe('saldos, contratos, evaluaciones y procesos', () => {
     const ev = (id: string, estado: string, creadaEl: string, enviada: string | null) =>
       ({ employee_id: id, estado, periodo: '2026', created_at: creadaEl, enviada_el: enviada ? `${enviada}T10:00:00Z` : null })
     const f = armarDetalle(base({ evaluaciones: [
-      ev('A', 'enviada', '2026-03-01T00:00:00Z', '2026-03-02'),  // primer día del rango
+      ev('A', 'enviada', '2026-03-01T06:00:00Z', '2026-03-02'),  // primer día del rango (medianoche en Honduras)
       ev('B', 'firmada', '2026-03-31T23:59:59Z', '2026-03-31'),  // último día del rango
       ev('C', 'enviada', '2026-01-01T10:00:00Z', '2026-02-01'),  // vieja, solo por sin firmar
     ] })).evaluaciones

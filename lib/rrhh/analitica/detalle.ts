@@ -4,6 +4,7 @@ import { diferenciaEnDias } from '@/lib/rrhh/tablero'
 import type { TipoAlcance } from '../alcance'
 import { cuentaComoAusentismo, type AusenciaAnalitica, type IncapacidadAnalitica } from './ausentismo'
 import type { ContratoAnalitico, EvaluacionAnalitica, ProcesoAnalitico } from './contratos'
+import { diaEnHonduras } from './dia-en-honduras'
 import { altasEn, bajasEn, fechasIncompletas, plantillaA, sinFechaDeBaja } from './plantilla'
 import type { PersonaAnalitica, Rango } from './tipos'
 import { UMBRAL_SALDO_DIAS, VENTANA_VENCIMIENTO_DIAS, type SaldoAnalitico } from './vacaciones'
@@ -156,8 +157,8 @@ export function armarDetalle(e: EntradaDetalle): DetalleAnalitica {
 
   const evaluaciones: FilaEvaluacion[] = []
   for (const v of e.evaluaciones) {
-    const creada = v.created_at.slice(0, 10)
-    const enviada = v.enviada_el ? v.enviada_el.slice(0, 10) : null
+    const creada = diaEnHonduras(v.created_at)
+    const enviada = v.enviada_el ? diaEnHonduras(v.enviada_el) : null
     const dias = enviada ? diferenciaEnDias(enviada, e.hoy) : null
     const sinFirmar30 = v.estado === 'enviada' && dias !== null && dias > 30
     const enPeriodo = enRango(creada, e.rango)
