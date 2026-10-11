@@ -5,6 +5,7 @@ import { destinoDePortada } from '@/lib/rrhh/portada'
 import { fechaEnHonduras } from '@/lib/it-manager/fechas'
 import { getAnalitica } from '@/lib/rrhh/analitica/analitica-server'
 import { leerParametros } from '@/lib/rrhh/analitica/parametros'
+import { recortarDetalle } from '@/lib/rrhh/analitica/recorte'
 import { AnaliticaView } from '@/components/rrhh/analitica/analitica-view'
 import { Migaja } from '@/components/migaja'
 
@@ -24,13 +25,15 @@ export default async function AnaliticaPage({
   const { rango, comparar, pestana, aviso } = leerParametros(await searchParams, hoy)
   const miEmployeeId = await miColaboradorId(email)
 
-  const datos = await getAnalitica({ ambito, alcance, empresas, miEmployeeId }, { rango, comparar, hoy })
+  const { detalle: completo, ...datos } = await getAnalitica({ ambito, alcance, empresas, miEmployeeId }, { rango, comparar, hoy })
+  // A la pantalla viaja el detalle recortado (con el total real de cada lista), nunca el completo.
+  const { detalle, totales } = recortarDetalle(completo)
 
   return (
     <div>
       <div className="px-6 pt-6"><Migaja /></div>
       <h1 className="px-6 pt-2 text-title text-brand-100">Analítica</h1>
-      <AnaliticaView datos={datos} pestanaInicial={pestana} aviso={aviso} />
+      <AnaliticaView datos={datos} pestanaInicial={pestana} aviso={aviso} detalle={detalle} totales={totales} />
     </div>
   )
 }

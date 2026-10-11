@@ -192,12 +192,14 @@ describe('getAnalitica — el doble cerrojo de alcance (alcance todos, una sola 
     expect(r.vacaciones.sobreUmbral).toBe(0)
   })
 
-  it('nombresDePersonas son exactamente las del alcance y fueraHoy no nombra a nadie ajeno', async () => {
+  it('los nombres son exactamente los del alcance y fueraHoy no nombra a nadie ajeno', async () => {
     const r = await getAnalitica(ctxTodos(), params)
-    expect(r.nombresDePersonas).toEqual({ e1: 'Ana Pérez', e2: 'Luis Mejía' })
+    expect('nombresDePersonas' in r).toBe(false)
+    expect(r.detalle.plantilla.map(f => [f.id, f.nombre])).toEqual([['e1', 'Ana Pérez'], ['e2', 'Luis Mejía']])
     const nombres = r.ausentismo.fueraHoy.map(f => f.colaborador)
     expect(nombres.sort()).toEqual(['Ana Pérez', 'Luis Mejía'])
     expect(JSON.stringify(r)).not.toContain('Zoe')
+    expect(JSON.stringify(r)).not.toContain('x9')
   })
 })
 
