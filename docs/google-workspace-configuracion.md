@@ -224,9 +224,13 @@ nadie la tenga asignada todavía.
 
 ## Cuando algo no funciona
 
-Estos son los mensajes que produce `lib/google/errores.ts` (`traducirError`) a partir de lo que
-responde Google, y qué revisar en cada caso. Es una traducción, no un catálogo completo de errores
-de Google: cualquier código no cubierto abajo cae en el último ítem.
+Hay **dos traductores**, y no dicen lo mismo con el mismo código de Google: el mismo 404 o 412 se
+explica distinto según se esté tocando una **cuenta** o una **licencia**. Primero la sección de
+cuentas (`lib/google/errores.ts`, `traducirError`) y después la de licencias
+(`lib/google/licencias-escritura.ts`, `traducirFalloDeLicencia`). Es una traducción, no un catálogo
+completo de errores de Google: cualquier código no cubierto cae en el último ítem de su sección.
+
+### Operaciones de cuenta (alta, restablecer contraseña, suspender, códigos de respaldo)
 
 - **"La cuenta de servicio no está autorizada en `<dominio>`. Revisá la delegación de todo el
   dominio..."** (Google respondió 401 o 403) → El caso más común. Revisar, en ese tenant
@@ -237,11 +241,12 @@ de Google: cualquier código no cubierto abajo cae en el último ítem.
 - **"Ya existe una cuenta con ese correo en `<dominio>`"** (409, o `razon === 'duplicate'`) → La
   cuenta ya existe en Google con ese correo exacto. Buscarla en `admin.google.com` antes de
   reintentar el alta; puede que ya esté creada de un intento anterior o manualmente.
-- **"Esa cuenta no existe en `<dominio>`"** (404) → El correo cargado en la ficha del empleado no
+- **"Esa cuenta no existe en `<dominio>`"** (404, **en una operación de cuenta**) → El correo cargado en la ficha del empleado no
   tiene cuenta en ese tenant. Confirmar el correo en la ficha, y si la cuenta se creó con otro
   correo o en otro dominio.
 - **"Esa persona todavía no activó la verificación en dos pasos..."** (412, o el mensaje de Google
-  menciona 2SV/two-step) → Google no genera códigos de respaldo para una cuenta sin 2FA activo. La
+  menciona 2SV/two-step, **solo en una operación de cuenta**: en la práctica, generar códigos de
+  respaldo) → Google no genera códigos de respaldo para una cuenta sin 2FA activo. La
   persona tiene que activarlo ella misma (o un admin, desde `admin.google.com`) antes de que el
   portal pueda generarle códigos.
 - **"La contraseña no cumple la política del dominio"** (400 con "password" en el mensaje de
@@ -252,6 +257,45 @@ de Google: cualquier código no cubierto abajo cae en el último ítem.
 - **"Google respondió `<status>`: `<mensaje>`"** (cualquier otro caso) → El texto crudo de Google.
   No es lindo, pero es buscable: copiar el mensaje tal cual y buscarlo en la documentación de la
   Admin SDK o del error correspondiente.
+
+### Operaciones de licencia (asignar, quitar, leer las asignaciones)
+
+Acá un 412 **no** significa verificación en dos pasos, ni un 404 "esa cuenta no existe", ni un 409
+"ya existe una cuenta": esos tres mensajes son de las operaciones de cuenta y, en una licencia,
+mandarían a revisar lo que no es. Si ves uno de ellos al asignar o quitar una licencia, es un error
+del portal, no de Google.
+
+- **"Esa persona ya tiene esa licencia asignada."** (409 o 412 con razón `duplicate`, al asignar)
+  → No hay nada que arreglar: la licencia ya está puesta. Refrescá la ficha. Si la ficha seguía
+  mostrando "Sin licencia", la lectura estaba vieja o no se pudo hacer (ver más abajo).
+- **"Google no encontró lo que se quiso asignar: o el SKU de la licencia no existe (o está mal
+  escrito), o la cuenta no existe en `<dominio>`. Revisá las dos cosas."** (404, al asignar) → El
+  portal **no sabe cuál de las dos** es, y por eso nombra las dos. El SKU se puede escribir a mano
+  (opción "Otro" del selector), así que un SKU mal tipeado da lo mismo que una cuenta inexistente.
+  Revisar primero el SKU de la licencia en IT Manager → Licencias, y después que la cuenta exista en
+  `<dominio>`.
+- **"Google rechazó la asignación: no quedan puestos de esa licencia. El total que figura en el
+  portal lo cargaste vos y puede estar desactualizado..."** (412 con razón `conditionNotMet`, al
+  asignar) → Falta de puestos. Ver "En plan anual solo se puede asignar hasta lo comprado", más
+  arriba: se revisa en `admin.google.com` cuántos hay contratados y se corrige el total de la
+  licencia en el portal. Ojo: ese par 412 + `conditionNotMet` es **una suposición sin verificar**; si
+  el rechazo real viene con otro código, vas a ver el texto crudo de Google en su lugar.
+- **"La cuenta de servicio no está autorizada en `<dominio>`..."** (401 o 403, en cualquiera de las
+  tres operaciones) → Es el mismo mensaje y la misma causa que en las cuentas: la delegación del
+  dominio. Ver el primer ítem de la sección anterior.
+- **"Google respondió `<status>`: `<mensaje>`"** (cualquier otro caso) → El texto crudo de Google,
+  buscable igual que arriba.
+
+Dos situaciones que **no** son un mensaje de error traducido:
+
+- **Quitar una licencia que la persona no tiene** (404 al quitar) se da por cumplido: el resultado
+  es el que se pedía, y la acción se repite también desde la suspensión.
+- **"No se pudo consultar la licencia"** en la ficha del empleado: la Licensing API no contestó al
+  leer las asignaciones. **No** quiere decir que la persona no tenga licencia, y por eso la ficha no
+  ofrece "Asignar" ni "Quitar" mientras tanto: no se sabe qué tiene. Reintentá en un momento; la
+  ficha sigue funcionando con el resto de los datos. (La ficha lee las licencias en vivo, sin
+  caché. La página del módulo de Licencias, en cambio, usa una lectura con caché de 5 minutos y, si
+  Google no contesta, simplemente no muestra el conteo.)
 
 ## Verificación, una vez configurado
 
