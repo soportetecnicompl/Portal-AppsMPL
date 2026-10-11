@@ -421,7 +421,7 @@ describe('suspenderGoogle con liberarLicencia', () => {
     obtenerUsuario.mockResolvedValue(CUENTA)
     actualizarUsuario.mockResolvedValue({ ...CUENTA, suspended: true })
     cerrarSesionesGoogleApi.mockResolvedValue(undefined)
-    quitarLicencia.mockResolvedValue(undefined)
+    quitarLicencia.mockResolvedValue(true)
     leerAsignacionesOFallar.mockResolvedValue(new Map([['ana.paz@mpl.hn', LICENCIA]]))
   })
 
@@ -434,6 +434,18 @@ describe('suspenderGoogle con liberarLicencia', () => {
       ...DB_Y_EMPRESA, 'jefe@mpl.hn', 'google_license_revoke',
       expect.stringContaining('1010020020'), { employeeId: 'emp-1' },
     )
+  })
+
+  // Entre la lectura y el DELETE otro operador pudo quitarla: el 404 perdonado (false) no es un
+  // fallo de la suspensión, pero tampoco puede dejar un `google_license_revoke` inventado.
+  it('si la licencia ya no estaba al quitarla (404 perdonado), suspende con éxito y NO registra la liberación', async () => {
+    quitarLicencia.mockResolvedValue(false)
+
+    const res = await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció', liberarLicencia: true })
+
+    expect(res.success).toBe(true)
+    expect(quitarLicencia).toHaveBeenCalledTimes(1)
+    expect(logActivity.mock.calls.map(c => c[3])).toEqual(['google_user_suspend'])
   })
 
   // Lo que la casilla NO marcada promete: que no se toque la licencia.
@@ -921,7 +933,7 @@ describe('quitarLicenciaGoogle', () => {
       data: { id: 'emp-1', first_name: 'Ana', last_name: 'Paz', email: 'ana.paz@mpl.hn', empresa_id: 'e1' },
     })
     obtenerUsuario.mockResolvedValue(CUENTA)
-    quitarLicencia.mockResolvedValue(undefined)
+    quitarLicencia.mockResolvedValue(true)
   })
 
   it('quita y lo registra', async () => {
@@ -934,6 +946,21 @@ describe('quitarLicenciaGoogle', () => {
       ...DB_Y_EMPRESA, 'jefe@mpl.hn', 'google_license_revoke',
       expect.stringContaining('1010020020'), { employeeId: 'emp-1' },
     )
+  })
+
+  // El invariante de la bitácora: `quitarLicencia` perdona el 404 (devuelve false). Sigue siendo éxito,
+  // pero NO puede quedar escrito que se quitó algo que no existía. La Server Action es un endpoint
+  // POST: dos pestañas o dos operadores pasan por encima del botón que ya no se ofrece.
+  it('si no había nada que quitar (404 perdonado) devuelve success pero NO registra', async () => {
+    quitarLicencia.mockResolvedValue(false)
+
+    const res = await quitarLicenciaGoogle({ employeeId: 'emp-1', skuId: '1010020020' })
+
+    expect(res.success).toBe(true)
+    expect(quitarLicencia).toHaveBeenCalledTimes(1)
+    expect(logActivity).not.toHaveBeenCalled()
+    // La caché sí se invalida: la ficha tiene que enterarse de que ya no hay licencia.
+    expect(invalidarCacheDeLicencias).toHaveBeenCalledWith(TENANT)
   })
 
   it('después de quitar invalida la caché de ese tenant', async () => {

@@ -151,22 +151,23 @@ describe('asignarLicencia', () => {
 })
 
 describe('quitarLicencia', () => {
-  it('manda DELETE con el correo escapado en la ruta', async () => {
+  it('manda DELETE con el correo escapado en la ruta, y devuelve true: quitó algo', async () => {
     fetchMock.mockResolvedValue(ok())
 
-    await quitarLicencia(TENANT, '1010020020', 'ana.paz@mpl.hn')
+    expect(await quitarLicencia(TENANT, '1010020020', 'ana.paz@mpl.hn')).toBe(true)
 
     const [url, init] = fetchMock.mock.calls[0]
     expect(url).toBe('https://licensing.googleapis.com/apps/licensing/v1/product/Google-Apps/sku/1010020020/user/ana.paz%40mpl.hn')
     expect((init as RequestInit).method).toBe('DELETE')
   })
 
-  it('quitar una licencia que no tiene no es un error', async () => {
+  // `false` y no `undefined`: quien escribe la bitácora tiene que distinguir "quité algo" de "no había nada".
+  it('quitar una licencia que no tiene no es un error, y devuelve false: no quitó nada', async () => {
     fetchMock.mockResolvedValue(falla(404, {
       error: { code: 404, message: 'Not Found', errors: [{ reason: 'notFound' }] },
     }))
 
-    await expect(quitarLicencia(TENANT, '1010020020', 'ana.paz@mpl.hn')).resolves.toBeUndefined()
+    await expect(quitarLicencia(TENANT, '1010020020', 'ana.paz@mpl.hn')).resolves.toBe(false)
   })
 
   it('cualquier otro fallo al quitar sí lanza', async () => {

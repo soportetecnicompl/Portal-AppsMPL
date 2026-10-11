@@ -123,24 +123,33 @@ export async function asignarLicencia(
   throw new ErrorGoogle(fallo.status, traducirFalloDeLicencia(fallo, tenant, 'asignar'))
 }
 
+/**
+ * Quita la licencia. Devuelve `true` si QUITÓ algo y `false` si no había nada que quitar (el 404).
+ *
+ * Los dos casos son un éxito para quien pidió quitarla —el resultado deseado ya está—, pero NO son
+ * el mismo hecho: quien escribe la bitácora de auditoría tiene que poder distinguirlos, porque un
+ * renglón "licencia quitada" por algo que no existía es un hecho inventado. Por eso el 404 perdonado
+ * no se devuelve como `undefined` igual que el éxito.
+ */
 export async function quitarLicencia(
   tenant: TenantGoogle,
   skuId: string,
   correo: string,
-): Promise<void> {
+): Promise<boolean> {
   const respuesta = await pedir(
     tenant,
     `/product/${PRODUCTO}/sku/${skuId}/user/${encodeURIComponent(correo)}`,
     { method: 'DELETE' },
   )
-  if (respuesta.ok) return
+  if (respuesta.ok) return true
 
   const cuerpo = await respuesta.json().catch(() => null)
   const fallo = leerFallo(respuesta.status, cuerpo)
 
   // Quitar una licencia que la persona no tiene es el resultado deseado, no un fallo: la acción
-  // es idempotente a propósito, porque se la llama también desde la suspensión.
-  if (fallo.status === 404) return
+  // es idempotente a propósito, porque se la llama también desde la suspensión. Pero se devuelve
+  // `false`: no se quitó nada, y la bitácora no puede decir que sí.
+  if (fallo.status === 404) return false
 
   throw new ErrorGoogle(fallo.status, traducirFalloDeLicencia(fallo, tenant, 'quitar'))
 }

@@ -351,18 +351,24 @@ export async function suspenderGoogle(entrada: {
             'quitala desde admin.google.com.',
           )
         } else if (asignada?.skuId) {
+          let quitada = false
           try {
-            await quitarLicencia(ctx.tenant, asignada.skuId, ctx.correo)
+            quitada = await quitarLicencia(ctx.tenant, asignada.skuId, ctx.correo)
           } finally {
             // También si falla: un tiempo de espera agotado puede haber quitado igual, y la caché
             // vieja haría que la ficha mintiera.
             invalidarCacheDeLicencias(ctx.tenant)
           }
-          await logActivity(
-            ctx.db, ctx.empleado.empresa_id, actor, 'google_license_revoke',
-            `Licencia de Google liberada al suspender: ${asignada.skuId} de ${ctx.correo}`,
-            { employeeId: ctx.empleado.id },
-          )
+          // Sólo se registra si realmente se quitó. Entre la lectura de arriba y este DELETE otro
+          // operador (o el admin de Google) pudo haberla quitado: el 404 se perdona como éxito y NO
+          // deja renglón, porque sería un hecho inventado en la bitácora de auditoría.
+          if (quitada) {
+            await logActivity(
+              ctx.db, ctx.empleado.empresa_id, actor, 'google_license_revoke',
+              `Licencia de Google liberada al suspender: ${asignada.skuId} de ${ctx.correo}`,
+              { employeeId: ctx.empleado.id },
+            )
+          }
         }
       } catch (e) {
         fallos.push(`no se pudo liberar su licencia: ${(e as Error).message}`)
@@ -542,17 +548,25 @@ export async function quitarLicenciaGoogle(entrada: {
     const ctx = await cuentaExistente(entrada.employeeId, ambito)
     if ('error' in ctx) return { error: ctx.error }
 
+    let quitada = false
     try {
-      await quitarLicencia(ctx.tenant, skuId, ctx.correo)
+      quitada = await quitarLicencia(ctx.tenant, skuId, ctx.correo)
     } finally {
-      // Sin esto la ficha sigue mostrando "Quitar licencia" y un segundo clic deja en la bitácora
-      // un `google_license_revoke` de algo que ya no existía (el 404 se perdona como éxito).
+      // Para que la ficha refrescada no siga mostrando "Quitar licencia" (ver `invalidarCacheDeLicencias`).
       invalidarCacheDeLicencias(ctx.tenant)
     }
-    await logActivity(
-      ctx.db, ctx.empleado.empresa_id, actor, 'google_license_revoke',
-      `Licencia de Google quitada: ${skuId} a ${ctx.correo}`, { employeeId: ctx.empleado.id },
-    )
+
+    // El invariante de la bitácora: `google_license_revoke` significa "se quitó una licencia".
+    // `quitarLicencia` perdona el 404 (no había nada que quitar) y eso sigue siendo un éxito para
+    // quien lo pidió, pero NO deja renglón. Esto no lo garantiza la UI (el botón desaparece cuando
+    // la ficha relee en vivo): una Server Action exportada es un endpoint POST invocable, y dos
+    // pestañas abiertas o dos operadores a la vez pasan por encima de cualquier botón.
+    if (quitada) {
+      await logActivity(
+        ctx.db, ctx.empleado.empresa_id, actor, 'google_license_revoke',
+        `Licencia de Google quitada: ${skuId} a ${ctx.correo}`, { employeeId: ctx.empleado.id },
+      )
+    }
     await revalidate()
     return { success: true }
   } catch (e) {
