@@ -11,7 +11,9 @@ import { AsyncActivityFeed } from './activity-feed'
 import { useViewMode, ViewToggle } from './view-toggle'
 import { usePerms } from './permission-context'
 import { moneda } from '@/lib/formato'
-import { consumoDeLicencia, type ConsumoPorEmpresa, type SkuConocido } from '@/lib/google/consumo'
+import {
+  usoDeLicencia, ETIQUETA_FUENTE, FUENTE_CSV, type ConsumoPorEmpresa, type SkuConocido,
+} from '@/lib/google/consumo'
 import { generarCsv } from '@/lib/csv'
 import { diasHastaRenovacion, estadoRenovacion } from '@/lib/it-manager/fechas'
 import { BotonCrear, BotonExportar, Modal, Toasts, useConfirm, usePestanas, useToast } from './ui'
@@ -29,50 +31,6 @@ interface Props {
   consumo?: ConsumoPorEmpresa
   /** Los SKU que Google reporta, para el selector del formulario. */
   skusConocidos?: SkuConocido[]
-}
-
-/**
- * De dónde sale la cifra de uso de una licencia:
- * - `google`: conteo de Google (hay `google_sku_id` y dato).
- * - `portal-sin-google`: hay `google_sku_id` pero no dato de Google; se cae al registro del portal.
- * - `portal`: no es una licencia de Google (Adobe y compañía); el registro del portal es la única fuente.
- */
-type FuenteDeUso = 'google' | 'portal-sin-google' | 'portal'
-
-/** Cómo se dice la fuente en pantalla. `portal` no se etiqueta: no hay otra con la que confundirla. */
-const ETIQUETA_FUENTE: Record<FuenteDeUso, string | null> = {
-  google: 'Asignadas en Google',
-  'portal-sin-google': 'Registro del portal (sin dato de Google)',
-  portal: null,
-}
-
-/** Cómo se dice la fuente en el CSV: siempre, porque ahí no hay contexto alrededor. */
-const FUENTE_CSV: Record<FuenteDeUso, string> = {
-  google: 'Google',
-  'portal-sin-google': 'Portal (sin dato de Google)',
-  portal: 'Portal',
-}
-
-/**
- * Cuántas unidades están en uso, y de quién sale la cifra. UN número por licencia, con su fuente.
- *
- * Con `google_sku_id` y dato de Google, manda Google: el conteo REEMPLAZA al del portal (que es lo
- * que una persona fue anotando a mano en `license_assignments`) y la pantalla lo etiqueta como
- * tal. Dos cifras distintas en el mismo renglón sin decir cuál manda empujaban a decisiones de
- * compra sobre la equivocada: 0 en el registro interno y 10 en Google se leía como "sobran 10".
- *
- * Sin `google_sku_id` (Adobe y compañía) no hay otra fuente: queda el registro del portal.
- * Con `google_sku_id` pero sin dato de Google (la API falló, nadie tiene ese SKU, el rol no ve
- * Google) también se devuelve el del portal para pintar la barra, pero la fuente lo dice
- * (`portal-sin-google`) y `ahorroPorAnio` se niega a calcular encima de él.
- *
- * La misma función alimenta la pantalla (las tres vistas) y el CSV: no puede haber una segunda
- * versión de la verdad entre lo que se ve y lo que se exporta.
- */
-function usoDeLicencia(l: License, consumo: ConsumoPorEmpresa): { usadas: number; fuente: FuenteDeUso } {
-  const deGoogle = consumoDeLicencia(consumo, l)
-  if (deGoogle !== null) return { usadas: deGoogle, fuente: 'google' }
-  return { usadas: l.assigned_count ?? 0, fuente: l.google_sku_id ? 'portal-sin-google' : 'portal' }
 }
 
 /**

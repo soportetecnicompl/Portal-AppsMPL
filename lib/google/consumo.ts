@@ -85,3 +85,54 @@ export function consumoDeLicencia(
   const deLaEmpresa = consumo[empresa]
   return Object.hasOwn(deLaEmpresa, sku) ? deLaEmpresa[sku] : null
 }
+
+/** Lo mínimo de una licencia que hace falta para decidir su uso. */
+export type LicenciaConUso = {
+  empresa_id: string
+  google_sku_id: string | null
+  assigned_count?: number
+}
+
+/**
+ * De dónde sale la cifra de uso de una licencia:
+ * - `google`: conteo de Google (hay `google_sku_id` y dato).
+ * - `portal-sin-google`: hay `google_sku_id` pero no dato de Google; se cae al registro del portal.
+ * - `portal`: no es una licencia de Google (Adobe y compañía); el registro del portal es la única fuente.
+ */
+export type FuenteDeUso = 'google' | 'portal-sin-google' | 'portal'
+
+/** Cómo se dice la fuente en pantalla. `portal` no se etiqueta: no hay otra con la que confundirla. */
+export const ETIQUETA_FUENTE: Record<FuenteDeUso, string | null> = {
+  google: 'Asignadas en Google',
+  'portal-sin-google': 'Registro del portal (sin dato de Google)',
+  portal: null,
+}
+
+/** Cómo se dice la fuente en el CSV: siempre, porque ahí no hay contexto alrededor. */
+export const FUENTE_CSV: Record<FuenteDeUso, string> = {
+  google: 'Google',
+  'portal-sin-google': 'Portal (sin dato de Google)',
+  portal: 'Portal',
+}
+
+/**
+ * Cuántas unidades están en uso, y de quién sale la cifra. UN número por licencia, con su fuente.
+ *
+ * Con `google_sku_id` y dato de Google, manda Google: el conteo REEMPLAZA al del portal (que es lo
+ * que una persona fue anotando a mano en `license_assignments`) y la pantalla lo etiqueta como
+ * tal. Dos cifras distintas en el mismo renglón sin decir cuál manda empujaban a decisiones de
+ * compra sobre la equivocada: 0 en el registro interno y 10 en Google se leía como "sobran 10".
+ *
+ * Sin `google_sku_id` (Adobe y compañía) no hay otra fuente: queda el registro del portal.
+ * Con `google_sku_id` pero sin dato de Google (la API falló, nadie tiene ese SKU, el rol no ve
+ * Google) también se devuelve el del portal para pintar la barra, pero la fuente lo dice
+ * (`portal-sin-google`) y `ahorroPorAnio` se niega a calcular encima de él.
+ *
+ * La misma función alimenta la pantalla (Licencias, Renovaciones, Usuarios y el asistente de alta) y el CSV: no puede haber una segunda
+ * versión de la verdad entre lo que se ve y lo que se exporta.
+ */
+export function usoDeLicencia(l: LicenciaConUso, consumo: ConsumoPorEmpresa): { usadas: number; fuente: FuenteDeUso } {
+  const deGoogle = consumoDeLicencia(consumo, l)
+  if (deGoogle !== null) return { usadas: deGoogle, fuente: 'google' }
+  return { usadas: l.assigned_count ?? 0, fuente: l.google_sku_id ? 'portal-sin-google' : 'portal' }
+}
