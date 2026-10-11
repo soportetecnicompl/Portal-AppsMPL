@@ -27,6 +27,11 @@ describe('Button', () => {
     expect(screen.getByRole('button')).toHaveClass('px-3', 'py-1.5', 'text-xs')
   })
 
+  it('el tamaño lg es para el botón principal de una pantalla', () => {
+    render(<Button tamano="lg">X</Button>)
+    expect(screen.getByRole('button')).toHaveClass('px-6', 'py-3', 'text-sm')
+  })
+
   it('agrega el className de quien lo usa sin perder el suyo', () => {
     render(<Button className="ml-auto">X</Button>)
     expect(screen.getByRole('button')).toHaveClass('ml-auto', 'bg-brand-hover')
