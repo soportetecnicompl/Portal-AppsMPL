@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button, clasesBoton } from '@/components/ui/button'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
@@ -113,6 +113,12 @@ export function AnaliticaView({
   const router = useRouter()
   const [pestana, setPestana] = useState<Pestana>(pestanaInicial)
   const [abierta, setAbierta] = useState<Abierta | null>(null)
+  // Al abrir una lista se la trae a la vista: puede quedar bajo el pliegue y el clic parecería inerte.
+  const regionLista = useRef<HTMLElement>(null)
+  const claveAbierta = abierta ? `${abierta.lista}|${abierta.titulo}` : null
+  useEffect(() => {
+    if (claveAbierta) regionLista.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+  }, [claveAbierta])
   const esAbierta = (lista: ListaClave, titulo: string) => abierta?.lista === lista && abierta.titulo === titulo
   /** Abre la lista; si ya estaba abierta, la cierra. */
   function abrir<K extends ListaClave>(lista: K, titulo: string, filtro?: (f: Fila<K>) => boolean) {
@@ -190,7 +196,7 @@ export function AnaliticaView({
     const def = LISTAS[abierta.lista]
     const columnas = def.columnas(p.porEmpresa !== null) as unknown as ColumnaDeLista<FilaBase>[]
     panelLista = (
-      <ListaDetalle key={`${abierta.lista}|${abierta.titulo}`} titulo={abierta.titulo} columnas={columnas}
+      <ListaDetalle key={`${abierta.lista}|${abierta.titulo}`} ref={regionLista} titulo={abierta.titulo} columnas={columnas}
                     filas={filas} total={!filtro || parcial ? total : filas.length} unidad={def.unidad}
                     aviso={parcial ? `Lista parcial: solo se revisaron las primeras ${todas.length} de ${total} filas; el Excel trae todas.` : undefined}
                     onCerrar={() => setAbierta(null)} />

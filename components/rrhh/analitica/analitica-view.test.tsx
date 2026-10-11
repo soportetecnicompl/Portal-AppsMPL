@@ -347,6 +347,21 @@ describe('AnaliticaView — las cifras abren su lista', () => {
     expect(nombresEn(lista('Bajas en curso'))).toEqual(['Marco Díaz'])
   })
 
+  it('al abrir una lista, la desplaza a la vista (para que el clic no parezca inerte)', async () => {
+    const scroll = vi.fn()
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scroll
+    try {
+      vista('contratos')
+      await userEvent.click(cifra('Vencidos sin cerrar'))
+      expect(scroll).toHaveBeenCalledTimes(1)
+      expect(scroll.mock.contexts[0]).toBe(lista('Vencidos sin cerrar'))
+      expect(scroll).toHaveBeenCalledWith({ block: 'nearest', behavior: 'smooth' })
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
+  })
+
   it('la lista de un estado de evaluación trae solo las del periodo, como la cifra; sin firmar trae también las viejas', async () => {
     vista('contratos')
     const enviadas = cifra('Evaluaciones enviadas')
