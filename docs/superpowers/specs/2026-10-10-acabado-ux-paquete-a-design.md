@@ -31,6 +31,8 @@ Que cualquier pantalla del portal se vea terminada cuando carga, cuando falla y 
 - Tests de componente: 7.
 - `app/portales/it-manager/loading.tsx` y `error.tsx` son el molde bueno: `aria-busy`, `sr-only`, referencia (`digest`) y botón de reintento.
 
+Aclaración (2026-10-10, al planificar): las 28 apariciones son 24 botones y 4 estados activos de pestañas o filtros que no se migran. Seguros, Soporte y Admin no tienen copias de la receta.
+
 ## 4. Diseño
 
 ### 4.1 `Button` — `components/ui/button.tsx`
@@ -46,7 +48,7 @@ Props: `variante` (`primario` | `secundario` | `terciario` | `destructivo`, por 
 
 Comportamiento común: `rounded-sm`, `font-semibold`, `transition-colors`, `inline-flex items-center gap-1.5`. Deshabilitado: `disabled:bg-coral-60 disabled:text-coral-30` (receta actual) y `disabled:cursor-not-allowed`. Foco visible: `focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1`. `cargando` deshabilita el botón, muestra un spinner en lugar del icono y pone `aria-busy`. El tipo por defecto es `type="button"` para que no envíe formularios por accidente; quien necesite `submit` lo declara.
 
-Tamaños: `md` = `px-4 py-2 text-sm`; `sm` = `px-2.5 py-1 text-xs`.
+Tamaños: `md` = `px-4 py-2 text-sm`; `sm` = `px-3 py-1.5 text-xs`. Se normalizó `sm` y las copias `px-3 py-2 text-sm` pasan a `md`: la diferencia es de 2–4 px y se comprueba en pantalla.
 
 Enlaces con apariencia de botón no entran en el alcance salvo que el reemplazo de las 28 copias muestre alguno. Si aparece, se resuelve en ese lote.
 
@@ -69,9 +71,9 @@ Se revisa en cada archivo migrado: foco visible en controles (lo aporta `Button`
 
 | PR | Contenido | Riesgo |
 |---|---|---|
-| 1. Base | `Button`, `EstadoVacio`, `ErrorDeSeccion`, `app/loading.tsx`, `app/error.tsx`, tests de componente, test guardián | Bajo: solo agrega |
+| 1. Base | `Button`, `EstadoVacio`, `ErrorDeSeccion`, `app/loading.tsx`, `app/error.tsx`, tests de componente | Bajo: solo agrega |
 | 2. Botones de RRHH | Reemplazo de la receta en RRHH, `EstadoVacio` en sus vistas, accesibilidad de lo tocado | Medio: muchos archivos |
-| 3. Botones del resto | Lo mismo en IT Manager, Seguros, Soporte, Admin y componentes compartidos | Medio |
+| 3. Botones del resto | Lo mismo en IT Manager, Seguros, Soporte, Admin y componentes compartidos, test guardián | Medio |
 | 4. Afinado | `loading.tsx` y `error.tsx` por portal, esqueletos específicos | Bajo |
 
 Cada PR se mergea solo y se puede revertir solo. Se migra por lotes pequeños dentro de cada PR para que un test roto señale su causa.
