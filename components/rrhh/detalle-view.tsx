@@ -200,7 +200,7 @@ export function DetalleView({
               onChange={e => setEdu(d => ({ ...d, institucion: e.target.value }))} />
             <input type="number" className={INP} placeholder="Año" value={edu.anio}
               onChange={e => setEdu(d => ({ ...d, anio: e.target.value }))} />
-            <Button disabled={isPending}
+            <Button disabled={isPending} aria-label="Agregar estudio"
               onClick={() => correr(
                 () => agregarEducacion(employeeId, {
                   nivel: edu.nivel, titulo: edu.titulo, institucion: edu.institucion,
@@ -240,7 +240,7 @@ export function DetalleView({
               onChange={e => setEmp(d => ({ ...d, desde: e.target.value }))} />
             <input type="date" className={INP} value={emp.hasta}
               onChange={e => setEmp(d => ({ ...d, hasta: e.target.value }))} />
-            <Button disabled={isPending || !emp.empresa.trim()}
+            <Button disabled={isPending || !emp.empresa.trim()} aria-label="Agregar empleo anterior"
               onClick={() => correr(
                 () => agregarEmpleoAnterior(employeeId, {
                   empresa: emp.empresa, puesto: emp.puesto,
