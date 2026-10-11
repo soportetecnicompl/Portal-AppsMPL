@@ -134,6 +134,17 @@ describe('saldos, contratos, evaluaciones y procesos', () => {
     expect(f[0]).toMatchObject({ sinFirmar30: true, diasDesdeEnvio: 47, periodo: '2025', enviada: '2026-02-01' })
     expect(f[1]).toMatchObject({ sinFirmar30: false, diasDesdeEnvio: null, enviada: null })
   })
+  it('evaluaciones: enPeriodo sigue la misma regla que la cifra (fecha de creación dentro del rango, bordes incluidos)', () => {
+    const ev = (id: string, estado: string, creadaEl: string, enviada: string | null) =>
+      ({ employee_id: id, estado, periodo: '2026', created_at: creadaEl, enviada_el: enviada ? `${enviada}T10:00:00Z` : null })
+    const f = armarDetalle(base({ evaluaciones: [
+      ev('A', 'enviada', '2026-03-01T00:00:00Z', '2026-03-02'),  // primer día del rango
+      ev('B', 'firmada', '2026-03-31T23:59:59Z', '2026-03-31'),  // último día del rango
+      ev('C', 'enviada', '2026-01-01T10:00:00Z', '2026-02-01'),  // vieja, solo por sin firmar
+    ] })).evaluaciones
+    const porId = Object.fromEntries(f.map(x => [x.id, x.enPeriodo]))
+    expect(porId).toEqual({ A: true, B: true, C: false })
+  })
   it('procesos: alta o baja, con estado y fecha objetivo, los sin fecha al final', () => {
     const f = armarDetalle(base({ procesos: [
       { employee_id: 'A', tipo: 'offboarding', estado: 'bloqueado', fecha_objetivo: null },

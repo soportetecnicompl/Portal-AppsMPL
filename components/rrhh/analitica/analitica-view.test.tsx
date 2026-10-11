@@ -59,10 +59,11 @@ const DETALLE: ResultadoAnalitica['detalle'] = {
     { ...P.ana, tipoContrato: 'temporal', fin: '2026-07-04', diasRestantes: 45, cubeta: '31-60' },
   ],
   evaluaciones: [
-    { ...P.luis, periodo: '2026-1', estado: 'enviada', creada: '2026-03-01', enviada: '2026-03-02', diasDesdeEnvio: 79, sinFirmar30: true },
-    { ...P.ana, periodo: '2026-1', estado: 'borrador', creada: '2026-05-05', enviada: null, diasDesdeEnvio: null, sinFirmar30: false },
-    { ...P.carla, periodo: '2026-1', estado: 'enviada', creada: '2026-05-10', enviada: '2026-05-12', diasDesdeEnvio: 8, sinFirmar30: false },
-    { ...P.pedro, periodo: '2026-1', estado: 'firmada', creada: '2026-05-06', enviada: '2026-05-07', diasDesdeEnvio: 13, sinFirmar30: false },
+    // Luis entra solo por "sin firmar más de 30 días": se creó en marzo, fuera del periodo de mayo.
+    { ...P.luis, periodo: '2026-1', estado: 'enviada', creada: '2026-03-01', enviada: '2026-03-02', diasDesdeEnvio: 79, sinFirmar30: true, enPeriodo: false },
+    { ...P.ana, periodo: '2026-1', estado: 'borrador', creada: '2026-05-05', enviada: null, diasDesdeEnvio: null, sinFirmar30: false, enPeriodo: true },
+    { ...P.carla, periodo: '2026-1', estado: 'enviada', creada: '2026-05-10', enviada: '2026-05-12', diasDesdeEnvio: 8, sinFirmar30: false, enPeriodo: true },
+    { ...P.pedro, periodo: '2026-1', estado: 'firmada', creada: '2026-05-06', enviada: '2026-05-07', diasDesdeEnvio: 13, sinFirmar30: false, enPeriodo: true },
   ],
   procesos: [
     { ...P.carla, tipo: 'alta', estado: 'abierto', fechaObjetivo: '2026-05-25' },
@@ -98,7 +99,7 @@ const DATOS: ResultadoAnalitica = {
     total: 55, porDepartamento: [], sobreUmbral: 1, porVencer: 2, listaSobreUmbral: [], listaPorVencer: [],
   },
   contratos: {
-    vencidos: 1, d30: 2, d60: 1, d90: 0, evaluaciones: { borrador: 1, enviada: 2, firmada: 1 },
+    vencidos: 1, d30: 2, d60: 1, d90: 0, evaluaciones: { borrador: 1, enviada: 1, firmada: 1 },
     evaluacionesSinFirmar: 1, procesos: { onboarding: 1, offboarding: 1 },
   },
   detalle: DETALLE,
@@ -335,7 +336,7 @@ describe('AnaliticaView — las cifras abren su lista', () => {
     await userEvent.click(cifra('Evaluaciones en borrador'))
     expect(nombresEn(lista('Evaluaciones en borrador'))).toEqual(['Ana Pérez'])
     await userEvent.click(cifra('Evaluaciones enviadas'))
-    expect(nombresEn(lista('Evaluaciones enviadas'))).toEqual(['Luis Mejía', 'Carla Ríos'])
+    expect(nombresEn(lista('Evaluaciones enviadas'))).toEqual(['Carla Ríos'])
     await userEvent.click(cifra('Evaluaciones firmadas'))
     expect(nombresEn(lista('Evaluaciones firmadas'))).toEqual(['Pedro Gómez'])
     await userEvent.click(cifra('Sin firmar hace más de 30 días'))
@@ -344,6 +345,16 @@ describe('AnaliticaView — las cifras abren su lista', () => {
     expect(nombresEn(lista('Altas en curso'))).toEqual(['Carla Ríos'])
     await userEvent.click(cifra('Bajas en curso'))
     expect(nombresEn(lista('Bajas en curso'))).toEqual(['Marco Díaz'])
+  })
+
+  it('la lista de un estado de evaluación trae solo las del periodo, como la cifra; sin firmar trae también las viejas', async () => {
+    vista('contratos')
+    const enviadas = cifra('Evaluaciones enviadas')
+    expect(within(enviadas).getByText('1')).toBeInTheDocument()
+    await userEvent.click(enviadas)
+    expect(nombresEn(lista('Evaluaciones enviadas'))).toEqual(['Carla Ríos'])
+    await userEvent.click(cifra('Sin firmar hace más de 30 días'))
+    expect(nombresEn(lista('Sin firmar hace más de 30 días'))).toEqual(['Luis Mejía'])
   })
 
   it('si una cifra filtra una lista recortada, avisa que la lista es parcial sin inventar un total', async () => {

@@ -325,9 +325,10 @@ export function AnaliticaView({
               <Tarjeta {...abre('contratos', 'Vencidos sin cerrar', f => f.cubeta === 'vencido')} valor={String(c.vencidos)} ayuda="Siguen vigentes con fecha de fin pasada" />
             </div>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <Tarjeta {...abre('evaluaciones', 'Evaluaciones en borrador', f => f.estado === 'borrador')} valor={String(c.evaluaciones.borrador)} />
-              <Tarjeta {...abre('evaluaciones', 'Evaluaciones enviadas', f => f.estado === 'enviada')} valor={String(c.evaluaciones.enviada)} />
-              <Tarjeta {...abre('evaluaciones', 'Evaluaciones firmadas', f => f.estado === 'firmada')} valor={String(c.evaluaciones.firmada)} />
+              {/* Las cifras por estado cuentan solo las creadas en el periodo; la lista, igual. */}
+              <Tarjeta {...abre('evaluaciones', 'Evaluaciones en borrador', f => f.enPeriodo && f.estado === 'borrador')} valor={String(c.evaluaciones.borrador)} />
+              <Tarjeta {...abre('evaluaciones', 'Evaluaciones enviadas', f => f.enPeriodo && f.estado === 'enviada')} valor={String(c.evaluaciones.enviada)} />
+              <Tarjeta {...abre('evaluaciones', 'Evaluaciones firmadas', f => f.enPeriodo && f.estado === 'firmada')} valor={String(c.evaluaciones.firmada)} />
               <Tarjeta {...abre('evaluaciones', 'Sin firmar hace más de 30 días', f => f.sinFirmar30)} valor={String(c.evaluacionesSinFirmar)} />
             </div>
             <div className="grid grid-cols-2 gap-3">
