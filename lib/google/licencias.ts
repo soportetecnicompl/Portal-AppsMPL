@@ -1,7 +1,8 @@
 import 'server-only'
 import { tokenPara } from './cliente'
 import { ErrorGoogle } from './directorio'
-import { leerFallo, traducirError } from './errores'
+import { leerFallo } from './errores'
+import { traducirFalloDeLicencia } from './licencias-escritura'
 import type { TenantGoogle } from './tipos'
 
 /**
@@ -148,7 +149,10 @@ export async function leerAsignacionesOFallar(tenant: TenantGoogle): Promise<Map
     })
     if (!respuesta.ok) {
       const cuerpo = await respuesta.json().catch(() => null)
-      throw new ErrorGoogle(respuesta.status, traducirError(leerFallo(respuesta.status, cuerpo), tenant.dominio))
+      // Es una operación de LICENCIA: se traduce con el traductor de licencias, no con el de
+      // cuentas (un 412 diría "dos pasos" y un 404 "esa cuenta no existe", los dos falsos acá).
+      const fallo = leerFallo(respuesta.status, cuerpo)
+      throw new ErrorGoogle(fallo.status, traducirFalloDeLicencia(fallo, tenant, 'leer'))
     }
 
     const pagina = (await respuesta.json()) as {

@@ -59,11 +59,16 @@ const YA_TIENE_LA_LICENCIA = 'Esa persona ya tiene esa licencia asignada.'
  * hablaría de verificación en dos pasos, un 409 de que "ya existe una cuenta", un 404 de que la
  * cuenta no existe cuando puede ser el SKU. Por eso cada caso se dice en términos de licencia y
  * todo lo desconocido cae al texto crudo de Google: feo, pero cierto y se puede buscar.
+ *
+ * Se EXPORTA para que la lectura de asignaciones (`leerAsignacionesOFallar`, en `licencias.ts`)
+ * traduzca igual que las dos escrituras: es la tercera operación de licencia, y con el traductor de
+ * cuentas un 412 hablaba de dos pasos y un 404 de "esa cuenta no existe". Este archivo NO lleva
+ * `'use server'`, así que exportar acá no abre ningún endpoint.
  */
-function traducirFalloDeLicencia(
+export function traducirFalloDeLicencia(
   fallo: FalloGoogle,
   tenant: TenantGoogle,
-  operacion: 'asignar' | 'quitar',
+  operacion: 'asignar' | 'quitar' | 'leer',
 ): string {
   // La delegación del dominio es el error real de un tenant sin configurar, y es el mismo mensaje
   // que en las cuentas: se reusa para que viva en un solo lugar.

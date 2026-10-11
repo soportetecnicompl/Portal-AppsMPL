@@ -128,6 +128,41 @@ describe('leerAsignacionesOFallar', () => {
     await expect(leerAsignacionesOFallar(TENANT)).rejects.toThrow()
   })
 
+  describe('traduce el fallo como una operación de licencia, no de cuenta', () => {
+    const fallar = (status: number, razon: string | undefined, mensaje: string) => {
+      fetchMock.mockResolvedValue({
+        ok: false, status,
+        json: async () => ({ error: { code: status, message: mensaje, ...(razon ? { errors: [{ reason: razon }] } : {}) } }),
+      } as unknown as Response)
+      return leerAsignacionesOFallar(TENANT).then(
+        () => { throw new Error('se esperaba que lanzara') },
+        (e) => e as Error & { status: number },
+      )
+    }
+
+    it('403: la delegación del dominio', async () => {
+      const error = await fallar(403, undefined, 'Forbidden')
+      expect(error.message).toMatch(/delegación de todo el dominio/)
+      expect(error.message).toMatch(/mpl\.hn/)
+    })
+
+    it('403 con razón duplicate sigue siendo la delegación, no "ya existe una cuenta"', async () => {
+      const error = await fallar(403, 'duplicate', 'Forbidden')
+      expect(error.message).toMatch(/delegación de todo el dominio/)
+    })
+
+    it.each([
+      [412, 'conditionNotMet', 'Precondition failed'],
+      [404, 'notFound', 'Not Found'],
+      [409, 'duplicate', 'Conflict'],
+      [500, undefined, 'Internal error'],
+    ])('%i cae al texto crudo de Google', async (status, razon, mensaje) => {
+      const error = await fallar(status, razon, mensaje)
+      expect(error.status).toBe(status)
+      expect(error.message).toBe(`Google respondió ${status}: ${mensaje}`)
+    })
+  })
+
   it('lanza si fetch lanza', async () => {
     fetchMock.mockRejectedValue(new Error('red caída'))
 

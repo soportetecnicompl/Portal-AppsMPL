@@ -5,6 +5,7 @@ vi.mock('./cliente', () => ({ tokenPara: vi.fn().mockResolvedValue('tok-1') }))
 
 import { asignarLicencia, quitarLicencia } from './licencias-escritura'
 import { ErrorGoogle } from './directorio'
+import { leerAsignacionesOFallar } from './licencias'
 
 const TENANT: TenantGoogle = {
   id: 't1', empresa_id: 'e1', dominio: 'mpl.hn',
@@ -238,6 +239,20 @@ describe('mensajes de error de licencias', () => {
       for (const status of STATUS) {
         for (const razon of RAZONES) {
           const error = await asignar(status, razon, 'Algo sobre 2SV y password')
+          expect(error.message, `status ${status}, razón ${razon}`).not.toMatch(PROHIBIDO)
+        }
+      }
+    })
+
+    // La tercera operación de licencia: sin esta fila, `leerAsignacionesOFallar` usó el traductor de
+    // cuentas y nadie se enteró, porque el barrido sólo miraba las dos escrituras.
+    it('leerAsignacionesOFallar, en toda combinación de status y razón', async () => {
+      for (const status of STATUS) {
+        for (const razon of RAZONES) {
+          fetchMock.mockResolvedValue(falla(status, {
+            error: { code: status, message: 'Algo sobre 2SV y password', ...(razon ? { errors: [{ reason: razon }] } : {}) },
+          }))
+          const error = await leerAsignacionesOFallar(TENANT).then(alResolver, (e) => e as ErrorGoogle)
           expect(error.message, `status ${status}, razón ${razon}`).not.toMatch(PROHIBIDO)
         }
       }
