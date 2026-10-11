@@ -180,12 +180,12 @@ describe('el colaborador sigue teniendo por dónde pedir vacaciones', () => {
   it('la raíz del portal manda a cada rol a su primera pantalla con destinoDePortada', () => {
     const s = sinComentarios(readFileSync('app/portales/rrhh/page.tsx', 'utf8'))
     expect(s).toContain('redirect(')
-    expect(s).toMatch(/destinoDePortada\(\s*perms\.role\s*,\s*alcance\.tipo\s*\)/)
+    expect(s).toMatch(/redirect\(\s*destinoDePortada\(\s*perms\.role\s*,\s*alcance\.tipo\s*\)\s*\)/)
   })
 })
 
 describe('las rutas administrativas se defienden solas', () => {
-  it('la raíz del portal (catálogos) redirige a quien no tiene alcance "todos"', () => {
+  it('la página de Catálogos redirige a quien no tiene alcance "todos"', () => {
     const s = sinComentarios(readFileSync('app/portales/rrhh/catalogos/page.tsx', 'utf8'))
     expect(s).toContain('redirect')
     expect(s).toMatch(/alcanceVe\(\s*alcance\.tipo\s*,\s*'catalogos'\s*\)/)
@@ -194,7 +194,7 @@ describe('las rutas administrativas se defienden solas', () => {
   it('la página de analítica redirige a quien no puede verla, con puedeVerAnalitica', () => {
     const s = sinComentarios(readFileSync('app/portales/rrhh/analitica/page.tsx', 'utf8'))
     expect(s).toContain('redirect(')
-    expect(s).toMatch(/puedeVerAnalitica\(\s*perms\.role\s*\)/)
+    expect(s).toMatch(/if\s*\(\s*!puedeVerAnalitica\(\s*perms\.role\s*\)\s*\)\s*redirect\(\s*destinoDePortada\(\s*perms\.role\s*,\s*alcance\.tipo\s*\)\s*\)/)
   })
 
   it('la ruta de Catálogos existe y la raíz ya no es el catálogo', () => {
