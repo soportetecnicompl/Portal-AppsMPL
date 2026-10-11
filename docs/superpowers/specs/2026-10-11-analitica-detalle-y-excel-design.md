@@ -42,7 +42,7 @@ Tres cosas que el tablero de B1 no hace y se pidieron al verlo:
 - `Button`, `clasesBoton`, `EstadoVacio` y `usePestanas`.
 - El `proxy` solo protege las rutas bajo `/portales`; las rutas bajo `/api` **no** pasan por él.
 - `/portales/rrhh` es la URL del portal en el catálogo (`lib/portales.ts`) y hoy su página es **Catálogos** (solo para alcance `todos`); las jefaturas se redirigen a `/colaboradores` y los colaboradores a `/inicio`. El super admin usa el rol `admin_rrhh` (`ROL_SUPER_ADMIN` en `lib/rrhh/guard.ts`).
-- Varias acciones refrescan la ruta `/portales/rrhh` (`revalidatePath`); las que refrescan la pantalla de Catálogos deberán apuntar a la ruta nueva.
+- Todas las acciones de RRHH refrescan con `revalidatePath(RUTA, 'layout')` y `RUTA = '/portales/rrhh'`: el tipo `layout` cubre todo lo que cuelga del layout, incluida la ruta nueva de Catálogos, así que **no** hay que tocarlas (verificado 2026-10-11).
 
 ## 4. Datos: el bloque `detalle`
 
@@ -72,7 +72,7 @@ Lecturas nuevas o ampliadas en el servidor (todas con alcance y filtradas por el
 
 **Acceso.** Una función pura `puedeVerAnalitica(role)` en `lib/rrhh/permissions.ts` (verdadera solo para `admin_rrhh` y `analista_rrhh`) es la única fuente: la usan el menú, la página y la ruta de Excel. El menú recibe esa bandera y solo entonces incluye **Analítica** (como primera entrada, en una sección **Resumen**). Esto **quita** el acceso que B1 dio a las jefaturas y a los auditores.
 
-**Portada.** `/portales/rrhh` pasa a ser un enrutador por rol, sin pantalla propia (función pura `destinoDePortada(role, alcance)`): `admin_rrhh` y `analista_rrhh` → `/portales/rrhh/analitica`; el resto de alcance `todos` (auditor) → `/portales/rrhh/catalogos` (donde aterrizaba); alcance `equipo` → `/portales/rrhh/colaboradores`; alcance `propio` → `/portales/rrhh/inicio`. La pantalla de Catálogos se mueve **sin cambios** a `app/portales/rrhh/catalogos/page.tsx`; la entrada **Catálogos** del menú apunta a ella y las acciones que la refrescan (catálogos, políticas, plantillas de contrato, parámetros legales) pasan a refrescar `/portales/rrhh/catalogos`.
+**Portada.** `/portales/rrhh` pasa a ser un enrutador por rol, sin pantalla propia (función pura `destinoDePortada(role, alcance)`): `admin_rrhh` y `analista_rrhh` → `/portales/rrhh/analitica`; el resto de alcance `todos` (auditor) → `/portales/rrhh/catalogos` (donde aterrizaba); alcance `equipo` → `/portales/rrhh/colaboradores`; alcance `propio` → `/portales/rrhh/inicio`. La pantalla de Catálogos se mueve **sin cambios** a `app/portales/rrhh/catalogos/page.tsx` y la entrada **Catálogos** del menú apunta a ella.
 
 **Pantalla.**
 
@@ -115,14 +115,14 @@ El botón y la ruta del CSV se retiran: `csvDeAnalitica` y su test dejan de usar
 - **Componentes (jsdom):** pulsar una cifra abre su lista, el buscador filtra, el nombre enlaza a `/portales/rrhh/colaboradores/{id}`, solo hay una lista abierta, cambiar de pestaña la cierra, el aviso de recorte aparece, el botón de Excel apunta a la ruta con el rango y `comparar`.
 - **Excel:** el libro generado se **lee de vuelta con `exceljs`** y se comprueba: nombres de las hojas, encabezados de cada una, filas esperadas, fechas como fechas, ninguna columna de `COLUMNAS_PROHIBIDAS`, un nombre que empieza por `=` queda como texto, la hoja `Incapacidades` no existe para la jefatura y los tipos van velados.
 - **Ruta:** responde 401/403 sin permiso y el tipo de contenido y el nombre de archivo correctos; la guarda usa `puedeVerAnalitica`.
-- **Acceso y portada:** `puedeVerAnalitica` es verdadera solo para `admin_rrhh` y `analista_rrhh` (probado con los cinco roles); el menú incluye **Analítica** solo con la bandera; `destinoDePortada` se prueba con los cinco roles y los tres alcances; un test de fuente comprueba que las acciones de catálogos, políticas, plantillas y parámetros refrescan `/portales/rrhh/catalogos` y no la raíz.
+- **Acceso y portada:** `puedeVerAnalitica` es verdadera solo para `admin_rrhh` y `analista_rrhh` (probado con los cinco roles); el menú incluye **Analítica** solo con la bandera; `destinoDePortada` se prueba con los cinco roles y los tres alcances; los dos tests estructurales de `menu.test.ts` que leen la raíz del portal se actualizan a las rutas nuevas.
 - **Cada PR:** worktree limpio fuera de OneDrive (`npm ci`), `npm run lint`, `npx vitest run` y `npm run build` después del último commit. Los 4 tests de `rrhh/edicion` que ya fallan en `main` no cuentan como regresión.
 
 ## 10. Entrega en cuatro PRs
 
 | PR | Contenido | Riesgo |
 |---|---|---|
-| 1. Acceso y portada | `puedeVerAnalitica`, menú, página y portada por rol, Catálogos a `/catalogos` con sus revalidaciones | **Alto en producción**: cambia quién ve el módulo (quita a jefaturas y auditores) y mueve una pantalla |
+| 1. Acceso y portada | `puedeVerAnalitica`, menú, página y portada por rol, Catálogos a `/catalogos` | **Alto en producción**: cambia quién ve el módulo (quita a jefaturas y auditores) y mueve una pantalla |
 | 2. Filas por persona | `detalle.ts` y su test, lecturas ampliadas del servidor, tests de alcance | Medio: es donde se puede filtrar de más |
 | 3. Listas en pantalla | Cifras clicables, panel de lista con buscador y enlaces, `recortarDetalle` | Medio |
 | 4. Excel | `exceljs`, `libroDeAnalitica`, ruta de descarga, botón; se retira el CSV | Medio: dependencia nueva |
@@ -140,7 +140,7 @@ Editar o crear nada desde las listas, enviar el Excel por correo, programar expo
 - **Peso de la página:** miles de filas de ausencia en rangos largos. Mitigación: recorte a 1000 en pantalla; el Excel trae todo.
 - **Tiempo de generación:** un libro grande tarda en el servidor. Con el tamaño actual (decenas de personas) es de milisegundos; si crece, se mide.
 - **Dependencia con mantenimiento lento:** ver §8.
-- **Mover Catálogos:** la raíz del portal deja de ser Catálogos. Riesgo de enlaces rotos o pantallas que no se refrescan tras editar; mitigación: la raíz solo la referencian el sidebar y el catálogo de portales (verificado) y ambas siguen válidas porque la raíz redirige, y un test de fuente fija las revalidaciones.
+- **Mover Catálogos:** la raíz del portal deja de ser Catálogos. Riesgo de enlaces rotos; mitigación: la raíz solo la referencian el sidebar y el catálogo de portales (verificado) y ambas siguen válidas porque la raíz redirige; las revalidaciones usan el tipo `layout` y cubren la ruta nueva.
 - **Quitar el acceso a las jefaturas:** quien ya usaba el tablero lo pierde; es lo pedido, pero conviene avisarlo.
 - **Brecha previa de ámbito en RRHH:** sigue siendo latente (ACC y AISA con 0 personas); esta función no la empeora porque filtra por el conjunto de ids.
 
