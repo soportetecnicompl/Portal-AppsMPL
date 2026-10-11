@@ -2,6 +2,16 @@
 import { useTransition, useState } from 'react'
 import type { Cruce } from '@/lib/google/cruce'
 import { suspenderGoogle } from '@/lib/it-manager/google-actions'
+import { puedeGoogle } from '@/lib/google/permisos'
+import { usePerms } from '../permission-context'
+import { CasillaLiberarLicencia } from './formularios'
+
+/**
+ * Ahí el motivo siempre es el mismo y no se le pide al operador: todas las filas están en la lista
+ * porque el empleado ya no está activo en el portal y su cuenta sigue viva.
+ */
+const NOTA_HUERFANA =
+  'Suspendida desde el panel de cuentas huérfanas: el empleado ya no está activo en el portal'
 
 export interface BloqueEmpresa {
   empresaId: string
@@ -35,6 +45,13 @@ export function HuerfanosView({ bloques, sinTenants }: { bloques: BloqueEmpresa[
 function BloqueDeEmpresa({ bloque }: { bloque: BloqueEmpresa }) {
   const [pendiente, startTransition] = useTransition()
   const [error, setError] = useState<string | null>(null)
+  /** La cuenta que se está por suspender, o `null`. Una a la vez: abrir otra mueve la confirmación. */
+  const [confirmando, setConfirmando] = useState<{ correo: string; liberar: boolean } | null>(null)
+  const { role } = usePerms()
+
+  // Cosmético: quien decide es `requireAccionGoogle` en el servidor. Esto solo evita ofrecer una
+  // casilla cuya suspensión el servidor rechazaría entera.
+  const puedeLiberar = puedeGoogle(role, 'quitar_licencia')
 
   if (bloque.error) {
     return (
@@ -54,26 +71,77 @@ function BloqueDeEmpresa({ bloque }: { bloque: BloqueEmpresa }) {
       {/* Primero la lista que justifica el panel: accesos vivos de gente que ya se fue. */}
       <Lista titulo={`Cuentas activas de personas que ya salieron (${c.activasDeSalidos.length})`} vacia="Ninguna. Todo en orden.">
         {c.activasDeSalidos.map(x => (
-          <li key={x.correo} className="flex items-center justify-between py-1.5">
-            <span>{x.correo} <span className="text-ink-60">— {x.nombre}</span></span>
-            <button
-              type="button"
-              disabled={pendiente}
-              onClick={() => startTransition(async () => {
-                // Sin formulario por fila: el panel existe para actuar rápido sobre una lista, y su
-                // premisa ES el motivo — todas las filas están acá porque el empleado ya no está
-                // activo en el portal y su cuenta sigue viva.
-                const res = await suspenderGoogle({
-                  employeeId: x.empleadoId,
-                  nota: 'Suspendida desde el panel de cuentas huérfanas: el empleado ya no está activo en el portal',
-                  cerrarSesiones: true,
-                })
-                if (res.error) setError(res.error)
-              })}
-              className="border border-red-200 text-red-700 text-xs px-2 py-1 rounded-sm disabled:opacity-40"
-            >
-              Suspender
-            </button>
+          <li key={x.correo} className="py-1.5">
+            <div className="flex items-center justify-between">
+              <span>{x.correo} <span className="text-ink-60">— {x.nombre}</span></span>
+              <button
+                type="button"
+                disabled={pendiente}
+                onClick={() => {
+                  setError(null)
+                  // Marcada solo si el rol puede liberar: sin ese permiso la casilla ni se ofrece.
+                  setConfirmando({ correo: x.correo, liberar: puedeLiberar })
+                }}
+                className="border border-red-200 text-red-700 text-xs px-2 py-1 rounded-sm disabled:opacity-40"
+              >
+                Suspender
+              </button>
+            </div>
+
+            {/* Este panel NO reusa `FormularioSuspender`, a propósito: ese formulario existe para
+                pedir y exigir un MOTIVO (textarea, botón deshabilitado sin texto), y acá el motivo
+                es fijo. Hacerlo servir para los dos casos pedía una bandera que lo apague, o sea
+                deformar el componente de la ficha para un caso que no es el suyo. Lo que SÍ es común
+                (la casilla de liberar, su permiso y su explicación) vive en `CasillaLiberarLicencia`
+                y se comparte, para que las dos pantallas ofrezcan lo mismo con las mismas palabras. */}
+            {confirmando?.correo === x.correo && (
+              <div className="mt-2 rounded border border-red-200 bg-red-50 p-3 space-y-3 text-sm">
+                <p>
+                  ¿Suspender la cuenta de <strong>{x.correo}</strong>? También se cierran sus
+                  sesiones abiertas.
+                </p>
+
+                {/* La casilla y su parámetro (`liberarLicencia`) van JUNTOS: lo que se muestra es lo
+                    que viaja. Estas cuentas son justo las licencias que se siguen cobrando sin que
+                    nadie las use, por eso viene marcada. */}
+                <CasillaLiberarLicencia
+                  puedeLiberar={puedeLiberar}
+                  liberar={confirmando.liberar}
+                  onCambiar={liberar => setConfirmando({ ...confirmando, liberar })}
+                />
+
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={pendiente}
+                    onClick={() => startTransition(async () => {
+                      setError(null)
+                      const res = await suspenderGoogle({
+                        employeeId: x.empleadoId,
+                        nota: NOTA_HUERFANA,
+                        cerrarSesiones: true,
+                        // Se manda SIEMPRE, también en false. Sin el permiso la casilla no existe y
+                        // viaja false: el servidor exige `quitar_licencia` apenas ve `true`.
+                        liberarLicencia: puedeLiberar && confirmando.liberar,
+                      })
+                      if (res.error) { setError(res.error); return }
+                      setConfirmando(null)
+                    })}
+                    className="bg-red-700 hover:bg-red-800 text-ink-0 font-semibold px-4 py-2 rounded-sm disabled:opacity-40"
+                  >
+                    Confirmar suspensión
+                  </button>
+                  <button
+                    type="button"
+                    disabled={pendiente}
+                    onClick={() => setConfirmando(null)}
+                    className="px-4 py-2 rounded-sm border border-red-200 disabled:opacity-40"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            )}
           </li>
         ))}
       </Lista>

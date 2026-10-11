@@ -12,6 +12,40 @@ export type ValoresContrasena = { modo: 'generar' | 'escribir'; contrasena: stri
 
 export type ValoresSuspension = { nota: string; liberar: boolean }
 
+/**
+ * La casilla de "liberar la licencia" al suspender, con su explicación.
+ *
+ * Es la parte que comparten la ficha del empleado (`FormularioSuspender`) y el panel de cuentas
+ * huérfanas: las dos suspenden y las dos tienen que ofrecer liberar el puesto con el MISMO criterio
+ * y las MISMAS palabras. No se ofrece sin `quitar_licencia`: el servidor rechazaría la suspensión.
+ *
+ * Quien la usa es responsable de mandar `liberarLicencia` junto con lo que esta casilla muestra.
+ */
+export function CasillaLiberarLicencia({
+  puedeLiberar,
+  liberar,
+  onCambiar,
+}: {
+  /** Si el rol tiene `quitar_licencia`. Sin él la casilla no se ofrece: el servidor la rechazaría. */
+  puedeLiberar: boolean
+  liberar: boolean
+  onCambiar: (liberar: boolean) => void
+}) {
+  if (!puedeLiberar) return null
+  return (
+    <>
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={liberar} onChange={e => onCambiar(e.target.checked)} />
+        Liberar la licencia para asignarla a otra persona
+      </label>
+
+      <p className="text-xs text-ink-60">
+        Si la desmarcás, la licencia se sigue cobrando igual que la de una cuenta activa.
+      </p>
+    </>
+  )
+}
+
 export function FormularioSuspender({
   valores,
   pendiente,
@@ -41,19 +75,11 @@ export function FormularioSuspender({
           casilla marcada sin mandar nada, y le decía al operador que la licencia se había liberado
           cuando no pasaba nada. Viene marcada porque el caso normal es querer el puesto de vuelta
           (§5.3); la nota de abajo explica por qué existe y qué pasa si se la desmarca. */}
-      {puedeLiberar && (
-        <>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={valores.liberar}
-              onChange={e => onCambiar({ ...valores, liberar: e.target.checked })} />
-            Liberar la licencia para asignarla a otra persona
-          </label>
-
-          <p className="text-xs text-ink-60">
-            Si la desmarcás, la licencia se sigue cobrando igual que la de una cuenta activa.
-          </p>
-        </>
-      )}
+      <CasillaLiberarLicencia
+        puedeLiberar={puedeLiberar}
+        liberar={valores.liberar}
+        onCambiar={liberar => onCambiar({ ...valores, liberar })}
+      />
 
       <div className="flex gap-2">
         <button type="button" disabled={pendiente || !valores.nota.trim()} onClick={onConfirmar}
