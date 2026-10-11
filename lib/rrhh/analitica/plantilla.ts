@@ -16,8 +16,17 @@ export function sinFechaDeBaja(p: PersonaAnalitica): boolean {
   return p.estado_laboral === 'inactivo' && !p.end_date
 }
 
+/**
+ * Persona que no se puede ubicar en el tiempo: sin fecha de ingreso, inactiva sin fecha de baja, o con
+ * la baja antes del ingreso. Queda fuera de todos los conteos (plantilla, altas y bajas) y se reporta
+ * en el aviso de datos incompletos. Baja el mismo día del ingreso es coherente.
+ */
+export function fechasIncompletas(p: PersonaAnalitica): boolean {
+  return !p.start_date || sinFechaDeBaja(p) || (!!p.end_date && p.end_date < p.start_date)
+}
+
 export function estaEnPlantilla(p: PersonaAnalitica, f: string): boolean {
-  if (!p.start_date || sinFechaDeBaja(p)) return false
+  if (!p.start_date || fechasIncompletas(p)) return false
   return p.start_date <= f && (!p.end_date || p.end_date > f)
 }
 
@@ -28,11 +37,11 @@ export function plantillaA(personas: readonly PersonaAnalitica[], f: string): Pe
 const dentro = (fecha: string | null, r: Rango) => !!fecha && fecha >= r.desde && fecha <= r.hasta
 
 export function altasEn(personas: readonly PersonaAnalitica[], r: Rango): PersonaAnalitica[] {
-  return personas.filter(p => !sinFechaDeBaja(p) && dentro(p.start_date, r))
+  return personas.filter(p => !fechasIncompletas(p) && dentro(p.start_date, r))
 }
 
 export function bajasEn(personas: readonly PersonaAnalitica[], r: Rango): PersonaAnalitica[] {
-  return personas.filter(p => dentro(p.end_date, r))
+  return personas.filter(p => !fechasIncompletas(p) && dentro(p.end_date, r))
 }
 
 export function plantillaInicial(personas: readonly PersonaAnalitica[], r: Rango): number {
@@ -62,8 +71,9 @@ export function antiguedadPromedioMeses(personas: readonly PersonaAnalitica[], f
   return meses.reduce((s, m) => s + m, 0) / meses.length
 }
 
+/** Personas con fechas que no se pueden ubicar (ver `fechasIncompletas`): las que el aviso reporta. */
 export function datosIncompletos(personas: readonly PersonaAnalitica[]): number {
-  return personas.filter(sinFechaDeBaja).length
+  return personas.filter(fechasIncompletas).length
 }
 
 export interface Desglose {

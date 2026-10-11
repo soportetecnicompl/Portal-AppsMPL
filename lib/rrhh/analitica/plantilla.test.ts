@@ -112,13 +112,35 @@ describe('desglosarPlantilla', () => {
   })
 })
 
+describe('fechas incompletas o incoherentes', () => {
+  const R = { desde: '2026-03-01', hasta: '2026-03-31' }
+  it('sin fecha de ingreso pero con baja en el periodo: no cuenta como baja y la cuenta cierra', () => {
+    const x = p('X', null, '2026-03-10')
+    expect(bajasEn([x], R)).toHaveLength(0)
+    expect(plantillaFinal([x], R)).toBe(
+      plantillaInicial([x], R) + altasEn([x], R).length - bajasEn([x], R).length,
+    )
+    expect(plantillaFinal([x], R)).toBe(0)
+  })
+  it('con baja anterior al ingreso: ni alta, ni baja, ni plantilla', () => {
+    const x = p('Y', '2026-03-20', '2026-03-10')
+    expect(altasEn([x], R)).toHaveLength(0)
+    expect(bajasEn([x], R)).toHaveLength(0)
+    expect(plantillaA([x], '2026-03-31')).toHaveLength(0)
+    expect(plantillaA([x], '2026-03-15')).toHaveLength(0)
+  })
+})
+
 describe('datosIncompletos', () => {
-  it('cuenta los inactivos sin fecha de baja', () => {
+  it('cuenta los tres tipos de fechas que no se pueden ubicar y no a una persona coherente', () => {
     const personas = [
       p('a', '2020-01-01', null, { estado_laboral: 'inactivo' }),
       p('b', '2020-01-01', '2026-01-01', { estado_laboral: 'inactivo' }),
       p('c', '2020-01-01'),
+      p('d', null, '2026-03-10'),
+      p('e', '2026-03-20', '2026-03-10'),
+      p('f', '2026-03-10', '2026-03-10'),
     ]
-    expect(datosIncompletos(personas)).toBe(1)
+    expect(datosIncompletos(personas)).toBe(3)
   })
 })
