@@ -2,6 +2,7 @@
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Pencil, type LucideIcon } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 
 /**
  * Un bloque del expediente que se puede leer y, si el permiso alcanza, editar.
@@ -131,10 +132,9 @@ export function BloqueEditableFicha({
           )}
 
           <div className="flex items-center gap-2 pt-0.5">
-            <button type="button" onClick={guardar} disabled={isPending}
-                    className="px-3 py-1.5 rounded-sm bg-brand-hover text-ink-0 text-xs font-semibold disabled:opacity-50">
+            <Button tamano="sm" onClick={guardar} disabled={isPending}>
               {isPending ? 'Guardando…' : 'Guardar'}
-            </button>
+            </Button>
             <button type="button" onClick={() => { setEditando(false); setError(null) }}
                     className="px-3 py-1.5 rounded-sm text-xs font-medium text-ink-60 hover:text-ink-100">
               Cancelar

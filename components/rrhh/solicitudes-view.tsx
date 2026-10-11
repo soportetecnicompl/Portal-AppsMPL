@@ -19,6 +19,8 @@ import { puedeEditarSolicitud } from '@/lib/rrhh/edicion'
 import type { Comentario } from '@/lib/rrhh/comentarios-server'
 import { HiloComentarios } from '@/components/rrhh/hilo-comentarios'
 import { ModalEditarSolicitud } from '@/components/rrhh/modal-editar-solicitud'
+import { Button } from '@/components/ui/button'
+import { EstadoVacio } from '@/components/ui/estado-vacio'
 
 const INP = 'px-3 py-2 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand transition-colors'
 
@@ -282,7 +284,7 @@ export function SolicitudesView({
           <div className="flex flex-wrap gap-2">
             <input className={`${INP} flex-1 min-w-[12rem]`} placeholder="Motivo (opcional)"
               value={nueva.motivo} onChange={e => setNueva(n => ({ ...n, motivo: e.target.value }))} />
-            <button
+            <Button
               disabled={isPending || !nueva.desde || !nueva.hasta}
               onClick={() => startTransition(async () => {
                 const employeeId = colaboradores.length > 1 ? nueva.employeeId : colaboradores[0]?.id
@@ -293,10 +295,9 @@ export function SolicitudesView({
                 setNueva({ employeeId: '', tipo: 'vacaciones', desde: '', hasta: '', motivo: '', excepcionAnticipacion: '' })
                 router.refresh()
               })}
-              className="px-4 py-2 rounded-sm bg-brand-hover text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30 flex items-center gap-1.5"
             >
               <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden /> Solicitar
-            </button>
+            </Button>
           </div>
         </section>
       )}
@@ -317,12 +318,10 @@ export function SolicitudesView({
       </div>
 
       {visibles.length === 0 ? (
-        <div className="bg-ink-0 border border-brand-10 rounded-md p-10 text-center">
-          <CalendarDays className="w-6 h-6 text-ink-40 mx-auto mb-2" strokeWidth={1.5} aria-hidden />
-          <p className="text-sm text-ink-60">
-            {filtro === 'pendiente' ? 'No hay solicitudes pendientes.' : 'No hay solicitudes todavía.'}
-          </p>
-        </div>
+        <EstadoVacio
+          icono={CalendarDays}
+          titulo={filtro === 'pendiente' ? 'No hay solicitudes pendientes.' : 'No hay solicitudes todavía.'}
+        />
       ) : (
         <ul className="bg-ink-0 border border-brand-10 rounded-md divide-y divide-brand-10">
           {visibles.map(s => {

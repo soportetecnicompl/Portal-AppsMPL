@@ -13,6 +13,7 @@ import {
   abrirArchivoDeEmpresa, crearCarpeta, crearUrlSubidaDeEmpresa, eliminarArchivoDeEmpresa,
   eliminarCarpeta, registrarArchivoDeEmpresa,
 } from '@/lib/rrhh/archivos-actions'
+import { EstadoVacio } from '@/components/ui/estado-vacio'
 
 const INP = 'px-3 py-2 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand transition-colors'
 
@@ -170,14 +171,11 @@ export function ArchivosView({
       )}
 
       {carpetas.length === 0 ? (
-        <div className="bg-ink-0 border border-brand-10 rounded-md p-10 text-center">
-          <Library className="w-6 h-6 text-ink-40 mx-auto mb-2" strokeWidth={1.5} aria-hidden />
-          <p className="text-sm text-ink-100 font-medium">No hay archivos publicados todavía.</p>
-          <p className="text-sm text-ink-60 mt-1.5 max-w-md mx-auto leading-relaxed">
-            Acá van el reglamento interno, las políticas y los formularios: lo que cualquiera
-            necesita consultar sin tener que pedirlo.
-          </p>
-        </div>
+        <EstadoVacio
+          icono={Library}
+          titulo="No hay archivos publicados todavía."
+          texto="Acá van el reglamento interno, las políticas y los formularios: lo que cualquiera necesita consultar sin tener que pedirlo."
+        />
       ) : (
         <div className="space-y-3">
           {carpetas.map(({ carpeta, archivos }) => (

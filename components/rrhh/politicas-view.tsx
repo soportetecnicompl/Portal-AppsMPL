@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import { CircleCheck, SlidersHorizontal, TriangleAlert } from 'lucide-react'
 import type { Politica } from '@/lib/rrhh/politicas'
 import { guardarPolitica } from '@/lib/rrhh/politicas-actions'
+import { Button } from '@/components/ui/button'
 
 /**
  * Las políticas internas, configurables desde la plataforma.
@@ -161,12 +162,10 @@ export function PoliticasView({
                         </select>
                       </>
                     )}
-                    <button
-                      type="button" disabled={!sucia || isPending} onClick={() => guardar(p)}
-                      className="px-3 py-1.5 rounded-sm bg-brand-hover text-ink-0 text-xs font-semibold disabled:bg-coral-60 disabled:text-coral-30"
+                    <Button tamano="sm" disabled={!sucia || isPending} onClick={() => guardar(p)}
                     >
                       Guardar
-                    </button>
+                    </Button>
                   </div>
                 ) : (
                   <span className="text-sm text-ink-60 tabular-nums shrink-0">

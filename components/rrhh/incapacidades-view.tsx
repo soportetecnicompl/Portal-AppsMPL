@@ -17,6 +17,7 @@ import { AdjuntarBoleta } from '@/components/rrhh/adjuntar-boleta'
 import type { Comentario } from '@/lib/rrhh/comentarios-server'
 import { HiloComentarios } from '@/components/rrhh/hilo-comentarios'
 import { ModalEditarIncapacidad } from '@/components/rrhh/modal-editar-incapacidad'
+import { EstadoVacio } from '@/components/ui/estado-vacio'
 
 /**
  * Las incapacidades: registrarlas, verlas y anularlas.
@@ -535,17 +536,11 @@ export function IncapacidadesView({
       )}
 
       {incapacidades.length === 0 ? (
-        <div className="bg-ink-0 border border-brand-10 rounded-md p-10 text-center">
-          <HeartPulse className="w-6 h-6 text-ink-40 mx-auto mb-2" strokeWidth={1.5} aria-hidden />
-          <p className="text-sm text-ink-100 font-medium">
-            {puedeReportar ? 'No tenés incapacidades registradas.' : 'No hay incapacidades registradas.'}
-          </p>
-          <p className="text-sm text-ink-60 mt-1.5">
-            {puedeReportar
-              ? 'Si te dieron una boleta, reportala acá arriba y entregala en Recursos Humanos.'
-              : 'Se registran cuando alguien entrega su boleta, con los días que dice el médico.'}
-          </p>
-        </div>
+        <EstadoVacio
+          icono={HeartPulse}
+          titulo={puedeReportar ? 'No tenés incapacidades registradas.' : 'No hay incapacidades registradas.'}
+          texto={puedeReportar ? 'Si te dieron una boleta, reportala acá arriba y entregala en Recursos Humanos.' : 'Se registran cuando alguien entrega su boleta, con los días que dice el médico.'}
+        />
       ) : (
         <ul className="bg-ink-0 border border-brand-10 rounded-md divide-y divide-brand-10">
           {incapacidades.map(i => {

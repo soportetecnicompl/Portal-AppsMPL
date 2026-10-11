@@ -7,6 +7,7 @@ import { ESTADO_SOLICITUD_META, metaTipoAusencia } from '@/lib/rrhh/estados-soli
 import type { Comentario } from '@/lib/rrhh/comentarios-server'
 import { ConversacionSolicitud } from '@/components/rrhh/conversacion-solicitud'
 import { LibroMayorSaldo } from '@/components/rrhh/libro-mayor-saldo'
+import { clasesBoton } from '@/components/ui/button'
 
 interface Props {
   miEmail: string
@@ -153,7 +154,7 @@ export function MisVacacionesView({
 
       <div className="flex flex-wrap items-center gap-3">
         <Link href="/portales/rrhh/vacaciones"
-              className="px-4 py-2 rounded-sm bg-brand-hover text-ink-0 text-sm font-semibold flex items-center gap-1.5">
+              className={clasesBoton()}>
           <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden /> Pedir vacaciones o un permiso
         </Link>
         <Link href="/portales/rrhh/vacaciones/calendario"

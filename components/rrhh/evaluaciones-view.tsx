@@ -16,6 +16,7 @@ import {
   compararRespuestas, mayoresDiferencias, veLaAutoevaluacion, type PoliticaAutoevaluacion,
 } from '@/lib/rrhh/autoevaluacion'
 import { ComparacionEvaluacion } from '@/components/rrhh/comparacion-evaluacion'
+import { EstadoVacio } from '@/components/ui/estado-vacio'
 
 /**
  * Las evaluaciones de desempeño.
@@ -204,13 +205,11 @@ export function EvaluacionesView({
       )}
 
       {evaluaciones.length === 0 ? (
-        <div className="bg-ink-0 border border-brand-10 rounded-md p-10 text-center">
-          <ClipboardList className="w-6 h-6 text-ink-40 mx-auto mb-2" strokeWidth={1.5} aria-hidden />
-          <p className="text-sm text-ink-100 font-medium">No hay evaluaciones.</p>
-          <p className="text-sm text-ink-60 mt-1.5">
-            Se crea una por persona y período, y el colaborador la firma cuando la recibe.
-          </p>
-        </div>
+        <EstadoVacio
+          icono={ClipboardList}
+          titulo="No hay evaluaciones."
+          texto="Se crea una por persona y período, y el colaborador la firma cuando la recibe."
+        />
       ) : (
         <ul className="bg-ink-0 border border-brand-10 rounded-md divide-y divide-brand-10">
           {evaluaciones.map(e => {

@@ -7,6 +7,7 @@ import type { Colaborador, Departamento, Puesto } from '@/lib/rrhh/types'
 
 import { debeIniciarOnboarding, type DatosAlta } from '@/lib/rrhh/padron'
 import { crearColaborador } from '@/lib/rrhh/padron-actions'
+import { Button } from '@/components/ui/button'
 
 /**
  * El alta no pide la banda salarial del puesto, así que el tipo tampoco la admite: es la misma
@@ -145,12 +146,11 @@ export function AltaColaborador({ empresaActiva, departamentos, puestos, jefatur
       )}
 
       {!abierto ? (
-        <button
+        <Button
           onClick={() => setAbierto(true)}
-          className="px-4 py-2 rounded-sm bg-brand-hover text-ink-0 text-sm font-semibold flex items-center gap-1.5"
         >
           <UserPlus className="w-4 h-4" strokeWidth={2.5} aria-hidden /> Nuevo colaborador
-        </button>
+        </Button>
       ) : (
         <section className="bg-ink-0 border border-brand-10 rounded-md p-4 space-y-4">
           <header className="flex items-start justify-between gap-2">
@@ -284,14 +284,13 @@ export function AltaColaborador({ empresaActiva, departamentos, puestos, jefatur
                     className="px-3 py-2 text-sm text-ink-60 hover:text-ink-100">
               Cancelar
             </button>
-            <button
+            <Button
               disabled={isPending || !listo}
               onClick={guardar}
-              className="px-4 py-2 rounded-sm bg-brand-hover text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30 flex items-center gap-1.5"
             >
               <UserPlus className="w-4 h-4" strokeWidth={2.5} aria-hidden />
               {isPending ? 'Guardando…' : 'Dar de alta'}
-            </button>
+            </Button>
           </div>
         </section>
       )}
