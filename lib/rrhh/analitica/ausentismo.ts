@@ -36,9 +36,25 @@ export function cuentaComoAusentismo(tipo: string): boolean {
 
 const enRango = (f: string, r: Rango) => f >= r.desde && f <= r.hasta
 
+/**
+ * Las filas que cuentan como ausentismo dentro del rango, una por persona y día. La tabla solo es
+ * única por (persona, fecha, tipo): una persona puede tener, el mismo día, un permiso y una
+ * incapacidad. Es UN día de ausencia, no dos; contar filas inflaría la tasa.
+ */
+function filasDeAusentismo(ausencias: readonly AusenciaAnalitica[], r: Rango): AusenciaAnalitica[] {
+  const vistas = new Set<string>()
+  return ausencias.filter(a => {
+    if (!cuentaComoAusentismo(a.tipo) || !enRango(a.fecha, r)) return false
+    const clave = `${a.employee_id}|${a.fecha}`
+    if (vistas.has(clave)) return false
+    vistas.add(clave)
+    return true
+  })
+}
+
 /** `rrhh_ausencias` guarda una fila por día (y solo en días hábiles): contar filas es contar días. */
 export function diasDeAusentismo(ausencias: readonly AusenciaAnalitica[], r: Rango): number {
-  return ausencias.filter(a => cuentaComoAusentismo(a.tipo) && enRango(a.fecha, r)).length
+  return filasDeAusentismo(ausencias, r).length
 }
 
 /** Sin plantilla o sin días hábiles no hay base: `null`, nunca NaN ni infinito. */
@@ -49,14 +65,17 @@ export function tasaDeAusentismo(dias: number, plantillaPromedio: number, diasHa
 
 export function serieMensual(ausencias: readonly AusenciaAnalitica[], r: Rango): { mes: string; dias: number }[] {
   const porMes = new Map(mesesDelRango(r).map(m => [m, 0]))
-  for (const a of ausencias) {
-    if (!cuentaComoAusentismo(a.tipo) || !enRango(a.fecha, r)) continue
+  for (const a of filasDeAusentismo(ausencias, r)) {
     const mes = a.fecha.slice(0, 7)
     porMes.set(mes, (porMes.get(mes) ?? 0) + 1)
   }
   return [...porMes].map(([mes, dias]) => ({ mes, dias }))
 }
 
+/**
+ * Días por tipo, contados por fila. Si una persona tiene dos tipos el mismo día, cada tipo muestra 1:
+ * en ese caso raro la suma por tipo puede superar el total de `diasDeAusentismo`.
+ */
 export function desgloseAusenciasPorTipo(
   ausencias: readonly AusenciaAnalitica[], r: Rango,
 ): { tipo: string; dias: number; cuenta: boolean }[] {
@@ -71,8 +90,7 @@ export function desgloseAusenciasPorTipo(
 
 export function ausentismoPorDepartamento(ausencias: readonly AusenciaAnalitica[], r: Rango): Desglose[] {
   const porDepto = new Map<string | null, number>()
-  for (const a of ausencias) {
-    if (!cuentaComoAusentismo(a.tipo) || !enRango(a.fecha, r)) continue
+  for (const a of filasDeAusentismo(ausencias, r)) {
     porDepto.set(a.departamentoId, (porDepto.get(a.departamentoId) ?? 0) + 1)
   }
   return [...porDepto].map(([clave, valor]) => ({ clave, valor })).sort((x, y) => y.valor - x.valor)

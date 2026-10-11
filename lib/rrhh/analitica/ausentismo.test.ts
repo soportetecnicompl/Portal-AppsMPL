@@ -120,3 +120,33 @@ describe('incapacidadesPorTipo', () => {
     ])
   })
 })
+
+describe('un día de una persona cuenta una sola vez', () => {
+  const doble = [
+    a('1', '2026-03-02', 'permiso_con_sueldo'),
+    a('1', '2026-03-02', 'incapacidad'),
+  ]
+  it('misma persona, misma fecha, dos tipos que cuentan: un día', () => {
+    expect(diasDeAusentismo(doble, R)).toBe(1)
+    expect(serieMensual(doble, R)).toEqual([{ mes: '2026-03', dias: 1 }])
+    expect(ausentismoPorDepartamento(doble, R)).toEqual([{ clave: 'd1', valor: 1 }])
+  })
+  it('dos personas distintas el mismo día: dos días', () => {
+    const filas = [a('1', '2026-03-02', 'incapacidad'), a('2', '2026-03-02', 'incapacidad')]
+    expect(diasDeAusentismo(filas, R)).toBe(2)
+  })
+  it('la misma persona en dos fechas distintas: dos días', () => {
+    const filas = [a('1', '2026-03-02', 'incapacidad'), a('1', '2026-03-03', 'incapacidad')]
+    expect(diasDeAusentismo(filas, R)).toBe(2)
+  })
+  it('el desglose por tipo sigue contando por fila', () => {
+    expect(desgloseAusenciasPorTipo(doble, R)).toEqual([
+      { tipo: 'permiso_con_sueldo', dias: 1, cuenta: true },
+      { tipo: 'incapacidad', dias: 1, cuenta: true },
+    ])
+  })
+  it('un tipo que cuenta más vacaciones el mismo día: un día', () => {
+    const filas = [a('1', '2026-03-02', 'incapacidad'), a('1', '2026-03-02', 'vacaciones')]
+    expect(diasDeAusentismo(filas, R)).toBe(1)
+  })
+})
