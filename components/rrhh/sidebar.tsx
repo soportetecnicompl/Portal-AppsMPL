@@ -14,10 +14,9 @@ import type { TipoAlcance } from '@/lib/rrhh/alcance'
  * `lib/rrhh/menu.ts` a partir del ALCANCE, que es lo que tiene tests. Acá sólo quedan los iconos,
  * que son componentes de cliente y por eso no pueden vivir en un módulo puro.
  *
- * 'Catálogos' apunta a la raíz del portal, así que `PortalSidebar` la marca activa sólo en la raíz
- * exacta — con `startsWith` estaría activa en todas las pantallas a la vez. Y para el alcance
- * 'propio' esa entrada no existe: la raíz queda sin ítem, que es el caso que `PortalSidebar` ya
- * tiene cubierto (ninguna entrada marcada, en vez de la primera por descarte).
+ * Para el alcance 'propio' no existen ni 'Catálogos' ni 'Analítica'; si la ruta actual no tiene
+ * ítem, `PortalSidebar` ya lo tiene cubierto (ninguna entrada marcada, en vez de la primera por
+ * descarte).
  */
 const ICONOS: Record<string, LucideIcon> = {
   inicio: LayoutDashboard,
@@ -43,12 +42,14 @@ const ICONOS: Record<string, LucideIcon> = {
  */
 export function RrhhSidebar({
   alcance,
+  puedeAnalitica,
   colapsadoInicial,
 }: {
   alcance: TipoAlcance
+  puedeAnalitica: boolean
   colapsadoInicial: boolean
 }) {
-  const secciones: SeccionMenu[] = menuDeAlcance(alcance).map(s => ({
+  const secciones: SeccionMenu[] = menuDeAlcance(alcance, { analitica: puedeAnalitica }).map(s => ({
     title: s.title,
     // `?? Users` en vez de `!`: si mañana alguien agrega una entrada al menú y olvida el icono, el
     // menú aparece igual con un icono genérico. Quedarse sin menú por un icono sería absurdo.

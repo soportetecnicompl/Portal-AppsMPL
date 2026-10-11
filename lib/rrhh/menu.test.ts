@@ -76,15 +76,31 @@ describe('menuDeAlcance', () => {
     expect(claves(menuDeAlcance('equipo'))).not.toContain('mi-expediente')
   })
 
-  it('la analítica aparece para alcance todos y equipo, y no para propio', () => {
-    expect(claves(menuDeAlcance('todos'))).toContain('analitica')
-    expect(claves(menuDeAlcance('equipo'))).toContain('analitica')
-    expect(claves(menuDeAlcance('propio'))).not.toContain('analitica')
+  it('la analítica NO aparece por defecto, en ningún alcance', () => {
+    for (const tipo of TIPOS) expect(claves(menuDeAlcance(tipo))).not.toContain('analitica')
   })
 
-  it('la analítica apunta a /portales/rrhh/analitica', () => {
-    const item = menuDeAlcance('todos').flatMap(s => s.items).find(i => i.clave === 'analitica')
-    expect(item?.href).toBe('/portales/rrhh/analitica')
+  it('con la opción analitica, el menú de gestión la trae como PRIMERA entrada, en "Resumen"', () => {
+    const menu = menuDeAlcance('todos', { analitica: true })
+    expect(menu[0]!.title).toBe('Resumen')
+    expect(menu[0]!.items).toEqual([
+      { clave: 'analitica', label: 'Analítica', href: '/portales/rrhh/analitica' },
+    ])
+  })
+
+  it('el autoservicio ignora la opción analitica: quien se alcanza solo a sí mismo nunca la ve', () => {
+    expect(claves(menuDeAlcance('propio', { analitica: true }))).not.toContain('analitica')
+  })
+
+  it('los catálogos viven en /portales/rrhh/catalogos', () => {
+    const item = menuDeAlcance('todos').flatMap(s => s.items).find(i => i.clave === 'catalogos')
+    expect(item?.href).toBe('/portales/rrhh/catalogos')
+  })
+
+  it.each(TIPOS)('con la opción analitica, el menú de %s tampoco repite claves ni hrefs', tipo => {
+    const m = menuDeAlcance(tipo, { analitica: true })
+    expect(new Set(claves(m)).size).toBe(claves(m).length)
+    expect(new Set(hrefs(m)).size).toBe(hrefs(m).length)
   })
 
   // ── Invariantes de los tres menús ──
@@ -128,6 +144,12 @@ describe('alcanceVe', () => {
     expect(alcanceVe('equipo', 'catalogos')).toBe(false)
   })
 
+  it('alcanceVe respeta la opción analitica', () => {
+    expect(alcanceVe('todos', 'analitica')).toBe(false)
+    expect(alcanceVe('todos', 'analitica', { analitica: true })).toBe(true)
+    expect(alcanceVe('propio', 'analitica', { analitica: true })).toBe(false)
+  })
+
   it('una clave que no existe es false, no undefined', () => {
     expect(alcanceVe('todos', 'planilla')).toBe(false)
   })
@@ -155,17 +177,31 @@ describe('el colaborador sigue teniendo por dónde pedir vacaciones', () => {
     expect(s).toContain('/portales/rrhh/vacaciones"')
   })
 
-  it('el tablero es la primera pantalla: la raíz del portal lo manda ahí', () => {
+  it('la raíz del portal manda a cada rol a su primera pantalla con destinoDePortada', () => {
     const s = sinComentarios(readFileSync('app/portales/rrhh/page.tsx', 'utf8'))
-    expect(s).toContain("'/portales/rrhh/inicio'")
+    expect(s).toContain('redirect(')
+    expect(s).toMatch(/redirect\(\s*destinoDePortada\(\s*perms\.role\s*,\s*alcance\.tipo\s*\)\s*\)/)
   })
 })
 
 describe('las rutas administrativas se defienden solas', () => {
-  it('la raíz del portal (catálogos) redirige a quien no tiene alcance "todos"', () => {
-    const s = sinComentarios(readFileSync('app/portales/rrhh/page.tsx', 'utf8'))
+  it('la página de Catálogos redirige a quien no tiene alcance "todos"', () => {
+    const s = sinComentarios(readFileSync('app/portales/rrhh/catalogos/page.tsx', 'utf8'))
     expect(s).toContain('redirect')
     expect(s).toMatch(/alcanceVe\(\s*alcance\.tipo\s*,\s*'catalogos'\s*\)/)
+  })
+
+  it('la página de analítica redirige a quien no puede verla, con puedeVerAnalitica', () => {
+    const s = sinComentarios(readFileSync('app/portales/rrhh/analitica/page.tsx', 'utf8'))
+    expect(s).toContain('redirect(')
+    expect(s).toMatch(/if\s*\(\s*!puedeVerAnalitica\(\s*perms\.role\s*\)\s*\)\s*redirect\(\s*destinoDePortada\(\s*perms\.role\s*,\s*alcance\.tipo\s*\)\s*\)/)
+  })
+
+  it('la ruta de Catálogos existe y la raíz ya no es el catálogo', () => {
+    const raiz = sinComentarios(readFileSync('app/portales/rrhh/page.tsx', 'utf8'))
+    expect(raiz).not.toContain('CatalogosView')
+    const cat = sinComentarios(readFileSync('app/portales/rrhh/catalogos/page.tsx', 'utf8'))
+    expect(cat).toContain('CatalogosView')
   })
 
   it('altas y bajas redirige a quien no las ve en su menú', () => {

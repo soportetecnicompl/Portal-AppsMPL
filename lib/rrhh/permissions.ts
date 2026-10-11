@@ -144,3 +144,14 @@ export function buildPerms(role: RrhhRole): Perms {
 // consume: los layouts resuelven el color del rol con ROLE_COLORS[dbRole.color] de
 // lib/portal-admin/types.ts, que sale de la base. Es código muerto replicado cuatro veces y no
 // hace falta una quinta copia.
+
+/**
+ * Quién puede ver el tablero de analítica y exportarlo: la administración de RRHH y el analista.
+ *
+ * Es la ÚNICA fuente: la usan el menú, la página y la ruta de descarga. Jefatura, colaborador y
+ * auditor quedan fuera a propósito —el tablero lista personas con su nombre y sus fechas de salida,
+ * ausencia y contrato—; abrírselo a otro rol es cambiar esta línea y nada más.
+ */
+export function puedeVerAnalitica(role: RrhhRole): boolean {
+  return role === 'admin_rrhh' || role === 'analista_rrhh'
+}
