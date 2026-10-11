@@ -179,6 +179,111 @@ describe('consumo de Google en el panel lateral', () => {
   })
 })
 
+// La decisión: para una licencia CON `google_sku_id`, el conteo de Google REEMPLAZA al del registro
+// interno y se etiqueta como tal. Antes se sumaba una tercera cifra: "0/10" (portal), "10 de 10
+// asignadas en Google" y "Ahorro: $1,440/año" en el mismo renglón, invitando a dar de baja puestos
+// que estaban todos ocupados.
+describe('una sola cifra de uso por licencia: Google manda si hay SKU y dato', () => {
+  const CONSUMO_10 = { 'emp-1': { '1010020020': 10 } }
+
+  // El renglón que antes mentía: 0 en el registro interno, 10 de 10 en Google.
+  it('lista: la barra usa el número de Google y no hay ahorro, aunque el registro interno diga 0', () => {
+    pintar(
+      [licencia({ google_sku_id: '1010020020', total_units: 10, assigned_count: 0 })],
+      { consumo: CONSUMO_10 },
+    )
+    expect(screen.getByText('10/10')).toBeInTheDocument()
+    expect(screen.getByText('10 de 10 asignadas en Google')).toBeInTheDocument()
+    expect(screen.queryByText('0/10')).toBeNull()
+    expect(screen.queryByText(/Ahorro/)).toBeNull()
+  })
+
+  it('lista: el ahorro se calcula sobre lo que sobra en Google, no sobre el registro interno', () => {
+    // 4 en Google, 0 en el portal: sobran 6 × (12 × 12 meses = $144) = $864. Con el interno
+    // serían 10 × 144 = $1,440.
+    pintar(
+      [licencia({ google_sku_id: '1010020020', total_units: 10, assigned_count: 0 })],
+      { consumo: { 'emp-1': { '1010020020': 4 } } },
+    )
+    expect(screen.getByText('4/10')).toBeInTheDocument()
+    expect(screen.getByText(/Ahorro: \$864\/año/)).toBeInTheDocument()
+    expect(screen.queryByText(/Ahorro: \$1,440/)).toBeNull()
+  })
+
+  // Con SKU pero sin dato de Google, un ahorro sobre el registro interno es justo el número que
+  // nadie debe mirar: no se muestra, ni en el renglón ni en el banner del total.
+  it('lista: con SKU pero sin dato de Google no hay ahorro (ni banner), aunque el interno diga 0', () => {
+    pintar([licencia({ google_sku_id: '1010020020', total_units: 10, assigned_count: 0 })])
+    expect(screen.queryByText(/Ahorro/)).toBeNull()
+    expect(screen.queryByText(/Ahorro potencial/)).toBeNull()
+  })
+
+  it('lista: con SKU que nadie tiene en Google tampoco hay ahorro', () => {
+    pintar(
+      [licencia({ google_sku_id: '1010020999', total_units: 10, assigned_count: 0 })],
+      { consumo: CONSUMO_10 },
+    )
+    expect(screen.queryByText(/Ahorro/)).toBeNull()
+  })
+
+  // Adobe y compañía: sin `google_sku_id` no hay otra fuente, y nada cambia.
+  it('lista: una licencia sin SKU sigue con su registro interno y su ahorro', () => {
+    pintar(
+      [licencia({ name: 'Adobe', google_sku_id: null, total_units: 10, assigned_count: 3 })],
+      { consumo: CONSUMO_10 },
+    )
+    expect(screen.getByText('3/10')).toBeInTheDocument()
+    // 7 sin usar × $144.
+    expect(screen.getAllByText(/Ahorro: \$1,008\/año/).length).toBeGreaterThan(0)
+  })
+
+  it('el banner del total solo suma lo calculable: la de Google sin dato no aporta', () => {
+    pintar(
+      [
+        licencia({ id: 'l1', name: 'Adobe', google_sku_id: null, total_units: 10, assigned_count: 3 }),
+        licencia({ id: 'l2', name: 'Workspace', google_sku_id: '1010020020', total_units: 10, assigned_count: 0 }),
+      ],
+    )
+    // Solo Adobe: 7 × 144 = $1,008. Si Workspace contara con su 0 interno, el total sería $2,448.
+    expect(screen.getByText('Ahorro potencial al renovar')).toBeInTheDocument()
+    expect(screen.queryByText(/2,448/)).toBeNull()
+    expect(screen.getAllByText('$1,008').length).toBeGreaterThan(0)
+  })
+
+  it('cuadrícula: misma regla (10 en Google, 0 interno)', () => {
+    localStorage.setItem('it-mgr-view-licenses', 'grid')
+    pintar(
+      [licencia({ google_sku_id: '1010020020', total_units: 10, assigned_count: 0 })],
+      { consumo: CONSUMO_10 },
+    )
+    expect(screen.getByText('Uso: 10/10')).toBeInTheDocument()
+    expect(screen.queryByText('Uso: 0/10')).toBeNull()
+    expect(screen.queryByText(/Ahorro/)).toBeNull()
+  })
+
+  it('cuadrícula: con SKU pero sin dato de Google no hay ahorro', () => {
+    localStorage.setItem('it-mgr-view-licenses', 'grid')
+    pintar([licencia({ google_sku_id: '1010020020', total_units: 10, assigned_count: 0 })])
+    expect(screen.queryByText(/Ahorro/)).toBeNull()
+  })
+
+  it('panel lateral: la fila y el encabezado usan el número de Google y no hay ahorro', async () => {
+    localStorage.setItem('it-mgr-view-licenses', 'lateral')
+    const usuario = userEvent.setup()
+    pintar(
+      [licencia({ google_sku_id: '1010020020', total_units: 10, assigned_count: 0 })],
+      { consumo: CONSUMO_10 },
+    )
+    expect(screen.getByText(/^10\/10 · /)).toBeInTheDocument()
+    expect(screen.queryByText(/^0\/10 · /)).toBeNull()
+
+    await usuario.click(screen.getByRole('button', { name: /Google Workspace/ }))
+
+    expect(screen.getByText('10 de 10 asignadas en Google')).toBeInTheDocument()
+    expect(screen.queryByText(/Ahorro: /)).toBeNull()
+  })
+})
+
 describe('selector de SKU de Google al editar una licencia', () => {
   async function abrirEdicion(l: License) {
     const usuario = userEvent.setup()

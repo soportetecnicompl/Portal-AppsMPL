@@ -31,8 +31,37 @@ interface Props {
   skusConocidos?: SkuConocido[]
 }
 
-function savingsPerYear(l: License): number {
-  const unused = l.total_units - (l.assigned_count ?? 0)
+/**
+ * Cuántas unidades están en uso, y de quién sale la cifra.
+ *
+ * Con `google_sku_id` y dato de Google, manda Google: el conteo REEMPLAZA al del portal (que es lo
+ * que una persona fue anotando a mano en `license_assignments`) y la pantalla lo etiqueta como
+ * tal. Dos cifras distintas en el mismo renglón sin decir cuál manda empujaban a decisiones de
+ * compra sobre la equivocada: 0 en el registro interno y 10 en Google se leía como "sobran 10".
+ *
+ * Sin `google_sku_id` (Adobe y compañía) no hay otra fuente: queda el registro del portal.
+ * Con `google_sku_id` pero sin dato de Google (la API falló, nadie tiene ese SKU, el rol no ve
+ * Google) también se devuelve el del portal para pintar la barra, pero `desdeGoogle` es `false` y
+ * `ahorroPorAnio` se niega a calcular encima de él.
+ */
+function usoDeLicencia(l: License, consumo: ConsumoPorEmpresa): { usadas: number; desdeGoogle: boolean } {
+  const deGoogle = consumoDeLicencia(consumo, l)
+  if (deGoogle !== null) return { usadas: deGoogle, desdeGoogle: true }
+  return { usadas: l.assigned_count ?? 0, desdeGoogle: false }
+}
+
+/**
+ * Lo que se ahorraría al renovar por las unidades sin usar. Devuelve 0 cuando no se puede decir.
+ *
+ * Una licencia de Google (`google_sku_id` presente) sin dato de Google NO se calcula: un ahorro
+ * sobre el registro interno es justo la cifra que no queremos que nadie mire, porque el registro
+ * interno puede decir 0 con todos los puestos ocupados. El 0 hace que ni el distintivo ni el banner
+ * la cuenten.
+ */
+function ahorroPorAnio(l: License, consumo: ConsumoPorEmpresa): number {
+  const { usadas, desdeGoogle } = usoDeLicencia(l, consumo)
+  if (l.google_sku_id && !desdeGoogle) return 0
+  const unused = l.total_units - usadas
   if (unused <= 0) return 0
   return unused * licAnnualCost(l)
 }
@@ -355,7 +384,7 @@ export function LicensesView({ licenses, employees, empresas, consolidado, consu
     .sort((a, b) => (a.days ?? 999) - (b.days ?? 999))
 
   // Ahorro total potencial
-  const totalSavings = licenses.reduce((s, l) => s + savingsPerYear(l), 0)
+  const totalSavings = licenses.reduce((s, l) => s + ahorroPorAnio(l, consumo), 0)
 
   return (
     <div>
@@ -456,9 +485,9 @@ export function LicensesView({ licenses, employees, empresas, consolidado, consu
                     </span>
                   </td>
                   <td className="px-4 py-3">
-                    <ProgressBar value={l.assigned_count ?? 0} max={l.total_units} />
+                    <ProgressBar value={usoDeLicencia(l, consumo).usadas} max={l.total_units} />
                     <ConsumoGoogle l={l} consumo={consumo} />
-                    <SavingsBadge savings={savingsPerYear(l)} />
+                    <SavingsBadge savings={ahorroPorAnio(l, consumo)} />
                   </td>
                   <td className="px-4 py-3 font-mono font-semibold text-brand text-xs">{moneda(licAnnualCost(l) * l.total_units)}</td>
                   <td className="px-4 py-3"><RenewalBadge date={l.renewal_date} /></td>
@@ -484,7 +513,7 @@ export function LicensesView({ licenses, employees, empresas, consolidado, consu
           )}
           {filtered.map(l => {
             const annual = licAnnualCost(l) * l.total_units
-            const used = l.assigned_count ?? 0
+            const used = usoDeLicencia(l, consumo).usadas
             const pct = l.total_units > 0 ? Math.round((used / l.total_units) * 100) : 0
             const barColor = pct > 90 ? 'bg-error-100' : pct > 70 ? 'bg-warning-100' : 'bg-info-100'
             return (
@@ -514,8 +543,8 @@ export function LicensesView({ licenses, employees, empresas, consolidado, consu
                   <span className="text-ink-60">Renueva: <span className={`font-medium ${(() => { const d = diasHastaRenovacion(l.renewal_date); return d !== null && d <= 7 ? 'text-error-150' : d !== null && d <= 30 ? 'text-warning-150' : 'text-brand-100' })()}`}>{l.renewal_date || '—'}</span></span>
                   <span className="font-semibold text-brand">{moneda(annual)}/año</span>
                 </div>
-                {savingsPerYear(l) > 0 && (
-                  <SavingsBadge savings={savingsPerYear(l)} />
+                {ahorroPorAnio(l, consumo) > 0 && (
+                  <SavingsBadge savings={ahorroPorAnio(l, consumo)} />
                 )}
                 <div className="flex gap-1.5 pt-1 border-t border-brand-10">
                   <button onClick={() => openAssignments(l)} className="flex-1 text-xs py-1.5 rounded-sm border border-brand-10 text-ink-60 hover:border-brand-30 hover:text-brand hover:bg-brand-10 transition-colors text-center">
@@ -538,7 +567,7 @@ export function LicensesView({ licenses, employees, empresas, consolidado, consu
             {filtered.length === 0 ? (
               <div className="text-center py-12 text-sm text-ink-60">Sin licencias</div>
             ) : filtered.map(l => {
-              const used = l.assigned_count ?? 0
+              const used = usoDeLicencia(l, consumo).usadas
               return (
                 <button key={l.id} onClick={() => setSelectedLic(l)}
                   className={`w-full flex items-center gap-3 px-3 py-2.5 border-b border-brand-10 transition-colors text-left ${
@@ -573,7 +602,7 @@ export function LicensesView({ licenses, employees, empresas, consolidado, consu
                     <p className="font-bold text-brand-100 leading-tight truncate">{selectedLic.name}</p>
                     <p className="text-xs text-ink-60">{selectedLic.provider}{selectedLic.plan ? ` · ${selectedLic.plan}` : ''} · {moneda(licAnnualCost(selectedLic))}/año</p>
                     <ConsumoGoogle l={selectedLic} consumo={consumo} />
-                    {savingsPerYear(selectedLic) > 0 && <div className="mt-1"><SavingsBadge savings={savingsPerYear(selectedLic)} /></div>}
+                    {ahorroPorAnio(selectedLic, consumo) > 0 && <div className="mt-1"><SavingsBadge savings={ahorroPorAnio(selectedLic, consumo)} /></div>}
                   </div>
                   <div className="flex gap-1 flex-shrink-0">
                     {canEdit && <button aria-label={`Editar ${selectedLic.name}`} onClick={() => openEdit(selectedLic)} className="text-xs px-3 py-1.5 rounded-sm border border-brand-10 text-ink-60 hover:border-brand-30 hover:text-brand hover:bg-brand-10 transition-colors"><Pencil className="w-4 h-4" strokeWidth={2} aria-hidden /></button>}
