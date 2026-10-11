@@ -13,12 +13,15 @@ export type ValoresSuspension = { nota: string; liberar: boolean }
 export function FormularioSuspender({
   valores,
   pendiente,
+  puedeLiberar,
   onCambiar,
   onConfirmar,
   onCancelar,
 }: {
   valores: ValoresSuspension
   pendiente: boolean
+  /** Si el rol tiene `quitar_licencia`. Sin él la casilla no se ofrece: el servidor la rechazaría. */
+  puedeLiberar: boolean
   onCambiar: (valores: ValoresSuspension) => void
   onConfirmar: () => void
   onCancelar: () => void
@@ -36,15 +39,19 @@ export function FormularioSuspender({
           casilla marcada sin mandar nada, y le decía al operador que la licencia se había liberado
           cuando no pasaba nada. Viene marcada porque el caso normal es querer el puesto de vuelta
           (§5.3); la nota de abajo explica por qué existe y qué pasa si se la desmarca. */}
-      <label className="flex items-center gap-2">
-        <input type="checkbox" checked={valores.liberar}
-          onChange={e => onCambiar({ ...valores, liberar: e.target.checked })} />
-        Liberar la licencia para asignarla a otra persona
-      </label>
+      {puedeLiberar && (
+        <>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={valores.liberar}
+              onChange={e => onCambiar({ ...valores, liberar: e.target.checked })} />
+            Liberar la licencia para asignarla a otra persona
+          </label>
 
-      <p className="text-xs text-ink-60">
-        Si la desmarcás, la licencia se sigue cobrando igual que la de una cuenta activa.
-      </p>
+          <p className="text-xs text-ink-60">
+            Si la desmarcás, la licencia se sigue cobrando igual que la de una cuenta activa.
+          </p>
+        </>
+      )}
 
       <div className="flex gap-2">
         <button type="button" disabled={pendiente || !valores.nota.trim()} onClick={onConfirmar}

@@ -258,7 +258,8 @@ export function AccionesCuentaGoogle({
           <button type="button" disabled={pendiente}
             onClick={() => {
               setError(null); setAviso(null); setFormContrasena(null)
-              setFormSuspender({ nota: '', liberar: true })
+              // Marcada solo si el rol puede liberar: sin ese permiso la casilla ni se ofrece.
+              setFormSuspender({ nota: '', liberar: puede('quitar_licencia') })
             }}
             className="border border-red-200 text-red-700 text-sm px-3 py-1.5 rounded-sm disabled:opacity-40">
             Suspender cuenta
@@ -355,14 +356,17 @@ export function AccionesCuentaGoogle({
         <FormularioSuspender
           valores={formSuspender}
           pendiente={pendiente}
+          puedeLiberar={puede('quitar_licencia')}
           onCambiar={setFormSuspender}
           onConfirmar={() => correr(
             () => suspenderGoogle({
               employeeId,
               nota: formSuspender.nota,
               cerrarSesiones: true,
-              // Se manda SIEMPRE, también en false: lo que la casilla muestra es lo que viaja.
-              liberarLicencia: formSuspender.liberar,
+              // Se manda SIEMPRE, también en false: lo que la casilla muestra es lo que viaja. Sin el
+              // permiso la casilla no existe y viaja false: el servidor exige `quitar_licencia`
+              // apenas ve `true`, y rechazaría la suspensión entera antes de tocar nada.
+              liberarLicencia: puede('quitar_licencia') && formSuspender.liberar,
             }),
             undefined,
             () => setFormSuspender(null),

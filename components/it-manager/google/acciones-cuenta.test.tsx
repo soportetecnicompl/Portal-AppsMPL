@@ -18,6 +18,12 @@ vi.mock('@/lib/it-manager/google-actions', () => ({
 }))
 
 const rol = { actual: 'admin' as 'admin' | 'tecnico' | 'viewer' }
+// Acciones que se le niegan al rol aunque la tabla real se las dé: simula que `permisos.ts` cambie.
+const negadas = vi.hoisted(() => new Set<string>())
+vi.mock('@/lib/google/permisos', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/google/permisos')>()
+  return { ...real, puedeGoogle: (r: never, a: never) => !negadas.has(a) && real.puedeGoogle(r, a) }
+})
 vi.mock('../permission-context', () => ({ usePerms: () => ({ role: rol.actual }) }))
 
 import { AccionesCuentaGoogle } from './acciones-cuenta'
@@ -31,6 +37,7 @@ const ACTIVA = {
 beforeEach(() => {
   vi.clearAllMocks()
   rol.actual = 'admin'
+  negadas.clear()
 })
 
 describe('AccionesCuentaGoogle', () => {
@@ -387,6 +394,35 @@ describe('formulario de suspensión', () => {
     const casilla = screen.getByRole('checkbox', { name: /liberar la licencia/i }) as HTMLInputElement
     expect(casilla.checked).toBe(true)
     expect(screen.getAllByRole('checkbox')).toHaveLength(1)
+  })
+
+  // El formulario no puede prometer lo que el servidor va a rechazar: `suspenderGoogle` exige
+  // `quitar_licencia` apenas llega `liberarLicencia: true`, y lo hace antes de suspender nada.
+  describe('sin el permiso quitar_licencia', () => {
+    it('no ofrece la casilla ni su explicación', async () => {
+      negadas.add('quitar_licencia')
+      const user = userEvent.setup()
+      render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+      await user.click(screen.getByRole('button', { name: /suspender cuenta/i }))
+
+      expect(screen.queryByRole('checkbox')).toBeNull()
+      expect(screen.queryByText(/liberar la licencia/i)).toBeNull()
+      expect(screen.queryByText(/se sigue cobrando/i)).toBeNull()
+    })
+
+    it('suspende igual y manda liberarLicencia: false', async () => {
+      negadas.add('quitar_licencia')
+      suspenderGoogle.mockResolvedValue({ success: true })
+      const user = userEvent.setup()
+      render(<AccionesCuentaGoogle employeeId="emp-1" estado={ACTIVA} alRefrescar={vi.fn()} />)
+      await user.click(screen.getByRole('button', { name: /suspender cuenta/i }))
+      await user.type(screen.getByLabelText(/motivo/i), 'Renunció el 30/09')
+      await user.click(screen.getByRole('button', { name: /^confirmar suspensión$/i }))
+
+      expect(suspenderGoogle).toHaveBeenCalledWith({
+        employeeId: 'emp-1', nota: 'Renunció el 30/09', cerrarSesiones: true, liberarLicencia: false,
+      })
+    })
   })
 
   it('marcada, manda liberarLicencia: true junto con la suspensión', async () => {
