@@ -163,6 +163,15 @@ no contestó, o nadie tiene ese plan todavía) la barra dice "Registro del porta
 y **no se muestra ahorro**, porque el registro del portal puede decir 0 con todos los puestos
 ocupados. Una licencia sin SKU (Adobe y compañía) sigue usando el registro del portal, sin etiqueta.
 
+La misma regla vale en **Renovaciones** ("N asignados según Google"), en la ficha de **Usuarios**
+("Asignar licencia", con "(N disponibles según Google)") y en el paso de licencias del **asistente
+de alta**. En las dos últimas la cifra decide si una licencia se puede elegir: si Google dice que
+está llena, no se ofrece aunque el registro del portal diga que sobran. Si Google no contestó, se
+usa el conteo del portal, con la etiqueta "según el registro del portal, sin dato de Google". Ojo: el
+servidor sigue validando el cupo contra el registro del portal al asignar, así que una licencia que
+Google dice que tiene lugar pero el registro dice llena se ofrece y después se rechaza con "no tiene
+cupo": hay que corregir el registro (o el total) para que coincidan.
+
 ### Suspender no libera la licencia
 
 En Google, una cuenta suspendida **sigue ocupando su licencia y se cobra igual que una activa**.
