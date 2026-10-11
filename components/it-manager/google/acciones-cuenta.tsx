@@ -281,8 +281,10 @@ export function AccionesCuentaGoogle({
 
       {/* Quitar y asignar son mutuamente excluyentes y salen del mismo dato (`estado.skuId`): si
           llegara mal, la pantalla ofrecería asignar a quien ya tiene licencia. Por eso una
-          asignación sin id (`licencia` presente, `skuId` null) no muestra NINGUNO de los dos. */}
-      {puede('quitar_licencia') && estado.skuId && (
+          asignación sin id (`licencia` presente, `skuId` null) no muestra NINGUNO de los dos. Tampoco
+          los muestra `licenciaNoLeida`: si no se pudo leer la licencia, no sabemos qué tiene, y
+          cualquiera de los dos botones estaría mintiendo. */}
+      {puede('quitar_licencia') && estado.skuId && !estado.licenciaNoLeida && (
         <div>
           <button type="button" disabled={pendiente}
             onClick={() => correr(
@@ -299,14 +301,21 @@ export function AccionesCuentaGoogle({
         </div>
       )}
 
-      {puede('asignar_licencia') && !estado.skuId && estado.licencia != null && (
+      {puede('asignar_licencia') && estado.licenciaNoLeida && (
+        <p className="text-xs text-ink-60">
+          No se pudo consultar la licencia de esta persona, así que por ahora no se puede asignar ni
+          quitar. Reintentá en un momento.
+        </p>
+      )}
+
+      {puede('asignar_licencia') && !estado.licenciaNoLeida && !estado.skuId && estado.licencia != null && (
         <p className="text-xs text-ink-60">
           Tiene una licencia que el portal no puede identificar, así que no se puede quitar ni
           reemplazar desde acá: hacelo desde admin.google.com.
         </p>
       )}
 
-      {puede('asignar_licencia') && !estado.skuId && estado.licencia == null && disponibles.length > 0 && (
+      {puede('asignar_licencia') && !estado.licenciaNoLeida && !estado.skuId && estado.licencia == null && disponibles.length > 0 && (
         <div className="flex items-end gap-2">
           <label className="text-sm">
             <span className="block text-ink-60">Licencia a asignar</span>

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireITManagerPerms } from '@/lib/it-manager/guard'
 import { tenantDeEmpresa } from '@/lib/google/tenants'
 import { obtenerUsuario } from '@/lib/google/directorio'
-import { asignacionesDeTenant, skusAsignables } from '@/lib/google/licencias'
+import { leerAsignacionesOFallar, skusAsignables, type SkuAsignado } from '@/lib/google/licencias'
 import { ultimoAccesoReal } from '@/lib/google/cruce'
 import { unirSkus } from '@/lib/google/consumo'
 import { skusDeLicenciasDeEmpresa } from '@/lib/google/skus-portal'
@@ -13,6 +13,12 @@ import type { Perms } from '@/lib/it-manager/permissions'
 
 /**
  * El estado vivo de una cuenta. NADA se guarda: es una consulta en vivo.
+ *
+ * Las licencias se leen con `leerAsignacionesOFallar`: sin caché y lanzando. La caché de
+ * `asignacionesDeTenant` es un `Map` de módulo, o sea por instancia: en Vercel el refresco que
+ * sigue a una escritura puede caer en otra instancia con su copia vieja, y la ficha mostraría lo
+ * anterior de forma intermitente. Además, esa versión devuelve un mapa vacío cuando la API falla, y
+ * "no pude preguntar" quedaría igual a "no tiene licencia".
  *
  * Por eso mismo la ficha del empleado no puede depender de esta respuesta para renderizar: el
  * componente carga después y muestra su propio error si Google no contesta.
@@ -65,7 +71,21 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ conectado: true, existe: false, dominio: tenant.dominio })
     }
 
-    const licencias = await asignacionesDeTenant(tenant)
+    // La licencia es accesoria: si la Licensing API falla, la ficha NO puede caerse por eso. Pero
+    // tampoco puede callarlo: se responde igual, con `licenciaNoLeida`, que es distinto de "no
+    // tiene licencia" (`licencia: null` sin esa marca). Con la marca, la ficha no ofrece asignar
+    // ni quitar: no sabemos qué tiene.
+    let licencias = new Map<string, SkuAsignado>()
+    let licenciaNoLeida = false
+    try {
+      licencias = await leerAsignacionesOFallar(tenant)
+    } catch (e) {
+      licenciaNoLeida = true
+      console.error('[google] la ficha no pudo leer las licencias', {
+        dominio: tenant.dominio,
+        message: (e as Error).message,
+      })
+    }
     const asignado = licencias.get(correo) ?? null
 
     // Los SKU que se pueden asignar son la UNIÓN de dos fuentes. `skusAsignables` sólo deriva los
@@ -93,6 +113,9 @@ export async function GET(req: NextRequest) {
       // `null` si no tiene licencia O si Google mandó la asignación sin id: la ficha distingue
       // los dos casos mirando `licencia` (ver `AccionesCuentaGoogle`).
       skuId: asignado?.skuId ?? null,
+      // `true` sólo si la lectura falló. Cuando es `true`, `licencia` y `skuId` son `null` por falta
+      // de dato, no porque la persona no tenga licencia.
+      licenciaNoLeida,
       skusDisponibles,
     })
   } catch (e) {

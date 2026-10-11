@@ -9,11 +9,12 @@ import { NextRequest } from 'next/server'
  * portal, deja sin ofrecer un plan comprado que nadie tiene todavía.
  */
 
-const { requireITManagerPerms, tenantDeEmpresa, obtenerUsuario, asignacionesDeTenant, clienteConAmbito } = vi.hoisted(() => ({
+const { requireITManagerPerms, tenantDeEmpresa, obtenerUsuario, asignacionesDeTenant, leerAsignacionesOFallar, clienteConAmbito } = vi.hoisted(() => ({
   requireITManagerPerms: vi.fn(),
   tenantDeEmpresa: vi.fn(),
   obtenerUsuario: vi.fn(),
   asignacionesDeTenant: vi.fn(),
+  leerAsignacionesOFallar: vi.fn(),
   clienteConAmbito: vi.fn(),
 }))
 
@@ -25,6 +26,7 @@ vi.mock('@/lib/empresas/cliente', () => ({ clienteConAmbito }))
 vi.mock('@/lib/google/licencias', async importOriginal => ({
   ...(await importOriginal<typeof import('@/lib/google/licencias')>()),
   asignacionesDeTenant,
+  leerAsignacionesOFallar,
 }))
 
 import { GET } from './route'
@@ -68,7 +70,7 @@ beforeEach(() => {
     primaryEmail: 'ana@mpl.hn', suspended: false, isAdmin: false, isDelegatedAdmin: false,
     isEnrolledIn2Sv: true, lastLoginTime: '2026-09-01T00:00:00.000Z', orgUnitPath: '/',
   })
-  asignacionesDeTenant.mockResolvedValue(new Map([
+  leerAsignacionesOFallar.mockResolvedValue(new Map([
     ['ana@mpl.hn', { skuId: '1010020020', skuName: 'Enterprise Plus' }],
   ]))
 })
@@ -109,5 +111,50 @@ describe('GET /api/it-manager/google/usuario — skusDisponibles', () => {
     const cuerpo = await (await pedir()).json()
 
     expect(cuerpo.skusDisponibles).toEqual([{ skuId: '1010020020', skuName: 'Enterprise Plus' }])
+  })
+})
+
+describe('GET /api/it-manager/google/usuario — licencias en vivo', () => {
+  // El contrato de la ruta es "consulta en vivo": la caché de 5 minutos es por instancia y no
+  // sobrevive a una escritura en otra. Si alguien vuelve a `asignacionesDeTenant`, esto se pone rojo.
+  it('lee las licencias sin caché: usa leerAsignacionesOFallar y nunca asignacionesDeTenant', async () => {
+    const { db } = dobleDb([])
+    clienteConAmbito.mockReturnValue(db)
+
+    const cuerpo = await (await pedir()).json()
+
+    expect(leerAsignacionesOFallar).toHaveBeenCalledWith(TENANT)
+    expect(asignacionesDeTenant).not.toHaveBeenCalled()
+    expect(cuerpo.licencia).toBe('Enterprise Plus')
+    expect(cuerpo.licenciaNoLeida).toBe(false)
+  })
+
+  it('si la lectura de licencias falla, responde igual y lo marca como no leída (no como "sin licencia")', async () => {
+    leerAsignacionesOFallar.mockRejectedValue(new Error('Google respondió 503'))
+    const { db } = dobleDb([{ name: 'Workspace Business', google_sku_id: '1010020027' }])
+    clienteConAmbito.mockReturnValue(db)
+
+    const res = await pedir()
+    const cuerpo = await res.json()
+
+    // La ficha no se cae por un dato accesorio…
+    expect(res.status).toBe(200)
+    expect(cuerpo.existe).toBe(true)
+    expect(cuerpo.correo).toBe('ana@mpl.hn')
+    // …pero tampoco disfraza el fallo de "no tiene licencia".
+    expect(cuerpo.licenciaNoLeida).toBe(true)
+    expect(cuerpo.licencia).toBeNull()
+    expect(cuerpo.skuId).toBeNull()
+  })
+
+  it('una persona sin licencia, con la lectura bien hecha, NO se marca como no leída', async () => {
+    leerAsignacionesOFallar.mockResolvedValue(new Map())
+    const { db } = dobleDb([])
+    clienteConAmbito.mockReturnValue(db)
+
+    const cuerpo = await (await pedir()).json()
+
+    expect(cuerpo.licencia).toBeNull()
+    expect(cuerpo.licenciaNoLeida).toBe(false)
   })
 })

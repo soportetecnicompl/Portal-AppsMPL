@@ -621,6 +621,24 @@ describe('licencias en la ficha', () => {
     expect(screen.getByText(/admin\.google\.com/i)).toBeTruthy()
   })
 
+  // La Licensing API no contestó: no sabemos qué tiene. Cualquiera de los dos botones mentiría.
+  it('con licenciaNoLeida no ofrece asignar ni quitar, y lo dice', () => {
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={{ ...SIN_LICENCIA, licenciaNoLeida: true }} alRefrescar={vi.fn()} />)
+
+    expect(screen.queryByRole('button', { name: /asignar licencia/i })).toBeNull()
+    expect(screen.queryByLabelText(/licencia a asignar/i)).toBeNull()
+    expect(screen.queryByRole('button', { name: /quitar licencia/i })).toBeNull()
+    expect(screen.getByText(/no se pudo consultar la licencia/i)).toBeTruthy()
+  })
+
+  // Aunque la respuesta trajera un `skuId` (no debería), la marca manda: no se quita a ciegas.
+  it('licenciaNoLeida gana sobre un skuId presente: tampoco ofrece quitar', () => {
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={{ ...CON_LICENCIA, licenciaNoLeida: true }} alRefrescar={vi.fn()} />)
+
+    expect(screen.queryByRole('button', { name: /quitar licencia/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /asignar licencia/i })).toBeNull()
+  })
+
   // `licencia` vale '' cuando Google manda la asignación sin nombre: tiene licencia igual. Si la
   // comparación pasara a ser "falsy", '' se leería como "sin licencia" y se le ofrecería asignar
   // a quien ya tiene una.

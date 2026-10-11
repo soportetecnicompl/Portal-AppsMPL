@@ -59,6 +59,34 @@ describe('PanelCuentaGoogle', () => {
     expect(screen.getByText('Enterprise Plus')).toBeTruthy()
   })
 
+  // "No pude preguntar" y "no tiene" no pueden verse iguales.
+  it('si no se pudo leer la licencia, no dice "Sin licencia asignada" y no ofrece asignar ni quitar', async () => {
+    fetchMock.mockResolvedValue(respuesta({
+      conectado: true, existe: true, dominio: 'mpl.hn', correo: 'ana.paz@mpl.hn',
+      suspendido: false, esAdmin: false, tiene2FA: true, ultimoAcceso: null, ou: '/',
+      licencia: null, skuId: null, licenciaNoLeida: true,
+      skusDisponibles: [{ skuId: '1010020027', skuName: 'Business Standard' }],
+    }))
+    render(<PanelCuentaGoogle employeeId="emp-1" />)
+
+    expect((await screen.findAllByText(/no se pudo consultar la licencia/i)).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/sin licencia asignada/i)).toBeNull()
+    expect(screen.queryByRole('button', { name: /asignar licencia/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /quitar licencia/i })).toBeNull()
+  })
+
+  it('sin licencia de verdad sigue diciendo "Sin licencia asignada"', async () => {
+    fetchMock.mockResolvedValue(respuesta({
+      conectado: true, existe: true, dominio: 'mpl.hn', correo: 'ana.paz@mpl.hn',
+      suspendido: false, esAdmin: false, tiene2FA: true, ultimoAcceso: null, ou: '/',
+      licencia: null, skuId: null, licenciaNoLeida: false,
+    }))
+    render(<PanelCuentaGoogle employeeId="emp-1" />)
+
+    expect(await screen.findByText(/sin licencia asignada/i)).toBeTruthy()
+    expect(screen.queryByText(/no se pudo consultar la licencia/i)).toBeNull()
+  })
+
   it('una cuenta que no existe invita a darla de alta', async () => {
     fetchMock.mockResolvedValue(respuesta({ conectado: true, existe: false, dominio: 'mpl.hn' }))
     render(<PanelCuentaGoogle employeeId="emp-1" />)
