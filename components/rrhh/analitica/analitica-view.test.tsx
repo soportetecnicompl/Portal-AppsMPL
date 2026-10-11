@@ -419,17 +419,19 @@ describe('AnaliticaView — las cifras abren su lista', () => {
   })
 })
 
-vi.mock('@/lib/csv', async orig => ({ ...(await orig<typeof import('@/lib/csv')>()), descargarCsv: vi.fn() }))
-
 describe('AnaliticaView — exportar', () => {
-  it('Exportar CSV descarga la pestaña visible con su nombre', async () => {
-    const { descargarCsv } = await import('@/lib/csv')
-    vi.mocked(descargarCsv).mockClear()
+  it('Exportar a Excel es un enlace a la ruta de descarga con el rango y comparar actuales', () => {
     render(<AnaliticaView datos={DATOS} pestanaInicial="ausentismo" aviso={null} detalle={DETALLE} totales={TOTALES} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }))
-    expect(descargarCsv).toHaveBeenCalledTimes(1)
-    const [nombre, contenido] = vi.mocked(descargarCsv).mock.calls[0]!
-    expect(nombre).toBe('analitica-ausentismo-2026-05-01-a-2026-05-31.csv')
-    expect(contenido.split('\r\n')[0]).toBe('Indicador,Detalle,Periodo,Valor')
+    const enlace = screen.getByRole('link', { name: 'Exportar a Excel' })
+    expect(enlace).toHaveAttribute('href', '/portales/rrhh/analitica/exportar?desde=2026-05-01&hasta=2026-05-31&comparar=1')
+    expect(enlace).toHaveAttribute('download')
+  })
+  it('con comparar apagado el enlace lleva comparar=0', () => {
+    render(<AnaliticaView datos={{ ...DATOS, anterior: null }} pestanaInicial="ausentismo" aviso={null} detalle={DETALLE} totales={TOTALES} />)
+    expect(screen.getByRole('link', { name: 'Exportar a Excel' }).getAttribute('href')).toContain('comparar=0')
+  })
+  it('ya no existe el botón Exportar CSV', () => {
+    render(<AnaliticaView datos={DATOS} pestanaInicial="ausentismo" aviso={null} detalle={DETALLE} totales={TOTALES} />)
+    expect(screen.queryByRole('button', { name: 'Exportar CSV' })).toBeNull()
   })
 })

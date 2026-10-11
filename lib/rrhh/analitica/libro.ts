@@ -1,6 +1,6 @@
 import ExcelJS from 'exceljs'
 import type { ResultadoAnalitica } from './analitica-server'
-import { filasDeCsv } from './csv'
+import { filasDeResumen } from './resumen'
 import { LISTAS, type ColumnaDeLista } from './listas'
 import { PESTANAS } from './parametros'
 import type { ListaClave } from './recorte'
@@ -43,7 +43,7 @@ export async function libroDeAnalitica(datos: ResultadoAnalitica): Promise<Buffe
   resumen.addRow(encabezadosResumen)
   const anchosResumen = encabezadosResumen.map(e => e.length)
   for (const pestana of PESTANAS) {
-    for (const f of filasDeCsv(datos, pestana)) {
+    for (const f of filasDeResumen(datos, pestana)) {
       const fila = resumen.addRow([f.indicador, f.detalle, f.periodo, f.valor ?? null])
       if (RAZONES.has(f.indicador) && typeof f.valor === 'number') fila.getCell(4).numFmt = '0.0%'
       ;[f.indicador, f.detalle, f.periodo, f.valor == null ? '' : String(f.valor)]

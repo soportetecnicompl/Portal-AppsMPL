@@ -2,12 +2,10 @@
 
 import { useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
-import { Button } from '@/components/ui/button'
+import { Button, clasesBoton } from '@/components/ui/button'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
 import { usePestanas } from '@/components/it-manager/ui'
 import { BarChart3, Download } from 'lucide-react'
-import { descargarCsv } from '@/lib/csv'
-import { csvDeAnalitica, nombreDeArchivo } from '@/lib/rrhh/analitica/csv'
 import type { DatosAnalitica, Etiquetado, Par } from '@/lib/rrhh/analitica/analitica'
 import type { DetalleAnalitica } from '@/lib/rrhh/analitica/detalle'
 import { etiquetaTipo } from '@/lib/rrhh/analitica/etiquetas'
@@ -224,11 +222,10 @@ export function AnaliticaView({
                  onChange={e => ir({ comparar: e.target.checked })} />
           Comparar con el periodo anterior
         </label>
-        <Button variante="secundario" tamano="sm" className="ml-auto"
-                icono={<Download className="w-4 h-4" strokeWidth={2} aria-hidden />}
-                onClick={() => descargarCsv(nombreDeArchivo(datos, pestana), csvDeAnalitica(datos, pestana))}>
-          Exportar CSV
-        </Button>
+        <a href={`/portales/rrhh/analitica/exportar?desde=${datos.rango.desde}&hasta=${datos.rango.hasta}&comparar=${comparar ? 1 : 0}`}
+           download className={clasesBoton({ variante: 'secundario', tamano: 'sm', className: 'ml-auto' })}>
+          <Download className="w-4 h-4" strokeWidth={2} aria-hidden /> Exportar a Excel
+        </a>
       </header>
 
       {aviso && <p role="status" className="rounded-sm border border-warning-150/30 bg-warning-10 px-3 py-2 text-sm text-warning-200">{aviso}</p>}
