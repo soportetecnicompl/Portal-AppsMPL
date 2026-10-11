@@ -155,8 +155,13 @@ licencia, pero no cuántas compraste. Si en la consola de Google comprás o das 
 tocás el portal, el total del portal queda viejo y nadie avisa. Cuando cambies la cantidad en
 `admin.google.com`, cambiala también en la licencia del portal.
 
-Lo que **sí** viene de Google es el consumo: la línea "N de M asignadas en Google" debajo de cada
-licencia enlazada. Ese N es real; el M es lo que vos declaraste.
+Lo que **sí** viene de Google es el consumo: en una licencia enlazada, la barra de uso muestra
+"N/M" y debajo dice "Asignadas en Google". Ese N es real; el M es lo que vos declaraste. Hay UN
+número de uso por licencia, y su fuente siempre está a la vista: con SKU y dato de Google manda
+Google (y el ahorro potencial se calcula sobre ese número); con SKU pero sin dato de Google (la API
+no contestó, o nadie tiene ese plan todavía) la barra dice "Registro del portal (sin dato de Google)"
+y **no se muestra ahorro**, porque el registro del portal puede decir 0 con todos los puestos
+ocupados. Una licencia sin SKU (Adobe y compañía) sigue usando el registro del portal, sin etiqueta.
 
 ### Suspender no libera la licencia
 
@@ -208,8 +213,25 @@ nadie la tenga asignada todavía.
 - **Un SKU equivocado se ve como éxito.** Quitar una licencia que el usuario no tiene **no da
   error, a propósito** (el resultado buscado ya es el que hay). Pero eso significa que si alguien
   cargó a mano un SKU equivocado en una licencia del portal, quitarla se muestra como exitoso
-  aunque no haya pasado nada en Google. Al cargar un SKU a mano, copialo de la consola con cuidado
-  y comprobá que el nombre del plan coincida.
+  aunque no haya pasado nada en Google. Eso sí: en ese caso **no queda renglón** `google_license_revoke`
+  en el historial, porque el portal solo registra "licencia quitada" cuando Google confirmó que
+  quitó algo. Al cargar un SKU a mano, copialo de la consola con cuidado y comprobá que el nombre
+  del plan coincida.
+- **La ficha del empleado consulta la Licensing API en cada apertura y en cada refresco.** No usa
+  caché, a propósito: la caché de licencias vive en la memoria de cada instancia del servidor, así
+  que en Vercel el refresco posterior a asignar o quitar puede caer en otra instancia con su copia
+  vieja, y la ficha mostraría lo anterior de forma intermitente (el peor tipo de bug para
+  diagnosticar). Además, así la ficha puede distinguir "no pude consultar" de "no tiene licencia".
+  **Costo:** antes era una consulta cada 5 minutos por instancia; ahora es una por cada apertura o
+  refresco (se trae todo el producto de una vez: un par de llamadas paginadas por tenant). Para el
+  tamaño de estas empresas no roza la cuota de la API, pero si algún día crecen mucho o la ficha se
+  abre en masa, es lo primero a revisar. La página del módulo de Licencias, en cambio, **sí** usa la
+  caché de 5 minutos: se abre poco y una cifra de hace unos minutos no lleva a apretar un botón equivocado.
+- **El CSV de licencias cambió de forma.** La columna "Fuente de asignadas" (Google, Portal o Portal
+  (sin dato de Google)) se inserta **entre "Asignadas" y "Costo anual total"**, así que una
+  plantilla o un script que dependa de la **posición** de las columnas queda corrido. Además,
+  "Asignadas" ahora sigue la misma regla que la pantalla: para una licencia con SKU y dato de
+  Google, es el número de Google, no el del registro del portal.
 - **El historial guarda el SKU numérico, no el nombre del plan.** Sirve para auditar, pero hay que
   traducirlo mentalmente: ese número es el mismo que figura en Facturación → Suscripciones, y ahí
   está el nombre.
