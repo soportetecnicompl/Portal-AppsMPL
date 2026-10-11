@@ -7,6 +7,7 @@ import {
   ETIQUETA_UNIDAD_PARAMETRO, UNIDADES_PARAMETRO, loQueFalta, type Intencion,
 } from '@/lib/rrhh/parametros'
 import { cargarParametroLegal } from '@/lib/rrhh/parametros-actions'
+import { Button } from '@/components/ui/button'
 
 /**
  * Los parámetros legales, cargables desde el portal.
@@ -214,10 +215,9 @@ export function ParametrosLegalesView({
                     </div>
                   )}
 
-                  <button type="button" disabled={!sucio || isPending} onClick={() => guardar(p)}
-                          className="px-4 py-2 rounded-sm bg-brand-hover text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30">
+                  <Button disabled={!sucio || isPending} onClick={() => guardar(p)}>
                     {isPending ? 'Guardando…' : 'Guardar parámetro'}
-                  </button>
+                  </Button>
                 </>
               )}
 

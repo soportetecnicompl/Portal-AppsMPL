@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import { CircleCheck, Info, Save, TriangleAlert } from 'lucide-react'
 import { conciliar, resumirConciliacion, type EstadoConciliacion } from '@/lib/rrhh/carga-saldos'
 import { cargarSaldoInicial } from '@/lib/rrhh/solicitudes-actions'
+import { Button } from '@/components/ui/button'
 
 const INP = 'px-2 py-1.5 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand transition-colors tabular-nums'
 
@@ -169,14 +170,13 @@ export function CargaSaldosView({ colaboradores, hoy }: { colaboradores: Fila[];
                     )}
                   </td>
                   <td className="px-4 py-2 text-right">
-                    <button
+                    <Button tamano="sm"
                       disabled={!puede || isPending}
                       onClick={() => cargar(f.id, f.diferencia, f.nombre)}
-                      className="px-2.5 py-1 rounded-sm bg-brand-hover text-ink-0 text-xs font-semibold disabled:bg-coral-60 disabled:text-coral-30 inline-flex items-center gap-1"
                     >
                       <Save className="w-3 h-3" strokeWidth={2.5} aria-hidden />
                       {cargando === f.id ? '…' : info?.yaCargado ? 'Recargar' : 'Cargar'}
-                    </button>
+                    </Button>
                   </td>
                 </tr>
               )

@@ -14,6 +14,7 @@ const SEDES = ['TGU', 'SPS', 'OS', 'CHL'] as const
 import {
   RESUMEN_VACIO, etiquetaContrato, type ResumenPuesto,
 } from '@/lib/rrhh/puestos-resumen'
+import { Button } from '@/components/ui/button'
 
 const INP = 'w-full px-3 py-2 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand transition-colors'
 
@@ -196,7 +197,7 @@ export function CatalogosView({ empresas, empresaActiva, departamentos, centrosC
             <input className={INP} placeholder="Nombre (opcional)" value={nuevoCentro.nombre}
               aria-label="Nombre del centro de costo"
               onChange={e => setNuevoCentro(c => ({ ...c, nombre: e.target.value }))} />
-            <button
+            <Button
               disabled={isPending || !puedeCrear || !nuevoCentro.codigo.trim()}
               onClick={() => {
                 correr(
@@ -205,10 +206,9 @@ export function CatalogosView({ empresas, empresaActiva, departamentos, centrosC
                 )
                 setNuevoCentro({ codigo: '', nombre: '' })
               }}
-              className="px-3 py-2 rounded-sm bg-brand-hover text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30 flex items-center gap-1.5 justify-center"
             >
               <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden /> Agregar
-            </button>
+            </Button>
           </div>
         )}
 
@@ -311,7 +311,7 @@ export function CatalogosView({ empresas, empresaActiva, departamentos, centrosC
                 <option key={c.id} value={c.id}>{c.codigo}{c.nombre ? ` — ${c.nombre}` : ''}</option>
               ))}
             </select>
-            <button
+            <Button
               disabled={isPending || !puedeCrear || !nuevoDepto.nombre.trim()}
               onClick={() => {
                 correr(
@@ -320,10 +320,9 @@ export function CatalogosView({ empresas, empresaActiva, departamentos, centrosC
                 )
                 setNuevoDepto({ nombre: '', sede: '', centro_costo_id: '' })
               }}
-              className="px-3 py-2 rounded-sm bg-brand-hover text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30 flex items-center gap-1.5 justify-center"
             >
               <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden /> Agregar
-            </button>
+            </Button>
           </div>
         )}
 
@@ -427,17 +426,16 @@ export function CatalogosView({ empresas, empresaActiva, departamentos, centrosC
               <option value="">Sin departamento</option>
               {activos.map(d => <option key={d.id} value={d.id}>{d.nombre}</option>)}
             </select>
-            <button
+            <Button
               disabled={isPending || !puedeCrear || !nuevoPuesto.nombre.trim()}
               onClick={() => { correr(() => crearPuesto({
                 departamento_id: nuevoPuesto.departamento_id || null,
                 nombre: nuevoPuesto.nombre,
                 descripcion: nuevoPuesto.descripcion,
               }), `Puesto "${nuevoPuesto.nombre.trim()}" creado`); setNuevoPuesto({ nombre: '', descripcion: '', departamento_id: '' }) }}
-              className="px-3 py-2 rounded-sm bg-brand-hover text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30 flex items-center gap-1.5 justify-center"
             >
               <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden /> Agregar
-            </button>
+            </Button>
           </div>
         )}
         <ul className="divide-y divide-brand-10">

@@ -5,6 +5,7 @@ import { CircleCheck, FileText, TriangleAlert } from 'lucide-react'
 import { MARCADORES, resolverPlantilla } from '@/lib/rrhh/contrato-documento'
 import type { PlantillaContrato } from '@/lib/rrhh/contratos-documento-server'
 import { guardarPlantillaContrato } from '@/lib/rrhh/contratos-documento-actions'
+import { Button } from '@/components/ui/button'
 
 /**
  * La plantilla del contrato: el texto que MPL aprueba, con los datos variables marcados.
@@ -138,10 +139,9 @@ export function PlantillaContratoView({
                     </p>
                   )}
 
-                  <button type="button" disabled={!sucia || isPending} onClick={() => guardar(p)}
-                          className="px-4 py-2 rounded-sm bg-brand-hover text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30">
+                  <Button disabled={!sucia || isPending} onClick={() => guardar(p)}>
                     {isPending ? 'Guardando…' : 'Guardar plantilla'}
-                  </button>
+                  </Button>
                 </>
               ) : (
                 <p className="text-sm text-ink-60">

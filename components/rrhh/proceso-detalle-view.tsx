@@ -10,6 +10,7 @@ import type { Carril, EstadoTarea, TareaResuelta } from '@/lib/rrhh/procesos'
 import {
   cancelarProceso, cerrarProceso, completarTarea, desmarcarTarea, materializarTickets,
 } from '@/lib/rrhh/procesos-actions'
+import { Button } from '@/components/ui/button'
 
 const CARRIL_META: Record<Carril, { titulo: string; nota: string }> = {
   rrhh: { titulo: 'Carril de Recursos Humanos', nota: 'Contrato, seguridad social, expediente' },
@@ -191,14 +192,13 @@ export function ProcesoDetalleView({ proceso, puedeEditar, puedeAbrirTickets }: 
                     Al abrirlos, IT los ve en su cola de siempre con la fecha objetivo escrita
                     {proceso.tipo === 'onboarding' && ', y Recursos Humanos recibe copia'}.
                   </p>
-                  <button
+                  <Button tamano="sm"
                     disabled={isPending}
                     onClick={abrirTickets}
-                    className="px-3 py-1.5 rounded-sm bg-brand-hover text-ink-0 text-xs font-semibold disabled:bg-coral-60 disabled:text-coral-30 flex items-center gap-1.5"
                   >
                     <Ticket className="w-3.5 h-3.5" strokeWidth={2.5} aria-hidden />
                     Abrir {sinTicket.length === 1 ? 'el ticket' : 'los tickets'}
-                  </button>
+                  </Button>
                 </div>
               )}
 

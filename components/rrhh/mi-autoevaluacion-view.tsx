@@ -7,6 +7,7 @@ import type { MiAutoevaluacion } from '@/lib/rrhh/autoevaluacion-server'
 import {
   enviarAutoevaluacion, guardarAutoevaluacion,
 } from '@/lib/rrhh/autoevaluacion-actions'
+import { Button } from '@/components/ui/button'
 
 /**
  * La autoevaluación del colaborador.
@@ -149,11 +150,10 @@ function Una({
                 después de ver la nota de tu jefatura.
               </span>
             </p>
-            <button type="button" onClick={onEnviar} disabled={!completa || isPending}
-                    className="px-4 py-2 rounded-sm bg-brand-hover text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30 inline-flex items-center gap-1.5">
+            <Button onClick={onEnviar} disabled={!completa || isPending}>
               <Send className="w-4 h-4" strokeWidth={2} aria-hidden />
               {isPending ? 'Enviando…' : 'Enviar mi autoevaluación'}
-            </button>
+            </Button>
             {!completa && a.progreso.total > 0 && (
               <p className="text-xs text-ink-40">
                 Te faltan {a.progreso.faltan.length}: {a.progreso.faltan.join(', ')}.
