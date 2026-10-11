@@ -5,7 +5,9 @@ import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
 import { usePestanas } from '@/components/it-manager/ui'
-import { BarChart3 } from 'lucide-react'
+import { BarChart3, Download } from 'lucide-react'
+import { descargarCsv } from '@/lib/csv'
+import { csvDeAnalitica, nombreDeArchivo } from '@/lib/rrhh/analitica/csv'
 import type { ResultadoAnalitica } from '@/lib/rrhh/analitica/analitica-server'
 import type { Etiquetado, Par } from '@/lib/rrhh/analitica/analitica'
 import { PESTANAS, construirQuery, type Pestana } from '@/lib/rrhh/analitica/parametros'
@@ -153,6 +155,11 @@ export function AnaliticaView({
                  onChange={e => ir({ comparar: e.target.checked })} />
           Comparar con el periodo anterior
         </label>
+        <Button variante="secundario" tamano="sm" className="ml-auto"
+                icono={<Download className="w-4 h-4" strokeWidth={2} aria-hidden />}
+                onClick={() => descargarCsv(nombreDeArchivo(datos, pestana), csvDeAnalitica(datos, pestana))}>
+          Exportar CSV
+        </Button>
       </header>
 
       {aviso && <p role="status" className="rounded-sm border border-warning-150/30 bg-warning-10 px-3 py-2 text-sm text-warning-200">{aviso}</p>}

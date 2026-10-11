@@ -143,3 +143,18 @@ describe('AnaliticaView — pestañas y contenido', () => {
     expect(screen.getByText('Por empresa')).toBeInTheDocument()
   })
 })
+
+vi.mock('@/lib/csv', async orig => ({ ...(await orig<typeof import('@/lib/csv')>()), descargarCsv: vi.fn() }))
+
+describe('AnaliticaView — exportar', () => {
+  it('Exportar CSV descarga la pestaña visible con su nombre', async () => {
+    const { descargarCsv } = await import('@/lib/csv')
+    vi.mocked(descargarCsv).mockClear()
+    render(<AnaliticaView datos={DATOS} pestanaInicial="ausentismo" aviso={null} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }))
+    expect(descargarCsv).toHaveBeenCalledTimes(1)
+    const [nombre, contenido] = vi.mocked(descargarCsv).mock.calls[0]!
+    expect(nombre).toBe('analitica-ausentismo-2026-05-01-a-2026-05-31.csv')
+    expect(contenido.split('\r\n')[0]).toBe('Indicador,Detalle,Periodo,Valor')
+  })
+})
