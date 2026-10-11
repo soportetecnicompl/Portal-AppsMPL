@@ -32,7 +32,29 @@ interface Props {
 }
 
 /**
- * Cuántas unidades están en uso, y de quién sale la cifra.
+ * De dónde sale la cifra de uso de una licencia:
+ * - `google`: conteo de Google (hay `google_sku_id` y dato).
+ * - `portal-sin-google`: hay `google_sku_id` pero no dato de Google; se cae al registro del portal.
+ * - `portal`: no es una licencia de Google (Adobe y compañía); el registro del portal es la única fuente.
+ */
+type FuenteDeUso = 'google' | 'portal-sin-google' | 'portal'
+
+/** Cómo se dice la fuente en pantalla. `portal` no se etiqueta: no hay otra con la que confundirla. */
+const ETIQUETA_FUENTE: Record<FuenteDeUso, string | null> = {
+  google: 'Asignadas en Google',
+  'portal-sin-google': 'Registro del portal (sin dato de Google)',
+  portal: null,
+}
+
+/** Cómo se dice la fuente en el CSV: siempre, porque ahí no hay contexto alrededor. */
+const FUENTE_CSV: Record<FuenteDeUso, string> = {
+  google: 'Google',
+  'portal-sin-google': 'Portal (sin dato de Google)',
+  portal: 'Portal',
+}
+
+/**
+ * Cuántas unidades están en uso, y de quién sale la cifra. UN número por licencia, con su fuente.
  *
  * Con `google_sku_id` y dato de Google, manda Google: el conteo REEMPLAZA al del portal (que es lo
  * que una persona fue anotando a mano en `license_assignments`) y la pantalla lo etiqueta como
@@ -41,13 +63,16 @@ interface Props {
  *
  * Sin `google_sku_id` (Adobe y compañía) no hay otra fuente: queda el registro del portal.
  * Con `google_sku_id` pero sin dato de Google (la API falló, nadie tiene ese SKU, el rol no ve
- * Google) también se devuelve el del portal para pintar la barra, pero `desdeGoogle` es `false` y
- * `ahorroPorAnio` se niega a calcular encima de él.
+ * Google) también se devuelve el del portal para pintar la barra, pero la fuente lo dice
+ * (`portal-sin-google`) y `ahorroPorAnio` se niega a calcular encima de él.
+ *
+ * La misma función alimenta la pantalla (las tres vistas) y el CSV: no puede haber una segunda
+ * versión de la verdad entre lo que se ve y lo que se exporta.
  */
-function usoDeLicencia(l: License, consumo: ConsumoPorEmpresa): { usadas: number; desdeGoogle: boolean } {
+function usoDeLicencia(l: License, consumo: ConsumoPorEmpresa): { usadas: number; fuente: FuenteDeUso } {
   const deGoogle = consumoDeLicencia(consumo, l)
-  if (deGoogle !== null) return { usadas: deGoogle, desdeGoogle: true }
-  return { usadas: l.assigned_count ?? 0, desdeGoogle: false }
+  if (deGoogle !== null) return { usadas: deGoogle, fuente: 'google' }
+  return { usadas: l.assigned_count ?? 0, fuente: l.google_sku_id ? 'portal-sin-google' : 'portal' }
 }
 
 /**
@@ -59,22 +84,22 @@ function usoDeLicencia(l: License, consumo: ConsumoPorEmpresa): { usadas: number
  * la cuenten.
  */
 function ahorroPorAnio(l: License, consumo: ConsumoPorEmpresa): number {
-  const { usadas, desdeGoogle } = usoDeLicencia(l, consumo)
-  if (l.google_sku_id && !desdeGoogle) return 0
+  const { usadas, fuente } = usoDeLicencia(l, consumo)
+  if (fuente === 'portal-sin-google') return 0
   const unused = l.total_units - usadas
   if (unused <= 0) return 0
   return unused * licAnnualCost(l)
 }
 
 /**
- * Cuántas de las unidades declaradas figuran asignadas en Google. No pinta NADA si no hay dato:
- * licencia sin SKU, SKU que nadie tiene todavía, o Google sin contestar. Un "0 de 10" se leería
- * como "nadie la usa", que es distinto de "no tenemos el dato".
+ * La fuente de la cifra de uso, SIN repetir la cifra (esa ya la dice la barra o el "Uso: n/m"):
+ * un número por licencia, con su fuente visible. No pinta nada para una licencia que no es de
+ * Google, donde el registro del portal es la única fuente.
  */
-function ConsumoGoogle({ l, consumo }: { l: License; consumo: ConsumoPorEmpresa }) {
-  const n = consumoDeLicencia(consumo, l)
-  if (n === null) return null
-  return <span className="block text-xs text-ink-60">{n} de {l.total_units} asignadas en Google</span>
+function EtiquetaFuente({ l, consumo }: { l: License; consumo: ConsumoPorEmpresa }) {
+  const etiqueta = ETIQUETA_FUENTE[usoDeLicencia(l, consumo).fuente]
+  if (!etiqueta) return null
+  return <span className="block text-xs text-ink-60">{etiqueta}</span>
 }
 
 function RenewalAlert({ days, name }: { days: number; name: string }) {
@@ -212,6 +237,9 @@ function AssignmentsPanel({
         <>
           <div className="px-4 pt-3 pb-2 flex-shrink-0">
             <div className="flex items-center justify-between mb-2">
+              {/* Acá va el registro del portal a propósito, NO el conteo de Google: este panel
+                  administra las filas de `license_assignments` (a quién se la dio el portal), no
+                  cuántos puestos ocupa Google. */}
               <span className="text-xs text-ink-60">
                 {assignedIds.size}/{license.total_units} asignados ·{' '}
                 <span className={available <= 0 ? 'text-error-150 font-semibold' : 'text-success-150 font-semibold'}>
@@ -344,6 +372,8 @@ export function LicensesView({ licenses, employees, empresas, consolidado, consu
       titulo: 'Eliminar licencia',
       mensaje: `"${l.name}" se eliminará del catálogo.`,
       consecuencias: [
+        // Registro del portal a propósito: son las filas de `license_assignments` que se van a
+        // borrar con la licencia, no los puestos que Google tenga ocupados.
         `Se revocan sus ${l.assigned_count ?? 0} asignación(es) actuales`,
         'Los tickets vinculados quedan sin licencia asociada',
       ],
@@ -442,7 +472,11 @@ export function LicensesView({ licenses, employees, empresas, consolidado, consu
               { encabezado: 'Ciclo',             valor: l => (l.billing_cycle === 'monthly' ? 'Mensual' : 'Anual') },
               { encabezado: 'Costo unitario',    valor: l => l.cost_per_unit },
               { encabezado: 'Unidades',          valor: l => l.total_units },
-              { encabezado: 'Asignadas',         valor: l => l.assigned_count ?? 0 },
+              // La misma regla que la pantalla (`usoDeLicencia`): con SKU y dato de Google, el número
+              // de Google. La fuente va en su propia columna para que quien se lleve el archivo sepa
+              // qué está mirando.
+              { encabezado: 'Asignadas',         valor: l => usoDeLicencia(l, consumo).usadas },
+              { encabezado: 'Fuente de asignadas', valor: l => FUENTE_CSV[usoDeLicencia(l, consumo).fuente] },
               { encabezado: 'Costo anual total', valor: l => licAnnualCost(l) * l.total_units },
               { encabezado: 'Renovación',        valor: l => l.renewal_date },
               { encabezado: 'Días para renovar', valor: l => diasHastaRenovacion(l.renewal_date) ?? '' },
@@ -486,7 +520,7 @@ export function LicensesView({ licenses, employees, empresas, consolidado, consu
                   </td>
                   <td className="px-4 py-3">
                     <ProgressBar value={usoDeLicencia(l, consumo).usadas} max={l.total_units} />
-                    <ConsumoGoogle l={l} consumo={consumo} />
+                    <EtiquetaFuente l={l} consumo={consumo} />
                     <SavingsBadge savings={ahorroPorAnio(l, consumo)} />
                   </td>
                   <td className="px-4 py-3 font-mono font-semibold text-brand text-xs">{moneda(licAnnualCost(l) * l.total_units)}</td>
@@ -537,7 +571,7 @@ export function LicensesView({ licenses, employees, empresas, consolidado, consu
                   <div className="h-1.5 bg-ink-10 rounded-full overflow-hidden">
                     <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
                   </div>
-                  <div className="mt-1"><ConsumoGoogle l={l} consumo={consumo} /></div>
+                  <div className="mt-1"><EtiquetaFuente l={l} consumo={consumo} /></div>
                 </div>
                 <div className="flex justify-between text-xs">
                   <span className="text-ink-60">Renueva: <span className={`font-medium ${(() => { const d = diasHastaRenovacion(l.renewal_date); return d !== null && d <= 7 ? 'text-error-150' : d !== null && d <= 30 ? 'text-warning-150' : 'text-brand-100' })()}`}>{l.renewal_date || '—'}</span></span>
@@ -601,7 +635,11 @@ export function LicensesView({ licenses, employees, empresas, consolidado, consu
                   <div className="flex-1 min-w-0">
                     <p className="font-bold text-brand-100 leading-tight truncate">{selectedLic.name}</p>
                     <p className="text-xs text-ink-60">{selectedLic.provider}{selectedLic.plan ? ` · ${selectedLic.plan}` : ''} · {moneda(licAnnualCost(selectedLic))}/año</p>
-                    <ConsumoGoogle l={selectedLic} consumo={consumo} />
+                    {usoDeLicencia(selectedLic, consumo).fuente !== 'portal' && (
+                      <span className="block text-xs text-ink-60">
+                        Uso: {usoDeLicencia(selectedLic, consumo).usadas}/{selectedLic.total_units} · {ETIQUETA_FUENTE[usoDeLicencia(selectedLic, consumo).fuente]}
+                      </span>
+                    )}
                     {ahorroPorAnio(selectedLic, consumo) > 0 && <div className="mt-1"><SavingsBadge savings={ahorroPorAnio(selectedLic, consumo)} /></div>}
                   </div>
                   <div className="flex gap-1 flex-shrink-0">

@@ -3,7 +3,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-const { updateLicense, createLicense } = vi.hoisted(() => ({
+const { updateLicense, createLicense, descargarCsv } = vi.hoisted(() => ({
+  descargarCsv: vi.fn(),
   updateLicense: vi.fn(async () => ({ success: true })),
   createLicense: vi.fn(async () => ({ success: true })),
 }))
@@ -11,6 +12,11 @@ const { updateLicense, createLicense } = vi.hoisted(() => ({
 // `licenses-view.tsx` importa las Server Actions del portal: en un test no hay servidor.
 vi.mock('@/lib/it-manager/actions', () => ({
   createLicense, updateLicense, deleteLicense: vi.fn(), assignLicense: vi.fn(), revokeLicense: vi.fn(),
+}))
+// Se intercepta SOLO la descarga: `generarCsv` corre de verdad y lo que se lee es el archivo real.
+vi.mock('@/lib/csv', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/lib/csv')>()),
+  descargarCsv,
 }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }))
 // El feed de actividad hace su propia carga; no es lo que se prueba acá.
@@ -57,6 +63,7 @@ beforeEach(() => {
   localStorage.clear()
   updateLicense.mockClear()
   createLicense.mockClear()
+  descargarCsv.mockClear()
 })
 
 describe('consumo de Google en la lista de licencias', () => {
@@ -65,7 +72,10 @@ describe('consumo de Google en la lista de licencias', () => {
       [licencia({ google_sku_id: '1010020020', total_units: 10 })],
       { consumo: { 'emp-1': { '1010020020': 7 } } },
     )
-    expect(screen.getByText('7 de 10 asignadas en Google')).toBeInTheDocument()
+    // UNA cifra (la de la barra) y su fuente, sin repetir el número.
+    expect(screen.getByText('7/10')).toBeInTheDocument()
+    expect(screen.getByText('Asignadas en Google')).toBeInTheDocument()
+    expect(screen.queryByText(/7 de 10/)).toBeNull()
   })
 
   // Una licencia de Adobe no tiene SKU: no tenemos el dato, y un "0 de 10" se leería como
@@ -104,8 +114,9 @@ describe('consumo de Google en la lista de licencias', () => {
       ],
       { consumo: { 'emp-1': { '1010020020': 7 }, 'emp-2': { '1010020020': 2 } } },
     )
-    expect(screen.getByText('7 de 10 asignadas en Google')).toBeInTheDocument()
-    expect(screen.getByText('2 de 4 asignadas en Google')).toBeInTheDocument()
+    expect(screen.getByText('7/10')).toBeInTheDocument()
+    expect(screen.getByText('2/4')).toBeInTheDocument()
+    expect(screen.getAllByText('Asignadas en Google')).toHaveLength(2)
   })
 })
 
@@ -122,8 +133,9 @@ describe('consumo de Google en la cuadrícula', () => {
       ],
       { consumo: { 'emp-1': { '1010020020': 7 }, 'emp-2': { '1010020020': 2 } } },
     )
-    expect(screen.getByText('7 de 10 asignadas en Google')).toBeInTheDocument()
-    expect(screen.getByText('2 de 4 asignadas en Google')).toBeInTheDocument()
+    expect(screen.getByText('Uso: 7/10')).toBeInTheDocument()
+    expect(screen.getByText('Uso: 2/4')).toBeInTheDocument()
+    expect(screen.getAllByText('Asignadas en Google')).toHaveLength(2)
   })
 
   it('sin SKU, o con un SKU que nadie tiene, no muestra nada ni un cero', () => {
@@ -161,7 +173,7 @@ describe('consumo de Google en el panel lateral', () => {
 
     await usuario.click(screen.getByRole('button', { name: /Google Workspace/ }))
 
-    expect(screen.getByText('7 de 10 asignadas en Google')).toBeInTheDocument()
+    expect(screen.getByText('Uso: 7/10 · Asignadas en Google')).toBeInTheDocument()
   })
 
   it('una licencia sin SKU seleccionada no muestra nada ni un cero', async () => {
@@ -193,8 +205,9 @@ describe('una sola cifra de uso por licencia: Google manda si hay SKU y dato', (
       { consumo: CONSUMO_10 },
     )
     expect(screen.getByText('10/10')).toBeInTheDocument()
-    expect(screen.getByText('10 de 10 asignadas en Google')).toBeInTheDocument()
+    expect(screen.getByText('Asignadas en Google')).toBeInTheDocument()
     expect(screen.queryByText('0/10')).toBeNull()
+    expect(screen.queryByText(/10 de 10/)).toBeNull()
     expect(screen.queryByText(/Ahorro/)).toBeNull()
   })
 
@@ -279,8 +292,90 @@ describe('una sola cifra de uso por licencia: Google manda si hay SKU y dato', (
 
     await usuario.click(screen.getByRole('button', { name: /Google Workspace/ }))
 
-    expect(screen.getByText('10 de 10 asignadas en Google')).toBeInTheDocument()
+    expect(screen.getByText('Uso: 10/10 · Asignadas en Google')).toBeInTheDocument()
     expect(screen.queryByText(/Ahorro: /)).toBeNull()
+  })
+})
+
+// Un número por licencia, con su fuente visible: la cifra sin fuente tiene el mismo problema de fondo
+// que dos cifras sin decir cuál manda.
+describe('la fuente de la cifra siempre se dice cuando hay SKU de Google', () => {
+  it('lista: con SKU y sin dato de Google, la barra se etiqueta como registro del portal', () => {
+    pintar([licencia({ google_sku_id: '1010020020', total_units: 10, assigned_count: 3 })])
+    expect(screen.getByText('3/10')).toBeInTheDocument()
+    expect(screen.getByText('Registro del portal (sin dato de Google)')).toBeInTheDocument()
+  })
+
+  it('cuadrícula: ídem', () => {
+    localStorage.setItem('it-mgr-view-licenses', 'grid')
+    pintar([licencia({ google_sku_id: '1010020020', total_units: 10, assigned_count: 3 })])
+    expect(screen.getByText('Uso: 3/10')).toBeInTheDocument()
+    expect(screen.getByText('Registro del portal (sin dato de Google)')).toBeInTheDocument()
+  })
+
+  it('panel lateral: el encabezado de la licencia seleccionada lo dice', async () => {
+    localStorage.setItem('it-mgr-view-licenses', 'lateral')
+    const usuario = userEvent.setup()
+    pintar([licencia({ google_sku_id: '1010020020', total_units: 10, assigned_count: 3 })])
+    await usuario.click(screen.getByRole('button', { name: /Google Workspace/ }))
+    expect(screen.getByText('Uso: 3/10 · Registro del portal (sin dato de Google)')).toBeInTheDocument()
+  })
+
+  // Adobe no tiene otra fuente con la que confundirse: no se etiqueta, nada cambia.
+  it('una licencia sin SKU no lleva etiqueta de fuente', () => {
+    pintar([licencia({ name: 'Adobe', google_sku_id: null, assigned_count: 3 })])
+    expect(screen.queryByText(/Registro del portal/)).toBeNull()
+    expect(screen.queryByText(/Asignadas en Google/)).toBeNull()
+  })
+
+  // Con dato de Google la cifra aparece UNA vez en el renglón de la lista, no dos.
+  it('lista: con dato de Google el número no se repite en el renglón', () => {
+    pintar(
+      [licencia({ google_sku_id: '1010020020', total_units: 10, assigned_count: 0 })],
+      { consumo: { 'emp-1': { '1010020020': 7 } } },
+    )
+    const fila = screen.getByText('Google Workspace').closest('tr') as HTMLElement
+    expect(within(fila).getAllByText(/\b7\b/)).toHaveLength(1)
+  })
+})
+
+// El CSV es lo que alguien se lleva a una reunión de presupuesto: no puede decir 0 donde la
+// pantalla dice 10.
+describe('CSV de licencias: la misma regla que la pantalla', () => {
+  async function exportar() {
+    const usuario = userEvent.setup()
+    await usuario.click(screen.getByRole('button', { name: /exportar csv/i }))
+    const contenido = descargarCsv.mock.calls.at(-1)![1] as string
+    const [encabezado, ...filas] = contenido.split('\r\n')
+    const columnas = encabezado.split(',')
+    return filas.map(f => {
+      const celdas = f.split(',')
+      return {
+        asignadas: celdas[columnas.indexOf('Asignadas')],
+        fuente: celdas[columnas.indexOf('Fuente de asignadas')],
+      }
+    })
+  }
+
+  it('con SKU y dato de Google exporta el número de Google, y lo dice', async () => {
+    pintar(
+      [licencia({ google_sku_id: '1010020020', total_units: 10, assigned_count: 0 })],
+      { consumo: { 'emp-1': { '1010020020': 10 } } },
+    )
+    expect(await exportar()).toEqual([{ asignadas: '10', fuente: 'Google' }])
+  })
+
+  it('con SKU y sin dato de Google exporta el del portal, marcado como tal', async () => {
+    pintar([licencia({ google_sku_id: '1010020020', total_units: 10, assigned_count: 3 })])
+    expect(await exportar()).toEqual([{ asignadas: '3', fuente: 'Portal (sin dato de Google)' }])
+  })
+
+  it('una licencia sin SKU exporta su registro del portal, como siempre', async () => {
+    pintar(
+      [licencia({ name: 'Adobe', google_sku_id: null, total_units: 10, assigned_count: 3 })],
+      { consumo: { 'emp-1': { '1010020020': 10 } } },
+    )
+    expect(await exportar()).toEqual([{ asignadas: '3', fuente: 'Portal' }])
   })
 })
 
