@@ -301,7 +301,10 @@ export function AccionesCuentaGoogle({
         </div>
       )}
 
-      {puede('asignar_licencia') && estado.licenciaNoLeida && (
+      {/* El aviso habla de las DOS acciones (asignar y quitar), así que lo ve quien pueda cualquiera
+          de las dos: que hoy los dos permisos caigan en el mismo rol es una coincidencia de la tabla,
+          no una garantía (por eso la casilla de liberar ya se decide por su propio permiso). */}
+      {(puede('asignar_licencia') || puede('quitar_licencia')) && estado.licenciaNoLeida && (
         <p className="text-xs text-ink-60">
           No se pudo consultar la licencia de esta persona, así que por ahora no se puede asignar ni
           quitar. Reintentá en un momento.

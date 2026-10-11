@@ -639,6 +639,31 @@ describe('licencias en la ficha', () => {
     expect(screen.queryByRole('button', { name: /asignar licencia/i })).toBeNull()
   })
 
+  // El aviso habla de asignar Y de quitar: lo ve quien pueda cualquiera de las dos, no sólo quien
+  // pueda asignar.
+  describe('el aviso de licencia no leída', () => {
+    const NO_LEIDA = { ...SIN_LICENCIA, licenciaNoLeida: true }
+
+    it('lo ve quien puede quitar aunque no pueda asignar', () => {
+      negadas.add('asignar_licencia')
+      render(<AccionesCuentaGoogle employeeId="emp-1" estado={NO_LEIDA} alRefrescar={vi.fn()} />)
+      expect(screen.getByText(/no se pudo consultar la licencia/i)).toBeTruthy()
+    })
+
+    it('lo ve quien puede asignar aunque no pueda quitar', () => {
+      negadas.add('quitar_licencia')
+      render(<AccionesCuentaGoogle employeeId="emp-1" estado={NO_LEIDA} alRefrescar={vi.fn()} />)
+      expect(screen.getByText(/no se pudo consultar la licencia/i)).toBeTruthy()
+    })
+
+    it('no lo ve quien no puede ninguna de las dos', () => {
+      negadas.add('asignar_licencia')
+      negadas.add('quitar_licencia')
+      render(<AccionesCuentaGoogle employeeId="emp-1" estado={NO_LEIDA} alRefrescar={vi.fn()} />)
+      expect(screen.queryByText(/no se pudo consultar la licencia/i)).toBeNull()
+    })
+  })
+
   // `licencia` vale '' cuando Google manda la asignación sin nombre: tiene licencia igual. Si la
   // comparación pasara a ser "falsy", '' se leería como "sin licencia" y se le ofrecería asignar
   // a quien ya tiene una.
