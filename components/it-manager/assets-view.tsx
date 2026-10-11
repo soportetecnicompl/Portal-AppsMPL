@@ -16,6 +16,7 @@ import { BotonCrear, BotonExportar, Field, INP, InfoRow, Modal, Toasts, useConfi
 import { nombresDeEmpresa } from '@/lib/empresas/ambito'
 import type { Empresa } from '@/lib/empresas/types'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
+import { Button } from '@/components/ui/button'
 
 const TYPE_ICON: Record<string, string> = {
   laptop: '💻', desktop: '🖥️', monitor: '🖥️', phone: '📱', accessory: '🔌', other: '📦',
@@ -504,9 +505,9 @@ export function AssetsView({ assets, employees, empresas, consolidado }: Props) 
             <>
               <button onClick={() => setSelected(null)} className="border border-brand-10 text-ink-60 text-sm px-4 py-2 rounded-sm bg-ink-0">Cerrar</button>
               {canEdit && (
-                <button onClick={() => { const a = selected; setSelected(null); openEdit(a) }} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm inline-flex items-center gap-1">
+                <Button onClick={() => { const a = selected; setSelected(null); openEdit(a) }}>
                   <Pencil className="w-4 h-4" strokeWidth={2} aria-hidden /> Editar
-                </button>
+                </Button>
               )}
             </>
           }
@@ -524,9 +525,9 @@ export function AssetsView({ assets, employees, empresas, consolidado }: Props) 
           pie={
             <>
               <button onClick={closeModal} className="border border-brand-10 text-ink-60 hover:text-ink-100 hover:border-brand-30 text-sm px-4 py-2 rounded-sm bg-ink-0">Cancelar</button>
-              <button onClick={handleSave} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors disabled:opacity-50">
+              <Button onClick={handleSave} disabled={isPending}>
                 {isPending ? 'Guardando...' : 'Guardar'}
-              </button>
+              </Button>
             </>
           }
         >
@@ -586,9 +587,9 @@ export function AssetsView({ assets, employees, empresas, consolidado }: Props) 
           pie={
             <>
               <button onClick={closeModal} className="border border-brand-10 text-ink-60 hover:text-ink-100 text-sm px-4 py-2 rounded-sm bg-ink-0">Cancelar</button>
-              <button onClick={handleAssign} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors disabled:opacity-50">
+              <Button onClick={handleAssign} disabled={isPending}>
                 {isPending ? 'Guardando...' : assignTarget ? 'Asignar' : 'Liberar'}
-              </button>
+              </Button>
             </>
           }
         >
@@ -626,7 +627,7 @@ export function AssetsView({ assets, employees, empresas, consolidado }: Props) 
           pie={
             <>
               <button onClick={() => setVincularPara(null)} className="border border-brand-10 text-ink-60 text-sm px-4 py-2 rounded-sm bg-ink-0">Cancelar</button>
-              <button
+              <Button
                 onClick={() => startTransition(async () => {
                   const res = await vincularEquipos({ padre_id: vincularPara.id, hijos: hijosElegidos })
                   if (res.error) { show(res.error, false); return }
@@ -634,10 +635,9 @@ export function AssetsView({ assets, employees, empresas, consolidado }: Props) 
                   setVincularPara(null); router.refresh()
                 })}
                 disabled={hijosElegidos.length === 0 || isPending}
-                className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm disabled:opacity-40"
               >
                 Vincular{hijosElegidos.length > 0 ? ` (${hijosElegidos.length})` : ''}
-              </button>
+              </Button>
             </>
           }
         >

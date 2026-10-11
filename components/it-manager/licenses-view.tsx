@@ -14,6 +14,7 @@ import { moneda } from '@/lib/formato'
 import { generarCsv } from '@/lib/csv'
 import { diasHastaRenovacion, estadoRenovacion } from '@/lib/it-manager/fechas'
 import { BotonCrear, BotonExportar, Modal, Toasts, useConfirm, usePestanas, useToast } from './ui'
+import { Button } from '@/components/ui/button'
 
 interface Props {
   licenses: License[]
@@ -567,9 +568,9 @@ export function LicensesView({ licenses, employees, empresas, consolidado }: Pro
           pie={
             <>
               <button onClick={closeModal} className="border border-brand-10 text-ink-60 text-sm px-4 py-2 rounded-sm bg-ink-0 hover:bg-page">Cancelar</button>
-              <button onClick={handleSave} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm disabled:opacity-50">
+              <Button onClick={handleSave} disabled={isPending}>
                 {isPending ? 'Guardando...' : 'Guardar'}
-              </button>
+              </Button>
             </>
           }
         >
@@ -631,9 +632,9 @@ export function LicensesView({ licenses, employees, empresas, consolidado }: Pro
             </>
           }
           pie={
-            <button onClick={() => { setAssignModal({ open: false, license: null }); router.refresh() }} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-5 py-2 rounded-sm">
+            <Button onClick={() => { setAssignModal({ open: false, license: null }); router.refresh() }}>
               Listo
-            </button>
+            </Button>
           }
         >
           <AssignmentsPanel

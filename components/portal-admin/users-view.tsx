@@ -98,9 +98,9 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
         </div>
         <div className="px-6 py-4 border-t border-brand-10 bg-page rounded-b-md flex justify-end gap-2">
           <button onClick={onClose} className="border border-brand-10 text-ink-60 text-sm px-4 py-2 rounded-sm bg-ink-0">Cancelar</button>
-          <button onClick={handleSubmit} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-5 py-2 rounded-sm disabled:opacity-50">
+          <Button onClick={handleSubmit} disabled={isPending}>
             {isPending ? 'Creando...' : 'Crear usuario'}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
@@ -573,13 +573,13 @@ export function UsersPortalView({
               onChange={e => setQ(e.target.value)}
             />
           </div>
-          <button
+          <Button
             onClick={() => setShowCreate(true)}
-            className="w-full bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold py-2 rounded-sm transition-colors flex items-center justify-center gap-1.5"
+            className="w-full"
           >
             <Plus className="w-4 h-4 flex-shrink-0" strokeWidth={2} aria-hidden />
             Añadir usuario
-          </button>
+          </Button>
         </div>
 
         {/* Lista */}

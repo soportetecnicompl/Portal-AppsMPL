@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback, useId } from 'react'
 import { CheckCircle, XCircle, X, AlertTriangle, Download } from 'lucide-react'
 import { descargarCsv } from '@/lib/csv'
 import { siguientePestana } from '@/lib/pestanas'
+import { Button } from '@/components/ui/button'
 
 // Piezas compartidas del portal IT Manager. Antes `useToast` y la constante
 // `INP` estaban copiadas en tres vistas (y `INP` una cuarta vez en el portal de
@@ -355,14 +356,13 @@ export function BotonCrear({
   onClick: () => void
 }) {
   return (
-    <button
+    <Button
       onClick={onClick}
       disabled={consolidado}
       title={consolidado ? 'Elegí una empresa para crear' : undefined}
-      className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors disabled:bg-coral-60 disabled:text-coral-30 disabled:hover:bg-coral-60"
     >
       {consolidado ? 'Elegí una empresa para crear' : etiqueta}
-    </button>
+    </Button>
   )
 }
 

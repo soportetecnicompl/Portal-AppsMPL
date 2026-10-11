@@ -18,6 +18,7 @@ import { BotonExportar, Field, INP, InfoRow, Modal, Toasts, useConfirm, usePesta
 import { PanelCuentaGoogle } from './google/panel-cuenta'
 import { puedeGoogle } from '@/lib/google/permisos'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
+import { Button } from '@/components/ui/button'
 
 const SEDE_BADGE: Record<string, string> = {
   TGU: 'bg-info-10 text-info-150',
@@ -251,10 +252,10 @@ export function EmployeeDetailPanel(p: PanelProps) {
                       <option key={a.id} value={a.id}>{ASSET_ICON[a.type]} {a.brand} {a.model}{a.serie ? ` · ${a.serie}` : ''}</option>
                     ))}
                   </select>
-                  <button onClick={p.onAssignAsset} disabled={!p.quickAsset || p.isPending}
-                    className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors disabled:opacity-40 flex-shrink-0">
+                  <Button onClick={p.onAssignAsset} disabled={!p.quickAsset || p.isPending}
+                    className="flex-shrink-0">
                     Asignar
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -308,10 +309,10 @@ export function EmployeeDetailPanel(p: PanelProps) {
                       )
                     })}
                   </select>
-                  <button onClick={p.onAssignLicense} disabled={!p.quickLicense || p.isPending}
-                    className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors disabled:opacity-40 flex-shrink-0">
+                  <Button onClick={p.onAssignLicense} disabled={!p.quickLicense || p.isPending}
+                    className="flex-shrink-0">
                     Asignar
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -706,9 +707,9 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
           pie={
             <>
               <button onClick={closeModal} className="border border-brand-10 text-ink-60 hover:text-ink-100 hover:border-brand-30 text-sm px-4 py-2 rounded-sm bg-ink-0">Cancelar</button>
-              <button onClick={handleSave} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors disabled:opacity-50">
+              <Button onClick={handleSave} disabled={isPending}>
                 {isPending ? 'Guardando...' : 'Guardar'}
-              </button>
+              </Button>
             </>
           }
         >
@@ -799,9 +800,9 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
             <>
               <button onClick={closeModal} className="border border-brand-10 text-ink-60 hover:text-ink-100 text-sm px-4 py-2 rounded-sm bg-ink-0">Cerrar</button>
               {canEdit && (
-                <button onClick={() => { const e = selected; closeModal(); openEdit(e) }} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm inline-flex items-center gap-1">
+                <Button onClick={() => { const e = selected; closeModal(); openEdit(e) }}>
                   <Pencil className="w-4 h-4" strokeWidth={2} aria-hidden /> Editar datos
-                </button>
+                </Button>
               )}
             </>
           }

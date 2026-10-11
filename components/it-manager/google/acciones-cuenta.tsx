@@ -6,6 +6,7 @@ import {
   altaGoogle, correoSugerido, suspenderGoogle, reactivarGoogle, resetearGoogle, codigosGoogle,
 } from '@/lib/it-manager/google-actions'
 import type { EstadoCuentaGoogle } from './panel-cuenta'
+import { Button } from '@/components/ui/button'
 
 /**
  * Un secreto que se muestra UNA vez.
@@ -143,14 +144,12 @@ export function AccionesCuentaGoogle({
     return (
       <div className="space-y-2">
         {!formAlta ? (
-          <button
-            type="button"
+          <Button
             disabled={pendiente}
             onClick={abrirAlta}
-            className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm disabled:opacity-40"
           >
             Crear cuenta de Google
-          </button>
+          </Button>
         ) : (
           <div className="space-y-2">
             <label className="block text-xs font-medium text-ink-60" htmlFor="google-correo-alta">
@@ -169,18 +168,16 @@ export function AccionesCuentaGoogle({
               empresa.
             </p>
             <div className="flex gap-2">
-              <button
-                type="button"
+              <Button
                 disabled={pendiente || !formAlta.correo.trim()}
                 onClick={() => correr(
                   () => altaGoogle({ employeeId, correo: formAlta.correo, ou: formAlta.ou }),
                   'Contraseña temporal',
                   () => setFormAlta(null),
                 )}
-                className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm disabled:opacity-40"
               >
                 Crear cuenta
-              </button>
+              </Button>
               <button
                 type="button"
                 disabled={pendiente}

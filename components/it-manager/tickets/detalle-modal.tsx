@@ -9,6 +9,7 @@ import { INP, Modal, Toasts, usePestanas, useToast } from '../ui'
 import { STATUS_META, PRIORITY_META, TYPE_META, STATUS_FLOW, VARIANT_CLASS, timeAgo } from './meta'
 import { useCatalogos } from './use-catalogos'
 import { fechaCorta, fechaHora } from '@/lib/formato'
+import { Button } from '@/components/ui/button'
 
 export function TicketDetailModal({
   ticket, canEdit, onClose, onUpdated,
@@ -158,9 +159,9 @@ export function TicketDetailModal({
       </div>
       <div className="flex gap-2 flex-shrink-0">
         {tab === 'editar' && canEdit && (
-          <button onClick={handleSaveEdit} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm disabled:opacity-50">
+          <Button onClick={handleSaveEdit} disabled={isPending}>
             {isPending ? 'Guardando...' : 'Guardar cambios'}
-          </button>
+          </Button>
         )}
         <button onClick={onClose} className="border border-brand-10 text-ink-60 hover:text-ink-100 text-sm px-4 py-2 rounded-sm bg-ink-0">
           Cerrar
@@ -262,13 +263,13 @@ export function TicketDetailModal({
                     onChange={e => setCommentText(e.target.value)}
                     onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) handleSendComment() }}
                   />
-                  <button
+                  <Button
                     onClick={handleSendComment}
                     disabled={!commentText.trim() || isPending}
-                    className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 rounded-sm transition-colors disabled:opacity-40 flex-shrink-0"
+                    className="flex-shrink-0"
                   >
                     Enviar
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>

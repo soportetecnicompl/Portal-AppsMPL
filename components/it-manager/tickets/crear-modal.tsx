@@ -8,6 +8,7 @@ import type { TicketType, TicketPriority } from '@/lib/it-manager/types'
 import { INP, Modal } from '../ui'
 import { TYPE_META, PRIORITY_META } from './meta'
 import { useCatalogos } from './use-catalogos'
+import { Button } from '@/components/ui/button'
 
 export function CreateTicketModal({ onClose, onCreated }: {
   onClose: () => void
@@ -52,9 +53,9 @@ export function CreateTicketModal({ onClose, onCreated }: {
   const pie = (
     <>
       <button onClick={onClose} className="border border-brand-10 text-ink-60 text-sm px-4 py-2 rounded-sm bg-ink-0">Cancelar</button>
-      <button onClick={handleSubmit} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-5 py-2 rounded-sm disabled:opacity-50">
+      <Button onClick={handleSubmit} disabled={isPending}>
         {isPending ? 'Creando...' : 'Crear Ticket'}
-      </button>
+      </Button>
     </>
   )
 

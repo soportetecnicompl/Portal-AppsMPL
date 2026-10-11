@@ -6,6 +6,7 @@ import type { IncapacidadResuelta } from '@/lib/rrhh/incapacidades-server'
 import { TIPOS_INCAPACIDAD, type TipoIncapacidad } from '@/lib/rrhh/incapacidades'
 import { puedeEditarIncapacidad } from '@/lib/rrhh/edicion'
 import { editarIncapacidad } from '@/lib/rrhh/incapacidades-actions'
+import { Button } from '@/components/ui/button'
 
 const INP = 'px-3 py-2 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand transition-colors w-full'
 
@@ -182,11 +183,10 @@ export function ModalEditarIncapacidad({
           <button onClick={onCerrar} className="px-3 py-2 text-sm text-ink-60 hover:text-ink-100">
             Cancelar
           </button>
-          <button onClick={guardar}
-                  disabled={isPending || (requiereJustificacion && !datos.justificacion.trim())}
-                  className="px-4 py-2 rounded-sm bg-brand-100 text-ink-0 text-sm font-semibold hover:bg-brand-hover disabled:opacity-50 transition-colors">
+          <Button onClick={guardar}
+                  disabled={isPending || (requiereJustificacion && !datos.justificacion.trim())}>
             {isPending ? 'Guardando…' : 'Guardar cambios'}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
