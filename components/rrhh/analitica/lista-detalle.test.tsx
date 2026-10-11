@@ -56,6 +56,22 @@ describe('ListaDetalle', () => {
     render(<ListaDetalle {...base} total={1500} />)
     expect(screen.getByText(/Mostrando 3 de 1500; el Excel trae todas\./)).toBeInTheDocument()
   })
+  it('un aviso propio reemplaza el texto de recorte', () => {
+    render(<ListaDetalle {...base} total={1500} aviso="Lista parcial: otra cosa." />)
+    expect(screen.getByRole('status')).toHaveTextContent('Lista parcial: otra cosa.')
+    expect(screen.queryByText(/Mostrando/)).toBeNull()
+  })
+  it('cuenta con la unidad que se le pasa, también al buscar', async () => {
+    render(<ListaDetalle {...base} unidad={['día', 'días']} />)
+    expect(screen.getByText('3 días')).toBeInTheDocument()
+    expect(screen.queryByText(/personas/)).toBeNull()
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Buscar por nombre' }), 'perez')
+    expect(screen.getByText('1 de 3 días')).toBeInTheDocument()
+  })
+  it('usa el singular de la unidad con una sola fila', () => {
+    render(<ListaDetalle {...base} filas={[filas[0]!]} total={1} unidad={['caso', 'casos']} />)
+    expect(screen.getByText('1 caso')).toBeInTheDocument()
+  })
   it('el botón Cerrar llama a onCerrar', async () => {
     const onCerrar = vi.fn()
     render(<ListaDetalle {...base} onCerrar={onCerrar} />)

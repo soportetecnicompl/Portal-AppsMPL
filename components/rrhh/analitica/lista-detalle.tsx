@@ -23,18 +23,22 @@ function celda<F>(c: ColumnaDeLista<F>, f: F): string {
  * recortada y se avisa. El buscador filtra en el navegador, sobre las filas que llegaron.
  */
 export function ListaDetalle<F extends { id: string; nombre: string }>({
-  titulo, columnas, filas, total, onCerrar,
+  titulo, columnas, filas, total, onCerrar, aviso, unidad = ['persona', 'personas'],
 }: {
   titulo: string
   columnas: ColumnaDeLista<F>[]
   filas: F[]
   total: number
   onCerrar: () => void
+  /** Reemplaza el texto por defecto del aviso de recorte ("Mostrando N de M…"). */
+  aviso?: string
+  /** Qué cuenta cada fila [singular, plural]; por defecto, personas. */
+  unidad?: readonly [string, string]
 }) {
   const [busqueda, setBusqueda] = useState('')
   const q = sinAcentos(busqueda.trim())
   const visibles = q ? filas.filter(f => sinAcentos(f.nombre).includes(q)) : filas
-  const personas = (n: number) => `${n} ${n === 1 ? 'persona' : 'personas'}`
+  const personas = (n: number) => `${n} ${n === 1 ? unidad[0] : unidad[1]}`
 
   return (
     <section role="region" aria-label={titulo} className="rounded-md border border-brand-20 bg-ink-0 p-4 space-y-3">
@@ -51,7 +55,7 @@ export function ListaDetalle<F extends { id: string; nombre: string }>({
 
       {total > filas.length && (
         <p role="status" className="rounded-sm border border-warning-150/30 bg-warning-10 px-3 py-2 text-xs text-warning-200">
-          Mostrando {filas.length} de {total}; el Excel trae todas.
+          {aviso ?? `Mostrando ${filas.length} de ${total}; el Excel trae todas.`}
         </p>
       )}
 

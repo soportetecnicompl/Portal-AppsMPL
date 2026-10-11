@@ -43,6 +43,11 @@ describe('LISTAS', () => {
     expect(valores).toContain('2026-03-05')
     expect(valores).toContain('Permanente')
   })
+  it('ausencias cuenta días e incapacidades cuenta casos; las demás no declaran unidad (personas)', () => {
+    expect(LISTAS.ausencias.unidad).toEqual(['día', 'días'])
+    expect(LISTAS.incapacidades.unidad).toEqual(['caso', 'casos'])
+    for (const k of CLAVES.filter(k => k !== 'ausencias' && k !== 'incapacidades')) expect(LISTAS[k].unidad).toBeUndefined()
+  })
   it('hay una pestaña por cada grupo de listas', () => {
     expect(PESTANAS).toHaveLength(4)
   })

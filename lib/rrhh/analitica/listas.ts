@@ -23,6 +23,8 @@ export interface DefinicionDeLista<F> {
   titulo: string
   /** `consolidado` agrega la columna Empresa donde corresponde. */
   columnas: (consolidado: boolean) => ColumnaDeLista<F>[]
+  /** Qué cuenta cada fila [singular, plural] cuando no es una por persona. Sin ella, personas. */
+  unidad?: readonly [string, string]
 }
 
 type Dato<K extends ListaClave> = DetalleAnalitica[K][number]
@@ -71,7 +73,7 @@ export const LISTAS: { [K in ListaClave]: DefinicionDeLista<Dato<K>> } = {
     ],
   },
   ausencias: {
-    clave: 'ausencias', hoja: 'Ausentismo', titulo: 'Días de ausencia del periodo',
+    clave: 'ausencias', hoja: 'Ausentismo', titulo: 'Días de ausencia del periodo', unidad: ['día', 'días'],
     columnas: () => [
       texto<FilaAusencia>('Nombre', f => f.nombre), texto('Departamento', f => f.departamento),
       fecha('Fecha', f => f.fecha), texto('Tipo', f => etiquetaTipo(f.tipo)),
@@ -79,7 +81,7 @@ export const LISTAS: { [K in ListaClave]: DefinicionDeLista<Dato<K>> } = {
     ],
   },
   incapacidades: {
-    clave: 'incapacidades', hoja: 'Incapacidades', titulo: 'Incapacidades registradas',
+    clave: 'incapacidades', hoja: 'Incapacidades', titulo: 'Incapacidades registradas', unidad: ['caso', 'casos'],
     columnas: () => [
       texto<FilaIncapacidad>('Nombre', f => f.nombre), texto('Departamento', f => f.departamento),
       texto('Tipo', f => etiquetaTipo(f.tipo)), fecha('Desde', f => f.desde), fecha('Hasta', f => f.hasta),

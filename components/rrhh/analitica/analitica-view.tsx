@@ -24,7 +24,7 @@ const NOMBRE_PESTANA: Record<Pestana, string> = {
 }
 const CAMPO = 'px-3 py-1.5 rounded-sm border border-brand-20 bg-ink-0 text-sm text-ink-100 outline-none focus:border-brand'
 
-const TARJETA = 'rounded-md border border-brand-10 bg-ink-0 p-4'
+const TARJETA = 'rounded-md border bg-ink-0 p-4'
 const VER_PERSONAS = <span className="mt-1 block text-[11px] font-medium text-brand-hover">Ver personas</span>
 
 /** Con `onAbrir`, la tarjeta es un botón que despliega la lista de personas detrás de la cifra. */
@@ -42,11 +42,11 @@ function Tarjeta({
       {ayuda && <span className="mt-1 block text-[11px] text-ink-40">{ayuda}</span>}
     </>
   )
-  if (!onAbrir) return <div role="group" aria-label={titulo} className={TARJETA}>{contenido}</div>
+  if (!onAbrir) return <div role="group" aria-label={titulo} className={`${TARJETA} border-brand-10`}>{contenido}</div>
   return (
     <div role="group" aria-label={titulo}>
       <button type="button" aria-expanded={abierta} onClick={onAbrir}
-              className={`${TARJETA} block h-full w-full text-left hover:border-brand-30 ${abierta ? 'border-brand-30' : ''}`}>
+              className={`${TARJETA} block h-full w-full text-left hover:border-brand-30 ${abierta ? 'border-brand-30' : 'border-brand-10'}`}>
         {contenido}
         {VER_PERSONAS}
       </button>
@@ -185,12 +185,16 @@ export function AnaliticaView({
     const filtro = abierta.filtro as ((f: FilaBase) => boolean) | undefined
     const filas = filtro ? todas.filter(filtro) : todas
     // Sin filtro, el total real de la lista. Con filtro, el de las filas filtradas; pero si la lista
-    // llegó recortada no se sabe cuántas del filtro quedaron fuera: se avisa con el total real.
-    const recortada = totales[abierta.lista] > todas.length
-    const columnas = LISTAS[abierta.lista].columnas(p.porEmpresa !== null) as unknown as ColumnaDeLista<FilaBase>[]
+    // llegó recortada no se sabe cuántas del filtro quedaron fuera: se dice que es parcial, sin
+    // inventar un total del filtro.
+    const total = totales[abierta.lista]
+    const parcial = !!filtro && total > todas.length
+    const def = LISTAS[abierta.lista]
+    const columnas = def.columnas(p.porEmpresa !== null) as unknown as ColumnaDeLista<FilaBase>[]
     panelLista = (
       <ListaDetalle key={`${abierta.lista}|${abierta.titulo}`} titulo={abierta.titulo} columnas={columnas}
-                    filas={filas} total={!filtro || recortada ? totales[abierta.lista] : filas.length}
+                    filas={filas} total={!filtro || parcial ? total : filas.length} unidad={def.unidad}
+                    aviso={parcial ? `Lista parcial: solo se revisaron las primeras ${todas.length} de ${total} filas; el Excel trae todas.` : undefined}
                     onCerrar={() => setAbierta(null)} />
     )
   }

@@ -346,11 +346,37 @@ describe('AnaliticaView — las cifras abren su lista', () => {
     expect(nombresEn(lista('Bajas en curso'))).toEqual(['Marco Díaz'])
   })
 
-  it('si la lista llegó recortada, avisa cuántas hay en total (aunque la cifra filtre)', async () => {
+  it('si una cifra filtra una lista recortada, avisa que la lista es parcial sin inventar un total', async () => {
     vista('ausentismo', { totales: { ...TOTALES, ausencias: 1500 } })
     await userEvent.click(cifra('Días de ausencia'))
-    expect(within(lista('Días de ausencia')).getByRole('status'))
-      .toHaveTextContent('Mostrando 2 de 1500; el Excel trae todas.')
+    const aviso = within(lista('Días de ausencia')).getByRole('status')
+    expect(aviso).toHaveTextContent('Lista parcial: solo se revisaron las primeras 3 de 1500 filas; el Excel trae todas.')
+    expect(aviso).not.toHaveTextContent('Mostrando')
+  })
+
+  it('si una lista sin filtro llegó recortada, dice cuántas muestra de cuántas', async () => {
+    vista('plantilla', { totales: { ...TOTALES, plantilla: 1500 } })
+    await userEvent.click(cifra('Plantilla al cierre'))
+    expect(within(lista('Plantilla al cierre')).getByRole('status'))
+      .toHaveTextContent('Mostrando 4 de 1500; el Excel trae todas.')
+  })
+
+  it('Días de ausencia cuenta días e incapacidades cuenta casos, no personas', async () => {
+    vista('ausentismo')
+    await userEvent.click(cifra('Días de ausencia'))
+    expect(within(lista('Días de ausencia')).getByText('2 días')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Enfermedad · 1 caso/ }))
+    expect(within(screen.getByRole('region')).getByText('1 caso')).toBeInTheDocument()
+    expect(within(screen.getByRole('region')).queryByText(/persona/)).toBeNull()
+  })
+
+  it('una tarjeta abierta cambia su borde, sin dejar el de cerrada', async () => {
+    vista('contratos')
+    const boton = cifra('Vencidos sin cerrar')
+    expect(boton.className).toContain('border-brand-10')
+    await userEvent.click(boton)
+    expect(boton.className).toContain('border-brand-30')
+    expect(boton.className.split(/\s+/)).not.toContain('border-brand-10')
   })
 
   it('una lista completa y filtrada no avisa de recorte', async () => {
