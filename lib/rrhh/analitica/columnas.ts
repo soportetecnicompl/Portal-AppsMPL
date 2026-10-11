@@ -7,8 +7,8 @@
  */
 export const COLUMNAS_INCAPACIDAD = 'id,employee_id,tipo,desde,hasta,estado'
 export const COLUMNAS_CONTRATO = 'id,employee_id,tipo,fecha_fin,vigente'
-export const COLUMNAS_EVALUACION = 'id,employee_id,estado,enviada_el,created_at'
-export const COLUMNAS_PROCESO = 'id,employee_id,tipo,estado'
+export const COLUMNAS_EVALUACION = 'id,employee_id,estado,periodo,enviada_el,created_at'
+export const COLUMNAS_PROCESO = 'id,employee_id,tipo,estado,fecha_objetivo'
 
 export const COLUMNAS_PROHIBIDAS: readonly string[] = [
   'salario', 'moneda', 'diagnostico', 'medico', 'centro_medico', 'boleta', 'notas', 'motivo',

@@ -4,6 +4,7 @@ import { esConsolidado, nombresDeEmpresa, type Ambito } from '@/lib/empresas/amb
 import type { Empresa } from '@/lib/empresas/types'
 import { aplicarAlcance, type Alcance } from '../alcance'
 import type { ClienteRrhh, ConsultaRrhh } from '../cliente'
+import { getPuestos } from '../catalogos'
 import { getColaboradores } from '../queries'
 import { proximoVencimiento } from '../saldo'
 import { getSaldosDelPadron } from '../saldo-server'
@@ -16,6 +17,7 @@ import {
 } from './columnas'
 import { idsDelConjunto, soloDelConjunto } from './conjunto'
 import type { ContratoAnalitico, EvaluacionAnalitica, ProcesoAnalitico } from './contratos'
+import { armarDetalle, type DetalleAnalitica, type FichaPersona } from './detalle'
 import { periodoAnterior, ventanasMensuales } from './periodos'
 import type { Rango } from './tipos'
 import type { SaldoAnalitico } from './vacaciones'
@@ -35,7 +37,10 @@ export interface ParametrosAnalitica {
   hoy: string
 }
 
-export type ResultadoAnalitica = DatosAnalitica & { nombresDePersonas: Record<string, string> }
+export type ResultadoAnalitica = DatosAnalitica & {
+  detalle: DetalleAnalitica
+  nombresDePersonas: Record<string, string>
+}
 
 /**
  * Lee con ámbito y alcance y entrega el resultado ya armado.
@@ -97,8 +102,8 @@ export async function getAnalitica(
   // SERVIDOR (velarAjenas): velar en el componente dejaría el tipo real viajando en el HTML.
   const deHoy = soloDelConjunto(ausenciasHoy, ids)
   const visibles = velarSegunAlcance(deHoy, alcance.tipo, ctx.miEmployeeId)
-  const fueraHoy: FueraHoy[] = ausentesHoy(visibles, hoy, ctx.miEmployeeId)
-    .map(x => ({ colaborador: x.colaborador, tipos: x.tipos }))
+  const ausentesDeHoy = ausentesHoy(visibles, hoy, ctx.miEmployeeId)
+  const fueraHoy: FueraHoy[] = ausentesDeHoy.map(x => ({ colaborador: x.colaborador, tipos: x.tipos }))
 
   const departamentoDe = new Map(personas.map(p => [p.id, p.departamento_id]))
   const saldos: SaldoAnalitico[] = []
@@ -128,8 +133,36 @@ export async function getAnalitica(
     consolidado: esConsolidado(ambito),
   })
 
+  // Puestos SIN banda salarial: el `false` es lo que impide que viaje la compensación.
+  const puestos = await getPuestos(ambito, false, { incluirInactivos: true })
+  const nombrePuesto = new Map(puestos.map(p => [p.id, p.nombre]))
+  const nombresEmpresa = nombresDeEmpresa(ctx.empresas)
+  // Las fichas salen SOLO de `personas` (el conjunto ya acotado): quien no está ahí no tiene ficha.
+  const fichas = new Map<string, FichaPersona>(personas.map(p => [p.id, {
+    id: p.id,
+    nombre: `${p.first_name} ${p.last_name}`,
+    departamento: p.departamento_id ? (nombresDepartamento.get(p.departamento_id) ?? '') : '',
+    sede: p.sede,
+    puesto: p.puesto_id ? (nombrePuesto.get(p.puesto_id) ?? '') : '',
+    empresa: p.empresa_id ? (nombresEmpresa.get(p.empresa_id) ?? '') : '',
+    tipoContrato: p.tipo_contrato,
+    estadoLaboral: p.estado_laboral,
+    inicio: p.start_date,
+    fin: p.end_date,
+  }]))
+
+  const detalle = armarDetalle({
+    hoy, rango,
+    alcanceTipo: alcance.tipo,
+    miEmployeeId: ctx.miEmployeeId,
+    personas, fichas,
+    ausencias, incapacidades, saldos, contratos, evaluaciones, procesos,
+    fueraHoy: ausentesDeHoy.map(x => ({ employeeId: x.employeeId, tipos: x.tipos })),
+  })
+
   return {
     ...datos,
+    detalle,
     nombresDePersonas: Object.fromEntries(personas.map(p => [p.id, `${p.first_name} ${p.last_name}`])),
   }
 }

@@ -15,6 +15,7 @@ export interface ContratoAnalitico {
 export interface EvaluacionAnalitica {
   employee_id: string
   estado: string
+  periodo?: string
   enviada_el: string | null
   created_at: string
 }
@@ -23,6 +24,7 @@ export interface ProcesoAnalitico {
   employee_id: string
   tipo: string
   estado: string
+  fecha_objetivo?: string | null
 }
 
 /**

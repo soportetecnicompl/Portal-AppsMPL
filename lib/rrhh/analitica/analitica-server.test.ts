@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { alcanceEquipo, alcanceTodos } from '../alcance'
 import { ambitoUna } from '@/lib/empresas/ambito'
+import type { Empresa } from '@/lib/empresas/types'
 import { getAnalitica, type ContextoAnalitica, type ParametrosAnalitica } from './analitica-server'
+import { COLUMNAS_PROHIBIDAS } from './columnas'
 
 /**
  * El doble cerrojo de alcance de `getAnalitica`, EJERCITADO.
@@ -57,6 +59,10 @@ vi.mock('../solicitudes', () => ({
   getFeriados: async () => ({ fechas: new Set<string>(), aniosConMoviles: new Set<number>() }),
 }))
 
+vi.mock('../catalogos', () => ({
+  getPuestos: async () => [{ id: 'pu1', nombre: 'Analista de Operaciones' }],
+}))
+
 vi.mock('../saldo-server', () => ({
   getSaldosDelPadron: (...args: unknown[]) => {
     estado.getSaldosDelPadron(...args)
@@ -67,7 +73,7 @@ vi.mock('../saldo-server', () => ({
 function persona(id: string, first_name: string, last_name: string) {
   return {
     id, first_name, last_name, email: `${id}@mpl.hn`, sede: 'TGU', dept: 'Operaciones',
-    empresa_id: 'emp1', departamento_id: 'd1', puesto_id: null, jefe_id: null, tipo_contrato: 'indefinido',
+    empresa_id: 'emp1', departamento_id: 'd1', puesto_id: 'pu1', jefe_id: null, tipo_contrato: 'indefinido',
     estado_laboral: 'activo', status: 'active', start_date: '2020-01-01', end_date: null,
   }
 }
@@ -145,6 +151,10 @@ const ctxEquipo = (): ContextoAnalitica => ({
   ambito: ambitoUna('emp1'), alcance: alcanceEquipo(['e1', 'e2']), empresas: [], miEmployeeId: null,
 })
 const params: ParametrosAnalitica = { rango: RANGO, comparar: false, hoy: HOY }
+const empresaMpl = {
+  id: 'emp1', nombre: 'MPL Honduras', razon_social: 'MPL S.A.', rtn: '', codigo: 'MPL',
+  es_principal: true, activo: true, created_at: '', updated_at: '',
+} as Empresa
 
 beforeEach(() => cargar(true))
 
@@ -204,6 +214,65 @@ describe('getAnalitica — velo de los tipos sensibles de hoy', () => {
     const r = await getAnalitica(ctxTodos(), params)
     const porNombre = Object.fromEntries(r.ausentismo.fueraHoy.map(f => [f.colaborador, f.tipos]))
     expect(porNombre).toEqual({ 'Ana Pérez': ['incapacidad'], 'Luis Mejía': ['falta_injustificada'] })
+  })
+})
+
+describe('getAnalitica — el detalle por persona', () => {
+  it('ninguna lista del detalle trae a alguien ajeno al conjunto (ni su nombre ni su id)', async () => {
+    const r = await getAnalitica(ctxTodos(), params)
+    const d = r.detalle
+    // Las listas que con filas ajenas sin filtrar tendrían a x9: ausencias, incapacidades, contratos,
+    // evaluaciones, procesos, saldos y fueraHoy.
+    expect(d.ausencias.length).toBeGreaterThan(0)
+    expect(d.incapacidades).toHaveLength(1)
+    expect(d.contratos).toHaveLength(1)
+    expect(d.evaluaciones).toHaveLength(1)
+    expect(d.procesos).toHaveLength(1)
+    expect(d.saldos.map(s => s.id).sort()).toEqual(['e1', 'e2'])
+    expect(d.fueraHoy.map(f => f.id).sort()).toEqual(['e1', 'e2'])
+    const json = JSON.stringify(d)
+    expect(json).not.toContain('Zoe')
+    expect(json).not.toContain('Ajena')
+    expect(json).not.toContain('x9')
+  })
+
+  it('las filas de las personas del conjunto llevan nombre, departamento, puesto y empresa', async () => {
+    const r = await getAnalitica({ ...ctxTodos(), empresas: [empresaMpl] }, params)
+    const ana = r.detalle.plantilla.find(f => f.id === 'e1')!
+    expect(ana).toMatchObject({
+      nombre: 'Ana Pérez', departamento: 'Operaciones', puesto: 'Analista de Operaciones',
+      empresa: 'MPL Honduras', sede: 'TGU', tipoContrato: 'indefinido', ingreso: '2020-01-01',
+    })
+    const inc = r.detalle.incapacidades[0]!
+    expect(inc).toMatchObject({ id: 'e1', nombre: 'Ana Pérez', departamento: 'Operaciones' })
+    expect(r.detalle.saldos.find(s => s.id === 'e2')).toMatchObject({ nombre: 'Luis Mejía', saldo: 5 })
+  })
+
+  it('equipo sin id propio vela los tipos sensibles y no entrega incapacidades', async () => {
+    estado.ausenciasMes.push(
+      ausencia('e1', '2026-05-15', 'incapacidad', 'Ana Pérez'),
+      ausencia('e2', '2026-05-18', 'falta_injustificada', 'Luis Mejía'),
+    )
+    const r = await getAnalitica(ctxEquipo(), params)
+    const tipos = [...r.detalle.ausencias.map(a => a.tipo), ...r.detalle.fueraHoy.flatMap(f => f.tipos)]
+    expect(r.detalle.ausencias.length).toBeGreaterThan(2)
+    expect(tipos).not.toContain('incapacidad')
+    expect(tipos).not.toContain('falta_injustificada')
+    expect(r.detalle.incapacidades).toEqual([])
+  })
+
+  it('todos conserva el tipo real y trae el caso registrado', async () => {
+    estado.ausenciasMes.push(ausencia('e1', '2026-05-15', 'incapacidad', 'Ana Pérez'))
+    const r = await getAnalitica(ctxTodos(), params)
+    expect(r.detalle.ausencias.map(a => a.tipo)).toContain('incapacidad')
+    expect(r.detalle.fueraHoy.find(f => f.id === 'e2')!.tipos).toEqual(['falta_injustificada'])
+    expect(r.detalle.incapacidades.map(i => i.tipo)).toEqual(['enfermedad'])
+  })
+
+  it('el detalle no lleva palabras prohibidas ni direcciones de contacto', async () => {
+    const json = JSON.stringify((await getAnalitica(ctxTodos(), params)).detalle).toLowerCase()
+    for (const palabra of COLUMNAS_PROHIBIDAS) expect(json).not.toContain(palabra)
+    expect(json).not.toContain('@')
   })
 })
 
