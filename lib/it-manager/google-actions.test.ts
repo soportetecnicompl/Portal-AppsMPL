@@ -363,6 +363,40 @@ describe('suspenderGoogle', () => {
     )
   })
 
+  describe('largo máximo de la nota', () => {
+    it('una nota de exactamente 500 caracteres pasa', async () => {
+      const nota = 'a'.repeat(500)
+      const res = await suspenderGoogle({ employeeId: 'emp-1', nota })
+
+      expect(res.success).toBe(true)
+      expect(actualizarUsuario).toHaveBeenCalled()
+    })
+
+    it('una de 501 se rechaza sin salir a Google ni escribir en la bitácora', async () => {
+      const res = await suspenderGoogle({ employeeId: 'emp-1', nota: 'a'.repeat(501) })
+
+      expect(res.error).toMatch(/demasiado largo/i)
+      expect(res.error).toContain('500')
+      expect(actualizarUsuario).not.toHaveBeenCalled()
+      expect(obtenerUsuario).not.toHaveBeenCalled()
+      expect(logActivity).not.toHaveBeenCalled()
+    })
+
+    // El tope se mide sobre lo que se guarda: los espacios de los bordes no cuentan.
+    it('los espacios de los bordes no cuentan para el tope', async () => {
+      const res = await suspenderGoogle({ employeeId: 'emp-1', nota: `  ${'a'.repeat(500)}  ` })
+
+      expect(res.success).toBe(true)
+    })
+
+    it('una nota enorme no llega a la bitácora', async () => {
+      const res = await suspenderGoogle({ employeeId: 'emp-1', nota: 'x'.repeat(100_000) })
+
+      expect(res.error).toBeTruthy()
+      expect(logActivity).not.toHaveBeenCalled()
+    })
+  })
+
   it('sin nota no suspende', async () => {
     const res = await suspenderGoogle({ employeeId: 'emp-1', nota: '   ' })
 

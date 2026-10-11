@@ -14,7 +14,7 @@ import { asignarLicencia, quitarLicencia } from '@/lib/google/licencias-escritur
 import { leerAsignacionesOFallar, invalidarCacheDeLicencias } from '@/lib/google/licencias'
 import { proponerCorreo } from '@/lib/google/correo'
 import { generarContrasena } from '@/lib/google/contrasena'
-import type { TenantGoogle, UsuarioGoogle } from '@/lib/google/tipos'
+import { LARGO_MAXIMO_NOTA, type TenantGoogle, type UsuarioGoogle } from '@/lib/google/tipos'
 
 // Se REUSAN los contratos de actions.ts en vez de redeclararlos: dos definiciones del mismo tipo
 // en el mismo módulo divergen en cuanto alguien toque una.
@@ -295,6 +295,14 @@ export async function suspenderGoogle(entrada: {
     const nota = entrada.nota?.trim()
     if (!nota) {
       return { error: 'Escribí el motivo de la suspensión: queda en el historial y es lo que explica por qué se hizo.' }
+    }
+    // El tope del formulario (`maxLength`) no protege nada: esto es un endpoint, y quien tenga el
+    // permiso puede mandar la nota que quiera. Sobre la nota ya recortada, que es la que se guarda.
+    if (nota.length > LARGO_MAXIMO_NOTA) {
+      return {
+        error: `El motivo es demasiado largo (${nota.length} caracteres): el máximo es ${LARGO_MAXIMO_NOTA}. ` +
+          'Resumilo; queda en el historial.',
+      }
     }
 
     const ctx = await cuentaExistente(entrada.employeeId, ambito)
