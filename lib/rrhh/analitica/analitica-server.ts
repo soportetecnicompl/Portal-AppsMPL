@@ -3,7 +3,6 @@ import { getSupabase } from '@/lib/supabase/server'
 import { esConsolidado, nombresDeEmpresa, type Ambito } from '@/lib/empresas/ambito'
 import type { Empresa } from '@/lib/empresas/types'
 import { aplicarAlcance, type Alcance } from '../alcance'
-import { velarAjenas } from '../calendario'
 import type { ClienteRrhh, ConsultaRrhh } from '../cliente'
 import { getColaboradores } from '../queries'
 import { proximoVencimiento } from '../saldo'
@@ -20,6 +19,7 @@ import type { ContratoAnalitico, EvaluacionAnalitica, ProcesoAnalitico } from '.
 import { periodoAnterior, ventanasMensuales } from './periodos'
 import type { Rango } from './tipos'
 import type { SaldoAnalitico } from './vacaciones'
+import { velarSegunAlcance } from './velo'
 
 export interface ContextoAnalitica {
   ambito: Ambito
@@ -96,7 +96,7 @@ export async function getAnalitica(
   // Quién está fuera hoy. Con alcance de equipo los tipos sensibles ajenos se velan en el
   // SERVIDOR (velarAjenas): velar en el componente dejaría el tipo real viajando en el HTML.
   const deHoy = soloDelConjunto(ausenciasHoy, ids)
-  const visibles = alcance.tipo === 'equipo' && ctx.miEmployeeId ? velarAjenas(deHoy, ctx.miEmployeeId) : deHoy
+  const visibles = velarSegunAlcance(deHoy, alcance.tipo, ctx.miEmployeeId)
   const fueraHoy: FueraHoy[] = ausentesHoy(visibles, hoy, ctx.miEmployeeId)
     .map(x => ({ colaborador: x.colaborador, tipos: x.tipos }))
 
