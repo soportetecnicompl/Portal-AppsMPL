@@ -41,7 +41,8 @@ export interface FilaFueraHoy extends Base { tipos: string[] }
 export interface FilaSaldo extends Base { saldo: number; venceFecha: string | null; venceDias: number | null; masDe30: boolean; porVencer: boolean }
 export type CubetaContrato = 'vencido' | '0-30' | '31-60' | '61-90'
 export interface FilaContrato extends Base { tipoContrato: string; fin: string; diasRestantes: number; cubeta: CubetaContrato }
-export interface FilaEvaluacion extends Base { periodo: string; estado: string; creada: string; enviada: string | null; diasDesdeEnvio: number | null; sinFirmar30: boolean }
+/** `enPeriodo`: creada dentro del rango, la misma regla que `evaluacionesDelPeriodo` (contratos.ts). No es columna. */
+export interface FilaEvaluacion extends Base { periodo: string; estado: string; creada: string; enviada: string | null; diasDesdeEnvio: number | null; sinFirmar30: boolean; enPeriodo: boolean }
 export interface FilaProceso extends Base { tipo: 'alta' | 'baja'; estado: string; fechaObjetivo: string | null }
 
 export interface DetalleAnalitica {
@@ -159,10 +160,11 @@ export function armarDetalle(e: EntradaDetalle): DetalleAnalitica {
     const enviada = v.enviada_el ? v.enviada_el.slice(0, 10) : null
     const dias = enviada ? diferenciaEnDias(enviada, e.hoy) : null
     const sinFirmar30 = v.estado === 'enviada' && dias !== null && dias > 30
-    if (!enRango(creada, e.rango) && !sinFirmar30) continue
+    const enPeriodo = enRango(creada, e.rango)
+    if (!enPeriodo && !sinFirmar30) continue
     evaluaciones.push({
       ...base(v.employee_id), periodo: v.periodo ?? '', estado: v.estado, creada, enviada,
-      diasDesdeEnvio: dias, sinFirmar30,
+      diasDesdeEnvio: dias, sinFirmar30, enPeriodo,
     })
   }
   evaluaciones.sort((a, b) => Number(b.sinFirmar30) - Number(a.sinFirmar30) || (b.diasDesdeEnvio ?? -1) - (a.diasDesdeEnvio ?? -1) || porNombre(a, b))

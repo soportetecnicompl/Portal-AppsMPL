@@ -1,13 +1,11 @@
 'use client'
 
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
-import { Button } from '@/components/ui/button'
+import { Button, clasesBoton } from '@/components/ui/button'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
 import { usePestanas } from '@/components/it-manager/ui'
 import { BarChart3, Download } from 'lucide-react'
-import { descargarCsv } from '@/lib/csv'
-import { csvDeAnalitica, nombreDeArchivo } from '@/lib/rrhh/analitica/csv'
 import type { DatosAnalitica, Etiquetado, Par } from '@/lib/rrhh/analitica/analitica'
 import type { DetalleAnalitica } from '@/lib/rrhh/analitica/detalle'
 import { etiquetaTipo } from '@/lib/rrhh/analitica/etiquetas'
@@ -115,6 +113,12 @@ export function AnaliticaView({
   const router = useRouter()
   const [pestana, setPestana] = useState<Pestana>(pestanaInicial)
   const [abierta, setAbierta] = useState<Abierta | null>(null)
+  // Al abrir una lista se la trae a la vista: puede quedar bajo el pliegue y el clic parecería inerte.
+  const regionLista = useRef<HTMLElement>(null)
+  const claveAbierta = abierta ? `${abierta.lista}|${abierta.titulo}` : null
+  useEffect(() => {
+    if (claveAbierta) regionLista.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+  }, [claveAbierta])
   const esAbierta = (lista: ListaClave, titulo: string) => abierta?.lista === lista && abierta.titulo === titulo
   /** Abre la lista; si ya estaba abierta, la cierra. */
   function abrir<K extends ListaClave>(lista: K, titulo: string, filtro?: (f: Fila<K>) => boolean) {
@@ -192,7 +196,7 @@ export function AnaliticaView({
     const def = LISTAS[abierta.lista]
     const columnas = def.columnas(p.porEmpresa !== null) as unknown as ColumnaDeLista<FilaBase>[]
     panelLista = (
-      <ListaDetalle key={`${abierta.lista}|${abierta.titulo}`} titulo={abierta.titulo} columnas={columnas}
+      <ListaDetalle key={`${abierta.lista}|${abierta.titulo}`} ref={regionLista} titulo={abierta.titulo} columnas={columnas}
                     filas={filas} total={!filtro || parcial ? total : filas.length} unidad={def.unidad}
                     aviso={parcial ? `Lista parcial: solo se revisaron las primeras ${todas.length} de ${total} filas; el Excel trae todas.` : undefined}
                     onCerrar={() => setAbierta(null)} />
@@ -224,11 +228,10 @@ export function AnaliticaView({
                  onChange={e => ir({ comparar: e.target.checked })} />
           Comparar con el periodo anterior
         </label>
-        <Button variante="secundario" tamano="sm" className="ml-auto"
-                icono={<Download className="w-4 h-4" strokeWidth={2} aria-hidden />}
-                onClick={() => descargarCsv(nombreDeArchivo(datos, pestana), csvDeAnalitica(datos, pestana))}>
-          Exportar CSV
-        </Button>
+        <a href={`/portales/rrhh/analitica/exportar?desde=${datos.rango.desde}&hasta=${datos.rango.hasta}&comparar=${comparar ? 1 : 0}`}
+           download className={clasesBoton({ variante: 'secundario', tamano: 'sm', className: 'ml-auto' })}>
+          <Download className="w-4 h-4" strokeWidth={2} aria-hidden /> Exportar a Excel
+        </a>
       </header>
 
       {aviso && <p role="status" className="rounded-sm border border-warning-150/30 bg-warning-10 px-3 py-2 text-sm text-warning-200">{aviso}</p>}
@@ -328,9 +331,10 @@ export function AnaliticaView({
               <Tarjeta {...abre('contratos', 'Vencidos sin cerrar', f => f.cubeta === 'vencido')} valor={String(c.vencidos)} ayuda="Siguen vigentes con fecha de fin pasada" />
             </div>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <Tarjeta {...abre('evaluaciones', 'Evaluaciones en borrador', f => f.estado === 'borrador')} valor={String(c.evaluaciones.borrador)} />
-              <Tarjeta {...abre('evaluaciones', 'Evaluaciones enviadas', f => f.estado === 'enviada')} valor={String(c.evaluaciones.enviada)} />
-              <Tarjeta {...abre('evaluaciones', 'Evaluaciones firmadas', f => f.estado === 'firmada')} valor={String(c.evaluaciones.firmada)} />
+              {/* Las cifras por estado cuentan solo las creadas en el periodo; la lista, igual. */}
+              <Tarjeta {...abre('evaluaciones', 'Evaluaciones en borrador', f => f.enPeriodo && f.estado === 'borrador')} valor={String(c.evaluaciones.borrador)} />
+              <Tarjeta {...abre('evaluaciones', 'Evaluaciones enviadas', f => f.enPeriodo && f.estado === 'enviada')} valor={String(c.evaluaciones.enviada)} />
+              <Tarjeta {...abre('evaluaciones', 'Evaluaciones firmadas', f => f.enPeriodo && f.estado === 'firmada')} valor={String(c.evaluaciones.firmada)} />
               <Tarjeta {...abre('evaluaciones', 'Sin firmar hace más de 30 días', f => f.sinFirmar30)} valor={String(c.evaluacionesSinFirmar)} />
             </div>
             <div className="grid grid-cols-2 gap-3">

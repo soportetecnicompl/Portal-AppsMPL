@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, type Ref } from 'react'
 import { Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
@@ -23,8 +23,10 @@ function celda<F>(c: ColumnaDeLista<F>, f: F): string {
  * recortada y se avisa. El buscador filtra en el navegador, sobre las filas que llegaron.
  */
 export function ListaDetalle<F extends { id: string; nombre: string }>({
-  titulo, columnas, filas, total, onCerrar, aviso, unidad = ['persona', 'personas'],
+  titulo, columnas, filas, total, onCerrar, aviso, unidad = ['persona', 'personas'], ref,
 }: {
+  /** La región de la lista (para que quien la abre pueda desplazarla a la vista). */
+  ref?: Ref<HTMLElement>
   titulo: string
   columnas: ColumnaDeLista<F>[]
   filas: F[]
@@ -41,7 +43,7 @@ export function ListaDetalle<F extends { id: string; nombre: string }>({
   const personas = (n: number) => `${n} ${n === 1 ? unidad[0] : unidad[1]}`
 
   return (
-    <section role="region" aria-label={titulo} className="rounded-md border border-brand-20 bg-ink-0 p-4 space-y-3">
+    <section ref={ref} role="region" aria-label={titulo} className="rounded-md border border-brand-20 bg-ink-0 p-4 space-y-3">
       <header className="flex flex-wrap items-center gap-3">
         <h3 className="text-sm font-semibold text-brand-100">{titulo}</h3>
         <span className="text-xs text-ink-60">

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { armarAnalitica, type EntradaAnalitica } from './analitica'
 import { COLUMNAS_PROHIBIDAS } from './columnas'
-import { csvDeAnalitica, filasDeCsv, nombreDeArchivo } from './csv'
+import { filasDeResumen } from './resumen'
 import { PESTANAS } from './parametros'
 
 const ENTRADA: EntradaAnalitica = {
@@ -15,57 +15,44 @@ const ENTRADA: EntradaAnalitica = {
 }
 const D = armarAnalitica(ENTRADA)
 
-describe('filasDeCsv', () => {
+describe('filasDeResumen', () => {
   it('cada pestaña produce filas con indicador, detalle, periodo y valor', () => {
     for (const p of PESTANAS) {
-      const filas = filasDeCsv(D, p)
+      const filas = filasDeResumen(D, p)
       expect(filas.length).toBeGreaterThan(0)
       for (const f of filas) expect(Object.keys(f).sort()).toEqual(['detalle', 'indicador', 'periodo', 'valor'])
     }
   })
   it('la plantilla trae el periodo actual y el anterior cuando se compara', () => {
-    const filas = filasDeCsv(D, 'plantilla')
+    const filas = filasDeResumen(D, 'plantilla')
     const altas = filas.filter(f => f.indicador === 'Altas')
     expect(altas.map(f => f.periodo).sort()).toEqual(['2026-01-29 a 2026-02-28', '2026-03-01 a 2026-03-31'])
   })
   it('la plantilla informa las personas con fechas incompletas', () => {
-    const fila = filasDeCsv(D, 'plantilla').find(f => f.indicador === 'Personas con fechas incompletas')
+    const fila = filasDeResumen(D, 'plantilla').find(f => f.indicador === 'Personas con fechas incompletas')
     expect(fila).toBeDefined()
     expect(fila?.valor).toBe(0)
   })
   it('sin comparar no hay filas del periodo anterior', () => {
     const d = armarAnalitica({ ...ENTRADA, comparar: false })
-    expect(filasDeCsv(d, 'plantilla').filter(f => f.indicador === 'Altas')).toHaveLength(1)
+    expect(filasDeResumen(d, 'plantilla').filter(f => f.indicador === 'Altas')).toHaveLength(1)
   })
   it('una razón sin base sale vacía, no como 0 ni NaN', () => {
     const d = armarAnalitica({ ...ENTRADA, personas: [] })
-    const r = filasDeCsv(d, 'plantilla').find(f => f.indicador === 'Rotación' && f.periodo.startsWith('2026-03'))
+    const r = filasDeResumen(d, 'plantilla').find(f => f.indicador === 'Rotación' && f.periodo.startsWith('2026-03'))
     expect(r?.valor).toBeNull()
   })
 })
 
-describe('csvDeAnalitica', () => {
-  it('escapa comas y comillas del texto', () => {
-    const csv = csvDeAnalitica(D, 'ausentismo')
-    expect(csv).toContain('"Ana, ""la Jefa"""')
-  })
-  it('la primera línea son los encabezados y se separa con CRLF', () => {
-    const csv = csvDeAnalitica(D, 'plantilla')
-    expect(csv.split('\r\n')[0]).toBe('Indicador,Detalle,Periodo,Valor')
-  })
+describe('filasDeResumen — contenido', () => {
+  const texto = (p: (typeof PESTANAS)[number]) => JSON.stringify(filasDeResumen(D, p))
   it('ninguna pestaña emite salario, diagnóstico ni datos clínicos', () => {
     for (const p of PESTANAS) {
-      const csv = csvDeAnalitica(D, p).toLowerCase()
-      for (const prohibida of COLUMNAS_PROHIBIDAS) expect(csv).not.toContain(prohibida)
+      const t = texto(p).toLowerCase()
+      for (const prohibida of COLUMNAS_PROHIBIDAS) expect(t).not.toContain(prohibida)
     }
   })
   it('los valores numéricos no llevan NaN ni infinito', () => {
-    for (const p of PESTANAS) expect(csvDeAnalitica(D, p)).not.toMatch(/NaN|Infinity/)
-  })
-})
-
-describe('nombreDeArchivo', () => {
-  it('lleva la pestaña y el rango', () => {
-    expect(nombreDeArchivo(D, 'ausentismo')).toBe('analitica-ausentismo-2026-03-01-a-2026-03-31.csv')
+    for (const p of PESTANAS) expect(texto(p)).not.toMatch(/NaN|Infinity/)
   })
 })

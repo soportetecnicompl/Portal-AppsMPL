@@ -1,14 +1,13 @@
-import { generarCsv, type ColumnaCsv } from '@/lib/csv'
 import type { DatosAnalitica, Par } from './analitica'
 import type { Pestana } from './parametros'
 
 /**
- * El CSV de cada pestaña, en formato largo (indicador, detalle, periodo, valor): se abre en Excel y
- * se filtra sin reconstruir columnas. Emite lo mismo que muestra la pantalla y nada más: no hay
+ * Las filas de la hoja Resumen del Excel, en formato largo (indicador, detalle, periodo, valor): se
+ * filtran sin reconstruir columnas. Emite lo mismo que muestra la pantalla y nada más: no hay
  * salarios, diagnósticos ni texto libre, porque la analítica nunca los lee (ver columnas.ts).
  * Una razón sin base sale vacía (null), no como 0.
  */
-export interface FilaCsv {
+export interface FilaResumen {
   indicador: string
   detalle: string
   periodo: string
@@ -17,13 +16,13 @@ export interface FilaCsv {
 
 const etiquetaRango = (r: { desde: string; hasta: string }) => `${r.desde} a ${r.hasta}`
 
-function filasDePar(d: DatosAnalitica, indicador: string, par: Par, detalle = ''): FilaCsv[] {
-  const filas: FilaCsv[] = [{ indicador, detalle, periodo: etiquetaRango(d.rango), valor: par.actual }]
+function filasDePar(d: DatosAnalitica, indicador: string, par: Par, detalle = ''): FilaResumen[] {
+  const filas: FilaResumen[] = [{ indicador, detalle, periodo: etiquetaRango(d.rango), valor: par.actual }]
   if (d.anterior) filas.push({ indicador, detalle, periodo: etiquetaRango(d.anterior), valor: par.anterior })
   return filas
 }
 
-export function filasDeCsv(d: DatosAnalitica, pestana: Pestana): FilaCsv[] {
+export function filasDeResumen(d: DatosAnalitica, pestana: Pestana): FilaResumen[] {
   const periodo = etiquetaRango(d.rango)
   const hoy = d.hoy
   switch (pestana) {
@@ -85,17 +84,3 @@ export function filasDeCsv(d: DatosAnalitica, pestana: Pestana): FilaCsv[] {
   }
 }
 
-const COLUMNAS: ColumnaCsv<FilaCsv>[] = [
-  { encabezado: 'Indicador', valor: f => f.indicador },
-  { encabezado: 'Detalle', valor: f => f.detalle },
-  { encabezado: 'Periodo', valor: f => f.periodo },
-  { encabezado: 'Valor', valor: f => f.valor },
-]
-
-export function csvDeAnalitica(d: DatosAnalitica, pestana: Pestana): string {
-  return generarCsv(filasDeCsv(d, pestana), COLUMNAS)
-}
-
-export function nombreDeArchivo(d: DatosAnalitica, pestana: Pestana): string {
-  return `analitica-${pestana}-${d.rango.desde}-a-${d.rango.hasta}.csv`
-}
