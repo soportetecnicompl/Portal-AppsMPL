@@ -2,17 +2,18 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const { requireAccionGoogle, tenantDeEmpresa, crearUsuario, obtenerUsuario, actualizarUsuario,
         generarCodigos, cerrarSesionesGoogleApi, logActivity, empleado, filtroEq, filtroIn,
-        asignarLicencia, quitarLicencia, asignacionesDeTenant, leerAsignacionesOFallar } = vi.hoisted(() => ({
+        asignarLicencia, quitarLicencia, asignacionesDeTenant, leerAsignacionesOFallar, invalidarCacheDeLicencias } = vi.hoisted(() => ({
   requireAccionGoogle: vi.fn(), tenantDeEmpresa: vi.fn(), crearUsuario: vi.fn(),
   obtenerUsuario: vi.fn(), actualizarUsuario: vi.fn(), generarCodigos: vi.fn(),
   cerrarSesionesGoogleApi: vi.fn(), logActivity: vi.fn(), empleado: vi.fn(),
   filtroEq: vi.fn(), filtroIn: vi.fn(),
   asignarLicencia: vi.fn(), quitarLicencia: vi.fn(), asignacionesDeTenant: vi.fn(), leerAsignacionesOFallar: vi.fn(),
+  invalidarCacheDeLicencias: vi.fn(),
 }))
 
 vi.mock('./google-guard', () => ({ requireAccionGoogle }))
 vi.mock('@/lib/google/licencias-escritura', () => ({ asignarLicencia, quitarLicencia }))
-vi.mock('@/lib/google/licencias', () => ({ asignacionesDeTenant, leerAsignacionesOFallar }))
+vi.mock('@/lib/google/licencias', () => ({ asignacionesDeTenant, leerAsignacionesOFallar, invalidarCacheDeLicencias }))
 vi.mock('@/lib/google/tenants', () => ({ tenantDeEmpresa, tenantsDeEmpresas: vi.fn() }))
 vi.mock('@/lib/google/directorio', () => ({
   crearUsuario,
@@ -402,6 +403,30 @@ describe('suspenderGoogle con liberarLicencia', () => {
   })
 
   // Lo que la casilla NO marcada promete: que no se toque la licencia.
+  // La caché de licencias es de 5 minutos: sin invalidarla, la ficha refrescada sigue mostrando la
+  // licencia que se acaba de liberar.
+  it('después de quitar la licencia invalida la caché de ese tenant', async () => {
+    await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció', liberarLicencia: true })
+
+    expect(invalidarCacheDeLicencias).toHaveBeenCalledWith(TENANT)
+    expect(invalidarCacheDeLicencias.mock.invocationCallOrder[0])
+      .toBeGreaterThan(quitarLicencia.mock.invocationCallOrder[0])
+  })
+
+  it('también la invalida si el quite falló: puede haber salido igual', async () => {
+    quitarLicencia.mockRejectedValue(new Error('tiempo agotado'))
+
+    await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció', liberarLicencia: true })
+
+    expect(invalidarCacheDeLicencias).toHaveBeenCalledWith(TENANT)
+  })
+
+  it('sin liberarLicencia no toca la caché de licencias', async () => {
+    await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció' })
+
+    expect(invalidarCacheDeLicencias).not.toHaveBeenCalled()
+  })
+
   it('sin liberarLicencia no consulta ni quita ninguna licencia', async () => {
     const res = await suspenderGoogle({ employeeId: 'emp-1', nota: 'Renunció' })
 
@@ -773,6 +798,22 @@ describe('asignarLicenciaGoogle', () => {
     )
   })
 
+  it('después de asignar invalida la caché de ese tenant', async () => {
+    await asignarLicenciaGoogle({ employeeId: 'emp-1', skuId: '1010020020' })
+
+    expect(invalidarCacheDeLicencias).toHaveBeenCalledWith(TENANT)
+    expect(invalidarCacheDeLicencias.mock.invocationCallOrder[0])
+      .toBeGreaterThan(asignarLicencia.mock.invocationCallOrder[0])
+  })
+
+  it('también la invalida si Google rechazó: no se sabe si algo cambió', async () => {
+    asignarLicencia.mockRejectedValue(new Error('Google respondió 500: x'))
+
+    await asignarLicenciaGoogle({ employeeId: 'emp-1', skuId: '1010020020' })
+
+    expect(invalidarCacheDeLicencias).toHaveBeenCalledWith(TENANT)
+  })
+
   it('sin skuId no sale a Google', async () => {
     const res = await asignarLicenciaGoogle({ employeeId: 'emp-1', skuId: '  ' })
 
@@ -859,6 +900,22 @@ describe('quitarLicenciaGoogle', () => {
       ...DB_Y_EMPRESA, 'jefe@mpl.hn', 'google_license_revoke',
       expect.stringContaining('1010020020'), { employeeId: 'emp-1' },
     )
+  })
+
+  it('después de quitar invalida la caché de ese tenant', async () => {
+    await quitarLicenciaGoogle({ employeeId: 'emp-1', skuId: '1010020020' })
+
+    expect(invalidarCacheDeLicencias).toHaveBeenCalledWith(TENANT)
+    expect(invalidarCacheDeLicencias.mock.invocationCallOrder[0])
+      .toBeGreaterThan(quitarLicencia.mock.invocationCallOrder[0])
+  })
+
+  it('también la invalida si Google rechazó: no se sabe si algo cambió', async () => {
+    quitarLicencia.mockRejectedValue(new Error('Google respondió 500: x'))
+
+    await quitarLicenciaGoogle({ employeeId: 'emp-1', skuId: '1010020020' })
+
+    expect(invalidarCacheDeLicencias).toHaveBeenCalledWith(TENANT)
   })
 
   it('sin skuId no sale a Google', async () => {

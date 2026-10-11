@@ -11,7 +11,7 @@ import {
   cerrarSesiones as cerrarSesionesApi, generarCodigos as generarCodigosApi,
 } from '@/lib/google/directorio'
 import { asignarLicencia, quitarLicencia } from '@/lib/google/licencias-escritura'
-import { leerAsignacionesOFallar } from '@/lib/google/licencias'
+import { leerAsignacionesOFallar, invalidarCacheDeLicencias } from '@/lib/google/licencias'
 import { proponerCorreo } from '@/lib/google/correo'
 import { generarContrasena } from '@/lib/google/contrasena'
 import type { TenantGoogle, UsuarioGoogle } from '@/lib/google/tipos'
@@ -343,7 +343,13 @@ export async function suspenderGoogle(entrada: {
             'quitala desde admin.google.com.',
           )
         } else if (asignada?.skuId) {
-          await quitarLicencia(ctx.tenant, asignada.skuId, ctx.correo)
+          try {
+            await quitarLicencia(ctx.tenant, asignada.skuId, ctx.correo)
+          } finally {
+            // También si falla: un tiempo de espera agotado puede haber quitado igual, y la caché
+            // vieja haría que la ficha mintiera.
+            invalidarCacheDeLicencias(ctx.tenant)
+          }
           await logActivity(
             ctx.db, ctx.empleado.empresa_id, actor, 'google_license_revoke',
             `Licencia de Google liberada al suspender: ${asignada.skuId} de ${ctx.correo}`,
@@ -497,7 +503,13 @@ export async function asignarLicenciaGoogle(entrada: {
     const ctx = await cuentaExistente(entrada.employeeId, ambito)
     if ('error' in ctx) return { error: ctx.error }
 
-    await asignarLicencia(ctx.tenant, skuId, ctx.correo)
+    try {
+      await asignarLicencia(ctx.tenant, skuId, ctx.correo)
+    } finally {
+      // DESPUÉS de escribir, y también si falló (ver `suspenderGoogle`): la ficha que se refresca
+      // a continuación no puede leer el mapa cacheado de antes de la asignación.
+      invalidarCacheDeLicencias(ctx.tenant)
+    }
     await logActivity(
       ctx.db, ctx.empleado.empresa_id, actor, 'google_license_assign',
       `Licencia de Google asignada: ${skuId} a ${ctx.correo}`, { employeeId: ctx.empleado.id },
@@ -522,7 +534,13 @@ export async function quitarLicenciaGoogle(entrada: {
     const ctx = await cuentaExistente(entrada.employeeId, ambito)
     if ('error' in ctx) return { error: ctx.error }
 
-    await quitarLicencia(ctx.tenant, skuId, ctx.correo)
+    try {
+      await quitarLicencia(ctx.tenant, skuId, ctx.correo)
+    } finally {
+      // Sin esto la ficha sigue mostrando "Quitar licencia" y un segundo clic deja en la bitácora
+      // un `google_license_revoke` de algo que ya no existía (el 404 se perdona como éxito).
+      invalidarCacheDeLicencias(ctx.tenant)
+    }
     await logActivity(
       ctx.db, ctx.empleado.empresa_id, actor, 'google_license_revoke',
       `Licencia de Google quitada: ${skuId} a ${ctx.correo}`, { employeeId: ctx.empleado.id },

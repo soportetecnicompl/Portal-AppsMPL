@@ -635,6 +635,40 @@ describe('licencias en la ficha', () => {
     expect(alRefrescar).not.toHaveBeenCalled()
   })
 
+  // Sin acuse el operador no ve nada: el refresco lee el mismo estado hasta que la caché se
+  // actualiza, y la acción parece no haber hecho nada.
+  it('al asignar confirma con el nombre de la licencia', async () => {
+    asignarLicenciaGoogle.mockResolvedValue({ success: true })
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={SIN_LICENCIA} alRefrescar={vi.fn()} />)
+
+    await user.selectOptions(screen.getByLabelText(/licencia a asignar/i), '1010020027')
+    await user.click(screen.getByRole('button', { name: /asignar licencia/i }))
+
+    expect(await screen.findByText('Licencia asignada: Business Standard.')).toBeTruthy()
+  })
+
+  it('al quitar confirma con la licencia que tenía', async () => {
+    quitarLicenciaGoogle.mockResolvedValue({ success: true })
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={CON_LICENCIA} alRefrescar={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: /quitar licencia/i }))
+
+    expect(await screen.findByText('Licencia quitada: Enterprise Plus.')).toBeTruthy()
+  })
+
+  it('si la acción falla no confirma nada', async () => {
+    quitarLicenciaGoogle.mockResolvedValue({ error: 'Google respondió 500: x' })
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={CON_LICENCIA} alRefrescar={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: /quitar licencia/i }))
+
+    expect(await screen.findByText(/Google respondió 500/)).toBeTruthy()
+    expect(screen.queryByText(/Licencia quitada/)).toBeNull()
+  })
+
   it('tras asignar o quitar refresca el estado', async () => {
     quitarLicenciaGoogle.mockResolvedValue({ success: true })
     const alRefrescar = vi.fn()

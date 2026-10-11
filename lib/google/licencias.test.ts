@@ -4,7 +4,7 @@ import type { TenantGoogle } from './tipos'
 vi.mock('./cliente', () => ({ tokenPara: vi.fn().mockResolvedValue('tok-1') }))
 
 import {
-  asignacionesDeTenant, leerAsignacionesOFallar, limpiarCacheDeLicencias, skusAsignables, type SkuAsignado,
+  asignacionesDeTenant, invalidarCacheDeLicencias, leerAsignacionesOFallar, limpiarCacheDeLicencias, skusAsignables, type SkuAsignado,
 } from './licencias'
 
 const TENANT: TenantGoogle = {
@@ -231,6 +231,40 @@ describe('leerAsignacionesOFallar', () => {
     // Si la estricta hubiera cacheado, esta devolvería a@mpl.hn sin salir a la red.
     expect((await asignacionesDeTenant(TENANT)).size).toBe(0)
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('invalidarCacheDeLicencias', () => {
+  it('la siguiente lectura vuelve a Google en vez de servir el mapa viejo', async () => {
+    fetchMock.mockResolvedValueOnce(ok({ items: [] }))
+    expect((await asignacionesDeTenant(TENANT)).size).toBe(0)
+
+    invalidarCacheDeLicencias(TENANT)
+
+    fetchMock.mockResolvedValueOnce(ok({ items: [{ userId: 'ana.paz@mpl.hn', skuId: '1', skuName: 'X' }] }))
+    expect((await asignacionesDeTenant(TENANT)).get('ana.paz@mpl.hn')).toEqual({ skuId: '1', skuName: 'X' })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('sin invalidar, la lectura de los 5 minutos sigue viva (el comportamiento que se arregla)', async () => {
+    fetchMock.mockResolvedValue(ok({ items: [] }))
+    await asignacionesDeTenant(TENANT)
+    await asignacionesDeTenant(TENANT)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('sólo olvida a ese tenant: los otros conservan su caché', async () => {
+    const OTRO: TenantGoogle = { ...TENANT, id: 't2', admin_subject: 'otro@aisa.hn', dominio: 'aisa.hn' }
+    fetchMock.mockResolvedValue(ok({ items: [] }))
+    await asignacionesDeTenant(TENANT)
+    await asignacionesDeTenant(OTRO)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+
+    invalidarCacheDeLicencias(TENANT)
+    await asignacionesDeTenant(OTRO)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    await asignacionesDeTenant(TENANT)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 })
 

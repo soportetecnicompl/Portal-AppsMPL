@@ -55,6 +55,23 @@ export function skusAsignables(asignaciones: Map<string, SkuAsignado>): { skuId:
   return [...porId.values()]
 }
 
+/**
+ * Olvida lo cacheado de UN tenant. Se llama después de escribir una licencia (asignar, quitar,
+ * liberar al suspender): sin esto, la ficha que se refresca justo después lee el mapa de hace
+ * minutos y sigue diciendo lo anterior — tras asignar, "Sin licencia"; tras quitar, la licencia y su
+ * botón, y un segundo clic en "Quitar" cae en el 404 perdonado y deja un renglón de auditoría de
+ * algo que ya no existía.
+ *
+ * Se invalida el tenant ENTERO y no la fila de la persona: el mapa es de todo el producto y se
+ * trae de una vez (ver arriba), así que no hay entrada por persona que borrar.
+ *
+ * Limitación conocida: la caché es de ESTA instancia del servidor. Otra instancia con su propia
+ * copia seguirá sirviendo lo viejo hasta que venza el TTL.
+ */
+export function invalidarCacheDeLicencias(tenant: TenantGoogle): void {
+  cache.delete(tenant.admin_subject)
+}
+
 /** Solo para los tests. */
 export function limpiarCacheDeLicencias(): void {
   cache.clear()

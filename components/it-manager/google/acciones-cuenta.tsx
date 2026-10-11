@@ -284,7 +284,14 @@ export function AccionesCuentaGoogle({
       {puede('quitar_licencia') && estado.skuId && (
         <div>
           <button type="button" disabled={pendiente}
-            onClick={() => correr(() => quitarLicenciaGoogle({ employeeId, skuId: estado.skuId! }))}
+            onClick={() => correr(
+              () => quitarLicenciaGoogle({ employeeId, skuId: estado.skuId! }),
+              undefined,
+              // `correr` sin acuse solo refresca, y un refresco que no cambia nada a la vista se lee
+              // como "no pasó nada". Ojo: el `titulo` de `correr` NO sirve de acuse, es el título
+              // de un secreto y sin valores que mostrar no dibuja nada.
+              () => setAviso(`Licencia quitada: ${estado.licencia || estado.skuId}.`),
+            )}
             className="border border-red-200 text-red-700 text-sm px-3 py-1.5 rounded-sm disabled:opacity-40">
             Quitar licencia
           </button>
@@ -312,7 +319,14 @@ export function AccionesCuentaGoogle({
           {/* El botón NUNCA se deshabilita por el total declarado en el portal: ese número lo cargó
               una persona y puede estar viejo. El portal informa, Google decide (§7.2). */}
           <button type="button" disabled={pendiente}
-            onClick={() => correr(() => asignarLicenciaGoogle({ employeeId, skuId: skuAAsignar }))}
+            onClick={() => correr(
+              () => asignarLicenciaGoogle({ employeeId, skuId: skuAAsignar }),
+              undefined,
+              () => {
+                const elegida = disponibles.find(d => d.skuId === skuAAsignar)
+                setAviso(`Licencia asignada: ${elegida?.skuName || skuAAsignar}.`)
+              },
+            )}
             className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-3 py-1.5 rounded-sm disabled:opacity-40">
             Asignar licencia
           </button>
