@@ -1,5 +1,5 @@
-import { alcanzaUmbral, clavesVisibles } from './privacidad'
-import type { PreguntaDeRonda, RespuestaPulse } from './tipos'
+import { alcanzaUmbral } from './privacidad'
+import { UMBRAL_PULSE, type PreguntaDeRonda, type RespuestaPulse } from './tipos'
 
 /**
  * Los números del Pulse, ya con la privacidad aplicada (spec §4 y §7).
@@ -12,6 +12,11 @@ import type { PreguntaDeRonda, RespuestaPulse } from './tipos'
 export const SIN_DEPARTAMENTO = 'sin-departamento'
 export const SIN_SEDE = 'sin-sede'
 
+/** La sede como corte: sin espacios y en mayúsculas ('tgu' y ' TGU' son TGU); vacía o nula = SIN_SEDE. */
+export function claveSede(sede: string | null | undefined): string {
+  return (sede ?? '').trim().toUpperCase() || SIN_SEDE
+}
+
 export interface ResumenEnps {
   promotores: number
   pasivos: number
@@ -20,16 +25,23 @@ export interface ResumenEnps {
   valor: number
 }
 
-export interface ResumenPregunta {
-  orden: number
-  texto: string
-  tipo: 'escala' | 'enps'
-  n: number
-  promedio: number
-  /** Cuántas respuestas de cada valor: índice 0 = 1 en la escala, = 0 en el eNPS. */
-  distribucion: number[]
-  enps: ResumenEnps | null
-}
+/**
+ * Una pregunta con menos respuestas que el umbral dentro de un corte visible viaja sin ninguna
+ * cifra: un opcional contestado por 2 personas las dejaría a la vista.
+ */
+export type ResumenPregunta =
+  | {
+      orden: number
+      texto: string
+      tipo: 'escala' | 'enps'
+      visible: true
+      n: number
+      promedio: number
+      /** Cuántas respuestas de cada valor: índice 0 = 1 en la escala, = 0 en el eNPS. */
+      distribucion: number[]
+      enps: ResumenEnps | null
+    }
+  | { orden: number; texto: string; tipo: 'escala' | 'enps'; visible: false }
 
 export type ResultadoCorte =
   | {
@@ -119,6 +131,9 @@ export function resumirPreguntas(
       const valores = respuestas
         .filter(r => r.orden_pregunta === p.orden && r.valor !== null)
         .map(r => r.valor as number)
+      if (!alcanzaUmbral(valores.length)) {
+        return { orden: p.orden, texto: p.texto, tipo: p.tipo, visible: false as const }
+      }
       const minimo = p.tipo === 'escala' ? 1 : 0
       const distribucion = new Array<number>(p.tipo === 'escala' ? 5 : 11).fill(0)
       for (const v of valores) {
@@ -129,6 +144,7 @@ export function resumirPreguntas(
         orden: p.orden,
         texto: p.texto,
         tipo: p.tipo,
+        visible: true as const,
         n: valores.length,
         promedio: promedio(valores),
         distribucion,
@@ -173,8 +189,9 @@ export function comentariosDe(
       orden: p.orden,
       texto: p.texto,
       comentarios: respuestas
-        .filter(r => r.orden_pregunta === p.orden && r.texto)
-        .map(r => r.texto as string)
+        .filter(r => r.orden_pregunta === p.orden)
+        .map(r => (r.texto ?? '').trim())
+        .filter(t => t !== '')
         .sort((a, b) => a.localeCompare(b, 'es')),
     }))
 }
@@ -196,11 +213,11 @@ export function armarResultados(e: {
     preguntas: e.preguntas, respuestas: e.respuestas, elegibles: e.elegibles.total,
   })
 
-  function nivel(
-    claveDe: (r: RespuestaPulse) => string,
-    etiquetaDe: (clave: string) => string,
-    elegiblesDe: (clave: string) => number | null,
-  ): ResultadoCorte[] {
+  // Cada persona cae en una celda (departamento, sede). Con las celdas se sabe qué cortes de un
+  // nivel quedan ENTERAMENTE dentro de un corte del otro: ahí la resta entre niveles aísla grupos.
+  const claveD = (r: RespuestaPulse) => r.departamento_id || SIN_DEPARTAMENTO
+  const claveS = (r: RespuestaPulse) => claveSede(r.sede)
+  const filasPorClave = (claveDe: (r: RespuestaPulse) => string) => {
     const grupos = new Map<string, RespuestaPulse[]>()
     for (const r of e.respuestas) {
       const k = claveDe(r)
@@ -208,28 +225,114 @@ export function armarResultados(e: {
       if (g) g.push(r)
       else grupos.set(k, [r])
     }
-    const visibles = totalVisible
-      ? clavesVisibles([...grupos].map(([clave, rs]) => ({ clave, n: respondentes(e.preguntas, rs) })))
-      : new Set<string>()
-    return [...grupos]
+    return grupos
+  }
+
+  interface Nivel {
+    grupos: Map<string, RespuestaPulse[]>
+    tam: Map<string, number>
+    /** Corte de ESTE nivel -> el único corte del otro nivel que lo contiene, si lo hay. */
+    dueno: Map<string, string>
+    forzados: Set<string>
+    visibles: Set<string>
+  }
+  const grupos = { d: filasPorClave(claveD), s: filasPorClave(claveS) }
+  const celdas = new Map<string, { d: string; s: string; rs: RespuestaPulse[] }>()
+  for (const r of e.respuestas) {
+    const d = claveD(r), s = claveS(r), k = JSON.stringify([d, s])
+    const c = celdas.get(k)
+    if (c) c.rs.push(r)
+    else celdas.set(k, { d, s, rs: [r] })
+  }
+  const contados = [...celdas.values()].map(c => ({ d: c.d, s: c.s, n: respondentes(e.preguntas, c.rs) }))
+  function armarNivel(g: Map<string, RespuestaPulse[]>, de: 'd' | 's', otro: 'd' | 's'): Nivel {
+    const tam = new Map<string, number>()
+    const duenos = new Map<string, Set<string>>()
+    for (const c of contados) {
+      tam.set(c[de], (tam.get(c[de]) ?? 0) + c.n)
+      const set = duenos.get(c[de]) ?? new Set<string>()
+      set.add(c[otro])
+      duenos.set(c[de], set)
+    }
+    const dueno = new Map<string, string>()
+    for (const [k, set] of duenos) if (set.size === 1) dueno.set(k, [...set][0] as string)
+    return { grupos: g, tam, dueno, forzados: new Set(), visibles: new Set() }
+  }
+  const D = armarNivel(grupos.d, 'd', 's')
+  const S = armarNivel(grupos.s, 's', 'd')
+
+  /**
+   * Visibles de un nivel: el umbral y la supresión complementaria de siempre (privacidad.ts), más
+   * los cortes que la regla entre niveles ya forzó a ocultar, que cuentan con su tamaño real.
+   */
+  function recalcular(n: Nivel) {
+    const cortes = [...n.tam].map(([clave, t]) => ({ clave, n: t }))
+    const ocultos = new Set(cortes.filter(c => !alcanzaUmbral(c.n) || n.forzados.has(c.clave)).map(c => c.clave))
+    const candidatos = cortes
+      .filter(c => !ocultos.has(c.clave))
+      .sort((a, b) => a.n - b.n || a.clave.localeCompare(b.clave))
+    const sumaOculta = () => cortes.reduce((s, c) => (ocultos.has(c.clave) ? s + c.n : s), 0)
+    while (ocultos.size > 0 && (ocultos.size === 1 || sumaOculta() < UMBRAL_PULSE) && candidatos.length > 0) {
+      ocultos.add(candidatos.shift()!.clave)
+    }
+    n.visibles = new Set(cortes.filter(c => !ocultos.has(c.clave)).map(c => c.clave))
+  }
+
+  if (totalVisible) {
+    recalcular(D)
+    recalcular(S)
+    // Punto fijo: ocultar un corte puede obligar a ocultar otro de su nivel, y eso a su vez
+    // dejar de contener o de restar en el otro. Solo se oculta, así que termina.
+    let cambio = true
+    while (cambio) {
+      cambio = false
+      for (const [A, B] of [[D, S], [S, D]] as const) {
+        for (const x of [...A.visibles].sort()) {
+          if (!A.visibles.has(x)) continue
+          let sumas = new Set<number>([0])
+          for (const y of B.visibles) {
+            if (B.dueno.get(y) !== x) continue
+            const t = B.tam.get(y) ?? 0
+            sumas = new Set([...sumas, ...[...sumas].map(v => v + t)])
+          }
+          const tx = A.tam.get(x) ?? 0
+          if ([...sumas].some(s => tx - s > 0 && tx - s < UMBRAL_PULSE)) {
+            A.forzados.add(x)
+            recalcular(A)
+            cambio = true
+          }
+        }
+      }
+    }
+  }
+
+  function nivel(
+    n: Nivel,
+    etiquetaDe: (clave: string) => string,
+    elegiblesDe: (clave: string) => number | null,
+  ): ResultadoCorte[] {
+    return [...n.grupos]
       .map(([clave, rs]) => resultadoDeCorte({
-        clave, etiqueta: etiquetaDe(clave), visible: visibles.has(clave),
+        clave, etiqueta: etiquetaDe(clave), visible: n.visibles.has(clave),
         preguntas: e.preguntas, respuestas: rs, elegibles: elegiblesDe(clave),
       }))
-      .sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, 'es'))
+      .sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, 'es') || a.clave.localeCompare(b.clave))
   }
+
+  const padronSedes = new Map<string, number>()
+  for (const [k, v] of e.elegibles.porSede) padronSedes.set(claveSede(k), (padronSedes.get(claveSede(k)) ?? 0) + v)
 
   return {
     total,
     porDepartamento: nivel(
-      r => r.departamento_id || SIN_DEPARTAMENTO,
+      D,
       c => (c === SIN_DEPARTAMENTO ? 'Sin departamento' : (e.nombresDepartamento.get(c) ?? 'Departamento sin nombre')),
       c => e.elegibles.porDepartamento.get(c) ?? null,
     ),
     porSede: nivel(
-      r => r.sede || SIN_SEDE,
+      S,
       c => (c === SIN_SEDE ? 'Sin sede' : c),
-      c => e.elegibles.porSede.get(c) ?? null,
+      c => padronSedes.get(c) ?? null,
     ),
     comentarios: totalVisible ? comentariosDe(e.preguntas, e.respuestas) : [],
   }

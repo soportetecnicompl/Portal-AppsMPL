@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import {
   armarEquipo, armarResultados, enps, promedio, respondentes, resumirPreguntas, tasaRespuesta,
-  type ResultadoCorte,
+  SIN_DEPARTAMENTO, SIN_SEDE, type ResultadoCorte, type ResultadosPulse,
 } from './agregados'
-import type { PreguntaDeRonda, RespuestaPulse } from './tipos'
+import { UMBRAL_PULSE, type PreguntaDeRonda, type RespuestaPulse } from './tipos'
 
 const PREGUNTAS: PreguntaDeRonda[] = [
   { ronda_id: 'r', orden: 1, texto: 'Me siento parte de mi equipo', tipo: 'escala' },
@@ -75,7 +75,8 @@ describe('resumirPreguntas', () => {
     expect(r.map(p => p.orden)).toEqual([1, 2])
     expect(r[0]).toMatchObject({ tipo: 'escala', n: 5, promedio: 4, distribucion: [0, 0, 1, 3, 1], enps: null })
     expect(r[1]).toMatchObject({ tipo: 'enps', n: 5, enps: { promotores: 2, pasivos: 1, detractores: 2, valor: 0 } })
-    expect(r[1]!.distribucion).toEqual([1, 0, 0, 0, 0, 0, 1, 0, 1, 1, 1])
+    expect(r[1]).toMatchObject({ visible: true })
+    expect((r[1] as { distribucion: number[] }).distribucion).toEqual([1, 0, 0, 0, 0, 0, 1, 0, 1, 1, 1])
   })
 })
 
@@ -165,6 +166,148 @@ describe('comentarios', () => {
   })
   it('la pregunta de contacto nunca aparece en los resultados', () => {
     expect(JSON.stringify(armar(varias(6, {})))).not.toContain('Quiero que RRHH me contacte')
+  })
+})
+
+interface Celda { d: string | null; s: string | null; n: number }
+const filasDe = (celdas: Celda[]) => celdas.flatMap(c => varias(c.n, { dep: c.d, sede: c.s }))
+const claveD = (d: string | null) => d || SIN_DEPARTAMENTO
+const claveS = (s: string | null) => (s ?? '').trim().toUpperCase() || SIN_SEDE
+
+/** Park-Miller: determinista, y sin pasar de 2^53 en la multiplicación. */
+function generador(semilla: number) {
+  let s = semilla
+  return () => {
+    s = (s * 16807) % 2147483647
+    return s / 2147483647
+  }
+}
+
+/** Re-deriva la garantía desde la tabla de celdas: ninguna combinación visible aísla un grupo de 1 a 4. */
+function verificarGarantia(celdas: Celda[], r: ResultadosPulse) {
+  if (!r.total.visible) return
+  const pares = celdas.filter(c => c.n > 0).map(c => ({ d: claveD(c.d), s: claveS(c.s), n: c.n }))
+  const niveles = [
+    { cortes: r.porDepartamento, de: (p: { d: string; s: string }) => p.d, otro: (p: { d: string; s: string }) => p.s },
+    { cortes: r.porSede, de: (p: { d: string; s: string }) => p.s, otro: (p: { d: string; s: string }) => p.d },
+  ]
+  const [nd, ns] = niveles as [typeof niveles[0], typeof niveles[0]]
+  for (const [A, B] of [[nd, ns], [ns, nd]] as const) {
+    const tam = (cl: string, N: typeof A) => pares.filter(p => N.de(p) === cl).reduce((s, p) => s + p.n, 0)
+    // Mismo nivel: lo oculto es nada, todo, o al menos dos cortes que suman el umbral.
+    const ocultos = A.cortes.filter(c => !c.visible)
+    const suma = ocultos.reduce((s, c) => s + tam(c.clave, A), 0)
+    if (ocultos.length > 0 && ocultos.length < A.cortes.length) {
+      expect(ocultos.length).toBeGreaterThanOrEqual(2)
+      expect(suma).toBeGreaterThanOrEqual(UMBRAL_PULSE)
+    }
+    // Entre niveles: X visible menos cualquier suma de cortes visibles del otro nivel contenidos en X.
+    for (const X of A.cortes.filter(c => c.visible)) {
+      const tx = tam(X.clave, A)
+      const dentro = B.cortes.filter(y => y.visible).filter(y => {
+        const ps = pares.filter(p => B.de(p) === y.clave)
+        return ps.length > 0 && ps.every(p => A.de(p) === X.clave)
+      })
+      let sumas = new Set<number>([0])
+      for (const y of dentro) {
+        const t = tam(y.clave, B)
+        sumas = new Set([...sumas, ...[...sumas].map(v => v + t)])
+      }
+      for (const s of sumas) {
+        const resto = tx - s
+        expect(resto === 0 || resto >= UMBRAL_PULSE).toBe(true)
+      }
+    }
+  }
+}
+
+describe('la resta entre niveles', () => {
+  it('departamento con una sede visible dentro: la resta aislaría 2, se oculta el departamento', () => {
+    const celdas: Celda[] = [
+      { d: 'dA', s: 'SPS', n: 5 }, { d: 'dA', s: 'TGU', n: 2 }, { d: 'dB', s: 'TGU', n: 10 },
+    ]
+    const r = armar(filasDe(celdas))
+    expect(r.total).toMatchObject({ visible: true, respuestas: 17 })
+    for (const c of r.porDepartamento) esOculto(c)
+    expect(r.porSede.map(c => [c.etiqueta, c.visible])).toEqual([['SPS', true], ['TGU', true]])
+    verificarGarantia(celdas, r)
+  })
+  it('simétrico: una sede con un departamento visible dentro se oculta', () => {
+    const celdas: Celda[] = [
+      { d: 'dA', s: 'TGU', n: 5 }, { d: 'dB', s: 'TGU', n: 2 },
+      { d: 'dB', s: 'SPS', n: 4 }, { d: 'dB', s: 'OS', n: 4 },
+    ]
+    const r = armar(filasDe(celdas))
+    expect(r.porDepartamento.map(c => c.visible)).toEqual([true, true])
+    for (const c of r.porSede) esOculto(c)
+    verificarGarantia(celdas, r)
+  })
+  it('varios cortes dentro: X menos Y1 menos Y2 deja 1', () => {
+    const celdas: Celda[] = [
+      { d: 'dA', s: 'S1', n: 5 }, { d: 'dA', s: 'S2', n: 5 }, { d: 'dA', s: 'S3', n: 1 }, { d: 'dB', s: 'S3', n: 5 },
+    ]
+    const r = armar(filasDe(celdas))
+    for (const c of r.porDepartamento) esOculto(c)
+    expect(r.porSede.every(c => c.visible)).toBe(true)
+    verificarGarantia(celdas, r)
+  })
+  it('los sin departamento y sin sede entran en la regla como cortes normales', () => {
+    const celdas: Celda[] = [{ d: null, s: 'SPS', n: 5 }, { d: null, s: 'TGU', n: 2 }, { d: 'dB', s: 'TGU', n: 10 }]
+    const r = armar(filasDe(celdas))
+    for (const c of r.porDepartamento) esOculto(c)
+    verificarGarantia(celdas, r)
+  })
+  it('propiedad: en tablas al azar la garantía se cumple y no depende del orden de las filas', () => {
+    const azar = generador(12345)
+    const deps = ['dA', 'dB', 'dC', '', null]
+    const sedes = ['TGU', 'SPS', 'OS', '', null, ' tgu']
+    for (let i = 0; i < 400; i++) {
+      const celdas: Celda[] = []
+      for (const d of deps) for (const s of sedes) {
+        if (azar() < 0.45) celdas.push({ d, s, n: Math.floor(azar() * 10) })
+      }
+      const filas = filasDe(celdas)
+      const r = armar(filas)
+      verificarGarantia(celdas, r)
+      const barajadas = [...filas]
+      for (let k = barajadas.length - 1; k > 0; k--) {
+        const j = Math.floor(azar() * (k + 1))
+        ;[barajadas[k], barajadas[j]] = [barajadas[j]!, barajadas[k]!]
+      }
+      expect(JSON.stringify(armar(barajadas))).toBe(JSON.stringify(r))
+    }
+  })
+})
+
+describe('pregunta con menos de 5 respuestas dentro de un corte visible', () => {
+  it('no lleva ninguna cifra', () => {
+    const preguntas: PreguntaDeRonda[] = [
+      ...PREGUNTAS, { ronda_id: 'r', orden: 5, texto: 'Opcional', tipo: 'escala' },
+    ]
+    const extra: RespuestaPulse[] = [1, 2].map(() => ({
+      orden_pregunta: 5, tipo: 'escala', valor: 4, texto: null, departamento_id: 'dA', sede: null, jefe_id: null,
+    }))
+    const r = armarResultados({
+      preguntas, respuestas: [...varias(7, { dep: 'dA' }), ...extra], nombresDepartamento: NOMBRES, elegibles: ELEGIBLES,
+    })
+    if (!r.total.visible) throw new Error('debía verse')
+    expect(r.total.preguntas.find(p => p.orden === 5)).toEqual({ orden: 5, texto: 'Opcional', tipo: 'escala', visible: false })
+    expect(r.total.preguntas.find(p => p.orden === 1)).toMatchObject({ visible: true, n: 7 })
+  })
+})
+
+describe('comentarios con espacios y sede escrita distinto', () => {
+  it('recorta, descarta los vacíos y guarda el texto recortado', () => {
+    const r = armar([
+      ...varias(5, {}), ...persona({}, 4, 9, '  hola  '), ...persona({}, 4, 9, '   '),
+    ])
+    expect(r.comentarios).toEqual([{ orden: 3, texto: '¿Qué cambiarías?', comentarios: ['hola'] }])
+  })
+  it('"tgu", " TGU" y "TGU" son la misma sede, con su padrón', () => {
+    const r = armar([
+      ...varias(2, { dep: 'dA', sede: 'tgu' }), ...varias(2, { dep: 'dA', sede: ' TGU' }), ...varias(2, { dep: 'dA', sede: 'TGU' }),
+    ])
+    expect(r.porSede).toEqual([expect.objectContaining({ clave: 'TGU', etiqueta: 'TGU', visible: true, respuestas: 6, elegibles: 15 })])
   })
 })
 
