@@ -22,6 +22,10 @@ export type EstadoRonda = (typeof ESTADOS_RONDA)[number]
 export const SEDES_PULSE = ['TGU', 'SPS', 'OS', 'CHL'] as const
 export type SedePulse = (typeof SEDES_PULSE)[number]
 
+/** Un solo nivel de corte por ronda: dos niveles a la vez permiten despejar grupos por resta. */
+export const CORTES_RESULTADO = ['departamento', 'sede'] as const
+export type CorteResultados = (typeof CORTES_RESULTADO)[number]
+
 export const MAX_TEXTO_PREGUNTA = 300
 export const MAX_TEXTO_RESPUESTA = 2000
 export const MAX_MENSAJE_CONTACTO = 1000
@@ -47,6 +51,8 @@ export interface RondaPulse {
   empresa_id: string
   departamento_id: string | null
   sede: SedePulse | null
+  /** El único nivel por el que se cortan los resultados de la ronda. */
+  corte: CorteResultados
   creada_por: string
   created_at: string
   /** Cuándo se mezclaron sus respuestas (rrhh_pulse_mezclar); null = todavía no. */
@@ -97,7 +103,7 @@ export interface RespuestaPulse {
 
 export const COLUMNAS_PREGUNTA = 'id,texto,tipo,categoria,orden,activo'
 export const COLUMNAS_RONDA =
-  'id,nombre,estado,abre,cierra,empresa_id,departamento_id,sede,creada_por,created_at,mezclada_el'
+  'id,nombre,estado,abre,cierra,empresa_id,departamento_id,sede,corte,creada_por,created_at,mezclada_el'
 export const COLUMNAS_RONDA_PREGUNTA = 'ronda_id,orden,texto,tipo'
 /**
  * Lo único que se lee de una respuesta. Sin `id` ni `fecha` (la tabla ya no tiene fecha): nada que

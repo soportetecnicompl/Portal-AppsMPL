@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import {
   armarEquipo, armarResultados, enps, promedio, respondentes, resumirPreguntas, tasaRespuesta,
-  SIN_DEPARTAMENTO, SIN_SEDE, type ResultadoCorte, type ResultadosPulse,
+  type ResultadoCorte,
 } from './agregados'
-import { UMBRAL_PULSE, type PreguntaDeRonda, type RespuestaPulse } from './tipos'
+import { CORTES_RESULTADO, UMBRAL_PULSE, type CorteResultados, type PreguntaDeRonda, type RespuestaPulse } from './tipos'
 
 const PREGUNTAS: PreguntaDeRonda[] = [
   { ronda_id: 'r', orden: 1, texto: 'Me siento parte de mi equipo', tipo: 'escala' },
@@ -33,8 +33,8 @@ const ELEGIBLES = {
   porSede: new Map([['TGU', 15], ['SPS', 5]]),
 }
 const NOMBRES = new Map([['dA', 'Operaciones'], ['dB', 'Ventas']])
-const armar = (respuestas: RespuestaPulse[]) =>
-  armarResultados({ preguntas: PREGUNTAS, respuestas, nombresDepartamento: NOMBRES, elegibles: ELEGIBLES })
+const armar = (respuestas: RespuestaPulse[], corte: CorteResultados = 'departamento') =>
+  armarResultados({ preguntas: PREGUNTAS, respuestas, corte, nombresDepartamento: NOMBRES, elegibles: ELEGIBLES })
 
 /** Un corte oculto no lleva NADA más que su nombre: ni cuántos, ni tasa, ni promedios. */
 const esOculto = (c: ResultadoCorte) => {
@@ -82,61 +82,80 @@ describe('resumirPreguntas', () => {
 
 describe('armarResultados: el umbral', () => {
   it('con 4 respuestas no hay ni una cifra en ningún lado', () => {
-    const r = armar(varias(4, { dep: 'dA', sede: 'TGU' }))
-    esOculto(r.total)
-    for (const c of [...r.porDepartamento, ...r.porSede]) esOculto(c)
-    expect(r.comentarios).toEqual([])
-    expect(JSON.stringify(r)).not.toMatch(/promedio|tasa|"respuestas"/)
+    for (const corte of CORTES_RESULTADO) {
+      const r = armar(varias(4, { dep: 'dA', sede: 'TGU' }), corte)
+      esOculto(r.total)
+      for (const c of r.cortes) esOculto(c)
+      expect(r.comentarios).toEqual([])
+      expect(JSON.stringify(r)).not.toMatch(/promedio|tasa|"respuestas"/)
+    }
   })
   it('con 5 la ronda se muestra, con su tasa', () => {
     const r = armar(varias(5, { dep: 'dA', sede: 'TGU' }))
     expect(r.total).toMatchObject({ visible: true, respuestas: 5, elegibles: 20, tasa: 25 })
+    expect(r.corte).toBe('departamento')
   })
   it('dos departamentos de 5 o más se ven los dos, con su nombre y su tasa', () => {
     const r = armar([...varias(6, { dep: 'dA' }), ...varias(5, { dep: 'dB' })])
-    expect(r.porDepartamento.map(c => [c.etiqueta, c.visible])).toEqual([['Operaciones', true], ['Ventas', true]])
-    expect(r.porDepartamento[0]).toMatchObject({ respuestas: 6, tasa: 60 })
+    expect(r.cortes.map(c => [c.etiqueta, c.visible])).toEqual([['Operaciones', true], ['Ventas', true]])
+    expect(r.cortes[0]).toMatchObject({ respuestas: 6, tasa: 60 })
   })
 })
 
 describe('armarResultados: la supresión complementaria', () => {
-  it('supresión complementaria en departamentos: si se ocultara solo Ventas (3), se despejaría restando', () => {
+  it('si se ocultara solo Ventas (3), se despejaría restando: se ocultan los dos', () => {
     const r = armar([...varias(9, { dep: 'dA' }), ...varias(3, { dep: 'dB' })])
     expect(r.total).toMatchObject({ visible: true, respuestas: 12 })
-    for (const c of r.porDepartamento) esOculto(c)
+    for (const c of r.cortes) esOculto(c)
   })
-  it('lo mismo por sede, cada nivel por su cuenta', () => {
-    const r = armar([...varias(9, { dep: 'dA', sede: 'TGU' }), ...varias(3, { dep: 'dA', sede: 'SPS' })])
-    expect(r.porDepartamento.map(c => c.visible)).toEqual([true])
-    expect(r.porSede.map(c => c.etiqueta)).toEqual(['SPS', 'TGU'])
-    for (const c of r.porSede) esOculto(c)
+  it('lo mismo por sede', () => {
+    const r = armar([...varias(9, { dep: 'dA', sede: 'TGU' }), ...varias(3, { dep: 'dA', sede: 'SPS' })], 'sede')
+    expect(r.cortes.map(c => c.etiqueta)).toEqual(['SPS', 'TGU'])
+    for (const c of r.cortes) esOculto(c)
+  })
+  it('el ejemplo dA/dB: 7 y 10 se ven, porque ninguna resta aísla menos de 5', () => {
+    const r = armar([...varias(7, { dep: 'dA', sede: 'SPS' }), ...varias(10, { dep: 'dB', sede: 'TGU' })])
+    expect(r.cortes.map(c => c.visible)).toEqual([true, true])
   })
   it('quien no tiene departamento cae en "Sin departamento"', () => {
     const r = armar(varias(5, { dep: null }))
-    expect(r.porDepartamento).toEqual([expect.objectContaining({ etiqueta: 'Sin departamento', visible: true })])
+    expect(r.cortes).toEqual([expect.objectContaining({ etiqueta: 'Sin departamento', visible: true })])
+  })
+})
+
+describe('un solo nivel por ronda', () => {
+  it.each(CORTES_RESULTADO)('con corte "%s" no sale información del otro nivel', corte => {
+    const r = armar([
+      ...varias(6, { dep: 'dA', sede: 'TGU' }), ...varias(7, { dep: 'dB', sede: 'SPS' }), ...persona({ dep: 'dB', sede: 'SPS' }, 4, 9, 'hola'),
+    ], corte)
+    expect(r.corte).toBe(corte)
+    expect(Object.keys(r).sort()).toEqual(['comentarios', 'corte', 'cortes', 'total'])
+    const json = JSON.stringify(r)
+    const propio = corte === 'departamento' ? ['Operaciones', 'Ventas'] : ['TGU', 'SPS']
+    const ajeno = corte === 'departamento' ? ['TGU', 'SPS', 'Sin sede', 'sede'] : ['Operaciones', 'Ventas', 'dA', 'dB', 'epartamento']
+    for (const t of propio) expect(json).toContain(t)
+    for (const t of ajeno) expect(json).not.toContain(t)
   })
 })
 
 describe('sin departamento ni sede: su propio corte dentro del mismo nivel', () => {
-  it('null y cadena vacía forman UN corte "Sin departamento" y "Sin sede"', () => {
-    const r = armar([
-      ...varias(3, { dep: null, sede: null }), ...varias(2, { dep: '', sede: '' }),
-      ...varias(6, { dep: 'dA', sede: 'TGU' }),
-    ])
-    expect(r.porDepartamento.map(c => [c.clave, c.etiqueta, c.visible]))
+  const filas = () => [
+    ...varias(3, { dep: null, sede: null }), ...varias(2, { dep: '', sede: '' }),
+    ...varias(6, { dep: 'dA', sede: 'TGU' }),
+  ]
+  it('null y cadena vacía forman UN corte "Sin departamento"', () => {
+    expect(armar(filas()).cortes.map(c => [c.clave, c.etiqueta, c.visible]))
       .toEqual([['dA', 'Operaciones', true], ['sin-departamento', 'Sin departamento', true]])
-    expect(r.porSede.map(c => [c.clave, c.etiqueta, c.visible]))
-      .toEqual([['sin-sede', 'Sin sede', true], ['TGU', 'TGU', true]])
-    expect(r.porDepartamento[1]).toMatchObject({ respuestas: 5 })
+  })
+  it('null y cadena vacía forman UN corte "Sin sede"', () => {
+    const r = armar(filas(), 'sede')
+    expect(r.cortes.map(c => [c.clave, c.etiqueta, c.visible])).toEqual([['sin-sede', 'Sin sede', true], ['TGU', 'TGU', true]])
+    expect(r.cortes[0]).toMatchObject({ respuestas: 5 })
   })
   it('si "sin departamento" es chico se oculta con su vecino: restar el total no lo aísla', () => {
     const r = armar([...varias(2, { dep: '' }), ...varias(9, { dep: 'dA' })])
     expect(r.total).toMatchObject({ visible: true, respuestas: 11 })
-    for (const c of r.porDepartamento) esOculto(c)
-  })
-  it('no hay cruce departamento por sede', () => {
-    const r = armar(varias(6, { dep: 'dA', sede: 'TGU' }))
-    expect(Object.keys(r).sort()).toEqual(['comentarios', 'porDepartamento', 'porSede', 'total'])
+    for (const c of r.cortes) esOculto(c)
   })
 })
 
@@ -171,8 +190,6 @@ describe('comentarios', () => {
 
 interface Celda { d: string | null; s: string | null; n: number }
 const filasDe = (celdas: Celda[]) => celdas.flatMap(c => varias(c.n, { dep: c.d, sede: c.s }))
-const claveD = (d: string | null) => d || SIN_DEPARTAMENTO
-const claveS = (s: string | null) => (s ?? '').trim().toUpperCase() || SIN_SEDE
 
 /** Park-Miller: determinista, y sin pasar de 2^53 en la multiplicación. */
 function generador(semilla: number) {
@@ -183,98 +200,41 @@ function generador(semilla: number) {
   }
 }
 
-/** Re-deriva la garantía desde la tabla de celdas: ninguna combinación visible aísla un grupo de 1 a 4. */
-function verificarGarantia(celdas: Celda[], r: ResultadosPulse) {
-  if (!r.total.visible) return
-  const pares = celdas.filter(c => c.n > 0).map(c => ({ d: claveD(c.d), s: claveS(c.s), n: c.n }))
-  const niveles = [
-    { cortes: r.porDepartamento, de: (p: { d: string; s: string }) => p.d, otro: (p: { d: string; s: string }) => p.s },
-    { cortes: r.porSede, de: (p: { d: string; s: string }) => p.s, otro: (p: { d: string; s: string }) => p.d },
-  ]
-  const [nd, ns] = niveles as [typeof niveles[0], typeof niveles[0]]
-  for (const [A, B] of [[nd, ns], [ns, nd]] as const) {
-    const tam = (cl: string, N: typeof A) => pares.filter(p => N.de(p) === cl).reduce((s, p) => s + p.n, 0)
-    // Mismo nivel: lo oculto es nada, todo, o al menos dos cortes que suman el umbral.
-    const ocultos = A.cortes.filter(c => !c.visible)
-    const suma = ocultos.reduce((s, c) => s + tam(c.clave, A), 0)
-    if (ocultos.length > 0 && ocultos.length < A.cortes.length) {
-      expect(ocultos.length).toBeGreaterThanOrEqual(2)
-      expect(suma).toBeGreaterThanOrEqual(UMBRAL_PULSE)
-    }
-    // Entre niveles: X visible menos cualquier suma de cortes visibles del otro nivel contenidos en X.
-    for (const X of A.cortes.filter(c => c.visible)) {
-      const tx = tam(X.clave, A)
-      const dentro = B.cortes.filter(y => y.visible).filter(y => {
-        const ps = pares.filter(p => B.de(p) === y.clave)
-        return ps.length > 0 && ps.every(p => A.de(p) === X.clave)
-      })
-      let sumas = new Set<number>([0])
-      for (const y of dentro) {
-        const t = tam(y.clave, B)
-        sumas = new Set([...sumas, ...[...sumas].map(v => v + t)])
-      }
-      for (const s of sumas) {
-        const resto = tx - s
-        expect(resto === 0 || resto >= UMBRAL_PULSE).toBe(true)
-      }
-    }
-  }
-}
-
-describe('la resta entre niveles', () => {
-  it('departamento con una sede visible dentro: la resta aislaría 2, se oculta el departamento', () => {
-    const celdas: Celda[] = [
-      { d: 'dA', s: 'SPS', n: 5 }, { d: 'dA', s: 'TGU', n: 2 }, { d: 'dB', s: 'TGU', n: 10 },
-    ]
-    const r = armar(filasDe(celdas))
-    expect(r.total).toMatchObject({ visible: true, respuestas: 17 })
-    for (const c of r.porDepartamento) esOculto(c)
-    expect(r.porSede.map(c => [c.etiqueta, c.visible])).toEqual([['SPS', true], ['TGU', true]])
-    verificarGarantia(celdas, r)
-  })
-  it('simétrico: una sede con un departamento visible dentro se oculta', () => {
-    const celdas: Celda[] = [
-      { d: 'dA', s: 'TGU', n: 5 }, { d: 'dB', s: 'TGU', n: 2 },
-      { d: 'dB', s: 'SPS', n: 4 }, { d: 'dB', s: 'OS', n: 4 },
-    ]
-    const r = armar(filasDe(celdas))
-    expect(r.porDepartamento.map(c => c.visible)).toEqual([true, true])
-    for (const c of r.porSede) esOculto(c)
-    verificarGarantia(celdas, r)
-  })
-  it('varios cortes dentro: X menos Y1 menos Y2 deja 1', () => {
-    const celdas: Celda[] = [
-      { d: 'dA', s: 'S1', n: 5 }, { d: 'dA', s: 'S2', n: 5 }, { d: 'dA', s: 'S3', n: 1 }, { d: 'dB', s: 'S3', n: 5 },
-    ]
-    const r = armar(filasDe(celdas))
-    for (const c of r.porDepartamento) esOculto(c)
-    expect(r.porSede.every(c => c.visible)).toBe(true)
-    verificarGarantia(celdas, r)
-  })
-  it('los sin departamento y sin sede entran en la regla como cortes normales', () => {
-    const celdas: Celda[] = [{ d: null, s: 'SPS', n: 5 }, { d: null, s: 'TGU', n: 2 }, { d: 'dB', s: 'TGU', n: 10 }]
-    const r = armar(filasDe(celdas))
-    for (const c of r.porDepartamento) esOculto(c)
-    verificarGarantia(celdas, r)
-  })
-  it('propiedad: en tablas al azar la garantía se cumple y no depende del orden de las filas', () => {
+describe('propiedad: la garantía de un solo nivel', () => {
+  it('en tablas al azar, con total más lo visible no se aísla un grupo menor al umbral, y no depende del orden', () => {
     const azar = generador(12345)
-    const deps = ['dA', 'dB', 'dC', '', null]
-    const sedes = ['TGU', 'SPS', 'OS', '', null, ' tgu']
+    const deps = ['dA', 'dB', 'dC', 'dD', '', null]
+    const sedes = ['TGU', 'SPS', 'OS', 'CHL', '', null, ' tgu']
     for (let i = 0; i < 400; i++) {
       const celdas: Celda[] = []
       for (const d of deps) for (const s of sedes) {
-        if (azar() < 0.45) celdas.push({ d, s, n: Math.floor(azar() * 10) })
+        if (azar() < 0.3) celdas.push({ d, s, n: Math.floor(azar() * 10) })
       }
       const filas = filasDe(celdas)
-      const r = armar(filas)
-      verificarGarantia(celdas, r)
-      const barajadas = [...filas]
-      for (let k = barajadas.length - 1; k > 0; k--) {
-        const j = Math.floor(azar() * (k + 1))
-        ;[barajadas[k], barajadas[j]] = [barajadas[j]!, barajadas[k]!]
+      for (const corte of CORTES_RESULTADO) {
+        const r = armar(filas, corte)
+        if (r.total.visible) {
+          const total = r.total.respuestas
+          const visibles = r.cortes.filter(c => c.visible)
+          for (const c of visibles) if (c.visible) expect(c.respuestas).toBeGreaterThanOrEqual(UMBRAL_PULSE)
+          for (const c of r.cortes) if (!c.visible) expect(Object.keys(c).sort()).toEqual(['clave', 'etiqueta', 'visible'])
+          const ocultos = r.cortes.length - visibles.length
+          if (ocultos > 0 && visibles.length > 0) {
+            const suma = visibles.reduce((s, c) => s + (c.visible ? c.respuestas : 0), 0)
+            const resto = total - suma
+            expect(resto).toBeGreaterThanOrEqual(UMBRAL_PULSE)
+            expect(ocultos).toBeGreaterThanOrEqual(2)
+          }
+        } else {
+          expect(r.cortes.every(c => !c.visible)).toBe(true)
+        }
+        const barajadas = [...filas]
+        for (let k = barajadas.length - 1; k > 0; k--) {
+          const j = Math.floor(azar() * (k + 1))
+          ;[barajadas[k], barajadas[j]] = [barajadas[j]!, barajadas[k]!]
+        }
+        expect(JSON.stringify(armar(barajadas, corte))).toBe(JSON.stringify(r))
       }
-      expect(JSON.stringify(armar(barajadas))).toBe(JSON.stringify(r))
     }
   })
 })
@@ -288,7 +248,7 @@ describe('pregunta con menos de 5 respuestas dentro de un corte visible', () => 
       orden_pregunta: 5, tipo: 'escala', valor: 4, texto: null, departamento_id: 'dA', sede: null, jefe_id: null,
     }))
     const r = armarResultados({
-      preguntas, respuestas: [...varias(7, { dep: 'dA' }), ...extra], nombresDepartamento: NOMBRES, elegibles: ELEGIBLES,
+      preguntas, corte: 'departamento', respuestas: [...varias(7, { dep: 'dA' }), ...extra], nombresDepartamento: NOMBRES, elegibles: ELEGIBLES,
     })
     if (!r.total.visible) throw new Error('debía verse')
     expect(r.total.preguntas.find(p => p.orden === 5)).toEqual({ orden: 5, texto: 'Opcional', tipo: 'escala', visible: false })
@@ -306,8 +266,8 @@ describe('comentarios con espacios y sede escrita distinto', () => {
   it('"tgu", " TGU" y "TGU" son la misma sede, con su padrón', () => {
     const r = armar([
       ...varias(2, { dep: 'dA', sede: 'tgu' }), ...varias(2, { dep: 'dA', sede: ' TGU' }), ...varias(2, { dep: 'dA', sede: 'TGU' }),
-    ])
-    expect(r.porSede).toEqual([expect.objectContaining({ clave: 'TGU', etiqueta: 'TGU', visible: true, respuestas: 6, elegibles: 15 })])
+    ], 'sede')
+    expect(r.cortes).toEqual([expect.objectContaining({ clave: 'TGU', etiqueta: 'TGU', visible: true, respuestas: 6, elegibles: 15 })])
   })
 })
 
