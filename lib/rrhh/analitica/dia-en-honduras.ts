@@ -1,4 +1,4 @@
-import { fechaEnHonduras } from '@/lib/it-manager/fechas'
+import { fechaEnHonduras } from '@/lib/fechas'
 
 /**
  * El día ('YYYY-MM-DD') de Honduras de una marca de tiempo de la base.
