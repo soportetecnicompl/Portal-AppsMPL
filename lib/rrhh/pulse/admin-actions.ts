@@ -9,6 +9,7 @@ import {
   actualizarRondaEn, cambiarActivoPregunta, cambiarEstadoRondaEn, crearRondaEn, eliminarRondaEn,
   getPreguntasCatalogo, getRondaConPreguntas, guardarPreguntaEn, mezclarRondaEn,
 } from './admin-server'
+import { marcarContactoAtendido } from './resultados-server'
 import {
   copiarPreguntas, copiarPreguntasDeRonda, datosParaDuplicar, preguntaSchema, puede, puedeCambiarCorte,
   rondaEdicionSchema, rondaSchema, transicionPermitida, validarParaAbrir,
@@ -233,6 +234,18 @@ export async function eliminarRonda(id: string): Promise<Resultado> {
     return { ok: false, error: 'Solo se elimina una ronda en borrador: una abierta o cerrada pudo tener respuestas' }
   }
   const error = await eliminarRondaEn(ctx.ambito, id)
+  if (error) return { ok: false, error }
+  revalidatePath(RUTA, 'layout')
+  return { ok: true }
+}
+
+/** La bandeja de contactos: solo una solicitud de una ronda de la empresa del ámbito. */
+export async function atenderContactoPulse(id: string): Promise<Resultado> {
+  const g = await exigirAdministrador()
+  if (!g.ok) return g
+  const { ctx } = g
+  if (typeof id !== 'string' || !UUID.test(id)) return { ok: false, error: 'La solicitud no es válida' }
+  const error = await marcarContactoAtendido(ctx.ambito, id, ctx.email)
   if (error) return { ok: false, error }
   revalidatePath(RUTA, 'layout')
   return { ok: true }

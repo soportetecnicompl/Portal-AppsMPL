@@ -42,6 +42,7 @@ const P2 = '22222222-2222-4222-8222-222222222222'
 const R = '33333333-3333-4333-8333-333333333333'
 const OTRA_RONDA = '66666666-6666-4666-8666-666666666666'
 const DEP_AJENO = '55555555-5555-4555-8555-555555555555'
+const CONTACTO = '77777777-7777-4777-8777-777777777777'
 const SIN_PERMISO = { ok: false, error: 'Solo RRHH administra el Pulse' }
 const GENERICO = 'No se pudo guardar la ronda. Inténtalo de nuevo en un momento.'
 
@@ -80,6 +81,7 @@ function todasLasAcciones() {
     a.abrirRonda(R),
     a.cerrarRonda(R),
     a.eliminarRonda(R),
+    a.atenderContactoPulse(CONTACTO),
   ])
 }
 
@@ -555,6 +557,33 @@ describe('el catálogo', () => {
   })
 })
 
+describe('atenderContactoPulse', () => {
+  it('marca atendida una solicitud de una ronda de la empresa, con quién la atendió', async () => {
+    doble.lecturas.set('rrhh_pulse_contactos', { data: [{ id: CONTACTO, ronda_id: R, estado: 'nuevo' }], error: null })
+    doble.lecturas.set('rrhh_pulse_rondas', { data: [{ id: R, empresa_id: EMP }], error: null })
+    expect(await a.atenderContactoPulse(CONTACTO)).toEqual({ ok: true })
+    expect(doble.de('rrhh_pulse_contactos', 'update')[0]!.payload).toEqual({ estado: 'atendido', atendido_por: 'rrhh@mpl.hn' })
+    expect(doble.de('rrhh_pulse_rondas', 'select')[0]!.filtros).toContain(`eq:empresa_id=${EMP}`)
+    expect(doble.de('rrhh_pulse_respuestas')).toEqual([])
+    expect(m.revalidatePath).toHaveBeenCalledWith('/portales/rrhh', 'layout')
+  })
+
+  it('una solicitud de otra empresa no se escribe', async () => {
+    doble.lecturas.set('rrhh_pulse_contactos', { data: [{ id: CONTACTO, ronda_id: OTRA_RONDA, estado: 'nuevo' }], error: null })
+    doble.lecturas.set('rrhh_pulse_rondas', { data: [{ id: OTRA_RONDA, empresa_id: 'emp-aisa' }], error: null })
+    expect(await a.atenderContactoPulse(CONTACTO)).toEqual({ ok: false, error: 'Esa solicitud no es de tu empresa' })
+    expect(doble.escriturasHechas()).toEqual([])
+    expect(m.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('un id que no es uuid no consulta nada', async () => {
+    for (const id of ['x', '', null, 42] as unknown as string[]) {
+      expect(await a.atenderContactoPulse(id)).toEqual({ ok: false, error: 'La solicitud no es válida' })
+    }
+    expect(doble.anotaciones).toEqual([])
+  })
+})
+
 describe('el archivo de acciones', () => {
   const fuente = readFileSync('lib/rrhh/pulse/admin-actions.ts', 'utf8')
 
@@ -569,7 +598,7 @@ describe('el archivo de acciones', () => {
 
   it('cada acción empieza por exigirAdministrador: una acción nueva no puede saltarse el guard', () => {
     const bloques = fuente.split(/\r?\nexport async function /).slice(1)
-    expect(bloques.length).toBeGreaterThanOrEqual(8)
+    expect(bloques.length).toBeGreaterThanOrEqual(9)
     for (const b of bloques) {
       const nombre = b.slice(0, b.indexOf('('))
       expect(b.indexOf('await exigirAdministrador()'), nombre).toBeGreaterThan(-1)
