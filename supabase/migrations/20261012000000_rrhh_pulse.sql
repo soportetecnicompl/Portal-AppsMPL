@@ -87,6 +87,9 @@ create table if not exists rrhh_pulse_rondas (
   created_at      timestamptz not null default now(),
   -- Cuándo se reescribieron sus respuestas (rrhh_pulse_mezclar); null = todavía no.
   mezclada_el     timestamptz,
+  -- Por qué corte se publican los resultados: UNO solo por ronda (departamento o sede). Publicar los
+  -- dos cortes de la misma ronda permitiría restar un nivel del otro y aislar grupos chicos.
+  corte           text not null default 'departamento',
   -- Un borrador puede no tener fechas todavía; una ronda abierta o cerrada sí, y en orden.
   constraint rrhh_pulse_rondas_fechas check (
     estado = 'borrador' or (abre is not null and cierra is not null and abre <= cierra)
@@ -96,6 +99,34 @@ create table if not exists rrhh_pulse_rondas (
 -- Para instalaciones de la primera versión, que ya tenían la tabla sin esta columna.
 alter table rrhh_pulse_rondas
   add column if not exists mezclada_el timestamptz;
+
+-- Ídem para el corte: las filas existentes quedan en 'departamento'.
+alter table rrhh_pulse_rondas
+  add column if not exists corte text not null default 'departamento';
+alter table rrhh_pulse_rondas
+  drop constraint if exists rrhh_pulse_rondas_corte_check;
+alter table rrhh_pulse_rondas
+  add constraint rrhh_pulse_rondas_corte_check
+    check (corte in ('departamento', 'sede'));
+
+-- El corte es inmutable en cuanto la ronda sale de borrador.
+create or replace function rrhh_pulse_rondas_corte_fijo()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if new.corte <> old.corte and old.estado <> 'borrador' then
+    raise exception 'El corte de una encuesta no se cambia una vez publicada';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists rrhh_pulse_rondas_corte_fijo on rrhh_pulse_rondas;
+create trigger rrhh_pulse_rondas_corte_fijo
+  before update on rrhh_pulse_rondas
+  for each row execute function rrhh_pulse_rondas_corte_fijo();
 
 create index if not exists rrhh_pulse_rondas_empresa_estado_idx
   on rrhh_pulse_rondas (empresa_id, estado);

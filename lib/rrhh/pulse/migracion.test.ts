@@ -65,7 +65,7 @@ describe('la migración del Pulse', () => {
   })
 
   it('nada crea triggers ni secuencias sobre las respuestas', () => {
-    expect(codigo).not.toMatch(/create\s+(or replace\s+)?(constraint\s+)?trigger[\s\S]*?\bon\s+(only\s+)?rrhh_pulse_respuestas\b/i)
+    expect(codigo).not.toMatch(/create\s+(or replace\s+)?(constraint\s+)?trigger[^;]*\bon\s+(only\s+)?rrhh_pulse_respuestas\b/i)
     expect(codigo).not.toMatch(/create\s+(temp\w*\s+|unlogged\s+)?sequence/i)
     expect(codigo).not.toMatch(/\b(big|small)?serial\b|nextval/i)
   })
@@ -186,6 +186,20 @@ describe('la migración del Pulse', () => {
   it('mezclada_el existe en las rondas nuevas y en las ya instaladas', () => {
     expect(tabla('rrhh_pulse_rondas')).toMatch(/mezclada_el\s+timestamptz/)
     expect(codigo).toMatch(/alter table rrhh_pulse_rondas\s+add column if not exists mezclada_el timestamptz;/)
+  })
+
+  it('el corte de la ronda es departamento o sede, por defecto departamento, en instalaciones nuevas y viejas', () => {
+    expect(tabla('rrhh_pulse_rondas')).toMatch(/corte\s+text not null default 'departamento'/)
+    expect(codigo).toMatch(/alter table rrhh_pulse_rondas\s+add column if not exists corte text not null default 'departamento';/)
+    expect(codigo).toMatch(/drop constraint if exists rrhh_pulse_rondas_corte_check;/)
+    expect(codigo).toMatch(/add constraint rrhh_pulse_rondas_corte_check\s+check \(corte in \('departamento', 'sede'\)\);/)
+  })
+
+  it('el corte no cambia una vez que la ronda sale de borrador (trigger idempotente)', () => {
+    expect(codigo).toMatch(/create or replace function rrhh_pulse_rondas_corte_fijo\(\)/)
+    expect(codigo).toMatch(/new\.corte <> old\.corte and old\.estado <> 'borrador'/)
+    expect(codigo).toMatch(/drop trigger if exists rrhh_pulse_rondas_corte_fijo on rrhh_pulse_rondas;/)
+    expect(codigo).toMatch(/create trigger rrhh_pulse_rondas_corte_fijo\s+before update on rrhh_pulse_rondas/)
   })
 
   it('mezclar no se puede llamar con la clave anon ni la de un usuario', () => {

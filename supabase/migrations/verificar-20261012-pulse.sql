@@ -238,6 +238,34 @@ with chequeos as (
              and contype = 'f' and confrelid = 'public.employees'::regclass and confdeltype = 'r'),
          1,
          'En cascada, borrar a una persona falsearia la tasa de participacion'
+
+  union all
+  select 24,
+         'Las rondas tienen corte (text, not null, default departamento, check departamento/sede)',
+         (select count(*)::int
+            from information_schema.columns c
+           where c.table_schema = 'public' and c.table_name = 'rrhh_pulse_rondas'
+             and c.column_name = 'corte' and c.data_type = 'text' and c.is_nullable = 'NO'
+             and c.column_default like '%''departamento''%'
+             and exists (select 1 from pg_constraint k
+                          where k.conrelid = 'public.rrhh_pulse_rondas'::regclass
+                            and k.conname = 'rrhh_pulse_rondas_corte_check' and k.contype = 'c'
+                            and pg_get_constraintdef(k.oid) like '%departamento%'
+                            and pg_get_constraintdef(k.oid) like '%sede%')),
+         1,
+         'Un solo corte por ronda: publicar departamento Y sede permitiria restar un nivel del otro'
+
+  union all
+  select 25,
+         'El corte no se puede cambiar fuera de un borrador (trigger before update en las rondas)',
+         (select count(*)::int from pg_trigger t
+            join pg_proc p on p.oid = t.tgfoid
+           where t.tgrelid = 'public.rrhh_pulse_rondas'::regclass and not t.tgisinternal
+             and t.tgname = 'rrhh_pulse_rondas_corte_fijo'
+             and (t.tgtype & 2) = 2 and (t.tgtype & 16) = 16
+             and p.proname = 'rrhh_pulse_rondas_corte_fijo'),
+         1,
+         'Sin el trigger, cambiar el corte de una ronda abierta reabriria la resta entre niveles'
 )
 select orden, chequeo, obtenido, esperado,
        case when obtenido = esperado then 'OK' else 'FALLA' end as veredicto,
