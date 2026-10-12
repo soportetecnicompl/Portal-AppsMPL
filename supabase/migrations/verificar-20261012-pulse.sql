@@ -1,0 +1,119 @@
+-- ============================================================
+-- Verificador de 20261012000000_rrhh_pulse.sql
+-- ============================================================
+-- Se corre DESPUES de la migracion, en el SQL Editor de Supabase.
+-- Es de SOLO LECTURA: no modifica nada, se puede correr las veces que haga falta.
+--
+-- Devuelve UNA tabla con una fila por chequeo y una columna `veredicto`.
+-- Si alguna fila dice FALLA, la migracion no quedo aplicada como se esperaba.
+--
+-- Molde: verificar-20261011-fechas.sql.
+
+with chequeos as (
+
+  select 1 as orden,
+         'Las seis tablas del Pulse existen' as chequeo,
+         (select count(*)::int from information_schema.tables
+           where table_schema = 'public'
+             and table_name in ('rrhh_pulse_preguntas', 'rrhh_pulse_rondas', 'rrhh_pulse_ronda_preguntas',
+                                'rrhh_pulse_participacion', 'rrhh_pulse_respuestas', 'rrhh_pulse_contactos')) as obtenido,
+         6 as esperado,
+         'Sin alguna de ellas el Pulse falla al abrirse' as por_que
+
+  union all
+  select 2,
+         'Las seis tienen RLS activada',
+         (select count(*)::int
+            from pg_class c join pg_namespace n on n.oid = c.relnamespace
+           where n.nspname = 'public' and c.relrowsecurity
+             and c.relname in ('rrhh_pulse_preguntas', 'rrhh_pulse_rondas', 'rrhh_pulse_ronda_preguntas',
+                               'rrhh_pulse_participacion', 'rrhh_pulse_respuestas', 'rrhh_pulse_contactos')),
+         6,
+         'Sin RLS, la clave anon podria leerlas por la API'
+
+  union all
+  select 3,
+         'Las respuestas NO tienen la columna de la persona',
+         (select count(*)::int from information_schema.columns
+           where table_schema = 'public' and table_name = 'rrhh_pulse_respuestas'
+             and column_name like '%employee%'),
+         0,
+         'Es lo que hace anonima una respuesta'
+
+  union all
+  select 4,
+         'Las respuestas NO tienen hora',
+         (select count(*)::int from information_schema.columns
+           where table_schema = 'public' and table_name = 'rrhh_pulse_respuestas'
+             and (data_type like 'timestamp%' or data_type like 'time %' or data_type = 'time'
+                  or column_name in ('created_at', 'hora'))),
+         0,
+         'Con hora se podrian cruzar con la participacion por el momento en que se escribieron'
+
+  union all
+  select 5,
+         'Una sola participacion por persona y ronda (llave primaria)',
+         (select count(*)::int from pg_constraint
+           where conname = 'rrhh_pulse_participacion_una_vez' and contype = 'p'),
+         1,
+         'Es lo que impide responder dos veces, tambien con dos pestanas a la vez'
+
+  union all
+  select 6,
+         'Escala 1-5 y eNPS 0-10 por check',
+         (select count(*)::int from pg_constraint
+           where conname = 'rrhh_pulse_respuestas_valor_por_tipo' and contype = 'c'),
+         1,
+         'Un valor fuera de rango tiene que revertir la respuesta entera'
+
+  union all
+  select 7,
+         'Existe la funcion que escribe participacion y respuestas juntas',
+         (select count(*)::int
+            from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+           where n.nspname = 'public' and p.proname = 'rrhh_pulse_responder'),
+         1,
+         'El portal responde SOLO por esta funcion'
+
+  union all
+  select 8,
+         'La funcion inserta en orden aleatorio y con la fecha de Honduras',
+         (select case
+                   when pg_get_functiondef(p.oid) like '%order by random()%'
+                    and pg_get_functiondef(p.oid) like '%America/Tegucigalpa%'
+                    and pg_get_functiondef(p.oid) not like '%current_date%' then 1
+                   else 0
+                 end
+            from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+           where n.nspname = 'public' and p.proname = 'rrhh_pulse_responder'
+           limit 1),
+         1,
+         'Sin el orden aleatorio, las filas de una persona quedarian juntas y en orden'
+
+  union all
+  select 9,
+         'anon y authenticated NO pueden llamar la funcion',
+         (select (case when has_function_privilege('anon', 'public.rrhh_pulse_responder(uuid, uuid, jsonb, text)', 'execute') then 1 else 0 end)
+               + (case when has_function_privilege('authenticated', 'public.rrhh_pulse_responder(uuid, uuid, jsonb, text)', 'execute') then 1 else 0 end)),
+         0,
+         'Si pudieran, cualquiera con la clave publica responderia por otra persona'
+
+  union all
+  select 10,
+         'service_role SI puede llamarla',
+         (select case when has_function_privilege('service_role', 'public.rrhh_pulse_responder(uuid, uuid, jsonb, text)', 'execute') then 1 else 0 end),
+         1,
+         'Es la clave con la que llama el servidor del portal'
+
+  union all
+  select 11,
+         'El catalogo tiene preguntas (6 si nadie las toco todavia)',
+         (select case when count(*) > 0 then 1 else 0 end from rrhh_pulse_preguntas),
+         1,
+         'Sin preguntas no se puede crear ninguna ronda'
+)
+select orden, chequeo, obtenido, esperado,
+       case when obtenido = esperado then 'OK' else 'FALLA' end as veredicto,
+       por_que
+  from chequeos
+ order by orden;
