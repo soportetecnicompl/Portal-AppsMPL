@@ -26,6 +26,7 @@ const NOMBRES: Record<string, string> = {
   procesos: 'Altas y bajas',
   incapacidades: 'Incapacidades',
   desempeno: 'Desempeño',
+  responder: 'Responder encuesta',
 }
 
 /** Nombre legible de un segmento, o null si no debe mostrarse. */
