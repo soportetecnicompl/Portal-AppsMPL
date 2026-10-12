@@ -1,0 +1,111 @@
+/**
+ * Doble de Supabase para los tests del Pulse. SOLO lo importan tests: ningún módulo de la app.
+ *
+ * Registra cada consulta —tabla, operación, columnas pedidas, filtros y payload— y cada llamada a
+ * una función SQL, y devuelve lo que el test cargó. Ignora los filtros A PROPÓSITO: así lo único que
+ * separa una fila ajena de un resultado es el filtro en memoria que el código bajo prueba tiene que
+ * aplicar (el doble cerrojo), y los filtros que sí pidió quedan anotados para afirmarlos.
+ *
+ * Se usa así, en el archivo de test:
+ *   vi.mock('@/lib/supabase/server', async () => {
+ *     const { supabaseFalso } = await import('./doble-supabase')
+ *     return { getSupabase: () => supabaseFalso }
+ *   })
+ *   import { doble } from './doble-supabase'
+ */
+
+export interface RespuestaDoble {
+  data: unknown[] | null
+  error: { message: string } | null
+}
+
+export interface Anotacion {
+  tabla: string
+  op: 'select' | 'insert' | 'update' | 'delete'
+  columnas: string
+  payload: unknown
+  filtros: string[]
+}
+
+const OK_ESCRITURA: RespuestaDoble = { data: [{ id: 'nuevo' }], error: null }
+
+export const doble = {
+  /** Lo que devuelve un SELECT sobre cada tabla. Sin entrada: lista vacía. */
+  lecturas: new Map<string, RespuestaDoble>(),
+  /** SELECTs en orden sobre una misma tabla; al agotarse cae a `lecturas`. */
+  colas: new Map<string, RespuestaDoble[]>(),
+  /** Lo que devuelve un INSERT/UPDATE/DELETE. Por defecto, una fila tocada con id 'nuevo'. */
+  escrituras: new Map<string, RespuestaDoble>(),
+  rpcRespuesta: { data: null, error: null } as { data: unknown; error: { message: string } | null },
+  anotaciones: [] as Anotacion[],
+  rpcs: [] as { nombre: string; params: Record<string, unknown> }[],
+
+  reiniciar() {
+    this.lecturas.clear()
+    this.colas.clear()
+    this.escrituras.clear()
+    this.rpcRespuesta = { data: null, error: null }
+    this.anotaciones = []
+    this.rpcs = []
+  },
+  /** Las anotaciones de una tabla, opcionalmente de una sola operación. */
+  de(tabla: string, op?: Anotacion['op']): Anotacion[] {
+    return this.anotaciones.filter(a => a.tabla === tabla && (!op || a.op === op))
+  },
+  /** Todo lo que no fue lectura. */
+  escriturasHechas(): Anotacion[] {
+    return this.anotaciones.filter(a => a.op !== 'select')
+  },
+}
+
+class BuilderFalso {
+  private op: Anotacion['op'] = 'select'
+  private columnas = ''
+  private payload: unknown = undefined
+  private filtros: string[] = []
+  private anotado = false
+
+  constructor(private readonly tabla: string) {}
+
+  select(columnas = '*') { this.columnas = columnas; return this }
+  insert(fila: unknown) { this.op = 'insert'; this.payload = fila; return this }
+  update(cambios: unknown) { this.op = 'update'; this.payload = cambios; return this }
+  delete() { this.op = 'delete'; return this }
+  eq(c: string, v: unknown) { this.filtros.push(`eq:${c}=${String(v)}`); return this }
+  neq(c: string, v: unknown) { this.filtros.push(`neq:${c}=${String(v)}`); return this }
+  in(c: string, v: readonly unknown[]) { this.filtros.push(`in:${c}=[${v.join('|')}]`); return this }
+  is(c: string, v: unknown) { this.filtros.push(`is:${c}=${String(v)}`); return this }
+  not(c: string, op: string, v: unknown) { this.filtros.push(`not:${c}.${op}=${String(v)}`); return this }
+  order() { return this }
+  limit() { return this }
+
+  private resolver(): { data: unknown[] | null; error: { message: string } | null; count: number } {
+    if (!this.anotado) {
+      this.anotado = true
+      doble.anotaciones.push({
+        tabla: this.tabla, op: this.op, columnas: this.columnas, payload: this.payload, filtros: this.filtros,
+      })
+    }
+    const r = this.op === 'select'
+      ? (doble.colas.get(this.tabla)?.shift() ?? doble.lecturas.get(this.tabla) ?? { data: [], error: null })
+      : (doble.escrituras.get(this.tabla) ?? OK_ESCRITURA)
+    return { data: r.data, error: r.error, count: r.data?.length ?? 0 }
+  }
+
+  maybeSingle() {
+    const r = this.resolver()
+    return Promise.resolve({ data: (r.data ?? [])[0] ?? null, error: r.error })
+  }
+
+  then(ok?: (r: unknown) => unknown, ko?: (e: unknown) => unknown) {
+    return Promise.resolve(this.resolver()).then(ok, ko)
+  }
+}
+
+export const supabaseFalso = {
+  from: (tabla: string) => new BuilderFalso(tabla),
+  rpc: (nombre: string, params: Record<string, unknown>) => {
+    doble.rpcs.push({ nombre, params })
+    return Promise.resolve(doble.rpcRespuesta)
+  },
+}

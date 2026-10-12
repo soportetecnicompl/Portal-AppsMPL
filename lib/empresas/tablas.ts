@@ -35,6 +35,12 @@ export const TABLAS_CON_EMPRESA = [
   'license_assignments',
   'ticket_comments',
   'license_assignment_counts',
+  // Pulse (B2). Entran el mismo día en que se crean —antes que las 15 de RRHH del Incremento 3—
+  // porque el spec exige que toda lectura del Pulse lleve el ámbito desde el primer día. Las otras
+  // cuatro tablas del Pulse no tienen `empresa_id`: se filtran por los ids de rondas ya leídas con
+  // ámbito. Las respuestas solo las escribe la función SQL `rrhh_pulse_responder`.
+  'rrhh_pulse_rondas',
+  'rrhh_pulse_respuestas',
 ] as const
 
 /**
