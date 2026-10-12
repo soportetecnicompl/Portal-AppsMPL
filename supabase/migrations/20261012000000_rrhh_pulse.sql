@@ -8,10 +8,25 @@
 --
 -- ── El corazón: que una respuesta no se pueda enlazar a una persona ──
 -- rrhh_pulse_participacion dice QUIÉN respondió y no QUÉ. rrhh_pulse_respuestas dice QUÉ y no
--- QUIÉN: no tiene la columna de la persona ni ninguna marca de tiempo, solo el día. Su id es un
+-- QUIÉN: no tiene la columna de la persona ni ninguna marca de tiempo NI de día (la participación
+-- guarda su fecha; una fecha en las respuestas permitiría cruzarlas en un equipo chico). Su id es un
 -- uuid v4 (aleatorio), que tampoco lleva la hora. Las dos tablas se escriben en UNA función
 -- (rrhh_pulse_responder): un fallo a mitad no deja una sin la otra, un reintento choca con la llave
 -- de la participación, y las filas de una persona entran en orden aleatorio.
+--
+-- ── La huella de la transacción: xmin y ctid ──
+-- Como participación, respuestas y contacto se escriben en la MISMA transacción, todas esas filas
+-- comparten el mismo xmin (y las respuestas de una persona quedan contiguas en el montón, ctid).
+-- Un `join ... on r.xmin = p.xmin` las enlazaría. Por eso existe rrhh_pulse_mezclar(ronda): cuando
+-- la ronda termina, reescribe SOLO sus respuestas en OTRA transacción (borra e inserta con id nuevo,
+-- en orden aleatorio). Las respuestas quedan con el xmin de la mezcla; la participación conserva el
+-- suyo y el cruce deja de funcionar, y el orden físico ya no sigue al de la participación.
+--
+-- RIESGO RESIDUAL (dicho sin adornos): las filas borradas siguen en el disco como tuplas muertas
+-- hasta el siguiente VACUUM; el WAL, los respaldos y el PITR están fuera del alcance de esta
+-- medida. El anonimato protege frente a RRHH y las jefaturas a través del portal, y frente a un uso
+-- casual de SQL una vez terminada la ronda. NO es una defensa contra quien administra la base con
+-- acceso directo al almacenamiento.
 --
 -- ── El grupo de cada respuesta ──
 -- Empresa, departamento, sede y jefatura directa, copiados de employees AL RESPONDER. Si la persona
@@ -28,6 +43,9 @@
 
 begin;
 
+-- Los permisos de las seis tablas se quitan explícitamente a anon y authenticated: no se confía en
+-- los privilegios por defecto del proyecto.
+
 -- ──────────────────────────────────────────────────────────────
 -- 1. El catálogo de preguntas. Lo edita RRHH; se desactiva, no se borra.
 -- ──────────────────────────────────────────────────────────────
@@ -42,6 +60,7 @@ create table if not exists rrhh_pulse_preguntas (
 );
 
 alter table rrhh_pulse_preguntas enable row level security;
+revoke all on rrhh_pulse_preguntas from anon, authenticated;
 grant all on rrhh_pulse_preguntas to service_role;
 
 
@@ -59,16 +78,23 @@ create table if not exists rrhh_pulse_rondas (
   sede            text check (sede in ('TGU', 'SPS', 'OS', 'CHL')),
   creada_por      text not null default '',
   created_at      timestamptz not null default now(),
+  -- Cuándo se reescribieron sus respuestas (rrhh_pulse_mezclar); null = todavía no.
+  mezclada_el     timestamptz,
   -- Un borrador puede no tener fechas todavía; una ronda abierta o cerrada sí, y en orden.
   constraint rrhh_pulse_rondas_fechas check (
     estado = 'borrador' or (abre is not null and cierra is not null and abre <= cierra)
   )
 );
 
+-- Para instalaciones de la primera versión, que ya tenían la tabla sin esta columna.
+alter table rrhh_pulse_rondas
+  add column if not exists mezclada_el timestamptz;
+
 create index if not exists rrhh_pulse_rondas_empresa_estado_idx
   on rrhh_pulse_rondas (empresa_id, estado);
 
 alter table rrhh_pulse_rondas enable row level security;
+revoke all on rrhh_pulse_rondas from anon, authenticated;
 grant all on rrhh_pulse_rondas to service_role;
 
 
@@ -85,6 +111,7 @@ create table if not exists rrhh_pulse_ronda_preguntas (
 );
 
 alter table rrhh_pulse_ronda_preguntas enable row level security;
+revoke all on rrhh_pulse_ronda_preguntas from anon, authenticated;
 grant all on rrhh_pulse_ronda_preguntas to service_role;
 
 
@@ -94,12 +121,25 @@ grant all on rrhh_pulse_ronda_preguntas to service_role;
 -- ──────────────────────────────────────────────────────────────
 create table if not exists rrhh_pulse_participacion (
   ronda_id    uuid not null references rrhh_pulse_rondas(id),
-  employee_id uuid not null references employees(id) on delete cascade,
+  employee_id uuid not null,
   fecha       date not null,
-  constraint rrhh_pulse_participacion_una_vez primary key (ronda_id, employee_id)
+  constraint rrhh_pulse_participacion_una_vez primary key (ronda_id, employee_id),
+  -- restrict, no cascade: borrar a una persona no puede borrar su participación y falsear la tasa.
+  constraint rrhh_pulse_participacion_employee_fk
+    foreign key (employee_id) references employees(id) on delete restrict
 );
 
+-- Para instalaciones de la primera versión (FK en cascada con nombre automático).
+alter table rrhh_pulse_participacion
+  drop constraint if exists rrhh_pulse_participacion_employee_id_fkey;
+alter table rrhh_pulse_participacion
+  drop constraint if exists rrhh_pulse_participacion_employee_fk;
+alter table rrhh_pulse_participacion
+  add constraint rrhh_pulse_participacion_employee_fk
+    foreign key (employee_id) references employees(id) on delete restrict;
+
 alter table rrhh_pulse_participacion enable row level security;
+revoke all on rrhh_pulse_participacion from anon, authenticated;
 grant all on rrhh_pulse_participacion to service_role;
 
 
@@ -117,7 +157,6 @@ create table if not exists rrhh_pulse_respuestas (
   departamento_id uuid,
   sede            text,
   jefe_id         uuid,
-  fecha           date not null,
   constraint rrhh_pulse_respuestas_pregunta_fk
     foreign key (ronda_id, orden_pregunta) references rrhh_pulse_ronda_preguntas (ronda_id, orden),
   constraint rrhh_pulse_respuestas_valor_por_tipo check (
@@ -128,10 +167,15 @@ create table if not exists rrhh_pulse_respuestas (
   )
 );
 
+-- Para instalaciones de la primera versión, que guardaban el día de cada respuesta.
+alter table rrhh_pulse_respuestas
+  drop column if exists fecha;
+
 create index if not exists rrhh_pulse_respuestas_ronda_idx
   on rrhh_pulse_respuestas (ronda_id);
 
 alter table rrhh_pulse_respuestas enable row level security;
+revoke all on rrhh_pulse_respuestas from anon, authenticated;
 grant all on rrhh_pulse_respuestas to service_role;
 
 
@@ -153,6 +197,7 @@ create index if not exists rrhh_pulse_contactos_ronda_idx
   on rrhh_pulse_contactos (ronda_id);
 
 alter table rrhh_pulse_contactos enable row level security;
+revoke all on rrhh_pulse_contactos from anon, authenticated;
 grant all on rrhh_pulse_contactos to service_role;
 
 
@@ -171,6 +216,7 @@ create or replace function rrhh_pulse_responder(
 )
 returns void
 language plpgsql
+set search_path = public
 as $$
 declare
   -- El día de Honduras: el servidor corre en UTC y desde las 18:00 ya está en el día siguiente.
@@ -250,11 +296,11 @@ begin
   -- 2. Las respuestas: sin la persona, sin hora, en orden aleatorio. Un comentario vacío no se
   --    guarda. Un valor fuera de rango choca con el check y revierte TODO, participación incluida.
   insert into rrhh_pulse_respuestas
-    (ronda_id, orden_pregunta, tipo, valor, texto, empresa_id, departamento_id, sede, jefe_id, fecha)
+    (ronda_id, orden_pregunta, tipo, valor, texto, empresa_id, departamento_id, sede, jefe_id)
   select p_ronda_id, rp.orden, rp.tipo,
          case when rp.tipo in ('escala', 'enps') then (r->>'valor')::int end,
          case when rp.tipo = 'abierta' then btrim(r->>'texto') end,
-         v_emp.empresa_id, v_emp.departamento_id, nullif(v_emp.sede, ''), v_emp.jefe_id, v_hoy
+         v_emp.empresa_id, v_emp.departamento_id, nullif(v_emp.sede, ''), v_emp.jefe_id
     from jsonb_array_elements(p_respuestas) r
     join rrhh_pulse_ronda_preguntas rp
       on rp.ronda_id = p_ronda_id and rp.orden = (r->>'orden')::int
@@ -272,6 +318,54 @@ $$;
 
 revoke all on function rrhh_pulse_responder(uuid, uuid, jsonb, text) from public, anon, authenticated;
 grant execute on function rrhh_pulse_responder(uuid, uuid, jsonb, text) to service_role;
+
+
+-- ──────────────────────────────────────────────────────────────
+-- 7b. Mezclar: rompe la huella de la transacción (xmin/ctid) una vez terminada la ronda.
+--
+-- Reescribe SOLO las respuestas de la ronda, en una transacción distinta de la de responder: las
+-- filas nuevas llevan el xmin de ESTA llamada, y la participación y los contactos conservan el
+-- suyo, así que `r.xmin = p.xmin` ya no enlaza nada. Entran en orden aleatorio y con id nuevo.
+-- Valores, grupos, jefe_id y comentarios quedan idénticos. Idempotente: mezclada_el marca la ronda.
+-- Se rehúsa mientras la ronda siga abierta: responder todavía puede estar escribiendo.
+-- Riesgo residual: ver el encabezado (tuplas muertas hasta VACUUM, WAL, respaldos y PITR).
+-- ──────────────────────────────────────────────────────────────
+create or replace function rrhh_pulse_mezclar(p_ronda uuid)
+returns void
+language plpgsql
+set search_path = public
+as $$
+declare
+  v_hoy   date := (now() at time zone 'America/Tegucigalpa')::date;
+  v_ronda rrhh_pulse_rondas%rowtype;
+begin
+  select * into v_ronda from rrhh_pulse_rondas where id = p_ronda for update;
+  if not found then
+    raise exception 'La encuesta no existe';
+  end if;
+  if not (v_ronda.estado = 'cerrada' or (v_ronda.cierra is not null and v_ronda.cierra < v_hoy)) then
+    raise exception 'La encuesta todavía no termina';
+  end if;
+  if v_ronda.mezclada_el is not null then
+    return;
+  end if;
+
+  with borradas as (
+    delete from rrhh_pulse_respuestas where ronda_id = p_ronda
+    returning ronda_id, orden_pregunta, tipo, valor, texto, empresa_id, departamento_id, sede, jefe_id
+  )
+  insert into rrhh_pulse_respuestas
+    (id, ronda_id, orden_pregunta, tipo, valor, texto, empresa_id, departamento_id, sede, jefe_id)
+  select gen_random_uuid(), ronda_id, orden_pregunta, tipo, valor, texto, empresa_id, departamento_id, sede, jefe_id
+    from borradas
+   order by random();
+
+  update rrhh_pulse_rondas set mezclada_el = now() where id = p_ronda;
+end;
+$$;
+
+revoke all on function rrhh_pulse_mezclar(uuid) from public, anon, authenticated;
+grant execute on function rrhh_pulse_mezclar(uuid) to service_role;
 
 
 -- ──────────────────────────────────────────────────────────────

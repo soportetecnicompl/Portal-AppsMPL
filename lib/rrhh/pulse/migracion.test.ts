@@ -30,6 +30,13 @@ function funcion(): string {
   return m![1]!
 }
 
+/** El cuerpo de rrhh_pulse_mezclar, de su `create or replace` al `$$;` que la cierra. */
+function funcionMezclar(): string {
+  const m = codigo.match(/create or replace function rrhh_pulse_mezclar\(([\s\S]*?)\$\$;/)
+  expect(m, 'no se encontró rrhh_pulse_mezclar').not.toBeNull()
+  return m![1]!
+}
+
 const TABLAS = [
   'rrhh_pulse_preguntas', 'rrhh_pulse_rondas', 'rrhh_pulse_ronda_preguntas',
   'rrhh_pulse_participacion', 'rrhh_pulse_respuestas', 'rrhh_pulse_contactos',
@@ -40,10 +47,27 @@ describe('la migración del Pulse', () => {
     expect(tabla('rrhh_pulse_respuestas')).not.toMatch(/employee/i)
   })
 
-  it('las respuestas no guardan a qué hora: solo el día', () => {
+  it('las respuestas no guardan ni la hora ni el día', () => {
     const t = tabla('rrhh_pulse_respuestas')
-    expect(t).not.toMatch(/created_at|timestamp|\bhora\b|\btime\b/i)
+    expect(t).not.toMatch(/created_at|updated_at|timestamp|\bhora\b|\btime\b|\bfecha\b|\bdate\b/i)
+  })
+
+  it('una instalación de la primera versión pierde la columna fecha de las respuestas', () => {
+    expect(codigo).toMatch(/alter table rrhh_pulse_respuestas\s+drop column if exists fecha;/)
+  })
+
+  it('ninguna sentencia agrega a las respuestas una columna que identifique o fije la hora', () => {
+    const sentencias = codigo.split(';').filter(s => /alter table\s+(only\s+)?rrhh_pulse_respuestas/i.test(s))
+    for (const s of sentencias) {
+      expect(s).not.toMatch(/add column[\s\S]*(employee|created_at|updated_at|timestamp|\bfecha\b|\bhora\b|\btime)/i)
+    }
+  })
+
+  it('la participación sí guarda el día, y borrar a una persona no la borra de la tasa', () => {
+    const t = tabla('rrhh_pulse_participacion')
     expect(t).toMatch(/fecha\s+date not null/)
+    expect(t).toMatch(/references employees\(id\) on delete restrict/)
+    expect(t).not.toMatch(/on delete cascade/)
   })
 
   it('las respuestas guardan el grupo de quien respondió, incluida su jefatura directa', () => {
@@ -71,9 +95,10 @@ describe('la migración del Pulse', () => {
     expect(t).not.toMatch(/valor|orden_pregunta/)
   })
 
-  it('las seis tablas tienen RLS y solo service_role tiene permisos', () => {
+  it('las seis tablas tienen RLS y solo service_role tiene permisos, quitando anon y authenticated explícitamente', () => {
     for (const t of TABLAS) {
       expect(codigo, t).toContain(`alter table ${t} enable row level security;`)
+      expect(codigo, t).toContain(`revoke all on ${t} from anon, authenticated;`)
       expect(codigo, t).toContain(`grant all on ${t} to service_role;`)
     }
     expect(codigo).not.toMatch(/grant [^;]* to (anon|authenticated)/)
@@ -110,6 +135,49 @@ describe('la migración del Pulse', () => {
   it('la función no se puede llamar con la clave anon ni la de un usuario', () => {
     expect(codigo).toContain('revoke all on function rrhh_pulse_responder(uuid, uuid, jsonb, text) from public, anon, authenticated;')
     expect(codigo).toContain('grant execute on function rrhh_pulse_responder(uuid, uuid, jsonb, text) to service_role;')
+  })
+
+  it('las dos funciones fijan el search_path', () => {
+    expect(funcion()).toMatch(/set search_path = public/)
+    expect(funcionMezclar()).toMatch(/set search_path = public/)
+  })
+
+  it('mezclar reescribe solo las respuestas, en otra transacción, mezcladas y con id nuevo', () => {
+    const f = funcionMezclar()
+    expect(f).toMatch(/with borradas as \(\s*delete from rrhh_pulse_respuestas where ronda_id = p_ronda\s+returning/)
+    expect(f).toMatch(/insert into rrhh_pulse_respuestas\s*\(/)
+    expect(f).toContain('gen_random_uuid()')
+    expect(f).toContain('order by random()')
+    // Ni participación ni contactos se tocan: conservan su xmin, y por eso el cruce deja de funcionar.
+    expect(f).not.toMatch(/(insert into|update|delete from) rrhh_pulse_(participacion|contactos)/)
+    const columnas = f.match(/insert into rrhh_pulse_respuestas\s*\(([^)]*)\)/)
+    expect(columnas![1]).not.toMatch(/employee/)
+  })
+
+  it('mezclar solo corre con la ronda terminada, con el día de Honduras, y una sola vez', () => {
+    const f = funcionMezclar()
+    expect(f).toContain("(now() at time zone 'America/Tegucigalpa')::date")
+    expect(f).not.toMatch(/current_date/)
+    expect(f).toMatch(/estado = 'cerrada'/)
+    expect(f).toMatch(/cierra < v_hoy/)
+    expect(f).toMatch(/mezclada_el is not null/)
+    expect(f).toMatch(/mezclada_el = now\(\)/)
+    expect(f).toMatch(/for update/)
+  })
+
+  it('mezclada_el existe en las rondas nuevas y en las ya instaladas', () => {
+    expect(tabla('rrhh_pulse_rondas')).toMatch(/mezclada_el\s+timestamptz/)
+    expect(codigo).toMatch(/alter table rrhh_pulse_rondas\s+add column if not exists mezclada_el timestamptz;/)
+  })
+
+  it('mezclar no se puede llamar con la clave anon ni la de un usuario', () => {
+    expect(codigo).toContain('revoke all on function rrhh_pulse_mezclar(uuid) from public, anon, authenticated;')
+    expect(codigo).toContain('grant execute on function rrhh_pulse_mezclar(uuid) to service_role;')
+  })
+
+  it('el SQL documenta el riesgo residual de la mezcla', () => {
+    expect(SQL).toMatch(/VACUUM/)
+    expect(SQL).toMatch(/PITR/)
   })
 
   it('no toca employees ni ninguna tabla existente', () => {
