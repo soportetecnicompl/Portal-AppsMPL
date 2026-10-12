@@ -57,10 +57,28 @@ describe('la migración del Pulse', () => {
   })
 
   it('ninguna sentencia agrega a las respuestas una columna que identifique o fije la hora', () => {
-    const sentencias = codigo.split(';').filter(s => /alter table\s+(only\s+)?rrhh_pulse_respuestas/i.test(s))
+    const sentencias = codigo.split(';').filter(s => /alter table\s+(if exists\s+)?(only\s+)?rrhh_pulse_respuestas/i.test(s))
+    expect(sentencias.length).toBeGreaterThan(0)
     for (const s of sentencias) {
-      expect(s).not.toMatch(/add column[\s\S]*(employee|created_at|updated_at|timestamp|\bfecha\b|\bhora\b|\btime)/i)
+      expect(s).not.toMatch(/add column[\s\S]*(employee|created_at|updated_at|timestamp|\bfecha\b|\bhora\b|\btime|serial|nextval|generated)/i)
     }
+  })
+
+  it('nada crea triggers ni secuencias sobre las respuestas', () => {
+    expect(codigo).not.toMatch(/create\s+(or replace\s+)?(constraint\s+)?trigger[\s\S]*?\bon\s+(only\s+)?rrhh_pulse_respuestas\b/i)
+    expect(codigo).not.toMatch(/create\s+(temp\w*\s+|unlogged\s+)?sequence/i)
+    expect(codigo).not.toMatch(/\b(big|small)?serial\b|nextval/i)
+  })
+
+  it('el responder lee la ronda con for share y rechaza una ronda ya mezclada', () => {
+    const f = funcion()
+    expect(f).toMatch(/select \* into v_ronda from rrhh_pulse_rondas where id = p_ronda_id for share;/)
+    expect(f).toMatch(/v_ronda\.mezclada_el is not null/)
+    expect(f).toMatch(/v_ronda\.mezclada_el is not null[\s\S]*?raise exception 'La encuesta no está abierta'/)
+  })
+
+  it('mezclar no acepta un borrador', () => {
+    expect(funcionMezclar()).toMatch(/v_ronda\.estado = 'borrador'/)
   })
 
   it('la participación sí guarda el día, y borrar a una persona no la borra de la tasa', () => {
@@ -178,6 +196,8 @@ describe('la migración del Pulse', () => {
   it('el SQL documenta el riesgo residual de la mezcla', () => {
     expect(SQL).toMatch(/VACUUM/)
     expect(SQL).toMatch(/PITR/)
+    expect(SQL).toMatch(/vacuum full rrhh_pulse_respuestas/i)
+    expect(SQL).toMatch(/una ronda mezclada es definitiva/i)
   })
 
   it('no toca employees ni ninguna tabla existente', () => {

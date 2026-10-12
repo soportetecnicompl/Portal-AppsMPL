@@ -27,6 +27,13 @@
 -- medida. El anonimato protege frente a RRHH y las jefaturas a través del portal, y frente a un uso
 -- casual de SQL una vez terminada la ronda. NO es una defensa contra quien administra la base con
 -- acceso directo al almacenamiento.
+-- Si la primera versión llegó a aplicarse con respuestas reales: correr rrhh_pulse_mezclar en esas
+-- rondas y después `vacuum full rrhh_pulse_respuestas` (la columna fecha, ya eliminada, sigue en el
+-- disco hasta que la tabla se reescriba).
+--
+-- Una ronda mezclada es definitiva: el responder la rechaza (mezclada_el no es null) y mezclar no
+-- acepta borradores. La aplicación nunca reabre una ronda cerrada; si algún día lo hiciera, tendría
+-- que decidir qué hacer con las respuestas ya mezcladas.
 --
 -- ── El grupo de cada respuesta ──
 -- Empresa, departamento, sede y jefatura directa, copiados de employees AL RESPONDER. Si la persona
@@ -224,11 +231,15 @@ declare
   v_ronda rrhh_pulse_rondas%rowtype;
   v_emp   record;
 begin
-  select * into v_ronda from rrhh_pulse_rondas where id = p_ronda_id;
+  -- for share: choca con el UPDATE que cierra la ronda y con el FOR UPDATE de mezclar. Así un
+  -- responder en vuelo termina ANTES de que mezclar lea las respuestas, o espera y ve la ronda ya
+  -- mezclada y se rechaza: nunca quedan respuestas sin mezclar con mezclada_el puesto.
+  select * into v_ronda from rrhh_pulse_rondas where id = p_ronda_id for share;
   if not found then
     raise exception 'La encuesta no existe';
   end if;
-  if v_ronda.estado <> 'abierta' or v_hoy < v_ronda.abre or v_hoy > v_ronda.cierra then
+  if v_ronda.estado <> 'abierta' or v_ronda.mezclada_el is not null
+     or v_hoy < v_ronda.abre or v_hoy > v_ronda.cierra then
     raise exception 'La encuesta no está abierta';
   end if;
 
@@ -343,7 +354,8 @@ begin
   if not found then
     raise exception 'La encuesta no existe';
   end if;
-  if not (v_ronda.estado = 'cerrada' or (v_ronda.cierra is not null and v_ronda.cierra < v_hoy)) then
+  if v_ronda.estado = 'borrador'
+     or not (v_ronda.estado = 'cerrada' or (v_ronda.cierra is not null and v_ronda.cierra < v_hoy)) then
     raise exception 'La encuesta todavía no termina';
   end if;
   if v_ronda.mezclada_el is not null then
