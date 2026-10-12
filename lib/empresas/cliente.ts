@@ -147,10 +147,31 @@ export interface ClienteConAmbito {
     id: string,
     cambios: Record<string, unknown>,
     sujeto: string,
+    condiciones?: Condiciones,
   ): Promise<string | null>
 
   /** Delete acotado por id y empresa. Mismo contrato que `escribir`. */
-  borrar(nombre: TablaConEmpresa, id: string, sujeto: string): Promise<string | null>
+  borrar(nombre: TablaConEmpresa, id: string, sujeto: string, condiciones?: Condiciones): Promise<string | null>
+}
+
+/**
+ * Filtros `eq` EXTRA de una escritura acotada, para las que dependen del estado de la fila (el
+ * Pulse: borrar solo un borrador, cerrar solo una abierta). Comprobar el estado en memoria y después
+ * escribir deja una carrera; en el WHERE no: si la fila cambió, se tocan cero filas y eso es error.
+ * `id` y `empresa_id` no se aceptan: esos los pone el envoltorio.
+ */
+export type Condiciones = Readonly<Record<string, string>>
+
+function conCondiciones<Q extends { eq(c: string, v: string): Q }>(q: Q, condiciones: Condiciones | undefined): Q {
+  let r = q
+  for (const [columna, valor] of Object.entries(condiciones ?? {})) r = r.eq(columna, valor)
+  return r
+}
+
+function validarCondiciones(nombre: string, condiciones: Condiciones | undefined) {
+  if (condiciones && ('id' in condiciones || 'empresa_id' in condiciones)) {
+    throw new Error(`Una condición extra no puede ser id ni empresa_id ('${nombre}'): esas las pone el envoltorio`)
+  }
 }
 
 export function clienteConAmbito(ambito: Ambito): ClienteConAmbito {
@@ -195,7 +216,7 @@ export function clienteConAmbito(ambito: Ambito): ClienteConAmbito {
       return insertarEn(nombre, empresa, fila)
     },
 
-    async escribir(nombre, id, cambios, sujeto) {
+    async escribir(nombre, id, cambios, sujeto, condiciones) {
       // Simétrico al spread de `insertarEn`: allá `empresa_id` se PISA (el llamador no elige la
       // empresa de una fila nueva), acá se RECHAZA. Pisarlo en un update sería peor que
       // rechazarlo: dejaría pasar en silencio un intento de traslado y lo convertiría en un
@@ -205,18 +226,20 @@ export function clienteConAmbito(ambito: Ambito): ClienteConAmbito {
           `No se puede cambiar la empresa de una fila con un update ('${nombre}'): la empresa se cambia con un traslado, que decide liquidación o continuidad`,
         )
       }
+      validarCondiciones(nombre, condiciones)
       // El `.select('id')` no es decorativo: es lo único que distingue "actualicé la fila" de
       // "el filtro no encontró nada". Sin él, PostgREST devuelve error: null en los dos casos.
       const r = (await aplicarAmbito(
-        sb.from(nombre).update(cambios).eq('id', id),
+        conCondiciones(sb.from(nombre).update(cambios).eq('id', id), condiciones),
         ambito,
       ).select('id')) as unknown as { data: unknown[] | null; error: { message: string } | null }
       return errorDeEscrituraAcotada(r, sujeto)
     },
 
-    async borrar(nombre, id, sujeto) {
+    async borrar(nombre, id, sujeto, condiciones) {
+      validarCondiciones(nombre, condiciones)
       const r = (await aplicarAmbito(
-        sb.from(nombre).delete().eq('id', id),
+        conCondiciones(sb.from(nombre).delete().eq('id', id), condiciones),
         ambito,
       ).select('id')) as unknown as { data: unknown[] | null; error: { message: string } | null }
       return errorDeEscrituraAcotada(r, sujeto)
