@@ -183,6 +183,54 @@ with chequeos as (
          'Sin search_path fijo, un esquema ajeno podria sustituir tablas de la funcion'
 
   union all
+  select 20,
+         'Las respuestas tienen EXACTAMENTE las 10 columnas esperadas (sobran + faltan = 0)',
+         (select count(*)::int from information_schema.columns
+           where table_schema = 'public' and table_name = 'rrhh_pulse_respuestas'
+             and column_name not in ('id', 'ronda_id', 'orden_pregunta', 'tipo', 'valor', 'texto',
+                                     'empresa_id', 'departamento_id', 'sede', 'jefe_id'))
+         + (10 - (select count(*)::int from information_schema.columns
+                   where table_schema = 'public' and table_name = 'rrhh_pulse_respuestas'
+                     and column_name in ('id', 'ronda_id', 'orden_pregunta', 'tipo', 'valor', 'texto',
+                                         'empresa_id', 'departamento_id', 'sede', 'jefe_id'))),
+         0,
+         'Cualquier columna de mas puede identificar o fechar una respuesta'
+
+  union all
+  select 21,
+         'Ninguna columna de las respuestas toma su valor de una secuencia',
+         (select count(*)::int from information_schema.columns
+           where table_schema = 'public' and table_name = 'rrhh_pulse_respuestas'
+             and (column_default like 'nextval%' or is_identity = 'YES')),
+         0,
+         'Una secuencia delataria el orden en que se respondio'
+
+  union all
+  select 22,
+         'anon y authenticated NO tienen privilegios por columna sobre las respuestas',
+         (select count(*)::int from information_schema.column_privileges
+           where table_schema = 'public' and table_name = 'rrhh_pulse_respuestas'
+             and grantee in ('anon', 'authenticated'))
+         + (select count(*)::int
+              from information_schema.columns c
+              cross join (values ('anon'), ('authenticated')) r(rol)
+              cross join (values ('select'), ('insert'), ('update'), ('references')) p(privilegio)
+             where c.table_schema = 'public' and c.table_name = 'rrhh_pulse_respuestas'
+               and has_column_privilege(r.rol, 'public.rrhh_pulse_respuestas', c.column_name, p.privilegio)),
+         0,
+         'Un grant por columna se saltaria el revoke de la tabla'
+
+  union all
+  select 23,
+         'Rondas terminadas sin mezclar (cerradas, o con cierra ya pasado en Honduras)',
+         (select count(*)::int from rrhh_pulse_rondas
+           where mezclada_el is null
+             and (estado = 'cerrada'
+                  or (estado <> 'borrador' and cierra < (now() at time zone 'America/Tegucigalpa')::date))),
+         0,
+         'Si no es 0, falta llamar rrhh_pulse_mezclar en esas rondas: sus respuestas conservan la huella de la transaccion'
+
+  union all
   select 19,
          'La participacion no se borra en cascada con la persona',
          (select count(*)::int from pg_constraint
