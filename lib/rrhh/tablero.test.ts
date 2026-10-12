@@ -310,6 +310,11 @@ describe('pendientesDe — Pulse', () => {
     }])
   })
 
+  it('una ronda sin fecha de cierre no dice "cierra el" sin fecha', () => {
+    const r = pendientesDe({ ...vacio, pulse: [{ rondaId: 'r1', nombre: 'Clima', cierra: null }] })
+    expect(r[0]!.detalle).toBe('Clima')
+  })
+
   it('sin la lista del Pulse el tablero queda como estaba', () => {
     expect(pendientesDe(vacio)).toEqual([])
   })

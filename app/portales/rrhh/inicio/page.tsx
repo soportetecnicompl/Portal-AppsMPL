@@ -1,4 +1,5 @@
 import { fechaEnHonduras } from '@/lib/fechas'
+import { fechaCorta } from '@/lib/formato'
 import { UserX } from 'lucide-react'
 import { miColaboradorId, requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getColaborador } from '@/lib/rrhh/queries'
@@ -86,7 +87,11 @@ export default async function InicioPage() {
     getMisAutoevaluaciones(employeeId),
     // Las encuestas Pulse abiertas para su grupo que todavía no respondió. El tablero solo avisa:
     // las preguntas se ven en /pulse/responder.
-    getRondasPendientes(ambito, employeeId, hoy),
+    getRondasPendientes(ambito, employeeId, hoy).catch((e: unknown) => {
+      // Es un aviso opcional: que falle (p. ej. la migración del Pulse sin correr) no tumba el Inicio.
+      console.error('Pulse: no se pudieron leer las encuestas pendientes:', e instanceof Error ? e.message : 'error desconocido')
+      return [] as Awaited<ReturnType<typeof getRondasPendientes>>
+    }),
   ])
 
   const anios = antiguedad(yo?.start_date, hoy)
@@ -116,7 +121,7 @@ export default async function InicioPage() {
           autoevaluaciones: autoevaluaciones.abiertas
             .filter(a => !a.enviada)
             .map(a => ({ evaluacionId: a.evaluacionId, periodo: a.periodo })),
-          pulse: pulse.map(p => ({ rondaId: p.ronda.id, nombre: p.ronda.nombre, cierra: p.ronda.cierra ?? '' })),
+          pulse: pulse.map(p => ({ rondaId: p.ronda.id, nombre: p.ronda.nombre, cierra: p.ronda.cierra ? fechaCorta(`${p.ronda.cierra}T12:00:00Z`) : null })),
         })}
         ausentes={ausentesHoy(ausencias, hoy, employeeId)}
         salidas={proximasSalidas(ausencias, feriados.fechas, hoy, {

@@ -28,8 +28,17 @@ const OPCION = 'w-9 h-9 inline-flex items-center justify-center rounded-sm borde
 const OPCION_ELEGIDA = 'bg-brand-hover text-ink-0 border-brand-hover'
 const OPCION_LIBRE = 'bg-ink-0 text-ink-100 border-brand-20 hover:bg-brand-10'
 
+const MENSAJE_CONTACTO_VACIO = 'Escribe cómo quieres que te contacten'
+
 export function ResponderPulseView({ encuestas }: { encuestas: EncuestaParaResponder[] }) {
-  if (encuestas.length === 0) {
+  // Las confirmaciones viven acá, no en cada encuesta: al responder, la acción revalida y la página
+  // vuelve SIN esa encuesta, así que su componente se desmonta y perdería su estado. Este padre sí
+  // sobrevive al refresh.
+  const [enviadas, setEnviadas] = useState<{ id: string; nombre: string }[]>([])
+  const ids = new Set(enviadas.map(e => e.id))
+  const abiertas = encuestas.filter(e => !ids.has(e.id))
+
+  if (abiertas.length === 0 && enviadas.length === 0) {
     return (
       <EstadoVacio
         icono={CircleCheck}
@@ -40,12 +49,26 @@ export function ResponderPulseView({ encuestas }: { encuestas: EncuestaParaRespo
   }
   return (
     <div className="space-y-5">
-      {encuestas.map(e => <Encuesta key={e.id} encuesta={e} />)}
+      {enviadas.map(e => (
+        <EstadoVacio
+          key={e.id}
+          icono={CircleCheck}
+          titulo={`Gracias, tu respuesta a «${e.nombre}» quedó registrada`}
+          texto="Es anónima: tus respuestas no se vinculan contigo y solo se ven en grupos de 5 personas o más."
+        />
+      ))}
+      {abiertas.map(e => (
+        <Encuesta
+          key={e.id}
+          encuesta={e}
+          alEnviar={() => setEnviadas(x => [...x, { id: e.id, nombre: e.nombre }])}
+        />
+      ))}
     </div>
   )
 }
 
-function Encuesta({ encuesta }: { encuesta: EncuestaParaResponder }) {
+function Encuesta({ encuesta, alEnviar }: { encuesta: EncuestaParaResponder; alEnviar: () => void }) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [valores, setValores] = useState<Record<number, number>>({})
@@ -53,24 +76,16 @@ function Encuesta({ encuesta }: { encuesta: EncuestaParaResponder }) {
   const [pedirContacto, setPedirContacto] = useState(false)
   const [mensaje, setMensaje] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const [enviada, setEnviada] = useState(false)
 
   const obligatorias = encuesta.preguntas.filter(p => p.tipo === 'escala' || p.tipo === 'enps')
   const completa = obligatorias.every(p => valores[p.orden] !== undefined)
 
-  if (enviada) {
-    return (
-      <EstadoVacio
-        icono={CircleCheck}
-        titulo="Gracias: tu respuesta quedó registrada"
-        texto="Es anónima: RRHH solo ve resultados de grupos de 5 personas o más."
-      />
-    )
-  }
-
   function enviar(ev: React.FormEvent) {
     ev.preventDefault()
     if (isPending || !completa) return
+    // Mismo mensaje que el servidor: si pide contacto, tiene que decir cómo. Se frena acá para no
+    // gastar el envío (una sola oportunidad) en algo que el servidor rechazaría.
+    if (pedirContacto && !mensaje.trim()) { setError(MENSAJE_CONTACTO_VACIO); return }
     setError(null)
     const respuestas = encuesta.preguntas.flatMap((p): { orden: number; valor?: number; texto?: string }[] => {
       if (p.tipo === 'escala' || p.tipo === 'enps') return [{ orden: p.orden, valor: valores[p.orden]! }]
@@ -85,13 +100,13 @@ function Encuesta({ encuesta }: { encuesta: EncuestaParaResponder }) {
         contacto: { pedir: pedirContacto, mensaje: pedirContacto ? mensaje : '' },
       })
       if (!r.ok) { setError(r.error); return }
-      setEnviada(true)
+      alEnviar()
       router.refresh()
     })
   }
 
   return (
-    <form onSubmit={enviar} aria-label={encuesta.nombre} className="bg-ink-0 border border-brand-10 rounded-md overflow-hidden">
+    <form onSubmit={enviar} noValidate aria-label={encuesta.nombre} className="bg-ink-0 border border-brand-10 rounded-md overflow-hidden">
       <div className="px-4 py-3 border-b border-brand-10">
         <h2 className="text-subtitle text-brand-100">{encuesta.nombre}</h2>
         <p className="text-xs text-ink-60 mt-0.5">Cierra el {encuesta.cierra}</p>
@@ -170,8 +185,11 @@ function Encuesta({ encuesta }: { encuesta: EncuestaParaResponder }) {
                   <p className="text-xs text-warning-150 leading-relaxed max-w-2xl">
                     Esta solicitud va con tu nombre y solo lo ve RRHH. Tus respuestas de arriba siguen siendo anónimas: no se unen con ella.
                   </p>
+                  <p className="text-xs text-ink-60">Mensaje para RRHH (obligatorio): dinos cómo quieres que te contacten.</p>
                   <textarea
-                    aria-label="Mensaje para RRHH (opcional)"
+                    aria-label="Mensaje para RRHH"
+                    aria-required
+                    required
                     className={`${INP} min-h-16`}
                     maxLength={MAX_MENSAJE_CONTACTO}
                     value={mensaje}

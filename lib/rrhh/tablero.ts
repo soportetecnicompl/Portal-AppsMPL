@@ -182,7 +182,7 @@ export function pendientesDe(entrada: {
    * Encuestas Pulse abiertas para su grupo que todavía no respondió. Opcional: quien no la pasa
    * (los tests de antes del Pulse) obtiene el mismo tablero de siempre.
    */
-  pulse?: readonly { rondaId: string; nombre: string; cierra: string }[]
+  pulse?: readonly { rondaId: string; nombre: string; cierra: string | null }[]
 }): Pendiente[] {
   const p: Pendiente[] = []
 
@@ -234,7 +234,8 @@ export function pendientesDe(entrada: {
     p.push({
       clave: `pulse:${e.rondaId}`,
       etiqueta: 'Tienes una encuesta Pulse abierta',
-      detalle: `${e.nombre} · cierra el ${e.cierra}`,
+      // Sin fecha de cierre se omite la cláusula: "cierra el " sin fecha no dice nada.
+      detalle: e.cierra ? `${e.nombre} · cierra el ${e.cierra}` : e.nombre,
       href: '/portales/rrhh/pulse/responder',
     })
   }

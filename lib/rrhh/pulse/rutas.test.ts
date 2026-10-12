@@ -26,6 +26,15 @@ describe('responder el Pulse', () => {
     expect(s).toMatch(/pulse: pulse\.map\(/)
   })
 
+  it('una falla del Pulse no tumba el Inicio, y la fecha se formatea con el helper del repo', () => {
+    const s = leer('app/portales/rrhh/inicio/page.tsx')
+    const lineas = s.split(/\r?\n/)
+    const i = lineas.findIndex(l => l.includes('getRondasPendientes(ambito, employeeId, hoy)'))
+    expect(lineas.slice(i, i + 6).join(' ')).toMatch(/\.catch\(/)
+    expect(s).toMatch(/console\.error\([^)]*\.message/)
+    expect(s).toMatch(/fechaCorta\(/)
+  })
+
   it('la migaja nombra la pantalla de respuesta', () => {
     expect(rutaAMigaja('/portales/rrhh/pulse/responder').at(-1)?.label).toBe('Responder encuesta')
   })
