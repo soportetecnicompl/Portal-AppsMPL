@@ -262,10 +262,27 @@ with chequeos as (
             join pg_proc p on p.oid = t.tgfoid
            where t.tgrelid = 'public.rrhh_pulse_rondas'::regclass and not t.tgisinternal
              and t.tgname = 'rrhh_pulse_rondas_corte_fijo'
-             and (t.tgtype & 2) = 2 and (t.tgtype & 16) = 16
-             and p.proname = 'rrhh_pulse_rondas_corte_fijo'),
+             and (t.tgtype & 1) = 1 and (t.tgtype & 2) = 2 and (t.tgtype & 16) = 16
+             and (t.tgtype & (4 | 8 | 32)) = 0
+             and t.tgenabled = 'O'
+             and p.proname = 'rrhh_pulse_rondas_corte_fijo'
+             and p.proconfig::text like '%search_path=public%'),
          1,
-         'Sin el trigger, cambiar el corte de una ronda abierta reabriria la resta entre niveles'
+         'Tiene que ser por fila, ANTES de actualizar, solo en update, activo y con search_path fijo; si no, el corte se podria cambiar'
+
+  union all
+  select 26,
+         'La funcion del trigger impide cambiar el corte fuera de un borrador y volver a borrador',
+         (select case
+                   when pg_get_functiondef(p.oid) like '%new.corte <> old.corte and old.estado <> ''borrador''%'
+                    and pg_get_functiondef(p.oid) like '%old.estado <> ''borrador'' and new.estado = ''borrador''%' then 1
+                   else 0
+                 end
+            from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+           where n.nspname = 'public' and p.proname = 'rrhh_pulse_rondas_corte_fijo'
+           limit 1),
+         1,
+         'Sin la segunda regla, una ronda publicada podria volver a borrador, cambiar de corte y republicarse'
 )
 select orden, chequeo, obtenido, esperado,
        case when obtenido = esperado then 'OK' else 'FALLA' end as veredicto,

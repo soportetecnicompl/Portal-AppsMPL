@@ -31,6 +31,12 @@
 -- rondas y después `vacuum full rrhh_pulse_respuestas` (la columna fecha, ya eliminada, sigue en el
 -- disco hasta que la tabla se reescriba).
 --
+-- ── El corte de los resultados ──
+-- Cada ronda se publica por UN solo corte (departamento o sede), y queda fijo al publicarla: publicar
+-- dos niveles de las mismas respuestas permitiría restar un nivel del otro y aislar grupos chicos.
+-- Por eso el trigger rrhh_pulse_rondas_corte_fijo impide cambiarlo fuera del borrador y impide que
+-- una ronda publicada vuelva a borrador.
+--
 -- Una ronda mezclada es definitiva: el responder la rechaza (mezclada_el no es null) y mezclar no
 -- acepta borradores. La aplicación nunca reabre una ronda cerrada; si algún día lo hiciera, tendría
 -- que decidir qué hacer con las respuestas ya mezcladas.
@@ -109,13 +115,17 @@ alter table rrhh_pulse_rondas
   add constraint rrhh_pulse_rondas_corte_check
     check (corte in ('departamento', 'sede'));
 
--- El corte es inmutable en cuanto la ronda sale de borrador.
+-- El corte es inmutable en cuanto la ronda sale de borrador, y una ronda publicada no vuelve a
+-- borrador: si volviera, se cambiaría el corte ahí y se republicaría.
 create or replace function rrhh_pulse_rondas_corte_fijo()
 returns trigger
 language plpgsql
 set search_path = public
 as $$
 begin
+  if old.estado <> 'borrador' and new.estado = 'borrador' then
+    raise exception 'Una encuesta publicada no vuelve a borrador';
+  end if;
   if new.corte <> old.corte and old.estado <> 'borrador' then
     raise exception 'El corte de una encuesta no se cambia una vez publicada';
   end if;

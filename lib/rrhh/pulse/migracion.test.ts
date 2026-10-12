@@ -37,6 +37,10 @@ function funcionMezclar(): string {
   return m![1]!
 }
 
+/** Un `create trigger` sobre las respuestas (con o sin esquema, con o sin comillas), acotado a su sentencia. */
+const TRIGGER_EN_RESPUESTAS =
+  /create\s+(or replace\s+)?(constraint\s+)?trigger[^;]*\bon\s+(only\s+)?(public\.)?"?rrhh_pulse_respuestas"?\b/i
+
 const TABLAS = [
   'rrhh_pulse_preguntas', 'rrhh_pulse_rondas', 'rrhh_pulse_ronda_preguntas',
   'rrhh_pulse_participacion', 'rrhh_pulse_respuestas', 'rrhh_pulse_contactos',
@@ -64,8 +68,19 @@ describe('la migración del Pulse', () => {
     }
   })
 
+  it('el detector de triggers sobre las respuestas atrapa el esquema calificado y los identificadores con comillas', () => {
+    for (const s of [
+      'create trigger t before insert on rrhh_pulse_respuestas for each row execute function f()',
+      'create trigger t before insert on public.rrhh_pulse_respuestas for each row execute function f()',
+      'create trigger t before insert on "rrhh_pulse_respuestas" for each row execute function f()',
+      'create or replace trigger t after insert on only public."rrhh_pulse_respuestas" execute function f()',
+    ]) expect(s, s).toMatch(TRIGGER_EN_RESPUESTAS)
+    expect('create trigger t before update on rrhh_pulse_rondas for each row execute function f();\ncreate index i on rrhh_pulse_respuestas (x)')
+      .not.toMatch(TRIGGER_EN_RESPUESTAS)
+  })
+
   it('nada crea triggers ni secuencias sobre las respuestas', () => {
-    expect(codigo).not.toMatch(/create\s+(or replace\s+)?(constraint\s+)?trigger[^;]*\bon\s+(only\s+)?rrhh_pulse_respuestas\b/i)
+    expect(codigo).not.toMatch(TRIGGER_EN_RESPUESTAS)
     expect(codigo).not.toMatch(/create\s+(temp\w*\s+|unlogged\s+)?sequence/i)
     expect(codigo).not.toMatch(/\b(big|small)?serial\b|nextval/i)
   })
@@ -198,6 +213,9 @@ describe('la migración del Pulse', () => {
   it('el corte no cambia una vez que la ronda sale de borrador (trigger idempotente)', () => {
     expect(codigo).toMatch(/create or replace function rrhh_pulse_rondas_corte_fijo\(\)/)
     expect(codigo).toMatch(/new\.corte <> old\.corte and old\.estado <> 'borrador'/)
+    // Sin volver a borrador: si no, el corte se podría cambiar en el borrador y republicar.
+    expect(codigo).toMatch(/old\.estado <> 'borrador' and new\.estado = 'borrador'/)
+    expect(codigo).toMatch(/raise exception 'Una encuesta publicada no vuelve a borrador'/)
     expect(codigo).toMatch(/drop trigger if exists rrhh_pulse_rondas_corte_fijo on rrhh_pulse_rondas;/)
     expect(codigo).toMatch(/create trigger rrhh_pulse_rondas_corte_fijo\s+before update on rrhh_pulse_rondas/)
   })
@@ -212,6 +230,7 @@ describe('la migración del Pulse', () => {
     expect(SQL).toMatch(/PITR/)
     expect(SQL).toMatch(/vacuum full rrhh_pulse_respuestas/i)
     expect(SQL).toMatch(/una ronda mezclada es definitiva/i)
+    expect(SQL).toMatch(/dos niveles de las mismas respuestas permitiría restar un nivel del otro/i)
   })
 
   it('no toca employees ni ninguna tabla existente', () => {
