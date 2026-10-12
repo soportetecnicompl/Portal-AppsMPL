@@ -41,7 +41,7 @@ describe('evaluaciones', () => {
       e('borrador', '2026-03-05T10:00:00Z'),
       e('enviada', '2026-03-10T10:00:00Z', '2026-03-12T10:00:00Z'),
       e('firmada', '2026-03-31T23:00:00Z'),
-      e('firmada', '2026-04-01T00:00:00Z'),   // fuera
+      e('firmada', '2026-04-01T06:00:00Z'),   // fuera: medianoche del 1 de abril en Honduras
       e('borrador', '2026-02-28T23:59:59Z'),  // fuera
     ], { desde: '2026-03-01', hasta: '2026-03-31' })
     expect(r).toEqual({ borrador: 1, enviada: 1, firmada: 1 })

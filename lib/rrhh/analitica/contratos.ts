@@ -1,4 +1,5 @@
 import { diferenciaEnDias } from '@/lib/rrhh/tablero'
+import { diaEnHonduras } from './dia-en-honduras'
 import type { Rango } from './tipos'
 
 /**
@@ -52,7 +53,7 @@ export function cubetasDeVencimiento(contratos: readonly ContratoAnalitico[], ho
 export function evaluacionesDelPeriodo(evals: readonly EvaluacionAnalitica[], r: Rango) {
   const cuenta = { borrador: 0, enviada: 0, firmada: 0 }
   for (const e of evals) {
-    const dia = e.created_at.slice(0, 10)
+    const dia = diaEnHonduras(e.created_at)
     if (dia < r.desde || dia > r.hasta) continue
     if (e.estado === 'borrador' || e.estado === 'enviada' || e.estado === 'firmada') cuenta[e.estado]++
   }
@@ -62,7 +63,7 @@ export function evaluacionesDelPeriodo(evals: readonly EvaluacionAnalitica[], r:
 /** Enviadas y sin firmar hace MÁS de `dias` días (30 días justos todavía no cuentan). */
 export function evaluacionesSinFirmar(evals: readonly EvaluacionAnalitica[], hoy: string, dias = 30): number {
   return evals.filter(
-    e => e.estado === 'enviada' && e.enviada_el && diferenciaEnDias(e.enviada_el.slice(0, 10), hoy) > dias,
+    e => e.estado === 'enviada' && e.enviada_el && diferenciaEnDias(diaEnHonduras(e.enviada_el), hoy) > dias,
   ).length
 }
 
