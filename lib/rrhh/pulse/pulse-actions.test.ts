@@ -4,13 +4,18 @@ import { ambitoUna } from '@/lib/empresas/ambito'
 import type { RondaParaResponder } from './tipos'
 
 const m = vi.hoisted(() => ({
+  ErrorRrhh: class ErrorRrhh extends Error {
+    constructor(public readonly motivo: string, mensaje: string) { super(mensaje) }
+  },
   requireRrhhPerms: vi.fn(),
   miColaboradorId: vi.fn(),
   getRondasPendientes: vi.fn(),
   registrarRespuesta: vi.fn(),
   revalidatePath: vi.fn(),
 }))
-vi.mock('@/lib/rrhh/guard', () => ({ requireRrhhPerms: m.requireRrhhPerms, miColaboradorId: m.miColaboradorId }))
+vi.mock('@/lib/rrhh/guard', () => ({
+  requireRrhhPerms: m.requireRrhhPerms, miColaboradorId: m.miColaboradorId, ErrorRrhh: m.ErrorRrhh,
+}))
 vi.mock('./pulse-server', () => ({ getRondasPendientes: m.getRondasPendientes, registrarRespuesta: m.registrarRespuesta }))
 vi.mock('next/cache', () => ({ revalidatePath: m.revalidatePath }))
 vi.mock('@/lib/fechas', () => ({ fechaEnHonduras: () => '2026-10-15' }))
@@ -49,13 +54,57 @@ describe('responderPulse', () => {
     expect(m.registrarRespuesta).not.toHaveBeenCalled()
   })
 
-  it('sin sesión o sin acceso devuelve { ok: false }, sin filtrar el motivo interno ni escribir', async () => {
-    m.requireRrhhPerms.mockRejectedValue(new Error('No autenticado: detalle interno'))
+  it.each(['no_autenticado', 'sin_acceso'])('%s devuelve { ok: false } de acceso, sin filtrar el motivo interno ni escribir', async motivo => {
+    m.requireRrhhPerms.mockRejectedValue(new m.ErrorRrhh(motivo, 'detalle interno'))
     const r = await responderPulse(ENVIO)
-    expect(r.ok).toBe(false)
-    expect(JSON.stringify(r)).not.toContain('detalle interno')
+    expect(r).toEqual({ ok: false, error: 'No tienes acceso para responder esta encuesta' })
     expect(m.getRondasPendientes).not.toHaveBeenCalled()
     expect(m.registrarRespuesta).not.toHaveBeenCalled()
+  })
+
+  it('sin_vinculo desde el guard da el mensaje del padrón', async () => {
+    m.requireRrhhPerms.mockRejectedValue(new m.ErrorRrhh('sin_vinculo', 'detalle interno'))
+    expect(await responderPulse(ENVIO)).toEqual({ ok: false, error: 'Tu usuario no está vinculado a un colaborador del padrón' })
+  })
+
+  it.each(['padron_excedido', 'sin_empresas'])('%s da el mensaje genérico de reintento', async motivo => {
+    m.requireRrhhPerms.mockRejectedValue(new m.ErrorRrhh(motivo, 'detalle interno'))
+    const r = await responderPulse(ENVIO)
+    expect(r).toEqual({ ok: false, error: 'No se pudo comprobar tu acceso, inténtalo de nuevo' })
+    expect(m.registrarRespuesta).not.toHaveBeenCalled()
+  })
+
+  it('un error que no es del guard (base caída, red) se relanza, no se disfraza de falta de acceso', async () => {
+    m.requireRrhhPerms.mockRejectedValue(new Error('fetch failed'))
+    await expect(responderPulse(ENVIO)).rejects.toThrow('fetch failed')
+    expect(m.registrarRespuesta).not.toHaveBeenCalled()
+  })
+
+  it('una ronda con otro id entre los pendientes no sirve', async () => {
+    m.getRondasPendientes.mockResolvedValue([{ ...PENDIENTE, ronda: { ...PENDIENTE.ronda, id: '22222222-2222-4222-8222-222222222222' } }])
+    const r = await responderPulse(ENVIO)
+    expect(r.ok).toBe(false)
+    expect(m.registrarRespuesta).not.toHaveBeenCalled()
+  })
+
+  it('con dos pendientes valida contra las preguntas de la ronda enviada, no la primera', async () => {
+    const OTRA = '22222222-2222-4222-8222-222222222222'
+    const otra: RondaParaResponder = {
+      ronda: { ...PENDIENTE.ronda, id: OTRA },
+      preguntas: [{ ronda_id: OTRA, orden: 1, texto: 'Otra', tipo: 'escala' }],
+    }
+    m.getRondasPendientes.mockResolvedValue([otra, PENDIENTE])
+    expect(await responderPulse(ENVIO)).toEqual({ ok: true })
+    const { filas, rondaId } = m.registrarRespuesta.mock.calls[0]![0] as { filas: unknown[]; rondaId: string }
+    expect(rondaId).toBe(RONDA)
+    expect(filas).toHaveLength(3)
+  })
+
+  it('un issue de zod sin mensaje propio no filtra el inglés por defecto', async () => {
+    for (const malo of [{ rondaId: RONDA, contacto: ENVIO.contacto }, { ...ENVIO, respuestas: 'no' }, null]) {
+      expect(await responderPulse(malo)).toEqual({ ok: false, error: 'La respuesta no es válida' })
+    }
+    expect(m.getRondasPendientes).not.toHaveBeenCalled()
   })
 
   it('una entrada malformada se rechaza antes de leer nada', async () => {

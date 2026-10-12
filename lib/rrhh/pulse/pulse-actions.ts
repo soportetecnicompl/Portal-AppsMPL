@@ -1,7 +1,7 @@
 'use server'
 import { revalidatePath } from 'next/cache'
 import { fechaEnHonduras } from '@/lib/fechas'
-import { miColaboradorId, requireRrhhPerms } from '@/lib/rrhh/guard'
+import { ErrorRrhh, miColaboradorId, requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getRondasPendientes, registrarRespuesta } from './pulse-server'
 import { barajar, envioPulseSchema, validarEnvio } from './respuesta'
 
@@ -25,14 +25,31 @@ import { barajar, envioPulseSchema, validarEnvio } from './respuesta'
  * Tampoco registra nada en consola: ni las respuestas ni la persona.
  */
 
+const MENSAJES_DEL_ESQUEMA = /^(La encuesta no es válida|Un comentario no puede|El mensaje no puede|Demasiadas respuestas)/
+
 export async function responderPulse(entrada: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
   let email: string
   let ambito: Awaited<ReturnType<typeof requireRrhhPerms>>['ambito']
   try {
     ;({ email, ambito } = await requireRrhhPerms())
-  } catch {
-    // Sin sesión o sin acceso: mismo molde de resultado, sin el motivo interno.
-    return { ok: false, error: 'No tienes acceso para responder esta encuesta' }
+  } catch (e) {
+    // Solo los errores del guard se traducen; cualquier otro (base en pausa, red) se relanza
+    // para no disfrazarlo de falta de acceso.
+    if (!(e instanceof ErrorRrhh)) throw e
+    switch (e.motivo) {
+      case 'sin_vinculo':
+        return { ok: false, error: 'Tu usuario no está vinculado a un colaborador del padrón' }
+      case 'no_autenticado':
+      case 'sin_acceso':
+        return { ok: false, error: 'No tienes acceso para responder esta encuesta' }
+      case 'padron_excedido':
+      case 'sin_empresas':
+        return { ok: false, error: 'No se pudo comprobar tu acceso, inténtalo de nuevo' }
+      default: {
+        const _exhaustivo: never = e.motivo
+        return _exhaustivo
+      }
+    }
   }
 
   const employeeId = await miColaboradorId(email)
@@ -40,7 +57,9 @@ export async function responderPulse(entrada: unknown): Promise<{ ok: true } | {
 
   const parseado = envioPulseSchema.safeParse(entrada)
   if (!parseado.success) {
-    return { ok: false, error: parseado.error.issues[0]?.message ?? 'La respuesta no es válida' }
+    // Solo se muestran los mensajes escritos en esquema; los de zod por defecto (en inglés) no.
+    const msg = parseado.error.issues[0]?.message ?? ''
+    return { ok: false, error: MENSAJES_DEL_ESQUEMA.test(msg) ? msg : 'La respuesta no es válida' }
   }
   const envio = parseado.data
 
