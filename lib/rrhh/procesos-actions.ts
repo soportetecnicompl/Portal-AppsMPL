@@ -1,4 +1,5 @@
 'use server'
+import { fechaEnHonduras } from '@/lib/fechas'
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA } from './alcance'
@@ -170,7 +171,7 @@ export async function materializarTickets(
     return { ok: false, error: 'No tenés permiso para abrir tickets en la cola de IT' }
   }
 
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
   const proceso = await getProceso(alcance, ambito, procesoId, hoy)
   if (!proceso) return { ok: false, error: 'El proceso no existe o está fuera de tu alcance' }
   if (proceso.estado === 'completado' || proceso.estado === 'cancelado') {
@@ -283,7 +284,7 @@ async function tareaDelAlcance(
 
   // El alcance se comprueba a través del proceso: la tarea no tiene `employee_id` propio, y
   // `getProceso` ya aplica el filtro en la misma consulta que el id.
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
   const proceso = await getProceso(alcance, ambito, fila.proceso_id, hoy)
   if (!proceso) return { ok: false, error: 'Esa tarea pertenece a un proceso fuera de tu alcance' }
 
@@ -374,7 +375,7 @@ export async function cerrarProceso(procesoId: string): Promise<Resultado> {
   const { perms, alcance, ambito } = await requireRrhhPerms()
   if (!perms.canEdit) return { ok: false, error: 'No tenés permiso para cerrar procesos' }
 
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
   const proceso = await getProceso(alcance, ambito, procesoId, hoy)
   if (!proceso) return { ok: false, error: 'El proceso no existe o está fuera de tu alcance' }
   if (proceso.estado === 'completado') return { ok: false, error: 'El proceso ya está cerrado' }
@@ -446,7 +447,7 @@ export async function cancelarProceso(procesoId: string, motivo: string): Promis
   if (!perms.canEdit) return { ok: false, error: 'No tenés permiso para cancelar procesos' }
   if (!motivo.trim()) return { ok: false, error: 'Escribí el motivo de la cancelación' }
 
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
   const proceso = await getProceso(alcance, ambito, procesoId, hoy)
   if (!proceso) return { ok: false, error: 'El proceso no existe o está fuera de tu alcance' }
   if (proceso.estado === 'completado') {

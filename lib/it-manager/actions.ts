@@ -1,4 +1,5 @@
 'use server'
+import { fechaEnHonduras } from '@/lib/fechas'
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
 import { requireITManagerPerms } from './guard'
@@ -260,7 +261,7 @@ export async function assignAsset(assetId: string, employeeId: string | null): P
   if (empresaEmpleado && empresaEmpleado !== asset.empresa_id) return { error: CRUCE_EQUIPO }
 
   const update = employeeId
-    ? { status: 'assigned', assigned_to_id: employeeId, assigned_date: new Date().toISOString().slice(0, 10) }
+    ? { status: 'assigned', assigned_to_id: employeeId, assigned_date: fechaEnHonduras() }
     : { status: 'available', assigned_to_id: null, assigned_date: null }
 
   const error = await db.escribir('assets', assetId, update, 'Ese equipo')
@@ -391,7 +392,7 @@ export async function assignLicense(licenseId: string, employeeId: string): Prom
   const { error } = await sb.from('license_assignments').insert({
     license_id: licenseId,
     employee_id: employeeId,
-    assigned_date: new Date().toISOString().slice(0, 10),
+    assigned_date: fechaEnHonduras(),
     empresa_id: lic.empresa_id,
   })
   if (error) {
@@ -592,7 +593,7 @@ export async function asignarConVinculados(
   }
 
   const update = employeeId
-    ? { status: 'assigned', assigned_to_id: employeeId, assigned_date: new Date().toISOString().slice(0, 10) }
+    ? { status: 'assigned', assigned_to_id: employeeId, assigned_date: fechaEnHonduras() }
     : { status: 'available', assigned_to_id: null, assigned_date: null }
 
   // Un solo UPDATE con `in`, acotado por ámbito: es atómico, así que el conjunto nunca queda a

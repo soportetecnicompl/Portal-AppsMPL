@@ -15,7 +15,7 @@ vi.mock('@/lib/rrhh/analitica/libro', () => ({
   libroDeAnalitica: (...a: unknown[]) => libroDeAnalitica(...a),
   nombreDeLibro: () => 'analitica-rrhh-2026-03-01-a-2026-03-31.xlsx',
 }))
-vi.mock('@/lib/it-manager/fechas', () => ({ fechaEnHonduras: () => '2026-03-20' }))
+vi.mock('@/lib/fechas', () => ({ fechaEnHonduras: () => '2026-03-20' }))
 
 import { GET } from '@/app/portales/rrhh/analitica/exportar/route'
 import { ErrorRrhh } from '@/lib/rrhh/guard'

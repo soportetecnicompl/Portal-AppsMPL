@@ -1,4 +1,5 @@
 'use server'
+import { fechaEnHonduras } from '@/lib/fechas'
 import { revalidatePath } from 'next/cache'
 import { requireRrhhPerms } from './guard'
 import {
@@ -54,7 +55,7 @@ export async function enviarAvisosDeVencimiento(): Promise<
     }
   }
 
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
 
   try {
     // Los MISMOS dos procesos que corre el cron, en el mismo orden. Si el botón corriera sólo uno,

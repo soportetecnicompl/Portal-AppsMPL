@@ -1,3 +1,4 @@
+import { fechaEnHonduras } from '@/lib/fechas'
 import { miColaboradorId, requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getColaborador } from '@/lib/rrhh/queries'
 import { getSaldo } from '@/lib/rrhh/saldo-server'
@@ -24,7 +25,7 @@ import { CalendarPlus, UserX } from 'lucide-react'
  */
 export default async function MisVacacionesPage() {
   const { email, alcance, ambito } = await requireRrhhPerms()
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
 
   const employeeId = await miColaboradorId(email)
 

@@ -1,3 +1,4 @@
+import { fechaEnHonduras } from '@/lib/fechas'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getAusenciasDelRango, getFeriados, getSolicitudes } from '@/lib/rrhh/solicitudes'
 import { getColaboradores } from '@/lib/rrhh/queries'
@@ -12,7 +13,7 @@ import { Migaja } from '@/components/migaja'
 
 export default async function VacacionesPage() {
   const { email, perms, alcance, ambito } = await requireRrhhPerms()
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
   const anioActual = Number(hoy.slice(0, 4))
 
   const [solicitudes, colaboradores, feriados, politica] = await Promise.all([
