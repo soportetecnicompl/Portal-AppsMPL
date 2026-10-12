@@ -46,9 +46,9 @@ with chequeos as (
          (select count(*)::int from information_schema.columns
            where table_schema = 'public' and table_name = 'rrhh_pulse_respuestas'
              and (data_type like 'timestamp%' or data_type like 'time %' or data_type = 'time'
-                  or column_name in ('created_at', 'hora'))),
+                  or column_name in ('employee_id', 'created_at', 'updated_at', 'fecha', 'hora'))),
          0,
-         'Con hora se podrian cruzar con la participacion por el momento en que se escribieron'
+         'Con hora o con dia se podrian cruzar con la participacion (que si guarda su fecha)'
 
   union all
   select 5,
@@ -111,6 +111,85 @@ with chequeos as (
          (select case when count(*) > 0 then 1 else 0 end from rrhh_pulse_preguntas),
          1,
          'Sin preguntas no se puede crear ninguna ronda'
+
+  union all
+  select 12,
+         'anon y authenticated NO tienen ningun privilegio sobre las seis tablas',
+         (select count(*)::int
+            from (values ('rrhh_pulse_preguntas'), ('rrhh_pulse_rondas'), ('rrhh_pulse_ronda_preguntas'),
+                         ('rrhh_pulse_participacion'), ('rrhh_pulse_respuestas'), ('rrhh_pulse_contactos')) t(nombre)
+            cross join (values ('anon'), ('authenticated')) r(rol)
+            cross join (values ('select'), ('insert'), ('update'), ('delete'), ('truncate'), ('references'), ('trigger')) p(privilegio)
+           where has_table_privilege(r.rol, 'public.' || t.nombre, p.privilegio)),
+         0,
+         'Con cualquier privilegio, la clave publica podria leer o escribir por la API'
+
+  union all
+  select 13,
+         'Las dos funciones NO son ejecutables por anon ni authenticated, y SI por service_role',
+         (select (case when has_function_privilege('anon', 'public.rrhh_pulse_mezclar(uuid)', 'execute') then 1 else 0 end)
+               + (case when has_function_privilege('authenticated', 'public.rrhh_pulse_mezclar(uuid)', 'execute') then 1 else 0 end)
+               + (case when has_function_privilege('service_role', 'public.rrhh_pulse_mezclar(uuid)', 'execute') then 0 else 1 end)
+               + (case when has_function_privilege('anon', 'public.rrhh_pulse_responder(uuid, uuid, jsonb, text)', 'execute') then 1 else 0 end)
+               + (case when has_function_privilege('authenticated', 'public.rrhh_pulse_responder(uuid, uuid, jsonb, text)', 'execute') then 1 else 0 end)
+               + (case when has_function_privilege('service_role', 'public.rrhh_pulse_responder(uuid, uuid, jsonb, text)', 'execute') then 0 else 1 end)),
+         0,
+         'Mezclar y responder solo las llama el servidor del portal'
+
+  union all
+  select 14,
+         'El id de las respuestas es uuid con gen_random_uuid()',
+         (select count(*)::int from information_schema.columns
+           where table_schema = 'public' and table_name = 'rrhh_pulse_respuestas'
+             and column_name = 'id' and data_type = 'uuid'
+             and column_default like '%gen_random_uuid()%'),
+         1,
+         'Un id secuencial o con hora delataria el orden en que se respondio'
+
+  union all
+  select 15,
+         'Las respuestas no tienen triggers',
+         (select count(*)::int from pg_trigger
+           where tgrelid = 'public.rrhh_pulse_respuestas'::regclass and not tgisinternal),
+         0,
+         'Un trigger podria copiar quien o cuando responde a otra tabla'
+
+  union all
+  select 16,
+         'La participacion no guarda respuestas (valor, texto, tipo)',
+         (select count(*)::int from information_schema.columns
+           where table_schema = 'public' and table_name = 'rrhh_pulse_participacion'
+             and column_name in ('valor', 'texto', 'tipo', 'orden', 'orden_pregunta')),
+         0,
+         'Participacion dice quien respondio, nunca que'
+
+  union all
+  select 17,
+         'Las rondas tienen mezclada_el',
+         (select count(*)::int from information_schema.columns
+           where table_schema = 'public' and table_name = 'rrhh_pulse_rondas'
+             and column_name = 'mezclada_el'),
+         1,
+         'Sin ella rrhh_pulse_mezclar falla'
+
+  union all
+  select 18,
+         'Las dos funciones fijan el search_path',
+         (select count(*)::int
+            from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+           where n.nspname = 'public' and p.proname in ('rrhh_pulse_responder', 'rrhh_pulse_mezclar')
+             and p.proconfig::text like '%search_path=public%'),
+         2,
+         'Sin search_path fijo, un esquema ajeno podria sustituir tablas de la funcion'
+
+  union all
+  select 19,
+         'La participacion no se borra en cascada con la persona',
+         (select count(*)::int from pg_constraint
+           where conrelid = 'public.rrhh_pulse_participacion'::regclass
+             and contype = 'f' and confrelid = 'public.employees'::regclass and confdeltype = 'r'),
+         1,
+         'En cascada, borrar a una persona falsearia la tasa de participacion'
 )
 select orden, chequeo, obtenido, esperado,
        case when obtenido = esperado then 'OK' else 'FALLA' end as veredicto,
