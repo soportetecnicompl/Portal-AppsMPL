@@ -142,8 +142,6 @@ describe('paraResponder', () => {
     const r: RondaParaResponder = {
       ronda: {
         id: 'r1', nombre: 'Clima de octubre', estado: 'abierta', abre: '2026-10-01', cierra: '2026-10-31',
-        empresa_id: 'mpl', departamento_id: null, sede: null, corte: 'sede',
-        creada_por: 'rrhh@mpl.hn', created_at: '2026-10-01T12:00:00Z', mezclada_el: null,
       },
       preguntas: PREGUNTAS.slice(0, 1),
     }

@@ -46,6 +46,7 @@ describe('getRondasPendientes', () => {
         ronda('r6', { abre: '2026-10-20' }),         // todavía no abre
         ronda('r7', { empresa_id: 'emp-aisa' }),     // otra empresa (el doble no filtra: lo frena el destino)
         ronda('r8', { mezclada_el: '2026-10-10T00:00:00Z' }), // ya mezclada: definitiva
+        ronda('r9', { estado: 'cerrada' }),                   // cerrada aunque las fechas y el destino sirvan
       ],
       error: null,
     })

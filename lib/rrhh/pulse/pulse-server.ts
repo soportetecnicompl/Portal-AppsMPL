@@ -68,8 +68,8 @@ export async function getRondasPendientes(
     .filter(r => !respondidas.has(r.id))
     .map(r => ({
       // Al navegador solo llega lo que la pantalla necesita: ni el corte, ni la mezcla, ni la
-      // empresa, ni quién la creó. El tipo declarado es RondaPulse; lo demás se omite a propósito.
-      ronda: { id: r.id, nombre: r.nombre, estado: r.estado, abre: r.abre, cierra: r.cierra } as RondaPulse,
+      // empresa, ni quién la creó. El tipo (RondaVisible) lo dice; lo demás se omite a propósito.
+      ronda: { id: r.id, nombre: r.nombre, estado: r.estado, abre: r.abre, cierra: r.cierra },
       preguntas: todas
         .filter(p => p.ronda_id === r.id)
         .map(p => ({ ronda_id: p.ronda_id, orden: p.orden, texto: p.texto, tipo: p.tipo }))

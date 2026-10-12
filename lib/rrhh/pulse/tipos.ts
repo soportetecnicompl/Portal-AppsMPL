@@ -78,7 +78,7 @@ export interface PreguntaDeRonda {
 
 /** Una ronda que una persona puede responder hoy, con sus preguntas en orden. */
 export interface RondaParaResponder {
-  ronda: RondaPulse
+  ronda: RondaVisible
   preguntas: PreguntaDeRonda[]
 }
 
