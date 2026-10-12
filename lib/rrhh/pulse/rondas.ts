@@ -15,9 +15,22 @@ import {
 
 const FECHA_ISO = /^\d{4}-\d{2}-\d{2}$/
 
+/** ¿Existe ese día? Aritmética de calendario, sin `Date`: 2026-02-31 y 2026-13-01 no existen. */
+function existeEnElCalendario(f: string): boolean {
+  const [a, m, d] = f.split('-').map(Number) as [number, number, number]
+  if (m < 1 || m > 12 || d < 1) return false
+  const bisiesto = (a % 4 === 0 && a % 100 !== 0) || a % 400 === 0
+  const dias = [31, bisiesto ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1]!
+  return d <= dias
+}
+
 /** Fecha 'AAAA-MM-DD' o vacía; la vacía se guarda como null (un borrador puede no tener fechas). */
 const fechaOpcional = z
-  .union([z.literal(''), z.null(), z.string().regex(FECHA_ISO, 'La fecha debe tener el formato AAAA-MM-DD')])
+  .union([
+    z.literal(''),
+    z.null(),
+    z.string().regex(FECHA_ISO, 'La fecha debe tener el formato AAAA-MM-DD').refine(existeEnElCalendario, 'La fecha no existe en el calendario'),
+  ])
   .transform(v => (v === '' ? null : v))
 
 /** Nulo = todos los departamentos. */
@@ -101,7 +114,8 @@ export function accionesPermitidas(estado: EstadoRonda): AccionRonda[] {
   }
 }
 
-/** Las únicas aristas del ciclo de vida. Nunca vuelve a borrador ni se reabre una cerrada (el trigger SQL lo repite). */
+/** Las únicas aristas del ciclo de vida. Nunca vuelve a borrador ni se reabre una cerrada (el trigger SQL solo impide volver a borrador;
+ * cerrada→abierta lo impide únicamente la app: toda acción que cambie `estado` debe consultar esto). */
 export function transicionPermitida(de: EstadoRonda, a: EstadoRonda): boolean {
   return (de === 'borrador' && a === 'abierta') || (de === 'abierta' && a === 'cerrada')
 }
@@ -143,8 +157,12 @@ export function validarParaAbrir(
   return { ok: true }
 }
 
+const SUFIJO_COPIA = ' (copia)'
+
+/** Siempre termina en " (copia)": se recorta la BASE (por puntos de código, sin partir un emoji). */
 export function nombreDeCopia(nombre: string): string {
-  return `${nombre} (copia)`.slice(0, MAX_NOMBRE_RONDA)
+  const base = Array.from(nombre).slice(0, MAX_NOMBRE_RONDA - SUFIJO_COPIA.length).join('')
+  return `${base}${SUFIJO_COPIA}`
 }
 
 export interface FilaPreguntaDeRonda {
@@ -169,6 +187,17 @@ export function copiarPreguntas(
     filas.push({ orden: i + 1, texto: p.texto, tipo: p.tipo })
   }
   return { ok: true, filas }
+}
+
+/**
+ * Duplicar: las preguntas CONGELADAS de la ronda de origen (rrhh_pulse_ronda_preguntas), tal cual:
+ * orden y texto exactos, sin pasar por el catálogo (pudo editarse o desactivarse después).
+ */
+export function copiarPreguntasDeRonda(
+  filas: readonly FilaPreguntaDeRonda[],
+): { ok: true; filas: FilaPreguntaDeRonda[] } | { ok: false; error: string } {
+  if (filas.length === 0) return { ok: false, error: 'La ronda de origen no tiene preguntas que copiar' }
+  return { ok: true, filas: filas.map(f => ({ orden: f.orden, texto: f.texto, tipo: f.tipo })) }
 }
 
 /** Lo que la lista de rondas muestra. Ni la empresa ni quién la creó. */

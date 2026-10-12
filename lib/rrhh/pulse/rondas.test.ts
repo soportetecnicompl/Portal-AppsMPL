@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  accionesPermitidas, copiarPreguntas, datosParaDuplicar, describirDestino, nombreDeCopia, paraLista, preguntaSchema, puede,
+  accionesPermitidas, copiarPreguntas, copiarPreguntasDeRonda, datosParaDuplicar, describirDestino, nombreDeCopia, paraLista, preguntaSchema, puede,
   puedeCambiarCorte, rondaEdicionSchema, rondaSchema, transicionPermitida, validarParaAbrir,
 } from './rondas'
 import type { PreguntaPulse, RondaPulse } from './tipos'
@@ -187,5 +187,58 @@ describe('la lista de rondas', () => {
       destino: 'Operaciones', departamentoId: DEP, sede: null, corte: 'departamento', preguntas: 4, participaciones: 12,
     })
     expect(paraLista(r, NOMBRES, false).participaciones).toBeNull()
+  })
+})
+
+describe('duplicar copia las preguntas CONGELADAS de la ronda de origen', () => {
+  const FILAS = [
+    { orden: 3, texto: 'Pregunta tres', tipo: 'escala' as const },
+    { orden: 7, texto: 'Otra, con "comillas"  ', tipo: 'abierta' as const },
+  ]
+  it('conserva orden y texto tal cual, sin renumerar ni consultar el catálogo', () => {
+    expect(copiarPreguntasDeRonda(FILAS)).toEqual({ ok: true, filas: FILAS })
+  })
+  it('no muta la entrada y devuelve filas nuevas', () => {
+    const antes = JSON.stringify(FILAS)
+    const r = copiarPreguntasDeRonda(FILAS)
+    expect(JSON.stringify(FILAS)).toBe(antes)
+    expect(r.ok && r.filas[0]).not.toBe(FILAS[0])
+  })
+  it('una ronda sin preguntas no se duplica', () => {
+    expect(copiarPreguntasDeRonda([])).toEqual({ ok: false, error: 'La ronda de origen no tiene preguntas que copiar' })
+  })
+})
+
+describe('fechas reales', () => {
+  it('rechaza días imposibles con un mensaje claro y acepta bisiestos', () => {
+    for (const f of ['2026-02-31', '2026-13-01', '2026-00-10', '2026-04-31', '2027-02-29']) {
+      const r = rondaEdicionSchema.safeParse({ ...BASE, abre: f })
+      expect(r.success, f).toBe(false)
+      expect(r.error?.issues[0]?.message).toBe('La fecha no existe en el calendario')
+    }
+    expect(rondaEdicionSchema.safeParse({ ...BASE, abre: '2028-02-29' }).success).toBe(true)
+  })
+})
+
+describe('copias: bordes', () => {
+  it('nombreDeCopia conserva el sufijo y recorta la base por puntos de código', () => {
+    const largo = nombreDeCopia('x'.repeat(120))
+    expect(Array.from(largo).length).toBe(120)
+    expect(largo.endsWith(' (copia)')).toBe(true)
+    const emoji = nombreDeCopia('x'.repeat(111) + '😀😀😀')
+    expect(emoji.endsWith(' (copia)')).toBe(true)
+    expect(Array.from(emoji).length).toBeLessThanOrEqual(120)
+    expect(emoji).toBe('x'.repeat(111) + '😀' + ' (copia)')
+    const corte = nombreDeCopia('x'.repeat(111) + '😀😀😀'.slice(0, 2))
+    expect(Array.from(corte).every(c => c.length === 1 || c.codePointAt(0)! > 0xffff)).toBe(true)
+  })
+  it('datosParaDuplicar sin departamento pasa rondaEdicionSchema con fechas puestas', () => {
+    const d = datosParaDuplicar({ nombre: 'Clima', departamento_id: null, sede: null, corte: 'sede' })
+    expect(d.departamentoId).toBeNull()
+    const r = rondaEdicionSchema.safeParse({ ...d, abre: '2026-11-01', cierra: '2026-11-15' })
+    expect(r.success && r.data.corte).toBe('sede')
+  })
+  it('un departamento sin nombre conocido se dice así', () => {
+    expect(describirDestino({ departamento_id: DEP, sede: null }, new Map())).toBe('Departamento sin nombre')
   })
 })
