@@ -1,3 +1,4 @@
+import { fechaEnHonduras } from '@/lib/fechas'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import {
@@ -44,7 +45,7 @@ export async function GET(request: Request) {
   // El "hoy" lo decide el SERVIDOR una vez, y viaja como dato: es la misma regla que en el resto
   // del módulo, y acá además evita que dos partes del proceso caigan en días distintos si la
   // corrida cruza la medianoche.
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
 
   try {
     // En serie y no con Promise.all: los dos procesos escriben en la misma tabla de reservas y los

@@ -1,3 +1,4 @@
+import { fechaEnHonduras } from '@/lib/fechas'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getLineaDeMando, getPadronOrganigrama } from '@/lib/rrhh/organigrama-server'
 import { getDepartamentos } from '@/lib/rrhh/catalogos'
@@ -34,7 +35,7 @@ export default async function OrganigramaPage() {
         padron={padron}
         departamentos={departamentos}
         // La fecha la calcula el servidor: la antigüedad no puede depender del reloj del navegador.
-        hoy={new Date().toISOString().slice(0, 10)}
+        hoy={fechaEnHonduras()}
         puedeEditar={perms.canEdit}
       />
     </div>

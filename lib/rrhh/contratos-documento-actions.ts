@@ -1,4 +1,5 @@
 'use server'
+import { fechaEnHonduras } from '@/lib/fechas'
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
 import { miColaboradorId, requireRrhhPerms } from './guard'
@@ -50,7 +51,7 @@ export async function generarContratoDocumento(contratoId: string): Promise<Resu
     }
   }
 
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
   const [contexto, plantilla] = await Promise.all([
     // El alcance y el ámbito se comprueban adentro, contra el dueño del contrato.
     getDatosDelContrato(ambito, alcance, contratoId, hoy),

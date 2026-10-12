@@ -1,4 +1,5 @@
 'use server'
+import { fechaEnHonduras } from '@/lib/fechas'
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA } from './alcance'
@@ -375,7 +376,7 @@ export async function reportarIncapacidad(datos: {
 
   // El "hoy" lo pone el SERVIDOR. Con la fecha del navegador, adelantar el reloj de la máquina
   // dejaría reportar una incapacidad que todavía no empezó.
-  const v = validarReporte(reporte, new Date().toISOString().slice(0, 10))
+  const v = validarReporte(reporte, fechaEnHonduras())
   if (!v.ok) return { ok: false, error: v.error }
 
   let choque

@@ -24,7 +24,7 @@
 
 import { ZONA } from '@/lib/formato'
 import { esHabil } from '@/lib/rrhh/habiles'
-import { fechaEnHonduras } from './fechas'
+import { fechaEnHonduras } from '@/lib/fechas'
 
 /** La jornada, en minutos desde la medianoche de Honduras. */
 export const APERTURA = 8 * 60 + 30

@@ -1,5 +1,5 @@
 import { ErrorRrhh, miColaboradorId, requireRrhhPerms } from '@/lib/rrhh/guard'
-import { fechaEnHonduras } from '@/lib/it-manager/fechas'
+import { fechaEnHonduras } from '@/lib/fechas'
 import { puedeVerAnalitica } from '@/lib/rrhh/permissions'
 import { getAnalitica } from '@/lib/rrhh/analitica/analitica-server'
 import { libroDeAnalitica, nombreDeLibro } from '@/lib/rrhh/analitica/libro'

@@ -151,9 +151,13 @@ describe('las acciones de solicitudes', () => {
     fuente.indexOf('export async function crearSolicitud'),
   ))
 
-  /** `hoy` del navegador dejaría que cambiar el reloj de la máquina saltease la regla. */
-  it('la fecha de referencia de la anticipación sale del servidor', () => {
-    expect(revisor()).toMatch(/hoy: new Date\(\)\.toISOString\(\)/)
+  /**
+   * `hoy` del navegador dejaría que cambiar el reloj de la máquina saltease la regla, así que lo
+   * pone el servidor. Y lo pone en hora de HONDURAS: con el día de UTC, una solicitud cargada
+   * después de las 18:00 se medía contra el día siguiente y la anticipación daba un día de más.
+   */
+  it('la fecha de referencia de la anticipación sale del servidor, en hora de Honduras', () => {
+    expect(revisor()).toMatch(/hoy: fechaEnHonduras\(\)/)
   })
 
   /** Quien aprueba es quien puede autorizar el retraso. Nunca el propio solicitante por serlo. */

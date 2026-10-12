@@ -1,4 +1,5 @@
 'use server'
+import { fechaEnHonduras } from '@/lib/fechas'
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA } from './alcance'
@@ -80,7 +81,7 @@ async function revisarAnticipacion(
   return validarAnticipacion({
     tipo: datos.tipo,
     desde: datos.desde,
-    hoy: new Date().toISOString().slice(0, 10),
+    hoy: fechaEnHonduras(),
     politica,
     feriados,
     puedeExceptuar: canApprove,
@@ -114,7 +115,7 @@ export async function crearSolicitud(datos: {
   if (!anticipacion.ok) return { ok: false, error: anticipacion.error }
 
   if (CONSUME_SALDO.has(datos.tipo)) {
-    const hoy = new Date().toISOString().slice(0, 10)
+    const hoy = fechaEnHonduras()
     const disponible = await getDisponible(ambito, alcance, datos.employeeId, hoy)
     if (rango.dias > disponible) {
       return {
@@ -188,7 +189,7 @@ export async function resolverSolicitud(
   if (!decision.ok) return { ok: false, error: decision.error }
 
   const sb = getSupabase()
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
 
   if (siguiente === 'aprobada') {
     const rango = await diasDelRango(solicitud.desde, solicitud.hasta)
@@ -336,7 +337,7 @@ export async function cargarSaldoInicial(
   }
 
   const sb = getSupabase()
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
 
   const db = clienteConAmbito(ambito)
   const { data: emp, error: errorEmp } = await db.tabla('employees', 'start_date')
@@ -455,7 +456,7 @@ export async function editarSolicitud(
   const eraAprobada = solicitud.estado === 'aprobada'
 
   if (CONSUME_SALDO.has(datos.tipo)) {
-    const hoy = new Date().toISOString().slice(0, 10)
+    const hoy = fechaEnHonduras()
     const disponible = await getDisponible(ambito, alcance, solicitud.employee_id, hoy)
 
     // Los días que esta solicitud tiene tomados HOY vuelven al saldo si se modifica, así que

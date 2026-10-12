@@ -1,3 +1,4 @@
+import { fechaEnHonduras } from '@/lib/fechas'
 import { UserX } from 'lucide-react'
 import { miColaboradorId, requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getColaborador } from '@/lib/rrhh/queries'
@@ -36,7 +37,7 @@ const VENTANA_DIAS = 14
 
 export default async function InicioPage() {
   const { email, perms, alcance, ambito } = await requireRrhhPerms()
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
 
   const employeeId = await miColaboradorId(email)
 
