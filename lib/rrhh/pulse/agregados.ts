@@ -1,5 +1,5 @@
 import { alcanzaUmbral, clavesVisibles } from './privacidad'
-import { type CorteResultados, type PreguntaDeRonda, type RespuestaPulse } from './tipos'
+import { UMBRAL_PULSE, type CorteResultados, type PreguntaDeRonda, type RespuestaPulse } from './tipos'
 
 /**
  * Los números del Pulse, ya con la privacidad aplicada (spec §4 y §7).
@@ -11,6 +11,9 @@ import { type CorteResultados, type PreguntaDeRonda, type RespuestaPulse } from 
 
 export const SIN_DEPARTAMENTO = 'sin-departamento'
 export const SIN_SEDE = 'sin-sede'
+/** La única entrada de los cortes ocultos de un nivel: sin nombre y sin cuántos son. */
+export const CLAVE_OTROS = 'otros'
+export const ETIQUETA_OTROS = 'Otros grupos (menores al mínimo)'
 
 /** La sede como corte: sin espacios y en mayúsculas ('tgu' y ' TGU' son TGU); vacía o nula = SIN_SEDE. */
 export function claveSede(sede: string | null | undefined): string {
@@ -65,6 +68,7 @@ export interface ResultadosPulse {
   total: ResultadoCorte
   /** El único nivel publicado en esta ronda. */
   corte: CorteResultados
+  /** Los visibles, por nombre; y al final, si hubo alguno oculto, UNA entrada `CLAVE_OTROS` sin cifras. */
   cortes: ResultadoCorte[]
   comentarios: ComentariosPregunta[]
 }
@@ -197,6 +201,71 @@ export function comentariosDe(
     }))
 }
 
+/** La clave de una respuesta en el nivel de la ronda. */
+function claveEnNivel(corte: CorteResultados): (r: RespuestaPulse) => string {
+  return corte === 'departamento' ? r => r.departamento_id || SIN_DEPARTAMENTO : r => claveSede(r.sede)
+}
+
+/**
+ * Lo que RRHH ve de un nivel: si el total se ve, los grupos y cuáles quedan visibles tras el umbral y
+ * la supresión complementaria. Lo usan `armarResultados` y `equipoSeguro`: las dos tienen que ver
+ * exactamente los mismos cortes.
+ */
+function nivelPublicado(
+  preguntas: readonly PreguntaDeRonda[], respuestas: readonly RespuestaPulse[], corte: CorteResultados,
+): { totalVisible: boolean; claveDe: (r: RespuestaPulse) => string; grupos: Map<string, RespuestaPulse[]>; visibles: Set<string> } {
+  // UN solo nivel: con dos publicados a la vez, restar uno de otro despeja grupos menores al umbral.
+  const totalVisible = alcanzaUmbral(respondentes(preguntas, respuestas))
+  const claveDe = claveEnNivel(corte)
+  const grupos = new Map<string, RespuestaPulse[]>()
+  for (const r of respuestas) {
+    const k = claveDe(r)
+    const g = grupos.get(k)
+    if (g) g.push(r)
+    else grupos.set(k, [r])
+  }
+  const visibles = totalVisible
+    ? clavesVisibles([...grupos].map(([clave, rs]) => ({ clave, n: respondentes(preguntas, rs) })))
+    : new Set<string>()
+  return { totalVisible, claveDe, grupos, visibles }
+}
+
+/**
+ * ¿Se puede mostrar el equipo de una jefatura sin que se reste de lo que ve RRHH?
+ *
+ * La jefatura conoce a su equipo; RRHH ve el total, cada corte visible y —por diferencia— los
+ * ocultos juntos ("otros"). Si alguno de esos grupos tiene, fuera del equipo, entre 1 y 4 personas,
+ * restar el equipo de ese grupo (dos personas que comparten sus pantallas, sin mala fe) aísla a
+ * esas personas: cifras y comentarios. Se exige que en el total, en cada corte visible y en "otros"
+ * lo que queda afuera del equipo sea 0 o alcance el umbral. Como cualquier unión de esos grupos suma
+ * restos de 0 o ≥ umbral, ninguna combinación aísla a nadie.
+ *
+ * Si el total no se ve para RRHH, RRHH no tiene nada que restar. `equipo` son filas de `todas`.
+ */
+export function equipoSeguro(e: {
+  preguntas: readonly PreguntaDeRonda[]
+  equipo: readonly RespuestaPulse[]
+  todas: readonly RespuestaPulse[]
+  corte: CorteResultados
+}): boolean {
+  const { totalVisible, claveDe, grupos, visibles } = nivelPublicado(e.preguntas, e.todas, e.corte)
+  if (!totalVisible) return true
+  // Un resto negativo (el equipo no es parte de la ronda) es un dato roto: se oculta.
+  const seguro = (n: number, delEquipo: number) => {
+    const afuera = n - delEquipo
+    return afuera === 0 || afuera >= UMBRAL_PULSE
+  }
+  const n = (rs: readonly RespuestaPulse[]) => respondentes(e.preguntas, rs)
+
+  if (!seguro(n(e.todas), n(e.equipo))) return false
+  const deOtros = (r: RespuestaPulse) => !visibles.has(claveDe(r))
+  for (const [clave, rs] of grupos) {
+    if (!visibles.has(clave)) continue
+    if (!seguro(n(rs), n(e.equipo.filter(r => claveDe(r) === clave)))) return false
+  }
+  return seguro(n(e.todas.filter(deOtros)), n(e.equipo.filter(deOtros)))
+}
+
 /**
  * Los resultados de toda la ronda para RRHH: el total y UN solo nivel de corte (el de la ronda,
  * con su umbral y su supresión complementaria), y los comentarios del total.
@@ -209,15 +278,13 @@ export function armarResultados(e: {
   nombresDepartamento: ReadonlyMap<string, string>
   elegibles: Elegibles
 }): ResultadosPulse {
-  const totalVisible = alcanzaUmbral(respondentes(e.preguntas, e.respuestas))
+  const { totalVisible, grupos, visibles } = nivelPublicado(e.preguntas, e.respuestas, e.corte)
   const total = resultadoDeCorte({
     clave: 'total', etiqueta: 'Toda la ronda', visible: totalVisible,
     preguntas: e.preguntas, respuestas: e.respuestas, elegibles: e.elegibles.total,
   })
 
-  // UN solo nivel: con dos publicados a la vez, restar uno de otro despeja grupos menores al umbral.
   const porDepartamento = e.corte === 'departamento'
-  const claveDe = (r: RespuestaPulse) => (porDepartamento ? r.departamento_id || SIN_DEPARTAMENTO : claveSede(r.sede))
   const etiquetaDe = (c: string) => porDepartamento
     ? (c === SIN_DEPARTAMENTO ? 'Sin departamento' : (e.nombresDepartamento.get(c) ?? 'Departamento sin nombre'))
     : (c === SIN_SEDE ? 'Sin sede' : c)
@@ -228,22 +295,17 @@ export function armarResultados(e: {
     for (const [k, v] of e.elegibles.porSede) padron.set(claveSede(k), (padron.get(claveSede(k)) ?? 0) + v)
   }
 
-  const grupos = new Map<string, RespuestaPulse[]>()
-  for (const r of e.respuestas) {
-    const k = claveDe(r)
-    const g = grupos.get(k)
-    if (g) g.push(r)
-    else grupos.set(k, [r])
-  }
-  const visibles = totalVisible
-    ? clavesVisibles([...grupos].map(([clave, rs]) => ({ clave, n: respondentes(e.preguntas, rs) })))
-    : new Set<string>()
-  const cortes = [...grupos]
+  const cortes: ResultadoCorte[] = [...grupos]
+    .filter(([clave]) => visibles.has(clave))
     .map(([clave, rs]) => resultadoDeCorte({
-      clave, etiqueta: etiquetaDe(clave), visible: visibles.has(clave),
+      clave, etiqueta: etiquetaDe(clave), visible: true,
       preguntas: e.preguntas, respuestas: rs, elegibles: padron.get(clave) ?? null,
     }))
     .sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, 'es') || a.clave.localeCompare(b.clave))
+  // Los ocultos nunca por nombre: un grupo existe solo si alguien de él respondió, así que "Ventas ·
+  // menor al mínimo" diría que la única persona de Ventas respondió. Van juntos en UNA entrada, sin
+  // decir cuántos son.
+  if (visibles.size < grupos.size) cortes.push({ clave: CLAVE_OTROS, etiqueta: ETIQUETA_OTROS, visible: false })
 
   return {
     total,
@@ -253,13 +315,22 @@ export function armarResultados(e: {
   }
 }
 
-/** El único corte que ve una jefatura: su equipo, con el mismo umbral. */
+/**
+ * El único corte que ve una jefatura: su equipo, con el mismo umbral, y solo si no se puede restar
+ * de lo que ve RRHH (`equipoSeguro`). Oculto por cualquiera de las dos razones, la forma es la misma:
+ * sin cifras y sin comentarios.
+ */
 export function armarEquipo(e: {
   preguntas: readonly PreguntaDeRonda[]
+  /** Las del equipo: un subconjunto de `todas`. */
   respuestas: readonly RespuestaPulse[]
+  /** Todas las respuestas de la ronda, para saber qué ve RRHH. */
+  todas: readonly RespuestaPulse[]
+  corte: CorteResultados
   elegibles: number
 }): ResultadoEquipo {
   const visible = alcanzaUmbral(respondentes(e.preguntas, e.respuestas))
+    && equipoSeguro({ preguntas: e.preguntas, equipo: e.respuestas, todas: e.todas, corte: e.corte })
   return {
     equipo: resultadoDeCorte({
       clave: 'equipo', etiqueta: 'Tu equipo', visible,

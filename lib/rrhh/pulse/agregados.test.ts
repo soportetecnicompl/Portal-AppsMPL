@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
-  armarEquipo, armarResultados, enps, promedio, respondentes, resumirPreguntas, tasaRespuesta,
-  type ResultadoCorte,
+  CLAVE_OTROS, ETIQUETA_OTROS, armarEquipo, armarResultados, enps, equipoSeguro, promedio, respondentes,
+  resumirPreguntas, tasaRespuesta, type ResultadoCorte,
 } from './agregados'
 import { CORTES_RESULTADO, UMBRAL_PULSE, type CorteResultados, type PreguntaDeRonda, type RespuestaPulse } from './tipos'
 
@@ -41,6 +41,8 @@ const esOculto = (c: ResultadoCorte) => {
   expect(c.visible).toBe(false)
   expect(Object.keys(c).sort()).toEqual(['clave', 'etiqueta', 'visible'])
 }
+/** Los grupos ocultos de un nivel van juntos, sin nombre y sin decir cuántos son. */
+const OTROS = { clave: CLAVE_OTROS, etiqueta: ETIQUETA_OTROS, visible: false }
 
 describe('cuentas básicas', () => {
   it('cuenta personas, no filas', () => {
@@ -85,7 +87,7 @@ describe('armarResultados: el umbral', () => {
     for (const corte of CORTES_RESULTADO) {
       const r = armar(varias(4, { dep: 'dA', sede: 'TGU' }), corte)
       esOculto(r.total)
-      for (const c of r.cortes) esOculto(c)
+      expect(r.cortes).toEqual([OTROS])
       expect(r.comentarios).toEqual([])
       expect(JSON.stringify(r)).not.toMatch(/promedio|tasa|"respuestas"/)
     }
@@ -106,12 +108,29 @@ describe('armarResultados: la supresión complementaria', () => {
   it('si se ocultara solo Ventas (3), se despejaría restando: se ocultan los dos', () => {
     const r = armar([...varias(9, { dep: 'dA' }), ...varias(3, { dep: 'dB' })])
     expect(r.total).toMatchObject({ visible: true, respuestas: 12 })
-    for (const c of r.cortes) esOculto(c)
+    expect(r.cortes).toEqual([OTROS])
+    expect(JSON.stringify(r.cortes)).not.toMatch(/Ventas|Operaciones/)
   })
   it('lo mismo por sede', () => {
     const r = armar([...varias(9, { dep: 'dA', sede: 'TGU' }), ...varias(3, { dep: 'dA', sede: 'SPS' })], 'sede')
-    expect(r.cortes.map(c => c.etiqueta)).toEqual(['SPS', 'TGU'])
-    for (const c of r.cortes) esOculto(c)
+    expect(r.cortes).toEqual([OTROS])
+  })
+  it('los ocultos van al final, en UNA entrada sin nombre, después de los visibles', () => {
+    const r = armar([...varias(9, { dep: 'dA' }), ...varias(8, { dep: 'dB' }), ...varias(2, { dep: 'dC' }), ...varias(6, { dep: 'dD' })])
+    expect(r.cortes.map(c => [c.clave, c.visible])).toEqual([['dA', true], ['dB', true], [CLAVE_OTROS, false]])
+    expect(r.cortes.filter(c => !c.visible)).toEqual([OTROS])
+  })
+  it('que la única persona de un departamento chico responda o no, no cambia nada de la salida', () => {
+    const base = [...varias(9, { dep: 'dA' }), ...varias(8, { dep: 'dC' }), ...varias(6, { dep: 'dD' })]
+    // Con Ventas (1 persona) respondiendo, frente a la misma persona en otro grupo chico sin nombre.
+    const conVentas = armar([...base, ...varias(1, { dep: 'dB' })])
+    const sinVentas = armar([...base, ...varias(1, { dep: 'dE' })])
+    expect(JSON.stringify(conVentas)).not.toContain('Ventas')
+    expect(JSON.stringify(conVentas.cortes)).toBe(JSON.stringify(sinVentas.cortes))
+  })
+  it('sin ningún oculto no aparece la entrada de otros', () => {
+    const r = armar([...varias(6, { dep: 'dA' }), ...varias(5, { dep: 'dB' })])
+    expect(r.cortes.some(c => c.clave === CLAVE_OTROS)).toBe(false)
   })
   it('el ejemplo dA/dB: 7 y 10 se ven, porque ninguna resta aísla menos de 5', () => {
     const r = armar([...varias(7, { dep: 'dA', sede: 'SPS' }), ...varias(10, { dep: 'dB', sede: 'TGU' })])
@@ -155,7 +174,7 @@ describe('sin departamento ni sede: su propio corte dentro del mismo nivel', () 
   it('si "sin departamento" es chico se oculta con su vecino: restar el total no lo aísla', () => {
     const r = armar([...varias(2, { dep: '' }), ...varias(9, { dep: 'dA' })])
     expect(r.total).toMatchObject({ visible: true, respuestas: 11 })
-    for (const c of r.cortes) esOculto(c)
+    expect(r.cortes).toEqual([OTROS])
   })
 })
 
@@ -217,16 +236,19 @@ describe('propiedad: la garantía de un solo nivel', () => {
           const total = r.total.respuestas
           const visibles = r.cortes.filter(c => c.visible)
           for (const c of visibles) if (c.visible) expect(c.respuestas).toBeGreaterThanOrEqual(UMBRAL_PULSE)
-          for (const c of r.cortes) if (!c.visible) expect(Object.keys(c).sort()).toEqual(['clave', 'etiqueta', 'visible'])
-          const ocultos = r.cortes.length - visibles.length
-          if (ocultos > 0 && visibles.length > 0) {
-            const suma = visibles.reduce((s, c) => s + (c.visible ? c.respuestas : 0), 0)
-            const resto = total - suma
-            expect(resto).toBeGreaterThanOrEqual(UMBRAL_PULSE)
-            expect(ocultos).toBeGreaterThanOrEqual(2)
-          }
+          // Los ocultos: a lo sumo UNA entrada, sin nombre, la última.
+          const ocultos = r.cortes.filter(c => !c.visible)
+          expect(ocultos.length).toBeLessThanOrEqual(1)
+          for (const c of ocultos) expect(c).toEqual(OTROS)
+          if (ocultos.length > 0) expect(r.cortes[r.cortes.length - 1]).toEqual(OTROS)
+          const suma = visibles.reduce((s, c) => s + (c.visible ? c.respuestas : 0), 0)
+          const resto = total - suma
+          // Lo que no está en ningún visible (total menos visibles) es 0 o alcanza el umbral.
+          expect(resto === 0 || resto >= UMBRAL_PULSE).toBe(true)
+          expect(resto === 0).toBe(ocultos.length === 0)
         } else {
           expect(r.cortes.every(c => !c.visible)).toBe(true)
+          expect(r.cortes.length).toBeLessThanOrEqual(1)
         }
         const barajadas = [...filas]
         for (let k = barajadas.length - 1; k > 0; k--) {
@@ -271,14 +293,121 @@ describe('comentarios con espacios y sede escrita distinto', () => {
   })
 })
 
+/** El equipo de 'J' dentro de todas las respuestas de la ronda, como lo arma el servidor. */
+const equipoDe = (todas: RespuestaPulse[], corte: CorteResultados = 'departamento', elegibles = 8) =>
+  armarEquipo({ preguntas: PREGUNTAS, respuestas: todas.filter(r => r.jefe_id === 'J'), todas, corte, elegibles })
+
 describe('armarEquipo', () => {
   it('el equipo de una jefatura con 4 respuestas no muestra nada', () => {
-    const r = armarEquipo({ preguntas: PREGUNTAS, respuestas: varias(4, { jefe: 'j' }), elegibles: 8 })
+    const r = equipoDe(varias(4, { jefe: 'J' }))
     esOculto(r.equipo)
     expect(r.comentarios).toEqual([])
   })
   it('con 5 se muestra, con su tasa sobre el equipo', () => {
-    const r = armarEquipo({ preguntas: PREGUNTAS, respuestas: varias(5, { jefe: 'j' }), elegibles: 8 })
+    const r = equipoDe(varias(5, { jefe: 'J' }))
     expect(r.equipo).toMatchObject({ visible: true, etiqueta: 'Tu equipo', respuestas: 5, tasa: 63 })
+  })
+})
+
+describe('equipoSeguro: el equipo no se resta de lo que ve RRHH', () => {
+  it('Ventas 9 visible para RRHH y un equipo de 7 dentro de Ventas: los 2 de afuera se despejarían; se oculta', () => {
+    const todas = [
+      ...varias(9, { dep: 'dA', jefe: 'otro' }),
+      ...varias(6, { dep: 'dB', jefe: 'J' }, 5, 10), ...persona({ dep: 'dB', jefe: 'J' }, 5, 10, 'del equipo'),
+      ...persona({ dep: 'dB', jefe: 'jefe-de-J' }, 1, 0, 'la jefa'), ...persona({ dep: 'dB', jefe: 'otro' }, 1, 0, 'asistente'),
+    ]
+    // RRHH ve Ventas con 9: 7 del equipo y 2 de afuera.
+    expect(armar(todas).cortes.find(c => c.clave === 'dB')).toMatchObject({ visible: true, respuestas: 9 })
+    expect(equipoSeguro({ preguntas: PREGUNTAS, equipo: todas.filter(r => r.jefe_id === 'J'), todas, corte: 'departamento' })).toBe(false)
+    const r = equipoDe(todas)
+    esOculto(r.equipo)
+    expect(r.comentarios).toEqual([])
+  })
+  it('el mismo equipo con 5 o más de afuera en Ventas sí se ve', () => {
+    const todas = [...varias(9, { dep: 'dA', jefe: 'otro' }), ...varias(6, { dep: 'dB', jefe: 'J' }), ...varias(5, { dep: 'dB', jefe: 'otro' })]
+    expect(equipoDe(todas).equipo).toMatchObject({ visible: true, respuestas: 6 })
+  })
+  it('un equipo repartido en dos departamentos: basta que en uno queden 1 a 4 afuera para ocultarlo', () => {
+    const seguro = [...varias(3, { dep: 'dA', jefe: 'J' }), ...varias(7, { dep: 'dA' }), ...varias(3, { dep: 'dB', jefe: 'J' }), ...varias(7, { dep: 'dB' })]
+    expect(equipoDe(seguro).equipo).toMatchObject({ visible: true, respuestas: 6 })
+    const inseguro = [...varias(3, { dep: 'dA', jefe: 'J' }), ...varias(7, { dep: 'dA' }), ...varias(3, { dep: 'dB', jefe: 'J' }), ...varias(2, { dep: 'dB' })]
+    expect(armar(inseguro).cortes.find(c => c.clave === 'dB')).toMatchObject({ visible: true })
+    esOculto(equipoDe(inseguro).equipo)
+  })
+  it('el total también cuenta: 1 a 4 personas fuera del equipo en toda la ronda lo ocultan', () => {
+    const todas = [...varias(6, { jefe: 'J' }), ...varias(3, { jefe: 'otro' })]
+    esOculto(equipoDe(todas).equipo)
+  })
+  it('los grupos ocultos para RRHH cuentan juntos: total menos visibles también se puede restar', () => {
+    // dC (2) y dD (6) quedan ocultos; su suma (8) se deduce. El equipo es 6 de dD: afuera quedan 2.
+    const todas = [...varias(9, { dep: 'dA' }), ...varias(8, { dep: 'dB' }), ...varias(2, { dep: 'dC' }), ...varias(6, { dep: 'dD', jefe: 'J' })]
+    expect(armar(todas).cortes.map(c => c.clave)).toEqual(['dA', 'dB', CLAVE_OTROS])
+    esOculto(equipoDe(todas).equipo)
+  })
+  it('si todas las respuestas son del equipo (afuera 0), se ve', () => {
+    for (const corte of CORTES_RESULTADO) {
+      expect(equipoDe(varias(8, { dep: 'dA', sede: 'TGU', jefe: 'J' }), corte).equipo).toMatchObject({ visible: true, respuestas: 8 })
+    }
+  })
+  it('si el total de la ronda no se ve para RRHH, no hay nada que restar', () => {
+    expect(equipoSeguro({ preguntas: PREGUNTAS, equipo: [], todas: varias(3, {}), corte: 'departamento' })).toBe(true)
+  })
+  it('se decide por el corte de la ronda', () => {
+    // Por sede: TGU 9 con 6 del equipo → 3 afuera. Por departamento todos en dA (15, 9 afuera).
+    const todas = [...varias(6, { dep: 'dA', sede: 'TGU', jefe: 'J' }), ...varias(3, { dep: 'dA', sede: 'TGU' }), ...varias(6, { dep: 'dA', sede: 'SPS' })]
+    esOculto(equipoDe(todas, 'sede').equipo)
+    expect(equipoDe(todas, 'departamento').equipo).toMatchObject({ visible: true })
+  })
+
+  it('propiedad: si el equipo se ve, ningún corte visible, ni el total, ni los otros deja afuera 1 a 4; y no depende del orden', () => {
+    const azar = generador(424242)
+    const deps = ['dA', 'dB', 'dC', '', null]
+    const sedes = ['TGU', 'SPS', 'OS', null, ' tgu']
+    const jefes = ['J', 'J', 'K', null]
+    let vistos = 0
+    let ocultados = 0
+    for (let i = 0; i < 500; i++) {
+      const todas: RespuestaPulse[] = []
+      for (const d of deps) for (const s of sedes) for (const j of jefes) {
+        if (azar() < 0.15) todas.push(...varias(Math.floor(azar() * 7), { dep: d, sede: s, jefe: j }))
+      }
+      for (const corte of CORTES_RESULTADO) {
+        const equipo = todas.filter(r => r.jefe_id === 'J')
+        const r = equipoDe(todas, corte)
+        const barajar = <T>(xs: T[]) => {
+          const ys = [...xs]
+          for (let k = ys.length - 1; k > 0; k--) {
+            const j = Math.floor(azar() * (k + 1))
+            ;[ys[k], ys[j]] = [ys[j]!, ys[k]!]
+          }
+          return ys
+        }
+        const otraVez = armarEquipo({ preguntas: PREGUNTAS, respuestas: barajar(equipo), todas: barajar(todas), corte, elegibles: 8 })
+        expect(JSON.stringify(otraVez)).toBe(JSON.stringify(r))
+        if (!r.equipo.visible) { ocultados++; continue }
+        vistos++
+        expect(r.equipo.respuestas).toBeGreaterThanOrEqual(UMBRAL_PULSE)
+        // Se re-deriva desde lo que RRHH ve, con un agrupado propio.
+        const rrhh = armar(todas, corte)
+        if (!rrhh.total.visible) continue
+        const clave = (x: RespuestaPulse) => corte === 'departamento'
+          ? (x.departamento_id || 'sin-departamento')
+          : ((x.sede ?? '').trim().toUpperCase() || 'sin-sede')
+        const personas = (xs: RespuestaPulse[]) => xs.filter(x => x.orden_pregunta === 1).length
+        const afuera = (n: number, delEquipo: number) => n - delEquipo
+        const seguro = (n: number) => n === 0 || n >= UMBRAL_PULSE
+        expect(seguro(afuera(rrhh.total.respuestas, personas(equipo)))).toBe(true)
+        const visibles = rrhh.cortes.filter((c): c is Extract<ResultadoCorte, { visible: true }> => c.visible)
+        for (const c of visibles) {
+          expect(seguro(afuera(c.respuestas, personas(equipo.filter(x => clave(x) === c.clave))))).toBe(true)
+        }
+        const claves = new Set(visibles.map(c => c.clave))
+        const nOtros = rrhh.total.respuestas - visibles.reduce((s, c) => s + c.respuestas, 0)
+        expect(seguro(afuera(nOtros, personas(equipo.filter(x => !claves.has(clave(x))))))).toBe(true)
+      }
+    }
+    // La propiedad no es vacía: hubo de los dos casos.
+    expect(vistos).toBeGreaterThan(20)
+    expect(ocultados).toBeGreaterThan(20)
   })
 })

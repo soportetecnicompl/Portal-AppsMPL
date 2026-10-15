@@ -13,6 +13,9 @@ import { PlantillaContratoView } from '@/components/rrhh/plantilla-contrato-view
 import { getPlantillasContrato } from '@/lib/rrhh/contratos-documento-server'
 import { ParametrosLegalesView } from '@/components/rrhh/parametros-legales-view'
 import { getParametrosIncapacidad } from '@/lib/rrhh/incapacidades-server'
+import { puedeAdministrarPulse } from '@/lib/rrhh/permissions'
+import { getPreguntasCatalogo } from '@/lib/rrhh/pulse/admin-server'
+import { PreguntasPulseView } from '@/components/rrhh/pulse/preguntas-pulse-view'
 import { Migaja } from '@/components/migaja'
 
 /**
@@ -44,7 +47,10 @@ export default async function CatalogosPage() {
     ? empresasDelAmbito.find(e => e.id === ambito.empresaId)?.nombre ?? null
     : null
 
-  const [empresas, departamentos, centrosCosto, puestos, conteos, resumen, colaboradores, politicas, plantillas, parametros] = await Promise.all([
+  // El catálogo del Pulse solo existe para quien lo administra: a los demás ni se les lee.
+  const administraPulse = puedeAdministrarPulse(perms.role)
+
+  const [empresas, departamentos, centrosCosto, puestos, conteos, resumen, colaboradores, politicas, plantillas, parametros, preguntasPulse] = await Promise.all([
     getEmpresas({ incluirInactivas: true }),
     getDepartamentos(ambito, { incluirInactivos: true }),
     // Los inactivos también: un departamento puede seguir apuntando a uno desactivado, y la
@@ -66,6 +72,7 @@ export default async function CatalogosPage() {
     // TODAS las vigencias, no sólo la abierta: la pantalla muestra la historia, que es la razón
     // entera de que esta tabla esté versionada.
     getParametrosIncapacidad(),
+    administraPulse ? getPreguntasCatalogo() : Promise.resolve([]),
   ])
 
   return (
@@ -84,6 +91,7 @@ export default async function CatalogosPage() {
         puedeEliminar={perms.canDelete}
       />
       <PoliticasView politicas={politicas} puedeEditar={perms.canEdit} />
+      {administraPulse && <PreguntasPulseView preguntas={preguntasPulse} />}
       <ParametrosLegalesView parametros={parametros} puedeEditar={perms.canEdit} />
       <PlantillaContratoView plantillas={plantillas} puedeEditar={perms.canEdit} />
     </div>

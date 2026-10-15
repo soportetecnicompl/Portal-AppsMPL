@@ -25,7 +25,15 @@ export interface Anotacion {
   columnas: string
   payload: unknown
   filtros: string[]
+  /** Las opciones del `.select()` (p. ej. `{ count: 'exact', head: true }`), si se pasaron. */
+  opciones?: { count?: 'exact'; head?: boolean }
 }
+
+/**
+ * Como PostgREST con su `max_rows` por defecto: una lectura devuelve como mucho 1000 filas, pero un
+ * conteo (`count: 'exact'`) cuenta todas. Así un test detecta quien cuenta trayendo filas.
+ */
+export const MAX_FILAS_DOBLE = 1000
 
 const OK_ESCRITURA: RespuestaDoble = { data: [{ id: 'nuevo' }], error: null }
 
@@ -63,11 +71,14 @@ class BuilderFalso {
   private columnas = ''
   private payload: unknown = undefined
   private filtros: string[] = []
+  private opciones: Anotacion['opciones'] = undefined
   private anotado = false
+  private orden: string | null = null
+  private rango: [number, number] | null = null
 
   constructor(private readonly tabla: string) {}
 
-  select(columnas = '*') { this.columnas = columnas; return this }
+  select(columnas = '*', opciones?: Anotacion['opciones']) { this.columnas = columnas; this.opciones = opciones; return this }
   insert(fila: unknown) { this.op = 'insert'; this.payload = fila; return this }
   update(cambios: unknown) { this.op = 'update'; this.payload = cambios; return this }
   delete() { this.op = 'delete'; return this }
@@ -76,20 +87,36 @@ class BuilderFalso {
   in(c: string, v: readonly unknown[]) { this.filtros.push(`in:${c}=[${v.join('|')}]`); return this }
   is(c: string, v: unknown) { this.filtros.push(`is:${c}=${String(v)}`); return this }
   not(c: string, op: string, v: unknown) { this.filtros.push(`not:${c}.${op}=${String(v)}`); return this }
-  order() { return this }
+  order(c?: string) { this.orden = c ?? null; return this }
   limit() { return this }
+  /**
+   * Como PostgREST: devuelve las filas `desde..hasta` (inclusive), igual recortadas en max_rows. Una
+   * lectura paginada anota `range:desde-hasta` y su orden (`order:columna`), que es lo que hace estable
+   * la paginación; las lecturas sin rango no anotan el orden.
+   */
+  range(desde: number, hasta: number) { this.rango = [desde, hasta]; return this }
 
   private resolver(): { data: unknown[] | null; error: { message: string } | null; count: number } {
     if (!this.anotado) {
       this.anotado = true
+      if (this.rango) {
+        this.filtros.push(`range:${this.rango[0]}-${this.rango[1]}`)
+        if (this.orden !== null) this.filtros.push(`order:${this.orden}`)
+      }
       doble.anotaciones.push({
         tabla: this.tabla, op: this.op, columnas: this.columnas, payload: this.payload, filtros: this.filtros,
+        ...(this.opciones ? { opciones: this.opciones } : {}),
       })
     }
     const r = this.op === 'select'
       ? (doble.colas.get(this.tabla)?.shift() ?? doble.lecturas.get(this.tabla) ?? { data: [], error: null })
       : (doble.escrituras.get(this.tabla) ?? OK_ESCRITURA)
-    return { data: r.data, error: r.error, count: r.data?.length ?? 0 }
+    const total = r.data?.length ?? 0
+    if (this.op !== 'select' || r.error) return { data: r.data, error: r.error, count: total }
+    // `head: true` no trae filas; una lectura normal se recorta en max_rows; el conteo es el real.
+    const filas = this.rango ? (r.data ?? []).slice(this.rango[0], this.rango[1] + 1) : (r.data ?? [])
+    const data = this.opciones?.head ? null : filas.slice(0, MAX_FILAS_DOBLE)
+    return { data, error: null, count: total }
   }
 
   maybeSingle() {

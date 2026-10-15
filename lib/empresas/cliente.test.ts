@@ -358,3 +358,31 @@ describe('db.borrar', () => {
     expect(await db.borrar(ASSETS, 'a-ajeno', 'Ese equipo')).toBe('Ese equipo no existe o está fuera de tu ámbito')
   })
 })
+
+// Las condiciones extra existen para las escrituras que dependen del ESTADO de la fila (el Pulse:
+// borrar solo un borrador, cerrar solo una abierta). Comprobarlo en memoria antes de escribir deja
+// una carrera entre la lectura y la escritura; en el WHERE no.
+describe('condiciones extra en escribir y borrar', () => {
+  it('escribir las agrega como eq, sin perder id ni empresa', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    expect(await db.escribir(ASSETS, 'a-1', { brand: 'HP' }, 'Ese equipo', { status: 'activo' })).toBeNull()
+    expect(builder.llamadas).toEqual([
+      'update({"brand":"HP"})', 'eq(id,a-1)', 'eq(status,activo)', 'eq(empresa_id,e-1)', 'select(id)',
+    ])
+  })
+
+  it('borrar las agrega como eq, también en consolidado', async () => {
+    const db = clienteConAmbito(ambitoVarias(['e-1', 'e-2']))
+    expect(await db.borrar(ASSETS, 'a-1', 'Ese equipo', { status: 'borrador' })).toBeNull()
+    expect(builder.llamadas).toEqual([
+      'delete()', 'eq(id,a-1)', 'eq(status,borrador)', 'in(empresa_id,[e-1|e-2])', 'select(id)',
+    ])
+  })
+
+  it('una condición sobre empresa_id o id se rechaza: esas las pone el envoltorio', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    await expect(db.borrar(ASSETS, 'a-1', 'Ese equipo', { empresa_id: 'e-2' })).rejects.toThrow(/condición/)
+    await expect(db.escribir(ASSETS, 'a-1', { brand: 'HP' }, 'Ese equipo', { id: 'a-2' })).rejects.toThrow(/condición/)
+    expect(builder.llamadas).toEqual([])
+  })
+})

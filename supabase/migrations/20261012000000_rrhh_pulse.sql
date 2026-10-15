@@ -22,11 +22,21 @@
 -- en orden aleatorio). Las respuestas quedan con el xmin de la mezcla; la participación conserva el
 -- suyo y el cruce deja de funcionar, y el orden físico ya no sigue al de la participación.
 --
--- RIESGO RESIDUAL (dicho sin adornos): las filas borradas siguen en el disco como tuplas muertas
--- hasta el siguiente VACUUM; el WAL, los respaldos y el PITR están fuera del alcance de esta
--- medida. El anonimato protege frente a RRHH y las jefaturas a través del portal, y frente a un uso
--- casual de SQL una vez terminada la ronda. NO es una defensa contra quien administra la base con
--- acceso directo al almacenamiento.
+-- RIESGOS RESIDUALES (dichos sin adornos). El anonimato protege frente a RRHH y las jefaturas A
+-- TRAVÉS DEL PORTAL (agregados, umbral de 5, un solo corte). NO protege frente a quien lee la base
+-- por SQL, ni siquiera después de mezclar:
+--  1. Cuasi-identificador: cada respuesta guarda departamento_id + sede + jefe_id. Con ~60 personas,
+--     muchas combinaciones corresponden a UNA sola persona, así que un JOIN con employees puede
+--     reidentificar respuestas aunque la ronda esté mezclada. La mezcla quita el enlace por xmin y
+--     ctid, no este.
+--  2. Parámetros en los registros: la llamada a rrhh_pulse_responder lleva p_employee_id y las
+--     respuestas en el MISMO cuerpo. Cualquier registro de la base que guarde los parámetros de las
+--     sentencias (log_min_duration_statement, log_statement, pgaudit) los enlazaría. Hay que revisar
+--     la configuración de registros de Supabase y dejar apagado el registro de parámetros.
+--  3. Almacenamiento: las filas borradas por la mezcla siguen en el disco como tuplas muertas hasta
+--     el siguiente VACUUM; el WAL, los respaldos y el PITR están fuera del alcance de esta medida.
+-- Mientras una ronda que terminó por fecha no se mezcle (nadie la cerró ni abrió el Pulse), además
+-- sigue vigente el cruce por xmin. No hay cambio de esquema por esto todavía: ver spec §9.
 -- Si la primera versión llegó a aplicarse con respuestas reales: correr rrhh_pulse_mezclar en esas
 -- rondas y después `vacuum full rrhh_pulse_respuestas` (la columna fecha, ya eliminada, sigue en el
 -- disco hasta que la tabla se reescriba).
