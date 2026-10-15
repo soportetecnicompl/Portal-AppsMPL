@@ -1,5 +1,6 @@
 import { Lock, MessageSquareText } from 'lucide-react'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
+import { fechaCorta } from '@/lib/formato'
 import {
   CLAVE_OTROS,
   type ComentariosPregunta, type ResultadoCorte, type ResultadoEquipo, type ResultadosPulse, type ResumenPregunta,
@@ -21,12 +22,17 @@ export function ResultadosPulseView({ vista }: { vista: VistaResultados }) {
       <header>
         <h1 className="text-title text-brand-100">{ronda.nombre}</h1>
         <p className="text-sm text-ink-60 mt-1">
-          {ronda.abre} al {ronda.cierra} · {ETIQUETA_ESTADO[ronda.estado]}
+          {fecha(ronda.abre)} al {fecha(ronda.cierra)} · {ETIQUETA_ESTADO[ronda.estado]}
         </p>
       </header>
       <Cuerpo vista={vista} />
     </div>
   )
+}
+
+/** Una fecha ISO del día (sin hora) en formato corto; al mediodía UTC para no correrse de día. */
+function fecha(iso: string | null): string {
+  return iso ? fechaCorta(`${iso}T12:00:00Z`) : '—'
 }
 
 function Cuerpo({ vista }: { vista: VistaResultados }) {

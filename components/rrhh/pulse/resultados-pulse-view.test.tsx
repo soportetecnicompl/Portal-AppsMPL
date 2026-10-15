@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import type { ResultadoCorte, ResultadosPulse } from '@/lib/rrhh/pulse/agregados'
 import type { VistaResultados } from '@/lib/rrhh/pulse/resultados-server'
+import { fechaCorta } from '@/lib/formato'
 import { ResultadosPulseView } from './resultados-pulse-view'
 
 const RONDA = { id: 'r1', nombre: 'Clima de octubre', estado: 'cerrada' as const, abre: '2026-10-01', cierra: '2026-10-31' }
@@ -145,6 +146,13 @@ describe('ResultadosPulseView', () => {
     }
     render(<ResultadosPulseView vista={vista} />)
     expect(within(screen.getByRole('region', { name: 'Tu equipo' })).getByText('4.2 de 5')).toBeInTheDocument()
+  })
+
+  it('las fechas de la ronda salen en formato corto, no en ISO', () => {
+    render(<ResultadosPulseView vista={empresa()} />)
+    const linea = screen.getByText(/Cerrada/)
+    expect(linea.textContent).toContain(`${fechaCorta('2026-10-01T12:00:00Z')} al ${fechaCorta('2026-10-31T12:00:00Z')}`)
+    expect(linea.textContent).not.toMatch(/\d{4}-\d\d-\d\d/)
   })
 
   it('el DOM no trae uuids ni marcas de tiempo', () => {
