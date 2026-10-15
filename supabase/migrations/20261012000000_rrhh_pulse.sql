@@ -35,8 +35,9 @@
 --     la configuración de registros de Supabase y dejar apagado el registro de parámetros.
 --  3. Almacenamiento: las filas borradas por la mezcla siguen en el disco como tuplas muertas hasta
 --     el siguiente VACUUM; el WAL, los respaldos y el PITR están fuera del alcance de esta medida.
--- Mientras una ronda que terminó por fecha no se mezcle (nadie la cerró ni abrió el Pulse), además
--- sigue vigente el cruce por xmin. No hay cambio de esquema por esto todavía: ver spec §9.
+-- Una ronda que terminó por fecha la mezcla el cron diario de avisos (app/api/rrhh/avisos-diarios,
+-- tercer paso, `mezclarRondasVencidas`); hasta esa corrida, además, sigue vigente el cruce por xmin.
+-- No hay cambio de esquema por esto: ver spec §9.
 -- Si la primera versión llegó a aplicarse con respuestas reales: correr rrhh_pulse_mezclar en esas
 -- rondas y después `vacuum full rrhh_pulse_respuestas` (la columna fecha, ya eliminada, sigue en el
 -- disco hasta que la tabla se reescriba).

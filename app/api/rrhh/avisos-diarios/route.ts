@@ -4,14 +4,17 @@ import { NextResponse } from 'next/server'
 import {
   correrAvisosDeVencimiento, correrRecordatoriosDeFirma,
 } from '@/lib/rrhh/avisos-server'
+import { mezclarRondasVencidas } from '@/lib/rrhh/pulse/mezcla-server'
 
 /**
  * El disparador automático de los avisos diarios del módulo.
  *
- * Hoy son dos: el vencimiento de vacaciones y las evaluaciones enviadas sin firmar. Van en UN
- * endpoint y no en dos porque el plan de Vercel limita cuántos crons se pueden declarar, y porque
- * las dos preguntas se hacen a la misma hora todos los días: partirlas en dos gastaría un cupo
- * para no ganar nada.
+ * Hoy son tres: el vencimiento de vacaciones, las evaluaciones enviadas sin firmar y la mezcla de
+ * las rondas del Pulse que terminaron por fecha (`rrhh_pulse_mezclar`, sin que nadie abra la
+ * página). Van en UN endpoint y no en tres porque el plan de Vercel limita cuántos crons se pueden
+ * declarar, y porque las preguntas se hacen a la misma hora todos los días: partirlas gastaría
+ * cupos para no ganar nada. La mezcla es independiente de los avisos: corre aunque ellos fallen,
+ * y su fallo no cancela la respuesta de ellos.
  *
  * Lo llama Vercel Cron una vez al día (ver vercel.json). No hay sesión de por medio: la puerta es
  * un secreto compartido en la cabecera `Authorization`, que es lo que Vercel Cron manda.
@@ -47,6 +50,16 @@ export async function GET(request: Request) {
   // corrida cruza la medianoche.
   const hoy = fechaEnHonduras()
 
+  // El resultado de los avisos, o el error que los cortó. Se separa de la mezcla para que la
+  // mezcla corra aunque los avisos fallen (y al revés): son dos trabajos sin nada en común salvo el
+  // horario, y la mezcla protege el anonimato, así que no debe depender de que Resend esté arriba.
+  let avisos:
+    | {
+        ok: true
+        vencimientos: Awaited<ReturnType<typeof correrAvisosDeVencimiento>>
+        firmas: Awaited<ReturnType<typeof correrRecordatoriosDeFirma>>
+      }
+    | { ok: false; error: string }
   try {
     // En serie y no con Promise.all: los dos procesos escriben en la misma tabla de reservas y los
     // dos mandan correo por Resend. Solaparlos no ahorra nada apreciable —son decenas de filas— y
@@ -64,14 +77,27 @@ export async function GET(request: Request) {
     const fallidos = [...vencimientos.fallidos, ...firmas.fallidos]
     if (fallidos.length > 0) console.error('[avisos] envíos fallidos', fallidos)
 
-    return NextResponse.json({ hoy, vencimientos, firmas })
+    avisos = { ok: true, vencimientos, firmas }
   } catch (e) {
     console.error('[avisos] la corrida falló', e)
-    return NextResponse.json(
-      { error: e instanceof Error ? e.message : 'La corrida de avisos falló' },
-      { status: 500 },
-    )
+    avisos = { ok: false, error: e instanceof Error ? e.message : 'La corrida de avisos falló' }
   }
+
+  // Tercer paso: la mezcla del Pulse, para todo el grupo. Va DESPUÉS de los avisos y en serie, y
+  // envuelta: un fallo de la mezcla no cancela la respuesta de los avisos (se reporta en el cuerpo
+  // y en el log). Si los avisos fallaron corre igual —es barata e independiente— y la respuesta
+  // sigue siendo 500, como antes.
+  let mezcla: Awaited<ReturnType<typeof mezclarRondasVencidas>> | { error: string }
+  try {
+    mezcla = await mezclarRondasVencidas(hoy)
+    if (mezcla.fallidas.length > 0) console.error('[pulse] rondas sin mezclar tras la corrida', mezcla.fallidas)
+  } catch (e) {
+    console.error('[pulse] la mezcla diaria falló', e instanceof Error ? e.message : 'error desconocido')
+    mezcla = { error: e instanceof Error ? e.message : 'La mezcla del Pulse falló' }
+  }
+
+  if (!avisos.ok) return NextResponse.json({ error: avisos.error, mezcla }, { status: 500 })
+  return NextResponse.json({ hoy, vencimientos: avisos.vencimientos, firmas: avisos.firmas, mezcla })
 }
 
 /**
