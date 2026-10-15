@@ -1,10 +1,12 @@
 import { fechaEnHonduras } from '@/lib/fechas'
+import { fechaCorta } from '@/lib/formato'
 import { UserX } from 'lucide-react'
 import { miColaboradorId, requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getColaborador } from '@/lib/rrhh/queries'
 import { getSaldo } from '@/lib/rrhh/saldo-server'
 import { getContratosPendientesDeFirma } from '@/lib/rrhh/contratos-documento-server'
 import { getMisAutoevaluaciones } from '@/lib/rrhh/autoevaluacion-server'
+import { getRondasPendientes } from '@/lib/rrhh/pulse/pulse-server'
 import { proximoVencimiento } from '@/lib/rrhh/saldo'
 import {
   getAusenciasDelDepartamento, getAusenciasDelRango, getFeriados, getSolicitudes,
@@ -69,7 +71,7 @@ export default async function InicioPage() {
   // en el mes siguiente, y acotarla al mes la escondería justo los últimos días de cada mes.
   const hasta = sumarDias(hoy, VENTANA_DIAS) > visible.hasta ? sumarDias(hoy, VENTANA_DIAS) : visible.hasta
 
-  const [yo, saldo, solicitudes, incapacidades, ausencias, feriados, contratosPorFirmar, autoevaluaciones] = await Promise.all([
+  const [yo, saldo, solicitudes, incapacidades, ausencias, feriados, contratosPorFirmar, autoevaluaciones, pulse] = await Promise.all([
     getColaborador(ambito, alcance, employeeId),
     getSaldo(ambito, alcance, employeeId, hoy),
     getSolicitudes(alcance, { employeeId }),
@@ -83,6 +85,13 @@ export default async function InicioPage() {
     // Sólo el id y la fecha: el tablero necesita saber que hay algo pendiente, no leer el contrato.
     getContratosPendientesDeFirma(alcance, employeeId),
     getMisAutoevaluaciones(employeeId),
+    // Las encuestas Pulse abiertas para su grupo que todavía no respondió. El tablero solo avisa:
+    // las preguntas se ven en /pulse/responder.
+    getRondasPendientes(ambito, employeeId, hoy).catch((e: unknown) => {
+      // Es un aviso opcional: que falle (p. ej. la migración del Pulse sin correr) no tumba el Inicio.
+      console.error('Pulse: no se pudieron leer las encuestas pendientes:', e instanceof Error ? e.message : 'error desconocido')
+      return [] as Awaited<ReturnType<typeof getRondasPendientes>>
+    }),
   ])
 
   const anios = antiguedad(yo?.start_date, hoy)
@@ -112,6 +121,7 @@ export default async function InicioPage() {
           autoevaluaciones: autoevaluaciones.abiertas
             .filter(a => !a.enviada)
             .map(a => ({ evaluacionId: a.evaluacionId, periodo: a.periodo })),
+          pulse: pulse.map(p => ({ rondaId: p.ronda.id, nombre: p.ronda.nombre, cierra: p.ronda.cierra ? fechaCorta(`${p.ronda.cierra}T12:00:00Z`) : null })),
         })}
         ausentes={ausentesHoy(ausencias, hoy, employeeId)}
         salidas={proximasSalidas(ausencias, feriados.fechas, hoy, {

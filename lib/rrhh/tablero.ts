@@ -178,6 +178,11 @@ export function pendientesDe(entrada: {
   contratos: readonly { contratoId: string; enviadoEl: string }[]
   /** Evaluaciones en borrador cuya autoevaluación la persona todavía no envió. */
   autoevaluaciones: readonly { evaluacionId: string; periodo: string }[]
+  /**
+   * Encuestas Pulse abiertas para su grupo que todavía no respondió. Opcional: quien no la pasa
+   * (los tests de antes del Pulse) obtiene el mismo tablero de siempre.
+   */
+  pulse?: readonly { rondaId: string; nombre: string; cierra: string | null }[]
 }): Pendiente[] {
   const p: Pendiente[] = []
 
@@ -221,6 +226,17 @@ export function pendientesDe(entrada: {
       etiqueta: 'Autoevaluación pendiente',
       detalle: `Período ${a.periodo}`,
       href: '/portales/rrhh/desempeno',
+    })
+  }
+
+  // El Pulse tiene fecha de cierre y una sola oportunidad: si no aparece acá, nadie entra a buscarlo.
+  for (const e of entrada.pulse ?? []) {
+    p.push({
+      clave: `pulse:${e.rondaId}`,
+      etiqueta: 'Tienes una encuesta Pulse abierta',
+      // Sin fecha de cierre se omite la cláusula: "cierra el " sin fecha no dice nada.
+      detalle: e.cierra ? `${e.nombre} · cierra el ${e.cierra}` : e.nombre,
+      href: '/portales/rrhh/pulse/responder',
     })
   }
 

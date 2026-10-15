@@ -296,3 +296,37 @@ describe('pendientesDe', () => {
     expect(pendientesDe({ solicitudes: [], incapacidades: [], contratos: [], autoevaluaciones: [] })).toEqual([])
   })
 })
+
+describe('pendientesDe — Pulse', () => {
+  const vacio = { solicitudes: [], incapacidades: [], contratos: [], autoevaluaciones: [] }
+
+  it('una encuesta Pulse abierta sin responder es un pendiente que lleva a responderla', () => {
+    const r = pendientesDe({ ...vacio, pulse: [{ rondaId: 'r1', nombre: 'Clima de octubre', cierra: '2026-10-31' }] })
+    expect(r).toEqual([{
+      clave: 'pulse:r1',
+      etiqueta: 'Tienes una encuesta Pulse abierta',
+      detalle: 'Clima de octubre · cierra el 2026-10-31',
+      href: '/portales/rrhh/pulse/responder',
+    }])
+  })
+
+  it('una ronda sin fecha de cierre no dice "cierra el" sin fecha', () => {
+    const r = pendientesDe({ ...vacio, pulse: [{ rondaId: 'r1', nombre: 'Clima', cierra: null }] })
+    expect(r[0]!.detalle).toBe('Clima')
+  })
+
+  it('sin la lista del Pulse el tablero queda como estaba', () => {
+    expect(pendientesDe(vacio)).toEqual([])
+  })
+
+  it('la clave del Pulse no choca con las otras cuatro', () => {
+    const r = pendientesDe({
+      solicitudes: [{ id: 'mismo', estado: 'pendiente', tipo: 'vacaciones', desde: '2026-09-14', hasta: '2026-09-18' }],
+      incapacidades: [{ id: 'mismo', estado: 'reportada', desde: '2026-08-01', hasta: '2026-08-05' }],
+      contratos: [{ contratoId: 'mismo', enviadoEl: '2026-10-01T12:00:00Z' }],
+      autoevaluaciones: [{ evaluacionId: 'mismo', periodo: '2026-S1' }],
+      pulse: [{ rondaId: 'mismo', nombre: 'Clima', cierra: '2026-10-31' }],
+    })
+    expect(new Set(r.map(x => x.clave)).size).toBe(5)
+  })
+})
