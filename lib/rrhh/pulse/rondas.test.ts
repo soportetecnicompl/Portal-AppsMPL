@@ -185,8 +185,21 @@ describe('la lista de rondas', () => {
     expect(conTodo).toEqual({
       id: 'r1', nombre: 'Clima', estado: 'abierta', abre: '2026-10-01', cierra: '2026-10-31',
       destino: 'Operaciones', departamentoId: DEP, sede: null, corte: 'departamento', preguntas: 4, participaciones: 12,
+      mezclada: false,
     })
     expect(paraLista(r, NOMBRES, false).participaciones).toBeNull()
+  })
+  it('dice si las respuestas ya se mezclaron, sin la fecha de la mezcla', () => {
+    const r: RondaPulse & { preguntas: number; participaciones: number } = {
+      id: 'r1', nombre: 'Clima', estado: 'cerrada', abre: '2026-10-01', cierra: '2026-10-31', empresa_id: 'mpl',
+      departamento_id: null, sede: null, corte: 'sede', creada_por: 'rrhh@mpl.hn',
+      created_at: '2026-10-01T12:00:00Z', mezclada_el: '2026-11-01T06:00:00Z',
+      preguntas: 4, participaciones: 12,
+    }
+    const lista = paraLista(r, NOMBRES, true)
+    expect(lista.mezclada).toBe(true)
+    expect(JSON.stringify(lista)).not.toContain('2026-11-01')
+    expect(paraLista({ ...r, mezclada_el: null }, NOMBRES, true).mezclada).toBe(false)
   })
 })
 

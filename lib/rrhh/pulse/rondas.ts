@@ -214,6 +214,8 @@ export interface RondaParaLista {
   preguntas: number
   /** Null para la jefatura: cuánta gente respondió en toda la empresa no es de su equipo. */
   participaciones: number | null
+  /** ¿Ya se mezclaron sus respuestas? Solo el sí/no: la hora de la mezcla no viaja al navegador. */
+  mezclada: boolean
 }
 
 export function describirDestino(
@@ -243,5 +245,6 @@ export function paraLista(
     corte: r.corte,
     preguntas: r.preguntas,
     participaciones: conParticipacion ? r.participaciones : null,
+    mezclada: r.mezclada_el !== null,
   }
 }

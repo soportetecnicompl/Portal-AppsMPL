@@ -1,0 +1,208 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { fechaCorta } from '@/lib/formato'
+import type { RondaParaLista } from '@/lib/rrhh/pulse/rondas'
+import type { PreguntaPulse } from '@/lib/rrhh/pulse/tipos'
+import { RondasView } from './rondas-view'
+
+const m = vi.hoisted(() => ({
+  crearRonda: vi.fn(), editarRonda: vi.fn(), duplicarRonda: vi.fn(), abrirRonda: vi.fn(),
+  cerrarRonda: vi.fn(), eliminarRonda: vi.fn(), refresh: vi.fn(),
+}))
+vi.mock('@/lib/rrhh/pulse/admin-actions', () => ({
+  crearRonda: m.crearRonda, editarRonda: m.editarRonda, duplicarRonda: m.duplicarRonda,
+  abrirRonda: m.abrirRonda, cerrarRonda: m.cerrarRonda, eliminarRonda: m.eliminarRonda,
+}))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: m.refresh }) }))
+
+const HOY = '2026-10-14'
+const base = {
+  destino: 'Toda la empresa', departamentoId: null, sede: null, corte: 'departamento' as const, preguntas: 4, mezclada: false,
+}
+const RONDAS: RondaParaLista[] = [
+  { ...base, id: 'r1', nombre: 'Clima de septiembre', estado: 'cerrada', abre: '2026-09-01', cierra: '2026-09-15', participaciones: 18, mezclada: true },
+  { ...base, id: 'r2', nombre: 'Clima de octubre', estado: 'abierta', abre: '2026-10-01', cierra: '2026-10-31', participaciones: 3 },
+  { ...base, id: 'r3', nombre: 'Clima de noviembre', estado: 'borrador', abre: null, cierra: null, participaciones: 0, corte: 'sede' },
+  { ...base, id: 'r4', nombre: 'Clima de agosto', estado: 'cerrada', abre: '2026-08-01', cierra: '2026-08-15', participaciones: 9, corte: 'sede' },
+]
+const CATALOGO: PreguntaPulse[] = [
+  { id: 'p1', texto: 'Me siento parte de mi equipo', tipo: 'escala', categoria: 'Equipo', orden: 1, activo: true },
+  { id: 'p2', texto: '¿Qué cambiarías?', tipo: 'abierta', categoria: 'Comentarios', orden: 2, activo: true },
+]
+const DEPARTAMENTOS = [{ id: 'd1', nombre: 'Operaciones' }]
+const fila = (nombre: string) => screen.getByRole('row', { name: nombre })
+const botones = (nombre: string) => within(fila(nombre)).queryAllByRole('button').map(b => b.textContent)
+
+function rrhh(props: Partial<Parameters<typeof RondasView>[0]> = {}) {
+  return render(
+    <RondasView rondas={RONDAS} administrar departamentos={DEPARTAMENTOS} catalogo={CATALOGO}
+                consolidado={false} hoy={HOY} {...props} />,
+  )
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  for (const f of [m.crearRonda, m.editarRonda, m.duplicarRonda, m.abrirRonda, m.cerrarRonda, m.eliminarRonda]) {
+    f.mockResolvedValue({ ok: true })
+  }
+})
+
+describe('RondasView para la jefatura', () => {
+  it('solo ve y enlaza resultados: ni crear, ni abrir, ni cerrar, ni duplicar, ni participación', () => {
+    render(<RondasView rondas={RONDAS.slice(0, 2)} administrar={false} departamentos={[]} catalogo={[]} consolidado={false} hoy={HOY} />)
+    expect(screen.queryByRole('button', { name: 'Nueva ronda' })).toBeNull()
+    expect(screen.queryAllByRole('button')).toHaveLength(0)
+    expect(screen.queryByRole('columnheader', { name: 'Respondieron' })).toBeNull()
+    expect(within(fila('Clima de septiembre')).getByRole('link', { name: 'Ver resultados' }))
+      .toHaveAttribute('href', '/portales/rrhh/pulse/r1')
+  })
+
+  it('una ronda que no terminó enlaza a "Ver participación"', () => {
+    render(<RondasView rondas={RONDAS.slice(0, 2)} administrar={false} departamentos={[]} catalogo={[]} consolidado={false} hoy={HOY} />)
+    expect(within(fila('Clima de octubre')).getByRole('link', { name: 'Ver participación' }))
+      .toHaveAttribute('href', '/portales/rrhh/pulse/r2')
+  })
+})
+
+describe('RondasView para RRHH', () => {
+  it('cada estado ofrece solo sus acciones, y ninguna reabre ni devuelve a borrador', () => {
+    rrhh()
+    expect(botones('Clima de noviembre')).toEqual(['Editar', 'Abrir', 'Duplicar', 'Eliminar'])
+    expect(botones('Clima de octubre')).toEqual(['Cerrar', 'Duplicar'])
+    expect(botones('Clima de septiembre')).toEqual(['Duplicar'])
+    expect(botones('Clima de agosto')).toEqual(['Reintentar mezcla', 'Duplicar'])
+    expect(screen.queryByRole('button', { name: /Reabrir/ })).toBeNull()
+    expect(within(fila('Clima de noviembre')).queryByRole('link')).toBeNull()
+  })
+
+  it('muestra las fechas con el formato del portal, no en ISO, y el corte de cada ronda', () => {
+    rrhh()
+    const octubre = fila('Clima de octubre')
+    expect(octubre).toHaveTextContent(fechaCorta('2026-10-01T12:00:00Z'))
+    expect(octubre).toHaveTextContent(fechaCorta('2026-10-31T12:00:00Z'))
+    expect(octubre.textContent).not.toContain('2026-10-01')
+    expect(within(octubre).getByText('Departamento')).toBeInTheDocument()
+    expect(within(fila('Clima de agosto')).getByText('Sede')).toBeInTheDocument()
+    expect(within(fila('Clima de noviembre')).getByText('Sin fechas')).toBeInTheDocument()
+  })
+
+  it('abrir pide confirmación, llama a la acción con la ronda y refresca', async () => {
+    rrhh()
+    await userEvent.click(within(fila('Clima de noviembre')).getByRole('button', { name: 'Abrir' }))
+    expect(window.confirm).toHaveBeenCalled()
+    expect(m.abrirRonda).toHaveBeenCalledWith('r3')
+    expect(m.refresh).toHaveBeenCalled()
+    expect(await screen.findByRole('status')).toHaveTextContent('Ronda abierta')
+  })
+
+  it('si se cancela la confirmación no pasa nada', async () => {
+    vi.mocked(window.confirm).mockReturnValue(false)
+    rrhh()
+    await userEvent.click(within(fila('Clima de octubre')).getByRole('button', { name: 'Cerrar' }))
+    expect(m.cerrarRonda).not.toHaveBeenCalled()
+  })
+
+  it('eliminar un borrador pide confirmación', async () => {
+    vi.mocked(window.confirm).mockReturnValue(false)
+    rrhh()
+    await userEvent.click(within(fila('Clima de noviembre')).getByRole('button', { name: 'Eliminar' }))
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('No se puede deshacer'))
+    expect(m.eliminarRonda).not.toHaveBeenCalled()
+  })
+
+  it('si la mezcla falla al cerrar, el aviso del servidor queda a la vista como advertencia', async () => {
+    m.cerrarRonda.mockResolvedValue({ ok: true, aviso: 'La encuesta se cerró, pero las respuestas aún no se mezclaron' })
+    rrhh()
+    await userEvent.click(within(fila('Clima de octubre')).getByRole('button', { name: 'Cerrar' }))
+    const alerta = await screen.findByRole('alert')
+    expect(alerta).toHaveTextContent('La encuesta se cerró, pero las respuestas aún no se mezclaron')
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(m.refresh).toHaveBeenCalled()
+  })
+
+  it('"Reintentar mezcla" vuelve a llamar al cierre, que es idempotente', async () => {
+    rrhh()
+    await userEvent.click(within(fila('Clima de agosto')).getByRole('button', { name: 'Reintentar mezcla' }))
+    expect(m.cerrarRonda).toHaveBeenCalledWith('r4')
+  })
+
+  it('un segundo clic mientras la acción corre no la repite', async () => {
+    m.duplicarRonda.mockReturnValue(new Promise(() => {}))
+    rrhh()
+    const boton = within(fila('Clima de septiembre')).getByRole('button', { name: 'Duplicar' })
+    await userEvent.click(boton)
+    await userEvent.click(boton)
+    expect(m.duplicarRonda).toHaveBeenCalledTimes(1)
+  })
+
+  it('crear manda las preguntas en el orden del catálogo y el corte por departamento por defecto', async () => {
+    rrhh()
+    await userEvent.click(screen.getByRole('button', { name: 'Nueva ronda' }))
+    const form = screen.getByRole('form', { name: 'Nueva ronda' })
+    expect(within(form).getByRole('radio', { name: 'Departamento' })).toBeChecked()
+    expect(within(form).getByText(/No se puede cambiar después de abrir la ronda/)).toBeInTheDocument()
+    await userEvent.type(within(form).getByRole('textbox', { name: 'Nombre' }), 'Clima de diciembre')
+    await userEvent.click(within(form).getByRole('checkbox', { name: /¿Qué cambiarías\?/ }))
+    await userEvent.click(within(form).getByRole('checkbox', { name: /Me siento parte de mi equipo/ }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Crear ronda' }))
+    expect(m.crearRonda).toHaveBeenCalledWith({
+      nombre: 'Clima de diciembre', abre: '', cierra: '', departamentoId: '', sede: '', corte: 'departamento',
+      preguntaIds: ['p1', 'p2'],
+    })
+  })
+
+  it('crear con corte por sede lo manda así', async () => {
+    rrhh()
+    await userEvent.click(screen.getByRole('button', { name: 'Nueva ronda' }))
+    const form = screen.getByRole('form', { name: 'Nueva ronda' })
+    await userEvent.type(within(form).getByRole('textbox', { name: 'Nombre' }), 'Por sede')
+    await userEvent.click(within(form).getByRole('radio', { name: 'Sede' }))
+    await userEvent.click(within(form).getByRole('checkbox', { name: /Me siento parte de mi equipo/ }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Crear ronda' }))
+    expect(m.crearRonda).toHaveBeenCalledWith(expect.objectContaining({ corte: 'sede' }))
+  })
+
+  it('un error al crear se muestra y lo escrito se conserva', async () => {
+    m.crearRonda.mockResolvedValue({ ok: false, error: 'Elige al menos una pregunta' })
+    rrhh()
+    await userEvent.click(screen.getByRole('button', { name: 'Nueva ronda' }))
+    const form = screen.getByRole('form', { name: 'Nueva ronda' })
+    await userEvent.type(within(form).getByRole('textbox', { name: 'Nombre' }), 'Clima de diciembre')
+    await userEvent.click(within(form).getByRole('button', { name: 'Crear ronda' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Elige al menos una pregunta')
+    expect(screen.getByRole('textbox', { name: 'Nombre' })).toHaveValue('Clima de diciembre')
+    expect(m.refresh).not.toHaveBeenCalled()
+  })
+
+  it('editar un borrador no ofrece cambiar las preguntas y conserva su corte', async () => {
+    rrhh()
+    await userEvent.click(within(fila('Clima de noviembre')).getByRole('button', { name: 'Editar' }))
+    const form = screen.getByRole('form', { name: 'Editar Clima de noviembre' })
+    expect(within(form).queryAllByRole('checkbox')).toHaveLength(0)
+    expect(within(form).getByRole('radio', { name: 'Sede' })).toBeChecked()
+    await userEvent.click(within(form).getByRole('button', { name: 'Guardar' }))
+    expect(m.editarRonda).toHaveBeenCalledWith('r3', {
+      nombre: 'Clima de noviembre', abre: '', cierra: '', departamentoId: '', sede: '', corte: 'sede',
+    })
+  })
+
+  it('un error de la acción se muestra', async () => {
+    m.abrirRonda.mockResolvedValue({ ok: false, error: 'La ronda necesita al menos una pregunta de escala o de eNPS' })
+    rrhh()
+    await userEvent.click(within(fila('Clima de noviembre')).getByRole('button', { name: 'Abrir' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('La ronda necesita al menos una pregunta de escala o de eNPS')
+  })
+})
+
+describe('RondasView en el consolidado', () => {
+  it('no deja crear ni duplicar, y dice por qué', () => {
+    rrhh({ consolidado: true })
+    expect(screen.getByRole('button', { name: 'Nueva ronda' })).toBeDisabled()
+    expect(screen.getByText('Elige una empresa para crear una ronda')).toBeInTheDocument()
+    expect(screen.queryAllByRole('button', { name: 'Duplicar' })).toHaveLength(0)
+    expect(botones('Clima de octubre')).toEqual(['Cerrar'])
+  })
+})
