@@ -31,7 +31,7 @@ const CATALOGO: PreguntaPulse[] = [
   { id: 'p1', texto: 'Me siento parte de mi equipo', tipo: 'escala', categoria: 'Equipo', orden: 1, activo: true },
   { id: 'p2', texto: '¿Qué cambiarías?', tipo: 'abierta', categoria: 'Comentarios', orden: 2, activo: true },
 ]
-const DEPARTAMENTOS = [{ id: 'd1', nombre: 'Operaciones' }]
+const DEPARTAMENTOS = [{ id: 'd1', nombre: 'Operaciones', activo: true }]
 const fila = (nombre: string) => screen.getByRole('row', { name: nombre })
 const botones = (nombre: string) => within(fila(nombre)).queryAllByRole('button').map(b => b.textContent)
 
@@ -198,11 +198,45 @@ describe('RondasView para RRHH', () => {
 })
 
 describe('RondasView en el consolidado', () => {
-  it('no deja crear ni duplicar, y dice por qué', () => {
+  it('no deja crear, duplicar ni editar, y dice por qué', () => {
     rrhh({ consolidado: true })
     expect(screen.getByRole('button', { name: 'Nueva ronda' })).toBeDisabled()
     expect(screen.getByText('Elige una empresa para crear una ronda')).toBeInTheDocument()
     expect(screen.queryAllByRole('button', { name: 'Duplicar' })).toHaveLength(0)
+    expect(screen.queryAllByRole('button', { name: 'Editar' })).toHaveLength(0)
     expect(botones('Clima de octubre')).toEqual(['Cerrar'])
+    expect(botones('Clima de noviembre')).toEqual(['Abrir', 'Eliminar'])
+    expect(screen.queryByRole('form')).toBeNull()
+  })
+})
+
+describe('el departamento de un borrador', () => {
+  const DEPTOS = [
+    { id: 'd1', nombre: 'Operaciones', activo: true },
+    { id: 'd2', nombre: 'Archivo', activo: false },
+  ]
+  const BORRADOR: RondaParaLista = {
+    ...base, id: 'r5', nombre: 'Clima de Archivo', estado: 'borrador', abre: null, cierra: null,
+    participaciones: 0, departamentoId: 'd2', destino: 'Archivo',
+  }
+
+  it('al editar, su departamento actual sigue en el selector aunque esté inactivo, y se reenvía tal cual', async () => {
+    rrhh({ rondas: [BORRADOR], departamentos: DEPTOS })
+    await userEvent.click(within(fila('Clima de Archivo')).getByRole('button', { name: 'Editar' }))
+    const form = screen.getByRole('form', { name: 'Editar Clima de Archivo' })
+    const selector = within(form).getByRole('combobox', { name: 'Departamento' })
+    expect(selector).toHaveValue('d2')
+    expect(within(selector).getByRole('option', { name: /Archivo/ })).toBeInTheDocument()
+    await userEvent.click(within(form).getByRole('button', { name: 'Guardar' }))
+    expect(m.editarRonda).toHaveBeenCalledWith('r5', expect.objectContaining({ departamentoId: 'd2' }))
+  })
+
+  it('al crear, un departamento inactivo no se ofrece', async () => {
+    rrhh({ rondas: [BORRADOR], departamentos: DEPTOS })
+    await userEvent.click(screen.getByRole('button', { name: 'Nueva ronda' }))
+    const form = screen.getByRole('form', { name: 'Nueva ronda' })
+    const selector = within(form).getByRole('combobox', { name: 'Departamento' })
+    expect(within(selector).queryByRole('option', { name: /Archivo/ })).toBeNull()
+    expect(within(selector).getByRole('option', { name: 'Operaciones' })).toBeInTheDocument()
   })
 })

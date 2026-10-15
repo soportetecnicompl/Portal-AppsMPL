@@ -99,6 +99,16 @@ describe('la página del Pulse', () => {
     expect(s).toMatch(/paraLista\(r, nombresDepartamento, administrar\)/)
   })
 
+  it('la jefatura nunca recibe borradores: el filtro va antes de paraLista', () => {
+    const s = leer(PAGINA)
+    expect(s).toMatch(/\.filter\(r => administrar \|\| r\.estado !== 'borrador'\)/)
+    const lineas = s.split(/\r?\n/)
+    const filtro = lineas.findIndex(l => l.includes("administrar || r.estado !== 'borrador'"))
+    const mapa = lineas.findIndex(l => l.includes('paraLista(r, nombresDepartamento, administrar)'))
+    expect(filtro).toBeGreaterThan(-1)
+    expect(mapa).toBeGreaterThan(filtro)
+  })
+
   it('en el consolidado la vista sabe que no se crea ni se duplica', () => {
     expect(leer(PAGINA)).toMatch(/consolidado=\{esConsolidado\(ambito\)\}/)
   })

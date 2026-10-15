@@ -78,7 +78,7 @@ export default async function PulsePage() {
       <RondasView
         rondas={lista}
         administrar={administrar}
-        departamentos={administrar ? departamentos.filter(d => d.activo).map(d => ({ id: d.id, nombre: d.nombre })) : []}
+        departamentos={administrar ? departamentos.map(d => ({ id: d.id, nombre: d.nombre, activo: d.activo })) : []}
         catalogo={catalogo.filter(p => p.activo)}
         consolidado={esConsolidado(ambito)}
         hoy={hoy}

@@ -50,7 +50,7 @@ const EN_CONSOLIDADO: Fallo = {
 const RONDA_INVALIDA: Fallo = { ok: false, error: 'La ronda no es válida' }
 const RONDA_INEXISTENTE: Fallo = { ok: false, error: 'Esa ronda no existe' }
 const PREGUNTA_INVALIDA: Fallo = { ok: false, error: 'La pregunta no es válida' }
-const AVISO_SIN_MEZCLA = 'La encuesta se cerró, pero las respuestas aún no se mezclaron: vuelve a cerrarla para reintentarlo'
+const AVISO_SIN_MEZCLA = 'La encuesta se cerró, pero las respuestas aún no se mezclaron: usa «Reintentar mezcla» en la lista de rondas'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 async function exigirAdministrador(): Promise<{ ok: true; ctx: ContextoRrhh } | Fallo> {

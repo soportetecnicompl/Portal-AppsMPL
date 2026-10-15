@@ -24,8 +24,8 @@ import {
  * deshace, y eliminar tampoco. Una ronda cerrada cuyas respuestas no se mezclaron ofrece "Reintentar
  * mezcla", que es la misma acción de cierre (idempotente en el servidor).
  *
- * En el consolidado no se crea ni se duplica: no hay empresa en la que escribir (el servidor
- * también lo rechaza).
+ * En el consolidado no se crea, ni se duplica, ni se edita: no hay empresa en la que escribir (el
+ * servidor también lo rechaza), y el selector mezclaría departamentos de varias empresas.
  */
 
 const INP = 'px-2.5 py-1.5 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand'
@@ -39,7 +39,7 @@ const ETIQUETA_CORTE: Record<CorteResultados, string> = {
 }
 
 type Resultado = { ok: true; aviso?: string } | { ok: false; error: string }
-type Departamento = { id: string; nombre: string }
+type Departamento = { id: string; nombre: string; activo: boolean }
 type Aviso = { msg: string; tipo: 'exito' | 'error' | 'advertencia' }
 
 /** Un día 'AAAA-MM-DD' con el formato del portal. Al mediodía UTC: ningún huso lo corre de día. */
@@ -188,7 +188,7 @@ export function RondasView({
                               {rondaTerminada(r, hoy) ? 'Ver resultados' : 'Ver participación'}
                             </Link>
                           )}
-                          {administrar && acciones.includes('editar') && (
+                          {puedeCrear && acciones.includes('editar') && (
                             <Button variante="secundario" tamano="sm" disabled={isPending}
                                     aria-expanded={editando === r.id}
                                     onClick={() => setEditando(editando === r.id ? null : r.id)}>
@@ -234,7 +234,7 @@ export function RondasView({
                         </div>
                       </td>
                     </tr>
-                    {administrar && editando === r.id && acciones.includes('editar') && (
+                    {puedeCrear && editando === r.id && acciones.includes('editar') && (
                       <tr>
                         <td colSpan={columnas} className="p-0">
                           <FormularioRonda
@@ -278,6 +278,9 @@ function FormularioRonda({
   const [corte, setCorte] = useState<CorteResultados>(inicial?.corte ?? 'departamento')
   const [elegidas, setElegidas] = useState<Set<string>>(new Set())
   const idForm = inicial ? `ronda-${inicial.id}` : 'ronda-nueva'
+  // Los activos y, al editar, el departamento que el borrador YA tiene aunque se haya desactivado:
+  // si faltara, el <select> mostraría "Todos" y guardar reenviaría un id que nadie ve.
+  const opcionesDepartamento = departamentos.filter(d => d.activo || d.id === inicial?.departamentoId)
 
   function alternar(id: string) {
     setElegidas(s => {
@@ -318,7 +321,9 @@ function FormularioRonda({
           <select aria-label="Departamento" className={`${INP} w-full`} value={departamentoId}
                   onChange={e => setDepartamentoId(e.target.value)}>
             <option value="">Todos</option>
-            {departamentos.map(d => <option key={d.id} value={d.id}>{d.nombre}</option>)}
+            {opcionesDepartamento.map(d => (
+              <option key={d.id} value={d.id}>{d.activo ? d.nombre : `${d.nombre} (inactivo)`}</option>
+            ))}
           </select>
         </label>
         <label className="text-xs text-ink-60 space-y-1 block">

@@ -353,7 +353,7 @@ describe('cerrar y mezclar', () => {
     const espias = (['log', 'info', 'warn', 'error', 'debug'] as const).map(k => vi.spyOn(console, k).mockImplementation(() => {}))
     try {
       expect(await a.cerrarRonda(R)).toEqual({
-        ok: true, aviso: 'La encuesta se cerró, pero las respuestas aún no se mezclaron: vuelve a cerrarla para reintentarlo',
+        ok: true, aviso: 'La encuesta se cerró, pero las respuestas aún no se mezclaron: usa «Reintentar mezcla» en la lista de rondas',
       })
       expect(doble.de('rrhh_pulse_rondas', 'update')).toHaveLength(1)
       expect(doble.de('rrhh_pulse_rondas', 'delete')).toEqual([])
