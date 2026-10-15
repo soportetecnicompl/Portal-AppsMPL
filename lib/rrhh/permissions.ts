@@ -155,3 +155,21 @@ export function buildPerms(role: RrhhRole): Perms {
 export function puedeVerAnalitica(role: RrhhRole): boolean {
   return role === 'admin_rrhh' || role === 'analista_rrhh'
 }
+
+/**
+ * Quién administra el Pulse: catálogo de preguntas, rondas, resultados de toda la empresa y la
+ * bandeja de solicitudes de contacto (spec §5). Misma pareja que la analítica, pero en su propia
+ * función: abrirle la analítica a otro rol no tiene por qué abrirle las encuestas de clima.
+ */
+export function puedeAdministrarPulse(role: RrhhRole): boolean {
+  return role === 'admin_rrhh' || role === 'analista_rrhh'
+}
+
+/**
+ * Quién ve resultados del Pulse: RRHH (toda la empresa) y la jefatura (solo su equipo, y solo con 5
+ * respuestas o más: eso lo decide resultados-server.ts con su alcance). El colaborador y el auditor
+ * no ven resultados; responder no depende de esto.
+ */
+export function puedeVerResultadosPulse(role: RrhhRole): boolean {
+  return puedeAdministrarPulse(role) || role === 'jefatura'
+}
