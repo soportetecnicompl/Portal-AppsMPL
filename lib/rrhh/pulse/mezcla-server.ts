@@ -20,6 +20,9 @@ import type { EstadoRonda } from './tipos'
  *
  * ── Consola ──
  * Solo el mensaje de la base y el id de la ronda (no es un dato personal). Nunca respuestas ni gente.
+ * La regla del módulo es "ids de ronda sí; personas y respuestas nunca": `admin-server.ts` evita
+ * incluso el id porque ahí el log sale de una acción de una persona, y acá el id es lo único que
+ * permite saber qué ronda quedó sin mezclar cuando nadie estaba mirando el cron.
  */
 
 const PAGINA = 1000 // el `max_rows` de PostgREST

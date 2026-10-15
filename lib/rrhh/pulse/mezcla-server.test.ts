@@ -39,19 +39,18 @@ describe('mezclarRondasVencidas (el cron diario)', () => {
 
   it('una mezcla fallida no frena a las demás, se reporta y el log no lleva más que id y mensaje', async () => {
     doble.lecturas.set('rrhh_pulse_rondas', {
-      data: [fila('a'), fila('b', { estado: 'cerrada' }), fila('c')], error: null,
+      data: [fila('a'), fila('ronda-b', { estado: 'cerrada' }), fila('c')], error: null,
     })
     vi.spyOn(supabaseFalso, 'rpc').mockImplementation(((nombre: string, params: Record<string, unknown>) => {
       doble.rpcs.push({ nombre, params })
-      return Promise.resolve({ data: null, error: params.p_ronda === 'b' ? { message: 'boom' } : null })
+      return Promise.resolve({ data: null, error: params.p_ronda === 'ronda-b' ? { message: 'boom' } : null })
     }) as never)
     const espia = vi.spyOn(console, 'error').mockImplementation(() => {})
     const r = await mezclarRondasVencidas(HOY)
-    expect(r).toEqual({ mezcladas: 2, fallidas: ['b'] })
-    expect(doble.rpcs.map(x => x.params.p_ronda)).toEqual(['a', 'b', 'c'])
-    const log = espia.mock.calls.flat().map(String).join(' ')
-    expect(log).toContain('boom')
-    expect(log).toContain('b')
+    expect(r).toEqual({ mezcladas: 2, fallidas: ['ronda-b'] })
+    expect(doble.rpcs.map(x => x.params.p_ronda)).toEqual(['a', 'ronda-b', 'c'])
+    // Exactamente una llamada: el id de la ronda y el mensaje de la base, y nada más.
+    expect(espia.mock.calls).toEqual([['Pulse: no se pudo mezclar la ronda', 'ronda-b', 'boom']])
   })
 
   it('una mezcla que lanza (no solo que devuelve error) tampoco frena a las demás', async () => {
@@ -76,5 +75,15 @@ describe('mezclarRondasVencidas (el cron diario)', () => {
     expect(r.mezcladas).toBe(1001)
     const rangos = doble.de('rrhh_pulse_rondas', 'select').flatMap(a => a.filtros.filter(f => f.startsWith('range:')))
     expect(rangos).toEqual(['range:0-999', 'range:1000-1999'])
+    // Sin orden estable la paginación puede repetir u omitir filas entre páginas.
+    const ordenes = doble.de('rrhh_pulse_rondas', 'select').flatMap(a => a.filtros.filter(f => f.startsWith('order:')))
+    expect(ordenes).toEqual(['order:id', 'order:id'])
+  })
+
+  it('con 50 páginas llenas lanza en vez de recortar en silencio, y no mezcla nada', async () => {
+    const llena = Array.from({ length: 50 * 1000 }, (_, i) => fila(`r${i}`))
+    doble.lecturas.set('rrhh_pulse_rondas', { data: llena, error: null })
+    await expect(mezclarRondasVencidas(HOY)).rejects.toThrow(/Hay más de 50000 rondas/)
+    expect(doble.rpcs).toEqual([])
   })
 })

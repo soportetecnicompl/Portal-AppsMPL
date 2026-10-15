@@ -61,6 +61,14 @@ describe('GET /api/rrhh/avisos-diarios', () => {
     expect(cuerpo.mezcla).toEqual({ error: 'base en pausa' })
   })
 
+  it('con rondas fallidas: el 200 las lleva en el cuerpo y las registra', async () => {
+    m.mezcla.mockResolvedValue({ mezcladas: 1, fallidas: ['ronda-x'] })
+    const res = await llamar('Bearer s3creto')
+    expect(res.status).toBe(200)
+    expect((await res.json()).mezcla).toEqual({ mezcladas: 1, fallidas: ['ronda-x'] })
+    expect(console.error).toHaveBeenCalledWith(expect.any(String), ['ronda-x'])
+  })
+
   it('si los avisos fallan, responde 500 como siempre pero la mezcla corre igual', async () => {
     m.vencimientos.mockRejectedValue(new Error('resend caído'))
     const res = await llamar('Bearer s3creto')
