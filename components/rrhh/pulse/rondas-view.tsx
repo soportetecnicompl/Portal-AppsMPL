@@ -21,8 +21,10 @@ import {
  *
  * Los botones salen SOLO de `accionesPermitidas`: no hay "Reabrir" ni "Volver a borrador". Abrir,
  * cerrar y eliminar piden confirmación: abrir fija las preguntas y avisa a la gente, cerrar no se
- * deshace, y eliminar tampoco. Una ronda cerrada cuyas respuestas no se mezclaron ofrece "Reintentar
- * mezcla", que es la misma acción de cierre (idempotente en el servidor).
+ * deshace, y eliminar tampoco. Una ronda abierta cuyo cierre ya pasó se lista como "Terminada" (un
+ * rótulo derivado: en la base sigue abierta). Toda ronda terminada —cerrada o por fecha— cuyas
+ * respuestas no se mezclaron ofrece "Reintentar mezcla", que es la acción de cierre: idempotente con
+ * una cerrada, y con una terminada por fecha la cierra y mezcla (ya no recibía respuestas).
  *
  * En el consolidado no se crea, ni se duplica, ni se edita: no hay empresa en la que escribir (el
  * servidor también lo rechaza), y el selector mezclaría departamentos de varias empresas.
@@ -168,12 +170,15 @@ export function RondasView({
             <tbody className="divide-y divide-brand-10">
               {rondas.map(r => {
                 const acciones = accionesPermitidas(r.estado)
-                const sinMezclar = r.estado === 'cerrada' && !r.mezclada
+                const terminada = rondaTerminada(r, hoy)
+                // Terminada por fecha: sigue 'abierta' en la base, pero ya no recibe respuestas.
+                const etiqueta = r.estado === 'abierta' && terminada ? 'Terminada' : ETIQUETA_ESTADO[r.estado]
+                const sinMezclar = terminada && !r.mezclada
                 return (
                   <Fragment key={r.id}>
                     <tr aria-label={r.nombre}>
                       <td className="px-4 py-2.5 text-ink-100 font-medium">{r.nombre}</td>
-                      <td className="px-4 py-2.5 text-ink-60">{ETIQUETA_ESTADO[r.estado]}</td>
+                      <td className="px-4 py-2.5 text-ink-60">{etiqueta}</td>
                       <td className="px-4 py-2.5 text-ink-60 whitespace-nowrap">
                         {r.abre || r.cierra ? `${dia(r.abre)} al ${dia(r.cierra)}` : 'Sin fechas'}
                       </td>
@@ -185,7 +190,7 @@ export function RondasView({
                         <div className="flex flex-wrap justify-end gap-1.5">
                           {r.estado !== 'borrador' && (
                             <Link href={`/portales/rrhh/pulse/${r.id}`} className={clasesBoton({ variante: 'terciario', tamano: 'sm' })}>
-                              {rondaTerminada(r, hoy) ? 'Ver resultados' : 'Ver participación'}
+                              {terminada ? 'Ver resultados' : 'Ver participación'}
                             </Link>
                           )}
                           {puedeCrear && acciones.includes('editar') && (

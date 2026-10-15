@@ -270,3 +270,39 @@ export async function mezclarSiTerminada(
   const error = await mezclarRondaEn(ronda.id)
   return error ? { ok: false, error } : { ok: true, mezclo: true }
 }
+
+const mensajeDe = (e: unknown) => (e instanceof Error ? e.message : 'error desconocido')
+
+/**
+ * Mezcla, sin prometer nada, toda ronda del ámbito que ya TERMINÓ —cerrada, o abierta con su cierre
+ * ya pasado en Honduras— y todavía no se mezcló. Una ronda que termina por fecha no pasa por
+ * "Cerrar": sin esto quedaría sin mezclar (participación y respuestas enlazables por `xmin`) hasta
+ * que alguien la cerrara o abriera sus resultados. La llama la página del Pulse antes de listar.
+ *
+ * NUNCA lanza: ni una lectura fallida ni una mezcla fallida tumban la página. A la consola va solo
+ * el mensaje, nunca ids de rondas.
+ */
+export async function mezclarTerminadasDelAmbito(ambito: Ambito, hoy: string): Promise<void> {
+  let candidatas: RondaPulse[]
+  try {
+    const { data, error } = await clienteConAmbito(ambito)
+      .tabla('rrhh_pulse_rondas', COLUMNAS_RONDA)
+      .in('estado', ['abierta', 'cerrada'])
+    if (error) throw new Error(error.message)
+    candidatas = ((data ?? []) as RondaPulse[]).filter(
+      r => alcanzaAEmpresa(ambito, r.empresa_id) && r.mezclada_el === null && rondaTerminada(r, hoy),
+    )
+  } catch (e) {
+    console.error('Pulse: no se pudieron leer las rondas por mezclar:', mensajeDe(e))
+    return
+  }
+
+  for (const r of candidatas) {
+    try {
+      const resultado = await mezclarSiTerminada(ambito, r.id, hoy)
+      if (!resultado.ok) console.error('Pulse: no se pudo mezclar una ronda terminada:', resultado.error)
+    } catch (e) {
+      console.error('Pulse: no se pudo mezclar una ronda terminada:', mensajeDe(e))
+    }
+  }
+}

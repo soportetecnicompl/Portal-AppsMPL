@@ -197,6 +197,34 @@ describe('RondasView para RRHH', () => {
   })
 })
 
+describe('una ronda abierta cuyo cierre ya pasó', () => {
+  const TERMINADA: RondaParaLista = {
+    ...base, id: 'r6', nombre: 'Clima vencido', estado: 'abierta', abre: '2026-10-01', cierra: '2026-10-10', participaciones: 7,
+  }
+
+  it('se lista como "Terminada", enlaza a resultados y ofrece reintentar la mezcla', async () => {
+    rrhh({ rondas: [TERMINADA] })
+    const f = fila('Clima vencido')
+    expect(within(f).getByText('Terminada')).toBeInTheDocument()
+    expect(within(f).queryByText('Abierta')).toBeNull()
+    expect(within(f).getByRole('link', { name: 'Ver resultados' })).toBeInTheDocument()
+    expect(botones('Clima vencido')).toEqual(['Cerrar', 'Reintentar mezcla', 'Duplicar'])
+    await userEvent.click(within(f).getByRole('button', { name: 'Reintentar mezcla' }))
+    expect(m.cerrarRonda).toHaveBeenCalledWith('r6')
+  })
+
+  it('si ya se mezcló, no ofrece reintentar', () => {
+    rrhh({ rondas: [{ ...TERMINADA, mezclada: true }] })
+    expect(botones('Clima vencido')).toEqual(['Cerrar', 'Duplicar'])
+  })
+
+  it('el día del cierre todavía es "Abierta"', () => {
+    rrhh({ rondas: [{ ...TERMINADA, cierra: HOY }] })
+    expect(within(fila('Clima vencido')).getByText('Abierta')).toBeInTheDocument()
+    expect(botones('Clima vencido')).toEqual(['Cerrar', 'Duplicar'])
+  })
+})
+
 describe('RondasView en el consolidado', () => {
   it('no deja crear, duplicar ni editar, y dice por qué', () => {
     rrhh({ consolidado: true })

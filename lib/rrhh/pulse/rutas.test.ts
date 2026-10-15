@@ -109,6 +109,18 @@ describe('la página del Pulse', () => {
     expect(mapa).toBeGreaterThan(filtro)
   })
 
+  it('quien administra mezcla las rondas terminadas ANTES de leer la lista; la jefatura no', () => {
+    const s = leer(PAGINA)
+    expect(s).toMatch(/if \(administrar\) await mezclarTerminadasDelAmbito\(ambito, hoy\)/)
+    expect(s.match(/mezclarTerminadasDelAmbito\(/g)).toHaveLength(1)
+    const guard = s.search(/if \(!puedeVerResultadosPulse/)
+    const mezcla = s.search(/await mezclarTerminadasDelAmbito\(/)
+    const lista = s.search(/getRondas\(ambito\)/)
+    expect(guard).toBeGreaterThan(-1)
+    expect(mezcla).toBeGreaterThan(guard)
+    expect(lista).toBeGreaterThan(mezcla)
+  })
+
   it('en el consolidado la vista sabe que no se crea ni se duplica', () => {
     expect(leer(PAGINA)).toMatch(/consolidado=\{esConsolidado\(ambito\)\}/)
   })

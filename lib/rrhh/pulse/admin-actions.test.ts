@@ -511,6 +511,70 @@ describe('mezclarSiTerminada (para la lectura de resultados)', () => {
   })
 })
 
+describe('mezclarTerminadasDelAmbito (antes de listar las rondas)', () => {
+  const AMB = ambitoUna(EMP)
+  const fila = (id: string, extra: Record<string, unknown>) => ({
+    id, nombre: `Ronda ${id}`, estado: 'abierta', abre: '2026-09-01', cierra: '2026-09-30', empresa_id: EMP,
+    departamento_id: null, sede: null, corte: 'departamento', creada_por: 'rrhh@mpl.hn',
+    created_at: '2026-09-01T12:00:00Z', mezclada_el: null, ...extra,
+  })
+  const TERMINADA_POR_FECHA = fila('t-fecha', { cierra: '2026-10-14' })
+  const CERRADA_SIN_MEZCLA = fila('t-cerrada', { estado: 'cerrada' })
+  const LISTA = [
+    TERMINADA_POR_FECHA,
+    CERRADA_SIN_MEZCLA,
+    fila('ya-mezclada', { estado: 'cerrada', mezclada_el: '2026-10-01T06:00:00Z' }),
+    fila('en-fechas', { cierra: '2026-10-15' }),
+    fila('borrador', { estado: 'borrador', cierra: '2026-10-01' }),
+    fila('ajena', { estado: 'cerrada', empresa_id: 'emp-aisa' }),
+  ]
+
+  it('mezcla solo las terminadas (cerradas o abiertas con el cierre ya pasado) sin mezclar, de su empresa', async () => {
+    doble.colas.set('rrhh_pulse_rondas', [
+      { data: LISTA, error: null },
+      { data: [TERMINADA_POR_FECHA], error: null },
+      { data: [CERRADA_SIN_MEZCLA], error: null },
+    ])
+    await servidor.mezclarTerminadasDelAmbito(AMB, '2026-10-15')
+    expect(doble.rpcs).toEqual([
+      { nombre: 'rrhh_pulse_mezclar', params: { p_ronda: 't-fecha' } },
+      { nombre: 'rrhh_pulse_mezclar', params: { p_ronda: 't-cerrada' } },
+    ])
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('si la mezcla falla, sigue con las demás, no lanza y registra solo el mensaje', async () => {
+    doble.colas.set('rrhh_pulse_rondas', [
+      { data: [TERMINADA_POR_FECHA, CERRADA_SIN_MEZCLA], error: null },
+      { data: [TERMINADA_POR_FECHA], error: null },
+      { data: [CERRADA_SIN_MEZCLA], error: null },
+    ])
+    doble.rpcRespuesta = { data: null, error: { message: 'boom' } }
+    const espia = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      await expect(servidor.mezclarTerminadasDelAmbito(AMB, '2026-10-15')).resolves.toBeUndefined()
+      expect(doble.rpcs).toHaveLength(2)
+      const registrado = espia.mock.calls.flat().map(String).join(' ')
+      expect(registrado).not.toContain('t-fecha')
+      expect(registrado).not.toContain('t-cerrada')
+    } finally {
+      espia.mockRestore()
+    }
+  })
+
+  it('si no se pueden leer las rondas, no lanza ni mezcla nada', async () => {
+    doble.lecturas.set('rrhh_pulse_rondas', { data: null, error: { message: 'base en pausa' } })
+    const espia = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      await expect(servidor.mezclarTerminadasDelAmbito(AMB, '2026-10-15')).resolves.toBeUndefined()
+      expect(doble.rpcs).toEqual([])
+      expect(espia).toHaveBeenCalledWith(expect.any(String), 'base en pausa')
+    } finally {
+      espia.mockRestore()
+    }
+  })
+})
+
 describe('duplicarRonda', () => {
   it('copia las preguntas CONGELADAS de la ronda, no las del catálogo, en un borrador sin fechas', async () => {
     cargarRonda('cerrada')

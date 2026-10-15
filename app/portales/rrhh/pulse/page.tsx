@@ -7,7 +7,7 @@ import { destinoDePortada } from '@/lib/rrhh/portada'
 import { esConsolidado } from '@/lib/empresas/ambito'
 import { fechaEnHonduras } from '@/lib/fechas'
 import { getDepartamentos } from '@/lib/rrhh/catalogos'
-import { getPreguntasCatalogo, getRondas } from '@/lib/rrhh/pulse/admin-server'
+import { getPreguntasCatalogo, getRondas, mezclarTerminadasDelAmbito } from '@/lib/rrhh/pulse/admin-server'
 import { getRondasPendientes } from '@/lib/rrhh/pulse/pulse-server'
 import { getContactos } from '@/lib/rrhh/pulse/resultados-server'
 import { paraLista } from '@/lib/rrhh/pulse/rondas'
@@ -34,6 +34,10 @@ export default async function PulsePage() {
   const administrar = puedeAdministrarPulse(perms.role)
   const hoy = fechaEnHonduras()
   const employeeId = await miColaboradorId(email)
+
+  // Una ronda que terminó por fecha no pasa por "Cerrar": se mezcla acá, antes de leer la lista, para
+  // que la lista ya diga si quedó mezclada. No lanza (ver admin-server.ts).
+  if (administrar) await mezclarTerminadasDelAmbito(ambito, hoy)
 
   const [rondas, pendientes, contactos, departamentos, catalogo] = await Promise.all([
     getRondas(ambito),
