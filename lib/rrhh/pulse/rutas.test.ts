@@ -10,6 +10,31 @@ import { rutaAMigaja } from '@/lib/navegacion'
 const sinComentarios = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
 const leer = (ruta: string) => sinComentarios(readFileSync(ruta, 'utf8'))
 
+describe('los resultados de una ronda', () => {
+  const RESULTADOS = 'app/portales/rrhh/pulse/[id]/page.tsx'
+
+  it('el guard va antes de cualquier lectura y la ronda inexistente es 404', () => {
+    const s = leer(RESULTADOS)
+    const lineas = s.split(/\r?\n/)
+    const idx = (t: string) => lineas.findIndex(l => l.includes(t))
+    expect(idx('await requireRrhhPerms()')).toBeGreaterThan(-1)
+    expect(idx('puedeVerResultadosPulse(perms.role)')).toBeGreaterThan(idx('await requireRrhhPerms()'))
+    expect(idx('redirect(destinoDePortada(perms.role, alcance.tipo))')).toBeGreaterThan(-1)
+    for (const lectura of ['await params', 'await miColaboradorId', 'getResultadosRonda(']) {
+      expect(idx(lectura)).toBeGreaterThan(idx('puedeVerResultadosPulse(perms.role)'))
+    }
+    expect(s).toMatch(/if \(!vista\) notFound\(\)/)
+  })
+
+  it('la persona sale de la sesión y el id de la ruta se valida como uuid', () => {
+    const s = leer(RESULTADOS)
+    expect(s).toMatch(/miEmployeeId: await miColaboradorId\(email\)/)
+    expect(s).toMatch(/hoy: fechaEnHonduras\(\)/)
+    expect(s).toMatch(/UUID\.test\(id\)|esUuid\(id\)/)
+    expect(s).not.toMatch(/searchParams/)
+  })
+})
+
 describe('responder el Pulse', () => {
   it('la pantalla de respuesta resuelve a la persona por la sesión, no por la URL', () => {
     const s = leer('app/portales/rrhh/pulse/responder/page.tsx')
