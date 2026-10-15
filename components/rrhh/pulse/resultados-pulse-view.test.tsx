@@ -14,8 +14,8 @@ const VISIBLE: ResultadoCorte = {
     { orden: 3, texto: 'Tengo las herramientas que necesito', tipo: 'escala', visible: false },
   ],
 }
-const OCULTO: ResultadoCorte = { clave: 'dB', etiqueta: 'Ventas', visible: false }
-const DEPTO_VISIBLE: ResultadoCorte = { ...VISIBLE, clave: 'dA', etiqueta: 'Operaciones', respuestas: 7, elegibles: 9, tasa: 78 } as ResultadoCorte
+const OCULTO: ResultadoCorte = { clave: '3f2b8c1e-9a4d-4e7b-8c21-5d6e7f809a1b', etiqueta: 'Ventas', visible: false }
+const DEPTO_VISIBLE: ResultadoCorte = { ...VISIBLE, clave: '7a1c2d3e-4b5f-4a6b-9c8d-0e1f2a3b4c5d', etiqueta: 'Operaciones', respuestas: 7, elegibles: 9, tasa: 78 } as ResultadoCorte
 
 function empresa(r: Partial<ResultadosPulse> = {}, extra: Partial<Extract<VistaResultados, { tipo: 'empresa' }>> = {}): VistaResultados {
   return {
@@ -64,7 +64,7 @@ describe('ResultadosPulseView', () => {
   it('RRHH ve el total con tasa, promedio con un decimal y eNPS', () => {
     render(<ResultadosPulseView vista={empresa()} />)
     const total = screen.getByRole('region', { name: 'Toda la ronda' })
-    expect(within(total).getByText('12 respuestas · 60.0 % de participación')).toBeInTheDocument()
+    expect(within(total).getByText('12 respuestas · 60 % de participación')).toBeInTheDocument()
     expect(within(total).getByText('4.2 de 5')).toBeInTheDocument()
     expect(within(total).getByText(/eNPS \+33/)).toBeInTheDocument()
     expect(within(total).getByText(/6 promotores/)).toBeInTheDocument()
@@ -92,7 +92,9 @@ describe('ResultadosPulseView', () => {
     render(<ResultadosPulseView vista={empresa({ cortes: [OCULTO, DEPTO_VISIBLE] })} />)
     const ventas = screen.getByRole('region', { name: 'Ventas' })
     expect(within(ventas).getByText('Grupo menor al mínimo')).toBeInTheDocument()
-    expect(ventas.textContent!.replace('Ventas', '')).not.toMatch(/\d/)
+    // Atributos incluidos (data-*, title, aria-*, style); solo se quitan el dibujo del icono y las clases de Tailwind.
+    const html = ventas.outerHTML.replaceAll('Ventas', '').replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/ class="[^"]*"/g, '').replace(/<\/?[a-z0-9]+/g, '<')
+    expect(html).not.toMatch(/\d/)
     expect(ventas.querySelector('table, [role="img"], progress, meter')).toBeNull()
     expect(ventas.textContent).not.toMatch(/respuestas|participación|%/)
   })
@@ -144,7 +146,7 @@ describe('ResultadosPulseView', () => {
 
   it('el DOM no trae uuids ni marcas de tiempo', () => {
     const { container } = render(<ResultadosPulseView vista={empresa({ cortes: [DEPTO_VISIBLE, OCULTO] })} />)
-    expect(container.innerHTML).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}/i)
-    expect(container.innerHTML).not.toMatch(/T\d\d:\d\d/)
+    expect(container.innerHTML).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/i)
+    expect(container.innerHTML).not.toMatch(/\d{4}-\d\d-\d\dT\d\d:\d\d/)
   })
 })

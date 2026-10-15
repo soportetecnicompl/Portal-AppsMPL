@@ -61,12 +61,12 @@ function ResultadosEmpresa({ r }: { r: ResultadosPulse }) {
   const nivel = r.corte === 'departamento' ? 'departamento' : 'sede'
   return (
     <div className="space-y-5">
-      <TarjetaCorte corte={r.total} nivel={2} />
+      <TarjetaCorte corte={r.total} nivel={2} id="corte-total" />
       {r.cortes.length > 0 && (
         <section aria-labelledby="resultados-por-corte" className="space-y-2">
           <h2 id="resultados-por-corte" className="text-subtitle text-brand-100">Resultados por {nivel}</h2>
           <div className="grid gap-3 md:grid-cols-2">
-            {r.cortes.map(c => <TarjetaCorte key={c.clave} corte={c} nivel={3} />)}
+            {r.cortes.map((c, i) => <TarjetaCorte key={c.clave} corte={c} nivel={3} id={`corte-${enLetras(i)}`} />)}
           </div>
         </section>
       )}
@@ -78,21 +78,25 @@ function ResultadosEmpresa({ r }: { r: ResultadosPulse }) {
 function ResultadosEquipo({ r }: { r: ResultadoEquipo }) {
   return (
     <div className="space-y-5">
-      <TarjetaCorte corte={r.equipo} nivel={2} />
+      <TarjetaCorte corte={r.equipo} nivel={2} id="corte-equipo" />
       <Comentarios comentarios={r.comentarios} />
     </div>
   )
 }
 
 function Titulo({ nivel, id, children }: { nivel: 2 | 3; id: string; children: string }) {
-  const clases = 'text-sm text-ink-100 font-medium'
+  const clases = 'text-subtitle text-brand-100'
   return nivel === 2
     ? <h2 id={id} className={clases}>{children}</h2>
     : <h3 id={id} className={clases}>{children}</h3>
 }
 
-function TarjetaCorte({ corte, nivel }: { corte: ResultadoCorte; nivel: 2 | 3 }) {
-  const id = `corte-${corte.clave}`
+/** El índice en letras: el id del DOM no lleva dato alguno del corte, ni siquiera un dígito. */
+function enLetras(i: number): string {
+  return String(i).replace(/\d/g, d => 'abcdefghij'[Number(d)] ?? 'x')
+}
+
+function TarjetaCorte({ corte, nivel, id }: { corte: ResultadoCorte; nivel: 2 | 3; id: string }) {
   const caja = 'bg-ink-0 border border-brand-10 rounded-md px-4 py-3'
   if (!corte.visible) {
     return (
@@ -110,7 +114,7 @@ function TarjetaCorte({ corte, nivel }: { corte: ResultadoCorte; nivel: 2 | 3 })
     <section aria-labelledby={id} className={caja}>
       <Titulo nivel={nivel} id={id}>{corte.etiqueta}</Titulo>
       <p className="text-xs text-ink-60 mt-1">
-        {`${corte.respuestas} respuestas${corte.tasa !== null ? ` · ${corte.tasa.toFixed(1)} % de participación` : ''}`}
+        {`${corte.respuestas} respuestas${corte.tasa !== null ? ` · ${corte.tasa} % de participación` : ''}`}
       </p>
       <table className="w-full text-sm mt-3">
         <caption className="sr-only">Resultados por pregunta de {corte.etiqueta}</caption>
@@ -154,7 +158,7 @@ function Distribucion({ p }: { p: Extract<ResumenPregunta, { visible: true }> })
         <caption className="sr-only">Distribución de respuestas: {p.texto}</caption>
         <thead>
           <tr className="text-left text-ink-60 border-b border-brand-10">
-            <th scope="col" className="py-1 font-medium">Valor</th>
+            <th scope="col" className="py-1 font-medium">{p.tipo === 'escala' ? 'Valor (1 a 5)' : 'Valor (0 a 10)'}</th>
             <th scope="col" className="py-1 font-medium">Respuestas</th>
             <th scope="col" className="py-1 font-medium"><span className="sr-only">Proporción</span></th>
           </tr>
