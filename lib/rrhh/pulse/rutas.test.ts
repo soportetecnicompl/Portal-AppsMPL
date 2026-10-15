@@ -53,3 +53,46 @@ describe('Catálogos > Preguntas de Pulse', () => {
     expect(s.match(/getPreguntasCatalogo\(/g)).toHaveLength(1)
   })
 })
+
+describe('la página del Pulse', () => {
+  const PAGINA = 'app/portales/rrhh/pulse/page.tsx'
+
+  it('redirige a quien no ve resultados (colaborador y auditor), con la misma fuente que el menú', () => {
+    const s = leer(PAGINA)
+    expect(s).toMatch(/if \(!puedeVerResultadosPulse\(perms\.role\)\) redirect\(destinoDePortada\(perms\.role, alcance\.tipo\)\)/)
+    expect(leer('app/portales/rrhh/layout.tsx')).toMatch(/puedePulse=\{puedeVerResultadosPulse\(perms\.role\)\}/)
+  })
+
+  it('la bandeja de contactos, el catálogo y la gestión de rondas son solo de quien administra', () => {
+    const s = leer(PAGINA)
+    expect(s).toMatch(/const administrar = puedeAdministrarPulse\(perms\.role\)/)
+    expect(s).toMatch(/administrar \? getContactos\(\{ ambito, role: perms\.role \}\) : Promise\.resolve\(\[\]\)/)
+    expect(s).toMatch(/administrar \? getPreguntasCatalogo\(\) : Promise\.resolve\(\[\]\)/)
+    expect(s.match(/getContactos\(/g)).toHaveLength(1)
+    expect(s.match(/getPreguntasCatalogo\(/g)).toHaveLength(1)
+    expect(s).toMatch(/\{administrar && <ContactosView contactos=\{contactos\} \/>\}/)
+    expect(s).toMatch(/paraLista\(r, nombresDepartamento, administrar\)/)
+  })
+
+  it('en el consolidado la vista sabe que no se crea ni se duplica', () => {
+    expect(leer(PAGINA)).toMatch(/consolidado=\{esConsolidado\(ambito\)\}/)
+  })
+
+  it('el aviso de encuesta pendiente sale de la sesión, con hoy de Honduras, y su falla no tumba la página', () => {
+    const s = leer(PAGINA)
+    expect(s).not.toMatch(/searchParams|params/)
+    expect(s).toMatch(/const hoy = fechaEnHonduras\(\)/)
+    expect(s).toMatch(/await miColaboradorId\(email\)/)
+    const lineas = s.split(/\r?\n/)
+    const i = lineas.findIndex(l => l.includes('getRondasPendientes(ambito, employeeId, hoy)'))
+    expect(i).toBeGreaterThan(-1)
+    expect(lineas.slice(i, i + 6).join(' ')).toMatch(/\.catch\(/)
+    expect(s).toMatch(/console\.error\([^)]*\.message/)
+    expect(s).toContain('Tienes una encuesta Pulse abierta')
+    expect(s).toContain('/portales/rrhh/pulse/responder')
+  })
+
+  it('la migaja nombra el Pulse', () => {
+    expect(rutaAMigaja('/portales/rrhh/pulse').at(-1)?.label).toBe('Pulse')
+  })
+})

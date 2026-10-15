@@ -27,6 +27,7 @@ const NOMBRES: Record<string, string> = {
   incapacidades: 'Incapacidades',
   desempeno: 'Desempeño',
   responder: 'Responder encuesta',
+  pulse: 'Pulse',
 }
 
 /** Nombre legible de un segmento, o null si no debe mostrarse. */

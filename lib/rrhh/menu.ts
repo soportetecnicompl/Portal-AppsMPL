@@ -40,6 +40,8 @@ export interface SeccionMenuRrhh {
 export interface OpcionesMenu {
   /** Incluye la entrada Analítica: solo para quien `puedeVerAnalitica`. */
   analitica?: boolean
+  /** Incluye la entrada Pulse: solo para quien `puedeVerResultadosPulse` (RRHH y jefaturas). */
+  pulse?: boolean
 }
 
 const RAIZ = '/portales/rrhh'
@@ -139,6 +141,14 @@ function gestion(tipo: Exclude<TipoAlcance, 'propio'>, opciones: OpcionesMenu): 
     secciones[secciones.length - 1]!.items.push(
       { clave: 'catalogos', label: 'Catálogos', href: `${RAIZ}/catalogos` },
     )
+  }
+
+  // Después de los catálogos, que se agregan a la ÚLTIMA sección: si Clima fuera antes, caerían en ella.
+  if (opciones.pulse) {
+    secciones.push({
+      title: 'Clima',
+      items: [{ clave: 'pulse', label: 'Pulse', href: `${RAIZ}/pulse` }],
+    })
   }
 
   if (opciones.analitica) {
