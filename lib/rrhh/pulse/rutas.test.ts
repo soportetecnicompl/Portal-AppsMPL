@@ -39,3 +39,17 @@ describe('responder el Pulse', () => {
     expect(rutaAMigaja('/portales/rrhh/pulse/responder').at(-1)?.label).toBe('Responder encuesta')
   })
 })
+
+describe('Catálogos > Preguntas de Pulse', () => {
+  it('la sección y su lectura solo existen para quien administra el Pulse', () => {
+    const s = leer('app/portales/rrhh/catalogos/page.tsx')
+    expect(s).toMatch(/const administraPulse = puedeAdministrarPulse\(perms\.role\)/)
+    expect(s).toMatch(/administraPulse \? getPreguntasCatalogo\(\) : Promise\.resolve\(\[\]\)/)
+    expect(s).toMatch(/\{administraPulse && <PreguntasPulseView preguntas=\{preguntasPulse\} \/>\}/)
+  })
+
+  it('la lectura del catálogo no se hace fuera de esa condición', () => {
+    const s = leer('app/portales/rrhh/catalogos/page.tsx')
+    expect(s.match(/getPreguntasCatalogo\(/g)).toHaveLength(1)
+  })
+})
