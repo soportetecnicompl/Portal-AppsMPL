@@ -3,7 +3,7 @@ import { getSupabase } from '@/lib/supabase/server'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { alcanzaAEmpresa, type Ambito } from '@/lib/empresas/ambito'
 import { rondaTerminada } from './destino'
-import type { DatosEdicionRonda, DatosPregunta, FilaPreguntaDeRonda } from './rondas'
+import { transicionPermitida, type DatosEdicionRonda, type DatosPregunta, type FilaPreguntaDeRonda } from './rondas'
 import {
   COLUMNAS_PREGUNTA, COLUMNAS_RONDA, COLUMNAS_RONDA_PREGUNTA,
   type EstadoRonda, type PreguntaDeRonda, type PreguntaPulse, type RondaPulse,
@@ -109,39 +109,38 @@ export async function cambiarActivoPregunta(id: string, activo: boolean): Promis
 
 export type RondaResumen = RondaPulse & { preguntas: number; participaciones: number }
 
+/**
+ * Cuántas filas de una tabla hija tiene UNA ronda, contadas por la base (`count: 'exact', head:
+ * true`): no viaja ninguna fila, así que ni el `max_rows` de PostgREST (1000) recorta la cifra ni
+ * sale de la base quién participó.
+ */
+async function contarDeRonda(
+  tabla: 'rrhh_pulse_ronda_preguntas' | 'rrhh_pulse_participacion', rondaId: string, que: string,
+): Promise<number> {
+  const { count, error } = await getSupabase()
+    .from(tabla)
+    .select('ronda_id', { count: 'exact', head: true })
+    .eq('ronda_id', rondaId)
+  if (error) throw new Error(`No se pudo contar ${que}: ${error.message}`)
+  return count ?? 0
+}
+
 /** Las rondas de la empresa, con cuántas preguntas tienen y cuántas personas respondieron. */
 export async function getRondas(ambito: Ambito): Promise<RondaResumen[]> {
   const { data, error } = await clienteConAmbito(ambito)
     .tabla('rrhh_pulse_rondas', COLUMNAS_RONDA)
     .order('created_at', { ascending: false })
   if (error) throw new Error(`No se pudieron leer las rondas del Pulse: ${error.message}`)
+  // Doble cerrojo: solo se cuenta para rondas leídas con ámbito y que alcanzan a su empresa.
   const rondas = ((data ?? []) as RondaPulse[]).filter(r => alcanzaAEmpresa(ambito, r.empresa_id))
-  if (rondas.length === 0) return []
 
-  const ids = rondas.map(r => r.id)
-  const idsSet = new Set(ids)
-  const sb = getSupabase()
-  // De la participación solo se pide la ronda: se cuentan personas, no se nombran.
-  const [preguntas, participacion] = await Promise.all([
-    sb.from('rrhh_pulse_ronda_preguntas').select('ronda_id').in('ronda_id', ids),
-    sb.from('rrhh_pulse_participacion').select('ronda_id').in('ronda_id', ids),
-  ])
-  if (preguntas.error) throw new Error(`No se pudieron contar las preguntas: ${preguntas.error.message}`)
-  if (participacion.error) throw new Error(`No se pudo contar la participación: ${participacion.error.message}`)
-
-  const contar = (filas: unknown) => {
-    const m = new Map<string, number>()
-    for (const f of (filas ?? []) as { ronda_id: string }[]) {
-      if (idsSet.has(f.ronda_id)) m.set(f.ronda_id, (m.get(f.ronda_id) ?? 0) + 1)
-    }
-    return m
-  }
-  const porPreguntas = contar(preguntas.data)
-  const porParticipacion = contar(participacion.data)
-  return rondas.map(r => ({
-    ...r,
-    preguntas: porPreguntas.get(r.id) ?? 0,
-    participaciones: porParticipacion.get(r.id) ?? 0,
+  // Un conteo por ronda y tabla: pocas rondas por empresa, y cada conteo es exacto.
+  return Promise.all(rondas.map(async r => {
+    const [preguntas, participaciones] = await Promise.all([
+      contarDeRonda('rrhh_pulse_ronda_preguntas', r.id, 'las preguntas'),
+      contarDeRonda('rrhh_pulse_participacion', r.id, 'la participación'),
+    ])
+    return { ...r, preguntas, participaciones }
   }))
 }
 
@@ -224,10 +223,15 @@ export async function actualizarRondaEn(ambito: Ambito, id: string, datos: Datos
   }, SUJETO_RONDA, { estado: 'borrador' }))
 }
 
-/** Cambia el estado solo si la ronda sigue en `de`. Qué aristas existen lo decide la acción. */
+/**
+ * Cambia el estado solo si la arista existe (`transicionPermitida`) y la ronda sigue en `de`.
+ * La regla se repite acá, debajo de las acciones, porque la base NO impide cerrada→abierta: ningún
+ * llamador futuro puede saltársela.
+ */
 export async function cambiarEstadoRondaEn(
   ambito: Ambito, id: string, de: EstadoRonda, a: EstadoRonda,
 ): Promise<string | null> {
+  if (!transicionPermitida(de, a)) return 'Ese cambio de estado no está permitido'
   return errorRonda(
     await clienteConAmbito(ambito).escribir('rrhh_pulse_rondas', id, { estado: a }, SUJETO_RONDA, { estado: de }),
   )

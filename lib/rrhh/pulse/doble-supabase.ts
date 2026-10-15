@@ -25,7 +25,15 @@ export interface Anotacion {
   columnas: string
   payload: unknown
   filtros: string[]
+  /** Las opciones del `.select()` (p. ej. `{ count: 'exact', head: true }`), si se pasaron. */
+  opciones?: { count?: 'exact'; head?: boolean }
 }
+
+/**
+ * Como PostgREST con su `max_rows` por defecto: una lectura devuelve como mucho 1000 filas, pero un
+ * conteo (`count: 'exact'`) cuenta todas. Así un test detecta quien cuenta trayendo filas.
+ */
+export const MAX_FILAS_DOBLE = 1000
 
 const OK_ESCRITURA: RespuestaDoble = { data: [{ id: 'nuevo' }], error: null }
 
@@ -63,11 +71,12 @@ class BuilderFalso {
   private columnas = ''
   private payload: unknown = undefined
   private filtros: string[] = []
+  private opciones: Anotacion['opciones'] = undefined
   private anotado = false
 
   constructor(private readonly tabla: string) {}
 
-  select(columnas = '*') { this.columnas = columnas; return this }
+  select(columnas = '*', opciones?: Anotacion['opciones']) { this.columnas = columnas; this.opciones = opciones; return this }
   insert(fila: unknown) { this.op = 'insert'; this.payload = fila; return this }
   update(cambios: unknown) { this.op = 'update'; this.payload = cambios; return this }
   delete() { this.op = 'delete'; return this }
@@ -84,12 +93,17 @@ class BuilderFalso {
       this.anotado = true
       doble.anotaciones.push({
         tabla: this.tabla, op: this.op, columnas: this.columnas, payload: this.payload, filtros: this.filtros,
+        ...(this.opciones ? { opciones: this.opciones } : {}),
       })
     }
     const r = this.op === 'select'
       ? (doble.colas.get(this.tabla)?.shift() ?? doble.lecturas.get(this.tabla) ?? { data: [], error: null })
       : (doble.escrituras.get(this.tabla) ?? OK_ESCRITURA)
-    return { data: r.data, error: r.error, count: r.data?.length ?? 0 }
+    const total = r.data?.length ?? 0
+    if (this.op !== 'select' || r.error) return { data: r.data, error: r.error, count: total }
+    // `head: true` no trae filas; una lectura normal se recorta en max_rows; el conteo es el real.
+    const data = this.opciones?.head ? null : (r.data ?? []).slice(0, MAX_FILAS_DOBLE)
+    return { data, error: null, count: total }
   }
 
   maybeSingle() {

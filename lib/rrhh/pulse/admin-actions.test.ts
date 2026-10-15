@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   falloGuard: null as Error | null,
   revalidatePath: vi.fn(),
   DEP: '44444444-4444-4444-8444-444444444444',
+  DEP_AISA: '77777777-7777-4777-8777-777777777777',
 }))
 vi.mock('@/lib/supabase/server', async () => {
   const { supabaseFalso } = await import('./doble-supabase')
@@ -28,7 +29,14 @@ vi.mock('@/lib/rrhh/guard', () => ({
   },
 }))
 vi.mock('@/lib/rrhh/catalogos', () => ({
-  getDepartamentos: async () => [{ id: m.DEP, nombre: 'Operaciones', activo: true }],
+  // Los departamentos dependen del ámbito, como en la base: el de AISA solo aparece con AISA dentro.
+  getDepartamentos: async (amb: { tipo: string; empresaId?: string; empresaIds?: string[] }) => {
+    const empresas = amb.tipo === 'una' ? [amb.empresaId] : amb.empresaIds ?? []
+    return [
+      ...(empresas.includes('emp-mpl') ? [{ id: m.DEP, nombre: 'Operaciones', activo: true }] : []),
+      ...(empresas.includes('emp-aisa') ? [{ id: m.DEP_AISA, nombre: 'Bodega AISA', activo: true }] : []),
+    ]
+  },
 }))
 vi.mock('next/cache', () => ({ revalidatePath: m.revalidatePath }))
 vi.mock('@/lib/fechas', () => ({ fechaEnHonduras: () => '2026-10-15' }))
@@ -401,6 +409,71 @@ describe('cerrar y mezclar', () => {
   })
 })
 
+describe('el destino es de la empresa de la RONDA, no del ámbito', () => {
+  beforeEach(() => { m.ambito = ambitoVarias([EMP, 'emp-aisa']) })
+
+  it('en el consolidado no se le pone a un borrador de MPL un departamento de AISA', async () => {
+    cargarRonda('borrador')
+    expect(await a.editarRonda(R, { ...NUEVA, departamentoId: m.DEP_AISA })).toEqual({
+      ok: false, error: 'Ese departamento no es de esta empresa',
+    })
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('en el consolidado sí se le pone uno de su propia empresa', async () => {
+    cargarRonda('borrador')
+    expect(await a.editarRonda(R, { ...NUEVA, departamentoId: m.DEP })).toEqual({ ok: true })
+  })
+
+  it('al abrir, un departamento de otra empresa en el borrador lo frena aunque el ámbito lo alcance', async () => {
+    cargarRonda('borrador', PREGUNTAS_RONDA, { departamento_id: m.DEP_AISA })
+    expect(await a.abrirRonda(R)).toEqual({ ok: false, error: 'Ese departamento no es de esta empresa' })
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+})
+
+describe('getRondas cuenta sin traer filas', () => {
+  const AMB = ambitoUna(EMP)
+
+  it('1500 participaciones de una ronda son 1500 (max_rows de PostgREST no recorta un conteo)', async () => {
+    cargarRonda('abierta')
+    doble.lecturas.set('rrhh_pulse_participacion', {
+      data: Array.from({ length: 1500 }, () => ({ ronda_id: R })), error: null,
+    })
+    const [ronda] = await servidor.getRondas(AMB)
+    expect(ronda).toMatchObject({ id: R, preguntas: 2, participaciones: 1500 })
+    for (const t of ['rrhh_pulse_participacion', 'rrhh_pulse_ronda_preguntas']) {
+      const [consulta] = doble.de(t, 'select')
+      expect(consulta!.opciones).toEqual({ count: 'exact', head: true })
+      expect(consulta!.filtros).toEqual([`eq:ronda_id=${R}`])
+    }
+  })
+
+  it('una ronda de otra empresa que trajera la consulta ni se devuelve ni se cuenta', async () => {
+    cargarRonda('abierta', PREGUNTAS_RONDA, { empresa_id: 'emp-aisa' })
+    expect(await servidor.getRondas(AMB)).toEqual([])
+    expect(doble.de('rrhh_pulse_participacion')).toEqual([])
+    expect(doble.de('rrhh_pulse_ronda_preguntas')).toEqual([])
+  })
+
+  it('un error al contar no se disfraza de cero', async () => {
+    cargarRonda('abierta')
+    doble.lecturas.set('rrhh_pulse_participacion', { data: null, error: { message: 'boom' } })
+    await expect(servidor.getRondas(AMB)).rejects.toThrow(/participación/)
+  })
+})
+
+describe('cambiarEstadoRondaEn', () => {
+  const AMB = ambitoUna(EMP)
+
+  it.each([['cerrada', 'abierta'], ['abierta', 'borrador'], ['cerrada', 'borrador'], ['borrador', 'cerrada']] as const)(
+    '%s → %s no se escribe aunque la llame otro código', async (de, aEstado) => {
+      expect(await servidor.cambiarEstadoRondaEn(AMB, R, de, aEstado)).toBe('Ese cambio de estado no está permitido')
+      expect(doble.escriturasHechas()).toEqual([])
+    },
+  )
+})
+
 describe('mezclarSiTerminada (para la lectura de resultados)', () => {
   const AMB = ambitoUna(EMP)
 
@@ -536,6 +609,13 @@ describe('el catálogo', () => {
     doble.escrituras.set('rrhh_pulse_preguntas', { data: [], error: null })
     expect(await a.activarPreguntaPulse(P1, true)).toEqual({ ok: false, error: 'Esa pregunta no existe' })
     expect(m.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it.each(['true', 1, null, undefined])('activo = %s no es booleano: se rechaza, no se convierte en false', async valor => {
+    expect(await a.activarPreguntaPulse(P1, valor as unknown as boolean)).toEqual({
+      ok: false, error: 'El estado de la pregunta no es válido',
+    })
+    expect(doble.anotaciones).toEqual([])
   })
 
   it('un id de pregunta que no es uuid no consulta nada', async () => {

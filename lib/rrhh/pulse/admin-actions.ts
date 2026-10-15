@@ -1,7 +1,7 @@
 'use server'
 import { revalidatePath } from 'next/cache'
 import { fechaEnHonduras } from '@/lib/fechas'
-import type { Ambito } from '@/lib/empresas/ambito'
+import { ambitoUna } from '@/lib/empresas/ambito'
 import { getDepartamentos } from '@/lib/rrhh/catalogos'
 import { ErrorRrhh, requireRrhhPerms, type ContextoRrhh } from '@/lib/rrhh/guard'
 import { puedeAdministrarPulse } from '@/lib/rrhh/permissions'
@@ -85,9 +85,14 @@ function primerError(e: { issues: { message: string }[] }): string {
 }
 const ZOD_EN_INGLES = /^(Invalid|Expected|Too (big|small)|Unrecognized|Required)/
 
-async function errorDeDestino(ambito: Ambito, departamentoId: string | null): Promise<string | null> {
+/**
+ * El departamento tiene que ser de la empresa de la RONDA, no de cualquiera del ámbito: en el
+ * consolidado el ámbito alcanza a todas, y una ronda de MPL dirigida a un departamento de AISA no
+ * le llegaría a nadie.
+ */
+async function errorDeDestino(empresaId: string, departamentoId: string | null): Promise<string | null> {
   if (departamentoId === null) return null
-  const departamentos = await getDepartamentos(ambito)
+  const departamentos = await getDepartamentos(ambitoUna(empresaId))
   return departamentos.some(d => d.id === departamentoId) ? null : 'Ese departamento no es de esta empresa'
 }
 
@@ -107,7 +112,9 @@ export async function activarPreguntaPulse(id: string, activo: boolean): Promise
   const g = await exigirAdministrador()
   if (!g.ok) return g
   if (typeof id !== 'string' || !UUID.test(id)) return PREGUNTA_INVALIDA
-  const error = await cambiarActivoPregunta(id, activo === true)
+  // Lo que llega a una Server Action no está tipado: un 'true' en texto no se convierte en false.
+  if (typeof activo !== 'boolean') return { ok: false, error: 'El estado de la pregunta no es válido' }
+  const error = await cambiarActivoPregunta(id, activo)
   if (error) return { ok: false, error }
   revalidatePath(RUTA, 'layout')
   return { ok: true }
@@ -120,7 +127,7 @@ export async function crearRonda(entrada: unknown): Promise<Resultado<{ id: stri
   if (ctx.ambito.tipo === 'varias') return EN_CONSOLIDADO
   const p = rondaSchema.safeParse(entrada)
   if (!p.success) return { ok: false, error: primerError(p.error) }
-  const destino = await errorDeDestino(ctx.ambito, p.data.departamentoId)
+  const destino = await errorDeDestino(ctx.ambito.empresaId, p.data.departamentoId)
   if (destino) return { ok: false, error: destino }
   const copia = copiarPreguntas(await getPreguntasCatalogo(), p.data.preguntaIds)
   if (!copia.ok) return copia
@@ -144,7 +151,7 @@ export async function editarRonda(id: string, entrada: unknown): Promise<Resulta
     return { ok: false, error: 'El corte de una encuesta no se cambia una vez publicada' }
   }
   if (!puede(actual.ronda.estado, 'editar')) return { ok: false, error: 'Solo se edita una ronda en borrador' }
-  const destino = await errorDeDestino(ctx.ambito, p.data.departamentoId)
+  const destino = await errorDeDestino(actual.ronda.empresa_id, p.data.departamentoId)
   if (destino) return { ok: false, error: destino }
   const error = await actualizarRondaEn(ctx.ambito, id, p.data)
   if (error) return { ok: false, error }
@@ -186,7 +193,7 @@ export async function abrirRonda(id: string): Promise<Resultado> {
   if (!valida.ok) return valida
   // El destino se vuelve a comprobar: el departamento pudo desactivarse desde que se eligió, y una
   // ronda abierta a un departamento que ya no existe no le llega a nadie.
-  const destino = await errorDeDestino(ctx.ambito, ronda.departamento_id)
+  const destino = await errorDeDestino(ronda.empresa_id, ronda.departamento_id)
   if (destino) return { ok: false, error: destino }
   const error = await cambiarEstadoRondaEn(ctx.ambito, id, ronda.estado, 'abierta')
   if (error) return { ok: false, error }
