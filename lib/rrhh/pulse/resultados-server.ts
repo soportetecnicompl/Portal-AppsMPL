@@ -30,7 +30,8 @@ import {
  *    de departamento o de sede se restan y aíslan grupos menores al umbral.
  *  - Jefatura (y solo con alcance `equipo` y su ficha vinculada): la vista de EQUIPO, las respuestas
  *    cuyo `jefe_id` guardado al responder es exactamente el suyo (sus reportes directos de entonces),
- *    filtradas en la consulta Y en memoria. Nada del organigrama de hoy (ver `resultadoEquipo`).
+ *    y solo si no se pueden restar de lo que ve RRHH (`equipoSeguro`). Nada del organigrama de hoy
+ *    (ver `resultadoEquipo`).
  *  - Colaborador, auditor, o una jefatura con otro alcance: null, sin consultar nada.
  *
  * ── Cuándo hay cifras (spec §4.3b) ──
@@ -178,19 +179,22 @@ async function resultadosEmpresa(
  * equipo dependiera de quién está hoy en la cadena, mover a una subjefatura cambiaría n, y la
  * diferencia entre las dos distribuciones dejaría ver a las personas que entraron o salieron.
  * El padrón (solo para la tasa) son sus reportes directos de hoy.
+ *
+ * Se leen TODAS las respuestas de la ronda (con ámbito), no solo las del equipo: `armarEquipo` las
+ * necesita para comprobar que el equipo no se pueda restar de lo que ve RRHH (`equipoSeguro`). No
+ * salen de acá: a la jefatura solo llega el resultado de su equipo, o el oculto.
  */
 async function resultadoEquipo(
   db: ClienteConAmbito, ambito: Ambito, ronda: RondaPulse, jefeId: string,
 ): Promise<ResultadoEquipo> {
-  const [preguntas, respuestas, personas] = await Promise.all([
+  const [preguntas, todas, personas] = await Promise.all([
     leerPreguntas(ronda.id),
-    leerRespuestas(db, ambito, ronda, q => q.eq('jefe_id', jefeId)),
+    leerRespuestas(db, ambito, ronda),
     leerPersonas(db, ambito, q => q.eq('jefe_id', jefeId)),
   ])
-  // Segundo cerrojo: aunque la consulta trajera de más, solo cuenta lo de sus reportes directos.
-  const delEquipo = respuestas.filter(r => r.jefe_id === jefeId)
+  const delEquipo = todas.filter(r => r.jefe_id === jefeId)
   const elegibles = personas.filter(p => p.jefe_id === jefeId && estaEnDestino(p, ronda)).length
-  return armarEquipo({ preguntas, respuestas: delEquipo, elegibles })
+  return armarEquipo({ preguntas, respuestas: delEquipo, todas, corte: ronda.corte, elegibles })
 }
 
 /** La ronda, si existe DENTRO del ámbito (una de otra empresa es null, igual que una inexistente). */

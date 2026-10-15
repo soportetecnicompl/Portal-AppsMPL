@@ -363,12 +363,12 @@ describe('las respuestas se leen enteras, por páginas', () => {
     await expect(getResultadosRonda(RRHH, RONDA)).rejects.toThrow(/incompleta/)
   })
 
-  it('la jefatura también pagina, con su filtro en cada página', async () => {
+  it('la jefatura también pagina, con el ámbito y la ronda en cada página', async () => {
     cargar('cerrada', personas(1150, { jefe: 'jefa' }))
     const v = await getResultadosRonda(JEFA, RONDA)
     expect(v?.tipo === 'equipo' && v.resultado?.equipo).toMatchObject({ visible: true, respuestas: 1150 })
     for (const l of doble.de('rrhh_pulse_respuestas')) {
-      expect(l.filtros).toEqual(expect.arrayContaining([`eq:empresa_id=${EMP}`, `eq:ronda_id=${RONDA}`, 'eq:jefe_id=jefa']))
+      expect(l.filtros).toEqual(expect.arrayContaining([`eq:empresa_id=${EMP}`, `eq:ronda_id=${RONDA}`]))
     }
   })
 })
@@ -380,10 +380,31 @@ describe('jefatura', () => {
     if (v?.tipo !== 'equipo' || !v.resultado) throw new Error('se esperaba el resultado del equipo')
     esOculto(v.resultado.equipo)
     expect(v.resultado.comentarios).toEqual([])
+    // Se lee la ronda entera (con ámbito): hace falta para saber qué ve RRHH y no dejar restar.
     for (const l of doble.de('rrhh_pulse_respuestas')) {
-      expect(l.filtros).toEqual(expect.arrayContaining(['eq:jefe_id=jefa', `eq:empresa_id=${EMP}`, `eq:ronda_id=${RONDA}`]))
-      expect(l.filtros.join()).not.toContain('in:jefe_id')
+      expect(l.filtros).toEqual(expect.arrayContaining([`eq:empresa_id=${EMP}`, `eq:ronda_id=${RONDA}`]))
+      expect(l.filtros.join()).not.toContain('jefe_id')
     }
+  })
+
+  it('si su equipo se puede restar de un corte que ve RRHH, no ve nada (Ventas 8, equipo 6)', async () => {
+    cargar('cerrada', [
+      ...personas(9, { dep: 'dA', jefe: 'otro' }),
+      ...personas(6, { dep: 'dB', jefe: 'jefa', comentario: 'Del equipo' }),
+      ...personas(2, { dep: 'dB', jefe: 'otro', comentario: 'De afuera' }),
+    ])
+    const rrhh = await getResultadosRonda(RRHH, RONDA)
+    expect(rrhh?.tipo === 'empresa' && rrhh.resultados?.cortes.find(c => c.etiqueta === 'Ventas')).toMatchObject({ visible: true, respuestas: 8 })
+    doble.reiniciar()
+    cargar('cerrada', [
+      ...personas(9, { dep: 'dA', jefe: 'otro' }),
+      ...personas(6, { dep: 'dB', jefe: 'jefa', comentario: 'Del equipo' }),
+      ...personas(2, { dep: 'dB', jefe: 'otro', comentario: 'De afuera' }),
+    ])
+    const v = await getResultadosRonda(JEFA, RONDA)
+    if (v?.tipo !== 'equipo' || !v.resultado) throw new Error('se esperaba el resultado del equipo')
+    esOculto(v.resultado.equipo)
+    expect(v.resultado.comentarios).toEqual([])
   })
 
   it('su equipo son sus reportes DIRECTOS al responder: las de sus subjefaturas no cuentan', async () => {
