@@ -651,7 +651,7 @@ describe('atenderContactoPulse', () => {
   it('una solicitud de otra empresa no se escribe', async () => {
     doble.lecturas.set('rrhh_pulse_contactos', { data: [{ id: CONTACTO, ronda_id: OTRA_RONDA, estado: 'nuevo' }], error: null })
     doble.lecturas.set('rrhh_pulse_rondas', { data: [{ id: OTRA_RONDA, empresa_id: 'emp-aisa' }], error: null })
-    expect(await a.atenderContactoPulse(CONTACTO)).toEqual({ ok: false, error: 'Esa solicitud no es de tu empresa' })
+    expect(await a.atenderContactoPulse(CONTACTO)).toEqual({ ok: false, error: 'Esa solicitud no existe' })
     expect(doble.escriturasHechas()).toEqual([])
     expect(m.revalidatePath).not.toHaveBeenCalled()
   })

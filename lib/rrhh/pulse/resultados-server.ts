@@ -3,7 +3,7 @@ import { getSupabase } from '@/lib/supabase/server'
 import { clienteConAmbito, type ClienteConAmbito } from '@/lib/empresas/cliente'
 import { alcanzaAEmpresa, type Ambito } from '@/lib/empresas/ambito'
 import { fechaEnHonduras } from '@/lib/fechas'
-import { aplicarAlcance, type Alcance } from '@/lib/rrhh/alcance'
+import type { Alcance } from '@/lib/rrhh/alcance'
 import { getDepartamentos } from '@/lib/rrhh/catalogos'
 import { puedeAdministrarPulse, puedeVerResultadosPulse, type RrhhRole } from '@/lib/rrhh/permissions'
 import { mezclarSiTerminada } from './admin-server'
@@ -28,8 +28,9 @@ import {
  *  - RRHH (`puedeAdministrarPulse`): la vista de EMPRESA —el total y UN solo nivel, el `corte` de la
  *    ronda—, NUNCA la de equipo, aunque su alcance sea de equipo: un corte de equipo al lado de uno
  *    de departamento o de sede se restan y aíslan grupos menores al umbral.
- *  - Jefatura (y solo con alcance `equipo`): la vista de EQUIPO, las respuestas cuya jefatura
- *    directa está en su cadena de mando, filtradas en la consulta Y en memoria.
+ *  - Jefatura (y solo con alcance `equipo` y su ficha vinculada): la vista de EQUIPO, las respuestas
+ *    cuyo `jefe_id` guardado al responder es exactamente el suyo (sus reportes directos de entonces),
+ *    filtradas en la consulta Y en memoria. Nada del organigrama de hoy (ver `resultadoEquipo`).
  *  - Colaborador, auditor, o una jefatura con otro alcance: null, sin consultar nada.
  *
  * ── Cuándo hay cifras (spec §4.3b) ──
@@ -62,6 +63,12 @@ export interface ContextoResultados {
   alcance: Alcance
   role: RrhhRole
   hoy: string
+  /**
+   * La ficha de quien pide (`miColaboradorId(email)` de la SESIÓN). Para la jefatura es su equipo:
+   * las respuestas cuyo `jefe_id` —el de cuando se respondió— es exactamente este id. Null = sin
+   * vínculo con el padrón: una jefatura así no ve nada.
+   */
+  miEmployeeId: string | null
 }
 
 /**
@@ -82,16 +89,16 @@ export type VistaResultados =
 type Vista = 'empresa' | 'equipo'
 
 /** Qué vista le toca a quien pide, o null. Una persona, una vista: nunca las dos. */
-function vistaDe(role: RrhhRole, alcance: Alcance): Vista | null {
-  if (!puedeVerResultadosPulse(role)) return null
-  if (puedeAdministrarPulse(role)) return 'empresa'
-  return role === 'jefatura' && alcance.tipo === 'equipo' ? 'equipo' : null
+function vistaDe(ctx: ContextoResultados): Vista | null {
+  if (!puedeVerResultadosPulse(ctx.role)) return null
+  if (puedeAdministrarPulse(ctx.role)) return 'empresa'
+  return ctx.role === 'jefatura' && ctx.alcance.tipo === 'equipo' && !!ctx.miEmployeeId ? 'equipo' : null
 }
 
 export async function getResultadosRonda(
   ctx: ContextoResultados, rondaId: string,
 ): Promise<VistaResultados | null> {
-  const vista = vistaDe(ctx.role, ctx.alcance)
+  const vista = vistaDe(ctx)
   if (vista === null) return null
   if (typeof rondaId !== 'string' || !UUID.test(rondaId)) return null
 
@@ -119,10 +126,13 @@ export async function getResultadosRonda(
   const mezclada = ronda.mezclada_el !== null
 
   if (vista === 'equipo') {
-    if (!mezclada || ctx.alcance.tipo !== 'equipo') {
+    if (!mezclada || !ctx.miEmployeeId) {
       return { tipo: 'equipo', ronda: visible, terminada, preparando: !mezclada, resultado: null }
     }
-    return { tipo: 'equipo', ronda: visible, terminada, preparando: false, resultado: await resultadoEquipo(db, ctx, ronda) }
+    return {
+      tipo: 'equipo', ronda: visible, terminada, preparando: false,
+      resultado: await resultadoEquipo(db, ctx.ambito, ronda, ctx.miEmployeeId),
+    }
   }
 
   const participaciones = await contarParticipaciones(ronda.id)
@@ -162,23 +172,24 @@ async function resultadosEmpresa(
   })
 }
 
+/**
+ * El equipo de una jefatura son sus reportes DIRECTOS al momento de responder: el `jefe_id` que
+ * guardó cada respuesta es exactamente su id. Ni la cadena de mando ni el organigrama de HOY: si el
+ * equipo dependiera de quién está hoy en la cadena, mover a una subjefatura cambiaría n, y la
+ * diferencia entre las dos distribuciones dejaría ver a las personas que entraron o salieron.
+ * El padrón (solo para la tasa) son sus reportes directos de hoy.
+ */
 async function resultadoEquipo(
-  db: ClienteConAmbito, ctx: ContextoResultados, ronda: RondaPulse,
+  db: ClienteConAmbito, ambito: Ambito, ronda: RondaPulse, jefeId: string,
 ): Promise<ResultadoEquipo> {
-  const alcance = ctx.alcance
-  if (alcance.tipo !== 'equipo') throw new Error('La vista de equipo necesita un alcance de equipo')
-  const ids = alcance.employeeIds
-  const equipo = new Set(ids)
   const [preguntas, respuestas, personas] = await Promise.all([
     leerPreguntas(ronda.id),
-    leerRespuestas(db, ctx.ambito, ronda, q => q.in('jefe_id', ids)),
-    leerPersonas(db, ctx.ambito, q => aplicarAlcance(q, alcance, 'id')),
+    leerRespuestas(db, ambito, ronda, q => q.eq('jefe_id', jefeId)),
+    leerPersonas(db, ambito, q => q.eq('jefe_id', jefeId)),
   ])
-  // Segundo cerrojo: aunque la consulta trajera de más, solo cuenta lo de su cadena de mando.
-  const delEquipo = respuestas.filter(r => r.jefe_id !== null && equipo.has(r.jefe_id))
-  const elegibles = personas.filter(
-    p => equipo.has(p.id) && p.jefe_id !== null && equipo.has(p.jefe_id) && estaEnDestino(p, ronda),
-  ).length
+  // Segundo cerrojo: aunque la consulta trajera de más, solo cuenta lo de sus reportes directos.
+  const delEquipo = respuestas.filter(r => r.jefe_id === jefeId)
+  const elegibles = personas.filter(p => p.jefe_id === jefeId && estaEnDestino(p, ronda)).length
   return armarEquipo({ preguntas, respuestas: delEquipo, elegibles })
 }
 
@@ -204,6 +215,11 @@ async function leerPreguntas(rondaId: string): Promise<PreguntaDeRonda[]> {
     .sort((a, b) => a.orden - b.orden)
 }
 
+/** El `max_rows` de PostgREST: una lectura no trae más filas que esto. */
+const PAGINA = 1000
+/** Tope de páginas (100 000 respuestas): un bucle que no termina es un bug, no una ronda. */
+const MAX_PAGINAS = 100
+
 /** Si PostgREST cortó la lista (max_rows), las cifras saldrían mal: mejor no dar ninguna. */
 function exigirCompleta(filas: readonly unknown[], count: number | null | undefined, que: string) {
   if (typeof count === 'number' && filas.length < count) {
@@ -218,13 +234,30 @@ function exigirCompleta(filas: readonly unknown[], count: number | null | undefi
 async function leerRespuestas(
   db: ClienteConAmbito, ambito: Ambito, ronda: RondaPulse, filtrar: (q: Consulta) => Consulta = q => q,
 ): Promise<RespuestaPulse[]> {
-  const { data, error, count } = await filtrar(
-    db.tabla('rrhh_pulse_respuestas', `${COLUMNAS_RESPUESTA},ronda_id,empresa_id`, { count: 'exact' })
-      .eq('ronda_id', ronda.id),
-  )
-  if (error) throw new Error(`No se pudieron leer las respuestas: ${error.message}`)
-  const filas = (data ?? []) as FilaRespuesta[]
-  exigirCompleta(filas, count, 'las respuestas')
+  // Mismos filtros para el conteo y para cada página: el ámbito lo pone `tabla()`, antes de paginar.
+  const consulta = (columnas: string, opciones?: { count: 'exact'; head: true }) =>
+    filtrar(db.tabla('rrhh_pulse_respuestas', columnas, opciones).eq('ronda_id', ronda.id))
+
+  // La ronda ya está terminada y mezclada: no entra ninguna respuesta más entre el conteo y las páginas.
+  const conteo = await consulta('ronda_id', { count: 'exact', head: true })
+  if (conteo.error) throw new Error(`No se pudieron contar las respuestas: ${conteo.error.message}`)
+
+  // Por páginas: el max_rows de PostgREST (1000) recortaría en silencio una ronda grande. El orden por
+  // `id` (único) hace estables las páginas; el id se ordena en la base pero no se pide.
+  const filas: FilaRespuesta[] = []
+  for (let desde = 0; ; desde += PAGINA) {
+    if (desde >= MAX_PAGINAS * PAGINA) throw new Error('La lectura de las respuestas no termina')
+    const { data, error } = await consulta(`${COLUMNAS_RESPUESTA},ronda_id,empresa_id`)
+      .order('id')
+      .range(desde, desde + PAGINA - 1)
+    if (error) throw new Error(`No se pudieron leer las respuestas: ${error.message}`)
+    const pagina = (data ?? []) as FilaRespuesta[]
+    filas.push(...pagina)
+    if (pagina.length < PAGINA) break
+  }
+  if (typeof conteo.count !== 'number' || filas.length !== conteo.count) {
+    throw new Error(`La lectura de las respuestas llegó incompleta (${filas.length} de ${conteo.count ?? '?'})`)
+  }
   return filas
     .filter(r => r.ronda_id === ronda.id && r.empresa_id === ronda.empresa_id && alcanzaAEmpresa(ambito, r.empresa_id))
     .map(r => ({
@@ -246,16 +279,17 @@ async function leerPersonas(
   return filas.filter(p => p.empresa_id !== null && alcanzaAEmpresa(ambito, p.empresa_id))
 }
 
-/** Cuántas personas respondieron. De la participación solo se pide la ronda: se cuenta, no se nombra. */
+/**
+ * Cuántas personas respondieron, contado en la base (`head`: no viaja ninguna fila, ni un nombre, y
+ * max_rows no recorta la cifra). La ronda ya se leyó con ámbito: el filtro es su id.
+ */
 async function contarParticipaciones(rondaId: string): Promise<number> {
-  const { data, error, count } = await getSupabase()
+  const { error, count } = await getSupabase()
     .from('rrhh_pulse_participacion')
-    .select('ronda_id', { count: 'exact' })
+    .select('ronda_id', { count: 'exact', head: true })
     .eq('ronda_id', rondaId)
   if (error) throw new Error(`No se pudo contar la participación: ${error.message}`)
-  const filas = (data ?? []) as { ronda_id: string }[]
-  exigirCompleta(filas, count, 'la participación')
-  return filas.filter(p => p.ronda_id === rondaId).length
+  return count ?? 0
 }
 
 function contarPor<T>(xs: readonly T[], clave: (x: T) => string): Map<string, number> {
@@ -319,10 +353,11 @@ export async function getContactos(ctx: { ambito: Ambito; role: RrhhRole }): Pro
       .map(p => [p.id, `${p.first_name} ${p.last_name}`.trim()]),
   )
 
-  return filas.map(f => ({
+  // Una solicitud cuya persona no está en el ámbito (la lectura de employees no la trajo) no se muestra.
+  return filas.filter(f => nombre.has(f.employee_id)).map(f => ({
     id: f.id,
     ronda: nombreRonda.get(f.ronda_id) ?? '',
-    persona: nombre.get(f.employee_id) ?? '(fuera de esta empresa)',
+    persona: nombre.get(f.employee_id) ?? '',
     mensaje: f.mensaje,
     estado: f.estado,
     creado: fechaEnHonduras(new Date(f.created_at)),
@@ -331,6 +366,7 @@ export async function getContactos(ctx: { ambito: Ambito; role: RrhhRole }): Pro
 }
 
 const ERROR_CONTACTO = 'No se pudo marcar la solicitud. Inténtalo de nuevo en un momento.'
+const NO_EXISTE = 'Esa solicitud no existe'
 
 /**
  * Marca una solicitud como atendida, si es de una ronda de la empresa (doble cerrojo: la ronda se
@@ -344,7 +380,7 @@ export async function marcarContactoAtendido(ambito: Ambito, id: string, email: 
     return ERROR_CONTACTO
   }
   const contacto = data as { id: string; ronda_id: string; estado: string } | null
-  if (!contacto || contacto.id !== id) return 'Esa solicitud no existe'
+  if (!contacto || contacto.id !== id) return NO_EXISTE
 
   const { data: ronda, error: errorRonda } = await clienteConAmbito(ambito)
     .tabla('rrhh_pulse_rondas', 'id,empresa_id')
@@ -355,8 +391,9 @@ export async function marcarContactoAtendido(ambito: Ambito, id: string, email: 
     return ERROR_CONTACTO
   }
   const deLaEmpresa = ronda as { id: string; empresa_id: string } | null
+  // Una de otra empresa responde igual que una que no existe: no se confirma que exista en otra parte.
   if (!deLaEmpresa || deLaEmpresa.id !== contacto.ronda_id || !alcanzaAEmpresa(ambito, deLaEmpresa.empresa_id)) {
-    return 'Esa solicitud no es de tu empresa'
+    return NO_EXISTE
   }
   if (contacto.estado === 'atendido') return null
 

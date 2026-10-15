@@ -51,6 +51,12 @@ interface Builder extends PromiseLike<RespuestaLista> {
   in(columna: string, valores: string[]): Builder
   order(columna: string, opciones?: { ascending?: boolean }): Builder
   limit(n: number): Builder
+  /**
+   * Una página `desde..hasta` (inclusive). Para leer más filas que el `max_rows` de PostgREST (1000)
+   * sin perder ninguna: siempre con un `order` por una columna única, o las páginas se solapan. El
+   * filtro de empresa ya está puesto en el builder que devuelve `tabla()`: cada página lo lleva.
+   */
+  range(desde: number, hasta: number): Builder
   maybeSingle(): PromiseLike<RespuestaFila>
 }
 

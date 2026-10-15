@@ -31,8 +31,10 @@ const PREGUNTAS = [
   { ronda_id: RONDA, orden: 2, texto: '¿Recomendarías MPL?', tipo: 'enps' },
   { ronda_id: RONDA, orden: 3, texto: '¿Qué cambiarías?', tipo: 'abierta' },
 ]
-const RRHH: ContextoResultados = { ambito: AMBITO, alcance: alcanceTodos(), role: 'analista_rrhh', hoy: HOY }
-const JEFA: ContextoResultados = { ambito: AMBITO, alcance: alcanceEquipo(['jefa', 'a1', 'a2']), role: 'jefatura', hoy: HOY }
+const RRHH: ContextoResultados = { ambito: AMBITO, alcance: alcanceTodos(), role: 'analista_rrhh', hoy: HOY, miEmployeeId: null }
+const JEFA: ContextoResultados = {
+  ambito: AMBITO, alcance: alcanceEquipo(['jefa', 'a1', 'a2']), role: 'jefatura', hoy: HOY, miEmployeeId: 'jefa',
+}
 
 type ExtraRonda = Record<string, unknown>
 const ronda = (estado: string, extra: ExtraRonda = {}) => ({
@@ -93,6 +95,12 @@ describe('quién ve qué: una sola vista por persona', () => {
     expect(JSON.stringify(v)).not.toMatch(/"equipo"|Tu equipo/)
     // La consulta de empresa no se acota por equipo: no hay una segunda vista armada por debajo.
     for (const r of doble.de('rrhh_pulse_respuestas')) expect(r.filtros.join()).not.toContain('jefe_id')
+  })
+
+  it('una jefatura sin vínculo con el padrón no recibe nada y no se consulta nada', async () => {
+    cargar('cerrada', personas(10, { jefe: 'jefa' }))
+    expect(await getResultadosRonda({ ...JEFA, miEmployeeId: null }, RONDA)).toBeNull()
+    expect(doble.anotaciones).toEqual([])
   })
 
   it('la jefatura (alcance equipo) recibe SOLO la vista de equipo', async () => {
@@ -193,7 +201,7 @@ describe('RRHH', () => {
   it('mientras la ronda está abierta no hay cifras, solo cuántos respondieron', async () => {
     cargar('abierta', personas(10, {}), [], { cierra: '2026-12-31', mezclada_el: null })
     doble.lecturas.set('rrhh_pulse_participacion', {
-      data: [{ ronda_id: RONDA }, { ronda_id: RONDA }, { ronda_id: RONDA }, { ronda_id: OTRA }], error: null,
+      data: [{ ronda_id: RONDA }, { ronda_id: RONDA }, { ronda_id: RONDA }], error: null,
     })
     const v = await getResultadosRonda(RRHH, RONDA)
     expect(v).toEqual({
@@ -202,13 +210,23 @@ describe('RRHH', () => {
     expect(doble.de('rrhh_pulse_respuestas')).toEqual([])
     expect(doble.de('employees')).toEqual([])
     expect(doble.rpcs).toEqual([])
+    // Se cuenta en la base (head), sin traer filas: max_rows no recorta la cifra.
+    const [p] = doble.de('rrhh_pulse_participacion')
+    expect(p!.opciones).toEqual({ count: 'exact', head: true })
+    expect(p!.filtros).toContain(`eq:ronda_id=${RONDA}`)
+  })
+
+  it('la participación de más de 1000 personas se cuenta entera', async () => {
+    cargar('abierta', [], [], { cierra: '2026-12-31', mezclada_el: null })
+    doble.lecturas.set('rrhh_pulse_participacion', { data: Array.from({ length: 1500 }, () => ({ ronda_id: RONDA })), error: null })
+    expect(await getResultadosRonda(RRHH, RONDA)).toMatchObject({ participaciones: 1500 })
   })
 
   it('lee con el ámbito de empresa y solo las columnas sin persona, sin hora y sin id', async () => {
     cargar('cerrada', personas(6, { dep: 'dA' }))
     await getResultadosRonda(RRHH, RONDA)
     expect(doble.de('rrhh_pulse_rondas')[0]!.filtros).toEqual(expect.arrayContaining([`eq:empresa_id=${EMP}`, `eq:id=${RONDA}`]))
-    const [respuestas] = doble.de('rrhh_pulse_respuestas')
+    const [respuestas] = doble.de('rrhh_pulse_respuestas').filter(l => !l.opciones?.head)
     expect(respuestas!.filtros).toEqual(expect.arrayContaining([`eq:empresa_id=${EMP}`, `eq:ronda_id=${RONDA}`]))
     const columnas = respuestas!.columnas.split(',')
     for (const c of COLUMNAS_RESPUESTA.split(',')) expect(columnas).toContain(c)
@@ -314,6 +332,46 @@ describe('RRHH', () => {
   })
 })
 
+describe('las respuestas se leen enteras, por páginas', () => {
+  // 1150 personas × 2 preguntas = 2300 filas: tres páginas de 1000, 1000 y 300.
+  const MUCHAS = () => personas(1150, { dep: 'dA' })
+
+  it('2300 filas se leen completas en 3 páginas, cada una con el ámbito, la ronda y un orden estable', async () => {
+    cargar('cerrada', MUCHAS())
+    const v = await getResultadosRonda(RRHH, RONDA)
+    if (v?.tipo !== 'empresa' || !v.resultados) throw new Error('se esperaban resultados de empresa')
+    expect(v.resultados.total).toMatchObject({ visible: true, respuestas: 1150 })
+    const lecturas = doble.de('rrhh_pulse_respuestas')
+    const conteo = lecturas.filter(l => l.opciones?.head)
+    const paginas = lecturas.filter(l => !l.opciones?.head)
+    expect(conteo).toHaveLength(1)
+    expect(conteo[0]!.opciones).toEqual({ count: 'exact', head: true })
+    expect(paginas.map(p => p.filtros.find(f => f.startsWith('range:')))).toEqual([
+      'range:0-999', 'range:1000-1999', 'range:2000-2999',
+    ])
+    for (const l of lecturas) {
+      expect(l.filtros).toEqual(expect.arrayContaining([`eq:empresa_id=${EMP}`, `eq:ronda_id=${RONDA}`]))
+    }
+    for (const p of paginas) expect(p.filtros).toContain('order:id')
+  })
+
+  it('si el conteo no coincide con lo leído, lanza: ninguna cifra a medias', async () => {
+    cargar('cerrada', MUCHAS())
+    // El conteo (primera lectura) dice una fila más de las que traen las páginas.
+    doble.colas.set('rrhh_pulse_respuestas', [{ data: deLaBase(personas(1151, { dep: 'dA' })).slice(0, 2301), error: null }])
+    await expect(getResultadosRonda(RRHH, RONDA)).rejects.toThrow(/incompleta/)
+  })
+
+  it('la jefatura también pagina, con su filtro en cada página', async () => {
+    cargar('cerrada', personas(1150, { jefe: 'jefa' }))
+    const v = await getResultadosRonda(JEFA, RONDA)
+    expect(v?.tipo === 'equipo' && v.resultado?.equipo).toMatchObject({ visible: true, respuestas: 1150 })
+    for (const l of doble.de('rrhh_pulse_respuestas')) {
+      expect(l.filtros).toEqual(expect.arrayContaining([`eq:empresa_id=${EMP}`, `eq:ronda_id=${RONDA}`, 'eq:jefe_id=jefa']))
+    }
+  })
+})
+
 describe('jefatura', () => {
   it('solo cuenta las respuestas de su equipo: con 4 propias y 10 ajenas no ve nada', async () => {
     cargar('cerrada', [...personas(4, { jefe: 'jefa' }), ...personas(10, { jefe: 'otro' })])
@@ -321,25 +379,49 @@ describe('jefatura', () => {
     if (v?.tipo !== 'equipo' || !v.resultado) throw new Error('se esperaba el resultado del equipo')
     esOculto(v.resultado.equipo)
     expect(v.resultado.comentarios).toEqual([])
-    expect(doble.de('rrhh_pulse_respuestas')[0]!.filtros).toEqual(
-      expect.arrayContaining(['in:jefe_id=[jefa|a1|a2]', `eq:empresa_id=${EMP}`, `eq:ronda_id=${RONDA}`]),
-    )
+    for (const l of doble.de('rrhh_pulse_respuestas')) {
+      expect(l.filtros).toEqual(expect.arrayContaining(['eq:jefe_id=jefa', `eq:empresa_id=${EMP}`, `eq:ronda_id=${RONDA}`]))
+      expect(l.filtros.join()).not.toContain('in:jefe_id')
+    }
   })
 
-  it('con 5 del equipo (incluidas las de sus subjefaturas) se ve', async () => {
-    cargar('cerrada', [...personas(4, { jefe: 'jefa' }), ...personas(1, { jefe: 'a1' }), ...personas(10, { jefe: 'otro' })])
+  it('su equipo son sus reportes DIRECTOS al responder: las de sus subjefaturas no cuentan', async () => {
+    cargar('cerrada', [...personas(4, { jefe: 'jefa' }), ...personas(3, { jefe: 'a1' }), ...personas(10, { jefe: 'otro' })])
+    const v = await getResultadosRonda(JEFA, RONDA)
+    if (v?.tipo !== 'equipo' || !v.resultado) throw new Error('se esperaba el resultado del equipo')
+    esOculto(v.resultado.equipo)
+  })
+
+  it('con 5 reportes directos se ve, y las respuestas de otra jefatura nunca entran', async () => {
+    cargar('cerrada', [...personas(5, { jefe: 'jefa', comentario: 'Propio' }), ...personas(10, { jefe: 'otro', comentario: 'Ajeno' })])
     const v = await getResultadosRonda(JEFA, RONDA)
     if (v?.tipo !== 'equipo' || !v.resultado) throw new Error('se esperaba el resultado del equipo')
     expect(v.resultado.equipo).toMatchObject({ visible: true, respuestas: 5 })
+    expect(JSON.stringify(v)).not.toContain('Ajeno')
   })
 
-  it('el padrón del equipo se lee con su alcance y su empresa', async () => {
+  it('mover gente dentro o fuera de su cadena de mando HOY no cambia el resultado', async () => {
+    const respuestas = [...personas(5, { jefe: 'jefa' }), ...personas(3, { jefe: 'a1' }), ...personas(4, { jefe: 'a2' })]
+    const salidas = []
+    for (const alcance of [
+      alcanceEquipo(['jefa', 'a1', 'a2']), alcanceEquipo(['jefa', 'a1']), alcanceEquipo(['jefa']),
+      alcanceEquipo(['jefa', 'a1', 'a2', 'nuevo-sub']),
+    ]) {
+      doble.reiniciar()
+      cargar('cerrada', respuestas)
+      salidas.push(JSON.stringify(await getResultadosRonda({ ...JEFA, alcance }, RONDA)))
+    }
+    expect(new Set(salidas).size).toBe(1)
+    expect(JSON.parse(salidas[0]!).resultado.equipo).toMatchObject({ visible: true, respuestas: 5 })
+  })
+
+  it('el padrón del equipo son sus reportes directos de hoy, en su empresa', async () => {
     cargar('cerrada', personas(5, { jefe: 'jefa' }), [
       empleado('a1', { jefe_id: 'jefa' }), empleado('a2', { jefe_id: 'jefa' }),
-      empleado('intruso', { jefe_id: 'jefa' }), // fuera del alcance: no cuenta aunque la consulta lo traiga
+      empleado('nieto', { jefe_id: 'a1' }), // reporte de una subjefatura: no es directo, no cuenta aunque llegue
     ])
     const v = await getResultadosRonda(JEFA, RONDA)
-    expect(doble.de('employees')[0]!.filtros).toEqual(expect.arrayContaining(['in:id=[jefa|a1|a2]', `eq:empresa_id=${EMP}`]))
+    expect(doble.de('employees')[0]!.filtros).toEqual(expect.arrayContaining(['eq:jefe_id=jefa', `eq:empresa_id=${EMP}`]))
     expect(v?.tipo === 'equipo' && v.resultado?.equipo).toMatchObject({ elegibles: 2 })
   })
 
@@ -389,6 +471,19 @@ describe('contactos', () => {
     expect(doble.de('employees')[0]!.filtros).toEqual(expect.arrayContaining([`eq:empresa_id=${EMP}`, 'in:id=[a1]']))
   })
 
+  it('una solicitud cuya persona no está en el ámbito se descarta', async () => {
+    doble.lecturas.set('rrhh_pulse_rondas', { data: [{ id: RONDA, nombre: 'Clima de octubre', empresa_id: EMP }], error: null })
+    doble.lecturas.set('rrhh_pulse_contactos', {
+      data: [CONTACTOS[0], { ...CONTACTOS[0], id: 'c2', employee_id: 'trasladada', mensaje: 'Fuera del ámbito' }],
+      error: null,
+    })
+    // La lectura de employees (con ámbito) solo trae a a1: 'trasladada' ya no es de esta empresa.
+    doble.lecturas.set('employees', { data: [{ id: 'a1', first_name: 'Ana', last_name: 'Pérez' }], error: null })
+    const r = await getContactos({ ambito: AMBITO, role: 'admin_rrhh' })
+    expect(r.map(c => c.id)).toEqual(['c1'])
+    expect(JSON.stringify(r)).not.toContain('Fuera del ámbito')
+  })
+
   it('sin rondas en el ámbito no se consulta la bandeja', async () => {
     doble.lecturas.set('rrhh_pulse_rondas', { data: [], error: null })
     expect(await getContactos({ ambito: AMBITO, role: 'admin_rrhh' })).toEqual([])
@@ -398,14 +493,15 @@ describe('contactos', () => {
   it('marcar atendida una solicitud de otra empresa no escribe', async () => {
     doble.lecturas.set('rrhh_pulse_contactos', { data: [{ id: 'c9', ronda_id: 'ronda-ajena', estado: 'nuevo' }], error: null })
     doble.lecturas.set('rrhh_pulse_rondas', { data: [], error: null })
-    expect(await marcarContactoAtendido(AMBITO, 'c9', 'rrhh@mpl.hn')).toBe('Esa solicitud no es de tu empresa')
+    // El mismo mensaje que una inexistente: no se confirma que exista en otra empresa.
+    expect(await marcarContactoAtendido(AMBITO, 'c9', 'rrhh@mpl.hn')).toBe('Esa solicitud no existe')
     expect(doble.escriturasHechas()).toEqual([])
   })
 
   it('aunque la consulta de la ronda trajera una de otra empresa, no escribe (doble cerrojo)', async () => {
     doble.lecturas.set('rrhh_pulse_contactos', { data: [{ id: 'c9', ronda_id: 'ronda-ajena', estado: 'nuevo' }], error: null })
     doble.lecturas.set('rrhh_pulse_rondas', { data: [{ id: 'ronda-ajena', empresa_id: 'emp-aisa' }], error: null })
-    expect(await marcarContactoAtendido(AMBITO, 'c9', 'rrhh@mpl.hn')).toBe('Esa solicitud no es de tu empresa')
+    expect(await marcarContactoAtendido(AMBITO, 'c9', 'rrhh@mpl.hn')).toBe('Esa solicitud no existe')
     expect(doble.escriturasHechas()).toEqual([])
     expect(doble.de('rrhh_pulse_rondas')[0]!.filtros).toContain(`eq:empresa_id=${EMP}`)
   })
