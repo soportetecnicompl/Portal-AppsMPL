@@ -254,8 +254,9 @@ describe('RRHH', () => {
     const v = await getResultadosRonda(RRHH, RONDA)
     if (v?.tipo !== 'empresa' || !v.resultados) throw new Error('se esperaban resultados de empresa')
     expect(v.resultados.total).toMatchObject({ visible: true, respuestas: 8 })
-    expect(v.resultados.cortes).toHaveLength(2)
-    for (const c of v.resultados.cortes) esOculto(c)
+    // Los dos ocultos van juntos, sin nombre: ni "Ventas" ni cuántos son.
+    expect(v.resultados.cortes).toEqual([{ clave: 'otros', etiqueta: 'Otros grupos (menores al mínimo)', visible: false }])
+    expect(JSON.stringify(v)).not.toMatch(/Ventas|Operaciones/)
   })
 
   it('corte por departamento: solo ese nivel, sin ningún dato de sede', async () => {

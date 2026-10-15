@@ -11,6 +11,9 @@ import { type CorteResultados, type PreguntaDeRonda, type RespuestaPulse } from 
 
 export const SIN_DEPARTAMENTO = 'sin-departamento'
 export const SIN_SEDE = 'sin-sede'
+/** La única entrada de los cortes ocultos de un nivel: sin nombre y sin cuántos son. */
+export const CLAVE_OTROS = 'otros'
+export const ETIQUETA_OTROS = 'Otros grupos (menores al mínimo)'
 
 /** La sede como corte: sin espacios y en mayúsculas ('tgu' y ' TGU' son TGU); vacía o nula = SIN_SEDE. */
 export function claveSede(sede: string | null | undefined): string {
@@ -65,6 +68,7 @@ export interface ResultadosPulse {
   total: ResultadoCorte
   /** El único nivel publicado en esta ronda. */
   corte: CorteResultados
+  /** Los visibles, por nombre; y al final, si hubo alguno oculto, UNA entrada `CLAVE_OTROS` sin cifras. */
   cortes: ResultadoCorte[]
   comentarios: ComentariosPregunta[]
 }
@@ -238,12 +242,17 @@ export function armarResultados(e: {
   const visibles = totalVisible
     ? clavesVisibles([...grupos].map(([clave, rs]) => ({ clave, n: respondentes(e.preguntas, rs) })))
     : new Set<string>()
-  const cortes = [...grupos]
+  const cortes: ResultadoCorte[] = [...grupos]
+    .filter(([clave]) => visibles.has(clave))
     .map(([clave, rs]) => resultadoDeCorte({
-      clave, etiqueta: etiquetaDe(clave), visible: visibles.has(clave),
+      clave, etiqueta: etiquetaDe(clave), visible: true,
       preguntas: e.preguntas, respuestas: rs, elegibles: padron.get(clave) ?? null,
     }))
     .sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, 'es') || a.clave.localeCompare(b.clave))
+  // Los ocultos nunca por nombre: un grupo existe solo si alguien de él respondió, así que "Ventas ·
+  // menor al mínimo" diría que la única persona de Ventas respondió. Van juntos en UNA entrada, sin
+  // decir cuántos son.
+  if (visibles.size < grupos.size) cortes.push({ clave: CLAVE_OTROS, etiqueta: ETIQUETA_OTROS, visible: false })
 
   return {
     total,

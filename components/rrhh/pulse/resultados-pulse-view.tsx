@@ -1,7 +1,8 @@
 import { Lock, MessageSquareText } from 'lucide-react'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
-import type {
-  ComentariosPregunta, ResultadoCorte, ResultadoEquipo, ResultadosPulse, ResumenPregunta,
+import {
+  CLAVE_OTROS,
+  type ComentariosPregunta, type ResultadoCorte, type ResultadoEquipo, type ResultadosPulse, type ResumenPregunta,
 } from '@/lib/rrhh/pulse/agregados'
 import type { VistaResultados } from '@/lib/rrhh/pulse/resultados-server'
 import { ETIQUETA_ESTADO } from '@/lib/rrhh/pulse/rondas'
@@ -10,7 +11,8 @@ import { ETIQUETA_ESTADO } from '@/lib/rrhh/pulse/rondas'
  * Los resultados de una ronda del Pulse. No decide nada: pinta lo que `VistaResultados` trae, que
  * ya pasó por el umbral y la supresión en el servidor. Un corte oculto no trae cifras, así que acá
  * no hay ninguna que esconder: solo se dice "Grupo menor al mínimo", sin número, barra ni pista del
- * tamaño. Con la ronda abierta o sin mezclar no se pinta ninguna cifra de resultados.
+ * tamaño. Los grupos ocultos de un nivel llegan juntos en UNA entrada sin nombre ("Otros grupos
+ * (menores al mínimo)"), al final. Con la ronda abierta o sin mezclar no se pinta ninguna cifra.
  */
 export function ResultadosPulseView({ vista }: { vista: VistaResultados }) {
   const { ronda } = vista
@@ -104,7 +106,7 @@ function TarjetaCorte({ corte, nivel, id }: { corte: ResultadoCorte; nivel: 2 | 
         <Titulo nivel={nivel} id={id}>{corte.etiqueta}</Titulo>
         <p className="text-xs text-ink-60 mt-1 flex items-center gap-1.5">
           <Lock className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
-          Grupo menor al mínimo
+          {corte.clave === CLAVE_OTROS ? 'Sin cifras, para que nadie pueda ser identificado' : 'Grupo menor al mínimo'}
         </p>
       </section>
     )

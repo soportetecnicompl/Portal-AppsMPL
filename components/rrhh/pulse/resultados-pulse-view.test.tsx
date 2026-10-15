@@ -14,7 +14,7 @@ const VISIBLE: ResultadoCorte = {
     { orden: 3, texto: 'Tengo las herramientas que necesito', tipo: 'escala', visible: false },
   ],
 }
-const OCULTO: ResultadoCorte = { clave: '3f2b8c1e-9a4d-4e7b-8c21-5d6e7f809a1b', etiqueta: 'Ventas', visible: false }
+const OCULTO: ResultadoCorte = { clave: 'otros', etiqueta: 'Otros grupos (menores al mínimo)', visible: false }
 const DEPTO_VISIBLE: ResultadoCorte = { ...VISIBLE, clave: '7a1c2d3e-4b5f-4a6b-9c8d-0e1f2a3b4c5d', etiqueta: 'Operaciones', respuestas: 7, elegibles: 9, tasa: 78 } as ResultadoCorte
 
 function empresa(r: Partial<ResultadosPulse> = {}, extra: Partial<Extract<VistaResultados, { tipo: 'empresa' }>> = {}): VistaResultados {
@@ -88,15 +88,18 @@ describe('ResultadosPulseView', () => {
     expect(total.textContent).toMatch(/6/)
   })
 
-  it('un grupo chico dice que es menor al mínimo y no muestra ni una cifra', () => {
-    render(<ResultadosPulseView vista={empresa({ cortes: [OCULTO, DEPTO_VISIBLE] })} />)
-    const ventas = screen.getByRole('region', { name: 'Ventas' })
-    expect(within(ventas).getByText('Grupo menor al mínimo')).toBeInTheDocument()
+  it('los grupos chicos van en UNA tarjeta "Otros grupos (menores al mínimo)", al final, sin nombre ni cifra', () => {
+    render(<ResultadosPulseView vista={empresa({ cortes: [DEPTO_VISIBLE, OCULTO] })} />)
+    const otros = screen.getByRole('region', { name: 'Otros grupos (menores al mínimo)' })
+    const tarjetas = screen.getAllByRole('region').map(r => r.getAttribute('aria-labelledby'))
+    expect(tarjetas.at(-1)).toBe(otros.getAttribute('aria-labelledby'))
     // Atributos incluidos (data-*, title, aria-*, style); solo se quitan el dibujo del icono y las clases de Tailwind.
-    const html = ventas.outerHTML.replaceAll('Ventas', '').replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/ class="[^"]*"/g, '').replace(/<\/?[a-z0-9]+/g, '<')
+    const html = otros.outerHTML.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/ class="[^"]*"/g, '').replace(/<\/?[a-z0-9]+/g, '<')
     expect(html).not.toMatch(/\d/)
-    expect(ventas.querySelector('table, [role="img"], progress, meter')).toBeNull()
-    expect(ventas.textContent).not.toMatch(/respuestas|participación|%/)
+    expect(otros.querySelector('table, [role="img"], progress, meter')).toBeNull()
+    expect(otros.textContent).not.toMatch(/respuestas|participación|%|Ventas/)
+    expect(screen.getAllByText(/menores al mínimo/)).toHaveLength(1)
+    expect(within(otros).getByText('Sin cifras, para que nadie pueda ser identificado')).toBeInTheDocument()
   })
 
   it('muestra solo el nivel de la ronda: "por departamento" no nombra sedes y viceversa', () => {

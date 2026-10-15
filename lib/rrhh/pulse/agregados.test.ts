@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
-  armarEquipo, armarResultados, enps, promedio, respondentes, resumirPreguntas, tasaRespuesta,
-  type ResultadoCorte,
+  CLAVE_OTROS, ETIQUETA_OTROS, armarEquipo, armarResultados, enps, promedio, respondentes, resumirPreguntas,
+  tasaRespuesta, type ResultadoCorte,
 } from './agregados'
 import { CORTES_RESULTADO, UMBRAL_PULSE, type CorteResultados, type PreguntaDeRonda, type RespuestaPulse } from './tipos'
 
@@ -41,6 +41,8 @@ const esOculto = (c: ResultadoCorte) => {
   expect(c.visible).toBe(false)
   expect(Object.keys(c).sort()).toEqual(['clave', 'etiqueta', 'visible'])
 }
+/** Los grupos ocultos de un nivel van juntos, sin nombre y sin decir cuántos son. */
+const OTROS = { clave: CLAVE_OTROS, etiqueta: ETIQUETA_OTROS, visible: false }
 
 describe('cuentas básicas', () => {
   it('cuenta personas, no filas', () => {
@@ -85,7 +87,7 @@ describe('armarResultados: el umbral', () => {
     for (const corte of CORTES_RESULTADO) {
       const r = armar(varias(4, { dep: 'dA', sede: 'TGU' }), corte)
       esOculto(r.total)
-      for (const c of r.cortes) esOculto(c)
+      expect(r.cortes).toEqual([OTROS])
       expect(r.comentarios).toEqual([])
       expect(JSON.stringify(r)).not.toMatch(/promedio|tasa|"respuestas"/)
     }
@@ -106,12 +108,29 @@ describe('armarResultados: la supresión complementaria', () => {
   it('si se ocultara solo Ventas (3), se despejaría restando: se ocultan los dos', () => {
     const r = armar([...varias(9, { dep: 'dA' }), ...varias(3, { dep: 'dB' })])
     expect(r.total).toMatchObject({ visible: true, respuestas: 12 })
-    for (const c of r.cortes) esOculto(c)
+    expect(r.cortes).toEqual([OTROS])
+    expect(JSON.stringify(r.cortes)).not.toMatch(/Ventas|Operaciones/)
   })
   it('lo mismo por sede', () => {
     const r = armar([...varias(9, { dep: 'dA', sede: 'TGU' }), ...varias(3, { dep: 'dA', sede: 'SPS' })], 'sede')
-    expect(r.cortes.map(c => c.etiqueta)).toEqual(['SPS', 'TGU'])
-    for (const c of r.cortes) esOculto(c)
+    expect(r.cortes).toEqual([OTROS])
+  })
+  it('los ocultos van al final, en UNA entrada sin nombre, después de los visibles', () => {
+    const r = armar([...varias(9, { dep: 'dA' }), ...varias(8, { dep: 'dB' }), ...varias(2, { dep: 'dC' }), ...varias(6, { dep: 'dD' })])
+    expect(r.cortes.map(c => [c.clave, c.visible])).toEqual([['dA', true], ['dB', true], [CLAVE_OTROS, false]])
+    expect(r.cortes.filter(c => !c.visible)).toEqual([OTROS])
+  })
+  it('que la única persona de un departamento chico responda o no, no cambia nada de la salida', () => {
+    const base = [...varias(9, { dep: 'dA' }), ...varias(8, { dep: 'dC' }), ...varias(6, { dep: 'dD' })]
+    // Con Ventas (1 persona) respondiendo, frente a la misma persona en otro grupo chico sin nombre.
+    const conVentas = armar([...base, ...varias(1, { dep: 'dB' })])
+    const sinVentas = armar([...base, ...varias(1, { dep: 'dE' })])
+    expect(JSON.stringify(conVentas)).not.toContain('Ventas')
+    expect(JSON.stringify(conVentas.cortes)).toBe(JSON.stringify(sinVentas.cortes))
+  })
+  it('sin ningún oculto no aparece la entrada de otros', () => {
+    const r = armar([...varias(6, { dep: 'dA' }), ...varias(5, { dep: 'dB' })])
+    expect(r.cortes.some(c => c.clave === CLAVE_OTROS)).toBe(false)
   })
   it('el ejemplo dA/dB: 7 y 10 se ven, porque ninguna resta aísla menos de 5', () => {
     const r = armar([...varias(7, { dep: 'dA', sede: 'SPS' }), ...varias(10, { dep: 'dB', sede: 'TGU' })])
@@ -155,7 +174,7 @@ describe('sin departamento ni sede: su propio corte dentro del mismo nivel', () 
   it('si "sin departamento" es chico se oculta con su vecino: restar el total no lo aísla', () => {
     const r = armar([...varias(2, { dep: '' }), ...varias(9, { dep: 'dA' })])
     expect(r.total).toMatchObject({ visible: true, respuestas: 11 })
-    for (const c of r.cortes) esOculto(c)
+    expect(r.cortes).toEqual([OTROS])
   })
 })
 
@@ -217,16 +236,19 @@ describe('propiedad: la garantía de un solo nivel', () => {
           const total = r.total.respuestas
           const visibles = r.cortes.filter(c => c.visible)
           for (const c of visibles) if (c.visible) expect(c.respuestas).toBeGreaterThanOrEqual(UMBRAL_PULSE)
-          for (const c of r.cortes) if (!c.visible) expect(Object.keys(c).sort()).toEqual(['clave', 'etiqueta', 'visible'])
-          const ocultos = r.cortes.length - visibles.length
-          if (ocultos > 0 && visibles.length > 0) {
-            const suma = visibles.reduce((s, c) => s + (c.visible ? c.respuestas : 0), 0)
-            const resto = total - suma
-            expect(resto).toBeGreaterThanOrEqual(UMBRAL_PULSE)
-            expect(ocultos).toBeGreaterThanOrEqual(2)
-          }
+          // Los ocultos: a lo sumo UNA entrada, sin nombre, la última.
+          const ocultos = r.cortes.filter(c => !c.visible)
+          expect(ocultos.length).toBeLessThanOrEqual(1)
+          for (const c of ocultos) expect(c).toEqual(OTROS)
+          if (ocultos.length > 0) expect(r.cortes[r.cortes.length - 1]).toEqual(OTROS)
+          const suma = visibles.reduce((s, c) => s + (c.visible ? c.respuestas : 0), 0)
+          const resto = total - suma
+          // Lo que no está en ningún visible (total menos visibles) es 0 o alcanza el umbral.
+          expect(resto === 0 || resto >= UMBRAL_PULSE).toBe(true)
+          expect(resto === 0).toBe(ocultos.length === 0)
         } else {
           expect(r.cortes.every(c => !c.visible)).toBe(true)
+          expect(r.cortes.length).toBeLessThanOrEqual(1)
         }
         const barajadas = [...filas]
         for (let k = barajadas.length - 1; k > 0; k--) {
