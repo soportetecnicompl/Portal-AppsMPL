@@ -212,4 +212,12 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // Lo que sostiene esta exención es que `empresaIds` no sale de la petición: sale del guard. El
   // día que la página acepte una empresa por querystring, esta exención deja de ser cierta.
   { ruta: 'app/portales/it-manager/google/page.tsx', apariciones: 1 },
+  //
+  // `nombreDelEmisor` de la constancia: el nombre de quien EMITE, buscado por su correo exacto (el de
+  // la sesión de RRHH, nunca de la petición) y sin ámbito, a propósito: RRHH de MPL emite para AISA o
+  // ACC y su fila es de MPL; con el ámbito de la franja la constancia salía firmada con el correo. Lee
+  // tres columnas (nombre, apellido y el correo para confirmar la fila), solo para imprimirlas en el
+  // pie de un documento que esa misma persona está emitiendo. Los datos de la persona de la constancia
+  // siguen leyéndose con `clienteConAmbito`.
+  { ruta: 'lib/rrhh/tramites/constancia-server.ts', apariciones: 1 },
 ]
