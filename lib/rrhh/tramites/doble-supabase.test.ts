@@ -16,7 +16,7 @@ describe('las tablas son las del doble del Pulse', () => {
   it('es el mismo registro: una lectura anotada acá se ve en el del Pulse', async () => {
     expect(doble).toBe(dobleDelPulse)
     doble.lecturas.set('rrhh_tramites', { data: [{ id: 'a' }], error: null })
-    const r = await sb.from('rrhh_tramites').select('id').eq('id', 'a')
+    const r = (await sb.from('rrhh_tramites').select('id').eq('id', 'a')) as { data: unknown }
     expect(r.data).toEqual([{ id: 'a' }])
     expect(dobleDelPulse.de('rrhh_tramites', 'select')[0]!.filtros).toEqual(['eq:id=a'])
   })
