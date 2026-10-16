@@ -129,7 +129,9 @@ const CHOQUE = 'Otra persona activó una versión al mismo tiempo: recarga la p�
  * toma de la fila, así que activar una versión nunca apaga la del otro modelo. Si aun así salta el
  * índice de "una sola activa", se pide recargar.
  */
-export async function activarPlantillaEn(id: string): Promise<{ ok: true; yaEstabaActiva: boolean } | Fallo> {
+export async function activarPlantillaEn(idRecibido: string): Promise<{ ok: true; yaEstabaActiva: boolean } | Fallo> {
+  // Postgres devuelve el uuid en minúsculas: uno en mayúsculas es la misma plantilla.
+  const id = idRecibido.toLowerCase()
   const { data, error: errorLectura } = await getSupabase()
     .from('rrhh_tramite_plantillas')
     .select('id,activa')

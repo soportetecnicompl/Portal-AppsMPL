@@ -256,6 +256,14 @@ describe('activarPlantillaConstancia', () => {
     expect(doble.rpcs).toEqual([])
   })
 
+  it('un uuid en MAYÚSCULAS es la misma plantilla: se busca y se activa en minúsculas', async () => {
+    const ID = 'abcdef01-2345-4678-89ab-cdef01234567'
+    doble.lecturas.set('rrhh_tramite_plantillas', { data: [fila({ id: ID })], error: null })
+    expect(await a.activarPlantillaConstancia(ID.toUpperCase())).toEqual({ ok: true, yaEstabaActiva: false })
+    expect(doble.de('rrhh_tramite_plantillas', 'select')[0]!.filtros).toContain(`eq:id=${ID}`)
+    expect(doble.rpcs).toEqual([{ nombre: 'rrhh_tramite_plantilla_activar', params: { p_id: ID } }])
+  })
+
   it('el doble cerrojo: si la lectura trae otra fila, no se activa nada', async () => {
     doble.lecturas.set('rrhh_tramite_plantillas', { data: [fila({ id: T2 })], error: null })
     expect(await a.activarPlantillaConstancia(T1)).toEqual(NO_EXISTE)
