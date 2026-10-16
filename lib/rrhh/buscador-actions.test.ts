@@ -78,6 +78,17 @@ describe('buscarRrhh', () => {
     expect(q).toBe('vacaciones')
   })
 
+  it('en alcance propio usa el id que ya resolvió el guard y no lo vuelve a pedir', async () => {
+    const PROPIO = '11111111-1111-4111-8111-111111111111'
+    m.requireRrhhPerms.mockResolvedValue({
+      email: 'ana@mpl.hn', perms: { role: 'colaborador', canSeeCompensation: false },
+      alcance: { tipo: 'propio', employeeId: PROPIO }, ambito: AMBITO, empresas: [], puedeVerConsolidado: false,
+    })
+    await buscarRrhh('vacaciones')
+    expect(m.miColaboradorId).not.toHaveBeenCalled()
+    expect(m.buscarEnRrhh.mock.calls[0]![1]).toBe(PROPIO)
+  })
+
   it('relanza lo que no es del guard', async () => {
     m.falloGuard = new Error('se cayó')
     await expect(buscarRrhh('vacaciones')).rejects.toThrow('se cayó')

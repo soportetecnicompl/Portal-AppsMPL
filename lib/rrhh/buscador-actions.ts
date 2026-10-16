@@ -22,7 +22,8 @@ export async function buscarRrhh(
   if (q === null) return { ok: true, resultados: { pantallas: [], personas: [], solicitudes: [] } }
   try {
     const ctx = await requireRrhhPerms()
-    const miId = await miColaboradorId(ctx.email)
+    // En alcance propio el guard ya resolvió quién es: no se vuelve a pedir.
+    const miId = ctx.alcance.tipo === 'propio' ? ctx.alcance.employeeId : await miColaboradorId(ctx.email)
     return { ok: true, resultados: await buscarEnRrhh(ctx, miId, q) }
   } catch (e) {
     if (e instanceof ErrorRrhh) return { ok: false, error: SIN_ACCESO }

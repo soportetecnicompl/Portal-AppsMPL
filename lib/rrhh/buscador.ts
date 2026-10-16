@@ -49,6 +49,40 @@ export function topar<T>(lista: readonly T[]): T[] {
   return lista.slice(0, TOPE_POR_GRUPO)
 }
 
+/** Lugares que se le guardan a cada clase presente al mezclar: ninguna se queda en cero. */
+export const RESERVA_POR_CLASE = 2
+
+/**
+ * Une varias clases de resultados (solicitudes, incapacidades, trámites) en un solo grupo: por fecha
+ * descendente, el empate por clave (siempre el mismo orden), topado en TOPE_POR_GRUPO y con al menos
+ * RESERVA_POR_CLASE lugares para cada clase que trajo algo, para que doce solicitudes no tapen el
+ * único trámite que coincide.
+ */
+export function mezclarPorFecha<T>(
+  clases: readonly (readonly T[])[],
+  fecha: (t: T) => string,
+  clave: (t: T) => string,
+): T[] {
+  const orden = (a: T, b: T) => {
+    const fa = fecha(a), fb = fecha(b)
+    if (fa !== fb) return fa < fb ? 1 : -1
+    const ca = clave(a), cb = clave(b)
+    return ca < cb ? -1 : ca > cb ? 1 : 0
+  }
+  const ordenadas = clases.map(c => [...c].sort(orden))
+  const elegidas = new Set<T>(ordenadas.flatMap(c => c.slice(0, RESERVA_POR_CLASE)))
+  for (const t of ordenadas.flat().sort(orden)) {
+    if (elegidas.size >= TOPE_POR_GRUPO) break
+    elegidas.add(t)
+  }
+  return topar([...elegidas].sort(orden))
+}
+
+/** ¿Es un número de trámite (AAAA-NNNN o más dígitos, como el CHECK de `rrhh_tramites.numero`)? */
+export function pareceNumeroDeTramite(palabra: string): boolean {
+  return /^\d{4}-\d{4,}$/.test(palabra)
+}
+
 /** Las pantallas del menú de quien busca cuyo nombre o sección coinciden. */
 export function pantallasQueCoinciden(
   secciones: readonly SeccionMenuRrhh[],

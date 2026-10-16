@@ -5,11 +5,13 @@ import { getSupabase } from '@/lib/supabase/server'
 import { fechaEnHonduras } from '@/lib/fechas'
 import { aplicarAlcance, alcanzaA, type Alcance } from './alcance'
 import {
-  coincide, pantallasQueCoinciden, topar,
+  coincide, mezclarPorFecha, pantallasQueCoinciden, pareceNumeroDeTramite, topar, TOPE_POR_GRUPO,
   type ResultadoBusqueda, type ResultadosBusqueda,
 } from './buscador'
 import { getDirectorio } from './directorio-server'
-import { ESTADO_SOLICITUD_META, metaTipoAusencia, type EstadoSolicitud } from './estados-solicitud'
+import {
+  ESTADO_SOLICITUD_META, TIPO_AUSENCIA_META, TIPOS_AUSENCIA, metaTipoAusencia, type EstadoSolicitud,
+} from './estados-solicitud'
 import type { ContextoRrhh } from './guard'
 import { menuDeAlcance, opcionesDeRol } from './menu'
 import { leerPadronVisible } from './padron-visible-server'
@@ -22,12 +24,18 @@ import { ESTADO_TRAMITE_META, TIPO_TRAMITE_META, type EstadoTramite, type TipoTr
  * explícita y no incluye sueldo, diagnóstico, motivo, resolución ni texto libre alguno. Y lo que
  * devuelve pasa por dos puertas —ámbito de empresa y alcance de personas— en la consulta y otra vez
  * en memoria. Un grupo que falla se devuelve vacío y se registra: no tumba a los demás.
+ *
+ * Lo que lo hace liviano es que no lee historiales enteros: del padrón visible (ya leído) se decide
+ * QUÉ pedir —los ids cuyo nombre coincide, los tipos cuya etiqueta coincide, un número de trámite—
+ * y cada lectura viaja con esos filtros y topada en lo que cabe en el grupo. Si nada puede
+ * coincidir, no se lee nada.
  */
-const COL_SOLICITUDES = 'id,employee_id,tipo,estado,desde,hasta'
-const COL_INCAPACIDADES = 'id,employee_id,estado,desde,hasta'
+const COL_SOLICITUDES = 'id,employee_id,tipo,estado,desde,hasta,created_at'
+const COL_INCAPACIDADES = 'id,employee_id,estado,desde,hasta,created_at'
 const COL_TRAMITES = 'id,empresa_id,employee_id,tipo,estado,numero,created_at'
-const PAGINA = 1000
 const LOTE_IDS = 200
+/** Ninguna clase muestra más que el tope del grupo: más filas por lectura no se verían nunca. */
+const POR_LECTURA = TOPE_POR_GRUPO
 
 /** Lo que se usa de un builder de PostgREST: estructural, porque el tipo real de supabase-js es demasiado profundo. */
 interface Consulta extends PromiseLike<{ data: unknown[] | null; error: { message: string } | null }> {
@@ -39,44 +47,103 @@ interface Consulta extends PromiseLike<{ data: unknown[] | null; error: { messag
 type ClienteSatelite = { from(t: string): { select(c: string): Consulta } }
 const sb = () => getSupabase() as unknown as ClienteSatelite
 
-// `.from()` con tabla LITERAL (no variable) para que el guardián textual de tablas.test.ts lo vea.
+// `.from()` con tabla LITERAL (no variable): lo que ve que estas lecturas pidan solo sus columnas es
+// el test de columnas exactas de buscador-server.test.ts (estas tablas no llevan `empresa_id`, así
+// que tablas.test.ts no las vigila).
 const leerSolicitudes = () => sb().from('rrhh_solicitudes').select(COL_SOLICITUDES)
 const leerIncapacidades = () => sb().from('rrhh_incapacidades').select(COL_INCAPACIDADES)
 
-/** Todas las páginas de una consulta (el `max_rows` de PostgREST recorta en silencio una lectura sola). */
-async function leerTodo<T>(pagina: (desde: number, hasta: number) => Consulta): Promise<T[]> {
-  const filas: T[] = []
-  for (let desde = 0; ; desde += PAGINA) {
-    const { data, error } = await pagina(desde, desde + PAGINA - 1)
-    if (error) throw new Error(error.message)
-    filas.push(...((data ?? []) as T[]))
-    if ((data ?? []).length < PAGINA) return filas
-  }
+type Contexto = Pick<ContextoRrhh, 'email' | 'perms' | 'alcance' | 'ambito'>
+type Padron = Awaited<ReturnType<typeof leerPadronVisible>>
+
+/**
+ * Una lectura a hacer. `ids: 'padron'` es todo el padrón visible (la consulta apunta a un tipo);
+ * `tipos: null`, cualquier tipo (la consulta apunta a nombres). Cada fila que devuelve ya coincide
+ * por construcción; el filtro en memoria de cada grupo lo vuelve a comprobar igual.
+ */
+interface Pedido { ids: string[] | 'padron'; tipos: string[] | null; numero?: string }
+
+/** Los ids del padrón cuyo nombre, junto a esta etiqueta, coincide; o todo el padrón si basta la etiqueta. */
+function idsQueCoinciden(padron: Padron, consulta: string, etiqueta: string, excluir?: ReadonlySet<string>): string[] | 'padron' {
+  if (coincide(etiqueta, consulta)) return 'padron'
+  return [...padron]
+    .filter(([id, p]) => !excluir?.has(id) && coincide(`${p.nombre} ${etiqueta}`, consulta))
+    .map(([id]) => id)
 }
 
 /**
- * Las filas de una tabla satélite (sin `empresa_id`) de las personas del padrón visible. Se piden por
- * lotes de ids y cada lote por páginas: así no se pierde nada aunque haya miles de filas ni se leen
- * las de otra empresa. Sin ids no se lee nada.
+ * Qué pedir de una tabla con `tipo`: los ids cuyo nombre coincide (cualquier tipo, también uno que
+ * el catálogo no conozca) y, por cada tipo del catálogo, quiénes coinciden con su etiqueta. Los tipos
+ * que piden a la misma gente van en una sola lectura.
  */
-async function leerSatelite<T extends { id: string }>(
-  base: () => Consulta, alcance: Alcance, ids: string[],
+function planear(padron: Padron, consulta: string, catalogo: readonly { tipo: string; etiqueta: string }[]): Pedido[] {
+  const nombres = new Set([...padron].filter(([, p]) => coincide(p.nombre, consulta)).map(([id]) => id))
+  const pedidos: Pedido[] = nombres.size > 0 ? [{ ids: [...nombres], tipos: null }] : []
+  const porGente = new Map<string, Pedido & { tipos: string[] }>()
+  for (const { tipo, etiqueta } of catalogo) {
+    const ids = idsQueCoinciden(padron, consulta, etiqueta, nombres)
+    if (ids !== 'padron' && ids.length === 0) continue
+    const clave = ids === 'padron' ? 'padron' : ids.join('|')
+    const previo = porGente.get(clave)
+    if (previo) previo.tipos.push(tipo)
+    else {
+      const nuevo = { ids, tipos: [tipo] }
+      porGente.set(clave, nuevo)
+      pedidos.push(nuevo)
+    }
+  }
+  return pedidos
+}
+
+/**
+ * Hace los pedidos: por lotes de ids (un `in` con miles de uuids no cabe en la URL), cada lectura con
+ * la más nueva primero y topada. `padronIds: null` es que la tabla ya va acotada por empresa en la
+ * consulta y `'padron'` no necesita filtrar por id. Si falla UNA lectura, lanza: el grupo queda vacío
+ * entero, nunca a medias.
+ */
+async function leerPedidos<T extends { id: string }>(
+  pedidos: readonly Pedido[],
+  padronIds: string[] | null,
+  armar: (pedido: Pedido, lote: string[] | null) => Consulta,
 ): Promise<T[]> {
   const porId = new Map<string, T>()
-  for (let i = 0; i < ids.length; i += LOTE_IDS) {
-    const lote = ids.slice(i, i + LOTE_IDS)
-    const filas = await leerTodo<T>((d, h) =>
-      aplicarAlcance(base(), alcance, 'employee_id').in('employee_id', lote)
-        .order('created_at', { ascending: false }).order('id').range(d, h))
-    for (const f of filas) porId.set(f.id, f)
+  for (const pedido of pedidos) {
+    const ids = pedido.ids === 'padron' ? padronIds : pedido.ids
+    const lotes: (string[] | null)[] = []
+    if (ids === null) lotes.push(null)
+    else for (let i = 0; i < ids.length; i += LOTE_IDS) lotes.push(ids.slice(i, i + LOTE_IDS))
+    for (const lote of lotes) {
+      const { data, error } = await armar(pedido, lote)
+        .order('created_at', { ascending: false }).order('id').range(0, POR_LECTURA - 1)
+      if (error) throw new Error(error.message)
+      for (const f of (data ?? []) as T[]) porId.set(f.id, f)
+    }
   }
   return [...porId.values()]
 }
 
-type Contexto = Pick<ContextoRrhh, 'email' | 'perms' | 'alcance' | 'ambito'>
-type Padron = Map<string, { nombre: string; empresaId: string }>
+/**
+ * Una tabla satélite (sin `empresa_id`): el lote de ids sale del padrón visible, que ya está acotado
+ * por empresa y por alcance, así que el `in` del lote es a la vez el filtro de empresa y el de
+ * personas. En alcance 'propio' el padrón es solo la persona: se pide con su `eq`, que es lo mismo.
+ */
+function satelite(base: () => Consulta, alcance: Alcance) {
+  return (pedido: Pedido, lote: string[] | null): Consulta => {
+    // Sin lote no hay lectura: una satélite nunca se pide sin acotar por personas.
+    if (!lote) throw new Error('Lectura de una tabla satélite sin lote de ids')
+    const q = alcance.tipo === 'propio' ? aplicarAlcance(base(), alcance, 'employee_id') : base().in('employee_id', lote)
+    return pedido.tipos ? q.in('tipo', pedido.tipos) : q
+  }
+}
 
-async function grupo(nombre: string, leer: () => Promise<ResultadoBusqueda[]>): Promise<ResultadoBusqueda[]> {
+const CATALOGO_AUSENCIAS = TIPOS_AUSENCIA.map(tipo => ({ tipo, etiqueta: TIPO_AUSENCIA_META[tipo].label }))
+const CATALOGO_TRAMITES = (Object.keys(TIPO_TRAMITE_META) as TipoTramite[])
+  .map(tipo => ({ tipo, etiqueta: TIPO_TRAMITE_META[tipo].label }))
+
+/** Un resultado con la fecha por la que se ordena la mezcla (no sale de este módulo). */
+interface ConFecha { r: ResultadoBusqueda; fecha: string }
+
+async function grupo<T>(nombre: string, leer: () => Promise<T[]>): Promise<T[]> {
   try {
     return await leer()
   } catch (e) {
@@ -100,7 +167,7 @@ export async function buscarEnRrhh(
   padron.catch(() => {})
 
   const [personas, solicitudes, incapacidades, tramites] = await Promise.all([
-    grupo('personas', async () => {
+    grupo('personas', async (): Promise<ResultadoBusqueda[]> => {
       if (alcance.tipo === 'propio') {
         const directorio = await getDirectorio(ambito, email)
         return directorio
@@ -117,50 +184,61 @@ export async function buscarEnRrhh(
           href: `/portales/rrhh/colaboradores/${id}`,
         }))
     }),
-    grupo('solicitudes', async () => {
+    grupo('solicitudes', async (): Promise<ConFecha[]> => {
       const visibles = await padron
       const href = alcance.tipo === 'propio' ? '/portales/rrhh/mis-vacaciones' : '/portales/rrhh/vacaciones'
-      const filas = await leerSatelite<{ id: string; employee_id: string; tipo: string; estado: string; desde: string; hasta: string }>(
-        leerSolicitudes, alcance, [...visibles.keys()])
+      const filas = await leerPedidos<{
+        id: string; employee_id: string; tipo: string; estado: string; desde: string; hasta: string; created_at: string
+      }>(planear(visibles, consulta, CATALOGO_AUSENCIAS), [...visibles.keys()], satelite(leerSolicitudes, alcance))
       return filas.flatMap(s => {
         const persona = visibles.get(s.employee_id)
         if (!persona || !alcanzaA(alcance, s.employee_id)) return []
         const etiqueta = metaTipoAusencia(s.tipo).label
         if (!coincide(`${persona.nombre} ${etiqueta}`, consulta)) return []
         const estado = ESTADO_SOLICITUD_META[s.estado as EstadoSolicitud]?.label ?? s.estado
-        return [{
+        return [{ fecha: s.created_at, r: {
           grupo: 'solicitudes' as const, clave: `solicitud-${s.id}`, titulo: `${persona.nombre} · ${etiqueta}`,
           detalle: `${estado} · ${s.desde} al ${s.hasta}`, href,
-        }]
+        } }]
       })
     }),
-    grupo('incapacidades', async () => {
+    grupo('incapacidades', async (): Promise<ConFecha[]> => {
       const visibles = await padron
-      const filas = await leerSatelite<{ id: string; employee_id: string; estado: string; desde: string; hasta: string }>(
-        leerIncapacidades, alcance, [...visibles.keys()])
+      const ids = idsQueCoinciden(visibles, consulta, 'Incapacidad')
+      const filas = await leerPedidos<{ id: string; employee_id: string; estado: string; desde: string; hasta: string; created_at: string }>(
+        [{ ids, tipos: null }], [...visibles.keys()], satelite(leerIncapacidades, alcance))
       return filas.flatMap(i => {
         const persona = visibles.get(i.employee_id)
         if (!persona || !alcanzaA(alcance, i.employee_id)) return []
         if (!coincide(`${persona.nombre} Incapacidad`, consulta)) return []
-        return [{
+        return [{ fecha: i.created_at, r: {
           grupo: 'solicitudes' as const, clave: `incapacidad-${i.id}`, titulo: `${persona.nombre} · Incapacidad`,
           detalle: `${i.estado} · ${i.desde} al ${i.hasta}`, href: '/portales/rrhh/incapacidades',
-        }]
+        } }]
       })
     }),
-    grupo('tramites', async () => {
+    grupo('tramites', async (): Promise<ConFecha[]> => {
       const resuelve = puedeResolverTramites(perms.role)
       // Quien no resuelve solo ve los suyos: se pide ya acotado, para que el tope no los deje fuera.
       if (!resuelve && miEmployeeId === null) return []
       const visibles = await padron
       const href = resuelve ? '/portales/rrhh/tramites' : '/portales/rrhh/mis-tramites'
-      const filas = await leerTodo<{
+      // Quien no resuelve planea solo sobre sí misma; si no está en el padrón visible, no hay nada.
+      const yo = miEmployeeId === null ? undefined : visibles.get(miEmployeeId)
+      const candidatos: Padron = resuelve ? visibles : new Map(yo ? [[miEmployeeId as string, yo]] : [])
+      const pedidos = planear(candidatos, consulta, CATALOGO_TRAMITES)
+      const numero = consulta.split(' ').find(pareceNumeroDeTramite)
+      if (numero) pedidos.push({ ids: 'padron', tipos: null, numero })
+      const filas = await leerPedidos<{
         id: string; empresa_id: string; employee_id: string; tipo: string; estado: string
         numero: string | null; created_at: string
-      }>((d, h) => {
-        const q = clienteConAmbito(ambito).tabla('rrhh_tramites', COL_TRAMITES) as unknown as Consulta
-        return (resuelve ? q : q.eq('employee_id', miEmployeeId as string))
-          .order('created_at', { ascending: false }).order('id').range(d, h)
+      }>(pedidos, null, (pedido, lote) => {
+        let q = clienteConAmbito(ambito).tabla('rrhh_tramites', COL_TRAMITES) as unknown as Consulta
+        if (!resuelve) q = q.eq('employee_id', miEmployeeId as string)
+        else if (lote) q = q.in('employee_id', lote)
+        if (pedido.tipos) q = q.in('tipo', pedido.tipos)
+        if (pedido.numero) q = q.eq('numero', pedido.numero)
+        return q
       })
       return filas.flatMap(t => {
         if (!alcanzaAEmpresa(ambito, t.empresa_id)) return []
@@ -170,10 +248,10 @@ export async function buscarEnRrhh(
         const etiqueta = TIPO_TRAMITE_META[t.tipo as TipoTramite]?.label ?? t.tipo
         if (!coincide(`${persona.nombre} ${etiqueta} ${t.numero ?? ''}`, consulta)) return []
         const estado = ESTADO_TRAMITE_META[t.estado as EstadoTramite]?.label ?? t.estado
-        return [{
+        return [{ fecha: t.created_at, r: {
           grupo: 'solicitudes' as const, clave: `tramite-${t.id}`, titulo: `${persona.nombre} · ${etiqueta}`,
           detalle: `${estado} · ${t.numero ?? 's/n'} · pedido el ${fechaEnHonduras(new Date(t.created_at))}`, href,
-        }]
+        } }]
       })
     }),
   ])
@@ -181,6 +259,6 @@ export async function buscarEnRrhh(
   return {
     pantallas,
     personas: topar(personas),
-    solicitudes: topar([...solicitudes, ...incapacidades, ...tramites]),
+    solicitudes: mezclarPorFecha([solicitudes, incapacidades, tramites], c => c.fecha, c => c.r.clave).map(c => c.r),
   }
 }
