@@ -54,6 +54,7 @@ describe('buscarEnRrhh', () => {
   })
 
   it('pide exactamente las columnas acordadas', async () => {
+    carga('employees', [emp(ANA, 'Ana', 'Pérez')])
     await buscarEnRrhh(ctx(alcanceTodos()), ANA, 'ana')
     const col = (t: string) => doble.de(t, 'select')[0]!.columnas
     expect(col('employees')).toBe('id,first_name,last_name,empresa_id')
@@ -144,6 +145,93 @@ describe('buscarEnRrhh', () => {
     expect(r.personas).toHaveLength(1)
     expect(r.solicitudes).toHaveLength(1)
     expect(consola).toHaveBeenCalled()
+  })
+})
+
+describe('los filtros viajan en la CONSULTA, no solo en memoria', () => {
+  const filtros = (t: string) => doble.de(t, 'select').flatMap(a => a.filtros)
+
+  it('solicitudes e incapacidades se acotan por employee_id con alcance equipo', async () => {
+    carga('employees', [emp(ANA, 'Ana', 'Pérez')])
+    await buscarEnRrhh(ctx(alcanceEquipo([ANA]), 'jefatura'), null, 'ana')
+    for (const t of ['rrhh_solicitudes', 'rrhh_incapacidades']) {
+      expect(filtros(t)).toContain(`in:employee_id=[${ANA}]`)
+    }
+  })
+
+  it('solicitudes e incapacidades se acotan por employee_id con alcance propio', async () => {
+    carga('employees', [emp(ANA, 'Ana', 'Pérez')])
+    getDirectorio.mockResolvedValue([])
+    await buscarEnRrhh(ctx(alcancePropio(ANA), 'colaborador'), ANA, 'ana')
+    for (const t of ['rrhh_solicitudes', 'rrhh_incapacidades']) {
+      expect(filtros(t)).toContain(`eq:employee_id=${ANA}`)
+    }
+  })
+
+  it('employees y rrhh_tramites llevan el filtro de empresa', async () => {
+    carga('employees', [emp(ANA, 'Ana', 'Pérez')])
+    await buscarEnRrhh(ctx(alcanceTodos()), null, 'ana')
+    expect(filtros('employees')).toContain(`eq:empresa_id=${EMP}`)
+    expect(filtros('rrhh_tramites')).toContain(`eq:empresa_id=${EMP}`)
+  })
+
+  it('quien no resuelve trámites los pide solo con su employee_id', async () => {
+    carga('employees', [emp(ANA, 'Ana', 'Pérez')])
+    await buscarEnRrhh(ctx(alcanceTodos(), 'colaborador'), ANA, 'ana')
+    expect(filtros('rrhh_tramites')).toContain(`eq:employee_id=${ANA}`)
+  })
+
+  it('quien no resuelve trámites y no está en el padrón no lee trámites', async () => {
+    carga('employees', [emp(ANA, 'Ana', 'Pérez')])
+    await buscarEnRrhh(ctx(alcanceTodos(), 'colaborador'), null, 'ana')
+    expect(doble.de('rrhh_tramites', 'select')).toHaveLength(0)
+  })
+
+  it('las solicitudes se piden por lotes de ids del padrón, sin perder a nadie', async () => {
+    const todos = Array.from({ length: 450 }, (_, i) => emp(`id-${i}`, 'N', `A${i}`))
+    carga('employees', todos)
+    await buscarEnRrhh(ctx(alcanceTodos()), null, 'zzz')
+    const lotes = doble.de('rrhh_solicitudes', 'select').map(a => a.filtros.find(f => f.startsWith('in:employee_id=')))
+    expect(lotes).toHaveLength(3)
+    const ids = lotes.flatMap(l => l!.replace('in:employee_id=[', '').replace(']', '').split('|'))
+    expect(new Set(ids).size).toBe(450)
+  })
+
+  it('una lectura de solicitudes pagina con range hasta página corta', async () => {
+    carga('employees', [emp(ANA, 'Ana', 'Pérez')])
+    carga('rrhh_solicitudes', Array.from({ length: 1200 }, (_, i) => sol(`s${i}`, ANA)))
+    const r = await buscarEnRrhh(ctx(alcanceTodos()), null, 'vacaciones')
+    expect(doble.de('rrhh_solicitudes', 'select').length).toBeGreaterThanOrEqual(2)
+    expect(r.solicitudes).toHaveLength(8)
+  })
+})
+
+describe('casos de borde de seguridad', () => {
+  it('si falla el padrón quedan vacíos los cuatro grupos y las pantallas siguen', async () => {
+    doble.lecturas.set('employees', { data: null, error: { message: 'caído' } })
+    carga('rrhh_solicitudes', [sol('s1', ANA)])
+    carga('rrhh_incapacidades', [inc('i1', ANA)])
+    carga('rrhh_tramites', [tram({})])
+    const r = await buscarEnRrhh(ctx(alcanceTodos()), ANA, 'vacaciones')
+    expect(r.personas).toEqual([])
+    expect(r.solicitudes).toEqual([])
+    expect(r.pantallas.length).toBeGreaterThan(0)
+    expect(consola).toHaveBeenCalled()
+  })
+
+  it('una fila con employee_id null no aparece', async () => {
+    carga('employees', [emp(ANA, 'Ana', 'Pérez')])
+    carga('rrhh_solicitudes', [{ ...sol('s1', ANA), employee_id: null }])
+    carga('rrhh_incapacidades', [{ ...inc('i1', ANA), employee_id: null }])
+    const r = await buscarEnRrhh(ctx(alcanceTodos()), null, 'incapacidad vacaciones ana')
+    expect(r.solicitudes).toEqual([])
+  })
+
+  it('una jefatura con trámites cargados solo ve los de su equipo (los propios)', async () => {
+    carga('employees', [emp(ANA, 'Ana', 'Pérez'), emp(BETO, 'Beto', 'Pérez')])
+    carga('rrhh_tramites', [tram({ id: T1 }), tram({ id: T2, employee_id: BETO })])
+    const r = await buscarEnRrhh(ctx(alcanceEquipo([ANA]), 'jefatura'), ANA, 'solicitud')
+    expect(r.solicitudes.map(s => s.titulo)).toEqual(['Ana Pérez · Solicitud a RRHH'])
   })
 })
 

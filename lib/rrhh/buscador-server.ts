@@ -3,7 +3,7 @@ import { alcanzaAEmpresa } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { getSupabase } from '@/lib/supabase/server'
 import { fechaEnHonduras } from '@/lib/fechas'
-import { aplicarAlcance, alcanzaA } from './alcance'
+import { aplicarAlcance, alcanzaA, type Alcance } from './alcance'
 import {
   coincide, pantallasQueCoinciden, topar,
   type ResultadoBusqueda, type ResultadosBusqueda,
@@ -26,17 +26,51 @@ import { ESTADO_TRAMITE_META, TIPO_TRAMITE_META, type EstadoTramite, type TipoTr
 const COL_SOLICITUDES = 'id,employee_id,tipo,estado,desde,hasta'
 const COL_INCAPACIDADES = 'id,employee_id,estado,desde,hasta'
 const COL_TRAMITES = 'id,empresa_id,employee_id,tipo,estado,numero,created_at'
-const TOPE_LECTURA = 1000
+const PAGINA = 1000
+const LOTE_IDS = 200
 
 /** Lo que se usa de un builder de PostgREST: estructural, porque el tipo real de supabase-js es demasiado profundo. */
 interface Consulta extends PromiseLike<{ data: unknown[] | null; error: { message: string } | null }> {
   eq(columna: string, valor: string): Consulta
   in(columna: string, valores: string[]): Consulta
   order(columna: string, opciones?: { ascending?: boolean }): Consulta
-  limit(n: number): Consulta
+  range(desde: number, hasta: number): Consulta
 }
-function leerSatelite(tabla: string, columnas: string): Consulta {
-  return (getSupabase() as unknown as { from(t: string): { select(c: string): Consulta } }).from(tabla).select(columnas)
+type ClienteSatelite = { from(t: string): { select(c: string): Consulta } }
+const sb = () => getSupabase() as unknown as ClienteSatelite
+
+// `.from()` con tabla LITERAL (no variable) para que el guardián textual de tablas.test.ts lo vea.
+const leerSolicitudes = () => sb().from('rrhh_solicitudes').select(COL_SOLICITUDES)
+const leerIncapacidades = () => sb().from('rrhh_incapacidades').select(COL_INCAPACIDADES)
+
+/** Todas las páginas de una consulta (el `max_rows` de PostgREST recorta en silencio una lectura sola). */
+async function leerTodo<T>(pagina: (desde: number, hasta: number) => Consulta): Promise<T[]> {
+  const filas: T[] = []
+  for (let desde = 0; ; desde += PAGINA) {
+    const { data, error } = await pagina(desde, desde + PAGINA - 1)
+    if (error) throw new Error(error.message)
+    filas.push(...((data ?? []) as T[]))
+    if ((data ?? []).length < PAGINA) return filas
+  }
+}
+
+/**
+ * Las filas de una tabla satélite (sin `empresa_id`) de las personas del padrón visible. Se piden por
+ * lotes de ids y cada lote por páginas: así no se pierde nada aunque haya miles de filas ni se leen
+ * las de otra empresa. Sin ids no se lee nada.
+ */
+async function leerSatelite<T extends { id: string }>(
+  base: () => Consulta, alcance: Alcance, ids: string[],
+): Promise<T[]> {
+  const porId = new Map<string, T>()
+  for (let i = 0; i < ids.length; i += LOTE_IDS) {
+    const lote = ids.slice(i, i + LOTE_IDS)
+    const filas = await leerTodo<T>((d, h) =>
+      aplicarAlcance(base(), alcance, 'employee_id').in('employee_id', lote)
+        .order('created_at', { ascending: false }).order('id').range(d, h))
+    for (const f of filas) porId.set(f.id, f)
+  }
+  return [...porId.values()]
 }
 
 type Contexto = Pick<ContextoRrhh, 'email' | 'perms' | 'alcance' | 'ambito'>
@@ -84,13 +118,10 @@ export async function buscarEnRrhh(
         }))
     }),
     grupo('solicitudes', async () => {
-      const { data, error } = await aplicarAlcance(
-        leerSatelite('rrhh_solicitudes', COL_SOLICITUDES), alcance, 'employee_id',
-      ).order('created_at', { ascending: false }).limit(TOPE_LECTURA)
-      if (error) throw new Error(error.message)
       const visibles = await padron
       const href = alcance.tipo === 'propio' ? '/portales/rrhh/mis-vacaciones' : '/portales/rrhh/vacaciones'
-      const filas = (data ?? []) as { id: string; employee_id: string; tipo: string; estado: string; desde: string; hasta: string }[]
+      const filas = await leerSatelite<{ id: string; employee_id: string; tipo: string; estado: string; desde: string; hasta: string }>(
+        leerSolicitudes, alcance, [...visibles.keys()])
       return filas.flatMap(s => {
         const persona = visibles.get(s.employee_id)
         if (!persona || !alcanzaA(alcance, s.employee_id)) return []
@@ -104,12 +135,9 @@ export async function buscarEnRrhh(
       })
     }),
     grupo('incapacidades', async () => {
-      const { data, error } = await aplicarAlcance(
-        leerSatelite('rrhh_incapacidades', COL_INCAPACIDADES), alcance, 'employee_id',
-      ).order('created_at', { ascending: false }).limit(TOPE_LECTURA)
-      if (error) throw new Error(error.message)
       const visibles = await padron
-      const filas = (data ?? []) as { id: string; employee_id: string; estado: string; desde: string; hasta: string }[]
+      const filas = await leerSatelite<{ id: string; employee_id: string; estado: string; desde: string; hasta: string }>(
+        leerIncapacidades, alcance, [...visibles.keys()])
       return filas.flatMap(i => {
         const persona = visibles.get(i.employee_id)
         if (!persona || !alcanzaA(alcance, i.employee_id)) return []
@@ -121,15 +149,19 @@ export async function buscarEnRrhh(
       })
     }),
     grupo('tramites', async () => {
-      const { data, error } = await clienteConAmbito(ambito).tabla('rrhh_tramites', COL_TRAMITES)
-        .order('created_at', { ascending: false }).limit(TOPE_LECTURA)
-      if (error) throw new Error(error.message)
+      const resuelve = puedeResolverTramites(perms.role)
+      // Quien no resuelve solo ve los suyos: se pide ya acotado, para que el tope no los deje fuera.
+      if (!resuelve && miEmployeeId === null) return []
       const visibles = await padron
-      const href = puedeResolverTramites(perms.role) ? '/portales/rrhh/tramites' : '/portales/rrhh/mis-tramites'
-      const filas = (data ?? []) as {
+      const href = resuelve ? '/portales/rrhh/tramites' : '/portales/rrhh/mis-tramites'
+      const filas = await leerTodo<{
         id: string; empresa_id: string; employee_id: string; tipo: string; estado: string
         numero: string | null; created_at: string
-      }[]
+      }>((d, h) => {
+        const q = clienteConAmbito(ambito).tabla('rrhh_tramites', COL_TRAMITES) as unknown as Consulta
+        return (resuelve ? q : q.eq('employee_id', miEmployeeId as string))
+          .order('created_at', { ascending: false }).order('id').range(d, h)
+      })
       return filas.flatMap(t => {
         if (!alcanzaAEmpresa(ambito, t.empresa_id)) return []
         if (!puedeVerTramite(t, { employeeId: miEmployeeId, role: perms.role })) return []
