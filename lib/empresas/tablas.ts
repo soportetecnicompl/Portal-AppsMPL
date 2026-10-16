@@ -46,6 +46,8 @@ export const TABLAS_CON_EMPRESA = [
   // trámites ya leídos con ámbito.
   'rrhh_tramites',
   'rrhh_tramite_numeracion',
+  // Notificaciones (C1). Entra el día en que se crea, como Pulse y Trámites.
+  'rrhh_notificaciones',
 ] as const
 
 /**
