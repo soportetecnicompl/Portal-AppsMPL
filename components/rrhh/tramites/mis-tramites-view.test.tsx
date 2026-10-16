@@ -337,6 +337,67 @@ describe('MisTramitesView: el formulario', () => {
     expect(screen.getByText('Duelo: 3 días hábiles')).toBeInTheDocument()
   })
 
+  describe('el permiso especial', () => {
+    const permisos = [
+      { clave: 'duelo', etiqueta: 'Duelo', dias: 3, unidad: 'dias_habiles' as const },
+      { clave: 'matrimonio', etiqueta: 'Matrimonio', dias: 5, unidad: 'dias_calendario' as const },
+    ]
+    async function abrirPermiso() {
+      render(<MisTramitesView {...props} tramites={[]} permisos={permisos} />)
+      await abrirFormulario()
+      await userEvent.click(screen.getByRole('radio', { name: /Permiso especial/ }))
+    }
+
+    it('cada opción dice su etiqueta, sus días y su unidad', async () => {
+      await abrirPermiso()
+      expect(screen.getByRole('option', { name: 'Duelo (3 días hábiles)' })).toBeInTheDocument()
+      expect(screen.getByRole('option', { name: 'Matrimonio (5 días calendario)' })).toBeInTheDocument()
+    })
+
+    it('el inicio va de 30 días atrás a 180 adelante del hoy de Honduras', async () => {
+      await abrirPermiso()
+      const desde = screen.getByLabelText('¿Desde qué día?')
+      expect(desde).toHaveAttribute('min', '2026-09-16')
+      expect(desde).toHaveAttribute('max', '2027-04-14')
+    })
+
+    it('dice qué se va a pedir y manda solo el tipo y el inicio: el rango lo calcula el servidor', async () => {
+      await abrirPermiso()
+      expect(screen.queryByText(/Vas a pedir/)).toBeNull()
+      fireEvent.change(screen.getByLabelText('¿Desde qué día?'), { target: { value: '2026-10-20' } })
+      expect(screen.getByText(/Vas a pedir 3 días hábiles desde el 20 de octubre de 2026/)).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'Enviar a RRHH' }))
+      expect(m.crearTramite).toHaveBeenCalledWith({ tipo: 'permiso_especial', permiso: 'duelo', desde: '2026-10-20', descripcion: '' }, null)
+    })
+
+    it('un inicio de hasta 30 días atrás se puede pedir (un duelo se avisa después)', async () => {
+      await abrirPermiso()
+      fireEvent.change(screen.getByLabelText('¿Desde qué día?'), { target: { value: '2026-09-16' } })
+      await userEvent.click(screen.getByRole('button', { name: 'Enviar a RRHH' }))
+      expect(m.crearTramite).toHaveBeenCalledWith(expect.objectContaining({ desde: '2026-09-16' }), null)
+    })
+
+    it('un inicio fuera de la ventana no se manda y dice lo mismo que el servidor', async () => {
+      await abrirPermiso()
+      fireEvent.change(screen.getByLabelText('¿Desde qué día?'), { target: { value: '2026-09-15' } })
+      await userEvent.click(screen.getByRole('button', { name: 'Enviar a RRHH' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('El permiso no puede empezar más de 30 días antes de hoy')
+      expect(m.crearTramite).not.toHaveBeenCalled()
+      expect(screen.getByLabelText('¿Desde qué día?')).toHaveValue('2026-09-15')
+    })
+
+    it('un error del servidor se muestra tal cual y no borra lo elegido', async () => {
+      m.crearTramite.mockResolvedValue({ ok: false, error: 'Faltan los feriados móviles de 2026: RRHH tiene que cargarlos' })
+      await abrirPermiso()
+      await userEvent.selectOptions(screen.getByLabelText('Tipo de permiso'), 'matrimonio')
+      fireEvent.change(screen.getByLabelText('¿Desde qué día?'), { target: { value: '2026-11-02' } })
+      await userEvent.click(screen.getByRole('button', { name: 'Enviar a RRHH' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('Faltan los feriados móviles de 2026')
+      expect(screen.getByLabelText('Tipo de permiso')).toHaveValue('matrimonio')
+      expect(screen.getByLabelText('¿Desde qué día?')).toHaveValue('2026-11-02')
+    })
+  })
+
   it('Volver cierra el formulario sin mandar nada', async () => {
     render(<MisTramitesView {...props} tramites={[]} />)
     await abrirFormulario()

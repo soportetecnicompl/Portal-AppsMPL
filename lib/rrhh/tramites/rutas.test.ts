@@ -30,7 +30,7 @@ describe('Mis trámites', () => {
     expect(s).not.toMatch(/getMisTramites\(|getHilosYAdjuntos\(|FilaTramite|aVisible/)
     expect(s).toMatch(/const \{ tramites, comentarios, adjuntos \} = await getMisTramitesParaPantalla\(ambito, employeeId\)/)
     expect(s).toMatch(/tramites=\{tramites\}/)
-    expect(s).toMatch(/permisos=\{\[\]\}/)
+    expect(s).toMatch(/permisos=\{permisos\}/)
     expect(s).not.toMatch(/\.datos\b|sueldo|plantilla_id|employee_id/)
     // Y la función de pantalla devuelve SOLO lo que sale de aVisible.
     const server = leer('lib/rrhh/tramites/tramites-server.ts')
