@@ -53,7 +53,7 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
     <PermisosProvider perms={perms}>
       <div className="flex h-screen overflow-hidden bg-page">
         <RrhhSidebar alcance={alcance.tipo} puedeAnalitica={puedeVerAnalitica(perms.role)} puedePulse={puedeVerResultadosPulse(perms.role)} puedeTramites={puedeResolverTramites(perms.role)} puedeMisTramites={puedePedirTramites(perms.role)} colapsadoInicial={colapsado} />
-        <main className="flex-1 overflow-y-auto flex flex-col">
+        <main className="flex-1 overflow-y-auto flex flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
           <FranjaEmpresa
             ambito={ambito}
             empresas={empresas}

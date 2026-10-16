@@ -1,4 +1,4 @@
-import type { Metadata } from "next"
+import type { Metadata, Viewport } from "next"
 import { Poppins } from "next/font/google"
 import "./globals.css"
 
@@ -13,6 +13,9 @@ export const metadata: Metadata = {
   title: "Portal MPL",
   description: "Portal interno de aplicaciones MPL",
 }
+
+// El color de la barra del navegador en el celular: el --blue-100 de globals.css.
+export const viewport: Viewport = { themeColor: '#2b2e70' }
 
 // La CSP por nonce (ver proxy.ts) requiere render dinámico: Next solo inyecta el
 // nonce del momento en los <script> de páginas renderizadas por petición. Sin
