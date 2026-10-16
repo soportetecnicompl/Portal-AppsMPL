@@ -78,6 +78,55 @@ describe('la migración de Trámites', () => {
     expect(codigo).toMatch(/create trigger rrhh_tramites_reglas before insert or update on rrhh_tramites/)
   })
 
+  it('un trámite resuelto no cambia en NINGUNA columna salvo updated_at', () => {
+    const f = funcion('rrhh_tramites_reglas')
+    expect(f).toMatch(/if old\.estado <> 'pendiente' then/)
+    expect(f).toMatch(/\(to_jsonb\(new\) - 'updated_at'\) is distinct from \(to_jsonb\(old\) - 'updated_at'\)/)
+    expect(f).toContain("raise exception 'Un trámite resuelto no se modifica'")
+  })
+
+  it('el documento y la ausencia de un trámite son de esa persona, de ese trámite y del tipo esperado', () => {
+    const f = funcion('rrhh_tramites_reglas')
+    expect(f).toMatch(/d\.employee_id = new\.employee_id and d\.tramite_id = new\.id and d\.tipo = 'constancia'/)
+    expect(f).toMatch(/a\.employee_id = new\.employee_id and a\.tramite_id = new\.id\s+and a\.tipo = 'permiso_con_sueldo' and a\.origen = 'directa'/)
+    expect(f).toContain("raise exception 'El documento del trámite tiene que ser de la persona y del trámite'")
+    expect(f).toContain("raise exception 'La ausencia del trámite tiene que ser de la persona y del trámite'")
+  })
+
+  it('documentos y ausencias: tramite_id solo de la misma persona y empresa, y nunca cambia ni se borra', () => {
+    for (const [fn, tabla_, msg] of [
+      ['rrhh_documentos_tramite_guard', 'rrhh_documentos', 'El trámite de un documento no cambia'],
+      ['rrhh_ausencias_tramite_guard', 'rrhh_ausencias', 'El trámite de una ausencia no cambia'],
+    ] as const) {
+      const f = funcion(fn)
+      expect(f, fn).toContain(`raise exception '${msg}'`)
+      expect(f, fn).toContain("raise exception 'El trámite tiene que ser de la misma persona y empresa'")
+      expect(f, fn).toMatch(/old\.tramite_id is not null and new\.tramite_id is distinct from old\.tramite_id/)
+      expect(codigo, fn).toMatch(new RegExp(`create trigger ${fn} before insert or update on ${tabla_}`))
+    }
+  })
+
+  it('un trámite no se borra salvo que se esté borrando a la persona', () => {
+    const f = funcion('rrhh_tramites_no_borrar')
+    expect(f).toMatch(/exists \(select 1 from employees e where e\.id = old\.employee_id\)/)
+    expect(f).toContain("raise exception 'Un trámite no se borra: se cancela'")
+    expect(codigo).toMatch(/create trigger rrhh_tramites_no_borrar before delete on rrhh_tramites/)
+  })
+
+  it('todas las funciones de trigger fijan el search_path y ninguna es security definer', () => {
+    const fns = codigo.match(/create or replace function [\s\S]*?\$\$;/g) ?? []
+    expect(fns).toHaveLength(7)
+    for (const f of fns) {
+      expect(f).toContain('set search_path = public')
+      expect(f).not.toMatch(/security definer/)
+    }
+  })
+
+  it('el encabezado documenta el cambio de empresa y los huecos de numeración', () => {
+    expect(SQL).toMatch(/cambia de empresa/)
+    expect(SQL).toMatch(/nunca se reutiliza/)
+  })
+
   it('la numeración usa insert … on conflict do update … returning, con el año de Honduras', () => {
     const f = funcion('rrhh_tramite_siguiente_numero')
     expect(f).toMatch(/on conflict \(empresa_id, anio\) do update set ultimo = n\.ultimo \+ 1/)
