@@ -7,18 +7,14 @@ const m = vi.hoisted(() => ({
   },
   falloGuard: null as Error | null,
   buscarEnRrhh: vi.fn(),
+  requireRrhhPerms: vi.fn(),
+  miColaboradorId: vi.fn(),
 }))
 const AMBITO = { tipo: 'una', empresaId: 'e1' }
 vi.mock('@/lib/rrhh/guard', () => ({
   ErrorRrhh: m.ErrorRrhh,
-  requireRrhhPerms: async () => {
-    if (m.falloGuard) throw m.falloGuard
-    return {
-      email: 'rrhh@mpl.hn', perms: { role: 'analista_rrhh', canSeeCompensation: true },
-      alcance: { tipo: 'todos' }, ambito: AMBITO, empresas: [], puedeVerConsolidado: false,
-    }
-  },
-  miColaboradorId: async () => '66666666-6666-4666-8666-666666666666',
+  requireRrhhPerms: m.requireRrhhPerms,
+  miColaboradorId: m.miColaboradorId,
 }))
 vi.mock('./buscador-server', () => ({ buscarEnRrhh: m.buscarEnRrhh }))
 
@@ -29,18 +25,39 @@ beforeEach(() => {
   m.falloGuard = null
   m.buscarEnRrhh.mockReset()
   m.buscarEnRrhh.mockResolvedValue(VACIOS)
+  m.requireRrhhPerms.mockReset()
+  m.requireRrhhPerms.mockImplementation(async () => {
+    if (m.falloGuard) throw m.falloGuard
+    return {
+      email: 'rrhh@mpl.hn', perms: { role: 'analista_rrhh', canSeeCompensation: true },
+      alcance: { tipo: 'todos' }, ambito: AMBITO, empresas: [], puedeVerConsolidado: false,
+    }
+  })
+  m.miColaboradorId.mockReset()
+  m.miColaboradorId.mockResolvedValue('66666666-6666-4666-8666-666666666666')
 })
+
+function nadaSeLlamo() {
+  expect(m.requireRrhhPerms).not.toHaveBeenCalled()
+  expect(m.miColaboradorId).not.toHaveBeenCalled()
+  expect(m.buscarEnRrhh).not.toHaveBeenCalled()
+}
 
 describe('buscarRrhh', () => {
   it('con menos de 2 caracteres no busca', async () => {
     expect(await buscarRrhh('a')).toEqual({ ok: true, resultados: VACIOS })
-    expect(m.buscarEnRrhh).not.toHaveBeenCalled()
+    nadaSeLlamo()
+  })
+
+  it('una consulta de más de 200 caracteres no es válida', async () => {
+    expect((await buscarRrhh('x'.repeat(201))).ok).toBe(false)
+    nadaSeLlamo()
   })
 
   it('rechaza lo que no es texto', async () => {
     expect((await buscarRrhh({ q: 'x' })).ok).toBe(false)
     expect((await buscarRrhh(42)).ok).toBe(false)
-    expect(m.buscarEnRrhh).not.toHaveBeenCalled()
+    nadaSeLlamo()
   })
 
   it('sin acceso no busca', async () => {
@@ -56,6 +73,7 @@ describe('buscarRrhh', () => {
     expect(m.buscarEnRrhh).toHaveBeenCalledTimes(1)
     const [ctx, miId, q] = m.buscarEnRrhh.mock.calls[0]!
     expect(ctx).toMatchObject({ email: 'rrhh@mpl.hn', alcance: { tipo: 'todos' }, ambito: AMBITO })
+    expect(m.miColaboradorId).toHaveBeenCalledWith('rrhh@mpl.hn')
     expect(miId).toBe('66666666-6666-4666-8666-666666666666')
     expect(q).toBe('vacaciones')
   })
