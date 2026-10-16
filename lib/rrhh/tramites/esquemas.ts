@@ -1,5 +1,7 @@
 import { z } from 'zod'
 import { MAX_BYTES, TIPOS_PERMITIDOS, saneadoDeNombre } from '../documentos'
+// Una fecha ISO `AAAA-MM-DD` que existe en el calendario (rechaza 2026-02-30): la misma que usa el rango.
+import { esFechaReal } from './permiso-especial'
 import {
   MAX_ASUNTO, MAX_CUERPO_PLANTILLA, MAX_DESCRIPCION, MAX_DESTINATARIO, MAX_NOMBRE_PLANTILLA, MAX_RESOLUCION,
   MODELOS_CONSTANCIA, TIPO_TRAMITE_META, type TipoTramite,
@@ -22,15 +24,6 @@ import {
  */
 
 const detalle = z.string().trim().max(1000, 'El detalle no puede pasar de 1000 caracteres')
-
-/** Una fecha ISO `AAAA-MM-DD` que existe en el calendario (rechaza 2026-02-30). */
-function esFechaReal(s: string): boolean {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s)
-  if (!m) return false
-  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])]
-  const f = new Date(Date.UTC(y, mo - 1, d))
-  return f.getUTCFullYear() === y && f.getUTCMonth() === mo - 1 && f.getUTCDate() === d
-}
 
 export const constanciaSchema = z.object({
   tipo: z.enum(['constancia_sin_sueldo', 'constancia_con_sueldo']),
