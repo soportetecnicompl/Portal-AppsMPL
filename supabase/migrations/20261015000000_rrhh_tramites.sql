@@ -18,15 +18,17 @@
 --
 -- DECISIONES DE DISEÑO (no son descuidos):
 --  * Un trámite resuelto (aprobada, rechazada o cancelada) no cambia en NINGUNA columna salvo
---    updated_at, y no se borra salvo que se borre a la persona. El documento, la ausencia y el número
---    de un trámite aprobado son los que se emitieron.
+--    updated_at, y no se borra salvo que se borre a la persona; solicitante_email y created_at no
+--    cambian nunca. Sus documentos y ausencias (los que llevan tramite_id) no cambian de archivo, tipo,
+--    persona, fecha ni origen y no se borran mientras el trámite está resuelto (sí mientras está
+--    pendiente), salvo en la cascada del borrado de la persona.
 --  * Si la persona cambia de empresa, su trámite se queda en la empresa vieja (el trigger no deja
 --    cambiar empresa_id): el trámite se cancela y se vuelve a pedir. Es a propósito.
 --  * Numeración: un número consumido por una emisión que después falla nunca se reutiliza. Puede haber
 --    huecos; repetidos, nunca. La propiedad "sin huecos si se deshace" solo vale dentro de UNA
 --    transacción; la aplicación numera en su propia petición, así que no la tiene.
---  * rrhh_documentos.tramite_id y rrhh_ausencias.tramite_id solo se pueden poner hacia un trámite de
---    la misma persona y empresa, y una vez puestos no cambian ni se borran: si no, una constancia con
+--  * rrhh_documentos.tramite_id y rrhh_ausencias.tramite_id solo se pueden poner hacia un trámite PENDIENTE
+--    de la misma persona y empresa, y una vez puestos no cambian ni se borran: si no, una constancia con
 --    sueldo volvería al listado del expediente.
 
 begin;
@@ -50,7 +52,9 @@ create unique index if not exists rrhh_tramite_plantillas_una_activa
 
 alter table rrhh_tramite_plantillas enable row level security;
 revoke all on rrhh_tramite_plantillas from anon, authenticated;
-grant all on rrhh_tramite_plantillas to service_role;
+grant select, insert, update, delete on rrhh_tramite_plantillas to service_role;
+-- Los permisos por defecto de Supabase dan TODO a service_role: se quitan los que el servidor no usa.
+revoke truncate, trigger, references on rrhh_tramite_plantillas from service_role;
 
 create or replace function rrhh_tramite_plantillas_inmutable()
 returns trigger
@@ -136,7 +140,9 @@ create index if not exists rrhh_tramites_persona_idx on rrhh_tramites (employee_
 
 alter table rrhh_tramites enable row level security;
 revoke all on rrhh_tramites from anon, authenticated;
-grant all on rrhh_tramites to service_role;
+grant select, insert, update, delete on rrhh_tramites to service_role;
+-- Los permisos por defecto de Supabase dan TODO a service_role: se quitan los que el servidor no usa.
+revoke truncate, trigger, references on rrhh_tramites from service_role;
 
 drop trigger if exists rrhh_tramites_updated_at on rrhh_tramites;
 create trigger rrhh_tramites_updated_at before update on rrhh_tramites
@@ -157,6 +163,11 @@ begin
       raise exception 'El trámite tiene que ser de la empresa de la persona';
     end if;
     return new;
+  end if;
+  -- Quién pidió y cuándo se pidió no se reescriben nunca, ni siquiera pendiente ni en el update que resuelve.
+  if new.solicitante_email is distinct from old.solicitante_email
+     or new.created_at is distinct from old.created_at then
+    raise exception 'El solicitante y la fecha de creación de un trámite no cambian';
   end if;
   -- Los tres finales son finales. El servidor ya lo pide en el WHERE; esto protege también al SQL Editor.
   if old.estado <> 'pendiente' then
@@ -227,7 +238,9 @@ create table if not exists rrhh_tramite_numeracion (
 
 alter table rrhh_tramite_numeracion enable row level security;
 revoke all on rrhh_tramite_numeracion from anon, authenticated;
-grant all on rrhh_tramite_numeracion to service_role;
+grant select, insert, update, delete on rrhh_tramite_numeracion to service_role;
+-- Los permisos por defecto de Supabase dan TODO a service_role: se quitan los que el servidor no usa.
+revoke truncate, trigger, references on rrhh_tramite_numeracion from service_role;
 
 create or replace function rrhh_tramite_siguiente_numero(p_empresa_id uuid)
 returns text
@@ -312,10 +325,11 @@ alter table rrhh_ausencias
 create index if not exists rrhh_ausencias_tramite_idx
   on rrhh_ausencias (tramite_id) where tramite_id is not null;
 
--- tramite_id solo hacia un trámite de la misma persona y empresa, y una vez puesto, para siempre. El
--- flujo de la aplicación crea el trámite pendiente, luego el documento / la ausencia con su id, y
--- recién entonces aprueba: el trámite ya existe cuando se inserta la fila. Las filas con
--- tramite_id null se editan como siempre; el trigger no mira ninguna otra columna.
+-- tramite_id solo hacia un trámite PENDIENTE de la misma persona y empresa, y una vez puesto, para
+-- siempre. El flujo de la aplicación crea el trámite pendiente, luego el documento / la ausencia con su
+-- id, y recién entonces aprueba. Con el trámite ya resuelto, la fila enlazada no cambia de archivo,
+-- tipo, persona, fecha ni origen y no se borra; con el trámite pendiente sí se puede editar y borrar.
+-- Las filas con tramite_id null se editan y se borran como siempre.
 create or replace function rrhh_documentos_tramite_guard()
 returns trigger
 language plpgsql
@@ -325,6 +339,16 @@ begin
   if tg_op = 'UPDATE' and old.tramite_id is not null and new.tramite_id is distinct from old.tramite_id then
     raise exception 'El trámite de un documento no cambia';
   end if;
+  -- Lo emitido de un trámite resuelto (el PDF, su tipo, su dueño) no se cambia: un update al storage_path
+  -- sería cambiar la constancia por otra.
+  if tg_op = 'UPDATE' and old.tramite_id is not null
+     and (new.storage_path is distinct from old.storage_path or new.tipo is distinct from old.tipo
+          or new.employee_id is distinct from old.employee_id
+          or new.nombre_original is distinct from old.nombre_original
+          or new.tamano_bytes is distinct from old.tamano_bytes)
+     and exists (select 1 from rrhh_tramites t where t.id = old.tramite_id and t.estado <> 'pendiente') then
+    raise exception 'El documento de un trámite resuelto no se modifica';
+  end if;
   -- Solo cuando el enlace nace o la persona cambia: editar otra columna de una fila ya enlazada no
   -- depende de que el trámite siga en la empresa actual de la persona.
   if new.tramite_id is not null
@@ -332,8 +356,9 @@ begin
           or new.employee_id is distinct from old.employee_id)
      and not exists (
        select 1 from rrhh_tramites t join employees e on e.id = new.employee_id
-        where t.id = new.tramite_id and t.employee_id = new.employee_id and t.empresa_id = e.empresa_id) then
-    raise exception 'El trámite tiene que ser de la misma persona y empresa';
+        where t.id = new.tramite_id and t.estado = 'pendiente'
+          and t.employee_id = new.employee_id and t.empresa_id = e.empresa_id) then
+    raise exception 'El trámite tiene que estar pendiente y ser de la misma persona y empresa';
   end if;
   return new;
 end $$;
@@ -351,6 +376,12 @@ begin
   if tg_op = 'UPDATE' and old.tramite_id is not null and new.tramite_id is distinct from old.tramite_id then
     raise exception 'El trámite de una ausencia no cambia';
   end if;
+  if tg_op = 'UPDATE' and old.tramite_id is not null
+     and (new.employee_id is distinct from old.employee_id or new.fecha is distinct from old.fecha
+          or new.tipo is distinct from old.tipo or new.origen is distinct from old.origen)
+     and exists (select 1 from rrhh_tramites t where t.id = old.tramite_id and t.estado <> 'pendiente') then
+    raise exception 'La ausencia de un trámite resuelto no se modifica';
+  end if;
   -- Solo cuando el enlace nace o la persona cambia: editar otra columna de una fila ya enlazada no
   -- depende de que el trámite siga en la empresa actual de la persona.
   if new.tramite_id is not null
@@ -358,8 +389,9 @@ begin
           or new.employee_id is distinct from old.employee_id)
      and not exists (
        select 1 from rrhh_tramites t join employees e on e.id = new.employee_id
-        where t.id = new.tramite_id and t.employee_id = new.employee_id and t.empresa_id = e.empresa_id) then
-    raise exception 'El trámite tiene que ser de la misma persona y empresa';
+        where t.id = new.tramite_id and t.estado = 'pendiente'
+          and t.employee_id = new.employee_id and t.empresa_id = e.empresa_id) then
+    raise exception 'El trámite tiene que estar pendiente y ser de la misma persona y empresa';
   end if;
   return new;
 end $$;
@@ -367,6 +399,46 @@ end $$;
 drop trigger if exists rrhh_ausencias_tramite_guard on rrhh_ausencias;
 create trigger rrhh_ausencias_tramite_guard before insert or update on rrhh_ausencias
   for each row execute function rrhh_ausencias_tramite_guard();
+
+create or replace function rrhh_documentos_tramite_no_borrar()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  -- Borrar las filas de un trámite PENDIENTE se puede (se cancela y se limpia). Las de uno resuelto no,
+  -- salvo que se esté borrando a la persona: entonces el empleado ya no existe para esta consulta.
+  if old.tramite_id is not null
+     and exists (select 1 from employees e where e.id = old.employee_id)
+     and exists (select 1 from rrhh_tramites t where t.id = old.tramite_id and t.estado <> 'pendiente') then
+    raise exception 'El documento de un trámite resuelto no se borra';
+  end if;
+  return old;
+end $$;
+
+drop trigger if exists rrhh_documentos_tramite_no_borrar on rrhh_documentos;
+create trigger rrhh_documentos_tramite_no_borrar before delete on rrhh_documentos
+  for each row execute function rrhh_documentos_tramite_no_borrar();
+
+create or replace function rrhh_ausencias_tramite_no_borrar()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  -- Borrar las filas de un trámite PENDIENTE se puede (se cancela y se limpia). Las de uno resuelto no,
+  -- salvo que se esté borrando a la persona: entonces el empleado ya no existe para esta consulta.
+  if old.tramite_id is not null
+     and exists (select 1 from employees e where e.id = old.employee_id)
+     and exists (select 1 from rrhh_tramites t where t.id = old.tramite_id and t.estado <> 'pendiente') then
+    raise exception 'La ausencia de un trámite resuelto no se borra';
+  end if;
+  return old;
+end $$;
+
+drop trigger if exists rrhh_ausencias_tramite_no_borrar on rrhh_ausencias;
+create trigger rrhh_ausencias_tramite_no_borrar before delete on rrhh_ausencias
+  for each row execute function rrhh_ausencias_tramite_no_borrar();
 
 
 -- ──────────────────────────────────────────────────────────────

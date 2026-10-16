@@ -33,7 +33,7 @@ describe('la migración de Trámites', () => {
     for (const t of NUEVAS) {
       expect(codigo, t).toContain(`alter table ${t} enable row level security;`)
       expect(codigo, t).toContain(`revoke all on ${t} from anon, authenticated;`)
-      expect(codigo, t).toContain(`grant all on ${t} to service_role;`)
+      expect(codigo, t).toContain(`grant select, insert, update, delete on ${t} to service_role;`)
     }
     expect(codigo).not.toMatch(/grant [^;]* to (anon|authenticated|public)/)
   })
@@ -100,7 +100,7 @@ describe('la migración de Trámites', () => {
     ] as const) {
       const f = funcion(fn)
       expect(f, fn).toContain(`raise exception '${msg}'`)
-      expect(f, fn).toContain("raise exception 'El trámite tiene que ser de la misma persona y empresa'")
+      expect(f, fn).toContain("raise exception 'El trámite tiene que estar pendiente y ser de la misma persona y empresa'")
       expect(f, fn).toMatch(/old\.tramite_id is not null and new\.tramite_id is distinct from old\.tramite_id/)
       expect(codigo, fn).toMatch(new RegExp(`create trigger ${fn} before insert or update on ${tabla_}`))
     }
@@ -113,9 +113,51 @@ describe('la migración de Trámites', () => {
     expect(codigo).toMatch(/create trigger rrhh_tramites_no_borrar before delete on rrhh_tramites/)
   })
 
+  it('el trámite solo se enlaza mientras está pendiente', () => {
+    for (const fn of ['rrhh_documentos_tramite_guard', 'rrhh_ausencias_tramite_guard']) {
+      expect(funcion(fn), fn).toMatch(/t\.id = new\.tramite_id and t\.estado = 'pendiente'/)
+    }
+  })
+
+  it('solicitante_email y created_at no cambian nunca, ni pendiente', () => {
+    const f = funcion('rrhh_tramites_reglas')
+    expect(f).toMatch(/new\.solicitante_email is distinct from old\.solicitante_email\s+or new\.created_at is distinct from old\.created_at/)
+    expect(f).toContain("raise exception 'El solicitante y la fecha de creación de un trámite no cambian'")
+  })
+
+  it('lo emitido de un trámite resuelto no se modifica ni se borra, salvo al borrar a la persona', () => {
+    const doc = funcion('rrhh_documentos_tramite_guard')
+    expect(doc).toMatch(/new\.storage_path is distinct from old\.storage_path[\s\S]*new\.tipo is distinct from old\.tipo[\s\S]*new\.employee_id is distinct from old\.employee_id[\s\S]*new\.nombre_original is distinct from old\.nombre_original[\s\S]*new\.tamano_bytes is distinct from old\.tamano_bytes/)
+    expect(doc).toContain("raise exception 'El documento de un trámite resuelto no se modifica'")
+    const aus = funcion('rrhh_ausencias_tramite_guard')
+    expect(aus).toMatch(/new\.employee_id is distinct from old\.employee_id[\s\S]*new\.fecha is distinct from old\.fecha[\s\S]*new\.tipo is distinct from old\.tipo[\s\S]*new\.origen is distinct from old\.origen/)
+    expect(aus).toContain("raise exception 'La ausencia de un trámite resuelto no se modifica'")
+    for (const [fn, tabla_, msg] of [
+      ['rrhh_documentos_tramite_no_borrar', 'rrhh_documentos', 'El documento de un trámite resuelto no se borra'],
+      ['rrhh_ausencias_tramite_no_borrar', 'rrhh_ausencias', 'La ausencia de un trámite resuelto no se borra'],
+    ] as const) {
+      const f = funcion(fn)
+      expect(f, fn).toMatch(/exists \(select 1 from employees e where e\.id = old\.employee_id\)/)
+      expect(f, fn).toMatch(/t\.estado <> 'pendiente'/)
+      expect(f, fn).toContain(`raise exception '${msg}'`)
+      expect(codigo, fn).toMatch(new RegExp(`create trigger ${fn} before delete on ${tabla_}`))
+    }
+  })
+
+  it('service_role no tiene truncate, trigger ni references sobre las tablas nuevas', () => {
+    for (const t of NUEVAS) {
+      expect(codigo, t).toContain(`revoke truncate, trigger, references on ${t} from service_role;`)
+    }
+  })
+
+  it('el encabezado dice lo que la base hace cumplir', () => {
+    expect(SQL).toMatch(/mientras el trámite está resuelto/)
+    expect(SQL).toMatch(/solo hacia un trámite PENDIENTE/)
+  })
+
   it('todas las funciones de trigger fijan el search_path y ninguna es security definer', () => {
     const fns = codigo.match(/create or replace function [\s\S]*?\$\$;/g) ?? []
-    expect(fns).toHaveLength(7)
+    expect(fns).toHaveLength(9)
     for (const f of fns) {
       expect(f).toContain('set search_path = public')
       expect(f).not.toMatch(/security definer/)
