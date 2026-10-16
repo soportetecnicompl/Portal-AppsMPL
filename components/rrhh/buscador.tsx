@@ -48,8 +48,10 @@ export function BuscadorProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     function alTeclear(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault()
+        // Con otro diálogo modal abierto (el panel Menú) no se apila un segundo encima.
+        if (!abiertoRef.current && document.querySelector('[aria-modal="true"]')) return
         abrir()
       }
     }
@@ -138,27 +140,41 @@ export function DialogoBuscador({ onCerrar }: { onCerrar(): void }) {
     onCerrar()
   }
 
-  function alTeclearEnDialogo(e: React.KeyboardEvent) {
-    if (e.key === 'Escape') {
-      e.preventDefault()
-      onCerrar()
-      return
-    }
-    if (e.key === 'Tab') {
-      // Trampa de foco: el diálogo es modal, así que Tab da la vuelta dentro de él.
-      const enfocables = Array.from(dialogo.current?.querySelectorAll<HTMLElement>('input, button:not([disabled])') ?? [])
+  // Esc y la trampa de Tab escuchan en `document`, no en el diálogo: tras un clic en una zona no
+  // enfocable el foco queda en el propio diálogo (tabIndex -1) o fuera de él, y aun así tienen que
+  // funcionar. Misma guarda que el panel Menú de la barra inferior.
+  useEffect(() => {
+    function alTeclear(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        onCerrar()
+        return
+      }
+      if (e.key !== 'Tab') return
+      const caja = dialogo.current
+      const enfocables = Array.from(caja?.querySelectorAll<HTMLElement>('input, button:not([disabled])') ?? [])
       const primero = enfocables[0]
       const ultimo = enfocables[enfocables.length - 1]
-      if (!primero || !ultimo) return
-      if (e.shiftKey && document.activeElement === primero) {
+      if (!caja || !primero || !ultimo) return
+      const activo = document.activeElement
+      const fuera = activo === caja || !caja.contains(activo)
+      if (e.shiftKey && (activo === primero || fuera)) {
         e.preventDefault()
         ultimo.focus()
-      } else if (!e.shiftKey && document.activeElement === ultimo) {
+      } else if (!e.shiftKey && (activo === ultimo || fuera)) {
         e.preventDefault()
         primero.focus()
       }
     }
-  }
+    document.addEventListener('keydown', alTeclear)
+    return () => document.removeEventListener('keydown', alTeclear)
+  }, [onCerrar])
+
+  // La opción activa (con ↑/↓) se mantiene a la vista dentro de la lista.
+  useEffect(() => {
+    if (activo < 0) return
+    document.getElementById(`${idBase}-opt-${activo}`)?.scrollIntoView?.({ block: 'nearest' })
+  }, [activo, idBase])
 
   function alTeclearEnCampo(e: React.KeyboardEvent) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -166,7 +182,7 @@ export function DialogoBuscador({ onCerrar }: { onCerrar(): void }) {
       if (opciones.length === 0) return
       const paso = e.key === 'ArrowDown' ? 1 : -1
       setActivo(a => (a === -1 ? (paso === 1 ? 0 : opciones.length - 1) : (a + paso + opciones.length) % opciones.length))
-    } else if (e.key === 'Enter') {
+    } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
       const elegida = opciones[activo === -1 ? 0 : activo]
       if (elegida) {
         e.preventDefault()
@@ -190,7 +206,7 @@ export function DialogoBuscador({ onCerrar }: { onCerrar(): void }) {
         role="dialog"
         aria-modal="true"
         aria-label="Buscar en Recursos Humanos"
-        onKeyDown={alTeclearEnDialogo}
+        tabIndex={-1}
         className="absolute inset-0 md:inset-auto md:top-20 md:left-0 md:right-0 md:max-w-xl md:mx-auto flex flex-col bg-ink-0 md:rounded-lg md:shadow-4"
       >
         <div className="flex items-center gap-2 px-4 py-2 border-b border-brand-10">
@@ -217,11 +233,10 @@ export function DialogoBuscador({ onCerrar }: { onCerrar(): void }) {
           </button>
         </div>
 
-        {mensaje && (
-          <p className="px-4 py-3 text-[13px] text-ink-60" role="status">
-            {mensaje}
-          </p>
-        )}
+        {/* Siempre montada (solo cambia el texto): un lector de pantalla anuncia los cambios de una región viva que ya existía. */}
+        <p className={mensaje ? 'px-4 py-3 text-[13px] text-ink-60' : 'sr-only'} role="status">
+          {mensaje}
+        </p>
 
         <ul id={idLista} role="listbox" aria-label="Resultados" className="max-h-[70vh] overflow-y-auto pb-2">
           {resultadosActuales &&

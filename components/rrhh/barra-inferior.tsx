@@ -95,7 +95,7 @@ export function BarraInferiorRrhh({ secciones, inicioHref }: { secciones: Seccio
           Pendientes
         </Link>
         {buscador && (
-          <button type="button" onClick={buscador.abrir} className={clase(false)}>
+          <button type="button" aria-haspopup="dialog" onClick={buscador.abrir} className={clase(false)}>
             <Search className="w-5 h-5" strokeWidth={2} aria-hidden />
             Buscar
           </button>

@@ -148,6 +148,85 @@ describe('Buscador', () => {
     expect(document.activeElement).toBe(boton)
   })
 
+  it('tras un clic en una zona no enfocable, Esc sigue cerrando', async () => {
+    const user = montar()
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    await user.click(screen.getByText('Escribí al menos 2 letras.'))
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('tras un clic en una zona no enfocable, Tab y Shift+Tab no salen del cuadro', async () => {
+    const user = montar()
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    const dialogo = screen.getByRole('dialog')
+    await user.click(screen.getByText('Escribí al menos 2 letras.'))
+    await user.tab({ shift: true })
+    expect(dialogo.contains(document.activeElement)).toBe(true)
+    await user.click(screen.getByText('Escribí al menos 2 letras.'))
+    await user.tab()
+    expect(dialogo.contains(document.activeElement)).toBe(true)
+  })
+
+  it('Ctrl+Shift+K y Alt+K no abren el cuadro', () => {
+    montar()
+    fireEvent.keyDown(window, { key: 'K', ctrlKey: true, shiftKey: true })
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true, altKey: true })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('Ctrl+K no abre el cuadro si ya hay otro diálogo modal abierto', () => {
+    render(
+      <BuscadorProvider>
+        <div role="dialog" aria-modal="true" aria-label="Menú de Recursos Humanos" />
+      </BuscadorProvider>,
+    )
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    expect(screen.queryByRole('dialog', { name: 'Buscar en Recursos Humanos' })).toBeNull()
+  })
+
+  it('Enter durante una composición (IME) no navega', async () => {
+    m.buscar.mockResolvedValue({ ok: true, resultados: UNO_POR_GRUPO })
+    const user = montar()
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    const campo = screen.getByRole('combobox')
+    await user.type(campo, 'an')
+    await act(async () => { vi.advanceTimersByTime(300) })
+    fireEvent.keyDown(campo, { key: 'Enter', isComposing: true })
+    expect(m.push).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+
+  it('la opción activa se desplaza a la vista', async () => {
+    const desplazar = vi.fn()
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = desplazar
+    try {
+      m.buscar.mockResolvedValue({ ok: true, resultados: UNO_POR_GRUPO })
+      const user = montar()
+      fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+      await user.type(screen.getByRole('combobox'), 'an')
+      await act(async () => { vi.advanceTimersByTime(300) })
+      await user.keyboard('{ArrowDown}{ArrowDown}')
+      expect(desplazar).toHaveBeenLastCalledWith({ block: 'nearest' })
+      expect(desplazar.mock.contexts.at(-1)).toBe(screen.getAllByRole('option')[1])
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
+  })
+
+  it('la región de estado está siempre montada, aunque no haya mensaje', async () => {
+    m.buscar.mockResolvedValue({ ok: true, resultados: UNO_POR_GRUPO })
+    const user = montar()
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    const estado = screen.getByRole('status')
+    await user.type(screen.getByRole('combobox'), 'an')
+    await act(async () => { vi.advanceTimersByTime(300) })
+    expect(screen.getAllByRole('option')).toHaveLength(3)
+    expect(screen.getByRole('status')).toBe(estado)
+    expect(estado).toHaveTextContent('')
+  })
+
   it('la trampa de foco mantiene Tab dentro del cuadro', async () => {
     const user = montar()
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true })

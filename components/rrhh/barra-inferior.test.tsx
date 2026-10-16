@@ -154,7 +154,9 @@ describe('BarraInferiorRrhh', () => {
         <BarraInferiorRrhh secciones={SECCIONES} inicioHref={INICIO} />
       </BuscadorProvider>,
     )
-    await user.click(screen.getByRole('button', { name: 'Buscar' }))
+    const boton = screen.getByRole('button', { name: 'Buscar' })
+    expect(boton).toHaveAttribute('aria-haspopup', 'dialog')
+    await user.click(boton)
     expect(screen.getByRole('dialog', { name: 'Buscar en Recursos Humanos' })).toBeInTheDocument()
   })
 
