@@ -41,6 +41,10 @@ export const TABLAS_CON_EMPRESA = [
   // ámbito. Las respuestas solo las escribe la función SQL `rrhh_pulse_responder`.
   'rrhh_pulse_rondas',
   'rrhh_pulse_respuestas',
+  // Trámites (C2). Entra el mismo día en que se crea: toda lectura lleva el ámbito desde el primero.
+  // Comentarios, documentos y ausencias de un trámite no tienen `empresa_id`: se piden por ids de
+  // trámites ya leídos con ámbito.
+  'rrhh_tramites',
 ] as const
 
 /**

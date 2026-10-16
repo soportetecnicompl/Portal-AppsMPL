@@ -173,3 +173,21 @@ export function puedeAdministrarPulse(role: RrhhRole): boolean {
 export function puedeVerResultadosPulse(role: RrhhRole): boolean {
   return puedeAdministrarPulse(role) || role === 'jefatura'
 }
+
+/**
+ * Quién resuelve trámites —aprueba, rechaza, emite constancias y administra sus plantillas—: la
+ * administración de RRHH y el analista (spec de Trámites §7). NO es `canApprove`, que tienen
+ * admin_rrhh y la jefatura y gobierna las vacaciones: así el analista atiende trámites sin ganar nada
+ * sobre las vacaciones, y la jefatura queda fuera.
+ */
+export function puedeResolverTramites(role: RrhhRole): boolean {
+  return role === 'admin_rrhh' || role === 'analista_rrhh'
+}
+
+/**
+ * Quién usa Mis trámites: todos menos el auditor, que solo lee (spec de Trámites §7). Lista cerrada,
+ * no `role !== 'auditor'`: un rol que no se conoce no pide nada.
+ */
+export function puedePedirTramites(role: RrhhRole): boolean {
+  return role === 'admin_rrhh' || role === 'analista_rrhh' || role === 'jefatura' || role === 'colaborador'
+}
