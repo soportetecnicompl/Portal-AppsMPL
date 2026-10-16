@@ -6,6 +6,7 @@ import {
 import { PortalSidebar, type SeccionMenu } from '@/components/portal-sidebar'
 import { BarraInferiorRrhh } from '@/components/rrhh/barra-inferior'
 import { menuDeAlcance } from '@/lib/rrhh/menu'
+import { portadaDe } from '@/lib/rrhh/portada'
 import type { TipoAlcance } from '@/lib/rrhh/alcance'
 
 /**
@@ -98,7 +99,7 @@ export function RrhhSidebar({
           colapsadoInicial={colapsadoInicial}
         />
       </div>
-      <BarraInferiorRrhh secciones={secciones} />
+      <BarraInferiorRrhh secciones={secciones} inicioHref={portadaDe(puedeAnalitica, alcance)} />
     </>
   )
 }
