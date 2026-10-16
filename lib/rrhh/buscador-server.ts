@@ -177,8 +177,9 @@ export async function buscarEnRrhh(
             href: '/portales/rrhh/directorio',
           }))
       }
+      // Como Colaboradores y el Directorio: Personas lista solo a los activos.
       return [...(await padron)]
-        .filter(([, p]) => coincide(p.nombre, consulta))
+        .filter(([, p]) => p.activo && coincide(p.nombre, consulta))
         .map(([id, p]) => ({
           grupo: 'personas' as const, clave: id, titulo: p.nombre, detalle: '',
           href: `/portales/rrhh/colaboradores/${id}`,

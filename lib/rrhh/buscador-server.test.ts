@@ -21,7 +21,7 @@ const ctx = (alcance: Alcance, role: Perms['role'] = 'admin_rrhh') => ({
   email: 'x@mpl.hn', perms: { role } as Perms, alcance, ambito: AMBITO,
 })
 const emp = (id: string, nombre: string, apellido: string, empresa = EMP) =>
-  ({ id, first_name: nombre, last_name: apellido, empresa_id: empresa })
+  ({ id, first_name: nombre, last_name: apellido, empresa_id: empresa, status: 'active' })
 const sol = (id: string, employee_id: string, tipo = 'vacaciones', created_at = '2026-10-01T15:00:00Z') =>
   ({ id, employee_id, tipo, estado: 'pendiente', desde: '2026-11-02', hasta: '2026-11-06', created_at })
 const inc = (id: string, employee_id: string, created_at = '2026-10-01T15:00:00Z') =>
@@ -57,7 +57,7 @@ describe('buscarEnRrhh', () => {
     carga('employees', [emp(ANA, 'Ana', 'Pérez')])
     await buscarEnRrhh(ctx(alcanceTodos()), ANA, 'ana')
     const col = (t: string) => doble.de(t, 'select')[0]!.columnas
-    expect(col('employees')).toBe('id,first_name,last_name,empresa_id')
+    expect(col('employees')).toBe('id,first_name,last_name,empresa_id,status')
     expect(col('rrhh_solicitudes')).toBe('id,employee_id,tipo,estado,desde,hasta,created_at')
     expect(col('rrhh_incapacidades')).toBe('id,employee_id,estado,desde,hasta,created_at')
     expect(col('rrhh_tramites')).toBe('id,empresa_id,employee_id,tipo,estado,numero,created_at')
@@ -358,6 +358,24 @@ describe('leerPadronVisible', () => {
     carga('employees', [emp(ANA, 'Ana', 'Pérez'), emp(BETO, 'Beto', 'Pérez'), emp('3', 'Cris', 'Paz', EMP_AISA)])
     const mapa = await leerPadronVisible(AMBITO, alcanceEquipo([ANA, '3']))
     expect([...mapa.keys()]).toEqual([ANA])
-    expect(mapa.get(ANA)).toEqual({ nombre: 'Ana Pérez', empresaId: EMP })
+    expect(mapa.get(ANA)).toEqual({ nombre: 'Ana Pérez', empresaId: EMP, activo: true })
+  })
+
+  it('guarda si la persona está activa', async () => {
+    carga('employees', [emp(ANA, 'Ana', 'Pérez'), { ...emp(BETO, 'Beto', 'Pérez'), status: 'inactive' }])
+    const mapa = await leerPadronVisible(AMBITO, alcanceTodos())
+    expect(mapa.get(ANA)!.activo).toBe(true)
+    expect(mapa.get(BETO)!.activo).toBe(false)
+  })
+})
+
+describe('inactivos', () => {
+  it('el grupo Personas no muestra inactivos, pero sus solicitudes e incapacidades siguen saliendo', async () => {
+    carga('employees', [emp(ANA, 'Ana', 'Pérez'), { ...emp(BETO, 'Beto', 'Pérez'), status: 'inactive' }])
+    carga('rrhh_solicitudes', [sol('s2', BETO)])
+    carga('rrhh_incapacidades', [inc('i2', BETO)])
+    const r = await buscarEnRrhh(ctx(alcanceTodos()), null, 'beto')
+    expect(r.personas).toEqual([])
+    expect(r.solicitudes.map(s => s.clave).sort()).toEqual(['incapacidad-i2', 'solicitud-s2'])
   })
 })
