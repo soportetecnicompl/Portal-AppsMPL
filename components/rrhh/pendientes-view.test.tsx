@@ -22,8 +22,8 @@ describe('PendientesView', () => {
       .toBe('/portales/rrhh/pulse/responder')
   })
 
-  it('lista vacía: dice que no hay nada pendiente', () => {
+  it('lista vacía: dice que no hay solicitudes propias esperando', () => {
     render(<PendientesView porResolver={null} mios={[]} />)
-    expect(screen.getByText('No tenés nada pendiente.')).toBeTruthy()
+    expect(screen.getByText('No tenés solicitudes propias esperando respuesta.')).toBeTruthy()
   })
 })

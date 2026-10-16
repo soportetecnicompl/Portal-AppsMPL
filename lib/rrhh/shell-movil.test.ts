@@ -7,11 +7,11 @@ const leer = (ruta: string) => readFileSync(ruta, 'utf8')
 const sinComentarios = (s: string) =>
   s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
 
-function archivosTsx(dir: string): string[] {
+function archivosFuente(dir: string): string[] {
   return readdirSync(dir).flatMap(nombre => {
     const ruta = join(dir, nombre)
-    if (statSync(ruta).isDirectory()) return archivosTsx(ruta)
-    return ruta.endsWith('.tsx') ? [ruta] : []
+    if (statSync(ruta).isDirectory()) return archivosFuente(ruta)
+    return /\.tsx?$/.test(ruta) ? [ruta] : []
   })
 }
 
@@ -26,15 +26,22 @@ describe('shell móvil de RRHH', () => {
   })
 
   it('hay una sola llamada a menuDeAlcance en components/', () => {
-    const con = archivosTsx('components')
-      .filter(f => !/\.test\.tsx$/.test(f))
+    const con = archivosFuente('components')
+      .filter(f => !/\.test\.tsx?$/.test(f))
       .map(f => ({ f: f.replace(/\\/g, '/'), n: sinComentarios(leer(f)).split('menuDeAlcance(').length - 1 }))
       .filter(x => x.n > 0)
     expect(con).toEqual([{ f: 'components/rrhh/sidebar.tsx', n: 1 }])
   })
 
-  it('el layout raíz declara theme-color', () => {
-    expect(leer('app/layout.tsx')).toMatch(/themeColor:\s*['"]#2b2e70['"]/)
+  it('el layout de RRHH declara theme-color y el raíz no (IT Manager y el login no cambian)', () => {
+    expect(leer('app/portales/rrhh/layout.tsx')).toMatch(/export const viewport[^=]*=\s*\{\s*themeColor:\s*['"]#2b2e70['"]/)
+    expect(leer('app/layout.tsx')).not.toMatch(/themeColor/)
+  })
+
+  it('el contenedor de RRHH mide la altura dinámica del celular (dvh), no h-screen', () => {
+    const s = sinComentarios(leer('app/portales/rrhh/layout.tsx'))
+    expect(s).toMatch(/flex h-dvh overflow-hidden/)
+    expect(s).not.toMatch(/(?<![-\w])h-screen/)
   })
 
   it('el contenido de RRHH deja lugar a la barra inferior', () => {

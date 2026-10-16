@@ -39,7 +39,7 @@ export function PendientesView({ porResolver, mios }: Props) {
       <section className="bg-ink-0 border border-brand-10 rounded-md">
         <h2 className="px-4 py-2.5 text-sm font-medium text-ink-100 border-b border-brand-10">Esperando respuesta</h2>
         {mios.length === 0 ? (
-          <p className="px-4 py-6 text-sm text-ink-60">No tenés nada pendiente.</p>
+          <p className="px-4 py-6 text-sm text-ink-60">No tenés solicitudes propias esperando respuesta.</p>
         ) : (
           <ul className="divide-y divide-brand-10">
             {mios.map(p => (
