@@ -45,6 +45,7 @@ export const TABLAS_CON_EMPRESA = [
   // Comentarios, documentos y ausencias de un trámite no tienen `empresa_id`: se piden por ids de
   // trámites ya leídos con ámbito.
   'rrhh_tramites',
+  'rrhh_tramite_numeracion',
 ] as const
 
 /**

@@ -24,6 +24,13 @@ export const MENSAJE_PROPIO = 'No puedes resolver tu propio trámite: tiene que 
 export const MENSAJE_SOLO_RRHH = 'Solo RRHH resuelve trámites.'
 export const MENSAJE_SUELDO = 'Esta constancia lleva el sueldo: la aprueba alguien de RRHH con acceso a compensación.'
 
+/**
+ * Lo que este portal ya sabe aprobar. UNA sola fuente: la usan la acción, la bandeja del servidor y
+ * la pantalla (por eso vive en este módulo puro). El PR 3 suma las constancias y el permiso especial.
+ */
+export const TIPOS_APROBABLES: ReadonlySet<TipoTramite> = new Set<TipoTramite>(['libre'])
+export const TODAVIA_NO = 'Este tipo de trámite todavía no se aprueba desde el portal: puedes rechazarlo o dejarlo pendiente.'
+
 export function transicionValida(de: EstadoTramite, a: EstadoTramite): boolean {
   return TRANSICIONES[de].includes(a)
 }

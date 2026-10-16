@@ -2,7 +2,7 @@ import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 
 /**
- * Los hilos de comentarios de solicitudes e incapacidades.
+ * Los hilos de comentarios de solicitudes, incapacidades y trámites.
  *
  * ── Sobre el alcance ──
  * Estas funciones NO reciben un `Alcance` y no filtran por él, a propósito: se llaman con ids que
@@ -33,7 +33,10 @@ const COLUMNAS = 'id,autor_email,texto,created_at'
  */
 const LIMITE = 500
 
-async function leer(columna: 'solicitud_id' | 'incapacidad_id', id: string): Promise<Comentario[]> {
+/** De quién cuelga el hilo. Ver el check `rrhh_comentarios_un_solo_dueno`. */
+type ColumnaDueno = 'solicitud_id' | 'incapacidad_id' | 'tramite_id'
+
+async function leer(columna: ColumnaDueno, id: string): Promise<Comentario[]> {
   const { data, error } = await getSupabase()
     .from('rrhh_comentarios')
     .select(COLUMNAS)
@@ -51,6 +54,8 @@ async function leer(columna: 'solicitud_id' | 'incapacidad_id', id: string): Pro
 
 export const getComentariosDeSolicitud = (id: string) => leer('solicitud_id', id)
 export const getComentariosDeIncapacidad = (id: string) => leer('incapacidad_id', id)
+/** El hilo de UN trámite, con el mismo techo que falla fuerte. Solo con un id ya leído con ámbito. */
+export const getComentariosDeTramite = (id: string) => leer('tramite_id', id)
 
 /**
  * Los hilos de VARIAS filas de una vez, agrupados por id.
@@ -59,7 +64,7 @@ export const getComentariosDeIncapacidad = (id: string) => leer('incapacidad_id'
  * simplemente no aparece en el Map — quien llama usa `?? []`, que es lo mismo que un hilo vacío.
  */
 async function leerVarios(
-  columna: 'solicitud_id' | 'incapacidad_id',
+  columna: ColumnaDueno,
   ids: readonly string[],
 ): Promise<Map<string, Comentario[]>> {
   const porId = new Map<string, Comentario[]>()
@@ -87,6 +92,14 @@ async function leerVarios(
 
 export const getComentariosDeSolicitudes = (ids: readonly string[]) => leerVarios('solicitud_id', ids)
 export const getComentariosDeIncapacidades = (ids: readonly string[]) => leerVarios('incapacidad_id', ids)
+/**
+ * Los hilos de varios trámites. Mismo contrato: solo con ids de trámites ya leídos con ámbito, y
+ * solo para quien `puedeVerTramite` (la dueña o RRHH; la jefatura no). Esa comprobación la hace quien
+ * llama: ver `getHiloDeTramite` y `getHilosYAdjuntos` en lib/rrhh/tramites/tramites-server.ts.
+ * `leerVarios` NO falla al llegar al `max_rows` de PostgREST (1000): `getHilosYAdjuntos` cuenta las
+ * filas de cada trozo y falla fuerte ahí.
+ */
+export const getComentariosDeTramites = (ids: readonly string[]) => leerVarios('tramite_id', ids)
 
 /**
  * Cuántos comentarios tiene cada hilo, para una lista.
@@ -95,7 +108,7 @@ export const getComentariosDeIncapacidades = (ids: readonly string[]) => leerVar
  * de una lista porque quien llama pregunta por id.
  */
 async function contar(
-  columna: 'solicitud_id' | 'incapacidad_id',
+  columna: ColumnaDueno,
   ids: readonly string[],
 ): Promise<Map<string, number>> {
   const cuenta = new Map<string, number>()

@@ -42,6 +42,10 @@ export interface OpcionesMenu {
   analitica?: boolean
   /** Incluye la entrada Pulse: solo para quien `puedeVerResultadosPulse` (RRHH y jefaturas). */
   pulse?: boolean
+  /** Incluye la bandeja Trámites: solo para quien `puedeResolverTramites` (RRHH). */
+  tramites?: boolean
+  /** Incluye Mis trámites en el menú de gestión: quien `puedePedirTramites` (todos menos el auditor). */
+  misTramites?: boolean
 }
 
 const RAIZ = '/portales/rrhh'
@@ -73,6 +77,7 @@ const AUTOSERVICIO: SeccionMenuRrhh[] = [
     title: 'Tiempo',
     items: [
       { clave: 'mis-vacaciones', label: 'Mis vacaciones',    href: `${RAIZ}/mis-vacaciones` },
+      { clave: 'mis-tramites',   label: 'Mis trámites',      href: `${RAIZ}/mis-tramites` },
       { clave: 'incapacidades',  label: 'Mis incapacidades', href: `${RAIZ}/incapacidades` },
       { clave: 'calendario',     label: 'Calendario',        href: `${RAIZ}/vacaciones/calendario` },
     ],
@@ -119,6 +124,7 @@ function gestion(tipo: Exclude<TipoAlcance, 'propio'>, opciones: OpcionesMenu): 
         { clave: 'vacaciones',     label: 'Vacaciones',     href: `${RAIZ}/vacaciones` },
         { clave: 'calendario',     label: 'Calendario',     href: `${RAIZ}/vacaciones/calendario` },
         { clave: 'mis-vacaciones', label: 'Mis vacaciones', href: `${RAIZ}/mis-vacaciones` },
+        ...(opciones.misTramites ? [{ clave: 'mis-tramites', label: 'Mis trámites', href: `${RAIZ}/mis-tramites` }] : []),
         { clave: 'incapacidades',  label: 'Incapacidades',  href: `${RAIZ}/incapacidades` },
       ],
     },
@@ -141,6 +147,14 @@ function gestion(tipo: Exclude<TipoAlcance, 'propio'>, opciones: OpcionesMenu): 
     secciones[secciones.length - 1]!.items.push(
       { clave: 'catalogos', label: 'Catálogos', href: `${RAIZ}/catalogos` },
     )
+  }
+
+  // Como Clima: después de los catálogos, para que no caigan en esta sección.
+  if (opciones.tramites) {
+    secciones.push({
+      title: 'Atención',
+      items: [{ clave: 'tramites', label: 'Trámites', href: `${RAIZ}/tramites` }],
+    })
   }
 
   // Después de los catálogos, que se agregan a la ÚLTIMA sección: si Clima fuera antes, caerían en ella.
