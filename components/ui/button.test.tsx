@@ -22,6 +22,16 @@ describe('Button', () => {
     expect(screen.getByRole('button')).toHaveClass(...clases)
   })
 
+  it('el tamaño tactil mide al menos 44px de alto, para tocar sin errar', () => {
+    render(<Button tamano="tactil">Aprobar</Button>)
+    expect(screen.getByRole('button')).toHaveClass('min-h-11', 'px-4', 'text-sm')
+  })
+
+  it('sm sigue igual (computador)', () => {
+    render(<Button tamano="sm">X</Button>)
+    expect(screen.getByRole('button')).toHaveClass('px-3', 'py-1.5', 'text-xs')
+  })
+
   it('el tamaño sm es más chico', () => {
     render(<Button tamano="sm">X</Button>)
     expect(screen.getByRole('button')).toHaveClass('px-3', 'py-1.5', 'text-xs')
