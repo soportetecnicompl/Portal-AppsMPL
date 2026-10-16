@@ -34,7 +34,7 @@ export const MENSAJE_SUELDO = 'Esta constancia lleva el sueldo: la aprueba algui
 export const TIPOS_APROBABLES: ReadonlySet<TipoTramite> = new Set<TipoTramite>([
   'libre', 'constancia_sin_sueldo', 'constancia_con_sueldo', 'permiso_especial',
 ])
-export const TODAVIA_NO ='Este tipo de trámite todavía no se aprueba desde el portal: puedes rechazarlo o dejarlo pendiente.'
+export const TODAVIA_NO = 'Este tipo de trámite todavía no se aprueba desde el portal: puedes rechazarlo o dejarlo pendiente.'
 
 export function transicionValida(de: EstadoTramite, a: EstadoTramite): boolean {
   return TRANSICIONES[de].includes(a)

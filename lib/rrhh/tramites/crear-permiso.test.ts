@@ -78,14 +78,16 @@ describe('pedir un permiso especial', () => {
     expect(doble.escriturasHechas()).toEqual([])
   })
 
-  it('el inicio va de hoy (Honduras) a 180 días adelante', async () => {
-    expect(await a.crearTramite({ ...PEDIDO, desde: '2026-10-14' }, null))
-      .toEqual({ ok: false, error: 'El permiso no puede empezar en un día que ya pasó' })
+  it('el inicio va de 30 días atrás a 180 días adelante (contados desde hoy en Honduras)', async () => {
+    expect(await a.crearTramite({ ...PEDIDO, desde: '2026-09-14' }, null))
+      .toEqual({ ok: false, error: 'El permiso no puede empezar más de 30 días antes de hoy' })
     expect(await a.crearTramite({ ...PEDIDO, desde: '2027-04-14' }, null))
       .toEqual({ ok: false, error: 'El permiso se puede pedir con hasta 180 días de anticipación' })
     expect(m.calcularRango).not.toHaveBeenCalled()
     expect(doble.escriturasHechas()).toEqual([])
     expect((await a.crearTramite({ ...PEDIDO, desde: '2026-10-15' }, null)).ok).toBe(true)
+    expect((await a.crearTramite({ ...PEDIDO, desde: '2026-09-15' }, null)).ok).toBe(true)
+    expect(m.calcularRango).toHaveBeenCalledWith('2026-09-15', 3, 'dias_habiles')
     expect((await a.crearTramite({ ...PEDIDO, desde: '2027-04-13' }, null)).ok).toBe(true)
   })
 

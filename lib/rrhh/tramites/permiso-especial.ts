@@ -19,6 +19,11 @@ export interface PoliticaPermiso {
 export const MAX_DIAS_PERMISO = 60
 /** Hasta cuántos días adelante puede empezar un permiso que se pide hoy (un matrimonio se planea con meses). */
 export const MAX_ANTICIPACION_PERMISO = 180
+/**
+ * Hasta cuántos días ATRÁS puede empezar: un duelo se avisa casi siempre después de que pasó. Decisión
+ * de producto (Task 16, ronda 1), pendiente de confirmar con RRHH.
+ */
+export const MAX_RETROACTIVO_PERMISO = 30
 /** La misma forma de clave que acepta `permisoSchema`. */
 const CLAVE = /^permiso_especial\.([a-z0-9_]{1,60})\.dias$/
 const MS_DIA = 86_400_000
@@ -88,11 +93,13 @@ export function rangoDelPermiso(
 
 /**
  * Por qué no vale ese inicio para un permiso que se PIDE hoy (`hoy` = la fecha de Honduras), o null.
- * No empieza en el pasado y no más de `MAX_ANTICIPACION_PERMISO` días adelante.
+ * Desde `MAX_RETROACTIVO_PERMISO` días atrás hasta `MAX_ANTICIPACION_PERMISO` días adelante.
  */
 export function motivoInicioInvalido(desde: string, hoy: string): string | null {
   const distancia = diasHasta(desde, hoy)
-  if (distancia < 0) return 'El permiso no puede empezar en un día que ya pasó'
+  if (distancia < -MAX_RETROACTIVO_PERMISO) {
+    return `El permiso no puede empezar más de ${MAX_RETROACTIVO_PERMISO} días antes de hoy`
+  }
   if (distancia > MAX_ANTICIPACION_PERMISO) {
     return `El permiso se puede pedir con hasta ${MAX_ANTICIPACION_PERMISO} días de anticipación`
   }

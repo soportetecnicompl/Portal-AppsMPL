@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
-  asuntoDelPermiso, datosDelPermiso, esFechaReal, MAX_ANTICIPACION_PERMISO, MAX_DIAS_PERMISO, motivoInicioInvalido,
+  asuntoDelPermiso, datosDelPermiso, esFechaReal, MAX_ANTICIPACION_PERMISO, MAX_DIAS_PERMISO, MAX_RETROACTIVO_PERMISO,
+  motivoInicioInvalido,
   rangoDelPermiso, tiposPermisoEspecial,
 } from './permiso-especial'
 
@@ -79,12 +80,15 @@ describe('esFechaReal', () => {
 
 describe('motivoInicioInvalido', () => {
   const HOY = '2026-10-15'
-  it('desde hoy y hasta el tope de anticipación vale; antes o después, no', () => {
+  it('desde 30 días atrás (un duelo se avisa después) hasta el tope de anticipación vale; fuera de eso, no', () => {
     expect(MAX_ANTICIPACION_PERMISO).toBe(180)
+    expect(MAX_RETROACTIVO_PERMISO).toBe(30)
     expect(motivoInicioInvalido(HOY, HOY)).toBeNull()
+    expect(motivoInicioInvalido('2026-10-14', HOY)).toBeNull()
+    expect(motivoInicioInvalido('2026-09-15', HOY)).toBeNull() // 30 días atrás
+    expect(motivoInicioInvalido('2026-09-14', HOY)).toBe('El permiso no puede empezar más de 30 días antes de hoy')
     expect(motivoInicioInvalido('2027-04-13', HOY)).toBeNull() // 180 días
     expect(motivoInicioInvalido('2027-04-14', HOY)).toBe('El permiso se puede pedir con hasta 180 días de anticipación')
-    expect(motivoInicioInvalido('2026-10-14', HOY)).toBe('El permiso no puede empezar en un día que ya pasó')
   })
 })
 
