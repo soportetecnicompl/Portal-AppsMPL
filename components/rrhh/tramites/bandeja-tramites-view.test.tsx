@@ -259,13 +259,18 @@ describe('BandejaTramitesView', () => {
     expect(screen.getByText('Faltan datos: identidad. No se va a poder emitir.')).toBeInTheDocument()
   })
 
-  it('Aprobar y Rechazar miden 44px y no son vecinos', () => {
-    render(<BandejaTramitesView {...props} tramites={[t({ tipo: 'constancia_con_sueldo', asunto: 'Constancia' })]} />)
-    const aprobar = screen.getByRole('button', { name: 'Aprobar' })
+  it.each([
+    ['constancia', { tipo: 'constancia_con_sueldo', asunto: 'Constancia' }],
+    ['solicitud libre', { tipo: 'libre' }],
+    ['permiso especial', { tipo: 'permiso_especial' }],
+  ] as const)('Aprobar y Rechazar miden 44px y no son vecinos (%s)', (_nombre, extra) => {
+    render(<BandejaTramitesView {...props} tramites={[t(extra)]} />)
+    const aprobar = screen.getByRole('button', { name: /^Aprobar/ })
     const rechazar = screen.getByRole('button', { name: 'Rechazar' })
     expect(aprobar).toHaveClass('min-h-11')
     expect(rechazar).toHaveClass('min-h-11')
     expect(aprobar.nextElementSibling).not.toBe(rechazar)
+    expect(aprobar.parentElement).not.toBe(rechazar.parentElement)
   })
 
   it('con datos faltantes o marcadores desconocidos, Aprobar queda deshabilitado y dice por qué', async () => {

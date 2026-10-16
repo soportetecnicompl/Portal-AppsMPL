@@ -269,20 +269,26 @@ function FilaBandeja({ t, comentarios, adjunto, miEmail, recienResuelto, onInten
       {pendiente && modo === 'nada' && (
         <div className="space-y-1">
           {(puedeAprobar || puedeRechazar) && (
-            <div className="flex flex-wrap items-center gap-3">
-              {puedeAprobar && (
-                <Button tamano="tactil" icono={<Check className="w-3.5 h-3.5" aria-hidden />} disabled={isPending || noEmite}
-                        onClick={() => { setError(null); setModo('aprobar') }}>Aprobar</Button>
-              )}
-              {conPrevia && (
-                <Button tamano="tactil" variante="terciario" icono={<Eye className="w-3.5 h-3.5" aria-hidden />} disabled={isPending}
-                        onClick={verPrevia}>
-                  {previa ? 'Volver a cargar el texto' : 'Ver el texto que se va a emitir'}
-                </Button>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {(puedeAprobar || conPrevia) && (
+                <div className="flex flex-wrap items-center gap-3">
+                  {puedeAprobar && (
+                    <Button tamano="tactil" icono={<Check className="w-3.5 h-3.5" aria-hidden />} disabled={isPending || noEmite}
+                            onClick={() => { setError(null); setModo('aprobar') }}>Aprobar</Button>
+                  )}
+                  {conPrevia && (
+                    <Button tamano="tactil" variante="terciario" icono={<Eye className="w-3.5 h-3.5" aria-hidden />} disabled={isPending}
+                            onClick={verPrevia}>
+                      {previa ? 'Volver a cargar el texto' : 'Ver el texto que se va a emitir'}
+                    </Button>
+                  )}
+                </div>
               )}
               {puedeRechazar && (
-                <Button tamano="tactil" variante="secundario" icono={<X className="w-3.5 h-3.5" aria-hidden />} disabled={isPending}
-                        onClick={() => { setError(null); setModo('rechazar') }}>Rechazar</Button>
+                <div>
+                  <Button tamano="tactil" variante="secundario" icono={<X className="w-3.5 h-3.5" aria-hidden />} disabled={isPending}
+                          onClick={() => { setError(null); setModo('rechazar') }}>Rechazar</Button>
+                </div>
               )}
             </div>
           )}
