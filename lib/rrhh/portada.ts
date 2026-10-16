@@ -11,7 +11,15 @@ export const RUTA_CATALOGOS = '/portales/rrhh/catalogos'
  * no puede haber bucles.
  */
 export function destinoDePortada(role: RrhhRole, alcance: TipoAlcance): string {
-  if (puedeVerAnalitica(role)) return RUTA_ANALITICA
+  return portadaDe(puedeVerAnalitica(role), alcance)
+}
+
+/**
+ * La misma regla con el permiso ya resuelto: para los componentes de cliente, que reciben
+ * `puedeAnalitica` del layout y no el rol. `destinoDePortada` la usa, así que no hay dos copias.
+ */
+export function portadaDe(puedeAnalitica: boolean, alcance: TipoAlcance): string {
+  if (puedeAnalitica) return RUTA_ANALITICA
   if (alcance === 'todos') return RUTA_CATALOGOS
   if (alcance === 'equipo') return '/portales/rrhh/colaboradores'
   return '/portales/rrhh/inicio'

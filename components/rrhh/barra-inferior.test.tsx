@@ -24,21 +24,23 @@ const SECCIONES: SeccionMenu[] = [
   },
 ]
 
+const INICIO = '/portales/rrhh/inicio'
+
 beforeEach(() => {
   m.ruta = '/portales/rrhh'
 })
 
 describe('BarraInferiorRrhh', () => {
   it('tiene Inicio, Pendientes y Menú, cada uno con nombre', () => {
-    render(<BarraInferiorRrhh secciones={SECCIONES} />)
-    expect(screen.getByRole('link', { name: 'Inicio' })).toHaveAttribute('href', '/portales/rrhh')
+    render(<BarraInferiorRrhh secciones={SECCIONES} inicioHref={INICIO} />)
+    expect(screen.getByRole('link', { name: 'Inicio' })).toHaveAttribute('href', INICIO)
     expect(screen.getByRole('link', { name: /Pendientes/ })).toHaveAttribute('href', '/portales/rrhh/pendientes')
     expect(screen.getByRole('button', { name: 'Menú' })).toBeInTheDocument()
   })
 
   it('Menú abre un diálogo con las entradas de las secciones y Volver al portal', async () => {
     const user = userEvent.setup()
-    render(<BarraInferiorRrhh secciones={SECCIONES} />)
+    render(<BarraInferiorRrhh secciones={SECCIONES} inicioHref={INICIO} />)
     await user.click(screen.getByRole('button', { name: 'Menú' }))
     const dialogo = screen.getByRole('dialog', { name: 'Menú de Recursos Humanos' })
     for (const nombre of ['Colaboradores', 'Organigrama', 'Vacaciones']) {
@@ -49,7 +51,7 @@ describe('BarraInferiorRrhh', () => {
 
   it('se cierra con Esc y el foco vuelve al botón Menú', async () => {
     const user = userEvent.setup()
-    render(<BarraInferiorRrhh secciones={SECCIONES} />)
+    render(<BarraInferiorRrhh secciones={SECCIONES} inicioHref={INICIO} />)
     const boton = screen.getByRole('button', { name: 'Menú' })
     await user.click(boton)
     await user.keyboard('{Escape}')
@@ -59,7 +61,7 @@ describe('BarraInferiorRrhh', () => {
 
   it('se cierra al elegir un enlace', async () => {
     const user = userEvent.setup()
-    render(<BarraInferiorRrhh secciones={SECCIONES} />)
+    render(<BarraInferiorRrhh secciones={SECCIONES} inicioHref={INICIO} />)
     await user.click(screen.getByRole('button', { name: 'Menú' }))
     await user.click(screen.getByRole('link', { name: 'Organigrama' }))
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -67,8 +69,83 @@ describe('BarraInferiorRrhh', () => {
 
   it('marca la página actual', () => {
     m.ruta = '/portales/rrhh/pendientes'
-    render(<BarraInferiorRrhh secciones={SECCIONES} />)
+    render(<BarraInferiorRrhh secciones={SECCIONES} inicioHref={INICIO} />)
     expect(screen.getByRole('link', { name: /Pendientes/ })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('link', { name: 'Inicio' })).not.toHaveAttribute('aria-current')
+  })
+
+  it('Inicio apunta a la portada de quien mira y se marca ahí; en Pendientes no', () => {
+    m.ruta = '/portales/rrhh/inicio'
+    const { rerender } = render(<BarraInferiorRrhh secciones={SECCIONES} inicioHref={INICIO} />)
+    expect(screen.getByRole('link', { name: 'Inicio' })).toHaveAttribute('aria-current', 'page')
+    m.ruta = '/portales/rrhh/pendientes'
+    rerender(<BarraInferiorRrhh secciones={SECCIONES} inicioHref={INICIO} />)
+    expect(screen.getByRole('link', { name: 'Inicio' })).not.toHaveAttribute('aria-current')
+  })
+
+  it('el panel marca la entrada de la página actual con aria-current', async () => {
+    const user = userEvent.setup()
+    m.ruta = '/portales/rrhh/colaboradores/abc'
+    render(<BarraInferiorRrhh secciones={SECCIONES} inicioHref={INICIO} />)
+    await user.click(screen.getByRole('button', { name: 'Menú' }))
+    const dialogo = screen.getByRole('dialog')
+    expect(within(dialogo).getByRole('link', { name: 'Colaboradores' })).toHaveAttribute('aria-current', 'page')
+    expect(within(dialogo).getByRole('link', { name: 'Organigrama' })).not.toHaveAttribute('aria-current')
+  })
+
+  it('el foco inicial cae en Cerrar', async () => {
+    const user = userEvent.setup()
+    render(<BarraInferiorRrhh secciones={SECCIONES} inicioHref={INICIO} />)
+    await user.click(screen.getByRole('button', { name: 'Menú' }))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cerrar' }))
+  })
+
+  it('se cierra con "Cerrar" y con el fondo, y el foco vuelve al botón Menú', async () => {
+    const user = userEvent.setup()
+    const { container } = render(<BarraInferiorRrhh secciones={SECCIONES} inicioHref={INICIO} />)
+    const boton = screen.getByRole('button', { name: 'Menú' })
+    await user.click(boton)
+    await user.click(screen.getByRole('button', { name: 'Cerrar' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(boton)
+
+    await user.click(boton)
+    const fondo = container.querySelector('div[aria-hidden="true"]') as HTMLElement
+    await user.click(fondo)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(boton)
+  })
+
+  it('al elegir un enlace del panel, el foco vuelve al botón Menú', async () => {
+    const user = userEvent.setup()
+    render(<BarraInferiorRrhh secciones={SECCIONES} inicioHref={INICIO} />)
+    const boton = screen.getByRole('button', { name: 'Menú' })
+    await user.click(boton)
+    await user.click(screen.getByRole('link', { name: 'Organigrama' }))
+    expect(document.activeElement).toBe(boton)
+  })
+
+  it('la trampa de foco: Tab desde el último pasa al primero y Shift+Tab desde el primero, al último', async () => {
+    const user = userEvent.setup()
+    render(<BarraInferiorRrhh secciones={SECCIONES} inicioHref={INICIO} />)
+    await user.click(screen.getByRole('button', { name: 'Menú' }))
+    const dialogo = screen.getByRole('dialog')
+    const primero = within(dialogo).getByRole('button', { name: 'Cerrar' })
+    const ultimo = within(dialogo).getByRole('link', { name: /Volver al portal/ })
+    ultimo.focus()
+    await user.keyboard('{Tab}')
+    expect(document.activeElement).toBe(primero)
+    await user.keyboard('{Shift>}{Tab}{/Shift}')
+    expect(document.activeElement).toBe(ultimo)
+  })
+
+  it('se cierra solo cuando cambia la ruta', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<BarraInferiorRrhh secciones={SECCIONES} inicioHref={INICIO} />)
+    await user.click(screen.getByRole('button', { name: 'Menú' }))
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    m.ruta = '/portales/rrhh/vacaciones'
+    rerender(<BarraInferiorRrhh secciones={SECCIONES} inicioHref={INICIO} />)
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })

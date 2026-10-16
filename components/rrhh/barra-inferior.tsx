@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { ArrowLeft, CheckSquare, LayoutDashboard, Menu, X } from 'lucide-react'
@@ -19,15 +19,23 @@ import type { SeccionMenu } from '@/components/portal-sidebar'
 const RAIZ = '/portales/rrhh'
 const PENDIENTES = `${RAIZ}/pendientes`
 
-export function BarraInferiorRrhh({ secciones }: { secciones: SeccionMenu[] }) {
+export function BarraInferiorRrhh({ secciones, inicioHref }: { secciones: SeccionMenu[]; inicioHref: string }) {
   const pathname = usePathname()
   const [abierto, setAbierto] = useState(false)
   const botonMenu = useRef<HTMLButtonElement>(null)
   const botonCerrar = useRef<HTMLButtonElement>(null)
+  const dialogo = useRef<HTMLDivElement>(null)
 
-  function cerrar() {
+  const cerrar = useCallback(() => {
     setAbierto(false)
     botonMenu.current?.focus()
+  }, [])
+
+  // Si la ruta cambia (atrás, un enlace de otra parte), el panel no puede quedar abierto encima.
+  const [rutaVista, setRutaVista] = useState(pathname)
+  if (rutaVista !== pathname) {
+    setRutaVista(pathname)
+    setAbierto(false)
   }
 
   useEffect(() => {
@@ -35,17 +43,37 @@ export function BarraInferiorRrhh({ secciones }: { secciones: SeccionMenu[] }) {
     botonCerrar.current?.focus()
     function alTeclear(e: KeyboardEvent) {
       if (e.key === 'Escape') {
-        setAbierto(false)
-        botonMenu.current?.focus()
+        cerrar()
+        return
+      }
+      if (e.key !== 'Tab') return
+      // Trampa de foco: el diálogo es modal, así que Tab da la vuelta dentro de él.
+      const enfocables = Array.from(
+        dialogo.current?.querySelectorAll<HTMLElement>('a[href], button:not([disabled])') ?? [],
+      )
+      const primero = enfocables[0]
+      const ultimo = enfocables[enfocables.length - 1]
+      if (!primero || !ultimo) return
+      const activo = document.activeElement
+      if (e.shiftKey && (activo === primero || !dialogo.current?.contains(activo))) {
+        e.preventDefault()
+        ultimo.focus()
+      } else if (!e.shiftKey && (activo === ultimo || !dialogo.current?.contains(activo))) {
+        e.preventDefault()
+        primero.focus()
       }
     }
     document.addEventListener('keydown', alTeclear)
     return () => document.removeEventListener('keydown', alTeclear)
-  }, [abierto])
+  }, [abierto, cerrar])
 
   // La raíz sólo coincide con la ruta exacta (es prefijo de todo el portal); Pendientes, también por subruta.
-  const enInicio = pathname === RAIZ
+  const enInicio = pathname === inicioHref
   const enPendientes = pathname === PENDIENTES || pathname.startsWith(`${PENDIENTES}/`)
+
+  // En el panel, la misma regla: la raíz sólo por ruta exacta, el resto también por subruta.
+  const esActual = (href: string) =>
+    href === RAIZ ? pathname === href : pathname === href || pathname.startsWith(`${href}/`)
 
   const base = 'flex-1 flex flex-col items-center justify-center gap-0.5 min-h-11 min-w-11 py-1.5 text-[11px] font-medium transition-colors'
   const clase = (activo: boolean) => `${base} ${activo ? 'text-brand font-semibold' : 'text-ink-60'}`
@@ -56,7 +84,7 @@ export function BarraInferiorRrhh({ secciones }: { secciones: SeccionMenu[] }) {
         aria-label="Navegación principal"
         className="md:hidden fixed inset-x-0 bottom-0 z-30 flex bg-ink-0 border-t border-brand-10 pb-[env(safe-area-inset-bottom)]"
       >
-        <Link href={RAIZ} aria-current={enInicio ? 'page' : undefined} className={clase(enInicio)}>
+        <Link href={inicioHref} aria-current={enInicio ? 'page' : undefined} className={clase(enInicio)}>
           <LayoutDashboard className="w-5 h-5" strokeWidth={2} aria-hidden />
           Inicio
         </Link>
@@ -81,10 +109,11 @@ export function BarraInferiorRrhh({ secciones }: { secciones: SeccionMenu[] }) {
         <div className="md:hidden fixed inset-0 z-40 flex items-end">
           <div className="absolute inset-0 bg-black/40" aria-hidden onClick={cerrar} />
           <div
+            ref={dialogo}
             role="dialog"
             aria-modal="true"
             aria-label="Menú de Recursos Humanos"
-            className="relative w-full max-h-[85vh] overflow-y-auto bg-ink-0 rounded-t-lg pb-[env(safe-area-inset-bottom)]"
+            className="relative w-full max-h-[85dvh] overflow-y-auto bg-ink-0 rounded-t-lg pb-[env(safe-area-inset-bottom)]"
           >
             <div className="flex items-center justify-between px-4 py-3 border-b border-brand-10">
               <span className="text-[15px] font-bold text-brand-100">Recursos Humanos</span>
@@ -110,7 +139,8 @@ export function BarraInferiorRrhh({ secciones }: { secciones: SeccionMenu[] }) {
                     <Link
                       key={item.href}
                       href={item.href}
-                      onClick={() => setAbierto(false)}
+                      onClick={cerrar}
+                      aria-current={esActual(item.href) ? 'page' : undefined}
                       className="flex items-center gap-3 min-h-11 px-4 text-[14px] font-medium text-ink-60"
                     >
                       <Icon className="w-[18px] h-[18px] shrink-0" strokeWidth={2} aria-hidden />
@@ -124,7 +154,7 @@ export function BarraInferiorRrhh({ secciones }: { secciones: SeccionMenu[] }) {
             <div className="border-t border-brand-10 mt-2">
               <Link
                 href="/portales"
-                onClick={() => setAbierto(false)}
+                onClick={cerrar}
                 className="flex items-center gap-3 min-h-11 px-4 text-[13px] text-ink-60"
               >
                 <ArrowLeft className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden />
