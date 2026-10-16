@@ -26,9 +26,10 @@ export const MENSAJE_SUELDO = 'Esta constancia lleva el sueldo: la aprueba algui
 
 /**
  * Lo que este portal ya sabe aprobar. UNA sola fuente: la usan la acción, la bandeja del servidor y
- * la pantalla (por eso vive en este módulo puro). El PR 3 suma las constancias y el permiso especial.
+ * la pantalla (por eso vive en este módulo puro). Las constancias se aprueban emitiéndolas
+ * (constancia-server.ts); el permiso especial todavía no (Task 16).
  */
-export const TIPOS_APROBABLES: ReadonlySet<TipoTramite> = new Set<TipoTramite>(['libre'])
+export const TIPOS_APROBABLES: ReadonlySet<TipoTramite> = new Set<TipoTramite>(['libre', 'constancia_sin_sueldo', 'constancia_con_sueldo'])
 export const TODAVIA_NO = 'Este tipo de trámite todavía no se aprueba desde el portal: puedes rechazarlo o dejarlo pendiente.'
 
 export function transicionValida(de: EstadoTramite, a: EstadoTramite): boolean {

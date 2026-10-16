@@ -65,10 +65,16 @@ describe('getBandeja', () => {
     expect(tramites[0]).toMatchObject({ noAprobar: MENSAJE_PROPIO, noRechazar: MENSAJE_PROPIO })
   })
 
-  it('en este PR una constancia se puede rechazar pero no aprobar', async () => {
-    doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'constancia_sin_sueldo' })], error: null })
+  it('un permiso especial todavía no se aprueba', async () => {
+    doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'permiso_especial' })], error: null })
     const { tramites } = await s.getBandeja(AMBITO, RRHH, '2026-10-15')
     expect(tramites[0]).toMatchObject({ noAprobar: s.TODAVIA_NO, noRechazar: null })
+  })
+
+  it.each(['constancia_sin_sueldo', 'constancia_con_sueldo'] as const)('%s se puede aprobar y rechazar', async tipo => {
+    doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo })], error: null })
+    const { tramites } = await s.getBandeja(AMBITO, RRHH, '2026-10-15')
+    expect(tramites[0]).toMatchObject({ noAprobar: null, noRechazar: null })
   })
 
   it('sin compensación, la constancia con sueldo dice el motivo real y se puede rechazar', async () => {

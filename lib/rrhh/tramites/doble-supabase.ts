@@ -49,6 +49,12 @@ export const almacen = {
   /** Lo que devuelve `list` (la verificación del objeto subido). */
   listado: [] as ObjetoListado[],
   listados: [] as { bucket: string; carpeta: string; search: string | undefined }[],
+  /**
+   * Con `true`, `list` no devuelve `listado` sino lo que de verdad se subió a esa carpeta del bucket
+   * (filtrado por `search`), con su tamaño y su tipo: para verificar un objeto cuya ruta decide el
+   * código bajo prueba con un uuid.
+   */
+  listarSubidas: false,
   errorSubida: null as ErrorDoble,
   errorBorrado: null as ErrorDoble,
   errorFirmada: null as ErrorDoble,
@@ -61,6 +67,7 @@ export const almacen = {
     this.urlsDeSubida = []
     this.listado = []
     this.listados = []
+    this.listarSubidas = false
     this.errorSubida = null
     this.errorBorrado = null
     this.errorFirmada = null
@@ -98,6 +105,15 @@ export const supabaseFalso = {
       list: async (carpeta = '', opciones?: { search?: string }) => {
         almacen.listados.push({ bucket, carpeta, search: opciones?.search })
         if (almacen.errorListado) return { data: null, error: almacen.errorListado }
+        if (almacen.listarSubidas) {
+          const prefijo = carpeta === '' ? '' : `${carpeta}/`
+          const data: ObjetoListado[] = almacen.subidas
+            .filter(s => s.bucket === bucket && s.path.startsWith(prefijo) && !s.path.slice(prefijo.length).includes('/'))
+            .filter(s => !almacen.borrados.includes(s.path))
+            .map(s => ({ name: s.path.slice(prefijo.length), metadata: { size: s.tamano, mimetype: s.contentType ?? '' } }))
+            .filter(o => !opciones?.search || o.name.includes(opciones.search))
+          return { data, error: null }
+        }
         return { data: almacen.listado, error: null }
       },
     }),

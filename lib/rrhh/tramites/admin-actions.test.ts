@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { ambitoUna } from '@/lib/empresas/ambito'
-import { doble } from './doble-supabase'
+import { almacen, doble } from './doble-supabase'
 import { MENSAJE_PROPIO, MENSAJE_SUELDO } from './estados'
 import { EMP, EMP_AISA, fila, RRHH_ID, T1 } from './fixtures'
+import { NUMERO_AL_EMITIR } from './marcadores'
 
 const m = vi.hoisted(() => ({
   ErrorRrhh: class ErrorRrhh extends Error {
@@ -41,6 +42,7 @@ const CAMBIO = { ok: false, error: 'El trámite cambió mientras tanto: recarga 
 
 beforeEach(() => {
   doble.reiniciar()
+  almacen.reiniciar()
   m.role = 'analista_rrhh'
   m.canSeeCompensation = true
   m.ambito = ambitoUna(EMP)
@@ -164,17 +166,90 @@ describe('aprobarTramite', () => {
     expect(doble.escriturasHechas()).toEqual([])
   })
 
-  it.each(['constancia_sin_sueldo', 'constancia_con_sueldo', 'permiso_especial'] as const)(
-    'en este PR %s no se aprueba', async tipo => {
-      doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo })], error: null })
-      expect(await a.aprobarTramite(T1, '')).toEqual({ ok: false, error: s.TODAVIA_NO })
-      expect(doble.escriturasHechas()).toEqual([])
-    })
+  it('un permiso especial todavía no se aprueba', async () => {
+    doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'permiso_especial' })], error: null })
+    expect(await a.aprobarTramite(T1, '')).toEqual({ ok: false, error: s.TODAVIA_NO })
+    expect(doble.escriturasHechas()).toEqual([])
+    expect(doble.rpcs).toEqual([])
+  })
 
   it('sin compensación, la constancia con sueldo da el motivo real', async () => {
     m.canSeeCompensation = false
     doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'constancia_con_sueldo' })], error: null })
     expect(await a.aprobarTramite(T1, '')).toEqual({ ok: false, error: MENSAJE_SUELDO })
+  })
+
+  it('la constancia con sueldo sin acceso a compensación se niega sin pedir número', async () => {
+    m.canSeeCompensation = false
+    doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'constancia_con_sueldo' })], error: null })
+    expect(await a.aprobarTramite(T1, '')).toEqual({
+      ok: false, error: 'Esta constancia lleva el sueldo: la aprueba alguien de RRHH con acceso a compensación.',
+    })
+    expect(doble.rpcs).toEqual([])
+    expect(doble.de('rrhh_contratos')).toEqual([])
+    expect(doble.de('rrhh_tramite_plantillas')).toEqual([])
+  })
+
+  describe('una constancia', () => {
+    const CUERPO = 'Hacemos constar que {{nombre}} trabaja en {{empresa}}. Constancia {{numero}} del {{fecha_emision}}.'
+    const cargarConstancia = (cuerpo = CUERPO) => {
+      doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'constancia_sin_sueldo' })], error: null })
+      doble.lecturas.set('rrhh_tramite_plantillas', {
+        data: [{ id: 'pl1', modelo: 'constancia_sin_sueldo', nombre: 'v1', cuerpo, activa: true, creada_por_email: '', created_at: '' }], error: null,
+      })
+      doble.colas.set('employees', [
+        { data: [{ id: fila().employee_id, first_name: 'Ana', last_name: 'Pérez', start_date: '2021-03-03', empresa_id: EMP, puesto_id: null, departamento_id: null }], error: null },
+        { data: [{ first_name: 'Michelle', last_name: 'Ruiz', email: 'rrhh@mpl.hn' }], error: null },
+      ])
+      doble.lecturas.set('rrhh_empresas', { data: [{ id: EMP, nombre: 'MPL', razon_social: 'Mercadeo y Publicidad Latina, S.A.' }], error: null })
+      doble.rpcRespuesta = { data: '2026-0001', error: null }
+      almacen.listarSubidas = true
+    }
+
+    it('aprobarla la emite: número, PDF, documento y aprobación; al navegador solo vuelve ok', async () => {
+      cargarConstancia()
+      expect(await a.aprobarTramite(T1, 'Lista para retirar')).toEqual({ ok: true })
+      expect(doble.rpcs).toEqual([{ nombre: 'rrhh_tramite_siguiente_numero', params: { p_empresa_id: EMP } }])
+      expect(almacen.subidas).toHaveLength(1)
+      expect(doble.de('rrhh_documentos', 'insert')).toHaveLength(1)
+      const u = doble.de('rrhh_tramites', 'update')[0]!
+      expect(u.payload).toMatchObject({
+        estado: 'aprobada', numero: '2026-0001', documento_id: 'nuevo', resuelto_por_email: 'rrhh@mpl.hn', resolucion: 'Lista para retirar',
+      })
+      expect(doble.de('rrhh_documentos', 'insert')[0]!.payload).toMatchObject({ fecha_emision: '2026-10-15' })
+      expect(m.revalidatePath).toHaveBeenCalledWith('/portales/rrhh', 'layout')
+    })
+
+    it('si le falta un dato lo dice, sin número ni escritura ni revalidar', async () => {
+      cargarConstancia('{{nombre}} con identidad {{identidad}}')
+      expect(await a.aprobarTramite(T1, '')).toEqual({ ok: false, error: 'No se puede emitir la constancia: faltan datos: identidad.' })
+      expect(doble.rpcs).toEqual([])
+      expect(doble.escriturasHechas()).toEqual([])
+      expect(m.revalidatePath).not.toHaveBeenCalled()
+    })
+
+    it('la vista previa no gasta número, enmascara el número y no escribe', async () => {
+      cargarConstancia()
+      const r = await a.vistaPreviaConstancia(T1)
+      expect(r).toMatchObject({ ok: true, plantilla: 'v1', faltantes: [], desconocidos: [] })
+      if (r.ok) expect(r.cuerpo).toContain(NUMERO_AL_EMITIR)
+      expect(doble.rpcs).toEqual([])
+      expect(doble.escriturasHechas()).toEqual([])
+    })
+
+    it('la vista previa: solo RRHH que resuelve, ni la propia, ni un id inválido', async () => {
+      cargarConstancia()
+      m.role = 'jefatura'
+      expect(await a.vistaPreviaConstancia(T1)).toEqual(SIN_PERMISO)
+      m.role = 'analista_rrhh'
+      expect(await a.vistaPreviaConstancia('x')).toEqual(NO_EXISTE)
+      doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'constancia_sin_sueldo', employee_id: RRHH_ID })], error: null })
+      expect(await a.vistaPreviaConstancia(T1)).toEqual({ ok: false, error: MENSAJE_PROPIO })
+      m.canSeeCompensation = false
+      doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'constancia_con_sueldo' })], error: null })
+      expect(await a.vistaPreviaConstancia(T1)).toEqual({ ok: false, error: MENSAJE_SUELDO })
+      expect(doble.de('rrhh_contratos')).toEqual([])
+    })
   })
 })
 

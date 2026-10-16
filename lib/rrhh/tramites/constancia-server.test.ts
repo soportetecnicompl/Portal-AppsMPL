@@ -1,0 +1,284 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { ambitoUna } from '@/lib/empresas/ambito'
+import { montoDeContrato } from '../contrato-documento'
+import { almacen, doble } from './doble-supabase'
+import { ANA, EMP, EMP_AISA, fila } from './fixtures'
+import { textoDelPdf } from './leer-pdf'
+import { NUMERO_AL_EMITIR, SUELDO_OCULTO } from './marcadores'
+
+vi.mock('@/lib/supabase/server', async () => {
+  const { supabaseFalso } = await import('./doble-supabase')
+  return { getSupabase: () => supabaseFalso }
+})
+
+const s = await import('./constancia-server')
+const AMBITO = ambitoUna(EMP)
+const SUELDO = `HNL ${montoDeContrato(25000)}`
+const CUERPO = 'Hacemos constar que {{nombre}}, identidad {{identidad}}, es {{puesto}} de {{departamento}} en {{empresa}} desde el {{fecha_ingreso}}. Constancia {{numero}} del {{fecha_emision}}.'
+const PERSONA = { id: ANA, first_name: 'Ana', last_name: 'Pérez', start_date: '2021-03-03', empresa_id: EMP, puesto_id: 'pu1', departamento_id: 'de1' }
+const PLANTILLA = { id: 'pl1', nombre: 'v1' }
+
+function cargar(cuerpo = CUERPO, modelo = 'constancia_sin_sueldo', extra: { identidad?: string; contrato?: unknown[]; persona?: unknown } = {}) {
+  doble.lecturas.set('rrhh_tramite_plantillas', { data: [{ id: 'pl1', modelo, nombre: 'v1', cuerpo, activa: true, creada_por_email: '', created_at: '' }], error: null })
+  doble.colas.set('employees', [
+    { data: [extra.persona ?? PERSONA], error: null },
+    { data: [{ first_name: 'Michelle', last_name: 'Ruiz', email: 'rrhh@mpl.hn' }], error: null },
+  ])
+  doble.lecturas.set('rrhh_expediente', { data: [{ identidad: extra.identidad ?? '0801-1990-12345' }], error: null })
+  doble.lecturas.set('rrhh_empresas', { data: [{ id: EMP, nombre: 'MPL', razon_social: 'Mercadeo y Publicidad Latina, S.A.' }], error: null })
+  doble.lecturas.set('rrhh_puestos', { data: [{ nombre: 'Analista' }], error: null })
+  doble.lecturas.set('rrhh_departamentos', { data: [{ nombre: 'Operaciones' }], error: null })
+  doble.lecturas.set('rrhh_contratos', { data: extra.contrato ?? [{ salario_base: 25000, moneda: 'HNL' }], error: null })
+  doble.rpcRespuesta = { data: '2026-0007', error: null }
+  almacen.listarSubidas = true
+}
+
+const AHORA = new Date(Date.UTC(2026, 9, 15, 16))
+const emitir = (tipo: 'constancia_sin_sueldo' | 'constancia_con_sueldo' = 'constancia_sin_sueldo') =>
+  s.emitirConstanciaEn({ ambito: AMBITO, tramite: fila({ tipo, datos: { destinatario: 'Embajada' } }), email: 'rrhh@mpl.hn', hoy: '2026-10-15', resolucion: '', ahora: AHORA })
+
+/** Las líneas del PDF unidas por espacio: una frase partida al final de una línea se vuelve a juntar. */
+const textoPlano = async (bytes: Uint8Array) => (await textoDelPdf(bytes)).replace(/\n/g, ' ')
+
+const nadaEscrito = () => {
+  expect(doble.rpcs).toEqual([])
+  expect(almacen.subidas).toEqual([])
+  expect(doble.escriturasHechas()).toEqual([])
+}
+
+beforeEach(() => {
+  doble.reiniciar()
+  almacen.reiniciar()
+})
+
+describe('emitirConstanciaEn', () => {
+  it('sin sueldo: no lee rrhh_contratos, numera, sube el PDF, lo verifica, lo registra y recién entonces aprueba', async () => {
+    cargar()
+    expect(await emitir()).toEqual({ ok: true, numero: '2026-0007' })
+    expect(doble.de('rrhh_contratos')).toEqual([])
+    expect(doble.rpcs).toEqual([{ nombre: 'rrhh_tramite_siguiente_numero', params: { p_empresa_id: EMP } }])
+    // La plantilla se lee UNA vez: la misma fila sirve para la comprobación y para el PDF.
+    expect(doble.de('rrhh_tramite_plantillas')).toHaveLength(1)
+
+    const texto = await textoPlano(almacen.subidas[0]!.bytes)
+    for (const parte of ['Ana Pérez', '0801-1990-12345', 'Analista', 'Operaciones', 'Mercadeo y Publicidad Latina, S.A.', '3 de marzo de 2021', '2026-0007', '15 de octubre de 2026', 'Michelle Ruiz']) {
+      expect(texto, parte).toContain(parte)
+    }
+    expect(texto).not.toContain(montoDeContrato(25000))
+    expect(texto).not.toMatch(/\{|\}|undefined|null|«/)
+
+    const subida = almacen.subidas[0]!
+    expect(subida.path.startsWith(`${ANA}/`)).toBe(true)
+    expect(subida.contentType).toBe('application/pdf')
+    expect(subida.upsert).toBe(false)
+    expect(almacen.listados).toHaveLength(1)
+    expect(doble.de('rrhh_documentos', 'insert')[0]!.payload).toMatchObject({
+      employee_id: ANA, tipo: 'constancia', tramite_id: fila().id, subido_por_email: 'rrhh@mpl.hn',
+      fecha_emision: '2026-10-15', storage_path: subida.path, tipo_mime: 'application/pdf', tamano_bytes: subida.tamano,
+    })
+    const u = doble.de('rrhh_tramites', 'update')
+    expect(u).toHaveLength(1)
+    expect(u[0]!.payload).toMatchObject({
+      estado: 'aprobada', documento_id: 'nuevo', numero: '2026-0007', resuelto_por_email: 'rrhh@mpl.hn',
+      resuelto_el: AHORA.toISOString(), resolucion: '',
+      datos: { destinatario: 'Embajada', plantilla: PLANTILLA },
+    })
+    const datos = (u[0]!.payload as { datos: { texto: string } }).datos
+    expect(datos.texto).toContain('Constancia 2026-0007 del 15 de octubre de 2026')
+    expect(u[0]!.filtros).toEqual(expect.arrayContaining(['eq:estado=pendiente', `eq:empresa_id=${EMP}`]))
+    expect(doble.anotaciones.findIndex(a => a.tabla === 'rrhh_documentos')).toBeLessThan(doble.anotaciones.findIndex(a => a.tabla === 'rrhh_tramites' && a.op === 'update'))
+    expect(almacen.borrados).toEqual([])
+  })
+
+  it('con sueldo: el sueldo está en el PDF', async () => {
+    cargar(`${CUERPO} Gana {{sueldo}}.`, 'constancia_con_sueldo')
+    expect((await emitir('constancia_con_sueldo')).ok).toBe(true)
+    expect(await textoPlano(almacen.subidas[0]!.bytes)).toContain(SUELDO)
+    expect(doble.de('rrhh_contratos')[0]!.filtros).toEqual(expect.arrayContaining([`eq:employee_id=${ANA}`, 'eq:vigente=true']))
+  })
+
+  it('un dato faltante no pide número ni sube nada: sin contrato vigente o sin identidad', async () => {
+    cargar(`${CUERPO} Gana {{sueldo}}.`, 'constancia_con_sueldo', { contrato: [] })
+    expect(await emitir('constancia_con_sueldo')).toEqual({ ok: false, error: 'No se puede emitir la constancia: faltan datos: sueldo.' })
+    nadaEscrito()
+    doble.reiniciar()
+    cargar(CUERPO, 'constancia_sin_sueldo', { identidad: '' })
+    expect(await emitir()).toEqual({ ok: false, error: 'No se puede emitir la constancia: faltan datos: identidad.' })
+    nadaEscrito()
+  })
+
+  it('un marcador desconocido tampoco', async () => {
+    cargar('{{colaboradr}} trabaja aquí')
+    expect(await emitir()).toEqual({ ok: false, error: 'No se puede emitir la constancia: la plantilla usa marcadores que no existen: colaboradr.' })
+    nadaEscrito()
+  })
+
+  it.each(['Hacemos constar que {{nombre} trabaja aquí', 'Hacemos constar que {{{nombre}}} trabaja aquí', 'Llave suelta } en {{nombre}}'])(
+    'una llave suelta en el texto resuelto (%s) no se imprime: se niega sin número', async cuerpo => {
+      cargar(cuerpo)
+      const r = await emitir()
+      expect(r.ok).toBe(false)
+      if (!r.ok) expect(r.error).toMatch(/^No se puede emitir la constancia: .*llaves/)
+      nadaEscrito()
+    })
+
+  it('un carácter que el PDF no escribe se niega ANTES del número', async () => {
+    cargar(`${CUERPO} → listo`)
+    const r = await emitir()
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.error).toMatch(/^El texto tiene caracteres que el PDF no puede escribir: «→»/)
+    nadaEscrito()
+  })
+
+  it('un texto demasiado largo se niega ANTES del número', async () => {
+    cargar(`${CUERPO}\n${'línea\n'.repeat(2000)}`)
+    const r = await emitir()
+    expect(r).toEqual({ ok: false, error: 'El texto es demasiado largo: la constancia no puede pasar de 20 páginas.' })
+    nadaEscrito()
+  })
+
+  it('sin plantilla activa lo dice y no hace nada', async () => {
+    cargar()
+    doble.lecturas.set('rrhh_tramite_plantillas', { data: [], error: null })
+    expect(await emitir()).toEqual({
+      ok: false, error: 'No hay una plantilla activa de «Constancia de trabajo». Cárgala en Catálogos > Plantillas de constancia.',
+    })
+    nadaEscrito()
+  })
+
+  it('una persona de otra empresa es "no existe"', async () => {
+    cargar(CUERPO, 'constancia_sin_sueldo', { persona: { ...PERSONA, empresa_id: EMP_AISA } })
+    expect(await emitir()).toEqual({ ok: false, error: 'Ese trámite no existe' })
+    nadaEscrito()
+  })
+
+  it('un trámite de otra empresa o ya resuelto no se emite', async () => {
+    cargar()
+    const base = { ambito: AMBITO, email: 'rrhh@mpl.hn', hoy: '2026-10-15', resolucion: '', ahora: AHORA }
+    expect(await s.emitirConstanciaEn({ ...base, tramite: fila({ tipo: 'constancia_sin_sueldo', empresa_id: EMP_AISA }) }))
+      .toEqual({ ok: false, error: 'Ese trámite no existe' })
+    expect((await s.emitirConstanciaEn({ ...base, tramite: fila({ tipo: 'constancia_sin_sueldo', estado: 'aprobada' }) })).ok).toBe(false)
+    expect(await s.emitirConstanciaEn({ ...base, tramite: fila() })).toEqual({ ok: false, error: 'Ese trámite no es una constancia' })
+    nadaEscrito()
+  })
+
+  it('si la numeración falla no se sube nada', async () => {
+    cargar()
+    doble.rpcRespuesta = { data: null, error: { message: 'deadlock' } }
+    expect(await emitir()).toEqual({ ok: false, error: 'No se pudo asignar el número de la constancia. Inténtalo de nuevo.' })
+    expect(almacen.subidas).toEqual([])
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('si la subida falla, no se registra ni se aprueba', async () => {
+    cargar()
+    almacen.errorSubida = { message: 'bucket caído' }
+    expect(await emitir()).toEqual({ ok: false, error: 'No se pudo guardar el PDF de la constancia. Inténtalo de nuevo.' })
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('si el objeto subido no se puede verificar, se borra y no se registra', async () => {
+    cargar()
+    almacen.listarSubidas = false
+    expect((await emitir()).ok).toBe(false)
+    expect(almacen.borrados).toEqual([almacen.subidas[0]!.path])
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('si la fila del documento no se inserta, se borra el objeto y no se aprueba', async () => {
+    cargar()
+    doble.escrituras.set('rrhh_documentos', { data: null, error: { message: 'El trámite tiene que estar pendiente y ser de la misma persona y empresa' } })
+    expect(await emitir()).toEqual({ ok: false, error: 'No se pudo guardar el PDF de la constancia. Inténtalo de nuevo.' })
+    expect(almacen.borrados).toEqual([almacen.subidas[0]!.path])
+    expect(doble.de('rrhh_tramites', 'update')).toEqual([])
+  })
+
+  it('si la aprobación final no toca la fila se borran el documento y el objeto', async () => {
+    cargar()
+    doble.escrituras.set('rrhh_tramites', { data: [], error: null })
+    expect(await emitir()).toEqual({ ok: false, error: 'El trámite cambió mientras tanto: recarga la página' })
+    const borrado = doble.de('rrhh_documentos', 'delete')
+    expect(borrado).toHaveLength(1)
+    expect(borrado[0]!.filtros).toEqual(expect.arrayContaining(['eq:id=nuevo', `eq:tramite_id=${fila().id}`]))
+    expect(almacen.borrados).toEqual([almacen.subidas[0]!.path])
+  })
+
+  it('dos de RRHH aprueban a la vez: gana uno y el otro no deja documento ni objeto', async () => {
+    cargar()
+    doble.colas.set('employees', [
+      { data: [PERSONA], error: null }, { data: [PERSONA], error: null },
+      { data: [{ first_name: 'Michelle', last_name: 'Ruiz', email: 'rrhh@mpl.hn' }], error: null },
+      { data: [{ first_name: 'Michelle', last_name: 'Ruiz', email: 'rrhh@mpl.hn' }], error: null },
+    ])
+    // Como la base: el primer UPDATE con estado = 'pendiente' en el WHERE toca la fila; el segundo, cero.
+    let tocadas = 0
+    const original = doble.escrituras.get.bind(doble.escrituras)
+    const espia = vi.spyOn(doble.escrituras, 'get').mockImplementation(t => {
+      if (t !== 'rrhh_tramites') return original(t)
+      return { data: tocadas++ === 0 ? [{ id: fila().id }] : [], error: null }
+    })
+    let r: unknown[]
+    try {
+      r = await Promise.all([emitir(), emitir()])
+    } finally {
+      espia.mockRestore()
+    }
+    expect(r).toEqual(expect.arrayContaining([
+      { ok: true, numero: '2026-0007' }, { ok: false, error: 'El trámite cambió mientras tanto: recarga la página' },
+    ]))
+    expect(almacen.subidas).toHaveLength(2)
+    expect(almacen.borrados).toHaveLength(1)
+    expect(doble.de('rrhh_documentos', 'insert')).toHaveLength(2)
+    expect(doble.de('rrhh_documentos', 'delete')).toHaveLength(1)
+    const quedan = almacen.subidas.map(x => x.path).filter(p => !almacen.borrados.includes(p))
+    expect(quedan).toHaveLength(1)
+  })
+})
+
+describe('getVistaPreviaConstancia', () => {
+  it('enmascara el sueldo y el número: el dato real nunca sale', async () => {
+    cargar(`${CUERPO} Gana {{sueldo}}.`, 'constancia_con_sueldo')
+    const r = await s.getVistaPreviaConstancia(AMBITO, fila({ tipo: 'constancia_con_sueldo' }), '2026-10-15')
+    expect(r.ok).toBe(true)
+    if (r.ok) {
+      expect(r.plantilla).toBe('v1')
+      expect(r.cuerpo).toContain(SUELDO_OCULTO)
+      expect(r.cuerpo).toContain(NUMERO_AL_EMITIR)
+      expect(r.cuerpo).not.toContain(montoDeContrato(25000))
+      expect(r.cuerpo).not.toContain('2026-0007')
+      expect(r.faltantes).toEqual([])
+      expect(r.desconocidos).toEqual([])
+    }
+    nadaEscrito()
+  })
+
+  it('dice lo que falta y lo desconocido, sin escribir nada', async () => {
+    cargar(`${CUERPO} {{colaboradr}}`, 'constancia_sin_sueldo', { identidad: '' })
+    const r = await s.getVistaPreviaConstancia(AMBITO, fila({ tipo: 'constancia_sin_sueldo' }), '2026-10-15')
+    expect(r).toMatchObject({ ok: true, faltantes: ['identidad'], desconocidos: ['colaboradr'] })
+    expect(doble.de('rrhh_contratos')).toEqual([])
+    nadaEscrito()
+  })
+
+  it('sin sueldo cargado, la vista previa lo marca como faltante en vez de enmascararlo', async () => {
+    cargar(`${CUERPO} Gana {{sueldo}}.`, 'constancia_con_sueldo', { contrato: [] })
+    const r = await s.getVistaPreviaConstancia(AMBITO, fila({ tipo: 'constancia_con_sueldo' }), '2026-10-15')
+    expect(r).toMatchObject({ ok: true, faltantes: ['sueldo'] })
+  })
+
+  it('una persona fuera del ámbito es "no existe"', async () => {
+    cargar(CUERPO, 'constancia_sin_sueldo', { persona: { ...PERSONA, empresa_id: EMP_AISA } })
+    expect(await s.getVistaPreviaConstancia(AMBITO, fila({ tipo: 'constancia_sin_sueldo' }), '2026-10-15'))
+      .toEqual({ ok: false, error: 'Ese trámite no existe' })
+  })
+})
+
+describe('el módulo', () => {
+  it('la consola solo recibe mensajes', async () => {
+    const { readFileSync } = await import('node:fs')
+    const fuente = readFileSync('lib/rrhh/tramites/constancia-server.ts', 'utf8')
+    for (const l of fuente.split(/\r?\n/).filter(x => x.includes('console.'))) {
+      expect(l).toMatch(/console\.error\('[^']*'(, [a-zA-Z.?]+\.message( \?\? '[^']*')?)?\)/)
+    }
+  })
+})

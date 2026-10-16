@@ -2,12 +2,15 @@
 import { revalidatePath } from 'next/cache'
 import { miColaboradorId, requireRrhhPerms, type ContextoRrhh } from '@/lib/rrhh/guard'
 import { puedeResolverTramites } from '@/lib/rrhh/permissions'
+import { fechaEnHonduras } from '@/lib/fechas'
 import { aprobarLibreEn, rechazarTramiteEn, TIPOS_APROBABLES, TODAVIA_NO } from './admin-server'
+import { emitirConstanciaEn, getVistaPreviaConstancia, type VistaPrevia } from './constancia-server'
 import { puedeResolver, type ActorTramite } from './estados'
 import { motivoRechazoSchema, plantillaSchema, resolucionSchema } from './esquemas'
 import { esUuid, falloDelGuard, NO_EXISTE, primerError, type Fallo } from './guard-tramites'
 import { activarPlantillaEn, crearPlantillaEn, PLANTILLA_NO_EXISTE, validarPlantilla } from './plantillas-server'
 import { getTramite } from './tramites-server'
+import { esConstancia } from './tipos'
 
 /**
  * La bandeja de RRHH: aprobar y rechazar (el PR 3 suma emitir constancias, crear la ausencia del
@@ -21,8 +24,9 @@ import { getTramite } from './tramites-server'
  *
  * ── Antes de escribir ──
  * `puedeResolver` vuelve a decidir con la fila leída CON ÁMBITO: el propio (por persona o por correo),
- * un final, o la constancia con sueldo sin compensación se niegan sin tocar nada. En este PR solo se
- * aprueba lo que está en `TIPOS_APROBABLES` (la solicitud libre); rechazar vale para todo tipo.
+ * un final, o la constancia con sueldo sin compensación se niegan sin tocar nada. Solo se aprueba lo
+ * que está en `TIPOS_APROBABLES` (la solicitud libre y las constancias, que se aprueban emitiéndolas:
+ * número, PDF y documento antes del update); rechazar vale para todo tipo.
  *
  * ── La escritura ──
  * Un solo update con `estado = 'pendiente'` en el WHERE y todos los campos de la resolución: si otra
@@ -64,6 +68,17 @@ export async function aprobarTramite(id: string, resolucion: unknown): Promise<R
   const d = puedeResolver(t, 'aprobada', g.actor)
   if (!d.ok) return d
   if (!TIPOS_APROBABLES.has(t.tipo)) return { ok: false, error: TODAVIA_NO }
+  if (esConstancia(t.tipo)) {
+    // Aprobar una constancia ES emitirla: sin documento no hay aprobación (constancia-server.ts).
+    // Un solo instante: la fecha de Honduras del PDF y `resuelto_el` no pueden caer en días distintos.
+    const ahora = new Date()
+    const e = await emitirConstanciaEn({
+      ambito: g.ctx.ambito, tramite: t, email: g.actor.email, hoy: fechaEnHonduras(ahora), resolucion: r.data, ahora,
+    })
+    if (!e.ok) return e
+    revalidatePath(RUTA, 'layout')
+    return { ok: true }
+  }
   const error = await aprobarLibreEn(g.ctx.ambito, t.id, g.actor.email, r.data)
   if (error) return { ok: false, error }
   revalidatePath(RUTA, 'layout')
@@ -84,6 +99,23 @@ export async function rechazarTramite(id: string, motivo: unknown): Promise<Resu
   if (error) return { ok: false, error }
   revalidatePath(RUTA, 'layout')
   return { ok: true }
+}
+
+/**
+ * El texto que se va a emitir, con el sueldo y el número enmascarados; no gasta número ni escribe.
+ * Solo para quien podría aprobarla (`puedeResolver` con 'aprobada': ni la propia, ni la con sueldo
+ * sin compensación).
+ */
+export async function vistaPreviaConstancia(id: string): Promise<VistaPrevia> {
+  const g = await exigirResolutor()
+  if (!g.ok) return g
+  if (!esUuid(id)) return NO_EXISTE
+  const t = await getTramite(g.ctx.ambito, id)
+  if (!t) return NO_EXISTE
+  if (!esConstancia(t.tipo)) return { ok: false, error: 'Ese trámite no es una constancia' }
+  const d = puedeResolver(t, 'aprobada', g.actor)
+  if (!d.ok) return d
+  return getVistaPreviaConstancia(g.ctx.ambito, t, fechaEnHonduras())
 }
 
 /**
