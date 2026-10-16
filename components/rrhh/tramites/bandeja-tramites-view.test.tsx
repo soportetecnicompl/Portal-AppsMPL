@@ -114,8 +114,8 @@ describe('BandejaTramitesView: qué se puede hacer en cada renglón', () => {
     expect(within(fila).getAllByText(MENSAJE_PROPIO)).toHaveLength(1)
   })
 
-  it('una constancia no se aprueba en este PR: explica por qué y deja rechazar', () => {
-    render(<BandejaTramitesView {...props} tramites={[t({ tipo: 'constancia_sin_sueldo', noAprobar: TODAVIA_NO })]} />)
+  it('un permiso especial todavía no se aprueba: explica por qué y deja rechazar', () => {
+    render(<BandejaTramitesView {...props} tramites={[t({ tipo: 'permiso_especial', noAprobar: TODAVIA_NO })]} />)
     expect(screen.queryByRole('button', { name: /Aprobar/ })).toBeNull()
     expect(screen.getByText(TODAVIA_NO)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Rechazar' })).toBeInTheDocument()
