@@ -38,10 +38,13 @@ export function PlantillasConstanciaView({ plantillas }: { plantillas: Plantilla
   const enCurso = useRef(false)
   const [aviso, setAviso] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // La versión cuya activación se está confirmando: activar cambia las constancias de TODAS las empresas.
+  const [confirmando, setConfirmando] = useState<string | null>(null)
 
   function activar(p: PlantillaConstancia) {
     if (enCurso.current) return
     enCurso.current = true
+    setConfirmando(null)
     setAviso(null)
     setError(null)
     startTransition(async () => {
@@ -114,13 +117,31 @@ export function PlantillasConstanciaView({ plantillas }: { plantillas: Plantilla
                         </span>
                         <span className="block">Creada por {p.creada_por_email || 'alguien de RRHH'} el {diaDe(p.created_at)}</span>
                       </div>
-                      {!p.activa && (
+                      {!p.activa && confirmando !== p.id && (
                         <Button tamano="sm" variante="terciario" disabled={isPending}
-                                aria-label={`Activar esta versión: ${p.nombre}`} onClick={() => activar(p)}>
+                                aria-label={`Activar esta versión: ${p.nombre}`}
+                                onClick={() => { setAviso(null); setError(null); setConfirmando(p.id) }}>
                           Activar esta versión
                         </Button>
                       )}
                     </div>
+                    {!p.activa && confirmando === p.id && (
+                      <div className="bg-warning-10 border border-warning-150/25 rounded-sm p-3 space-y-2">
+                        <p className="text-xs text-ink-100">
+                          «{p.nombre}» se usará en las constancias nuevas de TODAS las empresas. La versión
+                          activa de ahora queda guardada, inactiva.
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <Button tamano="sm" cargando={isPending} disabled={isPending}
+                                  aria-label={`Confirmar activación de ${p.nombre}`} onClick={() => activar(p)}>
+                            Confirmar activación
+                          </Button>
+                          <Button tamano="sm" variante="terciario" disabled={isPending} onClick={() => setConfirmando(null)}>
+                            Cancelar
+                          </Button>
+                        </div>
+                      </div>
+                    )}
                     <details className="text-xs">
                       <summary className="cursor-pointer text-brand-60 font-semibold">Ver el texto y la vista previa</summary>
                       <div className="grid gap-2 mt-2 lg:grid-cols-2">

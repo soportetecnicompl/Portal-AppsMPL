@@ -133,6 +133,17 @@ function noImprimibles(texto: string, fuente: PDFFont): string[] {
   return malos
 }
 
+/**
+ * Los caracteres de `texto` que la constancia no podría escribir, con la MISMA limpieza (NFC, sin
+ * ancho cero) y la misma fuente que `generarConstanciaPdf`. Sin IO: crea un documento en memoria solo
+ * para tener la fuente. Lo usa Catálogos al guardar una plantilla, para no aceptar una que después no
+ * se podría emitir. Vacío si todo se puede escribir.
+ */
+export async function caracteresNoImprimibles(texto: string): Promise<string[]> {
+  const doc = await PDFDocument.create({ updateMetadata: false })
+  return noImprimibles(limpiar(texto), await doc.embedFont(StandardFonts.Helvetica))
+}
+
 export async function generarConstanciaPdf(entrada: EntradaConstancia): Promise<Uint8Array> {
   const e: EntradaConstancia = {
     ...entrada,

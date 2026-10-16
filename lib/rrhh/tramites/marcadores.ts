@@ -88,3 +88,21 @@ export function sueldoDeConstancia(salario: number | null | undefined, moneda: s
   const m = (moneda ?? '').trim()
   return monto === '' || m === '' ? '' : `${m} ${monto}`
 }
+
+/** Los mismos `{{...}}` que reconoce `resolverMarcadores`, en el mismo orden de búsqueda. */
+const SPAN_MARCADOR = /\{\{[^{}]*\}\}/g
+const MAX_FRAGMENTO = 15
+
+/**
+ * Una llave `{` o `}` que no es parte de un `{{marcador}}` (`{{nombre}`, `{{{nombre}}}`, `{{nom{bre}}`,
+ * `{nombre}}`): saldría impresa tal cual en la carta. Una constancia no tiene uso legítimo para las
+ * llaves, así que cualquier llave que quede fuera de un marcador es un error. Equivale a resolver con
+ * datos sin llaves y buscar llaves en el resultado, pero devuelve el trozo del TEXTO ORIGINAL alrededor
+ * de la primera (hasta ~30 caracteres), para que quien escribe sepa dónde está. Null si no hay.
+ */
+export function llavesSueltas(cuerpo: string): string | null {
+  const sinMarcadores = cuerpo.replace(SPAN_MARCADOR, s => ' '.repeat(s.length))
+  const i = sinMarcadores.search(/[{}]/)
+  if (i === -1) return null
+  return cuerpo.slice(Math.max(0, i - MAX_FRAGMENTO), i + MAX_FRAGMENTO).replace(/\s+/g, ' ').trim()
+}

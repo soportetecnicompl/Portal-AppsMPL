@@ -6,8 +6,7 @@ import { aprobarLibreEn, rechazarTramiteEn, TIPOS_APROBABLES, TODAVIA_NO } from 
 import { puedeResolver, type ActorTramite } from './estados'
 import { motivoRechazoSchema, plantillaSchema, resolucionSchema } from './esquemas'
 import { esUuid, falloDelGuard, NO_EXISTE, primerError, type Fallo } from './guard-tramites'
-import { DATOS_DE_EJEMPLO, resolverConstancia } from './marcadores'
-import { activarPlantillaEn, crearPlantillaEn, PLANTILLA_NO_EXISTE } from './plantillas-server'
+import { activarPlantillaEn, crearPlantillaEn, PLANTILLA_NO_EXISTE, validarPlantilla } from './plantillas-server'
 import { getTramite } from './tramites-server'
 
 /**
@@ -90,18 +89,17 @@ export async function rechazarTramite(id: string, motivo: unknown): Promise<Resu
 /**
  * Una versión nueva de una plantilla de constancia, inactiva. Se valida al GUARDAR con la misma
  * resolución que la emisión: un marcador que su modelo no conoce (`{{sueldo}}` en la sin sueldo, un
- * error de tecleo, un `{{...}}` mal formado) la rechaza, así no se guarda una plantilla que después
- * no se podría emitir. Editar es esto mismo: una versión nueva, que se activa aparte.
+ * error de tecleo, un `{{...}}` mal formado) la rechaza, y también una llave suelta, la falta de
+ * `{{nombre}}` o un carácter que el PDF no escribe (`validarPlantilla`): así no se guarda una
+ * plantilla que después no se podría emitir. Editar es esto mismo: una versión nueva, que se activa aparte.
  */
 export async function crearPlantillaConstancia(entrada: unknown): Promise<{ ok: true; id: string } | Fallo> {
   const g = await exigirResolutor()
   if (!g.ok) return g
   const p = plantillaSchema.safeParse(entrada)
   if (!p.success) return { ok: false, error: primerError(p.error) }
-  const { desconocidos } = resolverConstancia(p.data.cuerpo, p.data.modelo, DATOS_DE_EJEMPLO)
-  if (desconocidos.length > 0) {
-    return { ok: false, error: `La plantilla usa marcadores que no existen en este modelo: ${desconocidos.join(', ')}` }
-  }
+  const invalida = await validarPlantilla(p.data)
+  if (invalida) return { ok: false, error: invalida }
   const r = await crearPlantillaEn(p.data, g.ctx.email)
   if (!r.ok) return r
   revalidatePath(RUTA, 'layout')

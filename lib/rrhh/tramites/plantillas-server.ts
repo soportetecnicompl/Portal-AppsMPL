@@ -1,7 +1,9 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
+import { CaracterNoImprimibleError, caracteresNoImprimibles } from './constancia-pdf'
 import type { DatosPlantilla } from './esquemas'
 import type { Fallo } from './guard-tramites'
+import { DATOS_DE_EJEMPLO, llavesSueltas, resolverConstancia } from './marcadores'
 import { esConstancia, type ModeloConstancia } from './tipos'
 
 /**
@@ -50,10 +52,58 @@ export async function getPlantillaActiva(modelo: ModeloConstancia): Promise<Plan
   return p && p.modelo === modelo && p.activa === true ? p : null
 }
 
-const NO_GUARDO: Fallo = { ok: false, error: 'No se pudo guardar la plantilla. Inténtalo de nuevo en un momento.' }
+/**
+ * Lo que una plantilla tiene que cumplir para guardarse, además del esquema: que se pueda emitir. Se
+ * comprueba al GUARDAR para no activar una plantilla con la que después fallaría cada emisión.
+ * Devuelve el primer motivo, en una frase para la persona, o null.
+ *  1. Ningún marcador que su modelo no conozca (`{{sueldo}}` en la sin sueldo, typos, mal formados).
+ *  2. Ninguna llave fuera de un marcador: saldría impresa.
+ *  3. `{{nombre}}` presente: sin él la constancia no dice de quién es, y una carta pegada con un
+ *     nombre real certificaría a esa persona para todos.
+ *  4. Texto y nombre escribibles por el PDF (misma limpieza y misma fuente que la emisión).
+ */
+export async function validarPlantilla(datos: DatosPlantilla): Promise<string | null> {
+  const r = resolverConstancia(datos.cuerpo, datos.modelo, DATOS_DE_EJEMPLO)
+  if (r.desconocidos.length > 0) return `La plantilla usa marcadores que no existen en este modelo: ${r.desconocidos.join(', ')}`
+  const suelta = llavesSueltas(datos.cuerpo)
+  if (suelta !== null) {
+    return `La plantilla tiene llaves sueltas que saldrían impresas en la constancia: «${suelta}». ` +
+      'Los marcadores van con dos llaves de cada lado, como {{nombre}}.'
+  }
+  if (!r.usados.includes('nombre')) return 'La plantilla tiene que usar {{nombre}}: sin él, la constancia no dice de quién es.'
+  const enCuerpo = await caracteresNoImprimibles(datos.cuerpo)
+  if (enCuerpo.length > 0) return new CaracterNoImprimibleError(enCuerpo).message
+  const enNombre = await caracteresNoImprimibles(datos.nombre)
+  if (enNombre.length > 0) return new CaracterNoImprimibleError(enNombre).message.replace(/^El texto/, 'El nombre de la versión')
+  return null
+}
 
-/** Inserta una versión ya validada. Nace inactiva; quién la creó lo pasa la acción, desde la sesión. */
+const NO_GUARDO: Fallo = { ok: false, error: 'No se pudo guardar la plantilla. Inténtalo de nuevo en un momento.' }
+const NOMBRE_REPETIDO: Fallo = { ok: false, error: 'Ya hay una versión de esta constancia con ese nombre: ponle otro para distinguirlas.' }
+
+const comparable = (s: string) => s.normalize('NFC').replace(/[​-‍﻿⁠]/g, '').trim().toLowerCase()
+
+/**
+ * Inserta una versión ya validada. Nace inactiva; quién la creó lo pasa la acción, desde la sesión.
+ * Antes, mira que el modelo no tenga ya una versión con ese nombre (sin distinguir mayúsculas ni
+ * espacios): la lista y la confirmación de activar nombran la versión, y dos iguales se confunden.
+ * Es de MEJOR ESFUERZO: la tabla no tiene un único por nombre, así que dos guardados simultáneos con
+ * el mismo nombre podrían pasar los dos.
+ */
 export async function crearPlantillaEn(datos: DatosPlantilla, email: string): Promise<{ ok: true; id: string } | Fallo> {
+  const { data: existentes, error: errorLectura } = await getSupabase()
+    .from('rrhh_tramite_plantillas')
+    .select('id,modelo,nombre')
+    .eq('modelo', datos.modelo)
+  if (errorLectura) {
+    console.error('Trámites: no se pudieron leer las plantillas antes de guardar una:', errorLectura.message)
+    return NO_GUARDO
+  }
+  const nombre = comparable(datos.nombre)
+  const repetido = ((existentes ?? []) as { modelo?: unknown; nombre?: unknown }[])
+    .some(f => f.modelo === datos.modelo && typeof f.nombre === 'string' && comparable(f.nombre) === nombre)
+  if (repetido) return NOMBRE_REPETIDO
+
   const { data, error } = await getSupabase()
     .from('rrhh_tramite_plantillas')
     .insert({ modelo: datos.modelo, nombre: datos.nombre, cuerpo: datos.cuerpo, activa: false, creada_por_email: email })

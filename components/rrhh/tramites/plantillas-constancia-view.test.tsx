@@ -37,7 +37,24 @@ async function escribir(nombre: string, cuerpo: string) {
   return form
 }
 
+async function activarConConfirmacion() {
+  await userEvent.click(screen.getByRole('button', { name: 'Activar esta versión: Versión nueva' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Confirmar activación de Versión nueva' }))
+}
+
 describe('PlantillasConstanciaView', () => {
+  it('activar pide confirmación, nombra la versión y dice que vale para todas las empresas', async () => {
+    render(<PlantillasConstanciaView plantillas={PLANTILLAS} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Activar esta versión: Versión nueva' }))
+    expect(m.activar).not.toHaveBeenCalled()
+    const nueva = screen.getByRole('listitem', { name: 'Versión nueva' })
+    expect(within(nueva).getByText(/«Versión nueva» se usará en las constancias nuevas de TODAS las empresas/)).toBeInTheDocument()
+    await userEvent.click(within(nueva).getByRole('button', { name: 'Cancelar' }))
+    expect(m.activar).not.toHaveBeenCalled()
+    expect(within(nueva).queryByText(/TODAS las empresas/)).toBeNull()
+    expect(within(nueva).getByRole('button', { name: 'Activar esta versión: Versión nueva' })).toBeInTheDocument()
+  })
+
   it('lista las versiones de cada modelo con su estado, quién la creó y la fecha', () => {
     render(<PlantillasConstanciaView plantillas={PLANTILLAS} />)
     const vieja = screen.getByRole('listitem', { name: 'Versión vieja' })
@@ -67,7 +84,7 @@ describe('PlantillasConstanciaView', () => {
 
   it('activar llama a la acción con la versión, avisa y refresca', async () => {
     render(<PlantillasConstanciaView plantillas={PLANTILLAS} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Activar esta versión: Versión nueva' }))
+    await activarConConfirmacion()
     expect(m.activar).toHaveBeenCalledWith(P2)
     expect(await screen.findByText(/«Versión nueva» quedó activa/)).toBeInTheDocument()
     expect(m.refresh).toHaveBeenCalled()
@@ -76,14 +93,14 @@ describe('PlantillasConstanciaView', () => {
   it('si ya estaba activa, lo dice', async () => {
     m.activar.mockResolvedValue({ ok: true, yaEstabaActiva: true })
     render(<PlantillasConstanciaView plantillas={PLANTILLAS} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Activar esta versión: Versión nueva' }))
+    await activarConConfirmacion()
     expect(await screen.findByText(/ya era la activa/)).toBeInTheDocument()
   })
 
   it('un error al activar queda en una alerta', async () => {
     m.activar.mockResolvedValue({ ok: false, error: 'La plantilla no existe' })
     render(<PlantillasConstanciaView plantillas={PLANTILLAS} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Activar esta versión: Versión nueva' }))
+    await activarConConfirmacion()
     expect(await screen.findByRole('alert')).toHaveTextContent('La plantilla no existe')
     expect(m.refresh).not.toHaveBeenCalled()
   })

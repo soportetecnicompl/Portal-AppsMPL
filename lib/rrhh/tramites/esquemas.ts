@@ -108,15 +108,25 @@ export function filaDeNuevo(t: NuevoTramiteSimple): {
 }
 
 /**
+ * Los caracteres de ancho cero que el PDF quita al limpiar (`constancia-pdf.ts`, que es server-only y
+ * no se puede importar acá): un texto hecho solo de ellos está vacío, aunque `trim` no lo vea así.
+ */
+const ANCHO_CERO = /[​-‍﻿⁠]/g
+
+function tieneAlgoVisible(s: string): boolean {
+  return s.normalize('NFC').replace(ANCHO_CERO, '').trim() !== ''
+}
+
+/**
  * Una versión nueva de una plantilla de constancia. Las plantillas no se editan: se versionan. Los
  * topes espejan los CHECK de la migración (que miden con `btrim`). Sin `activa` ni correo: una versión
  * nace inactiva y quién la creó sale de la sesión.
  */
 export const plantillaSchema = z.object({
   modelo: z.enum(MODELOS_CONSTANCIA, { error: 'El modelo no es válido' }),
-  nombre: z.string().trim().min(1, 'La versión necesita un nombre')
+  nombre: z.string().trim().refine(tieneAlgoVisible, 'La versión necesita un nombre')
     .max(MAX_NOMBRE_PLANTILLA, `El nombre no puede pasar de ${MAX_NOMBRE_PLANTILLA} caracteres`),
-  cuerpo: z.string().trim().min(1, 'Pega el texto de la constancia')
+  cuerpo: z.string().trim().refine(tieneAlgoVisible, 'Pega el texto de la constancia')
     .max(MAX_CUERPO_PLANTILLA, `El texto no puede pasar de ${MAX_CUERPO_PLANTILLA} caracteres`),
 })
 export type DatosPlantilla = z.infer<typeof plantillaSchema>

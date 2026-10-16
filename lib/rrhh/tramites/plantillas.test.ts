@@ -79,6 +79,14 @@ describe('plantillaSchema', () => {
   })
 })
 
+describe('caracteresNoImprimibles (constancia-pdf)', () => {
+  it('con la misma limpieza que el PDF: NFC y sin ancho cero', async () => {
+    const { caracteresNoImprimibles } = await import('./constancia-pdf')
+    expect(await caracteresNoImprimibles('Ña¿¡ “comillas” é​﻿⁠\n\t')).toEqual([])
+    expect(await caracteresNoImprimibles('a → b 😀 →')).toEqual(['→', '😀'])
+  })
+})
+
 describe('crearPlantillaConstancia', () => {
   it('guarda una versión nueva, inactiva, con quién la creó', async () => {
     expect(await a.crearPlantillaConstancia(NUEVA)).toEqual({ ok: true, id: 'nuevo' })
@@ -110,8 +118,77 @@ describe('crearPlantillaConstancia', () => {
     expect(r).toEqual({ ok: true, id: 'nuevo' })
   })
 
-  it('un texto sin marcadores se acepta: el texto legal lo decide RRHH', async () => {
-    expect(await a.crearPlantillaConstancia({ ...NUEVA, cuerpo: 'A quien interese.' })).toEqual({ ok: true, id: 'nuevo' })
+  it('sin {{nombre}} no se guarda: una carta pegada con un nombre real certificaría a esa persona para todos', async () => {
+    const r = await a.crearPlantillaConstancia({ ...NUEVA, cuerpo: 'Hacemos constar que Juan Pérez trabaja en {{empresa}}.' })
+    expect(r).toEqual({ ok: false, error: 'La plantilla tiene que usar {{nombre}}: sin él, la constancia no dice de quién es.' })
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it.each([
+    ['Hola {{nombre}', '«Hola {{nombre}»'],
+    ['Hola {{{nombre}}} y más', '«Hola {'],
+    ['Hola {{nombre}} y {{nom{bre}}', '{{nom{bre}}'],
+    ['{{nombre}} y {nombre}}', '{nombre}}'],
+  ])('las llaves sueltas no se guardan: %s', async (cuerpo, fragmento) => {
+    const r = await a.crearPlantillaConstancia({ ...NUEVA, cuerpo })
+    expect(r.ok).toBe(false)
+    const error = (r as { error: string }).error
+    expect(error).toMatch(/^La plantilla tiene llaves sueltas que saldrían impresas en la constancia: «.*»\. /)
+    expect(error).toContain(fragmento.replace(/^«/, '').replace(/»$/, ''))
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('el fragmento de las llaves sueltas se recorta', async () => {
+    const r = await a.crearPlantillaConstancia({ ...NUEVA, cuerpo: `{{nombre}} ${'x'.repeat(200)} { ${'y'.repeat(200)}` })
+    const fragmento = /«(.*)»/.exec((r as { error: string }).error)![1]!
+    expect(fragmento.length).toBeLessThanOrEqual(41)
+    expect(fragmento).toContain('{')
+  })
+
+  it.each([
+    ['un emoji', 'Hola {{nombre}} 😀', '«😀» (U+1F600)'],
+    ['una flecha', 'Hola {{nombre}} → ya', '«→» (U+2192)'],
+    ['otro alfabeto', 'Привет {{nombre}}', '(U+041F)'],
+  ])('%s en el texto no se guarda: el PDF no lo puede escribir', async (_q, cuerpo, detalle) => {
+    const r = await a.crearPlantillaConstancia({ ...NUEVA, cuerpo })
+    expect(r.ok).toBe(false)
+    expect((r as { error: string }).error).toMatch(/^El texto tiene caracteres que el PDF no puede escribir: /)
+    expect((r as { error: string }).error).toContain(detalle)
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('el nombre de la versión también se comprueba', async () => {
+    const r = await a.crearPlantillaConstancia({ ...NUEVA, nombre: 'Versión ✓' })
+    expect(r).toEqual({ ok: false, error: 'El nombre de la versión tiene caracteres que el PDF no puede escribir: «✓» (U+2713)' })
+  })
+
+  it('una tilde descompuesta (NFD) y los caracteres de ancho cero se aceptan, como en el PDF', async () => {
+    const cuerpo = `Hacemos constar que {{nombre}} trabaja en Tegucigalpa${'́'}.​ Fin⁠.`
+    expect(await a.crearPlantillaConstancia({ ...NUEVA, nombre: 'Versión', cuerpo })).toEqual({ ok: true, id: 'nuevo' })
+  })
+
+  it.each(['​​', '⁠ ﻿', ' ‌‍ '])('un texto o un nombre hecho solo de invisibles no se guarda (%j)', async invisible => {
+    expect(await a.crearPlantillaConstancia({ ...NUEVA, cuerpo: invisible })).toEqual({ ok: false, error: 'Pega el texto de la constancia' })
+    expect(await a.crearPlantillaConstancia({ ...NUEVA, nombre: invisible })).toEqual({ ok: false, error: 'La versión necesita un nombre' })
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('dos versiones del mismo modelo no se llaman igual (mayúsculas y espacios aparte); en el otro modelo, sí', async () => {
+    doble.lecturas.set('rrhh_tramite_plantillas', { data: [fila({ nombre: 'versión 2026 ' })], error: null })
+    expect(await a.crearPlantillaConstancia(NUEVA)).toEqual({
+      ok: false, error: 'Ya hay una versión de esta constancia con ese nombre: ponle otro para distinguirlas.',
+    })
+    expect(doble.de('rrhh_tramite_plantillas', 'select')[0]!.filtros).toEqual(['eq:modelo=constancia_sin_sueldo'])
+    expect(doble.escriturasHechas()).toEqual([])
+    // El doble ignora el filtro: la fila de otro modelo se descarta en memoria.
+    doble.lecturas.set('rrhh_tramite_plantillas', { data: [fila({ nombre: 'Versión 2026', modelo: 'constancia_con_sueldo' })], error: null })
+    expect(await a.crearPlantillaConstancia(NUEVA)).toEqual({ ok: true, id: 'nuevo' })
+  })
+
+  it('si no se puede leer para comprobar el nombre, no se guarda', async () => {
+    doble.lecturas.set('rrhh_tramite_plantillas', { data: null, error: { message: 'timeout' } })
+    expect(await a.crearPlantillaConstancia(NUEVA)).toEqual({ ok: false, error: 'No se pudo guardar la plantilla. Inténtalo de nuevo en un momento.' })
+    expect(doble.escriturasHechas()).toEqual([])
   })
 
   it('los datos inválidos dan el mensaje del esquema y no escriben', async () => {
