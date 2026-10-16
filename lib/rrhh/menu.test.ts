@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { menuDeAlcance, alcanceVe, type SeccionMenuRrhh } from './menu'
+import { menuDeAlcance, alcanceVe, opcionesDeRol, type SeccionMenuRrhh } from './menu'
 import { tipoAlcanceDeRol, type TipoAlcance } from './alcance'
 import { destinoDePortada } from './portada'
-import { puedePedirTramites, puedeResolverTramites, puedeVerResultadosPulse } from './permissions'
+import { puedePedirTramites, puedeResolverTramites, puedeVerResultadosPulse, puedeVerAnalitica, type RrhhRole } from './permissions'
 
 const TIPOS: TipoAlcance[] = ['todos', 'equipo', 'propio']
 
@@ -333,5 +333,19 @@ describe('las rutas administrativas se defienden solas', () => {
     const s = sinComentarios(readFileSync('app/portales/rrhh/procesos/page.tsx', 'utf8'))
     expect(s).toContain('redirect')
     expect(s).toMatch(/alcanceVe\(\s*alcance\.tipo\s*,\s*'procesos'\s*\)/)
+  })
+})
+
+describe('opcionesDeRol', () => {
+  it('opcionesDeRol dice lo mismo que el layout para cada rol', () => {
+    const roles: RrhhRole[] = ['admin_rrhh', 'analista_rrhh', 'jefatura', 'colaborador', 'auditor']
+    for (const r of roles) {
+      expect(opcionesDeRol(r)).toEqual({
+        analitica: puedeVerAnalitica(r),
+        pulse: puedeVerResultadosPulse(r),
+        tramites: puedeResolverTramites(r),
+        misTramites: puedePedirTramites(r),
+      })
+    }
   })
 })
