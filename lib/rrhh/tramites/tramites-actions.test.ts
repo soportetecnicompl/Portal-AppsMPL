@@ -114,6 +114,17 @@ describe('crearTramite', () => {
     expect(almacen.listados).toEqual([{ bucket: 'rrhh-documentos', carpeta: ANA, search: `${OBJ}-nota.pdf` }])
   })
 
+  it('el nombre que se guarda del adjunto sale saneado: sin rutas, sin caracteres de control y acotado', async () => {
+    const nombreOriginal = `../../${BETO}/\u0007` + 'x'.repeat(150) + '.pdf'
+    expect((await a.crearTramite(LIBRE, { ...ADJUNTO, nombreOriginal })).ok).toBe(true)
+    const guardado = (doble.de('rrhh_documentos', 'insert')[0]!.payload as { nombre_original: string }).nombre_original
+    expect(guardado).toMatch(/^[a-zA-Z0-9._-]+$/)
+    expect(guardado).not.toContain('/')
+    expect(guardado).not.toContain('..')
+    expect(guardado.length).toBeLessThanOrEqual(70)
+    expect(guardado.endsWith('.pdf')).toBe(true)
+  })
+
   it('si el adjunto no se puede registrar, el trámite queda y la respuesta lleva un aviso', async () => {
     doble.escrituras.set('rrhh_documentos', { data: null, error: { message: 'duplicate key' } })
     const r = await a.crearTramite(LIBRE, ADJUNTO)
@@ -232,42 +243,23 @@ describe('cancelarTramite', () => {
     expect(doble.de('rrhh_tramites', 'update')).toHaveLength(1)
   })
 
-  it('con adjunto: primero se quitan la fila del documento y el objeto, y recién después se cancela', async () => {
+  it('con adjunto: se cancela sin tocar el adjunto (queda congelado como parte del registro)', async () => {
     doble.lecturas.set('rrhh_tramites', { data: [fila()], error: null })
-    doble.escrituras.set('rrhh_documentos', { data: [{ id: DOC, storage_path: PATH, tramite_id: T1 }], error: null })
+    doble.lecturas.set('rrhh_documentos', { data: [{ id: DOC, storage_path: PATH, tramite_id: T1 }], error: null })
     expect(await a.cancelarTramite(T1)).toEqual({ ok: true })
     const escrituras = doble.escriturasHechas()
-    expect(escrituras.map(x => `${x.tabla}:${x.op}`)).toEqual(['rrhh_documentos:delete', 'rrhh_tramites:update'])
-    expect(escrituras[0]!.filtros).toContain(`eq:tramite_id=${T1}`)
-    expect(almacen.borrados).toEqual([PATH])
-  })
-
-  it('un objeto que no es de la carpeta de la persona no se borra del bucket', async () => {
-    doble.lecturas.set('rrhh_tramites', { data: [fila()], error: null })
-    doble.escrituras.set('rrhh_documentos', {
-      data: [{ id: DOC, storage_path: `${BETO}/${OBJ}-x.pdf`, tramite_id: T1 }, { id: DOC, storage_path: PATH, tramite_id: T2 }],
-      error: null,
-    })
-    expect(await a.cancelarTramite(T1)).toEqual({ ok: true })
+    expect(escrituras.map(x => `${x.tabla}:${x.op}`)).toEqual(['rrhh_tramites:update'])
+    expect(escrituras[0]!.filtros).toEqual(expect.arrayContaining(['eq:estado=pendiente', `eq:employee_id=${ANA}`]))
+    expect(doble.de('rrhh_documentos')).toEqual([])
     expect(almacen.borrados).toEqual([])
   })
 
-  it('si no se pueden quitar los adjuntos, el trámite NO se cancela', async () => {
+  it('si la cancelación falla, el adjunto tampoco se toca', async () => {
     doble.lecturas.set('rrhh_tramites', { data: [fila()], error: null })
-    doble.escrituras.set('rrhh_documentos', { data: null, error: { message: 'El documento de un trámite resuelto no se borra' } })
-    const r = await a.cancelarTramite(T1)
-    expect(r).toEqual({ ok: false, error: 'No se pudo quitar el adjunto del trámite, así que no se canceló. Inténtalo de nuevo en un momento.' })
-    expect(doble.de('rrhh_tramites', 'update')).toEqual([])
+    doble.escrituras.set('rrhh_tramites', { data: null, error: { message: 'Un trámite resuelto no cambia de estado' } })
+    expect(await a.cancelarTramite(T1)).toEqual({ ok: false, error: 'Un trámite resuelto no cambia de estado' })
+    expect(doble.de('rrhh_documentos')).toEqual([])
     expect(almacen.borrados).toEqual([])
-  })
-
-  it('si el bucket no borra el objeto, el trámite tampoco se cancela', async () => {
-    doble.lecturas.set('rrhh_tramites', { data: [fila()], error: null })
-    doble.escrituras.set('rrhh_documentos', { data: [{ id: DOC, storage_path: PATH, tramite_id: T1 }], error: null })
-    almacen.errorBorrado = { message: 'bucket caído' }
-    const r = await a.cancelarTramite(T1)
-    expect(r).toEqual({ ok: false, error: 'No se pudo quitar el adjunto del trámite, así que no se canceló. Inténtalo de nuevo en un momento.' })
-    expect(doble.de('rrhh_tramites', 'update')).toEqual([])
   })
 
   it('RRHH no cancela el trámite de otra persona por esta vía', async () => {

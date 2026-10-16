@@ -6,6 +6,7 @@ import { requireRrhhPerms } from './guard'
 import { validarComentario } from './edicion'
 import { getIncapacidad } from './incapacidades-server'
 import { getSolicitud } from './solicitudes'
+import { getTramite } from './tramites/tramites-server'
 
 const revalidar = () => revalidatePath('/portales/rrhh', 'layout')
 
@@ -94,19 +95,33 @@ async function insertar(
  * expediente, es la voz de una persona.
  */
 export async function borrarComentario(id: string): Promise<Resultado> {
-  const { email } = await requireRrhhPerms()
+  const { email, ambito } = await requireRrhhPerms()
 
   const { data, error: errorLectura } = await getSupabase()
     .from('rrhh_comentarios')
-    .select('id,autor_email')
+    .select('id,autor_email,tramite_id')
     .eq('id', id)
     .maybeSingle()
 
   if (errorLectura) return { ok: false, error: `No se pudo leer el comentario: ${errorLectura.message}` }
-  const fila = data as { autor_email: string } | null
+  const fila = data as { autor_email: string; tramite_id?: string | null } | null
   if (!fila) return { ok: true } // Ya no está: borrar dos veces no es un error.
   if (fila.autor_email !== email) {
     return { ok: false, error: 'Sólo quien escribió un comentario puede borrarlo' }
+  }
+
+  // En un trámite, solo mientras está pendiente: uno resuelto es un registro y su hilo, también.
+  // Solicitudes e incapacidades no cambian.
+  // `rrhh_tramites` es tabla de tenant: se lee con ámbito (`getTramite`). Fuera de la vista actual no
+  // se puede comprobar el estado, así que tampoco se borra.
+  if (fila.tramite_id) {
+    const tramite = await getTramite(ambito, fila.tramite_id)
+    if (!tramite) {
+      return { ok: false, error: 'Ese trámite no está en la vista actual: elige su empresa en la franja de arriba' }
+    }
+    if (tramite.estado !== 'pendiente') {
+      return { ok: false, error: 'Un trámite resuelto es un registro: sus comentarios no se borran' }
+    }
   }
 
   const { error } = await getSupabase().from('rrhh_comentarios').delete().eq('id', id)

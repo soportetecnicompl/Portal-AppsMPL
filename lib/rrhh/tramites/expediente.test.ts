@@ -30,7 +30,7 @@ vi.mock('@/lib/rrhh/guard', () => ({
 }))
 vi.mock('next/cache', () => ({ revalidatePath: m.revalidatePath }))
 
-const { getDocumentos } = await import('@/lib/rrhh/documentos-server')
+const { getDocumentos, getVencimientos } = await import('@/lib/rrhh/documentos-server')
 const acciones = await import('@/lib/rrhh/documentos-actions')
 
 const DE_TRAMITE = { storage_path: `${ANA}/x.pdf`, employee_id: ANA, tramite_id: T1 }
@@ -49,6 +49,11 @@ beforeEach(() => {
 describe('los documentos de un trámite no salen por el expediente', () => {
   it('getDocumentos excluye los documentos de trámites en la consulta', async () => {
     await getDocumentos(alcanceTodos(), ANA)
+    expect(doble.de('rrhh_documentos', 'select')[0]!.filtros).toContain('is:tramite_id=null')
+  })
+
+  it('el tablero de vencimientos tampoco los trae', async () => {
+    await getVencimientos(alcanceTodos())
     expect(doble.de('rrhh_documentos', 'select')[0]!.filtros).toContain('is:tramite_id=null')
   })
 

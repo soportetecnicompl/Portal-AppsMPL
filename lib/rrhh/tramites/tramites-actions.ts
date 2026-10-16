@@ -39,10 +39,10 @@ import {
  *    el registro falla, el trámite queda y la respuesta lleva un `aviso`.
  *
  * ── Cancelar con adjunto ──
- * Una vez cancelado, la base congela los documentos del trámite (ni se modifican ni se borran). Por
- * eso el adjunto se quita ANTES: primero la fila (la base es el árbitro: si RRHH ya lo resolvió, el
- * trigger rechaza el borrado y nada se toca), después el objeto del bucket, y solo si las dos cosas
- * salieron, la cancelación. Si algo falla, el trámite sigue pendiente y la persona lo sabe.
+ * Cancelar NO borra nada: solo marca el trámite `cancelada` (con `estado = 'pendiente'` y la persona en
+ * el WHERE). El adjunto queda como parte del registro, congelado por la base y privado en la carpeta
+ * de la persona. Borrarlo antes abría una carrera (RRHH aprueba en el medio y la solicitud aprobada
+ * pierde su adjunto) y un fallo a medias dejaba un pendiente sin adjunto.
  *
  * ── Consola ──
  * Solo el mensaje de la base: ni ids, ni correos, ni el texto del trámite.
@@ -54,8 +54,6 @@ import {
 const RUTA = '/portales/rrhh'
 type Resultado<T = object> = ({ ok: true } & T) | Fallo
 const SIN_PERMISO = 'Tu rol no usa Mis trámites'
-const NO_SE_QUITO_ADJUNTO =
-  'No se pudo quitar el adjunto del trámite, así que no se canceló. Inténtalo de nuevo en un momento.'
 
 interface Sesion {
   ctx: ContextoRrhh
@@ -87,37 +85,6 @@ async function exigirPersona(): Promise<({ ok: true; employeeId: string } & Sesi
   return { ...s, employeeId: s.actor.employeeId }
 }
 
-/**
- * Quita los documentos de un trámite PENDIENTE: la fila y después el objeto. Devuelve si salió.
- *
- * Un solo `delete ... returning`: lo que se borra del bucket es exactamente lo que la base dejó
- * borrar, sin una lectura previa que otra petición pueda dejar vieja. Del bucket solo sale lo que es de
- * este trámite y está en la carpeta de esta persona.
- */
-async function quitarAdjuntos(tramiteId: string, employeeId: string): Promise<boolean> {
-  const sb = getSupabase()
-  const { data, error } = await sb
-    .from('rrhh_documentos')
-    .delete()
-    .eq('tramite_id', tramiteId)
-    .select('id,storage_path,tramite_id')
-  if (error) {
-    console.error('Trámites: no se pudieron quitar los adjuntos al cancelar:', error.message)
-    return false
-  }
-  const paths = ((data ?? []) as { storage_path?: unknown; tramite_id?: unknown }[])
-    .filter(d => d.tramite_id === tramiteId && typeof d.storage_path === 'string')
-    .map(d => d.storage_path as string)
-    .filter(p => formaValidaDePath(p) && perteneceAlColaborador(p, employeeId))
-  if (paths.length === 0) return true
-  const { error: errorObjeto } = await sb.storage.from(BUCKET).remove(paths)
-  if (errorObjeto) {
-    console.error('Trámites: no se pudo borrar del bucket un adjunto al cancelar:', errorObjeto.message)
-    return false
-  }
-  return true
-}
-
 export async function crearTramite(
   entrada: unknown, adjunto: unknown,
 ): Promise<Resultado<{ id: string; aviso?: string }>> {
@@ -142,9 +109,13 @@ export async function crearTramite(
     }
     const valido = validarDocumento(a.data.nombreOriginal, a.data.tipoMime, a.data.bytes)
     if (!valido.ok) return valido
+    // El nombre que se guarda (y que RRHH ve) es una etiqueta: saneado como el del path, sin rutas,
+    // sin caracteres de control y acotado.
+    const etiqueta = archivoLibreSchema.safeParse({ nombre: a.data.nombreOriginal, tipoMime: a.data.tipoMime, bytes: a.data.bytes })
+    if (!etiqueta.success) return { ok: false, error: primerError(etiqueta.error) }
     const real = await verificarObjetoSubido(a.data.storagePath, a.data.bytes, a.data.tipoMime)
     if (!real.ok) return real
-    adj = a.data
+    adj = { ...a.data, nombreOriginal: etiqueta.data.nombre }
   }
 
   const empresaId = await getEmpresaDePersona(g.ctx.ambito, g.employeeId)
@@ -191,8 +162,7 @@ export async function cancelarTramite(id: string): Promise<Resultado> {
   if (!t) return NO_EXISTE
   const d = puedeCancelar(t, g.actor)
   if (!d.ok) return d
-  // ANTES de cancelar: después la base congela los documentos del trámite.
-  if (!(await quitarAdjuntos(t.id, g.employeeId))) return { ok: false, error: NO_SE_QUITO_ADJUNTO }
+  // Nada se borra: el adjunto queda como parte del registro (ver la cabecera).
   const error = await cancelarTramiteEn(g.ctx.ambito, t.id, g.employeeId, g.ctx.email)
   revalidatePath(RUTA, 'layout')
   if (error) return { ok: false, error }

@@ -64,6 +64,8 @@ export async function getVencimientos(alcance: Alcance): Promise<DocumentoConPer
         'empleado:employees(first_name,last_name)',
     )
     .not('fecha_vencimiento', 'is', null)
+    // Defensa en profundidad: un documento de un trámite no vence, pero tampoco sale por el tablero.
+    .is('tramite_id', null)
   q = aplicarAlcance(q, alcance, 'employee_id')
 
   const { data, error } = await q.order('fecha_vencimiento', { ascending: true })
