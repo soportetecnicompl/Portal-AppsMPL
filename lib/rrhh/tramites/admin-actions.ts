@@ -4,8 +4,10 @@ import { miColaboradorId, requireRrhhPerms, type ContextoRrhh } from '@/lib/rrhh
 import { puedeResolverTramites } from '@/lib/rrhh/permissions'
 import { aprobarLibreEn, rechazarTramiteEn, TIPOS_APROBABLES, TODAVIA_NO } from './admin-server'
 import { puedeResolver, type ActorTramite } from './estados'
-import { motivoRechazoSchema, resolucionSchema } from './esquemas'
+import { motivoRechazoSchema, plantillaSchema, resolucionSchema } from './esquemas'
 import { esUuid, falloDelGuard, NO_EXISTE, primerError, type Fallo } from './guard-tramites'
+import { DATOS_DE_EJEMPLO, resolverConstancia } from './marcadores'
+import { activarPlantillaEn, crearPlantillaEn, PLANTILLA_NO_EXISTE } from './plantillas-server'
 import { getTramite } from './tramites-server'
 
 /**
@@ -83,4 +85,36 @@ export async function rechazarTramite(id: string, motivo: unknown): Promise<Resu
   if (error) return { ok: false, error }
   revalidatePath(RUTA, 'layout')
   return { ok: true }
+}
+
+/**
+ * Una versión nueva de una plantilla de constancia, inactiva. Se valida al GUARDAR con la misma
+ * resolución que la emisión: un marcador que su modelo no conoce (`{{sueldo}}` en la sin sueldo, un
+ * error de tecleo, un `{{...}}` mal formado) la rechaza, así no se guarda una plantilla que después
+ * no se podría emitir. Editar es esto mismo: una versión nueva, que se activa aparte.
+ */
+export async function crearPlantillaConstancia(entrada: unknown): Promise<{ ok: true; id: string } | Fallo> {
+  const g = await exigirResolutor()
+  if (!g.ok) return g
+  const p = plantillaSchema.safeParse(entrada)
+  if (!p.success) return { ok: false, error: primerError(p.error) }
+  const { desconocidos } = resolverConstancia(p.data.cuerpo, p.data.modelo, DATOS_DE_EJEMPLO)
+  if (desconocidos.length > 0) {
+    return { ok: false, error: `La plantilla usa marcadores que no existen en este modelo: ${desconocidos.join(', ')}` }
+  }
+  const r = await crearPlantillaEn(p.data, g.ctx.email)
+  if (!r.ok) return r
+  revalidatePath(RUTA, 'layout')
+  return { ok: true, id: r.id }
+}
+
+/** Activa una versión con la función SQL (apaga la anterior del mismo modelo en la misma transacción). */
+export async function activarPlantillaConstancia(id: string): Promise<{ ok: true; yaEstabaActiva: boolean } | Fallo> {
+  const g = await exigirResolutor()
+  if (!g.ok) return g
+  if (!esUuid(id)) return { ok: false, error: PLANTILLA_NO_EXISTE }
+  const r = await activarPlantillaEn(id)
+  if (!r.ok) return r
+  if (!r.yaEstabaActiva) revalidatePath(RUTA, 'layout')
+  return r
 }

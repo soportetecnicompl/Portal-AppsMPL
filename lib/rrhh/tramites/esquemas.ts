@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { MAX_BYTES, TIPOS_PERMITIDOS, saneadoDeNombre } from '../documentos'
 import {
-  MAX_ASUNTO, MAX_DESCRIPCION, MAX_DESTINATARIO, MAX_RESOLUCION, TIPO_TRAMITE_META, type TipoTramite,
+  MAX_ASUNTO, MAX_CUERPO_PLANTILLA, MAX_DESCRIPCION, MAX_DESTINATARIO, MAX_NOMBRE_PLANTILLA, MAX_RESOLUCION,
+  MODELOS_CONSTANCIA, TIPO_TRAMITE_META, type TipoTramite,
 } from './tipos'
 
 /**
@@ -105,3 +106,17 @@ export function filaDeNuevo(t: NuevoTramiteSimple): {
     datos: { destinatario: t.destinatario ?? '' },
   }
 }
+
+/**
+ * Una versión nueva de una plantilla de constancia. Las plantillas no se editan: se versionan. Los
+ * topes espejan los CHECK de la migración (que miden con `btrim`). Sin `activa` ni correo: una versión
+ * nace inactiva y quién la creó sale de la sesión.
+ */
+export const plantillaSchema = z.object({
+  modelo: z.enum(MODELOS_CONSTANCIA, { error: 'El modelo no es válido' }),
+  nombre: z.string().trim().min(1, 'La versión necesita un nombre')
+    .max(MAX_NOMBRE_PLANTILLA, `El nombre no puede pasar de ${MAX_NOMBRE_PLANTILLA} caracteres`),
+  cuerpo: z.string().trim().min(1, 'Pega el texto de la constancia')
+    .max(MAX_CUERPO_PLANTILLA, `El texto no puede pasar de ${MAX_CUERPO_PLANTILLA} caracteres`),
+})
+export type DatosPlantilla = z.infer<typeof plantillaSchema>
