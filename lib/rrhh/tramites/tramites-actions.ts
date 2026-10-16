@@ -14,7 +14,7 @@ import { esUuid, falloDelGuard, NO_EXISTE, primerError, type Fallo } from './gua
 import { asuntoDelPermiso, datosDelPermiso, motivoInicioInvalido } from './permiso-especial'
 import { borrarDiasDePermiso, calcularRango, getTiposPermisoEspecial } from './permiso-server'
 import {
-  cancelarTramiteEn, crearTramiteEn, getEmpresaDePersona, getTramite, getTramiteDe, registrarAdjuntoEn,
+  adjuntoYaRegistrado, cancelarTramiteEn, crearTramiteEn, getEmpresaDePersona, getTramite, getTramiteDe, registrarAdjuntoEn,
 } from './tramites-server'
 
 /**
@@ -37,7 +37,7 @@ import {
  *    carpeta de la persona de la sesión.
  * 2. El navegador sube el archivo directo al bucket.
  * 3. `crearTramite` recibe ese path de vuelta y lo comprueba como el expediente (forma, carpeta de la
- *    persona, objeto real con su tamaño y tipo) ANTES de escribir nada; crea el trámite y recién
+ *    persona, que no sea ya un documento registrado, objeto real con su tamaño y tipo) ANTES de escribir nada; crea el trámite y recién
  *    entonces registra el documento con `tramite_id` (la base solo deja enlazar a un pendiente). Si
  *    el registro falla, el trámite queda y la respuesta lleva un `aviso`.
  *
@@ -139,6 +139,11 @@ export async function crearTramite(
     // sin caracteres de control y acotado.
     const etiqueta = archivoLibreSchema.safeParse({ nombre: a.data.nombreOriginal, tipoMime: a.data.tipoMime, bytes: a.data.bytes })
     if (!etiqueta.success) return { ok: false, error: primerError(etiqueta.error) }
+    // Un documento ya registrado de la persona (su constancia, su expediente) no entra como adjunto:
+    // el insert chocaría con el UNIQUE y el trámite quedaría sin él.
+    const registrado = await adjuntoYaRegistrado(a.data.storagePath)
+    if (registrado === null) return { ok: false, error: 'No se pudo comprobar el adjunto. Inténtalo de nuevo.' }
+    if (registrado) return { ok: false, error: 'Ese archivo no se puede adjuntar: súbelo de nuevo' }
     const real = await verificarObjetoSubido(a.data.storagePath, a.data.bytes, a.data.tipoMime)
     if (!real.ok) return real
     adj = { ...a.data, nombreOriginal: etiqueta.data.nombre }

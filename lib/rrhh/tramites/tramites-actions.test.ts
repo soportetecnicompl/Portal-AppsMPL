@@ -145,6 +145,29 @@ describe('crearTramite', () => {
     expect(almacen.listados).toEqual([])
   })
 
+  it('un archivo YA registrado (p. ej. la propia constancia con sueldo) no se adjunta: se rechaza antes de crear nada', async () => {
+    const CONSTANCIA = `${ANA}/${OBJ}-constancia-CT-2026-0001.pdf`
+    almacen.listado = [{ name: `${OBJ}-constancia-CT-2026-0001.pdf`, metadata: { size: 1000, mimetype: 'application/pdf' } }]
+    doble.lecturas.set('rrhh_documentos', { data: [{ id: DOC, storage_path: CONSTANCIA }], error: null })
+    const r = await a.crearTramite(LIBRE, { ...ADJUNTO, storagePath: CONSTANCIA })
+    expect(r).toEqual({ ok: false, error: 'Ese archivo no se puede adjuntar: súbelo de nuevo' })
+    expect(doble.escriturasHechas()).toEqual([])
+    // Se buscó por la ruta exacta.
+    expect(doble.de('rrhh_documentos', 'select')[0]!.filtros).toContain(`eq:storage_path=${CONSTANCIA}`)
+  })
+
+  it('un archivo recién subido (sin registro) se adjunta: otro documento de la persona no lo bloquea', async () => {
+    doble.lecturas.set('rrhh_documentos', { data: [{ id: DOC, storage_path: `${ANA}/${OBJ}-otro.pdf` }], error: null })
+    expect(await a.crearTramite(LIBRE, ADJUNTO)).toEqual({ ok: true, id: 'nuevo' })
+  })
+
+  it('si no se puede comprobar el registro, no se crea nada', async () => {
+    doble.lecturas.set('rrhh_documentos', { data: null, error: { message: 'timeout' } })
+    const r = await a.crearTramite(LIBRE, ADJUNTO)
+    expect(r.ok).toBe(false)
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
   it('un adjunto que no está en el bucket con ese tamaño se rechaza', async () => {
     almacen.listado = [{ name: `${OBJ}-nota.pdf`, metadata: { size: 999999, mimetype: 'application/pdf' } }]
     const r = await a.crearTramite(LIBRE, ADJUNTO)
