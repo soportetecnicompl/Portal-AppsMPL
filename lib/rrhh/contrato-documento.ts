@@ -1,4 +1,10 @@
 import { normalizarNombre } from './normalizar'
+import {
+  marcaDeFaltante, resolverMarcadores, sinPendientes, type DatosMarcadores, type Resolucion,
+} from './marcadores'
+
+export { marcaDeFaltante }
+export type { Resolucion }
 
 /**
  * El contrato como documento: resolver una plantilla contra los datos de la persona.
@@ -21,9 +27,6 @@ import { normalizarNombre } from './normalizar'
  *
  * Módulo PURO: sin Supabase y sin `new Date()`.
  */
-
-/** El patrón de un marcador. Sin espacios adentro: `{{ colaborador }}` también se acepta. */
-const MARCADOR = /\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}/gi
 
 /**
  * Lo que el sistema sabe resolver, con lo que significa cada uno.
@@ -53,66 +56,20 @@ export const MARCADORES: readonly { clave: string; descripcion: string }[] = [
 const CLAVES = new Set(MARCADORES.map(m => m.clave))
 
 /** Los datos con los que se resuelve. Un valor vacío o nulo cuenta como FALTANTE, no como blanco. */
-export type DatosContrato = Partial<Record<string, string | null>>
-
-export interface Resolucion {
-  /** El texto con los marcadores reemplazados. Los que faltaron llevan una marca visible. */
-  cuerpo: string
-  /** Marcadores conocidos que la plantilla usa y para los que no había dato. */
-  faltantes: string[]
-  /** Marcadores que la plantilla usa y el sistema no conoce. Casi siempre, un error de tecleo. */
-  desconocidos: string[]
-  /** Marcadores conocidos que se resolvieron bien. Sirve para la vista previa. */
-  usados: string[]
-}
-
-/** Lo que queda en el texto cuando falta un dato. Se ve, y por eso no pasa inadvertido. */
-export function marcaDeFaltante(clave: string): string {
-  return `«FALTA: ${clave}»`
-}
+export type DatosContrato = DatosMarcadores
 
 /**
- * Resuelve la plantilla, reportando lo que no pudo resolver.
- *
- * No lanza ni corta: devuelve el texto Y las listas. Quien llama decide — la vista previa lo
- * muestra con las marcas para que RRHH vea qué le falta cargar, y la acción de enviar se niega.
- * Si esto lanzara, la pantalla no podría mostrar el "casi contrato" que es justo lo que hace
- * evidente qué falta.
+ * Resuelve la plantilla, reportando lo que no pudo resolver. La regla —un marcador sin dato o
+ * desconocido nunca sale en blanco ni como literal— vive en ./marcadores, que comparten el contrato
+ * y las constancias de Trámites. No lanza: la vista previa necesita el "casi contrato".
  */
 export function resolverPlantilla(plantilla: string, datos: DatosContrato): Resolucion {
-  const faltantes = new Set<string>()
-  const desconocidos = new Set<string>()
-  const usados = new Set<string>()
-
-  const cuerpo = plantilla.replace(MARCADOR, (_, bruta: string) => {
-    const clave = bruta.toLowerCase()
-
-    if (!CLAVES.has(clave)) {
-      desconocidos.add(clave)
-      return `«DESCONOCIDO: ${clave}»`
-    }
-
-    const valor = (datos[clave] ?? '').trim()
-    if (valor === '') {
-      faltantes.add(clave)
-      return marcaDeFaltante(clave)
-    }
-
-    usados.add(clave)
-    return valor
-  })
-
-  return {
-    cuerpo,
-    faltantes: [...faltantes].sort(),
-    desconocidos: [...desconocidos].sort(),
-    usados: [...usados].sort(),
-  }
+  return resolverMarcadores(plantilla, datos, CLAVES)
 }
 
 /** ¿Se puede enviar a firmar? Sólo con la plantilla cargada y sin nada sin resolver. */
 export function listoParaEnviar(r: Resolucion): boolean {
-  return r.cuerpo.trim() !== '' && r.faltantes.length === 0 && r.desconocidos.length === 0
+  return sinPendientes(r)
 }
 
 /**
