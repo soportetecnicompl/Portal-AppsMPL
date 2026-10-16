@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ambitoUna } from '@/lib/empresas/ambito'
-import { doble } from './doble-supabase'
+import { doble, supabaseFalso } from './doble-supabase'
 import { MENSAJE_PROPIO, MENSAJE_SUELDO, type ActorTramite } from './estados'
 import { ANA, BETO, EMP, EMP_AISA, fila, RRHH_ID, T1, T2 } from './fixtures'
 
@@ -93,6 +93,37 @@ describe('getBandeja', () => {
     expect(r.tramites[0]!.id).toBe(T1)
     expect(r.tramites).toHaveLength(s.LIMITE_BANDEJA)
     expect(r.truncada).toBe(true)
+  })
+
+  it('los pendientes se leen del más viejo al más nuevo: si sobran, se cae el más reciente, no el más atrasado', async () => {
+    const proto = Object.getPrototypeOf(supabaseFalso.from('rrhh_tramites')) as { order: (...a: unknown[]) => unknown }
+    const espia = vi.spyOn(proto, 'order')
+    let llamadas: unknown[][]
+    try {
+      await s.getBandeja(AMBITO, RRHH, '2026-10-15')
+      llamadas = [...espia.mock.calls]
+    } finally {
+      espia.mockRestore()
+    }
+    expect(llamadas).toEqual([['created_at', { ascending: true }], ['created_at', { ascending: false }]])
+  })
+
+  it('el orden final: pendientes del más viejo al más nuevo, después los resueltos más nuevos', async () => {
+    doble.colas.set('rrhh_tramites', [
+      { data: [fila({ id: 'p-viejo', created_at: '2026-10-01T15:00:00Z' }), fila({ id: 'p-nuevo', created_at: '2026-10-12T15:00:00Z' })], error: null },
+      { data: [fila({ id: 'r-1', estado: 'rechazada', resolucion: 'no' })], error: null },
+    ])
+    const { tramites } = await s.getBandeja(AMBITO, RRHH, '2026-10-15')
+    expect(tramites.map(t => t.id)).toEqual(['p-viejo', 'p-nuevo', 'r-1'])
+  })
+
+  it('un trámite resuelto entre las dos lecturas sale una sola vez, con su estado resuelto', async () => {
+    doble.colas.set('rrhh_tramites', [
+      { data: [fila(), fila({ id: T2 })], error: null },
+      { data: [fila({ estado: 'aprobada', resuelto_por_email: 'otra@mpl.hn', resuelto_el: '2026-10-15T16:00:00Z' })], error: null },
+    ])
+    const { tramites } = await s.getBandeja(AMBITO, RRHH, '2026-10-15')
+    expect(tramites.map(t => [t.id, t.estado])).toEqual([[T2, 'pendiente'], [T1, 'aprobada']])
   })
 
   it('los nombres se leen por trozos: un in() con cientos de uuids no cabe en la URL', async () => {

@@ -58,6 +58,22 @@ describe('quién resuelve', () => {
     expect(m.revalidatePath).not.toHaveBeenCalled()
   })
 
+  it('un rol que no se conoce no resuelve nada', async () => {
+    m.role = 'super_jefe'
+    expect(await a.aprobarTramite(T1, '')).toEqual(SIN_PERMISO)
+    expect(await a.rechazarTramite(T1, 'no')).toEqual(SIN_PERMISO)
+    expect(doble.anotaciones).toEqual([])
+  })
+
+  it('admin_rrhh aprueba la solicitud libre de otra persona', async () => {
+    m.role = 'admin_rrhh'
+    expect(await a.aprobarTramite(T1, 'Listo')).toEqual({ ok: true })
+    expect(doble.escriturasHechas()).toHaveLength(1)
+    expect(doble.de('rrhh_tramites', 'update')[0]!.payload).toMatchObject({
+      estado: 'aprobada', resuelto_por_email: 'rrhh@mpl.hn', resolucion: 'Listo',
+    })
+  })
+
   it.each([
     ['no_autenticado', 'Tu sesión expiró: vuelve a iniciar sesión'],
     ['sin_acceso', 'Solo RRHH resuelve trámites'],

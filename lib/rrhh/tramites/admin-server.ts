@@ -14,7 +14,7 @@ import { aVisible, COLUMNAS_TRAMITE, type FilaTramite, type TramiteEnBandeja } f
  * acción va a negar.
  *
  * ── Qué entra en la bandeja ──
- * Primero TODOS los pendientes (hasta `LIMITE_BANDEJA`), después los resueltos más nuevos hasta llenar
+ * Primero TODOS los pendientes (hasta `LIMITE_BANDEJA`, los más atrasados primero), después los resueltos más nuevos hasta llenar
  * el tope. Con una sola lectura "los 300 más nuevos", un pendiente viejo quedaba fuera en cuanto se
  * juntaban 300 resueltos después de él: justo lo que RRHH tiene que ver. Si algo no entra, `truncada`
  * lo dice; nunca se corta en silencio. Las dos lecturas piden menos de las 1000 filas del `max_rows`.
@@ -39,14 +39,18 @@ export function motivoNoAprobar(t: FilaTramite, actor: ActorTramite): string | n
   return TIPOS_APROBABLES.has(t.tipo) ? null : TODAVIA_NO
 }
 
-/** Hasta `limite` filas de la empresa, del más nuevo al más viejo; `mas` si había más. */
+/**
+ * Hasta `limite` filas de la empresa; `mas` si había más. Los pendientes, del más VIEJO al más nuevo:
+ * si no caben todos, se cae el más reciente y no el más atrasado. Los resueltos, del más nuevo al más
+ * viejo.
+ */
 async function leerTramites(
   ambito: Ambito, pendientes: boolean, limite: number,
 ): Promise<{ filas: FilaTramite[]; mas: boolean }> {
   const base = clienteConAmbito(ambito).tabla('rrhh_tramites', COLUMNAS_TRAMITE)
   const q = pendientes ? base.eq('estado', 'pendiente') : base.neq('estado', 'pendiente')
   // Se pide una de más: es la que dice que hubo corte. Con `limite` 0 igual se pide una.
-  const { data, error } = await q.order('created_at', { ascending: false }).limit(limite + 1)
+  const { data, error } = await q.order('created_at', { ascending: pendientes }).limit(limite + 1)
   if (error) throw new Error(`No se pudo leer la bandeja de trámites: ${error.message}`)
   const filas = ((data ?? []) as FilaTramite[])
     .filter(t => alcanzaAEmpresa(ambito, t.empresa_id) && (t.estado === 'pendiente') === pendientes)
@@ -81,7 +85,10 @@ export async function getBandeja(
 ): Promise<{ tramites: TramiteEnBandeja[]; truncada: boolean }> {
   const pendientes = await leerTramites(ambito, true, LIMITE_BANDEJA)
   const resueltos = await leerTramites(ambito, false, LIMITE_BANDEJA - pendientes.filas.length)
-  const visibles = [...pendientes.filas, ...resueltos.filas]
+  // Las dos lecturas no son atómicas: un trámite resuelto entre una y otra viene en las dos. Gana la
+  // copia resuelta, que es la más nueva; la pendiente se descarta.
+  const resueltosIds = new Set(resueltos.filas.map(t => t.id))
+  const visibles = [...pendientes.filas.filter(t => !resueltosIds.has(t.id)), ...resueltos.filas]
   const nombres = await leerNombres(ambito, visibles.map(t => t.employee_id))
 
   return {
