@@ -259,6 +259,15 @@ describe('BandejaTramitesView', () => {
     expect(screen.getByText('Faltan datos: identidad. No se va a poder emitir.')).toBeInTheDocument()
   })
 
+  it('Aprobar y Rechazar miden 44px y no son vecinos', () => {
+    render(<BandejaTramitesView {...props} tramites={[t({ tipo: 'constancia_con_sueldo', asunto: 'Constancia' })]} />)
+    const aprobar = screen.getByRole('button', { name: 'Aprobar' })
+    const rechazar = screen.getByRole('button', { name: 'Rechazar' })
+    expect(aprobar).toHaveClass('min-h-11')
+    expect(rechazar).toHaveClass('min-h-11')
+    expect(aprobar.nextElementSibling).not.toBe(rechazar)
+  })
+
   it('con datos faltantes o marcadores desconocidos, Aprobar queda deshabilitado y dice por qué', async () => {
     m.vistaPreviaConstancia.mockResolvedValue({ ...PREVIA, faltantes: ['identidad'], desconocidos: ['{{apodo}}'] })
     render(<BandejaTramitesView {...props} tramites={[t({ tipo: 'constancia_sin_sueldo', asunto: 'Constancia' })]} />)

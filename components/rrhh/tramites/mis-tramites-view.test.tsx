@@ -90,6 +90,20 @@ describe('MisTramitesView: la lista', () => {
     expect(m.refresh).toHaveBeenCalled()
   })
 
+  it('Cancelar y Descargar son táctiles', () => {
+    render(<MisTramitesView {...props} tramites={[{ ...base, documento_id: 'd1' }]} />)
+    expect(screen.getByRole('button', { name: 'Cancelar trámite' })).toHaveClass('min-h-11')
+    expect(screen.getByRole('button', { name: 'Descargar constancia' })).toHaveClass('min-h-11')
+  })
+
+  it('Enviar a RRHH ocupa el ancho en el celular', async () => {
+    render(<MisTramitesView {...props} tramites={[]} />)
+    await abrirFormulario()
+    const enviar = screen.getByRole('button', { name: 'Enviar a RRHH' })
+    expect(enviar).toHaveClass('min-h-11')
+    expect(enviar).toHaveClass('w-full')
+  })
+
   it('si la persona no confirma, no se cancela nada', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(false)
     render(<MisTramitesView {...props} tramites={[base]} />)

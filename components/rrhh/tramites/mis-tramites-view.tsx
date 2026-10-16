@@ -152,17 +152,17 @@ export function MisTramitesView({ tramites, comentarios, adjuntos, miEmail, perm
                   </p>
                 )}
                 {(t.documento_id || adjunto || t.estado === 'pendiente') && (
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap gap-3">
                     {t.documento_id && (
-                      <Button tamano="sm" icono={<Download className="w-3.5 h-3.5" aria-hidden />} disabled={isPending}
+                      <Button tamano="tactil" icono={<Download className="w-3.5 h-3.5" aria-hidden />} disabled={isPending}
                               onClick={() => correr(t.id, () => descargarDocumentoTramite(t.id, t.documento_id!))}>Descargar constancia</Button>
                     )}
                     {adjunto && (
-                      <Button tamano="sm" variante="secundario" icono={<Paperclip className="w-3.5 h-3.5" aria-hidden />} disabled={isPending}
+                      <Button tamano="tactil" variante="secundario" icono={<Paperclip className="w-3.5 h-3.5" aria-hidden />} disabled={isPending}
                               className="max-w-full break-all" onClick={() => correr(t.id, () => descargarDocumentoTramite(t.id, adjunto.id))}>{adjunto.nombre}</Button>
                     )}
                     {t.estado === 'pendiente' && (
-                      <Button tamano="sm" variante="secundario" icono={<X className="w-3.5 h-3.5" aria-hidden />} disabled={isPending}
+                      <Button tamano="tactil" variante="secundario" icono={<X className="w-3.5 h-3.5" aria-hidden />} disabled={isPending}
                               onClick={() => correr(t.id, () => cancelarTramite(t.id), `¿Cancelar "${t.asunto}"? RRHH ya no lo va a atender.`)}>
                         Cancelar trámite
                       </Button>
