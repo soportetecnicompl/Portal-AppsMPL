@@ -7,9 +7,12 @@ import { puedePedirTramites } from '@/lib/rrhh/permissions'
 import { validarComentario } from '@/lib/rrhh/edicion'
 import { formaValidaDePath, perteneceAlColaborador, rutaDocumento, validarDocumento } from '@/lib/rrhh/documentos'
 import { BUCKET, urlDeDescarga, verificarObjetoSubido } from '@/lib/rrhh/documentos-server'
+import { fechaEnHonduras } from '@/lib/fechas'
 import { puedeCancelar, puedeVerTramite, type ActorTramite } from './estados'
 import { adjuntoSchema, archivoLibreSchema, filaDeNuevo, nuevoTramiteSchema, type Adjunto } from './esquemas'
 import { esUuid, falloDelGuard, NO_EXISTE, primerError, type Fallo } from './guard-tramites'
+import { asuntoDelPermiso, datosDelPermiso, motivoInicioInvalido } from './permiso-especial'
+import { calcularRango, getTiposPermisoEspecial } from './permiso-server'
 import {
   cancelarTramiteEn, crearTramiteEn, getEmpresaDePersona, getTramite, getTramiteDe, registrarAdjuntoEn,
 } from './tramites-server'
@@ -85,6 +88,30 @@ async function exigirPersona(): Promise<({ ok: true; employeeId: string } & Sesi
   return { ...s, employeeId: s.actor.employeeId }
 }
 
+/**
+ * La fila de un permiso especial que se pide. Del cliente solo entran la clave y el inicio (el esquema
+ * descarta `hasta`, `dias` y lo demás): el tipo tiene que estar ofrecido por la política, el inicio
+ * entre hoy (Honduras) y `MAX_ANTICIPACION_PERMISO` días adelante, y el rango se calcula con los
+ * feriados (sin los móviles del año no se calcula). No exportada: este archivo solo exporta acciones.
+ */
+async function filaDePermiso(
+  clave: string, desde: string, descripcion: string,
+): Promise<{ ok: true; fila: ReturnType<typeof filaDeNuevo> } | Fallo> {
+  const tipo = (await getTiposPermisoEspecial()).find(x => x.clave === clave)
+  if (!tipo) return { ok: false, error: 'Ese permiso especial no está disponible' }
+  const inicio = motivoInicioInvalido(desde, fechaEnHonduras())
+  if (inicio) return { ok: false, error: inicio }
+  const calc = await calcularRango(desde, tipo.dias, tipo.unidad)
+  if (!calc.ok) return calc
+  return {
+    ok: true,
+    fila: {
+      tipo: 'permiso_especial', asunto: asuntoDelPermiso(tipo), descripcion,
+      datos: { ...datosDelPermiso(tipo, desde, calc.rango) },
+    },
+  }
+}
+
 export async function crearTramite(
   entrada: unknown, adjunto: unknown,
 ): Promise<Resultado<{ id: string; aviso?: string }>> {
@@ -93,10 +120,6 @@ export async function crearTramite(
   const p = nuevoTramiteSchema.safeParse(entrada)
   if (!p.success) return { ok: false, error: primerError(p.error) }
   const nuevo = p.data
-  // El permiso especial crea una ausencia al aprobarse: llega con la emisión (PR3).
-  if (nuevo.tipo === 'permiso_especial') {
-    return { ok: false, error: 'El permiso especial todavía no se puede pedir desde el portal' }
-  }
 
   // El adjunto: forma y pertenencia del path ANTES de preguntarle al bucket; después, el objeto real.
   let adj: Adjunto | null = null
@@ -118,13 +141,23 @@ export async function crearTramite(
     adj = { ...a.data, nombreOriginal: etiqueta.data.nombre }
   }
 
+  // El permiso especial: los días los fija la política vigente y el rango el servidor, nunca el cliente.
+  let fila: ReturnType<typeof filaDeNuevo>
+  if (nuevo.tipo === 'permiso_especial') {
+    const permiso = await filaDePermiso(nuevo.permiso, nuevo.desde, nuevo.descripcion ?? '')
+    if (!permiso.ok) return permiso
+    fila = permiso.fila
+  } else {
+    fila = filaDeNuevo(nuevo)
+  }
+
   const empresaId = await getEmpresaDePersona(g.ctx.ambito, g.employeeId)
   if (!empresaId) {
     return { ok: false, error: 'Tu empresa no está en la vista actual: elígela en la franja de arriba para crear el trámite' }
   }
 
   const r = await crearTramiteEn(g.ctx.ambito, empresaId, {
-    ...filaDeNuevo(nuevo), employee_id: g.employeeId, solicitante_email: g.ctx.email,
+    ...fila, employee_id: g.employeeId, solicitante_email: g.ctx.email,
   })
   if (!r.ok) return r
   // Con el trámite recién creado (pendiente): la base solo deja enlazar el documento a un pendiente

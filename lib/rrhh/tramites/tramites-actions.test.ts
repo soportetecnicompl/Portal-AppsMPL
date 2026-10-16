@@ -167,9 +167,12 @@ describe('crearTramite', () => {
     expect(doble.escriturasHechas()).toEqual([])
   })
 
-  it('el permiso especial todavía no se pide (llega con la emisión)', async () => {
+  it('un permiso especial sin política cargada no se pide (los tipos salen de rrhh_politicas)', async () => {
+    doble.lecturas.set('rrhh_politicas', {
+      data: [{ clave: 'permiso_especial.matrimonio.dias', valor: null, unidad: 'dias_habiles', etiqueta: 'Matrimonio' }], error: null,
+    })
     const r = await a.crearTramite({ tipo: 'permiso_especial', permiso: 'matrimonio', desde: '2026-11-02' }, null)
-    expect(r).toEqual({ ok: false, error: 'El permiso especial todavía no se puede pedir desde el portal' })
+    expect(r).toEqual({ ok: false, error: 'Ese permiso especial no está disponible' })
     expect(doble.escriturasHechas()).toEqual([])
   })
 })

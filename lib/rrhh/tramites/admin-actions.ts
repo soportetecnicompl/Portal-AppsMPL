@@ -6,6 +6,7 @@ import { fechaEnHonduras } from '@/lib/fechas'
 import { aprobarLibreEn, rechazarTramiteEn, TIPOS_APROBABLES, TODAVIA_NO } from './admin-server'
 import { emitirConstanciaEn, getVistaPreviaConstancia, type VistaPrevia } from './constancia-server'
 import { puedeResolver, type ActorTramite } from './estados'
+import { aprobarPermisoEn } from './permiso-server'
 import { motivoRechazoSchema, plantillaSchema, resolucionSchema } from './esquemas'
 import { esUuid, falloDelGuard, NO_EXISTE, primerError, type Fallo } from './guard-tramites'
 import { activarPlantillaEn, crearPlantillaEn, PLANTILLA_NO_EXISTE, validarPlantilla } from './plantillas-server'
@@ -13,8 +14,8 @@ import { getTramite } from './tramites-server'
 import { esConstancia } from './tipos'
 
 /**
- * La bandeja de RRHH: aprobar y rechazar (el PR 3 suma emitir constancias, crear la ausencia del
- * permiso especial y las plantillas).
+ * La bandeja de RRHH: aprobar y rechazar, emitir constancias, crear los días del permiso especial y
+ * las plantillas.
  *
  * ── Quién ──
  * Solo `puedeResolverTramites` (admin_rrhh y analista_rrhh), nunca `canApprove`. Cada acción empieza
@@ -25,8 +26,9 @@ import { esConstancia } from './tipos'
  * ── Antes de escribir ──
  * `puedeResolver` vuelve a decidir con la fila leída CON ÁMBITO: el propio (por persona o por correo),
  * un final, o la constancia con sueldo sin compensación se niegan sin tocar nada. Solo se aprueba lo
- * que está en `TIPOS_APROBABLES` (la solicitud libre y las constancias, que se aprueban emitiéndolas:
- * número, PDF y documento antes del update); rechazar vale para todo tipo.
+ * que está en `TIPOS_APROBABLES` (la solicitud libre; las constancias, que se aprueban emitiéndolas:
+ * número, PDF y documento antes del update; y el permiso especial, con sus días en `rrhh_ausencias`
+ * antes del update); rechazar vale para todo tipo.
  *
  * ── La escritura ──
  * Un solo update con `estado = 'pendiente'` en el WHERE y todos los campos de la resolución: si otra
@@ -68,6 +70,13 @@ export async function aprobarTramite(id: string, resolucion: unknown): Promise<R
   const d = puedeResolver(t, 'aprobada', g.actor)
   if (!d.ok) return d
   if (!TIPOS_APROBABLES.has(t.tipo)) return { ok: false, error: TODAVIA_NO }
+  if (t.tipo === 'permiso_especial') {
+    // Aprobar un permiso ES crear sus días en el calendario: sin ellos no hay aprobación (permiso-server.ts).
+    const e = await aprobarPermisoEn({ ambito: g.ctx.ambito, tramite: t, email: g.actor.email, resolucion: r.data, ahora: new Date() })
+    if (!e.ok) return e
+    revalidatePath(RUTA, 'layout')
+    return { ok: true }
+  }
   if (esConstancia(t.tipo)) {
     // Aprobar una constancia ES emitirla: sin documento no hay aprobación (constancia-server.ts).
     // Un solo instante: la fecha de Honduras del PDF y `resuelto_el` no pueden caer en días distintos.

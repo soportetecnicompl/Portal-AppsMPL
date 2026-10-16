@@ -166,11 +166,51 @@ describe('aprobarTramite', () => {
     expect(doble.escriturasHechas()).toEqual([])
   })
 
-  it('un permiso especial todavía no se aprueba', async () => {
-    doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'permiso_especial' })], error: null })
-    expect(await a.aprobarTramite(T1, '')).toEqual({ ok: false, error: s.TODAVIA_NO })
-    expect(doble.escriturasHechas()).toEqual([])
-    expect(doble.rpcs).toEqual([])
+  describe('un permiso especial', () => {
+    const DATOS = { permiso: 'duelo', etiqueta: 'Duelo', desde: '2026-10-16', hasta: '2026-10-20', dias: 3, unidad: 'dias_habiles' }
+    const ANA_ID = '11111111-1111-4111-8111-111111111111'
+    const dia = (fecha: string) => ({ id: `a-${fecha}`, employee_id: ANA_ID, fecha, tipo: 'permiso_con_sueldo', origen: 'directa', tramite_id: T1 })
+    beforeEach(() => {
+      doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'permiso_especial', datos: DATOS })], error: null })
+      doble.lecturas.set('rrhh_feriados', { data: [{ fecha: '2026-04-02', tipo: 'movil' }], error: null })
+      doble.lecturas.set('employees', { data: [{ id: ANA_ID, empresa_id: EMP, status: 'active', end_date: null }], error: null })
+    })
+
+    it('se aprueba creando sus días en el calendario y después el update con el estado en el WHERE', async () => {
+      doble.colas.set('rrhh_ausencias', [
+        { data: [], error: null },
+        { data: ['2026-10-16', '2026-10-19', '2026-10-20'].map(dia), error: null },
+      ])
+      expect(await a.aprobarTramite(T1, 'Lo siento mucho')).toEqual({ ok: true })
+      expect(doble.escriturasHechas().map(x => `${x.tabla}:${x.op}`)).toEqual(['rrhh_ausencias:insert', 'rrhh_tramites:update'])
+      const u = doble.de('rrhh_tramites', 'update')[0]!
+      expect(u.payload).toMatchObject({ estado: 'aprobada', ausencia_id: 'a-2026-10-16', resuelto_por_email: 'rrhh@mpl.hn', resolucion: 'Lo siento mucho' })
+      expect(u.filtros).toContain('eq:estado=pendiente')
+      expect(m.revalidatePath).toHaveBeenCalledWith('/portales/rrhh', 'layout')
+    })
+
+    it('el propio no se aprueba, y no se lee ni el calendario ni los feriados', async () => {
+      doble.lecturas.set('rrhh_tramites', {
+        data: [fila({ tipo: 'permiso_especial', datos: DATOS, employee_id: RRHH_ID, solicitante_email: 'otro@mpl.hn' })], error: null,
+      })
+      expect(await a.aprobarTramite(T1, '')).toEqual({ ok: false, error: MENSAJE_PROPIO })
+      expect(doble.de('rrhh_ausencias')).toEqual([])
+      expect(doble.de('rrhh_feriados')).toEqual([])
+      expect(doble.escriturasHechas()).toEqual([])
+    })
+
+    it('un choque con el calendario se dice y no se escribe nada ni se revalida', async () => {
+      doble.colas.set('rrhh_ausencias', [{ data: [{ ...dia('2026-10-19'), tipo: 'vacaciones', tramite_id: null }], error: null }])
+      expect(await a.aprobarTramite(T1, '')).toEqual({
+        ok: false, error: 'La persona ya tiene ausencias registradas el 2026-10-19: revisa el calendario antes de aprobar.',
+      })
+      expect(doble.escriturasHechas()).toEqual([])
+      expect(m.revalidatePath).not.toHaveBeenCalled()
+    })
+  })
+
+  it('todos los tipos se aprueban desde el portal', () => {
+    expect([...s.TIPOS_APROBABLES].sort()).toEqual(['constancia_con_sueldo', 'constancia_sin_sueldo', 'libre', 'permiso_especial'])
   })
 
   it('sin compensación, la constancia con sueldo da el motivo real', async () => {

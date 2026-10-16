@@ -114,18 +114,12 @@ describe('BandejaTramitesView: qué se puede hacer en cada renglón', () => {
     expect(within(fila).getAllByText(MENSAJE_PROPIO)).toHaveLength(1)
   })
 
-  it('un permiso especial todavía no se aprueba: explica por qué y deja rechazar', () => {
-    render(<BandejaTramitesView {...props} tramites={[t({ tipo: 'permiso_especial', noAprobar: TODAVIA_NO })]} />)
-    expect(screen.queryByRole('button', { name: /Aprobar/ })).toBeNull()
-    expect(screen.getByText(TODAVIA_NO)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Rechazar' })).toBeInTheDocument()
-  })
-
-  it('aunque el servidor no diera motivo, un tipo que la pantalla no sabe aprobar no ofrece Aprobar', () => {
-    expect(TIPOS_APROBABLES.has('permiso_especial')).toBe(false)
+  it('un permiso especial pendiente se puede aprobar y rechazar', () => {
+    expect(TIPOS_APROBABLES.has('permiso_especial')).toBe(true)
     render(<BandejaTramitesView {...props} tramites={[t({ tipo: 'permiso_especial', noAprobar: null })]} />)
-    expect(screen.queryByRole('button', { name: /Aprobar/ })).toBeNull()
-    expect(screen.getByText(TODAVIA_NO)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Aprobar/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Rechazar' })).toBeInTheDocument()
+    expect(screen.queryByText(TODAVIA_NO)).toBeNull()
   })
 
   it('la constancia con sueldo sin compensación explica lo del sueldo y no ofrece aprobar', () => {

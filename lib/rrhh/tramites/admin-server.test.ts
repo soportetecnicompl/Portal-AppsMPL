@@ -65,13 +65,7 @@ describe('getBandeja', () => {
     expect(tramites[0]).toMatchObject({ noAprobar: MENSAJE_PROPIO, noRechazar: MENSAJE_PROPIO })
   })
 
-  it('un permiso especial todavía no se aprueba', async () => {
-    doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'permiso_especial' })], error: null })
-    const { tramites } = await s.getBandeja(AMBITO, RRHH, '2026-10-15')
-    expect(tramites[0]).toMatchObject({ noAprobar: s.TODAVIA_NO, noRechazar: null })
-  })
-
-  it.each(['constancia_sin_sueldo', 'constancia_con_sueldo'] as const)('%s se puede aprobar y rechazar', async tipo => {
+  it.each(['constancia_sin_sueldo', 'constancia_con_sueldo', 'permiso_especial'] as const)('%s se puede aprobar y rechazar', async tipo => {
     doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo })], error: null })
     const { tramites } = await s.getBandeja(AMBITO, RRHH, '2026-10-15')
     expect(tramites[0]).toMatchObject({ noAprobar: null, noRechazar: null })
