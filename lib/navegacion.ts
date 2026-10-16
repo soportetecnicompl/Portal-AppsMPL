@@ -28,6 +28,8 @@ const NOMBRES: Record<string, string> = {
   desempeno: 'Desempeño',
   responder: 'Responder encuesta',
   pulse: 'Pulse',
+  'mis-tramites': 'Mis trámites',
+  tramites: 'Trámites',
 }
 
 /** Nombre legible de un segmento, o null si no debe mostrarse. */

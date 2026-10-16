@@ -1,6 +1,6 @@
 'use client'
 import {
-  Activity, BarChart3, BookUser, CalendarDays, CalendarRange, ClipboardList, FolderTree, HeartPulse, LayoutDashboard,
+  Activity, BarChart3, BookUser, CalendarDays, CalendarRange, ClipboardList, FileText, FolderTree, HeartPulse, Inbox, LayoutDashboard,
   Library, Network, UserCheck, UserCircle, Users, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { PortalSidebar, type SeccionMenu } from '@/components/portal-sidebar'
@@ -34,6 +34,8 @@ const ICONOS: Record<string, LucideIcon> = {
   archivos: Library,
   analitica: BarChart3,
   pulse: Activity,
+  'mis-tramites': FileText,
+  tramites: Inbox,
 }
 
 /**
@@ -45,14 +47,18 @@ export function RrhhSidebar({
   alcance,
   puedeAnalitica,
   puedePulse,
+  puedeTramites,
+  puedeMisTramites,
   colapsadoInicial,
 }: {
   alcance: TipoAlcance
   puedeAnalitica: boolean
   puedePulse: boolean
+  puedeTramites: boolean
+  puedeMisTramites: boolean
   colapsadoInicial: boolean
 }) {
-  const secciones: SeccionMenu[] = menuDeAlcance(alcance, { analitica: puedeAnalitica, pulse: puedePulse }).map(s => ({
+  const secciones: SeccionMenu[] = menuDeAlcance(alcance, { analitica: puedeAnalitica, pulse: puedePulse, tramites: puedeTramites, misTramites: puedeMisTramites }).map(s => ({
     title: s.title,
     // `?? Users` en vez de `!`: si mañana alguien agrega una entrada al menú y olvida el icono, el
     // menú aparece igual con un icono genérico. Quedarse sin menú por un icono sería absurdo.

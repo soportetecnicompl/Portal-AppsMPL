@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { menuDeAlcance, alcanceVe, type SeccionMenuRrhh } from './menu'
-import type { TipoAlcance } from './alcance'
-import { puedeVerResultadosPulse } from './permissions'
+import { tipoAlcanceDeRol, type TipoAlcance } from './alcance'
+import { destinoDePortada } from './portada'
+import { puedePedirTramites,puedeResolverTramites, puedeVerResultadosPulse } from './permissions'
 
 const TIPOS: TipoAlcance[] = ['todos', 'equipo', 'propio']
 
@@ -167,6 +168,47 @@ describe('menuDeAlcance', () => {
   })
 })
 
+describe('Trámites en el menú', () => {
+  it('el autoservicio trae Mis trámites justo después de Mis vacaciones', () => {
+    const c = menuDeAlcance('propio').find(s => s.title === 'Tiempo')!.items.map(i => i.clave)
+    expect(c.indexOf('mis-tramites')).toBe(c.indexOf('mis-vacaciones') + 1)
+    expect(hrefs(menuDeAlcance('propio'))).toContain('/portales/rrhh/mis-tramites')
+  })
+
+  it('en gestión, Mis trámites lo decide puedePedirTramites: el auditor no lo ve', () => {
+    expect(claves(menuDeAlcance('todos'))).not.toContain('mis-tramites')
+    expect(claves(menuDeAlcance('todos', { misTramites: puedePedirTramites('auditor') }))).not.toContain('mis-tramites')
+    expect(claves(menuDeAlcance('equipo', { misTramites: puedePedirTramites('jefatura') }))).toContain('mis-tramites')
+    expect(claves(menuDeAlcance('todos', { misTramites: puedePedirTramites('analista_rrhh') }))).toContain('mis-tramites')
+    const tiempo = menuDeAlcance('equipo', { misTramites: true }).find(s => s.title === 'Tiempo')!.items.map(i => i.clave)
+    expect(tiempo.indexOf('mis-tramites')).toBe(tiempo.indexOf('mis-vacaciones') + 1)
+  })
+
+  it('la bandeja solo con puedeResolverTramites, en su sección, y nunca en el autoservicio', () => {
+    for (const tipo of TIPOS) expect(claves(menuDeAlcance(tipo))).not.toContain('tramites')
+    expect(claves(menuDeAlcance('equipo', { tramites: puedeResolverTramites('jefatura') }))).not.toContain('tramites')
+    expect(claves(menuDeAlcance('todos', { tramites: puedeResolverTramites('auditor') }))).not.toContain('tramites')
+    expect(claves(menuDeAlcance('propio', { tramites: puedeResolverTramites('colaborador') }))).not.toContain('tramites')
+    expect(menuDeAlcance('todos', { tramites: true }).find(s => s.title === 'Atención')!.items)
+      .toEqual([{ clave: 'tramites', label: 'Trámites', href: '/portales/rrhh/tramites' }])
+    expect(claves(menuDeAlcance('propio', { tramites: true }))).not.toContain('tramites')
+  })
+
+  it.each(TIPOS)('con todas las opciones, el menú de %s no repite claves ni hrefs y conserva los catálogos', tipo => {
+    const m = menuDeAlcance(tipo, { analitica: true, pulse: true, tramites: true, misTramites: true })
+    expect(new Set(claves(m)).size).toBe(claves(m).length)
+    expect(new Set(hrefs(m)).size).toBe(hrefs(m).length)
+    if (tipo === 'todos') expect(m.find(s => s.title === 'Expediente')!.items.map(i => i.clave)).toContain('catalogos')
+  })
+
+  it('alcanceVe respeta las opciones de Trámites', () => {
+    expect(alcanceVe('todos', 'tramites')).toBe(false)
+    expect(alcanceVe('todos', 'tramites', { tramites: true })).toBe(true)
+    expect(alcanceVe('todos', 'mis-tramites')).toBe(false)
+    expect(alcanceVe('todos', 'mis-tramites', { misTramites: true })).toBe(true)
+  })
+})
+
 describe('alcanceVe', () => {
   it('coincide exactamente con el menú, para los tres alcances', () => {
     for (const tipo of TIPOS) {
@@ -252,11 +294,32 @@ describe('las rutas administrativas se defienden solas', () => {
     }
   })
 
+  it('Mis trámites redirige a quien no pide trámites, con puedePedirTramites, antes de leer nada', () => {
+    const s = sinComentarios(readFileSync('app/portales/rrhh/mis-tramites/page.tsx', 'utf8'))
+    expect(s).toMatch(/if\s*\(\s*!puedePedirTramites\(\s*perms\.role\s*\)\s*\)\s*redirect\(\s*destinoDePortada\(\s*perms\.role\s*,\s*alcance\.tipo\s*\)\s*\)/)
+    const guard = s.search(/if\s*\(\s*!puedePedirTramites/)
+    for (const lectura of [/miColaboradorId\(/, /getMisTramites\(/, /getHilosYAdjuntos\(/, /fechaEnHonduras\(/]) {
+      expect(s.search(lectura), String(lectura)).toBeGreaterThan(guard)
+    }
+  })
+
+  it('el destino del auditor sin Mis trámites no es Mis trámites: no hay bucle de redirecciones', () => {
+    for (const role of ['admin_rrhh', 'analista_rrhh', 'jefatura', 'colaborador', 'auditor'] as const) {
+      if (puedePedirTramites(role)) continue
+      const destino = destinoDePortada(role, tipoAlcanceDeRol(role))
+      expect(destino).not.toBe('/portales/rrhh/mis-tramites')
+      expect(destino.startsWith('/portales/rrhh/')).toBe(true)
+    }
+    expect(puedePedirTramites('auditor')).toBe(false)
+  })
+
   it('el layout decide la entrada Pulse con la misma función que la página', () => {
     const s = sinComentarios(readFileSync('app/portales/rrhh/layout.tsx', 'utf8'))
     expect(s).toMatch(/puedePulse=\{puedeVerResultadosPulse\(perms\.role\)\}/)
     const barra = sinComentarios(readFileSync('components/rrhh/sidebar.tsx', 'utf8'))
-    expect(barra).toMatch(/menuDeAlcance\(alcance,\s*\{\s*analitica:\s*puedeAnalitica,\s*pulse:\s*puedePulse\s*\}\)/)
+    expect(barra).toMatch(/menuDeAlcance\(alcance,\s*\{\s*analitica:\s*puedeAnalitica,\s*pulse:\s*puedePulse,\s*tramites:\s*puedeTramites,\s*misTramites:\s*puedeMisTramites\s*\}\)/)
+    expect(s).toMatch(/puedeTramites=\{puedeResolverTramites\(perms\.role\)\}/)
+    expect(s).toMatch(/puedeMisTramites=\{puedePedirTramites\(perms\.role\)\}/)
   })
 
   it('la ruta de Catálogos existe y la raíz ya no es el catálogo', () => {

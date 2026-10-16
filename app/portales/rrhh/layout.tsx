@@ -6,7 +6,7 @@ import { getPortalRoleByKey } from '@/lib/portal-admin/queries'
 import { ROLE_COLORS } from '@/lib/portal-admin/types'
 import { PermisosProvider } from '@/components/rrhh/permisos-context'
 import { RrhhSidebar } from '@/components/rrhh/sidebar'
-import { puedeVerAnalitica, puedeVerResultadosPulse } from '@/lib/rrhh/permissions'
+import { puedePedirTramites, puedeResolverTramites, puedeVerAnalitica, puedeVerResultadosPulse } from '@/lib/rrhh/permissions'
 import { FranjaEmpresa } from '@/components/empresas/franja-empresa'
 import { sidebarColapsado } from '@/lib/sidebar-cookie'
 
@@ -52,7 +52,7 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
   return (
     <PermisosProvider perms={perms}>
       <div className="flex h-screen overflow-hidden bg-page">
-        <RrhhSidebar alcance={alcance.tipo} puedeAnalitica={puedeVerAnalitica(perms.role)} puedePulse={puedeVerResultadosPulse(perms.role)} colapsadoInicial={colapsado} />
+        <RrhhSidebar alcance={alcance.tipo} puedeAnalitica={puedeVerAnalitica(perms.role)} puedePulse={puedeVerResultadosPulse(perms.role)} puedeTramites={puedeResolverTramites(perms.role)} puedeMisTramites={puedePedirTramites(perms.role)} colapsadoInicial={colapsado} />
         <main className="flex-1 overflow-y-auto flex flex-col">
           <FranjaEmpresa
             ambito={ambito}
