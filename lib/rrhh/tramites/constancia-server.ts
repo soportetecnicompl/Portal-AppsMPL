@@ -158,16 +158,22 @@ export async function getDatosConstancia(
 
 const esFallo = (x: ContextoConstancia | Fallo): x is Fallo => 'ok' in x
 
-/** El nombre de quien emite, del padrón dentro del ámbito; si no está (o no coincide), su correo. */
-async function nombreDelEmisor(ambito: Ambito, email: string): Promise<string> {
+/**
+ * El nombre de quien emite, del padrón por su correo y SIN el ámbito de la franja: RRHH de MPL emite
+ * para AISA o ACC y su fila es de MPL. Es la única lectura sin ámbito del módulo y solo trae el nombre
+ * (el correo, para confirmar la fila). Sin fila, con otra o si la lectura falla: su correo.
+ */
+async function nombreDelEmisor(email: string): Promise<string> {
   const correo = normalizarEmail(email)
-  const { data, error } = await clienteConAmbito(ambito)
-    .tabla('employees', 'first_name,last_name,email')
+  const { data, error } = await getSupabase()
+    .from('employees')
+    .select('first_name,last_name,email')
     .eq('email', correo)
-    .maybeSingle()
+    .limit(5)
   if (error) return email
-  const e = data as { first_name: string | null; last_name: string | null; email: string | null } | null
-  if (!e || normalizarEmail(e.email ?? '') !== correo) return email
+  const filas = (data ?? []) as { first_name: string | null; last_name: string | null; email: string | null }[]
+  const e = filas.find(f => normalizarEmail(f.email ?? '') === correo)
+  if (!e) return email
   return `${e.first_name ?? ''} ${e.last_name ?? ''}`.trim() || email
 }
 
@@ -283,7 +289,7 @@ export async function emitirConstanciaEn(p: {
   // 2. Los datos.
   const ctx = await getDatosConstancia(p.ambito, t, t.tipo, p.hoy)
   if (esFallo(ctx)) return ctx
-  const emisor = await nombreDelEmisor(p.ambito, p.email)
+  const emisor = await nombreDelEmisor(p.email)
 
   // 3. Todo lo que puede faltar, ANTES del número: el texto y el PDF de prueba.
   const prueba = resolverConstancia(plantilla.cuerpo, t.tipo, { ...ctx.datos, numero: NUMERO_DE_PRUEBA })

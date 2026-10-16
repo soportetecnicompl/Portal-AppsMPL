@@ -102,6 +102,35 @@ describe('emitirConstanciaEn', () => {
     expect(almacen.borrados).toEqual([])
   })
 
+  it('quien emite es de otra empresa (RRHH de MPL emite para AISA): igual sale su NOMBRE, leído sin el ámbito', async () => {
+    cargar()
+    doble.colas.set('employees', [
+      { data: [PERSONA], error: null },
+      { data: [{ first_name: 'Michelle', last_name: 'Ruiz', email: 'RRHH@mpl.hn', empresa_id: EMP_AISA }], error: null },
+    ])
+    expect((await emitir()).ok).toBe(true)
+    const texto = await textoPlano(almacen.subidas[0]!.bytes)
+    expect(texto).toContain('Michelle Ruiz')
+    expect(texto).not.toContain('rrhh@mpl.hn')
+    const lectura = doble.de('employees')[1]!
+    expect(lectura.filtros).toContain('eq:email=rrhh@mpl.hn')
+    expect(lectura.filtros.some(f => f.startsWith('eq:empresa_id') || f.startsWith('in:empresa_id'))).toBe(false)
+    // Solo el nombre (y el correo para confirmar la fila): nada más de la persona.
+    expect(lectura.columnas).toBe('first_name,last_name,email')
+  })
+
+  it('quien emite no está en el padrón (o la lectura falla): sale su correo', async () => {
+    cargar()
+    doble.colas.set('employees', [{ data: [PERSONA], error: null }, { data: [], error: null }])
+    expect((await emitir()).ok).toBe(true)
+    expect(await textoPlano(almacen.subidas[0]!.bytes)).toContain('rrhh@mpl.hn')
+    doble.reiniciar(); almacen.reiniciar()
+    cargar()
+    doble.colas.set('employees', [{ data: [PERSONA], error: null }, { data: null, error: { message: 'timeout' } }])
+    expect((await emitir()).ok).toBe(true)
+    expect(await textoPlano(almacen.subidas[0]!.bytes)).toContain('rrhh@mpl.hn')
+  })
+
   it('con sueldo: el sueldo está en el PDF', async () => {
     cargar(`${CUERPO} Gana {{sueldo}}.`, 'constancia_con_sueldo')
     expect((await emitir('constancia_con_sueldo')).ok).toBe(true)
