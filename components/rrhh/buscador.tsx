@@ -29,12 +29,18 @@ export function BuscadorProvider({ children }: { children: React.ReactNode }) {
   const [abierto, setAbierto] = useState(false)
   const quienAbrio = useRef<HTMLElement | null>(null)
 
+  const abiertoRef = useRef(false)
+
   const abrir = useCallback(() => {
+    // Con el cuadro ya abierto, Ctrl+K no hace nada: si no, "quien abrió" pasaría a ser el propio campo.
+    if (abiertoRef.current) return
+    abiertoRef.current = true
     quienAbrio.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setAbierto(true)
   }, [])
 
   const cerrar = useCallback(() => {
+    abiertoRef.current = false
     setAbierto(false)
     quienAbrio.current?.focus()
     quienAbrio.current = null
@@ -104,11 +110,15 @@ export function DialogoBuscador({ onCerrar }: { onCerrar(): void }) {
     if (q === null) return
     let vigente = true
     const timer = setTimeout(() => {
-      buscarRrhh(q).then(resultado => {
-        if (!vigente) return
-        setRespuesta({ q, resultado })
-        setActivo(-1)
-      })
+      buscarRrhh(q)
+        .then(resultado => {
+          if (!vigente) return
+          setRespuesta({ q, resultado })
+          setActivo(-1)
+        })
+        .catch(() => {
+          if (vigente) setRespuesta({ q, resultado: { ok: false, error: 'No se pudo buscar. Intentá de nuevo.' } })
+        })
     }, DEBOUNCE_MS)
     return () => {
       vigente = false

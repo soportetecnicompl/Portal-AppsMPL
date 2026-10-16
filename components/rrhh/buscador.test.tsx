@@ -128,6 +128,26 @@ describe('Buscador', () => {
     expect(screen.queryByText('Vacaciones')).toBeNull()
   })
 
+  it('si la búsqueda falla muestra un mensaje y deja de decir Buscando', async () => {
+    m.buscar.mockRejectedValue(new Error('red'))
+    const user = montar()
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    await user.type(screen.getByRole('combobox'), 'an')
+    await act(async () => { vi.advanceTimersByTime(300) })
+    expect(screen.getByText('No se pudo buscar. Intentá de nuevo.')).toBeInTheDocument()
+    expect(screen.queryByText('Buscando…')).toBeNull()
+  })
+
+  it('Ctrl+K con el cuadro abierto no pierde el foco de quien lo abrió', async () => {
+    const user = montar()
+    const boton = screen.getByRole('button', { name: /Buscar/ })
+    await user.click(boton)
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(boton)
+  })
+
   it('la trampa de foco mantiene Tab dentro del cuadro', async () => {
     const user = montar()
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
