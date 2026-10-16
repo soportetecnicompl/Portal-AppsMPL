@@ -227,8 +227,8 @@ export function NuevoTramiteForm({ permisos, hoy, onListo, onCancelar }: {
 
       {error && <p role="alert" className="text-sm text-error-150">{error}</p>}
       <div className="flex flex-wrap justify-end gap-3">
-        <Button tamano="tactil" className="w-full sm:w-auto" variante="secundario" onClick={onCancelar} disabled={isPending}>Volver</Button>
-        <Button tamano="tactil" className="w-full sm:w-auto" type="submit" cargando={isPending} disabled={isPending}>Enviar a RRHH</Button>
+        <Button tamano="md" className="min-h-11 md:min-h-0 w-full sm:w-auto" variante="secundario" onClick={onCancelar} disabled={isPending}>Volver</Button>
+        <Button tamano="md" className="min-h-11 md:min-h-0 w-full sm:w-auto" type="submit" cargando={isPending} disabled={isPending}>Enviar a RRHH</Button>
       </div>
     </form>
   )

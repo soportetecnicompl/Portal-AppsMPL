@@ -373,14 +373,14 @@ export function SolicitudesView({
                     esPropia: s.solicitante_email === miEmail, canEdit: puedeEditar,
                   }).ok && (
                     <button onClick={() => setEditando(s)} disabled={isPending}
-                      className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-sm text-ink-40 hover:text-brand-100 hover:bg-brand-10 transition-colors"
+                      className="min-h-11 min-w-11 md:min-h-0 md:min-w-0 md:p-1.5 inline-flex items-center justify-center rounded-sm text-ink-40 hover:text-brand-100 hover:bg-brand-10 transition-colors"
                       aria-label={`Modificar la solicitud de ${s.colaborador}`}>
                       <Pencil className="w-4 h-4" strokeWidth={2} aria-hidden />
                     </button>
                   )}
                   <button onClick={() => setHilo(h => (h === s.id ? null : s.id))}
                     aria-expanded={hilo === s.id}
-                    className={`min-h-11 min-w-11 justify-center rounded-sm transition-colors inline-flex items-center gap-1 ${
+                    className={`min-h-11 min-w-11 md:min-h-0 md:min-w-0 md:p-1.5 justify-center rounded-sm transition-colors inline-flex items-center gap-1 ${
                       hilo === s.id ? 'text-brand-100 bg-brand-10' : 'text-ink-40 hover:text-brand-100 hover:bg-brand-10'
                     }`}
                     aria-label={`Comentarios de la solicitud de ${s.colaborador}`}>

@@ -271,6 +271,8 @@ describe('BandejaTramitesView', () => {
     expect(rechazar).toHaveClass('min-h-11')
     expect(aprobar.nextElementSibling).not.toBe(rechazar)
     expect(aprobar.parentElement).not.toBe(rechazar.parentElement)
+    // En computador quedan juntos, como antes: la separación solo aplica bajo md.
+    expect(aprobar.parentElement?.parentElement).toHaveClass('justify-between', 'md:justify-start')
   })
 
   it('con datos faltantes o marcadores desconocidos, Aprobar queda deshabilitado y dice por qué', async () => {

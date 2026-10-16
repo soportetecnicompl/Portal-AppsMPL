@@ -269,7 +269,7 @@ function FilaBandeja({ t, comentarios, adjunto, miEmail, recienResuelto, onInten
       {pendiente && modo === 'nada' && (
         <div className="space-y-1">
           {(puedeAprobar || puedeRechazar) && (
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between md:justify-start gap-3">
               {(puedeAprobar || conPrevia) && (
                 <div className="flex flex-wrap items-center gap-3">
                   {puedeAprobar && (

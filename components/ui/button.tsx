@@ -37,8 +37,8 @@ const TAMANOS: Record<TamanoBoton, string> = {
   md: 'px-4 py-2 text-sm',
   /** El botón principal de una pantalla (p. ej. el envío del formulario de Soporte). */
   lg: 'px-6 py-3 text-sm',
-  /** Botón de acción en pantallas que se usan desde el celular (44px mínimo de alto). */
-  tactil: 'min-h-11 px-4 py-2 text-sm',
+  /** Botón de acción en pantallas que se usan desde el celular (44px mínimo de alto bajo md; desde md equivale a sm). */
+  tactil: 'min-h-11 px-4 py-2 text-sm md:min-h-0 md:px-3 md:py-1.5 md:text-xs',
 }
 
 /** Las clases del botón, para quien necesite un `<Link>` con apariencia de botón. */
