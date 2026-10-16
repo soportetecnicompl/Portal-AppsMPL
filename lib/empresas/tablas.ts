@@ -159,6 +159,11 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // antes de repartir avisos. Sin `clienteConAmbito` no hay forma de pedirle un modo sin filtro.
   { ruta: 'lib/rrhh/saldo-server.ts', apariciones: 1 },
   //
+  // `mezclarRondasVencidas` (Pulse): el tercer paso del cron de avisos diarios. Lista las rondas
+  // terminadas y sin mezclar de TODAS las empresas para llamar a `rrhh_pulse_mezclar`; no hay
+  // sesión ni ámbito que resolver. Una sola consulta, y solo trae ids y fechas de rondas.
+  { ruta: 'lib/rrhh/pulse/mezcla-server.ts', apariciones: 1 },
+  //
   // Seis consultas de `updateEmployee`, `deleteEmployee`, `assignLicense`, `revokeLicense`,
   // `vincularEquipos` y `asignarConVinculados`, todas revisadas en la Task 2 y la Task 4 y
   // aceptadas como limitaciones reales de la API del cliente, no huecos:
