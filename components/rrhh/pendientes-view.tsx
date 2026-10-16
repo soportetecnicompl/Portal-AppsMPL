@@ -1,0 +1,58 @@
+import Link from 'next/link'
+import type { Pendiente } from '@/lib/rrhh/tablero'
+
+// La Task 13 reemplaza este tipo por el importado de PendienteDeResolver.
+type PorResolver = readonly { clave: string; etiqueta: string; persona: string; detalle: string; href: string }[]
+
+interface Props {
+  /** null oculta la sección "Por resolver" (quien no resuelve nada de nadie). */
+  porResolver: PorResolver | null
+  mios: Pendiente[]
+}
+
+const ENLACE = 'flex min-h-11 items-center justify-between gap-3 px-4 py-2.5 hover:bg-brand-10/40 transition-colors'
+
+/** Pendientes: lo que espera a la persona, con enlaces de alto táctil. Componente de servidor. */
+export function PendientesView({ porResolver, mios }: Props) {
+  return (
+    <div className="space-y-5">
+      {porResolver !== null && (
+        <section className="bg-ink-0 border border-brand-10 rounded-md">
+          <h2 className="px-4 py-2.5 text-sm font-medium text-ink-100 border-b border-brand-10">Por resolver</h2>
+          {porResolver.length === 0 ? (
+            <p className="px-4 py-6 text-sm text-ink-60">No tenés nada por resolver.</p>
+          ) : (
+            <ul className="divide-y divide-brand-10">
+              {porResolver.map(p => (
+                <li key={p.clave}>
+                  <Link href={p.href} className={ENLACE}>
+                    <span className="text-sm text-ink-100">{p.etiqueta} · {p.persona}</span>
+                    <span className="text-xs text-ink-40 tabular-nums shrink-0">{p.detalle}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      <section className="bg-ink-0 border border-brand-10 rounded-md">
+        <h2 className="px-4 py-2.5 text-sm font-medium text-ink-100 border-b border-brand-10">Esperando respuesta</h2>
+        {mios.length === 0 ? (
+          <p className="px-4 py-6 text-sm text-ink-60">No tenés nada pendiente.</p>
+        ) : (
+          <ul className="divide-y divide-brand-10">
+            {mios.map(p => (
+              <li key={p.clave}>
+                <Link href={p.href} className={ENLACE}>
+                  <span className="text-sm text-ink-100">{p.etiqueta}</span>
+                  <span className="text-xs text-ink-40 tabular-nums shrink-0">{p.detalle}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  )
+}
