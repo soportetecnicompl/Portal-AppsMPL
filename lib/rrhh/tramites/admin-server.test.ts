@@ -77,6 +77,38 @@ describe('getBandeja', () => {
     expect(tramites[0]).toMatchObject({ noAprobar: MENSAJE_SUELDO, noRechazar: null })
   })
 
+  describe('la constancia emitida se puede descargar desde la bandeja', () => {
+    const DOC = '00000000-0000-4000-8000-0000000000d1'
+    const aprobada = (tipo: 'constancia_sin_sueldo' | 'constancia_con_sueldo', extra = {}) =>
+      fila({ tipo, estado: 'aprobada', documento_id: DOC, ...extra })
+
+    it('sin sueldo: sí, para quien resuelve', async () => {
+      doble.lecturas.set('rrhh_tramites', { data: [aprobada('constancia_sin_sueldo')], error: null })
+      const { tramites } = await s.getBandeja(AMBITO, { ...RRHH, canSeeCompensation: false }, '2026-10-15')
+      expect(tramites[0]!.descargaConstancia).toBe(true)
+    })
+
+    it('con sueldo: solo con compensación (la misma regla que la acción de descarga)', async () => {
+      doble.lecturas.set('rrhh_tramites', { data: [aprobada('constancia_con_sueldo')], error: null })
+      expect((await s.getBandeja(AMBITO, RRHH, '2026-10-15')).tramites[0]!.descargaConstancia).toBe(true)
+      const sin = await s.getBandeja(AMBITO, { ...RRHH, canSeeCompensation: false }, '2026-10-15')
+      expect(sin.tramites[0]!.descargaConstancia).toBe(false)
+    })
+
+    it('sin documento, pendiente o de otro tipo: no', async () => {
+      doble.lecturas.set('rrhh_tramites', {
+        data: [
+          aprobada('constancia_sin_sueldo', { documento_id: null }),
+          fila({ id: T2, tipo: 'constancia_sin_sueldo', estado: 'pendiente' }),
+          fila({ id: '00000000-0000-4000-8000-0000000000f3', tipo: 'libre', estado: 'aprobada', documento_id: DOC }),
+        ],
+        error: null,
+      })
+      const { tramites } = await s.getBandeja(AMBITO, RRHH, '2026-10-15')
+      expect(tramites.map(t => t.descargaConstancia)).toEqual([false, false, false])
+    })
+  })
+
   it('avisa cuando la bandeja quedó truncada', async () => {
     doble.lecturas.set('rrhh_tramites', { data: Array.from({ length: s.LIMITE_BANDEJA + 1 }, () => fila()), error: null })
     const r = await s.getBandeja(AMBITO, RRHH, '2026-10-15')

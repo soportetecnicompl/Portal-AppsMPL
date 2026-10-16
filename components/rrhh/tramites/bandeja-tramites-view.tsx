@@ -1,7 +1,7 @@
 'use client'
 import { useId, useMemo, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { Check, CircleCheck, Eye, Inbox, Paperclip, TriangleAlert, X } from 'lucide-react'
+import { Check, CircleCheck, Download, Eye, Inbox, Paperclip, TriangleAlert, X } from 'lucide-react'
 import { fechaEnHonduras } from '@/lib/fechas'
 import type { Comentario } from '@/lib/rrhh/comentarios-server'
 import { motivoRechazoSchema } from '@/lib/rrhh/tramites/esquemas'
@@ -245,6 +245,12 @@ function FilaBandeja({ t, comentarios, adjunto, miEmail, recienResuelto, onInten
         <p className="text-xs text-ink-60 whitespace-pre-wrap break-words">
           <strong className="text-ink-100">Resolución{resuelto ? ` (${resuelto})` : ''}:</strong> {t.resolucion}
         </p>
+      )}
+      {t.estado === 'aprobada' && t.descargaConstancia && t.documento_id && (
+        <Button tamano="sm" icono={<Download className="w-3.5 h-3.5" aria-hidden />} disabled={isPending}
+                onClick={() => correr(() => descargarDocumentoTramite(t.id, t.documento_id!), null)}>
+          Descargar constancia
+        </Button>
       )}
       {adjunto && (
         <Button tamano="sm" variante="secundario" icono={<Paperclip className="w-3.5 h-3.5" aria-hidden />} disabled={isPending}
