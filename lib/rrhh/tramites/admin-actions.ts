@@ -6,7 +6,7 @@ import { fechaEnHonduras } from '@/lib/fechas'
 import { aprobarLibreEn, rechazarTramiteEn, TIPOS_APROBABLES, TODAVIA_NO } from './admin-server'
 import { emitirConstanciaEn, getVistaPreviaConstancia, type VistaPrevia } from './constancia-server'
 import { puedeResolver, type ActorTramite } from './estados'
-import { aprobarPermisoEn } from './permiso-server'
+import { aprobarPermisoEn, borrarDiasDePermiso } from './permiso-server'
 import { motivoRechazoSchema, plantillaSchema, resolucionSchema } from './esquemas'
 import { esUuid, falloDelGuard, NO_EXISTE, primerError, type Fallo } from './guard-tramites'
 import { activarPlantillaEn, crearPlantillaEn, PLANTILLA_NO_EXISTE, validarPlantilla } from './plantillas-server'
@@ -59,7 +59,7 @@ async function exigirResolutor(): Promise<{ ok: true; ctx: ContextoRrhh; actor: 
   }
 }
 
-export async function aprobarTramite(id: string, resolucion: unknown): Promise<Resultado> {
+export async function aprobarTramite(id: string, resolucion: unknown): Promise<{ ok: true; aviso?: string } | Fallo> {
   const g = await exigirResolutor()
   if (!g.ok) return g
   if (!esUuid(id)) return NO_EXISTE
@@ -75,7 +75,8 @@ export async function aprobarTramite(id: string, resolucion: unknown): Promise<R
     const e = await aprobarPermisoEn({ ambito: g.ctx.ambito, tramite: t, email: g.actor.email, resolucion: r.data, ahora: new Date() })
     if (!e.ok) return e
     revalidatePath(RUTA, 'layout')
-    return { ok: true }
+    // El aviso (fechas corridas por feriados) llega a quien aprueba.
+    return e.aviso ? { ok: true, aviso: e.aviso } : { ok: true }
   }
   if (esConstancia(t.tipo)) {
     // Aprobar una constancia ES emitirla: sin documento no hay aprobación (constancia-server.ts).
@@ -106,6 +107,9 @@ export async function rechazarTramite(id: string, motivo: unknown): Promise<Resu
   if (!d.ok) return d
   const error = await rechazarTramiteEn(g.ctx.ambito, t.id, g.actor.email, r.data)
   if (error) return { ok: false, error }
+  // Ya rechazado: un permiso que nunca se aprobó no conserva días (sobrantes de una aprobación que no
+  // llegó). Best-effort: nunca hace fallar el rechazo.
+  if (t.tipo === 'permiso_especial') await borrarDiasDePermiso(t.id)
   revalidatePath(RUTA, 'layout')
   return { ok: true }
 }

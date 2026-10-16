@@ -265,6 +265,36 @@ describe('cancelarTramite', () => {
     expect(almacen.borrados).toEqual([])
   })
 
+  it('un permiso especial cancelado borra sus días sobrantes, solo por su tramite_id', async () => {
+    doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'permiso_especial' })], error: null })
+    expect(await a.cancelarTramite(T1)).toEqual({ ok: true })
+    expect(doble.escriturasHechas().map(x => `${x.tabla}:${x.op}`)).toEqual(['rrhh_tramites:update', 'rrhh_ausencias:delete'])
+    expect(doble.de('rrhh_ausencias', 'delete')[0]!.filtros).toEqual([`eq:tramite_id=${T1}`])
+  })
+
+  it('si la cancelación del permiso no se aplicó, no se borra nada; si el borrado falla, la cancelación igual vale', async () => {
+    doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'permiso_especial' })], error: null })
+    doble.escrituras.set('rrhh_tramites', { data: [], error: null })
+    expect((await a.cancelarTramite(T1)).ok).toBe(false)
+    expect(doble.de('rrhh_ausencias')).toEqual([])
+
+    const consola = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      doble.escrituras.delete('rrhh_tramites')
+      doble.escrituras.set('rrhh_ausencias', { data: null, error: { message: 'La ausencia de un trámite resuelto no se borra' } })
+      expect(await a.cancelarTramite(T1)).toEqual({ ok: true })
+      expect(JSON.stringify(consola.mock.calls)).not.toContain(T1)
+    } finally {
+      consola.mockRestore()
+    }
+  })
+
+  it('cancelar una solicitud libre no toca el calendario', async () => {
+    doble.lecturas.set('rrhh_tramites', { data: [fila()], error: null })
+    expect(await a.cancelarTramite(T1)).toEqual({ ok: true })
+    expect(doble.de('rrhh_ausencias')).toEqual([])
+  })
+
   it('RRHH no cancela el trámite de otra persona por esta vía', async () => {
     m.role = 'admin_rrhh'; m.email = 'rrhh@mpl.hn'; m.employeeId = BETO
     doble.lecturas.set('rrhh_tramites', { data: [fila()], error: null })

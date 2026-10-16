@@ -179,6 +179,7 @@ describe('aprobarTramite', () => {
     it('se aprueba creando sus días en el calendario y después el update con el estado en el WHERE', async () => {
       doble.colas.set('rrhh_ausencias', [
         { data: [], error: null },
+        { data: [], error: null },
         { data: ['2026-10-16', '2026-10-19', '2026-10-20'].map(dia), error: null },
       ])
       expect(await a.aprobarTramite(T1, 'Lo siento mucho')).toEqual({ ok: true })
@@ -187,6 +188,18 @@ describe('aprobarTramite', () => {
       expect(u.payload).toMatchObject({ estado: 'aprobada', ausencia_id: 'a-2026-10-16', resuelto_por_email: 'rrhh@mpl.hn', resolucion: 'Lo siento mucho' })
       expect(u.filtros).toContain('eq:estado=pendiente')
       expect(m.revalidatePath).toHaveBeenCalledWith('/portales/rrhh', 'layout')
+    })
+
+    it('si los feriados corrieron el fin, la aprobación lo avisa a quien aprueba', async () => {
+      doble.lecturas.set('rrhh_feriados', { data: [{ fecha: '2026-04-02', tipo: 'movil' }, { fecha: '2026-10-19', tipo: 'fijo' }], error: null })
+      doble.colas.set('rrhh_ausencias', [
+        { data: [], error: null },
+        { data: [], error: null },
+        { data: ['2026-10-16', '2026-10-20', '2026-10-21'].map(dia), error: null },
+      ])
+      expect(await a.aprobarTramite(T1, '')).toEqual({
+        ok: true, aviso: 'Las fechas se ajustaron por feriados: el permiso termina el 2026-10-21 y no el 2026-10-20.',
+      })
     })
 
     it('el propio no se aprueba, y no se lee ni el calendario ni los feriados', async () => {
@@ -309,6 +322,41 @@ describe('rechazarTramite', () => {
   it.each(['constancia_sin_sueldo', 'permiso_especial'] as const)('%s se puede rechazar', async tipo => {
     doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo })], error: null })
     expect(await a.rechazarTramite(T1, 'No procede')).toEqual({ ok: true })
+  })
+
+  describe('un permiso especial rechazado limpia sus días sobrantes', () => {
+    it('después del rechazo, borra las ausencias del trámite (solo por su tramite_id)', async () => {
+      doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'permiso_especial' })], error: null })
+      expect(await a.rechazarTramite(T1, 'No procede')).toEqual({ ok: true })
+      expect(doble.escriturasHechas().map(x => `${x.tabla}:${x.op}`)).toEqual(['rrhh_tramites:update', 'rrhh_ausencias:delete'])
+      expect(doble.de('rrhh_ausencias', 'delete')[0]!.filtros).toEqual([`eq:tramite_id=${T1}`])
+    })
+
+    it('si el rechazo no se aplicó, no se borra nada', async () => {
+      doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'permiso_especial' })], error: null })
+      doble.escrituras.set('rrhh_tramites', { data: [], error: null })
+      expect(await a.rechazarTramite(T1, 'No procede')).toEqual(CAMBIO)
+      expect(doble.de('rrhh_ausencias')).toEqual([])
+    })
+
+    it('si el borrado falla, el rechazo igual vale y la consola lleva solo el mensaje', async () => {
+      const consola = vi.spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'permiso_especial' })], error: null })
+        doble.escrituras.set('rrhh_ausencias', { data: null, error: { message: 'La ausencia de un trámite resuelto no se borra' } })
+        expect(await a.rechazarTramite(T1, 'No procede')).toEqual({ ok: true })
+        expect(m.revalidatePath).toHaveBeenCalled()
+        expect(JSON.stringify(consola.mock.calls)).not.toContain(T1)
+      } finally {
+        consola.mockRestore()
+      }
+    })
+
+    it('otro tipo de trámite rechazado no toca el calendario', async () => {
+      doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'libre' })], error: null })
+      expect(await a.rechazarTramite(T1, 'No procede')).toEqual({ ok: true })
+      expect(doble.de('rrhh_ausencias')).toEqual([])
+    })
   })
 
   it('una constancia con sueldo se puede rechazar sin acceso a compensación', async () => {

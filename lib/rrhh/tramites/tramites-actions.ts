@@ -12,7 +12,7 @@ import { puedeCancelar, puedeVerTramite, type ActorTramite } from './estados'
 import { adjuntoSchema, archivoLibreSchema, filaDeNuevo, nuevoTramiteSchema, type Adjunto } from './esquemas'
 import { esUuid, falloDelGuard, NO_EXISTE, primerError, type Fallo } from './guard-tramites'
 import { asuntoDelPermiso, datosDelPermiso, motivoInicioInvalido } from './permiso-especial'
-import { calcularRango, getTiposPermisoEspecial } from './permiso-server'
+import { borrarDiasDePermiso, calcularRango, getTiposPermisoEspecial } from './permiso-server'
 import {
   cancelarTramiteEn, crearTramiteEn, getEmpresaDePersona, getTramite, getTramiteDe, registrarAdjuntoEn,
 } from './tramites-server'
@@ -46,6 +46,8 @@ import {
  * el WHERE). El adjunto queda como parte del registro, congelado por la base y privado en la carpeta
  * de la persona. Borrarlo antes abría una carrera (RRHH aprueba en el medio y la solicitud aprobada
  * pierde su adjunto) y un fallo a medias dejaba un pendiente sin adjunto.
+ * La única limpieza es DESPUÉS de cancelar y solo en un permiso especial: los días que hayan quedado
+ * de una aprobación que no llegó (`borrarDiasDePermiso`); un permiso cancelado nunca tuvo días legítimos.
  *
  * ── Consola ──
  * Solo el mensaje de la base: ni ids, ni correos, ni el texto del trámite.
@@ -91,7 +93,8 @@ async function exigirPersona(): Promise<({ ok: true; employeeId: string } & Sesi
 /**
  * La fila de un permiso especial que se pide. Del cliente solo entran la clave y el inicio (el esquema
  * descarta `hasta`, `dias` y lo demás): el tipo tiene que estar ofrecido por la política, el inicio
- * entre hoy (Honduras) y `MAX_ANTICIPACION_PERMISO` días adelante, y el rango se calcula con los
+ * entre `MAX_RETROACTIVO_PERMISO` días atrás y `MAX_ANTICIPACION_PERMISO` días adelante de hoy (Honduras;
+ * un duelo se avisa después), y el rango se calcula con los
  * feriados (sin los móviles del año no se calcula). No exportada: este archivo solo exporta acciones.
  */
 async function filaDePermiso(
@@ -197,6 +200,9 @@ export async function cancelarTramite(id: string): Promise<Resultado> {
   if (!d.ok) return d
   // Nada se borra: el adjunto queda como parte del registro (ver la cabecera).
   const error = await cancelarTramiteEn(g.ctx.ambito, t.id, g.employeeId, g.ctx.email)
+  // Ya cancelado: un permiso que nunca se aprobó no conserva días en el calendario (los sobrantes de
+  // una aprobación que no llegó). Best-effort, y solo si la cancelación se aplicó.
+  if (!error && t.tipo === 'permiso_especial') await borrarDiasDePermiso(t.id)
   revalidatePath(RUTA, 'layout')
   if (error) return { ok: false, error }
   return { ok: true }

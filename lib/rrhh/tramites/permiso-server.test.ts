@@ -32,8 +32,12 @@ const ausencia = (fecha: string, extra: Record<string, unknown> = {}) => ({
   id: `a-${fecha}`, employee_id: ANA, fecha, tipo: 'permiso_con_sueldo', origen: 'directa', tramite_id: T1, ...extra,
 })
 const resp = (filas: unknown[]) => ({ data: filas, error: null })
-/** Primera lectura (choques), segunda (las del trámite después del insert). */
-const lecturasAusencias = (antes: unknown[], despues: unknown[]) => doble.colas.set('rrhh_ausencias', [resp(antes), resp(despues)])
+/**
+ * Las lecturas de `rrhh_ausencias`, en orden: los choques (persona y fechas), las que el trámite ya tiene
+ * de un intento anterior (por tramite_id) y las del trámite después del insert.
+ */
+const lecturasAusencias = (antes: unknown[], despues: unknown[], sobrantes: unknown[] = []) =>
+  doble.colas.set('rrhh_ausencias', [resp(antes), resp(sobrantes), resp(despues)])
 const persona = (extra: Record<string, unknown> = {}) =>
   doble.lecturas.set('employees', resp([{ id: ANA, empresa_id: EMP, status: 'active', end_date: null, ...extra }]))
 
@@ -96,7 +100,8 @@ describe('aprobarPermisoEn: el camino feliz', () => {
     await aprobar()
     const lecturas = doble.de('rrhh_ausencias', 'select')
     expect(lecturas[0]!.filtros).toEqual([`eq:employee_id=${ANA}`, `in:fecha=[${FECHAS.join('|')}]`])
-    expect(lecturas[1]!.filtros).toContain(`eq:tramite_id=${T1}`)
+    expect(lecturas[1]!.filtros).toEqual([`eq:tramite_id=${T1}`])
+    expect(lecturas[2]!.filtros).toContain(`eq:tramite_id=${T1}`)
   })
 
   it('usa los días guardados en el trámite, no la política de hoy', async () => {
@@ -106,26 +111,52 @@ describe('aprobarPermisoEn: el camino feliz', () => {
     expect((doble.de('rrhh_ausencias', 'insert')[0]!.payload as unknown[])).toHaveLength(3)
   })
 
-  it('un feriado cargado después de pedirlo corre el fin, y la aprobación guarda el fin nuevo', async () => {
+  it('un feriado cargado después de pedirlo corre el fin: guarda el fin nuevo, conserva el pedido y lo avisa', async () => {
     m.feriados = new Set(['2026-10-19'])
     const nuevas = ['2026-10-16', '2026-10-20', '2026-10-21']
     lecturasAusencias([], nuevas.map(f => ausencia(f)))
-    expect(await aprobar()).toEqual({ ok: true })
+    expect(await aprobar()).toEqual({
+      ok: true, aviso: 'Las fechas se ajustaron por feriados: el permiso termina el 2026-10-21 y no el 2026-10-20.',
+    })
     expect((doble.de('rrhh_ausencias', 'insert')[0]!.payload as { fecha: string }[]).map(f => f.fecha)).toEqual(nuevas)
-    expect(doble.de('rrhh_tramites', 'update')[0]!.payload).toMatchObject({ datos: { ...DATOS, hasta: '2026-10-21' } })
+    expect((doble.de('rrhh_tramites', 'update')[0]!.payload as { datos: unknown }).datos)
+      .toEqual({ ...DATOS, hasta: '2026-10-21', hastaPedido: '2026-10-20' })
   })
 
-  it('un reintento solo agrega los días que faltan', async () => {
-    lecturasAusencias([ausencia('2026-10-16')], FECHAS.map(f => ausencia(f)))
-    expect(await aprobar()).toEqual({ ok: true })
-    expect((doble.de('rrhh_ausencias', 'insert')[0]!.payload as { fecha: string }[]).map(f => f.fecha)).toEqual(['2026-10-19', '2026-10-20'])
+  it('sin cambio de fechas no hay aviso ni hastaPedido', async () => {
+    lecturasAusencias([], FECHAS.map(f => ausencia(f)))
+    const r = await aprobar()
+    expect(r).toEqual({ ok: true })
+    expect(r).not.toHaveProperty('aviso')
+    expect((doble.de('rrhh_tramites', 'update')[0]!.payload as { datos: object }).datos).not.toHaveProperty('hastaPedido')
   })
 
-  it('si ya están todos los días, no inserta y aprueba', async () => {
-    lecturasAusencias(FECHAS.map(f => ausencia(f)), FECHAS.map(f => ausencia(f)))
+  it('un reintento borra primero los días del intento anterior (aunque sean de otras fechas) y los vuelve a crear', async () => {
+    lecturasAusencias(
+      [ausencia('2026-10-16')],
+      FECHAS.map(f => ausencia(f)),
+      [ausencia('2026-10-16'), ausencia('2026-10-23')],
+    )
     expect(await aprobar()).toEqual({ ok: true })
+    expect(doble.escriturasHechas().map(x => `${x.tabla}:${x.op}`))
+      .toEqual(['rrhh_ausencias:delete', 'rrhh_ausencias:insert', 'rrhh_tramites:update'])
+    expect(doble.de('rrhh_ausencias', 'delete')[0]!.filtros).toEqual([`eq:tramite_id=${T1}`])
+    expect((doble.de('rrhh_ausencias', 'insert')[0]!.payload as { fecha: string }[]).map(f => f.fecha)).toEqual(FECHAS)
+  })
+
+  it('las sobrantes que no son de este trámite (el doble no filtra) no disparan el borrado', async () => {
+    lecturasAusencias([], FECHAS.map(f => ausencia(f)), [ausencia('2026-10-23', { tramite_id: T2 })])
+    expect(await aprobar()).toEqual({ ok: true })
+    expect(doble.de('rrhh_ausencias', 'delete')).toEqual([])
+  })
+
+  it('si no se pueden borrar las del intento anterior, no inserta ni aprueba', async () => {
+    lecturasAusencias([], FECHAS.map(f => ausencia(f)), [ausencia('2026-10-23')])
+    doble.escrituras.set('rrhh_ausencias', { data: null, error: { message: 'timeout' } })
+    expect(await aprobar()).toEqual(NO_REGISTRO)
     expect(doble.de('rrhh_ausencias', 'insert')).toEqual([])
-    expect(doble.de('rrhh_tramites', 'update')).toHaveLength(1)
+    expect(doble.de('rrhh_tramites', 'update')).toEqual([])
+    consolaLimpia()
   })
 })
 
@@ -279,6 +310,26 @@ describe('aprobarPermisoEn: cuando algo falla después de escribir', () => {
     expect(await aprobar()).toEqual(CAMBIO)
     expect(doble.de('rrhh_ausencias', 'delete')).toHaveLength(1)
     consolaLimpia()
+  })
+})
+
+describe('borrarDiasDePermiso', () => {
+  it('borra solo por el tramite_id', async () => {
+    await s.borrarDiasDePermiso(T1)
+    expect(doble.escriturasHechas().map(x => ({ t: x.tabla, op: x.op, f: x.filtros })))
+      .toEqual([{ t: 'rrhh_ausencias', op: 'delete', f: [`eq:tramite_id=${T1}`] }])
+  })
+
+  it('un error de la base no se lanza y la consola lleva solo el mensaje', async () => {
+    doble.escrituras.set('rrhh_ausencias', { data: null, error: { message: 'La ausencia de un trámite resuelto no se borra' } })
+    await expect(s.borrarDiasDePermiso(T1)).resolves.toBeUndefined()
+    expect(consola).toHaveBeenCalledTimes(1)
+    consolaLimpia()
+  })
+
+  it('con un id que no es uuid no borra nada', async () => {
+    await s.borrarDiasDePermiso('x')
+    expect(doble.anotaciones).toEqual([])
   })
 })
 

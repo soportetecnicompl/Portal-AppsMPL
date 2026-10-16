@@ -168,6 +168,16 @@ describe('BandejaTramitesView: rechazar y aprobar', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Aprobaste "Préstamo"')
   })
 
+  it('si el servidor aprueba con un aviso (fechas corridas por feriados), quien aprueba lo ve', async () => {
+    m.aprobarTramite.mockResolvedValue({ ok: true, aviso: 'Las fechas se ajustaron por feriados: el permiso termina el 2026-10-21 y no el 2026-10-20.' })
+    render(<BandejaTramitesView {...props} tramites={[t({ tipo: 'permiso_especial' })]} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Aprobar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar aprobación' }))
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Aprobaste "Préstamo". Las fechas se ajustaron por feriados: el permiso termina el 2026-10-21 y no el 2026-10-20.',
+    )
+  })
+
   it('aprobar manda la respuesta opcional', async () => {
     render(<BandejaTramitesView {...props} tramites={[t({})]} />)
     await userEvent.click(screen.getByRole('button', { name: 'Aprobar' }))

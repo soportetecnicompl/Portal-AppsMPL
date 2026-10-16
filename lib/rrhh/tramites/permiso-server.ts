@@ -20,15 +20,20 @@ import { leerPermiso, type FilaTramite, type TipoPermisoEspecial, type UnidadPer
  * ── Qué rango ──
  * Los DÍAS y la UNIDAD son los guardados al pedirlo (lo que la persona vio; la política de hoy no se
  * vuelve a leer). Las FECHAS se recalculan con los feriados de hoy: un feriado móvil cargado después no
- * puede caer como día de permiso. Si eso corre el fin, la aprobación guarda el `hasta` nuevo.
+ * puede caer como día de permiso. Si eso corre el fin, la aprobación guarda el `hasta` nuevo, conserva el
+ * pedido en `datos.hastaPedido` y devuelve un `aviso` para quien aprueba: el cambio nunca es silencioso.
  *
  * ── EL ORDEN ES LA GARANTÍA (como constancia-server.ts) ──
  *   1. Lo que se puede comprobar sin escribir: tipo, ámbito, pendiente, datos, feriados móviles del
  *      año, la persona (de la empresa del trámite, activa y sin salida antes del fin del permiso) y el
  *      calendario: si la persona ya tiene CUALQUIER ausencia en uno de los días (vacaciones, incapacidad,
  *      otro permiso, home office), se niega con las fechas y no se escribe nada.
- *   2. Las ausencias que faltan, en UN insert (atómico: o entran todas o ninguna). Un reintento solo
- *      agrega las que faltan. Si el insert falla no se borra nada: no escribió nada.
+ *   2. Si el trámite ya tiene días de un intento anterior que no llegó (el proceso murió entre el insert
+ *      y el update, o falló su `deshacer`), se borran primero: sigue pendiente, así que la base lo deja.
+ *      Así un reintento nunca choca con fechas viejas (por ejemplo, de antes de un feriado nuevo). Si ese
+ *      borrado falla, no se escribe nada más.
+ *   2b. Todas las ausencias del rango, en UN insert (atómico: o entran todas o ninguna). Si el insert
+ *      falla no se borra nada: no escribió nada.
  *   3. Se releen las del trámite: tienen que ser EXACTAMENTE las fechas del rango.
  *   4. Recién ahí la aprobación: UN update con `estado = 'pendiente'` y el tipo en el WHERE, con todos
  *      los campos juntos y el ancla.
@@ -37,10 +42,17 @@ import { leerPermiso, type FilaTramite, type TipoPermisoEspecial, type UnidadPer
  * Se relee el trámite. Si quedó APROBADO (otra persona de RRHH ganó la carrera, o este mismo update se
  * aplicó y se perdió la respuesta), NO se borra nada: las filas son las del permiso aprobado, porque la
  * clave única (persona, fecha, tipo) hace que dos aprobaciones del mismo trámite compartan las mismas
- * filas. Si no, se borran las del trámite. Con el trámite pendiente la base lo deja; con uno rechazado o
- * cancelado entre el insert y el update, la base de 20261015000000 lo RECHAZA y las filas quedan: ver el
- * reporte de la Task 16 y la migración incremental propuesta. Best-effort: la consola recibe solo el
- * mensaje de la base.
+ * filas. Si no, se borran las del trámite. Desde la migración 20261017000000 la base solo rechaza borrar
+ * las ausencias de un trámite APROBADO: las de uno pendiente, rechazado o cancelado se borran. Best-effort:
+ * la consola recibe solo el mensaje de la base.
+ *
+ * ── Y si nadie deshizo ──
+ * Al rechazar o cancelar un permiso (una vez aplicado el update), las acciones llaman a
+ * `borrarDiasDePermiso`: un trámite que nunca se aprobó no conserva días en el calendario.
+ *
+ * DESPLIEGUE: la migración 20261017000000_rrhh_tramites_ausencia_huerfana.sql se corre ANTES de desplegar
+ * este PR. Sin ella, los días de un permiso rechazado o cancelado no se pueden borrar y quedan en el
+ * calendario como ausencias reales.
  *
  * La consola nunca recibe ids, fechas, nombres ni correos.
  */
@@ -127,8 +139,21 @@ async function deshacer(ambito: Ambito, tramiteId: string): Promise<void> {
     // Sin saber el estado, igual se intenta: la base no deja borrar los días de un permiso aprobado.
     console.error('Trámites: no se pudo releer un permiso antes de deshacer sus días:', comoMensaje(e))
   }
+  await borrarDiasDePermiso(tramiteId)
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * Borra los días (`rrhh_ausencias`) colgados de un permiso que no se aprobó: solo por su `tramite_id`.
+ * La llaman `deshacer` y las acciones de rechazar y cancelar un permiso especial, DESPUÉS de que su
+ * update se aplicó. Best-effort: nunca lanza ni hace fallar a quien llama, y la consola recibe solo el
+ * mensaje de la base. La base no deja borrar los de un trámite aprobado (migración 20261017000000).
+ */
+export async function borrarDiasDePermiso(tramiteId: string): Promise<void> {
+  if (typeof tramiteId !== 'string' || !UUID.test(tramiteId)) return
   try {
-    const { error } = await getSupabase().from('rrhh_ausencias').delete().eq('tramite_id', tramiteId)
+    const { error } = await getSupabase().from('rrhh_ausencias').delete().eq('tramite_id', tramiteId.toLowerCase())
     if (error) console.error('Trámites: no se pudieron borrar los días de un permiso no aprobado:', error.message)
   } catch (e) {
     console.error('Trámites: no se pudieron borrar los días de un permiso no aprobado:', comoMensaje(e))
@@ -142,7 +167,7 @@ async function deshacer(ambito: Ambito, tramiteId: string): Promise<void> {
  */
 export async function aprobarPermisoEn(p: {
   ambito: Ambito; tramite: FilaTramite; email: string; resolucion: string; ahora: Date
-}): Promise<{ ok: true } | Fallo> {
+}): Promise<{ ok: true; aviso?: string } | Fallo> {
   const t = p.tramite
   if (t.tipo !== 'permiso_especial') return NO_ES_PERMISO
   if (!alcanzaAEmpresa(p.ambito, t.empresa_id)) return NO_EXISTE
@@ -169,18 +194,25 @@ export async function aprobarPermisoEn(p: {
     return { ok: false, error: `La persona ya tiene ausencias registradas el ${choques.join(', ')}: revisa el calendario antes de aprobar.` }
   }
 
-  // 2. Las que faltan, en un solo insert (el trigger exige que el trámite siga pendiente).
-  const propias = new Set(filas.map(a => a.fecha))
-  const faltan = fechas.filter(f => !propias.has(f))
-  if (faltan.length > 0) {
-    const { error } = await sb.from('rrhh_ausencias').insert(faltan.map(fecha => ({
-      employee_id: t.employee_id, fecha, tipo: TIPO_AUSENCIA, origen: ORIGEN, tramite_id: t.id,
-      registrado_por_email: p.email, notas: `Permiso especial: ${datos.etiqueta}`,
-    })))
+  // 2. Lo que quedó de un intento anterior se borra primero (el trámite sigue pendiente).
+  const { data: previas, error: e2 } = await sb.from('rrhh_ausencias').select('id,tramite_id').eq('tramite_id', t.id)
+  if (e2) throw new Error(`No se pudieron leer las ausencias del permiso: ${e2.message}`)
+  if (((previas ?? []) as { tramite_id: string | null }[]).some(a => a.tramite_id === t.id)) {
+    const { error } = await sb.from('rrhh_ausencias').delete().eq('tramite_id', t.id)
     if (error) {
-      console.error('Trámites: no se pudieron registrar los días de un permiso:', error.message)
+      console.error('Trámites: no se pudieron borrar los días de un intento anterior de un permiso:', error.message)
       return NO_REGISTRO
     }
+  }
+
+  // 2b. Todas, en un solo insert (el trigger exige que el trámite siga pendiente).
+  const { error: eInsert } = await sb.from('rrhh_ausencias').insert(fechas.map(fecha => ({
+    employee_id: t.employee_id, fecha, tipo: TIPO_AUSENCIA, origen: ORIGEN, tramite_id: t.id,
+    registrado_por_email: p.email, notas: `Permiso especial: ${datos.etiqueta}`,
+  })))
+  if (eInsert) {
+    console.error('Trámites: no se pudieron registrar los días de un permiso:', eInsert.message)
+    return NO_REGISTRO
   }
 
   // 3. Las del trámite tienen que ser exactamente las del rango.
@@ -197,6 +229,7 @@ export async function aprobarPermisoEn(p: {
   }
 
   // 4. La aprobación: al final, un solo update, con el estado y el tipo en el WHERE.
+  const corrido = hasta !== datos.hasta
   let error: string | null
   try {
     error = await clienteConAmbito(p.ambito).escribir('rrhh_tramites', t.id, {
@@ -205,7 +238,8 @@ export async function aprobarPermisoEn(p: {
       resuelto_el: p.ahora.toISOString(),
       resolucion: p.resolucion,
       ausencia_id: mias[0]!.id,
-      datos: { ...t.datos, hasta },
+      // Si los feriados corrieron el fin, el pedido original queda a la vista.
+      datos: corrido ? { ...t.datos, hasta, hastaPedido: datos.hasta } : { ...t.datos, hasta },
     }, 'El trámite', { estado: 'pendiente', tipo: 'permiso_especial' })
   } catch (e) {
     await deshacer(p.ambito, t.id)
@@ -215,5 +249,7 @@ export async function aprobarPermisoEn(p: {
     await deshacer(p.ambito, t.id)
     return { ok: false, error: traducirError(error) }
   }
-  return { ok: true }
+  return corrido
+    ? { ok: true, aviso: `Las fechas se ajustaron por feriados: el permiso termina el ${hasta} y no el ${datos.hasta}.` }
+    : { ok: true }
 }

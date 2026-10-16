@@ -30,7 +30,7 @@ interface Props {
   truncada: boolean
 }
 
-type Respuesta = { ok: true } | { ok: true; url: string } | { ok: false; error: string }
+type Respuesta = { ok: true; aviso?: string } | { ok: true; url: string } | { ok: false; error: string }
 const NINGUNO: ReadonlySet<string> = new Set()
 
 /** El día en letras de un instante, en la hora de Honduras. */
@@ -159,7 +159,8 @@ function FilaBandeja({ t, comentarios, adjunto, miEmail, recienResuelto, onInten
         }
         setModo('nada')
         setTexto('')
-        if (exito) onResuelto(exito)
+        // Un aviso del servidor (p. ej. fechas de un permiso corridas por feriados) va junto al éxito.
+        if (exito) onResuelto('aviso' in r && r.aviso ? `${exito} ${r.aviso}` : exito)
         router.refresh()
       } catch {
         setError(FALLO)
