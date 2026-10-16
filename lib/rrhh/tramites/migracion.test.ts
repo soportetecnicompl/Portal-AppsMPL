@@ -1,0 +1,123 @@
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+
+/**
+ * La migración de Trámites, leída como texto. Lo que impide aprobar sin documento, reabrir un
+ * trámite resuelto o repetir un número no lo sostiene TypeScript: lo sostiene el esquema. Se fija acá
+ * y además se prueba en Docker (Task 2). Los comentarios `--` se quitan antes de buscar.
+ */
+const SQL = readFileSync('supabase/migrations/20261015000000_rrhh_tramites.sql', 'utf8')
+const codigo = SQL.replace(/--.*$/gm, '')
+
+function tabla(nombre: string): string {
+  const m = codigo.match(new RegExp(`create table if not exists ${nombre} \\(([\\s\\S]*?)\\r?\\n\\);`))
+  expect(m, `no se encontró la tabla ${nombre}`).not.toBeNull()
+  return m![1]!
+}
+
+function funcion(nombre: string): string {
+  const m = codigo.match(new RegExp(`create or replace function ${nombre}\\(([\\s\\S]*?)\\$\\$;`))
+  expect(m, `no se encontró la función ${nombre}`).not.toBeNull()
+  return m![1]!
+}
+
+const NUEVAS = ['rrhh_tramite_plantillas', 'rrhh_tramites', 'rrhh_tramite_numeracion']
+
+describe('la migración de Trámites', () => {
+  it('es una sola transacción', () => {
+    expect(codigo.trim().startsWith('begin;')).toBe(true)
+    expect(codigo.trim().endsWith('commit;')).toBe(true)
+  })
+
+  it('las tres tablas nuevas tienen RLS y solo service_role tiene permisos', () => {
+    for (const t of NUEVAS) {
+      expect(codigo, t).toContain(`alter table ${t} enable row level security;`)
+      expect(codigo, t).toContain(`revoke all on ${t} from anon, authenticated;`)
+      expect(codigo, t).toContain(`grant all on ${t} to service_role;`)
+    }
+    expect(codigo).not.toMatch(/grant [^;]* to (anon|authenticated|public)/)
+  })
+
+  it('rrhh_tramites tiene las columnas del spec, con la empresa obligatoria', () => {
+    const t = tabla('rrhh_tramites')
+    for (const c of [
+      'empresa_id', 'employee_id', 'tipo', 'estado', 'asunto', 'descripcion', 'datos', 'solicitante_email',
+      'resuelto_por_email', 'resolucion', 'resuelto_el', 'documento_id', 'ausencia_id', 'numero',
+      'created_at', 'updated_at',
+    ]) expect(t, c).toMatch(new RegExp(`^\\s+${c}\\s`, 'm'))
+    expect(t).toMatch(/empresa_id\s+uuid not null references rrhh_empresas\(id\)/)
+    expect(t).toContain("'constancia_sin_sueldo', 'constancia_con_sueldo', 'libre', 'permiso_especial'")
+    expect(t).toContain("'pendiente', 'aprobada', 'rechazada', 'cancelada'")
+  })
+
+  it('datos acotados, resolución completa y rechazo con motivo', () => {
+    const t = tabla('rrhh_tramites')
+    expect(t).toMatch(/constraint rrhh_tramites_datos_acotados check \(\s*jsonb_typeof\(datos\) = 'object' and octet_length\(datos::text\) <= 65536/)
+    expect(t).toMatch(/constraint rrhh_tramites_resolucion_completa check/)
+    expect(t).toMatch(/constraint rrhh_tramites_rechazo_con_motivo check \(estado <> 'rechazada' or btrim\(resolucion\) <> ''\)/)
+  })
+
+  it('nunca una constancia aprobada sin documento ni un permiso aprobado sin ausencia', () => {
+    const t = tabla('rrhh_tramites')
+    expect(t).toMatch(/constraint rrhh_tramites_constancia_con_documento check/)
+    expect(t).toMatch(/documento_id is not null and numero is not null/)
+    expect(t).toMatch(/constraint rrhh_tramites_permiso_con_ausencia check \(\s*estado <> 'aprobada' or tipo <> 'permiso_especial' or ausencia_id is not null/)
+    expect(t).toMatch(/constraint rrhh_tramites_documento check/)
+    expect(t).toMatch(/constraint rrhh_tramites_ausencia check/)
+  })
+
+  it('el número es único por empresa', () => {
+    expect(codigo).toMatch(/create unique index if not exists rrhh_tramites_numero_unico\s+on rrhh_tramites \(empresa_id, numero\) where numero is not null;/)
+  })
+
+  it('un resuelto no se reabre y el trámite es de la empresa de la persona (trigger)', () => {
+    const f = funcion('rrhh_tramites_reglas')
+    expect(f).toContain("raise exception 'Un trámite resuelto no cambia de estado'")
+    expect(f).toContain("raise exception 'El trámite tiene que ser de la empresa de la persona'")
+    expect(f).toContain("raise exception 'Un trámite nace pendiente'")
+    expect(codigo).toMatch(/create trigger rrhh_tramites_reglas before insert or update on rrhh_tramites/)
+  })
+
+  it('la numeración usa insert … on conflict do update … returning, con el año de Honduras', () => {
+    const f = funcion('rrhh_tramite_siguiente_numero')
+    expect(f).toMatch(/on conflict \(empresa_id, anio\) do update set ultimo = n\.ultimo \+ 1/)
+    expect(f).toMatch(/returning n\.ultimo into v_numero/)
+    expect(f).toContain("(now() at time zone 'America/Tegucigalpa')")
+    expect(f).not.toMatch(/current_date/)
+    // lpad recorta: pasado 9999 tiene que seguir creciendo, no volver a "1000".
+    expect(f).toMatch(/case when v_numero < 10000 then lpad\(v_numero::text, 4, '0'\) else v_numero::text end/)
+  })
+
+  it('las dos funciones no se pueden llamar con la clave anon ni la de un usuario', () => {
+    for (const firma of ['rrhh_tramite_siguiente_numero(uuid)', 'rrhh_tramite_plantilla_activar(uuid)']) {
+      expect(codigo).toContain(`revoke all on function ${firma} from public, anon, authenticated;`)
+      expect(codigo).toContain(`grant execute on function ${firma} to service_role;`)
+    }
+  })
+
+  it('una sola plantilla activa por modelo, y las plantillas no se editan', () => {
+    expect(codigo).toMatch(/create unique index if not exists rrhh_tramite_plantillas_una_activa\s+on rrhh_tramite_plantillas \(modelo\) where activa;/)
+    expect(funcion('rrhh_tramite_plantillas_inmutable')).toContain("raise exception 'Una plantilla no se edita: crea una versión nueva'")
+  })
+
+  it('el comentario tiene un solo dueño entre tres', () => {
+    expect(codigo).toContain('alter table rrhh_comentarios drop constraint if exists rrhh_comentarios_un_solo_dueno;')
+    expect(codigo).toMatch(/\(solicitud_id is not null\)::int \+ \(incapacidad_id is not null\)::int \+ \(tramite_id is not null\)::int = 1/)
+  })
+
+  it('documentos y ausencias saben de qué trámite salieron', () => {
+    expect(codigo).toMatch(/alter table rrhh_documentos\s+add column if not exists tramite_id uuid references rrhh_tramites\(id\);/)
+    expect(codigo).toMatch(/alter table rrhh_ausencias\s+add column if not exists tramite_id uuid references rrhh_tramites\(id\);/)
+  })
+
+  it('las políticas de permiso especial se siembran SIN valor y sin pisar lo cargado', () => {
+    const m = codigo.match(/insert into rrhh_politicas \(clave, valor, unidad, etiqueta, descripcion\) values([\s\S]*?)on conflict \(clave\) do nothing;/)
+    expect(m).not.toBeNull()
+    const filas = m![1]!.match(/\('permiso_especial\.[a-z_]+\.dias', null,/g)
+    expect(filas).toHaveLength(3)
+  })
+
+  it('no toca employees', () => {
+    expect(codigo).not.toMatch(/alter table (only )?employees/)
+  })
+})
