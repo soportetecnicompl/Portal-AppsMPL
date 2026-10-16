@@ -28,7 +28,9 @@ const COLUMNAS =
 export async function getDocumentos(alcance: Alcance, employeeId: string): Promise<Documento[]> {
   if (!alcanzaA(alcance, employeeId)) return []
 
-  let q = getSupabase().from('rrhh_documentos').select(COLUMNAS).eq('employee_id', employeeId)
+  // Los documentos nacidos de un trámite (la constancia, el adjunto de una solicitud) no se listan en
+  // la ficha: la constancia con sueldo no puede llegarle así a una jefatura. Se bajan desde Trámites.
+  let q = getSupabase().from('rrhh_documentos').select(COLUMNAS).eq('employee_id', employeeId).is('tramite_id', null)
   q = aplicarAlcance(q, alcance, 'employee_id')
 
   const { data, error } = await q.order('created_at', { ascending: false })
