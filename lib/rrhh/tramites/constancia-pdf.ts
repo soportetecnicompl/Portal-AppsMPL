@@ -7,9 +7,13 @@ import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from 'pdf
  * Vercel. Sin IO y sin reloj: la fecha de los metadatos entra por `emitidaEl`, así que la misma
  * entrada da siempre los mismos bytes.
  *
- * Helvetica escribe WinAnsi (español completo: tildes, ñ, ¿¡, comillas tipográficas). Un carácter
- * fuera de ese juego (una flecha, un emoji) se rechaza con un mensaje que lo nombra, en vez de
- * reventar a mitad de página: la emisión se niega y el trámite sigue pendiente.
+ * Helvetica escribe WinAnsi (español completo: tildes, ñ, ¿¡, comillas tipográficas). Antes de
+ * comprobar nada, cada campo se normaliza a NFC (las tildes descompuestas de macOS o de un texto
+ * pegado pasan a la letra acentuada) y pierde los caracteres de ancho cero (U+200B-U+200D, U+FEFF,
+ * U+2060), que no se ven y no son escritura. Lo que aun así no cabe (una flecha, un emoji, otro
+ * alfabeto) se rechaza con `CaracterNoImprimibleError`, que los nombra: la emisión se niega y el
+ * trámite sigue pendiente. Un texto de más de `MAX_PAGINAS` páginas se rechaza con
+ * `ConstanciaDemasiadoLargaError`.
  */
 
 export interface EntradaConstancia {
@@ -26,6 +30,40 @@ const ANCHO = 612
 const ALTO = 792
 const MARGEN = 72
 const TAM = 11
+export const MAX_PAGINAS = 20
+
+/** El texto trae caracteres que la fuente estándar no escribe: quien llama puede mostrarlo tal cual. */
+export class CaracterNoImprimibleError extends Error {
+  readonly caracteres: string[]
+  constructor(caracteres: string[]) {
+    const detalle = caracteres
+      .map(c => `«${c}» (U+${(c.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')})`)
+      .join(', ')
+    super(`El texto tiene caracteres que el PDF no puede escribir: ${detalle}`)
+    this.name = 'CaracterNoImprimibleError'
+    this.caracteres = caracteres
+  }
+}
+
+export function esCaracterNoImprimible(e: unknown): e is CaracterNoImprimibleError {
+  return e instanceof CaracterNoImprimibleError
+}
+
+/** La constancia pasaría de `MAX_PAGINAS` páginas. */
+export class ConstanciaDemasiadoLargaError extends Error {
+  constructor() {
+    super(`El texto es demasiado largo: la constancia no puede pasar de ${MAX_PAGINAS} páginas.`)
+    this.name = 'ConstanciaDemasiadoLargaError'
+  }
+}
+
+export function esConstanciaDemasiadoLarga(e: unknown): e is ConstanciaDemasiadoLargaError {
+  return e instanceof ConstanciaDemasiadoLargaError
+}
+
+function limpiar(texto: string): string {
+  return texto.normalize('NFC').replace(/[​-‍﻿⁠]/g, '')
+}
 
 /** Una palabra más ancha que la línea (una URL, un número de cuenta) se corta por caracteres. */
 function trozosQueCaben(palabra: string, ancho: number, medir: (s: string) => number): string[] {
@@ -44,20 +82,38 @@ function trozosQueCaben(palabra: string, ancho: number, medir: (s: string) => nu
   return trozos
 }
 
-/** Parte el texto en líneas que caben en `ancho` según `medir`. Respeta párrafos y líneas en blanco. */
+/**
+ * Parte el texto en líneas que caben en `ancho` según `medir`. Respeta párrafos, líneas en blanco y
+ * la sangría del principio de cada párrafo; los espacios del final se descartan.
+ */
 export function partirEnLineas(texto: string, ancho: number, medir: (s: string) => number): string[] {
   const lineas: string[] = []
   for (const parrafo of texto.replace(/\r\n?/g, '\n').replace(/\t/g, '    ').split('\n')) {
-    let actual = ''
-    for (const palabra of parrafo.split(' ')) {
-      for (const trozo of trozosQueCaben(palabra, ancho, medir)) {
-        const candidata = actual === '' ? trozo : `${actual} ${trozo}`
-        if (actual !== '' && medir(candidata) > ancho) {
-          lineas.push(actual)
+    const sangria = /^ */.exec(parrafo)![0]
+    const resto = parrafo.slice(sangria.length).trimEnd()
+    const palabras = resto.split(' ')
+    if (resto === '') {
+      lineas.push('')
+      continue
+    }
+    let actual = sangria
+    let hayPalabra = false
+    for (const palabra of palabras) {
+      if (palabra === '') {
+        // Espacio doble dentro del párrafo: se conserva si cabe; nunca provoca un salto por sí solo.
+        if (medir(`${actual} `) <= ancho) actual += ' '
+        continue
+      }
+      const cabe = hayPalabra ? ancho : ancho - medir(sangria)
+      for (const trozo of trozosQueCaben(palabra, Math.max(cabe, 1), medir)) {
+        const candidata = hayPalabra ? `${actual} ${trozo}` : `${actual}${trozo}`
+        if (hayPalabra && medir(candidata) > ancho) {
+          lineas.push(actual.trimEnd())
           actual = trozo
         } else {
           actual = candidata
         }
+        hayPalabra = true
       }
     }
     lineas.push(actual)
@@ -77,25 +133,36 @@ function noImprimibles(texto: string, fuente: PDFFont): string[] {
   return malos
 }
 
-export async function generarConstanciaPdf(e: EntradaConstancia): Promise<Uint8Array> {
+export async function generarConstanciaPdf(entrada: EntradaConstancia): Promise<Uint8Array> {
+  const e: EntradaConstancia = {
+    ...entrada,
+    membrete: limpiar(entrada.membrete),
+    titulo: limpiar(entrada.titulo),
+    cuerpo: limpiar(entrada.cuerpo),
+    numero: limpiar(entrada.numero),
+    fechaEmision: limpiar(entrada.fechaEmision),
+    emisor: limpiar(entrada.emisor),
+  }
   const doc = await PDFDocument.create({ updateMetadata: false })
+  const normal = await doc.embedFont(StandardFonts.Helvetica)
+  const negrita = await doc.embedFont(StandardFonts.HelveticaBold)
+
+  const malos = noImprimibles([e.membrete, e.titulo, e.cuerpo, e.numero, e.fechaEmision, e.emisor].join(' '), normal)
+  if (malos.length > 0) throw new CaracterNoImprimibleError(malos)
+
   doc.setTitle(`Constancia ${e.numero}`)
   doc.setAuthor(e.emisor)
   doc.setCreator('Portal MPL — Trámites de RRHH')
   doc.setProducer('pdf-lib')
   doc.setCreationDate(e.emitidaEl)
   doc.setModificationDate(e.emitidaEl)
-  const normal = await doc.embedFont(StandardFonts.Helvetica)
-  const negrita = await doc.embedFont(StandardFonts.HelveticaBold)
-
-  const malos = noImprimibles([e.membrete, e.titulo, e.cuerpo, e.numero, e.fechaEmision, e.emisor].join(' '), normal)
-  if (malos.length > 0) throw new Error(`El texto tiene caracteres que el PDF no puede escribir: ${malos.join(' ')}`)
 
   const ancho = ANCHO - 2 * MARGEN
   let pagina: PDFPage = doc.addPage([ANCHO, ALTO])
   let y = ALTO - MARGEN
   const escribir = (texto: string, fuente: PDFFont, tam = TAM) => {
     if (y < MARGEN) {
+      if (doc.getPageCount() >= MAX_PAGINAS) throw new ConstanciaDemasiadoLargaError()
       pagina = doc.addPage([ANCHO, ALTO])
       y = ALTO - MARGEN
     }
