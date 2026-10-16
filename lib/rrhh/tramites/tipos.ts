@@ -115,6 +115,11 @@ export interface TramiteEnBandeja extends TramiteVisible {
   diasPendiente: number | null
   noAprobar: string | null
   noRechazar: string | null
+  /**
+   * ¿Quien mira puede bajar la constancia emitida? Lo decide el servidor con la regla de
+   * `descargarDocumentoTramite` (la con sueldo, solo con compensación). Solo un booleano: nunca el texto.
+   */
+  descargaConstancia: boolean
 }
 
 /** El adjunto de una solicitud libre, para el botón de descarga. */

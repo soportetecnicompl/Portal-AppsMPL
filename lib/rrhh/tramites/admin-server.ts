@@ -5,7 +5,7 @@ import { fechaEnHonduras } from '@/lib/fechas'
 import { diasHasta } from '../documentos'
 import { puedeResolver, TIPOS_APROBABLES, TODAVIA_NO, type ActorTramite } from './estados'
 import { traducirError, TROZO_IDS } from './tramites-server'
-import { aVisible, COLUMNAS_TRAMITE, type FilaTramite, type TramiteEnBandeja } from './tipos'
+import { aVisible, COLUMNAS_TRAMITE, esConstancia, type FilaTramite, type TramiteEnBandeja } from './tipos'
 
 /**
  * El IO de la bandeja de RRHH. No decide quién entra (eso lo hace admin-actions.ts / la página con
@@ -37,6 +37,16 @@ export function motivoNoAprobar(t: FilaTramite, actor: ActorTramite): string | n
   const d = puedeResolver(t, 'aprobada', actor)
   if (!d.ok) return d.error
   return TIPOS_APROBABLES.has(t.tipo) ? null : TODAVIA_NO
+}
+
+/**
+ * ¿Quien mira puede bajar la constancia emitida de este trámite? Aprobada, con documento y con la
+ * misma regla que `descargarDocumentoTramite`: la con sueldo, solo la dueña o alguien con compensación.
+ */
+export function puedeDescargarConstancia(t: FilaTramite, actor: ActorTramite): boolean {
+  if (!esConstancia(t.tipo) || t.estado !== 'aprobada' || !t.documento_id) return false
+  const propio = actor.employeeId !== null && actor.employeeId === t.employee_id
+  return t.tipo !== 'constancia_con_sueldo' || propio || actor.canSeeCompensation
 }
 
 /**
@@ -105,6 +115,7 @@ export async function getBandeja(
           : null,
         noAprobar: motivoNoAprobar(t, actor),
         noRechazar: rechazo.ok ? null : rechazo.error,
+        descargaConstancia: puedeDescargarConstancia(t, actor),
       }
     }),
   }

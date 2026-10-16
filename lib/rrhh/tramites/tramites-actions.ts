@@ -7,11 +7,14 @@ import { puedePedirTramites } from '@/lib/rrhh/permissions'
 import { validarComentario } from '@/lib/rrhh/edicion'
 import { formaValidaDePath, perteneceAlColaborador, rutaDocumento, validarDocumento } from '@/lib/rrhh/documentos'
 import { BUCKET, urlDeDescarga, verificarObjetoSubido } from '@/lib/rrhh/documentos-server'
+import { fechaEnHonduras } from '@/lib/fechas'
 import { puedeCancelar, puedeVerTramite, type ActorTramite } from './estados'
 import { adjuntoSchema, archivoLibreSchema, filaDeNuevo, nuevoTramiteSchema, type Adjunto } from './esquemas'
 import { esUuid, falloDelGuard, NO_EXISTE, primerError, type Fallo } from './guard-tramites'
+import { asuntoDelPermiso, datosDelPermiso, motivoInicioInvalido } from './permiso-especial'
+import { borrarDiasDePermiso, calcularRango, getTiposPermisoEspecial } from './permiso-server'
 import {
-  cancelarTramiteEn, crearTramiteEn, getEmpresaDePersona, getTramite, getTramiteDe, registrarAdjuntoEn,
+  adjuntoYaRegistrado, cancelarTramiteEn, crearTramiteEn, getEmpresaDePersona, getTramite, getTramiteDe, registrarAdjuntoEn,
 } from './tramites-server'
 
 /**
@@ -34,7 +37,7 @@ import {
  *    carpeta de la persona de la sesión.
  * 2. El navegador sube el archivo directo al bucket.
  * 3. `crearTramite` recibe ese path de vuelta y lo comprueba como el expediente (forma, carpeta de la
- *    persona, objeto real con su tamaño y tipo) ANTES de escribir nada; crea el trámite y recién
+ *    persona, que no sea ya un documento registrado, objeto real con su tamaño y tipo) ANTES de escribir nada; crea el trámite y recién
  *    entonces registra el documento con `tramite_id` (la base solo deja enlazar a un pendiente). Si
  *    el registro falla, el trámite queda y la respuesta lleva un `aviso`.
  *
@@ -43,6 +46,8 @@ import {
  * el WHERE). El adjunto queda como parte del registro, congelado por la base y privado en la carpeta
  * de la persona. Borrarlo antes abría una carrera (RRHH aprueba en el medio y la solicitud aprobada
  * pierde su adjunto) y un fallo a medias dejaba un pendiente sin adjunto.
+ * La única limpieza es DESPUÉS de cancelar y solo en un permiso especial: los días que hayan quedado
+ * de una aprobación que no llegó (`borrarDiasDePermiso`); un permiso cancelado nunca tuvo días legítimos.
  *
  * ── Consola ──
  * Solo el mensaje de la base: ni ids, ni correos, ni el texto del trámite.
@@ -85,6 +90,31 @@ async function exigirPersona(): Promise<({ ok: true; employeeId: string } & Sesi
   return { ...s, employeeId: s.actor.employeeId }
 }
 
+/**
+ * La fila de un permiso especial que se pide. Del cliente solo entran la clave y el inicio (el esquema
+ * descarta `hasta`, `dias` y lo demás): el tipo tiene que estar ofrecido por la política, el inicio
+ * entre `MAX_RETROACTIVO_PERMISO` días atrás y `MAX_ANTICIPACION_PERMISO` días adelante de hoy (Honduras;
+ * un duelo se avisa después), y el rango se calcula con los
+ * feriados (sin los móviles del año no se calcula). No exportada: este archivo solo exporta acciones.
+ */
+async function filaDePermiso(
+  clave: string, desde: string, descripcion: string,
+): Promise<{ ok: true; fila: ReturnType<typeof filaDeNuevo> } | Fallo> {
+  const tipo = (await getTiposPermisoEspecial()).find(x => x.clave === clave)
+  if (!tipo) return { ok: false, error: 'Ese permiso especial no está disponible' }
+  const inicio = motivoInicioInvalido(desde, fechaEnHonduras())
+  if (inicio) return { ok: false, error: inicio }
+  const calc = await calcularRango(desde, tipo.dias, tipo.unidad)
+  if (!calc.ok) return calc
+  return {
+    ok: true,
+    fila: {
+      tipo: 'permiso_especial', asunto: asuntoDelPermiso(tipo), descripcion,
+      datos: { ...datosDelPermiso(tipo, desde, calc.rango) },
+    },
+  }
+}
+
 export async function crearTramite(
   entrada: unknown, adjunto: unknown,
 ): Promise<Resultado<{ id: string; aviso?: string }>> {
@@ -93,10 +123,6 @@ export async function crearTramite(
   const p = nuevoTramiteSchema.safeParse(entrada)
   if (!p.success) return { ok: false, error: primerError(p.error) }
   const nuevo = p.data
-  // El permiso especial crea una ausencia al aprobarse: llega con la emisión (PR3).
-  if (nuevo.tipo === 'permiso_especial') {
-    return { ok: false, error: 'El permiso especial todavía no se puede pedir desde el portal' }
-  }
 
   // El adjunto: forma y pertenencia del path ANTES de preguntarle al bucket; después, el objeto real.
   let adj: Adjunto | null = null
@@ -113,9 +139,24 @@ export async function crearTramite(
     // sin caracteres de control y acotado.
     const etiqueta = archivoLibreSchema.safeParse({ nombre: a.data.nombreOriginal, tipoMime: a.data.tipoMime, bytes: a.data.bytes })
     if (!etiqueta.success) return { ok: false, error: primerError(etiqueta.error) }
+    // Un documento ya registrado de la persona (su constancia, su expediente) no entra como adjunto:
+    // el insert chocaría con el UNIQUE y el trámite quedaría sin él.
+    const registrado = await adjuntoYaRegistrado(a.data.storagePath)
+    if (registrado === null) return { ok: false, error: 'No se pudo comprobar el adjunto. Inténtalo de nuevo.' }
+    if (registrado) return { ok: false, error: 'Ese archivo no se puede adjuntar: súbelo de nuevo' }
     const real = await verificarObjetoSubido(a.data.storagePath, a.data.bytes, a.data.tipoMime)
     if (!real.ok) return real
     adj = { ...a.data, nombreOriginal: etiqueta.data.nombre }
+  }
+
+  // El permiso especial: los días los fija la política vigente y el rango el servidor, nunca el cliente.
+  let fila: ReturnType<typeof filaDeNuevo>
+  if (nuevo.tipo === 'permiso_especial') {
+    const permiso = await filaDePermiso(nuevo.permiso, nuevo.desde, nuevo.descripcion ?? '')
+    if (!permiso.ok) return permiso
+    fila = permiso.fila
+  } else {
+    fila = filaDeNuevo(nuevo)
   }
 
   const empresaId = await getEmpresaDePersona(g.ctx.ambito, g.employeeId)
@@ -124,7 +165,7 @@ export async function crearTramite(
   }
 
   const r = await crearTramiteEn(g.ctx.ambito, empresaId, {
-    ...filaDeNuevo(nuevo), employee_id: g.employeeId, solicitante_email: g.ctx.email,
+    ...fila, employee_id: g.employeeId, solicitante_email: g.ctx.email,
   })
   if (!r.ok) return r
   // Con el trámite recién creado (pendiente): la base solo deja enlazar el documento a un pendiente
@@ -164,6 +205,9 @@ export async function cancelarTramite(id: string): Promise<Resultado> {
   if (!d.ok) return d
   // Nada se borra: el adjunto queda como parte del registro (ver la cabecera).
   const error = await cancelarTramiteEn(g.ctx.ambito, t.id, g.employeeId, g.ctx.email)
+  // Ya cancelado: un permiso que nunca se aprobó no conserva días en el calendario (los sobrantes de
+  // una aprobación que no llegó). Best-effort, y solo si la cancelación se aplicó.
+  if (!error && t.tipo === 'permiso_especial') await borrarDiasDePermiso(t.id)
   revalidatePath(RUTA, 'layout')
   if (error) return { ok: false, error }
   return { ok: true }

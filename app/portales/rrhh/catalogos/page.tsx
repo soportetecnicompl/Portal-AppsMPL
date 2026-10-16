@@ -13,7 +13,9 @@ import { PlantillaContratoView } from '@/components/rrhh/plantilla-contrato-view
 import { getPlantillasContrato } from '@/lib/rrhh/contratos-documento-server'
 import { ParametrosLegalesView } from '@/components/rrhh/parametros-legales-view'
 import { getParametrosIncapacidad } from '@/lib/rrhh/incapacidades-server'
-import { puedeAdministrarPulse } from '@/lib/rrhh/permissions'
+import { puedeAdministrarPulse, puedeResolverTramites } from '@/lib/rrhh/permissions'
+import { getPlantillasConstancia } from '@/lib/rrhh/tramites/plantillas-server'
+import { PlantillasConstanciaView } from '@/components/rrhh/tramites/plantillas-constancia-view'
 import { getPreguntasCatalogo } from '@/lib/rrhh/pulse/admin-server'
 import { PreguntasPulseView } from '@/components/rrhh/pulse/preguntas-pulse-view'
 import { Migaja } from '@/components/migaja'
@@ -49,8 +51,11 @@ export default async function CatalogosPage() {
 
   // El catálogo del Pulse solo existe para quien lo administra: a los demás ni se les lee.
   const administraPulse = puedeAdministrarPulse(perms.role)
+  // Las plantillas de constancia, solo para quien resuelve trámites (admin_rrhh y analista_rrhh): a
+  // los demás —el auditor también abre Catálogos— ni se les leen ni se les muestran.
+  const resuelveTramites = puedeResolverTramites(perms.role)
 
-  const [empresas, departamentos, centrosCosto, puestos, conteos, resumen, colaboradores, politicas, plantillas, parametros, preguntasPulse] = await Promise.all([
+  const [empresas, departamentos, centrosCosto, puestos, conteos, resumen, colaboradores, politicas, plantillas, parametros, preguntasPulse, plantillasConstancia] = await Promise.all([
     getEmpresas({ incluirInactivas: true }),
     getDepartamentos(ambito, { incluirInactivos: true }),
     // Los inactivos también: un departamento puede seguir apuntando a uno desactivado, y la
@@ -73,6 +78,7 @@ export default async function CatalogosPage() {
     // entera de que esta tabla esté versionada.
     getParametrosIncapacidad(),
     administraPulse ? getPreguntasCatalogo() : Promise.resolve([]),
+    resuelveTramites ? getPlantillasConstancia() : Promise.resolve([]),
   ])
 
   return (
@@ -94,6 +100,7 @@ export default async function CatalogosPage() {
       {administraPulse && <PreguntasPulseView preguntas={preguntasPulse} />}
       <ParametrosLegalesView parametros={parametros} puedeEditar={perms.canEdit} />
       <PlantillaContratoView plantillas={plantillas} puedeEditar={perms.canEdit} />
+      {resuelveTramites && <PlantillasConstanciaView plantillas={plantillasConstancia} />}
     </div>
   )
 }

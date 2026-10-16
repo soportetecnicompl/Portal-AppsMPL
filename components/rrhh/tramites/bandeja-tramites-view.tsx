@@ -1,17 +1,17 @@
 'use client'
 import { useId, useMemo, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { Check, CircleCheck, Inbox, Paperclip, TriangleAlert, X } from 'lucide-react'
+import { Check, CircleCheck, Download, Eye, Inbox, Paperclip, TriangleAlert, X } from 'lucide-react'
 import { fechaEnHonduras } from '@/lib/fechas'
 import type { Comentario } from '@/lib/rrhh/comentarios-server'
 import { motivoRechazoSchema } from '@/lib/rrhh/tramites/esquemas'
 import { TIPOS_APROBABLES, TODAVIA_NO } from '@/lib/rrhh/tramites/estados'
 import { fechaLarga } from '@/lib/rrhh/tramites/marcadores'
 import {
-  ESTADO_TRAMITE_META, ESTADOS_TRAMITE, MAX_RESOLUCION, TIPO_TRAMITE_META, TIPOS_TRAMITE,
+  ESTADO_TRAMITE_META, ESTADOS_TRAMITE, MAX_RESOLUCION, TIPO_TRAMITE_META, TIPOS_TRAMITE, esConstancia,
   type AdjuntoVisible, type EstadoTramite, type TipoTramite, type TramiteEnBandeja,
 } from '@/lib/rrhh/tramites/tipos'
-import { aprobarTramite, rechazarTramite } from '@/lib/rrhh/tramites/admin-actions'
+import { aprobarTramite, rechazarTramite, vistaPreviaConstancia } from '@/lib/rrhh/tramites/admin-actions'
 import { descargarDocumentoTramite } from '@/lib/rrhh/tramites/tramites-actions'
 import { Button } from '@/components/ui/button'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
@@ -30,8 +30,11 @@ interface Props {
   truncada: boolean
 }
 
-type Respuesta = { ok: true } | { ok: true; url: string } | { ok: false; error: string }
+type Respuesta = { ok: true; aviso?: string } | { ok: true; url: string } | { ok: false; error: string }
+/** Lo que se muestra de una vista previa: el texto YA enmascarado por el servidor y lo que falta. */
+type Previa = { cuerpo: string; faltantes: string[]; desconocidos: string[] }
 const NINGUNO: ReadonlySet<string> = new Set()
+const NO_EMITE = 'No se puede aprobar hasta que se corrija lo que falta: corrige el expediente o la plantilla en Catálogos y vuelve a cargar el texto.'
 
 /** El día en letras de un instante, en la hora de Honduras. */
 const diaDe = (instante: string | null) => (instante ? fechaLarga(fechaEnHonduras(new Date(instante))) : '')
@@ -50,6 +53,11 @@ function antiguedad(t: TramiteEnBandeja): string {
  *
  * Un renglón recién resuelto esconde sus acciones ya, sin esperar al refresh. La marca va atada a
  * las props con que se resolvió: cuando llegan props nuevas, manda lo que diga el servidor.
+ *
+ * Una constancia que se puede aprobar ofrece ver el texto que se va a emitir (`vistaPreviaConstancia`):
+ * llega con el sueldo y el número ya enmascarados por el servidor y se pinta como TEXTO en un `<pre>`.
+ * Esta vista nunca escribe un monto propio. Si al texto le faltan datos o usa marcadores que no
+ * existen, Aprobar se deshabilita con el motivo: el servidor lo rechazaría igual.
  */
 export function BandejaTramitesView({ tramites, comentarios, adjuntos, miEmail, truncada }: Props) {
   const idEstado = useId()
@@ -141,6 +149,25 @@ function FilaBandeja({ t, comentarios, adjunto, miEmail, recienResuelto, onInten
   // La URL firmada de la última descarga que salió bien: el enlace de respaldo si el navegador
   // bloqueó la pestaña (Safari/iPad lo hace tras el await). Dura 60 segundos.
   const [enlace, setEnlace] = useState<string | null>(null)
+  const [previa, setPrevia] = useState<Previa | null>(null)
+
+  /** Lee el texto que se va a emitir. No escribe ni gasta número; el mismo `ref` cubre el doble clic. */
+  function verPrevia() {
+    if (enCurso.current) return
+    enCurso.current = true
+    setError(null)
+    startTransition(async () => {
+      try {
+        const r = await vistaPreviaConstancia(t.id)
+        if (!r.ok) { setError(r.error); return }
+        setPrevia({ cuerpo: r.cuerpo, faltantes: r.faltantes, desconocidos: r.desconocidos })
+      } catch {
+        setError(FALLO)
+      } finally {
+        enCurso.current = false
+      }
+    })
+  }
 
   function correr(accion: () => Promise<Respuesta>, exito: string | null) {
     if (enCurso.current) return
@@ -159,7 +186,8 @@ function FilaBandeja({ t, comentarios, adjunto, miEmail, recienResuelto, onInten
         }
         setModo('nada')
         setTexto('')
-        if (exito) onResuelto(exito)
+        // Un aviso del servidor (p. ej. fechas de un permiso corridas por feriados) va junto al éxito.
+        if (exito) onResuelto('aviso' in r && r.aviso ? `${exito} ${r.aviso}` : exito)
         router.refresh()
       } catch {
         setError(FALLO)
@@ -186,6 +214,9 @@ function FilaBandeja({ t, comentarios, adjunto, miEmail, recienResuelto, onInten
   const motivoAprobar = t.noAprobar ?? (TIPOS_APROBABLES.has(t.tipo) ? null : TODAVIA_NO)
   const puedeAprobar = motivoAprobar === null
   const puedeRechazar = t.noRechazar === null
+  const conPrevia = pendiente && puedeAprobar && esConstancia(t.tipo)
+  // La vista previa ya dijo que no se va a poder emitir: Aprobar se deshabilita con el motivo.
+  const noEmite = previa !== null && (previa.faltantes.length > 0 || previa.desconocidos.length > 0)
   // Un solo texto cuando los dos dicen lo mismo (el trámite propio).
   const motivos = [...new Set([motivoAprobar, t.noRechazar].filter((x): x is string => x !== null))]
   const resuelto = diaDe(t.resuelto_el)
@@ -215,6 +246,12 @@ function FilaBandeja({ t, comentarios, adjunto, miEmail, recienResuelto, onInten
           <strong className="text-ink-100">Resolución{resuelto ? ` (${resuelto})` : ''}:</strong> {t.resolucion}
         </p>
       )}
+      {t.estado === 'aprobada' && t.descargaConstancia && t.documento_id && (
+        <Button tamano="sm" icono={<Download className="w-3.5 h-3.5" aria-hidden />} disabled={isPending}
+                onClick={() => correr(() => descargarDocumentoTramite(t.id, t.documento_id!), null)}>
+          Descargar constancia
+        </Button>
+      )}
       {adjunto && (
         <Button tamano="sm" variante="secundario" icono={<Paperclip className="w-3.5 h-3.5" aria-hidden />} disabled={isPending}
                 className="max-w-full break-all" onClick={() => correr(() => descargarDocumentoTramite(t.id, adjunto.id), null)}>
@@ -234,21 +271,49 @@ function FilaBandeja({ t, comentarios, adjunto, miEmail, recienResuelto, onInten
           {(puedeAprobar || puedeRechazar) && (
             <div className="flex flex-wrap items-center gap-2">
               {puedeAprobar && (
-                <Button tamano="sm" icono={<Check className="w-3.5 h-3.5" aria-hidden />} disabled={isPending}
+                <Button tamano="sm" icono={<Check className="w-3.5 h-3.5" aria-hidden />} disabled={isPending || noEmite}
                         onClick={() => { setError(null); setModo('aprobar') }}>Aprobar</Button>
               )}
               {puedeRechazar && (
                 <Button tamano="sm" variante="secundario" icono={<X className="w-3.5 h-3.5" aria-hidden />} disabled={isPending}
                         onClick={() => { setError(null); setModo('rechazar') }}>Rechazar</Button>
               )}
+              {conPrevia && (
+                <Button tamano="sm" variante="terciario" icono={<Eye className="w-3.5 h-3.5" aria-hidden />} disabled={isPending}
+                        onClick={verPrevia}>
+                  {previa ? 'Volver a cargar el texto' : 'Ver el texto que se va a emitir'}
+                </Button>
+              )}
             </div>
           )}
           {motivos.map(mo => <p key={mo} className="text-xs text-ink-60">{mo}</p>)}
+          {conPrevia && noEmite && <p className="text-xs text-warning-150">{NO_EMITE}</p>}
+        </div>
+      )}
+
+      {conPrevia && previa && (
+        <div className="space-y-1">
+          <p className="text-xs text-ink-60">El texto que se va a emitir (el sueldo y el número se ven al emitir):</p>
+          <pre className="whitespace-pre-wrap break-words font-sans text-sm text-ink-100 bg-page border border-brand-10 rounded-sm p-3">
+            {previa.cuerpo}
+          </pre>
+          {previa.faltantes.length > 0 && (
+            <p className="text-xs text-warning-150">Faltan datos: {previa.faltantes.join(', ')}. No se va a poder emitir.</p>
+          )}
+          {previa.desconocidos.length > 0 && (
+            <p className="text-xs text-warning-150">La plantilla usa marcadores que no existen: {previa.desconocidos.join(', ')}.</p>
+          )}
         </div>
       )}
 
       {pendiente && modo !== 'nada' && (
         <div className="space-y-2">
+          {modo === 'aprobar' && t.tipo === 'constancia_con_sueldo' && (
+            <p className="flex items-start gap-2 text-xs text-warning-150 bg-warning-150/10 rounded-sm p-2.5">
+              <TriangleAlert className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden />
+              <span>Se emitirá una constancia que incluye el sueldo de {t.solicitante}.</span>
+            </p>
+          )}
           <label htmlFor={idTexto} className="block text-xs text-ink-60">
             {modo === 'rechazar' ? 'Motivo del rechazo (la persona lo va a leer)' : 'Respuesta para la persona (opcional)'}
           </label>

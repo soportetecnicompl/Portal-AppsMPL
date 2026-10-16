@@ -145,6 +145,29 @@ describe('crearTramite', () => {
     expect(almacen.listados).toEqual([])
   })
 
+  it('un archivo YA registrado (p. ej. la propia constancia con sueldo) no se adjunta: se rechaza antes de crear nada', async () => {
+    const CONSTANCIA = `${ANA}/${OBJ}-constancia-CT-2026-0001.pdf`
+    almacen.listado = [{ name: `${OBJ}-constancia-CT-2026-0001.pdf`, metadata: { size: 1000, mimetype: 'application/pdf' } }]
+    doble.lecturas.set('rrhh_documentos', { data: [{ id: DOC, storage_path: CONSTANCIA }], error: null })
+    const r = await a.crearTramite(LIBRE, { ...ADJUNTO, storagePath: CONSTANCIA })
+    expect(r).toEqual({ ok: false, error: 'Ese archivo no se puede adjuntar: súbelo de nuevo' })
+    expect(doble.escriturasHechas()).toEqual([])
+    // Se buscó por la ruta exacta.
+    expect(doble.de('rrhh_documentos', 'select')[0]!.filtros).toContain(`eq:storage_path=${CONSTANCIA}`)
+  })
+
+  it('un archivo recién subido (sin registro) se adjunta: otro documento de la persona no lo bloquea', async () => {
+    doble.lecturas.set('rrhh_documentos', { data: [{ id: DOC, storage_path: `${ANA}/${OBJ}-otro.pdf` }], error: null })
+    expect(await a.crearTramite(LIBRE, ADJUNTO)).toEqual({ ok: true, id: 'nuevo' })
+  })
+
+  it('si no se puede comprobar el registro, no se crea nada', async () => {
+    doble.lecturas.set('rrhh_documentos', { data: null, error: { message: 'timeout' } })
+    const r = await a.crearTramite(LIBRE, ADJUNTO)
+    expect(r.ok).toBe(false)
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
   it('un adjunto que no está en el bucket con ese tamaño se rechaza', async () => {
     almacen.listado = [{ name: `${OBJ}-nota.pdf`, metadata: { size: 999999, mimetype: 'application/pdf' } }]
     const r = await a.crearTramite(LIBRE, ADJUNTO)
@@ -167,9 +190,12 @@ describe('crearTramite', () => {
     expect(doble.escriturasHechas()).toEqual([])
   })
 
-  it('el permiso especial todavía no se pide (llega con la emisión)', async () => {
+  it('un permiso especial sin política cargada no se pide (los tipos salen de rrhh_politicas)', async () => {
+    doble.lecturas.set('rrhh_politicas', {
+      data: [{ clave: 'permiso_especial.matrimonio.dias', valor: null, unidad: 'dias_habiles', etiqueta: 'Matrimonio' }], error: null,
+    })
     const r = await a.crearTramite({ tipo: 'permiso_especial', permiso: 'matrimonio', desde: '2026-11-02' }, null)
-    expect(r).toEqual({ ok: false, error: 'El permiso especial todavía no se puede pedir desde el portal' })
+    expect(r).toEqual({ ok: false, error: 'Ese permiso especial no está disponible' })
     expect(doble.escriturasHechas()).toEqual([])
   })
 })
@@ -260,6 +286,36 @@ describe('cancelarTramite', () => {
     expect(await a.cancelarTramite(T1)).toEqual({ ok: false, error: 'Un trámite resuelto no cambia de estado' })
     expect(doble.de('rrhh_documentos')).toEqual([])
     expect(almacen.borrados).toEqual([])
+  })
+
+  it('un permiso especial cancelado borra sus días sobrantes, solo por su tramite_id', async () => {
+    doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'permiso_especial' })], error: null })
+    expect(await a.cancelarTramite(T1)).toEqual({ ok: true })
+    expect(doble.escriturasHechas().map(x => `${x.tabla}:${x.op}`)).toEqual(['rrhh_tramites:update', 'rrhh_ausencias:delete'])
+    expect(doble.de('rrhh_ausencias', 'delete')[0]!.filtros).toEqual([`eq:tramite_id=${T1}`])
+  })
+
+  it('si la cancelación del permiso no se aplicó, no se borra nada; si el borrado falla, la cancelación igual vale', async () => {
+    doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'permiso_especial' })], error: null })
+    doble.escrituras.set('rrhh_tramites', { data: [], error: null })
+    expect((await a.cancelarTramite(T1)).ok).toBe(false)
+    expect(doble.de('rrhh_ausencias')).toEqual([])
+
+    const consola = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      doble.escrituras.delete('rrhh_tramites')
+      doble.escrituras.set('rrhh_ausencias', { data: null, error: { message: 'La ausencia de un trámite resuelto no se borra' } })
+      expect(await a.cancelarTramite(T1)).toEqual({ ok: true })
+      expect(JSON.stringify(consola.mock.calls)).not.toContain(T1)
+    } finally {
+      consola.mockRestore()
+    }
+  })
+
+  it('cancelar una solicitud libre no toca el calendario', async () => {
+    doble.lecturas.set('rrhh_tramites', { data: [fila()], error: null })
+    expect(await a.cancelarTramite(T1)).toEqual({ ok: true })
+    expect(doble.de('rrhh_ausencias')).toEqual([])
   })
 
   it('RRHH no cancela el trámite de otra persona por esta vía', async () => {

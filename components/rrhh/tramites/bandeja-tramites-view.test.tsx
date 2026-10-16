@@ -8,9 +8,10 @@ import { BandejaTramitesView } from './bandeja-tramites-view'
 
 const m = vi.hoisted(() => ({
   aprobarTramite: vi.fn(), rechazarTramite: vi.fn(), descargarDocumentoTramite: vi.fn(), refresh: vi.fn(),
+  vistaPreviaConstancia: vi.fn(),
 }))
 vi.mock('@/lib/rrhh/tramites/admin-actions', () => ({
-  aprobarTramite: m.aprobarTramite, rechazarTramite: m.rechazarTramite,
+  aprobarTramite: m.aprobarTramite, rechazarTramite: m.rechazarTramite, vistaPreviaConstancia: m.vistaPreviaConstancia,
 }))
 vi.mock('@/lib/rrhh/tramites/tramites-actions', () => ({
   descargarDocumentoTramite: m.descargarDocumentoTramite, comentarTramite: vi.fn(),
@@ -22,7 +23,7 @@ const t = (extra: Partial<TramiteEnBandeja>): TramiteEnBandeja => ({
   id: 't1', tipo: 'libre', estado: 'pendiente', asunto: 'Préstamo', descripcion: 'Quiero saber', destinatario: '',
   permiso: null, resolucion: '', resuelto_por_email: '', resuelto_el: null, numero: null, documento_id: null,
   created_at: '2026-10-10T15:00:00Z', employee_id: 'e1', solicitante: 'Ana Pérez', diasPendiente: 5,
-  noAprobar: null, noRechazar: null, ...extra,
+  noAprobar: null, noRechazar: null, descargaConstancia: false, ...extra,
 })
 const props = { comentarios: {}, adjuntos: {}, miEmail: 'rrhh@mpl.hn', truncada: false }
 const MOTIVO_VACIO = 'Escribe el motivo del rechazo: la persona lo va a leer'
@@ -114,18 +115,12 @@ describe('BandejaTramitesView: qué se puede hacer en cada renglón', () => {
     expect(within(fila).getAllByText(MENSAJE_PROPIO)).toHaveLength(1)
   })
 
-  it('una constancia no se aprueba en este PR: explica por qué y deja rechazar', () => {
-    render(<BandejaTramitesView {...props} tramites={[t({ tipo: 'constancia_sin_sueldo', noAprobar: TODAVIA_NO })]} />)
-    expect(screen.queryByRole('button', { name: /Aprobar/ })).toBeNull()
-    expect(screen.getByText(TODAVIA_NO)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Rechazar' })).toBeInTheDocument()
-  })
-
-  it('aunque el servidor no diera motivo, un tipo que la pantalla no sabe aprobar no ofrece Aprobar', () => {
-    expect(TIPOS_APROBABLES.has('permiso_especial')).toBe(false)
+  it('un permiso especial pendiente se puede aprobar y rechazar', () => {
+    expect(TIPOS_APROBABLES.has('permiso_especial')).toBe(true)
     render(<BandejaTramitesView {...props} tramites={[t({ tipo: 'permiso_especial', noAprobar: null })]} />)
-    expect(screen.queryByRole('button', { name: /Aprobar/ })).toBeNull()
-    expect(screen.getByText(TODAVIA_NO)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Aprobar/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Rechazar' })).toBeInTheDocument()
+    expect(screen.queryByText(TODAVIA_NO)).toBeNull()
   })
 
   it('la constancia con sueldo sin compensación explica lo del sueldo y no ofrece aprobar', () => {
@@ -172,6 +167,16 @@ describe('BandejaTramitesView: rechazar y aprobar', () => {
     rerender(<BandejaTramitesView {...props} tramites={[t({ estado: 'aprobada', diasPendiente: null })]} />)
     expect(screen.queryByRole('listitem', { name: 'Préstamo' })).toBeNull()
     expect(screen.getByRole('status')).toHaveTextContent('Aprobaste "Préstamo"')
+  })
+
+  it('si el servidor aprueba con un aviso (fechas corridas por feriados), quien aprueba lo ve', async () => {
+    m.aprobarTramite.mockResolvedValue({ ok: true, aviso: 'Las fechas se ajustaron por feriados: el permiso termina el 2026-10-21 y no el 2026-10-20.' })
+    render(<BandejaTramitesView {...props} tramites={[t({ tipo: 'permiso_especial' })]} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Aprobar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar aprobación' }))
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Aprobaste "Préstamo". Las fechas se ajustaron por feriados: el permiso termina el 2026-10-21 y no el 2026-10-20.',
+    )
   })
 
   it('aprobar manda la respuesta opcional', async () => {
@@ -238,6 +243,159 @@ describe('BandejaTramitesView: rechazar y aprobar', () => {
     const alerta = screen.getByRole('alert')
     expect(alerta.closest('[aria-live]')).toBeNull()
     expect(screen.getByRole('status').querySelector('[role="status"]')).toBeNull()
+  })
+})
+
+describe('BandejaTramitesView', () => {
+  const PREVIA = { ok: true, plantilla: 'v1', cuerpo: 'Ana gana «sueldo del expediente»', faltantes: [], desconocidos: [] }
+  const VER = 'Ver el texto que se va a emitir'
+
+  it('una constancia pendiente muestra el texto que se va a emitir y lo que falta', async () => {
+    m.vistaPreviaConstancia.mockResolvedValue({ ok: true, plantilla: 'v1', cuerpo: 'Ana gana «sueldo del expediente»', faltantes: ['identidad'], desconocidos: [] })
+    render(<BandejaTramitesView {...props} tramites={[t({ tipo: 'constancia_con_sueldo', asunto: 'Constancia' })]} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Ver el texto que se va a emitir' }))
+    expect(m.vistaPreviaConstancia).toHaveBeenCalledWith('t1')
+    expect(await screen.findByText('Ana gana «sueldo del expediente»')).toBeInTheDocument()
+    expect(screen.getByText('Faltan datos: identidad. No se va a poder emitir.')).toBeInTheDocument()
+  })
+
+  it('con datos faltantes o marcadores desconocidos, Aprobar queda deshabilitado y dice por qué', async () => {
+    m.vistaPreviaConstancia.mockResolvedValue({ ...PREVIA, faltantes: ['identidad'], desconocidos: ['{{apodo}}'] })
+    render(<BandejaTramitesView {...props} tramites={[t({ tipo: 'constancia_sin_sueldo', asunto: 'Constancia' })]} />)
+    await userEvent.click(screen.getByRole('button', { name: VER }))
+    expect(await screen.findByText('La plantilla usa marcadores que no existen: {{apodo}}.')).toBeInTheDocument()
+    // Deshabilitado por la vista previa, no por la transición: se espera a que `isPending` se suelte.
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Volver a cargar el texto' })).toBeEnabled())
+    expect(screen.getByRole('button', { name: 'Aprobar' })).toBeDisabled()
+    expect(screen.getByText(/No se puede aprobar hasta que se corrija lo que falta/)).toBeInTheDocument()
+  })
+
+  it('una vista previa completa deja aprobar', async () => {
+    m.vistaPreviaConstancia.mockResolvedValue(PREVIA)
+    render(<BandejaTramitesView {...props} tramites={[t({ tipo: 'constancia_sin_sueldo', asunto: 'Constancia' })]} />)
+    await userEvent.click(screen.getByRole('button', { name: VER }))
+    // Bajo carga la transición puede tardar en soltar `isPending`: se espera el estado final.
+    await screen.findByText('Ana gana «sueldo del expediente»')
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Aprobar' })).toBeEnabled())
+    expect(screen.queryByText(/Faltan datos/)).toBeNull()
+  })
+
+  it('el texto va como TEXTO en un <pre> que respeta los saltos: nunca como HTML', async () => {
+    m.vistaPreviaConstancia.mockResolvedValue({ ...PREVIA, cuerpo: 'Línea 1\n<b>Línea 2</b>' })
+    const { container } = render(<BandejaTramitesView {...props} tramites={[t({ tipo: 'constancia_sin_sueldo', asunto: 'Constancia' })]} />)
+    await userEvent.click(screen.getByRole('button', { name: VER }))
+    await vi.waitFor(() => expect(container.querySelector('pre')).not.toBeNull())
+    const pre = container.querySelector('pre')!
+    expect(pre).toHaveClass('whitespace-pre-wrap')
+    expect(pre.textContent).toBe('Línea 1\n<b>Línea 2</b>')
+    expect(pre.querySelector('b')).toBeNull()
+  })
+
+  it('la vista previa no se ofrece en una solicitud libre ni a quien no puede aprobar', () => {
+    render(<BandejaTramitesView {...props} tramites={[
+      t({}),
+      t({ id: 't2', tipo: 'constancia_con_sueldo', asunto: 'Sin compensación', noAprobar: MENSAJE_SUELDO }),
+    ]} />)
+    expect(screen.queryByRole('button', { name: VER })).toBeNull()
+  })
+
+  it('si la vista previa falla, el error queda a la vista (role=alert) y no se llama dos veces con doble clic', async () => {
+    let soltar: (v: unknown) => void = () => {}
+    m.vistaPreviaConstancia.mockImplementation(() => new Promise(r => { soltar = r }))
+    render(<BandejaTramitesView {...props} tramites={[t({ tipo: 'constancia_sin_sueldo', asunto: 'Constancia' })]} />)
+    await userEvent.dblClick(screen.getByRole('button', { name: VER }))
+    expect(m.vistaPreviaConstancia).toHaveBeenCalledTimes(1)
+    await act(async () => { soltar({ ok: false, error: 'No hay una plantilla activa para la constancia de trabajo' }) })
+    expect(screen.getByRole('alert')).toHaveTextContent('No hay una plantilla activa')
+  })
+
+  it('si la vista previa revienta, lo dice', async () => {
+    m.vistaPreviaConstancia.mockRejectedValue(new Error('red'))
+    render(<BandejaTramitesView {...props} tramites={[t({ tipo: 'constancia_sin_sueldo', asunto: 'Constancia' })]} />)
+    await userEvent.click(screen.getByRole('button', { name: VER }))
+    expect(screen.getByRole('alert')).toHaveTextContent(/No se pudo completar/)
+  })
+
+  it('aprobar una constancia con sueldo pide confirmar que se emite con el sueldo de la persona, sin monto', async () => {
+    render(<BandejaTramitesView {...props} tramites={[t({ tipo: 'constancia_con_sueldo', asunto: 'Constancia' })]} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Aprobar' }))
+    expect(screen.getByText('Se emitirá una constancia que incluye el sueldo de Ana Pérez.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar aprobación' }))
+    expect(m.aprobarTramite).toHaveBeenCalledWith('t1', '')
+  })
+
+  it('la constancia sin sueldo no habla del sueldo al aprobar', async () => {
+    render(<BandejaTramitesView {...props} tramites={[t({ tipo: 'constancia_sin_sueldo', asunto: 'Constancia' })]} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Aprobar' }))
+    expect(screen.queryByText(/incluye el sueldo/)).toBeNull()
+  })
+
+  it('en un renglón de constancia con sueldo el DOM no tiene ningún monto: solo la máscara del servidor', async () => {
+    m.vistaPreviaConstancia.mockResolvedValue({
+      ...PREVIA, cuerpo: 'Ana Pérez, identidad 0801-1990-12345, devenga «sueldo del expediente» mensuales. No. «se asigna al emitir»',
+    })
+    const { container } = render(<BandejaTramitesView {...props} tramites={[t({ tipo: 'constancia_con_sueldo', asunto: 'Constancia' })]} />)
+    await userEvent.click(screen.getByRole('button', { name: VER }))
+    await screen.findByText(/devenga/)
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Aprobar' })).toBeEnabled())
+    await userEvent.click(screen.getByRole('button', { name: 'Aprobar' }))
+    await screen.findByText(/incluye el sueldo de Ana Pérez/)
+    const texto = container.textContent ?? ''
+    expect(texto).toContain('«sueldo del expediente»')
+    expect(texto).toContain('«se asigna al emitir»')
+    expect(texto).not.toMatch(/(HNL|Lps\.?|L\.|\$)\s?\d|\d{1,3}(,\d{3})+(\.\d{2})?|\d+\.\d{2}\b/)
+  })
+
+  it('un error de la emisión (dato faltante, documento largo, persona inactiva) queda a la vista con lo escrito', async () => {
+    m.aprobarTramite.mockResolvedValue({ ok: false, error: 'No se puede emitir la constancia: falta la identidad.' })
+    render(<BandejaTramitesView {...props} tramites={[t({ tipo: 'constancia_sin_sueldo', asunto: 'Constancia' })]} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Aprobar' }))
+    await userEvent.type(screen.getByLabelText(/Respuesta para la persona/), 'Aquí está')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar aprobación' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('No se puede emitir la constancia: falta la identidad.')
+    expect(screen.getByLabelText(/Respuesta para la persona/)).toHaveValue('Aquí está')
+    expect(m.refresh).not.toHaveBeenCalled()
+  })
+})
+
+describe('BandejaTramitesView: la constancia emitida', () => {
+  const emitida = (extra: Partial<TramiteEnBandeja>) => t({
+    tipo: 'constancia_sin_sueldo', asunto: 'Constancia', estado: 'aprobada', diasPendiente: null,
+    documento_id: 'd9', numero: 'CT-2026-0001', descargaConstancia: true, ...extra,
+  })
+  async function verTodos() { await userEvent.selectOptions(screen.getByLabelText('Estado'), 'todos') }
+
+  it('una constancia aprobada con documento se descarga por la acción, con enlace de respaldo', async () => {
+    const abrir = vi.spyOn(window, 'open').mockReturnValue(null)
+    render(<BandejaTramitesView {...props} tramites={[emitida({})]} />)
+    await verTodos()
+    await userEvent.click(screen.getByRole('button', { name: 'Descargar constancia' }))
+    expect(m.descargarDocumentoTramite).toHaveBeenCalledWith('t1', 'd9')
+    expect(abrir).toHaveBeenCalledWith('https://firmada.test/x', '_blank', 'noopener,noreferrer')
+    expect(await screen.findByRole('link', { name: /¿No se abrió\?/ })).toHaveAttribute('href', 'https://firmada.test/x')
+  })
+
+  it('con sueldo: se ofrece si el servidor lo permite y no si no (quien mira no tiene compensación)', async () => {
+    render(<BandejaTramitesView {...props} tramites={[
+      emitida({ tipo: 'constancia_con_sueldo', asunto: 'Con compensación' }),
+      emitida({ id: 't2', tipo: 'constancia_con_sueldo', asunto: 'Sin compensación', descargaConstancia: false }),
+    ]} />)
+    await verTodos()
+    expect(within(screen.getByRole('listitem', { name: 'Con compensación' })).getByRole('button', { name: 'Descargar constancia' })).toBeInTheDocument()
+    expect(within(screen.getByRole('listitem', { name: 'Sin compensación' })).queryByRole('button', { name: 'Descargar constancia' })).toBeNull()
+  })
+
+  it('una constancia pendiente no ofrece descargar nada, aunque viniera la marca', () => {
+    render(<BandejaTramitesView {...props} tramites={[t({ tipo: 'constancia_sin_sueldo', documento_id: 'd9', descargaConstancia: true })]} />)
+    expect(screen.queryByRole('button', { name: 'Descargar constancia' })).toBeNull()
+  })
+
+  it('si la descarga falla, lo dice en el renglón', async () => {
+    m.descargarDocumentoTramite.mockResolvedValue({ ok: false, error: 'Ese trámite no existe' })
+    render(<BandejaTramitesView {...props} tramites={[emitida({})]} />)
+    await verTodos()
+    await userEvent.click(screen.getByRole('button', { name: 'Descargar constancia' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Ese trámite no existe')
   })
 })
 

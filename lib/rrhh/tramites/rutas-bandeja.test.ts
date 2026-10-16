@@ -68,7 +68,7 @@ describe('la bandeja de trámites (vista)', () => {
 describe('TIPOS_APROBABLES y TODAVIA_NO viven en el módulo puro', () => {
   it('estados.ts los define y admin-server.ts los toma de ahí sin redefinirlos', async () => {
     const e = await import('./estados')
-    expect([...e.TIPOS_APROBABLES]).toEqual(['libre'])
+    expect([...e.TIPOS_APROBABLES]).toEqual(['libre', 'constancia_sin_sueldo', 'constancia_con_sueldo', 'permiso_especial'])
     expect(e.TODAVIA_NO).toMatch(/todavía no se aprueba desde el portal/)
     const a = sinComentarios(readFileSync('lib/rrhh/tramites/admin-server.ts', 'utf8'))
     expect(a).not.toMatch(/new Set<TipoTramite>|TODAVIA_NO = /)

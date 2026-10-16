@@ -2,7 +2,12 @@
 import { useId, useRef, useState, useTransition, type FormEvent } from 'react'
 import { AlertTriangle, Paperclip, X } from 'lucide-react'
 import { TIPOS_PERMITIDOS, validarDocumento } from '@/lib/rrhh/documentos'
+import { sumarDias } from '@/lib/rrhh/tablero'
 import { nuevoTramiteSchema } from '@/lib/rrhh/tramites/esquemas'
+import { fechaLarga } from '@/lib/rrhh/tramites/marcadores'
+import {
+  esFechaReal, MAX_ANTICIPACION_PERMISO, MAX_RETROACTIVO_PERMISO, motivoInicioInvalido,
+} from '@/lib/rrhh/tramites/permiso-especial'
 import {
   MAX_ASUNTO, MAX_DESCRIPCION, MAX_DESTINATARIO, TIPO_TRAMITE_META, type TipoPermisoEspecial, type TipoTramite,
 } from '@/lib/rrhh/tramites/tipos'
@@ -29,10 +34,15 @@ type Adjunto = { storagePath: string; nombreOriginal: string; tipoMime: string; 
  *
  * Un error deja todo lo escrito en su lugar: se muestra tal cual lo manda el servidor (ya en español).
  * El `ref` cubre el doble envío que llega antes de que `isPending` deshabilite el botón.
+ *
+ * El permiso especial manda solo el tipo y el inicio: el `hasta` y los días los calcula el servidor con
+ * los feriados de la base. Lo que se muestra ("N días hábiles desde…") es solo informativo. El inicio va
+ * de `MAX_RETROACTIVO_PERMISO` días atrás a `MAX_ANTICIPACION_PERMISO` adelante del `hoy` de Honduras,
+ * con aritmética de fechas pura: nunca la fecha del navegador.
  */
 export function NuevoTramiteForm({ permisos, hoy, onListo, onCancelar }: {
   permisos: TipoPermisoEspecial[]
-  /** El día de Honduras ('AAAA-MM-DD'), para que el permiso no empiece en el pasado. */
+  /** El día de Honduras ('AAAA-MM-DD'): de ahí sale la ventana del inicio del permiso. */
   hoy: string
   onListo: (aviso: string | null) => void
   onCancelar: () => void
@@ -54,6 +64,8 @@ export function NuevoTramiteForm({ permisos, hoy, onListo, onCancelar }: {
   const subido = useRef<Adjunto | null>(null)
   const inputArchivo = useRef<HTMLInputElement>(null)
   const elegido = permisos.find(p => p.clave === permiso)
+  const desdeMin = sumarDias(hoy, -MAX_RETROACTIVO_PERMISO)
+  const desdeMax = sumarDias(hoy, MAX_ANTICIPACION_PERMISO)
 
   function quitarArchivo() {
     setArchivo(null)
@@ -91,6 +103,9 @@ export function NuevoTramiteForm({ permisos, hoy, onListo, onCancelar }: {
         // Antes de tocar el bucket: un formulario que el servidor va a rechazar no sube nada.
         const p = nuevoTramiteSchema.safeParse(entrada)
         if (!p.success) { setError(p.error.issues[0]?.message ?? 'Revisa los datos del trámite'); return }
+        // La misma ventana y el mismo mensaje que el servidor, antes de llamarlo.
+        const fuera = tipo === 'permiso_especial' ? motivoInicioInvalido(desde, hoy) : null
+        if (fuera) { setError(fuera); return }
         let adjunto: Adjunto | null = null
         if (tipo === 'libre' && archivo) {
           if (!subido.current) {
@@ -164,14 +179,23 @@ export function NuevoTramiteForm({ permisos, hoy, onListo, onCancelar }: {
           <div>
             <label htmlFor={`${id}-permiso`} className={ETIQUETA}>Tipo de permiso</label>
             <select id={`${id}-permiso`} className={INP} value={permiso} onChange={e => setPermiso(e.target.value)}>
-              {permisos.map(p => <option key={p.clave} value={p.clave}>{p.etiqueta}</option>)}
+              {permisos.map(p => (
+                <option key={p.clave} value={p.clave}>{p.etiqueta} ({p.dias} {UNIDAD[p.unidad]})</option>
+              ))}
             </select>
           </div>
           {elegido && <p className="text-xs text-ink-60">{elegido.etiqueta}: {elegido.dias} {UNIDAD[elegido.unidad]}</p>}
           <div>
             <label htmlFor={`${id}-desde`} className={ETIQUETA}>¿Desde qué día?</label>
-            <input id={`${id}-desde`} type="date" className={INP} value={desde} min={hoy} onChange={e => setDesde(e.target.value)} />
+            <input id={`${id}-desde`} type="date" className={INP} value={desde} min={desdeMin} max={desdeMax}
+                   onChange={e => setDesde(e.target.value)} />
+            <p className="text-xs text-ink-60 mt-1">Puede ser hasta {MAX_RETROACTIVO_PERMISO} días antes de hoy (por ejemplo, un duelo que avisas después).</p>
           </div>
+          {elegido && esFechaReal(desde) && (
+            <p className="text-xs text-ink-100 border border-brand-10 rounded-sm p-2.5">
+              Vas a pedir {elegido.dias} {UNIDAD[elegido.unidad]} desde el {fechaLarga(desde)}. RRHH confirma las fechas exactas al aprobarlo (cuenta los feriados).
+            </p>
+          )}
           <div>
             <label htmlFor={`${id}-detalle-permiso`} className={ETIQUETA}>Algo que RRHH deba saber (opcional)</label>
             <textarea id={`${id}-detalle-permiso`} className={INP} value={descripcion} maxLength={MAX_DETALLE}

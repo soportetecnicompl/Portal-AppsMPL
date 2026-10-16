@@ -186,6 +186,25 @@ export async function cancelarTramiteEn(
  */
 const AVISO_ADJUNTO = 'El trámite se creó, pero el adjunto no se pudo guardar. Escríbele a RRHH en el hilo del trámite.'
 
+/**
+ * ¿Ese objeto del bucket ya es un documento registrado? `storage_path` es UNIQUE en `rrhh_documentos`:
+ * un path ya registrado (la propia constancia con sueldo, un documento del expediente) no puede volver a
+ * entrar como adjunto de otro trámite. Se pregunta ANTES de crear el trámite, para no dejar uno sin su
+ * adjunto. Por la ruta exacta, que es única en toda la tabla. null si no se pudo leer.
+ */
+export async function adjuntoYaRegistrado(path: string): Promise<boolean | null> {
+  const { data, error } = await getSupabase()
+    .from('rrhh_documentos')
+    .select('id,storage_path')
+    .eq('storage_path', path)
+    .limit(1)
+  if (error) {
+    console.error('Trámites: no se pudo comprobar si un adjunto ya estaba registrado:', error.message)
+    return null
+  }
+  return ((data ?? []) as { storage_path: string }[]).some(d => d.storage_path === path)
+}
+
 export async function registrarAdjuntoEn(p: {
   tramiteId: string; employeeId: string; email: string; adjunto: Adjunto
 }): Promise<string | null> {

@@ -2,15 +2,20 @@
 import { revalidatePath } from 'next/cache'
 import { miColaboradorId, requireRrhhPerms, type ContextoRrhh } from '@/lib/rrhh/guard'
 import { puedeResolverTramites } from '@/lib/rrhh/permissions'
+import { fechaEnHonduras } from '@/lib/fechas'
 import { aprobarLibreEn, rechazarTramiteEn, TIPOS_APROBABLES, TODAVIA_NO } from './admin-server'
+import { emitirConstanciaEn, getVistaPreviaConstancia, type VistaPrevia } from './constancia-server'
 import { puedeResolver, type ActorTramite } from './estados'
-import { motivoRechazoSchema, resolucionSchema } from './esquemas'
+import { aprobarPermisoEn, borrarDiasDePermiso } from './permiso-server'
+import { motivoRechazoSchema, plantillaSchema, resolucionSchema } from './esquemas'
 import { esUuid, falloDelGuard, NO_EXISTE, primerError, type Fallo } from './guard-tramites'
+import { activarPlantillaEn, crearPlantillaEn, PLANTILLA_NO_EXISTE, validarPlantilla } from './plantillas-server'
 import { getTramite } from './tramites-server'
+import { esConstancia } from './tipos'
 
 /**
- * La bandeja de RRHH: aprobar y rechazar (el PR 3 suma emitir constancias, crear la ausencia del
- * permiso especial y las plantillas).
+ * La bandeja de RRHH: aprobar y rechazar, emitir constancias, crear los días del permiso especial y
+ * las plantillas.
  *
  * ── Quién ──
  * Solo `puedeResolverTramites` (admin_rrhh y analista_rrhh), nunca `canApprove`. Cada acción empieza
@@ -20,8 +25,10 @@ import { getTramite } from './tramites-server'
  *
  * ── Antes de escribir ──
  * `puedeResolver` vuelve a decidir con la fila leída CON ÁMBITO: el propio (por persona o por correo),
- * un final, o la constancia con sueldo sin compensación se niegan sin tocar nada. En este PR solo se
- * aprueba lo que está en `TIPOS_APROBABLES` (la solicitud libre); rechazar vale para todo tipo.
+ * un final, o la constancia con sueldo sin compensación se niegan sin tocar nada. Solo se aprueba lo
+ * que está en `TIPOS_APROBABLES` (la solicitud libre; las constancias, que se aprueban emitiéndolas:
+ * número, PDF y documento antes del update; y el permiso especial, con sus días en `rrhh_ausencias`
+ * antes del update); rechazar vale para todo tipo.
  *
  * ── La escritura ──
  * Un solo update con `estado = 'pendiente'` en el WHERE y todos los campos de la resolución: si otra
@@ -52,7 +59,7 @@ async function exigirResolutor(): Promise<{ ok: true; ctx: ContextoRrhh; actor: 
   }
 }
 
-export async function aprobarTramite(id: string, resolucion: unknown): Promise<Resultado> {
+export async function aprobarTramite(id: string, resolucion: unknown): Promise<{ ok: true; aviso?: string } | Fallo> {
   const g = await exigirResolutor()
   if (!g.ok) return g
   if (!esUuid(id)) return NO_EXISTE
@@ -63,6 +70,25 @@ export async function aprobarTramite(id: string, resolucion: unknown): Promise<R
   const d = puedeResolver(t, 'aprobada', g.actor)
   if (!d.ok) return d
   if (!TIPOS_APROBABLES.has(t.tipo)) return { ok: false, error: TODAVIA_NO }
+  if (t.tipo === 'permiso_especial') {
+    // Aprobar un permiso ES crear sus días en el calendario: sin ellos no hay aprobación (permiso-server.ts).
+    const e = await aprobarPermisoEn({ ambito: g.ctx.ambito, tramite: t, email: g.actor.email, resolucion: r.data, ahora: new Date() })
+    if (!e.ok) return e
+    revalidatePath(RUTA, 'layout')
+    // El aviso (fechas corridas por feriados) llega a quien aprueba.
+    return e.aviso ? { ok: true, aviso: e.aviso } : { ok: true }
+  }
+  if (esConstancia(t.tipo)) {
+    // Aprobar una constancia ES emitirla: sin documento no hay aprobación (constancia-server.ts).
+    // Un solo instante: la fecha de Honduras del PDF y `resuelto_el` no pueden caer en días distintos.
+    const ahora = new Date()
+    const e = await emitirConstanciaEn({
+      ambito: g.ctx.ambito, tramite: t, email: g.actor.email, hoy: fechaEnHonduras(ahora), resolucion: r.data, ahora,
+    })
+    if (!e.ok) return e
+    revalidatePath(RUTA, 'layout')
+    return { ok: true }
+  }
   const error = await aprobarLibreEn(g.ctx.ambito, t.id, g.actor.email, r.data)
   if (error) return { ok: false, error }
   revalidatePath(RUTA, 'layout')
@@ -81,6 +107,57 @@ export async function rechazarTramite(id: string, motivo: unknown): Promise<Resu
   if (!d.ok) return d
   const error = await rechazarTramiteEn(g.ctx.ambito, t.id, g.actor.email, r.data)
   if (error) return { ok: false, error }
+  // Ya rechazado: un permiso que nunca se aprobó no conserva días (sobrantes de una aprobación que no
+  // llegó). Best-effort: nunca hace fallar el rechazo.
+  if (t.tipo === 'permiso_especial') await borrarDiasDePermiso(t.id)
   revalidatePath(RUTA, 'layout')
   return { ok: true }
+}
+
+/**
+ * El texto que se va a emitir, con el sueldo y el número enmascarados; no gasta número ni escribe.
+ * Solo para quien podría aprobarla (`puedeResolver` con 'aprobada': ni la propia, ni la con sueldo
+ * sin compensación).
+ */
+export async function vistaPreviaConstancia(id: string): Promise<VistaPrevia> {
+  const g = await exigirResolutor()
+  if (!g.ok) return g
+  if (!esUuid(id)) return NO_EXISTE
+  const t = await getTramite(g.ctx.ambito, id)
+  if (!t) return NO_EXISTE
+  if (!esConstancia(t.tipo)) return { ok: false, error: 'Ese trámite no es una constancia' }
+  const d = puedeResolver(t, 'aprobada', g.actor)
+  if (!d.ok) return d
+  return getVistaPreviaConstancia(g.ctx.ambito, t, fechaEnHonduras())
+}
+
+/**
+ * Una versión nueva de una plantilla de constancia, inactiva. Se valida al GUARDAR con la misma
+ * resolución que la emisión: un marcador que su modelo no conoce (`{{sueldo}}` en la sin sueldo, un
+ * error de tecleo, un `{{...}}` mal formado) la rechaza, y también una llave suelta, la falta de
+ * `{{nombre}}` o un carácter que el PDF no escribe (`validarPlantilla`): así no se guarda una
+ * plantilla que después no se podría emitir. Editar es esto mismo: una versión nueva, que se activa aparte.
+ */
+export async function crearPlantillaConstancia(entrada: unknown): Promise<{ ok: true; id: string } | Fallo> {
+  const g = await exigirResolutor()
+  if (!g.ok) return g
+  const p = plantillaSchema.safeParse(entrada)
+  if (!p.success) return { ok: false, error: primerError(p.error) }
+  const invalida = await validarPlantilla(p.data)
+  if (invalida) return { ok: false, error: invalida }
+  const r = await crearPlantillaEn(p.data, g.ctx.email)
+  if (!r.ok) return r
+  revalidatePath(RUTA, 'layout')
+  return { ok: true, id: r.id }
+}
+
+/** Activa una versión con la función SQL (apaga la anterior del mismo modelo en la misma transacción). */
+export async function activarPlantillaConstancia(id: string): Promise<{ ok: true; yaEstabaActiva: boolean } | Fallo> {
+  const g = await exigirResolutor()
+  if (!g.ok) return g
+  if (!esUuid(id)) return { ok: false, error: PLANTILLA_NO_EXISTE }
+  const r = await activarPlantillaEn(id)
+  if (!r.ok) return r
+  if (!r.yaEstabaActiva) revalidatePath(RUTA, 'layout')
+  return r
 }

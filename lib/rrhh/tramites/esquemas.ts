@@ -1,7 +1,10 @@
 import { z } from 'zod'
 import { MAX_BYTES, TIPOS_PERMITIDOS, saneadoDeNombre } from '../documentos'
+// Una fecha ISO `AAAA-MM-DD` que existe en el calendario (rechaza 2026-02-30): la misma que usa el rango.
+import { esFechaReal } from './permiso-especial'
 import {
-  MAX_ASUNTO, MAX_DESCRIPCION, MAX_DESTINATARIO, MAX_RESOLUCION, TIPO_TRAMITE_META, type TipoTramite,
+  MAX_ASUNTO, MAX_CUERPO_PLANTILLA, MAX_DESCRIPCION, MAX_DESTINATARIO, MAX_NOMBRE_PLANTILLA, MAX_RESOLUCION,
+  MODELOS_CONSTANCIA, TIPO_TRAMITE_META, type TipoTramite,
 } from './tipos'
 
 /**
@@ -21,15 +24,6 @@ import {
  */
 
 const detalle = z.string().trim().max(1000, 'El detalle no puede pasar de 1000 caracteres')
-
-/** Una fecha ISO `AAAA-MM-DD` que existe en el calendario (rechaza 2026-02-30). */
-function esFechaReal(s: string): boolean {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s)
-  if (!m) return false
-  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])]
-  const f = new Date(Date.UTC(y, mo - 1, d))
-  return f.getUTCFullYear() === y && f.getUTCMonth() === mo - 1 && f.getUTCDate() === d
-}
 
 export const constanciaSchema = z.object({
   tipo: z.enum(['constancia_sin_sueldo', 'constancia_con_sueldo']),
@@ -105,3 +99,27 @@ export function filaDeNuevo(t: NuevoTramiteSimple): {
     datos: { destinatario: t.destinatario ?? '' },
   }
 }
+
+/**
+ * Los caracteres de ancho cero que el PDF quita al limpiar (`constancia-pdf.ts`, que es server-only y
+ * no se puede importar acá): un texto hecho solo de ellos está vacío, aunque `trim` no lo vea así.
+ */
+const ANCHO_CERO = /[​-‍﻿⁠]/g
+
+function tieneAlgoVisible(s: string): boolean {
+  return s.normalize('NFC').replace(ANCHO_CERO, '').trim() !== ''
+}
+
+/**
+ * Una versión nueva de una plantilla de constancia. Las plantillas no se editan: se versionan. Los
+ * topes espejan los CHECK de la migración (que miden con `btrim`). Sin `activa` ni correo: una versión
+ * nace inactiva y quién la creó sale de la sesión.
+ */
+export const plantillaSchema = z.object({
+  modelo: z.enum(MODELOS_CONSTANCIA, { error: 'El modelo no es válido' }),
+  nombre: z.string().trim().refine(tieneAlgoVisible, 'La versión necesita un nombre')
+    .max(MAX_NOMBRE_PLANTILLA, `El nombre no puede pasar de ${MAX_NOMBRE_PLANTILLA} caracteres`),
+  cuerpo: z.string().trim().refine(tieneAlgoVisible, 'Pega el texto de la constancia')
+    .max(MAX_CUERPO_PLANTILLA, `El texto no puede pasar de ${MAX_CUERPO_PLANTILLA} caracteres`),
+})
+export type DatosPlantilla = z.infer<typeof plantillaSchema>

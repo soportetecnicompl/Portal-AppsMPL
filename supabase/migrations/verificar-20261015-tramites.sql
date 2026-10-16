@@ -111,6 +111,8 @@ chequeos as (
              and not p.prosecdef),
          9, 'Una funcion security definer correria con permisos del dueno'
   union all
+  -- (El fragmento de rrhh_ausencias_tramite_no_borrar es el mensaje, no la condicion: la migracion
+  -- 20261017 cambia la condicion y este verificador tiene que seguir en OK despues de ella.)
   select 10, 'El cuerpo de cada funcion contiene el fragmento de su regla (quince fragmentos)',
          (select count(*)::int
             from (values
@@ -128,7 +130,7 @@ chequeos as (
               ('rrhh_ausencias_tramite_guard', $f$t.estado = 'pendiente'$f$),
               ('rrhh_ausencias_tramite_guard', $f$new.fecha is distinct from old.fecha$f$),
               ('rrhh_documentos_tramite_no_borrar', $f$t.estado <> 'pendiente'$f$),
-              ('rrhh_ausencias_tramite_no_borrar', $f$t.estado <> 'pendiente'$f$)
+              ('rrhh_ausencias_tramite_no_borrar', $f$La ausencia de un trámite resuelto no se borra$f$)
             ) as esperados (funcion, fragmento)
             join pg_proc p on p.proname = esperados.funcion
             join pg_namespace n on n.oid = p.pronamespace and n.nspname = 'public'
