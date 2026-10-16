@@ -24,6 +24,7 @@ describe('nuevoTramiteSchema', () => {
     const colados = {
       employee_id: UUID, empresa_id: UUID, estado: 'aprobada', numero: '2026-0001', documento_id: UUID,
       resuelto_por_email: 'x@mpl.hn', solicitante_email: 'y@mpl.hn', hasta: '2026-12-31', dias: 99,
+      unidad: 'dias_calendario', etiqueta: 'Permiso inventado',
     }
     const entradas = [
       { tipo: 'constancia_sin_sueldo', destinatario: 'a', descripcion: '' },
@@ -61,6 +62,51 @@ describe('nuevoTramiteSchema', () => {
 
   it('un tipo que no existe no pasa', () => {
     expect(nuevoTramiteSchema.safeParse({ tipo: 'cambio_de_datos' }).success).toBe(false)
+  })
+
+  it('sin tipo, o con un tipo que no es texto, no pasa', () => {
+    for (const e of [{}, { tipo: 1 }, { tipo: null }, { tipo: ['libre'] }]) {
+      expect(nuevoTramiteSchema.safeParse(e).success, JSON.stringify(e)).toBe(false)
+    }
+  })
+
+  it('el recorte va antes del tope: asunto y descripción con espacios alrededor pasan', () => {
+    expect(nuevoTramiteSchema.safeParse({ tipo: 'libre', asunto: `  ${'x'.repeat(150)}`, descripcion: 'y' }).success).toBe(true)
+    expect(nuevoTramiteSchema.safeParse({ tipo: 'libre', asunto: 'x', descripcion: ` \n ${'y'.repeat(4000)}\t ` }).success).toBe(true)
+  })
+
+  it('el detalle de una constancia o de un permiso acepta 1000 y rechaza 1001 (más corto que el CHECK de 4000)', () => {
+    const entradas = [
+      { tipo: 'constancia_sin_sueldo' },
+      { tipo: 'constancia_con_sueldo' },
+      { tipo: 'permiso_especial', permiso: 'duelo', desde: '2026-11-02' },
+    ]
+    for (const e of entradas) {
+      expect(nuevoTramiteSchema.safeParse({ ...e, descripcion: 'x'.repeat(1000) }).success, e.tipo).toBe(true)
+      const r = nuevoTramiteSchema.safeParse({ ...e, descripcion: 'x'.repeat(1001) })
+      expect(r.success, e.tipo).toBe(false)
+      expect(r.error!.issues[0]!.message).toBe('El detalle no puede pasar de 1000 caracteres')
+    }
+  })
+
+  it('la clave del permiso acepta 60 caracteres y rechaza 61', () => {
+    const base = { tipo: 'permiso_especial', desde: '2026-11-02' }
+    expect(nuevoTramiteSchema.safeParse({ ...base, permiso: 'a'.repeat(60) }).success).toBe(true)
+    expect(nuevoTramiteSchema.safeParse({ ...base, permiso: 'a'.repeat(61) }).success).toBe(false)
+  })
+
+  it('un `desde` que no es texto no pasa', () => {
+    const base = { tipo: 'permiso_especial', permiso: 'duelo' }
+    for (const desde of [20261102, null, undefined, {}, new Date('2026-11-02T00:00:00Z')]) {
+      expect(nuevoTramiteSchema.safeParse({ ...base, desde }).success, String(desde)).toBe(false)
+    }
+  })
+
+  it('los campos de un tipo no se cuelan en otro: una constancia con permiso y desde los pierde', () => {
+    const r = nuevoTramiteSchema.safeParse({ tipo: 'constancia_con_sueldo', permiso: 'duelo', desde: '2026-11-02' })
+    expect(r.success).toBe(true)
+    expect(r.data).not.toHaveProperty('permiso')
+    expect(r.data).not.toHaveProperty('desde')
   })
 
   it('un permiso especial: clave y fecha de inicio, y nada más del cliente', () => {
@@ -108,6 +154,27 @@ describe('el archivo de una solicitud libre (lo que manda el cliente: sin ruta)'
     expect(r.data!.nombre).not.toContain('..')
     expect(r.data!.nombre.endsWith('.pdf')).toBe(true)
     expect(archivoLibreSchema.safeParse({ ...base, nombre: 'x'.repeat(201) + '.pdf' }).success).toBe(false)
+  })
+
+  it.each([
+    // Doble extensión: el nombre es solo una etiqueta; lo que se acepta lo decide el tipo MIME.
+    ['nota.pdf.exe', 'nota.pdf.exe'],
+    // Un carácter de control no llega al nombre.
+    ['a\u0000b.pdf', 'a_b.pdf'],
+    // Una ruta absoluta queda sin barras.
+    ['/etc/passwd', '_etc_passwd'],
+    // Un nombre que es solo una extensión no deja un archivo oculto.
+    ['.pdf', 'pdf'],
+  ])('el nombre %j queda %j', (nombre, esperado) => {
+    const r = archivoLibreSchema.safeParse({ ...base, nombre })
+    expect(r.success).toBe(true)
+    expect(r.data!.nombre).toBe(esperado)
+    expect(r.data!.nombre).not.toMatch(/[\\/\u0000-\u001f]/)
+    expect(r.data!.nombre.startsWith('.')).toBe(false)
+  })
+
+  it('con doble extensión, un tipo que no es PDF ni imagen igual se rechaza', () => {
+    expect(archivoLibreSchema.safeParse({ ...base, nombre: 'nota.pdf.exe', tipoMime: 'application/x-msdownload' }).success).toBe(false)
   })
 })
 

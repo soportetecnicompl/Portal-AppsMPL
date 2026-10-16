@@ -13,8 +13,11 @@ import {
  * `hasta` ni `dias` de un permiso: el servidor calcula el rango.
  *
  * `MAX_DESTINATARIO` no tiene CHECK en SQL (el destinatario vive dentro de `datos`): este esquema es
- * la única barrera de ese tope. Los demás topes espejan los CHECK de la migración (con `btrim`, por
- * eso se recorta antes de medir).
+ * la única barrera de ese tope. El asunto (150), la descripción de una solicitud libre (4000) y la
+ * resolución (1000) espejan los CHECK de la migración (se recorta antes de medir y se guarda recortado:
+ * el asunto, cuyo CHECK mide con `btrim`, nunca se niega por los espacios de alrededor).
+ * El detalle de una constancia o de un permiso es MÁS CORTO que su CHECK: 1000 acá contra los 4000 de
+ * `descripcion` en SQL, que es la misma columna que la de la solicitud libre.
  */
 
 const detalle = z.string().trim().max(1000, 'El detalle no puede pasar de 1000 caracteres')
