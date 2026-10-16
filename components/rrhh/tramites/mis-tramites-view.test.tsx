@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { TramiteVisible } from '@/lib/rrhh/tramites/tipos'
 import { MisTramitesView } from './mis-tramites-view'
@@ -24,6 +24,7 @@ const base: TramiteVisible = {
   created_at: '2026-10-10T15:00:00Z',
 }
 const props = { comentarios: {}, adjuntos: {}, miEmail: 'ana@mpl.hn', permisos: [], hoy: '2026-10-16' }
+const pdf = () => new File(['%PDF'], 'carta.pdf', { type: 'application/pdf' })
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -42,6 +43,14 @@ async function abrirFormulario() {
   await userEvent.click(screen.getByRole('button', { name: 'Nuevo trámite' }))
 }
 
+async function llenarLibre(asunto = 'Préstamo', descripcion = 'Quiero saber') {
+  await userEvent.click(screen.getByRole('radio', { name: /Solicitud a RRHH/ }))
+  if (asunto) await userEvent.type(screen.getByLabelText('Asunto'), asunto)
+  if (descripcion) await userEvent.type(screen.getByLabelText('Descripción'), descripcion)
+}
+
+const tarjeta = (asunto: string) => screen.getByRole('listitem', { name: new RegExp(`^${asunto}`) })
+
 describe('MisTramitesView: la lista', () => {
   it('sin trámites lo dice', () => {
     render(<MisTramitesView {...props} tramites={[]} />)
@@ -50,11 +59,19 @@ describe('MisTramitesView: la lista', () => {
 
   it('cada trámite dice su tipo, su estado en texto y el día en letras (hora de Honduras)', () => {
     render(<MisTramitesView {...props} tramites={[{ ...base, created_at: '2026-10-11T03:00:00Z' }]} />)
-    const item = screen.getByRole('listitem', { name: 'Préstamo' })
+    const item = tarjeta('Préstamo')
     // 03:00 UTC del 11 es todavía el 10 en Honduras.
     expect(within(item).getByText(/10 de octubre de 2026/)).toBeInTheDocument()
     expect(within(item).getByText(/Solicitud a RRHH/)).toBeInTheDocument()
     expect(within(item).getByText('Pendiente')).toBeInTheDocument()
+  })
+
+  it('dos trámites con el mismo asunto tienen nombres accesibles distintos', () => {
+    render(<MisTramitesView {...props} tramites={[base, { ...base, id: 't2', created_at: '2026-09-01T15:00:00Z' }]} />)
+    const nombres = screen.getAllByRole('listitem').map(li => li.getAttribute('aria-label'))
+    expect(nombres).toHaveLength(2)
+    expect(new Set(nombres).size).toBe(2)
+    expect(nombres[0]).toContain('10 de octubre de 2026')
   })
 
   it('un rechazo muestra el motivo de RRHH', () => {
@@ -66,8 +83,8 @@ describe('MisTramitesView: la lista', () => {
   it('solo un pendiente se cancela, y pide confirmación', async () => {
     const confirmar = vi.spyOn(window, 'confirm').mockReturnValue(true)
     render(<MisTramitesView {...props} tramites={[base, { ...base, id: 't2', asunto: 'Otra', estado: 'aprobada' }]} />)
-    expect(within(screen.getByRole('listitem', { name: 'Otra' })).queryByRole('button', { name: 'Cancelar trámite' })).toBeNull()
-    await userEvent.click(within(screen.getByRole('listitem', { name: 'Préstamo' })).getByRole('button', { name: 'Cancelar trámite' }))
+    expect(within(tarjeta('Otra')).queryByRole('button', { name: 'Cancelar trámite' })).toBeNull()
+    await userEvent.click(within(tarjeta('Préstamo')).getByRole('button', { name: 'Cancelar trámite' }))
     expect(confirmar).toHaveBeenCalled()
     expect(m.cancelarTramite).toHaveBeenCalledWith('t1')
     expect(m.refresh).toHaveBeenCalled()
@@ -80,22 +97,56 @@ describe('MisTramitesView: la lista', () => {
     expect(m.cancelarTramite).not.toHaveBeenCalled()
   })
 
-  it('el error del servidor se muestra tal cual, en una región que se anuncia', async () => {
+  it('el error del servidor se muestra tal cual, en la tarjeta que lo causó y en UNA sola región viva', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     m.cancelarTramite.mockResolvedValue({ ok: false, error: 'El trámite cambió mientras tanto: recarga la página' })
-    render(<MisTramitesView {...props} tramites={[base]} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Cancelar trámite' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('El trámite cambió mientras tanto: recarga la página')
+    render(<MisTramitesView {...props} tramites={[base, { ...base, id: 't2', asunto: 'Otra' }]} />)
+    await userEvent.click(within(tarjeta('Préstamo')).getByRole('button', { name: 'Cancelar trámite' }))
+    const alerta = await within(tarjeta('Préstamo')).findByRole('alert')
+    expect(alerta).toHaveTextContent('El trámite cambió mientras tanto: recarga la página')
+    expect(alerta.closest('[aria-live]')).toBeNull()
+    expect(within(tarjeta('Otra')).queryByRole('alert')).toBeNull()
     expect(m.refresh).not.toHaveBeenCalled()
   })
 
-  it('una constancia emitida se descarga con su documento', async () => {
+  // La acción queda colgada hasta que el test la suelta: una transición async que nunca termina
+  // retiene las transiciones de los tests siguientes (React las entrelaza).
+  it('un doble clic en Cancelar llama a la acción una sola vez', async () => {
+    const confirmar = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    let soltar: (v: unknown) => void = () => {}
+    m.cancelarTramite.mockReturnValue(new Promise(r => { soltar = r }))
+    render(<MisTramitesView {...props} tramites={[base]} />)
+    const boton = screen.getByRole('button', { name: 'Cancelar trámite' })
+    // Los dos clics en el mismo act: llegan antes de que React vuelva a pintar el botón deshabilitado.
+    act(() => { boton.click(); boton.click() })
+    expect(m.cancelarTramite).toHaveBeenCalledTimes(1)
+    expect(confirmar).toHaveBeenCalledTimes(1)
+    await act(async () => { soltar({ ok: true }) })
+    await vi.waitFor(() => expect(m.refresh).toHaveBeenCalledTimes(1))
+  })
+
+  it('un doble clic en Descargar pide una sola URL', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null)
+    let soltar: (v: unknown) => void = () => {}
+    m.descargarDocumentoTramite.mockReturnValue(new Promise(r => { soltar = r }))
+    render(<MisTramitesView {...props} tramites={[{ ...base, estado: 'aprobada', documento_id: 'd1' }]} />)
+    const boton = screen.getByRole('button', { name: 'Descargar constancia' })
+    act(() => { boton.click(); boton.click() })
+    expect(m.descargarDocumentoTramite).toHaveBeenCalledTimes(1)
+    await act(async () => { soltar({ ok: true, url: 'https://firmada.test/x' }) })
+    await screen.findByRole('link', { name: /¿No se abrió\?/ })
+  })
+
+  it('una constancia emitida se abre en otra pestaña, y queda un enlace por si el navegador la bloqueó', async () => {
     const abrir = vi.spyOn(window, 'open').mockReturnValue(null)
     render(<MisTramitesView {...props} tramites={[{ ...base, tipo: 'constancia_sin_sueldo', asunto: 'Constancia de trabajo', estado: 'aprobada', documento_id: 'd1', numero: '2026-0007' }]} />)
     expect(screen.getByText(/No\. 2026-0007/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Descargar constancia' }))
     expect(m.descargarDocumentoTramite).toHaveBeenCalledWith('t1', 'd1')
-    expect(abrir).toHaveBeenCalledWith('https://firmada.test/x', '_blank', 'noopener')
+    expect(abrir).toHaveBeenCalledWith('https://firmada.test/x', '_blank', 'noopener,noreferrer')
+    const enlace = await screen.findByRole('link', { name: /¿No se abrió\?/ })
+    expect(enlace).toHaveAttribute('href', 'https://firmada.test/x')
+    expect(enlace).toHaveAttribute('rel', 'noopener noreferrer')
   })
 
   it('el adjunto de una solicitud libre se descarga por su nombre', async () => {
@@ -109,7 +160,7 @@ describe('MisTramitesView: la lista', () => {
     m.descargarDocumentoTramite.mockRejectedValue(new Error('boom'))
     render(<MisTramitesView {...props} tramites={[{ ...base, documento_id: 'd1', estado: 'aprobada' }]} />)
     await userEvent.click(screen.getByRole('button', { name: 'Descargar constancia' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(/No se pudo/)
+    expect(await within(tarjeta('Préstamo')).findByRole('alert')).toHaveTextContent(/No se pudo/)
   })
 })
 
@@ -130,7 +181,9 @@ describe('MisTramitesView: el formulario', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Enviar a RRHH' }))
     expect(m.crearTramite).toHaveBeenCalledWith({ tipo: 'constancia_sin_sueldo', destinatario: 'Banco Atlántida', descripcion: '' }, null)
     expect(m.refresh).toHaveBeenCalled()
-    expect(await screen.findByRole('status')).toHaveTextContent('Listo')
+    const estado = await screen.findByRole('status')
+    expect(estado).toHaveTextContent('Listo')
+    expect(estado.closest('[aria-live]:not([role])')).toBeNull()
   })
 
   it('la constancia con sueldo avisa que la carta lleva el sueldo', async () => {
@@ -147,9 +200,7 @@ describe('MisTramitesView: el formulario', () => {
     render(<MisTramitesView {...props} tramites={[]} />)
     await abrirFormulario()
     expect(screen.queryByLabelText('Asunto')).toBeNull()
-    await userEvent.click(screen.getByRole('radio', { name: /Solicitud a RRHH/ }))
-    await userEvent.type(screen.getByLabelText('Asunto'), 'Préstamo')
-    await userEvent.type(screen.getByLabelText('Descripción'), 'Quiero saber')
+    await llenarLibre()
     await userEvent.click(screen.getByRole('button', { name: 'Enviar a RRHH' }))
     expect(m.crearTramite).toHaveBeenCalledWith({ tipo: 'libre', asunto: 'Préstamo', descripcion: 'Quiero saber' }, null)
     expect(m.crearUrlAdjuntoTramite).not.toHaveBeenCalled()
@@ -160,11 +211,10 @@ describe('MisTramitesView: el formulario', () => {
     vi.stubGlobal('fetch', subir)
     render(<MisTramitesView {...props} tramites={[]} />)
     await abrirFormulario()
-    await userEvent.click(screen.getByRole('radio', { name: /Solicitud a RRHH/ }))
-    await userEvent.type(screen.getByLabelText('Asunto'), 'Préstamo')
-    await userEvent.type(screen.getByLabelText('Descripción'), 'Quiero saber')
-    const archivo = new File(['%PDF'], 'carta.pdf', { type: 'application/pdf' })
+    await llenarLibre()
+    const archivo = pdf()
     await userEvent.upload(screen.getByLabelText(/Adjunto/), archivo)
+    expect(screen.getByText('carta.pdf')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Enviar a RRHH' }))
     expect(m.crearUrlAdjuntoTramite).toHaveBeenCalledWith('carta.pdf', 'application/pdf', 4)
     expect(subir).toHaveBeenCalledWith('https://subida.test/put', expect.objectContaining({ method: 'PUT', body: archivo }))
@@ -174,28 +224,94 @@ describe('MisTramitesView: el formulario', () => {
     )
   })
 
+  it('cambiar de tipo descarta el archivo elegido: no se sube ni viaja en el pedido', async () => {
+    const subir = vi.fn().mockResolvedValue({ ok: true, status: 200 })
+    vi.stubGlobal('fetch', subir)
+    render(<MisTramitesView {...props} tramites={[]} />)
+    await abrirFormulario()
+    await llenarLibre()
+    await userEvent.upload(screen.getByLabelText(/Adjunto/), pdf())
+    await userEvent.click(screen.getByRole('radio', { name: /Constancia de trabajo\b(?! con)/ }))
+    await userEvent.click(screen.getByRole('radio', { name: /Solicitud a RRHH/ }))
+    expect(screen.queryByText('carta.pdf')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar a RRHH' }))
+    expect(m.crearUrlAdjuntoTramite).not.toHaveBeenCalled()
+    expect(subir).not.toHaveBeenCalled()
+    expect(m.crearTramite).toHaveBeenCalledWith({ tipo: 'libre', asunto: 'Préstamo', descripcion: 'Quiero saber' }, null)
+  })
+
+  it('Quitar archivo lo saca del pedido', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200 }))
+    render(<MisTramitesView {...props} tramites={[]} />)
+    await abrirFormulario()
+    await llenarLibre()
+    await userEvent.upload(screen.getByLabelText(/Adjunto/), pdf())
+    await userEvent.click(screen.getByRole('button', { name: 'Quitar archivo' }))
+    expect(screen.queryByText('carta.pdf')).toBeNull()
+    expect((screen.getByLabelText(/Adjunto/) as HTMLInputElement).value).toBe('')
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar a RRHH' }))
+    expect(m.crearUrlAdjuntoTramite).not.toHaveBeenCalled()
+    expect(m.crearTramite).toHaveBeenCalledWith({ tipo: 'libre', asunto: 'Préstamo', descripcion: 'Quiero saber' }, null)
+  })
+
+  it('un formulario con errores no pide la URL de subida: no deja archivos huérfanos', async () => {
+    const subir = vi.fn()
+    vi.stubGlobal('fetch', subir)
+    render(<MisTramitesView {...props} tramites={[]} />)
+    await abrirFormulario()
+    await llenarLibre('Préstamo', '')
+    await userEvent.upload(screen.getByLabelText(/Adjunto/), pdf())
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar a RRHH' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Cuéntale a RRHH qué necesitas')
+    expect(m.crearUrlAdjuntoTramite).not.toHaveBeenCalled()
+    expect(subir).not.toHaveBeenCalled()
+    expect(m.crearTramite).not.toHaveBeenCalled()
+  })
+
+  it('si el servidor rechaza el trámite, el reintento reutiliza el archivo ya subido', async () => {
+    const subir = vi.fn().mockResolvedValue({ ok: true, status: 200 })
+    vi.stubGlobal('fetch', subir)
+    m.crearTramite
+      .mockResolvedValueOnce({ ok: false, error: 'Tu empresa no está en la vista actual: elígela en la franja de arriba para crear el trámite' })
+      .mockResolvedValueOnce({ ok: true, id: 'nuevo' })
+    render(<MisTramitesView {...props} tramites={[]} />)
+    await abrirFormulario()
+    await llenarLibre()
+    await userEvent.upload(screen.getByLabelText(/Adjunto/), pdf())
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar a RRHH' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Tu empresa no está en la vista actual')
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar a RRHH' }))
+    await screen.findByRole('status')
+    expect(m.crearUrlAdjuntoTramite).toHaveBeenCalledTimes(1)
+    expect(subir).toHaveBeenCalledTimes(1)
+    expect(m.crearTramite).toHaveBeenCalledTimes(2)
+    const adjunto = { storagePath: 'e1/abc-carta.pdf', nombreOriginal: 'carta.pdf', tipoMime: 'application/pdf', bytes: 4 }
+    expect(m.crearTramite).toHaveBeenNthCalledWith(1, expect.anything(), adjunto)
+    expect(m.crearTramite).toHaveBeenNthCalledWith(2, expect.anything(), adjunto)
+  })
+
   it('si el adjunto no quedó registrado, lo dice con el aviso del servidor', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200 }))
     m.crearTramite.mockResolvedValue({ ok: true, id: 'nuevo', aviso: 'El trámite quedó, pero el adjunto no: súbelo en un comentario' })
     render(<MisTramitesView {...props} tramites={[]} />)
     await abrirFormulario()
-    await userEvent.click(screen.getByRole('radio', { name: /Solicitud a RRHH/ }))
-    await userEvent.type(screen.getByLabelText('Asunto'), 'Préstamo')
-    await userEvent.type(screen.getByLabelText('Descripción'), 'Quiero saber')
-    await userEvent.upload(screen.getByLabelText(/Adjunto/), new File(['%PDF'], 'carta.pdf', { type: 'application/pdf' }))
+    await llenarLibre()
+    await userEvent.upload(screen.getByLabelText(/Adjunto/), pdf())
     await userEvent.click(screen.getByRole('button', { name: 'Enviar a RRHH' }))
     expect(await screen.findByRole('status')).toHaveTextContent('El trámite quedó, pero el adjunto no: súbelo en un comentario')
   })
 
   it('un error del servidor se muestra tal cual y no borra lo escrito', async () => {
-    m.crearTramite.mockResolvedValue({ ok: false, error: 'Cuéntale a RRHH qué necesitas' })
+    m.crearTramite.mockResolvedValue({ ok: false, error: 'Algún dato del trámite no es válido' })
     render(<MisTramitesView {...props} tramites={[]} />)
     await abrirFormulario()
-    await userEvent.click(screen.getByRole('radio', { name: /Solicitud a RRHH/ }))
-    await userEvent.type(screen.getByLabelText('Asunto'), 'Préstamo')
+    await llenarLibre()
     await userEvent.click(screen.getByRole('button', { name: 'Enviar a RRHH' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Cuéntale a RRHH qué necesitas')
+    const alerta = await screen.findByRole('alert')
+    expect(alerta).toHaveTextContent('Algún dato del trámite no es válido')
+    expect(alerta.closest('[aria-live]')).toBeNull()
     expect(screen.getByLabelText('Asunto')).toHaveValue('Préstamo')
+    expect(screen.getByLabelText('Descripción')).toHaveValue('Quiero saber')
     expect(m.refresh).not.toHaveBeenCalled()
   })
 

@@ -21,15 +21,23 @@ describe('Mis trámites', () => {
     expect(rol).toBeGreaterThan(guard)
     expect(idx('await miColaboradorId(email)')).toBeGreaterThan(rol)
     expect(idx('fechaEnHonduras()')).toBeGreaterThan(rol)
-    expect(idx('getMisTramites(ambito, employeeId)')).toBeGreaterThan(idx('await miColaboradorId(email)'))
-    expect(idx('getHilosYAdjuntos(filas.map(t => t.id))')).toBeGreaterThan(idx('getMisTramites(ambito, employeeId)'))
+    expect(idx('await getMisTramitesParaPantalla(ambito, employeeId)')).toBeGreaterThan(idx('await miColaboradorId(email)'))
     expect(s).not.toMatch(/searchParams|params/)
   })
 
-  it('a la vista solo llega lo que pasa por aVisible; los permisos especiales, vacíos en este PR', () => {
-    expect(s).toMatch(/tramites=\{filas\.map\(aVisible\)\}/)
+  it('la página nunca tiene una FilaTramite: lee con getMisTramitesParaPantalla, que ya pasa por aVisible', () => {
+    // Ni la lectura cruda ni el tipo de la fila completa (con `datos`) aparecen en la página.
+    expect(s).not.toMatch(/getMisTramites\(|getHilosYAdjuntos\(|FilaTramite|aVisible/)
+    expect(s).toMatch(/const \{ tramites, comentarios, adjuntos \} = await getMisTramitesParaPantalla\(ambito, employeeId\)/)
+    expect(s).toMatch(/tramites=\{tramites\}/)
     expect(s).toMatch(/permisos=\{\[\]\}/)
     expect(s).not.toMatch(/\.datos\b|sueldo|plantilla_id|employee_id/)
+    // Y la función de pantalla devuelve SOLO lo que sale de aVisible.
+    const server = leer('lib/rrhh/tramites/tramites-server.ts')
+    const ini = server.indexOf('export async function getMisTramitesParaPantalla')
+    const cuerpo = server.slice(ini, server.indexOf('\nexport ', ini + 1))
+    expect(ini).toBeGreaterThan(-1)
+    expect(cuerpo).toMatch(/return \{ tramites: filas\.map\(aVisible\), comentarios, adjuntos \}/)
   })
 
   it('mobile first: el contenedor usa p-4 sm:p-6', () => {

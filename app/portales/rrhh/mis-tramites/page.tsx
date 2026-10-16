@@ -4,8 +4,7 @@ import { fechaEnHonduras } from '@/lib/fechas'
 import { miColaboradorId, requireRrhhPerms } from '@/lib/rrhh/guard'
 import { puedePedirTramites } from '@/lib/rrhh/permissions'
 import { destinoDePortada } from '@/lib/rrhh/portada'
-import { getHilosYAdjuntos, getMisTramites } from '@/lib/rrhh/tramites/tramites-server'
-import { aVisible } from '@/lib/rrhh/tramites/tipos'
+import { getMisTramitesParaPantalla } from '@/lib/rrhh/tramites/tramites-server'
 import { MisTramitesView } from '@/components/rrhh/tramites/mis-tramites-view'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
 import { Migaja } from '@/components/migaja'
@@ -34,8 +33,8 @@ export default async function MisTramitesPage() {
   }
 
   const hoy = fechaEnHonduras()
-  const filas = await getMisTramites(ambito, employeeId)
-  const { comentarios, adjuntos } = await getHilosYAdjuntos(filas.map(t => t.id))
+  // Ya pasa por `aVisible`: esta página nunca tiene en la mano una fila con `datos`.
+  const { tramites, comentarios, adjuntos } = await getMisTramitesParaPantalla(ambito, employeeId)
 
   return (
     <div className="p-4 sm:p-6 space-y-5">
@@ -44,7 +43,7 @@ export default async function MisTramitesPage() {
         <h1 className="text-title text-brand-100">Mis trámites</h1>
         <p className="text-sm text-ink-60 mt-1 max-w-2xl">Pide una constancia o escríbele a RRHH, y sigue cada pedido aquí.</p>
       </header>
-      <MisTramitesView tramites={filas.map(aVisible)} comentarios={comentarios} adjuntos={adjuntos}
+      <MisTramitesView tramites={tramites} comentarios={comentarios} adjuntos={adjuntos}
                        miEmail={email} permisos={[]} hoy={hoy} />
     </div>
   )

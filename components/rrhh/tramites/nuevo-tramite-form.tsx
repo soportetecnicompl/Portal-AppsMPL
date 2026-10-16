@@ -1,7 +1,8 @@
 'use client'
 import { useId, useRef, useState, useTransition, type FormEvent } from 'react'
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, Paperclip, X } from 'lucide-react'
 import { TIPOS_PERMITIDOS, validarDocumento } from '@/lib/rrhh/documentos'
+import { nuevoTramiteSchema } from '@/lib/rrhh/tramites/esquemas'
 import {
   MAX_ASUNTO, MAX_DESCRIPCION, MAX_DESTINATARIO, TIPO_TRAMITE_META, type TipoPermisoEspecial, type TipoTramite,
 } from '@/lib/rrhh/tramites/tipos'
@@ -21,6 +22,10 @@ type Adjunto = { storagePath: string; nombreOriginal: string; tipoMime: string; 
  * eligen los campos de cada tipo. El permiso especial aparece solo si RRHH cargó alguna política.
  * El adjunto va del navegador AL BUCKET con la URL firmada que da el servidor (`crearUrlAdjuntoTramite`),
  * y recién después se crea el trámite con ese path.
+ *
+ * Para no dejar objetos huérfanos en el bucket: el formulario se valida con el mismo esquema del
+ * servidor ANTES de pedir la URL; y si el archivo ya subió pero el servidor rechazó el trámite, el
+ * reintento reutiliza esa subida (`subido`). El archivo se descarta al cambiar de tipo o al quitarlo.
  *
  * Un error deja todo lo escrito en su lugar: se muestra tal cual lo manda el servidor (ya en español).
  * El `ref` cubre el doble envío que llega antes de que `isPending` deshabilite el botón.
@@ -45,7 +50,23 @@ export function NuevoTramiteForm({ permisos, hoy, onListo, onCancelar }: {
   const [error, setError] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
   const enCurso = useRef(false)
+  /** La subida que ya se hizo para `archivo`: un reintento la reutiliza en vez de subir otra copia. */
+  const subido = useRef<Adjunto | null>(null)
+  const inputArchivo = useRef<HTMLInputElement>(null)
   const elegido = permisos.find(p => p.clave === permiso)
+
+  function quitarArchivo() {
+    setArchivo(null)
+    subido.current = null
+    if (inputArchivo.current) inputArchivo.current.value = ''
+  }
+
+  function cambiarTipo(t: TipoTramite) {
+    setTipo(t)
+    // Un archivo elegido en la solicitud libre no puede viajar escondido en otro tipo, ni volver a
+    // aparecer sin que la persona lo vea al regresar.
+    quitarArchivo()
+  }
 
   async function subirAdjunto(f: File): Promise<{ ok: true; adjunto: Adjunto } | { ok: false; error: string }> {
     const v = validarDocumento(f.name, f.type, f.size)
@@ -64,17 +85,24 @@ export function NuevoTramiteForm({ permisos, hoy, onListo, onCancelar }: {
     setError(null)
     startTransition(async () => {
       try {
-        let adjunto: Adjunto | null = null
-        if (tipo === 'libre' && archivo) {
-          const s = await subirAdjunto(archivo)
-          if (!s.ok) { setError(s.error); return }
-          adjunto = s.adjunto
-        }
         const entrada = tipo === 'libre' ? { tipo, asunto, descripcion }
           : tipo === 'permiso_especial' ? { tipo, permiso, desde, descripcion }
             : { tipo, destinatario, descripcion }
+        // Antes de tocar el bucket: un formulario que el servidor va a rechazar no sube nada.
+        const p = nuevoTramiteSchema.safeParse(entrada)
+        if (!p.success) { setError(p.error.issues[0]?.message ?? 'Revisa los datos del trámite'); return }
+        let adjunto: Adjunto | null = null
+        if (tipo === 'libre' && archivo) {
+          if (!subido.current) {
+            const s = await subirAdjunto(archivo)
+            if (!s.ok) { setError(s.error); return }
+            subido.current = s.adjunto
+          }
+          adjunto = subido.current
+        }
         const r = await crearTramite(entrada, adjunto)
         if (!r.ok) { setError(r.error); return }
+        subido.current = null
         onListo(r.aviso ?? null)
       } catch {
         setError(FALLO)
@@ -92,7 +120,7 @@ export function NuevoTramiteForm({ permisos, hoy, onListo, onCancelar }: {
         <div className="space-y-1">
           {tipos.map(t => (
             <label key={t} className="flex items-start gap-2 py-1.5 text-sm cursor-pointer">
-              <input type="radio" name={`${id}-tipo`} value={t} checked={tipo === t} onChange={() => setTipo(t)} className="mt-1 shrink-0" />
+              <input type="radio" name={`${id}-tipo`} value={t} checked={tipo === t} onChange={() => cambiarTipo(t)} className="mt-1 shrink-0" />
               <span className="min-w-0">
                 <span className="text-ink-100">{TIPO_TRAMITE_META[t].label}</span>{' '}
                 <span className="block text-xs text-ink-60">{TIPO_TRAMITE_META[t].descripcion}</span>
@@ -116,8 +144,17 @@ export function NuevoTramiteForm({ permisos, hoy, onListo, onCancelar }: {
           </div>
           <div>
             <label htmlFor={`${id}-adjunto`} className={ETIQUETA}>Adjunto (opcional, un PDF o una imagen, hasta 10 MB)</label>
-            <input id={`${id}-adjunto`} type="file" accept={TIPOS_PERMITIDOS.join(',')} className="block w-full text-sm text-ink-60"
-                   onChange={e => setArchivo(e.target.files?.[0] ?? null)} />
+            <input id={`${id}-adjunto`} ref={inputArchivo} type="file" accept={TIPOS_PERMITIDOS.join(',')}
+                   className="block w-full text-sm text-ink-60"
+                   onChange={e => { subido.current = null; setArchivo(e.target.files?.[0] ?? null) }} />
+            {archivo && (
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-60">
+                <Paperclip className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden />
+                <span className="min-w-0 break-all text-ink-100">{archivo.name}</span>
+                <Button tamano="sm" variante="terciario" icono={<X className="w-3.5 h-3.5" aria-hidden />}
+                        disabled={isPending} onClick={quitarArchivo}>Quitar archivo</Button>
+              </div>
+            )}
           </div>
         </>
       )}
@@ -164,9 +201,7 @@ export function NuevoTramiteForm({ permisos, hoy, onListo, onCancelar }: {
         </>
       )}
 
-      <div aria-live="assertive">
-        {error && <p role="alert" className="text-sm text-error-150">{error}</p>}
-      </div>
+      {error && <p role="alert" className="text-sm text-error-150">{error}</p>}
       <div className="flex flex-wrap justify-end gap-2">
         <Button variante="secundario" onClick={onCancelar} disabled={isPending}>Volver</Button>
         <Button type="submit" cargando={isPending} disabled={isPending}>Enviar a RRHH</Button>

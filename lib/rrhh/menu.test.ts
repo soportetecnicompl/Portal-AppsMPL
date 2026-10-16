@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { menuDeAlcance, alcanceVe, type SeccionMenuRrhh } from './menu'
 import { tipoAlcanceDeRol, type TipoAlcance } from './alcance'
 import { destinoDePortada } from './portada'
-import { puedePedirTramites,puedeResolverTramites, puedeVerResultadosPulse } from './permissions'
+import { puedePedirTramites, puedeResolverTramites, puedeVerResultadosPulse } from './permissions'
 
 const TIPOS: TipoAlcance[] = ['todos', 'equipo', 'propio']
 
@@ -298,7 +298,7 @@ describe('las rutas administrativas se defienden solas', () => {
     const s = sinComentarios(readFileSync('app/portales/rrhh/mis-tramites/page.tsx', 'utf8'))
     expect(s).toMatch(/if\s*\(\s*!puedePedirTramites\(\s*perms\.role\s*\)\s*\)\s*redirect\(\s*destinoDePortada\(\s*perms\.role\s*,\s*alcance\.tipo\s*\)\s*\)/)
     const guard = s.search(/if\s*\(\s*!puedePedirTramites/)
-    for (const lectura of [/miColaboradorId\(/, /getMisTramites\(/, /getHilosYAdjuntos\(/, /fechaEnHonduras\(/]) {
+    for (const lectura of [/miColaboradorId\(/, /getMisTramitesParaPantalla\(/, /fechaEnHonduras\(/]) {
       expect(s.search(lectura), String(lectura)).toBeGreaterThan(guard)
     }
   })
