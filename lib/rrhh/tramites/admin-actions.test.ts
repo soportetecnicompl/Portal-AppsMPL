@@ -1,0 +1,225 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { ambitoUna } from '@/lib/empresas/ambito'
+import { doble } from './doble-supabase'
+import { MENSAJE_PROPIO, MENSAJE_SUELDO } from './estados'
+import { EMP, EMP_AISA, fila, RRHH_ID, T1 } from './fixtures'
+
+const m = vi.hoisted(() => ({
+  ErrorRrhh: class ErrorRrhh extends Error {
+    constructor(public readonly motivo: string, mensaje: string) { super(mensaje) }
+  },
+  role: 'analista_rrhh',
+  canSeeCompensation: true,
+  ambito: null as unknown,
+  falloGuard: null as Error | null,
+  revalidatePath: vi.fn(),
+}))
+vi.mock('@/lib/supabase/server', async () => {
+  const { supabaseFalso } = await import('./doble-supabase')
+  return { getSupabase: () => supabaseFalso }
+})
+vi.mock('@/lib/rrhh/guard', () => ({
+  ErrorRrhh: m.ErrorRrhh,
+  requireRrhhPerms: async () => {
+    if (m.falloGuard) throw m.falloGuard
+    return {
+      email: 'rrhh@mpl.hn', perms: { role: m.role, canSeeCompensation: m.canSeeCompensation },
+      alcance: { tipo: 'todos' }, ambito: m.ambito, empresas: [], puedeVerConsolidado: false,
+    }
+  },
+  miColaboradorId: async () => '66666666-6666-4666-8666-666666666666',
+}))
+vi.mock('next/cache', () => ({ revalidatePath: m.revalidatePath }))
+vi.mock('@/lib/fechas', () => ({ fechaEnHonduras: () => '2026-10-15' }))
+
+const a = await import('./admin-actions')
+const s = await import('./admin-server')
+const SIN_PERMISO = { ok: false, error: 'Solo RRHH resuelve trámites' }
+const NO_EXISTE = { ok: false, error: 'Ese trámite no existe' }
+const CAMBIO = { ok: false, error: 'El trámite cambió mientras tanto: recarga la página' }
+
+beforeEach(() => {
+  doble.reiniciar()
+  m.role = 'analista_rrhh'
+  m.canSeeCompensation = true
+  m.ambito = ambitoUna(EMP)
+  m.falloGuard = null
+  m.revalidatePath.mockClear()
+  doble.lecturas.set('rrhh_tramites', { data: [fila()], error: null })
+})
+
+describe('quién resuelve', () => {
+  it.each(['jefatura', 'colaborador', 'auditor'])('%s no aprueba ni rechaza, y no se lee ni escribe nada', async role => {
+    m.role = role
+    expect(await a.aprobarTramite(T1, '')).toEqual(SIN_PERMISO)
+    expect(await a.rechazarTramite(T1, 'no')).toEqual(SIN_PERMISO)
+    expect(doble.anotaciones).toEqual([])
+    expect(m.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['no_autenticado', 'Tu sesión expiró: vuelve a iniciar sesión'],
+    ['sin_acceso', 'Solo RRHH resuelve trámites'],
+    ['sin_vinculo', 'Tu usuario no está vinculado a un colaborador del padrón'],
+    ['padron_excedido', 'No se pudo comprobar tu acceso, inténtalo de nuevo'],
+    ['sin_empresas', 'No se pudo comprobar tu acceso, inténtalo de nuevo'],
+  ])('el motivo %s del guard se traduce', async (motivo, mensaje) => {
+    m.falloGuard = new m.ErrorRrhh(motivo, 'detalle interno')
+    expect(await a.aprobarTramite(T1, '')).toEqual({ ok: false, error: mensaje })
+    expect(await a.rechazarTramite(T1, 'no')).toEqual({ ok: false, error: mensaje })
+    expect(doble.anotaciones).toEqual([])
+  })
+
+  it('un error que no es del guard no se disfraza de permiso: se relanza', async () => {
+    m.falloGuard = new Error('base en pausa')
+    await expect(a.aprobarTramite(T1, '')).rejects.toThrow('base en pausa')
+    await expect(a.rechazarTramite(T1, 'no')).rejects.toThrow('base en pausa')
+  })
+
+  it('nadie resuelve su propio trámite: no se escribe nada', async () => {
+    doble.lecturas.set('rrhh_tramites', { data: [fila({ employee_id: RRHH_ID, solicitante_email: 'rrhh@mpl.hn' })], error: null })
+    expect(await a.aprobarTramite(T1, '')).toEqual({ ok: false, error: MENSAJE_PROPIO })
+    expect(await a.rechazarTramite(T1, 'no')).toEqual({ ok: false, error: MENSAJE_PROPIO })
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('el propio también por el correo con que se pidió, aunque la persona sea otra', async () => {
+    doble.lecturas.set('rrhh_tramites', { data: [fila({ solicitante_email: 'RRHH@mpl.hn ' })], error: null })
+    expect(await a.rechazarTramite(T1, 'no')).toEqual({ ok: false, error: MENSAJE_PROPIO })
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+})
+
+describe('aprobarTramite', () => {
+  it('una solicitud libre se aprueba con el estado y el tipo en el WHERE', async () => {
+    expect(await a.aprobarTramite(T1, ' Te escribo por correo ')).toEqual({ ok: true })
+    expect(doble.escriturasHechas()).toHaveLength(1)
+    const u = doble.de('rrhh_tramites', 'update')[0]!
+    expect(u.payload).toMatchObject({ estado: 'aprobada', resuelto_por_email: 'rrhh@mpl.hn', resolucion: 'Te escribo por correo' })
+    expect(typeof (u.payload as { resuelto_el: unknown }).resuelto_el).toBe('string')
+    expect(u.filtros).toEqual(expect.arrayContaining(['eq:estado=pendiente', 'eq:tipo=libre', `eq:empresa_id=${EMP}`]))
+    expect(m.revalidatePath).toHaveBeenCalledWith('/portales/rrhh', 'layout')
+  })
+
+  it('sin resolución se aprueba con resolución vacía', async () => {
+    expect(await a.aprobarTramite(T1, undefined)).toEqual({ ok: true })
+    expect(doble.de('rrhh_tramites', 'update')[0]!.payload).toMatchObject({ resolucion: '' })
+  })
+
+  it('una resolución demasiado larga o que no es texto no se escribe', async () => {
+    expect(await a.aprobarTramite(T1, 'x'.repeat(1001))).toEqual({ ok: false, error: 'La respuesta no puede pasar de 1000 caracteres' })
+    expect(await a.aprobarTramite(T1, 42)).toEqual({ ok: false, error: 'Los datos no son válidos' })
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('la segunda aprobación toca cero filas y lo dice', async () => {
+    doble.escrituras.set('rrhh_tramites', { data: [], error: null })
+    expect(await a.aprobarTramite(T1, '')).toEqual(CAMBIO)
+    expect(m.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('dos de RRHH aprueban a la vez: gana uno, el otro se entera', async () => {
+    // Como la base: el primer UPDATE con estado = 'pendiente' en el WHERE toca la fila; el segundo, cero.
+    let tocadas = 0
+    const original = doble.escrituras.get.bind(doble.escrituras)
+    const espia = vi.spyOn(doble.escrituras, 'get').mockImplementation(t =>
+      t === 'rrhh_tramites' ? { data: tocadas++ === 0 ? [{ id: T1 }] : [], error: null } : original(t))
+    let r: unknown[]
+    try {
+      r = await Promise.all([a.aprobarTramite(T1, ''), a.aprobarTramite(T1, '')])
+    } finally {
+      espia.mockRestore()
+    }
+    expect(r).toEqual(expect.arrayContaining([{ ok: true }, CAMBIO]))
+    expect(r.filter(x => (x as { ok: boolean }).ok)).toHaveLength(1)
+    expect(doble.de('rrhh_tramites', 'update')).toHaveLength(2)
+    for (const u of doble.de('rrhh_tramites', 'update')) expect(u.filtros).toContain('eq:estado=pendiente')
+  })
+
+  it('uno ya resuelto, uno de otra empresa o un id inválido no se tocan', async () => {
+    doble.lecturas.set('rrhh_tramites', { data: [fila({ estado: 'rechazada' })], error: null })
+    expect(await a.aprobarTramite(T1, '')).toEqual({ ok: false, error: 'Este trámite ya está rechazado: no cambia de estado.' })
+    doble.lecturas.set('rrhh_tramites', { data: [fila({ empresa_id: EMP_AISA })], error: null })
+    expect(await a.aprobarTramite(T1, '')).toEqual(NO_EXISTE)
+    doble.lecturas.set('rrhh_tramites', { data: [], error: null })
+    expect(await a.aprobarTramite(T1, '')).toEqual(NO_EXISTE)
+    expect(await a.aprobarTramite('x', '')).toEqual(NO_EXISTE)
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it.each(['constancia_sin_sueldo', 'constancia_con_sueldo', 'permiso_especial'] as const)(
+    'en este PR %s no se aprueba', async tipo => {
+      doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo })], error: null })
+      expect(await a.aprobarTramite(T1, '')).toEqual({ ok: false, error: s.TODAVIA_NO })
+      expect(doble.escriturasHechas()).toEqual([])
+    })
+
+  it('sin compensación, la constancia con sueldo da el motivo real', async () => {
+    m.canSeeCompensation = false
+    doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'constancia_con_sueldo' })], error: null })
+    expect(await a.aprobarTramite(T1, '')).toEqual({ ok: false, error: MENSAJE_SUELDO })
+  })
+})
+
+describe('rechazarTramite', () => {
+  it('exige motivo y lo guarda', async () => {
+    expect(await a.rechazarTramite(T1, '  ')).toEqual({ ok: false, error: 'Escribe el motivo del rechazo: la persona lo va a leer' })
+    expect(await a.rechazarTramite(T1, undefined)).toEqual({ ok: false, error: 'Escribe el motivo del rechazo: la persona lo va a leer' })
+    expect(doble.escriturasHechas()).toEqual([])
+    expect(await a.rechazarTramite(T1, 'Falta el contrato firmado')).toEqual({ ok: true })
+    expect(doble.escriturasHechas()).toHaveLength(1)
+    const u = doble.de('rrhh_tramites', 'update')[0]!
+    expect(u.payload).toMatchObject({ estado: 'rechazada', resuelto_por_email: 'rrhh@mpl.hn', resolucion: 'Falta el contrato firmado' })
+    expect(u.filtros).toEqual(expect.arrayContaining(['eq:estado=pendiente', `eq:empresa_id=${EMP}`]))
+    expect(m.revalidatePath).toHaveBeenCalledWith('/portales/rrhh', 'layout')
+  })
+
+  it.each(['constancia_sin_sueldo', 'permiso_especial'] as const)('%s se puede rechazar', async tipo => {
+    doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo })], error: null })
+    expect(await a.rechazarTramite(T1, 'No procede')).toEqual({ ok: true })
+  })
+
+  it('una constancia con sueldo se puede rechazar sin acceso a compensación', async () => {
+    m.canSeeCompensation = false
+    doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'constancia_con_sueldo' })], error: null })
+    expect(await a.rechazarTramite(T1, 'Pídela sin sueldo')).toEqual({ ok: true })
+  })
+
+  it('uno de otra empresa, uno ya cancelado o cero filas tocadas', async () => {
+    doble.lecturas.set('rrhh_tramites', { data: [fila({ empresa_id: EMP_AISA })], error: null })
+    expect(await a.rechazarTramite(T1, 'no')).toEqual(NO_EXISTE)
+    doble.lecturas.set('rrhh_tramites', { data: [fila({ estado: 'cancelada' })], error: null })
+    expect(await a.rechazarTramite(T1, 'no')).toEqual({ ok: false, error: 'Este trámite ya está cancelado: no cambia de estado.' })
+    expect(doble.escriturasHechas()).toEqual([])
+    doble.lecturas.set('rrhh_tramites', { data: [fila()], error: null })
+    doble.escrituras.set('rrhh_tramites', { data: [], error: null })
+    expect(await a.rechazarTramite(T1, 'no')).toEqual(CAMBIO)
+  })
+})
+
+describe('el archivo de acciones', () => {
+  const fuente = readFileSync('lib/rrhh/tramites/admin-actions.ts', 'utf8')
+
+  it("es 'use server' y solo exporta funciones async", () => {
+    expect(fuente.trimStart().startsWith("'use server'")).toBe(true)
+    for (const l of fuente.split(/\r?\n/).filter(x => x.startsWith('export '))) {
+      expect(l).toMatch(/^export (async function|type|interface) /)
+    }
+  })
+
+  it('cada acción empieza por exigirResolutor', () => {
+    const bloques = fuente.split(/\r?\nexport async function /).slice(1)
+    expect(bloques.length).toBeGreaterThanOrEqual(2)
+    for (const b of bloques) {
+      const nombre = b.slice(0, b.indexOf('('))
+      expect(b.indexOf('await '), nombre).toBe(b.indexOf('await exigirResolutor()'))
+    }
+  })
+
+  it('la consola solo recibe mensajes', () => {
+    for (const l of fuente.split(/\r?\n/).filter(x => x.includes('console.'))) {
+      expect(l).toMatch(/console\.error\('[^']*'(, [a-zA-Z.?]+\.message)?\)/)
+    }
+  })
+})
