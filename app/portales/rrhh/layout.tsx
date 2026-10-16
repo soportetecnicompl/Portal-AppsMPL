@@ -7,6 +7,7 @@ import { getPortalRoleByKey } from '@/lib/portal-admin/queries'
 import { ROLE_COLORS } from '@/lib/portal-admin/types'
 import { PermisosProvider } from '@/components/rrhh/permisos-context'
 import { RrhhSidebar } from '@/components/rrhh/sidebar'
+import { BuscadorProvider, BotonBuscarEscritorio } from '@/components/rrhh/buscador'
 import { puedePedirTramites, puedeResolverTramites, puedeVerAnalitica, puedeVerResultadosPulse } from '@/lib/rrhh/permissions'
 import { FranjaEmpresa } from '@/components/empresas/franja-empresa'
 import { sidebarColapsado } from '@/lib/sidebar-cookie'
@@ -55,9 +56,11 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
 
   return (
     <PermisosProvider perms={perms}>
+      <BuscadorProvider>
       <div className="flex h-dvh overflow-hidden bg-page">
         <RrhhSidebar alcance={alcance.tipo} puedeAnalitica={puedeVerAnalitica(perms.role)} puedePulse={puedeVerResultadosPulse(perms.role)} puedeTramites={puedeResolverTramites(perms.role)} puedeMisTramites={puedePedirTramites(perms.role)} colapsadoInicial={colapsado} />
         <main className="flex-1 overflow-y-auto flex flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
+          <BotonBuscarEscritorio />
           <FranjaEmpresa
             ambito={ambito}
             empresas={empresas}
@@ -77,6 +80,7 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
           {children}
         </main>
       </div>
+      </BuscadorProvider>
     </PermisosProvider>
   )
 }

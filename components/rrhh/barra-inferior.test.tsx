@@ -5,10 +5,13 @@ import userEvent from '@testing-library/user-event'
 import { Home, Users } from 'lucide-react'
 import type { SeccionMenu } from '@/components/portal-sidebar'
 import { BarraInferiorRrhh } from './barra-inferior'
+import { BuscadorProvider } from './buscador'
+
+vi.mock('@/lib/rrhh/buscador-actions', () => ({ buscarRrhh: vi.fn() }))
 
 /** `usePathname` se simula: de él sale cuál botón queda marcado como página actual. */
 const m = vi.hoisted(() => ({ ruta: '/portales/rrhh' }))
-vi.mock('next/navigation', () => ({ usePathname: () => m.ruta }))
+vi.mock('next/navigation', () => ({ usePathname: () => m.ruta, useRouter: () => ({ push: vi.fn() }) }))
 
 const SECCIONES: SeccionMenu[] = [
   {
@@ -137,6 +140,22 @@ describe('BarraInferiorRrhh', () => {
     expect(document.activeElement).toBe(primero)
     await user.keyboard('{Shift>}{Tab}{/Shift}')
     expect(document.activeElement).toBe(ultimo)
+  })
+
+  it('sin provider no hay botón Buscar', () => {
+    render(<BarraInferiorRrhh secciones={SECCIONES} inicioHref={INICIO} />)
+    expect(screen.queryByRole('button', { name: 'Buscar' })).toBeNull()
+  })
+
+  it('con provider, Buscar abre el cuadro', async () => {
+    const user = userEvent.setup()
+    render(
+      <BuscadorProvider>
+        <BarraInferiorRrhh secciones={SECCIONES} inicioHref={INICIO} />
+      </BuscadorProvider>,
+    )
+    await user.click(screen.getByRole('button', { name: 'Buscar' }))
+    expect(screen.getByRole('dialog', { name: 'Buscar en Recursos Humanos' })).toBeInTheDocument()
   })
 
   it('se cierra solo cuando cambia la ruta', async () => {

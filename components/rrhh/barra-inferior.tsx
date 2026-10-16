@@ -2,8 +2,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { ArrowLeft, CheckSquare, LayoutDashboard, Menu, X } from 'lucide-react'
+import { ArrowLeft, CheckSquare, LayoutDashboard, Menu, Search, X } from 'lucide-react'
 import type { SeccionMenu } from '@/components/portal-sidebar'
+import { useBuscador } from '@/components/rrhh/buscador'
 
 /**
  * La barra inferior del celular de RRHH (sólo bajo `md`; arriba de eso manda la barra lateral).
@@ -21,6 +22,7 @@ const PENDIENTES = `${RAIZ}/pendientes`
 
 export function BarraInferiorRrhh({ secciones, inicioHref }: { secciones: SeccionMenu[]; inicioHref: string }) {
   const pathname = usePathname()
+  const buscador = useBuscador()
   const [abierto, setAbierto] = useState(false)
   const botonMenu = useRef<HTMLButtonElement>(null)
   const botonCerrar = useRef<HTMLButtonElement>(null)
@@ -92,6 +94,12 @@ export function BarraInferiorRrhh({ secciones, inicioHref }: { secciones: Seccio
           <CheckSquare className="w-5 h-5" strokeWidth={2} aria-hidden />
           Pendientes
         </Link>
+        {buscador && (
+          <button type="button" onClick={buscador.abrir} className={clase(false)}>
+            <Search className="w-5 h-5" strokeWidth={2} aria-hidden />
+            Buscar
+          </button>
+        )}
         <button
           ref={botonMenu}
           type="button"
