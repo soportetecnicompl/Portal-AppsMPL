@@ -122,6 +122,23 @@ describe('emitirConstanciaEn', () => {
       nadaEscrito()
     })
 
+  it('la llave de la plantilla se cita; la que viene en un dato de la persona, no', async () => {
+    cargar('Hacemos constar que {{nombre} trabaja aquí')
+    const r = await emitir()
+    expect(r.ok === false && r.error).toMatch(/cerca de «.*\{\{nombre\}/)
+    nadaEscrito()
+    doble.reiniciar()
+    almacen.reiniciar()
+    cargar(CUERPO, 'constancia_sin_sueldo', { identidad: '0801-{1990' })
+    const r2 = await emitir()
+    expect(r2.ok).toBe(false)
+    if (!r2.ok) {
+      expect(r2.error).toMatch(/^No se puede emitir la constancia: el texto resuelto tiene llaves sueltas/)
+      expect(r2.error).not.toContain('0801')
+    }
+    nadaEscrito()
+  })
+
   it('un carácter que el PDF no escribe se niega ANTES del número', async () => {
     cargar(`${CUERPO} → listo`)
     const r = await emitir()

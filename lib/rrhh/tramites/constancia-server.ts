@@ -9,7 +9,7 @@ import { BUCKET, verificarObjetoSubido } from '../documentos-server'
 import { describirPendientes, sinPendientes, type Resolucion } from '../marcadores'
 import { esCaracterNoImprimible, esConstanciaDemasiadoLarga, generarConstanciaPdf } from './constancia-pdf'
 import {
-  fechaLarga, NUMERO_AL_EMITIR, resolverConstancia, SUELDO_OCULTO, sueldoDeConstancia, type DatosConstancia,
+  fechaLarga, llavesSueltas, NUMERO_AL_EMITIR, resolverConstancia, SUELDO_OCULTO, sueldoDeConstancia, type DatosConstancia,
 } from './marcadores'
 import { getPlantillaActiva } from './plantillas-server'
 import { traducirError } from './tramites-server'
@@ -157,13 +157,21 @@ async function nombreDelEmisor(ambito: Ambito, email: string): Promise<string> {
  * Lo pendiente de una resolución, más lo que la plantilla sola no ve: un membrete vacío (la empresa sin
  * nombre legal) y las llaves que quedaron sueltas en el texto ya resuelto.
  */
-function pendientes(r: Resolucion, membrete: string): string | null {
+function pendientes(plantilla: string, r: Resolucion, membrete: string): string | null {
   const partes: string[] = []
   const conEmpresa: Resolucion = membrete === '' && !r.faltantes.includes('empresa')
     ? { ...r, faltantes: [...r.faltantes, 'empresa'].sort() }
     : r
   if (!sinPendientes(conEmpresa)) partes.push(describirPendientes(conEmpresa))
-  if (/[{}]/.test(r.cuerpo)) partes.push('el texto tiene llaves sueltas ({ o }): corrige la plantilla en Catálogos')
+  // La misma regla que Catálogos al guardar (`llavesSueltas`), sobre la plantilla —el mensaje cita el
+  // trozo del texto de RRHH— y otra vez sobre el texto resuelto, por si una llave vino en un dato (ahí
+  // no se cita: el trozo sería un dato de la persona).
+  const enPlantilla = llavesSueltas(plantilla)
+  if (enPlantilla !== null) {
+    partes.push(`la plantilla tiene llaves sueltas cerca de «${enPlantilla}»: corrígela en Catálogos`)
+  } else if (llavesSueltas(r.cuerpo) !== null) {
+    partes.push('el texto resuelto tiene llaves sueltas ({ o }) que vienen de un dato de la persona: corrígelo en su expediente')
+  }
   return partes.length > 0 ? `No se puede emitir la constancia: ${partes.join('; ')}.` : null
 }
 
@@ -251,7 +259,7 @@ export async function emitirConstanciaEn(p: {
 
   // 3. Todo lo que puede faltar, ANTES del número: el texto y el PDF de prueba.
   const prueba = resolverConstancia(plantilla.cuerpo, t.tipo, { ...ctx.datos, numero: NUMERO_DE_PRUEBA })
-  const pendiente = pendientes(prueba, ctx.membrete)
+  const pendiente = pendientes(plantilla.cuerpo, prueba, ctx.membrete)
   if (pendiente) return { ok: false, error: pendiente }
   try {
     await generarConstanciaPdf(entradaPdf(ctx, prueba.cuerpo, NUMERO_DE_PRUEBA, emisor, p.ahora))
@@ -272,7 +280,7 @@ export async function emitirConstanciaEn(p: {
 
   // 5. El PDF definitivo, con el número.
   const final = resolverConstancia(plantilla.cuerpo, t.tipo, { ...ctx.datos, numero })
-  const pendienteFinal = pendientes(final, ctx.membrete)
+  const pendienteFinal = pendientes(plantilla.cuerpo, final, ctx.membrete)
   if (pendienteFinal) return { ok: false, error: pendienteFinal }
   let bytes: Uint8Array
   try {
