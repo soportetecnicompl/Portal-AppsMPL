@@ -220,6 +220,100 @@ describe('emitirConstanciaEn', () => {
     expect(almacen.borrados).toEqual([almacen.subidas[0]!.path])
   })
 
+  /**
+   * La base rechaza el DELETE de la fila del documento (el trigger, o la FK de un trámite que de verdad
+   * quedó aprobado con ese documento aunque la respuesta se perdió). El doble anota antes de resolver,
+   * así que la última anotación es la operación en curso.
+   */
+  const rechazarBorradoDeDocumento = () => {
+    const original = doble.escrituras.get.bind(doble.escrituras)
+    return vi.spyOn(doble.escrituras, 'get').mockImplementation(t =>
+      t === 'rrhh_documentos' && doble.anotaciones.at(-1)?.op === 'delete'
+        ? { data: null, error: { message: 'El documento de un trámite resuelto no se borra' } }
+        : original(t))
+  }
+
+  it('si la base no deja borrar la fila del documento, el objeto se CONSERVA', async () => {
+    cargar()
+    doble.escrituras.set('rrhh_tramites', { data: null, error: { message: 'timeout de la respuesta' } })
+    const espia = rechazarBorradoDeDocumento()
+    try {
+      expect((await emitir()).ok).toBe(false)
+    } finally {
+      espia.mockRestore()
+    }
+    expect(doble.de('rrhh_documentos', 'delete')).toHaveLength(1)
+    expect(almacen.borrados).toEqual([])
+  })
+
+  it('un error real del update final (no cero filas) deshace y da un mensaje limpio', async () => {
+    cargar()
+    doble.escrituras.set('rrhh_tramites', { data: null, error: { message: 'new row violates check constraint "rrhh_tramites_documento"' } })
+    expect(await emitir()).toEqual({ ok: false, error: 'Algún dato del trámite no es válido' })
+    expect(doble.de('rrhh_documentos', 'delete')).toHaveLength(1)
+    expect(almacen.borrados).toEqual([almacen.subidas[0]!.path])
+  })
+
+  it('una excepción entre la subida y la aprobación deshace y se relanza', async () => {
+    cargar()
+    const original = doble.escrituras.get.bind(doble.escrituras)
+    const espia = vi.spyOn(doble.escrituras, 'get').mockImplementation(t => {
+      if (t === 'rrhh_tramites') throw new Error('se cayó la conexión')
+      return original(t)
+    })
+    try {
+      await expect(emitir()).rejects.toThrow('se cayó la conexión')
+    } finally {
+      espia.mockRestore()
+    }
+    expect(doble.de('rrhh_documentos', 'delete')).toHaveLength(1)
+    expect(almacen.borrados).toEqual([almacen.subidas[0]!.path])
+  })
+
+  it('una excepción al registrar el documento borra el objeto (no había fila) y se relanza', async () => {
+    cargar()
+    const original = doble.escrituras.get.bind(doble.escrituras)
+    const espia = vi.spyOn(doble.escrituras, 'get').mockImplementation(t => {
+      if (t === 'rrhh_documentos') throw new Error('se cayó la conexión')
+      return original(t)
+    })
+    try {
+      await expect(emitir()).rejects.toThrow('se cayó la conexión')
+    } finally {
+      espia.mockRestore()
+    }
+    expect(almacen.borrados).toEqual([almacen.subidas[0]!.path])
+    expect(doble.de('rrhh_tramites', 'update')).toEqual([])
+  })
+
+  it('el que pierde la carrera y no puede borrar su fila conserva su objeto', async () => {
+    cargar()
+    doble.colas.set('employees', [
+      { data: [PERSONA], error: null }, { data: [PERSONA], error: null },
+      { data: [{ first_name: 'Michelle', last_name: 'Ruiz', email: 'rrhh@mpl.hn' }], error: null },
+      { data: [{ first_name: 'Michelle', last_name: 'Ruiz', email: 'rrhh@mpl.hn' }], error: null },
+    ])
+    let tocadas = 0
+    const original = doble.escrituras.get.bind(doble.escrituras)
+    const espia = vi.spyOn(doble.escrituras, 'get').mockImplementation(t => {
+      if (t === 'rrhh_tramites') return { data: tocadas++ === 0 ? [{ id: fila().id }] : [], error: null }
+      if (t === 'rrhh_documentos' && doble.anotaciones.at(-1)?.op === 'delete') {
+        return { data: null, error: { message: 'El documento de un trámite resuelto no se borra' } }
+      }
+      return original(t)
+    })
+    let r: unknown[]
+    try {
+      r = await Promise.all([emitir(), emitir()])
+    } finally {
+      espia.mockRestore()
+    }
+    expect(r.filter(x => (x as { ok: boolean }).ok)).toHaveLength(1)
+    expect(doble.de('rrhh_documentos', 'delete')).toHaveLength(1)
+    expect(almacen.subidas).toHaveLength(2)
+    expect(almacen.borrados).toEqual([])
+  })
+
   it('dos de RRHH aprueban a la vez: gana uno y el otro no deja documento ni objeto', async () => {
     cargar()
     doble.colas.set('employees', [

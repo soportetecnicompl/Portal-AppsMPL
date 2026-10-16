@@ -38,10 +38,9 @@ import { esConstancia, TIPO_TRAMITE_META, type FilaTramite, type ModeloConstanci
  *      juntos (la base exige documento y número en una constancia aprobada). Si toca cero filas (otra
  *      persona de RRHH lo resolvió primero) o falla, se borran la fila del documento y el objeto.
  *
- * LÍMITE CONOCIDO: si el que gana la carrera ya aprobó, la base (`rrhh_documentos_tramite_no_borrar`)
- * no deja borrar la fila del documento del perdedor porque su trámite ya está resuelto. El objeto sí se
- * borra; la fila queda colgada del trámite, invisible en el expediente (lleva `tramite_id`) y sin que
- * `documento_id` la nombre. Se registra el mensaje en la consola.
+ * El que pierde la carrera borra su fila aunque el trámite ya esté resuelto: la migración
+ * 20261016000000 deja borrar el documento de un trámite resuelto que NO es su `documento_id`. Si la
+ * base igual rechaza el borrado, el objeto se conserva (ver `deshacer`).
  *
  * Lo que sale de acá hacia el navegador: `{ ok, numero }` o la vista previa enmascarada. El sueldo
  * viaja solo dentro del PDF y de `datos.texto`, que se queda en el servidor. La consola recibe solo
@@ -210,16 +209,28 @@ export async function getVistaPreviaConstancia(
 
 const comoError = (e: unknown): Error => (e instanceof Error ? e : new Error('error desconocido'))
 
-/** Deshace lo escrito de una emisión que no llegó a aprobar. Best-effort: solo registra mensajes. */
+/**
+ * Deshace lo escrito de una emisión que no llegó a aprobar. Best-effort: solo registra mensajes.
+ *
+ * Con fila de documento, el objeto se borra SOLO si la fila se borró (como documentos-actions.ts):
+ * si la base no la deja borrar puede ser porque el update final SÍ se aplicó y se perdió la respuesta
+ * —el trámite está aprobado con ese documento— y borrar el objeto lo dejaría apuntando a un PDF que no
+ * existe. Un objeto de más es limpieza; una constancia aprobada sin su PDF, no. Sin fila (falló la
+ * verificación o el insert), el objeto se borra siempre.
+ */
 async function deshacer(path: string, documentoId: string | null, tramiteId: string): Promise<void> {
   const sb = getSupabase()
   if (documentoId) {
     try {
       const { error } = await sb.from('rrhh_documentos').delete().eq('id', documentoId).eq('tramite_id', tramiteId)
-      if (error) console.error('Trámites: no se pudo borrar el documento de una constancia no aprobada:', error.message)
+      if (error) {
+        console.error('Trámites: no se pudo borrar el documento de una constancia no aprobada; el PDF se conserva:', error.message)
+        return
+      }
     } catch (e) {
       const err = comoError(e)
-      console.error('Trámites: no se pudo borrar el documento de una constancia no aprobada:', err.message)
+      console.error('Trámites: no se pudo borrar el documento de una constancia no aprobada; el PDF se conserva:', err.message)
+      return
     }
   }
   try {
