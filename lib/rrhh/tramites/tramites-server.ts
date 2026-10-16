@@ -2,7 +2,8 @@ import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { alcanzaAEmpresa, type Ambito } from '@/lib/empresas/ambito'
-import { getComentariosDeTramites, type Comentario } from '@/lib/rrhh/comentarios-server'
+import { getComentariosDeTramite, getComentariosDeTramites, type Comentario } from '@/lib/rrhh/comentarios-server'
+import { formaValidaDePath, perteneceAlColaborador } from '@/lib/rrhh/documentos'
 import type { Adjunto } from './esquemas'
 import { puedeVerTramite, type ActorTramite } from './estados'
 import {
@@ -79,8 +80,10 @@ export function traducirError(mensaje: string): string {
  * El trámite si existe DENTRO del ámbito. Uno de otra empresa es null, igual que uno inexistente. Un
  * id que no es uuid también, y sin consultar: la base lo rechazaría con un error distinto.
  */
-export async function getTramite(ambito: Ambito, id: string): Promise<FilaTramite | null> {
-  if (!UUID.test(id)) return null
+export async function getTramite(ambito: Ambito, idCrudo: string): Promise<FilaTramite | null> {
+  if (typeof idCrudo !== 'string' || !UUID.test(idCrudo)) return null
+  // Postgres devuelve el uuid en minúsculas: sin esto, el trámite propio pedido en mayúsculas sería null.
+  const id = idCrudo.toLowerCase()
   const { data, error } = await clienteConAmbito(ambito)
     .tabla('rrhh_tramites', COLUMNAS_TRAMITE)
     .eq('id', id)
@@ -142,7 +145,17 @@ export interface FilaNueva {
 export async function crearTramiteEn(
   ambito: Ambito, empresaId: string, fila: FilaNueva,
 ): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
-  const r = await clienteConAmbito(ambito).insertarEnEmpresa('rrhh_tramites', empresaId, { ...fila, estado: 'pendiente' })
+  // Claves explícitas, sin spread: aunque `fila` llegara con número, documento o resolución, al insert
+  // solo viajan estas seis y el estado. La empresa la pone `insertarEnEmpresa`.
+  const r = await clienteConAmbito(ambito).insertarEnEmpresa('rrhh_tramites', empresaId, {
+    employee_id: fila.employee_id,
+    tipo: fila.tipo,
+    asunto: fila.asunto,
+    descripcion: fila.descripcion,
+    datos: fila.datos,
+    solicitante_email: fila.solicitante_email,
+    estado: 'pendiente',
+  })
   if (r.error) return { ok: false, error: traducirError(r.error) }
   const id = (r.data[0] as { id?: string } | undefined)?.id
   return id ? { ok: true, id } : { ok: false, error: ERROR_GENERICO }
@@ -167,11 +180,21 @@ export async function cancelarTramiteEn(
  *
  * `tramiteId` es el que acaba de devolver `crearTramiteEn` (escrito con ámbito) y `employeeId` el de la
  * sesión; el trigger `rrhh_documentos_tramite_guard` vuelve a exigir que el trámite esté pendiente y
- * sea de la misma persona y empresa.
+ * sea de la misma persona y empresa. La ruta, en cambio, no la comprueba nadie más: tiene que tener la
+ * forma de `rutaDocumento` (`<employeeId>/<uuid>-<nombre>`) y estar en la carpeta de ESTA persona; si
+ * no, no se registra (el documento apuntaría al archivo de otra).
  */
+const AVISO_ADJUNTO = 'El trámite se creó, pero el adjunto no se pudo guardar. Escríbele a RRHH en el hilo del trámite.'
+
 export async function registrarAdjuntoEn(p: {
   tramiteId: string; employeeId: string; email: string; adjunto: Adjunto
 }): Promise<string | null> {
+  const path = p.adjunto.storagePath
+  if (typeof path !== 'string' || !formaValidaDePath(path) || !perteneceAlColaborador(path, p.employeeId)) {
+    // Ni la ruta ni la persona a la consola: solo que pasó.
+    console.error('Trámites: un adjunto con una ruta que no es de la persona no se registró')
+    return AVISO_ADJUNTO
+  }
   const { error } = await getSupabase()
     .from('rrhh_documentos')
     .insert({
@@ -188,11 +211,17 @@ export async function registrarAdjuntoEn(p: {
     .select('id')
   if (!error) return null
   console.error('Trámites: no se pudo registrar un adjunto:', error.message)
-  return 'El trámite se creó, pero el adjunto no se pudo guardar. Escríbele a RRHH en el hilo del trámite.'
+  return AVISO_ADJUNTO
 }
 
 /** Un `in()` con cientos de uuids pasa el largo de URL que acepta la API: se lee por trozos. */
 export const TROZO_IDS = 80
+
+/**
+ * El `max_rows` de PostgREST: una lectura nunca trae más, aunque pida más, y no avisa. Un trozo que
+ * llega acá puede haber perdido comentarios (los más nuevos, por el orden): se falla fuerte.
+ */
+const MAX_FILAS_POSTGREST = 1000
 
 /**
  * Los hilos y los adjuntos de una lista de trámites YA leídos con ámbito y que quien llama puede ver.
@@ -208,25 +237,37 @@ export async function getHilosYAdjuntos(ids: readonly string[]): Promise<{
   for (let i = 0; i < unicos.length; i += TROZO_IDS) {
     const trozo = unicos.slice(i, i + TROZO_IDS)
     const delTrozo = new Set(trozo)
-    const [hilos, docs] = await Promise.all([
-      getComentariosDeTramites(trozo),
-      getSupabase()
-        .from('rrhh_documentos')
-        .select('id,tramite_id,nombre_original')
-        .in('tramite_id', trozo)
-        .eq('tipo', 'otro')
-        .order('created_at'),
-    ])
-    for (const [id, lista] of hilos) if (delTrozo.has(id)) comentarios[id] = lista
-    if (docs.error) throw new Error(`No se pudieron leer los adjuntos: ${docs.error.message}`)
-    for (const d of (docs.data ?? []) as { id: string; tramite_id: string | null; nombre_original: string }[]) {
-      // El primero (el más viejo) gana: una solicitud libre lleva un solo adjunto.
-      if (d.tramite_id && delTrozo.has(d.tramite_id) && !adjuntos[d.tramite_id]) {
-        adjuntos[d.tramite_id] = { id: d.id, nombre: d.nombre_original }
-      }
+    const [hilos, delTrozoAdjuntos] = await Promise.all([getComentariosDeTramites(trozo), leerAdjuntos(trozo)])
+    let filas = 0
+    for (const lista of hilos.values()) filas += lista.length
+    if (filas >= MAX_FILAS_POSTGREST) {
+      throw new Error(`Los hilos de estos trámites pasan los ${MAX_FILAS_POSTGREST} comentarios y quedarían incompletos sin decirlo.`)
     }
+    for (const [id, lista] of hilos) if (delTrozo.has(id)) comentarios[id] = lista
+    Object.assign(adjuntos, delTrozoAdjuntos)
   }
   return { comentarios, adjuntos }
+}
+
+/** Los adjuntos (documentos `otro`) de un trozo de ids ya leídos con ámbito; re-filtrados por el trozo. */
+async function leerAdjuntos(trozo: readonly string[]): Promise<Record<string, AdjuntoVisible>> {
+  const adjuntos: Record<string, AdjuntoVisible> = {}
+  if (trozo.length === 0) return adjuntos
+  const delTrozo = new Set(trozo)
+  const docs = await getSupabase()
+    .from('rrhh_documentos')
+    .select('id,tramite_id,nombre_original')
+    .in('tramite_id', [...trozo])
+    .eq('tipo', 'otro')
+    .order('created_at')
+  if (docs.error) throw new Error(`No se pudieron leer los adjuntos: ${docs.error.message}`)
+  for (const d of (docs.data ?? []) as { id: string; tramite_id: string | null; nombre_original: string }[]) {
+    // El primero (el más viejo) gana: una solicitud libre lleva un solo adjunto.
+    if (d.tramite_id && delTrozo.has(d.tramite_id) && !adjuntos[d.tramite_id]) {
+      adjuntos[d.tramite_id] = { id: d.id, nombre: d.nombre_original }
+    }
+  }
+  return adjuntos
 }
 
 /**
@@ -239,7 +280,7 @@ export async function getHiloDeTramite(
 ): Promise<Comentario[] | null> {
   const t = await getTramite(ambito, id)
   if (!t || !puedeVerTramite(t, actor)) return null
-  return (await getComentariosDeTramites([t.id])).get(t.id) ?? []
+  return getComentariosDeTramite(t.id)
 }
 
 /** Mis trámites, listos para un componente: solo `aVisible`, más sus hilos y adjuntos. */
@@ -259,6 +300,7 @@ export async function getMiTramiteParaPantalla(ambito: Ambito, id: string, emplo
   // `employeeId`: el de la sesión, nunca de un formulario.
   const t = await getTramiteDe(ambito, id, employeeId)
   if (!t) return null
-  const { comentarios, adjuntos } = await getHilosYAdjuntos([t.id])
-  return { tramite: aVisible(t), comentarios: comentarios[t.id] ?? [], adjunto: adjuntos[t.id] ?? null }
+  // El hilo por la lectura de UN hilo (falla fuerte en su techo); el adjunto, por la de la lista.
+  const [comentarios, adjuntos] = await Promise.all([getComentariosDeTramite(t.id), leerAdjuntos([t.id])])
+  return { tramite: aVisible(t), comentarios, adjunto: adjuntos[t.id] ?? null }
 }

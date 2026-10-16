@@ -54,6 +54,8 @@ async function leer(columna: ColumnaDueno, id: string): Promise<Comentario[]> {
 
 export const getComentariosDeSolicitud = (id: string) => leer('solicitud_id', id)
 export const getComentariosDeIncapacidad = (id: string) => leer('incapacidad_id', id)
+/** El hilo de UN trámite, con el mismo techo que falla fuerte. Solo con un id ya leído con ámbito. */
+export const getComentariosDeTramite = (id: string) => leer('tramite_id', id)
 
 /**
  * Los hilos de VARIAS filas de una vez, agrupados por id.
@@ -94,6 +96,8 @@ export const getComentariosDeIncapacidades = (ids: readonly string[]) => leerVar
  * Los hilos de varios trámites. Mismo contrato: solo con ids de trámites ya leídos con ámbito, y
  * solo para quien `puedeVerTramite` (la dueña o RRHH; la jefatura no). Esa comprobación la hace quien
  * llama: ver `getHiloDeTramite` y `getHilosYAdjuntos` en lib/rrhh/tramites/tramites-server.ts.
+ * `leerVarios` NO falla al llegar al `max_rows` de PostgREST (1000): `getHilosYAdjuntos` cuenta las
+ * filas de cada trozo y falla fuerte ahí.
  */
 export const getComentariosDeTramites = (ids: readonly string[]) => leerVarios('tramite_id', ids)
 

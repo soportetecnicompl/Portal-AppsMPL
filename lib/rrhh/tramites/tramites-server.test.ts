@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { ambitoUna, ambitoVarias } from '@/lib/empresas/ambito'
 import { doble } from './doble-supabase'
-import { ANA, BETO, DOC, EMP, EMP_AISA, fila, T1, T2 } from './fixtures'
+import { ANA, BETO, DOC, EMP, EMP_AISA, fila, OBJ, T1, T2 } from './fixtures'
 
 vi.mock('@/lib/supabase/server', async () => {
   const { supabaseFalso } = await import('./doble-supabase')
@@ -63,6 +63,14 @@ describe('leer trámites', () => {
     expect(doble.anotaciones).toEqual([])
   })
 
+  it('un uuid en mayúsculas es el mismo trámite', async () => {
+    const CON_LETRAS = 'abcdef12-3456-4abc-8def-abcdef123456'
+    doble.lecturas.set('rrhh_tramites', { data: [fila({ id: CON_LETRAS })], error: null })
+    expect(await s.getTramite(AMBITO, CON_LETRAS.toUpperCase())).toEqual(fila({ id: CON_LETRAS }))
+    expect(doble.de('rrhh_tramites', 'select')[0]!.filtros).toContain(`eq:id=${CON_LETRAS}`)
+    expect(await s.getTramiteDe(AMBITO, CON_LETRAS.toUpperCase(), ANA)).toEqual(fila({ id: CON_LETRAS }))
+  })
+
   it('un error de lectura se lanza: no se disfraza de inexistente', async () => {
     doble.lecturas.set('rrhh_tramites', { data: null, error: { message: 'fetch failed' } })
     await expect(s.getTramite(AMBITO, T1)).rejects.toThrow('fetch failed')
@@ -122,6 +130,16 @@ describe('lo que viaja al navegador', () => {
     expect(json).not.toContain(EMP)
   })
 
+  it('el detalle propio trae su adjunto, y solo el suyo', async () => {
+    doble.lecturas.set('rrhh_tramites', { data: [fila()], error: null })
+    doble.lecturas.set('rrhh_documentos', {
+      data: [{ id: 'ajeno', tramite_id: T2, nombre_original: 'otro.pdf' }, { id: DOC, tramite_id: T1, nombre_original: 'nota.pdf' }],
+      error: null,
+    })
+    expect((await s.getMiTramiteParaPantalla(AMBITO, T1, ANA))?.adjunto).toEqual({ id: DOC, nombre: 'nota.pdf' })
+    expect(doble.de('rrhh_documentos', 'select')[0]!.filtros).toEqual([`in:tramite_id=[${T1}]`, 'eq:tipo=otro'])
+  })
+
   it('el detalle propio: el mismo recorte; uno ajeno es null sin leer hilo ni adjunto', async () => {
     doble.lecturas.set('rrhh_tramites', { data: [CON_SUELDO], error: null })
     doble.lecturas.set('rrhh_comentarios', {
@@ -155,15 +173,33 @@ describe('el hilo de un trámite', () => {
     expect(a.filtros).toEqual([`in:tramite_id=[${T1}]`])
   })
 
+  it('getComentariosDeTramite lee UN hilo por tramite_id y falla fuerte al llegar al techo', async () => {
+    doble.lecturas.set('rrhh_comentarios', { data: [SIN_DUENO], error: null })
+    expect(await c.getComentariosDeTramite(T1)).toEqual([SIN_DUENO])
+    const a = doble.de('rrhh_comentarios', 'select')[0]!
+    expect(a.columnas).toBe('id,autor_email,texto,created_at')
+    expect(a.filtros).toEqual([`eq:tramite_id=${T1}`])
+    doble.lecturas.set('rrhh_comentarios', { data: Array.from({ length: 500 }, (_, i) => ({ ...SIN_DUENO, id: `c${i}` })), error: null })
+    await expect(c.getComentariosDeTramite(T1)).rejects.toThrow(/quedaría incompleto/)
+  })
+
+  it('el hilo de un trámite y el detalle propio usan la lectura de UN hilo (la que falla fuerte)', async () => {
+    doble.lecturas.set('rrhh_tramites', { data: [fila()], error: null })
+    doble.lecturas.set('rrhh_comentarios', { data: Array.from({ length: 500 }, (_, i) => ({ ...SIN_DUENO, id: `c${i}` })), error: null })
+    await expect(s.getHiloDeTramite(AMBITO, T1, { employeeId: ANA, role: 'colaborador' })).rejects.toThrow(/quedaría incompleto/)
+    await expect(s.getMiTramiteParaPantalla(AMBITO, T1, ANA)).rejects.toThrow(/quedaría incompleto/)
+    for (const a of doble.de('rrhh_comentarios', 'select')) expect(a.filtros).toEqual([`eq:tramite_id=${T1}`])
+  })
+
   it('lo lee la persona dueña', async () => {
     doble.lecturas.set('rrhh_tramites', { data: [fila()], error: null })
-    doble.lecturas.set('rrhh_comentarios', { data: [COMENTARIO], error: null })
+    doble.lecturas.set('rrhh_comentarios', { data: [SIN_DUENO], error: null })
     expect(await s.getHiloDeTramite(AMBITO, T1, { employeeId: ANA, role: 'colaborador' })).toEqual([SIN_DUENO])
   })
 
   it('lo lee RRHH dentro del ámbito, aunque no sea suyo', async () => {
     doble.lecturas.set('rrhh_tramites', { data: [fila()], error: null })
-    doble.lecturas.set('rrhh_comentarios', { data: [COMENTARIO], error: null })
+    doble.lecturas.set('rrhh_comentarios', { data: [SIN_DUENO], error: null })
     expect(await s.getHiloDeTramite(AMBITO, T1, { employeeId: BETO, role: 'analista_rrhh' })).toEqual([SIN_DUENO])
     expect(await s.getHiloDeTramite(AMBITO, T1, { employeeId: null, role: 'admin_rrhh' })).toEqual([SIN_DUENO])
   })
@@ -185,6 +221,19 @@ describe('escribir', () => {
       employee_id: ANA, tipo: 'libre', asunto: 'Consulta', descripcion: 'x', datos: {}, solicitante_email: 'ana@mpl.hn',
     })
     expect(r).toEqual({ ok: true, id: 'nuevo' })
+    expect(doble.de('rrhh_tramites', 'insert')[0]!.payload).toEqual({
+      employee_id: ANA, tipo: 'libre', asunto: 'Consulta', descripcion: 'x', datos: {}, solicitante_email: 'ana@mpl.hn',
+      estado: 'pendiente', empresa_id: EMP,
+    })
+  })
+
+  it('crearTramiteEn arma el insert con claves explícitas: lo que sobre en la entrada no llega', async () => {
+    const entrada = {
+      employee_id: ANA, tipo: 'libre', asunto: 'Consulta', descripcion: 'x', datos: {}, solicitante_email: 'ana@mpl.hn',
+      numero: '2026-0001', documento_id: DOC, ausencia_id: DOC, resuelto_por_email: 'yo@mpl.hn', resuelto_el: '2026-10-10',
+      resolucion: 'aprobado', estado: 'aprobada', empresa_id: EMP_AISA, id: T2,
+    } as unknown as Parameters<typeof s.crearTramiteEn>[2]
+    expect(await s.crearTramiteEn(AMBITO, EMP, entrada)).toEqual({ ok: true, id: 'nuevo' })
     expect(doble.de('rrhh_tramites', 'insert')[0]!.payload).toEqual({
       employee_id: ANA, tipo: 'libre', asunto: 'Consulta', descripcion: 'x', datos: {}, solicitante_email: 'ana@mpl.hn',
       estado: 'pendiente', empresa_id: EMP,
@@ -228,8 +277,30 @@ describe('escribir', () => {
     expect(consola).toHaveBeenCalledWith('Trámites: una escritura falló:', 'fetch failed')
   })
 
+  it('registrarAdjuntoEn: una ruta que no es de la persona (o mal formada) no se registra, y el aviso no la muestra', async () => {
+    const ajenas = [
+      `${BETO}/${OBJ}-nota.pdf`,
+      `../${ANA}/${OBJ}-nota.pdf`,
+      `${ANA}/../${BETO}/${OBJ}-nota.pdf`,
+      `/${ANA}/${OBJ}-nota.pdf`,
+      `${ANA}/x-nota.pdf`,
+      `${ANA}/`,
+      '',
+    ]
+    for (const storagePath of ajenas) {
+      const adjunto = { storagePath, nombreOriginal: 'nota.pdf', tipoMime: 'application/pdf', bytes: 1000 }
+      const aviso = await s.registrarAdjuntoEn({ tramiteId: T1, employeeId: ANA, email: 'ana@mpl.hn', adjunto })
+      expect(aviso, storagePath).toMatch(/el adjunto no se pudo guardar/)
+      if (storagePath) expect(aviso).not.toContain(storagePath)
+    }
+    expect(doble.escriturasHechas()).toEqual([])
+    const logs = JSON.stringify(consola.mock.calls)
+    expect(logs).not.toContain(BETO)
+    expect(logs).not.toContain(ANA)
+  })
+
   it('registrarAdjuntoEn guarda el adjunto como documento "otro" colgado del trámite', async () => {
-    const adjunto = { storagePath: `${ANA}/x-nota.pdf`, nombreOriginal: 'nota.pdf', tipoMime: 'application/pdf', bytes: 1000 }
+    const adjunto = { storagePath: `${ANA}/${OBJ}-nota.pdf`, nombreOriginal: 'nota.pdf', tipoMime: 'application/pdf', bytes: 1000 }
     expect(await s.registrarAdjuntoEn({ tramiteId: T1, employeeId: ANA, email: 'ana@mpl.hn', adjunto })).toBeNull()
     expect(doble.de('rrhh_documentos', 'insert')[0]!.payload).toMatchObject({
       employee_id: ANA, tipo: 'otro', storage_path: adjunto.storagePath, tramite_id: T1, subido_por_email: 'ana@mpl.hn',
@@ -239,7 +310,7 @@ describe('escribir', () => {
 
   it('registrarAdjuntoEn: si falla devuelve un aviso, y la consola no lleva ids ni correos', async () => {
     doble.escrituras.set('rrhh_documentos', { data: null, error: { message: 'El trámite tiene que estar pendiente y ser de la misma persona y empresa' } })
-    const adjunto = { storagePath: `${ANA}/x-nota.pdf`, nombreOriginal: 'nota.pdf', tipoMime: 'application/pdf', bytes: 1000 }
+    const adjunto = { storagePath: `${ANA}/${OBJ}-nota.pdf`, nombreOriginal: 'nota.pdf', tipoMime: 'application/pdf', bytes: 1000 }
     const aviso = await s.registrarAdjuntoEn({ tramiteId: T1, employeeId: ANA, email: 'ana@mpl.hn', adjunto })
     expect(aviso).toMatch(/el adjunto no se pudo guardar/)
     const logs = JSON.stringify(consola.mock.calls)
@@ -279,6 +350,41 @@ describe('getHilosYAdjuntos', () => {
     for (const d of docs) expect(d.filtros).toContain('eq:tipo=otro')
     // Ni el path ni el dueño del documento: solo lo que pinta el botón.
     expect(docs[0]!.columnas).not.toContain('storage_path')
+  })
+
+  const comentario = (id: string, tramite_id: string, texto = 'hola') =>
+    ({ id, autor_email: 'ana@mpl.hn', texto, created_at: '2026-10-10T15:00:00Z', tramite_id })
+
+  it('un comentario de un trámite que no se pidió se descarta en memoria', async () => {
+    doble.lecturas.set('rrhh_comentarios', { data: [comentario('c1', T1), comentario('c2', T2)], error: null })
+    const r = await s.getHilosYAdjuntos([T1])
+    expect(Object.keys(r.comentarios)).toEqual([T1])
+    expect(JSON.stringify(r)).not.toContain('c2')
+  })
+
+  it('cada trozo acepta solo los comentarios de SUS ids, no de toda la lista', async () => {
+    // El segundo trozo "devuelve" un comentario de un trámite del primero: no debe pisar su hilo.
+    doble.colas.set('rrhh_comentarios', [
+      { data: [comentario('c1', ids[0]!, 'el bueno')], error: null },
+      { data: [comentario('c9', ids[0]!, 'intruso'), comentario('c2', ids[100]!)], error: null },
+      { data: [], error: null },
+    ])
+    const r = await s.getHilosYAdjuntos(ids)
+    expect(r.comentarios[ids[0]!]!.map(x => x.texto)).toEqual(['el bueno'])
+    expect(r.comentarios[ids[100]!]!.map(x => x.id)).toEqual(['c2'])
+  })
+
+  it('un trozo que llega al techo de filas de PostgREST (1000) falla fuerte; 999 pasa', async () => {
+    const muchos = (n: number) => Array.from({ length: n }, (_, i) => comentario(`c${i}`, ids[i % 80]!))
+    doble.lecturas.set('rrhh_comentarios', { data: muchos(999), error: null })
+    const r = await s.getHilosYAdjuntos(ids.slice(0, 80))
+    expect(Object.values(r.comentarios).flat()).toHaveLength(999)
+
+    doble.lecturas.set('rrhh_comentarios', { data: muchos(1000), error: null })
+    await expect(s.getHilosYAdjuntos(ids.slice(0, 80))).rejects.toThrow(/incomplet/)
+    // Más de 1000: el doble (como PostgREST) recorta en 1000, y también falla.
+    doble.lecturas.set('rrhh_comentarios', { data: muchos(1500), error: null })
+    await expect(s.getHilosYAdjuntos(ids.slice(0, 80))).rejects.toThrow(/incomplet/)
   })
 
   it('los ids repetidos no repiten consultas', async () => {
