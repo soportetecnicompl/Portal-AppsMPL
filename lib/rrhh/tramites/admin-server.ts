@@ -3,9 +3,9 @@ import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { alcanzaAEmpresa, type Ambito } from '@/lib/empresas/ambito'
 import { fechaEnHonduras } from '@/lib/fechas'
 import { diasHasta } from '../documentos'
-import { puedeResolver, type ActorTramite } from './estados'
+import { puedeResolver, TIPOS_APROBABLES, TODAVIA_NO, type ActorTramite } from './estados'
 import { traducirError, TROZO_IDS } from './tramites-server'
-import { aVisible, COLUMNAS_TRAMITE, type FilaTramite, type TipoTramite, type TramiteEnBandeja } from './tipos'
+import { aVisible, COLUMNAS_TRAMITE, type FilaTramite, type TramiteEnBandeja } from './tipos'
 
 /**
  * El IO de la bandeja de RRHH. No decide quién entra (eso lo hace admin-actions.ts / la página con
@@ -28,9 +28,8 @@ import { aVisible, COLUMNAS_TRAMITE, type FilaTramite, type TipoTramite, type Tr
  */
 
 export const LIMITE_BANDEJA = 300
-/** Lo que este portal ya sabe aprobar. El PR 3 suma las constancias y el permiso especial. */
-export const TIPOS_APROBABLES: ReadonlySet<TipoTramite> = new Set<TipoTramite>(['libre'])
-export const TODAVIA_NO = 'Este tipo de trámite todavía no se aprueba desde el portal: puedes rechazarlo o dejarlo pendiente.'
+/** Definidos en estados.ts (puro, lo usa también la pantalla); se re-exportan para admin-actions y sus tests. */
+export { TIPOS_APROBABLES, TODAVIA_NO }
 const SUJETO = 'El trámite'
 
 /** Por qué quien mira no puede aprobar este trámite, o null si puede. */

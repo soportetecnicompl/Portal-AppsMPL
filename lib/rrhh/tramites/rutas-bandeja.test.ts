@@ -57,4 +57,21 @@ describe('la bandeja de trámites (vista)', () => {
   it('no importa nada de servidor ni de pruebas', () => {
     expect(v).not.toMatch(/admin-server|tramites-server|doble-supabase|fixtures/)
   })
+
+  it('lo aprobable sale de UNA fuente: estados.ts, sin copias en la vista', () => {
+    expect(v).toMatch(/TIPOS_APROBABLES/)
+    expect(v).toMatch(/from '@\/lib\/rrhh\/tramites\/estados'/)
+    expect(v).not.toMatch(/EN_PANTALLA|new Set<TipoTramite>/)
+  })
+})
+
+describe('TIPOS_APROBABLES y TODAVIA_NO viven en el módulo puro', () => {
+  it('estados.ts los define y admin-server.ts los toma de ahí sin redefinirlos', async () => {
+    const e = await import('./estados')
+    expect([...e.TIPOS_APROBABLES]).toEqual(['libre'])
+    expect(e.TODAVIA_NO).toMatch(/todavía no se aprueba desde el portal/)
+    const a = sinComentarios(readFileSync('lib/rrhh/tramites/admin-server.ts', 'utf8'))
+    expect(a).not.toMatch(/new Set<TipoTramite>|TODAVIA_NO = /)
+    expect(a).toMatch(/from '\.\/estados'/)
+  })
 })

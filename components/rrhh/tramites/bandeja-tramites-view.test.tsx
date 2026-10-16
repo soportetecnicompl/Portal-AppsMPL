@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { TramiteEnBandeja } from '@/lib/rrhh/tramites/tipos'
-import { MENSAJE_PROPIO, MENSAJE_SUELDO } from '@/lib/rrhh/tramites/estados'
-import { APROBABLES_EN_PANTALLA, BandejaTramitesView, TODAVIA_NO_EN_PANTALLA } from './bandeja-tramites-view'
+import { MENSAJE_PROPIO, MENSAJE_SUELDO, TIPOS_APROBABLES, TODAVIA_NO } from '@/lib/rrhh/tramites/estados'
+import { BandejaTramitesView } from './bandeja-tramites-view'
 
 const m = vi.hoisted(() => ({
   aprobarTramite: vi.fn(), rechazarTramite: vi.fn(), descargarDocumentoTramite: vi.fn(), refresh: vi.fn(),
@@ -17,7 +17,6 @@ vi.mock('@/lib/rrhh/tramites/tramites-actions', () => ({
 }))
 vi.mock('@/lib/rrhh/comentarios-actions', () => ({ comentarSolicitud: vi.fn(), comentarIncapacidad: vi.fn(), borrarComentario: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: m.refresh }) }))
-vi.mock('@/lib/supabase/server', () => ({ getSupabase: () => ({}) }))
 
 const t = (extra: Partial<TramiteEnBandeja>): TramiteEnBandeja => ({
   id: 't1', tipo: 'libre', estado: 'pendiente', asunto: 'Préstamo', descripcion: 'Quiero saber', destinatario: '',
@@ -116,16 +115,17 @@ describe('BandejaTramitesView: qué se puede hacer en cada renglón', () => {
   })
 
   it('una constancia no se aprueba en este PR: explica por qué y deja rechazar', () => {
-    render(<BandejaTramitesView {...props} tramites={[t({ tipo: 'constancia_sin_sueldo', noAprobar: TODAVIA_NO_EN_PANTALLA })]} />)
+    render(<BandejaTramitesView {...props} tramites={[t({ tipo: 'constancia_sin_sueldo', noAprobar: TODAVIA_NO })]} />)
     expect(screen.queryByRole('button', { name: /Aprobar/ })).toBeNull()
-    expect(screen.getByText(TODAVIA_NO_EN_PANTALLA)).toBeInTheDocument()
+    expect(screen.getByText(TODAVIA_NO)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Rechazar' })).toBeInTheDocument()
   })
 
   it('aunque el servidor no diera motivo, un tipo que la pantalla no sabe aprobar no ofrece Aprobar', () => {
+    expect(TIPOS_APROBABLES.has('permiso_especial')).toBe(false)
     render(<BandejaTramitesView {...props} tramites={[t({ tipo: 'permiso_especial', noAprobar: null })]} />)
     expect(screen.queryByRole('button', { name: /Aprobar/ })).toBeNull()
-    expect(screen.getByText(TODAVIA_NO_EN_PANTALLA)).toBeInTheDocument()
+    expect(screen.getByText(TODAVIA_NO)).toBeInTheDocument()
   })
 
   it('la constancia con sueldo sin compensación explica lo del sueldo y no ofrece aprobar', () => {
@@ -209,7 +209,35 @@ describe('BandejaTramitesView: rechazar y aprobar', () => {
     const confirmar = screen.getByRole('button', { name: 'Confirmar aprobación' })
     await userEvent.dblClick(confirmar)
     expect(m.aprobarTramite).toHaveBeenCalledTimes(1)
-    soltar({ ok: true })
+    await act(async () => { soltar({ ok: true }) })
+    expect(m.refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('tras el éxito las acciones del renglón se ocultan ya, sin esperar al refresh', async () => {
+    const pendiente = [t({})]
+    const { rerender } = render(<BandejaTramitesView {...props} tramites={pendiente} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Aprobar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar aprobación' }))
+    // Sin rerender: el renglón sigue ahí (todavía pendiente en las props), pero sin botones.
+    const fila = screen.getByRole('listitem', { name: 'Préstamo' })
+    expect(within(fila).queryByRole('button', { name: /^(Aprobar|Rechazar)$/ })).toBeNull()
+    // Un rerender con las mismas props no los trae de vuelta.
+    rerender(<BandejaTramitesView {...props} tramites={pendiente} />)
+    expect(screen.queryByRole('button', { name: /^(Aprobar|Rechazar)$/ })).toBeNull()
+    // Props nuevas que todavía lo traen pendiente: manda el servidor, vuelven los botones.
+    rerender(<BandejaTramitesView {...props} tramites={[t({})]} />)
+    expect(screen.getByRole('button', { name: 'Aprobar' })).toBeInTheDocument()
+  })
+
+  it('una sola región viva por mensaje: el error es role="alert" sin envoltorio assertive', async () => {
+    m.aprobarTramite.mockResolvedValue({ ok: false, error: 'No.' })
+    const { container } = render(<BandejaTramitesView {...props} tramites={[t({}), t({ id: 't2', asunto: 'Otro' })]} />)
+    expect(container.querySelectorAll('[aria-live="assertive"]')).toHaveLength(0)
+    await userEvent.click(within(screen.getByRole('listitem', { name: 'Préstamo' })).getByRole('button', { name: 'Aprobar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar aprobación' }))
+    const alerta = screen.getByRole('alert')
+    expect(alerta.closest('[aria-live]')).toBeNull()
+    expect(screen.getByRole('status').querySelector('[role="status"]')).toBeNull()
   })
 })
 
@@ -219,14 +247,25 @@ describe('BandejaTramitesView: el adjunto', () => {
     render(<BandejaTramitesView {...props} adjuntos={{ t1: { id: 'd1', nombre: 'carta.pdf' } }} tramites={[t({})]} />)
     await userEvent.click(screen.getByRole('button', { name: /carta\.pdf/ }))
     expect(m.descargarDocumentoTramite).toHaveBeenCalledWith('t1', 'd1')
-    expect(abrir).toHaveBeenCalledWith('https://firmada.test/x', '_blank', 'noopener')
+    expect(abrir).toHaveBeenCalledWith('https://firmada.test/x', '_blank', 'noopener,noreferrer')
   })
-})
 
-describe('las constantes de la pantalla siguen al servidor', () => {
-  it('lo que la pantalla ofrece aprobar está en TIPOS_APROBABLES, y el aviso es el mismo', async () => {
-    const s = await import('@/lib/rrhh/tramites/admin-server')
-    for (const tipo of APROBABLES_EN_PANTALLA) expect(s.TIPOS_APROBABLES.has(tipo)).toBe(true)
-    expect(TODAVIA_NO_EN_PANTALLA).toBe(s.TODAVIA_NO)
+  it('si el navegador bloqueó la pestaña, queda un enlace (solo después de una descarga que salió bien)', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null)
+    render(<BandejaTramitesView {...props} adjuntos={{ t1: { id: 'd1', nombre: 'carta.pdf' } }} tramites={[t({})]} />)
+    expect(screen.queryByRole('link', { name: /¿No se abrió\?/ })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /carta\.pdf/ }))
+    const enlace = await screen.findByRole('link', { name: /¿No se abrió\?/ })
+    expect(enlace).toHaveAttribute('href', 'https://firmada.test/x')
+    expect(enlace).toHaveAttribute('target', '_blank')
+    expect(enlace).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+
+  it('una descarga fallida no deja enlace, y dice por qué', async () => {
+    m.descargarDocumentoTramite.mockResolvedValue({ ok: false, error: 'No existe.' })
+    render(<BandejaTramitesView {...props} adjuntos={{ t1: { id: 'd1', nombre: 'carta.pdf' } }} tramites={[t({})]} />)
+    await userEvent.click(screen.getByRole('button', { name: /carta\.pdf/ }))
+    expect(screen.getByRole('alert')).toHaveTextContent('No existe.')
+    expect(screen.queryByRole('link', { name: /¿No se abrió\?/ })).toBeNull()
   })
 })

@@ -5,6 +5,7 @@ import { Check, CircleCheck, Inbox, Paperclip, TriangleAlert, X } from 'lucide-r
 import { fechaEnHonduras } from '@/lib/fechas'
 import type { Comentario } from '@/lib/rrhh/comentarios-server'
 import { motivoRechazoSchema } from '@/lib/rrhh/tramites/esquemas'
+import { TIPOS_APROBABLES, TODAVIA_NO } from '@/lib/rrhh/tramites/estados'
 import { fechaLarga } from '@/lib/rrhh/tramites/marcadores'
 import {
   ESTADO_TRAMITE_META, ESTADOS_TRAMITE, MAX_RESOLUCION, TIPO_TRAMITE_META, TIPOS_TRAMITE,
@@ -16,15 +17,6 @@ import { Button } from '@/components/ui/button'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
 import { ChipEstado } from './chip-estado'
 import { ConversacionTramite } from './conversacion-tramite'
-
-/**
- * Lo que esta pantalla sabe aprobar. Espejo de `TIPOS_APROBABLES` (admin-server.ts, que es de
- * servidor y no se puede importar acá); un test fija que sea un subconjunto. Si el servidor suma un
- * tipo y la pantalla no, el botón no aparece: falla del lado seguro.
- */
-export const APROBABLES_EN_PANTALLA: ReadonlySet<TipoTramite> = new Set<TipoTramite>(['libre'])
-/** El mismo texto que `TODAVIA_NO` del servidor (lo fija un test). */
-export const TODAVIA_NO_EN_PANTALLA = 'Este tipo de trámite todavía no se aprueba desde el portal: puedes rechazarlo o dejarlo pendiente.'
 
 const INP = 'px-3 py-2 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand transition-colors'
 const FALLO = 'No se pudo completar la acción. Inténtalo de nuevo en un momento.'
@@ -38,7 +30,8 @@ interface Props {
   truncada: boolean
 }
 
-type Respuesta = { ok: true } | { ok: false; error: string }
+type Respuesta = { ok: true } | { ok: true; url: string } | { ok: false; error: string }
+const NINGUNO: ReadonlySet<string> = new Set()
 
 /** El día en letras de un instante, en la hora de Honduras. */
 const diaDe = (instante: string | null) => (instante ? fechaLarga(fechaEnHonduras(new Date(instante))) : '')
@@ -54,6 +47,9 @@ function antiguedad(t: TramiteEnBandeja): string {
  * `noRechazar`, con la misma regla que aplica la acción); la pantalla solo se cuida de no ofrecer
  * de más. El aviso de éxito vive acá y no en el renglón: tras el refresh, el renglón resuelto sale
  * del filtro de pendientes y se llevaría su estado.
+ *
+ * Un renglón recién resuelto esconde sus acciones ya, sin esperar al refresh. La marca va atada a
+ * las props con que se resolvió: cuando llegan props nuevas, manda lo que diga el servidor.
  */
 export function BandejaTramitesView({ tramites, comentarios, adjuntos, miEmail, truncada }: Props) {
   const idEstado = useId()
@@ -61,6 +57,13 @@ export function BandejaTramitesView({ tramites, comentarios, adjuntos, miEmail, 
   const [estado, setEstado] = useState<EstadoTramite | 'todos'>('pendiente')
   const [tipo, setTipo] = useState<TipoTramite | 'todos'>('todos')
   const [aviso, setAviso] = useState<string | null>(null)
+  const [resueltos, setResueltos] = useState<{ de: TramiteEnBandeja[]; ids: ReadonlySet<string> }>({ de: tramites, ids: NINGUNO })
+  const ocultos = resueltos.de === tramites ? resueltos.ids : NINGUNO
+
+  function alResolver(id: string, texto: string) {
+    setAviso(texto)
+    setResueltos(r => ({ de: tramites, ids: new Set([...(r.de === tramites ? r.ids : NINGUNO), id]) }))
+  }
 
   // Las dos lecturas del servidor no son atómicas: un trámite resuelto entre una y otra podría venir dos veces.
   const unicos = useMemo(() => {
@@ -92,15 +95,16 @@ export function BandejaTramitesView({ tramites, comentarios, adjuntos, miEmail, 
       </div>
 
       {truncada && (
-        <p role="status" className="text-sm text-warning-150 flex items-center gap-2">
+        <p className="text-sm text-warning-150 flex items-center gap-2">
           <TriangleAlert className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden />
           Hay más trámites de los que se muestran: van primero los pendientes y después los resueltos más recientes.
         </p>
       )}
 
-      <div aria-live="polite">
+      {/* Región viva persistente (una sola): así el lector anuncia el aviso cuando aparece. */}
+      <div role="status">
         {aviso && (
-          <p role="status" className="flex items-center gap-2 px-4 py-2.5 text-sm rounded-md border bg-success-10 text-success-200 border-success-150/25">
+          <p className="flex items-center gap-2 px-4 py-2.5 text-sm rounded-md border bg-success-10 text-success-200 border-success-150/25">
             <CircleCheck className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden />
             {aviso}
           </p>
@@ -113,7 +117,8 @@ export function BandejaTramitesView({ tramites, comentarios, adjuntos, miEmail, 
         <ul className="space-y-3">
           {visibles.map(t => (
             <FilaBandeja key={t.id} t={t} comentarios={comentarios[t.id] ?? []} adjunto={adjuntos[t.id]} miEmail={miEmail}
-                         onExito={setAviso} />
+                         recienResuelto={ocultos.has(t.id)} onIntento={() => setAviso(null)}
+                         onResuelto={texto => alResolver(t.id, texto)} />
           ))}
         </ul>
       )}
@@ -121,9 +126,9 @@ export function BandejaTramitesView({ tramites, comentarios, adjuntos, miEmail, 
   )
 }
 
-function FilaBandeja({ t, comentarios, adjunto, miEmail, onExito }: {
+function FilaBandeja({ t, comentarios, adjunto, miEmail, recienResuelto, onIntento, onResuelto }: {
   t: TramiteEnBandeja; comentarios: Comentario[]; adjunto: AdjuntoVisible | undefined; miEmail: string
-  onExito: (texto: string | null) => void
+  recienResuelto: boolean; onIntento: () => void; onResuelto: (texto: string) => void
 }) {
   const router = useRouter()
   const idTexto = useId()
@@ -133,20 +138,28 @@ function FilaBandeja({ t, comentarios, adjunto, miEmail, onExito }: {
   const [modo, setModo] = useState<'nada' | 'aprobar' | 'rechazar'>('nada')
   const [texto, setTexto] = useState('')
   const [error, setError] = useState<string | null>(null)
+  // La URL firmada de la última descarga que salió bien: el enlace de respaldo si el navegador
+  // bloqueó la pestaña (Safari/iPad lo hace tras el await). Dura 60 segundos.
+  const [enlace, setEnlace] = useState<string | null>(null)
 
-  function correr(accion: () => Promise<Respuesta | { ok: true; url: string }>, exito: string | null) {
+  function correr(accion: () => Promise<Respuesta>, exito: string | null) {
     if (enCurso.current) return
     enCurso.current = true
     setError(null)
-    if (exito) onExito(null)
+    setEnlace(null)
+    if (exito) onIntento()
     startTransition(async () => {
       try {
         const r = await accion()
         if (!r.ok) { setError(r.error); return }
-        if ('url' in r) { window.open(r.url, '_blank', 'noopener'); return }
+        if ('url' in r) {
+          window.open(r.url, '_blank', 'noopener,noreferrer')
+          setEnlace(r.url)
+          return
+        }
         setModo('nada')
         setTexto('')
-        if (exito) onExito(exito)
+        if (exito) onResuelto(exito)
         router.refresh()
       } catch {
         setError(FALLO)
@@ -167,9 +180,10 @@ function FilaBandeja({ t, comentarios, adjunto, miEmail, onExito }: {
     }
   }
 
-  const pendiente = t.estado === 'pendiente'
-  // Aprobar: lo permite el servidor Y la pantalla sabe aprobar ese tipo.
-  const motivoAprobar = t.noAprobar ?? (APROBABLES_EN_PANTALLA.has(t.tipo) ? null : TODAVIA_NO_EN_PANTALLA)
+  // Recién resuelto acá: sin acciones hasta que el refresh traiga lo que diga el servidor.
+  const pendiente = t.estado === 'pendiente' && !recienResuelto
+  // Aprobar: lo permite el servidor Y el tipo está en el conjunto compartido de estados.ts.
+  const motivoAprobar = t.noAprobar ?? (TIPOS_APROBABLES.has(t.tipo) ? null : TODAVIA_NO)
   const puedeAprobar = motivoAprobar === null
   const puedeRechazar = t.noRechazar === null
   // Un solo texto cuando los dos dicen lo mismo (el trámite propio).
@@ -207,6 +221,13 @@ function FilaBandeja({ t, comentarios, adjunto, miEmail, onExito }: {
           {adjunto.nombre}
         </Button>
       )}
+      {enlace && (
+        <p className="text-xs text-ink-60">
+          <a href={enlace} target="_blank" rel="noopener noreferrer" className="text-brand-100 underline">
+            ¿No se abrió? Abre la descarga aquí
+          </a>{' '}(el enlace dura un minuto)
+        </p>
+      )}
 
       {pendiente && modo === 'nada' && (
         <div className="space-y-1">
@@ -243,9 +264,7 @@ function FilaBandeja({ t, comentarios, adjunto, miEmail, onExito }: {
           </div>
         </div>
       )}
-      <div aria-live="assertive">
-        {error && <p role="alert" className="text-sm text-error-150">{error}</p>}
-      </div>
+      {error && <p role="alert" className="text-sm text-error-150">{error}</p>}
       <ConversacionTramite tramiteId={t.id} comentarios={comentarios} miEmail={miEmail} />
     </li>
   )
