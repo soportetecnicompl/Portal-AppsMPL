@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { ambitoUna } from '@/lib/empresas/ambito'
+import { ambitoUna, ambitoVarias } from '@/lib/empresas/ambito'
 import { montoDeContrato } from '../contrato-documento'
 import { almacen, doble } from './doble-supabase'
 import { ANA, EMP, EMP_AISA, fila } from './fixtures'
@@ -15,7 +15,19 @@ const s = await import('./constancia-server')
 const AMBITO = ambitoUna(EMP)
 const SUELDO = `HNL ${montoDeContrato(25000)}`
 const CUERPO = 'Hacemos constar que {{nombre}}, identidad {{identidad}}, es {{puesto}} de {{departamento}} en {{empresa}} desde el {{fecha_ingreso}}. Constancia {{numero}} del {{fecha_emision}}.'
-const PERSONA = { id: ANA, first_name: 'Ana', last_name: 'Pérez', start_date: '2021-03-03', empresa_id: EMP, puesto_id: 'pu1', departamento_id: 'de1' }
+const PERSONA = {
+  id: ANA, first_name: 'Ana', last_name: 'Pérez', start_date: '2021-03-03', empresa_id: EMP, puesto_id: 'pu1', departamento_id: 'de1',
+  status: 'active', end_date: null as string | null,
+}
+const OTRA_EMPRESA = { ok: false, error: 'La persona ya no es de la empresa de este trámite: recházalo y que lo vuelva a pedir.' }
+const INACTIVA = {
+  ok: false,
+  error: 'La persona ya no está activa: rechaza el trámite o aclara con ella su situación antes de emitir una constancia.',
+}
+const CONTRATO_TERMINADO = {
+  ok: false,
+  error: 'No se puede emitir la constancia: el contrato vigente ya terminó. Actualiza el contrato o rechaza el trámite.',
+}
 const PLANTILLA = { id: 'pl1', nombre: 'v1' }
 
 function cargar(cuerpo = CUERPO, modelo = 'constancia_sin_sueldo', extra: { identidad?: string; contrato?: unknown[]; persona?: unknown } = {}) {
@@ -163,10 +175,63 @@ describe('emitirConstanciaEn', () => {
     nadaEscrito()
   })
 
-  it('una persona de otra empresa es "no existe"', async () => {
+  it('una persona que se fue a una empresa fuera del ámbito: lo dice, sin número', async () => {
+    // El trámite ya se leyó con ámbito (quien resuelve lo ve), y la persona existe (un borrado haría
+    // cascada al trámite): decir que cambió de empresa no revela nada que no viera ya.
     cargar(CUERPO, 'constancia_sin_sueldo', { persona: { ...PERSONA, empresa_id: EMP_AISA } })
-    expect(await emitir()).toEqual({ ok: false, error: 'Ese trámite no existe' })
+    expect(await emitir()).toEqual(OTRA_EMPRESA)
     nadaEscrito()
+    doble.reiniciar()
+    cargar()
+    doble.colas.set('employees', [{ data: [], error: null }])
+    expect(await emitir()).toEqual(OTRA_EMPRESA)
+    nadaEscrito()
+  })
+
+  it('una persona que se fue a otra empresa DENTRO del ámbito: lo mismo', async () => {
+    cargar(CUERPO, 'constancia_sin_sueldo', { persona: { ...PERSONA, empresa_id: EMP_AISA } })
+    expect(await s.emitirConstanciaEn({
+      ambito: ambitoVarias([EMP, EMP_AISA]), tramite: fila({ tipo: 'constancia_sin_sueldo' }), email: 'rrhh@mpl.hn',
+      hoy: '2026-10-15', resolucion: '', ahora: AHORA,
+    })).toEqual(OTRA_EMPRESA)
+    nadaEscrito()
+  })
+
+  it.each([
+    ['inactiva', { status: 'inactive' }],
+    ['sin estado', { status: null }],
+    ['con fecha de salida ya pasada', { end_date: '2026-10-14' }],
+  ])('una persona %s no recibe constancia: sin número ni escritura', async (_, cambio) => {
+    cargar(CUERPO, 'constancia_sin_sueldo', { persona: { ...PERSONA, ...cambio } })
+    expect(await emitir()).toEqual(INACTIVA)
+    nadaEscrito()
+    expect(doble.de('rrhh_expediente')).toEqual([])
+  })
+
+  it('con la salida hoy o más adelante, todavía está activa y se emite', async () => {
+    cargar(CUERPO, 'constancia_sin_sueldo', { persona: { ...PERSONA, end_date: '2026-10-15' } })
+    expect((await emitir()).ok).toBe(true)
+    expect(doble.de('employees')[0]!.columnas).toMatch(/status/)
+    expect(doble.de('employees')[0]!.columnas).toMatch(/end_date/)
+  })
+
+  it('con sueldo y el contrato vigente ya terminado: se niega sin número', async () => {
+    cargar(`${CUERPO} Gana {{sueldo}}.`, 'constancia_con_sueldo', { contrato: [{ salario_base: 25000, moneda: 'HNL', fecha_fin: '2026-09-30' }] })
+    expect(await emitir('constancia_con_sueldo')).toEqual(CONTRATO_TERMINADO)
+    nadaEscrito()
+    expect(doble.de('rrhh_contratos')).toHaveLength(1)
+    expect(doble.de('rrhh_contratos')[0]!.columnas).toMatch(/fecha_fin/)
+  })
+
+  it('con sueldo y el contrato que termina hoy o más adelante: se emite', async () => {
+    cargar(`${CUERPO} Gana {{sueldo}}.`, 'constancia_con_sueldo', { contrato: [{ salario_base: 25000, moneda: 'HNL', fecha_fin: '2026-10-15' }] })
+    expect((await emitir('constancia_con_sueldo')).ok).toBe(true)
+  })
+
+  it('sin sueldo, un contrato terminado no importa: ni se lee', async () => {
+    cargar(CUERPO, 'constancia_sin_sueldo', { contrato: [{ salario_base: 25000, moneda: 'HNL', fecha_fin: '2020-01-01' }] })
+    expect((await emitir()).ok).toBe(true)
+    expect(doble.de('rrhh_contratos')).toEqual([])
   })
 
   it('un trámite de otra empresa o ya resuelto no se emite', async () => {
@@ -377,9 +442,17 @@ describe('getVistaPreviaConstancia', () => {
     expect(r).toMatchObject({ ok: true, faltantes: ['sueldo'] })
   })
 
-  it('una persona fuera del ámbito es "no existe"', async () => {
+  it('una persona que cambió de empresa o ya no está activa: la vista previa lo dice', async () => {
     cargar(CUERPO, 'constancia_sin_sueldo', { persona: { ...PERSONA, empresa_id: EMP_AISA } })
-    expect(await s.getVistaPreviaConstancia(AMBITO, fila({ tipo: 'constancia_sin_sueldo' }), '2026-10-15'))
+    expect(await s.getVistaPreviaConstancia(AMBITO, fila({ tipo: 'constancia_sin_sueldo' }), '2026-10-15')).toEqual(OTRA_EMPRESA)
+    doble.reiniciar()
+    cargar(CUERPO, 'constancia_sin_sueldo', { persona: { ...PERSONA, status: 'inactive' } })
+    expect(await s.getVistaPreviaConstancia(AMBITO, fila({ tipo: 'constancia_sin_sueldo' }), '2026-10-15')).toEqual(INACTIVA)
+  })
+
+  it('un trámite fuera del ámbito sí es "no existe"', async () => {
+    cargar()
+    expect(await s.getVistaPreviaConstancia(AMBITO, fila({ tipo: 'constancia_sin_sueldo', empresa_id: EMP_AISA }), '2026-10-15'))
       .toEqual({ ok: false, error: 'Ese trámite no existe' })
   })
 })

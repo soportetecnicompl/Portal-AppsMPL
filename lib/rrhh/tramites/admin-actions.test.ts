@@ -198,7 +198,7 @@ describe('aprobarTramite', () => {
         data: [{ id: 'pl1', modelo: 'constancia_sin_sueldo', nombre: 'v1', cuerpo, activa: true, creada_por_email: '', created_at: '' }], error: null,
       })
       doble.colas.set('employees', [
-        { data: [{ id: fila().employee_id, first_name: 'Ana', last_name: 'Pérez', start_date: '2021-03-03', empresa_id: EMP, puesto_id: null, departamento_id: null }], error: null },
+        { data: [{ id: fila().employee_id, first_name: 'Ana', last_name: 'Pérez', start_date: '2021-03-03', empresa_id: EMP, puesto_id: null, departamento_id: null, status: 'active', end_date: null }], error: null },
         { data: [{ first_name: 'Michelle', last_name: 'Ruiz', email: 'rrhh@mpl.hn' }], error: null },
       ])
       doble.lecturas.set('rrhh_empresas', { data: [{ id: EMP, nombre: 'MPL', razon_social: 'Mercadeo y Publicidad Latina, S.A.' }], error: null })

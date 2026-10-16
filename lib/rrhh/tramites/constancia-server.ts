@@ -55,6 +55,14 @@ const OTRA_EMPRESA: Fallo = {
   ok: false,
   error: 'La persona ya no es de la empresa de este trámite: recházalo y que lo vuelva a pedir.',
 }
+const INACTIVA: Fallo = {
+  ok: false,
+  error: 'La persona ya no está activa: rechaza el trámite o aclara con ella su situación antes de emitir una constancia.',
+}
+const CONTRATO_TERMINADO: Fallo = {
+  ok: false,
+  error: 'No se puede emitir la constancia: el contrato vigente ya terminó. Actualiza el contrato o rechaza el trámite.',
+}
 const NO_NUMERO: Fallo = { ok: false, error: 'No se pudo asignar el número de la constancia. Inténtalo de nuevo.' }
 const NO_GUARDO: Fallo = { ok: false, error: 'No se pudo guardar el PDF de la constancia. Inténtalo de nuevo.' }
 const TITULO = 'CONSTANCIA DE TRABAJO'
@@ -74,9 +82,17 @@ export interface ContextoConstancia {
 }
 
 /**
- * Los datos con que se resuelve la constancia de un trámite. null si la persona no está en el ámbito
- * (o no existe); `OTRA_EMPRESA` si la persona ya no es de la empresa del trámite (la fila del
- * documento no se podría enlazar: se dice antes de gastar un número).
+ * Los datos con que se resuelve la constancia de un trámite, o el motivo por el que no se puede
+ * emitir, siempre ANTES de gastar un número:
+ *   - `OTRA_EMPRESA` si la persona ya no es de la empresa del trámite, esté su empresa nueva dentro
+ *     del ámbito o fuera (entonces la lectura con ámbito no la trae). No revela nada: quien llama ya
+ *     leyó el trámite con ámbito, y la persona existe (borrarla borra en cascada sus trámites). La
+ *     fila del documento tampoco se podría enlazar: el trigger exige la misma empresa.
+ *   - `INACTIVA` si la persona no está `active` o su `end_date` ya pasó (una constancia de trabajo
+ *     de alguien que ya no trabaja acá es un documento falso). Una salida hoy o futura todavía vale.
+ *   - En el modelo con sueldo, `CONTRATO_TERMINADO` si el contrato vigente tiene `fecha_fin` antes de
+ *     `hoy`. El modelo sin sueldo no lee `rrhh_contratos`.
+ * Las columnas de esas reglas van en las mismas lecturas: ninguna consulta de más.
  *
  * No reutiliza `getDatosDelContrato`: aquella parte de un contrato concreto (lee `rrhh_contratos` por
  * id, y el sueldo siempre), y acá el modelo sin sueldo no puede tocar esa tabla.
@@ -86,19 +102,21 @@ export async function getDatosConstancia(
   tramite: Pick<FilaTramite, 'employee_id' | 'empresa_id'>,
   modelo: ModeloConstancia,
   hoy: string,
-): Promise<ContextoConstancia | Fallo | null> {
+): Promise<ContextoConstancia | Fallo> {
   const employeeId = tramite.employee_id
   const { data: emp, error } = await clienteConAmbito(ambito)
-    .tabla('employees', 'id,first_name,last_name,start_date,empresa_id,puesto_id,departamento_id')
+    .tabla('employees', 'id,first_name,last_name,start_date,empresa_id,puesto_id,departamento_id,status,end_date')
     .eq('id', employeeId)
     .maybeSingle()
   if (error) throw new Error(`No se pudo leer a la persona: ${error.message}`)
   const e = emp as {
     id: string; first_name: string | null; last_name: string | null; start_date: string | null
     empresa_id: string | null; puesto_id: string | null; departamento_id: string | null
+    status: string | null; end_date: string | null
   } | null
-  if (!e || e.id !== employeeId || !e.empresa_id || !alcanzaAEmpresa(ambito, e.empresa_id)) return null
+  if (!e || e.id !== employeeId || !e.empresa_id || !alcanzaAEmpresa(ambito, e.empresa_id)) return OTRA_EMPRESA
   if (e.empresa_id !== tramite.empresa_id) return OTRA_EMPRESA
+  if (e.status !== 'active' || (e.end_date !== null && e.end_date !== undefined && e.end_date < hoy)) return INACTIVA
 
   const sb = getSupabase()
   const nada = Promise.resolve({ data: null, error: null })
@@ -109,7 +127,7 @@ export async function getDatosConstancia(
     e.departamento_id ? sb.from('rrhh_departamentos').select('nombre').eq('id', e.departamento_id).maybeSingle() : nada,
     // El sueldo: solo para el modelo que lo imprime. El de sin sueldo ni siquiera lo pide.
     modelo === 'constancia_con_sueldo'
-      ? sb.from('rrhh_contratos').select('salario_base,moneda').eq('employee_id', employeeId).eq('vigente', true).maybeSingle()
+      ? sb.from('rrhh_contratos').select('salario_base,moneda,fecha_fin').eq('employee_id', employeeId).eq('vigente', true).maybeSingle()
       : nada,
   ])
   for (const r of [expediente, empresa, puesto, depto, contrato]) {
@@ -120,7 +138,8 @@ export async function getDatosConstancia(
   // Doble cerrojo: la fila de la empresa tiene que ser la del trámite.
   const laEmpresa = fe && (fe.id === undefined || fe.id === tramite.empresa_id) ? fe : null
   const legal = (laEmpresa?.razon_social ?? '').trim() || (laEmpresa?.nombre ?? '').trim()
-  const c = contrato.data as { salario_base: number | string | null; moneda: string | null } | null
+  const c = contrato.data as { salario_base: number | string | null; moneda: string | null; fecha_fin?: string | null } | null
+  if (modelo === 'constancia_con_sueldo' && c && typeof c.fecha_fin === 'string' && c.fecha_fin < hoy) return CONTRATO_TERMINADO
   const datos: DatosConstancia = {
     nombre: `${e.first_name ?? ''} ${e.last_name ?? ''}`.trim(),
     identidad: ((expediente.data as { identidad: string | null } | null)?.identidad ?? '').trim(),
@@ -197,7 +216,6 @@ export async function getVistaPreviaConstancia(
   const plantilla = await getPlantillaActiva(tramite.tipo)
   if (!plantilla) return sinPlantilla(tramite.tipo)
   const ctx = await getDatosConstancia(ambito, tramite, tramite.tipo, hoy)
-  if (!ctx) return NO_EXISTE
   if (esFallo(ctx)) return ctx
   // Nunca el dato real: si hay sueldo se muestra enmascarado; si falta, la resolución lo marca.
   const datos: DatosConstancia = {
@@ -264,7 +282,6 @@ export async function emitirConstanciaEn(p: {
   if (!plantilla) return sinPlantilla(t.tipo)
   // 2. Los datos.
   const ctx = await getDatosConstancia(p.ambito, t, t.tipo, p.hoy)
-  if (!ctx) return NO_EXISTE
   if (esFallo(ctx)) return ctx
   const emisor = await nombreDelEmisor(p.ambito, p.email)
 
