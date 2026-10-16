@@ -9,8 +9,15 @@
  * Módulo PURO: sin IO y sin `new Date()`.
  */
 
-/** El patrón de un marcador. Se aceptan espacios adentro: `{{ colaborador }}`, y mayúsculas. */
-const MARCADOR = /\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}/gi
+/**
+ * Un marcador válido es `{{clave}}` con espacios y mayúsculas tolerados (`CLAVE_ESTRICTA`).
+ * Cualquier `{{...}}` de la PLANTILLA, bien o mal formado. Un span que el patrón estricto no
+ * reconoce (`{{nómbre}}`, `{{nombre completo}}`, `{{}}`) es un error de tecleo: se reporta como
+ * desconocido en vez de pasar como literal. Solo se escanea la plantilla, nunca los datos.
+ */
+const SPAN = /\{\{[^{}]*\}\}/g
+const CLAVE_ESTRICTA = /^\s*([a-z_][a-z0-9_]*)\s*$/i
+const MAX_MARCA = 40
 
 /** Los datos con que se resuelve. Un valor vacío o nulo cuenta como FALTANTE, no como blanco. */
 export type DatosMarcadores = Partial<Record<string, string | null>>
@@ -46,8 +53,15 @@ export function resolverMarcadores(
   const usados = new Set<string>()
 
   // Un solo replace con callback: el valor devuelto no se vuelve a escanear.
-  const cuerpo = plantilla.replace(MARCADOR, (_, bruta: string) => {
-    const clave = bruta.toLowerCase()
+  const cuerpo = plantilla.replace(SPAN, (span: string) => {
+    const interior = span.slice(2, -2).trim()
+    const estricta = CLAVE_ESTRICTA.exec(interior)
+    if (!estricta) {
+      const visible = interior === '' ? '(vacío)' : interior.slice(0, MAX_MARCA)
+      desconocidos.add(visible)
+      return marcaDeDesconocido(visible)
+    }
+    const clave = estricta[1].toLowerCase()
     if (!conocidos.has(clave)) {
       desconocidos.add(clave)
       return marcaDeDesconocido(clave)

@@ -72,7 +72,7 @@ export function fechaLarga(iso: string | null | undefined): string {
   const anio = Number(m[1])
   const mes = Number(m[2])
   const dia = Number(m[3])
-  if (mes < 1 || mes > 12 || dia < 1 || dia > diasDelMes(anio, mes)) return ''
+  if (anio < 1000 || mes < 1 || mes > 12 || dia < 1 || dia > diasDelMes(anio, mes)) return ''
   return `${dia} de ${MESES[mes - 1]} de ${m[1]}`
 }
 
@@ -83,7 +83,7 @@ export function fechaLarga(iso: string | null | undefined): string {
  * a HNL/USD); no se adivina ni se traduce.
  */
 export function sueldoDeConstancia(salario: number | null | undefined, moneda: string | null | undefined): string {
-  if (salario === null || salario === undefined || !Number.isFinite(salario) || salario <= 0) return ''
+  if (salario === null || salario === undefined || !Number.isFinite(salario) || Math.round(salario * 100) <= 0) return ''
   const monto = montoDeContrato(salario)
   const m = (moneda ?? '').trim()
   return monto === '' || m === '' ? '' : `${m} ${monto}`

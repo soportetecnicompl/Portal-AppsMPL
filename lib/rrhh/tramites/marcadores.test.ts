@@ -56,6 +56,12 @@ describe('los marcadores de la constancia', () => {
     expect(sinPendientes(r)).toBe(false)
   })
 
+  it('una constancia con un marcador mal formado no está lista', () => {
+    const r = resolverConstancia('{{nómbre}}', 'constancia_sin_sueldo', DATOS)
+    expect(r.desconocidos).toEqual(['nómbre'])
+    expect(sinPendientes(r)).toBe(false)
+  })
+
   it('un dato con llaves no se vuelve a expandir', () => {
     const r = resolverConstancia('{{nombre}}', 'constancia_con_sueldo', { ...DATOS, nombre: '{{sueldo}}', sueldo: SUELDO })
     expect(r.cuerpo).toBe('{{sueldo}}')
@@ -89,6 +95,12 @@ describe('fechaLarga', () => {
     expect(fechaLarga('2000-02-29')).toBe('29 de febrero de 2000')
   })
 
+  it('rechaza años menores de 1000', () => {
+    expect(fechaLarga('0999-05-01')).toBe('')
+    expect(fechaLarga('0000-01-01')).toBe('')
+    expect(fechaLarga('1000-01-01')).toBe('1 de enero de 1000')
+  })
+
   it('vacía si no hay fecha o no es una fecha', () => {
     for (const x of [
       null, undefined, '', '2026-13-01', '2026-00-10', '2026-10-00', '2026-04-31', '2026-02-31',
@@ -107,7 +119,7 @@ describe('sueldoDeConstancia', () => {
   })
 
   it('un salario cero, negativo o no numérico nunca se imprime: vacío', () => {
-    for (const s of [0, -1, NaN, Infinity]) expect(sueldoDeConstancia(s, 'HNL')).toBe('')
+    for (const s of [0, -1, NaN, Infinity, 0.004, 0.0049]) expect(sueldoDeConstancia(s, 'HNL')).toBe('')
   })
 
   it('la moneda viene del dato; un código desconocido no se adivina ni revienta', () => {
