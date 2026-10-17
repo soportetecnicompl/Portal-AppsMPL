@@ -191,6 +191,29 @@ describe('Campana', () => {
     expect(screen.getByRole('status')).toHaveTextContent('2 pendientes')
   })
 
+  it('si el conteo se rechaza (red caída), se queda el número, no hay rechazo sin manejar y el siguiente cuenta', async () => {
+    const sinManejar = vi.fn()
+    process.on('unhandledRejection', sinManejar)
+    try {
+      m.contar.mockRejectedValueOnce(new Error('Failed to fetch')).mockResolvedValueOnce(6)
+      const { rerender } = montar(2)
+      m.ruta = '/portales/rrhh/vacaciones'
+      rerender()
+      await waitFor(() => expect(m.contar).toHaveBeenCalledTimes(1))
+      await new Promise(r => setTimeout(r, 0))
+      expect(screen.getByRole('button', { name: 'Notificaciones: 2 pendientes' })).toBeInTheDocument()
+      expect(screen.getByRole('status')).toHaveTextContent('2 pendientes')
+
+      m.ruta = '/portales/rrhh/tramites'
+      rerender()
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Notificaciones: 6 pendientes' })).toBeInTheDocument())
+      await new Promise(r => setTimeout(r, 0))
+      expect(sinManejar).not.toHaveBeenCalled()
+    } finally {
+      process.off('unhandledRejection', sinManejar)
+    }
+  })
+
   it('dos navegaciones seguidas: gana la última aunque la primera responda después', async () => {
     let resolverPrimera: (n: number) => void = () => {}
     m.contar

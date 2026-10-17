@@ -50,7 +50,11 @@ export function NotificacionesProvider({ contadorInicial, children }: { contador
     rutaContada.current = pathname
     let vigente = true
     // `null` es un conteo fallido: se queda el último número, no baja a 0 ni anuncia "0 pendientes".
-    contarMisPendientes().then(n => { if (vigente && n !== null) setContador(n) })
+    contarMisPendientes()
+      .then(n => { if (vigente && n !== null) setContador(n) })
+      // La Server Action sí se rechaza en el cliente si la red o el despliegue fallan: si la red
+      // falla, se conserva el último número.
+      .catch(() => {})
     return () => { vigente = false }
   }, [pathname])
 
