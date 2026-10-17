@@ -102,8 +102,6 @@ export function pendientesPorResolver(
     for (const i of e.incapacidades) {
       if (!visible(i.employee_id)) continue
       if (!transicionIncapacidadValida(i.estado as EstadoIncapacidad, 'registrada')) continue
-      // Una ya registrada también transita a 'anulada', pero no está por confirmar.
-      if (i.estado !== 'reportada') continue
       salida.push({
         clave: `incapacidad:${i.id}`,
         clase: 'incapacidad',
@@ -164,8 +162,8 @@ export function loMio(e: Filas, tope: number): ItemPropio[] {
   }))
   const tramites: ItemPropio[] = nuevosPrimero(e.tramites).map(t => ({
     clave: `tramite:${t.id}`,
-    etiqueta: TIPO_TRAMITE_META[t.tipo].label,
-    estado: ESTADO_TRAMITE_META[t.estado].label,
+    etiqueta: TIPO_TRAMITE_META[t.tipo]?.label ?? t.tipo,
+    estado: ESTADO_TRAMITE_META[t.estado]?.label ?? t.estado,
     detalle: `Pedido el ${fechaEnHonduras(new Date(t.created_at))}`,
     href: '/portales/rrhh/mis-tramites',
     creada: t.created_at,

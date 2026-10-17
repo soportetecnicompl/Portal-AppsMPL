@@ -7,6 +7,7 @@ import { loMio, pendientesPorResolver } from './pendientes'
 const ANA = '11111111-1111-4111-8111-111111111111' // jefatura
 const BETO = '22222222-2222-4222-8222-222222222222'
 const CARLA = '33333333-3333-4333-8333-333333333333'
+const DIEGO = '55555555-5555-4555-8555-555555555555'
 const EMPRESA = '44444444-4444-4444-8444-444444444444'
 
 const nombres = new Map([
@@ -19,8 +20,8 @@ const solicitud = (id: string, employee_id: string, extra: Record<string, unknow
   solicitante_email: employee_id === ANA ? 'ana@mpl.hn' : 'carla@mpl.hn',
   created_at: '2026-10-10T15:00:00Z', ...extra,
 })
-const incapacidad = (id: string, employee_id: string, estado = 'reportada') => ({
-  id, employee_id, estado, desde: '2026-10-11', hasta: '2026-10-13', created_at: '2026-10-11T15:00:00Z',
+const incapacidad = (id: string, employee_id: string, estado = 'reportada', created_at = '2026-10-11T15:00:00Z') => ({
+  id, employee_id, estado, desde: '2026-10-11', hasta: '2026-10-13', created_at,
 })
 const tramite = (id: string, employee_id: string, extra: Partial<FilaTramite> = {}): FilaTramite => ({
   id, empresa_id: EMPRESA, employee_id, tipo: 'libre', estado: 'pendiente', asunto: 'a', descripcion: 'd',
@@ -112,10 +113,47 @@ describe('pendientesPorResolver', () => {
     const r = pendientesPorResolver({
       actor: actorDe('admin_rrhh', 'admin@mpl.hn', null),
       alcance: alcanceTodos(),
-      nombres, ...filas,
+      nombres,
+      solicitudes: [solicitud('s-carla', CARLA)], // 10 oct
+      incapacidades: [incapacidad('i-carla', CARLA, 'reportada', '2026-10-09T15:00:00Z')],
+      tramites: [tramite('t-ana', ANA)], // 12 oct
     })
-    const creadas = r.map(p => p.creada)
-    expect(creadas).toEqual([...creadas].sort())
+    expect(r.map(p => p.clave)).toEqual(['incapacidad:i-carla', 'solicitud:s-carla', 'tramite:t-ana'])
+  })
+
+  it('lo que está fuera del alcance de la jefatura no cuenta, aunque esté en el padrón', () => {
+    const conDiego = new Map(nombres).set(DIEGO, { nombre: 'Diego', empresaId: EMPRESA })
+    const r = pendientesPorResolver({
+      actor: actorDe('jefatura', 'ana@mpl.hn', ANA),
+      alcance: alcanceEquipo([ANA, CARLA]),
+      nombres: conDiego,
+      solicitudes: [solicitud('s-diego', DIEGO, { solicitante_email: 'diego@mpl.hn' })],
+      incapacidades: [incapacidad('i-diego', DIEGO)],
+      tramites: [tramite('t-diego', DIEGO, { solicitante_email: 'diego@mpl.hn' })],
+    })
+    expect(r).toEqual([])
+    // Y con alcance total, las mismas filas sí cuentan (el filtro era el alcance).
+    const todos = pendientesPorResolver({
+      actor: actorDe('admin_rrhh', 'admin@mpl.hn', null),
+      alcance: alcanceTodos(),
+      nombres: conDiego,
+      solicitudes: [solicitud('s-diego', DIEGO, { solicitante_email: 'diego@mpl.hn' })],
+      incapacidades: [incapacidad('i-diego', DIEGO)],
+      tramites: [tramite('t-diego', DIEGO, { solicitante_email: 'diego@mpl.hn' })],
+    })
+    expect(todos).toHaveLength(3)
+  })
+
+  it('analista sin acceso a compensación sí cuenta una constancia con sueldo (puede rechazarla)', () => {
+    const base = actorDe('analista_rrhh', 'rrhh@mpl.hn', null)
+    const analista = { ...base, perms: { ...base.perms, canSeeCompensation: false } }
+    const r = pendientesPorResolver({
+      actor: analista,
+      alcance: alcanceTodos(),
+      nombres, solicitudes: [], incapacidades: [],
+      tramites: [tramite('t-sueldo', CARLA, { tipo: 'constancia_con_sueldo' })],
+    })
+    expect(r.map(p => p.clave)).toEqual(['tramite:t-sueldo'])
   })
 })
 
@@ -144,5 +182,32 @@ describe('loMio', () => {
       incapacidades: [], tramites: [],
     }, 1)
     expect(r.map(i => i.clave)).toEqual(['solicitud:nuevo'])
+  })
+
+  it('incapacidades: el estado tal cual, sin diagnóstico ni motivo', () => {
+    const fila = { ...incapacidad('i1', ANA, 'registrada'), diagnostico: 'SECRETO', motivo: 'SECRETO' }
+    const r = loMio({ solicitudes: [], tramites: [], incapacidades: [fila] }, 10)
+    expect(r).toHaveLength(1)
+    expect(r[0]).toMatchObject({ clave: 'incapacidad:i1', estado: 'registrada', detalle: '2026-10-11 al 2026-10-13' })
+    expect(JSON.stringify(r)).not.toContain('SECRETO')
+  })
+
+  it('el orden global es descendente entre clases', () => {
+    const r = loMio({
+      solicitudes: [solicitud('s', ANA, { created_at: '2026-10-10T15:00:00Z' })],
+      incapacidades: [incapacidad('i', ANA, 'reportada', '2026-10-13T15:00:00Z')],
+      tramites: [tramite('t', ANA, { created_at: '2026-10-12T15:00:00Z' })],
+    }, 10)
+    expect(r.map(i => i.clave)).toEqual(['incapacidad:i', 'tramite:t', 'solicitud:s'])
+  })
+
+  it('un tipo o estado desconocido no lanza', () => {
+    const r = loMio({
+      solicitudes: [solicitud('s', ANA, { estado: 'raro' })],
+      incapacidades: [],
+      tramites: [tramite('t', ANA, { tipo: 'nuevo' as never, estado: 'otro' as never })],
+    }, 10)
+    expect(r.find(i => i.clave === 'tramite:t')).toMatchObject({ etiqueta: 'nuevo', estado: 'otro' })
+    expect(r.find(i => i.clave === 'solicitud:s')?.estado).toBe('raro')
   })
 })
