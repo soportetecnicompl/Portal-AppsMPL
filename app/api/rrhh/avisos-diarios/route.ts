@@ -5,13 +5,14 @@ import {
   correrAvisosDeVencimiento, correrRecordatoriosDeFirma,
 } from '@/lib/rrhh/avisos-server'
 import { mezclarRondasVencidas } from '@/lib/rrhh/pulse/mezcla-server'
+import { purgarNotificacionesLeidas } from '@/lib/rrhh/notificaciones-server'
 
 /**
  * El disparador automático de los avisos diarios del módulo.
  *
- * Hoy son tres: el vencimiento de vacaciones, las evaluaciones enviadas sin firmar y la mezcla de
+ * Hoy son cuatro: el vencimiento de vacaciones, las evaluaciones enviadas sin firmar y la mezcla de
  * las rondas del Pulse que terminaron por fecha (`rrhh_pulse_mezclar`, sin que nadie abra la
- * página). Van en UN endpoint y no en tres porque el plan de Vercel limita cuántos crons se pueden
+ * página) y la purga de notificaciones leídas de más de 90 días. Van en UN endpoint y no en cuatro porque el plan de Vercel limita cuántos crons se pueden
  * declarar, y porque las preguntas se hacen a la misma hora todos los días: partirlas gastaría
  * cupos para no ganar nada. La mezcla es independiente de los avisos: corre aunque ellos fallen,
  * y su fallo no cancela la respuesta de ellos.
@@ -96,8 +97,22 @@ export async function GET(request: Request) {
     mezcla = { error: e instanceof Error ? e.message : 'La mezcla del Pulse falló' }
   }
 
-  if (!avisos.ok) return NextResponse.json({ error: avisos.error, mezcla }, { status: 500 })
-  return NextResponse.json({ hoy, vencimientos: avisos.vencimientos, firmas: avisos.firmas, mezcla })
+  // Cuarto paso: la purga de notificaciones leídas (90 días; la función SQL no toca las no leídas).
+  // Independiente de los otros: envuelta, y su fallo —lanzado o devuelto— se registra y se informa
+  // en el cuerpo sin cambiar el estado de la respuesta.
+  let notificaciones: Awaited<ReturnType<typeof purgarNotificacionesLeidas>>
+  try {
+    notificaciones = await purgarNotificacionesLeidas()
+    if ('error' in notificaciones) console.error('[notificaciones] la purga devolvió error', notificaciones.error)
+  } catch (e) {
+    console.error('[notificaciones] la purga diaria falló', e instanceof Error ? e.message : 'error desconocido')
+    notificaciones = { error: e instanceof Error ? e.message : 'La purga de notificaciones falló' }
+  }
+
+  if (!avisos.ok) return NextResponse.json({ error: avisos.error, mezcla, notificaciones }, { status: 500 })
+  return NextResponse.json({
+    hoy, vencimientos: avisos.vencimientos, firmas: avisos.firmas, mezcla, notificaciones,
+  })
 }
 
 /**
