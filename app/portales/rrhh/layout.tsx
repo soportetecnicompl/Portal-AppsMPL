@@ -75,7 +75,8 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
       <div className="flex h-dvh overflow-hidden bg-page">
         <RrhhSidebar alcance={alcance.tipo} puedeAnalitica={puedeVerAnalitica(perms.role)} puedePulse={puedeVerResultadosPulse(perms.role)} puedeTramites={puedeResolverTramites(perms.role)} puedeMisTramites={puedePedirTramites(perms.role)} colapsadoInicial={colapsado} />
         <main className="flex-1 overflow-y-auto flex flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
-          <div className="hidden md:flex justify-end">
+          {/* Buscar y la campana, solo en el computador: en el celular los reemplaza la barra inferior. */}
+          <div className="hidden md:flex justify-end items-center gap-2 px-6 pt-3">
             <BotonBuscarEscritorio />
             <Campana />
           </div>

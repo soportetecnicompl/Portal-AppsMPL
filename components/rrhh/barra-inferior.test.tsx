@@ -11,7 +11,7 @@ import { NotificacionesProvider } from './notificaciones'
 vi.mock('@/lib/rrhh/buscador-actions', () => ({ buscarRrhh: vi.fn() }))
 vi.mock('@/lib/rrhh/notificaciones-actions', () => ({
   contarMisPendientes: vi.fn(async () => 0),
-  listarMisNotificaciones: vi.fn(async () => []),
+  listarMisNotificaciones: vi.fn(async () => ({ ok: true, avisos: [] })),
   marcarNotificacionLeida: vi.fn(),
   marcarTodasLeidas: vi.fn(),
 }))

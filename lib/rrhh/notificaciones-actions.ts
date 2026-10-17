@@ -16,15 +16,18 @@ import { contarPendientesDe } from './pendientes-server'
 
 const idSchema = z.uuidv4()
 const ID_INVALIDO = 'La notificación no es válida'
-const SIN_SESION = 'No se pudo comprobar tu sesión: vuelve a iniciar sesión'
+const SIN_SESION = 'No se pudo comprobar tu acceso. Inténtalo de nuevo.'
 const NO_SE_PUDO = 'No se pudo marcar la notificación. Inténtalo de nuevo en un momento.'
 
 function registrar(que: string, e: unknown) {
   console.error(`[campana] ${que}:`, e instanceof Error ? e.message : 'error desconocido')
 }
 
-/** Lo que hay por resolver más el Pulse sin responder. 0 si no hay sesión o algo falla. */
-export async function contarMisPendientes(): Promise<number> {
+/**
+ * Lo que hay por resolver más el Pulse sin responder. `null` si no hay sesión o algo falla: la
+ * campana conserva entonces el último número conocido en vez de bajar a 0.
+ */
+export async function contarMisPendientes(): Promise<number | null> {
   try {
     const ctx = await requireRrhhPerms()
     // En alcance propio el guard ya resolvió quién es: no se vuelve a pedir.
@@ -32,18 +35,21 @@ export async function contarMisPendientes(): Promise<number> {
     return await contarPendientesDe(ctx, miId, fechaEnHonduras())
   } catch (e) {
     registrar('no se pudo contar los pendientes', e)
-    return 0
+    return null
   }
 }
 
-/** Las últimas 20 notificaciones propias. Lista vacía si no hay sesión o la base falla. */
-export async function listarMisNotificaciones(): Promise<NotificacionVisible[]> {
+/**
+ * Las últimas 20 notificaciones propias. `{ ok: false }` (sin el motivo) si no hay sesión o la base
+ * falla: así la campana no confunde "no se pudo leer" con "no tenés avisos".
+ */
+export async function listarMisNotificaciones(): Promise<{ ok: true; avisos: NotificacionVisible[] } | { ok: false }> {
   try {
     const { ambito, email } = await requireRrhhPerms()
-    return await listarNotificacionesDe(ambito, email, 20)
+    return { ok: true, avisos: await listarNotificacionesDe(ambito, email, 20) }
   } catch (e) {
     registrar('no se pudo listar las notificaciones', e)
-    return []
+    return { ok: false }
   }
 }
 

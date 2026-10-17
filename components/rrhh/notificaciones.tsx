@@ -12,8 +12,9 @@ import {
  *
  * El NÚMERO son los pendientes reales (lo que hay por resolver más el Pulse sin responder): el
  * layout lo calcula en el servidor al cargar y el provider lo vuelve a pedir cada vez que cambia la
- * ruta. Sin tiempo real. La LISTA de la campana sale de las notificaciones guardadas; marcar una como
- * leída no cambia el número (leer un aviso no resuelve nada).
+ * ruta (si ese conteo falla, se queda el último número conocido). Sin tiempo real. La LISTA de la
+ * campana sale de las notificaciones guardadas; marcar una como leída no cambia el número (leer un
+ * aviso no resuelve nada).
  *
  * `useContadorPendientes()` devuelve null fuera del provider: la barra inferior y la campana siguen
  * funcionando sin él (sin insignia la primera, sin campana la segunda).
@@ -48,10 +49,8 @@ export function NotificacionesProvider({ contadorInicial, children }: { contador
     if (rutaContada.current === pathname) return
     rutaContada.current = pathname
     let vigente = true
-    contarMisPendientes()
-      .then(n => { if (vigente) setContador(n) })
-      // La acción no lanza; si la red falla, se queda el último número conocido.
-      .catch(() => {})
+    // `null` es un conteo fallido: se queda el último número, no baja a 0 ni anuncia "0 pendientes".
+    contarMisPendientes().then(n => { if (vigente && n !== null) setContador(n) })
     return () => { vigente = false }
   }, [pathname])
 
@@ -64,10 +63,15 @@ export function NotificacionesProvider({ contadorInicial, children }: { contador
   )
 }
 
-type Aviso = Awaited<ReturnType<typeof listarMisNotificaciones>>[number]
+type Aviso = Extract<Awaited<ReturnType<typeof listarMisNotificaciones>>, { ok: true }>['avisos'][number]
 
-/** Solo rutas internas: el href viene de la base y no se navega a otro sitio con él. */
-const esRutaInterna = (href: string) => href.startsWith('/') && !href.startsWith('//')
+/**
+ * Solo rutas internas: el href viene de la base y no se navega a otro sitio con él. La barra
+ * invertida tampoco: el navegador la lee como `/`, y `/\otro.sitio` sería `//otro.sitio`.
+ */
+const esRutaInterna = (href: string) => href.startsWith('/') && !href.startsWith('//') && !href.includes('\\')
+
+const NO_SE_PUDO_LISTAR = 'No se pudieron cargar los avisos.'
 
 /** La campana del computador, arriba junto a Buscar; en el celular el número va en la barra inferior. */
 export function Campana() {
@@ -104,8 +108,12 @@ export function Campana() {
     if (!abierto) return
     let vigente = true
     listarMisNotificaciones()
-      .then(lista => { if (vigente) setAvisos(lista) })
-      .catch(() => { if (vigente) setAvisos([]) })
+      .then(r => {
+        if (!vigente) return
+        if (r.ok) setAvisos(r.avisos)
+        else setError(NO_SE_PUDO_LISTAR)
+      })
+      .catch(() => { if (vigente) setError(NO_SE_PUDO_LISTAR) })
     return () => { vigente = false }
   }, [abierto])
 
@@ -155,7 +163,7 @@ export function Campana() {
   const hayNoLeidos = avisos?.some(a => !a.leida) ?? false
 
   return (
-    <div ref={contenedor} className="relative hidden md:flex -ml-4 pt-3 pr-6">
+    <div ref={contenedor} className="relative">
       <button
         ref={boton}
         type="button"
@@ -182,7 +190,7 @@ export function Campana() {
           role="dialog"
           aria-label="Notificaciones"
           tabIndex={-1}
-          className="absolute right-6 top-full mt-2 z-40 w-80 max-h-[70vh] overflow-y-auto bg-ink-0 border border-brand-10 rounded-md shadow-4 outline-none"
+          className="absolute right-0 top-full mt-2 z-40 w-80 max-h-[70vh] overflow-y-auto bg-ink-0 border border-brand-10 rounded-md shadow-4 outline-none"
         >
           <div className="flex items-center justify-between gap-2 px-4 py-2 border-b border-brand-10">
             <span className="text-[14px] font-bold text-brand-100">Notificaciones</span>

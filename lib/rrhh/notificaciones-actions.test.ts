@@ -57,12 +57,13 @@ beforeEach(() => {
 afterEach(() => consola.mockRestore())
 
 describe('acciones de la campana', () => {
-  it('sin sesión, el contador es 0 y la lista vacía', async () => {
+  it('sin sesión, el contador es null y la lista falla (sin motivo)', async () => {
     m.falloGuard = new m.ErrorRrhh('no_autenticado', 'No autenticado')
-    expect(await contarMisPendientes()).toBe(0)
-    expect(await listarMisNotificaciones()).toEqual([])
-    expect((await marcarNotificacionLeida(ID)).ok).toBe(false)
-    expect((await marcarTodasLeidas()).ok).toBe(false)
+    expect(await contarMisPendientes()).toBeNull()
+    expect(await listarMisNotificaciones()).toEqual({ ok: false })
+    const SIN_SESION = { ok: false, error: 'No se pudo comprobar tu acceso. Inténtalo de nuevo.' }
+    expect(await marcarNotificacionLeida(ID)).toEqual(SIN_SESION)
+    expect(await marcarTodasLeidas()).toEqual(SIN_SESION)
     expect(m.contarPendientesDe).not.toHaveBeenCalled()
     expect(m.listarNotificacionesDe).not.toHaveBeenCalled()
     expect(m.marcarLeidaDe).not.toHaveBeenCalled()
@@ -75,21 +76,21 @@ describe('acciones de la campana', () => {
     expect(m.contarPendientesDe).toHaveBeenCalledWith(CTX, MI_ID, expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/))
   })
 
-  it('si algo falla detrás del guard, el contador es 0 y no lanza', async () => {
+  it('si algo falla detrás del guard, el contador es null y no lanza', async () => {
     m.miColaboradorId.mockRejectedValue(new Error('base en pausa'))
-    expect(await contarMisPendientes()).toBe(0)
+    expect(await contarMisPendientes()).toBeNull()
     expect(consola).toHaveBeenCalled()
   })
 
   it('la lista va con el correo y el ámbito de la sesión, hasta 20', async () => {
     m.listarNotificacionesDe.mockResolvedValue([{ id: ID }])
-    expect(await listarMisNotificaciones()).toEqual([{ id: ID }])
+    expect(await listarMisNotificaciones()).toEqual({ ok: true, avisos: [{ id: ID }] })
     expect(m.listarNotificacionesDe).toHaveBeenCalledWith(AMBITO, SESION, 20)
   })
 
-  it('si la base falla, la lista sale vacía', async () => {
+  it('si la base falla, la lista dice que falló, sin el mensaje de la base', async () => {
     m.listarNotificacionesDe.mockRejectedValue(new Error('No se pudieron leer tus notificaciones: timeout'))
-    expect(await listarMisNotificaciones()).toEqual([])
+    expect(await listarMisNotificaciones()).toEqual({ ok: false })
     expect(consola).toHaveBeenCalled()
   })
 

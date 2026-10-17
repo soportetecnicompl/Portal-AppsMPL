@@ -69,22 +69,23 @@ export function BuscadorProvider({ children }: { children: React.ReactNode }) {
   )
 }
 
-/** El botón del escritorio, a la derecha arriba del contenido; en el celular lo reemplaza la barra inferior. */
+/**
+ * El botón del escritorio. Dónde va (arriba a la derecha, junto a la campana, y oculto en el
+ * celular, donde lo reemplaza la barra inferior) lo decide el contenedor del layout de RRHH.
+ */
 export function BotonBuscarEscritorio() {
   const buscador = useBuscador()
   if (!buscador) return null
   return (
-    <div className="hidden md:flex justify-end px-6 pt-3">
-      <button
-        type="button"
-        onClick={buscador.abrir}
-        className="flex items-center gap-2 min-h-9 px-3 rounded-md border border-brand-10 bg-ink-0 text-[13px] text-ink-60 hover:text-brand-100"
-      >
-        <Search className="w-4 h-4" strokeWidth={2} aria-hidden />
-        Buscar
-        <kbd className="ml-2 rounded border border-brand-10 px-1.5 text-[11px] text-ink-40">Ctrl K</kbd>
-      </button>
-    </div>
+    <button
+      type="button"
+      onClick={buscador.abrir}
+      className="flex items-center gap-2 min-h-9 px-3 rounded-md border border-brand-10 bg-ink-0 text-[13px] text-ink-60 hover:text-brand-100"
+    >
+      <Search className="w-4 h-4" strokeWidth={2} aria-hidden />
+      Buscar
+      <kbd className="ml-2 rounded border border-brand-10 px-1.5 text-[11px] text-ink-40">Ctrl K</kbd>
+    </button>
   )
 }
 
