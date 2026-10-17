@@ -75,3 +75,32 @@ describe('estructura de lib/auth/proveedores.ts', () => {
     expect(usos[0]).toBeGreaterThan(guard)
   })
 })
+
+describe('estructura de next.config.*', () => {
+  const archivos = ['next.config.ts', 'next.config.js', 'next.config.mjs', 'next.config.cjs'].filter(a => {
+    try {
+      leer(a)
+      return true
+    } catch {
+      return false
+    }
+  })
+
+  it('existe exactamente uno', () => {
+    expect(archivos).toEqual(['next.config.ts'])
+  })
+
+  /**
+   * `experimental.allowDevelopmentBuild` deja que `next build` corra con NODE_ENV=development. Con eso
+   * la condición "NODE_ENV no es production" del guard dejaría de valer en un build, y el acceso de
+   * pruebas podría quedar encendido en un despliegue. No se usa; si alguien lo agrega, esto falla.
+   */
+  it('ninguno menciona allowDevelopmentBuild', () => {
+    for (const a of archivos) expect(leer(a), a).not.toMatch(/allowDevelopmentBuild/)
+  })
+
+  /** Sin esto `next dev` escribe AGENTS.md y CLAUDE.md en la raíz cada vez (Next 16.3). */
+  it('apaga agentRules', () => {
+    expect(leer('next.config.ts')).toMatch(/agentRules:\s*false/)
+  })
+})
