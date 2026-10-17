@@ -245,7 +245,7 @@ describe('rechazarPorProveedor', () => {
 })
 
 describe('autorizarUsuarioDePrueba', () => {
-  const fila = { id: 'u-1', email: 'admin@prueba.local', name: 'Admin', active: true }
+  const fila = { id: 'u-1', email: 'admin@prueba.local', full_name: 'Admin', active: true }
 
   it('con guard, correo de la lista y fila activa: devuelve el usuario', async () => {
     const buscar = vi.fn().mockResolvedValue(fila)

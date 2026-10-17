@@ -144,7 +144,7 @@ export function rechazarPorProveedor(
 export interface FilaUsuarioPortal {
   id: string
   email: string
-  name?: string | null
+  full_name?: string | null
   active: boolean
 }
 
@@ -173,5 +173,5 @@ export async function autorizarUsuarioDePrueba(
   if (!fila || !fila.active) return null
   if (normalizarCorreo(fila.email) !== email) return null
 
-  return { id: fila.id, email, name: fila.name?.trim() || email }
+  return { id: fila.id, email, name: fila.full_name?.trim() || email }
 }
