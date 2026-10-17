@@ -2,7 +2,7 @@ import 'server-only'
 import { auth } from '@/auth'
 import { getPortalUserByEmail, getPortalRoleByKey } from '@/lib/portal-admin/queries'
 import { getSupabase } from '@/lib/supabase/server'
-import { buildPerms, rolDeClave, type Perms, type RrhhRole } from './permissions'
+import { componerPerms, rolDeClave, type Perms, type RrhhRole } from './permissions'
 import {
   alcanceEquipo,
   alcancePropio,
@@ -119,24 +119,10 @@ export async function requireRrhhPerms(): Promise<ContextoRrhh> {
   // propio, cero escrituras) en lugar de heredar permisos por descarte.
   const role: RrhhRole = isSuperAdmin ? ROL_SUPER_ADMIN : rolDeClave(access?.role)
 
-  const codigo = buildPerms(role)
   const dbRole = await getPortalRoleByKey(PORTAL_ID, role)
-  const perms: Perms = dbRole
-    ? {
-        role,
-        canCreate: dbRole.can_create,
-        canEdit: dbRole.can_edit,
-        canDelete: dbRole.can_delete,
-        canTicket: dbRole.can_ticket,
-        // Las cuatro columnas de abajo pueden no existir todavía en la base: `can_approve` la
-        // agregó la Fase 0 (que puede no haber corrido en la nube) y las dos de RRHH las agrega
-        // la migración del Incremento 0. Se leen con tipo real —sin el cast `as unknown as` de
-        // ordenes-trabajo/layout.tsx— y con el mismo fallback de código que usa el resto del repo.
-        canApprove: dbRole.can_approve ?? codigo.canApprove,
-        canPayroll: dbRole.can_payroll ?? codigo.canPayroll,
-        canSeeCompensation: dbRole.can_see_compensation ?? codigo.canSeeCompensation,
-      }
-    : codigo
+  // Las columnas que pueden no existir todavía en la base (`can_approve`, las dos de RRHH) caen al
+  // fallback de código dentro de `componerPerms`, que comparte esta composición con otros lectores.
+  const perms: Perms = componerPerms(role, dbRole)
 
   if (isSuperAdmin && !SUPER_ADMIN_VE_COMPENSACION) {
     perms.canSeeCompensation = false
@@ -228,8 +214,27 @@ async function getEmployeeIdPorEmail(email: string): Promise<string | null> {
   return (data?.id as string | undefined) ?? null
 }
 
-/** El organigrama completo: dos columnas del padrón. Ver LIMITE_PADRON. */
-async function getAristasMando(): Promise<AristaMando[]> {
+/**
+ * El vínculo de VARIAS personas a la vez: correo normalizado → `employees.id`. Por trozos de 80
+ * para no desbordar la URL de PostgREST. Sin ámbito, por el mismo motivo que
+ * `getEmployeeIdPorEmail`: resuelve el vínculo de OTRAS personas para saber si su alcance llega al
+ * sujeto, y devuelve solo `id` y `email`, no datos de nadie.
+ */
+export async function getEmployeeIdsPorEmails(emails: readonly string[]): Promise<Map<string, string>> {
+  const mapa = new Map<string, string>()
+  const normalizados = [...new Set(emails.map(normalizarEmail))]
+  for (let i = 0; i < normalizados.length; i += 80) {
+    const trozo = normalizados.slice(i, i + 80)
+    const { data } = await getSupabase().from('employees').select('id,email').in('email', trozo)
+    for (const fila of (data ?? []) as { id: string; email: string }[]) {
+      mapa.set(normalizarEmail(fila.email), fila.id)
+    }
+  }
+  return mapa
+}
+
+/** El organigrama completo: dos columnas del padrón. Ver LIMITE_PADRON. Exportada para quien necesita caminar la cadena de mando de otras personas. */
+export async function getAristasMando(): Promise<AristaMando[]> {
   const { data } = await getSupabase()
     .from('employees')
     .select(COLUMNAS_MANDO)

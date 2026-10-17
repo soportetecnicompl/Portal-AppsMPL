@@ -112,8 +112,10 @@ export interface ArchivoExento {
 export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // Resuelve el vínculo correo→employee_id y la cadena de mando ANTES de que exista un ámbito:
   // es lo que lo produce. Filtrar acá sería circular. Lee dos columnas (id, jefe_id) y un id por
-  // correo — no devuelve datos de nadie. Las dos apariciones son esas dos consultas.
-  { ruta: 'lib/rrhh/guard.ts', apariciones: 2 },
+  // correo — no devuelve datos de nadie. Las tres apariciones son esas consultas: el vínculo de una persona, el
+  // de varias a la vez (`getEmployeeIdsPorEmails`, que solo trae `id,email` para saber si el alcance
+  // de OTRAS personas llega al sujeto) y el organigrama.
+  { ruta: 'lib/rrhh/guard.ts', apariciones: 3 },
   //
   // Tres consultas SIN ámbito, a propósito:
   //
