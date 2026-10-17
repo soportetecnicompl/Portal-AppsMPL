@@ -102,3 +102,20 @@ describe('.gitignore', () => {
     expect(gi).toMatch(/^\/\.pruebas\/$/m)
   })
 })
+
+describe('cable trampa de supabase/seed-pruebas.sql', () => {
+  const seed = readFileSync(path.join(RAIZ, 'supabase', 'seed-pruebas.sql'), 'utf8')
+  const cable = seed.slice(0, seed.indexOf('-- 1. Las tres empresas'))
+
+  it('va antes de cualquier escritura', () => {
+    expect(cable).not.toMatch(/\b(insert|update|delete)\s/i)
+  })
+
+  it('en employees, un correo NULL cuenta como real', () => {
+    expect(cable).toMatch(/from employees where email is null or email not like '%@prueba\.local'/)
+  })
+
+  it('en portal_users también, con la única excepción de la fila que crean las migraciones', () => {
+    expect(cable).toMatch(/from portal_users\s+where email is null\s+or \(email not like '%@prueba\.local' and lower\(btrim\(email\)\) <> 'soportetecnico@mpl\.hn'\)/)
+  })
+})

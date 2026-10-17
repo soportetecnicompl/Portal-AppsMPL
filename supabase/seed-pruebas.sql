@@ -24,10 +24,22 @@ begin;
 -- ──────────────────────────────────────────────────────────────
 -- 0. Cable trampa: esto es la base de pruebas, o no se toca nada.
 -- ──────────────────────────────────────────────────────────────
+-- Un correo NULL cuenta como real: `null not like ...` es NULL, no true, y sin el `is null` una
+-- fila sin correo pasaría el cable sin tocarlo.
+-- En portal_users se tolera UNA sola fila ajena: soportetecnico@mpl.hn, que la crean las propias
+-- migraciones (20240110000000_portal_users y 20260821000000_super_admin_guardrail). Cualquier otra
+-- persona real es señal de que esto es una base de verdad.
 do $$
 begin
-  if exists (select 1 from employees where email not like '%@prueba.local') then
+  if exists (select 1 from employees where email is null or email not like '%@prueba.local') then
     raise exception 'seed-pruebas: hay empleados que no son @prueba.local. Esta NO es la base local de pruebas: no se aplica nada.';
+  end if;
+  if exists (
+    select 1 from portal_users
+     where email is null
+        or (email not like '%@prueba.local' and lower(btrim(email)) <> 'soportetecnico@mpl.hn')
+  ) then
+    raise exception 'seed-pruebas: hay usuarios del portal que no son @prueba.local. Esta NO es la base local de pruebas: no se aplica nada.';
   end if;
 end $$;
 
