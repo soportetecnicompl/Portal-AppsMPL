@@ -53,6 +53,10 @@ const modo = process.argv.includes('--parar')
 /** Versión = dígitos antes del primer guion bajo. Lo mismo que exige la CLI. */
 const CON_VERSION = /^(\d+)_.+\.sql$/
 
+/**
+ * @param {string[]} archivos nombres de `supabase/migrations/`
+ * @returns {{ origen: string, destino: string }[]}
+ */
 export function planDeMigraciones(archivos) {
   return archivos
     .filter(a => CON_VERSION.test(a))
