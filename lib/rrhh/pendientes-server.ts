@@ -1,13 +1,21 @@
 import 'server-only'
-import type { Ambito } from '@/lib/empresas/ambito'
-import type { Alcance } from '@/lib/rrhh/alcance'
+import { alcanzaAEmpresa, type Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
+import { aplicarAlcance, type Alcance } from '@/lib/rrhh/alcance'
 import { fechaCorta } from '@/lib/formato'
 import { getMisAutoevaluaciones } from '@/lib/rrhh/autoevaluacion-server'
 import { getContratosPendientesDeFirma } from '@/lib/rrhh/contratos-documento-server'
+import type { ContextoRrhh } from '@/lib/rrhh/guard'
 import { getIncapacidadesDe } from '@/lib/rrhh/incapacidades-server'
+import { leerPadronVisible } from '@/lib/rrhh/padron-visible-server'
+import { loMio, pendientesPorResolver, type ItemPropio, type PendienteDeResolver } from '@/lib/rrhh/pendientes'
+import { puedeResolverTramites } from '@/lib/rrhh/permissions'
 import { getRondasPendientes } from '@/lib/rrhh/pulse/pulse-server'
 import { getSolicitudes } from '@/lib/rrhh/solicitudes'
 import { pendientesDe, type Pendiente } from '@/lib/rrhh/tablero'
+import { getMisTramites } from '@/lib/rrhh/tramites/tramites-server'
+import { COLUMNAS_TRAMITE, type FilaTramite } from '@/lib/rrhh/tramites/tipos'
+import { getSupabase } from '@/lib/supabase/server'
 
 /**
  * Lo que espera a la persona: solicitudes e incapacidades sin respuesta, contratos por firmar,
@@ -48,4 +56,136 @@ export async function getMisPendientes(
       cierra: p.ronda.cierra ? fechaCorta(`${p.ronda.cierra}T12:00:00Z`) : null,
     })),
   })
+}
+
+// ── Por resolver, lo mío y el contador de la campana ──
+//
+// El contador es EN VIVO: se calcula de las mismas filas que la página Pendientes, no de la tabla de
+// notificaciones (una notificación leída no resuelve nada, y una solicitud resuelta por otro no deja
+// de contar sola). Cada lectura va en su `try/catch`: la que falla se registra y suma a `errores`,
+// las otras se cuentan igual. El layout que muestra la campana no se cae por una tabla.
+//
+// Solicitudes e incapacidades no llevan `empresa_id`: se leen con `getSupabase().from(...)` y el
+// alcance en la consulta; el filtro de empresa es el padrón visible (ámbito y alcance), que
+// `pendientesPorResolver` vuelve a aplicar en memoria. Los trámites sí son de tenant: van por
+// `clienteConAmbito` y además por `alcanzaAEmpresa` en memoria.
+
+const COL_SOLICITUDES = 'id,employee_id,tipo,estado,desde,hasta,solicitante_email,created_at'
+const COL_INCAPACIDADES = 'id,employee_id,estado,desde,hasta,created_at'
+
+/** Lo que se usa de un builder de PostgREST: estructural, como en el buscador. */
+interface Consulta extends PromiseLike<{ data: unknown[] | null; error: { message: string } | null }> {
+  eq(columna: string, valor: string): Consulta
+  in(columna: string, valores: string[]): Consulta
+}
+const sb = () => getSupabase() as unknown as { from(t: string): { select(c: string): Consulta } }
+
+type FilasPorResolver = Parameters<typeof pendientesPorResolver>[0]
+
+function mensajeDe(e: unknown): string {
+  return e instanceof Error ? e.message : 'error desconocido'
+}
+
+/**
+ * Lo que a esta persona le toca resolver. Solo se lee la clase que puede resolver: sin `canApprove`
+ * no se leen solicitudes, sin `canEdit` no se leen incapacidades, sin `puedeResolverTramites` no se
+ * leen trámites (el auditor no lee nada). Nunca lanza.
+ */
+export async function getPorResolver(
+  ctx: ContextoRrhh,
+  miEmployeeId: string | null,
+): Promise<{ items: PendienteDeResolver[]; errores: string[] }> {
+  const { email, perms, alcance, ambito } = ctx
+  const errores: string[] = []
+  const registrar = (mensaje: string) => {
+    console.error(`[pendientes] ${mensaje}`)
+    errores.push(mensaje)
+  }
+
+  const leeSolicitudes = perms.canApprove
+  const leeIncapacidades = perms.canEdit
+  const leeTramites = puedeResolverTramites(perms.role)
+  if (!leeSolicitudes && !leeIncapacidades && !leeTramites) return { items: [], errores }
+
+  async function leer<T>(activa: boolean, nombre: string, lectura: () => Promise<T[]>): Promise<T[]> {
+    if (!activa) return []
+    try {
+      return await lectura()
+    } catch (e) {
+      registrar(`no se pudieron leer ${nombre} por resolver: ${mensajeDe(e)}`)
+      return []
+    }
+  }
+
+  const [nombres, solicitudes, incapacidades, tramites] = await Promise.all([
+    // Sin padrón no hay con qué filtrar por empresa: no se cuenta nada antes que contar de más.
+    leerPadronVisible(ambito, alcance).catch((e: unknown) => {
+      registrar(`no se pudo leer el padrón visible: ${mensajeDe(e)}`)
+      return null
+    }),
+    leer(leeSolicitudes, 'las solicitudes', async () => {
+      const q = aplicarAlcance(sb().from('rrhh_solicitudes').select(COL_SOLICITUDES).eq('estado', 'pendiente'), alcance, 'employee_id')
+      const { data, error } = await q
+      if (error) throw new Error(error.message)
+      return (data ?? []) as FilasPorResolver['solicitudes'][number][]
+    }),
+    leer(leeIncapacidades, 'las incapacidades', async () => {
+      const q = aplicarAlcance(sb().from('rrhh_incapacidades').select(COL_INCAPACIDADES).eq('estado', 'reportada'), alcance, 'employee_id')
+      const { data, error } = await q
+      if (error) throw new Error(error.message)
+      return (data ?? []) as FilasPorResolver['incapacidades'][number][]
+    }),
+    leer(leeTramites, 'los trámites', async () => {
+      const { data, error } = await clienteConAmbito(ambito).tabla('rrhh_tramites', COLUMNAS_TRAMITE).eq('estado', 'pendiente')
+      if (error) throw new Error(error.message)
+      return ((data ?? []) as FilaTramite[]).filter(t => alcanzaAEmpresa(ambito, t.empresa_id))
+    }),
+  ])
+  if (nombres === null) return { items: [], errores }
+
+  const items = pendientesPorResolver({
+    solicitudes, incapacidades, tramites,
+    actor: { email, employeeId: miEmployeeId, perms },
+    alcance,
+    nombres,
+  })
+  return { items, errores }
+}
+
+/**
+ * Lo que pidió la persona, con su estado (10 por clase). `miEmployeeId` es el de la SESIÓN: con otro
+ * id esto lista lo ajeno.
+ */
+export async function getLoMio(ctx: ContextoRrhh, miEmployeeId: string): Promise<ItemPropio[]> {
+  const { alcance, ambito } = ctx
+  const [solicitudes, incapacidades, tramites] = await Promise.all([
+    getSolicitudes(alcance, { employeeId: miEmployeeId }),
+    getIncapacidadesDe(alcance, miEmployeeId),
+    getMisTramites(ambito, miEmployeeId),
+  ])
+  return loMio({ solicitudes, incapacidades, tramites }, 10)
+}
+
+/**
+ * El número de la campana: lo que hay por resolver más las encuestas Pulse abiertas sin responder.
+ * Nunca lanza: lo que falla cuenta 0 y se registra.
+ */
+export async function contarPendientesDe(
+  ctx: ContextoRrhh,
+  miEmployeeId: string | null,
+  hoy: string,
+): Promise<number> {
+  const [porResolver, pulse] = await Promise.all([
+    getPorResolver(ctx, miEmployeeId).then(r => r.items.length, (e: unknown) => {
+      console.error(`[pendientes] no se pudo contar lo por resolver: ${mensajeDe(e)}`)
+      return 0
+    }),
+    miEmployeeId === null
+      ? Promise.resolve(0)
+      : getRondasPendientes(ctx.ambito, miEmployeeId, hoy).then(r => r.length, (e: unknown) => {
+        console.error(`[pendientes] Pulse: no se pudieron leer las encuestas pendientes: ${mensajeDe(e)}`)
+        return 0
+      }),
+  ])
+  return porResolver + pulse
 }
