@@ -1,6 +1,7 @@
 import NextAuth from "next-auth"
-import Google from "next-auth/providers/google"
 import { decidirIngreso, dominiosPermitidos, normalizarCorreo } from "@/lib/auth/acceso"
+import { accesoPruebasActivo, entornoDelProceso, rechazarPorProveedor } from "@/lib/auth/acceso-pruebas"
+import { construirProveedores } from "@/lib/auth/proveedores"
 
 /**
  * La puerta de entrada. Entra quien está en un dominio propio, o quien fue INVITADO y sigue activo.
@@ -18,14 +19,26 @@ import { decidirIngreso, dominiosPermitidos, normalizarCorreo } from "@/lib/auth
  * `proxy.ts` importa este archivo y corre en CADA petición. Un import estático del cliente de
  * Supabase lo metería en ese bundle para siempre, cuando sólo hace falta durante el callback de
  * OAuth, que ocurre una vez por inicio de sesión.
+ *
+ * ── El acceso de pruebas SOLO LOCAL ──
+ * `construirProveedores` devuelve exactamente `[Google]` salvo que `accesoPruebasActivo` dé true
+ * (variable explícita, fuera de producción, fuera de Vercel y con la base de Supabase en esta
+ * máquina). Sólo entonces agrega el provider de credenciales para los usuarios `@prueba.local`.
+ * Ver `lib/auth/acceso-pruebas.ts` y `docs/pruebas-local.md`.
  */
 const DOMINIOS = dominiosPermitidos(process.env.AUTH_DOMINIOS_PERMITIDOS)
+const ACCESO_PRUEBAS = accesoPruebasActivo(entornoDelProceso())
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
-  providers: [Google],
+  providers: construirProveedores(entornoDelProceso()),
   callbacks: {
-    async signIn({ user }) {
+    async signIn({ user, account }) {
       const email = normalizarCorreo(user.email)
+
+      // Antes que nada, lo que depende del proveedor: un correo @prueba.local NUNCA entra con
+      // Google, y las credenciales sólo valen con el acceso de pruebas encendido y un correo de la
+      // lista cerrada. Esto sólo RESTA: si no rechaza, sigue la regla de siempre.
+      if (rechazarPorProveedor(account?.provider, email, ACCESO_PRUEBAS)) return false
 
       // Camino rápido: dominio propio, sin tocar la base. Conserva exactamente el comportamiento
       // que tenía el portal antes de esto, incluido el empleado nuevo que aún no tiene fila.
