@@ -1,17 +1,31 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/rrhh/solicitudes', () => ({ getSolicitudes: vi.fn() }))
 vi.mock('@/lib/rrhh/incapacidades-server', () => ({ getIncapacidadesDe: vi.fn() }))
 vi.mock('@/lib/rrhh/contratos-documento-server', () => ({ getContratosPendientesDeFirma: vi.fn() }))
 vi.mock('@/lib/rrhh/autoevaluacion-server', () => ({ getMisAutoevaluaciones: vi.fn() }))
 vi.mock('@/lib/rrhh/pulse/pulse-server', () => ({ getRondasPendientes: vi.fn() }))
+vi.mock('@/lib/rrhh/tramites/tramites-server', () => ({ getMisTramites: vi.fn() }))
+// Las lecturas por resolver (padrón, solicitudes, incapacidades, trámites) van al doble: ignora los
+// filtros y los anota, así lo que separa una fila ajena es el filtro en memoria del código.
+vi.mock('@/lib/supabase/server', async () => {
+  const { supabaseFalso } = await import('./tramites/doble-supabase')
+  return { getSupabase: () => supabaseFalso }
+})
 
+import { ambitoUna } from '@/lib/empresas/ambito'
 import { getSolicitudes } from '@/lib/rrhh/solicitudes'
 import { getIncapacidadesDe } from '@/lib/rrhh/incapacidades-server'
 import { getContratosPendientesDeFirma } from '@/lib/rrhh/contratos-documento-server'
 import { getMisAutoevaluaciones } from '@/lib/rrhh/autoevaluacion-server'
 import { getRondasPendientes } from '@/lib/rrhh/pulse/pulse-server'
-import { getMisPendientes } from './pendientes-server'
+import { getMisTramites } from '@/lib/rrhh/tramites/tramites-server'
+import { alcanceEquipo, alcanceTodos, type Alcance } from './alcance'
+import type { ContextoRrhh } from './guard'
+import type { Perms } from './permissions'
+import { contarPendientesDe, getLoMio, getMisPendientes, getPorResolver } from './pendientes-server'
+import { doble } from './tramites/doble-supabase'
+import { ANA, BETO, EMP, EMP_AISA, RRHH_ID, T1, T2, fila } from './tramites/fixtures'
 
 const ctx = { ambito: { tipo: 'todas' }, alcance: { tipo: 'todos' } } as never
 const EMPLEADO = '3f1c2a4e-5b6d-4e7f-8a9b-0c1d2e3f4a5b'
@@ -53,5 +67,149 @@ describe('getMisPendientes', () => {
     expect(r).toHaveLength(3)
     expect(error).toHaveBeenCalledTimes(1)
     error.mockRestore()
+  })
+})
+
+// ── Por resolver y el contador ──
+
+const AMBITO = ambitoUna(EMP)
+const PERMS: Record<string, Pick<Perms, 'role' | 'canApprove' | 'canEdit' | 'canSeeCompensation'>> = {
+  admin_rrhh: { role: 'admin_rrhh', canApprove: true, canEdit: true, canSeeCompensation: true },
+  jefatura: { role: 'jefatura', canApprove: true, canEdit: false, canSeeCompensation: false },
+  auditor: { role: 'auditor', canApprove: false, canEdit: false, canSeeCompensation: false },
+}
+const ctxDe = (role: keyof typeof PERMS, alcance: Alcance = alcanceTodos()) =>
+  ({ email: 'rrhh@mpl.hn', perms: PERMS[role], alcance, ambito: AMBITO } as unknown as ContextoRrhh)
+
+const emp = (id: string, nombre: string, empresa = EMP) =>
+  ({ id, first_name: nombre, last_name: 'Pérez', empresa_id: empresa, status: 'active' })
+const sol = (id: string, employee_id: string) => ({
+  id, employee_id, tipo: 'vacaciones', estado: 'pendiente', desde: '2026-11-02', hasta: '2026-11-06',
+  solicitante_email: 'ana@mpl.hn', created_at: '2026-10-01T15:00:00Z',
+})
+const inc = (id: string, employee_id: string) => ({
+  id, employee_id, estado: 'reportada', desde: '2026-11-02', hasta: '2026-11-06', created_at: '2026-10-02T15:00:00Z',
+})
+const carga = (tabla: string, data: unknown[]) => doble.lecturas.set(tabla, { data, error: null })
+const TABLAS = ['rrhh_solicitudes', 'rrhh_incapacidades', 'rrhh_tramites'] as const
+
+describe('getPorResolver y contarPendientesDe', () => {
+  let consola: ReturnType<typeof vi.spyOn>
+  beforeEach(() => {
+    doble.reiniciar()
+    consola = vi.spyOn(console, 'error').mockImplementation(() => {})
+    carga('employees', [emp(ANA, 'Ana')])
+    carga('rrhh_solicitudes', [sol('s1', ANA)])
+    carga('rrhh_incapacidades', [inc('i1', ANA)])
+    carga('rrhh_tramites', [fila({ id: T1 })])
+  })
+  afterEach(() => consola.mockRestore())
+
+  it('RRHH ve las tres clases, con las columnas acordadas', async () => {
+    const r = await getPorResolver(ctxDe('admin_rrhh'), RRHH_ID)
+    expect(r.errores).toEqual([])
+    expect(r.items.map(i => i.clave)).toEqual(['solicitud:s1', 'incapacidad:i1', `tramite:${T1}`])
+    const col = (t: string) => doble.de(t, 'select')[0]!.columnas
+    expect(col('rrhh_solicitudes')).toBe('id,employee_id,tipo,estado,desde,hasta,solicitante_email,created_at')
+    expect(col('rrhh_incapacidades')).toBe('id,employee_id,estado,desde,hasta,created_at')
+    // Ninguna columna sensible del trámite (asunto, descripción, datos, resolución).
+    expect(col('rrhh_tramites')).toBe('id,empresa_id,employee_id,tipo,estado,solicitante_email,created_at')
+  })
+
+  it('con las tres tablas vacías no se pide el padrón', async () => {
+    for (const t of TABLAS) carga(t, [])
+    expect(await getPorResolver(ctxDe('admin_rrhh'), RRHH_ID)).toEqual({ items: [], errores: [] })
+    expect(await contarPendientesDe(ctxDe('admin_rrhh'), null, '2026-10-16')).toBe(0)
+    for (const t of TABLAS) expect(doble.de(t, 'select')).toHaveLength(2)
+    expect(doble.de('employees', 'select')).toEqual([])
+  })
+
+  it('si una tabla falla y las otras vienen vacías, tampoco se pide el padrón', async () => {
+    carga('rrhh_solicitudes', [])
+    carga('rrhh_incapacidades', [])
+    doble.lecturas.set('rrhh_tramites', { data: null, error: { message: 'timeout' } })
+    const r = await getPorResolver(ctxDe('admin_rrhh'), RRHH_ID)
+    expect(r.items).toEqual([])
+    expect(r.errores).toHaveLength(1)
+    expect(doble.de('employees', 'select')).toEqual([])
+  })
+
+  it('el auditor no lee ninguna tabla por resolver, ni el padrón', async () => {
+    const r = await getPorResolver(ctxDe('auditor'), null)
+    expect(r).toEqual({ items: [], errores: [] })
+    for (const t of [...TABLAS, 'employees']) expect(doble.de(t, 'select')).toEqual([])
+  })
+
+  it('la jefatura no lee trámites ni incapacidades', async () => {
+    const r = await getPorResolver(ctxDe('jefatura', alcanceEquipo([ANA])), BETO)
+    expect(r.items.map(i => i.clave)).toEqual(['solicitud:s1'])
+    expect(doble.de('rrhh_solicitudes', 'select')).toHaveLength(1)
+    expect(doble.de('rrhh_incapacidades', 'select')).toEqual([])
+    expect(doble.de('rrhh_tramites', 'select')).toEqual([])
+  })
+
+  it('si una lectura falla, el resto se cuenta y el error se registra (Review Focus 4)', async () => {
+    doble.lecturas.set('rrhh_tramites', { data: null, error: { message: 'relation does not exist' } })
+    const r = await getPorResolver(ctxDe('admin_rrhh'), RRHH_ID)
+    expect(r.items.map(i => i.clave)).toEqual(['solicitud:s1', 'incapacidad:i1'])
+    expect(r.errores).toHaveLength(1)
+    expect(r.errores[0]).toContain('trámites')
+    expect(consola).toHaveBeenCalled()
+  })
+
+  it('contarPendientesDe suma Pulse y no lanza si el Pulse falla (Review Focus 4)', async () => {
+    expect(await contarPendientesDe(ctxDe('admin_rrhh'), RRHH_ID, '2026-10-16')).toBe(4)
+    expect(getRondasPendientes).toHaveBeenCalledWith(AMBITO, RRHH_ID, '2026-10-16')
+
+    vi.mocked(getRondasPendientes).mockRejectedValue(new Error('sin migración'))
+    doble.lecturas.set('rrhh_solicitudes', { data: null, error: { message: 'timeout' } })
+    expect(await contarPendientesDe(ctxDe('admin_rrhh'), RRHH_ID, '2026-10-16')).toBe(2)
+    expect(consola).toHaveBeenCalledTimes(2)
+  })
+
+  it('sin colaborador propio no se pide el Pulse', async () => {
+    expect(await contarPendientesDe(ctxDe('admin_rrhh'), null, '2026-10-16')).toBe(3)
+    expect(getRondasPendientes).not.toHaveBeenCalled()
+  })
+
+  it('una fila de otra empresa no cuenta', async () => {
+    carga('employees', [emp(ANA, 'Ana'), emp(BETO, 'Beto', EMP_AISA)])
+    carga('rrhh_solicitudes', [sol('s1', ANA), sol('s2', BETO)])
+    carga('rrhh_incapacidades', [inc('i2', BETO)])
+    carga('rrhh_tramites', [fila({ id: T1 }), fila({ id: T2, employee_id: BETO, empresa_id: EMP_AISA })])
+    const r = await getPorResolver(ctxDe('admin_rrhh'), RRHH_ID)
+    expect(r.items.map(i => i.clave)).toEqual(['solicitud:s1', `tramite:${T1}`])
+  })
+
+  it('un trámite de otra empresa no cuenta aunque la persona esté en el padrón visible', async () => {
+    // Ana es de MPL y está en el padrón; la fila del trámite dice AISA (el doble ignora el filtro de
+    // la consulta): lo que la deja fuera es `alcanzaAEmpresa` en memoria.
+    carga('rrhh_solicitudes', [])
+    carga('rrhh_incapacidades', [])
+    carga('rrhh_tramites', [fila({ id: T1 }), fila({ id: T2, employee_id: ANA, empresa_id: EMP_AISA })])
+    const r = await getPorResolver(ctxDe('admin_rrhh'), RRHH_ID)
+    expect(r.items.map(i => i.clave)).toEqual([`tramite:${T1}`])
+  })
+
+  it('si el padrón no se lee, no cuenta nada y lo registra', async () => {
+    doble.lecturas.set('employees', { data: null, error: { message: 'pausado' } })
+    const r = await getPorResolver(ctxDe('admin_rrhh'), RRHH_ID)
+    expect(r.items).toEqual([])
+    expect(r.errores).toHaveLength(1)
+    expect(consola).toHaveBeenCalled()
+  })
+})
+
+describe('getLoMio', () => {
+  it('junta lo propio de las tres clases, con el colaborador que recibe', async () => {
+    vi.mocked(getSolicitudes).mockResolvedValue([sol('s1', ANA)] as never)
+    vi.mocked(getIncapacidadesDe).mockResolvedValue([inc('i1', ANA)] as never)
+    vi.mocked(getMisTramites).mockResolvedValue([fila({ id: T1 })])
+    const c = ctxDe('admin_rrhh')
+    const r = await getLoMio(c, ANA)
+    expect(r.map(i => i.clave)).toEqual([`tramite:${T1}`, 'incapacidad:i1', 'solicitud:s1'])
+    expect(getSolicitudes).toHaveBeenCalledWith(c.alcance, { employeeId: ANA })
+    expect(getIncapacidadesDe).toHaveBeenCalledWith(c.alcance, ANA)
+    expect(getMisTramites).toHaveBeenCalledWith(AMBITO, ANA)
   })
 })

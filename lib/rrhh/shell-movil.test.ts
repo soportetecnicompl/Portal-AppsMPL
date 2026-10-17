@@ -49,4 +49,14 @@ describe('shell móvil de RRHH', () => {
     expect(s).toMatch(/<main[^>]*pb-\[/)
     expect(s).toMatch(/md:pb-0/)
   })
+
+  it('el layout envuelve con NotificacionesProvider y no cambia los props del menú', () => {
+    const s = sinComentarios(leer('app/portales/rrhh/layout.tsx'))
+    expect(s).toContain('<NotificacionesProvider')
+    expect(s).toMatch(/<Campana\s*\/>/)
+    // Los mismos tres regex que fija lib/rrhh/menu.test.ts sobre los props de <RrhhSidebar>.
+    expect(s).toMatch(/puedePulse=\{puedeVerResultadosPulse\(perms\.role\)\}/)
+    expect(s).toMatch(/puedeTramites=\{puedeResolverTramites\(perms\.role\)\}/)
+    expect(s).toMatch(/puedeMisTramites=\{puedePedirTramites\(perms\.role\)\}/)
+  })
 })

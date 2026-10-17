@@ -46,6 +46,8 @@ export const TABLAS_CON_EMPRESA = [
   // trámites ya leídos con ámbito.
   'rrhh_tramites',
   'rrhh_tramite_numeracion',
+  // Notificaciones (C1). Entra el día en que se crea, como Pulse y Trámites.
+  'rrhh_notificaciones',
 ] as const
 
 /**
@@ -109,9 +111,14 @@ export interface ArchivoExento {
  */
 export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // Resuelve el vínculo correo→employee_id y la cadena de mando ANTES de que exista un ámbito:
-  // es lo que lo produce. Filtrar acá sería circular. Lee dos columnas (id, jefe_id) y un id por
-  // correo — no devuelve datos de nadie. Las dos apariciones son esas dos consultas.
-  { ruta: 'lib/rrhh/guard.ts', apariciones: 2 },
+  // es lo que lo produce. Filtrar acá sería circular. No devuelve datos de nadie. Las tres
+  // apariciones son tres consultas:
+  //  - `getEmployeeIdPorEmail`: el id de UNA persona por su correo (columna `id`).
+  //  - `getEmployeeIdsPorEmails`: el id de VARIAS por sus correos (columnas `id,email`), para saber
+  //    si el alcance de OTRAS personas llega al sujeto. Reutiliza un solo constructor de consulta
+  //    para el `.in()` y el `.eq()`, así que cuenta una aparición.
+  //  - `getAristasMando`: el organigrama (dos columnas, `id` y `jefe_id`).
+  { ruta: 'lib/rrhh/guard.ts', apariciones: 3 },
   //
   // Tres consultas SIN ámbito, a propósito:
   //

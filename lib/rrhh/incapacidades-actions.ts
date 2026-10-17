@@ -1,6 +1,7 @@
 'use server'
 import { fechaEnHonduras } from '@/lib/fechas'
 import { revalidatePath } from 'next/cache'
+import { after } from 'next/server'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA } from './alcance'
 import { miColaboradorId, requireRrhhPerms } from './guard'
@@ -11,6 +12,7 @@ import {
 import { puedeEditarIncapacidad } from './edicion'
 import { getIncapacidad } from './incapacidades-server'
 import { getFeriados } from './solicitudes'
+import { notificar } from './notificaciones-server'
 
 const RUTA = '/portales/rrhh'
 
@@ -274,7 +276,7 @@ export async function anularIncapacidad(
   id: string,
   motivo: string,
 ): Promise<Resultado<{ diasRevertidos: number }>> {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
   if (!perms.canEdit) return { ok: false, error: 'No tenés permiso para anular incapacidades' }
 
   // El CHECK de la base también lo exige. Acá se comprueba para dar un mensaje en vez de un error
@@ -319,6 +321,19 @@ export async function anularIncapacidad(
     }
   }
 
+  // Solo avisa si era un pendiente (reportada): anular una ya registrada no lo era. El motivo de la
+  // anulación no viaja: el aviso lleva solo el resultado.
+  if (caso.estado === 'reportada') {
+    after(() => notificar({
+      aviso: { tipo: 'incapacidad_resuelta', resultado: 'anulada' },
+      referenciaId: id,
+      sujetoEmployeeId: caso.employee_id,
+      actorEmail: email,
+      ambito,
+      solicitanteEmail: caso.registrado_por_email,
+    }))
+  }
+
   revalidar()
   return { ok: true, diasRevertidos: caso.diasRegistrados }
 }
@@ -353,7 +368,7 @@ export async function reportarIncapacidad(datos: {
   centroMedico?: string
   notas?: string
 }): Promise<Resultado<{ id: string }>> {
-  const { email } = await requireRrhhPerms()
+  const { email, ambito } = await requireRrhhPerms()
 
   const employeeId = await miColaboradorId(email)
   if (!employeeId) {
@@ -416,8 +431,18 @@ export async function reportarIncapacidad(datos: {
     return { ok: false, error: `No se pudo reportar la incapacidad: ${error?.message ?? 'sin datos'}` }
   }
 
+  const id = (data as { id: string }).id
+  // Después de responder y sin texto libre: ni tipo, ni fechas, ni notas. Es un dato de salud, y
+  // el correo solo dice que hay una pendiente. `notificar` nunca lanza.
+  after(() => notificar({
+    aviso: { tipo: 'incapacidad_nueva' },
+    referenciaId: id,
+    sujetoEmployeeId: employeeId,
+    actorEmail: email,
+    ambito,
+  }))
   revalidar()
-  return { ok: true, id: (data as { id: string }).id }
+  return { ok: true, id }
 }
 
 /**
@@ -439,7 +464,7 @@ export async function confirmarIncapacidad(
   id: string,
   ajustes?: { diagnostico?: string; boletaDocumentoId?: string | null },
 ): Promise<Resultado<{ dias: number }>> {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
   if (!perms.canEdit) return { ok: false, error: 'No tenés permiso para confirmar incapacidades' }
 
   const caso = await getIncapacidad(id)
@@ -504,6 +529,16 @@ export async function confirmarIncapacidad(
         `"completar días".`,
     }
   }
+
+  // Pasó de reportada a registrada en esta llamada (el "ya estaba" salió antes). Solo el resultado.
+  after(() => notificar({
+    aviso: { tipo: 'incapacidad_resuelta', resultado: 'confirmada' },
+    referenciaId: id,
+    sujetoEmployeeId: caso.employee_id,
+    actorEmail: email,
+    ambito,
+    solicitanteEmail: caso.registrado_por_email,
+  }))
 
   revalidar()
   return { ok: true, dias: dias.dias }

@@ -7,6 +7,8 @@ const m = vi.hoisted(() => ({
   tipos: [{ clave: 'duelo', etiqueta: 'Duelo', dias: 3, unidad: 'dias_habiles' }] as unknown[],
   calcularRango: vi.fn(),
   revalidatePath: vi.fn(),
+  notificar: vi.fn(),
+  programados: [] as Promise<unknown>[],
 }))
 vi.mock('@/lib/supabase/server', async () => {
   const { supabaseFalso } = await import('./doble-supabase')
@@ -21,6 +23,10 @@ vi.mock('@/lib/rrhh/guard', () => ({
   miColaboradorId: async () => '11111111-1111-4111-8111-111111111111',
 }))
 vi.mock('next/cache', () => ({ revalidatePath: m.revalidatePath }))
+vi.mock('next/server', () => ({
+  after: (fn: () => unknown) => { m.programados.push(Promise.resolve().then(fn)) },
+}))
+vi.mock('@/lib/rrhh/notificaciones-server', () => ({ notificar: m.notificar }))
 vi.mock('@/lib/fechas', () => ({ fechaEnHonduras: () => '2026-10-15' }))
 vi.mock('./permiso-server', () => ({
   getTiposPermisoEspecial: async () => m.tipos,
@@ -38,6 +44,8 @@ beforeEach(() => {
   m.calcularRango.mockReset()
   m.calcularRango.mockResolvedValue(RANGO)
   m.revalidatePath.mockClear()
+  m.programados.length = 0
+  m.notificar.mockReset().mockResolvedValue({ filas: 0, enviados: 0, fallidos: 0, deshabilitado: false, errores: [] })
   doble.lecturas.set('employees', { data: [{ id: ANA, empresa_id: EMP }], error: null })
 })
 
@@ -55,6 +63,18 @@ describe('pedir un permiso especial', () => {
     expect(m.revalidatePath).toHaveBeenCalledWith('/portales/rrhh', 'layout')
     // Pedirlo no crea ausencias: eso es al aprobar.
     expect(doble.de('rrhh_ausencias')).toEqual([])
+  })
+
+  it('un permiso especial lleva su rango en el aviso, sin la descripción', async () => {
+    expect(await a.crearTramite(PEDIDO, null)).toEqual({ ok: true, id: 'nuevo' })
+    await Promise.allSettled(m.programados)
+    expect(m.notificar).toHaveBeenCalledTimes(1)
+    const evento = m.notificar.mock.calls[0][0]
+    expect(evento.aviso).toEqual({
+      tipo: 'tramite_nuevo', tipoTramite: 'permiso_especial', pedidoEl: '2026-10-15',
+      rango: { desde: '2026-10-16', hasta: '2026-10-20' },
+    })
+    expect(JSON.stringify(evento)).not.toContain('Mi abuela')
   })
 
   it('el hasta y los días que mande el cliente no se aceptan: salen de la política y del servidor', async () => {

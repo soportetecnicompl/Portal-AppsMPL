@@ -1,0 +1,233 @@
+// A quién se avisa cuando entra o se resuelve una solicitud, y qué dice el correo.
+//
+// Módulo PURO: sin Supabase, sin Resend, sin reloj. El servidor le pasa los candidatos y las aristas
+// de mando ya leídos; el envío y la tabla `rrhh_notificaciones` viven aparte.
+//
+// ── Quién resuelve qué (sin reglas nuevas de permiso) ──
+//   solicitud    → `canApprove` (admin_rrhh y jefatura), dentro de su alcance
+//   incapacidad  → `canEdit` (admin_rrhh y analista_rrhh), lo que exige confirmarIncapacidad
+//   trámite      → `puedeResolverTramites` (admin_rrhh y analista_rrhh)
+//
+// ── Lo sensible no puede pasar por acá ──
+// `AvisoNotificacion` no tiene ningún campo para motivo, resolución, asunto, descripción, notas,
+// diagnóstico ni texto libre: un correo viaja por servidores ajenos y se reenvía sin querer, así que
+// lo que no cabe en el tipo no puede llegar al correo ni a la fila de la campana.
+
+import { cadenaDeMando, normalizarEmail, tipoAlcanceDeRol } from './alcance'
+import { escapar, type CorreoAviso } from './avisos'
+import { metaTipoAusencia } from './estados-solicitud'
+import { puedeResolverTramites, type Perms, type RrhhRole } from './permissions'
+import { TIPO_TRAMITE_META, type TipoTramite } from './tramites/tipos'
+import type { AristaMando } from './types'
+
+/** Los tipos de notificación. El CHECK de la migración tiene exactamente estos. */
+export const TIPOS_NOTIFICACION = [
+  'solicitud_nueva',
+  'solicitud_resuelta',
+  'incapacidad_nueva',
+  'incapacidad_resuelta',
+  'tramite_nuevo',
+  'tramite_resuelto',
+] as const
+
+export type TipoNotificacion = (typeof TIPOS_NOTIFICACION)[number]
+
+export type ClaseNotificable = 'solicitud' | 'incapacidad' | 'tramite'
+
+/** Una persona con acceso a RRHH que podría tener que enterarse. */
+export interface CandidatoRrhh {
+  email: string
+  role: RrhhRole
+  perms: Pick<Perms, 'canApprove' | 'canEdit'>
+  employeeId: string | null
+  /** Empresas en las que puede operar; 'todas' para quien no está acotado. */
+  empresas: readonly string[] | 'todas'
+  activo: boolean
+}
+
+/** Quién puede resolver una clase, sin mirar todavía de quién es la solicitud. */
+export function puedeResolverClase(
+  clase: ClaseNotificable,
+  c: Pick<CandidatoRrhh, 'role' | 'perms'>,
+): boolean {
+  switch (clase) {
+    case 'solicitud':
+      return c.perms.canApprove
+    case 'incapacidad':
+      return c.perms.canEdit
+    case 'tramite':
+      return puedeResolverTramites(c.role)
+  }
+}
+
+/** Si el alcance del candidato llega hasta el sujeto de la solicitud. */
+export function alcanzaAlSujeto(
+  c: Pick<CandidatoRrhh, 'role' | 'employeeId'>,
+  sujetoEmployeeId: string,
+  aristas: readonly AristaMando[],
+): boolean {
+  switch (tipoAlcanceDeRol(c.role)) {
+    case 'todos':
+      return true
+    case 'equipo':
+      return c.employeeId !== null && cadenaDeMando(aristas, c.employeeId).includes(sujetoEmployeeId)
+    case 'propio':
+      return false
+  }
+}
+
+function enEmpresa(c: CandidatoRrhh, empresaId: string): boolean {
+  return c.empresas === 'todas' || c.empresas.includes(empresaId)
+}
+
+/**
+ * A quién se le avisa de una solicitud nueva: activos de esa empresa que pueden resolver la clase y
+ * alcanzan al sujeto, menos quien la pidió. Si no queda nadie, los admin_rrhh activos de esa empresa
+ * (menos el actor). Correos normalizados, sin repetidos y ordenados.
+ */
+export function destinatariosDe(e: {
+  clase: ClaseNotificable
+  empresaId: string
+  sujetoEmployeeId: string
+  actorEmail: string
+  candidatos: readonly CandidatoRrhh[]
+  aristas: readonly AristaMando[]
+}): string[] {
+  const actor = normalizarEmail(e.actorEmail)
+  // Un correo en blanco no es un destinatario: entraría a la lista como '' y taparía el respaldo.
+  const deLaEmpresa = e.candidatos.filter(
+    (c) => c.activo && normalizarEmail(c.email) !== '' && enEmpresa(c, e.empresaId),
+  )
+
+  const sinElActor = (lista: readonly CandidatoRrhh[]): string[] =>
+    [...new Set(lista.map((c) => normalizarEmail(c.email)))].filter((m) => m !== actor).sort()
+
+  const quienResuelve = sinElActor(
+    deLaEmpresa.filter(
+      (c) => puedeResolverClase(e.clase, c) && alcanzaAlSujeto(c, e.sujetoEmployeeId, e.aristas),
+    ),
+  )
+  if (quienResuelve.length > 0) return quienResuelve
+
+  return sinElActor(deLaEmpresa.filter((c) => c.role === 'admin_rrhh'))
+}
+
+export type AvisoNotificacion =
+  | { tipo: 'solicitud_nueva'; tipoAusencia: string; desde: string; hasta: string }
+  | {
+      tipo: 'solicitud_resuelta'
+      tipoAusencia: string
+      desde: string
+      hasta: string
+      resultado: 'aprobada' | 'rechazada'
+    }
+  | { tipo: 'incapacidad_nueva' }
+  | { tipo: 'incapacidad_resuelta'; resultado: 'confirmada' | 'anulada' }
+  | {
+      tipo: 'tramite_nuevo'
+      tipoTramite: TipoTramite
+      pedidoEl: string
+      rango: { desde: string; hasta: string } | null
+    }
+  | { tipo: 'tramite_resuelto'; tipoTramite: TipoTramite; resultado: 'aprobada' | 'rechazada' }
+
+export function claseDe(tipo: TipoNotificacion): ClaseNotificable {
+  if (tipo.startsWith('solicitud')) return 'solicitud'
+  if (tipo.startsWith('incapacidad')) return 'incapacidad'
+  return 'tramite'
+}
+
+/** La pantalla a la que lleva cada notificación. */
+export function hrefDe(tipo: TipoNotificacion): string {
+  switch (tipo) {
+    case 'solicitud_nueva':
+      return '/portales/rrhh/vacaciones'
+    case 'solicitud_resuelta':
+      return '/portales/rrhh/mis-vacaciones'
+    case 'incapacidad_nueva':
+    case 'incapacidad_resuelta':
+      return '/portales/rrhh/incapacidades'
+    case 'tramite_nuevo':
+      return '/portales/rrhh/tramites'
+    case 'tramite_resuelto':
+      return '/portales/rrhh/mis-tramites'
+  }
+}
+
+function textosDe(aviso: AvisoNotificacion, persona: string): { asunto: string; cuerpo: string } {
+  switch (aviso.tipo) {
+    case 'solicitud_nueva': {
+      const L = metaTipoAusencia(aviso.tipoAusencia).label
+      return {
+        asunto: `Nueva solicitud pendiente: ${L} de ${persona}`,
+        cuerpo: `${persona} pidió ${L} del ${aviso.desde} al ${aviso.hasta}.`,
+      }
+    }
+    case 'solicitud_resuelta': {
+      const L = metaTipoAusencia(aviso.tipoAusencia).label
+      return {
+        asunto: `Tu solicitud de ${L} fue ${aviso.resultado}`,
+        cuerpo: `Tu solicitud de ${L} del ${aviso.desde} al ${aviso.hasta} fue ${aviso.resultado}.`,
+      }
+    }
+    case 'incapacidad_nueva':
+      return {
+        asunto: 'Nueva incapacidad pendiente',
+        cuerpo: `Nueva incapacidad pendiente de ${persona}.`,
+      }
+    case 'incapacidad_resuelta':
+      return {
+        asunto: `Tu incapacidad fue ${aviso.resultado}`,
+        cuerpo: `Recursos Humanos revisó tu incapacidad: fue ${aviso.resultado}.`,
+      }
+    case 'tramite_nuevo': {
+      const T = TIPO_TRAMITE_META[aviso.tipoTramite].label
+      const rango = aviso.rango ? ` (del ${aviso.rango.desde} al ${aviso.rango.hasta})` : ''
+      return {
+        asunto: `Nuevo trámite pendiente: ${T} de ${persona}`,
+        cuerpo: `${persona} pidió ${T} el ${aviso.pedidoEl}${rango}.`,
+      }
+    }
+    case 'tramite_resuelto': {
+      const T = TIPO_TRAMITE_META[aviso.tipoTramite].label
+      const resultado = aviso.resultado === 'aprobada' ? 'aprobado' : 'rechazado'
+      return {
+        asunto: `Tu trámite «${T}» fue ${resultado}`,
+        cuerpo: `Tu trámite «${T}» fue ${resultado}.`,
+      }
+    }
+  }
+}
+
+/**
+ * El correo de una notificación. `asunto` es también el título de la fila de la campana.
+ * Sin `urlPortal` sale sin enlace en vez de con uno roto.
+ */
+export function correoDeNotificacion(
+  aviso: AvisoNotificacion,
+  persona: string,
+  urlPortal: string | null,
+): CorreoAviso {
+  // El asunto es también el título de la campana: ni saltos de línea ni tabs en el nombre.
+  const nombre = persona.replace(/\s+/g, ' ').trim()
+  const { asunto, cuerpo } = textosDe(aviso, nombre)
+  const base = urlPortal ? urlPortal.replace(/\/+$/, '') : null
+  const enlace = base ? `${base}${hrefDe(aviso.tipo)}` : null
+
+  const texto = [
+    cuerpo,
+    '',
+    enlace ? `Abrirlo en el portal: ${enlace}` : 'Entrá al portal, en Recursos Humanos.',
+  ].join('\n')
+
+  const html = [
+    '<div style="font-family:system-ui,-apple-system,sans-serif;font-size:15px;line-height:1.6;color:#1e1e1e">',
+    `<p>${escapar(cuerpo)}</p>`,
+    enlace
+      ? `<p><a href="${escapar(enlace)}" style="color:#2b2e70">Abrirlo en el portal</a></p>`
+      : '<p>Entrá al portal, en Recursos Humanos.</p>',
+    '</div>',
+  ].join('')
+
+  return { asunto, html, texto }
+}

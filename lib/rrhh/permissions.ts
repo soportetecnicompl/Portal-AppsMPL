@@ -174,6 +174,37 @@ export function puedeVerResultadosPulse(role: RrhhRole): boolean {
   return puedeAdministrarPulse(role) || role === 'jefatura'
 }
 
+/** Lo que `portal_roles` guarda de un rol. Los tres últimos pueden no existir todavía en la base. */
+export interface FilaPermisosDb {
+  can_create: boolean
+  can_edit: boolean
+  can_delete: boolean
+  can_ticket: boolean
+  can_approve?: boolean | null
+  can_payroll?: boolean | null
+  can_see_compensation?: boolean | null
+}
+
+/**
+ * Compone los permisos de un rol: la fila de `portal_roles` manda; los tres opcionales que la base
+ * puede no tener caen al código. Sin fila, todo sale del código. Es la misma composición que hace el
+ * guard, en una función pura para que quien decide a quién avisar la use sin pasar por una petición.
+ */
+export function componerPerms(role: RrhhRole, db: FilaPermisosDb | null): Perms {
+  const codigo = buildPerms(role)
+  if (!db) return codigo
+  return {
+    role,
+    canCreate: db.can_create,
+    canEdit: db.can_edit,
+    canDelete: db.can_delete,
+    canTicket: db.can_ticket,
+    canApprove: db.can_approve ?? codigo.canApprove,
+    canPayroll: db.can_payroll ?? codigo.canPayroll,
+    canSeeCompensation: db.can_see_compensation ?? codigo.canSeeCompensation,
+  }
+}
+
 /**
  * Quién resuelve trámites —aprueba, rechaza, emite constancias y administra sus plantillas—: la
  * administración de RRHH y el analista (spec de Trámites §7). NO es `canApprove`, que tienen

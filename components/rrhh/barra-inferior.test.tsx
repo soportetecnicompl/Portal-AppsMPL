@@ -6,8 +6,15 @@ import { Home, Users } from 'lucide-react'
 import type { SeccionMenu } from '@/components/portal-sidebar'
 import { BarraInferiorRrhh } from './barra-inferior'
 import { BuscadorProvider } from './buscador'
+import { NotificacionesProvider } from './notificaciones'
 
 vi.mock('@/lib/rrhh/buscador-actions', () => ({ buscarRrhh: vi.fn() }))
+vi.mock('@/lib/rrhh/notificaciones-actions', () => ({
+  contarMisPendientes: vi.fn(async () => 0),
+  listarMisNotificaciones: vi.fn(async () => ({ ok: true, avisos: [] })),
+  marcarNotificacionLeida: vi.fn(),
+  marcarTodasLeidas: vi.fn(),
+}))
 
 /** `usePathname` se simula: de él sale cuál botón queda marcado como página actual. */
 const m = vi.hoisted(() => ({ ruta: '/portales/rrhh' }))
@@ -158,6 +165,23 @@ describe('BarraInferiorRrhh', () => {
     expect(boton).toHaveAttribute('aria-haspopup', 'dialog')
     await user.click(boton)
     expect(screen.getByRole('dialog', { name: 'Buscar en Recursos Humanos' })).toBeInTheDocument()
+  })
+
+  it('Pendientes lleva la insignia con el contador', () => {
+    const { rerender } = render(
+      <NotificacionesProvider contadorInicial={4}>
+        <BarraInferiorRrhh secciones={SECCIONES} inicioHref={INICIO} />
+      </NotificacionesProvider>,
+    )
+    const enlace = screen.getByRole('link', { name: 'Pendientes: 4 por atender' })
+    expect(enlace).toHaveAttribute('href', '/portales/rrhh/pendientes')
+    expect(enlace).toHaveTextContent('4')
+    rerender(
+      <NotificacionesProvider contadorInicial={0}>
+        <BarraInferiorRrhh secciones={SECCIONES} inicioHref={INICIO} />
+      </NotificacionesProvider>,
+    )
+    expect(screen.getByRole('link', { name: 'Pendientes' })).toHaveTextContent(/^Pendientes$/)
   })
 
   it('se cierra solo cuando cambia la ruta', async () => {
