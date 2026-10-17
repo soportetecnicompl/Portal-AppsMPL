@@ -14,7 +14,6 @@ import { getRondasPendientes } from '@/lib/rrhh/pulse/pulse-server'
 import { getSolicitudes } from '@/lib/rrhh/solicitudes'
 import { pendientesDe, type Pendiente } from '@/lib/rrhh/tablero'
 import { getMisTramites } from '@/lib/rrhh/tramites/tramites-server'
-import { COLUMNAS_TRAMITE, type FilaTramite } from '@/lib/rrhh/tramites/tipos'
 import { getSupabase } from '@/lib/supabase/server'
 
 /**
@@ -72,6 +71,8 @@ export async function getMisPendientes(
 
 const COL_SOLICITUDES = 'id,employee_id,tipo,estado,desde,hasta,solicitante_email,created_at'
 const COL_INCAPACIDADES = 'id,employee_id,estado,desde,hasta,created_at'
+/** Solo lo que decide si le toca y arma la línea: nada de asunto, descripción, datos ni resolución. */
+const COL_TRAMITES = 'id,empresa_id,employee_id,tipo,estado,solicitante_email,created_at'
 
 /** Lo que se usa de un builder de PostgREST: estructural, como en el buscador. */
 interface Consulta extends PromiseLike<{ data: unknown[] | null; error: { message: string } | null }> {
@@ -117,12 +118,10 @@ export async function getPorResolver(
     }
   }
 
-  const [nombres, solicitudes, incapacidades, tramites] = await Promise.all([
-    // Sin padrón no hay con qué filtrar por empresa: no se cuenta nada antes que contar de más.
-    leerPadronVisible(ambito, alcance).catch((e: unknown) => {
-      registrar(`no se pudo leer el padrón visible: ${mensajeDe(e)}`)
-      return null
-    }),
+  // Primero las tres tablas: lo normal es que vengan vacías, y entonces el padrón (la lectura más
+  // cara, por páginas) no hace falta. Con alguna fila sí se pide, y el filtro de empresa y alcance
+  // en memoria de `pendientesPorResolver` se aplica igual: sin padrón no se cuenta nada.
+  const [solicitudes, incapacidades, tramites] = await Promise.all([
     leer(leeSolicitudes, 'las solicitudes', async () => {
       const q = aplicarAlcance(sb().from('rrhh_solicitudes').select(COL_SOLICITUDES).eq('estado', 'pendiente'), alcance, 'employee_id')
       const { data, error } = await q
@@ -136,11 +135,18 @@ export async function getPorResolver(
       return (data ?? []) as FilasPorResolver['incapacidades'][number][]
     }),
     leer(leeTramites, 'los trámites', async () => {
-      const { data, error } = await clienteConAmbito(ambito).tabla('rrhh_tramites', COLUMNAS_TRAMITE).eq('estado', 'pendiente')
+      const { data, error } = await clienteConAmbito(ambito).tabla('rrhh_tramites', COL_TRAMITES).eq('estado', 'pendiente')
       if (error) throw new Error(error.message)
-      return ((data ?? []) as FilaTramite[]).filter(t => alcanzaAEmpresa(ambito, t.empresa_id))
+      return ((data ?? []) as FilasPorResolver['tramites'][number][]).filter(t => alcanzaAEmpresa(ambito, t.empresa_id))
     }),
   ])
+  if (solicitudes.length === 0 && incapacidades.length === 0 && tramites.length === 0) return { items: [], errores }
+
+  // Sin padrón no hay con qué filtrar por empresa: no se cuenta nada antes que contar de más.
+  const nombres = await leerPadronVisible(ambito, alcance).catch((e: unknown) => {
+    registrar(`no se pudo leer el padrón visible: ${mensajeDe(e)}`)
+    return null
+  })
   if (nombres === null) return { items: [], errores }
 
   const items = pendientesPorResolver({

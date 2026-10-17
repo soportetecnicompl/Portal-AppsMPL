@@ -51,19 +51,22 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
   }
 
   const { perms, alcance, ambito, empresas, puedeVerConsolidado } = contexto
-  const dbRole = await getPortalRoleByKey('rrhh', perms.role)
+  // El número de la campana va en paralelo con el rol y la cookie del menú: no depende de ellos.
+  // `contarPendientesDe` no lanza; el vínculo sí podría, y un contador que falla no puede tumbar
+  // todo el portal: cuenta 0.
+  const [dbRole, colapsado, contadorInicial] = await Promise.all([
+    getPortalRoleByKey('rrhh', perms.role),
+    sidebarColapsado(),
+    miColaboradorId(contexto.email)
+      .then(miId => contarPendientesDe(contexto, miId, fechaEnHonduras()))
+      .catch((e: unknown) => {
+        console.error('[campana] no se pudo calcular el contador:', e instanceof Error ? e.message : 'error desconocido')
+        return 0
+      }),
+  ])
   const etiqueta = dbRole?.label ?? perms.role
   const color = dbRole ? (ROLE_COLORS[dbRole.color] ?? ROLE_COLORS.gray) : ROLE_COLORS.gray
-  const colapsado = await sidebarColapsado()
   const esAdminTotal = perms.canCreate && perms.canEdit && perms.canDelete && perms.canPayroll
-  // El número de la campana, en vivo. `contarPendientesDe` no lanza; el vínculo sí podría, y un
-  // contador que falla no puede tumbar todo el portal: cuenta 0.
-  const contadorInicial = await miColaboradorId(contexto.email)
-    .then(miId => contarPendientesDe(contexto, miId, fechaEnHonduras()))
-    .catch((e: unknown) => {
-      console.error('[campana] no se pudo calcular el contador:', e instanceof Error ? e.message : 'error desconocido')
-      return 0
-    })
 
   return (
     <PermisosProvider perms={perms}>

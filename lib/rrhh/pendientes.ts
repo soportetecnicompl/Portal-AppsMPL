@@ -62,8 +62,14 @@ interface Filas {
   tramites: readonly FilaTramite[]
 }
 
+/** Lo único que hace falta de un trámite para decidir si le toca a alguien: sin texto libre. */
+type FilaTramitePorResolver = Pick<
+  FilaTramite, 'id' | 'empresa_id' | 'employee_id' | 'tipo' | 'estado' | 'solicitante_email' | 'created_at'
+>
+
 export function pendientesPorResolver(
-  e: Filas & {
+  e: Omit<Filas, 'tramites'> & {
+    tramites: readonly FilaTramitePorResolver[]
     actor: {
       email: string
       employeeId: string | null

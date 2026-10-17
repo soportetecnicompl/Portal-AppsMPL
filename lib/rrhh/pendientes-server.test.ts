@@ -112,6 +112,26 @@ describe('getPorResolver y contarPendientesDe', () => {
     const col = (t: string) => doble.de(t, 'select')[0]!.columnas
     expect(col('rrhh_solicitudes')).toBe('id,employee_id,tipo,estado,desde,hasta,solicitante_email,created_at')
     expect(col('rrhh_incapacidades')).toBe('id,employee_id,estado,desde,hasta,created_at')
+    // Ninguna columna sensible del trámite (asunto, descripción, datos, resolución).
+    expect(col('rrhh_tramites')).toBe('id,empresa_id,employee_id,tipo,estado,solicitante_email,created_at')
+  })
+
+  it('con las tres tablas vacías no se pide el padrón', async () => {
+    for (const t of TABLAS) carga(t, [])
+    expect(await getPorResolver(ctxDe('admin_rrhh'), RRHH_ID)).toEqual({ items: [], errores: [] })
+    expect(await contarPendientesDe(ctxDe('admin_rrhh'), null, '2026-10-16')).toBe(0)
+    for (const t of TABLAS) expect(doble.de(t, 'select')).toHaveLength(2)
+    expect(doble.de('employees', 'select')).toEqual([])
+  })
+
+  it('si una tabla falla y las otras vienen vacías, tampoco se pide el padrón', async () => {
+    carga('rrhh_solicitudes', [])
+    carga('rrhh_incapacidades', [])
+    doble.lecturas.set('rrhh_tramites', { data: null, error: { message: 'timeout' } })
+    const r = await getPorResolver(ctxDe('admin_rrhh'), RRHH_ID)
+    expect(r.items).toEqual([])
+    expect(r.errores).toHaveLength(1)
+    expect(doble.de('employees', 'select')).toEqual([])
   })
 
   it('el auditor no lee ninguna tabla por resolver', async () => {
