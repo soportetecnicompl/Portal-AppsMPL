@@ -25,7 +25,9 @@ Supabase que corre en Docker en tu máquina. Sirve para probar flujos que necesi
 | `npm run pruebas:db` | Levanta (o reutiliza) la base local, aplica las migraciones y el seed de pruebas, y escribe `.env.pruebas.local`. |
 | `npm run pruebas:dev` | Arranca `next dev` en **http://localhost:3100** (solo en `127.0.0.1`) contra esa base. |
 | `npm run pruebas:db:reiniciar` | Borra la base local y la reconstruye desde cero (migraciones + seed). |
-| `npm run pruebas:db:parar` | Apaga la pila de Docker y borra sus volúmenes. |
+| `npm run pruebas:db:parar` | Apaga la pila de Docker y borra sus volúmenes. **Correlo al terminar de probar.** |
+| `npm run pruebas:db:cerrar-red` | (Opcional, PowerShell **como administrador**) Crea una regla del firewall de Windows que bloquea la entrada desde otros equipos a `55320`–`55329`. |
+| `npm run pruebas:db:abrir-red` | (PowerShell **como administrador**) Quita esa regla, y solo esa. |
 | `node scripts/pruebas/verificar.mjs --modo activo` | Con `pruebas:dev` corriendo: comprueba de punta a punta que cada usuario entra y ve lo de su rol. |
 
 Uso normal:
@@ -36,10 +38,28 @@ npm run pruebas:dev     # y abrir http://localhost:3100
 ```
 
 En la pantalla de entrada aparece, debajo del botón de Google, la sección **"Acceso de pruebas
-(solo local)"** con un botón por usuario. Para cambiar de usuario: cerrar sesión y elegir otro, o
+(solo local)"** con un botón por usuario. La lista tiene su propio scroll, así que en pantallas
+bajas se llega a todos los usuarios sin que cambie el layout del login. Para cambiar de usuario: cerrar sesión y elegir otro, o
 usar otra ventana de incógnito por usuario para tener varios a la vez.
 
 Supabase Studio (para mirar las tablas) queda en http://127.0.0.1:55323.
+
+### La base queda abierta a la red local
+
+`pruebas:db` termina siempre con un recuadro de aviso, y no es ruido: la CLI de Supabase publica
+los puertos de la pila en **todas** las interfaces de la máquina, no solo en `127.0.0.1`. Mientras
+la pila corre, otro equipo de la red puede llegar a la API (`55321`), a Postgres (`55322`, con la
+clave conocida `postgres/postgres`) y a Studio (`55323`). Por eso:
+
+- Es **solo para datos falsos**. Nunca cargues datos reales en esta base.
+- Al terminar: `npm run pruebas:db:parar`.
+- Si vas a dejarla corriendo en una red en la que no confiás del todo, bloqueá la entrada:
+  abrí **Windows PowerShell como administrador** (clic derecho → "Ejecutar como administrador"),
+  andá a la carpeta del repo y corré `npm run pruebas:db:cerrar-red`. Crea una sola regla,
+  "MPL Portal - pruebas locales - bloquear Supabase 55320-55329", que bloquea la entrada TCP a esos
+  puertos. Windows no filtra el loopback, así que desde tu máquina todo sigue andando. Para quitarla:
+  `npm run pruebas:db:abrir-red` (también como administrador). Sin permisos de administrador los dos
+  scripts no hacen nada y lo dicen. Ningún otro script los llama.
 
 ## Usuarios
 
@@ -116,22 +136,31 @@ Un login sin Google que se encendiera en producción sería una puerta trasera a
    de un build, así que ni `next start` ni Vercel pueden encenderlo, aunque tengan las otras tres.
 4. **Lista cerrada.** `authorize` vuelve a evaluar el guard, acepta solo los seis correos de
    `USUARIOS_PRUEBA` (dominio `@prueba.local`) y exige que existan como usuario activo del portal en
-   la base, que por la condición 1 es la local. Cualquier otro correo → no entra.
+   la base, que por la condición 1 es la local, **con el UUID fijo con que los crea el seed**
+   (`90000000-…-00000000000N`). Una fila con el mismo correo creada por otro camino (a mano, por
+   una invitación) no entra. Cualquier otro correo → no entra.
 5. **`@prueba.local` nunca entra con Google**, ni en local ni en producción (`rechazarPorProveedor`).
    `decidirIngreso` y `dominiosPermitidos` de producción no cambiaron: el dominio de pruebas no se
    agregó a ninguna lista.
 6. **La server action del botón vuelve a evaluar el guard**: es un endpoint invocable por POST
    aunque el botón no se muestre.
-7. **El seed tiene un cable trampa**: si la base tiene empleados que no son `@prueba.local`, aborta
-   sin tocar nada.
+7. **El seed tiene un cable trampa**: aborta sin tocar nada si la base tiene empleados que no son
+   `@prueba.local`, o usuarios del portal que no lo son (salvo `soportetecnico@mpl.hn`, que lo crean
+   las propias migraciones). Un correo NULL cuenta como real. Probado contra la base local con filas
+   reales falsas temporales.
 8. **`pruebas:dev` no usa claves de producción.** Next carga solo `.env`, `.env.local`,
    `.env.development` y `.env.development.local`; si existen, el script toma solo los NOMBRES de sus
    variables (nunca los valores, que tampoco imprime) y se las pasa a Next vacías, con lo que Next
    no las carga. Las de efecto externo (Resend, n8n, la cuenta de servicio de Google, webhooks) se
-   vacían siempre. Si un `.env*` define `VERCEL`/`VERCEL_ENV` (lo hace `vercel env pull`), no
-   arranca: usá un worktree sin `.env.local`.
+   vacían siempre. Si `VERCEL`/`VERCEL_ENV` están definidas (aunque sea vacías) en el shell o en
+   un `.env*` (lo hace `vercel env pull`), no arranca y dice por qué: abrí una terminal sin esas
+   variables o usá un worktree sin `.env.local`.
 9. **`next dev` escucha solo en `127.0.0.1`**, no en la red de la oficina.
-10. **Nada de claves en el repo.** `.env.pruebas.local` (claves de la pila local, que son las de
+10. **`next.config.ts` no puede usar `allowDevelopmentBuild`** (un test lo fija): con esa opción un
+    build podría correr con `NODE_ENV=development` y la condición 3 dejaría de valer. Además lleva
+    `agentRules: false`, para que `next dev` no deje `AGENTS.md`/`CLAUDE.md` en la raíz (la opción
+    solo la lee el servidor de desarrollo; el build no cambia).
+11. **Nada de claves en el repo.** `.env.pruebas.local` (claves de la pila local, que son las de
     demostración públicas de Supabase) y `.pruebas/` están git-ignorados. Los scripts nunca corren
     `supabase link`, `db push` ni nada con `--linked`: la carpeta `.pruebas/` no está enlazada a
     ningún proyecto y los comandos de base van con `--local`.
@@ -139,8 +168,10 @@ Un login sin Google que se encendiera en producción sería una puerta trasera a
 ### Lo que queda fuera de estas garantías
 
 - Los contenedores de Supabase local publican sus puertos en todas las interfaces (es el
-  comportamiento de la CLI). Los datos son ficticios, pero si la máquina está en una red en la que
-  no confiás, apagá la pila al terminar (`npm run pruebas:db:parar`) o bloqueá `55320-55329` en el
-  firewall de Windows.
+  comportamiento de la CLI). Ver [La base queda abierta a la red local](#la-base-queda-abierta-a-la-red-local):
+  apagá la pila al terminar o corré `pruebas:db:cerrar-red`.
+- Producción no impide invitar un correo `@prueba.local` desde Administración → Usuarios. No da
+  acceso (Google lo rechaza siempre y las credenciales no existen ahí), pero bloquearlo está
+  anotado como pendiente.
 - El código del acceso de pruebas está en el bundle del servidor de producción (inerte por la
   condición 3). Si algún día se quisiera que ni siquiera esté, habría que excluirlo en el build.
