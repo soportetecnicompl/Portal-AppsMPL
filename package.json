@@ -11,7 +11,9 @@
     "pruebas:db": "node scripts/pruebas/db.mjs",
     "pruebas:db:reiniciar": "node scripts/pruebas/db.mjs --reiniciar",
     "pruebas:db:parar": "node scripts/pruebas/db.mjs --parar",
-    "pruebas:dev": "node scripts/pruebas/dev.mjs"
+    "pruebas:dev": "node scripts/pruebas/dev.mjs",
+    "pruebas:db:cerrar-red": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/pruebas/firewall-cerrar.ps1",
+    "pruebas:db:abrir-red": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/pruebas/firewall-abrir.ps1"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.0",

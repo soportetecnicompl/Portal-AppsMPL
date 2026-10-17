@@ -153,3 +153,60 @@ describe('motivoParaNoArrancar (pruebas:dev)', () => {
     expect(motivo).toMatch(/vercel env pull/)
   })
 })
+
+describe('aviso de red al terminar pruebas:db', () => {
+  it('dice qué puertos quedan abiertos, con qué clave, para qué es y cómo apagarlo', async () => {
+    const { avisoDeRed } = await import('./db.mjs')
+    const aviso: string = avisoDeRed()
+    expect(aviso).toMatch(/55321/)
+    expect(aviso).toMatch(/55322/)
+    expect(aviso).toMatch(/55323/)
+    expect(aviso).toMatch(/red local/i)
+    expect(aviso).toMatch(/postgres\/postgres/)
+    expect(aviso).toMatch(/datos falsos/i)
+    expect(aviso).toMatch(/npm run pruebas:db:parar/)
+    expect(aviso).toMatch(/npm run pruebas:db:cerrar-red/)
+    // GRANDE: un recuadro, no una línea más del log.
+    expect(aviso.split('\n').length).toBeGreaterThanOrEqual(8)
+  })
+
+  it('db.mjs lo imprime al final de main, después de escribir el .env', () => {
+    const fuente = readFileSync(path.join(RAIZ, 'scripts', 'pruebas', 'db.mjs'), 'utf8')
+    const main = fuente.slice(fuente.indexOf('function main()'))
+    expect(main.indexOf('avisoDeRed()')).toBeGreaterThan(main.indexOf('escribirEnv('))
+  })
+})
+
+describe('pruebas:db:cerrar-red / abrir-red', () => {
+  const { scripts } = JSON.parse(readFileSync(path.join(RAIZ, 'package.json'), 'utf8'))
+  const cerrar = readFileSync(path.join(RAIZ, 'scripts', 'pruebas', 'firewall-cerrar.ps1'), 'utf8')
+  const abrir = readFileSync(path.join(RAIZ, 'scripts', 'pruebas', 'firewall-abrir.ps1'), 'utf8')
+
+  it('existen y llaman a los .ps1 con PowerShell', () => {
+    expect(scripts['pruebas:db:cerrar-red']).toMatch(/powershell .*-File scripts\/pruebas\/firewall-cerrar\.ps1/)
+    expect(scripts['pruebas:db:abrir-red']).toMatch(/powershell .*-File scripts\/pruebas\/firewall-abrir\.ps1/)
+  })
+
+  it('los dos exigen administrador y lo dicen', () => {
+    for (const ps of [cerrar, abrir]) {
+      expect(ps).toMatch(/WindowsBuiltInRole\]::Administrator/)
+      expect(ps).toMatch(/administrador/i)
+    }
+  })
+
+  it('cerrar bloquea la ENTRADA TCP a 55320-55329 y nada más', () => {
+    expect(cerrar).toMatch(/New-NetFirewallRule/)
+    expect(cerrar).toMatch(/-Direction Inbound/)
+    expect(cerrar).toMatch(/-Action Block/)
+    expect(cerrar).toMatch(/-Protocol TCP/)
+    expect(cerrar).toMatch(/-LocalPort 55320-55329/)
+    expect(cerrar).not.toMatch(/Set-NetFirewallProfile|Disable-NetFirewall|-Direction Outbound/)
+  })
+
+  it('abrir quita solo la regla que puso cerrar (por su nombre)', () => {
+    const nombre = /\$NOMBRE\s*=\s*'([^']+)'/.exec(cerrar)?.[1]
+    expect(nombre).toBeTruthy()
+    expect(abrir).toContain(`$NOMBRE = '${nombre}'`)
+    expect(abrir).toMatch(/Remove-NetFirewallRule -DisplayName \$NOMBRE/)
+  })
+})

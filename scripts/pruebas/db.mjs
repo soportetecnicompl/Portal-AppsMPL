@@ -159,6 +159,29 @@ function escribirEnv(estado) {
   info(`Escrito ${path.basename(ARCHIVO_ENV)} (API ${url})`)
 }
 
+/**
+ * El aviso que se imprime SIEMPRE al terminar. Va en un recuadro para que no se pierda en el log:
+ * la CLI publica los puertos en todas las interfaces y la clave de Postgres es la de siempre.
+ */
+export function avisoDeRed() {
+  const lineas = [
+    'ATENCIÓN: LA BASE DE PRUEBAS QUEDA ABIERTA A LA RED LOCAL',
+    '',
+    'Supabase local publica sus puertos en TODAS las interfaces de esta máquina:',
+    '  55321  API          55322  Postgres (usuario/clave: postgres/postgres)',
+    '  55323  Studio       (y el resto de 55320-55329)',
+    'Cualquier equipo de la red local puede conectarse con esa clave conocida.',
+    'Es SOLO para datos falsos: nunca cargues aquí datos reales.',
+    '',
+    'Al terminar de probar:      npm run pruebas:db:parar',
+    'Para bloquearlos mientras:  npm run pruebas:db:cerrar-red',
+    '  (PowerShell COMO ADMINISTRADOR; se quita con npm run pruebas:db:abrir-red)',
+  ]
+  const ancho = Math.max(...lineas.map(l => l.length)) + 2
+  const borde = '#'.repeat(ancho + 4)
+  return ['', borde, ...lineas.map(l => `# ${l.padEnd(ancho)} #`), borde, ''].join('\n')
+}
+
 function main() {
   exigirDocker()
 
@@ -199,6 +222,7 @@ function main() {
   aplicarSeed()
   escribirEnv(leerEstado())
   info(`Listo. Ahora: npm run pruebas:dev  →  http://localhost:${PUERTO_APP}`)
+  console.warn(avisoDeRed())
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
