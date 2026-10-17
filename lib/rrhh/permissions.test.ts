@@ -170,6 +170,10 @@ describe('componerPerms', () => {
     expect(p.canSeeCompensation).toBe(true)
   })
 
+  it('un can_payroll en falso de la fila gana sobre el código', () => {
+    expect(componerPerms('admin_rrhh', { ...fila, can_payroll: false }).canPayroll).toBe(false)
+  })
+
   it('sin fila, los permisos de código', () => {
     expect(componerPerms('analista_rrhh', null)).toEqual(buildPerms('analista_rrhh'))
   })

@@ -94,7 +94,10 @@ export function destinatariosDe(e: {
   aristas: readonly AristaMando[]
 }): string[] {
   const actor = normalizarEmail(e.actorEmail)
-  const deLaEmpresa = e.candidatos.filter((c) => c.activo && enEmpresa(c, e.empresaId))
+  // Un correo en blanco no es un destinatario: entraría a la lista como '' y taparía el respaldo.
+  const deLaEmpresa = e.candidatos.filter(
+    (c) => c.activo && normalizarEmail(c.email) !== '' && enEmpresa(c, e.empresaId),
+  )
 
   const sinElActor = (lista: readonly CandidatoRrhh[]): string[] =>
     [...new Set(lista.map((c) => normalizarEmail(c.email)))].filter((m) => m !== actor).sort()
@@ -205,8 +208,11 @@ export function correoDeNotificacion(
   persona: string,
   urlPortal: string | null,
 ): CorreoAviso {
-  const { asunto, cuerpo } = textosDe(aviso, persona)
-  const enlace = urlPortal ? `${urlPortal}${hrefDe(aviso.tipo)}` : null
+  // El asunto es también el título de la campana: ni saltos de línea ni tabs en el nombre.
+  const nombre = persona.replace(/\s+/g, ' ').trim()
+  const { asunto, cuerpo } = textosDe(aviso, nombre)
+  const base = urlPortal ? urlPortal.replace(/\/+$/, '') : null
+  const enlace = base ? `${base}${hrefDe(aviso.tipo)}` : null
 
   const texto = [
     cuerpo,

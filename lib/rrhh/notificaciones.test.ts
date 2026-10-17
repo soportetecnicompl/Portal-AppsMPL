@@ -7,6 +7,7 @@ import {
   type CandidatoRrhh,
 } from './notificaciones'
 import { buildPerms, type RrhhRole } from './permissions'
+import { TIPO_TRAMITE_META } from './tramites/tipos'
 import { ANA, BETO, EMP, EMP_AISA, RRHH_ID } from './tramites/fixtures'
 
 const JEFA = '88888888-8888-4888-8888-888888888888'
@@ -111,6 +112,22 @@ describe('destinatariosDe', () => {
     expect(para('incapacidad', [a, b])).toEqual(['admin@mpl.hn'])
   })
 
+  it('un correo vacío no es destinatario ni anula el respaldo a admin', () => {
+    const vacia = cand({ role: 'jefatura', email: ' ', employeeId: JEFA })
+    expect(para('solicitud', [vacia, ADMIN])).toEqual(['admin@mpl.hn'])
+    expect(para('solicitud', [vacia])).toEqual([])
+  })
+
+  it('una jefatura con canApprove en falso no recibe y cae al admin', () => {
+    const sinAprobar = cand({
+      role: 'jefatura',
+      email: 'jefa@mpl.hn',
+      employeeId: JEFA,
+      perms: { canApprove: false, canEdit: false },
+    })
+    expect(para('solicitud', [sinAprobar, ADMIN])).toEqual(['admin@mpl.hn'])
+  })
+
   it('una jefatura sin vínculo a empleado no alcanza a nadie', () => {
     const sinVinculo = cand({ role: 'jefatura', email: 'sin@mpl.hn', employeeId: null })
     expect(para('solicitud', [sinVinculo, ADMIN])).toEqual(['admin@mpl.hn'])
@@ -150,14 +167,44 @@ describe('correoDeNotificacion', () => {
     expect(c.texto).toContain('Recursos Humanos revisó tu incapacidad: fue confirmada.')
   })
 
+  it('la incapacidad anulada dice anulada', () => {
+    const c = correoDeNotificacion({ tipo: 'incapacidad_resuelta', resultado: 'anulada' }, 'Ana', 'https://p')
+    expect(c.asunto).toBe('Tu incapacidad fue anulada')
+    expect(c.texto).toContain('fue anulada.')
+  })
+
+  it('el nombre se sanea: sin saltos de línea en el asunto', () => {
+    const c = correoDeNotificacion({ tipo: 'incapacidad_nueva' }, ' Ana\r\nBcc: x\t Pérez ', 'https://p')
+    expect(c.texto).toContain('Nueva incapacidad pendiente de Ana Bcc: x Pérez.')
+    expect(c.asunto).not.toMatch(/[\r\n]/)
+    const n = correoDeNotificacion(
+      { tipo: 'solicitud_nueva', tipoAusencia: 'vacaciones', desde: '2026-11-02', hasta: '2026-11-06' },
+      'Ana\r\nPérez',
+      'https://p',
+    )
+    expect(n.asunto).toBe('Nueva solicitud pendiente: Vacaciones de Ana Pérez')
+  })
+
+  it('una barra final en la URL del portal no duplica la barra', () => {
+    const c = correoDeNotificacion({ tipo: 'incapacidad_nueva' }, 'Ana', 'https://portal//')
+    expect(c.texto).toContain('https://portal/portales/rrhh/incapacidades')
+    expect(c.texto).not.toContain('//portales')
+  })
+
+  it('el href del html se escapa', () => {
+    const c = correoDeNotificacion({ tipo: 'incapacidad_nueva' }, 'Ana', 'https://p"x')
+    expect(c.html).toContain('https://p&quot;x/portales/rrhh/incapacidades')
+    expect(c.html).not.toContain('p"x')
+  })
+
   it('el de solicitud lleva tipo y fechas', () => {
     const nueva = correoDeNotificacion(
       { tipo: 'solicitud_nueva', tipoAusencia: 'vacaciones', desde: '2026-11-02', hasta: '2026-11-06' },
       'Ana Pérez',
       'https://portal',
     )
-    expect(nueva.asunto).toMatch(/^Nueva solicitud pendiente: .+ de Ana Pérez$/)
-    expect(nueva.texto).toContain('Ana Pérez pidió ')
+    expect(nueva.asunto).toBe('Nueva solicitud pendiente: Vacaciones de Ana Pérez')
+    expect(nueva.texto).toContain('Ana Pérez pidió Vacaciones del 2026-11-02 al 2026-11-06.')
     expect(nueva.texto).toContain('del 2026-11-02 al 2026-11-06.')
     expect(nueva.texto).toContain('https://portal/portales/rrhh/vacaciones')
 
@@ -172,7 +219,7 @@ describe('correoDeNotificacion', () => {
       'Ana Pérez',
       'https://portal',
     )
-    expect(resuelta.asunto).toMatch(/^Tu solicitud de .+ fue rechazada$/)
+    expect(resuelta.asunto).toBe('Tu solicitud de Vacaciones fue rechazada')
     expect(resuelta.texto).toContain('del 2026-11-02 al 2026-11-06 fue rechazada.')
     expect(resuelta.texto).toContain('https://portal/portales/rrhh/mis-vacaciones')
   })
@@ -188,8 +235,8 @@ describe('correoDeNotificacion', () => {
       'Ana Pérez',
       'https://portal',
     )
-    expect(conRango.asunto).toMatch(/^Nuevo trámite pendiente: .+ de Ana Pérez$/)
-    expect(conRango.texto).toContain('Ana Pérez pidió ')
+    expect(conRango.asunto).toBe(`Nuevo trámite pendiente: ${TIPO_TRAMITE_META.permiso_especial.label} de Ana Pérez`)
+    expect(conRango.texto).toContain(`Ana Pérez pidió ${TIPO_TRAMITE_META.permiso_especial.label} el 2026-10-16`)
     expect(conRango.texto).toContain(' el 2026-10-16 (del 2026-10-20 al 2026-10-21).')
     expect(conRango.texto).toContain('https://portal/portales/rrhh/tramites')
 
@@ -206,14 +253,14 @@ describe('correoDeNotificacion', () => {
       'Ana',
       'https://portal',
     )
-    expect(aprobado.asunto).toMatch(/^Tu trámite «.+» fue aprobado$/)
+    expect(aprobado.asunto).toBe('Tu trámite «Constancia de trabajo» fue aprobado')
     expect(aprobado.texto).toContain('https://portal/portales/rrhh/mis-tramites')
     const rechazado = correoDeNotificacion(
       { tipo: 'tramite_resuelto', tipoTramite: 'constancia_sin_sueldo', resultado: 'rechazada' },
       'Ana',
       null,
     )
-    expect(rechazado.asunto).toMatch(/fue rechazado$/)
+    expect(rechazado.asunto).toBe('Tu trámite «Constancia de trabajo» fue rechazado')
   })
 
   it('escapa el nombre en el html', () => {
