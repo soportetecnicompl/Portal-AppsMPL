@@ -15,7 +15,14 @@ describe('la migración de rrhh_notificaciones', () => {
   it.todo('los tipos del CHECK son los de TIPOS_NOTIFICACION')
 
   it('ni anon ni authenticated reciben nada', () => {
-    expect(codigo).not.toMatch(/grant[^;]*\bto\s+(anon|authenticated)\b/i)
+    // También `to service_role, anon` y `to public`.
+    expect(codigo).not.toMatch(/grant[^;]*\bto\b[^;]*\b(anon|authenticated|public)\b/i)
+  })
+
+  it('el índice único se recrea siempre: una re-corrida repara un índice sin UNIQUE con el mismo nombre', () => {
+    expect(codigo).toMatch(/drop index if exists rrhh_notificaciones_una_por_evento;/)
+    expect(codigo).toMatch(/create unique index rrhh_notificaciones_una_por_evento\s+on rrhh_notificaciones/)
+    expect(codigo).not.toMatch(/create unique index if not exists/i)
   })
 
   it('las funciones son security invoker con search_path fijo', () => {

@@ -6,14 +6,19 @@
 --
 -- No basta con que las cosas existan con el nombre correcto: un trigger con su nombre pero una funcion
 -- vacia, o un check con su nombre pero debilitado, pasarian un chequeo por nombre. Por eso se compara
--- la DEFINICION completa de los checks, a que funcion apunta el trigger (tgfoid) y que el cuerpo de
--- cada funcion contenga el fragmento de su regla. Los permisos se preguntan con has_*_privilege (lo que
--- Postgres decide de verdad), no con information_schema.
+-- la DEFINICION completa de los checks y del indice unico, a que funcion apunta el trigger (tgfoid,
+-- por firma y esquema), que no tenga WHEN ni lista de columnas, y el cuerpo de cada funcion: sus
+-- fragmentos y ademas su md5. Los permisos se preguntan con has_*_privilege (lo que Postgres decide de
+-- verdad), no con information_schema.
 --
 -- tgtype: 1 = por fila, 2 = BEFORE, 16 = UPDATE. 19 = BEFORE por fila solo en update.
--- Las definiciones esperadas son el texto de pg_get_constraintdef en Postgres 15 con los espacios
--- normalizados; si una version futura lo imprime distinto, el chequeo 5 dira FALLA con el texto sano:
--- compararlo a ojo antes de alarmarse.
+-- Las definiciones esperadas son el texto de pg_get_constraintdef / pg_get_indexdef en Postgres 15 con
+-- los espacios normalizados; si una version futura lo imprime distinto, el chequeo 5 o el 7 diran FALLA
+-- con el texto sano: compararlo a ojo antes de alarmarse.
+--
+-- El chequeo 10 compara el md5 del cuerpo de cada funcion SIN comentarios y con los espacios
+-- normalizados (los fragmentos solos no ven un `if false then raise exception`). Si alguien cambia la
+-- funcion en una migracion nueva, esa migracion trae su propio verificador; este dira FALLA a proposito.
 
 with chequeos as (
   select 1 as orden,
@@ -23,16 +28,22 @@ with chequeos as (
          1 as esperado,
          'Sin ella la campana falla al abrirse y ninguna accion puede notificar' as por_que
   union all
-  select 2, 'La tabla tiene RLS activada',
+  select 2, 'La tabla tiene RLS activada y NINGUNA politica (pg_policies)',
          (select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace
-           where n.nspname = 'public' and c.relname = 'rrhh_notificaciones' and c.relrowsecurity),
-         1, 'Sin RLS, la clave anon podria leerla por la API'
+           where n.nspname = 'public' and c.relname = 'rrhh_notificaciones' and c.relrowsecurity)
+         - (select count(*)::int from pg_policies
+             where schemaname = 'public' and tablename = 'rrhh_notificaciones'),
+         1, 'Sin RLS, o con una politica, la clave anon podria leerla por la API'
   union all
-  select 3, 'anon y authenticated no tienen NINGUN permiso sobre la tabla (has_table_privilege)',
+  select 3, 'anon y authenticated no tienen NINGUN permiso sobre la tabla ni sobre sus columnas (has_table_privilege y has_any_column_privilege)',
          (select count(*)::int
             from (values ('anon'), ('authenticated')) as r (rol)
             cross join (values ('select'), ('insert'), ('update'), ('delete'), ('truncate'), ('references'), ('trigger')) as p (priv)
-           where has_table_privilege(r.rol, 'public.rrhh_notificaciones', p.priv)),
+           where has_table_privilege(r.rol, 'public.rrhh_notificaciones', p.priv))
+         + (select count(*)::int
+              from (values ('anon'), ('authenticated')) as r (rol)
+              cross join (values ('select'), ('insert'), ('update'), ('references')) as p (priv)
+             where has_any_column_privilege(r.rol, 'public.rrhh_notificaciones', p.priv)),
          0, 'Dice quien pidio que y quien lo resuelve, en todas las empresas: nadie fuera del servidor la lee'
   union all
   select 4, 'service_role tiene select, insert, update y delete, y NADA mas (ni truncate, trigger, references)',
@@ -66,41 +77,67 @@ with chequeos as (
              and a.attnotnull and not a.attisdropped),
          1, 'Sin empresa, una notificacion de AISA podria aparecer en la campana de MPL'
   union all
-  select 7, 'Una sola notificacion por (destinatario, tipo, referencia) (indice unico)',
-         (select count(*)::int from pg_indexes
-           where schemaname = 'public' and indexname = 'rrhh_notificaciones_una_por_evento'
-             and indexdef like '%UNIQUE%' and indexdef like '%(destinatario_email, tipo, referencia_id)%'),
+  select 7, 'Una sola notificacion por (destinatario, tipo, referencia): indice unico, completo (sin WHERE) y valido',
+         (select count(*)::int
+            from pg_index i
+           where i.indexrelid = to_regclass('public.rrhh_notificaciones_una_por_evento')
+             and i.indrelid = 'public.rrhh_notificaciones'::regclass
+             and i.indisvalid and i.indisready
+             and regexp_replace(pg_get_indexdef(i.indexrelid), '\s+', ' ', 'g')
+                 = 'CREATE UNIQUE INDEX rrhh_notificaciones_una_por_evento ON public.rrhh_notificaciones USING btree (destinatario_email, tipo, referencia_id)'),
          1, 'Sin el, un reintento manda dos correos por la misma solicitud'
   union all
-  select 8, 'El trigger: nombre, FUNCION a la que apunta, tipo (tgtype = 19) y activo',
+  select 8, 'El trigger: nombre, FUNCION a la que apunta (por firma en public), tipo (tgtype = 19), activo, sin WHEN y sin lista de columnas',
          (select count(*)::int
             from pg_trigger g
-            join pg_proc p on p.oid = g.tgfoid and p.proname = 'rrhh_notificaciones_solo_estado'
            where g.tgrelid = 'public.rrhh_notificaciones'::regclass
              and g.tgname = 'rrhh_notificaciones_solo_estado'
-             and not g.tgisinternal and g.tgenabled = 'O' and g.tgtype = 19),
-         1, 'Un trigger con su nombre pero apuntando a otra funcion no protege nada'
+             and g.tgfoid = to_regprocedure('public.rrhh_notificaciones_solo_estado()')
+             and not g.tgisinternal and g.tgenabled = 'O' and g.tgtype = 19
+             and g.tgqual is null
+             and coalesce(array_length(g.tgattr::int2[], 1), 0) = 0),
+         1, 'Un trigger que apunta a otra funcion, con WHEN (false) o solo para algunas columnas no protege nada'
   union all
-  select 9, 'Las dos funciones existen con search_path fijo y sin security definer',
-         (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-           where n.nspname = 'public'
-             and p.proname in ('rrhh_notificaciones_solo_estado', 'rrhh_notificaciones_purgar')
-             and p.proconfig = '{search_path=public}'::text[]
-             and not p.prosecdef),
-         2, 'Una funcion security definer correria con permisos del dueno'
+  select 9, 'Solo existen las dos funciones rrhh_notificaciones_* en public, con search_path fijo y sin security definer',
+         (select case when count(*) = 2 then count(*) filter (
+                        where p.proname in ('rrhh_notificaciones_solo_estado', 'rrhh_notificaciones_purgar')
+                          and p.proconfig = '{search_path=public}'::text[]
+                          and not p.prosecdef)
+                      else -count(*) end::int
+            from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+           where n.nspname = 'public' and starts_with(p.proname, 'rrhh_notificaciones_')),
+         2, 'Una funcion security definer (o un overload que lo sea) correria con permisos del dueno'
   union all
-  select 10, 'El cuerpo de cada funcion contiene el fragmento de su regla (cuatro fragmentos)',
+  select 10, 'El cuerpo de cada funcion, sin comentarios, contiene cada fragmento de su regla (catorce) y su md5 es el esperado (dos)',
          (select count(*)::int
             from (values
+              ('rrhh_notificaciones_solo_estado', $f$new.id is distinct from old.id$f$),
+              ('rrhh_notificaciones_solo_estado', $f$new.empresa_id is distinct from old.empresa_id$f$),
+              ('rrhh_notificaciones_solo_estado', $f$new.destinatario_email is distinct from old.destinatario_email$f$),
+              ('rrhh_notificaciones_solo_estado', $f$new.tipo is distinct from old.tipo$f$),
+              ('rrhh_notificaciones_solo_estado', $f$new.referencia_id is distinct from old.referencia_id$f$),
+              ('rrhh_notificaciones_solo_estado', $f$new.titulo is distinct from old.titulo$f$),
+              ('rrhh_notificaciones_solo_estado', $f$new.href is distinct from old.href$f$),
+              ('rrhh_notificaciones_solo_estado', $f$new.creada_el is distinct from old.creada_el$f$),
               ('rrhh_notificaciones_solo_estado', $f$new.leida_el := old.leida_el$f$),
               ('rrhh_notificaciones_solo_estado', $f$raise exception$f$),
-              ('rrhh_notificaciones_purgar', $f$leida_el <$f$),
-              ('rrhh_notificaciones_purgar', $f$p_dias < 30$f$)
+              ('rrhh_notificaciones_purgar', $f$leida_el is not null$f$),
+              ('rrhh_notificaciones_purgar', $f$leida_el < now() - make_interval(days => p_dias)$f$),
+              ('rrhh_notificaciones_purgar', $f$p_dias < 30$f$),
+              ('rrhh_notificaciones_purgar', $f$raise exception$f$)
             ) as esperados (funcion, fragmento)
             join pg_proc p on p.proname = esperados.funcion
             join pg_namespace n on n.oid = p.pronamespace and n.nspname = 'public'
-           where position(esperados.fragmento in p.prosrc) > 0),
-         4, 'Una funcion vaciada (return new) conserva su nombre y su trigger pero ya no protege nada'
+           where position(esperados.fragmento in regexp_replace(p.prosrc, '--[^\n]*', '', 'g')) > 0)
+         + (select count(*)::int
+              from (values
+                ('public.rrhh_notificaciones_solo_estado()', '95dfbf80abf07d7582f20e09e3ae3dd5'),
+                ('public.rrhh_notificaciones_purgar(integer)', '2829358c8454768069eff3bb9f95c4b1')
+              ) as esperados (firma, hash)
+              join pg_proc p on p.oid = to_regprocedure(esperados.firma)
+             where md5(btrim(regexp_replace(regexp_replace(p.prosrc, '--[^\n]*', '', 'g'), '\s+', ' ', 'g')))
+                   = esperados.hash),
+         16, 'Una funcion vaciada (return new), con una columna menos o con la regla bajo un if false conserva su nombre y su trigger pero ya no protege nada'
   union all
   select 11, 'La purga: anon, authenticated y PUBLIC no la ejecutan; service_role si (has_function_privilege y ACL)',
          (select count(*)::int

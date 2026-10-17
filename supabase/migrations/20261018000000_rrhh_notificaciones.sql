@@ -82,8 +82,11 @@ alter table rrhh_notificaciones add constraint rrhh_notificaciones_correo_error_
   char_length(correo_error) <= 500
 );
 
--- Un reintento o dos resoluciones simultáneas no duplican.
-create unique index if not exists rrhh_notificaciones_una_por_evento
+-- Un reintento o dos resoluciones simultáneas no duplican. Se recrea siempre (la tabla es chica): con
+-- `if not exists`, un índice del mismo nombre pero sin UNIQUE, parcial o inválido sobreviviría a la
+-- re-corrida.
+drop index if exists rrhh_notificaciones_una_por_evento;
+create unique index rrhh_notificaciones_una_por_evento
   on rrhh_notificaciones (destinatario_email, tipo, referencia_id);
 -- La lista de la campana: las de una persona en una empresa, las más nuevas primero.
 create index if not exists rrhh_notificaciones_bandeja_idx
