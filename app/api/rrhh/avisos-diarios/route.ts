@@ -10,12 +10,17 @@ import { purgarNotificacionesLeidas } from '@/lib/rrhh/notificaciones-server'
 /**
  * El disparador automático de los avisos diarios del módulo.
  *
- * Hoy son cuatro: el vencimiento de vacaciones, las evaluaciones enviadas sin firmar y la mezcla de
- * las rondas del Pulse que terminaron por fecha (`rrhh_pulse_mezclar`, sin que nadie abra la
- * página) y la purga de notificaciones leídas de más de 90 días. Van en UN endpoint y no en cuatro porque el plan de Vercel limita cuántos crons se pueden
- * declarar, y porque las preguntas se hacen a la misma hora todos los días: partirlas gastaría
- * cupos para no ganar nada. La mezcla es independiente de los avisos: corre aunque ellos fallen,
- * y su fallo no cancela la respuesta de ellos.
+ * Hoy son cuatro trabajos, en este orden:
+ *  1. el aviso de vencimiento de vacaciones;
+ *  2. el recordatorio de las evaluaciones enviadas sin firmar;
+ *  3. la mezcla de las rondas del Pulse que terminaron por fecha (`rrhh_pulse_mezclar`, sin que
+ *     nadie abra la página);
+ *  4. la purga de las notificaciones leídas de más de 90 días.
+ *
+ * Van en UN endpoint y no en cuatro porque el plan de Vercel limita cuántos crons se pueden
+ * declarar, y porque todos corren a la misma hora: partirlos gastaría cupos para no ganar nada. La
+ * mezcla y la purga son independientes de los avisos y entre sí: cada una corre aunque las otras
+ * fallen, y su fallo no cancela la respuesta de las demás.
  *
  * Lo llama Vercel Cron una vez al día (ver vercel.json). No hay sesión de por medio: la puerta es
  * un secreto compartido en la cabecera `Authorization`, que es lo que Vercel Cron manda.
@@ -31,6 +36,8 @@ import { purgarNotificacionesLeidas } from '@/lib/rrhh/notificaciones-server'
  * sin límite, eso es suficiente para adivinarlo carácter por carácter.
  */
 export const dynamic = 'force-dynamic'
+
+const PURGA_FALLO = 'La purga de notificaciones falló'
 
 export async function GET(request: Request) {
   const secreto = process.env.CRON_SECRET?.trim()
@@ -98,15 +105,20 @@ export async function GET(request: Request) {
   }
 
   // Cuarto paso: la purga de notificaciones leídas (90 días; la función SQL no toca las no leídas).
-  // Independiente de los otros: envuelta, y su fallo —lanzado o devuelto— se registra y se informa
-  // en el cuerpo sin cambiar el estado de la respuesta.
+  // Independiente de los otros: envuelta, y su fallo —lanzado o devuelto— no cambia el estado de la
+  // respuesta. El detalle (un mensaje de la base) va solo al log; el cuerpo lleva un texto genérico.
   let notificaciones: Awaited<ReturnType<typeof purgarNotificacionesLeidas>>
   try {
-    notificaciones = await purgarNotificacionesLeidas()
-    if ('error' in notificaciones) console.error('[notificaciones] la purga devolvió error', notificaciones.error)
+    const purga = await purgarNotificacionesLeidas()
+    if ('error' in purga) {
+      console.error('[notificaciones] la purga devolvió error', purga.error)
+      notificaciones = { error: PURGA_FALLO }
+    } else {
+      notificaciones = purga
+    }
   } catch (e) {
     console.error('[notificaciones] la purga diaria falló', e instanceof Error ? e.message : 'error desconocido')
-    notificaciones = { error: e instanceof Error ? e.message : 'La purga de notificaciones falló' }
+    notificaciones = { error: PURGA_FALLO }
   }
 
   if (!avisos.ok) return NextResponse.json({ error: avisos.error, mezcla, notificaciones }, { status: 500 })

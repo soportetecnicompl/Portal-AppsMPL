@@ -92,31 +92,57 @@ describe('GET /api/rrhh/avisos-diarios', () => {
     expect(m.purga).toHaveBeenCalledTimes(1)
   })
 
-  it('si la purga lanza, igual devuelve 200 con los avisos', async () => {
-    m.purga.mockRejectedValue(new Error('base en pausa'))
+  it('si la purga lanza, igual devuelve 200 con los avisos y un error genérico (el detalle, al log)', async () => {
+    m.purga.mockRejectedValue(new Error('relation "rrhh_notificaciones" does not exist'))
     const res = await llamar('Bearer s3creto')
     expect(res.status).toBe(200)
     const cuerpo = await res.json()
     expect(cuerpo.vencimientos).toEqual({ enviados: 1, fallidos: [] })
     expect(cuerpo.mezcla).toEqual({ mezcladas: 3, fallidas: [] })
-    expect(cuerpo.notificaciones).toEqual({ error: 'base en pausa' })
+    expect(cuerpo.notificaciones).toEqual({ error: 'La purga de notificaciones falló' })
+    expect(JSON.stringify(cuerpo)).not.toContain('rrhh_notificaciones')
+    expect(console.error).toHaveBeenCalledWith(expect.any(String), 'relation "rrhh_notificaciones" does not exist')
   })
 
-  it('si la purga devuelve error, se informa y la respuesta sigue siendo 200', async () => {
+  it('si la purga devuelve error, el cuerpo lleva el genérico, el log el detalle, y sigue 200', async () => {
     m.purga.mockResolvedValue({ error: 'p_dias inválido' })
     const res = await llamar('Bearer s3creto')
     expect(res.status).toBe(200)
-    expect((await res.json()).notificaciones).toEqual({ error: 'p_dias inválido' })
-    expect(console.error).toHaveBeenCalled()
+    const cuerpo = await res.json()
+    expect(cuerpo.notificaciones).toEqual({ error: 'La purga de notificaciones falló' })
+    expect(JSON.stringify(cuerpo)).not.toContain('p_dias')
+    expect(console.error).toHaveBeenCalledWith(expect.any(String), 'p_dias inválido')
   })
 
-  it('si la mezcla lanza, la purga corre igual (y al revés)', async () => {
+  it('si la mezcla lanza, la purga corre igual y su resultado llega al cuerpo', async () => {
     m.mezcla.mockRejectedValue(new Error('x'))
-    await llamar('Bearer s3creto')
+    m.purga.mockResolvedValue({ borradas: 4 })
+    const res = await llamar('Bearer s3creto')
+    expect(res.status).toBe(200)
     expect(m.purga).toHaveBeenCalledTimes(1)
-    m.purga.mockReset().mockRejectedValue(new Error('y'))
-    m.mezcla.mockReset().mockResolvedValue({ mezcladas: 3, fallidas: [] })
-    const cuerpo = await (await llamar('Bearer s3creto')).json()
+    const cuerpo = await res.json()
+    expect(cuerpo.mezcla).toEqual({ error: 'x' })
+    expect(cuerpo.notificaciones).toEqual({ borradas: 4 })
+  })
+
+  it('si la purga lanza, la mezcla corre igual y su resultado llega al cuerpo', async () => {
+    m.purga.mockRejectedValue(new Error('y'))
+    const res = await llamar('Bearer s3creto')
+    expect(res.status).toBe(200)
+    expect(m.mezcla).toHaveBeenCalledTimes(1)
+    const cuerpo = await res.json()
+    expect(cuerpo.mezcla).toEqual({ mezcladas: 3, fallidas: [] })
+    expect(cuerpo.notificaciones).toEqual({ error: 'La purga de notificaciones falló' })
+  })
+
+  it('si los avisos fallan, la purga corre igual y el 500 trae notificaciones', async () => {
+    m.vencimientos.mockRejectedValue(new Error('resend caído'))
+    m.purga.mockResolvedValue({ borradas: 2 })
+    const res = await llamar('Bearer s3creto')
+    expect(res.status).toBe(500)
+    expect(m.purga).toHaveBeenCalledTimes(1)
+    const cuerpo = await res.json()
+    expect(cuerpo.notificaciones).toEqual({ borradas: 2 })
     expect(cuerpo.mezcla).toEqual({ mezcladas: 3, fallidas: [] })
   })
 })
