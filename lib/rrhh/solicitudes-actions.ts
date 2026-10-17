@@ -1,6 +1,7 @@
 'use server'
 import { fechaEnHonduras } from '@/lib/fechas'
 import { revalidatePath } from 'next/cache'
+import { after } from 'next/server'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA } from './alcance'
 import { requireRrhhPerms } from './guard'
@@ -13,6 +14,7 @@ import { puedeEditarSolicitud } from './edicion'
 import { periodosDe } from './saldo'
 import { getDisponible } from './saldo-server'
 import { getFeriados, getSolicitud } from './solicitudes'
+import { notificar } from './notificaciones-server'
 
 const RUTA = '/portales/rrhh'
 const revalidar = () => revalidatePath(RUTA, 'layout')
@@ -144,8 +146,18 @@ export async function crearSolicitud(datos: {
   if (error || !data) {
     return { ok: false, error: `No se pudo crear la solicitud: ${error?.message ?? 'sin datos'}` }
   }
+  const id = (data as { id: string }).id
+  // Después de responder y sin texto libre (nada del motivo): `notificar` nunca lanza, así que un
+  // correo que no sale no toca el resultado de la solicitud ya creada.
+  after(() => notificar({
+    aviso: { tipo: 'solicitud_nueva', tipoAusencia: datos.tipo, desde: datos.desde, hasta: datos.hasta },
+    referenciaId: id,
+    sujetoEmployeeId: datos.employeeId,
+    actorEmail: email,
+    ambito,
+  }))
   revalidar()
-  return { ok: true, id: (data as { id: string }).id }
+  return { ok: true, id }
 }
 
 /**
@@ -255,6 +267,24 @@ export async function resolverSolicitud(
       error: `Las ausencias se registraron pero no se pudo cambiar el estado de la solicitud ` +
         `(${error.message}). Volvé a intentar la aprobación: no se van a duplicar.`,
     }
+  }
+
+  // Cancelar no avisa. Ni la nota de resolución ni el motivo viajan: solo el resultado.
+  if (siguiente === 'aprobada' || siguiente === 'rechazada') {
+    after(() => notificar({
+      aviso: {
+        tipo: 'solicitud_resuelta',
+        tipoAusencia: solicitud.tipo,
+        desde: solicitud.desde,
+        hasta: solicitud.hasta,
+        resultado: siguiente,
+      },
+      referenciaId: solicitud.id,
+      sujetoEmployeeId: solicitud.employee_id,
+      actorEmail: email,
+      ambito,
+      solicitanteEmail: solicitud.solicitante_email,
+    }))
   }
 
   revalidar()
