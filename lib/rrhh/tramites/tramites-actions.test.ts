@@ -127,6 +127,7 @@ describe('crearTramite', () => {
     const r = await a.crearTramite(LIBRE, null)
     await esperarAvisos()
     expect(r).toEqual({ ok: true, id: 'nuevo' })
+    expect(m.notificar).toHaveBeenCalledTimes(1)
   })
 
   it('tampoco cuelan la empresa, el estado ni el correo', async () => {

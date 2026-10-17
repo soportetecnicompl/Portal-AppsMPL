@@ -134,10 +134,10 @@ describe('getPorResolver y contarPendientesDe', () => {
     expect(doble.de('employees', 'select')).toEqual([])
   })
 
-  it('el auditor no lee ninguna tabla por resolver', async () => {
+  it('el auditor no lee ninguna tabla por resolver, ni el padrón', async () => {
     const r = await getPorResolver(ctxDe('auditor'), null)
     expect(r).toEqual({ items: [], errores: [] })
-    for (const t of TABLAS) expect(doble.de(t, 'select')).toEqual([])
+    for (const t of [...TABLAS, 'employees']) expect(doble.de(t, 'select')).toEqual([])
   })
 
   it('la jefatura no lee trámites ni incapacidades', async () => {
@@ -179,6 +179,16 @@ describe('getPorResolver y contarPendientesDe', () => {
     carga('rrhh_tramites', [fila({ id: T1 }), fila({ id: T2, employee_id: BETO, empresa_id: EMP_AISA })])
     const r = await getPorResolver(ctxDe('admin_rrhh'), RRHH_ID)
     expect(r.items.map(i => i.clave)).toEqual(['solicitud:s1', `tramite:${T1}`])
+  })
+
+  it('un trámite de otra empresa no cuenta aunque la persona esté en el padrón visible', async () => {
+    // Ana es de MPL y está en el padrón; la fila del trámite dice AISA (el doble ignora el filtro de
+    // la consulta): lo que la deja fuera es `alcanzaAEmpresa` en memoria.
+    carga('rrhh_solicitudes', [])
+    carga('rrhh_incapacidades', [])
+    carga('rrhh_tramites', [fila({ id: T1 }), fila({ id: T2, employee_id: ANA, empresa_id: EMP_AISA })])
+    const r = await getPorResolver(ctxDe('admin_rrhh'), RRHH_ID)
+    expect(r.items.map(i => i.clave)).toEqual([`tramite:${T1}`])
   })
 
   it('si el padrón no se lee, no cuenta nada y lo registra', async () => {

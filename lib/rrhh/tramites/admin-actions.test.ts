@@ -46,6 +46,12 @@ const SIN_PERMISO = { ok: false, error: 'Solo RRHH resuelve trámites' }
 const NO_EXISTE = { ok: false, error: 'Ese trámite no existe' }
 const esperarAvisos = () => Promise.allSettled(m.programados)
 const CAMBIO ={ ok: false, error: 'El trámite cambió mientras tanto: recarga la página' }
+/** El evento que `notificar` recibe cuando se resuelve el trámite T1 de Ana. */
+const resuelto = (tipoTramite: string, resultado: string) => ({
+  aviso: { tipo: 'tramite_resuelto', tipoTramite, resultado },
+  referenciaId: T1, sujetoEmployeeId: ANA, actorEmail: 'rrhh@mpl.hn', ambito: m.ambito,
+  empresaId: EMP, solicitanteEmail: 'ana@mpl.hn',
+})
 
 beforeEach(() => {
   doble.reiniciar()
@@ -119,12 +125,6 @@ describe('quién resuelve', () => {
 })
 
 describe('los avisos de la resolución', () => {
-  const resuelto = (tipoTramite: string, resultado: string) => ({
-    aviso: { tipo: 'tramite_resuelto', tipoTramite, resultado },
-    referenciaId: T1, sujetoEmployeeId: ANA, actorEmail: 'rrhh@mpl.hn', ambito: m.ambito,
-    empresaId: EMP, solicitanteEmail: 'ana@mpl.hn',
-  })
-
   it('aprobar una libre avisa al solicitante', async () => {
     expect(await a.aprobarTramite(T1, 'RESOLUCION-X')).toEqual({ ok: true })
     await esperarAvisos()
@@ -193,6 +193,7 @@ describe('los avisos de la resolución', () => {
     m.notificar.mockRejectedValue(new Error('correo caído'))
     expect(await a.aprobarTramite(T1, '')).toEqual({ ok: true })
     await esperarAvisos()
+    expect(m.notificar).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -275,6 +276,19 @@ describe('aprobarTramite', () => {
       expect(u.payload).toMatchObject({ estado: 'aprobada', ausencia_id: 'a-2026-10-16', resuelto_por_email: 'rrhh@mpl.hn', resolucion: 'Lo siento mucho' })
       expect(u.filtros).toContain('eq:estado=pendiente')
       expect(m.revalidatePath).toHaveBeenCalledWith('/portales/rrhh', 'layout')
+    })
+
+    it('aprobarlo avisa al solicitante, una vez y solo con el resultado', async () => {
+      doble.colas.set('rrhh_ausencias', [
+        { data: [], error: null },
+        { data: [], error: null },
+        { data: ['2026-10-16', '2026-10-19', '2026-10-20'].map(dia), error: null },
+      ])
+      expect(await a.aprobarTramite(T1, 'Lo siento mucho')).toEqual({ ok: true })
+      await esperarAvisos()
+      expect(m.notificar).toHaveBeenCalledTimes(1)
+      expect(m.notificar.mock.calls[0][0]).toEqual(resuelto('permiso_especial', 'aprobada'))
+      expect(JSON.stringify(m.notificar.mock.calls[0][0])).not.toContain('Lo siento mucho')
     })
 
     it('si los feriados corrieron el fin, la aprobación lo avisa a quien aprueba', async () => {
@@ -360,6 +374,15 @@ describe('aprobarTramite', () => {
       expect(m.revalidatePath).toHaveBeenCalledWith('/portales/rrhh', 'layout')
     })
 
+    it('si otra persona la resolvió antes (el update final no toca filas), no hay aviso', async () => {
+      cargarConstancia()
+      doble.escrituras.set('rrhh_tramites', { data: [], error: null })
+      expect((await a.aprobarTramite(T1, '')).ok).toBe(false)
+      await esperarAvisos()
+      expect(m.notificar).not.toHaveBeenCalled()
+      expect(m.revalidatePath).not.toHaveBeenCalled()
+    })
+
     it('si le falta un dato lo dice, sin número ni escritura ni revalidar', async () => {
       cargarConstancia('{{nombre}} con identidad {{identidad}}')
       expect(await a.aprobarTramite(T1, '')).toEqual({ ok: false, error: 'No se puede emitir la constancia: faltan datos: identidad.' })
@@ -419,11 +442,22 @@ describe('rechazarTramite', () => {
       expect(doble.de('rrhh_ausencias', 'delete')[0]!.filtros).toEqual([`eq:tramite_id=${T1}`])
     })
 
+    it('rechazarlo avisa al solicitante, una vez y sin el motivo', async () => {
+      doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'permiso_especial' })], error: null })
+      expect(await a.rechazarTramite(T1, 'MOTIVO-X')).toEqual({ ok: true })
+      await esperarAvisos()
+      expect(m.notificar).toHaveBeenCalledTimes(1)
+      expect(m.notificar.mock.calls[0][0]).toEqual(resuelto('permiso_especial', 'rechazada'))
+      expect(JSON.stringify(m.notificar.mock.calls[0][0])).not.toContain('MOTIVO-X')
+    })
+
     it('si el rechazo no se aplicó, no se borra nada', async () => {
       doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'permiso_especial' })], error: null })
       doble.escrituras.set('rrhh_tramites', { data: [], error: null })
       expect(await a.rechazarTramite(T1, 'No procede')).toEqual(CAMBIO)
       expect(doble.de('rrhh_ausencias')).toEqual([])
+      await esperarAvisos()
+      expect(m.notificar).not.toHaveBeenCalled()
     })
 
     it('si el borrado falla, el rechazo igual vale y la consola lleva solo el mensaje', async () => {
