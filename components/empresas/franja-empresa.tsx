@@ -18,6 +18,10 @@ import { SelectorEmpresa } from './selector-empresa'
  * `etiquetaRol` y `claseRol` son opcionales: RRHH ya tenía su propia franja de rol y la sigue
  * pasando; IT Manager no tiene una y no pasa nada.
  *
+ * En el celular la franja pasa a la línea siguiente (`flex-wrap`) y el aviso del consolidado va
+ * en su propia línea completa: con `ml-auto` en una sola fila, el texto quedaba apretado en una
+ * columna de ~90px y la franja ocupaba media pantalla. Desde `md` queda como siempre, a la derecha.
+ *
  * `detalle` es el texto que va después de la etiqueta del rol: RRHH lo usaba para el alcance
  * ("tu equipo", "toda la organización") y el aviso de compensación, y sin este hueco esa franja
  * perdería esa información al pasar por acá.
@@ -46,7 +50,7 @@ export function FranjaEmpresa({
 
   return (
     <div
-      className={`flex-shrink-0 flex items-center gap-2 px-5 py-2 text-xs font-medium border-b ${clases}`}
+      className={`flex-shrink-0 flex flex-wrap items-center gap-x-2 gap-y-1 px-4 md:px-5 py-2 text-xs font-medium border-b ${clases}`}
     >
       {etiquetaRol ? (
         <>
@@ -66,7 +70,7 @@ export function FranjaEmpresa({
       <SelectorEmpresa ambito={ambito} empresas={empresas} puedeVerConsolidado={puedeVerConsolidado} />
 
       {consolidado && (
-        <span className="ml-auto">
+        <span className="basis-full md:basis-auto md:ml-auto">
           Consolidado del grupo: solo lectura. Elegí una empresa para crear o modificar.
         </span>
       )}
