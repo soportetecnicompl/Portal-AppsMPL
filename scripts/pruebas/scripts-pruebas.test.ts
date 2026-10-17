@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { esUrlLocal as esUrlLocalScript, PUERTO_APP } from './comun.mjs'
 import { configDePruebas, planDeMigraciones } from './db.mjs'
-import { SIEMPRE_VACIAS, entornoDePruebas, leerEnvPropio, nombresDeEnv } from './dev.mjs'
+import { SIEMPRE_VACIAS, entornoDePruebas, leerEnvPropio, motivoParaNoArrancar, nombresDeEnv } from './dev.mjs'
 import { esUrlLocal as esUrlLocalLib, accesoPruebasActivo, USUARIOS_PRUEBA } from '@/lib/auth/acceso-pruebas'
 
 const RAIZ = path.resolve(__dirname, '..', '..')
@@ -128,5 +128,28 @@ describe('seed y lista cerrada coinciden', () => {
     )
     expect(enSeed.size).toBe(USUARIOS_PRUEBA.length)
     for (const u of USUARIOS_PRUEBA) expect(enSeed.get(u.email), u.email).toBe(u.id)
+  })
+})
+
+describe('motivoParaNoArrancar (pruebas:dev)', () => {
+  it('sin VERCEL en ningún lado: arranca', () => {
+    expect(motivoParaNoArrancar({ PATH: '/bin' }, new Set(['RESEND_API_KEY']))).toBeNull()
+  })
+
+  it.each([
+    [{ VERCEL: '1' }],
+    [{ VERCEL_ENV: 'development' }],
+    [{ VERCEL: '' }],
+    [{ VERCEL_ENV: '' }],
+  ])('VERCEL/VERCEL_ENV definida en el shell (%j): no arranca y lo dice', shell => {
+    const motivo = motivoParaNoArrancar(shell, new Set())
+    expect(motivo).toMatch(/shell/)
+    expect(motivo).toMatch(/VERCEL/)
+  })
+
+  it.each(['VERCEL', 'VERCEL_ENV'])('%s en un .env* del directorio: no arranca y lo dice', nombre => {
+    const motivo = motivoParaNoArrancar({}, new Set([nombre]))
+    expect(motivo).toMatch(/\.env/)
+    expect(motivo).toMatch(/vercel env pull/)
   })
 })

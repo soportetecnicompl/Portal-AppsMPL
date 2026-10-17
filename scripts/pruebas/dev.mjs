@@ -11,7 +11,7 @@
 // valores ni se guardan ni se imprimen) y se las pasa a Next VACÍAS: una variable ya definida en
 // el proceso, aunque sea vacía, no la pisa el archivo. Las de Supabase se reemplazan por las locales.
 //
-// Si alguno de esos archivos define VERCEL o VERCEL_ENV (lo hace `vercel env pull`), el acceso de
+// Si alguno de esos archivos —o el shell— define VERCEL o VERCEL_ENV (`vercel env pull` las escribe), el acceso de
 // pruebas quedaría apagado por diseño: el script lo dice y no arranca. Usá un worktree sin `.env.local`.
 
 import fs from 'node:fs'
@@ -83,6 +83,29 @@ export function entornoDePruebas(base, nombresAjenos, propio) {
   return { ...env, ...propio }
 }
 
+/**
+ * Por qué no se arranca, o null. VERCEL/VERCEL_ENV tienen que estar INDEFINIDAS para que el guard se
+ * encienda: si vienen del shell o de un `.env*`, en vez de borrarlas en silencio se avisa, porque
+ * quiere decir que este no es un entorno de pruebas local.
+ */
+export function motivoParaNoArrancar(envShell, nombresAjenos) {
+  const enShell = ['VERCEL', 'VERCEL_ENV'].filter(n => envShell[n] !== undefined)
+  if (enShell.length > 0) {
+    return (
+      `${enShell.join(' y ')} está definida en el shell. Con eso el acceso de pruebas queda apagado a ` +
+      `propósito. Abrí una terminal nueva sin esa variable (o quitala: en PowerShell ` +
+      `Remove-Item Env:${enShell[0]}; en Git Bash unset ${enShell[0]}) y volvé a correr pruebas:dev.`
+    )
+  }
+  if (nombresAjenos.has('VERCEL') || nombresAjenos.has('VERCEL_ENV')) {
+    return (
+      'Un .env* de este directorio define VERCEL o VERCEL_ENV (lo escribe `vercel env pull`). Con eso ' +
+      'el acceso de pruebas queda apagado a propósito. Corré pruebas:dev desde un worktree sin .env.local.'
+    )
+  }
+  return null
+}
+
 function main() {
   if (!fs.existsSync(ARCHIVO_ENV)) fallar('No existe .env.pruebas.local. Corré primero: npm run pruebas:db')
   const propio = leerEnvPropio(fs.readFileSync(ARCHIVO_ENV, 'utf8'))
@@ -105,12 +128,8 @@ function main() {
     for (const n of nombresDeEnv(fs.readFileSync(ruta, 'utf8'))) ajenos.add(n)
     info(`${archivo} existe: sus variables se pasan VACÍAS a Next (no se lee ni se muestra ningún valor).`)
   }
-  if (ajenos.has('VERCEL') || ajenos.has('VERCEL_ENV')) {
-    fallar(
-      'Un .env* de este directorio define VERCEL o VERCEL_ENV (lo escribe `vercel env pull`). Con eso ' +
-        'el acceso de pruebas queda apagado a propósito. Corré pruebas:dev desde un worktree sin .env.local.',
-    )
-  }
+  const motivo = motivoParaNoArrancar(process.env, ajenos)
+  if (motivo) fallar(motivo)
   // Las de Supabase las reemplaza lo propio; TZ no tiene efecto externo y vaciarla cambiaría la hora.
   for (const n of ['NEXT_PUBLIC_SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'TZ']) ajenos.delete(n)
 
