@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { ambitoUna } from '@/lib/empresas/ambito'
 import { almacen, doble } from './doble-supabase'
 import { MENSAJE_PROPIO, MENSAJE_SUELDO } from './estados'
-import { EMP, EMP_AISA, fila, RRHH_ID, T1 } from './fixtures'
+import { ANA, EMP, EMP_AISA, fila, RRHH_ID, T1 } from './fixtures'
 import { NUMERO_AL_EMITIR } from './marcadores'
 
 const m = vi.hoisted(() => ({
@@ -15,6 +15,8 @@ const m = vi.hoisted(() => ({
   ambito: null as unknown,
   falloGuard: null as Error | null,
   revalidatePath: vi.fn(),
+  notificar: vi.fn(),
+  programados: [] as Promise<unknown>[],
 }))
 vi.mock('@/lib/supabase/server', async () => {
   const { supabaseFalso } = await import('./doble-supabase')
@@ -32,13 +34,18 @@ vi.mock('@/lib/rrhh/guard', () => ({
   miColaboradorId: async () => '66666666-6666-4666-8666-666666666666',
 }))
 vi.mock('next/cache', () => ({ revalidatePath: m.revalidatePath }))
+vi.mock('next/server', () => ({
+  after: (fn: () => unknown) => { m.programados.push(Promise.resolve().then(fn)) },
+}))
+vi.mock('@/lib/rrhh/notificaciones-server', () => ({ notificar: m.notificar }))
 vi.mock('@/lib/fechas', () => ({ fechaEnHonduras: () => '2026-10-15' }))
 
 const a = await import('./admin-actions')
 const s = await import('./admin-server')
 const SIN_PERMISO = { ok: false, error: 'Solo RRHH resuelve trámites' }
 const NO_EXISTE = { ok: false, error: 'Ese trámite no existe' }
-const CAMBIO = { ok: false, error: 'El trámite cambió mientras tanto: recarga la página' }
+const esperarAvisos = () => Promise.allSettled(m.programados)
+const CAMBIO ={ ok: false, error: 'El trámite cambió mientras tanto: recarga la página' }
 
 beforeEach(() => {
   doble.reiniciar()
@@ -48,6 +55,8 @@ beforeEach(() => {
   m.ambito = ambitoUna(EMP)
   m.falloGuard = null
   m.revalidatePath.mockClear()
+  m.programados.length = 0
+  m.notificar.mockReset().mockResolvedValue({ filas: 0, enviados: 0, fallidos: 0, deshabilitado: false, errores: [] })
   doble.lecturas.set('rrhh_tramites', { data: [fila()], error: null })
 })
 
@@ -106,6 +115,84 @@ describe('quién resuelve', () => {
     doble.lecturas.set('rrhh_tramites', { data: [fila({ solicitante_email: 'RRHH@mpl.hn ' })], error: null })
     expect(await a.rechazarTramite(T1, 'no')).toEqual({ ok: false, error: MENSAJE_PROPIO })
     expect(doble.escriturasHechas()).toEqual([])
+  })
+})
+
+describe('los avisos de la resolución', () => {
+  const resuelto = (tipoTramite: string, resultado: string) => ({
+    aviso: { tipo: 'tramite_resuelto', tipoTramite, resultado },
+    referenciaId: T1, sujetoEmployeeId: ANA, actorEmail: 'rrhh@mpl.hn', ambito: m.ambito,
+    empresaId: EMP, solicitanteEmail: 'ana@mpl.hn',
+  })
+
+  it('aprobar una libre avisa al solicitante', async () => {
+    expect(await a.aprobarTramite(T1, 'RESOLUCION-X')).toEqual({ ok: true })
+    await esperarAvisos()
+    expect(m.notificar).toHaveBeenCalledTimes(1)
+    expect(m.notificar.mock.calls[0][0]).toEqual(resuelto('libre', 'aprobada'))
+  })
+
+  it('aprobar una constancia avisa y el evento no lleva el texto ni el sueldo', async () => {
+    const cuerpo = 'Hacemos constar que {{nombre}} trabaja en {{empresa}}. Constancia {{numero}} del {{fecha_emision}}.'
+    doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'constancia_sin_sueldo' })], error: null })
+    doble.lecturas.set('rrhh_tramite_plantillas', {
+      data: [{ id: 'pl1', modelo: 'constancia_sin_sueldo', nombre: 'v1', cuerpo, activa: true, creada_por_email: '', created_at: '' }], error: null,
+    })
+    doble.colas.set('employees', [
+      { data: [{ id: ANA, first_name: 'Ana', last_name: 'Pérez', start_date: '2021-03-03', empresa_id: EMP, puesto_id: null, departamento_id: null, status: 'active', end_date: null }], error: null },
+      { data: [{ first_name: 'Michelle', last_name: 'Ruiz', email: 'rrhh@mpl.hn' }], error: null },
+    ])
+    doble.lecturas.set('rrhh_empresas', { data: [{ id: EMP, nombre: 'MPL', razon_social: 'Mercadeo y Publicidad Latina, S.A.' }], error: null })
+    doble.lecturas.set('rrhh_contratos', { data: [{ salario_base: 98765, moneda: 'HNL' }], error: null })
+    doble.rpcRespuesta = { data: '2026-0001', error: null }
+    almacen.listarSubidas = true
+    expect(await a.aprobarTramite(T1, 'RESOLUCION-X')).toEqual({ ok: true })
+    await esperarAvisos()
+    expect(m.notificar).toHaveBeenCalledTimes(1)
+    const evento = m.notificar.mock.calls[0][0]
+    expect(evento).toEqual(resuelto('constancia_sin_sueldo', 'aprobada'))
+    const texto = JSON.stringify(evento)
+    for (const prohibido of ['Hacemos constar', 'Pérez', '98765', '98,765', '2026-0001', 'RESOLUCION-X']) {
+      expect(texto).not.toContain(prohibido)
+    }
+  })
+
+  it('si la emisión de la constancia falla, no hay aviso', async () => {
+    doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'constancia_sin_sueldo' })], error: null })
+    expect((await a.aprobarTramite(T1, '')).ok).toBe(false)
+    await esperarAvisos()
+    expect(m.notificar).not.toHaveBeenCalled()
+  })
+
+  it('rechazar avisa sin el motivo', async () => {
+    expect(await a.rechazarTramite(T1, 'MOTIVO-X')).toEqual({ ok: true })
+    await esperarAvisos()
+    expect(m.notificar).toHaveBeenCalledTimes(1)
+    const evento = m.notificar.mock.calls[0][0]
+    expect(evento).toEqual(resuelto('libre', 'rechazada'))
+    expect(JSON.stringify(evento)).not.toContain('MOTIVO-X')
+  })
+
+  it('si puedeResolver lo niega, no hay aviso', async () => {
+    doble.lecturas.set('rrhh_tramites', { data: [fila({ employee_id: RRHH_ID, solicitante_email: 'rrhh@mpl.hn' })], error: null })
+    expect(await a.aprobarTramite(T1, '')).toEqual({ ok: false, error: MENSAJE_PROPIO })
+    expect(await a.rechazarTramite(T1, 'no')).toEqual({ ok: false, error: MENSAJE_PROPIO })
+    await esperarAvisos()
+    expect(m.notificar).not.toHaveBeenCalled()
+  })
+
+  it('si la escritura no se aplica, no hay aviso', async () => {
+    doble.escrituras.set('rrhh_tramites', { data: [], error: null })
+    expect(await a.aprobarTramite(T1, '')).toEqual(CAMBIO)
+    expect(await a.rechazarTramite(T1, 'no')).toEqual(CAMBIO)
+    await esperarAvisos()
+    expect(m.notificar).not.toHaveBeenCalled()
+  })
+
+  it('si notificar falla, la acción igual sale bien', async () => {
+    m.notificar.mockRejectedValue(new Error('correo caído'))
+    expect(await a.aprobarTramite(T1, '')).toEqual({ ok: true })
+    await esperarAvisos()
   })
 })
 

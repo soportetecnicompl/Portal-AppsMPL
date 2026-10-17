@@ -1,8 +1,10 @@
 'use server'
 import { revalidatePath } from 'next/cache'
+import { after } from 'next/server'
 import { miColaboradorId, requireRrhhPerms, type ContextoRrhh } from '@/lib/rrhh/guard'
 import { puedeResolverTramites } from '@/lib/rrhh/permissions'
 import { fechaEnHonduras } from '@/lib/fechas'
+import { notificar } from '@/lib/rrhh/notificaciones-server'
 import { aprobarLibreEn, rechazarTramiteEn, TIPOS_APROBABLES, TODAVIA_NO } from './admin-server'
 import { emitirConstanciaEn, getVistaPreviaConstancia, type VistaPrevia } from './constancia-server'
 import { puedeResolver, type ActorTramite } from './estados'
@@ -11,7 +13,7 @@ import { motivoRechazoSchema, plantillaSchema, resolucionSchema } from './esquem
 import { esUuid, falloDelGuard, NO_EXISTE, primerError, type Fallo } from './guard-tramites'
 import { activarPlantillaEn, crearPlantillaEn, PLANTILLA_NO_EXISTE, validarPlantilla } from './plantillas-server'
 import { getTramite } from './tramites-server'
-import { esConstancia } from './tipos'
+import { esConstancia, type FilaTramite } from './tipos'
 
 /**
  * La bandeja de RRHH: aprobar y rechazar, emitir constancias, crear los días del permiso especial y
@@ -59,6 +61,23 @@ async function exigirResolutor(): Promise<{ ok: true; ctx: ContextoRrhh; actor: 
   }
 }
 
+/**
+ * Avisa a quien pidió el trámite, después de responder y solo con el resultado: ni la resolución, ni el
+ * motivo del rechazo, ni el texto de la constancia ni el sueldo. Se llama únicamente cuando la
+ * escritura ya salió bien. `notificar` nunca lanza. No exportada: este archivo solo exporta acciones.
+ */
+function avisarResolucion(g: { ctx: ContextoRrhh; actor: ActorTramite }, t: FilaTramite, resultado: 'aprobada' | 'rechazada') {
+  after(() => notificar({
+    aviso: { tipo: 'tramite_resuelto', tipoTramite: t.tipo, resultado },
+    referenciaId: t.id,
+    sujetoEmployeeId: t.employee_id,
+    actorEmail: g.actor.email,
+    ambito: g.ctx.ambito,
+    empresaId: t.empresa_id,
+    solicitanteEmail: t.solicitante_email,
+  }))
+}
+
 export async function aprobarTramite(id: string, resolucion: unknown): Promise<{ ok: true; aviso?: string } | Fallo> {
   const g = await exigirResolutor()
   if (!g.ok) return g
@@ -74,6 +93,7 @@ export async function aprobarTramite(id: string, resolucion: unknown): Promise<{
     // Aprobar un permiso ES crear sus días en el calendario: sin ellos no hay aprobación (permiso-server.ts).
     const e = await aprobarPermisoEn({ ambito: g.ctx.ambito, tramite: t, email: g.actor.email, resolucion: r.data, ahora: new Date() })
     if (!e.ok) return e
+    avisarResolucion(g, t, 'aprobada')
     revalidatePath(RUTA, 'layout')
     // El aviso (fechas corridas por feriados) llega a quien aprueba.
     return e.aviso ? { ok: true, aviso: e.aviso } : { ok: true }
@@ -86,11 +106,13 @@ export async function aprobarTramite(id: string, resolucion: unknown): Promise<{
       ambito: g.ctx.ambito, tramite: t, email: g.actor.email, hoy: fechaEnHonduras(ahora), resolucion: r.data, ahora,
     })
     if (!e.ok) return e
+    avisarResolucion(g, t, 'aprobada')
     revalidatePath(RUTA, 'layout')
     return { ok: true }
   }
   const error = await aprobarLibreEn(g.ctx.ambito, t.id, g.actor.email, r.data)
   if (error) return { ok: false, error }
+  avisarResolucion(g, t, 'aprobada')
   revalidatePath(RUTA, 'layout')
   return { ok: true }
 }
@@ -110,6 +132,7 @@ export async function rechazarTramite(id: string, motivo: unknown): Promise<Resu
   // Ya rechazado: un permiso que nunca se aprobó no conserva días (sobrantes de una aprobación que no
   // llegó). Best-effort: nunca hace fallar el rechazo.
   if (t.tipo === 'permiso_especial') await borrarDiasDePermiso(t.id)
+  avisarResolucion(g, t, 'rechazada')
   revalidatePath(RUTA, 'layout')
   return { ok: true }
 }

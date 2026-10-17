@@ -15,6 +15,8 @@ const m = vi.hoisted(() => ({
   ambito: null as unknown,
   falloGuard: null as Error | null,
   revalidatePath: vi.fn(),
+  notificar: vi.fn(),
+  programados: [] as Promise<unknown>[],
 }))
 vi.mock('@/lib/supabase/server', async () => {
   const { supabaseFalso } = await import('./doble-supabase')
@@ -32,9 +34,15 @@ vi.mock('@/lib/rrhh/guard', () => ({
   miColaboradorId: async () => m.employeeId,
 }))
 vi.mock('next/cache', () => ({ revalidatePath: m.revalidatePath }))
+vi.mock('@/lib/fechas', () => ({ fechaEnHonduras: () => '2026-10-17' }))
+vi.mock('next/server', () => ({
+  after: (fn: () => unknown) => { m.programados.push(Promise.resolve().then(fn)) },
+}))
+vi.mock('@/lib/rrhh/notificaciones-server', () => ({ notificar: m.notificar }))
 
 const a = await import('./tramites-actions')
 const NO_EXISTE = { ok: false, error: 'Ese trámite no existe' }
+const esperarAvisos = () => Promise.allSettled(m.programados)
 const PATH = `${ANA}/${OBJ}-nota.pdf`
 const ADJUNTO = { storagePath: PATH, nombreOriginal: 'nota.pdf', tipoMime: 'application/pdf', bytes: 1000 }
 const LIBRE = { tipo: 'libre', asunto: 'Préstamo', descripcion: 'Quiero saber cómo pedirlo' }
@@ -49,6 +57,8 @@ beforeEach(() => {
   m.ambito = ambitoUna(EMP)
   m.falloGuard = null
   m.revalidatePath.mockClear()
+  m.programados.length = 0
+  m.notificar.mockReset().mockResolvedValue({ filas: 0, enviados: 0, fallidos: 0, deshabilitado: false, errores: [] })
   doble.lecturas.set('employees', { data: [{ id: ANA, empresa_id: EMP }], error: null })
   almacen.listado = [{ name: `${OBJ}-nota.pdf`, metadata: { size: 1000, mimetype: 'application/pdf' } }]
 })
@@ -87,6 +97,36 @@ describe('crearTramite', () => {
       datos: { destinatario: 'Embajada' }, solicitante_email: 'ana@mpl.hn', estado: 'pendiente', empresa_id: EMP,
     })
     expect(m.revalidatePath).toHaveBeenCalledWith('/portales/rrhh', 'layout')
+  })
+
+  it('crear un trámite avisa a RRHH sin asunto ni descripción', async () => {
+    const r = await a.crearTramite({ tipo: 'libre', asunto: 'ASUNTO-X', descripcion: 'DESC-X' }, null)
+    await esperarAvisos()
+    expect(r).toEqual({ ok: true, id: 'nuevo' })
+    expect(m.notificar).toHaveBeenCalledTimes(1)
+    const evento = m.notificar.mock.calls[0][0]
+    expect(evento).toEqual({
+      aviso: { tipo: 'tramite_nuevo', tipoTramite: 'libre', pedidoEl: '2026-10-17', rango: null },
+      referenciaId: 'nuevo', sujetoEmployeeId: ANA, actorEmail: 'ana@mpl.hn', ambito: m.ambito, empresaId: EMP,
+    })
+    const texto = JSON.stringify(evento)
+    expect(texto).not.toContain('ASUNTO-X')
+    expect(texto).not.toContain('DESC-X')
+  })
+
+  it('si el trámite no se crea, no hay aviso', async () => {
+    doble.escrituras.set('rrhh_tramites', { data: null, error: { message: 'boom' } })
+    const r = await a.crearTramite(LIBRE, null)
+    await esperarAvisos()
+    expect(r.ok).toBe(false)
+    expect(m.notificar).not.toHaveBeenCalled()
+  })
+
+  it('si notificar falla, la acción igual sale bien', async () => {
+    m.notificar.mockRejectedValue(new Error('correo caído'))
+    const r = await a.crearTramite(LIBRE, null)
+    await esperarAvisos()
+    expect(r).toEqual({ ok: true, id: 'nuevo' })
   })
 
   it('tampoco cuelan la empresa, el estado ni el correo', async () => {

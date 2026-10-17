@@ -1,6 +1,7 @@
 'use server'
 import { randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
+import { after } from 'next/server'
 import { getSupabase } from '@/lib/supabase/server'
 import { miColaboradorId, requireRrhhPerms, type ContextoRrhh } from '@/lib/rrhh/guard'
 import { puedePedirTramites } from '@/lib/rrhh/permissions'
@@ -8,11 +9,13 @@ import { validarComentario } from '@/lib/rrhh/edicion'
 import { formaValidaDePath, perteneceAlColaborador, rutaDocumento, validarDocumento } from '@/lib/rrhh/documentos'
 import { BUCKET, urlDeDescarga, verificarObjetoSubido } from '@/lib/rrhh/documentos-server'
 import { fechaEnHonduras } from '@/lib/fechas'
+import { notificar } from '@/lib/rrhh/notificaciones-server'
 import { puedeCancelar, puedeVerTramite, type ActorTramite } from './estados'
 import { adjuntoSchema, archivoLibreSchema, filaDeNuevo, nuevoTramiteSchema, type Adjunto } from './esquemas'
 import { esUuid, falloDelGuard, NO_EXISTE, primerError, type Fallo } from './guard-tramites'
 import { asuntoDelPermiso, datosDelPermiso, motivoInicioInvalido } from './permiso-especial'
 import { borrarDiasDePermiso, calcularRango, getTiposPermisoEspecial } from './permiso-server'
+import { leerPermiso } from './tipos'
 import {
   adjuntoYaRegistrado, cancelarTramiteEn, crearTramiteEn, getEmpresaDePersona, getTramite, getTramiteDe, registrarAdjuntoEn,
 } from './tramites-server'
@@ -173,6 +176,22 @@ export async function crearTramite(
   const aviso = adj
     ? await registrarAdjuntoEn({ tramiteId: r.id, employeeId: g.employeeId, email: g.ctx.email, adjunto: adj })
     : null
+  // El trámite ya existe (aunque el adjunto no se haya podido registrar). El aviso lleva solo el tipo
+  // y, en un permiso especial, sus fechas: ni asunto, ni descripción. `notificar` nunca lanza.
+  const permiso = fila.tipo === 'permiso_especial' ? leerPermiso(fila.datos) : null
+  after(() => notificar({
+    aviso: {
+      tipo: 'tramite_nuevo',
+      tipoTramite: fila.tipo,
+      pedidoEl: fechaEnHonduras(),
+      rango: permiso ? { desde: permiso.desde, hasta: permiso.hasta } : null,
+    },
+    referenciaId: r.id,
+    sujetoEmployeeId: g.employeeId,
+    actorEmail: g.ctx.email,
+    ambito: g.ctx.ambito,
+    empresaId,
+  }))
   revalidatePath(RUTA, 'layout')
   return aviso ? { ok: true, id: r.id, aviso } : { ok: true, id: r.id }
 }
