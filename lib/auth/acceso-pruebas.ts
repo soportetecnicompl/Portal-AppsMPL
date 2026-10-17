@@ -38,6 +38,8 @@ import { dominioDe, normalizarCorreo } from './acceso'
 export const DOMINIO_PRUEBAS = 'prueba.local'
 
 export interface UsuarioPrueba {
+  /** El `portal_users.id` FIJO con que lo crea `supabase/seed-pruebas.sql`. */
+  id: string
   email: string
   nombre: string
   /** Lo que se le muestra a quien prueba: qué rol tiene y qué debería ver. */
@@ -49,12 +51,12 @@ export interface UsuarioPrueba {
  * pruebas y aunque exista en la base. Debe coincidir con `supabase/seed-pruebas.sql`.
  */
 export const USUARIOS_PRUEBA: readonly UsuarioPrueba[] = [
-  { email: 'admin@prueba.local', nombre: 'Admin RRHH', descripcion: 'admin_rrhh · todas las empresas' },
-  { email: 'analista@prueba.local', nombre: 'Analista RRHH', descripcion: 'analista_rrhh · todas, sin aprobar' },
-  { email: 'jefatura@prueba.local', nombre: 'Jefatura', descripcion: 'jefatura · su equipo (colab1, colab2)' },
-  { email: 'colab1@prueba.local', nombre: 'Colaborador 1', descripcion: 'colaborador · lo propio' },
-  { email: 'colab2@prueba.local', nombre: 'Colaborador 2', descripcion: 'colaborador · lo propio' },
-  { email: 'auditor@prueba.local', nombre: 'Auditor', descripcion: 'auditor · todo, solo lectura' },
+  { id: '90000000-0000-4000-8000-000000000001', email: 'admin@prueba.local', nombre: 'Admin RRHH', descripcion: 'admin_rrhh · todas las empresas' },
+  { id: '90000000-0000-4000-8000-000000000002', email: 'analista@prueba.local', nombre: 'Analista RRHH', descripcion: 'analista_rrhh · todas, sin aprobar' },
+  { id: '90000000-0000-4000-8000-000000000003', email: 'jefatura@prueba.local', nombre: 'Jefatura', descripcion: 'jefatura · su equipo (colab1, colab2)' },
+  { id: '90000000-0000-4000-8000-000000000004', email: 'colab1@prueba.local', nombre: 'Colaborador 1', descripcion: 'colaborador · lo propio' },
+  { id: '90000000-0000-4000-8000-000000000005', email: 'colab2@prueba.local', nombre: 'Colaborador 2', descripcion: 'colaborador · lo propio' },
+  { id: '90000000-0000-4000-8000-000000000006', email: 'auditor@prueba.local', nombre: 'Auditor', descripcion: 'auditor · todo, solo lectura' },
 ] as const
 
 /** Las únicas variables que mira el guard. */
@@ -152,7 +154,8 @@ export interface FilaUsuarioPortal {
  * El `authorize` del provider de credenciales, con la consulta inyectada para poder probarlo.
  *
  * Cualquier duda termina en `null`: guard apagado, correo fuera de la lista, usuario inexistente o
- * desactivado, una fila que no corresponde al correo pedido, o la consulta que falla.
+ * desactivado, una fila que no corresponde al correo pedido, una fila cuyo id no es el UUID fijo del
+ * seed para ese correo, o la consulta que falla.
  */
 export async function autorizarUsuarioDePrueba(
   emailCrudo: unknown,
@@ -172,6 +175,11 @@ export async function autorizarUsuarioDePrueba(
   }
   if (!fila || !fila.active) return null
   if (normalizarCorreo(fila.email) !== email) return null
+  // Y la fila tiene que ser LA del seed: el UUID fijo de ese correo. Una fila con el mismo correo
+  // creada por otro camino (a mano, por una invitación) no entra.
+  const esperado = USUARIOS_PRUEBA.find(u => u.email === email)?.id
+  const id = (fila.id ?? '').trim().toLowerCase()
+  if (!esperado || id !== esperado) return null
 
-  return { id: fila.id, email, name: fila.full_name?.trim() || email }
+  return { id, email, name: fila.full_name?.trim() || email }
 }

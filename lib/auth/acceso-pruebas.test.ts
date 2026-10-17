@@ -171,6 +171,12 @@ describe('USUARIOS_PRUEBA y esCorreoDePrueba', () => {
     for (const u of USUARIOS_PRUEBA) expect(u.email.endsWith('@prueba.local'), u.email).toBe(true)
   })
 
+  it('cada usuario tiene su UUID fijo, distinto y con la forma del seed', () => {
+    const ids = USUARIOS_PRUEBA.map(u => u.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    ids.forEach((id, i) => expect(id).toBe(`90000000-0000-4000-8000-00000000000${i + 1}`))
+  })
+
   it('la lista es la cerrada que se acordó', () => {
     expect(USUARIOS_PRUEBA.map(u => u.email)).toEqual([
       'admin@prueba.local',
@@ -245,12 +251,13 @@ describe('rechazarPorProveedor', () => {
 })
 
 describe('autorizarUsuarioDePrueba', () => {
-  const fila = { id: 'u-1', email: 'admin@prueba.local', full_name: 'Admin', active: true }
+  const ID_ADMIN = '90000000-0000-4000-8000-000000000001'
+  const fila = { id: ID_ADMIN, email: 'admin@prueba.local', full_name: 'Admin', active: true }
 
   it('con guard, correo de la lista y fila activa: devuelve el usuario', async () => {
     const buscar = vi.fn().mockResolvedValue(fila)
     await expect(autorizarUsuarioDePrueba(' Admin@prueba.local ', ACTIVO, buscar)).resolves.toEqual({
-      id: 'u-1',
+      id: ID_ADMIN,
       email: 'admin@prueba.local',
       name: 'Admin',
     })
@@ -284,6 +291,24 @@ describe('autorizarUsuarioDePrueba', () => {
     await expect(
       autorizarUsuarioDePrueba('admin@prueba.local', ACTIVO, async () => ({ ...fila, email: 'ana@mpl.hn' })),
     ).resolves.toBeNull()
+  })
+
+  /**
+   * El correo solo no alcanza: la fila tiene que ser la que crea el seed, con su UUID fijo. Una fila
+   * `admin@prueba.local` creada a mano (o por una invitación) en otra base no entra.
+   */
+  it('si la fila no tiene el UUID fijo del seed para ese correo: null', async () => {
+    for (const id of ['u-1', '90000000-0000-4000-8000-000000000002', '90000000-0000-4000-8000-00000000000A', '']) {
+      await expect(
+        autorizarUsuarioDePrueba('admin@prueba.local', ACTIVO, async () => ({ ...fila, id })),
+      ).resolves.toBeNull()
+    }
+  })
+
+  it('el UUID se compara normalizado (mayúsculas y espacios)', async () => {
+    await expect(
+      autorizarUsuarioDePrueba('admin@prueba.local', ACTIVO, async () => ({ ...fila, id: ` ${ID_ADMIN.toUpperCase()} ` })),
+    ).resolves.toEqual({ id: ID_ADMIN, email: 'admin@prueba.local', name: 'Admin' })
   })
 
   it('si la consulta falla: null, no deja pasar', async () => {

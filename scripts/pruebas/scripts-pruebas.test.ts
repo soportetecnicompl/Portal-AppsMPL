@@ -4,7 +4,7 @@ import path from 'node:path'
 import { esUrlLocal as esUrlLocalScript, PUERTO_APP } from './comun.mjs'
 import { configDePruebas, planDeMigraciones } from './db.mjs'
 import { SIEMPRE_VACIAS, entornoDePruebas, leerEnvPropio, nombresDeEnv } from './dev.mjs'
-import { esUrlLocal as esUrlLocalLib, accesoPruebasActivo } from '@/lib/auth/acceso-pruebas'
+import { esUrlLocal as esUrlLocalLib, accesoPruebasActivo, USUARIOS_PRUEBA } from '@/lib/auth/acceso-pruebas'
 
 const RAIZ = path.resolve(__dirname, '..', '..')
 
@@ -117,5 +117,16 @@ describe('cable trampa de supabase/seed-pruebas.sql', () => {
 
   it('en portal_users también, con la única excepción de la fila que crean las migraciones', () => {
     expect(cable).toMatch(/from portal_users\s+where email is null\s+or \(email not like '%@prueba\.local' and lower\(btrim\(email\)\) <> 'soportetecnico@mpl\.hn'\)/)
+  })
+})
+
+describe('seed y lista cerrada coinciden', () => {
+  it('cada usuario de USUARIOS_PRUEBA está en el seed con su mismo UUID fijo', () => {
+    const seed = readFileSync(path.join(RAIZ, 'supabase', 'seed-pruebas.sql'), 'utf8')
+    const enSeed = new Map(
+      [...seed.matchAll(/\('(90000000-[0-9a-f-]+)',\s*'([a-z0-9.]+@prueba\.local)'/g)].map(m => [m[2], m[1]]),
+    )
+    expect(enSeed.size).toBe(USUARIOS_PRUEBA.length)
+    for (const u of USUARIOS_PRUEBA) expect(enSeed.get(u.email), u.email).toBe(u.id)
   })
 })
