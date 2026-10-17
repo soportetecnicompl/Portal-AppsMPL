@@ -17,6 +17,7 @@ import { AdjuntarBoleta } from '@/components/rrhh/adjuntar-boleta'
 import type { Comentario } from '@/lib/rrhh/comentarios-server'
 import { HiloComentarios } from '@/components/rrhh/hilo-comentarios'
 import { ModalEditarIncapacidad } from '@/components/rrhh/modal-editar-incapacidad'
+import { Button } from '@/components/ui/button'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
 
 /**
@@ -698,43 +699,43 @@ export function IncapacidadesView({
                   )}
 
                   {puedeEditar && !anulada && (
-                    <>
+                    <div className="flex flex-wrap items-center gap-3 basis-full md:basis-auto">
                     {reportada && (
-                      <button type="button" onClick={() => confirmar(i.id)} disabled={isPending}
-                              className="text-xs px-2.5 py-1 rounded-sm bg-brand-100 text-ink-0 hover:bg-brand-hover disabled:opacity-50 transition-colors inline-flex items-center gap-1.5">
-                        <ShieldCheck className="w-3 h-3" strokeWidth={2} aria-hidden />
+                      <Button tamano="tactil" onClick={() => confirmar(i.id)} disabled={isPending}
+                              icono={<ShieldCheck className="w-4 h-4" strokeWidth={2} aria-hidden />}>
                         Confirmar y registrar los días
-                      </button>
+                      </Button>
                     )}
                     {i.diasIncompletos && (
-                      <button type="button" onClick={() => reparar(i.id)} disabled={isPending}
-                              className="text-xs px-2.5 py-1 rounded-sm border border-brand-20 text-ink-60 hover:border-brand hover:text-ink-100 disabled:opacity-50 transition-colors inline-flex items-center gap-1.5">
-                        <Wrench className="w-3 h-3" strokeWidth={2} aria-hidden />
+                      <Button tamano="tactil" variante="secundario" onClick={() => reparar(i.id)}
+                              disabled={isPending}
+                              icono={<Wrench className="w-4 h-4" strokeWidth={2} aria-hidden />}>
                         Completar días
-                      </button>
+                      </Button>
                     )}
                     {anulando === i.id ? (
-                      <div className="flex items-center gap-2 flex-1 min-w-[16rem]">
+                      <div className="flex items-center gap-3 flex-1 min-w-0 basis-full sm:basis-auto">
                         <input className={`${INP} text-xs py-1`} value={motivo} autoFocus
                                placeholder="¿Por qué se anula?"
                                onChange={e => setMotivo(e.target.value)} />
-                        <button type="button" onClick={() => anular(i.id)} disabled={isPending}
-                                className="text-xs px-2.5 py-1 rounded-sm bg-error-150 text-ink-0 hover:opacity-90 disabled:opacity-50 transition-opacity shrink-0">
+                        <Button tamano="tactil" variante="destructivo" onClick={() => anular(i.id)}
+                                disabled={isPending} className="shrink-0">
                           Anular
-                        </button>
-                        <button type="button" onClick={() => { setAnulando(null); setMotivo('') }}
-                                className="text-xs px-2 py-1 text-ink-40 hover:text-ink-100 transition-colors shrink-0">
+                        </Button>
+                        <Button tamano="tactil" variante="terciario"
+                                onClick={() => { setAnulando(null); setMotivo('') }}
+                                className="shrink-0">
                           Cancelar
-                        </button>
+                        </Button>
                       </div>
                     ) : (
-                      <button type="button" onClick={() => { setAnulando(i.id); setMotivo('') }}
-                              className="text-xs px-2.5 py-1 rounded-sm border border-brand-20 text-ink-60 hover:border-error-150 hover:text-error-150 transition-colors inline-flex items-center gap-1.5">
-                        <FileText className="w-3 h-3" strokeWidth={2} aria-hidden />
+                      <Button tamano="tactil" variante="secundario"
+                              onClick={() => { setAnulando(i.id); setMotivo('') }}
+                              icono={<FileText className="w-4 h-4" strokeWidth={2} aria-hidden />}>
                         Anular
-                      </button>
+                      </Button>
                     )}
-                    </>
+                    </div>
                   )}
                 </div>
 

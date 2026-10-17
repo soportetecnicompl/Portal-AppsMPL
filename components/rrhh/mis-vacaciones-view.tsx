@@ -92,56 +92,48 @@ export function MisVacacionesView({
           </p>
         </div>
       ) : (
-        <section className="bg-ink-0 border border-brand-10 rounded-md overflow-x-auto">
-          <header className="px-4 py-3 border-b border-brand-10 flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-brand-60">
-              Mis períodos de vacaciones
-            </h2>
-            {/*
-              De dónde salió el número. Es la diferencia entre "el sistema lo calculó del artículo
-              346" y "RRHH lo declaró en la carga inicial", y sin decirlo un saldo importado con un
-              error se lee igual que uno bien calculado.
-            */}
-            <span className="text-xs text-ink-40">
-              {saldo.origen === 'cargados'
-                ? 'Incluye el saldo que Recursos Humanos declaró en la carga inicial'
-                : 'Calculados desde tu fecha de ingreso según el artículo 346'}
-            </span>
-          </header>
-          <table className="w-full text-sm min-w-[34rem]">
-            <thead>
-              <tr className="text-left text-xs text-ink-40 border-b border-brand-10">
-                <th className="px-4 py-2 font-medium">Período</th>
-                <th className="px-4 py-2 font-medium">Año de servicio</th>
-                <th className="px-4 py-2 font-medium text-right">Derecho</th>
-                <th className="px-4 py-2 font-medium text-right">Tomado</th>
-                <th className="px-4 py-2 font-medium text-right">Disponible</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-brand-10">
-              {s.detalle.map(d => (
-                <tr key={d.numero} className={d.vencido_total ? 'text-ink-40' : ''}>
-                  <td className="px-4 py-2 tabular-nums">
-                    {d.numero}
-                    {d.vencido_total && (
-                      <span className="ml-2 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-ink-10 text-ink-40">
-                        Vencido
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2 text-ink-60">{d.desde} a {d.hasta}</td>
-                  <td className="px-4 py-2 text-right tabular-nums">{d.derecho}</td>
-                  <td className="px-4 py-2 text-right tabular-nums">{d.tomado}</td>
-                  <td className={`px-4 py-2 text-right tabular-nums ${
-                    d.vencido_total ? '' : 'text-ink-100 font-medium'
-                  }`}>
-                    {d.disponible}
-                  </td>
+        <>
+          <section className="hidden md:block bg-ink-0 border border-brand-10 rounded-md overflow-x-auto">
+            <EncabezadoPeriodos origen={saldo.origen} />
+            <table className="w-full text-sm min-w-[34rem]">
+              <thead>
+                <tr className="text-left text-xs text-ink-40 border-b border-brand-10">
+                  <th className="px-4 py-2 font-medium">Período</th>
+                  <th className="px-4 py-2 font-medium">Año de servicio</th>
+                  <th className="px-4 py-2 font-medium text-right">Derecho</th>
+                  <th className="px-4 py-2 font-medium text-right">Tomado</th>
+                  <th className="px-4 py-2 font-medium text-right">Disponible</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
+              </thead>
+              <tbody className="divide-y divide-brand-10">
+                {s.detalle.map(d => (
+                  <tr key={d.numero} className={d.vencido_total ? 'text-ink-40' : ''}>
+                    <td className="px-4 py-2 tabular-nums">
+                      {d.numero}
+                      {d.vencido_total && <MarcaVencido />}
+                    </td>
+                    <td className="px-4 py-2 text-ink-60">{rangoDeServicio(d)}</td>
+                    <td className="px-4 py-2 text-right tabular-nums">{d.derecho}</td>
+                    <td className="px-4 py-2 text-right tabular-nums">{d.tomado}</td>
+                    <td className={`px-4 py-2 text-right tabular-nums ${
+                      d.vencido_total ? '' : 'text-ink-100 font-medium'
+                    }`}>
+                      {d.disponible}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+
+          {/* Bajo md la tabla de cinco columnas obliga a deslizar de lado: cada período es una tarjeta. */}
+          <section className="bg-ink-0 border border-brand-10 rounded-md md:hidden">
+            <EncabezadoPeriodos origen={saldo.origen} />
+            <ul className="divide-y divide-brand-10 md:hidden">
+              {s.detalle.map(d => <PeriodoTarjeta key={d.numero} d={d} />)}
+            </ul>
+          </section>
+        </>
       )}
 
       {/*
@@ -154,11 +146,11 @@ export function MisVacacionesView({
 
       <div className="flex flex-wrap items-center gap-3">
         <Link href="/portales/rrhh/vacaciones"
-              className={clasesBoton()}>
+              className={clasesBoton({ tamano: 'tactil' })}>
           <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden /> Pedir vacaciones o un permiso
         </Link>
         <Link href="/portales/rrhh/vacaciones/calendario"
-              className="text-sm font-medium text-brand-100 hover:text-brand-hover underline decoration-brand-30">
+              className="inline-flex items-center min-h-11 text-sm font-medium text-brand-100 hover:text-brand-hover underline decoration-brand-30">
           Ver quién más está fuera
         </Link>
       </div>
@@ -284,5 +276,69 @@ function Tarjeta({
         {valor}
       </p>
     </div>
+  )
+}
+
+type Detalle = SaldoDeColaborador['saldo']['detalle'][number]
+
+/** El formato del año de servicio, el mismo en la tabla y en la tarjeta. */
+function rangoDeServicio(d: Detalle): string {
+  return `${d.desde} a ${d.hasta}`
+}
+
+function MarcaVencido() {
+  return (
+    <span className="ml-2 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-ink-10 text-ink-40">
+      Vencido
+    </span>
+  )
+}
+
+function EncabezadoPeriodos({ origen }: { origen: SaldoDeColaborador['origen'] }) {
+  return (
+    <header className="px-4 py-3 border-b border-brand-10 flex flex-wrap items-baseline justify-between gap-2">
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-brand-60">
+        Mis períodos de vacaciones
+      </h2>
+      {/*
+        De dónde salió el número. Es la diferencia entre "el sistema lo calculó del artículo
+        346" y "RRHH lo declaró en la carga inicial", y sin decirlo un saldo importado con un
+        error se lee igual que uno bien calculado.
+      */}
+      <span className="text-xs text-ink-40">
+        {origen === 'cargados'
+          ? 'Incluye el saldo que Recursos Humanos declaró en la carga inicial'
+          : 'Calculados desde tu fecha de ingreso según el artículo 346'}
+      </span>
+    </header>
+  )
+}
+
+/** Un período como tarjeta, para el celular: los mismos datos que una fila de la tabla. */
+function PeriodoTarjeta({ d }: { d: Detalle }) {
+  return (
+    <li className={`px-4 py-3 ${d.vencido_total ? 'text-ink-40' : ''}`}>
+      <p className="text-sm font-medium tabular-nums">
+        Período {d.numero}
+        {d.vencido_total && <MarcaVencido />}
+      </p>
+      <p className="text-xs text-ink-60 mt-0.5">{rangoDeServicio(d)}</p>
+      <dl className="mt-2 grid grid-cols-3 gap-2 text-center">
+        <div>
+          <dt className="text-xs text-ink-40">Derecho</dt>
+          <dd className="text-sm tabular-nums">{d.derecho}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-ink-40">Tomado</dt>
+          <dd className="text-sm tabular-nums">{d.tomado}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-ink-40">Disponible</dt>
+          <dd className={`text-sm tabular-nums ${d.vencido_total ? '' : 'text-ink-100 font-medium'}`}>
+            {d.disponible}
+          </dd>
+        </div>
+      </dl>
+    </li>
   )
 }

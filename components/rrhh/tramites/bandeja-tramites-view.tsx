@@ -247,13 +247,13 @@ function FilaBandeja({ t, comentarios, adjunto, miEmail, recienResuelto, onInten
         </p>
       )}
       {t.estado === 'aprobada' && t.descargaConstancia && t.documento_id && (
-        <Button tamano="sm" icono={<Download className="w-3.5 h-3.5" aria-hidden />} disabled={isPending}
+        <Button tamano="tactil" icono={<Download className="w-3.5 h-3.5" aria-hidden />} disabled={isPending}
                 onClick={() => correr(() => descargarDocumentoTramite(t.id, t.documento_id!), null)}>
           Descargar constancia
         </Button>
       )}
       {adjunto && (
-        <Button tamano="sm" variante="secundario" icono={<Paperclip className="w-3.5 h-3.5" aria-hidden />} disabled={isPending}
+        <Button tamano="tactil" variante="secundario" icono={<Paperclip className="w-3.5 h-3.5" aria-hidden />} disabled={isPending}
                 className="max-w-full break-all" onClick={() => correr(() => descargarDocumentoTramite(t.id, adjunto.id), null)}>
           {adjunto.nombre}
         </Button>
@@ -269,20 +269,26 @@ function FilaBandeja({ t, comentarios, adjunto, miEmail, recienResuelto, onInten
       {pendiente && modo === 'nada' && (
         <div className="space-y-1">
           {(puedeAprobar || puedeRechazar) && (
-            <div className="flex flex-wrap items-center gap-2">
-              {puedeAprobar && (
-                <Button tamano="sm" icono={<Check className="w-3.5 h-3.5" aria-hidden />} disabled={isPending || noEmite}
-                        onClick={() => { setError(null); setModo('aprobar') }}>Aprobar</Button>
+            <div className="flex flex-wrap items-center justify-between md:justify-start gap-3">
+              {(puedeAprobar || conPrevia) && (
+                <div className="flex flex-wrap items-center gap-3">
+                  {puedeAprobar && (
+                    <Button tamano="tactil" icono={<Check className="w-3.5 h-3.5" aria-hidden />} disabled={isPending || noEmite}
+                            onClick={() => { setError(null); setModo('aprobar') }}>Aprobar</Button>
+                  )}
+                  {conPrevia && (
+                    <Button tamano="tactil" variante="terciario" icono={<Eye className="w-3.5 h-3.5" aria-hidden />} disabled={isPending}
+                            onClick={verPrevia}>
+                      {previa ? 'Volver a cargar el texto' : 'Ver el texto que se va a emitir'}
+                    </Button>
+                  )}
+                </div>
               )}
               {puedeRechazar && (
-                <Button tamano="sm" variante="secundario" icono={<X className="w-3.5 h-3.5" aria-hidden />} disabled={isPending}
-                        onClick={() => { setError(null); setModo('rechazar') }}>Rechazar</Button>
-              )}
-              {conPrevia && (
-                <Button tamano="sm" variante="terciario" icono={<Eye className="w-3.5 h-3.5" aria-hidden />} disabled={isPending}
-                        onClick={verPrevia}>
-                  {previa ? 'Volver a cargar el texto' : 'Ver el texto que se va a emitir'}
-                </Button>
+                <div>
+                  <Button tamano="tactil" variante="secundario" icono={<X className="w-3.5 h-3.5" aria-hidden />} disabled={isPending}
+                          onClick={() => { setError(null); setModo('rechazar') }}>Rechazar</Button>
+                </div>
               )}
             </div>
           )}
@@ -319,12 +325,12 @@ function FilaBandeja({ t, comentarios, adjunto, miEmail, recienResuelto, onInten
           </label>
           <textarea id={idTexto} className={`${INP} w-full`} value={texto} maxLength={MAX_RESOLUCION}
                     onChange={e => setTexto(e.target.value)} />
-          <div className="flex flex-wrap gap-2">
-            <Button tamano="sm" variante={modo === 'rechazar' ? 'destructivo' : 'primario'} cargando={isPending}
+          <div className="flex flex-wrap gap-3">
+            <Button tamano="tactil" variante={modo === 'rechazar' ? 'destructivo' : 'primario'} cargando={isPending}
                     disabled={isPending} onClick={confirmar}>
               {modo === 'rechazar' ? 'Confirmar rechazo' : 'Confirmar aprobación'}
             </Button>
-            <Button tamano="sm" variante="terciario" disabled={isPending}
+            <Button tamano="tactil" variante="terciario" disabled={isPending}
                     onClick={() => { setModo('nada'); setTexto(''); setError(null) }}>Volver</Button>
           </div>
         </div>

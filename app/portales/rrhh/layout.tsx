@@ -1,3 +1,4 @@
+import type { Viewport } from 'next'
 import { redirect } from 'next/navigation'
 import { AlertCircle, Users } from 'lucide-react'
 import { requireRrhhPerms, ErrorRrhh } from '@/lib/rrhh/guard'
@@ -9,6 +10,9 @@ import { RrhhSidebar } from '@/components/rrhh/sidebar'
 import { puedePedirTramites, puedeResolverTramites, puedeVerAnalitica, puedeVerResultadosPulse } from '@/lib/rrhh/permissions'
 import { FranjaEmpresa } from '@/components/empresas/franja-empresa'
 import { sidebarColapsado } from '@/lib/sidebar-cookie'
+
+// El color de la barra del navegador en el celular (el --blue-100 de globals.css), solo en RRHH.
+export const viewport: Viewport = { themeColor: '#2b2e70' }
 
 /**
  * Guard del árbol de rutas de RRHH. Molde de app/portales/it-manager/layout.tsx, con dos
@@ -51,9 +55,9 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
 
   return (
     <PermisosProvider perms={perms}>
-      <div className="flex h-screen overflow-hidden bg-page">
+      <div className="flex h-dvh overflow-hidden bg-page">
         <RrhhSidebar alcance={alcance.tipo} puedeAnalitica={puedeVerAnalitica(perms.role)} puedePulse={puedeVerResultadosPulse(perms.role)} puedeTramites={puedeResolverTramites(perms.role)} puedeMisTramites={puedePedirTramites(perms.role)} colapsadoInicial={colapsado} />
-        <main className="flex-1 overflow-y-auto flex flex-col">
+        <main className="flex-1 overflow-y-auto flex flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
           <FranjaEmpresa
             ambito={ambito}
             empresas={empresas}

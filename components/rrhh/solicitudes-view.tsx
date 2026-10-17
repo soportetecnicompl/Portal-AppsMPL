@@ -178,7 +178,7 @@ export function SolicitudesView({
       */}
       {puedeEditar && (
         <div className="bg-ink-0 border border-brand-10 rounded-md px-4 py-3 flex flex-wrap items-center gap-3">
-          <p className="text-xs text-ink-60 flex-1 leading-relaxed min-w-[16rem]">
+          <p className="text-xs text-ink-60 flex-1 leading-relaxed min-w-0 basis-full sm:basis-auto">
             El sistema avisa por correo a quien está por perder días —a los 60, 30 y 15 del
             vencimiento— y a quien lleva una semana sin firmar su evaluación. Corre solo una vez al
             día; este botón lo adelanta y muestra el resultado. Repetirlo no manda nada dos veces.
@@ -282,7 +282,7 @@ export function SolicitudesView({
           )}
 
           <div className="flex flex-wrap gap-2">
-            <input className={`${INP} flex-1 min-w-[12rem]`} placeholder="Motivo (opcional)"
+            <input className={`${INP} flex-1 min-w-0 basis-full sm:basis-auto`} placeholder="Motivo (opcional)"
               value={nueva.motivo} onChange={e => setNueva(n => ({ ...n, motivo: e.target.value }))} />
             <Button
               disabled={isPending || !nueva.desde || !nueva.hasta}
@@ -373,14 +373,14 @@ export function SolicitudesView({
                     esPropia: s.solicitante_email === miEmail, canEdit: puedeEditar,
                   }).ok && (
                     <button onClick={() => setEditando(s)} disabled={isPending}
-                      className="p-1.5 rounded-sm text-ink-40 hover:text-brand-100 hover:bg-brand-10 transition-colors"
+                      className="min-h-11 min-w-11 md:min-h-0 md:min-w-0 md:p-1.5 inline-flex items-center justify-center rounded-sm text-ink-40 hover:text-brand-100 hover:bg-brand-10 transition-colors"
                       aria-label={`Modificar la solicitud de ${s.colaborador}`}>
                       <Pencil className="w-4 h-4" strokeWidth={2} aria-hidden />
                     </button>
                   )}
                   <button onClick={() => setHilo(h => (h === s.id ? null : s.id))}
                     aria-expanded={hilo === s.id}
-                    className={`p-1.5 rounded-sm transition-colors inline-flex items-center gap-1 ${
+                    className={`min-h-11 min-w-11 md:min-h-0 md:min-w-0 md:p-1.5 justify-center rounded-sm transition-colors inline-flex items-center gap-1 ${
                       hilo === s.id ? 'text-brand-100 bg-brand-10' : 'text-ink-40 hover:text-brand-100 hover:bg-brand-10'
                     }`}
                     aria-label={`Comentarios de la solicitud de ${s.colaborador}`}>
@@ -391,21 +391,29 @@ export function SolicitudesView({
                       </span>
                     )}
                   </button>
-                  {puedeOk && (
-                    <button onClick={() => setResolviendo({ s, a: 'aprobada' })} disabled={isPending}
-                      className="p-1.5 rounded-sm text-success-150 hover:bg-success-10 transition-colors"
-                      aria-label={`Aprobar la solicitud de ${s.colaborador}`}>
-                      <Check className="w-4 h-4" strokeWidth={2.5} aria-hidden />
-                    </button>
-                  )}
-                  {puedeNo && (
-                    <button onClick={() => setResolviendo({ s, a: 'rechazada' })} disabled={isPending}
-                      className="p-1.5 rounded-sm text-error-150 hover:bg-error-10 transition-colors"
-                      aria-label={`Rechazar la solicitud de ${s.colaborador}`}>
-                      <X className="w-4 h-4" strokeWidth={2.5} aria-hidden />
-                    </button>
-                  )}
                 </span>
+
+                {(puedeOk || puedeNo) && (
+                  <span className="flex items-center gap-3 basis-full md:basis-auto">
+                    {puedeOk && (
+                      <Button tamano="tactil" onClick={() => setResolviendo({ s, a: 'aprobada' })}
+                        disabled={isPending}
+                        icono={<Check className="w-4 h-4" strokeWidth={2.5} aria-hidden />}
+                        aria-label={`Aprobar la solicitud de ${s.colaborador}`}>
+                        Aprobar
+                      </Button>
+                    )}
+                    {puedeNo && (
+                      <Button tamano="tactil" variante="destructivo"
+                        onClick={() => setResolviendo({ s, a: 'rechazada' })}
+                        disabled={isPending}
+                        icono={<X className="w-4 h-4" strokeWidth={2.5} aria-hidden />}
+                        aria-label={`Rechazar la solicitud de ${s.colaborador}`}>
+                        Rechazar
+                      </Button>
+                    )}
+                  </span>
+                )}
                 </div>
 
                 {/* La excepción a la anticipación mínima, EN LA BANDEJA. Quien aprueba tiene que
@@ -456,7 +464,7 @@ export function SolicitudesView({
 
       {resolviendo && (
         <div className="fixed inset-0 bg-black-100/40 flex items-center justify-center p-4 z-50" role="dialog" aria-modal="true">
-          <div className="bg-ink-0 rounded-md shadow-12 max-w-md w-full p-5 space-y-3">
+          <div className="bg-ink-0 rounded-md shadow-12 max-w-md w-full p-5 space-y-3 max-h-[90vh] overflow-y-auto">
             <h3 className="text-subtitle text-brand-100">
               {resolviendo.a === 'aprobada' ? 'Aprobar' : 'Rechazar'} la solicitud de {resolviendo.s.colaborador}
             </h3>

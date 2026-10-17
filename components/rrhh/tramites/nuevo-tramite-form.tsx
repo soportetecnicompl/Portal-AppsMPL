@@ -166,7 +166,7 @@ export function NuevoTramiteForm({ permisos, hoy, onListo, onCancelar }: {
               <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-60">
                 <Paperclip className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden />
                 <span className="min-w-0 break-all text-ink-100">{archivo.name}</span>
-                <Button tamano="sm" variante="terciario" icono={<X className="w-3.5 h-3.5" aria-hidden />}
+                <Button tamano="tactil" variante="terciario" icono={<X className="w-3.5 h-3.5" aria-hidden />}
                         disabled={isPending} onClick={quitarArchivo}>Quitar archivo</Button>
               </div>
             )}
@@ -226,9 +226,9 @@ export function NuevoTramiteForm({ permisos, hoy, onListo, onCancelar }: {
       )}
 
       {error && <p role="alert" className="text-sm text-error-150">{error}</p>}
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button variante="secundario" onClick={onCancelar} disabled={isPending}>Volver</Button>
-        <Button type="submit" cargando={isPending} disabled={isPending}>Enviar a RRHH</Button>
+      <div className="flex flex-wrap justify-end gap-3">
+        <Button tamano="md" className="min-h-11 md:min-h-0 w-full sm:w-auto" variante="secundario" onClick={onCancelar} disabled={isPending}>Volver</Button>
+        <Button tamano="md" className="min-h-11 md:min-h-0 w-full sm:w-auto" type="submit" cargando={isPending} disabled={isPending}>Enviar a RRHH</Button>
       </div>
     </form>
   )

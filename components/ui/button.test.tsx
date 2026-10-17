@@ -22,6 +22,16 @@ describe('Button', () => {
     expect(screen.getByRole('button')).toHaveClass(...clases)
   })
 
+  it('el tamaño tactil mide al menos 44px de alto en el celular y en computador vuelve a ser como sm', () => {
+    render(<Button tamano="tactil">Aprobar</Button>)
+    expect(screen.getByRole('button')).toHaveClass('min-h-11', 'px-4', 'text-sm', 'md:min-h-0', 'md:px-3', 'md:py-1.5', 'md:text-xs')
+  })
+
+  it('sm sigue igual (computador)', () => {
+    render(<Button tamano="sm">X</Button>)
+    expect(screen.getByRole('button')).toHaveClass('px-3', 'py-1.5', 'text-xs')
+  })
+
   it('el tamaño sm es más chico', () => {
     render(<Button tamano="sm">X</Button>)
     expect(screen.getByRole('button')).toHaveClass('px-3', 'py-1.5', 'text-xs')

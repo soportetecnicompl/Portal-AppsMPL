@@ -45,14 +45,16 @@ describe('responder el Pulse', () => {
     expect(s).not.toMatch(/searchParams|params/)
   })
 
-  it('el Inicio muestra el pendiente del Pulse', () => {
-    const s = leer('app/portales/rrhh/inicio/page.tsx')
+  it('el Inicio muestra el pendiente del Pulse, por la lectura compartida de pendientes', () => {
+    const inicio = leer('app/portales/rrhh/inicio/page.tsx')
+    expect(inicio).toMatch(/getMisPendientes\(\s*\{\s*ambito,\s*alcance\s*\}\s*,\s*employeeId\s*,\s*hoy\s*\)/)
+    const s = leer('lib/rrhh/pendientes-server.ts')
     expect(s).toMatch(/getRondasPendientes\(ambito, employeeId, hoy\)/)
     expect(s).toMatch(/pulse: pulse\.map\(/)
   })
 
   it('una falla del Pulse no tumba el Inicio, y la fecha se formatea con el helper del repo', () => {
-    const s = leer('app/portales/rrhh/inicio/page.tsx')
+    const s = leer('lib/rrhh/pendientes-server.ts')
     const lineas = s.split(/\r?\n/)
     const i = lineas.findIndex(l => l.includes('getRondasPendientes(ambito, employeeId, hoy)'))
     expect(lineas.slice(i, i + 6).join(' ')).toMatch(/\.catch\(/)

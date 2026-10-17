@@ -78,7 +78,7 @@ export function ModalEditarSolicitud({
   return (
     <div className="fixed inset-0 bg-black-100/40 flex items-center justify-center p-4 z-50"
          role="dialog" aria-modal="true" aria-label="Modificar solicitud">
-      <div className="bg-ink-0 rounded-md shadow-12 max-w-md w-full p-5 space-y-3">
+      <div className="bg-ink-0 rounded-md shadow-12 max-w-md w-full p-5 space-y-3 max-h-[90vh] overflow-y-auto">
         <h3 className="text-subtitle text-brand-100">
           Modificar la solicitud de {solicitud.colaborador}
         </h3>
