@@ -28,6 +28,7 @@ export default async function PendientesPage() {
       ) : (
         <PendientesView
           porResolver={null}
+          loMio={[]}
           mios={await getMisPendientes({ ambito, alcance }, employeeId, fechaEnHonduras())}
         />
       )}

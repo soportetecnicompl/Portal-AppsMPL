@@ -10,12 +10,12 @@ const mios = [
 
 describe('PendientesView', () => {
   it('con porResolver null no muestra la sección Por resolver', () => {
-    render(<PendientesView porResolver={null} mios={mios} />)
+    render(<PendientesView porResolver={null} mios={mios} loMio={[]} />)
     expect(screen.queryByRole('heading', { name: 'Por resolver' })).toBeNull()
   })
 
   it('cada pendiente es un enlace con su etiqueta y su href', () => {
-    render(<PendientesView porResolver={null} mios={mios} />)
+    render(<PendientesView porResolver={null} mios={mios} loMio={[]} />)
     const a = screen.getByRole('link', { name: /Solicitud pendiente/ })
     expect(a.getAttribute('href')).toBe('/portales/rrhh/mis-vacaciones')
     expect(screen.getByRole('link', { name: /Encuesta Clima/ }).getAttribute('href'))
@@ -23,7 +23,35 @@ describe('PendientesView', () => {
   })
 
   it('lista vacía: dice que no hay solicitudes propias esperando', () => {
-    render(<PendientesView porResolver={null} mios={[]} />)
+    render(<PendientesView porResolver={null} mios={[]} loMio={[]} />)
     expect(screen.getByText('No tenés solicitudes propias esperando respuesta.')).toBeTruthy()
+  })
+
+  it('con porResolver muestra la sección con persona, detalle y enlace', () => {
+    const porResolver = [{
+      clave: 'solicitud:s9', clase: 'solicitud' as const, etiqueta: 'Solicitud por resolver', persona: 'Carla',
+      detalle: 'Vacaciones · 2026-10-20 al 2026-10-22', href: '/portales/rrhh/vacaciones', creada: '2026-10-10T15:00:00Z',
+    }]
+    render(<PendientesView porResolver={porResolver} mios={[]} loMio={[]} />)
+    expect(screen.getByRole('heading', { name: 'Por resolver' })).toBeTruthy()
+    const a = screen.getByRole('link', { name: /Solicitud por resolver · Carla/ })
+    expect(a.getAttribute('href')).toBe('/portales/rrhh/vacaciones')
+    // Lo propio sigue diciendo lo suyo aunque haya algo por resolver.
+    expect(screen.getByText('No tenés solicitudes propias esperando respuesta.')).toBeTruthy()
+  })
+
+  it('porResolver vacío (no null): dice que no hay nada por resolver', () => {
+    render(<PendientesView porResolver={[]} mios={mios} loMio={[]} />)
+    expect(screen.getByText('No tenés nada por resolver.')).toBeTruthy()
+  })
+
+  it('lo último que pediste muestra el estado como chip', () => {
+    const loMio = [{
+      clave: 'solicitud:s1', etiqueta: 'Vacaciones', estado: 'Aprobada', detalle: '2026-10-20 al 2026-10-22',
+      href: '/portales/rrhh/mis-vacaciones', creada: '2026-10-10T15:00:00Z',
+    }]
+    render(<PendientesView porResolver={null} mios={[]} loMio={loMio} />)
+    expect(screen.getByRole('heading', { name: 'Lo último que pediste' })).toBeTruthy()
+    expect(screen.getByText('Aprobada')).toBeTruthy()
   })
 })

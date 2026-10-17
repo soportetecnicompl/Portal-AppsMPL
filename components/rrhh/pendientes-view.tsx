@@ -1,19 +1,19 @@
 import Link from 'next/link'
+import type { ItemPropio, PendienteDeResolver } from '@/lib/rrhh/pendientes'
 import type { Pendiente } from '@/lib/rrhh/tablero'
-
-// La Task 13 reemplaza este tipo por el importado de PendienteDeResolver.
-type PorResolver = readonly { clave: string; etiqueta: string; persona: string; detalle: string; href: string }[]
 
 interface Props {
   /** null oculta la sección "Por resolver" (quien no resuelve nada de nadie). */
-  porResolver: PorResolver | null
+  porResolver: PendienteDeResolver[] | null
   mios: Pendiente[]
+  /** Lo último que pidió la persona, con su estado. Sin la sección si viene vacío. */
+  loMio: ItemPropio[]
 }
 
 const ENLACE = 'flex min-h-11 items-center justify-between gap-3 px-4 py-2.5 hover:bg-brand-10/40 transition-colors'
 
 /** Pendientes: lo que espera a la persona, con enlaces de alto táctil. Componente de servidor. */
-export function PendientesView({ porResolver, mios }: Props) {
+export function PendientesView({ porResolver, mios, loMio }: Props) {
   return (
     <div className="space-y-5">
       {porResolver !== null && (
@@ -53,6 +53,25 @@ export function PendientesView({ porResolver, mios }: Props) {
           </ul>
         )}
       </section>
+
+      {loMio.length > 0 && (
+        <section className="bg-ink-0 border border-brand-10 rounded-md">
+          <h2 className="px-4 py-2.5 text-sm font-medium text-ink-100 border-b border-brand-10">Lo último que pediste</h2>
+          <ul className="divide-y divide-brand-10">
+            {loMio.map(p => (
+              <li key={p.clave}>
+                <Link href={p.href} className={ENLACE}>
+                  <span className="text-sm text-ink-100">
+                    {p.etiqueta}
+                    <span className="ml-2 rounded-full bg-ink-10 px-2 py-0.5 text-xs text-ink-60">{p.estado}</span>
+                  </span>
+                  <span className="text-xs text-ink-40 tabular-nums shrink-0">{p.detalle}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   )
 }
