@@ -215,25 +215,50 @@ async function getEmployeeIdPorEmail(email: string): Promise<string | null> {
 }
 
 /**
- * El vínculo de VARIAS personas a la vez: correo normalizado → `employees.id`. Por trozos de 80
- * para no desbordar la URL de PostgREST. Sin ámbito, por el mismo motivo que
- * `getEmployeeIdPorEmail`: resuelve el vínculo de OTRAS personas para saber si su alcance llega al
- * sujeto, y devuelve solo `id` y `email`, no datos de nadie.
+ * El vínculo de VARIAS personas a la vez: correo normalizado → `employees.id`.
+ *
+ * Sin ámbito, por el mismo motivo que `getEmployeeIdPorEmail`: resuelve el vínculo de OTRAS
+ * personas para saber si su alcance llega al sujeto, y devuelve solo `id` y `email`, no datos de
+ * nadie.
+ *
+ * Si una consulta falla LANZA. Devolver un mapa incompleto como si fuera la verdad dejaría a esas
+ * personas sin vínculo y sin forma de distinguirlo de "no está en el padrón".
+ *
+ * Los trozos son de 80 para no desbordar la URL de PostgREST. Un correo con comillas o barra
+ * invertida rompe el `.in()` de postgrest-js (no escapa las comillas internas), así que esos se
+ * consultan de a uno con `.eq()`, que sí las escapa.
  */
 export async function getEmployeeIdsPorEmails(emails: readonly string[]): Promise<Map<string, string>> {
   const mapa = new Map<string, string>()
   const normalizados = [...new Set(emails.map(normalizarEmail))]
-  for (let i = 0; i < normalizados.length; i += 80) {
-    const trozo = normalizados.slice(i, i + 80)
-    const { data } = await getSupabase().from('employees').select('id,email').in('email', trozo)
+  const raros = normalizados.filter(e => /["\\]/.test(e))
+  const comunes = normalizados.filter(e => !/["\\]/.test(e))
+
+  const base = () => getSupabase().from('employees').select('id,email')
+  const anotar = (data: unknown, error: { message: string } | null) => {
+    if (error) {
+      throw new Error(`No se pudo resolver el vínculo de correos con colaboradores: ${error.message}`)
+    }
     for (const fila of (data ?? []) as { id: string; email: string }[]) {
       mapa.set(normalizarEmail(fila.email), fila.id)
     }
   }
+
+  for (let i = 0; i < comunes.length; i += 80) {
+    const { data, error } = await base().in('email', comunes.slice(i, i + 80))
+    anotar(data, error)
+  }
+  for (const correo of raros) {
+    const { data, error } = await base().eq('email', correo)
+    anotar(data, error)
+  }
   return mapa
 }
 
-/** El organigrama completo: dos columnas del padrón. Ver LIMITE_PADRON. Exportada para quien necesita caminar la cadena de mando de otras personas. */
+/**
+ * El organigrama completo: dos columnas del padrón. Ver LIMITE_PADRON. Exportada para quien necesita
+ * caminar la cadena de mando de otras personas.
+ */
 export async function getAristasMando(): Promise<AristaMando[]> {
   const { data } = await getSupabase()
     .from('employees')
