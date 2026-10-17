@@ -40,6 +40,12 @@ export const SIEMPRE_VACIAS = [
   'NEXT_PUBLIC_SALESFORCE_LIGHTNING_URL',
 ]
 
+/**
+ * Solo la interfaz de loopback. `next dev` escucha por defecto en TODAS las interfaces, y un login
+ * sin contraseña no puede quedar a la vista de la red de la oficina.
+ */
+export const HOST_APP = '127.0.0.1'
+
 /** Solo los NOMBRES de un archivo .env. El valor no se captura. */
 export function nombresDeEnv(texto) {
   const nombres = new Set()
@@ -109,8 +115,8 @@ function main() {
   for (const n of ['NEXT_PUBLIC_SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'TZ']) ajenos.delete(n)
 
   const env = entornoDePruebas(process.env, ajenos, propio)
-  info(`Arrancando next dev en http://localhost:${PUERTO_APP} contra ${propio.NEXT_PUBLIC_SUPABASE_URL}`)
-  const next = spawn(process.execPath, [path.join(RAIZ, 'node_modules', 'next', 'dist', 'bin', 'next'), 'dev', '-p', String(PUERTO_APP)], {
+  info(`Arrancando next dev en http://localhost:${PUERTO_APP} (solo ${HOST_APP}) contra ${propio.NEXT_PUBLIC_SUPABASE_URL}`)
+  const next = spawn(process.execPath, [path.join(RAIZ, 'node_modules', 'next', 'dist', 'bin', 'next'), 'dev', '-p', String(PUERTO_APP), '-H', HOST_APP], {
     cwd: RAIZ,
     env,
     stdio: 'inherit',
