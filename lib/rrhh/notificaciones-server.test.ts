@@ -132,16 +132,49 @@ describe('notificar', () => {
     ])
   })
 
-  it('si la fila ya existía (duplicado), no reenvía el correo', async () => {
+  it('sin correo configurado avisa UNA vez por llamada, con el motivo', async () => {
+    cargarEscenarioNuevo()
+    m.config.mockReturnValue({ error: 'Falta configurar RESEND_API_KEY en el entorno' })
+    const aviso = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await notificar(eventoNuevo)
+    expect(inserts()).toHaveLength(2)
+    expect(aviso).toHaveBeenCalledTimes(1)
+    expect(aviso).toHaveBeenCalledWith('[notificaciones] correo deshabilitado: Falta configurar RESEND_API_KEY en el entorno')
+    aviso.mockRestore()
+  })
+
+  it('con el correo configurado no avisa nada', async () => {
+    cargarEscenarioNuevo()
+    const aviso = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await notificar(eventoNuevo)
+    expect(aviso).not.toHaveBeenCalled()
+    aviso.mockRestore()
+  })
+
+  it('si la fila ya existía (duplicado, 23505), no reenvía el correo y lo registra como info', async () => {
     cargarEscenarioNuevo()
     doble.escrituras.set('rrhh_notificaciones', {
-      data: null, error: { message: 'duplicate key value violates unique constraint' },
+      data: null, error: { message: 'duplicate key value violates unique constraint "rrhh_notificaciones_evento_key"' },
     })
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {})
     const r = await notificar(eventoNuevo)
     expect(m.enviar).not.toHaveBeenCalled()
     expect(updates()).toHaveLength(0)
     expect(r.filas).toBe(0)
+    // Un reintento del mismo evento es lo esperado, no un error.
+    expect(r.errores).toEqual([])
+    expect(consola).not.toHaveBeenCalled()
+    expect(info).toHaveBeenCalledTimes(2)
+    expect(String(info.mock.calls[0]![0])).toMatch(/^\[notificaciones\] .*ya notificado/)
+    info.mockRestore()
+  })
+
+  it('otro fallo del alta sigue siendo error', async () => {
+    cargarEscenarioNuevo()
+    doble.escrituras.set('rrhh_notificaciones', { data: null, error: { message: 'relation does not exist' } })
+    const r = await notificar(eventoNuevo)
     expect(r.errores).toHaveLength(2)
+    expect(consola).toHaveBeenCalled()
   })
 
   it('una resolución le llega al solicitante, no a quien resolvió', async () => {

@@ -20,6 +20,8 @@ import { componerPerms, rolDeClave, type FilaPermisosDb, type RrhhRole } from '.
 // Se llama después de una escritura que YA ocurrió (crear o resolver una solicitud, una incapacidad,
 // un trámite). Un correo que no sale o una fila que no se crea no pueden deshacerla ni ponerle un
 // error en pantalla a quien la hizo: todo va a `console.error('[notificaciones] …')` y a `errores`.
+// Dos excepciones que no son fallos: el correo sin configurar (un `console.warn` por llamada) y el
+// evento ya notificado, un 23505 de un reintento (`console.info`, fuera de `errores`).
 //
 // ── Las tablas del portal se leen sin ámbito, y por qué no es una fuga ──
 // `user_portal_access`, `portal_users`, `portal_roles` y `user_empresa_access` no son tablas de
@@ -153,6 +155,14 @@ function mensajeDe(e: unknown): string {
 }
 
 /**
+ * Un 23505 (violación del índice único del evento). `insertarEnEmpresa` devuelve solo el mensaje de
+ * PostgREST, sin el código, así que se reconoce por su texto fijo de Postgres.
+ */
+function esDuplicado(mensaje: string): boolean {
+  return /duplicate key value violates unique constraint/i.test(mensaje)
+}
+
+/**
  * Crea la fila de la campana y manda el correo, una por destinatario. NUNCA lanza.
  *
  * La fila va primero y el correo después: si Resend falla, la campana igual se entera. Si la fila no
@@ -214,6 +224,8 @@ export async function notificar(e: EventoNotificable): Promise<ResultadoNotifica
       RESEND_API_KEY: process.env.RESEND_API_KEY,
       CORREO_REMITENTE: process.env.CORREO_REMITENTE,
     })
+    // Una vez por llamada y no por destinatario: el motivo es el mismo para todos.
+    if ('error' in config) console.warn(`[notificaciones] correo deshabilitado: ${config.error}`)
 
     // En serie, por el límite de tasa de Resend (ver los avisos de vencimiento).
     for (const destinatario of destinatarios) {
@@ -227,6 +239,11 @@ export async function notificar(e: EventoNotificable): Promise<ResultadoNotifica
           correo_estado: 'pendiente',
         })
         const id = (alta.data[0] as { id?: string } | undefined)?.id
+        if (alta.error && esDuplicado(alta.error)) {
+          // El índice único dice que este evento ya se le avisó (un reintento): es lo esperado.
+          console.info(`[notificaciones] ${tipo} ${e.referenciaId} ya notificado a ${destinatario}: sin fila ni correo nuevos`)
+          continue
+        }
         if (alta.error || !id) {
           registrar(`sin fila ni correo para ${destinatario} (${tipo} ${e.referenciaId}): ${alta.error ?? 'el alta no devolvió id'}`)
           continue
