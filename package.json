@@ -7,7 +7,11 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "pruebas:db": "node scripts/pruebas/db.mjs",
+    "pruebas:db:reiniciar": "node scripts/pruebas/db.mjs --reiniciar",
+    "pruebas:db:parar": "node scripts/pruebas/db.mjs --parar",
+    "pruebas:dev": "node scripts/pruebas/dev.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.0",

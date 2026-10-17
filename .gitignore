@@ -52,3 +52,6 @@ next-env.d.ts
 .env*
 !.env.example
 !.env*.example
+
+# acceso de pruebas SOLO LOCAL (carpeta generada por scripts/pruebas/db.mjs)
+/.pruebas/

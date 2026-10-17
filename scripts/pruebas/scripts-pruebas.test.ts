@@ -1,0 +1,104 @@
+import { describe, it, expect } from 'vitest'
+import { readFileSync, readdirSync } from 'node:fs'
+import path from 'node:path'
+import { esUrlLocal as esUrlLocalScript, PUERTO_APP } from './comun.mjs'
+import { configDePruebas, planDeMigraciones } from './db.mjs'
+import { SIEMPRE_VACIAS, entornoDePruebas, leerEnvPropio, nombresDeEnv } from './dev.mjs'
+import { esUrlLocal as esUrlLocalLib, accesoPruebasActivo } from '@/lib/auth/acceso-pruebas'
+
+const RAIZ = path.resolve(__dirname, '..', '..')
+
+describe('esUrlLocal de los scripts = el de lib/auth/acceso-pruebas', () => {
+  it.each([
+    'http://localhost:55321', 'http://127.0.0.1:55321', 'http://[::1]:55321', 'https://localhost',
+    'https://mssdtyludtbjdijexunr.supabase.co', 'http://localhost.evil.com', 'http://127.0.0.1.evil.com',
+    'http://localhost@evil.com', 'http://u:p@127.0.0.1', 'file://localhost/x', 'ws://localhost', '', 'basura',
+  ])('%s', url => {
+    expect(esUrlLocalScript(url)).toBe(esUrlLocalLib(url))
+  })
+})
+
+describe('planDeMigraciones', () => {
+  it('ninguna versión repetida, el orden lexicográfico se conserva y los verificar-* quedan fuera', () => {
+    const archivos = readdirSync(path.join(RAIZ, 'supabase', 'migrations'))
+    const plan = planDeMigraciones(archivos)
+    const versiones = plan.map(p => p.destino.split('_')[0])
+    expect(new Set(versiones).size).toBe(versiones.length)
+    expect(plan.map(p => p.origen)).toEqual([...plan.map(p => p.origen)].sort())
+    expect(plan.some(p => /verificar|contar/.test(p.origen))).toBe(false)
+    expect(plan[0]).toEqual({ origen: '20240101000000_init.sql', destino: '0001_20240101000000_init.sql' })
+  })
+
+  it('el repo de verdad tiene versiones repetidas (la razón de existir de este plan)', () => {
+    const versiones = readdirSync(path.join(RAIZ, 'supabase', 'migrations'))
+      .map(a => /^(\d+)_/.exec(a)?.[1])
+      .filter(Boolean)
+    expect(new Set(versiones).size).toBeLessThan(versiones.length)
+  })
+})
+
+describe('configDePruebas', () => {
+  const original = readFileSync(path.join(RAIZ, 'supabase', 'config.toml'), 'utf8')
+  const config = configDePruebas(original)
+
+  it('otro project_id, puertos 553xx y sin seed automático', () => {
+    expect(config).toMatch(/^project_id = "portal-pruebas-local"$/m)
+    expect(config).not.toMatch(/\b543\d\d\b/)
+    expect(config).toMatch(/^port = 55321$/m)
+    expect(config).toMatch(/\[db\.seed\]\nenabled = false/)
+    expect(config).toContain(`site_url = "http://localhost:${PUERTO_APP}"`)
+  })
+
+  it('no toca supabase/config.toml del repo', () => {
+    expect(readFileSync(path.join(RAIZ, 'supabase', 'config.toml'), 'utf8')).toBe(original)
+  })
+})
+
+describe('entorno de pruebas:dev', () => {
+  const propio = leerEnvPropio(
+    '# comentario\nNEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:55321\nSUPABASE_SERVICE_ROLE_KEY=local\nACCESO_PRUEBAS=1\n',
+  )
+
+  it('nombresDeEnv saca solo nombres, con o sin export, ignorando comentarios', () => {
+    const nombres = nombresDeEnv('# X=1\nRESEND_API_KEY="re_secreto"\r\nexport OTRA = 2\n  \nsin_igual\n')
+    expect([...nombres].sort()).toEqual(['OTRA', 'RESEND_API_KEY'])
+  })
+
+  it('vacía lo de los .env ajenos y lo de efecto externo, y pone lo propio encima', () => {
+    const env = entornoDePruebas(
+      { PATH: '/bin', RESEND_API_KEY: 'del-shell', VERCEL: '1', VERCEL_ENV: 'production', NODE_ENV: 'production' },
+      new Set(['SECRETO_DE_PRODUCCION', 'SUPABASE_URL']),
+      propio,
+    )
+    expect(env.PATH).toBe('/bin')
+    expect(env.SECRETO_DE_PRODUCCION).toBe('')
+    for (const n of SIEMPRE_VACIAS) expect(env[n], n).toBe('')
+    expect(env.SUPABASE_URL).toBe('http://127.0.0.1:55321')
+    expect(env.NEXT_PUBLIC_SUPABASE_URL).toBe('http://127.0.0.1:55321')
+    expect('VERCEL' in env).toBe(false)
+    expect('VERCEL_ENV' in env).toBe(false)
+    expect('NODE_ENV' in env).toBe(false)
+  })
+
+  it('con ese entorno el guard se enciende (next dev pone NODE_ENV=development)', () => {
+    const env = entornoDePruebas({}, new Set(), propio)
+    expect(accesoPruebasActivo({ ...env, NODE_ENV: 'development' })).toBe(true)
+  })
+})
+
+describe('package.json', () => {
+  it('los scripts de pruebas existen y no llaman a nada remoto', () => {
+    const { scripts } = JSON.parse(readFileSync(path.join(RAIZ, 'package.json'), 'utf8'))
+    expect(scripts['pruebas:db']).toBe('node scripts/pruebas/db.mjs')
+    expect(scripts['pruebas:dev']).toBe('node scripts/pruebas/dev.mjs')
+    for (const v of Object.values<string>(scripts)) expect(v).not.toMatch(/--linked|supabase link|db push/)
+  })
+})
+
+describe('.gitignore', () => {
+  it('ignora .env.pruebas.local y la carpeta generada', () => {
+    const gi = readFileSync(path.join(RAIZ, '.gitignore'), 'utf8')
+    expect(gi).toMatch(/^\.env\*$/m)
+    expect(gi).toMatch(/^\/\.pruebas\/$/m)
+  })
+})
