@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildPerms, esRrhhRole, rolDeClave, ROL_MINIMO, type RrhhRole } from './permissions'
+import { buildPerms, componerPerms, esRrhhRole, rolDeClave, ROL_MINIMO, type RrhhRole } from './permissions'
 
 const ROLES: RrhhRole[] = ['admin_rrhh', 'analista_rrhh', 'jefatura', 'colaborador', 'auditor']
 
@@ -150,5 +150,27 @@ describe('rolDeClave — una clave desconocida baja al rol mínimo, no hereda pe
   it('esRrhhRole no acepta claves ajenas', () => {
     expect(esRrhhRole('jefatura')).toBe(true)
     expect(esRrhhRole('tecnico')).toBe(false)
+  })
+})
+
+describe('componerPerms', () => {
+  const fila = { can_create: false, can_edit: false, can_delete: false, can_ticket: false }
+
+  it('la fila de portal_roles manda y los opcionales caen al código', () => {
+    // Sin los opcionales: caen a lo que dice el código para el rol.
+    expect(componerPerms('jefatura', { ...fila, can_approve: undefined }).canApprove).toBe(true)
+    expect(componerPerms('jefatura', { ...fila, can_approve: null }).canApprove).toBe(true)
+    // Con el valor explícito: manda la fila, aunque diga que no.
+    expect(componerPerms('jefatura', { ...fila, can_approve: false }).canApprove).toBe(false)
+    // Los cuatro booleanos obligatorios salen de la fila, no del código.
+    const p = componerPerms('admin_rrhh', fila)
+    expect([p.canCreate, p.canEdit, p.canDelete, p.canTicket]).toEqual([false, false, false, false])
+    expect(p.role).toBe('admin_rrhh')
+    expect(p.canPayroll).toBe(true)
+    expect(p.canSeeCompensation).toBe(true)
+  })
+
+  it('sin fila, los permisos de código', () => {
+    expect(componerPerms('analista_rrhh', null)).toEqual(buildPerms('analista_rrhh'))
   })
 })

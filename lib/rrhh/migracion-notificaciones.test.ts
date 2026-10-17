@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { TABLAS_CON_EMPRESA } from '@/lib/empresas/tablas'
+import { TIPOS_NOTIFICACION } from './notificaciones'
 
 /**
  * La migración de la campana, leída como texto (se prueba además en Docker). Los comentarios `--` se
@@ -11,8 +12,12 @@ const VERIFICADOR = readFileSync('supabase/migrations/verificar-20261018-notific
 const codigo = SQL.replace(/--.*$/gm, '')
 
 describe('la migración de rrhh_notificaciones', () => {
-  // Se activa en la Task 12, cuando exista TIPOS_NOTIFICACION en lib/rrhh/notificaciones.ts.
-  it.todo('los tipos del CHECK son los de TIPOS_NOTIFICACION')
+  it('los tipos del CHECK son los de TIPOS_NOTIFICACION', () => {
+    const check = codigo.match(/rrhh_notificaciones_tipo_check\s+check\s*\(\s*tipo in \(([^)]*)\)/i)
+    expect(check, 'no se encontró el CHECK de tipo').not.toBeNull()
+    const enSql = [...check![1]!.matchAll(/'([^']+)'/g)].map((m) => m[1]!)
+    expect([...enSql].sort()).toEqual([...TIPOS_NOTIFICACION].sort())
+  })
 
   it('ni anon ni authenticated reciben nada', () => {
     // También `to service_role, anon` y `to public`.
