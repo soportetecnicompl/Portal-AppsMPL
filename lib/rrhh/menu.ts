@@ -22,6 +22,13 @@
 // además redirigen. El menú es lo que la persona ve; el guard es lo que puede leer.
 
 import type { TipoAlcance } from './alcance'
+import {
+  puedePedirTramites,
+  puedeResolverTramites,
+  puedeVerAnalitica,
+  puedeVerResultadosPulse,
+  type RrhhRole,
+} from './permissions'
 
 /** Una entrada del menú, ya resuelta para quien mira. */
 export interface ItemMenuRrhh {
@@ -187,4 +194,18 @@ export function menuDeAlcance(tipo: TipoAlcance, opciones: OpcionesMenu = {}): S
  */
 export function alcanceVe(tipo: TipoAlcance, clave: string, opciones: OpcionesMenu = {}): boolean {
   return menuDeAlcance(tipo, opciones).some(s => s.items.some(i => i.clave === clave))
+}
+
+/**
+ * Las opciones de menú que le tocan a un rol. El layout pasa estas mismas cuatro decisiones como
+ * props literales; esta función existe para el servidor del buscador, que no tiene layout, y un
+ * test fija que ambas dicen lo mismo.
+ */
+export function opcionesDeRol(role: RrhhRole): OpcionesMenu {
+  return {
+    analitica: puedeVerAnalitica(role),
+    pulse: puedeVerResultadosPulse(role),
+    tramites: puedeResolverTramites(role),
+    misTramites: puedePedirTramites(role),
+  }
 }
