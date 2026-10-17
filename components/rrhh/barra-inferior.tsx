@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 import { ArrowLeft, CheckSquare, LayoutDashboard, Menu, Search, X } from 'lucide-react'
 import type { SeccionMenu } from '@/components/portal-sidebar'
 import { useBuscador } from '@/components/rrhh/buscador'
+import { textoInsignia, useContadorPendientes } from '@/components/rrhh/notificaciones'
 
 /**
  * La barra inferior del celular de RRHH (sólo bajo `md`; arriba de eso manda la barra lateral).
@@ -23,6 +24,9 @@ const PENDIENTES = `${RAIZ}/pendientes`
 export function BarraInferiorRrhh({ secciones, inicioHref }: { secciones: SeccionMenu[]; inicioHref: string }) {
   const pathname = usePathname()
   const buscador = useBuscador()
+  // El número de pendientes (null sin el provider de notificaciones: entonces no hay insignia).
+  const contador = useContadorPendientes()
+  const conInsignia = contador !== null && contador > 0
   const [abierto, setAbierto] = useState(false)
   const botonMenu = useRef<HTMLButtonElement>(null)
   const botonCerrar = useRef<HTMLButtonElement>(null)
@@ -90,8 +94,23 @@ export function BarraInferiorRrhh({ secciones, inicioHref }: { secciones: Seccio
           <LayoutDashboard className="w-5 h-5" strokeWidth={2} aria-hidden />
           Inicio
         </Link>
-        <Link href={PENDIENTES} aria-current={enPendientes ? 'page' : undefined} className={clase(enPendientes)}>
-          <CheckSquare className="w-5 h-5" strokeWidth={2} aria-hidden />
+        <Link
+          href={PENDIENTES}
+          aria-current={enPendientes ? 'page' : undefined}
+          aria-label={conInsignia ? `Pendientes: ${contador} por atender` : undefined}
+          className={clase(enPendientes)}
+        >
+          <span className="relative">
+            <CheckSquare className="w-5 h-5" strokeWidth={2} aria-hidden />
+            {conInsignia && (
+              <span
+                aria-hidden
+                className="absolute -top-1.5 -right-2.5 min-w-4 h-4 px-1 rounded-full bg-error-100 text-ink-0 text-[10px] font-semibold leading-4 text-center tabular-nums"
+              >
+                {textoInsignia(contador)}
+              </span>
+            )}
+          </span>
           Pendientes
         </Link>
         {buscador && (
