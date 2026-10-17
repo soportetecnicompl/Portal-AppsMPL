@@ -34,7 +34,14 @@ export function AccesoPruebas({ activo, usuarios, accion }: Props) {
       <p className="text-xs text-ink-60 mt-1 mb-3">
         Usuarios ficticios contra la base local de Docker. Esto no existe en producción.
       </p>
-      <ul className="space-y-2">
+      {/* Alto máximo y scroll propios: la pantalla de entrada no hace scroll y en una pantalla baja
+          (~680px) los últimos botones quedaban fuera de alcance. El layout del login no se toca.
+          tabIndex para poder llegar con el teclado a la zona con scroll. */}
+      <ul
+        aria-label="Usuarios de prueba"
+        tabIndex={0}
+        className="space-y-2 max-h-[30vh] overflow-y-auto overscroll-contain pr-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-60 rounded-sm"
+      >
         {usuarios.map(u => (
           <li key={u.email}>
             <form action={accion}>

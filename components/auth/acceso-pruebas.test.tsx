@@ -31,6 +31,36 @@ describe('AccesoPruebas', () => {
   })
 })
 
+describe('AccesoPruebas en pantallas bajas', () => {
+  /**
+   * La pantalla de entrada no hace scroll: a ~680px de alto los últimos botones (colab1, colab2,
+   * auditor) quedaban fuera de alcance. La lista tiene su propio alto máximo y scroll, sin tocar el
+   * layout del login de producción.
+   */
+  it('la lista de usuarios tiene alto máximo y scroll vertical propio', () => {
+    render(<AccesoPruebas activo usuarios={USUARIOS_PRUEBA} accion={vi.fn()} />)
+    const lista = screen.getByRole('list', { name: 'Usuarios de prueba' })
+    expect(lista.className).toMatch(/\bmax-h-\[\d+vh\]/)
+    expect(lista.className).toMatch(/\boverflow-y-auto\b/)
+    // Se puede llegar con el teclado a la zona con scroll.
+    expect(lista).toHaveAttribute('tabindex', '0')
+  })
+
+  it('el título queda fuera de la zona con scroll: siempre se ve qué es esto', () => {
+    render(<AccesoPruebas activo usuarios={USUARIOS_PRUEBA} accion={vi.fn()} />)
+    const lista = screen.getByRole('list', { name: 'Usuarios de prueba' })
+    expect(within(lista).queryByText('Acceso de pruebas (solo local)')).toBeNull()
+  })
+})
+
+describe('el layout del login de producción no cambia', () => {
+  const fuente = readFileSync(path.resolve(__dirname, '..', '..', 'app', 'page.tsx'), 'utf8')
+
+  it('ni max-h ni overflow en app/page.tsx: el scroll vive solo en el componente de pruebas', () => {
+    expect(fuente).not.toMatch(/max-h-|overflow-/)
+  })
+})
+
 describe('estructura de app/page.tsx', () => {
   const fuente = readFileSync(path.resolve(__dirname, '..', '..', 'app', 'page.tsx'), 'utf8')
 
