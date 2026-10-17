@@ -45,6 +45,26 @@ describe('PendientesView', () => {
     expect(screen.getByText('No tenés nada por resolver.')).toBeTruthy()
   })
 
+  it('mios null (sin vínculo) oculta "Esperando respuesta" y su vacío', () => {
+    render(<PendientesView porResolver={[]} mios={null} loMio={[]} />)
+    expect(screen.queryByRole('heading', { name: 'Esperando respuesta' })).toBeNull()
+    expect(screen.queryByText('No tenés solicitudes propias esperando respuesta.')).toBeNull()
+  })
+
+  it('porResolver incompleto y vacío: no dice que no hay nada (lo dice la alerta)', () => {
+    render(<PendientesView porResolver={[]} porResolverIncompleto mios={mios} loMio={[]} />)
+    expect(screen.queryByText('No tenés nada por resolver.')).toBeNull()
+  })
+
+  it('porResolver incompleto con algo: muestra lo que sí se leyó', () => {
+    const porResolver = [{
+      clave: 'solicitud:s9', clase: 'solicitud' as const, etiqueta: 'Solicitud por resolver', persona: 'Carla',
+      detalle: 'Vacaciones · 2026-10-20 al 2026-10-22', href: '/portales/rrhh/vacaciones', creada: '2026-10-10T15:00:00Z',
+    }]
+    render(<PendientesView porResolver={porResolver} porResolverIncompleto mios={mios} loMio={[]} />)
+    expect(screen.getByRole('link', { name: /Solicitud por resolver · Carla/ })).toBeTruthy()
+  })
+
   it('lo último que pediste muestra el estado como chip', () => {
     const loMio = [{
       clave: 'solicitud:s1', etiqueta: 'Vacaciones', estado: 'Aprobada', detalle: '2026-10-20 al 2026-10-22',
