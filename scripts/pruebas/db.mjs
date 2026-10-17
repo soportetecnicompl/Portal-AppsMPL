@@ -175,8 +175,14 @@ function main() {
 
   if (modo === 'reiniciar' && estaCorriendo()) {
     info('Reconstruyendo la base local desde las migraciones (supabase db reset --local) ...')
-    const r = supabase(['db', 'reset', '--local', '--no-seed'])
-    if (r.status !== 0) fallar('supabase db reset falló (ver arriba).')
+    let r = supabase(['db', 'reset', '--local', '--no-seed'])
+    if (r.status !== 0) {
+      // Visto en la verificación: el primer reset a veces falla en "Initialising schema" con
+      // "error running container: exit 1" y el segundo, idéntico, pasa. Un reintento, no más.
+      info('supabase db reset falló; se reintenta una vez ...')
+      r = supabase(['db', 'reset', '--local', '--no-seed'])
+    }
+    if (r.status !== 0) fallar('supabase db reset falló dos veces (ver arriba). Probá pruebas:db:parar y pruebas:db.')
   } else if (!estaCorriendo()) {
     info('Levantando la pila local de Supabase (la primera vez descarga imágenes: puede tardar) ...')
     const r = supabase(['start', '-x', EXCLUIDOS.join(',')])
