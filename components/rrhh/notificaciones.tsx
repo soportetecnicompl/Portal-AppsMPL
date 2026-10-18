@@ -73,7 +73,7 @@ type Aviso = Extract<Awaited<ReturnType<typeof listarMisNotificaciones>>, { ok: 
  * Solo rutas internas: el href viene de la base y no se navega a otro sitio con él. La barra
  * invertida tampoco: el navegador la lee como `/`, y `/\otro.sitio` sería `//otro.sitio`.
  */
-const esRutaInterna = (href: string) => href.startsWith('/') && !href.startsWith('//') && !href.includes('\\')
+export const esRutaInterna = (href: string) => href.startsWith('/') && !href.startsWith('//') && !href.includes('\\')
 
 const NO_SE_PUDO_LISTAR = 'No se pudieron cargar los avisos.'
 
