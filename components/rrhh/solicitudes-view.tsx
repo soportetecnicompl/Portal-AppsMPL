@@ -481,12 +481,13 @@ export function SolicitudesView({
               onChange={e => setNota(e.target.value)}
               placeholder={resolviendo.a === 'aprobada' ? 'Nota (opcional)' : 'Motivo del rechazo'} />
             <div className="flex gap-2 justify-end">
+              {/* 44px de alto en el celular; desde md se ven como siempre. */}
               <button onClick={() => { setResolviendo(null); setNota('') }}
-                className="px-3 py-2 text-sm text-ink-60 hover:text-ink-100">Cancelar</button>
+                className="min-h-11 md:min-h-0 px-3 py-2 text-sm text-ink-60 hover:text-ink-100">Cancelar</button>
               <button
                 disabled={isPending}
                 onClick={() => resolver(resolviendo.s, resolviendo.a, nota)}
-                className={`px-4 py-2 rounded-sm text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30 ${
+                className={`min-h-11 md:min-h-0 px-4 py-2 rounded-sm text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30 ${
                   resolviendo.a === 'aprobada' ? 'bg-success-150' : 'bg-error-150'
                 }`}
               >

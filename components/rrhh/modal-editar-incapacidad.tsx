@@ -180,10 +180,10 @@ export function ModalEditarIncapacidad({
         )}
 
         <div className="flex gap-2 justify-end">
-          <button onClick={onCerrar} className="px-3 py-2 text-sm text-ink-60 hover:text-ink-100">
+          <button onClick={onCerrar} className="min-h-11 md:min-h-0 px-3 py-2 text-sm text-ink-60 hover:text-ink-100">
             Cancelar
           </button>
-          <Button onClick={guardar}
+          <Button onClick={guardar} className="min-h-11 md:min-h-0"
                   disabled={isPending || (requiereJustificacion && !datos.justificacion.trim())}>
             {isPending ? 'Guardando…' : 'Guardar cambios'}
           </Button>
