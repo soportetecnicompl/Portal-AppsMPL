@@ -75,3 +75,45 @@ describe('PendientesView', () => {
     expect(screen.getByText('Aprobada')).toBeTruthy()
   })
 })
+
+describe('PendientesView: filas que no desbordan en el celular', () => {
+  const porResolver = [{
+    clave: 'solicitud:s9', clase: 'solicitud' as const, etiqueta: 'Solicitud por resolver', persona: 'Carla',
+    detalle: 'Vacaciones · 2026-12-07 al 2026-12-09', href: '/portales/rrhh/vacaciones', creada: '2026-10-10T15:00:00Z',
+  }]
+  const loMio = [{
+    clave: 'solicitud:s1', etiqueta: 'Vacaciones', estado: 'Aprobada', detalle: '2026-12-07 al 2026-12-09',
+    href: '/portales/rrhh/mis-vacaciones', creada: '2026-10-10T15:00:00Z',
+  }]
+
+  function enlaces() {
+    render(<PendientesView porResolver={porResolver} mios={mios} loMio={loMio} />)
+    return screen.getAllByRole('link')
+  }
+
+  it('bajo md el enlace apila (columna) y desde md va en una fila como antes', () => {
+    const todos = enlaces()
+    expect(todos).toHaveLength(porResolver.length + mios.length + loMio.length)
+    for (const a of todos) {
+      const c = a.className.split(/\s+/)
+      expect(c).toContain('flex-col')
+      expect(c).toContain('md:flex-row')
+      expect(c).toContain('md:justify-between')
+      expect(c).toContain('min-w-0')
+    }
+  })
+
+  it('título y detalle pueden encogerse y partir palabras; ninguno lleva whitespace-nowrap', () => {
+    for (const a of enlaces()) {
+      for (const hijo of Array.from(a.children)) {
+        const c = hijo.className.split(/\s+/)
+        expect(c).toContain('min-w-0')
+        expect(c).toContain('break-words')
+        expect(c).not.toContain('whitespace-nowrap')
+        // `shrink-0` sin prefijo era la causa del desborde: solo desde md.
+        expect(c).not.toContain('shrink-0')
+      }
+      expect(a.className).not.toMatch(/whitespace-nowrap/)
+    }
+  })
+})
