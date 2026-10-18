@@ -98,8 +98,9 @@ describe('IncapacidadesView: la fila no se aprieta en el celular', () => {
       const c = el.className.split(/\s+/)
       expect(c).toContain('basis-full')
       expect(c).toContain('md:basis-auto')
-      expect(c).toContain('min-w-0')
     }
+    expect(reparto.className.split(/\s+/)).toContain('min-w-0')
+    expect(reparto.className.split(/\s+/)).toContain('md:shrink-0')
     expect(reparto.className.split(/\s+/)).toContain('text-left')
     expect(reparto.className.split(/\s+/)).toContain('md:text-right')
     expect(reparto.className.split(/\s+/)).not.toContain('shrink-0')

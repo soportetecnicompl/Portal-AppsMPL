@@ -103,12 +103,14 @@ describe('SolicitudesView: la fila no se aprieta en el celular', () => {
     expect(c).toContain('md:flex-1')
   })
 
-  it('el chip de estado y los íconos quedan después del texto, en la misma fila envolvente', () => {
+  it('la fila sigue siendo envolvente y el texto recupera su flex-1 desde md', () => {
     render(<SolicitudesView {...props()} />)
     const texto = screen.getByText(/Ana Pérez/, { selector: 'span.block' }).parentElement!
-    const fila = texto.parentElement!
-    expect(fila.className).toContain('flex-wrap')
-    expect(texto.nextElementSibling!.textContent).toContain('Pendiente')
-    expect(screen.getByRole('button', { name: /Comentarios de la solicitud/ }).closest('li')).toBe(fila.parentElement)
+    expect(texto.parentElement!.className.split(/\s+/)).toContain('flex-wrap')
+    // Sin estas tres clases el texto compartiría línea con el chip en el celular o, en computador,
+    // dejaría de ocupar el espacio sobrante.
+    for (const clase of ['basis-full', 'md:order-none', 'md:flex-1']) {
+      expect(texto.className.split(/\s+/)).toContain(clase)
+    }
   })
 })

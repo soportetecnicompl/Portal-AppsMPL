@@ -99,6 +99,8 @@ describe('PendientesView: filas que no desbordan en el celular', () => {
       expect(c).toContain('flex-col')
       expect(c).toContain('md:flex-row')
       expect(c).toContain('md:justify-between')
+      expect(c).toContain('md:items-center')
+      expect(c).toContain('md:gap-3')
       expect(c).toContain('min-w-0')
     }
   })
@@ -114,6 +116,8 @@ describe('PendientesView: filas que no desbordan en el celular', () => {
         expect(c).not.toContain('shrink-0')
       }
       expect(a.className).not.toMatch(/whitespace-nowrap/)
+      // El detalle (último hijo) conserva su `shrink-0` de antes, pero solo desde md.
+      expect(a.lastElementChild!.className.split(/\s+/)).toContain('md:shrink-0')
     }
   })
 })
