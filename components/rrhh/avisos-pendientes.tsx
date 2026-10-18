@@ -53,14 +53,19 @@ export function AvisosPendientes({ avisos }: { avisos: AvisoVisible[] | null }) 
     <section className="md:hidden bg-ink-0 border border-brand-10 rounded-md">
       <div className="flex items-center justify-between gap-2 px-4 border-b border-brand-10">
         <h2 className="py-2.5 text-sm font-medium text-ink-100">Avisos</h2>
-        {hayNoLeidos && (
-          <button type="button" onClick={marcarTodas} className="min-h-11 px-2 text-xs text-brand hover:underline">
+        {/* Se queda montado (deshabilitado) al terminar: si se desmontara con el foco dentro, el foco se perdería. */}
+        {avisos !== null && avisos.length > 0 && (
+          <button
+            type="button" onClick={marcarTodas} disabled={!hayNoLeidos}
+            className="min-h-11 px-2 text-xs text-brand hover:underline disabled:text-ink-40 disabled:no-underline"
+          >
             Marcar todas como leídas
           </button>
         )}
       </div>
 
-      {error && <p role="status" className="px-4 py-2.5 text-sm text-error-150">{error}</p>}
+      {/* Siempre montada: el lector de pantalla anuncia cuando cambia el texto, no al aparecer el nodo. */}
+      <p role="status" className={error ? 'px-4 py-2.5 text-sm text-error-150' : 'sr-only'}>{error}</p>
 
       {avisos === null ? (
         <p className="px-4 py-6 text-sm text-ink-60">{NO_SE_PUDO_LISTAR}</p>

@@ -69,13 +69,28 @@ describe('AvisosPendientes (el celular)', () => {
     expect(m.marcar).toHaveBeenCalledWith(AVISOS[0]!.id)
   })
 
-  it('"Marcar todas como leídas" aparece con no leídos, los apaga y luego desaparece', async () => {
+  it('"Marcar todas como leídas" apaga los no leídos y queda deshabilitado, sin desmontarse (el foco no se pierde)', async () => {
     const user = userEvent.setup()
     render(<AvisosPendientes avisos={AVISOS} />)
-    await user.click(screen.getByRole('button', { name: 'Marcar todas como leídas' }))
+    const boton = screen.getByRole('button', { name: 'Marcar todas como leídas' }) as HTMLButtonElement
+    expect(boton.disabled).toBe(false)
+    await user.click(boton)
     expect(m.marcarTodas).toHaveBeenCalledTimes(1)
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Marcar todas como leídas' })).toBeNull())
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Marcar todas como leídas' }) as HTMLButtonElement).disabled).toBe(true))
+    expect(screen.getByRole('button', { name: 'Marcar todas como leídas' })).toBe(boton)
+    expect(document.activeElement).toBe(boton)
     expect(screen.getByRole('link', { name: /Tu solicitud fue rechazada/ }).textContent).not.toContain('Sin leer')
+  })
+
+  it('la región de estado del error está siempre montada y solo cambia su texto', async () => {
+    m.marcarTodas.mockResolvedValue({ ok: false, error: 'No se pudieron marcar las notificaciones. Inténtalo de nuevo en un momento.' })
+    const user = userEvent.setup()
+    render(<AvisosPendientes avisos={AVISOS} />)
+    const region = screen.getByRole('status')
+    expect(region.textContent).toBe('')
+    await user.click(screen.getByRole('button', { name: 'Marcar todas como leídas' }))
+    await waitFor(() => expect(region.textContent).toContain('No se pudieron marcar'))
+    expect(screen.getByRole('status')).toBe(region)
   })
 
   it('si marcar todas falla, dice un texto neutro y conserva los no leídos', async () => {
