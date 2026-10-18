@@ -78,3 +78,30 @@ describe('IncapacidadesView: acciones táctiles', () => {
     expect(confirmar.parentElement!.className).toContain('basis-full')
   })
 })
+
+describe('IncapacidadesView: la fila no se aprieta en el celular', () => {
+  it('bajo md el texto y el reparto ocupan cada uno el ancho completo; desde md como siempre', () => {
+    render(
+      <IncapacidadesView
+        incapacidades={[incapacidad()]}
+        colaboradores={[]}
+        puedeEditar
+        puedeReportar={false}
+        miEmail="rrhh@mpl.hn"
+        miEmployeeId={null}
+        comentarios={{}}
+      />,
+    )
+    const texto = screen.getByText('Ana Pérez').closest('div')!.parentElement!
+    const reparto = texto.nextElementSibling as HTMLElement
+    for (const el of [texto, reparto]) {
+      const c = el.className.split(/\s+/)
+      expect(c).toContain('basis-full')
+      expect(c).toContain('md:basis-auto')
+      expect(c).toContain('min-w-0')
+    }
+    expect(reparto.className.split(/\s+/)).toContain('text-left')
+    expect(reparto.className.split(/\s+/)).toContain('md:text-right')
+    expect(reparto.className.split(/\s+/)).not.toContain('shrink-0')
+  })
+})

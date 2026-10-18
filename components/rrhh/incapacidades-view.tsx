@@ -550,8 +550,9 @@ export function IncapacidadesView({
             const reportada = i.estado === 'reportada'
             return (
               <li key={i.id} className={`px-4 py-3 ${anulada ? 'opacity-60' : ''}`}>
+                {/* Bajo md el texto y el reparto van uno debajo del otro, cada uno a todo el ancho. */}
                 <div className="flex items-start justify-between gap-3 flex-wrap">
-                  <div className="min-w-0">
+                  <div className="min-w-0 basis-full md:basis-auto">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-sm font-medium text-ink-100">{i.colaborador}</span>
                       <span className={`text-xs px-2 py-0.5 rounded-full ${meta.chip}`}>{meta.label}</span>
@@ -624,7 +625,7 @@ export function IncapacidadesView({
                   </div>
 
                   {/* El reparto, o el motivo por el que no hay. Nunca un número sin respaldo. */}
-                  <div className="text-right shrink-0 max-w-xs">
+                  <div className="text-left md:text-right md:shrink-0 max-w-xs min-w-0 basis-full md:basis-auto">
                     {i.reparto.ok ? (
                       <>
                         <p className="text-sm text-ink-100 tabular-nums">

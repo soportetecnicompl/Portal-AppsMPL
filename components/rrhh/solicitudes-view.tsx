@@ -336,8 +336,13 @@ export function SolicitudesView({
               <li key={s.id} className="px-4 py-3">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                 <span className={`w-2 h-2 rounded-full shrink-0 ${meta.dot}`} aria-hidden />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm text-ink-100">
+                {/*
+                  Bajo md el texto ocupa TODO el ancho (va primero) y el punto, el chip, el aviso y
+                  los íconos pasan a la línea de abajo: en una fila a 375px el texto quedaba en una
+                  columna de ~120px y cinco líneas. Desde md vuelve a ser una sola fila.
+                */}
+                <span className="min-w-0 order-first basis-full md:order-none md:flex-1">
+                  <span className="block break-words text-sm text-ink-100">
                     {s.colaborador}
                     <span className="text-ink-60"> · {metaTipoAusencia(s.tipo).label}</span>
                   </span>

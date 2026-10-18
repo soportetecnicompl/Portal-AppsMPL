@@ -90,3 +90,25 @@ describe('SolicitudesView: aprobar sin error de toque', () => {
     expect(interno.className).toContain('overflow-y-auto')
   })
 })
+
+describe('SolicitudesView: la fila no se aprieta en el celular', () => {
+  it('bajo md el texto va primero y a todo el ancho; desde md vuelve a la fila de siempre', () => {
+    render(<SolicitudesView {...props()} />)
+    const texto = screen.getByText(/Ana Pérez/, { selector: 'span.block' }).parentElement!
+    const c = texto.className.split(/\s+/)
+    expect(c).toContain('min-w-0')
+    expect(c).toContain('order-first')
+    expect(c).toContain('basis-full')
+    expect(c).toContain('md:order-none')
+    expect(c).toContain('md:flex-1')
+  })
+
+  it('el chip de estado y los íconos quedan después del texto, en la misma fila envolvente', () => {
+    render(<SolicitudesView {...props()} />)
+    const texto = screen.getByText(/Ana Pérez/, { selector: 'span.block' }).parentElement!
+    const fila = texto.parentElement!
+    expect(fila.className).toContain('flex-wrap')
+    expect(texto.nextElementSibling!.textContent).toContain('Pendiente')
+    expect(screen.getByRole('button', { name: /Comentarios de la solicitud/ }).closest('li')).toBe(fila.parentElement)
+  })
+})
