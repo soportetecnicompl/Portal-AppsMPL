@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import { CircleCheck, SlidersHorizontal, TriangleAlert } from 'lucide-react'
 import type { Politica } from '@/lib/rrhh/politicas'
 import { guardarPolitica } from '@/lib/rrhh/politicas-actions'
+import { CLAVE_ANTICIPACION } from '@/lib/rrhh/anticipacion'
 import { Button } from '@/components/ui/button'
 
 /**
@@ -186,7 +187,7 @@ export function PoliticasView({
                 el selector. Repetirlo como advertencia haría que la respuesta legítima "no" se
                 leyera como un error.
               */}
-              {puedeEditar && apagada && !esSiNo(p.unidad) && (
+              {puedeEditar && apagada && !esSiNo(p.unidad) && p.clave === CLAVE_ANTICIPACION && (
                 <p className="text-xs text-warning-150 mt-2">
                   Así configurada no se exige nada: cualquiera puede pedir vacaciones para hoy.
                 </p>
