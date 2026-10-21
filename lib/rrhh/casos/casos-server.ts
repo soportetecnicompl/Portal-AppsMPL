@@ -832,16 +832,19 @@ export async function contarActivos(ctx: ContextoCasos, empresaId: string): Prom
   return r.count
 }
 
-/** De esos ids, los que son fichas de esa empresa. */
+/**
+ * De esos ids, los que son fichas de esa empresa. Por rpc (`rrhh_fichas_de_empresa`, un POST): un
+ * `employees?id=in.(<involucrados>)` desde la sesión de quien reporta diría en los registros a quién
+ * denunció (I2). La base ya filtra; aquí se vuelve a comprobar el id pedido, la empresa y el ámbito.
+ */
 export async function fichasDeEmpresa(ctx: ContextoCasos, ids: readonly string[], empresaId: string): Promise<Set<string>> {
   const validas = new Set<string>()
-  const db = clienteConAmbito(ctx.ambito)
-  for (const trozo of trozos([...new Set(ids.filter(esUuid).map(i => i.toLowerCase()))])) {
-    const delTrozo = new Set(trozo)
-    const r = await db.tabla('employees', 'id,empresa_id').in('id', trozo).order('id')
-    for (const f of filasDe<{ id: string; empresa_id: string | null }>(r, 'las personas involucradas')) {
-      if (delTrozo.has(f.id) && f.empresa_id === empresaId && alcanzaAEmpresa(ctx.ambito, empresaId)) validas.add(f.id)
-    }
+  const pedidos = [...new Set(ids.filter(esUuid).map(i => i.toLowerCase()))]
+  if (pedidos.length === 0 || !alcanzaAEmpresa(ctx.ambito, empresaId)) return validas
+  const r = await getSupabase().rpc('rrhh_fichas_de_empresa', { p_ids: pedidos, p_empresa: empresaId })
+  const delPedido = new Set(pedidos)
+  for (const f of filasDeRpc<{ id: string; empresa_id: string | null }>(r, 'las personas involucradas')) {
+    if (delPedido.has(f.id) && f.empresa_id === empresaId) validas.add(f.id)
   }
   return validas
 }

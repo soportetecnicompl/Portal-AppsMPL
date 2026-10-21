@@ -41,7 +41,7 @@ vi.mock('@/lib/fechas', () => ({ fechaEnHonduras: () => '2026-10-21' }))
 const {
   consultarPorCodigo, crearUrlAdjuntoCaso, opcionesDeReporte, reportarCaso, responderMiCaso, responderPorCodigo,
 } = await import('./casos-actions')
-const { getMiCaso, getMisCasos } = await import('./casos-server')
+const { fichasDeEmpresa, getMiCaso, getMisCasos } = await import('./casos-server')
 const { registrarAdjuntos, rutaAdjuntoCaso } = await import('./adjuntos-server')
 type ContextoCasos = import('./guard-casos').ContextoCasos
 const { ambitoVarias } = await import('@/lib/empresas/ambito')
@@ -87,18 +87,22 @@ const caso = (id: string, o: {
 const mensaje = (casoId: string, n: number, tipo: string, texto: string, autor: string | null = null) => ({
   caso_id: casoId, n, tipo, texto, autor_employee_id: autor, creado_dia: '2026-10-21',
 })
-const lee = (tabla: string, data: unknown[]) => doble.lecturas.set(tabla, { data, error: null })
-
 // I2: lo que liga a quien reporta con su caso se lee por rpc (POST), no por GET. El doble no filtra:
 // devuelve lo cargado y el código vuelve a filtrar en memoria.
 const POR_CODIGO = 'rrhh_casos_por_codigo'
 const MENSAJES = 'rrhh_caso_mensajes_para_reportante'
 const REGISTRADOS = 'rrhh_caso_documentos_registrados'
-const LECTURAS_RPC = [POR_CODIGO, MENSAJES, REGISTRADOS]
+const FICHAS = 'rrhh_fichas_de_empresa'
+const LECTURAS_RPC = [POR_CODIGO, MENSAJES, REGISTRADOS, FICHAS]
 const leeRpc = (nombre: string, data: unknown) => doble.rpcPorNombre.set(nombre, { data, error: null })
-/** Las lecturas por rpc vacías: sin esto caerían en `rpcRespuesta` (la de las escrituras). */
+/** El padrón también responde la validación de involucrados (`rrhh_fichas_de_empresa`, por rpc). */
+const lee = (tabla: string, data: unknown[]) => {
+  doble.lecturas.set(tabla, { data, error: null })
+  if (tabla === 'employees') leeRpc(FICHAS, data)
+}
+/** Las lecturas por rpc del caso vacías: sin esto caerían en `rpcRespuesta` (la de las escrituras). */
 function lecturasRpcVacias() {
-  for (const n of LECTURAS_RPC) leeRpc(n, [])
+  for (const n of [POR_CODIGO, MENSAJES, REGISTRADOS]) leeRpc(n, [])
 }
 /** Las rpc que escriben (crear, mensaje, intento fallido), sin las lecturas. */
 const rpcsQueEscriben = () => doble.rpcs.filter(r => !LECTURAS_RPC.includes(r.nombre))
@@ -137,8 +141,8 @@ describe('reportarCaso', () => {
   it('con nombre: crea por rrhh_casos_crear con la persona y sin código', async () => {
     const r = await reportarCaso(ENTRADA)
     expect(r).toEqual({ ok: true, modo: 'con_nombre', id: CASO_NUEVO })
-    expect(doble.rpcs).toHaveLength(1)
-    expect(doble.rpcs[0]).toEqual({
+    expect(rpcsQueEscriben()).toHaveLength(1)
+    expect(rpcsQueEscriben()[0]).toEqual({
       nombre: 'rrhh_casos_crear',
       params: {
         p_empresa: E1, p_tipo: 'queja', p_descripcion: ENTRADA.descripcion, p_fecha_hechos: '2026-10-20',
@@ -154,7 +158,7 @@ describe('reportarCaso', () => {
     if (!r.ok || r.modo !== 'anonimo') throw new Error('se esperaba un reporte anónimo')
     expect(Object.keys(r).sort()).toEqual(['codigo', 'modo', 'ok'])
     expect(r.codigo).toMatch(/^[0-9A-Z]{5}-[0-9A-Z]{5}-[0-9A-Z]{5}-[0-9A-Z]{5}$/)
-    const p = doble.rpcs[0]!.params
+    const p = rpcsQueEscriben()[0]!.params
     expect(p.p_reportado_por).toBeNull()
     expect(p.p_codigo_hash).toBe(hashCodigo(normalizarCodigo(r.codigo)!))
     expect(JSON.stringify(doble.rpcs)).not.toContain(r.codigo.replaceAll('-', ''))
@@ -219,14 +223,53 @@ describe('reportarCaso', () => {
     expect(fantasma).toEqual({ ok: false, error: 'Una de las personas involucradas no es válida' })
     const yo = await reportarCaso({ ...ANONIMA, involucrados: [{ employeeId: YO.toUpperCase() }] })
     expect(yo).toEqual({ ok: false, error: 'No puedes ponerte como persona involucrada' })
+    expect(rpcsQueEscriben()).toEqual([])
+  })
+
+  it('I2: los involucrados se validan por rpc (POST), nunca con sus ids en una URL', async () => {
+    expect(await reportarCaso({ ...ANONIMA, involucrados: [{ employeeId: BETO.toUpperCase() }, { employeeId: BETO }] }))
+      .toMatchObject({ ok: true, modo: 'anonimo' })
+    expect(doble.rpcs.filter(r => r.nombre === FICHAS).map(r => r.params)).toEqual([{ p_ids: [BETO], p_empresa: E1 }])
+    expect(doble.de('employees').some(a => a.filtros.some(f => f.startsWith('in:id=')))).toBe(false)
+    expect(JSON.stringify(doble.peticiones)).not.toContain(BETO)
+  })
+
+  it('una ficha que la base devuelve de otra empresa, o que no se pidió, no vale (se vuelve a filtrar)', async () => {
+    leeRpc(FICHAS, [persona(BETO, E2)])
+    expect(await reportarCaso({ ...ENTRADA, involucrados: [{ employeeId: BETO }] }))
+      .toEqual({ ok: false, error: 'Una de las personas involucradas no es válida' })
+    leeRpc(FICHAS, [persona('f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f0f0', E1)])
+    expect(await reportarCaso({ ...ENTRADA, involucrados: [{ employeeId: BETO }] }))
+      .toEqual({ ok: false, error: 'Una de las personas involucradas no es válida' })
+    expect(rpcsQueEscriben()).toEqual([])
+  })
+
+  it('fichasDeEmpresa: solo los ids pedidos, de esa empresa y del ámbito; sin pedidos válidos no consulta', async () => {
+    const OTRA = 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f0f0'
+    const c = { email: CORREO, employeeId: YO, ambito: ambitoUna(E1), empresas: [E1], adminRrhhExplicito: false }
+    leeRpc(FICHAS, [persona(BETO, E1), persona(OTRA, E1), persona(ROSA, E2)])
+    expect([...await fichasDeEmpresa(c, [BETO.toUpperCase(), ROSA, 'no-es-uuid'], E1)]).toEqual([BETO])
+    expect(doble.rpcs.filter(r => r.nombre === FICHAS).map(r => r.params)).toEqual([{ p_ids: [BETO, ROSA], p_empresa: E1 }])
+    doble.rpcs = []
+    expect(await fichasDeEmpresa(c, ['no-es-uuid'], E1)).toEqual(new Set())
+    expect(await fichasDeEmpresa(c, [BETO], E2)).toEqual(new Set())
     expect(doble.rpcs).toEqual([])
+  })
+
+  it('si la validación de fichas falla o trae algo raro: genérico y no se crea nada', async () => {
+    doble.rpcPorNombre.set(FICHAS, { data: null, error: { message: 'boom colab2@prueba.local' } })
+    expect(await reportarCaso(ENTRADA)).toEqual({ ok: false, error: 'No se pudo registrar el caso, inténtalo de nuevo' })
+    leeRpc(FICHAS, 'raro')
+    expect(await reportarCaso(ENTRADA)).toEqual({ ok: false, error: 'No se pudo registrar el caso, inténtalo de nuevo' })
+    expect(rpcsQueEscriben()).toEqual([])
+    expect(JSON.stringify(consola.mock.calls)).not.toContain('colab2')
   })
 
   it('la empresa del caso es la de la ficha aunque la franja muestre otra', async () => {
     lee('employees', [persona(YO, E2), persona(ROSA, E2), ...PADRON.slice(1)])
     const r = await reportarCaso({ ...ENTRADA, involucrados: [{ employeeId: ROSA }] })
     expect(r).toMatchObject({ ok: true })
-    expect(doble.rpcs[0]!.params.p_empresa).toBe(E2)
+    expect(rpcsQueEscriben()[0]!.params.p_empresa).toBe(E2)
   })
 
   it('una entrada inválida devuelve el mensaje del esquema y no escribe', async () => {

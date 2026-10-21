@@ -57,6 +57,7 @@ const FIRMAS = [
   'rrhh_casos_por_codigo(text)',
   'rrhh_caso_mensajes_para_reportante(uuid)',
   'rrhh_caso_documentos_registrados(text[])',
+  'rrhh_fichas_de_empresa(uuid[], uuid)',
 ]
 
 describe('la migración de Casos', () => {
@@ -164,9 +165,9 @@ describe('la migración de Casos', () => {
     expect(codigo).not.toMatch(/create policy/i)
   })
 
-  it('las siete funciones y los dos triggers son security invoker con search_path fijo', () => {
+  it('las ocho funciones y los dos triggers son security invoker con search_path fijo', () => {
     const cabeceras = [...codigo.matchAll(/create or replace function([\s\S]*?)as \$\$/gi)].map((m) => m[1]!)
-    expect(cabeceras).toHaveLength(9)
+    expect(cabeceras).toHaveLength(10)
     for (const c of cabeceras) {
       expect(c).toMatch(/\bsecurity invoker\b/i)
       expect(c).toMatch(/\bset search_path = public\b/i)
@@ -247,6 +248,15 @@ describe('la migración de Casos', () => {
     expect(f).toContain('d.storage_path = any (p_paths)')
   })
 
+  it('las fichas de una empresa: solo id y empresa de los ids pedidos en esa empresa, sin nombre ni correo', () => {
+    const f = funcion('rrhh_fichas_de_empresa')
+    expect(f).toMatch(/returns table \(id uuid, empresa_id uuid\)/)
+    expect(f).toContain('from employees e')
+    expect(f).toContain('e.id = any (p_ids)')
+    expect(f).toContain('e.empresa_id = p_empresa')
+    expect(f).not.toMatch(/first_name|last_name|email|status|rrhh_caso/)
+  })
+
   it('el encabezado dice el límite honesto de I2 (Ruling 20)', () => {
     const encabezado = SQL.split(/\r?\n/).filter((l) => l.startsWith('--')).join('\n')
     for (const s of ['POST', 'storage.objects.created_at', 'lastModified', 'IP'])
@@ -270,10 +280,10 @@ describe('la migración de Casos', () => {
   it('el verificador trae los literales fijados en Docker (Task 2) y una lista blanca de FKs que un NULL no apaga', () => {
     const sinComentarios = VERIFICADOR.replace(/--.*$/gm, '')
     expect(VERIFICADOR).not.toMatch(/md5-pendiente|pendiente de docker/i)
-    const md5s = [...sinComentarios.matchAll(/\('public\.rrhh_cas\w+\([^)]*\)', '([^']*)'\)/g)].map((m) => m[1])
-    expect(md5s).toHaveLength(9)
+    const md5s = [...sinComentarios.matchAll(/\('public\.rrhh_(?:cas|fichas_)\w+\([^)]*\)', '([^']*)'\)/g)].map((m) => m[1])
+    expect(md5s).toHaveLength(10)
     for (const h of md5s) expect(h).toMatch(/^[0-9a-f]{32}$/)
-    expect(new Set(md5s).size).toBe(9)
+    expect(new Set(md5s).size).toBe(10)
     // `x not in (oid, NULL)` nunca es verdadero: sin el coalesce, una tabla renombrada apaga la lista blanca.
     expect(sinComentarios).toContain(
       "c.confrelid not in (coalesce(to_regclass('public.rrhh_casos'), 0::regclass), coalesce(to_regclass('public.rrhh_empresas'), 0::regclass))",
@@ -286,13 +296,17 @@ describe('la migración de Casos', () => {
     expect(VERIFICADOR).not.toMatch(/select 17(,| as orden)/)
   })
 
-  it('el verificador conoce las nueve funciones por nombre (dependencias, lista, ejecución y cuerpos ajenos)', () => {
+  it('el verificador conoce las diez funciones por nombre (dependencias, lista, ejecución y cuerpos ajenos)', () => {
     const sinComentarios = VERIFICADOR.replace(/--.*$/gm, '')
     for (const f of ['rrhh_casos_por_codigo', 'rrhh_caso_mensajes_para_reportante', 'rrhh_caso_documentos_registrados'])
       expect(sinComentarios.split(f).length - 1, f).toBeGreaterThanOrEqual(5)
-    // Las siete que se ejecutan por rpc: en la lista de las nueve y en las dos del chequeo 12
-    // (service_role sí; anon, authenticated y PUBLIC no).
-    for (const f of FIRMAS) expect(sinComentarios.split(`('public.${f}')`).length - 1, f).toBe(3)
+    // Las ocho que se ejecutan por rpc van en las dos listas del chequeo 12 (service_role sí; anon,
+    // authenticated y PUBLIC no) y, las que nombran rrhh_caso, en la lista blanca del chequeo 16.
+    // rrhh_fichas_de_empresa lee employees y no nombra rrhh_caso: no va en esa lista.
+    for (const f of FIRMAS)
+      expect(sinComentarios.split(`('public.${f}')`).length - 1, f).toBe(f.startsWith('rrhh_fichas_') ? 2 : 3)
+    // El chequeo 10 la cuenta por nombre: un overload suyo, o una versión security definer, da FALLA.
+    expect(sinComentarios).toContain("or p.proname = 'rrhh_fichas_de_empresa'")
   })
 
   it('M1: el verificador cierra la lista de columnas (nombre y tipo) de las nueve tablas', () => {

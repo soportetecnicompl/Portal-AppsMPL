@@ -14,7 +14,7 @@
 --
 -- Crea: nueve tablas (rrhh_casos y sus hijas involucrados, designados, mensajes, documentos y
 -- accesos; los receptores por empresa y su registro de cambios; el contador de intentos fallidos
--- del seguimiento por código), dos triggers de forma y siete funciones (cuatro que escriben y tres de
+-- del seguimiento por código), dos triggers de forma y ocho funciones (cuatro que escriben y cuatro de
 -- lectura). No toca nada existente salvo el CHECK de tipos de rrhh_notificaciones.
 --
 -- RLS activada, ninguna política y permisos solo para service_role, como el resto de RRHH: el control
@@ -55,6 +55,11 @@
 --    Por eso el caso de un código (rrhh_casos_por_codigo), los mensajes que ve quien reporta
 --    (rrhh_caso_mensajes_para_reportante) y los paths ya registrados (rrhh_caso_documentos_registrados)
 --    se leen con rpc, que es un POST: el cuerpo, con esos valores, no se registra.
+--    Lo mismo la validación de los involucrados al reportar (rrhh_fichas_de_empresa): un
+--    employees?id=in.(<involucrados>) desde la sesión de quien reporta diría a quién denunció. Esa
+--    función lee employees y no nombra ninguna tabla de casos, por eso no lleva el prefijo rrhh_caso
+--    (el chequeo 16 del verificador solo deja nombrar rrhh_caso a las funciones del caso); el
+--    verificador la cuenta, la compara y revisa sus permisos por su nombre.
 --
 -- LÍMITES CONOCIDOS (Ruling 20; el anonimato protege de la aplicación, no de todo):
 --  * Quien tenga acceso directo a la base (SQL Editor, service role key) lee todo, como en Pulse.
@@ -629,5 +634,29 @@ end $$;
 
 revoke all on function rrhh_caso_documentos_registrados(text[]) from public, anon, authenticated;
 grant execute on function rrhh_caso_documentos_registrados(text[]) to service_role;
+
+
+-- ──────────────────────────────────────────────────────────────
+-- 19. De esos ids, las fichas de esa empresa (lectura por rpc: los involucrados no van en una URL).
+-- ──────────────────────────────────────────────────────────────
+-- Solo el id y la empresa, nunca el nombre ni el correo. El servidor vuelve a comprobar en memoria
+-- los ids pedidos, la empresa y el ámbito de la sesión.
+create or replace function rrhh_fichas_de_empresa(p_ids uuid[], p_empresa uuid)
+returns table (id uuid, empresa_id uuid)
+language plpgsql
+security invoker
+set search_path = public
+as $$
+begin
+  return query
+    select e.id, e.empresa_id
+      from employees e
+     where e.id = any (p_ids)
+       and e.empresa_id = p_empresa
+     order by e.id;
+end $$;
+
+revoke all on function rrhh_fichas_de_empresa(uuid[], uuid) from public, anon, authenticated;
+grant execute on function rrhh_fichas_de_empresa(uuid[], uuid) to service_role;
 
 commit;

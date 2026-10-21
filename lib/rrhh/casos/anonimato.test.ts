@@ -86,13 +86,14 @@ beforeAll(async () => {
 
   doble.rpcRespuesta = { data: CASO, error: null }
   doble.rpcPorNombre.set('rrhh_caso_documentos_registrados', { data: [], error: null })
+  doble.rpcPorNombre.set('rrhh_fichas_de_empresa', doble.lecturas.get('employees')!)
   const reporte = await reportarCaso({
     tipo: 'acoso', descripcion: 'Me pasó algo que prefiero contar sin mi nombre.', fechaHechos: null,
     involucrados: [{ employeeId: BETO }], anonimo: true, adjuntos: [{ path: url.path, ...ARCHIVO }],
   })
   respuestas.push(reporte)
   if (!reporte.ok || reporte.modo !== 'anonimo') throw new Error('el reporte anónimo no se registró')
-  const hash = doble.rpcs[0]!.params.p_codigo_hash
+  const hash = doble.rpcs.find(r => r.nombre === 'rrhh_casos_crear')!.params.p_codigo_hash
 
   doble.rpcPorNombre.set('rrhh_casos_por_codigo', {
     data: [{
@@ -123,7 +124,7 @@ describe('el recorrido anónimo', () => {
   it('el recorrido funcionó de punta a punta', () => {
     expect(respuestas.map(r => (r as { ok: boolean }).ok)).toEqual([true, false, true, true])
     expect(doble.rpcs.map(r => r.nombre)).toEqual([
-      'rrhh_casos_crear', 'rrhh_caso_documentos_registrados',
+      'rrhh_fichas_de_empresa', 'rrhh_casos_crear', 'rrhh_caso_documentos_registrados',
       'rrhh_casos_por_codigo', 'rrhh_caso_intento_fallido',
       'rrhh_casos_por_codigo', 'rrhh_caso_mensajes_para_reportante',
       'rrhh_casos_por_codigo', 'rrhh_caso_mensajes_para_reportante', 'rrhh_casos_mensaje',
@@ -188,7 +189,8 @@ describe('el recorrido anónimo', () => {
     // La firma y el PUT de Storage sí llevan el path (límite del Ruling 20, en el encabezado de la migración).
     const api = peticionesDelRecorrido.filter(p => !p.includes(' storage/'))
     expect(api.length).toBeGreaterThan(0)
-    for (const valor of [hashDelRecorrido, CASO, subida.path, subida.path.slice('casos/'.length)])
+    // Ni el involucrado: la validación de fichas va por rpc (la ficha de la sesión, YO, sí se lee por GET).
+    for (const valor of [hashDelRecorrido, CASO, BETO, subida.path, subida.path.slice('casos/'.length)])
       expect(JSON.stringify(api), valor).not.toContain(valor)
   })
 })
@@ -211,6 +213,7 @@ describe('I2: reportar con nombre y anónimo hacen las mismas peticiones', () =>
     })
     doble.rpcRespuesta = { data: CASO, error: null }
     doble.rpcPorNombre.set('rrhh_caso_documentos_registrados', { data: [], error: null })
+    doble.rpcPorNombre.set('rrhh_fichas_de_empresa', doble.lecturas.get('employees')!)
     almacen.subidas.push({ bucket: 'rrhh-documentos', path: ADJUNTO, bytes: new Uint8Array(4), tamano: 4, contentType: 'image/jpeg', upsert: undefined })
     almacen.listarSubidas = true
     const r = await reportarCaso({
@@ -228,5 +231,8 @@ describe('I2: reportar con nombre y anónimo hacen las mismas peticiones', () =>
     expect(anonimo).toEqual(conNombre)
     expect(conNombre.filter(p => p.startsWith('HEAD employees'))).toHaveLength(1)
     expect(conNombre).toContain('POST rpc/rrhh_casos_crear')
+    // Los involucrados se validan por rpc: ningún GET lleva sus ids.
+    expect(conNombre).toContain('POST rpc/rrhh_fichas_de_empresa')
+    expect(conNombre.filter(p => p.startsWith('GET ') && (p.includes('in:id=') || p.includes(BETO)))).toEqual([])
   })
 })
