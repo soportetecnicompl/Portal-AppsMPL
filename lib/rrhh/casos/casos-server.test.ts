@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { ambitoUna, ambitoVarias } from '@/lib/empresas/ambito'
 import { doble } from '../tramites/doble-supabase'
 
@@ -32,7 +34,8 @@ vi.mock('@/lib/rrhh/guard', () => ({
 vi.mock('@/lib/portal-admin/queries', () => ({ getPortalUserByEmail: async () => m.portalUser }))
 
 const { CASO_NO_EXISTE, falloCasos, quienMira, requireCasos } = await import('./guard-casos')
-const { getEntorno, getReceptoresPorEmpresa, leerCasos, registrarAcceso, relacionConCaso } = await import('./casos-server')
+const { filaMinima, getEntorno, getReceptoresPorEmpresa, leerCasos, registrarAcceso, relacionConCaso } = await import('./casos-server')
+type Relacion = import('./visibilidad').Relacion
 type ContextoCasos = import('./guard-casos').ContextoCasos
 
 // ── El mundo de prueba ──────────────────────────────────────────────────────────
@@ -406,30 +409,133 @@ describe('relacionConCaso', () => {
     expect(e.receptores.get(E1)).toEqual([{ employeeId: RITA, email: 'rita@mpl.hn', empresaId: E1 }])
     expect(e.aristas).toBe(m.aristas)
   })
+
+  // PostgREST corta en max_rows (1000) sin avisar: con 1000 aristas el organigrama puede estar a
+  // medias y faltar la de un involucrado, y su jefatura vería el caso.
+  const organigrama = (n: number) => Array.from({ length: n }, (_, i) => ({
+    id: `${String(i).padStart(8, '0')}-0000-4000-8000-000000000000`, jefe_id: null,
+  }))
+
+  it('con 999 aristas el organigrama está completo', async () => {
+    m.aristas = organigrama(999)
+    await expect(getEntorno(ctxDe('rita@mpl.hn', RITA))).resolves.toMatchObject({ aristas: m.aristas })
+  })
+
+  it('con 1000 aristas o más, lanza: el organigrama pudo llegar recortado', async () => {
+    m.aristas = organigrama(1000)
+    await expect(getEntorno(ctxDe('rita@mpl.hn', RITA))).rejects.toThrow()
+    await expect(relacionConCaso(ctxDe('rita@mpl.hn', RITA), C1)).rejects.toThrow()
+    m.aristas = organigrama(1500)
+    await expect(getEntorno(ctxDe('rita@mpl.hn', RITA))).rejects.toThrow()
+  })
+})
+
+// ── Correos que no caben en un in() ─────────────────────────────────────────────
+describe('correos con comillas o barra invertida', () => {
+  it.each(['ri"ta@mpl.hn', 'ri\\ta@mpl.hn'])('el receptor con %s no cuenta, no viaja en un in() y no tumba a los demás', async (correo) => {
+    lee('employees', [ficha(RITA, correo, E1), ficha(ROSA, 'rosa@mpl.hn', E2)])
+    lee('portal_users', [usuario(correo), usuario('rosa@mpl.hn')])
+    lee('user_portal_access', [accesoRrhh(correo), accesoRrhh('rosa@mpl.hn')])
+    const r = await getReceptoresPorEmpresa(AMBITO)
+    expect(r.get(E1) ?? []).toEqual([])
+    expect(r.get(E2)).toEqual([{ employeeId: ROSA, email: 'rosa@mpl.hn', empresaId: E2 }])
+    const filtros = [...doble.de('portal_users', 'select'), ...doble.de('user_portal_access', 'select')].flatMap(a => a.filtros)
+    expect(filtros.length).toBeGreaterThan(0)
+    for (const f of filtros) expect(f).not.toContain(correo)
+    expect(doble.de('portal_users', 'select')[0]!.filtros).toContain('in:email=[rosa@mpl.hn]')
+  })
+})
+
+// ── filaMinima ──────────────────────────────────────────────────────────────────
+describe('filaMinima', () => {
+  it('lleva solo id, tipo, semana, con nombre o anónimo, estado y designados', async () => {
+    const [c1] = await leerCasos(AMBITO, [C1])
+    const f = filaMinima(c1!, 'gestor')!
+    expect(Object.keys(f).sort()).toEqual(['conNombre', 'designados', 'estado', 'id', 'semana', 'tipo'])
+    // 2026-10-20 es martes: la semana es la del lunes 19; nunca el día exacto.
+    expect(f).toEqual({ id: C1, tipo: 'queja', semana: '2026-10-19', conNombre: true, estado: 'nuevo', designados: [DANI] })
+    const texto = JSON.stringify(f)
+    for (const prohibido of [ANA, BETO, '2026-10-20']) expect(texto).not.toContain(prohibido)
+  })
+
+  it('los designados inactivos no salen', async () => {
+    lee('employees', [ficha(DANI, 'dani@mpl.hn', E1, 'inactive')])
+    const [c1] = await leerCasos(AMBITO, [C1])
+    expect(filaMinima(c1!, 'receptor')!.designados).toEqual([])
+  })
+
+  it('sin ver_fila no hay fila: ni quien reportó ni quien no tiene relación', async () => {
+    const [c1] = await leerCasos(AMBITO, [C1])
+    expect(filaMinima(c1!, 'reportante')).toBeNull()
+    expect(filaMinima(c1!, 'ninguna')).toBeNull()
+    for (const r of ['designado', 'receptor', 'gestor', 'respaldo'] as const) expect(filaMinima(c1!, r)).not.toBeNull()
+  })
 })
 
 // ── registrarAcceso ─────────────────────────────────────────────────────────────
 describe('registrarAcceso', () => {
-  it('registra la acción con el correo normalizado y sin hora del lado de la app', async () => {
-    expect(await registrarAcceso(C1, ' Rita@MPL.hn ', 'abrir')).toBeNull()
-    expect(await registrarAcceso(C1.toUpperCase(), 'rita@mpl.hn', 'designar', DANI.toUpperCase())).toBeNull()
+  const ERROR = 'No se pudo registrar el acceso al caso'
+  const resuelto = async (relacion: Relacion) => ({ caso: (await leerCasos(AMBITO, [C1]))[0]!, relacion })
+
+  it('el actor sale de la sesión y el caso de la relación ya resuelta; sin hora del lado de la app', async () => {
+    const rita = ctxDe('Rita@MPL.hn ', RITA)
+    expect(await registrarAcceso(rita, await resuelto('receptor'), 'abrir')).toBeNull()
+    expect(await registrarAcceso(rita, await resuelto('receptor'), 'designar', DANI.toUpperCase())).toBeNull()
     expect(doble.de('rrhh_caso_accesos', 'insert').map(a => a.payload)).toEqual([
       { caso_id: C1, actor_email: 'rita@mpl.hn', accion: 'abrir', objetivo_employee_id: null },
       { caso_id: C1, actor_email: 'rita@mpl.hn', accion: 'designar', objetivo_employee_id: DANI },
     ])
   })
 
-  it('si la base falla devuelve un error genérico, sin el detalle', async () => {
-    doble.escrituras.set('rrhh_caso_accesos', { data: null, error: { message: 'Failing row contains (rita@mpl.hn)' } })
-    const r = await registrarAcceso(C1, 'rita@mpl.hn', 'abrir')
-    expect(r).toBe('No se pudo registrar el acceso al caso')
+  it.each([
+    ['abrir', ['receptor', 'designado'], ['gestor', 'respaldo', 'reportante', 'ninguna']],
+    ['no_involucrado', ['receptor', 'gestor', 'designado', 'respaldo'], ['reportante', 'ninguna']],
+    ['excusarse', ['receptor', 'gestor', 'designado', 'respaldo'], ['reportante', 'ninguna']],
+    ['cambiar_estado', ['designado', 'receptor', 'gestor', 'respaldo'], ['reportante', 'ninguna']],
+  ] as const)('%s exige una relación coherente', async (accion, si, no) => {
+    const ctx = ctxDe('rita@mpl.hn', RITA)
+    for (const r of si) expect(await registrarAcceso(ctx, await resuelto(r), accion), r).toBeNull()
+    for (const r of no) expect(await registrarAcceso(ctx, await resuelto(r), accion), r).toBe(ERROR)
+    expect(doble.de('rrhh_caso_accesos', 'insert')).toHaveLength(si.length)
   })
 
-  it('un caso, una acción o un objetivo inválidos no se escriben', async () => {
-    expect(await registrarAcceso('x', 'rita@mpl.hn', 'abrir')).toBe('No se pudo registrar el acceso al caso')
-    expect(await registrarAcceso(C1, 'rita@mpl.hn', 'borrar' as never)).toBe('No se pudo registrar el acceso al caso')
-    expect(await registrarAcceso(C1, 'rita@mpl.hn', 'designar', 'x')).toBe('No se pudo registrar el acceso al caso')
-    expect(await registrarAcceso(C1, '  ', 'abrir')).toBe('No se pudo registrar el acceso al caso')
+  it.each(['designar', 'quitar_designado'] as const)('%s exige poder designar y un objetivo', async (accion) => {
+    const ctx = ctxDe('rita@mpl.hn', RITA)
+    for (const r of ['receptor', 'gestor', 'respaldo'] as const) expect(await registrarAcceso(ctx, await resuelto(r), accion, DANI), r).toBeNull()
+    for (const r of ['designado', 'reportante', 'ninguna'] as const) expect(await registrarAcceso(ctx, await resuelto(r), accion, DANI), r).toBe(ERROR)
+    expect(await registrarAcceso(ctx, await resuelto('receptor'), accion)).toBe(ERROR)
+    expect(await registrarAcceso(ctx, await resuelto('receptor'), accion, 'x')).toBe(ERROR)
+    expect(doble.de('rrhh_caso_accesos', 'insert')).toHaveLength(3)
+  })
+
+  it('una acción sin objetivo no lo acepta', async () => {
+    expect(await registrarAcceso(ctxDe('rita@mpl.hn', RITA), await resuelto('receptor'), 'abrir', DANI)).toBe(ERROR)
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('si la base falla devuelve un error genérico, sin el detalle', async () => {
+    doble.escrituras.set('rrhh_caso_accesos', { data: null, error: { message: 'Failing row contains (rita@mpl.hn)' } })
+    expect(await registrarAcceso(ctxDe('rita@mpl.hn', RITA), await resuelto('receptor'), 'abrir')).toBe(ERROR)
+  })
+
+  it('una acción desconocida, un caso sin uuid o una sesión sin correo no se escriben', async () => {
+    const r = await resuelto('designado')
+    expect(await registrarAcceso(ctxDe('rita@mpl.hn', RITA), r, 'borrar' as never)).toBe(ERROR)
+    expect(await registrarAcceso(ctxDe('rita@mpl.hn', RITA), { ...r, caso: { ...r.caso, id: 'x' } }, 'abrir')).toBe(ERROR)
+    expect(await registrarAcceso(ctxDe('  ', RITA), r, 'abrir')).toBe(ERROR)
     expect(doble.escriturasHechas()).toEqual([])
   })
 })
+
+// ── Sin consola fuera de registro.ts ────────────────────────────────────────────
+describe('consola', () => {
+  it.each(['casos-server.ts', 'guard-casos.ts'])('%s no usa console', (archivo) => {
+    const codigo = readFileSync(join(__dirname, archivo), 'utf8')
+      .split(/\r?\n/)
+      .filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l))
+      .join('\n')
+    expect(codigo.length).toBeGreaterThan(0)
+    expect(codigo).not.toMatch(/\bconsole\s*\./)
+  })
+})
+

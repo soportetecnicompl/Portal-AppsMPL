@@ -7,8 +7,8 @@ import { normalizarEmail } from '@/lib/rrhh/alcance'
 import { esUuid } from '@/lib/rrhh/tramites/guard-tramites'
 import type { AristaMando } from '@/lib/rrhh/types'
 import { quienMira, type ContextoCasos } from './guard-casos'
-import { ACCIONES_RASTRO, type AccionRastro, type EstadoCaso, type TipoCaso } from './tipos'
-import { relacionCon, type DesignadoVigente, type HechosCaso, type Persona, type Relacion } from './visibilidad'
+import { semanaDe, type AccionRastro, type EstadoCaso, type TipoCaso } from './tipos'
+import { puede, relacionCon, type DesignadoVigente, type HechosCaso, type Persona, type Relacion } from './visibilidad'
 
 /**
  * Las lecturas de Casos que alimentan al guard: los hechos de cada caso, los receptores por empresa
@@ -42,10 +42,13 @@ const TROZO_IDS = 80
 /** El `max_rows` de PostgREST: una lectura nunca trae más, aunque pida más, y no avisa. */
 const MAX_FILAS = 1000
 const COLUMNAS_CASO = 'id,empresa_id,tipo,estado,creado_dia,reportado_por_employee_id'
-const ACCIONES: ReadonlySet<string> = new Set(ACCIONES_RASTRO)
 const ERROR_ACCESO = 'No se pudo registrar el acceso al caso'
 
-/** Lo que el guard sabe de un caso. SOLO servidor: `hechos.reportadoPor` liga el caso con su autor. */
+/**
+ * Lo que el guard sabe de un caso. SOLO SERVIDOR: nunca cruza a un componente cliente (`hechos.reportadoPor`
+ * liga el caso con su autor, y `hechos` lleva involucrados y correos). A una pantalla va `filaMinima` o
+ * una vista armada para esa relación.
+ */
 export interface FilaCaso {
   id: string
   empresaId: string
@@ -275,7 +278,8 @@ export async function getReceptoresPorEmpresa(ambito: Ambito): Promise<Map<strin
 }
 
 /**
- * Todo lo que `relacionCon` necesita, con el ámbito de la persona. Con casos y el organigrama vacío
+ * Todo lo que `relacionCon` necesita, con el ámbito de la persona. SOLO SERVIDOR, como `FilaCaso`:
+ * nada de esto cruza a un componente cliente. Con casos y el organigrama vacío
  * lanza: `getAristasMando` no avisa si su lectura falla, y sin organigrama la jefatura de un
  * involucrado no se detecta (falla cerrado).
  */
@@ -288,6 +292,7 @@ export async function getEntorno(ctx: ContextoCasos, ids?: readonly string[]): P
     getAristasMando(),
   ])
   if (casos.length > 0 && aristas.length === 0) falla('el organigrama')
+  if (aristas.length >= MAX_FILAS) falla(`el organigrama: pasa de ${MAX_FILAS} fichas y pudo llegar recortado`)
   return { casos, receptores, aristas }
 }
 
@@ -308,17 +313,61 @@ export async function relacionConCaso(
 }
 
 /**
- * Una fila del rastro (`rrhh_caso_accesos`): quién de RRHH abrió o movió el caso. La hora la pone la
- * base. Quien llama ya resolvió la relación con `relacionConCaso`: esto no la vuelve a comprobar.
- * Devuelve null o un error genérico, nunca el de la base.
+ * La fila mínima de un caso (Ruling 7): tipo, semana (nunca el día), con nombre o anónimo, estado y
+ * los designados que cuentan. Sin quién reportó, sin involucrados, sin contenido. null para una
+ * relación sin `ver_fila`. Pura; los nombres de los designados los resuelve quien pinta.
+ */
+export interface FilaMinima {
+  id: string
+  tipo: TipoCaso
+  semana: string
+  conNombre: boolean
+  estado: EstadoCaso
+  /** employee_id de los designados vigentes y activos. */
+  designados: string[]
+}
+
+export function filaMinima(caso: FilaCaso, relacion: Relacion): FilaMinima | null {
+  if (!puede(relacion, 'ver_fila')) return null
+  return {
+    id: caso.id,
+    tipo: caso.tipo,
+    semana: semanaDe(caso.creadoDia),
+    conNombre: caso.conNombre,
+    estado: caso.estado,
+    designados: caso.hechos.designados.filter(d => d.activo).map(d => d.employeeId),
+  }
+}
+
+/** Qué relación hace falta para dejar cada fila del rastro. La regla es `puede`, de visibilidad.ts. */
+const PUEDE_REGISTRAR: Record<AccionRastro, (r: Relacion) => boolean> = {
+  abrir: r => puede(r, 'abrir_recepcion') || puede(r, 'leer_completo'),
+  no_involucrado: r => puede(r, 'ver_fila'),
+  excusarse: r => puede(r, 'ver_fila'),
+  designar: r => puede(r, 'designar'),
+  quitar_designado: r => puede(r, 'designar'),
+  // Designar pasa un caso nuevo a en_atencion; resolver y archivar son del designado.
+  cambiar_estado: r => puede(r, 'cambiar_estado') || puede(r, 'designar'),
+}
+const CON_OBJETIVO: ReadonlySet<AccionRastro> = new Set<AccionRastro>(['designar', 'quitar_designado'])
+
+/**
+ * Una fila del rastro (`rrhh_caso_accesos`): quién de RRHH abrió o movió el caso. Solo con una
+ * relación ya resuelta por `relacionConCaso`: el actor es la sesión y el caso es el de la relación, y
+ * la acción tiene que ser coherente con esa relación. `designar` y `quitar_designado` llevan objetivo;
+ * las demás, no. La hora la pone la base. Devuelve null o un error genérico, nunca el de la base.
  */
 export async function registrarAcceso(
-  casoId: string, actorEmail: string, accion: AccionRastro, objetivo?: string,
+  ctx: ContextoCasos,
+  resuelta: { caso: FilaCaso; relacion: Relacion },
+  accion: AccionRastro,
+  objetivo?: string,
 ): Promise<string | null> {
-  const actor = typeof actorEmail === 'string' ? normalizarEmail(actorEmail) : ''
-  if (!esUuid(casoId) || !actor || !ACCIONES.has(accion) || (objetivo !== undefined && !esUuid(objetivo))) {
-    return ERROR_ACCESO
-  }
+  const actor = normalizarEmail(ctx.email ?? '')
+  const casoId = resuelta.caso.id
+  const regla = Object.hasOwn(PUEDE_REGISTRAR, accion) ? PUEDE_REGISTRAR[accion] : null
+  const objetivoValido = CON_OBJETIVO.has(accion) ? esUuid(objetivo) : objetivo === undefined
+  if (!regla || !regla(resuelta.relacion) || !esUuid(casoId) || !actor || !objetivoValido) return ERROR_ACCESO
   const { error } = await getSupabase().from('rrhh_caso_accesos').insert({
     caso_id: casoId.toLowerCase(),
     actor_email: actor,
@@ -327,3 +376,4 @@ export async function registrarAcceso(
   })
   return error ? ERROR_ACCESO : null
 }
+
