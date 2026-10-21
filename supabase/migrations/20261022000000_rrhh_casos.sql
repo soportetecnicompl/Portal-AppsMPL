@@ -14,8 +14,8 @@
 --
 -- Crea: nueve tablas (rrhh_casos y sus hijas involucrados, designados, mensajes, documentos y
 -- accesos; los receptores por empresa y su registro de cambios; el contador de intentos fallidos
--- del seguimiento por código), dos triggers de forma y cuatro funciones. No toca nada existente salvo
--- el CHECK de tipos de rrhh_notificaciones.
+-- del seguimiento por código), dos triggers de forma y siete funciones (cuatro que escriben y tres de
+-- lectura). No toca nada existente salvo el CHECK de tipos de rrhh_notificaciones.
 --
 -- RLS activada, ninguna política y permisos solo para service_role, como el resto de RRHH: el control
 -- de quién ve cada caso es el guard propio de casos en el servidor (lib/rrhh/casos/guard-casos.ts).
@@ -48,12 +48,24 @@
 --    rrhh_caso_documentos_path).
 --  * El contador de intentos no referencia ningún caso: la clave es un HMAC del correo y el día, y
 --    solo se cuentan los fallidos. Las filas de días anteriores se borran en la misma función.
+--  * Lecturas por función, no por GET (hallazgo I2): un GET de PostgREST lleva sus filtros en la URL
+--    y la URL queda en los registros de la API de Supabase, al lado de las lecturas de la sesión
+--    (portal_users?email=eq.<correo>, employees?id=eq.<ficha>). Un codigo_hash=eq.<hash>, un
+--    caso_id=eq.<caso> o un storage_path=in.(casos/<uuid>) ahí ligaría a quien reporta con su caso.
+--    Por eso el caso de un código (rrhh_casos_por_codigo), los mensajes que ve quien reporta
+--    (rrhh_caso_mensajes_para_reportante) y los paths ya registrados (rrhh_caso_documentos_registrados)
+--    se leen con rpc, que es un POST: el cuerpo, con esos valores, no se registra.
 --
 -- LÍMITES CONOCIDOS (Ruling 20; el anonimato protege de la aplicación, no de todo):
 --  * Quien tenga acceso directo a la base (SQL Editor, service role key) lee todo, como en Pulse.
 --  * storage.objects.created_at guarda la hora exacta de la subida de cada adjunto.
 --  * Los registros de Vercel y de Supabase (IP, hora, ruta de cada petición) quedan fuera del
 --    alcance de esta migración y de la aplicación.
+--  * Límite de I2: pasar esas lecturas a POST solo evitó que valores que identifican un caso viajen
+--    en la URL de la API de datos. Siguen en los registros la hora y la IP de cada petición (también
+--    la ruta, que nombra la función: dice qué se hizo, no sobre qué caso), la firma de la subida y
+--    el PUT de cada adjunto a Storage (su URL lleva casos/<uuid>), y en Storage mismo
+--    storage.objects.created_at y metadata.lastModified dan la hora exacta de la subida.
 --  * Con SQL directo, xmin, ctid y el orden físico de las filas revelan en qué orden se insertaron
 --    (y, cruzados con otras tablas, cerca de qué otra escritura). Por eso el código ordena SIEMPRE
 --    de forma explícita (por creado_dia, por n) y nunca depende del orden en que la base devuelve
@@ -548,5 +560,74 @@ end $$;
 
 revoke all on function rrhh_caso_intento_fallido(text) from public, anon, authenticated;
 grant execute on function rrhh_caso_intento_fallido(text) to service_role;
+
+
+-- ──────────────────────────────────────────────────────────────
+-- 16. El caso anónimo de un hash de código (lectura por rpc: el hash no va en ninguna URL).
+-- ──────────────────────────────────────────────────────────────
+-- Solo casos sin reportado_por, y sin descripción ni resolución: lo mismo que el servidor pedía con
+-- el GET. El servidor vuelve a comparar el hash y la empresa en memoria.
+create or replace function rrhh_casos_por_codigo(p_hash text)
+returns table (id uuid, empresa_id uuid, tipo text, estado text, creado_dia date,
+               reportado_por_employee_id uuid, codigo_hash text)
+language plpgsql
+security invoker
+set search_path = public
+as $$
+begin
+  return query
+    select c.id, c.empresa_id, c.tipo, c.estado, c.creado_dia, c.reportado_por_employee_id, c.codigo_hash
+      from rrhh_casos c
+     where c.codigo_hash = p_hash
+       and c.reportado_por_employee_id is null
+     order by c.id;
+end $$;
+
+revoke all on function rrhh_casos_por_codigo(text) from public, anon, authenticated;
+grant execute on function rrhh_casos_por_codigo(text) to service_role;
+
+
+-- ──────────────────────────────────────────────────────────────
+-- 17. Los mensajes que ve quien reporta (lectura por rpc: el id del caso no va en ninguna URL).
+-- ──────────────────────────────────────────────────────────────
+-- Solo los dos tipos que van y vienen con quien reporta, nunca las notas internas ni el autor.
+create or replace function rrhh_caso_mensajes_para_reportante(p_caso uuid)
+returns table (caso_id uuid, n integer, tipo text, texto text, creado_dia date)
+language plpgsql
+security invoker
+set search_path = public
+as $$
+begin
+  return query
+    select m.caso_id, m.n, m.tipo, m.texto, m.creado_dia
+      from rrhh_caso_mensajes m
+     where m.caso_id = p_caso
+       and m.tipo in ('a_quien_reporta', 'de_quien_reporta')
+     order by m.n;
+end $$;
+
+revoke all on function rrhh_caso_mensajes_para_reportante(uuid) from public, anon, authenticated;
+grant execute on function rrhh_caso_mensajes_para_reportante(uuid) to service_role;
+
+
+-- ──────────────────────────────────────────────────────────────
+-- 18. De esos paths de Storage, los que ya son de un documento (lectura por rpc: sin paths en la URL).
+-- ──────────────────────────────────────────────────────────────
+create or replace function rrhh_caso_documentos_registrados(p_paths text[])
+returns table (storage_path text)
+language plpgsql
+security invoker
+set search_path = public
+as $$
+begin
+  return query
+    select d.storage_path
+      from rrhh_caso_documentos d
+     where d.storage_path = any (p_paths)
+     order by d.storage_path;
+end $$;
+
+revoke all on function rrhh_caso_documentos_registrados(text[]) from public, anon, authenticated;
+grant execute on function rrhh_caso_documentos_registrados(text[]) to service_role;
 
 commit;

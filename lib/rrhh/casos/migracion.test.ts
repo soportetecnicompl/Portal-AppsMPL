@@ -54,6 +54,9 @@ const FIRMAS = [
   'rrhh_casos_mensaje(uuid, text, text, uuid)',
   'rrhh_casos_tomar_avisos()',
   'rrhh_caso_intento_fallido(text)',
+  'rrhh_casos_por_codigo(text)',
+  'rrhh_caso_mensajes_para_reportante(uuid)',
+  'rrhh_caso_documentos_registrados(text[])',
 ]
 
 describe('la migración de Casos', () => {
@@ -161,9 +164,9 @@ describe('la migración de Casos', () => {
     expect(codigo).not.toMatch(/create policy/i)
   })
 
-  it('las cuatro funciones y los dos triggers son security invoker con search_path fijo', () => {
+  it('las siete funciones y los dos triggers son security invoker con search_path fijo', () => {
     const cabeceras = [...codigo.matchAll(/create or replace function([\s\S]*?)as \$\$/gi)].map((m) => m[1]!)
-    expect(cabeceras).toHaveLength(6)
+    expect(cabeceras).toHaveLength(9)
     for (const c of cabeceras) {
       expect(c).toMatch(/\bsecurity invoker\b/i)
       expect(c).toMatch(/\bset search_path = public\b/i)
@@ -219,6 +222,37 @@ describe('la migración de Casos', () => {
     expect(f).toMatch(/on conflict \(clave\) do update/)
   })
 
+  // I2: un GET de PostgREST deja sus filtros en la URL, y la URL queda en los registros de Supabase
+  // junto a las lecturas de la sesión. Lo que liga a quien reporta con su caso va por rpc (POST).
+  it('el caso por hash: solo anónimos, sin descripción ni resolución', () => {
+    const f = funcion('rrhh_casos_por_codigo')
+    expect(f).toMatch(/returns table \(id uuid, empresa_id uuid, tipo text, estado text, creado_dia date,\s+reportado_por_employee_id uuid, codigo_hash text\)/)
+    expect(f).toContain('c.codigo_hash = p_hash')
+    expect(f).toContain('c.reportado_por_employee_id is null')
+    expect(f).not.toMatch(/descripcion|resolucion|aviso_pendiente/)
+  })
+
+  it('los mensajes para quien reporta: solo los dos tipos con él, en orden de n y sin autor', () => {
+    const f = funcion('rrhh_caso_mensajes_para_reportante')
+    expect(f).toMatch(/returns table \(caso_id uuid, n integer, tipo text, texto text, creado_dia date\)/)
+    expect(f).toContain('m.caso_id = p_caso')
+    expect(f).toContain("m.tipo in ('a_quien_reporta', 'de_quien_reporta')")
+    expect(f).toContain('order by m.n')
+    expect(f).not.toMatch(/autor|nota_interna/)
+  })
+
+  it('los paths ya registrados: solo el storage_path de los pedidos', () => {
+    const f = funcion('rrhh_caso_documentos_registrados')
+    expect(f).toMatch(/returns table \(storage_path text\)/)
+    expect(f).toContain('d.storage_path = any (p_paths)')
+  })
+
+  it('el encabezado dice el límite honesto de I2 (Ruling 20)', () => {
+    const encabezado = SQL.split(/\r?\n/).filter((l) => l.startsWith('--')).join('\n')
+    for (const s of ['POST', 'storage.objects.created_at', 'lastModified', 'IP'])
+      expect(encabezado, s).toContain(s)
+  })
+
   it('las tres tablas con empresa_id son de tenant', () => {
     for (const t of ['rrhh_casos', 'rrhh_caso_receptores', 'rrhh_caso_receptores_cambios'])
       expect(TABLAS_CON_EMPRESA, t).toContain(t)
@@ -237,18 +271,44 @@ describe('la migración de Casos', () => {
     const sinComentarios = VERIFICADOR.replace(/--.*$/gm, '')
     expect(VERIFICADOR).not.toMatch(/md5-pendiente|pendiente de docker/i)
     const md5s = [...sinComentarios.matchAll(/\('public\.rrhh_cas\w+\([^)]*\)', '([^']*)'\)/g)].map((m) => m[1])
-    expect(md5s).toHaveLength(6)
+    expect(md5s).toHaveLength(9)
     for (const h of md5s) expect(h).toMatch(/^[0-9a-f]{32}$/)
-    expect(new Set(md5s).size).toBe(6)
+    expect(new Set(md5s).size).toBe(9)
     // `x not in (oid, NULL)` nunca es verdadero: sin el coalesce, una tabla renombrada apaga la lista blanca.
     expect(sinComentarios).toContain(
       "c.confrelid not in (coalesce(to_regclass('public.rrhh_casos'), 0::regclass), coalesce(to_regclass('public.rrhh_empresas'), 0::regclass))",
     )
   })
 
-  it('el verificador cubre los catorce chequeos', () => {
-    for (let n = 1; n <= 14; n++)
+  it('el verificador cubre los dieciséis chequeos', () => {
+    for (let n = 1; n <= 16; n++)
       expect(VERIFICADOR, `falta el chequeo ${n}`).toMatch(new RegExp(`select ${n}(,| as orden)`))
-    expect(VERIFICADOR).not.toMatch(/select 15(,| as orden)/)
+    expect(VERIFICADOR).not.toMatch(/select 17(,| as orden)/)
+  })
+
+  it('el verificador conoce las nueve funciones por nombre (dependencias, lista, ejecución y cuerpos ajenos)', () => {
+    const sinComentarios = VERIFICADOR.replace(/--.*$/gm, '')
+    for (const f of ['rrhh_casos_por_codigo', 'rrhh_caso_mensajes_para_reportante', 'rrhh_caso_documentos_registrados'])
+      expect(sinComentarios.split(f).length - 1, f).toBeGreaterThanOrEqual(5)
+    // Las siete que se ejecutan por rpc: en la lista de las nueve y en las dos del chequeo 12
+    // (service_role sí; anon, authenticated y PUBLIC no).
+    for (const f of FIRMAS) expect(sinComentarios.split(`('public.${f}')`).length - 1, f).toBe(3)
+  })
+
+  it('M1: el verificador cierra la lista de columnas (nombre y tipo) de las nueve tablas', () => {
+    const sinComentarios = VERIFICADOR.replace(/--.*$/gm, '')
+    const columnas = [...codigo.matchAll(/create table if not exists (\w+) \(([\s\S]*?)\r?\n\);/g)].flatMap(([, t, cuerpo]) =>
+      cuerpo!.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => {
+        const [col, tipo] = l.replace(/,$/, '').split(/\s+/)
+        return `('${t}', '${col}', '${{ timestamptz: 'timestamp with time zone' }[tipo!] ?? tipo}')`
+      }))
+    expect(columnas).toHaveLength(58)
+    for (const c of columnas) expect(sinComentarios, c).toContain(c)
+    expect(sinComentarios).toContain('format_type(a.atttypid, a.atttypmod)')
+  })
+
+  it('M1: el verificador busca rrhh_caso en el cuerpo de toda función fuera de las nueve, también las begin atomic', () => {
+    const sinComentarios = VERIFICADOR.replace(/--.*$/gm, '')
+    expect(sinComentarios).toContain("position('rrhh_caso' in lower(p.prosrc || coalesce(pg_get_function_sqlbody(p.oid), ''))) > 0")
   })
 })
