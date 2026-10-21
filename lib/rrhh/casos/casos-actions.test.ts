@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ambitoUna } from '@/lib/empresas/ambito'
-import { doble } from '../tramites/doble-supabase'
+import { almacen, doble } from '../tramites/doble-supabase'
 import { hashCodigo, normalizarCodigo } from './codigo'
 import { claveDeIntentos } from './intentos'
 import { RUTA_CASOS } from './tipos'
@@ -39,9 +39,10 @@ vi.mock('next/server', () => ({ after: (fn: () => unknown) => { m.programados.pu
 vi.mock('@/lib/fechas', () => ({ fechaEnHonduras: () => '2026-10-21' }))
 
 const {
-  consultarPorCodigo, opcionesDeReporte, reportarCaso, responderMiCaso, responderPorCodigo,
+  consultarPorCodigo, crearUrlAdjuntoCaso, opcionesDeReporte, reportarCaso, responderMiCaso, responderPorCodigo,
 } = await import('./casos-actions')
 const { getMiCaso, getMisCasos } = await import('./casos-server')
+const { registrarAdjuntos, rutaAdjuntoCaso } = await import('./adjuntos-server')
 type ContextoCasos = import('./guard-casos').ContextoCasos
 const { ambitoVarias } = await import('@/lib/empresas/ambito')
 
@@ -246,13 +247,320 @@ describe('reportarCaso', () => {
     expect(await reportarCaso(ENTRADA)).toEqual({ ok: false, error: 'Tu sesión expiró: vuelve a iniciar sesión' })
   })
 
-  it('los adjuntos todavía no se guardan: el caso queda y se avisa', async () => {
-    const adjunto = { path: 'casos/b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b1b1', nombre: 'a.pdf', tipoMime: 'application/pdf', bytes: 10 }
-    const r = await reportarCaso({ ...ENTRADA, adjuntos: [adjunto] })
-    expect(r).toEqual({
-      ok: true, modo: 'con_nombre', id: CASO_NUEVO,
-      avisoAdjuntos: 'El caso quedó registrado, pero no se pudo guardar uno de los archivos',
+})
+
+// ── Adjuntos ────────────────────────────────────────────────────────────────────
+const PATH_UUID = /^casos\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+const P1 = 'casos/b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b1b1'
+const P2 = 'casos/b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2'
+const P3 = 'casos/b3b3b3b3-b3b3-4b3b-8b3b-b3b3b3b3b3b3'
+const P4 = 'casos/b4b4b4b4-b4b4-4b4b-8b4b-b4b4b4b4b4b4'
+const NO_GUARDADO = 'El caso quedó registrado, pero no se pudo guardar uno de los archivos'
+const adjunto = (path: string, nombre = 'foto de Ana.jpg', tipoMime = 'image/jpeg', bytes = 1000) => ({ path, nombre, tipoMime, bytes })
+/** Lo que el navegador subió con la URL firmada: queda en el bucket con su tamaño y su tipo. */
+const subido = (path: string, bytes = 1000, tipo = 'image/jpeg') => {
+  almacen.subidas.push({ bucket: 'rrhh-documentos', path, bytes: new Uint8Array(bytes), tamano: bytes, contentType: tipo, upsert: undefined })
+}
+
+describe('crearUrlAdjuntoCaso', () => {
+  beforeEach(() => almacen.reiniciar())
+
+  it('el path es casos/<uuid> sin nombre, y la URL firmada se pide sin metadata', async () => {
+    const r = await crearUrlAdjuntoCaso('foto de Ana.jpg', 'image/jpeg', 1000); if (!r.ok) throw new Error(r.error)
+    expect(r.path).toMatch(PATH_UUID)
+    expect(r.url).toBe(`https://subida.test/${r.path}`)
+    expect(almacen.urlsDeSubida.at(-1)).toEqual({ bucket: 'rrhh-documentos', path: r.path, opciones: undefined })
+    expect(almacen.urlsDeSubida).toHaveLength(1)
+    expect(JSON.stringify({ e: doble.escriturasHechas(), r: doble.rpcs })).not.toContain('Ana')
+  })
+
+  it('cada URL es un objeto nuevo', async () => {
+    const a = await crearUrlAdjuntoCaso('a.pdf', 'application/pdf', 10)
+    const b = await crearUrlAdjuntoCaso('a.pdf', 'application/pdf', 10)
+    if (!a.ok || !b.ok) throw new Error()
+    expect(a.path).not.toBe(b.path)
+  })
+
+  it('un tipo no permitido o de más de 10 MB no pide URL', async () => {
+    expect(await crearUrlAdjuntoCaso('a.exe', 'application/x-msdownload', 10))
+      .toEqual({ ok: false, error: 'Solo se permiten PDF e imágenes' })
+    expect(await crearUrlAdjuntoCaso('a.pdf', 'application/pdf', 10 * 1024 * 1024 + 1))
+      .toEqual({ ok: false, error: 'El archivo pesa más de 10 MB' })
+    expect(await crearUrlAdjuntoCaso('a.pdf', 'application/pdf', 0)).toEqual({ ok: false, error: 'El archivo está vacío' })
+    expect(await crearUrlAdjuntoCaso('  ', 'application/pdf', 10)).toEqual({ ok: false, error: 'El nombre del archivo no es válido' })
+    expect(almacen.urlsDeSubida).toEqual([])
+  })
+
+  it('justo 10 MB sí pide URL', async () => {
+    expect(await crearUrlAdjuntoCaso('a.pdf', 'application/pdf', 10 * 1024 * 1024)).toMatchObject({ ok: true })
+  })
+
+  it('sin ficha no pide URL', async () => {
+    m.employeeId = null
+    expect(await crearUrlAdjuntoCaso('a.pdf', 'application/pdf', 10)).toEqual(NO_HAY_FICHA)
+    expect(almacen.urlsDeSubida).toEqual([])
+  })
+
+  it('el guard se traduce', async () => {
+    m.falloGuard = new m.ErrorRrhh('no_autenticado', 'x')
+    expect(await crearUrlAdjuntoCaso('a.pdf', 'application/pdf', 10))
+      .toEqual({ ok: false, error: 'Tu sesión expiró: vuelve a iniciar sesión' })
+    expect(almacen.urlsDeSubida).toEqual([])
+  })
+
+  it('si Storage falla: mensaje genérico, sin su texto, y solo la etapa en el registro', async () => {
+    almacen.errorUrlSubida = { message: 'bucket caído colab2@prueba.local' }
+    expect(await crearUrlAdjuntoCaso('a.pdf', 'application/pdf', 10))
+      .toEqual({ ok: false, error: 'No se pudo preparar la subida del archivo, inténtalo de nuevo' })
+    expect(consola.mock.calls).toEqual([['[casos] falló: adjuntar']])
+  })
+})
+
+describe('reportarCaso con adjuntos', () => {
+  beforeEach(() => {
+    almacen.reiniciar()
+    almacen.listarSubidas = true
+  })
+
+  it('anónimo: el documento se guarda como "Adjunto 1", sin autor y sin el nombre original', async () => {
+    subido(P1)
+    const r = await reportarCaso({ ...ANONIMA, adjuntos: [adjunto(P1)] })
+    if (!r.ok || r.modo !== 'anonimo') throw new Error('se esperaba un reporte anónimo')
+    expect(Object.keys(r).sort()).toEqual(['codigo', 'modo', 'ok'])
+    const inserts = doble.de('rrhh_caso_documentos', 'insert')
+    expect(inserts).toHaveLength(1)
+    expect(inserts[0]!.payload).toStrictEqual({
+      caso_id: CASO_NUEVO, storage_path: P1, nombre: 'Adjunto 1', tipo_mime: 'image/jpeg', tamano_bytes: 1000,
+      subido_por: 'quien_reporta', autor_employee_id: null,
     })
+    expect(JSON.stringify(doble.escriturasHechas())).not.toContain('foto de Ana')
+    expect(JSON.stringify(doble.escriturasHechas())).not.toContain('Ana')
+    expect(JSON.stringify(doble.escriturasHechas())).not.toContain(YO)
+  })
+
+  it('anónimo con varios: Adjunto 1, 2 y 3 en el orden en que llegaron', async () => {
+    subido(P1); subido(P2, 20, 'application/pdf'); subido(P3)
+    await reportarCaso({ ...ANONIMA, adjuntos: [adjunto(P1), adjunto(P2, 'b.pdf', 'application/pdf', 20), adjunto(P3)] })
+    expect(doble.de('rrhh_caso_documentos', 'insert').map(a => (a.payload as { nombre: string }).nombre))
+      .toEqual(['Adjunto 1', 'Adjunto 2', 'Adjunto 3'])
+  })
+
+  it('con nombre: conserva el nombre saneado, también sin autor (lo sube quien reporta)', async () => {
+    subido(P1)
+    const r = await reportarCaso({ ...ENTRADA, adjuntos: [adjunto(P1)] })
+    expect(r).toEqual({ ok: true, modo: 'con_nombre', id: CASO_NUEVO })
+    expect(doble.de('rrhh_caso_documentos', 'insert')[0]!.payload).toMatchObject({
+      caso_id: CASO_NUEVO, nombre: 'foto_de_Ana.jpg', subido_por: 'quien_reporta', autor_employee_id: null,
+    })
+  })
+
+  it('los adjuntos se registran después de crear el caso', async () => {
+    subido(P1)
+    doble.rpcRespuesta = { data: null, error: { message: 'x' } }
+    await reportarCaso({ ...ENTRADA, adjuntos: [adjunto(P1)] })
+    expect(doble.de('rrhh_caso_documentos', 'insert')).toEqual([])
+  })
+
+  it('un objeto que no está en el bucket o ya registrado no se guarda, y el caso queda con avisoAdjuntos', async () => {
+    // P1 no se subió; P2 ya es de otro caso.
+    subido(P2)
+    lee('rrhh_caso_documentos', [{ storage_path: P2 }])
+    const r = await reportarCaso({ ...ENTRADA, adjuntos: [adjunto(P1), adjunto(P2)] })
+    expect(r).toEqual({ ok: true, modo: 'con_nombre', id: CASO_NUEVO, avisoAdjuntos: NO_GUARDADO })
+    expect(doble.rpcs).toHaveLength(1)
+    expect(doble.de('rrhh_caso_documentos', 'insert')).toEqual([])
+    // El ya registrado es de otro caso: jamás se borra.
+    expect(almacen.borrados).toEqual([P1])
+    expect(doble.de('rrhh_caso_documentos', 'select')[0]!.filtros).toContain(`in:storage_path=[${P1}|${P2}]`)
+  })
+
+  it('uno malo no tumba a los buenos', async () => {
+    subido(P1); subido(P3)
+    const r = await reportarCaso({ ...ANONIMA, adjuntos: [adjunto(P1), adjunto(P2), adjunto(P3)] })
+    expect(r).toMatchObject({ ok: true, modo: 'anonimo', avisoAdjuntos: NO_GUARDADO })
+    expect(doble.de('rrhh_caso_documentos', 'insert').map(a => (a.payload as { storage_path: string }).storage_path))
+      .toEqual([P1, P3])
+  })
+
+  it('un objeto con otro tamaño o tipo que lo declarado no se guarda y se borra del bucket', async () => {
+    subido(P1, 999)
+    subido(P2, 1000, 'application/pdf')
+    const r = await reportarCaso({ ...ENTRADA, adjuntos: [adjunto(P1), adjunto(P2)] })
+    expect(r).toMatchObject({ ok: true, avisoAdjuntos: NO_GUARDADO })
+    expect(doble.de('rrhh_caso_documentos', 'insert')).toEqual([])
+    expect([...almacen.borrados].sort()).toEqual([P1, P2])
+  })
+
+  it('si no se puede saber qué está registrado, no se guarda ni se borra nada', async () => {
+    subido(P1)
+    doble.lecturas.set('rrhh_caso_documentos', { data: null, error: { message: 'boom colab2@prueba.local' } })
+    const r = await reportarCaso({ ...ANONIMA, adjuntos: [adjunto(P1)] })
+    expect(r).toMatchObject({ ok: true, modo: 'anonimo', avisoAdjuntos: NO_GUARDADO })
+    expect(doble.de('rrhh_caso_documentos', 'insert')).toEqual([])
+    expect(almacen.borrados).toEqual([])
+    expect(consola.mock.calls).toEqual([['[casos] falló: adjuntar']])
+  })
+
+  it('si el bucket no responde al verificar, no se guarda (y se intenta borrar) y su error no sale', async () => {
+    subido(P1)
+    almacen.errorListado = { message: 'storage caído colab2@prueba.local' }
+    const r = await reportarCaso({ ...ENTRADA, adjuntos: [adjunto(P1)] })
+    expect(r).toEqual({ ok: true, modo: 'con_nombre', id: CASO_NUEVO, avisoAdjuntos: NO_GUARDADO })
+    expect(doble.de('rrhh_caso_documentos', 'insert')).toEqual([])
+    expect(almacen.borrados).toEqual([P1])
+    expect(JSON.stringify(consola.mock.calls)).not.toContain('caído')
+  })
+
+  it('si la base no guarda el documento: el caso queda, se avisa y el objeto no se borra', async () => {
+    subido(P1)
+    doble.escrituras.set('rrhh_caso_documentos', { data: null, error: { message: 'Failing row contains (colab2@prueba.local)' } })
+    const r = await reportarCaso({ ...ANONIMA, adjuntos: [adjunto(P1)] })
+    if (!r.ok || r.modo !== 'anonimo') throw new Error('el caso tenía que quedar')
+    expect(r.avisoAdjuntos).toBe(NO_GUARDADO)
+    expect(r.codigo).toMatch(/^[0-9A-Z]{5}-/)
+    expect(almacen.borrados).toEqual([])
+    expect(JSON.stringify(consola.mock.calls)).not.toContain('colab2')
+  })
+
+  it('más de 3 adjuntos se rechaza antes de crear el caso', async () => {
+    const r = await reportarCaso({ ...ENTRADA, adjuntos: [adjunto(P1), adjunto(P2), adjunto(P3), adjunto(P4)] })
+    expect(r).toEqual({ ok: false, error: 'Puedes adjuntar hasta 3 archivos' })
+    expect(doble.rpcs).toEqual([])
+    expect(doble.de('rrhh_caso_documentos', 'insert')).toEqual([])
+  })
+
+  it('un adjunto fuera de casos/<uuid> se rechaza antes de crear el caso', async () => {
+    const r = await reportarCaso({ ...ENTRADA, adjuntos: [adjunto(`${YO}/x-foto.jpg`)] })
+    expect(r).toEqual({ ok: false, error: 'El adjunto no es válido' })
+    expect(doble.rpcs).toEqual([])
+  })
+
+  it('si el caso no se crea, lo que se subió para él se borra (sin huérfanos)', async () => {
+    subido(P1); subido(P2)
+    doble.rpcRespuesta = { data: null, error: { message: 'x' } }
+    expect(await reportarCaso({ ...ANONIMA, adjuntos: [adjunto(P1), adjunto(P2)] }))
+      .toEqual({ ok: false, error: 'No se pudo registrar el caso, inténtalo de nuevo' })
+    expect([...almacen.borrados].sort()).toEqual([P1, P2])
+    expect(consola.mock.calls).toEqual([['[casos] falló: reportar']])
+  })
+
+  it('un rechazo antes de crear el caso también borra lo subido, pero nunca un objeto ya registrado', async () => {
+    subido(P1); subido(P2)
+    lee('rrhh_caso_documentos', [{ storage_path: P2 }])
+    expect(await reportarCaso({ ...ENTRADA, involucrados: [{ employeeId: ROSA }], adjuntos: [adjunto(P1), adjunto(P2)] }))
+      .toEqual({ ok: false, error: 'Una de las personas involucradas no es válida' })
+    expect(almacen.borrados).toEqual([P1])
+    // Una entrada inválida (aquí, 4 adjuntos) también se limpia, con los paths que tienen forma de adjunto.
+    almacen.borrados = []
+    lee('rrhh_caso_documentos', [])
+    await reportarCaso({ ...ENTRADA, adjuntos: [adjunto(P1), adjunto(P2), adjunto(P3), adjunto('casos/../otro')] })
+    expect([...almacen.borrados].sort()).toEqual([P1, P2, P3])
+  })
+
+  it('un reporte fallido intenta borrar como mucho 10 objetos', async () => {
+    const muchos = Array.from({ length: 12 }, (_, i) => adjunto(`casos/b${i.toString(16)}b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b1b1`))
+    await reportarCaso({ ...ENTRADA, adjuntos: muchos })
+    expect(almacen.borrados).toHaveLength(10)
+  })
+
+  it('si Storage no borra, solo queda la etapa en el registro y el caso queda', async () => {
+    subido(P1, 999)
+    almacen.errorBorrado = { message: 'no se pudo colab2@prueba.local' }
+    const r = await reportarCaso({ ...ENTRADA, adjuntos: [adjunto(P1)] })
+    expect(r).toEqual({ ok: true, modo: 'con_nombre', id: CASO_NUEVO, avisoAdjuntos: NO_GUARDADO })
+    expect(consola.mock.calls).toEqual([['[casos] falló: adjuntar']])
+  })
+
+  it('una respuesta inesperada al registrar no tumba el caso: se avisa y solo queda la etapa', async () => {
+    subido(P1)
+    doble.lecturas.set('rrhh_caso_documentos', { data: 'rara' as unknown as unknown[], error: null })
+    const r = await reportarCaso({ ...ANONIMA, adjuntos: [adjunto(P1)] })
+    expect(r).toMatchObject({ ok: true, modo: 'anonimo', avisoAdjuntos: NO_GUARDADO })
+    expect(consola.mock.calls).toEqual([['[casos] falló: adjuntar']])
+  })
+
+  it('una respuesta inesperada al limpiar un reporte fallido no cambia su error', async () => {
+    subido(P1)
+    doble.rpcRespuesta = { data: null, error: { message: 'x' } }
+    doble.lecturas.set('rrhh_caso_documentos', { data: 'rara' as unknown as unknown[], error: null })
+    expect(await reportarCaso({ ...ENTRADA, adjuntos: [adjunto(P1)] }))
+      .toEqual({ ok: false, error: 'No se pudo registrar el caso, inténtalo de nuevo' })
+    expect(consola.mock.calls).toEqual([['[casos] falló: adjuntar'], ['[casos] falló: reportar']])
+  })
+
+  it('sin sesión o sin ficha no se borra nada', async () => {
+    subido(P1)
+    m.falloGuard = new m.ErrorRrhh('no_autenticado', 'x')
+    await reportarCaso({ ...ENTRADA, adjuntos: [adjunto(P1)] })
+    m.falloGuard = null
+    m.employeeId = null
+    await reportarCaso({ ...ENTRADA, adjuntos: [adjunto(P1)] })
+    expect(almacen.borrados).toEqual([])
+  })
+
+  it('si no se puede saber qué está registrado, un caso fallido no borra nada', async () => {
+    subido(P1)
+    doble.rpcRespuesta = { data: null, error: { message: 'x' } }
+    doble.lecturas.set('rrhh_caso_documentos', { data: null, error: { message: 'x' } })
+    await reportarCaso({ ...ENTRADA, adjuntos: [adjunto(P1)] })
+    expect(almacen.borrados).toEqual([])
+    expect(consola.mock.calls).toEqual([['[casos] falló: adjuntar'], ['[casos] falló: reportar']])
+  })
+
+  it('sin adjuntos no se toca Storage ni rrhh_caso_documentos', async () => {
+    await reportarCaso(ENTRADA)
+    expect(doble.de('rrhh_caso_documentos')).toEqual([])
+    expect(almacen.listados).toEqual([])
+  })
+})
+
+describe('adjuntos-server', () => {
+  const RRHH = 'abababab-abab-4bab-8bab-abababababab'
+  beforeEach(() => {
+    almacen.reiniciar()
+    almacen.listarSubidas = true
+  })
+
+  it('rutaAdjuntoCaso: casos/<uuid>, y nada que no sea un uuid v4', () => {
+    expect(rutaAdjuntoCaso('b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b1b1')).toBe(P1)
+    expect(() => rutaAdjuntoCaso('foto.jpg')).toThrow()
+    expect(() => rutaAdjuntoCaso('b1b1b1b1-b1b1-1b1b-8b1b-b1b1b1b1b1b1')).toThrow()
+  })
+
+  it('lo que sube RRHH lleva su autor', async () => {
+    subido(P1)
+    expect(await registrarAdjuntos(CASO_NUEVO, [adjunto(P1)], 'rrhh', { conNombre: true, autor: RRHH.toUpperCase() }))
+      .toEqual({ guardados: 1, fallidos: 0 })
+    expect(doble.de('rrhh_caso_documentos', 'insert')[0]!.payload)
+      .toMatchObject({ subido_por: 'rrhh', autor_employee_id: RRHH, nombre: 'foto_de_Ana.jpg' })
+  })
+
+  it('autor y subido_por tienen que cuadrar, y el caso tiene que ser un uuid: si no, nada se escribe', async () => {
+    subido(P1)
+    expect(await registrarAdjuntos(CASO_NUEVO, [adjunto(P1)], 'rrhh', { conNombre: true, autor: null }))
+      .toEqual({ guardados: 0, fallidos: 1 })
+    expect(await registrarAdjuntos(CASO_NUEVO, [adjunto(P1)], 'quien_reporta', { conNombre: false, autor: YO }))
+      .toEqual({ guardados: 0, fallidos: 1 })
+    expect(await registrarAdjuntos('no-es-uuid', [adjunto(P1)], 'quien_reporta', { conNombre: false, autor: null }))
+      .toEqual({ guardados: 0, fallidos: 1 })
+    expect(doble.anotaciones).toEqual([])
+    expect(almacen.listados).toEqual([])
+  })
+
+  it('un adjunto mal formado o repetido no se guarda, y los demás sí', async () => {
+    subido(P1); subido(P2)
+    const r = await registrarAdjuntos(CASO_NUEVO, [
+      adjunto(P1), adjunto(P1), adjunto(P2, 'a.exe', 'application/x-msdownload'), adjunto(P2, 'a.pdf', 'application/pdf', 0),
+    ], 'quien_reporta', { conNombre: false, autor: null })
+    expect(r).toEqual({ guardados: 1, fallidos: 3 })
+    expect(doble.de('rrhh_caso_documentos', 'insert')).toHaveLength(1)
+    expect(almacen.listados).toHaveLength(1)
+  })
+
+  it('sin adjuntos no lee nada', async () => {
+    expect(await registrarAdjuntos(CASO_NUEVO, [], 'quien_reporta', { conNombre: false, autor: null }))
+      .toEqual({ guardados: 0, fallidos: 0 })
+    expect(doble.anotaciones).toEqual([])
   })
 })
 

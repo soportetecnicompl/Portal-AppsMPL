@@ -1,9 +1,13 @@
 'use server'
+import { randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { fechaEnHonduras } from '@/lib/fechas'
+import { getSupabase } from '@/lib/supabase/server'
+import { BUCKET } from '@/lib/rrhh/documentos-server'
 import type { Fallo } from '@/lib/rrhh/tramites/guard-tramites'
+import { descartarAdjuntos, registrarAdjuntos, rutaAdjuntoCaso } from './adjuntos-server'
 import { generarCodigo, hashCodigo, normalizarCodigo } from './codigo'
-import { mensajeSchema, primerError, reporteSchemaPara } from './esquemas'
+import { archivoSchema, mensajeSchema, primerError, reporteSchemaPara } from './esquemas'
 import { CASO_NO_EXISTE, falloCasos, requireCasos, type ContextoCasos } from './guard-casos'
 import { claveDeIntentos, MAX_FALLIDOS_POR_DIA } from './intentos'
 import { registrarFallo, type EtapaCaso } from './registro'
@@ -37,7 +41,12 @@ import {
  * caso ni correo) y corta en `MAX_FALLIDOS_POR_DIA`. Sin AUTH_SECRET falla cerrado. Los aciertos no
  * se cuentan ni dejan rastro.
  *
- * Este archivo solo exporta acciones async: los helpers viven en casos-server.ts y guard-casos.ts.
+ * ── Adjuntos ──
+ * El navegador sube cada archivo con `crearUrlAdjuntoCaso` ANTES de reportar; `reportarCaso` los
+ * registra después de crear el caso (adjuntos-server.ts). Si el caso no se crea, lo subido se borra;
+ * si el caso se creó y un adjunto no, el caso queda y se avisa.
+ *
+ * Este archivo solo exporta acciones async: los helpers viven en casos-server.ts, adjuntos-server.ts y guard-casos.ts.
  */
 
 const SIN_FICHA: Fallo = { ok: false, error: 'Para reportar necesitas una ficha en el padrón de Recursos Humanos' }
@@ -54,8 +63,9 @@ const SIN_COMPROBAR = 'No se pudo comprobar el código, inténtalo más tarde'
 const ERROR_REPORTAR = 'No se pudo registrar el caso, inténtalo de nuevo'
 const ERROR_OPCIONES = 'No se pudieron cargar las opciones del reporte, inténtalo de nuevo'
 const ERROR_RESPONDER = 'No se pudo enviar tu mensaje, inténtalo de nuevo'
-// Hasta la Task 8 los adjuntos no se registran: el caso queda y se avisa, nunca se pierden callados.
-const AVISO_ADJUNTOS = 'El caso quedó registrado, pero no se pudo guardar uno de los archivos'
+const ERROR_ADJUNTAR = 'No se pudo preparar la subida del archivo, inténtalo de nuevo'
+// El caso ya existe: un adjunto que no se guardó no lo deshace (ni cambia el código), se avisa.
+const ADJUNTO_NO_GUARDADO = 'El caso quedó registrado, pero no se pudo guardar uno de los archivos'
 
 /**
  * La sesión de Casos y el cuerpo de la acción. Un fallo del guard se traduce; cualquier otra
@@ -92,46 +102,96 @@ export async function opcionesDeReporte(): Promise<
   })
 }
 
-export async function reportarCaso(entrada: unknown): Promise<
+/**
+ * La URL firmada para subir UN archivo del reporte (el navegador hace el PUT de los bytes). El objeto
+ * es `casos/<uuid>` con el uuid del servidor: el nombre del archivo solo se valida, no va a ningún
+ * lado. La URL se pide sin opciones: nada de metadata en el objeto.
+ */
+export async function crearUrlAdjuntoCaso(
+  nombre: string, tipoMime: string, bytes: number,
+): Promise<{ ok: true; path: string; url: string } | Fallo> {
+  return conCasos('adjuntar', ERROR_ADJUNTAR, async ctx => {
+    if (ctx.employeeId === null) return SIN_FICHA
+    const p = archivoSchema.safeParse({ nombre, tipoMime, bytes })
+    if (!p.success) return { ok: false, error: primerError(p) }
+    const path = rutaAdjuntoCaso(randomUUID())
+    const { data, error } = await getSupabase().storage.from(BUCKET).createSignedUploadUrl(path)
+    if (error || !data?.signedUrl) throw new Error('No se pudo preparar la subida')
+    return { ok: true as const, path, url: data.signedUrl }
+  })
+}
+
+type Reportado =
   | { ok: true; modo: 'con_nombre'; id: string; avisoAdjuntos?: string }
   | { ok: true; modo: 'anonimo'; codigo: string; avisoAdjuntos?: string }
-  | Fallo
-> {
+
+/** Tope de objetos que un reporte fallido intenta borrar (el esquema admite 3). */
+const MAX_A_DESCARTAR = 10
+
+/**
+ * Los paths de los adjuntos de una entrada cualquiera (también de una que no pasó el esquema).
+ * `descartarAdjuntos` solo toca los que tienen forma de adjunto.
+ */
+function pathsDeAdjuntos(entrada: unknown): string[] {
+  const adjuntos = (entrada as { adjuntos?: unknown } | null)?.adjuntos
+  if (!Array.isArray(adjuntos)) return []
+  return adjuntos.slice(0, MAX_A_DESCARTAR).flatMap(a => {
+    const path = (a as { path?: unknown } | null)?.path
+    return typeof path === 'string' ? [path] : []
+  })
+}
+
+export async function reportarCaso(entrada: unknown): Promise<Reportado | Fallo> {
   return conCasos('reportar', ERROR_REPORTAR, async ctx => {
     if (ctx.employeeId === null) return SIN_FICHA
-    const p = reporteSchemaPara(fechaEnHonduras()).safeParse(entrada)
-    if (!p.success) return { ok: false, error: primerError(p) }
-    const reporte = p.data
-    const yo = ctx.employeeId.toLowerCase()
-
-    const porFicha = reporte.involucrados.flatMap(i => ('employeeId' in i ? [i.employeeId.toLowerCase()] : []))
-    if (porFicha.includes(yo)) return YO_INVOLUCRADO
-
-    // La empresa del caso es la de la ficha, nunca la franja ni la entrada (Ruling 12).
-    const empresa = await empresaDeMiFicha(ctx)
-    if (!empresa) return SIN_FICHA
-    if (reporte.anonimo && !puedeSerAnonimo(await contarActivos(ctx, empresa))) return POCAS_PERSONAS
-    if (porFicha.length > 0) {
-      const validas = await fichasDeEmpresa(ctx, porFicha, empresa)
-      if (porFicha.some(id => !validas.has(id))) return INVOLUCRADO_INVALIDO
+    // Lo que el navegador subió para un caso que no se crea no queda en el bucket (sin huérfanos).
+    try {
+      const r = await registrarReporte(ctx, ctx.employeeId, entrada)
+      if (!r.ok) await descartarAdjuntos(pathsDeAdjuntos(entrada))
+      return r
+    } catch (e) {
+      await descartarAdjuntos(pathsDeAdjuntos(entrada))
+      throw e
     }
-
-    const codigo = reporte.anonimo ? generarCodigo() : null
-    const id = await crearCasoEn({
-      p_empresa: empresa,
-      p_tipo: reporte.tipo,
-      p_descripcion: reporte.descripcion,
-      p_fecha_hechos: reporte.fechaHechos,
-      p_reportado_por: codigo === null ? yo : null,
-      p_codigo_hash: codigo === null ? null : hashCodigo(normalizarCodigo(codigo)!),
-      p_involucrados: reporte.involucrados.map(i =>
-        'employeeId' in i ? { employee_id: i.employeeId.toLowerCase() } : { nombre_libre: i.nombreLibre }),
-    })
-    const aviso = reporte.adjuntos.length > 0 ? { avisoAdjuntos: AVISO_ADJUNTOS } : {}
-    if (codigo !== null) return { ok: true as const, modo: 'anonimo' as const, codigo, ...aviso }
-    revalidatePath(RUTA_CASOS)
-    return { ok: true as const, modo: 'con_nombre' as const, id, ...aviso }
   })
+}
+
+async function registrarReporte(ctx: ContextoCasos, employeeId: string, entrada: unknown): Promise<Reportado | Fallo> {
+  const p = reporteSchemaPara(fechaEnHonduras()).safeParse(entrada)
+  if (!p.success) return { ok: false, error: primerError(p) }
+  const reporte = p.data
+  const yo = employeeId.toLowerCase()
+
+  const porFicha = reporte.involucrados.flatMap(i => ('employeeId' in i ? [i.employeeId.toLowerCase()] : []))
+  if (porFicha.includes(yo)) return YO_INVOLUCRADO
+
+  // La empresa del caso es la de la ficha, nunca la franja ni la entrada (Ruling 12).
+  const empresa = await empresaDeMiFicha(ctx)
+  if (!empresa) return SIN_FICHA
+  if (reporte.anonimo && !puedeSerAnonimo(await contarActivos(ctx, empresa))) return POCAS_PERSONAS
+  if (porFicha.length > 0) {
+    const validas = await fichasDeEmpresa(ctx, porFicha, empresa)
+    if (porFicha.some(id => !validas.has(id))) return INVOLUCRADO_INVALIDO
+  }
+
+  const codigo = reporte.anonimo ? generarCodigo() : null
+  const id = await crearCasoEn({
+    p_empresa: empresa,
+    p_tipo: reporte.tipo,
+    p_descripcion: reporte.descripcion,
+    p_fecha_hechos: reporte.fechaHechos,
+    p_reportado_por: codigo === null ? yo : null,
+    p_codigo_hash: codigo === null ? null : hashCodigo(normalizarCodigo(codigo)!),
+    p_involucrados: reporte.involucrados.map(i =>
+      'employeeId' in i ? { employee_id: i.employeeId.toLowerCase() } : { nombre_libre: i.nombreLibre }),
+  })
+  // Desde aquí el caso existe: nada lanza y el código siempre vuelve. Los adjuntos van sin autor
+  // aunque el caso sea con nombre (los sube quien reporta), y con su nombre solo si es con nombre.
+  const { fallidos } = await registrarAdjuntos(id, reporte.adjuntos, 'quien_reporta', { conNombre: codigo === null, autor: null })
+  const aviso = fallidos > 0 ? { avisoAdjuntos: ADJUNTO_NO_GUARDADO } : {}
+  if (codigo !== null) return { ok: true as const, modo: 'anonimo' as const, codigo, ...aviso }
+  revalidatePath(RUTA_CASOS)
+  return { ok: true as const, modo: 'con_nombre' as const, id, ...aviso }
 }
 
 export async function responderMiCaso(casoId: string, texto: string): Promise<{ ok: true } | Fallo> {

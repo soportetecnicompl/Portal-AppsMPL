@@ -46,8 +46,19 @@ describe('Storage', () => {
       .toEqual({ data: { signedUrl: 'https://subida.test/a/c.pdf', token: 'tok', path: 'a/c.pdf' }, error: null })
     expect(almacen.borrados).toEqual(['a/b.pdf'])
     // Sin el bucket a propósito: los tests de las acciones comparan `firmadas` con toEqual.
-    expect(almacen.firmadas).toEqual([{ path: 'a/b.pdf', segundos: 60 }])
-    expect(almacen.urlsDeSubida).toEqual([{ bucket: BUCKET, path: 'a/c.pdf' }])
+    expect(almacen.firmadas).toEqual([{ path: 'a/b.pdf', segundos: 60, opciones: undefined }])
+    expect(almacen.urlsDeSubida).toEqual([{ bucket: BUCKET, path: 'a/c.pdf', opciones: undefined }])
+  })
+
+  it('anota las opciones de las URL firmadas', async () => {
+    await sb.storage.from(BUCKET).createSignedUrl('a/b.pdf', 60, { download: 'b.pdf' })
+    await sb.storage.from(BUCKET).createSignedUploadUrl('a/c.pdf', { upsert: true })
+    await sb.storage.from(BUCKET).createSignedUploadUrl('a/d.pdf')
+    expect(almacen.firmadas).toStrictEqual([{ path: 'a/b.pdf', segundos: 60, opciones: { download: 'b.pdf' } }])
+    expect(almacen.urlsDeSubida).toStrictEqual([
+      { bucket: BUCKET, path: 'a/c.pdf', opciones: { upsert: true } },
+      { bucket: BUCKET, path: 'a/d.pdf', opciones: undefined },
+    ])
   })
 
   it('list devuelve el listado cargado y anota la carpeta y la búsqueda', async () => {

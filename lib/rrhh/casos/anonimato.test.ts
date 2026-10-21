@@ -44,7 +44,12 @@ const YO = '11111111-1111-4111-8111-111111111111'
 const BETO = '44444444-4444-4444-8444-444444444444'
 const CASO = '7a7a7a7a-7a7a-4a7a-8a7a-7a7a7a7a7a7a'
 
-const { consultarPorCodigo, reportarCaso, responderPorCodigo } = await import('./casos-actions')
+const { consultarPorCodigo, crearUrlAdjuntoCaso, reportarCaso, responderPorCodigo } = await import('./casos-actions')
+const { supabaseFalso } = await import('../tramites/doble-supabase')
+
+/** El nombre del archivo trae justo lo que no debe quedar en ningún lado: el nombre y una hora. */
+const ARCHIVO = { nombre: 'Colaborador Dos Prueba 2026-10-21 08:15.jpg', tipoMime: 'image/jpeg', bytes: 4 }
+let subida: { path: string; url: string } | null = null
 
 const persona = (id: string, nombre: string, apellido: string) => ({
   id, empresa_id: E1, first_name: nombre, last_name: apellido, status: 'active', email: `${id}@x.hn`,
@@ -70,10 +75,17 @@ beforeAll(async () => {
     error: null,
   })
 
+  // El adjunto: la URL de subida, y el PUT de los bytes que hace el navegador (aquí, directo al doble).
+  const url = await crearUrlAdjuntoCaso(ARCHIVO.nombre, ARCHIVO.tipoMime, ARCHIVO.bytes)
+  if (!url.ok) throw new Error('no se pudo pedir la URL de subida')
+  subida = url
+  await supabaseFalso.storage.from('rrhh-documentos').upload(url.path, new Uint8Array([1, 2, 3, 4]), { contentType: 'image/jpeg' })
+  almacen.listarSubidas = true
+
   doble.rpcRespuesta = { data: CASO, error: null }
   const reporte = await reportarCaso({
     tipo: 'acoso', descripcion: 'Me pasó algo que prefiero contar sin mi nombre.', fechaHechos: null,
-    involucrados: [{ employeeId: BETO }], anonimo: true, adjuntos: [],
+    involucrados: [{ employeeId: BETO }], anonimo: true, adjuntos: [{ path: url.path, ...ARCHIVO }],
   })
   respuestas.push(reporte)
   if (!reporte.ok || reporte.modo !== 'anonimo') throw new Error('el reporte anónimo no se registró')
@@ -109,9 +121,26 @@ describe('el recorrido anónimo', () => {
 
   it('anonimato: ninguna escritura, rpc, subida ni log lleva al reportante', () => {
     const rastro = JSON.stringify({ e: doble.escriturasHechas(), r: doble.rpcs, s: almacen, l: logs, v: m.revalidados })
-    for (const dato of [YO, 'colab2@prueba.local', 'Colab2@Prueba.local', 'Colaborador Dos', 'Prueba']) {
+    for (const dato of [YO, 'colab2@prueba.local', 'Colab2@Prueba.local', 'Colaborador Dos', 'Prueba', '08:15']) {
       expect(rastro).not.toContain(dato)
     }
+  })
+
+  it('el adjunto: objeto casos/<uuid> sin metadata, y su fila sin nombre original, autor ni hora', () => {
+    if (!subida) throw new Error('no hubo subida')
+    expect((respuestas[0] as Record<string, unknown>).avisoAdjuntos).toBeUndefined()
+    expect(subida.path).toMatch(/^casos\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    expect(almacen.urlsDeSubida).toStrictEqual([{ bucket: 'rrhh-documentos', path: subida.path, opciones: undefined }])
+    // El regex de arriba ya deja solo el uuid (sin fecha ni hora); esto cubre el nombre y la persona.
+    for (const dato of [YO, 'colab2', 'Colaborador', 'Prueba', '.jpg', ':']) {
+      expect(subida.path.slice('casos/'.length)).not.toContain(dato)
+    }
+    expect(subida.url).toBe(`https://subida.test/${subida.path}`)
+    const filas = doble.de('rrhh_caso_documentos', 'insert')
+    expect(filas.map(f => f.payload)).toStrictEqual([{
+      caso_id: CASO, storage_path: subida.path, nombre: 'Adjunto 1', tipo_mime: 'image/jpeg', tamano_bytes: 4,
+      subido_por: 'quien_reporta', autor_employee_id: null,
+    }])
   })
 
   it('el recorrido anónimo no programa nada para después ni revalida rutas', () => {
