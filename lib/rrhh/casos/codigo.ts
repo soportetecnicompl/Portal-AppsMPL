@@ -13,6 +13,9 @@ export function generarCodigo(): string {
 
 /** Mayúsculas, sin espacios ni guiones, O→0, I→1, L→1; null si no son 20 símbolos del alfabeto. */
 export function normalizarCodigo(crudo: string): string | null {
+  if (typeof crudo !== 'string') return null
+  // Antes de subir a mayúsculas: 'ı' o 'ß' se volverían 'I' o 'SS' y colarían símbolos que el usuario no escribió.
+  if (/[^\x00-\x7f]/.test(crudo)) return null
   const n = crudo
     .toUpperCase()
     .replace(/[\s-]/g, '')

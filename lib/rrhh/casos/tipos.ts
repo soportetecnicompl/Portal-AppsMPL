@@ -24,7 +24,7 @@ export const ESTADO_CASO_META: Record<EstadoCaso, { label: string }> = {
 /** El estado solo avanza: devuelve el siguiente o null si ya es el último. */
 export function siguienteEstado(e: EstadoCaso): EstadoCaso | null {
   const i = ESTADOS_CASO.indexOf(e)
-  return ESTADOS_CASO[i + 1] ?? null
+  return i === -1 ? null : (ESTADOS_CASO[i + 1] ?? null)
 }
 
 export const TIPOS_MENSAJE = ['nota_interna', 'a_quien_reporta', 'de_quien_reporta'] as const
@@ -47,8 +47,10 @@ export const RUTA_CASOS = '/portales/rrhh/casos'
 
 /** El lunes (YYYY-MM-DD) de la semana ISO del día dado. Usa UTC, nunca la zona del proceso. */
 export function semanaDe(dia: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) throw new Error(`Fecha inválida: se esperaba AAAA-MM-DD y llegó "${dia}"`)
   const [y, m, d] = dia.split('-').map(Number)
   const t = Date.UTC(y, m - 1, d)
+  if (new Date(t).toISOString().slice(0, 10) !== dia) throw new Error(`Fecha inválida: "${dia}" no existe`)
   const diasDesdeLunes = (new Date(t).getUTCDay() + 6) % 7
   return new Date(t - diasDesdeLunes * 86_400_000).toISOString().slice(0, 10)
 }
