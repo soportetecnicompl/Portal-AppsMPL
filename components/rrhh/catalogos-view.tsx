@@ -551,7 +551,7 @@ export function CatalogosView({ empresas, empresaActiva, departamentos, centrosC
               {activos.filter(d => d.id !== fusion.origen.id).map(d => (
                 <button key={d.id} disabled={isPending}
                   onClick={() => { correr(() => fusionarDepartamentos(fusion.origen.id, d.id), `Fusionado en «${d.nombre}»`); setFusion(null) }}
-                  className="w-full text-left px-3 py-2 rounded-sm border border-brand-10 hover:border-brand-30 hover:bg-brand-10/40 transition-colors text-sm text-ink-100 flex items-center justify-between gap-2">
+                  className="min-h-11 md:min-h-0 w-full text-left px-3 py-2 rounded-sm border border-brand-10 hover:border-brand-30 hover:bg-brand-10/40 transition-colors text-sm text-ink-100 flex items-center justify-between gap-2">
                   <span>{d.nombre}</span>
                   <span className="text-xs text-ink-40 font-mono tabular-nums">{conteos.porDepartamento[d.id] ?? 0}</span>
                 </button>
