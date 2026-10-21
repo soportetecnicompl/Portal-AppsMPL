@@ -9,6 +9,9 @@
 -- ORDEN DE DESPLIEGUE: esta migración corre ANTES de desplegar el PR 3 (pendientes, campana y
 -- correo), que es el primero que lee y escribe esta tabla.
 --
+-- AVISO: desde 20261022000000_rrhh_casos.sql el CHECK de tipos incluye caso_novedad; re-correr esta
+-- migración lo quita (si no hay filas de ese tipo) y su chequeo 5 da FALLA a propósito.
+--
 -- Crea: rrhh_notificaciones, el trigger que solo deja cambiar el estado de una fila y la función de
 -- purga de las leídas. No toca nada existente.
 --

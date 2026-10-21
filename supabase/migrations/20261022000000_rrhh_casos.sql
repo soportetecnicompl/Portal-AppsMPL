@@ -54,6 +54,10 @@
 --  * storage.objects.created_at guarda la hora exacta de la subida de cada adjunto.
 --  * Los registros de Vercel y de Supabase (IP, hora, ruta de cada petición) quedan fuera del
 --    alcance de esta migración y de la aplicación.
+--  * Con SQL directo, xmin, ctid y el orden físico de las filas revelan en qué orden se insertaron
+--    (y, cruzados con otras tablas, cerca de qué otra escritura). Por eso el código ordena SIEMPRE
+--    de forma explícita (por creado_dia, por n) y nunca depende del orden en que la base devuelve
+--    las filas ni lo muestra.
 
 begin;
 
@@ -152,6 +156,9 @@ create table if not exists rrhh_caso_designados (
 
 alter table rrhh_caso_designados alter column designado_dia set default (now() at time zone 'America/Tegucigalpa')::date;
 
+alter table rrhh_caso_designados drop constraint if exists rrhh_caso_designados_quitado_completo;
+alter table rrhh_caso_designados add constraint rrhh_caso_designados_quitado_completo check ((quitado_dia is null) = (quitado_por_email is null));
+
 -- Una sola designación vigente por persona y caso; después de quitarla se puede volver a designar.
 drop index if exists rrhh_caso_designados_vigente_unico;
 create unique index rrhh_caso_designados_vigente_unico
@@ -216,10 +223,14 @@ create table if not exists rrhh_caso_documentos (
 alter table rrhh_caso_documentos alter column creado_dia set default (now() at time zone 'America/Tegucigalpa')::date;
 
 alter table rrhh_caso_documentos drop constraint if exists rrhh_caso_documentos_path;
-alter table rrhh_caso_documentos add constraint rrhh_caso_documentos_path check (storage_path ~ '^casos/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
+alter table rrhh_caso_documentos add constraint rrhh_caso_documentos_path check (storage_path ~ '^casos/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$');
 
 alter table rrhh_caso_documentos drop constraint if exists rrhh_caso_documentos_subido_por_check;
 alter table rrhh_caso_documentos add constraint rrhh_caso_documentos_subido_por_check check (subido_por in ('quien_reporta', 'rrhh'));
+
+-- Como en los mensajes: lo que sube quien reporta no lleva autor; lo que sube RRHH siempre lo lleva.
+alter table rrhh_caso_documentos drop constraint if exists rrhh_caso_documentos_autor;
+alter table rrhh_caso_documentos add constraint rrhh_caso_documentos_autor check ((subido_por = 'quien_reporta') = (autor_employee_id is null));
 
 drop index if exists rrhh_caso_documentos_path_unico;
 create unique index rrhh_caso_documentos_path_unico on rrhh_caso_documentos (storage_path);

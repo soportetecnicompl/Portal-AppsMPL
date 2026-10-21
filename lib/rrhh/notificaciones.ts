@@ -134,7 +134,8 @@ export type AvisoNotificacion =
     }
   | { tipo: 'tramite_resuelto'; tipoTramite: TipoTramite; resultado: 'aprobada' | 'rechazada' }
 
-export function claseDe(tipo: TipoNotificacion): ClaseNotificable {
+/** Solo para los tipos de `AvisoNotificacion`: `caso_novedad` no tiene clase (no pasa por `notificar()`). */
+export function claseDe(tipo: AvisoNotificacion['tipo']): ClaseNotificable {
   if (tipo.startsWith('solicitud')) return 'solicitud'
   if (tipo.startsWith('incapacidad')) return 'incapacidad'
   return 'tramite'

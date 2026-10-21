@@ -59,7 +59,33 @@ const FIRMAS = [
 describe('la migración de Casos', () => {
   it('las cinco tablas que tocan al reportante no tienen columnas con hora', () => {
     for (const t of DEL_REPORTANTE)
-      expect(tabla(t), t).not.toMatch(/\btimestamp(tz)?\b|\bnow\(\)/i)
+      expect(tabla(t), t).not.toMatch(
+        /\btimestamp(tz)?\b|\bnow\(\)|current_timestamp|clock_timestamp|statement_timestamp|localtimestamp|localtime|current_time|current_date|uuid_generate_v1|uuidv7/i,
+      )
+  })
+
+  it('el id de las ocho tablas con id es un uuid aleatorio (v4)', () => {
+    for (const t of TABLAS.filter((t) => t !== 'rrhh_caso_intentos'))
+      expect(tabla(t), t).toMatch(/^\s*id uuid primary key default gen_random_uuid\(\),/)
+  })
+
+  it('la migración no crea otros triggers ni reglas', () => {
+    expect([...codigo.matchAll(/create\s+(or\s+replace\s+)?(constraint\s+)?trigger\b/gi)]).toHaveLength(2)
+    expect(codigo).not.toMatch(/create\s+(or\s+replace\s+)?rule\b/i)
+    expect(codigo).not.toMatch(/create\s+(or\s+replace\s+)?(materialized\s+)?view\b/i)
+    expect(codigo).not.toMatch(/publication/i)
+  })
+
+  it('un documento de quien reporta no lleva autor, uno de RRHH sí', () => {
+    expect(codigo).toContain(
+      "rrhh_caso_documentos_autor check ((subido_por = 'quien_reporta') = (autor_employee_id is null))",
+    )
+  })
+
+  it('una designación quitada lleva el día y el correo, o ninguno', () => {
+    expect(codigo).toContain(
+      'rrhh_caso_designados_quitado_completo check ((quitado_dia is null) = (quitado_por_email is null))',
+    )
   })
 
   it('ninguna sentencia agrega hora a las tablas del reportante, y sus días por defecto son de Honduras', () => {
@@ -104,9 +130,9 @@ describe('la migración de Casos', () => {
     expect(codigo).toMatch(/create unique index rrhh_casos_codigo_hash_unico\s+on rrhh_casos \(codigo_hash\);/)
   })
 
-  it('el adjunto se guarda como casos/<uuid>, sin nombre ni extensión', () => {
+  it('el adjunto se guarda como casos/<uuid v4>, sin nombre ni extensión', () => {
     expect(codigo).toContain(
-      "rrhh_caso_documentos_path check (storage_path ~ '^casos/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')",
+      "rrhh_caso_documentos_path check (storage_path ~ '^casos/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')",
     )
   })
 
@@ -196,6 +222,15 @@ describe('la migración de Casos', () => {
   it('las tres tablas con empresa_id son de tenant', () => {
     for (const t of ['rrhh_casos', 'rrhh_caso_receptores', 'rrhh_caso_receptores_cambios'])
       expect(TABLAS_CON_EMPRESA, t).toContain(t)
+  })
+
+  it('el verificador mira defaults, triggers extra, reglas, vistas, realtime y FKs fuera de la lista blanca', () => {
+    for (const s of [
+      'pg_attrdef', "'gen_random_uuid()'", 'uuidv7', 'uuid_generate_v1', 'clock_', 'pg_rewrite',
+      'supabase_realtime', 'pg_depend', "to_regclass('public.rrhh_empresas')",
+      'rrhh_caso_documentos_autor', 'rrhh_caso_designados_quitado_completo',
+      '4[0-9a-f]{3}-[89ab][0-9a-f]{3}-',
+    ]) expect(VERIFICADOR, s).toContain(s)
   })
 
   it('el verificador cubre los catorce chequeos', () => {

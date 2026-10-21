@@ -23,7 +23,8 @@
 -- El chequeo 11 compara el md5 del cuerpo de cada funcion SIN comentarios y con los espacios
 -- normalizados (los fragmentos solos no ven un `if false then raise exception`). Los seis md5 los
 -- calcula la Task 2 en Docker con esta misma expresion; hasta entonces dicen md5-pendiente y el
--- chequeo 11 dice FALLA. Si alguien cambia una funcion en una migracion nueva, esa migracion trae su
+-- chequeo 11 dice FALLA. Tambien queda pendiente de Docker el literal del default de los *_dia en el
+-- chequeo 6 (lo que imprime pg_get_expr). Si alguien cambia una funcion en una migracion nueva, esa migracion trae su
 -- propio verificador; este dira FALLA a proposito.
 --
 -- Si falta una tabla, el chequeo 1 dice FALLA y los demas la saltan (to_regclass) en vez de abortar.
@@ -39,6 +40,14 @@ with tablas (nombre, del_reportante, permitidos) as (
     ('rrhh_caso_receptores',         false, array['select', 'insert', 'delete']),
     ('rrhh_caso_receptores_cambios', false, array['select', 'insert']),
     ('rrhh_caso_intentos',           false, array['select', 'insert', 'update', 'delete'])
+),
+dias (tabla, columna) as (
+  values
+    ('rrhh_casos', 'creado_dia'),
+    ('rrhh_casos', 'actualizado_dia'),
+    ('rrhh_caso_designados', 'designado_dia'),
+    ('rrhh_caso_mensajes', 'creado_dia'),
+    ('rrhh_caso_documentos', 'creado_dia')
 ),
 existentes as (
   select t.nombre, t.del_reportante, t.permitidos, to_regclass('public.' || t.nombre) as rel
@@ -58,7 +67,7 @@ chequeos as (
              where schemaname = 'public' and tablename in (select nombre from tablas)),
          9, 'Sin RLS, o con una politica, la clave anon podria leer un caso por la API'
   union all
-  select 3, 'anon y authenticated no tienen NINGUN permiso sobre las nueve ni sobre sus columnas (has_table_privilege y has_any_column_privilege)',
+  select 3, 'anon y authenticated no tienen NINGUN permiso sobre las nueve ni sobre sus columnas (has_table_privilege y has_any_column_privilege); ninguna vista ni funcion ajena depende de ellas; ninguna en supabase_realtime',
          (select count(*)::int
             from existentes e
             cross join (values ('anon'), ('authenticated')) as r (rol)
@@ -68,8 +77,28 @@ chequeos as (
               from existentes e
               cross join (values ('anon'), ('authenticated')) as r (rol)
               cross join (values ('select'), ('insert'), ('update'), ('references')) as p (priv)
-             where has_any_column_privilege(r.rol, e.rel, p.priv)),
-         0, 'Un caso dice quien denuncia a quien: nadie fuera del servidor lo lee'
+             where has_any_column_privilege(r.rol, e.rel, p.priv))
+         -- Ninguna vista lee las nueve (una vista con otro dueno saltaria la RLS y los revoke).
+         + (select count(distinct r.ev_class)::int
+              from pg_depend d
+              join pg_rewrite r on r.oid = d.objid
+             where d.classid = 'pg_rewrite'::regclass
+               and d.refobjid in (select rel from existentes)
+               and r.ev_class not in (select rel from existentes))
+         -- Ninguna funcion de otro nombre depende de ellas (cuerpos SQL estandar, tipos de fila).
+         + (select count(distinct p.oid)::int
+              from pg_depend d
+              join pg_proc p on p.oid = d.objid
+             where d.classid = 'pg_proc'::regclass
+               and d.refobjid in (select rel from existentes)
+               and p.proname not in ('rrhh_casos_reglas', 'rrhh_caso_designados_reglas', 'rrhh_casos_crear',
+                                     'rrhh_casos_mensaje', 'rrhh_casos_tomar_avisos', 'rrhh_caso_intento_fallido'))
+         -- Ninguna esta en Realtime: cada insert llegaria a los suscriptores, con su hora.
+         + (select count(*)::int
+              from pg_publication_tables pt
+             where pt.pubname = 'supabase_realtime' and pt.schemaname = 'public'
+               and pt.tablename in (select nombre from tablas)),
+         0, 'Un caso dice quien denuncia a quien: nadie fuera del servidor lo lee, ni por una vista, ni por Realtime'
   union all
   select 4, 'service_role tiene EXACTAMENTE su matriz en las nueve: lo que no figura (delete donde no va, truncate, trigger, references, columnas sueltas) en false',
          (select count(*)::int
@@ -82,7 +111,7 @@ chequeos as (
              where has_any_column_privilege('service_role', e.rel, p.priv) = (p.priv = any (e.permitidos))),
          99, 'Nada se borra (Ruling 3): un DELETE de mas en una tabla del caso borraria el rastro'
   union all
-  select 5, 'Los dieciocho checks de las tablas de casos dicen EXACTAMENTE lo esperado (definicion completa)',
+  select 5, 'Los diecinueve checks y la unique de receptores de las tablas de casos dicen EXACTAMENTE lo esperado (definicion completa)',
          (select count(*)::int
             from (values
               ('rrhh_casos', 'rrhh_casos_tipo_check', $e$CHECK ((tipo = ANY (ARRAY['queja'::text, 'conflicto'::text, 'acoso'::text, 'otro'::text])))$e$),
@@ -96,8 +125,10 @@ chequeos as (
               ('rrhh_caso_mensajes', 'rrhh_caso_mensajes_tipo_check', $e$CHECK ((tipo = ANY (ARRAY['nota_interna'::text, 'a_quien_reporta'::text, 'de_quien_reporta'::text])))$e$),
               ('rrhh_caso_mensajes', 'rrhh_caso_mensajes_autor', $e$CHECK (((tipo = 'de_quien_reporta'::text) = (autor_employee_id IS NULL)))$e$),
               ('rrhh_caso_mensajes', 'rrhh_caso_mensajes_texto_acotado', $e$CHECK (((char_length(texto) >= 1) AND (char_length(texto) <= 5000)))$e$),
-              ('rrhh_caso_documentos', 'rrhh_caso_documentos_path', $e$CHECK ((storage_path ~ '^casos/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text))$e$),
+              ('rrhh_caso_designados', 'rrhh_caso_designados_quitado_completo', $e$CHECK (((quitado_dia IS NULL) = (quitado_por_email IS NULL)))$e$),
+              ('rrhh_caso_documentos', 'rrhh_caso_documentos_path', $e$CHECK ((storage_path ~ '^casos/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'::text))$e$),
               ('rrhh_caso_documentos', 'rrhh_caso_documentos_subido_por_check', $e$CHECK ((subido_por = ANY (ARRAY['quien_reporta'::text, 'rrhh'::text])))$e$),
+              ('rrhh_caso_documentos', 'rrhh_caso_documentos_autor', $e$CHECK (((subido_por = 'quien_reporta'::text) = (autor_employee_id IS NULL)))$e$),
               ('rrhh_caso_accesos', 'rrhh_caso_accesos_accion_check', $e$CHECK ((accion = ANY (ARRAY['abrir'::text, 'no_involucrado'::text, 'excusarse'::text, 'designar'::text, 'quitar_designado'::text, 'cambiar_estado'::text])))$e$),
               ('rrhh_caso_accesos', 'rrhh_caso_accesos_actor_normalizado', $e$CHECK ((actor_email = lower(btrim(actor_email))))$e$),
               ('rrhh_caso_receptores_cambios', 'rrhh_caso_receptores_cambios_accion_check', $e$CHECK ((accion = ANY (ARRAY['agregar'::text, 'quitar'::text])))$e$),
@@ -107,9 +138,9 @@ chequeos as (
             join existentes e on e.nombre = esperados.tabla
             join pg_constraint c on c.conname = esperados.nombre and c.conrelid = e.rel and c.contype in ('c', 'u')
            where regexp_replace(pg_get_constraintdef(c.oid), '\s+', ' ', 'g') = esperados.definicion),
-         18, 'Son la ultima barrera si el codigo se equivoca: un check debilitado con el mismo nombre no puede pasar'
+         20, 'Son la ultima barrera si el codigo se equivoca: un check debilitado con el mismo nombre no puede pasar'
   union all
-  select 6, 'Ninguna columna con hora (timestamp, timestamptz, time) en las cinco tablas de quien reporta, y ninguna columna serial ni identity en las nueve',
+  select 6, 'Sin hora ni orden en lo que toca a quien reporta: ninguna columna timestamp/timestamptz/time en las cinco; ninguna serial ni identity en las nueve; el id de las ocho con id es EXACTAMENTE gen_random_uuid(); los cinco *_dia tienen EXACTAMENTE el default del dia de Honduras; ninguna otra columna de las cinco tiene un default con reloj o uuid con hora',
          (select count(*)::int from information_schema.columns
            where table_schema = 'public'
              and table_name in (select nombre from tablas where del_reportante)
@@ -117,8 +148,33 @@ chequeos as (
          + (select count(*)::int from information_schema.columns
              where table_schema = 'public'
                and table_name in (select nombre from tablas)
-               and (column_default like '%nextval%' or is_identity = 'YES')),
-         0, 'Una hora o un id correlativo permiten cruzar un reporte anonimo con los registros de acceso'
+               and (column_default like '%nextval%' or is_identity = 'YES'))
+         -- El id: un default uuid_generate_v1() o uuidv7() lleva la hora adentro del propio id.
+         + (select count(*)::int
+              from existentes e
+              left join pg_attribute a on a.attrelid = e.rel and a.attname = 'id' and not a.attisdropped
+              left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+             where e.nombre <> 'rrhh_caso_intentos'
+               and pg_get_expr(d.adbin, d.adrelid) is distinct from 'gen_random_uuid()')
+         -- Los dias. PENDIENTE DE DOCKER (Task 2): el literal esperado es el que se espera de
+         -- pg_get_expr(adbin, adrelid) en Postgres 15; confirmarlo y corregirlo si imprime distinto.
+         + (select count(*)::int
+              from dias dd
+              left join existentes e on e.nombre = dd.tabla
+              left join pg_attribute a on a.attrelid = e.rel and a.attname = dd.columna and not a.attisdropped
+              left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+             where pg_get_expr(d.adbin, d.adrelid)
+                   is distinct from $e$((now() AT TIME ZONE 'America/Tegucigalpa'::text))::date$e$)
+         -- Cualquier otro default con reloj en las cinco (p. ej. un text default now()::text).
+         + (select count(*)::int
+              from existentes e
+              join pg_attrdef d on d.adrelid = e.rel
+              join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum and not a.attisdropped
+             where e.del_reportante
+               and (e.nombre, a.attname::text) not in (select tabla, columna from dias)
+               and pg_get_expr(d.adbin, d.adrelid)
+                   ~* '(now|clock_|timestamp|current_time|current_date|localtime|uuid_generate_v1|uuidv7)'),
+         0, 'Una hora, un id correlativo o un uuid con la hora adentro permiten cruzar un reporte anonimo con los registros de acceso'
   union all
   select 7, 'Los cinco indices unicos (codigo, n por caso, designacion vigente, path, receptor por empresa): definicion exacta, con su WHERE o sin el, y validos',
          (select count(*)::int
@@ -134,10 +190,11 @@ chequeos as (
              and regexp_replace(pg_get_indexdef(i.indexrelid), '\s+', ' ', 'g') = esperados.definicion),
          5, 'Sin ellos, dos casos comparten codigo, dos mensajes el mismo n o una persona queda designada dos veces'
   union all
-  select 8, 'Ninguna FK de las nueve apunta a employees, y las cinco hijas apuntan a rrhh_casos por caso_id sin cascada',
+  select 8, 'Las FK de las nueve solo apuntan a rrhh_casos o a rrhh_empresas (ni employees, ni portal_users, ni auth.users), y las cinco hijas apuntan a rrhh_casos por caso_id sin cascada',
          (select case
                    when (select count(*) from pg_constraint c join existentes e on e.rel = c.conrelid
-                          where c.contype = 'f' and c.confrelid = to_regclass('public.employees')) > 0
+                          where c.contype = 'f'
+                            and c.confrelid not in (to_regclass('public.rrhh_casos'), to_regclass('public.rrhh_empresas'))) > 0
                      or (select count(*) from pg_constraint c join existentes e on e.rel = c.conrelid
                           where c.contype = 'f' and c.confrelid = to_regclass('public.rrhh_casos')
                             and (c.confdeltype = 'c' or c.confupdtype = 'c')) > 0
@@ -153,18 +210,24 @@ chequeos as (
                  end)::int,
          5, 'Un 23503 al borrar a alguien del padron delataria que reporto o esta involucrado (Ruling 2); una cascada borraria un caso entero'
   union all
-  select 9, 'Los dos triggers: nombre, FUNCION a la que apuntan (por firma en public), tipo (tgtype = 19), activos, sin WHEN y sin lista de columnas',
-         (select count(*)::int
-            from (values
-              ('public.rrhh_casos', 'rrhh_casos_reglas', 'public.rrhh_casos_reglas()'),
-              ('public.rrhh_caso_designados', 'rrhh_caso_designados_reglas', 'public.rrhh_caso_designados_reglas()')
-            ) as esperados (tabla, nombre, funcion)
-            join pg_trigger g on g.tgrelid = to_regclass(esperados.tabla) and g.tgname = esperados.nombre
-           where g.tgfoid = to_regprocedure(esperados.funcion)
-             and not g.tgisinternal and g.tgenabled = 'O' and g.tgtype = 19
-             and g.tgqual is null
-             and coalesce(array_length(g.tgattr::int2[], 1), 0) = 0),
-         2, 'Un trigger que apunta a otra funcion, con WHEN (false) o solo para algunas columnas deja reescribir un reporte'
+  select 9, 'Las nueve tienen EXACTAMENTE dos triggers no internos y ninguna regla (pg_rewrite); los dos: nombre, FUNCION a la que apuntan (por firma en public), tipo (tgtype = 19), activos, sin WHEN y sin lista de columnas',
+         (select case
+                   when (select count(*) from pg_trigger g join existentes e on e.rel = g.tgrelid
+                          where not g.tgisinternal) <> 2
+                     or (select count(*) from pg_rewrite r join existentes e on e.rel = r.ev_class) > 0
+                   then -1
+                   else (select count(*)
+                           from (values
+                             ('public.rrhh_casos', 'rrhh_casos_reglas', 'public.rrhh_casos_reglas()'),
+                             ('public.rrhh_caso_designados', 'rrhh_caso_designados_reglas', 'public.rrhh_caso_designados_reglas()')
+                           ) as esperados (tabla, nombre, funcion)
+                           join pg_trigger g on g.tgrelid = to_regclass(esperados.tabla) and g.tgname = esperados.nombre
+                          where g.tgfoid = to_regprocedure(esperados.funcion)
+                            and not g.tgisinternal and g.tgenabled = 'O' and g.tgtype = 19
+                            and g.tgqual is null
+                            and coalesce(array_length(g.tgattr::int2[], 1), 0) = 0)
+                 end)::int,
+         2, 'Un trigger extra (after insert que copie la fila con su hora a otra tabla) o una regla filtran el reporte; uno que apunta a otra funcion, con WHEN (false) o solo para algunas columnas deja reescribirlo'
   union all
   select 10, 'Solo existen las seis funciones rrhh_caso_* / rrhh_casos_* en public, con search_path fijo y sin security definer',
          (select case when count(*) = 6 then count(*) filter (
