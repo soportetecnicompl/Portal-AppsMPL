@@ -1,6 +1,6 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { readdir, readFile } from 'node:fs/promises'
-import { join, relative, sep } from 'node:path'
+import { join, posix, relative, sep } from 'node:path'
 
 /**
  * El guardián de aislamiento de los casos (Review Focus 5).
@@ -13,7 +13,17 @@ import { join, relative, sep } from 'node:path'
  * violación) con un lector que respeta cadenas, plantillas y regex: así un `'https://…'` o un
  * `'**' + '/*.ts'` dentro de una cadena no se confunden con un comentario. Nada se parte por líneas
  * en blanco: en Windows el fuente llega con CRLF y eso ya dejó tests verdes sin mirar nada.
+ *
+ * LÍMITE CONOCIDO (el lector no es un parser de JSX): en el texto de un .tsx, un apóstrofo
+ * (`<p>Don't</p>`) abre una "cadena" que el lector cierra en el fin de línea. Con `quitarCadenas`
+ * (reglas de `console` y `notificar`) el resto de ESA línea se vacía y una violación escrita ahí
+ * después del apóstrofo no se vería. Nunca afecta a otras líneas ni a las reglas que leen el fuente
+ * con las cadenas intactas (tablas, imports, bitácora).
  */
+
+// Todo el archivo recorre el repo (también "el recorrido lee archivos de verdad", que lee en frío):
+// con la suite completa en paralelo, los 5 s por defecto no siempre alcanzan.
+vi.setConfig({ testTimeout: 30_000 })
 
 const RAICES = ['lib', 'app', 'components']
 
@@ -89,8 +99,7 @@ const PALABRAS_ANTES_DE_REGEX = /\b(?:return|typeof|case|do|else|in|of|void|yiel
 /**
  * Devuelve el fuente sin comentarios. Con `quitarCadenas`, además deja vacías las cadenas y las
  * partes de texto de las plantillas (el código dentro de `${…}` se conserva). Respeta las regex
- * literales. El texto JSX no es código: un apóstrofo ahí abre una "cadena" que el lector corta en el
- * fin de línea, así que como mucho se pierde esa línea (nunca el resto del archivo).
+ * literales. Ver el LÍMITE CONOCIDO del apóstrofo en texto JSX, arriba.
  */
 function limpiar(src: string, quitarCadenas = false): string {
   let out = ''
@@ -212,7 +221,22 @@ function importados(src: string): string[] {
 }
 
 const esDeCasos = (spec: string) => /(?:^|\/)casos(?:\/|$)/.test(spec)
-const esServidorDeCasos = (spec: string) => /(?:^|\/)(?:casos-server|guard-casos)(?:\.tsx?)?$/.test(spec)
+/** Los módulos de servidor de casos. Se comparan por ruta resuelta: `lib/reclamos/adjuntos-server` no es de casos. */
+const MODULOS_SERVIDOR_DE_CASOS = ['casos-server', 'guard-casos', 'adjuntos-server']
+
+/** Resuelve `@/…` y rutas relativas a `a/b/c` (sin extensión); un paquete externo da null. */
+function resolver(desde: string, spec: string): string | null {
+  let ruta: string
+  if (spec.startsWith('@/')) ruta = spec.slice(2)
+  else if (spec.startsWith('.')) ruta = posix.normalize(posix.join(posix.dirname(desde), spec))
+  else return null
+  return ruta.replace(/\.(?:tsx?|jsx?)$/, '').replace(/\/index$/, '')
+}
+
+const esServidorDeCasos = (desde: string, spec: string) => {
+  const ruta = resolver(desde, spec)
+  return ruta !== null && MODULOS_SERVIDOR_DE_CASOS.some((m) => ruta === `lib/rrhh/casos/${m}`)
+}
 const esModuloDeBitacora = (spec: string) => /(?:^|\/)it-manager\/activity(?:\.tsx?)?$/.test(spec)
 
 // ── El lector ───────────────────────────────────────────────────────────────────────────────────
@@ -259,6 +283,15 @@ describe('el lector del guardián', () => {
     ].join('\r\n')
     expect(importados(src)).toEqual(['@/lib/rrhh/casos/casos-server', './guard-casos', '../casos/tipos', 'side-effect', '@/lib/x', 'y'])
   })
+
+  it('reconoce los módulos de servidor de casos por ruta resuelta, no por nombre', () => {
+    expect(esServidorDeCasos('app/x/page.tsx', '@/lib/rrhh/casos/adjuntos-server')).toBe(true)
+    expect(esServidorDeCasos('lib/rrhh/buscador.ts', './casos/guard-casos')).toBe(true)
+    expect(esServidorDeCasos('lib/rrhh/analitica/libro.ts', '../casos/casos-server.ts')).toBe(true)
+    expect(esServidorDeCasos('app/x/page.tsx', '@/lib/reclamos/adjuntos-server')).toBe(false)
+    expect(esServidorDeCasos('lib/reclamos/actions.ts', './adjuntos-server')).toBe(false)
+    expect(esServidorDeCasos('app/x/page.tsx', '@/lib/rrhh/casos/tipos')).toBe(false)
+  })
 })
 
 // ── El recorrido ────────────────────────────────────────────────────────────────────────────────
@@ -277,8 +310,7 @@ describe('el recorrido lee archivos de verdad', () => {
 
 // ── Las reglas ──────────────────────────────────────────────────────────────────────────────────
 
-// Recorre el repo entero: con la suite completa en paralelo, 5 s no siempre alcanzan.
-describe('los casos no salen de su carpeta', { timeout: 30_000 }, () => {
+describe('los casos no salen de su carpeta', () => {
   it('rrhh_caso solo vive en las carpetas de casos', async () => {
     const fuera: string[] = []
     for (const f of await todos()) {
@@ -297,13 +329,13 @@ describe('los casos no salen de su carpeta', { timeout: 30_000 }, () => {
     expect(malos).toEqual([])
   })
 
-  it('casos-server y guard-casos solo se importan desde lib/rrhh/casos y las páginas de casos', async () => {
+  it('casos-server, guard-casos y adjuntos-server solo se importan desde lib/rrhh/casos y las páginas de casos', async () => {
     const malos: string[] = []
     for (const f of await todos()) {
       if (IMPORTAN_SERVIDOR_DE_CASOS.some((p) => f.startsWith(p))) continue
       const fuente = await leer(f)
-      if (!fuente.includes('casos-server') && !fuente.includes('guard-casos')) continue
-      for (const spec of importados(fuente)) if (esServidorDeCasos(spec)) malos.push(`${f} → ${spec}`)
+      if (!MODULOS_SERVIDOR_DE_CASOS.some((m) => fuente.includes(m))) continue
+      for (const spec of importados(fuente)) if (esServidorDeCasos(f, spec)) malos.push(`${f} → ${spec}`)
     }
     expect(malos).toEqual([])
   })
@@ -333,9 +365,11 @@ describe('los casos no van a los registros', () => {
 
   it('registro.ts tiene un solo console, y solo imprime la etapa', async () => {
     const codigo = sinComentarios(await leer(REGISTRO))
-    const lineas = codigo.split(/\r?\n/).filter((l) => /\bconsole\b/.test(l))
-    expect(lineas).toHaveLength(1)
-    expect(lineas[0]).toMatch(/console\.error\(`\[casos\] falló: \$\{ETAPAS\.has\(etapa\) \? etapa : 'desconocida'\}`\)/)
+    // Se cuentan ocurrencias, no líneas: dos `console` en una misma línea también fallan.
+    expect(codigo.match(/\bconsole\b/g) ?? []).toHaveLength(1)
+    const linea = codigo.split(/\r?\n/).find((l) => /\bconsole\b/.test(l))
+    // Anclada: la línea es SOLO esta llamada (nada antes, nada después).
+    expect(linea).toMatch(/^\s*console\.error\(`\[casos\] falló: \$\{ETAPAS\.has\(etapa\) \? etapa : 'desconocida'\}`\)\s*;?\s*$/)
   })
 
   it('ningún archivo de casos llama a notificar() de notificaciones-server', async () => {
