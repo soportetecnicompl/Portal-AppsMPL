@@ -7,8 +7,11 @@ import { normalizarEmail } from '@/lib/rrhh/alcance'
 import { esUuid } from '@/lib/rrhh/tramites/guard-tramites'
 import type { AristaMando } from '@/lib/rrhh/types'
 import { quienMira, type ContextoCasos } from './guard-casos'
-import { semanaDe, type AccionRastro, type EstadoCaso, type TipoCaso } from './tipos'
-import { puede, relacionCon, type DesignadoVigente, type HechosCaso, type Persona, type Relacion } from './visibilidad'
+import { semanaDe, type AccionRastro, type EstadoCaso, type TipoCaso, type TipoMensaje } from './tipos'
+import {
+  designables, puede, relacionCon,
+  type CandidatoDesignable, type DesignadoVigente, type HechosCaso, type Persona, type Relacion,
+} from './visibilidad'
 
 /**
  * Las lecturas de Casos que alimentan al guard: los hechos de cada caso, los receptores por empresa
@@ -377,6 +380,356 @@ export async function registrarAcceso(
     objetivo_employee_id: objetivo === undefined ? null : objetivo.toLowerCase(),
   })
   return error ? ERROR_ACCESO : null
+}
+
+// ════════════════════════════════════════════════════════════════════════════════
+// Lo que lee y escribe RRHH AL ATENDER (atencion-actions.ts y las pantallas de la bandeja).
+//
+// Todo parte de una relación ya resuelta con `relacionCon` (por caso, `relacionConCaso` con el MISMO
+// ctx): estas funciones no la vuelven a comprobar, salvo `getBandeja` y `getVistaAtencion`, que son
+// las puertas de las pantallas. La bandeja sale de `filaMinima` (sin día exacto, sin contenido, sin
+// quién reportó); la recepción no trae quién reportó (Ruling 19); el contenido completo es solo del
+// designado. Toda apertura deja `abrir` en el rastro ANTES de leer el contenido: sin rastro, no hay
+// contenido. La declaración "no estoy involucrado/a" (Ruling 8) es la fila `no_involucrado` del
+// rastro, por caso y por correo.
+// ════════════════════════════════════════════════════════════════════════════════
+
+/** Lo que se muestra de una ficha que no se puede leer (Ruling 2: sin FK, la ficha puede faltar). */
+const FUERA_DEL_PADRON = 'Persona que ya no está en el padrón'
+const ROLES_DESIGNABLES: ReadonlySet<string> = new Set(['admin_rrhh', 'analista_rrhh'])
+
+type RelacionDeBandeja = 'designado' | 'receptor' | 'gestor' | 'respaldo'
+const DE_BANDEJA: ReadonlySet<Relacion> = new Set<Relacion>(['designado', 'receptor', 'gestor', 'respaldo'])
+
+export interface ConNombre { employeeId: string; nombre: string }
+
+export interface FilaBandeja {
+  id: string
+  tipo: TipoCaso
+  semana: string
+  conNombre: boolean
+  estado: EstadoCaso
+  relacion: RelacionDeBandeja
+  designados: ConNombre[]
+  declarado: boolean
+}
+
+export interface VistaRecepcion {
+  id: string
+  tipo: TipoCaso
+  semana: string
+  conNombre: boolean
+  fechaHechos: string | null
+  descripcion: string
+  involucrados: string[]
+  documentos: { id: string; nombre: string }[]
+}
+
+export interface VistaAtencion extends Omit<VistaRecepcion, 'semana'> {
+  estado: EstadoCaso
+  creadoDia: string
+  /** El nombre de quien reportó con nombre; null si es anónimo. */
+  reportadoPor: string | null
+  mensajes: { n: number; tipo: TipoMensaje; texto: string; dia: string; autor: string | null }[]
+  designados: ConNombre[]
+  resolucion: string | null
+  resueltoDia: string | null
+}
+
+type FilaNombre = { id: string; empresa_id: string | null; first_name: string | null; last_name: string | null }
+const nombreDe = (f: { first_name: string | null; last_name: string | null }) => `${f.first_name ?? ''} ${f.last_name ?? ''}`.trim()
+const porId = <T extends { id: string }>(a: T, b: T) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+
+/** Los nombres de esas fichas, leídas con el ámbito. La que no se lee no está en el mapa. */
+async function nombresDe(ambito: Ambito, ids: readonly string[]): Promise<Map<string, string>> {
+  const nombres = new Map<string, string>()
+  const db = clienteConAmbito(ambito)
+  for (const trozo of trozos([...new Set(ids.filter(esUuid).map(i => i.toLowerCase()))])) {
+    const delTrozo = new Set(trozo)
+    const r = await db.tabla('employees', 'id,empresa_id,first_name,last_name').in('id', trozo).order('id')
+    for (const f of filasDe<FilaNombre>(r, 'los nombres')) {
+      if (delTrozo.has(f.id) && !!f.empresa_id && alcanzaAEmpresa(ambito, f.empresa_id)) nombres.set(f.id, nombreDe(f))
+    }
+  }
+  return nombres
+}
+
+const conNombres = (ids: readonly string[], nombres: ReadonlyMap<string, string>): ConNombre[] =>
+  ids.map(employeeId => ({ employeeId, nombre: nombres.get(employeeId) ?? FUERA_DEL_PADRON }))
+
+const designadosActivos = (caso: FilaCaso) => caso.hechos.designados.filter(d => d.activo).map(d => d.employeeId)
+
+/** De esos casos, en los que ese correo ya declaró no estar involucrado. */
+async function declaradosEn(casoIds: readonly string[], email: string): Promise<Set<string>> {
+  const correo = normalizarEmail(email)
+  const declarados = new Set<string>()
+  if (!correo) return declarados
+  // Una fila de otro caso que se cuele no cambia nada: el resultado solo se consulta con esos ids.
+  for (const trozo of trozos([...new Set(casoIds.filter(esUuid).map(i => i.toLowerCase()))])) {
+    const r = await getSupabase().from('rrhh_caso_accesos').select('caso_id,actor_email,accion')
+      .in('caso_id', trozo).eq('actor_email', correo).eq('accion', 'no_involucrado').order('id')
+    for (const f of filasDe<{ caso_id: string; actor_email: string; accion: string }>(r, 'las declaraciones')) {
+      if (f.accion === 'no_involucrado' && normalizarEmail(f.actor_email) === correo) declarados.add(f.caso_id)
+    }
+  }
+  return declarados
+}
+
+/** ¿Ese correo ya declaró no estar involucrado en ese caso? (Ruling 8). */
+export async function yaDeclaro(casoId: string, email: string): Promise<boolean> {
+  if (!esUuid(casoId)) return false
+  return (await declaradosEn([casoId], email)).has(casoId.toLowerCase())
+}
+
+/**
+ * La bandeja de la sesión: la fila mínima de cada caso con el que tiene una relación de RRHH, por
+ * semana (de la más nueva) y luego por id: nunca por día, que delataría cuál llegó antes. Quien
+ * reporta no ve aquí sus casos (eso es Mis casos).
+ */
+export async function getBandeja(ctx: ContextoCasos): Promise<FilaBandeja[]> {
+  const { casos, receptores, aristas } = await getEntorno(ctx)
+  const q = quienMira(ctx)
+  const filas: { fila: FilaMinima; relacion: RelacionDeBandeja }[] = []
+  for (const caso of casos) {
+    const relacion = relacionCon(q, caso.hechos, receptores.get(caso.empresaId) ?? [], aristas)
+    const fila = DE_BANDEJA.has(relacion) ? filaMinima(caso, relacion) : null
+    if (fila) filas.push({ fila, relacion: relacion as RelacionDeBandeja })
+  }
+  if (filas.length === 0) return []
+  const [nombres, declarados] = await Promise.all([
+    nombresDe(ctx.ambito, filas.flatMap(f => f.fila.designados)),
+    declaradosEn(filas.map(f => f.fila.id), ctx.email),
+  ])
+  return filas
+    .map(({ fila, relacion }): FilaBandeja => ({
+      id: fila.id,
+      tipo: fila.tipo,
+      semana: fila.semana,
+      conNombre: fila.conNombre,
+      estado: fila.estado,
+      relacion,
+      designados: conNombres(fila.designados, nombres),
+      declarado: declarados.has(fila.id),
+    }))
+    .sort((a, b) => (a.semana === b.semana ? porId(a, b) : a.semana < b.semana ? 1 : -1))
+}
+
+/** Columnas de contenido de UN caso ya resuelto, leídas con el ámbito. Lanza si no está. */
+async function leerContenido<T>(ctx: ContextoCasos, caso: FilaCaso, columnas: string): Promise<T> {
+  const r = await clienteConAmbito(ctx.ambito).tabla('rrhh_casos', `id,empresa_id,${columnas}`).eq('id', caso.id).order('id')
+  const fila = filasDe<{ id: string; empresa_id: string } & T>(r, 'el caso')
+    .find(f => f.id === caso.id && f.empresa_id === caso.empresaId && alcanzaAEmpresa(ctx.ambito, f.empresa_id))
+  if (!fila) falla('el caso')
+  return fila
+}
+
+type FilaInvolucrado = { id: string; caso_id: string; employee_id: string | null; nombre_libre: string | null }
+
+async function involucradosDe(casoId: string): Promise<FilaInvolucrado[]> {
+  const r = await getSupabase().from('rrhh_caso_involucrados').select('id,caso_id,employee_id,nombre_libre')
+    .eq('caso_id', casoId).order('id')
+  return filasDe<FilaInvolucrado>(r, 'los involucrados').filter(f => f.caso_id === casoId).sort(porId)
+}
+
+const nombresDeInvolucrados = (filas: readonly FilaInvolucrado[], nombres: ReadonlyMap<string, string>) =>
+  filas.map(f => (f.employee_id ? (nombres.get(f.employee_id) ?? FUERA_DEL_PADRON) : (f.nombre_libre ?? FUERA_DEL_PADRON)))
+
+/** Los documentos del caso (id y nombre), por día y luego por id. */
+async function documentosDe(casoId: string): Promise<{ id: string; nombre: string }[]> {
+  const r = await getSupabase().from('rrhh_caso_documentos').select('id,caso_id,nombre,creado_dia')
+    .eq('caso_id', casoId).order('creado_dia').order('id')
+  return filasDe<{ id: string; caso_id: string; nombre: string; creado_dia: string }>(r, 'los documentos')
+    .filter(f => f.caso_id === casoId)
+    .sort((a, b) => (a.creado_dia === b.creado_dia ? porId(a, b) : a.creado_dia < b.creado_dia ? -1 : 1))
+    .map(f => ({ id: f.id, nombre: f.nombre }))
+}
+
+/**
+ * Lo que ve el receptor al abrir (Ruling 19): tipo, semana, fecha de los hechos, descripción,
+ * involucrados y documentos. Nunca quién reportó, ni el código, ni la resolución. El llamador ya
+ * comprobó `abrir_recepcion` y la declaración, y dejó `abrir` en el rastro.
+ */
+export async function vistaDeRecepcion(ctx: ContextoCasos, caso: FilaCaso): Promise<VistaRecepcion> {
+  const [contenido, involucrados, documentos] = await Promise.all([
+    leerContenido<{ descripcion: string; fecha_hechos: string | null }>(ctx, caso, 'descripcion,fecha_hechos'),
+    involucradosDe(caso.id),
+    documentosDe(caso.id),
+  ])
+  const nombres = await nombresDe(ctx.ambito, involucrados.flatMap(f => (f.employee_id ? [f.employee_id] : [])))
+  return {
+    id: caso.id,
+    tipo: caso.tipo,
+    semana: semanaDe(caso.creadoDia),
+    conNombre: caso.conNombre,
+    fechaHechos: contenido.fecha_hechos,
+    descripcion: contenido.descripcion,
+    involucrados: nombresDeInvolucrados(involucrados, nombres),
+    documentos,
+  }
+}
+
+type FilaMensaje = { id: string; caso_id: string; n: number; tipo: TipoMensaje; texto: string; autor_employee_id: string | null; creado_dia: string }
+
+/**
+ * El caso completo, para el designado que ya declaró; null para cualquier otra relación o sin
+ * declarar. Deja `abrir` en el rastro antes de leer el contenido (y lanza si no pudo).
+ */
+export async function getVistaAtencion(ctx: ContextoCasos, id: string): Promise<VistaAtencion | null> {
+  const resuelta = await relacionConCaso(ctx, id)
+  if (!resuelta || !puede(resuelta.relacion, 'leer_completo')) return null
+  const { caso } = resuelta
+  if (!(await yaDeclaro(caso.id, ctx.email))) return null
+  const error = await registrarAcceso(ctx, resuelta, 'abrir')
+  if (error) throw new Error(error)
+
+  const r = getSupabase().from('rrhh_caso_mensajes').select('id,caso_id,n,tipo,texto,autor_employee_id,creado_dia')
+    .eq('caso_id', caso.id).order('n')
+  const [contenido, involucrados, documentos, respuesta] = await Promise.all([
+    leerContenido<{ descripcion: string; fecha_hechos: string | null; resolucion: string | null; resuelto_dia: string | null }>(
+      ctx, caso, 'descripcion,fecha_hechos,resolucion,resuelto_dia'),
+    involucradosDe(caso.id),
+    documentosDe(caso.id),
+    r,
+  ])
+  const mensajes = filasDe<FilaMensaje>(respuesta, 'los mensajes').filter(m => m.caso_id === caso.id).sort((a, b) => a.n - b.n)
+  const designados = designadosActivos(caso)
+  const nombres = await nombresDe(ctx.ambito, [
+    ...designados,
+    ...involucrados.flatMap(f => (f.employee_id ? [f.employee_id] : [])),
+    ...mensajes.flatMap(m => (m.autor_employee_id ? [m.autor_employee_id] : [])),
+    ...(caso.hechos.reportadoPor ? [caso.hechos.reportadoPor] : []),
+  ])
+  const nombre = (employeeId: string) => nombres.get(employeeId) ?? FUERA_DEL_PADRON
+  return {
+    id: caso.id,
+    tipo: caso.tipo,
+    conNombre: caso.conNombre,
+    estado: caso.estado,
+    creadoDia: caso.creadoDia,
+    fechaHechos: contenido.fecha_hechos,
+    descripcion: contenido.descripcion,
+    involucrados: nombresDeInvolucrados(involucrados, nombres),
+    documentos,
+    reportadoPor: caso.hechos.reportadoPor ? nombre(caso.hechos.reportadoPor) : null,
+    mensajes: mensajes.map(m => ({
+      n: m.n, tipo: m.tipo, texto: m.texto, dia: m.creado_dia, autor: m.autor_employee_id ? nombre(m.autor_employee_id) : null,
+    })),
+    designados: conNombres(designados, nombres),
+    resolucion: contenido.resolucion,
+    resueltoDia: contenido.resuelto_dia,
+  }
+}
+
+/** Correos de usuarios del portal ACTIVOS con fila explícita admin_rrhh o analista_rrhh de RRHH. */
+async function correosConRolDesignable(): Promise<Set<string>> {
+  const sb = getSupabase()
+  const r = await sb.from('user_portal_access').select('user_id,portal_id,role')
+    .eq('portal_id', 'rrhh').in('role', [...ROLES_DESIGNABLES]).order('id')
+  const ids = filasDe<{ user_id: string; portal_id: string; role: string }>(r, 'los accesos al portal')
+    .filter(a => a.portal_id === 'rrhh' && ROLES_DESIGNABLES.has(a.role))
+    .map(a => a.user_id)
+  const correos = new Set<string>()
+  for (const trozo of trozos([...new Set(ids)])) {
+    const pedidos = new Set(trozo)
+    const u = await sb.from('portal_users').select('id,email,active').in('id', trozo).order('id')
+    for (const f of filasDe<{ id: string; email: string | null; active: boolean }>(u, 'los usuarios')) {
+      const email = normalizarEmail(f.email ?? '')
+      if (pedidos.has(f.id) && f.active === true && email) correos.add(email)
+    }
+  }
+  return correos
+}
+
+/** Las fichas ACTIVAS de la empresa con su correo y su nombre, paginando. */
+async function fichasDeLaEmpresa(ambito: Ambito, empresaId: string): Promise<CandidatoDesignable[]> {
+  const db = clienteConAmbito(ambito)
+  const fichas = new Map<string, CandidatoDesignable>()
+  for (let desde = 0; ; desde += MAX_FILAS) {
+    const r = await db.tabla('employees', 'id,email,empresa_id,first_name,last_name,status')
+      .eq('empresa_id', empresaId)
+      .eq('status', 'active')
+      .order('id')
+      .range(desde, desde + MAX_FILAS - 1)
+    if (r.error) falla('las personas de la empresa')
+    const pagina = (r.data ?? []) as (FilaNombre & { email: string | null; status: string })[]
+    for (const f of pagina) {
+      const email = normalizarEmail(f.email ?? '')
+      if (f.empresa_id !== empresaId || f.status !== 'active' || !email) continue
+      fichas.set(f.id, { employeeId: f.id, email, empresaId, nombre: nombreDe(f) })
+    }
+    if (pagina.length < MAX_FILAS) break
+  }
+  return [...fichas.values()]
+}
+
+/**
+ * A quién se puede designar en el caso (Ruling 9): ficha activa en la empresa del caso y, además,
+ * receptora de esa empresa o con fila explícita admin_rrhh/analista_rrhh de RRHH (usuario activo);
+ * menos quien está en conflicto (involucrado, su cadena de mando, quien reportó, quien se excusó) y
+ * quien ya está designado. Por nombre. SOLO SERVIDOR: lleva correos.
+ */
+export async function getCandidatosDesignables(ctx: ContextoCasos, caso: FilaCaso): Promise<CandidatoDesignable[]> {
+  if (!alcanzaAEmpresa(ctx.ambito, caso.empresaId)) return []
+  const [receptores, conRol, fichas, aristas] = await Promise.all([
+    getReceptoresPorEmpresa(ctx.ambito),
+    correosConRolDesignable(),
+    fichasDeLaEmpresa(ctx.ambito, caso.empresaId),
+    getAristasMando(),
+  ])
+  // Sin organigrama completo la jefatura de un involucrado no se detecta: falla cerrado.
+  if (aristas.length === 0) falla('el organigrama')
+  if (aristas.length >= MAX_FILAS) falla(`el organigrama: pasa de ${MAX_FILAS} fichas y pudo llegar recortado`)
+  const deReceptores = new Set((receptores.get(caso.empresaId) ?? []).map(r => r.employeeId))
+  const yaDesignados = new Set(caso.hechos.designados.map(d => d.employeeId))
+  const posibles = fichas.filter(f => (deReceptores.has(f.employeeId) || conRol.has(f.email)) && !yaDesignados.has(f.employeeId))
+  return designables(caso.hechos, posibles, aristas).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+}
+
+/** Una designación nueva (el día lo pone la base). Lanza con un error propio. */
+export async function designarEn(casoId: string, employeeId: string, porEmail: string): Promise<void> {
+  const { error } = await getSupabase().from('rrhh_caso_designados').insert({
+    caso_id: casoId, employee_id: employeeId, designado_por_email: porEmail,
+  })
+  if (error) throw new Error('No se pudo designar')
+}
+
+/** Quita la designación vigente de esa persona (nada se borra: día y correo de quien la quita). */
+export async function quitarDesignacionEn(casoId: string, employeeId: string, porEmail: string, hoy: string): Promise<void> {
+  const r = await getSupabase().from('rrhh_caso_designados')
+    .update({ quitado_dia: hoy, quitado_por_email: porEmail })
+    .eq('caso_id', casoId).eq('employee_id', employeeId).is('quitado_dia', null)
+    .select('id')
+  if (r.error || !r.data || r.data.length === 0) throw new Error('No se pudo quitar la designación')
+}
+
+/** Un mensaje de RRHH en la cronología, con su autor, por `rrhh_casos_mensaje`. */
+export async function mensajeDeRrhh(
+  casoId: string, tipo: 'nota_interna' | 'a_quien_reporta', texto: string, autor: string,
+): Promise<void> {
+  const { error } = await getSupabase().rpc('rrhh_casos_mensaje', { p_caso: casoId, p_tipo: tipo, p_texto: texto, p_autor: autor })
+  if (error) throw new Error('No se pudo guardar el mensaje')
+}
+
+/**
+ * Cambia el estado del caso con el estado de partida en el WHERE: si otro lo movió antes, no se
+ * toca ninguna fila y lanza (nunca se reescribe una resolución ya cerrada).
+ */
+export async function cambiarEstadoEn(
+  ctx: ContextoCasos, casoId: string, desde: EstadoCaso, cambios: Record<string, string> & { estado: EstadoCaso },
+): Promise<void> {
+  const error = await clienteConAmbito(ctx.ambito).escribir('rrhh_casos', casoId, cambios, 'El caso', { estado: desde })
+  if (error) throw new Error('No se pudo cambiar el estado del caso')
+}
+
+/** Un documento de ESE caso (path y nombre), o null. */
+export async function documentoDelCaso(casoId: string, documentoId: string): Promise<{ storagePath: string; nombre: string } | null> {
+  if (!esUuid(documentoId)) return null
+  const id = documentoId.toLowerCase()
+  const r = await getSupabase().from('rrhh_caso_documentos').select('id,caso_id,storage_path,nombre')
+    .eq('id', id).eq('caso_id', casoId).order('id')
+  const doc = filasDe<{ id: string; caso_id: string; storage_path: string; nombre: string }>(r, 'el documento')
+    .find(f => f.id === id && f.caso_id === casoId)
+  return doc ? { storagePath: doc.storage_path, nombre: doc.nombre } : null
 }
 
 // ════════════════════════════════════════════════════════════════════════════════

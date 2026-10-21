@@ -5,6 +5,7 @@ import { saneadoDeNombre } from '@/lib/rrhh/documentos'
 import { esUuid } from '@/lib/rrhh/tramites/guard-tramites'
 import { adjuntoSchema, type Adjunto } from './esquemas'
 import { registrarFallo } from './registro'
+import { MAX_ADJUNTOS } from './tipos'
 
 /**
  * Los adjuntos de un caso en Storage y en `rrhh_caso_documentos`.
@@ -27,6 +28,12 @@ import { registrarFallo } from './registro'
 
 const PATH_ADJUNTO = /^casos\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+/**
+ * Topes propios: los paths pueden venir del navegador (un reporte fallido, un documento de RRHH), así
+ * que el tope no depende de quien llama. Se descartan como mucho 10 objetos y se registran como mucho
+ * `MAX_ADJUNTOS` por llamada; lo que pasa del tope cuenta como no guardado.
+ */
+const MAX_A_DESCARTAR = 10
 
 /** El objeto de un adjunto: `casos/<uuid v4>`. Lanza con cualquier otra cosa. */
 export function rutaAdjuntoCaso(uuid: string): string {
@@ -57,7 +64,7 @@ async function borrar(paths: readonly string[]): Promise<void> {
  */
 export async function descartarAdjuntos(paths: readonly string[]): Promise<void> {
   try {
-    const validos = [...new Set(paths.filter(p => PATH_ADJUNTO.test(p)))]
+    const validos = [...new Set(paths.slice(0, MAX_A_DESCARTAR).filter(p => PATH_ADJUNTO.test(p)))]
     if (validos.length === 0) return
     const ya = await registrados(validos)
     await borrar(validos.filter(p => !ya.has(p)))
@@ -84,7 +91,7 @@ export async function registrarAdjuntos(
   try {
     // adjuntoSchema ya aplica MAX_BYTES y TIPOS_PERMITIDOS (los de validarDocumento), con mensajes
     // que no repiten el nombre del archivo.
-    const formados = adjuntos.map(a => {
+    const formados = adjuntos.slice(0, MAX_ADJUNTOS).map(a => {
       const p = adjuntoSchema.safeParse(a)
       return p.success ? p.data : null
     })
