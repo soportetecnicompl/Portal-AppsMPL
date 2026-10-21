@@ -46,7 +46,11 @@ export function CatalogosView({ empresas, empresaActiva, departamentos, centrosC
   const [editandoCentro, setEditandoCentro] = useState<{ id: string; codigo: string; nombre: string } | null>(null)
   const [nuevoPuesto, setNuevoPuesto] = useState({ nombre: '', descripcion: '', departamento_id: '' })
   const [editandoPuesto, setEditandoPuesto] =
-    useState<{ id: string; nombre: string; descripcion: string; departamento_id: string } | null>(null)
+    useState<{
+      id: string; nombre: string; descripcion: string; departamento_id: string
+      /** Texto, no número: un campo numérico vacío o a medio escribir no puede ser `NaN`. */
+      salario_min: string; salario_max: string
+    } | null>(null)
   const [fusion, setFusion] = useState<{ origen: Departamento } | null>(null)
   /**
    * La edición de un departamento. Antes se llamaba `renombrando` y sólo llevaba el nombre — la
@@ -462,13 +466,32 @@ export function CatalogosView({ empresas, empresaActiva, departamentos, centrosC
                       <option key={d.id} value={d.id}>{d.nombre}{d.activo ? '' : ' (inactivo)'}</option>
                     ))}
                   </select>
+                  {/* La banda solo existe en la rama con compensación: sin el permiso ni se pide. */}
+                  {p.compensacion && (
+                    <>
+                      <input type="number" min={0} step="0.01" inputMode="decimal" className={`${INP} max-w-[8rem]`}
+                        placeholder="Mínimo" aria-label="Salario mínimo de la banda"
+                        value={editandoPuesto.salario_min}
+                        onChange={e => setEditandoPuesto({ ...editandoPuesto, salario_min: e.target.value })} />
+                      <input type="number" min={0} step="0.01" inputMode="decimal" className={`${INP} max-w-[8rem]`}
+                        placeholder="Máximo" aria-label="Salario máximo de la banda"
+                        value={editandoPuesto.salario_max}
+                        onChange={e => setEditandoPuesto({ ...editandoPuesto, salario_max: e.target.value })} />
+                    </>
+                  )}
                   <button disabled={isPending || !editandoPuesto.nombre.trim()}
                     onClick={() => {
+                      // Vacío = sin banda (null). Solo se manda la banda si la fila la trae.
+                      const num = (t: string) => (t.trim() === '' ? null : Number(t))
                       correr(
                         () => actualizarPuesto(p.id, {
                           nombre: editandoPuesto.nombre,
                           descripcion: editandoPuesto.descripcion,
                           departamento_id: editandoPuesto.departamento_id || null,
+                          ...(p.compensacion && {
+                            salario_min: num(editandoPuesto.salario_min),
+                            salario_max: num(editandoPuesto.salario_max),
+                          }),
                         }),
                         'Puesto actualizado',
                       )
@@ -499,6 +522,8 @@ export function CatalogosView({ empresas, empresaActiva, departamentos, centrosC
                       nombre: p.nombre,
                       descripcion: p.descripcion ?? '',
                       departamento_id: p.departamento_id ?? '',
+                      salario_min: p.compensacion && p.salario_min != null ? String(p.salario_min) : '',
+                      salario_max: p.compensacion && p.salario_max != null ? String(p.salario_max) : '',
                     })}
                     className={`text-ink-40 hover:text-brand-100 transition-colors ${hayBanda ? '' : 'ml-auto'}`}
                     aria-label={`Editar ${p.nombre}`}>
