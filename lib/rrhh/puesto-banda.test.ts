@@ -44,3 +44,22 @@ describe('asignarPuesto: un puesto desactivado no se asigna', () => {
     expect(bloqueAsignar).toContain('if (puestoId) {')
   })
 })
+
+describe('eliminarPuesto: no borra un puesto en uso', () => {
+  const ini = fuente.indexOf('export async function eliminarPuesto')
+  const bloqueEliminar = fuente.slice(ini, fuente.indexOf('// ─── Centros de costo'))
+
+  it('cuenta personas y competencias ANTES de borrar', () => {
+    const borra = bloqueEliminar.indexOf('.delete()')
+    expect(borra).toBeGreaterThan(-1)
+    for (const t of ["from('employees')", "from('rrhh_competencias')"]) {
+      const i = bloqueEliminar.indexOf(t)
+      expect(i, `no consulta ${t}`).toBeGreaterThan(-1)
+      expect(i).toBeLessThan(borra)
+    }
+  })
+
+  it('si no pudo comprobar el uso, no borra', () => {
+    expect(bloqueEliminar).toContain('No se pudo comprobar si el puesto está en uso')
+  })
+})
