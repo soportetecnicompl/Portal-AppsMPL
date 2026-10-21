@@ -355,7 +355,7 @@ export function EvaluacionesView({
                         {e.estado === 'borrador' && puedeCrear && (
                           <button type="button" onClick={() => enviar(e.id)}
                                   disabled={isPending || e.progreso.faltan.length > 0}
-                                  className="text-xs px-2.5 py-1 rounded-sm bg-brand-100 text-ink-0 hover:bg-brand-hover disabled:opacity-50 transition-colors inline-flex items-center gap-1.5">
+                                  className="min-h-11 md:min-h-0 text-xs px-2.5 py-1 rounded-sm bg-brand-100 text-ink-0 hover:bg-brand-hover disabled:opacity-50 transition-colors inline-flex items-center gap-1.5">
                             <Send className="w-3 h-3" strokeWidth={2} aria-hidden />
                             Enviar al colaborador
                           </button>
@@ -367,7 +367,7 @@ export function EvaluacionesView({
                         )}
                         {e.estado === 'borrador' && puedeBorrar && (
                           <button type="button" onClick={() => borrar(e.id)} disabled={isPending}
-                                  className="text-xs px-2.5 py-1 rounded-sm border border-brand-20 text-ink-60 hover:border-error-150 hover:text-error-150 disabled:opacity-50 transition-colors inline-flex items-center gap-1.5">
+                                  className="min-h-11 md:min-h-0 text-xs px-2.5 py-1 rounded-sm border border-brand-20 text-ink-60 hover:border-error-150 hover:text-error-150 disabled:opacity-50 transition-colors inline-flex items-center gap-1.5">
                             <Trash2 className="w-3 h-3" strokeWidth={2} aria-hidden />
                             Borrar borrador
                           </button>
@@ -379,17 +379,17 @@ export function EvaluacionesView({
                                    placeholder="Tu comentario (opcional)"
                                    onChange={ev => setComentarioFirma(ev.target.value)} />
                             <button type="button" onClick={() => firmar(e.id)} disabled={isPending}
-                                    className="text-xs px-2.5 py-1 rounded-sm bg-success-150 text-ink-0 hover:opacity-90 disabled:opacity-50 transition-opacity shrink-0">
+                                    className="min-h-11 md:min-h-0 text-xs px-2.5 py-1 rounded-sm bg-success-150 text-ink-0 hover:opacity-90 disabled:opacity-50 transition-opacity shrink-0">
                               Firmar
                             </button>
                             <button type="button" onClick={() => { setFirmando(null); setComentarioFirma('') }}
-                                    className="text-xs px-2 py-1 text-ink-40 hover:text-ink-100 transition-colors shrink-0">
+                                    className="min-h-11 md:min-h-0 text-xs px-2 py-1 text-ink-40 hover:text-ink-100 transition-colors shrink-0">
                               Cancelar
                             </button>
                           </div>
                         ) : (
                           <button type="button" onClick={() => setFirmando(e.id)}
-                                  className="text-xs px-2.5 py-1 rounded-sm border border-success-150/40 text-success-150 hover:bg-success-10 transition-colors inline-flex items-center gap-1.5">
+                                  className="min-h-11 md:min-h-0 text-xs px-2.5 py-1 rounded-sm border border-success-150/40 text-success-150 hover:bg-success-10 transition-colors inline-flex items-center gap-1.5">
                             <PenLine className="w-3 h-3" strokeWidth={2} aria-hidden />
                             Firmar mi evaluación
                           </button>
