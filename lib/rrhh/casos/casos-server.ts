@@ -540,26 +540,35 @@ async function involucradosDe(casoId: string): Promise<FilaInvolucrado[]> {
 const nombresDeInvolucrados = (filas: readonly FilaInvolucrado[], nombres: ReadonlyMap<string, string>) =>
   filas.map(f => (f.employee_id ? (nombres.get(f.employee_id) ?? FUERA_DEL_PADRON) : (f.nombre_libre ?? FUERA_DEL_PADRON)))
 
+/**
+ * Quién subió cada documento. El receptor (Rulings 7 y 19) solo ve lo que trajo quien reporta: lo que
+ * subió RRHH es parte de la atención, y un gestor que quita a todos los designados vuelve a ser
+ * receptor sin ganar acceso a eso.
+ */
+type DeQuien = 'todos' | 'quien_reporta'
+
 /** Los documentos del caso (id y nombre), por día y luego por id. */
-async function documentosDe(casoId: string): Promise<{ id: string; nombre: string }[]> {
-  const r = await getSupabase().from('rrhh_caso_documentos').select('id,caso_id,nombre,creado_dia')
-    .eq('caso_id', casoId).order('creado_dia').order('id')
-  return filasDe<{ id: string; caso_id: string; nombre: string; creado_dia: string }>(r, 'los documentos')
-    .filter(f => f.caso_id === casoId)
+async function documentosDe(casoId: string, deQuien: DeQuien): Promise<{ id: string; nombre: string }[]> {
+  let q = getSupabase().from('rrhh_caso_documentos').select('id,caso_id,nombre,creado_dia,subido_por').eq('caso_id', casoId)
+  if (deQuien === 'quien_reporta') q = q.eq('subido_por', 'quien_reporta')
+  const r = await q.order('creado_dia').order('id')
+  return filasDe<{ id: string; caso_id: string; nombre: string; creado_dia: string; subido_por: string }>(r, 'los documentos')
+    .filter(f => f.caso_id === casoId && (deQuien === 'todos' || f.subido_por === 'quien_reporta'))
     .sort((a, b) => (a.creado_dia === b.creado_dia ? porId(a, b) : a.creado_dia < b.creado_dia ? -1 : 1))
     .map(f => ({ id: f.id, nombre: f.nombre }))
 }
 
 /**
  * Lo que ve el receptor al abrir (Ruling 19): tipo, semana, fecha de los hechos, descripción,
- * involucrados y documentos. Nunca quién reportó, ni el código, ni la resolución. El llamador ya
- * comprobó `abrir_recepcion` y la declaración, y dejó `abrir` en el rastro.
+ * involucrados y los documentos de quien reporta (nunca los de RRHH). Nunca quién reportó, ni el
+ * código, ni la resolución. El llamador ya comprobó `abrir_recepcion` y la declaración, y dejó
+ * `abrir` en el rastro.
  */
 export async function vistaDeRecepcion(ctx: ContextoCasos, caso: FilaCaso): Promise<VistaRecepcion> {
   const [contenido, involucrados, documentos] = await Promise.all([
     leerContenido<{ descripcion: string; fecha_hechos: string | null }>(ctx, caso, 'descripcion,fecha_hechos'),
     involucradosDe(caso.id),
-    documentosDe(caso.id),
+    documentosDe(caso.id, 'quien_reporta'),
   ])
   const nombres = await nombresDe(ctx.ambito, involucrados.flatMap(f => (f.employee_id ? [f.employee_id] : [])))
   return {
@@ -594,7 +603,7 @@ export async function getVistaAtencion(ctx: ContextoCasos, id: string): Promise<
     leerContenido<{ descripcion: string; fecha_hechos: string | null; resolucion: string | null; resuelto_dia: string | null }>(
       ctx, caso, 'descripcion,fecha_hechos,resolucion,resuelto_dia'),
     involucradosDe(caso.id),
-    documentosDe(caso.id),
+    documentosDe(caso.id, 'todos'),
     r,
   ])
   const mensajes = filasDe<FilaMensaje>(respuesta, 'los mensajes').filter(m => m.caso_id === caso.id).sort((a, b) => a.n - b.n)
@@ -741,14 +750,21 @@ export async function cambiarEstadoEn(
   if (error) throw new Error('No se pudo cambiar el estado del caso')
 }
 
-/** Un documento de ESE caso (path y nombre), o null. */
-export async function documentoDelCaso(casoId: string, documentoId: string): Promise<{ storagePath: string; nombre: string } | null> {
+/**
+ * Un documento de ESE caso (path y nombre), o null. Con `quien_reporta`, uno de RRHH da null, igual
+ * que uno que no existe.
+ */
+export async function documentoDelCaso(
+  casoId: string, documentoId: string, deQuien: DeQuien,
+): Promise<{ storagePath: string; nombre: string } | null> {
   if (!esUuid(documentoId)) return null
   const id = documentoId.toLowerCase()
-  const r = await getSupabase().from('rrhh_caso_documentos').select('id,caso_id,storage_path,nombre')
-    .eq('id', id).eq('caso_id', casoId).order('id')
-  const doc = filasDe<{ id: string; caso_id: string; storage_path: string; nombre: string }>(r, 'el documento')
-    .find(f => f.id === id && f.caso_id === casoId)
+  let q = getSupabase().from('rrhh_caso_documentos').select('id,caso_id,storage_path,nombre,subido_por')
+    .eq('id', id).eq('caso_id', casoId)
+  if (deQuien === 'quien_reporta') q = q.eq('subido_por', 'quien_reporta')
+  const r = await q.order('id')
+  const doc = filasDe<{ id: string; caso_id: string; storage_path: string; nombre: string; subido_por: string }>(r, 'el documento')
+    .find(f => f.id === id && f.caso_id === casoId && (deQuien === 'todos' || f.subido_por === 'quien_reporta'))
   return doc ? { storagePath: doc.storage_path, nombre: doc.nombre } : null
 }
 

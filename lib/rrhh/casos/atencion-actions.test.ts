@@ -261,7 +261,7 @@ describe('el respaldo', () => {
     expect(bandeja).toHaveLength(1)
     expect(bandeja[0]).toMatchObject({ id: C1, relacion: 'respaldo' })
     declarado(ADMIN, C1)
-    documentos.push({ id: DOC, caso_id: C1, storage_path: PATH_DOC, nombre: 'acta.pdf', creado_dia: '2026-10-20' })
+    documentos.push({ id: DOC, caso_id: C1, storage_path: PATH_DOC, nombre: 'acta.pdf', creado_dia: '2026-10-20', subido_por: 'quien_reporta' })
     expect(await abrirParaRecibir(C1)).toEqual(CASO_NO_EXISTE)
     expect(await descargarDocumentoCaso(C1, DOC)).toEqual(CASO_NO_EXISTE)
     expect(await escribirEnCaso(C1, 'nota_interna', 'Hola')).toEqual(CASO_NO_EXISTE)
@@ -388,9 +388,9 @@ describe('la recepción', () => {
     como(RITA)
     declarado(RITA, C1)
     documentos.push(
-      { id: 'd2d2d2d2-d2d2-4d2d-8d2d-d2d2d2d2d2d2', caso_id: C1, storage_path: PATH_DOC, nombre: 'b.pdf', creado_dia: '2026-10-20' },
-      { id: DOC, caso_id: C1, storage_path: PATH_DOC, nombre: 'a.pdf', creado_dia: '2026-10-20' },
-      { id: 'd3d3d3d3-d3d3-4d3d-8d3d-d3d3d3d3d3d3', caso_id: C2, storage_path: PATH_DOC, nombre: 'ajeno.pdf', creado_dia: '2026-10-19' },
+      { id: 'd2d2d2d2-d2d2-4d2d-8d2d-d2d2d2d2d2d2', caso_id: C1, storage_path: PATH_DOC, nombre: 'b.pdf', creado_dia: '2026-10-20', subido_por: 'quien_reporta' },
+      { id: DOC, caso_id: C1, storage_path: PATH_DOC, nombre: 'a.pdf', creado_dia: '2026-10-20', subido_por: 'quien_reporta' },
+      { id: 'd3d3d3d3-d3d3-4d3d-8d3d-d3d3d3d3d3d3', caso_id: C2, storage_path: PATH_DOC, nombre: 'ajeno.pdf', creado_dia: '2026-10-19', subido_por: 'quien_reporta' },
     )
     const r = await abrirParaRecibir(C1)
     if (!r.ok) throw new Error(r.error)
@@ -426,7 +426,7 @@ describe('la recepción', () => {
     declarado(RITA, C2)
     const fila = (await getBandeja(await requireCasos())).find(f => f.id === C2)
     expect(fila).toMatchObject({ relacion: 'gestor', designados: [{ employeeId: DANI, nombre: 'Dani Designado' }] })
-    documentos.push({ id: DOC, caso_id: C2, storage_path: PATH_DOC, nombre: 'acta.pdf', creado_dia: '2026-10-20' })
+    documentos.push({ id: DOC, caso_id: C2, storage_path: PATH_DOC, nombre: 'acta.pdf', creado_dia: '2026-10-20', subido_por: 'quien_reporta' })
     expect(await abrirParaRecibir(C2)).toEqual(CASO_NO_EXISTE)
     expect(await descargarDocumentoCaso(C2, DOC)).toEqual(CASO_NO_EXISTE)
     expect(await escribirEnCaso(C2, 'nota_interna', 'Hola')).toEqual(CASO_NO_EXISTE)
@@ -732,8 +732,8 @@ describe('la cronología y el cierre', () => {
     casos[1] = { ...casos[1], reportado_por_employee_id: ANA, codigo_hash: null }
     mensajes.push(
       { id: 'm2', caso_id: C2, n: 2, tipo: 'de_quien_reporta', texto: 'Respuesta', autor_employee_id: null, creado_dia: '2026-10-21' },
-      { id: 'm1', caso_id: C2, n: 1, tipo: 'nota_interna', texto: 'Nota', autor_employee_id: DANI, creado_dia: '2026-10-20' },
-      { id: 'm3', caso_id: C1, n: 1, tipo: 'nota_interna', texto: 'De otro caso', autor_employee_id: RITA, creado_dia: '2026-10-20' },
+      { id: 'm1', caso_id: C2, n: 1, tipo: 'nota_interna', texto: 'Nota', autor_employee_id: DANI, creado_dia: '2026-10-20', subido_por: 'quien_reporta' },
+      { id: 'm3', caso_id: C1, n: 1, tipo: 'nota_interna', texto: 'De otro caso', autor_employee_id: RITA, creado_dia: '2026-10-20', subido_por: 'quien_reporta' },
     )
     como(DANI)
     const ctx = await requireCasos()
@@ -803,7 +803,7 @@ describe('los documentos', () => {
     })
     expect(m.revalidatePath).toHaveBeenCalledWith('/portales/rrhh/casos')
 
-    documentos.push({ id: DOC, caso_id: C2, storage_path: u.path, nombre: 'acta_de_Ana.pdf', creado_dia: '2026-10-21' })
+    documentos.push({ id: DOC, caso_id: C2, storage_path: u.path, nombre: 'acta_de_Ana.pdf', creado_dia: '2026-10-21', subido_por: 'rrhh' })
     expect(await descargarDocumentoCaso(C2, DOC.toUpperCase())).toEqual({ ok: true, url: `https://firmada.test/${u.path}` })
     expect(almacen.firmadas).toEqual([{ path: u.path, segundos: 60, opciones: { download: 'acta_de_Ana.pdf' } }])
     expect(accionesDelRastro().at(-1)).toEqual({ caso_id: C2, actor_email: 'dani@mpl.hn', accion: 'abrir', objetivo_employee_id: null })
@@ -811,7 +811,7 @@ describe('los documentos', () => {
 
   it('el receptor ya declarado descarga; sin declarar, no', async () => {
     como(RITA)
-    documentos.push({ id: DOC, caso_id: C1, storage_path: PATH_DOC, nombre: 'Adjunto 1', creado_dia: '2026-10-20' })
+    documentos.push({ id: DOC, caso_id: C1, storage_path: PATH_DOC, nombre: 'Adjunto 1', creado_dia: '2026-10-20', subido_por: 'quien_reporta' })
     expect(await descargarDocumentoCaso(C1, DOC)).toEqual(SIN_DECLARAR)
     expect(almacen.firmadas).toEqual([])
     declarado(RITA, C1)
@@ -819,10 +819,49 @@ describe('los documentos', () => {
     expect(almacen.firmadas[0]!.opciones).toEqual({ download: 'Adjunto 1' })
   })
 
+  it('el gestor que quita a todos no ve ni descarga los documentos de RRHH', async () => {
+    const DOC_RRHH = 'd4d4d4d4-d4d4-4d4d-8d4d-d4d4d4d4d4d4'
+    documentos.push(
+      { id: DOC, caso_id: C2, storage_path: PATH_DOC, nombre: 'Adjunto 1', creado_dia: '2026-10-19', subido_por: 'quien_reporta' },
+      { id: DOC_RRHH, caso_id: C2, storage_path: 'casos/b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2', nombre: 'acta interna.pdf', creado_dia: '2026-10-20', subido_por: 'rrhh' },
+    )
+    como(RITA)
+    expect(await quitarDesignadoDeCaso(C2, DANI)).toEqual({ ok: true })
+    designados[0] = { ...designados[0], quitado_dia: '2026-10-21' } // lo que hizo la base
+    declarado(RITA, C2)
+    const r = await abrirParaRecibir(C2)
+    if (!r.ok) throw new Error(r.error)
+    expect(r.vista.documentos).toEqual([{ id: DOC, nombre: 'Adjunto 1' }])
+    expect(JSON.stringify(r)).not.toContain('acta interna')
+    expect(doble.de('rrhh_caso_documentos', 'select').at(-1)!.filtros).toContain('eq:subido_por=quien_reporta')
+    const firmadasAntes = almacen.firmadas.length
+    expect(await descargarDocumentoCaso(C2, DOC_RRHH)).toEqual(DOC_NO_EXISTE)
+    expect(almacen.firmadas).toHaveLength(firmadasAntes)
+    // El de RRHH da lo mismo que uno que no existe: no se sabe que está ahí.
+    expect(await descargarDocumentoCaso(C2, INEXISTENTE)).toEqual(DOC_NO_EXISTE)
+  })
+
+  it('el receptor sí ve y descarga los de quien reporta; el designado, también los de RRHH', async () => {
+    const DOC_RRHH = 'd4d4d4d4-d4d4-4d4d-8d4d-d4d4d4d4d4d4'
+    documentos.push(
+      { id: DOC, caso_id: C1, storage_path: PATH_DOC, nombre: 'Adjunto 1', creado_dia: '2026-10-20', subido_por: 'quien_reporta' },
+      { id: DOC_RRHH, caso_id: C2, storage_path: PATH_DOC, nombre: 'acta interna.pdf', creado_dia: '2026-10-20', subido_por: 'rrhh' },
+    )
+    como(RITA)
+    declarado(RITA, C1)
+    expect(await descargarDocumentoCaso(C1, DOC)).toEqual({ ok: true, url: `https://firmada.test/${PATH_DOC}` })
+    const lecturasAntes = doble.de('rrhh_caso_documentos', 'select').length
+    como(DANI)
+    declarado(DANI, C2)
+    expect(await descargarDocumentoCaso(C2, DOC_RRHH)).toEqual({ ok: true, url: `https://firmada.test/${PATH_DOC}` })
+    expect((await getVistaAtencion(await requireCasos(), C2))!.documentos).toEqual([{ id: DOC_RRHH, nombre: 'acta interna.pdf' }])
+    expect(doble.de('rrhh_caso_documentos', 'select').slice(lecturasAntes).some(a => a.filtros.includes('eq:subido_por=quien_reporta'))).toBe(false)
+  })
+
   it('un documento de otro caso, inexistente o con id inválido no se descarga', async () => {
     como(DANI)
     declarado(DANI, C2)
-    documentos.push({ id: DOC, caso_id: C1, storage_path: PATH_DOC, nombre: 'ajeno.pdf', creado_dia: '2026-10-20' })
+    documentos.push({ id: DOC, caso_id: C1, storage_path: PATH_DOC, nombre: 'ajeno.pdf', creado_dia: '2026-10-20', subido_por: 'quien_reporta' })
     expect(await descargarDocumentoCaso(C2, DOC)).toEqual(DOC_NO_EXISTE)
     expect(await descargarDocumentoCaso(C2, INEXISTENTE)).toEqual(DOC_NO_EXISTE)
     expect(await descargarDocumentoCaso(C2, 'no-es-uuid')).toEqual(DOC_NO_EXISTE)
@@ -833,7 +872,7 @@ describe('los documentos', () => {
   it('si Storage no firma, error genérico', async () => {
     como(DANI)
     declarado(DANI, C2)
-    documentos.push({ id: DOC, caso_id: C2, storage_path: PATH_DOC, nombre: 'a.pdf', creado_dia: '2026-10-20' })
+    documentos.push({ id: DOC, caso_id: C2, storage_path: PATH_DOC, nombre: 'a.pdf', creado_dia: '2026-10-20', subido_por: 'quien_reporta' })
     almacen.errorFirmada = { message: 'storage caído' }
     expect(await descargarDocumentoCaso(C2, DOC)).toEqual({ ok: false, error: 'No se pudo preparar el archivo, inténtalo de nuevo' })
     expect(consola.mock.calls).toEqual([['[casos] falló: documento']])

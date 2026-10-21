@@ -249,12 +249,14 @@ export async function registrarDocumentoCaso(casoId: string, adjunto: unknown): 
   })
 }
 
-/** URL de 60 s con el nombre del documento. Solo el designado o el receptor, ya declarados. */
+/** URL de 60 s con el nombre del documento. Solo el designado (todos) o el receptor (los de quien reporta), ya declarados. */
 export async function descargarDocumentoCaso(casoId: string, documentoId: string): Promise<{ ok: true; url: string } | Fallo> {
   const abre = (r: Relacion) => puede(r, 'leer_completo') || puede(r, 'abrir_recepcion')
   return enCaso('documento', ERROR_DOCUMENTO, casoId, abre, async (ctx, resuelta) => {
     if (!(await yaDeclaro(resuelta.caso.id, ctx.email))) return SIN_DECLARAR
-    const doc = await documentoDelCaso(resuelta.caso.id, documentoId)
+    // El receptor solo descarga lo que trajo quien reporta; uno de RRHH es, para él, uno que no existe.
+    const deQuien = puede(resuelta.relacion, 'leer_completo') ? 'todos' : 'quien_reporta'
+    const doc = await documentoDelCaso(resuelta.caso.id, documentoId, deQuien)
     if (!doc) return DOC_NO_EXISTE
     await dejarRastro(ctx, resuelta, 'abrir')
     const { data, error } = await getSupabase().storage.from(BUCKET).createSignedUrl(doc.storagePath, 60, { download: doc.nombre })
