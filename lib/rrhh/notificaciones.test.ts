@@ -142,6 +142,7 @@ describe('claseDe y hrefDe', () => {
     expect(hrefDe('incapacidad_resuelta')).toBe('/portales/rrhh/incapacidades')
     expect(hrefDe('tramite_nuevo')).toBe('/portales/rrhh/tramites')
     expect(hrefDe('tramite_resuelto')).toBe('/portales/rrhh/mis-tramites')
+    expect(hrefDe('caso_novedad')).toBe('/portales/rrhh/casos')
   })
 
   it('la clase sale del prefijo del tipo', () => {

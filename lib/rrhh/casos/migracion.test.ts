@@ -1,0 +1,206 @@
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { TABLAS_CON_EMPRESA } from '@/lib/empresas/tablas'
+
+/**
+ * La migración de Casos, leída como texto (además se prueba en Docker, Task 2).
+ *
+ * El anonimato de un reporte no lo sostiene ningún tipo de TypeScript: lo sostiene el esquema. Una
+ * columna con hora, un id secuencial o una FK a `employees` agregados en una migración futura
+ * permitirían ligar un reporte anónimo con quien lo hizo sin tocar una línea de código. Por eso se
+ * fija acá, contra el SQL.
+ *
+ * Se quitan los comentarios `--` antes de buscar (el encabezado explica justamente lo que NO hay).
+ * Ninguna búsqueda depende del fin de línea: los helpers toleran CRLF.
+ */
+const SQL = readFileSync('supabase/migrations/20261022000000_rrhh_casos.sql', 'utf8')
+const VERIFICADOR = readFileSync('supabase/migrations/verificar-20261022-casos.sql', 'utf8')
+const codigo = SQL.replace(/--.*$/gm, '')
+
+/** El cuerpo de un `create table if not exists <nombre> (...)`, hasta el `);` al inicio de línea. */
+function tabla(nombre: string): string {
+  const m = codigo.match(new RegExp(`create table if not exists ${nombre} \\(([\\s\\S]*?)\\r?\\n\\);`))
+  expect(m, `no se encontró la tabla ${nombre}`).not.toBeNull()
+  return m![1]!
+}
+
+/** El cuerpo de una función, de su `create or replace` al `$$;` que la cierra. */
+function funcion(nombre: string): string {
+  const m = codigo.match(new RegExp(`create or replace function ${nombre}\\(([\\s\\S]*?)\\$\\$;`))
+  expect(m, `no se encontró la función ${nombre}`).not.toBeNull()
+  return m![1]!
+}
+
+const DEL_REPORTANTE = [
+  'rrhh_casos', 'rrhh_caso_involucrados', 'rrhh_caso_designados', 'rrhh_caso_mensajes', 'rrhh_caso_documentos',
+]
+
+/** Las nueve tablas y lo que service_role puede hacer en cada una (Ruling 3: nada se borra). */
+const PERMISOS: Record<string, string> = {
+  rrhh_casos: 'select, insert, update',
+  rrhh_caso_involucrados: 'select, insert',
+  rrhh_caso_designados: 'select, insert, update',
+  rrhh_caso_mensajes: 'select, insert',
+  rrhh_caso_documentos: 'select, insert',
+  rrhh_caso_accesos: 'select, insert',
+  rrhh_caso_receptores: 'select, insert, delete',
+  rrhh_caso_receptores_cambios: 'select, insert',
+  rrhh_caso_intentos: 'select, insert, update, delete',
+}
+const TABLAS = Object.keys(PERMISOS)
+
+const FIRMAS = [
+  'rrhh_casos_crear(uuid, text, text, date, uuid, text, jsonb)',
+  'rrhh_casos_mensaje(uuid, text, text, uuid)',
+  'rrhh_casos_tomar_avisos()',
+  'rrhh_caso_intento_fallido(text)',
+]
+
+describe('la migración de Casos', () => {
+  it('las cinco tablas que tocan al reportante no tienen columnas con hora', () => {
+    for (const t of DEL_REPORTANTE)
+      expect(tabla(t), t).not.toMatch(/\btimestamp(tz)?\b|\bnow\(\)/i)
+  })
+
+  it('ninguna sentencia agrega hora a las tablas del reportante, y sus días por defecto son de Honduras', () => {
+    const sentencias = codigo.split(';').filter((s) =>
+      DEL_REPORTANTE.some((t) => new RegExp(`alter table\\s+(if exists\\s+)?(only\\s+)?${t}\\s`, 'i').test(s)),
+    )
+    expect(sentencias.length).toBeGreaterThan(0)
+    // `at time zone` es la conversión al día de Honduras, no una columna con hora.
+    for (const s of sentencias) expect(s).not.toMatch(/\btimestamp(tz)?\b|\btime\b(?! zone)|add column/i)
+    for (const [t, c] of [
+      ['rrhh_casos', 'creado_dia'], ['rrhh_casos', 'actualizado_dia'], ['rrhh_caso_designados', 'designado_dia'],
+      ['rrhh_caso_mensajes', 'creado_dia'], ['rrhh_caso_documentos', 'creado_dia'],
+    ]) {
+      expect(codigo, `${t}.${c}`).toMatch(new RegExp(
+        `alter table ${t} alter column ${c} set default \\(now\\(\\) at time zone 'America/Tegucigalpa'\\)::date;`,
+      ))
+    }
+    expect(codigo).not.toMatch(/current_date/i)
+  })
+
+  it('ningún id es secuencial: ni serial ni identity ni sequence', () => {
+    expect(codigo).not.toMatch(/\b(big)?serial\b|generated\s+(always|by default)\s+as\s+identity|create\s+sequence/i)
+    expect(codigo).not.toMatch(/nextval/i)
+  })
+
+  it('ninguna tabla del caso referencia a employees', () => {
+    expect(codigo).not.toMatch(/references\s+(public\.)?employees\b/i)
+  })
+
+  it('las hijas apuntan a rrhh_casos sin cascada', () => {
+    for (const t of ['rrhh_caso_involucrados', 'rrhh_caso_designados', 'rrhh_caso_mensajes', 'rrhh_caso_documentos', 'rrhh_caso_accesos'])
+      expect(tabla(t), t).toMatch(/caso_id\s+uuid not null references rrhh_casos\(id\) on delete restrict/)
+    expect(codigo).not.toMatch(/on delete cascade/i)
+  })
+
+  it('un caso es con nombre o con código, nunca los dos ni ninguno', () => {
+    expect(codigo).toMatch(/rrhh_casos_nombre_o_codigo\s+check\s*\(\s*\(reportado_por_employee_id is null\)\s*<>\s*\(codigo_hash is null\)\s*\)/i)
+  })
+
+  it('el código se guarda solo como hash sha256 y es único', () => {
+    expect(codigo).toMatch(/rrhh_casos_codigo_hash_forma\s+check\s*\(\s*codigo_hash ~ '\^\[0-9a-f\]\{64\}\$'\s*\)/)
+    expect(codigo).toMatch(/create unique index rrhh_casos_codigo_hash_unico\s+on rrhh_casos \(codigo_hash\);/)
+  })
+
+  it('el adjunto se guarda como casos/<uuid>, sin nombre ni extensión', () => {
+    expect(codigo).toContain(
+      "rrhh_caso_documentos_path check (storage_path ~ '^casos/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')",
+    )
+  })
+
+  it('los checks y los índices se recrean siempre', () => {
+    for (const [, nombre] of codigo.matchAll(/add constraint (\w+)/g))
+      expect(codigo, nombre).toContain(`drop constraint if exists ${nombre};`)
+    for (const [, nombre] of codigo.matchAll(/create unique index (\w+)/g))
+      expect(codigo, nombre).toContain(`drop index if exists ${nombre};`)
+    expect(codigo).not.toMatch(/create (unique )?index if not exists/i)
+  })
+
+  it('service_role no tiene delete en las tablas del caso', () => {
+    for (const [, privs, t] of codigo.matchAll(/grant ([^;]*) on (rrhh_caso\w*) to service_role/gi))
+      if (!['rrhh_caso_receptores', 'rrhh_caso_intentos'].includes(t!)) expect(privs, t).not.toMatch(/delete/i)
+  })
+
+  it('ni anon ni authenticated reciben nada y las nueve tablas tienen RLS', () => {
+    for (const t of TABLAS) {
+      expect(codigo, t).toContain(`alter table ${t} enable row level security;`)
+      expect(codigo, t).toContain(`revoke all on ${t} from anon, authenticated;`)
+      // Los permisos por defecto de Supabase dan TODO a service_role: sin este revoke, el grant no quita nada.
+      expect(codigo, t).toContain(`revoke all on ${t} from service_role;`)
+      expect(codigo, t).toContain(`grant ${PERMISOS[t]} on ${t} to service_role;`)
+    }
+    expect(codigo).not.toMatch(/grant[^;]*\bto\b[^;]*\b(anon|authenticated|public)\b/i)
+    expect(codigo).not.toMatch(/create policy/i)
+  })
+
+  it('las cuatro funciones y los dos triggers son security invoker con search_path fijo', () => {
+    const cabeceras = [...codigo.matchAll(/create or replace function([\s\S]*?)as \$\$/gi)].map((m) => m[1]!)
+    expect(cabeceras).toHaveLength(6)
+    for (const c of cabeceras) {
+      expect(c).toMatch(/\bsecurity invoker\b/i)
+      expect(c).toMatch(/\bset search_path = public\b/i)
+    }
+    expect(codigo).not.toMatch(/security definer/i)
+    for (const f of FIRMAS) {
+      expect(codigo, f).toContain(`revoke all on function ${f} from public, anon, authenticated;`)
+      expect(codigo, f).toContain(`grant execute on function ${f} to service_role;`)
+    }
+    for (const t of ['rrhh_casos_reglas on rrhh_casos', 'rrhh_caso_designados_reglas on rrhh_caso_designados'])
+      expect(codigo, t).toContain(`drop trigger if exists ${t};`)
+  })
+
+  it('el reporte no se reescribe y el estado solo avanza', () => {
+    const f = funcion('rrhh_casos_reglas')
+    for (const c of ['id', 'empresa_id', 'tipo', 'descripcion', 'fecha_hechos', 'reportado_por_employee_id', 'codigo_hash', 'creado_dia'])
+      expect(f, c).toContain(`new.${c} is distinct from old.${c}`)
+    expect(f).toContain("old.estado = 'nuevo' and new.estado = 'en_atencion'")
+    expect(f).toContain("old.estado = 'en_atencion' and new.estado = 'resuelto'")
+    expect(f).toContain("old.estado = 'resuelto' and new.estado = 'archivado'")
+  })
+
+  it('un designado solo se quita, y una sola vez', () => {
+    const f = funcion('rrhh_caso_designados_reglas')
+    for (const c of ['id', 'caso_id', 'employee_id', 'designado_por_email', 'designado_dia'])
+      expect(f, c).toContain(`new.${c} is distinct from old.${c}`)
+    expect(f).toContain('old.quitado_dia is not null')
+  })
+
+  it('crear inserta el caso y sus involucrados con aviso pendiente, y rechaza involucrados mal formados', () => {
+    const f = funcion('rrhh_casos_crear')
+    expect(f).toMatch(/jsonb_typeof\(p_involucrados\) <> 'array'/)
+    expect(f).toMatch(/insert into rrhh_casos \(/)
+    expect(f).toMatch(/insert into rrhh_caso_involucrados \(/)
+    expect(f).toContain('v_hoy, v_hoy, true)')
+    expect(f).toMatch(/raise exception/)
+  })
+
+  it('el mensaje se numera por caso con el caso bloqueado', () => {
+    expect(funcion('rrhh_casos_mensaje')).toMatch(/for update/i)
+    expect(funcion('rrhh_casos_mensaje')).toMatch(/max\(n\)/i)
+    expect(funcion('rrhh_casos_mensaje')).toContain("v_estado in ('resuelto', 'archivado')")
+    expect(funcion('rrhh_casos_mensaje')).toContain("when p_tipo = 'de_quien_reporta' then true")
+  })
+
+  it('tomar los avisos los apaga y los devuelve en la misma sentencia', () => {
+    expect(funcion('rrhh_casos_tomar_avisos')).toMatch(/update rrhh_casos c\s+set aviso_pendiente = false[\s\S]*returning c\.id, c\.empresa_id/)
+  })
+
+  it('el intento fallido borra los días anteriores y suma al de hoy', () => {
+    const f = funcion('rrhh_caso_intento_fallido')
+    expect(f).toContain('delete from rrhh_caso_intentos where dia < v_hoy')
+    expect(f).toMatch(/on conflict \(clave\) do update/)
+  })
+
+  it('las tres tablas con empresa_id son de tenant', () => {
+    for (const t of ['rrhh_casos', 'rrhh_caso_receptores', 'rrhh_caso_receptores_cambios'])
+      expect(TABLAS_CON_EMPRESA, t).toContain(t)
+  })
+
+  it('el verificador cubre los catorce chequeos', () => {
+    for (let n = 1; n <= 14; n++)
+      expect(VERIFICADOR, `falta el chequeo ${n}`).toMatch(new RegExp(`select ${n}(,| as orden)`))
+    expect(VERIFICADOR).not.toMatch(/select 15(,| as orden)/)
+  })
+})

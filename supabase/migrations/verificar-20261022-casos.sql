@@ -1,0 +1,283 @@
+-- ============================================================
+-- Verificador de 20261022000000_rrhh_casos.sql
+-- ============================================================
+-- Se corre DESPUES de la migracion, en el SQL Editor de Supabase. SOLO LECTURA.
+-- Devuelve una fila por chequeo; si alguna dice FALLA, la migracion no quedo como se esperaba.
+--
+-- Molde: verificar-20261018-notificaciones.sql. No basta con que las cosas existan con el nombre
+-- correcto: un trigger con su nombre pero una funcion vacia, un check con su nombre pero debilitado o
+-- un grant de mas pasarian un chequeo por nombre. Por eso se compara la DEFINICION completa de los
+-- checks y de los indices unicos, a que funcion apunta cada trigger (tgfoid, por firma y esquema), que
+-- no tengan WHEN ni lista de columnas, y el cuerpo de cada funcion: sus fragmentos y ademas su md5.
+-- Los permisos se preguntan con has_*_privilege (lo que Postgres decide de verdad).
+--
+-- Lo que mas importa aqui es el anonimato: el chequeo 6 dice FALLA si alguna de las cinco tablas que
+-- tocan a quien reporta gana una columna con hora, o si alguna de las nueve gana un id secuencial; el
+-- 8, si alguna apunta a employees; el 4, si service_role gana un DELETE donde no debe.
+--
+-- tgtype: 1 = por fila, 2 = BEFORE, 16 = UPDATE. 19 = BEFORE por fila solo en update.
+-- Las definiciones esperadas son el texto de pg_get_constraintdef / pg_get_indexdef en Postgres 15 con
+-- los espacios normalizados; si una version futura lo imprime distinto, el chequeo 5, 7 o 13 dira FALLA
+-- con el texto sano: compararlo a ojo antes de alarmarse.
+--
+-- El chequeo 11 compara el md5 del cuerpo de cada funcion SIN comentarios y con los espacios
+-- normalizados (los fragmentos solos no ven un `if false then raise exception`). Los seis md5 los
+-- calcula la Task 2 en Docker con esta misma expresion; hasta entonces dicen md5-pendiente y el
+-- chequeo 11 dice FALLA. Si alguien cambia una funcion en una migracion nueva, esa migracion trae su
+-- propio verificador; este dira FALLA a proposito.
+--
+-- Si falta una tabla, el chequeo 1 dice FALLA y los demas la saltan (to_regclass) en vez de abortar.
+
+with tablas (nombre, del_reportante, permitidos) as (
+  values
+    ('rrhh_casos',                   true,  array['select', 'insert', 'update']),
+    ('rrhh_caso_involucrados',       true,  array['select', 'insert']),
+    ('rrhh_caso_designados',         true,  array['select', 'insert', 'update']),
+    ('rrhh_caso_mensajes',           true,  array['select', 'insert']),
+    ('rrhh_caso_documentos',         true,  array['select', 'insert']),
+    ('rrhh_caso_accesos',            false, array['select', 'insert']),
+    ('rrhh_caso_receptores',         false, array['select', 'insert', 'delete']),
+    ('rrhh_caso_receptores_cambios', false, array['select', 'insert']),
+    ('rrhh_caso_intentos',           false, array['select', 'insert', 'update', 'delete'])
+),
+existentes as (
+  select t.nombre, t.del_reportante, t.permitidos, to_regclass('public.' || t.nombre) as rel
+    from tablas t
+   where to_regclass('public.' || t.nombre) is not null
+),
+chequeos as (
+  select 1 as orden,
+         'Las nueve tablas de casos existen' as chequeo,
+         (select count(*)::int from existentes) as obtenido,
+         9 as esperado,
+         'Sin alguna de ellas, reportar o atender un caso falla' as por_que
+  union all
+  select 2, 'Las nueve tienen RLS activada y NINGUNA politica (pg_policies)',
+         (select count(*)::int from existentes e join pg_class c on c.oid = e.rel where c.relrowsecurity)
+         - (select count(*)::int from pg_policies
+             where schemaname = 'public' and tablename in (select nombre from tablas)),
+         9, 'Sin RLS, o con una politica, la clave anon podria leer un caso por la API'
+  union all
+  select 3, 'anon y authenticated no tienen NINGUN permiso sobre las nueve ni sobre sus columnas (has_table_privilege y has_any_column_privilege)',
+         (select count(*)::int
+            from existentes e
+            cross join (values ('anon'), ('authenticated')) as r (rol)
+            cross join (values ('select'), ('insert'), ('update'), ('delete'), ('truncate'), ('references'), ('trigger')) as p (priv)
+           where has_table_privilege(r.rol, e.rel, p.priv))
+         + (select count(*)::int
+              from existentes e
+              cross join (values ('anon'), ('authenticated')) as r (rol)
+              cross join (values ('select'), ('insert'), ('update'), ('references')) as p (priv)
+             where has_any_column_privilege(r.rol, e.rel, p.priv)),
+         0, 'Un caso dice quien denuncia a quien: nadie fuera del servidor lo lee'
+  union all
+  select 4, 'service_role tiene EXACTAMENTE su matriz en las nueve: lo que no figura (delete donde no va, truncate, trigger, references, columnas sueltas) en false',
+         (select count(*)::int
+            from existentes e
+            cross join (values ('select'), ('insert'), ('update'), ('delete'), ('truncate'), ('references'), ('trigger')) as p (priv)
+           where has_table_privilege('service_role', e.rel, p.priv) = (p.priv = any (e.permitidos)))
+         + (select count(*)::int
+              from existentes e
+              cross join (values ('select'), ('insert'), ('update'), ('references')) as p (priv)
+             where has_any_column_privilege('service_role', e.rel, p.priv) = (p.priv = any (e.permitidos))),
+         99, 'Nada se borra (Ruling 3): un DELETE de mas en una tabla del caso borraria el rastro'
+  union all
+  select 5, 'Los dieciocho checks de las tablas de casos dicen EXACTAMENTE lo esperado (definicion completa)',
+         (select count(*)::int
+            from (values
+              ('rrhh_casos', 'rrhh_casos_tipo_check', $e$CHECK ((tipo = ANY (ARRAY['queja'::text, 'conflicto'::text, 'acoso'::text, 'otro'::text])))$e$),
+              ('rrhh_casos', 'rrhh_casos_estado_check', $e$CHECK ((estado = ANY (ARRAY['nuevo'::text, 'en_atencion'::text, 'resuelto'::text, 'archivado'::text])))$e$),
+              ('rrhh_casos', 'rrhh_casos_nombre_o_codigo', $e$CHECK (((reportado_por_employee_id IS NULL) <> (codigo_hash IS NULL)))$e$),
+              ('rrhh_casos', 'rrhh_casos_codigo_hash_forma', $e$CHECK ((codigo_hash ~ '^[0-9a-f]{64}$'::text))$e$),
+              ('rrhh_casos', 'rrhh_casos_descripcion_acotada', $e$CHECK (((char_length(descripcion) >= 20) AND (char_length(descripcion) <= 5000)))$e$),
+              ('rrhh_casos', 'rrhh_casos_resolucion_al_cerrar', $e$CHECK (((estado <> ALL (ARRAY['resuelto'::text, 'archivado'::text])) OR ((resolucion IS NOT NULL) AND (char_length(btrim(resolucion)) > 0) AND (resuelto_dia IS NOT NULL))))$e$),
+              ('rrhh_caso_involucrados', 'rrhh_caso_involucrados_uno', $e$CHECK (((employee_id IS NULL) <> (nombre_libre IS NULL)))$e$),
+              ('rrhh_caso_involucrados', 'rrhh_caso_involucrados_nombre_acotado', $e$CHECK (((char_length(nombre_libre) >= 1) AND (char_length(nombre_libre) <= 120)))$e$),
+              ('rrhh_caso_mensajes', 'rrhh_caso_mensajes_tipo_check', $e$CHECK ((tipo = ANY (ARRAY['nota_interna'::text, 'a_quien_reporta'::text, 'de_quien_reporta'::text])))$e$),
+              ('rrhh_caso_mensajes', 'rrhh_caso_mensajes_autor', $e$CHECK (((tipo = 'de_quien_reporta'::text) = (autor_employee_id IS NULL)))$e$),
+              ('rrhh_caso_mensajes', 'rrhh_caso_mensajes_texto_acotado', $e$CHECK (((char_length(texto) >= 1) AND (char_length(texto) <= 5000)))$e$),
+              ('rrhh_caso_documentos', 'rrhh_caso_documentos_path', $e$CHECK ((storage_path ~ '^casos/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text))$e$),
+              ('rrhh_caso_documentos', 'rrhh_caso_documentos_subido_por_check', $e$CHECK ((subido_por = ANY (ARRAY['quien_reporta'::text, 'rrhh'::text])))$e$),
+              ('rrhh_caso_accesos', 'rrhh_caso_accesos_accion_check', $e$CHECK ((accion = ANY (ARRAY['abrir'::text, 'no_involucrado'::text, 'excusarse'::text, 'designar'::text, 'quitar_designado'::text, 'cambiar_estado'::text])))$e$),
+              ('rrhh_caso_accesos', 'rrhh_caso_accesos_actor_normalizado', $e$CHECK ((actor_email = lower(btrim(actor_email))))$e$),
+              ('rrhh_caso_receptores_cambios', 'rrhh_caso_receptores_cambios_accion_check', $e$CHECK ((accion = ANY (ARRAY['agregar'::text, 'quitar'::text])))$e$),
+              ('rrhh_caso_intentos', 'rrhh_caso_intentos_clave_forma', $e$CHECK ((clave ~ '^[0-9a-f]{64}$'::text))$e$),
+              ('rrhh_caso_receptores', 'rrhh_caso_receptores_unico', $e$UNIQUE (empresa_id, employee_id)$e$)
+            ) as esperados (tabla, nombre, definicion)
+            join existentes e on e.nombre = esperados.tabla
+            join pg_constraint c on c.conname = esperados.nombre and c.conrelid = e.rel and c.contype in ('c', 'u')
+           where regexp_replace(pg_get_constraintdef(c.oid), '\s+', ' ', 'g') = esperados.definicion),
+         18, 'Son la ultima barrera si el codigo se equivoca: un check debilitado con el mismo nombre no puede pasar'
+  union all
+  select 6, 'Ninguna columna con hora (timestamp, timestamptz, time) en las cinco tablas de quien reporta, y ninguna columna serial ni identity en las nueve',
+         (select count(*)::int from information_schema.columns
+           where table_schema = 'public'
+             and table_name in (select nombre from tablas where del_reportante)
+             and data_type like 'time%')
+         + (select count(*)::int from information_schema.columns
+             where table_schema = 'public'
+               and table_name in (select nombre from tablas)
+               and (column_default like '%nextval%' or is_identity = 'YES')),
+         0, 'Una hora o un id correlativo permiten cruzar un reporte anonimo con los registros de acceso'
+  union all
+  select 7, 'Los cinco indices unicos (codigo, n por caso, designacion vigente, path, receptor por empresa): definicion exacta, con su WHERE o sin el, y validos',
+         (select count(*)::int
+            from (values
+              ('rrhh_casos_codigo_hash_unico', 'CREATE UNIQUE INDEX rrhh_casos_codigo_hash_unico ON public.rrhh_casos USING btree (codigo_hash)'),
+              ('rrhh_caso_mensajes_n_unico', 'CREATE UNIQUE INDEX rrhh_caso_mensajes_n_unico ON public.rrhh_caso_mensajes USING btree (caso_id, n)'),
+              ('rrhh_caso_designados_vigente_unico', 'CREATE UNIQUE INDEX rrhh_caso_designados_vigente_unico ON public.rrhh_caso_designados USING btree (caso_id, employee_id) WHERE (quitado_dia IS NULL)'),
+              ('rrhh_caso_documentos_path_unico', 'CREATE UNIQUE INDEX rrhh_caso_documentos_path_unico ON public.rrhh_caso_documentos USING btree (storage_path)'),
+              ('rrhh_caso_receptores_unico', 'CREATE UNIQUE INDEX rrhh_caso_receptores_unico ON public.rrhh_caso_receptores USING btree (empresa_id, employee_id)')
+            ) as esperados (nombre, definicion)
+            join pg_index i on i.indexrelid = to_regclass('public.' || esperados.nombre)
+           where i.indisvalid and i.indisready and i.indisunique
+             and regexp_replace(pg_get_indexdef(i.indexrelid), '\s+', ' ', 'g') = esperados.definicion),
+         5, 'Sin ellos, dos casos comparten codigo, dos mensajes el mismo n o una persona queda designada dos veces'
+  union all
+  select 8, 'Ninguna FK de las nueve apunta a employees, y las cinco hijas apuntan a rrhh_casos por caso_id sin cascada',
+         (select case
+                   when (select count(*) from pg_constraint c join existentes e on e.rel = c.conrelid
+                          where c.contype = 'f' and c.confrelid = to_regclass('public.employees')) > 0
+                     or (select count(*) from pg_constraint c join existentes e on e.rel = c.conrelid
+                          where c.contype = 'f' and c.confrelid = to_regclass('public.rrhh_casos')
+                            and (c.confdeltype = 'c' or c.confupdtype = 'c')) > 0
+                   then -1
+                   else (select count(*)
+                           from pg_constraint c
+                           join existentes e on e.rel = c.conrelid
+                           join pg_attribute a on a.attrelid = c.conrelid and c.conkey = array[a.attnum]
+                          where c.contype = 'f' and c.confrelid = to_regclass('public.rrhh_casos')
+                            and a.attname = 'caso_id' and a.attnotnull
+                            and e.nombre in ('rrhh_caso_involucrados', 'rrhh_caso_designados', 'rrhh_caso_mensajes',
+                                             'rrhh_caso_documentos', 'rrhh_caso_accesos'))
+                 end)::int,
+         5, 'Un 23503 al borrar a alguien del padron delataria que reporto o esta involucrado (Ruling 2); una cascada borraria un caso entero'
+  union all
+  select 9, 'Los dos triggers: nombre, FUNCION a la que apuntan (por firma en public), tipo (tgtype = 19), activos, sin WHEN y sin lista de columnas',
+         (select count(*)::int
+            from (values
+              ('public.rrhh_casos', 'rrhh_casos_reglas', 'public.rrhh_casos_reglas()'),
+              ('public.rrhh_caso_designados', 'rrhh_caso_designados_reglas', 'public.rrhh_caso_designados_reglas()')
+            ) as esperados (tabla, nombre, funcion)
+            join pg_trigger g on g.tgrelid = to_regclass(esperados.tabla) and g.tgname = esperados.nombre
+           where g.tgfoid = to_regprocedure(esperados.funcion)
+             and not g.tgisinternal and g.tgenabled = 'O' and g.tgtype = 19
+             and g.tgqual is null
+             and coalesce(array_length(g.tgattr::int2[], 1), 0) = 0),
+         2, 'Un trigger que apunta a otra funcion, con WHEN (false) o solo para algunas columnas deja reescribir un reporte'
+  union all
+  select 10, 'Solo existen las seis funciones rrhh_caso_* / rrhh_casos_* en public, con search_path fijo y sin security definer',
+         (select case when count(*) = 6 then count(*) filter (
+                        where p.proname in ('rrhh_casos_reglas', 'rrhh_caso_designados_reglas', 'rrhh_casos_crear',
+                                            'rrhh_casos_mensaje', 'rrhh_casos_tomar_avisos', 'rrhh_caso_intento_fallido')
+                          and p.proconfig = '{search_path=public}'::text[]
+                          and not p.prosecdef)
+                      else -count(*) end::int
+            from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+           where n.nspname = 'public'
+             and (starts_with(p.proname, 'rrhh_caso_') or starts_with(p.proname, 'rrhh_casos_'))),
+         6, 'Una funcion security definer (o un overload que lo sea) correria con permisos del dueno'
+  union all
+  select 11, 'El cuerpo de cada funcion, sin comentarios, contiene cada fragmento de su regla (treinta y seis) y su md5 es el esperado (seis)',
+         (select count(*)::int
+            from (values
+              ('rrhh_casos_reglas', $f$new.id is distinct from old.id$f$),
+              ('rrhh_casos_reglas', $f$new.empresa_id is distinct from old.empresa_id$f$),
+              ('rrhh_casos_reglas', $f$new.tipo is distinct from old.tipo$f$),
+              ('rrhh_casos_reglas', $f$new.descripcion is distinct from old.descripcion$f$),
+              ('rrhh_casos_reglas', $f$new.fecha_hechos is distinct from old.fecha_hechos$f$),
+              ('rrhh_casos_reglas', $f$new.reportado_por_employee_id is distinct from old.reportado_por_employee_id$f$),
+              ('rrhh_casos_reglas', $f$new.codigo_hash is distinct from old.codigo_hash$f$),
+              ('rrhh_casos_reglas', $f$new.creado_dia is distinct from old.creado_dia$f$),
+              ('rrhh_casos_reglas', $f$(old.estado = 'nuevo' and new.estado = 'en_atencion')$f$),
+              ('rrhh_casos_reglas', $f$(old.estado = 'en_atencion' and new.estado = 'resuelto')$f$),
+              ('rrhh_casos_reglas', $f$(old.estado = 'resuelto' and new.estado = 'archivado')$f$),
+              ('rrhh_casos_reglas', $f$raise exception$f$),
+              ('rrhh_caso_designados_reglas', $f$new.id is distinct from old.id$f$),
+              ('rrhh_caso_designados_reglas', $f$new.caso_id is distinct from old.caso_id$f$),
+              ('rrhh_caso_designados_reglas', $f$new.employee_id is distinct from old.employee_id$f$),
+              ('rrhh_caso_designados_reglas', $f$new.designado_por_email is distinct from old.designado_por_email$f$),
+              ('rrhh_caso_designados_reglas', $f$new.designado_dia is distinct from old.designado_dia$f$),
+              ('rrhh_caso_designados_reglas', $f$old.quitado_dia is not null or old.quitado_por_email is not null$f$),
+              ('rrhh_caso_designados_reglas', $f$new.quitado_dia is null or new.quitado_por_email is null$f$),
+              ('rrhh_caso_designados_reglas', $f$raise exception$f$),
+              ('rrhh_casos_crear', $f$jsonb_typeof(p_involucrados) <> 'array'$f$),
+              ('rrhh_casos_crear', $f$v_n <> 1$f$),
+              ('rrhh_casos_crear', $f$v_hoy, v_hoy, true)$f$),
+              ('rrhh_casos_crear', $f$insert into rrhh_caso_involucrados$f$),
+              ('rrhh_casos_crear', $f$raise exception$f$),
+              ('rrhh_casos_mensaje', $f$for update$f$),
+              ('rrhh_casos_mensaje', $f$max(n)$f$),
+              ('rrhh_casos_mensaje', $f$v_estado in ('resuelto', 'archivado')$f$),
+              ('rrhh_casos_mensaje', $f$when p_tipo = 'de_quien_reporta' then true$f$),
+              ('rrhh_casos_mensaje', $f$raise exception$f$),
+              ('rrhh_casos_tomar_avisos', $f$set aviso_pendiente = false$f$),
+              ('rrhh_casos_tomar_avisos', $f$where c.aviso_pendiente$f$),
+              ('rrhh_casos_tomar_avisos', $f$returning c.id, c.empresa_id$f$),
+              ('rrhh_caso_intento_fallido', $f$delete from rrhh_caso_intentos where dia < v_hoy$f$),
+              ('rrhh_caso_intento_fallido', $f$on conflict (clave) do update set fallidos = rrhh_caso_intentos.fallidos + 1$f$),
+              ('rrhh_caso_intento_fallido', $f$returning fallidos into v_total$f$)
+            ) as esperados (funcion, fragmento)
+            join pg_proc p on p.proname = esperados.funcion
+            join pg_namespace n on n.oid = p.pronamespace and n.nspname = 'public'
+           where position(esperados.fragmento in regexp_replace(p.prosrc, '--[^\n]*', '', 'g')) > 0)
+         + (select count(*)::int
+              from (values
+                ('public.rrhh_casos_reglas()', 'md5-pendiente-task-2'),
+                ('public.rrhh_caso_designados_reglas()', 'md5-pendiente-task-2'),
+                ('public.rrhh_casos_crear(uuid, text, text, date, uuid, text, jsonb)', 'md5-pendiente-task-2'),
+                ('public.rrhh_casos_mensaje(uuid, text, text, uuid)', 'md5-pendiente-task-2'),
+                ('public.rrhh_casos_tomar_avisos()', 'md5-pendiente-task-2'),
+                ('public.rrhh_caso_intento_fallido(text)', 'md5-pendiente-task-2')
+              ) as esperados (firma, hash)
+              join pg_proc p on p.oid = to_regprocedure(esperados.firma)
+             where md5(btrim(regexp_replace(regexp_replace(p.prosrc, '--[^\n]*', '', 'g'), '\s+', ' ', 'g')))
+                   = esperados.hash),
+         42, 'Una funcion vaciada (return new), con una columna menos o con la regla bajo un if false conserva su nombre y su trigger pero ya no protege nada'
+  union all
+  select 12, 'Las cuatro funciones: service_role las ejecuta; anon, authenticated y PUBLIC no (has_function_privilege y ACL)',
+         (select count(*)::int
+            from (values
+              ('public.rrhh_casos_crear(uuid, text, text, date, uuid, text, jsonb)'),
+              ('public.rrhh_casos_mensaje(uuid, text, text, uuid)'),
+              ('public.rrhh_casos_tomar_avisos()'),
+              ('public.rrhh_caso_intento_fallido(text)')
+            ) as f (firma)
+            cross join (values ('anon', false), ('authenticated', false), ('service_role', true)) as r (rol, debe)
+           where to_regprocedure(f.firma) is not null
+             and has_function_privilege(r.rol, to_regprocedure(f.firma), 'execute') = r.debe)
+         - (select count(*)::int
+              from (values
+                ('public.rrhh_casos_crear(uuid, text, text, date, uuid, text, jsonb)'),
+                ('public.rrhh_casos_mensaje(uuid, text, text, uuid)'),
+                ('public.rrhh_casos_tomar_avisos()'),
+                ('public.rrhh_caso_intento_fallido(text)')
+              ) as f (firma)
+              join pg_proc p on p.oid = to_regprocedure(f.firma),
+              lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+             where a.grantee = 0 and a.privilege_type = 'EXECUTE'),
+         12, 'Con la clave anon cualquiera podria crear casos, escribir en uno o apagar los avisos'
+  union all
+  select 13, 'El CHECK de tipos de rrhh_notificaciones tiene los seis de 20261018 y caso_novedad (definicion completa)',
+         (select count(*)::int
+            from pg_constraint c
+           where c.conname = 'rrhh_notificaciones_tipo_check' and c.contype = 'c'
+             and c.conrelid = to_regclass('public.rrhh_notificaciones')
+             and regexp_replace(pg_get_constraintdef(c.oid), '\s+', ' ', 'g')
+                 = $e$CHECK ((tipo = ANY (ARRAY['solicitud_nueva'::text, 'solicitud_resuelta'::text, 'incapacidad_nueva'::text, 'incapacidad_resuelta'::text, 'tramite_nuevo'::text, 'tramite_resuelto'::text, 'caso_novedad'::text])))$e$),
+         1, 'Sin caso_novedad, el aviso generico de casos no entra en la campana'
+  union all
+  select 14, 'empresa_id es NOT NULL y tiene FK a rrhh_empresas en rrhh_casos y en las dos tablas de receptores',
+         (select count(*)::int
+            from existentes e
+            join pg_attribute a on a.attrelid = e.rel and a.attname = 'empresa_id' and a.attnotnull and not a.attisdropped
+            join pg_constraint c on c.conrelid = a.attrelid and c.contype = 'f'
+             and c.conkey = array[a.attnum] and c.confrelid = to_regclass('public.rrhh_empresas')
+           where e.nombre in ('rrhh_casos', 'rrhh_caso_receptores', 'rrhh_caso_receptores_cambios')),
+         3, 'Sin empresa, un caso de AISA podria aparecer en la bandeja de MPL'
+)
+select orden, chequeo, obtenido, esperado,
+       case when obtenido = esperado then 'OK' else 'FALLA' end as veredicto,
+       por_que
+  from chequeos
+ order by orden;

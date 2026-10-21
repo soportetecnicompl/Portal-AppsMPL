@@ -28,6 +28,9 @@ export const TIPOS_NOTIFICACION = [
   'incapacidad_resuelta',
   'tramite_nuevo',
   'tramite_resuelto',
+  // Casos (C3): el aviso genérico. NO está en `AvisoNotificacion` a propósito: `notificar()` registra el
+  // id de referencia y no puede usarse para casos; sus avisos los arma lib/rrhh/casos.
+  'caso_novedad',
 ] as const
 
 export type TipoNotificacion = (typeof TIPOS_NOTIFICACION)[number]
@@ -151,6 +154,8 @@ export function hrefDe(tipo: TipoNotificacion): string {
       return '/portales/rrhh/tramites'
     case 'tramite_resuelto':
       return '/portales/rrhh/mis-tramites'
+    case 'caso_novedad':
+      return '/portales/rrhh/casos'
   }
 }
 
