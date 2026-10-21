@@ -357,6 +357,19 @@ export async function asignarPuesto(
   // de renglones que no dicen nada, y taparía los que sí.
   if (anterior === puestoId) return { ok: true }
 
+  // Un puesto desactivado no se ofrece en las listas, pero eso es solo la pantalla: la acción es
+  // un endpoint, y sin esta comprobación se podía asignar uno inactivo con solo conocer su id. Va
+  // DESPUÉS del «sin cambio», así que quien ya lo ocupa no se ve afectado, y solo mira el destino:
+  // quitar el puesto (`null`) o sacar a alguien de uno inactivo sigue siendo posible.
+  if (puestoId) {
+    const { data: destino, error: errorDestino } = await sb
+      .from('rrhh_puestos').select('activo').eq('id', puestoId).maybeSingle()
+    if (errorDestino) return { error: `No se pudo leer el puesto: ${errorDestino.message}` }
+    if (destino && !(destino as { activo: boolean }).activo) {
+      return { error: 'Ese puesto está desactivado: reactívalo en Catálogos para asignarlo' }
+    }
+  }
+
   const errorUpdate = await db.escribir(
     'employees', employeeId, { puesto_id: puestoId }, 'Ese colaborador',
   )

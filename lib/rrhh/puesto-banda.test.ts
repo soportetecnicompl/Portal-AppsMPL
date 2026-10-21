@@ -26,3 +26,21 @@ describe('actualizarPuesto: la banda salarial es compensación', () => {
     expect(bloque).toContain('if (max !== undefined) parche.salario_max = max')
   })
 })
+
+describe('asignarPuesto: un puesto desactivado no se asigna', () => {
+  const ini = fuente.indexOf('export async function asignarPuesto')
+  const bloqueAsignar = fuente.slice(ini, fuente.indexOf('async function nombresDeCatalogo'))
+
+  it('comprueba activo del destino después del «sin cambio» y antes de escribir', () => {
+    const sinCambio = bloqueAsignar.indexOf('if (anterior === puestoId) return')
+    const comprueba = bloqueAsignar.indexOf(".from('rrhh_puestos').select('activo')")
+    const escribe = bloqueAsignar.indexOf('db.escribir(')
+    expect(comprueba).toBeGreaterThan(sinCambio)
+    expect(comprueba).toBeLessThan(escribe)
+    expect(bloqueAsignar).toContain('Ese puesto está desactivado')
+  })
+
+  it('solo mira el destino cuando hay uno (quitar el puesto sigue permitido)', () => {
+    expect(bloqueAsignar).toContain('if (puestoId) {')
+  })
+})
