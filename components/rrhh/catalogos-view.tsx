@@ -445,11 +445,11 @@ export function CatalogosView({ empresas, empresaActiva, departamentos, centrosC
           </div>
         )}
         <ul className="divide-y divide-brand-10">
-          {puestos.filter(p => p.activo).map(p => {
+          {[...puestos.filter(p => p.activo), ...puestos.filter(p => !p.activo)].map(p => {
             const r = resumenPuestos[p.id] ?? RESUMEN_VACIO
             const hayBanda = p.compensacion && (p.salario_min ?? 0) > 0 && (p.salario_max ?? 0) > 0
             return (
-            <li key={p.id} className="px-4 py-2.5">
+            <li key={p.id} className={`px-4 py-2.5 ${p.activo ? '' : 'opacity-60'}`}>
               {editandoPuesto?.id === p.id ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <input autoFocus className={`${INP} max-w-[14rem]`} value={editandoPuesto.nombre}
@@ -503,6 +503,9 @@ export function CatalogosView({ empresas, empresaActiva, departamentos, centrosC
               ) : (
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <span className="text-sm font-medium text-ink-100">{p.nombre}</span>
+                {!p.activo && (
+                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-ink-10 text-ink-40">Inactivo</span>
+                )}
                 <span className="text-xs text-ink-40">
                   {departamentos.find(d => d.id === p.departamento_id)?.nombre ?? 'Sin departamento'}
                 </span>
@@ -517,7 +520,8 @@ export function CatalogosView({ empresas, empresaActiva, departamentos, centrosC
                   </span>
                 )}
                 {puedeEditar && (
-                  <button onClick={() => setEditandoPuesto({
+                  <span className={`flex items-center gap-2 ${hayBanda ? '' : 'ml-auto'}`}>
+                  {p.activo && <button onClick={() => setEditandoPuesto({
                       id: p.id,
                       nombre: p.nombre,
                       descripcion: p.descripcion ?? '',
@@ -525,10 +529,32 @@ export function CatalogosView({ empresas, empresaActiva, departamentos, centrosC
                       salario_min: p.compensacion && p.salario_min != null ? String(p.salario_min) : '',
                       salario_max: p.compensacion && p.salario_max != null ? String(p.salario_max) : '',
                     })}
-                    className={`text-ink-40 hover:text-brand-100 transition-colors ${hayBanda ? '' : 'ml-auto'}`}
+                    className="text-ink-40 hover:text-brand-100 transition-colors"
                     aria-label={`Editar ${p.nombre}`}>
                     <Pencil className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
+                  </button>}
+                  {/*
+                    Se desactiva, no se borra: el puesto tiene historia en contratos y bitácora. Las
+                    personas que ya lo ocupan lo conservan; solo deja de ofrecerse para asignar.
+                  */}
+                  <button
+                    onClick={() => {
+                      if (p.activo && r.personas > 0 && !confirm(
+                        `"${p.nombre}" lo ocupan ${r.personas} ${r.personas === 1 ? 'persona' : 'personas'}. Seguirán con ese puesto, pero ya no aparecerá para asignarlo a nadie más. ¿Desactivarlo?`,
+                      )) return
+                      correr(
+                        () => actualizarPuesto(p.id, { activo: !p.activo }),
+                        p.activo ? `"${p.nombre}" desactivado` : `"${p.nombre}" reactivado`,
+                      )
+                    }}
+                    disabled={isPending}
+                    className="text-ink-40 hover:text-brand-100 transition-colors"
+                    aria-label={`${p.activo ? 'Desactivar' : 'Reactivar'} ${p.nombre}`}>
+                    {p.activo
+                      ? <EyeOff className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
+                      : <RotateCcw className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />}
                   </button>
+                  </span>
                 )}
               </div>
               )}
@@ -565,7 +591,7 @@ export function CatalogosView({ empresas, empresaActiva, departamentos, centrosC
             </li>
             )
           })}
-          {puestos.filter(p => p.activo).length === 0 && (
+          {puestos.length === 0 && (
             <li className="px-4 py-6 text-sm text-ink-40">Todavía no hay puestos.</li>
           )}
         </ul>
