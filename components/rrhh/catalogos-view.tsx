@@ -6,7 +6,7 @@ import type { PuestoVisible } from '@/lib/rrhh/compensacion'
 import type { CentroCosto, Colaborador, Departamento, Empresa } from '@/lib/rrhh/types'
 import { normalizarNombre } from '@/lib/rrhh/normalizar'
 import {
-  actualizarCentroCosto, actualizarDepartamento, asignarDepartamento, crearCentroCosto,
+  actualizarCentroCosto, actualizarDepartamento, actualizarPuesto, asignarDepartamento, crearCentroCosto,
   crearDepartamento, crearPuesto, fusionarDepartamentos,
 } from '@/lib/rrhh/actions'
 
@@ -45,6 +45,8 @@ export function CatalogosView({ empresas, empresaActiva, departamentos, centrosC
   const [nuevoCentro, setNuevoCentro] = useState({ codigo: '', nombre: '' })
   const [editandoCentro, setEditandoCentro] = useState<{ id: string; codigo: string; nombre: string } | null>(null)
   const [nuevoPuesto, setNuevoPuesto] = useState({ nombre: '', descripcion: '', departamento_id: '' })
+  const [editandoPuesto, setEditandoPuesto] =
+    useState<{ id: string; nombre: string; descripcion: string; departamento_id: string } | null>(null)
   const [fusion, setFusion] = useState<{ origen: Departamento } | null>(null)
   /**
    * La edición de un departamento. Antes se llamaba `renombrando` y sólo llevaba el nombre — la
@@ -441,24 +443,70 @@ export function CatalogosView({ empresas, empresaActiva, departamentos, centrosC
         <ul className="divide-y divide-brand-10">
           {puestos.filter(p => p.activo).map(p => {
             const r = resumenPuestos[p.id] ?? RESUMEN_VACIO
+            const hayBanda = p.compensacion && (p.salario_min ?? 0) > 0 && (p.salario_max ?? 0) > 0
             return (
             <li key={p.id} className="px-4 py-2.5">
+              {editandoPuesto?.id === p.id ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <input autoFocus className={`${INP} max-w-[14rem]`} value={editandoPuesto.nombre}
+                    aria-label="Nombre del puesto"
+                    onChange={e => setEditandoPuesto({ ...editandoPuesto, nombre: e.target.value })} />
+                  <input className={`${INP} max-w-[16rem]`} value={editandoPuesto.descripcion}
+                    aria-label="Descripción del puesto"
+                    onChange={e => setEditandoPuesto({ ...editandoPuesto, descripcion: e.target.value })} />
+                  <select className={`${INP} max-w-[14rem]`} value={editandoPuesto.departamento_id}
+                    aria-label="Departamento del puesto"
+                    onChange={e => setEditandoPuesto({ ...editandoPuesto, departamento_id: e.target.value })}>
+                    <option value="">Sin departamento</option>
+                    {departamentos.filter(d => d.activo || d.id === p.departamento_id).map(d => (
+                      <option key={d.id} value={d.id}>{d.nombre}{d.activo ? '' : ' (inactivo)'}</option>
+                    ))}
+                  </select>
+                  <button disabled={isPending || !editandoPuesto.nombre.trim()}
+                    onClick={() => {
+                      correr(
+                        () => actualizarPuesto(p.id, {
+                          nombre: editandoPuesto.nombre,
+                          descripcion: editandoPuesto.descripcion,
+                          departamento_id: editandoPuesto.departamento_id || null,
+                        }),
+                        'Puesto actualizado',
+                      )
+                      setEditandoPuesto(null)
+                    }}
+                    className="text-xs font-semibold text-brand-100 hover:text-brand-hover">Guardar</button>
+                  <button onClick={() => setEditandoPuesto(null)} className="text-xs text-ink-60 hover:text-ink-100">Cancelar</button>
+                </div>
+              ) : (
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <span className="text-sm font-medium text-ink-100">{p.nombre}</span>
                 <span className="text-xs text-ink-40">
-                  {activos.find(d => d.id === p.departamento_id)?.nombre ?? 'Sin departamento'}
+                  {departamentos.find(d => d.id === p.departamento_id)?.nombre ?? 'Sin departamento'}
                 </span>
                 {p.descripcion && <span className="text-xs text-ink-60">{p.descripcion}</span>}
                 {/*
                   La banda salarial del puesto, si el permiso la dejó viajar. La unión discriminada
                   obliga a comprobarlo: sin el `p.compensacion` estos campos no existen y no compila.
                 */}
-                {p.compensacion && (p.salario_min ?? 0) > 0 && (p.salario_max ?? 0) > 0 && (
+                {hayBanda && (
                   <span className="text-xs text-ink-60 tabular-nums ml-auto">
                     {p.salario_min!.toLocaleString('es-HN')} – {p.salario_max!.toLocaleString('es-HN')}
                   </span>
                 )}
+                {puedeEditar && (
+                  <button onClick={() => setEditandoPuesto({
+                      id: p.id,
+                      nombre: p.nombre,
+                      descripcion: p.descripcion ?? '',
+                      departamento_id: p.departamento_id ?? '',
+                    })}
+                    className={`text-ink-40 hover:text-brand-100 transition-colors ${hayBanda ? '' : 'ml-auto'}`}
+                    aria-label={`Editar ${p.nombre}`}>
+                    <Pencil className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
+                  </button>
+                )}
               </div>
+              )}
 
               {/*
                 Cómo se está USANDO el puesto: cuánta gente lo ocupa y con qué contratos. No es una
