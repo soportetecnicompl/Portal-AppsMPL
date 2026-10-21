@@ -28,11 +28,17 @@ type Resultado = { error: string } | { ok: true }
 // Devuelve el correo además del visto bueno: las acciones que escriben en la bitácora necesitan
 // saber QUIÉN lo hizo, y volver a llamar al guard para averiguarlo sería consultar dos veces lo
 // mismo. Las que no lo usan simplemente lo ignoran.
-async function exigirEdicion(): Promise<
-  { error: string } | { ok: true; email: string; ambito: Ambito }
-> {
+//
+// `compensacion` pide además `canSeeCompensation`, igual que en el expediente: no se escribe a
+// ciegas lo que no se puede leer (la banda salarial de un puesto es compensación).
+async function exigirEdicion(
+  opciones: { compensacion?: boolean } = {},
+): Promise<{ error: string } | { ok: true; email: string; ambito: Ambito }> {
   const { email, perms, ambito } = await requireRrhhPerms()
   if (!perms.canEdit) return { error: 'No tienes permiso para editar los catálogos' }
+  if (opciones.compensacion && !perms.canSeeCompensation) {
+    return { error: 'No tienes permiso para ver ni modificar datos de compensación' }
+  }
   return { ok: true, email, ambito }
 }
 
@@ -462,9 +468,13 @@ export async function crearPuesto(datos: {
 
 export async function actualizarPuesto(
   id: string,
-  datos: { nombre?: string; descripcion?: string; departamento_id?: string | null; activo?: boolean },
+  datos: {
+    nombre?: string; descripcion?: string; departamento_id?: string | null; activo?: boolean
+    salario_min?: number | null; salario_max?: number | null
+  },
 ): Promise<Resultado> {
-  const permitido = await exigirEdicion()
+  const tocaBanda = datos.salario_min !== undefined || datos.salario_max !== undefined
+  const permitido = await exigirEdicion({ compensacion: tocaBanda })
   if ('error' in permitido) return permitido
 
   const parche: Record<string, unknown> = {}
@@ -476,6 +486,19 @@ export async function actualizarPuesto(
   if (datos.descripcion !== undefined) parche.descripcion = datos.descripcion.trim()
   if (datos.departamento_id !== undefined) parche.departamento_id = datos.departamento_id
   if (datos.activo !== undefined) parche.activo = datos.activo
+  if (tocaBanda) {
+    const { salario_min: min, salario_max: max } = datos
+    for (const v of [min, max]) {
+      if (v != null && !(Number.isFinite(v) && v >= 0)) {
+        return { error: 'La banda salarial no puede ser negativa' }
+      }
+    }
+    if (min != null && max != null && max < min) {
+      return { error: 'El máximo de la banda no puede ser menor que el mínimo' }
+    }
+    if (min !== undefined) parche.salario_min = min
+    if (max !== undefined) parche.salario_max = max
+  }
 
   // Acotado, por lo mismo que `actualizarDepartamento`: el catálogo es de una empresa desde el
   // Incremento 0, y `getPuestos` ya no devuelve los de las demás. Poder editarlos sin poder

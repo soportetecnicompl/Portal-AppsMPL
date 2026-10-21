@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+// Lee el fuente (como edicion.test.ts): la acción depende de Supabase y del guard, y lo que
+// importa fijar es la REGLA, no el cableado. El bloque se corta por `export async function`, no
+// por línea vacía: con CRLF en Windows la línea vacía nunca coincide.
+const fuente = readFileSync(join(__dirname, 'actions.ts'), 'utf8')
+const inicio = fuente.indexOf('export async function actualizarPuesto')
+const bloque = fuente.slice(inicio, fuente.indexOf('export async function eliminarPuesto'))
+
+describe('actualizarPuesto: la banda salarial es compensación', () => {
+  it('exige canSeeCompensation solo cuando toca la banda', () => {
+    expect(bloque).toContain('exigirEdicion({ compensacion: tocaBanda })')
+    expect(bloque).toMatch(/tocaBanda\s*=\s*datos\.salario_min !== undefined \|\| datos\.salario_max !== undefined/)
+  })
+
+  it('rechaza bandas negativas y máximos menores que el mínimo antes de escribir', () => {
+    expect(bloque).toContain('no puede ser negativa')
+    expect(bloque).toContain('no puede ser menor que el mínimo')
+    expect(bloque.indexOf('no puede ser menor que el mínimo')).toBeLessThan(bloque.indexOf('.update('))
+  })
+
+  it('no escribe la banda si no se mandó', () => {
+    expect(bloque).toContain('if (min !== undefined) parche.salario_min = min')
+    expect(bloque).toContain('if (max !== undefined) parche.salario_max = max')
+  })
+})
