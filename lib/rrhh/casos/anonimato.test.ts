@@ -58,6 +58,8 @@ const logs: unknown[][] = []
 const espias: ReturnType<typeof vi.spyOn>[] = []
 const respuestas: unknown[] = []
 let programadosEnElRecorrido = -1
+let peticionesDelRecorrido: string[] = []
+let hashDelRecorrido = ''
 
 beforeAll(async () => {
   for (const nivel of ['log', 'info', 'warn', 'error', 'debug'] as const) {
@@ -83,6 +85,7 @@ beforeAll(async () => {
   almacen.listarSubidas = true
 
   doble.rpcRespuesta = { data: CASO, error: null }
+  doble.rpcPorNombre.set('rrhh_caso_documentos_registrados', { data: [], error: null })
   const reporte = await reportarCaso({
     tipo: 'acoso', descripcion: 'Me pasó algo que prefiero contar sin mi nombre.', fechaHechos: null,
     involucrados: [{ employeeId: BETO }], anonimo: true, adjuntos: [{ path: url.path, ...ARCHIVO }],
@@ -91,13 +94,14 @@ beforeAll(async () => {
   if (!reporte.ok || reporte.modo !== 'anonimo') throw new Error('el reporte anónimo no se registró')
   const hash = doble.rpcs[0]!.params.p_codigo_hash
 
-  doble.lecturas.set('rrhh_casos', {
+  doble.rpcPorNombre.set('rrhh_casos_por_codigo', {
     data: [{
       id: CASO, empresa_id: E1, tipo: 'acoso', estado: 'nuevo', creado_dia: '2026-10-21',
-      actualizado_dia: '2026-10-21', reportado_por_employee_id: null, codigo_hash: hash,
+      reportado_por_employee_id: null, codigo_hash: hash,
     }],
     error: null,
   })
+  doble.rpcPorNombre.set('rrhh_caso_mensajes_para_reportante', { data: [], error: null })
   doble.rpcRespuesta = { data: 1, error: null }
   respuestas.push(await consultarPorCodigo('ZZZZZ-ZZZZZ-ZZZZZ-ZZZZZ'))
   respuestas.push(await consultarPorCodigo(reporte.codigo))
@@ -106,6 +110,8 @@ beforeAll(async () => {
   // Lo que se hubiera programado para después de responder también corre, y su rastro se inspecciona.
   programadosEnElRecorrido = m.programados.length
   for (const fn of m.programados) await fn()
+  peticionesDelRecorrido = [...doble.peticiones]
+  hashDelRecorrido = String(hash)
 })
 
 afterAll(() => {
@@ -116,7 +122,12 @@ afterAll(() => {
 describe('el recorrido anónimo', () => {
   it('el recorrido funcionó de punta a punta', () => {
     expect(respuestas.map(r => (r as { ok: boolean }).ok)).toEqual([true, false, true, true])
-    expect(doble.rpcs.map(r => r.nombre)).toEqual(['rrhh_casos_crear', 'rrhh_caso_intento_fallido', 'rrhh_casos_mensaje'])
+    expect(doble.rpcs.map(r => r.nombre)).toEqual([
+      'rrhh_casos_crear', 'rrhh_caso_documentos_registrados',
+      'rrhh_casos_por_codigo', 'rrhh_caso_intento_fallido',
+      'rrhh_casos_por_codigo', 'rrhh_caso_mensajes_para_reportante',
+      'rrhh_casos_por_codigo', 'rrhh_caso_mensajes_para_reportante', 'rrhh_casos_mensaje',
+    ])
   })
 
   it('anonimato: ninguna escritura, rpc, subida ni log lleva al reportante', () => {
@@ -170,5 +181,52 @@ describe('el recorrido anónimo', () => {
 
   it('nada pasa por la bitácora general', () => {
     for (const tabla of ['activity_log', 'rrhh_movimientos']) expect(doble.de(tabla)).toEqual([])
+  })
+
+  it('I2: ninguna URL de la API de datos lleva el hash, el id del caso ni el path del adjunto', () => {
+    if (!subida) throw new Error('no hubo subida')
+    // La firma y el PUT de Storage sí llevan el path (límite del Ruling 20, en el encabezado de la migración).
+    const api = peticionesDelRecorrido.filter(p => !p.includes(' storage/'))
+    expect(api.length).toBeGreaterThan(0)
+    for (const valor of [hashDelRecorrido, CASO, subida.path, subida.path.slice('casos/'.length)])
+      expect(JSON.stringify(api), valor).not.toContain(valor)
+  })
+})
+
+// ── I2: con nombre o anónimo, la misma secuencia de peticiones ──────────────────────
+// Va al final: reinicia el doble, y lo de arriba ya leyó el rastro del recorrido.
+describe('I2: reportar con nombre y anónimo hacen las mismas peticiones', () => {
+  const ADJUNTO = 'casos/c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c1c1'
+
+  async function reportar(anonimo: boolean): Promise<string[]> {
+    doble.reiniciar()
+    almacen.reiniciar()
+    doble.lecturas.set('employees', {
+      data: [
+        persona(YO, 'Colaborador Dos', 'Prueba'), persona(BETO, 'Beto', 'Mejía'),
+        persona('a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1', 'Uno', 'X'), persona('a2a2a2a2-a2a2-4a2a-8a2a-a2a2a2a2a2a2', 'Dos', 'X'),
+        persona('a3a3a3a3-a3a3-4a3a-8a3a-a3a3a3a3a3a3', 'Tres', 'X'),
+      ],
+      error: null,
+    })
+    doble.rpcRespuesta = { data: CASO, error: null }
+    doble.rpcPorNombre.set('rrhh_caso_documentos_registrados', { data: [], error: null })
+    almacen.subidas.push({ bucket: 'rrhh-documentos', path: ADJUNTO, bytes: new Uint8Array(4), tamano: 4, contentType: 'image/jpeg', upsert: undefined })
+    almacen.listarSubidas = true
+    const r = await reportarCaso({
+      tipo: 'acoso', descripcion: 'Me pasó algo que quiero contar a Recursos Humanos.', fechaHechos: null,
+      involucrados: [{ employeeId: BETO }], anonimo, adjuntos: [{ path: ADJUNTO, ...ARCHIVO }],
+    })
+    expect(r).toMatchObject({ ok: true, modo: anonimo ? 'anonimo' : 'con_nombre' })
+    expect(doble.de('rrhh_caso_documentos', 'insert')).toHaveLength(1)
+    return [...doble.peticiones]
+  }
+
+  it('la secuencia (método y URL, sin cuerpos) es idéntica, conteo de personas incluido', async () => {
+    const conNombre = await reportar(false)
+    const anonimo = await reportar(true)
+    expect(anonimo).toEqual(conNombre)
+    expect(conNombre.filter(p => p.startsWith('HEAD employees'))).toHaveLength(1)
+    expect(conNombre).toContain('POST rpc/rrhh_casos_crear')
   })
 })

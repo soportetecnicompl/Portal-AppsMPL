@@ -159,6 +159,8 @@ beforeEach(() => {
   lee('rrhh_caso_designados', designados)
   lee('rrhh_caso_receptores', receptores)
   lee('rrhh_caso_documentos', documentos)
+  // I2: los paths ya registrados se preguntan por rpc; el doble devuelve las mismas filas (el código filtra).
+  doble.rpcPorNombre.set('rrhh_caso_documentos_registrados', { data: documentos, error: null })
   lee('rrhh_caso_mensajes', mensajes)
   lee('rrhh_caso_involucrados', [
     { id: 'i1', caso_id: C1, employee_id: COLAB1, nombre_libre: null },

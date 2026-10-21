@@ -168,7 +168,14 @@ async function registrarReporte(ctx: ContextoCasos, employeeId: string, entrada:
   // La empresa del caso es la de la ficha, nunca la franja ni la entrada (Ruling 12).
   const empresa = await empresaDeMiFicha(ctx)
   if (!empresa) return SIN_FICHA
-  if (reporte.anonimo && !puedeSerAnonimo(await contarActivos(ctx, empresa))) return POCAS_PERSONAS
+  // Se cuenta SIEMPRE, con nombre o anónimo (I2): si solo el anónimo contara, la petición de conteo
+  // en los registros de Supabase diría "esta sesión reportó anónimo a esta hora". El resultado solo
+  // decide el anónimo: si el conteo falla, el anónimo no se registra y el con nombre sigue.
+  const activos = await contarActivos(ctx, empresa).catch(() => null)
+  if (reporte.anonimo) {
+    if (activos === null) throw new Error('No se pudo contar a las personas de la empresa')
+    if (!puedeSerAnonimo(activos)) return POCAS_PERSONAS
+  }
   if (porFicha.length > 0) {
     const validas = await fichasDeEmpresa(ctx, porFicha, empresa)
     if (porFicha.some(id => !validas.has(id))) return INVOLUCRADO_INVALIDO

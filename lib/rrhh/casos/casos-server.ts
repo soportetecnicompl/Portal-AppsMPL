@@ -18,8 +18,9 @@ import {
  * y el organigrama. Quién ve qué lo decide `relacionCon` (visibilidad.ts) con esto.
  *
  * ── Doble cerrojo (molde de Trámites) ──
- * `rrhh_casos`, `rrhh_caso_receptores` y `employees` se leen SOLO con `clienteConAmbito`, y cada fila
- * se vuelve a comprobar con `alcanzaAEmpresa`. Las hijas (involucrados, designados, accesos) no tienen
+ * `rrhh_casos`, `rrhh_caso_receptores` y `employees` se leen SOLO con `clienteConAmbito` (salvo el
+ * caso de un código, que va por rpc: ver I2 abajo), y cada fila se vuelve a comprobar con
+ * `alcanzaAEmpresa`. Las hijas (involucrados, designados, accesos) no tienen
  * `empresa_id`: se piden por ids de casos ya leídos así, por trozos de `TROZO_IDS`, y se vuelven a
  * filtrar por esos ids.
  *
@@ -28,6 +29,14 @@ import {
  * trae no los puede filtrar a ningún lado. El contenido lo leen las vistas, después de la relación.
  * (La única excepción es `casoPorCodigo`, que trae `codigo_hash` para volver a comparar en memoria el
  * hash que buscó, y no lo devuelve.)
+ *
+ * ── Lo de quien reporta va por rpc (hallazgo I2) ──
+ * Un GET de PostgREST lleva sus filtros en la URL, y la URL queda en los registros de Supabase al lado
+ * de las lecturas de la sesión: un `codigo_hash=eq.<hash>` o un `caso_id=eq.<caso>` ahí ligaría a
+ * quien reporta con su caso. Por eso el caso de un código y los mensajes que ve quien reporta se leen
+ * con funciones (`rrhh_casos_por_codigo`, `rrhh_caso_mensajes_para_reportante`): un rpc es un POST y
+ * su cuerpo no se registra. La base ya filtra; el servidor igual vuelve a comparar en memoria (el
+ * hash, el caso, el tipo y la empresa con `alcanzaAEmpresa`).
  *
  * ── Vacío ≠ falló ──
  * Toda lectura que falla LANZA, con un mensaje propio: nunca el `message` ni el `details` de la base
@@ -85,6 +94,12 @@ export function filasDe<T>(r: Respuesta, que: string): T[] {
   const filas = (r.data ?? []) as T[]
   if (filas.length >= MAX_FILAS) falla(`${que}: pasan de ${MAX_FILAS} y quedarían incompletos`)
   return filas
+}
+
+/** Las filas de una lectura por rpc: como `filasDe`, y además lanza si no devolvió una lista. */
+function filasDeRpc<T>(r: { data: unknown; error: unknown }, que: string): T[] {
+  if (r.error || !Array.isArray(r.data)) falla(que)
+  return filasDe<T>({ data: r.data as unknown[], error: null }, que)
 }
 
 function trozos<T>(xs: readonly T[]): T[][] {
@@ -794,7 +809,6 @@ export interface MiCasoEnLista { id: string; tipo: TipoCaso; estado: EstadoCaso;
 
 /** Quien reporta responde solo mientras el caso sigue abierto (Ruling 15). */
 const ABIERTOS: ReadonlySet<EstadoCaso> = new Set<EstadoCaso>(['nuevo', 'en_atencion'])
-const COLUMNAS_POR_CODIGO = `${COLUMNAS_CASO},codigo_hash`
 const HASH = /^[0-9a-f]{64}$/
 
 /** La empresa de la ficha de la sesión, leída con el ámbito; null sin ficha o con la ficha fuera de él. */
@@ -854,14 +868,13 @@ export async function personasDeEmpresa(ctx: ContextoCasos, empresaId: string): 
   return [...personas].map(([id, nombre]) => ({ id, nombre })).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
 }
 
-/** La vista de quien reporta: solo los mensajes con él, en el orden de `n`, sin autores. */
+/**
+ * La vista de quien reporta: solo los mensajes con él, en el orden de `n`, sin autores. Por rpc: el id
+ * del caso no va en ninguna URL (I2).
+ */
 async function vistaParaReportante(fila: FilaBaseCaso): Promise<CasoParaReportante> {
-  const r = await getSupabase().from('rrhh_caso_mensajes')
-    .select('caso_id,n,tipo,texto,creado_dia')
-    .eq('caso_id', fila.id)
-    .in('tipo', ['a_quien_reporta', 'de_quien_reporta'])
-    .order('n')
-  const mensajes = filasDe<{ caso_id: string; n: number; tipo: string; texto: string; creado_dia: string }>(r, 'los mensajes')
+  const r = await getSupabase().rpc('rrhh_caso_mensajes_para_reportante', { p_caso: fila.id })
+  const mensajes = filasDeRpc<{ caso_id: string; n: number; tipo: string; texto: string; creado_dia: string }>(r, 'los mensajes')
     .filter(m => m.caso_id === fila.id && (m.tipo === 'a_quien_reporta' || m.tipo === 'de_quien_reporta'))
     .sort((a, b) => a.n - b.n)
     .map((m): MensajeParaReportante => ({
@@ -906,14 +919,15 @@ export async function getMiCaso(ctx: ContextoCasos, id: string): Promise<CasoPar
 
 /**
  * El caso ANÓNIMO de ese hash de código, en las empresas de la sesión (Ruling 12); null si no hay.
- * Recibe el hash, nunca el código: el código en claro no llega a ninguna consulta.
+ * Recibe el hash, nunca el código: el código en claro no llega a ninguna consulta. El hash va en el
+ * cuerpo de un rpc, nunca en una URL (I2); el ámbito se aplica en memoria con `alcanzaAEmpresa`.
  */
 export async function casoPorCodigo(
   ctx: ContextoCasos, hash: string,
 ): Promise<{ id: string; caso: CasoParaReportante } | null> {
   if (!HASH.test(hash)) return null
-  const r = await clienteConAmbito(ctx.ambito).tabla('rrhh_casos', COLUMNAS_POR_CODIGO).eq('codigo_hash', hash).order('id')
-  const fila = filasDe<FilaBaseCaso & { codigo_hash: string | null }>(r, 'el caso')
+  const r = await getSupabase().rpc('rrhh_casos_por_codigo', { p_hash: hash })
+  const fila = filasDeRpc<FilaBaseCaso & { codigo_hash: string | null }>(r, 'el caso')
     .find(f => f.codigo_hash === hash && f.reportado_por_employee_id === null && alcanzaAEmpresa(ctx.ambito, f.empresa_id))
   return fila ? { id: fila.id, caso: await vistaParaReportante(fila) } : null
 }

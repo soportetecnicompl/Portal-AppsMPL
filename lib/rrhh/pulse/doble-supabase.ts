@@ -45,16 +45,26 @@ export const doble = {
   /** Lo que devuelve un INSERT/UPDATE/DELETE. Por defecto, una fila tocada con id 'nuevo'. */
   escrituras: new Map<string, RespuestaDoble>(),
   rpcRespuesta: { data: null, error: null } as { data: unknown; error: { message: string } | null },
+  /** Lo que devuelve una función por su nombre (p. ej. una lectura por rpc). Sin entrada: `rpcRespuesta`. */
+  rpcPorNombre: new Map<string, { data: unknown; error: { message: string } | null }>(),
   anotaciones: [] as Anotacion[],
   rpcs: [] as { nombre: string; params: Record<string, unknown> }[],
+  /**
+   * Cada petición en el orden en que sale, como la vería un registro de la API: el método y lo que
+   * va en la URL (tabla, columnas y filtros; el nombre de la función; la ruta en Storage), nunca el
+   * cuerpo. Para comparar la secuencia de dos recorridos.
+   */
+  peticiones: [] as string[],
 
   reiniciar() {
     this.lecturas.clear()
     this.colas.clear()
     this.escrituras.clear()
     this.rpcRespuesta = { data: null, error: null }
+    this.rpcPorNombre.clear()
     this.anotaciones = []
     this.rpcs = []
+    this.peticiones = []
   },
   /** Las anotaciones de una tabla, opcionalmente de una sola operación. */
   de(tabla: string, op?: Anotacion['op']): Anotacion[] {
@@ -107,6 +117,9 @@ class BuilderFalso {
         tabla: this.tabla, op: this.op, columnas: this.columnas, payload: this.payload, filtros: this.filtros,
         ...(this.opciones ? { opciones: this.opciones } : {}),
       })
+      const metodo = { select: this.opciones?.head ? 'HEAD' : 'GET', insert: 'POST', update: 'PATCH', delete: 'DELETE' }[this.op]
+      doble.peticiones.push([metodo, this.tabla, this.op === 'select' ? this.columnas : '', this.filtros.join('&')]
+        .filter(Boolean).join(' '))
     }
     const r = this.op === 'select'
       ? (doble.colas.get(this.tabla)?.shift() ?? doble.lecturas.get(this.tabla) ?? { data: [], error: null })
@@ -133,6 +146,7 @@ export const supabaseFalso = {
   from: (tabla: string) => new BuilderFalso(tabla),
   rpc: (nombre: string, params: Record<string, unknown>) => {
     doble.rpcs.push({ nombre, params })
-    return Promise.resolve(doble.rpcRespuesta)
+    doble.peticiones.push(`POST rpc/${nombre}`)
+    return Promise.resolve(doble.rpcPorNombre.get(nombre) ?? doble.rpcRespuesta)
   },
 }

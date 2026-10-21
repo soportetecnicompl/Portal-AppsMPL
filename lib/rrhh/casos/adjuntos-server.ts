@@ -43,13 +43,14 @@ export function rutaAdjuntoCaso(uuid: string): string {
 
 /**
  * De esos paths, los que ya están en `rrhh_caso_documentos`. Lanza (con un mensaje propio) si no se
- * pudo leer: sin saberlo no se registra ni se borra nada.
+ * pudo leer: sin saberlo no se registra ni se borra nada. Por rpc (`rrhh_caso_documentos_registrados`,
+ * un POST): los paths van en el cuerpo, nunca en una URL que quede en los registros (I2).
  */
 async function registrados(paths: readonly string[]): Promise<Set<string>> {
   // Solo se pregunta por pertenencia: una fila de más no cambia nada.
-  const { data, error } = await getSupabase().from('rrhh_caso_documentos').select('storage_path').in('storage_path', [...new Set(paths)])
-  if (error) throw new Error('No se pudieron leer los documentos de casos')
-  return new Set(((data ?? []) as { storage_path: string }[]).map(f => f.storage_path))
+  const { data, error } = await getSupabase().rpc('rrhh_caso_documentos_registrados', { p_paths: [...new Set(paths)] })
+  if (error || !Array.isArray(data)) throw new Error('No se pudieron leer los documentos de casos')
+  return new Set((data as { storage_path?: unknown }[]).flatMap(f => (typeof f?.storage_path === 'string' ? [f.storage_path] : [])))
 }
 
 async function borrar(paths: readonly string[]): Promise<void> {
