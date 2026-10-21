@@ -90,3 +90,27 @@ describe('SolicitudesView: aprobar sin error de toque', () => {
     expect(interno.className).toContain('overflow-y-auto')
   })
 })
+
+describe('SolicitudesView: la fila no se aprieta en el celular', () => {
+  it('bajo md el texto va primero y a todo el ancho; desde md vuelve a la fila de siempre', () => {
+    render(<SolicitudesView {...props()} />)
+    const texto = screen.getByText(/Ana Pérez/, { selector: 'span.block' }).parentElement!
+    const c = texto.className.split(/\s+/)
+    expect(c).toContain('min-w-0')
+    expect(c).toContain('order-first')
+    expect(c).toContain('basis-full')
+    expect(c).toContain('md:order-none')
+    expect(c).toContain('md:flex-1')
+  })
+
+  it('la fila sigue siendo envolvente y el texto recupera su flex-1 desde md', () => {
+    render(<SolicitudesView {...props()} />)
+    const texto = screen.getByText(/Ana Pérez/, { selector: 'span.block' }).parentElement!
+    expect(texto.parentElement!.className.split(/\s+/)).toContain('flex-wrap')
+    // Sin estas tres clases el texto compartiría línea con el chip en el celular o, en computador,
+    // dejaría de ocupar el espacio sobrante.
+    for (const clase of ['basis-full', 'md:order-none', 'md:flex-1']) {
+      expect(texto.className.split(/\s+/)).toContain(clase)
+    }
+  })
+})

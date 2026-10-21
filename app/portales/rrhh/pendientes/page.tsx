@@ -1,9 +1,11 @@
 import { AlertCircle, UserX } from 'lucide-react'
 import { fechaEnHonduras } from '@/lib/fechas'
 import { miColaboradorId, requireRrhhPerms } from '@/lib/rrhh/guard'
+import { listarNotificacionesDe } from '@/lib/rrhh/notificaciones-server'
 import { getLoMio, getMisPendientes, getPorResolver } from '@/lib/rrhh/pendientes-server'
 import { puedeResolverTramites } from '@/lib/rrhh/permissions'
 import { PendientesView } from '@/components/rrhh/pendientes-view'
+import { AvisosPendientes } from '@/components/rrhh/avisos-pendientes'
 import { Migaja } from '@/components/migaja'
 
 /**
@@ -12,6 +14,9 @@ import { Migaja } from '@/components/migaja'
  * también sin vínculo (la cuenta de servicio de RRHH resuelve sin ser colaboradora). Lo propio solo
  * aparece con vínculo. Si una lectura falla, el resto se muestra igual con un aviso genérico: los
  * mensajes de la base se quedan en el registro del servidor.
+ *
+ * Los avisos (la lista de la campana) se repiten aquí SOLO bajo md: en el celular no hay campana.
+ * Salen del correo y el ámbito de la sesión del guard; si la lectura falla, `null` (texto neutro).
  */
 export default async function PendientesPage() {
   const ctx = await requireRrhhPerms()
@@ -19,7 +24,7 @@ export default async function PendientesPage() {
   const puedeResolver = perms.canApprove || perms.canEdit || puedeResolverTramites(perms.role)
   const employeeId = await miColaboradorId(email)
   let falloLoMio = false
-  const [porResolver, mios, loMio] = await Promise.all([
+  const [porResolver, mios, loMio, avisos] = await Promise.all([
     puedeResolver ? getPorResolver(ctx, employeeId) : null,
     employeeId === null ? null : getMisPendientes({ ambito, alcance }, employeeId, fechaEnHonduras()),
     employeeId === null
@@ -29,6 +34,10 @@ export default async function PendientesPage() {
         falloLoMio = true
         return []
       }),
+    listarNotificacionesDe(ambito, email, 20).catch((e: unknown) => {
+      console.error(`[pendientes] no se pudieron leer los avisos: ${e instanceof Error ? e.message : 'error desconocido'}`)
+      return null
+    }),
   ])
   const porResolverIncompleto = (porResolver?.errores.length ?? 0) > 0
 
@@ -60,6 +69,7 @@ export default async function PendientesPage() {
         mios={mios}
         loMio={loMio}
       />
+      <AvisosPendientes avisos={avisos} />
     </div>
   )
 }

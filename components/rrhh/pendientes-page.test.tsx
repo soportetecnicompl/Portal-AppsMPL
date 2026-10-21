@@ -8,12 +8,17 @@ const m = vi.hoisted(() => ({
   getPorResolver: vi.fn(),
   getMisPendientes: vi.fn(),
   getLoMio: vi.fn(),
+  listarNotificacionesDe: vi.fn(),
 }))
 vi.mock('@/lib/rrhh/guard', () => ({ requireRrhhPerms: m.requireRrhhPerms, miColaboradorId: m.miColaboradorId }))
 vi.mock('@/lib/rrhh/pendientes-server', () => ({
   getPorResolver: m.getPorResolver,
   getMisPendientes: m.getMisPendientes,
   getLoMio: m.getLoMio,
+}))
+vi.mock('@/lib/rrhh/notificaciones-server', () => ({ listarNotificacionesDe: m.listarNotificacionesDe }))
+vi.mock('@/lib/rrhh/notificaciones-actions', () => ({
+  marcarNotificacionLeida: vi.fn(), marcarTodasLeidas: vi.fn(),
 }))
 vi.mock('@/components/migaja', () => ({ Migaja: () => null }))
 
@@ -44,6 +49,7 @@ beforeEach(() => {
   m.getPorResolver.mockResolvedValue({ items: POR_RESOLVER, errores: [] })
   m.getMisPendientes.mockResolvedValue([])
   m.getLoMio.mockResolvedValue([])
+  m.listarNotificacionesDe.mockResolvedValue([])
   consola = vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 afterEach(() => consola.mockRestore())
@@ -104,5 +110,43 @@ describe('página Pendientes', () => {
     expect(screen.getByRole('alert')).toBeTruthy()
     expect(screen.queryByText('No tenés nada por resolver.')).toBeNull()
     expect(container.textContent).not.toContain('timeout')
+  })
+
+  describe('avisos (solo en el celular)', () => {
+    const AVISO = {
+      id: '3f2b8c1e-4a5d-4e6f-8a7b-9c0d1e2f3a4b', tipo: 'solicitud_rechazada', titulo: 'Tu solicitud fue rechazada',
+      href: '/portales/rrhh/mis-vacaciones', creada: '2026-10-16T15:00:00Z', leida: false,
+    }
+
+    it('lee los avisos con el correo y el ámbito de la sesión, no de un parámetro', async () => {
+      m.listarNotificacionesDe.mockResolvedValue([AVISO])
+      const { container } = render(await PendientesPage())
+      expect(m.listarNotificacionesDe).toHaveBeenCalledWith({ tipo: 'todas' }, 'yo@mpl.hn', 20)
+      const seccion = Array.from(container.querySelectorAll('section'))
+        .find(x => x.querySelector('h2')?.textContent === 'Avisos')!
+      expect(seccion.className.split(/\s+/)).toContain('md:hidden')
+      expect(screen.getByRole('link', { name: /Tu solicitud fue rechazada/ }).getAttribute('href'))
+        .toBe('/portales/rrhh/mis-vacaciones')
+    })
+
+    it('sin avisos dice "No tenés avisos."', async () => {
+      render(await PendientesPage())
+      expect(screen.getByText('No tenés avisos.')).toBeTruthy()
+    })
+
+    it('si la lectura falla: texto neutro, sin el mensaje de la base y sin decir que no hay avisos', async () => {
+      m.listarNotificacionesDe.mockRejectedValue(new Error('relation "rrhh_notificaciones" does not exist'))
+      const { container } = render(await PendientesPage())
+      expect(screen.getByText('No se pudieron cargar los avisos.')).toBeTruthy()
+      expect(screen.queryByText('No tenés avisos.')).toBeNull()
+      expect(container.textContent).not.toMatch(/relation|rrhh_notificaciones/)
+    })
+
+    it('también salen para quien no está vinculado al padrón (los avisos son por correo)', async () => {
+      m.miColaboradorId.mockResolvedValue(null)
+      m.listarNotificacionesDe.mockResolvedValue([AVISO])
+      render(await PendientesPage())
+      expect(screen.getByRole('link', { name: /Tu solicitud fue rechazada/ })).toBeTruthy()
+    })
   })
 })

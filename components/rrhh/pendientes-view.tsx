@@ -16,7 +16,13 @@ interface Props {
   loMio: ItemPropio[]
 }
 
-const ENLACE = 'flex min-h-11 items-center justify-between gap-3 px-4 py-2.5 hover:bg-brand-10/40 transition-colors'
+/**
+ * En el celular el detalle va DEBAJO del título (en una fila a 375px se salía de la tarjeta y se
+ * cortaba); desde md vuelve a ir a la derecha en la misma fila.
+ */
+const ENLACE = 'flex min-h-11 min-w-0 flex-col justify-center gap-0.5 px-4 py-2.5 hover:bg-brand-10/40 transition-colors md:flex-row md:items-center md:justify-between md:gap-3'
+const TITULO = 'min-w-0 break-words text-sm text-ink-100'
+const DETALLE = 'min-w-0 break-words text-xs text-ink-40 tabular-nums md:shrink-0'
 
 /** Pendientes: lo que espera a la persona, con enlaces de alto táctil. Componente de servidor. */
 export function PendientesView({ porResolver, porResolverIncompleto = false, mios, loMio }: Props) {
@@ -33,8 +39,8 @@ export function PendientesView({ porResolver, porResolverIncompleto = false, mio
               {porResolver.map(p => (
                 <li key={p.clave}>
                   <Link href={p.href} className={ENLACE}>
-                    <span className="text-sm text-ink-100">{p.etiqueta} · {p.persona}</span>
-                    <span className="text-xs text-ink-40 tabular-nums shrink-0">{p.detalle}</span>
+                    <span className={TITULO}>{p.etiqueta} · {p.persona}</span>
+                    <span className={DETALLE}>{p.detalle}</span>
                   </Link>
                 </li>
               ))}
@@ -53,8 +59,8 @@ export function PendientesView({ porResolver, porResolverIncompleto = false, mio
               {mios.map(p => (
                 <li key={p.clave}>
                   <Link href={p.href} className={ENLACE}>
-                    <span className="text-sm text-ink-100">{p.etiqueta}</span>
-                    <span className="text-xs text-ink-40 tabular-nums shrink-0">{p.detalle}</span>
+                    <span className={TITULO}>{p.etiqueta}</span>
+                    <span className={DETALLE}>{p.detalle}</span>
                   </Link>
                 </li>
               ))}
@@ -70,11 +76,11 @@ export function PendientesView({ porResolver, porResolverIncompleto = false, mio
             {loMio.map(p => (
               <li key={p.clave}>
                 <Link href={p.href} className={ENLACE}>
-                  <span className="text-sm text-ink-100">
+                  <span className={TITULO}>
                     {p.etiqueta}
                     <span className="ml-2 rounded-full bg-ink-10 px-2 py-0.5 text-xs text-ink-60">{p.estado}</span>
                   </span>
-                  <span className="text-xs text-ink-40 tabular-nums shrink-0">{p.detalle}</span>
+                  <span className={DETALLE}>{p.detalle}</span>
                 </Link>
               </li>
             ))}
