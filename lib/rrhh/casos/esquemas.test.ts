@@ -2,9 +2,11 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { MAX_BYTES } from '@/lib/rrhh/documentos'
 import { MAX_ADJUNTOS } from './tipos'
-import { adjuntoSchema, archivoSchema, mensajeSchema, reporteSchemaPara, resolucionSchema } from './esquemas'
+import { adjuntoSchema, archivoSchema, mensajeSchema, primerError, reporteSchemaPara, resolucionSchema } from './esquemas'
 
 const HOY = '2026-10-21'
+// z.uuid() de zod 4 es estricto (RFC): rechaza uuids "planos" como 00000000-0000-0000-0000-000000000001.
+// Los fixtures deben ser v1-v8 con variante [89ab], p. ej. este v4.
 const UUID = 'e0000000-0000-4000-8000-000000000001'
 const descripcion = 'Describo lo que pasó con suficiente detalle.'
 const adj = { path: `casos/${UUID}`, nombre: 'prueba.pdf', tipoMime: 'application/pdf', bytes: 1024 }
@@ -68,8 +70,10 @@ describe('reporteSchemaPara', () => {
   })
 
   it('hasta MAX_ADJUNTOS adjuntos', () => {
-    expect(s.safeParse({ ...base, adjuntos: Array(MAX_ADJUNTOS).fill(adj) }).success).toBe(true)
-    expect(s.safeParse({ ...base, adjuntos: Array(MAX_ADJUNTOS + 1).fill(adj) }).success).toBe(false)
+    const distintos = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ ...adj, path: `casos/e0000000-0000-4000-8000-00000000000${i + 1}` }))
+    expect(s.safeParse({ ...base, adjuntos: distintos(MAX_ADJUNTOS) }).success).toBe(true)
+    expect(s.safeParse({ ...base, adjuntos: distintos(MAX_ADJUNTOS + 1) }).success).toBe(false)
   })
 
   it('anonimo es booleano obligatorio: no se asume ninguno de los dos', () => {
@@ -171,5 +175,72 @@ describe('reglas del archivo', () => {
       .filter((l) => !l.trim().startsWith('//'))
       .join('\n')
     expect(sinComentarios).not.toMatch(/\.default\(|\.partial\(/)
+  })
+})
+
+describe('primerError', () => {
+  const marca = 'SECRETO-XYZ'
+  const FALLBACK = 'Los datos enviados no son válidos'
+
+  function error(entrada: unknown) {
+    const r = s.safeParse(entrada)
+    if (r.success) throw new Error('debía fallar')
+    return primerError(r)
+  }
+
+  it('devuelve solo el mensaje del primer issue', () => {
+    expect(error({ ...base, descripcion: 'corta' })).toBe('Cuenta un poco más qué pasó (al menos 20 caracteres)')
+  })
+
+  it('una clave desconocida con marca no sale en ningún brazo', () => {
+    expect(error({ ...base, [marca]: 1 })).not.toContain(marca)
+    expect(error({ ...base, involucrados: [{ nombreLibre: 'x', [marca]: 1 }] })).not.toContain(marca)
+    expect(error({ ...base, involucrados: [{ employeeId: UUID, [marca]: 1 }] })).not.toContain(marca)
+    expect(error({ ...base, adjuntos: [{ ...adj, [marca]: 1 }] })).not.toContain(marca)
+  })
+
+  it('un adjunto o involucrado de tipo equivocado da un mensaje en español, no el de zod', () => {
+    expect(error({ ...base, adjuntos: ['x'] })).toBe(FALLBACK)
+    expect(error({ ...base, involucrados: ['x'] })).not.toMatch(/Invalid|expected/)
+  })
+
+  it('cae al mensaje fijo si el mensaje falta o es uno por defecto de zod', () => {
+    const falso = (message?: string) => ({ success: false as const, error: { issues: [{ message }] } as never })
+    expect(primerError(falso('Invalid input: expected string'))).toBe(FALLBACK)
+    expect(primerError(falso('Too small: expected string to have >=1 characters'))).toBe(FALLBACK)
+    expect(primerError(falso(undefined))).toBe(FALLBACK)
+    expect(primerError({ success: false, error: { issues: [] } as never })).toBe(FALLBACK)
+  })
+
+  it('nunca serializa issues', () => {
+    const r = s.safeParse({ ...base, [marca]: marca })
+    if (r.success) throw new Error('debía fallar')
+    expect(primerError(r)).not.toContain(marca)
+    expect(primerError(r)).not.toContain('{')
+  })
+})
+
+describe('mejoras de la ronda 1', () => {
+  it('el path del adjunto exige uuid v4 con variante [89ab]', () => {
+    expect(adjuntoSchema.safeParse({ ...adj, path: 'casos/e0000000-0000-1000-8000-000000000001' }).success).toBe(false)
+    expect(adjuntoSchema.safeParse({ ...adj, path: 'casos/e0000000-0000-4000-c000-000000000001' }).success).toBe(false)
+  })
+
+  it('mensaje y resolución rechazan campos de más', () => {
+    expect(mensajeSchema.safeParse({ texto: 'x', correo: 'a@b.c' }).success).toBe(false)
+    expect(resolucionSchema.safeParse({ resolucion: 'ok', mensaje: null, email: 'x' }).success).toBe(false)
+  })
+
+  it('los adjuntos no pueden repetir el path', () => {
+    const otro = { ...adj, path: 'casos/e0000000-0000-4000-8000-000000000002' }
+    expect(s.safeParse({ ...base, adjuntos: [adj, adj, adj] }).success).toBe(false)
+    expect(s.safeParse({ ...base, adjuntos: [adj, otro] }).success).toBe(true)
+    const r = s.safeParse({ ...base, adjuntos: [adj, adj] })
+    expect(mensajes(r)).toContain('Los adjuntos no pueden repetirse')
+  })
+
+  it('el mensaje de la resolución en blanco dice que no puede estar vacío', () => {
+    const r = resolucionSchema.safeParse({ resolucion: 'ok', mensaje: '   ' })
+    expect(mensajes(r)).toContain('El mensaje no puede estar vacío')
   })
 })

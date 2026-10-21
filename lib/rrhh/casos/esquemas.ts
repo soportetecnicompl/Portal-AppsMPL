@@ -29,8 +29,28 @@ function esDiaReal(dia: string): boolean {
 /** Objeto estricto cuyo error por campo de más no nombra el campo (lo escribió quien llama). */
 function estricto<T extends z.ZodRawShape>(forma: T) {
   return z.strictObject(forma, {
-    error: (i) => (i.code === 'unrecognized_keys' ? 'La solicitud trae datos que no se aceptan' : undefined),
+    error: (i) => {
+      if (i.code === 'unrecognized_keys') return 'La solicitud trae datos que no se aceptan'
+      if (i.code === 'invalid_type') return MENSAJE_GENERICO
+      return undefined
+    },
   })
+}
+
+const MENSAJE_GENERICO = 'Los datos enviados no son válidos'
+
+// Mensajes por defecto de zod (en inglés): si llega uno, es que a esa regla le faltó el suyo.
+const MENSAJE_DE_ZOD = /^(Invalid|Too (small|big)|Unrecognized|Input|Expected)/
+
+/**
+ * El único camino para mostrar o registrar un error de estos esquemas: devuelve el mensaje del
+ * primer issue y nada más. El issue crudo trae los nombres de claves que escribió la persona
+ * (`keys`, también dentro de `invalid_union`); en un reporte anónimo eso no debe viajar de vuelta
+ * ni a un log. Nunca serializa issues.
+ */
+export function primerError(r: { success: false; error: z.ZodError }): string {
+  const m = r.error.issues[0]?.message
+  return typeof m === 'string' && m && !MENSAJE_DE_ZOD.test(m) ? m : MENSAJE_GENERICO
 }
 
 const archivoCampos = {
@@ -98,10 +118,10 @@ export function reporteSchemaPara(hoy: string) {
       'Puedes indicar hasta 10 personas involucradas',
     ),
     anonimo: z.boolean({ error: 'Indica si quieres reportar de forma anónima o con tu nombre' }),
-    adjuntos: z.array(adjuntoSchema, { error: 'Los adjuntos no son válidos' }).max(
-      MAX_ADJUNTOS,
-      `Puedes adjuntar hasta ${MAX_ADJUNTOS} archivos`,
-    ),
+    adjuntos: z
+      .array(adjuntoSchema, { error: 'Los adjuntos no son válidos' })
+      .max(MAX_ADJUNTOS, `Puedes adjuntar hasta ${MAX_ADJUNTOS} archivos`)
+      .refine((a) => new Set(a.map((x) => x.path)).size === a.length, 'Los adjuntos no pueden repetirse'),
   })
 }
 export type EntradaReporte = z.infer<ReturnType<typeof reporteSchemaPara>>
@@ -120,6 +140,6 @@ export type EntradaMensaje = z.infer<typeof mensajeSchema>
 
 export const resolucionSchema = estricto({
   resolucion: textoLargo('Escribe cómo se resolvió el caso'),
-  mensaje: textoLargo('Escribe el mensaje o déjalo sin contenido').nullable(),
+  mensaje: textoLargo('El mensaje no puede estar vacío').nullable(),
 })
 export type EntradaResolucion = z.infer<typeof resolucionSchema>
