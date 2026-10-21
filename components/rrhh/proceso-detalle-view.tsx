@@ -263,7 +263,7 @@ export function ProcesoDetalleView({ proceso, puedeEditar, puedeAbrirTickets }: 
             disabled={isPending || !proceso.cierre.ok}
             title={proceso.cierre.ok ? undefined : proceso.cierre.error}
             onClick={() => correr(() => cerrarProceso(proceso.id), 'Proceso cerrado')}
-            className="px-4 py-2 rounded-sm bg-success-150 text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30 flex items-center gap-1.5"
+            className="min-h-11 md:min-h-0 px-4 py-2 rounded-sm bg-success-150 text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30 flex items-center gap-1.5"
           >
             <CircleCheck className="w-4 h-4" strokeWidth={2.5} aria-hidden />
             {proceso.tipo === 'onboarding' ? 'Cerrar el onboarding' : 'Cerrar la baja'}
@@ -281,7 +281,7 @@ export function ProcesoDetalleView({ proceso, puedeEditar, puedeAbrirTickets }: 
 
           {!cancelando ? (
             <button onClick={() => setCancelando(true)}
-                    className="px-3 py-2 text-sm text-ink-60 hover:text-error-150 flex items-center gap-1.5">
+                    className="min-h-11 md:min-h-0 px-3 py-2 text-sm text-ink-60 hover:text-error-150 flex items-center gap-1.5">
               <Ban className="w-4 h-4" strokeWidth={2} aria-hidden /> Cancelar el proceso
             </button>
           ) : (
@@ -295,12 +295,12 @@ export function ProcesoDetalleView({ proceso, puedeEditar, puedeAbrirTickets }: 
               <button
                 disabled={isPending || !motivo.trim()}
                 onClick={() => correr(() => cancelarProceso(proceso.id, motivo), 'Proceso cancelado')}
-                className="px-3 py-2 rounded-sm bg-error-150 text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30"
+                className="min-h-11 md:min-h-0 px-3 py-2 rounded-sm bg-error-150 text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30"
               >
                 Cancelar el proceso
               </button>
               <button onClick={() => { setCancelando(false); setMotivo('') }}
-                      className="px-3 py-2 text-sm text-ink-60 hover:text-ink-100">
+                      className="min-h-11 md:min-h-0 px-3 py-2 text-sm text-ink-60 hover:text-ink-100">
                 Volver
               </button>
             </span>
