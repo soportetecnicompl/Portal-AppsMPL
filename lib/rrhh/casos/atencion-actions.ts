@@ -42,6 +42,7 @@ const SOLO_EN_ATENCION: Fallo = { ok: false, error: 'Solo se puede resolver un c
 const SOLO_RESUELTO: Fallo = { ok: false, error: 'Solo se puede archivar un caso resuelto' }
 const TIPO_INVALIDO: Fallo = { ok: false, error: 'Ese tipo de mensaje no es válido' }
 const DOC_NO_EXISTE: Fallo = { ok: false, error: 'Ese documento no existe' }
+const DATOS_INVALIDOS: Fallo = { ok: false, error: 'Los datos enviados no son válidos' }
 const DOC_NO_GUARDADO: Fallo = { ok: false, error: 'No se pudo guardar el archivo, inténtalo de nuevo' }
 const ERROR_ATENDER = 'No se pudo completar la acción en el caso, inténtalo de nuevo'
 const ERROR_DESIGNAR = 'No se pudo designar, inténtalo de nuevo'
@@ -105,7 +106,8 @@ async function dejarRastro(ctx: ContextoCasos, resuelta: Resuelta, accion: Accio
 export async function declararEnCaso(casoId: string, involucrado: boolean): Promise<{ ok: true; excusado: boolean } | Fallo> {
   return enCaso('atender', ERROR_ATENDER, casoId, r => puede(r, 'ver_fila'), async (ctx, resuelta) => {
     const { caso, relacion } = resuelta
-    if (involucrado !== true) {
+    if (typeof involucrado !== 'boolean') return DATOS_INVALIDOS
+    if (!involucrado) {
       if (!(await yaDeclaro(caso.id, ctx.email))) {
         await dejarRastro(ctx, resuelta, 'no_involucrado')
         revalidatePath(RUTA_CASOS)
@@ -145,6 +147,8 @@ export async function designarEnCaso(casoId: string, employeeId: string): Promis
     const { caso } = resuelta
     if (!esUuid(employeeId)) return NO_DESIGNABLE
     const objetivo = employeeId.toLowerCase()
+    // Nadie se designa a sí mismo (también lo excluye la lista de candidatos).
+    if (objetivo === ctx.employeeId?.toLowerCase()) return NO_DESIGNABLE
     const candidatos = await getCandidatosDesignables(ctx, caso)
     if (!candidatos.some(c => c.employeeId === objetivo)) return NO_DESIGNABLE
     await designarEn(caso.id, objetivo, ctx.email)

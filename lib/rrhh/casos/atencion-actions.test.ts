@@ -18,6 +18,8 @@ const m = vi.hoisted(() => ({
   employeeId: null as string | null,
   portalUser: null as unknown,
   aristas: [] as { id: string; jefe_id: string | null }[],
+  /** Respuestas sucesivas de getAristasMando antes de caer a `aristas`. */
+  colaAristas: [] as { id: string; jefe_id: string | null }[][],
   revalidatePath: vi.fn(),
 }))
 vi.mock('@/lib/supabase/server', async () => {
@@ -35,7 +37,7 @@ vi.mock('@/lib/rrhh/guard', () => ({
     }
   },
   miColaboradorId: async () => m.employeeId,
-  getAristasMando: async () => m.aristas,
+  getAristasMando: async () => m.colaAristas.shift() ?? m.aristas,
 }))
 vi.mock('@/lib/portal-admin/queries', () => ({ getPortalUserByEmail: async () => m.portalUser }))
 vi.mock('next/cache', () => ({ revalidatePath: m.revalidatePath }))
@@ -143,6 +145,7 @@ beforeEach(() => {
   almacen.reiniciar()
   m.revalidatePath.mockClear()
   m.falloGuard = null
+  m.colaAristas = []
   m.aristas = PERSONAS.map(x => ({ id: x.id, jefe_id: x.id === COLAB1 ? JEFA : null }))
   casos = [caso(C1, { reportado: ANA }), caso(C2, { estado: 'en_atencion', dia: '2026-10-19' }), caso(C_OTRA, { empresa: E3 })]
   accesos = []
@@ -336,6 +339,27 @@ describe('la declaración (Ruling 8)', () => {
     expect(await escribirEnCaso(C2, 'nota_interna', 'Hola')).toEqual(CASO_NO_EXISTE)
   })
 
+  it('un excusado cuya designación sigue vigente no aparece como designado', async () => {
+    // DANI se excusó pero el quitado no llegó a escribirse; ANALISTA también está designado.
+    accesos.push({ id: 'ax', caso_id: C2, actor_email: 'dani@mpl.hn', accion: 'excusarse' })
+    designados.push({ id: 'des-2', caso_id: C2, employee_id: ANALISTA, quitado_dia: null })
+    como(RITA)
+    expect((await getBandeja(await requireCasos())).find(f => f.id === C2))
+      .toMatchObject({ relacion: 'gestor', designados: [{ employeeId: ANALISTA, nombre: 'Bruno Analista' }] })
+    como(ANALISTA)
+    declarado(ANALISTA, C2)
+    expect(await getVistaAtencion(await requireCasos(), C2))
+      .toMatchObject({ designados: [{ employeeId: ANALISTA, nombre: 'Bruno Analista' }] })
+  })
+
+  it('declarar exige un sí o un no de verdad: otra cosa no escribe', async () => {
+    como(RITA)
+    for (const v of ['true', 1, undefined, null]) {
+      expect(await declararEnCaso(C1, v as never)).toEqual({ ok: false, error: 'Los datos enviados no son válidos' })
+    }
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
   it('un receptor que se excusa no toca designados', async () => {
     como(RITA)
     expect(await declararEnCaso(C1, true)).toEqual({ ok: true, excusado: true })
@@ -440,7 +464,6 @@ describe('designar', () => {
       { employeeId: ADMIN, nombre: 'Adela Admin' },
       { employeeId: ANALISTA, nombre: 'Bruno Analista' },
       { employeeId: DANI, nombre: 'Dani Designado' },
-      { employeeId: RITA, nombre: 'Rita Receptora' },
     ])
     expect(doble.escriturasHechas()).toEqual([])
     // En C2 ya está DANI.
@@ -459,7 +482,8 @@ describe('designar', () => {
     })), error: null })
     const r = await opcionesDeDesignacion(C1)
     if (!r.ok) throw new Error(r.error)
-    expect(r.candidatos.map(c => c.employeeId)).toEqual([RITA])
+    // Los tres candidatos de siempre (ADMIN, ANALISTA, DANI) quedan fuera; RITA nunca: es quien designa.
+    expect(r.candidatos).toEqual([])
   })
 
   it('el rol explícito tiene que ser de RRHH, y de admin o analista', async () => {
@@ -468,10 +492,11 @@ describe('designar', () => {
       { id: 'x1', user_id: `u-${ANALISTA}`, portal_id: 'it-manager', role: 'analista_rrhh' },
       { id: 'x2', user_id: `u-${ADMIN}`, portal_id: 'rrhh', role: 'auditor' },
       { id: 'x3', user_id: `u-${RITA}`, portal_id: 'rrhh', role: 'analista_rrhh' },
+      { id: 'x4', user_id: `u-${DANI}`, portal_id: 'rrhh', role: 'admin_rrhh' },
     ], error: null })
     const r = await opcionesDeDesignacion(C1)
     if (!r.ok) throw new Error(r.error)
-    expect(r.candidatos.map(c => c.employeeId)).toEqual([RITA])
+    expect(r.candidatos.map(c => c.employeeId)).toEqual([DANI])
     expect(doble.de('user_portal_access', 'select').some(a =>
       a.filtros.includes('eq:portal_id=rrhh') && a.filtros.includes('in:role=[admin_rrhh|analista_rrhh]'))).toBe(true)
   })
@@ -485,6 +510,55 @@ describe('designar', () => {
     m.aristas = Array.from({ length: 1000 }, (_, i) => ({ id: `x${i}`, jefe_id: null }))
     await expect(getCandidatosDesignables(ctx, c1!)).rejects.toThrow(/recortado/)
     expect(await getCandidatosDesignables({ ...ctx, ambito: ambitoUna(E2) }, c1!)).toEqual([])
+  })
+
+  it('un receptor sin rol explícito también es candidato (de otra persona)', async () => {
+    como(RITA)
+    receptores.push({ id: 'r3', empresa_id: E1, employee_id: ANA })
+    doble.lecturas.set('user_portal_access', { data: [
+      { id: 'x1', user_id: `u-${RITA}`, portal_id: 'rrhh', role: 'analista_rrhh' },
+      { id: 'x2', user_id: `u-${ANA}`, portal_id: 'rrhh', role: 'colaborador' },
+    ], error: null })
+    const r = await opcionesDeDesignacion(C2)
+    if (!r.ok) throw new Error(r.error)
+    expect(r.candidatos.map(c => c.employeeId)).toEqual([ANA])
+  })
+
+  it('nadie se designa a sí mismo: ni el receptor, ni el gestor, ni el respaldo', async () => {
+    como(RITA)
+    expect(await designarEnCaso(C1, RITA)).toEqual(NO_DESIGNABLE)
+    expect(await designarEnCaso(C2, RITA.toUpperCase())).toEqual(NO_DESIGNABLE)
+    expect(doble.escriturasHechas()).toEqual([])
+    receptores.length = 0
+    como(ADMIN)
+    const r = await opcionesDeDesignacion(C1)
+    if (!r.ok) throw new Error(r.error)
+    expect(r.candidatos.map(c => c.employeeId)).not.toContain(ADMIN)
+    expect(await designarEnCaso(C1, ADMIN)).toEqual(NO_DESIGNABLE)
+    sinEfectos()
+  })
+
+  it('tampoco por tu ficha aunque su correo no sea el de tu sesión', async () => {
+    receptores.length = 0
+    como(ADMIN) // la sesión es admin@mpl.hn; la ficha de ADMIN dice adela@mpl.hn
+    ;(doble.lecturas.get('employees')!.data as { id: string; email: string }[]).find(e => e.id === ADMIN)!.email = 'adela@mpl.hn'
+    ;(doble.lecturas.get('portal_users')!.data as { id: string; email: string }[]).find(u => u.id === `u-${ADMIN}`)!.email = 'adela@mpl.hn'
+    const r = await opcionesDeDesignacion(C1)
+    if (!r.ok) throw new Error(r.error)
+    expect(r.candidatos.map(c => c.employeeId)).toEqual([ANALISTA, DANI, RITA])
+  })
+
+  it('tampoco con otra ficha que lleva tu mismo correo', async () => {
+    como(RITA)
+    const OTRA_RITA = '57575757-5757-4757-8757-575757575757'
+    ;(doble.lecturas.get('employees')!.data as unknown[]).push(
+      { id: OTRA_RITA, email: ' Rita@MPL.hn ', empresa_id: E1, first_name: 'Rita', last_name: 'Duplicada', status: 'active' },
+    )
+    const r = await opcionesDeDesignacion(C1)
+    if (!r.ok) throw new Error(r.error)
+    expect(r.candidatos.map(c => c.employeeId)).not.toContain(OTRA_RITA)
+    expect(await designarEnCaso(C1, OTRA_RITA)).toEqual(NO_DESIGNABLE)
+    expect(doble.escriturasHechas()).toEqual([])
   })
 
   it('designar a un involucrado o a la jefatura de un involucrado se rechaza', async () => {
@@ -680,6 +754,13 @@ describe('la cronología y el cierre', () => {
     })
     expect(accionesDelRastro()).toEqual([{ caso_id: C2, actor_email: 'dani@mpl.hn', accion: 'abrir', objetivo_employee_id: null }])
     expect(doble.de('rrhh_caso_mensajes', 'select').at(-1)!.filtros).toContain(`eq:caso_id=${C2}`)
+  })
+
+  it('si el organigrama llega vacío al armar la vista, lanza (falla cerrado)', async () => {
+    como(DANI)
+    declarado(DANI, C2)
+    m.colaAristas = [m.aristas, []]
+    await expect(getVistaAtencion(await requireCasos(), C2)).rejects.toThrow('No se pudieron leer el organigrama')
   })
 
   it('si el rastro de abrir no se guarda, la vista de atención no se arma', async () => {

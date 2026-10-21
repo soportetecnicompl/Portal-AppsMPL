@@ -23,6 +23,8 @@ const DANI = '8d8d8d8d-8d8d-4d8d-8d8d-8d8d8d8d8d8d'
 // Misma semana (lunes 19): el de id menor es el del día MÁS VIEJO, así el orden por día y por id difieren.
 const C_MARTES = '12121212-1212-4212-8212-121212121212' // 2026-10-20
 const C_JUEVES = 'abababab-abab-4bab-8bab-abababababab' // 2026-10-22
+// Id en medio y día en un extremo: ni el orden por día ascendente ni el descendente lo dejan segundo.
+const C_LUNES = '56565656-5656-4656-8656-565656565656' // 2026-10-19
 const C_VIEJO = '0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a' // semana del 12
 const C_DANI = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd' // designado DANI, semana del 19
 
@@ -38,7 +40,7 @@ beforeEach(() => {
   doble.reiniciar()
   m.aristas = [{ id: ANA, jefe_id: null }, { id: RITA, jefe_id: null }, { id: DANI, jefe_id: null }]
   lee('rrhh_casos', [
-    caso(C_VIEJO, '2026-10-14'), caso(C_JUEVES, '2026-10-22'), caso(C_MARTES, '2026-10-20', ANA),
+    caso(C_VIEJO, '2026-10-14'), caso(C_JUEVES, '2026-10-22'), caso(C_LUNES, '2026-10-19'), caso(C_MARTES, '2026-10-20', ANA),
     caso(C_DANI, '2026-10-21', null, 'en_atencion'),
   ])
   lee('rrhh_caso_involucrados', [])
@@ -74,7 +76,7 @@ describe('getBandeja', () => {
   })
 
   it('ordena por semana y luego por id, no por día', async () => {
-    expect((await getBandeja(rita)).map(f => f.id)).toEqual([C_MARTES, C_JUEVES, C_DANI, C_VIEJO])
+    expect((await getBandeja(rita)).map(f => f.id)).toEqual([C_MARTES, C_LUNES, C_JUEVES, C_DANI, C_VIEJO])
   })
 
   it('cada fila dice la semana, la relación, los designados con nombre y si ya declaraste', async () => {
@@ -106,7 +108,7 @@ describe('getBandeja', () => {
     expect(lecturas).toHaveLength(1)
     expect(lecturas[0]!.filtros).toContain('eq:actor_email=rita@mpl.hn')
     const pedidos = lecturas[0]!.filtros.find(f => f.startsWith('in:caso_id='))!.slice('in:caso_id=['.length, -1).split('|')
-    expect(pedidos.sort()).toEqual([C_MARTES, C_JUEVES, C_DANI, C_VIEJO].sort())
+    expect(pedidos.sort()).toEqual([C_MARTES, C_LUNES, C_JUEVES, C_DANI, C_VIEJO].sort())
   })
 
   it('sin casos que te toquen no se leen nombres ni declaraciones', async () => {

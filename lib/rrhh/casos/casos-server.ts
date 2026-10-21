@@ -9,7 +9,7 @@ import type { AristaMando } from '@/lib/rrhh/types'
 import { quienMira, type ContextoCasos } from './guard-casos'
 import { semanaDe, type AccionRastro, type EstadoCaso, type TipoCaso, type TipoMensaje } from './tipos'
 import {
-  designables, puede, relacionCon,
+  designables, designadosValidos, puede, relacionCon,
   type CandidatoDesignable, type DesignadoVigente, type HechosCaso, type Persona, type Relacion,
 } from './visibilidad'
 
@@ -328,11 +328,11 @@ export interface FilaMinima {
   semana: string
   conNombre: boolean
   estado: EstadoCaso
-  /** employee_id de los designados vigentes y activos. */
+  /** employee_id de los designados vigentes, activos y sin conflicto. */
   designados: string[]
 }
 
-export function filaMinima(caso: FilaCaso, relacion: Relacion): FilaMinima | null {
+export function filaMinima(caso: FilaCaso, relacion: Relacion, aristas: readonly AristaMando[]): FilaMinima | null {
   if (!puede(relacion, 'ver_fila')) return null
   return {
     id: caso.id,
@@ -340,8 +340,13 @@ export function filaMinima(caso: FilaCaso, relacion: Relacion): FilaMinima | nul
     semana: semanaDe(caso.creadoDia),
     conNombre: caso.conNombre,
     estado: caso.estado,
-    designados: caso.hechos.designados.filter(d => d.activo).map(d => d.employeeId),
+    designados: designadosQueCuentan(caso, aristas),
   }
+}
+
+/** Los designados que cuentan: activos y sin conflicto (un excusado sin `quitado_dia` no sale). */
+function designadosQueCuentan(caso: FilaCaso, aristas: readonly AristaMando[]): string[] {
+  return designadosValidos(caso.hechos, aristas).map(d => d.employeeId)
 }
 
 /** Qué relación hace falta para dejar cada fila del rastro. La regla es `puede`, de visibilidad.ts. */
@@ -457,8 +462,6 @@ async function nombresDe(ambito: Ambito, ids: readonly string[]): Promise<Map<st
 const conNombres = (ids: readonly string[], nombres: ReadonlyMap<string, string>): ConNombre[] =>
   ids.map(employeeId => ({ employeeId, nombre: nombres.get(employeeId) ?? FUERA_DEL_PADRON }))
 
-const designadosActivos = (caso: FilaCaso) => caso.hechos.designados.filter(d => d.activo).map(d => d.employeeId)
-
 /** De esos casos, en los que ese correo ya declaró no estar involucrado. */
 async function declaradosEn(casoIds: readonly string[], email: string): Promise<Set<string>> {
   const correo = normalizarEmail(email)
@@ -492,7 +495,7 @@ export async function getBandeja(ctx: ContextoCasos): Promise<FilaBandeja[]> {
   const filas: { fila: FilaMinima; relacion: RelacionDeBandeja }[] = []
   for (const caso of casos) {
     const relacion = relacionCon(q, caso.hechos, receptores.get(caso.empresaId) ?? [], aristas)
-    const fila = DE_BANDEJA.has(relacion) ? filaMinima(caso, relacion) : null
+    const fila = DE_BANDEJA.has(relacion) ? filaMinima(caso, relacion, aristas) : null
     if (fila) filas.push({ fila, relacion: relacion as RelacionDeBandeja })
   }
   if (filas.length === 0) return []
@@ -592,7 +595,7 @@ export async function getVistaAtencion(ctx: ContextoCasos, id: string): Promise<
     r,
   ])
   const mensajes = filasDe<FilaMensaje>(respuesta, 'los mensajes').filter(m => m.caso_id === caso.id).sort((a, b) => a.n - b.n)
-  const designados = designadosActivos(caso)
+  const designados = designadosQueCuentan(caso, await aristasCompletas())
   const nombres = await nombresDe(ctx.ambito, [
     ...designados,
     ...involucrados.flatMap(f => (f.employee_id ? [f.employee_id] : [])),
@@ -618,6 +621,18 @@ export async function getVistaAtencion(ctx: ContextoCasos, id: string): Promise<
     resolucion: contenido.resolucion,
     resueltoDia: contenido.resuelto_dia,
   }
+}
+
+/** Sin organigrama completo la jefatura de un involucrado no se detecta: falla cerrado. */
+function comprobarOrganigrama(aristas: readonly AristaMando[]): void {
+  if (aristas.length === 0) falla('el organigrama')
+  if (aristas.length >= MAX_FILAS) falla(`el organigrama: pasa de ${MAX_FILAS} fichas y pudo llegar recortado`)
+}
+
+async function aristasCompletas(): Promise<AristaMando[]> {
+  const aristas = await getAristasMando()
+  comprobarOrganigrama(aristas)
+  return aristas
 }
 
 /** Correos de usuarios del portal ACTIVOS con fila explícita admin_rrhh o analista_rrhh de RRHH. */
@@ -676,12 +691,14 @@ export async function getCandidatosDesignables(ctx: ContextoCasos, caso: FilaCas
     fichasDeLaEmpresa(ctx.ambito, caso.empresaId),
     getAristasMando(),
   ])
-  // Sin organigrama completo la jefatura de un involucrado no se detecta: falla cerrado.
-  if (aristas.length === 0) falla('el organigrama')
-  if (aristas.length >= MAX_FILAS) falla(`el organigrama: pasa de ${MAX_FILAS} fichas y pudo llegar recortado`)
+  comprobarOrganigrama(aristas)
+  const yo = normalizarEmail(ctx.email)
+  const miFicha = ctx.employeeId?.toLowerCase() ?? null
   const deReceptores = new Set((receptores.get(caso.empresaId) ?? []).map(r => r.employeeId))
   const yaDesignados = new Set(caso.hechos.designados.map(d => d.employeeId))
-  const posibles = fichas.filter(f => (deReceptores.has(f.employeeId) || conRol.has(f.email)) && !yaDesignados.has(f.employeeId))
+  // Nadie se designa a sí mismo: ni por su ficha ni por otra ficha con su mismo correo.
+  const posibles = fichas.filter(f => (deReceptores.has(f.employeeId) || conRol.has(f.email))
+    && !yaDesignados.has(f.employeeId) && f.employeeId !== miFicha && f.email !== yo)
   return designables(caso.hechos, posibles, aristas).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
 }
 

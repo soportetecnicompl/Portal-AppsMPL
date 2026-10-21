@@ -450,7 +450,7 @@ describe('correos con comillas o barra invertida', () => {
 describe('filaMinima', () => {
   it('lleva solo id, tipo, semana, con nombre o anónimo, estado y designados', async () => {
     const [c1] = await leerCasos(AMBITO, [C1])
-    const f = filaMinima(c1!, 'gestor')!
+    const f = filaMinima(c1!, 'gestor', m.aristas)!
     expect(Object.keys(f).sort()).toEqual(['conNombre', 'designados', 'estado', 'id', 'semana', 'tipo'])
     // 2026-10-20 es martes: la semana es la del lunes 19; nunca el día exacto.
     expect(f).toEqual({ id: C1, tipo: 'queja', semana: '2026-10-19', conNombre: true, estado: 'nuevo', designados: [DANI] })
@@ -461,14 +461,20 @@ describe('filaMinima', () => {
   it('los designados inactivos no salen', async () => {
     lee('employees', [ficha(DANI, 'dani@mpl.hn', E1, 'inactive')])
     const [c1] = await leerCasos(AMBITO, [C1])
-    expect(filaMinima(c1!, 'receptor')!.designados).toEqual([])
+    expect(filaMinima(c1!, 'receptor', m.aristas)!.designados).toEqual([])
+  })
+
+  it('un designado en conflicto (se excusó) no sale aunque su designación siga vigente', async () => {
+    lee('rrhh_caso_accesos', [{ caso_id: C1, actor_email: 'dani@mpl.hn', accion: 'excusarse' }])
+    const [c1] = await leerCasos(AMBITO, [C1])
+    expect(filaMinima(c1!, 'receptor', m.aristas)!.designados).toEqual([])
   })
 
   it('sin ver_fila no hay fila: ni quien reportó ni quien no tiene relación', async () => {
     const [c1] = await leerCasos(AMBITO, [C1])
-    expect(filaMinima(c1!, 'reportante')).toBeNull()
-    expect(filaMinima(c1!, 'ninguna')).toBeNull()
-    for (const r of ['designado', 'receptor', 'gestor', 'respaldo'] as const) expect(filaMinima(c1!, r)).not.toBeNull()
+    expect(filaMinima(c1!, 'reportante', m.aristas)).toBeNull()
+    expect(filaMinima(c1!, 'ninguna', m.aristas)).toBeNull()
+    for (const r of ['designado', 'receptor', 'gestor', 'respaldo'] as const) expect(filaMinima(c1!, r, m.aristas)).not.toBeNull()
   })
 })
 
