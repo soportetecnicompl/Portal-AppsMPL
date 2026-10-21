@@ -14,11 +14,12 @@ export function generarCodigo(): string {
 /** Mayúsculas, sin espacios ni guiones, O→0, I→1, L→1; null si no son 20 símbolos del alfabeto. */
 export function normalizarCodigo(crudo: string): string | null {
   if (typeof crudo !== 'string') return null
+  // Primero los separadores, también los Unicode que pegan WhatsApp, Word o el iPhone (NBSP, guion largo...).
+  const sinSeparadores = crudo.replace(/[\s\-‐-―−]/g, '')
   // Antes de subir a mayúsculas: 'ı' o 'ß' se volverían 'I' o 'SS' y colarían símbolos que el usuario no escribió.
-  if (/[^\x00-\x7f]/.test(crudo)) return null
-  const n = crudo
+  if (/[^\x00-\x7f]/.test(sinSeparadores)) return null
+  const n = sinSeparadores
     .toUpperCase()
-    .replace(/[\s-]/g, '')
     .replace(/O/g, '0')
     .replace(/[IL]/g, '1')
   if (n.length !== LARGO) return null

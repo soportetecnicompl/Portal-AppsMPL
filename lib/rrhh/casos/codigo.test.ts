@@ -54,6 +54,17 @@ describe('código de seguimiento', () => {
     expect(normalizarCodigo('ſ' + '0'.repeat(19))).toBeNull()
   })
 
+  it('un código pegado con espacios o guiones Unicode normaliza igual que el canónico', () => {
+    const c = generarCodigo()
+    const grupos = c.split('-')
+    const base = hashCodigo(normalizarCodigo(c)!)
+    for (const sep of [' ', ' ', ' ', '　', '‐', '‑', '‒', '–', '—', '―', '−']) {
+      expect(hashCodigo(normalizarCodigo(grupos.join(sep))!)).toBe(base)
+    }
+    expect(hashCodigo(normalizarCodigo(` 　${c} `)!)).toBe(base)
+    expect(hashCodigo(normalizarCodigo(grupos.join('–').toLowerCase())!)).toBe(base)
+  })
+
   it('el hash es sha256 hex de la forma normalizada, con valor conocido', () => {
     const n = '0'.repeat(20)
     expect(hashCodigo(n)).toBe(createHash('sha256').update(n).digest('hex'))
