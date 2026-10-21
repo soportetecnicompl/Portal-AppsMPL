@@ -22,7 +22,8 @@ import { fichaReceptora, MENSAJE_NO_CANDIDATA, MENSAJE_NO_EXISTE, personaRecepto
  * ── El registro ──
  * Cada alta y baja deja su fila en `rrhh_caso_receptores_cambios` (empresa, persona, acción y quién),
  * sin un solo dato de casos. Un cambio sin registro no se acepta: si el registro falla, el alta se
- * deshace borrando la fila y la baja se deshace volviendo a insertarla, y la acción falla.
+ * deshace borrando la fila y la baja se deshace volviendo a insertarla, y la acción falla. Si
+ * tampoco el deshacer funciona, queda la etapa `receptores-sin-registro` para revisarlo a mano.
  *
  * Nada de `logActivity`, `activity_log`, `rrhh_movimientos` ni `console`: las fallas dejan solo la
  * etapa (`registrarFallo`) y salen con un único mensaje genérico, nunca el de la base.
@@ -94,7 +95,7 @@ export async function agregarReceptorCasos(employeeId: string): Promise<{ ok: tr
     const nuevoId = (alta.data[0] as { id?: unknown } | undefined)?.id
     if (typeof nuevoId !== 'string') throw new Error('El alta no devolvió su fila')
     if (!(await registrarCambio(ctx, ficha.empresaId, ficha.employeeId, 'agregar', email))) {
-      await db.borrar('rrhh_caso_receptores', nuevoId, 'El receptor')
+      if ((await db.borrar('rrhh_caso_receptores', nuevoId, 'El receptor')) !== null) registrarFallo('receptores-sin-registro')
       throw new Error('El alta no quedó registrada')
     }
     revalidatePath(RUTA_CATALOGOS)
@@ -113,7 +114,8 @@ export async function quitarReceptorCasos(receptorId: string): Promise<{ ok: tru
     const error = await db.borrar('rrhh_caso_receptores', fila.id, 'El receptor')
     if (error !== null) throw new Error('No se pudo quitar el receptor')
     if (!(await registrarCambio(ctx, fila.empresaId, fila.employeeId, 'quitar', email))) {
-      await db.insertarEnEmpresa('rrhh_caso_receptores', fila.empresaId, { employee_id: fila.employeeId })
+      const vuelta = await db.insertarEnEmpresa('rrhh_caso_receptores', fila.empresaId, { employee_id: fila.employeeId })
+      if (vuelta.error !== null) registrarFallo('receptores-sin-registro')
       throw new Error('La baja no quedó registrada')
     }
     revalidatePath(RUTA_CATALOGOS)

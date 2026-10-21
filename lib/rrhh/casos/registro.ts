@@ -15,6 +15,8 @@ const ETAPAS_CASO = [
   'documento',
   'avisar',
   'receptores',
+  // Un cambio de receptores sin registro que tampoco se pudo deshacer: hay que revisarlo a mano.
+  'receptores-sin-registro',
   'corrida',
 ] as const
 

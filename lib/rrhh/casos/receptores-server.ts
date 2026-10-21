@@ -2,6 +2,7 @@ import 'server-only'
 import { z } from 'zod'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { alcanzaAEmpresa, type Ambito } from '@/lib/empresas/ambito'
+import { requireSuperAdmin } from '@/lib/portal-admin/guard'
 import { getPortalUserByEmail } from '@/lib/portal-admin/queries'
 import { normalizarEmail } from '@/lib/rrhh/alcance'
 import { correosConAccesoARrhh, filasDe } from './casos-server'
@@ -19,6 +20,10 @@ import { correosConAccesoARrhh, filasDe } from './casos-server'
  * Un receptor cuenta si tiene ficha ACTIVA en la empresa de la fila y usuario del portal activo con
  * acceso a RRHH: la misma regla que `getReceptoresPorEmpresa` (casos-server.ts). Quien deja de
  * cumplirla sigue en la lista, marcado, para que el super admin lo quite o lo deje.
+ *
+ * ── Solo el super admin ──
+ * `getReceptores` y `getCandidatosReceptor` llaman a `requireSuperAdmin()` antes de leer: si la
+ * pantalla que las llama se equivoca, fallan cerrado (lanzan) en vez de mostrar la lista.
  *
  * `employees` y `rrhh_caso_receptores` se leen solo con `clienteConAmbito` y cada fila se vuelve a
  * comprobar con `alcanzaAEmpresa`. Toda lectura que falla lanza (vacío ≠ falló).
@@ -74,6 +79,7 @@ async function fichasPorId(ambito: Ambito, ids: readonly string[]): Promise<Map<
 
 /** La lista del ámbito, por empresa y nombre; quien ya no cumple sale con `vigente: false`. */
 export async function getReceptores(ambito: Ambito): Promise<ReceptorVisible[]> {
+  await requireSuperAdmin()
   const r = await clienteConAmbito(ambito).tabla('rrhh_caso_receptores', 'id,empresa_id,employee_id').order('id')
   const filas = filasDe<{ id: string; empresa_id: string; employee_id: string }>(r, 'los receptores')
     .filter(f => alcanzaAEmpresa(ambito, f.empresa_id))
@@ -108,6 +114,7 @@ export async function getReceptores(ambito: Ambito): Promise<ReceptorVisible[]> 
 export async function getCandidatosReceptor(
   ambito: Ambito, excluirEmail: string,
 ): Promise<{ employeeId: string; nombre: string; empresaId: string }[]> {
+  await requireSuperAdmin()
   const excluido = normalizarEmail(excluirEmail)
   const db = clienteConAmbito(ambito)
   const activas = new Map<string, FilaFicha & { correo: string }>()

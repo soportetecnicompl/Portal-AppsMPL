@@ -16,6 +16,7 @@ const m = vi.hoisted(() => ({
   email: '',
   employeeId: null as string | null,
   portalUser: null as unknown,
+  sinEmpresas: false,
   revalidatePath: vi.fn(),
 }))
 vi.mock('@/lib/supabase/server', async () => {
@@ -27,7 +28,7 @@ vi.mock('@/lib/rrhh/guard', () => ({
   ErrorRrhh: m.ErrorRrhh,
   requireRrhhPerms: async () => ({
     email: m.email, perms: {}, alcance: { tipo: 'propio' },
-    empresas: [{ id: E1, nombre: 'MPL' }, { id: E2, nombre: 'AISA' }], puedeVerConsolidado: false,
+    empresas: m.sinEmpresas ? [] : [{ id: E1, nombre: 'MPL' }, { id: E2, nombre: 'AISA' }], puedeVerConsolidado: false,
   }),
   miColaboradorId: async () => m.employeeId,
   getAristasMando: async () => [],
@@ -46,6 +47,7 @@ const SUPER = '10101010-1010-4010-8010-101010101010' // super admin con ficha en
 const ADMIN = 'a0a0a0a0-a0a0-4a0a-8a0a-a0a0a0a0a0a0' // admin_rrhh explícito, no super admin
 const RITA = '55555555-5555-4555-8555-555555555555' // analista de E1
 const ROSA = '66666666-6666-4666-8666-666666666666' // analista de E2
+const ABEL = '67676767-6767-4767-8767-676767676767' // analista de E2, su nombre va antes que los de E1
 const SIN_USUARIO = '77777777-7777-4777-8777-777777777777' // ficha activa, sin usuario del portal
 const USUARIO_INACTIVO = '88888888-8888-4888-8888-888888888888' // usuario del portal desactivado
 const SIN_RRHH = '99999999-9999-4999-8999-999999999999' // usuario activo sin acceso a RRHH
@@ -55,6 +57,7 @@ const YA_NO_ESTA = 'cdcdcdcd-cdcd-4cdc-8cdc-cdcdcdcdcdcd' // receptor cuya ficha
 const R1 = '0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a'
 const R2 = '0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b'
 const R3 = '0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c'
+const R4 = '0e0e0e0e-0e0e-4e0e-8e0e-0e0e0e0e0e0e'
 const R_OTRA = '0d0d0d0d-0d0d-4d0d-8d0d-0d0d0d0d0d0d'
 
 const SOLO_SUPER = { ok: false, error: 'Solo el administrador del portal edita los receptores' }
@@ -63,6 +66,7 @@ const REPETIDO = { ok: false, error: 'Esa persona ya es receptora en su empresa'
 const NO_CANDIDATA = { ok: false, error: 'Esa persona no puede ser receptora' }
 const NO_EXISTE = { ok: false, error: 'Ese receptor no existe' }
 const ERROR = { ok: false, error: 'No se pudo cambiar la lista de receptores, inténtalo de nuevo' }
+const SIN_EMPRESAS = { ok: false, error: 'No se pudo comprobar tu acceso, inténtalo de nuevo' }
 
 interface Ficha { id: string; email: string; nombre: string; empresa: string; status?: string; usuario?: 'activo' | 'inactivo' | 'no'; rrhh?: boolean; superAdmin?: boolean }
 const FICHAS: Ficha[] = [
@@ -70,6 +74,7 @@ const FICHAS: Ficha[] = [
   { id: ADMIN, email: 'admin@prueba.local', nombre: 'Adela Admin', empresa: E1 },
   { id: RITA, email: 'rita@prueba.local', nombre: 'Rita Receptora', empresa: E1 },
   { id: ROSA, email: 'rosa@prueba.local', nombre: 'Rosa Paz', empresa: E2 },
+  { id: ABEL, email: 'abel@prueba.local', nombre: 'Abel Dos', empresa: E2 },
   { id: SIN_USUARIO, email: 'sinusuario@prueba.local', nombre: 'Saúl Sinusuario', empresa: E1, usuario: 'no' },
   { id: USUARIO_INACTIVO, email: 'inactivo@prueba.local', nombre: 'Iván Inactivo', empresa: E1, usuario: 'inactivo' },
   { id: SIN_RRHH, email: 'sinrrhh@prueba.local', nombre: 'Sofía Sinrrhh', empresa: E1, rrhh: false },
@@ -101,10 +106,12 @@ let consola: ReturnType<typeof vi.spyOn>
 beforeEach(() => {
   doble.reiniciar()
   m.revalidatePath.mockClear()
+  m.sinEmpresas = false
   receptores = [
     { id: R1, empresa_id: E1, employee_id: RITA },
     { id: R2, empresa_id: E1, employee_id: YA_NO_ESTA },
     { id: R3, empresa_id: E1, employee_id: DE_BAJA },
+    { id: R4, empresa_id: E2, employee_id: ABEL },
     { id: R_OTRA, empresa_id: E3, employee_id: FUERA },
   ]
   const lee = (tabla: string, data: unknown[]) => doble.lecturas.set(tabla, { data, error: null })
@@ -122,14 +129,40 @@ beforeEach(() => {
   })))
   consola = vi.spyOn(console, 'error').mockImplementation(() => {})
 })
-afterEach(() => consola.mockRestore())
+afterEach(() => {
+  consola.mockRestore()
+  vi.restoreAllMocks()
+})
+
+/**
+ * El doble responde igual a toda escritura de una tabla: esto hace fallar solo la operación `op`
+ * de `tabla` (la última anotada), para probar el deshacer.
+ */
+function fallaSolo(tabla: string, op: 'insert' | 'delete') {
+  const original = doble.escrituras.get.bind(doble.escrituras)
+  vi.spyOn(doble.escrituras, 'get').mockImplementation((t: string) => {
+    const ultima = doble.anotaciones[doble.anotaciones.length - 1]
+    if (t === tabla && ultima?.tabla === tabla && ultima.op === op) return { data: null, error: { message: 'x' } }
+    return original(t)
+  })
+}
 
 // ── Solo el super admin ─────────────────────────────────────────────────────────
 describe('quién edita la lista', () => {
   it('un admin_rrhh que no es super admin no agrega ni quita, y no escribe nada', async () => {
     como(ADMIN, { rol: 'admin_rrhh' })
     expect(await agregarReceptorCasos(RITA)).toEqual(SOLO_SUPER)
+    // El guard va antes que la validación: un id no válido tampoco le dice nada.
+    expect(await agregarReceptorCasos('no-es-uuid')).toEqual(SOLO_SUPER)
     expect(await quitarReceptorCasos(R1)).toEqual(SOLO_SUPER)
+    sinEfectos()
+  })
+
+  it('un super admin sin empresas no pasa la puerta de Casos y no escribe nada', async () => {
+    comoSuper()
+    m.sinEmpresas = true
+    expect(await agregarReceptorCasos(RITA)).toEqual(SIN_EMPRESAS)
+    expect(await quitarReceptorCasos(R1)).toEqual(SIN_EMPRESAS)
     sinEfectos()
   })
 
@@ -226,6 +259,16 @@ describe('agregarReceptorCasos', () => {
     expect(borrados[0]!.filtros).toContain('eq:id=nuevo')
     expect(m.revalidatePath).not.toHaveBeenCalled()
     expect(consola).toHaveBeenCalledWith('[casos] falló: receptores')
+    expect(consola).not.toHaveBeenCalledWith('[casos] falló: receptores-sin-registro')
+  })
+
+  it('si tampoco se puede deshacer el alta, queda anotado que hubo un cambio sin registro', async () => {
+    comoSuper()
+    doble.escrituras.set('rrhh_caso_receptores_cambios', { data: null, error: { message: 'x' } })
+    fallaSolo('rrhh_caso_receptores', 'delete')
+    expect(await agregarReceptorCasos(RITA)).toEqual(ERROR)
+    expect(doble.de('rrhh_caso_receptores', 'delete')).toHaveLength(1)
+    expect(consola).toHaveBeenCalledWith('[casos] falló: receptores-sin-registro')
   })
 })
 
@@ -263,6 +306,16 @@ describe('quitarReceptorCasos', () => {
     ])
     expect(doble.de('rrhh_caso_receptores', 'insert')[0]!.payload).toEqual({ employee_id: RITA, empresa_id: E1 })
     expect(m.revalidatePath).not.toHaveBeenCalled()
+    expect(consola).not.toHaveBeenCalledWith('[casos] falló: receptores-sin-registro')
+  })
+
+  it('si tampoco se puede reinsertar, queda anotado que hubo un cambio sin registro', async () => {
+    comoSuper()
+    doble.escrituras.set('rrhh_caso_receptores_cambios', { data: null, error: { message: 'x' } })
+    fallaSolo('rrhh_caso_receptores', 'insert')
+    expect(await quitarReceptorCasos(R1)).toEqual(ERROR)
+    expect(doble.de('rrhh_caso_receptores', 'insert')).toHaveLength(1)
+    expect(consola).toHaveBeenCalledWith('[casos] falló: receptores-sin-registro')
   })
 
   it('si la baja falla en la base, nada se registra', async () => {
@@ -276,12 +329,24 @@ describe('quitarReceptorCasos', () => {
 // ── Lecturas ────────────────────────────────────────────────────────────────────
 describe('lecturas de la lista', () => {
   const AMBITO = ambitoVarias([E1, E2])
+  beforeEach(() => comoSuper())
+
+  it('solo el super admin activo lee la lista y los candidatos: el resto falla cerrado sin leer nada', async () => {
+    for (const quien of [() => como(ADMIN, { rol: 'admin_rrhh' }), () => como(SUPER, { activo: false }), () => { m.email = ''; m.portalUser = null }]) {
+      quien()
+      await expect(getReceptores(AMBITO)).rejects.toThrow()
+      await expect(getCandidatosReceptor(AMBITO, 'admin@prueba.local')).rejects.toThrow()
+    }
+    expect(doble.anotaciones).toEqual([])
+  })
 
   it('getReceptores trae la lista del ámbito y marca quién ya no cumple', async () => {
     expect(await getReceptores(AMBITO)).toEqual([
       { id: R3, empresaId: E1, employeeId: DE_BAJA, nombre: 'Bea Baja', vigente: false },
       { id: R2, empresaId: E1, employeeId: YA_NO_ESTA, nombre: 'Persona que ya no está en el padrón', vigente: false },
       { id: R1, empresaId: E1, employeeId: RITA, nombre: 'Rita Receptora', vigente: true },
+      // Por empresa primero: Abel va después aunque su nombre vaya antes.
+      { id: R4, empresaId: E2, employeeId: ABEL, nombre: 'Abel Dos', vigente: true },
     ])
   })
 
@@ -303,6 +368,7 @@ describe('lecturas de la lista', () => {
   it('getCandidatosReceptor deja fuera a quien edita y a quien no tiene usuario activo con RRHH', async () => {
     const candidatos = await getCandidatosReceptor(AMBITO, ' SuperAdmin@prueba.local ')
     expect(candidatos).toEqual([
+      { employeeId: ABEL, nombre: 'Abel Dos', empresaId: E2 },
       { employeeId: ADMIN, nombre: 'Adela Admin', empresaId: E1 },
       { employeeId: RITA, nombre: 'Rita Receptora', empresaId: E1 },
       { employeeId: ROSA, nombre: 'Rosa Paz', empresaId: E2 },
