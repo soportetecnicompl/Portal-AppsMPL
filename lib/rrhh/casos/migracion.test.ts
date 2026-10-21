@@ -233,6 +233,19 @@ describe('la migración de Casos', () => {
     ]) expect(VERIFICADOR, s).toContain(s)
   })
 
+  it('el verificador trae los literales fijados en Docker (Task 2) y una lista blanca de FKs que un NULL no apaga', () => {
+    const sinComentarios = VERIFICADOR.replace(/--.*$/gm, '')
+    expect(VERIFICADOR).not.toMatch(/md5-pendiente|pendiente de docker/i)
+    const md5s = [...sinComentarios.matchAll(/\('public\.rrhh_cas\w+\([^)]*\)', '([^']*)'\)/g)].map((m) => m[1])
+    expect(md5s).toHaveLength(6)
+    for (const h of md5s) expect(h).toMatch(/^[0-9a-f]{32}$/)
+    expect(new Set(md5s).size).toBe(6)
+    // `x not in (oid, NULL)` nunca es verdadero: sin el coalesce, una tabla renombrada apaga la lista blanca.
+    expect(sinComentarios).toContain(
+      "c.confrelid not in (coalesce(to_regclass('public.rrhh_casos'), 0::regclass), coalesce(to_regclass('public.rrhh_empresas'), 0::regclass))",
+    )
+  })
+
   it('el verificador cubre los catorce chequeos', () => {
     for (let n = 1; n <= 14; n++)
       expect(VERIFICADOR, `falta el chequeo ${n}`).toMatch(new RegExp(`select ${n}(,| as orden)`))

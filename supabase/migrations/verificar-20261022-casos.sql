@@ -21,11 +21,15 @@
 -- con el texto sano: compararlo a ojo antes de alarmarse.
 --
 -- El chequeo 11 compara el md5 del cuerpo de cada funcion SIN comentarios y con los espacios
--- normalizados (los fragmentos solos no ven un `if false then raise exception`). Los seis md5 los
--- calcula la Task 2 en Docker con esta misma expresion; hasta entonces dicen md5-pendiente y el
--- chequeo 11 dice FALLA. Tambien queda pendiente de Docker el literal del default de los *_dia en el
--- chequeo 6 (lo que imprime pg_get_expr). Si alguien cambia una funcion en una migracion nueva, esa migracion trae su
--- propio verificador; este dira FALLA a proposito.
+-- normalizados (los fragmentos solos no ven un `if false then raise exception`). Los seis md5, el
+-- literal del default de los *_dia (chequeo 6) y las definiciones de los chequeos 5, 7 y 13 salen de
+-- correr la migracion en Docker (Task 2, Postgres 15.19; 17.11 imprime lo mismo, y los md5 no cambian
+-- si la migracion se pega con fines de linea CRLF). Si alguien cambia una funcion en una
+-- migracion nueva, esa migracion trae su propio verificador; este dira FALLA a proposito.
+--
+-- El chequeo 8 envuelve cada to_regclass en coalesce(..., 0::regclass): `x not in (oid, NULL)` nunca
+-- es verdadero, asi que con una de las dos tablas renombrada o ausente la lista blanca se apagaria y
+-- una FK a employees pasaria.
 --
 -- Si falta una tabla, el chequeo 1 dice FALLA y los demas la saltan (to_regclass) en vez de abortar.
 
@@ -156,8 +160,7 @@ chequeos as (
               left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
              where e.nombre <> 'rrhh_caso_intentos'
                and pg_get_expr(d.adbin, d.adrelid) is distinct from 'gen_random_uuid()')
-         -- Los dias. PENDIENTE DE DOCKER (Task 2): el literal esperado es el que se espera de
-         -- pg_get_expr(adbin, adrelid) en Postgres 15; confirmarlo y corregirlo si imprime distinto.
+         -- Los dias: el literal es lo que imprime pg_get_expr(adbin, adrelid) en Postgres 15 (Task 2).
          + (select count(*)::int
               from dias dd
               left join existentes e on e.nombre = dd.tabla
@@ -194,7 +197,7 @@ chequeos as (
          (select case
                    when (select count(*) from pg_constraint c join existentes e on e.rel = c.conrelid
                           where c.contype = 'f'
-                            and c.confrelid not in (to_regclass('public.rrhh_casos'), to_regclass('public.rrhh_empresas'))) > 0
+                            and c.confrelid not in (coalesce(to_regclass('public.rrhh_casos'), 0::regclass), coalesce(to_regclass('public.rrhh_empresas'), 0::regclass))) > 0
                      or (select count(*) from pg_constraint c join existentes e on e.rel = c.conrelid
                           where c.contype = 'f' and c.confrelid = to_regclass('public.rrhh_casos')
                             and (c.confdeltype = 'c' or c.confupdtype = 'c')) > 0
@@ -286,12 +289,12 @@ chequeos as (
            where position(esperados.fragmento in regexp_replace(p.prosrc, '--[^\n]*', '', 'g')) > 0)
          + (select count(*)::int
               from (values
-                ('public.rrhh_casos_reglas()', 'md5-pendiente-task-2'),
-                ('public.rrhh_caso_designados_reglas()', 'md5-pendiente-task-2'),
-                ('public.rrhh_casos_crear(uuid, text, text, date, uuid, text, jsonb)', 'md5-pendiente-task-2'),
-                ('public.rrhh_casos_mensaje(uuid, text, text, uuid)', 'md5-pendiente-task-2'),
-                ('public.rrhh_casos_tomar_avisos()', 'md5-pendiente-task-2'),
-                ('public.rrhh_caso_intento_fallido(text)', 'md5-pendiente-task-2')
+                ('public.rrhh_casos_reglas()', 'a0838e01f6378f8610d18211cfc2f7a7'),
+                ('public.rrhh_caso_designados_reglas()', '53ef8be1b53582f87280816f6461ff35'),
+                ('public.rrhh_casos_crear(uuid, text, text, date, uuid, text, jsonb)', '8fa6251f54b2d78f1871025786cc69f2'),
+                ('public.rrhh_casos_mensaje(uuid, text, text, uuid)', 'fc0050fce31f75d7c5a59db06144173b'),
+                ('public.rrhh_casos_tomar_avisos()', 'db779a0cad78bb156b397f8147901cad'),
+                ('public.rrhh_caso_intento_fallido(text)', 'bbae6cae934987afce768f85a0759f1b')
               ) as esperados (firma, hash)
               join pg_proc p on p.oid = to_regprocedure(esperados.firma)
              where md5(btrim(regexp_replace(regexp_replace(p.prosrc, '--[^\n]*', '', 'g'), '\s+', ' ', 'g')))
