@@ -13,6 +13,10 @@ const m = vi.hoisted(() => ({
   ErrorRrhh: class ErrorRrhh extends Error {
     constructor(public readonly motivo: string, mensaje: string) { super(mensaje) }
   },
+  /** Lo que el código programó con `after()`: se ejecuta todo antes de afirmar. */
+  programados: [] as (() => unknown)[],
+  /** Cada `revalidatePath` (ruta y tipo): entra en el rastro. */
+  revalidados: [] as unknown[][],
 }))
 vi.mock('@/lib/supabase/server', async () => {
   const { supabaseFalso } = await import('../tramites/doble-supabase')
@@ -31,8 +35,8 @@ vi.mock('@/lib/rrhh/guard', () => ({
 vi.mock('@/lib/portal-admin/queries', () => ({
   getPortalUserByEmail: async () => ({ email: 'colab2@prueba.local', active: true, is_super_admin: false, access: [] }),
 }))
-vi.mock('next/cache', () => ({ revalidatePath: () => {} }))
-vi.mock('next/server', () => ({ after: () => {} }))
+vi.mock('next/cache', () => ({ revalidatePath: (...args: unknown[]) => { m.revalidados.push(args) } }))
+vi.mock('next/server', () => ({ after: (fn: () => unknown) => { m.programados.push(fn) } }))
 vi.mock('@/lib/fechas', () => ({ fechaEnHonduras: () => '2026-10-21' }))
 
 const E1 = 'e1e1e1e1-e1e1-4e1e-8e1e-e1e1e1e1e1e1'
@@ -48,6 +52,7 @@ const persona = (id: string, nombre: string, apellido: string) => ({
 const logs: unknown[][] = []
 const espias: ReturnType<typeof vi.spyOn>[] = []
 const respuestas: unknown[] = []
+let programadosEnElRecorrido = -1
 
 beforeAll(async () => {
   for (const nivel of ['log', 'info', 'warn', 'error', 'debug'] as const) {
@@ -86,6 +91,9 @@ beforeAll(async () => {
   respuestas.push(await consultarPorCodigo(reporte.codigo))
   doble.rpcRespuesta = { data: 'm1', error: null }
   respuestas.push(await responderPorCodigo(reporte.codigo, 'Quiero agregar un detalle.'))
+  // Lo que se hubiera programado para después de responder también corre, y su rastro se inspecciona.
+  programadosEnElRecorrido = m.programados.length
+  for (const fn of m.programados) await fn()
 })
 
 afterAll(() => {
@@ -100,14 +108,24 @@ describe('el recorrido anónimo', () => {
   })
 
   it('anonimato: ninguna escritura, rpc, subida ni log lleva al reportante', () => {
-    const rastro = JSON.stringify({ e: doble.escriturasHechas(), r: doble.rpcs, s: almacen, l: logs })
+    const rastro = JSON.stringify({ e: doble.escriturasHechas(), r: doble.rpcs, s: almacen, l: logs, v: m.revalidados })
     for (const dato of [YO, 'colab2@prueba.local', 'Colab2@Prueba.local', 'Colaborador Dos', 'Prueba']) {
       expect(rastro).not.toContain(dato)
     }
   })
 
+  it('el recorrido anónimo no programa nada para después ni revalida rutas', () => {
+    expect(programadosEnElRecorrido).toBe(0)
+    expect(m.revalidados).toEqual([])
+  })
+
   it('ninguna fila que escribe la app lleva una hora', () => {
-    for (const a of doble.escriturasHechas()) for (const k of Object.keys(a.payload as object)) expect(k).not.toMatch(/_(el|at)$/)
+    for (const a of doble.escriturasHechas()) {
+      for (const [k, v] of Object.entries((a.payload ?? {}) as object)) {
+        expect(k).not.toMatch(/_(el|at|hora)$/)
+        expect(JSON.stringify(v)).not.toMatch(/\d{2}:\d{2}/)
+      }
+    }
     for (const r of doble.rpcs) {
       for (const [k, v] of Object.entries(r.params)) {
         expect(k).not.toMatch(/_(el|at|hora)$/)

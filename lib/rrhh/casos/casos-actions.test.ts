@@ -15,6 +15,7 @@ const m = vi.hoisted(() => ({
   rrhh: null as unknown,
   employeeId: null as string | null,
   revalidatePath: vi.fn(),
+  programados: [] as (() => unknown)[],
 }))
 vi.mock('@/lib/supabase/server', async () => {
   const { supabaseFalso } = await import('../tramites/doble-supabase')
@@ -34,7 +35,7 @@ vi.mock('@/lib/portal-admin/queries', () => ({
   getPortalUserByEmail: async () => ({ email: 'colab2@prueba.local', active: true, is_super_admin: false, access: [] }),
 }))
 vi.mock('next/cache', () => ({ revalidatePath: m.revalidatePath }))
-vi.mock('next/server', () => ({ after: () => {} }))
+vi.mock('next/server', () => ({ after: (fn: () => unknown) => { m.programados.push(fn) } }))
 vi.mock('@/lib/fechas', () => ({ fechaEnHonduras: () => '2026-10-21' }))
 
 const {
@@ -100,6 +101,7 @@ beforeEach(() => {
   m.falloGuard = null
   m.employeeId = YO
   m.revalidatePath.mockClear()
+  m.programados = []
   m.rrhh = {
     email: 'Colab2@Prueba.local', perms: {}, alcance: { tipo: 'propio' }, ambito: ambitoUna(E1),
     empresas: [{ id: E1, nombre: 'MPL' }, { id: E2, nombre: 'AISA' }], puedeVerConsolidado: false,
@@ -142,6 +144,7 @@ describe('reportarCaso', () => {
     expect(JSON.stringify(doble.rpcs)).not.toContain(r.codigo.replaceAll('-', ''))
     expect(JSON.stringify(doble.rpcs)).not.toContain(r.codigo)
     expect(m.revalidatePath).not.toHaveBeenCalled()
+    expect(m.programados).toEqual([])
   })
 
   it('dos reportes anónimos no comparten código', async () => {
@@ -540,6 +543,13 @@ describe('responderPorCodigo', () => {
   it('un texto vacío no gasta un intento', async () => {
     expect(await responderPorCodigo('ZZZZZ-ZZZZZ-ZZZZZ-ZZZZZ', ' ')).toEqual({ ok: false, error: 'Escribe un mensaje' })
     expect(doble.rpcs).toEqual([])
+  })
+
+  it('si no se puede contar un código equivocado, falla cerrado y no escribe', async () => {
+    doble.rpcRespuesta = { data: null, error: { message: 'boom' } }
+    expect(await responderPorCodigo('ZZZZZ-ZZZZZ-ZZZZZ-ZZZZZ', 'Hola')).toEqual(SIN_COMPROBAR)
+    expect(doble.rpcs.map(r => r.nombre)).toEqual(['rrhh_caso_intento_fallido'])
+    expect(consola.mock.calls).toEqual([['[casos] falló: seguimiento']])
   })
 
   it('el error de la base sale genérico', async () => {

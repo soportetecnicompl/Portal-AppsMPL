@@ -7,7 +7,8 @@ import { mensajeSchema, primerError, reporteSchemaPara } from './esquemas'
 import { CASO_NO_EXISTE, falloCasos, requireCasos, type ContextoCasos } from './guard-casos'
 import { claveDeIntentos, MAX_FALLIDOS_POR_DIA } from './intentos'
 import { registrarFallo, type EtapaCaso } from './registro'
-import { RUTA_CASOS, UMBRAL_ANONIMO } from './tipos'
+import { RUTA_CASOS } from './tipos'
+import { puedeSerAnonimo } from './visibilidad'
 import {
   casoPorCodigo, contarActivos, crearCasoEn, empresaDeMiFicha, fallidosDeHoy, fichasDeEmpresa, getMiCaso,
   mensajeDeQuienReporta, personasDeEmpresa, sumarIntentoFallido, type CasoParaReportante,
@@ -87,7 +88,7 @@ export async function opcionesDeReporte(): Promise<
     const yo = ctx.employeeId.toLowerCase()
     const activos = await contarActivos(ctx, empresa)
     const personas = (await personasDeEmpresa(ctx, empresa)).filter(p => p.id !== yo)
-    return { ok: true as const, anonimoPermitido: activos >= UMBRAL_ANONIMO, personas }
+    return { ok: true as const, anonimoPermitido: puedeSerAnonimo(activos), personas }
   })
 }
 
@@ -109,7 +110,7 @@ export async function reportarCaso(entrada: unknown): Promise<
     // La empresa del caso es la de la ficha, nunca la franja ni la entrada (Ruling 12).
     const empresa = await empresaDeMiFicha(ctx)
     if (!empresa) return SIN_FICHA
-    if (reporte.anonimo && (await contarActivos(ctx, empresa)) < UMBRAL_ANONIMO) return POCAS_PERSONAS
+    if (reporte.anonimo && !puedeSerAnonimo(await contarActivos(ctx, empresa))) return POCAS_PERSONAS
     if (porFicha.length > 0) {
       const validas = await fichasDeEmpresa(ctx, porFicha, empresa)
       if (porFicha.some(id => !validas.has(id))) return INVOLUCRADO_INVALIDO
@@ -161,7 +162,13 @@ async function casoDelCodigo(
   const normalizado = typeof codigo === 'string' ? normalizarCodigo(codigo) : null
   const hallado = normalizado === null ? null : await casoPorCodigo(ctx, hashCodigo(normalizado))
   if (!hallado) {
-    await sumarIntentoFallido(clave)
+    // Sin contar el fallido no se dice nada del código, ni desde responder: falla cerrado.
+    try {
+      await sumarIntentoFallido(clave)
+    } catch {
+      registrarFallo('seguimiento')
+      return { ok: false, error: SIN_COMPROBAR }
+    }
     return CODIGO_SIN_CASO
   }
   return { ok: true, ...hallado }
