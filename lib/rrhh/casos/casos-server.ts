@@ -79,8 +79,8 @@ function falla(que: string): never {
   throw new Error(`No se pudieron leer ${que}`)
 }
 
-/** Las filas de una respuesta, o lanza si falló o si llegó al `max_rows`. */
-function filasDe<T>(r: Respuesta, que: string): T[] {
+/** Las filas de una respuesta, o lanza si falló o si llegó al `max_rows`. También la usan los receptores. */
+export function filasDe<T>(r: Respuesta, que: string): T[] {
   if (r.error) falla(que)
   const filas = (r.data ?? []) as T[]
   if (filas.length >= MAX_FILAS) falla(`${que}: pasan de ${MAX_FILAS} y quedarían incompletos`)
@@ -203,8 +203,11 @@ async function fichasActivas(ambito: Ambito, employeeIds: readonly string[]): Pr
   return fichas
 }
 
-/** De esos correos, los de usuarios del portal ACTIVOS que pueden entrar a RRHH. */
-async function correosConAccesoARrhh(correos: readonly string[]): Promise<Set<string>> {
+/**
+ * De esos correos, los de usuarios del portal ACTIVOS que pueden entrar a RRHH. También la usa la
+ * lista de receptores (receptores-server.ts): un receptor "vigente" se mide con esta misma regla.
+ */
+export async function correosConAccesoARrhh(correos: readonly string[]): Promise<Set<string>> {
   const sb = getSupabase()
   const usuarios = new Map<string, { email: string; superAdmin: boolean }>()
   for (const trozo of trozos(correos)) {
