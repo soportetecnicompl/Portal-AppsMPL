@@ -15,8 +15,8 @@ export interface HechosCaso {
   reportadoPor: string | null
   /** employee_id de los involucrados de la lista (el nombre libre no se cruza). */
   involucrados: readonly string[]
-  /** employee_id de los designados vigentes (sin quitado_dia). */
-  designados: readonly string[]
+  /** Designados vigentes (sin quitado_dia), estén o no todavía en el padrón. */
+  designados: readonly DesignadoVigente[]
   /** Correos con acción 'excusarse' en el rastro. */
   excusados: readonly string[]
 }
@@ -41,10 +41,25 @@ export type Capacidad =
   | 'cambiar_estado'
   | 'ver_como_reportante'
 
-/** Receptores y candidatos, ya filtrados a ficha activa en la empresa del caso. */
+/**
+ * Un designado vigente. `activo` = ficha activa en la empresa del caso y usuario del portal
+ * activo (lo calcula quien lee). Un designado inactivo cuenta como inexistente: no ve el caso y
+ * puede abrir el hueco.
+ */
+export interface DesignadoVigente {
+  employeeId: string
+  email: string
+  activo: boolean
+}
+
+/**
+ * Receptores y candidatos, ya filtrados a ficha activa. `empresaId` es la empresa de la que es
+ * receptor o candidato: solo cuenta para los casos de esa empresa (defensa en profundidad).
+ */
 export interface Persona {
   employeeId: string
   email: string
+  empresaId: string
 }
 
 export interface CandidatoDesignable extends Persona {
@@ -81,26 +96,29 @@ export function enConflicto(
 ): boolean {
   const correo = normalizarCorreo(p.email)
   if (h.excusados.some((e) => normalizarCorreo(e) === correo)) return true
-  return p.employeeId !== null && enConflictoPorFicha(p.employeeId, h, aristas)
-}
-
-/** La parte del conflicto que se decide con la ficha: reportante, involucrado o su jefatura. */
-function enConflictoPorFicha(id: string, h: HechosCaso, aristas: readonly AristaMando[]): boolean {
+  const id = p.employeeId
+  if (id === null) return false
   if (id === h.reportadoPor) return true
   if (h.involucrados.includes(id)) return true
   return h.involucrados.some((inv) => jefaturasDe(aristas, inv).includes(id))
 }
 
-/**
- * Designados vigentes sin conflicto. Solo se comprueba por ficha: el designado que se excusa
- * deja de estar vigente en ese momento (Ruling 8), y en relacionCon su correo también cuenta.
- */
-export function designadosValidos(h: HechosCaso, aristas: readonly AristaMando[]): string[] {
-  return h.designados.filter((id) => !enConflictoPorFicha(id, h, aristas))
+/** Misma ficha y mismo correo. Sin ficha (null) nunca coincide: `a.employeeId` es siempre texto. */
+function esLaMisma(a: { employeeId: string; email: string }, q: QuienMira): boolean {
+  return a.employeeId === q.employeeId && normalizarCorreo(a.email) === normalizarCorreo(q.email)
 }
 
+/**
+ * Designados que cuentan: activos y sin conflicto (también el excusado que todavía no tiene
+ * quitado_dia). Un designado inactivo o en conflicto es como si no estuviera.
+ */
+export function designadosValidos(h: HechosCaso, aristas: readonly AristaMando[]): DesignadoVigente[] {
+  return h.designados.filter((d) => d.activo && !enConflicto(d, h, aristas))
+}
+
+/** Receptores de la empresa del caso sin conflicto. */
 export function receptoresValidos(h: HechosCaso, receptores: readonly Persona[], aristas: readonly AristaMando[]): Persona[] {
-  return receptores.filter((r) => !enConflicto(r, h, aristas))
+  return receptores.filter((r) => r.empresaId === h.empresaId && !enConflicto(r, h, aristas))
 }
 
 /** Nadie puede atender el caso: cero designados válidos y cero receptores válidos. */
@@ -120,17 +138,15 @@ export function relacionCon(
   if (enConflicto(q, h, aristas)) return 'ninguna'
 
   const designados = designadosValidos(h, aristas)
-  if (q.employeeId !== null && designados.includes(q.employeeId)) return 'designado'
+  if (designados.some((d) => esLaMisma(d, q))) return 'designado'
   if (h.estado === 'archivado') return 'ninguna'
 
-  // Coincide por ficha y por correo; su conflicto ya lo descartó la regla de arriba.
-  const correo = normalizarCorreo(q.email)
-  const esReceptor = receptores.some(
-    (r) => r.employeeId === q.employeeId && normalizarCorreo(r.email) === correo,
-  )
-  if (esReceptor) return designados.length === 0 ? 'receptor' : 'gestor'
+  if (receptoresValidos(h, receptores, aristas).some((r) => esLaMisma(r, q))) {
+    return designados.length === 0 ? 'receptor' : 'gestor'
+  }
 
-  if (q.adminRrhhExplicito && hayHueco(h, receptores, aristas)) return 'respaldo'
+  // Sin ficha no se puede comprobar la cadena de mando: falla cerrado.
+  if (q.employeeId !== null && q.adminRrhhExplicito && hayHueco(h, receptores, aristas)) return 'respaldo'
   return 'ninguna'
 }
 
@@ -147,13 +163,13 @@ export function puede(r: Relacion, c: Capacidad): boolean {
   return Object.hasOwn(CAPACIDADES, r) && CAPACIDADES[r].has(c)
 }
 
-/** Candidatos a designar sin conflicto con el caso, en el orden en que llegan. */
+/** Candidatos de la empresa del caso sin conflicto, en el orden en que llegan. */
 export function designables(
   h: HechosCaso,
   candidatos: readonly CandidatoDesignable[],
   aristas: readonly AristaMando[],
 ): CandidatoDesignable[] {
-  return candidatos.filter((c) => !enConflicto(c, h, aristas))
+  return candidatos.filter((c) => c.empresaId === h.empresaId && !enConflicto(c, h, aristas))
 }
 
 /** Bajo UMBRAL_ANONIMO personas activas en la empresa, un reporte anónimo no lo es de verdad. */
