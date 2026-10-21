@@ -23,6 +23,8 @@ import { puede, relacionCon, type DesignadoVigente, type HechosCaso, type Person
  * ── Lo que NO se lee ──
  * Ni `descripcion`, ni `resolucion`, ni `codigo_hash`: el guard no los necesita y una fila que no los
  * trae no los puede filtrar a ningún lado. El contenido lo leen las vistas, después de la relación.
+ * (La única excepción es `casoPorCodigo`, que trae `codigo_hash` para volver a comparar en memoria el
+ * hash que buscó, y no lo devuelve.)
  *
  * ── Vacío ≠ falló ──
  * Toda lectura que falla LANZA, con un mensaje propio: nunca el `message` ni el `details` de la base
@@ -375,5 +377,192 @@ export async function registrarAcceso(
     objetivo_employee_id: objetivo === undefined ? null : objetivo.toLowerCase(),
   })
   return error ? ERROR_ACCESO : null
+}
+
+// ════════════════════════════════════════════════════════════════════════════════
+// Lo que lee y escribe QUIEN REPORTA (casos-actions.ts).
+//
+// Con nombre, el caso propio es el que lleva tu ficha en `reportado_por_employee_id`; anónimo, el
+// que tiene el hash de tu código (y ninguna ficha). Las dos vistas son la misma: tipo, estado, el día
+// del reporte y los mensajes CON quien reporta. Nunca las notas internas, nunca el autor de un
+// mensaje de RRHH (sale como `de: 'rrhh'`), nunca la resolución (Ruling 15), nunca los designados.
+//
+// Las escrituras van por las funciones de la migración y no llevan a la sesión: el reportante anónimo
+// va como `p_reportado_por = null`, y lo que responde quien reporta va sin autor. La sesión solo se
+// usa para LEER (autorizar y tomar la empresa de la ficha). Si una llamada falla se lanza un error
+// propio, nunca el de la base: lo atrapa la acción, que registra solo la etapa.
+// ════════════════════════════════════════════════════════════════════════════════
+
+export interface MensajeParaReportante { n: number; de: 'rrhh' | 'tu'; texto: string; dia: string }
+export interface CasoParaReportante {
+  tipo: TipoCaso
+  estado: EstadoCaso
+  creadoDia: string
+  mensajes: MensajeParaReportante[]
+  puedeResponder: boolean
+}
+export interface MiCasoEnLista { id: string; tipo: TipoCaso; estado: EstadoCaso; creadoDia: string; actualizadoDia: string }
+
+/** Quien reporta responde solo mientras el caso sigue abierto (Ruling 15). */
+const ABIERTOS: ReadonlySet<EstadoCaso> = new Set<EstadoCaso>(['nuevo', 'en_atencion'])
+const COLUMNAS_POR_CODIGO = `${COLUMNAS_CASO},codigo_hash`
+const HASH = /^[0-9a-f]{64}$/
+
+/** La empresa de la ficha de la sesión, leída con el ámbito; null sin ficha o con la ficha fuera de él. */
+export async function empresaDeMiFicha(ctx: ContextoCasos): Promise<string | null> {
+  if (!esUuid(ctx.employeeId)) return null
+  const yo = ctx.employeeId.toLowerCase()
+  const r = await clienteConAmbito(ctx.ambito).tabla('employees', 'id,empresa_id').eq('id', yo).order('id')
+  const ficha = filasDe<{ id: string; empresa_id: string | null }>(r, 'tu ficha')
+    .find(f => f.id === yo && !!f.empresa_id && alcanzaAEmpresa(ctx.ambito, f.empresa_id))
+  return ficha?.empresa_id ?? null
+}
+
+/** Cuántas personas activas tiene la empresa: el conteo, sin traer filas. */
+export async function contarActivos(ctx: ContextoCasos, empresaId: string): Promise<number> {
+  if (!alcanzaAEmpresa(ctx.ambito, empresaId)) return 0
+  const r = await clienteConAmbito(ctx.ambito)
+    .tabla('employees', 'id', { count: 'exact', head: true })
+    .eq('empresa_id', empresaId)
+    .eq('status', 'active')
+  if (r.error || typeof r.count !== 'number') falla('las personas de la empresa')
+  return r.count
+}
+
+/** De esos ids, los que son fichas de esa empresa. */
+export async function fichasDeEmpresa(ctx: ContextoCasos, ids: readonly string[], empresaId: string): Promise<Set<string>> {
+  const validas = new Set<string>()
+  const db = clienteConAmbito(ctx.ambito)
+  for (const trozo of trozos([...new Set(ids.filter(esUuid).map(i => i.toLowerCase()))])) {
+    const delTrozo = new Set(trozo)
+    const r = await db.tabla('employees', 'id,empresa_id').in('id', trozo).order('id')
+    for (const f of filasDe<{ id: string; empresa_id: string | null }>(r, 'las personas involucradas')) {
+      if (delTrozo.has(f.id) && f.empresa_id === empresaId && alcanzaAEmpresa(ctx.ambito, empresaId)) validas.add(f.id)
+    }
+  }
+  return validas
+}
+
+/** Las personas activas de la empresa (para elegir involucrados), por nombre. */
+export async function personasDeEmpresa(ctx: ContextoCasos, empresaId: string): Promise<{ id: string; nombre: string }[]> {
+  if (!alcanzaAEmpresa(ctx.ambito, empresaId)) return []
+  const db = clienteConAmbito(ctx.ambito)
+  const personas = new Map<string, string>()
+  for (let desde = 0; ; desde += MAX_FILAS) {
+    const r = await db.tabla('employees', 'id,empresa_id,first_name,last_name,status')
+      .eq('empresa_id', empresaId)
+      .eq('status', 'active')
+      .order('id')
+      .range(desde, desde + MAX_FILAS - 1)
+    if (r.error) falla('las personas de la empresa')
+    const pagina = (r.data ?? []) as { id: string; empresa_id: string; first_name: string | null; last_name: string | null; status: string }[]
+    for (const f of pagina) {
+      if (f.empresa_id !== empresaId || f.status !== 'active') continue
+      personas.set(f.id, `${f.first_name ?? ''} ${f.last_name ?? ''}`.trim())
+    }
+    if (pagina.length < MAX_FILAS) break
+  }
+  return [...personas].map(([id, nombre]) => ({ id, nombre })).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+}
+
+/** La vista de quien reporta: solo los mensajes con él, en el orden de `n`, sin autores. */
+async function vistaParaReportante(fila: FilaBaseCaso): Promise<CasoParaReportante> {
+  const r = await getSupabase().from('rrhh_caso_mensajes')
+    .select('caso_id,n,tipo,texto,creado_dia')
+    .eq('caso_id', fila.id)
+    .in('tipo', ['a_quien_reporta', 'de_quien_reporta'])
+    .order('n')
+  const mensajes = filasDe<{ caso_id: string; n: number; tipo: string; texto: string; creado_dia: string }>(r, 'los mensajes')
+    .filter(m => m.caso_id === fila.id && (m.tipo === 'a_quien_reporta' || m.tipo === 'de_quien_reporta'))
+    .sort((a, b) => a.n - b.n)
+    .map((m): MensajeParaReportante => ({
+      n: m.n, de: m.tipo === 'a_quien_reporta' ? 'rrhh' : 'tu', texto: m.texto, dia: m.creado_dia,
+    }))
+  return {
+    tipo: fila.tipo,
+    estado: fila.estado,
+    creadoDia: fila.creado_dia,
+    mensajes,
+    puedeResponder: ABIERTOS.has(fila.estado),
+  }
+}
+
+/** Los casos que la sesión reportó CON NOMBRE, del más nuevo al más viejo. Los anónimos no salen. */
+export async function getMisCasos(ctx: ContextoCasos): Promise<MiCasoEnLista[]> {
+  if (!esUuid(ctx.employeeId)) return []
+  const yo = ctx.employeeId.toLowerCase()
+  const r = await clienteConAmbito(ctx.ambito).tabla('rrhh_casos', `${COLUMNAS_CASO},actualizado_dia`)
+    .eq('reportado_por_employee_id', yo)
+    .order('creado_dia', { ascending: false })
+    .order('id')
+  return filasDe<FilaBaseCaso & { actualizado_dia: string }>(r, 'tus casos')
+    .filter(f => f.reportado_por_employee_id === yo && alcanzaAEmpresa(ctx.ambito, f.empresa_id))
+    .sort(porDiaEId)
+    .map(f => ({ id: f.id, tipo: f.tipo, estado: f.estado, creadoDia: f.creado_dia, actualizadoDia: f.actualizado_dia }))
+}
+
+/** Un caso que la sesión reportó con nombre; null si es ajeno, anónimo, inexistente o de otra empresa. */
+export async function getMiCaso(ctx: ContextoCasos, id: string): Promise<CasoParaReportante | null> {
+  if (!esUuid(ctx.employeeId) || !esUuid(id)) return null
+  const yo = ctx.employeeId.toLowerCase()
+  const casoId = id.toLowerCase()
+  const r = await clienteConAmbito(ctx.ambito).tabla('rrhh_casos', COLUMNAS_CASO)
+    .eq('id', casoId)
+    .eq('reportado_por_employee_id', yo)
+    .order('id')
+  const fila = filasDe<FilaBaseCaso>(r, 'el caso')
+    .find(f => f.id === casoId && f.reportado_por_employee_id === yo && alcanzaAEmpresa(ctx.ambito, f.empresa_id))
+  return fila ? vistaParaReportante(fila) : null
+}
+
+/**
+ * El caso ANÓNIMO de ese hash de código, en las empresas de la sesión (Ruling 12); null si no hay.
+ * Recibe el hash, nunca el código: el código en claro no llega a ninguna consulta.
+ */
+export async function casoPorCodigo(
+  ctx: ContextoCasos, hash: string,
+): Promise<{ id: string; caso: CasoParaReportante } | null> {
+  if (!HASH.test(hash)) return null
+  const r = await clienteConAmbito(ctx.ambito).tabla('rrhh_casos', COLUMNAS_POR_CODIGO).eq('codigo_hash', hash).order('id')
+  const fila = filasDe<FilaBaseCaso & { codigo_hash: string | null }>(r, 'el caso')
+    .find(f => f.codigo_hash === hash && f.reportado_por_employee_id === null && alcanzaAEmpresa(ctx.ambito, f.empresa_id))
+  return fila ? { id: fila.id, caso: await vistaParaReportante(fila) } : null
+}
+
+/** Los códigos fallidos de hoy con esa clave (HMAC: la fila no dice de quién es). */
+export async function fallidosDeHoy(clave: string, hoy: string): Promise<number> {
+  const r = await getSupabase().from('rrhh_caso_intentos').select('clave,dia,fallidos').eq('clave', clave).eq('dia', hoy)
+  return filasDe<{ clave: string; dia: string; fallidos: number }>(r, 'los intentos')
+    .filter(f => f.clave === clave && f.dia === hoy)
+    .reduce((max, f) => Math.max(max, f.fallidos), 0)
+}
+
+/** Suma un fallido al de hoy. Lanza si no pudo: sin contar, no se dice nada del código. */
+export async function sumarIntentoFallido(clave: string): Promise<void> {
+  const { error } = await getSupabase().rpc('rrhh_caso_intento_fallido', { p_clave: clave })
+  if (error) throw new Error('No se pudo contar el intento')
+}
+
+/** Crea el caso con sus involucrados (`rrhh_casos_crear`) y devuelve su id. */
+export async function crearCasoEn(params: {
+  p_empresa: string
+  p_tipo: TipoCaso
+  p_descripcion: string
+  p_fecha_hechos: string | null
+  p_reportado_por: string | null
+  p_codigo_hash: string | null
+  p_involucrados: ({ employee_id: string } | { nombre_libre: string })[]
+}): Promise<string> {
+  const { data, error } = await getSupabase().rpc('rrhh_casos_crear', params)
+  if (error || !esUuid(data)) throw new Error('No se pudo crear el caso')
+  return data.toLowerCase()
+}
+
+/** Lo que responde quien reporta: sin autor, por `rrhh_casos_mensaje` (marca el aviso diario). */
+export async function mensajeDeQuienReporta(casoId: string, texto: string): Promise<void> {
+  const { error } = await getSupabase().rpc('rrhh_casos_mensaje', {
+    p_caso: casoId, p_tipo: 'de_quien_reporta', p_texto: texto, p_autor: null,
+  })
+  if (error) throw new Error('No se pudo guardar el mensaje')
 }
 

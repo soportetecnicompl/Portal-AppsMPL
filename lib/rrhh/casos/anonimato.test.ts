@@ -1,0 +1,127 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { ambitoUna } from '@/lib/empresas/ambito'
+import { almacen, doble } from '../tramites/doble-supabase'
+
+/**
+ * Review Focus 1: un reporte anónimo, de punta a punta (reportar, probar un código malo, consultar
+ * con el bueno y responder), no deja al reportante en NADA de lo que la app escribe, llama, sube o
+ * registra. Las lecturas no cuentan: la sesión se usa para autorizar y para tomar la empresa de la
+ * ficha, y eso no queda guardado.
+ */
+
+const m = vi.hoisted(() => ({
+  ErrorRrhh: class ErrorRrhh extends Error {
+    constructor(public readonly motivo: string, mensaje: string) { super(mensaje) }
+  },
+}))
+vi.mock('@/lib/supabase/server', async () => {
+  const { supabaseFalso } = await import('../tramites/doble-supabase')
+  return { getSupabase: () => supabaseFalso }
+})
+vi.mock('@/auth', () => ({ auth: async () => null }))
+vi.mock('@/lib/rrhh/guard', () => ({
+  ErrorRrhh: m.ErrorRrhh,
+  requireRrhhPerms: async () => ({
+    email: 'Colab2@Prueba.local', perms: {}, alcance: { tipo: 'propio' }, ambito: ambitoUna(E1),
+    empresas: [{ id: E1, nombre: 'MPL' }], puedeVerConsolidado: false,
+  }),
+  miColaboradorId: async () => YO,
+  getAristasMando: async () => [],
+}))
+vi.mock('@/lib/portal-admin/queries', () => ({
+  getPortalUserByEmail: async () => ({ email: 'colab2@prueba.local', active: true, is_super_admin: false, access: [] }),
+}))
+vi.mock('next/cache', () => ({ revalidatePath: () => {} }))
+vi.mock('next/server', () => ({ after: () => {} }))
+vi.mock('@/lib/fechas', () => ({ fechaEnHonduras: () => '2026-10-21' }))
+
+const E1 = 'e1e1e1e1-e1e1-4e1e-8e1e-e1e1e1e1e1e1'
+const YO = '11111111-1111-4111-8111-111111111111'
+const BETO = '44444444-4444-4444-8444-444444444444'
+const CASO = '7a7a7a7a-7a7a-4a7a-8a7a-7a7a7a7a7a7a'
+
+const { consultarPorCodigo, reportarCaso, responderPorCodigo } = await import('./casos-actions')
+
+const persona = (id: string, nombre: string, apellido: string) => ({
+  id, empresa_id: E1, first_name: nombre, last_name: apellido, status: 'active', email: `${id}@x.hn`,
+})
+const logs: unknown[][] = []
+const espias: ReturnType<typeof vi.spyOn>[] = []
+const respuestas: unknown[] = []
+
+beforeAll(async () => {
+  for (const nivel of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+    espias.push(vi.spyOn(console, nivel).mockImplementation((...args: unknown[]) => { logs.push([nivel, ...args]) }))
+  }
+  vi.stubEnv('AUTH_SECRET', 'secreto-de-prueba')
+  doble.reiniciar()
+  almacen.reiniciar()
+  doble.lecturas.set('employees', {
+    data: [
+      persona(YO, 'Colaborador Dos', 'Prueba'), persona(BETO, 'Beto', 'Mejía'),
+      persona('a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1', 'Uno', 'X'), persona('a2a2a2a2-a2a2-4a2a-8a2a-a2a2a2a2a2a2', 'Dos', 'X'),
+      persona('a3a3a3a3-a3a3-4a3a-8a3a-a3a3a3a3a3a3', 'Tres', 'X'),
+    ],
+    error: null,
+  })
+
+  doble.rpcRespuesta = { data: CASO, error: null }
+  const reporte = await reportarCaso({
+    tipo: 'acoso', descripcion: 'Me pasó algo que prefiero contar sin mi nombre.', fechaHechos: null,
+    involucrados: [{ employeeId: BETO }], anonimo: true, adjuntos: [],
+  })
+  respuestas.push(reporte)
+  if (!reporte.ok || reporte.modo !== 'anonimo') throw new Error('el reporte anónimo no se registró')
+  const hash = doble.rpcs[0]!.params.p_codigo_hash
+
+  doble.lecturas.set('rrhh_casos', {
+    data: [{
+      id: CASO, empresa_id: E1, tipo: 'acoso', estado: 'nuevo', creado_dia: '2026-10-21',
+      actualizado_dia: '2026-10-21', reportado_por_employee_id: null, codigo_hash: hash,
+    }],
+    error: null,
+  })
+  doble.rpcRespuesta = { data: 1, error: null }
+  respuestas.push(await consultarPorCodigo('ZZZZZ-ZZZZZ-ZZZZZ-ZZZZZ'))
+  respuestas.push(await consultarPorCodigo(reporte.codigo))
+  doble.rpcRespuesta = { data: 'm1', error: null }
+  respuestas.push(await responderPorCodigo(reporte.codigo, 'Quiero agregar un detalle.'))
+})
+
+afterAll(() => {
+  for (const e of espias) e.mockRestore()
+  vi.unstubAllEnvs()
+})
+
+describe('el recorrido anónimo', () => {
+  it('el recorrido funcionó de punta a punta', () => {
+    expect(respuestas.map(r => (r as { ok: boolean }).ok)).toEqual([true, false, true, true])
+    expect(doble.rpcs.map(r => r.nombre)).toEqual(['rrhh_casos_crear', 'rrhh_caso_intento_fallido', 'rrhh_casos_mensaje'])
+  })
+
+  it('anonimato: ninguna escritura, rpc, subida ni log lleva al reportante', () => {
+    const rastro = JSON.stringify({ e: doble.escriturasHechas(), r: doble.rpcs, s: almacen, l: logs })
+    for (const dato of [YO, 'colab2@prueba.local', 'Colab2@Prueba.local', 'Colaborador Dos', 'Prueba']) {
+      expect(rastro).not.toContain(dato)
+    }
+  })
+
+  it('ninguna fila que escribe la app lleva una hora', () => {
+    for (const a of doble.escriturasHechas()) for (const k of Object.keys(a.payload as object)) expect(k).not.toMatch(/_(el|at)$/)
+    for (const r of doble.rpcs) {
+      for (const [k, v] of Object.entries(r.params)) {
+        expect(k).not.toMatch(/_(el|at|hora)$/)
+        expect(JSON.stringify(v)).not.toMatch(/\d{2}:\d{2}/)
+      }
+    }
+  })
+
+  it('reportar anónimo no escribe rrhh_notificaciones: el aviso espera la corrida diaria', () => {
+    expect(doble.de('rrhh_notificaciones', 'insert')).toEqual([])
+    expect(doble.de('rrhh_notificaciones')).toEqual([])
+  })
+
+  it('nada pasa por la bitácora general', () => {
+    for (const tabla of ['activity_log', 'rrhh_movimientos']) expect(doble.de(tabla)).toEqual([])
+  })
+})
