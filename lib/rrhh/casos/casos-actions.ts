@@ -11,11 +11,11 @@ import { archivoSchema, mensajeSchema, primerError, reporteSchemaPara } from './
 import { CASO_NO_EXISTE, falloCasos, requireCasos, type ContextoCasos } from './guard-casos'
 import { claveDeIntentos, MAX_FALLIDOS_POR_DIA } from './intentos'
 import { registrarFallo, type EtapaCaso } from './registro'
-import { RUTA_CASOS } from './tipos'
+import { RUTA_CASOS, type CasoParaReportante } from './tipos'
 import { puedeSerAnonimo } from './visibilidad'
 import {
   casoPorCodigo, contarActivos, crearCasoEn, empresaDeMiFicha, fallidosDeHoy, fichasDeEmpresa, getMiCaso,
-  mensajeDeQuienReporta, personasDeEmpresa, sumarIntentoFallido, type CasoParaReportante,
+  mensajeDeQuienReporta, personasDeEmpresa, sumarIntentoFallido,
 } from './casos-server'
 
 /**

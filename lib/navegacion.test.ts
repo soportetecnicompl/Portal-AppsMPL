@@ -37,6 +37,13 @@ describe('rutaAMigaja', () => {
     expect(migas[2]).toEqual({ label: 'Reclamos', href: '/portales/seguros/reclamos' })
   })
 
+  it('Casos tiene nombre, y en un caso propio queda como nivel enlazado (sin mostrar el id)', () => {
+    expect(rutaAMigaja('/portales/rrhh/casos').at(-1)).toEqual({ label: 'Casos' })
+    const migas = rutaAMigaja('/portales/rrhh/casos/mis/3f8b7c2e-1a4d-4c9e-8b2a-9f1e5d6c7a8b')
+    expect(migas.at(-1)).toEqual({ label: 'Casos', href: '/portales/rrhh/casos' })
+    expect(migas.map(m => m.label).join(' ')).not.toMatch(/3f8b7c2e/)
+  })
+
   it('devuelve vacío fuera de portales', () => {
     expect(rutaAMigaja('/')).toEqual([])
   })
