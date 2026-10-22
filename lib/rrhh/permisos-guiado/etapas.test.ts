@@ -18,7 +18,7 @@ type ArgsResolver = Parameters<typeof puedeResolverEtapa>[0]
 
 const resolver = (over: Partial<ArgsResolver>) => puedeResolverEtapa({
   tipo: 'vacaciones', flujo: 2, estado: 'pendiente', actor: JEFA,
-  solicitanteEmail: COLAB, jefeVigente: true, ...over,
+  solicitanteEmail: COLAB, jefeVigente: true, enCadenaDeMando: true, ...over,
 })
 
 const ESTADOS = Object.keys(ESTADO_SOLICITUD_META) as EstadoSolicitud[]
@@ -119,7 +119,7 @@ describe('puedeResolverEtapa — quién resuelve', () => {
     // importar si hay jefe vigente: es la regla de puedeAccionar de siempre.
     expect(resolver({ flujo: 1, tipo: 'permiso_con_sueldo', actor: JEFA })).toEqual({ ok: true, etapa: 'jefe' })
     expect(resolver({ flujo: 1, actor: ADMIN, jefeVigente: true })).toEqual({ ok: true, etapa: 'jefe' })
-    expect(resolver({ flujo: 1, actor: JEFA, jefeVigente: false }).ok).toBe(true)
+    expect(resolver({ flujo: 1, actor: JEFA, jefeVigente: false, enCadenaDeMando: false }).ok).toBe(true)
     expect(resolver({ flujo: 1, actor: ANALISTA }).ok).toBe(false)
     expect(resolver({ flujo: 1, actor: JEFA, solicitanteEmail: JEFA.email }).ok).toBe(false)
     // Un flujo 1 nunca está en pendiente_rrhh: si aparece así, no se resuelve.
@@ -165,6 +165,46 @@ describe('puedeResolverEtapa — quién resuelve', () => {
     expect(resolver({ estado: 'pendiente', actor: conPermiso }).ok).toBe(false)
     expect(resolver({ estado: 'pendiente_rrhh', actor: conPermiso }).ok).toBe(false)
     expect(resolver({ estado: 'pendiente', actor: conPermiso, jefeVigente: false }).ok).toBe(false)
+  })
+
+  it('admin_rrhh fuera de la cadena no resuelve la etapa jefe si hay jefe vigente', () => {
+    const r = resolver({ estado: 'pendiente', actor: ADMIN, jefeVigente: true, enCadenaDeMando: false })
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.error).toContain('cadena')
+    // Dentro de la cadena, sí (p. ej. es el jefe de un analista de RRHH).
+    expect(resolver({ estado: 'pendiente', actor: ADMIN, jefeVigente: true, enCadenaDeMando: true }))
+      .toEqual({ ok: true, etapa: 'jefe' })
+  })
+
+  it('sin jefe vigente sí', () => {
+    expect(resolver({ estado: 'pendiente', actor: ADMIN, jefeVigente: false, enCadenaDeMando: false }))
+      .toEqual({ ok: true, etapa: 'jefe' })
+    expect(resolver({
+      tipo: 'diligencia_personal', estado: 'pendiente', actor: ADMIN, jefeVigente: false, enCadenaDeMando: false,
+    }).ok).toBe(true)
+    // Y una jefatura fuera de la cadena sigue sin poder.
+    expect(resolver({ estado: 'pendiente', actor: JEFA, jefeVigente: false, enCadenaDeMando: false }).ok).toBe(false)
+  })
+
+  it('jefatura fuera de la cadena no resuelve', () => {
+    for (const tipo of ['vacaciones', 'home_office', 'diligencia_personal']) {
+      const r = resolver({ tipo, estado: 'pendiente', actor: JEFA, enCadenaDeMando: false })
+      expect(r.ok).toBe(false)
+      if (!r.ok) expect(r.error).toContain('cadena')
+      expect(resolver({ tipo, estado: 'pendiente', actor: JEFA, enCadenaDeMando: true }).ok).toBe(true)
+    }
+  })
+
+  it('quien aprobó como jefe no puede aprobar como RRHH la misma solicitud (aunque sea admin_rrhh)', () => {
+    const r = resolver({ estado: 'pendiente_rrhh', actor: ADMIN, jefeAproboEmail: ' Admin@MPL.hn ' })
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.error).toContain('como jefe')
+    // Otro admin_rrhh, sí; y sin jefe registrado, cualquier admin_rrhh.
+    expect(resolver({ estado: 'pendiente_rrhh', actor: OTRO_ADMIN, jefeAproboEmail: ADMIN.email }))
+      .toEqual({ ok: true, etapa: 'rrhh' })
+    expect(resolver({ estado: 'pendiente_rrhh', actor: ADMIN, jefeAproboEmail: null }).ok).toBe(true)
+    // La etapa rrhh no depende de la cadena.
+    expect(resolver({ estado: 'pendiente_rrhh', actor: ADMIN, enCadenaDeMando: false }).ok).toBe(true)
   })
 
   it('quien no tiene canApprove no resuelve la etapa jefe', () => {

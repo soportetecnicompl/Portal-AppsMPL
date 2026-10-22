@@ -2,9 +2,10 @@
  * Quién aprueba qué en los permisos guiados (spec 2026-10-22, §2, §6 y §10b).
  *
  * Módulo PURO: las reglas son tablas y las funciones no tienen IO. Las acciones (Tasks 4 y 5)
- * leen la solicitud con el alcance del actor y después preguntan acá; lo que este módulo no puede
- * saber sin IO —si el actor está en la cadena de mando, si una salida es del mismo día— lo
- * resuelve el llamador, y está anotado en cada función.
+ * leen la solicitud con el alcance del actor y después preguntan acá. Lo que no se sabe sin IO
+ * —si hay jefe vigente, si el actor está en la cadena de mando— lo calcula el llamador y entra
+ * como argumento; la regla la decide este módulo. Lo único que queda del todo al llamador (que una
+ * salida se cancele el mismo día) está anotado en su función.
  *
  * Dos flujos conviven en `rrhh_solicitudes.flujo`: `1` es la etapa única de siempre (se delega en
  * `puedeAccionar` sin tocarlo) y `2` son los permisos guiados, con etapa de jefe y, según el tipo,
@@ -123,14 +124,16 @@ const ERROR_NO_ESPERA = 'Esta solicitud no está esperando una aprobación.'
  * Flujo 1: la etapa única de siempre (`puedeAccionar`), reportada como etapa `jefe`.
  *
  * Flujo 2:
- *  - `pendiente` → etapa `jefe`: jefatura o admin_rrhh con `canApprove`. Sin jefe vigente
- *    (`jefeVigente = false`: sin jefe, jefe inactivo o sin cuenta) solo admin_rrhh.
- *  - `pendiente_rrhh` → etapa `rrhh`: solo admin_rrhh con `canApprove`.
+ *  - `pendiente` → etapa `jefe`. Con jefe vigente: jefatura o admin_rrhh con `canApprove` Y en la
+ *    cadena de mando del solicitante (`enCadenaDeMando`); un admin_rrhh fuera de la cadena no la
+ *    resuelve. Sin jefe vigente (`jefeVigente = false`: sin jefe, jefe inactivo o sin cuenta) solo
+ *    admin_rrhh, esté o no en la cadena.
+ *  - `pendiente_rrhh` → etapa `rrhh`: solo admin_rrhh con `canApprove` y distinto de quien resolvió
+ *    la etapa de jefe (`jefeAproboEmail`): nadie aprueba las dos etapas de la misma solicitud.
  *  - Nadie resuelve la propia, en ninguna etapa (la de un admin_rrhh la resuelve otro).
  *
- * LO QUE QUEDA AL LLAMADOR: que una jefatura esté en la cadena de mando del solicitante, y que un
- * admin_rrhh que resuelve la etapa de jefe CON jefe vigente lo haga por estar en esa cadena
- * (spec §10b.1). Este módulo no tiene la cadena; la acción la tiene que comprobar.
+ * El llamador (Task 5) calcula `jefeVigente` y `enCadenaDeMando` con `cadenaDeMando` /
+ * `getAristasMando`, y pasa `jefe_aprobo_email` de la fila.
  */
 export function puedeResolverEtapa(args: {
   tipo: string
@@ -139,8 +142,12 @@ export function puedeResolverEtapa(args: {
   actor: { email: string; role: RrhhRole; canApprove: boolean }
   solicitanteEmail: string
   jefeVigente: boolean
+  /** El actor está en la cadena de mando del solicitante. */
+  enCadenaDeMando: boolean
+  /** Quien resolvió la etapa de jefe (`rrhh_solicitudes.jefe_aprobo_email`). */
+  jefeAproboEmail?: string | null
 }): DecisionEtapa {
-  const { tipo, flujo, estado, actor, solicitanteEmail, jefeVigente } = args
+  const { tipo, flujo, estado, actor, solicitanteEmail, jefeVigente, enCadenaDeMando, jefeAproboEmail } = args
 
   if (flujo === 1) {
     // Un flujo 1 solo espera resolución en `pendiente`; `pendiente_rrhh` no es suyo.
@@ -169,9 +176,16 @@ export function puedeResolverEtapa(args: {
   }
 
   if (etapa === 'rrhh') {
-    return ROLES_DE_ETAPA.rrhh.includes(actor.role) && actor.canApprove
-      ? { ok: true, etapa }
-      : { ok: false, error: 'Esta etapa la resuelve la administración de RRHH.' }
+    if (!ROLES_DE_ETAPA.rrhh.includes(actor.role) || !actor.canApprove) {
+      return { ok: false, error: 'Esta etapa la resuelve la administración de RRHH.' }
+    }
+    if (jefeAproboEmail && norm(jefeAproboEmail) === norm(actor.email)) {
+      return {
+        ok: false,
+        error: 'Ya aprobaste esta solicitud como jefe: la etapa de RRHH la resuelve otra persona.',
+      }
+    }
+    return { ok: true, etapa }
   }
 
   if (!jefeVigente) {
@@ -180,9 +194,12 @@ export function puedeResolverEtapa(args: {
       : { ok: false, error: 'Esta persona no tiene un jefe vigente: la resuelve la administración de RRHH.' }
   }
 
-  return ROLES_DE_ETAPA.jefe.includes(actor.role) && actor.canApprove
+  if (!ROLES_DE_ETAPA.jefe.includes(actor.role) || !actor.canApprove) {
+    return { ok: false, error: 'No tienes permiso para aprobar ni rechazar solicitudes.' }
+  }
+  return enCadenaDeMando
     ? { ok: true, etapa }
-    : { ok: false, error: 'No tienes permiso para aprobar ni rechazar solicitudes.' }
+    : { ok: false, error: 'Esta solicitud la aprueba un jefe de la cadena de mando de la persona.' }
 }
 
 /**
