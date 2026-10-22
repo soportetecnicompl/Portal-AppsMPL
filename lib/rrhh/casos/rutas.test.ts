@@ -127,15 +127,17 @@ describe('los receptores en Catálogos', () => {
     for (const l of [/getReceptores\(/, /getCandidatosReceptor\(/]) expect(s.search(l)).toBeGreaterThan(g)
   })
 
-  it('la lectura y la sección dependen del resultado de esSuperAdminActivo', () => {
+  it('la lectura y la sección dependen del resultado de esSuperAdminActivo, comprobado dentro del try', () => {
     const s = leer(PAGINA)
-    expect(s).toMatch(/const\s+superAdmin\s*=\s*await\s+esSuperAdminActivo\(\s*email\s*\)/)
-    expect(s).toMatch(/if\s*\(\s*superAdmin\s*\)\s*\{\s*try\s*\{[^}]*getReceptores\(\s*ambito\s*\)[^}]*getCandidatosReceptor\(\s*ambito\s*,\s*email\s*\)/)
+    expect(s).toMatch(/let\s+superAdmin\s*=\s*false/)
+    expect(s).toMatch(/try\s*\{\s*superAdmin\s*=\s*await\s+esSuperAdminActivo\(\s*email\s*\)\s*if\s*\(\s*superAdmin\s*\)\s*\{[^}]*getReceptores\(\s*ambito\s*\)[^}]*getCandidatosReceptor\(\s*ambito\s*,\s*email\s*\)/)
+    // La sección se monta solo para el super admin.
+    expect(s).toMatch(/\{\s*superAdmin\s*&&\s*\(\s*falloReceptores\s*\?/)
   })
 
   it('un fallo al leer los receptores no tumba Catálogos: se atrapa y queda un aviso fijo', () => {
     const s = leer(PAGINA)
-    expect(s).toMatch(/getCandidatosReceptor\([^)]*\)[^}]*\}\s*catch\s*\{/)
+    expect(s).toMatch(/getCandidatosReceptor\([^)]*\)[^}]*\}\s*\}\s*catch\s*\{/)
     expect(s).toMatch(/AVISO_RECEPTORES\s*=\s*'[^']+'/)
   })
 

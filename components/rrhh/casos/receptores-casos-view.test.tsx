@@ -95,14 +95,51 @@ describe('ReceptoresCasosView', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
   })
 
+  it('el Tab no sale del diálogo de Quitar, ni hacia adelante ni hacia atrás', async () => {
+    ver()
+    const u = userEvent.setup()
+    await u.click(within(empresa('MPL')).getByRole('button', { name: 'Quitar a Rita Receptora' }))
+    const dialogo = screen.getByRole('alertdialog')
+    const cancelar = within(dialogo).getByRole('button', { name: 'Cancelar' })
+    const quitar = within(dialogo).getByRole('button', { name: 'Quitar' })
+    expect(cancelar).toHaveFocus()
+    await u.tab()
+    expect(quitar).toHaveFocus()
+    await u.tab()
+    expect(cancelar).toHaveFocus()
+    await u.tab({ shift: true })
+    expect(quitar).toHaveFocus()
+  })
+
+  it('tras quitar, el foco va al encabezado de la empresa y se queda ahí cuando la fila desaparece', async () => {
+    const { rerender } = ver()
+    const u = userEvent.setup()
+    await u.click(within(empresa('MPL')).getByRole('button', { name: 'Quitar a Rita Receptora' }))
+    await u.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Quitar' }))
+    const encabezado = within(empresa('MPL')).getByRole('heading', { name: 'MPL' })
+    await waitFor(() => expect(encabezado).toHaveFocus())
+    // El refresh trae la lista sin Rita: su botón ya no existe.
+    rerender(<ReceptoresCasosView receptores={RECEPTORES.filter(r => r.id !== R1)} candidatos={CANDIDATOS} empresas={EMPRESAS} />)
+    expect(within(empresa('MPL')).queryByRole('button', { name: 'Quitar a Rita Receptora' })).toBeNull()
+    expect(encabezado).toHaveFocus()
+  })
+
   it('un error de la acción se anuncia con role="alert"', async () => {
     m.quitarReceptorCasos.mockResolvedValue({ ok: false, error: 'Ese receptor no existe' })
     ver()
     const u = userEvent.setup()
-    await u.click(within(empresa('MPL')).getByRole('button', { name: 'Quitar a Raúl Ramos' }))
+    const quitar = within(empresa('MPL')).getByRole('button', { name: 'Quitar a Raúl Ramos' })
+    await u.click(quitar)
     await u.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Quitar' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Ese receptor no existe')
     expect(m.refresh).not.toHaveBeenCalled()
+    // Si no se quitó, el foco vuelve a su botón.
+    await waitFor(() => expect(quitar).toHaveFocus())
+  })
+
+  it('dice que la lista sigue a la empresa elegida arriba', () => {
+    ver()
+    expect(screen.getByText(/sigue a la empresa elegida arriba/i)).toBeInTheDocument()
   })
 
   it('una acción que lanza se anuncia con un aviso fijo', async () => {

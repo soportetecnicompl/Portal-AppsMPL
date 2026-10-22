@@ -13,7 +13,8 @@ const TOPE_OFRECIDOS = 20
 
 type Resultado = { ok: true } | { ok: false; error: string }
 interface EmpresaMinima { id: string; nombre: string }
-interface Quitando { receptor: ReceptorVisible; empresa: string; origen: HTMLButtonElement }
+/** `encabezado`: a dónde va el foco si el botón que abrió el diálogo ya no está (la fila se quitó). */
+interface Quitando { receptor: ReceptorVisible; empresa: string; origen: HTMLButtonElement; encabezado: HTMLElement | null }
 
 /** Sin mayúsculas ni tildes: "RAUL" encuentra a "Raúl". */
 const plano = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
@@ -36,30 +37,45 @@ export function ReceptoresCasosView({ receptores, candidatos, empresas }: {
   const [quitando, setQuitando] = useState<Quitando | null>(null)
   const [isPending, startTransition] = useTransition()
   const enviando = useRef(false)
+  const focoPendiente = useRef<HTMLElement | null>(null)
 
-  function ejecutar(accion: () => Promise<Resultado>, alTerminar?: () => void) {
+  function ejecutar(accion: () => Promise<Resultado>, alTerminar?: (ok: boolean) => void) {
     if (enviando.current) return
     enviando.current = true
     setError(null)
     startTransition(async () => {
+      let ok = false
       try {
         const r = await accion()
+        ok = r.ok
         if (r.ok) router.refresh()
         else setError(r.error)
       } catch {
         setError(FALLO)
       } finally {
         enviando.current = false
-        alTerminar?.()
+        alTerminar?.(ok)
       }
     })
   }
 
-  function cerrarDialogo() {
-    const origen = quitando?.origen
+  /**
+   * Cancelado o fallido, el foco vuelve a "Quitar". Quitado, va al encabezado de la empresa: la fila
+   * (y su botón) desaparece con el refresh, y el foco no debe caer al `body`.
+   */
+  function cerrarDialogo(quitado = false) {
+    const q = quitando
     setQuitando(null)
-    if (origen?.isConnected) origen.focus()
+    focoPendiente.current = (!quitado && q?.origen.isConnected ? q.origen : q?.encabezado) ?? null
   }
+
+  // El foco se mueve cuando termina la transición: mientras dura, "Quitar" está desactivado y no
+  // acepta el foco.
+  useEffect(() => {
+    if (isPending || !focoPendiente.current) return
+    focoPendiente.current.focus()
+    focoPendiente.current = null
+  })
 
   // Una empresa del ámbito sin receptores también sale (para poder agregar); una fila de una empresa
   // que no llegó en la lista, también, con un nombre genérico, para que se pueda quitar.
@@ -78,6 +94,7 @@ export function ReceptoresCasosView({ receptores, candidatos, empresas }: {
           lista, y editarla no te deja ver ningún caso. «Ya no cumple» quiere decir que la persona perdió
           la ficha activa en esa empresa o el acceso a RRHH: mientras no cumpla, no recibe casos.
         </p>
+        <p className="text-xs text-ink-60 mt-1">La lista sigue a la empresa elegida arriba; en el consolidado salen todas las de tu ámbito.</p>
       </div>
 
       {error && <p role="alert" className="px-4 py-2.5 text-sm bg-error-10 text-error-150 border-b border-error-150/25">{error}</p>}
@@ -94,7 +111,7 @@ export function ReceptoresCasosView({ receptores, candidatos, empresas }: {
               candidatos={candidatos.filter(c => c.empresaId === e.id && !ya.has(c.employeeId))}
               ocupado={isPending}
               alAgregar={c => ejecutar(() => agregarReceptorCasos(c.employeeId))}
-              alQuitar={(receptor, origen) => setQuitando({ receptor, empresa: e.nombre, origen })}
+              alQuitar={(receptor, origen, encabezado) => setQuitando({ receptor, empresa: e.nombre, origen, encabezado })}
             />
           )
         })}
@@ -104,7 +121,7 @@ export function ReceptoresCasosView({ receptores, candidatos, empresas }: {
         <ConfirmarQuitar
           quitando={quitando}
           ocupado={isPending}
-          alCancelar={cerrarDialogo}
+          alCancelar={() => cerrarDialogo()}
           alConfirmar={() => ejecutar(() => quitarReceptorCasos(quitando.receptor.id), cerrarDialogo)}
         />
       )}
@@ -118,9 +135,10 @@ function PanelEmpresa({ empresa, receptores, candidatos, ocupado, alAgregar, alQ
   candidatos: CandidatoReceptor[]
   ocupado: boolean
   alAgregar: (c: CandidatoReceptor) => void
-  alQuitar: (r: ReceptorVisible, origen: HTMLButtonElement) => void
+  alQuitar: (r: ReceptorVisible, origen: HTMLButtonElement, encabezado: HTMLElement | null) => void
 }) {
   const buscador = useId()
+  const encabezado = useRef<HTMLHeadingElement>(null)
   const [abierto, setAbierto] = useState(false)
   const [filtro, setFiltro] = useState('')
   const buscado = plano(filtro)
@@ -130,7 +148,7 @@ function PanelEmpresa({ empresa, receptores, candidatos, ocupado, alAgregar, alQ
   return (
     <section aria-label={`Receptores de ${empresa.nombre}`} className="px-4 py-3.5 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-medium text-ink-100">{empresa.nombre}</h3>
+        <h3 ref={encabezado} tabIndex={-1} className="text-sm font-medium text-ink-100 outline-none">{empresa.nombre}</h3>
         <Button variante="secundario" aria-expanded={abierto} aria-controls={buscador}
                 onClick={() => setAbierto(a => !a)} className={BOTON}>
           Agregar receptor
@@ -152,7 +170,7 @@ function PanelEmpresa({ empresa, receptores, candidatos, ocupado, alAgregar, alQ
                 )}
               </span>
               <Button variante="secundario" aria-label={`Quitar a ${r.nombre}`} disabled={ocupado}
-                      onClick={ev => alQuitar(r, ev.currentTarget)} className={`${BOTON} shrink-0`}>
+                      onClick={ev => alQuitar(r, ev.currentTarget, encabezado.current)} className={`${BOTON} shrink-0`}>
                 Quitar
               </Button>
             </li>

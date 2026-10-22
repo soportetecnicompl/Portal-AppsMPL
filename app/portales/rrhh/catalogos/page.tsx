@@ -90,18 +90,20 @@ export default async function CatalogosPage() {
 
   // Los receptores de casos, solo para el super admin activo: a los demás ni se les leen ni se les
   // muestran. Las dos lecturas vuelven a exigir super admin y lanzan si no: una falla deja un aviso
-  // fijo en su sección, el resto de Catálogos sigue. Editar la lista no da visibilidad de casos.
-  const superAdmin = await esSuperAdminActivo(email)
+  // fijo en su sección, el resto de Catálogos sigue. Si la comprobación misma lanza, `superAdmin`
+  // queda en false: no hay sección y Catálogos tampoco se cae. Editar la lista no da visibilidad de casos.
+  let superAdmin = false
   let receptores: ReceptorVisible[] = []
   let candidatos: CandidatoReceptor[] = []
   let falloReceptores = false
-  if (superAdmin) {
-    try {
+  try {
+    superAdmin = await esSuperAdminActivo(email)
+    if (superAdmin) {
       receptores = await getReceptores(ambito)
       candidatos = await getCandidatosReceptor(ambito, email)
-    } catch {
-      falloReceptores = true
     }
+  } catch {
+    falloReceptores = true
   }
   const empresasDeReceptores = empresasDelAmbito
     .filter(e => alcanzaAEmpresa(ambito, e.id))
