@@ -207,7 +207,7 @@ export function puedeResolverEtapa(args: {
  *
  *  - `pendiente` y `pendiente_rrhh`: solo el solicitante. El jefe no retira su aprobación (si se
  *    equivocó, RRHH rechaza en la segunda etapa) y RRHH, para lo pendiente, rechaza.
- *  - `aprobada`: admin_rrhh; en una diligencia, también el jefe que la aprobó
+ *  - `aprobada`: admin_rrhh con `canApprove`; en una diligencia, también el jefe que la aprobó, con `canApprove`
  *    (`jefeAproboEmail`, la columna `jefe_aprobo_email`). Sin ese correo, el jefe no cancela.
  *  - `registrada` (salida por trabajo): solo quien la registró. QUEDA AL LLAMADOR que sea el
  *    mismo día en Honduras: este módulo no tiene la fecha.
@@ -217,7 +217,7 @@ export function puedeCancelar(args: {
   estado: EstadoSolicitud
   tipo: string
   flujo: 1 | 2
-  actor: { email: string; role: RrhhRole }
+  actor: { email: string; role: RrhhRole; canApprove: boolean }
   solicitanteEmail: string
   jefeAproboEmail?: string | null
 }): boolean {
@@ -232,6 +232,8 @@ export function puedeCancelar(args: {
     case 'registrada':
       return esSolicitante
     case 'aprobada': {
+      // Revertir lo aprobado es de quien aprueba: sin canApprove (apagado en la base), nadie.
+      if (!actor.canApprove) return false
       if (actor.role === 'admin_rrhh') return true
       const esJefeResolutor = !!jefeAproboEmail && norm(jefeAproboEmail) === norm(actor.email)
       return tipo === 'diligencia_personal' && esJefeResolutor
@@ -241,26 +243,41 @@ export function puedeCancelar(args: {
   }
 }
 
-const SUELDO: Record<'proponer' | 'confirmar', { roles: readonly RrhhRole[]; estados: readonly EstadoSolicitud[] }> = {
-  proponer:  { roles: ['jefatura'],   estados: ['pendiente'] },
-  confirmar: { roles: ['admin_rrhh'], estados: ['pendiente_rrhh', 'aprobada'] },
+type ReglaSueldo = { roles: readonly RrhhRole[]; estados: Record<TipoGuiado, readonly EstadoSolicitud[]> }
+
+/**
+ * Tabla exhaustiva por fase y tipo. Vacaciones (siempre con sueldo) y salida por trabajo no llevan
+ * sueldo: su lista vacía lo dice explícitamente.
+ */
+const SUELDO: Record<'proponer' | 'confirmar', ReglaSueldo> = {
+  proponer: {
+    roles: ['jefatura'],
+    estados: { vacaciones: [], home_office: ['pendiente'], diligencia_personal: ['pendiente'], salida_trabajo: [] },
+  },
+  confirmar: {
+    roles: ['admin_rrhh'],
+    estados: { vacaciones: [], home_office: ['pendiente_rrhh'], diligencia_personal: ['aprobada'], salida_trabajo: [] },
+  },
 }
 
 /**
- * Quién fija con/sin sueldo, y en qué estado (spec §2, §6 y §10b.4). El colaborador nunca.
+ * Quién fija con/sin sueldo, en qué tipo y en qué estado (spec §2, §6 y §10b.4). El colaborador
+ * nunca.
  *
- *  - `proponer`: la jefatura, al aprobar la etapa de jefe (`pendiente`). admin_rrhh no propone:
- *    confirma, aunque haya resuelto la primera etapa por falta de jefe vigente.
+ *  - `proponer`: la jefatura, al aprobar la etapa de jefe (`pendiente`) de home office o
+ *    diligencia. admin_rrhh no propone: confirma, aunque haya resuelto la primera etapa por falta
+ *    de jefe vigente.
  *  - `confirmar`: admin_rrhh, en la etapa de RRHH de home office (`pendiente_rrhh`) o sobre una
  *    diligencia ya aprobada, sin cambiar su estado.
- *
- * El tipo no entra: el llamador solo pregunta para tipos con `reglasDe(tipo).usaSueldo`.
+ *  - Un tipo que no es guiado: nunca.
  */
 export function sueldoEditable(args: {
+  tipo: string
   estado: EstadoSolicitud
   role: RrhhRole
   fase: 'proponer' | 'confirmar'
 }): boolean {
+  if (!esTipoGuiado(args.tipo)) return false
   const regla = SUELDO[args.fase]
-  return regla.roles.includes(args.role) && regla.estados.includes(args.estado)
+  return regla.roles.includes(args.role) && regla.estados[args.tipo].includes(args.estado)
 }

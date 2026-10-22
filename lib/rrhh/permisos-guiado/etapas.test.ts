@@ -85,10 +85,10 @@ describe('etapas por tipo', () => {
     const r = resolver({ tipo: 'diligencia_personal', estado: 'pendiente_rrhh', actor: ADMIN })
     expect(r.ok).toBe(false)
     // Una vez aprobada, RRHH confirma el sueldo (y el jefe ya no).
-    expect(sueldoEditable({ estado: 'aprobada', role: 'admin_rrhh', fase: 'confirmar' })).toBe(true)
-    expect(sueldoEditable({ estado: 'aprobada', role: 'jefatura', fase: 'confirmar' })).toBe(false)
+    expect(sueldoEditable({ tipo: 'diligencia_personal', estado: 'aprobada', role: 'admin_rrhh', fase: 'confirmar' })).toBe(true)
+    expect(sueldoEditable({ tipo: 'diligencia_personal', estado: 'aprobada', role: 'jefatura', fase: 'confirmar' })).toBe(false)
     // El jefe propone al aprobar, en la etapa jefe.
-    expect(sueldoEditable({ estado: 'pendiente', role: 'jefatura', fase: 'proponer' })).toBe(true)
+    expect(sueldoEditable({ tipo: 'diligencia_personal', estado: 'pendiente', role: 'jefatura', fase: 'proponer' })).toBe(true)
   })
 
   it('salida_trabajo nace registrada y no tiene etapas', () => {
@@ -211,6 +211,12 @@ describe('puedeResolverEtapa — quién resuelve', () => {
     const r = resolver({ estado: 'pendiente', actor: { email: 'c@mpl.hn', role: 'colaborador', canApprove: false } })
     expect(r.ok).toBe(false)
     if (!r.ok) expect(r.error).toContain('permiso')
+    // Ni con el rol y en la cadena: jefatura o admin_rrhh con canApprove apagado en la base.
+    for (const actor of [{ ...JEFA, canApprove: false }, { ...ADMIN, canApprove: false }]) {
+      const s = resolver({ estado: 'pendiente', actor, jefeVigente: true, enCadenaDeMando: true })
+      expect(s.ok).toBe(false)
+      if (!s.ok) expect(s.error).toContain('permiso')
+    }
   })
 })
 
@@ -218,9 +224,18 @@ describe('puedeCancelar', () => {
   type ArgsCancelar = Parameters<typeof puedeCancelar>[0]
   const cancelar = (over: Partial<ArgsCancelar>) => puedeCancelar({
     estado: 'pendiente', tipo: 'vacaciones', flujo: 2,
-    actor: { email: COLAB, role: 'colaborador' }, solicitanteEmail: COLAB, ...over,
+    actor: { email: COLAB, role: 'colaborador', canApprove: false }, solicitanteEmail: COLAB, ...over,
   })
-  const COLAB_ACTOR = { email: COLAB, role: 'colaborador' as const }
+  const COLAB_ACTOR = { email: COLAB, role: 'colaborador' as const, canApprove: false }
+
+  it('cancelar una aprobada exige canApprove, también al admin_rrhh y al jefe resolutor', () => {
+    expect(cancelar({ estado: 'aprobada', actor: { ...ADMIN, canApprove: false } })).toBe(false)
+    expect(cancelar({
+      estado: 'aprobada', tipo: 'diligencia_personal', actor: { ...JEFA, canApprove: false }, jefeAproboEmail: JEFA.email,
+    })).toBe(false)
+    // El solicitante cancela su pendiente sin canApprove: no es una cancelación de aprobada.
+    expect(cancelar({ estado: 'pendiente', actor: COLAB_ACTOR })).toBe(true)
+  })
 
   it('el solicitante cancela pendiente y pendiente_rrhh; una aprobada solo admin_rrhh', () => {
     expect(cancelar({ estado: 'pendiente' })).toBe(true)
@@ -281,29 +296,36 @@ describe('puedeCancelar', () => {
 })
 
 describe('sueldoEditable', () => {
+  const TIPOS_PRUEBA = [...TIPOS_GUIADOS, 'permiso_con_sueldo', 'permiso_sin_sueldo']
+
   it('el colaborador nunca puede fijar sueldo', () => {
     for (const role of ['colaborador', 'auditor', 'analista_rrhh'] as const) {
-      for (const estado of ESTADOS) {
-        for (const fase of ['proponer', 'confirmar'] as const) {
-          expect(sueldoEditable({ estado, role, fase })).toBe(false)
+      for (const tipo of TIPOS_PRUEBA) {
+        for (const estado of ESTADOS) {
+          for (const fase of ['proponer', 'confirmar'] as const) {
+            expect(sueldoEditable({ tipo, estado, role, fase })).toBe(false)
+          }
         }
       }
     }
   })
 
-  it('la tabla completa: proponer es de jefatura en pendiente; confirmar, de admin_rrhh en pendiente_rrhh o aprobada', () => {
+  it('la tabla completa: proponer es de jefatura en pendiente; confirmar, de admin_rrhh en la etapa rrhh de home office o en la diligencia aprobada', () => {
     const verdaderos: string[] = []
     for (const role of ROLES) {
-      for (const estado of ESTADOS) {
-        for (const fase of ['proponer', 'confirmar'] as const) {
-          if (sueldoEditable({ estado, role, fase })) verdaderos.push(`${fase}:${role}:${estado}`)
+      for (const tipo of TIPOS_PRUEBA) {
+        for (const estado of ESTADOS) {
+          for (const fase of ['proponer', 'confirmar'] as const) {
+            if (sueldoEditable({ tipo, estado, role, fase })) verdaderos.push(`${fase}:${role}:${tipo}:${estado}`)
+          }
         }
       }
     }
     expect(verdaderos.sort()).toEqual([
-      'confirmar:admin_rrhh:aprobada',
-      'confirmar:admin_rrhh:pendiente_rrhh',
-      'proponer:jefatura:pendiente',
+      'confirmar:admin_rrhh:diligencia_personal:aprobada',
+      'confirmar:admin_rrhh:home_office:pendiente_rrhh',
+      'proponer:jefatura:diligencia_personal:pendiente',
+      'proponer:jefatura:home_office:pendiente',
     ])
   })
 })

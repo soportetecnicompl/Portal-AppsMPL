@@ -122,6 +122,27 @@ describe('puedeAccionar — enviar', () => {
 })
 
 describe('puedeAccionar — los estados de las etapas no entran por el camino de una etapa', () => {
+  /**
+   * `puedeAccionar` es el camino de UNA etapa y no conoce el flujo. Sin este corte, una jefatura
+   * podría usar la acción vieja para aprobar una pendiente_rrhh saltándose RRHH, o cancelar una
+   * salida registrada ajena. El flujo 1 nunca está en esos estados.
+   */
+  it('una solicitud en pendiente_rrhh o registrada no se acciona por el camino de una etapa', () => {
+    const RRHH = { email: 'rrhh@mpl.hn', canApprove: true, canEdit: true }
+    for (const estado of ['pendiente_rrhh', 'registrada'] as const) {
+      for (const siguiente of ['aprobada', 'rechazada', 'cancelada'] as const) {
+        for (const actor of [JEFA, RRHH]) {
+          const r = puedeAccionar(solicitud(estado), siguiente, actor)
+          expect(r.ok).toBe(false)
+          if (!r.ok) expect(r.error).toBe('Esta solicitud se resuelve por etapas.')
+        }
+      }
+    }
+    // Ni el propio solicitante cancela por esta vía su salida registrada.
+    const r = puedeAccionar(solicitud('registrada'), 'cancelada', COLAB)
+    expect(r.ok).toBe(false)
+  })
+
   it('nadie lleva una solicitud a pendiente_rrhh ni a registrada con puedeAccionar', () => {
     expect(puedeAccionar(solicitud('pendiente'), 'pendiente_rrhh', JEFA).ok).toBe(false)
     expect(puedeAccionar(solicitud('pendiente'), 'registrada', JEFA).ok).toBe(false)

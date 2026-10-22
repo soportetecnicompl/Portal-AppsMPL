@@ -183,6 +183,13 @@ export function puedeAccionar(
   siguiente: EstadoSolicitud,
   actor: ActorSolicitud,
 ): Decision {
+  // Este es el camino de UNA etapa y no conoce el flujo. Los estados de los permisos guiados se
+  // deciden en lib/rrhh/permisos-guiado/etapas.ts; sin este corte, la acción vieja dejaría a una
+  // jefatura aprobar una pendiente de RRHH saltándose la segunda etapa. El flujo 1 nunca está acá.
+  if (solicitud.estado === 'pendiente_rrhh' || solicitud.estado === 'registrada') {
+    return { ok: false, error: 'Esta solicitud se resuelve por etapas.' }
+  }
+
   if (!transicionesValidas(solicitud.estado).includes(siguiente)) {
     return {
       ok: false,
