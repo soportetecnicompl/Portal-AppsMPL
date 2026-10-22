@@ -180,7 +180,7 @@ describe('correoDeAviso', () => {
     expect(c.asunto).toContain('2026-10-05')
   })
 
-  it('el enlace apunta a Mis vacaciones', () => {
+  it('el enlace apunta a Vacaciones y Permisos', () => {
     const c = correoDeAviso(uno!, base)
     expect(c.html).toContain(`${base}/portales/rrhh/mis-vacaciones`)
     expect(c.texto).toContain(`${base}/portales/rrhh/mis-vacaciones`)
@@ -190,7 +190,9 @@ describe('correoDeAviso', () => {
     const c = correoDeAviso(uno!, null)
     expect(c.html).not.toContain('href="null')
     expect(c.html).not.toContain('href="undefined')
-    expect(c.texto).toContain('Mis vacaciones')
+    expect(c.texto).toContain('Recursos Humanos → Vacaciones y Permisos')
+    expect(c.html).toContain('Recursos Humanos → Vacaciones y Permisos')
+    expect(c.texto).not.toContain('Mis vacaciones')
   })
 
   it('el HTML y el texto dicen lo mismo: los días y la fecha', () => {

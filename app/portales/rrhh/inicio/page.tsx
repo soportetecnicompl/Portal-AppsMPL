@@ -22,7 +22,7 @@ import { Migaja } from '@/components/migaja'
  *
  * Absorbe además la entrada "Solicitudes" del menú, que era una pantalla entera para responder una
  * pregunta de una línea — y que se leía como una sección aparte cuando en realidad era lo mismo
- * que ya muestra "Mis vacaciones".
+ * que ya muestra "Vacaciones y Permisos".
  *
  * ── Ventana de "próximas salidas" ──
  * Dos semanas. No es un número redondo por gusto: es el horizonte en el que todavía se puede
