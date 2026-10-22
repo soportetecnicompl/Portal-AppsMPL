@@ -2,7 +2,7 @@ import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { alcanzaAEmpresa, type Ambito } from '@/lib/empresas/ambito'
-import { getAristasMando } from '@/lib/rrhh/guard'
+import { getAristasMando, getEmployeeIdsPorEmails } from '@/lib/rrhh/guard'
 import { normalizarEmail } from '@/lib/rrhh/alcance'
 import { esUuid } from '@/lib/rrhh/tramites/guard-tramites'
 import type { AristaMando } from '@/lib/rrhh/types'
@@ -309,12 +309,20 @@ export async function getReceptoresPorEmpresa(ambito: Ambito): Promise<Map<strin
  * lanza: `getAristasMando` no avisa si su lectura falla, y sin organigrama la jefatura de un
  * involucrado no se detecta (falla cerrado).
  */
-export async function getEntorno(ctx: ContextoCasos, ids?: readonly string[]): Promise<{
-  casos: FilaCaso[]; receptores: Map<string, Persona[]>; aristas: AristaMando[]
-}> {
+export async function getEntorno(ctx: ContextoCasos, ids?: readonly string[]): Promise<Entorno> {
+  return entornoDeAmbito(ctx.ambito, ids)
+}
+
+export interface Entorno { casos: FilaCaso[]; receptores: Map<string, Persona[]>; aristas: AristaMando[] }
+
+/**
+ * `getEntorno` para un ámbito sin sesión: la corrida diaria de avisos (avisos-casos-server.ts), que
+ * pasa las empresas activas del grupo. Las mismas lecturas y el mismo cierre ante un organigrama vacío.
+ */
+export async function entornoDeAmbito(ambito: Ambito, ids?: readonly string[]): Promise<Entorno> {
   const [casos, receptores, aristas] = await Promise.all([
-    leerCasos(ctx.ambito, ids),
-    getReceptoresPorEmpresa(ctx.ambito),
+    leerCasos(ambito, ids),
+    getReceptoresPorEmpresa(ambito),
     getAristasMando(),
   ])
   if (casos.length > 0 && aristas.length === 0) falla('el organigrama')
@@ -730,6 +738,55 @@ export async function getCandidatosDesignables(ctx: ContextoCasos, caso: FilaCas
   const posibles = fichas.filter(f => (deReceptores.has(f.employeeId) || conRol.has(f.email))
     && !yaDesignados.has(f.employeeId) && f.employeeId !== miFicha && f.email !== yo)
   return designables(caso.hechos, posibles, aristas).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+}
+
+/**
+ * Los `admin_rrhh` con fila EXPLÍCITA en RRHH y usuario del portal activo (Ruling 6): los candidatos a
+ * respaldo de la corrida diaria. El super admin sin esa fila no está; con ella, ve 'todas' las
+ * empresas, como en el guard. La ficha se busca por correo, como `miColaboradorId` en `requireCasos`.
+ * Tablas del portal (no de tenant): sin ámbito. Lanza si una lectura falla. SOLO SERVIDOR: correos.
+ */
+export async function getAdminsRrhhExplicitos(): Promise<{ email: string; employeeId: string | null; empresas: 'todas' | string[] }[]> {
+  const sb = getSupabase()
+  const r = await sb.from('user_portal_access').select('user_id,portal_id,role')
+    .eq('portal_id', 'rrhh').eq('role', 'admin_rrhh').order('id')
+  const ids = [...new Set(filasDe<{ user_id: string; portal_id: string; role: string }>(r, 'los accesos al portal')
+    .filter(a => a.portal_id === 'rrhh' && a.role === 'admin_rrhh')
+    .map(a => a.user_id))]
+  const usuarios = new Map<string, { email: string; superAdmin: boolean }>()
+  const empresas = new Map<string, string[]>()
+  for (const trozo of trozos(ids)) {
+    const pedidos = new Set(trozo)
+    const [u, e] = await Promise.all([
+      sb.from('portal_users').select('id,email,active,is_super_admin').in('id', trozo).order('id'),
+      sb.from('user_empresa_access').select('user_id,empresa_id').in('user_id', trozo).order('id'),
+    ])
+    for (const f of filasDe<{ id: string; email: string | null; active: boolean; is_super_admin: boolean }>(u, 'los usuarios')) {
+      const email = normalizarEmail(f.email ?? '')
+      if (pedidos.has(f.id) && f.active === true && email) usuarios.set(f.id, { email, superAdmin: f.is_super_admin === true })
+    }
+    for (const f of filasDe<{ user_id: string; empresa_id: string }>(e, 'los accesos a empresas')) {
+      if (pedidos.has(f.user_id)) empresas.set(f.user_id, [...(empresas.get(f.user_id) ?? []), f.empresa_id])
+    }
+  }
+  const fichas = await getEmployeeIdsPorEmails([...usuarios.values()].map(u => u.email))
+  return [...usuarios].map(([id, u]) => ({
+    email: u.email,
+    employeeId: fichas.get(u.email) ?? null,
+    empresas: u.superAdmin ? 'todas' as const : (empresas.get(id) ?? []),
+  }))
+}
+
+/**
+ * El correo de quien reportó CON NOMBRE, para avisarle al momento (Ruling 4): su ficha activa en la
+ * empresa del caso y usuario del portal activo con acceso a RRHH (si no, no puede ver el aviso).
+ * null si el caso es anónimo o la persona ya no cumple: al anónimo no se le avisa nunca.
+ */
+export async function correoDeQuienReporto(ctx: ContextoCasos, caso: FilaCaso): Promise<string | null> {
+  const autor = caso.hechos.reportadoPor
+  if (autor === null || !esUuid(autor)) return null
+  const ficha = (await fichasActivas(ctx.ambito, [autor])).get(autor)
+  return ficha && ficha.habilitado && ficha.empresaId === caso.empresaId ? ficha.email : null
 }
 
 /** Una designación nueva (el día lo pone la base). Lanza con un error propio. */

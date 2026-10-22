@@ -5,6 +5,7 @@ const m = vi.hoisted(() => ({
   firmas: vi.fn(),
   mezcla: vi.fn(),
   purga: vi.fn(),
+  casos: vi.fn(),
 }))
 vi.mock('@/lib/rrhh/avisos-server', () => ({
   correrAvisosDeVencimiento: m.vencimientos,
@@ -12,6 +13,7 @@ vi.mock('@/lib/rrhh/avisos-server', () => ({
 }))
 vi.mock('@/lib/rrhh/pulse/mezcla-server', () => ({ mezclarRondasVencidas: m.mezcla }))
 vi.mock('@/lib/rrhh/notificaciones-server', () => ({ purgarNotificacionesLeidas: m.purga }))
+vi.mock('@/lib/rrhh/casos/avisos-casos-server', () => ({ correrAvisosDeCasos: m.casos }))
 
 import { GET } from '@/app/api/rrhh/avisos-diarios/route'
 
@@ -24,6 +26,7 @@ beforeEach(() => {
   m.firmas.mockReset().mockResolvedValue({ enviados: 2, fallidos: [] })
   m.mezcla.mockReset().mockResolvedValue({ mezcladas: 3, fallidas: [] })
   m.purga.mockReset().mockResolvedValue({ borradas: 0 })
+  m.casos.mockReset().mockResolvedValue({ casos: 2, avisos: 1 })
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 afterEach(() => {
@@ -37,6 +40,7 @@ describe('GET /api/rrhh/avisos-diarios', () => {
     expect((await llamar('Bearer s3creto')).status).toBe(503)
     expect(m.mezcla).not.toHaveBeenCalled()
     expect(m.purga).not.toHaveBeenCalled()
+    expect(m.casos).not.toHaveBeenCalled()
   })
 
   it('401 con un secreto equivocado y no corre nada', async () => {
@@ -44,6 +48,7 @@ describe('GET /api/rrhh/avisos-diarios', () => {
     expect(m.vencimientos).not.toHaveBeenCalled()
     expect(m.mezcla).not.toHaveBeenCalled()
     expect(m.purga).not.toHaveBeenCalled()
+    expect(m.casos).not.toHaveBeenCalled()
   })
 
   it('200 con el secreto: trae vencimientos, firmas y mezcla', async () => {
@@ -144,5 +149,36 @@ describe('GET /api/rrhh/avisos-diarios', () => {
     const cuerpo = await res.json()
     expect(cuerpo.notificaciones).toEqual({ borradas: 2 })
     expect(cuerpo.mezcla).toEqual({ mezcladas: 3, fallidas: [] })
+  })
+
+  it('corre los avisos de casos y su resultado llega al cuerpo', async () => {
+    const res = await llamar('Bearer s3creto')
+    expect(res.status).toBe(200)
+    expect((await res.json()).casos).toEqual({ casos: 2, avisos: 1 })
+    expect(m.casos).toHaveBeenCalledTimes(1)
+  })
+
+  it('corre los avisos de casos y, si lanzan, sigue 200 con un error genérico', async () => {
+    m.casos.mockRejectedValue(new Error('Failing row contains (ana@mpl.hn, acoso)'))
+    const res = await llamar('Bearer s3creto')
+    expect(res.status).toBe(200)
+    const cuerpo = await res.json()
+    expect(cuerpo.casos).toEqual({ error: 'Los avisos de casos fallaron' })
+    expect(cuerpo.vencimientos).toEqual({ enviados: 1, fallidos: [] })
+    expect(cuerpo.mezcla).toEqual({ mezcladas: 3, fallidas: [] })
+    expect(cuerpo.notificaciones).toEqual({ borradas: 0 })
+    expect(JSON.stringify(cuerpo)).not.toContain('ana@mpl.hn')
+    // El detalle no va ni al log: la etapa ya la dejó registrarFallo dentro de casos.
+    expect(JSON.stringify((console.error as unknown as { mock: { calls: unknown[] } }).mock.calls)).not.toContain('ana@mpl.hn')
+  })
+
+  it('los avisos de casos corren aunque fallen los otros pasos, y el 500 los trae', async () => {
+    m.vencimientos.mockRejectedValue(new Error('resend caído'))
+    m.mezcla.mockRejectedValue(new Error('x'))
+    m.purga.mockRejectedValue(new Error('y'))
+    const res = await llamar('Bearer s3creto')
+    expect(res.status).toBe(500)
+    expect(m.casos).toHaveBeenCalledTimes(1)
+    expect((await res.json()).casos).toEqual({ casos: 2, avisos: 1 })
   })
 })

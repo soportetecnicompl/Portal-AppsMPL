@@ -41,6 +41,8 @@ vi.mock('@/lib/rrhh/guard', () => ({
 }))
 vi.mock('@/lib/portal-admin/queries', () => ({ getPortalUserByEmail: async () => m.portalUser }))
 vi.mock('next/cache', () => ({ revalidatePath: m.revalidatePath }))
+// Los avisos al momento van con after(): aquí no se ejecutan (los prueba avisos-casos-server.test.ts).
+vi.mock('next/server', () => ({ after: () => {} }))
 vi.mock('@/lib/fechas', () => ({ fechaEnHonduras: () => '2026-10-21' }))
 
 const E1 = 'e1e1e1e1-e1e1-4e1e-8e1e-e1e1e1e1e1e1'
