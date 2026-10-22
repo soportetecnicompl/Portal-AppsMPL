@@ -10,6 +10,7 @@ import { quienMira, type ContextoCasos } from './guard-casos'
 import {
   semanaDe, type AccionRastro, type CasoParaReportante, type EstadoCaso, type MensajeParaReportante,
   type MiCasoEnLista, type TipoCaso, type TipoMensaje,
+  type ConNombre, type FilaBandeja, type RelacionDeBandeja, type VistaAtencion, type VistaRecepcion,
 } from './tipos'
 import {
   designables, designadosValidos, puede, relacionCon,
@@ -432,43 +433,10 @@ export async function registrarAcceso(
 const FUERA_DEL_PADRON = 'Persona que ya no está en el padrón'
 const ROLES_DESIGNABLES: ReadonlySet<string> = new Set(['admin_rrhh', 'analista_rrhh'])
 
-type RelacionDeBandeja = 'designado' | 'receptor' | 'gestor' | 'respaldo'
 const DE_BANDEJA: ReadonlySet<Relacion> = new Set<Relacion>(['designado', 'receptor', 'gestor', 'respaldo'])
 
-export interface ConNombre { employeeId: string; nombre: string }
-
-export interface FilaBandeja {
-  id: string
-  tipo: TipoCaso
-  semana: string
-  conNombre: boolean
-  estado: EstadoCaso
-  relacion: RelacionDeBandeja
-  designados: ConNombre[]
-  declarado: boolean
-}
-
-export interface VistaRecepcion {
-  id: string
-  tipo: TipoCaso
-  semana: string
-  conNombre: boolean
-  fechaHechos: string | null
-  descripcion: string
-  involucrados: string[]
-  documentos: { id: string; nombre: string }[]
-}
-
-export interface VistaAtencion extends Omit<VistaRecepcion, 'semana'> {
-  estado: EstadoCaso
-  creadoDia: string
-  /** El nombre de quien reportó con nombre; null si es anónimo. */
-  reportadoPor: string | null
-  mensajes: { n: number; tipo: TipoMensaje; texto: string; dia: string; autor: string | null }[]
-  designados: ConNombre[]
-  resolucion: string | null
-  resueltoDia: string | null
-}
+// Las proyecciones de la bandeja, la recepción y la atención viven en tipos.ts (las tipan los componentes cliente).
+export type { ConNombre, FilaBandeja, RelacionDeBandeja, VistaAtencion, VistaRecepcion } from './tipos'
 
 type FilaNombre = { id: string; empresa_id: string | null; first_name: string | null; last_name: string | null }
 const nombreDe = (f: { first_name: string | null; last_name: string | null }) => `${f.first_name ?? ''} ${f.last_name ?? ''}`.trim()

@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import type { MiCasoEnLista } from '@/lib/rrhh/casos/tipos'
 import { CasosInicio } from './casos-inicio'
+
+// La bandeja (bandeja-casos.test.tsx) trae las acciones de RRHH: aquí no se llaman.
+vi.mock('@/lib/rrhh/casos/atencion-actions', () => ({}))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
 
 const ID1 = '3f8b7c2e-1a4d-4c9e-8b2a-9f1e5d6c7a8b'
 const ID2 = '9c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f'

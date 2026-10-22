@@ -60,6 +60,47 @@ export interface CasoParaReportante {
 }
 export interface MiCasoEnLista { id: string; tipo: TipoCaso; estado: EstadoCaso; creadoDia: string; actualizadoDia: string }
 
+/**
+ * Las proyecciones de RRHH al atender (las arma casos-server.ts; viven aquí por la misma razón):
+ * la fila de la bandeja (semana, nunca el día; sin contenido ni quién reportó), lo que ve el receptor
+ * al abrir (sin quién reportó) y el caso completo del designado. Sin correos.
+ */
+export type RelacionDeBandeja = 'designado' | 'receptor' | 'gestor' | 'respaldo'
+export interface ConNombre { employeeId: string; nombre: string }
+
+export interface FilaBandeja {
+  id: string
+  tipo: TipoCaso
+  semana: string
+  conNombre: boolean
+  estado: EstadoCaso
+  relacion: RelacionDeBandeja
+  designados: ConNombre[]
+  declarado: boolean
+}
+
+export interface VistaRecepcion {
+  id: string
+  tipo: TipoCaso
+  semana: string
+  conNombre: boolean
+  fechaHechos: string | null
+  descripcion: string
+  involucrados: string[]
+  documentos: { id: string; nombre: string }[]
+}
+
+export interface VistaAtencion extends Omit<VistaRecepcion, 'semana'> {
+  estado: EstadoCaso
+  creadoDia: string
+  /** El nombre de quien reportó con nombre; null si es anónimo. */
+  reportadoPor: string | null
+  mensajes: { n: number; tipo: TipoMensaje; texto: string; dia: string; autor: string | null }[]
+  designados: ConNombre[]
+  resolucion: string | null
+  resueltoDia: string | null
+}
+
 /** El lunes (YYYY-MM-DD) de la semana ISO del día dado. Usa UTC, nunca la zona del proceso. */
 export function semanaDe(dia: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) throw new Error(`Fecha inválida: se esperaba AAAA-MM-DD y llegó "${dia}"`)
