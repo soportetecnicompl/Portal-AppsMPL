@@ -1,5 +1,5 @@
 import { fechaEnHonduras } from '@/lib/fechas'
-import { requireRrhhPerms } from '@/lib/rrhh/guard'
+import { miColaboradorId, requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getAusenciasDelRango, getFeriados, getSolicitudes } from '@/lib/rrhh/solicitudes'
 import { getColaboradores } from '@/lib/rrhh/queries'
 import { describirAlcance } from '@/lib/rrhh/alcance'
@@ -10,7 +10,7 @@ import { getPoliticaAnticipacion } from '@/lib/rrhh/politicas'
 import { ETIQUETA_UNIDAD, primeraFechaValida } from '@/lib/rrhh/anticipacion'
 import { accionesDeSolicitudes } from '@/lib/rrhh/permisos-guiado/acciones-server'
 import { getConfirmacionesPendientes } from '@/lib/rrhh/permisos-guiado/pendientes'
-import { esperaResolucion } from '@/lib/rrhh/permisos-guiado/presentacion'
+import { esPorResolver } from '@/lib/rrhh/permisos-guiado/presentacion'
 import { SolicitudesView } from '@/components/rrhh/solicitudes-view'
 import { PorConfirmar } from '@/components/rrhh/permisos/por-confirmar'
 import { Migaja } from '@/components/migaja'
@@ -63,12 +63,14 @@ export default async function VacacionesPage() {
 
   // Los botones de las guiadas (flujo 2), decididos acá con las reglas de las etapas; y lo que espera
   // a RRHH, que LANZA si no se pudo leer entero: se avisa y la bandeja sigue.
-  const [guiadas, confirmaciones] = await Promise.all([
+  const [guiadas, confirmaciones, miId] = await Promise.all([
     accionesDeSolicitudes(ctx, solicitudes, hoy),
     getConfirmacionesPendientes().then(
       items => ({ ok: true as const, items }),
       () => ({ ok: false as const }),
     ),
+    // Lo propio no se captura por el formulario de una etapa (ver capturaPorUnaEtapa).
+    miColaboradorId(email),
   ])
 
   const pendientes = solicitudes.filter(s => s.estado === 'pendiente')
@@ -101,7 +103,7 @@ export default async function VacacionesPage() {
         <div>
         <h1 className="text-title text-brand-100">Vacaciones y permisos</h1>
         <p className="text-sm text-ink-60 mt-1">
-          {solicitudes.filter(s => esperaResolucion(s.estado)).length} pendientes de{' '}
+          {solicitudes.filter(s => esPorResolver(s, guiadas.porId[s.id])).length} pendientes de{' '}
           {solicitudes.length} en total · {describirAlcance(alcance).toLowerCase()}
         </p>
         </div>
@@ -139,6 +141,7 @@ export default async function VacacionesPage() {
         puedeEditar={perms.canEdit}
         comentarios={comentarios}
         acciones={guiadas.porId}
+        miColaboradorId={miId}
       />
     </div>
   )

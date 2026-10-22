@@ -20,7 +20,8 @@ import type { Comentario } from '@/lib/rrhh/comentarios-server'
 import { HiloComentarios } from '@/components/rrhh/hilo-comentarios'
 import { ModalEditarSolicitud } from '@/components/rrhh/modal-editar-solicitud'
 import type { AccionesSolicitud } from '@/lib/rrhh/permisos-guiado/acciones'
-import { esperaResolucion, rangoDeSolicitud } from '@/lib/rrhh/permisos-guiado/presentacion'
+import { esPorResolver, rangoDeSolicitud } from '@/lib/rrhh/permisos-guiado/presentacion'
+import { capturaPorUnaEtapa } from '@/lib/rrhh/permisos-guiado/etapas'
 import { AccionesGuiadas } from '@/components/rrhh/permisos/acciones-guiadas'
 import { EtiquetaSueldo } from '@/components/rrhh/permisos/etiqueta-sueldo'
 import { Button, clasesBoton } from '@/components/ui/button'
@@ -58,12 +59,19 @@ interface Props {
    * reglas de las etapas. Un id que no está no muestra ninguno.
    */
   acciones?: Record<string, AccionesSolicitud>
+  /** La ficha de quien consulta: lo propio no se captura por el formulario de una etapa. */
+  miColaboradorId?: string | null
 }
 
 export function SolicitudesView({
-  solicitudes, colaboradores, aniosFaltantes, solapamientos, saldoPropio, miEmail, hoy,
-  anticipacion, puedeAprobar, puedeCrear, puedeEditar, comentarios, acciones = {},
+  solicitudes, colaboradores: alcanzables, aniosFaltantes, solapamientos, saldoPropio, miEmail, hoy,
+  anticipacion, puedeAprobar, puedeCrear, puedeEditar, comentarios, acciones = {}, miColaboradorId = null,
 }: Props) {
+  // Sin canEdit (la jefatura) el formulario de una etapa es solo para OTRA persona del equipo.
+  const colaboradores = puedeEditar ? alcanzables : alcanzables.filter(c => c.id !== miColaboradorId)
+  // El formulario de una etapa: RRHH (canEdit) o quien aprueba (permisos de su equipo). El
+  // colaborador pide todo por "Nueva solicitud".
+  const conFormulario = puedeCrear && (puedeEditar || puedeAprobar)
   // Qué hilo está abierto. Uno a la vez: dos hilos abiertos en una bandeja de 40 filas hacen que
   // la lista salte cada vez que se escribe.
   const [hilo, setHilo] = useState<string | null>(null)
@@ -85,14 +93,21 @@ export function SolicitudesView({
     (ver TIPOS_CON_ANTICIPACION en lib/rrhh/anticipacion.ts). La comparación es entre dos textos
     ISO, así que no hay aritmética de fechas en el navegador que pueda correrse un día.
   */
-  const pideAnticipacion = anticipacion !== null && nueva.tipo === 'vacaciones'
+  // Los tipos que esta vía acepta para la persona elegida, con la misma regla que `crearSolicitud`.
+  const elegido = colaboradores.length > 1 ? nueva.employeeId : colaboradores[0]?.id
+  const tiposForm = TIPOS_SOLICITABLES.filter(t => capturaPorUnaEtapa({
+    tipo: t, canEdit: puedeEditar, canApprove: puedeAprobar,
+    propia: !!miColaboradorId && elegido === miColaboradorId,
+  }))
+  const tipoForm: TipoSolicitable = tiposForm.includes(nueva.tipo) ? nueva.tipo : (tiposForm[0] ?? 'permiso_con_sueldo')
+
+  const pideAnticipacion = anticipacion !== null && tipoForm === 'vacaciones'
   const necesitaExcepcion =
     pideAnticipacion && puedeAprobar && nueva.desde !== '' && nueva.desde < anticipacion!.primerDia
 
-  // Pendientes: las dos etapas y el sueldo de una diligencia que este actor puede confirmar.
+  // Pendientes: las dos etapas y el sueldo sin confirmar de una diligencia (el mismo criterio que la cabecera).
   const porResolver = useMemo(
-    () => solicitudes.filter(s =>
-      esperaResolucion(s.estado) || !!acciones[s.id]?.acciones.includes('confirmar_sueldo')),
+    () => solicitudes.filter(s => esPorResolver(s, acciones[s.id])),
     [solicitudes, acciones],
   )
   const visibles = filtro === 'todas' ? solicitudes : porResolver
@@ -207,7 +222,7 @@ export function SolicitudesView({
         </div>
       )}
 
-      {/* Sin canEdit, vacaciones y Home Office van por el flujo guiado (crearSolicitud ya los rechaza). */}
+      {/* Sin canEdit, lo propio y vacaciones/Home Office van por el flujo guiado (crearSolicitud ya los rechaza). */}
       {puedeCrear && !puedeEditar && (
         <section className="bg-ink-0 border border-brand-10 rounded-md p-4 flex flex-wrap items-center gap-3">
           <a href="/portales/rrhh/mis-vacaciones/nueva" className={clasesBoton({ tamano: 'tactil' })}>
@@ -221,7 +236,7 @@ export function SolicitudesView({
         </section>
       )}
 
-      {puedeCrear && puedeEditar && (
+      {conFormulario && (
         <section className="bg-ink-0 border border-brand-10 rounded-md p-4 space-y-2">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-xs font-semibold uppercase tracking-wide text-brand-60">Nueva solicitud</h2>
@@ -262,9 +277,9 @@ export function SolicitudesView({
               <input className={INP} disabled
                 value={colaboradores[0] ? `${colaboradores[0].first_name} ${colaboradores[0].last_name}` : ''} />
             )}
-            <select className={INP} value={nueva.tipo}
+            <select className={INP} value={tipoForm}
               onChange={e => setNueva(n => ({ ...n, tipo: e.target.value as typeof n.tipo }))}>
-              {TIPOS_SOLICITABLES.map(t => (
+              {tiposForm.map(t => (
                 <option key={t} value={t}>{metaTipoAusencia(t).label}</option>
               ))}
             </select>
@@ -315,7 +330,7 @@ export function SolicitudesView({
               onClick={() => startTransition(async () => {
                 const employeeId = colaboradores.length > 1 ? nueva.employeeId : colaboradores[0]?.id
                 if (!employeeId) { mostrar('Elegí un colaborador', false); return }
-                const r = await crearSolicitud({ ...nueva, employeeId })
+                const r = await crearSolicitud({ ...nueva, tipo: tipoForm, employeeId })
                 if (!r.ok) { mostrar(r.error, false); return }
                 mostrar('Solicitud creada y enviada a aprobación')
                 setNueva({ employeeId: '', tipo: 'vacaciones', desde: '', hasta: '', motivo: '', excepcionAnticipacion: '' })

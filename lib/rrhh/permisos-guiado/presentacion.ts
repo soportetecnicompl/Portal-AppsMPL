@@ -37,3 +37,16 @@ export function rangoDeSolicitud(s: {
 export function esperaResolucion(estado: EstadoSolicitud): boolean {
   return estado === 'pendiente' || estado === 'pendiente_rrhh'
 }
+
+/**
+ * Lo que va en "Pendientes" (pestaña y cabecera de la bandeja): las dos etapas y una diligencia con
+ * el sueldo SIN confirmar que este actor puede confirmar. Una ya confirmada se puede cambiar desde
+ * "Todas", pero no espera nada.
+ */
+export function esPorResolver(
+  s: { estado: EstadoSolicitud; sueldo_confirmado?: 'con_sueldo' | 'sin_sueldo' | null },
+  acciones: { acciones: readonly string[] } | undefined,
+): boolean {
+  return esperaResolucion(s.estado)
+    || (!!acciones?.acciones.includes('confirmar_sueldo') && s.sueldo_confirmado == null)
+}
