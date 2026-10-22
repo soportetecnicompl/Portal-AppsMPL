@@ -8,9 +8,11 @@ import { Migaja } from '@/components/migaja'
 /**
  * Seguir un caso anónimo con su código. La puerta es `requireCasos`, como en toda página de casos.
  * La página no recibe el código por ningún lado (ni searchParams ni params): se escribe en la
- * pantalla y viaja solo en el cuerpo de las acciones. Como lee la sesión, Next la sirve dinámica con
- * `Cache-Control: private, no-cache, no-store`.
+ * pantalla y viaja solo en el cuerpo de las acciones. Dinámica a la fuerza (aunque ya lo es por la
+ * sesión): Next la sirve con `Cache-Control: private, no-cache, no-store`.
  */
+export const dynamic = 'force-dynamic'
+
 export default async function SeguimientoPage() {
   await requireCasos()
 

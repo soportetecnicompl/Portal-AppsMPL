@@ -122,7 +122,8 @@ export function ConversacionCaso({ caso, modo, alResponder }: {
       ) : (
         <p className="text-sm text-ink-60">Este caso está cerrado: ya no se puede responder.</p>
       )}
-      <p role="status" className="text-sm text-ink-60">
+      {/* Vacío no suma el margen de space-y; `!` porque el selector de space-y tiene más especificidad. */}
+      <p role="status" className="text-sm text-ink-60 empty:!mt-0">
         {enviado === 'al_dia' && 'Tu mensaje se envió a Recursos Humanos.'}
         {enviado === 'pendiente' && 'Tu mensaje se envió a Recursos Humanos. Lo verás la próxima vez que entres con tu código.'}
       </p>

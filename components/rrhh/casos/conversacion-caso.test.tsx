@@ -125,6 +125,15 @@ describe('ConversacionCaso', () => {
     expect(screen.getByRole('status')).toHaveTextContent(/^$/)
   })
 
+  it('el aviso vacío no suma el espacio de space-y (sin ocultarlo: sigue en el árbol accesible)', () => {
+    render(<ConversacionCaso caso={caso()} modo={porCodigo} />)
+    const estado = screen.getByRole('status')
+    // En Tailwind 3 el margen de space-y gana a `empty:mt-0` por especificidad: hace falta el `!`.
+    expect(estado.className.split(/\s+/)).toContain('empty:!mt-0')
+    expect(estado).not.toHaveAttribute('hidden')
+    expect(estado.className).not.toMatch(/(^|\s)(hidden|sr-only)(\s|$)/)
+  })
+
   it('con código y alResponder: lo llama tras enviar, no refresca la página y el aviso es el corto', async () => {
     const alResponder = vi.fn().mockResolvedValue(true)
     render(<ConversacionCaso caso={caso()} modo={porCodigo} alResponder={alResponder} />)

@@ -1,5 +1,5 @@
 'use client'
-import { useId, useRef, useState, useTransition, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, useTransition, type FormEvent } from 'react'
 import { LogOut } from 'lucide-react'
 import { consultarPorCodigo } from '@/lib/rrhh/casos/casos-actions'
 import type { CasoParaReportante } from '@/lib/rrhh/casos/tipos'
@@ -14,7 +14,8 @@ const FALLO = 'No se pudo comprobar el código, inténtalo más tarde'
  * Seguir un caso anónimo con su código. El código vive SOLO en el estado de esta pantalla: no va a la
  * URL (el formulario es POST, el campo no tiene `name` y no se navega), ni a localStorage,
  * sessionStorage o una cookie, ni a la consola. Viaja únicamente en el cuerpo de las acciones.
- * "Salir" lo borra del estado junto con el caso mostrado.
+ * "Salir" y `pagehide` lo borran del estado junto con el caso mostrado. Al abrir el caso, el foco va
+ * a su encabezado.
  *
  * Los errores se muestran tal cual los da `consultarPorCodigo`: un código equivocado y uno mal escrito
  * dan el mismo mensaje, y la pantalla no agrega nada que distinga si un caso existe.
@@ -29,9 +30,22 @@ export function SeguimientoPorCodigo() {
   const [error, setError] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
   const consultando = useRef(false)
-  // Sube con cada "Salir": una lectura que vuelve tarde no resucita el caso que se cerró.
+  // Sube con cada "Salir" y con pagehide: una lectura que vuelve tarde no resucita el caso que se cerró.
   const vuelta = useRef(0)
   const campo = useRef<HTMLInputElement>(null)
+  const titulo = useRef<HTMLHeadingElement>(null)
+
+  // Al salir de la página (también hacia el bfcache) se olvida todo: volver con "Atrás" no restaura
+  // la conversación con el código en memoria.
+  useEffect(() => {
+    function olvidar() {
+      vuelta.current += 1
+      setAbierto(null)
+      setEscrito('')
+    }
+    window.addEventListener('pagehide', olvidar)
+    return () => window.removeEventListener('pagehide', olvidar)
+  }, [])
 
   const vacio = escrito.trim() === ''
 
@@ -39,18 +53,21 @@ export function SeguimientoPorCodigo() {
     e.preventDefault()
     if (vacio || consultando.current) return
     consultando.current = true
+    const esta = vuelta.current
     // Va tal cual se escribió: la acción quita espacios y guiones y corrige O/I/L.
     const codigo = escrito
     setError(null)
     startTransition(async () => {
       try {
         const r = await consultarPorCodigo(codigo)
+        if (vuelta.current !== esta) return
         if (!r.ok) {
           setError(r.error)
           return
         }
         setEscrito('')
         setAbierto({ codigo, caso: r.caso })
+        requestAnimationFrame(() => titulo.current?.focus())
       } catch {
         setError(FALLO)
       } finally {
@@ -81,6 +98,7 @@ export function SeguimientoPorCodigo() {
   if (abierto) {
     return (
       <div className="space-y-5">
+        <h2 ref={titulo} tabIndex={-1} className="text-sm font-semibold text-ink-100 outline-none">Tu caso</h2>
         <ConversacionCaso caso={abierto.caso} modo={{ tipo: 'codigo', codigo: abierto.codigo }}
                           alResponder={() => releer(abierto.codigo)} />
         <div className="border-t border-brand-10 pt-4 space-y-3">

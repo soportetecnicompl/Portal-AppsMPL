@@ -77,6 +77,10 @@ describe('el seguimiento por código', () => {
     expect(leer(VISTA)).not.toMatch(/method=["']get["']|router\.push|\?codigo/i)
   })
 
+  it('la página es dinámica a la fuerza: nunca se sirve desde una caché', () => {
+    expect(leer(PAGINA)).toMatch(/^export\s+const\s+dynamic\s*=\s*['"]force-dynamic['"]/m)
+  })
+
   it('el código no va a storage, cookie, historial ni consola', () => {
     const s = leer(VISTA)
     expect(s).not.toMatch(/localStorage|sessionStorage|indexedDB|document\.cookie|history\.|location\.|console\./)
