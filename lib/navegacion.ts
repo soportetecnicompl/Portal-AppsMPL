@@ -13,6 +13,7 @@ const NOMBRES: Record<string, string> = {
   portales: 'Portales',
   seguros: GRUPO_SEGUROS.nombre,
   nuevo: 'Nuevo',
+  nueva: 'Nueva solicitud',
   admin: 'Administración',
   usuarios: 'Usuarios',
   roles: 'Roles',

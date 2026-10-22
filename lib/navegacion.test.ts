@@ -42,6 +42,14 @@ describe('rutaAMigaja', () => {
     expect(migas[migas.length - 1]).toEqual({ label: 'Vacaciones y Permisos' })
   })
 
+  it('la Migaja de /mis-vacaciones/nueva termina en "Nueva solicitud" sin enlace', () => {
+    const migas = rutaAMigaja('/portales/rrhh/mis-vacaciones/nueva')
+    expect(migas[migas.length - 2]).toEqual({
+      label: 'Vacaciones y Permisos', href: '/portales/rrhh/mis-vacaciones',
+    })
+    expect(migas[migas.length - 1]).toEqual({ label: 'Nueva solicitud' })
+  })
+
   it('devuelve vacío fuera de portales', () => {
     expect(rutaAMigaja('/')).toEqual([])
   })
