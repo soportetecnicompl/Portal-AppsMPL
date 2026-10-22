@@ -47,6 +47,7 @@ describe('las páginas de casos', () => {
     const todas = paginas(RAIZ)
     expect(todas).toEqual(expect.arrayContaining([
       `${RAIZ}/page.tsx`, `${RAIZ}/mis/[id]/page.tsx`, `${RAIZ}/reportar/page.tsx`, `${RAIZ}/seguimiento/page.tsx`,
+      `${RAIZ}/atender/[id]/page.tsx`,
     ]))
     for (const f of todas) {
       const s = leer(f)
@@ -60,11 +61,51 @@ describe('las páginas de casos', () => {
     for (const f of paginas(RAIZ)) {
       const s = leer(f)
       const puerta = s.search(/await\s+requireCasos\(\)/)
-      for (const lectura of [/getMisCasos\(/, /getMiCaso\(/, /opcionesDeReporte\(/]) {
+      for (const lectura of [/getMisCasos\(/, /getMiCaso\(/, /opcionesDeReporte\(/, /relacionConCaso\(/, /yaDeclaro\(/, /getVistaAtencion\(/]) {
         const i = s.search(lectura)
         if (i > -1) expect(i, `${f} ${lectura}`).toBeGreaterThan(puerta)
       }
     }
+  })
+})
+
+describe('la atención del caso', () => {
+  const PAGINA = `${RAIZ}/atender/[id]/page.tsx`
+
+  it('atender da notFound a quien no es designado antes de leer el caso', () => {
+    const s = leer(PAGINA)
+    const guard = s.search(/relacion\s*!==\s*'designado'[^\n]*notFound\(\)/)
+    expect(guard).toBeGreaterThan(-1)
+    expect(s.search(/getVistaAtencion\(/)).toBeGreaterThan(guard)
+  })
+
+  it('valida el id con esUuid y resuelve la relación con el ctx de requireCasos', () => {
+    const s = leer(PAGINA)
+    const valida = s.search(/if\s*\(\s*!esUuid\(\s*id\s*\)\s*\)\s*notFound\(\)/)
+    expect(valida).toBeGreaterThan(-1)
+    expect(s.search(/relacionConCaso\(/)).toBeGreaterThan(valida)
+    expect(s).toMatch(/const\s+ctx\s*=\s*await\s+requireCasos\(\)/)
+    expect(s).toMatch(/relacionConCaso\(\s*ctx\s*,\s*id\s*\)/)
+    expect(s).toMatch(/getVistaAtencion\(\s*ctx\s*,\s*id\s*\)/)
+    expect(s).toMatch(/if\s*\(\s*!vista\s*\)\s*notFound\(\)/)
+  })
+
+  it('getVistaAtencion se llama una sola vez y después de comprobar la declaración', () => {
+    const s = leer(PAGINA)
+    expect(s.match(/getVistaAtencion\(/g)).toHaveLength(1)
+    const declaro = s.search(/yaDeclaro\(/)
+    expect(declaro).toBeGreaterThan(-1)
+    expect(s.search(/getVistaAtencion\(/)).toBeGreaterThan(declaro)
+  })
+
+  it('a la vista llega la proyección paraAtender, nunca la fila del caso', () => {
+    const s = leer(PAGINA)
+    expect(s).toMatch(/<AtencionCaso\s+vista=\{\s*paraAtender\(\s*vista\s*\)\s*\}/)
+    expect(s).not.toMatch(/resuelta\.caso\s*\}|caso=\{/)
+  })
+
+  it('la pantalla no importa el lado servidor de casos', () => {
+    expect(leer('components/rrhh/casos/atencion-caso.tsx')).not.toMatch(/casos-server|guard-casos/)
   })
 })
 

@@ -101,6 +101,16 @@ export interface VistaAtencion extends Omit<VistaRecepcion, 'semana'> {
   resueltoDia: string | null
 }
 
+/**
+ * Lo que llega a la pantalla del designado: la vista de atención con los designados solo por nombre.
+ * El designado no designa ni quita a nadie, así que la ficha de sus compañeros no sale del servidor.
+ */
+export type VistaParaAtender = Omit<VistaAtencion, 'designados'> & { designados: string[] }
+
+export function paraAtender(vista: VistaAtencion): VistaParaAtender {
+  return { ...vista, designados: vista.designados.map(d => d.nombre) }
+}
+
 /** El lunes (YYYY-MM-DD) de la semana ISO del día dado. Usa UTC, nunca la zona del proceso. */
 export function semanaDe(dia: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) throw new Error(`Fecha inválida: se esperaba AAAA-MM-DD y llegó "${dia}"`)
