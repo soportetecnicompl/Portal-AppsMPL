@@ -253,6 +253,18 @@ describe('SolicitudesView: etapas de los permisos guiados', () => {
     expect(screen.queryByRole('button', { name: /Confirmar el sueldo/ })).toBeNull()
   })
 
+  it('la salida por trabajo muestra su destino en la bandeja', () => {
+    render(<SolicitudesView {...props({
+      solicitudes: [beto({
+        tipo: 'salida_trabajo', estado: 'registrada', desde: '2026-10-22', hasta: '2026-10-22',
+        hora_desde: '14:00:00', hora_hasta: '16:00:00', destino: 'Alcaldía de SPS',
+      })],
+    })} />)
+    fireEvent.click(screen.getByRole('button', { name: /Todas/ }))
+    expect(screen.getByText(/Beto Díaz/, { selector: 'span.block' }).parentElement!.textContent)
+      .toContain('Destino: Alcaldía de SPS')
+  })
+
   it('un día se muestra con una sola fecha legible y en singular', () => {
     render(<SolicitudesView {...props({
       solicitudes: [solicitud({ desde: '2026-10-23', hasta: '2026-10-23', dias_habiles: 1 })],

@@ -395,6 +395,7 @@ export function SolicitudesView({
                     {rangoDeSolicitud(s)}
                     {!porHoras && <> · <strong className="text-ink-100 tabular-nums">{s.dias_habiles}</strong> {textoDiasHabiles(s.dias_habiles)}</>}
                     {s.motivo && ` · ${s.motivo}`}
+                    {s.destino && ` · Destino: ${s.destino}`}
                   </span>
                   <EtiquetaSueldo solicitud={s} />
                   {s.resolucion && (

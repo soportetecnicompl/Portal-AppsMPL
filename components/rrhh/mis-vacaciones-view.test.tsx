@@ -84,7 +84,10 @@ describe('MisVacacionesView: historial de los permisos guiados', () => {
   it('el historial muestra Diligencia, Salida y los estados Pendiente de RRHH y Registrada', () => {
     pintarCon([
       sol(S1, { tipo: 'diligencia_personal', desde: '2026-10-23', hasta: '2026-10-23', hora_desde: '08:00:00', hora_hasta: '10:30:00' }),
-      sol(S2, { tipo: 'salida_trabajo', estado: 'registrada', desde: '2026-10-22', hasta: '2026-10-22', hora_desde: '14:00:00', hora_hasta: '16:00:00' }),
+      sol(S2, {
+        tipo: 'salida_trabajo', estado: 'registrada', desde: '2026-10-22', hasta: '2026-10-22',
+        hora_desde: '14:00:00', hora_hasta: '16:00:00', destino: 'Banco del cliente',
+      }),
       sol(S3, { estado: 'pendiente_rrhh' }),
     ])
     const items = within(screen.getByRole('list', { name: 'Mis solicitudes' })).getAllByRole('listitem')
@@ -92,6 +95,7 @@ describe('MisVacacionesView: historial de los permisos guiados', () => {
     expect(items[0]!.textContent).toContain(`${fechaDeDia('2026-10-23')} · 08:00 a 10:30`)
     expect(items[0]!.textContent).not.toContain('días hábiles')
     expect(items[1]!.textContent).toContain('Salida por trabajo')
+    expect(items[1]!.textContent).toContain('Destino: Banco del cliente')
     expect(items[1]!.textContent).toContain('Registrada')
     expect(items[2]!.textContent).toContain('Pendiente de RRHH')
     expect(items[2]!.textContent).toContain('3 días hábiles')

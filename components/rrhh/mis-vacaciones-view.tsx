@@ -198,6 +198,7 @@ export function MisVacacionesView({
                     </span>
                     <EtiquetaSueldo solicitud={sol} />
                     {sol.motivo && <span className="block text-xs text-ink-60">{sol.motivo}</span>}
+                    {sol.destino && <span className="block text-xs text-ink-60 break-words">Destino: {sol.destino}</span>}
                     {sol.resolucion && (
                       <span className="block text-xs text-ink-40 mt-0.5">
                         {sol.aprobador_email}: {sol.resolucion}

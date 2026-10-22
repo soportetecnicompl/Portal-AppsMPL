@@ -45,6 +45,8 @@ export interface Solicitud {
   sueldo_confirmado?: 'con_sueldo' | 'sin_sueldo' | null
   /** Quién resolvió la etapa del jefe de un permiso guiado. */
   jefe_aprobo_email?: string | null
+  /** A dónde va una salida por trabajo. Se ve en el historial y la bandeja; nunca en avisos. */
+  destino?: string | null
   created_at: string
 }
 
@@ -134,7 +136,7 @@ export async function getSolicitudes(
     .select(
       'id,employee_id,tipo,estado,desde,hasta,dias_habiles,motivo,solicitante_email,' +
         'aprobador_email,resolucion,resuelto_el,created_at,' +
-        'flujo,hora_desde,hora_hasta,sueldo_propuesto,sueldo_confirmado,jefe_aprobo_email,' +
+        'flujo,hora_desde,hora_hasta,sueldo_propuesto,sueldo_confirmado,jefe_aprobo_email,destino,' +
         'empleado:employees(first_name,last_name,sede)',
     )
   if (filtros.estado) q = q.eq('estado', filtros.estado)

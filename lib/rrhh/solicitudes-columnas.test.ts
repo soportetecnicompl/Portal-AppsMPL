@@ -15,7 +15,7 @@ describe('getSolicitudes', () => {
     doble.lecturas.set('rrhh_solicitudes', { data: [], error: null })
     await getSolicitudes(alcanceTodos())
     const columnas = doble.de('rrhh_solicitudes', 'select')[0]!.columnas.split(',')
-    for (const c of ['flujo', 'hora_desde', 'hora_hasta', 'sueldo_propuesto', 'sueldo_confirmado', 'jefe_aprobo_email']) {
+    for (const c of ['flujo', 'hora_desde', 'hora_hasta', 'sueldo_propuesto', 'sueldo_confirmado', 'jefe_aprobo_email', 'destino']) {
       expect(columnas, c).toContain(c)
     }
   })
