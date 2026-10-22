@@ -251,7 +251,8 @@ export async function archivarCaso(casoId: string): Promise<{ ok: true } | Fallo
 export async function crearUrlDocumentoCaso(
   casoId: string, nombre: string, tipoMime: string, bytes: number,
 ): Promise<{ ok: true; path: string; url: string } | Fallo> {
-  return comoDesignado('documento', ERROR_DOCUMENTO, casoId, 'escribir', async () => {
+  return comoDesignado('documento', ERROR_DOCUMENTO, casoId, 'escribir', async (_ctx, { caso }) => {
+    if (!ABIERTOS.has(caso.estado)) return CERRADO
     const p = archivoSchema.safeParse({ nombre, tipoMime, bytes })
     if (!p.success) return { ok: false, error: primerError(p) }
     const path = rutaAdjuntoCaso(randomUUID())
@@ -261,13 +262,23 @@ export async function crearUrlDocumentoCaso(
   })
 }
 
-/** Registra el documento ya subido (con su nombre y su autor). Lo que no se registra, se borra. */
+/**
+ * Registra el documento ya subido (con su nombre y su autor). Lo que no se registra (inválido o en un
+ * caso ya cerrado), se borra.
+ */
 export async function registrarDocumentoCaso(casoId: string, adjunto: unknown): Promise<{ ok: true } | Fallo> {
   return comoDesignado('documento', ERROR_DOCUMENTO, casoId, 'escribir', async (_ctx, { caso }, autor) => {
-    const p = adjuntoSchema.safeParse(adjunto)
-    if (!p.success) {
+    const descartar = async () => {
       const path = (adjunto as { path?: unknown } | null)?.path
       if (typeof path === 'string') await descartarAdjuntos([path])
+    }
+    if (!ABIERTOS.has(caso.estado)) {
+      await descartar()
+      return CERRADO
+    }
+    const p = adjuntoSchema.safeParse(adjunto)
+    if (!p.success) {
+      await descartar()
       return { ok: false, error: primerError(p) }
     }
     const { guardados } = await registrarAdjuntos(caso.id, [p.data], 'rrhh', { conNombre: true, autor })

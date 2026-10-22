@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ChevronLeft } from 'lucide-react'
+import { fechaEnHonduras } from '@/lib/fechas'
 import { requireCasos } from '@/lib/rrhh/casos/guard-casos'
 import { getVistaAtencion, relacionConCaso, yaDeclaro } from '@/lib/rrhh/casos/casos-server'
 import { paraAtender, RUTA_CASOS } from '@/lib/rrhh/casos/tipos'
@@ -34,7 +35,7 @@ export default async function AtenderCasoPage({ params }: { params: Promise<{ id
   const vista = await getVistaAtencion(ctx, id)
   if (!vista) notFound()
 
-  return <Marco><AtencionCaso vista={paraAtender(vista)} /></Marco>
+  return <Marco><AtencionCaso hoy={fechaEnHonduras()} vista={paraAtender(vista)} /></Marco>
 }
 
 function Marco({ children }: { children: ReactNode }) {

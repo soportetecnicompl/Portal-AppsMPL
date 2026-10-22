@@ -894,6 +894,20 @@ describe('los documentos', () => {
     expect(await registrarDocumentoCaso(C1, ADJUNTO)).toEqual(CASO_NO_EXISTE)
   })
 
+  it.each(['resuelto', 'archivado'])('en un caso %s no se sube ni se registra nada, y lo subido se descarta', async estado => {
+    casos[1] = { ...casos[1], estado, resolucion: 'Ya', resuelto_dia: '2026-10-20' }
+    como(DANI)
+    declarado(DANI, C2)
+    expect(await crearUrlDocumentoCaso(C2, 'a.pdf', 'application/pdf', 10)).toEqual(CERRADO)
+    expect(almacen.urlsDeSubida).toEqual([])
+    subido(PATH_DOC)
+    almacen.listarSubidas = true
+    expect(await registrarDocumentoCaso(C2, ADJUNTO)).toEqual(CERRADO)
+    expect(doble.de('rrhh_caso_documentos', 'insert')).toEqual([])
+    expect(almacen.borrados).toEqual([PATH_DOC])
+    expect(m.revalidatePath).not.toHaveBeenCalled()
+  })
+
   it('un adjunto inválido o que no está en el bucket no se registra y se descarta', async () => {
     como(DANI)
     expect(await registrarDocumentoCaso(C2, ADJUNTO)).toEqual(SIN_DECLARAR)

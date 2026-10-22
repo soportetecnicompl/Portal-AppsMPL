@@ -2,7 +2,6 @@
 import { useId, useRef, useState, useTransition, type ChangeEvent, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import { Download } from 'lucide-react'
-import { fechaEnHonduras } from '@/lib/fechas'
 import { diasHasta, TIPOS_PERMITIDOS, validarDocumento } from '@/lib/rrhh/documentos'
 import {
   archivarCaso, crearUrlDocumentoCaso, descargarDocumentoCaso, escribirEnCaso, registrarDocumentoCaso, resolverCaso,
@@ -81,15 +80,16 @@ export function DeclararParaAtender({ casoId }: { casoId: string }) {
 /**
  * El caso completo para quien lo atiende (designado y ya declarado): encabezado, quién reportó (el
  * nombre, o "Anónimo"), descripción, involucrados, documentos, la cronología por `n` y lo que se puede
- * hacer según el estado. Llega solo la proyección `VistaParaAtender`: sin correos ni fichas.
+ * hacer según el estado. Llega solo la proyección `VistaParaAtender`: sin correos ni fichas. `hoy` lo
+ * pone la página (servidor) para contar los días: el cliente no calcula la fecha.
  *
  * Abierto (nuevo o en atención): se escribe (por defecto una nota interna) y se suben documentos; en
  * atención, además, se resuelve. Resuelto: solo archivar. Archivado: solo leer y descargar.
  */
-export function AtencionCaso({ vista }: { vista: VistaParaAtender }) {
+export function AtencionCaso({ vista, hoy }: { vista: VistaParaAtender; hoy: string }) {
   const id = useId()
   const abierto = vista.estado === 'nuevo' || vista.estado === 'en_atencion'
-  const hasta = vista.resueltoDia ?? fechaEnHonduras()
+  const hasta = vista.resueltoDia ?? hoy
   const dias = Math.max(0, diasHasta(hasta, vista.creadoDia))
   const mensajes = [...vista.mensajes].sort((a, b) => a.n - b.n)
 
@@ -258,7 +258,11 @@ function Compositor({ casoId, conNombre }: { casoId: string; conNombre: boolean 
   function enviar(e: FormEvent) {
     e.preventDefault()
     if (vacio) return
-    correr(() => escribirEnCaso(casoId, tipo, texto), () => setTexto(''))
+    // Tras cada envío, de vuelta a Nota interna: el siguiente texto no le llega por descuido a quien reportó.
+    correr(() => escribirEnCaso(casoId, tipo, texto), () => {
+      setTexto('')
+      setTipo('nota_interna')
+    })
   }
 
   return (

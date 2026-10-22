@@ -26,7 +26,9 @@ vi.mock('@/lib/rrhh/casos/atencion-actions', () => ({
   descargarDocumentoCaso: m.descargarDocumentoCaso,
 }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: m.refresh, replace: m.replace }) }))
-vi.mock('@/lib/fechas', () => ({ fechaEnHonduras: () => '2026-10-22' }))
+// El "hoy" llega de la página (el servidor): el componente no lo calcula.
+vi.mock('@/lib/fechas', () => ({ fechaEnHonduras: () => { throw new Error('el componente no calcula hoy') } }))
+const HOY = '2026-10-22'
 
 const ID = '3f8b7c2e-1a4d-4c9e-8b2a-9f1e5d6c7a8b'
 const ANA = '1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d'
@@ -73,13 +75,21 @@ describe('paraAtender', () => {
     const p = paraAtender(completa)
     expect(p.designados).toEqual(['Ana Andrade'])
     expect(JSON.stringify(p)).not.toContain(ANA)
+    // No se pierde ni se añade ningún campo: si VistaAtencion gana uno, el fixture lo trae (lo exige
+    // el tipo) y esta comparación falla hasta que paraAtender decida explícitamente si sale o no.
+    expect(Object.keys(p).sort()).toEqual(Object.keys(completa).sort())
     expect({ ...p, designados: undefined }).toEqual({ ...completa, designados: undefined })
+  })
+
+  it('copia campo por campo: lo que no está en la lista no sale', () => {
+    const conExtra = { ...vista(), designados: [], correo: 'ana@mpl.hn' } as unknown as VistaAtencion
+    expect(JSON.stringify(paraAtender(conExtra))).not.toContain('ana@mpl.hn')
   })
 })
 
 describe('AtencionCaso', () => {
   it('muestra el encabezado, quién reportó y el contenido completo', () => {
-    render(<AtencionCaso vista={vista()} />)
+    render(<AtencionCaso hoy={HOY} vista={vista()} />)
     expect(screen.getByRole('heading', { name: 'Acoso' })).toBeInTheDocument()
     expect(screen.getByText('En atención')).toBeInTheDocument()
     expect(screen.getByText(/reportado el 15 de octubre de 2026/i)).toHaveTextContent('7 días desde el reporte')
@@ -91,13 +101,13 @@ describe('AtencionCaso', () => {
   })
 
   it('un caso anónimo dice "Anónimo" en quién reportó', () => {
-    render(<AtencionCaso vista={vista({ conNombre: false, reportadoPor: null })} />)
+    render(<AtencionCaso hoy={HOY} vista={vista({ conNombre: false, reportadoPor: null })} />)
     const quien = screen.getByRole('region', { name: /quién reportó/i })
     expect(quien).toHaveTextContent('Anónimo')
   })
 
   it('la cronología va por n', () => {
-    render(<AtencionCaso vista={vista()} />)
+    render(<AtencionCaso hoy={HOY} vista={vista()} />)
     const textos = cronologia().map(li => li.textContent)
     expect(textos[0]).toContain('Pasó otra vez')
     expect(textos[1]).toContain('Hablar con la jefatura')
@@ -105,7 +115,7 @@ describe('AtencionCaso', () => {
   })
 
   it('una nota interna se distingue de un mensaje a quien reportó', async () => {
-    render(<AtencionCaso vista={vista()} />)
+    render(<AtencionCaso hoy={HOY} vista={vista()} />)
     const [deQuien, nota, aQuien] = cronologia()
     expect(nota).toHaveTextContent('Nota interna · solo quienes atienden')
     expect(aQuien).not.toHaveTextContent('Nota interna')
@@ -118,10 +128,24 @@ describe('AtencionCaso', () => {
     await u.type(within(compositor()).getByRole('textbox', { name: /mensaje/i }), 'Hola')
     await u.click(within(compositor()).getByRole('button', { name: /enviar/i }))
     expect(m.escribirEnCaso).toHaveBeenCalledWith(ID, 'a_quien_reporta', 'Hola')
+    // Tras enviar, el compositor vuelve a Nota interna: el siguiente texto no le llega por descuido a quien reportó.
+    await waitFor(() => expect(within(compositor()).getByRole('radio', { name: 'Nota interna' })).toBeChecked())
+    expect(within(compositor()).getByRole('radio', { name: 'Mensaje a quien reportó' })).not.toBeChecked()
+  })
+
+  it('si el mensaje a quien reportó falla, el tipo elegido se queda', async () => {
+    m.escribirEnCaso.mockResolvedValue({ ok: false, error: 'Este caso ya está cerrado' })
+    render(<AtencionCaso hoy={HOY} vista={vista()} />)
+    const u = userEvent.setup()
+    await u.click(within(compositor()).getByRole('radio', { name: 'Mensaje a quien reportó' }))
+    await u.type(within(compositor()).getByRole('textbox'), 'Hola')
+    await u.click(within(compositor()).getByRole('button', { name: /enviar/i }))
+    expect(await within(compositor()).findByRole('alert')).toHaveTextContent('Este caso ya está cerrado')
+    expect(within(compositor()).getByRole('radio', { name: 'Mensaje a quien reportó' })).toBeChecked()
   })
 
   it('el compositor arranca en Nota interna', async () => {
-    render(<AtencionCaso vista={vista()} />)
+    render(<AtencionCaso hoy={HOY} vista={vista()} />)
     const f = compositor()
     expect(within(f).getByRole('radio', { name: 'Nota interna' })).toBeChecked()
     expect(within(f).getByRole('radio', { name: 'Mensaje a quien reportó' })).not.toBeChecked()
@@ -137,7 +161,7 @@ describe('AtencionCaso', () => {
 
   it('el error de escribir se muestra tal cual y conserva el texto', async () => {
     m.escribirEnCaso.mockResolvedValue({ ok: false, error: 'Este caso ya está cerrado' })
-    render(<AtencionCaso vista={vista()} />)
+    render(<AtencionCaso hoy={HOY} vista={vista()} />)
     const u = userEvent.setup()
     await u.type(within(compositor()).getByRole('textbox'), 'Algo')
     await u.click(within(compositor()).getByRole('button', { name: /guardar nota/i }))
@@ -147,7 +171,7 @@ describe('AtencionCaso', () => {
 
   it('Resolver exige la resolución y pasa el mensaje opcional', async () => {
     const u = userEvent.setup()
-    const { unmount } = render(<AtencionCaso vista={vista()} />)
+    const { unmount } = render(<AtencionCaso hoy={HOY} vista={vista()} />)
     await u.click(screen.getByRole('button', { name: 'Resolver' }))
     const form = screen.getByRole('form', { name: /resolver el caso/i })
     await u.click(within(form).getByRole('button', { name: /resolver caso/i }))
@@ -159,7 +183,7 @@ describe('AtencionCaso', () => {
     expect(m.resolverCaso).toHaveBeenLastCalledWith(ID, 'Se habló con las partes', null)
     unmount()
 
-    render(<AtencionCaso vista={vista()} />)
+    render(<AtencionCaso hoy={HOY} vista={vista()} />)
     await u.click(screen.getByRole('button', { name: 'Resolver' }))
     const f2 = screen.getByRole('form', { name: /resolver el caso/i })
     await u.type(within(f2).getByRole('textbox', { name: /^resolución/i }), 'Acuerdo firmado')
@@ -172,7 +196,7 @@ describe('AtencionCaso', () => {
   it('el error de resolver se muestra tal cual', async () => {
     m.resolverCaso.mockResolvedValue({ ok: false, error: 'Solo se puede resolver un caso en atención' })
     const u = userEvent.setup()
-    render(<AtencionCaso vista={vista()} />)
+    render(<AtencionCaso hoy={HOY} vista={vista()} />)
     await u.click(screen.getByRole('button', { name: 'Resolver' }))
     const form = screen.getByRole('form', { name: /resolver el caso/i })
     await u.type(within(form).getByRole('textbox', { name: /^resolución/i }), 'Listo')
@@ -181,21 +205,22 @@ describe('AtencionCaso', () => {
   })
 
   it('Archivar solo aparece en resuelto; archivado no tiene acciones', async () => {
-    const { unmount } = render(<AtencionCaso vista={vista()} />)
+    const { unmount } = render(<AtencionCaso hoy={HOY} vista={vista()} />)
     expect(screen.queryByRole('button', { name: 'Archivar' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Resolver' })).toBeInTheDocument()
     unmount()
 
     const u = userEvent.setup()
-    const r = render(<AtencionCaso vista={vista({ estado: 'resuelto', resolucion: 'Se habló', resueltoDia: '2026-10-20' })} />)
+    const r = render(<AtencionCaso hoy={HOY} vista={vista({ estado: 'resuelto', resolucion: 'Se habló', resueltoDia: '2026-10-20' })} />)
     expect(screen.queryByRole('button', { name: 'Resolver' })).toBeNull()
     expect(screen.queryByRole('form', { name: /escribir en el caso/i })).toBeNull()
+    expect(screen.queryByLabelText(/subir un documento/i)).toBeNull()
     expect(screen.getByRole('region', { name: /resolución/i })).toHaveTextContent('Se habló')
     await u.click(screen.getByRole('button', { name: 'Archivar' }))
     expect(m.archivarCaso).toHaveBeenCalledWith(ID)
     r.unmount()
 
-    render(<AtencionCaso vista={vista({ estado: 'archivado', resolucion: 'Se habló', resueltoDia: '2026-10-20' })} />)
+    render(<AtencionCaso hoy={HOY} vista={vista({ estado: 'archivado', resolucion: 'Se habló', resueltoDia: '2026-10-20' })} />)
     expect(screen.queryByRole('button', { name: 'Archivar' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Resolver' })).toBeNull()
     expect(screen.queryByRole('form')).toBeNull()
@@ -207,7 +232,7 @@ describe('AtencionCaso', () => {
 
   it('el error de archivar se muestra tal cual', async () => {
     m.archivarCaso.mockResolvedValue({ ok: false, error: 'Solo se puede archivar un caso resuelto' })
-    render(<AtencionCaso vista={vista({ estado: 'resuelto', resolucion: 'x', resueltoDia: '2026-10-20' })} />)
+    render(<AtencionCaso hoy={HOY} vista={vista({ estado: 'resuelto', resolucion: 'x', resueltoDia: '2026-10-20' })} />)
     await userEvent.setup().click(screen.getByRole('button', { name: 'Archivar' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Solo se puede archivar un caso resuelto')
   })
@@ -227,7 +252,7 @@ describe('AtencionCaso', () => {
       orden.push('registrar')
       return { ok: true }
     })
-    render(<AtencionCaso vista={vista()} />)
+    render(<AtencionCaso hoy={HOY} vista={vista()} />)
     const archivo = new File(['%PDF-1.4'], 'informe.pdf', { type: 'application/pdf' })
     await userEvent.setup().upload(screen.getByLabelText(/subir un documento/i), archivo)
 
@@ -247,7 +272,7 @@ describe('AtencionCaso', () => {
 
   it('si el PUT falla no se registra y se avisa', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false }) as Response))
-    render(<AtencionCaso vista={vista()} />)
+    render(<AtencionCaso hoy={HOY} vista={vista()} />)
     await userEvent.setup().upload(screen.getByLabelText(/subir un documento/i),
       new File(['x'], 'informe.pdf', { type: 'application/pdf' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo subir el archivo informe.pdf')
@@ -257,7 +282,7 @@ describe('AtencionCaso', () => {
   it('un archivo no permitido no pide URL', async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
-    render(<AtencionCaso vista={vista()} />)
+    render(<AtencionCaso hoy={HOY} vista={vista()} />)
     const u = userEvent.setup({ applyAccept: false })
     await u.upload(screen.getByLabelText(/subir un documento/i), new File(['x'], 'nota.txt', { type: 'text/plain' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Solo PDF e imágenes')
@@ -269,7 +294,7 @@ describe('AtencionCaso', () => {
     m.crearUrlDocumentoCaso.mockResolvedValue({ ok: false, error: 'No se pudo preparar el archivo, inténtalo de nuevo' })
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
-    render(<AtencionCaso vista={vista()} />)
+    render(<AtencionCaso hoy={HOY} vista={vista()} />)
     await userEvent.setup().upload(screen.getByLabelText(/subir un documento/i),
       new File(['x'], 'informe.pdf', { type: 'application/pdf' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo preparar el archivo, inténtalo de nuevo')
@@ -279,7 +304,7 @@ describe('AtencionCaso', () => {
   it('descargar pide la URL del documento y la abre', async () => {
     const abrir = vi.fn()
     vi.stubGlobal('open', abrir)
-    render(<AtencionCaso vista={vista()} />)
+    render(<AtencionCaso hoy={HOY} vista={vista()} />)
     await userEvent.setup().click(screen.getByRole('button', { name: 'acta.pdf' }))
     expect(m.descargarDocumentoCaso).toHaveBeenCalledWith(ID, DOC)
     await waitFor(() => expect(abrir).toHaveBeenCalledWith('https://firmada.example/x', '_blank', 'noopener,noreferrer'))

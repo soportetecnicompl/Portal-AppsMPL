@@ -77,6 +77,13 @@ describe('la atención del caso', () => {
     const guard = s.search(/relacion\s*!==\s*'designado'[^\n]*notFound\(\)/)
     expect(guard).toBeGreaterThan(-1)
     expect(s.search(/getVistaAtencion\(/)).toBeGreaterThan(guard)
+    // Anclado: la condición entera, sin nada que la debilite (un `&&` o un `false ||`).
+    expect(s).toMatch(/if\s*\(\s*!resuelta\s*\|\|\s*resuelta\.relacion\s*!==\s*'designado'\s*\)\s*notFound\(\)/)
+  })
+
+  it('el "hoy" de los días lo calcula el servidor y llega a la vista', () => {
+    expect(leer(PAGINA)).toMatch(/<AtencionCaso\s+hoy=\{\s*fechaEnHonduras\(\)\s*\}/)
+    expect(leer('components/rrhh/casos/atencion-caso.tsx')).not.toMatch(/fechaEnHonduras|new Date\(/)
   })
 
   it('valida el id con esUuid y resuelve la relación con el ctx de requireCasos', () => {
@@ -100,7 +107,7 @@ describe('la atención del caso', () => {
 
   it('a la vista llega la proyección paraAtender, nunca la fila del caso', () => {
     const s = leer(PAGINA)
-    expect(s).toMatch(/<AtencionCaso\s+vista=\{\s*paraAtender\(\s*vista\s*\)\s*\}/)
+    expect(s).toMatch(/<AtencionCaso\s+hoy=\{[^}]*\}\s+vista=\{\s*paraAtender\(\s*vista\s*\)\s*\}/)
     expect(s).not.toMatch(/resuelta\.caso\s*\}|caso=\{/)
   })
 

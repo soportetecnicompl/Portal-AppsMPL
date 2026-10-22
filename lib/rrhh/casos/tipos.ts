@@ -107,8 +107,24 @@ export interface VistaAtencion extends Omit<VistaRecepcion, 'semana'> {
  */
 export type VistaParaAtender = Omit<VistaAtencion, 'designados'> & { designados: string[] }
 
+/** Campo por campo, a propósito: un campo nuevo de VistaAtencion no sale a la pantalla sin decidirlo aquí. */
 export function paraAtender(vista: VistaAtencion): VistaParaAtender {
-  return { ...vista, designados: vista.designados.map(d => d.nombre) }
+  return {
+    id: vista.id,
+    tipo: vista.tipo,
+    conNombre: vista.conNombre,
+    estado: vista.estado,
+    creadoDia: vista.creadoDia,
+    fechaHechos: vista.fechaHechos,
+    descripcion: vista.descripcion,
+    involucrados: vista.involucrados,
+    documentos: vista.documentos.map(d => ({ id: d.id, nombre: d.nombre })),
+    reportadoPor: vista.reportadoPor,
+    mensajes: vista.mensajes.map(m => ({ n: m.n, tipo: m.tipo, texto: m.texto, dia: m.dia, autor: m.autor })),
+    designados: vista.designados.map(d => d.nombre),
+    resolucion: vista.resolucion,
+    resueltoDia: vista.resueltoDia,
+  }
 }
 
 /** El lunes (YYYY-MM-DD) de la semana ISO del día dado. Usa UTC, nunca la zona del proceso. */
