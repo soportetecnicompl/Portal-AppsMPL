@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+
+vi.mock('@/lib/rrhh/permisos-guiado/guiadas-actions', () => ({
+  crearSolicitudGuiada: vi.fn(),
+  opcionesGuiadas: vi.fn(),
+}))
+
 import { NuevaSolicitudFlujo } from '@/components/rrhh/permisos/nueva-solicitud-flujo'
 import { TarjetasTipo } from '@/components/rrhh/permisos/tarjetas-tipo'
 import type { OpcionesGuiadas } from '@/lib/rrhh/permisos-guiado/guiadas-actions'
@@ -69,27 +75,70 @@ describe('TarjetasTipo', () => {
 })
 
 describe('NuevaSolicitudFlujo', () => {
-  it('elegir una tarjeta avanza al paso 2 y deja volver', async () => {
+  it('elegir una tarjeta abre su formulario y deja volver', async () => {
     const user = userEvent.setup()
     render(<NuevaSolicitudFlujo opciones={opciones()} />)
     expect(screen.getAllByRole('button')).toHaveLength(4)
     await user.click(screen.getByRole('button', { name: 'Home Office' }))
     expect(screen.queryByRole('button', { name: 'Vacaciones' })).toBeNull()
-    expect(screen.getByTestId('paso-2')).toHaveTextContent('home_office')
-    await user.click(screen.getByRole('button', { name: /volver/i }))
+    expect(screen.getByRole('heading', { name: 'Home Office' })).toBeTruthy()
+    expect(screen.getByRole('form', { name: 'Home Office' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Volver' }))
     expect(screen.getAllByRole('button')).toHaveLength(4)
+    expect(screen.queryByRole('heading', { name: 'Home Office' })).toBeNull()
   })
 
-  it('entrega el tipo y la función de volver a renderPaso2', async () => {
+  it('cada tarjeta abre el formulario de su tipo', async () => {
     const user = userEvent.setup()
-    const renderPaso2 = vi.fn((tipo: string, volver: () => void) => (
-      <button type="button" onClick={volver}>atrás de {tipo}</button>
-    ))
-    render(<NuevaSolicitudFlujo opciones={opciones()} renderPaso2={renderPaso2} />)
+    render(<NuevaSolicitudFlujo opciones={opciones()} />)
+    const nombres = ['Vacaciones', 'Home Office', 'Diligencia personal', 'Salgo por trabajo']
+    for (const nombre of nombres) {
+      await user.click(screen.getByRole('button', { name: nombre }))
+      expect(screen.getByRole('form', { name: nombre })).toBeTruthy()
+      await user.click(screen.getByRole('button', { name: 'Volver' }))
+    }
+  })
+
+  it('volver y elegir el mismo tipo conserva lo escrito', async () => {
+    const user = userEvent.setup()
+    render(<NuevaSolicitudFlujo opciones={opciones()} />)
+    await user.click(screen.getByRole('button', { name: 'Diligencia personal' }))
+    await user.type(screen.getByRole('textbox', { name: 'Motivo' }), 'Cita en el banco')
+    fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '14:00' } })
+    await user.click(screen.getByRole('button', { name: 'Volver' }))
+    // Mientras se ve el paso 1, el formulario no está a la vista ni al lector.
+    expect(screen.queryByRole('form', { name: 'Diligencia personal' })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: 'Motivo' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Diligencia personal' }))
+    const form = within(screen.getByRole('form', { name: 'Diligencia personal' }))
+    expect(form.getByRole('textbox', { name: 'Motivo' })).toHaveValue('Cita en el banco')
+    expect(form.getByLabelText('Desde')).toHaveValue('14:00')
+  })
+
+  it('pasar por otro tipo tampoco borra lo escrito', async () => {
+    const user = userEvent.setup()
+    render(<NuevaSolicitudFlujo opciones={opciones()} />)
+    await user.click(screen.getByRole('button', { name: 'Salgo por trabajo' }))
+    await user.type(screen.getByRole('textbox', { name: '¿A dónde o por qué?' }), 'Cliente en La Ceiba')
+    await user.click(screen.getByRole('button', { name: 'Volver' }))
     await user.click(screen.getByRole('button', { name: 'Vacaciones' }))
-    expect(renderPaso2).toHaveBeenCalledWith('vacaciones', expect.any(Function))
-    await user.click(screen.getByRole('button', { name: 'atrás de vacaciones' }))
-    expect(screen.getAllByRole('button')).toHaveLength(4)
+    await user.click(screen.getByRole('button', { name: 'Volver' }))
+    await user.click(screen.getByRole('button', { name: 'Salgo por trabajo' }))
+    expect(screen.getByRole('textbox', { name: '¿A dónde o por qué?' })).toHaveValue('Cliente en La Ceiba')
+  })
+
+  it('lo escrito en un tipo no aparece en otro', async () => {
+    const user = userEvent.setup()
+    render(<NuevaSolicitudFlujo opciones={opciones()} />)
+    await user.click(screen.getByRole('button', { name: 'Vacaciones' }))
+    fireEvent.change(
+      within(screen.getByRole('form', { name: 'Vacaciones' })).getByLabelText('¿Desde qué día?'),
+      { target: { value: '2026-11-02' } },
+    )
+    await user.click(screen.getByRole('button', { name: 'Volver' }))
+    await user.click(screen.getByRole('button', { name: 'Home Office' }))
+    expect(screen.queryByRole('form', { name: 'Vacaciones' })).toBeNull()
+    expect(within(screen.getByRole('form', { name: 'Home Office' })).getByLabelText('¿Desde qué día?')).toHaveValue('')
   })
 
   it('lista solo los tipos disponibles', () => {
