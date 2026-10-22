@@ -31,6 +31,9 @@ const POR_ETAPAS = 'Esta solicitud se resuelve por etapas: usa los botones de su
 /** Los tipos que consumen saldo de vacaciones. Los permisos no lo consumen. */
 const CONSUME_SALDO = new Set(['vacaciones'])
 
+/** Los tipos que, sin `canEdit`, se piden por la pantalla guiada (flujo 2) y no por esta vía. */
+const DE_NUEVA_SOLICITUD = new Set(['vacaciones', 'home_office'])
+
 /**
  * Solicitudes de vacaciones y permisos.
  *
@@ -83,6 +86,13 @@ export async function crearSolicitud(datos: {
   const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
   if (!perms.canCreate) return { ok: false, error: 'No tenés permiso para crear solicitudes' }
+  // Vacaciones y Home Office llevan etapa de RRHH: por esta vía (una etapa) solo los captura RRHH.
+  if (DE_NUEVA_SOLICITUD.has(datos.tipo) && !perms.canEdit) {
+    return {
+      ok: false,
+      error: 'Las vacaciones y el Home Office se piden con el botón "Nueva solicitud" de Vacaciones y Permisos.',
+    }
+  }
   if (!alcanzaA(alcance, datos.employeeId)) {
     return { ok: false, error: 'Ese colaborador está fuera de tu alcance' }
   }

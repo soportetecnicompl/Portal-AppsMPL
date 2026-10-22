@@ -9,7 +9,7 @@ import type { ContextoRrhh } from '@/lib/rrhh/guard'
 import { getIncapacidadesDe } from '@/lib/rrhh/incapacidades-server'
 import { leerPadronVisible } from '@/lib/rrhh/padron-visible-server'
 import {
-  comoPorResolver, leeConfirmaciones, leerFilasPorConfirmar, porConfirmar,
+  comoPorResolver, leeConfirmaciones, leerFilasEtapaJefe, leerFilasPorConfirmar, porConfirmar,
 } from '@/lib/rrhh/permisos-guiado/pendientes'
 import { loMio, pendientesPorResolver, type ItemPropio, type PendienteDeResolver } from '@/lib/rrhh/pendientes'
 import { puedeResolverTramites } from '@/lib/rrhh/permissions'
@@ -79,7 +79,7 @@ const COL_TRAMITES = 'id,empresa_id,employee_id,tipo,estado,solicitante_email,cr
 
 /** Lo que se usa de un builder de PostgREST: estructural, como en el buscador. */
 interface Consulta extends PromiseLike<{ data: unknown[] | null; error: { message: string } | null }> {
-  eq(columna: string, valor: string): Consulta
+  eq(columna: string, valor: string | number): Consulta
   in(columna: string, valores: string[]): Consulta
 }
 const sb = () => getSupabase() as unknown as { from(t: string): { select(c: string): Consulta } }
@@ -126,9 +126,10 @@ export async function getPorResolver(
   // Primero las tres tablas: lo normal es que vengan vacías, y entonces el padrón (la lectura más
   // cara, por páginas) no hace falta. Con alguna fila sí se pide, y el filtro de empresa y alcance
   // en memoria de `pendientesPorResolver` se aplica igual: sin padrón no se cuenta nada.
-  const [solicitudes, incapacidades, tramites, guiadas] = await Promise.all([
+  const [solicitudes, incapacidades, tramites, guiadas, etapaJefe] = await Promise.all([
+    // Solo flujo 1: `puedeAccionar` no conoce el flujo, y una guiada se decide con sus etapas (abajo).
     leer(leeSolicitudes, 'las solicitudes', async () => {
-      const q = aplicarAlcance(sb().from('rrhh_solicitudes').select(COL_SOLICITUDES).eq('estado', 'pendiente'), alcance, 'employee_id')
+      const q = aplicarAlcance(sb().from('rrhh_solicitudes').select(COL_SOLICITUDES).eq('estado', 'pendiente').eq('flujo', 1), alcance, 'employee_id')
       const { data, error } = await q
       if (error) throw new Error(error.message)
       return (data ?? []) as FilasPorResolver['solicitudes'][number][]
@@ -146,8 +147,12 @@ export async function getPorResolver(
     }),
     // Lanza con un mensaje fijo si falla o llega al tope de filas: se registra y el resto cuenta igual.
     leer(leeGuiadas, 'los permisos guiados', () => leerFilasPorConfirmar(alcance)),
+    // La etapa del jefe de los guiados (jefatura, o admin_rrhh sin jefe vigente): con su cadena de mando.
+    leer(leeSolicitudes, 'la etapa del jefe de los permisos guiados', async () => [await leerFilasEtapaJefe(ctx)]),
   ])
-  if (solicitudes.length === 0 && incapacidades.length === 0 && tramites.length === 0 && guiadas.length === 0) {
+  const jefe = etapaJefe[0] ?? { filas: [], mandos: new Map() }
+  if (solicitudes.length === 0 && incapacidades.length === 0 && tramites.length === 0 && guiadas.length === 0
+    && jefe.filas.length === 0) {
     return { items: [], errores }
   }
 
@@ -159,10 +164,12 @@ export async function getPorResolver(
   if (nombres === null) return { items: [], errores }
 
   const porConfirmarRrhh = porConfirmar({
-    filas: guiadas,
+    // Una fila puede llegar por las dos lecturas: `porConfirmar` la deja una sola vez por id.
+    filas: [...jefe.filas, ...guiadas],
     actor: { email, role: perms.role, canApprove: perms.canApprove },
     alcance,
     nombres,
+    mandos: jefe.mandos,
   }).map(comoPorResolver)
   const items = [
     ...pendientesPorResolver({
