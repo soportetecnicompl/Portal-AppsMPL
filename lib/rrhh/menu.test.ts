@@ -271,9 +271,9 @@ describe('el colaborador sigue teniendo por dónde pedir vacaciones', () => {
     expect(s).not.toContain('>Mis vacaciones</h1>')
   })
 
-  it('"Mis vacaciones" enlaza al formulario', () => {
+  it('"Mis vacaciones" enlaza al formulario guiado', () => {
     const s = sinComentarios(readFileSync('app/portales/rrhh/mis-vacaciones/page.tsx', 'utf8'))
-    expect(s).toContain('/portales/rrhh/vacaciones"')
+    expect(s).toContain('/portales/rrhh/mis-vacaciones/nueva"')
   })
 
   it('la raíz del portal manda a cada rol a su primera pantalla con destinoDePortada', () => {

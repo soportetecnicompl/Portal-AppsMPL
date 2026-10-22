@@ -5,8 +5,11 @@ import type { SaldoDeColaborador } from '@/lib/rrhh/saldo-server'
 import type { TramoAusencia } from '@/lib/rrhh/calendario'
 import { ESTADO_SOLICITUD_META, metaTipoAusencia } from '@/lib/rrhh/estados-solicitud'
 import type { Comentario } from '@/lib/rrhh/comentarios-server'
+import { rangoDeSolicitud } from '@/lib/rrhh/permisos-guiado/presentacion'
 import { ConversacionSolicitud } from '@/components/rrhh/conversacion-solicitud'
 import { LibroMayorSaldo } from '@/components/rrhh/libro-mayor-saldo'
+import { CancelarSolicitud } from '@/components/rrhh/permisos/cancelar-solicitud'
+import { EtiquetaSueldo } from '@/components/rrhh/permisos/etiqueta-sueldo'
 import { clasesBoton } from '@/components/ui/button'
 
 interface Props {
@@ -18,18 +21,24 @@ interface Props {
   solicitudes: SolicitudConPersona[]
   directas: TramoAusencia[]
   startDate: string | null
+  /**
+   * Las solicitudes que esta persona puede cancelar, por id, con la vía que les corresponde
+   * (`2` → `cancelarGuiada`, `1` → la de siempre). Lo decide el servidor con las mismas reglas que
+   * las acciones; una que no está no muestra el botón.
+   */
+  cancelables?: Record<string, 1 | 2>
 }
 
 /**
- * Autoservicio del colaborador. Componente de SERVIDOR: no tiene estado ni acciones.
+ * Autoservicio del colaborador. Componente de SERVIDOR: lo único interactivo es Cancelar, en su
+ * propio componente de cliente.
  *
- * Es deliberado. Todo lo que se puede hacer con las vacaciones —pedirlas, aprobarlas, cargar el
- * saldo— ya vive en otra pantalla con su validación. Esta solo responde tres preguntas: cuántos
- * días tengo, cuáles se me vencen, y qué pedí. Agregarle un formulario sería duplicar la
- * validación de /vacaciones en un segundo lugar.
+ * Pedir vive en /mis-vacaciones/nueva (el flujo guiado) y aprobar en /vacaciones. Esta responde
+ * tres preguntas: cuántos días tengo, cuáles se me vencen, y qué pedí. Con/sin sueldo se muestra
+ * como etiqueta: el colaborador nunca lo elige.
  */
 export function MisVacacionesView({
-  miEmail, comentarios, saldo, vencimiento, solicitudes, directas, startDate,
+  miEmail, comentarios, saldo, vencimiento, solicitudes, directas, startDate, cancelables = {},
 }: Props) {
   if (saldo === null) {
     return (
@@ -145,9 +154,9 @@ export function MisVacacionesView({
       <LibroMayorSaldo movimientos={s.movimientos} />
 
       <div className="flex flex-wrap items-center gap-3">
-        <Link href="/portales/rrhh/vacaciones"
+        <Link href="/portales/rrhh/mis-vacaciones/nueva"
               className={clasesBoton({ tamano: 'tactil' })}>
-          <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden /> Pedir vacaciones o un permiso
+          <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden /> Nueva solicitud
         </Link>
         <Link href="/portales/rrhh/vacaciones/calendario"
               className="inline-flex items-center min-h-11 text-sm font-medium text-brand-100 hover:text-brand-hover underline decoration-brand-30">
@@ -164,9 +173,11 @@ export function MisVacacionesView({
         {solicitudes.length === 0 ? (
           <p className="px-4 py-8 text-sm text-ink-60 text-center">Todavía no pediste nada.</p>
         ) : (
-          <ul className="divide-y divide-brand-10">
+          <ul className="divide-y divide-brand-10" aria-label="Mis solicitudes">
             {solicitudes.map(sol => {
               const meta = ESTADO_SOLICITUD_META[sol.estado]
+              const porHoras = !!sol.hora_desde && !!sol.hora_hasta
+              const viaCancelar = cancelables[sol.id]
               return (
                 <li key={sol.id} className="px-4 py-3">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -175,11 +186,17 @@ export function MisVacacionesView({
                     <span className="block text-sm text-ink-100">
                       {metaTipoAusencia(sol.tipo).label}
                       <span className="text-ink-60">
-                        {' · '}{sol.desde} a {sol.hasta} ·{' '}
-                        <strong className="text-ink-100 tabular-nums">{sol.dias_habiles}</strong>{' '}
-                        días hábiles
+                        {' · '}{rangoDeSolicitud(sol)}
+                        {!porHoras && (
+                          <>
+                            {' · '}
+                            <strong className="text-ink-100 tabular-nums">{sol.dias_habiles}</strong>{' '}
+                            días hábiles
+                          </>
+                        )}
                       </span>
                     </span>
+                    <EtiquetaSueldo solicitud={sol} />
                     {sol.motivo && <span className="block text-xs text-ink-60">{sol.motivo}</span>}
                     {sol.resolucion && (
                       <span className="block text-xs text-ink-40 mt-0.5">
@@ -200,6 +217,7 @@ export function MisVacacionesView({
                   <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${meta.bg} ${meta.color}`}>
                     {meta.label}
                   </span>
+                  {viaCancelar && <CancelarSolicitud solicitudId={sol.id} flujo={viaCancelar} />}
                   </div>
                   {/*
                     El hilo de la conversación, acá también. Es donde el colaborador entra a ver en

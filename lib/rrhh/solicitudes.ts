@@ -37,6 +37,14 @@ export interface Solicitud {
    * Opcional en el tipo porque solo lo lee `getSolicitud`: la vía de siempre solo acepta flujo 1.
    */
   flujo?: 1 | 2
+  /** Los permisos guiados por horas (diligencia, salida): la franja del día. */
+  hora_desde?: string | null
+  hora_hasta?: string | null
+  /** Con/sin sueldo: lo propone el jefe y lo confirma RRHH (nunca el colaborador). */
+  sueldo_propuesto?: 'con_sueldo' | 'sin_sueldo' | null
+  sueldo_confirmado?: 'con_sueldo' | 'sin_sueldo' | null
+  /** Quién resolvió la etapa del jefe de un permiso guiado. */
+  jefe_aprobo_email?: string | null
   created_at: string
 }
 
@@ -126,6 +134,7 @@ export async function getSolicitudes(
     .select(
       'id,employee_id,tipo,estado,desde,hasta,dias_habiles,motivo,solicitante_email,' +
         'aprobador_email,resolucion,resuelto_el,created_at,' +
+        'flujo,hora_desde,hora_hasta,sueldo_propuesto,sueldo_confirmado,jefe_aprobo_email,' +
         'empleado:employees(first_name,last_name,sede)',
     )
   if (filtros.estado) q = q.eq('estado', filtros.estado)
