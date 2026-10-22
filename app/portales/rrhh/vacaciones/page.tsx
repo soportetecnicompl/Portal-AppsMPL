@@ -8,11 +8,16 @@ import { getSaldo } from '@/lib/rrhh/saldo-server'
 import { getComentariosDeSolicitudes } from '@/lib/rrhh/comentarios-server'
 import { getPoliticaAnticipacion } from '@/lib/rrhh/politicas'
 import { ETIQUETA_UNIDAD, primeraFechaValida } from '@/lib/rrhh/anticipacion'
+import { accionesDeSolicitudes } from '@/lib/rrhh/permisos-guiado/acciones-server'
+import { getConfirmacionesPendientes } from '@/lib/rrhh/permisos-guiado/pendientes'
+import { esperaResolucion } from '@/lib/rrhh/permisos-guiado/presentacion'
 import { SolicitudesView } from '@/components/rrhh/solicitudes-view'
+import { PorConfirmar } from '@/components/rrhh/permisos/por-confirmar'
 import { Migaja } from '@/components/migaja'
 
 export default async function VacacionesPage() {
-  const { email, perms, alcance, ambito } = await requireRrhhPerms()
+  const ctx = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = ctx
   const hoy = fechaEnHonduras()
   const anioActual = Number(hoy.slice(0, 4))
 
@@ -56,6 +61,16 @@ export default async function VacacionesPage() {
   const comentariosPorId = await getComentariosDeSolicitudes(solicitudes.map(s => s.id))
   const comentarios = Object.fromEntries(comentariosPorId)
 
+  // Los botones de las guiadas (flujo 2), decididos acá con las reglas de las etapas; y lo que espera
+  // a RRHH, que LANZA si no se pudo leer entero: se avisa y la bandeja sigue.
+  const [guiadas, confirmaciones] = await Promise.all([
+    accionesDeSolicitudes(ctx, solicitudes, hoy),
+    getConfirmacionesPendientes().then(
+      items => ({ ok: true as const, items }),
+      () => ({ ok: false as const }),
+    ),
+  ])
+
   const pendientes = solicitudes.filter(s => s.estado === 'pendiente')
   const solapamientos: Record<string, ResumenSolapamiento> = {}
   if (pendientes.length > 0) {
@@ -86,7 +101,7 @@ export default async function VacacionesPage() {
         <div>
         <h1 className="text-title text-brand-100">Vacaciones y permisos</h1>
         <p className="text-sm text-ink-60 mt-1">
-          {solicitudes.filter(s => s.estado === 'pendiente').length} pendientes de{' '}
+          {solicitudes.filter(s => esperaResolucion(s.estado)).length} pendientes de{' '}
           {solicitudes.length} en total · {describirAlcance(alcance).toLowerCase()}
         </p>
         </div>
@@ -103,6 +118,13 @@ export default async function VacacionesPage() {
           )}
         </div>
       </header>
+      <PorConfirmar resultado={confirmaciones} />
+      {guiadas.incompleto && (
+        <p role="alert" className="bg-warning-10 border border-warning-150/25 rounded-md px-4 py-3 text-sm text-ink-60">
+          No se pudo comprobar la cadena de mando de algunas solicitudes: sus botones de aprobar no se
+          muestran. Recarga en un momento.
+        </p>
+      )}
       <SolicitudesView
         solicitudes={solicitudes}
         colaboradores={colaboradores}
@@ -116,6 +138,7 @@ export default async function VacacionesPage() {
         puedeCrear={perms.canCreate}
         puedeEditar={perms.canEdit}
         comentarios={comentarios}
+        acciones={guiadas.porId}
       />
     </div>
   )

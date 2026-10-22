@@ -11,8 +11,16 @@ vi.mock('@/lib/rrhh/comentarios-actions', () => ({
   borrarComentario: vi.fn(), comentarIncapacidad: vi.fn(), comentarSolicitud: vi.fn(),
 }))
 vi.mock('@/lib/rrhh/tramites/tramites-actions', () => ({ comentarTramite: vi.fn() }))
+const etapas = vi.hoisted(() => ({
+  aprobarComoJefe: vi.fn(), aprobarComoRrhh: vi.fn(), confirmarSueldo: vi.fn(),
+  rechazarGuiada: vi.fn(), cancelarGuiada: vi.fn(),
+}))
+vi.mock('@/lib/rrhh/permisos-guiado/etapas-actions', () => etapas)
 
+import userEvent from '@testing-library/user-event'
+import { within } from '@testing-library/react'
 import { SolicitudesView } from './solicitudes-view'
+import { resolverSolicitud } from '@/lib/rrhh/solicitudes-actions'
 import type { SolicitudConPersona } from '@/lib/rrhh/solicitudes'
 
 const solicitud = (extra: Partial<SolicitudConPersona> = {}): SolicitudConPersona => ({
@@ -112,5 +120,152 @@ describe('SolicitudesView: la fila no se aprieta en el celular', () => {
     for (const clase of ['basis-full', 'md:order-none', 'md:flex-1']) {
       expect(texto.className.split(/\s+/)).toContain(clase)
     }
+  })
+})
+
+const S2 = '6c2a7d4f-9e3b-4f8c-8d52-3b7e9f1a2c48'
+const S3 = '7d3b8e5a-0f4c-4a9d-9e63-4c8f0a2b3d59'
+const S4 = '8e4c9f6b-1a5d-4b0e-8f74-5d9a1b3c4e60'
+const beto = (extra: Partial<SolicitudConPersona> = {}) => solicitud({
+  id: S2, flujo: 2, colaborador: 'Beto Díaz', solicitante_email: 'beto@mpl.hn', ...extra,
+})
+const ETAPA_JEFE = { acciones: ['aprobar_jefe', 'rechazar'], sueldoAlAprobar: null }
+
+describe('SolicitudesView: etapas de los permisos guiados', () => {
+  it('una solicitud flujo 1 muestra los botones de siempre y una flujo 2 los de su etapa', async () => {
+    const user = userEvent.setup()
+    etapas.rechazarGuiada.mockResolvedValue({ ok: true })
+    etapas.aprobarComoJefe.mockResolvedValue({ ok: true })
+    render(<SolicitudesView {...props({
+      solicitudes: [
+        solicitud({ flujo: 1 }),
+        beto(),
+        solicitud({ id: S3, flujo: 2, colaborador: 'Carla Ruiz', solicitante_email: 'carla@mpl.hn' }),
+      ],
+      acciones: { [S2]: ETAPA_JEFE },
+    })} />)
+
+    expect(screen.getByRole('button', { name: 'Aprobar la solicitud de Ana Pérez' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Aprobar la solicitud de Beto Díaz' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Aprobar como jefe la solicitud de Beto Díaz' })).toBeTruthy()
+    // La edición de la vía de siempre tampoco aplica a una guiada.
+    expect(screen.getByRole('button', { name: 'Modificar la solicitud de Ana Pérez' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Modificar la solicitud de Beto Díaz' })).toBeNull()
+    // Una flujo 2 sin acciones del servidor no muestra ningún botón de resolver.
+    expect(screen.queryByRole('button', { name: /(Aprobar|Rechazar).*Carla Ruiz/ })).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'Rechazar la solicitud de Beto Díaz' }))
+    await user.type(screen.getByRole('textbox', { name: 'Motivo del rechazo' }), 'Cierre de mes')
+    await user.click(screen.getByRole('button', { name: 'Confirmar el rechazo' }))
+    expect(etapas.rechazarGuiada).toHaveBeenCalledWith(S2, 'Cierre de mes')
+
+    await user.click(screen.getByRole('button', { name: 'Aprobar como jefe la solicitud de Beto Díaz' }))
+    expect(screen.queryByRole('radiogroup')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Confirmar la aprobación' }))
+    expect(etapas.aprobarComoJefe.mock.calls[0]).toEqual([S2, undefined])
+    expect(resolverSolicitud).not.toHaveBeenCalled()
+  }, 15000)
+
+  it('el jefe propone el sueldo al aprobar una diligencia y RRHH lo confirma', async () => {
+    const user = userEvent.setup()
+    for (const f of Object.values(etapas)) f.mockReset().mockResolvedValue({ ok: true })
+
+    const jefe = render(<SolicitudesView {...props({
+      solicitudes: [beto({ tipo: 'diligencia_personal' })],
+      acciones: { [S2]: { ...ETAPA_JEFE, sueldoAlAprobar: 'proponer' } },
+    })} />)
+    await user.click(screen.getByRole('button', { name: 'Aprobar como jefe la solicitud de Beto Díaz' }))
+    const grupo = screen.getByRole('radiogroup', { name: 'Con o sin sueldo' })
+    expect((within(grupo).getByRole('radio', { name: 'Con sueldo' }) as HTMLInputElement).checked).toBe(true)
+    await user.click(within(grupo).getByRole('radio', { name: 'Sin sueldo' }))
+    await user.click(screen.getByRole('button', { name: 'Confirmar la aprobación' }))
+    expect(etapas.aprobarComoJefe).toHaveBeenCalledWith(S2, 'sin_sueldo')
+    jefe.unmount()
+
+    const rrhh = render(<SolicitudesView {...props({
+      miEmail: 'rrhh@mpl.hn',
+      solicitudes: [beto({ tipo: 'diligencia_personal', estado: 'aprobada', sueldo_propuesto: 'sin_sueldo' })],
+      acciones: { [S2]: { acciones: ['confirmar_sueldo', 'cancelar'], sueldoAlAprobar: null } },
+    })} />)
+    expect(screen.getByText('Sin sueldo · propuesto por el jefe')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Confirmar el sueldo de la solicitud de Beto Díaz' }))
+    const confirma = screen.getByRole('radiogroup', { name: 'Con o sin sueldo' })
+    expect((within(confirma).getByRole('radio', { name: 'Sin sueldo' }) as HTMLInputElement).checked).toBe(true)
+    await user.click(within(confirma).getByRole('radio', { name: 'Con sueldo' }))
+    await user.click(screen.getByRole('button', { name: 'Guardar el sueldo' }))
+    expect(etapas.confirmarSueldo).toHaveBeenCalledWith(S2, 'con_sueldo')
+    rrhh.unmount()
+  }, 15000)
+
+  it('RRHH aprueba un Home Office confirmando el sueldo que propuso el jefe', async () => {
+    const user = userEvent.setup()
+    etapas.aprobarComoRrhh.mockReset().mockResolvedValue({ ok: true })
+    render(<SolicitudesView {...props({
+      miEmail: 'rrhh@mpl.hn',
+      solicitudes: [beto({ tipo: 'home_office', estado: 'pendiente_rrhh', sueldo_propuesto: 'sin_sueldo' })],
+      acciones: { [S2]: { acciones: ['aprobar_rrhh', 'rechazar'], sueldoAlAprobar: 'confirmar' } },
+    })} />)
+    await user.click(screen.getByRole('button', { name: 'Aprobar en RRHH la solicitud de Beto Díaz' }))
+    expect((screen.getByRole('radio', { name: 'Sin sueldo' }) as HTMLInputElement).checked).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'Confirmar la aprobación' }))
+    expect(etapas.aprobarComoRrhh).toHaveBeenCalledWith(S2, 'sin_sueldo')
+  }, 15000)
+
+  it('el error de la acción se muestra tal cual, como alerta, y cancelar usa cancelarGuiada', async () => {
+    const user = userEvent.setup()
+    etapas.aprobarComoJefe.mockReset().mockResolvedValue({ ok: false, error: 'Alguien resolvió esta solicitud al mismo tiempo.' })
+    etapas.cancelarGuiada.mockReset().mockResolvedValue({ ok: true })
+    render(<SolicitudesView {...props({
+      solicitudes: [beto(), solicitud({ id: S3, flujo: 2, estado: 'aprobada', colaborador: 'Carla Ruiz' })],
+      acciones: { [S2]: ETAPA_JEFE, [S3]: { acciones: ['cancelar'], sueldoAlAprobar: null } },
+    })} />)
+    await user.click(screen.getByRole('button', { name: 'Aprobar como jefe la solicitud de Beto Díaz' }))
+    await user.click(screen.getByRole('button', { name: 'Confirmar la aprobación' }))
+    expect(screen.getByRole('alert').textContent).toBe('Alguien resolvió esta solicitud al mismo tiempo.')
+
+    await user.click(screen.getByRole('button', { name: /Todas/ }))
+    await user.click(screen.getByRole('button', { name: 'Cancelar esta solicitud' }))
+    await user.click(screen.getByRole('button', { name: 'Sí, cancelar' }))
+    expect(etapas.cancelarGuiada).toHaveBeenCalledWith(S3)
+  }, 15000)
+
+  it('los botones de las etapas miden 44px en el celular', () => {
+    render(<SolicitudesView {...props({ solicitudes: [beto()], acciones: { [S2]: ETAPA_JEFE } })} />)
+    for (const nombre of ['Aprobar como jefe la solicitud de Beto Díaz', 'Rechazar la solicitud de Beto Díaz']) {
+      const c = screen.getByRole('button', { name: nombre }).className
+      expect(c).toContain('min-h-11')
+      expect(c).toContain('md:min-h-0')
+    }
+  })
+
+  it('la pestaña Pendientes incluye la etapa de RRHH y el sueldo por confirmar', () => {
+    render(<SolicitudesView {...props({
+      solicitudes: [
+        beto({ estado: 'pendiente_rrhh' }),
+        solicitud({ id: S3, flujo: 2, tipo: 'diligencia_personal', estado: 'aprobada', colaborador: 'Carla Ruiz' }),
+        solicitud({ id: S4, flujo: 2, estado: 'aprobada', colaborador: 'Dora Paz' }),
+      ],
+      acciones: { [S3]: { acciones: ['confirmar_sueldo'], sueldoAlAprobar: null } },
+    })} />)
+    expect(screen.getByText(/Beto Díaz/, { selector: 'span.block' })).toBeTruthy()
+    expect(screen.getByText(/Carla Ruiz/, { selector: 'span.block' })).toBeTruthy()
+    expect(screen.queryByText(/Dora Paz/, { selector: 'span.block' })).toBeNull()
+    expect(screen.getByRole('button', { name: /Pendientes/ }).textContent).toContain('2')
+  })
+})
+
+describe('SolicitudesView: pedir sin canEdit va por Nueva solicitud (NOTA I6)', () => {
+  it('sin canEdit no hay formulario de una etapa: el botón lleva a /mis-vacaciones/nueva', () => {
+    render(<SolicitudesView {...props({ puedeCrear: true, puedeEditar: false })} />)
+    const enlace = screen.getByRole('link', { name: 'Nueva solicitud' })
+    expect(enlace.getAttribute('href')).toBe('/portales/rrhh/mis-vacaciones/nueva')
+    expect(enlace.className).toContain('min-h-11')
+    expect(screen.queryByRole('button', { name: /Solicitar/ })).toBeNull()
+  })
+
+  it('RRHH con canEdit sigue capturando por otra persona con el formulario de siempre', () => {
+    render(<SolicitudesView {...props({ puedeCrear: true, puedeEditar: true })} />)
+    expect(screen.getByRole('button', { name: /Solicitar/ })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Nueva solicitud' })).toBeNull()
   })
 })

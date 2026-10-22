@@ -12,6 +12,8 @@ vi.mock('@/lib/rrhh/comentarios-actions', () => ({
   borrarComentario: vi.fn(), comentarIncapacidad: vi.fn(), comentarSolicitud: vi.fn(),
 }))
 vi.mock('@/lib/rrhh/tramites/tramites-actions', () => ({ comentarTramite: vi.fn() }))
+// La bandeja ahora incluye los botones de los permisos guiados (acciones de servidor con next-auth).
+vi.mock('@/lib/rrhh/permisos-guiado/etapas-actions', () => ({}))
 
 import { SolicitudesView } from './solicitudes-view'
 import { ModalEditarSolicitud } from './modal-editar-solicitud'
