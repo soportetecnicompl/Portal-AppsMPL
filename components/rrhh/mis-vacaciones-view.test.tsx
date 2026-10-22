@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { MisVacacionesView } from '@/components/rrhh/mis-vacaciones-view'
 import type { SaldoDeColaborador } from '@/lib/rrhh/saldo-server'
 import type { SolicitudConPersona } from '@/lib/rrhh/solicitudes'
+import { fechaDeDia } from '@/lib/rrhh/permisos-guiado/presentacion'
 
 // El hilo arrastra server actions y next-auth: no es lo que se prueba acá.
 vi.mock('@/components/rrhh/conversacion-solicitud', () => ({ ConversacionSolicitud: () => null }))
@@ -88,12 +89,20 @@ describe('MisVacacionesView: historial de los permisos guiados', () => {
     ])
     const items = within(screen.getByRole('list', { name: 'Mis solicitudes' })).getAllByRole('listitem')
     expect(items[0]!.textContent).toContain('Diligencia personal')
-    expect(items[0]!.textContent).toContain('2026-10-23 · 08:00 a 10:30')
+    expect(items[0]!.textContent).toContain(`${fechaDeDia('2026-10-23')} · 08:00 a 10:30`)
     expect(items[0]!.textContent).not.toContain('días hábiles')
     expect(items[1]!.textContent).toContain('Salida por trabajo')
     expect(items[1]!.textContent).toContain('Registrada')
     expect(items[2]!.textContent).toContain('Pendiente de RRHH')
     expect(items[2]!.textContent).toContain('3 días hábiles')
+  })
+
+  it('un día se muestra con una sola fecha y en singular', () => {
+    pintarCon([sol(S1, { tipo: 'home_office', desde: '2026-10-23', hasta: '2026-10-23', dias_habiles: 1 })])
+    const item = within(screen.getByRole('list', { name: 'Mis solicitudes' })).getByRole('listitem')
+    expect(item.textContent).toContain(`${fechaDeDia('2026-10-23')} · 1 día hábil`)
+    expect(item.textContent).not.toContain(' a ')
+    expect(item.textContent).not.toContain('2026-10-23')
   })
 
   it('el botón Nueva solicitud lleva a /mis-vacaciones/nueva', () => {

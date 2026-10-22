@@ -5,7 +5,7 @@ import type { SaldoDeColaborador } from '@/lib/rrhh/saldo-server'
 import type { TramoAusencia } from '@/lib/rrhh/calendario'
 import { ESTADO_SOLICITUD_META, metaTipoAusencia } from '@/lib/rrhh/estados-solicitud'
 import type { Comentario } from '@/lib/rrhh/comentarios-server'
-import { rangoDeSolicitud } from '@/lib/rrhh/permisos-guiado/presentacion'
+import { rangoDeSolicitud, textoDiasHabiles } from '@/lib/rrhh/permisos-guiado/presentacion'
 import { ConversacionSolicitud } from '@/components/rrhh/conversacion-solicitud'
 import { LibroMayorSaldo } from '@/components/rrhh/libro-mayor-saldo'
 import { CancelarSolicitud } from '@/components/rrhh/permisos/cancelar-solicitud'
@@ -191,7 +191,7 @@ export function MisVacacionesView({
                           <>
                             {' · '}
                             <strong className="text-ink-100 tabular-nums">{sol.dias_habiles}</strong>{' '}
-                            días hábiles
+                            {textoDiasHabiles(sol.dias_habiles)}
                           </>
                         )}
                       </span>

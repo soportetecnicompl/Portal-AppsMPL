@@ -20,7 +20,7 @@ import type { Comentario } from '@/lib/rrhh/comentarios-server'
 import { HiloComentarios } from '@/components/rrhh/hilo-comentarios'
 import { ModalEditarSolicitud } from '@/components/rrhh/modal-editar-solicitud'
 import type { AccionesSolicitud } from '@/lib/rrhh/permisos-guiado/acciones'
-import { esPorResolver, rangoDeSolicitud } from '@/lib/rrhh/permisos-guiado/presentacion'
+import { esPorResolver, rangoDeSolicitud, textoDiasHabiles } from '@/lib/rrhh/permisos-guiado/presentacion'
 import { capturaPorUnaEtapa } from '@/lib/rrhh/permisos-guiado/etapas'
 import { AccionesGuiadas } from '@/components/rrhh/permisos/acciones-guiadas'
 import { EtiquetaSueldo } from '@/components/rrhh/permisos/etiqueta-sueldo'
@@ -393,7 +393,7 @@ export function SolicitudesView({
                   </span>
                   <span className="block text-xs text-ink-60">
                     {rangoDeSolicitud(s)}
-                    {!porHoras && <> · <strong className="text-ink-100 tabular-nums">{s.dias_habiles}</strong> días hábiles</>}
+                    {!porHoras && <> · <strong className="text-ink-100 tabular-nums">{s.dias_habiles}</strong> {textoDiasHabiles(s.dias_habiles)}</>}
                     {s.motivo && ` · ${s.motivo}`}
                   </span>
                   <EtiquetaSueldo solicitud={s} />
@@ -522,8 +522,8 @@ export function SolicitudesView({
               {resolviendo.a === 'aprobada' ? 'Aprobar' : 'Rechazar'} la solicitud de {resolviendo.s.colaborador}
             </h3>
             <p className="text-sm text-ink-60 leading-relaxed">
-              {resolviendo.s.desde} a {resolviendo.s.hasta} ·{' '}
-              <strong className="text-ink-100">{resolviendo.s.dias_habiles} días hábiles</strong> de{' '}
+              {rangoDeSolicitud(resolviendo.s)} ·{' '}
+              <strong className="text-ink-100">{resolviendo.s.dias_habiles} {textoDiasHabiles(resolviendo.s.dias_habiles)}</strong> de{' '}
               {metaTipoAusencia(resolviendo.s.tipo).label}.
               {resolviendo.a === 'aprobada' && ' Al aprobar se registran las ausencias día por día.'}
             </p>

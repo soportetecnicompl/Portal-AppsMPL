@@ -3,6 +3,7 @@
  * usan componentes de cliente y de servidor.
  */
 
+import { fechaCorta } from '@/lib/formato'
 import type { EstadoSolicitud } from '../estados-solicitud'
 
 type Sueldo = 'con_sueldo' | 'sin_sueldo'
@@ -22,15 +23,32 @@ export function etiquetaSueldo(s: {
   return null
 }
 
-/** Las fechas de una solicitud; las de horas (diligencia, salida) llevan su franja del día. */
+/**
+ * Un día YYYY-MM-DD legible ("23 de oct de 2026"). Al mediodía UTC: cae en el mismo día en Honduras.
+ * Con espacios duros para que la fecha no se parta en dos líneas en el celular.
+ */
+export function fechaDeDia(dia: string): string {
+  return fechaCorta(`${dia}T12:00:00Z`).replace(/ /g, ' ')
+}
+
+/**
+ * Las fechas de una solicitud: una sola si es un día, las dos si es un rango; las de horas
+ * (diligencia, salida) llevan su franja del día.
+ */
 export function rangoDeSolicitud(s: {
   desde: string
   hasta: string
   hora_desde?: string | null
   hora_hasta?: string | null
 }): string {
-  if (s.hora_desde && s.hora_hasta) return `${s.desde} · ${s.hora_desde.slice(0, 5)} a ${s.hora_hasta.slice(0, 5)}`
-  return `${s.desde} a ${s.hasta}`
+  const desde = fechaDeDia(s.desde)
+  if (s.hora_desde && s.hora_hasta) return `${desde} · ${s.hora_desde.slice(0, 5)} a ${s.hora_hasta.slice(0, 5)}`
+  return s.desde === s.hasta ? desde : `${desde} a ${fechaDeDia(s.hasta)}`
+}
+
+/** "1 día hábil", "3 días hábiles": lo que va después del número. */
+export function textoDiasHabiles(n: number): string {
+  return n === 1 ? 'día hábil' : 'días hábiles'
 }
 
 /** Los estados que esperan que alguien resuelva: la etapa del jefe y la de RRHH. */

@@ -22,6 +22,7 @@ import { within } from '@testing-library/react'
 import { SolicitudesView } from './solicitudes-view'
 import { crearSolicitud, resolverSolicitud } from '@/lib/rrhh/solicitudes-actions'
 import type { SolicitudConPersona } from '@/lib/rrhh/solicitudes'
+import { fechaDeDia } from '@/lib/rrhh/permisos-guiado/presentacion'
 
 const solicitud = (extra: Partial<SolicitudConPersona> = {}): SolicitudConPersona => ({
   id: '5b1f6c3e-8d2a-4e7b-9c41-2a6d8e0f1b37',
@@ -237,6 +238,15 @@ describe('SolicitudesView: etapas de los permisos guiados', () => {
       expect(c).toContain('min-h-11')
       expect(c).toContain('md:min-h-0')
     }
+  })
+
+  it('un día se muestra con una sola fecha legible y en singular', () => {
+    render(<SolicitudesView {...props({
+      solicitudes: [solicitud({ desde: '2026-10-23', hasta: '2026-10-23', dias_habiles: 1 })],
+    })} />)
+    const linea = screen.getByText(/día hábil/)
+    expect(linea.textContent).toContain(`${fechaDeDia('2026-10-23')} · 1 día hábil`)
+    expect(linea.textContent).not.toContain('2026-10-23')
   })
 
   it('la pestaña Pendientes incluye la etapa de RRHH y el sueldo por confirmar', () => {
