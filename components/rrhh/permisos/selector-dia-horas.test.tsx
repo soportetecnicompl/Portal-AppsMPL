@@ -77,6 +77,17 @@ describe('SelectorDiaHoras', () => {
     expect(screen.getByText('Duración: 2 h 30 min')).toBeTruthy()
   })
 
+  it('la duración no se anuncia en cada cambio; el problema sí', () => {
+    render(<Envoltorio maxHoras={1} />)
+    fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '08:00' } })
+    fireEvent.change(screen.getByLabelText('Hasta'), { target: { value: '10:00' } })
+    expect(screen.getByText('Duración: 2 h').closest('[aria-live], [role="alert"], [role="status"]')).toBeNull()
+    expect(screen.getByText('Puede durar como máximo 1 hora.').closest('[aria-live="polite"]')).not.toBeNull()
+    fireEvent.change(screen.getByLabelText('Hasta'), { target: { value: '07:00' } })
+    expect(screen.getByText('La hora de fin debe ser posterior a la de inicio.').closest('[aria-live="polite"]'))
+      .not.toBeNull()
+  })
+
   it('avisa si el fin no es posterior al inicio', () => {
     render(<Envoltorio />)
     fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '10:00' } })

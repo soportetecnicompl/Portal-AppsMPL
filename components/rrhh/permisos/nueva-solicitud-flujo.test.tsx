@@ -115,6 +115,22 @@ describe('NuevaSolicitudFlujo', () => {
     expect(form.getByLabelText('Desde')).toHaveValue('14:00')
   })
 
+  it('el foco va al título del paso que se abre, y no se mueve al cargar', async () => {
+    const user = userEvent.setup()
+    render(<NuevaSolicitudFlujo opciones={opciones()} />)
+    expect(document.body).toHaveFocus()
+    await user.click(screen.getByRole('button', { name: 'Diligencia personal' }))
+    expect(screen.getByRole('heading', { name: 'Diligencia personal' })).toHaveFocus()
+    await user.click(screen.getByRole('button', { name: 'Volver' }))
+    expect(screen.getByRole('heading', { name: '¿Qué necesitas?' })).toHaveFocus()
+    // Un formulario que reaparece (montado y oculto) también recibe el foco.
+    await user.click(screen.getByRole('button', { name: 'Diligencia personal' }))
+    expect(screen.getByRole('heading', { name: 'Diligencia personal' })).toHaveFocus()
+    await user.click(screen.getByRole('button', { name: 'Volver' }))
+    await user.click(screen.getByRole('button', { name: 'Vacaciones' }))
+    expect(screen.getByRole('heading', { name: 'Vacaciones' })).toHaveFocus()
+  })
+
   it('pasar por otro tipo tampoco borra lo escrito', async () => {
     const user = userEvent.setup()
     render(<NuevaSolicitudFlujo opciones={opciones()} />)

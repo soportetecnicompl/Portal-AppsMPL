@@ -3,6 +3,7 @@
 import { useId, useState } from 'react'
 import { contarDiasHabiles } from '@/lib/rrhh/habiles'
 import { AREA, CamposRango, ETIQUETA, MarcoForm, type PropsForm } from './comun'
+import type { SolicitudGuiada } from '@/lib/rrhh/permisos-guiado/esquemas'
 
 const NUMERO = new Intl.NumberFormat('es-HN', { maximumFractionDigits: 2 })
 const SIN_FERIADOS: ReadonlySet<string> = new Set()
@@ -33,7 +34,7 @@ export function VacacionesForm({ opciones, onVolver }: PropsForm) {
       onVolver={onVolver}
       puedeEnviar
       textoEnviar="Enviar solicitud"
-      entrada={() => ({ tipo: 'vacaciones', desde, hasta, ...(nota.trim() !== '' ? { nota } : {}) })}
+      entrada={() => ({ tipo: 'vacaciones', desde, hasta, ...(nota.trim() !== '' ? { nota } : {}) }) satisfies SolicitudGuiada}
     >
       <CamposRango desde={desde} hasta={hasta} onCambio={setRango} min={opciones.hoy} />
 

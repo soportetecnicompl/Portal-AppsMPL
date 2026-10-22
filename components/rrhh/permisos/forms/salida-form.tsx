@@ -3,6 +3,7 @@
 import { useId, useState } from 'react'
 import { SelectorDiaHoras, problemaDeHoras, type DiaHoras } from '../selector-dia-horas'
 import { CAMPO, ETIQUETA, MarcoForm, type PropsForm } from './comun'
+import type { SolicitudGuiada } from '@/lib/rrhh/permisos-guiado/esquemas'
 
 /**
  * Salgo por trabajo: hoy o mañana, de qué hora a qué hora y a dónde o por qué (obligatorio). No
@@ -21,7 +22,9 @@ export function SalidaForm({ opciones, onVolver }: PropsForm) {
       onVolver={onVolver}
       puedeEnviar={problemaDeHoras(horas) === null}
       textoEnviar="Registrar salida"
-      entrada={() => ({ tipo: 'salida_trabajo', ...horas, destino })}
+      entrada={() => ({
+        tipo: 'salida_trabajo', dia: horas.dia, horaDesde: horas.horaDesde, horaHasta: horas.horaHasta, destino,
+      }) satisfies SolicitudGuiada}
     >
       <SelectorDiaHoras valor={horas} onChange={setHoras} hoy={opciones.hoy} manana={opciones.manana} />
       <div>

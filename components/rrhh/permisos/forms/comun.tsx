@@ -81,7 +81,12 @@ export function MarcoForm({ tipo, titulo, opciones, onVolver, entrada, puedeEnvi
   titulo: string
   opciones: OpcionesGuiadas
   onVolver: () => void
-  /** Lo que se manda, ya armado. Tipado con el esquema: una clave de más no compila. */
+  /**
+   * Lo que se manda, ya armado. El tipo de retorno solo NO frena una clave de más (TypeScript no
+   * revisa claves sobrantes en el objeto que devuelve una función contextual): por eso cada
+   * formulario escribe su objeto con `satisfies SolicitudGuiada` y claves explícitas, sin esparcir
+   * otro objeto.
+   */
   entrada: () => SolicitudGuiada
   puedeEnviar: boolean
   textoEnviar: string
@@ -116,7 +121,8 @@ export function MarcoForm({ tipo, titulo, opciones, onVolver, entrada, puedeEnvi
   return (
     <form aria-labelledby={`${id}-titulo`} onSubmit={enviar}
           className="bg-ink-0 border border-brand-10 rounded-md p-4 space-y-4">
-      <h2 id={`${id}-titulo`} className="text-sm font-medium text-ink-100">{titulo}</h2>
+      {/* tabIndex -1: el flujo le pasa el foco al abrir este paso. */}
+      <h2 id={`${id}-titulo`} tabIndex={-1} className="text-sm font-medium text-ink-100 outline-none">{titulo}</h2>
       <fieldset disabled={enviando} className="space-y-4">
         {children}
       </fieldset>

@@ -295,6 +295,24 @@ describe('envío', () => {
     expect(await screen.findByRole('heading', { name: 'Registrada' })).toBeTruthy()
   })
 
+  it('mientras se envía, Volver y los campos quedan deshabilitados; al fallar vuelven', async () => {
+    let resolver: (v: unknown) => void = () => {}
+    m.crear.mockImplementation(() => new Promise(r => { resolver = r }))
+    render(<DiligenciaForm opciones={opciones()} onVolver={() => {}} />)
+    cambiar('Desde', '14:00')
+    cambiar('Hasta', '15:00')
+    cambiar('Motivo', 'Banco')
+    fireEvent.submit(screen.getByRole('button', { name: 'Enviar solicitud' }).closest('form')!)
+    expect(screen.getByRole('button', { name: 'Volver' })).toBeDisabled()
+    expect(screen.getByLabelText('Motivo')).toBeDisabled()
+    expect(screen.getByLabelText('Desde')).toBeDisabled()
+    expect(screen.getByRole('button', { name: /^Mañana/ })).toBeDisabled()
+    resolver({ ok: false, error: 'Inténtalo de nuevo.' })
+    await screen.findByRole('alert')
+    expect(screen.getByRole('button', { name: 'Volver' })).toBeEnabled()
+    expect(screen.getByLabelText('Motivo')).toBeEnabled()
+  })
+
   it('éxito pendiente: "Enviada a tu jefe" y enlace a Vacaciones y Permisos', async () => {
     m.crear.mockResolvedValue({ ok: true, id: 'x', estado: 'pendiente' })
     const user = userEvent.setup()

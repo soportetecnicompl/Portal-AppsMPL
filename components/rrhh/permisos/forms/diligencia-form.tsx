@@ -3,6 +3,7 @@
 import { useId, useState } from 'react'
 import { SelectorDiaHoras, problemaDeHoras, type DiaHoras } from '../selector-dia-horas'
 import { AREA, ETIQUETA, MarcoForm, type PropsForm } from './comun'
+import type { SolicitudGuiada } from '@/lib/rrhh/permisos-guiado/esquemas'
 
 /**
  * Diligencia personal: hoy o mañana, de qué hora a qué hora y el motivo. Con una duración por
@@ -22,7 +23,9 @@ export function DiligenciaForm({ opciones, onVolver }: PropsForm) {
       onVolver={onVolver}
       puedeEnviar={problemaDeHoras(horas, opciones.maxHorasDiligencia) === null}
       textoEnviar="Enviar solicitud"
-      entrada={() => ({ tipo: 'diligencia_personal', ...horas, motivo })}
+      entrada={() => ({
+        tipo: 'diligencia_personal', dia: horas.dia, horaDesde: horas.horaDesde, horaHasta: horas.horaHasta, motivo,
+      }) satisfies SolicitudGuiada}
     >
       <SelectorDiaHoras valor={horas} onChange={setHoras} hoy={opciones.hoy} manana={opciones.manana}
                         maxHoras={opciones.maxHorasDiligencia} />

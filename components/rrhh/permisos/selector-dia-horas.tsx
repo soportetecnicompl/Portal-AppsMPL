@@ -111,8 +111,9 @@ export function SelectorDiaHoras({ valor, onChange, hoy, manana, maxHoras }: {
         </div>
       </div>
 
+      {/* La duración se lee al recorrer el formulario; solo el problema se anuncia al aparecer. */}
+      {minutos !== null && <p className="text-sm text-ink-100">Duración: {duracion(minutos)}</p>}
       <div aria-live="polite" className="text-sm space-y-1">
-        {minutos !== null && <p className="text-ink-100">Duración: {duracion(minutos)}</p>}
         {problema === 'fin' && <p className="text-error-150">La hora de fin debe ser posterior a la de inicio.</p>}
         {problema === 'maximo' && (
           <p className="text-error-150">

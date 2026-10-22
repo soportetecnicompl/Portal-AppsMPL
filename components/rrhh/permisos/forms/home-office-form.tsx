@@ -2,6 +2,7 @@
 
 import { useId, useState } from 'react'
 import { AREA, CamposRango, ETIQUETA, MarcoForm, type PropsForm } from './comun'
+import type { SolicitudGuiada } from '@/lib/rrhh/permisos-guiado/esquemas'
 
 /** Home Office: desde, hasta y un motivo opcional. Con o sin sueldo lo deciden el jefe y RRHH, nunca este formulario. */
 export function HomeOfficeForm({ opciones, onVolver }: PropsForm) {
@@ -18,7 +19,7 @@ export function HomeOfficeForm({ opciones, onVolver }: PropsForm) {
       onVolver={onVolver}
       puedeEnviar
       textoEnviar="Enviar solicitud"
-      entrada={() => ({ tipo: 'home_office', desde, hasta, ...(motivo.trim() !== '' ? { motivo } : {}) })}
+      entrada={() => ({ tipo: 'home_office', desde, hasta, ...(motivo.trim() !== '' ? { motivo } : {}) }) satisfies SolicitudGuiada}
     >
       <CamposRango desde={desde} hasta={hasta} onCambio={setRango} />
       <div>
