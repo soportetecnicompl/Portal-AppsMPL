@@ -175,6 +175,13 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // sesión ni ámbito que resolver. Una sola consulta, y solo trae ids y fechas de rondas.
   { ruta: 'lib/rrhh/pulse/mezcla-server.ts', apariciones: 1 },
   //
+  // `hayJefeVigente` (permisos guiados): lee `id,email,status` de los JEFES de una persona, sin
+  // ámbito, para responder un solo booleano ("¿tiene un jefe vigente?"). Es un hecho de la persona,
+  // no de quien pregunta: con el ámbito del actor, un jefe de otra empresa contaría como "sin jefe" y
+  // admin_rrhh resolvería la etapa de jefe que no le toca. Mismo argumento que `getEmployeeIdsPorEmails`
+  // en `guard.ts`: no devuelve datos de nadie. El solicitante sí se lee con ámbito (etapas-server.ts).
+  { ruta: 'lib/rrhh/permisos-guiado/guiadas-server.ts', apariciones: 1 },
+  //
   // Seis consultas de `updateEmployee`, `deleteEmployee`, `assignLicense`, `revokeLicense`,
   // `vincularEquipos` y `asignarConVinculados`, todas revisadas en la Task 2 y la Task 4 y
   // aceptadas como limitaciones reales de la API del cliente, no huecos:

@@ -124,7 +124,7 @@ export type AvisoNotificacion =
       hasta: string
       resultado: 'aprobada' | 'rechazada'
     }
-  /** El jefe aprobó la primera etapa y le toca a RRHH. Sin motivo ni sueldo. */
+  /** Tras el jefe le toca a RRHH (aprobar o confirmar el sueldo). Sin motivo ni sueldo. */
   | { tipo: 'solicitud_paso_rrhh'; tipoAusencia: string; desde: string; hasta: string }
   /** Una salida por trabajo: el día y nada más, nunca el destino. */
   | { tipo: 'salida_registrada'; dia: string }
@@ -193,8 +193,10 @@ function textosDe(aviso: AvisoNotificacion, persona: string): { asunto: string; 
     case 'solicitud_paso_rrhh': {
       const L = metaTipoAusencia(aviso.tipoAusencia).label
       return {
-        asunto: `Solicitud por aprobar en RRHH: ${L} de ${persona}`,
-        cuerpo: `La solicitud de ${L} de ${persona} del ${aviso.desde} al ${aviso.hasta} espera la aprobación de RRHH.`,
+        // Neutro a propósito: lo usan la segunda etapa (vacaciones, home office) y la confirmación del
+        // sueldo de una diligencia ya aprobada, que no espera ninguna aprobación.
+        asunto: `Pendiente de RRHH: ${L} de ${persona}`,
+        cuerpo: `La solicitud de ${L} de ${persona} del ${aviso.desde} al ${aviso.hasta} tiene un paso pendiente de RRHH.`,
       }
     }
     case 'salida_registrada':

@@ -1,6 +1,5 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
-import { clienteConAmbito } from '@/lib/empresas/cliente'
 import type { Ambito } from '@/lib/empresas/ambito'
 import { fechaEnHonduras } from '@/lib/fechas'
 import { normalizarEmail, type Alcance } from '../alcance'
@@ -220,32 +219,63 @@ export function jefesDe(aristas: readonly AristaMando[], employeeId: string): st
   return jefes
 }
 
+/** El `max_rows` de PostgREST: un organigrama que llega a este número puede venir recortado. */
+const TOPE_ARISTAS = 1000
+
 /**
- * ¿Tiene la persona un jefe vigente? Alguien arriba en su cadena de mando, activo en el padrón y con
- * cuenta del portal activa (spec §10b.1). Solo orienta el texto del formulario ("lo aprueba tu jefe"
- * o "lo aprueba RRHH"): quién resuelve lo decide la etapa al aprobar. Se lee con el ámbito: un jefe
- * de otra empresa fuera de la vista no cuenta. Ante una lectura fallida responde `false`.
+ * ¿Tiene la persona un jefe vigente? Alguien arriba en su cadena de mando, activo en el padrón, con
+ * cuenta del portal activa y con un correo distinto del de la persona (spec §10b.1). UNA sola regla
+ * para el formulario (`tieneJefeVigente`) y para la etapa de jefe (`etapas-server.ts`).
+ *
+ * Sin ámbito, como `getEmployeeIdsPorEmails`: la respuesta es un hecho de la persona, no de quien
+ * pregunta, y solo sale un booleano. Con el ámbito del actor, un jefe de otra empresa contaría como
+ * "sin jefe" y admin_rrhh resolvería una etapa que no le toca.
+ *
+ * LANZA (sin texto de la base) si no se puede comprobar: organigrama recortado o sin la persona, o una
+ * lectura que falla. Cada llamador decide qué hace con eso.
  */
-export async function tieneJefeVigente(ambito: Ambito, employeeId: string): Promise<boolean> {
-  const jefes = jefesDe(await getAristasMando(), employeeId)
+export async function hayJefeVigente(
+  aristas: readonly AristaMando[], employeeId: string, emailPersona: string,
+): Promise<boolean> {
+  if (aristas.length >= TOPE_ARISTAS || !aristas.some(a => a.id === employeeId)) {
+    throw new Error('jefe vigente: no se pudo comprobar el organigrama')
+  }
+  const jefes = jefesDe(aristas, employeeId)
   if (jefes.length === 0) return false
 
-  const { data: filas, error } = await clienteConAmbito(ambito)
-    .tabla('employees', 'id,email,status')
+  const { data: filas, error } = await getSupabase()
+    .from('employees')
+    .select('id,email,status')
     .in('id', jefes)
-  if (error) return false
-  const correos = ((filas ?? []) as { email: string | null; status: string }[])
-    .filter(f => f.status === 'active' && !!f.email)
+  if (error) throw new Error('jefe vigente: no se pudo leer el padrón')
+  const propio = normalizarEmail(emailPersona)
+  const correos = ((filas ?? []) as { id: string; email: string | null; status: string }[])
+    .filter(f => jefes.includes(f.id) && f.status === 'active' && !!f.email)
     .map(f => normalizarEmail(f.email as string))
+    .filter(c => c !== '' && c !== propio)
   if (correos.length === 0) return false
 
   const { data: usuarios, error: errorUsuarios } = await getSupabase()
     .from('portal_users')
     .select('email,active')
     .in('email', correos)
-  if (errorUsuarios) return false
+  if (errorUsuarios) throw new Error('jefe vigente: no se pudieron leer las cuentas')
   // Normalizado en los dos lados: el filtro de la base no es la única comprobación.
   const deJefes = new Set(correos)
   return ((usuarios ?? []) as { email: string | null; active: boolean }[])
-    .some(u => u.active && deJefes.has(normalizarEmail(u.email ?? '')))
+    .some(u => u.active === true && deJefes.has(normalizarEmail(u.email ?? '')))
+}
+
+/**
+ * Para el formulario: solo orienta el texto ("lo aprueba tu jefe" o "lo aprueba RRHH"); quién resuelve
+ * lo decide la etapa al aprobar, con la misma regla y fallando cerrado. Acá, si algo no se puede
+ * comprobar, responde `false` (el texto dice RRHH) en vez de cortar el formulario.
+ */
+export async function tieneJefeVigente(employeeId: string, email: string): Promise<boolean> {
+  const aristas = await getAristasMando()
+  try {
+    return await hayJefeVigente(aristas, employeeId, email)
+  } catch {
+    return false
+  }
 }

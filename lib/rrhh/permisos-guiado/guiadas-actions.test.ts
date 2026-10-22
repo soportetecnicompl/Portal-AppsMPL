@@ -513,6 +513,18 @@ describe('opcionesGuiadas', () => {
     expect(await opcionesGuiadas()).toMatchObject({ ok: true, tieneJefe: false })
   })
 
+  it('tieneJefe: la misma regla que la etapa de jefe (sin ámbito y sin contarse a sí misma)', async () => {
+    m.aristas = [{ id: ANA, jefe_id: JEFA }, { id: JEFA, jefe_id: null }]
+    carga('employees', [{ id: JEFA, email: 'jefa@mpl.hn', status: 'active' }])
+    carga('portal_users', [{ email: 'jefa@mpl.hn', active: true }, { email: 'ana@mpl.hn', active: true }])
+    expect(await opcionesGuiadas()).toMatchObject({ ok: true, tieneJefe: true })
+    // El jefe se lee sin el ámbito de quien pregunta: puede ser de otra empresa.
+    expect(doble.de('employees', 'select')[0]?.filtros.some(f => f.includes('empresa_id'))).toBe(false)
+    // Un "jefe" con el mismo correo que la persona no cuenta.
+    carga('employees', [{ id: JEFA, email: ' ANA@mpl.hn ', status: 'active' }])
+    expect(await opcionesGuiadas()).toMatchObject({ ok: true, tieneJefe: false })
+  })
+
   it('si algo lanza al leer las opciones, error fijo sin el texto de la excepción', async () => {
     m.lanzar = new Error('SECRETO-DE-LA-EXCEPCION')
     const r = await opcionesGuiadas()

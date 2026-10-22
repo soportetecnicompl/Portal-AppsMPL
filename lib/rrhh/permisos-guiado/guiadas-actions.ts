@@ -130,7 +130,7 @@ export async function opcionesGuiadas(): Promise<OpcionesGuiadas | Fallo> {
     leido = await Promise.all([
       getDisponible(g.ctx.ambito, g.ctx.alcance, g.employeeId, hoy),
       leerMaxHorasDiligencia(),
-      tieneJefeVigente(g.ctx.ambito, g.employeeId),
+      tieneJefeVigente(g.employeeId, g.ctx.email),
     ])
   } catch {
     // Sin el texto de la excepción: puede traer el mensaje de la base.

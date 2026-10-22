@@ -235,11 +235,19 @@ describe('correoDeNotificacion', () => {
       'Ana Pérez',
       'https://portal',
     )
-    expect(c.asunto).toBe('Solicitud por aprobar en RRHH: Home office de Ana Pérez')
+    expect(c.asunto).toBe('Pendiente de RRHH: Home office de Ana Pérez')
     expect(c.texto).toBe(
-      'La solicitud de Home office de Ana Pérez del 2026-11-02 al 2026-11-03 espera la aprobación de RRHH.\n\n' +
+      'La solicitud de Home office de Ana Pérez del 2026-11-02 al 2026-11-03 tiene un paso pendiente de RRHH.\n\n' +
       'Abrirlo en el portal: https://portal/portales/rrhh/vacaciones',
     )
+    // Una diligencia ya aprobada también lo usa (RRHH confirma el sueldo): el texto no dice que
+    // falte aprobarla.
+    const d = correoDeNotificacion(
+      { tipo: 'solicitud_paso_rrhh', tipoAusencia: 'diligencia_personal', desde: '2026-10-21', hasta: '2026-10-21' },
+      'Ana Pérez',
+      null,
+    )
+    expect(`${d.asunto} ${d.texto}`).not.toMatch(/aprob/i)
   })
 
   it('el de una salida registrada dice quién y qué día, nada más', () => {

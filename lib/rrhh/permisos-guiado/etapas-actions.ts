@@ -267,6 +267,10 @@ export async function confirmarSueldo(solicitudId: string, valor: Sueldo): Promi
   if (normalizar(fila.solicitante_email) === normalizar(ctx.email)) {
     return { ok: false, error: 'No puedes confirmar el sueldo de tu propia solicitud.' }
   }
+  // Quien la aprobó como jefe (admin_rrhh sin jefe vigente) no confirma también su sueldo.
+  if (fila.jefe_aprobo_email && normalizar(fila.jefe_aprobo_email) === normalizar(ctx.email)) {
+    return { ok: false, error: 'Aprobaste esta diligencia como jefe: el sueldo lo confirma otra persona de RRHH.' }
+  }
 
   const r = await escribirSiSigue(fila.id, 'aprobada', { sueldo_confirmado: valor })
   if (r !== 'ok') return noSeEscribio(r, fila, false)
@@ -291,6 +295,13 @@ export async function rechazarGuiada(solicitudId: string, motivo: string): Promi
   const decision = decidirEtapa(p)
   if (!decision.ok) return decision
 
+  // Una aprobación de RRHH cortada a medias (ausencias escritas, estado no) deja días en una
+  // pendiente_rrhh: se borran antes del estado. Idempotente si no hay ninguna.
+  if (!(await borrarAusencias(fila.id))) {
+    console.error('[permisos-guiados] no se pudieron borrar las ausencias antes de rechazar', fila.id)
+    return { ok: false, error: NO_SE_PUDO }
+  }
+
   const r = await escribirSiSigue(fila.id, fila.estado, {
     estado: 'rechazada',
     aprobador_email: ctx.email,
@@ -306,8 +317,8 @@ export async function rechazarGuiada(solicitudId: string, motivo: string): Promi
 
 /**
  * Cancela según `puedeCancelar`. Una `registrada` (salida por trabajo) solo el mismo día en Honduras.
- * Si estaba aprobada o registrada, sus ausencias se borran ANTES del estado: si quedaran, el saldo y
- * la planilla seguirían contando días que no se tomaron. Cancelar no avisa.
+ * Sus ausencias se borran ANTES del estado, desde cualquier estado (si quedaran, el saldo y la
+ * planilla seguirían contando días que no se tomaron), y otra vez después. Cancelar no avisa.
  */
 export async function cancelarGuiada(solicitudId: string): Promise<Resultado> {
   const p = await preparar(solicitudId)
@@ -327,15 +338,20 @@ export async function cancelarGuiada(solicitudId: string): Promise<Resultado> {
     return { ok: false, error: 'Una salida registrada solo se cancela el mismo día.' }
   }
 
-  if (fila.estado === 'aprobada' || fila.estado === 'registrada') {
-    if (!(await borrarAusencias(fila.id))) {
-      console.error('[permisos-guiados] no se pudieron revertir las ausencias', fila.id)
-      return { ok: false, error: NO_SE_PUDO }
-    }
+  // Desde cualquier estado: también una pendiente_rrhh puede tener ausencias de una aprobación a medias.
+  if (!(await borrarAusencias(fila.id))) {
+    console.error('[permisos-guiados] no se pudieron revertir las ausencias', fila.id)
+    return { ok: false, error: NO_SE_PUDO }
   }
 
   const r = await escribirSiSigue(fila.id, fila.estado, { estado: 'cancelada' })
   if (r !== 'ok') return noSeEscribio(r, fila, false)
+
+  // Una aprobación que escribió sus ausencias entre el primer borrado y la cancelación (y después
+  // perdió) podría no haber llegado a revertirlas: se borra otra vez, sin cortar la respuesta.
+  if (!(await borrarAusencias(fila.id))) {
+    console.error('[permisos-guiados] la solicitud se canceló pero el segundo borrado de ausencias falló', fila.id)
+  }
 
   revalidatePath(RUTA, 'layout')
   return { ok: true }

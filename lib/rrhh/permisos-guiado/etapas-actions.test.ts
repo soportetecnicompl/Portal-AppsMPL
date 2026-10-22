@@ -413,6 +413,45 @@ describe('RRHH confirma el sueldo de una diligencia', () => {
   })
 })
 
+describe('quien aprobó como jefe no confirma el sueldo', () => {
+  it('admin_rrhh que aprobó la diligencia como jefe no confirma su sueldo; otra sí', async () => {
+    conFila({ ...DILIGENCIA, estado: 'aprobada', jefe_aprobo_email: ' RRHH1@mpl.hn ' })
+    como('rrhh1')
+    expect(await confirmarSueldo(S1, 'sin_sueldo')).toEqual({
+      ok: false, error: 'Aprobaste esta diligencia como jefe: el sueldo lo confirma otra persona de RRHH.',
+    })
+    expect(doble.escriturasHechas()).toEqual([])
+    como('rrhh2')
+    expect(await confirmarSueldo(S1, 'sin_sueldo')).toEqual({ ok: true })
+  })
+})
+
+describe('jefe vigente: se mira sin el ámbito del actor', () => {
+  it('el jefe vive fuera del ámbito del actor y sigue siendo jefe vigente', async () => {
+    como('rrhh1')
+    // Lectura con el ámbito del actor: solo Ana. Lectura de los jefes (sin ámbito): la jefa.
+    doble.colas.set('employees', [
+      { data: [EMPLEADOS[0]], error: null },
+      { data: [EMPLEADOS[1]], error: null },
+    ])
+    expect(await aprobarComoJefe(S1)).toEqual({
+      ok: false, error: 'Esta solicitud la aprueba un jefe de la cadena de mando de la persona.',
+    })
+    const lecturas = doble.de('employees', 'select')
+    const deAna = lecturas.find(a => a.filtros.includes(`eq:id=${ANA}`))
+    const deJefes = lecturas.find(a => a.filtros.includes(`in:id=[${JEFA}]`))
+    expect(deAna?.filtros.some(f => f.includes('empresa_id'))).toBe(true)
+    expect(deJefes?.filtros.some(f => f.includes('empresa_id'))).toBe(false)
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('un jefe con el mismo correo que el solicitante no cuenta como jefe vigente', async () => {
+    como('rrhh1')
+    carga('employees', EMPLEADOS.map(e => (e.id === JEFA ? { ...e, email: ' ANA@mpl.hn ' } : e)))
+    expect(await aprobarComoJefe(S1)).toEqual({ ok: true })
+  })
+})
+
 describe('quién resuelve', () => {
   it('analista no resuelve', async () => {
     como('analista')
@@ -514,6 +553,12 @@ describe('quién resuelve', () => {
     expect(await aprobarComoJefe(S1)).toEqual({ ok: false, error: NO_SE_PUDO })
     carga('employees', EMPLEADOS)
     m.aristas = [{ id: ANA, jefe_id: JEFA }, { id: JEFA, jefe_id: null }]
+    // El solicitante se lee bien y la lectura de sus jefes falla.
+    doble.colas.set('employees', [
+      { data: [EMPLEADOS[0]], error: null },
+      { data: null, error: { message: 'SECRETO-DE-LA-BASE' } },
+    ])
+    expect(await aprobarComoJefe(S1)).toEqual({ ok: false, error: NO_SE_PUDO })
     doble.lecturas.set('portal_users', { data: null, error: { message: 'SECRETO-DE-LA-BASE' } })
     expect(await aprobarComoJefe(S1)).toEqual({ ok: false, error: NO_SE_PUDO })
     expect(doble.escriturasHechas()).toEqual([])
@@ -664,6 +709,10 @@ describe('rechazar', () => {
     como('rrhh1')
     expect(await rechazarGuiada(S1, 'Sin cobertura')).toEqual({ ok: true })
     expect(updates()[0]!.filtros).toContain('eq:estado=pendiente_rrhh')
+    // Una aprobación de RRHH a medias pudo dejar ausencias: se borran ANTES del estado.
+    const escrituras = doble.escriturasHechas()
+    expect(escrituras.map(a => `${a.tabla}:${a.op}`)).toEqual(['rrhh_ausencias:delete', 'rrhh_solicitudes:update'])
+    expect(escrituras[0]!.filtros).toEqual([`eq:solicitud_id=${S1}`])
 
     doble.reiniciar()
     carga('employees', EMPLEADOS)
@@ -672,10 +721,19 @@ describe('rechazar', () => {
     expect(await rechazarGuiada(S1, 'No')).toEqual({ ok: false, error: 'Esta solicitud no está esperando una aprobación.' })
     expect(doble.escriturasHechas()).toEqual([])
   })
+
+  it('si no se pueden borrar las ausencias, no se rechaza', async () => {
+    conFila({ estado: 'pendiente_rrhh', jefe_aprobo_email: 'jefa@mpl.hn' })
+    como('rrhh1')
+    doble.escrituras.set('rrhh_ausencias', { data: null, error: { message: 'SECRETO-DE-LA-BASE' } })
+    expect(await rechazarGuiada(S1, 'Sin cobertura')).toEqual({ ok: false, error: NO_SE_PUDO })
+    expect(updates()).toEqual([])
+    expect(JSON.stringify(consola.mock.calls)).not.toContain('SECRETO')
+  })
 })
 
 describe('cancelar', () => {
-  it('el solicitante cancela su pendiente o pendiente_rrhh sin tocar ausencias y sin avisar', async () => {
+  it('el solicitante cancela su pendiente o pendiente_rrhh: borra ausencias antes y después, sin avisar', async () => {
     como('ana')
     for (const estado of ['pendiente', 'pendiente_rrhh']) {
       doble.reiniciar()
@@ -685,8 +743,27 @@ describe('cancelar', () => {
       expect(await cancelarGuiada(S1)).toEqual({ ok: true })
       expect(updates()[0]!.payload).toEqual({ estado: 'cancelada' })
       expect(updates()[0]!.filtros).toEqual([`eq:id=${S1}`, `eq:estado=${estado}`, 'eq:flujo=2'])
-      expect(ausencias().filter(a => a.op === 'delete')).toEqual([])
+      // Antes del estado (una aprobación a medias pudo dejarlas) y después (una que escribió en el medio).
+      const escrituras = doble.escriturasHechas()
+      expect(escrituras.map(a => `${a.tabla}:${a.op}`))
+        .toEqual(['rrhh_ausencias:delete', 'rrhh_solicitudes:update', 'rrhh_ausencias:delete'])
+      expect(escrituras[0]!.filtros).toEqual([`eq:solicitud_id=${S1}`])
+      expect(escrituras[2]!.filtros).toEqual([`eq:solicitud_id=${S1}`])
     }
+    // Si el segundo borrado falla, la cancelación ya quedó escrita: se informa ok.
+    doble.reiniciar()
+    carga('employees', EMPLEADOS)
+    carga('portal_users', USUARIOS)
+    conFila()
+    let borrados = 0
+    const original = doble.escrituras.get.bind(doble.escrituras)
+    doble.escrituras.get = (tabla: string) => {
+      if (tabla === 'rrhh_ausencias' && ++borrados === 2) return { data: null, error: { message: 'SECRETO' } }
+      return original(tabla)
+    }
+    expect(await cancelarGuiada(S1)).toEqual({ ok: true })
+    doble.escrituras.get = original
+    expect(JSON.stringify(consola.mock.calls)).not.toContain('SECRETO')
     // El jefe no retira una pendiente ajena.
     como('jefa')
     conFila()
@@ -711,7 +788,8 @@ describe('cancelar', () => {
 
     expect(await cancelarGuiada(S1)).toEqual({ ok: true })
     const escrituras = doble.escriturasHechas()
-    expect(escrituras.map(a => `${a.tabla}:${a.op}`)).toEqual(['rrhh_ausencias:delete', 'rrhh_solicitudes:update'])
+    expect(escrituras.map(a => `${a.tabla}:${a.op}`))
+      .toEqual(['rrhh_ausencias:delete', 'rrhh_solicitudes:update', 'rrhh_ausencias:delete'])
     expect(escrituras[0]!.filtros).toEqual([`eq:solicitud_id=${S1}`])
     expect(escrituras[1]!.filtros).toContain('eq:estado=aprobada')
 
@@ -722,7 +800,7 @@ describe('cancelar', () => {
     conFila({ ...DILIGENCIA, estado: 'aprobada', jefe_aprobo_email: 'jefa@mpl.hn' })
     como('jefa')
     expect(await cancelarGuiada(S1)).toEqual({ ok: true })
-    expect(doble.de('rrhh_ausencias', 'delete')).toHaveLength(1)
+    expect(doble.de('rrhh_ausencias', 'delete')).toHaveLength(2)
   })
 
   it('si no se pueden revertir las ausencias, la solicitud no se cancela', async () => {
@@ -749,7 +827,8 @@ describe('cancelar', () => {
     vi.setSystemTime(new Date('2026-10-22T05:30:00Z'))
     conFila({ ...SALIDA, desde: '2026-10-21', hasta: '2026-10-21' })
     expect(await cancelarGuiada(S1)).toEqual({ ok: true })
-    expect(doble.escriturasHechas().map(a => `${a.tabla}:${a.op}`)).toEqual(['rrhh_ausencias:delete', 'rrhh_solicitudes:update'])
+    expect(doble.escriturasHechas().map(a => `${a.tabla}:${a.op}`))
+      .toEqual(['rrhh_ausencias:delete', 'rrhh_solicitudes:update', 'rrhh_ausencias:delete'])
     // Solo quien la registró.
     doble.reiniciar()
     carga('employees', EMPLEADOS)

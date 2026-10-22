@@ -2,10 +2,10 @@ import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import type { Ambito } from '@/lib/empresas/ambito'
-import { aplicarAlcance, alcanzaA, cadenaDeMando, normalizarEmail, type Alcance } from '../alcance'
+import { aplicarAlcance, alcanzaA, cadenaDeMando, type Alcance } from '../alcance'
 import type { EstadoSolicitud } from '../estados-solicitud'
 import { getAristasMando, miColaboradorId } from '../guard'
-import { jefesDe } from './guiadas-server'
+import { hayJefeVigente } from './guiadas-server'
 
 /**
  * Lo que las acciones de resolver por etapas necesitan leer y escribir. Fuera del archivo
@@ -22,9 +22,6 @@ export const NO_SE_PUDO = 'No se pudo completar la acción. Inténtalo de nuevo.
 export const YA_CAMBIO = 'Alguien resolvió esta solicitud al mismo tiempo: recarga para ver cómo quedó.'
 /** Una solicitud de `flujo = 1` se resuelve con las acciones de siempre, en una etapa. */
 export const POR_UNA_ETAPA = 'Esta solicitud se resuelve en una sola etapa, con los botones de siempre.'
-
-/** El `max_rows` de PostgREST: una lectura que llega a este número puede venir recortada. */
-const TOPE_FILAS = 1000
 
 export class FalloDeLectura extends Error {
   constructor() {
@@ -82,37 +79,24 @@ export interface Mando {
  * (la persona tendría que estar), o una lectura que falla. Sin ese cierre, un jefe que no llegó en la
  * lectura daría `jefeVigente = false` y admin_rrhh resolvería una etapa que no le toca.
  *
- * El padrón se lee con el ámbito del actor: un jefe de una empresa que el actor no ve no cuenta.
+ * El solicitante se lee con el ámbito del actor; sus jefes NO (`hayJefeVigente`, la misma regla que el
+ * formulario): un jefe de una empresa que el actor no ve sigue siendo jefe vigente.
  */
 export async function leerMando(ambito: Ambito, solicitanteId: string, actorEmail: string): Promise<Mando | null> {
   const aristas = await getAristasMando()
-  if (aristas.length >= TOPE_FILAS || !aristas.some(a => a.id === solicitanteId)) throw new FalloDeLectura()
-  const jefes = jefesDe(aristas, solicitanteId)
 
-  const ids = [solicitanteId, ...jefes]
-  const { data, error } = await clienteConAmbito(ambito).tabla('employees', 'id,email,status').in('id', ids)
+  // El solicitante SÍ con el ámbito del actor: si es de otra empresa, la solicitud es ajena.
+  const { data, error } = await clienteConAmbito(ambito).tabla('employees', 'id,email').eq('id', solicitanteId)
   if (error) throw new FalloDeLectura()
-  const filas = ((data ?? []) as { id: string; email: string | null; status: string }[])
-    .filter(f => ids.includes(f.id))
-  const solicitante = filas.find(f => f.id === solicitanteId)
+  const solicitante = ((data ?? []) as { id: string; email: string | null }[]).find(f => f.id === solicitanteId)
   if (!solicitante) return null
 
-  const propio = normalizarEmail(solicitante.email ?? '')
-  const correos = filas
-    .filter(f => f.id !== solicitanteId && jefes.includes(f.id) && f.status === 'active' && !!f.email)
-    .map(f => normalizarEmail(f.email as string))
-    .filter(c => c !== '' && c !== propio)
-
-  let jefeVigente = false
-  if (correos.length > 0) {
-    const { data: usuarios, error: errorUsuarios } = await getSupabase()
-      .from('portal_users')
-      .select('email,active')
-      .in('email', correos)
-    if (errorUsuarios) throw new FalloDeLectura()
-    const deJefes = new Set(correos)
-    jefeVigente = ((usuarios ?? []) as { email: string | null; active: boolean }[])
-      .some(u => u.active === true && deJefes.has(normalizarEmail(u.email ?? '')))
+  // Sus jefes, sin ámbito y con la regla compartida con el formulario; aquí falla cerrado.
+  let jefeVigente: boolean
+  try {
+    jefeVigente = await hayJefeVigente(aristas, solicitanteId, solicitante.email ?? '')
+  } catch {
+    throw new FalloDeLectura()
   }
 
   const actorId = await miColaboradorId(actorEmail)
