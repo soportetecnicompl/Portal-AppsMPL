@@ -104,6 +104,7 @@ describe('ConversacionCaso', () => {
     expect(m.responderMiCaso).not.toHaveBeenCalled()
     expect(screen.getByLabelText('Tu respuesta')).toHaveValue('')
     expect(screen.getByRole('status')).toHaveTextContent('Tu mensaje se envió')
+    expect(m.refresh).not.toHaveBeenCalled()
   })
 
   it('un error se anuncia con role="alert" y el texto escrito se conserva', async () => {
@@ -113,7 +114,73 @@ describe('ConversacionCaso', () => {
     await userEvent.click(screen.getByRole('button', { name: /enviar/i }))
     expect(screen.getByRole('alert')).toHaveTextContent('Ese código no corresponde a ningún caso')
     expect(screen.getByLabelText('Tu respuesta')).toHaveValue('Mi texto')
-    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getByRole('status')).toHaveTextContent(/^$/)
+  })
+
+  it('el aviso role="status" está montado desde el inicio, vacío, aunque el caso esté cerrado', () => {
+    const { unmount } = render(<ConversacionCaso caso={caso()} modo={porCodigo} />)
+    expect(screen.getByRole('status')).toHaveTextContent(/^$/)
+    unmount()
+    render(<ConversacionCaso caso={caso({ estado: 'resuelto', puedeResponder: false })} modo={porCodigo} />)
+    expect(screen.getByRole('status')).toHaveTextContent(/^$/)
+  })
+
+  it('con código y alResponder: lo llama tras enviar, no refresca la página y el aviso es el corto', async () => {
+    const alResponder = vi.fn().mockResolvedValue(true)
+    render(<ConversacionCaso caso={caso()} modo={porCodigo} alResponder={alResponder} />)
+    const estado = screen.getByRole('status')
+    await userEvent.type(screen.getByLabelText('Tu respuesta'), 'Otra cosa')
+    await userEvent.click(screen.getByRole('button', { name: /enviar/i }))
+    expect(alResponder).toHaveBeenCalledTimes(1)
+    expect(m.refresh).not.toHaveBeenCalled()
+    // El mismo nodo: solo cambió su texto.
+    expect(screen.getByRole('status')).toBe(estado)
+    expect(estado).toHaveTextContent(/^Tu mensaje se envió a Recursos Humanos\.$/)
+  })
+
+  it('con código, si la conversación no se pudo actualizar, el aviso dice cuándo se verá', async () => {
+    const alResponder = vi.fn().mockResolvedValue(false)
+    const { unmount } = render(<ConversacionCaso caso={caso()} modo={porCodigo} alResponder={alResponder} />)
+    await userEvent.type(screen.getByLabelText('Tu respuesta'), 'Otra cosa')
+    await userEvent.click(screen.getByRole('button', { name: /enviar/i }))
+    expect(screen.getByRole('status')).toHaveTextContent('Lo verás la próxima vez que entres con tu código.')
+    unmount()
+
+    // Sin alResponder pasa lo mismo.
+    render(<ConversacionCaso caso={caso()} modo={porCodigo} />)
+    await userEvent.type(screen.getByLabelText('Tu respuesta'), 'Otra cosa')
+    await userEvent.click(screen.getByRole('button', { name: /enviar/i }))
+    expect(screen.getByRole('status')).toHaveTextContent('Lo verás la próxima vez que entres con tu código.')
+    expect(m.refresh).not.toHaveBeenCalled()
+  })
+
+  it('si alResponder lanza, el mensaje igual se dio por enviado (sin error) y se dice cuándo se verá', async () => {
+    const alResponder = vi.fn().mockRejectedValue(new Error('red'))
+    render(<ConversacionCaso caso={caso()} modo={porCodigo} alResponder={alResponder} />)
+    await userEvent.type(screen.getByLabelText('Tu respuesta'), 'Otra cosa')
+    await userEvent.click(screen.getByRole('button', { name: /enviar/i }))
+    expect(screen.getByRole('status')).toHaveTextContent('Lo verás la próxima vez que entres con tu código.')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByLabelText('Tu respuesta')).toHaveValue('')
+  })
+
+  it('con un error de la acción no se llama a alResponder', async () => {
+    m.responderPorCodigo.mockResolvedValue({ ok: false, error: 'Este caso ya está cerrado: no se puede responder' })
+    const alResponder = vi.fn().mockResolvedValue(true)
+    render(<ConversacionCaso caso={caso()} modo={porCodigo} alResponder={alResponder} />)
+    await userEvent.type(screen.getByLabelText('Tu respuesta'), 'Mi texto')
+    await userEvent.click(screen.getByRole('button', { name: /enviar/i }))
+    expect(alResponder).not.toHaveBeenCalled()
+  })
+
+  it('con nombre no se usa alResponder: se refresca la página', async () => {
+    const alResponder = vi.fn().mockResolvedValue(true)
+    render(<ConversacionCaso caso={caso()} modo={conNombre} alResponder={alResponder} />)
+    await userEvent.type(screen.getByLabelText('Tu respuesta'), 'Mi texto')
+    await userEvent.click(screen.getByRole('button', { name: /enviar/i }))
+    expect(alResponder).not.toHaveBeenCalled()
+    expect(m.refresh).toHaveBeenCalled()
+    expect(screen.getByRole('status')).toHaveTextContent(/^Tu mensaje se envió a Recursos Humanos\.$/)
   })
 
   it('si la acción no responde, el error es el genérico de responder y el texto se conserva', async () => {

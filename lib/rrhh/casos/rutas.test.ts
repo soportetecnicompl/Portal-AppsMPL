@@ -45,7 +45,9 @@ describe('las páginas de casos', () => {
 
   it('las páginas de casos llaman a requireCasos y no a requireRrhhPerms', () => {
     const todas = paginas(RAIZ)
-    expect(todas).toEqual(expect.arrayContaining([`${RAIZ}/page.tsx`, `${RAIZ}/mis/[id]/page.tsx`, `${RAIZ}/reportar/page.tsx`]))
+    expect(todas).toEqual(expect.arrayContaining([
+      `${RAIZ}/page.tsx`, `${RAIZ}/mis/[id]/page.tsx`, `${RAIZ}/reportar/page.tsx`, `${RAIZ}/seguimiento/page.tsx`,
+    ]))
     for (const f of todas) {
       const s = leer(f)
       expect(s, f).toMatch(/await\s+requireCasos\(\)/)
@@ -62,6 +64,28 @@ describe('las páginas de casos', () => {
         const i = s.search(lectura)
         if (i > -1) expect(i, `${f} ${lectura}`).toBeGreaterThan(puerta)
       }
+    }
+  })
+})
+
+describe('el seguimiento por código', () => {
+  const PAGINA = `${RAIZ}/seguimiento/page.tsx`
+  const VISTA = 'components/rrhh/casos/seguimiento-por-codigo.tsx'
+
+  it('el código nunca va en la URL: la página no lee searchParams y el formulario no es GET', () => {
+    expect(leer(PAGINA)).not.toMatch(/searchParams/)
+    expect(leer(VISTA)).not.toMatch(/method=["']get["']|router\.push|\?codigo/i)
+  })
+
+  it('el código no va a storage, cookie, historial ni consola', () => {
+    const s = leer(VISTA)
+    expect(s).not.toMatch(/localStorage|sessionStorage|indexedDB|document\.cookie|history\.|location\.|console\./)
+    expect(s).not.toMatch(/useSearchParams|useRouter/)
+  })
+
+  it('la vista no importa el lado servidor de casos (solo las acciones)', () => {
+    for (const f of [VISTA, 'components/rrhh/casos/conversacion-caso.tsx']) {
+      expect(leer(f), f).not.toMatch(/casos-server|guard-casos/)
     }
   })
 })

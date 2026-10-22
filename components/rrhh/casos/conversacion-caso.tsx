@@ -18,17 +18,24 @@ const FALLO = 'No se pudo enviar tu mensaje, inténtalo de nuevo'
  * los escribió (la vista ya no trae autor).
  *
  * Con código, el código llega como prop desde el estado del cliente y va solo a la acción: nunca a la
- * URL, ni a localStorage, ni a un registro. Como ese caso no se puede recargar por la URL, al enviar se
- * confirma con un aviso; con nombre se refresca la página para ver el mensaje.
+ * URL, ni a localStorage, ni a un registro. Ese caso no se puede recargar por la URL: tras enviar se
+ * llama a `alResponder`, que vuelve a leer el caso y dice si la conversación quedó al día; si no
+ * (o no hay `alResponder`), el aviso dice que el mensaje se verá la próxima vez. Con nombre se
+ * refresca la página.
  *
- * Un error se muestra tal cual lo devuelve la acción y deja el texto escrito en su lugar.
+ * Un error se muestra tal cual lo devuelve la acción y deja el texto escrito en su lugar. El aviso
+ * role="status" está siempre montado (solo cambia su texto) para que el lector de pantalla lo anuncie.
  */
-export function ConversacionCaso({ caso, modo }: { caso: CasoParaReportante; modo: ModoConversacion }) {
+export function ConversacionCaso({ caso, modo, alResponder }: {
+  caso: CasoParaReportante
+  modo: ModoConversacion
+  alResponder?: () => Promise<boolean>
+}) {
   const id = useId()
   const router = useRouter()
   const [texto, setTexto] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const [enviado, setEnviado] = useState(false)
+  const [enviado, setEnviado] = useState<'al_dia' | 'pendiente' | null>(null)
   const [isPending, startTransition] = useTransition()
   const enviando = useRef(false)
 
@@ -40,7 +47,7 @@ export function ConversacionCaso({ caso, modo }: { caso: CasoParaReportante; mod
     if (vacio || enviando.current) return
     enviando.current = true
     setError(null)
-    setEnviado(false)
+    setEnviado(null)
     startTransition(async () => {
       try {
         const r = modo.tipo === 'con_nombre'
@@ -51,8 +58,14 @@ export function ConversacionCaso({ caso, modo }: { caso: CasoParaReportante; mod
           return
         }
         setTexto('')
-        setEnviado(true)
-        if (modo.tipo === 'con_nombre') router.refresh()
+        if (modo.tipo === 'con_nombre') {
+          setEnviado('al_dia')
+          router.refresh()
+          return
+        }
+        // El mensaje ya se guardó: si releer el caso falla, no es un error de envío.
+        const alDia = alResponder ? await alResponder().catch(() => false) : false
+        setEnviado(alDia ? 'al_dia' : 'pendiente')
       } catch {
         setError(FALLO)
       } finally {
@@ -96,10 +109,9 @@ export function ConversacionCaso({ caso, modo }: { caso: CasoParaReportante; mod
           <div>
             <label htmlFor={`${id}-respuesta`} className="block text-xs text-ink-60 mb-1">Tu respuesta</label>
             <textarea id={`${id}-respuesta`} className={INP} value={texto}
-                      onChange={e => { setTexto(e.target.value); setEnviado(false) }} />
+                      onChange={e => { setTexto(e.target.value); setEnviado(null) }} />
           </div>
           {error && <p role="alert" className="text-sm text-error-150">{error}</p>}
-          {enviado && <p role="status" className="text-sm text-ink-60">Tu mensaje se envió a Recursos Humanos.</p>}
           <div className="flex justify-end">
             <Button tamano="md" type="submit" className="min-h-11 md:min-h-0 w-full sm:w-auto"
                     cargando={isPending} disabled={vacio || isPending}>
@@ -110,6 +122,10 @@ export function ConversacionCaso({ caso, modo }: { caso: CasoParaReportante; mod
       ) : (
         <p className="text-sm text-ink-60">Este caso está cerrado: ya no se puede responder.</p>
       )}
+      <p role="status" className="text-sm text-ink-60">
+        {enviado === 'al_dia' && 'Tu mensaje se envió a Recursos Humanos.'}
+        {enviado === 'pendiente' && 'Tu mensaje se envió a Recursos Humanos. Lo verás la próxima vez que entres con tu código.'}
+      </p>
     </div>
   )
 }
