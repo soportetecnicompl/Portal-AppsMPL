@@ -116,6 +116,34 @@ describe('la atención del caso', () => {
   })
 })
 
+describe('los receptores en Catálogos', () => {
+  const PAGINA = 'app/portales/rrhh/catalogos/page.tsx'
+  const VISTA = 'components/rrhh/casos/receptores-casos-view.tsx'
+
+  it('Catálogos lee los receptores solo después de esSuperAdminActivo', () => {
+    const s = leer(PAGINA)
+    const g = s.search(/esSuperAdminActivo\(/)
+    expect(g).toBeGreaterThan(-1)
+    for (const l of [/getReceptores\(/, /getCandidatosReceptor\(/]) expect(s.search(l)).toBeGreaterThan(g)
+  })
+
+  it('la lectura y la sección dependen del resultado de esSuperAdminActivo', () => {
+    const s = leer(PAGINA)
+    expect(s).toMatch(/const\s+superAdmin\s*=\s*await\s+esSuperAdminActivo\(\s*email\s*\)/)
+    expect(s).toMatch(/if\s*\(\s*superAdmin\s*\)\s*\{\s*try\s*\{[^}]*getReceptores\(\s*ambito\s*\)[^}]*getCandidatosReceptor\(\s*ambito\s*,\s*email\s*\)/)
+  })
+
+  it('un fallo al leer los receptores no tumba Catálogos: se atrapa y queda un aviso fijo', () => {
+    const s = leer(PAGINA)
+    expect(s).toMatch(/getCandidatosReceptor\([^)]*\)[^}]*\}\s*catch\s*\{/)
+    expect(s).toMatch(/AVISO_RECEPTORES\s*=\s*'[^']+'/)
+  })
+
+  it('la vista no importa el lado servidor de casos (solo tipos y acciones)', () => {
+    expect(leer(VISTA)).not.toMatch(/-server['"]|guard-casos/)
+  })
+})
+
 describe('el seguimiento por código', () => {
   const PAGINA = `${RAIZ}/seguimiento/page.tsx`
   const VISTA = 'components/rrhh/casos/seguimiento-por-codigo.tsx'

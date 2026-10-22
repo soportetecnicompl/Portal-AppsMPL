@@ -6,6 +6,7 @@ import { requireSuperAdmin } from '@/lib/portal-admin/guard'
 import { getPortalUserByEmail } from '@/lib/portal-admin/queries'
 import { normalizarEmail } from '@/lib/rrhh/alcance'
 import { correosConAccesoARrhh, filasDe } from './casos-server'
+import type { CandidatoReceptor, ReceptorVisible } from './tipos'
 
 /**
  * La lista de receptores de casos por empresa (Ruling 5), para la pantalla del super admin y sus
@@ -28,8 +29,6 @@ import { correosConAccesoARrhh, filasDe } from './casos-server'
  * `employees` y `rrhh_caso_receptores` se leen solo con `clienteConAmbito` y cada fila se vuelve a
  * comprobar con `alcanzaAEmpresa`. Toda lectura que falla lanza (vacío ≠ falló).
  */
-
-export interface ReceptorVisible { id: string; empresaId: string; employeeId: string; nombre: string; vigente: boolean }
 
 /** La ficha que se va a agregar como receptora: su empresa es la de la ficha. */
 export interface FichaReceptora { employeeId: string; email: string; empresaId: string; habilitada: boolean }
@@ -113,7 +112,7 @@ export async function getReceptores(ambito: Ambito): Promise<ReceptorVisible[]> 
  */
 export async function getCandidatosReceptor(
   ambito: Ambito, excluirEmail: string,
-): Promise<{ employeeId: string; nombre: string; empresaId: string }[]> {
+): Promise<CandidatoReceptor[]> {
   await requireSuperAdmin()
   const excluido = normalizarEmail(excluirEmail)
   const db = clienteConAmbito(ambito)

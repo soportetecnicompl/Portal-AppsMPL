@@ -68,6 +68,15 @@ export interface MiCasoEnLista { id: string; tipo: TipoCaso; estado: EstadoCaso;
 export type RelacionDeBandeja = 'designado' | 'receptor' | 'gestor' | 'respaldo'
 export interface ConNombre { employeeId: string; nombre: string }
 
+/**
+ * La lista de receptores que edita el super admin en Catálogos (receptores-server.ts la arma): solo
+ * personas y su empresa, sin correo y sin un dato de casos. `vigente: false` = ya no cumple (sin
+ * ficha activa en esa empresa o sin usuario activo con acceso a RRHH).
+ */
+export interface ReceptorVisible { id: string; empresaId: string; employeeId: string; nombre: string; vigente: boolean }
+/** Quien se puede agregar como receptor: ficha, nombre y empresa de la ficha; sin correo. */
+export interface CandidatoReceptor { employeeId: string; nombre: string; empresaId: string }
+
 export interface FilaBandeja {
   id: string
   tipo: TipoCaso
