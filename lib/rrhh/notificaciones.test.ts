@@ -229,6 +229,19 @@ describe('correoDeNotificacion', () => {
     expect(resuelta.texto).toContain('https://portal/portales/rrhh/mis-vacaciones')
   })
 
+  it('el del paso a RRHH dice quién, qué tipo y qué fechas, nada más', () => {
+    const c = correoDeNotificacion(
+      { tipo: 'solicitud_paso_rrhh', tipoAusencia: 'home_office', desde: '2026-11-02', hasta: '2026-11-03' },
+      'Ana Pérez',
+      'https://portal',
+    )
+    expect(c.asunto).toBe('Solicitud por aprobar en RRHH: Home office de Ana Pérez')
+    expect(c.texto).toBe(
+      'La solicitud de Home office de Ana Pérez del 2026-11-02 al 2026-11-03 espera la aprobación de RRHH.\n\n' +
+      'Abrirlo en el portal: https://portal/portales/rrhh/vacaciones',
+    )
+  })
+
   it('el de una salida registrada dice quién y qué día, nada más', () => {
     const c = correoDeNotificacion({ tipo: 'salida_registrada', dia: '2026-10-22' }, 'Ana Pérez', 'https://portal')
     expect(c.asunto).toBe('Salida por trabajo registrada: Ana Pérez')

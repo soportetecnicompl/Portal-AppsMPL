@@ -42,9 +42,12 @@ const MAX_TITULO = 200
 /**
  * Los avisos que van a quien resuelve (y no al solicitante). `salida_registrada` no espera
  * resolución, pero se avisa a los mismos: quien aprueba solicitudes de esa persona y, si no hay,
- * admin_rrhh (spec §7: aviso al jefe y registro a RRHH).
+ * admin_rrhh (spec §7: aviso al jefe y registro a RRHH). `solicitud_paso_rrhh` también: le toca a
+ * quien resuelve, no al solicitante (la Task 6 lo deja solo en admin_rrhh).
  */
-const NUEVOS: readonly TipoNotificacion[] = ['solicitud_nueva', 'salida_registrada', 'incapacidad_nueva', 'tramite_nuevo']
+const NUEVOS: readonly TipoNotificacion[] = [
+  'solicitud_nueva', 'solicitud_paso_rrhh', 'salida_registrada', 'incapacidad_nueva', 'tramite_nuevo',
+]
 
 /**
  * Las personas con acceso a RRHH, con los permisos que les daría el guard hoy: `portal_roles` manda

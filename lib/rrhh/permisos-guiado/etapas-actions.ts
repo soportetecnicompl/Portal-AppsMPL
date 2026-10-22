@@ -1,0 +1,346 @@
+'use server'
+import { revalidatePath } from 'next/cache'
+import { after } from 'next/server'
+import { fechaEnHonduras } from '@/lib/fechas'
+import { requireRrhhPerms, type ContextoRrhh } from '@/lib/rrhh/guard'
+import { notificar } from '@/lib/rrhh/notificaciones-server'
+import { getDisponible } from '@/lib/rrhh/saldo-server'
+import { diasDelRango } from '@/lib/rrhh/solicitudes-reglas-server'
+import { esUuid, falloDelGuard } from '../tramites/guard-tramites'
+import { escribirAusenciasPorHoras } from './ausencias-server'
+import { esTipoGuiado, puedeCancelar, puedeResolverEtapa, reglasDe, siguienteTrasJefe, sueldoEditable } from './etapas'
+import {
+  NO_EXISTE, NO_SE_PUDO, POR_UNA_ETAPA, YA_CAMBIO, borrarAusencias, escribirSiSigue, leerFilaGuiada,
+  leerMando, materializarDias, revertirSiNoQuedoAprobada, type FilaGuiada, type Mando,
+} from './etapas-server'
+
+/**
+ * Resolver los permisos guiados (`flujo = 2`) por etapas, confirmar el sueldo y cancelar.
+ *
+ * ── Cada acción lee con el alcance del actor ──
+ * Una solicitud que no existe, que el alcance no alcanza o cuya persona es de otra empresa dan el
+ * mismo error: no se distingue "no existe" de "no es tuya". Quién puede qué lo decide `etapas.ts`
+ * (puro); acá se juntan los datos que esas reglas necesitan.
+ *
+ * ── El estado se escribe con condición ──
+ * Solo si la fila sigue en el estado que se leyó: de dos resoluciones simultáneas gana una y la otra
+ * recibe `YA_CAMBIO`.
+ *
+ * ── Ausencias antes del estado, como en la vía de siempre ──
+ * Si se corta en medio quedan las ausencias con la solicitud sin cambiar, y reintentar la completa
+ * (el upsert es idempotente). Al revés quedaría una solicitud aprobada que la planilla no ve.
+ *
+ * ── Lo que no sale ──
+ * Ni el mensaje de la base (al cliente ni a la consola) ni el motivo en los avisos. Este archivo
+ * solo exporta acciones async; los helpers viven en `etapas-server.ts`.
+ */
+
+const RUTA = '/portales/rrhh'
+const SIN_PERMISO = 'Tu rol no puede resolver solicitudes'
+const SUELDO_INVALIDO = 'El valor del sueldo no es válido.'
+const MAX_MOTIVO = 500
+const AUSENCIAS_SIN_ESTADO =
+  'Las ausencias se registraron pero la solicitud no cambió de estado. Vuelve a intentarlo: no se duplican.'
+
+type Sueldo = 'con_sueldo' | 'sin_sueldo'
+type Fallo = { ok: false; error: string }
+type Resultado = { ok: true } | Fallo
+
+const esSueldo = (v: unknown): v is Sueldo => v === 'con_sueldo' || v === 'sin_sueldo'
+
+type Preparada = { ok: true; ctx: ContextoRrhh; fila: FilaGuiada; mando: Mando }
+
+/**
+ * El guard, la fila con el alcance del actor y la cadena de mando del solicitante. Cualquier lectura
+ * que falla responde `NO_SE_PUDO` sin el mensaje de la base.
+ */
+async function preparar(solicitudId: unknown): Promise<Preparada | Fallo> {
+  let ctx: ContextoRrhh
+  try {
+    ctx = await requireRrhhPerms()
+  } catch (e) {
+    return falloDelGuard(e, SIN_PERMISO)
+  }
+  if (!esUuid(solicitudId)) return { ok: false, error: NO_EXISTE }
+
+  try {
+    const fila = await leerFilaGuiada(ctx.alcance, solicitudId)
+    if (!fila) return { ok: false, error: NO_EXISTE }
+    const mando = await leerMando(ctx.ambito, fila.employee_id, ctx.email)
+    if (!mando) return { ok: false, error: NO_EXISTE }
+    if (fila.flujo !== 2) return { ok: false, error: POR_UNA_ETAPA }
+    return { ok: true, ctx, fila, mando }
+  } catch {
+    console.error('[permisos-guiados] no se pudo leer la solicitud o la cadena de mando')
+    return { ok: false, error: NO_SE_PUDO }
+  }
+}
+
+function decidirEtapa(p: Preparada) {
+  const { ctx, fila, mando } = p
+  return puedeResolverEtapa({
+    tipo: fila.tipo,
+    flujo: 2,
+    estado: fila.estado,
+    actor: { email: ctx.email, role: ctx.perms.role, canApprove: ctx.perms.canApprove },
+    solicitanteEmail: fila.solicitante_email,
+    jefeVigente: mando.jefeVigente,
+    enCadenaDeMando: mando.enCadenaDeMando,
+    jefeAproboEmail: fila.jefe_aprobo_email,
+  })
+}
+
+/** El estado no se pudo escribir. Si ya había ausencias escritas, la perdedora las revisa. */
+async function noSeEscribio(r: 'perdio' | 'error', fila: FilaGuiada, escribioAusencias: boolean): Promise<Fallo> {
+  if (r === 'perdio') {
+    if (escribioAusencias) await revertirSiNoQuedoAprobada(fila.id)
+    return { ok: false, error: YA_CAMBIO }
+  }
+  console.error('[permisos-guiados] no se pudo escribir el estado de la solicitud', fila.id)
+  return { ok: false, error: escribioAusencias ? AUSENCIAS_SIN_ESTADO : NO_SE_PUDO }
+}
+
+function avisarResuelta(ctx: ContextoRrhh, fila: FilaGuiada, resultado: 'aprobada' | 'rechazada') {
+  after(() => notificar({
+    aviso: { tipo: 'solicitud_resuelta', tipoAusencia: fila.tipo, desde: fila.desde, hasta: fila.hasta, resultado },
+    referenciaId: fila.id,
+    sujetoEmployeeId: fila.employee_id,
+    actorEmail: ctx.email,
+    ambito: ctx.ambito,
+    solicitanteEmail: fila.solicitante_email,
+  }))
+}
+
+/** Le toca a RRHH: la segunda etapa, o confirmar el sueldo de una diligencia ya aprobada. */
+function avisarPasoRrhh(ctx: ContextoRrhh, fila: FilaGuiada) {
+  after(() => notificar({
+    aviso: { tipo: 'solicitud_paso_rrhh', tipoAusencia: fila.tipo, desde: fila.desde, hasta: fila.hasta },
+    referenciaId: fila.id,
+    sujetoEmployeeId: fila.employee_id,
+    actorEmail: ctx.email,
+    ambito: ctx.ambito,
+  }))
+}
+
+/**
+ * Etapa del jefe: `pendiente` → `pendiente_rrhh` (vacaciones, home office) o `aprobada` (diligencia,
+ * que materializa su franja). Registra quién la aprobó y cuándo, también cuando la resuelve
+ * admin_rrhh por falta de jefe vigente: así esa persona no resuelve después la etapa de RRHH.
+ * `sueldoPropuesto` solo lo pone la jefatura en home office y diligencia.
+ */
+export async function aprobarComoJefe(solicitudId: string, sueldoPropuesto?: Sueldo): Promise<Resultado> {
+  if (sueldoPropuesto !== undefined && !esSueldo(sueldoPropuesto)) return { ok: false, error: SUELDO_INVALIDO }
+  const p = await preparar(solicitudId)
+  if (!p.ok) return p
+  const { ctx, fila } = p
+
+  const decision = decidirEtapa(p)
+  if (!decision.ok) return decision
+  if (decision.etapa !== 'jefe' || !esTipoGuiado(fila.tipo)) {
+    return { ok: false, error: 'Esta solicitud ya pasó la etapa del jefe.' }
+  }
+  if (sueldoPropuesto !== undefined
+    && !sueldoEditable({ tipo: fila.tipo, estado: fila.estado, role: ctx.perms.role, fase: 'proponer' })) {
+    return { ok: false, error: 'No puedes proponer el sueldo de esta solicitud.' }
+  }
+
+  const siguiente = siguienteTrasJefe(fila.tipo)
+  const ahora = new Date().toISOString()
+
+  // La diligencia queda aprobada con el jefe: su franja se escribe antes del estado.
+  const materializa = siguiente === 'aprobada'
+  if (materializa) {
+    if (fila.tipo !== 'diligencia_personal' || !fila.hora_desde || !fila.hora_hasta) {
+      return { ok: false, error: NO_SE_PUDO }
+    }
+    const escrita = await escribirAusenciasPorHoras({
+      solicitudId: fila.id, employeeId: fila.employee_id, tipo: fila.tipo, fecha: fila.desde,
+      horaDesde: fila.hora_desde, horaHasta: fila.hora_hasta, registradoPorEmail: ctx.email,
+    })
+    if (!escrita) {
+      console.error('[permisos-guiados] no se pudo escribir la ausencia de la diligencia', fila.id)
+      return { ok: false, error: NO_SE_PUDO }
+    }
+  }
+
+  const r = await escribirSiSigue(fila.id, 'pendiente', {
+    estado: siguiente,
+    jefe_aprobo_email: ctx.email,
+    jefe_resolvio_el: ahora,
+    ...(sueldoPropuesto !== undefined ? { sueldo_propuesto: sueldoPropuesto } : {}),
+    ...(materializa ? { aprobador_email: ctx.email, resuelto_el: ahora } : {}),
+  })
+  if (r !== 'ok') return noSeEscribio(r, fila, materializa)
+
+  if (materializa) avisarResuelta(ctx, fila, 'aprobada')
+  avisarPasoRrhh(ctx, fila)
+  revalidatePath(RUTA, 'layout')
+  return { ok: true }
+}
+
+/**
+ * Etapa de RRHH: `pendiente_rrhh` → `aprobada`, solo admin_rrhh y no quien aprobó la etapa del jefe.
+ * Materializa un día por día hábil; en vacaciones revalida el saldo (entre la solicitud y hoy pudo
+ * aprobarse otra). En home office confirma el sueldo: lo elegido, si no lo propuesto, si no con sueldo.
+ */
+export async function aprobarComoRrhh(solicitudId: string, sueldoConfirmado?: Sueldo): Promise<Resultado> {
+  if (sueldoConfirmado !== undefined && !esSueldo(sueldoConfirmado)) return { ok: false, error: SUELDO_INVALIDO }
+  const p = await preparar(solicitudId)
+  if (!p.ok) return p
+  const { ctx, fila } = p
+
+  const decision = decidirEtapa(p)
+  if (!decision.ok) return decision
+  if (decision.etapa !== 'rrhh' || !esTipoGuiado(fila.tipo)) {
+    return { ok: false, error: 'Esta solicitud todavía espera la aprobación del jefe.' }
+  }
+
+  const reglas = reglasDe(fila.tipo)
+  let sueldo: Sueldo | undefined
+  if (reglas.usaSueldo) {
+    if (!sueldoEditable({ tipo: fila.tipo, estado: fila.estado, role: ctx.perms.role, fase: 'confirmar' })) {
+      return { ok: false, error: 'El sueldo lo confirma la administración de RRHH.' }
+    }
+    sueldo = sueldoConfirmado ?? fila.sueldo_propuesto ?? 'con_sueldo'
+  } else if (sueldoConfirmado !== undefined) {
+    return { ok: false, error: 'Esta solicitud no lleva sueldo que confirmar.' }
+  }
+
+  let fechas: string[]
+  try {
+    const rango = await diasDelRango(fila.desde, fila.hasta)
+    if (!rango.ok) return rango
+    if (reglas.consumeSaldo) {
+      const disponible = await getDisponible(ctx.ambito, ctx.alcance, fila.employee_id, fechaEnHonduras())
+      if (rango.dias > disponible) {
+        return {
+          ok: false,
+          error: `No se puede aprobar: son ${rango.dias} días hábiles y el saldo disponible ahora ` +
+            `es ${disponible}. Pudo haberse aprobado otra solicitud en el medio.`,
+        }
+      }
+    }
+    fechas = rango.fechas
+  } catch {
+    console.error('[permisos-guiados] no se pudo comprobar el rango o el saldo', fila.id)
+    return { ok: false, error: NO_SE_PUDO }
+  }
+
+  const escritas = await materializarDias({
+    solicitudId: fila.id, employeeId: fila.employee_id, tipo: fila.tipo, fechas, registradoPorEmail: ctx.email,
+  })
+  if (!escritas) {
+    console.error('[permisos-guiados] no se pudieron escribir las ausencias', fila.id)
+    return { ok: false, error: NO_SE_PUDO }
+  }
+
+  const r = await escribirSiSigue(fila.id, 'pendiente_rrhh', {
+    estado: 'aprobada',
+    aprobador_email: ctx.email,
+    resuelto_el: new Date().toISOString(),
+    ...(sueldo !== undefined ? { sueldo_confirmado: sueldo } : {}),
+  })
+  if (r !== 'ok') return noSeEscribio(r, fila, true)
+
+  avisarResuelta(ctx, fila, 'aprobada')
+  revalidatePath(RUTA, 'layout')
+  return { ok: true }
+}
+
+/**
+ * RRHH confirma (o cambia) el sueldo de una diligencia ya aprobada. No es una aprobación: el estado no
+ * cambia. Solo admin_rrhh con `canApprove`, y nunca sobre su propia solicitud.
+ */
+export async function confirmarSueldo(solicitudId: string, valor: Sueldo): Promise<Resultado> {
+  if (!esSueldo(valor)) return { ok: false, error: SUELDO_INVALIDO }
+  const p = await preparar(solicitudId)
+  if (!p.ok) return p
+  const { ctx, fila } = p
+
+  if (fila.tipo !== 'diligencia_personal' || fila.estado !== 'aprobada') {
+    return { ok: false, error: 'Solo se confirma el sueldo de una diligencia aprobada.' }
+  }
+  if (!ctx.perms.canApprove
+    || !sueldoEditable({ tipo: fila.tipo, estado: fila.estado, role: ctx.perms.role, fase: 'confirmar' })) {
+    return { ok: false, error: 'El sueldo lo confirma la administración de RRHH.' }
+  }
+  if (normalizar(fila.solicitante_email) === normalizar(ctx.email)) {
+    return { ok: false, error: 'No puedes confirmar el sueldo de tu propia solicitud.' }
+  }
+
+  const r = await escribirSiSigue(fila.id, 'aprobada', { sueldo_confirmado: valor })
+  if (r !== 'ok') return noSeEscribio(r, fila, false)
+
+  revalidatePath(RUTA, 'layout')
+  return { ok: true }
+}
+
+/**
+ * Rechaza la etapa en la que está (`pendiente` el jefe, `pendiente_rrhh` RRHH). El motivo es
+ * obligatorio y queda en `resolucion`; el aviso no lo lleva.
+ */
+export async function rechazarGuiada(solicitudId: string, motivo: string): Promise<Resultado> {
+  const texto = typeof motivo === 'string' ? motivo.trim() : ''
+  if (!texto) return { ok: false, error: 'Escribe el motivo del rechazo.' }
+  if (texto.length > MAX_MOTIVO) return { ok: false, error: `El motivo no puede pasar de ${MAX_MOTIVO} caracteres.` }
+
+  const p = await preparar(solicitudId)
+  if (!p.ok) return p
+  const { ctx, fila } = p
+
+  const decision = decidirEtapa(p)
+  if (!decision.ok) return decision
+
+  const r = await escribirSiSigue(fila.id, fila.estado, {
+    estado: 'rechazada',
+    aprobador_email: ctx.email,
+    resolucion: texto,
+    resuelto_el: new Date().toISOString(),
+  })
+  if (r !== 'ok') return noSeEscribio(r, fila, false)
+
+  avisarResuelta(ctx, fila, 'rechazada')
+  revalidatePath(RUTA, 'layout')
+  return { ok: true }
+}
+
+/**
+ * Cancela según `puedeCancelar`. Una `registrada` (salida por trabajo) solo el mismo día en Honduras.
+ * Si estaba aprobada o registrada, sus ausencias se borran ANTES del estado: si quedaran, el saldo y
+ * la planilla seguirían contando días que no se tomaron. Cancelar no avisa.
+ */
+export async function cancelarGuiada(solicitudId: string): Promise<Resultado> {
+  const p = await preparar(solicitudId)
+  if (!p.ok) return p
+  const { ctx, fila } = p
+
+  const puede = puedeCancelar({
+    estado: fila.estado,
+    tipo: fila.tipo,
+    flujo: 2,
+    actor: { email: ctx.email, role: ctx.perms.role, canApprove: ctx.perms.canApprove },
+    solicitanteEmail: fila.solicitante_email,
+    jefeAproboEmail: fila.jefe_aprobo_email,
+  })
+  if (!puede) return { ok: false, error: 'No puedes cancelar esta solicitud.' }
+  if (fila.estado === 'registrada' && fila.desde !== fechaEnHonduras()) {
+    return { ok: false, error: 'Una salida registrada solo se cancela el mismo día.' }
+  }
+
+  if (fila.estado === 'aprobada' || fila.estado === 'registrada') {
+    if (!(await borrarAusencias(fila.id))) {
+      console.error('[permisos-guiados] no se pudieron revertir las ausencias', fila.id)
+      return { ok: false, error: NO_SE_PUDO }
+    }
+  }
+
+  const r = await escribirSiSigue(fila.id, fila.estado, { estado: 'cancelada' })
+  if (r !== 'ok') return noSeEscribio(r, fila, false)
+
+  revalidatePath(RUTA, 'layout')
+  return { ok: true }
+}
+
+function normalizar(email: string): string {
+  return email.trim().toLowerCase()
+}

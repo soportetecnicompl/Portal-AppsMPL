@@ -15,6 +15,11 @@
 --
 -- El chequeo 16 mira DATOS: justo despues de la migracion, todas las solicitudes son de flujo 1. Una
 -- vez desplegado el PR, las solicitudes guiadas nacen con flujo 2 y ese chequeo deja de aplicar.
+--
+-- El chequeo 17 es del SEGUNDO paso (20261023000001, que corre DESPUES de desplegar): entre la
+-- primera migracion y ese archivo dice FALLA con obtenido 11 (el unique de 3 columnas sigue ahi), y
+-- es lo esperado. Antes de desplegar, los chequeos 1 a 16 tienen que decir OK; despues de
+-- 20261023000001, los 17.
 
 with chequeos as (
   select 1 as orden,
@@ -212,7 +217,9 @@ with chequeos as (
          (select count(*)::int from rrhh_solicitudes s where (to_jsonb(s) ->> 'flujo') is distinct from '1'),
          0, 'Las pendientes de hoy se siguen resolviendo en una etapa, como cuando se pidieron'
   union all
-  select 17, 'rrhh_ausencias: el indice unico de 4 columnas NULLS NOT DISTINCT (completo y valido) y el unique viejo de 3 columnas TODAVIA presente',
+  select 17, 'rrhh_ausencias: el indice unico de 4 columnas NULLS NOT DISTINCT (completo y valido) y NINGUN unique de 3 columnas (employee_id, fecha, tipo)',
+         -- 1 por el indice de 4 columnas; 10 por cada indice unico (de constraint o suelto, con o sin
+         -- predicado) sobre exactamente esas tres columnas. Solo 1 es OK.
          (select count(*)::int
             from pg_index i
            where i.indexrelid = to_regclass('public.rrhh_ausencias_una_por_dia_y_hora')
@@ -220,11 +227,14 @@ with chequeos as (
              and i.indisunique and i.indnullsnotdistinct and i.indisvalid and i.indisready
              and regexp_replace(pg_get_indexdef(i.indexrelid), '\s+', ' ', 'g')
                  = 'CREATE UNIQUE INDEX rrhh_ausencias_una_por_dia_y_hora ON public.rrhh_ausencias USING btree (employee_id, fecha, tipo, hora_desde) NULLS NOT DISTINCT')
-         + (select count(*)::int from pg_constraint c
-             where c.conrelid = to_regclass('public.rrhh_ausencias') and c.contype = 'u'
-               and c.conname = 'rrhh_ausencias_employee_id_fecha_tipo_key'
-               and pg_get_constraintdef(c.oid) = 'UNIQUE (employee_id, fecha, tipo)'),
-         2, 'Los upserts desplegados usan on conflict de 4 columnas y sin ese indice fallan con 42P10; el de 3 lo quita recien la Task 5 (despues este chequeo dira FALLA a proposito)'
+         + 10 * (select count(*)::int from pg_index u
+                  where u.indrelid = to_regclass('public.rrhh_ausencias') and u.indisunique
+                    and (select array_agg(a.attname order by a.attname)
+                           from pg_attribute a
+                          where a.attrelid = u.indrelid and a.attnum = any(u.indkey))
+                        = array['employee_id', 'fecha', 'tipo']::name[]
+                    and u.indnatts = 3),
+         1, 'Los upserts usan on conflict de 4 columnas; con un unique de 3 columnas dos diligencias del mismo dia a distinta hora chocan. Lo quita 20261023000001, que corre DESPUES de desplegar: entre el despliegue y ese archivo este chequeo dice FALLA (obtenido 11) a proposito'
 )
 select orden, chequeo, obtenido, esperado,
        case when obtenido = esperado then 'OK' else 'FALLA' end as veredicto,

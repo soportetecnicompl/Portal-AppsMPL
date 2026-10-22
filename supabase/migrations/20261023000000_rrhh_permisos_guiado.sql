@@ -36,8 +36,8 @@
 --    mismo día). Orden en dos pasos para no romper nada entre el SQL y el despliegue:
 --      1. esta migración agrega el índice de 4 columnas (con el de 3 presente es redundante);
 --      2. la PR 1 cambia los upserts a `on conflict (employee_id, fecha, tipo, hora_desde)`;
---      3. PENDIENTE DE LA TASK 5: su migración quita `rrhh_ausencias_employee_id_fecha_tipo_key`
---         cuando el código que corre ya usa las 4 columnas, antes de la primera diligencia.
+--      3. 20261023000001_rrhh_ausencias_quita_unique3.sql quita `rrhh_ausencias_employee_id_fecha_tipo_key`
+--         DESPUÉS de desplegar el código que ya usa las 4 columnas, antes de la primera diligencia.
 --    El solapamiento de horas de la misma persona y día NO lo impide la base (haría falta
 --    btree_gist): lo rechaza la acción (Tasks 4 y 5).
 --  * rrhh_eventos_calendario.solicitud_id va en cascada: solo se borra una solicitud cuando se borra

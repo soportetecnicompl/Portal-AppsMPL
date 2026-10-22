@@ -207,7 +207,7 @@ async function preparar(datos: SolicitudGuiada, quien: Solicitante, ahora: Date)
 }
 
 /** Los jefes de la persona hacia arriba, sin ella y sin repetir (un ciclo en el organigrama corta). */
-function jefesDe(aristas: readonly AristaMando[], employeeId: string): string[] {
+export function jefesDe(aristas: readonly AristaMando[], employeeId: string): string[] {
   const jefeDe = new Map(aristas.map(a => [a.id, a.jefe_id]))
   const vistos = new Set([employeeId])
   const jefes: string[] = []

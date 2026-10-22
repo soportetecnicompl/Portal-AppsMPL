@@ -196,3 +196,44 @@ describe('la migración de los permisos guiados', () => {
     expect(VERIFICADOR).toMatch(/'flujo', 'smallint', true, '1'/)
   })
 })
+
+describe('la migración que quita el unique de 3 columnas de rrhh_ausencias (20261023000001)', () => {
+  const RUTA = 'supabase/migrations/20261023000001_rrhh_ausencias_quita_unique3.sql'
+  const fuente = readFileSync(RUTA, 'utf8')
+  const sql = fuente.replace(/--.*$/gm, '')
+
+  it('es una sola transacción que solo quita el unique de 3 columnas', () => {
+    expect(sql.trim().startsWith('begin;')).toBe(true)
+    expect(sql.trim().endsWith('commit;')).toBe(true)
+    expect(sql).toContain('alter table rrhh_ausencias drop constraint if exists rrhh_ausencias_employee_id_fecha_tipo_key;')
+    // Las únicas sentencias: begin, el drop y commit. El índice de 4 columnas no se toca.
+    const sentencias = sql.split(';').map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean)
+    expect(sentencias).toEqual([
+      'begin',
+      'alter table rrhh_ausencias drop constraint if exists rrhh_ausencias_employee_id_fecha_tipo_key',
+      'commit',
+    ])
+  })
+
+  it('su encabezado dice que corre DESPUÉS de desplegar el código con on conflict de 4 columnas', () => {
+    const encabezado = fuente.split(/\r?\n/).filter(l => l.startsWith('--')).join(' ')
+    expect(encabezado).toMatch(/DESPUÉS de desplegar/)
+    expect(encabezado).toContain('employee_id,fecha,tipo,hora_desde')
+    expect(encabezado).toContain('42P10')
+  })
+
+  it('el chequeo 17 exige el índice de 4 columnas y que NO quede ningún unique de 3 columnas', () => {
+    const i = VERIFICADOR.indexOf('select 17,')
+    expect(i).toBeGreaterThan(-1)
+    const c17 = VERIFICADOR.slice(i).replace(/\s+/g, ' ')
+    expect(c17).toContain(
+      "= 'CREATE UNIQUE INDEX rrhh_ausencias_una_por_dia_y_hora ON public.rrhh_ausencias USING btree (employee_id, fecha, tipo, hora_desde) NULLS NOT DISTINCT'",
+    )
+    expect(c17).toContain('i.indisunique and i.indnullsnotdistinct and i.indisvalid and i.indisready')
+    // Cualquier índice único (de constraint o suelto) sobre exactamente esas tres columnas cuenta 10.
+    expect(c17).toContain("+ 10 * (select count(*)::int from pg_index u")
+    expect(c17).toContain("array['employee_id', 'fecha', 'tipo']::name[]")
+    expect(c17).toMatch(/\), 1, '/)
+    expect(c17).not.toContain('TODAVIA presente')
+  })
+})
