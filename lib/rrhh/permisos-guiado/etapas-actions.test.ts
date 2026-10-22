@@ -228,7 +228,7 @@ describe('etapa del jefe', () => {
     conFila(DILIGENCIA)
     expect(await aprobarComoJefe(S1, 'con_sueldo')).toEqual({ ok: true })
 
-    expect(m.upserts).toEqual([{
+    const franja = {
       tabla: 'rrhh_ausencias',
       filas: [{
         employee_id: ANA, fecha: '2026-10-21', tipo: 'diligencia_personal', hora_desde: '10:00:00',
@@ -236,15 +236,17 @@ describe('etapa del jefe', () => {
         registrado_por_email: 'jefa@mpl.hn',
       }],
       opciones: { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true },
-    }])
+    }
+    // Una vez antes del estado y, al ganar, otra vez (idempotente) después.
+    expect(m.upserts).toEqual([franja, franja])
     expect(m.getDisponible).not.toHaveBeenCalled()
     expect(updates()[0]!.payload).toEqual({
       estado: 'aprobada', jefe_aprobo_email: 'jefa@mpl.hn', jefe_resolvio_el: AHORA.toISOString(),
       sueldo_propuesto: 'con_sueldo', aprobador_email: 'jefa@mpl.hn', resuelto_el: AHORA.toISOString(),
     })
-    // Las ausencias van ANTES del estado.
+    // Las ausencias van ANTES del estado, y se repiten después de ganarlo.
     const orden = doble.escriturasHechas().map(a => a.tabla)
-    expect(orden).toEqual(['rrhh_ausencias', 'rrhh_solicitudes'])
+    expect(orden).toEqual(['rrhh_ausencias', 'rrhh_solicitudes', 'rrhh_ausencias'])
 
     await esperarAvisos()
     const avisos = m.notificar.mock.calls.map(c => c[0])
@@ -289,7 +291,8 @@ describe('etapa de RRHH', () => {
     como('rrhh1')
     expect(await aprobarComoRrhh(S1)).toEqual({ ok: true })
 
-    expect(m.upserts).toHaveLength(1)
+    expect(m.upserts).toHaveLength(2)
+    expect(m.upserts[1]).toEqual(m.upserts[0])
     expect(m.upserts[0]).toEqual({
       tabla: 'rrhh_ausencias',
       filas: ['2026-11-02', '2026-11-03', '2026-11-04'].map(fecha => ({
@@ -298,7 +301,7 @@ describe('etapa de RRHH', () => {
       })),
       opciones: { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true },
     })
-    expect(doble.escriturasHechas().map(a => a.tabla)).toEqual(['rrhh_ausencias', 'rrhh_solicitudes'])
+    expect(doble.escriturasHechas().map(a => a.tabla)).toEqual(['rrhh_ausencias', 'rrhh_solicitudes', 'rrhh_ausencias'])
     expect(updates()[0]!.payload).toEqual({
       estado: 'aprobada', aprobador_email: 'rrhh1@mpl.hn', resuelto_el: AHORA.toISOString(),
     })
@@ -316,6 +319,58 @@ describe('etapa de RRHH', () => {
       },
       solicitanteEmail: 'ana@mpl.hn',
     })])
+  })
+
+  it('si otra acción borró las ausencias antes de que ganara el estado, se vuelven a escribir', async () => {
+    // Una mini-base: el upsert deja los días; justo antes del update del estado, una cancelación
+    // (que después pierde la carrera) los borra.
+    let diasEnBase = 0
+    const original = doble.escrituras.get.bind(doble.escrituras)
+    doble.escrituras.get = (tabla: string) => {
+      if (tabla === 'rrhh_ausencias') diasEnBase = 3
+      if (tabla === 'rrhh_solicitudes') diasEnBase = 0
+      return original(tabla)
+    }
+    try {
+      conFila({ estado: 'pendiente_rrhh', jefe_aprobo_email: 'jefa@mpl.hn' })
+      como('rrhh1')
+      expect(await aprobarComoRrhh(S1)).toEqual({ ok: true })
+      expect(diasEnBase).toBe(3)
+
+      // Lo mismo con la franja de una diligencia que aprueba el jefe.
+      doble.reiniciar()
+      doble.escrituras.get = (tabla: string) => {
+        if (tabla === 'rrhh_ausencias') diasEnBase = 1
+        if (tabla === 'rrhh_solicitudes') diasEnBase = 0
+        return original(tabla)
+      }
+      carga('employees', EMPLEADOS)
+      carga('portal_users', USUARIOS)
+      conFila(DILIGENCIA)
+      como('jefa')
+      expect(await aprobarComoJefe(S1)).toEqual({ ok: true })
+      expect(diasEnBase).toBe(1)
+    } finally {
+      doble.escrituras.get = original
+    }
+  })
+
+  it('si la segunda escritura de ausencias falla, la aprobación ya ganó: ok y log sin el mensaje', async () => {
+    let escrituras = 0
+    const original = doble.escrituras.get.bind(doble.escrituras)
+    doble.escrituras.get = (tabla: string) => {
+      if (tabla === 'rrhh_ausencias' && ++escrituras === 2) return { data: null, error: { message: 'SECRETO' } }
+      return original(tabla)
+    }
+    try {
+      conFila({ estado: 'pendiente_rrhh', jefe_aprobo_email: 'jefa@mpl.hn' })
+      como('rrhh1')
+      expect(await aprobarComoRrhh(S1)).toEqual({ ok: true })
+      expect(consola).toHaveBeenCalled()
+      expect(JSON.stringify(consola.mock.calls)).not.toContain('SECRETO')
+    } finally {
+      doble.escrituras.get = original
+    }
   })
 
   it('sin saldo al aprobar en RRHH no escribe nada (y el saldo se mira al día de Honduras)', async () => {
@@ -594,6 +649,8 @@ describe('carreras y errores', () => {
     ])
     expect(await aprobarComoRrhh(S1)).toEqual({ ok: false, error: YA_CAMBIO })
     expect(updates()[0]!.filtros).toContain('eq:estado=pendiente_rrhh')
+    // La perdedora no vuelve a escribir sus ausencias (eso es solo de la que gana).
+    expect(m.upserts).toHaveLength(1)
     const borrados = doble.de('rrhh_ausencias', 'delete')
     expect(borrados).toHaveLength(1)
     expect(borrados[0]!.filtros).toEqual([`eq:solicitud_id=${S1}`])
@@ -813,19 +870,22 @@ describe('cancelar', () => {
     expect(updates()).toEqual([])
   })
 
-  it('una salida registrada se cancela solo el mismo día de Honduras, y borra su ausencia', async () => {
+  it('una salida registrada se cancela hoy o antes de su día (en Honduras), y borra su ausencia', async () => {
     const SALIDA = {
       tipo: 'salida_trabajo', estado: 'registrada', dias_habiles: 0, hora_desde: '10:00:00', hora_hasta: '12:00:00',
     }
     como('ana')
-    // Mañana: todavía no.
-    conFila({ ...SALIDA, desde: '2026-10-22', hasta: '2026-10-22' })
-    expect(await cancelarGuiada(S1)).toEqual({ ok: false, error: 'Una salida registrada solo se cancela el mismo día.' })
     // Ayer: ya no.
     conFila({ ...SALIDA, desde: '2026-10-20', hasta: '2026-10-20' })
-    expect(await cancelarGuiada(S1)).toEqual({ ok: false, error: 'Una salida registrada solo se cancela el mismo día.' })
+    expect(await cancelarGuiada(S1)).toEqual({ ok: false, error: 'Una salida registrada de un día que ya pasó no se cancela.' })
     expect(doble.escriturasHechas()).toEqual([])
-    // A las 23:30 del 21 en Honduras ya es el 22 en UTC: sigue siendo el mismo día en Honduras.
+    // Mañana: sí, todavía no ocurrió.
+    conFila({ ...SALIDA, desde: '2026-10-22', hasta: '2026-10-22' })
+    expect(await cancelarGuiada(S1)).toEqual({ ok: true })
+    doble.reiniciar()
+    carga('employees', EMPLEADOS)
+    carga('portal_users', USUARIOS)
+    // A las 23:30 del 21 en Honduras ya es el 22 en UTC: la del 21 sigue siendo de hoy en Honduras.
     vi.setSystemTime(new Date('2026-10-22T05:30:00Z'))
     conFila({ ...SALIDA, desde: '2026-10-21', hasta: '2026-10-21' })
     expect(await cancelarGuiada(S1)).toEqual({ ok: true })

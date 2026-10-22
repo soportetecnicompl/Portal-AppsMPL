@@ -34,7 +34,7 @@ export interface Solicitud {
   excepcion_anticipacion: string
   /**
    * 1 = una etapa (todo lo cargado antes de los permisos guiados), 2 = permisos guiados por etapas.
-   * Opcional en el tipo porque solo lo lee `getSolicitud`: la vía de siempre rechaza las de flujo 2.
+   * Opcional en el tipo porque solo lo lee `getSolicitud`: la vía de siempre solo acepta flujo 1.
    */
   flujo?: 1 | 2
   created_at: string

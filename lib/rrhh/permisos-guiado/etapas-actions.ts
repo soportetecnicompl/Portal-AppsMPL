@@ -102,6 +102,18 @@ async function noSeEscribio(r: 'perdio' | 'error', fila: FilaGuiada, escribioAus
   return { ok: false, error: escribioAusencias ? AUSENCIAS_SIN_ESTADO : NO_SE_PUDO }
 }
 
+/**
+ * Ganada la aprobación, las ausencias se escriben otra vez (upsert idempotente). Entre la primera
+ * escritura y el estado, una cancelación o un rechazo pudo borrarlas antes de perder su propia
+ * carrera: sin esto quedaría una solicitud aprobada sin días. Si falla, la aprobación ya ganó y la
+ * primera escritura existió: se anota sin el mensaje de la base y la respuesta sigue `ok`.
+ */
+async function reescribirTrasGanar(escribir: () => Promise<boolean>, id: string): Promise<void> {
+  if (!(await escribir())) {
+    console.error('[permisos-guiados] la solicitud quedó aprobada pero la segunda escritura de ausencias falló', id)
+  }
+}
+
 function avisarResuelta(ctx: ContextoRrhh, fila: FilaGuiada, resultado: 'aprobada' | 'rechazada') {
   after(() => notificar({
     aviso: { tipo: 'solicitud_resuelta', tipoAusencia: fila.tipo, desde: fila.desde, hasta: fila.hasta, resultado },
@@ -153,15 +165,17 @@ export async function aprobarComoJefe(solicitudId: string, sueldoPropuesto?: Sue
 
   // La diligencia queda aprobada con el jefe: su franja se escribe antes del estado.
   const materializa = siguiente === 'aprobada'
+  let escribirFranja: (() => Promise<boolean>) | null = null
   if (materializa) {
     if (fila.tipo !== 'diligencia_personal' || !fila.hora_desde || !fila.hora_hasta) {
       return { ok: false, error: NO_SE_PUDO }
     }
-    const escrita = await escribirAusenciasPorHoras({
+    const datos = {
       solicitudId: fila.id, employeeId: fila.employee_id, tipo: fila.tipo, fecha: fila.desde,
       horaDesde: fila.hora_desde, horaHasta: fila.hora_hasta, registradoPorEmail: ctx.email,
-    })
-    if (!escrita) {
+    }
+    escribirFranja = () => escribirAusenciasPorHoras(datos)
+    if (!(await escribirFranja())) {
       console.error('[permisos-guiados] no se pudo escribir la ausencia de la diligencia', fila.id)
       return { ok: false, error: NO_SE_PUDO }
     }
@@ -175,6 +189,7 @@ export async function aprobarComoJefe(solicitudId: string, sueldoPropuesto?: Sue
     ...(materializa ? { aprobador_email: ctx.email, resuelto_el: ahora } : {}),
   })
   if (r !== 'ok') return noSeEscribio(r, fila, materializa)
+  if (escribirFranja) await reescribirTrasGanar(escribirFranja, fila.id)
 
   if (materializa) avisarResuelta(ctx, fila, 'aprobada')
   avisarPasoRrhh(ctx, fila)
@@ -230,10 +245,10 @@ export async function aprobarComoRrhh(solicitudId: string, sueldoConfirmado?: Su
     return { ok: false, error: NO_SE_PUDO }
   }
 
-  const escritas = await materializarDias({
+  const escribirDias = () => materializarDias({
     solicitudId: fila.id, employeeId: fila.employee_id, tipo: fila.tipo, fechas, registradoPorEmail: ctx.email,
   })
-  if (!escritas) {
+  if (!(await escribirDias())) {
     console.error('[permisos-guiados] no se pudieron escribir las ausencias', fila.id)
     return { ok: false, error: NO_SE_PUDO }
   }
@@ -245,6 +260,7 @@ export async function aprobarComoRrhh(solicitudId: string, sueldoConfirmado?: Su
     ...(sueldo !== undefined ? { sueldo_confirmado: sueldo } : {}),
   })
   if (r !== 'ok') return noSeEscribio(r, fila, true)
+  await reescribirTrasGanar(escribirDias, fila.id)
 
   avisarResuelta(ctx, fila, 'aprobada')
   revalidatePath(RUTA, 'layout')
@@ -315,7 +331,8 @@ export async function rechazarGuiada(solicitudId: string, motivo: string): Promi
 }
 
 /**
- * Cancela según `puedeCancelar`. Una `registrada` (salida por trabajo) solo el mismo día en Honduras.
+ * Cancela según `puedeCancelar`. Una `registrada` (salida por trabajo) solo si su día es hoy o
+ * después, en Honduras.
  * Sus ausencias se borran ANTES del estado, desde cualquier estado (si quedaran, el saldo y la
  * planilla seguirían contando días que no se tomaron), y otra vez después. Cancelar no avisa.
  */
@@ -333,8 +350,9 @@ export async function cancelarGuiada(solicitudId: string): Promise<Resultado> {
     jefeAproboEmail: fila.jefe_aprobo_email,
   })
   if (!puede) return { ok: false, error: 'No puedes cancelar esta solicitud.' }
-  if (fila.estado === 'registrada' && fila.desde !== fechaEnHonduras()) {
-    return { ok: false, error: 'Una salida registrada solo se cancela el mismo día.' }
+  // Fechas YYYY-MM-DD: el orden de texto es el de calendario.
+  if (fila.estado === 'registrada' && fila.desde < fechaEnHonduras()) {
+    return { ok: false, error: 'Una salida registrada de un día que ya pasó no se cancela.' }
   }
 
   // Desde cualquier estado: también una pendiente_rrhh puede tener ausencias de una aprobación a medias.

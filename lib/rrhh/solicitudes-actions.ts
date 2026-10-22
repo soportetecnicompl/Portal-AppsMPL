@@ -24,6 +24,7 @@ type Resultado<T = unknown> = ({ ok: true } & T) | { ok: false; error: string }
 /**
  * Una solicitud guiada (`flujo = 2`) se resuelve por etapas en `permisos-guiado/etapas-actions.ts`.
  * Esta vía es de una etapa: si la aceptara, una jefatura la aprobaría del todo saltándose a RRHH.
+ * Solo acepta `flujo === 1`: una fila sin la columna (o con otro valor) se rechaza, falla cerrado.
  */
 const POR_ETAPAS = 'Esta solicitud se resuelve por etapas: usa los botones de su etapa.'
 
@@ -171,7 +172,7 @@ export async function resolverSolicitud(
 
   const solicitud = await getSolicitud(alcance, solicitudId)
   if (!solicitud) return { ok: false, error: 'La solicitud no existe o está fuera de tu alcance' }
-  if (solicitud.flujo === 2) return { ok: false, error: POR_ETAPAS }
+  if (solicitud.flujo !== 1) return { ok: false, error: POR_ETAPAS }
 
   const decision = puedeAccionar(solicitud, siguiente, {
     email,
@@ -431,7 +432,7 @@ export async function editarSolicitud(
 
   const solicitud = await getSolicitud(alcance, solicitudId)
   if (!solicitud) return { ok: false, error: 'La solicitud no existe o está fuera de tu alcance' }
-  if (solicitud.flujo === 2) return { ok: false, error: POR_ETAPAS }
+  if (solicitud.flujo !== 1) return { ok: false, error: POR_ETAPAS }
 
   // "Propia" es de quien la pidió, y se compara por el correo del solicitante — no por el alcance.
   // Con alcance 'todos' cualquier fila "le alcanza" a quien administra, y eso no la vuelve suya.

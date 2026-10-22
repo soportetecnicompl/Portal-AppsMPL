@@ -5,7 +5,7 @@
  * leen la solicitud con el alcance del actor y después preguntan acá. Lo que no se sabe sin IO
  * —si hay jefe vigente, si el actor está en la cadena de mando— lo calcula el llamador y entra
  * como argumento; la regla la decide este módulo. Lo único que queda del todo al llamador (que una
- * salida se cancele el mismo día) está anotado en su función.
+ * salida no se cancele después de su día) está anotado en su función.
  *
  * Dos flujos conviven en `rrhh_solicitudes.flujo`: `1` es la etapa única de siempre (se delega en
  * `puedeAccionar` sin tocarlo) y `2` son los permisos guiados, con etapa de jefe y, según el tipo,
@@ -209,8 +209,8 @@ export function puedeResolverEtapa(args: {
  *    equivocó, RRHH rechaza en la segunda etapa) y RRHH, para lo pendiente, rechaza.
  *  - `aprobada`: admin_rrhh con `canApprove`; en una diligencia, también el jefe que la aprobó, con `canApprove`
  *    (`jefeAproboEmail`, la columna `jefe_aprobo_email`). Sin ese correo, el jefe no cancela.
- *  - `registrada` (salida por trabajo): solo quien la registró. QUEDA AL LLAMADOR que sea el
- *    mismo día en Honduras: este módulo no tiene la fecha.
+ *  - `registrada` (salida por trabajo): solo quien la registró. QUEDA AL LLAMADOR que su día
+ *    sea hoy o después, en Honduras: este módulo no tiene la fecha.
  *  - Flujo 1 no se cancela por esta vía: sigue con `puedeAccionar` y sus acciones de siempre.
  */
 export function puedeCancelar(args: {

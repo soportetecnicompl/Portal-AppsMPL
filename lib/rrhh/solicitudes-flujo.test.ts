@@ -101,14 +101,22 @@ describe('la vía de siempre no toca una solicitud guiada (flujo 2)', () => {
 })
 
 describe('una solicitud flujo 1 se sigue resolviendo en una etapa', () => {
-  it('pendiente → aprobada de una vez, con sus ausencias, con flujo 1 explícito o sin la columna', async () => {
-    for (const extra of [{ flujo: 1 }, {}]) {
-      doble.reiniciar()
+  it('pendiente → aprobada de una vez, con sus ausencias', async () => {
+    m.getSolicitud.mockResolvedValue(solicitud({ flujo: 1 }))
+    expect(await resolverSolicitud(T1, 'aprobada')).toEqual({ ok: true })
+    expect(doble.de('rrhh_ausencias', 'insert')).toHaveLength(1)
+    expect(doble.de('rrhh_solicitudes', 'update')[0]?.payload).toMatchObject({ estado: 'aprobada' })
+  })
+
+  it('sin la columna flujo o con otro valor, la vía de siempre no la toca (falla cerrado)', async () => {
+    for (const extra of [{}, { flujo: null }, { flujo: 3 }, { flujo: '1' }]) {
       m.getSolicitud.mockResolvedValue(solicitud(extra))
-      expect(await resolverSolicitud(T1, 'aprobada')).toEqual({ ok: true })
-      expect(doble.de('rrhh_ausencias', 'insert')).toHaveLength(1)
-      expect(doble.de('rrhh_solicitudes', 'update')[0]?.payload).toMatchObject({ estado: 'aprobada' })
+      expect(await resolverSolicitud(T1, 'aprobada'), JSON.stringify(extra)).toEqual({ ok: false, error: POR_ETAPAS })
+      m.email = 'ana@mpl.hn'
+      expect(await editarSolicitud(T1, edicion), JSON.stringify(extra)).toEqual({ ok: false, error: POR_ETAPAS })
+      m.email = 'jefa@mpl.hn'
     }
+    expect(doble.escriturasHechas()).toEqual([])
   })
 
   it('la persona edita su flujo 1 pendiente como siempre', async () => {

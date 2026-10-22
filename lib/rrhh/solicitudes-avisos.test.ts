@@ -58,7 +58,7 @@ const solicitud = (extra: Record<string, unknown> = {}) => ({
   hasta: '2026-11-06', dias_habiles: 5, motivo: 'CONFIDENCIAL', solicitante_email: 'ana@mpl.hn',
   aprobador_email: '', resolucion: '', resuelto_el: null, modificado_por_email: '',
   modificado_en: null, motivo_modificacion: '', excepcion_anticipacion: '',
-  created_at: '2026-10-10T15:00:00Z', ...extra,
+  created_at: '2026-10-10T15:00:00Z', flujo: 1, ...extra,
 })
 
 const datos = {
