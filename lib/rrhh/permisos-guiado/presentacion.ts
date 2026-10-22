@@ -23,12 +23,14 @@ export function etiquetaSueldo(s: {
   return null
 }
 
+const NBSP = String.fromCharCode(0xa0)
+
 /**
  * Un día YYYY-MM-DD legible ("23 de oct de 2026"). Al mediodía UTC: cae en el mismo día en Honduras.
  * Con espacios duros para que la fecha no se parta en dos líneas en el celular.
  */
 export function fechaDeDia(dia: string): string {
-  return fechaCorta(`${dia}T12:00:00Z`).replace(/ /g, ' ')
+  return fechaCorta(`${dia}T12:00:00Z`).replace(/ /g, NBSP)
 }
 
 /**
