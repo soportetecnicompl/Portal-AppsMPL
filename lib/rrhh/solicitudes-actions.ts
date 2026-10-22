@@ -234,7 +234,7 @@ export async function resolverSolicitud(
           periodo_id: null,
           registrado_por_email: email,
         })),
-        { onConflict: 'employee_id,fecha,tipo', ignoreDuplicates: true },
+        { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true },
       )
     if (errorAusencias) {
       return { ok: false, error: `No se pudieron registrar las ausencias: ${errorAusencias.message}` }
@@ -326,7 +326,7 @@ export async function registrarAusenciaDirecta(datos: {
         registrado_por_email: email,
         notas: datos.notas?.trim() ?? '',
       })),
-      { onConflict: 'employee_id,fecha,tipo', ignoreDuplicates: true },
+      { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true },
     )
   if (error) return { ok: false, error: `No se pudieron registrar las ausencias: ${error.message}` }
 
@@ -525,7 +525,7 @@ export async function editarSolicitud(
           periodo_id: null,
           registrado_por_email: email,
         })),
-        { onConflict: 'employee_id,fecha,tipo', ignoreDuplicates: true },
+        { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true },
       )
     if (errorAusencias) {
       return {

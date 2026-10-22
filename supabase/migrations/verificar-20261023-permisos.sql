@@ -10,7 +10,7 @@
 -- default de cada columna, y los permisos con has_*_privilege (lo que Postgres decide de verdad).
 -- Las definiciones esperadas son el texto de Postgres 15; si una version futura lo imprime distinto,
 -- el chequeo dira FALLA con el texto sano: compararlo a ojo antes de alarmarse. Las tablas se buscan
--- con to_regclass: si falta una tabla o una columna, el verificador igual devuelve sus dieciseis filas
+-- con to_regclass: si falta una tabla o una columna, el verificador igual devuelve sus diecisiete filas
 -- (con FALLA) en vez de cortarse con un error.
 --
 -- El chequeo 16 mira DATOS: justo despues de la migracion, todas las solicitudes son de flujo 1. Una
@@ -211,6 +211,20 @@ with chequeos as (
          -- Por to_jsonb y no por la columna: sin `flujo` este chequeo dice FALLA en vez de cortar el verificador.
          (select count(*)::int from rrhh_solicitudes s where (to_jsonb(s) ->> 'flujo') is distinct from '1'),
          0, 'Las pendientes de hoy se siguen resolviendo en una etapa, como cuando se pidieron'
+  union all
+  select 17, 'rrhh_ausencias: el indice unico de 4 columnas NULLS NOT DISTINCT (completo y valido) y el unique viejo de 3 columnas TODAVIA presente',
+         (select count(*)::int
+            from pg_index i
+           where i.indexrelid = to_regclass('public.rrhh_ausencias_una_por_dia_y_hora')
+             and i.indrelid = to_regclass('public.rrhh_ausencias')
+             and i.indisunique and i.indnullsnotdistinct and i.indisvalid and i.indisready
+             and regexp_replace(pg_get_indexdef(i.indexrelid), '\s+', ' ', 'g')
+                 = 'CREATE UNIQUE INDEX rrhh_ausencias_una_por_dia_y_hora ON public.rrhh_ausencias USING btree (employee_id, fecha, tipo, hora_desde) NULLS NOT DISTINCT')
+         + (select count(*)::int from pg_constraint c
+             where c.conrelid = to_regclass('public.rrhh_ausencias') and c.contype = 'u'
+               and c.conname = 'rrhh_ausencias_employee_id_fecha_tipo_key'
+               and pg_get_constraintdef(c.oid) = 'UNIQUE (employee_id, fecha, tipo)'),
+         2, 'Los upserts desplegados usan on conflict de 4 columnas y sin ese indice fallan con 42P10; el de 3 lo quita recien la Task 5 (despues este chequeo dira FALLA a proposito)'
 )
 select orden, chequeo, obtenido, esperado,
        case when obtenido = esperado then 'OK' else 'FALLA' end as veredicto,

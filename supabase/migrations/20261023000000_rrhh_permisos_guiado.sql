@@ -31,6 +31,15 @@
 --  * CONFLICTO CONOCIDO con la rama de casos de RRHH (PR #108): esa migración agrega `caso_novedad`
 --    al mismo CHECK de rrhh_notificaciones. La que se corra DESPUÉS tiene que recrearlo con los dos
 --    conjuntos; si no, el CHECK rechaza los tipos de la otra hasta reconciliarlo.
+--  * rrhh_ausencias: se AGREGA un índice único (employee_id, fecha, tipo, hora_desde) NULLS NOT
+--    DISTINCT y se CONSERVA el unique viejo de 3 columnas (que todavía impide dos diligencias el
+--    mismo día). Orden en dos pasos para no romper nada entre el SQL y el despliegue:
+--      1. esta migración agrega el índice de 4 columnas (con el de 3 presente es redundante);
+--      2. la PR 1 cambia los upserts a `on conflict (employee_id, fecha, tipo, hora_desde)`;
+--      3. PENDIENTE DE LA TASK 5: su migración quita `rrhh_ausencias_employee_id_fecha_tipo_key`
+--         cuando el código que corre ya usa las 4 columnas, antes de la primera diligencia.
+--    El solapamiento de horas de la misma persona y día NO lo impide la base (haría falta
+--    btree_gist): lo rechaza la acción (Tasks 4 y 5).
 --  * rrhh_eventos_calendario.solicitud_id va en cascada: solo se borra una solicitud cuando se borra
 --    a la persona entera, y para entonces sus eventos de Google se limpian a mano.
 
@@ -103,6 +112,16 @@ alter table rrhh_ausencias add constraint rrhh_ausencias_tipo_check check (
   tipo in ('vacaciones', 'permiso_con_sueldo', 'permiso_sin_sueldo', 'home_office',
            'incapacidad', 'falta_injustificada', 'diligencia_personal', 'salida_trabajo')
 );
+
+-- La unicidad que deja dos diligencias el mismo día a distinta hora. NULLS NOT DISTINCT: en los
+-- tipos de día completo (hora_desde nula) sigue siendo una fila por persona, día y tipo. Se recrea
+-- siempre: con `if not exists`, un índice del mismo nombre sin UNIQUE sobreviviría a la re-corrida.
+-- El unique viejo (employee_id, fecha, tipo) SE CONSERVA a propósito: el código desplegado hace
+-- `on conflict (employee_id, fecha, tipo)` y sin ese índice exacto falla con 42P10. La PR 1 pasa los
+-- upserts a 4 columnas; la Task 5 lo quita con su propia migración, antes de la primera diligencia.
+drop index if exists rrhh_ausencias_una_por_dia_y_hora;
+create unique index rrhh_ausencias_una_por_dia_y_hora
+  on rrhh_ausencias (employee_id, fecha, tipo, hora_desde) nulls not distinct;
 
 alter table rrhh_ausencias drop constraint if exists rrhh_ausencias_por_horas;
 alter table rrhh_ausencias add constraint rrhh_ausencias_por_horas check (

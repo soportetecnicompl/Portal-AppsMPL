@@ -82,7 +82,7 @@ describe('las acciones de solicitudes', () => {
   it('la materialización es idempotente', () => {
     const c = codigo(bloque('resolverSolicitud'))
     expect(c).toContain('ignoreDuplicates: true')
-    expect(c).toContain("onConflict: 'employee_id,fecha,tipo'")
+    expect(c).toContain("onConflict: 'employee_id,fecha,tipo,hora_desde'")
   })
 
   it('cancelar una aprobada revierte sus ausencias', () => {

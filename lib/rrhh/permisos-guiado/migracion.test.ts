@@ -112,6 +112,26 @@ describe('la migración de los permisos guiados', () => {
     )
   })
 
+  it('rrhh_ausencias: índice único de 4 columnas nulls not distinct, recreado siempre, y el unique de 3 se conserva', () => {
+    expect(codigo).toContain('drop index if exists rrhh_ausencias_una_por_dia_y_hora;')
+    expect(codigo).toMatch(
+      /create unique index rrhh_ausencias_una_por_dia_y_hora\s+on rrhh_ausencias \(employee_id, fecha, tipo, hora_desde\) nulls not distinct;/,
+    )
+    // La quita del unique de 3 columnas es de la Task 5, cuando el código ya usa las 4.
+    expect(codigo).not.toMatch(/drop constraint if exists rrhh_ausencias_employee_id_fecha_tipo_key/)
+    expect(codigo).not.toMatch(/rrhh_ausencias_employee_id_fecha_tipo_key/)
+  })
+
+  it('ningún upsert de rrhh_ausencias usa el onConflict de 3 columnas', () => {
+    for (const ruta of ['lib/rrhh/solicitudes-actions.ts', 'lib/rrhh/incapacidades-actions.ts']) {
+      const fuente = readFileSync(ruta, 'utf8')
+      expect(fuente, ruta).not.toContain("onConflict: 'employee_id,fecha,tipo'")
+      expect(fuente, ruta).toContain("onConflict: 'employee_id,fecha,tipo,hora_desde'")
+    }
+    const n = readFileSync('lib/rrhh/solicitudes-actions.ts', 'utf8').split("onConflict: 'employee_id,fecha,tipo,hora_desde'").length - 1
+    expect(n).toBe(3)
+  })
+
   it('el destino solo en una salida por trabajo', () => {
     expect(check('rrhh_solicitudes', 'rrhh_solicitudes_destino')).toBe(" destino is null or tipo = 'salida_trabajo' ")
   })
@@ -168,11 +188,11 @@ describe('la migración de los permisos guiados', () => {
     expect(codigo).not.toMatch(/insert into rrhh_politicas/i)
   })
 
-  it('el verificador cubre los dieciséis chequeos y exige el default de flujo', () => {
-    for (let n = 1; n <= 16; n++) {
+  it('el verificador cubre los diecisiete chequeos y exige el default de flujo', () => {
+    for (let n = 1; n <= 17; n++) {
       expect(VERIFICADOR, `falta el chequeo ${n}`).toMatch(new RegExp(`select ${n}(,| as orden)`))
     }
-    expect(VERIFICADOR).not.toMatch(/select 17(,| as orden)/)
+    expect(VERIFICADOR).not.toMatch(/select 18(,| as orden)/)
     expect(VERIFICADOR).toMatch(/'flujo', 'smallint', true, '1'/)
   })
 })

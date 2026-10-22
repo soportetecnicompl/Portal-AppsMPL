@@ -218,7 +218,7 @@ describe('las acciones de incapacidades', () => {
     expect(i, 'no existe asegurarDias').toBeGreaterThan(-1)
     const c = codigo(fuente.slice(i, fuente.indexOf('\nexport async function ', i)))
 
-    expect(c).toContain("onConflict: 'employee_id,fecha,tipo'")
+    expect(c).toContain("onConflict: 'employee_id,fecha,tipo,hora_desde'")
     expect(c).not.toContain('ignoreDuplicates')
     expect(c).toContain('incapacidad_id')
   })
