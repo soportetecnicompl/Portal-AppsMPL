@@ -10,16 +10,16 @@
 -- default de cada columna, y los permisos con has_*_privilege (lo que Postgres decide de verdad).
 -- Las definiciones esperadas son el texto de Postgres 15; si una version futura lo imprime distinto,
 -- el chequeo dira FALLA con el texto sano: compararlo a ojo antes de alarmarse. Las tablas se buscan
--- con to_regclass: si falta una tabla o una columna, el verificador igual devuelve sus diecisiete filas
+-- con to_regclass: si falta una tabla o una columna, el verificador igual devuelve sus dieciocho filas
 -- (con FALLA) en vez de cortarse con un error.
 --
 -- El chequeo 16 mira DATOS: justo despues de la migracion, todas las solicitudes son de flujo 1. Una
 -- vez desplegado el PR, las solicitudes guiadas nacen con flujo 2 y ese chequeo deja de aplicar.
 --
--- El chequeo 17 es del SEGUNDO paso (20261023000001, que corre DESPUES de desplegar): entre la
--- primera migracion y ese archivo dice FALLA con obtenido 11 (el unique de 3 columnas sigue ahi), y
--- es lo esperado. Antes de desplegar, los chequeos 1 a 16 tienen que decir OK; despues de
--- 20261023000001, los 17.
+-- El chequeo 17 va en dos filas. 17a (orden 17): el indice unico de 4 columnas; tiene que decir OK
+-- ANTES de desplegar el PR 1. 17b (orden 18): ningun unique de 3 columnas; es del SEGUNDO paso
+-- (20261023000001, que corre con el despliegue del PR 2) y hasta entonces dice FALLA con obtenido 1,
+-- a proposito. Antes de desplegar el PR 1: filas 1 a 17 OK. Despues de 20261023000001: las 18.
 
 with chequeos as (
   select 1 as orden,
@@ -79,13 +79,13 @@ with chequeos as (
            where regexp_replace(pg_get_constraintdef(c.oid), '\s+', ' ', 'g') = esperados.definicion),
          2, 'Sin los tipos nuevos, aprobar una diligencia falla al escribir su ausencia'
   union all
-  select 5, 'rrhh_notificaciones: el check de tipo tiene los seis de siempre y los dos nuevos (definicion completa)',
+  select 5, 'rrhh_notificaciones: el check de tipo tiene los seis de siempre, caso_novedad (casos) y los dos nuevos (definicion completa)',
          (select count(*)::int
             from pg_constraint c
            where c.conname = 'rrhh_notificaciones_tipo_check'
              and c.conrelid = to_regclass('public.rrhh_notificaciones') and c.contype = 'c' and c.convalidated
              and regexp_replace(pg_get_constraintdef(c.oid), '\s+', ' ', 'g')
-                 = $e$CHECK ((tipo = ANY (ARRAY['solicitud_nueva'::text, 'solicitud_resuelta'::text, 'incapacidad_nueva'::text, 'incapacidad_resuelta'::text, 'tramite_nuevo'::text, 'tramite_resuelto'::text, 'solicitud_paso_rrhh'::text, 'salida_registrada'::text])))$e$),
+                 = $e$CHECK ((tipo = ANY (ARRAY['solicitud_nueva'::text, 'solicitud_resuelta'::text, 'incapacidad_nueva'::text, 'incapacidad_resuelta'::text, 'tramite_nuevo'::text, 'tramite_resuelto'::text, 'caso_novedad'::text, 'solicitud_paso_rrhh'::text, 'salida_registrada'::text])))$e$),
          1, 'Sin los tipos nuevos el aviso a RRHH no se guarda; sin los viejos, la campana de hoy deja de avisar'
   union all
   select 6, 'Ningun OTRO check (con otro nombre) restringe tipo o estado en solicitudes, ausencias o notificaciones',
@@ -217,24 +217,25 @@ with chequeos as (
          (select count(*)::int from rrhh_solicitudes s where (to_jsonb(s) ->> 'flujo') is distinct from '1'),
          0, 'Las pendientes de hoy se siguen resolviendo en una etapa, como cuando se pidieron'
   union all
-  select 17, 'rrhh_ausencias: el indice unico de 4 columnas NULLS NOT DISTINCT (completo y valido) y NINGUN unique de 3 columnas (employee_id, fecha, tipo)',
-         -- 1 por el indice de 4 columnas; 10 por cada indice unico (de constraint o suelto, con o sin
-         -- predicado) sobre exactamente esas tres columnas. Solo 1 es OK.
+  select 17, '17a rrhh_ausencias: el indice unico de 4 columnas NULLS NOT DISTINCT existe, completo y valido',
          (select count(*)::int
             from pg_index i
            where i.indexrelid = to_regclass('public.rrhh_ausencias_una_por_dia_y_hora')
              and i.indrelid = to_regclass('public.rrhh_ausencias')
              and i.indisunique and i.indnullsnotdistinct and i.indisvalid and i.indisready
              and regexp_replace(pg_get_indexdef(i.indexrelid), '\s+', ' ', 'g')
-                 = 'CREATE UNIQUE INDEX rrhh_ausencias_una_por_dia_y_hora ON public.rrhh_ausencias USING btree (employee_id, fecha, tipo, hora_desde) NULLS NOT DISTINCT')
-         + 10 * (select count(*)::int from pg_index u
-                  where u.indrelid = to_regclass('public.rrhh_ausencias') and u.indisunique
-                    and (select array_agg(a.attname order by a.attname)
-                           from pg_attribute a
-                          where a.attrelid = u.indrelid and a.attnum = any(u.indkey))
-                        = array['employee_id', 'fecha', 'tipo']::name[]
-                    and u.indnatts = 3),
-         1, 'Los upserts usan on conflict de 4 columnas; con un unique de 3 columnas dos diligencias del mismo dia a distinta hora chocan. Lo quita 20261023000001, que corre DESPUES de desplegar: entre el despliegue y ese archivo este chequeo dice FALLA (obtenido 11) a proposito'
+                 = 'CREATE UNIQUE INDEX rrhh_ausencias_una_por_dia_y_hora ON public.rrhh_ausencias USING btree (employee_id, fecha, tipo, hora_desde) NULLS NOT DISTINCT'),
+         1, 'Los upserts desplegados usan on conflict de 4 columnas y sin este indice fallan con 42P10: tiene que decir OK ANTES de desplegar'
+  union all
+  select 18, '17b rrhh_ausencias: NINGUN indice unico (de constraint o suelto, con o sin predicado) sobre exactamente (employee_id, fecha, tipo)',
+         (select count(*)::int from pg_index u
+           where u.indrelid = to_regclass('public.rrhh_ausencias') and u.indisunique
+             and (select array_agg(a.attname order by a.attname)
+                    from pg_attribute a
+                   where a.attrelid = u.indrelid and a.attnum = any(u.indkey))
+                 = array['employee_id', 'fecha', 'tipo']::name[]
+             and u.indnatts = 3),
+         0, 'Con un unique de 3 columnas dos diligencias del mismo dia a distinta hora chocan. Lo quita 20261023000001, que corre con el despliegue del PR 2: hasta entonces este chequeo dice FALLA (obtenido 1) a proposito'
 )
 select orden, chequeo, obtenido, esperado,
        case when obtenido = esperado then 'OK' else 'FALLA' end as veredicto,

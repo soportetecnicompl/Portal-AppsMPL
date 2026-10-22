@@ -13,7 +13,8 @@
 --    registrada), las horas, el destino, el sueldo propuesto y el confirmado, quién aprobó como jefe
 --    y cuándo, y `flujo`.
 --  * rrhh_ausencias: los dos tipos por horas y sus horas.
---  * rrhh_notificaciones: el CHECK de tipo se recrea con los seis tipos de 20261018 más
+--  * rrhh_notificaciones: el CHECK de tipo se recrea con los seis tipos de 20261018, caso_novedad
+--    (de 20261022, casos de RRHH) y
 --    solicitud_paso_rrhh y salida_registrada.
 -- Crea: rrhh_eventos_calendario (la cola de eventos de Google Calendar) y google_calendarios (el
 -- calendario compartido de cada empresa). RLS activada sin políticas y grant solo a service_role,
@@ -28,16 +29,18 @@
 --  * sueldo_propuesto y sueldo_confirmado nulos son válidos: nulo = todavía no se decidió.
 --  * El máximo de horas de una diligencia (`diligencia.max_horas`, 4 por defecto) lo lee el código de
 --    rrhh_politicas y NO se siembra: la unidad de esa tabla no tiene horas, y sin fila vale 4.
---  * CONFLICTO CONOCIDO con la rama de casos de RRHH (PR #108): esa migración agrega `caso_novedad`
---    al mismo CHECK de rrhh_notificaciones. La que se corra DESPUÉS tiene que recrearlo con los dos
---    conjuntos; si no, el CHECK rechaza los tipos de la otra hasta reconciliarlo.
+--  * ORDEN OBLIGATORIO CON LA MIGRACIÓN DE CASOS (PR #108): 20261022 (casos) se corre PRIMERO y
+--    20261023 (este archivo) se corre DESPUÉS. Las dos recrean el CHECK de tipo de rrhh_notificaciones;
+--    este incluye los nueve tipos (los seis de 20261018, caso_novedad y los dos nuevos). Si casos se
+--    corriera después, su CHECK de siete tipos borraría solicitud_paso_rrhh y salida_registrada hasta
+--    volver a correr este archivo (es idempotente).
 --  * rrhh_ausencias: se AGREGA un índice único (employee_id, fecha, tipo, hora_desde) NULLS NOT
 --    DISTINCT y se CONSERVA el unique viejo de 3 columnas (que todavía impide dos diligencias el
 --    mismo día). Orden en dos pasos para no romper nada entre el SQL y el despliegue:
 --      1. esta migración agrega el índice de 4 columnas (con el de 3 presente es redundante);
 --      2. la PR 1 cambia los upserts a `on conflict (employee_id, fecha, tipo, hora_desde)`;
 --      3. 20261023000001_rrhh_ausencias_quita_unique3.sql quita `rrhh_ausencias_employee_id_fecha_tipo_key`
---         DESPUÉS de desplegar el código que ya usa las 4 columnas, antes de la primera diligencia.
+--         con el despliegue del PR 2 (DESPUÉS del código que ya usa las 4 columnas; no con el PR 1).
 --    El solapamiento de horas de la misma persona y día NO lo impide la base (haría falta
 --    btree_gist): lo rechaza la acción (Tasks 4 y 5).
 --  * rrhh_eventos_calendario.solicitud_id va en cascada: solo se borra una solicitud cuando se borra
@@ -118,7 +121,7 @@ alter table rrhh_ausencias add constraint rrhh_ausencias_tipo_check check (
 -- siempre: con `if not exists`, un índice del mismo nombre sin UNIQUE sobreviviría a la re-corrida.
 -- El unique viejo (employee_id, fecha, tipo) SE CONSERVA a propósito: el código desplegado hace
 -- `on conflict (employee_id, fecha, tipo)` y sin ese índice exacto falla con 42P10. La PR 1 pasa los
--- upserts a 4 columnas; la Task 5 lo quita con su propia migración, antes de la primera diligencia.
+-- upserts a 4 columnas; 20261023000001 lo quita con el despliegue del PR 2.
 drop index if exists rrhh_ausencias_una_por_dia_y_hora;
 create unique index rrhh_ausencias_una_por_dia_y_hora
   on rrhh_ausencias (employee_id, fecha, tipo, hora_desde) nulls not distinct;
@@ -132,12 +135,12 @@ alter table rrhh_ausencias add constraint rrhh_ausencias_por_horas check (
 
 
 -- ──────────────────────────────────────────────────────────────
--- 4. rrhh_notificaciones: los dos tipos nuevos, sin perder ninguno de 20261018.
+-- 4. rrhh_notificaciones: los dos tipos nuevos, sin perder ninguno de 20261018 ni caso_novedad (20261022).
 -- ──────────────────────────────────────────────────────────────
 alter table rrhh_notificaciones drop constraint if exists rrhh_notificaciones_tipo_check;
 alter table rrhh_notificaciones add constraint rrhh_notificaciones_tipo_check check (
   tipo in ('solicitud_nueva', 'solicitud_resuelta', 'incapacidad_nueva', 'incapacidad_resuelta',
-           'tramite_nuevo', 'tramite_resuelto', 'solicitud_paso_rrhh', 'salida_registrada')
+           'tramite_nuevo', 'tramite_resuelto', 'caso_novedad', 'solicitud_paso_rrhh', 'salida_registrada')
 );
 
 

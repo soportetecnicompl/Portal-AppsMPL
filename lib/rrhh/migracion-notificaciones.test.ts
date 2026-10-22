@@ -26,9 +26,11 @@ describe('la migración de rrhh_notificaciones', () => {
     ])
   })
 
-  it('la última migración que recrea el CHECK de tipo tiene exactamente TIPOS_NOTIFICACION', () => {
+  it('la última migración que recrea el CHECK de tipo tiene TIPOS_NOTIFICACION más los tipos de ramas pendientes', () => {
     // Las migraciones posteriores (permisos guiados, …) recrean el CHECK con todos los tipos: la que
-    // vale en la base es la de nombre más alto.
+    // vale en la base es la de nombre más alto. Diferencia documentada y ÚNICA: `caso_novedad` es de la
+    // migración de casos (20261022, PR #108), que corre antes; en este código aún no existe el tipo.
+    const PENDIENTES_DE_OTRA_RAMA = ['caso_novedad']
     const ultima = readdirSync('supabase/migrations')
       .filter((f) => /^\d{14}_.*\.sql$/.test(f))
       .sort()
@@ -36,7 +38,7 @@ describe('la migración de rrhh_notificaciones', () => {
       .filter((t): t is string[] => t !== null)
       .at(-1)
     expect(ultima, 'ninguna migración define el CHECK de tipo').toBeDefined()
-    expect(ultima).toEqual([...TIPOS_NOTIFICACION].sort())
+    expect(ultima).toEqual([...new Set([...TIPOS_NOTIFICACION, ...PENDIENTES_DE_OTRA_RAMA])].sort())
   })
 
   it('ni anon ni authenticated reciben nada', () => {

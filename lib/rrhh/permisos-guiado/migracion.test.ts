@@ -176,11 +176,29 @@ describe('la migración de los permisos guiados', () => {
     for (const t of NUEVAS) expect(TABLAS_CON_EMPRESA, t).toContain(t)
   })
 
-  it('el CHECK de rrhh_notificaciones se recrea con los tipos de TIPOS_NOTIFICACION, incluidos los dos nuevos', () => {
+  it('el CHECK de rrhh_notificaciones se recrea con TIPOS_NOTIFICACION más caso_novedad (de la migración de casos)', () => {
     expect(TIPOS_NOTIFICACION).toContain('solicitud_paso_rrhh')
     expect(TIPOS_NOTIFICACION).toContain('salida_registrada')
+    // 20261022 (casos, PR #108) agrega `caso_novedad` al mismo CHECK y corre ANTES: si este no lo
+    // incluyera, la campana de casos dejaría de guardar avisos. Exactamente esa diferencia, ninguna otra.
     expect(valoresDelCheck('rrhh_notificaciones', 'rrhh_notificaciones_tipo_check', 'tipo')).toEqual(
-      [...TIPOS_NOTIFICACION].sort(),
+      [...new Set([...TIPOS_NOTIFICACION, 'caso_novedad'])].sort(),
+    )
+  })
+
+  it('el encabezado fija el orden: 20261022 (casos) PRIMERO y esta DESPUÉS', () => {
+    const encabezado = SQL.split(/\r?\n/).filter(l => l.startsWith('--')).join(' ')
+    expect(encabezado).toMatch(/20261022[^.]*PRIMERO/)
+    expect(encabezado).toMatch(/20261023[^.]*DESPUÉS/)
+  })
+
+  it('el chequeo 5 del verificador exige los nueve tipos, caso_novedad incluido', () => {
+    const i = VERIFICADOR.indexOf('select 5,')
+    const c5 = VERIFICADOR.slice(i, VERIFICADOR.indexOf('select 6,'))
+    expect(c5).toContain(
+      "ARRAY['solicitud_nueva'::text, 'solicitud_resuelta'::text, 'incapacidad_nueva'::text, " +
+      "'incapacidad_resuelta'::text, 'tramite_nuevo'::text, 'tramite_resuelto'::text, 'caso_novedad'::text, " +
+      "'solicitud_paso_rrhh'::text, 'salida_registrada'::text]",
     )
   })
 
@@ -188,11 +206,11 @@ describe('la migración de los permisos guiados', () => {
     expect(codigo).not.toMatch(/insert into rrhh_politicas/i)
   })
 
-  it('el verificador cubre los diecisiete chequeos y exige el default de flujo', () => {
-    for (let n = 1; n <= 17; n++) {
+  it('el verificador cubre las dieciocho filas (el 17 partido en 17a y 17b) y exige el default de flujo', () => {
+    for (let n = 1; n <= 18; n++) {
       expect(VERIFICADOR, `falta el chequeo ${n}`).toMatch(new RegExp(`select ${n}(,| as orden)`))
     }
-    expect(VERIFICADOR).not.toMatch(/select 18(,| as orden)/)
+    expect(VERIFICADOR).not.toMatch(/select 19(,| as orden)/)
     expect(VERIFICADOR).toMatch(/'flujo', 'smallint', true, '1'/)
   })
 })
@@ -215,25 +233,42 @@ describe('la migración que quita el unique de 3 columnas de rrhh_ausencias (202
     ])
   })
 
-  it('su encabezado dice que corre DESPUÉS de desplegar el código con on conflict de 4 columnas', () => {
+  it('su encabezado: corre con el despliegue del PR 2, DESPUÉS del código de 4 columnas, y sin rollback de código', () => {
     const encabezado = fuente.split(/\r?\n/).filter(l => l.startsWith('--')).join(' ')
     expect(encabezado).toMatch(/DESPUÉS de desplegar/)
     expect(encabezado).toContain('employee_id,fecha,tipo,hora_desde')
     expect(encabezado).toContain('42P10')
+    expect(encabezado).toMatch(/NO se corre con el PR 1/)
+    expect(encabezado).toMatch(/despliegue del PR 2/)
+    expect(encabezado).toMatch(/rollback de código[^.]*recrear el unique de 3 columnas/)
   })
 
-  it('el chequeo 17 exige el índice de 4 columnas y que NO quede ningún unique de 3 columnas', () => {
-    const i = VERIFICADOR.indexOf('select 17,')
-    expect(i).toBeGreaterThan(-1)
-    const c17 = VERIFICADOR.slice(i).replace(/\s+/g, ' ')
-    expect(c17).toContain(
+  /** El texto de la fila `select n,` del verificador, hasta la siguiente. */
+  const fila = (n: number) => {
+    const i = VERIFICADOR.indexOf(`select ${n},`)
+    expect(i, `no está el chequeo ${n}`).toBeGreaterThan(-1)
+    const fin = VERIFICADOR.indexOf('union all', i)
+    return VERIFICADOR.slice(i, fin === -1 ? VERIFICADOR.indexOf('select orden', i) : fin).replace(/\s+/g, ' ')
+  }
+
+  it('17a (fila 17): el índice único de 4 columnas, OK antes de desplegar; no mira el unique de 3', () => {
+    const c = fila(17)
+    expect(c).toContain("'17a")
+    expect(c).toContain(
       "= 'CREATE UNIQUE INDEX rrhh_ausencias_una_por_dia_y_hora ON public.rrhh_ausencias USING btree (employee_id, fecha, tipo, hora_desde) NULLS NOT DISTINCT'",
     )
-    expect(c17).toContain('i.indisunique and i.indnullsnotdistinct and i.indisvalid and i.indisready')
-    // Cualquier índice único (de constraint o suelto) sobre exactamente esas tres columnas cuenta 10.
-    expect(c17).toContain("+ 10 * (select count(*)::int from pg_index u")
-    expect(c17).toContain("array['employee_id', 'fecha', 'tipo']::name[]")
-    expect(c17).toMatch(/\), 1, '/)
-    expect(c17).not.toContain('TODAVIA presente')
+    expect(c).toContain('i.indisunique and i.indnullsnotdistinct and i.indisvalid and i.indisready')
+    expect(c).not.toContain("array['employee_id', 'fecha', 'tipo']")
+    expect(c).toMatch(/\), 1, '/)
+  })
+
+  it('17b (fila 18): ningún índice único sobre exactamente (employee_id, fecha, tipo), OK solo tras 20261023000001', () => {
+    const c = fila(18)
+    expect(c).toContain("'17b")
+    expect(c).toContain('from pg_index u')
+    expect(c).toContain('u.indisunique')
+    expect(c).toContain("array['employee_id', 'fecha', 'tipo']::name[]")
+    expect(c).toContain('u.indnatts = 3')
+    expect(c).toMatch(/\), 0, '/)
   })
 })
