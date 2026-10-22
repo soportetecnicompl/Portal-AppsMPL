@@ -240,6 +240,19 @@ describe('SolicitudesView: etapas de los permisos guiados', () => {
     }
   })
 
+  it('con el sueldo ya confirmado el botón dice "Cambiar sueldo"', () => {
+    render(<SolicitudesView {...props({
+      miEmail: 'rrhh@mpl.hn',
+      solicitudes: [beto({ tipo: 'diligencia_personal', estado: 'aprobada', sueldo_confirmado: 'con_sueldo' })],
+      acciones: { [S2]: { acciones: ['confirmar_sueldo'], sueldoAlAprobar: null } },
+    })} />)
+    // Ya confirmada no espera nada: está en "Todas".
+    fireEvent.click(screen.getByRole('button', { name: /Todas/ }))
+    const boton = screen.getByRole('button', { name: 'Cambiar el sueldo de la solicitud de Beto Díaz' })
+    expect(boton.textContent).toBe('Cambiar sueldo')
+    expect(screen.queryByRole('button', { name: /Confirmar el sueldo/ })).toBeNull()
+  })
+
   it('un día se muestra con una sola fecha legible y en singular', () => {
     render(<SolicitudesView {...props({
       solicitudes: [solicitud({ desde: '2026-10-23', hasta: '2026-10-23', dias_habiles: 1 })],

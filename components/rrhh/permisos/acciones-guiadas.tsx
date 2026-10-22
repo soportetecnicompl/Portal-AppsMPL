@@ -39,6 +39,8 @@ export function AccionesGuiadas({ solicitud, acciones }: {
   const tiene = (a: AccionesSolicitud['acciones'][number]) => acciones.acciones.includes(a)
   const etapa = tiene('aprobar_rrhh') ? 'rrhh' : 'jefe'
   const nombre = solicitud.colaborador
+  // RRHH puede cambiar un sueldo ya confirmado (spec §10b.4): el botón lo dice.
+  const yaConfirmado = solicitud.sueldo_confirmado != null
 
   function abrir(cual: Exclude<Abierto, null>) {
     setError(null)
@@ -85,8 +87,8 @@ export function AccionesGuiadas({ solicitud, acciones }: {
         )}
         {tiene('confirmar_sueldo') && (
           <Button tamano="tactil" variante="secundario" onClick={() => abrir('sueldo')} disabled={isPending}
-            aria-label={`Confirmar el sueldo de la solicitud de ${nombre}`}>
-            Confirmar sueldo
+            aria-label={`${yaConfirmado ? 'Cambiar' : 'Confirmar'} el sueldo de la solicitud de ${nombre}`}>
+            {yaConfirmado ? 'Cambiar sueldo' : 'Confirmar sueldo'}
           </Button>
         )}
         {tiene('cancelar') && <CancelarSolicitud solicitudId={solicitud.id} flujo={2} />}
