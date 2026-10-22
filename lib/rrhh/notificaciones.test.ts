@@ -229,6 +229,15 @@ describe('correoDeNotificacion', () => {
     expect(resuelta.texto).toContain('https://portal/portales/rrhh/mis-vacaciones')
   })
 
+  it('el de una salida registrada dice quién y qué día, nada más', () => {
+    const c = correoDeNotificacion({ tipo: 'salida_registrada', dia: '2026-10-22' }, 'Ana Pérez', 'https://portal')
+    expect(c.asunto).toBe('Salida por trabajo registrada: Ana Pérez')
+    expect(c.texto).toBe(
+      'Ana Pérez registró una salida por trabajo el 2026-10-22.\n\n' +
+      'Abrirlo en el portal: https://portal/portales/rrhh/vacaciones',
+    )
+  })
+
   it('el de trámite lleva tipo, fecha y el rango del permiso', () => {
     const conRango = correoDeNotificacion(
       {

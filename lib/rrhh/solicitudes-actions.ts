@@ -6,7 +6,6 @@ import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA } from './alcance'
 import { requireRrhhPerms } from './guard'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
-import { aniosIncompletos, contarDiasHabiles, expandirDias } from './habiles'
 import { puedeAccionar, type EstadoSolicitud, type TipoSolicitable } from './estados-solicitud'
 import { validarAnticipacion } from './anticipacion'
 import { getPoliticaAnticipacion } from './politicas'
@@ -14,6 +13,7 @@ import { puedeEditarSolicitud } from './edicion'
 import { periodosDe } from './saldo'
 import { getDisponible } from './saldo-server'
 import { getFeriados, getSolicitud } from './solicitudes'
+import { diasDelRango, mensajeSaldoInsuficiente } from './solicitudes-reglas-server'
 import { notificar } from './notificaciones-server'
 
 const RUTA = '/portales/rrhh'
@@ -31,35 +31,8 @@ const CONSUME_SALDO = new Set(['vacaciones'])
  * layout no la protege.
  */
 
-/**
- * Calcula los días hábiles de un rango y avisa si falta cargar feriados.
- *
- * El aviso no es cosmético. Si un año no tiene feriados cargados, el conteo da MÁS días hábiles de
- * los reales y el número sale plausible: nadie lo notaría. Preferimos rechazar la operación antes
- * que registrar un cálculo que sabemos incompleto.
- */
-async function diasDelRango(
-  desde: string,
-  hasta: string,
-): Promise<{ ok: true; dias: number; fechas: string[] } | { ok: false; error: string }> {
-  const { fechas: feriados, aniosConMoviles } = await getFeriados()
-
-  const faltantes = aniosIncompletos(desde, hasta, aniosConMoviles)
-  if (faltantes.length > 0) {
-    return {
-      ok: false,
-      error: `Faltan los feriados móviles de ${faltantes.join(' y ')} — Semana Santa y la Semana ` +
-        `Morazánica. Sin ellos el conteo de días hábiles daría más días de los reales. Los fijos ` +
-        `pueden estar sembrados y aun así faltar éstos. Cargalos antes de continuar.`,
-    }
-  }
-
-  const dias = contarDiasHabiles(desde, hasta, feriados)
-  if (dias === 0) {
-    return { ok: false, error: 'El rango elegido no tiene ningún día hábil.' }
-  }
-  return { ok: true, dias, fechas: expandirDias(desde, hasta, feriados) }
-}
+// `diasDelRango` (días hábiles y feriados) vive en `solicitudes-reglas-server.ts`: lo comparten
+// estas acciones y las de los permisos guiados.
 
 /**
  * La anticipación mínima, leída de la política y aplicada.
@@ -122,7 +95,7 @@ export async function crearSolicitud(datos: {
     if (rango.dias > disponible) {
       return {
         ok: false,
-        error: `La solicitud son ${rango.dias} días hábiles y el saldo disponible es ${disponible}.`,
+        error: mensajeSaldoInsuficiente(rango.dias, disponible),
       }
     }
   }

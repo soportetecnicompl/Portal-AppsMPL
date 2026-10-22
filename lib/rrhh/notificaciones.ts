@@ -124,6 +124,8 @@ export type AvisoNotificacion =
       hasta: string
       resultado: 'aprobada' | 'rechazada'
     }
+  /** Una salida por trabajo: el día y nada más, nunca el destino. */
+  | { tipo: 'salida_registrada'; dia: string }
   | { tipo: 'incapacidad_nueva' }
   | { tipo: 'incapacidad_resuelta'; resultado: 'confirmada' | 'anulada' }
   | {
@@ -186,6 +188,11 @@ function textosDe(aviso: AvisoNotificacion, persona: string): { asunto: string; 
         cuerpo: `Tu solicitud de ${L} del ${aviso.desde} al ${aviso.hasta} fue ${aviso.resultado}.`,
       }
     }
+    case 'salida_registrada':
+      return {
+        asunto: `Salida por trabajo registrada: ${persona}`,
+        cuerpo: `${persona} registró una salida por trabajo el ${aviso.dia}.`,
+      }
     case 'incapacidad_nueva':
       return {
         asunto: 'Nueva incapacidad pendiente',
