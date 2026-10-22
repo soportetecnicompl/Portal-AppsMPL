@@ -22,7 +22,7 @@ const NOMBRES: Record<string, string> = {
   vacaciones: 'Vacaciones',
   carga: 'Carga inicial',
   calendario: 'Calendario',
-  'mis-vacaciones': 'Mis vacaciones',
+  'mis-vacaciones': 'Vacaciones y Permisos',
   procesos: 'Altas y bajas',
   incapacidades: 'Incapacidades',
   desempeno: 'Desempeño',

@@ -67,8 +67,8 @@ const RAIZ = '/portales/rrhh'
  * ── Por qué NO hay una entrada "Solicitudes" ──
  * La había, y apuntaba a /vacaciones. Era una pantalla entera para responder una pregunta de una
  * línea —"¿en qué va lo que pedí?"— y se leía como una sección aparte cuando en realidad decía lo
- * mismo que "Mis vacaciones". Ahora lo pendiente sale en el tablero de Inicio, y pedir es un botón
- * ahí y un enlace en "Mis vacaciones". La ruta /vacaciones sigue existiendo y sigue siendo la
+ * mismo que "Vacaciones y Permisos". Ahora lo pendiente sale en el tablero de Inicio, y pedir es un botón
+ * ahí y un enlace en "Vacaciones y Permisos". La ruta /vacaciones sigue existiendo y sigue siendo la
  * única que valida una solicitud: lo que desapareció es la entrada de menú, no el formulario.
  */
 const AUTOSERVICIO: SeccionMenuRrhh[] = [
@@ -83,7 +83,7 @@ const AUTOSERVICIO: SeccionMenuRrhh[] = [
   {
     title: 'Tiempo',
     items: [
-      { clave: 'mis-vacaciones', label: 'Mis vacaciones',    href: `${RAIZ}/mis-vacaciones` },
+      { clave: 'mis-vacaciones', label: 'Vacaciones y Permisos', href: `${RAIZ}/mis-vacaciones` },
       { clave: 'mis-tramites',   label: 'Mis trámites',      href: `${RAIZ}/mis-tramites` },
       { clave: 'incapacidades',  label: 'Mis incapacidades', href: `${RAIZ}/incapacidades` },
       { clave: 'calendario',     label: 'Calendario',        href: `${RAIZ}/vacaciones/calendario` },
@@ -130,7 +130,7 @@ function gestion(tipo: Exclude<TipoAlcance, 'propio'>, opciones: OpcionesMenu): 
       items: [
         { clave: 'vacaciones',     label: 'Vacaciones',     href: `${RAIZ}/vacaciones` },
         { clave: 'calendario',     label: 'Calendario',     href: `${RAIZ}/vacaciones/calendario` },
-        { clave: 'mis-vacaciones', label: 'Mis vacaciones', href: `${RAIZ}/mis-vacaciones` },
+        { clave: 'mis-vacaciones', label: 'Vacaciones y Permisos', href: `${RAIZ}/mis-vacaciones` },
         ...(opciones.misTramites ? [{ clave: 'mis-tramites', label: 'Mis trámites', href: `${RAIZ}/mis-tramites` }] : []),
         { clave: 'incapacidades',  label: 'Incapacidades',  href: `${RAIZ}/incapacidades` },
       ],

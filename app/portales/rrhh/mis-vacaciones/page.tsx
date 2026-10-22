@@ -36,7 +36,7 @@ export default async function MisVacacionesPage() {
     return (
       <div className="p-6 space-y-5">
         <Migaja />
-        <h1 className="text-title text-brand-100">Mis vacaciones</h1>
+        <h1 className="text-title text-brand-100">Vacaciones y Permisos</h1>
         <div className="bg-ink-0 border border-brand-10 rounded-md p-10 text-center">
           <UserX className="w-6 h-6 text-ink-40 mx-auto mb-3" strokeWidth={1.5} aria-hidden />
           <p className="text-sm text-ink-100 font-medium">
@@ -76,7 +76,7 @@ export default async function MisVacacionesPage() {
       <Migaja />
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-        <h1 className="text-title text-brand-100">Mis vacaciones</h1>
+        <h1 className="text-title text-brand-100">Vacaciones y Permisos</h1>
         <p className="text-sm text-ink-60 mt-1">
           {yo ? `${yo.first_name} ${yo.last_name}` : email}
           {anios && ` · ${textoAntiguedad(anios)} en la empresa`}

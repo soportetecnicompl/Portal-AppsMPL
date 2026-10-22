@@ -23,6 +23,12 @@ describe('buscador (regla pura)', () => {
     expect(r).toEqual([])
     expect(pantallasQueCoinciden(menuDeAlcance('todos'), 'catal')[0]).toMatchObject({ href: '/portales/rrhh/catalogos', grupo: 'pantallas' })
   })
+  it('la pantalla de vacaciones se encuentra por "permisos" y por "vacaciones"', () => {
+    for (const q of ['permisos', 'vacaciones']) {
+      const r = pantallasQueCoinciden(menuDeAlcance('propio'), q)
+      expect(r.map(x => x.href)).toContain('/portales/rrhh/mis-vacaciones')
+    }
+  })
   it('topa en 8', () => expect(topar(Array.from({ length: 12 }, (_, i) => i))).toHaveLength(8))
 })
 

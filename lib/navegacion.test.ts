@@ -37,6 +37,11 @@ describe('rutaAMigaja', () => {
     expect(migas[2]).toEqual({ label: 'Reclamos', href: '/portales/seguros/reclamos' })
   })
 
+  it('la Migaja de /mis-vacaciones dice "Vacaciones y Permisos"', () => {
+    const migas = rutaAMigaja('/portales/rrhh/mis-vacaciones')
+    expect(migas[migas.length - 1]).toEqual({ label: 'Vacaciones y Permisos' })
+  })
+
   it('devuelve vacío fuera de portales', () => {
     expect(rutaAMigaja('/')).toEqual([])
   })
