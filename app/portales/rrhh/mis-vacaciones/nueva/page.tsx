@@ -40,10 +40,9 @@ export default async function NuevaSolicitudPage() {
       {opciones.ok ? (
         <NuevaSolicitudFlujo opciones={opciones} />
       ) : (
-        // Texto fijo: el de la acción puede variar y no es para pintarlo tal cual.
-        <p role="alert" className="text-sm text-error-150">
-          No se pudieron cargar las opciones. Inténtalo de nuevo.
-        </p>
+        // La acción solo devuelve textos fijos (sin permiso, sin ficha, sin opciones): se muestra
+        // el suyo para que el motivo no se confunda con una falla de carga.
+        <p role="alert" className="text-sm text-error-150">{opciones.error}</p>
       )}
     </div>
   )
