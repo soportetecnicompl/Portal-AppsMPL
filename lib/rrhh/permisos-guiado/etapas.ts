@@ -1,0 +1,249 @@
+/**
+ * Quién aprueba qué en los permisos guiados (spec 2026-10-22, §2, §6 y §10b).
+ *
+ * Módulo PURO: las reglas son tablas y las funciones no tienen IO. Las acciones (Tasks 4 y 5)
+ * leen la solicitud con el alcance del actor y después preguntan acá; lo que este módulo no puede
+ * saber sin IO —si el actor está en la cadena de mando, si una salida es del mismo día— lo
+ * resuelve el llamador, y está anotado en cada función.
+ *
+ * Dos flujos conviven en `rrhh_solicitudes.flujo`: `1` es la etapa única de siempre (se delega en
+ * `puedeAccionar` sin tocarlo) y `2` son los permisos guiados, con etapa de jefe y, según el tipo,
+ * etapa de RRHH.
+ */
+
+import {
+  puedeAccionar, type EstadoSolicitud, type TipoAusencia,
+} from '../estados-solicitud'
+import type { RrhhRole } from '../permissions'
+
+/** Los cuatro casos de la pantalla guiada, en su orden. */
+export const TIPOS_GUIADOS = [
+  'vacaciones', 'home_office', 'diligencia_personal', 'salida_trabajo',
+] as const satisfies readonly TipoAusencia[]
+
+export type TipoGuiado = (typeof TIPOS_GUIADOS)[number]
+
+export function esTipoGuiado(tipo: string): tipo is TipoGuiado {
+  return (TIPOS_GUIADOS as readonly string[]).includes(tipo)
+}
+
+export type Aprueba = 'jefe_y_rrhh' | 'solo_jefe' | 'ninguno'
+
+export interface ReglasTipo {
+  aprueba: Aprueba
+  /** Un solo día con hora de inicio y fin. */
+  porHoras: boolean
+  /** Lleva con/sin sueldo: lo propone el jefe y lo confirma admin_rrhh, nunca el colaborador. */
+  usaSueldo: boolean
+  consumeSaldo: boolean
+  exigeAnticipacion: boolean
+}
+
+/**
+ * La tabla del spec §2 y §10b.8. Vacaciones va siempre con sueldo y por eso no "usa" sueldo: no
+ * hay nada que proponer ni confirmar.
+ */
+const REGLAS: Record<TipoGuiado, ReglasTipo> = {
+  vacaciones:          { aprueba: 'jefe_y_rrhh', porHoras: false, usaSueldo: false, consumeSaldo: true,  exigeAnticipacion: true  },
+  home_office:         { aprueba: 'jefe_y_rrhh', porHoras: false, usaSueldo: true,  consumeSaldo: false, exigeAnticipacion: false },
+  diligencia_personal: { aprueba: 'solo_jefe',   porHoras: true,  usaSueldo: true,  consumeSaldo: false, exigeAnticipacion: false },
+  salida_trabajo:      { aprueba: 'ninguno',     porHoras: true,  usaSueldo: false, consumeSaldo: false, exigeAnticipacion: false },
+}
+
+export function reglasDe(tipo: TipoGuiado): ReglasTipo {
+  return { ...REGLAS[tipo] }
+}
+
+const ESTADO_INICIAL: Record<Aprueba, 'pendiente' | 'registrada'> = {
+  jefe_y_rrhh: 'pendiente',
+  solo_jefe: 'pendiente',
+  ninguno: 'registrada',
+}
+
+export function estadoInicial(tipo: TipoGuiado): 'pendiente' | 'registrada' {
+  return ESTADO_INICIAL[REGLAS[tipo].aprueba]
+}
+
+const TRAS_JEFE: Record<Aprueba, 'pendiente_rrhh' | 'aprobada' | null> = {
+  jefe_y_rrhh: 'pendiente_rrhh',
+  solo_jefe: 'aprobada',
+  ninguno: null,
+}
+
+/**
+ * A dónde pasa la solicitud cuando el jefe la aprueba. Lanza con `salida_trabajo`, que no tiene
+ * etapa de jefe: llamarla así es un error de programación, no una respuesta para el usuario
+ * (`puedeResolverEtapa` ya la rechaza antes).
+ */
+export function siguienteTrasJefe(tipo: TipoGuiado): 'pendiente_rrhh' | 'aprobada' {
+  const siguiente = TRAS_JEFE[REGLAS[tipo].aprueba]
+  if (siguiente === null) throw new Error(`El tipo ${tipo} no tiene etapa de jefe.`)
+  return siguiente
+}
+
+/** Los estados por los que puede pasar cada tipo. Un estado fuera de su tipo no se acciona. */
+const ESTADOS_POSIBLES: Record<Aprueba, readonly EstadoSolicitud[]> = {
+  jefe_y_rrhh: ['pendiente', 'pendiente_rrhh', 'aprobada', 'rechazada', 'cancelada'],
+  solo_jefe: ['pendiente', 'aprobada', 'rechazada', 'cancelada'],
+  ninguno: ['registrada', 'cancelada'],
+}
+
+function estadoPosible(tipo: TipoGuiado, estado: EstadoSolicitud): boolean {
+  return ESTADOS_POSIBLES[REGLAS[tipo].aprueba].includes(estado)
+}
+
+type Etapa = 'jefe' | 'rrhh'
+
+/** Qué etapa espera una solicitud en cada estado. Los demás estados no esperan resolución. */
+const ETAPA_DE_ESTADO: Partial<Record<EstadoSolicitud, Etapa>> = {
+  pendiente: 'jefe',
+  pendiente_rrhh: 'rrhh',
+}
+
+/**
+ * Qué roles resuelven cada etapa (además de `canApprove`, que se exige siempre). Es por ROL a
+ * propósito: un `canApprove` otorgado en la base a un analista o a un colaborador no lo convierte
+ * en jefe ni en RRHH en el flujo 2. Sin jefe vigente, la etapa de jefe queda solo para admin_rrhh.
+ */
+const ROLES_DE_ETAPA: Record<'jefe' | 'jefe_sin_jefe_vigente' | 'rrhh', readonly RrhhRole[]> = {
+  jefe: ['jefatura', 'admin_rrhh'],
+  jefe_sin_jefe_vigente: ['admin_rrhh'],
+  rrhh: ['admin_rrhh'],
+}
+
+const norm = (email: string) => email.trim().toLowerCase()
+
+type DecisionEtapa = { ok: true; etapa: Etapa } | { ok: false; error: string }
+
+const ERROR_NO_ESPERA = 'Esta solicitud no está esperando una aprobación.'
+
+/**
+ * ¿Puede este actor aprobar o rechazar la etapa en la que está la solicitud?
+ *
+ * Flujo 1: la etapa única de siempre (`puedeAccionar`), reportada como etapa `jefe`.
+ *
+ * Flujo 2:
+ *  - `pendiente` → etapa `jefe`: jefatura o admin_rrhh con `canApprove`. Sin jefe vigente
+ *    (`jefeVigente = false`: sin jefe, jefe inactivo o sin cuenta) solo admin_rrhh.
+ *  - `pendiente_rrhh` → etapa `rrhh`: solo admin_rrhh con `canApprove`.
+ *  - Nadie resuelve la propia, en ninguna etapa (la de un admin_rrhh la resuelve otro).
+ *
+ * LO QUE QUEDA AL LLAMADOR: que una jefatura esté en la cadena de mando del solicitante, y que un
+ * admin_rrhh que resuelve la etapa de jefe CON jefe vigente lo haga por estar en esa cadena
+ * (spec §10b.1). Este módulo no tiene la cadena; la acción la tiene que comprobar.
+ */
+export function puedeResolverEtapa(args: {
+  tipo: string
+  flujo: 1 | 2
+  estado: EstadoSolicitud
+  actor: { email: string; role: RrhhRole; canApprove: boolean }
+  solicitanteEmail: string
+  jefeVigente: boolean
+}): DecisionEtapa {
+  const { tipo, flujo, estado, actor, solicitanteEmail, jefeVigente } = args
+
+  if (flujo === 1) {
+    // Un flujo 1 solo espera resolución en `pendiente`; `pendiente_rrhh` no es suyo.
+    if (estado !== 'pendiente') return { ok: false, error: ERROR_NO_ESPERA }
+    const r = puedeAccionar(
+      { estado, solicitante_email: solicitanteEmail },
+      'aprobada',
+      { email: actor.email, canApprove: actor.canApprove, canEdit: false },
+    )
+    return r.ok ? { ok: true, etapa: 'jefe' } : r
+  }
+
+  if (!esTipoGuiado(tipo)) {
+    return { ok: false, error: 'Este tipo de solicitud no se aprueba por etapas.' }
+  }
+  const etapa = ETAPA_DE_ESTADO[estado]
+  if (!etapa || !estadoPosible(tipo, estado)) return { ok: false, error: ERROR_NO_ESPERA }
+
+  // Antes que cualquier permiso, como en `puedeAccionar`: el motivo real es este.
+  if (norm(solicitanteEmail) === norm(actor.email)) {
+    return {
+      ok: false,
+      error: 'No puedes resolver tu propia solicitud. Tiene que aprobarla o rechazarla otra ' +
+        'persona, incluso si tienes permiso para aprobar.',
+    }
+  }
+
+  if (etapa === 'rrhh') {
+    return ROLES_DE_ETAPA.rrhh.includes(actor.role) && actor.canApprove
+      ? { ok: true, etapa }
+      : { ok: false, error: 'Esta etapa la resuelve la administración de RRHH.' }
+  }
+
+  if (!jefeVigente) {
+    return ROLES_DE_ETAPA.jefe_sin_jefe_vigente.includes(actor.role) && actor.canApprove
+      ? { ok: true, etapa }
+      : { ok: false, error: 'Esta persona no tiene un jefe vigente: la resuelve la administración de RRHH.' }
+  }
+
+  return ROLES_DE_ETAPA.jefe.includes(actor.role) && actor.canApprove
+    ? { ok: true, etapa }
+    : { ok: false, error: 'No tienes permiso para aprobar ni rechazar solicitudes.' }
+}
+
+/**
+ * ¿Puede este actor cancelar la solicitud guiada? (spec §2 y §10b.3)
+ *
+ *  - `pendiente` y `pendiente_rrhh`: solo el solicitante. El jefe no retira su aprobación (si se
+ *    equivocó, RRHH rechaza en la segunda etapa) y RRHH, para lo pendiente, rechaza.
+ *  - `aprobada`: admin_rrhh; en una diligencia, también el jefe que la aprobó
+ *    (`jefeAproboEmail`, la columna `jefe_aprobo_email`). Sin ese correo, el jefe no cancela.
+ *  - `registrada` (salida por trabajo): solo quien la registró. QUEDA AL LLAMADOR que sea el
+ *    mismo día en Honduras: este módulo no tiene la fecha.
+ *  - Flujo 1 no se cancela por esta vía: sigue con `puedeAccionar` y sus acciones de siempre.
+ */
+export function puedeCancelar(args: {
+  estado: EstadoSolicitud
+  tipo: string
+  flujo: 1 | 2
+  actor: { email: string; role: RrhhRole }
+  solicitanteEmail: string
+  jefeAproboEmail?: string | null
+}): boolean {
+  const { estado, tipo, flujo, actor, solicitanteEmail, jefeAproboEmail } = args
+  if (flujo !== 2 || !esTipoGuiado(tipo) || !estadoPosible(tipo, estado)) return false
+
+  const esSolicitante = norm(solicitanteEmail) === norm(actor.email)
+
+  switch (estado) {
+    case 'pendiente':
+    case 'pendiente_rrhh':
+    case 'registrada':
+      return esSolicitante
+    case 'aprobada': {
+      if (actor.role === 'admin_rrhh') return true
+      const esJefeResolutor = !!jefeAproboEmail && norm(jefeAproboEmail) === norm(actor.email)
+      return tipo === 'diligencia_personal' && esJefeResolutor
+    }
+    default:
+      return false
+  }
+}
+
+const SUELDO: Record<'proponer' | 'confirmar', { roles: readonly RrhhRole[]; estados: readonly EstadoSolicitud[] }> = {
+  proponer:  { roles: ['jefatura'],   estados: ['pendiente'] },
+  confirmar: { roles: ['admin_rrhh'], estados: ['pendiente_rrhh', 'aprobada'] },
+}
+
+/**
+ * Quién fija con/sin sueldo, y en qué estado (spec §2, §6 y §10b.4). El colaborador nunca.
+ *
+ *  - `proponer`: la jefatura, al aprobar la etapa de jefe (`pendiente`). admin_rrhh no propone:
+ *    confirma, aunque haya resuelto la primera etapa por falta de jefe vigente.
+ *  - `confirmar`: admin_rrhh, en la etapa de RRHH de home office (`pendiente_rrhh`) o sobre una
+ *    diligencia ya aprobada, sin cambiar su estado.
+ *
+ * El tipo no entra: el llamador solo pregunta para tipos con `reglasDe(tipo).usaSueldo`.
+ */
+export function sueldoEditable(args: {
+  estado: EstadoSolicitud
+  role: RrhhRole
+  fase: 'proponer' | 'confirmar'
+}): boolean {
+  const regla = SUELDO[args.fase]
+  return regla.roles.includes(args.role) && regla.estados.includes(args.estado)
+}

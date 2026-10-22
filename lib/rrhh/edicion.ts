@@ -44,6 +44,8 @@ export type MotivoNoEditable =
   | 'requiere_rrhh'
   /** Ya hay una boleta adjunta: reemplazarla es cosa de RRHH. */
   | 'boleta_ya_adjunta'
+  /** Está en un estado de los permisos guiados (pendiente de RRHH, registrada): no se edita. */
+  | 'por_etapas'
 
 const NO_EDITABLE: Record<MotivoNoEditable, string> = {
   terminal:
@@ -57,6 +59,9 @@ const NO_EDITABLE: Record<MotivoNoEditable, string> = {
   boleta_ya_adjunta:
     'Esta incapacidad ya tiene su boleta adjunta. Si la que está no corresponde, decilo en los ' +
     'comentarios y Recursos Humanos la reemplaza.',
+  por_etapas:
+    'Esta solicitud sigue la aprobación por etapas y no se edita: si hace falta cambiarla, ' +
+    'cancélala y pide una nueva.',
 }
 
 const no = (motivo: MotivoNoEditable): PermisoEdicion =>
@@ -86,6 +91,11 @@ export function puedeEditarSolicitud(
     case 'rechazada':
     case 'cancelada':
       return no('terminal')
+    case 'pendiente_rrhh':
+    case 'registrada':
+      // Editar una pendiente de RRHH cambiaría lo que el jefe ya aprobó, y una salida registrada
+      // es por horas (esta edición es de días completos). Ni RRHH: se cancela y se pide de nuevo.
+      return no('por_etapas')
   }
 }
 
