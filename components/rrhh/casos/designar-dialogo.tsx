@@ -16,15 +16,16 @@ type Modo = 'designar' | 'quitar'
  * candidatos al servidor (`opcionesDeDesignacion`: ficha y nombre, ya sin quien mira ni los que están
  * en conflicto o ya designados). "Quitar" aparece si hay designados y no pide nada. Al terminar,
  * `router.refresh()`. Los errores, tal cual. El diálogo enfoca adentro, encierra el Tab, se cierra
- * con Escape y devuelve el foco al botón que lo abrió.
+ * con Escape y devuelve el foco al botón que lo abrió; si se quitó al último designado, "Quitar" va a
+ * desaparecer con el refresh y el foco va a "Designar".
  */
 export function DesignarDialogo({ casoId, designados }: { casoId: string; designados: ConNombre[] }) {
   const [modo, setModo] = useState<Modo | null>(null)
   const botonDesignar = useRef<HTMLButtonElement>(null)
   const botonQuitar = useRef<HTMLButtonElement>(null)
 
-  function cerrar() {
-    const origen = modo === 'quitar' ? botonQuitar.current : botonDesignar.current
+  function cerrar(quitoAlUltimo = false) {
+    const origen = modo === 'quitar' && !quitoAlUltimo ? botonQuitar.current : botonDesignar.current
     setModo(null)
     origen?.focus()
   }
@@ -48,7 +49,7 @@ function Dialogo({ casoId, modo, designados, alCerrar }: {
   casoId: string
   modo: Modo
   designados: ConNombre[]
-  alCerrar: () => void
+  alCerrar: (quitoAlUltimo?: boolean) => void
 }) {
   const router = useRouter()
   const titulo = useId()
@@ -73,7 +74,7 @@ function Dialogo({ casoId, modo, designados, alCerrar }: {
     return () => { vigente = false }
   }, [casoId, modo])
 
-  function ejecutar(accion: () => Promise<{ ok: true } | { ok: false; error: string }>) {
+  function ejecutar(accion: () => Promise<{ ok: true } | { ok: false; error: string }>, quitaAlUltimo = false) {
     if (enviando.current) return
     enviando.current = true
     setError(null)
@@ -85,7 +86,7 @@ function Dialogo({ casoId, modo, designados, alCerrar }: {
           return
         }
         router.refresh()
-        alCerrar()
+        alCerrar(quitaAlUltimo)
       } catch {
         setError(FALLO)
       } finally {
@@ -146,7 +147,7 @@ function Dialogo({ casoId, modo, designados, alCerrar }: {
               <li key={d.employeeId} className="flex items-center justify-between gap-3">
                 <span className="text-sm text-ink-100 min-w-0 break-words">{d.nombre}</span>
                 <Button variante="destructivo" aria-label={`Quitar a ${d.nombre}`} disabled={isPending}
-                        onClick={() => ejecutar(() => quitarDesignadoDeCaso(casoId, d.employeeId))}
+                        onClick={() => ejecutar(() => quitarDesignadoDeCaso(casoId, d.employeeId), designados.length === 1)}
                         className={`${BOTON} shrink-0`}>
                   Quitar
                 </Button>
@@ -158,7 +159,7 @@ function Dialogo({ casoId, modo, designados, alCerrar }: {
         {error && <p role="alert" className="text-sm text-error-150">{error}</p>}
 
         <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-          <Button variante="secundario" onClick={alCerrar} className={BOTON}>Cancelar</Button>
+          <Button variante="secundario" onClick={() => alCerrar()} className={BOTON}>Cancelar</Button>
           {modo === 'designar' && (
             <Button onClick={() => elegido && ejecutar(() => designarEnCaso(casoId, elegido))}
                     disabled={!elegido || isPending} className={BOTON}>

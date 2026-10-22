@@ -121,7 +121,9 @@ function TarjetaCaso({ fila, alExcusarse }: { fila: FilaBandeja; alExcusarse: ()
       </div>
 
       {error && <p role="alert" className="text-sm text-error-150">{error}</p>}
-      {paso.tipo === 'declarar' && <Declaracion casoId={fila.id} alDeclarar={alDeclarar} />}
+      {paso.tipo === 'declarar' && (
+        <Declaracion casoId={fila.id} alDeclarar={alDeclarar} alCancelar={() => setPaso({ tipo: 'cerrado' })} />
+      )}
       {paso.tipo === 'abierto' && <VistaRecepcionCaso vista={paso.vista} alCerrar={() => setPaso({ tipo: 'cerrado' })} />}
     </li>
   )

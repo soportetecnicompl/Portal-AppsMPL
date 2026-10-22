@@ -10,10 +10,12 @@ const BOTON = 'min-h-11 md:min-h-0 w-full sm:w-auto'
  * La declaración que pide la primera apertura de un caso (Ruling 8), antes de ver nada de su contenido.
  * "No" deja la fila `no_involucrado` y sigue; "Sí" excusa a la persona de ese caso para siempre (deja de
  * verlo). Llama a la acción y, si sale bien, avisa con `alDeclarar(involucrado)`; el error, tal cual.
+ * Con `alCancelar`, un tercer botón vuelve atrás sin declarar nada.
  */
-export function Declaracion({ casoId, alDeclarar }: {
+export function Declaracion({ casoId, alDeclarar, alCancelar }: {
   casoId: string
   alDeclarar: (involucrado: boolean) => void
+  alCancelar?: () => void
 }) {
   const [error, setError] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
@@ -54,6 +56,11 @@ export function Declaracion({ casoId, alDeclarar }: {
         <Button variante="secundario" onClick={() => declarar(true)} disabled={isPending} className={BOTON}>
           Sí, estoy involucrado/a
         </Button>
+        {alCancelar && (
+          <Button variante="terciario" onClick={alCancelar} disabled={isPending} className={BOTON}>
+            Cancelar
+          </Button>
+        )}
       </div>
       {error && <p role="alert" className="text-sm text-error-150">{error}</p>}
     </div>

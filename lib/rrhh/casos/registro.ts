@@ -18,6 +18,8 @@ const ETAPAS_CASO = [
   // Un cambio de receptores sin registro que tampoco se pudo deshacer: hay que revisarlo a mano.
   'receptores-sin-registro',
   'corrida',
+  // La bandeja de /casos no se pudo leer: la portada sigue para quien solo reporta.
+  'bandeja',
 ] as const
 
 export type EtapaCaso = (typeof ETAPAS_CASO)[number]

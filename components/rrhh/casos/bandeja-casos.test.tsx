@@ -196,6 +196,58 @@ describe('BandejaCasos', () => {
     expect(m.refresh).toHaveBeenCalled()
   })
 
+  it('Cancelar en la declaración vuelve a la tarjeta sin declarar nada', async () => {
+    const u = userEvent.setup()
+    render(<BandejaCasos filas={[fila()]} />)
+    await u.click(screen.getByRole('button', { name: 'Abrir' }))
+    await u.click(screen.getByRole('button', { name: 'Cancelar' }))
+    expect(screen.queryByRole('button', { name: 'No estoy involucrado/a' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Abrir' })).toBeInTheDocument()
+    expect(m.declararEnCaso).not.toHaveBeenCalled()
+    expect(m.abrirParaRecibir).not.toHaveBeenCalled()
+  })
+
+  it('al quitar al último designado el foco vuelve a Designar (Quitar desaparece)', async () => {
+    const u = userEvent.setup()
+    const filaGestor = fila({ relacion: 'gestor', designados: [{ employeeId: ANA, nombre: 'Ana Andrade' }] })
+    const { rerender } = render(<BandejaCasos filas={[filaGestor]} />)
+    await u.click(screen.getByRole('button', { name: 'Quitar' }))
+    await u.click(screen.getByRole('button', { name: 'Quitar a Ana Andrade' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.getByRole('button', { name: 'Designar' })).toHaveFocus()
+    // Lo que trae el refresh: ya sin designados ni Quitar; el foco sigue en Designar.
+    rerender(<BandejaCasos filas={[{ ...filaGestor, relacion: 'receptor', designados: [] }]} />)
+    expect(screen.queryByRole('button', { name: 'Quitar' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Designar' })).toHaveFocus()
+  })
+
+  it('al quitar a uno de varios, el foco vuelve a Quitar', async () => {
+    const u = userEvent.setup()
+    render(<BandejaCasos filas={[fila({ relacion: 'gestor', designados: [
+      { employeeId: ANA, nombre: 'Ana Andrade' }, { employeeId: LUIS, nombre: 'Luis López' },
+    ] })]} />)
+    const quitar = screen.getByRole('button', { name: 'Quitar' })
+    await u.click(quitar)
+    await u.click(screen.getByRole('button', { name: 'Quitar a Luis López' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(quitar).toHaveFocus()
+  })
+
+  it('el Tab queda encerrado en el diálogo de designar', async () => {
+    const u = userEvent.setup()
+    render(<BandejaCasos filas={[fila()]} />)
+    await u.click(screen.getByRole('button', { name: 'Designar' }))
+    const dialogo = screen.getByRole('dialog')
+    const primero = await within(dialogo).findByLabelText('Luis López')
+    // "Designar" está deshabilitado hasta elegir: el último enfocable es Cancelar.
+    const ultimo = within(dialogo).getByRole('button', { name: 'Cancelar' })
+    ultimo.focus()
+    await u.tab()
+    expect(primero).toHaveFocus()
+    await u.tab({ shift: true })
+    expect(ultimo).toHaveFocus()
+  })
+
   it('los botones miden 44 px en el celular', async () => {
     const u = userEvent.setup()
     render(<BandejaCasos filas={[
@@ -224,5 +276,15 @@ describe('CasosInicio con bandeja', () => {
   it('sin bandeja no aparece la sección', () => {
     render(<CasosInicio misCasos={[]} bandeja={[]} />)
     expect(screen.queryByRole('heading', { name: 'Casos que atiendes' })).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('si la bandeja falló, avisa en "Casos que atiendes" sin tapar Reportar, Seguir ni Mis casos', () => {
+    render(<CasosInicio misCasos={[]} bandeja={[]} bandejaFallo />)
+    expect(screen.getByRole('heading', { name: 'Casos que atiendes' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('No se pudo cargar tu bandeja. Inténtalo más tarde.')
+    expect(screen.getByRole('link', { name: /reportar un caso/i })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /seguir con un código/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Mis casos' })).toBeInTheDocument()
   })
 })

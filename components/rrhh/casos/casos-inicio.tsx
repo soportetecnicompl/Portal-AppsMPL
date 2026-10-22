@@ -11,9 +11,14 @@ import { BandejaCasos } from './bandeja-casos'
  * lo que reportó CON SU NOMBRE (los anónimos no salen aquí: se siguen solo con el código). Cada tarjeta
  * dice tipo, estado y día; nada de descripción, involucrados ni designados. Solo presentación: lo que
  * llega ya es la proyección `MiCasoEnLista`. A quien atiende casos de RRHH le sale arriba, además, su
- * bandeja ("Casos que atiendes"), con la proyección `FilaBandeja`.
+ * bandeja ("Casos que atiendes"), con la proyección `FilaBandeja`. Si la bandeja no se pudo leer
+ * (`bandejaFallo`), en su lugar va un aviso genérico, sin tapar nada de lo de quien reporta.
  */
-export function CasosInicio({ misCasos, bandeja = [] }: { misCasos: MiCasoEnLista[]; bandeja?: FilaBandeja[] }) {
+export function CasosInicio({ misCasos, bandeja, bandejaFallo = false }: {
+  misCasos: MiCasoEnLista[]
+  bandeja: FilaBandeja[]
+  bandejaFallo?: boolean
+}) {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row gap-3">
@@ -27,7 +32,12 @@ export function CasosInicio({ misCasos, bandeja = [] }: { misCasos: MiCasoEnList
         </Link>
       </div>
 
-      {bandeja.length > 0 && <BandejaCasos filas={bandeja} />}
+      {bandejaFallo ? (
+        <section aria-labelledby="casos-atiendes-titulo" className="space-y-3">
+          <h2 id="casos-atiendes-titulo" className="text-sm font-semibold text-ink-100">Casos que atiendes</h2>
+          <p role="alert" className="text-sm text-error-150">No se pudo cargar tu bandeja. Inténtalo más tarde.</p>
+        </section>
+      ) : bandeja.length > 0 && <BandejaCasos filas={bandeja} />}
 
       <section aria-labelledby="mis-casos-titulo" className="space-y-3">
         <h2 id="mis-casos-titulo" className="text-sm font-semibold text-ink-100">Mis casos</h2>
