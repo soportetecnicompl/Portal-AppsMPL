@@ -39,7 +39,7 @@ vi.mock('next/server', () => ({ after: (fn: () => unknown) => { m.programados.pu
 vi.mock('@/lib/fechas', () => ({ fechaEnHonduras: () => '2026-10-21' }))
 
 const {
-  consultarPorCodigo, crearUrlAdjuntoCaso, opcionesDeReporte, reportarCaso, responderMiCaso, responderPorCodigo,
+  consultarPorCodigo, crearUrlAdjuntoCaso, descartarSubidasCaso, opcionesDeReporte, reportarCaso, responderMiCaso, responderPorCodigo,
 } = await import('./casos-actions')
 const { fichasDeEmpresa, getMiCaso, getMisCasos } = await import('./casos-server')
 const { registrarAdjuntos, rutaAdjuntoCaso } = await import('./adjuntos-server')
@@ -379,6 +379,56 @@ describe('crearUrlAdjuntoCaso', () => {
     expect(await crearUrlAdjuntoCaso('a.pdf', 'application/pdf', 10))
       .toEqual({ ok: false, error: 'No se pudo preparar la subida del archivo, inténtalo de nuevo' })
     expect(consola.mock.calls).toEqual([['[casos] falló: adjuntar']])
+  })
+})
+
+describe('descartarSubidasCaso', () => {
+  const NO_VALIDOS = { ok: false, error: 'Los adjuntos no son válidos' }
+  beforeEach(() => {
+    almacen.reiniciar()
+    almacen.listarSubidas = true
+  })
+
+  it('borra lo subido en ese envío que ninguna fila registra (delega en descartarAdjuntos)', async () => {
+    subido(P1); subido(P2)
+    leeRpc(REGISTRADOS, [{ storage_path: P2 }])
+    expect(await descartarSubidasCaso([P1, P2])).toEqual({ ok: true })
+    // P2 ya es de un caso: jamás se borra.
+    expect(almacen.borrados).toEqual([P1])
+    expect(doble.rpcs.filter(r => r.nombre === REGISTRADOS).map(r => r.params)).toEqual([{ p_paths: [P1, P2] }])
+  })
+
+  it('sin sesión no borra nada', async () => {
+    m.falloGuard = new m.ErrorRrhh('no_autenticado', 'x')
+    expect(await descartarSubidasCaso([P1])).toEqual({ ok: false, error: 'Tu sesión expiró: vuelve a iniciar sesión' })
+    expect(almacen.borrados).toEqual([])
+    expect(doble.rpcs).toEqual([])
+  })
+
+  it('sin ficha no borra nada', async () => {
+    m.employeeId = null
+    expect(await descartarSubidasCaso([P1])).toEqual(NO_HAY_FICHA)
+    expect(almacen.borrados).toEqual([])
+    expect(doble.rpcs).toEqual([])
+  })
+
+  it('un path que no es casos/<uuid v4> se rechaza entero, sin borrar nada', async () => {
+    for (const malo of [
+      [P1, 'casos/../rrhh/documento.pdf'], ['../casos/b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b1b1'],
+      ['empleados/b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b1b1'], [`${P1}/x`], ['casos/b1b1b1b1-b1b1-1b1b-8b1b-b1b1b1b1b1b1'],
+      [P1, 7], 'casos/b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b1b1', null, { 0: P1 },
+    ]) {
+      expect(await descartarSubidasCaso(malo), JSON.stringify(malo)).toEqual(NO_VALIDOS)
+    }
+    expect(almacen.borrados).toEqual([])
+    expect(doble.rpcs).toEqual([])
+  })
+
+  it('más de MAX_ADJUNTOS paths se rechaza, sin borrar nada', async () => {
+    expect(await descartarSubidasCaso([P1, P2, P3, P4])).toEqual(NO_VALIDOS)
+    expect(almacen.borrados).toEqual([])
+    expect(await descartarSubidasCaso([P1, P2, P3])).toEqual({ ok: true })
+    expect(almacen.borrados).toEqual([P1, P2, P3])
   })
 })
 

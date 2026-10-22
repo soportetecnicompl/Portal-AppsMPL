@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { UMBRAL_ANONIMO } from '@/lib/rrhh/casos/tipos'
 import { ReportarCasoForm } from './reportar-caso-form'
 
-const m = vi.hoisted(() => ({ reportarCaso: vi.fn(), crearUrlAdjuntoCaso: vi.fn(), push: vi.fn() }))
+const m = vi.hoisted(() => ({
+  reportarCaso: vi.fn(), crearUrlAdjuntoCaso: vi.fn(), descartarSubidasCaso: vi.fn(), push: vi.fn(),
+}))
 vi.mock('@/lib/rrhh/casos/casos-actions', () => ({
-  reportarCaso: m.reportarCaso, crearUrlAdjuntoCaso: m.crearUrlAdjuntoCaso,
+  reportarCaso: m.reportarCaso, crearUrlAdjuntoCaso: m.crearUrlAdjuntoCaso, descartarSubidasCaso: m.descartarSubidasCaso,
 }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: m.push }) }))
 // Cada test recorre el formulario entero con user-event: bajo la suite completa, 5 s no siempre alcanzan.
@@ -32,6 +35,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchSpy)
   m.crearUrlAdjuntoCaso.mockResolvedValue({ ok: true, path: PATH_1, url: URL_FIRMADA })
   m.reportarCaso.mockResolvedValue({ ok: true, modo: 'con_nombre', id: ID })
+  m.descartarSubidasCaso.mockResolvedValue({ ok: true })
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -91,7 +95,7 @@ describe('ReportarCasoForm', () => {
     expect(screen.getByRole('radio', { name: /con mi nombre/i })).toBeInTheDocument()
     expect(screen.queryByRole('radio', { name: /anónimo/i })).toBeNull()
     expect(screen.getByText(/todavía no se puede reportar de forma anónima/i)).toBeInTheDocument()
-    expect(screen.getByText(/mínimo de 5 personas/i)).toBeInTheDocument()
+    expect(screen.getByText(new RegExp(`mínimo de ${UMBRAL_ANONIMO} personas`, 'i'))).toBeInTheDocument()
   })
 
   it('al elegir anónimo explica que RRHH no sabrá quién es y que el código es la única forma', async () => {
@@ -103,6 +107,18 @@ describe('ReportarCasoForm', () => {
     )).toBeInTheDocument()
   })
 
+  it('anónimo, aun sin adjuntos, dice que la hora y la IP quedan en los registros técnicos; con nombre no', async () => {
+    const user = pantalla()
+    const registros = /al enviar quedan la hora y la dirección de internet \(IP\) de tu conexión en los registros técnicos del servicio/i
+    expect(screen.queryByText(registros)).toBeNull()
+    await user.click(screen.getByRole('radio', { name: /anónimo/i }))
+    expect(screen.getByText(registros)).toBeInTheDocument()
+    expect(screen.getByText(registros).textContent).toMatch(/no se los muestra a Recursos Humanos/)
+    expect(screen.getByText(registros).textContent).toMatch(/quien administra esos servicios podría verlos/)
+    await user.click(screen.getByRole('radio', { name: /con mi nombre/i }))
+    expect(screen.queryByText(registros)).toBeNull()
+  })
+
   it('la advertencia de metadatos aparece al adjuntar en modo anónimo', async () => {
     const user = pantalla()
     await user.click(screen.getByRole('radio', { name: /anónimo/i }))
@@ -110,8 +126,8 @@ describe('ReportarCasoForm', () => {
     expect(screen.queryByText(metadatos)).toBeNull()
     await user.upload(screen.getByLabelText(/adjuntos/i), pdf())
     expect(screen.getByText(metadatos)).toBeInTheDocument()
-    // Honesta con lo que el archivo no controla: la hora y la IP quedan en los registros del servicio.
-    expect(screen.getByText(/hora de la subida y la dirección de internet \(IP\)/)).toBeInTheDocument()
+    // El párrafo de adjuntos habla solo del archivo: la hora y la IP van en el aviso de anónimo.
+    expect(screen.getByText(metadatos).textContent).not.toMatch(/IP|hora/)
     // Con nombre no hace falta.
     await user.click(screen.getByRole('radio', { name: /con mi nombre/i }))
     expect(screen.queryByText(metadatos)).toBeNull()
@@ -183,6 +199,84 @@ describe('ReportarCasoForm', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Solo se permiten PDF e imágenes')
     expect(fetchSpy).not.toHaveBeenCalled()
     expect(m.reportarCaso).not.toHaveBeenCalled()
+    // Nada se subió: nada que descartar.
+    expect(m.descartarSubidasCaso).not.toHaveBeenCalled()
+  })
+
+  it('si el segundo archivo no sube, descarta lo que subió en ese envío y no reporta', async () => {
+    m.crearUrlAdjuntoCaso
+      .mockResolvedValueOnce({ ok: true, path: PATH_1, url: URL_FIRMADA })
+      .mockResolvedValueOnce({ ok: true, path: PATH_2, url: `${URL_FIRMADA}-2` })
+    fetchSpy.mockResolvedValueOnce({ ok: true, status: 200 }).mockResolvedValueOnce({ ok: false, status: 500 })
+    const user = pantalla()
+    await llenar(user)
+    await user.click(screen.getByRole('radio', { name: /anónimo/i }))
+    await user.upload(screen.getByLabelText(/adjuntos/i), [pdf(), new File(['%PDF'], 'b.pdf', { type: 'application/pdf' })])
+    await enviar(user)
+    expect(m.descartarSubidasCaso).toHaveBeenCalledTimes(1)
+    expect(m.descartarSubidasCaso).toHaveBeenCalledWith([PATH_1])
+    expect(m.reportarCaso).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent(/no se pudo subir el archivo b\.pdf/i)
+    expect(screen.getByLabelText(/¿qué pasó\?/i)).toHaveValue(DESCRIPCION)
+  })
+
+  it('si la subida lanza a medias, descarta lo subido, no reporta y da el error genérico', async () => {
+    m.crearUrlAdjuntoCaso
+      .mockResolvedValueOnce({ ok: true, path: PATH_1, url: URL_FIRMADA })
+      .mockRejectedValueOnce(new Error('red caída'))
+    const user = pantalla()
+    await llenar(user)
+    await user.click(screen.getByRole('radio', { name: /con mi nombre/i }))
+    await user.upload(screen.getByLabelText(/adjuntos/i), [pdf(), new File(['%PDF'], 'b.pdf', { type: 'application/pdf' })])
+    await enviar(user)
+    expect(m.descartarSubidasCaso).toHaveBeenCalledWith([PATH_1])
+    expect(m.reportarCaso).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent('No se pudo registrar el caso, inténtalo de nuevo')
+  })
+
+  it('si descartar también falla, el aviso de la subida queda igual', async () => {
+    m.descartarSubidasCaso.mockRejectedValueOnce(new Error('x'))
+    m.crearUrlAdjuntoCaso
+      .mockResolvedValueOnce({ ok: true, path: PATH_1, url: URL_FIRMADA })
+      .mockResolvedValueOnce({ ok: true, path: PATH_2, url: `${URL_FIRMADA}-2` })
+    fetchSpy.mockResolvedValueOnce({ ok: true, status: 200 }).mockResolvedValueOnce({ ok: false, status: 500 })
+    const user = pantalla()
+    await llenar(user)
+    await user.click(screen.getByRole('radio', { name: /con mi nombre/i }))
+    await user.upload(screen.getByLabelText(/adjuntos/i), [pdf(), new File(['%PDF'], 'b.pdf', { type: 'application/pdf' })])
+    await enviar(user)
+    expect(screen.getByRole('alert')).toHaveTextContent(/no se pudo subir el archivo b\.pdf/i)
+    expect(m.reportarCaso).not.toHaveBeenCalled()
+  })
+
+  it('cuando ya se llamó a reportarCaso, el cliente no descarta (lo hace la acción)', async () => {
+    m.reportarCaso.mockResolvedValueOnce({ ok: false, error: 'No se pudo registrar el caso, inténtalo de nuevo' })
+    const user = pantalla()
+    await llenar(user)
+    await user.click(screen.getByRole('radio', { name: /con mi nombre/i }))
+    await user.upload(screen.getByLabelText(/adjuntos/i), pdf())
+    await enviar(user)
+    expect(m.reportarCaso).toHaveBeenCalledTimes(1)
+    expect(m.descartarSubidasCaso).not.toHaveBeenCalled()
+    m.reportarCaso.mockRejectedValueOnce(new Error('red caída'))
+    await enviar(user)
+    expect(m.reportarCaso).toHaveBeenCalledTimes(2)
+    expect(m.descartarSubidasCaso).not.toHaveBeenCalled()
+  })
+
+  it('dos envíos seguidos mientras el primero sigue en curso llaman una sola vez a reportarCaso', async () => {
+    let terminar: (v: unknown) => void = () => {}
+    m.reportarCaso.mockReturnValueOnce(new Promise(r => { terminar = r }))
+    const user = pantalla()
+    await llenar(user)
+    await user.click(screen.getByRole('radio', { name: /con mi nombre/i }))
+    const form = screen.getByRole('form', { name: /reportar un caso/i })
+    fireEvent.submit(form)
+    fireEvent.submit(form)
+    await waitFor(() => expect(m.reportarCaso).toHaveBeenCalledTimes(1))
+    terminar({ ok: true, modo: 'con_nombre', id: ID })
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(1))
+    expect(m.reportarCaso).toHaveBeenCalledTimes(1)
   })
 
   it('manda tipo, descripción, fecha, involucrados de la lista y escritos, y el modo', async () => {

@@ -45,7 +45,7 @@ describe('las páginas de casos', () => {
 
   it('las páginas de casos llaman a requireCasos y no a requireRrhhPerms', () => {
     const todas = paginas(RAIZ)
-    expect(todas).toEqual(expect.arrayContaining([`${RAIZ}/page.tsx`, `${RAIZ}/mis/[id]/page.tsx`]))
+    expect(todas).toEqual(expect.arrayContaining([`${RAIZ}/page.tsx`, `${RAIZ}/mis/[id]/page.tsx`, `${RAIZ}/reportar/page.tsx`]))
     for (const f of todas) {
       const s = leer(f)
       expect(s, f).toMatch(/await\s+requireCasos\(\)/)
@@ -58,7 +58,7 @@ describe('las páginas de casos', () => {
     for (const f of paginas(RAIZ)) {
       const s = leer(f)
       const puerta = s.search(/await\s+requireCasos\(\)/)
-      for (const lectura of [/getMisCasos\(/, /getMiCaso\(/]) {
+      for (const lectura of [/getMisCasos\(/, /getMiCaso\(/, /opcionesDeReporte\(/]) {
         const i = s.search(lectura)
         if (i > -1) expect(i, `${f} ${lectura}`).toBeGreaterThan(puerta)
       }

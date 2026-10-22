@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { AlertTriangle, Paperclip, X } from 'lucide-react'
 import { fechaEnHonduras } from '@/lib/fechas'
 import { TIPOS_PERMITIDOS, validarDocumento } from '@/lib/rrhh/documentos'
-import { crearUrlAdjuntoCaso, reportarCaso } from '@/lib/rrhh/casos/casos-actions'
+import { crearUrlAdjuntoCaso, descartarSubidasCaso, reportarCaso } from '@/lib/rrhh/casos/casos-actions'
 import { primerError, reporteSchemaPara } from '@/lib/rrhh/casos/esquemas'
 import { MAX_ADJUNTOS, RUTA_CASOS, TIPO_CASO_META, TIPOS_CASO, UMBRAL_ANONIMO, type TipoCaso } from '@/lib/rrhh/casos/tipos'
 import { Button, clasesBoton } from '@/components/ui/button'
@@ -23,6 +23,7 @@ const MAX_ADJUNTOS_MSG = `Puedes adjuntar hasta ${MAX_ADJUNTOS} archivos`
 
 type Modo = 'con_nombre' | 'anonimo'
 type Involucrado = { employeeId: string } | { nombreLibre: string }
+type Subido = { path: string; nombre: string; tipoMime: string; bytes: number }
 type Resultado =
   | { modo: 'anonimo'; codigo: string; aviso: string | null }
   | { modo: 'con_nombre'; id: string; aviso: string }
@@ -38,9 +39,11 @@ type Resultado =
  * ── Adjuntos ──
  * Cada archivo va del navegador al bucket: `crearUrlAdjuntoCaso` da la URL firmada y el PUT lleva SOLO
  * los bytes y el content-type (sin FormData ni metadata). Cada envío vuelve a pedir URL y a subir: un
- * path nunca se reutiliza entre envíos (el servidor borra lo subido para un reporte que no se crea).
- * Si un archivo no sube, se avisa y no se reporta: el caso no se crea sin un archivo que la persona
- * eligió. En anónimo se advierte de lo que un archivo puede decir de quien lo sube.
+ * path nunca se reutiliza entre envíos. Si un archivo no sube (o algo lanza antes de reportar), se
+ * avisa, no se reporta y lo que ya subió ese envío se descarta con `descartarSubidasCaso`: el caso no
+ * se crea sin un archivo que la persona eligió. Una vez llamado `reportarCaso`, lo subido para un
+ * reporte que no se crea lo borra la acción. En anónimo se advierte de lo que un archivo puede decir
+ * de quien lo sube.
  *
  * ── El código ──
  * El código de un anónimo llega en la respuesta y se muestra UNA vez en esta misma pantalla
@@ -109,12 +112,21 @@ export function ReportarCasoForm({ anonimoPermitido, personas }: {
     return { ok: true as const, adjunto: { path: u.path, nombre: f.name, tipoMime: f.type, bytes: f.size } }
   }
 
+  /** Lo subido de un envío que no llegó a reportar no queda en el bucket. Sin lo subido, o si falla, no hay nada más que hacer. */
+  async function descartar(subidos: readonly Subido[]) {
+    if (subidos.length === 0) return
+    await descartarSubidasCaso(subidos.map(s => s.path)).catch(() => null)
+  }
+
   function enviar(e: FormEvent) {
     e.preventDefault()
     if (enCurso.current) return
     enCurso.current = true
     setError(null)
     startTransition(async () => {
+      // Lo subido en ESTE envío y si ya se llamó a `reportarCaso` (desde ahí, descartar es cosa de la acción).
+      const subidos: Subido[] = []
+      let reportando = false
       try {
         const entrada = {
           tipo: tipo ?? undefined,
@@ -128,14 +140,18 @@ export function ReportarCasoForm({ anonimoPermitido, personas }: {
         if (!p.success) { setError(primerError(p)); return }
 
         // Cada envío pide URLs nuevas: nunca se reutiliza un path de un envío anterior.
-        const adjuntos = []
         for (const f of archivos) {
           const s = await subir(f)
-          if (!s.ok) { setError(s.error); return }
-          adjuntos.push(s.adjunto)
+          if (!s.ok) {
+            setError(s.error)
+            await descartar(subidos)
+            return
+          }
+          subidos.push(s.adjunto)
         }
 
-        const r = await reportarCaso({ ...entrada, adjuntos })
+        reportando = true
+        const r = await reportarCaso({ ...entrada, adjuntos: subidos })
         if (!r.ok) { setError(r.error); return }
         if (r.modo === 'anonimo') {
           setResultado({ modo: 'anonimo', codigo: r.codigo, aviso: r.avisoAdjuntos ?? null })
@@ -146,6 +162,7 @@ export function ReportarCasoForm({ anonimoPermitido, personas }: {
         }
       } catch {
         setError(FALLO)
+        if (!reportando) await descartar(subidos)
       } finally {
         enCurso.current = false
       }
@@ -291,21 +308,19 @@ export function ReportarCasoForm({ anonimoPermitido, personas }: {
           </p>
         )}
         {modo === 'anonimo' && (
-          <p className="text-sm text-ink-100 border border-brand-10 rounded-sm p-2.5">
-            Recursos Humanos no sabrá quién eres. Te daremos un código para seguir el caso: es la única forma de verlo.
-          </p>
+          <div className="text-sm text-ink-100 border border-brand-10 rounded-sm p-2.5 space-y-1.5">
+            <p>Recursos Humanos no sabrá quién eres. Te daremos un código para seguir el caso: es la única forma de verlo.</p>
+            <p className="text-xs text-ink-60">
+              Como pasa con cualquier envío por internet, al enviar quedan la hora y la dirección de internet (IP) de tu
+              conexión en los registros técnicos del servicio. El portal no se los muestra a Recursos Humanos, pero quien
+              administra esos servicios podría verlos.
+            </p>
+          </div>
         )}
         {modo === 'anonimo' && archivos.length > 0 && (
           <div className="flex items-start gap-2 text-xs text-warning-150 bg-warning-150/10 rounded-sm p-2.5">
             <AlertTriangle className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden />
-            <div className="space-y-1">
-              <p>Un archivo puede llevar datos que te identifiquen (nombre del autor, ubicación de una foto). Revísalo antes de subirlo.</p>
-              <p>
-                Además, el servicio que guarda los archivos anota la hora de la subida y la dirección de internet (IP) de tu
-                conexión, como pasa con cualquier envío por internet. El portal no se lo muestra a Recursos Humanos, pero quien
-                administra esos servicios técnicos podría verlo.
-              </p>
-            </div>
+            <p>Un archivo puede llevar datos que te identifiquen (nombre del autor, ubicación de una foto). Revísalo antes de subirlo.</p>
           </div>
         )}
       </fieldset>

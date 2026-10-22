@@ -80,6 +80,13 @@ export const adjuntoSchema = estricto({
 })
 export type Adjunto = z.infer<typeof adjuntoSchema>
 
+/** Los paths que subió un envío que no llegó a reportar: solo `casos/<uuid v4>`, hasta MAX_ADJUNTOS. */
+export const subidasSchema = z
+  .array(z.string({ error: 'Los adjuntos no son válidos' }).regex(PATH_ADJUNTO, 'Los adjuntos no son válidos'), {
+    error: 'Los adjuntos no son válidos',
+  })
+  .max(MAX_ADJUNTOS, 'Los adjuntos no son válidos')
+
 const involucradoSchema = z.union(
   [
     estricto({

@@ -7,7 +7,7 @@ import { BUCKET } from '@/lib/rrhh/documentos-server'
 import type { Fallo } from '@/lib/rrhh/tramites/guard-tramites'
 import { descartarAdjuntos, registrarAdjuntos, rutaAdjuntoCaso } from './adjuntos-server'
 import { generarCodigo, hashCodigo, normalizarCodigo } from './codigo'
-import { archivoSchema, mensajeSchema, primerError, reporteSchemaPara } from './esquemas'
+import { archivoSchema, mensajeSchema, primerError, reporteSchemaPara, subidasSchema } from './esquemas'
 import { CASO_NO_EXISTE, falloCasos, requireCasos, type ContextoCasos } from './guard-casos'
 import { claveDeIntentos, MAX_FALLIDOS_POR_DIA } from './intentos'
 import { registrarFallo, type EtapaCaso } from './registro'
@@ -44,7 +44,8 @@ import {
  * ── Adjuntos ──
  * El navegador sube cada archivo con `crearUrlAdjuntoCaso` ANTES de reportar; `reportarCaso` los
  * registra después de crear el caso (adjuntos-server.ts). Si el caso no se crea, lo subido se borra;
- * si el caso se creó y un adjunto no, el caso queda y se avisa.
+ * si el caso se creó y un adjunto no, el caso queda y se avisa. Si la subida se corta antes de
+ * reportar, el navegador pide `descartarSubidasCaso` con lo que alcanzó a subir.
  *
  * Este archivo solo exporta acciones async: los helpers viven en casos-server.ts, adjuntos-server.ts y guard-casos.ts.
  */
@@ -64,6 +65,7 @@ const ERROR_REPORTAR = 'No se pudo registrar el caso, inténtalo de nuevo'
 const ERROR_OPCIONES = 'No se pudieron cargar las opciones del reporte, inténtalo de nuevo'
 const ERROR_RESPONDER = 'No se pudo enviar tu mensaje, inténtalo de nuevo'
 const ERROR_ADJUNTAR = 'No se pudo preparar la subida del archivo, inténtalo de nuevo'
+const ERROR_DESCARTAR = 'No se pudieron descartar los archivos subidos'
 // El caso ya existe: un adjunto que no se guardó no lo deshace (ni cambia el código), se avisa.
 const ADJUNTO_NO_GUARDADO = 'El caso quedó registrado, pero no se pudo guardar uno de los archivos'
 
@@ -118,6 +120,21 @@ export async function crearUrlAdjuntoCaso(
     const { data, error } = await getSupabase().storage.from(BUCKET).createSignedUploadUrl(path)
     if (error || !data?.signedUrl) throw new Error('No se pudo preparar la subida')
     return { ok: true as const, path, url: data.signedUrl }
+  })
+}
+
+/**
+ * Borra lo que el navegador subió en un envío que se cortó antes de llamar a `reportarCaso` (un PUT
+ * que falló a medias). Pide sesión y ficha como la subida; acepta solo `casos/<uuid v4>` y hasta
+ * MAX_ADJUNTOS, o rechaza todo. `descartarAdjuntos` jamás toca un objeto que ya registra una fila.
+ */
+export async function descartarSubidasCaso(paths: unknown): Promise<{ ok: true } | Fallo> {
+  return conCasos('adjuntar', ERROR_DESCARTAR, async ctx => {
+    if (ctx.employeeId === null) return SIN_FICHA
+    const p = subidasSchema.safeParse(paths)
+    if (!p.success) return { ok: false, error: primerError(p) }
+    await descartarAdjuntos(p.data)
+    return { ok: true as const }
   })
 }
 
