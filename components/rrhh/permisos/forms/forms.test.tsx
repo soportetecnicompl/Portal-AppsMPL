@@ -188,7 +188,7 @@ describe('los cuatro formularios', () => {
       vacaciones: 'Lo aprueba tu jefe y luego RRHH',
       'home office': 'Lo aprueba tu jefe y luego RRHH',
       diligencia: 'Solo lo aprueba tu jefe. RRHH lo ve como registro.',
-      salida: 'No necesita aprobación: avisa a tu jefe y se anota en tu calendario.',
+      salida: 'No necesita aprobación: avisa a tu jefe y queda registrada.',
     }
     for (const [nombre, Form] of FORMS) {
       const { unmount } = render(<Form opciones={opciones()} onVolver={() => {}} />)
@@ -202,7 +202,7 @@ describe('los cuatro formularios', () => {
       vacaciones: 'Lo aprueba RRHH',
       'home office': 'Lo aprueba RRHH',
       diligencia: 'Lo aprueba RRHH',
-      salida: 'No necesita aprobación: se anota en tu calendario.',
+      salida: 'No necesita aprobación: queda registrada.',
     }
     for (const [nombre, Form] of FORMS) {
       const { unmount } = render(<Form opciones={opciones({ tieneJefe: false })} onVolver={() => {}} />)
@@ -347,6 +347,9 @@ describe('envío', () => {
     await user.type(screen.getByLabelText('¿A dónde o por qué?'), 'Cliente')
     await user.click(screen.getByRole('button', { name: 'Registrar salida' }))
     expect(await screen.findByRole('heading', { name: 'Registrada' })).toBeTruthy()
+    // El calendario llega en el PR 3: acá no se promete.
+    expect(screen.getByText('Quedó registrada.')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/calendario/i)
     expect(screen.getByRole('link', { name: 'Ir a Vacaciones y Permisos' })).toBeTruthy()
   })
 })

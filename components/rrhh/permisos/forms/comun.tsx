@@ -26,8 +26,8 @@ const FALLO = 'No se pudo enviar. Revisa tu conexión e inténtalo de nuevo.'
 export function quienAprueba(tipo: TipoGuiado, tieneJefe: boolean): string {
   if (tipo === 'salida_trabajo') {
     return tieneJefe
-      ? 'No necesita aprobación: avisa a tu jefe y se anota en tu calendario.'
-      : 'No necesita aprobación: se anota en tu calendario.'
+      ? 'No necesita aprobación: avisa a tu jefe y queda registrada.'
+      : 'No necesita aprobación: queda registrada.'
   }
   if (!tieneJefe) return 'Lo aprueba RRHH'
   return tipo === 'diligencia_personal'
@@ -148,7 +148,7 @@ function Confirmacion({ estado, tieneJefe }: { estado: Estado; tieneJefe: boolea
   useEffect(() => { titulo.current?.focus() }, [])
 
   const texto = estado === 'registrada'
-    ? { titulo: 'Registrada', detalle: 'Quedó anotada en tu calendario.' }
+    ? { titulo: 'Registrada', detalle: 'Quedó registrada.' }
     : { titulo: tieneJefe ? 'Enviada a tu jefe' : 'Enviada a RRHH', detalle: 'Te avisamos cuando se resuelva.' }
 
   return (
