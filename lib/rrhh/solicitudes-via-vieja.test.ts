@@ -87,6 +87,16 @@ describe('crearSolicitud y los tipos de los permisos guiados', () => {
     expect(await crearSolicitud(datos('vacaciones'))).toEqual({ ok: true, id: T1 })
   })
 
+  it('analista_rrhh (canEdit sin canApprove) tampoco se pide vacaciones ni Home Office a sí misma', async () => {
+    m.role = 'analista_rrhh'
+    m.yo = ANA
+    for (const tipo of ['vacaciones', 'home_office'] as const) {
+      const r = await crearSolicitud(datos(tipo))
+      expect(!r.ok && r.error).toContain('Nueva solicitud')
+    }
+    expect(doble.de('rrhh_solicitudes', 'insert')).toEqual([])
+  })
+
   it('admin_rrhh no captura sus propias vacaciones por la vía vieja', async () => {
     m.role = 'admin_rrhh'
     m.yo = ANA

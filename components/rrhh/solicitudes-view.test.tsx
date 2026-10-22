@@ -328,6 +328,22 @@ describe('SolicitudesView: pedir sin canEdit va por Nueva solicitud (NOTA I6)', 
     expect(opciones(tipo!)).toEqual(['Permiso con sueldo', 'Permiso sin sueldo'])
   })
 
+  it('los selectores del formulario tienen nombre accesible', () => {
+    render(<SolicitudesView {...props({ puedeCrear: true, puedeEditar: true, colaboradores: equipo })} />)
+    expect(screen.getByRole('combobox', { name: 'Colaborador' })).toBeTruthy()
+    expect(screen.getByRole('combobox', { name: 'Tipo de solicitud' })).toBeTruthy()
+  })
+
+  it('la analista (canEdit sin canApprove) eligiéndose a sí misma solo ve los permisos', async () => {
+    const user = userEvent.setup()
+    render(<SolicitudesView {...props({
+      puedeCrear: true, puedeEditar: true, puedeAprobar: false, colaboradores: equipo, miColaboradorId: YO,
+    })} />)
+    const [persona, tipo] = screen.getAllByRole('combobox')
+    await user.selectOptions(persona!, YO)
+    expect(opciones(tipo!)).toEqual(['Permiso con sueldo', 'Permiso sin sueldo'])
+  }, 15000)
+
   it('RRHH con canEdit captura vacaciones por otra persona, pero no para sí misma', async () => {
     const user = userEvent.setup()
     render(<SolicitudesView {...props({

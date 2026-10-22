@@ -266,7 +266,7 @@ export function SolicitudesView({
               o no.
             */}
             {colaboradores.length > 1 ? (
-              <select className={INP} value={nueva.employeeId}
+              <select className={INP} value={nueva.employeeId} aria-label="Colaborador"
                 onChange={e => setNueva(n => ({ ...n, employeeId: e.target.value }))}>
                 <option value="">Colaborador…</option>
                 {colaboradores.map(c => (
@@ -277,7 +277,7 @@ export function SolicitudesView({
               <input className={INP} disabled
                 value={colaboradores[0] ? `${colaboradores[0].first_name} ${colaboradores[0].last_name}` : ''} />
             )}
-            <select className={INP} value={tipoForm}
+            <select className={INP} value={tipoForm} aria-label="Tipo de solicitud"
               onChange={e => setNueva(n => ({ ...n, tipo: e.target.value as typeof n.tipo }))}>
               {tiposForm.map(t => (
                 <option key={t} value={t}>{metaTipoAusencia(t).label}</option>
