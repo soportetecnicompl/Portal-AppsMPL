@@ -10,6 +10,7 @@ import { TIPOS_GUIADOS, type TipoGuiado } from './etapas'
 import { leerSolicitudGuiada } from './esquemas'
 import { hoyYMañana } from './horas'
 import { leerMaxHorasDiligencia, prepararSolicitudGuiada, tieneJefeVigente } from './guiadas-server'
+import { escribirAusenciasPorHoras } from './ausencias-server'
 
 /**
  * Vacaciones y permisos guiados: crear la solicitud y leer lo que el formulario necesita.
@@ -77,6 +78,23 @@ export async function crearSolicitudGuiada(
   const id = (data as { id: string }).id
   const fila = preparada.fila as { desde: string; hasta: string }
 
+  // La salida nace `registrada`, sin aprobación: su ausencia se escribe ya. Si no se puede, la
+  // solicitud se borra (por id) para no dejar una salida registrada que la planilla no ve; sin aviso.
+  if (datos.tipo === 'salida_trabajo') {
+    const escrita = await escribirAusenciasPorHoras({
+      solicitudId: id, employeeId: g.employeeId, tipo: datos.tipo, fecha: fila.desde,
+      horaDesde: datos.horaDesde, horaHasta: datos.horaHasta, registradoPorEmail: g.ctx.email,
+    })
+    if (!escrita) {
+      const { error: errorBorrado } = await getSupabase().from('rrhh_solicitudes').delete().eq('id', id)
+      console.error(
+        '[permisos-guiados] la ausencia de una salida no se escribió',
+        errorBorrado ? 'y la solicitud no se pudo revertir' : 'y la solicitud se revirtió',
+      )
+      return { ok: false, error: 'No se pudo registrar la salida. Inténtalo de nuevo.' }
+    }
+  }
+
   // Después de responder y sin texto libre: ni el motivo ni el destino. `notificar` nunca lanza.
   after(() => notificar({
     aviso: datos.tipo === 'salida_trabajo'
@@ -106,12 +124,21 @@ export async function opcionesGuiadas(): Promise<OpcionesGuiadas | Fallo> {
   if (!g.ok) return g
 
   const { hoy, manana } = hoyYMañana(new Date())
-  const [saldo, maxHoras, tieneJefe] = await Promise.all([
-    getDisponible(g.ctx.ambito, g.ctx.alcance, g.employeeId, hoy),
-    leerMaxHorasDiligencia(),
-    tieneJefeVigente(g.ctx.ambito, g.employeeId),
-  ])
-  if (maxHoras === null) return { ok: false, error: 'No se pudieron cargar las opciones. Inténtalo de nuevo.' }
+  const sinOpciones: Fallo = { ok: false, error: 'No se pudieron cargar las opciones. Inténtalo de nuevo.' }
+  let leido: [number, number | null, boolean]
+  try {
+    leido = await Promise.all([
+      getDisponible(g.ctx.ambito, g.ctx.alcance, g.employeeId, hoy),
+      leerMaxHorasDiligencia(),
+      tieneJefeVigente(g.ctx.ambito, g.employeeId),
+    ])
+  } catch {
+    // Sin el texto de la excepción: puede traer el mensaje de la base.
+    console.error('[permisos-guiados] no se pudieron leer las opciones')
+    return sinOpciones
+  }
+  const [saldo, maxHoras, tieneJefe] = leido
+  if (maxHoras === null) return sinOpciones
 
   return {
     ok: true,

@@ -24,11 +24,26 @@ const m = vi.hoisted(() => ({
   notificar: vi.fn(),
   revalidatePath: vi.fn(),
   programados: [] as Promise<unknown>[],
+  upserts: [] as { tabla: string; filas: unknown; opciones: unknown }[],
+  lanzar: null as Error | null,
 }))
 
 vi.mock('@/lib/supabase/server', async () => {
   const { supabaseFalso } = await import('../pulse/doble-supabase')
-  return { getSupabase: () => supabaseFalso }
+  // El doble no conoce `upsert`: se anota como un insert más, con sus opciones a la vista.
+  const conUpsert = {
+    ...supabaseFalso,
+    from: (tabla: string) => {
+      const b = supabaseFalso.from(tabla)
+      return Object.assign(b, {
+        upsert: (filas: unknown, opciones: unknown) => {
+          m.upserts.push({ tabla, filas, opciones })
+          return b.insert(filas)
+        },
+      })
+    },
+  }
+  return { getSupabase: () => conUpsert }
 })
 vi.mock('@/lib/rrhh/guard', async () => {
   const { buildPerms } = await import('@/lib/rrhh/permissions')
@@ -52,9 +67,17 @@ vi.mock('next/server', () => ({
 }))
 vi.mock('@/lib/rrhh/notificaciones-server', () => ({ notificar: m.notificar }))
 vi.mock('@/lib/rrhh/solicitudes', () => ({
-  getFeriados: async () => ({ fechas: new Set<string>(), aniosConMoviles: new Set([2026, 2027]) }),
+  getFeriados: async () => {
+    if (m.lanzar) throw m.lanzar
+    return { fechas: new Set<string>(), aniosConMoviles: new Set([2026, 2027]) }
+  },
 }))
-vi.mock('@/lib/rrhh/saldo-server', () => ({ getDisponible: async () => m.disponible }))
+vi.mock('@/lib/rrhh/saldo-server', () => ({
+  getDisponible: async () => {
+    if (m.lanzar) throw m.lanzar
+    return m.disponible
+  },
+}))
 vi.mock('@/lib/rrhh/politicas', () => ({ getPoliticaAnticipacion: async () => m.politica }))
 
 const { crearSolicitudGuiada, opcionesGuiadas } = await import('./guiadas-actions')
@@ -85,6 +108,8 @@ beforeEach(() => {
   m.politica = { dias: null, unidad: 'dias_habiles' }
   m.aristas = []
   m.programados.length = 0
+  m.upserts.length = 0
+  m.lanzar = null
   m.revalidatePath.mockClear()
   m.notificar.mockReset().mockResolvedValue({ filas: 0, enviados: 0, fallidos: 0, deshabilitado: false, errores: [] })
   consola = vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -268,6 +293,59 @@ describe('crearSolicitudGuiada: lo que nace', () => {
     expect(JSON.stringify(arg)).not.toContain('DESTINO-PRIVADO')
   })
 
+  it('la salida escribe su ausencia por horas, idempotente, después de la solicitud', async () => {
+    await crearSolicitudGuiada(SALIDA)
+    expect(m.upserts).toEqual([{
+      tabla: 'rrhh_ausencias',
+      filas: [{
+        employee_id: ANA,
+        fecha: '2026-10-21',
+        tipo: 'salida_trabajo',
+        hora_desde: '10:00',
+        hora_hasta: '12:00',
+        origen: 'solicitud',
+        solicitud_id: S1,
+        periodo_id: null,
+        registrado_por_email: 'ana@mpl.hn',
+      }],
+      opciones: { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true },
+    }])
+    const orden = doble.escriturasHechas().map(a => a.tabla)
+    expect(orden).toEqual(['rrhh_solicitudes', 'rrhh_ausencias'])
+  })
+
+  it('si la ausencia de la salida no se escribe, la solicitud se revierte y no hay aviso', async () => {
+    doble.escrituras.set('rrhh_ausencias', { data: null, error: { message: 'SECRETO-DE-LA-BASE' } })
+    expect(await crearSolicitudGuiada(SALIDA))
+      .toEqual({ ok: false, error: 'No se pudo registrar la salida. Inténtalo de nuevo.' })
+    const borrado = doble.de('rrhh_solicitudes', 'delete')
+    expect(borrado).toHaveLength(1)
+    expect(borrado[0]!.filtros).toEqual([`eq:id=${S1}`])
+    await esperarAvisos()
+    expect(m.notificar).not.toHaveBeenCalled()
+    expect(m.revalidatePath).not.toHaveBeenCalled()
+    expect(JSON.stringify(consola.mock.calls)).not.toContain('SECRETO-DE-LA-BASE')
+  })
+
+  it('diligencia, home office y vacaciones NO escriben ausencias al crearse', async () => {
+    await crearSolicitudGuiada(DILIGENCIA)
+    await crearSolicitudGuiada(HOME_OFFICE)
+    await crearSolicitudGuiada(VACACIONES)
+    expect(doble.de('rrhh_solicitudes', 'insert')).toHaveLength(3)
+    expect(m.upserts).toEqual([])
+    expect(doble.de('rrhh_ausencias').filter(a => a.op !== 'select')).toEqual([])
+  })
+
+  it('si una regla lanza (saldo, feriados), error fijo sin el texto de la excepción y sin escribir', async () => {
+    m.lanzar = new Error('SECRETO-DE-LA-EXCEPCION')
+    for (const caso of [VACACIONES, HOME_OFFICE]) {
+      expect(await crearSolicitudGuiada(caso))
+        .toEqual({ ok: false, error: 'No se pudo comprobar tu solicitud. Inténtalo de nuevo.' })
+    }
+    expect(doble.escriturasHechas()).toEqual([])
+    expect(JSON.stringify(consola.mock.calls)).not.toContain('SECRETO-DE-LA-EXCEPCION')
+  })
+
   it('home office cuenta días hábiles y no exige anticipación', async () => {
     m.politica = { dias: 5, unidad: 'dias_habiles' }
     expect(await crearSolicitudGuiada({ ...HOME_OFFICE, desde: '2026-10-22', hasta: '2026-10-26' }))
@@ -422,6 +500,24 @@ describe('opcionesGuiadas', () => {
 
     carga('portal_users', [{ email: 'jefa@mpl.hn', active: false }])
     expect(await opcionesGuiadas()).toMatchObject({ ok: true, tieneJefe: false })
+  })
+
+  it('tieneJefe: el correo se compara normalizado en los dos lados', async () => {
+    m.aristas = [{ id: ANA, jefe_id: JEFA }]
+    carga('employees', [{ id: JEFA, email: ' Jefa@MPL.hn ', status: 'active' }])
+    carga('portal_users', [{ email: 'JEFA@mpl.hn ', active: true }])
+    expect(await opcionesGuiadas()).toMatchObject({ ok: true, tieneJefe: true })
+
+    // Una cuenta activa de OTRA persona no vuelve vigente al jefe.
+    carga('portal_users', [{ email: 'otra@mpl.hn', active: true }, { email: 'jefa@mpl.hn', active: false }])
+    expect(await opcionesGuiadas()).toMatchObject({ ok: true, tieneJefe: false })
+  })
+
+  it('si algo lanza al leer las opciones, error fijo sin el texto de la excepción', async () => {
+    m.lanzar = new Error('SECRETO-DE-LA-EXCEPCION')
+    const r = await opcionesGuiadas()
+    expect(r).toEqual({ ok: false, error: 'No se pudieron cargar las opciones. Inténtalo de nuevo.' })
+    expect(JSON.stringify(consola.mock.calls)).not.toContain('SECRETO-DE-LA-EXCEPCION')
   })
 
   it('tieneJefe: sin jefe, jefe inactivo o ciclo en el organigrama, no', async () => {

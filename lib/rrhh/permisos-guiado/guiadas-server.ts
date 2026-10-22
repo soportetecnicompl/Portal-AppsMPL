@@ -111,7 +111,19 @@ export async function prepararSolicitudGuiada(
   datos: SolicitudGuiada,
   quien: Solicitante,
   ahora: Date,
-): Promise<{ ok: true; estado: 'pendiente' | 'registrada'; fila: Record<string, unknown> } | Fallo> {
+): Promise<Preparada | Fallo> {
+  try {
+    return await preparar(datos, quien, ahora)
+  } catch {
+    // Saldo, feriados o política pueden lanzar con el mensaje de la base: no sale, ni a la consola.
+    console.error('[permisos-guiados] una regla de la solicitud no se pudo comprobar')
+    return { ok: false, error: NO_SE_PUDO_COMPROBAR }
+  }
+}
+
+type Preparada = { ok: true; estado: 'pendiente' | 'registrada'; fila: Record<string, unknown> }
+
+async function preparar(datos: SolicitudGuiada, quien: Solicitante, ahora: Date): Promise<Preparada | Fallo> {
   const reglas = reglasDe(datos.tipo)
   const estado = estadoInicial(datos.tipo)
   // El sueldo nunca lo decide quien pide: nace vacío y lo fijan el jefe y RRHH.
@@ -232,5 +244,8 @@ export async function tieneJefeVigente(ambito: Ambito, employeeId: string): Prom
     .select('email,active')
     .in('email', correos)
   if (errorUsuarios) return false
-  return ((usuarios ?? []) as { active: boolean }[]).some(u => u.active)
+  // Normalizado en los dos lados: el filtro de la base no es la única comprobación.
+  const deJefes = new Set(correos)
+  return ((usuarios ?? []) as { email: string | null; active: boolean }[])
+    .some(u => u.active && deJefes.has(normalizarEmail(u.email ?? '')))
 }
