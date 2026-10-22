@@ -1,0 +1,178 @@
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { TABLAS_CON_EMPRESA } from '@/lib/empresas/tablas'
+import { TIPOS_NOTIFICACION } from '@/lib/rrhh/notificaciones'
+
+/**
+ * La migración de los permisos guiados, leída como texto (además se prueba en Docker Postgres). Lo que
+ * impide horas en unas vacaciones, un sueldo inventado o una etapa desconocida no lo sostiene
+ * TypeScript: lo sostiene el esquema. Los comentarios `--` se quitan antes de buscar y ninguna
+ * búsqueda depende del fin de línea (CRLF o LF).
+ */
+const SQL = readFileSync('supabase/migrations/20261023000000_rrhh_permisos_guiado.sql', 'utf8')
+const VERIFICADOR = readFileSync('supabase/migrations/verificar-20261023-permisos.sql', 'utf8')
+const codigo = SQL.replace(/--.*$/gm, '')
+
+/** Los valores de un CHECK `<columna> in (...)` con nombre, recreado con drop + add. */
+function valoresDelCheck(tabla: string, nombre: string, columna: string): string[] {
+  expect(codigo, `${nombre} no se borra antes de recrearse`).toContain(
+    `alter table ${tabla} drop constraint if exists ${nombre};`,
+  )
+  const m = codigo.match(
+    new RegExp(`alter table ${tabla} add constraint ${nombre} check \\(\\s*${columna} in \\(([^)]*)\\)\\s*\\);`),
+  )
+  expect(m, `no se encontró el CHECK ${nombre}`).not.toBeNull()
+  return [...m![1]!.matchAll(/'([^']+)'/g)].map((x) => x[1]!).sort()
+}
+
+/** El texto de un CHECK con nombre, hasta el `);` que lo cierra. */
+function check(tabla: string, nombre: string): string {
+  expect(codigo, `${nombre} no se borra antes de recrearse`).toContain(
+    `alter table ${tabla} drop constraint if exists ${nombre};`,
+  )
+  const m = codigo.match(new RegExp(`alter table ${tabla} add constraint ${nombre} check \\(([\\s\\S]*?)\\);`))
+  expect(m, `no se encontró el CHECK ${nombre}`).not.toBeNull()
+  return m![1]!.replace(/\s+/g, ' ')
+}
+
+function tabla(nombre: string): string {
+  const m = codigo.match(new RegExp(`create table if not exists ${nombre} \\(([\\s\\S]*?)\\r?\\n\\);`))
+  expect(m, `no se encontró la tabla ${nombre}`).not.toBeNull()
+  return m![1]!
+}
+
+const NUEVAS = ['rrhh_eventos_calendario', 'google_calendarios'] as const
+
+describe('la migración de los permisos guiados', () => {
+  it('es una sola transacción', () => {
+    expect(codigo.trim().startsWith('begin;')).toBe(true)
+    expect(codigo.trim().endsWith('commit;')).toBe(true)
+  })
+
+  it('rrhh_solicitudes suma diligencia_personal y salida_trabajo sin perder los tipos de siempre', () => {
+    expect(valoresDelCheck('rrhh_solicitudes', 'rrhh_solicitudes_tipo_check', 'tipo')).toEqual(
+      ['diligencia_personal', 'home_office', 'permiso_con_sueldo', 'permiso_sin_sueldo', 'salida_trabajo', 'vacaciones'],
+    )
+  })
+
+  it('rrhh_solicitudes suma los estados pendiente_rrhh y registrada sin perder los de siempre', () => {
+    expect(valoresDelCheck('rrhh_solicitudes', 'rrhh_solicitudes_estado_check', 'estado')).toEqual(
+      ['aprobada', 'borrador', 'cancelada', 'pendiente', 'pendiente_rrhh', 'rechazada', 'registrada'],
+    )
+  })
+
+  it('rrhh_ausencias suma los dos tipos por horas sin perder los de siempre', () => {
+    expect(valoresDelCheck('rrhh_ausencias', 'rrhh_ausencias_tipo_check', 'tipo')).toEqual([
+      'diligencia_personal', 'falta_injustificada', 'home_office', 'incapacidad', 'permiso_con_sueldo',
+      'permiso_sin_sueldo', 'salida_trabajo', 'vacaciones',
+    ])
+  })
+
+  it('las columnas nuevas de rrhh_solicitudes y rrhh_ausencias, con su tipo', () => {
+    for (const c of [
+      'hora_desde time', 'hora_hasta time', 'destino text', 'sueldo_propuesto text', 'sueldo_confirmado text',
+      'jefe_aprobo_email text', 'jefe_resolvio_el timestamptz',
+    ]) {
+      expect(codigo, c).toMatch(new RegExp(`alter table rrhh_solicitudes add column if not exists ${c};`))
+    }
+    for (const c of ['hora_desde time', 'hora_hasta time']) {
+      expect(codigo, c).toMatch(new RegExp(`alter table rrhh_ausencias add column if not exists ${c};`))
+    }
+  })
+
+  it('flujo nace en 1 para todo lo ya cargado, y una re-corrida repara el default y el NOT NULL', () => {
+    expect(codigo).toContain('alter table rrhh_solicitudes add column if not exists flujo smallint not null default 1;')
+    expect(codigo).toContain('alter table rrhh_solicitudes alter column flujo set default 1;')
+    expect(codigo).toContain('alter table rrhh_solicitudes alter column flujo set not null;')
+    expect(check('rrhh_solicitudes', 'rrhh_solicitudes_flujo_check')).toBe(' flujo in (1, 2) ')
+    // Ningún update reescribe el flujo de lo ya cargado.
+    expect(codigo).not.toMatch(/update rrhh_solicitudes/i)
+  })
+
+  it('el sueldo propuesto y el confirmado solo pueden ser con_sueldo o sin_sueldo', () => {
+    for (const col of ['sueldo_propuesto', 'sueldo_confirmado']) {
+      expect(valoresDelCheck('rrhh_solicitudes', `rrhh_solicitudes_${col}_check`, col)).toEqual(['con_sueldo', 'sin_sueldo'])
+    }
+  })
+
+  it('las horas solo en los tipos por horas, fin después del inicio y un solo día', () => {
+    const c = check('rrhh_solicitudes', 'rrhh_solicitudes_por_horas')
+    expect(c).toContain(
+      "(tipo in ('diligencia_personal', 'salida_trabajo') and hora_desde is not null and hora_hasta is not null and hora_hasta > hora_desde and hasta = desde)",
+    )
+    expect(c).toContain(
+      "(tipo not in ('diligencia_personal', 'salida_trabajo') and hora_desde is null and hora_hasta is null)",
+    )
+    const a = check('rrhh_ausencias', 'rrhh_ausencias_por_horas')
+    expect(a).toContain(
+      "(tipo in ('diligencia_personal', 'salida_trabajo') and hora_desde is not null and hora_hasta is not null and hora_hasta > hora_desde)",
+    )
+    expect(a).toContain(
+      "(tipo not in ('diligencia_personal', 'salida_trabajo') and hora_desde is null and hora_hasta is null)",
+    )
+  })
+
+  it('el destino solo en una salida por trabajo', () => {
+    expect(check('rrhh_solicitudes', 'rrhh_solicitudes_destino')).toBe(" destino is null or tipo = 'salida_trabajo' ")
+  })
+
+  it('rrhh_eventos_calendario: columnas, empresa obligatoria, estados y un evento por destino', () => {
+    const t = tabla('rrhh_eventos_calendario')
+    expect(t).toMatch(/^\s+id\s+uuid primary key default gen_random_uuid\(\),\r?$/m)
+    expect(t).toMatch(/^\s+solicitud_id\s+uuid not null references rrhh_solicitudes\(id\) on delete cascade,\r?$/m)
+    expect(t).toMatch(/^\s+empresa_id\s+uuid not null references rrhh_empresas\(id\),\r?$/m)
+    expect(t).toMatch(/^\s+destino\s+text not null check \(destino in \('personal', 'compartido'\)\),\r?$/m)
+    expect(t).toMatch(/^\s+google_event_id\s+text,\r?$/m)
+    expect(t).toMatch(/^\s+calendar_id\s+text,\r?$/m)
+    expect(t).toMatch(
+      /^\s+estado\s+text not null default 'pendiente'\s+check \(estado in \('pendiente', 'creado', 'borrar', 'borrado', 'error'\)\),\r?$/m,
+    )
+    expect(t).toMatch(/^\s+intentos\s+integer not null default 0 check \(intentos >= 0\),\r?$/m)
+    expect(t).toMatch(/^\s+ultimo_error\s+text check \(char_length\(ultimo_error\) <= 500\),\r?$/m)
+    expect(t).toMatch(/^\s+creado_el\s+timestamptz not null default now\(\),\r?$/m)
+    expect(t).toMatch(/^\s+actualizado_el\s+timestamptz not null default now\(\),\r?$/m)
+    expect(t).toMatch(/constraint rrhh_eventos_calendario_uno_por_destino unique \(solicitud_id, destino\)/)
+  })
+
+  it('google_calendarios: un calendario por empresa, activo por defecto', () => {
+    const t = tabla('google_calendarios')
+    expect(t).toMatch(/^\s+empresa_id\s+uuid primary key references rrhh_empresas\(id\),\r?$/m)
+    expect(t).toMatch(/^\s+calendar_id\s+text not null check \(btrim\(calendar_id\) <> ''\),\r?$/m)
+    expect(t).toMatch(/^\s+activo\s+boolean not null default true\r?$/m)
+  })
+
+  it('las dos tablas nuevas: RLS sin políticas y solo service_role, sin truncate, trigger ni references', () => {
+    for (const t of NUEVAS) {
+      expect(codigo, t).toContain(`alter table ${t} enable row level security;`)
+      expect(codigo, t).toContain(`revoke all on ${t} from anon, authenticated;`)
+      expect(codigo, t).toContain(`grant select, insert, update, delete on ${t} to service_role;`)
+      expect(codigo, t).toContain(`revoke truncate, trigger, references on ${t} from service_role;`)
+    }
+    expect(codigo).not.toMatch(/create policy/i)
+    expect(codigo).not.toMatch(/grant[^;]*\bto\b[^;]*\b(anon|authenticated|public)\b/i)
+  })
+
+  it('las dos tablas nuevas son de tenant', () => {
+    for (const t of NUEVAS) expect(TABLAS_CON_EMPRESA, t).toContain(t)
+  })
+
+  it('el CHECK de rrhh_notificaciones se recrea con los tipos de TIPOS_NOTIFICACION, incluidos los dos nuevos', () => {
+    expect(TIPOS_NOTIFICACION).toContain('solicitud_paso_rrhh')
+    expect(TIPOS_NOTIFICACION).toContain('salida_registrada')
+    expect(valoresDelCheck('rrhh_notificaciones', 'rrhh_notificaciones_tipo_check', 'tipo')).toEqual(
+      [...TIPOS_NOTIFICACION].sort(),
+    )
+  })
+
+  it('el máximo de horas de la diligencia no siembra una fila de política', () => {
+    expect(codigo).not.toMatch(/insert into rrhh_politicas/i)
+  })
+
+  it('el verificador cubre los dieciséis chequeos y exige el default de flujo', () => {
+    for (let n = 1; n <= 16; n++) {
+      expect(VERIFICADOR, `falta el chequeo ${n}`).toMatch(new RegExp(`select ${n}(,| as orden)`))
+    }
+    expect(VERIFICADOR).not.toMatch(/select 17(,| as orden)/)
+    expect(VERIFICADOR).toMatch(/'flujo', 'smallint', true, '1'/)
+  })
+})

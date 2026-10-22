@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { TABLAS_CON_EMPRESA } from '@/lib/empresas/tablas'
 import { TIPOS_NOTIFICACION } from './notificaciones'
 
@@ -11,12 +11,32 @@ const SQL = readFileSync('supabase/migrations/20261018000000_rrhh_notificaciones
 const VERIFICADOR = readFileSync('supabase/migrations/verificar-20261018-notificaciones.sql', 'utf8')
 const codigo = SQL.replace(/--.*$/gm, '')
 
+const CHECK_DE_TIPO = /rrhh_notificaciones_tipo_check\s+check\s*\(\s*tipo in \(([^)]*)\)/i
+
+function tiposDelCheck(sql: string): string[] | null {
+  const check = sql.replace(/--.*$/gm, '').match(CHECK_DE_TIPO)
+  return check ? [...check[1]!.matchAll(/'([^']+)'/g)].map((m) => m[1]!).sort() : null
+}
+
 describe('la migración de rrhh_notificaciones', () => {
-  it('los tipos del CHECK son los de TIPOS_NOTIFICACION', () => {
-    const check = codigo.match(/rrhh_notificaciones_tipo_check\s+check\s*\(\s*tipo in \(([^)]*)\)/i)
-    expect(check, 'no se encontró el CHECK de tipo').not.toBeNull()
-    const enSql = [...check![1]!.matchAll(/'([^']+)'/g)].map((m) => m[1]!)
-    expect([...enSql].sort()).toEqual([...TIPOS_NOTIFICACION].sort())
+  it('el CHECK original tiene los seis tipos de la campana', () => {
+    expect(tiposDelCheck(SQL)).toEqual([
+      'incapacidad_nueva', 'incapacidad_resuelta', 'solicitud_nueva', 'solicitud_resuelta', 'tramite_nuevo',
+      'tramite_resuelto',
+    ])
+  })
+
+  it('la última migración que recrea el CHECK de tipo tiene exactamente TIPOS_NOTIFICACION', () => {
+    // Las migraciones posteriores (permisos guiados, …) recrean el CHECK con todos los tipos: la que
+    // vale en la base es la de nombre más alto.
+    const ultima = readdirSync('supabase/migrations')
+      .filter((f) => /^\d{14}_.*\.sql$/.test(f))
+      .sort()
+      .map((f) => tiposDelCheck(readFileSync(`supabase/migrations/${f}`, 'utf8')))
+      .filter((t): t is string[] => t !== null)
+      .at(-1)
+    expect(ultima, 'ninguna migración define el CHECK de tipo').toBeDefined()
+    expect(ultima).toEqual([...TIPOS_NOTIFICACION].sort())
   })
 
   it('ni anon ni authenticated reciben nada', () => {

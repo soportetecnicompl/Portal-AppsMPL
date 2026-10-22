@@ -28,6 +28,9 @@ export const TIPOS_NOTIFICACION = [
   'incapacidad_resuelta',
   'tramite_nuevo',
   'tramite_resuelto',
+  // Permisos guiados: le toca a RRHH tras el jefe, y el aviso de una salida por trabajo.
+  'solicitud_paso_rrhh',
+  'salida_registrada',
 ] as const
 
 export type TipoNotificacion = (typeof TIPOS_NOTIFICACION)[number]
@@ -131,16 +134,29 @@ export type AvisoNotificacion =
     }
   | { tipo: 'tramite_resuelto'; tipoTramite: TipoTramite; resultado: 'aprobada' | 'rechazada' }
 
+// Una tabla y no el prefijo del nombre: `salida_registrada` es una solicitud aunque no lo diga, y un
+// tipo nuevo sin clase no compila.
+const CLASE_DE: Record<TipoNotificacion, ClaseNotificable> = {
+  solicitud_nueva: 'solicitud',
+  solicitud_resuelta: 'solicitud',
+  solicitud_paso_rrhh: 'solicitud',
+  salida_registrada: 'solicitud',
+  incapacidad_nueva: 'incapacidad',
+  incapacidad_resuelta: 'incapacidad',
+  tramite_nuevo: 'tramite',
+  tramite_resuelto: 'tramite',
+}
+
 export function claseDe(tipo: TipoNotificacion): ClaseNotificable {
-  if (tipo.startsWith('solicitud')) return 'solicitud'
-  if (tipo.startsWith('incapacidad')) return 'incapacidad'
-  return 'tramite'
+  return CLASE_DE[tipo]
 }
 
 /** La pantalla a la que lleva cada notificación. */
 export function hrefDe(tipo: TipoNotificacion): string {
   switch (tipo) {
     case 'solicitud_nueva':
+    case 'solicitud_paso_rrhh':
+    case 'salida_registrada':
       return '/portales/rrhh/vacaciones'
     case 'solicitud_resuelta':
       return '/portales/rrhh/mis-vacaciones'

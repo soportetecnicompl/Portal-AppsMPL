@@ -142,12 +142,17 @@ describe('claseDe y hrefDe', () => {
     expect(hrefDe('incapacidad_resuelta')).toBe('/portales/rrhh/incapacidades')
     expect(hrefDe('tramite_nuevo')).toBe('/portales/rrhh/tramites')
     expect(hrefDe('tramite_resuelto')).toBe('/portales/rrhh/mis-tramites')
+    expect(hrefDe('solicitud_paso_rrhh')).toBe('/portales/rrhh/vacaciones')
+    expect(hrefDe('salida_registrada')).toBe('/portales/rrhh/vacaciones')
   })
 
-  it('la clase sale del prefijo del tipo', () => {
+  it('cada tipo tiene su clase', () => {
     expect(claseDe('solicitud_resuelta')).toBe('solicitud')
     expect(claseDe('incapacidad_nueva')).toBe('incapacidad')
     expect(claseDe('tramite_resuelto')).toBe('tramite')
+    expect(claseDe('solicitud_paso_rrhh')).toBe('solicitud')
+    // No empieza con «solicitud», pero es una solicitud: la resuelve quien resuelve solicitudes.
+    expect(claseDe('salida_registrada')).toBe('solicitud')
   })
 })
 

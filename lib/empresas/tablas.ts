@@ -48,6 +48,10 @@ export const TABLAS_CON_EMPRESA = [
   'rrhh_tramite_numeracion',
   // Notificaciones (C1). Entra el día en que se crea, como Pulse y Trámites.
   'rrhh_notificaciones',
+  // Permisos guiados. Entran el día en que se crean: la cola de eventos de Google Calendar y el
+  // calendario compartido de cada empresa.
+  'rrhh_eventos_calendario',
+  'google_calendarios',
 ] as const
 
 /**
