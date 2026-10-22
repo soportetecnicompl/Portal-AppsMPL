@@ -8,7 +8,9 @@ import { getDisponible } from '@/lib/rrhh/saldo-server'
 import { diasDelRango } from '@/lib/rrhh/solicitudes-reglas-server'
 import { esUuid, falloDelGuard } from '../tramites/guard-tramites'
 import { escribirAusenciasPorHoras } from './ausencias-server'
-import { esTipoGuiado, puedeCancelar, puedeResolverEtapa, reglasDe, siguienteTrasJefe, sueldoEditable } from './etapas'
+import {
+  esTipoGuiado, puedeCancelar, puedeConfirmarSueldo, puedeResolverEtapa, reglasDe, siguienteTrasJefe, sueldoEditable,
+} from './etapas'
 import {
   NO_EXISTE, NO_SE_PUDO, POR_UNA_ETAPA, YA_CAMBIO, borrarAusencias, escribirSiSigue, leerFilaGuiada,
   leerMando, materializarDias, revertirSiNoQuedoAprobada, type FilaGuiada, type Mando,
@@ -119,6 +121,8 @@ function avisarPasoRrhh(ctx: ContextoRrhh, fila: FilaGuiada) {
     sujetoEmployeeId: fila.employee_id,
     actorEmail: ctx.email,
     ambito: ctx.ambito,
+    // Para dejarlo fuera: un admin_rrhh no recibe el paso a RRHH de su propia solicitud.
+    solicitanteEmail: fila.solicitante_email,
   }))
 }
 
@@ -257,20 +261,15 @@ export async function confirmarSueldo(solicitudId: string, valor: Sueldo): Promi
   if (!p.ok) return p
   const { ctx, fila } = p
 
-  if (fila.tipo !== 'diligencia_personal' || fila.estado !== 'aprobada') {
-    return { ok: false, error: 'Solo se confirma el sueldo de una diligencia aprobada.' }
-  }
-  if (!ctx.perms.canApprove
-    || !sueldoEditable({ tipo: fila.tipo, estado: fila.estado, role: ctx.perms.role, fase: 'confirmar' })) {
-    return { ok: false, error: 'El sueldo lo confirma la administración de RRHH.' }
-  }
-  if (normalizar(fila.solicitante_email) === normalizar(ctx.email)) {
-    return { ok: false, error: 'No puedes confirmar el sueldo de tu propia solicitud.' }
-  }
   // Quien la aprobó como jefe (admin_rrhh sin jefe vigente) no confirma también su sueldo.
-  if (fila.jefe_aprobo_email && normalizar(fila.jefe_aprobo_email) === normalizar(ctx.email)) {
-    return { ok: false, error: 'Aprobaste esta diligencia como jefe: el sueldo lo confirma otra persona de RRHH.' }
-  }
+  const puede = puedeConfirmarSueldo({
+    tipo: fila.tipo,
+    estado: fila.estado,
+    actor: { email: ctx.email, role: ctx.perms.role, canApprove: ctx.perms.canApprove },
+    solicitanteEmail: fila.solicitante_email,
+    jefeAproboEmail: fila.jefe_aprobo_email,
+  })
+  if (!puede.ok) return puede
 
   const r = await escribirSiSigue(fila.id, 'aprobada', { sueldo_confirmado: valor })
   if (r !== 'ok') return noSeEscribio(r, fila, false)
@@ -355,8 +354,4 @@ export async function cancelarGuiada(solicitudId: string): Promise<Resultado> {
 
   revalidatePath(RUTA, 'layout')
   return { ok: true }
-}
-
-function normalizar(email: string): string {
-  return email.trim().toLowerCase()
 }

@@ -87,32 +87,55 @@ function enEmpresa(c: CandidatoRrhh, empresaId: string): boolean {
  * A quién se le avisa de una solicitud nueva: activos de esa empresa que pueden resolver la clase y
  * alcanzan al sujeto, menos quien la pidió. Si no queda nadie, los admin_rrhh activos de esa empresa
  * (menos el actor). Correos normalizados, sin repetidos y ordenados.
+ *
+ * Dos tipos de los permisos guiados tienen su propia regla (con `tipo`):
+ *   solicitud_paso_rrhh → solo admin_rrhh de la empresa: la etapa de RRHH y la confirmación del
+ *                         sueldo son suyas, y la jefatura ya actuó.
+ *   salida_registrada   → la jefatura de la cadena de mando (aunque no pueda aprobar: la salida no
+ *                         espera aprobación) y además admin_rrhh, que lleva el registro.
+ * Ninguno de los dos le llega al actor ni al solicitante (`solicitanteEmail`).
  */
 export function destinatariosDe(e: {
   clase: ClaseNotificable
+  /** El tipo del aviso, para los que tienen regla propia. */
+  tipo?: TipoNotificacion
   empresaId: string
   sujetoEmployeeId: string
   actorEmail: string
+  /** Quien pidió la solicitud, si no es el actor: tampoco recibe el aviso. */
+  solicitanteEmail?: string
   candidatos: readonly CandidatoRrhh[]
   aristas: readonly AristaMando[]
 }): string[] {
   const actor = normalizarEmail(e.actorEmail)
+  const solicitante = normalizarEmail(e.solicitanteEmail ?? '')
   // Un correo en blanco no es un destinatario: entraría a la lista como '' y taparía el respaldo.
   const deLaEmpresa = e.candidatos.filter(
     (c) => c.activo && normalizarEmail(c.email) !== '' && enEmpresa(c, e.empresaId),
   )
 
-  const sinElActor = (lista: readonly CandidatoRrhh[]): string[] =>
-    [...new Set(lista.map((c) => normalizarEmail(c.email)))].filter((m) => m !== actor).sort()
+  const sinExcluidos = (lista: readonly CandidatoRrhh[]): string[] =>
+    [...new Set(lista.map((c) => normalizarEmail(c.email)))]
+      .filter((m) => m !== actor && m !== solicitante)
+      .sort()
+  const admins = deLaEmpresa.filter((c) => c.role === 'admin_rrhh')
 
-  const quienResuelve = sinElActor(
+  if (e.tipo === 'solicitud_paso_rrhh') return sinExcluidos(admins)
+  if (e.tipo === 'salida_registrada') {
+    const jefes = deLaEmpresa.filter(
+      (c) => tipoAlcanceDeRol(c.role) === 'equipo' && alcanzaAlSujeto(c, e.sujetoEmployeeId, e.aristas),
+    )
+    return sinExcluidos([...jefes, ...admins])
+  }
+
+  const quienResuelve = sinExcluidos(
     deLaEmpresa.filter(
       (c) => puedeResolverClase(e.clase, c) && alcanzaAlSujeto(c, e.sujetoEmployeeId, e.aristas),
     ),
   )
   if (quienResuelve.length > 0) return quienResuelve
 
-  return sinElActor(deLaEmpresa.filter((c) => c.role === 'admin_rrhh'))
+  return sinExcluidos(admins)
 }
 
 export type AvisoNotificacion =

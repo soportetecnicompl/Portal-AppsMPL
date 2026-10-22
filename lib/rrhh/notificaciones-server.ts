@@ -41,9 +41,9 @@ const MAX_TITULO = 200
 
 /**
  * Los avisos que van a quien resuelve (y no al solicitante). `salida_registrada` no espera
- * resolución, pero se avisa a los mismos: quien aprueba solicitudes de esa persona y, si no hay,
- * admin_rrhh (spec §7: aviso al jefe y registro a RRHH). `solicitud_paso_rrhh` también: le toca a
- * quien resuelve, no al solicitante (la Task 6 lo deja solo en admin_rrhh).
+ * resolución: va a la jefatura de la cadena de mando y a admin_rrhh (spec §7: aviso al jefe y
+ * registro a RRHH). `solicitud_paso_rrhh` va solo a admin_rrhh. Las dos reglas viven en
+ * `destinatariosDe`.
  */
 const NUEVOS: readonly TipoNotificacion[] = [
   'solicitud_nueva', 'solicitud_paso_rrhh', 'salida_registrada', 'incapacidad_nueva', 'tramite_nuevo',
@@ -136,7 +136,10 @@ export interface EventoNotificable {
   ambito: Ambito
   /** La empresa de la cosa que cambió; si no viene, la del sujeto. */
   empresaId?: string
-  /** Obligatorio en los `*_resuelta` y `tramite_resuelto`: es a quien se le avisa. */
+  /**
+   * Obligatorio en los `*_resuelta` y `tramite_resuelto`: es a quien se le avisa. En los avisos a
+   * quien resuelve es lo contrario: esa persona queda fuera de los destinatarios.
+   */
   solicitanteEmail?: string
 }
 
@@ -210,9 +213,11 @@ export async function notificar(e: EventoNotificable): Promise<ResultadoNotifica
       const aristas = candidatos.some(c => c.employeeId !== null) ? await getAristasMando() : []
       destinatarios = destinatariosDe({
         clase: claseDe(tipo),
+        tipo,
         empresaId,
         sujetoEmployeeId: e.sujetoEmployeeId,
         actorEmail: e.actorEmail,
+        solicitanteEmail: e.solicitanteEmail,
         candidatos,
         aristas,
       })

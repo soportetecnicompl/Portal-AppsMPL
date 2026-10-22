@@ -6,6 +6,15 @@ vi.mock('@/lib/rrhh/contratos-documento-server', () => ({ getContratosPendientes
 vi.mock('@/lib/rrhh/autoevaluacion-server', () => ({ getMisAutoevaluaciones: vi.fn() }))
 vi.mock('@/lib/rrhh/pulse/pulse-server', () => ({ getRondasPendientes: vi.fn() }))
 vi.mock('@/lib/rrhh/tramites/tramites-server', () => ({ getMisTramites: vi.fn() }))
+// Los permisos guiados tienen su lectura propia (probada en permisos-guiado/pendientes.test.ts): acá
+// se reemplaza solo la lectura, para que las demás tablas sigan contando sus consultas como siempre.
+const guiadas = vi.hoisted(() => ({ filas: vi.fn() }))
+// El módulo real importa el guard (next-auth) para su lectura con sesión, que acá no se usa.
+vi.mock('@/lib/rrhh/guard', () => ({}))
+vi.mock('@/lib/rrhh/permisos-guiado/pendientes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/rrhh/permisos-guiado/pendientes')>()),
+  leerFilasPorConfirmar: (...a: unknown[]) => guiadas.filas(...a),
+}))
 // Las lecturas por resolver (padrón, solicitudes, incapacidades, trámites) van al doble: ignora los
 // filtros y los anota, así lo que separa una fila ajena es el filtro en memoria del código.
 vi.mock('@/lib/supabase/server', async () => {
@@ -32,6 +41,7 @@ const EMPLEADO = '3f1c2a4e-5b6d-4e7f-8a9b-0c1d2e3f4a5b'
 
 beforeEach(() => {
   vi.clearAllMocks()
+  guiadas.filas.mockReset().mockResolvedValue([])
   vi.mocked(getSolicitudes).mockResolvedValue([
     { id: 's1', estado: 'pendiente', tipo: 'vacaciones', desde: '2026-10-20', hasta: '2026-10-22' },
   ] as never)
@@ -196,6 +206,79 @@ describe('getPorResolver y contarPendientesDe', () => {
     const r = await getPorResolver(ctxDe('admin_rrhh'), RRHH_ID)
     expect(r.items).toEqual([])
     expect(r.errores).toHaveLength(1)
+    expect(consola).toHaveBeenCalled()
+  })
+})
+
+describe('getPorResolver con los permisos guiados', () => {
+  const G1 = 'a1111111-1111-4111-8111-111111111111'
+  const G2 = 'a2222222-2222-4222-8222-222222222222'
+  const G3 = 'a3333333-3333-4333-8333-333333333333'
+  const guiada = (id: string, extra: Record<string, unknown> = {}) => ({
+    id, employee_id: ANA, tipo: 'vacaciones', estado: 'pendiente_rrhh', flujo: 2, desde: '2026-11-02',
+    hasta: '2026-11-04', solicitante_email: 'ana@mpl.hn', jefe_aprobo_email: 'jefa@mpl.hn',
+    sueldo_confirmado: null, created_at: '2026-10-03T15:00:00Z', ...extra,
+  })
+  const diligencia = (id: string, extra: Record<string, unknown> = {}) => guiada(id, {
+    tipo: 'diligencia_personal', estado: 'aprobada', desde: '2026-10-21', hasta: '2026-10-21',
+    created_at: '2026-10-04T15:00:00Z', ...extra,
+  })
+
+  let consola: ReturnType<typeof vi.spyOn>
+  beforeEach(() => {
+    doble.reiniciar()
+    consola = vi.spyOn(console, 'error').mockImplementation(() => {})
+    carga('employees', [emp(ANA, 'Ana'), emp(BETO, 'Beto', EMP_AISA)])
+    carga('rrhh_solicitudes', [sol('s1', ANA)])
+    carga('rrhh_incapacidades', [inc('i1', ANA)])
+    carga('rrhh_tramites', [fila({ id: T1 })])
+  })
+  afterEach(() => consola.mockRestore())
+
+  it('admin_rrhh cuenta la etapa de RRHH y el sueldo por confirmar, y la campana también', async () => {
+    guiadas.filas.mockResolvedValue([guiada(G1), diligencia(G2), guiada(G3, { employee_id: BETO })])
+    const r = await getPorResolver(ctxDe('admin_rrhh'), RRHH_ID)
+    expect(r.errores).toEqual([])
+    // La de Beto es de otra empresa: no está en el padrón del ámbito.
+    expect(r.items.map(i => i.clave)).toEqual([
+      'solicitud:s1', 'incapacidad:i1', `solicitud:${G1}`, `solicitud:${G2}`, `tramite:${T1}`,
+    ])
+    expect(r.items.find(i => i.clave === `solicitud:${G1}`)).toEqual({
+      clave: `solicitud:${G1}`, clase: 'solicitud', etiqueta: 'Solicitud por aprobar en RRHH', persona: 'Ana Pérez',
+      detalle: 'Vacaciones · 2026-11-02 al 2026-11-04', href: '/portales/rrhh/vacaciones', creada: '2026-10-03T15:00:00Z',
+    })
+    expect(r.items.find(i => i.clave === `solicitud:${G2}`)).toMatchObject({
+      etiqueta: 'Sueldo por confirmar', detalle: 'Diligencia personal · 2026-10-21',
+    })
+    expect(guiadas.filas).toHaveBeenCalledWith(alcanceTodos())
+    expect(await contarPendientesDe(ctxDe('admin_rrhh'), null, '2026-10-16')).toBe(5)
+  })
+
+  it('con solo permisos guiados también se pide el padrón', async () => {
+    for (const t of TABLAS) carga(t, [])
+    guiadas.filas.mockResolvedValue([diligencia(G2)])
+    const r = await getPorResolver(ctxDe('admin_rrhh'), RRHH_ID)
+    expect(r.items.map(i => i.clave)).toEqual([`solicitud:${G2}`])
+  })
+
+  it('la jefatura, el auditor y un admin sin canApprove no leen los permisos guiados', async () => {
+    guiadas.filas.mockResolvedValue([guiada(G1)])
+    const jefa = await getPorResolver(ctxDe('jefatura', alcanceEquipo([ANA])), BETO)
+    expect(jefa.items.map(i => i.clave)).toEqual(['solicitud:s1'])
+    expect(await getPorResolver(ctxDe('auditor'), null)).toEqual({ items: [], errores: [] })
+    const sinAprobar = {
+      ...ctxDe('admin_rrhh'), perms: { ...PERMS.admin_rrhh, canApprove: false },
+    } as unknown as ContextoRrhh
+    expect((await getPorResolver(sinAprobar, RRHH_ID)).items.map(i => i.clave)).toEqual(['incapacidad:i1', `tramite:${T1}`])
+    expect(guiadas.filas).not.toHaveBeenCalled()
+  })
+
+  it('si los permisos guiados no se leen, el resto cuenta y el error se registra', async () => {
+    guiadas.filas.mockRejectedValue(new Error('No se pudieron leer las confirmaciones pendientes.'))
+    const r = await getPorResolver(ctxDe('admin_rrhh'), RRHH_ID)
+    expect(r.items.map(i => i.clave)).toEqual(['solicitud:s1', 'incapacidad:i1', `tramite:${T1}`])
+    expect(r.errores).toHaveLength(1)
+    expect(r.errores[0]).toContain('permisos guiados')
     expect(consola).toHaveBeenCalled()
   })
 })

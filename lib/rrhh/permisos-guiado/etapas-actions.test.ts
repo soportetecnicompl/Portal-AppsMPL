@@ -189,6 +189,8 @@ describe('etapa del jefe', () => {
     expect(m.notificar.mock.calls[0][0]).toMatchObject({
       aviso: { tipo: 'solicitud_paso_rrhh', tipoAusencia: 'vacaciones', desde: '2026-11-02', hasta: '2026-11-04' },
       referenciaId: S1, sujetoEmployeeId: ANA, actorEmail: 'jefa@mpl.hn',
+      // Va para dejar fuera al solicitante (un admin_rrhh no recibe el paso de su propia solicitud).
+      solicitanteEmail: 'ana@mpl.hn',
     })
     expect(m.revalidatePath).toHaveBeenCalledWith('/portales/rrhh', 'layout')
   })

@@ -281,3 +281,32 @@ export function sueldoEditable(args: {
   const regla = SUELDO[args.fase]
   return regla.roles.includes(args.role) && regla.estados[args.tipo].includes(args.estado)
 }
+
+/**
+ * ¿Puede este actor confirmar (o cambiar) el sueldo de una diligencia ya aprobada? Una sola regla
+ * para la acción (`confirmarSueldo`) y para la bandeja de pendientes, que no debe prometer lo que la
+ * acción después niega: admin_rrhh con `canApprove`, nunca sobre su propia solicitud ni sobre la que
+ * aprobó como jefe (control de dos personas sobre el dinero).
+ */
+export function puedeConfirmarSueldo(args: {
+  tipo: string
+  estado: EstadoSolicitud
+  actor: { email: string; role: RrhhRole; canApprove: boolean }
+  solicitanteEmail: string
+  jefeAproboEmail?: string | null
+}): { ok: true } | { ok: false; error: string } {
+  const { tipo, estado, actor, solicitanteEmail, jefeAproboEmail } = args
+  if (tipo !== 'diligencia_personal' || estado !== 'aprobada') {
+    return { ok: false, error: 'Solo se confirma el sueldo de una diligencia aprobada.' }
+  }
+  if (!actor.canApprove || !sueldoEditable({ tipo, estado, role: actor.role, fase: 'confirmar' })) {
+    return { ok: false, error: 'El sueldo lo confirma la administración de RRHH.' }
+  }
+  if (norm(solicitanteEmail) === norm(actor.email)) {
+    return { ok: false, error: 'No puedes confirmar el sueldo de tu propia solicitud.' }
+  }
+  if (jefeAproboEmail && norm(jefeAproboEmail) === norm(actor.email)) {
+    return { ok: false, error: 'Aprobaste esta diligencia como jefe: el sueldo lo confirma otra persona de RRHH.' }
+  }
+  return { ok: true }
+}

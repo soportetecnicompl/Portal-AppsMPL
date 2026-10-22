@@ -4,7 +4,7 @@ import type { EstadoSolicitud } from '../estados-solicitud'
 import { ESTADO_SOLICITUD_META, TIPOS_AUSENCIA, TIPOS_SOLICITABLES } from '../estados-solicitud'
 import type { RrhhRole } from '../permissions'
 import {
-  TIPOS_GUIADOS, estadoInicial, puedeCancelar, puedeResolverEtapa, reglasDe, siguienteTrasJefe,
+  TIPOS_GUIADOS, estadoInicial, puedeCancelar, puedeConfirmarSueldo, puedeResolverEtapa, reglasDe, siguienteTrasJefe,
   sueldoEditable,
 } from './etapas'
 
@@ -327,5 +327,39 @@ describe('sueldoEditable', () => {
       'proponer:jefatura:diligencia_personal:pendiente',
       'proponer:jefatura:home_office:pendiente',
     ])
+  })
+})
+
+describe('puedeConfirmarSueldo', () => {
+  type ArgsConfirmar = Parameters<typeof puedeConfirmarSueldo>[0]
+  const confirmar = (over: Partial<ArgsConfirmar>) => puedeConfirmarSueldo({
+    tipo: 'diligencia_personal', estado: 'aprobada', actor: ADMIN, solicitanteEmail: COLAB,
+    jefeAproboEmail: 'jefa@mpl.hn', ...over,
+  })
+
+  it('admin_rrhh con canApprove confirma el sueldo de una diligencia aprobada', () => {
+    expect(confirmar({})).toEqual({ ok: true })
+  })
+
+  it('solo una diligencia aprobada', () => {
+    const error = { ok: false, error: 'Solo se confirma el sueldo de una diligencia aprobada.' }
+    expect(confirmar({ estado: 'pendiente' })).toEqual(error)
+    expect(confirmar({ tipo: 'home_office' })).toEqual(error)
+  })
+
+  it('ni sin canApprove ni con otro rol', () => {
+    const error = { ok: false, error: 'El sueldo lo confirma la administración de RRHH.' }
+    expect(confirmar({ actor: { ...ADMIN, canApprove: false } })).toEqual(error)
+    expect(confirmar({ actor: JEFA })).toEqual(error)
+    expect(confirmar({ actor: { ...ANALISTA, canApprove: true } })).toEqual(error)
+  })
+
+  it('ni la propia ni la que aprobó como jefe, con el correo normalizado', () => {
+    expect(confirmar({ solicitanteEmail: ' ADMIN@mpl.hn' }))
+      .toEqual({ ok: false, error: 'No puedes confirmar el sueldo de tu propia solicitud.' })
+    expect(confirmar({ jefeAproboEmail: 'Admin@MPL.hn ' })).toEqual({
+      ok: false, error: 'Aprobaste esta diligencia como jefe: el sueldo lo confirma otra persona de RRHH.',
+    })
+    expect(confirmar({ jefeAproboEmail: null })).toEqual({ ok: true })
   })
 })
