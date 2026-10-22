@@ -48,6 +48,18 @@ describe('accionesGuiadas', () => {
       .toEqual(['confirmar_sueldo', 'cancelar'])
   })
 
+  it('quien aprobó la diligencia como jefe no recibe confirmar_sueldo (sí puede cancelarla)', () => {
+    const dil = fila({ tipo: 'diligencia_personal', estado: 'aprobada', jefe_aprobo_email: 'rrhh@mpl.hn' })
+    expect(accionesGuiadas({ fila: dil, actor: ADMIN, mando: null, hoy: HOY }).acciones).toEqual(['cancelar'])
+  })
+
+  it('la jefa cancela la diligencia aprobada solo si fue ella quien la aprobó', () => {
+    const dil = fila({ tipo: 'diligencia_personal', estado: 'aprobada', jefe_aprobo_email: 'jefa@mpl.hn' })
+    expect(accionesGuiadas({ fila: dil, actor: JEFA, mando: null, hoy: HOY }).acciones).toEqual(['cancelar'])
+    expect(accionesGuiadas({ fila: { ...dil, jefe_aprobo_email: 'otro@mpl.hn' }, actor: JEFA, mando: null, hoy: HOY })
+      .acciones).toEqual([])
+  })
+
   it('el colaborador cancela lo suyo pendiente y nunca recibe controles de sueldo', () => {
     const dil = fila({ tipo: 'diligencia_personal' })
     expect(accionesGuiadas({ fila: dil, actor: ANA, mando: EN_CADENA, hoy: HOY }))

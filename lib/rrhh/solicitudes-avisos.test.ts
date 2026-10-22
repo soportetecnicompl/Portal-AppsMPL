@@ -41,6 +41,8 @@ vi.mock('./guard', async () => {
     requireRrhhPerms: async () => ({
       email: 'jefa@mpl.hn', perms: construir('jefatura'), alcance: todos(), ambito: una('emp-mpl'),
     }),
+    // La jefa no es la persona de la solicitud (crearSolicitud no deja capturar lo propio).
+    miColaboradorId: async () => null,
   }
 })
 vi.mock('./solicitudes', () => ({

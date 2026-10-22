@@ -309,13 +309,33 @@ describe('getPorResolver con los permisos guiados', () => {
   })
 
   it('sin canApprove no se lee la etapa del jefe, y si falla el resto cuenta', async () => {
-    await getPorResolver(ctxDe('auditor'), null)
+    // analista_rrhh: canEdit sí (lee incapacidades, así que no sale antes), canApprove no.
+    const analista = {
+      ...ctxDe('admin_rrhh'), perms: { role: 'analista_rrhh', canApprove: false, canEdit: true, canSeeCompensation: true },
+    } as unknown as ContextoRrhh
+    const r0 = await getPorResolver(analista, RRHH_ID)
+    expect(r0.items.map(i => i.clave)).toEqual(['incapacidad:i1', `tramite:${T1}`])
     expect(guiadas.jefe).not.toHaveBeenCalled()
 
-    guiadas.jefe.mockRejectedValue(new Error('No se pudieron leer las confirmaciones pendientes.'))
+    guiadas.jefe.mockRejectedValue(new Error('No se pudieron leer las solicitudes por aprobar como jefe.'))
     const r = await getPorResolver(ctxDe('jefatura', alcanceEquipo([ANA])), BETO)
     expect(r.items.map(i => i.clave)).toEqual(['solicitud:s1'])
     expect(r.errores).toHaveLength(1)
+  })
+
+  it('una cadena sin comprobar no apaga la etapa del jefe: cuentan las demás y se registra', async () => {
+    const jefa = ctxDe('jefatura', alcanceEquipo([ANA, BETO]))
+    carga('employees', [emp(ANA, 'Ana'), emp(BETO, 'Beto')])
+    guiadas.jefe.mockResolvedValue({
+      filas: [guiada(G1, { estado: 'pendiente', jefe_aprobo_email: null }),
+        guiada(G2, { estado: 'pendiente', jefe_aprobo_email: null, employee_id: BETO })],
+      mandos: new Map([[ANA, { jefeVigente: true, enCadenaDeMando: true }]]),
+      incompleto: true,
+    })
+    const r = await getPorResolver(jefa, null)
+    expect(r.items.map(i => i.clave)).toEqual(['solicitud:s1', `solicitud:${G1}`])
+    expect(r.errores).toHaveLength(1)
+    expect(r.errores[0]).toContain('cadena de mando')
   })
 })
 

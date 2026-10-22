@@ -1,8 +1,9 @@
 import 'server-only'
 import type { Ambito } from '@/lib/empresas/ambito'
+import { getAristasMando, miColaboradorId } from '../guard'
 import type { RrhhRole } from '../permissions'
 import { accionesGuiadas, type AccionesSolicitud, type FilaParaAcciones } from './acciones'
-import { leerMando, type Mando } from './etapas-server'
+import { leerMandoCon, type Mando } from './etapas-server'
 
 /**
  * La proyección de botones de las solicitudes guiadas, armada en el servidor (ver `acciones.ts`).
@@ -16,19 +17,37 @@ interface Actor {
   perms: { role: RrhhRole; canApprove: boolean }
 }
 
-/** La cadena de mando de cada persona vista por el actor. `null` de `leerMando` (otra empresa) no entra. */
+const FALLO_CADENA = '[permisos-guiados] no se pudo comprobar la cadena de mando de una solicitud'
+
+/**
+ * La cadena de mando de cada persona vista por el actor, con la misma regla que `leerMando`. El
+ * organigrama y la ficha del actor se leen UNA vez; por persona solo su ficha y su jefe vigente.
+ * `null` (otra empresa) no entra; una persona que no se pudo comprobar tampoco, y marca `incompleto`.
+ */
 export async function leerMandos(
   actor: Actor,
   employeeIds: readonly string[],
 ): Promise<{ mandos: Map<string, Mando>; incompleto: boolean }> {
   const mandos = new Map<string, Mando>()
+  const ids = [...new Set(employeeIds)]
+  if (ids.length === 0) return { mandos, incompleto: false }
+
+  let base: Parameters<typeof leerMandoCon>[0]
+  try {
+    base = { aristas: await getAristasMando(), actorId: await miColaboradorId(actor.email) }
+  } catch {
+    console.error(FALLO_CADENA)
+    return { mandos, incompleto: true }
+  }
+
   let incompleto = false
-  await Promise.all([...new Set(employeeIds)].map(async id => {
+  await Promise.all(ids.map(async id => {
     try {
-      const mando = await leerMando(actor.ambito, id, actor.email)
+      const mando = await leerMandoCon(base, actor.ambito, id)
       if (mando) mandos.set(id, mando)
     } catch {
       incompleto = true
+      console.error(FALLO_CADENA)
     }
   }))
   return { mandos, incompleto }

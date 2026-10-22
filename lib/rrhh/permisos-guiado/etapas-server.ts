@@ -5,6 +5,7 @@ import type { Ambito } from '@/lib/empresas/ambito'
 import { aplicarAlcance, alcanzaA, cadenaDeMando, type Alcance } from '../alcance'
 import type { EstadoSolicitud } from '../estados-solicitud'
 import { getAristasMando, miColaboradorId } from '../guard'
+import type { AristaMando } from '../types'
 import { hayJefeVigente } from './guiadas-server'
 
 /**
@@ -84,6 +85,20 @@ export interface Mando {
  */
 export async function leerMando(ambito: Ambito, solicitanteId: string, actorEmail: string): Promise<Mando | null> {
   const aristas = await getAristasMando()
+  const actorId = await miColaboradorId(actorEmail)
+  return leerMandoCon({ aristas, actorId }, ambito, solicitanteId)
+}
+
+/**
+ * La misma regla que `leerMando`, con el organigrama y la ficha del actor ya leídos: quien necesita la
+ * cadena de muchas personas (la bandeja, la campana) los lee UNA vez. Lanza igual que `leerMando`.
+ */
+export async function leerMandoCon(
+  base: { aristas: readonly AristaMando[]; actorId: string | null },
+  ambito: Ambito,
+  solicitanteId: string,
+): Promise<Mando | null> {
+  const { aristas, actorId } = base
 
   // El solicitante SÍ con el ámbito del actor: si es de otra empresa, la solicitud es ajena.
   const { data, error } = await clienteConAmbito(ambito).tabla('employees', 'id,email').eq('id', solicitanteId)
@@ -99,7 +114,6 @@ export async function leerMando(ambito: Ambito, solicitanteId: string, actorEmai
     throw new FalloDeLectura()
   }
 
-  const actorId = await miColaboradorId(actorEmail)
   const enCadenaDeMando = !!actorId && actorId !== solicitanteId
     && cadenaDeMando(aristas, actorId).includes(solicitanteId)
 

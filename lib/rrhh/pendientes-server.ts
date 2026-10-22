@@ -150,7 +150,9 @@ export async function getPorResolver(
     // La etapa del jefe de los guiados (jefatura, o admin_rrhh sin jefe vigente): con su cadena de mando.
     leer(leeSolicitudes, 'la etapa del jefe de los permisos guiados', async () => [await leerFilasEtapaJefe(ctx)]),
   ])
-  const jefe = etapaJefe[0] ?? { filas: [], mandos: new Map() }
+  const jefe = etapaJefe[0] ?? { filas: [], mandos: new Map(), incompleto: false }
+  // Las que no se pudieron comprobar no cuentan; las demás sí.
+  if (jefe.incompleto) registrar('no se pudo comprobar la cadena de mando de algunas solicitudes guiadas')
   if (solicitudes.length === 0 && incapacidades.length === 0 && tramites.length === 0 && guiadas.length === 0
     && jefe.filas.length === 0) {
     return { items: [], errores }

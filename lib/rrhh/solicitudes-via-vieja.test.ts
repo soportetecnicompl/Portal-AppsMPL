@@ -8,7 +8,8 @@ import { ANA, T1 } from './tramites/fixtures'
  * capturando por otra persona, sigue pudiendo.
  */
 
-const m = vi.hoisted(() => ({ role: 'jefatura' }))
+const OTRA = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d'
+const m = vi.hoisted(() => ({ role: 'jefatura', yo: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d' as string | null }))
 
 vi.mock('@/lib/supabase/server', async () => {
   const { supabaseFalso } = await import('./pulse/doble-supabase')
@@ -26,6 +27,7 @@ vi.mock('./guard', async () => {
     requireRrhhPerms: async () => ({
       email: 'quien@mpl.hn', perms: buildPerms(m.role as never), alcance: alcanceTodos(), ambito: ambitoUna('emp-mpl'),
     }),
+    miColaboradorId: async (email: string) => (email === 'quien@mpl.hn' ? m.yo : null),
   }
 })
 vi.mock('./solicitudes', () => ({
@@ -38,11 +40,13 @@ vi.mock('./anticipacion', () => ({ validarAnticipacion: () => ({ ok: true, excep
 
 const { crearSolicitud } = await import('./solicitudes-actions')
 
-const datos = (tipo: 'vacaciones' | 'home_office' | 'permiso_con_sueldo') => ({
+const datos = (tipo: 'vacaciones' | 'home_office' | 'permiso_con_sueldo' | 'permiso_sin_sueldo') => ({
   employeeId: ANA, tipo, desde: '2026-11-02', hasta: '2026-11-06', motivo: '',
 })
 
 beforeEach(() => {
+  m.role = 'jefatura'
+  m.yo = OTRA
   doble.reiniciar()
   doble.escrituras.set('rrhh_solicitudes', { data: [{ id: T1 }], error: null })
 })
@@ -57,16 +61,42 @@ describe('crearSolicitud y los tipos de los permisos guiados', () => {
     expect(doble.de('rrhh_solicitudes', 'insert')).toEqual([])
   })
 
-  it('sin canEdit, un permiso de los de siempre se sigue creando', async () => {
+  it('la jefatura (canApprove sin canEdit) registra un permiso de OTRA persona de su equipo', async () => {
     expect(await crearSolicitud(datos('permiso_con_sueldo'))).toEqual({ ok: true, id: T1 })
+  })
+
+  it('la jefatura no se registra un permiso a sí misma por esta vía', async () => {
+    m.yo = ANA
+    const r = await crearSolicitud(datos('permiso_con_sueldo'))
+    expect(!r.ok && r.error).toContain('Nueva solicitud')
+    expect(doble.de('rrhh_solicitudes', 'insert')).toEqual([])
+  })
+
+  it('un colaborador que llama directo con un permiso se rechaza, sea propio o no', async () => {
+    m.role = 'colaborador'
+    for (const yo of [ANA, OTRA]) {
+      m.yo = yo
+      const r = await crearSolicitud(datos('permiso_sin_sueldo'))
+      expect(r.ok).toBe(false)
+    }
+    expect(doble.de('rrhh_solicitudes', 'insert')).toEqual([])
   })
 
   it('RRHH con canEdit sigue capturando vacaciones por otra persona', async () => {
     m.role = 'admin_rrhh'
-    try {
-      expect(await crearSolicitud(datos('vacaciones'))).toEqual({ ok: true, id: T1 })
-    } finally {
-      m.role = 'jefatura'
+    expect(await crearSolicitud(datos('vacaciones'))).toEqual({ ok: true, id: T1 })
+  })
+
+  it('admin_rrhh no captura sus propias vacaciones por la vía vieja', async () => {
+    m.role = 'admin_rrhh'
+    m.yo = ANA
+    for (const tipo of ['vacaciones', 'home_office'] as const) {
+      const r = await crearSolicitud(datos(tipo))
+      expect(r.ok).toBe(false)
+      expect(!r.ok && r.error).toContain('Nueva solicitud')
     }
+    expect(doble.de('rrhh_solicitudes', 'insert')).toEqual([])
+    // Un permiso propio sí: lo registra RRHH (canEdit), y lo aprueba otra persona.
+    expect(await crearSolicitud(datos('permiso_con_sueldo'))).toEqual({ ok: true, id: T1 })
   })
 })

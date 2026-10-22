@@ -58,18 +58,25 @@ describe('leerFilasEtapaJefe', () => {
     expect(m.leerMandos).not.toHaveBeenCalled()
   })
 
-  it('falla cerrado: lectura con error, al tope de filas o cadena sin comprobar', async () => {
+  it('falla cerrado con su propio mensaje: lectura con error o al tope de filas', async () => {
+    const MENSAJE = 'No se pudieron leer las solicitudes por aprobar como jefe.'
     doble.lecturas.set('rrhh_solicitudes', { data: null, error: { message: 'secreto de la base' } })
-    await expect(leerFilasEtapaJefe(ctx)).rejects.toThrow('No se pudieron leer las confirmaciones pendientes.')
+    await expect(leerFilasEtapaJefe(ctx)).rejects.toThrow(MENSAJE)
 
     doble.lecturas.set('rrhh_solicitudes', {
       data: Array.from({ length: MAX_FILAS_DOBLE }, (_, i) => pendiente(`${i}`)), error: null,
     })
-    await expect(leerFilasEtapaJefe(ctx)).rejects.toThrow('No se pudieron leer las confirmaciones pendientes.')
+    await expect(leerFilasEtapaJefe(ctx)).rejects.toThrow(MENSAJE)
+  })
 
-    doble.lecturas.set('rrhh_solicitudes', { data: [pendiente(S1)], error: null })
-    m.leerMandos.mockResolvedValue({ mandos: new Map(), incompleto: true })
-    await expect(leerFilasEtapaJefe(ctx)).rejects.toThrow('No se pudieron leer las confirmaciones pendientes.')
+  it('una cadena sin comprobar degrada por fila: las demás cuentan y se marca incompleto', async () => {
+    doble.lecturas.set('rrhh_solicitudes', { data: [pendiente(S1), pendiente(S2, BETO)], error: null })
+    const mandos = new Map([[ANA, { jefeVigente: true, enCadenaDeMando: true }]])
+    m.leerMandos.mockResolvedValue({ mandos, incompleto: true })
+    const r = await leerFilasEtapaJefe(ctx)
+    expect(r.incompleto).toBe(true)
+    expect(porConfirmar({ filas: r.filas, actor: JEFA, alcance: alcanceTodos(), nombres, mandos: r.mandos })
+      .map(x => x.fila.id)).toEqual([S1])
   })
 })
 

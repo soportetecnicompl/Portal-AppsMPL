@@ -62,6 +62,7 @@ const COLUMNAS =
 const TOPE_FILAS = 1000
 
 const NO_SE_PUDO = 'No se pudieron leer las confirmaciones pendientes.'
+const NO_SE_PUDO_JEFE = 'No se pudieron leer las solicitudes por aprobar como jefe.'
 
 /** ¿Le toca a este rol? Sin esto no se lee nada. */
 export function leeConfirmaciones(perms: Pick<Perms, 'role' | 'canApprove'>): boolean {
@@ -102,29 +103,30 @@ export async function leerFilasPorConfirmar(alcance: Alcance): Promise<FilaPorCo
 
 /**
  * La etapa del jefe: las guiadas en `pendiente`, con el alcance en la consulta, y la cadena de mando
- * de cada persona (para decidir con `porConfirmar`). LANZA (mensaje fijo) si una lectura falla,
- * llega al tope o una cadena no se pudo comprobar: no se cuenta a medias.
+ * de cada persona (para decidir con `porConfirmar`). LANZA (mensaje fijo, propio) si la lectura
+ * falla o llega al tope; una cadena sin comprobar degrada solo su fila y marca `incompleto`.
  */
 export async function leerFilasEtapaJefe(actor: {
   email: string
   ambito: Ambito
   alcance: Alcance
   perms: { role: RrhhRole; canApprove: boolean }
-}): Promise<{ filas: FilaPorConfirmar[]; mandos: Map<string, Mando> }> {
+}): Promise<{ filas: FilaPorConfirmar[]; mandos: Map<string, Mando>; incompleto: boolean }> {
   const sb = getSupabase() as unknown as { from(t: string): { select(c: string): Consulta } }
   const r = await aplicarAlcance(
     sb.from('rrhh_solicitudes').select(COLUMNAS).eq('flujo', 2).eq('estado', 'pendiente'),
     actor.alcance,
     'employee_id',
   )
-  if (r.error) throw new Error(NO_SE_PUDO)
+  if (r.error) throw new Error(NO_SE_PUDO_JEFE)
   const filas = (r.data ?? []) as unknown as FilaPorConfirmar[]
-  if (filas.length >= TOPE_FILAS) throw new Error(NO_SE_PUDO)
-  if (filas.length === 0) return { filas, mandos: new Map() }
+  if (filas.length >= TOPE_FILAS) throw new Error(NO_SE_PUDO_JEFE)
+  if (filas.length === 0) return { filas, mandos: new Map(), incompleto: false }
 
+  // Una cadena que no se pudo comprobar deja fuera SOLO a esa persona (sin mando no cuenta en
+  // `porConfirmar`), no a toda la etapa; `incompleto` lo avisa.
   const { mandos, incompleto } = await leerMandos(actor, filas.map(f => f.employee_id))
-  if (incompleto) throw new Error(NO_SE_PUDO)
-  return { filas, mandos }
+  return { filas, mandos, incompleto }
 }
 
 /**

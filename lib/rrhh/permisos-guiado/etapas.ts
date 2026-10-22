@@ -55,6 +55,26 @@ export function reglasDe(tipo: TipoGuiado): ReglasTipo {
   return { ...REGLAS[tipo] }
 }
 
+/**
+ * ¿Se puede capturar este tipo por la vía de una etapa (`crearSolicitud`, flujo 1)? La usan la acción
+ * y el formulario de la bandeja.
+ *  - Vacaciones y Home Office (llevan etapa de RRHH): solo RRHH (`canEdit`) y para OTRA persona. Para
+ *    uno mismo, aun con `canEdit`, van por "Nueva solicitud": si no, otro admin la aprobaría en una
+ *    sola etapa, sin jefe.
+ *  - Los permisos de siempre: RRHH (`canEdit`), o quien aprueba (`canApprove`, la jefatura) para otra
+ *    persona de su equipo. El colaborador nunca.
+ * `propia`: la persona de la solicitud es la ficha de quien tiene la sesión.
+ */
+export function capturaPorUnaEtapa(a: {
+  tipo: string
+  canEdit: boolean
+  canApprove: boolean
+  propia: boolean
+}): boolean {
+  if (esTipoGuiado(a.tipo) && REGLAS[a.tipo].aprueba === 'jefe_y_rrhh') return a.canEdit && !a.propia
+  return a.canEdit || (a.canApprove && !a.propia)
+}
+
 const ESTADO_INICIAL: Record<Aprueba, 'pendiente' | 'registrada'> = {
   jefe_y_rrhh: 'pendiente',
   solo_jefe: 'pendiente',
