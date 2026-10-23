@@ -33,14 +33,30 @@ export function normalizarLlavePrivada(bruta: string | undefined): string {
 }
 
 /**
- * Los únicos tres scopes que el portal pide. Ver §4.3 del diseño.
- *
- * Agregar uno acá no alcanza: hay que autorizarlo además en la consola de CADA tenant. Y esa
- * fricción es deseable — un scope que no está autorizado es una acción que la llave no puede
- * hacer ni aunque el código lo intente.
+ * Los tres scopes de administración (directorio y licencias). Ver §4.3 del diseño de Google
+ * Workspace. Se piden solo al suplantar a `admin_subject` sin `subject` explícito.
  */
-export const SCOPES = [
+export const SCOPES_ADMIN = [
   'https://www.googleapis.com/auth/admin.directory.user',
   'https://www.googleapis.com/auth/admin.directory.user.security',
   'https://www.googleapis.com/auth/apps.licensing',
 ] as const
+
+/**
+ * Crear y borrar eventos (no ver ni cambiar calendarios). Se pide solo, al suplantar a un correo
+ * concreto: el colaborador para su calendario o el admin para el calendario compartido.
+ */
+export const SCOPE_CALENDARIO = 'https://www.googleapis.com/auth/calendar.events'
+
+/**
+ * Los únicos cuatro scopes que el portal pide: la lista que se autoriza en la consola.
+ *
+ * Agregar uno acá no alcanza: hay que autorizarlo además en la consola de CADA tenant. Y esa
+ * fricción es deseable — un scope que no está autorizado es una acción que la llave no puede
+ * hacer ni aunque el código lo intente.
+ *
+ * Cada token pide SOLO su parte y no la lista entera: con delegación de dominio, pedir un scope
+ * no autorizado hace fallar el token completo (`unauthorized_client`). Así, mientras nadie
+ * autorice Calendar, el directorio y las licencias siguen andando.
+ */
+export const SCOPES = [...SCOPES_ADMIN, SCOPE_CALENDARIO] as const

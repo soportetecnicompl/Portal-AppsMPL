@@ -2,9 +2,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { TenantGoogle } from './tipos'
 
 const autorizar = vi.fn()
+/** Las opciones con que se construyó cada JWT: a quién suplanta y con qué scopes. */
+const construido = vi.fn()
 vi.mock('google-auth-library', () => ({
   JWT: class {
-    constructor(public opciones: unknown) {}
+    constructor(public opciones: unknown) {
+      construido(opciones)
+    }
     authorize = autorizar
   },
 }))
@@ -54,6 +58,7 @@ describe('tokenPara', () => {
   beforeEach(() => {
     limpiarCacheDeTokens()
     autorizar.mockReset()
+    construido.mockReset()
     process.env.GOOGLE_SA_EMAIL = 'portal@proyecto.iam.gserviceaccount.com'
     process.env.GOOGLE_SA_PRIVATE_KEY =
       '-----BEGIN PRIVATE KEY-----\\nMIIEvQIBADANBg\\n-----END PRIVATE KEY-----\\n'
@@ -81,5 +86,114 @@ describe('tokenPara', () => {
   it('si Google no devuelve token, falla con un mensaje que nombra el dominio', async () => {
     autorizar.mockResolvedValue({ access_token: undefined, expiry_date: undefined })
     await expect(tokenPara(TENANT)).rejects.toThrowError(/mpl\.hn/)
+  })
+})
+
+describe('tokenPara con correo suplantado', () => {
+  const vigente = (token: string) => ({ access_token: token, expiry_date: Date.now() + 3_600_000 })
+
+  beforeEach(() => {
+    limpiarCacheDeTokens()
+    autorizar.mockReset()
+    construido.mockReset()
+    process.env.GOOGLE_SA_EMAIL = 'portal@proyecto.iam.gserviceaccount.com'
+    process.env.GOOGLE_SA_PRIVATE_KEY =
+      '-----BEGIN PRIVATE KEY-----\\nMIIEvQIBADANBg\\n-----END PRIVATE KEY-----\\n'
+  })
+
+  // Los llamadores de siempre (directorio, licencias) no deben empezar a pedir Calendar: con
+  // delegación de dominio, pedir un scope no autorizado tumba el token ENTERO, y el directorio
+  // dejaría de andar hasta que alguien autorice Calendar en la consola.
+  it('sin subject suplanta al admin con los tres scopes de administración, sin Calendar', async () => {
+    autorizar.mockResolvedValue(vigente('tok-admin'))
+
+    await tokenPara(TENANT)
+
+    expect(construido).toHaveBeenCalledWith(expect.objectContaining({
+      subject: 'servicios@mpl.hn',
+      scopes: [
+        'https://www.googleapis.com/auth/admin.directory.user',
+        'https://www.googleapis.com/auth/admin.directory.user.security',
+        'https://www.googleapis.com/auth/apps.licensing',
+      ],
+    }))
+  })
+
+  it('con subject suplanta a ese correo y pide SOLO el scope de Calendar', async () => {
+    autorizar.mockResolvedValue(vigente('tok-ana'))
+
+    expect(await tokenPara(TENANT, 'ana.paz@mpl.hn')).toBe('tok-ana')
+
+    expect(construido).toHaveBeenCalledWith(expect.objectContaining({
+      subject: 'ana.paz@mpl.hn',
+      scopes: ['https://www.googleapis.com/auth/calendar.events'],
+    }))
+  })
+
+  it('el token se cachea por correo suplantado, no solo por admin_subject', async () => {
+    autorizar
+      .mockResolvedValueOnce(vigente('tok-ana'))
+      .mockResolvedValueOnce(vigente('tok-luis'))
+
+    expect(await tokenPara(TENANT, 'ana.paz@mpl.hn')).toBe('tok-ana')
+    expect(await tokenPara(TENANT, 'luis.mejia@mpl.hn')).toBe('tok-luis')
+    expect(await tokenPara(TENANT, 'ana.paz@mpl.hn')).toBe('tok-ana')
+    expect(autorizar).toHaveBeenCalledTimes(2)
+  })
+
+  // Mismo correo, scopes distintos: si compartieran la entrada, el directorio recibiría un token
+  // que solo sirve para Calendar (o el calendario compartido uno sin Calendar).
+  it('el admin como subject no comparte token con el admin sin subject', async () => {
+    autorizar
+      .mockResolvedValueOnce(vigente('tok-directorio'))
+      .mockResolvedValueOnce(vigente('tok-calendario'))
+
+    expect(await tokenPara(TENANT)).toBe('tok-directorio')
+    expect(await tokenPara(TENANT, 'servicios@mpl.hn')).toBe('tok-calendario')
+    expect(await tokenPara(TENANT)).toBe('tok-directorio')
+    expect(autorizar).toHaveBeenCalledTimes(2)
+  })
+
+  it('normaliza el correo: mayúsculas y espacios caen en la misma entrada de caché', async () => {
+    autorizar.mockResolvedValue(vigente('tok-ana'))
+
+    await tokenPara(TENANT, '  Ana.Paz@MPL.hn ')
+    await tokenPara(TENANT, 'ana.paz@mpl.hn')
+
+    expect(autorizar).toHaveBeenCalledTimes(1)
+    expect(construido).toHaveBeenCalledWith(expect.objectContaining({ subject: 'ana.paz@mpl.hn' }))
+  })
+
+  it.each([
+    'ana.paz@aisa.hn',
+    'ana.paz@otrompl.hn',
+    'ana.paz@sub.mpl.hn',
+    'ana.paz@mpl.hn.evil.com',
+    'ana@paz@mpl.hn',
+    'ana@mpl.hn@mpl.hn',
+    '@mpl.hn',
+    'ana paz@mpl.hn',
+    'ana.paz.mpl.hn',
+    '',
+  ])('un subject fuera del dominio del tenant se rechaza sin pedir token: %s', async (subject) => {
+    autorizar.mockResolvedValue(vigente('tok-x'))
+
+    const error = await tokenPara(TENANT, subject).then(() => null, (e: unknown) => e)
+
+    expect(error).toBeInstanceOf(Error)
+    // Un subject vacío no cae al admin: también se rechaza.
+    if (subject) expect((error as Error).message).not.toContain(subject)
+    expect(construido).not.toHaveBeenCalled()
+    expect(autorizar).not.toHaveBeenCalled()
+  })
+
+  it('si Google no devuelve token para un colaborador, el mensaje no incluye su correo', async () => {
+    autorizar.mockResolvedValue({ access_token: undefined, expiry_date: undefined })
+
+    const error = await tokenPara(TENANT, 'ana.paz@mpl.hn').then(() => null, (e: unknown) => e)
+
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message).toMatch(/mpl\.hn/)
+    expect((error as Error).message).not.toContain('ana.paz')
   })
 })
