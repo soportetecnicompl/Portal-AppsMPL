@@ -13,6 +13,8 @@ const TENANT: TenantGoogle = {
 
 const TOKEN = 'ya29.tok-secreto-de-prueba'
 const CORREO = 'ana.paz@mpl.hn'
+/** Un uuid v4 sin guiones: base32hex válido. */
+const ID_CLIENTE = '3b241101e2bb42558caf4136c566a962'
 /** Texto que Google podría devolver en el cuerpo: nunca debe aparecer en un error del portal. */
 const SECRETO_DEL_CUERPO = 'detalle-interno-de-google-7f3a'
 
@@ -54,7 +56,123 @@ describe('crearEvento', () => {
     const [url, init] = fetchMock.mock.calls[0]
     expect(url).toBe('https://www.googleapis.com/calendar/v3/calendars/primary/events')
     expect((init as RequestInit).method).toBe('POST')
-    expect((init as RequestInit).headers).toMatchObject({ Authorization: `Bearer ${TOKEN}` })
+    // Sin Content-Type, Calendar no lee el cuerpo como JSON.
+    expect((init as RequestInit).headers).toEqual({
+      Authorization: `Bearer ${TOKEN}`,
+      'Content-Type': 'application/json',
+    })
+  })
+
+  // Idempotencia frente a los reintentos de la cola: el id lo fija el portal, y si el primer
+  // intento sí llegó a Google, el segundo recibe 409 y cuenta como creado.
+  it('con idCliente lo manda como id del evento', async () => {
+    fetchMock.mockResolvedValue(respuesta(200, { id: ID_CLIENTE }))
+
+    const r = await crearEvento({
+      tenant: TENANT, propietario: CORREO, calendarId: 'primary', evento: VACACIONES, idCliente: ID_CLIENTE,
+    })
+
+    expect(r).toEqual({ ok: true, id: ID_CLIENTE })
+    expect(cuerpoEnviado()).toEqual({
+      id: ID_CLIENTE,
+      summary: 'Vacaciones',
+      start: { date: '2026-11-02' },
+      end: { date: '2026-11-05' },
+    })
+  })
+
+  it('sin idCliente el cuerpo no lleva id', async () => {
+    fetchMock.mockResolvedValue(respuesta(200, { id: 'ev-1' }))
+
+    await crearEvento({ tenant: TENANT, propietario: CORREO, calendarId: 'primary', evento: VACACIONES })
+
+    expect(cuerpoEnviado()).not.toHaveProperty('id')
+  })
+
+  it('con idCliente, el 409 (ese id ya existe) cuenta como creado', async () => {
+    fetchMock.mockResolvedValue(respuesta(409, { error: {
+      code: 409, message: 'The requested identifier already exists.',
+      errors: [{ domain: 'global', reason: 'duplicate' }],
+    } }))
+
+    const r = await crearEvento({
+      tenant: TENANT, propietario: CORREO, calendarId: 'primary', evento: VACACIONES, idCliente: ID_CLIENTE,
+    })
+
+    expect(r).toEqual({ ok: true, id: ID_CLIENTE })
+  })
+
+  it('sin idCliente, un 409 sigue siendo un fallo', async () => {
+    fetchMock.mockResolvedValue(respuesta(409, { error: { code: 409, errors: [{ reason: 'duplicate' }] } }))
+
+    const r = await crearEvento({ tenant: TENANT, propietario: CORREO, calendarId: 'primary', evento: VACACIONES })
+
+    expect(r).toMatchObject({ ok: false, sinPermiso: false })
+  })
+
+  it.each([
+    ['cinco caracteres', 'a0v9b'],
+    ['1024 caracteres', 'a'.repeat(1024)],
+    ['un uuid sin guiones', '0f8fad5bd9cb469fa16570867728950e'],
+  ])('acepta un idCliente base32hex: %s', async (_caso, id) => {
+    fetchMock.mockResolvedValue(respuesta(200, { id }))
+
+    const r = await crearEvento({
+      tenant: TENANT, propietario: CORREO, calendarId: 'primary', evento: VACACIONES, idCliente: id,
+    })
+
+    expect(r).toEqual({ ok: true, id })
+    expect(cuerpoEnviado().id).toBe(id)
+  })
+
+  it.each([
+    ['cuatro caracteres', 'a0v9'],
+    ['1025 caracteres', 'a'.repeat(1025)],
+    ['una letra fuera de base32hex', 'abcdw'],
+    ['mayúsculas', 'ABCDE'],
+    ['un uuid con guiones', '0f8fad5b-d9cb-469f-a165-70867728950e'],
+    ['vacío', ''],
+  ])('rechaza un idCliente inválido sin llamar a la red: %s', async (_caso, id) => {
+    const r = await crearEvento({
+      tenant: TENANT, propietario: CORREO, calendarId: 'primary', evento: VACACIONES, idCliente: id,
+    })
+
+    expect(r).toMatchObject({ ok: false, sinPermiso: false })
+    expect(tokenPara).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('recorta el título a 1024 y la descripción a 8000 caracteres', async () => {
+    fetchMock.mockResolvedValue(respuesta(200, { id: 'ev-1' }))
+
+    await crearEvento({ tenant: TENANT, propietario: CORREO, calendarId: 'primary', evento: {
+      ...VACACIONES, titulo: 't'.repeat(1030), descripcion: 'd'.repeat(8010),
+    } })
+
+    expect(cuerpoEnviado().summary).toBe('t'.repeat(1024))
+    expect(cuerpoEnviado().description).toBe('d'.repeat(8000))
+  })
+
+  it.each(['', '   '])('rechaza un título vacío sin llamar a la red: %j', async (titulo) => {
+    const r = await crearEvento({
+      tenant: TENANT, propietario: CORREO, calendarId: 'primary', evento: { ...VACACIONES, titulo },
+    })
+
+    expect(r).toEqual({ ok: false, error: 'El evento necesita un título.', sinPermiso: false })
+    expect(tokenPara).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  // El motivo de scope solo vale con 401/403: un 500 es un fallo de Google, no de autorización.
+  it('un 500 con motivo insufficientPermissions no es sinPermiso', async () => {
+    fetchMock.mockResolvedValue(respuesta(500, { error: {
+      code: 500, errors: [{ reason: 'insufficientPermissions' }],
+      details: [{ reason: 'ACCESS_TOKEN_SCOPE_INSUFFICIENT' }],
+    } }))
+
+    const r = await crearEvento({ tenant: TENANT, propietario: CORREO, calendarId: 'primary', evento: VACACIONES })
+
+    expect(r).toMatchObject({ ok: false, sinPermiso: false })
   })
 
   it('codifica el id del calendario compartido en la ruta', async () => {

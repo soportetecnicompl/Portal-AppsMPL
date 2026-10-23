@@ -30,6 +30,15 @@ const SIN_PERMISO =
 const SIN_TOKEN = 'No se pudo obtener acceso al calendario de Google.'
 const SIN_RED = 'No se pudo conectar con Google Calendar.'
 const EVENTO_INVALIDO = 'El evento no tiene fechas u horas válidas.'
+const SIN_TITULO = 'El evento necesita un título.'
+const ID_INVALIDO = 'El id del evento no es válido.'
+
+/** Topes de Google para el título y la descripción: se recorta antes de que Google rechace. */
+const MAX_TITULO = 1024
+const MAX_DESCRIPCION = 8000
+
+/** Lo que Calendar acepta como id de evento: base32hex en minúsculas, de 5 a 1024 caracteres. */
+const ID_EVENTO = /^[a-v0-9]{5,1024}$/
 
 const FECHA = /^(\d{4})-(\d{2})-(\d{2})$/
 const HORA = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/
@@ -117,13 +126,23 @@ async function token(tenant: TenantGoogle, propietario: string): Promise<Token> 
 
 const urlEventos = (calendarId: string) => `${BASE}/${encodeURIComponent(calendarId)}/events`
 
+/**
+ * `idCliente` hace idempotente la creación frente a los reintentos: Google usa ese id para el
+ * evento, y si un intento anterior ya lo creó responde 409, que aquí cuenta como creado.
+ */
 export async function crearEvento(args: {
   tenant: TenantGoogle
   propietario: string
   calendarId: string
   evento: EventoCalendario
+  idCliente?: string
 }): Promise<ResultadoCrear> {
-  const { tenant, propietario, calendarId, evento } = args
+  const { tenant, propietario, calendarId, evento, idCliente } = args
+  const titulo = evento.titulo.trim()
+  if (!titulo) return { ok: false, error: SIN_TITULO, sinPermiso: false }
+  if (idCliente !== undefined && !ID_EVENTO.test(idCliente)) {
+    return { ok: false, error: ID_INVALIDO, sinPermiso: false }
+  }
   const tiempos = inicioYFin(evento)
   if (!tiempos) return { ok: false, error: EVENTO_INVALIDO, sinPermiso: false }
 
@@ -136,14 +155,19 @@ export async function crearEvento(args: {
       method: 'POST',
       headers: { Authorization: `Bearer ${acceso.token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        summary: evento.titulo,
-        ...(evento.descripcion !== undefined ? { description: evento.descripcion } : {}),
+        ...(idCliente !== undefined ? { id: idCliente } : {}),
+        summary: titulo.slice(0, MAX_TITULO),
+        ...(evento.descripcion !== undefined
+          ? { description: evento.descripcion.slice(0, MAX_DESCRIPCION) }
+          : {}),
         ...tiempos,
       }),
     })
   } catch {
     return { ok: false, error: SIN_RED, sinPermiso: false }
   }
+
+  if (respuesta.status === 409 && idCliente !== undefined) return { ok: true, id: idCliente }
 
   const cuerpo: unknown = await respuesta.json().catch(() => null)
   if (!respuesta.ok) {

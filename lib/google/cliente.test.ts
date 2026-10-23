@@ -193,7 +193,26 @@ describe('tokenPara con correo suplantado', () => {
     const error = await tokenPara(TENANT, 'ana.paz@mpl.hn').then(() => null, (e: unknown) => e)
 
     expect(error).toBeInstanceOf(Error)
-    expect((error as Error).message).toMatch(/mpl\.hn/)
-    expect((error as Error).message).not.toContain('ana.paz')
+    expect((error as Error).message).toBe(
+      'Google no devolvió un token de Calendar para mpl.hn. Verificá que la delegación autorice el scope de Calendar.',
+    )
+  })
+
+  it('si Google no devuelve token para el admin, el mensaje nombra al admin y al dominio', async () => {
+    autorizar.mockResolvedValue({ access_token: undefined, expiry_date: undefined })
+
+    const error = await tokenPara(TENANT).then(() => null, (e: unknown) => e)
+
+    expect((error as Error).message).toBe(
+      'Google no devolvió un token para mpl.hn. Verificá que servicios@mpl.hn sea admin de ese dominio y que la delegación esté autorizada.',
+    )
+  })
+
+  // El dominio de la fila puede venir con otra capitalización que el correo.
+  it('compara el dominio sin distinguir mayúsculas', async () => {
+    autorizar.mockResolvedValue(vigente('tok-ana'))
+
+    expect(await tokenPara({ ...TENANT, dominio: 'MPL.hn' }, 'ana.paz@mpl.hn')).toBe('tok-ana')
+    expect(construido).toHaveBeenCalledWith(expect.objectContaining({ subject: 'ana.paz@mpl.hn' }))
   })
 })
