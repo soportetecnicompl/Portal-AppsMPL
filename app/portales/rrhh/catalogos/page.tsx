@@ -19,6 +19,8 @@ import { PlantillasConstanciaView } from '@/components/rrhh/tramites/plantillas-
 import { getPreguntasCatalogo } from '@/lib/rrhh/pulse/admin-server'
 import { PreguntasPulseView } from '@/components/rrhh/pulse/preguntas-pulse-view'
 import { Migaja } from '@/components/migaja'
+import { leerCalendariosParaCatalogos } from '@/lib/rrhh/permisos-guiado/calendario-config-server'
+import { CalendarioConfig } from '@/components/rrhh/permisos/calendario-config'
 import { alcanzaAEmpresa } from '@/lib/empresas/ambito'
 import { esSuperAdminActivo, getCandidatosReceptor, getReceptores } from '@/lib/rrhh/casos/receptores-server'
 import type { CandidatoReceptor, ReceptorVisible } from '@/lib/rrhh/casos/tipos'
@@ -62,7 +64,7 @@ export default async function CatalogosPage() {
   // los demás —el auditor también abre Catálogos— ni se les leen ni se les muestran.
   const resuelveTramites = puedeResolverTramites(perms.role)
 
-  const [empresas, departamentos, centrosCosto, puestos, conteos, resumen, colaboradores, politicas, plantillas, parametros, preguntasPulse, plantillasConstancia] = await Promise.all([
+  const [empresas, departamentos, centrosCosto, puestos, conteos, resumen, colaboradores, politicas, plantillas, parametros, preguntasPulse, plantillasConstancia, calendarios] = await Promise.all([
     getEmpresas({ incluirInactivas: true }),
     getDepartamentos(ambito, { incluirInactivos: true }),
     // Los inactivos también: un departamento puede seguir apuntando a uno desactivado, y la
@@ -86,6 +88,9 @@ export default async function CatalogosPage() {
     getParametrosIncapacidad(),
     administraPulse ? getPreguntasCatalogo() : Promise.resolve([]),
     resuelveTramites ? getPlantillasConstancia() : Promise.resolve([]),
+    // El calendario compartido de ausencias: solo para un super admin activo (`null` para el resto,
+    // y la sección no se monta). No lanza: si la lectura falla, la sección avisa y Catálogos sigue.
+    leerCalendariosParaCatalogos(email, ambito, empresasDelAmbito),
   ])
 
   // Los receptores de casos, solo para el super admin activo: a los demás ni se les leen ni se les
@@ -129,6 +134,7 @@ export default async function CatalogosPage() {
       <ParametrosLegalesView parametros={parametros} puedeEditar={perms.canEdit} />
       <PlantillaContratoView plantillas={plantillas} puedeEditar={perms.canEdit} />
       {resuelveTramites && <PlantillasConstanciaView plantillas={plantillasConstancia} />}
+      {calendarios && <CalendarioConfig datos={calendarios} />}
       {superAdmin && (falloReceptores ? (
         <section aria-label="Receptores de casos" className="bg-ink-0 border border-brand-10 rounded-md px-4 py-3">
           <h2 className="text-subtitle text-brand-100">Receptores de casos</h2>

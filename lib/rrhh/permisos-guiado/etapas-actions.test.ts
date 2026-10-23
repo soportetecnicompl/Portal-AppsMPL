@@ -34,6 +34,10 @@ const m = vi.hoisted(() => ({
   notificar: vi.fn(),
   revalidatePath: vi.fn(),
   programados: [] as Promise<unknown>[],
+  sincronizar: vi.fn(),
+  /** Con `diferir`, `after()` guarda la tarea en vez de correrla: así se ve qué corre DESPUÉS. */
+  diferir: false,
+  diferidas: [] as (() => unknown)[],
   upserts: [] as { tabla: string; filas: unknown; opciones: unknown }[],
 }))
 
@@ -80,13 +84,17 @@ vi.mock('@/lib/rrhh/guard', async () => {
 })
 vi.mock('next/cache', () => ({ revalidatePath: m.revalidatePath }))
 vi.mock('next/server', () => ({
-  after: (fn: () => unknown) => { m.programados.push(Promise.resolve().then(fn)) },
+  after: (fn: () => unknown) => {
+    if (m.diferir) m.diferidas.push(fn)
+    else m.programados.push(Promise.resolve().then(fn))
+  },
 }))
 vi.mock('@/lib/rrhh/notificaciones-server', () => ({ notificar: m.notificar }))
 vi.mock('@/lib/rrhh/solicitudes', () => ({
   getFeriados: async () => ({ fechas: new Set<string>(), aniosConMoviles: new Set([2026, 2027]) }),
 }))
 vi.mock('@/lib/rrhh/saldo-server', () => ({ getDisponible: m.getDisponible }))
+vi.mock('./eventos-server', () => ({ sincronizarEventos: m.sincronizar }))
 
 const {
   aprobarComoJefe, aprobarComoRrhh, confirmarSueldo, rechazarGuiada, cancelarGuiada,
@@ -158,6 +166,9 @@ beforeEach(() => {
   m.getDisponible.mockReset().mockImplementation(async () => m.disponible)
   m.programados.length = 0
   m.upserts.length = 0
+  m.sincronizar.mockReset().mockResolvedValue(undefined)
+  m.diferir = false
+  m.diferidas.length = 0
   m.revalidatePath.mockClear()
   m.notificar.mockReset().mockResolvedValue({ filas: 0, enviados: 0, fallidos: 0, deshabilitado: false, errores: [] })
   carga('employees', EMPLEADOS)
@@ -898,5 +909,113 @@ describe('cancelar', () => {
     conFila({ ...SALIDA, desde: '2026-10-21', hasta: '2026-10-21' })
     como('rrhh1')
     expect(await cancelarGuiada(S1)).toEqual({ ok: false, error: 'No puedes cancelar esta solicitud.' })
+  })
+})
+
+describe('Google Calendar: se programa después de responder y solo cuando corresponde', () => {
+  /** Las solicitudes cuya sincronización quedó programada con `after()`. */
+  const programadas = async () => {
+    await esperarAvisos()
+    return m.sincronizar.mock.calls.map(c => c[0])
+  }
+  const reiniciar = () => {
+    doble.reiniciar()
+    carga('employees', EMPLEADOS)
+    carga('portal_users', USUARIOS)
+    doble.escrituras.set('rrhh_solicitudes', { data: [{ id: S1 }], error: null })
+    m.programados.length = 0
+    m.sincronizar.mockClear()
+  }
+
+  it('la sincronización corre con after(), no durante la acción', async () => {
+    conFila({ estado: 'pendiente_rrhh', jefe_aprobo_email: 'jefa@mpl.hn' })
+    como('rrhh1')
+    m.diferir = true
+    expect((await aprobarComoRrhh(S1)).ok).toBe(true)
+    expect(m.sincronizar).not.toHaveBeenCalled()
+    for (const tarea of m.diferidas) await tarea()
+    expect(m.sincronizar.mock.calls).toEqual([[S1]])
+  })
+
+  it('aprobarComoRrhh la programa al ganar', async () => {
+    conFila({ estado: 'pendiente_rrhh', jefe_aprobo_email: 'jefa@mpl.hn' })
+    como('rrhh1')
+    expect(await aprobarComoRrhh(S1)).toEqual({ ok: true })
+    expect(await programadas()).toEqual([S1])
+  })
+
+  it('aprobarComoJefe solo la programa en la diligencia, que queda aprobada con el jefe', async () => {
+    for (const [extra, esperado] of [
+      [{}, []],
+      [{ tipo: 'home_office' }, []],
+      [DILIGENCIA, [S1]],
+    ] as const) {
+      reiniciar()
+      conFila(extra)
+      como('jefa')
+      expect(await aprobarComoJefe(S1)).toEqual({ ok: true })
+      expect(await programadas(), JSON.stringify(extra)).toEqual(esperado)
+    }
+  })
+
+  it('rechazar y cancelar la programan para borrar lo que se haya creado', async () => {
+    conFila()
+    como('jefa')
+    expect(await rechazarGuiada(S1, 'No corresponde')).toEqual({ ok: true })
+    expect(await programadas()).toEqual([S1])
+
+    reiniciar()
+    conFila({ estado: 'aprobada', jefe_aprobo_email: 'jefa@mpl.hn' })
+    como('rrhh1')
+    expect(await cancelarGuiada(S1)).toEqual({ ok: true })
+    expect(await programadas()).toEqual([S1])
+  })
+
+  it('no se programa si la acción no ganó o no pasó', async () => {
+    // Perdió la carrera.
+    conFila({ estado: 'pendiente_rrhh', jefe_aprobo_email: 'jefa@mpl.hn' })
+    como('rrhh1')
+    doble.escrituras.set('rrhh_solicitudes', { data: [], error: null })
+    doble.colas.set('rrhh_solicitudes', [
+      { data: [fila({ estado: 'pendiente_rrhh', jefe_aprobo_email: 'jefa@mpl.hn' })], error: null },
+      { data: [{ estado: 'rechazada' }], error: null },
+    ])
+    expect(await aprobarComoRrhh(S1)).toEqual({ ok: false, error: YA_CAMBIO })
+    // Sin saldo.
+    reiniciar()
+    conFila({ estado: 'pendiente_rrhh', jefe_aprobo_email: 'jefa@mpl.hn' })
+    m.disponible = 0
+    expect((await aprobarComoRrhh(S1)).ok).toBe(false)
+    // Perdió la carrera de la diligencia.
+    reiniciar()
+    conFila(DILIGENCIA)
+    como('jefa')
+    doble.escrituras.set('rrhh_solicitudes', { data: [], error: null })
+    expect(await aprobarComoJefe(S1)).toEqual({ ok: false, error: YA_CAMBIO })
+    // Rechazo sin motivo, cancelación no permitida y rechazo que perdió.
+    reiniciar()
+    conFila()
+    expect((await rechazarGuiada(S1, '  ')).ok).toBe(false)
+    expect(await cancelarGuiada(S1)).toEqual({ ok: false, error: 'No puedes cancelar esta solicitud.' })
+    doble.escrituras.set('rrhh_solicitudes', { data: [], error: null })
+    expect(await rechazarGuiada(S1, 'No corresponde')).toEqual({ ok: false, error: YA_CAMBIO })
+
+    expect(await programadas()).toEqual([])
+  })
+
+  it('nunca bloquea ni cambia la respuesta de la acción', async () => {
+    // Una sincronización que no termina nunca: la acción responde igual, porque no la espera.
+    m.sincronizar.mockImplementation(() => new Promise(() => {}))
+    conFila({ estado: 'pendiente_rrhh', jefe_aprobo_email: 'jefa@mpl.hn' })
+    como('rrhh1')
+    expect(await aprobarComoRrhh(S1)).toEqual({ ok: true })
+
+    // Y una que falla tampoco cambia lo que ya se respondió.
+    reiniciar()
+    m.sincronizar.mockRejectedValue(new Error('Google caído'))
+    conFila()
+    como('jefa')
+    expect(await rechazarGuiada(S1, 'No corresponde')).toEqual({ ok: true })
+    expect(await programadas()).toEqual([S1])
   })
 })
