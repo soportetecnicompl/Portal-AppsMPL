@@ -19,6 +19,13 @@ import { PlantillasConstanciaView } from '@/components/rrhh/tramites/plantillas-
 import { getPreguntasCatalogo } from '@/lib/rrhh/pulse/admin-server'
 import { PreguntasPulseView } from '@/components/rrhh/pulse/preguntas-pulse-view'
 import { Migaja } from '@/components/migaja'
+import { alcanzaAEmpresa } from '@/lib/empresas/ambito'
+import { esSuperAdminActivo, getCandidatosReceptor, getReceptores } from '@/lib/rrhh/casos/receptores-server'
+import type { CandidatoReceptor, ReceptorVisible } from '@/lib/rrhh/casos/tipos'
+import { ReceptoresCasosView } from '@/components/rrhh/casos/receptores-casos-view'
+
+/** Si la lista de receptores no se pudo leer: un aviso fijo, nunca el texto de la base. */
+const AVISO_RECEPTORES = 'No se pudo leer la lista de receptores de casos. Recarga la página para intentarlo de nuevo.'
 
 /**
  * Pantalla del Incremento 0: los catálogos (/portales/rrhh/catalogos; la raíz solo redirige).
@@ -29,7 +36,7 @@ import { Migaja } from '@/components/migaja'
  * correrla quedan duplicados por acento y por mayúscula, y 31 de 44 personas sin departamento.
  */
 export default async function CatalogosPage() {
-  const { perms, alcance, ambito, empresas: empresasDelAmbito } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito, empresas: empresasDelAmbito } = await requireRrhhPerms()
 
   // Los catálogos administran departamentos, puestos, empresas y centros de costo: cosas que no
   // son de nadie en particular. Quien no los tiene en el menú tampoco los abre escribiendo la URL
@@ -81,6 +88,27 @@ export default async function CatalogosPage() {
     resuelveTramites ? getPlantillasConstancia() : Promise.resolve([]),
   ])
 
+  // Los receptores de casos, solo para el super admin activo: a los demás ni se les leen ni se les
+  // muestran. Las dos lecturas vuelven a exigir super admin y lanzan si no: una falla deja un aviso
+  // fijo en su sección, el resto de Catálogos sigue. Si la comprobación misma lanza, `superAdmin`
+  // queda en false: no hay sección y Catálogos tampoco se cae. Editar la lista no da visibilidad de casos.
+  let superAdmin = false
+  let receptores: ReceptorVisible[] = []
+  let candidatos: CandidatoReceptor[] = []
+  let falloReceptores = false
+  try {
+    superAdmin = await esSuperAdminActivo(email)
+    if (superAdmin) {
+      receptores = await getReceptores(ambito)
+      candidatos = await getCandidatosReceptor(ambito, email)
+    }
+  } catch {
+    falloReceptores = true
+  }
+  const empresasDeReceptores = empresasDelAmbito
+    .filter(e => alcanzaAEmpresa(ambito, e.id))
+    .map(e => ({ id: e.id, nombre: e.nombre }))
+
   return (
     <div className="p-6 space-y-5">
       <Migaja />
@@ -101,6 +129,14 @@ export default async function CatalogosPage() {
       <ParametrosLegalesView parametros={parametros} puedeEditar={perms.canEdit} />
       <PlantillaContratoView plantillas={plantillas} puedeEditar={perms.canEdit} />
       {resuelveTramites && <PlantillasConstanciaView plantillas={plantillasConstancia} />}
+      {superAdmin && (falloReceptores ? (
+        <section aria-label="Receptores de casos" className="bg-ink-0 border border-brand-10 rounded-md px-4 py-3">
+          <h2 className="text-subtitle text-brand-100">Receptores de casos</h2>
+          <p role="alert" className="text-sm text-error-150 mt-1">{AVISO_RECEPTORES}</p>
+        </section>
+      ) : (
+        <ReceptoresCasosView receptores={receptores} candidatos={candidatos} empresas={empresasDeReceptores} />
+      ))}
     </div>
   )
 }

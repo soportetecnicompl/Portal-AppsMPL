@@ -58,6 +58,19 @@ export interface OpcionesMenu {
 const RAIZ = '/portales/rrhh'
 
 /**
+ * La entrada de los casos confidenciales: la misma, en el mismo lugar (al final), para TODOS los
+ * roles y alcances. Estar en el menú no puede decir nada de quien mira —si recibe casos, si lo
+ * designaron en uno, si reportó—, así que no depende de ninguna opción. Una función y no una
+ * constante: cada menú lleva su propio objeto, y mutar uno no toca los demás.
+ */
+function confidencial(): SeccionMenuRrhh {
+  return {
+    title: 'Confidencial',
+    items: [{ clave: 'casos', label: 'Casos', href: `${RAIZ}/casos` }],
+  }
+}
+
+/**
  * El menú de quien se alcanza sólo a sí mismo.
  *
  * "Mi expediente" apunta a /mi-expediente y no a /colaboradores: la lista con una sola fila era
@@ -102,6 +115,7 @@ const AUTOSERVICIO: SeccionMenuRrhh[] = [
       { clave: 'desempeno', label: 'Mi desempeño', href: `${RAIZ}/desempeno` },
     ],
   },
+  confidencial(),
 ]
 
 /**
@@ -171,6 +185,9 @@ function gestion(tipo: Exclude<TipoAlcance, 'propio'>, opciones: OpcionesMenu): 
       items: [{ clave: 'pulse', label: 'Pulse', href: `${RAIZ}/pulse` }],
     })
   }
+
+  // Siempre, y siempre la última: después de Clima, igual que en el autoservicio.
+  secciones.push(confidencial())
 
   if (opciones.analitica) {
     secciones.unshift({

@@ -10,6 +10,8 @@ import { TIPOS_NOTIFICACION } from './notificaciones'
 const SQL = readFileSync('supabase/migrations/20261018000000_rrhh_notificaciones.sql', 'utf8')
 const VERIFICADOR = readFileSync('supabase/migrations/verificar-20261018-notificaciones.sql', 'utf8')
 const codigo = SQL.replace(/--.*$/gm, '')
+/** La migración de Casos (C3), que recreó el CHECK para sumar `caso_novedad`. Ya no es la última. */
+const CASOS = readFileSync('supabase/migrations/20261022000000_rrhh_casos.sql', 'utf8').replace(/--.*$/gm, '')
 
 const CHECK_DE_TIPO = /rrhh_notificaciones_tipo_check\s+check\s*\(\s*tipo in \(([^)]*)\)/i
 
@@ -26,11 +28,9 @@ describe('la migración de rrhh_notificaciones', () => {
     ])
   })
 
-  it('la última migración que recrea el CHECK de tipo tiene TIPOS_NOTIFICACION más los tipos de ramas pendientes', () => {
-    // Las migraciones posteriores (permisos guiados, …) recrean el CHECK con todos los tipos: la que
-    // vale en la base es la de nombre más alto. Diferencia documentada y ÚNICA: `caso_novedad` es de la
-    // migración de casos (20261022, PR #108), que corre antes; en este código aún no existe el tipo.
-    const PENDIENTES_DE_OTRA_RAMA = ['caso_novedad']
+  it('la última migración que recrea el CHECK de tipo tiene exactamente TIPOS_NOTIFICACION', () => {
+    // Cada migración que suma un tipo recrea el CHECK entero: la que vale en la base es la de nombre
+    // más alto (hoy la de permisos guiados, 20261023000000, con los 9 tipos).
     const ultima = readdirSync('supabase/migrations')
       .filter((f) => /^\d{14}_.*\.sql$/.test(f))
       .sort()
@@ -38,7 +38,17 @@ describe('la migración de rrhh_notificaciones', () => {
       .filter((t): t is string[] => t !== null)
       .at(-1)
     expect(ultima, 'ninguna migración define el CHECK de tipo').toBeDefined()
-    expect(ultima).toEqual([...new Set([...TIPOS_NOTIFICACION, ...PENDIENTES_DE_OTRA_RAMA])].sort())
+    expect(ultima).toEqual([...TIPOS_NOTIFICACION].sort())
+  })
+
+  it('la migración de casos recrea el CHECK con caso_novedad', () => {
+    expect(CASOS).toMatch(/alter table rrhh_notificaciones drop constraint if exists rrhh_notificaciones_tipo_check;/)
+    expect(CASOS).toMatch(/alter table rrhh_notificaciones add constraint rrhh_notificaciones_tipo_check check \(/)
+    // Los seis de 20261018 siguen, más el de casos. No es la última que recrea el CHECK: sus tipos son
+    // un subconjunto de TIPOS_NOTIFICACION, no la lista entera.
+    const deCasos = tiposDelCheck(CASOS)
+    expect(deCasos).toEqual([...tiposDelCheck(codigo)!, 'caso_novedad'].sort())
+    for (const t of deCasos!) expect(TIPOS_NOTIFICACION).toContain(t)
   })
 
   it('ni anon ni authenticated reciben nada', () => {

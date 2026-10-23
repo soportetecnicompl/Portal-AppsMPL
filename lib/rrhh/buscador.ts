@@ -83,6 +83,12 @@ export function pareceNumeroDeTramite(palabra: string): boolean {
   return /^\d{4}-\d{4,}$/.test(palabra)
 }
 
+/**
+ * Entradas del menú que el buscador nunca devuelve. Los casos confidenciales no salen de su
+ * pantalla: ni siquiera el enlace aparece en el buscador, se busque lo que se busque.
+ */
+export const CLAVES_FUERA_DEL_BUSCADOR: readonly string[] = ['casos']
+
 /** Las pantallas del menú de quien busca cuyo nombre o sección coinciden. */
 export function pantallasQueCoinciden(
   secciones: readonly SeccionMenuRrhh[],
@@ -91,6 +97,7 @@ export function pantallasQueCoinciden(
   const encontradas: ResultadoBusqueda[] = []
   for (const seccion of secciones) {
     for (const item of seccion.items) {
+      if (CLAVES_FUERA_DEL_BUSCADOR.includes(item.clave)) continue
       if (coincide(item.label, consulta) || coincide(seccion.title, consulta)) {
         encontradas.push({
           grupo: 'pantallas',

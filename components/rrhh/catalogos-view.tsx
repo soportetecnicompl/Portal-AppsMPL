@@ -1,13 +1,13 @@
 'use client'
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { Building2, Briefcase, Coins, EyeOff, FolderTree, Merge, Pencil, Plus, RotateCcw, TriangleAlert, UserMinus, X, CircleCheck } from 'lucide-react'
+import { Building2, Briefcase, Coins, EyeOff, FolderTree, Merge, Pencil, Plus, RotateCcw, Trash2, TriangleAlert, UserMinus, X, CircleCheck } from 'lucide-react'
 import type { PuestoVisible } from '@/lib/rrhh/compensacion'
 import type { CentroCosto, Colaborador, Departamento, Empresa } from '@/lib/rrhh/types'
 import { normalizarNombre } from '@/lib/rrhh/normalizar'
 import {
   actualizarCentroCosto, actualizarDepartamento, actualizarPuesto, asignarDepartamento, crearCentroCosto,
-  crearDepartamento, crearPuesto, fusionarDepartamentos,
+  crearDepartamento, crearPuesto, eliminarPuesto, fusionarDepartamentos,
 } from '@/lib/rrhh/actions'
 
 const SEDES = ['TGU', 'SPS', 'OS', 'CHL'] as const
@@ -37,7 +37,7 @@ interface Props {
   puedeEliminar: boolean
 }
 
-export function CatalogosView({ empresas, empresaActiva, departamentos, centrosCosto, puestos, conteos, resumenPuestos, colaboradores, puedeEditar }: Props) {
+export function CatalogosView({ empresas, empresaActiva, departamentos, centrosCosto, puestos, conteos, resumenPuestos, colaboradores, puedeEditar, puedeEliminar }: Props) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [aviso, setAviso] = useState<{ msg: string; ok: boolean } | null>(null)
@@ -554,6 +554,23 @@ export function CatalogosView({ empresas, empresaActiva, departamentos, centrosC
                       ? <EyeOff className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
                       : <RotateCcw className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />}
                   </button>
+                  {/*
+                    Eliminar solo se ofrece sobre un puesto ya desactivado y sin nadie: es el
+                    segundo paso, no el primero. El servidor lo vuelve a comprobar (personas y
+                    competencias) porque las llaves foráneas borrarían en silencio.
+                  */}
+                  {puedeEliminar && !p.activo && r.personas === 0 && (
+                    <button
+                      onClick={() => {
+                        if (!confirm(`¿Eliminar el puesto "${p.nombre}"? No se puede deshacer.`)) return
+                        correr(() => eliminarPuesto(p.id), `"${p.nombre}" eliminado`)
+                      }}
+                      disabled={isPending}
+                      className="text-ink-40 hover:text-error-150 transition-colors"
+                      aria-label={`Eliminar ${p.nombre}`}>
+                      <Trash2 className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
+                    </button>
+                  )}
                   </span>
                 )}
               </div>

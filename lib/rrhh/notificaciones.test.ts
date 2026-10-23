@@ -238,6 +238,7 @@ describe('claseDe y hrefDe', () => {
     expect(hrefDe('tramite_resuelto')).toBe('/portales/rrhh/mis-tramites')
     expect(hrefDe('solicitud_paso_rrhh')).toBe('/portales/rrhh/vacaciones')
     expect(hrefDe('salida_registrada')).toBe('/portales/rrhh/vacaciones')
+    expect(hrefDe('caso_novedad')).toBe('/portales/rrhh/casos')
   })
 
   it('cada tipo tiene su clase', () => {

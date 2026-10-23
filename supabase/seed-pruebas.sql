@@ -18,6 +18,13 @@
 --   colab2@prueba.local    colaborador    MPL; contrato vigente, saldos, jefe = jefatura
 --   auditor@prueba.local   auditor        MPL + ACC + AISA, con consolidado; SIN fila en employees
 --                                         (un rol de alcance 'todos' no la necesita: ver guard.ts)
+--   superadmin@prueba.local  is_super_admin  SIN fila en employees y SIN acceso a RRHH: edita los
+--                                         receptores de casos en Catálogos
+--   receptor@prueba.local  colaborador    MPL; jefe = admin; receptor de casos de MPL
+--
+-- Casos de RRHH: con receptor, MPL queda con 6 personas activas (alcanza el umbral del reporte
+-- anónimo, 5) y AISA y ACC con 1 (no lo alcanzan). Solo se siembra QUIÉN recibe; ningún caso de
+-- ejemplo: las demás tablas rrhh_caso* quedan vacías.
 
 begin;
 
@@ -102,6 +109,8 @@ values
    (select id from rrhh_empresas where es_principal), 'd0000000-0000-4000-8000-000000000002', 'b0000000-0000-4000-8000-000000000004', 'permanente', 'activo'),
   ('e0000000-0000-4000-8000-000000000005', 'Colaborador Dos', 'Prueba', 'colab2@prueba.local', 'TGU', 'active', '2024-06-17', 'PRB-0005', 'Usuario de PRUEBA',
    (select id from rrhh_empresas where es_principal), 'd0000000-0000-4000-8000-000000000002', 'b0000000-0000-4000-8000-000000000004', 'permanente', 'activo'),
+  ('e0000000-0000-4000-8000-000000000008', 'Receptor', 'Prueba Casos', 'receptor@prueba.local', 'TGU', 'active', '2022-09-05', 'PRB-0008', 'Usuario de PRUEBA',
+   (select id from rrhh_empresas where es_principal), 'd0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000002', 'permanente', 'activo'),
   -- Personas de las otras dos empresas, SIN usuario del portal: para ver el ámbito por empresa.
   ('e0000000-0000-4000-8000-000000000006', 'Persona', 'Prueba AISA', 'persona.aisa@prueba.local', 'SPS', 'active', '2022-02-01', 'PRB-0006', 'Persona de PRUEBA sin usuario del portal',
    (select id from rrhh_empresas where codigo = 'AISA'), 'd0000000-0000-4000-8000-000000000003', 'b0000000-0000-4000-8000-000000000005', 'permanente', 'activo'),
@@ -109,12 +118,12 @@ values
    (select id from rrhh_empresas where codigo = 'ACC'), 'd0000000-0000-4000-8000-000000000004', 'b0000000-0000-4000-8000-000000000006', 'permanente', 'activo')
 on conflict (id) do nothing;
 
--- Cadena de mando: jefatura → colab1, colab2; admin → jefatura y analista.
+-- Cadena de mando: jefatura → colab1, colab2; admin → jefatura, analista y receptor.
 update employees set jefe_id = 'e0000000-0000-4000-8000-000000000003'
  where id in ('e0000000-0000-4000-8000-000000000004', 'e0000000-0000-4000-8000-000000000005')
    and jefe_id is distinct from 'e0000000-0000-4000-8000-000000000003';
 update employees set jefe_id = 'e0000000-0000-4000-8000-000000000001'
- where id in ('e0000000-0000-4000-8000-000000000002', 'e0000000-0000-4000-8000-000000000003')
+ where id in ('e0000000-0000-4000-8000-000000000002', 'e0000000-0000-4000-8000-000000000003', 'e0000000-0000-4000-8000-000000000008')
    and jefe_id is distinct from 'e0000000-0000-4000-8000-000000000001';
 
 update rrhh_departamentos set jefe_id = 'e0000000-0000-4000-8000-000000000001'
@@ -133,7 +142,8 @@ insert into rrhh_expediente (employee_id, identidad, fecha_nacimiento, genero, e
   ('e0000000-0000-4000-8000-000000000004', '0000-1996-00004', '1996-06-30', 'F', 'soltero', 'Dirección de PRUEBA', '0000-0004'),
   ('e0000000-0000-4000-8000-000000000005', '0000-1999-00005', '1999-11-05', 'M', 'union_libre', 'Dirección de PRUEBA', '0000-0005'),
   ('e0000000-0000-4000-8000-000000000006', '0000-1990-00006', '1990-03-12', 'F', 'soltero', 'Dirección de PRUEBA', '0000-0006'),
-  ('e0000000-0000-4000-8000-000000000007', '0000-1994-00007', '1994-07-19', 'M', 'soltero', 'Dirección de PRUEBA', '0000-0007')
+  ('e0000000-0000-4000-8000-000000000007', '0000-1994-00007', '1994-07-19', 'M', 'soltero', 'Dirección de PRUEBA', '0000-0007'),
+  ('e0000000-0000-4000-8000-000000000008', '0000-1991-00008', '1991-02-21', 'F', 'casado',  'Dirección de PRUEBA', '0000-0008')
 on conflict (employee_id) do nothing;
 
 insert into rrhh_contratos (id, employee_id, tipo, jornada, salario_base, moneda, fecha_inicio, vigente, notas) values
@@ -143,7 +153,8 @@ insert into rrhh_contratos (id, employee_id, tipo, jornada, salario_base, moneda
   ('c0000000-0000-4000-8000-000000000004', 'e0000000-0000-4000-8000-000000000004', 'permanente', 'completa', 25000.00, 'HNL', '2023-03-01', true, 'Contrato de PRUEBA'),
   ('c0000000-0000-4000-8000-000000000005', 'e0000000-0000-4000-8000-000000000005', 'permanente', 'completa', 22000.00, 'HNL', '2024-06-17', true, 'Contrato de PRUEBA'),
   ('c0000000-0000-4000-8000-000000000006', 'e0000000-0000-4000-8000-000000000006', 'permanente', 'completa', 27000.00, 'HNL', '2022-02-01', true, 'Contrato de PRUEBA'),
-  ('c0000000-0000-4000-8000-000000000007', 'e0000000-0000-4000-8000-000000000007', 'permanente', 'completa', 18000.00, 'HNL', '2025-01-06', true, 'Contrato de PRUEBA')
+  ('c0000000-0000-4000-8000-000000000007', 'e0000000-0000-4000-8000-000000000007', 'permanente', 'completa', 18000.00, 'HNL', '2025-01-06', true, 'Contrato de PRUEBA'),
+  ('c0000000-0000-4000-8000-000000000008', 'e0000000-0000-4000-8000-000000000008', 'permanente', 'completa', 30000.00, 'HNL', '2022-09-05', true, 'Contrato de PRUEBA')
 on conflict (id) do nothing;
 
 
@@ -169,7 +180,9 @@ insert into portal_users (id, email, full_name, is_super_admin, active, puede_ve
   ('90000000-0000-4000-8000-000000000003', 'jefatura@prueba.local', 'Jefatura (PRUEBA)',      false, true, false),
   ('90000000-0000-4000-8000-000000000004', 'colab1@prueba.local',   'Colaborador 1 (PRUEBA)', false, true, false),
   ('90000000-0000-4000-8000-000000000005', 'colab2@prueba.local',   'Colaborador 2 (PRUEBA)', false, true, false),
-  ('90000000-0000-4000-8000-000000000006', 'auditor@prueba.local',  'Auditor (PRUEBA)',       false, true, true)
+  ('90000000-0000-4000-8000-000000000006', 'auditor@prueba.local',  'Auditor (PRUEBA)',       false, true, true),
+  ('90000000-0000-4000-8000-000000000007', 'superadmin@prueba.local', 'Super admin (PRUEBA)', true, true, false),
+  ('90000000-0000-4000-8000-000000000008', 'receptor@prueba.local', 'Receptor de casos (PRUEBA)', false, true, false)
 on conflict (id) do update
   set full_name = excluded.full_name, active = true, puede_ver_consolidado = excluded.puede_ver_consolidado;
 
@@ -179,8 +192,10 @@ insert into user_portal_access (user_id, portal_id, role) values
   ('90000000-0000-4000-8000-000000000003', 'rrhh', 'jefatura'),
   ('90000000-0000-4000-8000-000000000004', 'rrhh', 'colaborador'),
   ('90000000-0000-4000-8000-000000000005', 'rrhh', 'colaborador'),
-  ('90000000-0000-4000-8000-000000000006', 'rrhh', 'auditor')
+  ('90000000-0000-4000-8000-000000000006', 'rrhh', 'auditor'),
+  ('90000000-0000-4000-8000-000000000008', 'rrhh', 'colaborador')
 on conflict (user_id, portal_id) do update set role = excluded.role;
+-- superadmin (…07) va sin fila aquí a propósito: entra a RRHH por is_super_admin.
 
 insert into user_empresa_access (user_id, empresa_id)
 select u.id, e.id
@@ -192,10 +207,20 @@ select u.id, e.id
     ('90000000-0000-4000-8000-000000000004'::uuid, 'MPL'),
     ('90000000-0000-4000-8000-000000000005'::uuid, 'MPL'),
     ('90000000-0000-4000-8000-000000000006'::uuid, 'MPL'), ('90000000-0000-4000-8000-000000000006'::uuid, 'ACC'),
-    ('90000000-0000-4000-8000-000000000006'::uuid, 'AISA')
+    ('90000000-0000-4000-8000-000000000006'::uuid, 'AISA'),
+    ('90000000-0000-4000-8000-000000000008'::uuid, 'MPL')
   ) as u(id, codigo)
   join rrhh_empresas e on upper(e.codigo) = u.codigo
 on conflict (user_id, empresa_id) do nothing;
+
+-- Casos de RRHH: receptor@ recibe los de MPL. Solo esta fila; ningún caso, mensaje ni acceso de
+-- ejemplo. Sin fila en rrhh_caso_receptores_cambios: ese registro es de los cambios hechos en
+-- Catálogos, y este no lo es.
+insert into rrhh_caso_receptores (empresa_id, employee_id)
+select e.empresa_id, e.id
+  from employees e
+ where e.id = 'e0000000-0000-4000-8000-000000000008' and e.empresa_id is not null
+on conflict (empresa_id, employee_id) do nothing;
 
 
 -- ──────────────────────────────────────────────────────────────
@@ -308,4 +333,5 @@ union all select 'colaboradores de prueba', count(*) from employees where email 
 union all select 'empresas', count(*) from rrhh_empresas
 union all select 'plantillas activas', count(*) from rrhh_tramite_plantillas where activa
 union all select 'solicitudes pendientes', count(*) from rrhh_solicitudes where estado = 'pendiente'
-union all select 'trámites pendientes', count(*) from rrhh_tramites where estado = 'pendiente';
+union all select 'trámites pendientes', count(*) from rrhh_tramites where estado = 'pendiente'
+union all select 'receptores de casos', count(*) from rrhh_caso_receptores;
