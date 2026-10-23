@@ -6,7 +6,6 @@ import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA } from './alcance'
 import { requireRrhhPerms } from './guard'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
-import { aniosIncompletos, contarDiasHabiles, expandirDias } from './habiles'
 import { puedeAccionar, type EstadoSolicitud, type TipoSolicitable } from './estados-solicitud'
 import { validarAnticipacion } from './anticipacion'
 import { getPoliticaAnticipacion } from './politicas'
@@ -14,12 +13,20 @@ import { puedeEditarSolicitud } from './edicion'
 import { periodosDe } from './saldo'
 import { getDisponible } from './saldo-server'
 import { getFeriados, getSolicitud } from './solicitudes'
+import { diasDelRango, mensajeSaldoInsuficiente } from './solicitudes-reglas-server'
 import { notificar } from './notificaciones-server'
 
 const RUTA = '/portales/rrhh'
 const revalidar = () => revalidatePath(RUTA, 'layout')
 
 type Resultado<T = unknown> = ({ ok: true } & T) | { ok: false; error: string }
+
+/**
+ * Una solicitud guiada (`flujo = 2`) se resuelve por etapas en `permisos-guiado/etapas-actions.ts`.
+ * Esta vía es de una etapa: si la aceptara, una jefatura la aprobaría del todo saltándose a RRHH.
+ * Solo acepta `flujo === 1`: una fila sin la columna (o con otro valor) se rechaza, falla cerrado.
+ */
+const POR_ETAPAS = 'Esta solicitud se resuelve por etapas: usa los botones de su etapa.'
 
 /** Los tipos que consumen saldo de vacaciones. Los permisos no lo consumen. */
 const CONSUME_SALDO = new Set(['vacaciones'])
@@ -31,35 +38,8 @@ const CONSUME_SALDO = new Set(['vacaciones'])
  * layout no la protege.
  */
 
-/**
- * Calcula los días hábiles de un rango y avisa si falta cargar feriados.
- *
- * El aviso no es cosmético. Si un año no tiene feriados cargados, el conteo da MÁS días hábiles de
- * los reales y el número sale plausible: nadie lo notaría. Preferimos rechazar la operación antes
- * que registrar un cálculo que sabemos incompleto.
- */
-async function diasDelRango(
-  desde: string,
-  hasta: string,
-): Promise<{ ok: true; dias: number; fechas: string[] } | { ok: false; error: string }> {
-  const { fechas: feriados, aniosConMoviles } = await getFeriados()
-
-  const faltantes = aniosIncompletos(desde, hasta, aniosConMoviles)
-  if (faltantes.length > 0) {
-    return {
-      ok: false,
-      error: `Faltan los feriados móviles de ${faltantes.join(' y ')} — Semana Santa y la Semana ` +
-        `Morazánica. Sin ellos el conteo de días hábiles daría más días de los reales. Los fijos ` +
-        `pueden estar sembrados y aun así faltar éstos. Cargalos antes de continuar.`,
-    }
-  }
-
-  const dias = contarDiasHabiles(desde, hasta, feriados)
-  if (dias === 0) {
-    return { ok: false, error: 'El rango elegido no tiene ningún día hábil.' }
-  }
-  return { ok: true, dias, fechas: expandirDias(desde, hasta, feriados) }
-}
+// `diasDelRango` (días hábiles y feriados) vive en `solicitudes-reglas-server.ts`: lo comparten
+// estas acciones y las de los permisos guiados.
 
 /**
  * La anticipación mínima, leída de la política y aplicada.
@@ -122,7 +102,7 @@ export async function crearSolicitud(datos: {
     if (rango.dias > disponible) {
       return {
         ok: false,
-        error: `La solicitud son ${rango.dias} días hábiles y el saldo disponible es ${disponible}.`,
+        error: mensajeSaldoInsuficiente(rango.dias, disponible),
       }
     }
   }
@@ -192,6 +172,7 @@ export async function resolverSolicitud(
 
   const solicitud = await getSolicitud(alcance, solicitudId)
   if (!solicitud) return { ok: false, error: 'La solicitud no existe o está fuera de tu alcance' }
+  if (solicitud.flujo !== 1) return { ok: false, error: POR_ETAPAS }
 
   const decision = puedeAccionar(solicitud, siguiente, {
     email,
@@ -234,7 +215,7 @@ export async function resolverSolicitud(
           periodo_id: null,
           registrado_por_email: email,
         })),
-        { onConflict: 'employee_id,fecha,tipo', ignoreDuplicates: true },
+        { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true },
       )
     if (errorAusencias) {
       return { ok: false, error: `No se pudieron registrar las ausencias: ${errorAusencias.message}` }
@@ -326,7 +307,7 @@ export async function registrarAusenciaDirecta(datos: {
         registrado_por_email: email,
         notas: datos.notas?.trim() ?? '',
       })),
-      { onConflict: 'employee_id,fecha,tipo', ignoreDuplicates: true },
+      { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true },
     )
   if (error) return { ok: false, error: `No se pudieron registrar las ausencias: ${error.message}` }
 
@@ -451,6 +432,7 @@ export async function editarSolicitud(
 
   const solicitud = await getSolicitud(alcance, solicitudId)
   if (!solicitud) return { ok: false, error: 'La solicitud no existe o está fuera de tu alcance' }
+  if (solicitud.flujo !== 1) return { ok: false, error: POR_ETAPAS }
 
   // "Propia" es de quien la pidió, y se compara por el correo del solicitante — no por el alcance.
   // Con alcance 'todos' cualquier fila "le alcanza" a quien administra, y eso no la vuelve suya.
@@ -525,7 +507,7 @@ export async function editarSolicitud(
           periodo_id: null,
           registrado_por_email: email,
         })),
-        { onConflict: 'employee_id,fecha,tipo', ignoreDuplicates: true },
+        { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true },
       )
     if (errorAusencias) {
       return {

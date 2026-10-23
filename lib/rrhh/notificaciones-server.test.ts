@@ -177,6 +177,74 @@ describe('notificar', () => {
     expect(consola).toHaveBeenCalled()
   })
 
+  it('una salida registrada se avisa a quien resuelve solicitudes, no a quien la registró', async () => {
+    carga('employees', [{ id: ANA, first_name: 'Ana', last_name: 'Pérez', empresa_id: EMP }])
+    carga('user_portal_access', [{ user_id: 'u1', role: 'admin_rrhh', portal_id: 'rrhh' }])
+    carga('portal_users', [usuario('u1', 'rrhh@mpl.hn')])
+    carga('portal_roles', [])
+    carga('user_empresa_access', [{ user_id: 'u1', empresa_id: EMP }])
+    const r = await notificar({
+      aviso: { tipo: 'salida_registrada', dia: '2026-10-22' },
+      referenciaId: '77777777-7777-4777-8777-777777777777',
+      sujetoEmployeeId: ANA,
+      actorEmail: 'ana@mpl.hn',
+      ambito: AMBITO,
+    })
+    expect(r.filas).toBe(1)
+    expect(inserts().map(a => (a.payload as { destinatario_email: string; tipo: string })))
+      .toMatchObject([{ destinatario_email: 'rrhh@mpl.hn', tipo: 'salida_registrada' }])
+  })
+
+  it('el paso a RRHH va a quien resuelve solicitudes, no al solicitante ni a quien lo aprobó', async () => {
+    carga('employees', [{ id: ANA, first_name: 'Ana', last_name: 'Pérez', empresa_id: EMP }])
+    carga('user_portal_access', [
+      { user_id: 'u1', role: 'admin_rrhh', portal_id: 'rrhh' },
+      { user_id: 'u2', role: 'admin_rrhh', portal_id: 'rrhh' },
+    ])
+    carga('portal_users', [usuario('u1', 'rrhh@mpl.hn'), usuario('u2', 'jefa@mpl.hn')])
+    carga('portal_roles', [])
+    carga('user_empresa_access', [{ user_id: 'u1', empresa_id: EMP }, { user_id: 'u2', empresa_id: EMP }])
+    const r = await notificar({
+      aviso: { tipo: 'solicitud_paso_rrhh', tipoAusencia: 'vacaciones', desde: '2026-11-02', hasta: '2026-11-06' },
+      referenciaId: '77777777-7777-4777-8777-777777777777',
+      sujetoEmployeeId: ANA,
+      actorEmail: 'jefa@mpl.hn',
+      ambito: AMBITO,
+      solicitanteEmail: 'ana@mpl.hn',
+    })
+    expect(r.filas).toBe(1)
+    expect(inserts().map(a => (a.payload as { destinatario_email: string; tipo: string })))
+      .toMatchObject([{ destinatario_email: 'rrhh@mpl.hn', tipo: 'solicitud_paso_rrhh' }])
+  })
+
+  it('el paso a RRHH no le llega a la jefatura de la cadena ni al admin que lo pidió', async () => {
+    const JEFA = '55555555-5555-4555-8555-555555555555'
+    carga('employees', [{ id: ANA, first_name: 'Ana', last_name: 'Pérez', empresa_id: EMP }])
+    carga('user_portal_access', [
+      { user_id: 'u1', role: 'admin_rrhh', portal_id: 'rrhh' },
+      { user_id: 'u2', role: 'admin_rrhh', portal_id: 'rrhh' },
+      { user_id: 'u3', role: 'jefatura', portal_id: 'rrhh' },
+    ])
+    carga('portal_users', [usuario('u1', 'rrhh@mpl.hn'), usuario('u2', 'ana@mpl.hn'), usuario('u3', 'jefa@mpl.hn')])
+    carga('portal_roles', [])
+    carga('user_empresa_access', [
+      { user_id: 'u1', empresa_id: EMP }, { user_id: 'u2', empresa_id: EMP }, { user_id: 'u3', empresa_id: EMP },
+    ])
+    // La jefa (con canApprove) alcanza a Ana: con la regla de siempre recibiría el aviso.
+    m.ids.mockResolvedValue(new Map([['jefa@mpl.hn', JEFA]]))
+    m.aristas.mockResolvedValue([{ id: ANA, jefe_id: JEFA }, { id: JEFA, jefe_id: null }])
+    const r = await notificar({
+      aviso: { tipo: 'solicitud_paso_rrhh', tipoAusencia: 'vacaciones', desde: '2026-11-02', hasta: '2026-11-06' },
+      referenciaId: '77777777-7777-4777-8777-777777777777',
+      sujetoEmployeeId: ANA,
+      actorEmail: 'otra@mpl.hn',
+      ambito: AMBITO,
+      solicitanteEmail: 'ana@mpl.hn',
+    })
+    expect(r.filas).toBe(1)
+    expect(inserts().map(a => (a.payload as { destinatario_email: string }).destinatario_email)).toEqual(['rrhh@mpl.hn'])
+  })
+
   it('una resolución le llega al solicitante, no a quien resolvió', async () => {
     carga('employees', [{ id: ANA, first_name: 'Ana', last_name: 'Pérez', empresa_id: EMP }])
     const r = await notificar(eventoResuelto(' Ana@MPL.hn '))

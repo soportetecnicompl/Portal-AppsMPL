@@ -8,6 +8,9 @@ import { getContratosPendientesDeFirma } from '@/lib/rrhh/contratos-documento-se
 import type { ContextoRrhh } from '@/lib/rrhh/guard'
 import { getIncapacidadesDe } from '@/lib/rrhh/incapacidades-server'
 import { leerPadronVisible } from '@/lib/rrhh/padron-visible-server'
+import {
+  comoPorResolver, leeConfirmaciones, leerFilasPorConfirmar, porConfirmar,
+} from '@/lib/rrhh/permisos-guiado/pendientes'
 import { loMio, pendientesPorResolver, type ItemPropio, type PendienteDeResolver } from '@/lib/rrhh/pendientes'
 import { puedeResolverTramites } from '@/lib/rrhh/permissions'
 import { getRondasPendientes } from '@/lib/rrhh/pulse/pulse-server'
@@ -106,6 +109,8 @@ export async function getPorResolver(
   const leeSolicitudes = perms.canApprove
   const leeIncapacidades = perms.canEdit
   const leeTramites = puedeResolverTramites(perms.role)
+  // Los permisos guiados que esperan a RRHH (etapa de RRHH y sueldo por confirmar): solo admin_rrhh.
+  const leeGuiadas = leeConfirmaciones(perms)
   if (!leeSolicitudes && !leeIncapacidades && !leeTramites) return { items: [], errores }
 
   async function leer<T>(activa: boolean, nombre: string, lectura: () => Promise<T[]>): Promise<T[]> {
@@ -121,7 +126,7 @@ export async function getPorResolver(
   // Primero las tres tablas: lo normal es que vengan vacías, y entonces el padrón (la lectura más
   // cara, por páginas) no hace falta. Con alguna fila sí se pide, y el filtro de empresa y alcance
   // en memoria de `pendientesPorResolver` se aplica igual: sin padrón no se cuenta nada.
-  const [solicitudes, incapacidades, tramites] = await Promise.all([
+  const [solicitudes, incapacidades, tramites, guiadas] = await Promise.all([
     leer(leeSolicitudes, 'las solicitudes', async () => {
       const q = aplicarAlcance(sb().from('rrhh_solicitudes').select(COL_SOLICITUDES).eq('estado', 'pendiente'), alcance, 'employee_id')
       const { data, error } = await q
@@ -139,8 +144,12 @@ export async function getPorResolver(
       if (error) throw new Error(error.message)
       return ((data ?? []) as FilasPorResolver['tramites'][number][]).filter(t => alcanzaAEmpresa(ambito, t.empresa_id))
     }),
+    // Lanza con un mensaje fijo si falla o llega al tope de filas: se registra y el resto cuenta igual.
+    leer(leeGuiadas, 'los permisos guiados', () => leerFilasPorConfirmar(alcance)),
   ])
-  if (solicitudes.length === 0 && incapacidades.length === 0 && tramites.length === 0) return { items: [], errores }
+  if (solicitudes.length === 0 && incapacidades.length === 0 && tramites.length === 0 && guiadas.length === 0) {
+    return { items: [], errores }
+  }
 
   // Sin padrón no hay con qué filtrar por empresa: no se cuenta nada antes que contar de más.
   const nombres = await leerPadronVisible(ambito, alcance).catch((e: unknown) => {
@@ -149,12 +158,21 @@ export async function getPorResolver(
   })
   if (nombres === null) return { items: [], errores }
 
-  const items = pendientesPorResolver({
-    solicitudes, incapacidades, tramites,
-    actor: { email, employeeId: miEmployeeId, perms },
+  const porConfirmarRrhh = porConfirmar({
+    filas: guiadas,
+    actor: { email, role: perms.role, canApprove: perms.canApprove },
     alcance,
     nombres,
-  })
+  }).map(comoPorResolver)
+  const items = [
+    ...pendientesPorResolver({
+      solicitudes, incapacidades, tramites,
+      actor: { email, employeeId: miEmployeeId, perms },
+      alcance,
+      nombres,
+    }),
+    ...porConfirmarRrhh,
+  ].sort((a, b) => a.creada.localeCompare(b.creada))
   return { items, errores }
 }
 

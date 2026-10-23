@@ -28,6 +28,9 @@ export const TIPOS_NOTIFICACION = [
   'incapacidad_resuelta',
   'tramite_nuevo',
   'tramite_resuelto',
+  // Permisos guiados: le toca a RRHH tras el jefe, y el aviso de una salida por trabajo.
+  'solicitud_paso_rrhh',
+  'salida_registrada',
   // Casos (C3): el aviso genérico. NO está en `AvisoNotificacion` a propósito: `notificar()` registra el
   // id de referencia y no puede usarse para casos; sus avisos los arma lib/rrhh/casos.
   'caso_novedad',
@@ -87,32 +90,55 @@ function enEmpresa(c: CandidatoRrhh, empresaId: string): boolean {
  * A quién se le avisa de una solicitud nueva: activos de esa empresa que pueden resolver la clase y
  * alcanzan al sujeto, menos quien la pidió. Si no queda nadie, los admin_rrhh activos de esa empresa
  * (menos el actor). Correos normalizados, sin repetidos y ordenados.
+ *
+ * Dos tipos de los permisos guiados tienen su propia regla (con `tipo`):
+ *   solicitud_paso_rrhh → solo admin_rrhh de la empresa: la etapa de RRHH y la confirmación del
+ *                         sueldo son suyas, y la jefatura ya actuó.
+ *   salida_registrada   → la jefatura de la cadena de mando (aunque no pueda aprobar: la salida no
+ *                         espera aprobación) y además admin_rrhh, que lleva el registro.
+ * Ninguno de los dos le llega al actor ni al solicitante (`solicitanteEmail`).
  */
 export function destinatariosDe(e: {
   clase: ClaseNotificable
+  /** El tipo del aviso, para los que tienen regla propia. */
+  tipo?: TipoNotificacion
   empresaId: string
   sujetoEmployeeId: string
   actorEmail: string
+  /** Quien pidió la solicitud, si no es el actor: tampoco recibe el aviso. */
+  solicitanteEmail?: string
   candidatos: readonly CandidatoRrhh[]
   aristas: readonly AristaMando[]
 }): string[] {
   const actor = normalizarEmail(e.actorEmail)
+  const solicitante = normalizarEmail(e.solicitanteEmail ?? '')
   // Un correo en blanco no es un destinatario: entraría a la lista como '' y taparía el respaldo.
   const deLaEmpresa = e.candidatos.filter(
     (c) => c.activo && normalizarEmail(c.email) !== '' && enEmpresa(c, e.empresaId),
   )
 
-  const sinElActor = (lista: readonly CandidatoRrhh[]): string[] =>
-    [...new Set(lista.map((c) => normalizarEmail(c.email)))].filter((m) => m !== actor).sort()
+  const sinExcluidos = (lista: readonly CandidatoRrhh[]): string[] =>
+    [...new Set(lista.map((c) => normalizarEmail(c.email)))]
+      .filter((m) => m !== actor && m !== solicitante)
+      .sort()
+  const admins = deLaEmpresa.filter((c) => c.role === 'admin_rrhh')
 
-  const quienResuelve = sinElActor(
+  if (e.tipo === 'solicitud_paso_rrhh') return sinExcluidos(admins)
+  if (e.tipo === 'salida_registrada') {
+    const jefes = deLaEmpresa.filter(
+      (c) => tipoAlcanceDeRol(c.role) === 'equipo' && alcanzaAlSujeto(c, e.sujetoEmployeeId, e.aristas),
+    )
+    return sinExcluidos([...jefes, ...admins])
+  }
+
+  const quienResuelve = sinExcluidos(
     deLaEmpresa.filter(
       (c) => puedeResolverClase(e.clase, c) && alcanzaAlSujeto(c, e.sujetoEmployeeId, e.aristas),
     ),
   )
   if (quienResuelve.length > 0) return quienResuelve
 
-  return sinElActor(deLaEmpresa.filter((c) => c.role === 'admin_rrhh'))
+  return sinExcluidos(admins)
 }
 
 export type AvisoNotificacion =
@@ -124,6 +150,10 @@ export type AvisoNotificacion =
       hasta: string
       resultado: 'aprobada' | 'rechazada'
     }
+  /** Tras el jefe le toca a RRHH (aprobar o confirmar el sueldo). Sin motivo ni sueldo. */
+  | { tipo: 'solicitud_paso_rrhh'; tipoAusencia: string; desde: string; hasta: string }
+  /** Una salida por trabajo: el día y nada más, nunca el destino. */
+  | { tipo: 'salida_registrada'; dia: string }
   | { tipo: 'incapacidad_nueva' }
   | { tipo: 'incapacidad_resuelta'; resultado: 'confirmada' | 'anulada' }
   | {
@@ -134,17 +164,31 @@ export type AvisoNotificacion =
     }
   | { tipo: 'tramite_resuelto'; tipoTramite: TipoTramite; resultado: 'aprobada' | 'rechazada' }
 
+// Una tabla y no el prefijo del nombre: `salida_registrada` es una solicitud aunque no lo diga, y un
+// tipo nuevo de `AvisoNotificacion` sin clase no compila. Solo esos tipos: `caso_novedad` no tiene
+// clase (no pasa por `notificar()`).
+const CLASE_DE: Record<AvisoNotificacion['tipo'], ClaseNotificable> = {
+  solicitud_nueva: 'solicitud',
+  solicitud_resuelta: 'solicitud',
+  solicitud_paso_rrhh: 'solicitud',
+  salida_registrada: 'solicitud',
+  incapacidad_nueva: 'incapacidad',
+  incapacidad_resuelta: 'incapacidad',
+  tramite_nuevo: 'tramite',
+  tramite_resuelto: 'tramite',
+}
+
 /** Solo para los tipos de `AvisoNotificacion`: `caso_novedad` no tiene clase (no pasa por `notificar()`). */
 export function claseDe(tipo: AvisoNotificacion['tipo']): ClaseNotificable {
-  if (tipo.startsWith('solicitud')) return 'solicitud'
-  if (tipo.startsWith('incapacidad')) return 'incapacidad'
-  return 'tramite'
+  return CLASE_DE[tipo]
 }
 
 /** La pantalla a la que lleva cada notificación. */
 export function hrefDe(tipo: TipoNotificacion): string {
   switch (tipo) {
     case 'solicitud_nueva':
+    case 'solicitud_paso_rrhh':
+    case 'salida_registrada':
       return '/portales/rrhh/vacaciones'
     case 'solicitud_resuelta':
       return '/portales/rrhh/mis-vacaciones'
@@ -176,6 +220,20 @@ function textosDe(aviso: AvisoNotificacion, persona: string): { asunto: string; 
         cuerpo: `Tu solicitud de ${L} del ${aviso.desde} al ${aviso.hasta} fue ${aviso.resultado}.`,
       }
     }
+    case 'solicitud_paso_rrhh': {
+      const L = metaTipoAusencia(aviso.tipoAusencia).label
+      return {
+        // Neutro a propósito: lo usan la segunda etapa (vacaciones, home office) y la confirmación del
+        // sueldo de una diligencia ya aprobada, que no espera ninguna aprobación.
+        asunto: `Pendiente de RRHH: ${L} de ${persona}`,
+        cuerpo: `La solicitud de ${L} de ${persona} del ${aviso.desde} al ${aviso.hasta} tiene un paso pendiente de RRHH.`,
+      }
+    }
+    case 'salida_registrada':
+      return {
+        asunto: `Salida por trabajo registrada: ${persona}`,
+        cuerpo: `${persona} registró una salida por trabajo el ${aviso.dia}.`,
+      }
     case 'incapacidad_nueva':
       return {
         asunto: 'Nueva incapacidad pendiente',

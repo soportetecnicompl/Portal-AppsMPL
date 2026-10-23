@@ -32,6 +32,11 @@ export interface Solicitud {
    * y en otra pantalla.
    */
   excepcion_anticipacion: string
+  /**
+   * 1 = una etapa (todo lo cargado antes de los permisos guiados), 2 = permisos guiados por etapas.
+   * Opcional en el tipo porque solo lo lee `getSolicitud`: la vía de siempre solo acepta flujo 1.
+   */
+  flujo?: 1 | 2
   created_at: string
 }
 
@@ -76,7 +81,7 @@ export interface AusenciaConPersona extends Ausencia {
 const COL_SOLICITUD =
   'id,employee_id,tipo,estado,desde,hasta,dias_habiles,motivo,solicitante_email,' +
   'aprobador_email,resolucion,resuelto_el,' +
-  'modificado_por_email,modificado_en,motivo_modificacion,excepcion_anticipacion,created_at'
+  'modificado_por_email,modificado_en,motivo_modificacion,excepcion_anticipacion,flujo,created_at'
 
 const COL_AUSENCIA = 'id,employee_id,fecha,tipo,origen,solicitud_id,periodo_id'
 

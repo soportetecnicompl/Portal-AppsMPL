@@ -39,7 +39,15 @@ const MAX_ERROR_CORREO = 500
 /** Lo que admite la columna `titulo` (CHECK de la migración). */
 const MAX_TITULO = 200
 
-const NUEVOS: readonly TipoNotificacion[] = ['solicitud_nueva', 'incapacidad_nueva', 'tramite_nuevo']
+/**
+ * Los avisos que van a quien resuelve (y no al solicitante). `salida_registrada` no espera
+ * resolución: va a la jefatura de la cadena de mando y a admin_rrhh (spec §7: aviso al jefe y
+ * registro a RRHH). `solicitud_paso_rrhh` va solo a admin_rrhh. Las dos reglas viven en
+ * `destinatariosDe`.
+ */
+const NUEVOS: readonly TipoNotificacion[] = [
+  'solicitud_nueva', 'solicitud_paso_rrhh', 'salida_registrada', 'incapacidad_nueva', 'tramite_nuevo',
+]
 
 /**
  * Las personas con acceso a RRHH, con los permisos que les daría el guard hoy: `portal_roles` manda
@@ -128,7 +136,10 @@ export interface EventoNotificable {
   ambito: Ambito
   /** La empresa de la cosa que cambió; si no viene, la del sujeto. */
   empresaId?: string
-  /** Obligatorio en los `*_resuelta` y `tramite_resuelto`: es a quien se le avisa. */
+  /**
+   * Obligatorio en los `*_resuelta` y `tramite_resuelto`: es a quien se le avisa. En los avisos a
+   * quien resuelve es lo contrario: esa persona queda fuera de los destinatarios.
+   */
   solicitanteEmail?: string
 }
 
@@ -202,9 +213,11 @@ export async function notificar(e: EventoNotificable): Promise<ResultadoNotifica
       const aristas = candidatos.some(c => c.employeeId !== null) ? await getAristasMando() : []
       destinatarios = destinatariosDe({
         clase: claseDe(tipo),
+        tipo,
         empresaId,
         sujetoEmployeeId: e.sujetoEmployeeId,
         actorEmail: e.actorEmail,
+        solicitanteEmail: e.solicitanteEmail,
         candidatos,
         aristas,
       })

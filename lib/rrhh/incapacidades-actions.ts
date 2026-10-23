@@ -128,7 +128,7 @@ async function asegurarDias(
         incapacidad_id: incapacidadId,
         registrado_por_email: email,
       })),
-      { onConflict: 'employee_id,fecha,tipo' },
+      { onConflict: 'employee_id,fecha,tipo,hora_desde' },
     )
 
   if (error) {

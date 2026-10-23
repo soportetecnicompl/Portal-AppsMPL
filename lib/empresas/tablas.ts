@@ -52,6 +52,10 @@ export const TABLAS_CON_EMPRESA = [
   'rrhh_casos',
   'rrhh_caso_receptores',
   'rrhh_caso_receptores_cambios',
+  // Permisos guiados. Entran el día en que se crean: la cola de eventos de Google Calendar y el
+  // calendario compartido de cada empresa.
+  'rrhh_eventos_calendario',
+  'google_calendarios',
 ] as const
 
 /**
@@ -156,7 +160,11 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // quinto verbo del cliente para dos llamadas sería sobre-ingeniería (juzgado así en la revisión
   // de la Task 2). `aplicarAmbito` sigue siendo el filtro real sobre las dos — no es una lectura
   // sin filtrar, es una escritura que no pasa por el envoltorio.
-  { ruta: 'lib/rrhh/actions.ts', apariciones: 2 },
+  //
+  // `eliminarPuesto`: cuenta `employees` con ese `puesto_id` SIN ámbito, a propósito. Es la guarda
+  // que reemplaza a la llave foránea (`on delete set null`): cualquier persona que apunte al puesto,
+  // de la empresa que sea, impide borrarlo. Devuelve un número (`head: true`), no filas.
+  { ruta: 'lib/rrhh/actions.ts', apariciones: 3 },
   //
   // `correrAvisosDeVencimiento`: recibe `Ambito | null`, y `null` es el camino del CRON que manda
   // los avisos de vencimiento a todo el grupo. `clienteConAmbito` exige un `Ambito` real —el tipo
@@ -174,6 +182,13 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // terminadas y sin mezclar de TODAS las empresas para llamar a `rrhh_pulse_mezclar`; no hay
   // sesión ni ámbito que resolver. Una sola consulta, y solo trae ids y fechas de rondas.
   { ruta: 'lib/rrhh/pulse/mezcla-server.ts', apariciones: 1 },
+  //
+  // `hayJefeVigente` (permisos guiados): lee `id,email,status` de los JEFES de una persona, sin
+  // ámbito, para responder un solo booleano ("¿tiene un jefe vigente?"). Es un hecho de la persona,
+  // no de quien pregunta: con el ámbito del actor, un jefe de otra empresa contaría como "sin jefe" y
+  // admin_rrhh resolvería la etapa de jefe que no le toca. Mismo argumento que `getEmployeeIdsPorEmails`
+  // en `guard.ts`: no devuelve datos de nadie. El solicitante sí se lee con ámbito (etapas-server.ts).
+  { ruta: 'lib/rrhh/permisos-guiado/guiadas-server.ts', apariciones: 1 },
   //
   // Seis consultas de `updateEmployee`, `deleteEmployee`, `assignLicense`, `revokeLicense`,
   // `vincularEquipos` y `asignarConVinculados`, todas revisadas en la Task 2 y la Task 4 y
