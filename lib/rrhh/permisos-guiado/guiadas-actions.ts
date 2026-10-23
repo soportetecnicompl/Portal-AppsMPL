@@ -11,6 +11,7 @@ import { leerSolicitudGuiada } from './esquemas'
 import { hoyYMañana } from './horas'
 import { leerMaxHorasDiligencia, prepararSolicitudGuiada, tieneJefeVigente } from './guiadas-server'
 import { escribirAusenciasPorHoras } from './ausencias-server'
+import { sincronizarEventos } from './eventos-server'
 
 /**
  * Vacaciones y permisos guiados: crear la solicitud y leer lo que el formulario necesita.
@@ -93,6 +94,8 @@ export async function crearSolicitudGuiada(
       )
       return { ok: false, error: 'No se pudo registrar la salida. Inténtalo de nuevo.' }
     }
+    // Registrada al instante: va a Google Calendar después de responder (nunca lanza ni se espera).
+    after(() => sincronizarEventos(id))
   }
 
   // Después de responder y sin texto libre: ni el motivo ni el destino. `notificar` nunca lanza.

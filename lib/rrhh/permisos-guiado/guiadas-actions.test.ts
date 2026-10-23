@@ -24,6 +24,10 @@ const m = vi.hoisted(() => ({
   notificar: vi.fn(),
   revalidatePath: vi.fn(),
   programados: [] as Promise<unknown>[],
+  sincronizar: vi.fn(),
+  /** Con `diferir`, `after()` guarda la tarea en vez de correrla: así se ve qué corre DESPUÉS. */
+  diferir: false,
+  diferidas: [] as (() => unknown)[],
   upserts: [] as { tabla: string; filas: unknown; opciones: unknown }[],
   lanzar: null as Error | null,
 }))
@@ -63,7 +67,10 @@ vi.mock('@/lib/rrhh/guard', async () => {
 })
 vi.mock('next/cache', () => ({ revalidatePath: m.revalidatePath }))
 vi.mock('next/server', () => ({
-  after: (fn: () => unknown) => { m.programados.push(Promise.resolve().then(fn)) },
+  after: (fn: () => unknown) => {
+    if (m.diferir) m.diferidas.push(fn)
+    else m.programados.push(Promise.resolve().then(fn))
+  },
 }))
 vi.mock('@/lib/rrhh/notificaciones-server', () => ({ notificar: m.notificar }))
 vi.mock('@/lib/rrhh/solicitudes', () => ({
@@ -79,6 +86,7 @@ vi.mock('@/lib/rrhh/saldo-server', () => ({
   },
 }))
 vi.mock('@/lib/rrhh/politicas', () => ({ getPoliticaAnticipacion: async () => m.politica }))
+vi.mock('./eventos-server', () => ({ sincronizarEventos: m.sincronizar }))
 
 const { crearSolicitudGuiada, opcionesGuiadas } = await import('./guiadas-actions')
 
@@ -109,6 +117,9 @@ beforeEach(() => {
   m.aristas = []
   m.programados.length = 0
   m.upserts.length = 0
+  m.sincronizar.mockReset().mockResolvedValue(undefined)
+  m.diferir = false
+  m.diferidas.length = 0
   m.lanzar = null
   m.revalidatePath.mockClear()
   m.notificar.mockReset().mockResolvedValue({ filas: 0, enviados: 0, fallidos: 0, deshabilitado: false, errores: [] })
@@ -325,6 +336,35 @@ describe('crearSolicitudGuiada: lo que nace', () => {
     expect(m.notificar).not.toHaveBeenCalled()
     expect(m.revalidatePath).not.toHaveBeenCalled()
     expect(JSON.stringify(consola.mock.calls)).not.toContain('SECRETO-DE-LA-BASE')
+  })
+
+  it('solo la salida programa Google Calendar al crearse, y después de responder', async () => {
+    for (const entrada of [VACACIONES, HOME_OFFICE, DILIGENCIA]) {
+      expect((await crearSolicitudGuiada(entrada)).ok, entrada.tipo).toBe(true)
+    }
+    await esperarAvisos()
+    expect(m.sincronizar).not.toHaveBeenCalled()
+
+    // Una sincronización que no termina nunca no frena la respuesta: la acción no la espera.
+    m.sincronizar.mockImplementation(() => new Promise(() => {}))
+    expect(await crearSolicitudGuiada(SALIDA)).toEqual({ ok: true, id: S1, estado: 'registrada' })
+    await Promise.race([esperarAvisos(), new Promise(r => setTimeout(r, 10))])
+    expect(m.sincronizar.mock.calls).toEqual([[S1]])
+  })
+
+  it('la sincronización corre con after(), no durante la acción', async () => {
+    m.diferir = true
+    expect((await crearSolicitudGuiada(SALIDA)).ok).toBe(true)
+    expect(m.sincronizar).not.toHaveBeenCalled()
+    for (const tarea of m.diferidas) await tarea()
+    expect(m.sincronizar.mock.calls).toEqual([[S1]])
+  })
+
+  it('una salida que no se pudo registrar no va a Google', async () => {
+    doble.escrituras.set('rrhh_ausencias', { data: null, error: { message: 'SECRETO-DE-LA-BASE' } })
+    expect((await crearSolicitudGuiada(SALIDA)).ok).toBe(false)
+    await esperarAvisos()
+    expect(m.sincronizar).not.toHaveBeenCalled()
   })
 
   it('diligencia, home office y vacaciones NO escriben ausencias al crearse', async () => {

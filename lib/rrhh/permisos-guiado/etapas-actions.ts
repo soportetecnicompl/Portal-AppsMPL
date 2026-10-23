@@ -15,6 +15,7 @@ import {
   NO_EXISTE, NO_SE_PUDO, POR_UNA_ETAPA, YA_CAMBIO, borrarAusencias, escribirSiSigue, leerFilaGuiada,
   leerMando, materializarDias, revertirSiNoQuedoAprobada, type FilaGuiada, type Mando,
 } from './etapas-server'
+import { sincronizarEventos } from './eventos-server'
 
 /**
  * Resolver los permisos guiados (`flujo = 2`) por etapas, confirmar el sueldo y cancelar.
@@ -31,6 +32,10 @@ import {
  * ── Ausencias antes del estado, como en la vía de siempre ──
  * Si se corta en medio quedan las ausencias con la solicitud sin cambiar, y reintentar la completa
  * (el upsert es idempotente). Al revés quedaría una solicitud aprobada que la planilla no ve.
+ *
+ * ── Google Calendar, después de responder ──
+ * Cuando la solicitud queda aprobada del todo, se rechaza o se cancela, `after()` programa
+ * `sincronizarEventos` (que nunca lanza): la respuesta no lo espera ni depende de Google.
  *
  * ── Lo que no sale ──
  * Ni el mensaje de la base (al cliente ni a la consola) ni el motivo en los avisos. Este archivo
@@ -125,6 +130,11 @@ function avisarResuelta(ctx: ContextoRrhh, fila: FilaGuiada, resultado: 'aprobad
   }))
 }
 
+/** Lleva el estado nuevo a Google Calendar (crear o borrar), sin que la respuesta lo espere. */
+function sincronizarCalendario(fila: FilaGuiada) {
+  after(() => sincronizarEventos(fila.id))
+}
+
 /** Le toca a RRHH: la segunda etapa, o confirmar el sueldo de una diligencia ya aprobada. */
 function avisarPasoRrhh(ctx: ContextoRrhh, fila: FilaGuiada) {
   after(() => notificar({
@@ -191,7 +201,10 @@ export async function aprobarComoJefe(solicitudId: string, sueldoPropuesto?: Sue
   if (r !== 'ok') return noSeEscribio(r, fila, materializa)
   if (escribirFranja) await reescribirTrasGanar(escribirFranja, fila.id)
 
-  if (materializa) avisarResuelta(ctx, fila, 'aprobada')
+  if (materializa) {
+    avisarResuelta(ctx, fila, 'aprobada')
+    sincronizarCalendario(fila)
+  }
   avisarPasoRrhh(ctx, fila)
   revalidatePath(RUTA, 'layout')
   return { ok: true }
@@ -263,6 +276,7 @@ export async function aprobarComoRrhh(solicitudId: string, sueldoConfirmado?: Su
   await reescribirTrasGanar(escribirDias, fila.id)
 
   avisarResuelta(ctx, fila, 'aprobada')
+  sincronizarCalendario(fila)
   revalidatePath(RUTA, 'layout')
   return { ok: true }
 }
@@ -326,6 +340,7 @@ export async function rechazarGuiada(solicitudId: string, motivo: string): Promi
   if (r !== 'ok') return noSeEscribio(r, fila, false)
 
   avisarResuelta(ctx, fila, 'rechazada')
+  sincronizarCalendario(fila)
   revalidatePath(RUTA, 'layout')
   return { ok: true }
 }
@@ -370,6 +385,7 @@ export async function cancelarGuiada(solicitudId: string): Promise<Resultado> {
     console.error('[permisos-guiados] la solicitud se canceló pero el segundo borrado de ausencias falló', fila.id)
   }
 
+  sincronizarCalendario(fila)
   revalidatePath(RUTA, 'layout')
   return { ok: true }
 }
