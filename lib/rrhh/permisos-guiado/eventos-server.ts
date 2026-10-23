@@ -66,7 +66,7 @@ const MENSAJE = '[permisos-guiados] Google Calendar: la sincronización se cort�
 
 type Etapa =
   | 'leer la solicitud' | 'leer la persona' | 'leer el calendario compartido' | 'leer los eventos'
-  | 'leer la cola' | 'inesperada'
+  | 'leer la cola' | 'leer las solicitudes recientes' | 'leer la cola de las recientes' | 'inesperada'
 
 class FalloDeEtapa extends Error {
   constructor(readonly etapa: Etapa) {
@@ -393,4 +393,56 @@ export async function reintentarEventos(limite: number): Promise<{ procesados: n
     registrar(e)
   }
   return { procesados }
+}
+
+/** Días hacia atrás (por `updated_at`) que mira el barrido de solicitudes sin filas en la cola. */
+export const VENTANA_BARRIDO_DIAS = 14
+
+/**
+ * El barrido: las solicitudes guiadas `aprobada`/`registrada` tocadas en los últimos
+ * `VENTANA_BARRIDO_DIAS` días que NO tienen ninguna fila en la cola —la base falló antes de
+ * insertarlas, así que `reintentarEventos` nunca las ve— se reconcilian con `sincronizarEventos`.
+ * Hasta `limite` solicitudes (y nunca más de `MAX_LOTE`), las más recientes primero. Devuelve a cuántas
+ * llamó. Nunca lanza.
+ *
+ * Dos lecturas cruzan empresas a propósito (no hay sesión ni ámbito en un cron):
+ *  - `rrhh_solicitudes` no es tabla de tenant: solo trae ids;
+ *  - la cola de esas solicitudes (`solicitud_id`), exenta en `lib/empresas/tablas.ts`: solo ids, a lo
+ *    sumo dos filas por solicitud (≤ 200, por debajo del `max_rows` de 1000).
+ * La empresa de cada evento la decide `sincronizarEventos` a partir del EMPLEADO de la solicitud.
+ */
+export async function barrerSolicitudesSinEventos(limite: number): Promise<{ barridas: number }> {
+  let barridas = 0
+  try {
+    if (!Number.isInteger(limite) || limite < 1) return { barridas }
+    const desde = new Date(Date.now() - VENTANA_BARRIDO_DIAS * 86_400_000).toISOString()
+    const { data, error } = await getSupabase()
+      .from('rrhh_solicitudes')
+      .select('id')
+      .eq('flujo', 2)
+      .in('estado', ['aprobada', 'registrada'])
+      .gte('updated_at', desde)
+      .order('updated_at', { ascending: false })
+      .order('id', { ascending: true })
+      .limit(Math.min(limite, MAX_LOTE))
+    if (error) throw new FalloDeEtapa('leer las solicitudes recientes')
+    const ids = ((data ?? []) as { id: string }[]).map(s => s.id)
+    if (ids.length === 0) return { barridas }
+
+    const { data: enCola, error: errorCola } = await getSupabase()
+      .from('rrhh_eventos_calendario')
+      .select('solicitud_id')
+      .in('solicitud_id', ids)
+    if (errorCola) throw new FalloDeEtapa('leer la cola de las recientes')
+    const conFilas = new Set(((enCola ?? []) as { solicitud_id: string }[]).map(f => f.solicitud_id))
+
+    for (const id of ids) {
+      if (conFilas.has(id)) continue
+      await sincronizarEventos(id)
+      barridas++
+    }
+  } catch (e) {
+    registrar(e)
+  }
+  return { barridas }
 }

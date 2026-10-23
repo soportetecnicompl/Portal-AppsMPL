@@ -183,15 +183,19 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   { ruta: 'lib/rrhh/permisos-guiado/guiadas-server.ts', apariciones: 1 },
   //
   // La cola de eventos de Google Calendar (permisos guiados). Corre DESPUÉS de responder (`after()`) y
-  // desde el cron diario, sin sesión ni ámbito. Dos consultas sin ámbito, a propósito:
+  // desde el cron diario, sin sesión ni ámbito. Tres consultas sin ámbito, a propósito:
   //  - `leerPersona`: `id,empresa_id,email,first_name,last_name` de UN empleado, por el `employee_id`
   //    de la solicitud (nunca uno que mande quien llama). Es la lectura que DECIDE la empresa del
   //    evento —mismo molde que `lib/rrhh/guard.ts`: produce el ámbito, filtrarla sería circular—.
   //  - `reintentarEventos`: la cola de TODAS las empresas (`id,solicitud_id,empresa_id,estado`), como
   //    `mezcla-server.ts`. No devuelve datos de nadie: solo ids para reconciliar.
+  //  - `barrerSolicitudesSinEventos` (Task 14): `solicitud_id` de la cola para un lote de ≤ 100 ids
+  //    de solicitudes guiadas recientes, para saber cuáles NO tienen filas (la base falló antes de
+  //    insertarlas). Solo ids, de TODAS las empresas, como el reintento; cada una se reconcilia
+  //    después con `sincronizarEventos`, que decide su empresa por el empleado.
   // Todo lo demás (la cola de una solicitud y `google_calendarios`) va con
   // `clienteConAmbito(ambitoUna(<empresa del empleado>))`.
-  { ruta: 'lib/rrhh/permisos-guiado/eventos-server.ts', apariciones: 2 },
+  { ruta: 'lib/rrhh/permisos-guiado/eventos-server.ts', apariciones: 3 },
   //
   // Seis consultas de `updateEmployee`, `deleteEmployee`, `assignLicense`, `revokeLicense`,
   // `vincularEquipos` y `asignarConVinculados`, todas revisadas en la Task 2 y la Task 4 y

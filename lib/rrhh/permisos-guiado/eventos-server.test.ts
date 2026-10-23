@@ -64,6 +64,11 @@ vi.mock('@/lib/supabase/server', () => {
       this.filtros.push(f => Number(f[c]) < v)
       return this
     }
+    gte(c: string, v: string) {
+      this.texto.push(`gte:${c}=${v}`)
+      this.filtros.push(f => f[c] != null && String(f[c]) >= v)
+      return this
+    }
     order(c: string, o?: { ascending?: boolean }) { this.orden.push([c, o?.ascending !== false]); return this }
     limit(n: number) { this.limite = n; return this }
     private correr(): { data: Record<string, unknown>[] | null; error: { message: string } | null } {
@@ -116,7 +121,8 @@ vi.mock('@/lib/google/tenants', () => ({ tenantDeEmpresa: m.tenantDeEmpresa }))
 vi.mock('@/lib/google/calendario', () => ({ crearEvento: m.crearEvento, borrarEvento: m.borrarEvento }))
 
 const {
-  sincronizarEventos, reintentarEventos, MAX_INTENTOS, MAX_LOTE, SIN_DESTINO, SIN_SOLICITUD,
+  sincronizarEventos, reintentarEventos, barrerSolicitudesSinEventos, MAX_INTENTOS, MAX_LOTE, SIN_DESTINO,
+  SIN_SOLICITUD, VENTANA_BARRIDO_DIAS,
 } = await import('./eventos-server')
 const { idClienteDe } = await import('./eventos')
 
@@ -740,5 +746,111 @@ describe('reintentarEventos', () => {
     // La que falló no gasta su intento: pasa al final de la cola.
     expect(eventoDe('personal', SOL)).toMatchObject({ estado: 'pendiente', intentos: 0, actualizado_el: AHORA.toISOString() })
     consolaLimpia()
+  })
+})
+
+describe('barrerSolicitudesSinEventos', () => {
+  const RECIENTE = '2026-10-20T10:00:00.000Z'
+  const DESDE = '2026-10-07T15:00:00.000Z'
+  const lecturaDeSolicitudes = () => m.consultas.find(c => c.tabla === 'rrhh_solicitudes' && c.op === 'select')!
+
+  it('sincroniza las aprobadas recientes que no tienen filas en la cola, y no las que ya tienen', async () => {
+    m.tablas.rrhh_solicitudes = [
+      solicitud({ updated_at: RECIENTE }),
+      solicitud({ id: SOL2, updated_at: RECIENTE }),
+    ]
+    m.tablas.rrhh_eventos_calendario = [{
+      id: crypto.randomUUID(), solicitud_id: SOL2, empresa_id: EMPRESA_A, destino: 'personal',
+      google_event_id: 'ya', calendar_id: 'primary', estado: 'creado', intentos: 1, ultimo_error: null,
+      actualizado_el: ANTES,
+    }]
+
+    expect(await barrerSolicitudesSinEventos(10)).toEqual({ barridas: 1 })
+
+    expect(eventoDe('personal', SOL)).toMatchObject({ estado: 'creado', empresa_id: EMPRESA_A })
+    expect(eventoDe('compartido', SOL)).toMatchObject({ estado: 'creado' })
+    // La que ya tenía filas la atiende el reintento, no el barrido.
+    expect(eventos().filter(f => f.solicitud_id === SOL2)).toHaveLength(1)
+    expect(m.crearEvento).toHaveBeenCalledTimes(2)
+    // La lectura de la cola pide solo las solicitudes del lote.
+    const cola = m.consultas.find(c => c.tabla === 'rrhh_eventos_calendario' && c.op === 'select')!
+    expect(cola.filtros).toEqual([`in:solicitud_id=[${SOL}|${SOL2}]`])
+  })
+
+  it('lee solo guiadas aprobadas o registradas de la ventana, las más recientes primero y con tope', async () => {
+    expect(await barrerSolicitudesSinEventos(5000)).toEqual({ barridas: 0 })
+
+    const lectura = lecturaDeSolicitudes()
+    expect(lectura.filtros).toEqual(['eq:flujo=2', 'in:estado=[aprobada|registrada]', `gte:updated_at=${DESDE}`])
+    expect(lectura.orden).toEqual(['updated_at:desc', 'id:asc'])
+    expect(lectura.limite).toBe(MAX_LOTE)
+    expect(VENTANA_BARRIDO_DIAS).toBe(14)
+  })
+
+  it('respeta un límite menor que el lote', async () => {
+    m.tablas.rrhh_solicitudes = [
+      solicitud({ updated_at: '2026-10-19T00:00:00.000Z' }),
+      solicitud({ id: SOL2, updated_at: RECIENTE }),
+    ]
+
+    expect(await barrerSolicitudesSinEventos(1)).toEqual({ barridas: 1 })
+
+    expect(lecturaDeSolicitudes().limite).toBe(1)
+    expect(eventos().every(f => f.solicitud_id === SOL2)).toBe(true)
+  })
+
+  it('fuera de la ventana, de la vía de siempre o sin aprobar no se barre', async () => {
+    m.tablas.rrhh_solicitudes = [
+      solicitud({ updated_at: '2026-10-07T14:59:59.000Z' }),
+      solicitud({ id: SOL2, updated_at: RECIENTE, flujo: 1 }),
+      solicitud({ id: SOL_B, updated_at: RECIENTE, estado: 'pendiente_rrhh' }),
+    ]
+
+    expect(await barrerSolicitudesSinEventos(10)).toEqual({ barridas: 0 })
+
+    expect(m.crearEvento).not.toHaveBeenCalled()
+    expect(eventos()).toEqual([])
+  })
+
+  it('una registrada (salida por trabajo) también se barre', async () => {
+    m.tablas.rrhh_solicitudes = [solicitud({
+      tipo: 'salida_trabajo', estado: 'registrada', desde: '2026-10-21', hasta: '2026-10-21',
+      hora_desde: '09:00', hora_hasta: '11:00', destino: 'Banco', updated_at: RECIENTE,
+    })]
+
+    expect(await barrerSolicitudesSinEventos(10)).toEqual({ barridas: 1 })
+
+    expect(eventoDe('personal')).toMatchObject({ estado: 'creado' })
+  })
+
+  it('cada evento barrido queda en la empresa del EMPLEADO de su solicitud', async () => {
+    m.tablas.rrhh_solicitudes = [solicitud({ id: SOL_B, employee_id: LUIS, updated_at: RECIENTE })]
+
+    expect(await barrerSolicitudesSinEventos(10)).toEqual({ barridas: 1 })
+
+    expect(eventoDe('personal', SOL_B)).toMatchObject({ empresa_id: EMPRESA_B, estado: 'creado' })
+    expect(m.crearEvento.mock.calls.map(c => c[0].tenant.empresa_id)).toEqual([EMPRESA_B])
+  })
+
+  it('un límite inválido no lee nada', async () => {
+    for (const limite of [0, -1, 1.5, Number.NaN]) {
+      expect(await barrerSolicitudesSinEventos(limite)).toEqual({ barridas: 0 })
+    }
+    expect(m.consultas).toEqual([])
+  })
+
+  it('una lectura que falla no lanza, no sincroniza nada y no filtra el mensaje', async () => {
+    m.tablas.rrhh_solicitudes = [solicitud({ updated_at: RECIENTE })]
+    for (const falla of ['select:rrhh_solicitudes', 'select:rrhh_eventos_calendario']) {
+      m.fallas.clear()
+      m.fallas.add(falla)
+      consola.mockClear()
+
+      expect(await barrerSolicitudesSinEventos(10)).toEqual({ barridas: 0 })
+
+      expect(consola).toHaveBeenCalled()
+      consolaLimpia()
+    }
+    expect(m.crearEvento).not.toHaveBeenCalled()
   })
 })
