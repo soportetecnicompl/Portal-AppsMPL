@@ -45,6 +45,21 @@ export const UMBRAL_ANONIMO = 5
 export const MAX_ADJUNTOS = 3
 export const RUTA_CASOS = '/portales/rrhh/casos'
 
+/**
+ * Lo único de un caso que llega a la pantalla de quien reporta (lo arma casos-server.ts). Vive aquí,
+ * en el módulo puro, para que los componentes cliente lo tipen sin importar el servidor de casos:
+ * sin ids de ficha, sin correos, sin autores de RRHH, sin notas internas ni resolución.
+ */
+export interface MensajeParaReportante { n: number; de: 'rrhh' | 'tu'; texto: string; dia: string }
+export interface CasoParaReportante {
+  tipo: TipoCaso
+  estado: EstadoCaso
+  creadoDia: string
+  mensajes: MensajeParaReportante[]
+  puedeResponder: boolean
+}
+export interface MiCasoEnLista { id: string; tipo: TipoCaso; estado: EstadoCaso; creadoDia: string; actualizadoDia: string }
+
 /** El lunes (YYYY-MM-DD) de la semana ISO del día dado. Usa UTC, nunca la zona del proceso. */
 export function semanaDe(dia: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) throw new Error(`Fecha inválida: se esperaba AAAA-MM-DD y llegó "${dia}"`)

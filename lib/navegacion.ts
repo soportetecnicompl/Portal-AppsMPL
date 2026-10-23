@@ -30,6 +30,7 @@ const NOMBRES: Record<string, string> = {
   pulse: 'Pulse',
   'mis-tramites': 'Mis trámites',
   tramites: 'Trámites',
+  casos: 'Casos',
 }
 
 /** Nombre legible de un segmento, o null si no debe mostrarse. */

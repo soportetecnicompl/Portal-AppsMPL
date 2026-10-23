@@ -7,7 +7,10 @@ import { normalizarEmail } from '@/lib/rrhh/alcance'
 import { esUuid } from '@/lib/rrhh/tramites/guard-tramites'
 import type { AristaMando } from '@/lib/rrhh/types'
 import { quienMira, type ContextoCasos } from './guard-casos'
-import { semanaDe, type AccionRastro, type EstadoCaso, type TipoCaso, type TipoMensaje } from './tipos'
+import {
+  semanaDe, type AccionRastro, type CasoParaReportante, type EstadoCaso, type MensajeParaReportante,
+  type MiCasoEnLista, type TipoCaso, type TipoMensaje,
+} from './tipos'
 import {
   designables, designadosValidos, puede, relacionCon,
   type CandidatoDesignable, type DesignadoVigente, type HechosCaso, type Persona, type Relacion,
@@ -797,15 +800,8 @@ export async function documentoDelCaso(
 // propio, nunca el de la base: lo atrapa la acción, que registra solo la etapa.
 // ════════════════════════════════════════════════════════════════════════════════
 
-export interface MensajeParaReportante { n: number; de: 'rrhh' | 'tu'; texto: string; dia: string }
-export interface CasoParaReportante {
-  tipo: TipoCaso
-  estado: EstadoCaso
-  creadoDia: string
-  mensajes: MensajeParaReportante[]
-  puedeResponder: boolean
-}
-export interface MiCasoEnLista { id: string; tipo: TipoCaso; estado: EstadoCaso; creadoDia: string; actualizadoDia: string }
+// Los tipos de la vista de quien reporta viven en tipos.ts (los usan los componentes cliente).
+export type { CasoParaReportante, MensajeParaReportante, MiCasoEnLista } from './tipos'
 
 /** Quien reporta responde solo mientras el caso sigue abierto (Ruling 15). */
 const ABIERTOS: ReadonlySet<EstadoCaso> = new Set<EstadoCaso>(['nuevo', 'en_atencion'])

@@ -1,0 +1,95 @@
+import { describe, it, expect } from 'vitest'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, relative, sep } from 'node:path'
+
+/**
+ * Las páginas de casos (lee el fuente). Su puerta es `requireCasos`, nunca `requireRrhhPerms` a secas
+ * ni `alcanceVe(…, 'casos')` (que es true para todos): quién ve un caso lo decide la relación con el
+ * caso, no el rol. Se quitan los comentarios antes de mirar y se parte por /\r?\n/ (CRLF en Windows).
+ */
+
+const RAIZ = 'app/portales/rrhh/casos'
+
+function sinComentarios(src: string): string {
+  return src
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .split(/\r?\n/)
+    .map(l => l.replace(/(^|[^:'"`])\/\/.*$/, '$1'))
+    .join('\n')
+}
+
+const leer = (f: string) => sinComentarios(readFileSync(f, 'utf8'))
+
+function paginas(dir: string): string[] {
+  const salida: string[] = []
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const ruta = join(dir, e.name)
+    if (e.isDirectory()) salida.push(...paginas(ruta))
+    else if (e.name === 'page.tsx') salida.push(relative('.', ruta).split(sep).join('/'))
+  }
+  return salida
+}
+
+describe('las páginas de casos', () => {
+  it('la página de Mis casos da notFound cuando getMiCaso es null', () => {
+    const s = leer('app/portales/rrhh/casos/mis/[id]/page.tsx')
+    expect(s).toMatch(/if\s*\(\s*!caso\s*\)\s*notFound\(\)/)
+  })
+
+  it('la página de Mis casos valida el id con esUuid antes de leer el caso', () => {
+    const s = leer('app/portales/rrhh/casos/mis/[id]/page.tsx')
+    const valida = s.search(/if\s*\(\s*!esUuid\(\s*id\s*\)\s*\)\s*notFound\(\)/)
+    expect(valida).toBeGreaterThan(-1)
+    expect(s.search(/getMiCaso\(/)).toBeGreaterThan(valida)
+  })
+
+  it('las páginas de casos llaman a requireCasos y no a requireRrhhPerms', () => {
+    const todas = paginas(RAIZ)
+    expect(todas).toEqual(expect.arrayContaining([
+      `${RAIZ}/page.tsx`, `${RAIZ}/mis/[id]/page.tsx`, `${RAIZ}/reportar/page.tsx`, `${RAIZ}/seguimiento/page.tsx`,
+    ]))
+    for (const f of todas) {
+      const s = leer(f)
+      expect(s, f).toMatch(/await\s+requireCasos\(\)/)
+      expect(s, f).not.toMatch(/requireRrhhPerms/)
+      expect(s, f).not.toMatch(/alcanceVe/)
+    }
+  })
+
+  it('la puerta va antes de cualquier lectura de casos', () => {
+    for (const f of paginas(RAIZ)) {
+      const s = leer(f)
+      const puerta = s.search(/await\s+requireCasos\(\)/)
+      for (const lectura of [/getMisCasos\(/, /getMiCaso\(/, /opcionesDeReporte\(/]) {
+        const i = s.search(lectura)
+        if (i > -1) expect(i, `${f} ${lectura}`).toBeGreaterThan(puerta)
+      }
+    }
+  })
+})
+
+describe('el seguimiento por código', () => {
+  const PAGINA = `${RAIZ}/seguimiento/page.tsx`
+  const VISTA = 'components/rrhh/casos/seguimiento-por-codigo.tsx'
+
+  it('el código nunca va en la URL: la página no lee searchParams y el formulario no es GET', () => {
+    expect(leer(PAGINA)).not.toMatch(/searchParams/)
+    expect(leer(VISTA)).not.toMatch(/method=["']get["']|router\.push|\?codigo/i)
+  })
+
+  it('la página es dinámica a la fuerza: nunca se sirve desde una caché', () => {
+    expect(leer(PAGINA)).toMatch(/^export\s+const\s+dynamic\s*=\s*['"]force-dynamic['"]/m)
+  })
+
+  it('el código no va a storage, cookie, historial ni consola', () => {
+    const s = leer(VISTA)
+    expect(s).not.toMatch(/localStorage|sessionStorage|indexedDB|document\.cookie|history\.|location\.|console\./)
+    expect(s).not.toMatch(/useSearchParams|useRouter/)
+  })
+
+  it('la vista no importa el lado servidor de casos (solo las acciones)', () => {
+    for (const f of [VISTA, 'components/rrhh/casos/conversacion-caso.tsx']) {
+      expect(leer(f), f).not.toMatch(/casos-server|guard-casos/)
+    }
+  })
+})

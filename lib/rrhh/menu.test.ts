@@ -209,6 +209,17 @@ describe('Trámites en el menú', () => {
   })
 })
 
+describe('Casos en el menú', () => {
+  it.each(TIPOS)('el menú de %s trae Casos en Confidencial, al final', tipo => {
+    const m = menuDeAlcance(tipo, { analitica: true, pulse: true, tramites: true, misTramites: true })
+    expect(m.at(-1)).toEqual({ title: 'Confidencial', items: [{ clave: 'casos', label: 'Casos', href: '/portales/rrhh/casos' }] })
+  })
+
+  it('la entrada Casos es la misma sin importar el rol: estar en el menú no dice nada', () => {
+    for (const r of ['admin_rrhh', 'analista_rrhh', 'jefatura', 'colaborador', 'auditor'] as RrhhRole[]) expect(menuDeAlcance(tipoAlcanceDeRol(r), opcionesDeRol(r)).at(-1)).toEqual(menuDeAlcance('propio').at(-1))
+  })
+})
+
 describe('alcanceVe', () => {
   it('coincide exactamente con el menú, para los tres alcances', () => {
     for (const tipo of TIPOS) {
