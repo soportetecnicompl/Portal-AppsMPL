@@ -26,7 +26,12 @@ const m = vi.hoisted(() => ({
   tablas: {} as Record<string, Record<string, unknown>[]>,
   /** 'op:tabla' que responden con error de la base. */
   fallas: new Set<string>(),
-  consultas: [] as { tabla: string; op: string; filtros: string[]; orden: string[]; limite: number | null }[],
+  consultas: [] as {
+    tabla: string; op: string; filtros: string[]; orden: string[]; limite: number | null; payload: Record<string, unknown>
+  }[],
+  /** Corre después de cada update de la cola: simula a otra corrida que escribe en el medio. */
+  trasUpdate: null as null | ((n: number, tocadas: number) => void),
+  updates: 0,
   tenantDeEmpresa: vi.fn(),
   crearEvento: vi.fn(),
   borrarEvento: vi.fn(),
@@ -64,7 +69,7 @@ vi.mock('@/lib/supabase/server', () => {
     private correr(): { data: Record<string, unknown>[] | null; error: { message: string } | null } {
       m.consultas.push({
         tabla: this.tabla, op: this.op, filtros: this.texto,
-        orden: this.orden.map(([c, a]) => `${c}:${a ? 'asc' : 'desc'}`), limite: this.limite,
+        orden: this.orden.map(([c, a]) => `${c}:${a ? 'asc' : 'desc'}`), limite: this.limite, payload: this.payload,
       })
       if (m.fallas.has(`${this.op}:${this.tabla}`)) return { data: null, error: { message: 'secreto de la base' } }
       const tabla = (m.tablas[this.tabla] ??= [])
@@ -83,6 +88,7 @@ vi.mock('@/lib/supabase/server', () => {
       }
       if (this.op === 'update') {
         for (const f of coinciden) Object.assign(f, this.payload)
+        if (this.tabla === 'rrhh_eventos_calendario') m.trasUpdate?.(++m.updates, coinciden.length)
         return { data: coinciden.map(f => ({ id: f.id })), error: null }
       }
       const ordenadas = [...coinciden].sort((a, b) => {
@@ -109,7 +115,9 @@ vi.mock('@/lib/supabase/server', () => {
 vi.mock('@/lib/google/tenants', () => ({ tenantDeEmpresa: m.tenantDeEmpresa }))
 vi.mock('@/lib/google/calendario', () => ({ crearEvento: m.crearEvento, borrarEvento: m.borrarEvento }))
 
-const { sincronizarEventos, reintentarEventos, MAX_INTENTOS, MAX_LOTE } = await import('./eventos-server')
+const {
+  sincronizarEventos, reintentarEventos, MAX_INTENTOS, MAX_LOTE, SIN_DESTINO, SIN_SOLICITUD,
+} = await import('./eventos-server')
 const { idClienteDe } = await import('./eventos')
 
 const tenantDe = (empresa: string) => ({
@@ -142,6 +150,8 @@ beforeEach(() => {
   }
   m.fallas.clear()
   m.consultas.length = 0
+  m.trasUpdate = null
+  m.updates = 0
   m.tenantDeEmpresa.mockReset().mockImplementation(async (empresa: string) => tenantDe(empresa))
   let n = 0
   m.crearEvento.mockReset().mockImplementation(async () => ({ ok: true, id: `evento${++n}` }))
@@ -250,7 +260,8 @@ describe('sincronizarEventos: crear', () => {
   })
 
   it('una solicitud de la vía de siempre (flujo 1) o de otro tipo no va a Google', async () => {
-    for (const extra of [{ flujo: 1 }, { tipo: 'permiso_con_sueldo' }]) {
+    // El permiso de siempre con horas: si no se filtrara por tipo, armaría un evento.
+    for (const extra of [{ flujo: 1 }, { tipo: 'permiso_con_sueldo', hora_desde: '10:00:00', hora_hasta: '12:00:00' }]) {
       m.tablas.rrhh_solicitudes = [solicitud(extra)]
       await sincronizarEventos(SOL)
     }
@@ -284,6 +295,25 @@ describe('sincronizarEventos: crear', () => {
     expect(eventos().map(f => f.destino)).toEqual(['compartido'])
     expect(m.crearEvento).toHaveBeenCalledTimes(1)
     expect(m.crearEvento.mock.calls[0]![0].propietario).toBe('admin@mpl.hn')
+  })
+
+  it('una fila sin propietario gasta un intento con un error fijo: no queda pendiente para siempre', async () => {
+    m.tablas.google_calendarios = []
+    await sincronizarEventos(SOL)
+    eventoDe('personal')!.estado = 'pendiente'
+    m.tablas.employees[0]!.email = null
+    m.crearEvento.mockClear()
+
+    await sincronizarEventos(SOL)
+
+    expect(m.crearEvento).not.toHaveBeenCalled()
+    expect(eventoDe('personal')).toMatchObject({ estado: 'error', intentos: 2, ultimo_error: SIN_DESTINO })
+
+    // Y si la solicitud se cancela, el borrado tampoco espera para siempre.
+    m.tablas.rrhh_solicitudes = [solicitud({ estado: 'cancelada' })]
+    await sincronizarEventos(SOL)
+    expect(m.borrarEvento).not.toHaveBeenCalled()
+    expect(eventoDe('personal')).toMatchObject({ estado: 'borrar', intentos: 1, ultimo_error: SIN_DESTINO })
   })
 
   it('sin tenant no hace nada y no lanza', async () => {
@@ -459,6 +489,84 @@ describe('sincronizarEventos: borrar', () => {
     expect(eventoDe('compartido')).toMatchObject({ estado: 'borrar', intentos: MAX_INTENTOS })
   })
 
+  describe('creación en vuelo y cancelación a la vez', () => {
+    // Solo el personal, para seguir el orden exacto de las escrituras de la cola.
+    beforeEach(() => { m.tablas.google_calendarios = [] })
+
+    /** B (la cancelación) toma la fila mientras Google crea el evento de A: la pasa a `borrar`. */
+    const cancelarDuranteLaCreacion = () => {
+      m.crearEvento.mockImplementationOnce(async () => {
+        m.tablas.rrhh_solicitudes = [solicitud({ estado: 'cancelada' })]
+        Object.assign(eventoDe('personal')!, { estado: 'borrar', intentos: 1 })
+        return { ok: true, id: 'tarde1' }
+      })
+    }
+
+    /**
+     * B escribe `borrado` (su borrado dio 404: el evento todavía no existía) DESPUÉS de la escritura
+     * siguiente de A, y con la condición de la fila que tomó: `borrar` con 1 intento.
+     */
+    const bTerminaDespuesDeA = () => {
+      m.trasUpdate = n => {
+        const f = eventoDe('personal')!
+        if (n === 3 && f.estado === 'borrar' && f.intentos === 1) f.estado = 'borrado'
+      }
+    }
+
+    it('A no puede anotar y B termina después: A borra en el acto el evento que acaba de crear', async () => {
+      cancelarDuranteLaCreacion()
+      bTerminaDespuesDeA()
+
+      await sincronizarEventos(SOL)
+
+      expect(m.borrarEvento.mock.calls.map(c => c[0])).toEqual([{
+        tenant: tenantDe(EMPRESA_A), propietario: 'ana@mpl.hn', calendarId: 'primary', eventId: 'tarde1',
+      }])
+      expect(eventoDe('personal')).toMatchObject({ estado: 'borrado', google_event_id: 'tarde1' })
+    })
+
+    it('si el borrado inmediato falla, queda en borrar con su id y B ya no la da por borrada', async () => {
+      cancelarDuranteLaCreacion()
+      m.borrarEvento.mockResolvedValueOnce({ ok: false, error: 'Google Calendar respondió 503.' })
+      bTerminaDespuesDeA()
+
+      await sincronizarEventos(SOL)
+
+      // El segundo borrado lo hace la relectura final (la solicitud quedó cancelada), con el mismo id.
+      expect(m.borrarEvento.mock.calls.map(c => c[0].eventId)).toEqual(['tarde1', 'tarde1'])
+      expect(eventoDe('personal')).toMatchObject({ estado: 'borrado', google_event_id: 'tarde1' })
+    })
+
+    it('B termina antes de que A relea: A igual borra el suyo', async () => {
+      cancelarDuranteLaCreacion()
+      m.trasUpdate = (n, tocadas) => {
+        if (n === 2 && tocadas === 0) eventoDe('personal')!.estado = 'borrado'
+      }
+
+      await sincronizarEventos(SOL)
+
+      expect(m.borrarEvento.mock.calls.map(c => c[0].eventId)).toEqual(['tarde1'])
+      expect(eventoDe('personal')).toMatchObject({ estado: 'borrado', google_event_id: 'tarde1' })
+    })
+
+    it('si anotar falla por la base (sin cancelación), el evento no se borra: el reintento lo anota', async () => {
+      m.crearEvento.mockImplementationOnce(async () => {
+        m.fallas.add('update:rrhh_eventos_calendario')
+        return { ok: true, id: idClienteDe(String(eventoDe('personal')!.id)) }
+      })
+
+      await sincronizarEventos(SOL)
+
+      expect(m.borrarEvento).not.toHaveBeenCalled()
+      expect(eventoDe('personal')).toMatchObject({ estado: 'pendiente', intentos: 1 })
+
+      m.fallas.clear()
+      await sincronizarEventos(SOL)
+      expect(eventoDe('personal')).toMatchObject({ estado: 'creado', intentos: 2 })
+      expect(m.borrarEvento).not.toHaveBeenCalled()
+    })
+  })
+
   it('una solicitud cancelada sin eventos no llama a Google', async () => {
     m.tablas.rrhh_solicitudes = [solicitud({ estado: 'cancelada' })]
     await sincronizarEventos(SOL)
@@ -545,6 +653,58 @@ describe('reintentarEventos', () => {
     expect(eventoDe('personal', SOL_B)).toMatchObject({ estado: 'creado', empresa_id: EMPRESA_B })
   })
 
+  it('una fila cuya solicitud ya no existe o no es guiada gasta un intento: sale de la cola sola', async () => {
+    const NADIE = '99999999-9999-4999-8999-999999999999'
+    m.tablas.rrhh_solicitudes = [solicitud({ id: SOL2, flujo: 1 }), solicitud({ id: SOL_B, employee_id: NADIE })]
+    m.tablas.rrhh_eventos_calendario = [
+      fila({}), fila({ solicitud_id: SOL2, estado: 'borrar', intentos: MAX_INTENTOS - 1 }),
+      fila({ solicitud_id: SOL_B, estado: 'error', intentos: 3 }),
+    ]
+
+    expect(await reintentarEventos(10)).toEqual({ procesados: 0 })
+
+    // Sin persona en el padrón, igual.
+    expect(eventoDe('personal', SOL_B)).toMatchObject({ estado: 'error', intentos: 4, ultimo_error: SIN_SOLICITUD })
+
+    expect(eventoDe('personal', SOL)).toMatchObject({
+      estado: 'pendiente', intentos: 1, ultimo_error: SIN_SOLICITUD, actualizado_el: AHORA.toISOString(),
+    })
+    expect(eventoDe('personal', SOL2)).toMatchObject({ estado: 'borrar', intentos: MAX_INTENTOS })
+    expect(await reintentarEventos(10)).toEqual({ procesados: 0 })
+    expect(eventoDe('personal', SOL2)).toMatchObject({ intentos: MAX_INTENTOS })
+    expect(m.crearEvento).not.toHaveBeenCalled()
+    expect(m.borrarEvento).not.toHaveBeenCalled()
+  })
+
+  it('una solicitud aprobada cuyos datos no arman evento (sin horas) también gasta el intento', async () => {
+    m.tablas.rrhh_solicitudes = [solicitud({
+      tipo: 'diligencia_personal', desde: '2026-10-21', hasta: '2026-10-21', hora_desde: null, hora_hasta: null,
+    })]
+    m.tablas.rrhh_eventos_calendario = [fila({})]
+
+    expect(await reintentarEventos(10)).toEqual({ procesados: 0 })
+
+    expect(eventoDe('personal')).toMatchObject({ estado: 'pendiente', intentos: 1, ultimo_error: SIN_SOLICITUD })
+    expect(m.crearEvento).not.toHaveBeenCalled()
+  })
+
+  it('tras reconciliar, lo que la corrida no tocó del lote pasa al final, con condición', async () => {
+    m.tablas.rrhh_eventos_calendario = [
+      fila({ destino: 'personal' }), fila({ destino: 'compartido', calendar_id: COMPARTIDO }),
+    ]
+    m.crearEvento.mockResolvedValue({ ok: false, error: 'Google Calendar no está autorizado.', sinPermiso: true })
+
+    expect(await reintentarEventos(10)).toEqual({ procesados: 1 })
+
+    expect(m.crearEvento).toHaveBeenCalledTimes(1)
+    const otra = eventos().find(f => f.intentos === 0)!
+    expect(otra).toMatchObject({ estado: 'pendiente', actualizado_el: AHORA.toISOString() })
+    // El toque se escribe solo si la fila sigue como se leyó del lote (estado e intentos).
+    const toques = m.consultas.filter(c => c.op === 'update' && Object.keys(c.payload).join() === 'actualizado_el')
+    const toqueDeLaOtra = toques.find(t => t.filtros.includes(`eq:id=${otra.id}`))!
+    expect(toqueDeLaOtra.filtros).toEqual(expect.arrayContaining(['eq:estado=pendiente', 'eq:intentos=0']))
+  })
+
   it('una empresa sin tenant no frena la cola: sus filas pasan al final', async () => {
     m.tenantDeEmpresa.mockResolvedValue(null)
     m.tablas.rrhh_eventos_calendario = [fila({})]
@@ -553,6 +713,9 @@ describe('reintentarEventos', () => {
 
     expect(m.crearEvento).not.toHaveBeenCalled()
     expect(eventoDe('personal')).toMatchObject({ estado: 'pendiente', intentos: 0, actualizado_el: AHORA.toISOString() })
+    // Con condición: si otra corrida la cambió en el medio, el toque no la pisa.
+    const toque = m.consultas.find(c => c.op === 'update' && Object.keys(c.payload).join() === 'actualizado_el')!
+    expect(toque.filtros).toEqual(expect.arrayContaining(['eq:estado=pendiente', 'eq:intentos=0']))
   })
 
   it('una lectura de la cola que falla no lanza ni filtra el mensaje', async () => {
@@ -574,6 +737,8 @@ describe('reintentarEventos', () => {
     expect(await reintentarEventos(10)).toEqual({ procesados: 1 })
 
     expect(eventoDe('personal', SOL2)).toMatchObject({ estado: 'creado' })
+    // La que falló no gasta su intento: pasa al final de la cola.
+    expect(eventoDe('personal', SOL)).toMatchObject({ estado: 'pendiente', intentos: 0, actualizado_el: AHORA.toISOString() })
     consolaLimpia()
   })
 })

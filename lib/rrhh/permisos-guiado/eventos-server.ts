@@ -22,8 +22,10 @@ import { eventosDe, idClienteDe } from './eventos'
  *    estado y los intentos que se leyeron. Una corrida simultánea que leyó lo mismo no la toma.
  *  - Google recibe un id determinista por fila (`idClienteDe`): si un intento anterior lo creó y no se
  *    llegó a anotar, Google responde 409 y cuenta como creado.
- *  - Una fila que deja de estar `pendiente` mientras Google la creaba (una cancelación llegó en el
- *    medio) vuelve a `borrar`, y al final se relee la solicitud: si ya no está aprobada, se borra ya.
+ *  - Si una cancelación tomó la fila mientras Google la creaba (no se puede anotar `creado` y la fila
+ *    está en `borrar`/`borrado`), el evento que ESTA corrida acaba de crear se borra en el acto: la
+ *    cancelación pudo recibir un 404 porque todavía no existía. Y al final se relee la solicitud: si
+ *    ya no está aprobada, se borra lo que quede.
  *
  * ── Quién es el propietario ──
  * Lo decide este módulo, nunca quien llama: el personal es el calendario `primary` del colaborador
@@ -47,6 +49,11 @@ export const MAX_INTENTOS = 8
  * lectura pide `limit(lote)` y nunca llega recortada; lo que no entra sale en la próxima corrida.
  */
 export const MAX_LOTE = 100
+
+/** `ultimo_error` de una fila sin a quién escribirle: sin correo del colaborador o sin calendario. */
+export const SIN_DESTINO = 'El evento no tiene a quién escribirse: falta el correo del colaborador o el calendario.'
+/** `ultimo_error` de una fila cuya solicitud ya no existe, no es guiada o no tiene persona o datos. */
+export const SIN_SOLICITUD = 'La solicitud del evento ya no existe o no se puede llevar al calendario.'
 
 const TABLA = 'rrhh_eventos_calendario' as const
 const SUJETO = 'El evento de calendario'
@@ -181,6 +188,38 @@ function propietarioDe(ctx: Contexto, fila: FilaEvento): string | null {
 }
 
 /**
+ * Una fila sin propietario o sin calendario no se puede mandar a Google: gasta un intento con un error
+ * fijo (una `pendiente` pasa a `error`) para que llegue al tope y salga de la cola en vez de rotar.
+ */
+async function sinDestino(ctx: Contexto, fila: FilaEvento): Promise<void> {
+  await escribirSiSigue(ctx, fila, {
+    intentos: fila.intentos + 1, ultimo_error: SIN_DESTINO, ...(fila.estado === 'pendiente' ? { estado: 'error' } : {}),
+  }, { estado: fila.estado, intentos: String(fila.intentos) })
+}
+
+/**
+ * La corrida creó el evento pero no pudo anotarlo. Si fue porque una cancelación tomó la fila
+ * (`borrar`/`borrado`), ese evento se borra YA: la cancelación pudo darlo por borrado con un 404
+ * antes de que existiera. Si se borra, `borrado`; si no, `borrar` con su id y los intentos en cero
+ * (así la escritura condicionada de la cancelación, que tomó la fila con otros intentos, ya no la
+ * da por borrada). Si la fila sigue pendiente (falló la base), no se toca: el reintento la anota con
+ * el mismo id (409).
+ */
+async function deshacerSiSeCancelo(
+  ctx: Contexto, fila: FilaEvento, propietario: string, calendarId: string, eventId: string,
+): Promise<void> {
+  const actual = (await leerFilas(ctx, fila.solicitud_id)).find(f => f.id === fila.id)
+  if (!actual || (actual.estado !== 'borrar' && actual.estado !== 'borrado')) return
+  const r = await borrarEvento({ tenant: ctx.tenant, propietario, calendarId, eventId })
+  const cambios = r.ok
+    ? { estado: 'borrado', google_event_id: eventId, ultimo_error: null }
+    : { estado: 'borrar', google_event_id: eventId, intentos: 0, ultimo_error: r.error.slice(0, MAX_ERROR) }
+  for (const estado of ['borrar', 'borrado']) {
+    if (await escribirSiSigue(ctx, fila, cambios, { estado })) return
+  }
+}
+
+/**
  * Las filas que faltan, en `pendiente`. Un insert que falla —también el de la fila que una corrida
  * simultánea acaba de insertar (unique por solicitud y destino)— no corta: quien llama relee.
  */
@@ -201,7 +240,11 @@ async function crearFaltantes(
   for (const fila of await leerFilas(ctx, solicitudId)) {
     if ((fila.estado !== 'pendiente' && fila.estado !== 'error') || fila.intentos >= MAX_INTENTOS) continue
     const propietario = propietarioDe(ctx, fila)
-    if (!propietario || !fila.calendar_id || !(await tomar(ctx, fila))) continue
+    if (!propietario || !fila.calendar_id) {
+      await sinDestino(ctx, fila)
+      continue
+    }
+    if (!(await tomar(ctx, fila))) continue
 
     const r = await crearEvento({
       tenant: ctx.tenant, propietario, calendarId: fila.calendar_id, evento: eventos[fila.destino],
@@ -209,11 +252,7 @@ async function crearFaltantes(
     })
     if (r.ok) {
       const anotada = await escribirSiSigue(ctx, fila, { estado: 'creado', google_event_id: r.id, ultimo_error: null }, tomada(fila))
-      // La fila dejó de estar pendiente mientras Google la creaba: una cancelación la dio por borrada
-      // antes de que existiera. Vuelve a `borrar`, con el id que Google acaba de dar.
-      if (!anotada) {
-        await escribirSiSigue(ctx, fila, { estado: 'borrar', google_event_id: r.id, intentos: 0 }, { estado: 'borrado' })
-      }
+      if (!anotada) await deshacerSiSeCancelo(ctx, fila, propietario, fila.calendar_id, r.id)
       continue
     }
     await escribirSiSigue(ctx, fila, { estado: 'error', ultimo_error: r.error.slice(0, MAX_ERROR) }, tomada(fila))
@@ -235,7 +274,11 @@ async function borrarTodos(ctx: Contexto, solicitudId: string): Promise<void> {
   for (const fila of await leerFilas(ctx, solicitudId)) {
     if (fila.estado !== 'borrar' || fila.intentos >= MAX_INTENTOS) continue
     const propietario = propietarioDe(ctx, fila)
-    if (!propietario || !fila.calendar_id || !(await tomar(ctx, fila))) continue
+    if (!propietario || !fila.calendar_id) {
+      await sinDestino(ctx, fila)
+      continue
+    }
+    if (!(await tomar(ctx, fila))) continue
 
     const r = await borrarEvento({
       tenant: ctx.tenant, propietario, calendarId: fila.calendar_id,
@@ -250,17 +293,25 @@ async function borrarTodos(ctx: Contexto, solicitudId: string): Promise<void> {
 }
 
 /**
- * Reconcilia una solicitud. Devuelve `false` si no hizo nada (no existe, no es guiada, sin tenant o con
- * Google apagado en esta corrida); `apagadas` junta las empresas que Google rechazó por permiso.
+ * Cómo terminó la reconciliación de una solicitud:
+ *  - `atendida`: se miró contra Google (o no había nada que hacer en su estado);
+ *  - `en_espera`: sin tenant o con Google apagado en su empresa en esta corrida; puede cambiar;
+ *  - `imposible`: la solicitud no existe, no es guiada, no tiene persona o sus datos no arman evento.
+ */
+type Resultado = 'atendida' | 'en_espera' | 'imposible'
+
+/**
+ * Reconcilia una solicitud. `apagadas` junta las empresas que Google rechazó por permiso.
  * LANZA `FalloDeEtapa`: quien la llama la atrapa.
  */
-async function sincronizarCon(solicitudId: string, apagadas: Set<string>): Promise<boolean> {
+async function sincronizarCon(solicitudId: string, apagadas: Set<string>): Promise<Resultado> {
   const s = await leerSolicitud(solicitudId)
-  if (!s) return false
+  if (!s) return 'imposible'
   const persona = await leerPersona(s.employee_id)
-  if (!persona || apagadas.has(persona.empresaId)) return false
+  if (!persona) return 'imposible'
+  if (apagadas.has(persona.empresaId)) return 'en_espera'
   const tenant = await tenantDeEmpresa(persona.empresaId)
-  if (!tenant) return false
+  if (!tenant) return 'en_espera'
   const ctx: Contexto = { db: clienteConAmbito(ambitoUna(persona.empresaId)), tenant, persona }
 
   const eventos = eventosDe({
@@ -275,8 +326,11 @@ async function sincronizarCon(solicitudId: string, apagadas: Set<string>): Promi
     if (despues && TERMINALES.includes(despues.estado)) await borrarTodos(ctx, s.id)
   } else if (TERMINALES.includes(s.estado)) {
     await borrarTodos(ctx, s.id)
+  } else if (s.estado === 'aprobada' || s.estado === 'registrada') {
+    // Lista pero sin datos para armar el evento (horas o destino): nada que mandar.
+    return 'imposible'
   }
-  return true
+  return 'atendida'
 }
 
 /** Lleva a Google el estado actual de la solicitud. Nunca lanza. */
@@ -292,9 +346,11 @@ export async function sincronizarEventos(solicitudId: string): Promise<void> {
 /**
  * El reintento: toma hasta `limite` filas `pendiente`/`borrar`/`error` con intentos por debajo del
  * tope, las que hace más tiempo que no se tocan primero (orden estable por `actualizado_el` e `id`), y
- * reconcilia cada solicitud una vez. Las filas de una solicitud que no se pudo atender (sin tenant,
- * Google apagado en su empresa, un fallo) pasan al final de la cola sin gastar intentos: así no ocupan
- * cada día los mismos lugares del lote. Devuelve cuántas solicitudes atendió. Nunca lanza.
+ * reconcilia cada solicitud una vez. Después, cada fila del lote que siga como se leyó (mismo estado e
+ * intentos: la corrida no la tocó) pasa al final de la cola sin gastar intentos —sin tenant, Google
+ * apagado en su empresa, un fallo—, así no ocupa cada día los mismos lugares del lote. Si la solicitud
+ * ya no se puede llevar a Google (no existe, no es guiada, sin persona), sus filas GASTAN un intento
+ * con un error fijo: llegan al tope y salen de la cola. Devuelve cuántas solicitudes atendió. Nunca lanza.
  *
  * La lectura cruza empresas a propósito (no hay sesión ni ámbito en un cron): exenta en
  * `lib/empresas/tablas.ts`. Cada solicitud se atiende después con el ámbito de su empresa.
@@ -305,30 +361,32 @@ export async function reintentarEventos(limite: number): Promise<{ procesados: n
     if (!Number.isInteger(limite) || limite < 1) return { procesados }
     const { data, error } = await getSupabase()
       .from('rrhh_eventos_calendario')
-      .select('id,solicitud_id,empresa_id,estado')
+      .select('id,solicitud_id,empresa_id,estado,intentos')
       .in('estado', ['pendiente', 'borrar', 'error'])
       .lt('intentos', MAX_INTENTOS)
       .order('actualizado_el', { ascending: true })
       .order('id', { ascending: true })
       .limit(Math.min(limite, MAX_LOTE))
     if (error) throw new FalloDeEtapa('leer la cola')
-    const filas = (data ?? []) as { id: string; solicitud_id: string; empresa_id: string; estado: EstadoFila }[]
+    const filas = (data ?? []) as {
+      id: string; solicitud_id: string; empresa_id: string; estado: EstadoFila; intentos: number
+    }[]
 
     const apagadas = new Set<string>()
     for (const solicitudId of new Set(filas.map(f => f.solicitud_id))) {
-      let atendida = false
+      let resultado: Resultado = 'en_espera'
       try {
-        atendida = await sincronizarCon(solicitudId, apagadas)
+        resultado = await sincronizarCon(solicitudId, apagadas)
       } catch (e) {
         registrar(e)
       }
-      if (atendida) {
-        procesados++
-        continue
-      }
+      if (resultado === 'atendida') procesados++
       for (const f of filas.filter(x => x.solicitud_id === solicitudId)) {
+        const cambios = resultado === 'imposible'
+          ? { intentos: f.intentos + 1, ultimo_error: SIN_SOLICITUD, actualizado_el: ahora() }
+          : { actualizado_el: ahora() }
         await clienteConAmbito(ambitoUna(f.empresa_id))
-          .escribir(TABLA, f.id, { actualizado_el: ahora() }, SUJETO, { estado: f.estado })
+          .escribir(TABLA, f.id, cambios, SUJETO, { estado: f.estado, intentos: String(f.intentos) })
       }
     }
   } catch (e) {
