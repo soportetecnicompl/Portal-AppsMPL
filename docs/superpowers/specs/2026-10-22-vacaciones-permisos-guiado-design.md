@@ -75,7 +75,7 @@ Reglas comunes: nadie resuelve su propia solicitud; el rechazo exige motivo; el 
 
 ## 8. Google Calendar
 
-- Se agrega el scope `https://www.googleapis.com/auth/calendar.events` a `lib/google/llave.ts`. **El administrador de Google debe autorizarlo en la consola de administración (delegación de todo el dominio); lo hace una persona con ese rol, no el código.**
+- Se agrega el scope `https://www.googleapis.com/auth/calendar.events` a `lib/google/llave.ts` como scope SEPARADO: el token de administración (suplantando a `admin_subject`, sin `subject`) sigue pidiendo solo los 3 de siempre (`SCOPES_ADMIN`), y el token de Calendar (con `subject`: el colaborador o el admin del tenant) pide solo `calendar.events`. Así, mientras Calendar no esté autorizado, IT Manager sigue andando. **El administrador de Google debe autorizarlo en la consola de administración (delegación de todo el dominio) EDITANDO la entrada del client ID de la cuenta de servicio con la lista COMPLETA de 4 scopes (`SCOPES`): pegar solo `calendar.events` reemplaza los 3 y tumba IT Manager. Lo hace una persona con ese rol, no el código.**
 - Dos destinos:
   - **Calendario personal** del colaborador: título "Vacaciones", "Home Office", "Diligencia personal" o "Fuera: <destino>"; incluye el motivo.
   - **Calendario compartido "Ausencias MPL"**: "Ana Pérez, Vacaciones"; solo persona y tipo, sin motivo, salvo en "Salgo por trabajo", donde se ve el destino. El id del calendario se guarda como configuración.

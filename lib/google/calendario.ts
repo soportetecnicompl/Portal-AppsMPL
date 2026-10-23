@@ -25,7 +25,12 @@ export interface EventoCalendario {
 export type ResultadoCrear = { ok: true; id: string } | { ok: false; error: string; sinPermiso: boolean }
 export type ResultadoBorrar = { ok: true } | { ok: false; error: string }
 
-const SIN_PERMISO =
+/**
+ * El `ultimo_error` que deja en la cola un evento que falló por falta del scope. Se exporta porque
+ * la pantalla de configuración (Task 15) deriva de él si Calendar está autorizado en una empresa:
+ * compararlo con una copia del texto se rompería en silencio el día que alguien lo reescriba.
+ */
+export const SIN_PERMISO =
   'Google Calendar no está autorizado: el administrador de Google debe autorizar el scope calendar.events en la delegación de todo el dominio.'
 const SIN_TOKEN = 'No se pudo obtener acceso al calendario de Google.'
 const SIN_RED = 'No se pudo conectar con Google Calendar.'

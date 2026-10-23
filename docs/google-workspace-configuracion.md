@@ -16,7 +16,7 @@ dice qué hacer y cómo confirmar que salió bien.
    importa para el código; solo tiene que quedar identificable como "el proyecto de IT Manager /
    Google Workspace" para quien lo administre después.
 
-## 2. Habilitar las dos APIs
+## 2. Habilitar las APIs
 
 Dentro de ese proyecto, en **APIs y servicios → Biblioteca**, buscar y habilitar:
 
@@ -24,6 +24,8 @@ Dentro de ese proyecto, en **APIs y servicios → Biblioteca**, buscar y habilit
   `admin.googleapis.com`).
 - **Enterprise License Manager API** (las licencias asignadas que se ven en la ficha del
   empleado y en el panel de huérfanos).
+- **Google Calendar API** (los eventos de ausencias aprobadas de los permisos de RRHH, en el
+  calendario de cada colaborador y en el calendario compartido «Ausencias MPL»).
 
 Si falta alguna, las llamadas correspondientes devuelven 403 aunque la delegación del paso 4 esté
 bien hecha — son candados independientes.
@@ -52,13 +54,22 @@ por empresa que tenga Workspace propio).
 1. Entrar a `admin.google.com` como super admin de ese tenant.
 2. **Seguridad → Control de acceso y datos → Control de API → Delegación de todo el dominio**
    (en inglés: Security → Access and data control → API controls → Domain-wide delegation).
-3. **Agregar nuevo**. En "ID de cliente" pegar el client ID numérico del paso 3.
-4. En "Ámbitos OAuth" pegar exactamente estos tres, separados por coma, sin espacios extra ni
-   saltos de línea:
+3. **Agregar nuevo**. En "ID de cliente" pegar el client ID numérico del paso 3. Si ese client ID
+   **ya tiene una entrada** (el tenant ya estaba configurado), no se agrega otra: se **edita** la
+   existente.
+4. En "Ámbitos OAuth" pegar exactamente estos cuatro (la lista de `SCOPES` en `lib/google/llave.ts`),
+   separados por coma, sin espacios extra ni saltos de línea:
 
    ```
-   https://www.googleapis.com/auth/admin.directory.user,https://www.googleapis.com/auth/admin.directory.user.security,https://www.googleapis.com/auth/apps.licensing
+   https://www.googleapis.com/auth/admin.directory.user,https://www.googleapis.com/auth/admin.directory.user.security,https://www.googleapis.com/auth/apps.licensing,https://www.googleapis.com/auth/calendar.events
    ```
+
+   **Al editar, pegar siempre la lista COMPLETA de cuatro.** Lo que se pega reemplaza la lista
+   anterior: pegar solo `calendar.events` deja afuera los otros tres y tumba IT Manager (altas,
+   reseteos, suspensiones, licencias). Los tres primeros los usa IT Manager suplantando a
+   `admin_subject`; `calendar.events` lo usan los permisos de RRHH para escribir las ausencias
+   aprobadas, solo y por separado (el código pide cada parte en su propio token, así que mientras
+   Calendar no esté autorizado, IT Manager sigue andando).
 
 5. Autorizar. La consola de Google no avisa si un scope está mal escrito: simplemente esa llamada
    específica va a fallar más adelante con 403. Si algo no funciona después, este es el primer
@@ -142,9 +153,14 @@ de Google: cualquier código no cubierto abajo cae en el último ítem.
 - **"La cuenta de servicio no está autorizada en `<dominio>`. Revisá la delegación de todo el
   dominio..."** (Google respondió 401 o 403) → El caso más común. Revisar, en ese tenant
   específico, el paso 4: que el client ID cargado sea el numérico (no el `client_email`), que los
-  tres scopes estén completos y bien escritos, y que `admin_subject` en `google_tenants` sea
-  realmente un admin de ese dominio. También puede ser que falte habilitar una de las dos APIs del
-  paso 2 en el proyecto de Cloud.
+  cuatro scopes estén completos y bien escritos (al editar la entrada se pega la lista completa: si
+  quedó solo `calendar.events`, IT Manager pierde los otros tres), y que `admin_subject` en
+  `google_tenants` sea realmente un admin de ese dominio. También puede ser que falte habilitar una
+  de las APIs del paso 2 en el proyecto de Cloud.
+- **"Google Calendar no está autorizado..."** (en la cola de eventos de los permisos de RRHH, y en
+  Catálogos → Calendario compartido de ausencias, que solo ve un super admin) → Falta
+  `calendar.events` en la entrada del paso 4 de ese tenant. Editarla con la lista completa de
+  cuatro, y después apretar "Reintentar" en esa misma sección.
 - **"Ya existe una cuenta con ese correo en `<dominio>`"** (409, o `razon === 'duplicate'`) → La
   cuenta ya existe en Google con ese correo exacto. Buscarla en `admin.google.com` antes de
   reintentar el alta; puede que ya esté creada de un intento anterior o manualmente.

@@ -34,6 +34,7 @@ export type ActivityType =
   | 'google_password_reset'
   | 'google_codes_generate'
   | 'google_signout'
+  | 'google_calendar_config'
 
 export interface Employee {
   id: string

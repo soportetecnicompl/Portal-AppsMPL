@@ -19,6 +19,8 @@ import { PlantillasConstanciaView } from '@/components/rrhh/tramites/plantillas-
 import { getPreguntasCatalogo } from '@/lib/rrhh/pulse/admin-server'
 import { PreguntasPulseView } from '@/components/rrhh/pulse/preguntas-pulse-view'
 import { Migaja } from '@/components/migaja'
+import { leerCalendariosParaCatalogos } from '@/lib/rrhh/permisos-guiado/calendario-config-server'
+import { CalendarioConfig } from '@/components/rrhh/permisos/calendario-config'
 
 /**
  * Pantalla del Incremento 0: los catálogos (/portales/rrhh/catalogos; la raíz solo redirige).
@@ -29,7 +31,7 @@ import { Migaja } from '@/components/migaja'
  * correrla quedan duplicados por acento y por mayúscula, y 31 de 44 personas sin departamento.
  */
 export default async function CatalogosPage() {
-  const { perms, alcance, ambito, empresas: empresasDelAmbito } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito, empresas: empresasDelAmbito } = await requireRrhhPerms()
 
   // Los catálogos administran departamentos, puestos, empresas y centros de costo: cosas que no
   // son de nadie en particular. Quien no los tiene en el menú tampoco los abre escribiendo la URL
@@ -55,7 +57,7 @@ export default async function CatalogosPage() {
   // los demás —el auditor también abre Catálogos— ni se les leen ni se les muestran.
   const resuelveTramites = puedeResolverTramites(perms.role)
 
-  const [empresas, departamentos, centrosCosto, puestos, conteos, resumen, colaboradores, politicas, plantillas, parametros, preguntasPulse, plantillasConstancia] = await Promise.all([
+  const [empresas, departamentos, centrosCosto, puestos, conteos, resumen, colaboradores, politicas, plantillas, parametros, preguntasPulse, plantillasConstancia, calendarios] = await Promise.all([
     getEmpresas({ incluirInactivas: true }),
     getDepartamentos(ambito, { incluirInactivos: true }),
     // Los inactivos también: un departamento puede seguir apuntando a uno desactivado, y la
@@ -79,6 +81,9 @@ export default async function CatalogosPage() {
     getParametrosIncapacidad(),
     administraPulse ? getPreguntasCatalogo() : Promise.resolve([]),
     resuelveTramites ? getPlantillasConstancia() : Promise.resolve([]),
+    // El calendario compartido de ausencias: solo para un super admin activo (`null` para el resto,
+    // y la sección no se monta). No lanza: si la lectura falla, la sección avisa y Catálogos sigue.
+    leerCalendariosParaCatalogos(email, ambito, empresasDelAmbito),
   ])
 
   return (
@@ -101,6 +106,7 @@ export default async function CatalogosPage() {
       <ParametrosLegalesView parametros={parametros} puedeEditar={perms.canEdit} />
       <PlantillaContratoView plantillas={plantillas} puedeEditar={perms.canEdit} />
       {resuelveTramites && <PlantillasConstanciaView plantillas={plantillasConstancia} />}
+      {calendarios && <CalendarioConfig datos={calendarios} />}
     </div>
   )
 }

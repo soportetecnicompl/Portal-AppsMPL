@@ -24,3 +24,13 @@ export async function requireSuperAdmin(): Promise<string> {
 
   return email
 }
+
+/**
+ * ¿Es este correo un super administrador ACTIVO? Para decidir qué se pinta en una pantalla (la
+ * configuración del calendario de ausencias en Catálogos); las acciones siguen llamando a
+ * `requireSuperAdmin`, porque no re-ejecutan la página.
+ */
+export async function esSuperAdminActivo(email: string): Promise<boolean> {
+  const portalUser = await getPortalUserByEmail(email)
+  return !!(portalUser?.is_super_admin && portalUser.active)
+}

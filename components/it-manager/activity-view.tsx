@@ -40,6 +40,8 @@ const GRUPO: Record<ActivityType, FilterGroup> = {
   google_password_reset: 'usuarios',
   google_codes_generate: 'usuarios',
   google_signout:        'usuarios',
+  // No hay un grupo de configuración: cae con lo demás de Google Workspace.
+  google_calendar_config: 'usuarios',
 }
 
 const FILTER_LABELS: Record<FilterGroup, string> = {

@@ -197,6 +197,13 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // `clienteConAmbito(ambitoUna(<empresa del empleado>))`.
   { ruta: 'lib/rrhh/permisos-guiado/eventos-server.ts', apariciones: 3 },
   //
+  // La configuración del calendario compartido (Task 15): UN upsert en `google_calendarios`
+  // (`escribirCalendario`). La clave de esa tabla es `empresa_id`, sin columna `id`, y
+  // `clienteConAmbito` solo escribe por `id`. La empresa ya la validó la acción (super admin activo,
+  // empresa activa y en su ámbito) y el upsert escribe exactamente esa clave. Las lecturas y el
+  // reinicio de intentos van con `clienteConAmbito(ambitoUna(empresa))`.
+  { ruta: 'lib/rrhh/permisos-guiado/calendario-config-server.ts', apariciones: 1 },
+  //
   // Seis consultas de `updateEmployee`, `deleteEmployee`, `assignLicense`, `revokeLicense`,
   // `vincularEquipos` y `asignarConVinculados`, todas revisadas en la Task 2 y la Task 4 y
   // aceptadas como limitaciones reales de la API del cliente, no huecos:
