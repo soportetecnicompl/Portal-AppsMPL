@@ -264,9 +264,27 @@ describe('el colaborador sigue teniendo por dónde pedir vacaciones', () => {
     expect(s).toContain('/portales/rrhh/vacaciones"')
   })
 
-  it('"Mis vacaciones" enlaza al formulario', () => {
+  it('la entrada de autoservicio se llama "Vacaciones y Permisos" con la misma ruta', () => {
+    const items = menuDeAlcance('propio').flatMap(s => s.items)
+    const e = items.find(i => i.clave === 'mis-vacaciones')
+    expect(e).toMatchObject({ label: 'Vacaciones y Permisos', href: '/portales/rrhh/mis-vacaciones' })
+  })
+
+  it('la entrada del menú de gestión también se llama "Vacaciones y Permisos"', () => {
+    const items = menuDeAlcance('todos').flatMap(s => s.items)
+    const e = items.find(i => i.clave === 'mis-vacaciones')
+    expect(e).toMatchObject({ label: 'Vacaciones y Permisos', href: '/portales/rrhh/mis-vacaciones' })
+  })
+
+  it('la pantalla titula "Vacaciones y Permisos" en sus dos encabezados', () => {
     const s = sinComentarios(readFileSync('app/portales/rrhh/mis-vacaciones/page.tsx', 'utf8'))
-    expect(s).toContain('/portales/rrhh/vacaciones"')
+    expect(s.split('>Vacaciones y Permisos</h1>').length - 1).toBe(2)
+    expect(s).not.toContain('>Mis vacaciones</h1>')
+  })
+
+  it('"Mis vacaciones" enlaza al formulario guiado', () => {
+    const s = sinComentarios(readFileSync('app/portales/rrhh/mis-vacaciones/page.tsx', 'utf8'))
+    expect(s).toContain('/portales/rrhh/mis-vacaciones/nueva"')
   })
 
   it('la raíz del portal manda a cada rol a su primera pantalla con destinoDePortada', () => {

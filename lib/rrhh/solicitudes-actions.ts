@@ -4,7 +4,8 @@ import { revalidatePath } from 'next/cache'
 import { after } from 'next/server'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA } from './alcance'
-import { requireRrhhPerms } from './guard'
+import { miColaboradorId, requireRrhhPerms } from './guard'
+import { capturaPorUnaEtapa } from './permisos-guiado/etapas'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { puedeAccionar, type EstadoSolicitud, type TipoSolicitable } from './estados-solicitud'
 import { validarAnticipacion } from './anticipacion'
@@ -30,6 +31,10 @@ const POR_ETAPAS = 'Esta solicitud se resuelve por etapas: usa los botones de su
 
 /** Los tipos que consumen saldo de vacaciones. Los permisos no lo consumen. */
 const CONSUME_SALDO = new Set(['vacaciones'])
+
+/** Lo que esta vía ya no captura (ver `capturaPorUnaEtapa`) se pide por la pantalla guiada. */
+const A_NUEVA_SOLICITUD =
+  'Esta solicitud se pide con el botón "Nueva solicitud" de Vacaciones y Permisos, para que pase por el jefe.'
 
 /**
  * Solicitudes de vacaciones y permisos.
@@ -83,6 +88,11 @@ export async function crearSolicitud(datos: {
   const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
   if (!perms.canCreate) return { ok: false, error: 'No tenés permiso para crear solicitudes' }
+  // Lo propio, y vacaciones/Home Office sin canEdit, van por "Nueva solicitud" (con jefe y etapas).
+  const propia = (await miColaboradorId(email)) === datos.employeeId
+  if (!capturaPorUnaEtapa({ tipo: datos.tipo, canEdit: perms.canEdit, canApprove: perms.canApprove, propia })) {
+    return { ok: false, error: A_NUEVA_SOLICITUD }
+  }
   if (!alcanzaA(alcance, datos.employeeId)) {
     return { ok: false, error: 'Ese colaborador está fuera de tu alcance' }
   }

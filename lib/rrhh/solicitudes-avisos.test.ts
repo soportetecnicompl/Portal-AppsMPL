@@ -41,6 +41,8 @@ vi.mock('./guard', async () => {
     requireRrhhPerms: async () => ({
       email: 'jefa@mpl.hn', perms: construir('jefatura'), alcance: todos(), ambito: una('emp-mpl'),
     }),
+    // La jefa no es la persona de la solicitud (crearSolicitud no deja capturar lo propio).
+    miColaboradorId: async () => null,
   }
 })
 vi.mock('./solicitudes', () => ({
@@ -62,7 +64,8 @@ const solicitud = (extra: Record<string, unknown> = {}) => ({
 })
 
 const datos = {
-  employeeId: ANA, tipo: 'vacaciones' as const, desde: '2026-11-02', hasta: '2026-11-06',
+  // Un permiso: sin canEdit, las vacaciones ya no se crean por esta vía (solicitudes-via-vieja.test.ts).
+  employeeId: ANA, tipo: 'permiso_con_sueldo' as const, desde: '2026-11-02', hasta: '2026-11-06',
   motivo: 'CONFIDENCIAL',
 }
 
@@ -90,7 +93,7 @@ describe('los avisos de solicitudes', () => {
     expect(m.notificar).toHaveBeenCalledTimes(1)
     const arg = m.notificar.mock.calls[0][0]
     expect(arg).toEqual({
-      aviso: { tipo: 'solicitud_nueva', tipoAusencia: 'vacaciones', desde: '2026-11-02', hasta: '2026-11-06' },
+      aviso: { tipo: 'solicitud_nueva', tipoAusencia: 'permiso_con_sueldo', desde: '2026-11-02', hasta: '2026-11-06' },
       referenciaId: T1,
       sujetoEmployeeId: ANA,
       actorEmail: 'jefa@mpl.hn',

@@ -1,11 +1,18 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MisVacacionesView } from '@/components/rrhh/mis-vacaciones-view'
 import type { SaldoDeColaborador } from '@/lib/rrhh/saldo-server'
+import type { SolicitudConPersona } from '@/lib/rrhh/solicitudes'
+import { fechaDeDia } from '@/lib/rrhh/permisos-guiado/presentacion'
 
 // El hilo arrastra server actions y next-auth: no es lo que se prueba acá.
 vi.mock('@/components/rrhh/conversacion-solicitud', () => ({ ConversacionSolicitud: () => null }))
+const acc = vi.hoisted(() => ({ cancelarGuiada: vi.fn(), resolverSolicitud: vi.fn(), refresh: vi.fn() }))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: acc.refresh }) }))
+vi.mock('@/lib/rrhh/permisos-guiado/etapas-actions', () => ({ cancelarGuiada: acc.cancelarGuiada }))
+vi.mock('@/lib/rrhh/solicitudes-actions', () => ({ resolverSolicitud: acc.resolverSolicitud }))
 
 const saldo = {
   origen: 'calculados',
@@ -49,4 +56,102 @@ describe('MisVacacionesView: períodos', () => {
     expect(seccion.className).toContain('hidden')
     expect(seccion.className).toContain('md:block')
   })
+})
+
+const S1 = '5b1f6c3e-8d2a-4e7b-9c41-2a6d8e0f1b37'
+const S2 = '6c2a7d4f-9e3b-4f8c-8d52-3b7e9f1a2c48'
+const S3 = '7d3b8e5a-0f4c-4a9d-9e63-4c8f0a2b3d59'
+const S4 = '8e4c9f6b-1a5d-4b0e-8f74-5d9a1b3c4e60'
+
+const sol = (id: string, extra: Partial<SolicitudConPersona> = {}) => ({
+  id, employee_id: '0c9a7d52-3b1e-4f68-a2d4-7e5c1b9f8a60', tipo: 'vacaciones', estado: 'pendiente',
+  desde: '2026-11-02', hasta: '2026-11-04', dias_habiles: 3, motivo: '', solicitante_email: 'yo@mpl.hn',
+  aprobador_email: '', resolucion: '', resuelto_el: null, modificado_por_email: '', modificado_en: null,
+  motivo_modificacion: '', excepcion_anticipacion: '', created_at: '2026-10-20T12:00:00Z', flujo: 2,
+  colaborador: 'Yo', sede: 'SPS', ...extra,
+} as SolicitudConPersona)
+
+function pintarCon(solicitudes: SolicitudConPersona[], cancelables: Record<string, 1 | 2> = {}) {
+  return render(
+    <MisVacacionesView
+      miEmail="yo@mpl.hn" comentarios={{}} saldo={saldo} vencimiento={null}
+      solicitudes={solicitudes} directas={[]} startDate="2016-01-10" cancelables={cancelables}
+    />,
+  )
+}
+
+describe('MisVacacionesView: historial de los permisos guiados', () => {
+  it('el historial muestra Diligencia, Salida y los estados Pendiente de RRHH y Registrada', () => {
+    pintarCon([
+      sol(S1, { tipo: 'diligencia_personal', desde: '2026-10-23', hasta: '2026-10-23', hora_desde: '08:00:00', hora_hasta: '10:30:00' }),
+      sol(S2, {
+        tipo: 'salida_trabajo', estado: 'registrada', desde: '2026-10-22', hasta: '2026-10-22',
+        hora_desde: '14:00:00', hora_hasta: '16:00:00', destino: 'Banco del cliente',
+      }),
+      sol(S3, { estado: 'pendiente_rrhh' }),
+    ])
+    const items = within(screen.getByRole('list', { name: 'Mis solicitudes' })).getAllByRole('listitem')
+    expect(items[0]!.textContent).toContain('Diligencia personal')
+    expect(items[0]!.textContent).toContain(`${fechaDeDia('2026-10-23')} · 08:00 a 10:30`)
+    expect(items[0]!.textContent).not.toContain('días hábiles')
+    expect(items[1]!.textContent).toContain('Salida por trabajo')
+    expect(items[1]!.textContent).toContain('Destino: Banco del cliente')
+    expect(items[1]!.textContent).toContain('Registrada')
+    expect(items[2]!.textContent).toContain('Pendiente de RRHH')
+    expect(items[2]!.textContent).toContain('3 días hábiles')
+  })
+
+  it('un día se muestra con una sola fecha y en singular', () => {
+    pintarCon([sol(S1, { tipo: 'home_office', desde: '2026-10-23', hasta: '2026-10-23', dias_habiles: 1 })])
+    const item = within(screen.getByRole('list', { name: 'Mis solicitudes' })).getByRole('listitem')
+    expect(item.textContent).toContain(`${fechaDeDia('2026-10-23')} · 1 día hábil`)
+    expect(item.textContent).not.toContain(' a ')
+    expect(item.textContent).not.toContain('2026-10-23')
+  })
+
+  it('el botón Nueva solicitud lleva a /mis-vacaciones/nueva', () => {
+    pintar()
+    const enlace = screen.getByRole('link', { name: 'Nueva solicitud' })
+    expect(enlace.getAttribute('href')).toBe('/portales/rrhh/mis-vacaciones/nueva')
+    expect(enlace.className).toContain('min-h-11')
+    expect(enlace.className).toContain('md:min-h-0')
+    expect(screen.queryByRole('link', { name: /Pedir vacaciones/ })).toBeNull()
+  })
+
+  it('el colaborador no ve controles de sueldo, solo la etiqueta', () => {
+    pintarCon([
+      sol(S1, { tipo: 'diligencia_personal', estado: 'aprobada', sueldo_propuesto: 'sin_sueldo', hora_desde: '08:00:00', hora_hasta: '09:00:00' }),
+      sol(S2, { tipo: 'home_office', estado: 'aprobada', sueldo_propuesto: 'sin_sueldo', sueldo_confirmado: 'con_sueldo' }),
+    ], { [S1]: 2 })
+    expect(screen.getByText('Sin sueldo · propuesto por el jefe')).toBeTruthy()
+    expect(screen.getByText('Con sueldo · confirmado por RRHH')).toBeTruthy()
+    expect(screen.queryByRole('radio')).toBeNull()
+    expect(screen.queryByRole('radiogroup')).toBeNull()
+    expect(screen.queryByRole('button', { name: /sueldo/i })).toBeNull()
+  })
+
+  it('Cancelar usa cancelarGuiada en flujo 2 y la acción de siempre en flujo 1, solo donde el servidor lo permite', async () => {
+    const user = userEvent.setup()
+    acc.cancelarGuiada.mockResolvedValue({ ok: true })
+    acc.resolverSolicitud.mockResolvedValue({ ok: false, error: 'Error tal cual del servidor' })
+    pintarCon([
+      sol(S1),
+      sol(S2, { flujo: 1, tipo: 'permiso_con_sueldo' }),
+      sol(S4, { estado: 'aprobada' }),
+    ], { [S1]: 2, [S2]: 1 })
+    const items = within(screen.getByRole('list', { name: 'Mis solicitudes' })).getAllByRole('listitem')
+    expect(within(items[2]!).queryByRole('button', { name: /Cancelar/ })).toBeNull()
+
+    await user.click(within(items[0]!).getByRole('button', { name: 'Cancelar esta solicitud' }))
+    await user.click(within(items[0]!).getByRole('button', { name: 'Sí, cancelar' }))
+    expect(acc.cancelarGuiada).toHaveBeenCalledWith(S1)
+    expect(acc.resolverSolicitud).not.toHaveBeenCalled()
+    expect(acc.refresh).toHaveBeenCalled()
+
+    await user.click(within(items[1]!).getByRole('button', { name: 'Cancelar esta solicitud' }))
+    await user.click(within(items[1]!).getByRole('button', { name: 'Sí, cancelar' }))
+    expect(acc.resolverSolicitud).toHaveBeenCalledWith(S2, 'cancelada')
+    expect(within(items[1]!).getByRole('alert').textContent).toBe('Error tal cual del servidor')
+    expect(acc.cancelarGuiada).toHaveBeenCalledTimes(1)
+  }, 15000)
 })

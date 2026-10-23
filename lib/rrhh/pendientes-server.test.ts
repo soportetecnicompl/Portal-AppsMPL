@@ -8,12 +8,13 @@ vi.mock('@/lib/rrhh/pulse/pulse-server', () => ({ getRondasPendientes: vi.fn() }
 vi.mock('@/lib/rrhh/tramites/tramites-server', () => ({ getMisTramites: vi.fn() }))
 // Los permisos guiados tienen su lectura propia (probada en permisos-guiado/pendientes.test.ts): acá
 // se reemplaza solo la lectura, para que las demás tablas sigan contando sus consultas como siempre.
-const guiadas = vi.hoisted(() => ({ filas: vi.fn() }))
+const guiadas = vi.hoisted(() => ({ filas: vi.fn(), jefe: vi.fn() }))
 // El módulo real importa el guard (next-auth) para su lectura con sesión, que acá no se usa.
 vi.mock('@/lib/rrhh/guard', () => ({}))
 vi.mock('@/lib/rrhh/permisos-guiado/pendientes', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/rrhh/permisos-guiado/pendientes')>()),
   leerFilasPorConfirmar: (...a: unknown[]) => guiadas.filas(...a),
+  leerFilasEtapaJefe: (...a: unknown[]) => guiadas.jefe(...a),
 }))
 // Las lecturas por resolver (padrón, solicitudes, incapacidades, trámites) van al doble: ignora los
 // filtros y los anota, así lo que separa una fila ajena es el filtro en memoria del código.
@@ -42,6 +43,7 @@ const EMPLEADO = '3f1c2a4e-5b6d-4e7f-8a9b-0c1d2e3f4a5b'
 beforeEach(() => {
   vi.clearAllMocks()
   guiadas.filas.mockReset().mockResolvedValue([])
+  guiadas.jefe.mockReset().mockResolvedValue({ filas: [], mandos: new Map() })
   vi.mocked(getSolicitudes).mockResolvedValue([
     { id: 's1', estado: 'pendiente', tipo: 'vacaciones', desde: '2026-10-20', hasta: '2026-10-22' },
   ] as never)
@@ -280,6 +282,60 @@ describe('getPorResolver con los permisos guiados', () => {
     expect(r.errores).toHaveLength(1)
     expect(r.errores[0]).toContain('permisos guiados')
     expect(consola).toHaveBeenCalled()
+  })
+
+  it('la vía de siempre solo lee solicitudes de flujo 1 (NOTA M1)', async () => {
+    await getPorResolver(ctxDe('admin_rrhh'), RRHH_ID)
+    expect(doble.de('rrhh_solicitudes', 'select')[0]!.filtros).toEqual(
+      expect.arrayContaining(['eq:estado=pendiente', 'eq:flujo=1']),
+    )
+  })
+
+  it('la jefatura cuenta la guiada en la etapa del jefe solo si le toca por la cadena', async () => {
+    const jefa = ctxDe('jefatura', alcanceEquipo([ANA]))
+    const pendiente = guiada(G1, { estado: 'pendiente', jefe_aprobo_email: null })
+    guiadas.jefe.mockResolvedValue({
+      filas: [pendiente], mandos: new Map([[ANA, { jefeVigente: true, enCadenaDeMando: true }]]),
+    })
+    const r = await getPorResolver(jefa, BETO)
+    expect(r.items.map(i => i.clave)).toEqual(['solicitud:s1', `solicitud:${G1}`])
+    expect(r.items[1]).toMatchObject({ etiqueta: 'Solicitud por resolver', persona: 'Ana Pérez' })
+    expect(guiadas.jefe).toHaveBeenCalledWith(jefa)
+
+    guiadas.jefe.mockResolvedValue({
+      filas: [pendiente], mandos: new Map([[ANA, { jefeVigente: true, enCadenaDeMando: false }]]),
+    })
+    expect((await getPorResolver(jefa, BETO)).items.map(i => i.clave)).toEqual(['solicitud:s1'])
+  })
+
+  it('sin canApprove no se lee la etapa del jefe, y si falla el resto cuenta', async () => {
+    // analista_rrhh: canEdit sí (lee incapacidades, así que no sale antes), canApprove no.
+    const analista = {
+      ...ctxDe('admin_rrhh'), perms: { role: 'analista_rrhh', canApprove: false, canEdit: true, canSeeCompensation: true },
+    } as unknown as ContextoRrhh
+    const r0 = await getPorResolver(analista, RRHH_ID)
+    expect(r0.items.map(i => i.clave)).toEqual(['incapacidad:i1', `tramite:${T1}`])
+    expect(guiadas.jefe).not.toHaveBeenCalled()
+
+    guiadas.jefe.mockRejectedValue(new Error('No se pudieron leer las solicitudes por aprobar como jefe.'))
+    const r = await getPorResolver(ctxDe('jefatura', alcanceEquipo([ANA])), BETO)
+    expect(r.items.map(i => i.clave)).toEqual(['solicitud:s1'])
+    expect(r.errores).toHaveLength(1)
+  })
+
+  it('una cadena sin comprobar no apaga la etapa del jefe: cuentan las demás y se registra', async () => {
+    const jefa = ctxDe('jefatura', alcanceEquipo([ANA, BETO]))
+    carga('employees', [emp(ANA, 'Ana'), emp(BETO, 'Beto')])
+    guiadas.jefe.mockResolvedValue({
+      filas: [guiada(G1, { estado: 'pendiente', jefe_aprobo_email: null }),
+        guiada(G2, { estado: 'pendiente', jefe_aprobo_email: null, employee_id: BETO })],
+      mandos: new Map([[ANA, { jefeVigente: true, enCadenaDeMando: true }]]),
+      incompleto: true,
+    })
+    const r = await getPorResolver(jefa, null)
+    expect(r.items.map(i => i.clave)).toEqual(['solicitud:s1', `solicitud:${G1}`])
+    expect(r.errores).toHaveLength(1)
+    expect(r.errores[0]).toContain('cadena de mando')
   })
 })
 

@@ -6,7 +6,10 @@ import { metaTipoAusencia, type EstadoSolicitud } from '../estados-solicitud'
 import { leerPadronVisible } from '../padron-visible-server'
 import type { PendienteDeResolver } from '../pendientes'
 import type { Perms, RrhhRole } from '../permissions'
+import type { Ambito } from '@/lib/empresas/ambito'
+import { leerMandos } from './acciones-server'
 import { esTipoGuiado, puedeConfirmarSueldo, puedeResolverEtapa, type TipoGuiado } from './etapas'
+import type { Mando } from './etapas-server'
 
 /**
  * Lo que le espera a RRHH en los permisos guiados: las solicitudes en la etapa de RRHH
@@ -59,6 +62,7 @@ const COLUMNAS =
 const TOPE_FILAS = 1000
 
 const NO_SE_PUDO = 'No se pudieron leer las confirmaciones pendientes.'
+const NO_SE_PUDO_JEFE = 'No se pudieron leer las solicitudes por aprobar como jefe.'
 
 /** ¿Le toca a este rol? Sin esto no se lee nada. */
 export function leeConfirmaciones(perms: Pick<Perms, 'role' | 'canApprove'>): boolean {
@@ -98,16 +102,45 @@ export async function leerFilasPorConfirmar(alcance: Alcance): Promise<FilaPorCo
 }
 
 /**
+ * La etapa del jefe: las guiadas en `pendiente`, con el alcance en la consulta, y la cadena de mando
+ * de cada persona (para decidir con `porConfirmar`). LANZA (mensaje fijo, propio) si la lectura
+ * falla o llega al tope; una cadena sin comprobar degrada solo su fila y marca `incompleto`.
+ */
+export async function leerFilasEtapaJefe(actor: {
+  email: string
+  ambito: Ambito
+  alcance: Alcance
+  perms: { role: RrhhRole; canApprove: boolean }
+}): Promise<{ filas: FilaPorConfirmar[]; mandos: Map<string, Mando>; incompleto: boolean }> {
+  const sb = getSupabase() as unknown as { from(t: string): { select(c: string): Consulta } }
+  const r = await aplicarAlcance(
+    sb.from('rrhh_solicitudes').select(COLUMNAS).eq('flujo', 2).eq('estado', 'pendiente'),
+    actor.alcance,
+    'employee_id',
+  )
+  if (r.error) throw new Error(NO_SE_PUDO_JEFE)
+  const filas = (r.data ?? []) as unknown as FilaPorConfirmar[]
+  if (filas.length >= TOPE_FILAS) throw new Error(NO_SE_PUDO_JEFE)
+  if (filas.length === 0) return { filas, mandos: new Map(), incompleto: false }
+
+  // Una cadena que no se pudo comprobar deja fuera SOLO a esa persona (sin mando no cuenta en
+  // `porConfirmar`), no a toda la etapa; `incompleto` lo avisa.
+  const { mandos, incompleto } = await leerMandos(actor, filas.map(f => f.employee_id))
+  return { filas, mandos, incompleto }
+}
+
+/**
  * Las que este actor puede resolver, una vez cada una, por día. Puro: el padrón y las filas ya
- * vienen leídos.
+ * vienen leídos. Una `pendiente` (etapa del jefe) cuenta solo con su cadena en `mandos`.
  */
 export function porConfirmar(e: {
   filas: readonly FilaPorConfirmar[]
   actor: { email: string; role: RrhhRole; canApprove: boolean }
   alcance: Alcance
   nombres: ReadonlyMap<string, { nombre: string }>
+  mandos?: ReadonlyMap<string, Mando>
 }): { fila: FilaPorConfirmar; colaborador: string }[] {
-  const { actor, alcance, nombres } = e
+  const { actor, alcance, nombres, mandos } = e
   const salida = new Map<string, { fila: FilaPorConfirmar; colaborador: string }>()
 
   for (const fila of e.filas) {
@@ -116,7 +149,14 @@ export function porConfirmar(e: {
     if (!persona || !alcanzaA(alcance, fila.employee_id)) continue
 
     let toca = false
-    if (fila.estado === 'pendiente_rrhh') {
+    if (fila.estado === 'pendiente') {
+      const mando = mandos?.get(fila.employee_id)
+      toca = !!mando && puedeResolverEtapa({
+        tipo: fila.tipo, flujo: 2, estado: fila.estado, actor,
+        solicitanteEmail: fila.solicitante_email, jefeVigente: mando.jefeVigente,
+        enCadenaDeMando: mando.enCadenaDeMando, jefeAproboEmail: fila.jefe_aprobo_email,
+      }).ok
+    } else if (fila.estado === 'pendiente_rrhh') {
       // En la etapa de RRHH no cuentan el jefe vigente ni la cadena de mando: solo el rol, el
       // canApprove, que no sea la propia y que no la haya aprobado como jefe.
       toca = puedeResolverEtapa({
@@ -145,7 +185,8 @@ export function comoPorResolver(c: { fila: FilaPorConfirmar; colaborador: string
   return {
     clave: `solicitud:${fila.id}`,
     clase: 'solicitud',
-    etiqueta: fila.estado === 'pendiente_rrhh' ? 'Solicitud por aprobar en RRHH' : 'Sueldo por confirmar',
+    etiqueta: fila.estado === 'pendiente' ? 'Solicitud por resolver'
+      : fila.estado === 'pendiente_rrhh' ? 'Solicitud por aprobar en RRHH' : 'Sueldo por confirmar',
     persona: c.colaborador,
     detalle: `${metaTipoAusencia(fila.tipo).label} · ${rango}`,
     href: '/portales/rrhh/vacaciones',

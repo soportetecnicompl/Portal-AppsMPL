@@ -23,6 +23,13 @@ describe('buscador (regla pura)', () => {
     expect(r).toEqual([])
     expect(pantallasQueCoinciden(menuDeAlcance('todos'), 'catal')[0]).toMatchObject({ href: '/portales/rrhh/catalogos', grupo: 'pantallas' })
   })
+  it('la pantalla de vacaciones se encuentra por "permisos" y por "vacaciones"', () => {
+    for (const q of ['permisos', 'vacaciones']) {
+      const r = pantallasQueCoinciden(menuDeAlcance('propio'), q)
+      expect(r.map(x => x.href)).toContain('/portales/rrhh/mis-vacaciones')
+    }
+  })
+
   it('la pantalla Casos no sale en el buscador aunque se busque "casos" o "confidencial"', () => {
     for (const q of ['casos', 'confidencial']) expect(pantallasQueCoinciden(menuDeAlcance('todos'), q).map(r => r.clave)).not.toContain('casos')
   })

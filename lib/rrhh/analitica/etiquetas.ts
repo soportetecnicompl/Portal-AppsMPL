@@ -3,6 +3,7 @@ const TIPOS: Record<string, string> = {
   incapacidad: 'Incapacidad', falta_injustificada: 'Falta injustificada',
   vacaciones: 'Vacaciones', home_office: 'Home office', enfermedad: 'Enfermedad',
   maternidad: 'Maternidad', riesgo_profesional: 'Riesgo profesional',
+  diligencia_personal: 'Diligencia personal', salida_trabajo: 'Salida por trabajo',
 }
 const TIPOS_CONTRATO: Record<string, string> = {
   permanente: 'Permanente', temporal: 'Temporal', por_obra: 'Por obra',
