@@ -1,8 +1,8 @@
 # Acceso de pruebas SOLO LOCAL
 
-Entrar al portal de RRHH sin Google, como uno de seis usuarios ficticios, contra una base de
+Entrar al portal de RRHH sin Google, como uno de ocho usuarios ficticios, contra una base de
 Supabase que corre en Docker en tu máquina. Sirve para probar flujos que necesitan VARIAS personas
-(un colaborador pide, la jefatura aprueba, RRHH emite) sin tener seis cuentas de Google.
+(un colaborador pide, la jefatura aprueba, RRHH emite) sin tener ocho cuentas de Google.
 
 > **Qué NO es.** No es un modo del portal en producción, ni en Vercel, ni contra la base real. No
 > hay forma de encenderlo ahí: ver [Garantías de seguridad](#garantías-de-seguridad). No es tampoco
@@ -71,9 +71,15 @@ clave conocida `postgres/postgres`) y a Studio (`55323`). Por eso:
 | `colab1@prueba.local` | `colaborador` | MPL | Solo lo suyo. Contrato vigente (HNL 25,000), 3 períodos de vacaciones. |
 | `colab2@prueba.local` | `colaborador` | MPL | Solo lo suyo. Contrato vigente (HNL 22,000), 2 períodos y un ajuste de carga de −2 días. |
 | `auditor@prueba.local` | `auditor` | MPL, ACC, AISA + consolidado | Todo, solo lectura. **No** tiene fila en `employees` (un rol de alcance "todos" no la necesita). |
+| `superadmin@prueba.local` | ninguno (`is_super_admin`) | todas (por ser super admin) | Entra a RRHH solo por `is_super_admin`: **sin** ficha en `employees` y **sin** fila en `user_portal_access`. Edita los receptores de casos en Catálogos; no ve ninguna bandeja de casos. |
+| `receptor@prueba.local` | `colaborador` | MPL | Lo suyo, y además es el **receptor de casos de MPL** (fila en `rrhh_caso_receptores`). Jefe: `admin`. |
 
 Además hay dos personas sin usuario del portal (`persona.aisa@prueba.local` en AISA y
 `persona.acc@prueba.local` en ACC) para ver el recorte por empresa.
+
+Para casos de RRHH, MPL tiene **6** personas activas (admin, analista, jefatura, colab1, colab2 y
+receptor): alcanza el umbral de 5 y deja reportar anónimo. AISA y ACC tienen **1** cada una: el
+anónimo no se ofrece ahí.
 
 El seed (`supabase/seed-pruebas.sql`) también carga:
 
@@ -86,9 +92,44 @@ El seed (`supabase/seed-pruebas.sql`) también carga:
   Ambas dicen "DOCUMENTO DE PRUEBA — SIN VALOR LEGAL".
 - Pendientes de ejemplo: 3 solicitudes (vacaciones, permiso, home office) y 4 trámites
   (constancia con sueldo, constancia sin sueldo, permiso por matrimonio, solicitud libre).
+- Casos de RRHH: solo `receptor@` como receptor de MPL. **Ningún caso de ejemplo**: las demás
+  tablas `rrhh_caso*` empiezan vacías y se llenan probando.
 
 El seed es idempotente: `pruebas:db` lo vuelve a aplicar sin duplicar nada. Lo que cambies probando
 se conserva hasta `pruebas:db:reiniciar`.
+
+## Probar casos
+
+Recorrido de punta a punta de los casos de RRHH (quejas y denuncias), en este orden y a 375 px de
+ancho. Parte de una base recién reiniciada (`npm run pruebas:db:reiniciar`): sin ningún caso y con
+`receptor@` como único receptor de MPL. Las rutas cuelgan de `/portales/rrhh/casos`.
+
+1. **`colab2`** reporta **anónimo** involucrando a `colab1`, con un PDF adjunto → ve el código de
+   seguimiento **una sola vez**.
+2. **`colab1`** reporta **con nombre** → el caso aparece en "Mis casos".
+3. **`receptor`** ve dos tarjetas con la semana y sin el día; abre el anónimo (declara "no" tener
+   conflicto) y en Designar **no aparece `jefatura`** (es jefa de `colab1`, la persona involucrada);
+   designa a `analista`.
+4. **`analista`** tiene en la campana "Tienes una novedad en un caso"; en Atender escribe una nota
+   interna y un mensaje a quien reportó.
+5. **`colab2`** en Seguimiento, con el código, ve "Recursos Humanos" y el mensaje (no la nota), y
+   responde. Con un código inventado ve el error.
+6. **`admin`** (`admin_rrhh`) en `/casos` no ve "Casos que atiendes"; `/casos/atender/<id>` da 404.
+7. **`superadmin`** en Catálogos ve y quita a `receptor`; en `/casos` no ve ninguna bandeja. Con
+   `receptor` quitado, el caso de `colab1` (sin designar) queda en hueco: `admin` lo ve como
+   respaldo, sin Abrir, y designa.
+8. **`auditor`**: `/casos` sin bandeja; Ctrl+K "casos" no trae la pantalla; Pendientes no cambió.
+9. **En la base de Docker** (Studio en http://127.0.0.1:55323 o `psql` a `55322`):
+   - `select table_name, column_name, data_type from information_schema.columns where table_name like 'rrhh_caso%' and data_type like 'timestamp%'`
+     solo devuelve `rrhh_caso_accesos` y `rrhh_caso_receptores_cambios`.
+   - Ninguna fila de `rrhh_caso*` contiene el id ni el correo de `colab2`: sobre cada tabla,
+     `select count(*) from <tabla> t where to_jsonb(t)::text like '%e0000000-0000-4000-8000-000000000005%' or to_jsonb(t)::text like '%colab2@prueba.local%'`
+     da 0.
+   - El objeto de Storage del PDF no lleva el nombre de `colab2` (ni el nombre original del
+     archivo).
+
+Para repetirlo: `npm run pruebas:db:reiniciar` deja otra vez a `receptor@` como receptor y ningún
+caso.
 
 ## Cómo reiniciar
 
@@ -134,7 +175,7 @@ Un login sin Google que se encendiera en producción sería una puerta trasera a
    a `/api/auth/callback/credentials` termina en `302 → /?error=Configuration` sin sesión.
 3. **`next build` lo apaga para siempre.** `NODE_ENV` queda fijo en `"production"` dentro del bundle
    de un build, así que ni `next start` ni Vercel pueden encenderlo, aunque tengan las otras tres.
-4. **Lista cerrada.** `authorize` vuelve a evaluar el guard, acepta solo los seis correos de
+4. **Lista cerrada.** `authorize` vuelve a evaluar el guard, acepta solo los ocho correos de
    `USUARIOS_PRUEBA` (dominio `@prueba.local`) y exige que existan como usuario activo del portal en
    la base, que por la condición 1 es la local, **con el UUID fijo con que los crea el seed**
    (`90000000-…-00000000000N`). Una fila con el mismo correo creada por otro camino (a mano, por

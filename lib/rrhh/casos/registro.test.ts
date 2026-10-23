@@ -22,6 +22,12 @@ describe('registrarFallo', () => {
     expect(spy.mock.calls[0]).toEqual(['[casos] falló: reportar'])
   })
 
+  it('la bandeja es una etapa de la lista', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    registrarFallo('bandeja')
+    expect(spy.mock.calls).toEqual([['[casos] falló: bandeja']])
+  })
+
   it('una etapa que no es de la lista no se imprime: podría traer datos del caso', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     registrarFallo('ana@mpl.hn reportó acoso' as EtapaCaso)

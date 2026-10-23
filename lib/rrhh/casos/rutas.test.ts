@@ -47,6 +47,7 @@ describe('las páginas de casos', () => {
     const todas = paginas(RAIZ)
     expect(todas).toEqual(expect.arrayContaining([
       `${RAIZ}/page.tsx`, `${RAIZ}/mis/[id]/page.tsx`, `${RAIZ}/reportar/page.tsx`, `${RAIZ}/seguimiento/page.tsx`,
+      `${RAIZ}/atender/[id]/page.tsx`,
     ]))
     for (const f of todas) {
       const s = leer(f)
@@ -60,11 +61,88 @@ describe('las páginas de casos', () => {
     for (const f of paginas(RAIZ)) {
       const s = leer(f)
       const puerta = s.search(/await\s+requireCasos\(\)/)
-      for (const lectura of [/getMisCasos\(/, /getMiCaso\(/, /opcionesDeReporte\(/]) {
+      for (const lectura of [/getMisCasos\(/, /getMiCaso\(/, /opcionesDeReporte\(/, /relacionConCaso\(/, /yaDeclaro\(/, /getVistaAtencion\(/]) {
         const i = s.search(lectura)
         if (i > -1) expect(i, `${f} ${lectura}`).toBeGreaterThan(puerta)
       }
     }
+  })
+})
+
+describe('la atención del caso', () => {
+  const PAGINA = `${RAIZ}/atender/[id]/page.tsx`
+
+  it('atender da notFound a quien no es designado antes de leer el caso', () => {
+    const s = leer(PAGINA)
+    const guard = s.search(/relacion\s*!==\s*'designado'[^\n]*notFound\(\)/)
+    expect(guard).toBeGreaterThan(-1)
+    expect(s.search(/getVistaAtencion\(/)).toBeGreaterThan(guard)
+    // Anclado: la condición entera, sin nada que la debilite (un `&&` o un `false ||`).
+    expect(s).toMatch(/if\s*\(\s*!resuelta\s*\|\|\s*resuelta\.relacion\s*!==\s*'designado'\s*\)\s*notFound\(\)/)
+  })
+
+  it('el "hoy" de los días lo calcula el servidor y llega a la vista', () => {
+    expect(leer(PAGINA)).toMatch(/<AtencionCaso\s+hoy=\{\s*fechaEnHonduras\(\)\s*\}/)
+    expect(leer('components/rrhh/casos/atencion-caso.tsx')).not.toMatch(/fechaEnHonduras|new Date\(/)
+  })
+
+  it('valida el id con esUuid y resuelve la relación con el ctx de requireCasos', () => {
+    const s = leer(PAGINA)
+    const valida = s.search(/if\s*\(\s*!esUuid\(\s*id\s*\)\s*\)\s*notFound\(\)/)
+    expect(valida).toBeGreaterThan(-1)
+    expect(s.search(/relacionConCaso\(/)).toBeGreaterThan(valida)
+    expect(s).toMatch(/const\s+ctx\s*=\s*await\s+requireCasos\(\)/)
+    expect(s).toMatch(/relacionConCaso\(\s*ctx\s*,\s*id\s*\)/)
+    expect(s).toMatch(/getVistaAtencion\(\s*ctx\s*,\s*id\s*\)/)
+    expect(s).toMatch(/if\s*\(\s*!vista\s*\)\s*notFound\(\)/)
+  })
+
+  it('getVistaAtencion se llama una sola vez y después de comprobar la declaración', () => {
+    const s = leer(PAGINA)
+    expect(s.match(/getVistaAtencion\(/g)).toHaveLength(1)
+    const declaro = s.search(/yaDeclaro\(/)
+    expect(declaro).toBeGreaterThan(-1)
+    expect(s.search(/getVistaAtencion\(/)).toBeGreaterThan(declaro)
+  })
+
+  it('a la vista llega la proyección paraAtender, nunca la fila del caso', () => {
+    const s = leer(PAGINA)
+    expect(s).toMatch(/<AtencionCaso\s+hoy=\{[^}]*\}\s+vista=\{\s*paraAtender\(\s*vista\s*\)\s*\}/)
+    expect(s).not.toMatch(/resuelta\.caso\s*\}|caso=\{/)
+  })
+
+  it('la pantalla no importa el lado servidor de casos', () => {
+    expect(leer('components/rrhh/casos/atencion-caso.tsx')).not.toMatch(/casos-server|guard-casos/)
+  })
+})
+
+describe('los receptores en Catálogos', () => {
+  const PAGINA = 'app/portales/rrhh/catalogos/page.tsx'
+  const VISTA = 'components/rrhh/casos/receptores-casos-view.tsx'
+
+  it('Catálogos lee los receptores solo después de esSuperAdminActivo', () => {
+    const s = leer(PAGINA)
+    const g = s.search(/esSuperAdminActivo\(/)
+    expect(g).toBeGreaterThan(-1)
+    for (const l of [/getReceptores\(/, /getCandidatosReceptor\(/]) expect(s.search(l)).toBeGreaterThan(g)
+  })
+
+  it('la lectura y la sección dependen del resultado de esSuperAdminActivo, comprobado dentro del try', () => {
+    const s = leer(PAGINA)
+    expect(s).toMatch(/let\s+superAdmin\s*=\s*false/)
+    expect(s).toMatch(/try\s*\{\s*superAdmin\s*=\s*await\s+esSuperAdminActivo\(\s*email\s*\)\s*if\s*\(\s*superAdmin\s*\)\s*\{[^}]*getReceptores\(\s*ambito\s*\)[^}]*getCandidatosReceptor\(\s*ambito\s*,\s*email\s*\)/)
+    // La sección se monta solo para el super admin.
+    expect(s).toMatch(/\{\s*superAdmin\s*&&\s*\(\s*falloReceptores\s*\?/)
+  })
+
+  it('un fallo al leer los receptores no tumba Catálogos: se atrapa y queda un aviso fijo', () => {
+    const s = leer(PAGINA)
+    expect(s).toMatch(/getCandidatosReceptor\([^)]*\)[^}]*\}\s*\}\s*catch\s*\{/)
+    expect(s).toMatch(/AVISO_RECEPTORES\s*=\s*'[^']+'/)
+  })
+
+  it('la vista no importa el lado servidor de casos (solo tipos y acciones)', () => {
+    expect(leer(VISTA)).not.toMatch(/-server['"]|guard-casos/)
   })
 })
 

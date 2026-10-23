@@ -41,6 +41,8 @@ vi.mock('@/lib/rrhh/guard', () => ({
 }))
 vi.mock('@/lib/portal-admin/queries', () => ({ getPortalUserByEmail: async () => m.portalUser }))
 vi.mock('next/cache', () => ({ revalidatePath: m.revalidatePath }))
+// Los avisos al momento van con after(): aquí no se ejecutan (los prueba avisos-casos-server.test.ts).
+vi.mock('next/server', () => ({ after: () => {} }))
 vi.mock('@/lib/fechas', () => ({ fechaEnHonduras: () => '2026-10-21' }))
 
 const E1 = 'e1e1e1e1-e1e1-4e1e-8e1e-e1e1e1e1e1e1'
@@ -890,6 +892,20 @@ describe('los documentos', () => {
     declarado(RITA, C1)
     expect(await crearUrlDocumentoCaso(C1, 'a.pdf', 'application/pdf', 10)).toEqual(CASO_NO_EXISTE)
     expect(await registrarDocumentoCaso(C1, ADJUNTO)).toEqual(CASO_NO_EXISTE)
+  })
+
+  it.each(['resuelto', 'archivado'])('en un caso %s no se sube ni se registra nada, y lo subido se descarta', async estado => {
+    casos[1] = { ...casos[1], estado, resolucion: 'Ya', resuelto_dia: '2026-10-20' }
+    como(DANI)
+    declarado(DANI, C2)
+    expect(await crearUrlDocumentoCaso(C2, 'a.pdf', 'application/pdf', 10)).toEqual(CERRADO)
+    expect(almacen.urlsDeSubida).toEqual([])
+    subido(PATH_DOC)
+    almacen.listarSubidas = true
+    expect(await registrarDocumentoCaso(C2, ADJUNTO)).toEqual(CERRADO)
+    expect(doble.de('rrhh_caso_documentos', 'insert')).toEqual([])
+    expect(almacen.borrados).toEqual([PATH_DOC])
+    expect(m.revalidatePath).not.toHaveBeenCalled()
   })
 
   it('un adjunto inválido o que no está en el bucket no se registra y se descarta', async () => {

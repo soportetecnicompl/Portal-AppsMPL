@@ -185,6 +185,8 @@ describe('USUARIOS_PRUEBA y esCorreoDePrueba', () => {
       'colab1@prueba.local',
       'colab2@prueba.local',
       'auditor@prueba.local',
+      'superadmin@prueba.local',
+      'receptor@prueba.local',
     ])
   })
 

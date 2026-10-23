@@ -41,6 +41,24 @@ const SUELTOS = [
 /** Quién puede importar los módulos de servidor de casos: el módulo y sus páginas, nadie más. */
 const IMPORTAN_SERVIDOR_DE_CASOS = ['lib/rrhh/casos/', 'app/portales/rrhh/casos/']
 
+/**
+ * Las únicas excepciones, por ARCHIVO exacto y por módulo: la corrida diaria del cron toma los avisos
+ * pendientes (Ruling 4) y no puede vivir en la carpeta de casos (es la ruta de Vercel Cron). Solo
+ * `avisos-casos-server`, que devuelve dos números: nunca un caso. Y Catálogos, donde el super admin
+ * edita la lista de receptores: solo `receptores-server` (personas y empresas, sin un dato de casos).
+ */
+const EXCEPCIONES_DE_IMPORTACION: Readonly<Record<string, readonly string[]>> = {
+  'app/api/rrhh/avisos-diarios/route.ts': ['lib/rrhh/casos/avisos-casos-server'],
+  // La sección "Receptores de casos" de Catálogos (solo el super admin): personas y empresas, nunca un caso.
+  'app/portales/rrhh/catalogos/page.tsx': ['lib/rrhh/casos/receptores-server'],
+}
+
+const importacionPermitida = (desde: string, spec: string): boolean => {
+  if (IMPORTAN_SERVIDOR_DE_CASOS.some((p) => desde.startsWith(p))) return true
+  const ruta = resolver(desde, spec)
+  return ruta !== null && (Object.hasOwn(EXCEPCIONES_DE_IMPORTACION, desde) ? EXCEPCIONES_DE_IMPORTACION[desde] : []).includes(ruta)
+}
+
 /** Buscador, contadores, avisos, analítica, exportaciones y bitácora: no importan nada de casos. */
 const AJENOS_A_CASOS = [
   'lib/rrhh/buscador',
@@ -222,7 +240,7 @@ function importados(src: string): string[] {
 
 const esDeCasos = (spec: string) => /(?:^|\/)casos(?:\/|$)/.test(spec)
 /** Los módulos de servidor de casos. Se comparan por ruta resuelta: `lib/reclamos/adjuntos-server` no es de casos. */
-const MODULOS_SERVIDOR_DE_CASOS = ['casos-server', 'guard-casos', 'adjuntos-server']
+const MODULOS_SERVIDOR_DE_CASOS = ['casos-server', 'guard-casos', 'adjuntos-server', 'avisos-casos-server', 'receptores-server']
 
 /** Resuelve `@/…` y rutas relativas a `a/b/c` (sin extensión); un paquete externo da null. */
 function resolver(desde: string, spec: string): string | null {
@@ -291,6 +309,34 @@ describe('el lector del guardián', () => {
     expect(esServidorDeCasos('app/x/page.tsx', '@/lib/reclamos/adjuntos-server')).toBe(false)
     expect(esServidorDeCasos('lib/reclamos/actions.ts', './adjuntos-server')).toBe(false)
     expect(esServidorDeCasos('app/x/page.tsx', '@/lib/rrhh/casos/tipos')).toBe(false)
+    expect(esServidorDeCasos('app/x/page.tsx', '@/lib/rrhh/casos/avisos-casos-server')).toBe(true)
+  })
+
+  it('la excepción del cron es solo ese archivo y solo avisos-casos-server', () => {
+    const CRON = 'app/api/rrhh/avisos-diarios/route.ts'
+    expect(importacionPermitida(CRON, '@/lib/rrhh/casos/avisos-casos-server')).toBe(true)
+    expect(importacionPermitida(CRON, '@/lib/rrhh/casos/casos-server')).toBe(false)
+    expect(importacionPermitida(CRON, '@/lib/rrhh/casos/guard-casos')).toBe(false)
+    expect(importacionPermitida('app/api/rrhh/otra/route.ts', '@/lib/rrhh/casos/avisos-casos-server')).toBe(false)
+    expect(importacionPermitida('app/api/rrhh/avisos-diarios/otro.ts', '@/lib/rrhh/casos/avisos-casos-server')).toBe(false)
+    expect(importacionPermitida('lib/rrhh/notificaciones-server.ts', '@/lib/rrhh/casos/avisos-casos-server')).toBe(false)
+    expect(importacionPermitida('app/portales/rrhh/casos/page.tsx', '@/lib/rrhh/casos/casos-server')).toBe(true)
+  })
+
+  it('receptores-server es módulo de servidor de casos', () => {
+    expect(esServidorDeCasos('app/x/page.tsx', '@/lib/rrhh/casos/receptores-server')).toBe(true)
+    expect(esServidorDeCasos('lib/rrhh/x.ts', './casos/receptores-server')).toBe(true)
+  })
+
+  it('la excepción de Catálogos es solo esa página y solo receptores-server', () => {
+    const CATALOGOS = 'app/portales/rrhh/catalogos/page.tsx'
+    expect(importacionPermitida(CATALOGOS, '@/lib/rrhh/casos/receptores-server')).toBe(true)
+    expect(importacionPermitida(CATALOGOS, '@/lib/rrhh/casos/casos-server')).toBe(false)
+    expect(importacionPermitida(CATALOGOS, '@/lib/rrhh/casos/guard-casos')).toBe(false)
+    expect(importacionPermitida('app/portales/rrhh/catalogos/otro.tsx', '@/lib/rrhh/casos/receptores-server')).toBe(false)
+    expect(importacionPermitida('components/rrhh/casos/receptores-casos-view.tsx', '@/lib/rrhh/casos/receptores-server')).toBe(false)
+    expect(importacionPermitida('app/portales/rrhh/colaboradores/page.tsx', '@/lib/rrhh/casos/receptores-server')).toBe(false)
+    expect(importacionPermitida('lib/rrhh/casos/receptores-actions.ts', './receptores-server')).toBe(true)
   })
 })
 
@@ -329,15 +375,25 @@ describe('los casos no salen de su carpeta', () => {
     expect(malos).toEqual([])
   })
 
-  it('casos-server, guard-casos y adjuntos-server solo se importan desde lib/rrhh/casos y las páginas de casos', async () => {
+  it('los módulos de servidor de casos solo se importan desde lib/rrhh/casos, las páginas de casos y las excepciones (cron y Catálogos)', async () => {
     const malos: string[] = []
     for (const f of await todos()) {
       if (IMPORTAN_SERVIDOR_DE_CASOS.some((p) => f.startsWith(p))) continue
       const fuente = await leer(f)
       if (!MODULOS_SERVIDOR_DE_CASOS.some((m) => fuente.includes(m))) continue
-      for (const spec of importados(fuente)) if (esServidorDeCasos(f, spec)) malos.push(`${f} → ${spec}`)
+      for (const spec of importados(fuente)) {
+        if (esServidorDeCasos(f, spec) && !importacionPermitida(f, spec)) malos.push(`${f} → ${spec}`)
+      }
     }
     expect(malos).toEqual([])
+  })
+
+  it('cada excepción se usa de verdad (si su archivo deja de importarlo, se borra la excepción)', async () => {
+    for (const [archivo, modulos] of Object.entries(EXCEPCIONES_DE_IMPORTACION)) {
+      expect(await todos(), archivo).toContain(archivo)
+      const usados = importados(await leer(archivo)).map((s) => resolver(archivo, s))
+      for (const m of modulos) expect(usados, `${archivo} → ${m}`).toContain(m)
+    }
   })
 })
 

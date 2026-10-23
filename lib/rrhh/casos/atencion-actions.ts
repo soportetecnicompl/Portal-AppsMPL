@@ -1,18 +1,20 @@
 'use server'
 import { randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
+import { after } from 'next/server'
 import { fechaEnHonduras } from '@/lib/fechas'
 import { getSupabase } from '@/lib/supabase/server'
 import { BUCKET } from '@/lib/rrhh/documentos-server'
 import { esUuid, type Fallo } from '@/lib/rrhh/tramites/guard-tramites'
 import { descartarAdjuntos, registrarAdjuntos, rutaAdjuntoCaso } from './adjuntos-server'
+import { avisarNovedadCaso } from './avisos-casos-server'
 import { adjuntoSchema, archivoSchema, mensajeSchema, primerError, resolucionSchema } from './esquemas'
 import { CASO_NO_EXISTE, falloCasos, requireCasos, type ContextoCasos } from './guard-casos'
 import { registrarFallo, type EtapaCaso } from './registro'
 import { RUTA_CASOS, type AccionRastro, type EstadoCaso } from './tipos'
 import { puede, type Relacion } from './visibilidad'
 import {
-  cambiarEstadoEn, designarEn, documentoDelCaso, getCandidatosDesignables, mensajeDeRrhh,
+  cambiarEstadoEn, correoDeQuienReporto, designarEn, documentoDelCaso, getCandidatosDesignables, mensajeDeRrhh,
   quitarDesignacionEn, registrarAcceso, relacionConCaso, vistaDeRecepcion, yaDeclaro, type FilaCaso, type VistaRecepcion,
 } from './casos-server'
 
@@ -30,6 +32,11 @@ import {
  * su fila DESPUÉS de escribir (el rastro cuenta lo que pasó). Si el rastro no se guarda, la acción
  * falla. Nada de `logActivity`, `activity_log`, `rrhh_movimientos` ni `console`: las fallas dejan
  * solo la etapa (`registrarFallo`) y salen con un mensaje genérico, nunca el de la base.
+ *
+ * ── Avisos (Ruling 4) ──
+ * Lo que hace RRHH se avisa al momento, con `after()` (después de responder): designar, al designado;
+ * escribirle a quien reportó (también en el mensaje al resolver), a quien reportó CON NOMBRE. Al
+ * anónimo, nunca. Los avisos son genéricos (avisos-casos-server.ts) y no cambian el resultado.
  *
  * Este archivo solo exporta acciones async: los helpers viven en casos-server.ts, adjuntos-server.ts y guard-casos.ts.
  */
@@ -97,6 +104,24 @@ async function comoDesignado<T>(
   })
 }
 
+/**
+ * El aviso a quien reportó CON NOMBRE, después de responder. Al anónimo, nada: ni siquiera se programa.
+ * Si su correo no se puede leer, queda solo la etapa.
+ */
+function avisarAQuienReporto(ctx: ContextoCasos, caso: FilaCaso): void {
+  if (!caso.conNombre) return
+  after(async () => {
+    let correo: string | null
+    try {
+      correo = await correoDeQuienReporto(ctx, caso)
+    } catch {
+      registrarFallo('avisar')
+      return
+    }
+    if (correo !== null) await avisarNovedadCaso([correo], caso.empresaId)
+  })
+}
+
 /** Una fila del rastro; si no se guarda, la acción falla. */
 async function dejarRastro(ctx: ContextoCasos, resuelta: Resuelta, accion: AccionRastro, objetivo?: string): Promise<void> {
   const error = await registrarAcceso(ctx, resuelta, accion, objetivo)
@@ -149,8 +174,8 @@ export async function designarEnCaso(casoId: string, employeeId: string): Promis
     const objetivo = employeeId.toLowerCase()
     // Nadie se designa a sí mismo (también lo excluye la lista de candidatos).
     if (objetivo === ctx.employeeId?.toLowerCase()) return NO_DESIGNABLE
-    const candidatos = await getCandidatosDesignables(ctx, caso)
-    if (!candidatos.some(c => c.employeeId === objetivo)) return NO_DESIGNABLE
+    const elegido = (await getCandidatosDesignables(ctx, caso)).find(c => c.employeeId === objetivo)
+    if (!elegido) return NO_DESIGNABLE
     await designarEn(caso.id, objetivo, ctx.email)
     await dejarRastro(ctx, resuelta, 'designar', objetivo)
     if (caso.estado === 'nuevo') {
@@ -158,6 +183,7 @@ export async function designarEnCaso(casoId: string, employeeId: string): Promis
       await cambiarEstadoEn(ctx, caso.id, 'nuevo', { estado: 'en_atencion', actualizado_dia: hoy })
       await dejarRastro(ctx, resuelta, 'cambiar_estado')
     }
+    after(() => avisarNovedadCaso([elegido.email], caso.empresaId))
     revalidatePath(RUTA_CASOS)
     return { ok: true as const }
   })
@@ -178,13 +204,14 @@ export async function quitarDesignadoDeCaso(casoId: string, employeeId: string):
 export async function escribirEnCaso(
   casoId: string, tipo: 'nota_interna' | 'a_quien_reporta', texto: string,
 ): Promise<{ ok: true } | Fallo> {
-  return comoDesignado('atender', ERROR_ATENDER, casoId, 'escribir', async (_ctx, { caso }, autor) => {
+  return comoDesignado('atender', ERROR_ATENDER, casoId, 'escribir', async (ctx, { caso }, autor) => {
     if (typeof tipo !== 'string' || !TIPOS_DE_RRHH.has(tipo)) return TIPO_INVALIDO
     const p = mensajeSchema.safeParse({ texto })
     if (!p.success) return { ok: false, error: primerError(p) }
     if (!ABIERTOS.has(caso.estado)) return CERRADO
-    // A quien reportó, también si es anónimo: lo verá al seguir el caso con su código.
+    // A quien reportó, también si es anónimo: lo verá al seguir el caso con su código (sin aviso).
     await mensajeDeRrhh(caso.id, tipo, p.data.texto, autor)
+    if (tipo === 'a_quien_reporta') avisarAQuienReporto(ctx, caso)
     revalidatePath(RUTA_CASOS)
     return { ok: true as const }
   })
@@ -204,6 +231,7 @@ export async function resolverCaso(casoId: string, resolucion: string, mensaje: 
       estado: 'resuelto', resolucion: p.data.resolucion, resuelto_dia: hoy, actualizado_dia: hoy,
     })
     await dejarRastro(ctx, resuelta, 'cambiar_estado')
+    if (p.data.mensaje !== null) avisarAQuienReporto(ctx, caso)
     revalidatePath(RUTA_CASOS)
     return { ok: true as const }
   })
@@ -223,7 +251,8 @@ export async function archivarCaso(casoId: string): Promise<{ ok: true } | Fallo
 export async function crearUrlDocumentoCaso(
   casoId: string, nombre: string, tipoMime: string, bytes: number,
 ): Promise<{ ok: true; path: string; url: string } | Fallo> {
-  return comoDesignado('documento', ERROR_DOCUMENTO, casoId, 'escribir', async () => {
+  return comoDesignado('documento', ERROR_DOCUMENTO, casoId, 'escribir', async (_ctx, { caso }) => {
+    if (!ABIERTOS.has(caso.estado)) return CERRADO
     const p = archivoSchema.safeParse({ nombre, tipoMime, bytes })
     if (!p.success) return { ok: false, error: primerError(p) }
     const path = rutaAdjuntoCaso(randomUUID())
@@ -233,13 +262,23 @@ export async function crearUrlDocumentoCaso(
   })
 }
 
-/** Registra el documento ya subido (con su nombre y su autor). Lo que no se registra, se borra. */
+/**
+ * Registra el documento ya subido (con su nombre y su autor). Lo que no se registra (inválido o en un
+ * caso ya cerrado), se borra.
+ */
 export async function registrarDocumentoCaso(casoId: string, adjunto: unknown): Promise<{ ok: true } | Fallo> {
   return comoDesignado('documento', ERROR_DOCUMENTO, casoId, 'escribir', async (_ctx, { caso }, autor) => {
-    const p = adjuntoSchema.safeParse(adjunto)
-    if (!p.success) {
+    const descartar = async () => {
       const path = (adjunto as { path?: unknown } | null)?.path
       if (typeof path === 'string') await descartarAdjuntos([path])
+    }
+    if (!ABIERTOS.has(caso.estado)) {
+      await descartar()
+      return CERRADO
+    }
+    const p = adjuntoSchema.safeParse(adjunto)
+    if (!p.success) {
+      await descartar()
       return { ok: false, error: primerError(p) }
     }
     const { guardados } = await registrarAdjuntos(caso.id, [p.data], 'rrhh', { conNombre: true, autor })
