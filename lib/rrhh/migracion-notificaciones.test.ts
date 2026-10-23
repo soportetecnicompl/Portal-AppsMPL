@@ -10,13 +10,26 @@ import { TIPOS_NOTIFICACION } from './notificaciones'
 const SQL = readFileSync('supabase/migrations/20261018000000_rrhh_notificaciones.sql', 'utf8')
 const VERIFICADOR = readFileSync('supabase/migrations/verificar-20261018-notificaciones.sql', 'utf8')
 const codigo = SQL.replace(/--.*$/gm, '')
+/** La última migración que recrea el CHECK de tipos (Casos, C3): la definición vigente es la suya. */
+const CASOS = readFileSync('supabase/migrations/20261022000000_rrhh_casos.sql', 'utf8').replace(/--.*$/gm, '')
+
+/** Los tipos de un `rrhh_notificaciones_tipo_check check (tipo in (...))`. */
+function tiposDelCheck(sql: string): string[] {
+  const check = sql.match(/rrhh_notificaciones_tipo_check\s+check\s*\(\s*tipo in \(([^)]*)\)/i)
+  expect(check, 'no se encontró el CHECK de tipo').not.toBeNull()
+  return [...check![1]!.matchAll(/'([^']+)'/g)].map((m) => m[1]!)
+}
 
 describe('la migración de rrhh_notificaciones', () => {
   it('los tipos del CHECK son los de TIPOS_NOTIFICACION', () => {
-    const check = codigo.match(/rrhh_notificaciones_tipo_check\s+check\s*\(\s*tipo in \(([^)]*)\)/i)
-    expect(check, 'no se encontró el CHECK de tipo').not.toBeNull()
-    const enSql = [...check![1]!.matchAll(/'([^']+)'/g)].map((m) => m[1]!)
-    expect([...enSql].sort()).toEqual([...TIPOS_NOTIFICACION].sort())
+    expect([...tiposDelCheck(CASOS)].sort()).toEqual([...TIPOS_NOTIFICACION].sort())
+  })
+
+  it('la migración de casos recrea el CHECK con caso_novedad', () => {
+    expect(CASOS).toMatch(/alter table rrhh_notificaciones drop constraint if exists rrhh_notificaciones_tipo_check;/)
+    expect(CASOS).toMatch(/alter table rrhh_notificaciones add constraint rrhh_notificaciones_tipo_check check \(/)
+    // Los seis de 20261018 siguen, más el de casos.
+    expect([...tiposDelCheck(CASOS)].sort()).toEqual([...tiposDelCheck(codigo), 'caso_novedad'].sort())
   })
 
   it('ni anon ni authenticated reciben nada', () => {

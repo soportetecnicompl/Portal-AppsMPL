@@ -1,0 +1,56 @@
+// Tipos, estados y reglas puras de los casos de RRHH. Sin I/O.
+// Los valores coinciden literalmente con los CHECK de 20261022000000_rrhh_casos.sql.
+
+export const TIPOS_CASO = ['queja', 'conflicto', 'acoso', 'otro'] as const
+export type TipoCaso = (typeof TIPOS_CASO)[number]
+
+export const TIPO_CASO_META: Record<TipoCaso, { label: string }> = {
+  queja: { label: 'Queja' },
+  conflicto: { label: 'Conflicto entre personas' },
+  acoso: { label: 'Acoso' },
+  otro: { label: 'Otro' },
+}
+
+export const ESTADOS_CASO = ['nuevo', 'en_atencion', 'resuelto', 'archivado'] as const
+export type EstadoCaso = (typeof ESTADOS_CASO)[number]
+
+export const ESTADO_CASO_META: Record<EstadoCaso, { label: string }> = {
+  nuevo: { label: 'Recibido' },
+  en_atencion: { label: 'En atención' },
+  resuelto: { label: 'Resuelto' },
+  archivado: { label: 'Archivado' },
+}
+
+/** El estado solo avanza: devuelve el siguiente o null si ya es el último. */
+export function siguienteEstado(e: EstadoCaso): EstadoCaso | null {
+  const i = ESTADOS_CASO.indexOf(e)
+  return i === -1 ? null : (ESTADOS_CASO[i + 1] ?? null)
+}
+
+export const TIPOS_MENSAJE = ['nota_interna', 'a_quien_reporta', 'de_quien_reporta'] as const
+export type TipoMensaje = (typeof TIPOS_MENSAJE)[number]
+
+export const ACCIONES_RASTRO = [
+  'abrir',
+  'no_involucrado',
+  'excusarse',
+  'designar',
+  'quitar_designado',
+  'cambiar_estado',
+] as const
+export type AccionRastro = (typeof ACCIONES_RASTRO)[number]
+
+/** Bajo este número de personas en el ámbito, un reporte anónimo no es anónimo de verdad. */
+export const UMBRAL_ANONIMO = 5
+export const MAX_ADJUNTOS = 3
+export const RUTA_CASOS = '/portales/rrhh/casos'
+
+/** El lunes (YYYY-MM-DD) de la semana ISO del día dado. Usa UTC, nunca la zona del proceso. */
+export function semanaDe(dia: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) throw new Error(`Fecha inválida: se esperaba AAAA-MM-DD y llegó "${dia}"`)
+  const [y, m, d] = dia.split('-').map(Number)
+  const t = Date.UTC(y, m - 1, d)
+  if (new Date(t).toISOString().slice(0, 10) !== dia) throw new Error(`Fecha inválida: "${dia}" no existe`)
+  const diasDesdeLunes = (new Date(t).getUTCDay() + 6) % 7
+  return new Date(t - diasDesdeLunes * 86_400_000).toISOString().slice(0, 10)
+}
