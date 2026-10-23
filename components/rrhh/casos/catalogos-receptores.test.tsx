@@ -59,6 +59,8 @@ vi.mock('@/lib/rrhh/incapacidades-server', () => ({ getParametrosIncapacidad: as
 vi.mock('@/lib/rrhh/permissions', () => ({ puedeAdministrarPulse: () => false, puedeResolverTramites: () => false }))
 vi.mock('@/lib/rrhh/tramites/plantillas-server', () => ({ getPlantillasConstancia: async () => [] }))
 vi.mock('@/lib/rrhh/pulse/admin-server', () => ({ getPreguntasCatalogo: async () => [] }))
+vi.mock('@/lib/rrhh/permisos-guiado/calendario-config-server', () => ({ leerCalendariosParaCatalogos: async () => null }))
+vi.mock('@/components/rrhh/permisos/calendario-config', () => ({ CalendarioConfig: () => null }))
 vi.mock('@/components/migaja', () => ({ Migaja: () => null }))
 vi.mock('@/components/rrhh/catalogos-view', () => ({ CatalogosView: () => <section aria-label="Catálogos" /> }))
 vi.mock('@/components/rrhh/politicas-view', () => ({ PoliticasView: () => null }))
