@@ -19,8 +19,10 @@ describe('AccesoPruebas', () => {
     const seccion = screen.getByRole('region', { name: 'Acceso de pruebas (solo local)' })
     const botones = within(seccion).getAllByRole('button')
     expect(botones).toHaveLength(USUARIOS_PRUEBA.length)
+    // Correo y descripción juntos: el correo solo no basta, `admin@` también está dentro de `superadmin@`.
     for (const u of USUARIOS_PRUEBA) {
-      expect(within(seccion).getByRole('button', { name: new RegExp(u.email.replace(/\./g, '\\.')) })).toBeTruthy()
+      const nombre = (accesible: string) => accesible.endsWith(`${u.email} · ${u.descripcion}`)
+      expect(within(seccion).getByRole('button', { name: nombre })).toBeTruthy()
     }
   })
 

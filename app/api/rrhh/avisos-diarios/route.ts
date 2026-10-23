@@ -6,18 +6,22 @@ import {
 } from '@/lib/rrhh/avisos-server'
 import { mezclarRondasVencidas } from '@/lib/rrhh/pulse/mezcla-server'
 import { purgarNotificacionesLeidas } from '@/lib/rrhh/notificaciones-server'
+// La única excepción del guardián de aislamiento de casos (lib/rrhh/casos/aislamiento.test.ts).
+import { correrAvisosDeCasos } from '@/lib/rrhh/casos/avisos-casos-server'
 
 /**
  * El disparador automático de los avisos diarios del módulo.
  *
- * Hoy son cuatro trabajos, en este orden:
+ * Hoy son cinco trabajos, en este orden:
  *  1. el aviso de vencimiento de vacaciones;
  *  2. el recordatorio de las evaluaciones enviadas sin firmar;
  *  3. la mezcla de las rondas del Pulse que terminaron por fecha (`rrhh_pulse_mezclar`, sin que
  *     nadie abra la página);
- *  4. la purga de las notificaciones leídas de más de 90 días.
+ *  4. la purga de las notificaciones leídas de más de 90 días;
+ *  5. los avisos genéricos de casos que dejó quien reporta (un caso nuevo, una respuesta): se avisan
+ *     una vez al día y no al momento para que la hora del aviso no delate la del reporte (Ruling 4).
  *
- * Van en UN endpoint y no en cuatro porque el plan de Vercel limita cuántos crons se pueden
+ * Van en UN endpoint y no en cinco porque el plan de Vercel limita cuántos crons se pueden
  * declarar, y porque todos corren a la misma hora: partirlos gastaría cupos para no ganar nada. La
  * mezcla y la purga son independientes de los avisos y entre sí: cada una corre aunque las otras
  * fallen, y su fallo no cancela la respuesta de las demás.
@@ -38,6 +42,7 @@ import { purgarNotificacionesLeidas } from '@/lib/rrhh/notificaciones-server'
 export const dynamic = 'force-dynamic'
 
 const PURGA_FALLO = 'La purga de notificaciones falló'
+const CASOS_FALLO = 'Los avisos de casos fallaron'
 
 export async function GET(request: Request) {
   const secreto = process.env.CRON_SECRET?.trim()
@@ -121,9 +126,19 @@ export async function GET(request: Request) {
     notificaciones = { error: PURGA_FALLO }
   }
 
-  if (!avisos.ok) return NextResponse.json({ error: avisos.error, mezcla, notificaciones }, { status: 500 })
+  // Quinto paso: los avisos de casos. Envuelto como la purga: su fallo no cambia el estado de la
+  // respuesta. Aquí NO se registra nada: el error podría traer datos de un caso, y la etapa ya la dejó
+  // `registrarFallo('corrida')` dentro de casos. El cuerpo lleva solo un texto genérico.
+  let casos: Awaited<ReturnType<typeof correrAvisosDeCasos>> | { error: string }
+  try {
+    casos = await correrAvisosDeCasos()
+  } catch {
+    casos = { error: CASOS_FALLO }
+  }
+
+  if (!avisos.ok) return NextResponse.json({ error: avisos.error, mezcla, notificaciones, casos }, { status: 500 })
   return NextResponse.json({
-    hoy, vencimientos: avisos.vencimientos, firmas: avisos.firmas, mezcla, notificaciones,
+    hoy, vencimientos: avisos.vencimientos, firmas: avisos.firmas, mezcla, notificaciones, casos,
   })
 }
 
