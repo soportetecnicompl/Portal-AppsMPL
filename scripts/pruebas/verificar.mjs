@@ -3,7 +3,7 @@
 //   node scripts/pruebas/verificar.mjs --modo activo  [--base http://localhost:3100]
 //   node scripts/pruebas/verificar.mjs --modo apagado [--base http://localhost:3101]
 //
-// "activo": la pantalla ofrece los seis usuarios, cada uno abre sesión por el endpoint de
+// "activo": la pantalla ofrece los ocho usuarios, cada uno abre sesión por el endpoint de
 // credenciales de NextAuth y ve lo que su rol debe ver (y no lo que no). Los correos ajenos a la
 // lista cerrada no entran.
 // "apagado": la pantalla no dice nada del acceso de pruebas, /api/auth/providers es solo Google y
@@ -101,7 +101,9 @@ async function iniciarSesion(email) {
   return { frasco, status: res.status, location: res.headers.get('location') ?? '', sesion }
 }
 
-const USUARIOS = ['admin', 'analista', 'jefatura', 'colab1', 'colab2', 'auditor'].map(u => `${u}@prueba.local`)
+const USUARIOS = ['admin', 'analista', 'jefatura', 'colab1', 'colab2', 'auditor', 'superadmin', 'receptor'].map(
+  u => `${u}@prueba.local`,
+)
 
 /** Qué tiene que ver cada rol. `ve`: textos que DEBEN estar; `noVe`: que NO; `fuera`: rutas que lo sacan. */
 const ESPERADO = {
@@ -150,6 +152,21 @@ const ESPERADO = {
       '/portales/rrhh/colaboradores': { ve: ['Colaborador Uno', 'Analista'] },
     },
     fuera: ['/portales/rrhh/tramites', '/portales/rrhh/mis-tramites'],
+  },
+  // Sin ficha ni fila en user_portal_access: entra a RRHH solo por is_super_admin (rol admin_rrhh).
+  'superadmin@prueba.local': {
+    paginas: {
+      '/portales/rrhh/colaboradores': { ve: ['Colaborador Uno', 'Receptor'] },
+    },
+  },
+  'receptor@prueba.local': {
+    paginas: {
+      '/portales/rrhh/mi-expediente': {
+        destino: '/portales/rrhh/colaboradores/e0000000-0000-4000-8000-000000000008',
+        ve: ['Receptor', '0000-1991-00008'],
+      },
+    },
+    fuera: ['/portales/rrhh/tramites', '/portales/rrhh/analitica'],
   },
 }
 

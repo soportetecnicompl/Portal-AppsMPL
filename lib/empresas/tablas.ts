@@ -48,6 +48,10 @@ export const TABLAS_CON_EMPRESA = [
   'rrhh_tramite_numeracion',
   // Notificaciones (C1). Entra el día en que se crea, como Pulse y Trámites.
   'rrhh_notificaciones',
+  // Casos (C3): entran el día en que se crean; las hijas se piden por ids de casos ya leídos con ámbito.
+  'rrhh_casos',
+  'rrhh_caso_receptores',
+  'rrhh_caso_receptores_cambios',
   // Permisos guiados. Entran el día en que se crean: la cola de eventos de Google Calendar y el
   // calendario compartido de cada empresa.
   'rrhh_eventos_calendario',
@@ -156,7 +160,11 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // quinto verbo del cliente para dos llamadas sería sobre-ingeniería (juzgado así en la revisión
   // de la Task 2). `aplicarAmbito` sigue siendo el filtro real sobre las dos — no es una lectura
   // sin filtrar, es una escritura que no pasa por el envoltorio.
-  { ruta: 'lib/rrhh/actions.ts', apariciones: 2 },
+  //
+  // `eliminarPuesto`: cuenta `employees` con ese `puesto_id` SIN ámbito, a propósito. Es la guarda
+  // que reemplaza a la llave foránea (`on delete set null`): cualquier persona que apunte al puesto,
+  // de la empresa que sea, impide borrarlo. Devuelve un número (`head: true`), no filas.
+  { ruta: 'lib/rrhh/actions.ts', apariciones: 3 },
   //
   // `correrAvisosDeVencimiento`: recibe `Ambito | null`, y `null` es el camino del CRON que manda
   // los avisos de vencimiento a todo el grupo. `clienteConAmbito` exige un `Ambito` real —el tipo

@@ -26,6 +26,43 @@ describe('las tablas son las del doble del Pulse', () => {
     expect(await sb.rpc('rrhh_tramite_siguiente_numero', { p_empresa_id: 'e' })).toEqual({ data: '2026-0001', error: null })
     expect(doble.rpcs).toEqual([{ nombre: 'rrhh_tramite_siguiente_numero', params: { p_empresa_id: 'e' } }])
   })
+
+  it('un rpc con respuesta propia por nombre; los demás, la de rpcRespuesta', async () => {
+    doble.rpcRespuesta = { data: 'general', error: null }
+    doble.rpcPorNombre.set('leer_algo', { data: [{ id: 'a' }], error: null })
+    expect(await sb.rpc('leer_algo', {})).toEqual({ data: [{ id: 'a' }], error: null })
+    expect(await sb.rpc('escribir_algo', {})).toEqual({ data: 'general', error: null })
+    doble.reiniciar()
+    expect(doble.rpcPorNombre.size).toBe(0)
+  })
+
+  it('peticiones: tablas, rpc y Storage en el orden en que salen, con lo que va en la URL y sin cuerpos', async () => {
+    await sb.from('employees').select('id,empresa_id').eq('id', 'yo').order('id')
+    await sb.from('employees').select('id', { count: 'exact', head: true }).eq('status', 'active')
+    await sb.rpc('crear', { p_secreto: 'cuerpo' })
+    await sb.from('docs').insert({ secreto: 'cuerpo' })
+    await sb.from('docs').update({ secreto: 'cuerpo' }).eq('id', 'd')
+    await sb.storage.from(BUCKET).createSignedUploadUrl('casos/x')
+    await sb.storage.from(BUCKET).upload('casos/x', new Uint8Array([1]))
+    await sb.storage.from(BUCKET).list('casos', { search: 'x' })
+    await sb.storage.from(BUCKET).remove(['casos/x'])
+    await sb.storage.from(BUCKET).createSignedUrl('casos/x', 60)
+    expect(doble.peticiones).toEqual([
+      'GET employees id,empresa_id eq:id=yo',
+      'HEAD employees id eq:status=active',
+      'POST rpc/crear',
+      'POST docs',
+      'PATCH docs eq:id=d',
+      `POST storage/upload/sign/${BUCKET}/casos/x`,
+      `PUT storage/${BUCKET}/casos/x`,
+      `POST storage/list/${BUCKET}`,
+      `DELETE storage/${BUCKET}`,
+      `POST storage/sign/${BUCKET}/casos/x`,
+    ])
+    expect(JSON.stringify(doble.peticiones)).not.toContain('cuerpo')
+    doble.reiniciar()
+    expect(doble.peticiones).toEqual([])
+  })
 })
 
 describe('Storage', () => {
@@ -46,8 +83,19 @@ describe('Storage', () => {
       .toEqual({ data: { signedUrl: 'https://subida.test/a/c.pdf', token: 'tok', path: 'a/c.pdf' }, error: null })
     expect(almacen.borrados).toEqual(['a/b.pdf'])
     // Sin el bucket a propósito: los tests de las acciones comparan `firmadas` con toEqual.
-    expect(almacen.firmadas).toEqual([{ path: 'a/b.pdf', segundos: 60 }])
-    expect(almacen.urlsDeSubida).toEqual([{ bucket: BUCKET, path: 'a/c.pdf' }])
+    expect(almacen.firmadas).toEqual([{ path: 'a/b.pdf', segundos: 60, opciones: undefined }])
+    expect(almacen.urlsDeSubida).toEqual([{ bucket: BUCKET, path: 'a/c.pdf', opciones: undefined }])
+  })
+
+  it('anota las opciones de las URL firmadas', async () => {
+    await sb.storage.from(BUCKET).createSignedUrl('a/b.pdf', 60, { download: 'b.pdf' })
+    await sb.storage.from(BUCKET).createSignedUploadUrl('a/c.pdf', { upsert: true })
+    await sb.storage.from(BUCKET).createSignedUploadUrl('a/d.pdf')
+    expect(almacen.firmadas).toStrictEqual([{ path: 'a/b.pdf', segundos: 60, opciones: { download: 'b.pdf' } }])
+    expect(almacen.urlsDeSubida).toStrictEqual([
+      { bucket: BUCKET, path: 'a/c.pdf', opciones: { upsert: true } },
+      { bucket: BUCKET, path: 'a/d.pdf', opciones: undefined },
+    ])
   })
 
   it('list devuelve el listado cargado y anota la carpeta y la búsqueda', async () => {

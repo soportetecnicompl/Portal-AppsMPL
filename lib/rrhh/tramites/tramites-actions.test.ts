@@ -417,7 +417,7 @@ describe('descargarDocumentoTramite', () => {
     doble.lecturas.set('rrhh_tramites', { data: [fila()], error: null })
     doble.lecturas.set('rrhh_documentos', { data: [{ id: DOC, storage_path: PATH, tramite_id: T1 }], error: null })
     expect(await a.descargarDocumentoTramite(T1, DOC)).toEqual({ ok: true, url: `https://firmada.test/${PATH}` })
-    expect(almacen.firmadas).toEqual([{ path: PATH, segundos: 60 }])
+    expect(almacen.firmadas).toEqual([{ path: PATH, segundos: 60, opciones: undefined }])
   })
 
   it('descargar uno ajeno, o un documento de otro trámite, es "no existe" y no firma nada', async () => {

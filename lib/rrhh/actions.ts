@@ -528,8 +528,29 @@ export async function eliminarPuesto(id: string): Promise<Resultado> {
   const permitido = await exigirBorrado()
   if ('error' in permitido) return permitido
 
+  // Las llaves foráneas NO protegen aquí, y por eso se mira antes: `employees.puesto_id` es
+  // `on delete set null` (borrar dejaría a la gente sin puesto, sin rastro de por qué) y
+  // `rrhh_competencias.puesto_id` es `on delete cascade` (se irían las competencias del puesto y
+  // las respuestas de evaluaciones ya enviadas perderían su competencia). Se cuentan TODAS las
+  // personas, también las dadas de baja: siguen apuntando al puesto. Quien quiera retirarlo sin
+  // más, lo desactiva.
+  const sb = getSupabase()
+  const [personas, competencias] = await Promise.all([
+    sb.from('employees').select('id', { count: 'exact', head: true }).eq('puesto_id', id),
+    sb.from('rrhh_competencias').select('id', { count: 'exact', head: true }).eq('puesto_id', id),
+  ])
+  if (personas.error || competencias.error) {
+    return { error: 'No se pudo comprobar si el puesto está en uso' }
+  }
+  if ((personas.count ?? 0) > 0) {
+    return { error: 'Ese puesto lo ocupa o lo ocupó alguien: desactívalo en vez de eliminarlo' }
+  }
+  if ((competencias.count ?? 0) > 0) {
+    return { error: 'Ese puesto tiene competencias de desempeño: desactívalo en vez de eliminarlo' }
+  }
+
   // El borrado también: es la escritura más difícil de deshacer de las tres.
-  let q = getSupabase().from('rrhh_puestos').delete().eq('id', id)
+  let q = sb.from('rrhh_puestos').delete().eq('id', id)
   q = aplicarAmbito(q, permitido.ambito)
   const error = errorDeEscrituraAcotada(await q.select('id'), 'Ese puesto')
   if (error) return { error }

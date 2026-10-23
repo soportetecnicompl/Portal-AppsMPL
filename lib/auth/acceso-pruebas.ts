@@ -1,5 +1,5 @@
 /**
- * El ACCESO DE PRUEBAS SOLO LOCAL: entrar al portal sin Google, como uno de seis usuarios ficticios,
+ * El ACCESO DE PRUEBAS SOLO LOCAL: entrar al portal sin Google, como uno de ocho usuarios ficticios,
  * contra una base de Supabase que corre en Docker en la misma máquina.
  *
  * Módulo PURO: no toca la base ni la sesión. Toda la decisión de si existe o no está acá y probada
@@ -57,6 +57,8 @@ export const USUARIOS_PRUEBA: readonly UsuarioPrueba[] = [
   { id: '90000000-0000-4000-8000-000000000004', email: 'colab1@prueba.local', nombre: 'Colaborador 1', descripcion: 'colaborador · lo propio' },
   { id: '90000000-0000-4000-8000-000000000005', email: 'colab2@prueba.local', nombre: 'Colaborador 2', descripcion: 'colaborador · lo propio' },
   { id: '90000000-0000-4000-8000-000000000006', email: 'auditor@prueba.local', nombre: 'Auditor', descripcion: 'auditor · todo, solo lectura' },
+  { id: '90000000-0000-4000-8000-000000000007', email: 'superadmin@prueba.local', nombre: 'Super admin', descripcion: 'super admin · sin ficha; edita receptores de casos' },
+  { id: '90000000-0000-4000-8000-000000000008', email: 'receptor@prueba.local', nombre: 'Receptor de casos', descripcion: 'colaborador · receptor de casos en MPL' },
 ] as const
 
 /** Las únicas variables que mira el guard. */

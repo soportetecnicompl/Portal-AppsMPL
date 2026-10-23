@@ -3,6 +3,8 @@
 -- ============================================================
 -- Se corre DESPUES de la migracion, en el SQL Editor de Supabase. SOLO LECTURA.
 -- Devuelve una fila por chequeo; si alguna dice FALLA, la migracion no quedo como se esperaba.
+-- AVISO: desde 20261022000000_rrhh_casos.sql el CHECK de tipos incluye caso_novedad; re-correr la
+-- 20261018 lo quita (si no hay filas de ese tipo), y aqui el chequeo 5 da FALLA a proposito.
 --
 -- No basta con que las cosas existan con el nombre correcto: un trigger con su nombre pero una funcion
 -- vacia, o un check con su nombre pero debilitado, pasarian un chequeo por nombre. Por eso se compara

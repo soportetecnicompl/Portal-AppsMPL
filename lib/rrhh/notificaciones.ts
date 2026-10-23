@@ -31,6 +31,9 @@ export const TIPOS_NOTIFICACION = [
   // Permisos guiados: le toca a RRHH tras el jefe, y el aviso de una salida por trabajo.
   'solicitud_paso_rrhh',
   'salida_registrada',
+  // Casos (C3): el aviso genérico. NO está en `AvisoNotificacion` a propósito: `notificar()` registra el
+  // id de referencia y no puede usarse para casos; sus avisos los arma lib/rrhh/casos.
+  'caso_novedad',
 ] as const
 
 export type TipoNotificacion = (typeof TIPOS_NOTIFICACION)[number]
@@ -162,8 +165,9 @@ export type AvisoNotificacion =
   | { tipo: 'tramite_resuelto'; tipoTramite: TipoTramite; resultado: 'aprobada' | 'rechazada' }
 
 // Una tabla y no el prefijo del nombre: `salida_registrada` es una solicitud aunque no lo diga, y un
-// tipo nuevo sin clase no compila.
-const CLASE_DE: Record<TipoNotificacion, ClaseNotificable> = {
+// tipo nuevo de `AvisoNotificacion` sin clase no compila. Solo esos tipos: `caso_novedad` no tiene
+// clase (no pasa por `notificar()`).
+const CLASE_DE: Record<AvisoNotificacion['tipo'], ClaseNotificable> = {
   solicitud_nueva: 'solicitud',
   solicitud_resuelta: 'solicitud',
   solicitud_paso_rrhh: 'solicitud',
@@ -174,7 +178,8 @@ const CLASE_DE: Record<TipoNotificacion, ClaseNotificable> = {
   tramite_resuelto: 'tramite',
 }
 
-export function claseDe(tipo: TipoNotificacion): ClaseNotificable {
+/** Solo para los tipos de `AvisoNotificacion`: `caso_novedad` no tiene clase (no pasa por `notificar()`). */
+export function claseDe(tipo: AvisoNotificacion['tipo']): ClaseNotificable {
   return CLASE_DE[tipo]
 }
 
@@ -194,6 +199,8 @@ export function hrefDe(tipo: TipoNotificacion): string {
       return '/portales/rrhh/tramites'
     case 'tramite_resuelto':
       return '/portales/rrhh/mis-tramites'
+    case 'caso_novedad':
+      return '/portales/rrhh/casos'
   }
 }
 

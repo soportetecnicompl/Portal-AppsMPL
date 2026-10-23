@@ -1,7 +1,7 @@
 'use client'
 import {
   Activity, BarChart3, BookUser, CalendarDays, CalendarRange, ClipboardList, FileText, FolderTree, HeartPulse, Inbox, LayoutDashboard,
-  Library, Network, UserCheck, UserCircle, Users, Workflow, type LucideIcon,
+  Library, Network, ShieldAlert, UserCheck, UserCircle, Users, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { PortalSidebar, type SeccionMenu } from '@/components/portal-sidebar'
 import { BarraInferiorRrhh } from '@/components/rrhh/barra-inferior'
@@ -38,6 +38,7 @@ const ICONOS: Record<string, LucideIcon> = {
   pulse: Activity,
   'mis-tramites': FileText,
   tramites: Inbox,
+  casos: ShieldAlert,
 }
 
 /**
