@@ -38,16 +38,28 @@ const ETIQUETA: Record<Exclude<TipoGuiado, 'salida_trabajo'>, string> = {
 /** Solo una solicitud aprobada del todo (o la salida, que nace registrada) llega a Google. */
 const LISTAS: readonly EstadoSolicitud[] = ['aprobada', 'registrada']
 
+/**
+ * Los dos eventos, o `null` si la solicitud no está lista o no se puede armar: una diligencia o una
+ * salida sin sus horas, o una salida sin destino (la base lo impide; si llegara, no se inventa nada).
+ */
 export function eventosDe(
   s: SolicitudParaEventos,
 ): { personal: EventoCalendario; compartido: EventoCalendario } | null {
   if (!LISTAS.includes(s.estado)) return null
 
-  const tipo = s.tipo === 'salida_trabajo' ? `Fuera: ${(s.destino ?? '').trim()}` : ETIQUETA[s.tipo]
-  const cuando: Pick<EventoCalendario, 'diaCompleto' | 'conHora'> =
-    s.tipo === 'vacaciones' || s.tipo === 'home_office'
-      ? { diaCompleto: { desde: s.desde, hasta: s.hasta } }
-      : { conHora: { dia: s.desde, horaDesde: s.horaDesde ?? '', horaHasta: s.horaHasta ?? '' } }
+  let cuando: Pick<EventoCalendario, 'diaCompleto' | 'conHora'>
+  if (s.tipo === 'vacaciones' || s.tipo === 'home_office') {
+    cuando = { diaCompleto: { desde: s.desde, hasta: s.hasta } }
+  } else {
+    const horaDesde = (s.horaDesde ?? '').trim()
+    const horaHasta = (s.horaHasta ?? '').trim()
+    if (!horaDesde || !horaHasta) return null
+    cuando = { conHora: { dia: s.desde, horaDesde, horaHasta } }
+  }
+
+  const destino = (s.destino ?? '').trim()
+  if (s.tipo === 'salida_trabajo' && !destino) return null
+  const tipo = s.tipo === 'salida_trabajo' ? `Fuera: ${destino}` : ETIQUETA[s.tipo]
   const motivo = (s.motivo ?? '').trim()
 
   return {

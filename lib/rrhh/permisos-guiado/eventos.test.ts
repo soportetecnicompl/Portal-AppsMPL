@@ -33,6 +33,18 @@ describe('eventosDe', () => {
     }
   })
 
+  it('sin horas en diligencia o salida, o sin destino en la salida, no hay evento que armar', () => {
+    for (const horas of [{ horaDesde: null }, { horaHasta: null }, { horaDesde: undefined }, { horaHasta: '  ' }]) {
+      expect(eventosDe({ ...diligencia, ...horas }), JSON.stringify(horas)).toBeNull()
+      expect(eventosDe({ ...salida, ...horas }), JSON.stringify(horas)).toBeNull()
+    }
+    for (const destino of [null, undefined, '', '   ']) {
+      expect(eventosDe({ ...salida, destino }), String(destino)).toBeNull()
+    }
+    // Vacaciones y Home Office no llevan horas ni destino.
+    expect(eventosDe({ ...vacaciones, destino: null })).not.toBeNull()
+  })
+
   it('aprobada y registrada sí producen los dos eventos', () => {
     expect(eventosDe(vacaciones)).not.toBeNull()
     expect(eventosDe(salida)).not.toBeNull()
