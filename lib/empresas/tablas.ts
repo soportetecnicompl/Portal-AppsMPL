@@ -182,6 +182,17 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // en `guard.ts`: no devuelve datos de nadie. El solicitante sí se lee con ámbito (etapas-server.ts).
   { ruta: 'lib/rrhh/permisos-guiado/guiadas-server.ts', apariciones: 1 },
   //
+  // La cola de eventos de Google Calendar (permisos guiados). Corre DESPUÉS de responder (`after()`) y
+  // desde el cron diario, sin sesión ni ámbito. Dos consultas sin ámbito, a propósito:
+  //  - `leerPersona`: `id,empresa_id,email,first_name,last_name` de UN empleado, por el `employee_id`
+  //    de la solicitud (nunca uno que mande quien llama). Es la lectura que DECIDE la empresa del
+  //    evento —mismo molde que `lib/rrhh/guard.ts`: produce el ámbito, filtrarla sería circular—.
+  //  - `reintentarEventos`: la cola de TODAS las empresas (`id,solicitud_id,empresa_id,estado`), como
+  //    `mezcla-server.ts`. No devuelve datos de nadie: solo ids para reconciliar.
+  // Todo lo demás (la cola de una solicitud y `google_calendarios`) va con
+  // `clienteConAmbito(ambitoUna(<empresa del empleado>))`.
+  { ruta: 'lib/rrhh/permisos-guiado/eventos-server.ts', apariciones: 2 },
+  //
   // Seis consultas de `updateEmployee`, `deleteEmployee`, `assignLicense`, `revokeLicense`,
   // `vincularEquipos` y `asignarConVinculados`, todas revisadas en la Task 2 y la Task 4 y
   // aceptadas como limitaciones reales de la API del cliente, no huecos:
