@@ -99,7 +99,9 @@ function EmpresaCalendario({ empresa }: { empresa: CalendarioDeEmpresa }) {
       </div>
 
       {config.estado === 'sin_permiso' && (
-        <div role="alert" className="bg-warning-10 border border-warning-150/25 rounded-md px-3 py-3 text-sm text-ink-100 space-y-2">
+        // `status` y no `alert`: ya está al cargar la página y puede haber uno por empresa; varias
+        // alertas juntas se anunciarían todas a la vez. `alert` queda para el error de una acción.
+        <div role="status" className="bg-warning-10 border border-warning-150/25 rounded-md px-3 py-3 text-sm text-ink-100 space-y-2">
           <p className="flex items-center gap-2 font-semibold">
             <TriangleAlert className="w-4 h-4 text-warning-150 shrink-0" strokeWidth={2} aria-hidden />
             Google Calendar no está autorizado
@@ -122,8 +124,9 @@ function EmpresaCalendario({ empresa }: { empresa: CalendarioDeEmpresa }) {
               </span>
             </li>
             <li>
-              Crea el calendario «Ausencias MPL», compártelo con la cuenta administradora de Google de la empresa con
-              el permiso «Hacer cambios en los eventos» y pega aquí su ID.
+              Crea el calendario «Ausencias MPL», compártelo con la cuenta configurada como administradora de la
+              integración (admin_subject de la empresa) con el permiso «Hacer cambios en los eventos» y pega aquí su
+              ID. Si se comparte con otra cuenta, Google rechaza los eventos.
             </li>
             <li>Cuando esté autorizado, aprieta Reintentar.</li>
           </ol>

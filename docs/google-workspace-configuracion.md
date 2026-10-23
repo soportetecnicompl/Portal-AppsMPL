@@ -52,7 +52,7 @@ Este paso se repite **una vez por cada tenant de Google Workspace** que vaya a u
 por empresa que tenga Workspace propio).
 
 1. Entrar a `admin.google.com` como super admin de ese tenant.
-2. **Seguridad → Control de acceso y datos → Control de API → Delegación de todo el dominio**
+2. **Seguridad → Acceso y control de datos → Controles de API → Delegación de todo el dominio**
    (en inglés: Security → Access and data control → API controls → Domain-wide delegation).
 3. **Agregar nuevo**. En "ID de cliente" pegar el client ID numérico del paso 3. Si ese client ID
    **ya tiene una entrada** (el tenant ya estaba configurado), no se agrega otra: se **edita** la
@@ -74,6 +74,13 @@ por empresa que tenga Workspace propio).
 5. Autorizar. La consola de Google no avisa si un scope está mal escrito: simplemente esa llamada
    específica va a fallar más adelante con 403. Si algo no funciona después, este es el primer
    lugar para volver a revisar carácter por carácter.
+6. Para los permisos de RRHH, en Google Calendar: crear el calendario «Ausencias MPL» y
+   compartirlo con **la cuenta configurada como administradora de la integración** (el
+   `admin_subject` de la empresa en `google_tenants`) con el permiso **"Hacer cambios en los
+   eventos"**. Los eventos del calendario compartido se escriben suplantando a ESA cuenta: si se
+   comparte con otra, Google los rechaza. Después, un super admin pega su ID (Configuración del
+   calendario → Integrar el calendario → ID del calendario, termina en
+   `@group.calendar.google.com`) en RRHH → Catálogos → Calendario compartido de ausencias.
 
 ## 5. Variables de entorno
 

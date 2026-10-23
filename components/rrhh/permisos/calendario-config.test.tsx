@@ -39,7 +39,10 @@ beforeEach(() => {
 describe('CalendarioConfig', () => {
   it('la pantalla explica qué autorizar cuando falta el permiso', () => {
     render(<CalendarioConfig datos={datos('sin_permiso', { errores: 3 })} />)
-    const aviso = screen.getByRole('alert')
+    // Ya está en la pantalla al cargar: es un estado, no una alerta (con varias empresas no se
+    // anuncian varias alertas juntas).
+    expect(screen.queryByRole('alert')).toBeNull()
+    const aviso = screen.getByRole('status')
     const texto = aviso.textContent ?? ''
     expect(within(aviso).getByText('Google Calendar no está autorizado')).toBeTruthy()
     expect(texto).toContain('Seguridad → Acceso y control de datos → Controles de API → Delegación de todo el dominio')
@@ -48,7 +51,8 @@ describe('CalendarioConfig', () => {
     expect(within(aviso).getByText(SCOPES.join(','))).toBeTruthy()
     expect(texto).toContain('Si pegas solo calendar.events, reemplazas los otros tres y dejas de gestionar usuarios y licencias desde IT Manager.')
     expect(texto).toContain('Crea el calendario «Ausencias MPL»')
-    expect(texto).toContain('«Hacer cambios en los eventos»')
+    expect(texto).toContain(
+      'compártelo con la cuenta configurada como administradora de la integración (admin_subject de la empresa) con el permiso «Hacer cambios en los eventos»')
     expect(texto).toContain('pega aquí su ID')
   })
 

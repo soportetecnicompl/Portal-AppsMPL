@@ -30,12 +30,16 @@ const ID_VACIO = 'Escribe el ID del calendario.'
 const ID_CON_ESPACIOS = 'El ID del calendario no lleva espacios.'
 const ID_INVALIDO =
   'El ID del calendario no tiene un formato válido: cópialo de la configuración del calendario en Google.'
+const ID_SIN_ARROBA = 'Pega el ID del calendario «Ausencias MPL», que termina en @group.calendar.google.com.'
 
 /**
  * Lo que se acepta como id de un calendario de Google: de 5 a 256 caracteres entre letras, dígitos y
  * `. _ % + @ -`. Cubre el id de un calendario secundario (`c_<hex>@group.calendar.google.com`, el
  * caso real de "Ausencias MPL") y el de un calendario personal (un correo). No comprueba que exista:
  * eso lo dice Google la primera vez que se escribe un evento.
+ *
+ * Además tiene que llevar `@`: así se rechaza `primary` (el alias del calendario personal de la cuenta
+ * que suplanta, que NO es el compartido) y cualquier pegado a medias del id.
  */
 const FORMATO_ID = /^[A-Za-z0-9._%+@-]{5,256}$/
 
@@ -44,7 +48,8 @@ const entradaSchema = z.strictObject({
   calendarId: z.string({ error: ID_VACIO })
     .min(1, { error: ID_VACIO })
     .refine(v => !/\s/.test(v), { error: ID_CON_ESPACIOS, abort: true })
-    .regex(FORMATO_ID, { error: ID_INVALIDO }),
+    .regex(FORMATO_ID, { error: ID_INVALIDO })
+    .refine(v => v.includes('@'), { error: ID_SIN_ARROBA }),
 })
 
 type Fallo = { ok: false; error: string }

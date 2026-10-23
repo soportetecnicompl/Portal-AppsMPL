@@ -166,6 +166,17 @@ describe('guardarCalendarioCompartido', () => {
     expect(m.escrituras).toEqual([])
   })
 
+  it.each([
+    ['es "primary" (el calendario personal de la cuenta, no el compartido)', 'primary'],
+    ['no tiene @', 'c_0a1b2c3d4e5f'],
+  ])('un id que %s falla con el mensaje fijo y no escribe', async (_n, id) => {
+    expect(await guardarCalendarioCompartido(EMPRESA_A, id)).toEqual({
+      ok: false,
+      error: 'Pega el ID del calendario «Ausencias MPL», que termina en @group.calendar.google.com.',
+    })
+    expect(m.escrituras).toEqual([])
+  })
+
   it('un id que no es texto falla sin escribir', async () => {
     expect(await guardarCalendarioCompartido(EMPRESA_A, 42 as unknown as string))
       .toEqual({ ok: false, error: 'Escribe el ID del calendario.' })
@@ -284,6 +295,11 @@ describe('reintentarEventosDeEmpresa', () => {
     m.contexto = { ambito: ambitoUna(EMPRESA_B), empresas: [{ id: EMPRESA_A, nombre: 'MPL' }, { id: EMPRESA_B, nombre: 'AISA' }] }
     expect(await reintentarEventosDeEmpresa(EMPRESA_A)).toEqual(EMPRESA_INVALIDA)
     expect(m.escrituras).toEqual([])
+  })
+
+  it('el guard va ANTES de leer la entrada: admin_rrhh con una empresa inválida recibe el error del guard', async () => {
+    m.usuario = conRol('admin_rrhh')
+    expect(await reintentarEventosDeEmpresa('x')).toEqual(SOLO_SUPER_ADMIN)
   })
 
   it('una fila que una corrida del cron tomó en el medio no se pisa', async () => {
