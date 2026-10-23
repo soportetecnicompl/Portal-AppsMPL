@@ -7,7 +7,8 @@ import type { TipoGuiado } from './etapas'
  * lleva a Google vive en `eventos-server.ts`.
  *
  * Dos destinos:
- *  - el calendario PERSONAL del colaborador, con el motivo en la descripción;
+ *  - el calendario PERSONAL del colaborador, con el motivo en la descripción y PRIVADO (solo el dueño
+ *    ve el detalle, aunque el dominio comparta "todos los detalles" de los calendarios);
  *  - el calendario COMPARTIDO de la empresa ("Ausencias MPL"), con solo la persona y el tipo. Nunca
  *    lleva descripción (ni motivo): lo ve toda la empresa. En "Salgo por trabajo" el destino va en el
  *    título, porque es lo que el equipo necesita saber.
@@ -63,7 +64,7 @@ export function eventosDe(
   const motivo = (s.motivo ?? '').trim()
 
   return {
-    personal: { titulo: tipo, ...(motivo ? { descripcion: motivo } : {}), ...cuando },
+    personal: { titulo: tipo, ...(motivo ? { descripcion: motivo } : {}), privado: true, ...cuando },
     compartido: { titulo: `${s.colaborador.trim()}, ${tipo}`, ...cuando },
   }
 }

@@ -20,6 +20,12 @@ export interface EventoCalendario {
   diaCompleto?: { desde: string; hasta: string }
   /** Horas 'HH:MM' u 'HH:MM:SS', en hora de Honduras. */
   conHora?: { dia: string; horaDesde: string; horaHasta: string }
+  /**
+   * `visibility: 'private'`: solo el dueño del calendario ve el título y la descripción. Lo lleva el
+   * evento personal, que tiene el motivo (en un dominio donde se comparten "todos los detalles", los
+   * compañeros lo verían). Sin la marca no se manda la clave: queda la visibilidad por defecto.
+   */
+  privado?: boolean
 }
 
 export type ResultadoCrear = { ok: true; id: string } | { ok: false; error: string; sinPermiso: boolean }
@@ -41,6 +47,12 @@ const ID_INVALIDO = 'El id del evento no es válido.'
 /** Topes de Google para el título y la descripción: se recorta antes de que Google rechace. */
 const MAX_TITULO = 1024
 const MAX_DESCRIPCION = 8000
+
+/**
+ * Tiempo máximo de cada llamada a Calendar. Sin él, un Google colgado deja colgada la función (el
+ * `after()` de una acción o el cron). Vencerlo cuenta como un corte de red: fallo reintentable.
+ */
+const TIEMPO_MAXIMO_MS = 10_000
 
 /** Lo que Calendar acepta como id de evento: base32hex en minúsculas, de 5 a 1024 caracteres. */
 const ID_EVENTO = /^[a-v0-9]{5,1024}$/
@@ -165,8 +177,10 @@ export async function crearEvento(args: {
         ...(evento.descripcion !== undefined
           ? { description: evento.descripcion.slice(0, MAX_DESCRIPCION) }
           : {}),
+        ...(evento.privado === true ? { visibility: 'private' } : {}),
         ...tiempos,
       }),
+      signal: AbortSignal.timeout(TIEMPO_MAXIMO_MS),
     })
   } catch {
     return { ok: false, error: SIN_RED, sinPermiso: false }
@@ -205,6 +219,7 @@ export async function borrarEvento(args: {
     respuesta = await fetch(`${urlEventos(calendarId)}/${encodeURIComponent(eventId)}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${acceso.token}` },
+      signal: AbortSignal.timeout(TIEMPO_MAXIMO_MS),
     })
   } catch {
     return { ok: false, error: SIN_RED }

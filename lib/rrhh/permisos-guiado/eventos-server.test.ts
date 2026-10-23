@@ -186,7 +186,10 @@ describe('sincronizarEventos: crear', () => {
       tenant: tenantDe(EMPRESA_A),
       propietario: 'ana@mpl.hn',
       calendarId: 'primary',
-      evento: { titulo: 'Vacaciones', descripcion: 'Viaje familiar', diaCompleto: { desde: '2026-11-02', hasta: '2026-11-04' } },
+      evento: {
+        titulo: 'Vacaciones', descripcion: 'Viaje familiar', privado: true,
+        diaCompleto: { desde: '2026-11-02', hasta: '2026-11-04' },
+      },
       idCliente: idClienteDe(String(personal.id)),
     })
     expect(m.crearEvento).toHaveBeenCalledWith({

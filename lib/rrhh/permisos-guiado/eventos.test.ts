@@ -54,6 +54,7 @@ describe('eventosDe', () => {
     expect(eventosDe(vacaciones)!.personal).toEqual({
       titulo: 'Vacaciones',
       descripcion: 'Viaje familiar a Copán',
+      privado: true,
       diaCompleto: { desde: '2026-11-02', hasta: '2026-11-06' },
     })
     expect(eventosDe(diligencia)!.personal.descripcion).toBe('Cita en el banco')
@@ -62,6 +63,14 @@ describe('eventosDe', () => {
   it('el personal sin motivo no lleva descripción', () => {
     for (const motivo of ['', '   ', null, undefined]) {
       expect(eventosDe({ ...homeOffice, motivo })!.personal).not.toHaveProperty('descripcion')
+    }
+  })
+
+  it('el personal es privado (lleva el motivo); el compartido no lleva la marca', () => {
+    for (const s of [vacaciones, homeOffice, diligencia, salida, { ...homeOffice, motivo: '' }]) {
+      const r = eventosDe(s)!
+      expect(r.personal.privado, s.tipo).toBe(true)
+      expect(r.compartido, s.tipo).not.toHaveProperty('privado')
     }
   })
 

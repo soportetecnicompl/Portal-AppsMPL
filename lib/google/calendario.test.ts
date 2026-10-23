@@ -81,6 +81,36 @@ describe('crearEvento', () => {
     })
   })
 
+  // El personal lleva el motivo: en dominios donde los compañeros ven "todos los detalles" de los
+  // calendarios ajenos, sin `visibility: 'private'` lo verían.
+  it('un evento privado se manda con visibility private', async () => {
+    fetchMock.mockResolvedValue(respuesta(200, { id: 'ev-1' }))
+
+    await crearEvento({
+      tenant: TENANT, propietario: CORREO, calendarId: 'primary',
+      evento: { ...VACACIONES, descripcion: 'Motivo', privado: true },
+    })
+
+    expect(cuerpoEnviado()).toEqual({
+      summary: 'Vacaciones',
+      description: 'Motivo',
+      visibility: 'private',
+      start: { date: '2026-11-02' },
+      end: { date: '2026-11-05' },
+    })
+  })
+
+  it('sin privado (o en false) el cuerpo no lleva visibility', async () => {
+    fetchMock.mockResolvedValue(respuesta(200, { id: 'ev-1' }))
+
+    await crearEvento({ tenant: TENANT, propietario: CORREO, calendarId: 'primary', evento: { ...VACACIONES, privado: false } })
+    await crearEvento({ tenant: TENANT, propietario: CORREO, calendarId: 'primary', evento: VACACIONES })
+
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(JSON.parse((init as RequestInit).body as string)).not.toHaveProperty('visibility')
+    }
+  })
+
   it('sin idCliente el cuerpo no lleva id', async () => {
     fetchMock.mockResolvedValue(respuesta(200, { id: 'ev-1' }))
 
@@ -346,6 +376,33 @@ describe('crearEvento', () => {
 
     expect(r).toMatchObject({ ok: false, sinPermiso: false })
     expect(JSON.stringify(r)).not.toContain(TOKEN)
+  })
+})
+
+describe('tiempo máximo de cada llamada a Calendar', () => {
+  it('crear y borrar mandan un AbortSignal de 10 s', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    fetchMock.mockResolvedValueOnce(respuesta(200, { id: 'ev-1' })).mockResolvedValueOnce(respuesta(204))
+
+    await crearEvento({ tenant: TENANT, propietario: CORREO, calendarId: 'primary', evento: VACACIONES })
+    await borrarEvento({ tenant: TENANT, propietario: CORREO, calendarId: 'primary', eventId: 'ev-1' })
+
+    expect(timeout.mock.calls).toEqual([[10_000], [10_000]])
+    const senales = timeout.mock.results.map(r => r.value)
+    expect(fetchMock.mock.calls.map(([, init]) => (init as RequestInit).signal)).toEqual(senales)
+    expect(senales[0]).toBeInstanceOf(AbortSignal)
+    timeout.mockRestore()
+  })
+
+  it('una llamada que vence es un fallo de red reintentable, con texto fijo', async () => {
+    const vencida = Object.assign(new Error(`The operation was aborted due to timeout ${TOKEN}`), { name: 'TimeoutError' })
+    fetchMock.mockRejectedValue(vencida)
+
+    const c = await crearEvento({ tenant: TENANT, propietario: CORREO, calendarId: 'primary', evento: VACACIONES })
+    const b = await borrarEvento({ tenant: TENANT, propietario: CORREO, calendarId: 'primary', eventId: 'ev-1' })
+
+    expect(c).toEqual({ ok: false, error: 'No se pudo conectar con Google Calendar.', sinPermiso: false })
+    expect(b).toEqual({ ok: false, error: 'No se pudo conectar con Google Calendar.' })
   })
 })
 
