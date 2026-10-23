@@ -2,7 +2,7 @@ import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { ambitoUna } from '@/lib/empresas/ambito'
 import { clienteConAmbito, type ClienteConAmbito } from '@/lib/empresas/cliente'
-import { borrarEvento, crearEvento, type EventoCalendario } from '@/lib/google/calendario'
+import { borrarEvento, crearEvento, SIN_PERMISO, type EventoCalendario } from '@/lib/google/calendario'
 import { tenantDeEmpresa } from '@/lib/google/tenants'
 import type { TenantGoogle } from '@/lib/google/tipos'
 import type { EstadoSolicitud } from '../estados-solicitud'
@@ -220,12 +220,22 @@ async function deshacerSiSeCancelo(
 }
 
 /**
+ * El calendario personal solo existe si el correo es del dominio del tenant: Google no deja suplantar a
+ * una cuenta de otro dominio, y la fila quedaría en `error` gastando sus intentos para nada.
+ */
+function correoDelDominio(ctx: Contexto): string | null {
+  const dominio = ctx.tenant.dominio.trim().toLowerCase()
+  const correo = ctx.persona.correo
+  return correo && dominio && correo.endsWith(`@${dominio}`) ? correo : null
+}
+
+/**
  * Las filas que faltan, en `pendiente`. Un insert que falla —también el de la fila que una corrida
  * simultánea acaba de insertar (unique por solicitud y destino)— no corta: quien llama relee.
  */
 async function asegurarFilas(ctx: Contexto, solicitudId: string, existentes: FilaEvento[], compartido: string | null) {
   const quiero: { destino: Destino; calendar_id: string }[] = []
-  if (ctx.persona.correo) quiero.push({ destino: 'personal', calendar_id: 'primary' })
+  if (correoDelDominio(ctx)) quiero.push({ destino: 'personal', calendar_id: 'primary' })
   if (compartido) quiero.push({ destino: 'compartido', calendar_id: compartido })
   for (const q of quiero) {
     if (existentes.some(f => f.destino === q.destino)) continue
@@ -264,8 +274,10 @@ async function crearFaltantes(
 /**
  * Pasa a `borrar` todo lo que pudo llegar a Google (también lo `pendiente` o en `error`: pudo crearse
  * sin anotarse) con los intentos en cero, y borra. Un evento que Google ya no tiene cuenta como borrado.
+ * Devuelve `true` si Google dijo que el scope no está autorizado: como al crear, el resto de la empresa
+ * no se intenta en esta corrida (no gasta intentos). El fallo queda en `ultimo_error` con el texto fijo.
  */
-async function borrarTodos(ctx: Contexto, solicitudId: string): Promise<void> {
+async function borrarTodos(ctx: Contexto, solicitudId: string): Promise<boolean> {
   for (const fila of await leerFilas(ctx, solicitudId)) {
     if (fila.estado === 'pendiente' || fila.estado === 'creado' || fila.estado === 'error') {
       await escribirSiSigue(ctx, fila, { estado: 'borrar', intentos: 0 }, { estado: fila.estado })
@@ -289,7 +301,9 @@ async function borrarTodos(ctx: Contexto, solicitudId: string): Promise<void> {
       r.ok ? { estado: 'borrado', ultimo_error: null } : { ultimo_error: r.error.slice(0, MAX_ERROR) },
       tomada(fila),
     )
+    if (!r.ok && r.error === SIN_PERMISO) return true
   }
+  return false
 }
 
 /**
@@ -323,9 +337,11 @@ async function sincronizarCon(solicitudId: string, apagadas: Set<string>): Promi
     if (await crearFaltantes(ctx, s.id, eventos)) apagadas.add(persona.empresaId)
     // Una cancelación o un rechazo pudo llegar mientras se creaban: lo que se creó se borra ya.
     const despues = await leerSolicitud(s.id)
-    if (despues && TERMINALES.includes(despues.estado)) await borrarTodos(ctx, s.id)
+    if (despues && TERMINALES.includes(despues.estado) && (await borrarTodos(ctx, s.id))) {
+      apagadas.add(persona.empresaId)
+    }
   } else if (TERMINALES.includes(s.estado)) {
-    await borrarTodos(ctx, s.id)
+    if (await borrarTodos(ctx, s.id)) apagadas.add(persona.empresaId)
   } else if (s.estado === 'aprobada' || s.estado === 'registrada') {
     // Lista pero sin datos para armar el evento (horas o destino): nada que mandar.
     return 'imposible'

@@ -118,16 +118,21 @@ vi.mock('@/lib/supabase/server', () => {
   return { getSupabase: () => cliente }
 })
 vi.mock('@/lib/google/tenants', () => ({ tenantDeEmpresa: m.tenantDeEmpresa }))
-vi.mock('@/lib/google/calendario', () => ({ crearEvento: m.crearEvento, borrarEvento: m.borrarEvento }))
+vi.mock('@/lib/google/calendario', () => ({
+  crearEvento: m.crearEvento,
+  borrarEvento: m.borrarEvento,
+  SIN_PERMISO: 'Google Calendar no está autorizado (texto fijo de prueba).',
+}))
 
 const {
   sincronizarEventos, reintentarEventos, barrerSolicitudesSinEventos, MAX_INTENTOS, MAX_LOTE, SIN_DESTINO,
   SIN_SOLICITUD, VENTANA_BARRIDO_DIAS,
 } = await import('./eventos-server')
 const { idClienteDe } = await import('./eventos')
+const { SIN_PERMISO } = await import('@/lib/google/calendario')
 
 const tenantDe = (empresa: string) => ({
-  id: `t-${empresa}`, empresa_id: empresa, dominio: 'mpl.hn', admin_subject: 'admin@mpl.hn',
+  id: `t-${empresa}`, empresa_id: empresa, dominio: empresa === EMPRESA_B ? 'ACC.hn' : 'mpl.hn', admin_subject: 'admin@mpl.hn',
   ou_por_defecto: '/', activo: true,
 })
 
@@ -323,6 +328,20 @@ describe('sincronizarEventos: crear', () => {
     await sincronizarEventos(SOL)
     expect(m.borrarEvento).not.toHaveBeenCalled()
     expect(eventoDe('personal')).toMatchObject({ estado: 'borrar', intentos: 1, ultimo_error: SIN_DESTINO })
+  })
+
+  it('un correo de otro dominio que el del tenant no tiene calendario personal: solo el compartido', async () => {
+    for (const email of ['ana@gmail.com', 'ana@mpl.hn.evil.com', 'ana@xmpl.hn']) {
+      m.tablas.employees[0]!.email = email
+      m.tablas.rrhh_eventos_calendario = []
+      m.crearEvento.mockClear()
+
+      await sincronizarEventos(SOL)
+
+      // Sin fila personal: no queda en error gastando intentos (Google no deja suplantar fuera del dominio).
+      expect(eventos().map(f => f.destino), email).toEqual(['compartido'])
+      expect(m.crearEvento.mock.calls.map(c => c[0].propietario), email).toEqual(['admin@mpl.hn'])
+    }
   })
 
   it('sin tenant no hace nada y no lanza', async () => {
@@ -574,6 +593,36 @@ describe('sincronizarEventos: borrar', () => {
       expect(eventoDe('personal')).toMatchObject({ estado: 'creado', intentos: 2 })
       expect(m.borrarEvento).not.toHaveBeenCalled()
     })
+  })
+
+  it('un borrado rechazado por falta de permiso apaga la empresa: no gasta los intentos del resto', async () => {
+    await sincronizarEventos(SOL)
+    m.tablas.rrhh_solicitudes = [solicitud({ estado: 'cancelada' })]
+    m.borrarEvento.mockResolvedValue({ ok: false, error: SIN_PERMISO })
+
+    await sincronizarEventos(SOL)
+
+    expect(m.borrarEvento).toHaveBeenCalledTimes(1)
+    const intentada = eventos().find(f => f.intentos === 1)!
+    expect(intentada).toMatchObject({ estado: 'borrar', ultimo_error: SIN_PERMISO })
+    expect(eventos().find(f => f !== intentada)).toMatchObject({ estado: 'borrar', intentos: 0 })
+  })
+
+  it('en el reintento, un borrado sin permiso deja a las demás solicitudes de esa empresa en espera', async () => {
+    m.tablas.google_calendarios = []
+    m.tablas.rrhh_solicitudes = [solicitud({ estado: 'cancelada' }), solicitud({ id: SOL2, estado: 'cancelada' })]
+    m.tablas.rrhh_eventos_calendario = [
+      { id: crypto.randomUUID(), solicitud_id: SOL, empresa_id: EMPRESA_A, destino: 'personal', google_event_id: 'e1',
+        calendar_id: 'primary', estado: 'borrar', intentos: 0, ultimo_error: null, actualizado_el: ANTES },
+      { id: crypto.randomUUID(), solicitud_id: SOL2, empresa_id: EMPRESA_A, destino: 'personal', google_event_id: 'e2',
+        calendar_id: 'primary', estado: 'borrar', intentos: 0, ultimo_error: null, actualizado_el: '2026-10-02T00:00:00.000Z' },
+    ]
+    m.borrarEvento.mockResolvedValue({ ok: false, error: SIN_PERMISO })
+
+    expect(await reintentarEventos(10)).toEqual({ procesados: 1 })
+
+    expect(m.borrarEvento).toHaveBeenCalledTimes(1)
+    expect(eventoDe('personal', SOL2)).toMatchObject({ estado: 'borrar', intentos: 0 })
   })
 
   it('una solicitud cancelada sin eventos no llama a Google', async () => {

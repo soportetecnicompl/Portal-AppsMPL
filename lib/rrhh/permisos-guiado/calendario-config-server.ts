@@ -4,6 +4,7 @@ import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { SIN_PERMISO } from '@/lib/google/calendario'
 import { esSuperAdminActivo } from '@/lib/portal-admin/guard'
 import { getSupabase } from '@/lib/supabase/server'
+import { MAX_INTENTOS } from './eventos-server'
 
 /**
  * El calendario compartido "Ausencias MPL" de cada empresa (`google_calendarios`) y el estado de la
@@ -11,9 +12,14 @@ import { getSupabase } from '@/lib/supabase/server'
  *
  * ── La autorización se DERIVA de la cola ──
  * No hay una llamada a Google que pregunte "¿está autorizado?". Cuando falta el scope, la cola deja
- * sus filas en `error` con el texto fijo `SIN_PERMISO` de `lib/google/calendario.ts`; si hay al menos
- * una así en la empresa, la pantalla dice qué autorizar. Cuando el administrador autoriza y alguien
- * reintenta, esas filas salen de `error` y el aviso desaparece solo.
+ * sus filas en `error` (al crear) o en `borrar` (al borrar) con el texto fijo `SIN_PERMISO` de
+ * `lib/google/calendario.ts`; si hay al menos una así en la empresa, la pantalla dice qué autorizar.
+ * Cuando el administrador autoriza y alguien reintenta, esas filas salen y el aviso desaparece solo.
+ *
+ * ── Atascadas ──
+ * Una fila "atascada" es la que la cola ya no va a intentar sola: en `error`, o en `borrar` con los
+ * intentos agotados (`MAX_INTENTOS`). Las dos cuentan como error en la pantalla y las dos las reinicia
+ * "Reintentar"; un `borrar` que todavía tiene intentos lo sigue llevando la cola.
  *
  * Todo con `clienteConAmbito(ambitoUna(empresa))`, salvo el upsert: ver `escribirCalendario`.
  * Ningún mensaje de la base sale de acá: los fallos lanzan con texto fijo.
@@ -48,25 +54,42 @@ export interface CalendarioDeEmpresa {
 /** Lo que la pantalla de Catálogos le pasa a la sección: `ok: false` es "no se pudo leer". */
 export type CalendariosCatalogos = { ok: false } | { ok: true; empresas: CalendarioDeEmpresa[] }
 
+type FilaCola = { id: string; estado: 'error' | 'borrar'; intentos: number; ultimo_error: string | null }
+
+/**
+ * Las filas de la empresa en `error` (hasta `tope`) y TODAS sus filas en `borrar` (hasta
+ * `TOPE_ERRORES`), para separar las agotadas. Lanza `NO_SE_PUDO_LEER`.
+ */
+async function leerErroresYBorrados(db: ReturnType<typeof clienteConAmbito>, tope: number) {
+  const columnas = 'id,estado,intentos,ultimo_error'
+  const [errores, borrados] = await Promise.all([
+    db.tabla(TABLA_EVENTOS, columnas).eq('estado', 'error').limit(tope),
+    db.tabla(TABLA_EVENTOS, columnas).eq('estado', 'borrar').limit(TOPE_ERRORES),
+  ])
+  if (errores.error || borrados.error) throw new Error(NO_SE_PUDO_LEER)
+  const enError = ((errores.data ?? []) as FilaCola[]).filter(f => f.estado === 'error')
+  const enBorrar = ((borrados.data ?? []) as FilaCola[]).filter(f => f.estado === 'borrar')
+  return { enError, enBorrar, borradosAgotados: enBorrar.filter(f => f.intentos >= MAX_INTENTOS) }
+}
+
 /** El calendario compartido de una empresa y el estado de su autorización. Lanza `NO_SE_PUDO_LEER`. */
 export async function getCalendarioCompartido(empresaId: string): Promise<CalendarioCompartido> {
   const db = clienteConAmbito(ambitoUna(empresaId))
-  const [config, errores] = await Promise.all([
+  const [config, cola] = await Promise.all([
     db.tabla('google_calendarios', 'calendar_id,activo').maybeSingle(),
-    db.tabla(TABLA_EVENTOS, 'ultimo_error').eq('estado', 'error').limit(TOPE_ERRORES),
+    leerErroresYBorrados(db, TOPE_ERRORES),
   ])
-  if (config.error || errores.error) throw new Error(NO_SE_PUDO_LEER)
+  if (config.error) throw new Error(NO_SE_PUDO_LEER)
 
   const fila = config.data as { calendar_id: string | null; activo: boolean } | null
-  const filas = (errores.data ?? []) as { ultimo_error: string | null }[]
-  const estado: EstadoCalendario = filas.some(f => f.ultimo_error === SIN_PERMISO)
-    ? 'sin_permiso'
-    : filas.length > 0 ? 'con_errores' : 'al_dia'
+  const atascadas = [...cola.enError, ...cola.borradosAgotados]
+  const sinPermiso = [...cola.enError, ...cola.enBorrar].some(f => f.ultimo_error === SIN_PERMISO)
+  const estado: EstadoCalendario = sinPermiso ? 'sin_permiso' : atascadas.length > 0 ? 'con_errores' : 'al_dia'
   return {
     calendarId: fila?.calendar_id ?? null,
     activo: fila?.activo === true,
     estado,
-    errores: filas.length,
+    errores: atascadas.length,
   }
 }
 
@@ -116,20 +139,20 @@ export async function escribirCalendario(empresaId: string, calendarId: string):
 }
 
 /**
- * Vuelve a 0 los `intentos` de las filas en `error` de la empresa (hasta `TOPE_REINTENTO`), para que
- * la próxima corrida del cron las vuelva a intentar aunque hayan llegado al máximo. Cada escritura va
- * con la condición del estado y los intentos que se leyeron: una fila que una corrida tomó en el
- * medio no se pisa. Devuelve cuántas quedaron en 0. Lanza `NO_SE_PUDO_LEER` si la lectura falla.
+ * Vuelve a 0 los `intentos` de las filas atascadas de la empresa —en `error`, o en `borrar` con los
+ * intentos agotados— (hasta `TOPE_REINTENTO`), para que la próxima corrida del cron las vuelva a
+ * intentar. Cada escritura va con la condición del estado y los intentos que se leyeron: una fila que
+ * una corrida tomó en el medio no se pisa. Devuelve cuántas quedaron en 0. Lanza `NO_SE_PUDO_LEER`.
  */
 export async function reiniciarIntentosConError(empresaId: string): Promise<number> {
   const db = clienteConAmbito(ambitoUna(empresaId))
-  const { data, error } = await db.tabla(TABLA_EVENTOS, 'id,intentos').eq('estado', 'error').limit(TOPE_REINTENTO)
-  if (error) throw new Error(NO_SE_PUDO_LEER)
+  const cola = await leerErroresYBorrados(db, TOPE_REINTENTO)
+  const atascadas = [...cola.enError, ...cola.borradosAgotados].slice(0, TOPE_REINTENTO)
 
   const ahora = new Date().toISOString()
-  const resultados = await Promise.all(((data ?? []) as { id: string; intentos: number }[]).map(async f => {
+  const resultados = await Promise.all(atascadas.map(async f => {
     const fallo = await db.escribir(TABLA_EVENTOS, f.id, { intentos: 0, actualizado_el: ahora }, SUJETO, {
-      estado: 'error', intentos: String(f.intentos),
+      estado: f.estado, intentos: String(f.intentos),
     })
     return fallo === null
   }))

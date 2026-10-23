@@ -27,13 +27,20 @@ vi.mock('@/lib/portal-admin/queries', () => ({
 vi.mock('@/lib/supabase/server', () => {
   class Consulta {
     private filtros: ((f: Record<string, unknown>) => boolean)[] = []
+    private estado = ''
     constructor(private readonly tabla: string) {}
     select() { return this }
-    eq(c: string, v: unknown) { this.filtros.push(f => String(f[c]) === String(v)); return this }
+    eq(c: string, v: unknown) {
+      if (c === 'estado') this.estado = String(v)
+      this.filtros.push(f => String(f[c]) === String(v))
+      return this
+    }
     in(c: string, vs: unknown[]) { this.filtros.push(f => vs.map(String).includes(String(f[c]))); return this }
     limit() { return this }
     private correr() {
-      if (m.fallas.has(this.tabla)) return { data: null, error: { message: 'secreto de la base' } }
+      if (m.fallas.has(this.tabla) || m.fallas.has(`${this.tabla}@${this.estado}`)) {
+        return { data: null, error: { message: 'secreto de la base' } }
+      }
       const filas = (m.tablas[this.tabla] ?? []).filter(f => this.filtros.every(p => p(f)))
       return { data: filas.map(f => ({ ...f })), error: null }
     }
@@ -87,6 +94,20 @@ describe('getCalendarioCompartido', () => {
       .toMatchObject({ estado: 'sin_permiso', errores: 2 })
   })
 
+  it('un borrado que agotó sus intentos cuenta como error; uno que todavía se intenta, no', async () => {
+    m.tablas.rrhh_eventos_calendario = [
+      { ...error(EMPRESA_A, 'Google Calendar respondió 503.'), estado: 'borrar', intentos: 8 },
+      { ...error(EMPRESA_A, 'Google Calendar respondió 503.'), estado: 'borrar', intentos: 7 },
+      { ...error(EMPRESA_B, 'Google Calendar respondió 503.'), estado: 'borrar', intentos: 8 },
+    ]
+    expect(await getCalendarioCompartido(EMPRESA_A)).toMatchObject({ estado: 'con_errores', errores: 1 })
+  })
+
+  it('un borrado rechazado por falta de permiso marca la empresa sin permiso', async () => {
+    m.tablas.rrhh_eventos_calendario = [{ ...error(EMPRESA_A, SIN_PERMISO), estado: 'borrar', intentos: 2 }]
+    expect(await getCalendarioCompartido(EMPRESA_A)).toMatchObject({ estado: 'sin_permiso' })
+  })
+
   it('errores de otra clase no son falta de permiso', async () => {
     m.tablas.rrhh_eventos_calendario = [error(EMPRESA_A, 'Google Calendar respondió 500.')]
     expect(await getCalendarioCompartido(EMPRESA_A)).toMatchObject({ estado: 'con_errores', errores: 1 })
@@ -102,7 +123,7 @@ describe('getCalendarioCompartido', () => {
     expect(await getCalendarioCompartido(EMPRESA_A)).toMatchObject({ estado: 'al_dia', errores: 0 })
   })
 
-  it.each(['google_calendarios', 'rrhh_eventos_calendario'])(
+  it.each(['google_calendarios', 'rrhh_eventos_calendario', 'rrhh_eventos_calendario@error', 'rrhh_eventos_calendario@borrar'])(
     'si la base falla al leer %s, lanza un error fijo sin el mensaje de la base', async tabla => {
       m.fallas.add(tabla)
       await expect(getCalendarioCompartido(EMPRESA_A)).rejects.toThrow('No se pudo leer la configuración del calendario.')

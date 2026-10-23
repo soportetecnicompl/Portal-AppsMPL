@@ -259,19 +259,24 @@ describe('reintentarEventosDeEmpresa', () => {
       evento(EMPRESA_A, 'pendiente', 2),
       evento(EMPRESA_A, 'borrar', 8),
       evento(EMPRESA_B, 'error', 8),
+      evento(EMPRESA_A, 'borrar', 3),
+      evento(EMPRESA_B, 'borrar', 8),
     ]
   }
   const intentos = () => m.tablas.rrhh_eventos_calendario.map(f => [f.empresa_id, f.estado, f.intentos])
 
-  it('reintentar vuelve intentos a 0 solo de las filas en error de esa empresa', async () => {
+  it('reintentar vuelve intentos a 0 de las filas en error y de los borrados agotados, solo de esa empresa', async () => {
     sembrar()
-    expect(await reintentarEventosDeEmpresa(EMPRESA_A)).toEqual({ ok: true, reintentados: 2 })
+    expect(await reintentarEventosDeEmpresa(EMPRESA_A)).toEqual({ ok: true, reintentados: 3 })
     expect(intentos()).toEqual([
       [EMPRESA_A, 'error', 0],
       [EMPRESA_A, 'error', 0],
       [EMPRESA_A, 'pendiente', 2],
-      [EMPRESA_A, 'borrar', 8],
+      [EMPRESA_A, 'borrar', 0],
       [EMPRESA_B, 'error', 8],
+      // Un borrado que todavía tiene intentos lo sigue llevando la cola.
+      [EMPRESA_A, 'borrar', 3],
+      [EMPRESA_B, 'borrar', 8],
     ])
     expect(m.revalidatePath).toHaveBeenCalledWith('/portales/rrhh/catalogos')
   })
@@ -306,8 +311,15 @@ describe('reintentarEventosDeEmpresa', () => {
     sembrar()
     const tomada = m.tablas.rrhh_eventos_calendario[1]!
     m.antesDeUpdate = () => { tomada.intentos = 4; m.antesDeUpdate = null }
-    expect(await reintentarEventosDeEmpresa(EMPRESA_A)).toEqual({ ok: true, reintentados: 1 })
+    expect(await reintentarEventosDeEmpresa(EMPRESA_A)).toEqual({ ok: true, reintentados: 2 })
     expect(intentos().slice(0, 2)).toEqual([[EMPRESA_A, 'error', 0], [EMPRESA_A, 'error', 4]])
+
+    // Un borrado agotado que una corrida tomó (o que pasó a borrado) tampoco se pisa.
+    sembrar()
+    const borrado = m.tablas.rrhh_eventos_calendario[3]!
+    m.antesDeUpdate = () => { borrado.estado = 'borrado'; m.antesDeUpdate = null }
+    await reintentarEventosDeEmpresa(EMPRESA_A)
+    expect(borrado).toMatchObject({ estado: 'borrado', intentos: 8 })
   })
 
   it('una empresa que no es uuid v4 se rechaza', async () => {
