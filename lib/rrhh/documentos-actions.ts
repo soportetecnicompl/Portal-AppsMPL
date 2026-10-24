@@ -150,15 +150,21 @@ export async function eliminarDocumento(
   // apuntar a un objeto que el cliente eligió.
   const { data, error: errorLectura } = await sb
     .from('rrhh_documentos')
-    .select('storage_path,employee_id')
+    .select('storage_path,employee_id,tramite_id')
     .eq('id', documentoId)
     .maybeSingle()
   if (errorLectura) return { ok: false, error: errorLectura.message }
   if (!data) return { ok: false, error: 'El documento ya no existe' }
 
-  const fila = data as { storage_path: string; employee_id: string }
+  const fila = data as { storage_path: string; employee_id: string; tramite_id?: string | null }
   if (fila.employee_id !== employeeId) {
     return { ok: false, error: 'El documento no pertenece a ese colaborador' }
+  }
+  // Un documento de un trámite (la constancia emitida, el adjunto de una solicitud) es su registro:
+  // no se borra desde la ficha, esté el trámite como esté. Va ANTES del delete para que un 23503 de
+  // un trámite no se traduzca abajo como la constancia de una amonestación.
+  if (fila.tramite_id) {
+    return { ok: false, error: 'Ese documento es de un trámite: se gestiona desde Trámites' }
   }
 
   const { error: errorBorrado } = await sb.from('rrhh_documentos').delete().eq('id', documentoId)
@@ -202,11 +208,12 @@ export async function obtenerUrlDescarga(
 
   const { data } = await getSupabase()
     .from('rrhh_documentos')
-    .select('storage_path,employee_id')
+    .select('storage_path,employee_id,tramite_id')
     .eq('id', documentoId)
     .maybeSingle()
-  const fila = data as { storage_path: string; employee_id: string } | null
-  if (!fila || fila.employee_id !== employeeId) {
+  const fila = data as { storage_path: string; employee_id: string; tramite_id?: string | null } | null
+  // Uno de un trámite se baja desde Trámites, donde se comprueba quién lo pidió y el sueldo.
+  if (!fila || fila.employee_id !== employeeId || fila.tramite_id) {
     return { ok: false, error: 'El documento no existe' }
   }
 

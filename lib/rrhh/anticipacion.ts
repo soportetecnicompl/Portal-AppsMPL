@@ -1,5 +1,8 @@
 import { esHabil } from './habiles'
 
+/** La clave de la política de anticipación en `rrhh_politicas` (sin `server-only`: la usa la pantalla). */
+export const CLAVE_ANTICIPACION = 'vacaciones.anticipacion_minima'
+
 /**
  * La anticipación mínima para pedir vacaciones.
  *

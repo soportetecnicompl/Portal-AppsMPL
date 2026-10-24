@@ -1,3 +1,4 @@
+import { fechaEnHonduras } from '@/lib/fechas'
 import { miColaboradorId, requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getColaborador } from '@/lib/rrhh/queries'
 import { getSaldo } from '@/lib/rrhh/saldo-server'
@@ -6,6 +7,7 @@ import { getAusencias, getFeriados, getSolicitudes } from '@/lib/rrhh/solicitude
 import { agruparEnTramos } from '@/lib/rrhh/calendario'
 import { antiguedad, diasVacacionesPorAntiguedad, textoAntiguedad } from '@/lib/rrhh/organigrama'
 import { getComentariosDeSolicitudes } from '@/lib/rrhh/comentarios-server'
+import { viaDeCancelar } from '@/lib/rrhh/permisos-guiado/acciones'
 import { MisVacacionesView } from '@/components/rrhh/mis-vacaciones-view'
 import { Migaja } from '@/components/migaja'
 import { CalendarPlus, UserX } from 'lucide-react'
@@ -18,13 +20,12 @@ import { CalendarPlus, UserX } from 'lucide-react'
  * pudiera ver en el resto del módulo — lo que cambia es que está armado alrededor de UNA persona:
  * la que consulta.
  *
- * Lo que NO hace: pedir vacaciones. El formulario ya existe en /vacaciones y funciona con alcance
- * 'propio' (la lista trae exactamente una persona, así que no hay a quién elegir). Duplicarlo acá
- * serían dos formularios que validan lo mismo en dos lugares.
+ * Pedir no se hace acá sino en /mis-vacaciones/nueva (el flujo guiado); esta pantalla lleva a él y
+ * permite cancelar lo propio cuando las reglas lo dejan.
  */
 export default async function MisVacacionesPage() {
-  const { email, alcance, ambito } = await requireRrhhPerms()
-  const hoy = new Date().toISOString().slice(0, 10)
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
+  const hoy = fechaEnHonduras()
 
   const employeeId = await miColaboradorId(email)
 
@@ -35,7 +36,7 @@ export default async function MisVacacionesPage() {
     return (
       <div className="p-6 space-y-5">
         <Migaja />
-        <h1 className="text-title text-brand-100">Mis vacaciones</h1>
+        <h1 className="text-title text-brand-100">Vacaciones y Permisos</h1>
         <div className="bg-ink-0 border border-brand-10 rounded-md p-10 text-center">
           <UserX className="w-6 h-6 text-ink-40 mx-auto mb-3" strokeWidth={1.5} aria-hidden />
           <p className="text-sm text-ink-100 font-medium">
@@ -63,6 +64,14 @@ export default async function MisVacacionesPage() {
     await getComentariosDeSolicitudes(solicitudes.map(s => s.id)),
   )
 
+  // Qué puede cancelar y por qué vía, decidido acá con las mismas reglas que las acciones.
+  const actor = { email, role: perms.role, canApprove: perms.canApprove, canEdit: perms.canEdit }
+  const cancelables: Record<string, 1 | 2> = {}
+  for (const s of solicitudes) {
+    const via = viaDeCancelar({ fila: s, actor, hoy })
+    if (via) cancelables[s.id] = via
+  }
+
   const anios = antiguedad(yo?.start_date, hoy)
 
   // Las ausencias que RRHH registró directamente —incapacidades, faltas— no tienen solicitud, así
@@ -75,7 +84,7 @@ export default async function MisVacacionesPage() {
       <Migaja />
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-        <h1 className="text-title text-brand-100">Mis vacaciones</h1>
+        <h1 className="text-title text-brand-100">Vacaciones y Permisos</h1>
         <p className="text-sm text-ink-60 mt-1">
           {yo ? `${yo.first_name} ${yo.last_name}` : email}
           {anios && ` · ${textoAntiguedad(anios)} en la empresa`}
@@ -87,16 +96,11 @@ export default async function MisVacacionesPage() {
           {anios && ` · ${diasVacacionesPorAntiguedad(anios.anios + 1)} días al cumplir el próximo año`}
         </p>
         </div>
-        {/*
-          El formulario para pedir vive en /vacaciones y no acá: duplicarlo serían dos formularios
-          validando lo mismo en dos lugares (ver el comentario de MisVacacionesView). Lo que hacía
-          falta era el CAMINO — desde que "Solicitudes" salió del menú del colaborador, esta
-          pantalla y el tablero son las dos puertas a ese formulario.
-        */}
-        <a href="/portales/rrhh/vacaciones"
-           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-brand-100 text-ink-0 text-sm font-medium hover:bg-brand-hover transition-colors shrink-0">
+        {/* Pedir es el flujo guiado de /mis-vacaciones/nueva (vacaciones, Home Office, diligencia, salida). */}
+        <a href="/portales/rrhh/mis-vacaciones/nueva"
+           className="inline-flex items-center gap-1.5 min-h-11 md:min-h-0 px-3.5 py-2 rounded-sm bg-brand-100 text-ink-0 text-sm font-medium hover:bg-brand-hover transition-colors shrink-0">
           <CalendarPlus className="w-4 h-4" strokeWidth={2} aria-hidden />
-          Solicitar vacaciones
+          Nueva solicitud
         </a>
       </header>
       <MisVacacionesView
@@ -107,6 +111,7 @@ export default async function MisVacacionesPage() {
         solicitudes={solicitudes}
         directas={directas}
         startDate={yo?.start_date ?? null}
+        cancelables={cancelables}
       />
     </div>
   )

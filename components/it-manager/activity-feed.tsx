@@ -1,6 +1,6 @@
 'use client'
 import { useState, useEffect } from 'react'
-import { type LucideIcon, UserPlus, UserMinus, Laptop, RotateCcw, KeyRound, Trash2, ClipboardList, Pencil, Ticket, MessageCircle, Link2, Unlink } from 'lucide-react'
+import { type LucideIcon, UserPlus, UserMinus, Laptop, RotateCcw, KeyRound, Trash2, ClipboardList, Pencil, Ticket, MessageCircle, Link2, Unlink, CalendarDays } from 'lucide-react'
 import type { ActivityLog, ActivityType } from '@/lib/it-manager/types'
 import { diaCompleto, hora } from '@/lib/formato'
 
@@ -36,6 +36,9 @@ export const META: Record<ActivityType, { icon: LucideIcon; bg: string; color: s
   google_signout:        { icon: Unlink,    bg: 'bg-ink-10',     color: 'text-ink-60',      label: 'Cierre de sesiones'  },
   google_license_assign: { icon: KeyRound,  bg: 'bg-success-10', color: 'text-success-150', label: 'Lic. Google asignada' },
   google_license_revoke: { icon: Trash2,    bg: 'bg-ink-10',     color: 'text-ink-60',      label: 'Lic. Google quitada'  },
+  // El calendario compartido de ausencias de una empresa (RRHH, permisos guiados): configuración,
+  // no la cuenta de nadie.
+  google_calendar_config: { icon: CalendarDays, bg: 'bg-info-10', color: 'text-info-150', label: 'Calendario de ausencias' },
 }
 
 function groupByDate(logs: ActivityLog[]) {

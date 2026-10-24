@@ -1,3 +1,4 @@
+import { fechaEnHonduras } from '@/lib/fechas'
 import { notFound } from 'next/navigation'
 import { miColaboradorId, requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getColaborador } from '@/lib/rrhh/queries'
@@ -31,7 +32,7 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
   // no existe. Distinguir "no existe" de "existe y no podés verla" filtra información.
   if (!colaborador) notFound()
 
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
 
   /*
     ── El autoservicio del expediente ──

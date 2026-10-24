@@ -1,17 +1,14 @@
+import { fechaEnHonduras } from '@/lib/fechas'
 import { UserX } from 'lucide-react'
 import { miColaboradorId, requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getColaborador } from '@/lib/rrhh/queries'
 import { getSaldo } from '@/lib/rrhh/saldo-server'
-import { getContratosPendientesDeFirma } from '@/lib/rrhh/contratos-documento-server'
-import { getMisAutoevaluaciones } from '@/lib/rrhh/autoevaluacion-server'
+import { getMisPendientes } from '@/lib/rrhh/pendientes-server'
 import { proximoVencimiento } from '@/lib/rrhh/saldo'
-import {
-  getAusenciasDelDepartamento, getAusenciasDelRango, getFeriados, getSolicitudes,
-} from '@/lib/rrhh/solicitudes'
-import { getIncapacidadesDe } from '@/lib/rrhh/incapacidades-server'
+import { getAusenciasDelDepartamento, getAusenciasDelRango, getFeriados } from '@/lib/rrhh/solicitudes'
 import { construirMes, mesDe, rangoVisible } from '@/lib/rrhh/calendario'
 import { antiguedad, diasVacacionesPorAntiguedad, textoAntiguedad } from '@/lib/rrhh/organigrama'
-import { ausentesHoy, pendientesDe, proximasSalidas, sumarDias } from '@/lib/rrhh/tablero'
+import { ausentesHoy, proximasSalidas, sumarDias } from '@/lib/rrhh/tablero'
 import { TableroView } from '@/components/rrhh/tablero-view'
 import { Migaja } from '@/components/migaja'
 
@@ -25,7 +22,7 @@ import { Migaja } from '@/components/migaja'
  *
  * Absorbe además la entrada "Solicitudes" del menú, que era una pantalla entera para responder una
  * pregunta de una línea — y que se leía como una sección aparte cuando en realidad era lo mismo
- * que ya muestra "Mis vacaciones".
+ * que ya muestra "Vacaciones y Permisos".
  *
  * ── Ventana de "próximas salidas" ──
  * Dos semanas. No es un número redondo por gusto: es el horizonte en el que todavía se puede
@@ -36,7 +33,7 @@ const VENTANA_DIAS = 14
 
 export default async function InicioPage() {
   const { email, perms, alcance, ambito } = await requireRrhhPerms()
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
 
   const employeeId = await miColaboradorId(email)
 
@@ -68,20 +65,16 @@ export default async function InicioPage() {
   // en el mes siguiente, y acotarla al mes la escondería justo los últimos días de cada mes.
   const hasta = sumarDias(hoy, VENTANA_DIAS) > visible.hasta ? sumarDias(hoy, VENTANA_DIAS) : visible.hasta
 
-  const [yo, saldo, solicitudes, incapacidades, ausencias, feriados, contratosPorFirmar, autoevaluaciones] = await Promise.all([
+  const [yo, saldo, pendientes, ausencias, feriados] = await Promise.all([
     getColaborador(ambito, alcance, employeeId),
     getSaldo(ambito, alcance, employeeId, hoy),
-    getSolicitudes(alcance, { employeeId }),
-    getIncapacidadesDe(alcance, employeeId),
+    getMisPendientes({ ambito, alcance }, employeeId, hoy),
     // Mismo criterio que el calendario: con alcance 'propio' se ve el departamento con los motivos
     // sensibles velados; con cualquier otro, lo que el alcance ya permite.
     alcance.tipo === 'propio'
       ? getAusenciasDelDepartamento(ambito, employeeId, visible.desde, hasta)
       : getAusenciasDelRango(alcance, visible.desde, hasta),
     getFeriados(),
-    // Sólo el id y la fecha: el tablero necesita saber que hay algo pendiente, no leer el contrato.
-    getContratosPendientesDeFirma(alcance, employeeId),
-    getMisAutoevaluaciones(employeeId),
   ])
 
   const anios = antiguedad(yo?.start_date, hoy)
@@ -103,15 +96,7 @@ export default async function InicioPage() {
       <TableroView
         saldo={saldo?.saldo ?? null}
         vencimiento={saldo ? proximoVencimiento(saldo.saldo) : null}
-        pendientes={pendientesDe({
-          solicitudes,
-          incapacidades,
-          contratos: contratosPorFirmar,
-          // Sólo las que todavía no envió: una ya enviada no espera nada de la persona.
-          autoevaluaciones: autoevaluaciones.abiertas
-            .filter(a => !a.enviada)
-            .map(a => ({ evaluacionId: a.evaluacionId, periodo: a.periodo })),
-        })}
+        pendientes={pendientes}
         ausentes={ausentesHoy(ausencias, hoy, employeeId)}
         salidas={proximasSalidas(ausencias, feriados.fechas, hoy, {
           dias: VENTANA_DIAS, miEmployeeId: employeeId,

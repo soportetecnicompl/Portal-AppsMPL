@@ -1,4 +1,5 @@
 import { LARGO_MAXIMO_NOTA } from '@/lib/google/tipos'
+import { Button } from '@/components/ui/button'
 
 /**
  * Los cuerpos de los formularios de las acciones sobre una cuenta de Google.
@@ -137,10 +138,9 @@ export function FormularioContrasena({
       </label>
 
       <div className="flex gap-2">
-        <button type="button" disabled={pendiente} onClick={onConfirmar}
-          className="bg-brand-hover hover:bg-brand text-ink-0 font-semibold px-4 py-2 rounded-sm disabled:opacity-40">
+        <Button disabled={pendiente} onClick={onConfirmar}>
           Restablecer
-        </button>
+        </Button>
         <button type="button" onClick={onCancelar}
           className="px-4 py-2 rounded-sm border border-brand-10">
           Cancelar

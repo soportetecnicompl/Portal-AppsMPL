@@ -10,6 +10,7 @@ import type { EstadoCuentaGoogle } from './panel-cuenta'
 import {
   FormularioContrasena, FormularioSuspender, type ValoresContrasena, type ValoresSuspension,
 } from './formularios'
+import { Button } from '@/components/ui/button'
 
 /**
  * Un secreto que se muestra UNA vez.
@@ -168,14 +169,12 @@ export function AccionesCuentaGoogle({
     return (
       <div className="space-y-2">
         {!formAlta ? (
-          <button
-            type="button"
+          <Button
             disabled={pendiente}
             onClick={abrirAlta}
-            className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm disabled:opacity-40"
           >
             Crear cuenta de Google
-          </button>
+          </Button>
         ) : (
           <div className="space-y-2">
             <label className="block text-xs font-medium text-ink-60" htmlFor="google-correo-alta">
@@ -194,18 +193,16 @@ export function AccionesCuentaGoogle({
               empresa.
             </p>
             <div className="flex gap-2">
-              <button
-                type="button"
+              <Button
                 disabled={pendiente || !formAlta.correo.trim()}
                 onClick={() => correr(
                   () => altaGoogle({ employeeId, correo: formAlta.correo, ou: formAlta.ou }),
                   'Contraseña temporal',
                   () => setFormAlta(null),
                 )}
-                className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm disabled:opacity-40"
               >
                 Crear cuenta
-              </button>
+              </Button>
               <button
                 type="button"
                 disabled={pendiente}
@@ -336,7 +333,7 @@ export function AccionesCuentaGoogle({
           </label>
           {/* El botón NUNCA se deshabilita por el total declarado en el portal: ese número lo cargó
               una persona y puede estar viejo. El portal informa, Google decide (§7.2). */}
-          <button type="button" disabled={pendiente}
+          <Button tamano="sm" disabled={pendiente}
             onClick={() => correr(
               () => asignarLicenciaGoogle({ employeeId, skuId: skuAAsignar }),
               undefined,
@@ -344,10 +341,9 @@ export function AccionesCuentaGoogle({
                 const elegida = disponibles.find(d => d.skuId === skuAAsignar)
                 setAviso(`Licencia asignada: ${elegida?.skuName || skuAAsignar}.`)
               },
-            )}
-            className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-3 py-1.5 rounded-sm disabled:opacity-40">
+            )}>
             Asignar licencia
-          </button>
+          </Button>
         </div>
       )}
 

@@ -35,6 +35,27 @@ export const TABLAS_CON_EMPRESA = [
   'license_assignments',
   'ticket_comments',
   'license_assignment_counts',
+  // Pulse (B2). Entran el mismo día en que se crean —antes que las 15 de RRHH del Incremento 3—
+  // porque el spec exige que toda lectura del Pulse lleve el ámbito desde el primer día. Las otras
+  // cuatro tablas del Pulse no tienen `empresa_id`: se filtran por los ids de rondas ya leídas con
+  // ámbito. Las respuestas solo las escribe la función SQL `rrhh_pulse_responder`.
+  'rrhh_pulse_rondas',
+  'rrhh_pulse_respuestas',
+  // Trámites (C2). Entra el mismo día en que se crea: toda lectura lleva el ámbito desde el primero.
+  // Comentarios, documentos y ausencias de un trámite no tienen `empresa_id`: se piden por ids de
+  // trámites ya leídos con ámbito.
+  'rrhh_tramites',
+  'rrhh_tramite_numeracion',
+  // Notificaciones (C1). Entra el día en que se crea, como Pulse y Trámites.
+  'rrhh_notificaciones',
+  // Casos (C3): entran el día en que se crean; las hijas se piden por ids de casos ya leídos con ámbito.
+  'rrhh_casos',
+  'rrhh_caso_receptores',
+  'rrhh_caso_receptores_cambios',
+  // Permisos guiados. Entran el día en que se crean: la cola de eventos de Google Calendar y el
+  // calendario compartido de cada empresa.
+  'rrhh_eventos_calendario',
+  'google_calendarios',
 ] as const
 
 /**
@@ -98,9 +119,14 @@ export interface ArchivoExento {
  */
 export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // Resuelve el vínculo correo→employee_id y la cadena de mando ANTES de que exista un ámbito:
-  // es lo que lo produce. Filtrar acá sería circular. Lee dos columnas (id, jefe_id) y un id por
-  // correo — no devuelve datos de nadie. Las dos apariciones son esas dos consultas.
-  { ruta: 'lib/rrhh/guard.ts', apariciones: 2 },
+  // es lo que lo produce. Filtrar acá sería circular. No devuelve datos de nadie. Las tres
+  // apariciones son tres consultas:
+  //  - `getEmployeeIdPorEmail`: el id de UNA persona por su correo (columna `id`).
+  //  - `getEmployeeIdsPorEmails`: el id de VARIAS por sus correos (columnas `id,email`), para saber
+  //    si el alcance de OTRAS personas llega al sujeto. Reutiliza un solo constructor de consulta
+  //    para el `.in()` y el `.eq()`, así que cuenta una aparición.
+  //  - `getAristasMando`: el organigrama (dos columnas, `id` y `jefe_id`).
+  { ruta: 'lib/rrhh/guard.ts', apariciones: 3 },
   //
   // Tres consultas SIN ámbito, a propósito:
   //
@@ -134,7 +160,11 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // quinto verbo del cliente para dos llamadas sería sobre-ingeniería (juzgado así en la revisión
   // de la Task 2). `aplicarAmbito` sigue siendo el filtro real sobre las dos — no es una lectura
   // sin filtrar, es una escritura que no pasa por el envoltorio.
-  { ruta: 'lib/rrhh/actions.ts', apariciones: 2 },
+  //
+  // `eliminarPuesto`: cuenta `employees` con ese `puesto_id` SIN ámbito, a propósito. Es la guarda
+  // que reemplaza a la llave foránea (`on delete set null`): cualquier persona que apunte al puesto,
+  // de la empresa que sea, impide borrarlo. Devuelve un número (`head: true`), no filas.
+  { ruta: 'lib/rrhh/actions.ts', apariciones: 3 },
   //
   // `correrAvisosDeVencimiento`: recibe `Ambito | null`, y `null` es el camino del CRON que manda
   // los avisos de vencimiento a todo el grupo. `clienteConAmbito` exige un `Ambito` real —el tipo
@@ -147,6 +177,40 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // `Ambito | null` y el cron le pasa `null` para poder calcular los saldos de TODO el padrón
   // antes de repartir avisos. Sin `clienteConAmbito` no hay forma de pedirle un modo sin filtro.
   { ruta: 'lib/rrhh/saldo-server.ts', apariciones: 1 },
+  //
+  // `mezclarRondasVencidas` (Pulse): el tercer paso del cron de avisos diarios. Lista las rondas
+  // terminadas y sin mezclar de TODAS las empresas para llamar a `rrhh_pulse_mezclar`; no hay
+  // sesión ni ámbito que resolver. Una sola consulta, y solo trae ids y fechas de rondas.
+  { ruta: 'lib/rrhh/pulse/mezcla-server.ts', apariciones: 1 },
+  //
+  // `hayJefeVigente` (permisos guiados): lee `id,email,status` de los JEFES de una persona, sin
+  // ámbito, para responder un solo booleano ("¿tiene un jefe vigente?"). Es un hecho de la persona,
+  // no de quien pregunta: con el ámbito del actor, un jefe de otra empresa contaría como "sin jefe" y
+  // admin_rrhh resolvería la etapa de jefe que no le toca. Mismo argumento que `getEmployeeIdsPorEmails`
+  // en `guard.ts`: no devuelve datos de nadie. El solicitante sí se lee con ámbito (etapas-server.ts).
+  { ruta: 'lib/rrhh/permisos-guiado/guiadas-server.ts', apariciones: 1 },
+  //
+  // La cola de eventos de Google Calendar (permisos guiados). Corre DESPUÉS de responder (`after()`) y
+  // desde el cron diario, sin sesión ni ámbito. Tres consultas sin ámbito, a propósito:
+  //  - `leerPersona`: `id,empresa_id,email,first_name,last_name` de UN empleado, por el `employee_id`
+  //    de la solicitud (nunca uno que mande quien llama). Es la lectura que DECIDE la empresa del
+  //    evento —mismo molde que `lib/rrhh/guard.ts`: produce el ámbito, filtrarla sería circular—.
+  //  - `reintentarEventos`: la cola de TODAS las empresas (`id,solicitud_id,empresa_id,estado`), como
+  //    `mezcla-server.ts`. No devuelve datos de nadie: solo ids para reconciliar.
+  //  - `barrerSolicitudesSinEventos` (Task 14): `solicitud_id` de la cola para un lote de ≤ 100 ids
+  //    de solicitudes guiadas recientes, para saber cuáles NO tienen filas (la base falló antes de
+  //    insertarlas). Solo ids, de TODAS las empresas, como el reintento; cada una se reconcilia
+  //    después con `sincronizarEventos`, que decide su empresa por el empleado.
+  // Todo lo demás (la cola de una solicitud y `google_calendarios`) va con
+  // `clienteConAmbito(ambitoUna(<empresa del empleado>))`.
+  { ruta: 'lib/rrhh/permisos-guiado/eventos-server.ts', apariciones: 3 },
+  //
+  // La configuración del calendario compartido (Task 15): UN upsert en `google_calendarios`
+  // (`escribirCalendario`). La clave de esa tabla es `empresa_id`, sin columna `id`, y
+  // `clienteConAmbito` solo escribe por `id`. La empresa ya la validó la acción (super admin activo,
+  // empresa activa y en su ámbito) y el upsert escribe exactamente esa clave. Las lecturas y el
+  // reinicio de intentos van con `clienteConAmbito(ambitoUna(empresa))`.
+  { ruta: 'lib/rrhh/permisos-guiado/calendario-config-server.ts', apariciones: 1 },
   //
   // Seis consultas de `updateEmployee`, `deleteEmployee`, `assignLicense`, `revokeLicense`,
   // `vincularEquipos` y `asignarConVinculados`, todas revisadas en la Task 2 y la Task 4 y
@@ -201,4 +265,12 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // Lo que sostiene esta exención es que `empresaIds` no sale de la petición: sale del guard. El
   // día que la página acepte una empresa por querystring, esta exención deja de ser cierta.
   { ruta: 'app/portales/it-manager/google/page.tsx', apariciones: 1 },
+  //
+  // `nombreDelEmisor` de la constancia: el nombre de quien EMITE, buscado por su correo exacto (el de
+  // la sesión de RRHH, nunca de la petición) y sin ámbito, a propósito: RRHH de MPL emite para AISA o
+  // ACC y su fila es de MPL; con el ámbito de la franja la constancia salía firmada con el correo. Lee
+  // tres columnas (nombre, apellido y el correo para confirmar la fila), solo para imprimirlas en el
+  // pie de un documento que esa misma persona está emitiendo. Los datos de la persona de la constancia
+  // siguen leyéndose con `clienteConAmbito`.
+  { ruta: 'lib/rrhh/tramites/constancia-server.ts', apariciones: 1 },
 ]

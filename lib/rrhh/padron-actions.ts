@@ -1,4 +1,5 @@
 'use server'
+import { fechaEnHonduras } from '@/lib/fechas'
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
 import { requireRrhhPerms } from './guard'
@@ -63,7 +64,7 @@ export async function crearColaborador(datos: Partial<DatosAlta>): Promise<Resul
     }
   }
 
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
   const validacion = validarAlta({ ...datos, empresa_id: empresaId }, hoy)
   if (!validacion.ok) return { ok: false, error: validacion.error }
   const fila = validacion.fila

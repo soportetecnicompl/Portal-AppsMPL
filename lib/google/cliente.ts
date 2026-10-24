@@ -1,14 +1,14 @@
 import 'server-only'
 import { JWT } from 'google-auth-library'
-import { normalizarLlavePrivada, SCOPES } from './llave'
+import { normalizarLlavePrivada, SCOPE_CALENDARIO, SCOPES_ADMIN } from './llave'
 import type { TenantGoogle } from './tipos'
 
 /**
  * El token de acceso de un tenant.
  *
  * Una sola service account sirve a todos los tenants: lo que cambia entre uno y otro es a QUIÉN se
- * hace pasar (`subject`), y el token que sale solo sirve para ese dominio. Por eso la caché se
- * indexa por `admin_subject` y no por empresa.
+ * hace pasar (`subject`), y el token que sale solo sirve para ese dominio y esa persona. Por eso la
+ * caché se indexa por el correo suplantado y no por empresa.
  */
 
 export interface EntradaCache {
@@ -33,8 +33,47 @@ export function limpiarCacheDeTokens(): void {
   cache.clear()
 }
 
-export async function tokenPara(tenant: TenantGoogle): Promise<string> {
-  const vigente = tokenVigente(cache.get(tenant.admin_subject), Date.now())
+/**
+ * El correo a suplantar, normalizado, o `null` si no es una cuenta del dominio del tenant.
+ *
+ * Un solo `@`, parte local sin espacios y dominio EXACTO: un subdominio o un dominio que solo
+ * termina igual (`otrompl.hn`) no pasan, porque la llave suplantaría a alguien de otro tenant.
+ */
+function correoDelDominio(subject: string, dominio: string): string | null {
+  const correo = subject.trim().toLowerCase()
+  const partes = correo.split('@')
+  if (partes.length !== 2) return null
+  const [local, dom] = partes
+  if (!local || /\s/.test(local)) return null
+  return dom === dominio.trim().toLowerCase() ? correo : null
+}
+
+/**
+ * Sin `subject`: suplanta a `admin_subject` con los scopes de administración (directorio y
+ * licencias), como siempre.
+ *
+ * Con `subject`: suplanta a ESE correo (un colaborador, para su calendario personal, o el admin,
+ * para el compartido) y pide solo el scope de Calendar. Tiene que ser una cuenta del dominio del
+ * tenant; si no, lanza sin pedir nada y sin repetir el correo en el mensaje.
+ *
+ * La caché se indexa por correo suplantado Y por propósito: el admin con y sin `subject` recibe
+ * tokens con scopes distintos y no pueden compartir entrada.
+ */
+export async function tokenPara(tenant: TenantGoogle, subject?: string): Promise<string> {
+  let suplantado = tenant.admin_subject
+  let scopes: string[] = [...SCOPES_ADMIN]
+  let clave = tenant.admin_subject
+  if (subject !== undefined) {
+    const correo = correoDelDominio(subject, tenant.dominio)
+    if (!correo) {
+      throw new Error(`Solo se puede suplantar una cuenta de ${tenant.dominio}.`)
+    }
+    suplantado = correo
+    scopes = [SCOPE_CALENDARIO]
+    clave = `calendario:${correo}`
+  }
+
+  const vigente = tokenVigente(cache.get(clave), Date.now())
   if (vigente) return vigente
 
   const correo = process.env.GOOGLE_SA_EMAIL?.trim()
@@ -45,18 +84,20 @@ export async function tokenPara(tenant: TenantGoogle): Promise<string> {
   const jwt = new JWT({
     email: correo,
     key: normalizarLlavePrivada(process.env.GOOGLE_SA_PRIVATE_KEY),
-    scopes: [...SCOPES],
-    subject: tenant.admin_subject,
+    scopes,
+    subject: suplantado,
   })
 
   const { access_token, expiry_date } = await jwt.authorize()
   if (!access_token) {
     throw new Error(
-      `Google no devolvió un token para ${tenant.dominio}. Verificá que ${tenant.admin_subject} sea admin de ese dominio y que la delegación esté autorizada.`,
+      subject === undefined
+        ? `Google no devolvió un token para ${tenant.dominio}. Verificá que ${tenant.admin_subject} sea admin de ese dominio y que la delegación esté autorizada.`
+        : `Google no devolvió un token de Calendar para ${tenant.dominio}. Verificá que la delegación autorice el scope de Calendar.`,
     )
   }
 
-  cache.set(tenant.admin_subject, {
+  cache.set(clave, {
     token: access_token,
     expira: expiry_date ?? Date.now() + 3_600_000,
   })

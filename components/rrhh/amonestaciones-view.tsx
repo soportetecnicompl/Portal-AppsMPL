@@ -11,6 +11,7 @@ import type { AmonestacionResuelta } from '@/lib/rrhh/desempeno-server'
 import {
   eliminarAmonestacion, registrarAmonestacion, registrarDescargo,
 } from '@/lib/rrhh/desempeno-actions'
+import { EstadoVacio } from '@/components/ui/estado-vacio'
 
 /**
  * Las amonestaciones.
@@ -294,10 +295,10 @@ export function AmonestacionesView({
       )}
 
       {amonestaciones.length === 0 ? (
-        <div className="bg-ink-0 border border-brand-10 rounded-md p-10 text-center">
-          <ShieldAlert className="w-6 h-6 text-ink-40 mx-auto mb-2" strokeWidth={1.5} aria-hidden />
-          <p className="text-sm text-ink-100 font-medium">No hay amonestaciones registradas.</p>
-        </div>
+        <EstadoVacio
+          icono={ShieldAlert}
+          titulo="No hay amonestaciones registradas."
+        />
       ) : (
         <ul className="bg-ink-0 border border-brand-10 rounded-md divide-y divide-brand-10">
           {amonestaciones.map(a => {
@@ -365,17 +366,17 @@ export function AmonestacionesView({
                              placeholder={esMia ? 'Tu versión de los hechos' : 'Lo que dijo la persona'}
                              onChange={e => setTextoDescargo(e.target.value)} />
                       <button type="button" onClick={() => guardarDescargo(a.id)} disabled={isPending}
-                              className="text-xs px-2.5 py-1 rounded-sm bg-brand-100 text-ink-0 hover:bg-brand-hover disabled:opacity-50 transition-colors shrink-0">
+                              className="min-h-11 md:min-h-0 text-xs px-2.5 py-1 rounded-sm bg-brand-100 text-ink-0 hover:bg-brand-hover disabled:opacity-50 transition-colors shrink-0">
                         Guardar
                       </button>
                       <button type="button" onClick={() => { setDescargando(null); setTextoDescargo('') }}
-                              className="text-xs px-2 py-1 text-ink-40 hover:text-ink-100 transition-colors shrink-0">
+                              className="min-h-11 md:min-h-0 text-xs px-2 py-1 text-ink-40 hover:text-ink-100 transition-colors shrink-0">
                         Cancelar
                       </button>
                     </div>
                   ) : (
                     <button type="button" onClick={() => { setDescargando(a.id); setTextoDescargo('') }}
-                            className="text-xs px-2.5 py-1 rounded-sm border border-brand-20 text-ink-60 hover:border-brand hover:text-ink-100 transition-colors inline-flex items-center gap-1.5">
+                            className="min-h-11 md:min-h-0 text-xs px-2.5 py-1 rounded-sm border border-brand-20 text-ink-60 hover:border-brand hover:text-ink-100 transition-colors inline-flex items-center gap-1.5">
                       <MessageSquare className="w-3 h-3" strokeWidth={2} aria-hidden />
                       {esMia ? 'Escribir mi descargo' : 'Agregar el descargo'}
                     </button>
@@ -383,7 +384,7 @@ export function AmonestacionesView({
 
                   {puedeBorrar && (
                     <button type="button" onClick={() => borrar(a.id)} disabled={isPending}
-                            className="text-xs px-2.5 py-1 rounded-sm border border-brand-20 text-ink-60 hover:border-error-150 hover:text-error-150 disabled:opacity-50 transition-colors inline-flex items-center gap-1.5">
+                            className="min-h-11 md:min-h-0 text-xs px-2.5 py-1 rounded-sm border border-brand-20 text-ink-60 hover:border-error-150 hover:text-error-150 disabled:opacity-50 transition-colors inline-flex items-center gap-1.5">
                       <Trash2 className="w-3 h-3" strokeWidth={2} aria-hidden />
                       Borrar
                     </button>

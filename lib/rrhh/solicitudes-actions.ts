@@ -1,10 +1,12 @@
 'use server'
+import { fechaEnHonduras } from '@/lib/fechas'
 import { revalidatePath } from 'next/cache'
+import { after } from 'next/server'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA } from './alcance'
-import { requireRrhhPerms } from './guard'
+import { miColaboradorId, requireRrhhPerms } from './guard'
+import { capturaPorUnaEtapa } from './permisos-guiado/etapas'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
-import { aniosIncompletos, contarDiasHabiles, expandirDias } from './habiles'
 import { puedeAccionar, type EstadoSolicitud, type TipoSolicitable } from './estados-solicitud'
 import { validarAnticipacion } from './anticipacion'
 import { getPoliticaAnticipacion } from './politicas'
@@ -12,14 +14,27 @@ import { puedeEditarSolicitud } from './edicion'
 import { periodosDe } from './saldo'
 import { getDisponible } from './saldo-server'
 import { getFeriados, getSolicitud } from './solicitudes'
+import { diasDelRango, mensajeSaldoInsuficiente } from './solicitudes-reglas-server'
+import { notificar } from './notificaciones-server'
 
 const RUTA = '/portales/rrhh'
 const revalidar = () => revalidatePath(RUTA, 'layout')
 
 type Resultado<T = unknown> = ({ ok: true } & T) | { ok: false; error: string }
 
+/**
+ * Una solicitud guiada (`flujo = 2`) se resuelve por etapas en `permisos-guiado/etapas-actions.ts`.
+ * Esta vía es de una etapa: si la aceptara, una jefatura la aprobaría del todo saltándose a RRHH.
+ * Solo acepta `flujo === 1`: una fila sin la columna (o con otro valor) se rechaza, falla cerrado.
+ */
+const POR_ETAPAS = 'Esta solicitud se resuelve por etapas: usa los botones de su etapa.'
+
 /** Los tipos que consumen saldo de vacaciones. Los permisos no lo consumen. */
 const CONSUME_SALDO = new Set(['vacaciones'])
+
+/** Lo que esta vía ya no captura (ver `capturaPorUnaEtapa`) se pide por la pantalla guiada. */
+const A_NUEVA_SOLICITUD =
+  'Esta solicitud se pide con el botón "Nueva solicitud" de Vacaciones y Permisos, para que pase por el jefe.'
 
 /**
  * Solicitudes de vacaciones y permisos.
@@ -28,35 +43,8 @@ const CONSUME_SALDO = new Set(['vacaciones'])
  * layout no la protege.
  */
 
-/**
- * Calcula los días hábiles de un rango y avisa si falta cargar feriados.
- *
- * El aviso no es cosmético. Si un año no tiene feriados cargados, el conteo da MÁS días hábiles de
- * los reales y el número sale plausible: nadie lo notaría. Preferimos rechazar la operación antes
- * que registrar un cálculo que sabemos incompleto.
- */
-async function diasDelRango(
-  desde: string,
-  hasta: string,
-): Promise<{ ok: true; dias: number; fechas: string[] } | { ok: false; error: string }> {
-  const { fechas: feriados, aniosConMoviles } = await getFeriados()
-
-  const faltantes = aniosIncompletos(desde, hasta, aniosConMoviles)
-  if (faltantes.length > 0) {
-    return {
-      ok: false,
-      error: `Faltan los feriados móviles de ${faltantes.join(' y ')} — Semana Santa y la Semana ` +
-        `Morazánica. Sin ellos el conteo de días hábiles daría más días de los reales. Los fijos ` +
-        `pueden estar sembrados y aun así faltar éstos. Cargalos antes de continuar.`,
-    }
-  }
-
-  const dias = contarDiasHabiles(desde, hasta, feriados)
-  if (dias === 0) {
-    return { ok: false, error: 'El rango elegido no tiene ningún día hábil.' }
-  }
-  return { ok: true, dias, fechas: expandirDias(desde, hasta, feriados) }
-}
+// `diasDelRango` (días hábiles y feriados) vive en `solicitudes-reglas-server.ts`: lo comparten
+// estas acciones y las de los permisos guiados.
 
 /**
  * La anticipación mínima, leída de la política y aplicada.
@@ -80,7 +68,7 @@ async function revisarAnticipacion(
   return validarAnticipacion({
     tipo: datos.tipo,
     desde: datos.desde,
-    hoy: new Date().toISOString().slice(0, 10),
+    hoy: fechaEnHonduras(),
     politica,
     feriados,
     puedeExceptuar: canApprove,
@@ -100,6 +88,11 @@ export async function crearSolicitud(datos: {
   const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
   if (!perms.canCreate) return { ok: false, error: 'No tenés permiso para crear solicitudes' }
+  // Lo propio, y vacaciones/Home Office sin canEdit, van por "Nueva solicitud" (con jefe y etapas).
+  const propia = (await miColaboradorId(email)) === datos.employeeId
+  if (!capturaPorUnaEtapa({ tipo: datos.tipo, canEdit: perms.canEdit, canApprove: perms.canApprove, propia })) {
+    return { ok: false, error: A_NUEVA_SOLICITUD }
+  }
   if (!alcanzaA(alcance, datos.employeeId)) {
     return { ok: false, error: 'Ese colaborador está fuera de tu alcance' }
   }
@@ -114,12 +107,12 @@ export async function crearSolicitud(datos: {
   if (!anticipacion.ok) return { ok: false, error: anticipacion.error }
 
   if (CONSUME_SALDO.has(datos.tipo)) {
-    const hoy = new Date().toISOString().slice(0, 10)
+    const hoy = fechaEnHonduras()
     const disponible = await getDisponible(ambito, alcance, datos.employeeId, hoy)
     if (rango.dias > disponible) {
       return {
         ok: false,
-        error: `La solicitud son ${rango.dias} días hábiles y el saldo disponible es ${disponible}.`,
+        error: mensajeSaldoInsuficiente(rango.dias, disponible),
       }
     }
   }
@@ -143,8 +136,18 @@ export async function crearSolicitud(datos: {
   if (error || !data) {
     return { ok: false, error: `No se pudo crear la solicitud: ${error?.message ?? 'sin datos'}` }
   }
+  const id = (data as { id: string }).id
+  // Después de responder y sin texto libre (nada del motivo): `notificar` nunca lanza, así que un
+  // correo que no sale no toca el resultado de la solicitud ya creada.
+  after(() => notificar({
+    aviso: { tipo: 'solicitud_nueva', tipoAusencia: datos.tipo, desde: datos.desde, hasta: datos.hasta },
+    referenciaId: id,
+    sujetoEmployeeId: datos.employeeId,
+    actorEmail: email,
+    ambito,
+  }))
   revalidar()
-  return { ok: true, id: (data as { id: string }).id }
+  return { ok: true, id }
 }
 
 /**
@@ -179,6 +182,7 @@ export async function resolverSolicitud(
 
   const solicitud = await getSolicitud(alcance, solicitudId)
   if (!solicitud) return { ok: false, error: 'La solicitud no existe o está fuera de tu alcance' }
+  if (solicitud.flujo !== 1) return { ok: false, error: POR_ETAPAS }
 
   const decision = puedeAccionar(solicitud, siguiente, {
     email,
@@ -188,7 +192,7 @@ export async function resolverSolicitud(
   if (!decision.ok) return { ok: false, error: decision.error }
 
   const sb = getSupabase()
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
 
   if (siguiente === 'aprobada') {
     const rango = await diasDelRango(solicitud.desde, solicitud.hasta)
@@ -221,7 +225,7 @@ export async function resolverSolicitud(
           periodo_id: null,
           registrado_por_email: email,
         })),
-        { onConflict: 'employee_id,fecha,tipo', ignoreDuplicates: true },
+        { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true },
       )
     if (errorAusencias) {
       return { ok: false, error: `No se pudieron registrar las ausencias: ${errorAusencias.message}` }
@@ -254,6 +258,24 @@ export async function resolverSolicitud(
       error: `Las ausencias se registraron pero no se pudo cambiar el estado de la solicitud ` +
         `(${error.message}). Volvé a intentar la aprobación: no se van a duplicar.`,
     }
+  }
+
+  // Cancelar no avisa. Ni la nota de resolución ni el motivo viajan: solo el resultado.
+  if (siguiente === 'aprobada' || siguiente === 'rechazada') {
+    after(() => notificar({
+      aviso: {
+        tipo: 'solicitud_resuelta',
+        tipoAusencia: solicitud.tipo,
+        desde: solicitud.desde,
+        hasta: solicitud.hasta,
+        resultado: siguiente,
+      },
+      referenciaId: solicitud.id,
+      sujetoEmployeeId: solicitud.employee_id,
+      actorEmail: email,
+      ambito,
+      solicitanteEmail: solicitud.solicitante_email,
+    }))
   }
 
   revalidar()
@@ -295,7 +317,7 @@ export async function registrarAusenciaDirecta(datos: {
         registrado_por_email: email,
         notas: datos.notas?.trim() ?? '',
       })),
-      { onConflict: 'employee_id,fecha,tipo', ignoreDuplicates: true },
+      { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true },
     )
   if (error) return { ok: false, error: `No se pudieron registrar las ausencias: ${error.message}` }
 
@@ -336,7 +358,7 @@ export async function cargarSaldoInicial(
   }
 
   const sb = getSupabase()
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
 
   const db = clienteConAmbito(ambito)
   const { data: emp, error: errorEmp } = await db.tabla('employees', 'start_date')
@@ -420,6 +442,7 @@ export async function editarSolicitud(
 
   const solicitud = await getSolicitud(alcance, solicitudId)
   if (!solicitud) return { ok: false, error: 'La solicitud no existe o está fuera de tu alcance' }
+  if (solicitud.flujo !== 1) return { ok: false, error: POR_ETAPAS }
 
   // "Propia" es de quien la pidió, y se compara por el correo del solicitante — no por el alcance.
   // Con alcance 'todos' cualquier fila "le alcanza" a quien administra, y eso no la vuelve suya.
@@ -455,7 +478,7 @@ export async function editarSolicitud(
   const eraAprobada = solicitud.estado === 'aprobada'
 
   if (CONSUME_SALDO.has(datos.tipo)) {
-    const hoy = new Date().toISOString().slice(0, 10)
+    const hoy = fechaEnHonduras()
     const disponible = await getDisponible(ambito, alcance, solicitud.employee_id, hoy)
 
     // Los días que esta solicitud tiene tomados HOY vuelven al saldo si se modifica, así que
@@ -494,7 +517,7 @@ export async function editarSolicitud(
           periodo_id: null,
           registrado_por_email: email,
         })),
-        { onConflict: 'employee_id,fecha,tipo', ignoreDuplicates: true },
+        { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true },
       )
     if (errorAusencias) {
       return {

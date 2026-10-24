@@ -1,3 +1,5 @@
+import { fechaEnHonduras } from '@/lib/fechas'
+
 export const FECHA_ISO = /^\d{4}-\d{2}-\d{2}$/
 
 export type ResultadoFecha =
@@ -48,7 +50,7 @@ export function validarFechaGasto(
   return { ok: true }
 }
 
-/** Fecha de hoy en 'YYYY-MM-DD', para pasarla como `hoy`. */
+/** Fecha de hoy en 'YYYY-MM-DD', para pasarla como `hoy`. En hora de Honduras (ver @/lib/fechas). */
 export function hoyISO(): string {
-  return new Date().toISOString().slice(0, 10)
+  return fechaEnHonduras()
 }

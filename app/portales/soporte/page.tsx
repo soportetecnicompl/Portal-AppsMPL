@@ -6,6 +6,7 @@ import { CircleCheck, AlertCircle, ArrowRight, Ticket, Wrench, KeyRound, Laptop,
 import { createTicketPublic } from '@/lib/it-manager/ticket-actions'
 import type { TicketType } from '@/lib/it-manager/types'
 import { INP } from '@/components/it-manager/ui'
+import { Button } from '@/components/ui/button'
 
 const SEDES = ['TGU', 'SPS', 'OS', 'CHL']
 
@@ -76,12 +77,12 @@ export default function SoportePage() {
             Ver el estado de mis solicitudes
             <ArrowRight className="w-4 h-4 flex-shrink-0" strokeWidth={2} aria-hidden />
           </Link>
-          <button
+          <Button tamano="lg"
             onClick={() => { setSubmitted(null); setForm({ sede: '', tipo: '', titulo: '', descripcion: '' }) }}
-            className="bg-brand-hover hover:bg-brand text-ink-0 font-semibold px-6 py-3 rounded-sm transition-colors w-full"
+            className="w-full"
           >
             Enviar otra solicitud
-          </button>
+          </Button>
         </div>
       </div>
     )

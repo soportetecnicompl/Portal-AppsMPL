@@ -5,6 +5,7 @@ import { requireReclamosPerms } from '@/lib/reclamos/guard'
 import { TableroView } from '@/components/reclamos/tablero-view'
 import { BuscarEnSalesforce } from '@/components/reclamos/buscar-en-salesforce'
 import { VolverA } from '@/components/volver-a'
+import { clasesBoton } from '@/components/ui/button'
 
 export default async function ReclamosPage() {
   const [reclamos, tipos, ctx] = await Promise.all([
@@ -24,7 +25,7 @@ export default async function ReclamosPage() {
         {ctx.perms.canCreate && (
           <Link
             href="/portales/seguros/reclamos/nuevo"
-            className="inline-flex items-center gap-1.5 bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors"
+            className={clasesBoton()}
           >
             <Plus className="w-4 h-4" strokeWidth={2} aria-hidden />
             Nuevo reclamo

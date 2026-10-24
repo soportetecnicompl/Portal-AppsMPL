@@ -1,5 +1,30 @@
 import { describe, it, expect } from 'vitest'
-import { normalizarLlavePrivada } from './llave'
+import { normalizarLlavePrivada, SCOPES, SCOPES_ADMIN, SCOPE_CALENDARIO } from './llave'
+
+// Esta lista es la que el administrador de Google pega en la consola de cada tenant. Cambiarla
+// sin cambiar este test es justo el descuido que el test existe para atrapar.
+describe('SCOPES', () => {
+  it('son exactamente los cuatro que se autorizan en la consola', () => {
+    expect([...SCOPES]).toEqual([
+      'https://www.googleapis.com/auth/admin.directory.user',
+      'https://www.googleapis.com/auth/admin.directory.user.security',
+      'https://www.googleapis.com/auth/apps.licensing',
+      'https://www.googleapis.com/auth/calendar.events',
+    ])
+  })
+
+  it('los de administración son los tres de siempre, sin Calendar', () => {
+    expect([...SCOPES_ADMIN]).toEqual([
+      'https://www.googleapis.com/auth/admin.directory.user',
+      'https://www.googleapis.com/auth/admin.directory.user.security',
+      'https://www.googleapis.com/auth/apps.licensing',
+    ])
+  })
+
+  it('el de Calendar es solo eventos, no el calendario completo', () => {
+    expect(SCOPE_CALENDARIO).toBe('https://www.googleapis.com/auth/calendar.events')
+  })
+})
 
 const CUERPO = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQ'
 const PEM = `-----BEGIN PRIVATE KEY-----\n${CUERPO}\n-----END PRIVATE KEY-----\n`

@@ -1,3 +1,4 @@
+import { fechaEnHonduras } from '@/lib/fechas'
 import { getEmployees, getAssets, getLicenses } from '@/lib/it-manager/queries'
 import { getProcesosAbiertosParaIt } from '@/lib/rrhh/procesos-server'
 import { requireITManagerPerms } from '@/lib/it-manager/guard'
@@ -6,7 +7,7 @@ import { OnboardingWizard } from '@/components/it-manager/onboarding-wizard'
 
 export default async function OnboardingPage() {
   const { perms, ambito, empresas } = await requireITManagerPerms()
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
   const [employees, assets, licenses, procesos, { consumo }] = await Promise.all([
     getEmployees(ambito),
     getAssets(ambito),

@@ -58,6 +58,15 @@ describe('puedeEditarSolicitud', () => {
     }
   })
 
+  it('pendiente de RRHH y registrada no se editan por esta vía, ni RRHH ni el dueño', () => {
+    for (const estado of ['pendiente_rrhh', 'registrada'] as const) {
+      for (const quien of [DUENO, RRHH, RRHH_DUENO]) {
+        const r = puedeEditarSolicitud(estado, quien)
+        expect(r.ok === false && r.motivo).toBe('por_etapas')
+      }
+    }
+  })
+
   it('cubre TODOS los estados de solicitud: ninguno cae por descarte', () => {
     // Si mañana se agrega un estado, el `switch` deja de compilar. Este test cuida lo otro: que
     // la lista de estados y este módulo no se hayan separado en silencio.

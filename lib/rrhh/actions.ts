@@ -28,11 +28,17 @@ type Resultado = { error: string } | { ok: true }
 // Devuelve el correo además del visto bueno: las acciones que escriben en la bitácora necesitan
 // saber QUIÉN lo hizo, y volver a llamar al guard para averiguarlo sería consultar dos veces lo
 // mismo. Las que no lo usan simplemente lo ignoran.
-async function exigirEdicion(): Promise<
-  { error: string } | { ok: true; email: string; ambito: Ambito }
-> {
+//
+// `compensacion` pide además `canSeeCompensation`, igual que en el expediente: no se escribe a
+// ciegas lo que no se puede leer (la banda salarial de un puesto es compensación).
+async function exigirEdicion(
+  opciones: { compensacion?: boolean } = {},
+): Promise<{ error: string } | { ok: true; email: string; ambito: Ambito }> {
   const { email, perms, ambito } = await requireRrhhPerms()
   if (!perms.canEdit) return { error: 'No tienes permiso para editar los catálogos' }
+  if (opciones.compensacion && !perms.canSeeCompensation) {
+    return { error: 'No tienes permiso para ver ni modificar datos de compensación' }
+  }
   return { ok: true, email, ambito }
 }
 
@@ -351,6 +357,19 @@ export async function asignarPuesto(
   // de renglones que no dicen nada, y taparía los que sí.
   if (anterior === puestoId) return { ok: true }
 
+  // Un puesto desactivado no se ofrece en las listas, pero eso es solo la pantalla: la acción es
+  // un endpoint, y sin esta comprobación se podía asignar uno inactivo con solo conocer su id. Va
+  // DESPUÉS del «sin cambio», así que quien ya lo ocupa no se ve afectado, y solo mira el destino:
+  // quitar el puesto (`null`) o sacar a alguien de uno inactivo sigue siendo posible.
+  if (puestoId) {
+    const { data: destino, error: errorDestino } = await sb
+      .from('rrhh_puestos').select('activo').eq('id', puestoId).maybeSingle()
+    if (errorDestino) return { error: `No se pudo leer el puesto: ${errorDestino.message}` }
+    if (destino && !(destino as { activo: boolean }).activo) {
+      return { error: 'Ese puesto está desactivado: reactívalo en Catálogos para asignarlo' }
+    }
+  }
+
   const errorUpdate = await db.escribir(
     'employees', employeeId, { puesto_id: puestoId }, 'Ese colaborador',
   )
@@ -462,9 +481,13 @@ export async function crearPuesto(datos: {
 
 export async function actualizarPuesto(
   id: string,
-  datos: { nombre?: string; descripcion?: string; departamento_id?: string | null; activo?: boolean },
+  datos: {
+    nombre?: string; descripcion?: string; departamento_id?: string | null; activo?: boolean
+    salario_min?: number | null; salario_max?: number | null
+  },
 ): Promise<Resultado> {
-  const permitido = await exigirEdicion()
+  const tocaBanda = datos.salario_min !== undefined || datos.salario_max !== undefined
+  const permitido = await exigirEdicion({ compensacion: tocaBanda })
   if ('error' in permitido) return permitido
 
   const parche: Record<string, unknown> = {}
@@ -476,6 +499,19 @@ export async function actualizarPuesto(
   if (datos.descripcion !== undefined) parche.descripcion = datos.descripcion.trim()
   if (datos.departamento_id !== undefined) parche.departamento_id = datos.departamento_id
   if (datos.activo !== undefined) parche.activo = datos.activo
+  if (tocaBanda) {
+    const { salario_min: min, salario_max: max } = datos
+    for (const v of [min, max]) {
+      if (v != null && !(Number.isFinite(v) && v >= 0)) {
+        return { error: 'La banda salarial no puede ser negativa' }
+      }
+    }
+    if (min != null && max != null && max < min) {
+      return { error: 'El máximo de la banda no puede ser menor que el mínimo' }
+    }
+    if (min !== undefined) parche.salario_min = min
+    if (max !== undefined) parche.salario_max = max
+  }
 
   // Acotado, por lo mismo que `actualizarDepartamento`: el catálogo es de una empresa desde el
   // Incremento 0, y `getPuestos` ya no devuelve los de las demás. Poder editarlos sin poder
@@ -492,8 +528,29 @@ export async function eliminarPuesto(id: string): Promise<Resultado> {
   const permitido = await exigirBorrado()
   if ('error' in permitido) return permitido
 
+  // Las llaves foráneas NO protegen aquí, y por eso se mira antes: `employees.puesto_id` es
+  // `on delete set null` (borrar dejaría a la gente sin puesto, sin rastro de por qué) y
+  // `rrhh_competencias.puesto_id` es `on delete cascade` (se irían las competencias del puesto y
+  // las respuestas de evaluaciones ya enviadas perderían su competencia). Se cuentan TODAS las
+  // personas, también las dadas de baja: siguen apuntando al puesto. Quien quiera retirarlo sin
+  // más, lo desactiva.
+  const sb = getSupabase()
+  const [personas, competencias] = await Promise.all([
+    sb.from('employees').select('id', { count: 'exact', head: true }).eq('puesto_id', id),
+    sb.from('rrhh_competencias').select('id', { count: 'exact', head: true }).eq('puesto_id', id),
+  ])
+  if (personas.error || competencias.error) {
+    return { error: 'No se pudo comprobar si el puesto está en uso' }
+  }
+  if ((personas.count ?? 0) > 0) {
+    return { error: 'Ese puesto lo ocupa o lo ocupó alguien: desactívalo en vez de eliminarlo' }
+  }
+  if ((competencias.count ?? 0) > 0) {
+    return { error: 'Ese puesto tiene competencias de desempeño: desactívalo en vez de eliminarlo' }
+  }
+
   // El borrado también: es la escritura más difícil de deshacer de las tres.
-  let q = getSupabase().from('rrhh_puestos').delete().eq('id', id)
+  let q = sb.from('rrhh_puestos').delete().eq('id', id)
   q = aplicarAmbito(q, permitido.ambito)
   const error = errorDeEscrituraAcotada(await q.select('id'), 'Ese puesto')
   if (error) return { error }

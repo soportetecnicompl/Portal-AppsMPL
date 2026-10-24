@@ -525,12 +525,17 @@ describe('velarAjenas', () => {
     expect(velados).toHaveLength(TIPOS_AUSENCIA_VELADOS.length)
   })
 
-  it('las cuatro ausencias de coordinación se muestran ajenas con su nombre real', () => {
-    // Vacaciones, los dos permisos y home office. Velarlas también —que fue el primer intento—
+  it('las ausencias de coordinación se muestran ajenas con su nombre real', () => {
+    // Vacaciones, los dos permisos, home office y los dos por horas de los permisos guiados
+    // (diligencia y salida por trabajo: el calendario compartido muestra persona y tipo, spec §8).
+    // Velarlas también —que fue el primer intento—
     // dejaba un calendario donde todo dice "Ausente" y no se distingue la semana en que medio
     // equipo se va de vacaciones, que es justo para lo que la pantalla existe.
     const visibles = TIPOS_AUSENCIA.filter(t => !(TIPOS_AUSENCIA_VELADOS as readonly string[]).includes(t))
-    expect(visibles).toEqual(['vacaciones', 'permiso_con_sueldo', 'permiso_sin_sueldo', 'home_office'])
+    expect(visibles).toEqual([
+      'vacaciones', 'permiso_con_sueldo', 'permiso_sin_sueldo', 'home_office',
+      'diligencia_personal', 'salida_trabajo',
+    ])
     const r = velarAjenas(visibles.map(t => fila('otro', t)), 'yo')
     expect(r.map(a => a.tipo)).toEqual(visibles)
   })

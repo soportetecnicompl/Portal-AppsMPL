@@ -1,3 +1,4 @@
+import { fechaEnHonduras } from '@/lib/fechas'
 import { redirect } from 'next/navigation'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { alcanceVe } from '@/lib/rrhh/menu'
@@ -29,7 +30,7 @@ export default async function ProcesosPage({
   if (!alcanceVe(alcance.tipo, 'procesos')) redirect('/portales/rrhh/inicio')
 
   const { ver } = await searchParams
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
 
   // ── Se traen TODOS y se filtra en memoria ──
   //

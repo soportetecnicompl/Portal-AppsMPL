@@ -36,6 +36,7 @@ export type ActivityType =
   | 'google_signout'
   | 'google_license_assign'
   | 'google_license_revoke'
+  | 'google_calendar_config'
 
 export interface Employee {
   id: string

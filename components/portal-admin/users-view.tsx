@@ -13,6 +13,7 @@ import type { Empresa } from '@/lib/empresas/types'
 import { PortalIcon } from '@/components/portal-icon'
 import { fechaCorta } from '@/lib/formato'
 import { X, Check, Pencil, Zap, CircleCheck, CircleX, Search, Plus, User, AlertCircle, Mail } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 
 type RoleOption = { value: string; label: string; desc: string }
 
@@ -97,9 +98,9 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
         </div>
         <div className="px-6 py-4 border-t border-brand-10 bg-page rounded-b-md flex justify-end gap-2">
           <button onClick={onClose} className="border border-brand-10 text-ink-60 text-sm px-4 py-2 rounded-sm bg-ink-0">Cancelar</button>
-          <button onClick={handleSubmit} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-5 py-2 rounded-sm disabled:opacity-50">
+          <Button onClick={handleSubmit} disabled={isPending}>
             {isPending ? 'Creando...' : 'Crear usuario'}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
@@ -217,8 +218,9 @@ function UserDetailPanel({
                   onKeyDown={e => { if (e.key === 'Enter') handleSaveName(); if (e.key === 'Escape') setEditingName(false) }}
                   autoFocus
                 />
-                <button onClick={handleSaveName} disabled={isPending} className="bg-brand-hover text-ink-0 px-2.5 py-1.5 rounded-sm font-semibold"><Check className="w-4 h-4" strokeWidth={2} aria-hidden /></button>
-                <button onClick={() => setEditingName(false)} className="text-ink-40 px-1.5 py-1.5 hover:text-ink-60"><X className="w-4 h-4" strokeWidth={2} aria-hidden /></button>
+                <Button tamano="sm" onClick={handleSaveName} cargando={isPending} aria-label="Guardar nombre"
+                  icono={<Check className="w-4 h-4" strokeWidth={2} aria-hidden />} />
+                <button onClick={() => setEditingName(false)} aria-label="Cancelar edición del nombre" className="text-ink-40 px-1.5 py-1.5 hover:text-ink-60"><X className="w-4 h-4" strokeWidth={2} aria-hidden /></button>
               </div>
             ) : (
               <div className="flex items-center gap-2">
@@ -571,13 +573,13 @@ export function UsersPortalView({
               onChange={e => setQ(e.target.value)}
             />
           </div>
-          <button
+          <Button
             onClick={() => setShowCreate(true)}
-            className="w-full bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold py-2 rounded-sm transition-colors flex items-center justify-center gap-1.5"
+            className="w-full"
           >
             <Plus className="w-4 h-4 flex-shrink-0" strokeWidth={2} aria-hidden />
             Añadir usuario
-          </button>
+          </Button>
         </div>
 
         {/* Lista */}

@@ -43,6 +43,8 @@ const GRUPO: Record<ActivityType, FilterGroup> = {
   // Son licencias aunque vivan en la cuenta de Google: quien filtra por "Licencias" las busca ahí.
   google_license_assign: 'licencias',
   google_license_revoke: 'licencias',
+  // No hay un grupo de configuración: cae con lo demás de Google Workspace.
+  google_calendar_config: 'usuarios',
 }
 
 const FILTER_LABELS: Record<FilterGroup, string> = {
