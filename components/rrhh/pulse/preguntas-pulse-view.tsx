@@ -1,9 +1,10 @@
 'use client'
-import { useState, useTransition } from 'react'
+import { useId, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { CircleCheck, ListChecks, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { activarPreguntaPulse, guardarPreguntaPulse } from '@/lib/rrhh/pulse/admin-actions'
+import { agruparPorCategoria, categoriasExistentes, unificarCategoria } from '@/lib/rrhh/pulse/categorias'
 import {
   ETIQUETA_TIPO, MAX_TEXTO_PREGUNTA, TIPOS_PREGUNTA, type PreguntaPulse, type TipoPregunta,
 } from '@/lib/rrhh/pulse/tipos'
@@ -27,6 +28,8 @@ export function PreguntasPulseView({ preguntas }: { preguntas: PreguntaPulse[] }
   const [aviso, setAviso] = useState<{ msg: string; ok: boolean } | null>(null)
   const [editando, setEditando] = useState<string | null>(null)
   const [formularioNuevo, setFormularioNuevo] = useState(0)
+  const idGrupos = useId()
+  const grupos = agruparPorCategoria(preguntas)
 
   function correr(accion: () => Promise<Resultado>, exito: string, alTerminar?: () => void) {
     if (isPending) return
@@ -65,52 +68,68 @@ export function PreguntasPulseView({ preguntas }: { preguntas: PreguntaPulse[] }
         </div>
       )}
 
-      <ul className="divide-y divide-brand-10">
-        {preguntas.map(p => (
-          <li key={p.id} aria-label={p.texto} className={`px-4 py-3 ${p.activo ? '' : 'opacity-60'}`}>
-            {editando === p.id ? (
-              <FormularioPregunta
-                inicial={p}
-                isPending={isPending}
-                onCancelar={() => setEditando(null)}
-                onGuardar={d => correr(() => guardarPreguntaPulse(p.id, d), 'Pregunta guardada', () => setEditando(null))}
-              />
-            ) : (
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm text-ink-100">{p.texto}</p>
-                  <p className="text-xs text-ink-60 mt-0.5">
-                    {ETIQUETA_TIPO[p.tipo]}{p.categoria && ` · ${p.categoria}`} · orden {p.orden}{!p.activo && ' · Desactivada'}
-                  </p>
-                </div>
-                <div className="flex gap-1.5 shrink-0">
-                  <Button variante="secundario" tamano="sm" aria-label={`Editar «${p.texto}»`}
-                          onClick={() => setEditando(p.id)}>
-                    Editar
-                  </Button>
-                  <Button
-                    variante="terciario"
-                    tamano="sm"
-                    disabled={isPending}
-                    aria-label={`${p.activo ? 'Desactivar' : 'Activar'} «${p.texto}»`}
-                    onClick={() => correr(
-                      () => activarPreguntaPulse(p.id, !p.activo),
-                      p.activo ? 'Pregunta desactivada' : 'Pregunta activada',
-                    )}
-                  >
-                    {p.activo ? 'Desactivar' : 'Activar'}
-                  </Button>
-                </div>
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
+      {grupos.map((g, i) => (
+        <div key={g.categoria} role="group" aria-labelledby={`${idGrupos}-${i}`}
+             className="border-b border-brand-10 last:border-b-0">
+          <div className="px-4 py-2 bg-page border-b border-brand-10 flex items-baseline justify-between gap-2">
+            <h3 id={`${idGrupos}-${i}`}
+                className={`text-sm font-semibold ${g.categoria ? 'text-brand-100' : 'text-ink-60'}`}>
+              {g.titulo}
+            </h3>
+            <span className="text-xs text-ink-60">
+              {g.preguntas.length} {g.preguntas.length === 1 ? 'pregunta' : 'preguntas'}
+            </span>
+          </div>
+          <ul className="divide-y divide-brand-10">
+            {g.preguntas.map(p => (
+              <li key={p.id} aria-label={p.texto} className={`px-4 py-3 ${p.activo ? '' : 'opacity-60'}`}>
+                {editando === p.id ? (
+                  <FormularioPregunta
+                    inicial={p}
+                    categorias={categoriasExistentes(preguntas.filter(q => q.id !== p.id))}
+                    isPending={isPending}
+                    onCancelar={() => setEditando(null)}
+                    onGuardar={d => correr(() => guardarPreguntaPulse(p.id, d), 'Pregunta guardada', () => setEditando(null))}
+                  />
+                ) : (
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm text-ink-100">{p.texto}</p>
+                      <p className="text-xs text-ink-60 mt-0.5">
+                        {ETIQUETA_TIPO[p.tipo]} · orden {p.orden}{!p.activo && ' · Desactivada'}
+                      </p>
+                    </div>
+                    <div className="flex gap-1.5 shrink-0">
+                      <Button variante="secundario" tamano="sm" aria-label={`Editar «${p.texto}»`}
+                              onClick={() => setEditando(p.id)}>
+                        Editar
+                      </Button>
+                      <Button
+                        variante="terciario"
+                        tamano="sm"
+                        disabled={isPending}
+                        aria-label={`${p.activo ? 'Desactivar' : 'Activar'} «${p.texto}»`}
+                        onClick={() => correr(
+                          () => activarPreguntaPulse(p.id, !p.activo),
+                          p.activo ? 'Pregunta desactivada' : 'Pregunta activada',
+                        )}
+                      >
+                        {p.activo ? 'Desactivar' : 'Activar'}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
 
       <div className="px-4 py-3 border-t border-brand-10">
         <h3 className="text-sm text-ink-100 font-medium mb-2">Nueva pregunta</h3>
         <FormularioPregunta
           key={formularioNuevo}
+          categorias={categoriasExistentes(preguntas)}
           isPending={isPending}
           onGuardar={d => correr(() => guardarPreguntaPulse(null, d), 'Pregunta agregada', () => setFormularioNuevo(n => n + 1))}
         />
@@ -120,9 +139,11 @@ export function PreguntasPulseView({ preguntas }: { preguntas: PreguntaPulse[] }
 }
 
 function FormularioPregunta({
-  inicial, isPending, onGuardar, onCancelar,
+  inicial, categorias, isPending, onGuardar, onCancelar,
 }: {
   inicial?: PreguntaPulse
+  /** Las categorías de las OTRAS preguntas: se sugieren, y lo escrito se ajusta a ellas al guardar. */
+  categorias: string[]
   isPending: boolean
   onGuardar: (d: DatosFormulario) => void
   onCancelar?: () => void
@@ -131,6 +152,7 @@ function FormularioPregunta({
   const [tipo, setTipo] = useState<TipoPregunta>(inicial?.tipo ?? 'escala')
   const [categoria, setCategoria] = useState(inicial?.categoria ?? '')
   const [orden, setOrden] = useState(String(inicial?.orden ?? 0))
+  const idSugerencias = useId()
 
   return (
     <form
@@ -139,7 +161,7 @@ function FormularioPregunta({
       onSubmit={e => {
         e.preventDefault()
         if (isPending) return
-        onGuardar({ texto, tipo, categoria, orden: Number(orden) })
+        onGuardar({ texto, tipo, categoria: unificarCategoria(categoria, categorias), orden: Number(orden) })
       }}
     >
       <label className="text-xs text-ink-60 space-y-1 block">
@@ -160,7 +182,10 @@ function FormularioPregunta({
       <label className="text-xs text-ink-60 space-y-1 block">
         <span>Categoría</span>
         <input aria-label="Categoría" className={`${INP} w-full`} value={categoria} maxLength={60}
-               onChange={e => setCategoria(e.target.value)} />
+               list={idSugerencias} autoComplete="off" onChange={e => setCategoria(e.target.value)} />
+        <datalist id={idSugerencias}>
+          {categorias.map(c => <option key={c} value={c} />)}
+        </datalist>
       </label>
       <label className="text-xs text-ink-60 space-y-1 block">
         <span>Orden</span>

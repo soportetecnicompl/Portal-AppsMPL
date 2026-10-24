@@ -5,12 +5,16 @@ import { useRouter } from 'next/navigation'
 import { Activity, CircleCheck, Plus, TriangleAlert } from 'lucide-react'
 import { Button, clasesBoton } from '@/components/ui/button'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
-import { fechaCorta } from '@/lib/formato'
 import {
   abrirRonda, cerrarRonda, crearRonda, duplicarRonda, editarRonda, eliminarRonda,
 } from '@/lib/rrhh/pulse/admin-actions'
+import { agruparPorCategoria } from '@/lib/rrhh/pulse/categorias'
 import { rondaTerminada } from '@/lib/rrhh/pulse/destino'
-import { ETIQUETA_ESTADO, accionesPermitidas, type RondaParaLista } from '@/lib/rrhh/pulse/rondas'
+import { accionesPermitidas, type RondaParaLista } from '@/lib/rrhh/pulse/rondas'
+import {
+  ESTADO_RONDA_META, SIN_FILTROS, TAMANO_PAGINA, estadoVisible, filtrarRondas, hayFiltros, opcionesDeFiltro,
+  primeras, rangoAbreviado, verMas, type EstadoVisible, type FiltrosRondas,
+} from '@/lib/rrhh/pulse/rondas-filtros'
 import {
   ETIQUETA_TIPO, SEDES_PULSE, type CorteResultados, type PreguntaPulse,
 } from '@/lib/rrhh/pulse/tipos'
@@ -44,9 +48,19 @@ type Resultado = { ok: true; aviso?: string } | { ok: false; error: string }
 type Departamento = { id: string; nombre: string; activo: boolean }
 type Aviso = { msg: string; tipo: 'exito' | 'error' | 'advertencia' }
 
-/** Un día 'AAAA-MM-DD' con el formato del portal. Al mediodía UTC: ningún huso lo corre de día. */
-function dia(iso: string | null): string {
-  return iso ? fechaCorta(`${iso}T12:00:00Z`) : '—'
+/** Todas las acciones de una fila miden lo mismo: alineadas, y con alto táctil en el celular. */
+const ACCION = 'min-w-36 min-h-11 md:min-h-0 whitespace-nowrap'
+const INP_FILTRO = `${INP} w-full min-h-11 md:min-h-0`
+
+/** El estado de una ronda. El color acompaña; lo que dice el estado es siempre el texto. */
+function ChipEstadoRonda({ estado }: { estado: EstadoVisible }) {
+  const m = ESTADO_RONDA_META[estado]
+  return (
+    <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${m.bg} ${m.color}`}>
+      <span className={`w-1.5 h-1.5 rounded-full ${m.dot}`} aria-hidden />
+      {m.label}
+    </span>
+  )
 }
 
 export function RondasView({
@@ -67,8 +81,20 @@ export function RondasView({
   const [aviso, setAviso] = useState<Aviso | null>(null)
   const [creando, setCreando] = useState(false)
   const [editando, setEditando] = useState<string | null>(null)
-  const columnas = administrar ? 8 : 7
+  // Los filtros viven aquí y no en la URL: abrir, cerrar o refrescar tras una acción no los toca.
+  const [filtros, setFiltros] = useState<FiltrosRondas>(SIN_FILTROS)
+  const [tope, setTope] = useState(TAMANO_PAGINA)
+  const columnas = administrar ? 7 : 6
   const puedeCrear = administrar && !consolidado
+  const filtradas = filtrarRondas(rondas, filtros, hoy)
+  const { visibles, restantes } = primeras(filtradas, tope)
+  const opciones = opcionesDeFiltro(rondas, hoy, filtros)
+
+  /** Cambiar un filtro vuelve a la primera página: el "Ver más" de antes era de otra lista. */
+  function filtrar(cambio: Partial<FiltrosRondas>) {
+    setFiltros(f => ({ ...f, ...cambio }))
+    setTope(TAMANO_PAGINA)
+  }
 
   function correr(accion: () => Promise<Resultado>, exito: string, confirmar?: string) {
     // El ref cubre el doble clic que llega antes de que `isPending` deshabilite el botón.
@@ -153,6 +179,55 @@ export function RondasView({
           texto={administrar ? 'Crea la primera con “Nueva ronda”.' : 'Cuando RRHH abra una ronda, aparecerá aquí.'}
         />
       ) : (
+        <div role="search" aria-label="Filtrar rondas" className="px-4 py-3 border-b border-brand-10 space-y-2">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_1fr]">
+            <label className="text-xs text-ink-60 space-y-1 block">
+              <span>Buscar por nombre</span>
+              <input type="search" aria-label="Buscar por nombre" className={INP_FILTRO} value={filtros.texto} placeholder="Nombre de la ronda"
+                     onChange={e => filtrar({ texto: e.target.value })} />
+            </label>
+            <label className="text-xs text-ink-60 space-y-1 block">
+              <span>Estado</span>
+              <select aria-label="Estado" className={INP_FILTRO} value={filtros.estado}
+                      onChange={e => filtrar({ estado: e.target.value as FiltrosRondas['estado'] })}>
+                <option value="">Todos</option>
+                {opciones.estados.map(e => <option key={e} value={e}>{ESTADO_RONDA_META[e].label}</option>)}
+              </select>
+            </label>
+            <label className="text-xs text-ink-60 space-y-1 block">
+              <span>Destino</span>
+              <select aria-label="Destino" className={INP_FILTRO} value={filtros.destino} onChange={e => filtrar({ destino: e.target.value })}>
+                <option value="">Todos</option>
+                {opciones.destinos.map(d => <option key={d} value={d}>{d}</option>)}
+              </select>
+            </label>
+            <label className="text-xs text-ink-60 space-y-1 block">
+              <span>Resultados por</span>
+              <select aria-label="Resultados por" className={INP_FILTRO} value={filtros.corte}
+                      onChange={e => filtrar({ corte: e.target.value as FiltrosRondas['corte'] })}>
+                <option value="">Todos</option>
+                {opciones.cortes.map(c => <option key={c} value={c}>{ETIQUETA_CORTE[c]}</option>)}
+              </select>
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p aria-live="polite" className="text-xs text-ink-60">
+              Mostrando {visibles.length} de {rondas.length} rondas
+            </p>
+            {hayFiltros(filtros) && (
+              <Button variante="terciario" tamano="tactil" onClick={() => filtrar(SIN_FILTROS)}>
+                Limpiar filtros
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {rondas.length > 0 && filtradas.length === 0 && (
+        <p className="px-4 py-6 text-sm text-ink-60 text-center">Ninguna ronda coincide con los filtros.</p>
+      )}
+
+      {filtradas.length > 0 && (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
@@ -161,47 +236,44 @@ export function RondasView({
                 <th scope="col" className="px-4 py-2 font-medium">Estado</th>
                 <th scope="col" className="px-4 py-2 font-medium">Fechas</th>
                 <th scope="col" className="px-4 py-2 font-medium">Destino</th>
-                <th scope="col" className="px-4 py-2 font-medium">Resultados por</th>
                 <th scope="col" className="px-4 py-2 font-medium">Preguntas</th>
                 {administrar && <th scope="col" className="px-4 py-2 font-medium">Respondieron</th>}
                 <th scope="col" className="px-4 py-2 font-medium"><span className="sr-only">Acciones</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-brand-10">
-              {rondas.map(r => {
+              {visibles.map(r => {
                 const acciones = accionesPermitidas(r.estado)
-                const terminada = rondaTerminada(r, hoy)
                 // Terminada por fecha: sigue 'abierta' en la base, pero ya no recibe respuestas.
-                const etiqueta = r.estado === 'abierta' && terminada ? 'Terminada' : ETIQUETA_ESTADO[r.estado]
+                const terminada = rondaTerminada(r, hoy)
                 const sinMezclar = terminada && !r.mezclada
                 return (
                   <Fragment key={r.id}>
                     <tr aria-label={r.nombre}>
-                      <td className="px-4 py-2.5 text-ink-100 font-medium">{r.nombre}</td>
-                      <td className="px-4 py-2.5 text-ink-60">{etiqueta}</td>
-                      <td className="px-4 py-2.5 text-ink-60 whitespace-nowrap">
-                        {r.abre || r.cierra ? `${dia(r.abre)} al ${dia(r.cierra)}` : 'Sin fechas'}
-                      </td>
+                      <td className="px-4 py-2.5 text-ink-100 font-medium min-w-48">{r.nombre}</td>
+                      <td className="px-4 py-2.5"><ChipEstadoRonda estado={estadoVisible(r, hoy)} /></td>
+                      <td className="px-4 py-2.5 text-ink-60 whitespace-nowrap">{rangoAbreviado(r.abre, r.cierra)}</td>
                       <td className="px-4 py-2.5 text-ink-60">{r.destino}</td>
-                      <td className="px-4 py-2.5 text-ink-60">{ETIQUETA_CORTE[r.corte]}</td>
                       <td className="px-4 py-2.5 text-ink-60">{r.preguntas}</td>
                       {administrar && <td className="px-4 py-2.5 text-ink-60">{r.participaciones ?? '—'}</td>}
                       <td className="px-4 py-2.5">
-                        <div className="flex flex-wrap justify-end gap-1.5">
+                        {/* Ancho fijo de dos acciones: en una celda de tabla, flex-wrap solo apilaría una por línea. */}
+                        <div className="flex flex-wrap justify-center gap-1.5 w-[18.5rem] mx-auto">
                           {r.estado !== 'borrador' && (
-                            <Link href={`/portales/rrhh/pulse/${r.id}`} className={clasesBoton({ variante: 'terciario', tamano: 'sm' })}>
+                            <Link href={`/portales/rrhh/pulse/${r.id}`}
+                                  className={clasesBoton({ variante: 'terciario', tamano: 'sm', className: ACCION })}>
                               {terminada ? 'Ver resultados' : 'Ver participación'}
                             </Link>
                           )}
                           {puedeCrear && acciones.includes('editar') && (
-                            <Button variante="secundario" tamano="sm" disabled={isPending}
+                            <Button variante="secundario" tamano="sm" className={ACCION} disabled={isPending}
                                     aria-expanded={editando === r.id}
                                     onClick={() => setEditando(editando === r.id ? null : r.id)}>
                               Editar
                             </Button>
                           )}
                           {administrar && acciones.includes('abrir') && (
-                            <Button tamano="sm" disabled={isPending} onClick={() => correr(
+                            <Button tamano="sm" className={ACCION} disabled={isPending} onClick={() => correr(
                               () => abrirRonda(r.id), 'Ronda abierta',
                               `¿Abrir "${r.nombre}"? Desde la fecha de apertura, las personas del destino la verán, y sus preguntas y su corte ya no se podrán cambiar.`,
                             )}>
@@ -209,7 +281,7 @@ export function RondasView({
                             </Button>
                           )}
                           {administrar && acciones.includes('cerrar') && (
-                            <Button variante="secundario" tamano="sm" disabled={isPending} onClick={() => correr(
+                            <Button variante="secundario" tamano="sm" className={ACCION} disabled={isPending} onClick={() => correr(
                               () => cerrarRonda(r.id), 'Ronda cerrada',
                               `¿Cerrar "${r.nombre}"? Ya no se podrá responder ni volver a abrir.`,
                             )}>
@@ -217,19 +289,19 @@ export function RondasView({
                             </Button>
                           )}
                           {administrar && sinMezclar && (
-                            <Button variante="secundario" tamano="sm" disabled={isPending}
+                            <Button variante="secundario" tamano="sm" className={ACCION} disabled={isPending}
                                     onClick={() => correr(() => cerrarRonda(r.id), 'Respuestas mezcladas')}>
                               Reintentar mezcla
                             </Button>
                           )}
                           {puedeCrear && (
-                            <Button variante="secundario" tamano="sm" disabled={isPending}
+                            <Button variante="secundario" tamano="sm" className={ACCION} disabled={isPending}
                                     onClick={() => correr(() => duplicarRonda(r.id), 'Copia creada en borrador')}>
                               Duplicar
                             </Button>
                           )}
                           {administrar && acciones.includes('eliminar') && (
-                            <Button variante="destructivo" tamano="sm" disabled={isPending} onClick={() => correr(
+                            <Button variante="destructivo" tamano="sm" className={ACCION} disabled={isPending} onClick={() => correr(
                               () => eliminarRonda(r.id), 'Ronda eliminada',
                               `¿Eliminar "${r.nombre}"? No se puede deshacer.`,
                             )}>
@@ -258,6 +330,14 @@ export function RondasView({
               })}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {restantes > 0 && (
+        <div className="px-4 py-3 border-t border-brand-10 flex justify-center">
+          <Button variante="secundario" tamano="tactil" onClick={() => setTope(t => verMas(t, filtradas.length))}>
+            Ver más ({restantes} restantes)
+          </Button>
         </div>
       )}
     </section>
@@ -292,6 +372,18 @@ function FormularioRonda({
       const n = new Set(s)
       if (n.has(id)) n.delete(id)
       else n.add(id)
+      return n
+    })
+  }
+
+  /** Marca o desmarca las preguntas de un grupo, sin tocar las de los demás. */
+  function marcarGrupo(ids: string[], marcar: boolean) {
+    setElegidas(s => {
+      const n = new Set(s)
+      for (const id of ids) {
+        if (marcar) n.add(id)
+        else n.delete(id)
+      }
       return n
     })
   }
@@ -364,12 +456,41 @@ function FormularioRonda({
           {catalogo.length === 0 ? (
             <p className="text-sm text-ink-60">El catálogo no tiene preguntas activas: agrégalas en Catálogos.</p>
           ) : (
-            catalogo.map(p => (
-              <label key={p.id} className="flex items-start gap-2 text-sm text-ink-100">
-                <input type="checkbox" className="mt-0.5" checked={elegidas.has(p.id)} onChange={() => alternar(p.id)} />
-                <span>{p.texto} <span className="text-xs text-ink-40">· {ETIQUETA_TIPO[p.tipo]}</span></span>
-              </label>
-            ))
+            agruparPorCategoria(catalogo).map((g, i) => {
+              const ids = g.preguntas.map(p => p.id)
+              const marcadas = ids.filter(id => elegidas.has(id)).length
+              const todas = marcadas === ids.length
+              const idTitulo = `${idForm}-categoria-${i}`
+              return (
+                <div key={g.categoria} role="group" aria-labelledby={idTitulo}
+                     className="rounded-sm border border-brand-10 bg-ink-0">
+                  <div className="px-3 py-1.5 border-b border-brand-10 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                    <h3 id={idTitulo} className={`text-sm font-semibold ${g.categoria ? 'text-brand-100' : 'text-ink-60'}`}>
+                      {g.titulo}
+                    </h3>
+                    {/* Con una sola pregunta, la casilla ya es "marcar todas": el botón y la cuenta serían ruido. */}
+                    {ids.length > 1 && (
+                      <div className="flex items-center gap-2">
+                        {marcadas > 0 && <span className="text-xs text-ink-60">{marcadas} de {ids.length}</span>}
+                        <Button variante="terciario" tamano="tactil"
+                                aria-label={`${todas ? 'Quitar' : 'Marcar'} todas las preguntas de «${g.titulo}»`}
+                                onClick={() => marcarGrupo(ids, !todas)}>
+                          {todas ? 'Quitar todas' : 'Marcar todas'}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                  <div className="px-3 py-2 space-y-1.5">
+                    {g.preguntas.map(p => (
+                      <label key={p.id} className="flex items-start gap-2 text-sm text-ink-100 min-h-11 md:min-h-0">
+                        <input type="checkbox" className="mt-0.5" checked={elegidas.has(p.id)} onChange={() => alternar(p.id)} />
+                        <span>{p.texto} <span className="text-xs text-ink-40">· {ETIQUETA_TIPO[p.tipo]}</span></span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )
+            })
           )}
         </fieldset>
       )}

@@ -9,6 +9,7 @@ import {
   actualizarRondaEn, cambiarActivoPregunta, cambiarEstadoRondaEn, crearRondaEn, eliminarRondaEn,
   getPreguntasCatalogo, getRondaConPreguntas, guardarPreguntaEn, mezclarRondaEn,
 } from './admin-server'
+import { unificarCategoria } from './categorias'
 import { marcarContactoAtendido } from './resultados-server'
 import {
   copiarPreguntas, copiarPreguntasDeRonda, datosParaDuplicar, preguntaSchema, puede, puedeCambiarCorte,
@@ -102,7 +103,11 @@ export async function guardarPreguntaPulse(id: string | null, entrada: unknown):
   if (id !== null && (typeof id !== 'string' || !UUID.test(id))) return PREGUNTA_INVALIDA
   const p = preguntaSchema.safeParse(entrada)
   if (!p.success) return { ok: false, error: primerError(p.error) }
-  const error = await guardarPreguntaEn(id, p.data)
+  // "por sede" se guarda como el "Por sede" que ya existe. La categoría de la misma pregunta no
+  // cuenta: así se puede corregir cómo está escrita.
+  const otras = (await getPreguntasCatalogo()).filter(q => q.id !== id).map(q => q.categoria)
+  const categoria = unificarCategoria(p.data.categoria, otras)
+  const error = await guardarPreguntaEn(id, { ...p.data, categoria })
   if (error) return { ok: false, error }
   revalidatePath(RUTA, 'layout')
   return { ok: true }
