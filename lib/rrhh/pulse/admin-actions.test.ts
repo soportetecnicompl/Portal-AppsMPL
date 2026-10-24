@@ -649,6 +649,23 @@ describe('el catálogo', () => {
     expect(m.revalidatePath).toHaveBeenCalledWith('/portales/rrhh', 'layout')
   })
 
+  it('una categoría que solo cambia en mayúsculas, tildes o espacios se guarda con la forma existente', async () => {
+    doble.lecturas.set('rrhh_pulse_preguntas', {
+      data: [{ ...CATALOGO[0], categoria: 'Por sede' }, { ...CATALOGO[1], categoria: 'Comunicación' }], error: null,
+    })
+    await a.guardarPreguntaPulse(null, { texto: 'a', tipo: 'escala', categoria: '  por   SEDE ', orden: 1 })
+    await a.guardarPreguntaPulse(null, { texto: 'b', tipo: 'escala', categoria: 'comunicacion', orden: 2 })
+    await a.guardarPreguntaPulse(null, { texto: 'c', tipo: 'escala', categoria: 'Liderazgo', orden: 3 })
+    expect(doble.de('rrhh_pulse_preguntas', 'insert').map(x => (x.payload as { categoria: string }).categoria))
+      .toEqual(['Por sede', 'Comunicación', 'Liderazgo'])
+  })
+
+  it('al editar, la categoría de la misma pregunta no cuenta: se puede corregir su escritura', async () => {
+    doble.lecturas.set('rrhh_pulse_preguntas', { data: [{ ...CATALOGO[0], categoria: 'por sede' }], error: null })
+    await a.guardarPreguntaPulse(P1, { texto: 'Otra', tipo: 'escala', categoria: 'Por sede', orden: 1 })
+    expect(doble.de('rrhh_pulse_preguntas', 'update')[0]!.payload).toMatchObject({ categoria: 'Por sede' })
+  })
+
   it('un tipo que no existe se rechaza sin escribir', async () => {
     const r = await a.guardarPreguntaPulse(null, { texto: 'x', tipo: 'multiple', categoria: '', orden: 1 })
     expect(r).toEqual({ ok: false, error: 'El tipo de pregunta no es válido' })

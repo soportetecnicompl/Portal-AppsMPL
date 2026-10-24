@@ -43,7 +43,7 @@ describe('PreguntasPulseView', () => {
     const form = screen.getByRole('form', { name: 'Nueva pregunta' })
     await userEvent.type(within(form).getByRole('textbox', { name: 'Texto de la pregunta' }), '¿Recomendarías MPL?')
     await userEvent.selectOptions(within(form).getByRole('combobox', { name: 'Tipo' }), 'enps')
-    await userEvent.type(within(form).getByRole('textbox', { name: 'Categoría' }), 'Recomendación')
+    await userEvent.type(within(form).getByRole('combobox', { name: 'Categoría' }), 'Recomendación')
     const orden = within(form).getByRole('spinbutton', { name: 'Orden' })
     await userEvent.clear(orden)
     await userEvent.type(orden, '5')
@@ -107,6 +107,43 @@ describe('PreguntasPulseView', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('La pregunta necesita un texto')
     expect(texto).toHaveValue('Algo')
     expect(m.refresh).not.toHaveBeenCalled()
+  })
+
+  describe('por categoría', () => {
+    const VARIAS: PreguntaPulse[] = [
+      { id: 'a', texto: 'Sin etiqueta', tipo: 'abierta', categoria: '', orden: 0, activo: true },
+      { id: 'b', texto: 'Mi sede tiene lo necesario', tipo: 'escala', categoria: 'por sede ', orden: 4, activo: true },
+      { id: 'c', texto: 'Mi jefe me escucha', tipo: 'escala', categoria: 'Equipo', orden: 1, activo: true },
+      { id: 'd', texto: 'La sede está limpia', tipo: 'escala', categoria: 'Por sede', orden: 2, activo: true },
+    ]
+
+    it('agrupa con un encabezado por categoría, en orden, y las sin categoría al final', () => {
+      render(<PreguntasPulseView preguntas={VARIAS} />)
+      const titulos = screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent)
+      expect(titulos).toEqual(['Equipo', 'Por sede', 'Sin categoría', 'Nueva pregunta'])
+      const sede = screen.getByRole('group', { name: 'Por sede' })
+      expect(within(sede).getAllByRole('listitem').map(li => li.getAttribute('aria-label')))
+        .toEqual(['La sede está limpia', 'Mi sede tiene lo necesario'])
+      expect(within(screen.getByRole('group', { name: 'Sin categoría' })).getByRole('listitem', { name: 'Sin etiqueta' }))
+        .toBeInTheDocument()
+    })
+
+    it('la categoría ofrece como sugerencias las que ya existen', () => {
+      render(<PreguntasPulseView preguntas={VARIAS} />)
+      const campo = within(screen.getByRole('form', { name: 'Nueva pregunta' })).getByRole('combobox', { name: 'Categoría' })
+      const lista = document.getElementById(campo.getAttribute('list') ?? '')
+      expect(lista?.tagName).toBe('DATALIST')
+      expect([...lista!.querySelectorAll('option')].map(o => o.getAttribute('value'))).toEqual(['Equipo', 'Por sede'])
+    })
+
+    it('si lo escrito coincide con una existente salvo mayúsculas o tildes, manda la existente', async () => {
+      render(<PreguntasPulseView preguntas={VARIAS} />)
+      const form = screen.getByRole('form', { name: 'Nueva pregunta' })
+      await userEvent.type(within(form).getByRole('textbox', { name: 'Texto de la pregunta' }), 'Otra')
+      await userEvent.type(within(form).getByRole('combobox', { name: 'Categoría' }), '  POR SEDE ')
+      await userEvent.click(within(form).getByRole('button', { name: 'Agregar pregunta' }))
+      expect(m.guardarPreguntaPulse).toHaveBeenCalledWith(null, expect.objectContaining({ categoria: 'Por sede' }))
+    })
   })
 
   it('no se envía dos veces mientras la primera sigue en curso', async () => {

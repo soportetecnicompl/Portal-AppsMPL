@@ -225,6 +225,75 @@ describe('una ronda abierta cuyo cierre ya pasó', () => {
   })
 })
 
+describe('las preguntas de una ronda nueva, por categoría', () => {
+  const POR_CATEGORIA: PreguntaPulse[] = [
+    { id: 'g1', texto: 'Me siento parte de mi equipo', tipo: 'escala', categoria: 'Equipo', orden: 1, activo: true },
+    { id: 's1', texto: 'Mi sede tiene lo necesario', tipo: 'escala', categoria: 'Por sede', orden: 2, activo: true },
+    { id: 'g2', texto: 'Mi jefe me escucha', tipo: 'escala', categoria: 'equipo', orden: 3, activo: true },
+    { id: 'x1', texto: '¿Algo más?', tipo: 'abierta', categoria: '', orden: 4, activo: true },
+    { id: 's2', texto: 'La sede está limpia', tipo: 'escala', categoria: 'Por sede', orden: 5, activo: true },
+  ]
+
+  async function abrirFormulario() {
+    rrhh({ catalogo: POR_CATEGORIA })
+    await userEvent.click(screen.getByRole('button', { name: 'Nueva ronda' }))
+    return screen.getByRole('form', { name: 'Nueva ronda' })
+  }
+  const grupo = (form: HTMLElement, nombre: string) => within(form).getByRole('group', { name: nombre })
+  const casillas = (el: HTMLElement) => within(el).getAllByRole('checkbox') as HTMLInputElement[]
+
+  it('muestra un encabezado por categoría, con sus preguntas, y las sin categoría al final', async () => {
+    const form = await abrirFormulario()
+    expect(within(form).getAllByRole('heading').map(h => h.textContent)).toEqual(['Equipo', 'Por sede', 'Sin categoría'])
+    expect(casillas(grupo(form, 'Equipo')).map(c => c.closest('label')!.textContent))
+      .toEqual([expect.stringContaining('Me siento parte'), expect.stringContaining('Mi jefe me escucha')])
+    expect(casillas(grupo(form, 'Sin categoría'))).toHaveLength(1)
+  })
+
+  it('"Marcar todas" marca solo las del grupo, y entonces pasa a "Quitar todas"', async () => {
+    const form = await abrirFormulario()
+    const sede = grupo(form, 'Por sede')
+    await userEvent.click(within(sede).getByRole('button', { name: 'Marcar todas las preguntas de «Por sede»' }))
+    expect(casillas(sede).every(c => c.checked)).toBe(true)
+    expect([...casillas(grupo(form, 'Equipo')), ...casillas(grupo(form, 'Sin categoría'))].some(c => c.checked)).toBe(false)
+    const quitar = within(sede).getByRole('button', { name: 'Quitar todas las preguntas de «Por sede»' })
+    expect(quitar).toHaveTextContent('Quitar todas')
+    await userEvent.click(quitar)
+    expect(casillas(sede).some(c => c.checked)).toBe(false)
+    expect(within(sede).getByRole('button', { name: /^Marcar todas/ })).toHaveTextContent('Marcar todas')
+  })
+
+  it('quitar todas de un grupo no desmarca las de otro', async () => {
+    const form = await abrirFormulario()
+    await userEvent.click(within(grupo(form, 'Equipo')).getByRole('checkbox', { name: /Mi jefe me escucha/ }))
+    const sede = grupo(form, 'Por sede')
+    await userEvent.click(within(sede).getByRole('button', { name: /^Marcar todas/ }))
+    await userEvent.click(within(sede).getByRole('button', { name: /^Quitar todas/ }))
+    expect(within(grupo(form, 'Equipo')).getByRole('checkbox', { name: /Mi jefe me escucha/ })).toBeChecked()
+  })
+
+  it('con algunas marcadas, el grupo dice cuántas de cuántas y sigue ofreciendo "Marcar todas"', async () => {
+    const form = await abrirFormulario()
+    const equipo = grupo(form, 'Equipo')
+    expect(within(equipo).queryByText(/de 2/)).toBeNull()
+    await userEvent.click(within(equipo).getByRole('checkbox', { name: /Mi jefe me escucha/ }))
+    expect(within(equipo).getByText('1 de 2')).toBeInTheDocument()
+    expect(within(equipo).getByRole('button', { name: /^Marcar todas/ })).toBeInTheDocument()
+    await userEvent.click(within(equipo).getByRole('button', { name: /^Marcar todas/ }))
+    expect(within(equipo).getByText('2 de 2')).toBeInTheDocument()
+  })
+
+  it('crear manda las elegidas en el orden del catálogo, no en el de los grupos ni en el de los clics', async () => {
+    const form = await abrirFormulario()
+    await userEvent.type(within(form).getByRole('textbox', { name: 'Nombre' }), 'Clima por sede')
+    await userEvent.click(within(grupo(form, 'Sin categoría')).getByRole('checkbox'))
+    await userEvent.click(within(grupo(form, 'Por sede')).getByRole('button', { name: /^Marcar todas/ }))
+    await userEvent.click(within(grupo(form, 'Equipo')).getByRole('checkbox', { name: /Mi jefe me escucha/ }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Crear ronda' }))
+    expect(m.crearRonda).toHaveBeenCalledWith(expect.objectContaining({ preguntaIds: ['s1', 'g2', 'x1', 's2'] }))
+  })
+})
+
 describe('RondasView en el consolidado', () => {
   it('no deja crear, duplicar ni editar, y dice por qué', () => {
     rrhh({ consolidado: true })

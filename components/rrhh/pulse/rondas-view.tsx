@@ -9,6 +9,7 @@ import { fechaCorta } from '@/lib/formato'
 import {
   abrirRonda, cerrarRonda, crearRonda, duplicarRonda, editarRonda, eliminarRonda,
 } from '@/lib/rrhh/pulse/admin-actions'
+import { agruparPorCategoria } from '@/lib/rrhh/pulse/categorias'
 import { rondaTerminada } from '@/lib/rrhh/pulse/destino'
 import { ETIQUETA_ESTADO, accionesPermitidas, type RondaParaLista } from '@/lib/rrhh/pulse/rondas'
 import {
@@ -296,6 +297,18 @@ function FormularioRonda({
     })
   }
 
+  /** Marca o desmarca las preguntas de un grupo, sin tocar las de los demás. */
+  function marcarGrupo(ids: string[], marcar: boolean) {
+    setElegidas(s => {
+      const n = new Set(s)
+      for (const id of ids) {
+        if (marcar) n.add(id)
+        else n.delete(id)
+      }
+      return n
+    })
+  }
+
   function enviar(e: React.FormEvent) {
     e.preventDefault()
     if (isPending) return
@@ -364,12 +377,38 @@ function FormularioRonda({
           {catalogo.length === 0 ? (
             <p className="text-sm text-ink-60">El catálogo no tiene preguntas activas: agrégalas en Catálogos.</p>
           ) : (
-            catalogo.map(p => (
-              <label key={p.id} className="flex items-start gap-2 text-sm text-ink-100">
-                <input type="checkbox" className="mt-0.5" checked={elegidas.has(p.id)} onChange={() => alternar(p.id)} />
-                <span>{p.texto} <span className="text-xs text-ink-40">· {ETIQUETA_TIPO[p.tipo]}</span></span>
-              </label>
-            ))
+            agruparPorCategoria(catalogo).map((g, i) => {
+              const ids = g.preguntas.map(p => p.id)
+              const marcadas = ids.filter(id => elegidas.has(id)).length
+              const todas = marcadas === ids.length
+              const idTitulo = `${idForm}-categoria-${i}`
+              return (
+                <div key={g.categoria} role="group" aria-labelledby={idTitulo}
+                     className="rounded-sm border border-brand-10 bg-ink-0">
+                  <div className="px-3 py-1.5 border-b border-brand-10 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                    <h3 id={idTitulo} className={`text-sm font-semibold ${g.categoria ? 'text-brand-100' : 'text-ink-60'}`}>
+                      {g.titulo}
+                    </h3>
+                    <div className="flex items-center gap-2">
+                      {marcadas > 0 && <span className="text-xs text-ink-60">{marcadas} de {ids.length}</span>}
+                      <Button variante="terciario" tamano="tactil"
+                              aria-label={`${todas ? 'Quitar' : 'Marcar'} todas las preguntas de «${g.titulo}»`}
+                              onClick={() => marcarGrupo(ids, !todas)}>
+                        {todas ? 'Quitar todas' : 'Marcar todas'}
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="px-3 py-2 space-y-1.5">
+                    {g.preguntas.map(p => (
+                      <label key={p.id} className="flex items-start gap-2 text-sm text-ink-100 min-h-11 md:min-h-0">
+                        <input type="checkbox" className="mt-0.5" checked={elegidas.has(p.id)} onChange={() => alternar(p.id)} />
+                        <span>{p.texto} <span className="text-xs text-ink-40">· {ETIQUETA_TIPO[p.tipo]}</span></span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )
+            })
           )}
         </fieldset>
       )}
