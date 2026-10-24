@@ -2,7 +2,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { fechaCorta } from '@/lib/formato'
 import type { RondaParaLista } from '@/lib/rrhh/pulse/rondas'
 import type { PreguntaPulse } from '@/lib/rrhh/pulse/tipos'
 import { RondasView } from './rondas-view'
@@ -78,14 +77,12 @@ describe('RondasView para RRHH', () => {
     expect(within(fila('Clima de noviembre')).queryByRole('link')).toBeNull()
   })
 
-  it('muestra las fechas con el formato del portal, no en ISO, y el corte de cada ronda', () => {
+  it('muestra las fechas abreviadas, no en ISO, en una sola línea', () => {
     rrhh()
     const octubre = fila('Clima de octubre')
-    expect(octubre).toHaveTextContent(fechaCorta('2026-10-01T12:00:00Z'))
-    expect(octubre).toHaveTextContent(fechaCorta('2026-10-31T12:00:00Z'))
+    const celda = within(octubre).getByText('1–31 oct 2026')
+    expect(celda).toHaveClass('whitespace-nowrap')
     expect(octubre.textContent).not.toContain('2026-10-01')
-    expect(within(octubre).getByText('Departamento')).toBeInTheDocument()
-    expect(within(fila('Clima de agosto')).getByText('Sede')).toBeInTheDocument()
     expect(within(fila('Clima de noviembre')).getByText('Sin fechas')).toBeInTheDocument()
   })
 
@@ -250,6 +247,16 @@ describe('las preguntas de una ronda nueva, por categoría', () => {
     expect(casillas(grupo(form, 'Sin categoría'))).toHaveLength(1)
   })
 
+  it('un grupo de una sola pregunta no ofrece "Marcar todas" ni cuenta: basta la casilla', async () => {
+    const form = await abrirFormulario()
+    const sin = grupo(form, 'Sin categoría')
+    expect(within(sin).queryByRole('button')).toBeNull()
+    await userEvent.click(within(sin).getByRole('checkbox'))
+    expect(within(sin).getByRole('checkbox')).toBeChecked()
+    expect(within(sin).queryByText(/de 1/)).toBeNull()
+    expect(within(grupo(form, 'Equipo')).getByRole('button', { name: /^Marcar todas/ })).toBeInTheDocument()
+  })
+
   it('"Marcar todas" marca solo las del grupo, y entonces pasa a "Quitar todas"', async () => {
     const form = await abrirFormulario()
     const sede = grupo(form, 'Por sede')
@@ -335,5 +342,112 @@ describe('el departamento de un borrador', () => {
     const selector = within(form).getByRole('combobox', { name: 'Departamento' })
     expect(within(selector).queryByRole('option', { name: /Archivo/ })).toBeNull()
     expect(within(selector).getByRole('option', { name: 'Operaciones' })).toBeInTheDocument()
+  })
+})
+
+describe('la tabla de rondas', () => {
+  const VARIAS: RondaParaLista[] = [
+    ...RONDAS,
+    { ...base, id: 'r7', nombre: 'Pulso de Operaciones', estado: 'cerrada', abre: '2026-07-01', cierra: '2026-07-10',
+      participaciones: 6, mezclada: true, destino: 'Operaciones', departamentoId: 'd1', corte: 'sede' },
+  ]
+  const filtros = () => screen.getByRole('search', { name: 'Filtrar rondas' })
+  const combo = (nombre: string) => within(filtros()).getByRole('combobox', { name: nombre })
+  const opciones = (nombre: string) => within(combo(nombre)).getAllByRole('option').map(o => o.textContent)
+  const nombresDeFilas = () => screen.getAllByRole('row').slice(1).map(f => f.getAttribute('aria-label'))
+
+  it('ya no tiene la columna "Resultados por", y Destino sigue', () => {
+    rrhh()
+    expect(screen.queryByRole('columnheader', { name: 'Resultados por' })).toBeNull()
+    expect(screen.getByRole('columnheader', { name: 'Destino' })).toBeInTheDocument()
+  })
+
+  it('el estado se dice con texto y con color: cerrada verde, abierta azul, borrador gris, terminada ámbar', () => {
+    rrhh({ rondas: [...RONDAS, { ...RONDAS[1]!, id: 'r9', nombre: 'Clima vencido', cierra: '2026-10-10' }] })
+    const chip = (ronda: string, texto: string) => within(fila(ronda)).getByText(texto)
+    expect(chip('Clima de septiembre', 'Cerrada')).toHaveClass('bg-success-10')
+    expect(chip('Clima de octubre', 'Abierta')).toHaveClass('bg-info-10')
+    expect(chip('Clima de noviembre', 'Borrador')).toHaveClass('bg-ink-10')
+    expect(chip('Clima vencido', 'Terminada')).toHaveClass('bg-warning-10')
+  })
+
+  it('los botones de acción tienen el mismo tamaño mínimo y alto táctil, y van centrados', () => {
+    rrhh()
+    const acciones = [
+      ...within(fila('Clima de noviembre')).getAllByRole('button'),
+      ...within(fila('Clima de octubre')).getAllByRole('link'),
+    ]
+    for (const a of acciones) expect(a).toHaveClass('min-w-36', 'min-h-11', 'md:min-h-0')
+    expect(within(fila('Clima de noviembre')).getByRole('button', { name: 'Editar' }).parentElement).toHaveClass('justify-center')
+  })
+
+  it('los filtros ofrecen solo lo que hay en las rondas, con "Todos" primero', () => {
+    rrhh({ rondas: VARIAS })
+    expect(opciones('Estado')).toEqual(['Todos', 'Borrador', 'Abierta', 'Cerrada'])
+    expect(opciones('Destino')).toEqual(['Todos', 'Operaciones', 'Toda la empresa'])
+    expect(opciones('Resultados por')).toEqual(['Todos', 'Departamento', 'Sede'])
+    expect(screen.getByText('Mostrando 5 de 5 rondas')).toBeInTheDocument()
+    expect(within(filtros()).queryByRole('button', { name: 'Limpiar filtros' })).toBeNull()
+  })
+
+  it('los filtros se combinan con Y, cuentan lo que se ve y se limpian de una vez', async () => {
+    rrhh({ rondas: VARIAS })
+    await userEvent.selectOptions(combo('Estado'), 'cerrada')
+    expect(nombresDeFilas()).toEqual(['Clima de septiembre', 'Clima de agosto', 'Pulso de Operaciones'])
+    await userEvent.selectOptions(combo('Resultados por'), 'sede')
+    expect(nombresDeFilas()).toEqual(['Clima de agosto', 'Pulso de Operaciones'])
+    await userEvent.selectOptions(combo('Destino'), 'Operaciones')
+    expect(nombresDeFilas()).toEqual(['Pulso de Operaciones'])
+    expect(screen.getByText('Mostrando 1 de 5 rondas')).toBeInTheDocument()
+    await userEvent.click(within(filtros()).getByRole('button', { name: 'Limpiar filtros' }))
+    expect(nombresDeFilas()).toHaveLength(5)
+    expect(combo('Estado')).toHaveValue('')
+  })
+
+  it('el buscador filtra por nombre, sin tildes ni mayúsculas, y sin resultados lo dice', async () => {
+    rrhh({ rondas: VARIAS })
+    const buscar = within(filtros()).getByRole('searchbox', { name: 'Buscar por nombre' })
+    await userEvent.type(buscar, 'PULSO')
+    expect(nombresDeFilas()).toEqual(['Pulso de Operaciones'])
+    await userEvent.type(buscar, ' xyz')
+    expect(screen.getByText('Ninguna ronda coincide con los filtros.')).toBeInTheDocument()
+    expect(screen.getByText('Mostrando 0 de 5 rondas')).toBeInTheDocument()
+  })
+
+  it('los filtros no se pierden al editar ni tras una acción que refresca', async () => {
+    rrhh({ rondas: VARIAS })
+    await userEvent.selectOptions(combo('Estado'), 'borrador')
+    await userEvent.click(within(fila('Clima de noviembre')).getByRole('button', { name: 'Editar' }))
+    await userEvent.click(within(screen.getByRole('form', { name: 'Editar Clima de noviembre' })).getByRole('button', { name: 'Cancelar' }))
+    await userEvent.click(within(fila('Clima de noviembre')).getByRole('button', { name: 'Duplicar' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Copia creada en borrador')
+    expect(combo('Estado')).toHaveValue('borrador')
+    expect(nombresDeFilas()).toEqual(['Clima de noviembre'])
+  })
+
+  it('con más de 20 rondas muestra 20 y "Ver más" suma las siguientes', async () => {
+    const muchas = Array.from({ length: 45 }, (_, i): RondaParaLista => ({
+      ...base, id: `m${i}`, nombre: `Ronda ${i + 1}`, estado: 'borrador', abre: null, cierra: null, participaciones: 0,
+    }))
+    rrhh({ rondas: muchas })
+    expect(nombresDeFilas()).toHaveLength(20)
+    expect(screen.getByText('Mostrando 20 de 45 rondas')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Ver más (25 restantes)' }))
+    expect(nombresDeFilas()).toHaveLength(40)
+    await userEvent.click(screen.getByRole('button', { name: /^Ver más/ }))
+    expect(nombresDeFilas()).toHaveLength(45)
+    expect(screen.queryByRole('button', { name: /^Ver más/ })).toBeNull()
+  })
+
+  it('cambiar un filtro vuelve a la primera página', async () => {
+    const muchas = Array.from({ length: 45 }, (_, i): RondaParaLista => ({
+      ...base, id: `m${i}`, nombre: `Ronda ${i + 1}`, estado: i < 30 ? 'borrador' : 'cerrada',
+      abre: null, cierra: null, participaciones: 0,
+    }))
+    rrhh({ rondas: muchas })
+    await userEvent.click(screen.getByRole('button', { name: /^Ver más/ }))
+    expect(nombresDeFilas()).toHaveLength(40)
+    await userEvent.selectOptions(combo('Estado'), 'borrador')
+    expect(nombresDeFilas()).toHaveLength(20)
   })
 })
