@@ -3,7 +3,7 @@ import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Building2, Briefcase, Coins, EyeOff, FolderTree, Merge, Pencil, Plus, RotateCcw, Trash2, TriangleAlert, UserMinus, X, CircleCheck } from 'lucide-react'
 import type { PuestoVisible } from '@/lib/rrhh/compensacion'
-import type { CentroCosto, Colaborador, Departamento, Empresa } from '@/lib/rrhh/types'
+import type { CentroCosto, Colaborador, Departamento } from '@/lib/rrhh/types'
 import { normalizarNombre } from '@/lib/rrhh/normalizar'
 import {
   actualizarCentroCosto, actualizarDepartamento, actualizarPuesto, asignarDepartamento, crearCentroCosto,
@@ -19,7 +19,8 @@ import { Button } from '@/components/ui/button'
 const INP = 'w-full px-3 py-2 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand transition-colors'
 
 interface Props {
-  empresas: Empresa[]
+  /** Cuántas empresas ve este usuario. El número, no la lista: ver el comentario en page.tsx. */
+  cantidadEmpresas: number
   /**
    * El NOMBRE de la empresa en la que se van a crear los catálogos nuevos, o `null` si quien mira
    * está en el consolidado. Igual que en el alta de colaboradores: no es una lista para elegir,
@@ -37,7 +38,7 @@ interface Props {
   puedeEliminar: boolean
 }
 
-export function CatalogosView({ empresas, empresaActiva, departamentos, centrosCosto, puestos, conteos, resumenPuestos, colaboradores, puedeEditar, puedeEliminar }: Props) {
+export function CatalogosView({ cantidadEmpresas, empresaActiva, departamentos, centrosCosto, puestos, conteos, resumenPuestos, colaboradores, puedeEditar, puedeEliminar }: Props) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [aviso, setAviso] = useState<{ msg: string; ok: boolean } | null>(null)
@@ -144,7 +145,7 @@ export function CatalogosView({ empresas, empresaActiva, departamentos, centrosC
 
       {/* Resumen */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Tarjeta icono={<Building2 className="w-4 h-4" strokeWidth={2} aria-hidden />} etiqueta="Empresas" valor={empresas.length} />
+        <Tarjeta icono={<Building2 className="w-4 h-4" strokeWidth={2} aria-hidden />} etiqueta="Empresas" valor={cantidadEmpresas} />
         <Tarjeta icono={<FolderTree className="w-4 h-4" strokeWidth={2} aria-hidden />} etiqueta="Departamentos activos" valor={activos.length} />
         <Tarjeta icono={<Briefcase className="w-4 h-4" strokeWidth={2} aria-hidden />} etiqueta="Puestos" valor={puestos.filter(p => p.activo).length} />
         <Tarjeta

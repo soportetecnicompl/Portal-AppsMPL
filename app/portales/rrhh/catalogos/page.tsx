@@ -3,7 +3,7 @@ import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { alcanceVe } from '@/lib/rrhh/menu'
 import { getColaboradores } from '@/lib/rrhh/queries'
 import {
-  contarPorDepartamento, getCentrosCosto, getDepartamentos, getEmpresas, getPuestos,
+  contarPorDepartamento, getCentrosCosto, getDepartamentos, getPuestos,
   getResumenPuestos,
 } from '@/lib/rrhh/catalogos'
 import { CatalogosView } from '@/components/rrhh/catalogos-view'
@@ -64,8 +64,7 @@ export default async function CatalogosPage() {
   // los demás —el auditor también abre Catálogos— ni se les leen ni se les muestran.
   const resuelveTramites = puedeResolverTramites(perms.role)
 
-  const [empresas, departamentos, centrosCosto, puestos, conteos, resumen, colaboradores, politicas, plantillas, parametros, preguntasPulse, plantillasConstancia, calendarios] = await Promise.all([
-    getEmpresas({ incluirInactivas: true }),
+  const [departamentos, centrosCosto, puestos, conteos, resumen, colaboradores, politicas, plantillas, parametros, preguntasPulse, plantillasConstancia, calendarios] = await Promise.all([
     getDepartamentos(ambito, { incluirInactivos: true }),
     // Los inactivos también: un departamento puede seguir apuntando a uno desactivado, y la
     // pantalla tiene que poder nombrarlo en vez de mostrar un guion.
@@ -114,11 +113,19 @@ export default async function CatalogosPage() {
     .filter(e => alcanzaAEmpresa(ambito, e.id))
     .map(e => ({ id: e.id, nombre: e.nombre }))
 
+  // La tarjeta "Empresas" cuenta las del ÁMBITO, no las del grupo. Acá vivía
+  // la lectura sin ámbito de `lib/empresas/queries.ts`, que trae `rrhh_empresas` ENTERA: como
+  // `CatalogosView` es un componente de cliente, la razón social y el RTN de todas las empresas
+  // del grupo viajaban al navegador de cualquier usuario de RRHH, aunque tuviera una sola empresa.
+  // Se comprobó en la prueba de aislamiento del 2026-11-01. Y va el NÚMERO, no la lista: la vista
+  // nunca necesitó más que el conteo, y un número no puede filtrar nada.
+  const cantidadEmpresas = empresasDelAmbito.filter(e => alcanzaAEmpresa(ambito, e.id)).length
+
   return (
     <div className="p-6 space-y-5">
       <Migaja />
       <CatalogosView
-        empresas={empresas}
+        cantidadEmpresas={cantidadEmpresas}
         empresaActiva={empresaActiva}
         departamentos={departamentos}
         centrosCosto={centrosCosto}
