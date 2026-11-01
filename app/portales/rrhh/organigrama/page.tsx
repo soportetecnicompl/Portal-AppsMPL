@@ -1,3 +1,4 @@
+import { fechaEnHonduras } from '@/lib/fechas'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getLineaDeMando, getPadronOrganigrama } from '@/lib/rrhh/organigrama-server'
 import { getDepartamentos } from '@/lib/rrhh/catalogos'
@@ -6,7 +7,7 @@ import { OrganigramaView } from '@/components/rrhh/organigrama-view'
 import { Migaja } from '@/components/migaja'
 
 export default async function OrganigramaPage() {
-  const { perms, alcance } = await requireRrhhPerms()
+  const { perms, alcance, ambito } = await requireRrhhPerms()
 
   // Con alcance 'propio' el padrón filtrado trae UNA fila, y un organigrama de una persona no dice
   // nada: ni a quién reporta, ni dónde queda. Un colaborador ve en cambio su LÍNEA DE MANDO —él y
@@ -14,10 +15,10 @@ export default async function OrganigramaPage() {
   // pares, ni otras ramas.
   const soloLinea = alcance.tipo === 'propio'
   const [padron, departamentos] = await Promise.all([
-    soloLinea ? getLineaDeMando(alcance.employeeId) : getPadronOrganigrama(alcance),
+    soloLinea ? getLineaDeMando(ambito, alcance.employeeId) : getPadronOrganigrama(ambito, alcance),
     // Los inactivos también: alguien puede seguir asignado a un departamento desactivado, y la
     // vista agrupada tiene que poder nombrarlo en vez de decir "desconocido".
-    getDepartamentos({ incluirInactivos: true }),
+    getDepartamentos(ambito, { incluirInactivos: true }),
   ])
 
   return (
@@ -34,7 +35,7 @@ export default async function OrganigramaPage() {
         padron={padron}
         departamentos={departamentos}
         // La fecha la calcula el servidor: la antigüedad no puede depender del reloj del navegador.
-        hoy={new Date().toISOString().slice(0, 10)}
+        hoy={fechaEnHonduras()}
         puedeEditar={perms.canEdit}
       />
     </div>

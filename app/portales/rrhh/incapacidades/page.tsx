@@ -18,7 +18,7 @@ export default async function IncapacidadesPage({
 }: {
   searchParams: Promise<{ ver?: string }>
 }) {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
   const { ver } = await searchParams
 
   // Por defecto sólo las vigentes: las anuladas son historia y se piden. "Vigentes" son DOS
@@ -28,7 +28,7 @@ export default async function IncapacidadesPage({
 
   const [incapacidades, colaboradores] = await Promise.all([
     getIncapacidades(alcance, { soloVigentes }),
-    getColaboradores(alcance),
+    getColaboradores(ambito, alcance),
   ])
 
   // Quién ES quien mira. Con alcance 'propio' se sabría del alcance, pero también hace falta para

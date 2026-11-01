@@ -1,6 +1,8 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA, type Alcance } from './alcance'
+import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { agruparTomas, calcularSaldo, periodosDe, type Periodo, type Saldo } from './saldo'
 
 /**
@@ -44,12 +46,14 @@ interface PeriodoFila {
 }
 
 /**
- * El saldo de una persona, o null si está fuera del alcance.
+ * El saldo de una persona, o null si está fuera del alcance o del ámbito.
  *
  * Devuelve null en vez de un saldo en cero: cero se leería como "no le quedan días", y eso es una
- * afirmación sobre sus vacaciones, no sobre los permisos de quien consulta.
+ * afirmación sobre sus vacaciones, no sobre los permisos de quien consulta. Los DOS filtros
+ * devuelven null, y no solo el alcance — ver el corte por `emp` más abajo.
  */
 export async function getSaldo(
+  ambito: Ambito,
   alcance: Alcance,
   employeeId: string,
   hoy: string,
@@ -57,8 +61,10 @@ export async function getSaldo(
   if (!alcanzaA(alcance, employeeId)) return null
 
   const sb = getSupabase()
+  const db = clienteConAmbito(ambito)
+  const qEmp = db.tabla('employees', 'start_date').eq('id', employeeId)
   const [{ data: emp }, { data: filas }, { data: ausencias }] = await Promise.all([
-    sb.from('employees').select('start_date').eq('id', employeeId).maybeSingle(),
+    qEmp.maybeSingle(),
     sb.from('rrhh_periodos_vacaciones')
       .select('id,numero,desde,hasta,dias_derecho,dias_iniciales')
       .eq('employee_id', employeeId),
@@ -67,6 +73,14 @@ export async function getSaldo(
       .eq('employee_id', employeeId)
       .eq('tipo', 'vacaciones'),
   ])
+
+  // Fuera del ÁMBITO se devuelve null por la misma razón que fuera del alcance, y hace falta
+  // decirlo aparte: el `maybeSingle` acotado devuelve `null` sin error, así que sin este corte la
+  // persona caía a `start_date = null`, `periodosDe(null, hoy)` daba lista vacía y la función
+  // terminaba devolviendo un saldo en CERO — la afirmación "no le quedan días" sobre alguien de
+  // otra empresa, que es justo lo que el docstring de arriba rechaza. `getDisponible` sigue
+  // cayendo a 0 sobre este null, y eso está bien: ahí cero es "no se puede", no "no le quedan".
+  if (!emp) return null
 
   const start_date = (emp as { start_date: string | null } | null)?.start_date ?? null
   const guardados = (filas ?? []) as unknown as PeriodoFila[]
@@ -124,11 +138,12 @@ export async function getSaldo(
  * solicitud igual, y 0 hace que la validación de saldo también la rechace. Falla cerrado.
  */
 export async function getDisponible(
+  ambito: Ambito,
   alcance: Alcance,
   employeeId: string,
   hoy: string,
 ): Promise<number> {
-  const s = await getSaldo(alcance, employeeId, hoy)
+  const s = await getSaldo(ambito, alcance, employeeId, hoy)
   return s?.saldo.disponible ?? 0
 }
 
@@ -140,17 +155,40 @@ export async function getDisponible(
  * una pregunta que el proceso de avisos hace todos los días. Acá se traen las tres tablas enteras
  * una vez y el cálculo —que ya es puro— se hace en memoria, persona por persona.
  *
- * NO recibe alcance, y es deliberado: lo usa el proceso automático de avisos, que no actúa en
- * nombre de nadie. No devuelve nombres ni correos ni salarios; devuelve un saldo por id, y quien
- * llama decide qué hacer con él. La puerta de ese proceso es el secreto del endpoint, no un rol.
+ * NO recibe alcance, y es deliberado: lo usa el proceso de avisos, que no actúa en nombre de una
+ * persona sino de un rol. No devuelve nombres ni correos ni salarios; devuelve un saldo por id, y
+ * quien llama decide qué hacer con él.
+ *
+ * ── El ámbito SÍ, y es obligatorio en la firma ──
+ * Esta función alimenta los dos caminos de `correrAvisosDeVencimiento`, y uno de ellos es un botón
+ * de RRHH cuyo resultado vuelve a una pantalla. Antes no recibía ámbito y el motivo escrito decía
+ * que "no hay fuga porque el proceso corre para todo el grupo": eso valía para el cron y no para
+ * el botón, que con el padrón entero mandaba correos a otras empresas y reportaba cuánta gente
+ * tienen. Ahora el ámbito viaja, y `null` —el cron— es el único camino sin filtro, escrito en el
+ * llamador. Tampoco quedó exenta en `ARCHIVOS_EXENTOS`: pasaba el guardián de rebote porque otra
+ * función de este archivo usa `aplicarAmbito`, que es aprovechar el hueco de la co-ocurrencia.
+ *
+ * Las otras dos consultas (`rrhh_periodos_vacaciones` y `rrhh_ausencias`) siguen sin acotar porque
+ * esas tablas todavía no tienen `empresa_id` —es el Incremento 3— y acotarlas por `employee_id`
+ * exigiría esperar al padrón y perder el paralelo. No se filtran pero tampoco se devuelven: el
+ * bucle de abajo recorre `emps`, que sí está acotado, así que del mapa de salida solo salen ids
+ * del ámbito. Cuando esas tablas lleven empresa, el filtro va acá.
  */
 export async function getSaldosDelPadron(
   hoy: string,
+  ambito: Ambito | null,
 ): Promise<Map<string, SaldoDeColaborador>> {
   const sb = getSupabase()
+
+  // Sigue con `.from()` directo a propósito: `ambito` es `Ambito | null` acá (el cron pasa
+  // `null` para leer el padrón del grupo entero, ver el docstring de arriba), y `clienteConAmbito`
+  // exige un `Ambito` real — no tiene un modo sin filtro para una tabla de tenant.
+  let qPadron = sb.from('employees').select('id,start_date').eq('status', 'active')
+  if (ambito) qPadron = aplicarAmbito(qPadron, ambito)
+
   const [{ data: emps, error: e1 }, { data: filas, error: e2 }, { data: ausencias, error: e3 }] =
     await Promise.all([
-      sb.from('employees').select('id,start_date').eq('status', 'active'),
+      qPadron,
       sb.from('rrhh_periodos_vacaciones')
         .select('id,employee_id,numero,desde,hasta,dias_derecho,dias_iniciales'),
       // Sin `solicitud_id` ni motivos: este camino alimenta los avisos automáticos, que solo

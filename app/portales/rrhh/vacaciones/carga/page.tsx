@@ -1,3 +1,4 @@
+import { fechaEnHonduras } from '@/lib/fechas'
 import { redirect } from 'next/navigation'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getColaboradores } from '@/lib/rrhh/queries'
@@ -12,14 +13,14 @@ import { Migaja } from '@/components/migaja'
  * con el que arranca no. Sin esta pantalla, el día uno el saldo está mal para las 45 personas.
  */
 export default async function CargaSaldosPage() {
-  const { perms, alcance } = await requireRrhhPerms()
+  const { perms, alcance, ambito } = await requireRrhhPerms()
   // Cargar saldos es una operación de RRHH, no de una jefatura: toca la base del cálculo de todos.
   if (!perms.canEdit) redirect('/portales/rrhh/vacaciones')
 
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
 
   const [colaboradores, { data: yaCargados }] = await Promise.all([
-    getColaboradores(alcance),
+    getColaboradores(ambito, alcance),
     getSupabase()
       .from('rrhh_periodos_vacaciones')
       .select('employee_id,dias_iniciales')

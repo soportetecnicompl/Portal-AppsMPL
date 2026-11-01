@@ -1,82 +1,13 @@
 import { redirect } from 'next/navigation'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
-import { alcanceVe } from '@/lib/rrhh/menu'
-import { getColaboradores } from '@/lib/rrhh/queries'
-import {
-  contarPorDepartamento, getCentrosCosto, getDepartamentos, getEmpresas, getPuestos,
-  getResumenPuestos,
-} from '@/lib/rrhh/catalogos'
-import { CatalogosView } from '@/components/rrhh/catalogos-view'
-import { PoliticasView } from '@/components/rrhh/politicas-view'
-import { getPoliticas } from '@/lib/rrhh/politicas'
-import { PlantillaContratoView } from '@/components/rrhh/plantilla-contrato-view'
-import { getPlantillasContrato } from '@/lib/rrhh/contratos-documento-server'
-import { ParametrosLegalesView } from '@/components/rrhh/parametros-legales-view'
-import { getParametrosIncapacidad } from '@/lib/rrhh/incapacidades-server'
-import { Migaja } from '@/components/migaja'
+import { destinoDePortada } from '@/lib/rrhh/portada'
 
 /**
- * Pantalla del Incremento 0: los catálogos.
- *
- * No es un placeholder. Es lo que el incremento realmente produce, y sobre todo es donde RRHH
- * limpia el resultado del backfill: la migración crea un departamento por cada forma distinta en
- * que alguien escribió el nombre en el <input> de texto libre de IT Manager, así que después de
- * correrla quedan duplicados por acento y por mayúscula, y 31 de 44 personas sin departamento.
+ * La raíz del portal no tiene pantalla: manda a cada rol a su primera pantalla. Admin y analista
+ * aterrizan en el tablero de analítica; el auditor en catálogos (donde aterrizaba); la jefatura en
+ * su equipo y el colaborador en su inicio. Los catálogos viven ahora en /portales/rrhh/catalogos.
  */
 export default async function RrhhPage() {
   const { perms, alcance } = await requireRrhhPerms()
-
-  // Los catálogos administran departamentos, puestos, empresas y centros de costo: cosas que no
-  // son de nadie en particular. Quien no los tiene en el menú tampoco los abre escribiendo la URL
-  // —esta es la raíz del portal, así que es justo la que se escribe sin querer—. Se redirige en
-  // vez de mostrar un error: la persona no hizo nada mal, sólo aterrizó en la puerta equivocada.
-  if (!alcanceVe(alcance.tipo, 'catalogos')) {
-    redirect(alcance.tipo === 'propio'
-      ? '/portales/rrhh/inicio'
-      : '/portales/rrhh/colaboradores')
-  }
-
-  const [empresas, departamentos, centrosCosto, puestos, conteos, resumen, colaboradores, politicas, plantillas, parametros] = await Promise.all([
-    getEmpresas(),
-    getDepartamentos({ incluirInactivos: true }),
-    // Los inactivos también: un departamento puede seguir apuntando a uno desactivado, y la
-    // pantalla tiene que poder nombrarlo en vez de mostrar un guion.
-    getCentrosCosto({ incluirInactivos: true }),
-    // El permiso decide si la banda salarial viaja; el catálogo no tiene alcance porque no
-    // contiene filas de nadie.
-    getPuestos(perms.canSeeCompensation, { incluirInactivos: true }),
-    contarPorDepartamento(),
-    // Cuánta gente ocupa cada puesto y con qué contratos. Se DERIVA en cada lectura: una columna
-    // "cuántas personas" en el catálogo empezaría a mentir el día que alguien cambie de puesto.
-    getResumenPuestos(),
-    // El alcance decide a quién ve: un analista ve las 44 personas, una jefatura solo su equipo.
-    getColaboradores(alcance),
-    // Las políticas internas. No reciben alcance: no son la fila de nadie, aplican a todos.
-    getPoliticas(),
-    // La plantilla del contrato, por lo mismo: es el texto que va a firmar todo el mundo.
-    getPlantillasContrato(),
-    // TODAS las vigencias, no sólo la abierta: la pantalla muestra la historia, que es la razón
-    // entera de que esta tabla esté versionada.
-    getParametrosIncapacidad(),
-  ])
-
-  return (
-    <div className="p-6 space-y-5">
-      <Migaja />
-      <CatalogosView
-        empresas={empresas}
-        departamentos={departamentos}
-        centrosCosto={centrosCosto}
-        puestos={puestos}
-        conteos={conteos}
-        resumenPuestos={Object.fromEntries(resumen)}
-        colaboradores={colaboradores}
-        puedeEditar={perms.canEdit}
-        puedeEliminar={perms.canDelete}
-      />
-      <PoliticasView politicas={politicas} puedeEditar={perms.canEdit} />
-      <ParametrosLegalesView parametros={parametros} puedeEditar={perms.canEdit} />
-      <PlantillaContratoView plantillas={plantillas} puedeEditar={perms.canEdit} />
-    </div>
-  )
+  redirect(destinoDePortada(perms.role, alcance.tipo))
 }

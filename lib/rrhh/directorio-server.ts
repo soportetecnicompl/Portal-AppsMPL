@@ -1,6 +1,8 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { normalizarEmail } from './alcance'
+import type { Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import type { DirectorioPersona } from './directorio'
 
 /**
@@ -11,6 +13,10 @@ import type { DirectorioPersona } from './directorio'
  * "¿de quién puedo ver el expediente?" y para un colaborador la respuesta correcta es "sólo de
  * mí". El directorio hace otra pregunta —"¿cómo llamo a alguien de otra sede?"— y filtrarlo por
  * alcance lo dejaría con un directorio de una persona.
+ *
+ * SÍ recibe un `Ambito`, y es la distinción que el multiempresa agrega: "otra sede" de la MISMA
+ * empresa está bien —es justo el caso que esta función existe para resolver—, pero "otra empresa
+ * del grupo" no. Sin el ámbito, alguien de AISA vería el directorio completo de MPL Asesores.
  *
  * ── Lo que hace segura esa excepción son las COLUMNAS, no un permiso ──
  * `COLUMNAS` de abajo es la lista completa de lo que sale de la base. No hay `select *` ni un join
@@ -48,15 +54,17 @@ const COLUMNAS =
  */
 const LIMITE = 2000
 
-export async function getDirectorio(miEmail: string): Promise<DirectorioPersona[]> {
+export async function getDirectorio(ambito: Ambito, miEmail: string): Promise<DirectorioPersona[]> {
   const sb = getSupabase()
+  const db = clienteConAmbito(ambito)
+
+  const qPersonas = db.tabla('employees', COLUMNAS)
+    .eq('status', 'active')
+    .order('first_name')
+    .limit(LIMITE + 1)
 
   const [{ data, error }, { data: puestos }, { data: departamentos }] = await Promise.all([
-    sb.from('employees')
-      .select(COLUMNAS)
-      .eq('status', 'active')
-      .order('first_name')
-      .limit(LIMITE + 1),
+    qPersonas,
     // Los catálogos ENTEROS, incluidos los inactivos: alguien puede seguir apuntando a un puesto
     // desactivado, y el directorio tiene que poder nombrarlo en vez de dejar el renglón en blanco.
     sb.from('rrhh_puestos').select('id,nombre'),

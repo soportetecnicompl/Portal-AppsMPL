@@ -1,6 +1,7 @@
 import 'server-only'
-import { getSupabase } from '@/lib/supabase/server'
 import { aplicarAlcance, type Alcance } from './alcance'
+import { type Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { COLUMNAS_COLABORADOR, type Colaborador } from './types'
 
 // ────────────────────────────────────────────────────────────────────────────────
@@ -19,6 +20,17 @@ import { COLUMNAS_COLABORADOR, type Colaborador } from './types'
 //
 // Tampoco va aquí la resolución del vínculo correo→employee: corre ANTES de que exista un
 // alcance (es lo que lo produce) y por eso vive dentro de lib/rrhh/guard.ts, no exportada.
+//
+// DESDE EL MULTIEMPRESA hay DOS filtros, y los dos son obligatorios en la firma:
+//   `ambito: Ambito`   — de qué EMPRESAS son las filas
+//   `alcance: Alcance` — de qué PERSONAS
+// Los dos llevan marca fantasma, así que ninguno se puede escribir a mano ni omitir. El ámbito va
+// primero porque es el orden en que se razona el filtro, y porque así el error de TypeScript de
+// quien se olvide de él apunta al primer argumento.
+//
+// Y los CATÁLOGOS cambiaron de bando: antes no recibían nada porque un catálogo era global. Ya no
+// lo es — un departamento, un puesto y un centro de costo son DE UNA EMPRESA. Reciben ámbito
+// (pero no alcance: siguen sin ser filas de nadie). Ver el encabezado de catalogos.ts.
 // ────────────────────────────────────────────────────────────────────────────────
 
 export interface FiltrosColaborador {
@@ -35,12 +47,14 @@ export interface FiltrosColaborador {
  * que el Incremento 1 agregue una columna sensible a `employees`, esta consulta no la arrastra.
  */
 export async function getColaboradores(
+  ambito: Ambito,
   alcance: Alcance,
   filtros: FiltrosColaborador = {},
 ): Promise<Colaborador[]> {
-  let q = getSupabase().from('employees').select(COLUMNAS_COLABORADOR)
+  const db = clienteConAmbito(ambito)
+  let q = db.tabla('employees', COLUMNAS_COLABORADOR)
 
-  // El filtro de alcance va primero y siempre. Es la única línea que decide de quién son las filas.
+  // El ámbito ya lo aplicó el cliente. Esta línea es la que decide de qué PERSONAS son las filas.
   q = aplicarAlcance(q, alcance, 'id')
 
   if (!filtros.incluirInactivos) q = q.eq('status', 'active')
@@ -64,8 +78,13 @@ export async function getColaboradores(
  * empleado existe pero está fuera del alcance, la consulta devuelve cero filas y esta función
  * devuelve null. El dato nunca sale de la base.
  */
-export async function getColaborador(alcance: Alcance, employeeId: string): Promise<Colaborador | null> {
-  let q = getSupabase().from('employees').select(COLUMNAS_COLABORADOR).eq('id', employeeId)
+export async function getColaborador(
+  ambito: Ambito,
+  alcance: Alcance,
+  employeeId: string,
+): Promise<Colaborador | null> {
+  const db = clienteConAmbito(ambito)
+  let q = db.tabla('employees', COLUMNAS_COLABORADOR).eq('id', employeeId)
   q = aplicarAlcance(q, alcance, 'id')
 
   const { data, error } = await q.maybeSingle()
@@ -74,11 +93,9 @@ export async function getColaborador(alcance: Alcance, employeeId: string): Prom
 }
 
 /** Cuántas personas ve este usuario. Para los contadores de la portada del módulo. */
-export async function contarColaboradores(alcance: Alcance): Promise<number> {
-  let q = getSupabase()
-    .from('employees')
-    .select('id', { count: 'exact', head: true })
-    .eq('status', 'active')
+export async function contarColaboradores(ambito: Ambito, alcance: Alcance): Promise<number> {
+  const db = clienteConAmbito(ambito)
+  let q = db.tabla('employees', 'id', { count: 'exact', head: true }).eq('status', 'active')
   q = aplicarAlcance(q, alcance, 'id')
 
   const { count, error } = await q
@@ -89,22 +106,25 @@ export async function contarColaboradores(alcance: Alcance): Promise<number> {
 // ────────────────────────────────────────────────────────────────────────────────
 // Disciplina de firmas — por qué el olvido es un error de compilación
 //
-// 1. Olvidar el parámetro:
+// 1. Olvidar los parámetros:
 //      getColaboradores()
-//      // ts(2554): Expected 1-2 arguments, but got 0.
+//      // ts(2554): Expected 2-3 arguments, but got 0.
 //
-// 2. Inventarse un alcance a mano en el punto de llamada:
-//      getColaboradores({ tipo: 'todos' })
+// 2. Inventarse un ámbito o un alcance a mano en el punto de llamada:
+//      getColaboradores({ tipo: 'todos' }, alcance)
+//      // ts(2345): Argument of type '{ tipo: "todos"; }' is not assignable to parameter of type
+//      //           'Ambito'. Property '[MARCA_AMBITO]' is missing.
+//      getColaboradores(ambito, { tipo: 'todos' })
 //      // ts(2345): Argument of type '{ tipo: "todos"; }' is not assignable to parameter of type
 //      //           'Alcance'. Property '[MARCA_ALCANCE]' is missing.
-//      El único camino es `const { alcance } = await requireRrhhPerms()`.
+//      El único camino es `const { ambito, alcance } = await requireRrhhPerms()`.
 //
-// 3. Escribir una función nueva de personas sin alcance:
+// 3. Escribir una función nueva de personas sin ámbito ni alcance:
 //      export async function getJefaturas(): Promise<Colaborador[]>
 //      Eso SÍ compila —ningún tipo obliga a declarar un parámetro— y es el hueco real que queda.
-//      Se cierra en revisión, no con el compilador; el ancla es que `aplicarAlcance` es el único
-//      lugar del módulo que filtra por persona, así que una consulta a `employees` que no lo
-//      llame salta a la vista en el diff. Un test que exija que toda función exportada de este
-//      archivo tenga aridad >= 1 es posible, pero verifica la forma y no el uso: no cabe confiar
-//      en él más que en la revisión.
+//      Se cierra en revisión, no con el compilador; el ancla es que `aplicarAmbito` y
+//      `aplicarAlcance` son los únicos lugares del módulo que filtran por empresa y por persona,
+//      así que una consulta a `employees` que no los llame salta a la vista en el diff. Un test
+//      que exija que toda función exportada de este archivo tenga aridad >= 2 es posible, pero
+//      verifica la forma y no el uso: no cabe confiar en él más que en la revisión.
 // ────────────────────────────────────────────────────────────────────────────────

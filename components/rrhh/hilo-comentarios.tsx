@@ -7,9 +7,11 @@ import type { Comentario } from '@/lib/rrhh/comentarios-server'
 import {
   borrarComentario, comentarIncapacidad, comentarSolicitud,
 } from '@/lib/rrhh/comentarios-actions'
+import { comentarTramite } from '@/lib/rrhh/tramites/tramites-actions'
 
 /**
- * El hilo de comentarios de una solicitud o de una incapacidad.
+ * El hilo de comentarios de una solicitud, de una incapacidad o de un trámite (en un trámite
+ * comentan solo la persona dueña y RRHH: lo decide `comentarTramite`).
  *
  * ── Uno solo para las dos ──
  * La conversación es la misma cosa en los dos casos: alguien pregunta, alguien contesta, y la
@@ -26,7 +28,10 @@ import {
  * los comentarios ajenos, porque ahí sí hay una regla —sólo el autor— y ofrecerla sería mentir.
  */
 interface Props {
-  sobre: { tipo: 'solicitud'; id: string } | { tipo: 'incapacidad'; id: string }
+  sobre:
+    | { tipo: 'solicitud'; id: string }
+    | { tipo: 'incapacidad'; id: string }
+    | { tipo: 'tramite'; id: string }
   comentarios: Comentario[]
   miEmail: string
   /** Texto del recuadro cuando el hilo está vacío. Cambia entre una solicitud y una incapacidad. */
@@ -46,7 +51,9 @@ export function HiloComentarios({ sobre, comentarios, miEmail, vacio }: Props) {
     startTransition(async () => {
       const r = sobre.tipo === 'solicitud'
         ? await comentarSolicitud(sobre.id, limpio)
-        : await comentarIncapacidad(sobre.id, limpio)
+        : sobre.tipo === 'incapacidad'
+          ? await comentarIncapacidad(sobre.id, limpio)
+          : await comentarTramite(sobre.id, limpio)
       if (!r.ok) { setError(r.error); return }
       setTexto('')
       router.refresh()

@@ -1,6 +1,9 @@
 import { auth, signIn } from "@/auth"
+import { AuthError } from "next-auth"
 import { redirect } from "next/navigation"
 import { LayoutGrid, AlertTriangle } from "lucide-react"
+import { AccesoPruebas } from "@/components/auth/acceso-pruebas"
+import { USUARIOS_PRUEBA, accesoPruebasActivo, entornoDelProceso } from "@/lib/auth/acceso-pruebas"
 
 interface LoginPageProps {
   searchParams: Promise<{ error?: string }>
@@ -83,6 +86,13 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           <p className="text-center text-xs text-ink-40 mt-5">
             Cuentas <span className="font-medium text-ink-60">@mpl.hn</span> o invitadas
           </p>
+
+          {/* SOLO LOCAL. El guard se evalúa acá, en el servidor: apagado, no llega nada al HTML. */}
+          <AccesoPruebas
+            activo={accesoPruebasActivo(entornoDelProceso())}
+            usuarios={USUARIOS_PRUEBA}
+            accion={entrarComoUsuarioDePrueba}
+          />
         </div>
 
         <p className="text-center text-white/50 text-xs mt-6">
@@ -91,6 +101,26 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       </div>
     </main>
   )
+}
+
+/**
+ * Inicia sesión como un usuario de prueba. SOLO LOCAL; ver `lib/auth/acceso-pruebas.ts`.
+ *
+ * Una server action es un endpoint que cualquiera puede invocar por POST, se muestre o no el
+ * botón: por eso vuelve a evaluar el guard antes de nada. Y aunque no lo hiciera, con el guard
+ * apagado el provider "credentials" no está registrado y `authorize` también lo evalúa.
+ */
+async function entrarComoUsuarioDePrueba(formData: FormData) {
+  "use server"
+  if (!accesoPruebasActivo(entornoDelProceso())) redirect("/")
+
+  try {
+    await signIn("credentials", { email: String(formData.get("email") ?? ""), redirectTo: "/portales" })
+  } catch (e) {
+    // El redirect de éxito también llega como excepción (NEXT_REDIRECT): sólo se atrapa el de auth.
+    if (e instanceof AuthError) redirect(`/?error=${encodeURIComponent(e.type)}`)
+    throw e
+  }
 }
 
 function GoogleIcon() {

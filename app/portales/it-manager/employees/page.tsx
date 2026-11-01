@@ -1,18 +1,26 @@
 import { getEmployees, getAssets, getLicenses } from '@/lib/it-manager/queries'
-import { getSupabase } from '@/lib/supabase/server'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { getDepartamentos } from '@/lib/rrhh/catalogos'
+import { requireITManagerPerms } from '@/lib/it-manager/guard'
 import { EmployeesView } from '@/components/it-manager/employees-view'
 
 export default async function EmployeesPage() {
+  // El ámbito ya viaja en el contexto de IT Manager desde la Task 10 del multiempresa: esta
+  // página consume el catálogo `getDepartamentos` de RRHH, que también lo exige.
+  const { ambito } = await requireITManagerPerms()
+
   const [employees, assets, licenses, assignRes, departamentos] = await Promise.all([
-    getEmployees(),
-    getAssets(),
-    getLicenses(),
-    getSupabase().from('license_assignments').select('license_id, employee_id'),
+    getEmployees(ambito),
+    getAssets(ambito),
+    getLicenses(ambito),
+    // Por el cliente con ámbito: `license_assignments` tiene `empresa_id` desde la Task 3, y sin
+    // filtro esta consulta mandaba al navegador TODOS los pares (licencia, persona) del grupo. No
+    // hay RLS —todo consulta con la service role key—, así que el filtro es este y nada más.
+    clienteConAmbito(ambito).tabla('license_assignments', 'license_id, employee_id'),
     // El catálogo de RRHH. El campo de departamento dejó de ser texto libre: un trigger
     // desnormaliza el nombre del catálogo a employees.dept, así que lo que se teclee a mano se
     // pierde en el mismo guardado.
-    getDepartamentos(),
+    getDepartamentos(ambito),
   ])
 
   const allAssignments = assignRes.data ?? []

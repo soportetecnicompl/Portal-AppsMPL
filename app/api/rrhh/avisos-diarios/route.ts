@@ -1,16 +1,30 @@
+import { fechaEnHonduras } from '@/lib/fechas'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import {
   correrAvisosDeVencimiento, correrRecordatoriosDeFirma,
 } from '@/lib/rrhh/avisos-server'
+import { mezclarRondasVencidas } from '@/lib/rrhh/pulse/mezcla-server'
+import { purgarNotificacionesLeidas } from '@/lib/rrhh/notificaciones-server'
+// La única excepción del guardián de aislamiento de casos (lib/rrhh/casos/aislamiento.test.ts).
+import { correrAvisosDeCasos } from '@/lib/rrhh/casos/avisos-casos-server'
 
 /**
  * El disparador automático de los avisos diarios del módulo.
  *
- * Hoy son dos: el vencimiento de vacaciones y las evaluaciones enviadas sin firmar. Van en UN
- * endpoint y no en dos porque el plan de Vercel limita cuántos crons se pueden declarar, y porque
- * las dos preguntas se hacen a la misma hora todos los días: partirlas en dos gastaría un cupo
- * para no ganar nada.
+ * Hoy son cinco trabajos, en este orden:
+ *  1. el aviso de vencimiento de vacaciones;
+ *  2. el recordatorio de las evaluaciones enviadas sin firmar;
+ *  3. la mezcla de las rondas del Pulse que terminaron por fecha (`rrhh_pulse_mezclar`, sin que
+ *     nadie abra la página);
+ *  4. la purga de las notificaciones leídas de más de 90 días;
+ *  5. los avisos genéricos de casos que dejó quien reporta (un caso nuevo, una respuesta): se avisan
+ *     una vez al día y no al momento para que la hora del aviso no delate la del reporte (Ruling 4).
+ *
+ * Van en UN endpoint y no en cinco porque el plan de Vercel limita cuántos crons se pueden
+ * declarar, y porque todos corren a la misma hora: partirlos gastaría cupos para no ganar nada. La
+ * mezcla y la purga son independientes de los avisos y entre sí: cada una corre aunque las otras
+ * fallen, y su fallo no cancela la respuesta de las demás.
  *
  * Lo llama Vercel Cron una vez al día (ver vercel.json). No hay sesión de por medio: la puerta es
  * un secreto compartido en la cabecera `Authorization`, que es lo que Vercel Cron manda.
@@ -26,6 +40,9 @@ import {
  * sin límite, eso es suficiente para adivinarlo carácter por carácter.
  */
 export const dynamic = 'force-dynamic'
+
+const PURGA_FALLO = 'La purga de notificaciones falló'
+const CASOS_FALLO = 'Los avisos de casos fallaron'
 
 export async function GET(request: Request) {
   const secreto = process.env.CRON_SECRET?.trim()
@@ -44,28 +61,85 @@ export async function GET(request: Request) {
   // El "hoy" lo decide el SERVIDOR una vez, y viaja como dato: es la misma regla que en el resto
   // del módulo, y acá además evita que dos partes del proceso caigan en días distintos si la
   // corrida cruza la medianoche.
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
 
+  // El resultado de los avisos, o el error que los cortó. Se separa de la mezcla para que la
+  // mezcla corra aunque los avisos fallen (y al revés): son dos trabajos sin nada en común salvo el
+  // horario, y la mezcla protege el anonimato, así que no debe depender de que Resend esté arriba.
+  let avisos:
+    | {
+        ok: true
+        vencimientos: Awaited<ReturnType<typeof correrAvisosDeVencimiento>>
+        firmas: Awaited<ReturnType<typeof correrRecordatoriosDeFirma>>
+      }
+    | { ok: false; error: string }
   try {
     // En serie y no con Promise.all: los dos procesos escriben en la misma tabla de reservas y los
     // dos mandan correo por Resend. Solaparlos no ahorra nada apreciable —son decenas de filas— y
     // duplicaría la tasa de envío contra el mismo límite.
-    const vencimientos = await correrAvisosDeVencimiento(hoy)
-    const firmas = await correrRecordatoriosDeFirma(hoy)
+    // `null` es el ámbito, y es el ÚNICO llamador que puede pasarlo: acá no hay sesión de la que
+    // resolver una empresa y el proceso tiene que correr para todo el grupo —MPL Asesores, AISA,
+    // ACC y las que vengan— en una sola pasada. No hay fuga porque no hay pantalla: cada persona
+    // recibe solo el correo de su propio vencimiento y este resultado vuelve al cron y al log.
+    // El botón de RRHH (lib/rrhh/avisos-actions.ts) pasa el ámbito de quien lo aprieta.
+    const vencimientos = await correrAvisosDeVencimiento(hoy, null)
+    const firmas = await correrRecordatoriosDeFirma(hoy, null)
 
     // Los fallidos van en el cuerpo Y en el log: el cuerpo lo ve quien llame a mano, el log es lo
     // que queda cuando lo llamó el cron y nadie estaba mirando.
     const fallidos = [...vencimientos.fallidos, ...firmas.fallidos]
     if (fallidos.length > 0) console.error('[avisos] envíos fallidos', fallidos)
 
-    return NextResponse.json({ hoy, vencimientos, firmas })
+    avisos = { ok: true, vencimientos, firmas }
   } catch (e) {
     console.error('[avisos] la corrida falló', e)
-    return NextResponse.json(
-      { error: e instanceof Error ? e.message : 'La corrida de avisos falló' },
-      { status: 500 },
-    )
+    avisos = { ok: false, error: e instanceof Error ? e.message : 'La corrida de avisos falló' }
   }
+
+  // Tercer paso: la mezcla del Pulse, para todo el grupo. Va DESPUÉS de los avisos y en serie, y
+  // envuelta: un fallo de la mezcla no cancela la respuesta de los avisos (se reporta en el cuerpo
+  // y en el log). Si los avisos fallaron corre igual —es barata e independiente— y la respuesta
+  // sigue siendo 500, como antes.
+  let mezcla: Awaited<ReturnType<typeof mezclarRondasVencidas>> | { error: string }
+  try {
+    mezcla = await mezclarRondasVencidas(hoy)
+    if (mezcla.fallidas.length > 0) console.error('[pulse] rondas sin mezclar tras la corrida', mezcla.fallidas)
+  } catch (e) {
+    console.error('[pulse] la mezcla diaria falló', e instanceof Error ? e.message : 'error desconocido')
+    mezcla = { error: e instanceof Error ? e.message : 'La mezcla del Pulse falló' }
+  }
+
+  // Cuarto paso: la purga de notificaciones leídas (90 días; la función SQL no toca las no leídas).
+  // Independiente de los otros: envuelta, y su fallo —lanzado o devuelto— no cambia el estado de la
+  // respuesta. El detalle (un mensaje de la base) va solo al log; el cuerpo lleva un texto genérico.
+  let notificaciones: Awaited<ReturnType<typeof purgarNotificacionesLeidas>>
+  try {
+    const purga = await purgarNotificacionesLeidas()
+    if ('error' in purga) {
+      console.error('[notificaciones] la purga devolvió error', purga.error)
+      notificaciones = { error: PURGA_FALLO }
+    } else {
+      notificaciones = purga
+    }
+  } catch (e) {
+    console.error('[notificaciones] la purga diaria falló', e instanceof Error ? e.message : 'error desconocido')
+    notificaciones = { error: PURGA_FALLO }
+  }
+
+  // Quinto paso: los avisos de casos. Envuelto como la purga: su fallo no cambia el estado de la
+  // respuesta. Aquí NO se registra nada: el error podría traer datos de un caso, y la etapa ya la dejó
+  // `registrarFallo('corrida')` dentro de casos. El cuerpo lleva solo un texto genérico.
+  let casos: Awaited<ReturnType<typeof correrAvisosDeCasos>> | { error: string }
+  try {
+    casos = await correrAvisosDeCasos()
+  } catch {
+    casos = { error: CASOS_FALLO }
+  }
+
+  if (!avisos.ok) return NextResponse.json({ error: avisos.error, mezcla, notificaciones, casos }, { status: 500 })
+  return NextResponse.json({
+    hoy, vencimientos: avisos.vencimientos, firmas: avisos.firmas, mezcla, notificaciones, casos,
+  })
 }
 
 /**

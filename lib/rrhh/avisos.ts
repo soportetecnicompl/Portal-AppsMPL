@@ -200,7 +200,7 @@ export function correoDeAviso(aviso: Aviso, urlPortal: string | null): CorreoAvi
     '',
     enlace
       ? `Podés pedirlas desde el portal: ${enlace}`
-      : 'Podés pedirlas desde el portal, en Recursos Humanos → Mis vacaciones.',
+      : 'Podés pedirlas desde el portal, en Recursos Humanos → Vacaciones y Permisos.',
     '',
     'Si ya las tenés planificadas o no te corresponde tomarlas ahora, hablalo con tu jefatura ' +
       'o con Recursos Humanos.',
@@ -213,7 +213,7 @@ export function correoDeAviso(aviso: Aviso, urlPortal: string | null): CorreoAvi
       `el <strong>${aviso.fecha}</strong>. Después de esa fecha se pierden.</p>`,
     enlace
       ? `<p><a href="${enlace}" style="color:#2b2e70">Pedirlas desde el portal</a></p>`
-      : '<p>Podés pedirlas desde el portal, en Recursos Humanos → Mis vacaciones.</p>',
+      : '<p>Podés pedirlas desde el portal, en Recursos Humanos → Vacaciones y Permisos.</p>',
     '<p style="color:#606060;font-size:14px">Si ya las tenés planificadas o no te corresponde ' +
       'tomarlas ahora, hablalo con tu jefatura o con Recursos Humanos.</p>',
     '</div>',

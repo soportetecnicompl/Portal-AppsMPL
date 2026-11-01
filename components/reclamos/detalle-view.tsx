@@ -9,6 +9,7 @@ import { armarDatosReclamo, linkCaseSalesforce } from '@/lib/reclamos/copiar-dat
 import { AdjuntosDrop } from '@/components/reclamos/adjuntos-drop'
 import { BotonCopiar } from '@/components/reclamos/boton-copiar'
 import type { Reclamo, ReclamoTipo, ReclamoNota, ReclamoAdjunto, EstadoReclamo } from '@/lib/reclamos/types'
+import { Button } from '@/components/ui/button'
 
 const NOTA_META: Record<ReclamoNota['tipo'], { icon: string; label: string }> = {
   nota:          { icon: '💬', label: 'Nota' },
@@ -146,13 +147,13 @@ export function DetalleView({ reclamo, tipo, notas, adjuntos, canEdit, esAdmin }
               </div>
             </div>
           ) : (
-            <button
+            <Button tamano="sm"
               onClick={() => setConfirmandoReintento(true)}
               disabled={isPending}
-              className="mt-2 text-xs font-semibold text-ink-0 bg-brand-hover hover:bg-brand px-3 py-1.5 rounded-sm disabled:opacity-50 transition-colors"
+              className="mt-2"
             >
               Reintentar envío
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -167,10 +168,9 @@ export function DetalleView({ reclamo, tipo, notas, adjuntos, canEdit, esAdmin }
       {canEdit && siguientes.length > 0 && (
         <div className="flex gap-2 flex-wrap mb-6">
           {siguientes.map(s => (
-            <button key={s} onClick={() => cambiar(s)} disabled={isPending}
-              className="text-xs font-semibold px-3 py-1.5 rounded-sm bg-brand-hover hover:bg-brand text-ink-0 disabled:opacity-50">
+            <Button tamano="sm" key={s} onClick={() => cambiar(s)} disabled={isPending}>
               → {ESTADO_META[s].label}
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -200,8 +200,8 @@ export function DetalleView({ reclamo, tipo, notas, adjuntos, canEdit, esAdmin }
           <input className="border border-brand-10 rounded-sm px-3 py-2 text-sm w-full bg-ink-0 outline-none focus:border-brand focus:ring-2 focus:ring-brand-10"
             placeholder="Agregar una nota..." value={nota} onChange={e => setNota(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') enviarNota() }} />
-          <button onClick={enviarNota} disabled={!nota.trim() || isPending}
-            className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 rounded-sm disabled:opacity-40 whitespace-nowrap">Agregar</button>
+          <Button onClick={enviarNota} disabled={!nota.trim() || isPending}
+            className="whitespace-nowrap">Agregar</Button>
         </div>
       )}
       <div className="space-y-3">

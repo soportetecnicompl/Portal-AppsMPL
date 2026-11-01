@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react'
 import { Search, XCircle, ChevronDown, ChevronUp } from 'lucide-react'
 import { reclamosDeSalesforceAction } from '@/lib/reclamos/actions'
 import type { Poliza } from '@/lib/reclamos/polizas'
+import { Button } from '@/components/ui/button'
 
 const INP = 'border border-brand-10 rounded-sm px-3 py-2 text-sm text-brand-100 outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 bg-ink-0'
 
@@ -60,13 +61,12 @@ export function BuscarEnSalesforce() {
               onChange={e => setIdentidad(formatIdentidad(e.target.value))}
               onKeyDown={e => { if (e.key === 'Enter') buscar() }}
             />
-            <button
+            <Button
               onClick={buscar}
               disabled={isPending}
-              className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 rounded-sm disabled:opacity-50 transition-colors"
             >
               {isPending ? 'Buscando...' : 'Buscar'}
-            </button>
+            </Button>
           </div>
 
           {error && (

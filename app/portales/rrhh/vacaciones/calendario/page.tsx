@@ -1,3 +1,4 @@
+import { fechaEnHonduras } from '@/lib/fechas'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import {
   getAusenciasDelDepartamento, getAusenciasDelRango, getFeriados,
@@ -26,12 +27,12 @@ export default async function CalendarioPage({
 }: {
   searchParams: Promise<{ mes?: string }>
 }) {
-  const { alcance } = await requireRrhhPerms()
+  const { alcance, ambito } = await requireRrhhPerms()
   const { mes: mesPedido } = await searchParams
 
   // El "hoy" se resuelve UNA vez acá y viaja como dato. Ninguna función del calendario llama a
   // `new Date()` por su cuenta, así que la rejilla del servidor y la del cliente coinciden.
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
   const mes = mesPedido !== undefined && mesValido(mesPedido) ? mesPedido : mesDe(hoy)
 
   const visible = rangoVisible(mes)
@@ -53,7 +54,7 @@ export default async function CalendarioPage({
   const velado = alcance.tipo === 'propio'
   const [ausencias, feriados] = await Promise.all([
     velado
-      ? getAusenciasDelDepartamento(alcance.employeeId, visible.desde, visible.hasta)
+      ? getAusenciasDelDepartamento(ambito, alcance.employeeId, visible.desde, visible.hasta)
       : getAusenciasDelRango(alcance, visible.desde, visible.hasta),
     getFeriados(),
   ])

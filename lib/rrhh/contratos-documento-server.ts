@@ -2,6 +2,8 @@ import 'server-only'
 import { createHash } from 'node:crypto'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA, type Alcance } from './alcance'
+import type { Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import {
   montoDeContrato, resolverPlantilla, type DatosContrato, type Resolucion,
 } from './contrato-documento'
@@ -101,6 +103,7 @@ interface FilaContrato {
  * un contrato podría emitirse con la fecha que alguien tenga puesta en su máquina.
  */
 export async function getDatosDelContrato(
+  ambito: Ambito,
   alcance: Alcance,
   contratoId: string,
   hoy: string,
@@ -120,11 +123,12 @@ export async function getDatosDelContrato(
   // El alcance se comprueba con el employee_id del CONTRATO, no con uno que venga de afuera.
   if (!alcanzaA(alcance, contrato.employee_id)) return null
 
+  const db = clienteConAmbito(ambito)
+  const qEmp = db.tabla('employees', 'first_name,last_name,sede,empresa_id,puesto_id,departamento_id')
+    .eq('id', contrato.employee_id)
+
   const [{ data: emp }, { data: exp }] = await Promise.all([
-    sb.from('employees')
-      .select('first_name,last_name,sede,empresa_id,puesto_id,departamento_id')
-      .eq('id', contrato.employee_id)
-      .maybeSingle(),
+    qEmp.maybeSingle(),
     sb.from('rrhh_expediente')
       .select('identidad,direccion')
       .eq('employee_id', contrato.employee_id)
@@ -187,12 +191,13 @@ export async function getDatosDelContrato(
  * mostrar el casi-contrato obligaría a adivinar cuál.
  */
 export async function getVistaPreviaContrato(
+  ambito: Ambito,
   alcance: Alcance,
   contratoId: string,
   hoy: string,
 ): Promise<{ resolucion: Resolucion; plantilla: PlantillaContrato | null; nombre: string } | null> {
   const [contexto, plantilla] = await Promise.all([
-    getDatosDelContrato(alcance, contratoId, hoy),
+    getDatosDelContrato(ambito, alcance, contratoId, hoy),
     getPlantillaActiva(),
   ])
   if (!contexto) return null

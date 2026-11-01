@@ -33,6 +33,7 @@ function usuario(over: Partial<PortalUser> = {}): PortalUser {
     email: 'juan.perez@mpl.hn',
     full_name: 'Juan Pérez',
     is_super_admin: false,
+    puede_ver_consolidado: false,
     active: true,
     welcome_sent_at: null,
     created_at: '2026-08-22T00:00:00Z',

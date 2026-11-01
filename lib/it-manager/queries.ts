@@ -1,20 +1,27 @@
-import { getSupabase } from '@/lib/supabase/server'
+import type { Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { diasHastaRenovacion } from './fechas'
 import { licAnnualCost } from './types'
 import type { Asset, DashboardStats, License } from './types'
 
-export async function getEmployees() {
-  const { data } = await getSupabase()
-    .from('employees')
-    .select('*')
-    .order('first_name')
+/**
+ * El padrón que este usuario puede ver.
+ *
+ * Sigue haciendo `select('*')`, y eso está bien acá por una razón que no es obvia: lo que impide
+ * que un técnico de IT vea un salario NO es esta lista de columnas, es que el salario no está en
+ * `employees` (vive en `rrhh_contratos`). Esa premisa la verifica `lib/rrhh/esquema.test.ts`.
+ * Lo que sí cambia es de qué EMPRESA son las filas.
+ */
+export async function getEmployees(ambito: Ambito) {
+  const db = clienteConAmbito(ambito)
+  const { data } = await db.tabla('employees', '*').order('first_name')
   return data ?? []
 }
 
-export async function getAssets() {
-  const { data } = await getSupabase()
-    .from('assets')
-    .select('*, employee:employees(id,first_name,last_name,email)')
+export async function getAssets(ambito: Ambito) {
+  const db = clienteConAmbito(ambito)
+  const { data } = await db
+    .tabla('assets', '*, employee:employees(id,first_name,last_name,email)')
     .order('brand')
 
   const equipos = (data ?? []) as Asset[]
@@ -48,84 +55,90 @@ export async function getAssets() {
   })
 }
 
-export async function getLicenses() {
-  const sb = getSupabase()
+export async function getLicenses(ambito: Ambito) {
+  const db = clienteConAmbito(ambito)
   // El conteo lo hace Postgres (vista license_assignment_counts): antes se
   // traía license_assignments completa solo para contar en JS.
+  //
+  // La vista también va por el cliente con ámbito. Es una VISTA y no una tabla, pero tiene
+  // `empresa_id` desde la Task 3 y se filtra igual —por eso está en TABLAS_CON_EMPRESA y el
+  // guardián la marca—. Sin filtro devolvía el conteo de las licencias de todo el grupo; que el
+  // `countMap` después solo se consulte por las licencias del ámbito no lo arregla: el dato ya
+  // salió de la base. El Reporte de Costos (Task 6) se apoya en esta misma función.
   const [{ data: licenses }, { data: counts }] = await Promise.all([
-    sb.from('licenses').select('*').order('name'),
-    sb.from('license_assignment_counts').select('license_id, assigned_count'),
+    db.tabla('licenses', '*').order('name'),
+    db.tabla('license_assignment_counts', 'license_id, assigned_count'),
   ])
 
   const countMap = new Map<string, number>((counts ?? []).map(c => [c.license_id, c.assigned_count]))
   return (licenses ?? []).map(l => ({ ...l, assigned_count: countMap.get(l.id) ?? 0 }))
 }
 
-export async function getEmpLicenseAssignments(employeeId: string) {
-  const { data } = await getSupabase()
-    .from('license_assignments')
-    .select('*, license:licenses(*)')
+export async function getEmpLicenseAssignments(ambito: Ambito, employeeId: string) {
+  const db = clienteConAmbito(ambito)
+  const { data } = await db
+    .tabla('license_assignments', '*, license:licenses(*)')
     .eq('employee_id', employeeId)
   return data ?? []
 }
 
-export async function getEmpAssets(employeeId: string) {
-  const { data } = await getSupabase()
-    .from('assets')
-    .select('*')
+export async function getEmpAssets(ambito: Ambito, employeeId: string) {
+  const db = clienteConAmbito(ambito)
+  const { data } = await db
+    .tabla('assets', '*')
     .eq('assigned_to_id', employeeId)
   return data ?? []
 }
 
-export async function getActivityLog(limit = 300) {
-  const { data } = await getSupabase()
-    .from('activity_log')
-    .select('*, employee:employees(id,first_name,last_name)')
+export async function getActivityLog(ambito: Ambito, limit = 300) {
+  const db = clienteConAmbito(ambito)
+  const { data } = await db
+    .tabla('activity_log', '*, employee:employees(id,first_name,last_name)')
     .order('created_at', { ascending: false })
     .limit(limit)
   return data ?? []
 }
 
-export async function getEmployeeActivity(employeeId: string, limit = 100) {
-  const { data } = await getSupabase()
-    .from('activity_log')
-    .select('*, employee:employees(id,first_name,last_name)')
+export async function getEmployeeActivity(ambito: Ambito, employeeId: string, limit = 100) {
+  const db = clienteConAmbito(ambito)
+  const { data } = await db
+    .tabla('activity_log', '*, employee:employees(id,first_name,last_name)')
     .eq('employee_id', employeeId)
     .order('created_at', { ascending: false })
     .limit(limit)
   return data ?? []
 }
 
-export async function getAssetActivity(assetId: string, limit = 100) {
-  const { data } = await getSupabase()
-    .from('activity_log')
-    .select('*, employee:employees(id,first_name,last_name)')
+export async function getAssetActivity(ambito: Ambito, assetId: string, limit = 100) {
+  const db = clienteConAmbito(ambito)
+  const { data } = await db
+    .tabla('activity_log', '*, employee:employees(id,first_name,last_name)')
     .eq('asset_id', assetId)
     .order('created_at', { ascending: false })
     .limit(limit)
   return data ?? []
 }
 
-export async function getLicenseActivity(licenseId: string, limit = 100) {
-  const { data } = await getSupabase()
-    .from('activity_log')
-    .select('*, employee:employees(id,first_name,last_name)')
+export async function getLicenseActivity(ambito: Ambito, licenseId: string, limit = 100) {
+  const db = clienteConAmbito(ambito)
+  const { data } = await db
+    .tabla('activity_log', '*, employee:employees(id,first_name,last_name)')
     .eq('license_id', licenseId)
     .order('created_at', { ascending: false })
     .limit(limit)
   return data ?? []
 }
 
-export async function getDashboardStats(): Promise<DashboardStats> {
-  const sb = getSupabase()
+export async function getDashboardStats(ambito: Ambito): Promise<DashboardStats> {
+  const db = clienteConAmbito(ambito)
 
+  // `license_assignment_counts` también por el cliente (ver getLicenses, arriba en este archivo).
   const [empRes, astRes, licRes, countRes, actRes] = await Promise.all([
-    sb.from('employees').select('status'),
-    sb.from('assets').select('status'),
-    sb.from('licenses').select('*'),
-    sb.from('license_assignment_counts').select('license_id, assigned_count'),
-    sb.from('activity_log')
-      .select('*, employee:employees(id,first_name,last_name)')
+    db.tabla('employees', 'status'),
+    db.tabla('assets', 'status'),
+    db.tabla('licenses', '*'),
+    db.tabla('license_assignment_counts', 'license_id, assigned_count'),
+    db.tabla('activity_log', '*, employee:employees(id,first_name,last_name)')
       .order('created_at', { ascending: false })
       .limit(10),
   ])

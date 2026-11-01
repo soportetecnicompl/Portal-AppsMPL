@@ -5,9 +5,12 @@ import { Laptop, Monitor, Smartphone, Plug, Package, Check, KeyRound, DollarSign
 import type { LucideIcon } from 'lucide-react'
 import { confirmOffboarding } from '@/lib/it-manager/actions'
 import { empName, licAnnualCost } from '@/lib/it-manager/types'
+import { nombresDeEmpresa } from '@/lib/empresas/ambito'
+import type { Empresa } from '@/lib/empresas/types'
 import { moneda } from '@/lib/formato'
 import type { Employee, Asset, License } from '@/lib/it-manager/types'
 import type { ProcesoParaIt } from '@/lib/rrhh/procesos-server'
+import { Button } from '@/components/ui/button'
 
 const ASSET_ICONS: Record<string, LucideIcon> = {
   laptop: Laptop, desktop: Monitor, monitor: Monitor, phone: Smartphone, accessory: Plug, other: Package,
@@ -21,13 +24,15 @@ interface Props {
   employees: Employee[]
   assets: Asset[]
   licenses: License[]
+  empresas: Empresa[]
   allAssignments: Assignment[]
   /** Las bajas que RRHH tiene en curso, con la fecha de salida REAL. */
   procesos: ProcesoParaIt[]
 }
 
-export function OffboardingWizard({ employees, assets, licenses, allAssignments, procesos }: Props) {
+export function OffboardingWizard({ employees, assets, licenses, empresas, allAssignments, procesos }: Props) {
   const router = useRouter()
+  const nombresEmpresa = nombresDeEmpresa(empresas)
   const [step, setStep] = useState(1)
   const [empId, setEmpId] = useState('')
   const [assetsToReturn, setAssetsToReturn] = useState<string[]>([])
@@ -337,7 +342,7 @@ export function OffboardingWizard({ employees, assets, licenses, allAssignments,
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="text-sm font-medium text-brand-100">{l.name} <span className="text-ink-60 font-normal">{l.plan}</span></div>
-                        <div className="text-xs text-ink-60">{l.provider} · {l.company}</div>
+                        <div className="text-xs text-ink-60">{l.provider} · {nombresEmpresa.get(l.empresa_id) ?? 'Empresa desconocida'}</div>
                       </div>
                       <div className="text-xs font-semibold text-brand flex-shrink-0">
                         {moneda(licAnnualCost(l))}/año
@@ -481,12 +486,11 @@ export function OffboardingWizard({ employees, assets, licenses, allAssignments,
             {step === 1 ? 'Cancelar' : <span className="inline-flex items-center gap-1"><ArrowLeft className="w-4 h-4" strokeWidth={2} aria-hidden /> Atrás</span>}
           </button>
           {step < 4 ? (
-            <button
+            <Button
               onClick={handleNext}
-              className="bg-brand-hover text-ink-0 px-4 py-2 rounded-sm text-sm font-semibold hover:bg-brand"
             >
               <span className="inline-flex items-center gap-1">Siguiente <ArrowRight className="w-4 h-4" strokeWidth={2} aria-hidden /></span>
-            </button>
+            </Button>
           ) : (
             <button
               onClick={handleConfirm}

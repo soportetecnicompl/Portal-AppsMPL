@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import { MES_ISO } from './fechas'
-import { ESTADOS_LABORALES } from '@/lib/rrhh/types'
 
 // Validación de todo lo que entra por Server Action al portal de IT Manager.
 //
@@ -49,11 +48,24 @@ const empleadoCampos = {
   sede:       z.enum(SEDES, { error: 'La sede no es válida' }),
   dept:       texto(80),
   status:     z.enum(['active', 'inactive'], { error: 'El estado no es válido' }),
-  // El vocabulario sale de lib/rrhh/types.ts, que es el mismo del CHECK de la base. Sin este
-  // campo el esquema descartaba en silencio el `estado_laboral` que el formulario ya mandaba:
-  // la lista blanca de `z.object()` se come lo que no declara, así que el <select> de
-  // employees-view.tsx habría guardado nada sin decirlo.
-  estado_laboral: z.enum(ESTADOS_LABORALES, { error: 'El estado laboral no es válido' }),
+  // ── Capa organizacional de RRHH ──────────────────────────
+  // Viven en `employees` (20260821000001_rrhh_catalogos.sql) y el formulario de IT Manager las
+  // manda dentro de `form` en cada edición. Mientras no estuvieran declaradas acá, `z.object()`
+  // las descartaba en silencio: el <select> de departamento se movía y no guardaba nada.
+  //
+  // Las cuatro relaciones son uuid nulables con FK. `relacionOpcional` convierte '' en null
+  // porque la columna es uuid y una cadena vacía rompería el update con un error de tipo.
+  //
+  // `jefe_id` NO valida el ciclo acá y no es un olvido: zod es sincrónico y el ciclo de dos
+  // (A jefe de B, B jefe de A) sólo se ve consultando la base. El auto-ciclo lo corta el CHECK
+  // `employees_jefe_no_es_si_mismo` y, antes que él, `updateEmployee`; los ciclos más largos los
+  // atraviesa sin colgarse `lib/rrhh/alcance.ts`, que camina con un conjunto de visitados.
+  empresa_id:      relacionOpcional,
+  departamento_id: relacionOpcional,
+  puesto_id:       relacionOpcional,
+  jefe_id:         relacionOpcional,
+  // Texto libre: la columna es `text not null default ''` y no tiene CHECK.
+  tipo_contrato: texto(80),
   start_date: fechaOpcional,
   end_date:   fechaOpcional,
   id_usuario: texto(80),
@@ -64,14 +76,33 @@ export const empleadoCrearSchema = z.object(empleadoCampos).extend({
   sede:       empleadoCampos.sede.default(''),
   dept:       empleadoCampos.dept.default(''),
   status:     empleadoCampos.status.default('active'),
-  estado_laboral: empleadoCampos.estado_laboral.default('activo'),
+  empresa_id:      empleadoCampos.empresa_id.default(null),
+  departamento_id: empleadoCampos.departamento_id.default(null),
+  puesto_id:       empleadoCampos.puesto_id.default(null),
+  jefe_id:         empleadoCampos.jefe_id.default(null),
+  tipo_contrato:   empleadoCampos.tipo_contrato.default(''),
   start_date: empleadoCampos.start_date.default(null),
   end_date:   empleadoCampos.end_date.default(null),
   id_usuario: empleadoCampos.id_usuario.default(''),
   notes:      empleadoCampos.notes.default(''),
 })
 
-export const empleadoEditarSchema = z.object(empleadoCampos).partial()
+// `empresa_id` se saca del esquema de EDICIÓN a propósito (docs/superpowers/specs/2026-09-10-
+// multiempresa-design.md, §8.1): la empresa de un empleado no se cambia editando su ficha en IT
+// Manager, se cambia con la acción de TRASLADO que describe el §8.2 — la única que además
+// devuelve los equipos, libera las licencias, reasigna departamento y puesto, reasigna a su gente
+// si es jefe, y resuelve las vacaciones pendientes de la persona. `updateEmployee`
+// (lib/it-manager/actions.ts) acota el `WHERE` por ámbito, pero no valida el valor NUEVO de
+// `empresa_id`: sin este `.omit()`, cualquiera con permiso de sólo EDITAR empleados podría mudar
+// a alguien de empresa desde este formulario, saltándose entero el flujo del §8.2.
+//
+// El `.omit()` no borra la columna de la base: `empleadoEditarSchema` es `.partial()` sin
+// defaults, así que un campo que no viaja en el `input` simplemente no se toca — `updateEmployee`
+// hace `.update(parsed.data)` con lo que zod dejó pasar, y `empresa_id` deja de estar declarada.
+// Si en el futuro alguien ve que este esquema no tiene las mismas seis columnas que
+// `empleadoCrearSchema` y agrega `empresa_id` de vuelta "para emparejarlos": NO es un olvido, es
+// esto.
+export const empleadoEditarSchema = z.object(empleadoCampos).omit({ empresa_id: true }).partial()
   .refine(d => Object.keys(d).length > 0, SIN_CAMBIOS)
 
 // ─── Equipos ────────────────────────────────────────────────
@@ -113,7 +144,6 @@ const licenciaCampos = {
   name:     z.string().trim().min(1, 'El nombre de la licencia es requerido').max(120, 'El nombre es demasiado largo'),
   provider: texto(80),
   plan:     texto(80),
-  company:  texto(80),
   cost_per_unit: z.number({ error: 'El costo debe ser un número' }).min(0, 'El costo no puede ser negativo'),
   billing_cycle: z.enum(['monthly', 'annual'], { error: 'El ciclo de facturación no es válido' }),
   total_units:   z.number({ error: 'Las unidades deben ser un número' }).int('Las unidades deben ser un número entero').min(1, 'Debe haber al menos una unidad'),
@@ -125,7 +155,6 @@ const licenciaCampos = {
 export const licenciaCrearSchema = z.object(licenciaCampos).extend({
   provider: licenciaCampos.provider.default(''),
   plan:     licenciaCampos.plan.default(''),
-  company:  licenciaCampos.company.default('MPL Asesores'),
   cost_per_unit:  licenciaCampos.cost_per_unit.default(0),
   billing_cycle:  licenciaCampos.billing_cycle.default('annual'),
   total_units:    licenciaCampos.total_units.default(1),

@@ -3,6 +3,8 @@ import { useState } from 'react'
 import { Calendar, CreditCard, User, AlertTriangle, Search } from 'lucide-react'
 import type { License } from '@/lib/it-manager/types'
 import { licAnnualCost } from '@/lib/it-manager/types'
+import { nombresDeEmpresa } from '@/lib/empresas/ambito'
+import type { Empresa } from '@/lib/empresas/types'
 import { estadoRenovacion } from '@/lib/it-manager/fechas'
 import { moneda } from '@/lib/formato'
 import { generarCsv } from '@/lib/csv'
@@ -14,6 +16,7 @@ interface LicenseWithDays extends License {
 
 interface Props {
   allLicenses: LicenseWithDays[]
+  empresas: Empresa[]
 }
 
 function urgencyBadge(days: number) {
@@ -34,9 +37,10 @@ function SectionHeader({ title, count, accent }: { title: string; count: number;
   )
 }
 
-function LicenseCard({ lic }: { lic: LicenseWithDays }) {
+function LicenseCard({ lic, nombresEmpresa }: { lic: LicenseWithDays; nombresEmpresa: ReadonlyMap<string, string> }) {
   const badge = urgencyBadge(lic.daysUntil)
   const annualCost = licAnnualCost(lic) * lic.total_units
+  const empresaNombre = nombresEmpresa.get(lic.empresa_id) ?? 'Empresa desconocida'
 
   return (
     <div className="bg-ink-0 rounded-md border border-brand-10 shadow-2 p-4 flex gap-4 hover:shadow-4 transition-shadow">
@@ -62,7 +66,7 @@ function LicenseCard({ lic }: { lic: LicenseWithDays }) {
 
         <div className="flex items-center gap-3 mt-3 flex-wrap">
           <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-brand-10 text-brand">
-            {lic.company}
+            {empresaNombre}
           </span>
           <span className={`inline-flex px-2 py-0.5 rounded text-xs font-semibold ${lic.billing_cycle === 'monthly' ? 'bg-warning-10 text-warning-150' : 'bg-ink-10 text-ink-60'}`}>
             {lic.billing_cycle === 'monthly' ? 'Mensual' : 'Anual'}
@@ -93,9 +97,11 @@ function LicenseCard({ lic }: { lic: LicenseWithDays }) {
 
 type Filter = 'all' | 'overdue' | '30' | '90' | 'upcoming'
 
-export function RenewalsView({ allLicenses }: Props) {
+export function RenewalsView({ allLicenses, empresas }: Props) {
   const [filter, setFilter] = useState<Filter>('all')
   const [q, setQ] = useState('')
+  const nombresEmpresa = nombresDeEmpresa(empresas)
+  const empresaNombre = (l: LicenseWithDays) => nombresEmpresa.get(l.empresa_id) ?? 'Empresa desconocida'
 
   const overdue = allLicenses.filter(l => l.daysUntil < 0)
   const due30 = allLicenses.filter(l => l.daysUntil >= 0 && l.daysUntil <= 30)
@@ -111,7 +117,7 @@ export function RenewalsView({ allLicenses }: Props) {
   const filtered = base.filter(l => {
     if (!q) return true
     const s = q.toLowerCase()
-    return [l.name, l.provider, l.plan, l.company].some(v => v?.toLowerCase().includes(s))
+    return [l.name, l.provider, l.plan, empresaNombre(l)].some(v => v?.toLowerCase().includes(s))
   })
 
   const totalDue90 = [...overdue, ...due30, ...due90].reduce((s, l) => s + licAnnualCost(l) * l.total_units, 0)
@@ -173,7 +179,7 @@ export function RenewalsView({ allLicenses }: Props) {
           deshabilitado={allLicenses.length === 0}
           onGenerar={() => generarCsv(allLicenses, [
             { encabezado: 'Licencia',          valor: l => l.name },
-            { encabezado: 'Empresa',           valor: l => l.company },
+            { encabezado: 'Empresa',           valor: l => empresaNombre(l) },
             { encabezado: 'Proveedor',         valor: l => l.provider },
             { encabezado: 'Renovación',        valor: l => l.renewal_date },
             { encabezado: 'Días',              valor: l => l.daysUntil },
@@ -215,8 +221,8 @@ export function RenewalsView({ allLicenses }: Props) {
             <>
               <SectionHeader title="Vencidas" count={overdue.length} accent="bg-error-100" />
               <div className="space-y-2">
-                {overdue.filter(l => !q || [l.name, l.provider, l.plan, l.company].some(v => v?.toLowerCase().includes(q.toLowerCase()))).map(l => (
-                  <LicenseCard key={l.id} lic={l} />
+                {overdue.filter(l => !q || [l.name, l.provider, l.plan, empresaNombre(l)].some(v => v?.toLowerCase().includes(q.toLowerCase()))).map(l => (
+                  <LicenseCard key={l.id} lic={l} nombresEmpresa={nombresEmpresa} />
                 ))}
               </div>
             </>
@@ -225,8 +231,8 @@ export function RenewalsView({ allLicenses }: Props) {
             <>
               <SectionHeader title="Próximos 30 días" count={due30.length} accent="bg-warning-100" />
               <div className="space-y-2">
-                {due30.filter(l => !q || [l.name, l.provider, l.plan, l.company].some(v => v?.toLowerCase().includes(q.toLowerCase()))).map(l => (
-                  <LicenseCard key={l.id} lic={l} />
+                {due30.filter(l => !q || [l.name, l.provider, l.plan, empresaNombre(l)].some(v => v?.toLowerCase().includes(q.toLowerCase()))).map(l => (
+                  <LicenseCard key={l.id} lic={l} nombresEmpresa={nombresEmpresa} />
                 ))}
               </div>
             </>
@@ -235,8 +241,8 @@ export function RenewalsView({ allLicenses }: Props) {
             <>
               <SectionHeader title="Próximos 60–90 días" count={due90.length} accent="bg-info-100" />
               <div className="space-y-2">
-                {due90.filter(l => !q || [l.name, l.provider, l.plan, l.company].some(v => v?.toLowerCase().includes(q.toLowerCase()))).map(l => (
-                  <LicenseCard key={l.id} lic={l} />
+                {due90.filter(l => !q || [l.name, l.provider, l.plan, empresaNombre(l)].some(v => v?.toLowerCase().includes(q.toLowerCase()))).map(l => (
+                  <LicenseCard key={l.id} lic={l} nombresEmpresa={nombresEmpresa} />
                 ))}
               </div>
             </>
@@ -245,8 +251,8 @@ export function RenewalsView({ allLicenses }: Props) {
             <>
               <SectionHeader title="Más de 90 días" count={upcoming.length} accent="bg-success-100" />
               <div className="space-y-2">
-                {upcoming.filter(l => !q || [l.name, l.provider, l.plan, l.company].some(v => v?.toLowerCase().includes(q.toLowerCase()))).map(l => (
-                  <LicenseCard key={l.id} lic={l} />
+                {upcoming.filter(l => !q || [l.name, l.provider, l.plan, empresaNombre(l)].some(v => v?.toLowerCase().includes(q.toLowerCase()))).map(l => (
+                  <LicenseCard key={l.id} lic={l} nombresEmpresa={nombresEmpresa} />
                 ))}
               </div>
             </>
@@ -255,7 +261,7 @@ export function RenewalsView({ allLicenses }: Props) {
       ) : (
         <div className="space-y-2">
           {filtered.map(l => (
-            <LicenseCard key={l.id} lic={l} />
+            <LicenseCard key={l.id} lic={l} nombresEmpresa={nombresEmpresa} />
           ))}
         </div>
       )}

@@ -1,6 +1,6 @@
 'use client'
 import { useState, useEffect } from 'react'
-import { type LucideIcon, UserPlus, UserMinus, Laptop, RotateCcw, KeyRound, Trash2, ClipboardList, Pencil, Ticket, MessageCircle, Link2, Unlink } from 'lucide-react'
+import { type LucideIcon, UserPlus, UserMinus, Laptop, RotateCcw, KeyRound, Trash2, ClipboardList, Pencil, Ticket, MessageCircle, Link2, Unlink, CalendarDays } from 'lucide-react'
 import type { ActivityLog, ActivityType } from '@/lib/it-manager/types'
 import { diaCompleto, hora } from '@/lib/formato'
 
@@ -26,6 +26,17 @@ export const META: Record<ActivityType, { icon: LucideIcon; bg: string; color: s
   ticket_update:   { icon: Pencil,        bg: 'bg-ink-10',     color: 'text-ink-60',      label: 'Ticket edit.'   },
   ticket_delete:   { icon: Trash2,        bg: 'bg-error-10',   color: 'text-error-150',   label: 'Ticket elim.'   },
   ticket_comment:  { icon: MessageCircle, bg: 'bg-brand-10',   color: 'text-brand',       label: 'Comentario'     },
+  // Incremento 1 de Google Workspace (lib/google/): estas seis se registran desde
+  // los módulos que sí llaman al Admin SDK, no desde acá.
+  google_user_create:    { icon: UserPlus,  bg: 'bg-success-10', color: 'text-success-150', label: 'Alta en Google'      },
+  google_user_suspend:   { icon: UserMinus, bg: 'bg-error-10',   color: 'text-error-150',   label: 'Susp. en Google'     },
+  google_user_restore:   { icon: RotateCcw, bg: 'bg-warning-10', color: 'text-warning-150', label: 'React. en Google'    },
+  google_password_reset: { icon: KeyRound,  bg: 'bg-brand-10',   color: 'text-brand',       label: 'Reseteo contraseña'  },
+  google_codes_generate: { icon: ClipboardList, bg: 'bg-info-10', color: 'text-info-150',   label: 'Códigos generados'   },
+  google_signout:        { icon: Unlink,    bg: 'bg-ink-10',     color: 'text-ink-60',      label: 'Cierre de sesiones'  },
+  // El calendario compartido de ausencias de una empresa (RRHH, permisos guiados): configuración,
+  // no la cuenta de nadie.
+  google_calendar_config: { icon: CalendarDays, bg: 'bg-info-10', color: 'text-info-150', label: 'Calendario de ausencias' },
 }
 
 function groupByDate(logs: ActivityLog[]) {
@@ -45,9 +56,18 @@ function groupByDate(logs: ActivityLog[]) {
 interface Props {
   logs: ActivityLog[]
   compact?: boolean
+  /**
+   * Cómo se llama la empresa de un movimiento. SOLO se pasa en el consolidado (§7: «una columna
+   * de empresa en cada tabla»); en una empresa sola queda `undefined` y no se pinta nada, porque
+   * repetir el mismo nombre en cada renglón no dice nada que la franja de arriba no diga ya.
+   *
+   * Llega como función y no como lista de empresas para que el feed siga sin saber de
+   * `lib/empresas`: quien lo usa ya resolvió el mapa.
+   */
+  nombreEmpresa?: (log: ActivityLog) => string
 }
 
-export function ActivityFeed({ logs, compact = false }: Props) {
+export function ActivityFeed({ logs, compact = false, nombreEmpresa }: Props) {
   if (logs.length === 0) {
     return (
       <div className="text-center py-12 text-ink-60">
@@ -83,8 +103,11 @@ export function ActivityFeed({ logs, compact = false }: Props) {
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className={`text-brand-100 leading-snug ${compact ? 'text-xs' : 'text-sm'}`}>{log.description}</p>
-                    {(log.employee || log.actor_email) && (
+                    {(log.employee || log.actor_email || nombreEmpresa) && (
                       <p className="text-[10px] text-ink-60 mt-0.5">
+                        {nombreEmpresa && (
+                          <span className="font-semibold text-brand mr-1.5">{nombreEmpresa(log)}</span>
+                        )}
                         {log.employee && <>{log.employee.first_name} {log.employee.last_name}</>}
                         {log.employee && log.actor_email && ' · '}
                         {log.actor_email && <>por {log.actor_email}</>}

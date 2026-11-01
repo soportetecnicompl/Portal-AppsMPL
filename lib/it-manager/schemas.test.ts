@@ -55,6 +55,80 @@ describe('empleadoCrearSchema', () => {
   })
 })
 
+/**
+ * La capa organizacional de RRHH que vive en `employees`. Es la prueba de que el esquema DEJA
+ * PASAR estas columnas: son una lista blanca, y mientras no estuvieran declaradas el formulario
+ * de IT Manager las mandaba y `z.object()` las tiraba en silencio — el <select> de departamento
+ * se movía y no guardaba nada.
+ */
+describe('empleadoCampos: la capa organizacional de RRHH', () => {
+  // `empresa_id` NO va acá: a diferencia de las otras tres relaciones, el esquema de EDICIÓN la
+  // descarta a propósito. Ver el describe 'empleadoEditarSchema descarta empresa_id' más abajo.
+  const RELACIONES = ['departamento_id', 'puesto_id', 'jefe_id'] as const
+
+  it.each(RELACIONES)('deja pasar %s cuando es un uuid', campo => {
+    const r = empleadoEditarSchema.safeParse({ [campo]: UUID })
+    expect(r.success && r.data[campo]).toBe(UUID)
+  })
+
+  it.each(RELACIONES)('guarda %s vacío como null, no como cadena', campo => {
+    const r = empleadoEditarSchema.safeParse({ [campo]: '' })
+    expect(r.success && r.data[campo]).toBeNull()
+  })
+
+  it.each(RELACIONES)('rechaza un %s que no es uuid', campo => {
+    expect(empleadoEditarSchema.safeParse({ [campo]: 'no-es-uuid' }).success).toBe(false)
+  })
+
+  it('deja pasar tipo_contrato como texto', () => {
+    const r = empleadoEditarSchema.safeParse({ tipo_contrato: 'indefinido' })
+    expect(r.success && r.data.tipo_contrato).toBe('indefinido')
+  })
+
+  it('acota el largo de tipo_contrato', () => {
+    expect(empleadoEditarSchema.safeParse({ tipo_contrato: 'x'.repeat(81) }).success).toBe(false)
+  })
+
+  /**
+   * El corazón del bug que este cambio cierra, escrito como el formulario lo manda: `form` viaja
+   * completo, así que si el esquema descarta una de estas columnas el usuario mueve el desplegable
+   * y no pasa nada. Comparar el objeto ENTERO —y no campo por campo— es lo que hace que agregar un
+   * campo al formulario sin agregarlo al esquema vuelva a fallar acá.
+   *
+   * `empresa_id` NO está en `delFormulario`: a diferencia de las otras tres relaciones, esa el
+   * esquema de edición la descarta a propósito (ver el describe de más abajo). Meterla acá haría
+   * que este test volviera a exigir que 'empresa_id' viaje en edición, que es justo el bug que se
+   * cerró.
+   */
+  it('no descarta ninguna columna organizacional editable del formulario', () => {
+    const delFormulario = {
+      departamento_id: UUID, puesto_id: UUID, jefe_id: UUID,
+      tipo_contrato: 'indefinido',
+    }
+    const r = empleadoEditarSchema.safeParse(delFormulario)
+    expect(r.success && r.data).toEqual(delFormulario)
+  })
+
+  /**
+   * Los `.default()` van en el `.extend` del esquema de alta, NUNCA en `empleadoCampos`: en zod 4
+   * `.partial()` los conserva, y un `update` de una sola columna terminaría escribiendo null sobre
+   * la empresa, el departamento, el puesto y la jefatura de la fila.
+   */
+  it('editar una sola columna no arrastra defaults de las organizacionales', () => {
+    const r = empleadoEditarSchema.safeParse({ dept: 'TI' })
+    expect(r.success && Object.keys(r.data)).toEqual(['dept'])
+  })
+
+  it('el alta sí las rellena con sus defaults', () => {
+    const r = empleadoCrearSchema.safeParse(empleadoOk)
+    expect(r.success && r.data.empresa_id).toBeNull()
+    expect(r.success && r.data.departamento_id).toBeNull()
+    expect(r.success && r.data.puesto_id).toBeNull()
+    expect(r.success && r.data.jefe_id).toBeNull()
+    expect(r.success && r.data.tipo_contrato).toBe('')
+  })
+})
+
 describe('empleadoEditarSchema', () => {
   it('acepta un cambio parcial', () => {
     const r = empleadoEditarSchema.safeParse({ dept: 'TI' })
@@ -67,6 +141,26 @@ describe('empleadoEditarSchema', () => {
 
   it('sigue validando los campos que sí vienen', () => {
     expect(empleadoEditarSchema.safeParse({ email: 'malo' }).success).toBe(false)
+  })
+})
+
+/**
+ * El traslado de empresa tiene su propio flujo (§8.2 del diseño de multiempresa): devuelve los
+ * equipos, libera las licencias, reasigna departamento y puesto, reasigna a la gente que reporta
+ * a la persona si es jefe, y resuelve sus vacaciones pendientes. Nada de eso corre si `empresa_id`
+ * se cuela por un `update` de la ficha de IT Manager, así que este es el invariante que impide que
+ * alguien "empareje" los dos esquemas creyendo que fue un olvido dejarla fuera de la edición.
+ */
+describe('empleadoEditarSchema descarta empresa_id: el traslado de empresa no es un update de ficha', () => {
+  it('descarta empresa_id aunque venga en la entrada', () => {
+    const r = empleadoEditarSchema.safeParse({ dept: 'TI', empresa_id: UUID })
+    expect(r.success && 'empresa_id' in r.data).toBe(false)
+    expect(r.success && r.data).toEqual({ dept: 'TI' })
+  })
+
+  it('empleadoCrearSchema sigue aceptando empresa_id: employees.empresa_id es NOT NULL', () => {
+    const r = empleadoCrearSchema.safeParse({ ...empleadoOk, empresa_id: UUID })
+    expect(r.success && r.data.empresa_id).toBe(UUID)
   })
 })
 
@@ -123,7 +217,7 @@ describe('equipoCrearSchema', () => {
 
 describe('licenciaCrearSchema', () => {
   const licOk = {
-    name: 'Zoom', provider: 'Zoom', plan: 'Pro', company: 'MPL Asesores',
+    name: 'Zoom', provider: 'Zoom', plan: 'Pro',
     cost_per_unit: 15, billing_cycle: 'monthly', total_units: 10,
     renewal_date: '2026-12', payment_method: 'Tarjeta', notes: '',
   }

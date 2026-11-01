@@ -1,9 +1,10 @@
 import 'server-only'
-import { getSupabase } from '@/lib/supabase/server'
 import { aplicarAlcance, type Alcance } from './alcance'
 import { LIMITE_PADRON } from './guard'
 import { lineaDeMando } from './organigrama'
 import { COLUMNAS_MANDO, type AristaMando } from './types'
+import type { Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 
 /** Lo que la pantalla del organigrama necesita de cada persona. */
 export interface NodoPersona {
@@ -30,10 +31,12 @@ const COLUMNAS =
  * rama.
  */
 export async function getPadronOrganigrama(
+  ambito: Ambito,
   alcance: Alcance,
   opciones: { incluirInactivos?: boolean } = {},
 ): Promise<NodoPersona[]> {
-  let q = getSupabase().from('employees').select(COLUMNAS)
+  const db = clienteConAmbito(ambito)
+  let q = db.tabla('employees', COLUMNAS)
   if (!opciones.incluirInactivos) q = q.eq('status', 'active')
   q = aplicarAlcance(q, alcance, 'id')
 
@@ -59,16 +62,20 @@ export async function getPadronOrganigrama(
  * Compensación: `COLUMNAS` no la incluye, igual que en la consulta general. Y no recibe un
  * `Alcance` a propósito — si lo recibiera, alguien podría pasarle uno de tipo 'todos' y abrir el
  * padrón entero por esta puerta. Toma un employeeId y resuelve la línea ella misma.
+ *
+ * SÍ recibe `Ambito`: a diferencia del alcance, el ámbito no abre el padrón entero por esta
+ * puerta —sigue recortando solo de qué EMPRESAS, no de qué personas— y sin él las dos consultas
+ * de abajo leerían la cadena de mando de todo el grupo, no solo la de la empresa de quien pregunta.
  */
-export async function getLineaDeMando(employeeId: string): Promise<NodoPersona[]> {
-  const cliente = getSupabase()
+export async function getLineaDeMando(ambito: Ambito, employeeId: string): Promise<NodoPersona[]> {
+  const db = clienteConAmbito(ambito)
 
   // Las dos columnas del padrón, para poder subir la cadena. Es la misma lectura que hace el guard
-  // para resolver el alcance de una jefatura, con el mismo tope.
-  const { data: filas, error: errorAristas } = await cliente
-    .from('employees')
-    .select(COLUMNAS_MANDO)
-    .limit(LIMITE_PADRON + 1)
+  // para resolver el alcance de una jefatura, con el mismo tope. Acotada por ámbito: una cadena de
+  // mando no cruza de empresa (el organigrama es por empresa), así que filtrar acá no pierde nada
+  // y evita traer el padrón de las demás.
+  const qAristas = db.tabla('employees', COLUMNAS_MANDO).limit(LIMITE_PADRON + 1)
+  const { data: filas, error: errorAristas } = await qAristas
   if (errorAristas) throw new Error(`No se pudo leer el organigrama: ${errorAristas.message}`)
 
   const aristas = (filas ?? []) as unknown as AristaMando[]
@@ -81,11 +88,7 @@ export async function getLineaDeMando(employeeId: string): Promise<NodoPersona[]
 
   const ids = lineaDeMando(aristas, employeeId)
 
-  const { data, error } = await cliente
-    .from('employees')
-    .select(COLUMNAS)
-    .in('id', ids)
-    .order('first_name')
+  const { data, error } = await db.tabla('employees', COLUMNAS).in('id', ids).order('first_name')
   if (error) throw new Error(`No se pudo leer tu línea de mando: ${error.message}`)
   return (data ?? []) as unknown as NodoPersona[]
 }

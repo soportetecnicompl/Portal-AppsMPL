@@ -1,0 +1,81 @@
+import 'server-only'
+import { tokenPara } from './cliente'
+import type { TenantGoogle } from './tipos'
+
+/**
+ * Qué licencia tiene cada quien.
+ *
+ * ── Los dos límites de la Licensing API, verificados ──
+ * 1. No hay método "licencias de este usuario": `get` exige el SKU y los listados son por producto.
+ *    Por eso se trae TODO el producto de una vez y se indexa en memoria.
+ * 2. No hay forma de saber cuántos asientos se compraron: la API informa asignaciones, no
+ *    inventario. Entonces "licencias pagadas sin dueño" NO se puede calcular, y no se promete.
+ *    Lo que sí cuesta plata y sí se puede ver es "licencia asignada a alguien que ya se fue".
+ */
+
+const BASE = 'https://licensing.googleapis.com/apps/licensing/v1'
+const PRODUCTO = 'Google-Apps'
+const TTL_MS = 5 * 60_000
+
+interface EntradaCache {
+  mapa: Map<string, string>
+  expira: number
+}
+
+const cache = new Map<string, EntradaCache>()
+
+/** Solo para los tests. */
+export function limpiarCacheDeLicencias(): void {
+  cache.clear()
+}
+
+/**
+ * Correo en minúsculas → nombre del SKU.
+ *
+ * Nunca lanza: si la API de licencias no responde, devuelve un mapa vacío. La licencia es un dato
+ * accesorio de la ficha y del panel, y ninguno de los dos puede caerse por ella.
+ */
+export async function asignacionesDeTenant(tenant: TenantGoogle): Promise<Map<string, string>> {
+  const guardada = cache.get(tenant.admin_subject)
+  if (guardada && guardada.expira > Date.now()) return guardada.mapa
+
+  const mapa = new Map<string, string>()
+
+  try {
+    const token = await tokenPara(tenant)
+    let pageToken: string | undefined
+
+    do {
+      const params = new URLSearchParams({ customerId: 'my_customer', maxResults: '1000' })
+      if (pageToken) params.set('pageToken', pageToken)
+
+      const respuesta = await fetch(`${BASE}/product/${PRODUCTO}/users?${params}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (!respuesta.ok) break
+
+      // A propósito NO se usa `AsignacionLicencia`: ese tipo declara `productId` y `skuId` como
+      // obligatorios, y acá solo se leen dos campos. Declarar de más sería afirmar sobre la
+      // respuesta cosas que este código nunca mira ni valida.
+      const pagina = (await respuesta.json()) as {
+        items?: { userId: string; skuName?: string }[]
+        nextPageToken?: string
+      }
+      for (const item of pagina.items ?? []) {
+        mapa.set(item.userId.toLowerCase(), item.skuName ?? '')
+      }
+      pageToken = pagina.nextPageToken
+    } while (pageToken)
+  } catch (e) {
+    // Se devuelve lo que se haya juntado, aunque sea nada — este módulo NUNCA lanza.
+    // Pero tampoco puede callarse: sin este renglón, "nadie tiene licencia" y "no pudimos
+    // preguntar" se ven exactamente igual en la pantalla, y no hay forma de distinguirlos.
+    console.error('[google] no se pudieron leer las licencias', {
+      dominio: tenant.dominio,
+      message: (e as Error).message,
+    })
+  }
+
+  cache.set(tenant.admin_subject, { mapa, expira: Date.now() + TTL_MS })
+  return mapa
+}

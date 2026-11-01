@@ -76,8 +76,10 @@ describe('las acciones de desempeño', () => {
   it('la comparación usa el correo del PADRÓN, no uno que venga de la pantalla', () => {
     const c = codigo(bloque('crearEvaluacion'))
     // `correoDe` lee de `employees`. Recibir el correo por parámetro dejaría que el cliente eligiera
-    // con quién se compara, que es la forma más simple de saltarse la compuerta.
-    expect(c).toContain('correoDe(datos.employeeId)')
+    // con quién se compara, que es la forma más simple de saltarse la compuerta. El primer
+    // argumento es el ámbito (Incremento 1 del multiempresa): sigue siendo el mismo `employeeId`
+    // de `datos`, resuelto por el servidor, el que decide de quién es el correo.
+    expect(c).toContain('correoDe(ambito, datos.employeeId)')
     expect(c).toContain('puedeEvaluar(email, correo)')
   })
 
@@ -85,8 +87,9 @@ describe('las acciones de desempeño', () => {
     const i = fuente.indexOf('async function correoDe')
     expect(i, 'no existe correoDe').toBeGreaterThan(-1)
     const c = codigo(fuente.slice(i, fuente.indexOf('\nexport async function ', i)))
-    expect(c).toContain("from('employees')")
-    expect(c).toContain("select('email')")
+    // Desde el Incremento 2 (Task 2) la lectura pasa por `db.tabla(...)`, que ya viene acotada por
+    // ámbito, en vez de `getSupabase().from('employees')` + `aplicarAmbito` aparte.
+    expect(c).toContain("db.tabla('employees', 'email')")
     expect(c).not.toContain("select('*')")
   })
 

@@ -1,4 +1,5 @@
 'use server'
+import { fechaEnHonduras } from '@/lib/fechas'
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
 import { miColaboradorId, requireRrhhPerms } from './guard'
@@ -6,6 +7,7 @@ import { listoParaEnviar, puedeFirmar, resolverPlantilla } from './contrato-docu
 import {
   getDatosDelContrato, getPlantillaActiva, hashDeContrato,
 } from './contratos-documento-server'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 
 /**
  * Generar el contrato y firmarlo.
@@ -39,7 +41,7 @@ type Resultado<T = unknown> = ({ ok: true } & T) | { ok: false; error: string }
  * acá se puede explicar por qué, allá se protege también a quien escriba desde el SQL Editor.
  */
 export async function generarContratoDocumento(contratoId: string): Promise<Resultado> {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
   if (!perms.canEdit) return { ok: false, error: 'No tenés permiso para generar contratos' }
   if (!perms.canSeeCompensation) {
@@ -49,10 +51,10 @@ export async function generarContratoDocumento(contratoId: string): Promise<Resu
     }
   }
 
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
   const [contexto, plantilla] = await Promise.all([
-    // El alcance se comprueba adentro, contra el dueño del contrato.
-    getDatosDelContrato(alcance, contratoId, hoy),
+    // El alcance y el ámbito se comprueban adentro, contra el dueño del contrato.
+    getDatosDelContrato(ambito, alcance, contratoId, hoy),
     getPlantillaActiva(),
   ])
   if (!contexto) return { ok: false, error: 'Ese contrato no existe o está fuera de tu alcance' }
@@ -131,7 +133,7 @@ export async function firmarContrato(
   contratoId: string,
   nombreTecleado: string,
 ): Promise<Resultado> {
-  const { email } = await requireRrhhPerms()
+  const { email, ambito } = await requireRrhhPerms()
 
   const sb = getSupabase()
   const { data: doc, error: errorDoc } = await sb
@@ -149,8 +151,8 @@ export async function firmarContrato(
   const dueno = (c as { employee_id: string } | null)?.employee_id
   if (!dueno) return { ok: false, error: 'Ese contrato no existe' }
 
-  const { data: emp } = await sb
-    .from('employees').select('first_name,last_name').eq('id', dueno).maybeSingle()
+  const db = clienteConAmbito(ambito)
+  const { data: emp } = await db.tabla('employees', 'first_name,last_name').eq('id', dueno).maybeSingle()
   const persona = emp as { first_name: string; last_name: string } | null
   if (!persona) return { ok: false, error: 'El colaborador del contrato no está en el padrón' }
 

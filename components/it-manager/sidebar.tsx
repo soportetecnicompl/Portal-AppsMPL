@@ -1,7 +1,7 @@
 'use client'
 import {
   Home, Users, Laptop, KeyRound, UserPlus, UserMinus, Ticket, DollarSign, RefreshCw,
-  ClipboardList,
+  ClipboardList, Cloud,
 } from 'lucide-react'
 import { PortalSidebar, type SeccionMenu } from '@/components/portal-sidebar'
 
@@ -39,6 +39,7 @@ const SECCIONES: SeccionMenu[] = [
       { label: 'Costo por Usuario', href: '/portales/it-manager/costs',     icon: DollarSign },
       { label: 'Renovaciones',      href: '/portales/it-manager/renewals',  icon: RefreshCw },
       { label: 'Historial',         href: '/portales/it-manager/actividad', icon: ClipboardList },
+      { label: 'Google Workspace',  href: '/portales/it-manager/google',    icon: Cloud },
     ],
   },
 ]

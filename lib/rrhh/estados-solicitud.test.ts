@@ -17,8 +17,19 @@ describe('transicionesValidas', () => {
     expect(transicionesValidas('borrador').sort()).toEqual(['cancelada', 'pendiente'])
   })
 
-  it('de pendiente se aprueba, se rechaza o se cancela', () => {
-    expect(transicionesValidas('pendiente').sort()).toEqual(['aprobada', 'cancelada', 'rechazada'])
+  it('de pendiente se aprueba, pasa a RRHH, se rechaza o se cancela', () => {
+    expect(transicionesValidas('pendiente').sort())
+      .toEqual(['aprobada', 'cancelada', 'pendiente_rrhh', 'rechazada'])
+  })
+
+  it('de pendiente_rrhh se aprueba, se rechaza o se cancela', () => {
+    expect(transicionesValidas('pendiente_rrhh').sort()).toEqual(['aprobada', 'cancelada', 'rechazada'])
+    expect(esTerminal('pendiente_rrhh')).toBe(false)
+  })
+
+  it('una registrada solo se cancela', () => {
+    expect(transicionesValidas('registrada')).toEqual(['cancelada'])
+    expect(esTerminal('registrada')).toBe(false)
   })
 
   it('una aprobada solo se cancela', () => {
@@ -110,16 +121,63 @@ describe('puedeAccionar — enviar', () => {
   })
 })
 
+describe('puedeAccionar — los estados de las etapas no entran por el camino de una etapa', () => {
+  /**
+   * `puedeAccionar` es el camino de UNA etapa y no conoce el flujo. Sin este corte, una jefatura
+   * podría usar la acción vieja para aprobar una pendiente_rrhh saltándose RRHH, o cancelar una
+   * salida registrada ajena. El flujo 1 nunca está en esos estados.
+   */
+  it('una solicitud en pendiente_rrhh o registrada no se acciona por el camino de una etapa', () => {
+    const RRHH = { email: 'rrhh@mpl.hn', canApprove: true, canEdit: true }
+    for (const estado of ['pendiente_rrhh', 'registrada'] as const) {
+      for (const siguiente of ['aprobada', 'rechazada', 'cancelada'] as const) {
+        for (const actor of [JEFA, RRHH]) {
+          const r = puedeAccionar(solicitud(estado), siguiente, actor)
+          expect(r.ok).toBe(false)
+          if (!r.ok) expect(r.error).toBe('Esta solicitud se resuelve por etapas.')
+        }
+      }
+    }
+    // Ni el propio solicitante cancela por esta vía su salida registrada.
+    const r = puedeAccionar(solicitud('registrada'), 'cancelada', COLAB)
+    expect(r.ok).toBe(false)
+  })
+
+  it('nadie lleva una solicitud a pendiente_rrhh ni a registrada con puedeAccionar', () => {
+    expect(puedeAccionar(solicitud('pendiente'), 'pendiente_rrhh', JEFA).ok).toBe(false)
+    expect(puedeAccionar(solicitud('pendiente'), 'registrada', JEFA).ok).toBe(false)
+  })
+})
+
 describe('ESTADO_SOLICITUD_META', () => {
-  it('cubre los cinco estados con etiqueta', () => {
-    for (const e of ['borrador', 'pendiente', 'aprobada', 'rechazada', 'cancelada'] as const) {
+  it('cubre los siete estados con etiqueta', () => {
+    for (const e of [
+      'borrador', 'pendiente', 'pendiente_rrhh', 'aprobada', 'rechazada', 'cancelada', 'registrada',
+    ] as const) {
       expect(ESTADO_SOLICITUD_META[e].label).toBeTruthy()
     }
+    expect(ESTADO_SOLICITUD_META.pendiente_rrhh.label).toBe('Pendiente de RRHH')
+    expect(ESTADO_SOLICITUD_META.registrada.label).toBe('Registrada')
+  })
+
+  /** Los estados del código son EXACTAMENTE los del CHECK vigente de rrhh_solicitudes. */
+  it('coincide con el CHECK de estado de rrhh_solicitudes', () => {
+    const sql = readFileSync('supabase/migrations/20261023000000_rrhh_permisos_guiado.sql', 'utf8')
+    const check = /rrhh_solicitudes_estado_check check \(\s*estado in \(([^)]+)\)/.exec(sql)
+    expect(check).not.toBeNull()
+    const enSql = [...check![1]!.matchAll(/'([a-z_]+)'/g)].map(m => m[1])
+    expect([...enSql].sort()).toEqual(Object.keys(ESTADO_SOLICITUD_META).sort())
   })
 })
 
 describe('TIPO_AUSENCIA_META', () => {
-  it('cubre los seis tipos con etiqueta, punto y chip', () => {
+  it('suma los dos tipos por horas con su etiqueta', () => {
+    expect(TIPOS_AUSENCIA).toHaveLength(8)
+    expect(TIPO_AUSENCIA_META.diligencia_personal.label).toBe('Diligencia personal')
+    expect(TIPO_AUSENCIA_META.salida_trabajo.label).toBe('Salida por trabajo')
+  })
+
+  it('cubre los ocho tipos con etiqueta, punto y chip', () => {
     for (const t of TIPOS_AUSENCIA) {
       const m = TIPO_AUSENCIA_META[t]
       expect(m.label).toBeTruthy()
@@ -137,10 +195,9 @@ describe('TIPO_AUSENCIA_META', () => {
    * quita del CHECK, el insert falla en producción y no en los tests.
    */
   it('coincide con el CHECK de rrhh_ausencias', () => {
-    const sql = readFileSync('supabase/migrations/20260822000003_rrhh_vacaciones.sql', 'utf8')
-    const desde = sql.indexOf('create table if not exists rrhh_ausencias')
-    expect(desde).toBeGreaterThan(-1)
-    const check = /check \(tipo in \(([^)]+)\)\)/.exec(sql.slice(desde))
+    // La definición vigente es la de 20261023, que recrea el CHECK con los dos tipos por horas.
+    const sql = readFileSync('supabase/migrations/20261023000000_rrhh_permisos_guiado.sql', 'utf8')
+    const check = /rrhh_ausencias_tipo_check check \(\s*tipo in \(([^)]+)\)/.exec(sql)
     expect(check).not.toBeNull()
     const enSql = [...check![1]!.matchAll(/'([a-z_]+)'/g)].map(m => m[1])
     expect([...enSql].sort()).toEqual([...TIPOS_AUSENCIA].sort())
@@ -156,5 +213,10 @@ describe('TIPO_AUSENCIA_META', () => {
   it('los solicitables son un subconjunto de los tipos de ausencia', () => {
     for (const t of TIPOS_SOLICITABLES) expect(TIPOS_AUSENCIA).toContain(t)
     expect(TIPOS_SOLICITABLES).not.toContain('incapacidad')
+  })
+
+  it('los solicitables de siempre no cambian: los tipos guiados viven aparte', () => {
+    expect([...TIPOS_SOLICITABLES])
+      .toEqual(['vacaciones', 'permiso_con_sueldo', 'permiso_sin_sueldo', 'home_office'])
   })
 })

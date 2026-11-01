@@ -33,10 +33,14 @@ const DIR = 'supabase/migrations'
  *
  * Que esta lista exista es lo que hizo que agregar esas dos columnas fuera una decisión y no un
  * descuido: el test falló al correr las migraciones nuevas y obligó a escribirlas acá.
+ *
+ * `fecha_ingreso_grupo` la agrego el multiempresa (Incremento 1). Es una FECHA de antiguedad en el
+ * grupo, no compensacion: no dice cuanto gana nadie. Vive en employees y no en rrhh_contratos
+ * porque es de la persona y no del contrato — sobrevive a que le cambien el contrato.
  */
 const COLUMNAS_PERMITIDAS = [
   'empresa_id', 'departamento_id', 'puesto_id', 'jefe_id', 'tipo_contrato', 'estado_laboral',
-  'telefono_trabajo', 'extension',
+  'fecha_ingreso_grupo', 'telefono_trabajo', 'extension',
 ] as const
 
 /**

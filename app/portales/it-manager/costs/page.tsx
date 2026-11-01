@@ -1,24 +1,61 @@
 import { getLicenses } from '@/lib/it-manager/queries'
-import { getSupabase } from '@/lib/supabase/server'
+import { requireITManagerPerms } from '@/lib/it-manager/guard'
+import { alcanzaAEmpresa } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { CostsView, type Assignment } from '@/components/it-manager/costs-view'
 
+/** Lo que el select anidado trae del padrón. `empresa_id` es para filtrar, no para pintar. */
+type EmpleadoAnidado = NonNullable<Assignment['employee']> & { empresa_id: string | null }
+
 export default async function CostsPage() {
-  const sb = getSupabase()
+  // El ámbito, igual que en las ocho páginas hermanas de IT Manager. Esta pantalla consulta el
+  // padrón por un join embebido (`employee:employees(...)`) y trae nombre, correo, sede y
+  // departamento: sin este filtro, un usuario de AISA lee el padrón entero del grupo.
+  const { ambito, empresas } = await requireITManagerPerms()
 
   const [licenses, assignRes] = await Promise.all([
-    getLicenses(),
-    sb.from('license_assignments').select('license_id, employee_id, assigned_date, employee:employees(id,first_name,last_name,email,sede,dept)'),
+    getLicenses(ambito),
+    // `license_assignments` SÍ tiene `empresa_id` desde la Task 3, así que el ámbito se aplica a la
+    // TABLA por el cliente y no hace falta filtrar por el empleado embebido.
+    //
+    // El `empresa_id` anidado y el descarte en memoria con `alcanzaAEmpresa` de abajo se quedan, y
+    // no son redundancia inútil: el filtro de la tabla decide de qué empresas son las ASIGNACIONES,
+    // y el chequeo en memoria es sobre la fila del PADRÓN que este join trae —nombre, correo, sede
+    // y departamento—, que es el dato que se pinta. Una asignación cuya `empresa_id` no coincidiera
+    // con la de su empleado (dato viejo) mostraría a una persona de otra empresa.
+    clienteConAmbito(ambito).tabla(
+      'license_assignments',
+      'license_id, employee_id, assigned_date, employee:employees(id,first_name,last_name,email,sede,dept,empresa_id)',
+    ),
   ])
 
-  // supabase-js tipa la relación anidada como arreglo aunque `employee_id` sea
-  // una FK a-uno y en runtime llegue un objeto. Antes esto se tapaba con un
-  // `as any`; aquí se normaliza a la forma que declara `Assignment`.
-  const assignments: Assignment[] = (assignRes.data ?? []).map(a => ({
-    license_id:    a.license_id,
-    employee_id:   a.employee_id,
-    assigned_date: a.assigned_date,
-    employee:      Array.isArray(a.employee) ? (a.employee[0] ?? null) : a.employee,
-  }))
+  const assignments: Assignment[] = []
+  for (const fila of assignRes.data ?? []) {
+    // supabase-js tipa la relación anidada como arreglo aunque `employee_id` sea una FK a-uno y
+    // en runtime llegue un objeto. Antes esto se tapaba con un `as any`; aquí se normaliza a la
+    // forma que declara `Assignment`.
+    const bruto = fila.employee as unknown
+    const emp = (Array.isArray(bruto) ? bruto[0] ?? null : bruto) as EmpleadoAnidado | null
+
+    // `employee_id` es NOT NULL con FK en cascada (20240101000000_init.sql:63), así que el
+    // empleado embebido siempre resuelve: un `emp` nulo solo puede venir de un select que falló,
+    // y ahí descartar es lo correcto — no se puede probar que la fila esté dentro del ámbito.
+    if (!emp?.empresa_id || !alcanzaAEmpresa(ambito, emp.empresa_id)) continue
+
+    assignments.push({
+      license_id:    fila.license_id,
+      employee_id:   fila.employee_id,
+      assigned_date: fila.assigned_date,
+      employee: {
+        id:         emp.id,
+        first_name: emp.first_name,
+        last_name:  emp.last_name,
+        email:      emp.email,
+        sede:       emp.sede,
+        dept:       emp.dept,
+      },
+    })
+  }
 
   return (
     <div className="p-6">
@@ -26,7 +63,7 @@ export default async function CostsPage() {
         <h1 className="text-xl font-bold text-brand-100">Reporte de Costos</h1>
         <p className="text-sm text-ink-60 mt-0.5">Distribución de licencias y gasto por empresa, departamento y usuario</p>
       </div>
-      <CostsView licenses={licenses} assignments={assignments} />
+      <CostsView licenses={licenses} assignments={assignments} empresas={empresas} />
     </div>
   )
 }

@@ -1,3 +1,4 @@
+import { fechaEnHonduras } from '@/lib/fechas'
 import { notFound } from 'next/navigation'
 import { miColaboradorId, requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getColaborador } from '@/lib/rrhh/queries'
@@ -23,15 +24,15 @@ import { Migaja } from '@/components/migaja'
  */
 export default async function FichaPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
   const verComp = perms.canSeeCompensation
 
-  const colaborador = await getColaborador(alcance, id)
+  const colaborador = await getColaborador(ambito, alcance, id)
   // notFound y no un mensaje de "sin permiso": para quien está fuera de su alcance, esa persona
   // no existe. Distinguir "no existe" de "existe y no podés verla" filtra información.
   if (!colaborador) notFound()
 
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
 
   /*
     ── El autoservicio del expediente ──
@@ -54,15 +55,15 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
       getContratos(alcance, verComp, id),
       getContratoVigente(alcance, verComp, id),
       getMovimientos(alcance, verComp, id),
-      getEquiposAsignados(alcance, id),
-      getLicenciasAsignadas(alcance, id),
+      getEquiposAsignados(ambito, alcance, id),
+      getLicenciasAsignadas(ambito, alcance, id),
       getDocumentos(alcance, id),
       getDetalle(alcance, id),
-      getDepartamentos({ incluirInactivos: true }),
+      getDepartamentos(ambito, { incluirInactivos: true }),
       // `false`: cambiar de puesto no necesita la banda salarial, así que no se pide. Lo que no
       // se pide, no viaja — ni al servidor de render ni al navegador.
-      getPuestos(false),
-      getProcesos(alcance, hoy, { employeeId: id, abiertos: true }),
+      getPuestos(ambito, false),
+      getProcesos(alcance, ambito, hoy, { employeeId: id, abiertos: true }),
       // El alcance ya se comprobó arriba con `getColaborador`: si no alcanzara, la página
       // ya devolvió notFound antes de llegar acá.
       getIncapacidadesDe(alcance, id),
@@ -78,7 +79,7 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
   const [contratoDocumento, previa] = await Promise.all([
     idVigente ? getContratoDocumento(alcance, verComp, idVigente) : Promise.resolve(null),
     idVigente && verComp
-      ? getVistaPreviaContrato(alcance, idVigente, hoy)
+      ? getVistaPreviaContrato(ambito, alcance, idVigente, hoy)
       : Promise.resolve(null),
   ])
 

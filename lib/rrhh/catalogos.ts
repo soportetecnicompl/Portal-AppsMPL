@@ -1,19 +1,28 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
+import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { columnasPuesto, marcarCompensacion, type PuestoBase, type PuestoCompensacion, type PuestoVisible } from './compensacion'
-import type { CentroCosto, Departamento, Empresa } from './types'
+import type { CentroCosto, Departamento } from './types'
 import {
   resumirPuestos, type ContratoDePuesto, type PersonaDePuesto, type ResumenPuesto,
 } from './puestos-resumen'
 
 /**
- * Lectura de los catálogos del módulo: empresas, departamentos y puestos.
+ * Lectura de los catálogos del módulo: departamentos, centros de costo y puestos.
  *
- * Estas funciones NO reciben `Alcance`, y es deliberado. Un catálogo es global: no tiene dueño
- * ni pertenece a nadie, así que forzar un alcance sobre él solo enseñaría al equipo a escribir
- * `alcanceTodos()` de relleno — justo el hábito que la firma obligatoria de queries.ts quiere
- * evitar. Por eso viven en su propio archivo: la regla "toda función de queries.ts recibe
- * Alcance" no tiene excepciones, y una regla con una excepción deja de ser una regla.
+ * Estas funciones NO reciben `Alcance` —un catálogo no tiene filas de nadie— pero SÍ reciben
+ * `Ambito`. La distinción es la que ordena todo el módulo:
+ *
+ *   el ALCANCE decide de quién son las filas — y un catálogo no es de nadie,
+ *   el ÁMBITO decide de qué empresa son las filas — y un catálogo SÍ es de una empresa,
+ *   el PERMISO decide qué columnas trae cada fila — y eso aplica igual a un catálogo.
+ *
+ * Antes del multiempresa acá decía que un catálogo es global y por eso no recibía nada. Eso dejó
+ * de ser cierto: `rrhh_departamentos`, `rrhh_puestos` y `rrhh_centros_costo` tienen `empresa_id`
+ * desde el Incremento 0, y dos empresas del grupo pueden tener cada una su "Contabilidad".
+ * Devolver los departamentos de AISA a alguien de MPL Asesores no es solo una fuga: es un
+ * desplegable donde se puede elegir mal.
  *
  * Lo que sí protege el catálogo es el guard: quién puede escribirlo lo decide `canEdit`, y eso
  * se chequea en actions.ts. Y las tablas tienen RLS con cero políticas, así que solo entra la
@@ -22,29 +31,23 @@ import {
  * Igual que queries.ts, estas funciones LANZAN en vez de devolver `[]`: un catálogo vacío por
  * error de esquema se leería en pantalla como "no hay departamentos" y alguien los volvería a
  * crear a mano, duplicándolos.
+ *
+ * `getEmpresas()` se fue a lib/empresas/queries.ts: la empresa dejó de ser un catálogo de RRHH.
  */
 
-const COLUMNAS_EMPRESA = 'id,nombre,razon_social,rtn,es_principal,activo,created_at,updated_at'
 const COLUMNAS_DEPARTAMENTO =
   'id,empresa_id,nombre,sede,jefe_id,centro_costo_id,activo,created_at,updated_at'
 const COLUMNAS_CENTRO_COSTO =
   'id,codigo,nombre,empresa_id,activo,created_at,updated_at'
 
-
-export async function getEmpresas(): Promise<Empresa[]> {
-  const { data, error } = await getSupabase()
-    .from('rrhh_empresas')
-    .select(COLUMNAS_EMPRESA)
-    .order('es_principal', { ascending: false })
-    .order('nombre')
-  if (error) throw new Error(`No se pudieron leer las empresas: ${error.message}`)
-  return (data ?? []) as unknown as Empresa[]
-}
+export { getEmpresas } from '@/lib/empresas/queries'
 
 export async function getDepartamentos(
+  ambito: Ambito,
   opciones: { incluirInactivos?: boolean } = {},
 ): Promise<Departamento[]> {
   let q = getSupabase().from('rrhh_departamentos').select(COLUMNAS_DEPARTAMENTO)
+  q = aplicarAmbito(q, ambito)
   if (!opciones.incluirInactivos) q = q.eq('activo', true)
   const { data, error } = await q.order('nombre')
   if (error) throw new Error(`No se pudieron leer los departamentos: ${error.message}`)
@@ -58,9 +61,11 @@ export async function getDepartamentos(
  * por el que alguien los va a buscar en una lista.
  */
 export async function getCentrosCosto(
+  ambito: Ambito,
   opciones: { incluirInactivos?: boolean } = {},
 ): Promise<CentroCosto[]> {
   let q = getSupabase().from('rrhh_centros_costo').select(COLUMNAS_CENTRO_COSTO)
+  q = aplicarAmbito(q, ambito)
   if (!opciones.incluirInactivos) q = q.eq('activo', true)
   const { data, error } = await q.order('codigo')
   if (error) throw new Error(`No se pudieron leer los centros de costo: ${error.message}`)
@@ -82,10 +87,12 @@ export async function getCentrosCosto(
  * tampoco puede leerlos sin comprobar antes.
  */
 export async function getPuestos(
+  ambito: Ambito,
   puedeVerCompensacion: boolean,
   opciones: { incluirInactivos?: boolean } = {},
 ): Promise<PuestoVisible[]> {
   let q = getSupabase().from('rrhh_puestos').select(columnasPuesto(puedeVerCompensacion))
+  q = aplicarAmbito(q, ambito)
   if (!opciones.incluirInactivos) q = q.eq('activo', true)
   const { data, error } = await q.order('nombre')
   if (error) throw new Error(`No se pudieron leer los puestos: ${error.message}`)
@@ -100,16 +107,15 @@ export async function getPuestos(
  * que RRHH necesita ver para limpiarlos.
  *
  * No recibe alcance porque es un conteo agregado del catálogo, no una lectura de personas: no
- * devuelve ni un nombre, ni un correo, ni una fila de empleado.
+ * devuelve ni un nombre, ni un correo, ni una fila de empleado. Pero SÍ recibe ámbito: un conteo
+ * del padrón de otra empresa es una fuga aunque no muestre nombres, dice cuánta gente tiene.
  */
-export async function contarPorDepartamento(): Promise<{
+export async function contarPorDepartamento(ambito: Ambito): Promise<{
   porDepartamento: Record<string, number>
   sinDepartamento: number
 }> {
-  const { data, error } = await getSupabase()
-    .from('employees')
-    .select('departamento_id')
-    .eq('status', 'active')
+  const db = clienteConAmbito(ambito)
+  const { data, error } = await db.tabla('employees', 'departamento_id').eq('status', 'active')
   if (error) throw new Error(`No se pudo contar el padrón por departamento: ${error.message}`)
 
   const filas = (data ?? []) as unknown as { departamento_id: string | null }[]
@@ -127,15 +133,20 @@ export async function contarPorDepartamento(): Promise<{
  *
  * No recibe alcance, igual que el resto de este archivo: no devuelve ni un nombre ni un correo,
  * sólo conteos agregados por puesto. Y NO devuelve salarios — el tipo de contrato y la jornada no
- * están en `CAMPOS_CONTRATO_COMPENSACION`, así que esta lectura no toca el cortafuegos.
+ * están en `CAMPOS_CONTRATO_COMPENSACION`, así que esta lectura no toca el cortafuegos. Pero SÍ
+ * recibe ámbito: un conteo del padrón de otra empresa es una fuga aunque no muestre nombres.
  *
  * El cálculo entero está en lib/rrhh/puestos-resumen.ts, que es puro y tiene tests. Acá sólo se
- * traen las dos listas.
+ * traen las dos listas. `rrhh_contratos` no lleva `empresa_id` —el ámbito se aplica sobre
+ * `employees`, y `resumirPuestos` cruza por `employee_id`— así que un contrato de otra empresa
+ * nunca entra al cálculo porque su empleado ya quedó fuera de la lista filtrada.
  */
-export async function getResumenPuestos(): Promise<Map<string, ResumenPuesto>> {
+export async function getResumenPuestos(ambito: Ambito): Promise<Map<string, ResumenPuesto>> {
   const sb = getSupabase()
+  const db = clienteConAmbito(ambito)
+  const qPersonas = db.tabla('employees', 'id,puesto_id').eq('status', 'active')
   const [{ data: personas, error: e1 }, { data: contratos, error: e2 }] = await Promise.all([
-    sb.from('employees').select('id,puesto_id').eq('status', 'active'),
+    qPersonas,
     sb.from('rrhh_contratos').select('employee_id,tipo,jornada').eq('vigente', true),
   ])
   if (e1) throw new Error(`No se pudo leer el padrón por puesto: ${e1.message}`)

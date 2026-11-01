@@ -5,13 +5,15 @@ import { useRouter } from 'next/navigation'
 import type { PortalUser } from '@/lib/portal-admin/types'
 import {
   createPortalUser, updatePortalUser, deletePortalUser,
-  grantPortalAccess, revokePortalAccess, enviarCorreoBienvenida,
+  grantPortalAccess, revokePortalAccess, enviarCorreoBienvenida, setUserEmpresas,
 } from '@/lib/portal-admin/actions'
 import { esUltimoSuperAdminActivo } from '@/lib/portal-admin/super-admin'
 import type { Portal } from '@/lib/portales'
+import type { Empresa } from '@/lib/empresas/types'
 import { PortalIcon } from '@/components/portal-icon'
 import { fechaCorta } from '@/lib/formato'
 import { X, Check, Pencil, Zap, CircleCheck, CircleX, Search, Plus, User, AlertCircle, Mail } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 
 type RoleOption = { value: string; label: string; desc: string }
 
@@ -96,9 +98,9 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
         </div>
         <div className="px-6 py-4 border-t border-brand-10 bg-page rounded-b-md flex justify-end gap-2">
           <button onClick={onClose} className="border border-brand-10 text-ink-60 text-sm px-4 py-2 rounded-sm bg-ink-0">Cancelar</button>
-          <button onClick={handleSubmit} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-5 py-2 rounded-sm disabled:opacity-50">
+          <Button onClick={handleSubmit} disabled={isPending}>
             {isPending ? 'Creando...' : 'Crear usuario'}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
@@ -107,11 +109,12 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
 
 // ─── Panel derecho: detalle del usuario ──────────────────────
 function UserDetailPanel({
-  user, portals, rolesByPortal, esUltimoSuperAdmin, onUpdated,
+  user, portals, rolesByPortal, empresas, esUltimoSuperAdmin, onUpdated,
 }: {
   user: PortalUser
   portals: Portal[]
   rolesByPortal: Record<string, RoleOption[]>
+  empresas: Empresa[]
   /** Es el único super admin activo: no se le puede quitar el flag ni desactivar. */
   esUltimoSuperAdmin: boolean
   onUpdated: () => void
@@ -120,6 +123,13 @@ function UserDetailPanel({
   const { toast, show } = useToast()
   const [editName, setEditName] = useState(user.full_name)
   const [editingName, setEditingName] = useState(false)
+
+  // La lista de empresas llega con las inactivas incluidas (`getEmpresas({ incluirInactivas: true })`
+  // en app/portales/admin/usuarios/page.tsx): esta pantalla es la que las administra.
+  const empresasActivas = empresas.filter(e => e.activo)
+  const sinEmpresasActivas =
+    !user.is_super_admin &&
+    !empresasActivas.some(e => (user.empresas ?? []).includes(e.id))
 
   function handleTogglePortal(portal: Portal) {
     const current = new Map((user.access ?? []).map(a => [a.portal_id, a])).get(portal.id)
@@ -144,6 +154,27 @@ function UserDetailPanel({
       const res = await grantPortalAccess(user.id, portal.id, role)
       if (res.error) { show(res.error, false); return }
       show(`Rol actualizado en ${portal.nombre}`)
+      onUpdated()
+    })
+  }
+
+  function handleToggleEmpresa(empresa: Empresa) {
+    const actuales = user.empresas ?? []
+    const yaEsta = actuales.includes(empresa.id)
+    const nuevaLista = yaEsta ? actuales.filter(id => id !== empresa.id) : [...actuales, empresa.id]
+    startTransition(async () => {
+      const res = await setUserEmpresas(user.id, nuevaLista)
+      if (res.error) { show(res.error, false); return }
+      show(yaEsta ? `Acceso a ${empresa.nombre} removido` : `Acceso a ${empresa.nombre} otorgado`)
+      onUpdated()
+    })
+  }
+
+  function handleToggleConsolidado() {
+    startTransition(async () => {
+      const res = await updatePortalUser(user.id, { puede_ver_consolidado: !user.puede_ver_consolidado })
+      if (res.error) { show(res.error, false); return }
+      show(user.puede_ver_consolidado ? 'Consolidado del grupo removido' : 'Consolidado del grupo otorgado')
       onUpdated()
     })
   }
@@ -187,8 +218,9 @@ function UserDetailPanel({
                   onKeyDown={e => { if (e.key === 'Enter') handleSaveName(); if (e.key === 'Escape') setEditingName(false) }}
                   autoFocus
                 />
-                <button onClick={handleSaveName} disabled={isPending} className="bg-brand-hover text-ink-0 px-2.5 py-1.5 rounded-sm font-semibold"><Check className="w-4 h-4" strokeWidth={2} aria-hidden /></button>
-                <button onClick={() => setEditingName(false)} className="text-ink-40 px-1.5 py-1.5 hover:text-ink-60"><X className="w-4 h-4" strokeWidth={2} aria-hidden /></button>
+                <Button tamano="sm" onClick={handleSaveName} cargando={isPending} aria-label="Guardar nombre"
+                  icono={<Check className="w-4 h-4" strokeWidth={2} aria-hidden />} />
+                <button onClick={() => setEditingName(false)} aria-label="Cancelar edición del nombre" className="text-ink-40 px-1.5 py-1.5 hover:text-ink-60"><X className="w-4 h-4" strokeWidth={2} aria-hidden /></button>
               </div>
             ) : (
               <div className="flex items-center gap-2">
@@ -277,6 +309,77 @@ function UserDetailPanel({
               )
             })}
           </div>
+        </div>
+
+        {/* Empresas */}
+        <div className="px-6 py-4 border-t border-brand-10">
+          <p className="text-xs font-bold uppercase tracking-widest text-ink-40 mb-3">Empresas</p>
+
+          {user.is_super_admin ? (
+            <p className="text-xs text-ink-40">
+              Super administrador: ve todas las empresas activas, incluidas las que se creen después.
+            </p>
+          ) : (
+            <>
+              {/*
+                Se cuentan los accesos a empresas ACTIVAS, no las filas de `user_empresa_access`.
+                `getEmpresasDeUsuario` intersecta los accesos con las empresas activas: a quien le
+                quede una sola empresa y esa se desactive le devuelve `[]`, y el guard lo deja
+                afuera de RRHH y de IT Manager. Contando filas de acceso a secas, esta pantalla
+                —que es el ÚNICO lugar donde eso se arregla— no señalaba el problema y el usuario
+                quedaba bloqueado en silencio.
+              */}
+              {sinEmpresasActivas && (
+                <p className="text-xs text-amber-700 mb-3">
+                  {(user.empresas?.length ?? 0) === 0
+                    ? 'Sin empresas asignadas: no puede entrar a Recursos Humanos ni a IT Manager.'
+                    : 'Sus empresas asignadas están todas desactivadas: no puede entrar a Recursos Humanos ni a IT Manager.'}
+                </p>
+              )}
+              <div className="space-y-2">
+                {empresasActivas.map(empresa => {
+                  const tieneAcceso = (user.empresas ?? []).includes(empresa.id)
+                  return (
+                    <button
+                      key={empresa.id}
+                      onClick={() => handleToggleEmpresa(empresa)}
+                      disabled={isPending}
+                      className={`w-full flex items-center gap-3 rounded-md border p-3 transition-all text-left ${
+                        tieneAcceso ? 'border-brand-30 bg-brand-10/50' : 'border-brand-10 bg-ink-0'
+                      } disabled:opacity-50`}
+                    >
+                      <span
+                        className={`w-9 h-5 rounded-full transition-colors relative flex-shrink-0 ${tieneAcceso ? 'bg-brand' : 'bg-ink-10'}`}
+                        aria-hidden
+                      >
+                        <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-ink-0 shadow-4 transition-transform ${tieneAcceso ? 'translate-x-4' : 'translate-x-0'}`} />
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-semibold text-brand-100 leading-none">{empresa.nombre}</p>
+                        <p className="text-[10px] text-ink-40 mt-0.5">{empresa.codigo}</p>
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+
+              <button
+                onClick={handleToggleConsolidado}
+                disabled={isPending}
+                className={`mt-3 w-full flex items-center gap-3 rounded-md border p-3 transition-all text-left ${
+                  user.puede_ver_consolidado ? 'border-brand-30 bg-brand-10/50' : 'border-brand-10 bg-ink-0'
+                } disabled:opacity-50`}
+              >
+                <span
+                  className={`w-9 h-5 rounded-full transition-colors relative flex-shrink-0 ${user.puede_ver_consolidado ? 'bg-brand' : 'bg-ink-10'}`}
+                  aria-hidden
+                >
+                  <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-ink-0 shadow-4 transition-transform ${user.puede_ver_consolidado ? 'translate-x-4' : 'translate-x-0'}`} />
+                </span>
+                <p className="text-sm font-semibold text-brand-100 leading-none">Puede ver el consolidado del grupo</p>
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -423,10 +526,12 @@ export function UsersPortalView({
   users,
   portals,
   rolesByPortal,
+  empresas,
 }: {
   users: PortalUser[]
   portals: Portal[]
   rolesByPortal: Record<string, RoleOption[]>
+  empresas: Empresa[]
 }) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
@@ -468,13 +573,13 @@ export function UsersPortalView({
               onChange={e => setQ(e.target.value)}
             />
           </div>
-          <button
+          <Button
             onClick={() => setShowCreate(true)}
-            className="w-full bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold py-2 rounded-sm transition-colors flex items-center justify-center gap-1.5"
+            className="w-full"
           >
             <Plus className="w-4 h-4 flex-shrink-0" strokeWidth={2} aria-hidden />
             Añadir usuario
-          </button>
+          </Button>
         </div>
 
         {/* Lista */}
@@ -544,6 +649,7 @@ export function UsersPortalView({
             user={users.find(u => u.id === selected.id) ?? selected}
             portals={portals}
             rolesByPortal={rolesByPortal}
+            empresas={empresas}
             esUltimoSuperAdmin={esUltimoSuperAdminActivo(users, selected.id)}
             onUpdated={() => { router.refresh() }}
           />

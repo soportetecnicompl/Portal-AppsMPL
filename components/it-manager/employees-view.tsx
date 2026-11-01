@@ -6,17 +6,19 @@ import Link from 'next/link'
 import { updateEmployee, deleteEmployee, assignAsset, assignLicense, revokeLicense } from '@/lib/it-manager/actions'
 import { empName, licAnnualCost } from '@/lib/it-manager/types'
 import type { Employee, Asset, License, Sede } from '@/lib/it-manager/types'
-import {
-  ESTADOS_LABORALES, ETIQUETA_ESTADO_LABORAL, type Departamento, type EstadoLaboral,
-} from '@/lib/rrhh/types'
+import type { Departamento } from '@/lib/rrhh/types'
 import { AsyncActivityFeed } from './activity-feed'
 import { useViewMode, ViewToggle } from './view-toggle'
 import { usePerms } from './permission-context'
-import { User, Laptop, Monitor, Smartphone, Cable, Package, KeyRound, ClipboardList, Eye, Pencil, Trash2, UserPlus } from 'lucide-react'
+import { User, Laptop, Monitor, Smartphone, Cable, Package, KeyRound, ClipboardList, Eye, Pencil, Trash2, UserPlus, Cloud, Search } from 'lucide-react'
 import { moneda } from '@/lib/formato'
 import { generarCsv } from '@/lib/csv'
 import { hijosDe, etiquetaEquipo } from '@/lib/it-manager/vinculos'
 import { BotonExportar, Field, INP, InfoRow, Modal, Toasts, useConfirm, usePestanas, useToast } from './ui'
+import { PanelCuentaGoogle } from './google/panel-cuenta'
+import { puedeGoogle } from '@/lib/google/permisos'
+import { EstadoVacio } from '@/components/ui/estado-vacio'
+import { Button } from '@/components/ui/button'
 
 const SEDE_BADGE: Record<string, string> = {
   TGU: 'bg-info-10 text-info-150',
@@ -39,18 +41,29 @@ function AssetTypeIcon({ type, className }: { type: string; className?: string }
   return <Icon className={className} strokeWidth={2} aria-hidden />
 }
 
+/*
+  Lo que este formulario EDITA, y nada más.
+
+  `handleSave` manda `form` entero a `updateEmployee`, así que cada clave de acá es una columna
+  que se escribe en todo guardado. Como `empleadoEditarSchema` es `.partial()` y no lleva
+  defaults, lo que no está en este objeto simplemente no viaja y el update no lo toca: quitar una
+  clave NO la borra de la fila.
+
+  Por eso la capa organizacional de RRHH —`empresa_id`, `puesto_id`, `jefe_id`, `tipo_contrato`—
+  no está acá: no hay un solo control para ella en este modal, se administra en /portales/rrhh, y
+  dejarla viajar significaba reponer el valor que tenía cuando se ABRIÓ la ficha. Si RRHH cambia
+  el jefe de alguien mientras un técnico de IT lo tiene abierto, IT le ganaba al guardar.
+
+  `departamento_id` sí está: es la única de las seis que este formulario edita, con el <select>
+  del catálogo. `dept` tampoco está, y esa es la otra mitad de la misma decisión — lo escribe el
+  trigger `b_rrhh_sincronizar_dept` desnormalizando el nombre del catálogo, y dos autores sobre
+  una columna se pisan.
+*/
 const BLANK_EMP = {
-  first_name: '', last_name: '', email: '', sede: 'TGU' as Sede, dept: '',
+  first_name: '', last_name: '', email: '', sede: 'TGU' as Sede,
   id_usuario: '', start_date: '' as string | null, end_date: null as string | null,
   status: 'active' as 'active' | 'inactive', notes: '',
-  // Capa organizacional de RRHH. Van aquí aunque este formulario todavía no las edite, porque
-  // `form` viaja completo al update: si faltaran, cada edición de un empleado las borraría.
-  // empresa_id en null lo resuelve el trigger de la migración, que pone la empresa principal.
-  empresa_id: null as string | null,
   departamento_id: null as string | null,
-  puesto_id: null as string | null,
-  jefe_id: null as string | null,
-  tipo_contrato: '', estado_laboral: 'activo' as EstadoLaboral,
 }
 
 interface Assignment { license_id: string; employee_id: string }
@@ -71,7 +84,19 @@ interface Props {
  * vuelva a intentar crear un empleado desde este portal.
  */
 type ModalMode = 'edit' | 'view' | null
-type ViewTab = 'perfil' | 'equipos' | 'licencias' | 'historial'
+type ViewTab = 'perfil' | 'equipos' | 'licencias' | 'historial' | 'google'
+
+/**
+ * Las pestañas de la ficha. Hay DOS listas y no una con un filtro suelto porque la misma lista
+ * alimenta tres cosas —`usePestanas` (teclado y aria), el `map` del encabezado y el panel que se
+ * renderiza—: si se desincronizan queda una pestaña que no selecciona nada.
+ *
+ * El `viewer` no lleva 'google': §6 del diseño dice que no ve NADA de Google, ni siquiera de
+ * lectura, porque saber que una cuenta existe, cuándo entró por última vez y si tiene 2FA es
+ * información de seguridad, no de inventario. La pestaña se OMITE, no se deshabilita.
+ */
+const PESTANAS_BASE: readonly ViewTab[] = ['perfil', 'equipos', 'licencias', 'historial']
+const PESTANAS_CON_GOOGLE: readonly ViewTab[] = [...PESTANAS_BASE, 'google']
 
 // ─── Shared detail panel content ─────────────────────────────
 interface PanelProps {
@@ -94,15 +119,18 @@ interface PanelProps {
   compact?: boolean
 }
 
-function EmployeeDetailPanel(p: PanelProps) {
+/** Se exporta para que employees-view.test.tsx pruebe el juego de pestañas por rol renderizando. */
+export function EmployeeDetailPanel(p: PanelProps) {
   const { selected, viewTab, setViewTab, empAssets, empLicenses, availableAssets, assignableLicenses, compact } = p
-  const aria = usePestanas(['perfil', 'equipos', 'licencias', 'historial'] as const, viewTab, setViewTab)
-  const { canEdit } = usePerms()
+  const { canEdit, role } = usePerms()
+  const veGoogle = puedeGoogle(role, 'ver')
+  const pestanas = veGoogle ? PESTANAS_CON_GOOGLE : PESTANAS_BASE
+  const aria = usePestanas(pestanas, viewTab, setViewTab)
   return (
     <>
       {/* Tabs */}
       <div className={`flex border-b border-brand-10 flex-shrink-0 ${compact ? '' : ''}`} {...aria.tablist}>
-        {(['perfil','equipos','licencias','historial'] as ViewTab[]).map(tab => (
+        {pestanas.map(tab => (
           <button
             key={tab}
             {...aria.tab(tab)}
@@ -114,6 +142,7 @@ function EmployeeDetailPanel(p: PanelProps) {
             {tab === 'equipos'   && <span className="inline-flex items-center gap-1.5"><Laptop className="w-4 h-4" strokeWidth={2} aria-hidden /> Equipos ({empAssets.length})</span>}
             {tab === 'licencias' && <span className="inline-flex items-center gap-1.5"><KeyRound className="w-4 h-4" strokeWidth={2} aria-hidden /> Lic. ({empLicenses.length})</span>}
             {tab === 'historial' && <span className="inline-flex items-center gap-1.5"><ClipboardList className="w-4 h-4" strokeWidth={2} aria-hidden /> Historial</span>}
+            {tab === 'google'    && <span className="inline-flex items-center gap-1.5"><Cloud className="w-4 h-4" strokeWidth={2} aria-hidden /> Google</span>}
           </button>
         ))}
       </div>
@@ -223,10 +252,10 @@ function EmployeeDetailPanel(p: PanelProps) {
                       <option key={a.id} value={a.id}>{ASSET_ICON[a.type]} {a.brand} {a.model}{a.serie ? ` · ${a.serie}` : ''}</option>
                     ))}
                   </select>
-                  <button onClick={p.onAssignAsset} disabled={!p.quickAsset || p.isPending}
-                    className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors disabled:opacity-40 flex-shrink-0">
+                  <Button onClick={p.onAssignAsset} disabled={!p.quickAsset || p.isPending}
+                    className="flex-shrink-0">
                     Asignar
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -280,10 +309,10 @@ function EmployeeDetailPanel(p: PanelProps) {
                       )
                     })}
                   </select>
-                  <button onClick={p.onAssignLicense} disabled={!p.quickLicense || p.isPending}
-                    className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors disabled:opacity-40 flex-shrink-0">
+                  <Button onClick={p.onAssignLicense} disabled={!p.quickLicense || p.isPending}
+                    className="flex-shrink-0">
                     Asignar
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -292,6 +321,10 @@ function EmployeeDetailPanel(p: PanelProps) {
 
         {viewTab === 'historial' && (
           <AsyncActivityFeed url={`/api/it-manager/activity?employeeId=${selected.id}`} compact />
+        )}
+
+        {viewTab === 'google' && veGoogle && (
+          <PanelCuentaGoogle key={selected.id} employeeId={selected.id} />
         )}
       </div>
     </>
@@ -336,12 +369,12 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
   function openEdit(e: Employee) {
     setForm({
       first_name: e.first_name, last_name: e.last_name, email: e.email,
-      sede: e.sede || 'TGU', dept: e.dept, id_usuario: e.id_usuario,
+      sede: e.sede || 'TGU', id_usuario: e.id_usuario,
       start_date: e.start_date, end_date: e.end_date, status: e.status, notes: e.notes,
-      // Sin estas seis, cada edición desde IT Manager borraría el departamento, el puesto y la
-      // jefatura del empleado, porque `form` se manda completo al update.
-      empresa_id: e.empresa_id, departamento_id: e.departamento_id, puesto_id: e.puesto_id,
-      jefe_id: e.jefe_id, tipo_contrato: e.tipo_contrato, estado_laboral: e.estado_laboral,
+      // Sólo `departamento_id` de la capa organizacional: es la única que este formulario edita.
+      // Las otras cinco no se pierden por no estar acá — `empleadoEditarSchema` es `.partial()`
+      // sin defaults, así que una columna que no viaja no se toca. Ver el comentario de BLANK_EMP.
+      departamento_id: e.departamento_id,
     })
     setSelected(e); setModalMode('edit')
   }
@@ -550,7 +583,7 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
       {viewMode === 'grid' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {filtered.length === 0 && (
-            <div className="col-span-full text-center py-12 text-ink-60">Sin resultados</div>
+            <EstadoVacio className="col-span-full" icono={Search} titulo="Sin resultados" />
           )}
           {filtered.map(e => {
             const ea = assets.filter(a => a.assigned_to_id === e.id).length
@@ -674,9 +707,9 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
           pie={
             <>
               <button onClick={closeModal} className="border border-brand-10 text-ink-60 hover:text-ink-100 hover:border-brand-30 text-sm px-4 py-2 rounded-sm bg-ink-0">Cancelar</button>
-              <button onClick={handleSave} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors disabled:opacity-50">
+              <Button onClick={handleSave} disabled={isPending}>
                 {isPending ? 'Guardando...' : 'Guardar'}
-              </button>
+              </Button>
             </>
           }
         >
@@ -701,10 +734,18 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
                 <Field label="Departamento">
                   {/*
                     Era un <input> de texto libre, y es lo que llenó el padrón de 'Producción',
-                    'Produccion ' y 'Prod'. Ahora escribe departamento_id y un trigger de la base
-                    desnormaliza el nombre del catálogo a `dept`, así que teclear a mano aquí no
-                    tendría efecto: el guardado lo sobrescribiría en el mismo statement.
+                    'Produccion ' y 'Prod'. Ahora escribe `departamento_id` y el trigger
+                    `b_rrhh_sincronizar_dept` desnormaliza el nombre del catálogo a `dept`.
                     Los departamentos se administran en /portales/rrhh.
+
+                    Elegir «Sin departamento» desliga la fila del catálogo pero NO vacía `dept`:
+                    el trigger sólo escribe cuando `departamento_id` no es nulo, a propósito —un
+                    `set dept = null` vaciaría de golpe el de los 31 empleados que nunca se
+                    ligaron y colapsaría la pestaña "Por Departamento" del reporte de costos.
+                    Así que `dept` queda con el último departamento que la persona tuvo de
+                    verdad, que es la única lectura honesta de una columna desnormalizada.
+                    Verificado contra Postgres 15 con la migración real: ligar, desligar, y una
+                    fila nunca ligada que no se toca.
                   */}
                   <select
                     className={INP}
@@ -726,30 +767,12 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
                   <input className={INP} type="date" value={form.start_date ?? ''} onChange={e => setField('start_date', e.target.value || null)} />
                 </Field>
               </div>
-              {/*
-                Dos estados, y son dos columnas distintas de la misma fila: `status` es el de IT
-                Manager (da o quita acceso, y es el que filtra la lista de arriba) y
-                `estado_laboral` es el fino de RRHH. Nadie deriva uno del otro —dos escritores
-                sobre una misma columna se pisan— así que van juntos y rotulados, porque un
-                "Estado" solo delante de dos selects es la manera de que alguien mueva el que no
-                era. Las cinco opciones salen de ESTADOS_LABORALES, en orden de ciclo de vida.
-              */}
-              <div className="grid grid-cols-2 gap-4">
-                <Field label="Estado (acceso)">
-                  <select className={INP} value={form.status} onChange={e => setField('status', e.target.value as 'active' | 'inactive')}>
-                    <option value="active">Activo</option>
-                    <option value="inactive">Inactivo</option>
-                  </select>
-                </Field>
-                <Field label="Estado laboral (RRHH)">
-                  <select className={INP} value={form.estado_laboral}
-                    onChange={e => setField('estado_laboral', e.target.value as EstadoLaboral)}>
-                    {ESTADOS_LABORALES.map(el => (
-                      <option key={el} value={el}>{ETIQUETA_ESTADO_LABORAL[el]}</option>
-                    ))}
-                  </select>
-                </Field>
-              </div>
+              <Field label="Estado">
+                <select className={INP} value={form.status} onChange={e => setField('status', e.target.value as 'active' | 'inactive')}>
+                  <option value="active">Activo</option>
+                  <option value="inactive">Inactivo</option>
+                </select>
+              </Field>
               <Field label="Notas">
                 <textarea className={`${INP} min-h-[60px] resize-y`} value={form.notes} onChange={e => setField('notes', e.target.value)} />
               </Field>
@@ -777,9 +800,9 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
             <>
               <button onClick={closeModal} className="border border-brand-10 text-ink-60 hover:text-ink-100 text-sm px-4 py-2 rounded-sm bg-ink-0">Cerrar</button>
               {canEdit && (
-                <button onClick={() => { const e = selected; closeModal(); openEdit(e) }} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm inline-flex items-center gap-1">
+                <Button onClick={() => { const e = selected; closeModal(); openEdit(e) }}>
                   <Pencil className="w-4 h-4" strokeWidth={2} aria-hidden /> Editar datos
-                </button>
+                </Button>
               )}
             </>
           }

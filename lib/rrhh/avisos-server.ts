@@ -2,6 +2,8 @@ import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { enviarCorreo } from '@/lib/correo'
 import { resolverUrlBase } from '@/lib/portal-admin/bienvenida'
+import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { getSaldosDelPadron } from './saldo-server'
 import { proximoVencimiento, type Saldo } from './saldo'
 import {
@@ -22,6 +24,26 @@ import {
  * ── Por qué reserva antes de enviar ──
  * Ver el bloque de la migración 20260904000000. En corto: entre "mandar dos veces" y "perder un
  * aviso", se elige perder — un correo repetido todos los días enseña a ignorar los correos.
+ *
+ * ── El ámbito es OBLIGATORIO en la firma, y nulo SOLO para el cron ──
+ * Los dos procesos de este archivo tienen DOS caminos y no uno, y la diferencia es de seguridad:
+ *
+ *   - **El cron** (`app/api/rrhh/avisos-diarios/route.ts`) corre para TODO el grupo en una sola
+ *     pasada. No hay sesión, así que no hay ámbito que resolver: pasa `null` y eso está bien. No
+ *     hay fuga porque no hay pantalla ni respuesta que alguien lea: cada persona recibe SOLO el
+ *     correo de su propio vencimiento, y el resultado vuelve al cron de Vercel y a los logs.
+ *
+ *   - **El botón de RRHH** (`enviarAvisosDeVencimiento` en avisos-actions.ts) es una petición de
+ *     una persona, y ahí sí hay pantalla: el resultado le vuelve al navegador con los NOMBRES de
+ *     los fallidos y los omitidos, y `components/rrhh/solicitudes-view.tsx` los renderiza. Con
+ *     ámbito nulo, un admin de RRHH de AISA veía nombres de MPL Asesores, disparaba correos a su
+ *     gente y leía en `enviados`/`evaluados` cuánta gente tiene el grupo entero. Por eso el botón
+ *     pasa SU ámbito y el proceso se acota: manda y reporta únicamente lo que esa persona alcanza.
+ *
+ * Que el parámetro sea `Ambito | null` y no opcional es la parte que importa: obliga a que el
+ * único camino sin filtro sea un `null` ESCRITO en el llamador, visible en la revisión, en vez de
+ * un argumento olvidado. El alcance no sirve para esto —un admin de RRHH de AISA tiene
+ * `alcance.tipo === 'todos'`—: lo único que lo limita a su empresa es el ámbito.
  */
 
 export interface ResultadoAvisos {
@@ -40,13 +62,25 @@ export interface ResultadoAvisos {
  *
  * `hoy` entra por parámetro para poder correrlo contra una fecha dada —y para que el endpoint
  * decida la fecha del servidor una sola vez, en vez de que cada función pregunte el reloj.
+ *
+ * `ambito` acota a quién se le manda Y qué vuelve en el resultado. `null` es el camino del cron,
+ * el único sin filtro; ver el encabezado del archivo.
  */
-export async function correrAvisosDeVencimiento(hoy: string): Promise<ResultadoAvisos> {
+export async function correrAvisosDeVencimiento(
+  hoy: string,
+  ambito: Ambito | null,
+): Promise<ResultadoAvisos> {
   const sb = getSupabase()
 
+  // Sigue con `.from()` directo a propósito: `clienteConAmbito` exige un `Ambito`, y el cron pasa
+  // `null` para leer el padrón del grupo entero — ver el encabezado del archivo. El cliente no
+  // tiene un modo "sin filtro" para una tabla de tenant, así que este camino queda afuera.
+  let qPadron = sb.from('employees').select('id,first_name,last_name,email').eq('status', 'active')
+  if (ambito) qPadron = aplicarAmbito(qPadron, ambito)
+
   const [{ data: emps, error }, saldos] = await Promise.all([
-    sb.from('employees').select('id,first_name,last_name,email').eq('status', 'active'),
-    getSaldosDelPadron(hoy),
+    qPadron,
+    getSaldosDelPadron(hoy, ambito),
   ])
   if (error) throw new Error(`No se pudo leer el padrón: ${error.message}`)
 
@@ -288,6 +322,21 @@ export async function avisarEvaluacionEnviada(
   return { enviado: true }
 }
 
+/**
+ * Los ids del padrón que caen dentro del ámbito, para acotar por `employee_id` las tablas que
+ * todavía no llevan `empresa_id`.
+ *
+ * SIN filtro de `status`: una evaluación enviada a alguien que se dio de baja la semana pasada
+ * sigue pendiente de firma, y excluirlo lo dejaría fuera del recordatorio por una razón que no
+ * tiene nada que ver con la empresa.
+ */
+async function idsDelPadron(ambito: Ambito): Promise<string[]> {
+  const db = clienteConAmbito(ambito)
+  const { data, error } = await db.tabla('employees', 'id')
+  if (error) throw new Error(`No se pudo leer el padrón de tu ámbito: ${error.message}`)
+  return ((data ?? []) as unknown as { id: string }[]).map(e => e.id)
+}
+
 export interface ResultadoRecordatorios {
   enviados: number
   fallidos: { nombre: string; email: string; error: string }[]
@@ -301,14 +350,33 @@ export interface ResultadoRecordatorios {
  * Comparte la tabla `rrhh_avisos_enviados` con el aviso de vencimiento, y con ella la misma
  * disciplina: reservar antes de enviar, liberar si el envío falla. La clave es distinta
  * (`firma_evaluacion:<id>`) así que los dos procesos no se pisan.
+ *
+ * ── El ámbito, por el padrón y no por la tabla ──
+ * `rrhh_evaluaciones` todavía no tiene `empresa_id` —es del Incremento 3—, así que el ámbito se
+ * aplica sobre `employees`, que sí lo tiene, y las evaluaciones se acotan por `employee_id`. Es el
+ * mismo razonamiento que las tablas derivadas del §4 del diseño: se filtra por el padre que sí
+ * lleva la columna. `null` es el camino del cron; ver el encabezado del archivo.
  */
-export async function correrRecordatoriosDeFirma(hoy: string): Promise<ResultadoRecordatorios> {
+export async function correrRecordatoriosDeFirma(
+  hoy: string,
+  ambito: Ambito | null,
+): Promise<ResultadoRecordatorios> {
   const sb = getSupabase()
 
-  const { data, error } = await sb
+  let q = sb
     .from('rrhh_evaluaciones')
     .select('id,employee_id,periodo,enviada_el,colaborador:employees(first_name,last_name,email)')
     .eq('estado', 'enviada')
+
+  if (ambito) {
+    const ids = await idsDelPadron(ambito)
+    // Sin nadie en el ámbito no hay nada que recordar. Se corta acá en vez de mandar un
+    // `in('employee_id', [])`, que PostgREST acepta pero cuya semántica no conviene depender.
+    if (ids.length === 0) return { enviados: 0, fallidos: [], omitidos: [], evaluados: 0 }
+    q = q.in('employee_id', ids)
+  }
+
+  const { data, error } = await q
   if (error) throw new Error(`No se pudieron leer las evaluaciones enviadas: ${error.message}`)
 
   type Fila = {
