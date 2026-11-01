@@ -75,7 +75,7 @@ pudieron ejercitar porque el seed no trae datos en esas tablas, pero comparten l
 seed no hay nadie cerca de un vencimiento, así que la casilla "los avisos mencionan solo nombres de
 AISA" queda sin responder.
 
-## HALLAZGO — la pantalla de Catálogos filtra el registro de empresas del grupo
+## HALLAZGO — la pantalla de Catálogos filtraba el registro de empresas del grupo (ARREGLADO acá)
 
 **`app/portales/rrhh/catalogos/page.tsx:68` llama a `getEmpresas({ incluirInactivas: true })`, que
 no lleva ámbito**: lee `rrhh_empresas` entera. El resultado viaja completo a `CatalogosView`, que
@@ -90,8 +90,11 @@ hay), pero los datos están en la página.
 - **Gravedad:** baja-media. No son datos personales; es el registro mercantil de las otras empresas
   del grupo. Pero el diseño dice aislamiento duro entre empresas, y esto es justo lo que no debería
   cruzar.
-- **Por dónde va el arreglo:** la pantalla ya recibe `empresasDelAmbito` del guard
-  (`requireRrhhPerms`). Debería usar esa lista en vez de `getEmpresas()`.
+- **Arreglado en esta misma rama.** La vista nunca necesitó más que el conteo, así que ahora
+  recibe `cantidadEmpresas: number` en vez de `Empresa[]`: se cuentan las del ámbito, y un número
+  no puede filtrar nada. Lo cierra `lib/empresas/getempresas-sin-ambito.test.ts`, que prohíbe esa
+  lectura en cualquier página fuera de `/portales/admin` y exige un motivo escrito por exención.
+  El conteo además pasa a decir la verdad: un usuario de AISA ve "Empresas 1", no 3.
 - Los otros dos llamadores sin ámbito son legítimos: `/portales/admin/empresas` y
   `/portales/admin/usuarios` son de super admin, que administra todas. Y
   `lib/rrhh/casos/avisos-casos-server.ts:136` es la corrida diaria, que por definición recorre el
@@ -100,5 +103,13 @@ hay), pero los datos están en la página.
 ## Veredicto
 
 El aislamiento que los Incrementos 1 y 2 prometieron **se cumple**: padrón, catálogos, equipos,
-licencias, el alta en la empresa correcta y la barrera del consolidado. Queda el hueco conocido de
-las cinco pantallas de RRHH (Incremento 3) y el hallazgo de arriba, que es chico y de una línea.
+licencias, el alta en la empresa correcta y la barrera del consolidado. El único hallazgo propio de
+esta prueba quedó arreglado acá mismo, con su guardián. Queda el hueco conocido de las cinco
+pantallas de RRHH, que es el Incremento 3.
+
+## Una pulga, anotada por honestidad
+
+En una de las corridas de la suite completa falló
+`lib/rrhh/embebidos.test.ts > ningún embebido usa un par de tablas con más de una llave foránea`.
+Pasa sola y pasó en la corrida siguiente, así que es intermitente, no una rotura. No se
+investigó más: queda dicho para que a quien le vuelva a salir no le parezca suyo.
