@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { debeIniciarOnboarding, validarAlta, type DatosAlta } from './padron'
+import { ESTADOS_LABORALES, ETIQUETA_ESTADO_LABORAL } from './types'
 
 const HOY = '2026-08-23'
 
@@ -205,5 +207,67 @@ describe('debeIniciarOnboarding', () => {
   it('una fecha inválida no', () => {
     expect(debeIniciarOnboarding('', HOY)).toBe(false)
     expect(debeIniciarOnboarding('mañana', HOY)).toBe(false)
+  })
+})
+
+
+// ── El vocabulario de estado_laboral ──────────────────────────────────────────
+//
+// Esta lista vive en dos lugares que TIENEN que decir lo mismo: la constante de TypeScript y el
+// CHECK de la base. Ya se habían separado una vez —el CHECK de 20260821000001 decía 'licencia'
+// donde RRHH dice 'permiso_sin_sueldo'— y nadie se enteró hasta que alguien fue a buscar la lista.
+// Estas pruebas son el detector: si vuelve a pasar, fallan acá y no en producción.
+
+describe('ESTADOS_LABORALES', () => {
+  const MIGRACION = 'supabase/migrations/20260910000000_employees_estado_laboral.sql'
+
+  /**
+   * La migración repite la lista cuatro veces —el conteo previo, las dos ramas del CHECK (valid y
+   * not valid) y el informe final— y se comprueban TODAS. Es justo el archivo donde alguien
+   * agrega un estado en una rama y se olvida de la otra: el CHECK quedaría más flojo que el
+   * conteo que decide si validarlo, o el informe mostraría como inválido algo que la base acepta.
+   */
+  it('es el espejo exacto de cada lista de la migración', () => {
+    const sql = readFileSync(MIGRACION, 'utf8')
+    const listas = [...sql.matchAll(/estado_laboral\s+(?:not\s+)?in\s*\(([^)]*)\)/g)]
+      .map(m => [...m[1]!.matchAll(/'([a-z_]+)'/g)].map(x => x[1]))
+
+    expect(listas.length, 'la migración no declara ninguna lista de estado_laboral').toBe(4)
+    for (const lista of listas) {
+      expect([...lista].sort()).toEqual([...ESTADOS_LABORALES].sort())
+    }
+  })
+
+  it('el CHECK se agrega después de soltar el viejo, no con un if not exists', () => {
+    // El CHECK viejo ya existe con este mismo nombre. Un `if not exists` sobre el nombre no haría
+    // nada y la migración dejaría el vocabulario equivocado, en silencio y pareciendo exitosa.
+    const sql = readFileSync(MIGRACION, 'utf8')
+    expect(sql).toContain('drop constraint if exists employees_estado_laboral_valido')
+    const soltar = sql.indexOf('drop constraint if exists employees_estado_laboral_valido')
+    const agregar = sql.indexOf('add constraint employees_estado_laboral_valido')
+    expect(soltar).toBeGreaterThan(-1)
+    expect(agregar).toBeGreaterThan(soltar)
+  })
+
+  it('el orden es el del ciclo de vida: empieza en activo y termina en inactivo', () => {
+    // El orden es lo que se muestra en los <select>, así que es comportamiento, no formato.
+    expect(ESTADOS_LABORALES[0]).toBe('activo')
+    expect(ESTADOS_LABORALES[ESTADOS_LABORALES.length - 1]).toBe('inactivo')
+    expect(ESTADOS_LABORALES).toEqual(
+      ['activo', 'periodo_prueba', 'suspendido', 'permiso_sin_sueldo', 'inactivo'])
+  })
+
+  it('cada estado tiene etiqueta en pantalla', () => {
+    for (const e of ESTADOS_LABORALES) expect(ETIQUETA_ESTADO_LABORAL[e]).toBeTruthy()
+  })
+
+  it('el alta usa el primero de la lista y la baja el último', () => {
+    // Que los literales de padron.ts y procesos-actions.ts sigan siendo estados existentes lo
+    // impone el compilador con `satisfies`; que sean ESTOS dos lo impone esta prueba.
+    const fila = ok(validarAlta(alta(), HOY))
+    expect(fila.estado_laboral).toBe(ESTADOS_LABORALES[0])
+    const fuente = readFileSync('lib/rrhh/procesos-actions.ts', 'utf8')
+    expect(fuente).toContain(
+      `const ESTADO_DE_BAJA = '${ESTADOS_LABORALES[ESTADOS_LABORALES.length - 1]}' satisfies EstadoLaboral`)
   })
 })
