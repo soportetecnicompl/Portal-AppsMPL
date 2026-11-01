@@ -34,6 +34,11 @@
 --
 -- El default del paso 6 lo quita 20261101000001_rrhh_ausencias_empresa_quitar_default.sql,
 -- DESPUÉS del deploy. Verificador: verificar-20261101-rrhh-ausencias.sql.
+--
+-- NO VOLVER A CORRER esta migración después de la de quitar el default: aunque es idempotente, el
+-- paso 6 REINSTALA el default, y nada avisa de que la protección del NOT NULL se reabrió (un insert
+-- sin empresa_id volvería a escribir en la principal en silencio). Si hace falta repetirla, correr
+-- de nuevo la de quitar el default justo después.
 
 begin;
 
@@ -74,11 +79,36 @@ update rrhh_ausencias t
  where e.id = t.employee_id
    and t.empresa_id is null;
 
+-- ── rrhh_solicitudes y rrhh_periodos_vacaciones: se deshabilita su trigger de updated_at ──
+--
+-- Las dos tienen un trigger `before update` (rrhh_solicitudes_updated_at y rrhh_periodos_updated_at,
+-- 20260822000003_rrhh_vacaciones.sql) que ejecuta set_updated_at() SIN condición: cualquier update,
+-- aunque solo toque empresa_id, deja `updated_at = now()`. Sin este paréntesis, este backfill
+-- dejaría TODAS las solicitudes y TODOS los períodos con fecha de hoy.
+--
+-- Eso tiene consecuencia real: barrerSolicitudesSinEventos (lib/rrhh/permisos-guiado/eventos-server.ts)
+-- barre las solicitudes guiadas aprobadas o registradas con `updated_at` dentro de los últimos 14
+-- días y les manda a crear su evento de Google Calendar. Con el `updated_at` pisado, solicitudes
+-- viejas entrarían en esa ventana y generarían eventos o avisos que nadie pidió.
+--
+-- El backfill no es un cambio de negocio y no debe parecer una modificación reciente. Por eso, y
+-- solo para estas dos tablas, el trigger se deshabilita y se rehabilita dentro de la misma
+-- transacción (si algo aborta, el ROLLBACK lo deja habilitado: el DDL es transaccional).
+--
+-- Las otras cuatro NO lo necesitan, verificado en las migraciones: rrhh_incapacidades,
+-- rrhh_comentarios y rrhh_avisos_enviados no tienen ningún trigger, y el único de rrhh_ausencias
+-- (rrhh_ausencias_tramite_guard, 20261015000000_rrhh_tramites.sql) solo actúa si cambian tramite_id,
+-- employee_id, fecha, tipo u origen: un update que solo toca empresa_id no entra en ninguna de sus
+-- condiciones.
+alter table rrhh_solicitudes disable trigger rrhh_solicitudes_updated_at;
+
 update rrhh_solicitudes t
    set empresa_id = e.empresa_id
   from employees e
  where e.id = t.employee_id
    and t.empresa_id is null;
+
+alter table rrhh_solicitudes enable trigger rrhh_solicitudes_updated_at;
 
 update rrhh_incapacidades t
    set empresa_id = e.empresa_id
@@ -86,11 +116,16 @@ update rrhh_incapacidades t
  where e.id = t.employee_id
    and t.empresa_id is null;
 
+-- Mismo motivo que arriba (trigger rrhh_periodos_updated_at): el backfill no toca `updated_at`.
+alter table rrhh_periodos_vacaciones disable trigger rrhh_periodos_updated_at;
+
 update rrhh_periodos_vacaciones t
    set empresa_id = e.empresa_id
   from employees e
  where e.id = t.employee_id
    and t.empresa_id is null;
+
+alter table rrhh_periodos_vacaciones enable trigger rrhh_periodos_updated_at;
 
 update rrhh_avisos_enviados t
    set empresa_id = e.empresa_id
