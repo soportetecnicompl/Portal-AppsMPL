@@ -59,3 +59,6 @@ next-env.d.ts
 # reconocen — esta regla sólo evita commitearlas.
 *-NEFI-PC*
 *-Dell-29*
+
+# acceso de pruebas SOLO LOCAL (carpeta generada por scripts/pruebas/db.mjs)
+/.pruebas/

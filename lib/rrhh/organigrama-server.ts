@@ -1,10 +1,10 @@
 import 'server-only'
-import { getSupabase } from '@/lib/supabase/server'
 import { aplicarAlcance, type Alcance } from './alcance'
 import { LIMITE_PADRON } from './guard'
 import { lineaDeMando } from './organigrama'
 import { COLUMNAS_MANDO, type AristaMando } from './types'
-import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
+import type { Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 
 /** Lo que la pantalla del organigrama necesita de cada persona. */
 export interface NodoPersona {
@@ -35,9 +35,9 @@ export async function getPadronOrganigrama(
   alcance: Alcance,
   opciones: { incluirInactivos?: boolean } = {},
 ): Promise<NodoPersona[]> {
-  let q = getSupabase().from('employees').select(COLUMNAS)
+  const db = clienteConAmbito(ambito)
+  let q = db.tabla('employees', COLUMNAS)
   if (!opciones.incluirInactivos) q = q.eq('status', 'active')
-  q = aplicarAmbito(q, ambito)
   q = aplicarAlcance(q, alcance, 'id')
 
   const { data, error } = await q.order('first_name')
@@ -68,14 +68,13 @@ export async function getPadronOrganigrama(
  * de abajo leerían la cadena de mando de todo el grupo, no solo la de la empresa de quien pregunta.
  */
 export async function getLineaDeMando(ambito: Ambito, employeeId: string): Promise<NodoPersona[]> {
-  const cliente = getSupabase()
+  const db = clienteConAmbito(ambito)
 
   // Las dos columnas del padrón, para poder subir la cadena. Es la misma lectura que hace el guard
   // para resolver el alcance de una jefatura, con el mismo tope. Acotada por ámbito: una cadena de
   // mando no cruza de empresa (el organigrama es por empresa), así que filtrar acá no pierde nada
   // y evita traer el padrón de las demás.
-  let qAristas = cliente.from('employees').select(COLUMNAS_MANDO).limit(LIMITE_PADRON + 1)
-  qAristas = aplicarAmbito(qAristas, ambito)
+  const qAristas = db.tabla('employees', COLUMNAS_MANDO).limit(LIMITE_PADRON + 1)
   const { data: filas, error: errorAristas } = await qAristas
   if (errorAristas) throw new Error(`No se pudo leer el organigrama: ${errorAristas.message}`)
 
@@ -89,9 +88,7 @@ export async function getLineaDeMando(ambito: Ambito, employeeId: string): Promi
 
   const ids = lineaDeMando(aristas, employeeId)
 
-  let q = cliente.from('employees').select(COLUMNAS).in('id', ids).order('first_name')
-  q = aplicarAmbito(q, ambito)
-  const { data, error } = await q
+  const { data, error } = await db.tabla('employees', COLUMNAS).in('id', ids).order('first_name')
   if (error) throw new Error(`No se pudo leer tu línea de mando: ${error.message}`)
   return (data ?? []) as unknown as NodoPersona[]
 }

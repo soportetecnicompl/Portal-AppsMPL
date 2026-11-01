@@ -13,6 +13,7 @@ const NOMBRES: Record<string, string> = {
   portales: 'Portales',
   seguros: GRUPO_SEGUROS.nombre,
   nuevo: 'Nuevo',
+  nueva: 'Nueva solicitud',
   admin: 'Administración',
   usuarios: 'Usuarios',
   roles: 'Roles',
@@ -22,10 +23,15 @@ const NOMBRES: Record<string, string> = {
   vacaciones: 'Vacaciones',
   carga: 'Carga inicial',
   calendario: 'Calendario',
-  'mis-vacaciones': 'Mis vacaciones',
+  'mis-vacaciones': 'Vacaciones y Permisos',
   procesos: 'Altas y bajas',
   incapacidades: 'Incapacidades',
   desempeno: 'Desempeño',
+  responder: 'Responder encuesta',
+  pulse: 'Pulse',
+  'mis-tramites': 'Mis trámites',
+  tramites: 'Trámites',
+  casos: 'Casos',
 }
 
 /** Nombre legible de un segmento, o null si no debe mostrarse. */

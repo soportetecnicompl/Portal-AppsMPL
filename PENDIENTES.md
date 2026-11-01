@@ -1387,11 +1387,126 @@ portal hay que crear la fila de `portal_users` de todos modos.
 
 ---
 
-## Multiempresa — después del Incremento 1
+## Multiempresa — después del Incremento 2
 
-- `licenses.company` sigue siendo texto libre y ya no se lee: se elimina en el Incremento 3.
-- `assets`, `licenses`, `tickets` y `activity_log` NO están filtrados por empresa todavía
-  (Incremento 2). Hasta entonces, un usuario de AISA ve los equipos y tickets de todo el grupo.
+El Incremento 2 (rama `docs/multiempresa-inc2`) aisló IT Manager por empresa. Antes de tocar
+Supabase, ver el orden de despliegue abajo — tiene una trampa real, no teórica.
+
+### Las migraciones de este incremento, en este orden
+
+1. `supabase/migrations/20260911000000_multiempresa_it_manager.sql` — el esquema: `empresa_id`
+   NOT NULL en `assets`, `licenses`, `tickets`, `activity_log`, `license_assignments` y
+   `ticket_comments`, más la vista `license_assignment_counts` recreada con `empresa_id`. **Antes
+   del merge.**
+   **Y por eso pone un DEFAULT temporal** (paso 4b, `empresa_id` = la empresa principal) antes del
+   `set not null`: entre que esta migración corre y que el deploy nuevo es el único sirviendo
+   tráfico, el código que atiende es el VIEJO, y el viejo no escribe `empresa_id` en ninguna de
+   las seis tablas (`lib/it-manager/actions.ts`, `lib/it-manager/ticket-actions.ts` —incluido el
+   alta pública de `/portales/soporte`— y el `materializarTickets` de `lib/rrhh/procesos-actions.ts`).
+   Sin el default, **toda** alta de IT Manager en esa ventana fallaría con `null value in column
+   "empresa_id" violates not-null constraint` y cada renglón de bitácora se perdería en silencio.
+   El default apunta a MPL, que es adonde el backfill manda todo igual, y lo quita la migración 4.
+2. `supabase/migrations/20260911000002_multiempresa_fix_rpc_onboarding_empresa.sql` — recrea
+   `it_onboarding_confirmar` e `it_offboarding_confirmar` para que sus inserts lleven
+   `empresa_id`. **También antes del merge, junto con la 1.** Si se corre después, cualquier
+   onboarding u offboarding real en la ventana intermedia falla: la migración 1 ya puso la columna
+   en NOT NULL y estos dos RPC seguían insertando sin ella.
+3. `supabase/migrations/verificar-20260911-it-manager.sql` — el verificador, de solo lectura.
+   Correr después de la 1 y la 2, confirmar cero FALLA.
+4. `supabase/migrations/20260911000001_multiempresa_drop_licenses_company.sql` — elimina
+   `licenses.company` **y quita el default temporal de `empresa_id` de las seis tablas**. **Va
+   DESPUÉS del merge, y solo después.** Mientras el deploy anterior siga sirviendo tráfico, sigue
+   mandando `company` en cada alta o edición de licencia; borrar la columna antes de que ese
+   deploy termine de apagarse rompe crear y editar licencias durante toda la ventana. Está
+   separada en su propia migración exactamente para que esa ventana no exista — y el `drop
+   default` va acá por el motivo simétrico: mientras el código viejo sirva tráfico, ese default es
+   lo único que evita que toda alta falle, y una vez que deja de servirlo hay que sacarlo, porque
+   un default permanente volvería a permitir escribir sin empresa (en MPL, en silencio) que es
+   justo lo que el NOT NULL vino a cerrar.
+   **Después de esta migración el verificador (3) va a marcar FALLA en su chequeo #10**, el del
+   default temporal, y eso es lo correcto: ese chequeo se lee antes del merge, no después.
+
+La plantilla de verificación (`docs/superpowers/plans/2026-09-11-multiempresa-incremento-2-verificacion.md`)
+trae el detalle y los casos de prueba manual, incluido el bug de onboarding/offboarding que motivó
+la migración 2.
+
+### Lo que este incremento cerró
+
+- **`clienteConAmbito`** (`lib/empresas/cliente.ts`) construido: es ahora la única puerta a las
+  tablas de tenant, con sus tres verbos (`tabla`, `insertar`/`insertarEnEmpresa`,
+  `escribir`/`borrar`).
+- **`assets`, `licenses`, `tickets` y `activity_log`** ya filtran por empresa (antes se veían de
+  todo el grupo).
+- **Las dos derivadas** (`license_assignments`, `ticket_comments`) llevan `empresa_id` propia en
+  vez de heredarla del padre por un camino especial.
+- **La vista `license_assignment_counts`** recreada con `empresa_id` en el `select` y el
+  `group by`; antes agregaba sobre todas las empresas y ningún filtro de tabla la alcanzaba.
+- **`licenses.company`** eliminada del código (el esquema zod, el tipo, la interfaz); su `drop` en
+  la base va en la migración 4, después del merge (ver arriba).
+- **El guardián volvió a la regla estricta**: cero `.from()` directo sobre una tabla de tenant en
+  un archivo no exento (antes bastaba con que `aplicarAmbito` apareciera EN ALGÚN LADO del
+  archivo, lo que dejaba pasar consultas sin filtrar si otra función del mismo archivo sí
+  filtraba). Y **ahora mira cuatro directorios** (`lib/rrhh`, `lib/it-manager`, `app/`,
+  `lib/empresas`), no solo los dos primeros — encontró y cerró una fuga real en
+  `app/api/it-manager/catalogos/route.ts`, que traía TODO el inventario y TODAS las licencias del
+  grupo sin ningún filtro.
+- **Onboarding y offboarding** (los RPC de Postgres) y **los cinco caminos de tickets** (crear,
+  editar, borrar, comentar, alta pública desde `/portales/soporte`) arreglados: `logTicket`
+  insertaba en `activity_log` sin `empresa_id` y quedaba roto por la columna NOT NULL.
+- **No se puede asignar un equipo o una licencia de una empresa a alguien de otra**, ni reasignar
+  un ticket entre empresas — tampoco en modo consolidado, donde el corte es por igualdad de
+  `empresa_id` y no por pertenencia al ámbito.
+- **El Reporte de Costos**: los totales son de la empresa activa, y en consolidado cada renglón de
+  "Por Sede" y "Por Departamento" dice de qué empresa es (dos sedes con el mismo nombre en
+  compañías distintas ya no se funden en un renglón).
+
+### Lo que queda para el Incremento 3
+
+- **Las 15 tablas de hecho de RRHH** (grupo 1 del diseño, §4): las 12 ligadas a una persona
+  (`rrhh_ausencias`, `rrhh_incapacidades`, `rrhh_evaluaciones`, `rrhh_amonestaciones`,
+  `rrhh_contratos`, `rrhh_movimientos`, `rrhh_procesos`, `rrhh_documentos`, `rrhh_solicitudes`,
+  `rrhh_periodos_vacaciones`, `rrhh_historial_laboral`, `rrhh_avisos_enviados`) más las 3
+  propiedad de la empresa (`rrhh_politicas`, `rrhh_plantillas_contrato`, `rrhh_carpetas_archivo`).
+  Ninguna tiene `empresa_id` todavía.
+- **`rrhh_comentarios`**, que es polimórfica (FK anulables a `rrhh_solicitudes` y a
+  `rrhh_incapacidades`, el padre real es el que venga con valor): no se puede filtrar por "el
+  padre" sin saber cuál es: hace falta una función explícita del cliente con ámbito para eso, en
+  vez de que cada archivo improvise el join.
+- **`asignarDepartamento`/`asignarPuesto`** (`lib/rrhh/actions.ts`) no validan que el catálogo sea
+  de la empresa de la persona. El patrón ya existe: `asignarJefe`
+  (`lib/rrhh/expediente-actions.ts:384`) lee las dos filas en una sola consulta acotada por ámbito
+  y rechaza si `jefe.empresa_id !== colaborador.empresa_id`. Copiarlo es todo lo que hace falta.
+  El motivo por el que igual se difiere: es un cruce que requiere ser super admin en consolidado y
+  elegir a mano un catálogo de otra empresa; no expone datos de nadie, desordena una asignación.
+- **Las cinco pantallas de RRHH que siguen mostrando al grupo entero**: incapacidades,
+  solicitudes/calendario de vacaciones, desempeño, procesos, y los documentos del expediente. Las
+  cinco filtran solo por Alcance (de qué personas), nunca por Ámbito (de qué empresas) — no se
+  puede filtrar por una columna que no existe. Se resuelve junto con el punto anterior.
+- **Las 9 entradas de `ARCHIVOS_EXENTOS`** (`lib/empresas/tablas.ts`), que tapan 18 apariciones de
+  `.from()` sobre tablas de tenant (17 consultas reales más una mención en prosa dentro de
+  `cliente.ts`). Son legítimas y cada una tiene su motivo escrito ahí mismo (resolución de ámbito
+  antes de que exista uno, escrituras masivas/con clave compuesta que ya validaron el cruce con
+  una lectura previa acotada, el envoltorio mismo). **El límite conocido sigue siendo** que la
+  exención es del archivo entero y no de la consulta: no hay forma de acotarla a la línea exacta
+  sin que el guardián deje de comparar texto y pase a parsear el archivo, que es la fragilidad que
+  evita a propósito. Lo que **ya no** es un límite: que una consulta nueva en un archivo exento
+  pase invisible. Cada entrada declara cuántas apariciones tapa y el guardián las cuenta
+  (`lib/empresas/tablas.test.ts`), así que agregar una consulta a un archivo exento rompe el test
+  — y quitar la última también, para que una exención sin uso se borre en vez de quedar para
+  siempre.
+- **El `BuilderFalso` de los tests nuevos** (`lib/it-manager/actions-consolidado.test.ts`,
+  `lib/it-manager/ticket-actions.test.ts`) **ignora los filtros `.eq()`/`.in()`**: los registra
+  pero no filtra ninguna lista con ellos. Un test que se apoya en ese doble prueba que la llamada
+  se hizo con el filtro correcto, no que el filtrado reduzca de verdad lo que vuelve. La única red
+  contra eso es la prueba manual de la plantilla de verificación.
+- **`resolverContextoEmpresa` (`lib/empresas/guard.ts`) sigue sin memoización de request.** Ya
+  estaba anotado después del Incremento 1 como candidato para este incremento y no se hizo: cada
+  navegación sigue duplicando las mismas consultas de acceso. Sigue abierto, sin incremento
+  asignado.
+- **`empresa_id` en `empleadoCampos`: al alta sí, en edición no** — sigue así a propósito.
+  Cambiar de empresa es un traslado, y el traslado tiene su propia acción validada en el
+  Incremento 4.
+- `employees.fecha_ingreso_grupo` existe y sigue vacía: la usa el Incremento 4.
 
 ### Lo que TODAVÍA se ve del grupo entero — las cinco pantallas de RRHH
 
@@ -1421,64 +1536,126 @@ Está anotado acá y en la sección homónima de
 práctico: el §9.3 del diseño manda recorrer "las nueve pantallas de RRHH" esperando "ni una fila de
 MPL Asesores", y quien corra esa prueba a mano **va a encontrar filas de MPL en estas cinco**. Sin
 esto escrito, no tiene cómo saber si es el bug o es el plan.
-- La vista `license_assignment_counts` agrega sobre todas las empresas y hay que recrearla con
-  `empresa_id` en el Incremento 2. Ningún filtro de tabla la alcanza.
-- **`empresa_id` en `empleadoCampos`: al alta sí, en edición no.** Los PR #67 y #68 (otra sesión,
-  ambos abiertos al 2026-09-10) agregan las seis columnas de la capa organizacional a
-  `empleadoCampos` de `lib/it-manager/schemas.ts`, `empresa_id` incluida — porque hasta entonces
-  zod las descartaba en silencio y el `<select>` de departamento no guardaba nada.
 
-  Eso choca de frente con el §8.1 del diseño, que dice que la empresa no se edita desde el
-  formulario. **La resolución es quedarse con las dos mitades:** `empresa_id` se queda en
-  `empleadoCrearSchema` —dar de alta a alguien exige elegirle empresa, y sin eso el alta no puede
-  cumplir el NOT NULL— y sale de `empleadoEditarSchema`, porque cambiar de empresa es un traslado
-  y el traslado tiene su propia acción validada (Incremento 4).
+El resto de los pendientes de este grupo (la vista, `clienteConAmbito`, el guardián sin `app/`,
+las exenciones, `asignarDepartamento`/`asignarPuesto`) está en "Lo que este incremento cerró" y
+"Lo que queda para el Incremento 3" arriba — se consolidó ahí para no repetirlo dos veces.
 
-  Quitarla del esquema de edición NO borra la columna: `empleadoEditarSchema` es `.partial()` sin
-  defaults, así que lo que no viaja no se toca. **Hay que hacerlo en el Incremento 4**, cuando
-  exista la acción de traslado que la reemplaza; hacerlo antes dejaría la empresa sin ningún
-  camino para cambiarse.
-- `employees.fecha_ingreso_grupo` existe y está vacía: la usa el Incremento 4.
-- **`clienteConAmbito` (§9.1 del diseño) no se construyó en este incremento** y es la primera
-  tarea del Incremento 2. Sin él, el test guardián de `lib/empresas/tablas.test.ts` verifica
-  co-ocurrencia POR ARCHIVO, no por consulta: un archivo con diez `.from('employees')` y un solo
-  `aplicarAmbito` en cualquier parte del archivo pasa igual, aunque las otras nueve consultas no
-  filtren nada. No es hipotético: la ronda 1 de la Task 9 dejó así a `getSaldosDelPadron` en
-  `lib/rrhh/saldo-server.ts`, y pasó de rebote porque otra función del mismo archivo sí usaba
-  `aplicarAmbito`.
-- **El guardián no mira `app/`.** Sus `DIRS` (en `lib/empresas/tablas.test.ts`) son solo
-  `lib/rrhh` y `lib/it-manager`, así que una consulta a una tabla de tenant escrita en una ruta de
-  `app/api/**` o en un `page.tsx`/`layout.tsx` no la revisa nadie.
-- **`resolverContextoEmpresa` (`lib/empresas/guard.ts`) corre sin memoización de request.** Se
-  invoca desde el layout y de nuevo desde cada página que lo necesita, así que cada navegación
-  duplica las mismas consultas de acceso. Candidato a envolver con `cache()` de React en el
-  Incremento 2.
-- **Dos exenciones vigentes en `ARCHIVOS_EXENTOS`** (`lib/empresas/tablas.ts`), cada una con su
-  motivo escrito ahí mismo:
-  - `lib/rrhh/guard.ts` — resuelve el vínculo correo→employee_id y la cadena de mando ANTES de
-    que exista un ámbito: es lo que lo produce, así que filtrar acá sería circular. Solo lee
-    `id`/`jefe_id` y un id por correo, sin devolver datos de nadie.
-  - `lib/rrhh/padron-actions.ts` — el chequeo de correo duplicado del alta no se filtra por
-    ámbito a propósito: `employees.email` es único sobre TODO el grupo, así que filtrar esa
-    búsqueda dejaría pasar un alta duplicada de alguien que ya está en otra empresa. La fuga que
-    sí importa (mostrar el nombre de esa persona a quien no debería verlo) se cierra aparte con
-    `alcanzaAEmpresa` sobre la fila encontrada, no con un filtro en la consulta.
-- **`asignarDepartamento`/`asignarPuesto` (`lib/rrhh/actions.ts`) no validan que el catálogo sea
-  de la empresa de la persona.** Se difiere al Incremento 3.
+---
 
-  **Corrección del motivo, que estaba mal escrito.** Antes decía "solo explotable en modo
-  consolidado, donde ya está prohibido escribir". **No es cierto:** la prohibición de escribir en
-  consolidado vive únicamente donde se llama `empresaParaEscribir` (los tres `crear*` de catálogos
-  y `crearColaborador`). Estas dos acciones usan solo `aplicarAmbito`, que en consolidado es un
-  `in(...)` sobre varias empresas — o sea que pasan. Y con tres empresas en la base, un super
-  admin **arranca en consolidado** (`elegirAmbito` cae en ese fallback), así que el camino no es
-  teórico.
+## `asignarEmpresa` está incapacitada — el Incremento 4 tiene que arreglarla primero
 
-  **El motivo real por el que igual se difiere:** es un cruce que requiere ser super admin en modo
-  consolidado y elegir a mano un catálogo de otra empresa. No expone datos de nadie — desordena
-  una asignación, y el trigger `b_rrhh_sincronizar_dept` desnormaliza ese `dept` a `employees`.
+El Incremento 2 le puso un guard a `db.escribir` (`lib/empresas/cliente.ts`): lanza si los cambios
+incluyen `empresa_id`. Está bien que lo haga — sin eso, cualquier `update` genérico podía sacar una
+fila de su empresa, que es precisamente la fuga que el multiempresa existe para impedir.
 
-  `asignarJefe` (`lib/rrhh/expediente-actions.ts:384`) ya tiene el patrón exacto de la validación
-  que falta: lee las dos filas en una sola consulta acotada por ámbito y rechaza si
-  `jefe.empresa_id !== colaborador.empresa_id`. Copiarlo es todo lo que hace falta el día que se
-  haga.
+El efecto colateral es que **`asignarEmpresa` (`lib/rrhh/actions.ts`) ahora lanza siempre**: es la
+única función del repo cuyo trabajo *es* escribir esa columna. Hoy no tiene llamadores, así que no
+afecta producción, y su test es textual, así que la suite no lo nota.
+
+**Quien implemente el traslado de personas (§8.2 del diseño) se lo va a encontrar en el primer
+intento.** El arreglo no es quitarle el guard a `escribir` sino darle a `clienteConAmbito` un verbo
+aparte — algo tipo `trasladarEmpresa(tabla, id, empresaDestino)` — que valide que el destino está
+en el ámbito y sea el único camino autorizado para tocar `empresa_id`. Y que el test deje de ser
+textual: ejercitar la función, no leer el archivo.
+
+---
+
+# estado_laboral: los cinco estados, y el CHECK que decía otra cosa (2026-09-10)
+
+## 31-quinquies. El hallazgo, en una línea
+
+`employees.estado_laboral` **sí** tenía CHECK, y estaba equivocado: aceptaba `'licencia'`, un valor
+que el vocabulario oficial de RRHH no tiene, y rechazaba `'permiso_sin_sueldo'`, que sí.
+
+RRHH confirmó el 2026-09-10 que los estados son exactamente cinco, en este orden de ciclo de vida:
+
+| Valor en la base     | En pantalla          |
+|----------------------|----------------------|
+| `activo`             | Activo               |
+| `periodo_prueba`     | Período de prueba    |
+| `suspendido`         | Suspendido           |
+| `permiso_sin_sueldo` | Permiso sin sueldo   |
+| `inactivo`           | Inactivo             |
+
+El CHECK lo había puesto `20260821000001_rrhh_catalogos.sql` con el mismo nombre
+(`employees_estado_laboral_valido`) y la lista `('activo', 'periodo_prueba', 'suspendido',
+'licencia', 'inactivo')`. `'licencia'` no aparecía en ningún otro lugar del proyecto — ni en el
+código, ni en la interfaz, ni en un comentario. Sólo ahí.
+
+Ahora el vocabulario vive **una** vez, en `ESTADOS_LABORALES` (`lib/rrhh/types.ts`), y
+`lib/rrhh/padron.test.ts` compara esa constante contra **cada una de las cuatro listas** de la
+migración nueva. Si alguien agrega un estado en un lado y no en el otro, la prueba falla antes de
+llegar a producción.
+
+## 32-quinquies. Correr el SQL en Supabase
+
+1. Entra a `supabase.com` → proyecto de Portal-AppsMPL → **SQL Editor** → **New query**.
+2. Pegá el contenido completo de
+   `supabase/migrations/20260910000000_employees_estado_laboral.sql`.
+3. **Run**.
+
+La migración **no puede reventar**: normaliza lo que sabe traducir y, si queda algo que no, agrega
+el CHECK como `not valid` en vez de abortar. Es idempotente — se probó corriéndola tres veces
+seguidas contra Postgres 15, y también sobre datos sucios a propósito.
+
+**Lo único que hay que hacer es leer la tabla que sale al final.** Tiene una columna `checkeo`:
+
+- **`validado`** → terminado. No hay nada más que hacer.
+- **`NOT VALID`** → hay filas con un valor fuera de la lista. Son las que tienen
+  `esta_en_la_lista` en **false**, y salen primero. El CHECK ya está puesto y **rechaza filas
+  nuevas** con valores malos; lo único que tolera son esas viejas. Ver el paso siguiente.
+
+## 33-quinquies. Si quedó NOT VALID
+
+La migración normaliza sola dos casos, porque en los dos se sabe qué quiso decir el dato:
+
+- `'licencia'` → `'permiso_sin_sueldo'`. Es el mismo cuarto lugar del ciclo de vida: la persona
+  sigue en el padrón pero no está trabajando. Si RRHH quisiera distinguir una licencia **con**
+  sueldo de un permiso **sin** sueldo harían falta seis estados, y dijeron cinco.
+- Vacío o espacios → `'activo'`. La columna es `not null default 'activo'`, así que una cadena
+  vacía no dice nada que `'activo'` no diga.
+
+Cualquier otro valor **no se adivina**: sería inventar el estado laboral de una persona real, y eso
+lo decide RRHH, no una migración. El procedimiento es:
+
+1. Mirá los valores con `esta_en_la_lista = false` en el informe.
+2. Llevalos a RRHH y que digan a cuál de los cinco corresponde cada uno.
+3. Corré el `update` — por ejemplo:
+   ```sql
+   update employees set estado_laboral = 'permiso_sin_sueldo'
+    where estado_laboral = 'el_valor_raro';
+   ```
+4. **Volvé a correr la migración.** Al no quedar filas afuera, el mismo paso 3 del archivo agrega
+   el CHECK ya validado y el informe pasa a decir `validado`.
+
+## 34-quinquies. El `<select>` que guardaba en silencio nada
+
+Aparte del vocabulario, apareció un segundo problema en el camino, y este sí era un bug con
+consecuencias: `empleadoCampos` de `lib/it-manager/schemas.ts` **no declaraba** `estado_laboral`.
+
+Los esquemas de zod son listas blancas y `z.object()` descarta lo que no declara. El formulario de
+IT Manager ya mandaba `estado_laboral` dentro de `form` en cada edición, y el esquema lo tiraba a
+la basura sin decir nada. O sea que el campo no se podía editar desde IT Manager aunque el
+formulario lo llevara. Se agregó al esquema como `z.enum(ESTADOS_LABORALES)`, así que ahora el
+`<select>` nuevo guarda de verdad y un valor fuera de la lista se rechaza en el servidor, antes de
+llegar al CHECK.
+
+**Sigue abierto, y NO se tocó acá:** las otras cinco columnas de la capa organizacional
+—`empresa_id`, `departamento_id`, `puesto_id`, `jefe_id`, `tipo_contrato`— tampoco están en
+`empleadoCampos`, y les pasa lo mismo. La más visible es `departamento_id`: el formulario de IT
+Manager tiene un `<select>` de departamento con el catálogo de RRHH, y **hoy no guarda**. Merece su
+propio cambio, porque ahí hay que decidir además qué pasa con el trigger que desnormaliza `dept`.
+
+## 35-quinquies. Los dos «Estado» del formulario
+
+El formulario de empleados de IT Manager tenía un campo rotulado «Estado», que era `status`
+(`active`/`inactive`). Ahora hay dos, uno al lado del otro y rotulados aparte:
+
+- **Estado (acceso)** → `status`. El de IT Manager. Es el que filtra la lista y el que da o quita
+  acceso.
+- **Estado laboral (RRHH)** → `estado_laboral`. El fino, con las cinco opciones.
+
+Son dos columnas distintas y **nadie deriva una de la otra**: dos escritores sobre la misma columna
+se pisan. Van juntos y rotulados a propósito, porque un «Estado» solo delante de dos desplegables
+es la manera de que alguien mueva el que no era.

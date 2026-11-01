@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+// Lee el fuente (como edicion.test.ts): la acción depende de Supabase y del guard, y lo que
+// importa fijar es la REGLA, no el cableado. El bloque se corta por `export async function`, no
+// por línea vacía: con CRLF en Windows la línea vacía nunca coincide.
+const fuente = readFileSync(join(__dirname, 'actions.ts'), 'utf8')
+const inicio = fuente.indexOf('export async function actualizarPuesto')
+const bloque = fuente.slice(inicio, fuente.indexOf('export async function eliminarPuesto'))
+
+describe('actualizarPuesto: la banda salarial es compensación', () => {
+  it('exige canSeeCompensation solo cuando toca la banda', () => {
+    expect(bloque).toContain('exigirEdicion({ compensacion: tocaBanda })')
+    expect(bloque).toMatch(/tocaBanda\s*=\s*datos\.salario_min !== undefined \|\| datos\.salario_max !== undefined/)
+  })
+
+  it('rechaza bandas negativas y máximos menores que el mínimo antes de escribir', () => {
+    expect(bloque).toContain('no puede ser negativa')
+    expect(bloque).toContain('no puede ser menor que el mínimo')
+    expect(bloque.indexOf('no puede ser menor que el mínimo')).toBeLessThan(bloque.indexOf('.update('))
+  })
+
+  it('no escribe la banda si no se mandó', () => {
+    expect(bloque).toContain('if (min !== undefined) parche.salario_min = min')
+    expect(bloque).toContain('if (max !== undefined) parche.salario_max = max')
+  })
+})
+
+describe('asignarPuesto: un puesto desactivado no se asigna', () => {
+  const ini = fuente.indexOf('export async function asignarPuesto')
+  const bloqueAsignar = fuente.slice(ini, fuente.indexOf('async function nombresDeCatalogo'))
+
+  it('comprueba activo del destino después del «sin cambio» y antes de escribir', () => {
+    const sinCambio = bloqueAsignar.indexOf('if (anterior === puestoId) return')
+    const comprueba = bloqueAsignar.indexOf(".from('rrhh_puestos').select('activo')")
+    const escribe = bloqueAsignar.indexOf('db.escribir(')
+    expect(comprueba).toBeGreaterThan(sinCambio)
+    expect(comprueba).toBeLessThan(escribe)
+    expect(bloqueAsignar).toContain('Ese puesto está desactivado')
+  })
+
+  it('solo mira el destino cuando hay uno (quitar el puesto sigue permitido)', () => {
+    expect(bloqueAsignar).toContain('if (puestoId) {')
+  })
+})
+
+describe('eliminarPuesto: no borra un puesto en uso', () => {
+  const ini = fuente.indexOf('export async function eliminarPuesto')
+  const bloqueEliminar = fuente.slice(ini, fuente.indexOf('// ─── Centros de costo'))
+
+  it('cuenta personas y competencias ANTES de borrar', () => {
+    const borra = bloqueEliminar.indexOf('.delete()')
+    expect(borra).toBeGreaterThan(-1)
+    for (const t of ["from('employees')", "from('rrhh_competencias')"]) {
+      const i = bloqueEliminar.indexOf(t)
+      expect(i, `no consulta ${t}`).toBeGreaterThan(-1)
+      expect(i).toBeLessThan(borra)
+    }
+  })
+
+  it('si no pudo comprobar el uso, no borra', () => {
+    expect(bloqueEliminar).toContain('No se pudo comprobar si el puesto está en uso')
+  })
+})

@@ -1,17 +1,24 @@
 'use server'
+import { fechaEnHonduras } from '@/lib/fechas'
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA } from './alcance'
 import { requireRrhhPerms } from './guard'
-import { aplicarAmbito } from '@/lib/empresas/ambito'
-import { errorDeEscrituraAcotada } from '@/lib/empresas/escritura'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { bloqueos, puedeCerrar, resolverTareas } from './procesos'
 import {
   getPlantilla, getProceso, getProcesoAbierto, getRealidad, getTareas, type Proceso,
 } from './procesos-server'
 import { avisarOnboardingARrhh } from './avisos-server'
+import type { EstadoLaboral } from './types'
 
 const RUTA = '/portales/rrhh'
+
+// El último de ESTADOS_LABORALES es la baja, pero se escribe el literal y se valida con
+// `satisfies`: leer «el último del ciclo de vida» en medio de un `update` obliga a ir a buscar la
+// constante para saber qué se guarda. Así el valor está a la vista y el compilador igual exige
+// que sea uno de los cinco.
+const ESTADO_DE_BAJA = 'inactivo' satisfies EstadoLaboral
 
 /** Los procesos crean tickets, así que la cola de IT también se revalida. */
 function revalidar() {
@@ -84,7 +91,7 @@ export async function iniciarProceso(
   tipo: Proceso['tipo'],
   fechaObjetivo: string | null,
 ): Promise<Resultado<{ id: string; yaExistia: boolean }>> {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
   if (!perms.canCreate) return { ok: false, error: 'No tenés permiso para iniciar procesos' }
   if (!alcanzaA(alcance, employeeId)) {
@@ -123,12 +130,24 @@ export async function iniciarProceso(
   const r = await asegurarChecklist(id, tipo)
   if (!r.ok) return r
 
-  await getSupabase().from('activity_log').insert({
+  // ── La empresa del renglón de bitácora sale de la PERSONA, no del ámbito ──
+  // `db.insertar` la tomaba del ámbito y por eso LANZABA en el consolidado (ver el docstring de
+  // `logActivity` en lib/it-manager/actions.ts): el proceso y su checklist quedaban creados y la
+  // acción rechazaba igual. Acá la fila afectada es el colaborador, y esta función no la tenía
+  // leída: es la ÚNICA consulta extra que este arreglo agregó en todo el repo. Paga además una
+  // comprobación que faltaba —`iniciarProceso` validaba el alcance pero nunca el ámbito— así que
+  // cuando no devuelve fila, la bitácora no se escribe.
+  const db = clienteConAmbito(ambito)
+  const { data: emp } = await db.tabla('employees', 'empresa_id').eq('id', employeeId).maybeSingle()
+  const { error: errorLog } = await db.insertarEnEmpresa('activity_log', emp?.empresa_id, {
     type: tipo,
     description: `${tipo === 'onboarding' ? 'Onboarding' : 'Offboarding'} iniciado` +
       `${fechaObjetivo ? ` — fecha objetivo ${fechaObjetivo}` : ''}`,
     employee_id: employeeId,
   })
+  // Best-effort, mismo criterio que lib/it-manager/actions.ts: el proceso ya se creó, un fallo
+  // acá no debe tumbarlo, pero tampoco desaparecer en silencio.
+  if (errorLog) console.error('[rrhh] no se pudo registrar la actividad', errorLog)
 
   revalidar()
   return { ok: true, id, yaExistia: false }
@@ -152,15 +171,15 @@ export async function iniciarProceso(
 export async function materializarTickets(
   procesoId: string,
 ): Promise<Resultado<{ creados: number; avisoRrhh?: string }>> {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
   // `canTicket` es el permiso que la matriz de roles reserva para esto desde el Incremento 0.
   if (!perms.canTicket) {
     return { ok: false, error: 'No tenés permiso para abrir tickets en la cola de IT' }
   }
 
-  const hoy = new Date().toISOString().slice(0, 10)
-  const proceso = await getProceso(alcance, procesoId, hoy)
+  const hoy = fechaEnHonduras()
+  const proceso = await getProceso(alcance, ambito, procesoId, hoy)
   if (!proceso) return { ok: false, error: 'El proceso no existe o está fuera de tu alcance' }
   if (proceso.estado === 'completado' || proceso.estado === 'cancelado') {
     return { ok: false, error: 'El proceso ya está cerrado: no se le pueden abrir tickets nuevos' }
@@ -171,6 +190,7 @@ export async function materializarTickets(
   if (pendientes.length === 0) return { ok: true, creados: 0 }
 
   const sb = getSupabase()
+  const db = clienteConAmbito(ambito)
   const esAlta = proceso.tipo === 'onboarding'
   const cuando = proceso.fecha_objetivo
     ? `${esAlta ? 'Ingreso' : 'Salida'}: ${proceso.fecha_objetivo}`
@@ -178,38 +198,40 @@ export async function materializarTickets(
 
   let creados = 0
   for (const t of pendientes) {
-    const { data, error } = await sb
-      .from('tickets')
-      .insert({
-        // El título lleva la persona y la fecha: es como IT se entera del ingreso real sin que
-        // nadie le escriba. La tabla `tickets` no se tocó, así que el dato viaja en el texto.
-        title: `${t.titulo} — ${proceso.colaborador}`,
-        description:
-          `${esAlta ? 'Onboarding' : 'Offboarding'} de ${proceso.colaborador}` +
-          `${proceso.sede ? ` (${proceso.sede})` : ''}. ${cuando}. ` +
-          `Solicitado desde Recursos Humanos por ${email}.`,
-        // Los `type` que YA acepta el CHECK de tickets: así estos caen en los filtros y los
-        // tableros que IT usa hoy, y su SLA aplica sin cambios.
-        type: t.ticket_type || 'acceso',
-        status: 'abierto',
-        priority: 'media',
-        employee_id: proceso.employee_id,
-        created_by: email,
-      })
-      .select('id')
-      .maybeSingle()
+    // La empresa del ticket es la del COLABORADOR del proceso (§2 del diseño: el ticket es de
+    // quien lo necesita, no de quien lo pide) — `proceso.empresaId`, ya resuelto por `getProceso`
+    // en el mismo join que el nombre y la sede, no la del ámbito de quien materializa. Con
+    // `db.insertar` esto rompía en el consolidado (`empresaParaEscribir` lanza con `tipo:
+    // 'varias'`) aunque RRHH sí puede materializar tickets en consolidado, a diferencia de IT
+    // Manager creando uno suelto.
+    const { data, error } = await db.insertarEnEmpresa('tickets', proceso.empresaId, {
+      // El título lleva la persona y la fecha: es como IT se entera del ingreso real sin que
+      // nadie le escriba. La tabla `tickets` no se tocó, así que el dato viaja en el texto.
+      title: `${t.titulo} — ${proceso.colaborador}`,
+      description:
+        `${esAlta ? 'Onboarding' : 'Offboarding'} de ${proceso.colaborador}` +
+        `${proceso.sede ? ` (${proceso.sede})` : ''}. ${cuando}. ` +
+        `Solicitado desde Recursos Humanos por ${email}.`,
+      // Los `type` que YA acepta el CHECK de tickets: así estos caen en los filtros y los
+      // tableros que IT usa hoy, y su SLA aplica sin cambios.
+      type: t.ticket_type || 'acceso',
+      status: 'abierto',
+      priority: 'media',
+      employee_id: proceso.employee_id,
+      created_by: email,
+    })
 
-    if (error || !data) {
+    if (error || data.length === 0) {
       return {
         ok: false,
         error: `Se crearon ${creados} de ${pendientes.length} tickets y falló "${t.titulo}": ` +
-          `${error?.message ?? 'sin datos'}. Reintentá: los ya creados no se duplican.`,
+          `${error ?? 'sin datos'}. Reintentá: los ya creados no se duplican.`,
       }
     }
 
     const { error: errorVinculo } = await sb
       .from('rrhh_proceso_tareas')
-      .update({ ticket_id: (data as { id: string }).id })
+      .update({ ticket_id: (data[0] as { id: string }).id })
       .eq('id', t.id)
 
     if (errorVinculo) {
@@ -253,7 +275,7 @@ export async function materializarTickets(
 async function tareaDelAlcance(
   tareaId: string,
 ): Promise<{ ok: true; email: string; proceso: string; clase: string; titulo: string } | { ok: false; error: string }> {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
   if (!perms.canEdit) return { ok: false, error: 'No tenés permiso para modificar tareas' }
 
   const { data, error } = await getSupabase()
@@ -269,8 +291,8 @@ async function tareaDelAlcance(
 
   // El alcance se comprueba a través del proceso: la tarea no tiene `employee_id` propio, y
   // `getProceso` ya aplica el filtro en la misma consulta que el id.
-  const hoy = new Date().toISOString().slice(0, 10)
-  const proceso = await getProceso(alcance, fila.proceso_id, hoy)
+  const hoy = fechaEnHonduras()
+  const proceso = await getProceso(alcance, ambito, fila.proceso_id, hoy)
   if (!proceso) return { ok: false, error: 'Esa tarea pertenece a un proceso fuera de tu alcance' }
 
   return { ok: true, email, proceso: fila.proceso_id, clase: fila.clase, titulo: fila.titulo }
@@ -360,19 +382,20 @@ export async function cerrarProceso(procesoId: string): Promise<Resultado> {
   const { perms, alcance, ambito } = await requireRrhhPerms()
   if (!perms.canEdit) return { ok: false, error: 'No tenés permiso para cerrar procesos' }
 
-  const hoy = new Date().toISOString().slice(0, 10)
-  const proceso = await getProceso(alcance, procesoId, hoy)
+  const hoy = fechaEnHonduras()
+  const proceso = await getProceso(alcance, ambito, procesoId, hoy)
   if (!proceso) return { ok: false, error: 'El proceso no existe o está fuera de tu alcance' }
   if (proceso.estado === 'completado') return { ok: false, error: 'El proceso ya está cerrado' }
   if (proceso.estado === 'cancelado') return { ok: false, error: 'El proceso está cancelado' }
 
   // Se recalcula todo acá, contra la base. No se usa nada de lo que trajo la pantalla.
-  const [tareas, realidad] = await Promise.all([getTareas(procesoId), getRealidad(proceso.employee_id)])
+  const [tareas, realidad] = await Promise.all([getTareas(procesoId), getRealidad(ambito, proceso.employee_id)])
   const bl = bloqueos(tareas, realidad)
   const decision = puedeCerrar(resolverTareas(tareas, realidad), bl)
   if (!decision.ok) return { ok: false, error: decision.error }
 
   const sb = getSupabase()
+  const db = clienteConAmbito(ambito)
 
   // ── El orden, elegido por cómo falla ──
   // Primero la persona, después el proceso. Si se corta en medio queda alguien inactivo con su
@@ -381,22 +404,17 @@ export async function cerrarProceso(procesoId: string): Promise<Resultado> {
   // silencio, y justo la que la planilla leería.
   //
   // ── Y por eso la baja tiene que COMPROBAR que tocó la fila ──
-  // El `aplicarAmbito` impide dar de baja a alguien de otra empresa, pero un update acotado que
+  // El ámbito del cliente impide dar de baja a alguien de otra empresa, pero un update acotado que
   // no encuentra la fila devuelve `error: null`: sin contar las filas afectadas, la baja no se
   // aplicaba y el proceso se marcaba `completado` igual — exactamente el estado que el párrafo de
-  // arriba existe para evitar. Se corta antes de tocar `rrhh_procesos`. Ver
-  // lib/empresas/escritura.ts.
+  // arriba existe para evitar. Se corta antes de tocar `rrhh_procesos`. Ver lib/empresas/cliente.ts.
   if (proceso.tipo === 'offboarding') {
-    let qBaja = sb
-      .from('employees')
-      .update({
-        status: 'inactive',
-        end_date: proceso.fecha_objetivo ?? hoy,
-        estado_laboral: 'inactivo',
-      })
-      .eq('id', proceso.employee_id)
-    qBaja = aplicarAmbito(qBaja, ambito)
-    const errorBaja = errorDeEscrituraAcotada(await qBaja.select('id'), 'El colaborador de este proceso')
+    const errorBaja = await db.escribir(
+      'employees',
+      proceso.employee_id,
+      { status: 'inactive', end_date: proceso.fecha_objetivo ?? hoy, estado_laboral: ESTADO_DE_BAJA },
+      'El colaborador de este proceso',
+    )
     if (errorBaja) return { ok: false, error: `No se pudo dar de baja al colaborador: ${errorBaja}` }
   }
 
@@ -407,12 +425,19 @@ export async function cerrarProceso(procesoId: string): Promise<Resultado> {
 
   if (error) return { ok: false, error: `No se pudo cerrar el proceso: ${error.message}` }
 
-  await sb.from('activity_log').insert({
+  // La empresa del renglón es la del COLABORADOR (viene en el join de `getProceso`), no la del
+  // ámbito: con `db.insertar` esto LANZABA en el consolidado, y era el peor caso de todos — la baja
+  // y el cierre ya estaban aplicados, el usuario veía un error, reintentaba y recibía "El proceso ya
+  // está cerrado". Ver el docstring de `logActivity` en lib/it-manager/actions.ts.
+  const { error: errorLog } = await db.insertarEnEmpresa('activity_log', proceso.empresaId, {
     type: proceso.tipo,
     description: `${proceso.tipo === 'onboarding' ? 'Onboarding' : 'Offboarding'} completado de ` +
       `${proceso.colaborador}`,
     employee_id: proceso.employee_id,
   })
+  // Best-effort, mismo criterio que lib/it-manager/actions.ts: el proceso ya se cerró, un fallo
+  // acá no debe tumbarlo, pero tampoco desaparecer en silencio.
+  if (errorLog) console.error('[rrhh] no se pudo registrar la actividad', errorLog)
 
   revalidar()
   return { ok: true }
@@ -425,12 +450,12 @@ export async function cerrarProceso(procesoId: string): Promise<Resultado> {
  * motivo. Un proceso cancelado sin explicación es indistinguible de uno abandonado.
  */
 export async function cancelarProceso(procesoId: string, motivo: string): Promise<Resultado> {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
   if (!perms.canEdit) return { ok: false, error: 'No tenés permiso para cancelar procesos' }
   if (!motivo.trim()) return { ok: false, error: 'Escribí el motivo de la cancelación' }
 
-  const hoy = new Date().toISOString().slice(0, 10)
-  const proceso = await getProceso(alcance, procesoId, hoy)
+  const hoy = fechaEnHonduras()
+  const proceso = await getProceso(alcance, ambito, procesoId, hoy)
   if (!proceso) return { ok: false, error: 'El proceso no existe o está fuera de tu alcance' }
   if (proceso.estado === 'completado') {
     return { ok: false, error: 'Un proceso ya completado no se cancela' }

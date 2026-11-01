@@ -6,10 +6,14 @@ import { Laptop, Monitor, Smartphone, Plug, Package, Check, KeyRound, DollarSign
 import type { LucideIcon } from 'lucide-react'
 import { confirmOnboarding } from '@/lib/it-manager/actions'
 import { empName, licAnnualCost } from '@/lib/it-manager/types'
+import { nombresDeEmpresa } from '@/lib/empresas/ambito'
+import type { Empresa } from '@/lib/empresas/types'
 import { moneda } from '@/lib/formato'
 import { hijosDe, etiquetaEquipo } from '@/lib/it-manager/vinculos'
 import type { Employee, Asset, License } from '@/lib/it-manager/types'
 import type { ProcesoParaIt } from '@/lib/rrhh/procesos-server'
+import { Button } from '@/components/ui/button'
+import { EstadoVacio } from '@/components/ui/estado-vacio'
 
 const ASSET_ICONS: Record<string, LucideIcon> = {
   laptop: Laptop, desktop: Monitor, monitor: Monitor, phone: Smartphone, accessory: Plug, other: Package,
@@ -19,6 +23,7 @@ interface Props {
   employees: Employee[]
   availableAssets: Asset[]
   licenses: License[]
+  empresas: Empresa[]
   /**
    * Los onboardings que RRHH tiene en curso, con la fecha de ingreso REAL.
    *
@@ -39,8 +44,9 @@ const STEPS = ['Empleado', 'Equipos', 'Licencias', 'Resumen']
  * jefatura. Por decisión de MPL el padrón se escribe en RRHH y este portal lo consume; acá se
  * elige a quién, no se inventa.
  */
-export function OnboardingWizard({ employees, availableAssets, licenses, procesos }: Props) {
+export function OnboardingWizard({ employees, availableAssets, licenses, empresas, procesos }: Props) {
   const router = useRouter()
+  const nombresEmpresa = nombresDeEmpresa(empresas)
   const [step, setStep] = useState(1)
   const [empId, setEmpId] = useState('')
   const [selectedAssets, setSelectedAssets] = useState<string[]>([])
@@ -250,10 +256,7 @@ export function OnboardingWizard({ employees, availableAssets, licenses, proceso
               {selectedAssets.length > 0 && <span className="ml-2 text-brand font-medium">· {selectedAssets.length} seleccionado(s)</span>}
             </p>
             {availableAssets.length === 0 ? (
-              <div className="text-center py-10 text-ink-60">
-                <Laptop className="w-8 h-8 mx-auto mb-2 opacity-50" strokeWidth={1.75} aria-hidden />
-                <p className="text-sm">No hay equipos disponibles en este momento</p>
-              </div>
+              <EstadoVacio icono={Laptop} titulo="No hay equipos disponibles en este momento" />
             ) : (
               <div className="grid grid-cols-2 gap-3">
                 {/* Los hijos no llevan tarjeta propia: van dentro de la de su
@@ -331,7 +334,7 @@ export function OnboardingWizard({ employees, availableAssets, licenses, proceso
                     <div className="flex-1 min-w-0">
                       <div className="text-sm font-medium text-brand-100">{l.name} <span className="text-ink-60 font-normal">{l.plan}</span></div>
                       <div className="text-xs text-ink-60">
-                        {l.provider} · {l.company} · {isFull
+                        {l.provider} · {nombresEmpresa.get(l.empresa_id) ?? 'Empresa desconocida'} · {isFull
                           ? <span className="text-error-100">Sin cupo</span>
                           : `${avail}/${l.total_units} disponibles`}
                       </div>
@@ -434,20 +437,18 @@ export function OnboardingWizard({ employees, availableAssets, licenses, proceso
             {step === 1 ? 'Cancelar' : <span className="inline-flex items-center gap-1"><ArrowLeft className="w-4 h-4" strokeWidth={2} aria-hidden /> Atrás</span>}
           </button>
           {step < 4 ? (
-            <button
+            <Button
               onClick={handleNext}
-              className="bg-brand-hover text-ink-0 px-4 py-2 rounded-sm text-sm font-semibold hover:bg-brand"
             >
               <span className="inline-flex items-center gap-1">Siguiente <ArrowRight className="w-4 h-4" strokeWidth={2} aria-hidden /></span>
-            </button>
+            </Button>
           ) : (
-            <button
+            <Button
               onClick={handleConfirm}
               disabled={loading}
-              className="bg-brand-hover text-ink-0 px-4 py-2 rounded-sm text-sm font-semibold hover:bg-brand disabled:opacity-50"
             >
               {loading ? 'Procesando...' : <span className="inline-flex items-center gap-1"><CircleCheck className="w-4 h-4" strokeWidth={2} aria-hidden /> Confirmar Onboarding</span>}
-            </button>
+            </Button>
           )}
         </div>
       </div>

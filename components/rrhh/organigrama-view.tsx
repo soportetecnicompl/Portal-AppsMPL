@@ -304,7 +304,7 @@ function ModalJefatura({ persona, padron, isPending, onCerrar, onElegir }: {
           <button
             disabled={isPending}
             onClick={() => onElegir(null)}
-            className="w-full text-left px-3 py-2 rounded-sm border border-brand-10 hover:border-brand-30 text-sm text-ink-60 transition-colors"
+            className="min-h-11 md:min-h-0 w-full text-left px-3 py-2 rounded-sm border border-brand-10 hover:border-brand-30 text-sm text-ink-60 transition-colors"
           >
             Sin jefatura
           </button>
@@ -313,14 +313,14 @@ function ModalJefatura({ persona, padron, isPending, onCerrar, onElegir }: {
               key={p.id}
               disabled={isPending}
               onClick={() => onElegir(p.id)}
-              className="w-full text-left px-3 py-2 rounded-sm border border-brand-10 hover:border-brand-30 hover:bg-brand-10/40 text-sm text-ink-100 transition-colors flex items-center justify-between gap-2"
+              className="min-h-11 md:min-h-0 w-full text-left px-3 py-2 rounded-sm border border-brand-10 hover:border-brand-30 hover:bg-brand-10/40 text-sm text-ink-100 transition-colors flex items-center justify-between gap-2"
             >
               <span className="truncate">{p.first_name} {p.last_name}</span>
               {p.dept && <span className="text-xs text-ink-40 shrink-0">{p.dept}</span>}
             </button>
           ))}
         </div>
-        <button onClick={onCerrar} className="text-sm text-ink-60 hover:text-ink-100">Cancelar</button>
+        <button onClick={onCerrar} className="min-h-11 md:min-h-0 text-sm text-ink-60 hover:text-ink-100">Cancelar</button>
       </div>
     </div>
   )

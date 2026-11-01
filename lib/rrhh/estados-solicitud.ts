@@ -9,29 +9,39 @@
  * lugar donde se puede equivocar sin agregar nada.
  */
 
-export type EstadoSolicitud = 'borrador' | 'pendiente' | 'aprobada' | 'rechazada' | 'cancelada'
+/**
+ * `pendiente_rrhh` y `registrada` son de los permisos guiados (`flujo = 2`, ver
+ * lib/rrhh/permisos-guiado/etapas.ts): la segunda etapa de vacaciones y home office, y la salida
+ * por trabajo, que es un aviso sin aprobación. Una solicitud de `flujo = 1` nunca pasa por ellos.
+ */
+export type EstadoSolicitud =
+  | 'borrador' | 'pendiente' | 'pendiente_rrhh' | 'aprobada' | 'rechazada' | 'cancelada' | 'registrada'
 
 export const ESTADO_SOLICITUD_META: Record<
   EstadoSolicitud,
   { label: string; color: string; bg: string; dot: string }
 > = {
-  borrador:  { label: 'Borrador',  color: 'text-ink-60',      bg: 'bg-ink-10',      dot: 'bg-ink-40'      },
-  pendiente: { label: 'Pendiente', color: 'text-warning-150', bg: 'bg-warning-10',  dot: 'bg-warning-100' },
-  aprobada:  { label: 'Aprobada',  color: 'text-success-150', bg: 'bg-success-10',  dot: 'bg-success-150' },
-  rechazada: { label: 'Rechazada', color: 'text-error-150',   bg: 'bg-error-10',    dot: 'bg-error-100'   },
-  cancelada: { label: 'Cancelada', color: 'text-ink-40',      bg: 'bg-ink-10',      dot: 'bg-ink-40'      },
+  borrador:       { label: 'Borrador',          color: 'text-ink-60',      bg: 'bg-ink-10',      dot: 'bg-ink-40'      },
+  pendiente:      { label: 'Pendiente',         color: 'text-warning-150', bg: 'bg-warning-10',  dot: 'bg-warning-100' },
+  pendiente_rrhh: { label: 'Pendiente de RRHH', color: 'text-info-150',    bg: 'bg-info-10',     dot: 'bg-info-100'    },
+  aprobada:       { label: 'Aprobada',          color: 'text-success-150', bg: 'bg-success-10',  dot: 'bg-success-150' },
+  rechazada:      { label: 'Rechazada',         color: 'text-error-150',   bg: 'bg-error-10',    dot: 'bg-error-100'   },
+  cancelada:      { label: 'Cancelada',         color: 'text-ink-40',      bg: 'bg-ink-10',      dot: 'bg-ink-40'      },
+  registrada:     { label: 'Registrada',        color: 'text-brand-100',   bg: 'bg-brand-10',    dot: 'bg-brand-60'    },
 }
 
 /**
  * Los tipos de ausencia, en el mismo orden del CHECK de `rrhh_ausencias`.
  *
- * Son SEIS, y solo cuatro se solicitan: la incapacidad y la falta injustificada las registra RRHH
- * directamente (`origen = 'directa'`) porque no hay nada que aprobar. Las seis son ausencias
+ * Son OCHO. La incapacidad y la falta injustificada las registra RRHH directamente
+ * (`origen = 'directa'`) porque no hay nada que aprobar. La diligencia personal y la salida por
+ * trabajo son los dos tipos por horas de los permisos guiados (`TIPOS_GUIADOS`, en
+ * lib/rrhh/permisos-guiado/etapas.ts); no entran en `TIPOS_SOLICITABLES`. Todas son ausencias
  * reales y el calendario y la planilla las tratan igual.
  */
 export const TIPOS_AUSENCIA = [
   'vacaciones', 'permiso_con_sueldo', 'permiso_sin_sueldo', 'home_office',
-  'incapacidad', 'falta_injustificada',
+  'incapacidad', 'falta_injustificada', 'diligencia_personal', 'salida_trabajo',
 ] as const
 
 export type TipoAusencia = (typeof TIPOS_AUSENCIA)[number]
@@ -60,6 +70,8 @@ export const TIPO_AUSENCIA_META: Record<
   home_office:         { label: 'Home office',         corto: 'HO',   dot: 'bg-brand-60',    chip: 'bg-brand-10 text-brand-100'     },
   incapacidad:         { label: 'Incapacidad',         corto: 'Inc',  dot: 'bg-warning-100', chip: 'bg-warning-10 text-warning-150' },
   falta_injustificada: { label: 'Falta injustificada', corto: 'Falta', dot: 'bg-error-100',  chip: 'bg-error-10 text-error-150'     },
+  diligencia_personal: { label: 'Diligencia personal', corto: 'Dil',  dot: 'bg-info-150',   chip: 'bg-info-10 text-info-150'       },
+  salida_trabajo:      { label: 'Salida por trabajo',  corto: 'Sal',  dot: 'bg-ink-60',     chip: 'bg-ink-10 text-ink-60'          },
 }
 
 /**
@@ -121,7 +133,12 @@ export function metaTipoAusencia(tipo: string): (typeof TIPO_AUSENCIA_META)[Tipo
 
 const TRANSICIONES: Record<EstadoSolicitud, EstadoSolicitud[]> = {
   borrador:  ['pendiente', 'cancelada'],
-  pendiente: ['aprobada', 'rechazada', 'cancelada'],
+  // `pendiente_rrhh` es la salida de la primera etapa en los permisos guiados; quién puede tomar
+  // cada salida según el tipo y el flujo lo decide lib/rrhh/permisos-guiado/etapas.ts.
+  pendiente: ['pendiente_rrhh', 'aprobada', 'rechazada', 'cancelada'],
+  pendiente_rrhh: ['aprobada', 'rechazada', 'cancelada'],
+  // Una salida por trabajo es un aviso: solo se cancela (la regla de quién y cuándo, en etapas.ts).
+  registrada: ['cancelada'],
   // Una aprobada ya materializó ausencias, así que solo se puede cancelar — y cancelarla obliga a
   // revertirlas. No se puede "des-aprobar" a rechazada: sería el mismo efecto con otro nombre y
   // dejaría la bitácora diciendo algo que no pasó.
@@ -166,6 +183,13 @@ export function puedeAccionar(
   siguiente: EstadoSolicitud,
   actor: ActorSolicitud,
 ): Decision {
+  // Este es el camino de UNA etapa y no conoce el flujo. Los estados de los permisos guiados se
+  // deciden en lib/rrhh/permisos-guiado/etapas.ts; sin este corte, la acción vieja dejaría a una
+  // jefatura aprobar una pendiente de RRHH saltándose la segunda etapa. El flujo 1 nunca está acá.
+  if (solicitud.estado === 'pendiente_rrhh' || solicitud.estado === 'registrada') {
+    return { ok: false, error: 'Esta solicitud se resuelve por etapas.' }
+  }
+
   if (!transicionesValidas(solicitud.estado).includes(siguiente)) {
     return {
       ok: false,

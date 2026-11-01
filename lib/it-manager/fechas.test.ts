@@ -1,5 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
-import { fechaRenovacion, diasHastaRenovacion, estadoRenovacion, fechaEnHonduras } from './fechas'
+// `fechaEnHonduras` se mudó a @/lib/fechas (la usan RRHH, Reclamos y las páginas, no sólo
+// IT Manager). Sus pruebas viven ahora en lib/fechas.test.ts, junto al guardián.
+import { fechaRenovacion, diasHastaRenovacion, estadoRenovacion } from './fechas'
 
 describe('fechaRenovacion', () => {
   it('devuelve el último día del mes como texto ISO', () => {
@@ -29,17 +31,6 @@ describe('fechaRenovacion', () => {
     expect(fechaRenovacion('2026-00')).toBeNull()
     expect(fechaRenovacion('2026-08-15')).toBeNull()
     expect(fechaRenovacion('agosto')).toBeNull()
-  })
-})
-
-describe('fechaEnHonduras', () => {
-  it('a las 19:00 de Honduras sigue siendo el mismo día, aunque en UTC ya sea el siguiente', () => {
-    // 2026-09-01T01:00:00Z = 31 de agosto, 19:00 en Tegucigalpa (UTC−6).
-    expect(fechaEnHonduras(new Date('2026-09-01T01:00:00Z'))).toBe('2026-08-31')
-  })
-
-  it('a las 00:30 de Honduras ya es el día nuevo', () => {
-    expect(fechaEnHonduras(new Date('2026-09-01T06:30:00Z'))).toBe('2026-09-01')
   })
 })
 

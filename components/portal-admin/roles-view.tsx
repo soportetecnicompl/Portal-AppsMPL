@@ -8,6 +8,7 @@ import { createPortalRole, updatePortalRole, deletePortalRole } from '@/lib/port
 import type { Portal } from '@/lib/portales'
 import { PortalIcon } from '@/components/portal-icon'
 import { X, AlertCircle, Pencil, Trash2, Ticket, Plus, Shield, CircleCheck, CheckCircle2, Banknote, EyeOff } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 
 // ─── Toast ─────────────────────────────────────────────────────
 function useToast() {
@@ -225,13 +226,12 @@ function RoleModal({
         {/* Footer */}
         <div className="px-6 py-4 border-t border-brand-10 bg-page rounded-b-md flex justify-end gap-2">
           <button onClick={onClose} className="border border-brand-10 text-ink-60 text-sm px-4 py-2 rounded-sm bg-ink-0 hover:bg-ink-10">Cancelar</button>
-          <button
+          <Button
             onClick={handleSubmit}
             disabled={isPending}
-            className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-5 py-2 rounded-sm disabled:opacity-50 transition-colors"
           >
             {isPending ? 'Guardando...' : editing ? 'Guardar cambios' : 'Crear rol'}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
@@ -371,12 +371,11 @@ export function RolesPortalView({
               {portalRoles.length} rol{portalRoles.length !== 1 ? 'es' : ''} definido{portalRoles.length !== 1 ? 's' : ''}
             </p>
           </div>
-          <button
+          <Button
             onClick={openCreate}
-            className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors flex items-center gap-1.5"
           >
             <Plus className="w-4 h-4" strokeWidth={2} aria-hidden /> Nuevo rol
-          </button>
+          </Button>
         </div>
 
         {/* Lista de roles */}

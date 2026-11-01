@@ -19,6 +19,13 @@ import { puedeEditarSolicitud } from '@/lib/rrhh/edicion'
 import type { Comentario } from '@/lib/rrhh/comentarios-server'
 import { HiloComentarios } from '@/components/rrhh/hilo-comentarios'
 import { ModalEditarSolicitud } from '@/components/rrhh/modal-editar-solicitud'
+import type { AccionesSolicitud } from '@/lib/rrhh/permisos-guiado/acciones'
+import { esPorResolver, rangoDeSolicitud, textoDiasHabiles } from '@/lib/rrhh/permisos-guiado/presentacion'
+import { capturaPorUnaEtapa } from '@/lib/rrhh/permisos-guiado/etapas'
+import { AccionesGuiadas } from '@/components/rrhh/permisos/acciones-guiadas'
+import { EtiquetaSueldo } from '@/components/rrhh/permisos/etiqueta-sueldo'
+import { Button, clasesBoton } from '@/components/ui/button'
+import { EstadoVacio } from '@/components/ui/estado-vacio'
 
 const INP = 'px-3 py-2 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand transition-colors'
 
@@ -47,12 +54,24 @@ interface Props {
   puedeEditar: boolean
   /** Los hilos de cada solicitud, por id. Un id sin hilo simplemente no está. */
   comentarios: Record<string, Comentario[]>
+  /**
+   * Los botones de cada solicitud guiada (`flujo = 2`), por id, calculados en el servidor con las
+   * reglas de las etapas. Un id que no está no muestra ninguno.
+   */
+  acciones?: Record<string, AccionesSolicitud>
+  /** La ficha de quien consulta: lo propio no se captura por el formulario de una etapa. */
+  miColaboradorId?: string | null
 }
 
 export function SolicitudesView({
-  solicitudes, colaboradores, aniosFaltantes, solapamientos, saldoPropio, miEmail, hoy,
-  anticipacion, puedeAprobar, puedeCrear, puedeEditar, comentarios,
+  solicitudes, colaboradores: alcanzables, aniosFaltantes, solapamientos, saldoPropio, miEmail, hoy,
+  anticipacion, puedeAprobar, puedeCrear, puedeEditar, comentarios, acciones = {}, miColaboradorId = null,
 }: Props) {
+  // Sin canEdit (la jefatura) el formulario de una etapa es solo para OTRA persona del equipo.
+  const colaboradores = puedeEditar ? alcanzables : alcanzables.filter(c => c.id !== miColaboradorId)
+  // El formulario de una etapa: RRHH (canEdit) o quien aprueba (permisos de su equipo). El
+  // colaborador pide todo por "Nueva solicitud".
+  const conFormulario = puedeCrear && (puedeEditar || puedeAprobar)
   // Qué hilo está abierto. Uno a la vez: dos hilos abiertos en una bandeja de 40 filas hacen que
   // la lista salte cada vez que se escribe.
   const [hilo, setHilo] = useState<string | null>(null)
@@ -74,14 +93,24 @@ export function SolicitudesView({
     (ver TIPOS_CON_ANTICIPACION en lib/rrhh/anticipacion.ts). La comparación es entre dos textos
     ISO, así que no hay aritmética de fechas en el navegador que pueda correrse un día.
   */
-  const pideAnticipacion = anticipacion !== null && nueva.tipo === 'vacaciones'
+  // Los tipos que esta vía acepta para la persona elegida, con la misma regla que `crearSolicitud`.
+  const elegido = colaboradores.length > 1 ? nueva.employeeId : colaboradores[0]?.id
+  const tiposForm = TIPOS_SOLICITABLES.filter(t => capturaPorUnaEtapa({
+    tipo: t, canEdit: puedeEditar, canApprove: puedeAprobar,
+    propia: !!miColaboradorId && elegido === miColaboradorId,
+  }))
+  const tipoForm: TipoSolicitable = tiposForm.includes(nueva.tipo) ? nueva.tipo : (tiposForm[0] ?? 'permiso_con_sueldo')
+
+  const pideAnticipacion = anticipacion !== null && tipoForm === 'vacaciones'
   const necesitaExcepcion =
     pideAnticipacion && puedeAprobar && nueva.desde !== '' && nueva.desde < anticipacion!.primerDia
 
-  const visibles = useMemo(
-    () => filtro === 'todas' ? solicitudes : solicitudes.filter(s => s.estado === filtro),
-    [solicitudes, filtro],
+  // Pendientes: las dos etapas y el sueldo sin confirmar de una diligencia (el mismo criterio que la cabecera).
+  const porResolver = useMemo(
+    () => solicitudes.filter(s => esPorResolver(s, acciones[s.id])),
+    [solicitudes, acciones],
   )
+  const visibles = filtro === 'todas' ? solicitudes : porResolver
 
   function mostrar(msg: string, ok = true) {
     setAviso({ msg, ok })
@@ -176,7 +205,7 @@ export function SolicitudesView({
       */}
       {puedeEditar && (
         <div className="bg-ink-0 border border-brand-10 rounded-md px-4 py-3 flex flex-wrap items-center gap-3">
-          <p className="text-xs text-ink-60 flex-1 leading-relaxed min-w-[16rem]">
+          <p className="text-xs text-ink-60 flex-1 leading-relaxed min-w-0 basis-full sm:basis-auto">
             El sistema avisa por correo a quien está por perder días —a los 60, 30 y 15 del
             vencimiento— y a quien lleva una semana sin firmar su evaluación. Corre solo una vez al
             día; este botón lo adelanta y muestra el resultado. Repetirlo no manda nada dos veces.
@@ -193,7 +222,21 @@ export function SolicitudesView({
         </div>
       )}
 
-      {puedeCrear && (
+      {/* Sin canEdit, lo propio y vacaciones/Home Office van por el flujo guiado (crearSolicitud ya los rechaza). */}
+      {puedeCrear && !puedeEditar && (
+        <section className="bg-ink-0 border border-brand-10 rounded-md p-4 flex flex-wrap items-center gap-3">
+          <a href="/portales/rrhh/mis-vacaciones/nueva" className={clasesBoton({ tamano: 'tactil' })}>
+            <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden /> Nueva solicitud
+          </a>
+          {saldoPropio !== null && (
+            <span className="text-xs text-ink-60">
+              Tienes <strong className="text-ink-100 tabular-nums">{saldoPropio}</strong> días de vacaciones disponibles
+            </span>
+          )}
+        </section>
+      )}
+
+      {conFormulario && (
         <section className="bg-ink-0 border border-brand-10 rounded-md p-4 space-y-2">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-xs font-semibold uppercase tracking-wide text-brand-60">Nueva solicitud</h2>
@@ -223,7 +266,7 @@ export function SolicitudesView({
               o no.
             */}
             {colaboradores.length > 1 ? (
-              <select className={INP} value={nueva.employeeId}
+              <select className={INP} value={nueva.employeeId} aria-label="Colaborador"
                 onChange={e => setNueva(n => ({ ...n, employeeId: e.target.value }))}>
                 <option value="">Colaborador…</option>
                 {colaboradores.map(c => (
@@ -234,9 +277,9 @@ export function SolicitudesView({
               <input className={INP} disabled
                 value={colaboradores[0] ? `${colaboradores[0].first_name} ${colaboradores[0].last_name}` : ''} />
             )}
-            <select className={INP} value={nueva.tipo}
+            <select className={INP} value={tipoForm} aria-label="Tipo de solicitud"
               onChange={e => setNueva(n => ({ ...n, tipo: e.target.value as typeof n.tipo }))}>
-              {TIPOS_SOLICITABLES.map(t => (
+              {tiposForm.map(t => (
                 <option key={t} value={t}>{metaTipoAusencia(t).label}</option>
               ))}
             </select>
@@ -280,23 +323,22 @@ export function SolicitudesView({
           )}
 
           <div className="flex flex-wrap gap-2">
-            <input className={`${INP} flex-1 min-w-[12rem]`} placeholder="Motivo (opcional)"
+            <input className={`${INP} flex-1 min-w-0 basis-full sm:basis-auto`} placeholder="Motivo (opcional)"
               value={nueva.motivo} onChange={e => setNueva(n => ({ ...n, motivo: e.target.value }))} />
-            <button
+            <Button
               disabled={isPending || !nueva.desde || !nueva.hasta}
               onClick={() => startTransition(async () => {
                 const employeeId = colaboradores.length > 1 ? nueva.employeeId : colaboradores[0]?.id
                 if (!employeeId) { mostrar('Elegí un colaborador', false); return }
-                const r = await crearSolicitud({ ...nueva, employeeId })
+                const r = await crearSolicitud({ ...nueva, tipo: tipoForm, employeeId })
                 if (!r.ok) { mostrar(r.error, false); return }
                 mostrar('Solicitud creada y enviada a aprobación')
                 setNueva({ employeeId: '', tipo: 'vacaciones', desde: '', hasta: '', motivo: '', excepcionAnticipacion: '' })
                 router.refresh()
               })}
-              className="px-4 py-2 rounded-sm bg-brand-hover text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30 flex items-center gap-1.5"
             >
               <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden /> Solicitar
-            </button>
+            </Button>
           </div>
         </section>
       )}
@@ -310,42 +352,52 @@ export function SolicitudesView({
             }`}>
             {f === 'pendiente' ? 'Pendientes' : 'Todas'}
             <span className="ml-1.5 text-xs text-ink-40 tabular-nums">
-              {f === 'pendiente' ? solicitudes.filter(s => s.estado === 'pendiente').length : solicitudes.length}
+              {f === 'pendiente' ? porResolver.length : solicitudes.length}
             </span>
           </button>
         ))}
       </div>
 
       {visibles.length === 0 ? (
-        <div className="bg-ink-0 border border-brand-10 rounded-md p-10 text-center">
-          <CalendarDays className="w-6 h-6 text-ink-40 mx-auto mb-2" strokeWidth={1.5} aria-hidden />
-          <p className="text-sm text-ink-60">
-            {filtro === 'pendiente' ? 'No hay solicitudes pendientes.' : 'No hay solicitudes todavía.'}
-          </p>
-        </div>
+        <EstadoVacio
+          icono={CalendarDays}
+          titulo={filtro === 'pendiente' ? 'No hay solicitudes pendientes.' : 'No hay solicitudes todavía.'}
+        />
       ) : (
         <ul className="bg-ink-0 border border-brand-10 rounded-md divide-y divide-brand-10">
           {visibles.map(s => {
             const meta = ESTADO_SOLICITUD_META[s.estado]
             const esPropia = s.solicitante_email.trim().toLowerCase() === miEmail.trim().toLowerCase()
             // Se consulta la MISMA función que valida en el servidor, así que el botón no aparece
-            // cuando la acción va a rechazarse — incluida la regla de la solicitud propia.
-            const puedeOk = puedeAccionar(s, 'aprobada', { email: miEmail, canApprove: puedeAprobar, canEdit: puedeEditar }).ok
-            const puedeNo = puedeAccionar(s, 'rechazada', { email: miEmail, canApprove: puedeAprobar, canEdit: puedeEditar }).ok
+            // cuando la acción va a rechazarse — incluida la regla de la solicitud propia. Una guiada
+            // (flujo 2) no usa estos botones: los suyos llegan en `acciones` (AccionesGuiadas).
+            const guiada = s.flujo === 2
+            const accionesGuiada = guiada ? acciones[s.id] : undefined
+            const puedeOk = !guiada && puedeAccionar(s, 'aprobada', { email: miEmail, canApprove: puedeAprobar, canEdit: puedeEditar }).ok
+            const puedeNo = !guiada && puedeAccionar(s, 'rechazada', { email: miEmail, canApprove: puedeAprobar, canEdit: puedeEditar }).ok
+            const porHoras = !!s.hora_desde && !!s.hora_hasta
 
             return (
               <li key={s.id} className="px-4 py-3">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                 <span className={`w-2 h-2 rounded-full shrink-0 ${meta.dot}`} aria-hidden />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm text-ink-100">
+                {/*
+                  Bajo md el texto ocupa TODO el ancho (va primero) y el punto, el chip, el aviso y
+                  los íconos pasan a la línea de abajo: en una fila a 375px el texto quedaba en una
+                  columna de ~120px y cinco líneas. Desde md vuelve a ser una sola fila.
+                */}
+                <span className="min-w-0 order-first basis-full md:order-none md:flex-1">
+                  <span className="block break-words text-sm text-ink-100">
                     {s.colaborador}
                     <span className="text-ink-60"> · {metaTipoAusencia(s.tipo).label}</span>
                   </span>
                   <span className="block text-xs text-ink-60">
-                    {s.desde} a {s.hasta} · <strong className="text-ink-100 tabular-nums">{s.dias_habiles}</strong> días hábiles
+                    {rangoDeSolicitud(s)}
+                    {!porHoras && <> · <strong className="text-ink-100 tabular-nums">{s.dias_habiles}</strong> {textoDiasHabiles(s.dias_habiles)}</>}
                     {s.motivo && ` · ${s.motivo}`}
+                    {s.destino && ` · Destino: ${s.destino}`}
                   </span>
+                  <EtiquetaSueldo solicitud={s} />
                   {s.resolucion && (
                     <span className="block text-xs text-ink-40 mt-0.5">
                       {s.aprobador_email}: {s.resolucion}
@@ -370,18 +422,18 @@ export function SolicitudesView({
                     servidor, así que no aparece cuando la acción va a rechazarlo. Ofrecer un botón
                     que siempre falla es peor que no tenerlo.
                   */}
-                  {puedeEditarSolicitud(s.estado, {
+                  {!guiada && puedeEditarSolicitud(s.estado, {
                     esPropia: s.solicitante_email === miEmail, canEdit: puedeEditar,
                   }).ok && (
                     <button onClick={() => setEditando(s)} disabled={isPending}
-                      className="p-1.5 rounded-sm text-ink-40 hover:text-brand-100 hover:bg-brand-10 transition-colors"
+                      className="min-h-11 min-w-11 md:min-h-0 md:min-w-0 md:p-1.5 inline-flex items-center justify-center rounded-sm text-ink-40 hover:text-brand-100 hover:bg-brand-10 transition-colors"
                       aria-label={`Modificar la solicitud de ${s.colaborador}`}>
                       <Pencil className="w-4 h-4" strokeWidth={2} aria-hidden />
                     </button>
                   )}
                   <button onClick={() => setHilo(h => (h === s.id ? null : s.id))}
                     aria-expanded={hilo === s.id}
-                    className={`p-1.5 rounded-sm transition-colors inline-flex items-center gap-1 ${
+                    className={`min-h-11 min-w-11 md:min-h-0 md:min-w-0 md:p-1.5 justify-center rounded-sm transition-colors inline-flex items-center gap-1 ${
                       hilo === s.id ? 'text-brand-100 bg-brand-10' : 'text-ink-40 hover:text-brand-100 hover:bg-brand-10'
                     }`}
                     aria-label={`Comentarios de la solicitud de ${s.colaborador}`}>
@@ -392,21 +444,30 @@ export function SolicitudesView({
                       </span>
                     )}
                   </button>
-                  {puedeOk && (
-                    <button onClick={() => setResolviendo({ s, a: 'aprobada' })} disabled={isPending}
-                      className="p-1.5 rounded-sm text-success-150 hover:bg-success-10 transition-colors"
-                      aria-label={`Aprobar la solicitud de ${s.colaborador}`}>
-                      <Check className="w-4 h-4" strokeWidth={2.5} aria-hidden />
-                    </button>
-                  )}
-                  {puedeNo && (
-                    <button onClick={() => setResolviendo({ s, a: 'rechazada' })} disabled={isPending}
-                      className="p-1.5 rounded-sm text-error-150 hover:bg-error-10 transition-colors"
-                      aria-label={`Rechazar la solicitud de ${s.colaborador}`}>
-                      <X className="w-4 h-4" strokeWidth={2.5} aria-hidden />
-                    </button>
-                  )}
                 </span>
+
+                {(puedeOk || puedeNo) && (
+                  <span className="flex items-center gap-3 basis-full md:basis-auto">
+                    {puedeOk && (
+                      <Button tamano="tactil" onClick={() => setResolviendo({ s, a: 'aprobada' })}
+                        disabled={isPending}
+                        icono={<Check className="w-4 h-4" strokeWidth={2.5} aria-hidden />}
+                        aria-label={`Aprobar la solicitud de ${s.colaborador}`}>
+                        Aprobar
+                      </Button>
+                    )}
+                    {puedeNo && (
+                      <Button tamano="tactil" variante="destructivo"
+                        onClick={() => setResolviendo({ s, a: 'rechazada' })}
+                        disabled={isPending}
+                        icono={<X className="w-4 h-4" strokeWidth={2.5} aria-hidden />}
+                        aria-label={`Rechazar la solicitud de ${s.colaborador}`}>
+                        Rechazar
+                      </Button>
+                    )}
+                  </span>
+                )}
+                {accionesGuiada && <AccionesGuiadas solicitud={s} acciones={accionesGuiada} />}
                 </div>
 
                 {/* La excepción a la anticipación mínima, EN LA BANDEJA. Quien aprueba tiene que
@@ -457,13 +518,13 @@ export function SolicitudesView({
 
       {resolviendo && (
         <div className="fixed inset-0 bg-black-100/40 flex items-center justify-center p-4 z-50" role="dialog" aria-modal="true">
-          <div className="bg-ink-0 rounded-md shadow-12 max-w-md w-full p-5 space-y-3">
+          <div className="bg-ink-0 rounded-md shadow-12 max-w-md w-full p-5 space-y-3 max-h-[90vh] overflow-y-auto">
             <h3 className="text-subtitle text-brand-100">
               {resolviendo.a === 'aprobada' ? 'Aprobar' : 'Rechazar'} la solicitud de {resolviendo.s.colaborador}
             </h3>
             <p className="text-sm text-ink-60 leading-relaxed">
-              {resolviendo.s.desde} a {resolviendo.s.hasta} ·{' '}
-              <strong className="text-ink-100">{resolviendo.s.dias_habiles} días hábiles</strong> de{' '}
+              {rangoDeSolicitud(resolviendo.s)} ·{' '}
+              <strong className="text-ink-100">{resolviendo.s.dias_habiles} {textoDiasHabiles(resolviendo.s.dias_habiles)}</strong> de{' '}
               {metaTipoAusencia(resolviendo.s.tipo).label}.
               {resolviendo.a === 'aprobada' && ' Al aprobar se registran las ausencias día por día.'}
             </p>
@@ -474,12 +535,13 @@ export function SolicitudesView({
               onChange={e => setNota(e.target.value)}
               placeholder={resolviendo.a === 'aprobada' ? 'Nota (opcional)' : 'Motivo del rechazo'} />
             <div className="flex gap-2 justify-end">
+              {/* 44px de alto en el celular; desde md se ven como siempre. */}
               <button onClick={() => { setResolviendo(null); setNota('') }}
-                className="px-3 py-2 text-sm text-ink-60 hover:text-ink-100">Cancelar</button>
+                className="min-h-11 md:min-h-0 px-3 py-2 text-sm text-ink-60 hover:text-ink-100">Cancelar</button>
               <button
                 disabled={isPending}
                 onClick={() => resolver(resolviendo.s, resolviendo.a, nota)}
-                className={`px-4 py-2 rounded-sm text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30 ${
+                className={`min-h-11 md:min-h-0 px-4 py-2 rounded-sm text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30 ${
                   resolviendo.a === 'aprobada' ? 'bg-success-150' : 'bg-error-150'
                 }`}
               >

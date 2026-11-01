@@ -1,3 +1,8 @@
+// `EstadoLaboral` NO se espeja como `Sede`: es una lista cerrada que la base impone con un CHECK
+// (employees_estado_laboral_valido), y dos copias de una lista así es justo lo que ya se había
+// desincronizado. Vive en lib/rrhh/types.ts, que es de donde sale el vocabulario.
+import type { EstadoLaboral } from '@/lib/rrhh/types'
+
 export type Sede = 'TGU' | 'SPS' | 'OS' | 'CHL' | ''
 export type TicketType     = 'soporte' | 'acceso' | 'equipo' | 'incidente'
 export type TicketStatus   = 'abierto' | 'en_progreso' | 'pendiente' | 'resuelto' | 'cancelado' | 'escalado'
@@ -28,6 +33,13 @@ export type ActivityType =
   | 'ticket_update'
   | 'ticket_delete'
   | 'ticket_comment'
+  | 'google_user_create'
+  | 'google_user_suspend'
+  | 'google_user_restore'
+  | 'google_password_reset'
+  | 'google_codes_generate'
+  | 'google_signout'
+  | 'google_calendar_config'
 
 export interface Employee {
   id: string
@@ -59,13 +71,20 @@ export interface Employee {
   puesto_id: string | null
   jefe_id: string | null
   tipo_contrato: string
-  estado_laboral: string
+  estado_laboral: EstadoLaboral
   created_at: string
   updated_at: string
 }
 
 export interface Asset {
   id: string
+  /**
+   * De qué empresa es este equipo. NOT NULL en la base desde
+   * 20260911000000_multiempresa_it_manager.sql, y la columna por la que filtra `clienteConAmbito`.
+   * Se declara acá —igual que en `License`— para que el consolidado pueda decir de quién es cada
+   * renglón (§7): para el nombre, `nombresDeEmpresa(empresas)` de `lib/empresas/ambito.ts`.
+   */
+  empresa_id: string
   type: AssetType
   brand: string
   model: string
@@ -92,7 +111,16 @@ export interface License {
   name: string
   provider: string
   plan: string
-  company: string
+  /**
+   * De qué empresa es esta licencia. Reemplaza a `company` (texto libre): la Task 3 agregó esta
+   * columna y la Task 4 eliminó `company` —del esquema zod, del tipo y de la interfaz, y de la
+   * tabla con 20260911000001_multiempresa_drop_licenses_company.sql—. Antes era un campo editable
+   * a mano sin relación con ninguna tabla,
+   * ahora es la misma columna que filtra `clienteConAmbito` y tiene FK a `rrhh_empresas`. Para
+   * mostrar el nombre, resolvé con `nombresDeEmpresa(empresas)` de `lib/empresas/ambito.ts` — el
+   * mismo patrón que usa el selector de empresa.
+   */
+  empresa_id: string
   cost_per_unit: number
   billing_cycle: BillingCycle
   total_units: number
@@ -116,6 +144,8 @@ export interface LicenseAssignment {
 
 export interface ActivityLog {
   id: string
+  /** De qué empresa es el movimiento. Ver el comentario de `Asset.empresa_id`. */
+  empresa_id: string
   type: ActivityType
   description: string
   employee_id: string | null
@@ -129,6 +159,8 @@ export interface ActivityLog {
 
 export interface Ticket {
   id: string
+  /** De qué empresa es el ticket. Ver el comentario de `Asset.empresa_id`. */
+  empresa_id: string
   number: number
   title: string
   description: string

@@ -1,3 +1,4 @@
+import { fechaEnHonduras } from '@/lib/fechas'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { describirAlcance } from '@/lib/rrhh/alcance'
 import { getColaboradores } from '@/lib/rrhh/queries'
@@ -26,7 +27,7 @@ export default async function DesempenoPage({
 }) {
   const { email, perms, alcance, ambito } = await requireRrhhPerms()
   const { ver } = await searchParams
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
 
   const enDisciplina = ver === 'disciplina'
 

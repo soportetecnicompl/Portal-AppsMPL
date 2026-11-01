@@ -12,6 +12,7 @@ import type { Documento } from '@/lib/rrhh/documentos-server'
 import {
   crearUrlSubida, eliminarDocumento, obtenerUrlDescarga, registrarDocumento,
 } from '@/lib/rrhh/documentos-actions'
+import { Button } from '@/components/ui/button'
 
 const INP = 'px-3 py-2 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand transition-colors'
 
@@ -131,14 +132,13 @@ export function DocumentosDrop({ employeeId, documentos, hoy, puedeEditar, puede
             <input type="date" className={`${INP} w-full`} value={vencimiento}
               onChange={e => setVencimiento(e.target.value)} />
           </label>
-          <button
+          <Button
             onClick={() => entrada.current?.click()}
             disabled={subiendo || isPending}
-            className="px-4 py-2 rounded-sm bg-brand-hover text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30 flex items-center gap-1.5 justify-center"
           >
             <Upload className="w-4 h-4" strokeWidth={2.5} aria-hidden />
             {subiendo ? 'Subiendo…' : 'Subir archivo'}
-          </button>
+          </Button>
           <input
             ref={entrada}
             type="file"

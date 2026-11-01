@@ -72,11 +72,9 @@ describe('toda escritura acotada comprueba que tocó su fila', () => {
   const CASOS = [
     ['acciones', 'actualizarDepartamento'],
     ['acciones', 'fusionarDepartamentos'],
-    ['acciones', 'asignarEmpresa'],
     ['acciones', 'actualizarPuesto'],
     ['acciones', 'eliminarPuesto'],
     ['acciones', 'actualizarCentroCosto'],
-    ['procesos', 'cerrarProceso'],
   ] as const
 
   it.each(CASOS)('%s · %s cuenta las filas afectadas', (archivo, nombre) => {
@@ -88,6 +86,26 @@ describe('toda escritura acotada comprueba que tocó su fila', () => {
 
   it.each(CASOS)('%s · %s aplica el ámbito a la escritura', (archivo, nombre) => {
     expect(cuerpoDe(FUENTES[archivo], nombre)).toContain('aplicarAmbito(')
+  })
+
+  /**
+   * `asignarEmpresa` y `cerrarProceso` migraron a `clienteConAmbito` en el Incremento 2 (Task 2):
+   * ya no arman `.update(...).select('id')` + `aplicarAmbito` + `errorDeEscrituraAcotada` a mano,
+   * delegan las tres cosas en `db.escribir(...)`. Esa garantía ("cero filas no es éxito") la
+   * verifica lib/empresas/cliente.test.ts; acá solo se comprueba que estas dos funciones usan el
+   * cliente y no volvieron a un `.update()` suelto sin comprobar filas afectadas.
+   */
+  const CASOS_CLIENTE = [
+    ['acciones', 'asignarEmpresa'],
+    ['procesos', 'cerrarProceso'],
+  ] as const
+
+  it.each(CASOS_CLIENTE)('%s · %s usa db.escribir sobre employees', (archivo, nombre) => {
+    // Dos checks separados y no uno cruzando el salto de línea: el archivo es CRLF y
+    // `db.escribir(` y `'employees'` caen en líneas distintas en cerrarProceso.
+    const cuerpo = cuerpoDe(FUENTES[archivo], nombre)
+    expect(cuerpo, `${nombre} no usa db.escribir`).toContain('db.escribir(')
+    expect(cuerpo, `${nombre} no escribe sobre 'employees'`).toContain("'employees'")
   })
 
   it('las dos hermanas que ya lo hacían por lectura previa siguen haciéndolo', () => {
@@ -104,7 +122,10 @@ describe('toda escritura acotada comprueba que tocó su fila', () => {
     // Es el estado que el propio comentario de la función dice que hay que evitar: un offboarding
     // "completado" de alguien que el sistema sigue considerando activo.
     const cuerpo = cuerpoDe(FUENTES.procesos, 'cerrarProceso')
-    antesQue(cuerpo, 'errorDeEscrituraAcotada(', "estado: 'completado'", 'cerrarProceso')
+    // La comprobación de filas afectadas vive en `db.escribir` desde el Incremento 2 (Task 2);
+    // acá lo que importa sigue siendo real: que el `if (errorBaja) return` corte ANTES de marcar
+    // completado.
+    antesQue(cuerpo, 'db.escribir(', "estado: 'completado'", 'cerrarProceso')
     antesQue(cuerpo, 'if (errorBaja) return', "estado: 'completado'", 'cerrarProceso')
   })
 })
@@ -116,8 +137,9 @@ describe('asignarJefe', () => {
 
   it('corta con un colaborador fuera del ámbito ANTES de escribir', () => {
     // Con un employeeId ajeno el update afectaba 0 filas, `error` era null, devolvía { ok: true }
-    // y encima escribía un renglón en rrhh_movimientos para alguien que nunca se tocó.
-    antesQue(cuerpo, 'if (!colaborador) return', 'update({ jefe_id: jefeId })', 'asignarJefe')
+    // y encima escribía un renglón en rrhh_movimientos para alguien que nunca se tocó. Desde el
+    // Incremento 2 (Task 2) la escritura es `db.escribir(...)`, no un `.update({ jefe_id })` suelto.
+    antesQue(cuerpo, 'if (!colaborador) return', 'db.escribir(', 'asignarJefe')
     antesQue(cuerpo, 'if (!colaborador) return', "from('rrhh_movimientos')", 'asignarJefe')
     expect(cuerpo).toContain('Ese colaborador no existe o está fuera de tu ámbito')
   })
@@ -135,7 +157,9 @@ describe('asignarJefe', () => {
   })
 
   it('la lectura de las dos personas SÍ va acotada', () => {
-    antesQue(cuerpo, "select('id,empresa_id,jefe_id')", 'aplicarAmbito(qPersonas', 'asignarJefe')
+    // Desde el Incremento 2 (Task 2) la lectura pasa por `db.tabla(...)`, que ya viene filtrada
+    // por ámbito: no hay un `aplicarAmbito` aparte que buscar.
+    expect(cuerpo).toContain(".tabla('employees', 'id,empresa_id,jefe_id')")
   })
 
   it('el organigrama para detectar ciclos se lee COMPLETO', () => {
@@ -200,7 +224,9 @@ describe('crear un catálogo lo crea en la empresa del ÁMBITO, no en la princip
 describe('las escrituras que tienen DOS lados', () => {
   it('asignarEmpresa valida la empresa de DESTINO, no solo la de origen', () => {
     const cuerpo = cuerpoDe(FUENTES.acciones, 'asignarEmpresa')
-    antesQue(cuerpo, 'alcanzaAEmpresa(permitido.ambito, empresaId)', 'update({ empresa_id',
+    // Desde el Incremento 2 (Task 2) la escritura es `db.escribir(...)`, no un `.update({
+    // empresa_id` suelto.
+    antesQue(cuerpo, 'alcanzaAEmpresa(permitido.ambito, empresaId)', 'db.escribir(',
       'asignarEmpresa')
   })
 

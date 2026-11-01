@@ -21,6 +21,7 @@ export interface ConsultaRrhh extends PromiseLike<ResultadoConsulta> {
   eq(columna: string, valor: unknown): ConsultaRrhh
   in(columna: string, valores: readonly string[]): ConsultaRrhh
   not(columna: string, operador: string, valor: unknown): ConsultaRrhh
+  is(columna: string, valor: null | boolean): ConsultaRrhh
   order(columna: string, opciones?: { ascending?: boolean }): ConsultaRrhh
   limit(n: number): ConsultaRrhh
   maybeSingle(): PromiseLike<ResultadoConsulta>

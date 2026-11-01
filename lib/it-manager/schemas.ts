@@ -144,7 +144,6 @@ const licenciaCampos = {
   name:     z.string().trim().min(1, 'El nombre de la licencia es requerido').max(120, 'El nombre es demasiado largo'),
   provider: texto(80),
   plan:     texto(80),
-  company:  texto(80),
   cost_per_unit: z.number({ error: 'El costo debe ser un número' }).min(0, 'El costo no puede ser negativo'),
   billing_cycle: z.enum(['monthly', 'annual'], { error: 'El ciclo de facturación no es válido' }),
   total_units:   z.number({ error: 'Las unidades deben ser un número' }).int('Las unidades deben ser un número entero').min(1, 'Debe haber al menos una unidad'),
@@ -156,7 +155,6 @@ const licenciaCampos = {
 export const licenciaCrearSchema = z.object(licenciaCampos).extend({
   provider: licenciaCampos.provider.default(''),
   plan:     licenciaCampos.plan.default(''),
-  company:  licenciaCampos.company.default('MPL Asesores'),
   cost_per_unit:  licenciaCampos.cost_per_unit.default(0),
   billing_cycle:  licenciaCampos.billing_cycle.default('annual'),
   total_units:    licenciaCampos.total_units.default(1),

@@ -11,6 +11,13 @@ export async function requireReclamosPerms(): Promise<{ email: string; perms: Pe
   if (!email) throw new Error('No autenticado')
 
   const portalUser = await getPortalUserByEmail(email)
+
+  // `active` revoca. Ver el bloque equivalente en lib/rrhh/guard.ts. Este guard se escribió antes
+  // que esa decisión y quedó fuera: desactivar a alguien en portal_users no le cerraba Reclamos
+  // mientras conservara su fila en user_portal_access. Va ANTES de resolver el rol, igual que en
+  // RRHH e IT, para que un super admin desactivado tampoco pase.
+  if (portalUser && !portalUser.active) throw new Error('Tu usuario del portal está desactivado')
+
   const isSuperAdmin = portalUser?.is_super_admin ?? false
   const access = portalUser?.access?.find(a => a.portal_id === PORTAL_ID)
   if (!isSuperAdmin && !access) throw new Error('Sin acceso al portal de Reclamos')

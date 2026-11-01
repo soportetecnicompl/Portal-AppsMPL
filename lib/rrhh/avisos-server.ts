@@ -3,6 +3,7 @@ import { getSupabase } from '@/lib/supabase/server'
 import { enviarCorreo } from '@/lib/correo'
 import { resolverUrlBase } from '@/lib/portal-admin/bienvenida'
 import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { getSaldosDelPadron } from './saldo-server'
 import { proximoVencimiento, type Saldo } from './saldo'
 import {
@@ -71,6 +72,9 @@ export async function correrAvisosDeVencimiento(
 ): Promise<ResultadoAvisos> {
   const sb = getSupabase()
 
+  // Sigue con `.from()` directo a propósito: `clienteConAmbito` exige un `Ambito`, y el cron pasa
+  // `null` para leer el padrón del grupo entero — ver el encabezado del archivo. El cliente no
+  // tiene un modo "sin filtro" para una tabla de tenant, así que este camino queda afuera.
   let qPadron = sb.from('employees').select('id,first_name,last_name,email').eq('status', 'active')
   if (ambito) qPadron = aplicarAmbito(qPadron, ambito)
 
@@ -327,9 +331,8 @@ export async function avisarEvaluacionEnviada(
  * tiene nada que ver con la empresa.
  */
 async function idsDelPadron(ambito: Ambito): Promise<string[]> {
-  let q = getSupabase().from('employees').select('id')
-  q = aplicarAmbito(q, ambito)
-  const { data, error } = await q
+  const db = clienteConAmbito(ambito)
+  const { data, error } = await db.tabla('employees', 'id')
   if (error) throw new Error(`No se pudo leer el padrón de tu ámbito: ${error.message}`)
   return ((data ?? []) as unknown as { id: string }[]).map(e => e.id)
 }

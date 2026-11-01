@@ -144,3 +144,81 @@ export function buildPerms(role: RrhhRole): Perms {
 // consume: los layouts resuelven el color del rol con ROLE_COLORS[dbRole.color] de
 // lib/portal-admin/types.ts, que sale de la base. Es código muerto replicado cuatro veces y no
 // hace falta una quinta copia.
+
+/**
+ * Quién puede ver el tablero de analítica y exportarlo: la administración de RRHH y el analista.
+ *
+ * Es la ÚNICA fuente: la usan el menú, la página y la ruta de descarga. Jefatura, colaborador y
+ * auditor quedan fuera a propósito —el tablero lista personas con su nombre y sus fechas de salida,
+ * ausencia y contrato—; abrírselo a otro rol es cambiar esta línea y nada más.
+ */
+export function puedeVerAnalitica(role: RrhhRole): boolean {
+  return role === 'admin_rrhh' || role === 'analista_rrhh'
+}
+
+/**
+ * Quién administra el Pulse: catálogo de preguntas, rondas, resultados de toda la empresa y la
+ * bandeja de solicitudes de contacto (spec §5). Misma pareja que la analítica, pero en su propia
+ * función: abrirle la analítica a otro rol no tiene por qué abrirle las encuestas de clima.
+ */
+export function puedeAdministrarPulse(role: RrhhRole): boolean {
+  return role === 'admin_rrhh' || role === 'analista_rrhh'
+}
+
+/**
+ * Quién ve resultados del Pulse: RRHH (toda la empresa) y la jefatura (solo su equipo, y solo con 5
+ * respuestas o más: eso lo decide resultados-server.ts con su alcance). El colaborador y el auditor
+ * no ven resultados; responder no depende de esto.
+ */
+export function puedeVerResultadosPulse(role: RrhhRole): boolean {
+  return puedeAdministrarPulse(role) || role === 'jefatura'
+}
+
+/** Lo que `portal_roles` guarda de un rol. Los tres últimos pueden no existir todavía en la base. */
+export interface FilaPermisosDb {
+  can_create: boolean
+  can_edit: boolean
+  can_delete: boolean
+  can_ticket: boolean
+  can_approve?: boolean | null
+  can_payroll?: boolean | null
+  can_see_compensation?: boolean | null
+}
+
+/**
+ * Compone los permisos de un rol: la fila de `portal_roles` manda; los tres opcionales que la base
+ * puede no tener caen al código. Sin fila, todo sale del código. Es la misma composición que hace el
+ * guard, en una función pura para que quien decide a quién avisar la use sin pasar por una petición.
+ */
+export function componerPerms(role: RrhhRole, db: FilaPermisosDb | null): Perms {
+  const codigo = buildPerms(role)
+  if (!db) return codigo
+  return {
+    role,
+    canCreate: db.can_create,
+    canEdit: db.can_edit,
+    canDelete: db.can_delete,
+    canTicket: db.can_ticket,
+    canApprove: db.can_approve ?? codigo.canApprove,
+    canPayroll: db.can_payroll ?? codigo.canPayroll,
+    canSeeCompensation: db.can_see_compensation ?? codigo.canSeeCompensation,
+  }
+}
+
+/**
+ * Quién resuelve trámites —aprueba, rechaza, emite constancias y administra sus plantillas—: la
+ * administración de RRHH y el analista (spec de Trámites §7). NO es `canApprove`, que tienen
+ * admin_rrhh y la jefatura y gobierna las vacaciones: así el analista atiende trámites sin ganar nada
+ * sobre las vacaciones, y la jefatura queda fuera.
+ */
+export function puedeResolverTramites(role: RrhhRole): boolean {
+  return role === 'admin_rrhh' || role === 'analista_rrhh'
+}
+
+/**
+ * Quién usa Mis trámites: todos menos el auditor, que solo lee (spec de Trámites §7). Lista cerrada,
+ * no `role !== 'auditor'`: un rol que no se conoce no pide nada.
+ */
+export function puedePedirTramites(role: RrhhRole): boolean {
+  return role === 'admin_rrhh' || role === 'analista_rrhh' || role === 'jefatura' || role === 'colaborador'
+}
