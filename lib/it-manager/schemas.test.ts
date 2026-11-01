@@ -217,7 +217,7 @@ describe('equipoCrearSchema', () => {
 
 describe('licenciaCrearSchema', () => {
   const licOk = {
-    name: 'Zoom', provider: 'Zoom', plan: 'Pro', company: 'MPL Asesores',
+    name: 'Zoom', provider: 'Zoom', plan: 'Pro',
     cost_per_unit: 15, billing_cycle: 'monthly', total_units: 10,
     renewal_date: '2026-12', payment_method: 'Tarjeta', notes: '',
   }

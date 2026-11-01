@@ -2,6 +2,7 @@ import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA, type Alcance } from './alcance'
 import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { agruparTomas, calcularSaldo, periodosDe, type Periodo, type Saldo } from './saldo'
 
 /**
@@ -60,8 +61,8 @@ export async function getSaldo(
   if (!alcanzaA(alcance, employeeId)) return null
 
   const sb = getSupabase()
-  let qEmp = sb.from('employees').select('start_date').eq('id', employeeId)
-  qEmp = aplicarAmbito(qEmp, ambito)
+  const db = clienteConAmbito(ambito)
+  const qEmp = db.tabla('employees', 'start_date').eq('id', employeeId)
   const [{ data: emp }, { data: filas }, { data: ausencias }] = await Promise.all([
     qEmp.maybeSingle(),
     sb.from('rrhh_periodos_vacaciones')
@@ -179,6 +180,9 @@ export async function getSaldosDelPadron(
 ): Promise<Map<string, SaldoDeColaborador>> {
   const sb = getSupabase()
 
+  // Sigue con `.from()` directo a propósito: `ambito` es `Ambito | null` acá (el cron pasa
+  // `null` para leer el padrón del grupo entero, ver el docstring de arriba), y `clienteConAmbito`
+  // exige un `Ambito` real — no tiene un modo sin filtro para una tabla de tenant.
   let qPadron = sb.from('employees').select('id,start_date').eq('status', 'active')
   if (ambito) qPadron = aplicarAmbito(qPadron, ambito)
 

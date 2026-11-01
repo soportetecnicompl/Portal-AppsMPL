@@ -65,7 +65,7 @@ describe('las defensas de las acciones de documentos', () => {
    */
   it('eliminarDocumento relee el path de la base y no lo recibe por parámetro', () => {
     const b = bloque('eliminarDocumento')
-    expect(b).toContain("select('storage_path,employee_id')")
+    expect(b).toContain("select('storage_path,employee_id,tramite_id')")
     const firma = b.slice(0, b.indexOf('{'))
     expect(firma, 'la firma no debe aceptar un storagePath').not.toContain('storagePath')
   })

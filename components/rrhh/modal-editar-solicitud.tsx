@@ -6,6 +6,7 @@ import type { SolicitudConPersona } from '@/lib/rrhh/solicitudes'
 import { TIPOS_SOLICITABLES, metaTipoAusencia, type TipoSolicitable } from '@/lib/rrhh/estados-solicitud'
 import { puedeEditarSolicitud } from '@/lib/rrhh/edicion'
 import { editarSolicitud } from '@/lib/rrhh/solicitudes-actions'
+import { Button } from '@/components/ui/button'
 
 const INP = 'px-3 py-2 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand transition-colors w-full'
 
@@ -77,7 +78,7 @@ export function ModalEditarSolicitud({
   return (
     <div className="fixed inset-0 bg-black-100/40 flex items-center justify-center p-4 z-50"
          role="dialog" aria-modal="true" aria-label="Modificar solicitud">
-      <div className="bg-ink-0 rounded-md shadow-12 max-w-md w-full p-5 space-y-3">
+      <div className="bg-ink-0 rounded-md shadow-12 max-w-md w-full p-5 space-y-3 max-h-[90vh] overflow-y-auto">
         <h3 className="text-subtitle text-brand-100">
           Modificar la solicitud de {solicitud.colaborador}
         </h3>
@@ -153,14 +154,13 @@ export function ModalEditarSolicitud({
         )}
 
         <div className="flex gap-2 justify-end">
-          <button onClick={onCerrar} className="px-3 py-2 text-sm text-ink-60 hover:text-ink-100">
+          <button onClick={onCerrar} className="min-h-11 md:min-h-0 px-3 py-2 text-sm text-ink-60 hover:text-ink-100">
             Cancelar
           </button>
-          <button onClick={guardar}
-                  disabled={isPending || (requiereJustificacion && !datos.justificacion.trim())}
-                  className="px-4 py-2 rounded-sm bg-brand-100 text-ink-0 text-sm font-semibold hover:bg-brand-hover disabled:opacity-50 transition-colors">
+          <Button onClick={guardar} className="min-h-11 md:min-h-0"
+                  disabled={isPending || (requiereJustificacion && !datos.justificacion.trim())}>
             {isPending ? 'Guardando…' : 'Guardar cambios'}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

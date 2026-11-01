@@ -7,6 +7,7 @@ import {
 import type { ContratoDocumento } from '@/lib/rrhh/contratos-documento-server'
 import type { Resolucion } from '@/lib/rrhh/contrato-documento'
 import { firmarContrato, generarContratoDocumento } from '@/lib/rrhh/contratos-documento-actions'
+import { Button } from '@/components/ui/button'
 
 /**
  * El contrato como documento: generarlo, leerlo y firmarlo.
@@ -156,11 +157,10 @@ export function ContratoDocumentoPanel({
         {/* ── Generar, para RRHH ── */}
         {puedeGenerar && documento?.estado !== 'firmado' && (
           <div className="flex flex-wrap items-center gap-3">
-            <button type="button" onClick={generar}
-                    disabled={isPending || !hayPlantilla || faltaAlgo}
-                    className="px-4 py-2 rounded-sm bg-brand-hover text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30">
+            <Button onClick={generar}
+                    disabled={isPending || !hayPlantilla || faltaAlgo}>
               {isPending ? 'Generando…' : documento ? 'Regenerar y volver a enviar' : 'Generar y enviar a firma'}
-            </button>
+            </Button>
             {documento && (
               <span className="text-xs text-ink-40">
                 Regenerar reemplaza el texto con los datos de hoy. Mientras no esté firmado, no se
@@ -184,11 +184,10 @@ export function ContratoDocumentoPanel({
                 placeholder="Tu nombre completo"
                 value={nombre} onChange={e => setNombre(e.target.value)}
               />
-              <button type="button" onClick={firmar} disabled={isPending || nombre.trim() === ''}
-                      className="px-4 py-2 rounded-sm bg-brand-hover text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30 inline-flex items-center gap-1.5">
+              <Button onClick={firmar} disabled={isPending || nombre.trim() === ''}>
                 <FileSignature className="w-4 h-4" strokeWidth={2} aria-hidden />
                 {isPending ? 'Firmando…' : 'Firmar'}
-              </button>
+              </Button>
             </div>
           </div>
         )}

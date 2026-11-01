@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { ChevronRight, Search, Users } from 'lucide-react'
 import type { Colaborador, Departamento } from '@/lib/rrhh/types'
+import { EstadoVacio } from '@/components/ui/estado-vacio'
 
 const SEDES = ['TGU', 'SPS', 'OS', 'CHL'] as const
 const INP = 'px-3 py-2 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand transition-colors'
@@ -57,14 +58,10 @@ export function ColaboradoresView({ colaboradores, departamentos }: Props) {
       </div>
 
       {filtrados.length === 0 ? (
-        <div className="bg-ink-0 border border-brand-10 rounded-md p-10 text-center">
-          <Users className="w-6 h-6 text-ink-40 mx-auto mb-2" strokeWidth={1.5} aria-hidden />
-          <p className="text-sm text-ink-60">
-            {colaboradores.length === 0
-              ? 'No hay colaboradores dentro de tu alcance.'
-              : 'Ningún colaborador coincide con los filtros.'}
-          </p>
-        </div>
+        <EstadoVacio
+          icono={Users}
+          titulo={colaboradores.length === 0 ? 'No hay colaboradores dentro de tu alcance.' : 'Ningún colaborador coincide con los filtros.'}
+        />
       ) : (
         <ul className="bg-ink-0 border border-brand-10 rounded-md divide-y divide-brand-10 overflow-hidden">
           {filtrados.map(c => (

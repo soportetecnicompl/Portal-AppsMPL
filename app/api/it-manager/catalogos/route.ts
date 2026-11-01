@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
-import { getSupabase } from '@/lib/supabase/server'
 import { ensureITManagerAccess } from '@/lib/it-manager/guard'
 import { resolverContextoEmpresa, ErrorEmpresa } from '@/lib/empresas/guard'
-import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
+import type { Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 
 /**
  * Catálogos mínimos para poblar los `<select>` de los modales de tickets. La
@@ -52,19 +52,18 @@ export async function GET() {
     throw err
   }
 
-  const sb = getSupabase()
+  const db = clienteConAmbito(ambito)
 
-  let qEmpleados = sb.from('employees')
-    .select('id,first_name,last_name,email,sede,dept,status')
+  const qEmpleados = db.tabla('employees', 'id,first_name,last_name,email,sede,dept,status')
     .eq('status', 'active')
-  qEmpleados = aplicarAmbito(qEmpleados, ambito)
 
-  // assets y licenses todavía no tienen empresa_id: los migra el Incremento 2 del multiempresa.
-  // Filtrarlos acá haría fallar la consulta por una columna que no existe.
+  // assets y licenses ya llevan empresa_id (Incremento 2, Task 3): las tres listas pasan por el
+  // mismo ámbito que employees, así que el modal de tickets no ofrece equipos ni licencias de otra
+  // empresa en el <select>.
   const [empRes, astRes, licRes] = await Promise.all([
     qEmpleados.order('first_name'),
-    sb.from('assets').select('id,brand,model,serie,type').order('brand'),
-    sb.from('licenses').select('id,name,plan').order('name'),
+    db.tabla('assets', 'id,brand,model,serie,type').order('brand'),
+    db.tabla('licenses', 'id,name,plan').order('name'),
   ])
 
   return NextResponse.json({

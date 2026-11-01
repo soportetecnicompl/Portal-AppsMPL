@@ -1,7 +1,7 @@
 import { getLicenses } from '@/lib/it-manager/queries'
-import { getSupabase } from '@/lib/supabase/server'
 import { requireITManagerPerms } from '@/lib/it-manager/guard'
 import { alcanzaAEmpresa } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { CostsView, type Assignment } from '@/components/it-manager/costs-view'
 
 /** Lo que el select anidado trae del padrón. `empresa_id` es para filtrar, no para pintar. */
@@ -11,24 +11,22 @@ export default async function CostsPage() {
   // El ámbito, igual que en las ocho páginas hermanas de IT Manager. Esta pantalla consulta el
   // padrón por un join embebido (`employee:employees(...)`) y trae nombre, correo, sede y
   // departamento: sin este filtro, un usuario de AISA lee el padrón entero del grupo.
-  const { ambito } = await requireITManagerPerms()
-
-  const sb = getSupabase()
+  const { ambito, empresas } = await requireITManagerPerms()
 
   const [licenses, assignRes] = await Promise.all([
-    getLicenses(),
-    // `license_assignments` NO tiene `empresa_id` — se la agrega el Incremento 2 —, así que el
-    // ámbito NO se puede aplicar a la tabla: el filtro va por el empleado embebido. Se pide
-    // `empresa_id` en el select anidado y se descarta en memoria con `alcanzaAEmpresa` en vez de
-    // filtrar con `employees!inner(...)` + `eq('employee.empresa_id', …)`: `aplicarAmbito` —el
-    // único lugar del sistema que decide de qué empresas son las filas— trabaja sobre una columna
-    // de la tabla consultada, no sobre una anidada, y escribir el filtro embebido a mano acá
-    // sería una segunda implementación del ámbito fuera de ese único lugar.
-    sb
-      .from('license_assignments')
-      .select(
-        'license_id, employee_id, assigned_date, employee:employees(id,first_name,last_name,email,sede,dept,empresa_id)',
-      ),
+    getLicenses(ambito),
+    // `license_assignments` SÍ tiene `empresa_id` desde la Task 3, así que el ámbito se aplica a la
+    // TABLA por el cliente y no hace falta filtrar por el empleado embebido.
+    //
+    // El `empresa_id` anidado y el descarte en memoria con `alcanzaAEmpresa` de abajo se quedan, y
+    // no son redundancia inútil: el filtro de la tabla decide de qué empresas son las ASIGNACIONES,
+    // y el chequeo en memoria es sobre la fila del PADRÓN que este join trae —nombre, correo, sede
+    // y departamento—, que es el dato que se pinta. Una asignación cuya `empresa_id` no coincidiera
+    // con la de su empleado (dato viejo) mostraría a una persona de otra empresa.
+    clienteConAmbito(ambito).tabla(
+      'license_assignments',
+      'license_id, employee_id, assigned_date, employee:employees(id,first_name,last_name,email,sede,dept,empresa_id)',
+    ),
   ])
 
   const assignments: Assignment[] = []
@@ -65,7 +63,7 @@ export default async function CostsPage() {
         <h1 className="text-xl font-bold text-brand-100">Reporte de Costos</h1>
         <p className="text-sm text-ink-60 mt-0.5">Distribución de licencias y gasto por empresa, departamento y usuario</p>
       </div>
-      <CostsView licenses={licenses} assignments={assignments} />
+      <CostsView licenses={licenses} assignments={assignments} empresas={empresas} />
     </div>
   )
 }

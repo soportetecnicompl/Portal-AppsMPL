@@ -1,3 +1,4 @@
+import { fechaEnHonduras } from '@/lib/fechas'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import {
   getAusenciasDelDepartamento, getAusenciasDelRango, getFeriados,
@@ -31,7 +32,7 @@ export default async function CalendarioPage({
 
   // El "hoy" se resuelve UNA vez acá y viaja como dato. Ninguna función del calendario llama a
   // `new Date()` por su cuenta, así que la rejilla del servidor y la del cliente coinciden.
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
   const mes = mesPedido !== undefined && mesValido(mesPedido) ? mesPedido : mesDe(hoy)
 
   const visible = rangoVisible(mes)

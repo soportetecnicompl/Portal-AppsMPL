@@ -1,5 +1,6 @@
 'use client'
 import { Printer } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 
 /**
  * El botón de imprimir. Es un componente aparte por una sola razón: `window.print()` necesita el
@@ -8,9 +9,8 @@ import { Printer } from 'lucide-react'
  */
 export function BotonImprimir() {
   return (
-    <button type="button" onClick={() => window.print()}
-            className="px-4 py-2 rounded-sm bg-brand-hover text-ink-0 text-sm font-semibold inline-flex items-center gap-1.5">
+    <Button onClick={() => window.print()}>
       <Printer className="w-4 h-4" strokeWidth={2} aria-hidden /> Imprimir o guardar PDF
-    </button>
+    </Button>
   )
 }

@@ -10,9 +10,9 @@ import {
   agregarDependiente, agregarEducacion, agregarEmpleoAnterior,
   eliminarDependiente, eliminarEducacion, eliminarEmpleoAnterior,
 } from '@/lib/rrhh/detalle-actions'
+import { Button } from '@/components/ui/button'
 
 const INP = 'px-3 py-2 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand transition-colors'
-const BTN = 'px-3 py-2 rounded-sm bg-brand-hover text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30 flex items-center gap-1.5 justify-center'
 
 const PARENTESCOS = [
   { v: 'conyuge', l: 'Cónyuge' }, { v: 'hijo', l: 'Hijo/a' }, { v: 'padre', l: 'Padre' },
@@ -147,9 +147,9 @@ export function DetalleView({
                   placeholder="%" value={dep.porcentaje}
                   onChange={e => setDep(d => ({ ...d, porcentaje: e.target.value }))} />
               )}
-              <button
+              <Button
                 disabled={isPending || !dep.nombre.trim()}
-                className={`${BTN} ml-auto`}
+                className="ml-auto"
                 onClick={() => correr(
                   () => agregarDependiente(employeeId, {
                     nombre: dep.nombre,
@@ -163,7 +163,7 @@ export function DetalleView({
                 )}
               >
                 <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden /> Agregar
-              </button>
+              </Button>
             </div>
             {dep.es_beneficiario && (
               <p className="text-[10px] text-ink-40 leading-snug">
@@ -200,7 +200,7 @@ export function DetalleView({
               onChange={e => setEdu(d => ({ ...d, institucion: e.target.value }))} />
             <input type="number" className={INP} placeholder="Año" value={edu.anio}
               onChange={e => setEdu(d => ({ ...d, anio: e.target.value }))} />
-            <button disabled={isPending} className={BTN}
+            <Button disabled={isPending} aria-label="Agregar estudio"
               onClick={() => correr(
                 () => agregarEducacion(employeeId, {
                   nivel: edu.nivel, titulo: edu.titulo, institucion: edu.institucion,
@@ -210,7 +210,7 @@ export function DetalleView({
                 () => setEdu({ nivel: 'universitario', titulo: '', institucion: '', anio: '' }),
               )}>
               <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden />
-            </button>
+            </Button>
           </div>
         ) : null}
       />
@@ -240,7 +240,7 @@ export function DetalleView({
               onChange={e => setEmp(d => ({ ...d, desde: e.target.value }))} />
             <input type="date" className={INP} value={emp.hasta}
               onChange={e => setEmp(d => ({ ...d, hasta: e.target.value }))} />
-            <button disabled={isPending || !emp.empresa.trim()} className={BTN}
+            <Button disabled={isPending || !emp.empresa.trim()} aria-label="Agregar empleo anterior"
               onClick={() => correr(
                 () => agregarEmpleoAnterior(employeeId, {
                   empresa: emp.empresa, puesto: emp.puesto,
@@ -250,7 +250,7 @@ export function DetalleView({
                 () => setEmp({ empresa: '', puesto: '', desde: '', hasta: '' }),
               )}>
               <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden />
-            </button>
+            </Button>
           </div>
         ) : null}
       />

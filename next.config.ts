@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Next 16.3 escribe AGENTS.md y CLAUDE.md en la raíz en cada `next dev` (default true). Solo lo
+  // lee el servidor de desarrollo (server/lib/start-server.js): el build de producción no cambia.
+  agentRules: false,
   images: {
     remotePatterns: [
       {

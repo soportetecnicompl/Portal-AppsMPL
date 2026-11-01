@@ -1,3 +1,4 @@
+import { fechaEnHonduras } from '@/lib/fechas'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getColaboradores } from '@/lib/rrhh/queries'
 import { getDepartamentos, getPuestos } from '@/lib/rrhh/catalogos'
@@ -8,7 +9,7 @@ import { Migaja } from '@/components/migaja'
 
 export default async function ColaboradoresPage() {
   const { perms, alcance, ambito, empresas } = await requireRrhhPerms()
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
 
   // El alta ya no PREGUNTA la empresa: la decide el ámbito (§8.1 del diseño). Acá solo se resuelve
   // su nombre para mostrarlo. En el consolidado no hay una: `null`, y el formulario lo dice.

@@ -1,0 +1,57 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import type { TenantGoogle } from './tipos'
+
+vi.mock('./cliente', () => ({ tokenPara: vi.fn().mockResolvedValue('tok-1') }))
+
+import { asignacionesDeTenant, limpiarCacheDeLicencias } from './licencias'
+
+const TENANT: TenantGoogle = {
+  id: 't1', empresa_id: 'e1', dominio: 'mpl.hn',
+  admin_subject: 'servicios@mpl.hn', ou_por_defecto: '/', activo: true,
+}
+
+const ok = (cuerpo: unknown) => ({ ok: true, status: 200, json: async () => cuerpo }) as unknown as Response
+
+let fetchMock: ReturnType<typeof vi.fn>
+
+beforeEach(() => {
+  limpiarCacheDeLicencias()
+  fetchMock = vi.fn()
+  vi.stubGlobal('fetch', fetchMock)
+})
+afterEach(() => vi.unstubAllGlobals())
+
+describe('asignacionesDeTenant', () => {
+  it('indexa por correo en minúsculas', async () => {
+    fetchMock.mockResolvedValue(ok({
+      items: [{ userId: 'Ana.Paz@MPL.hn', productId: 'Google-Apps', skuId: '1010020027', skuName: 'Enterprise Plus' }],
+    }))
+
+    const mapa = await asignacionesDeTenant(TENANT)
+    expect(mapa.get('ana.paz@mpl.hn')).toBe('Enterprise Plus')
+  })
+
+  it('pagina hasta agotar nextPageToken', async () => {
+    fetchMock
+      .mockResolvedValueOnce(ok({ items: [{ userId: 'a@mpl.hn', skuName: 'Enterprise Plus' }], nextPageToken: 'p2' }))
+      .mockResolvedValueOnce(ok({ items: [{ userId: 'b@mpl.hn', skuName: 'Enterprise Standard' }] }))
+
+    const mapa = await asignacionesDeTenant(TENANT)
+    expect(mapa.size).toBe(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('cachea: la segunda llamada no vuelve a la red', async () => {
+    fetchMock.mockResolvedValue(ok({ items: [] }))
+
+    await asignacionesDeTenant(TENANT)
+    await asignacionesDeTenant(TENANT)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  // El panel de huérfanos no puede caerse porque las licencias no estén disponibles.
+  it('si la API de licencias falla, devuelve un mapa vacío en vez de lanzar', async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 403, json: async () => ({}) } as unknown as Response)
+    await expect(asignacionesDeTenant(TENANT)).resolves.toEqual(new Map())
+  })
+})

@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ArrowRight, TriangleAlert, UserMinus, UserPlus, Workflow } from 'lucide-react'
 import { iniciarProceso } from '@/lib/rrhh/procesos-actions'
+import { Button } from '@/components/ui/button'
 
 interface Props {
   employeeId: string
@@ -100,13 +101,12 @@ export function ProcesosDeLaFicha({
             <input type="date" value={fechaSalida} onChange={e => setFechaSalida(e.target.value)}
                    className="px-3 py-2 rounded-sm border border-brand-20 bg-ink-0 text-sm text-ink-100 outline-none focus:border-brand" />
           </label>
-          <button
+          <Button
             disabled={isPending || !fechaSalida}
             onClick={() => iniciar('offboarding', fechaSalida)}
-            className="px-3 py-2 rounded-sm bg-brand-hover text-ink-0 text-sm font-semibold disabled:bg-coral-60 disabled:text-coral-30"
           >
             Iniciar la baja
-          </button>
+          </Button>
           <button onClick={() => { setPidiendoBaja(false); setError('') }}
                   className="px-3 py-2 text-sm text-ink-60 hover:text-ink-100">
             Cancelar

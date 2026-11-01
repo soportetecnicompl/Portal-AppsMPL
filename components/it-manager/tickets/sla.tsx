@@ -3,7 +3,7 @@
 import { useMemo } from 'react'
 import { CalendarX, CheckCircle, XCircle, AlertTriangle, Clock, Timer, BarChart3, Zap } from 'lucide-react'
 import { getSlaInfo, slaComplianceStats } from '@/lib/it-manager/sla'
-import { fechaEnHonduras } from '@/lib/it-manager/fechas'
+import { fechaEnHonduras } from '@/lib/fechas'
 import { aniosIncompletos } from '@/lib/rrhh/habiles'
 import type { Ticket } from '@/lib/it-manager/types'
 

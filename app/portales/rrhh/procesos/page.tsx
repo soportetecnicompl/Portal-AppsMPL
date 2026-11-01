@@ -1,3 +1,4 @@
+import { fechaEnHonduras } from '@/lib/fechas'
 import { redirect } from 'next/navigation'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { alcanceVe } from '@/lib/rrhh/menu'
@@ -21,7 +22,7 @@ export default async function ProcesosPage({
 }: {
   searchParams: Promise<{ ver?: string }>
 }) {
-  const { alcance } = await requireRrhhPerms()
+  const { alcance, ambito } = await requireRrhhPerms()
 
   // Un colaborador no tiene procesos de alta y baja que mirar: el suyo lo lleva RRHH con IT, y el
   // de los demás no le corresponde. Con alcance 'propio' esta pantalla mostraba, en el mejor caso,
@@ -29,7 +30,7 @@ export default async function ProcesosPage({
   if (!alcanceVe(alcance.tipo, 'procesos')) redirect('/portales/rrhh/inicio')
 
   const { ver } = await searchParams
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaEnHonduras()
 
   // ── Se traen TODOS y se filtra en memoria ──
   //
@@ -39,7 +40,7 @@ export default async function ProcesosPage({
   //
   // Con todo en memoria cada filtro lleva su cuenta, y el precio es leer unas decenas de filas de
   // más — los procesos son un puñado por año, no una tabla de movimientos.
-  const todos = await getProcesos(alcance, hoy)
+  const todos = await getProcesos(alcance, ambito, hoy)
 
   const grupos = agruparProcesos(todos)
   const filtro = esFiltroProceso(ver) ? ver : 'en_curso'

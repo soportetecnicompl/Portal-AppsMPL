@@ -1,6 +1,6 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
-import type { PoliticaAnticipacion, UnidadAnticipacion } from './anticipacion'
+import { CLAVE_ANTICIPACION, type PoliticaAnticipacion, type UnidadAnticipacion } from './anticipacion'
 import type { PoliticaAutoevaluacion } from './autoevaluacion'
 
 /**
@@ -16,7 +16,7 @@ import type { PoliticaAutoevaluacion } from './autoevaluacion'
  * lo decide `politicas-actions.ts`, que exige el mismo permiso que los demás catálogos.
  */
 
-export const CLAVE_ANTICIPACION = 'vacaciones.anticipacion_minima'
+export { CLAVE_ANTICIPACION }
 export const CLAVE_AUTOEVALUACION = 'desempeno.autoevaluacion'
 export const CLAVE_AUTOEVALUACION_VISIBLE = 'desempeno.autoevaluacion_visible_antes'
 

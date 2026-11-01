@@ -1,13 +1,22 @@
+import type { Viewport } from 'next'
 import { redirect } from 'next/navigation'
 import { AlertCircle, Users } from 'lucide-react'
-import { requireRrhhPerms, ErrorRrhh } from '@/lib/rrhh/guard'
+import { miColaboradorId, requireRrhhPerms, ErrorRrhh } from '@/lib/rrhh/guard'
 import { describirAlcance } from '@/lib/rrhh/alcance'
 import { getPortalRoleByKey } from '@/lib/portal-admin/queries'
 import { ROLE_COLORS } from '@/lib/portal-admin/types'
 import { PermisosProvider } from '@/components/rrhh/permisos-context'
 import { RrhhSidebar } from '@/components/rrhh/sidebar'
+import { BuscadorProvider, BotonBuscarEscritorio } from '@/components/rrhh/buscador'
+import { Campana, NotificacionesProvider } from '@/components/rrhh/notificaciones'
+import { contarPendientesDe } from '@/lib/rrhh/pendientes-server'
+import { fechaEnHonduras } from '@/lib/fechas'
+import { puedePedirTramites, puedeResolverTramites, puedeVerAnalitica, puedeVerResultadosPulse } from '@/lib/rrhh/permissions'
 import { FranjaEmpresa } from '@/components/empresas/franja-empresa'
 import { sidebarColapsado } from '@/lib/sidebar-cookie'
+
+// El color de la barra del navegador en el celular (el --blue-100 de globals.css), solo en RRHH.
+export const viewport: Viewport = { themeColor: '#2b2e70' }
 
 /**
  * Guard del árbol de rutas de RRHH. Molde de app/portales/it-manager/layout.tsx, con dos
@@ -42,17 +51,35 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
   }
 
   const { perms, alcance, ambito, empresas, puedeVerConsolidado } = contexto
-  const dbRole = await getPortalRoleByKey('rrhh', perms.role)
+  // El número de la campana va en paralelo con el rol y la cookie del menú: no depende de ellos.
+  // `contarPendientesDe` no lanza; el vínculo sí podría, y un contador que falla no puede tumbar
+  // todo el portal: cuenta 0.
+  const [dbRole, colapsado, contadorInicial] = await Promise.all([
+    getPortalRoleByKey('rrhh', perms.role),
+    sidebarColapsado(),
+    miColaboradorId(contexto.email)
+      .then(miId => contarPendientesDe(contexto, miId, fechaEnHonduras()))
+      .catch((e: unknown) => {
+        console.error('[campana] no se pudo calcular el contador:', e instanceof Error ? e.message : 'error desconocido')
+        return 0
+      }),
+  ])
   const etiqueta = dbRole?.label ?? perms.role
   const color = dbRole ? (ROLE_COLORS[dbRole.color] ?? ROLE_COLORS.gray) : ROLE_COLORS.gray
-  const colapsado = await sidebarColapsado()
   const esAdminTotal = perms.canCreate && perms.canEdit && perms.canDelete && perms.canPayroll
 
   return (
     <PermisosProvider perms={perms}>
-      <div className="flex h-screen overflow-hidden bg-page">
-        <RrhhSidebar alcance={alcance.tipo} colapsadoInicial={colapsado} />
-        <main className="flex-1 overflow-y-auto flex flex-col">
+      <BuscadorProvider>
+      <NotificacionesProvider contadorInicial={contadorInicial}>
+      <div className="flex h-dvh overflow-hidden bg-page">
+        <RrhhSidebar alcance={alcance.tipo} puedeAnalitica={puedeVerAnalitica(perms.role)} puedePulse={puedeVerResultadosPulse(perms.role)} puedeTramites={puedeResolverTramites(perms.role)} puedeMisTramites={puedePedirTramites(perms.role)} colapsadoInicial={colapsado} />
+        <main className="flex-1 overflow-y-auto flex flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
+          {/* Buscar y la campana, solo en el computador: en el celular los reemplaza la barra inferior. */}
+          <div className="hidden md:flex justify-end items-center gap-2 px-6 pt-3">
+            <BotonBuscarEscritorio />
+            <Campana />
+          </div>
           <FranjaEmpresa
             ambito={ambito}
             empresas={empresas}
@@ -72,6 +99,8 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
           {children}
         </main>
       </div>
+      </NotificacionesProvider>
+      </BuscadorProvider>
     </PermisosProvider>
   )
 }

@@ -12,7 +12,11 @@ import { Laptop, Monitor, Smartphone, Cable, Package, User, Search, ClipboardLis
 import { moneda } from '@/lib/formato'
 import { generarCsv } from '@/lib/csv'
 import { candidatosAHijo, candidatosAPadre, hijosDe, etiquetaEquipo, consecuenciasAlAsignar, consecuenciasAlLiberar } from '@/lib/it-manager/vinculos'
-import { BotonExportar, Field, INP, InfoRow, Modal, Toasts, useConfirm, usePestanas, useToast } from './ui'
+import { BotonCrear, BotonExportar, Field, INP, InfoRow, Modal, Toasts, useConfirm, usePestanas, useToast } from './ui'
+import { nombresDeEmpresa } from '@/lib/empresas/ambito'
+import type { Empresa } from '@/lib/empresas/types'
+import { EstadoVacio } from '@/components/ui/estado-vacio'
+import { Button } from '@/components/ui/button'
 
 const TYPE_ICON: Record<string, string> = {
   laptop: '💻', desktop: '🖥️', monitor: '🖥️', phone: '📱', accessory: '🔌', other: '📦',
@@ -51,7 +55,14 @@ const BLANK_ASSET = {
   notes: '',
 }
 
-interface Props { assets: Asset[]; employees: Employee[] }
+interface Props {
+  assets: Asset[]
+  employees: Employee[]
+  /** Para resolver el nombre de la empresa de cada equipo en el consolidado (§7). */
+  empresas: Empresa[]
+  /** `esConsolidado(ambito)`, resuelto en el servidor. Apaga el alta y enciende la columna Empresa. */
+  consolidado: boolean
+}
 type ModalMode = 'create' | 'edit' | 'assign' | null
 type ViewTab = 'detalle' | 'historial'
 
@@ -112,9 +123,11 @@ function AssetDetailPanel({ asset, viewTab, setViewTab }: { asset: Asset; viewTa
 }
 
 // ─── Main component ───────────────────────────────────────────
-export function AssetsView({ assets, employees }: Props) {
+export function AssetsView({ assets, employees, empresas, consolidado }: Props) {
   const router = useRouter()
   const { canCreate, canEdit, canDelete } = usePerms()
+  const nombresEmpresa = nombresDeEmpresa(empresas)
+  const empresaNombre = (a: Asset) => nombresEmpresa.get(a.empresa_id) ?? 'Empresa desconocida'
   const [isPending, startTransition] = useTransition()
   const { toasts, show } = useToast()
   const { pedir, dialogo } = useConfirm()
@@ -274,6 +287,7 @@ export function AssetsView({ assets, employees }: Props) {
             deshabilitado={filtered.length === 0}
             onGenerar={() => generarCsv(filtered, [
               { encabezado: 'Tipo',        valor: a => a.type },
+              { encabezado: 'Empresa',     valor: a => empresaNombre(a) },
               { encabezado: 'Marca',       valor: a => a.brand },
               { encabezado: 'Modelo',      valor: a => a.model },
               { encabezado: 'Serie',       valor: a => a.serie },
@@ -288,9 +302,7 @@ export function AssetsView({ assets, employees }: Props) {
           />
           <ViewToggle mode={viewMode} onChange={setViewMode} />
           {canCreate && (
-            <button onClick={openCreate} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors">
-              + Nuevo Equipo
-            </button>
+            <BotonCrear etiqueta="+ Nuevo Equipo" consolidado={consolidado} onClick={openCreate} />
           )}
         </div>
       </div>
@@ -301,14 +313,14 @@ export function AssetsView({ assets, employees }: Props) {
           <table className="w-full border-collapse">
             <thead>
               <tr className="bg-page border-b border-brand-10">
-                {['Tipo','Marca / Modelo','Serie','AnyDesk','Tag','Estado','Asignado a','Precio',''].map((h, i) => (
+                {['Tipo','Marca / Modelo',...(consolidado ? ['Empresa'] : []),'Serie','AnyDesk','Tag','Estado','Asignado a','Precio',''].map((h, i) => (
                   <th key={i} className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-ink-60">{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {filtered.length === 0 ? (
-                <tr><td colSpan={9} className="text-center py-12 text-ink-60">Sin resultados</td></tr>
+                <tr><td colSpan={consolidado ? 10 : 9} className="text-center py-12 text-ink-60">Sin resultados</td></tr>
               ) : filtered.map(a => (
                 <tr key={a.id} className="border-t border-brand-10 hover:bg-brand-10/30">
                   <td className="px-4 py-3 text-center"><TypeIcon type={a.type} className="w-5 h-5 inline-block text-ink-60" /></td>
@@ -330,6 +342,11 @@ export function AssetsView({ assets, employees }: Props) {
                       )}
                     </p>
                   </td>
+                  {consolidado && (
+                    <td className="px-4 py-3">
+                      <span className="inline-flex px-2 py-0.5 rounded text-xs font-semibold bg-brand-10 text-brand">{empresaNombre(a)}</span>
+                    </td>
+                  )}
                   <td className="px-4 py-3">
                     {a.serie ? <span className="font-mono text-xs bg-ink-10 border border-brand-10 rounded px-1.5 py-0.5 text-brand">{a.serie}</span>
                       : <span className="text-ink-60 text-xs">—</span>}
@@ -367,7 +384,7 @@ export function AssetsView({ assets, employees }: Props) {
       {viewMode === 'grid' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {filtered.length === 0 && (
-            <div className="col-span-full text-center py-12 text-ink-60">Sin resultados</div>
+            <EstadoVacio className="col-span-full" icono={Search} titulo="Sin resultados" />
           )}
           {filtered.map(a => (
             <div key={a.id} className="bg-ink-0 rounded-md border border-brand-10 p-4 hover:border-brand-30 hover:shadow-4 transition-all flex flex-col gap-3">
@@ -383,6 +400,9 @@ export function AssetsView({ assets, employees }: Props) {
                   {STATUS_LABEL[a.status]}
                 </span>
               </div>
+              {consolidado && (
+                <span className="self-start px-2 py-0.5 rounded text-[10px] font-semibold bg-brand-10 text-brand">{empresaNombre(a)}</span>
+              )}
               {a.employee && (
                 <div className="flex items-center gap-2 text-xs text-ink-60 bg-brand-10 rounded-sm px-3 py-2">
                   <User className="w-4 h-4 flex-shrink-0" strokeWidth={2} aria-hidden />
@@ -427,7 +447,10 @@ export function AssetsView({ assets, employees }: Props) {
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-brand-100 truncate">{a.brand} {a.model}</p>
-                  <p className="text-xs text-ink-60 truncate">{a.serie || STATUS_LABEL[a.status]}</p>
+                  <p className="text-xs text-ink-60 truncate">
+                    {a.serie || STATUS_LABEL[a.status]}
+                    {consolidado && <> · {empresaNombre(a)}</>}
+                  </p>
                 </div>
                 <span className={`w-2 h-2 rounded-full flex-shrink-0 ${a.status === 'available' ? 'bg-success-150' : a.status === 'assigned' ? 'bg-info-150' : a.status === 'maintenance' ? 'bg-warning-150' : 'bg-ink-40'}`} />
               </button>
@@ -482,9 +505,9 @@ export function AssetsView({ assets, employees }: Props) {
             <>
               <button onClick={() => setSelected(null)} className="border border-brand-10 text-ink-60 text-sm px-4 py-2 rounded-sm bg-ink-0">Cerrar</button>
               {canEdit && (
-                <button onClick={() => { const a = selected; setSelected(null); openEdit(a) }} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm inline-flex items-center gap-1">
+                <Button onClick={() => { const a = selected; setSelected(null); openEdit(a) }}>
                   <Pencil className="w-4 h-4" strokeWidth={2} aria-hidden /> Editar
-                </button>
+                </Button>
               )}
             </>
           }
@@ -502,9 +525,9 @@ export function AssetsView({ assets, employees }: Props) {
           pie={
             <>
               <button onClick={closeModal} className="border border-brand-10 text-ink-60 hover:text-ink-100 hover:border-brand-30 text-sm px-4 py-2 rounded-sm bg-ink-0">Cancelar</button>
-              <button onClick={handleSave} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors disabled:opacity-50">
+              <Button onClick={handleSave} disabled={isPending}>
                 {isPending ? 'Guardando...' : 'Guardar'}
-              </button>
+              </Button>
             </>
           }
         >
@@ -564,9 +587,9 @@ export function AssetsView({ assets, employees }: Props) {
           pie={
             <>
               <button onClick={closeModal} className="border border-brand-10 text-ink-60 hover:text-ink-100 text-sm px-4 py-2 rounded-sm bg-ink-0">Cancelar</button>
-              <button onClick={handleAssign} disabled={isPending} className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm transition-colors disabled:opacity-50">
+              <Button onClick={handleAssign} disabled={isPending}>
                 {isPending ? 'Guardando...' : assignTarget ? 'Asignar' : 'Liberar'}
-              </button>
+              </Button>
             </>
           }
         >
@@ -604,7 +627,7 @@ export function AssetsView({ assets, employees }: Props) {
           pie={
             <>
               <button onClick={() => setVincularPara(null)} className="border border-brand-10 text-ink-60 text-sm px-4 py-2 rounded-sm bg-ink-0">Cancelar</button>
-              <button
+              <Button
                 onClick={() => startTransition(async () => {
                   const res = await vincularEquipos({ padre_id: vincularPara.id, hijos: hijosElegidos })
                   if (res.error) { show(res.error, false); return }
@@ -612,10 +635,9 @@ export function AssetsView({ assets, employees }: Props) {
                   setVincularPara(null); router.refresh()
                 })}
                 disabled={hijosElegidos.length === 0 || isPending}
-                className="bg-brand-hover hover:bg-brand text-ink-0 text-sm font-semibold px-4 py-2 rounded-sm disabled:opacity-40"
               >
                 Vincular{hijosElegidos.length > 0 ? ` (${hijosElegidos.length})` : ''}
-              </button>
+              </Button>
             </>
           }
         >

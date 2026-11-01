@@ -1,5 +1,6 @@
 import 'server-only'
-import { getSupabase } from '@/lib/supabase/server'
+import type { Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { alcanzaA, type Alcance } from './alcance'
 
 /**
@@ -58,14 +59,15 @@ const COLUMNAS_EQUIPO =
  * equipos de alguien que no es de su equipo, igual que no puede ver su expediente.
  */
 export async function getEquiposAsignados(
+  ambito: Ambito,
   alcance: Alcance,
   employeeId: string,
 ): Promise<EquipoAsignado[]> {
   if (!alcanzaA(alcance, employeeId)) return []
 
-  const { data, error } = await getSupabase()
-    .from('assets')
-    .select(COLUMNAS_EQUIPO)
+  const db = clienteConAmbito(ambito)
+  const { data, error } = await db
+    .tabla('assets', COLUMNAS_EQUIPO)
     .eq('assigned_to_id', employeeId)
     .order('assigned_date', { ascending: false })
 
@@ -85,14 +87,15 @@ export async function getEquiposAsignados(
  * tienen hoy.
  */
 export async function getLicenciasAsignadas(
+  ambito: Ambito,
   alcance: Alcance,
   employeeId: string,
 ): Promise<LicenciaAsignada[]> {
   if (!alcanzaA(alcance, employeeId)) return []
 
-  const { data, error } = await getSupabase()
-    .from('license_assignments')
-    .select('license_id,assigned_date,license:licenses(name,provider,plan,cost_per_unit,billing_cycle,renewal_date)')
+  const db = clienteConAmbito(ambito)
+  const { data, error } = await db
+    .tabla('license_assignments', 'license_id,assigned_date,license:licenses(name,provider,plan,cost_per_unit,billing_cycle,renewal_date)')
     .eq('employee_id', employeeId)
 
   if (error) throw new Error(`No se pudieron leer las licencias asignadas: ${error.message}`)

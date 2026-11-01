@@ -5,8 +5,12 @@ import type { SaldoDeColaborador } from '@/lib/rrhh/saldo-server'
 import type { TramoAusencia } from '@/lib/rrhh/calendario'
 import { ESTADO_SOLICITUD_META, metaTipoAusencia } from '@/lib/rrhh/estados-solicitud'
 import type { Comentario } from '@/lib/rrhh/comentarios-server'
+import { rangoDeSolicitud, textoDiasHabiles } from '@/lib/rrhh/permisos-guiado/presentacion'
 import { ConversacionSolicitud } from '@/components/rrhh/conversacion-solicitud'
 import { LibroMayorSaldo } from '@/components/rrhh/libro-mayor-saldo'
+import { CancelarSolicitud } from '@/components/rrhh/permisos/cancelar-solicitud'
+import { EtiquetaSueldo } from '@/components/rrhh/permisos/etiqueta-sueldo'
+import { clasesBoton } from '@/components/ui/button'
 
 interface Props {
   miEmail: string
@@ -17,18 +21,24 @@ interface Props {
   solicitudes: SolicitudConPersona[]
   directas: TramoAusencia[]
   startDate: string | null
+  /**
+   * Las solicitudes que esta persona puede cancelar, por id, con la vía que les corresponde
+   * (`2` → `cancelarGuiada`, `1` → la de siempre). Lo decide el servidor con las mismas reglas que
+   * las acciones; una que no está no muestra el botón.
+   */
+  cancelables?: Record<string, 1 | 2>
 }
 
 /**
- * Autoservicio del colaborador. Componente de SERVIDOR: no tiene estado ni acciones.
+ * Autoservicio del colaborador. Componente de SERVIDOR: lo único interactivo es Cancelar, en su
+ * propio componente de cliente.
  *
- * Es deliberado. Todo lo que se puede hacer con las vacaciones —pedirlas, aprobarlas, cargar el
- * saldo— ya vive en otra pantalla con su validación. Esta solo responde tres preguntas: cuántos
- * días tengo, cuáles se me vencen, y qué pedí. Agregarle un formulario sería duplicar la
- * validación de /vacaciones en un segundo lugar.
+ * Pedir vive en /mis-vacaciones/nueva (el flujo guiado) y aprobar en /vacaciones. Esta responde
+ * tres preguntas: cuántos días tengo, cuáles se me vencen, y qué pedí. Con/sin sueldo se muestra
+ * como etiqueta: el colaborador nunca lo elige.
  */
 export function MisVacacionesView({
-  miEmail, comentarios, saldo, vencimiento, solicitudes, directas, startDate,
+  miEmail, comentarios, saldo, vencimiento, solicitudes, directas, startDate, cancelables = {},
 }: Props) {
   if (saldo === null) {
     return (
@@ -91,56 +101,48 @@ export function MisVacacionesView({
           </p>
         </div>
       ) : (
-        <section className="bg-ink-0 border border-brand-10 rounded-md overflow-x-auto">
-          <header className="px-4 py-3 border-b border-brand-10 flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-brand-60">
-              Mis períodos de vacaciones
-            </h2>
-            {/*
-              De dónde salió el número. Es la diferencia entre "el sistema lo calculó del artículo
-              346" y "RRHH lo declaró en la carga inicial", y sin decirlo un saldo importado con un
-              error se lee igual que uno bien calculado.
-            */}
-            <span className="text-xs text-ink-40">
-              {saldo.origen === 'cargados'
-                ? 'Incluye el saldo que Recursos Humanos declaró en la carga inicial'
-                : 'Calculados desde tu fecha de ingreso según el artículo 346'}
-            </span>
-          </header>
-          <table className="w-full text-sm min-w-[34rem]">
-            <thead>
-              <tr className="text-left text-xs text-ink-40 border-b border-brand-10">
-                <th className="px-4 py-2 font-medium">Período</th>
-                <th className="px-4 py-2 font-medium">Año de servicio</th>
-                <th className="px-4 py-2 font-medium text-right">Derecho</th>
-                <th className="px-4 py-2 font-medium text-right">Tomado</th>
-                <th className="px-4 py-2 font-medium text-right">Disponible</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-brand-10">
-              {s.detalle.map(d => (
-                <tr key={d.numero} className={d.vencido_total ? 'text-ink-40' : ''}>
-                  <td className="px-4 py-2 tabular-nums">
-                    {d.numero}
-                    {d.vencido_total && (
-                      <span className="ml-2 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-ink-10 text-ink-40">
-                        Vencido
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2 text-ink-60">{d.desde} a {d.hasta}</td>
-                  <td className="px-4 py-2 text-right tabular-nums">{d.derecho}</td>
-                  <td className="px-4 py-2 text-right tabular-nums">{d.tomado}</td>
-                  <td className={`px-4 py-2 text-right tabular-nums ${
-                    d.vencido_total ? '' : 'text-ink-100 font-medium'
-                  }`}>
-                    {d.disponible}
-                  </td>
+        <>
+          <section className="hidden md:block bg-ink-0 border border-brand-10 rounded-md overflow-x-auto">
+            <EncabezadoPeriodos origen={saldo.origen} />
+            <table className="w-full text-sm min-w-[34rem]">
+              <thead>
+                <tr className="text-left text-xs text-ink-40 border-b border-brand-10">
+                  <th className="px-4 py-2 font-medium">Período</th>
+                  <th className="px-4 py-2 font-medium">Año de servicio</th>
+                  <th className="px-4 py-2 font-medium text-right">Derecho</th>
+                  <th className="px-4 py-2 font-medium text-right">Tomado</th>
+                  <th className="px-4 py-2 font-medium text-right">Disponible</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
+              </thead>
+              <tbody className="divide-y divide-brand-10">
+                {s.detalle.map(d => (
+                  <tr key={d.numero} className={d.vencido_total ? 'text-ink-40' : ''}>
+                    <td className="px-4 py-2 tabular-nums">
+                      {d.numero}
+                      {d.vencido_total && <MarcaVencido />}
+                    </td>
+                    <td className="px-4 py-2 text-ink-60">{rangoDeServicio(d)}</td>
+                    <td className="px-4 py-2 text-right tabular-nums">{d.derecho}</td>
+                    <td className="px-4 py-2 text-right tabular-nums">{d.tomado}</td>
+                    <td className={`px-4 py-2 text-right tabular-nums ${
+                      d.vencido_total ? '' : 'text-ink-100 font-medium'
+                    }`}>
+                      {d.disponible}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+
+          {/* Bajo md la tabla de cinco columnas obliga a deslizar de lado: cada período es una tarjeta. */}
+          <section className="bg-ink-0 border border-brand-10 rounded-md md:hidden">
+            <EncabezadoPeriodos origen={saldo.origen} />
+            <ul className="divide-y divide-brand-10 md:hidden">
+              {s.detalle.map(d => <PeriodoTarjeta key={d.numero} d={d} />)}
+            </ul>
+          </section>
+        </>
       )}
 
       {/*
@@ -152,12 +154,12 @@ export function MisVacacionesView({
       <LibroMayorSaldo movimientos={s.movimientos} />
 
       <div className="flex flex-wrap items-center gap-3">
-        <Link href="/portales/rrhh/vacaciones"
-              className="px-4 py-2 rounded-sm bg-brand-hover text-ink-0 text-sm font-semibold flex items-center gap-1.5">
-          <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden /> Pedir vacaciones o un permiso
+        <Link href="/portales/rrhh/mis-vacaciones/nueva"
+              className={clasesBoton({ tamano: 'tactil' })}>
+          <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden /> Nueva solicitud
         </Link>
         <Link href="/portales/rrhh/vacaciones/calendario"
-              className="text-sm font-medium text-brand-100 hover:text-brand-hover underline decoration-brand-30">
+              className="inline-flex items-center min-h-11 text-sm font-medium text-brand-100 hover:text-brand-hover underline decoration-brand-30">
           Ver quién más está fuera
         </Link>
       </div>
@@ -171,9 +173,11 @@ export function MisVacacionesView({
         {solicitudes.length === 0 ? (
           <p className="px-4 py-8 text-sm text-ink-60 text-center">Todavía no pediste nada.</p>
         ) : (
-          <ul className="divide-y divide-brand-10">
+          <ul className="divide-y divide-brand-10" aria-label="Mis solicitudes">
             {solicitudes.map(sol => {
               const meta = ESTADO_SOLICITUD_META[sol.estado]
+              const porHoras = !!sol.hora_desde && !!sol.hora_hasta
+              const viaCancelar = cancelables[sol.id]
               return (
                 <li key={sol.id} className="px-4 py-3">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -182,12 +186,19 @@ export function MisVacacionesView({
                     <span className="block text-sm text-ink-100">
                       {metaTipoAusencia(sol.tipo).label}
                       <span className="text-ink-60">
-                        {' · '}{sol.desde} a {sol.hasta} ·{' '}
-                        <strong className="text-ink-100 tabular-nums">{sol.dias_habiles}</strong>{' '}
-                        días hábiles
+                        {' · '}{rangoDeSolicitud(sol)}
+                        {!porHoras && (
+                          <>
+                            {' · '}
+                            <strong className="text-ink-100 tabular-nums">{sol.dias_habiles}</strong>{' '}
+                            {textoDiasHabiles(sol.dias_habiles)}
+                          </>
+                        )}
                       </span>
                     </span>
+                    <EtiquetaSueldo solicitud={sol} />
                     {sol.motivo && <span className="block text-xs text-ink-60">{sol.motivo}</span>}
+                    {sol.destino && <span className="block text-xs text-ink-60 break-words">Destino: {sol.destino}</span>}
                     {sol.resolucion && (
                       <span className="block text-xs text-ink-40 mt-0.5">
                         {sol.aprobador_email}: {sol.resolucion}
@@ -207,6 +218,7 @@ export function MisVacacionesView({
                   <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${meta.bg} ${meta.color}`}>
                     {meta.label}
                   </span>
+                  {viaCancelar && <CancelarSolicitud solicitudId={sol.id} flujo={viaCancelar} />}
                   </div>
                   {/*
                     El hilo de la conversación, acá también. Es donde el colaborador entra a ver en
@@ -283,5 +295,69 @@ function Tarjeta({
         {valor}
       </p>
     </div>
+  )
+}
+
+type Detalle = SaldoDeColaborador['saldo']['detalle'][number]
+
+/** El formato del año de servicio, el mismo en la tabla y en la tarjeta. */
+function rangoDeServicio(d: Detalle): string {
+  return `${d.desde} a ${d.hasta}`
+}
+
+function MarcaVencido() {
+  return (
+    <span className="ml-2 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-ink-10 text-ink-40">
+      Vencido
+    </span>
+  )
+}
+
+function EncabezadoPeriodos({ origen }: { origen: SaldoDeColaborador['origen'] }) {
+  return (
+    <header className="px-4 py-3 border-b border-brand-10 flex flex-wrap items-baseline justify-between gap-2">
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-brand-60">
+        Mis períodos de vacaciones
+      </h2>
+      {/*
+        De dónde salió el número. Es la diferencia entre "el sistema lo calculó del artículo
+        346" y "RRHH lo declaró en la carga inicial", y sin decirlo un saldo importado con un
+        error se lee igual que uno bien calculado.
+      */}
+      <span className="text-xs text-ink-40">
+        {origen === 'cargados'
+          ? 'Incluye el saldo que Recursos Humanos declaró en la carga inicial'
+          : 'Calculados desde tu fecha de ingreso según el artículo 346'}
+      </span>
+    </header>
+  )
+}
+
+/** Un período como tarjeta, para el celular: los mismos datos que una fila de la tabla. */
+function PeriodoTarjeta({ d }: { d: Detalle }) {
+  return (
+    <li className={`px-4 py-3 ${d.vencido_total ? 'text-ink-40' : ''}`}>
+      <p className="text-sm font-medium tabular-nums">
+        Período {d.numero}
+        {d.vencido_total && <MarcaVencido />}
+      </p>
+      <p className="text-xs text-ink-60 mt-0.5">{rangoDeServicio(d)}</p>
+      <dl className="mt-2 grid grid-cols-3 gap-2 text-center">
+        <div>
+          <dt className="text-xs text-ink-40">Derecho</dt>
+          <dd className="text-sm tabular-nums">{d.derecho}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-ink-40">Tomado</dt>
+          <dd className="text-sm tabular-nums">{d.tomado}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-ink-40">Disponible</dt>
+          <dd className={`text-sm tabular-nums ${d.vencido_total ? '' : 'text-ink-100 font-medium'}`}>
+            {d.disponible}
+          </dd>
+        </div>
+      </dl>
+    </li>
   )
 }

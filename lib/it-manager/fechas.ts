@@ -10,29 +10,18 @@
  * no en `America/Tegucigalpa`, así que entre las 18:00 y la medianoche de
  * Honduras el servidor ya estaba en el día siguiente: una licencia que renovaba
  * en el mes en curso figuraba VENCIDA seis horas antes de tiempo.
+ *
+ * `fechaEnHonduras`, que salió de ese mismo arreglo, vive ahora en `@/lib/fechas`: la usan RRHH,
+ * Reclamos y las páginas, no sólo IT Manager.
  */
 
-import { ZONA } from '@/lib/formato'
+import { fechaEnHonduras } from '@/lib/fechas'
 
 /** `licenses.renewal_date` es texto 'YYYY-MM' (el formulario usa `type="month"`). */
 export const MES_ISO = /^\d{4}-(0[1-9]|1[0-2])$/
 
 
 const MS_DIA = 86_400_000
-
-const FORMATO_ISO = new Intl.DateTimeFormat('en-CA', {
-  timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit',
-})
-
-/**
- * El día ('YYYY-MM-DD') en que está Honduras en un instante dado.
- *
- * Se apoya en `Intl` con `timeZone` explícito, que ignora la zona del proceso —
- * a diferencia de `getFullYear()`/`getMonth()`/`getDate()`.
- */
-export function fechaEnHonduras(instante: Date = new Date()): string {
-  return FORMATO_ISO.format(instante)
-}
 
 /**
  * Fecha efectiva de la renovación: el ÚLTIMO día de ese mes, como texto ISO.

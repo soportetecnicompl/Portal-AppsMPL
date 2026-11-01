@@ -1,7 +1,7 @@
 import 'server-only'
-import { getSupabase } from '@/lib/supabase/server'
 import { aplicarAlcance, type Alcance } from './alcance'
-import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
+import { type Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { COLUMNAS_COLABORADOR, type Colaborador } from './types'
 
 // ────────────────────────────────────────────────────────────────────────────────
@@ -51,11 +51,10 @@ export async function getColaboradores(
   alcance: Alcance,
   filtros: FiltrosColaborador = {},
 ): Promise<Colaborador[]> {
-  let q = getSupabase().from('employees').select(COLUMNAS_COLABORADOR)
+  const db = clienteConAmbito(ambito)
+  let q = db.tabla('employees', COLUMNAS_COLABORADOR)
 
-  // Los dos filtros van primero y siempre. Estas dos líneas son las únicas que deciden de quién
-  // son las filas: el ámbito la empresa, el alcance la persona.
-  q = aplicarAmbito(q, ambito)
+  // El ámbito ya lo aplicó el cliente. Esta línea es la que decide de qué PERSONAS son las filas.
   q = aplicarAlcance(q, alcance, 'id')
 
   if (!filtros.incluirInactivos) q = q.eq('status', 'active')
@@ -84,8 +83,8 @@ export async function getColaborador(
   alcance: Alcance,
   employeeId: string,
 ): Promise<Colaborador | null> {
-  let q = getSupabase().from('employees').select(COLUMNAS_COLABORADOR).eq('id', employeeId)
-  q = aplicarAmbito(q, ambito)
+  const db = clienteConAmbito(ambito)
+  let q = db.tabla('employees', COLUMNAS_COLABORADOR).eq('id', employeeId)
   q = aplicarAlcance(q, alcance, 'id')
 
   const { data, error } = await q.maybeSingle()
@@ -95,11 +94,8 @@ export async function getColaborador(
 
 /** Cuántas personas ve este usuario. Para los contadores de la portada del módulo. */
 export async function contarColaboradores(ambito: Ambito, alcance: Alcance): Promise<number> {
-  let q = getSupabase()
-    .from('employees')
-    .select('id', { count: 'exact', head: true })
-    .eq('status', 'active')
-  q = aplicarAmbito(q, ambito)
+  const db = clienteConAmbito(ambito)
+  let q = db.tabla('employees', 'id', { count: 'exact', head: true }).eq('status', 'active')
   q = aplicarAlcance(q, alcance, 'id')
 
   const { count, error } = await q

@@ -1,7 +1,8 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { normalizarEmail } from './alcance'
-import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
+import type { Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import type { DirectorioPersona } from './directorio'
 
 /**
@@ -55,13 +56,12 @@ const LIMITE = 2000
 
 export async function getDirectorio(ambito: Ambito, miEmail: string): Promise<DirectorioPersona[]> {
   const sb = getSupabase()
+  const db = clienteConAmbito(ambito)
 
-  let qPersonas = sb.from('employees')
-    .select(COLUMNAS)
+  const qPersonas = db.tabla('employees', COLUMNAS)
     .eq('status', 'active')
     .order('first_name')
     .limit(LIMITE + 1)
-  qPersonas = aplicarAmbito(qPersonas, ambito)
 
   const [{ data, error }, { data: puestos }, { data: departamentos }] = await Promise.all([
     qPersonas,
