@@ -58,6 +58,11 @@ with chequeos as (
          'Una fila sin empresa no la alcanza ningun filtro: no la ve nadie'
 
   union all
+  -- CADUCA: vale mientras nadie se haya trasladado de empresa. El Incremento 4 introduce el
+  -- traslado y, desde la primera persona trasladada, su fila historica conserva la empresa donde
+  -- ocurrio el hecho: es lo correcto por diseno (spec multiempresa §4 grupo 1, "se quedan donde
+  -- ocurrieron"). Desde ahi este chequeo da FALLA sobre datos sanos. En ese momento hay que
+  -- QUITARLO, no "arreglar" los datos.
   select 4,
          'filas cuya empresa difiere de la de su employee_id (las cinco con persona)',
          (select count(*) from rrhh_ausencias t
@@ -79,6 +84,11 @@ with chequeos as (
          'El backfill puso la empresa del empleado; si difiere, alguien lo toco despues o el backfill fallo'
 
   union all
+  -- CADUCA (igual que el #4): vale mientras nadie se haya trasladado de empresa. El Incremento 4
+  -- introduce el traslado y, desde la primera persona trasladada, la fila historica (y sus
+  -- comentarios) conserva la empresa donde ocurrio el hecho: es lo correcto por diseno
+  -- (spec multiempresa §4 grupo 1, "se quedan donde ocurrieron"). Desde ahi este chequeo da FALLA
+  -- sobre datos sanos. En ese momento hay que QUITARLO, no "arreglar" los datos.
   select 5,
          'comentarios cuya empresa difiere de la de su padre',
          (select count(*) from rrhh_comentarios c
