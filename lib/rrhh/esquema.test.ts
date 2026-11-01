@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
+import { esCopiaDeConflicto } from '@/lib/copias-de-conflicto'
 
 /**
  * La premisa del cortafuegos de compensación, verificada contra las MIGRACIONES.
@@ -111,7 +112,8 @@ describe('el esquema de employees', () => {
 
   /** `select('*')` sigue prohibido dentro de lib/rrhh: ahí sí hay listas de columnas que respetar. */
   it('ninguna consulta de lib/rrhh usa select(*)', () => {
-    const archivos = readdirSync('lib/rrhh').filter(f => f.endsWith('.ts') && !f.endsWith('.test.ts'))
+    const archivos = readdirSync('lib/rrhh')
+      .filter(f => f.endsWith('.ts') && !f.endsWith('.test.ts') && !esCopiaDeConflicto(f))
     for (const f of archivos) {
       const fuente = readFileSync(`lib/rrhh/${f}`, 'utf8')
       expect(fuente.includes(".select('*')"), `lib/rrhh/${f} usa select('*')`).toBe(false)
@@ -154,7 +156,7 @@ describe('el padrón se escribe en un solo lugar', () => {
   })
 
   it('ningún componente de IT Manager inserta en employees', () => {
-    for (const f of readdirSync('components/it-manager').filter(f => f.endsWith('.tsx'))) {
+    for (const f of readdirSync('components/it-manager').filter(f => f.endsWith('.tsx') && !esCopiaDeConflicto(f))) {
       const fuente = readFileSync(`components/it-manager/${f}`, 'utf8')
       expect(fuente.includes('createEmployee'), `components/it-manager/${f} crea empleados`).toBe(false)
       expect(fuente.includes("from('employees')"), `components/it-manager/${f} escribe employees`).toBe(false)
@@ -182,6 +184,9 @@ describe('el padrón se escribe en un solo lugar', () => {
     const recorrer = (dir: string) => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {
         if (e.name === 'node_modules' || e.name === '.next' || e.name === '.git') continue
+        // Ver el comentario de lib/copias-de-conflicto.ts: este recorrido es el que más las notaba,
+        // porque mira el repo entero.
+        if (esCopiaDeConflicto(e.name)) continue
         const ruta = `${dir}/${e.name}`
         if (e.isDirectory()) recorrer(ruta)
         else if (/\.tsx?$/.test(e.name) && !e.name.endsWith('.test.ts')) archivos.push(ruta)

@@ -4,7 +4,8 @@ import { Header } from "@/components/header"
 import { PortalCard } from "@/components/portal-card"
 import { portalesRaizVisibles, buscarPortalPorId } from "@/lib/portales"
 import { getPortalUserByEmail } from "@/lib/portal-admin/queries"
-import { Lock, Settings } from "lucide-react"
+import { ErrorBaseInaccesible } from "@/lib/portal-admin/lectura"
+import { Lock, Settings, ServerCrash } from "lucide-react"
 import Link from "next/link"
 
 export default async function PortalesPage({
@@ -20,7 +21,19 @@ export default async function PortalesPage({
   const nombre = session.user.name?.split(" ")[0] ?? "Colaborador"
   const email  = session.user.email
 
-  const portalUser = await getPortalUserByEmail(email)
+  // Se distingue "no tiene módulos" de "no se pudo preguntar". Son dos pantallas distintas porque
+  // piden dos acciones distintas: pedirle acceso a un administrador, o esperar a que la base
+  // vuelva. Antes las dos se veían como "Sin acceso a portales" — ver el bloque de
+  // lib/portal-admin/lectura.ts, que cuenta el día que eso mandó a alguien al lugar equivocado.
+  let portalUser: Awaited<ReturnType<typeof getPortalUserByEmail>> = null
+  let baseInaccesible = false
+  try {
+    portalUser = await getPortalUserByEmail(email)
+  } catch (e) {
+    if (!(e instanceof ErrorBaseInaccesible)) throw e
+    baseInaccesible = true
+  }
+
   const isSuperAdmin = portalUser?.is_super_admin ?? false
   const accessSet = new Set(portalUser?.access?.map(a => a.portal_id) ?? [])
 
@@ -64,7 +77,23 @@ export default async function PortalesPage({
             )}
           </div>
 
-          {visibles.length > 0 ? (
+          {baseInaccesible ? (
+            <div className="text-center bg-ink-0 border border-brand-10 rounded-md p-10">
+              <ServerCrash className="w-10 h-10 text-error-100 mx-auto mb-3" strokeWidth={1.75} aria-hidden />
+              <p className="text-brand-100 font-semibold">No se pudieron consultar tus accesos</p>
+              <p className="text-ink-40 text-sm mt-1 max-w-md mx-auto">
+                Esto no significa que hayas perdido permisos: la base de datos no respondió.
+                Vuelve a cargar la página en un momento.
+              </p>
+              <p className="text-ink-40 text-xs mt-3">
+                Si sigue igual, avisa a{" "}
+                <a href="mailto:soportetecnico@mpl.hn" className="text-brand hover:underline">
+                  soportetecnico@mpl.hn
+                </a>
+                : puede ser que el proyecto de Supabase esté en pausa.
+              </p>
+            </div>
+          ) : visibles.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {visibles.map(portal => (
                 <PortalCard key={portal.id} portal={portal} />
