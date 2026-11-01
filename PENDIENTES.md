@@ -1659,3 +1659,21 @@ El formulario de empleados de IT Manager tenía un campo rotulado «Estado», qu
 Son dos columnas distintas y **nadie deriva una de la otra**: dos escritores sobre la misma columna
 se pisan. Van juntos y rotulados a propósito, porque un «Estado» solo delante de dos desplegables
 es la manera de que alguien mueva el que no era.
+
+---
+
+## Catálogos de RRHH filtra el registro de empresas del grupo (2026-11-01)
+
+`app/portales/rrhh/catalogos/page.tsx:68` llama a `getEmpresas({ incluirInactivas: true })`, que lee
+`rrhh_empresas` **entera, sin ámbito**, y el resultado viaja a `CatalogosView`, que es cliente.
+
+Comprobado en la prueba de aislamiento: en el navegador de un usuario con acceso **solo a AISA**, el
+HTML de esa página contiene la razón social de MPL Asesores y de ACC, y el RTN de MPL. En pantalla
+solo se muestra el conteo ("Empresas 3"), pero los datos están ahí.
+
+**El arreglo es de una línea:** la página ya recibe `empresasDelAmbito` de `requireRrhhPerms()`.
+Usar esa lista en vez de `getEmpresas()`, y el conteo pasa a ser el de las empresas del usuario,
+que además es lo que la tarjeta debería decir.
+
+Los otros llamadores sin ámbito están bien: `/portales/admin/empresas` y `/portales/admin/usuarios`
+son de super admin, y `lib/rrhh/casos/avisos-casos-server.ts` es la corrida diaria del grupo.
