@@ -9,6 +9,7 @@ import { estadoRenovacion } from '@/lib/it-manager/fechas'
 import { moneda } from '@/lib/formato'
 import { generarCsv } from '@/lib/csv'
 import { BotonExportar } from '@/components/it-manager/ui'
+import { usoDeLicencia, FUENTE_EN_LINEA, type ConsumoPorEmpresa } from '@/lib/google/consumo'
 
 interface LicenseWithDays extends License {
   daysUntil: number
@@ -17,7 +18,16 @@ interface LicenseWithDays extends License {
 interface Props {
   allLicenses: LicenseWithDays[]
   empresas: Empresa[]
+  /**
+   * Cuántas asignaciones tiene cada SKU en Google, por empresa. Opcional y vacío por defecto: es un
+   * dato accesorio, y si Google no contestó (o el rol no ve Google) la tarjeta cae al conteo del
+   * portal y lo dice.
+   */
+  consumo?: ConsumoPorEmpresa
 }
+
+/** Sin dato de Google: referencia estable, y nunca un `{}` nuevo por render. */
+const SIN_CONSUMO: ConsumoPorEmpresa = {}
 
 function urgencyBadge(days: number) {
   if (days < 0) return { label: 'Vencida', cls: 'bg-error-10 text-error-150 border border-error-100/20', dot: 'bg-error-100' }
@@ -37,10 +47,14 @@ function SectionHeader({ title, count, accent }: { title: string; count: number;
   )
 }
 
-function LicenseCard({ lic, nombresEmpresa }: { lic: LicenseWithDays; nombresEmpresa: ReadonlyMap<string, string> }) {
+function LicenseCard({ lic, nombresEmpresa, consumo }: { lic: LicenseWithDays; nombresEmpresa: ReadonlyMap<string, string>; consumo: ConsumoPorEmpresa }) {
   const badge = urgencyBadge(lic.daysUntil)
   const annualCost = licAnnualCost(lic) * lic.total_units
   const empresaNombre = nombresEmpresa.get(lic.empresa_id) ?? 'Empresa desconocida'
+  // UNA cifra con su fuente, la misma regla que el módulo de Licencias (`usoDeLicencia`): con dato
+  // de Google manda Google; sin él, el registro del portal y la tarjeta lo dice.
+  const { usadas, fuente } = usoDeLicencia(lic, consumo)
+  const fuenteEnLinea = FUENTE_EN_LINEA[fuente]
 
   return (
     <div className="bg-ink-0 rounded-md border border-brand-10 shadow-2 p-4 flex gap-4 hover:shadow-4 transition-shadow">
@@ -83,10 +97,10 @@ function LicenseCard({ lic, nombresEmpresa }: { lic: LicenseWithDays; nombresEmp
               {lic.payment_method}
             </span>
           )}
-          {(lic.assigned_count ?? 0) > 0 && (
+          {usadas > 0 && (
             <span className="inline-flex items-center gap-1 text-xs text-ink-60">
               <User className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
-              {lic.assigned_count} asignados
+              {usadas} asignados{fuenteEnLinea ? ` ${fuenteEnLinea}` : ''}
             </span>
           )}
         </div>
@@ -97,7 +111,7 @@ function LicenseCard({ lic, nombresEmpresa }: { lic: LicenseWithDays; nombresEmp
 
 type Filter = 'all' | 'overdue' | '30' | '90' | 'upcoming'
 
-export function RenewalsView({ allLicenses, empresas }: Props) {
+export function RenewalsView({ allLicenses, empresas, consumo = SIN_CONSUMO }: Props) {
   const [filter, setFilter] = useState<Filter>('all')
   const [q, setQ] = useState('')
   const nombresEmpresa = nombresDeEmpresa(empresas)
@@ -222,7 +236,7 @@ export function RenewalsView({ allLicenses, empresas }: Props) {
               <SectionHeader title="Vencidas" count={overdue.length} accent="bg-error-100" />
               <div className="space-y-2">
                 {overdue.filter(l => !q || [l.name, l.provider, l.plan, empresaNombre(l)].some(v => v?.toLowerCase().includes(q.toLowerCase()))).map(l => (
-                  <LicenseCard key={l.id} lic={l} nombresEmpresa={nombresEmpresa} />
+                  <LicenseCard key={l.id} lic={l} nombresEmpresa={nombresEmpresa} consumo={consumo} />
                 ))}
               </div>
             </>
@@ -232,7 +246,7 @@ export function RenewalsView({ allLicenses, empresas }: Props) {
               <SectionHeader title="Próximos 30 días" count={due30.length} accent="bg-warning-100" />
               <div className="space-y-2">
                 {due30.filter(l => !q || [l.name, l.provider, l.plan, empresaNombre(l)].some(v => v?.toLowerCase().includes(q.toLowerCase()))).map(l => (
-                  <LicenseCard key={l.id} lic={l} nombresEmpresa={nombresEmpresa} />
+                  <LicenseCard key={l.id} lic={l} nombresEmpresa={nombresEmpresa} consumo={consumo} />
                 ))}
               </div>
             </>
@@ -242,7 +256,7 @@ export function RenewalsView({ allLicenses, empresas }: Props) {
               <SectionHeader title="Próximos 60–90 días" count={due90.length} accent="bg-info-100" />
               <div className="space-y-2">
                 {due90.filter(l => !q || [l.name, l.provider, l.plan, empresaNombre(l)].some(v => v?.toLowerCase().includes(q.toLowerCase()))).map(l => (
-                  <LicenseCard key={l.id} lic={l} nombresEmpresa={nombresEmpresa} />
+                  <LicenseCard key={l.id} lic={l} nombresEmpresa={nombresEmpresa} consumo={consumo} />
                 ))}
               </div>
             </>
@@ -252,7 +266,7 @@ export function RenewalsView({ allLicenses, empresas }: Props) {
               <SectionHeader title="Más de 90 días" count={upcoming.length} accent="bg-success-100" />
               <div className="space-y-2">
                 {upcoming.filter(l => !q || [l.name, l.provider, l.plan, empresaNombre(l)].some(v => v?.toLowerCase().includes(q.toLowerCase()))).map(l => (
-                  <LicenseCard key={l.id} lic={l} nombresEmpresa={nombresEmpresa} />
+                  <LicenseCard key={l.id} lic={l} nombresEmpresa={nombresEmpresa} consumo={consumo} />
                 ))}
               </div>
             </>
@@ -261,7 +275,7 @@ export function RenewalsView({ allLicenses, empresas }: Props) {
       ) : (
         <div className="space-y-2">
           {filtered.map(l => (
-            <LicenseCard key={l.id} lic={l} nombresEmpresa={nombresEmpresa} />
+            <LicenseCard key={l.id} lic={l} nombresEmpresa={nombresEmpresa} consumo={consumo} />
           ))}
         </div>
       )}

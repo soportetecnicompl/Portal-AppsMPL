@@ -11,6 +11,9 @@ import { AsyncActivityFeed } from './activity-feed'
 import { useViewMode, ViewToggle } from './view-toggle'
 import { usePerms } from './permission-context'
 import { moneda } from '@/lib/formato'
+import {
+  usoDeLicencia, ETIQUETA_FUENTE, FUENTE_CSV, type ConsumoPorEmpresa, type SkuConocido,
+} from '@/lib/google/consumo'
 import { generarCsv } from '@/lib/csv'
 import { diasHastaRenovacion, estadoRenovacion } from '@/lib/it-manager/fechas'
 import { BotonCrear, BotonExportar, Modal, Toasts, useConfirm, usePestanas, useToast } from './ui'
@@ -22,12 +25,40 @@ interface Props {
   empresas: Empresa[]
   /** `esConsolidado(ambito)`, resuelto en el servidor. Apaga el alta (§7). */
   consolidado: boolean
+  /**
+   * Cuántas asignaciones tiene cada SKU en Google, por empresa. Opcional y vacío por defecto: es un
+   * dato accesorio, y si Google no contestó (o el rol no ve Google) la lista se pinta igual, sin él.
+   */
+  consumo?: ConsumoPorEmpresa
+  /** Los SKU que Google reporta, para el selector del formulario. */
+  skusConocidos?: SkuConocido[]
 }
 
-function savingsPerYear(l: License): number {
-  const unused = l.total_units - (l.assigned_count ?? 0)
+/**
+ * Lo que se ahorraría al renovar por las unidades sin usar. Devuelve 0 cuando no se puede decir.
+ *
+ * Una licencia de Google (`google_sku_id` presente) sin dato de Google NO se calcula: un ahorro
+ * sobre el registro interno es justo la cifra que no queremos que nadie mire, porque el registro
+ * interno puede decir 0 con todos los puestos ocupados. El 0 hace que ni el distintivo ni el banner
+ * la cuenten.
+ */
+function ahorroPorAnio(l: License, consumo: ConsumoPorEmpresa): number {
+  const { usadas, fuente } = usoDeLicencia(l, consumo)
+  if (fuente === 'portal-sin-google') return 0
+  const unused = l.total_units - usadas
   if (unused <= 0) return 0
   return unused * licAnnualCost(l)
+}
+
+/**
+ * La fuente de la cifra de uso, SIN repetir la cifra (esa ya la dice la barra o el "Uso: n/m"):
+ * un número por licencia, con su fuente visible. No pinta nada para una licencia que no es de
+ * Google, donde el registro del portal es la única fuente.
+ */
+function EtiquetaFuente({ l, consumo }: { l: License; consumo: ConsumoPorEmpresa }) {
+  const etiqueta = ETIQUETA_FUENTE[usoDeLicencia(l, consumo).fuente]
+  if (!etiqueta) return null
+  return <span className="block text-xs text-ink-60">{etiqueta}</span>
 }
 
 function RenewalAlert({ days, name }: { days: number; name: string }) {
@@ -86,12 +117,14 @@ interface FormState {
   name: string; provider: string; plan: string
   billing_cycle: 'annual' | 'monthly'; cost_per_unit: string; total_units: string
   renewal_date: string; payment_method: string; notes: string
+  /** '' = no es una licencia de Google (el esquema lo guarda como null). */
+  google_sku_id: string
 }
 
 const emptyForm: FormState = {
   name: '', provider: '', plan: '',
   billing_cycle: 'annual', cost_per_unit: '', total_units: '1',
-  renewal_date: '', payment_method: '', notes: '',
+  renewal_date: '', payment_method: '', notes: '', google_sku_id: '',
 }
 
 function licenseToForm(l: License): FormState {
@@ -99,7 +132,7 @@ function licenseToForm(l: License): FormState {
     name: l.name, provider: l.provider, plan: l.plan,
     billing_cycle: l.billing_cycle, cost_per_unit: String(l.cost_per_unit),
     total_units: String(l.total_units), renewal_date: l.renewal_date,
-    payment_method: l.payment_method, notes: l.notes,
+    payment_method: l.payment_method, notes: l.notes, google_sku_id: l.google_sku_id ?? '',
   }
 }
 
@@ -163,6 +196,9 @@ function AssignmentsPanel({
         <>
           <div className="px-4 pt-3 pb-2 flex-shrink-0">
             <div className="flex items-center justify-between mb-2">
+              {/* Acá va el registro del portal a propósito, NO el conteo de Google: este panel
+                  administra las filas de `license_assignments` (a quién se la dio el portal), no
+                  cuántos puestos ocupa Google. */}
               <span className="text-xs text-ink-60">
                 {assignedIds.size}/{license.total_units} asignados ·{' '}
                 <span className={available <= 0 ? 'text-error-150 font-semibold' : 'text-success-150 font-semibold'}>
@@ -236,7 +272,7 @@ function AssignmentsPanel({
 }
 
 // ─── Main component ───────────────────────────────────────────
-export function LicensesView({ licenses, employees, empresas, consolidado }: Props) {
+export function LicensesView({ licenses, employees, empresas, consolidado, consumo = {}, skusConocidos = [] }: Props) {
   const router = useRouter()
   const { canCreate, canEdit, canDelete } = usePerms()
   const nombresEmpresa = nombresDeEmpresa(empresas)
@@ -249,14 +285,23 @@ export function LicensesView({ licenses, employees, empresas, consolidado }: Pro
 
   const [licModal, setLicModal] = useState<{ open: boolean; editing: License | null }>({ open: false, editing: null })
   const [form, setForm] = useState<FormState>(emptyForm)
+  // «Otro (escribirlo)» es un modo del selector, no un valor: si fuera un valor del campo, elegirlo
+  // lo vaciaría y el selector volvería a «No es una licencia de Google» sin dejar escribir.
+  const [skuManual, setSkuManual] = useState(false)
 
   const [assignModal, setAssignModal] = useState<{ open: boolean; license: License | null }>({ open: false, license: null })
   const [assignPending, setAssignPending] = useState<string | null>(null)
 
   const [selectedLic, setSelectedLic] = useState<License | null>(null)
 
-  function openNew() { setForm(emptyForm); setLicModal({ open: true, editing: null }) }
-  function openEdit(l: License) { setForm(licenseToForm(l)); setLicModal({ open: true, editing: l }) }
+  function openNew() { setForm(emptyForm); setSkuManual(false); setLicModal({ open: true, editing: null }) }
+  function openEdit(l: License) {
+    const f = licenseToForm(l)
+    // Un SKU que Google no lista (el de un plan que nadie tiene todavía) sólo se puede escribir.
+    setSkuManual(f.google_sku_id !== '' && !skusConocidos.some(s => s.skuId === f.google_sku_id))
+    setForm(f)
+    setLicModal({ open: true, editing: l })
+  }
   function closeModal() { setLicModal({ open: false, editing: null }) }
 
   function setField<K extends keyof FormState>(k: K, v: FormState[K]) {
@@ -271,6 +316,7 @@ export function LicensesView({ licenses, employees, empresas, consolidado }: Pro
       cost_per_unit: parseFloat(form.cost_per_unit) || 0,
       total_units: parseInt(form.total_units) || 1,
       renewal_date: form.renewal_date, payment_method: form.payment_method.trim(), notes: form.notes.trim(),
+      google_sku_id: form.google_sku_id.trim(),
     }
     startTransition(async () => {
       const res = licModal.editing ? await updateLicense(licModal.editing.id, data) : await createLicense(data)
@@ -285,6 +331,8 @@ export function LicensesView({ licenses, employees, empresas, consolidado }: Pro
       titulo: 'Eliminar licencia',
       mensaje: `"${l.name}" se eliminará del catálogo.`,
       consecuencias: [
+        // Registro del portal a propósito: son las filas de `license_assignments` que se van a
+        // borrar con la licencia, no los puestos que Google tenga ocupados.
         `Se revocan sus ${l.assigned_count ?? 0} asignación(es) actuales`,
         'Los tickets vinculados quedan sin licencia asociada',
       ],
@@ -325,7 +373,7 @@ export function LicensesView({ licenses, employees, empresas, consolidado }: Pro
     .sort((a, b) => (a.days ?? 999) - (b.days ?? 999))
 
   // Ahorro total potencial
-  const totalSavings = licenses.reduce((s, l) => s + savingsPerYear(l), 0)
+  const totalSavings = licenses.reduce((s, l) => s + ahorroPorAnio(l, consumo), 0)
 
   return (
     <div>
@@ -383,7 +431,11 @@ export function LicensesView({ licenses, employees, empresas, consolidado }: Pro
               { encabezado: 'Ciclo',             valor: l => (l.billing_cycle === 'monthly' ? 'Mensual' : 'Anual') },
               { encabezado: 'Costo unitario',    valor: l => l.cost_per_unit },
               { encabezado: 'Unidades',          valor: l => l.total_units },
-              { encabezado: 'Asignadas',         valor: l => l.assigned_count ?? 0 },
+              // La misma regla que la pantalla (`usoDeLicencia`): con SKU y dato de Google, el número
+              // de Google. La fuente va en su propia columna para que quien se lleve el archivo sepa
+              // qué está mirando.
+              { encabezado: 'Asignadas',         valor: l => usoDeLicencia(l, consumo).usadas },
+              { encabezado: 'Fuente de asignadas', valor: l => FUENTE_CSV[usoDeLicencia(l, consumo).fuente] },
               { encabezado: 'Costo anual total', valor: l => licAnnualCost(l) * l.total_units },
               { encabezado: 'Renovación',        valor: l => l.renewal_date },
               { encabezado: 'Días para renovar', valor: l => diasHastaRenovacion(l.renewal_date) ?? '' },
@@ -426,15 +478,16 @@ export function LicensesView({ licenses, employees, empresas, consolidado }: Pro
                     </span>
                   </td>
                   <td className="px-4 py-3">
-                    <ProgressBar value={l.assigned_count ?? 0} max={l.total_units} />
-                    <SavingsBadge savings={savingsPerYear(l)} />
+                    <ProgressBar value={usoDeLicencia(l, consumo).usadas} max={l.total_units} />
+                    <EtiquetaFuente l={l} consumo={consumo} />
+                    <SavingsBadge savings={ahorroPorAnio(l, consumo)} />
                   </td>
                   <td className="px-4 py-3 font-mono font-semibold text-brand text-xs">{moneda(licAnnualCost(l) * l.total_units)}</td>
                   <td className="px-4 py-3"><RenewalBadge date={l.renewal_date} /></td>
                   <td className="px-4 py-3 text-xs text-ink-60">{l.payment_method || '—'}</td>
                   <td className="px-4 py-3">
                     <div className="flex gap-1">
-                      {canEdit && <button onClick={() => openEdit(l)} className="p-1.5 rounded-sm bg-page border border-brand-10 text-ink-40 hover:text-ink-100 hover:bg-ink-10 text-sm"><Pencil className="w-4 h-4" strokeWidth={2} aria-hidden /></button>}
+                      {canEdit && <button aria-label={`Editar ${l.name}`} onClick={() => openEdit(l)} className="p-1.5 rounded-sm bg-page border border-brand-10 text-ink-40 hover:text-ink-100 hover:bg-ink-10 text-sm"><Pencil className="w-4 h-4" strokeWidth={2} aria-hidden /></button>}
                       {canDelete && <button onClick={() => handleDelete(l)} className="p-1.5 rounded-sm bg-page border border-brand-10 text-ink-40 hover:text-error-150 hover:bg-error-10 text-sm"><Trash2 className="w-4 h-4" strokeWidth={2} aria-hidden /></button>}
                     </div>
                   </td>
@@ -453,7 +506,7 @@ export function LicensesView({ licenses, employees, empresas, consolidado }: Pro
           )}
           {filtered.map(l => {
             const annual = licAnnualCost(l) * l.total_units
-            const used = l.assigned_count ?? 0
+            const used = usoDeLicencia(l, consumo).usadas
             const pct = l.total_units > 0 ? Math.round((used / l.total_units) * 100) : 0
             const barColor = pct > 90 ? 'bg-error-100' : pct > 70 ? 'bg-warning-100' : 'bg-info-100'
             return (
@@ -477,19 +530,20 @@ export function LicensesView({ licenses, employees, empresas, consolidado }: Pro
                   <div className="h-1.5 bg-ink-10 rounded-full overflow-hidden">
                     <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
                   </div>
+                  <div className="mt-1"><EtiquetaFuente l={l} consumo={consumo} /></div>
                 </div>
                 <div className="flex justify-between text-xs">
                   <span className="text-ink-60">Renueva: <span className={`font-medium ${(() => { const d = diasHastaRenovacion(l.renewal_date); return d !== null && d <= 7 ? 'text-error-150' : d !== null && d <= 30 ? 'text-warning-150' : 'text-brand-100' })()}`}>{l.renewal_date || '—'}</span></span>
                   <span className="font-semibold text-brand">{moneda(annual)}/año</span>
                 </div>
-                {savingsPerYear(l) > 0 && (
-                  <SavingsBadge savings={savingsPerYear(l)} />
+                {ahorroPorAnio(l, consumo) > 0 && (
+                  <SavingsBadge savings={ahorroPorAnio(l, consumo)} />
                 )}
                 <div className="flex gap-1.5 pt-1 border-t border-brand-10">
                   <button onClick={() => openAssignments(l)} className="flex-1 text-xs py-1.5 rounded-sm border border-brand-10 text-ink-60 hover:border-brand-30 hover:text-brand hover:bg-brand-10 transition-colors text-center">
                     <span className="inline-flex items-center justify-center gap-1"><Users className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /> {canEdit ? 'Asignar' : 'Ver'}</span>
                   </button>
-                  {canEdit && <button onClick={() => openEdit(l)} className="px-2.5 py-1.5 rounded-sm border border-brand-10 text-ink-40 hover:border-brand-30 hover:text-ink-100 hover:bg-page transition-colors text-xs"><Pencil className="w-4 h-4" strokeWidth={2} aria-hidden /></button>}
+                  {canEdit && <button aria-label={`Editar ${l.name}`} onClick={() => openEdit(l)} className="px-2.5 py-1.5 rounded-sm border border-brand-10 text-ink-40 hover:border-brand-30 hover:text-ink-100 hover:bg-page transition-colors text-xs"><Pencil className="w-4 h-4" strokeWidth={2} aria-hidden /></button>}
                   {canDelete && <button onClick={() => handleDelete(l)} className="px-2.5 py-1.5 rounded-sm border border-brand-10 text-ink-40 hover:border-error-100/20 hover:text-error-150 hover:bg-error-10 transition-colors text-xs"><Trash2 className="w-4 h-4" strokeWidth={2} aria-hidden /></button>}
                 </div>
               </div>
@@ -506,7 +560,7 @@ export function LicensesView({ licenses, employees, empresas, consolidado }: Pro
             {filtered.length === 0 ? (
               <div className="text-center py-12 text-sm text-ink-60">Sin licencias</div>
             ) : filtered.map(l => {
-              const used = l.assigned_count ?? 0
+              const used = usoDeLicencia(l, consumo).usadas
               return (
                 <button key={l.id} onClick={() => setSelectedLic(l)}
                   className={`w-full flex items-center gap-3 px-3 py-2.5 border-b border-brand-10 transition-colors text-left ${
@@ -540,10 +594,15 @@ export function LicensesView({ licenses, employees, empresas, consolidado }: Pro
                   <div className="flex-1 min-w-0">
                     <p className="font-bold text-brand-100 leading-tight truncate">{selectedLic.name}</p>
                     <p className="text-xs text-ink-60">{selectedLic.provider}{selectedLic.plan ? ` · ${selectedLic.plan}` : ''} · {moneda(licAnnualCost(selectedLic))}/año</p>
-                    {savingsPerYear(selectedLic) > 0 && <div className="mt-1"><SavingsBadge savings={savingsPerYear(selectedLic)} /></div>}
+                    {usoDeLicencia(selectedLic, consumo).fuente !== 'portal' && (
+                      <span className="block text-xs text-ink-60">
+                        Uso: {usoDeLicencia(selectedLic, consumo).usadas}/{selectedLic.total_units} · {ETIQUETA_FUENTE[usoDeLicencia(selectedLic, consumo).fuente]}
+                      </span>
+                    )}
+                    {ahorroPorAnio(selectedLic, consumo) > 0 && <div className="mt-1"><SavingsBadge savings={ahorroPorAnio(selectedLic, consumo)} /></div>}
                   </div>
                   <div className="flex gap-1 flex-shrink-0">
-                    {canEdit && <button onClick={() => openEdit(selectedLic)} className="text-xs px-3 py-1.5 rounded-sm border border-brand-10 text-ink-60 hover:border-brand-30 hover:text-brand hover:bg-brand-10 transition-colors"><Pencil className="w-4 h-4" strokeWidth={2} aria-hidden /></button>}
+                    {canEdit && <button aria-label={`Editar ${selectedLic.name}`} onClick={() => openEdit(selectedLic)} className="text-xs px-3 py-1.5 rounded-sm border border-brand-10 text-ink-60 hover:border-brand-30 hover:text-brand hover:bg-brand-10 transition-colors"><Pencil className="w-4 h-4" strokeWidth={2} aria-hidden /></button>}
                     {canDelete && <button onClick={() => handleDelete(selectedLic)} className="text-xs px-2 py-1.5 rounded-sm border border-brand-10 text-ink-40 hover:border-error-100/20 hover:text-error-150 hover:bg-error-10 transition-colors"><Trash2 className="w-4 h-4" strokeWidth={2} aria-hidden /></button>}
                   </div>
                 </div>
@@ -610,6 +669,41 @@ export function LicensesView({ licenses, employees, empresas, consolidado }: Pro
                 <div className="flex flex-col gap-1.5">
                   <label className="text-xs font-semibold uppercase tracking-wide text-ink-60">Método de Pago</label>
                   <input className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full" value={form.payment_method} onChange={e => setField('payment_method', e.target.value)} />
+                </div>
+                <div className="col-span-2 flex flex-col gap-1.5">
+                  <label htmlFor="lic-sku-google" className="text-xs font-semibold uppercase tracking-wide text-ink-60">SKU de Google</label>
+                  <select
+                    id="lic-sku-google"
+                    className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand w-full bg-ink-0"
+                    value={skuManual ? 'otro' : form.google_sku_id}
+                    onChange={e => {
+                      if (e.target.value === 'otro') { setSkuManual(true); return }
+                      setSkuManual(false)
+                      setField('google_sku_id', e.target.value)
+                    }}
+                  >
+                    <option value="">No es una licencia de Google</option>
+                    {skusConocidos.map(s => (
+                      <option key={s.skuId} value={s.skuId}>{s.skuName || s.skuId}</option>
+                    ))}
+                    <option value="otro">Otro (escribirlo)</option>
+                  </select>
+                  {/* El SKU de una licencia que todavía no tiene a nadie asignado NO aparece en la lista:
+                      esa lista se deriva de las asignaciones. Por eso hace falta poder escribirlo. */}
+                  {skuManual && (
+                    <>
+                      <label htmlFor="lic-sku-google-texto" className="text-xs font-semibold uppercase tracking-wide text-ink-60 mt-1">Escribir el SKU</label>
+                      <input
+                        id="lic-sku-google-texto"
+                        type="text"
+                        className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 w-full"
+                        value={form.google_sku_id}
+                        onChange={e => setField('google_sku_id', e.target.value)}
+                        placeholder="1010020020"
+                      />
+                      <p className="text-xs text-ink-60">El SKU se ve en la consola de Google, en Facturación → Suscripciones.</p>
+                    </>
+                  )}
                 </div>
                 <div className="col-span-2 flex flex-col gap-1.5">
                   <label className="text-xs font-semibold uppercase tracking-wide text-ink-60">Notas</label>

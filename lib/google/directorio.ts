@@ -46,6 +46,7 @@ export interface DatosAlta {
   apellido: string
   contrasena: string
   ou: string
+  cambiarAlIngresar: boolean
 }
 
 export async function crearUsuario(tenant: TenantGoogle, datos: DatosAlta): Promise<UsuarioGoogle> {
@@ -55,7 +56,7 @@ export async function crearUsuario(tenant: TenantGoogle, datos: DatosAlta): Prom
       primaryEmail: datos.correo,
       name: { givenName: datos.nombre, familyName: datos.apellido },
       password: datos.contrasena,
-      changePasswordAtNextLogin: true,
+      changePasswordAtNextLogin: datos.cambiarAlIngresar,
       orgUnitPath: datos.ou,
     }),
   })

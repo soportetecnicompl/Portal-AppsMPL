@@ -17,6 +17,7 @@ import { hijosDe, etiquetaEquipo } from '@/lib/it-manager/vinculos'
 import { BotonExportar, Field, INP, InfoRow, Modal, Toasts, useConfirm, usePestanas, useToast } from './ui'
 import { PanelCuentaGoogle } from './google/panel-cuenta'
 import { puedeGoogle } from '@/lib/google/permisos'
+import { puestosDeLicencia, FUENTE_DE_PUESTOS_EN_LINEA, type ConsumoPorEmpresa } from '@/lib/google/consumo'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
 import { Button } from '@/components/ui/button'
 
@@ -75,7 +76,16 @@ interface Props {
   allAssignments: Assignment[]
   /** Catálogo de RRHH. El departamento dejó de ser texto libre: ver el select de abajo. */
   departamentos: Departamento[]
+  /**
+   * Cuántas asignaciones tiene cada SKU en Google, por empresa. Opcional y vacío por defecto: es un
+   * dato accesorio, y si Google no contestó (o el rol no ve Google) «Asignar licencia» cae al
+   * conteo interno, etiquetado, y NUNCA esconde una licencia por no haber podido leer Google.
+   */
+  consumo?: ConsumoPorEmpresa
 }
+
+/** Sin dato de Google: referencia estable, y nunca un `{}` nuevo por render. */
+const SIN_CONSUMO: ConsumoPorEmpresa = {}
 
 /**
  * Sin 'create': el alta del padrón se hace en RRHH desde el Incremento 3.
@@ -107,6 +117,8 @@ interface PanelProps {
   empLicenses: License[]
   availableAssets: Asset[]
   assignableLicenses: License[]
+  /** El consumo de Google con el que se rotulan los puestos disponibles; ver `Props.consumo`. */
+  consumo?: ConsumoPorEmpresa
   quickAsset: string
   setQuickAsset: (v: string) => void
   quickLicense: string
@@ -122,6 +134,7 @@ interface PanelProps {
 /** Se exporta para que employees-view.test.tsx pruebe el juego de pestañas por rol renderizando. */
 export function EmployeeDetailPanel(p: PanelProps) {
   const { selected, viewTab, setViewTab, empAssets, empLicenses, availableAssets, assignableLicenses, compact } = p
+  const consumo = p.consumo ?? SIN_CONSUMO
   const { canEdit, role } = usePerms()
   const veGoogle = puedeGoogle(role, 'ver')
   const pestanas = veGoogle ? PESTANAS_CON_GOOGLE : PESTANAS_BASE
@@ -301,10 +314,16 @@ export function EmployeeDetailPanel(p: PanelProps) {
                   <select className={`${INP} flex-1`} value={p.quickLicense} onChange={e => p.setQuickLicense(e.target.value)}>
                     <option value="">— Seleccionar licencia —</option>
                     {assignableLicenses.map(l => {
-                      const slots = l.total_units - (l.assigned_count ?? 0)
+                      // "Disponibles" es una afirmación sobre puestos: se ofrece sólo si las DOS fuentes
+                      // tienen lugar (Google, si hay dato, y el registro del portal, contra el que el
+                      // servidor valida el cupo) y se etiqueta con la que limita (`puestosDeLicencia`).
+                      // Sin cupo NO desaparece: queda deshabilitada y dice por qué.
+                      const { disponibles: slots, llena, fuente } = puestosDeLicencia(l, consumo)
+                      const fuenteEnLinea = FUENTE_DE_PUESTOS_EN_LINEA[fuente]
+                      const detalle = fuenteEnLinea ? ` ${fuenteEnLinea}` : ''
                       return (
-                        <option key={l.id} value={l.id}>
-                          {l.name}{l.plan ? ` · ${l.plan}` : ''} ({slots} disponible{slots !== 1 ? 's' : ''})
+                        <option key={l.id} value={l.id} disabled={llena}>
+                          {l.name}{l.plan ? ` · ${l.plan}` : ''} ({llena ? `sin cupo${detalle}` : `${slots} disponible${slots !== 1 ? 's' : ''}${detalle}`})
                         </option>
                       )
                     })}
@@ -332,7 +351,7 @@ export function EmployeeDetailPanel(p: PanelProps) {
 }
 
 // ─── Main component ───────────────────────────────────────────
-export function EmployeesView({ employees, assets, licenses, allAssignments, departamentos }: Props) {
+export function EmployeesView({ employees, assets, licenses, allAssignments, departamentos, consumo = SIN_CONSUMO }: Props) {
   const router = useRouter()
   const { canCreate, canEdit, canDelete } = usePerms()
   const [isPending, startTransition] = useTransition()
@@ -364,7 +383,10 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
   const empLicenseIds = selected ? allAssignments.filter(a => a.employee_id === selected.id).map(a => a.license_id) : []
   const empLicenses = licenses.filter(l => empLicenseIds.includes(l.id))
   const availableAssets = assets.filter(a => a.status === 'available')
-  const assignableLicenses = licenses.filter(l => !empLicenseIds.includes(l.id) && (l.assigned_count ?? 0) < l.total_units)
+  // Las llenas NO se esconden: se listan deshabilitadas y explicadas (ver el <option>), porque quien
+  // sabe que la licencia existe no tiene cómo entender por qué no está. Lo que decide si se puede
+  // elegir es `puestosDeLicencia(...).llena`, no esta lista.
+  const assignableLicenses = licenses.filter(l => !empLicenseIds.includes(l.id))
 
   function openEdit(e: Employee) {
     setForm({
@@ -461,7 +483,7 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
     selected: selected!,
     viewTab, setViewTab,
     empAssets, empLicenses,
-    availableAssets, assignableLicenses,
+    availableAssets, assignableLicenses, consumo,
     quickAsset, setQuickAsset,
     quickLicense, setQuickLicense,
     onUnassignAsset: handleUnassignAsset,

@@ -10,9 +10,11 @@ import {
   crearUsuario, obtenerUsuario, actualizarUsuario,
   cerrarSesiones as cerrarSesionesApi, generarCodigos as generarCodigosApi,
 } from '@/lib/google/directorio'
+import { asignarLicencia, quitarLicencia } from '@/lib/google/licencias-escritura'
+import { leerAsignacionesOFallar, invalidarCacheDeLicencias } from '@/lib/google/licencias'
 import { proponerCorreo } from '@/lib/google/correo'
 import { generarContrasena } from '@/lib/google/contrasena'
-import type { TenantGoogle, UsuarioGoogle } from '@/lib/google/tipos'
+import { LARGO_MAXIMO_NOTA, type TenantGoogle, type UsuarioGoogle } from '@/lib/google/tipos'
 
 // Se REUSAN los contratos de actions.ts en vez de redeclararlos: dos definiciones del mismo tipo
 // en el mismo módulo divergen en cuanto alguien toque una.
@@ -76,6 +78,35 @@ async function empleadoYTenant(
   return { empleado, tenant, db }
 }
 
+/**
+ * Resuelve la contraseña y describe el modo elegido.
+ *
+ * Los dos valores por defecto los pone ACÁ, no el formulario: un cliente que omita el dato
+ * obtiene el camino seguro, y para aflojarlo hay que pedirlo explícito.
+ *
+ * El texto no es decoración: es lo único que queda en la bitácora sobre una elección que puede
+ * dejar al operador conociendo una contraseña que la persona va a seguir usando.
+ */
+function resolverContrasena(
+  escrita: string | undefined,
+  cambiarAlIngresar: boolean | undefined,
+): { error: string } | { contrasena: string; generada: boolean; cambiar: boolean; modo: string } {
+  const cambiar = cambiarAlIngresar ?? true
+  const limpia = escrita?.trim()
+
+  if (escrita !== undefined && !limpia) {
+    return { error: 'La contraseña no puede estar vacía. Dejá el campo sin tocar si querés que se genere una.' }
+  }
+
+  const generada = !limpia
+  const contrasena = limpia ?? generarContrasena()
+  const modo =
+    `${generada ? 'generada' : 'escrita a mano'}, ` +
+    `${cambiar ? 'con cambio obligatorio' : 'sin cambio obligatorio'}`
+
+  return { contrasena, generada, cambiar, modo }
+}
+
 /** Lo que hay que mostrar en el formulario de alta antes de que el admin confirme. */
 export async function correoSugerido(
   employeeId: string,
@@ -107,9 +138,13 @@ export async function altaGoogle(entrada: {
   employeeId: string
   correo: string
   ou?: string
+  contrasena?: string
+  cambiarAlIngresar?: boolean
 }): Promise<ResultadoCon<{
   correo: string
   contrasena: string
+  /** `true` si la generó el servidor; `false` si vino escrita a mano. */
+  generada: boolean
   /**
    * El correo que tiene la FICHA del empleado, y SOLO cuando difiere del que se acaba de crear.
    *
@@ -128,6 +163,10 @@ export async function altaGoogle(entrada: {
   try {
     const { email: actor, ambito } = await requireAccionGoogle('alta')
 
+    // Antes de leer nada: una contraseña vacía no tiene por qué costar una consulta.
+    const elegida = resolverContrasena(entrada.contrasena, entrada.cambiarAlIngresar)
+    if ('error' in elegida) return { error: elegida.error }
+
     const ctx = await empleadoYTenant(entrada.employeeId, ambito)
     if ('error' in ctx) return { error: ctx.error }
     const { empleado, tenant, db } = ctx
@@ -137,13 +176,13 @@ export async function altaGoogle(entrada: {
       return { error: `El correo tiene que terminar en @${tenant.dominio}` }
     }
 
-    const contrasena = generarContrasena()
     await crearUsuario(tenant, {
       correo,
       nombre: empleado.first_name,
       apellido: empleado.last_name,
-      contrasena,
+      contrasena: elegida.contrasena,
       ou: entrada.ou?.trim() || tenant.ou_por_defecto,
+      cambiarAlIngresar: elegida.cambiar,
     })
 
     // Se completa el correo del empleado SOLO si estaba vacío: si ya tenía otro, esa diferencia la
@@ -178,13 +217,20 @@ export async function altaGoogle(entrada: {
     await logActivity(
       db, empleado.empresa_id, actor, 'google_user_create',
       distinto
-        ? `Cuenta de Google creada: ${correo} (la ficha del empleado dice ${correoFicha})`
-        : `Cuenta de Google creada: ${correo}`,
+        ? `Cuenta de Google creada: ${correo} (${elegida.modo}; la ficha del empleado dice ${correoFicha})`
+        : `Cuenta de Google creada: ${correo} (${elegida.modo})`,
       { employeeId: empleado.id },
     )
     await revalidate()
 
-    return { data: { correo, contrasena, ...(distinto ? { correoFicha } : {}) } }
+    return {
+      data: {
+        correo,
+        contrasena: elegida.contrasena,
+        generada: elegida.generada,
+        ...(distinto ? { correoFicha } : {}),
+      },
+    }
   } catch (e) {
     return { error: (e as Error).message }
   }
@@ -231,10 +277,33 @@ async function cuentaExistente(
 
 export async function suspenderGoogle(entrada: {
   employeeId: string
+  nota: string
   cerrarSesiones?: boolean
+  /** Además de suspender, quita la licencia asignada. Sin esto, la licencia se sigue cobrando. */
+  liberarLicencia?: boolean
 }): Promise<Resultado> {
   try {
     const { email: actor, ambito } = await requireAccionGoogle('suspender')
+    // Liberar es OTRA acción con su propio permiso: hoy lo tienen los mismos roles que suspender,
+    // pero no son lo mismo, y este parámetro es la puerta por la que se ejerce el segundo. Se
+    // comprueba antes de tocar nada, para no suspender y después negarse a la mitad.
+    if (entrada.liberarLicencia) await requireAccionGoogle('quitar_licencia')
+
+    // Validar la nota ANTES de `cuentaExistente`: una nota vacía no debe costar una lectura contra
+    // Google (ni la búsqueda del empleado, ni `obtenerUsuario` que trae la cuenta). La restricción
+    // es que la validación cierre el camino sin salir a la red.
+    const nota = entrada.nota?.trim()
+    if (!nota) {
+      return { error: 'Escribí el motivo de la suspensión: queda en el historial y es lo que explica por qué se hizo.' }
+    }
+    // El tope del formulario (`maxLength`) no protege nada: esto es un endpoint, y quien tenga el
+    // permiso puede mandar la nota que quiera. Sobre la nota ya recortada, que es la que se guarda.
+    if (nota.length > LARGO_MAXIMO_NOTA) {
+      return {
+        error: `El motivo es demasiado largo (${nota.length} caracteres): el máximo es ${LARGO_MAXIMO_NOTA}. ` +
+          'Resumilo; queda en el historial.',
+      }
+    }
 
     const ctx = await cuentaExistente(entrada.employeeId, ambito)
     if ('error' in ctx) return { error: ctx.error }
@@ -242,11 +311,15 @@ export async function suspenderGoogle(entrada: {
     await actualizarUsuario(ctx.tenant, ctx.correo, { suspended: true })
     await logActivity(
       ctx.db, ctx.empleado.empresa_id, actor, 'google_user_suspend',
-      `Cuenta de Google suspendida: ${ctx.correo}`, { employeeId: ctx.empleado.id },
+      `Cuenta de Google suspendida: ${ctx.correo} — ${nota}`, { employeeId: ctx.empleado.id },
     )
 
-    // Suspender no cierra las sesiones abiertas de inmediato en todos los productos. Si este paso
-    // falla, la suspensión YA ocurrió: el mensaje tiene que decirlo o parece que no pasó nada.
+    // Desde acá la suspensión YA ocurrió. Cada paso opcional que falle se acumula en vez de cortar:
+    // el siguiente se intenta igual (la licencia es lo que cuesta plata), y el mensaje final tiene
+    // que decir que la cuenta quedó suspendida, o parece que no pasó nada y se reintenta.
+    const fallos: string[] = []
+
+    // Suspender no cierra las sesiones abiertas de inmediato en todos los productos.
     if (entrada.cerrarSesiones) {
       try {
         await cerrarSesionesApi(ctx.tenant, ctx.correo)
@@ -255,11 +328,56 @@ export async function suspenderGoogle(entrada: {
           `Sesiones cerradas: ${ctx.correo}`, { employeeId: ctx.empleado.id },
         )
       } catch (e) {
-        await revalidate()
-        return {
-          error: `La cuenta quedó suspendida, pero no se pudieron cerrar sus sesiones abiertas: ${(e as Error).message}`,
-        }
+        fallos.push(`no se pudieron cerrar sus sesiones abiertas: ${(e as Error).message}`)
       }
+    }
+
+    // Suspender NO libera la licencia: un suspendido se cobra igual que un activo (§5.3). Quitarla
+    // es una operación aparte, y por eso deja su propio renglón en la bitácora.
+    if (entrada.liberarLicencia) {
+      try {
+        // La lectura ESTRICTA, no `asignacionesDeTenant`: esa devuelve un mapa vacío si Google falla,
+        // y "no pude leer" se vería igual que "no tiene licencia" — diríamos éxito sin quitar nada.
+        const licencias = await leerAsignacionesOFallar(ctx.tenant)
+        const asignada = licencias.get(ctx.correo)
+
+        // Dos casos que NO son lo mismo. SIN asignación en el mapa: la persona no tiene licencia,
+        // el resultado deseado ya está y no es un fallo. CON asignación pero sin id (Google a veces
+        // no lo manda): SÍ tiene licencia y no se sabe cuál quitar, así que decir éxito mentiría —
+        // se seguiría facturando. Mismo criterio que la ficha, que manda a admin.google.com.
+        if (asignada && !asignada.skuId) {
+          fallos.push(
+            'no se pudo liberar su licencia porque Google no informó su identificador: ' +
+            'quitala desde admin.google.com.',
+          )
+        } else if (asignada?.skuId) {
+          let quitada = false
+          try {
+            quitada = await quitarLicencia(ctx.tenant, asignada.skuId, ctx.correo)
+          } finally {
+            // También si falla: un tiempo de espera agotado puede haber quitado igual, y la caché
+            // vieja haría que la ficha mintiera.
+            invalidarCacheDeLicencias(ctx.tenant)
+          }
+          // Sólo se registra si realmente se quitó. Entre la lectura de arriba y este DELETE otro
+          // operador (o el admin de Google) pudo haberla quitado: el 404 se perdona como éxito y NO
+          // deja renglón, porque sería un hecho inventado en la bitácora de auditoría.
+          if (quitada) {
+            await logActivity(
+              ctx.db, ctx.empleado.empresa_id, actor, 'google_license_revoke',
+              `Licencia de Google liberada al suspender: ${asignada.skuId} de ${ctx.correo}`,
+              { employeeId: ctx.empleado.id },
+            )
+          }
+        }
+      } catch (e) {
+        fallos.push(`no se pudo liberar su licencia: ${(e as Error).message}`)
+      }
+    }
+
+    if (fallos.length > 0) {
+      await revalidate()
+      return { error: `La cuenta quedó suspendida, pero ${fallos.join('. Además, ')}` }
     }
 
     await revalidate()
@@ -308,34 +426,39 @@ export async function cerrarSesionesGoogle(entrada: { employeeId: string }): Pro
 }
 
 /**
- * Contraseña nueva, con cambio obligatorio al ingresar.
+ * Contraseña nueva: generada o escrita a mano, con cambio obligatorio al ingresar por defecto.
  *
  * Vuelve en `data` y muere ahí: la pantalla la muestra una vez con botón de copiar. Si se pierde,
  * se resetea de nuevo —cuesta un clic—, que es mucho mejor que guardarla en algún lado.
  */
 export async function resetearGoogle(entrada: {
   employeeId: string
-}): Promise<ResultadoCon<{ correo: string; contrasena: string }>> {
+  contrasena?: string
+  cambiarAlIngresar?: boolean
+}): Promise<ResultadoCon<{ correo: string; contrasena: string; generada: boolean }>> {
   try {
     const { email: actor, ambito } = await requireAccionGoogle('resetear')
+
+    const elegida = resolverContrasena(entrada.contrasena, entrada.cambiarAlIngresar)
+    if ('error' in elegida) return { error: elegida.error }
 
     const ctx = await cuentaExistente(entrada.employeeId, ambito)
     if ('error' in ctx) return { error: ctx.error }
 
-    const contrasena = generarContrasena()
     await actualizarUsuario(ctx.tenant, ctx.correo, {
-      password: contrasena,
-      changePasswordAtNextLogin: true,
+      password: elegida.contrasena,
+      changePasswordAtNextLogin: elegida.cambiar,
     })
 
-    // Se registra el HECHO, nunca el secreto.
+    // Se registra el HECHO y el MODO, nunca el secreto.
     await logActivity(
       ctx.db, ctx.empleado.empresa_id, actor, 'google_password_reset',
-      `Contraseña de Google restablecida: ${ctx.correo}`, { employeeId: ctx.empleado.id },
+      `Contraseña de Google restablecida: ${ctx.correo} (${elegida.modo})`,
+      { employeeId: ctx.empleado.id },
     )
     await revalidate()
 
-    return { data: { correo: ctx.correo, contrasena } }
+    return { data: { correo: ctx.correo, contrasena: elegida.contrasena, generada: elegida.generada } }
   } catch (e) {
     return { error: (e as Error).message }
   }
@@ -369,6 +492,83 @@ export async function codigosGoogle(entrada: {
     )
 
     return { data: { correo: ctx.correo, codigos } }
+  } catch (e) {
+    return { error: (e as Error).message }
+  }
+}
+
+/**
+ * Asignar y quitar una licencia de Google comparten forma; lo que cambia es el permiso, la llamada
+ * y lo que queda en el historial. Las dos exigen `requireAccionGoogle` PRIMERO: el permiso es la
+ * única puerta, no una validación de formulario.
+ */
+export async function asignarLicenciaGoogle(entrada: {
+  employeeId: string
+  skuId: string
+}): Promise<Resultado> {
+  try {
+    const { email: actor, ambito } = await requireAccionGoogle('asignar_licencia')
+
+    // Antes de `cuentaExistente`, igual que la nota de `suspenderGoogle`: un SKU vacío no debe
+    // costar la búsqueda del empleado ni la lectura de la cuenta contra Google.
+    const skuId = entrada.skuId?.trim()
+    if (!skuId) return { error: 'Elegí qué licencia asignar.' }
+
+    const ctx = await cuentaExistente(entrada.employeeId, ambito)
+    if ('error' in ctx) return { error: ctx.error }
+
+    try {
+      await asignarLicencia(ctx.tenant, skuId, ctx.correo)
+    } finally {
+      // DESPUÉS de escribir, y también si falló (ver `suspenderGoogle`): la ficha que se refresca
+      // a continuación no puede leer el mapa cacheado de antes de la asignación.
+      invalidarCacheDeLicencias(ctx.tenant)
+    }
+    await logActivity(
+      ctx.db, ctx.empleado.empresa_id, actor, 'google_license_assign',
+      `Licencia de Google asignada: ${skuId} a ${ctx.correo}`, { employeeId: ctx.empleado.id },
+    )
+    await revalidate()
+    return { success: true }
+  } catch (e) {
+    return { error: (e as Error).message }
+  }
+}
+
+export async function quitarLicenciaGoogle(entrada: {
+  employeeId: string
+  skuId: string
+}): Promise<Resultado> {
+  try {
+    const { email: actor, ambito } = await requireAccionGoogle('quitar_licencia')
+
+    const skuId = entrada.skuId?.trim()
+    if (!skuId) return { error: 'Elegí qué licencia quitar.' }
+
+    const ctx = await cuentaExistente(entrada.employeeId, ambito)
+    if ('error' in ctx) return { error: ctx.error }
+
+    let quitada = false
+    try {
+      quitada = await quitarLicencia(ctx.tenant, skuId, ctx.correo)
+    } finally {
+      // Para que la ficha refrescada no siga mostrando "Quitar licencia" (ver `invalidarCacheDeLicencias`).
+      invalidarCacheDeLicencias(ctx.tenant)
+    }
+
+    // El invariante de la bitácora: `google_license_revoke` significa "se quitó una licencia".
+    // `quitarLicencia` perdona el 404 (no había nada que quitar) y eso sigue siendo un éxito para
+    // quien lo pidió, pero NO deja renglón. Esto no lo garantiza la UI (el botón desaparece cuando
+    // la ficha relee en vivo): una Server Action exportada es un endpoint POST invocable, y dos
+    // pestañas abiertas o dos operadores a la vez pasan por encima de cualquier botón.
+    if (quitada) {
+      await logActivity(
+        ctx.db, ctx.empleado.empresa_id, actor, 'google_license_revoke',
+        `Licencia de Google quitada: ${skuId} a ${ctx.correo}`, { employeeId: ctx.empleado.id },
+      )
+    }
+    await revalidate()
+    return { success: true }
   } catch (e) {
     return { error: (e as Error).message }
   }

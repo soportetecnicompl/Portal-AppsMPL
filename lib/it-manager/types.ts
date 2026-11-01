@@ -39,6 +39,8 @@ export type ActivityType =
   | 'google_password_reset'
   | 'google_codes_generate'
   | 'google_signout'
+  | 'google_license_assign'
+  | 'google_license_revoke'
   | 'google_calendar_config'
 
 export interface Employee {
@@ -127,6 +129,14 @@ export interface License {
   renewal_date: string
   payment_method: string
   notes: string
+  /**
+   * SKU de Google al que corresponde esta licencia, o `null`.
+   *
+   * Es el puente entre lo que el operador declara (cuántos puestos compró, cuánto cuestan) y lo
+   * que Google sabe (quién los tiene). Sin él, el módulo de Licencias no puede mostrar consumo
+   * real. Ver §7.3 del diseño.
+   */
+  google_sku_id: string | null
   created_at: string
   updated_at: string
   assigned_count?: number

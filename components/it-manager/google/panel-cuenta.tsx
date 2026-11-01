@@ -13,6 +13,10 @@ export interface EstadoCuentaGoogle {
   ultimoAcceso?: string | null
   ou?: string
   licencia?: string | null
+  skuId?: string | null
+  /** La Licensing API no contestó: `licencia` y `skuId` son `null` por falta de dato, no por falta de licencia. */
+  licenciaNoLeida?: boolean
+  skusDisponibles?: { skuId: string; skuName: string }[]
 }
 
 const fmt = new Intl.DateTimeFormat('es-HN', {
@@ -101,7 +105,11 @@ export function PanelCuentaGoogle({ employeeId }: { employeeId: string }) {
         <dd>{datos.ou}</dd>
 
         <dt className="text-gray-500">Licencia</dt>
-        <dd>{datos.licencia ?? 'Sin licencia asignada'}</dd>
+        <dd>
+          {datos.licenciaNoLeida
+            ? <span className="text-amber-800">No se pudo consultar la licencia</span>
+            : (datos.licencia ?? 'Sin licencia asignada')}
+        </dd>
       </dl>
 
       <AccionesCuentaGoogle employeeId={employeeId} estado={datos} alRefrescar={reintentar} />

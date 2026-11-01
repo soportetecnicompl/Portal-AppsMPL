@@ -2,14 +2,15 @@ import { getEmployees, getAssets, getLicenses } from '@/lib/it-manager/queries'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { getDepartamentos } from '@/lib/rrhh/catalogos'
 import { requireITManagerPerms } from '@/lib/it-manager/guard'
+import { leerConsumoGoogle } from '@/lib/google/consumo-lectura'
 import { EmployeesView } from '@/components/it-manager/employees-view'
 
 export default async function EmployeesPage() {
   // El ámbito ya viaja en el contexto de IT Manager desde la Task 10 del multiempresa: esta
   // página consume el catálogo `getDepartamentos` de RRHH, que también lo exige.
-  const { ambito } = await requireITManagerPerms()
+  const { perms, ambito } = await requireITManagerPerms()
 
-  const [employees, assets, licenses, assignRes, departamentos] = await Promise.all([
+  const [employees, assets, licenses, assignRes, departamentos, { consumo }] = await Promise.all([
     getEmployees(ambito),
     getAssets(ambito),
     getLicenses(ambito),
@@ -21,6 +22,9 @@ export default async function EmployeesPage() {
     // desnormaliza el nombre del catálogo a employees.dept, así que lo que se teclee a mano se
     // pierde en el mismo guardado.
     getDepartamentos(ambito),
+    // Cuántos puestos quedan de cada licencia de Google, según Google. Dato accesorio: nunca lanza,
+    // y sin él «Asignar licencia» cae al conteo interno etiquetado, sin esconder nada.
+    leerConsumoGoogle(perms.role, ambito),
   ])
 
   const allAssignments = assignRes.data ?? []
@@ -39,6 +43,7 @@ export default async function EmployeesPage() {
         assets={assets}
         licenses={licenses}
         allAssignments={allAssignments}
+        consumo={consumo}
         departamentos={departamentos}
       />
     </div>

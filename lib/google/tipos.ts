@@ -1,3 +1,12 @@
+/**
+ * Largo máximo de la nota de una suspensión. La nota se copia a la bitácora, que es de todos.
+ *
+ * Vive acá para que el campo del formulario (`maxLength`) y la Server Action usen el MISMO número:
+ * el del navegador es una comodidad, el del servidor es el que vale — una Server Action exportada
+ * es un endpoint que se invoca por POST sin pasar por el formulario.
+ */
+export const LARGO_MAXIMO_NOTA = 500
+
 /** Una empresa y su tenant de Google Workspace. Fila de `google_tenants`. */
 export interface TenantGoogle {
   id: string
@@ -43,3 +52,5 @@ export type AccionGoogle =
   | 'resetear'
   | 'codigos'
   | 'cerrar_sesiones'
+  | 'asignar_licencia'
+  | 'quitar_licencia'

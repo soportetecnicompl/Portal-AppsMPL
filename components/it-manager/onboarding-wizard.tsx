@@ -12,6 +12,7 @@ import { moneda } from '@/lib/formato'
 import { hijosDe, etiquetaEquipo } from '@/lib/it-manager/vinculos'
 import type { Employee, Asset, License } from '@/lib/it-manager/types'
 import type { ProcesoParaIt } from '@/lib/rrhh/procesos-server'
+import { puestosDeLicencia, FUENTE_DE_PUESTOS_EN_LINEA, type ConsumoPorEmpresa } from '@/lib/google/consumo'
 import { Button } from '@/components/ui/button'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
 
@@ -31,7 +32,17 @@ interface Props {
    * el carril de IT: el avance del carril de RRHH no es asunto de este portal.
    */
   procesos: ProcesoParaIt[]
+  /**
+   * Cuántas asignaciones tiene cada SKU en Google, por empresa. Opcional y vacío por defecto: es un
+   * dato accesorio, y si Google no contestó (o el rol no ve Google) el paso de licencias cae al
+   * conteo interno, etiquetado, y NUNCA deja una licencia sin poder elegirse por no haber podido
+   * leer Google.
+   */
+  consumo?: ConsumoPorEmpresa
 }
+
+/** Sin dato de Google: referencia estable, y nunca un `{}` nuevo por render. */
+const SIN_CONSUMO: ConsumoPorEmpresa = {}
 
 const STEPS = ['Empleado', 'Equipos', 'Licencias', 'Resumen']
 
@@ -44,7 +55,7 @@ const STEPS = ['Empleado', 'Equipos', 'Licencias', 'Resumen']
  * jefatura. Por decisión de MPL el padrón se escribe en RRHH y este portal lo consume; acá se
  * elige a quién, no se inventa.
  */
-export function OnboardingWizard({ employees, availableAssets, licenses, empresas, procesos }: Props) {
+export function OnboardingWizard({ employees, availableAssets, licenses, empresas, procesos, consumo = SIN_CONSUMO }: Props) {
   const router = useRouter()
   const nombresEmpresa = nombresDeEmpresa(empresas)
   const [step, setStep] = useState(1)
@@ -313,8 +324,12 @@ export function OnboardingWizard({ employees, availableAssets, licenses, empresa
             </p>
             <div className="flex flex-col gap-2">
               {licenses.map(l => {
-                const avail = l.total_units - (l.assigned_count ?? 0)
-                const isFull = avail <= 0
+                // Acá la cifra no es sólo texto: `isFull` apaga el clic. Se ofrece sólo si las DOS
+                // fuentes tienen lugar (Google, si hay dato, y el registro del portal, contra el que
+                // el servidor valida el cupo) y se etiqueta con la que limita; sin dato de Google,
+                // el conteo interno etiquetado — ver `puestosDeLicencia`.
+                const { disponibles: avail, llena: isFull, fuente } = puestosDeLicencia(l, consumo)
+                const fuenteEnLinea = FUENTE_DE_PUESTOS_EN_LINEA[fuente]
                 const sel = selectedLicenses.includes(l.id)
                 return (
                   <div
@@ -335,8 +350,8 @@ export function OnboardingWizard({ employees, availableAssets, licenses, empresa
                       <div className="text-sm font-medium text-brand-100">{l.name} <span className="text-ink-60 font-normal">{l.plan}</span></div>
                       <div className="text-xs text-ink-60">
                         {l.provider} · {nombresEmpresa.get(l.empresa_id) ?? 'Empresa desconocida'} · {isFull
-                          ? <span className="text-error-100">Sin cupo</span>
-                          : `${avail}/${l.total_units} disponibles`}
+                          ? <span className="text-error-100">Sin cupo{fuenteEnLinea ? ` ${fuenteEnLinea}` : ''}</span>
+                          : `${avail}/${l.total_units} disponibles${fuenteEnLinea ? ` ${fuenteEnLinea}` : ''}`}
                       </div>
                     </div>
                     <div className="text-xs font-semibold text-brand flex-shrink-0">

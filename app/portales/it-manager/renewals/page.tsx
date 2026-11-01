@@ -2,10 +2,13 @@ import { getLicenses } from '@/lib/it-manager/queries'
 import { requireITManagerPerms } from '@/lib/it-manager/guard'
 import { RenewalsView } from '@/components/it-manager/renewals-view'
 import { diasHastaRenovacion } from '@/lib/it-manager/fechas'
+import { leerConsumoGoogle } from '@/lib/google/consumo-lectura'
 
 export default async function RenewalsPage() {
-  const { ambito, empresas } = await requireITManagerPerms()
-  const licenses = await getLicenses(ambito)
+  const { perms, ambito, empresas } = await requireITManagerPerms()
+  // El consumo de Google es un dato accesorio: `leerConsumoGoogle` nunca lanza, y sin él la tarjeta
+  // cae al conteo del portal etiquetado. Va en paralelo: no depende de las licencias.
+  const [licenses, { consumo }] = await Promise.all([getLicenses(ambito), leerConsumoGoogle(perms.role, ambito)])
 
   // La renovación es el último día del mes indicado (ver lib/it-manager/fechas).
   // El cálculo anterior vivía aquí duplicado y daba por vencida toda licencia
@@ -28,7 +31,7 @@ export default async function RenewalsPage() {
           {due30.length} en los próximos 30 días · {due90.length} en los próximos 90 días
         </p>
       </div>
-      <RenewalsView allLicenses={withDays} empresas={empresas} />
+      <RenewalsView allLicenses={withDays} empresas={empresas} consumo={consumo} />
     </div>
   )
 }

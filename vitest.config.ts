@@ -9,7 +9,7 @@ export default defineConfig({
     // y así no pagan el costo de montar un DOM. Los de componentes declaran
     // `jsdom` por archivo con `// @vitest-environment jsdom`.
     environment: 'node',
-    include: ['lib/**/*.test.ts', 'components/**/*.test.tsx', 'scripts/**/*.test.ts'],
+    include: ['lib/**/*.test.ts', 'components/**/*.test.tsx', 'app/**/*.test.ts', 'scripts/**/*.test.ts'],
     setupFiles: ['test/setup-dom.ts'],
   },
   resolve: {
