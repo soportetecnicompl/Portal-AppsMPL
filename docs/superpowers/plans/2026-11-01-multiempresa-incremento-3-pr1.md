@@ -175,7 +175,7 @@ git commit -m "feat(multiempresa): las seis tablas de ausencias entran al guardi
 - [ ] **Step 1: Empezar por el `grep`**
 
 Run: `grep -n "from('rrhh_solicitudes'\|from('rrhh_ausencias'" lib/rrhh/solicitudes.ts`
-Confirmar que son 5. Si aparecen más, el plan está desactualizado: migrarlas todas igual y decirlo en el reporte.
+Confirmar que son 5. (El archivo tiene una sexta consulta a `rrhh_feriados`, que **no** es de este PR: dejarla como está.) Si aparecen más, el plan está desactualizado: migrarlas todas igual y decirlo en el reporte.
 
 - [ ] **Step 2: Escribir los tests que fallan**
 
@@ -204,7 +204,18 @@ Run: `npx vitest run lib/rrhh/solicitudes.test.ts`
 
 - [ ] **Step 4: Migrar las cinco consultas**
 
-Cambiar `getSupabase()` por `clienteConAmbito(ambito)` y `.from(t)` por `db.tabla(t, columnas)`. El join embebido `empleado:employees(...)` se queda como está: cuelga de una fila que ya viene filtrada. Agregar `ambito` como primer parámetro de las dos funciones y propagarlo desde sus llamadores (`grep` para encontrarlos).
+Cambiar `getSupabase()` por `clienteConAmbito(ambito)` y `.from(t)` por `db.tabla(t, columnas)`. El join embebido `empleado:employees(...)` se queda como está: cuelga de una fila que ya viene filtrada.
+
+**Y actualizar a TODOS los llamadores en esta misma tarea** — la firma cambia, así que dejarlos para después rompe el build en medio del plan. Son siete, y dos de ellos no los toca ninguna otra tarea:
+
+```
+lib/rrhh/pendientes-server.ts            lib/rrhh/solicitudes-actions.ts
+lib/rrhh/comentarios-actions.ts          lib/rrhh/incapacidades-actions.ts
+lib/rrhh/incapacidades-server.ts         lib/rrhh/solicitudes-reglas-server.ts
+app/portales/rrhh/inicio/page.tsx        app/portales/it-manager/tickets/page.tsx
+```
+
+Confirmalos con `grep -rn "from './solicitudes'\|from '@/lib/rrhh/solicitudes'" lib/ app/`. En ellos solo cambia la llamada: el ámbito sale de `requireRrhhPerms()`, que esos archivos ya tienen a mano.
 
 - [ ] **Step 5: Correr tests y `tsc`**
 
@@ -233,8 +244,8 @@ git commit -m "feat(multiempresa): las lecturas de solicitudes llevan ambito"
 
 - [ ] **Step 1: `grep` primero**
 
-Run: `grep -n "from('rrhh_" lib/rrhh/solicitudes-actions.ts lib/rrhh/boleta-actions.ts`
-Esperado: 10 en el primero, 1 en el segundo.
+Run: `grep -n "from('rrhh_ausencias'\|from('rrhh_solicitudes'\|from('rrhh_incapacidades'\|from('rrhh_periodos_vacaciones'\|from('rrhh_comentarios'\|from('rrhh_avisos_enviados'" lib/rrhh/solicitudes-actions.ts lib/rrhh/boleta-actions.ts`
+Esperado: **9** en el primero, **1** en el segundo. (El `grep` va acotado a las seis tablas de este PR: `from('rrhh_` a secas matchea tablas que migra el PR 2 y los conteos no cuadran.)
 
 - [ ] **Step 2: Escribir los tests que fallan**
 
@@ -256,7 +267,7 @@ El tercero cubre que `insertar` ignora un `empresa_id` que venga en los datos: l
 
 Run: `npx vitest run lib/rrhh/solicitudes-actions.test.ts`
 
-- [ ] **Step 4: Migrar las 11 consultas**
+- [ ] **Step 4: Migrar las 10 consultas**
 
 Lecturas con `db.tabla`, altas con `db.insertar`, modificaciones con `db.escribir`, bajas con `db.borrar`. Ninguna escritura queda con `.from()` ni cuenta filas a mano: los verbos ya lo hacen.
 
@@ -286,8 +297,8 @@ git commit -m "feat(multiempresa): las escrituras de solicitudes llevan ambito"
 
 - [ ] **Step 1: `grep` primero**
 
-Run: `grep -n "from('rrhh_" lib/rrhh/incapacidades-server.ts lib/rrhh/incapacidades-actions.ts`
-Esperado: 4 y 9.
+Run: `grep -n "from('rrhh_ausencias'\|from('rrhh_solicitudes'\|from('rrhh_incapacidades'\|from('rrhh_periodos_vacaciones'\|from('rrhh_comentarios'\|from('rrhh_avisos_enviados'" lib/rrhh/incapacidades-server.ts lib/rrhh/incapacidades-actions.ts`
+Esperado: 4 y 9. (Acotado a las seis tablas: `from('rrhh_` a secas matchea tablas del PR 2.)
 
 - [ ] **Step 2: Escribir los tests que fallan**
 
@@ -390,8 +401,10 @@ git commit -m "feat(multiempresa): comentarios con columna propia en vez del pad
 
 - [ ] **Step 1: `grep` primero**
 
-Run: `grep -rn "from('rrhh_ausencias'\|from('rrhh_solicitudes'\|from('rrhh_periodos_vacaciones'" lib/rrhh/saldo-server.ts lib/rrhh/tramites/permiso-server.ts lib/rrhh/permisos-guiado/ app/portales/rrhh/vacaciones/carga/page.tsx`
-Esperado: 20.
+Run: `grep -rn "from('rrhh_ausencias'\|from('rrhh_solicitudes'\|from('rrhh_periodos_vacaciones'" lib/rrhh/saldo-server.ts lib/rrhh/tramites/permiso-server.ts lib/rrhh/permisos-guiado/ app/portales/rrhh/vacaciones/carga/page.tsx | grep -v eventos-server`
+Esperado: **24**.
+
+**`lib/rrhh/permisos-guiado/eventos-server.ts` NO es de esta tarea** —lo migra la Task 8 junto con el otro cron— y por eso el `grep` lo excluye. Si lo migrás acá, las dos tareas chocan sobre el mismo archivo.
 
 - [ ] **Step 2: Escribir los tests que fallan**
 
@@ -409,7 +422,7 @@ Y uno por cada archivo de permisos guiados que lea: que el builder registra el f
 
 Run: `npx vitest run lib/rrhh/saldo-server.test.ts lib/rrhh/permisos-guiado/`
 
-- [ ] **Step 4: Migrar las 20 consultas**
+- [ ] **Step 4: Migrar las 24 consultas**
 
 `app/portales/rrhh/vacaciones/carga/page.tsx` es un Server Component: el ámbito sale de `requireRrhhPerms()`, igual que en el resto de las páginas.
 
@@ -443,8 +456,8 @@ git commit -m "feat(multiempresa): saldos, permisos guiados y tramites con ambit
 
 - [ ] **Step 1: `grep` primero**
 
-Run: `grep -n "from('rrhh_" lib/rrhh/avisos-server.ts lib/rrhh/permisos-guiado/eventos-server.ts lib/rrhh/pendientes-server.ts lib/rrhh/buscador-server.ts`
-Esperado: 9.
+Run: `grep -n "from('rrhh_ausencias'\|from('rrhh_solicitudes'\|from('rrhh_incapacidades'\|from('rrhh_periodos_vacaciones'\|from('rrhh_comentarios'\|from('rrhh_avisos_enviados'" lib/rrhh/avisos-server.ts lib/rrhh/permisos-guiado/eventos-server.ts lib/rrhh/pendientes-server.ts lib/rrhh/buscador-server.ts`
+Esperado: **10** (4 + 2 + 2 + 2). Acotado a las seis tablas: `avisos-server.ts` y `eventos-server.ts` consultan además tablas que no son de este PR.
 
 - [ ] **Step 2: Escribir los tests que fallan**
 
@@ -468,7 +481,7 @@ it('sin empresas activas el cron falla fuerte, no se queda mudo', async () => {
 
 Run: `npx vitest run lib/rrhh/avisos-server.test.ts`
 
-- [ ] **Step 4: Migrar las 9 consultas**
+- [ ] **Step 4: Migrar las 10 consultas**
 
 El `insert` de `rrhh_avisos_enviados` va con **`insertarEnEmpresa`**, no con `insertar`: en el cron el ámbito es `varias` y `insertar` lanzaría —correctamente— porque no hay empresa activa. La empresa sale de la fila de la persona avisada. Es el mismo caso que la bitácora en el Incremento 2, donde el `insertar` normal fue un Critical de la revisión final.
 
@@ -512,6 +525,14 @@ Expected: FAIL si quedó alguno sin migrar — que es justamente para lo que sir
 - [ ] **Step 4: La verificación completa**
 
 Run: `npx tsc --noEmit && npm run lint && npx vitest run`
+
+Y el conteo final, que es lo único que prueba que no quedó ninguna afuera:
+
+```bash
+grep -rn "from('rrhh_ausencias'\|from('rrhh_solicitudes'\|from('rrhh_incapacidades'\|from('rrhh_periodos_vacaciones'\|from('rrhh_comentarios'\|from('rrhh_avisos_enviados'" lib/ app/ components/ | grep -v '\.test\.' | wc -l
+```
+
+Esperado: **0**. Las 69 (5+10+13+7+24+10) pasaron por `clienteConAmbito`.
 Expected: `tsc` limpio, lint en 0 errores, y la suite con los **4 fallos preexistentes de `lib/rrhh/edicion*`** y ninguno más. Esos 4 fallan en `main` desde antes: no son de este PR.
 
 - [ ] **Step 5: Anotar el despliegue en `PENDIENTES.md`**
