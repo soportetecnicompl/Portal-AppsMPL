@@ -1,27 +1,28 @@
 import { getSupabase } from '@/lib/supabase/server'
+import { interpretarFila, interpretarLista } from './lectura'
 import type { PortalUser, UserPortalAccess, PortalRoleDB } from './types'
 
 export async function getPortalUsers(): Promise<PortalUser[]> {
   const sb = getSupabase()
-  const { data: users } = await sb
-    .from('portal_users')
-    .select('*')
-    .order('full_name')
+  const users = interpretarLista<PortalUser>(
+    await sb.from('portal_users').select('*').order('full_name'),
+  )
 
-  if (!users?.length) return []
+  if (!users.length) return []
 
-  const { data: access } = await sb
-    .from('user_portal_access')
-    .select('*')
+  const access = interpretarLista<UserPortalAccess>(
+    await sb.from('user_portal_access').select('*'),
+  )
 
-  const accessByUser = (access ?? []).reduce<Record<string, UserPortalAccess[]>>((map, a) => {
+  const accessByUser = access.reduce<Record<string, UserPortalAccess[]>>((map, a) => {
     ;(map[a.user_id] ??= []).push(a)
     return map
   }, {})
 
-  const { data: empresas } = await sb.from('user_empresa_access').select('user_id,empresa_id')
-  const empresasByUser = (empresas ?? []).reduce<Record<string, string[]>>((map, e) => {
-    const fila = e as { user_id: string; empresa_id: string }
+  const empresas = interpretarLista<{ user_id: string; empresa_id: string }>(
+    await sb.from('user_empresa_access').select('user_id,empresa_id'),
+  )
+  const empresasByUser = empresas.reduce<Record<string, string[]>>((map, fila) => {
     ;(map[fila.user_id] ??= []).push(fila.empresa_id)
     return map
   }, {})
@@ -35,28 +36,26 @@ export async function getPortalUsers(): Promise<PortalUser[]> {
 
 export async function getPortalUserByEmail(email: string): Promise<(PortalUser & { access: UserPortalAccess[] }) | null> {
   const sb = getSupabase()
-  const { data: user } = await sb
-    .from('portal_users')
-    .select('*')
-    .eq('email', email.toLowerCase())
-    .single()
+  const user = interpretarFila<PortalUser>(
+    await sb.from('portal_users').select('*').eq('email', email.toLowerCase()).single(),
+  )
 
+  // `null` acá significa UNA sola cosa: no hay fila para este correo. Si la base no se hubiera
+  // podido consultar, `interpretarFila` ya habría lanzado. Ver el bloque de ./lectura.ts.
   if (!user) return null
 
-  const { data: access } = await sb
-    .from('user_portal_access')
-    .select('*')
-    .eq('user_id', user.id)
+  const access = interpretarLista<UserPortalAccess>(
+    await sb.from('user_portal_access').select('*').eq('user_id', user.id),
+  )
 
-  const { data: empresas } = await sb
-    .from('user_empresa_access')
-    .select('empresa_id')
-    .eq('user_id', user.id)
+  const empresas = interpretarLista<{ empresa_id: string }>(
+    await sb.from('user_empresa_access').select('empresa_id').eq('user_id', user.id),
+  )
 
   return {
     ...user,
-    access: access ?? [],
-    empresas: (empresas ?? []).map(e => (e as { empresa_id: string }).empresa_id),
+    access,
+    empresas: empresas.map(e => e.empresa_id),
   }
 }
 

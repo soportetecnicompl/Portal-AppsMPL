@@ -5,6 +5,36 @@
 /** Sedes de MPL. Espejo de `Sede` en lib/it-manager/types.ts: un empleado es una sola fila. */
 export type Sede = 'TGU' | 'SPS' | 'OS' | 'CHL' | ''
 
+// ── El vocabulario de estado_laboral ────────────────────────────────────────────
+//
+// Los cinco que RRHH confirmó el 2026-09-10, en orden de ciclo de vida. El orden NO es
+// decorativo: es el que se muestra en los <select>, y va del alta a la baja para que la lista se
+// lea como la vida laboral de la persona y no como un alfabético sin sentido.
+//
+// Antes de esto la lista existía tres veces —el CHECK de la migración, los literales de
+// padron.ts/procesos-actions.ts y el default de employees-view.tsx— y ya se habían separado: el
+// CHECK de 20260821000001_rrhh_catalogos.sql decía 'licencia' donde RRHH dice
+// 'permiso_sin_sueldo'. Esta constante es la fuente única, y 20260910000000 realinea la base.
+//
+// `estado_laboral` es el estado FINO de RRHH y convive con `status` (active/inactive), el de IT
+// Manager. Nadie deriva uno del otro: ver el comentario de `Employee` en lib/it-manager/types.ts.
+
+/** Los cinco valores válidos de `employees.estado_laboral`, en orden de ciclo de vida. */
+export const ESTADOS_LABORALES = [
+  'activo', 'periodo_prueba', 'suspendido', 'permiso_sin_sueldo', 'inactivo',
+] as const
+
+export type EstadoLaboral = (typeof ESTADOS_LABORALES)[number]
+
+/** Cómo se nombra cada estado en pantalla. Es un Record: agregar un estado sin etiqueta no compila. */
+export const ETIQUETA_ESTADO_LABORAL: Record<EstadoLaboral, string> = {
+  activo:             'Activo',
+  periodo_prueba:     'Período de prueba',
+  suspendido:         'Suspendido',
+  permiso_sin_sueldo: 'Permiso sin sueldo',
+  inactivo:           'Inactivo',
+}
+
 /**
  * La empresa se mudó a lib/empresas/types.ts: desde el multiempresa dejó de ser un catálogo de
  * RRHH y pasó a ser el eje de todo el portal. Se re-exporta para no romper a los consumidores.
@@ -86,7 +116,7 @@ export interface Colaborador {
   jefe_id: string | null
   tipo_contrato: string
   /** Estado fino de RRHH. Convive con `status`, que es el de IT Manager y nadie deriva. */
-  estado_laboral: string
+  estado_laboral: EstadoLaboral
   status: 'active' | 'inactive'
   start_date: string | null
   end_date: string | null

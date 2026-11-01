@@ -134,7 +134,12 @@ describe('las acciones de procesos', () => {
   it('la baja escribe estado_laboral junto con status', () => {
     const c = codigo(bloque('cerrarProceso'))
     expect(c).toContain("status: 'inactive'")
-    expect(c).toContain("estado_laboral: 'inactivo'")
+    // El literal salió del `update` y quedó en una constante que `satisfies EstadoLaboral` valida
+    // contra el vocabulario de lib/rrhh/types.ts. Se comprueban las dos mitades: que el update la
+    // use, y que la constante siga siendo la baja — si alguien la cambiara a 'suspendido' el
+    // compilador no diría nada y un offboarding dejaría a la persona suspendida, no dada de baja.
+    expect(c).toContain('estado_laboral: ESTADO_DE_BAJA')
+    expect(fuente).toContain("const ESTADO_DE_BAJA = 'inactivo' satisfies EstadoLaboral")
   })
 
   /**

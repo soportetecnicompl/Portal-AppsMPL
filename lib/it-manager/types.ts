@@ -1,3 +1,8 @@
+// `EstadoLaboral` NO se espeja como `Sede`: es una lista cerrada que la base impone con un CHECK
+// (employees_estado_laboral_valido), y dos copias de una lista así es justo lo que ya se había
+// desincronizado. Vive en lib/rrhh/types.ts, que es de donde sale el vocabulario.
+import type { EstadoLaboral } from '@/lib/rrhh/types'
+
 export type Sede = 'TGU' | 'SPS' | 'OS' | 'CHL' | ''
 export type TicketType     = 'soporte' | 'acceso' | 'equipo' | 'incidente'
 export type TicketStatus   = 'abierto' | 'en_progreso' | 'pendiente' | 'resuelto' | 'cancelado' | 'escalado'
@@ -68,7 +73,7 @@ export interface Employee {
   puesto_id: string | null
   jefe_id: string | null
   tipo_contrato: string
-  estado_laboral: string
+  estado_laboral: EstadoLaboral
   created_at: string
   updated_at: string
 }

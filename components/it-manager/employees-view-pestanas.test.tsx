@@ -27,7 +27,7 @@ const EMPLEADO: Employee = {
   sede: 'TGU', dept: 'TI', status: 'active', start_date: null, end_date: null,
   id_usuario: 'jperez', notes: '',
   empresa_id: 'emp1', departamento_id: null, puesto_id: null, jefe_id: null,
-  tipo_contrato: '', estado_laboral: '', created_at: '', updated_at: '',
+  tipo_contrato: '', estado_laboral: 'activo', created_at: '', updated_at: '',
 }
 
 /** La ficha con estado real de pestaña, que es lo que hace `EmployeesView` en producción. */

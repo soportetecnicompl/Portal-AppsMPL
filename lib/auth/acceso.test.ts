@@ -171,17 +171,22 @@ describe('la puerta de entrada, sobre el fuente', () => {
 })
 
 /**
- * `active` tiene que REVOCAR en los tres guards. Hasta este cambio la columna sólo servía para no
+ * `active` tiene que REVOCAR en todos los guards. Hasta este cambio la columna sólo servía para no
  * quedarse sin super admin: desactivar a alguien no le quitaba nada.
+ *
+ * Reclamos entró tarde a esta lista: su guard se escribió con el molde de antes y quedó fuera del
+ * recorrido, así que desactivar a alguien no le cerraba el módulo que maneja identidad nacional y
+ * diagnósticos médicos. Cualquier guard nuevo va acá el día que se escribe.
  */
 describe('el interruptor de active, sobre los guards', () => {
   const GUARDS = [
     ['lib/rrhh/guard.ts', 'requireRrhhPerms'],
     ['lib/it-manager/guard.ts', 'requireITManagerPerms'],
     ['lib/portal-admin/guard.ts', 'requireSuperAdmin'],
+    ['lib/reclamos/guard.ts', 'requireReclamosPerms'],
   ] as const
 
-  it('los tres guards comprueban active', () => {
+  it('todos los guards comprueban active', () => {
     for (const [archivo] of GUARDS) {
       expect(readFileSync(archivo, 'utf8'), archivo).toMatch(/!portalUser\.active|!portalUser\?\.active/)
     }
@@ -195,8 +200,8 @@ describe('el interruptor de active, sobre los guards', () => {
    * `s.indexOf('is_super_admin')` sobre el archivo entero y encontraba una mención en el comentario
    * del encabezado, no la del código. Falló por estar mal medida, no porque el orden estuviera mal.
    */
-  it('en RRHH y en IT, active se comprueba ANTES de resolver el rol', () => {
-    for (const archivo of ['lib/rrhh/guard.ts', 'lib/it-manager/guard.ts']) {
+  it('active se comprueba ANTES de resolver el rol', () => {
+    for (const archivo of ['lib/rrhh/guard.ts', 'lib/it-manager/guard.ts', 'lib/reclamos/guard.ts']) {
       const codigo = readFileSync(archivo, 'utf8')
         .split('\n')
         .filter(l => {
@@ -210,6 +215,21 @@ describe('el interruptor de active, sobre los guards', () => {
       expect(activo, `${archivo}: no comprueba active`).toBeGreaterThan(-1)
       expect(rol, `${archivo}: no resuelve el rol`).toBeGreaterThan(-1)
       expect(activo, `${archivo}: resuelve el rol antes de comprobar active`).toBeLessThan(rol)
+    }
+  })
+
+  /**
+   * Los layouts de /portales/seguros NO delegan en un guard: repiten a mano la resolución de
+   * acceso para pintar el banner del rol. Pólizas y Órdenes de Trabajo además no tienen guard
+   * ninguno —no tienen server actions—, así que su layout es la ÚNICA puerta del módulo. Si el
+   * chequeo se cae de ahí, no queda en ningún otro lado: ni RLS (el cliente de Supabase usa la
+   * service role key y se salta las policies) ni proxy.ts (sólo mira que haya sesión) ni el
+   * callback de signIn (que para el dominio propio ni consulta la base) lo cubren.
+   */
+  it('los layouts de seguros comprueban active', () => {
+    for (const modulo of ['reclamos', 'polizas', 'ordenes-trabajo']) {
+      const archivo = `app/portales/seguros/${modulo}/layout.tsx`
+      expect(readFileSync(archivo, 'utf8'), archivo).toContain('!portalUser.active')
     }
   })
 

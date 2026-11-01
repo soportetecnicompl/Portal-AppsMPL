@@ -13,6 +13,11 @@ export default async function ReclamosLayout({ children }: { children: React.Rea
   if (!session?.user?.email) redirect('/')
 
   const portalUser = await getPortalUserByEmail(session.user.email)
+  // `active` revoca, igual que en el guard. El layout hace su propio chequeo porque la página se
+  // renderiza antes de que cualquier server action llame a requireReclamosPerms, y un redirect se
+  // lee mucho mejor que la excepción del guard.
+  if (portalUser && !portalUser.active) redirect(`/portales/seguros?sin_acceso=${PORTAL_ID}`)
+
   const isSuperAdmin = portalUser?.is_super_admin ?? false
   const access = portalUser?.access?.find(a => a.portal_id === PORTAL_ID)
 
