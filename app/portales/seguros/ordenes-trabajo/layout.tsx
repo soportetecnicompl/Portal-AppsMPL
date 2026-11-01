@@ -13,6 +13,10 @@ export default async function OrdenesTrabajoLayout({ children }: { children: Rea
   if (!session?.user?.email) redirect('/')
 
   const portalUser = await getPortalUserByEmail(session.user.email)
+  // `active` revoca. Ver lib/rrhh/guard.ts. Como en pólizas, este módulo no tiene guard propio y
+  // este layout es su ÚNICA puerta.
+  if (portalUser && !portalUser.active) redirect(`/portales/seguros?sin_acceso=${PORTAL_ID}`)
+
   const isSuperAdmin = portalUser?.is_super_admin ?? false
   const access = portalUser?.access?.find(a => a.portal_id === PORTAL_ID)
 
