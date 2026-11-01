@@ -56,6 +56,12 @@ export const TABLAS_CON_EMPRESA = [
   // calendario compartido de cada empresa.
   'rrhh_eventos_calendario',
   'google_calendarios',
+  // Nómina (Plan 1). El catálogo de conceptos y sus tres tablas de parámetros entran el día en
+  // que se crean: un concepto de planilla es de UNA empresa y su fórmula no cruza.
+  'rrhh_concepto_bases',
+  'rrhh_concepto_escalas',
+  'rrhh_concepto_tramos',
+  'rrhh_conceptos',
 ] as const
 
 /**
