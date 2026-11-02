@@ -191,7 +191,7 @@ describe('las acciones de solicitudes', () => {
    */
   it('la aprobación revalida el saldo', () => {
     const c = codigo(bloque('resolverSolicitud'))
-    expect(c).toContain('getDisponible(')
+    expect(c).toContain('disponibleParaValidar(')
   })
 
   it('crear y aprobar rechazan el rango si faltan feriados del año', () => {
@@ -268,7 +268,7 @@ describe('las acciones de solicitudes', () => {
       const c = codigo(bloque(nombre))
       expect(c, `${nombre} vuelve a leer los períodos`).not.toContain('rrhh_periodos_vacaciones')
       expect(c, `${nombre} recalcula el saldo por su cuenta`).not.toContain('calcularSaldo')
-      expect(c).toContain('getDisponible(')
+      expect(c).toContain('disponibleParaValidar(')
     }
     // `cargarSaldoInicial` SÍ escribe períodos: es la única que puede, y por eso no está arriba.
     expect(codigo(bloque('cargarSaldoInicial'))).toContain('rrhh_periodos_vacaciones')

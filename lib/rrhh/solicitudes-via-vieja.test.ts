@@ -9,7 +9,12 @@ import { ANA, EMP, T1 } from './tramites/fixtures'
  */
 
 const OTRA = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d'
-const m = vi.hoisted(() => ({ role: 'jefatura', yo: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d' as string | null }))
+const m = vi.hoisted(() => ({
+  role: 'jefatura',
+  yo: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d' as string | null,
+  /** Con valor, `getDisponible` lanza este mensaje: una lectura del saldo que falla. */
+  saldoFalla: null as string | null,
+}))
 
 vi.mock('@/lib/supabase/server', async () => {
   const { supabaseFalso } = await import('./pulse/doble-supabase')
@@ -34,7 +39,12 @@ vi.mock('./solicitudes', () => ({
   getFeriados: async () => ({ fechas: new Set<string>(), aniosConMoviles: new Set([2026]) }),
   getSolicitud: async () => null,
 }))
-vi.mock('./saldo-server', () => ({ getDisponible: async () => 30 }))
+vi.mock('./saldo-server', () => ({
+  getDisponible: async () => {
+    if (m.saldoFalla) throw new Error(m.saldoFalla)
+    return 30
+  },
+}))
 vi.mock('./politicas', () => ({ getPoliticaAnticipacion: async () => null }))
 vi.mock('./anticipacion', () => ({ validarAnticipacion: () => ({ ok: true, excepcion: '' }) }))
 
@@ -47,6 +57,7 @@ const datos = (tipo: 'vacaciones' | 'home_office' | 'permiso_con_sueldo' | 'perm
 beforeEach(() => {
   m.role = 'jefatura'
   m.yo = OTRA
+  m.saldoFalla = null
   doble.reiniciar()
   doble.escrituras.set('rrhh_solicitudes', { data: [{ id: T1 }], error: null })
   doble.lecturas.set('employees', { data: [{ empresa_id: EMP }], error: null })
@@ -81,6 +92,17 @@ describe('crearSolicitud y los tipos de los permisos guiados', () => {
       expect(r.ok).toBe(false)
     }
     expect(doble.de('rrhh_solicitudes', 'insert')).toEqual([])
+  })
+
+  it('si el saldo no se puede calcular, las vacaciones no se crean a ciegas', async () => {
+    m.role = 'admin_rrhh'
+    m.saldoFalla = 'SECRETO-DE-LA-BASE'
+    const consola = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await crearSolicitud(datos('vacaciones'))).toEqual({ ok: false, error: 'No se pudo calcular el saldo de vacaciones, así que no se puede validar la solicitud. Inténtalo de nuevo en un momento.' })
+    expect(doble.de('rrhh_solicitudes', 'insert')).toEqual([])
+    consola.mockRestore()
+    // Un permiso no consume saldo: no lo necesita y se crea igual.
+    expect(await crearSolicitud(datos('permiso_con_sueldo'))).toEqual({ ok: true, id: T1 })
   })
 
   it('RRHH con canEdit sigue capturando vacaciones por otra persona', async () => {

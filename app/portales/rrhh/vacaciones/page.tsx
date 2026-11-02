@@ -4,7 +4,7 @@ import { getAusenciasDelRango, getFeriados, getSolicitudes } from '@/lib/rrhh/so
 import { getColaboradores } from '@/lib/rrhh/queries'
 import { describirAlcance } from '@/lib/rrhh/alcance'
 import { resumirSolapamiento, type ResumenSolapamiento } from '@/lib/rrhh/calendario'
-import { getSaldo } from '@/lib/rrhh/saldo-server'
+import { getSaldoParaPantalla } from '@/lib/rrhh/saldo-pantalla'
 import { getComentariosDeSolicitudes } from '@/lib/rrhh/comentarios-server'
 import { getPoliticaAnticipacion } from '@/lib/rrhh/politicas'
 import { ETIQUETA_UNIDAD, primeraFechaValida } from '@/lib/rrhh/anticipacion'
@@ -94,7 +94,10 @@ export default async function VacacionesPage() {
   // sola fila no hay ambigüedad sobre de quién es. Para una jefatura o para RRHH, que eligen a
   // quién, mostrar "tu saldo" sería el saldo de la persona equivocada.
   const unico = colaboradores.length === 1 ? colaboradores[0] : undefined
-  const saldoPropio = unico ? (await getSaldo(ambito, alcance, unico.id, hoy))?.saldo.disponible ?? null : null
+  // No lanza: si no se pudo calcular, la bandeja sigue y la línea del saldo dice que no se pudo.
+  const saldoDePropio = unico ? await getSaldoParaPantalla(ambito, alcance, unico.id, hoy) : null
+  const saldoPropio = saldoDePropio?.saldo.disponible ?? null
+  const saldoPropioFallo = unico !== undefined && saldoDePropio === null
 
   return (
     <div className="p-6 space-y-5">
@@ -133,6 +136,7 @@ export default async function VacacionesPage() {
         aniosFaltantes={aniosFaltantes}
         solapamientos={solapamientos}
         saldoPropio={saldoPropio}
+        saldoPropioFallo={saldoPropioFallo}
         miEmail={email}
         hoy={hoy}
         anticipacion={anticipacion}

@@ -2,7 +2,7 @@ import { fechaEnHonduras } from '@/lib/fechas'
 import { UserX } from 'lucide-react'
 import { miColaboradorId, requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getColaborador } from '@/lib/rrhh/queries'
-import { getSaldo } from '@/lib/rrhh/saldo-server'
+import { getSaldoParaPantalla } from '@/lib/rrhh/saldo-pantalla'
 import { getMisPendientes } from '@/lib/rrhh/pendientes-server'
 import { proximoVencimiento } from '@/lib/rrhh/saldo'
 import { getAusenciasDelDepartamento, getAusenciasDelRango, getFeriados } from '@/lib/rrhh/solicitudes'
@@ -67,7 +67,8 @@ export default async function InicioPage() {
 
   const [yo, saldo, pendientes, ausencias, feriados] = await Promise.all([
     getColaborador(ambito, alcance, employeeId),
-    getSaldo(ambito, alcance, employeeId, hoy),
+    // No lanza: si el saldo no se pudo calcular, la tarjeta lo dice y el resto del tablero sigue.
+    getSaldoParaPantalla(ambito, alcance, employeeId, hoy),
     getMisPendientes({ ambito, alcance }, employeeId, hoy),
     // Mismo criterio que el calendario: con alcance 'propio' se ve el departamento con los motivos
     // sensibles velados; con cualquier otro, lo que el alcance ya permite.

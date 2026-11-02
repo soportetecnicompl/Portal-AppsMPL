@@ -1,7 +1,7 @@
 import { fechaEnHonduras } from '@/lib/fechas'
 import { miColaboradorId, requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getColaborador } from '@/lib/rrhh/queries'
-import { getSaldo } from '@/lib/rrhh/saldo-server'
+import { getSaldoParaPantalla } from '@/lib/rrhh/saldo-pantalla'
 import { proximoVencimiento } from '@/lib/rrhh/saldo'
 import { getAusencias, getFeriados, getSolicitudes } from '@/lib/rrhh/solicitudes'
 import { agruparEnTramos } from '@/lib/rrhh/calendario'
@@ -54,7 +54,8 @@ export default async function MisVacacionesPage() {
 
   const [yo, saldo, solicitudes, ausencias, feriados] = await Promise.all([
     getColaborador(ambito, alcance, employeeId),
-    getSaldo(ambito, alcance, employeeId, hoy),
+    // No lanza: si el saldo no se pudo calcular, el bloque lo dice y el historial sigue.
+    getSaldoParaPantalla(ambito, alcance, employeeId, hoy),
     getSolicitudes(ambito, alcance, { employeeId }),
     getAusencias(ambito, alcance, employeeId),
     getFeriados(),

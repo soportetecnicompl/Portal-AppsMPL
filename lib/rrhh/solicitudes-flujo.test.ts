@@ -18,6 +18,8 @@ vi.mock('@/lib/supabase/server', async () => {
 const m = vi.hoisted(() => ({
   getSolicitud: vi.fn(),
   email: 'jefa@mpl.hn',
+  /** Con valor, `getDisponible` lanza este mensaje: una lectura del saldo que falla. */
+  saldoFalla: null as string | null,
 }))
 
 vi.mock('next/server', () => ({ after: () => undefined }))
@@ -38,7 +40,12 @@ vi.mock('./solicitudes', () => ({
   getFeriados: async () => ({ fechas: new Set<string>(), aniosConMoviles: new Set([2026]) }),
   getSolicitud: (...a: unknown[]) => m.getSolicitud(...a),
 }))
-vi.mock('./saldo-server', () => ({ getDisponible: async () => 30 }))
+vi.mock('./saldo-server', () => ({
+  getDisponible: async () => {
+    if (m.saldoFalla) throw new Error(m.saldoFalla)
+    return 30
+  },
+}))
 vi.mock('./politicas', () => ({ getPoliticaAnticipacion: async () => null }))
 vi.mock('./anticipacion', () => ({ validarAnticipacion: () => ({ ok: true, excepcion: '' }) }))
 
@@ -59,6 +66,7 @@ const edicion = { tipo: 'vacaciones' as const, desde: '2026-11-09', hasta: '2026
 beforeEach(() => {
   doble.reiniciar()
   m.email = 'jefa@mpl.hn'
+  m.saldoFalla = null
   m.getSolicitud.mockReset().mockResolvedValue(solicitud())
 })
 
@@ -91,6 +99,35 @@ describe('la vía de siempre no toca una solicitud guiada (flujo 2)', () => {
     m.getSolicitud.mockResolvedValue(solicitud({ flujo: 2 }))
     expect(await editarSolicitud(T1, edicion)).toEqual({ ok: false, error: POR_ETAPAS })
     expect(doble.escriturasHechas()).toEqual([])
+  })
+})
+
+describe('si el saldo no se puede calcular, no se valida a ciegas', () => {
+  const NO_CALCULADO = 'No se pudo calcular el saldo de vacaciones, así que no se puede validar la solicitud. Inténtalo de nuevo en un momento.'
+
+  it('resolverSolicitud no aprueba: devuelve el error, no escribe y no filtra el mensaje de la base', async () => {
+    m.saldoFalla = 'SECRETO-DE-LA-BASE'
+    m.getSolicitud.mockResolvedValue(solicitud({ flujo: 1 }))
+    const consola = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await resolverSolicitud(T1, 'aprobada')).toEqual({ ok: false, error: NO_CALCULADO })
+    expect(doble.escriturasHechas()).toEqual([])
+    consola.mockRestore()
+  })
+
+  it('resolverSolicitud rechazar o cancelar no necesita el saldo y sigue andando', async () => {
+    m.saldoFalla = 'SECRETO-DE-LA-BASE'
+    m.getSolicitud.mockResolvedValue(solicitud({ flujo: 1 }))
+    expect(await resolverSolicitud(T1, 'rechazada')).toEqual({ ok: true })
+  })
+
+  it('editarSolicitud no guarda: devuelve el error y no escribe', async () => {
+    m.saldoFalla = 'SECRETO-DE-LA-BASE'
+    m.email = 'ana@mpl.hn'
+    m.getSolicitud.mockResolvedValue(solicitud({ flujo: 1 }))
+    const consola = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await editarSolicitud(T1, edicion)).toEqual({ ok: false, error: NO_CALCULADO })
+    expect(doble.escriturasHechas()).toEqual([])
+    consola.mockRestore()
   })
 })
 

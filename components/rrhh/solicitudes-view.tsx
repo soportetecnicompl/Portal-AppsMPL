@@ -40,6 +40,8 @@ interface Props {
   solapamientos: Record<string, ResumenSolapamiento>
   /** Días disponibles de quien consulta, solo cuando su alcance llega a una sola persona. */
   saldoPropio: number | null
+  /** El saldo propio correspondía y no se pudo calcular: se dice en vez de callarlo. */
+  saldoPropioFallo?: boolean
   miEmail: string
   hoy: string
   /**
@@ -63,8 +65,17 @@ interface Props {
   miColaboradorId?: string | null
 }
 
+/** El saldo no se pudo calcular: ni un número ni un cero, que se leería como «no te quedan días». */
+function AvisoSaldoNoCalculado() {
+  return (
+    <span role="status" className="text-xs text-warning-200">
+      No se pudo calcular tu saldo de vacaciones. Recarga en un momento.
+    </span>
+  )
+}
+
 export function SolicitudesView({
-  solicitudes, colaboradores: alcanzables, aniosFaltantes, solapamientos, saldoPropio, miEmail, hoy,
+  solicitudes, colaboradores: alcanzables, aniosFaltantes, solapamientos, saldoPropio, saldoPropioFallo = false, miEmail, hoy,
   anticipacion, puedeAprobar, puedeCrear, puedeEditar, comentarios, acciones = {}, miColaboradorId = null,
 }: Props) {
   // Sin canEdit (la jefatura) el formulario de una etapa es solo para OTRA persona del equipo.
@@ -233,6 +244,7 @@ export function SolicitudesView({
               Tienes <strong className="text-ink-100 tabular-nums">{saldoPropio}</strong> días de vacaciones disponibles
             </span>
           )}
+          {saldoPropioFallo && <AvisoSaldoNoCalculado />}
         </section>
       )}
 
@@ -250,6 +262,7 @@ export function SolicitudesView({
                 </a>
               </span>
             )}
+            {saldoPropioFallo && <AvisoSaldoNoCalculado />}
           </div>
           <div className="grid gap-2 sm:grid-cols-[1fr_1fr_9rem_9rem]">
             {/*

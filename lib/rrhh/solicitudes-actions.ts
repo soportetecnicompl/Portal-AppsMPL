@@ -2,8 +2,8 @@
 import { fechaEnHonduras } from '@/lib/fechas'
 import { revalidatePath } from 'next/cache'
 import { after } from 'next/server'
-import { motivoSinEmpresaActiva } from '@/lib/empresas/ambito'
-import { alcanzaA } from './alcance'
+import { motivoSinEmpresaActiva, type Ambito } from '@/lib/empresas/ambito'
+import { alcanzaA, type Alcance } from './alcance'
 import { miColaboradorId, requireRrhhPerms } from './guard'
 import { capturaPorUnaEtapa } from './permisos-guiado/etapas'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
@@ -32,6 +32,27 @@ const POR_ETAPAS = 'Esta solicitud se resuelve por etapas: usa los botones de su
 
 /** Los tipos que consumen saldo de vacaciones. Los permisos no lo consumen. */
 const CONSUME_SALDO = new Set(['vacaciones'])
+
+const SALDO_NO_CALCULADO =
+  'No se pudo calcular el saldo de vacaciones, así que no se puede validar la solicitud. Inténtalo de nuevo en un momento.'
+
+/**
+ * El saldo disponible para VALIDAR una solicitud. `getDisponible` lanza si una de sus lecturas falla
+ * (un saldo calculado a medias saldría inflado), y acá eso sale como un `{ ok: false }` con un mensaje
+ * que se entiende, no como una explosión genérica. NO deja seguir: si no se puede saber el saldo no se
+ * puede validar, y aprobar o crear a ciegas es justo lo que el `throw` existe para evitar.
+ */
+async function disponibleParaValidar(
+  ambito: Ambito, alcance: Alcance, employeeId: string, hoy: string,
+): Promise<{ ok: true; disponible: number } | { ok: false; error: string }> {
+  try {
+    return { ok: true, disponible: await getDisponible(ambito, alcance, employeeId, hoy) }
+  } catch (e) {
+    // Sin datos de nadie: solo el mensaje de la lectura que falló.
+    console.error('[solicitudes] no se pudo calcular el saldo para validar:', e instanceof Error ? e.message : 'error desconocido')
+    return { ok: false, error: SALDO_NO_CALCULADO }
+  }
+}
 
 /** Lo que esta vía ya no captura (ver `capturaPorUnaEtapa`) se pide por la pantalla guiada. */
 const A_NUEVA_SOLICITUD =
@@ -123,7 +144,9 @@ export async function crearSolicitud(datos: {
 
   if (CONSUME_SALDO.has(datos.tipo)) {
     const hoy = fechaEnHonduras()
-    const disponible = await getDisponible(ambito, alcance, datos.employeeId, hoy)
+    const saldo = await disponibleParaValidar(ambito, alcance, datos.employeeId, hoy)
+    if (!saldo.ok) return saldo
+    const disponible = saldo.disponible
     if (rango.dias > disponible) {
       return {
         ok: false,
@@ -213,7 +236,9 @@ export async function resolverSolicitud(
     if (!rango.ok) return rango
 
     if (CONSUME_SALDO.has(solicitud.tipo)) {
-      const disponible = await getDisponible(ambito, alcance, solicitud.employee_id, hoy)
+      const saldo = await disponibleParaValidar(ambito, alcance, solicitud.employee_id, hoy)
+      if (!saldo.ok) return saldo
+      const disponible = saldo.disponible
       if (rango.dias > disponible) {
         return {
           ok: false,
@@ -528,7 +553,9 @@ export async function editarSolicitud(
 
   if (CONSUME_SALDO.has(datos.tipo)) {
     const hoy = fechaEnHonduras()
-    const disponible = await getDisponible(ambito, alcance, solicitud.employee_id, hoy)
+    const saldo = await disponibleParaValidar(ambito, alcance, solicitud.employee_id, hoy)
+    if (!saldo.ok) return saldo
+    const disponible = saldo.disponible
 
     // Los días que esta solicitud tiene tomados HOY vuelven al saldo si se modifica, así que
     // cuentan como disponibles para ella misma. Sin esto, mover una semana un día para adelante
