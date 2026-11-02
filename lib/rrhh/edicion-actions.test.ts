@@ -151,7 +151,7 @@ describe('las acciones de comentarios', () => {
   it('pero SÍ comprueba el alcance en las dos', () => {
     // Es el único control: sin él, un colaborador escribiría en el hilo de cualquier persona
     // pasando un id a la server action.
-    expect(codigo(bloque(COMENTARIOS, 'comentarSolicitud'))).toContain('getSolicitud(alcance,')
+    expect(codigo(bloque(COMENTARIOS, 'comentarSolicitud'))).toContain('getSolicitud(ambito, alcance,')
     expect(codigo(bloque(COMENTARIOS, 'comentarIncapacidad'))).toContain('alcanzaA(alcance,')
   })
 

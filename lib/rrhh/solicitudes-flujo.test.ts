@@ -73,8 +73,9 @@ describe('la vía de siempre no toca una solicitud guiada (flujo 2)', () => {
   it('getSolicitud lee el flujo: sin la columna, una flujo 2 pasaría por flujo 1', async () => {
     const real = await vi.importActual<typeof import('./solicitudes')>('./solicitudes')
     const { alcanceTodos } = await import('./alcance')
+    const { ambitoUna } = await import('@/lib/empresas/ambito')
     doble.lecturas.set('rrhh_solicitudes', { data: [solicitud({ flujo: 2 })], error: null })
-    expect((await real.getSolicitud(alcanceTodos(), T1))?.flujo).toBe(2)
+    expect((await real.getSolicitud(ambitoUna('emp-mpl'), alcanceTodos(), T1))?.flujo).toBe(2)
     expect(doble.de('rrhh_solicitudes', 'select')[0]!.columnas.split(',')).toContain('flujo')
   })
 

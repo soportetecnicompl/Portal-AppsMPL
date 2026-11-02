@@ -22,7 +22,7 @@ export default async function VacacionesPage() {
   const anioActual = Number(hoy.slice(0, 4))
 
   const [solicitudes, colaboradores, feriados, politica] = await Promise.all([
-    getSolicitudes(alcance),
+    getSolicitudes(ambito, alcance),
     getColaboradores(ambito, alcance),
     getFeriados(),
     getPoliticaAnticipacion(),
@@ -78,7 +78,7 @@ export default async function VacacionesPage() {
   if (pendientes.length > 0) {
     const desde = pendientes.reduce((m, s) => (s.desde < m ? s.desde : m), pendientes[0]!.desde)
     const hasta = pendientes.reduce((m, s) => (s.hasta > m ? s.hasta : m), pendientes[0]!.hasta)
-    const ausencias = await getAusenciasDelRango(alcance, desde, hasta)
+    const ausencias = await getAusenciasDelRango(ambito, alcance, desde, hasta)
     const deptoDe = new Map(colaboradores.map(c => [c.id, c.departamento_id]))
     for (const s of pendientes) {
       solapamientos[s.id] = resumirSolapamiento(

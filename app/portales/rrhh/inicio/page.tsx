@@ -73,7 +73,7 @@ export default async function InicioPage() {
     // sensibles velados; con cualquier otro, lo que el alcance ya permite.
     alcance.tipo === 'propio'
       ? getAusenciasDelDepartamento(ambito, employeeId, visible.desde, hasta)
-      : getAusenciasDelRango(alcance, visible.desde, hasta),
+      : getAusenciasDelRango(ambito, alcance, visible.desde, hasta),
     getFeriados(),
   ])
 

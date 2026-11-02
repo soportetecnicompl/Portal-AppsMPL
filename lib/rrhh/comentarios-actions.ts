@@ -31,7 +31,7 @@ export async function comentarSolicitud(
   solicitudId: string,
   texto: string,
 ): Promise<Resultado<{ id: string }>> {
-  const { email, alcance } = await requireRrhhPerms()
+  const { email, alcance, ambito } = await requireRrhhPerms()
 
   const v = validarComentario(texto)
   if (!v.ok) return v
@@ -39,7 +39,7 @@ export async function comentarSolicitud(
   // `getSolicitud` YA aplica el alcance en la consulta, así que una solicitud fuera de alcance no
   // sale de la base: devuelve null, igual que una que no existe. Distinguir los dos casos filtraría
   // información —confirmaría que esa solicitud existe— y no cambiaría lo que se puede hacer.
-  const solicitud = await getSolicitud(alcance, solicitudId)
+  const solicitud = await getSolicitud(ambito, alcance, solicitudId)
   if (!solicitud) return { ok: false, error: 'Esa solicitud no existe o está fuera de tu alcance' }
 
   return insertar({ solicitud_id: solicitudId }, email, v.texto)

@@ -5,7 +5,6 @@ import type { Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { resumirFeriados, type FilaFeriado } from './habiles'
 import { velarAjenas } from './calendario'
-import type { ClienteRrhh } from './cliente'
 import type { EstadoSolicitud } from './estados-solicitud'
 
 /** Fila de rrhh_solicitudes. Nada de compensación: el valor en lempiras es de la planilla. */
@@ -127,18 +126,19 @@ export async function getFeriados(): Promise<{ fechas: Set<string>; aniosConMovi
  * parámetros que el resto del módulo — solo que acá no hay compensación, así que solo alcance.
  */
 export async function getSolicitudes(
+  ambito: Ambito,
   alcance: Alcance,
   filtros: { estado?: EstadoSolicitud; employeeId?: string } = {},
 ): Promise<SolicitudConPersona[]> {
-  const cliente = getSupabase() as unknown as ClienteRrhh
-  let q = cliente
-    .from('rrhh_solicitudes')
-    .select(
-      'id,employee_id,tipo,estado,desde,hasta,dias_habiles,motivo,solicitante_email,' +
-        'aprobador_email,resolucion,resuelto_el,created_at,' +
-        'flujo,hora_desde,hora_hasta,sueldo_propuesto,sueldo_confirmado,jefe_aprobo_email,destino,' +
-        'empleado:employees(first_name,last_name,sede)',
-    )
+  // Dos filtros encadenados, y ninguno reemplaza al otro: el ámbito recorta de qué EMPRESAS, el
+  // alcance de qué PERSONAS. Una jefatura de AISA ve su equipo ∩ AISA.
+  let q = clienteConAmbito(ambito).tabla(
+    'rrhh_solicitudes',
+    'id,employee_id,tipo,estado,desde,hasta,dias_habiles,motivo,solicitante_email,' +
+      'aprobador_email,resolucion,resuelto_el,created_at,' +
+      'flujo,hora_desde,hora_hasta,sueldo_propuesto,sueldo_confirmado,jefe_aprobo_email,destino,' +
+      'empleado:employees(first_name,last_name,sede)',
+  )
   if (filtros.estado) q = q.eq('estado', filtros.estado)
   if (filtros.employeeId) q = q.eq('employee_id', filtros.employeeId)
   q = aplicarAlcance(q, alcance, 'employee_id')
@@ -154,8 +154,8 @@ export async function getSolicitudes(
   }))
 }
 
-export async function getSolicitud(alcance: Alcance, id: string): Promise<Solicitud | null> {
-  let q = getSupabase().from('rrhh_solicitudes').select(COL_SOLICITUD).eq('id', id)
+export async function getSolicitud(ambito: Ambito, alcance: Alcance, id: string): Promise<Solicitud | null> {
+  let q = clienteConAmbito(ambito).tabla('rrhh_solicitudes', COL_SOLICITUD).eq('id', id)
   q = aplicarAlcance(q, alcance, 'employee_id')
 
   const { data, error } = await q.maybeSingle()
@@ -171,14 +171,14 @@ export async function getSolicitud(alcance: Alcance, id: string): Promise<Solici
  * quedar desincronizada de los hechos si alguien corrige una ausencia.
  */
 export async function getAusencias(
+  ambito: Ambito,
   alcance: Alcance,
   employeeId: string,
   filtros: { desde?: string; hasta?: string; tipo?: string } = {},
 ): Promise<Ausencia[]> {
   if (!alcanzaA(alcance, employeeId)) return []
 
-  const cliente = getSupabase() as unknown as ClienteRrhh
-  let q = cliente.from('rrhh_ausencias').select(COL_AUSENCIA).eq('employee_id', employeeId)
+  let q = clienteConAmbito(ambito).tabla('rrhh_ausencias', COL_AUSENCIA).eq('employee_id', employeeId)
   if (filtros.tipo) q = q.eq('tipo', filtros.tipo)
   if (filtros.desde) q = q.not('fecha', 'lt', filtros.desde)
   if (filtros.hasta) q = q.not('fecha', 'gt', filtros.hasta)
@@ -196,14 +196,14 @@ export async function getAusencias(
  * "quién está fuera esta semana" sin recorrer el padrón.
  */
 export async function getAusenciasDelRango(
+  ambito: Ambito,
   alcance: Alcance,
   desde: string,
   hasta: string,
 ): Promise<AusenciaConPersona[]> {
-  const cliente = getSupabase() as unknown as ClienteRrhh
-  let q = cliente
-    .from('rrhh_ausencias')
-    .select(
+  let q = clienteConAmbito(ambito)
+    .tabla(
+      'rrhh_ausencias',
       'id,employee_id,fecha,tipo,origen,solicitud_id,periodo_id,' +
         'empleado:employees(first_name,last_name,sede,dept,departamento_id)',
     )
@@ -266,7 +266,6 @@ export async function getAusenciasDelDepartamento(
   desde: string,
   hasta: string,
 ): Promise<AusenciaConPersona[]> {
-  const cliente = getSupabase() as unknown as ClienteRrhh
   const db = clienteConAmbito(ambito)
 
   // Quiénes son sus compañeros. Se resuelve en una consulta aparte, y no con un filtro sobre el
@@ -292,9 +291,9 @@ export async function getAusenciasDelDepartamento(
     ids = [...new Set([employeeId, ...((pares ?? []) as { id: string }[]).map(p => p.id)])]
   }
 
-  const { data, error } = await cliente
-    .from('rrhh_ausencias')
-    .select(
+  const { data, error } = await db
+    .tabla(
+      'rrhh_ausencias',
       'employee_id,fecha,tipo,' +
         'empleado:employees(first_name,last_name,sede,dept,departamento_id)',
     )

@@ -80,8 +80,8 @@ export async function getAnalitica(
     ausenciasPorVentana, ausenciasHoy, incapacidades, contratos, evaluaciones, procesos, feriados,
     saldosMapa,
   ] = await Promise.all([
-    Promise.all(ventanas.map(v => getAusenciasDelRango(alcance, v.desde, v.hasta))),
-    getAusenciasDelRango(alcance, hoy, hoy),
+    Promise.all(ventanas.map(v => getAusenciasDelRango(ambito, alcance, v.desde, v.hasta))),
+    getAusenciasDelRango(ambito, alcance, hoy, hoy),
     leer<IncapacidadAnalitica & { employee_id: string }>(
       'rrhh_incapacidades', COLUMNAS_INCAPACIDAD,
       q => q.eq('estado', 'registrada').not('hasta', 'lt', desdeConsulta).not('desde', 'gt', rango.hasta),

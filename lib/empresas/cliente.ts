@@ -40,6 +40,9 @@ import type { TablaConEmpresa } from './tablas'
  * retirados con `.neq('status', 'retired')` y esa consulta es de `assets`. Mismo patrón que los
  * tres anteriores: registrar en el doble de prueba y devolver `this`/el builder para seguir
  * encadenando.
+ *
+ * `not` se agrega en el Incremento 3 (Task 3): las tres lecturas de `rrhh_ausencias` por rango de
+ * fechas usan `.not('fecha', 'lt', …)` y `.not('fecha', 'gt', …)` para los dos bordes inclusivos.
  */
 interface Builder extends PromiseLike<RespuestaLista> {
   select(columnas: string, opciones?: { count?: 'exact'; head?: boolean }): Builder
@@ -48,6 +51,8 @@ interface Builder extends PromiseLike<RespuestaLista> {
   delete(): Builder
   eq(columna: string, valor: string): Builder
   neq(columna: string, valor: string): Builder
+  /** Negación de un operador (`.not('fecha', 'lt', d)` = fecha >= d): los rangos de fechas de las ausencias. */
+  not(columna: string, operador: string, valor: unknown): Builder
   in(columna: string, valores: string[]): Builder
   order(columna: string, opciones?: { ascending?: boolean }): Builder
   limit(n: number): Builder

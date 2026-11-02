@@ -6,7 +6,7 @@ import { getSupabase } from '@/lib/supabase/server'
  *
  * ── Sobre el alcance ──
  * Estas funciones NO reciben un `Alcance` y no filtran por él, a propósito: se llaman con ids que
- * quien llama ya comprobó. La solicitud llegó de `getSolicitudes(alcance)` y la incapacidad de
+ * quien llama ya comprobó. La solicitud llegó de `getSolicitudes(ambito, alcance)` y la incapacidad de
  * `getIncapacidades(alcance)`, así que el filtro de filas ya ocurrió una vez.
  *
  * Es la misma forma que `getIncapacidadesDe`, y por el mismo motivo: volver a filtrar acá pediría

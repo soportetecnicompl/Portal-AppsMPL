@@ -54,7 +54,7 @@ vi.mock('../queries', () => ({
 }))
 
 vi.mock('../solicitudes', () => ({
-  getAusenciasDelRango: async (_a: unknown, desde: string, hasta: string) =>
+  getAusenciasDelRango: async (_ambito: unknown, _a: unknown, desde: string, hasta: string) =>
     desde === HOY && hasta === HOY ? estado.ausenciasHoy : estado.ausenciasMes,
   getFeriados: async () => ({ fechas: new Set<string>(), aniosConMoviles: new Set<number>() }),
 }))

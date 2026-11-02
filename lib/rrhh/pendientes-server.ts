@@ -31,7 +31,7 @@ export async function getMisPendientes(
 ): Promise<Pendiente[]> {
   const { ambito, alcance } = ctx
   const [solicitudes, incapacidades, contratos, autoevaluaciones, pulse] = await Promise.all([
-    getSolicitudes(alcance, { employeeId }),
+    getSolicitudes(ambito, alcance, { employeeId }),
     getIncapacidadesDe(alcance, employeeId),
     // Sólo el id y la fecha: basta saber que hay algo pendiente, no leer el contrato.
     getContratosPendientesDeFirma(alcance, employeeId),
@@ -192,7 +192,7 @@ export async function getPorResolver(
 export async function getLoMio(ctx: ContextoRrhh, miEmployeeId: string): Promise<ItemPropio[]> {
   const { alcance, ambito } = ctx
   const [solicitudes, incapacidades, tramites] = await Promise.all([
-    getSolicitudes(alcance, { employeeId: miEmployeeId }),
+    getSolicitudes(ambito, alcance, { employeeId: miEmployeeId }),
     getIncapacidadesDe(alcance, miEmployeeId),
     getMisTramites(ambito, miEmployeeId),
   ])

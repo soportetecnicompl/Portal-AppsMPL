@@ -180,7 +180,7 @@ export async function resolverSolicitud(
 ): Promise<Resultado> {
   const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
-  const solicitud = await getSolicitud(alcance, solicitudId)
+  const solicitud = await getSolicitud(ambito, alcance, solicitudId)
   if (!solicitud) return { ok: false, error: 'La solicitud no existe o está fuera de tu alcance' }
   if (solicitud.flujo !== 1) return { ok: false, error: POR_ETAPAS }
 
@@ -440,7 +440,7 @@ export async function editarSolicitud(
 ): Promise<Resultado<{ dias: number }>> {
   const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
-  const solicitud = await getSolicitud(alcance, solicitudId)
+  const solicitud = await getSolicitud(ambito, alcance, solicitudId)
   if (!solicitud) return { ok: false, error: 'La solicitud no existe o está fuera de tu alcance' }
   if (solicitud.flujo !== 1) return { ok: false, error: POR_ETAPAS }
 
