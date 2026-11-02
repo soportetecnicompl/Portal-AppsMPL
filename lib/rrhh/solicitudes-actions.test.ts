@@ -1,5 +1,44 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
+import { ambitoUna, ambitoVarias, type Ambito } from '@/lib/empresas/ambito'
+import { doble } from './pulse/doble-supabase'
+import { ANA, EMP, EMP_AISA, T1 } from './tramites/fixtures'
+
+// Los mocks son de la parte de COMPORTAMIENTO (al final del archivo); las propiedades estructurales
+// de arriba solo leen el fuente y no importan el módulo.
+vi.mock('@/lib/supabase/server', async () => {
+  const { supabaseFalso } = await import('./pulse/doble-supabase')
+  return { getSupabase: () => supabaseFalso }
+})
+const m = vi.hoisted(() => ({
+  ambito: undefined as unknown as Ambito,
+  getSolicitud: vi.fn(),
+  notificar: vi.fn(),
+}))
+vi.mock('next/server', () => ({ after: () => undefined }))
+vi.mock('./notificaciones-server', () => ({ notificar: m.notificar }))
+vi.mock('next/cache', () => ({ revalidatePath: () => undefined }))
+vi.mock('@/lib/fechas', () => ({ fechaEnHonduras: () => '2026-10-17' }))
+vi.mock('./guard', async () => {
+  const { buildPerms } = await import('./permissions')
+  const { alcanceTodos } = await import('./alcance')
+  return {
+    requireRrhhPerms: async () => ({
+      email: 'rrhh@mpl.hn', perms: buildPerms('admin_rrhh'), alcance: alcanceTodos(), ambito: m.ambito,
+    }),
+    miColaboradorId: async () => null,
+  }
+})
+vi.mock('./solicitudes', () => ({
+  getFeriados: async () => ({ fechas: new Set<string>(), aniosConMoviles: new Set([2026]) }),
+  getSolicitud: (...a: unknown[]) => m.getSolicitud(...a),
+}))
+vi.mock('./saldo-server', () => ({ getDisponible: async () => 30 }))
+vi.mock('./politicas', () => ({ getPoliticaAnticipacion: async () => null }))
+vi.mock('./anticipacion', () => ({ validarAnticipacion: () => ({ ok: true, excepcion: '' }) }))
+
+const { crearSolicitud, resolverSolicitud, editarSolicitud, registrarAusenciaDirecta, cargarSaldoInicial } =
+  await import('./solicitudes-actions')
 
 /**
  * Propiedades estructurales de las acciones de solicitudes.
@@ -44,7 +83,11 @@ describe('las acciones de solicitudes', () => {
       const c = codigo(bloque(n))
       const guard = c.indexOf('await requireRrhhPerms()')
       expect(guard, `${n} no llama al guard`).toBeGreaterThan(-1)
-      for (const efecto of ['.insert(', '.upsert(', '.update(', '.delete(']) {
+      const efectos = [
+        '.insert(', '.upsert(', '.update(', '.delete(',
+        '.insertar(', '.upsertarEnEmpresa(', '.escribir(', '.borrarDonde(',
+      ]
+      for (const efecto of efectos) {
         const pos = c.indexOf(efecto)
         if (pos === -1) continue
         expect(guard, `${n}: ${efecto} aparece antes del guard`).toBeLessThan(pos)
@@ -62,14 +105,14 @@ describe('las acciones de solicitudes', () => {
   it('resolverSolicitud materializa las ausencias ANTES de cambiar el estado', () => {
     const c = codigo(bloque('resolverSolicitud'))
 
-    // Se busca el `.upsert(` y no `.from('rrhh_ausencias')`: la tabla se menciona DOS veces en
-    // esta acción —el upsert que materializa y el delete que revierte al cancelar— y un
-    // `indexOf` de la tabla encontraría el delete, que va antes del update de la solicitud.
-    // Con eso, el test pasaba incluso con el orden invertido. Se comprobó rompiéndolo.
-    const materializa = c.indexOf('.upsert(')
-    const cambiaEstado = c.indexOf('.update(')
+    // Se busca el verbo del upsert y no el nombre de la tabla: `rrhh_ausencias` se menciona DOS
+    // veces en esta acción —el upsert que materializa y el borrado que revierte al cancelar— y un
+    // `indexOf` de la tabla encontraría el borrado, que va antes del cambio de estado de la
+    // solicitud. Con eso, el test pasaba incluso con el orden invertido. Se comprobó rompiéndolo.
+    const materializa = c.indexOf('.upsertarEnEmpresa(')
+    const cambiaEstado = c.indexOf('.escribir(')
 
-    expect(c.split('.upsert(').length - 1, 'se esperaba un solo upsert en esta acción').toBe(1)
+    expect(c.split('.upsertarEnEmpresa(').length - 1, 'se esperaba un solo upsert en esta acción').toBe(1)
     expect(materializa, 'no materializa ausencias').toBeGreaterThan(-1)
     expect(cambiaEstado, 'no actualiza la solicitud').toBeGreaterThan(-1)
     expect(materializa, 'el estado se cambia antes de materializar').toBeLessThan(cambiaEstado)
@@ -80,15 +123,17 @@ describe('las acciones de solicitudes', () => {
    * aprobación que falló a mitad de camino daría error de unique y quedaría trabada.
    */
   it('la materialización es idempotente', () => {
-    const c = codigo(bloque('resolverSolicitud'))
+    // La clave y la opción viven en una constante del módulo que comparten las tres escrituras de
+    // ausencias; esta acción tiene que usarla.
+    expect(codigo(bloque('resolverSolicitud'))).toContain('AUSENCIA_CONFLICTO')
+    const c = codigo(fuente)
     expect(c).toContain('ignoreDuplicates: true')
     expect(c).toContain("onConflict: 'employee_id,fecha,tipo,hora_desde'")
   })
 
   it('cancelar una aprobada revierte sus ausencias', () => {
     const c = codigo(bloque('resolverSolicitud'))
-    expect(c).toContain(".delete()")
-    expect(c).toContain("eq('solicitud_id'")
+    expect(c).toContain(".borrarDonde('rrhh_ausencias', { solicitud_id: solicitud.id })")
   })
 
   /**
@@ -205,5 +250,194 @@ describe('la bandeja distingue alcance de permiso', () => {
   it('el id que se envía sale del mismo criterio', () => {
     expect(vista).toContain('colaboradores.length > 1 ? nueva.employeeId : colaboradores[0]?.id')
     expect(vista).not.toContain('puedeEditar ? nueva.employeeId')
+  })
+})
+
+/**
+ * COMPORTAMIENTO de las escrituras con ámbito (Incremento 3, Task 4).
+ *
+ * El doble de Supabase IGNORA los filtros y anota cada consulta, así que lo que se afirma es lo que
+ * el código pidió: el payload con la empresa resuelta y los filtros de ámbito que acotan. El fallo
+ * que importa acá es el silencioso —un update acotado que toca cero filas contesta `error: null`—,
+ * y se simula devolviendo `data: []` en la escritura.
+ */
+describe('las escrituras de solicitudes llevan el ámbito', () => {
+  const solicitud = (extra: Record<string, unknown> = {}) => ({
+    id: T1, empresa_id: EMP, employee_id: ANA, tipo: 'vacaciones', estado: 'pendiente', desde: '2026-11-02',
+    hasta: '2026-11-06', dias_habiles: 5, motivo: '', solicitante_email: 'ana@mpl.hn',
+    aprobador_email: '', resolucion: '', resuelto_el: null, modificado_por_email: '',
+    modificado_en: null, motivo_modificacion: '', excepcion_anticipacion: '',
+    created_at: '2026-10-10T15:00:00Z', flujo: 1, ...extra,
+  })
+  const datos = {
+    employeeId: ANA, tipo: 'permiso_con_sueldo' as const, desde: '2026-11-02', hasta: '2026-11-06', motivo: '',
+  }
+  const CONSOLIDADO = 'No se puede escribir en el consolidado: elegí una empresa antes de crear o modificar'
+
+  beforeEach(() => {
+    doble.reiniciar()
+    m.ambito = ambitoUna(EMP)
+    m.getSolicitud.mockReset().mockResolvedValue(solicitud())
+    m.notificar.mockReset()
+    doble.escrituras.set('rrhh_solicitudes', { data: [{ id: T1 }], error: null })
+    doble.lecturas.set('employees', { data: [{ empresa_id: EMP, start_date: '2020-01-15' }], error: null })
+  })
+
+  describe('crear', () => {
+    it('la solicitud nueva se crea en la empresa del ámbito, aunque el llamador mande otra', async () => {
+      const r = await crearSolicitud({ ...datos, empresa_id: EMP_AISA } as typeof datos)
+      expect(r).toEqual({ ok: true, id: T1 })
+      const altas = doble.de('rrhh_solicitudes', 'insert')
+      expect(altas).toHaveLength(1)
+      expect(altas[0]!.payload).toMatchObject({ empresa_id: EMP, employee_id: ANA, estado: 'pendiente' })
+      expect(JSON.stringify(altas[0]!.payload)).not.toContain(EMP_AISA)
+    })
+
+    it('en consolidado no escribe y explica por qué', async () => {
+      m.ambito = ambitoVarias([EMP, EMP_AISA])
+      const r = await crearSolicitud(datos)
+      expect(r).toEqual({ ok: false, error: CONSOLIDADO })
+      expect(doble.escriturasHechas()).toEqual([])
+    })
+
+    it('un colaborador de otra empresa (fuera del ámbito) no recibe solicitud', async () => {
+      // La lectura del colaborador va acotada por empresa: de otra, no devuelve fila.
+      doble.lecturas.set('employees', { data: [], error: null })
+      const r = await crearSolicitud(datos)
+      expect(r).toEqual({ ok: false, error: 'Ese colaborador no existe o está fuera de tu ámbito' })
+      expect(doble.escriturasHechas()).toEqual([])
+      expect(doble.de('employees', 'select')[0]!.filtros).toContain(`eq:empresa_id=${EMP}`)
+    })
+  })
+
+  describe('resolver', () => {
+    it('aprobar una solicitud fuera del ámbito no reporta éxito', async () => {
+      // La lectura la dejó pasar pero el update acotado no toca ninguna fila: PostgREST diría
+      // `error: null`, y sin contar filas esto contestaría { ok: true } sin haber hecho nada.
+      doble.escrituras.set('rrhh_solicitudes', { data: [], error: null })
+      const r = await resolverSolicitud(T1, 'aprobada')
+      expect(r.ok).toBe(false)
+      expect(!r.ok && r.error).toContain('Esa solicitud no existe o está fuera de tu ámbito')
+      expect(m.notificar).not.toHaveBeenCalled()
+    })
+
+    it('el cambio de estado va acotado por id y por la empresa del ámbito', async () => {
+      expect(await resolverSolicitud(T1, 'rechazada')).toEqual({ ok: true })
+      const [u] = doble.de('rrhh_solicitudes', 'update')
+      expect(u!.filtros).toEqual(expect.arrayContaining([`eq:id=${T1}`, `eq:empresa_id=${EMP}`]))
+    })
+
+    it('las ausencias de una aprobación llevan la empresa de la SOLICITUD', async () => {
+      expect(await resolverSolicitud(T1, 'aprobada')).toEqual({ ok: true })
+      const [u] = doble.de('rrhh_ausencias', 'upsert')
+      const filas = u!.payload as { empresa_id: string; solicitud_id: string }[]
+      expect(filas.length).toBeGreaterThan(0)
+      expect(filas.every(f => f.empresa_id === EMP && f.solicitud_id === T1)).toBe(true)
+      expect(u!.filtros).toEqual(
+        expect.arrayContaining(['onConflict:employee_id,fecha,tipo,hora_desde', 'ignoreDuplicates']),
+      )
+    })
+
+    it('en consolidado se puede aprobar: la empresa sale de la solicitud y el update filtra con in', async () => {
+      m.ambito = ambitoVarias([EMP, EMP_AISA])
+      m.getSolicitud.mockResolvedValue(solicitud({ empresa_id: EMP_AISA }))
+      expect(await resolverSolicitud(T1, 'aprobada')).toEqual({ ok: true })
+      const [u] = doble.de('rrhh_ausencias', 'upsert')
+      expect((u!.payload as { empresa_id: string }[]).every(f => f.empresa_id === EMP_AISA)).toBe(true)
+      const [e] = doble.de('rrhh_solicitudes', 'update')
+      expect(e!.filtros).toContain(`in:empresa_id=[${EMP}|${EMP_AISA}]`)
+    })
+
+    it('una solicitud de otra empresa que se cuela en memoria no materializa ausencias', async () => {
+      // `getSolicitud` va acotada, así que esto no debería pasar; si pasara, el ámbito lo frena.
+      m.getSolicitud.mockResolvedValue(solicitud({ empresa_id: EMP_AISA }))
+      const r = await resolverSolicitud(T1, 'aprobada')
+      expect(r.ok).toBe(false)
+      expect(!r.ok && r.error).toContain('fuera de tu ámbito')
+      expect(doble.escriturasHechas()).toEqual([])
+    })
+
+    it('sin empresa en la solicitud no se escribe nada', async () => {
+      m.getSolicitud.mockResolvedValue(solicitud({ empresa_id: undefined }))
+      const r = await resolverSolicitud(T1, 'aprobada')
+      expect(r.ok).toBe(false)
+      expect(doble.escriturasHechas()).toEqual([])
+    })
+
+    it('cancelar una aprobada borra SUS ausencias, acotadas por solicitud y por empresa', async () => {
+      m.getSolicitud.mockResolvedValue(solicitud({ estado: 'aprobada' }))
+      expect(await resolverSolicitud(T1, 'cancelada')).toEqual({ ok: true })
+      const [d] = doble.de('rrhh_ausencias', 'delete')
+      expect(d!.filtros).toEqual([`eq:solicitud_id=${T1}`, `eq:empresa_id=${EMP}`])
+      // y el borrado va antes que el cambio de estado
+      const orden = doble.peticiones.filter(p => p.startsWith('DELETE') || p.startsWith('PATCH'))
+      expect(orden[0]).toMatch(/^DELETE rrhh_ausencias/)
+      expect(orden[1]).toMatch(/^PATCH rrhh_solicitudes/)
+    })
+  })
+
+  describe('editar', () => {
+    const edicion = { tipo: 'permiso_con_sueldo' as const, desde: '2026-11-09', hasta: '2026-11-10', motivo: '' }
+
+    it('modificar una pendiente fuera del ámbito no reporta éxito', async () => {
+      doble.escrituras.set('rrhh_solicitudes', { data: [], error: null })
+      m.getSolicitud.mockResolvedValue(solicitud({ solicitante_email: 'rrhh@mpl.hn' }))
+      const r = await editarSolicitud(T1, edicion)
+      expect(r.ok).toBe(false)
+      expect(!r.ok && r.error).toContain('Esa solicitud no existe o está fuera de tu ámbito')
+    })
+
+    it('una aprobada revierte y vuelve a poner los días en la empresa de la solicitud', async () => {
+      m.getSolicitud.mockResolvedValue(solicitud({ estado: 'aprobada' }))
+      expect(await editarSolicitud(T1, { ...edicion, justificacion: 'Corrección' })).toEqual({ ok: true, dias: 2 })
+      expect(doble.de('rrhh_ausencias', 'delete')[0]!.filtros).toEqual([`eq:solicitud_id=${T1}`, `eq:empresa_id=${EMP}`])
+      const filas = doble.de('rrhh_ausencias', 'upsert')[0]!.payload as { empresa_id: string }[]
+      expect(filas.every(f => f.empresa_id === EMP)).toBe(true)
+    })
+  })
+
+  describe('registrar ausencia directa y cargar saldo', () => {
+    const ausencia = { employeeId: ANA, desde: '2026-11-02', hasta: '2026-11-03', tipo: 'falta_injustificada' as const }
+
+    it('la ausencia directa lleva la empresa del colaborador', async () => {
+      expect(await registrarAusenciaDirecta(ausencia)).toEqual({ ok: true, dias: 2 })
+      const filas = doble.de('rrhh_ausencias', 'upsert')[0]!.payload as { empresa_id: string }[]
+      expect(filas).toHaveLength(2)
+      expect(filas.every(f => f.empresa_id === EMP)).toBe(true)
+    })
+
+    it('en consolidado no registra ausencias y explica por qué', async () => {
+      m.ambito = ambitoVarias([EMP, EMP_AISA])
+      expect(await registrarAusenciaDirecta(ausencia)).toEqual({ ok: false, error: CONSOLIDADO })
+      expect(doble.escriturasHechas()).toEqual([])
+    })
+
+    it('un colaborador fuera del ámbito no recibe ausencias', async () => {
+      doble.lecturas.set('employees', { data: [], error: null })
+      const r = await registrarAusenciaDirecta(ausencia)
+      expect(r).toEqual({ ok: false, error: 'Ese colaborador no existe o está fuera de tu ámbito' })
+      expect(doble.escriturasHechas()).toEqual([])
+    })
+
+    it('cargar el saldo inicial escribe los períodos con la empresa del colaborador', async () => {
+      const r = await cargarSaldoInicial(ANA, -3)
+      expect(r.ok).toBe(true)
+      const filas = doble.de('rrhh_periodos_vacaciones', 'upsert')[0]!.payload as { empresa_id: string }[]
+      expect(filas.length).toBeGreaterThan(0)
+      expect(filas.every(f => f.empresa_id === EMP)).toBe(true)
+    })
+
+    it('en consolidado no carga saldos y explica por qué', async () => {
+      m.ambito = ambitoVarias([EMP, EMP_AISA])
+      expect(await cargarSaldoInicial(ANA, -3)).toEqual({ ok: false, error: CONSOLIDADO })
+      expect(doble.escriturasHechas()).toEqual([])
+    })
+
+    it('un colaborador fuera del ámbito no recibe períodos', async () => {
+      doble.lecturas.set('employees', { data: [], error: null })
+      const r = await cargarSaldoInicial(ANA, -3)
+      expect(r.ok).toBe(false)
+      expect(doble.escriturasHechas()).toEqual([])
+    })
   })
 })

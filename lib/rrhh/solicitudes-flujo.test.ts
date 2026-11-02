@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { doble } from './pulse/doble-supabase'
-import { ANA, T1 } from './tramites/fixtures'
+import { ANA, EMP, T1 } from './tramites/fixtures'
 
 /**
  * La vía de siempre (`resolverSolicitud`, `editarSolicitud`) y el `flujo` de la solicitud.
@@ -12,14 +12,7 @@ import { ANA, T1 } from './tramites/fixtures'
 
 vi.mock('@/lib/supabase/server', async () => {
   const { supabaseFalso } = await import('./pulse/doble-supabase')
-  const conUpsert = {
-    ...supabaseFalso,
-    from: (tabla: string) => {
-      const b = supabaseFalso.from(tabla)
-      return Object.assign(b, { upsert: (filas: unknown) => b.insert(filas) })
-    },
-  }
-  return { getSupabase: () => conUpsert }
+  return { getSupabase: () => supabaseFalso }
 })
 
 const m = vi.hoisted(() => ({
@@ -58,7 +51,7 @@ const solicitud = (extra: Record<string, unknown> = {}) => ({
   hasta: '2026-11-06', dias_habiles: 5, motivo: '', solicitante_email: 'ana@mpl.hn',
   aprobador_email: '', resolucion: '', resuelto_el: null, modificado_por_email: '',
   modificado_en: null, motivo_modificacion: '', excepcion_anticipacion: '',
-  created_at: '2026-10-10T15:00:00Z', ...extra,
+  created_at: '2026-10-10T15:00:00Z', empresa_id: EMP, ...extra,
 })
 
 const edicion = { tipo: 'vacaciones' as const, desde: '2026-11-09', hasta: '2026-11-10', motivo: '' }
@@ -105,7 +98,7 @@ describe('una solicitud flujo 1 se sigue resolviendo en una etapa', () => {
   it('pendiente → aprobada de una vez, con sus ausencias', async () => {
     m.getSolicitud.mockResolvedValue(solicitud({ flujo: 1 }))
     expect(await resolverSolicitud(T1, 'aprobada')).toEqual({ ok: true })
-    expect(doble.de('rrhh_ausencias', 'insert')).toHaveLength(1)
+    expect(doble.de('rrhh_ausencias', 'upsert')).toHaveLength(1)
     expect(doble.de('rrhh_solicitudes', 'update')[0]?.payload).toMatchObject({ estado: 'aprobada' })
   })
 

@@ -1,0 +1,81 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { doble } from './pulse/doble-supabase'
+import { ANA, EMP } from './tramites/fixtures'
+import { rutaDocumento } from './documentos'
+
+/**
+ * `adjuntarBoleta`: ligar la boleta a la incapacidad es una escritura ACOTADA por empresa, y una
+ * incapacidad que el ámbito no alcanza no se liga ni se reporta como ligada.
+ *
+ * El doble de Supabase ignora los filtros y anota cada consulta; el fallo silencioso (un update
+ * acotado que no toca filas contesta `error: null`) se simula devolviendo `data: []`.
+ */
+
+vi.mock('@/lib/supabase/server', async () => {
+  const { supabaseFalso } = await import('./pulse/doble-supabase')
+  return { getSupabase: () => supabaseFalso }
+})
+vi.mock('next/cache', () => ({ revalidatePath: () => undefined }))
+vi.mock('./guard', async () => {
+  const { buildPerms } = await import('./permissions')
+  const { alcanceTodos } = await import('./alcance')
+  const { ambitoUna: una } = await import('@/lib/empresas/ambito')
+  return {
+    requireRrhhPerms: async () => ({
+      email: 'rrhh@mpl.hn', perms: buildPerms('admin_rrhh'), alcance: alcanceTodos(), ambito: una('emp-mpl'),
+    }),
+    miColaboradorId: async () => null,
+  }
+})
+vi.mock('./incapacidades-server', () => ({
+  getIncapacidad: async () => ({ employee_id: '11111111-1111-4111-8111-111111111111', estado: 'registrada', boleta_documento_id: null }),
+}))
+vi.mock('./documentos-server', () => ({
+  BUCKET: 'rrhh-documentos',
+  verificarObjetoSubido: async () => ({ ok: true }),
+}))
+
+const { adjuntarBoleta } = await import('./boleta-actions')
+
+const INC = '77777777-7777-4777-8777-777777777777'
+const DOC = '99999999-9999-4999-8999-999999999999'
+
+function datos() {
+  return {
+    storagePath: rutaDocumento(ANA, 'boleta.pdf', '11111111-1111-4111-8111-111111111111'),
+    nombreOriginal: 'boleta.pdf',
+    tipoMime: 'application/pdf',
+    bytes: 1000,
+    fechaEmision: null,
+  }
+}
+
+beforeEach(() => {
+  doble.reiniciar()
+  doble.escrituras.set('rrhh_documentos', { data: [{ id: DOC }], error: null })
+  doble.escrituras.set('rrhh_incapacidades', { data: [{ id: INC }], error: null })
+})
+
+describe('adjuntarBoleta', () => {
+  it('liga la boleta con el update acotado por id y por la empresa del ámbito', async () => {
+    expect(await adjuntarBoleta(INC, datos())).toEqual({ ok: true, id: DOC })
+    const [u] = doble.de('rrhh_incapacidades', 'update')
+    expect(u!.payload).toEqual({ boleta_documento_id: DOC })
+    expect(u!.filtros).toEqual(expect.arrayContaining([`eq:id=${INC}`, `eq:empresa_id=${EMP}`]))
+  })
+
+  it('una incapacidad fuera del ámbito no reporta éxito', async () => {
+    doble.escrituras.set('rrhh_incapacidades', { data: [], error: null })
+    const r = await adjuntarBoleta(INC, datos())
+    expect(r.ok).toBe(false)
+    expect(!r.ok && r.error).toContain('Esa incapacidad no existe o está fuera de tu ámbito')
+  })
+
+  it('el error de la base se informa y la boleta queda en el expediente', async () => {
+    doble.escrituras.set('rrhh_incapacidades', { data: null, error: { message: 'boom' } })
+    const r = await adjuntarBoleta(INC, datos())
+    expect(r.ok).toBe(false)
+    expect(!r.ok && r.error).toContain('boom')
+    expect(doble.de('rrhh_documentos', 'insert')).toHaveLength(1)
+  })
+})

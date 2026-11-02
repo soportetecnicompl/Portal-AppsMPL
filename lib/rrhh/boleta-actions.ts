@@ -2,6 +2,8 @@
 import { randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
+import type { Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { alcanzaA } from './alcance'
 import { miColaboradorId, requireRrhhPerms } from './guard'
 import { puedeAdjuntarBoleta } from './edicion'
@@ -43,9 +45,9 @@ type Resultado<T = unknown> = ({ ok: true } & T) | { ok: false; error: string }
  * FILA, nunca del cliente.
  */
 async function exigirBoleta(incapacidadId: string): Promise<
-  Resultado<{ employeeId: string; email: string; reemplaza: string | null }>
+  Resultado<{ employeeId: string; email: string; reemplaza: string | null; ambito: Ambito }>
 > {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
   const caso = await getIncapacidad(incapacidadId)
   if (!caso) return { ok: false, error: 'Esa incapacidad no existe' }
@@ -69,6 +71,7 @@ async function exigirBoleta(incapacidadId: string): Promise<
     employeeId: caso.employee_id,
     email,
     reemplaza: caso.boleta_documento_id,
+    ambito,
   }
 }
 
@@ -158,16 +161,17 @@ export async function adjuntarBoleta(
   }
   const documentoId = (data as { id: string }).id
 
-  const { error: errorVinculo } = await sb
-    .from('rrhh_incapacidades')
-    .update({ boleta_documento_id: documentoId })
-    .eq('id', incapacidadId)
+  // `escribir` acota por empresa y cuenta las filas: una incapacidad fuera del ámbito no se liga
+  // y lo dice, en vez de contestar «listo» con la boleta suelta en el expediente.
+  const errorVinculo = await clienteConAmbito(permitido.ambito).escribir(
+    'rrhh_incapacidades', incapacidadId, { boleta_documento_id: documentoId }, 'Esa incapacidad',
+  )
 
   if (errorVinculo) {
     return {
       ok: false,
       error: `La boleta se guardó en el expediente pero no quedó ligada a la incapacidad ` +
-        `(${errorVinculo.message}). Volvé a adjuntarla.`,
+        `(${errorVinculo}). Volvé a adjuntarla.`,
     }
   }
 

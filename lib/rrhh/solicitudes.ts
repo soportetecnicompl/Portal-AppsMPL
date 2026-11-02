@@ -36,6 +36,12 @@ export interface Solicitud {
    * Opcional en el tipo porque solo lo lee `getSolicitud`: la vía de siempre solo acepta flujo 1.
    */
   flujo?: 1 | 2
+  /**
+   * La empresa de la solicitud. Opcional en el tipo porque solo lo lee `getSolicitud`, para las
+   * acciones que escriben filas DERIVADAS de ella (las ausencias de una aprobación): esas llevan la
+   * empresa de la solicitud, no la activa — que en el consolidado ni existe.
+   */
+  empresa_id?: string
   /** Los permisos guiados por horas (diligencia, salida): la franja del día. */
   hora_desde?: string | null
   hora_hasta?: string | null
@@ -90,7 +96,7 @@ export interface AusenciaConPersona extends Ausencia {
 const COL_SOLICITUD =
   'id,employee_id,tipo,estado,desde,hasta,dias_habiles,motivo,solicitante_email,' +
   'aprobador_email,resolucion,resuelto_el,' +
-  'modificado_por_email,modificado_en,motivo_modificacion,excepcion_anticipacion,flujo,created_at'
+  'modificado_por_email,modificado_en,motivo_modificacion,excepcion_anticipacion,flujo,empresa_id,created_at'
 
 const COL_AUSENCIA = 'id,employee_id,fecha,tipo,origen,solicitud_id,periodo_id'
 

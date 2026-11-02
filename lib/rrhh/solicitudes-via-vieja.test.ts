@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { doble } from './pulse/doble-supabase'
-import { ANA, T1 } from './tramites/fixtures'
+import { ANA, EMP, T1 } from './tramites/fixtures'
 
 /**
  * NOTA I6 del ledger: la vía de una etapa (`crearSolicitud`) ya no crea vacaciones ni Home Office a
@@ -49,6 +49,7 @@ beforeEach(() => {
   m.yo = OTRA
   doble.reiniciar()
   doble.escrituras.set('rrhh_solicitudes', { data: [{ id: T1 }], error: null })
+  doble.lecturas.set('employees', { data: [{ empresa_id: EMP }], error: null })
 })
 
 describe('crearSolicitud y los tipos de los permisos guiados', () => {

@@ -55,7 +55,7 @@ describe('editarSolicitud', () => {
     // Al revés, un saldo insuficiente dejaría la solicitud aprobada SIN días: el saldo se infla y
     // la planilla deja de ver una ausencia que sí ocurrió.
     const validacion = c.indexOf('rango.dias > efectivo')
-    const borrado = c.indexOf(".delete().eq('solicitud_id'")
+    const borrado = c.indexOf(".borrarDonde('rrhh_ausencias'")
     expect(validacion).toBeGreaterThan(-1)
     expect(borrado).toBeGreaterThan(-1)
     expect(validacion).toBeLessThan(borrado)
@@ -73,14 +73,16 @@ describe('editarSolicitud', () => {
   })
 
   it('escribe las ausencias antes que la fila, igual que al aprobar', () => {
-    const ausencias = c.indexOf("from('rrhh_ausencias')")
-    const fila = c.indexOf("from('rrhh_solicitudes')")
+    const ausencias = c.indexOf(".upsertarEnEmpresa(")
+    const fila = c.indexOf(".escribir('rrhh_solicitudes'")
+    expect(ausencias).toBeGreaterThan(-1)
+    expect(fila).toBeGreaterThan(-1)
     expect(ausencias).toBeLessThan(fila)
   })
 
   it('borra los días viejos por solicitud_id, no por rango de fechas', () => {
     // Por fechas borraría también los de otra solicitud, o los que RRHH registró directo.
-    expect(c).toContain(".delete().eq('solicitud_id', solicitud.id)")
+    expect(c).toContain(".borrarDonde('rrhh_ausencias', { solicitud_id: solicitud.id })")
   })
 
   it('sólo toca las ausencias cuando la solicitud ya estaba aprobada', () => {
@@ -90,7 +92,7 @@ describe('editarSolicitud', () => {
 
   it('el rastro va completo o no va: motivo, autor y fecha juntos', () => {
     // El CHECK de la base también lo exige; acá se cuida que no se manden dos de tres.
-    const rastro = c.slice(c.indexOf('justificacion\n        ? {'))
+    const rastro = c.slice(c.indexOf('justificacion\n      ? {'))
     for (const campo of ['modificado_por_email', 'modificado_en', 'motivo_modificacion']) {
       expect(rastro).toContain(campo)
     }

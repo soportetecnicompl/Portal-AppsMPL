@@ -7,16 +7,7 @@ import { ANA, EMP, T1 } from './tramites/fixtures'
 
 vi.mock('@/lib/supabase/server', async () => {
   const { supabaseFalso } = await import('./pulse/doble-supabase')
-  // El doble no conoce `upsert` (lo usa la materialización de ausencias al aprobar): se anota como
-  // una escritura más, que es lo único que estos tests necesitan de él.
-  const conUpsert = {
-    ...supabaseFalso,
-    from: (tabla: string) => {
-      const b = supabaseFalso.from(tabla)
-      return Object.assign(b, { upsert: (filas: unknown) => b.insert(filas) })
-    },
-  }
-  return { getSupabase: () => conUpsert }
+  return { getSupabase: () => supabaseFalso }
 })
 
 const AMBITO = ambitoUna(EMP)
@@ -60,7 +51,7 @@ const solicitud = (extra: Record<string, unknown> = {}) => ({
   hasta: '2026-11-06', dias_habiles: 5, motivo: 'CONFIDENCIAL', solicitante_email: 'ana@mpl.hn',
   aprobador_email: '', resolucion: '', resuelto_el: null, modificado_por_email: '',
   modificado_en: null, motivo_modificacion: '', excepcion_anticipacion: '',
-  created_at: '2026-10-10T15:00:00Z', flujo: 1, ...extra,
+  created_at: '2026-10-10T15:00:00Z', flujo: 1, empresa_id: EMP, ...extra,
 })
 
 const datos = {
@@ -77,6 +68,8 @@ beforeEach(() => {
   m.notificar.mockReset().mockResolvedValue({ filas: 0, enviados: 0, fallidos: 0, deshabilitado: false, errores: [] })
   m.getSolicitud.mockReset().mockResolvedValue(solicitud())
   doble.escrituras.set('rrhh_solicitudes', { data: [{ id: T1 }], error: null })
+  // La empresa del colaborador, que `crearSolicitud` lee por el ámbito antes de escribir.
+  doble.lecturas.set('employees', { data: [{ empresa_id: EMP }], error: null })
 })
 
 describe('los avisos de solicitudes', () => {
