@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { after } from 'next/server'
+import { motivoSinEmpresaActiva } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { getSupabase } from '@/lib/supabase/server'
 import { miColaboradorId, requireRrhhPerms, type ContextoRrhh } from '@/lib/rrhh/guard'
@@ -237,16 +238,21 @@ export async function comentarTramite(id: string, texto: string): Promise<Result
   const s = await exigirSesion()
   if (!s.ok) return s
   if (!esUuid(id) || typeof texto !== 'string') return NO_EXISTE
+  // En consolidado NO se comenta, como en las solicitudes y las incapacidades: la franja dice «solo
+  // lectura» y `borrarComentario` también rechaza ahí, así que dejar comentar sería poder escribir
+  // algo que después no se puede borrar. Va antes de leer nada. El resto de Trámites sí escribe en
+  // consolidado (`insertarEnEmpresa`): esa asimetría queda anotada como pendiente, no se resuelve acá.
+  const sinEmpresa = motivoSinEmpresaActiva(s.ctx.ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
   const t = await getTramite(s.ctx.ambito, id)
   if (!t || !puedeVerTramite(t, s.actor)) return NO_EXISTE
   // El hilo sigue abierto en un trámite resuelto, como en las solicitudes: es donde se pregunta el
   // porqué de un rechazo. La base no congela los comentarios.
   const v = validarComentario(texto)
   if (!v.ok) return v
-  // La empresa del comentario es la del TRÁMITE, que se acaba de leer con ámbito: `insertarEnEmpresa`
-  // la vuelve a comprobar contra el ámbito. Como el resto de Trámites (`crearTramiteEn`), no usa
-  // `insertar`: en el consolidado no hay empresa activa y la persona que comenta es la dueña o RRHH.
-  const r = await clienteConAmbito(s.ctx.ambito).insertarEnEmpresa('rrhh_comentarios', t.empresa_id, {
+  // La empresa del comentario la pone el ámbito (`insertar`), no el trámite: con una empresa activa
+  // las dos coinciden, porque el trámite se leyó con ese mismo ámbito.
+  const r = await clienteConAmbito(s.ctx.ambito).insertar('rrhh_comentarios', {
     tramite_id: t.id, autor_email: s.ctx.email, texto: v.texto,
   })
   const creado = r.data[0] as { id: string } | undefined

@@ -13,7 +13,7 @@
 -- Las seis tablas:
 --   con persona:  rrhh_ausencias, rrhh_solicitudes, rrhh_incapacidades,
 --                 rrhh_periodos_vacaciones, rrhh_avisos_enviados   (employee_id -> employees)
---   sin persona:  rrhh_comentarios   (cuelga de una solicitud o de una incapacidad)
+--   sin persona:  rrhh_comentarios   (cuelga de una solicitud, una incapacidad o un trámite)
 --
 -- A diferencia de IT Manager, acá el backfill NO va todo a la empresa principal: estas tablas
 -- tienen una persona, y la persona tiene empresa. La empresa de la fila es la del empleado. Eso es
@@ -137,10 +137,12 @@ update rrhh_avisos_enviados t
 -- ──────────────────────────────────────────────────────────────
 -- 3. Backfill de rrhh_comentarios: la empresa de su padre
 -- ──────────────────────────────────────────────────────────────
--- Un comentario no tiene persona: cuelga de una solicitud O de una incapacidad (el CHECK
--- rrhh_comentarios_un_solo_dueno garantiza que exactamente una de las dos está puesta). Se
--- backfillea desde el padre que venga con valor, así que son dos updates, uno por padre. Van
--- DESPUÉS del paso 2 porque el padre tiene que tener su empresa_id ya puesto.
+-- Un comentario no tiene persona: cuelga de una solicitud, de una incapacidad O de un trámite (el
+-- CHECK rrhh_comentarios_un_solo_dueno garantiza que exactamente UNA de las tres está puesta; eran
+-- dos hasta 20261015000000_rrhh_tramites.sql, que sumó `tramite_id` como tercer dueño). Se
+-- backfillea desde el padre que venga con valor, así que son tres updates, uno por padre. Los dos
+-- primeros van DESPUÉS del paso 2 porque su padre tiene que tener ya el empresa_id puesto; el de
+-- trámites no depende de él: `rrhh_tramites.empresa_id` es NOT NULL desde que nace la tabla.
 update rrhh_comentarios c
    set empresa_id = s.empresa_id
   from rrhh_solicitudes s
@@ -151,6 +153,12 @@ update rrhh_comentarios c
    set empresa_id = i.empresa_id
   from rrhh_incapacidades i
  where i.id = c.incapacidad_id
+   and c.empresa_id is null;
+
+update rrhh_comentarios c
+   set empresa_id = t.empresa_id
+  from rrhh_tramites t
+ where t.id = c.tramite_id
    and c.empresa_id is null;
 
 

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { ambitoUna } from '@/lib/empresas/ambito'
+import { ambitoUna, ambitoVarias } from '@/lib/empresas/ambito'
 import { almacen, doble } from './doble-supabase'
 import { ANA, BETO, DOC, EMP, EMP_AISA, fila, OBJ, T1, T2 } from './fixtures'
 
@@ -391,6 +391,15 @@ describe('comentarTramite', () => {
     expect(await a.comentarTramite(T1, 'hola')).toEqual(NO_EXISTE)
     expect(await a.comentarTramite('x', 'hola')).toEqual(NO_EXISTE)
     expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('en consolidado no se comenta: rechaza antes de leer nada', async () => {
+    m.ambito = ambitoVarias([EMP, EMP_AISA])
+    doble.lecturas.set('rrhh_tramites', { data: [fila()], error: null })
+    expect(await a.comentarTramite(T1, 'hola')).toEqual({
+      ok: false, error: 'No se puede escribir en el consolidado: elegí una empresa antes de crear o modificar',
+    })
+    expect(doble.anotaciones).toEqual([])
   })
 
   it('un comentario vacío o demasiado largo no se guarda', async () => {

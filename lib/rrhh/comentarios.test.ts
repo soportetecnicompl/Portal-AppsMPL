@@ -225,6 +225,18 @@ describe('las acciones de comentarios, por dentro', () => {
     }
   })
 
+  it('comentarTramite también rechaza el consolidado antes de leer o escribir nada', () => {
+    const t = readFileSync('lib/rrhh/tramites/tramites-actions.ts', 'utf8')
+    const i = t.indexOf('export async function comentarTramite')
+    expect(i).toBeGreaterThan(-1)
+    const c = codigo(t.slice(i, t.indexOf('\nexport async function ', i + 1)))
+    const rechazo = c.indexOf('motivoSinEmpresaActiva(s.ctx.ambito)')
+    expect(rechazo, 'comentarTramite no rechaza el consolidado').toBeGreaterThan(-1)
+    for (const efecto of ['getTramite(', 'clienteConAmbito(', '.insertar']) {
+      expect(rechazo, `${efecto} aparece antes del rechazo`).toBeLessThan(c.indexOf(efecto))
+    }
+  })
+
   it('ni las acciones ni las lecturas tocan la tabla sin el cliente con ámbito', () => {
     for (const ruta of ['lib/rrhh/comentarios-actions.ts', 'lib/rrhh/comentarios-server.ts']) {
       const c = codigo(readFileSync(ruta, 'utf8'))

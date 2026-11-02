@@ -96,7 +96,10 @@ with chequeos as (
            where c.empresa_id is distinct from s.empresa_id)
        + (select count(*) from rrhh_comentarios c
             join rrhh_incapacidades i on i.id = c.incapacidad_id
-           where c.empresa_id is distinct from i.empresa_id),
+           where c.empresa_id is distinct from i.empresa_id)
+       + (select count(*) from rrhh_comentarios c
+            join rrhh_tramites t on t.id = c.tramite_id
+           where c.empresa_id is distinct from t.empresa_id),
          0,
          'Un comentario que vive en otra empresa que su hilo apareceria en una y no en la otra'
 
