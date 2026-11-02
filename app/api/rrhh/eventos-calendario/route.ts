@@ -16,7 +16,8 @@ import { barrerSolicitudesSinEventos, reintentarEventos } from '@/lib/rrhh/permi
  * La puerta es la misma que la de `app/api/rrhh/avisos-diarios/route.ts`: el secreto compartido
  * `CRON_SECRET` en `Authorization: Bearer`, que es lo que manda Vercel Cron. Falla CERRADO (503 sin
  * secreto configurado) y compara en tiempo constante. La respuesta lleva solo conteos; un fallo
- * responde un texto fijo y registra solo qué paso falló, nunca el mensaje de la excepción.
+ * responde un texto fijo y registra solo qué paso falló, nunca el mensaje de la excepción. Si no hay
+ * empresas activas la corrida no puede empezar: responde 500 diciendo que es configuración.
  */
 export const dynamic = 'force-dynamic'
 
@@ -40,9 +41,14 @@ export async function GET(request: Request) {
   }
 
   let fallo = false
+  // Que la corrida entera no pueda empezar (no hay empresas activas) NO es el fallo de un evento: un 200
+  // con ceros no lo vería nadie durante meses. Se responde 500 con el motivo (texto fijo, de configuración).
+  let imposible: string | null = null
   let procesados = 0
   try {
-    procesados = (await reintentarEventos(LIMITE)).procesados
+    const r = await reintentarEventos(LIMITE)
+    procesados = r.procesados
+    imposible ??= r.errorDeCorrida ?? null
   } catch {
     console.error(LOG, 'reintento')
     fallo = true
@@ -50,12 +56,18 @@ export async function GET(request: Request) {
 
   let barridas = 0
   try {
-    barridas = (await barrerSolicitudesSinEventos(LIMITE)).barridas
+    const r = await barrerSolicitudesSinEventos(LIMITE)
+    barridas = r.barridas
+    imposible ??= r.errorDeCorrida ?? null
   } catch {
     console.error(LOG, 'barrido')
     fallo = true
   }
 
+  if (imposible) {
+    console.error(LOG, 'inicio: la corrida no pudo empezar')
+    return NextResponse.json({ error: imposible }, { status: 500 })
+  }
   if (fallo) return NextResponse.json({ error: FALLO }, { status: 500 })
   return NextResponse.json({ eventos: { procesados, barridas } })
 }

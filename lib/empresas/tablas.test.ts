@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { ARCHIVOS_EXENTOS, TABLAS_CON_EMPRESA } from './tablas'
+import { ARCHIVOS_EXENTOS, TABLAS_CON_EMPRESA, columnaDeIdentidad } from './tablas'
 import { esCopiaDeConflicto } from '@/lib/copias-de-conflicto'
 
 /**
@@ -169,5 +169,34 @@ describe('nadie consulta una tabla de tenant sin ambito', () => {
     // Se comparan los dos objetos enteros y no una asercion por archivo: asi el mensaje de error
     // muestra de una sola vez cual se movio y en cuanto, en vez de parar en el primero.
     expect(medidos).toEqual(declarados)
+  })
+})
+
+// ── La columna de identidad de cada tabla ──
+//
+// `insertar`, `insertarEnEmpresa`, `escribir` y `borrar` identifican la fila por una columna. El mapa que
+// lo decide (`IDENTIDAD_DE_LA_TABLA` en tablas.ts) es un `Record<TablaConEmpresa, …>`: una tabla nueva sin
+// declarar no compila. Acá se comprueba lo que el compilador no ve: que ninguna tabla escape devolviendo
+// una columna que no existe, y que las cuatro con identidad especial sean exactamente las que son (el
+// esquema real: rrhh_avisos_enviados usa `clave`; la vista y las dos de PK propia no tienen `id`).
+const SIN_ID = ['google_calendarios', 'rrhh_tramite_numeracion', 'license_assignment_counts'] as const
+
+describe('columnaDeIdentidad cubre TODA la lista', () => {
+  it('cada tabla de TABLAS_CON_EMPRESA devuelve una columna o lanza con explicación', () => {
+    for (const tabla of TABLAS_CON_EMPRESA) {
+      if ((SIN_ID as readonly string[]).includes(tabla)) {
+        expect(() => columnaDeIdentidad(tabla), tabla).toThrow(new RegExp(`'${tabla}' no se puede escribir por identidad`))
+      } else {
+        const columna = columnaDeIdentidad(tabla)
+        expect(columna, tabla).toBe(tabla === 'rrhh_avisos_enviados' ? 'clave' : 'id')
+      }
+    }
+  })
+
+  it('el mensaje de cada tabla sin `id` dice por qué, y el de la vista dice que es una vista', () => {
+    expect(() => columnaDeIdentidad('google_calendarios')).toThrow(/empresa_id/)
+    expect(() => columnaDeIdentidad('rrhh_tramite_numeracion')).toThrow(/compuesta/)
+    expect(() => columnaDeIdentidad('license_assignment_counts')).toThrow(/VISTA/)
+    expect(() => columnaDeIdentidad('license_assignment_counts')).toThrow(/no se inserta/)
   })
 })

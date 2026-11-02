@@ -261,6 +261,19 @@ describe('tablas cuya identidad no es `id` (rrhh_avisos_enviados)', () => {
     expect((await db.insertarEnEmpresa(AVISOS, 'e-1', { clave: 'k' })).codigo).toBeNull()
   })
 
+  it('las tablas sin `id` (vista, PK compuesta, PK empresa_id) RECHAZAN los verbos de escritura por identidad, pero se leen', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    for (const t of ['license_assignment_counts', 'rrhh_tramite_numeracion', 'google_calendarios'] as TablaConEmpresa[]) {
+      await expect(db.insertar(t, { x: 1 }), t).rejects.toThrow(/no se puede escribir por identidad/)
+      await expect(db.insertarEnEmpresa(t, 'e-1', { x: 1 }), t).rejects.toThrow(/no se puede escribir por identidad/)
+      await expect(db.escribir(t, 'k', { x: 1 }, 'Eso'), t).rejects.toThrow(/no se puede escribir por identidad/)
+      await expect(db.borrar(t, 'k', 'Eso'), t).rejects.toThrow(/no se puede escribir por identidad/)
+      builder.llamadas.length = 0
+      db.tabla(t)
+      expect(builder.llamadas, t).toEqual(['select(*)', 'eq(empresa_id,e-1)'])
+    }
+  })
+
   it('el resto de las tablas sigue con `id`', async () => {
     const db = clienteConAmbito(ambitoUna('e-1'))
     await db.insertarEnEmpresa(ASSETS, 'e-1', { brand: 'Dell' })

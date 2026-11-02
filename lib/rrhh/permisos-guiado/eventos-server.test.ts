@@ -129,7 +129,7 @@ vi.mock('@/lib/google/calendario', () => ({
 
 const {
   sincronizarEventos, reintentarEventos, barrerSolicitudesSinEventos, MAX_INTENTOS, MAX_LOTE, SIN_DESTINO,
-  SIN_SOLICITUD, VENTANA_BARRIDO_DIAS,
+  SIN_SOLICITUD, VENTANA_BARRIDO_DIAS, SIN_EMPRESAS_ACTIVAS, EMPRESAS_ILEGIBLES,
 } = await import('./eventos-server')
 const { idClienteDe } = await import('./eventos')
 const { SIN_PERMISO } = await import('@/lib/google/calendario')
@@ -837,6 +837,44 @@ describe('reintentarEventos', () => {
     // La que falló no gasta su intento: pasa al final de la cola.
     expect(eventoDe('personal', SOL)).toMatchObject({ estado: 'pendiente', intentos: 0, actualizado_el: AHORA.toISOString() })
     consolaLimpia()
+  })
+})
+
+describe('el cron sin empresas activas: la corrida no puede empezar, y se ve', () => {
+  const MENSAJE = '[permisos-guiados] Google Calendar: la sincronización se cortó en la etapa'
+  const casos = [
+    ['sin empresas activas', () => m.getEmpresas.mockResolvedValue([]), SIN_EMPRESAS_ACTIVAS],
+    ['no se pueden leer las empresas', () => m.getEmpresas.mockRejectedValue(new Error('secreto de la base')), EMPRESAS_ILEGIBLES],
+  ] as const
+
+  it.each(casos)('reintentarEventos: %s => errorDeCorrida, y no lee la cola', async (_n, preparar, texto) => {
+    preparar()
+    m.tablas.rrhh_eventos_calendario = [{
+      id: crypto.randomUUID(), solicitud_id: SOL, empresa_id: EMPRESA_A, destino: 'personal',
+      estado: 'pendiente', intentos: 0, actualizado_el: ANTES,
+    }]
+
+    expect(await reintentarEventos(10)).toEqual({ procesados: 0, errorDeCorrida: texto })
+
+    expect(m.consultas).toEqual([])
+    expect(m.crearEvento).not.toHaveBeenCalled()
+    expect(consola.mock.calls).toEqual([[MENSAJE, 'leer las empresas activas']])
+    consolaLimpia()
+  })
+
+  it.each(casos)('barrerSolicitudesSinEventos: %s => errorDeCorrida, y no lee nada', async (_n, preparar, texto) => {
+    preparar()
+
+    expect(await barrerSolicitudesSinEventos(10)).toEqual({ barridas: 0, errorDeCorrida: texto })
+
+    expect(m.consultas).toEqual([])
+    expect(consola.mock.calls).toEqual([[MENSAJE, 'leer las empresas activas']])
+  })
+
+  it('el texto de configuración lo dice, y con empresas activas no hay marca', async () => {
+    expect(SIN_EMPRESAS_ACTIVAS).toMatch(/configuración/)
+    expect(await reintentarEventos(10)).toEqual({ procesados: 0 })
+    expect(await barrerSolicitudesSinEventos(10)).toEqual({ barridas: 0 })
   })
 })
 

@@ -87,20 +87,77 @@ export const TABLAS_CON_EMPRESA = [
 export type TablaConEmpresa = (typeof TABLAS_CON_EMPRESA)[number]
 
 /**
- * La columna que identifica UNA fila de la tabla, para los verbos que escriben «la fila tal»
- * (`insertar`, `escribir`, `borrar` de `lib/empresas/cliente.ts`). Es `id` salvo donde se diga.
+ * Cómo se identifica UNA fila de cada tabla, para los verbos que escriben «la fila tal» (`insertar`,
+ * `insertarEnEmpresa`, `escribir`, `borrar` de `lib/empresas/cliente.ts`).
  *
- * `rrhh_avisos_enviados` no tiene `id`: su llave primaria es `clave` (la arma `clave()` de
- * `lib/rrhh/avisos.ts`, y de ella depende que dos corridas no manden el mismo aviso). Sin esto el
- * envoltorio pedía `.select('id')` a una tabla que no la tiene y PostgREST respondía con error: la
- * reserva del aviso fallaba siempre y el cron lo habría leído como «otra corrida ya lo reservó».
+ * Es un `Record<TablaConEmpresa, …>`, así que NO admite claves de menos: agregar una tabla a
+ * `TABLAS_CON_EMPRESA` sin decir acá cómo se identifica no compila. Quien la agregue se entera al
+ * escribirla, no cuando una escritura falle en producción.
+ *
+ *  - `'id'`: lo normal.
+ *  - `'clave'` (`rrhh_avisos_enviados`): su llave primaria es `clave` (la arma `clave()` de
+ *    `lib/rrhh/avisos.ts`, y de ella depende que dos corridas no manden el mismo aviso). Sin esto el
+ *    envoltorio pedía `.select('id')` a una tabla que no la tiene y PostgREST respondía con error: la
+ *    reserva del aviso fallaba siempre y el cron lo habría leído como «ya avisado».
+ *  - un texto (tres tablas): no tienen una columna que sirva. `columnaDeIdentidad` LANZA con ese texto en
+ *    vez de devolver `'id'` por defecto, que sería prometer algo falso (PostgREST rechazaría la
+ *    consulta). Hoy ningún llamador las escribe con estos verbos; quien lo necesite tiene que resolver
+ *    antes cómo identificar la fila. `tabla()` (las lecturas) no pasa por acá y las sigue leyendo.
  */
-const IDENTIDAD_DE_LA_TABLA: Partial<Record<TablaConEmpresa, string>> = {
-  rrhh_avisos_enviados: 'clave',
+type Identidad = { readonly columna: string } | { readonly sinColumna: string }
+const ID: Identidad = { columna: 'id' }
+
+const IDENTIDAD_DE_LA_TABLA: Record<TablaConEmpresa, Identidad> = {
+  employees: ID,
+  assets: ID,
+  licenses: ID,
+  tickets: ID,
+  activity_log: ID,
+  license_assignments: ID,
+  ticket_comments: ID,
+  license_assignment_counts: {
+    sinColumna:
+      'es una VISTA (`license_id`, `empresa_id`, `assigned_count`), no una tabla: solo se lee con `tabla()`, ' +
+      'no se inserta, ni se actualiza, ni se borra',
+  },
+  rrhh_pulse_rondas: ID,
+  rrhh_pulse_respuestas: ID,
+  rrhh_tramites: ID,
+  rrhh_tramite_numeracion: {
+    sinColumna:
+      'no tiene columna `id`: su llave primaria es compuesta (`empresa_id`, `anio`), un contador por empresa y ' +
+      'año que mueve una función SQL. Para usar estos verbos hay que decidir antes cómo identificar la fila',
+  },
+  rrhh_notificaciones: ID,
+  rrhh_casos: ID,
+  rrhh_caso_receptores: ID,
+  rrhh_caso_receptores_cambios: ID,
+  rrhh_eventos_calendario: ID,
+  google_calendarios: {
+    sinColumna:
+      'no tiene columna `id`: su llave primaria es `empresa_id` (una fila por empresa), y estos verbos acotan ' +
+      'por identidad Y por empresa. Se escribe con el upsert de `calendario-config-server.ts`; para usar estos ' +
+      'verbos hay que decidir antes cómo identificar la fila',
+  },
+  rrhh_concepto_bases: ID,
+  rrhh_concepto_escalas: ID,
+  rrhh_concepto_tramos: ID,
+  rrhh_conceptos: ID,
+  rrhh_ausencias: ID,
+  rrhh_solicitudes: ID,
+  rrhh_incapacidades: ID,
+  rrhh_periodos_vacaciones: ID,
+  rrhh_comentarios: ID,
+  rrhh_avisos_enviados: { columna: 'clave' },
 }
 
+/** La columna por la que se identifica una fila de la tabla, o LANZA si la tabla no tiene una. */
 export function columnaDeIdentidad(nombre: TablaConEmpresa): string {
-  return IDENTIDAD_DE_LA_TABLA[nombre] ?? 'id'
+  const identidad = IDENTIDAD_DE_LA_TABLA[nombre]
+  if ('sinColumna' in identidad) {
+    throw new Error(`'${nombre}' no se puede escribir por identidad con el cliente con ámbito: ${identidad.sinColumna}`)
+  }
+  return identidad.columna
 }
 
 /**

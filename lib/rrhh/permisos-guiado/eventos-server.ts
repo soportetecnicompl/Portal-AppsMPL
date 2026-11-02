@@ -76,6 +76,25 @@ class FalloDeEtapa extends Error {
   }
 }
 
+/**
+ * La corrida entera no puede empezar: no hay empresas activas, o no se pudieron leer. NO es el fallo de un
+ * evento suelto —ese no tumba la corrida—: sin empresas no hay ámbito con el que leer nada. El texto es
+ * fijo y no trae nada de la base. `reintentarEventos` y `barrerSolicitudesSinEventos` lo devuelven en
+ * `errorDeCorrida` para que el cron responda 500 en vez de un 200 con ceros.
+ */
+class CorridaImposible extends FalloDeEtapa {
+  constructor(readonly mensaje: string) {
+    super('leer las empresas activas')
+    this.name = 'CorridaImposible'
+  }
+}
+
+export const SIN_EMPRESAS_ACTIVAS =
+  'No hay empresas activas, así que la cola de Google Calendar no puede correr. Es un problema de ' +
+  'configuración (rrhh_empresas), no de un evento: activá al menos una empresa.'
+export const EMPRESAS_ILEGIBLES =
+  'No se pudieron leer las empresas activas, así que la cola de Google Calendar no pudo empezar.'
+
 /** Solo la etapa: nunca el texto de la excepción, que puede traer el mensaje de la base. */
 function registrar(e: unknown) {
   console.error(MENSAJE, e instanceof FalloDeEtapa ? e.etapa : 'inesperada')
@@ -127,18 +146,34 @@ const ahora = () => new Date().toISOString()
  * resolver; con esta lista entra por `clienteConAmbito` como el resto. Una solicitud de una empresa
  * desactivada queda fuera (no se lee, y la cola la trata como imposible).
  *
- * Sin empresas activas, o si la lectura falla, es un `FalloDeEtapa`: este módulo nunca lanza hacia
- * afuera y no registra el mensaje de la base.
+ * Sin empresas activas, o si la lectura falla, lanza `CorridaImposible` (un `FalloDeEtapa`): este módulo
+ * nunca lanza hacia afuera y no registra el mensaje de la base. `sincronizarEventos` (una solicitud, tras
+ * una acción) lo traga como cualquier etapa; el cron lo ve antes, en `iniciarCorrida`.
  */
 async function ambitoDelGrupo(): Promise<Ambito> {
   let ids: string[]
   try {
     ids = (await getEmpresas()).map(e => e.id)
   } catch {
-    throw new FalloDeEtapa('leer las empresas activas')
+    throw new CorridaImposible(EMPRESAS_ILEGIBLES)
   }
-  if (ids.length === 0) throw new FalloDeEtapa('leer las empresas activas')
+  if (ids.length === 0) throw new CorridaImposible(SIN_EMPRESAS_ACTIVAS)
   return ambitoVarias(ids)
+}
+
+/**
+ * El ámbito con el que arranca una corrida del cron, o el motivo por el que no puede arrancar. Se
+ * resuelve ANTES de leer nada: una corrida que no procesa nada y no se queja no se nota durante meses.
+ * Se registra solo la etapa (como todo en este módulo) y el motivo viaja en el resultado.
+ */
+async function iniciarCorrida(): Promise<{ grupo: Ambito } | { errorDeCorrida: string }> {
+  try {
+    return { grupo: await ambitoDelGrupo() }
+  } catch (e) {
+    if (!(e instanceof CorridaImposible)) throw e
+    registrar(e)
+    return { errorDeCorrida: e.mensaje }
+  }
 }
 
 /** La solicitud guiada (`flujo = 2`), o `null`. Las de la vía de siempre no van a Google. */
@@ -392,10 +427,15 @@ export async function sincronizarEventos(solicitudId: string): Promise<void> {
  * La lectura cruza empresas a propósito (no hay sesión ni ámbito en un cron): exenta en
  * `lib/empresas/tablas.ts`. Cada solicitud se atiende después con el ámbito de su empresa.
  */
-export async function reintentarEventos(limite: number): Promise<{ procesados: number }> {
+export async function reintentarEventos(
+  limite: number,
+): Promise<{ procesados: number; errorDeCorrida?: string }> {
   let procesados = 0
   try {
     if (!Number.isInteger(limite) || limite < 1) return { procesados }
+    // Sin empresas activas la corrida entera no puede empezar: se devuelve marcado, no como un 0 mudo.
+    const inicio = await iniciarCorrida()
+    if ('errorDeCorrida' in inicio) return { procesados, errorDeCorrida: inicio.errorDeCorrida }
     const { data, error } = await getSupabase()
       .from('rrhh_eventos_calendario')
       .select('id,solicitud_id,empresa_id,estado,intentos')
@@ -448,12 +488,16 @@ export const VENTANA_BARRIDO_DIAS = 14
  * por solicitud (≤ 200, por debajo del `max_rows` de 1000). La empresa de cada evento la decide
  * `sincronizarEventos` a partir del EMPLEADO de la solicitud.
  */
-export async function barrerSolicitudesSinEventos(limite: number): Promise<{ barridas: number }> {
+export async function barrerSolicitudesSinEventos(
+  limite: number,
+): Promise<{ barridas: number; errorDeCorrida?: string }> {
   let barridas = 0
   try {
     if (!Number.isInteger(limite) || limite < 1) return { barridas }
+    const inicio = await iniciarCorrida()
+    if ('errorDeCorrida' in inicio) return { barridas, errorDeCorrida: inicio.errorDeCorrida }
     const desde = new Date(Date.now() - VENTANA_BARRIDO_DIAS * 86_400_000).toISOString()
-    const { data, error } = await clienteConAmbito(await ambitoDelGrupo())
+    const { data, error } = await clienteConAmbito(inicio.grupo)
       .tabla('rrhh_solicitudes', 'id')
       .eq('flujo', 2)
       .in('estado', ['aprobada', 'registrada'])
