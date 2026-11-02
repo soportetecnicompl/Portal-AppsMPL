@@ -617,6 +617,21 @@ Decisiones tomadas con el usuario el 2026-11-01, antes de planificar:
 | ¿`rrhh_comentarios`, polimórfica, cómo se filtra? | **Columna propia**, como el resto de las derivadas. Deroga lo que decía §4: resolver el padre en cada consulta es un camino especial más, y este diseño ya aprendió que cada camino especial es por donde se escapa un dato |
 | ¿Un PR o dos? | **Dos.** Expediente y ausencias primero; archivos, plantillas y políticas después. 177 consultas en un solo PR no se revisan de verdad |
 
+> **Corrección (2026-11-02, al cerrar el PR 1): la fila «¿Un PR o dos?» de arriba queda derogada en
+> cuanto al corte.** Seguían siendo dos PR, pero no por donde decía la tabla («expediente y ausencias
+> primero; archivos, plantillas y políticas después»). El PR 1 fue **solo ausencias**: las seis
+> tablas `rrhh_ausencias`, `rrhh_solicitudes`, `rrhh_incapacidades`, `rrhh_periodos_vacaciones`,
+> `rrhh_comentarios` y `rrhh_avisos_enviados`, con **69 consultas** y su guardián. El expediente
+> pasó al PR 2. Reparto real:
+>
+> | | Contenido | Consultas |
+> |---|---|---|
+> | **PR 1** | Las seis tablas de ausencias | **69** |
+> | **PR 2** | Expediente, desempeño, procesos, archivos y las tablas de empresa | **108** |
+>
+> 69 + 108 = 177, el total medido el 2026-11-01. El PR 2 se planifica desde este reparto, no desde la
+> fila vieja de la tabla.
+
 **Incremento 4 — Traslado de personas.** La acción guiada, las dos fechas de ingreso, la opción de
 liquidación o continuidad, `empresa_id` fuera del formulario de edición.
 
