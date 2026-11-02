@@ -1697,28 +1697,68 @@ consultas que las leían o escribían pasan por `clienteConAmbito`. El guardián
 
 Respetarlo al pie de la letra. Las migraciones se corren a mano en el SQL Editor de Supabase.
 
+> **⚠️ Si hay que volver atrás el deploy DESPUÉS del paso 5, primero reponer el default.**
+> Pasado el paso 5 el `DEFAULT` ya no existe, y un rollback de Vercel deja al código VIEJO sirviendo
+> tráfico: ese código no escribe `empresa_id`, así que **toda alta de vacaciones, ausencia,
+> incapacidad, período, comentario y aviso falla** (`null value in column "empresa_id" violates
+> not-null constraint`). Es la misma ventana que el default cubría antes del merge, recorrida al
+> revés. Orden para volver atrás: (a) correr de nuevo `20261101000000` (es idempotente; su paso 6
+> repone el default) **antes** de hacer el rollback del deploy; (b) hacer el rollback; (c) el día que
+> el código nuevo vuelva, correr el verificador, corregir lo que marquen el #4 y el #5, y recién
+> entonces correr `20261101000001` otra vez. Antes del paso 5 no hace falta nada de esto: el default
+> sigue puesto.
+
+**Aviso de bloqueo:** el paso 1 toma `ACCESS EXCLUSIVE` sobre las seis tablas hasta que termina (todo
+va en una transacción). Con el volumen de hoy (unas 15 personas) son segundos, pero durante ese rato
+nadie puede leer ni escribir esas tablas: conviene no correrla a media mañana.
+
 1. `supabase/migrations/20261101000000_rrhh_ausencias_empresa.sql` — **ANTES del merge.** Agrega
    `empresa_id` a las seis, la rellena desde la persona, la pone en NOT NULL y deja un `DEFAULT`
    temporal (la empresa principal) para que el código viejo, que no escribe `empresa_id`, siga
    pudiendo dar de alta durante la ventana.
+
+   **Pegarla y ejecutarla ENTERA, de una vez, sin seleccionar un tramo.** Deshabilita y rehabilita
+   dos triggers de `updated_at` alrededor del backfill; en una corrida entera el DDL es
+   transaccional y no puede quedar ninguno apagado, pero una selección parcial sí puede dejarlo así
+   (el chequeo #9 del verificador lo detecta).
+
+   **Si aborta** (el preflight del paso 4 de la migración): no cambió nada, la transacción se
+   revierte. El mensaje trae los conteos por tabla de filas que quedaron sin empresa. Buscar los
+   `employees` con `empresa_id` nulo (o los `employee_id` que ya no existen en `employees`),
+   corregirlos y volver a correr la migración: es idempotente. Si el mensaje dice que no hay empresa
+   principal, cargarla en `rrhh_empresas` (`es_principal`) y volver a correr.
 2. `supabase/migrations/verificar-20261101-rrhh-ausencias.sql` — correrlo y **leer la salida**. Si
-   alguna fila dice FALLA, no se mergea.
-3. **Merge** (y esperar a que el deploy nuevo sea el único sirviendo tráfico).
+   alguna fila dice FALLA, no se mergea. Ahora debe dar OK en los nueve chequeos.
+3. **Merge**, y **esperar a que el deploy nuevo sea el único sirviendo tráfico**. En Vercel se
+   confirma así: el deployment de producción del commit del merge está en **Ready** y tiene el alias
+   de producción asignado (el dominio ya apunta a él). Es la precondición de los pasos 4 y 5: hasta
+   entonces el código viejo puede seguir escribiendo.
 4. **El verificador OTRA VEZ**, después del deploy y **antes** del paso 5. Es el único control sobre
    las filas que el `DEFAULT` temporal pudo atribuir a la empresa principal durante la ventana: el
    código viejo escribía sin `empresa_id`, y si una persona de AISA o ACC pidió vacaciones en ese
-   rato, su fila quedó en MPL. Va antes del 5 porque **el default sigue activo hasta el paso 5**:
-   hasta entonces todavía puede seguir atribuyendo filas, y conviene medir y corregir antes de
-   cerrarlo. (Quitar el default no cambia los datos: los chequeos #4 y #5 seguirían detectando las
-   filas mal atribuidas después; lo que cambia es que ya no nacen más.)
+   rato, su fila quedó en MPL. Va antes del 5 **por procedimiento**: lo exige la cabecera de
+   `20261101000001`, y es el único momento en que medir la ventana sale barato: las filas mal
+   atribuidas son pocas y recientes, y todavía se sabe a qué persona corresponde cada una. (No es que el default pueda seguir atribuyendo
+   filas: con el deploy nuevo como único sirviendo, nada inserta sin `empresa_id`. Y quitarlo no
+   cambia los datos: el #4 y el #5 seguirían detectando las filas mal atribuidas; lo que cambia es
+   que ya no nacen más.)
+
+   - **FALLA en el #4 o el #5**: es una fila mal atribuida. Corregirla (ponerle la empresa de su
+     persona, ver la sección siguiente) y **volver a correr el verificador hasta que el #4 y el #5
+     digan OK**. No pasar al paso 5 con ninguno de los dos en FALLA.
+   - **FALLA en cualquier otro chequeo** (#1, #2, #3, #6, #7 o #9): no es un problema de la ventana,
+     es que la migración 1 no quedó completa. **No correr el paso 5.** Volver a correr
+     `20261101000000` entera (idempotente) y repetir el verificador; si sigue en FALLA, parar y
+     revisar. El #8 no cuenta acá: antes del paso 5 debe dar OK.
 5. `supabase/migrations/20261101000001_rrhh_ausencias_empresa_quitar_default.sql` — **DESPUÉS del
    merge**, y solo después. Quita los seis defaults. A partir de ahí un `insert` sin `empresa_id`
    falla, que es la garantía que el incremento existe para dar. Antes del merge rompe el código viejo.
+   Desde acá rige el aviso de rollback de arriba.
 
-   **⚠️ No volver a correr `20261101000000` después del paso 5.** Es idempotente, pero su paso 6
-   REINSTALA el default, y nada avisa de que el NOT NULL quedó sin protección (un insert sin
-   `empresa_id` vuelve a caer en la empresa principal en silencio). Si hace falta correrla otra vez,
-   correr de nuevo `20261101000001` justo después.
+   **⚠️ No volver a correr `20261101000000` después del paso 5, salvo para un rollback del deploy.**
+   Es idempotente, pero su paso 6 REINSTALA el default: el NOT NULL sigue vigente (el default llena
+   la columna), lo que se pierde es que un `insert` sin `empresa_id` falle; vuelve a caer en la
+   empresa principal en silencio. Si se corrió, correr de nuevo `20261101000001` justo después.
 
 ### Qué hacer con un FALLA en los chequeos #4 y #5 del verificador
 
