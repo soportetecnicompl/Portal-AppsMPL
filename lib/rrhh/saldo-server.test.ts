@@ -18,6 +18,8 @@ type Fila = Record<string, unknown>
 const e = vi.hoisted(() => ({
   tablas: {} as Record<string, Fila[]>,
   consultas: [] as { tabla: string; filtros: string[] }[],
+  /** Tabla → mensaje: sus lecturas devuelven ese error y ninguna fila. */
+  errores: {} as Record<string, string>,
 }))
 
 vi.mock('@/lib/supabase/server', () => {
@@ -35,9 +37,17 @@ vi.mock('@/lib/supabase/server', () => {
       e.consultas.push({ tabla: this.tabla, filtros: this.nombres })
       return (e.tablas[this.tabla] ?? []).filter(f => this.filtros.every(p => p(f)))
     }
-    maybeSingle() { return Promise.resolve({ data: this.filas()[0] ?? null, error: null }) }
+    private error() {
+      const m = e.errores[this.tabla]
+      return m ? { message: m } : null
+    }
+    maybeSingle() {
+      const error = this.error()
+      return Promise.resolve({ data: error ? null : (this.filas()[0] ?? null), error })
+    }
     then(ok?: (r: unknown) => unknown, ko?: (x: unknown) => unknown) {
-      return Promise.resolve({ data: this.filas(), error: null }).then(ok, ko)
+      const error = this.error()
+      return Promise.resolve({ data: error ? null : this.filas(), error }).then(ok, ko)
     }
   }
   return { getSupabase: () => ({ from: (t: string) => new Consulta(t) }) }
@@ -57,6 +67,7 @@ const vacacion = (empresa: string, employee: string, fecha: string, extra: Fila 
 
 beforeEach(() => {
   e.consultas.length = 0
+  e.errores = {}
   e.tablas = {
     // Ana es de A desde 2020: tiene períodos derivados de sobra.
     employees: [
@@ -122,6 +133,17 @@ describe('getSaldo: el saldo cuenta solo lo de la empresa del ámbito', () => {
     ]
     const s = await getSaldo(ambitoVarias([A, B]), alcanceTodos(), ANA, HOY)
     expect(s!.saldo.tomado).toBe(2)
+  })
+
+  // Un saldo calculado con lo que llegó de una lectura fallida no es un saldo: el de ausencias saldría
+  // inflado y la persona pediría días que no tiene.
+  it.each([
+    ['employees', /ficha/],
+    ['rrhh_periodos_vacaciones', /períodos/],
+    ['rrhh_ausencias', /ausencias/],
+  ])('si falla la lectura de %s, lanza y no devuelve un número', async (tabla, mensaje) => {
+    e.errores[tabla] = 'timeout'
+    await expect(getSaldo(ambitoUna(A), alcanceTodos(), ANA, HOY)).rejects.toThrow(mensaje)
   })
 
   it('fuera del alcance no lee nada', async () => {

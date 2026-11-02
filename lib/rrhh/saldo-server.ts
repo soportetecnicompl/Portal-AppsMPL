@@ -69,7 +69,11 @@ export async function getSaldo(
 
   const db = clienteConAmbito(ambito)
   const qEmp = db.tabla('employees', 'start_date').eq('id', employeeId)
-  const [{ data: emp }, { data: filas }, { data: ausencias }] = await Promise.all([
+  const [
+    { data: emp, error: eEmp },
+    { data: filas, error: ePeriodos },
+    { data: ausencias, error: eAusencias },
+  ] = await Promise.all([
     qEmp.maybeSingle(),
     db.tabla('rrhh_periodos_vacaciones', 'id,numero,desde,hasta,dias_derecho,dias_iniciales')
       .eq('employee_id', employeeId),
@@ -77,6 +81,14 @@ export async function getSaldo(
       .eq('employee_id', employeeId)
       .eq('tipo', 'vacaciones'),
   ])
+
+  // Una lectura que falla LANZA: no se calcula con lo que llegó. Sin las ausencias el saldo saldría
+  // inflado (como si nunca hubiera tomado días), y la persona pediría días que no tiene; sin los
+  // períodos caería a los derivados, que pueden no ser los que RRHH cargó; y sin la ficha se
+  // confundiría con «fuera del ámbito». Un error en pantalla es mejor que un número que miente.
+  if (eEmp) throw new Error(`No se pudo leer la ficha para el saldo: ${eEmp.message}`)
+  if (ePeriodos) throw new Error(`No se pudieron leer los períodos de vacaciones: ${ePeriodos.message}`)
+  if (eAusencias) throw new Error(`No se pudieron leer las ausencias de vacaciones: ${eAusencias.message}`)
 
   // Fuera del ÁMBITO se devuelve null por la misma razón que fuera del alcance, y hace falta
   // decirlo aparte: el `maybeSingle` acotado devuelve `null` sin error, así que sin este corte la
