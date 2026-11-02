@@ -519,8 +519,10 @@ export async function reportarIncapacidad(datos: {
  *
  * ── Se vuelve a comprobar el traslape ──
  * Entre el reporte y la confirmación pueden pasar días, y en el medio alguien pudo registrarle
- * otra incapacidad que pise las mismas fechas. `asegurarDias` hace `upsert`, así que sin esta
- * comprobación le robaría los días al otro caso en silencio y lo dejaría incompleto para siempre.
+ * otra incapacidad que pise las mismas fechas. `asegurarDias` no pisa nada (da de alta con
+ * `ignoreDuplicates` y solo adopta los días sueltos), así que no le quita los días al otro caso;
+ * pero sin esta comprobación ESTE quedaría con menos días de los que le corresponden, marcado como
+ * incompleto, y repararlo sería quitárselos al otro.
  */
 export async function confirmarIncapacidad(
   id: string,
@@ -618,7 +620,8 @@ export async function confirmarIncapacidad(
  * ── Lo que cambia respecto de la solicitud ──
  * Una incapacidad no consume saldo de vacaciones, así que no hay nada que revalidar ahí. Lo que sí
  * hay que volver a comprobar es el TRASLAPE: mover las fechas puede meterla encima de otro caso, y
- * como `asegurarDias` hace upsert, sin esta comprobación le robaría los días al otro en silencio.
+ * `asegurarDias` no le quita sus días (los de otro caso no se adoptan), así que sin esta comprobación
+ * esta quedaría con menos días de los que le corresponden y marcada como incompleta.
  * Se excluye el propio id — si no, el caso chocaría consigo mismo.
  *
  * ── El diagnóstico ──

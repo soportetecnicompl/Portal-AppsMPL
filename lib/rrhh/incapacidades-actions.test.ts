@@ -156,9 +156,9 @@ describe('las acciones de incapacidades', () => {
 
   it('confirmar vuelve a comprobar el solapamiento antes de materializar los días', () => {
     // Entre el reporte y la confirmación pueden pasar días, y en el medio alguien pudo registrarle
-    // otra incapacidad que pise las mismas fechas. `asegurarDias` hace upsert, así que sin esta
-    // comprobación le robaría los días al otro caso EN SILENCIO y lo dejaría incompleto para
-    // siempre. Se excluye el propio id: si no, el caso chocaría consigo mismo.
+    // otra incapacidad que pise las mismas fechas. `asegurarDias` no adopta los días de otro caso,
+    // así que sin esta comprobación ESTE quedaría con menos días de los que le corresponden, marcado
+    // como incompleto para siempre. Se excluye el propio id: si no, el caso chocaría consigo mismo.
     const c = codigo(bloque('confirmarIncapacidad'))
     const consulta = c.indexOf('choqueDeFechas(')
     const dias = c.indexOf('asegurarDias(')

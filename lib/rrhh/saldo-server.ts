@@ -1,7 +1,6 @@
 import 'server-only'
-import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA, type Alcance } from './alcance'
-import { ambitoVarias, aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
+import { type Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { agruparTomas, calcularSaldo, periodosDe, type Periodo, type Saldo } from './saldo'
 
@@ -175,43 +174,24 @@ export async function getDisponible(
  * persona sino de un rol. No devuelve nombres ni correos ni salarios; devuelve un saldo por id, y
  * quien llama decide qué hacer con él.
  *
- * ── El ámbito SÍ, y es obligatorio en la firma ──
- * Esta función alimenta los dos caminos de `correrAvisosDeVencimiento`, y uno de ellos es un botón
- * de RRHH cuyo resultado vuelve a una pantalla. Antes no recibía ámbito y el motivo escrito decía
- * que "no hay fuga porque el proceso corre para todo el grupo": eso valía para el cron y no para
- * el botón, que con el padrón entero mandaba correos a otras empresas y reportaba cuánta gente
- * tienen. Ahora el ámbito viaja, y `null` —el cron— es el único camino sin filtro, escrito en el
- * llamador. Tampoco quedó exenta en `ARCHIVOS_EXENTOS`: pasaba el guardián de rebote porque otra
- * función de este archivo usa `aplicarAmbito`, que es aprovechar el hueco de la co-ocurrencia.
- *
- * ── Los períodos y las ausencias van por el cliente con ámbito, también en el cron ──
- * Con ámbito, el mismo que acota el padrón. Con `null` (el cron) no hay ámbito que pasarle al
- * cliente, que no tiene un modo sin filtro, así que se arma uno con las empresas de las personas
- * del padrón: `ambitoVarias` de las `empresa_id` de quienes se van a calcular. Es el grupo entero en
- * la práctica, y no deja de ser una lista explícita: una empresa sin nadie activo no entra, y no hay
- * a quién atribuirle sus filas. Eso obliga a leer el padrón ANTES, no en paralelo con los otros dos:
- * una ida más a la base para un cálculo diario.
+ * ── El ámbito es obligatorio en la firma ──
+ * Esta función alimenta los dos caminos de `correrAvisosDeVencimiento`: un botón de RRHH cuyo
+ * resultado vuelve a una pantalla y el cron. Los dos pasan un ámbito real: el del botón es el de la
+ * sesión, y el del cron es el del grupo (`ambitoDeLaCorrida` de `avisos-server.ts`, con las
+ * empresas activas). No hay camino sin filtro: ni el padrón ni los períodos ni las ausencias se
+ * leen sin acotar por empresa, y los tres van por `clienteConAmbito`.
  */
 export async function getSaldosDelPadron(
   hoy: string,
-  ambito: Ambito | null,
+  ambito: Ambito,
 ): Promise<Map<string, SaldoDeColaborador>> {
-  const sb = getSupabase()
+  const db = clienteConAmbito(ambito)
 
-  // Sigue con `.from()` directo a propósito: `ambito` es `Ambito | null` acá (el cron pasa
-  // `null` para leer el padrón del grupo entero, ver el docstring de arriba), y `clienteConAmbito`
-  // exige un `Ambito` real — no tiene un modo sin filtro para una tabla de tenant.
-  let qPadron = sb.from('employees').select('id,start_date,empresa_id').eq('status', 'active')
-  if (ambito) qPadron = aplicarAmbito(qPadron, ambito)
-  const { data: padron, error: e1 } = await qPadron
+  const { data: padron, error: e1 } = await db.tabla('employees', 'id,start_date,empresa_id').eq('status', 'active')
   if (e1) throw new Error(`No se pudo leer el padrón: ${e1.message}`)
 
   const emps = (padron ?? []) as unknown as { id: string; start_date: string | null; empresa_id: string | null }[]
   if (emps.length === 0) return new Map()
-
-  const ambitoDeLasFilas = ambito
-    ?? ambitoVarias(emps.map(e => e.empresa_id).filter((x): x is string => !!x))
-  const db = clienteConAmbito(ambitoDeLasFilas)
 
   const [{ data: filas, error: e2 }, { data: ausencias, error: e3 }] = await Promise.all([
     db.tabla('rrhh_periodos_vacaciones', 'id,employee_id,numero,desde,hasta,dias_derecho,dias_iniciales'),

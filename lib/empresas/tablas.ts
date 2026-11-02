@@ -43,8 +43,9 @@ export const TABLAS_CON_EMPRESA = [
   'rrhh_pulse_rondas',
   'rrhh_pulse_respuestas',
   // Trámites (C2). Entra el mismo día en que se crea: toda lectura lleva el ámbito desde el primero.
-  // Comentarios, documentos y ausencias de un trámite no tienen `empresa_id`: se piden por ids de
-  // trámites ya leídos con ámbito.
+  // Los documentos de un trámite (`rrhh_documentos`) todavía no tienen `empresa_id` —entran con el PR 2
+  // del Incremento 3—: se piden por ids de trámites ya leídos con ámbito. Sus comentarios y sus
+  // ausencias (`rrhh_comentarios`, `rrhh_ausencias`) YA la tienen y van por el ámbito como cualquier otra.
   'rrhh_tramites',
   'rrhh_tramite_numeracion',
   // Notificaciones (C1). Entra el día en que se crea, como Pulse y Trámites.
@@ -262,13 +263,8 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // `lib/rrhh/avisos-server.ts` YA NO ESTÁ ACÁ: el cron arma su ámbito con las empresas activas y el
   // padrón y `rrhh_avisos_enviados` van por `clienteConAmbito`. Lo verifica el guardián como cualquier otro.
   //
-  // `getSaldosDelPadron`: mismo patrón que `avisos-server.ts` y su único llamador — recibe
-  // `Ambito | null` y el cron le pasa `null` para poder calcular los saldos de TODO el padrón
-  // antes de repartir avisos. Sin `clienteConAmbito` no hay forma de pedirle un modo sin filtro.
-  //
-  // Los períodos y las ausencias de ese mismo cálculo SÍ van por `clienteConAmbito`: con el ámbito dado,
-  // o —en el cron— con uno armado desde las empresas de las personas del padrón (ver el docstring).
-  { ruta: 'lib/rrhh/saldo-server.ts', apariciones: 1 },
+  // `lib/rrhh/saldo-server.ts` YA NO ESTÁ ACÁ: `getSaldosDelPadron` recibe un `Ambito` obligatorio (el
+  // del botón o el del grupo en el cron) y el padrón, los períodos y las ausencias van por `clienteConAmbito`.
   //
   // `mezclarRondasVencidas` (Pulse): el tercer paso del cron de avisos diarios. Lista las rondas
   // terminadas y sin mezclar de TODAS las empresas para llamar a `rrhh_pulse_mezclar`; no hay
@@ -379,11 +375,8 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // el helper y con él esta entrada — sin ella el guardián pasa a verificar el archivo como cualquier otro.
   { ruta: 'lib/rrhh/analitica/analitica-server.ts', apariciones: 0 },
   //
-  // ── EXENCIONES TEMPORALES del Incremento 3, PR 1 ──
-  // Son los archivos que todavía consultan las seis tablas de ausencias con `.from()` directo. No son
-  // excepciones conscientes como las de arriba: son la deuda con la que entra el guardián estricto, y
-  // cada una dice qué tarea la quita. Los números son las consultas de esas seis tablas, medidas con
-  // grep contra el fuente (los cuatro archivos que ya tenían una entrada permanente arriba llevan su
-  // parte temporal sumada ahí, con su propio comentario). La Task 9 verifica que no quede NINGUNA
-  // línea con «lo migra la Task N de este plan».
+  //
+  // Las seis tablas de ausencias (Incremento 3, PR 1) ya no tienen ninguna exención: no queda un solo
+  // `.from()` directo sobre ellas fuera de `lib/empresas/cliente.ts`. Una consulta nueva a cualquiera
+  // de las seis en un archivo que no esté en esta lista rompe el guardián.
 ]

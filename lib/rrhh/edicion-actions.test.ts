@@ -111,8 +111,9 @@ describe('editarIncapacidad', () => {
   })
 
   it('vuelve a comprobar el traslape, excluyendo el propio id', () => {
-    // Mover las fechas puede meterla encima de otro caso, y `asegurarDias` hace upsert: sin esto
-    // le robaría los días al otro en silencio. Sin excluir el id, chocaría consigo misma.
+    // Mover las fechas puede meterla encima de otro caso, y `asegurarDias` no adopta los días de otro
+    // caso: sin esto esta quedaría con menos días de los que le corresponden. Sin excluir el id,
+    // chocaría consigo misma.
     expect(c).toContain('choqueDeFechas(db, caso.employee_id, datos.desde, datos.hasta, id)')
   })
 

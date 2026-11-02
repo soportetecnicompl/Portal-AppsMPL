@@ -250,7 +250,8 @@ describe('los procesos de aviso reciben ámbito', () => {
     // ESCRITO en el llamador, visible en la revisión, en vez de un argumento olvidado.
     // Los dos procesos y `ambitoDeLaCorrida`, que resuelve el `null` del cron.
     expect(FUENTES.avisosServidor.match(/ambito: Ambito \| null/g) ?? []).toHaveLength(3)
-    expect(FUENTES.saldo).toContain('ambito: Ambito | null')
+    // `getSaldosDelPadron` ya no admite `null`: su ámbito es obligatorio.
+    expect(FUENTES.saldo).not.toContain('ambito: Ambito | null')
   })
 
   it('el aviso de vencimiento acota el padrón y el saldo', () => {
@@ -262,11 +263,14 @@ describe('los procesos de aviso reciben ámbito', () => {
     expect(cuerpo).toContain('getSaldosDelPadron(hoy, delaCorrida)')
   })
 
-  it('getSaldosDelPadron acota el padrón en vez de pasar de rebote', () => {
-    // Antes no recibía ámbito y no estaba en ARCHIVOS_EXENTOS: pasaba el guardián porque otra
-    // función del mismo archivo usa aplicarAmbito.
+  it('getSaldosDelPadron acota el padrón con el ámbito obligatorio, por el cliente', () => {
+    // Antes recibía `Ambito | null` y leía el padrón con `.from()` directo para el cron. Ya no hay
+    // camino sin filtro: el padrón, los períodos y las ausencias van por `db.tabla`.
     const cuerpo = cuerpoDe(FUENTES.saldo, 'getSaldosDelPadron')
-    expect(cuerpo).toContain('if (ambito) qPadron = aplicarAmbito(qPadron, ambito)')
+    expect(cuerpo).toContain('ambito: Ambito,')
+    expect(cuerpo).toContain("db.tabla('employees'")
+    expect(cuerpo).not.toContain(".from('employees')")
+    expect(cuerpo).not.toContain('aplicarAmbito')
   })
 
   it('el recordatorio de firma acota por el padrón, que es quien tiene la empresa', () => {

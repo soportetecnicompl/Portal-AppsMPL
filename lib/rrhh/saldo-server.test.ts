@@ -169,25 +169,25 @@ describe('getSaldosDelPadron: el cron y el botón', () => {
     }
   })
 
-  it('el cron (sin ámbito) arma uno con las empresas del padrón: nunca lee sin filtro de empresa', async () => {
-    const saldos = await getSaldosDelPadron(HOY, null)
+  it('el cron pasa el ámbito del grupo: cuenta a las empresas de la lista y a nadie más', async () => {
+    const saldos = await getSaldosDelPadron(HOY, ambitoVarias([A, B]))
     expect([...saldos.keys()].sort()).toEqual([ANA, BETO])
-    for (const tabla of ['rrhh_periodos_vacaciones', 'rrhh_ausencias']) {
+    for (const tabla of ['employees', 'rrhh_periodos_vacaciones', 'rrhh_ausencias']) {
       const consultas = e.consultas.filter(x => x.tabla === tabla)
       expect(consultas.length, tabla).toBeGreaterThan(0)
       for (const c of consultas) expect(c.filtros.some(f => f.startsWith('in:empresa_id=')), tabla).toBe(true)
     }
   })
 
-  it('las ausencias de una empresa sin nadie activo no entran en la cuenta del cron', async () => {
+  it('las ausencias de una empresa fuera del ámbito no entran en la cuenta', async () => {
     e.tablas.rrhh_ausencias = [vacacion(A, ANA, '2025-03-03'), vacacion('empresa-inactiva', ANA, '2025-03-04')]
-    const saldos = await getSaldosDelPadron(HOY, null)
+    const saldos = await getSaldosDelPadron(HOY, ambitoVarias([A, B]))
     expect(saldos.get(ANA)!.saldo.tomado).toBe(1)
   })
 
   it('sin nadie en el padrón no lee las otras tablas', async () => {
     e.tablas.employees = []
-    expect((await getSaldosDelPadron(HOY, null)).size).toBe(0)
+    expect((await getSaldosDelPadron(HOY, ambitoVarias([A, B]))).size).toBe(0)
     expect(e.consultas.map(c => c.tabla)).toEqual(['employees'])
   })
 })

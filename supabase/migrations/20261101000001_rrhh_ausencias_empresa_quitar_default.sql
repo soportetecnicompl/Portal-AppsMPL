@@ -22,7 +22,10 @@
 -- DESPUÉS del deploy y ANTES de esta migración. Durante la ventana en que el código viejo sirvió
 -- tráfico, el default pudo atribuir a la empresa principal filas de empleados de OTRA empresa. Los
 -- chequeos #4 y #5 de ese verificador (FALLA) son el único control sobre eso. Si dan FALLA,
--- corregir esas filas antes de seguir.
+-- corregir esas filas antes de seguir — MIENTRAS NADIE SE HAYA TRASLADADO de empresa. Desde la primera
+-- persona trasladada (Incremento 4) esos dos chequeos caducan y dan FALLA sobre datos sanos (la
+-- historia se queda en la empresa donde ocurrió): ahí se QUITAN del verificador, no se tocan los
+-- datos. Los comentarios «CADUCA» del verificador dicen lo mismo desde el otro lado.
 --
 -- `drop default` sobre una columna que no tiene default es un no-op silencioso en Postgres, así que
 -- correrla DOS veces es seguro. Pero NO es segura sin haber corrido la primera: si la columna

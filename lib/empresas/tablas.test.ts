@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ARCHIVOS_EXENTOS, TABLAS_CON_EMPRESA, columnaDeIdentidad } from './tablas'
@@ -128,6 +129,14 @@ describe('nadie consulta una tabla de tenant sin ambito', () => {
     ]) {
       expect(TABLAS_CON_EMPRESA, t).toContain(t)
     }
+  })
+
+  it('ninguna exención temporal quedó sin cumplir', () => {
+    // Las del Incremento 3, PR 1 se anotaron con «lo migra la Task N de este plan» y se fueron
+    // quitando archivo por archivo. Una que siga acá es una consulta sin migrar con permiso para
+    // seguir. Se busca en el fuente ENTERO (comentarios incluidos), que es donde vive el motivo.
+    const fuente = readFileSync('lib/empresas/tablas.ts', 'utf8')
+    expect(fuente).not.toMatch(/lo migra la Task/i)
   })
 
   it('los archivos exentos existen de verdad', async () => {
