@@ -255,9 +255,10 @@ describe('los procesos de aviso reciben ámbito', () => {
 
   it('el aviso de vencimiento acota el padrón y el saldo', () => {
     const cuerpo = cuerpoDe(FUENTES.avisosServidor, 'correrAvisosDeVencimiento')
-    // Siempre con el ámbito de la corrida (el del botón o el del grupo), nunca condicional.
-    expect(cuerpo).toContain('qPadron = aplicarAmbito(qPadron, delaCorrida)')
+    // Siempre con el ámbito de la corrida (el del botón o el del grupo), nunca condicional, y por `db`.
+    expect(cuerpo).toContain("db.tabla('employees'")
     expect(cuerpo).not.toContain('if (ambito) qPadron')
+    expect(cuerpo).not.toContain(".from('employees')")
     expect(cuerpo).toContain('getSaldosDelPadron(hoy, delaCorrida)')
   })
 

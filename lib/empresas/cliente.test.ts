@@ -250,6 +250,17 @@ describe('tablas cuya identidad no es `id` (rrhh_avisos_enviados)', () => {
     expect(await db.borrar(AVISOS, 'k-ajena', 'El aviso')).not.toBeNull()
   })
 
+  it('insertarEnEmpresa devuelve el código SQLSTATE de la base, para distinguir «ya estaba» de otro fallo', async () => {
+    const respuesta = { data: null, error: { message: 'duplicate key', code: '23505' } }
+    builder = new BuilderFalso(respuesta)
+    const db = clienteConAmbito(ambitoVarias(['e-1', 'e-2']))
+    expect(await db.insertarEnEmpresa(AVISOS, 'e-1', { clave: 'k' })).toMatchObject({ error: 'duplicate key', codigo: '23505' })
+    // Un rechazo del propio envoltorio no tiene código.
+    expect(await db.insertarEnEmpresa(AVISOS, 'e-OTRA', { clave: 'k' })).toMatchObject({ codigo: null })
+    builder = new BuilderFalso({ data: [{ clave: 'k' }], error: null })
+    expect((await db.insertarEnEmpresa(AVISOS, 'e-1', { clave: 'k' })).codigo).toBeNull()
+  })
+
   it('el resto de las tablas sigue con `id`', async () => {
     const db = clienteConAmbito(ambitoUna('e-1'))
     await db.insertarEnEmpresa(ASSETS, 'e-1', { brand: 'Dell' })

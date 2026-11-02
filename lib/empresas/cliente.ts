@@ -125,7 +125,7 @@ export interface ClienteConAmbito {
   insertar(
     nombre: TablaConEmpresa,
     fila: Record<string, unknown>,
-  ): Promise<{ error: string | null; data: unknown[]; empresa: string }>
+  ): Promise<{ error: string | null; codigo: string | null; data: unknown[]; empresa: string }>
 
   /**
    * Alta en una empresa EXPLÍCITA, que tiene que estar dentro del ámbito.
@@ -145,12 +145,17 @@ export interface ClienteConAmbito {
    *
    * Devuelve el error como valor y no como excepción a propósito: su único uso hoy es la bitácora,
    * que es best-effort y no debe tumbar la mutación que ya ocurrió.
+   *
+   * `codigo` es el SQLSTATE que devolvió Postgres (`'23505'` = clave única violada), o `null` si no
+   * hubo error o no vino uno —también cuando el rechazo es del propio envoltorio, que no tiene
+   * código—. Existe para que quien reserva por clave única (los avisos) distinga «ya estaba» de
+   * cualquier otro fallo sin leer el texto del mensaje.
    */
   insertarEnEmpresa(
     nombre: TablaConEmpresa,
     empresaId: string | null | undefined,
     fila: Record<string, unknown>,
-  ): Promise<{ error: string | null; data: unknown[] }>
+  ): Promise<{ error: string | null; codigo: string | null; data: unknown[] }>
 
   /**
    * Alta idempotente de varias filas en una empresa EXPLÍCITA dentro del ámbito: un `insert ... on
@@ -290,9 +295,9 @@ export function clienteConAmbito(ambito: Ambito): ClienteConAmbito {
     // queda pisado por el resuelto acá en vez de pisarlo. El llamador no elige la empresa.
     const r = (await sb.from(nombre).insert({ ...fila, empresa_id: empresa }).select(columnaDeIdentidad(nombre))) as unknown as {
       data: unknown[] | null
-      error: { message: string } | null
+      error: { message: string; code?: string } | null
     }
-    return { error: r.error?.message ?? null, data: r.data ?? [] }
+    return { error: r.error?.message ?? null, codigo: r.error?.code ?? null, data: r.data ?? [] }
   }
 
   return {
@@ -313,12 +318,12 @@ export function clienteConAmbito(ambito: Ambito): ClienteConAmbito {
       // que un insert sin ella lo rechaza Postgres igual — pero con un 23502 en vez de un mensaje
       // que dice de dónde tenía que salir el dato.
       if (!empresa) {
-        return { error: `Falta la empresa de la fila para insertar en '${nombre}'`, data: [] }
+        return { error: `Falta la empresa de la fila para insertar en '${nombre}'`, codigo: null, data: [] }
       }
       // La segunda mitad de la garantía: la empresa viene de una fila ya leída con ámbito, y acá se
       // comprueba. Si no coincidiera, el llamador está escribiendo fuera de su ámbito.
       if (!alcanzaAEmpresa(ambito, empresa)) {
-        return { error: `La empresa ${empresa} está fuera de tu ámbito`, data: [] }
+        return { error: `La empresa ${empresa} está fuera de tu ámbito`, codigo: null, data: [] }
       }
       return insertarEn(nombre, empresa, fila)
     },

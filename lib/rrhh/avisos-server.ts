@@ -2,7 +2,7 @@ import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { enviarCorreo } from '@/lib/correo'
 import { resolverUrlBase } from '@/lib/portal-admin/bienvenida'
-import { aplicarAmbito, ambitoVarias, type Ambito } from '@/lib/empresas/ambito'
+import { ambitoVarias, type Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito, type ClienteConAmbito } from '@/lib/empresas/cliente'
 import { getEmpresas } from '@/lib/empresas/queries'
 import { getSaldosDelPadron } from './saldo-server'
@@ -54,7 +54,11 @@ import {
 export interface ResultadoAvisos {
   /** Cuántos salieron de verdad. */
   enviados: number
-  /** Los que se reservaron y el envío falló. Se liberaron para reintentar. */
+  /**
+   * Los que no recibieron el correo por un fallo, con su motivo: el envío falló (la reserva se liberó
+   * para reintentar), no hubo empresa a quién atribuirle la reserva, o la reserva falló por un error
+   * que NO es «ya estaba reservado» (en ese caso no se manda el correo, para no duplicar, y se registra).
+   */
   fallidos: { nombre: string; email: string; error: string }[]
   /** Por qué cada uno de los demás no recibió nada. */
   omitidos: Omitido[]
@@ -103,13 +107,10 @@ export async function correrAvisosDeVencimiento(
   const delaCorrida = await ambitoDeLaCorrida(ambito)
   const db = clienteConAmbito(delaCorrida)
 
-  // El padrón sigue con `.from()` directo (exención de `lib/empresas/tablas.ts`), pero ya SIEMPRE
-  // acotado: con el ámbito del botón, o con el del grupo en el cron. Ya no hay camino sin filtro.
-  let qPadron = getSupabase().from('employees').select('id,first_name,last_name,email,empresa_id').eq('status', 'active')
-  qPadron = aplicarAmbito(qPadron, delaCorrida)
-
+  // El padrón va por la misma puerta, con el ámbito del botón o con el del grupo en el cron: ya no hay
+  // camino sin filtro ni archivo exento.
   const [{ data: emps, error }, saldos] = await Promise.all([
-    qPadron,
+    db.tabla('employees', 'id,first_name,last_name,email,empresa_id').eq('status', 'active'),
     getSaldosDelPadron(hoy, delaCorrida),
   ])
   if (error) throw new Error(`No se pudo leer el padrón: ${error.message}`)
@@ -143,11 +144,17 @@ export async function correrAvisosDeVencimiento(
       fallidos.push({ nombre: aviso.nombre, email: aviso.email, error: SIN_EMPRESA })
       continue
     }
-    const reservado = await reservar(db, aviso, empresaId)
-    if (!reservado) {
+    const reserva = await reservar(db, aviso, empresaId)
+    if (reserva === 'duplicada') {
       // Otra corrida ganó la carrera. No es un error: es exactamente lo que la llave primaria
       // tiene que hacer.
       omitidos.push({ employeeId: aviso.employeeId, nombre: aviso.nombre, motivo: 'ya_avisado' })
+      continue
+    }
+    if (reserva === 'fallo') {
+      // Cualquier otro error: no se sabe si el aviso salió, así que no se manda (un correo repetido es
+      // peor que uno tardío), pero SE VE: queda en los fallidos del resultado y en el registro.
+      fallidos.push({ nombre: aviso.nombre, email: aviso.email, error: RESERVA_FALLIDA })
       continue
     }
 
@@ -173,6 +180,7 @@ export async function correrAvisosDeVencimiento(
 }
 
 const SIN_EMPRESA = 'La persona no tiene empresa en el padrón, así que no se le pudo reservar el aviso'
+const RESERVA_FALLIDA = 'No se pudo reservar el aviso por un error de la base, así que no se mandó el correo'
 
 /** Saldo neutro para alguien que no aparece en el mapa. No tiene nada que vencer. */
 const VACIO: Saldo = {
@@ -205,10 +213,26 @@ function urlDelPortal(): string | null {
   })
 }
 
-/** Reserva el aviso. `false` si otra corrida ya lo tenía: la llave primaria es la que decide. */
-async function reservar(db: ClienteConAmbito, aviso: Aviso, empresaId: string): Promise<boolean> {
+/** Reserva el aviso; ver `reservarClave`. */
+async function reservar(db: ClienteConAmbito, aviso: Aviso, empresaId: string): Promise<Reserva> {
   return reservarClave(db, aviso.clave, aviso.employeeId, empresaId, aviso.email)
 }
+
+/** `unique_violation` de Postgres: la llave primaria (`clave`) ya existe. */
+const CLAVE_DUPLICADA = '23505'
+
+/**
+ * Cómo salió la reserva:
+ *  - `reservada`: la fila quedó escrita, se puede enviar;
+ *  - `duplicada`: la clave ya existía —otra corrida ganó la carrera, o ya se avisó—: no se envía;
+ *  - `fallo`: cualquier OTRO error. No significa «ya avisado»: no se sabe nada, así que no se envía
+ *    (no duplicar) pero se registra y el llamador lo pone en el resultado.
+ *
+ * SOLO la violación de clave única (SQLSTATE 23505) es «ya avisado». Tratar cualquier error así
+ * hacía que una causa nueva de fallo (una columna que no existe, un permiso, la base caída) se leyera
+ * como «ya salió» y el cron dejara de mandar avisos sin una sola queja.
+ */
+type Reserva = 'reservada' | 'duplicada' | 'fallo'
 
 /**
  * `insertarEnEmpresa` y NO `insertar`: en el cron el ámbito son varias empresas, y `insertar` lanza
@@ -221,11 +245,16 @@ async function reservarClave(
   employeeId: string,
   empresaId: string,
   destinatario: string,
-): Promise<boolean> {
-  const { error } = await db.insertarEnEmpresa('rrhh_avisos_enviados', empresaId, {
+): Promise<Reserva> {
+  const { error, codigo } = await db.insertarEnEmpresa('rrhh_avisos_enviados', empresaId, {
     clave, employee_id: employeeId, destinatario,
   })
-  return !error
+  if (!error) return 'reservada'
+  if (codigo === CLAVE_DUPLICADA) return 'duplicada'
+  // El mensaje puede traer detalles de la base pero no el correo ni el nombre: la fila que se insertó
+  // lleva el destinatario, y Postgres no lo repite en `message`.
+  console.error(`[avisos] no se pudo reservar un aviso (${codigo ?? 'sin código'}): ${error}`)
+  return 'fallo'
 }
 
 /**
@@ -468,13 +497,17 @@ export async function correrRecordatoriosDeFirma(
       fallidos.push({ nombre: r.evaluacion.colaborador, email: r.evaluacion.email, error: SIN_EMPRESA })
       continue
     }
-    const reservado = await reservarClave(db, r.clave, r.evaluacion.employeeId, empresaId, r.evaluacion.email)
-    if (!reservado) {
+    const reserva = await reservarClave(db, r.clave, r.evaluacion.employeeId, empresaId, r.evaluacion.email)
+    if (reserva === 'duplicada') {
       omitidos.push({
         employeeId: r.evaluacion.employeeId,
         nombre: r.evaluacion.colaborador,
         motivo: 'ya_avisado',
       })
+      continue
+    }
+    if (reserva === 'fallo') {
+      fallidos.push({ nombre: r.evaluacion.colaborador, email: r.evaluacion.email, error: RESERVA_FALLIDA })
       continue
     }
 

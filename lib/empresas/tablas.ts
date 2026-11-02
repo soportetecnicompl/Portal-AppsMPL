@@ -202,12 +202,8 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // de la empresa que sea, impide borrarlo. Devuelve un número (`head: true`), no filas.
   { ruta: 'lib/rrhh/actions.ts', apariciones: 3 },
   //
-  // `correrAvisosDeVencimiento`: la lectura del padrón activo (`employees`). Recibe `Ambito | null`, y
-  // `null` es el camino del CRON, que arma su ámbito con las empresas ACTIVAS (`ambitoDeLaCorrida`):
-  // la consulta va SIEMPRE con `aplicarAmbito`, también en el cron. Sigue con `.from()` directo y no
-  // con `clienteConAmbito` por herencia, no por necesidad: se puede migrar sin cambiar su comportamiento.
-  // Las tablas de ausencias de este archivo (`rrhh_avisos_enviados`) ya van todas por `clienteConAmbito`.
-  { ruta: 'lib/rrhh/avisos-server.ts', apariciones: 1 },
+  // `lib/rrhh/avisos-server.ts` YA NO ESTÁ ACÁ: el cron arma su ámbito con las empresas activas y el
+  // padrón y `rrhh_avisos_enviados` van por `clienteConAmbito`. Lo verifica el guardián como cualquier otro.
   //
   // `getSaldosDelPadron`: mismo patrón que `avisos-server.ts` y su único llamador — recibe
   // `Ambito | null` y el cron le pasa `null` para poder calcular los saldos de TODO el padrón

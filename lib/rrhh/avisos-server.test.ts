@@ -150,6 +150,67 @@ describe('el cron de avisos de vencimiento (ámbito null)', () => {
     expect(borrados[0]!.filtros.some(f => f.startsWith('eq:clave='))).toBe(true)
   })
 
+  // Solo la violación de clave única (23505) es «ya avisado». Cualquier otro error del insert no
+  // significa que el aviso salió: no se manda (no duplicar) pero se ve, en el resultado y en el registro.
+  const fallaElInsert = (error: { message: string; code?: string }) =>
+    doble.escrituras.set('rrhh_avisos_enviados', { data: null, error })
+
+  it('clave duplicada (23505) = ya avisado: no se manda y va a los omitidos, no a los fallidos', async () => {
+    fallaElInsert({ message: 'duplicate key value violates unique constraint "rrhh_avisos_enviados_pkey"', code: '23505' })
+
+    const r = await correrAvisosDeVencimiento(HOY, null)
+
+    expect(m.enviarCorreo).not.toHaveBeenCalled()
+    expect(r.enviados).toBe(0)
+    expect(r.fallidos).toEqual([])
+    expect(r.omitidos.filter(o => o.motivo === 'ya_avisado').map(o => o.employeeId).sort()).toEqual([ANA, BETO])
+    expect(consola).not.toHaveBeenCalled()
+  })
+
+  it('cualquier otro error al reservar: no se manda, aparece en los fallidos y se registra', async () => {
+    fallaElInsert({ message: 'column rrhh_avisos_enviados.id does not exist', code: '42703' })
+
+    const r = await correrAvisosDeVencimiento(HOY, null)
+
+    expect(m.enviarCorreo).not.toHaveBeenCalled()
+    expect(r.enviados).toBe(0)
+    expect(r.omitidos.filter(o => o.motivo === 'ya_avisado')).toEqual([])
+    expect(r.fallidos).toHaveLength(2)
+    expect(r.fallidos[0]!.error).toMatch(/no se mandó el correo/)
+    // El registro lleva el código y el mensaje de la base, nunca el correo de la persona.
+    const texto = JSON.stringify(consola.mock.calls)
+    expect(texto).toContain('42703')
+    expect(texto).not.toContain('ana@mpl.hn')
+  })
+
+  it('un error sin código tampoco se confunde con «ya avisado»', async () => {
+    fallaElInsert({ message: 'fetch failed' })
+
+    const r = await correrAvisosDeVencimiento(HOY, null)
+
+    expect(m.enviarCorreo).not.toHaveBeenCalled()
+    expect(r.fallidos).toHaveLength(2)
+  })
+
+  it('el recordatorio de firma distingue igual las dos ramas', async () => {
+    const evaluacion = (employee_id: string, id: string) => ({
+      id, employee_id, periodo: '2026-S1', enviada_el: '2026-08-01T10:00:00Z',
+      colaborador: { first_name: 'X', last_name: 'Y', email: `${id}@mpl.hn` },
+    })
+    carga('rrhh_evaluaciones', [evaluacion(ANA, 'ev-a')])
+
+    fallaElInsert({ message: 'duplicate key', code: '23505' })
+    const duplicada = await correrRecordatoriosDeFirma(HOY, null)
+    expect(duplicada.omitidos).toEqual([expect.objectContaining({ motivo: 'ya_avisado' })])
+    expect(duplicada.fallidos).toEqual([])
+
+    fallaElInsert({ message: 'permission denied', code: '42501' })
+    const fallo = await correrRecordatoriosDeFirma(HOY, null)
+    expect(fallo.omitidos.filter(o => o.motivo === 'ya_avisado')).toEqual([])
+    expect(fallo.fallidos).toHaveLength(1)
+    expect(m.enviarCorreo).not.toHaveBeenCalled()
+  })
+
   it('si no se puede liberar una reserva, lo registra sin datos de nadie', async () => {
     m.enviarCorreo.mockResolvedValue({ error: 'Resend caído' })
     carga('employees', [persona(ANA, 'Ana', EMP_A)])
