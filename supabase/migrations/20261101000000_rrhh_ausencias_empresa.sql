@@ -35,10 +35,17 @@
 -- El default del paso 6 lo quita 20261101000001_rrhh_ausencias_empresa_quitar_default.sql,
 -- DESPUÉS del deploy. Verificador: verificar-20261101-rrhh-ausencias.sql.
 --
--- NO VOLVER A CORRER esta migración después de la de quitar el default: aunque es idempotente, el
--- paso 6 REINSTALA el default, y nada avisa de que la protección del NOT NULL se reabrió (un insert
--- sin empresa_id volvería a escribir en la principal en silencio). Si hace falta repetirla, correr
--- de nuevo la de quitar el default justo después.
+-- NO VOLVER A CORRER esta migración después de la de quitar el default, SALVO para un rollback del
+-- deploy. Aunque es idempotente, el paso 6 REINSTALA el default: el NOT NULL sigue vigente (el default
+-- llena la columna), pero un insert sin empresa_id deja de fallar y escribe en la principal en
+-- silencio. Si se corrió por error, o para repetir el paso 1 con el código nuevo sirviendo, correr de
+-- nuevo la de quitar el default justo después.
+--
+-- La excepción es el rollback: pasado el paso de quitar el default, revertir el deploy deja al código
+-- VIEJO (que no escribe empresa_id) sin poder dar de alta nada. Ahí se corre ESTA migración ANTES de
+-- revertir, para reponer el default, y la de quitar el default se vuelve a correr recién cuando el
+-- código nuevo está de vuelta (y tras el verificador). Toma ACCESS EXCLUSIVE sobre las seis tablas
+-- unos segundos, también en ese caso. Ver PENDIENTES.md, «El orden de despliegue».
 
 begin;
 

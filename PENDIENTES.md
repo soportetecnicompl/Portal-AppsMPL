@@ -1707,6 +1707,12 @@ Respetarlo al pie de la letra. Las migraciones se corren a mano en el SQL Editor
 > el código nuevo vuelva, correr el verificador, corregir lo que marquen el #4 y el #5, y recién
 > entonces correr `20261101000001` otra vez. Antes del paso 5 no hace falta nada de esto: el default
 > sigue puesto.
+>
+> **Ojo con el bloqueo:** re-correr `20261101000000` vuelve a tomar `ACCESS EXCLUSIVE` sobre las seis
+> tablas hasta que termina, unos segundos con el volumen de hoy. Lo notarás justo cuando producción
+> ya anda mal: durante ese rato nadie lee ni escribe vacaciones, ausencias, incapacidades, períodos,
+> comentarios ni avisos. Es el costo esperado de reponer el default; no la cortes a la mitad ni
+> la dividas (ejecutarla entera de una vez, como en el paso 1).
 
 **Aviso de bloqueo:** el paso 1 toma `ACCESS EXCLUSIVE` sobre las seis tablas hasta que termina (todo
 va en una transacción). Con el volumen de hoy (unas 15 personas) son segundos, pero durante ese rato
@@ -1758,7 +1764,11 @@ nadie puede leer ni escribir esas tablas: conviene no correrla a media mañana.
    **⚠️ No volver a correr `20261101000000` después del paso 5, salvo para un rollback del deploy.**
    Es idempotente, pero su paso 6 REINSTALA el default: el NOT NULL sigue vigente (el default llena
    la columna), lo que se pierde es que un `insert` sin `empresa_id` falle; vuelve a caer en la
-   empresa principal en silencio. Si se corrió, correr de nuevo `20261101000001` justo después.
+   empresa principal en silencio. Si se corrió **fuera de un rollback** (por error, o para repetir el
+   paso 1 con el código nuevo ya sirviendo), correr de nuevo `20261101000001` justo después. **Dentro de
+   un rollback NO**: ahí el orden es el del aviso de arriba (la `20261101000001` va recién en el paso (c),
+   con el código nuevo de vuelta); quitar el default antes de revertir deja al código viejo sin poder
+   escribir.
 
 ### Qué hacer con un FALLA en los chequeos #4 y #5 del verificador
 
