@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
-import type { Ambito } from '@/lib/empresas/ambito'
+import { motivoSinEmpresaActiva, type Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { alcanzaA } from './alcance'
 import { miColaboradorId, requireRrhhPerms } from './guard'
@@ -121,6 +121,11 @@ export async function adjuntarBoleta(
 ): Promise<Resultado<{ id: string }>> {
   const permitido = await exigirBoleta(incapacidadId)
   if (!permitido.ok) return permitido
+
+  // En consolidado no se escribe: ni el documento ni el vínculo. Antes de insertar nada, para no
+  // dejar un documento suelto en el expediente.
+  const sinEmpresa = motivoSinEmpresaActiva(permitido.ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
 
   // (a) La forma del path y su pertenencia. `employeeId` sale de la fila, así que un path armado
   // a mano para el expediente de otra persona no pasa de acá.

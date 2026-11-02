@@ -78,6 +78,25 @@ describe('las acciones de solicitudes', () => {
     }
   })
 
+  /**
+   * En consolidado no se escribe, y eso no depende de la memoria de quien agregue una acción: las
+   * cinco que escriben piden `motivoSinEmpresaActiva` después del guard y las validaciones puras, y antes de cualquier
+   * lectura o escritura. El comportamiento (mensaje, cero escrituras) lo fijan los tests del final.
+   */
+  it('toda acción que escribe rechaza el consolidado antes de tocar nada', () => {
+    const ACCIONES = ['crearSolicitud', 'resolverSolicitud', 'editarSolicitud', 'registrarAusenciaDirecta', 'cargarSaldoInicial']
+    for (const n of ACCIONES) {
+      const c = codigo(bloque(n))
+      const rechazo = c.indexOf('motivoSinEmpresaActiva(ambito)')
+      expect(rechazo, `${n} no rechaza el consolidado`).toBeGreaterThan(-1)
+      for (const lectura of ['getSolicitud(', 'db.tabla(', 'diasDelRango(', '.insertar(', '.escribir(', '.borrarDonde(', '.upsertarEnEmpresa(']) {
+        const pos = c.indexOf(lectura)
+        if (pos === -1) continue
+        expect(rechazo, `${n}: ${lectura} aparece antes del rechazo del consolidado`).toBeLessThan(pos)
+      }
+    }
+  })
+
   it('toda acción llama al guard antes de escribir', () => {
     for (const n of ['crearSolicitud', 'resolverSolicitud', 'registrarAusenciaDirecta', 'cargarSaldoInicial']) {
       const c = codigo(bloque(n))
@@ -338,15 +357,20 @@ describe('las escrituras de solicitudes llevan el ámbito', () => {
       )
     })
 
-    it('en consolidado se puede aprobar: la empresa sale de la solicitud y el update filtra con in', async () => {
-      m.ambito = ambitoVarias([EMP, EMP_AISA])
-      m.getSolicitud.mockResolvedValue(solicitud({ empresa_id: EMP_AISA }))
-      expect(await resolverSolicitud(T1, 'aprobada')).toEqual({ ok: true })
-      const [u] = doble.de('rrhh_ausencias', 'upsert')
-      expect((u!.payload as { empresa_id: string }[]).every(f => f.empresa_id === EMP_AISA)).toBe(true)
-      const [e] = doble.de('rrhh_solicitudes', 'update')
-      expect(e!.filtros).toContain(`in:empresa_id=[${EMP}|${EMP_AISA}]`)
-    })
+    // Aprobar, rechazar y cancelar modifican una fila que YA existe, y aun así en consolidado no
+    // escriben: la franja dice «solo lectura» y es la misma en todos los módulos. Se rechaza antes
+    // de leer la solicitud, así que ni siquiera se consulta.
+    it.each(['aprobada', 'rechazada', 'cancelada'] as const)(
+      'en consolidado no resuelve (%s): no escribe y explica por qué',
+      async siguiente => {
+        m.ambito = ambitoVarias([EMP, EMP_AISA])
+        m.getSolicitud.mockResolvedValue(solicitud({ estado: siguiente === 'cancelada' ? 'aprobada' : 'pendiente' }))
+        expect(await resolverSolicitud(T1, siguiente)).toEqual({ ok: false, error: CONSOLIDADO })
+        expect(doble.escriturasHechas()).toEqual([])
+        expect(m.getSolicitud).not.toHaveBeenCalled()
+        expect(m.notificar).not.toHaveBeenCalled()
+      },
+    )
 
     it('una solicitud de otra empresa que se cuela en memoria no materializa ausencias', async () => {
       // `getSolicitud` va acotada, así que esto no debería pasar; si pasara, el ámbito lo frena.
@@ -385,6 +409,17 @@ describe('las escrituras de solicitudes llevan el ámbito', () => {
       const r = await editarSolicitud(T1, edicion)
       expect(r.ok).toBe(false)
       expect(!r.ok && r.error).toContain('Esa solicitud no existe o está fuera de tu ámbito')
+    })
+
+    it('en consolidado no edita, ni una pendiente ni una aprobada: no escribe y explica por qué', async () => {
+      m.ambito = ambitoVarias([EMP, EMP_AISA])
+      for (const estado of ['pendiente', 'aprobada']) {
+        m.getSolicitud.mockResolvedValue(solicitud({ estado }))
+        const r = await editarSolicitud(T1, { ...edicion, justificacion: 'Corrección' })
+        expect(r).toEqual({ ok: false, error: CONSOLIDADO })
+      }
+      expect(doble.escriturasHechas()).toEqual([])
+      expect(m.getSolicitud).not.toHaveBeenCalled()
     })
 
     it('una aprobada revierte y vuelve a poner los días en la empresa de la solicitud', async () => {

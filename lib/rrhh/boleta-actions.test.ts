@@ -11,6 +11,8 @@ import { rutaDocumento } from './documentos'
  * acotado que no toca filas contesta `error: null`) se simula devolviendo `data: []`.
  */
 
+const m = vi.hoisted(() => ({ consolidado: false }))
+
 vi.mock('@/lib/supabase/server', async () => {
   const { supabaseFalso } = await import('./pulse/doble-supabase')
   return { getSupabase: () => supabaseFalso }
@@ -19,10 +21,11 @@ vi.mock('next/cache', () => ({ revalidatePath: () => undefined }))
 vi.mock('./guard', async () => {
   const { buildPerms } = await import('./permissions')
   const { alcanceTodos } = await import('./alcance')
-  const { ambitoUna: una } = await import('@/lib/empresas/ambito')
+  const { ambitoUna: una, ambitoVarias: varias } = await import('@/lib/empresas/ambito')
   return {
     requireRrhhPerms: async () => ({
-      email: 'rrhh@mpl.hn', perms: buildPerms('admin_rrhh'), alcance: alcanceTodos(), ambito: una('emp-mpl'),
+      email: 'rrhh@mpl.hn', perms: buildPerms('admin_rrhh'), alcance: alcanceTodos(),
+      ambito: m.consolidado ? varias(['emp-mpl', 'emp-aisa']) : una('emp-mpl'),
     }),
     miColaboradorId: async () => null,
   }
@@ -51,6 +54,7 @@ function datos() {
 }
 
 beforeEach(() => {
+  m.consolidado = false
   doble.reiniciar()
   doble.escrituras.set('rrhh_documentos', { data: [{ id: DOC }], error: null })
   doble.escrituras.set('rrhh_incapacidades', { data: [{ id: INC }], error: null })
@@ -62,6 +66,15 @@ describe('adjuntarBoleta', () => {
     const [u] = doble.de('rrhh_incapacidades', 'update')
     expect(u!.payload).toEqual({ boleta_documento_id: DOC })
     expect(u!.filtros).toEqual(expect.arrayContaining([`eq:id=${INC}`, `eq:empresa_id=${EMP}`]))
+  })
+
+  it('en consolidado no escribe NADA, ni el documento: explica por qué', async () => {
+    m.consolidado = true
+    expect(await adjuntarBoleta(INC, datos())).toEqual({
+      ok: false,
+      error: 'No se puede escribir en el consolidado: elegí una empresa antes de crear o modificar',
+    })
+    expect(doble.escriturasHechas()).toEqual([])
   })
 
   it('una incapacidad fuera del ámbito no reporta éxito', async () => {

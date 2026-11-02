@@ -2,7 +2,7 @@
 import { fechaEnHonduras } from '@/lib/fechas'
 import { revalidatePath } from 'next/cache'
 import { after } from 'next/server'
-import { empresaParaEscribir, type Ambito } from '@/lib/empresas/ambito'
+import { motivoSinEmpresaActiva } from '@/lib/empresas/ambito'
 import { alcanzaA } from './alcance'
 import { miColaboradorId, requireRrhhPerms } from './guard'
 import { capturaPorUnaEtapa } from './permisos-guiado/etapas'
@@ -44,25 +44,10 @@ const A_NUEVA_SOLICITUD =
  */
 
 /**
- * El consolidado no crea: devuelve el motivo en vez de lanzar.
- *
- * `empresaParaEscribir` LANZA en el consolidado —no hay empresa activa a la que atribuir la fila—,
- * y esa excepción es la barrera real detrás de los botones deshabilitados. Pero una server action
- * que lanza llega a la pantalla como una explosión genérica, no como el cartel que explica qué
- * hacer; por eso las acciones que CREAN la convierten en el `{ ok: false, error }` de siempre.
- *
- * Se llama ANTES de cualquier trabajo: así no se lee ni se calcula nada para terminar rechazando.
- * Las acciones que resuelven o editan una solicitud YA existente no la llaman: su empresa es la de
- * la fila (ver `upsertarEnEmpresa`) y sí funcionan en el consolidado.
+ * En consolidado NINGUNA de estas acciones escribe, ni siquiera las que modifican una solicitud ya
+ * existente (aprobar, editar): la franja del consolidado dice «solo lectura» y es la misma que ven
+ * IT Manager y RRHH. Cada acción llama a `motivoSinEmpresaActiva` ANTES de leer o calcular nada.
  */
-function motivoSinEmpresaActiva(ambito: Ambito): string | null {
-  try {
-    empresaParaEscribir(ambito)
-    return null
-  } catch (e) {
-    return e instanceof Error ? e.message : 'Elegí una empresa antes de crear o modificar'
-  }
-}
 
 /**
  * La empresa de un colaborador, leída POR el ámbito: error si no existe o es de otra empresa.
@@ -224,6 +209,8 @@ export async function resolverSolicitud(
   resolucion = '',
 ): Promise<Resultado> {
   const { email, perms, alcance, ambito } = await requireRrhhPerms()
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
 
   const solicitud = await getSolicitud(ambito, alcance, solicitudId)
   if (!solicitud) return { ok: false, error: 'La solicitud no existe o está fuera de tu alcance' }
@@ -256,7 +243,7 @@ export async function resolverSolicitud(
 
     // 1. Las ausencias primero. Upsert con ignoreDuplicates para que un reintento no falle:
     // el unique de la tabla es lo que hace idempotente esta operación. Llevan la empresa de la
-    // SOLICITUD y no la activa: en el consolidado no hay activa, y aprobar ahí es legítimo.
+    // SOLICITUD (hoy igual a la activa, y `upsertarEnEmpresa` lo comprueba contra el ámbito).
     const errorAusencias = await db.upsertarEnEmpresa(
       'rrhh_ausencias',
       solicitud.empresa_id,
@@ -493,6 +480,8 @@ export async function editarSolicitud(
   },
 ): Promise<Resultado<{ dias: number }>> {
   const { email, perms, alcance, ambito } = await requireRrhhPerms()
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
 
   const solicitud = await getSolicitud(ambito, alcance, solicitudId)
   if (!solicitud) return { ok: false, error: 'La solicitud no existe o está fuera de tu alcance' }

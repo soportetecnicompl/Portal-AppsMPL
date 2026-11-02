@@ -156,6 +156,20 @@ export interface ClienteConAmbito {
    * resuelto— pero devuelve solo el mensaje de error (o null), como `escribir`, y NO cuenta filas:
    * con `ignoreDuplicates` un reintento que no inserta nada es lo esperado, no un fallo.
    *
+   * ── Por qué NO cuenta filas (decisión de seguridad) ──
+   * `escribir` cuenta porque ahí «cero filas» es siempre un fallo: se pidió cambiar UNA fila
+   * concreta y el filtro no la encontró. Un upsert no tiene esa expectativa —con `ignoreDuplicates`
+   * una repetición inserta cero filas y está bien—, y contar las convertiría en errores falsos que
+   * rompen la idempotencia del reintento. Lo que impide el éxito silencioso acá NO es el conteo,
+   * es que la escritura no puede salirse de la empresa: la pone este verbo (pisa la de la fila) y
+   * se comprueba contra el ámbito ANTES de escribir; una empresa ajena devuelve error y no toca
+   * la base. Un upsert que no escribe por ser duplicado no oculta ningún daño; uno que escribiera
+   * en otra empresa es el que este verbo cierra.
+   *
+   * El verbo no rechaza el consolidado (la empresa de la fila está en el ámbito, como en
+   * `insertarEnEmpresa`): quien no deba escribir en consolidado llama antes a
+   * `motivoSinEmpresaActiva`, y las acciones de solicitudes lo hacen.
+   *
    * ── Por qué no hay un `upsertar` con la empresa del ámbito ──
    * Los cuatro upserts de RRHH escriben filas de UNA persona o de UNA solicitud, cuya empresa ya se
    * leyó. Atribuirlas a la empresa "activa" sería mal en el consolidado (lanza) y, peor, mal con una
@@ -201,6 +215,20 @@ export interface ClienteConAmbito {
    * padre ya se leyó con él.
    *
    * Exige al menos una condición y rechaza `empresa_id`: sin filtros sería «borrá todo mi ámbito».
+   *
+   * ── Por qué cero filas es éxito, y por qué eso NO reintroduce el éxito silencioso (decisión de
+   * seguridad) ──
+   * El éxito silencioso que `escribir` y `borrar` previenen es «dije listo y no cambié la fila que
+   * me pidieron»: ahí el llamador apunta a UNA fila por id y necesita saber que existía en su
+   * ámbito. Acá el llamador no apunta a una fila sino a «todo lo derivado de ésta» (las ausencias
+   * de una solicitud), y que no haya nada es un estado válido (la solicitud nunca tuvo días, o ya
+   * se revirtieron en un intento anterior). Exigir una fila haría fallar el reintento.
+   *
+   * Lo que acota el daño es el WHERE, no el conteo: el borrado lleva SIEMPRE el filtro de ámbito
+   * (`eq`/`in` sobre `empresa_id`), así que no puede tocar filas de otra empresa; y la fila padre
+   * (la solicitud) ya se leyó y se escribió con `escribir`, que sí cuenta. Si el padre estuviera
+   * fuera del ámbito, esa escritura falla y la acción devuelve error: el éxito nunca depende de
+   * este borrado.
    */
   borrarDonde(nombre: TablaConEmpresa, condiciones: Condiciones): Promise<string | null>
 }
