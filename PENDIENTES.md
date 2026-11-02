@@ -1707,10 +1707,18 @@ Respetarlo al pie de la letra. Las migraciones se corren a mano en el SQL Editor
 4. **El verificador OTRA VEZ**, después del deploy y **antes** del paso 5. Es el único control sobre
    las filas que el `DEFAULT` temporal pudo atribuir a la empresa principal durante la ventana: el
    código viejo escribía sin `empresa_id`, y si una persona de AISA o ACC pidió vacaciones en ese
-   rato, su fila quedó en MPL. Después del paso 5 ya no hay forma de distinguirlas.
+   rato, su fila quedó en MPL. Va antes del 5 porque **el default sigue activo hasta el paso 5**:
+   hasta entonces todavía puede seguir atribuyendo filas, y conviene medir y corregir antes de
+   cerrarlo. (Quitar el default no cambia los datos: los chequeos #4 y #5 seguirían detectando las
+   filas mal atribuidas después; lo que cambia es que ya no nacen más.)
 5. `supabase/migrations/20261101000001_rrhh_ausencias_empresa_quitar_default.sql` — **DESPUÉS del
    merge**, y solo después. Quita los seis defaults. A partir de ahí un `insert` sin `empresa_id`
    falla, que es la garantía que el incremento existe para dar. Antes del merge rompe el código viejo.
+
+   **⚠️ No volver a correr `20261101000000` después del paso 5.** Es idempotente, pero su paso 6
+   REINSTALA el default, y nada avisa de que el NOT NULL quedó sin protección (un insert sin
+   `empresa_id` vuelve a caer en la empresa principal en silencio). Si hace falta correrla otra vez,
+   correr de nuevo `20261101000001` justo después.
 
 ### Qué hacer con un FALLA en los chequeos #4 y #5 del verificador
 
@@ -1741,15 +1749,28 @@ después del paso 5 dice FALLA con 0 de 6, que es lo correcto.
   su helper `leer(tabla, ...)`), con una exención de 0 apariciones como recordatorio.
 - **La paginación de PostgREST (`max_rows`, 1000 filas)** en `getSaldosDelPadron`
   (`lib/rrhh/saldo-server.ts`) y en `getClavesEnviadas` (`lib/rrhh/avisos-server.ts`). Las dos traen
-  una tabla entera de una vez. **Consecuencia:** el día que el grupo crezca lo suficiente, una
-  lectura recortada en 1000 filas **infla los saldos** de los avisos y de la analítica (faltan
-  ausencias que descontar) **sin que nada avise**: no es un error, es una lista más corta. En
-  `getClavesEnviadas` el efecto es que un aviso ya enviado no se reconoce como tal antes de intentarlo. El cliente ya tiene `range()`, así que paginar con un `order` único es viable.
+  una tabla entera de una vez.
+  - **`getSaldosDelPadron`:** el disparador no es que el grupo crezca, es el **paso del tiempo**.
+    `rrhh_ausencias` se lee con `tipo = 'vacaciones'` y **sin filtro de fecha**, y guarda una fila por
+    día: se acumulan año tras año, así que el techo de 1000 se alcanza por antigüedad del registro,
+    no por cantidad de gente. Como la lectura no tiene `order`, el recorte sería arbitrario (no «las
+    más viejas»). **Consecuencia:** una lectura recortada **infla los saldos** de los avisos y de la
+    analítica (faltan ausencias que descontar) **sin que nada avise**: no es un error, es una lista
+    más corta.
+  - **`getClavesEnviadas`:** es leve. Aunque la lectura venga recortada, la reserva del aviso choca
+    con la clave primaria y devuelve `duplicada`, así que **no hay riesgo de correo repetido**; el
+    peor efecto es un omitido (`ya_avisado`) contado por la vía tardía, la de la reserva, y no por la
+    temprana.
+  - El cliente ya tiene `range()`, así que paginar con un `order` único es viable.
 - **El módulo de Trámites escribe en consolidado.** `crearTramiteEn`, `registrarAdjuntoEn`,
-  `cancelarTramite` y las acciones de resolver no piden `motivoSinEmpresaActiva`. En este PR se alineó
-  solo `comentarTramite`, así que el módulo quedó mitad y mitad. **Consecuencia:** la franja del
-  consolidado dice «solo lectura», pero en esas acciones nada hace cumplirlo: la barrera de «en
-  consolidado no se escribe» está en `comentarTramite` y falta en el resto del módulo.
+  `cancelarTramite` y las acciones de resolver (`aprobarTramite` y las demás) no piden
+  `motivoSinEmpresaActiva`. En este PR se alineó solo `comentarTramite`, así que el módulo quedó mitad
+  y mitad. **Consecuencia:** la franja del consolidado dice «solo lectura», pero en esas acciones nada
+  hace cumplirlo. Y el hueco **no es solo del módulo de Trámites: alcanza a una tabla de este PR**:
+  aprobar un permiso especial en consolidado materializa filas en `rrhh_ausencias` (una por día
+  hábil, con la empresa del trámite). No quedan mal atribuidas, pero se escriben con la franja
+  diciendo «solo lectura». Por su parte, `registrarAdjuntoEn` escribe en `rrhh_documentos`, que **no**
+  es todavía una tabla con empresa (entra en el PR 2): ahí el hueco es del módulo, no de este PR.
 - **El log de `app/api/rrhh/avisos-diarios/route.ts` registra los `fallidos` completos, con nombre y
   correo.** Es preexistente. **Consecuencia:** nombres y correos de colaboradores quedan en los logs
   de Vercel, con la retención y el acceso que tengan esos logs.

@@ -68,8 +68,8 @@ export const TABLAS_CON_EMPRESA = [
   // pidió (solicitudes), lo que se le descontó o concedió (ausencias y períodos de vacaciones), sus
   // incapacidades, los comentarios de cada solicitud y los avisos de vencimiento ya enviados. Entran
   // con su `empresa_id` backfilleado y en NOT NULL por la migración de este incremento. A diferencia
-  // de Pulse o Trámites, ya tenían consultas: por eso entran con exenciones TEMPORALES en
-  // ARCHIVOS_EXENTOS, que las Tasks 3 a 8 del plan van quitando a medida que migran cada archivo.
+  // de Pulse o Trámites, ya tenían consultas, y todas se migraron a `clienteConAmbito`: ninguna
+  // de las seis tiene una exención en ARCHIVOS_EXENTOS.
   'rrhh_ausencias',
   'rrhh_solicitudes',
   'rrhh_incapacidades',

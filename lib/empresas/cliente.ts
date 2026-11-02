@@ -26,7 +26,7 @@ import { columnaDeIdentidad, type TablaConEmpresa } from './tablas'
 // `insertarEnEmpresa` se sumó en la ronda 2 de la Task 4 y es el caso de la fila cuya empresa NO es
 // la activa sino la de la cosa que cambió (la bitácora). Ver su docstring.
 //
-// `upsertarEnEmpresa` y `borrarDonde` se suman en el Incremento 3 (Task 4) por las ausencias: aprobar
+// `upsertarEnEmpresa` y `borrarDonde` se suman en el Incremento 3 por las ausencias: aprobar
 // una solicitud materializa N filas con un upsert idempotente, y cancelarla las borra todas por
 // `solicitud_id`. Ni `insertar` (no hace upsert) ni `borrar` (acota por UN id) lo expresan.
 
@@ -45,7 +45,7 @@ import { columnaDeIdentidad, type TablaConEmpresa } from './tablas'
  * tres anteriores: registrar en el doble de prueba y devolver `this`/el builder para seguir
  * encadenando.
  *
- * `not` se agrega en el Incremento 3 (Task 3): las tres lecturas de `rrhh_ausencias` por rango de
+ * `not` se agrega en el Incremento 3: las tres lecturas de `rrhh_ausencias` por rango de
  * fechas usan `.not('fecha', 'lt', …)` y `.not('fecha', 'gt', …)` para los dos bordes inclusivos.
  */
 interface Builder extends PromiseLike<RespuestaLista> {
@@ -267,8 +267,8 @@ export type Condiciones = Readonly<Record<string, string>>
 /**
  * Las columnas por las que `borrarDonde` puede acotar: las que identifican a la fila PADRE de lo que
  * se borra. Una lista cerrada a propósito (ver el docstring de `borrarDonde`): agregar una es una
- * decisión de seguridad y se revisa como tal. `tramite_id` es de las ausencias de un trámite, que
- * migra la Task 7.
+ * decisión de seguridad y se revisa como tal. `tramite_id` es de las ausencias que crea la aprobación
+ * de un permiso especial (`lib/rrhh/tramites/permiso-server.ts`).
  */
 export const COLUMNAS_DE_DERIVACION = ['solicitud_id', 'incapacidad_id', 'tramite_id'] as const
 export type ColumnaDeDerivacion = (typeof COLUMNAS_DE_DERIVACION)[number]
