@@ -30,6 +30,8 @@ const estado = vi.hoisted(() => ({
   ausenciasMes: [] as unknown[],
   ausenciasHoy: [] as unknown[],
   saldos: new Map<string, unknown>(),
+  /** Con un mensaje, `getSaldosDelPadron` rechaza (como cuando falla una de sus lecturas). */
+  errorDeSaldos: null as string | null,
   getSaldosDelPadron: vi.fn(),
   /** Cada filtro que se encadenó a una consulta, para afirmar el ámbito y el alcance de una lectura. */
   llamadas: [] as { tabla: string; metodo: string; args: unknown[] }[],
@@ -73,7 +75,7 @@ vi.mock('../catalogos', () => ({
 vi.mock('../saldo-server', () => ({
   getSaldosDelPadron: (...args: unknown[]) => {
     estado.getSaldosDelPadron(...args)
-    return Promise.resolve(estado.saldos)
+    return estado.errorDeSaldos ? Promise.reject(new Error(estado.errorDeSaldos)) : Promise.resolve(estado.saldos)
   },
 }))
 
@@ -97,6 +99,7 @@ function cargar(conAjenos: boolean) {
   estado.errores = {}
   estado.llamadas = []
   estado.getSaldosDelPadron.mockClear()
+  estado.errorDeSaldos = null
   estado.filas = {
     rrhh_incapacidades: [
       { id: 'i1', employee_id: 'e1', tipo: 'enfermedad', desde: '2026-05-05', hasta: '2026-05-06', estado: 'registrada' },
@@ -315,6 +318,28 @@ describe('getAnalitica — una lectura que falla no es "sin datos"', () => {
       await expect(getAnalitica(ctxTodos(), params)).rejects.toThrow(/boom/)
     },
   )
+})
+
+describe('getAnalitica — si fallan los saldos, solo se cae la pestaña de Vacaciones', () => {
+  it('devuelve el resto del tablero, con los saldos vacíos y la marca de error', async () => {
+    cargar(false)
+    estado.errorDeSaldos = 'No se pudieron leer las ausencias: boom'
+    const consola = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const r = await getAnalitica(ctxTodos(), params)
+
+    expect(r.saldosEnError).toBe(true)
+    expect(r.detalle.saldos).toEqual([])
+    expect(r.plantilla.final).toBeGreaterThan(0)
+    expect(r.detalle.incapacidades).not.toEqual([])
+    expect(consola).toHaveBeenCalled()
+    consola.mockRestore()
+  })
+
+  it('con los saldos bien, la marca es falsa', async () => {
+    cargar(false)
+    expect((await getAnalitica(ctxTodos(), params)).saldosEnError).toBe(false)
+  })
 })
 
 describe('getAnalitica — vacaciones es la foto de hoy', () => {

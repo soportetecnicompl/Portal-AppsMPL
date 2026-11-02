@@ -8,7 +8,7 @@ import type { ClienteRrhh, ConsultaRrhh } from '../cliente'
 import { getPuestos } from '../catalogos'
 import { getColaboradores } from '../queries'
 import { proximoVencimiento } from '../saldo'
-import { getSaldosDelPadron } from '../saldo-server'
+import { getSaldosDelPadron, type SaldoDeColaborador } from '../saldo-server'
 import { getAusenciasDelRango, getFeriados } from '../solicitudes'
 import { ausentesHoy } from '../tablero'
 import { armarAnalitica, type DatosAnalitica, type FueraHoy } from './analitica'
@@ -40,6 +40,31 @@ export interface ParametrosAnalitica {
 
 export type ResultadoAnalitica = DatosAnalitica & {
   detalle: DetalleAnalitica
+  /**
+   * `true` si no se pudieron calcular los saldos de vacaciones: las listas de saldos vienen vacías y
+   * la pestaña de Vacaciones NO debe pintar sus cifras como si fueran ceros. La pantalla lo avisa y
+   * la descarga se niega.
+   */
+  saldosEnError?: boolean
+}
+
+/**
+ * Los saldos de hoy, o un mapa vacío con la marca de que fallaron.
+ *
+ * `getSaldosDelPadron` LANZA si falla una de sus lecturas (un saldo sin las ausencias sale inflado).
+ * Acá el error se acota a la pestaña de Vacaciones, como `getSaldoParaPantalla` hace en las páginas de
+ * vacaciones: el resto del tablero (plantilla, ausentismo, contratos) no se cae por eso. Y no se
+ * convierte en «nadie tiene saldo»: la marca viaja hasta la pantalla.
+ */
+async function saldosDeHoy(
+  hoy: string, ambito: Ambito,
+): Promise<{ saldos: Map<string, SaldoDeColaborador>; enError: boolean }> {
+  try {
+    return { saldos: await getSaldosDelPadron(hoy, ambito), enError: false }
+  } catch (e) {
+    console.error('[analitica] no se pudieron calcular los saldos de vacaciones:', e instanceof Error ? e.message : 'error desconocido')
+    return { saldos: new Map(), enError: true }
+  }
 }
 
 /**
@@ -94,7 +119,7 @@ export async function getAnalitica(
   const ventanas = ventanasMensuales({ desde: desdeConsulta, hasta: rango.hasta })
   const [
     ausenciasPorVentana, ausenciasHoy, incapacidades, contratos, evaluaciones, procesos, feriados,
-    saldosMapa,
+    saldosDeLaFoto,
   ] = await Promise.all([
     Promise.all(ventanas.map(v => getAusenciasDelRango(ambito, alcance, v.desde, v.hasta))),
     getAusenciasDelRango(ambito, alcance, hoy, hoy),
@@ -103,8 +128,9 @@ export async function getAnalitica(
     leer<EvaluacionAnalitica>('rrhh_evaluaciones', COLUMNAS_EVALUACION),
     leer<ProcesoAnalitico>('rrhh_procesos', COLUMNAS_PROCESO, q => q.in('estado', ['abierto', 'bloqueado'])),
     getFeriados(),
-    getSaldosDelPadron(hoy, ambito) // vacaciones: siempre la foto de hoy, no depende del periodo,
+    saldosDeHoy(hoy, ambito), // vacaciones: siempre la foto de hoy, no depende del periodo
   ])
+  const saldosMapa = saldosDeLaFoto.saldos
 
   const ausencias: AusenciaAnalitica[] = soloDelConjunto(ausenciasPorVentana.flat(), ids).map(a => ({
     employee_id: a.employee_id, fecha: a.fecha, tipo: a.tipo, departamentoId: a.departamentoId,
@@ -172,7 +198,7 @@ export async function getAnalitica(
     fueraHoy: ausentesDeHoy.map(x => ({ employeeId: x.employeeId, tipos: x.tipos })),
   })
 
-  return { ...datos, detalle }
+  return { ...datos, detalle, saldosEnError: saldosDeLaFoto.enError }
 }
 
 async function nombresDeDepartamentos(

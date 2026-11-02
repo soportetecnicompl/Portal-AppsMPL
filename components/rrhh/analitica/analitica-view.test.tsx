@@ -204,6 +204,11 @@ describe('AnaliticaView — pestañas y contenido', () => {
       `Foto de hoy (${DATOS.hoy}): los saldos no dependen del periodo seleccionado.`,
     )
   })
+  it('si los saldos no se pudieron calcular, la pestaña de vacaciones lo dice y no pinta ceros', () => {
+    render(<AnaliticaView datos={DATOS} pestanaInicial="vacaciones" aviso={null} detalle={DETALLE} totales={TOTALES} saldosEnError />)
+    expect(screen.getByRole('alert')).toHaveTextContent('No se pudieron calcular los saldos de vacaciones')
+    expect(screen.queryByText('Días de vacaciones acumulados')).not.toBeInTheDocument()
+  })
   it('muestra el aviso de rango corregido', () => {
     render(<AnaliticaView datos={DATOS} pestanaInicial="plantilla" aviso="El rango supera los 5 años; se muestra el mes en curso." detalle={DETALLE} totales={TOTALES} />)
     expect(screen.getByRole('status')).toHaveTextContent('supera los 5 años')

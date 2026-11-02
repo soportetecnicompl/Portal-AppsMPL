@@ -25,7 +25,7 @@ export default async function AnaliticaPage({
   const { rango, comparar, pestana, aviso } = leerParametros(await searchParams, hoy)
   const miEmployeeId = await miColaboradorId(email)
 
-  const { detalle: completo, ...datos } = await getAnalitica({ ambito, alcance, empresas, miEmployeeId }, { rango, comparar, hoy })
+  const { detalle: completo, saldosEnError, ...datos } = await getAnalitica({ ambito, alcance, empresas, miEmployeeId }, { rango, comparar, hoy })
   // A la pantalla viaja el detalle recortado (con el total real de cada lista), nunca el completo.
   const { detalle, totales } = recortarDetalle(completo)
 
@@ -33,7 +33,7 @@ export default async function AnaliticaPage({
     <div>
       <div className="px-6 pt-6"><Migaja /></div>
       <h1 className="px-6 pt-2 text-title text-brand-100">Analítica</h1>
-      <AnaliticaView datos={datos} pestanaInicial={pestana} aviso={aviso} detalle={detalle} totales={totales} />
+      <AnaliticaView datos={datos} pestanaInicial={pestana} aviso={aviso} detalle={detalle} totales={totales} saldosEnError={saldosEnError} />
     </div>
   )
 }
