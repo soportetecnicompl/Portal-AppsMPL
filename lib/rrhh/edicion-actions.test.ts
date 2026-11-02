@@ -113,12 +113,13 @@ describe('editarIncapacidad', () => {
   it('vuelve a comprobar el traslape, excluyendo el propio id', () => {
     // Mover las fechas puede meterla encima de otro caso, y `asegurarDias` hace upsert: sin esto
     // le robaría los días al otro en silencio. Sin excluir el id, chocaría consigo misma.
-    expect(c).toContain('choqueDeFechas(caso.employee_id, datos.desde, datos.hasta, id)')
+    expect(c).toContain('choqueDeFechas(db, caso.employee_id, datos.desde, datos.hasta, id)')
   })
 
   it('comprueba el traslape ANTES de escribir', () => {
     const traslape = c.indexOf('choqueDeFechas(')
-    const update = c.indexOf(".from('rrhh_incapacidades')")
+    const update = c.indexOf(".escribir('rrhh_incapacidades'")
+    expect(update, 'no escribe el caso').toBeGreaterThan(-1)
     expect(traslape).toBeLessThan(update)
   })
 
@@ -131,7 +132,7 @@ describe('editarIncapacidad', () => {
   })
 
   it('borra los días viejos por incapacidad_id, no por rango', () => {
-    expect(c).toContain(".delete().eq('incapacidad_id', id)")
+    expect(c).toContain(".borrarDonde('rrhh_ausencias', { incapacidad_id: id })")
   })
 
   it('el diagnóstico sólo se pisa si vino: undefined no borra lo que había', () => {

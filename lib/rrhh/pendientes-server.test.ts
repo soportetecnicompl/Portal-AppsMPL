@@ -348,7 +348,7 @@ describe('getLoMio', () => {
     const r = await getLoMio(c, ANA)
     expect(r.map(i => i.clave)).toEqual([`tramite:${T1}`, 'incapacidad:i1', 'solicitud:s1'])
     expect(getSolicitudes).toHaveBeenCalledWith(c.ambito, c.alcance, { employeeId: ANA })
-    expect(getIncapacidadesDe).toHaveBeenCalledWith(c.alcance, ANA)
+    expect(getIncapacidadesDe).toHaveBeenCalledWith(c.ambito, c.alcance, ANA)
     expect(getMisTramites).toHaveBeenCalledWith(AMBITO, ANA)
   })
 })

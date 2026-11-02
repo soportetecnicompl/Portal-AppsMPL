@@ -2,8 +2,10 @@
 import { fechaEnHonduras } from '@/lib/fechas'
 import { revalidatePath } from 'next/cache'
 import { after } from 'next/server'
-import { getSupabase } from '@/lib/supabase/server'
+import { motivoSinEmpresaActiva } from '@/lib/empresas/ambito'
+import { clienteConAmbito, type ClienteConAmbito } from '@/lib/empresas/cliente'
 import { alcanzaA } from './alcance'
+import { empresaDelColaborador } from './empresa-del-colaborador'
 import { miColaboradorId, requireRrhhPerms } from './guard'
 import {
   TIPOS_INCAPACIDAD, diasDeIncapacidad, transicionIncapacidadValida, validarReporte,
@@ -47,6 +49,19 @@ type Resultado<T = unknown> = ({ ok: true } & T) | { ok: false; error: string }
  * registrarlo porque falta cargar la Semana Morazánica sería peor que registrarlo con un aviso.
  * El aviso viaja en el conteo, y el reparto sí se niega cuando de verdad depende de eso.
  *
+ * ── En consolidado NINGUNA de estas acciones escribe ──
+ * Ni siquiera las que modifican un caso ya existente (confirmar, editar, anular): la franja del
+ * consolidado dice «solo lectura». Cada acción llama a `motivoSinEmpresaActiva` después del guard y
+ * de las validaciones puras, y ANTES de leer o escribir nada.
+ *
+ * ── Todo va por `clienteConAmbito`, y los días llevan la empresa del CASO ──
+ * El caso y sus días son de la misma empresa, siempre: una incapacidad que genera una ausencia de
+ * otra empresa es el cruce que este incremento existe para impedir. El caso se crea con la empresa
+ * del ámbito y los días con la empresa que devolvió ese alta (o la de la fila leída, al confirmar,
+ * editar y reparar); `upsertarEnEmpresa` comprueba además que esa empresa esté en el ámbito.
+ * Las escrituras van con `escribir`, `borrarDonde` e `insertar`, que cuentan filas o acotan: un
+ * `update` acotado que no toca ninguna fila devuelve `error: null` y se leería como éxito.
+ *
  * ── Y NO se escribe en `activity_log` ──
  * Los procesos de onboarding y offboarding sí lo hacen, porque IT trabaja en ellos. Una incapacidad
  * no: `activity_log` es el feed que se muestra en IT Manager
@@ -62,6 +77,9 @@ const TIPOS = TIPOS_INCAPACIDAD
 /** Los estados que ocupan días de una persona. Una anulada ya los devolvió. */
 const OCUPAN_DIAS = ['reportada', 'registrada']
 
+/** La clave de `rrhh_ausencias` por la que el alta de los días es idempotente. */
+const DIAS_CONFLICTO = { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true } as const
+
 /**
  * ¿Esta persona ya tiene otro caso vigente que comparta días con este rango?
  *
@@ -71,19 +89,20 @@ const OCUPAN_DIAS = ['reportada', 'registrada']
  * para siempre. Vale más rechazarlo temprano, con el caso que estorba a la vista.
  */
 async function choqueDeFechas(
+  db: ClienteConAmbito,
   employeeId: string,
   desde: string,
   hasta: string,
   excluirId?: string,
 ): Promise<{ desde: string; hasta: string; estado: string } | null> {
-  // Dos rangos se solapan si cada uno empieza antes de que el otro termine.
-  let q = getSupabase()
-    .from('rrhh_incapacidades')
-    .select('id,desde,hasta,estado')
+  // Dos rangos se solapan si cada uno empieza antes de que el otro termine: `desde <= hasta` y
+  // `hasta >= desde`, ambos inclusivos. El cliente no expone `lte`/`gte`, así que se escriben como
+  // la negación del borde contrario (`not … gt` / `not … lt`), igual que los rangos de ausencias.
+  let q = db.tabla('rrhh_incapacidades', 'id,desde,hasta,estado')
     .eq('employee_id', employeeId)
     .in('estado', OCUPAN_DIAS)
-    .lte('desde', hasta)
-    .gte('hasta', desde)
+    .not('desde', 'gt', hasta)
+    .not('hasta', 'lt', desde)
   if (excluirId) q = q.neq('id', excluirId)
 
   const { data, error } = await q.limit(1)
@@ -92,18 +111,27 @@ async function choqueDeFechas(
 }
 
 /**
- * Materializa los días hábiles del caso en `rrhh_ausencias`. Idempotente.
+ * Materializa los días hábiles del caso en `rrhh_ausencias`, en la empresa del caso. Idempotente.
  *
- * El `upsert` ACTUALIZA en conflicto en vez de ignorar, a diferencia de `registrarAusenciaDirecta`.
- * Es deliberado: si la persona ya tenía ese día registrado como incapacidad suelta —sin caso, como
- * los que dejó `registrarAusenciaDirecta` antes de que existiera esta tabla— ignorarlo dejaría el
- * caso con menos días para siempre, marcado como incompleto sin forma de arreglarlo. Actualizar lo
- * ADOPTA: es el mismo hecho, ahora con su caso colgado.
+ * ── Los días sueltos se ADOPTAN, y ya no con un `DO UPDATE` ──
+ * Si la persona ya tenía ese día registrado como incapacidad suelta —sin caso, como los que dejó
+ * `registrarAusenciaDirecta` antes de que existiera esta tabla— ignorarlo dejaría el caso con menos
+ * días para siempre, marcado como incompleto sin forma de arreglarlo. Adoptarlo es el mismo hecho,
+ * ahora con su caso colgado.
  *
- * Pisar un día de OTRO caso no es posible porque `registrarIncapacidad` no deja solaparse, y los
- * días de un caso anulado ya fueron borrados.
+ * Antes eso lo hacía el propio upsert (`DO UPDATE`). Ya no puede: el cliente con ámbito solo acepta
+ * `ignoreDuplicates` (ver `upsertarEnEmpresa`), porque un `DO UPDATE` no tiene WHERE de ámbito y la
+ * clave de conflicto no lleva `empresa_id`: pisaría una fila de OTRA empresa con la misma clave y
+ * además le reescribiría la empresa. Ahora son dos pasos: el alta idempotente de los días que
+ * faltan, y después LEER los días sueltos del rango (acotado por el ámbito) y colgarlos del caso uno
+ * por uno con `escribir`, que cuenta filas.
+ *
+ * Solo se adoptan los que NO cuelgan de ningún caso. Uno que ya pertenece a OTRO caso no se toca:
+ * `registrarIncapacidad` no deja solaparse, y robarle el día a un caso ajeno lo dejaría incompleto.
  */
 async function asegurarDias(
+  db: ClienteConAmbito,
+  empresaId: string,
   incapacidadId: string,
   employeeId: string,
   desde: string,
@@ -117,22 +145,44 @@ async function asegurarDias(
     return { ok: true, dias: 0 }
   }
 
-  const { error } = await getSupabase()
-    .from('rrhh_ausencias')
-    .upsert(
-      conteo.fechasHabiles.map(fecha => ({
-        employee_id: employeeId,
-        fecha,
-        tipo: 'incapacidad',
-        origen: 'directa',
-        incapacidad_id: incapacidadId,
-        registrado_por_email: email,
-      })),
-      { onConflict: 'employee_id,fecha,tipo,hora_desde' },
-    )
+  const errorAlta = await db.upsertarEnEmpresa(
+    'rrhh_ausencias',
+    empresaId,
+    conteo.fechasHabiles.map(fecha => ({
+      employee_id: employeeId,
+      fecha,
+      tipo: 'incapacidad',
+      origen: 'directa',
+      incapacidad_id: incapacidadId,
+      registrado_por_email: email,
+    })),
+    DIAS_CONFLICTO,
+  )
+  if (errorAlta) {
+    return { ok: false, error: `No se pudieron registrar los días de la incapacidad: ${errorAlta}` }
+  }
 
-  if (error) {
-    return { ok: false, error: `No se pudieron registrar los días de la incapacidad: ${error.message}` }
+  // Los días sueltos de este rango (los que `DO NOTHING` dejó como estaban) pasan a colgar del caso.
+  const { data, error: errorLectura } = await db
+    .tabla('rrhh_ausencias', 'id,fecha,incapacidad_id')
+    .eq('employee_id', employeeId)
+    .eq('tipo', 'incapacidad')
+    .not('fecha', 'lt', desde)
+    .not('fecha', 'gt', hasta)
+  if (errorLectura) {
+    return { ok: false, error: `No se pudieron leer los días de la incapacidad: ${errorLectura.message}` }
+  }
+
+  const habiles = new Set(conteo.fechasHabiles)
+  const sueltos = ((data ?? []) as unknown as { id: string; fecha: string; incapacidad_id: string | null }[])
+    .filter(d => d.incapacidad_id === null && habiles.has(d.fecha))
+  for (const dia of sueltos) {
+    const errorAdopcion = await db.escribir(
+      'rrhh_ausencias', dia.id, { incapacidad_id: incapacidadId }, `El día ${dia.fecha}`,
+    )
+    if (errorAdopcion) {
+      return { ok: false, error: `No se pudieron registrar los días de la incapacidad: ${errorAdopcion}` }
+    }
   }
   return { ok: true, dias: conteo.fechasHabiles.length }
 }
@@ -158,7 +208,7 @@ export async function registrarIncapacidad(datos: {
   boletaDocumentoId?: string | null
   notas?: string
 }): Promise<Resultado<{ id: string; dias: number; diasCompletos: boolean }>> {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
   if (!perms.canEdit) return { ok: false, error: 'No tenés permiso para registrar incapacidades' }
   if (!alcanzaA(alcance, datos.employeeId)) {
@@ -174,9 +224,15 @@ export async function registrarIncapacidad(datos: {
     return { ok: false, error: 'Los días de la boleta tienen que ser un número entero mayor que cero' }
   }
 
-  const sb = getSupabase()
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
+  const db = clienteConAmbito(ambito)
+  // El alcance recorta de qué PERSONAS, no de qué EMPRESAS: sin esta lectura un admin con alcance
+  // 'todos' registraría la incapacidad de alguien de otra empresa con la empresa que tiene activa.
+  const colaborador = await empresaDelColaborador(db, datos.employeeId)
+  if (!colaborador.ok) return colaborador
 
-  const choque = await choqueDeFechas(datos.employeeId, datos.desde, datos.hasta)
+  const choque = await choqueDeFechas(db, datos.employeeId, datos.desde, datos.hasta)
   if (choque) {
     return {
       ok: false,
@@ -185,32 +241,30 @@ export async function registrarIncapacidad(datos: {
     }
   }
 
-  const { data, error } = await sb
-    .from('rrhh_incapacidades')
-    .insert({
-      employee_id: datos.employeeId,
-      tipo: datos.tipo,
-      desde: datos.desde,
-      hasta: datos.hasta,
-      dias_boleta: datos.diasBoleta,
-      diagnostico: datos.diagnostico?.trim() ?? '',
-      medico: datos.medico?.trim() ?? '',
-      centro_medico: datos.centroMedico?.trim() ?? '',
-      // Cadena vacía a null: un uuid vacío rompe la clave foránea con un mensaje que no ayuda.
-      boleta_documento_id: datos.boletaDocumentoId?.trim() || null,
-      estado: 'registrada',
-      registrado_por_email: email,
-      notas: datos.notas?.trim() ?? '',
-    })
-    .select('id')
-    .maybeSingle()
+  const { data, error, empresa } = await db.insertar('rrhh_incapacidades', {
+    employee_id: datos.employeeId,
+    tipo: datos.tipo,
+    desde: datos.desde,
+    hasta: datos.hasta,
+    dias_boleta: datos.diasBoleta,
+    diagnostico: datos.diagnostico?.trim() ?? '',
+    medico: datos.medico?.trim() ?? '',
+    centro_medico: datos.centroMedico?.trim() ?? '',
+    // Cadena vacía a null: un uuid vacío rompe la clave foránea con un mensaje que no ayuda.
+    boleta_documento_id: datos.boletaDocumentoId?.trim() || null,
+    estado: 'registrada',
+    registrado_por_email: email,
+    notas: datos.notas?.trim() ?? '',
+  })
 
-  if (error || !data) {
-    return { ok: false, error: `No se pudo registrar la incapacidad: ${error?.message ?? 'sin datos'}` }
+  const creada = data[0] as { id: string } | undefined
+  if (error || !creada) {
+    return { ok: false, error: `No se pudo registrar la incapacidad: ${error ?? 'sin datos'}` }
   }
-  const id = (data as { id: string }).id
+  const id = creada.id
 
-  const dias = await asegurarDias(id, datos.employeeId, datos.desde, datos.hasta, email)
+  // Los días llevan la empresa en la que se acaba de crear el caso: la misma, por construcción.
+  const dias = await asegurarDias(db, empresa, id, datos.employeeId, datos.desde, datos.hasta, email)
   if (!dias.ok) {
     // El caso YA está guardado. Decirlo es lo que evita que alguien lo registre otra vez y choque
     // con el solapamiento sin entender por qué.
@@ -232,10 +286,13 @@ export async function registrarIncapacidad(datos: {
  * esto, la única salida sería anular y volver a registrar — que pierde el rastro de algo que sí pasó.
  */
 export async function repararDias(id: string): Promise<Resultado<{ dias: number }>> {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
   if (!perms.canEdit) return { ok: false, error: 'No tenés permiso para editar incapacidades' }
 
-  const caso = await getIncapacidad(id)
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
+
+  const caso = await getIncapacidad(ambito, id)
   if (!caso) return { ok: false, error: 'Esa incapacidad no existe' }
   if (!alcanzaA(alcance, caso.employee_id)) {
     return { ok: false, error: 'Ese colaborador está fuera de tu alcance' }
@@ -253,7 +310,9 @@ export async function repararDias(id: string): Promise<Resultado<{ dias: number 
     }
   }
 
-  const r = await asegurarDias(id, caso.employee_id, caso.desde, caso.hasta, email)
+  const r = await asegurarDias(
+    clienteConAmbito(ambito), caso.empresa_id, id, caso.employee_id, caso.desde, caso.hasta, email,
+  )
   if (!r.ok) return r
 
   revalidar()
@@ -285,38 +344,36 @@ export async function anularIncapacidad(
     return { ok: false, error: 'Escribí por qué se anula: queda en el registro' }
   }
 
-  const caso = await getIncapacidad(id)
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
+
+  const caso = await getIncapacidad(ambito, id)
   if (!caso) return { ok: false, error: 'Esa incapacidad no existe' }
   if (!alcanzaA(alcance, caso.employee_id)) {
     return { ok: false, error: 'Ese colaborador está fuera de tu alcance' }
   }
   if (caso.estado === 'anulada') return { ok: true, diasRevertidos: 0 }
 
-  const sb = getSupabase()
+  const db = clienteConAmbito(ambito)
 
-  const { error: errorDias } = await sb
-    .from('rrhh_ausencias')
-    .delete()
-    .eq('incapacidad_id', id)
-
+  // Por `incapacidad_id` y acotado por la empresa del ámbito: toca solo los días de ESTE caso.
+  const errorDias = await db.borrarDonde('rrhh_ausencias', { incapacidad_id: id })
   if (errorDias) {
-    return { ok: false, error: `No se pudieron revertir los días: ${errorDias.message}` }
+    return { ok: false, error: `No se pudieron revertir los días: ${errorDias}` }
   }
 
-  const { error } = await sb
-    .from('rrhh_incapacidades')
-    .update({
-      estado: 'anulada',
-      anulado_por_email: email,
-      anulado_en: new Date().toISOString(),
-      motivo_anulacion: motivo.trim(),
-    })
-    .eq('id', id)
+  // `escribir` cuenta las filas: un caso que el ámbito no alcanza no se da por anulado.
+  const error = await db.escribir('rrhh_incapacidades', id, {
+    estado: 'anulada',
+    anulado_por_email: email,
+    anulado_en: new Date().toISOString(),
+    motivo_anulacion: motivo.trim(),
+  }, 'Esa incapacidad')
 
   if (error) {
     return {
       ok: false,
-      error: `Los días se revirtieron pero la incapacidad no quedó anulada: ${error.message}. ` +
+      error: `Los días se revirtieron pero la incapacidad no quedó anulada: ${error}. ` +
         `Volvé a intentarlo.`,
     }
   }
@@ -370,6 +427,10 @@ export async function reportarIncapacidad(datos: {
 }): Promise<Resultado<{ id: string }>> {
   const { email, ambito } = await requireRrhhPerms()
 
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
+  const db = clienteConAmbito(ambito)
+
   const employeeId = await miColaboradorId(email)
   if (!employeeId) {
     return {
@@ -394,9 +455,13 @@ export async function reportarIncapacidad(datos: {
   const v = validarReporte(reporte, fechaEnHonduras())
   if (!v.ok) return { ok: false, error: v.error }
 
+  // La fila queda en la empresa de la PERSONA, que tiene que ser la activa: si no, no se reporta.
+  const colaborador = await empresaDelColaborador(db, employeeId)
+  if (!colaborador.ok) return colaborador
+
   let choque
   try {
-    choque = await choqueDeFechas(employeeId, reporte.desde, reporte.hasta)
+    choque = await choqueDeFechas(db, employeeId, reporte.desde, reporte.hasta)
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : 'No se pudo comprobar el traslape' }
   }
@@ -408,30 +473,27 @@ export async function reportarIncapacidad(datos: {
     }
   }
 
-  const { data, error } = await getSupabase()
-    .from('rrhh_incapacidades')
-    .insert({
-      employee_id: employeeId,
-      tipo: reporte.tipo,
-      desde: reporte.desde,
-      hasta: reporte.hasta,
-      dias_boleta: reporte.diasBoleta,
-      // El diagnóstico queda vacío a propósito: esta vía no lo pide.
-      diagnostico: '',
-      medico: reporte.medico,
-      centro_medico: reporte.centroMedico,
-      estado: 'reportada',
-      registrado_por_email: email,
-      notas: reporte.notas,
-    })
-    .select('id')
-    .maybeSingle()
+  const { data, error } = await db.insertar('rrhh_incapacidades', {
+    employee_id: employeeId,
+    tipo: reporte.tipo,
+    desde: reporte.desde,
+    hasta: reporte.hasta,
+    dias_boleta: reporte.diasBoleta,
+    // El diagnóstico queda vacío a propósito: esta vía no lo pide.
+    diagnostico: '',
+    medico: reporte.medico,
+    centro_medico: reporte.centroMedico,
+    estado: 'reportada',
+    registrado_por_email: email,
+    notas: reporte.notas,
+  })
 
-  if (error || !data) {
-    return { ok: false, error: `No se pudo reportar la incapacidad: ${error?.message ?? 'sin datos'}` }
+  const creada = data[0] as { id: string } | undefined
+  if (error || !creada) {
+    return { ok: false, error: `No se pudo reportar la incapacidad: ${error ?? 'sin datos'}` }
   }
 
-  const id = (data as { id: string }).id
+  const id = creada.id
   // Después de responder y sin texto libre: ni tipo, ni fechas, ni notas. Es un dato de salud, y
   // el correo solo dice que hay una pendiente. `notificar` nunca lanza.
   after(() => notificar({
@@ -467,7 +529,10 @@ export async function confirmarIncapacidad(
   const { email, perms, alcance, ambito } = await requireRrhhPerms()
   if (!perms.canEdit) return { ok: false, error: 'No tenés permiso para confirmar incapacidades' }
 
-  const caso = await getIncapacidad(id)
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
+
+  const caso = await getIncapacidad(ambito, id)
   if (!caso) return { ok: false, error: 'Esa incapacidad no existe' }
   if (!alcanzaA(alcance, caso.employee_id)) {
     return { ok: false, error: 'Ese colaborador está fuera de tu alcance' }
@@ -484,9 +549,10 @@ export async function confirmarIncapacidad(
     }
   }
 
+  const db = clienteConAmbito(ambito)
   let choque
   try {
-    choque = await choqueDeFechas(caso.employee_id, caso.desde, caso.hasta, id)
+    choque = await choqueDeFechas(db, caso.employee_id, caso.desde, caso.hasta, id)
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : 'No se pudo comprobar el traslape' }
   }
@@ -498,30 +564,28 @@ export async function confirmarIncapacidad(
     }
   }
 
-  const sb = getSupabase()
-  const { error } = await sb
-    .from('rrhh_incapacidades')
-    .update({
-      estado: 'registrada',
-      confirmado_por_email: email,
-      confirmado_en: new Date().toISOString(),
-      // El diagnóstico entra ACÁ y no en el reporte: lo escribe quien tiene la boleta delante.
-      // `undefined` no pisa lo que hubiera.
-      ...(ajustes?.diagnostico !== undefined ? { diagnostico: ajustes.diagnostico.trim() } : {}),
-      ...(ajustes?.boletaDocumentoId !== undefined
-        ? { boleta_documento_id: ajustes.boletaDocumentoId?.trim() || null }
-        : {}),
-    })
-    .eq('id', id)
+  const error = await db.escribir('rrhh_incapacidades', id, {
+    estado: 'registrada',
+    confirmado_por_email: email,
+    confirmado_en: new Date().toISOString(),
+    // El diagnóstico entra ACÁ y no en el reporte: lo escribe quien tiene la boleta delante.
+    // `undefined` no pisa lo que hubiera.
+    ...(ajustes?.diagnostico !== undefined ? { diagnostico: ajustes.diagnostico.trim() } : {}),
+    ...(ajustes?.boletaDocumentoId !== undefined
+      ? { boleta_documento_id: ajustes.boletaDocumentoId?.trim() || null }
+      : {}),
+  }, 'Esa incapacidad, todavía reportada,', {
     // Sólo si sigue reportada: si otra pestaña la confirmó o la anuló mientras tanto, esto no
-    // pisa nada. Sin el filtro, dos confirmaciones simultáneas pasarían las dos.
-    .eq('estado', 'reportada')
+    // pisa nada —cero filas tocadas es error—. Sin el filtro, dos confirmaciones simultáneas
+    // pasarían las dos.
+    estado: 'reportada',
+  })
 
   if (error) {
-    return { ok: false, error: `No se pudo confirmar la incapacidad: ${error.message}` }
+    return { ok: false, error: `No se pudo confirmar la incapacidad: ${error}` }
   }
 
-  const dias = await asegurarDias(id, caso.employee_id, caso.desde, caso.hasta, email)
+  const dias = await asegurarDias(db, caso.empresa_id, id, caso.employee_id, caso.desde, caso.hasta, email)
   if (!dias.ok) {
     return {
       ok: false,
@@ -577,9 +641,12 @@ export async function editarIncapacidad(
     justificacion?: string
   },
 ): Promise<Resultado<{ dias: number }>> {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
-  const caso = await getIncapacidad(id)
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
+
+  const caso = await getIncapacidad(ambito, id)
   if (!caso) return { ok: false, error: 'Esa incapacidad no existe' }
   if (!alcanzaA(alcance, caso.employee_id)) {
     return { ok: false, error: 'Ese colaborador está fuera de tu alcance' }
@@ -611,9 +678,10 @@ export async function editarIncapacidad(
     return { ok: false, error: 'Los días de la boleta tienen que ser un número entero mayor que cero' }
   }
 
+  const db = clienteConAmbito(ambito)
   let choque
   try {
-    choque = await choqueDeFechas(caso.employee_id, datos.desde, datos.hasta, id)
+    choque = await choqueDeFechas(db, caso.employee_id, datos.desde, datos.hasta, id)
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : 'No se pudo comprobar el traslape' }
   }
@@ -625,31 +693,27 @@ export async function editarIncapacidad(
     }
   }
 
-  const sb = getSupabase()
   const eraRegistrada = caso.estado === 'registrada'
 
-  const { error } = await sb
-    .from('rrhh_incapacidades')
-    .update({
-      tipo: datos.tipo,
-      desde: datos.desde,
-      hasta: datos.hasta,
-      dias_boleta: datos.diasBoleta,
-      medico: datos.medico?.trim() ?? caso.medico,
-      centro_medico: datos.centroMedico?.trim() ?? caso.centro_medico,
-      notas: datos.notas?.trim() ?? caso.notas,
-      ...(datos.diagnostico !== undefined ? { diagnostico: datos.diagnostico.trim() } : {}),
-      ...(justificacion
-        ? {
-            modificado_por_email: email,
-            modificado_en: new Date().toISOString(),
-            motivo_modificacion: justificacion,
-          }
-        : {}),
-    })
-    .eq('id', id)
+  const error = await db.escribir('rrhh_incapacidades', id, {
+    tipo: datos.tipo,
+    desde: datos.desde,
+    hasta: datos.hasta,
+    dias_boleta: datos.diasBoleta,
+    medico: datos.medico?.trim() ?? caso.medico,
+    centro_medico: datos.centroMedico?.trim() ?? caso.centro_medico,
+    notas: datos.notas?.trim() ?? caso.notas,
+    ...(datos.diagnostico !== undefined ? { diagnostico: datos.diagnostico.trim() } : {}),
+    ...(justificacion
+      ? {
+          modificado_por_email: email,
+          modificado_en: new Date().toISOString(),
+          motivo_modificacion: justificacion,
+        }
+      : {}),
+  }, 'Esa incapacidad')
 
-  if (error) return { ok: false, error: `No se pudo modificar la incapacidad: ${error.message}` }
+  if (error) return { ok: false, error: `No se pudo modificar la incapacidad: ${error}` }
 
   // Una reportada no tiene días y no debe tenerlos: acá termina.
   if (!eraRegistrada) {
@@ -660,13 +724,12 @@ export async function editarIncapacidad(
   // Los días viejos ya no corresponden al rango nuevo. Se borran por `incapacidad_id`, que toca
   // sólo los de este caso, y se vuelven a materializar. El estado ya está guardado, así que si se
   // corta acá el caso queda marcado como incompleto y `repararDias` lo termina.
-  const { error: errorBorrado } = await sb
-    .from('rrhh_ausencias').delete().eq('incapacidad_id', id)
+  const errorBorrado = await db.borrarDonde('rrhh_ausencias', { incapacidad_id: id })
   if (errorBorrado) {
-    return { ok: false, error: `No se pudieron revertir los días viejos: ${errorBorrado.message}` }
+    return { ok: false, error: `No se pudieron revertir los días viejos: ${errorBorrado}` }
   }
 
-  const dias = await asegurarDias(id, caso.employee_id, datos.desde, datos.hasta, email)
+  const dias = await asegurarDias(db, caso.empresa_id, id, caso.employee_id, datos.desde, datos.hasta, email)
   if (!dias.ok) {
     return {
       ok: false,

@@ -5,20 +5,7 @@ import { ANA, EMP, T1 } from './tramites/fixtures'
 
 vi.mock('@/lib/supabase/server', async () => {
   const { supabaseFalso } = await import('./pulse/doble-supabase')
-  // El doble no conoce `upsert` (lo usa la materialización de días): se anota como una escritura
-  // más. Tampoco `lte`/`gte` (el chequeo de traslape): se anotan como un filtro, que el doble ignora.
-  const conUpsert = {
-    ...supabaseFalso,
-    from: (tabla: string) => {
-      const b = supabaseFalso.from(tabla)
-      return Object.assign(b, {
-        upsert: (filas: unknown) => b.insert(filas),
-        lte: () => b,
-        gte: () => b,
-      })
-    },
-  }
-  return { getSupabase: () => conUpsert }
+  return { getSupabase: () => supabaseFalso }
 })
 
 const AMBITO = ambitoUna(EMP)
@@ -57,7 +44,7 @@ const { reportarIncapacidad, confirmarIncapacidad, anularIncapacidad } =
   await import('./incapacidades-actions')
 
 const caso = (extra: Record<string, unknown> = {}) => ({
-  id: T1, employee_id: ANA, tipo: 'enfermedad', desde: '2026-11-02', hasta: '2026-11-04',
+  id: T1, empresa_id: EMP, employee_id: ANA, tipo: 'enfermedad', desde: '2026-11-02', hasta: '2026-11-04',
   estado: 'reportada', registrado_por_email: 'ana@mpl.hn', notas: 'NOTAS', diasRegistrados: 0,
   ...extra,
 })
@@ -75,6 +62,8 @@ beforeEach(() => {
   m.notificar.mockReset().mockResolvedValue({ filas: 0, enviados: 0, fallidos: 0, deshabilitado: false, errores: [] })
   m.getIncapacidad.mockReset().mockResolvedValue(caso())
   doble.escrituras.set('rrhh_incapacidades', { data: [{ id: T1 }], error: null })
+  // `reportarIncapacidad` lee la empresa de la persona POR el ámbito antes de insertar.
+  doble.lecturas.set('employees', { data: [{ empresa_id: EMP }], error: null })
 })
 
 describe('los avisos de incapacidades', () => {

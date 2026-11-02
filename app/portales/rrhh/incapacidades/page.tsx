@@ -27,7 +27,7 @@ export default async function IncapacidadesPage({
   const soloVigentes = ver !== 'todas'
 
   const [incapacidades, colaboradores] = await Promise.all([
-    getIncapacidades(alcance, { soloVigentes }),
+    getIncapacidades(ambito, alcance, { soloVigentes }),
     getColaboradores(ambito, alcance),
   ])
 

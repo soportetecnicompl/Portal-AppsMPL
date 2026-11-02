@@ -306,6 +306,16 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // siguen leyéndose con `clienteConAmbito`.
   { ruta: 'lib/rrhh/tramites/constancia-server.ts', apariciones: 1 },
   //
+  // `getAnalitica` (analítica de RRHH): el helper local `leer(tabla, …)` lee contratos, evaluaciones y
+  // procesos con el nombre de la tabla en una VARIABLE (`cliente.from(tabla)`), así que el guardián,
+  // que es textual, no la ve — por eso este archivo declara 0 apariciones y no 1 o 2: no hay ninguna
+  // consulta con tabla literal que contar. Lo que sí es cierto es que esas tres tablas (que hoy no
+  // están en `TABLAS_CON_EMPRESA`) se leen ahí SIN ámbito, filtradas solo por alcance y por el
+  // conjunto de ids de `getColaboradores(ámbito, alcance)`. Las incapacidades, que sí son de tenant,
+  // se sacaron del helper y van por `clienteConAmbito`. TEMPORAL: el PR 2 migra esas tres tablas, quita
+  // el helper y con él esta entrada — sin ella el guardián pasa a verificar el archivo como cualquier otro.
+  { ruta: 'lib/rrhh/analitica/analitica-server.ts', apariciones: 0 },
+  //
   // ── EXENCIONES TEMPORALES del Incremento 3, PR 1 ──
   // Son los archivos que todavía consultan las seis tablas de ausencias con `.from()` directo. No son
   // excepciones conscientes como las de arriba: son la deuda con la que entra el guardián estricto, y
@@ -313,8 +323,6 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // grep contra el fuente (los cuatro archivos que ya tenían una entrada permanente arriba llevan su
   // parte temporal sumada ahí, con su propio comentario). La Task 9 verifica que no quede NINGUNA
   // línea con «lo migra la Task N de este plan».
-  { ruta: 'lib/rrhh/incapacidades-server.ts', apariciones: 4 }, // lo migra la Task 5 de este plan
-  { ruta: 'lib/rrhh/incapacidades-actions.ts', apariciones: 9 }, // lo migra la Task 5 de este plan
   { ruta: 'lib/rrhh/comentarios-server.ts', apariciones: 3 }, // lo migra la Task 6 de este plan
   { ruta: 'lib/rrhh/comentarios-actions.ts', apariciones: 3 }, // lo migra la Task 6 de este plan
   { ruta: 'lib/rrhh/tramites/tramites-actions.ts', apariciones: 1 }, // lo migra la Task 6 de este plan

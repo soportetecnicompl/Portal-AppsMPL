@@ -6,7 +6,8 @@ import { motivoSinEmpresaActiva } from '@/lib/empresas/ambito'
 import { alcanzaA } from './alcance'
 import { miColaboradorId, requireRrhhPerms } from './guard'
 import { capturaPorUnaEtapa } from './permisos-guiado/etapas'
-import { clienteConAmbito, type ClienteConAmbito } from '@/lib/empresas/cliente'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
+import { empresaDelColaborador } from './empresa-del-colaborador'
 import { puedeAccionar, type EstadoSolicitud, type TipoSolicitable } from './estados-solicitud'
 import { validarAnticipacion } from './anticipacion'
 import { getPoliticaAnticipacion } from './politicas'
@@ -48,25 +49,6 @@ const A_NUEVA_SOLICITUD =
  * existente (aprobar, editar): la franja del consolidado dice «solo lectura» y es la misma que ven
  * IT Manager y RRHH. Cada acción llama a `motivoSinEmpresaActiva` ANTES de leer o calcular nada.
  */
-
-/**
- * La empresa de un colaborador, leída POR el ámbito: error si no existe o es de otra empresa.
- *
- * El alcance (`alcanzaA`) recorta de qué PERSONAS, no de qué EMPRESAS: un admin de AISA con alcance
- * 'todos' pasa ese corte con el id de alguien de MPL. Sin esta lectura la solicitud o la ausencia
- * se escribiría con la empresa activa (AISA) para una persona de otra, y ninguna de las dos
- * empresas la vería bien.
- */
-async function empresaDelColaborador(
-  db: ClienteConAmbito,
-  employeeId: string,
-): Promise<{ ok: true; empresaId: string } | { ok: false; error: string }> {
-  const { data, error } = await db.tabla('employees', 'empresa_id').eq('id', employeeId).maybeSingle()
-  if (error) return { ok: false, error: error.message }
-  const empresaId = (data as { empresa_id: string | null } | null)?.empresa_id ?? null
-  if (!empresaId) return { ok: false, error: 'Ese colaborador no existe o está fuera de tu ámbito' }
-  return { ok: true, empresaId }
-}
 
 const AUSENCIA_CONFLICTO = { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true } as const
 

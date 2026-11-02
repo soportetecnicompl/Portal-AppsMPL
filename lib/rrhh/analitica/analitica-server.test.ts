@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { alcanceEquipo, alcanceTodos } from '../alcance'
-import { ambitoUna } from '@/lib/empresas/ambito'
+import { ambitoUna, ambitoVarias } from '@/lib/empresas/ambito'
 import type { Empresa } from '@/lib/empresas/types'
 import { getAnalitica, type ContextoAnalitica, type ParametrosAnalitica } from './analitica-server'
 import { COLUMNAS_PROHIBIDAS } from './columnas'
@@ -8,9 +8,12 @@ import { COLUMNAS_PROHIBIDAS } from './columnas'
 /**
  * El doble cerrojo de alcance de `getAnalitica`, EJERCITADO.
  *
- * `getAusenciasDelRango` y las tablas satélite no aplican el ámbito de empresa: con alcance `todos`
- * en una sola empresa traen filas de las demás. Lo que las frena es `soloDelConjunto` (y el
- * `continue` del bucle de saldos), y quitar cualquiera de los dos no rompe ningún otro test.
+ * `getAusenciasDelRango` y las incapacidades ya aplican el ámbito de empresa en la consulta, así que
+ * para ellas este filtro en memoria es un segundo cerrojo. Las tablas satélite que pasan por el
+ * helper `leer()` (contratos, evaluaciones y procesos; las migra el PR 2) todavía NO lo aplican: con
+ * alcance `todos` en una sola empresa traen filas de las demás. Lo que las frena es
+ * `soloDelConjunto` (y el `continue` del bucle de saldos), y quitar cualquiera de los dos no rompe
+ * ningún otro test.
  *
  * Por eso cada lectura devuelve, además de las filas de las personas del alcance, filas de una
  * persona AJENA (`x9`). El doble de Supabase ignora los filtros a propósito: así lo único que
@@ -28,6 +31,8 @@ const estado = vi.hoisted(() => ({
   ausenciasHoy: [] as unknown[],
   saldos: new Map<string, unknown>(),
   getSaldosDelPadron: vi.fn(),
+  /** Cada filtro que se encadenó a una consulta, para afirmar el ámbito y el alcance de una lectura. */
+  llamadas: [] as { tabla: string; metodo: string; args: unknown[] }[],
 }))
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -38,7 +43,9 @@ vi.mock('@/lib/supabase/server', () => ({
         error: estado.errores[tabla] ? { message: estado.errores[tabla] } : null,
       })
       const b: Record<string, unknown> = {}
-      for (const m of ['select', 'eq', 'neq', 'not', 'in', 'order', 'limit', 'gte', 'lte']) b[m] = () => b
+      for (const m of ['select', 'eq', 'neq', 'not', 'in', 'order', 'limit', 'gte', 'lte']) {
+        b[m] = (...args: unknown[]) => { estado.llamadas.push({ tabla, metodo: m, args }); return b }
+      }
       b.maybeSingle = () => Promise.resolve(respuesta())
       b.then = (ok: (r: unknown) => unknown, ko: (e: unknown) => unknown) => Promise.resolve(respuesta()).then(ok, ko)
       return b
@@ -88,6 +95,7 @@ const saldo = (disponible: number) => ({ saldo: { disponible, detalle: [] } })
 /** Carga los doubles. `conAjenos` agrega las filas de `x9`, que no está en el conjunto. */
 function cargar(conAjenos: boolean) {
   estado.errores = {}
+  estado.llamadas = []
   estado.getSaldosDelPadron.mockClear()
   estado.filas = {
     rrhh_incapacidades: [
@@ -200,6 +208,27 @@ describe('getAnalitica — el doble cerrojo de alcance (alcance todos, una sola 
     expect(nombres.sort()).toEqual(['Ana Pérez', 'Luis Mejía'])
     expect(JSON.stringify(r)).not.toContain('Zoe')
     expect(JSON.stringify(r)).not.toContain('x9')
+  })
+})
+
+describe('getAnalitica — las incapacidades se leen con ámbito Y con alcance', () => {
+  /** Los filtros que recibió la consulta a `rrhh_incapacidades`, como `metodo:columna=valor`. */
+  const filtrosDeIncapacidades = () => estado.llamadas
+    .filter(l => l.tabla === 'rrhh_incapacidades' && l.metodo !== 'select')
+    .map(l => `${l.metodo}:${l.args[0]}=${JSON.stringify(l.args[1] ?? null)}`)
+
+  it('una empresa: el filtro de empresa y el del equipo van los dos', async () => {
+    await getAnalitica(ctxEquipo(), params)
+    expect(filtrosDeIncapacidades()).toEqual(expect.arrayContaining([
+      'eq:empresa_id="emp1"',
+      'in:employee_id=["e1","e2"]',
+      'eq:estado="registrada"',
+    ]))
+  })
+
+  it('consolidado: la lista explícita de empresas, nunca «sin filtro»', async () => {
+    await getAnalitica({ ...ctxTodos(), ambito: ambitoVarias(['emp1', 'emp2']) }, params)
+    expect(filtrosDeIncapacidades()).toContain('in:empresa_id=["emp1","emp2"]')
   })
 })
 

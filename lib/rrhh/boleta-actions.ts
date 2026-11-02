@@ -49,7 +49,9 @@ async function exigirBoleta(incapacidadId: string): Promise<
 > {
   const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
-  const caso = await getIncapacidad(incapacidadId)
+  // Con el ámbito: una incapacidad de otra empresa devuelve null y se rechaza ACÁ, antes de firmar
+  // una URL o de insertar el documento. El alcance no la frena (recorta personas, no empresas).
+  const caso = await getIncapacidad(ambito, incapacidadId)
   if (!caso) return { ok: false, error: 'Esa incapacidad no existe' }
   if (!alcanzaA(alcance, caso.employee_id)) {
     return { ok: false, error: 'Esa incapacidad está fuera de tu alcance' }

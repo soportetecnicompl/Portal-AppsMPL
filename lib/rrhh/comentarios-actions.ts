@@ -49,7 +49,7 @@ export async function comentarIncapacidad(
   incapacidadId: string,
   texto: string,
 ): Promise<Resultado<{ id: string }>> {
-  const { email, alcance } = await requireRrhhPerms()
+  const { email, alcance, ambito } = await requireRrhhPerms()
 
   const v = validarComentario(texto)
   if (!v.ok) return v
@@ -57,7 +57,7 @@ export async function comentarIncapacidad(
   // `getIncapacidad` NO recibe alcance —lee por id— así que acá sí hay que comprobarlo en memoria.
   // Es la asimetría entre las dos consultas, no un descuido: se anota para que nadie la "unifique"
   // quitando este `alcanzaA`.
-  const caso = await getIncapacidad(incapacidadId)
+  const caso = await getIncapacidad(ambito, incapacidadId)
   if (!caso) return { ok: false, error: 'Esa incapacidad no existe' }
   if (!alcanzaA(alcance, caso.employee_id)) {
     return { ok: false, error: 'Esa incapacidad está fuera de tu alcance' }

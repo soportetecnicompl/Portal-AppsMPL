@@ -1,5 +1,7 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
+import type { Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { aplicarAlcance, type Alcance } from './alcance'
 import {
   contrasteBoleta, diasDeIncapacidad, esVigente, repartir, tieneDiasMaterializados,
@@ -35,6 +37,12 @@ import { getFeriados } from './solicitudes'
  * no. La protección es la lista de columnas del `select`, no un `if` en la pantalla: lo que no se
  * pide no puede filtrarse por un componente que alguien agregue después.
  *
+ * ── Dos filtros encadenados, y ninguno reemplaza al otro ──
+ * El ÁMBITO recorta de qué EMPRESAS son las filas (`clienteConAmbito`) y el ALCANCE de qué PERSONAS
+ * (`aplicarAlcance`). Un admin de AISA con alcance `todos` pasa el segundo con el id de alguien de
+ * MPL: lo que lo frena es el primero. Por eso todas las funciones de este archivo reciben el ámbito
+ * PRIMERO, por delante del alcance, y no hay forma de leer una incapacidad o sus días sin él.
+ *
  * ── Los días registrados también se derivan ──
  * `diasRegistrados` cuenta las filas de `rrhh_ausencias` que cuelgan del caso, y se compara con las
  * que el conteo dice que deberían ser. Es lo que hace visible una materialización a medias en vez de
@@ -43,6 +51,8 @@ import { getFeriados } from './solicitudes'
 
 export interface Incapacidad {
   id: string
+  /** La empresa de la fila: la que las acciones usan para escribir los días del caso. */
+  empresa_id: string
   employee_id: string
   tipo: TipoIncapacidad
   desde: string
@@ -87,7 +97,7 @@ export interface IncapacidadResuelta extends Incapacidad {
 }
 
 const COL_BASE =
-  'id,employee_id,tipo,desde,hasta,dias_boleta,medico,centro_medico,' +
+  'id,empresa_id,employee_id,tipo,desde,hasta,dias_boleta,medico,centro_medico,' +
   'boleta_documento_id,estado,registrado_por_email,confirmado_por_email,confirmado_en,' +
   'modificado_por_email,modificado_en,motivo_modificacion,' +
   'notas,anulado_por_email,anulado_en,motivo_anulacion,created_at'
@@ -150,13 +160,12 @@ type FilaCruda = Omit<Incapacidad, 'diagnostico'> & {
 }
 
 /** Cuántos días tiene cada caso en `rrhh_ausencias`, por `incapacidad_id`. */
-async function contarDias(ids: readonly string[]): Promise<Map<string, number>> {
+async function contarDias(ambito: Ambito, ids: readonly string[]): Promise<Map<string, number>> {
   const cuenta = new Map<string, number>()
   if (ids.length === 0) return cuenta
 
-  const { data, error } = await getSupabase()
-    .from('rrhh_ausencias')
-    .select('incapacidad_id')
+  const { data, error } = await clienteConAmbito(ambito)
+    .tabla('rrhh_ausencias', 'incapacidad_id')
     .in('incapacidad_id', ids as string[])
 
   if (error) throw new Error(`No se pudieron leer los días de las incapacidades: ${error.message}`)
@@ -169,12 +178,13 @@ async function contarDias(ids: readonly string[]): Promise<Map<string, number>> 
 }
 
 async function resolver(
+  ambito: Ambito,
   filas: readonly FilaCruda[],
   verDiagnostico: boolean,
 ): Promise<IncapacidadResuelta[]> {
   const [{ fechas: feriados, aniosConMoviles }, dias] = await Promise.all([
     getFeriados(),
-    contarDias(filas.map(f => f.id)),
+    contarDias(ambito, filas.map(f => f.id)),
   ])
 
   return filas.map(f => {
@@ -228,12 +238,13 @@ function conReparto(
  * en las filas, que es donde el módulo la pone siempre.
  */
 export async function getIncapacidades(
+  ambito: Ambito,
   alcance: Alcance,
   opciones?: { soloVigentes?: boolean },
 ): Promise<IncapacidadResuelta[]> {
   const { select, verDiagnostico } = columnas(alcance)
-  let q = getSupabase().from('rrhh_incapacidades')
-    .select(`${select},colaborador:employees(first_name,last_name)`)
+  let q = clienteConAmbito(ambito)
+    .tabla('rrhh_incapacidades', `${select},colaborador:employees(first_name,last_name)`)
   // "Vigentes" son DOS estados, no uno: la reportada que espera confirmación y la registrada.
   // Filtrar por `estado = 'registrada'` —como hacía antes— escondía justamente lo que hay que
   // atender: una incapacidad reportada y nunca confirmada desaparecía de la vista por defecto.
@@ -247,24 +258,25 @@ export async function getIncapacidades(
 
   const parametros = await getParametrosIncapacidad()
   return conReparto(
-    await resolver((data ?? []) as unknown as FilaCruda[], verDiagnostico), parametros,
+    await resolver(ambito, (data ?? []) as unknown as FilaCruda[], verDiagnostico), parametros,
   )
 }
 
 /**
  * Las incapacidades de una persona, para su ficha.
  *
- * El alcance lo comprueba quien llama —la ficha ya hizo `getColaborador` y devolvió notFound si no
+ * El ámbito sí se aplica acá: la persona puede ser de otra empresa y entonces no devuelve nada. El
+ * alcance lo comprueba quien llama —la ficha ya hizo `getColaborador` y devolvió notFound si no
  * alcanzaba— pero el `alcance` se recibe igual, porque de él depende si el diagnóstico se pide.
  */
 export async function getIncapacidadesDe(
+  ambito: Ambito,
   alcance: Alcance,
   employeeId: string,
 ): Promise<IncapacidadResuelta[]> {
   const { select, verDiagnostico } = columnas(alcance)
-  const { data, error } = await getSupabase()
-    .from('rrhh_incapacidades')
-    .select(`${select},colaborador:employees(first_name,last_name)`)
+  const { data, error } = await clienteConAmbito(ambito)
+    .tabla('rrhh_incapacidades', `${select},colaborador:employees(first_name,last_name)`)
     .eq('employee_id', employeeId)
     .order('desde', { ascending: false })
     .limit(LIMITE)
@@ -273,20 +285,21 @@ export async function getIncapacidadesDe(
 
   const parametros = await getParametrosIncapacidad()
   return conReparto(
-    await resolver((data ?? []) as unknown as FilaCruda[], verDiagnostico), parametros,
+    await resolver(ambito, (data ?? []) as unknown as FilaCruda[], verDiagnostico), parametros,
   )
 }
 
 /**
- * Un caso solo. Devuelve `null` si no existe; el alcance lo comprueba quien llama.
+ * Un caso solo. Devuelve `null` si no existe O si es de una empresa fuera del ámbito (las dos se
+ * ven igual a propósito: distinguirlas confirmaría que el id existe). El alcance lo comprueba quien
+ * llama.
  *
  * Las acciones lo usan para releer el caso desde la base antes de escribir, así que trae el
  * diagnóstico siempre: no es una lectura de pantalla.
  */
-export async function getIncapacidad(id: string): Promise<IncapacidadResuelta | null> {
-  const { data, error } = await getSupabase()
-    .from('rrhh_incapacidades')
-    .select(`${COL_BASE},diagnostico,colaborador:employees(first_name,last_name)`)
+export async function getIncapacidad(ambito: Ambito, id: string): Promise<IncapacidadResuelta | null> {
+  const { data, error } = await clienteConAmbito(ambito)
+    .tabla('rrhh_incapacidades', `${COL_BASE},diagnostico,colaborador:employees(first_name,last_name)`)
     .eq('id', id)
     .maybeSingle()
 
@@ -294,5 +307,5 @@ export async function getIncapacidad(id: string): Promise<IncapacidadResuelta | 
   if (!data) return null
 
   const parametros = await getParametrosIncapacidad()
-  return conReparto(await resolver([data as unknown as FilaCruda], true), parametros)[0]
+  return conReparto(await resolver(ambito, [data as unknown as FilaCruda], true), parametros)[0]
 }

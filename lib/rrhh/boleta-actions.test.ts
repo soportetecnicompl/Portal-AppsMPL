@@ -11,7 +11,10 @@ import { rutaDocumento } from './documentos'
  * acotado que no toca filas contesta `error: null`) se simula devolviendo `data: []`.
  */
 
-const m = vi.hoisted(() => ({ consolidado: false }))
+const m = vi.hoisted(() => ({
+  consolidado: false,
+  getIncapacidad: vi.fn(),
+}))
 
 vi.mock('@/lib/supabase/server', async () => {
   const { supabaseFalso } = await import('./pulse/doble-supabase')
@@ -31,7 +34,7 @@ vi.mock('./guard', async () => {
   }
 })
 vi.mock('./incapacidades-server', () => ({
-  getIncapacidad: async () => ({ employee_id: '11111111-1111-4111-8111-111111111111', estado: 'registrada', boleta_documento_id: null }),
+  getIncapacidad: (...a: unknown[]) => m.getIncapacidad(...a),
 }))
 vi.mock('./documentos-server', () => ({
   BUCKET: 'rrhh-documentos',
@@ -55,9 +58,45 @@ function datos() {
 
 beforeEach(() => {
   m.consolidado = false
+  m.getIncapacidad.mockReset().mockResolvedValue(
+    { employee_id: '11111111-1111-4111-8111-111111111111', estado: 'registrada', boleta_documento_id: null },
+  )
   doble.reiniciar()
   doble.escrituras.set('rrhh_documentos', { data: [{ id: DOC }], error: null })
   doble.escrituras.set('rrhh_incapacidades', { data: [{ id: INC }], error: null })
+})
+
+/**
+ * La incapacidad se relee CON el ámbito: es lo que cierra la escritura cruzada. El alcance recorta de
+ * qué PERSONAS, no de qué empresas, y `documentos` (aún sin `empresa_id`) se inserta con el
+ * `employee_id` que sale de la fila: si esa fila fuera de otra empresa, el documento acabaría en el
+ * expediente de alguien ajeno al ámbito. Una incapacidad que el ámbito no alcanza llega como `null`
+ * y las dos acciones se detienen ANTES de firmar una URL o de insertar nada.
+ */
+describe('la incapacidad se lee con el ámbito', () => {
+  it('las dos acciones releen la incapacidad pasando el ámbito de la sesión', async () => {
+    await crearUrlSubidaBoleta(INC, 'boleta.pdf', 'application/pdf', 1000).catch(() => undefined)
+    await adjuntarBoleta(INC, datos())
+    expect(m.getIncapacidad).toHaveBeenCalledTimes(2)
+    for (const [ambito, id] of m.getIncapacidad.mock.calls) {
+      expect(ambito).toEqual(expect.objectContaining({ tipo: 'una', empresaId: EMP }))
+      expect(id).toBe(INC)
+    }
+  })
+
+  it('una incapacidad de otra empresa (la lectura devuelve null) no firma la URL', async () => {
+    m.getIncapacidad.mockResolvedValue(null)
+    const r = await crearUrlSubidaBoleta(INC, 'boleta.pdf', 'application/pdf', 1000)
+    expect(r).toEqual({ ok: false, error: 'Esa incapacidad no existe' })
+    expect(doble.peticiones).toEqual([])
+  })
+
+  it('una incapacidad de otra empresa no inserta el documento ni liga nada', async () => {
+    m.getIncapacidad.mockResolvedValue(null)
+    const r = await adjuntarBoleta(INC, datos())
+    expect(r).toEqual({ ok: false, error: 'Esa incapacidad no existe' })
+    expect(doble.escriturasHechas()).toEqual([])
+  })
 })
 
 describe('crearUrlSubidaBoleta', () => {
