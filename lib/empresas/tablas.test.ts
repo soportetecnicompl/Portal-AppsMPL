@@ -117,6 +117,19 @@ describe('nadie consulta una tabla de tenant sin ambito', () => {
     expect(infracciones).toEqual([])
   })
 
+  it('las seis tablas del dominio de ausencias llevan ámbito', () => {
+    for (const t of [
+      'rrhh_ausencias',
+      'rrhh_solicitudes',
+      'rrhh_incapacidades',
+      'rrhh_periodos_vacaciones',
+      'rrhh_comentarios',
+      'rrhh_avisos_enviados',
+    ]) {
+      expect(TABLAS_CON_EMPRESA, t).toContain(t)
+    }
+  })
+
   it('los archivos exentos existen de verdad', async () => {
     // Un exento con la ruta mal escrita es una excepcion que no exime nada y que nadie nota.
     const rutas = (await Promise.all(DIRS.map(archivosTs))).flat()

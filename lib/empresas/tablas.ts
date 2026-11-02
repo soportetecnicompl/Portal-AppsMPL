@@ -14,7 +14,8 @@
  * Incremento 1: employees.
  * Incremento 2, Task 3: assets, licenses, tickets, activity_log, license_assignments,
  * ticket_comments, y la vista license_assignment_counts.
- * Incremento 3 agregará: las 15 de RRHH.
+ * Incremento 3, PR 1: las seis del dominio de ausencias (ver su bloque más abajo). Las otras
+ * nueve de RRHH entran en los PR siguientes.
  *
  * `license_assignments` y `ticket_comments` entran acá, no en un grupo de "derivadas" (ver el
  * comentario de más abajo sobre por qué ese grupo se disolvió): tienen su propia columna
@@ -62,6 +63,18 @@ export const TABLAS_CON_EMPRESA = [
   'rrhh_concepto_escalas',
   'rrhh_concepto_tramos',
   'rrhh_conceptos',
+  // Ausencias (Incremento 3, PR 1). Las seis tablas del dominio de ausencias: lo que una persona
+  // pidió (solicitudes), lo que se le descontó o concedió (ausencias y períodos de vacaciones), sus
+  // incapacidades, los comentarios de cada solicitud y los avisos de vencimiento ya enviados. Entran
+  // con su `empresa_id` backfilleado y en NOT NULL por la migración de este incremento. A diferencia
+  // de Pulse o Trámites, ya tenían consultas: por eso entran con exenciones TEMPORALES en
+  // ARCHIVOS_EXENTOS, que las Tasks 3 a 8 del plan van quitando a medida que migran cada archivo.
+  'rrhh_ausencias',
+  'rrhh_solicitudes',
+  'rrhh_incapacidades',
+  'rrhh_periodos_vacaciones',
+  'rrhh_comentarios',
+  'rrhh_avisos_enviados',
 ] as const
 
 /**
@@ -177,12 +190,18 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // existe justamente para que "sin filtro" no sea representable (§3.2)—, así que el cron no puede
   // pasar por él. El botón de RRHH que dispara el mismo proceso sí pasa su ámbito real; el `null`
   // es exclusivo del cron y está escrito en su llamador (`app/api/rrhh/avisos-diarios/route.ts`).
-  { ruta: 'lib/rrhh/avisos-server.ts', apariciones: 1 },
+  //
+  // TEMPORAL: además de esa consulta permanente, el archivo tiene 4 de las seis tablas de ausencias
+  // (Incremento 3) sin migrar: lo migra la Task 8 de este plan. Al migrarlas, esta entrada baja de 5 a 1.
+  { ruta: 'lib/rrhh/avisos-server.ts', apariciones: 5 },
   //
   // `getSaldosDelPadron`: mismo patrón que `avisos-server.ts` y su único llamador — recibe
   // `Ambito | null` y el cron le pasa `null` para poder calcular los saldos de TODO el padrón
   // antes de repartir avisos. Sin `clienteConAmbito` no hay forma de pedirle un modo sin filtro.
-  { ruta: 'lib/rrhh/saldo-server.ts', apariciones: 1 },
+  //
+  // TEMPORAL: además de esa consulta permanente, el archivo tiene 5 de las seis tablas de ausencias
+  // (Incremento 3) sin migrar: lo migra la Task 7 de este plan. Al migrarlas, esta entrada baja de 6 a 1.
+  { ruta: 'lib/rrhh/saldo-server.ts', apariciones: 6 },
   //
   // `mezclarRondasVencidas` (Pulse): el tercer paso del cron de avisos diarios. Lista las rondas
   // terminadas y sin mezclar de TODAS las empresas para llamar a `rrhh_pulse_mezclar`; no hay
@@ -194,7 +213,10 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // no de quien pregunta: con el ámbito del actor, un jefe de otra empresa contaría como "sin jefe" y
   // admin_rrhh resolvería la etapa de jefe que no le toca. Mismo argumento que `getEmployeeIdsPorEmails`
   // en `guard.ts`: no devuelve datos de nadie. El solicitante sí se lee con ámbito (etapas-server.ts).
-  { ruta: 'lib/rrhh/permisos-guiado/guiadas-server.ts', apariciones: 1 },
+  //
+  // TEMPORAL: además de esa consulta permanente, el archivo tiene 2 de las seis tablas de ausencias
+  // (Incremento 3) sin migrar: lo migra la Task 7 de este plan. Al migrarlas, esta entrada baja de 3 a 1.
+  { ruta: 'lib/rrhh/permisos-guiado/guiadas-server.ts', apariciones: 3 },
   //
   // La cola de eventos de Google Calendar (permisos guiados). Corre DESPUÉS de responder (`after()`) y
   // desde el cron diario, sin sesión ni ámbito. Tres consultas sin ámbito, a propósito:
@@ -209,7 +231,11 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   //    después con `sincronizarEventos`, que decide su empresa por el empleado.
   // Todo lo demás (la cola de una solicitud y `google_calendarios`) va con
   // `clienteConAmbito(ambitoUna(<empresa del empleado>))`.
-  { ruta: 'lib/rrhh/permisos-guiado/eventos-server.ts', apariciones: 3 },
+  //
+  // TEMPORAL: además de esas tres consultas permanentes, el archivo tiene 2 de las seis tablas de
+  // ausencias (Incremento 3) sin migrar: lo migra la Task 8 de este plan. Al migrarlas, esta entrada
+  // baja de 5 a 3.
+  { ruta: 'lib/rrhh/permisos-guiado/eventos-server.ts', apariciones: 5 },
   //
   // La configuración del calendario compartido (Task 15): UN upsert en `google_calendarios`
   // (`escribirCalendario`). La clave de esa tabla es `empresa_id`, sin columna `id`, y
@@ -279,4 +305,28 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // pie de un documento que esa misma persona está emitiendo. Los datos de la persona de la constancia
   // siguen leyéndose con `clienteConAmbito`.
   { ruta: 'lib/rrhh/tramites/constancia-server.ts', apariciones: 1 },
+  //
+  // ── EXENCIONES TEMPORALES del Incremento 3, PR 1 ──
+  // Son los archivos que todavía consultan las seis tablas de ausencias con `.from()` directo. No son
+  // excepciones conscientes como las de arriba: son la deuda con la que entra el guardián estricto, y
+  // cada una dice qué tarea la quita. Los números son las consultas de esas seis tablas, medidas con
+  // grep contra el fuente (los cuatro archivos que ya tenían una entrada permanente arriba llevan su
+  // parte temporal sumada ahí, con su propio comentario). La Task 9 verifica que no quede NINGUNA
+  // línea con «lo migra la Task N de este plan».
+  { ruta: 'lib/rrhh/solicitudes.ts', apariciones: 5 }, // lo migra la Task 3 de este plan
+  { ruta: 'lib/rrhh/solicitudes-actions.ts', apariciones: 9 }, // lo migra la Task 4 de este plan
+  { ruta: 'lib/rrhh/boleta-actions.ts', apariciones: 1 }, // lo migra la Task 4 de este plan
+  { ruta: 'lib/rrhh/incapacidades-server.ts', apariciones: 4 }, // lo migra la Task 5 de este plan
+  { ruta: 'lib/rrhh/incapacidades-actions.ts', apariciones: 9 }, // lo migra la Task 5 de este plan
+  { ruta: 'lib/rrhh/comentarios-server.ts', apariciones: 3 }, // lo migra la Task 6 de este plan
+  { ruta: 'lib/rrhh/comentarios-actions.ts', apariciones: 3 }, // lo migra la Task 6 de este plan
+  { ruta: 'lib/rrhh/tramites/tramites-actions.ts', apariciones: 1 }, // lo migra la Task 6 de este plan
+  { ruta: 'lib/rrhh/tramites/permiso-server.ts', apariciones: 6 }, // lo migra la Task 7 de este plan
+  { ruta: 'lib/rrhh/permisos-guiado/etapas-server.ts', apariciones: 5 }, // lo migra la Task 7 de este plan
+  { ruta: 'lib/rrhh/permisos-guiado/guiadas-actions.ts', apariciones: 2 }, // lo migra la Task 7 de este plan
+  { ruta: 'lib/rrhh/permisos-guiado/pendientes.ts', apariciones: 2 }, // lo migra la Task 7 de este plan
+  { ruta: 'lib/rrhh/permisos-guiado/ausencias-server.ts', apariciones: 1 }, // lo migra la Task 7 de este plan
+  { ruta: 'app/portales/rrhh/vacaciones/carga/page.tsx', apariciones: 1 }, // lo migra la Task 7 de este plan
+  { ruta: 'lib/rrhh/pendientes-server.ts', apariciones: 2 }, // lo migra la Task 8 de este plan
+  { ruta: 'lib/rrhh/buscador-server.ts', apariciones: 2 }, // lo migra la Task 8 de este plan
 ]
