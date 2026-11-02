@@ -34,6 +34,10 @@ class BuilderFalso {
     return this
   }
   insert(fila: unknown) { this.llamadas.push(`insert(${JSON.stringify(fila)})`); return this }
+  upsert(filas: unknown, opciones?: unknown) {
+    this.llamadas.push(`upsert(${JSON.stringify(filas)},${JSON.stringify(opciones)})`)
+    return this
+  }
   update(cambios: unknown) { this.llamadas.push(`update(${JSON.stringify(cambios)})`); return this }
   delete() { this.llamadas.push('delete()'); return this }
   eq(c: string, v: string) { this.llamadas.push(`eq(${c},${v})`); return this }
@@ -384,5 +388,100 @@ describe('condiciones extra en escribir y borrar', () => {
     await expect(db.borrar(ASSETS, 'a-1', 'Ese equipo', { empresa_id: 'e-2' })).rejects.toThrow(/condición/)
     await expect(db.escribir(ASSETS, 'a-1', { brand: 'HP' }, 'Ese equipo', { id: 'a-2' })).rejects.toThrow(/condición/)
     expect(builder.llamadas).toEqual([])
+  })
+})
+
+// Los dos verbos del Incremento 3 (Task 4): las ausencias se materializan con un upsert idempotente
+// y se revierten borrando todas las de una solicitud. Ni `insertar` ni `borrar` lo expresan.
+describe('db.upsertarEnEmpresa', () => {
+  const OPC = { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true }
+
+  it('pone la empresa en CADA fila y pasa las opciones del upsert', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    expect(await db.upsertarEnEmpresa(ASSETS, 'e-1', [{ fecha: 'a' }, { fecha: 'b' }], OPC)).toBeNull()
+    expect(builder.llamadas).toEqual([
+      `upsert([{"fecha":"a","empresa_id":"e-1"},{"fecha":"b","empresa_id":"e-1"}],${JSON.stringify(OPC)})`,
+    ])
+  })
+
+  it('PISA un empresa_id que venga en la fila', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    await db.upsertarEnEmpresa(ASSETS, 'e-1', [{ fecha: 'a', empresa_id: 'e-OTRA' }], OPC)
+    expect(builder.llamadas[0]).toContain('"empresa_id":"e-1"')
+    expect(builder.llamadas[0]).not.toContain('e-OTRA')
+  })
+
+  it('una empresa fuera del ámbito no escribe y lo dice', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    expect(await db.upsertarEnEmpresa(ASSETS, 'e-AJENA', [{ fecha: 'a' }], OPC)).toMatch(/fuera de tu ámbito/)
+    expect(builder.llamadas).toEqual([])
+  })
+
+  it('en consolidado escribe en la empresa de la fila si está en el ámbito (no lanza)', async () => {
+    const db = clienteConAmbito(ambitoVarias(['e-1', 'e-2']))
+    expect(await db.upsertarEnEmpresa(ASSETS, 'e-2', [{ fecha: 'a' }], OPC)).toBeNull()
+    expect(builder.llamadas[0]).toContain('"empresa_id":"e-2"')
+  })
+
+  it.each([null, undefined, '', '  '])('sin empresa (%j) no escribe', async vacia => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    expect(await db.upsertarEnEmpresa(ASSETS, vacia, [{ fecha: 'a' }], OPC)).toMatch(/Falta la empresa/)
+    expect(builder.llamadas).toEqual([])
+  })
+
+  it('una lista vacía no escribe y no es error', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    expect(await db.upsertarEnEmpresa(ASSETS, 'e-1', [], OPC)).toBeNull()
+    expect(builder.llamadas).toEqual([])
+  })
+
+  it('devuelve el error de PostgREST', async () => {
+    builder = new BuilderFalso({ data: null, error: { message: 'boom' } })
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    expect(await db.upsertarEnEmpresa(ASSETS, 'e-1', [{ fecha: 'a' }], OPC)).toBe('boom')
+  })
+
+  it('cero filas insertadas (todo duplicado) NO es error: el reintento es idempotente', async () => {
+    builder = new BuilderFalso({ data: [], error: null })
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    expect(await db.upsertarEnEmpresa(ASSETS, 'e-1', [{ fecha: 'a' }], OPC)).toBeNull()
+  })
+})
+
+describe('db.borrarDonde', () => {
+  it('acota por las condiciones Y por el ámbito', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    expect(await db.borrarDonde(ASSETS, { solicitud_id: 's-1' })).toBeNull()
+    expect(builder.llamadas).toEqual(['delete()', 'eq(solicitud_id,s-1)', 'eq(empresa_id,e-1)'])
+  })
+
+  it('en consolidado filtra con in', async () => {
+    const db = clienteConAmbito(ambitoVarias(['e-1', 'e-2']))
+    await db.borrarDonde(ASSETS, { solicitud_id: 's-1' })
+    expect(builder.llamadas).toEqual(['delete()', 'eq(solicitud_id,s-1)', 'in(empresa_id,[e-1|e-2])'])
+  })
+
+  it('cero filas borradas es éxito: borrar lo de una solicitud sin nada es un no-op legítimo', async () => {
+    builder = new BuilderFalso({ data: [], error: null })
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    expect(await db.borrarDonde(ASSETS, { solicitud_id: 's-1' })).toBeNull()
+  })
+
+  it('sin condiciones lanza: borraría todo el ámbito', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    await expect(db.borrarDonde(ASSETS, {})).rejects.toThrow(/sin condiciones/)
+    expect(builder.llamadas).toEqual([])
+  })
+
+  it('una condición sobre empresa_id se rechaza: la pone el ámbito', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    await expect(db.borrarDonde(ASSETS, { empresa_id: 'e-2' })).rejects.toThrow(/empresa_id/)
+    expect(builder.llamadas).toEqual([])
+  })
+
+  it('devuelve el error de PostgREST', async () => {
+    builder = new BuilderFalso({ data: null, error: { message: 'boom' } })
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    expect(await db.borrarDonde(ASSETS, { solicitud_id: 's-1' })).toBe('boom')
   })
 })

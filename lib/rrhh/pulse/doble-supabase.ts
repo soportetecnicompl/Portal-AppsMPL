@@ -21,7 +21,7 @@ export interface RespuestaDoble {
 
 export interface Anotacion {
   tabla: string
-  op: 'select' | 'insert' | 'update' | 'delete'
+  op: 'select' | 'insert' | 'upsert' | 'update' | 'delete'
   columnas: string
   payload: unknown
   filtros: string[]
@@ -90,6 +90,14 @@ class BuilderFalso {
 
   select(columnas = '*', opciones?: Anotacion['opciones']) { this.columnas = columnas; this.opciones = opciones; return this }
   insert(fila: unknown) { this.op = 'insert'; this.payload = fila; return this }
+  /** El payload son las filas; las opciones (`onConflict`, `ignoreDuplicates`) quedan como filtros anotados. */
+  upsert(filas: unknown, opciones?: { onConflict?: string; ignoreDuplicates?: boolean }) {
+    this.op = 'upsert'
+    this.payload = filas
+    if (opciones?.onConflict) this.filtros.push(`onConflict:${opciones.onConflict}`)
+    if (opciones?.ignoreDuplicates) this.filtros.push('ignoreDuplicates')
+    return this
+  }
   update(cambios: unknown) { this.op = 'update'; this.payload = cambios; return this }
   delete() { this.op = 'delete'; return this }
   eq(c: string, v: unknown) { this.filtros.push(`eq:${c}=${String(v)}`); return this }
@@ -117,7 +125,7 @@ class BuilderFalso {
         tabla: this.tabla, op: this.op, columnas: this.columnas, payload: this.payload, filtros: this.filtros,
         ...(this.opciones ? { opciones: this.opciones } : {}),
       })
-      const metodo = { select: this.opciones?.head ? 'HEAD' : 'GET', insert: 'POST', update: 'PATCH', delete: 'DELETE' }[this.op]
+      const metodo = { select: this.opciones?.head ? 'HEAD' : 'GET', insert: 'POST', upsert: 'POST', update: 'PATCH', delete: 'DELETE' }[this.op]
       doble.peticiones.push([metodo, this.tabla, this.op === 'select' ? this.columnas : '', this.filtros.join('&')]
         .filter(Boolean).join(' '))
     }

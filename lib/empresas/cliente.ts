@@ -25,6 +25,10 @@ import type { TablaConEmpresa } from './tablas'
 //
 // `insertarEnEmpresa` se sumó en la ronda 2 de la Task 4 y es el caso de la fila cuya empresa NO es
 // la activa sino la de la cosa que cambió (la bitácora). Ver su docstring.
+//
+// `upsertarEnEmpresa` y `borrarDonde` se suman en el Incremento 3 (Task 4) por las ausencias: aprobar
+// una solicitud materializa N filas con un upsert idempotente, y cancelarla las borra todas por
+// `solicitud_id`. Ni `insertar` (no hace upsert) ni `borrar` (acota por UN id) lo expresan.
 
 /**
  * Lo que este módulo necesita de un builder de PostgREST. Estructural, no importado.
@@ -47,6 +51,8 @@ import type { TablaConEmpresa } from './tablas'
 interface Builder extends PromiseLike<RespuestaLista> {
   select(columnas: string, opciones?: { count?: 'exact'; head?: boolean }): Builder
   insert(fila: unknown): Builder
+  /** Para `upsertarEnEmpresa`: el alta idempotente de las ausencias y los períodos. */
+  upsert(filas: unknown, opciones?: { onConflict?: string; ignoreDuplicates?: boolean }): Builder
   update(cambios: unknown): Builder
   delete(): Builder
   eq(columna: string, valor: string): Builder
@@ -143,6 +149,28 @@ export interface ClienteConAmbito {
   ): Promise<{ error: string | null; data: unknown[] }>
 
   /**
+   * Alta idempotente (`upsert`) de varias filas en una empresa EXPLÍCITA dentro del ámbito.
+   *
+   * Mismo contrato que `insertarEnEmpresa` —la empresa es la de una fila ya leída por este cliente,
+   * y se vuelve a comprobar con `alcanzaAEmpresa`; el `empresa_id` de cada fila queda PISADO por el
+   * resuelto— pero devuelve solo el mensaje de error (o null), como `escribir`, y NO cuenta filas:
+   * con `ignoreDuplicates` un reintento que no inserta nada es lo esperado, no un fallo.
+   *
+   * ── Por qué no hay un `upsertar` con la empresa del ámbito ──
+   * Los cuatro upserts de RRHH escriben filas de UNA persona o de UNA solicitud, cuya empresa ya se
+   * leyó. Atribuirlas a la empresa "activa" sería mal en el consolidado (lanza) y, peor, mal con una
+   * empresa activa distinta a la de la persona. La empresa de la fila sale de la fila.
+   *
+   * Una lista vacía no escribe y devuelve null.
+   */
+  upsertarEnEmpresa(
+    nombre: TablaConEmpresa,
+    empresaId: string | null | undefined,
+    filas: Record<string, unknown>[],
+    opciones: { onConflict: string; ignoreDuplicates?: boolean },
+  ): Promise<string | null>
+
+  /**
    * Update acotado por id y empresa. Devuelve el mensaje de error, o null si de verdad escribió.
    *
    * RECHAZA `empresa_id` entre los cambios. Es la contraparte del spread de `insertarEn`: sin
@@ -163,6 +191,18 @@ export interface ClienteConAmbito {
 
   /** Delete acotado por id y empresa. Mismo contrato que `escribir`. */
   borrar(nombre: TablaConEmpresa, id: string, sujeto: string, condiciones?: Condiciones): Promise<string | null>
+
+  /**
+   * Delete en bloque acotado por empresa y por filtros `eq` (p. ej. todas las ausencias de una
+   * solicitud). Devuelve el mensaje de error, o null.
+   *
+   * A diferencia de `borrar`, que cero filas tocadas sea éxito es CORRECTO: borrar «lo de esta
+   * solicitud» cuando no tiene nada es un no-op legítimo. Lo que acota es el ámbito, y la fila
+   * padre ya se leyó con él.
+   *
+   * Exige al menos una condición y rechaza `empresa_id`: sin filtros sería «borrá todo mi ámbito».
+   */
+  borrarDonde(nombre: TablaConEmpresa, condiciones: Condiciones): Promise<string | null>
 }
 
 /**
@@ -227,6 +267,19 @@ export function clienteConAmbito(ambito: Ambito): ClienteConAmbito {
       return insertarEn(nombre, empresa, fila)
     },
 
+    async upsertarEnEmpresa(nombre, empresaId, filas, opciones) {
+      const empresa = (empresaId ?? '').trim()
+      if (!empresa) return `Falta la empresa de la fila para escribir en '${nombre}'`
+      if (!alcanzaAEmpresa(ambito, empresa)) return `La empresa ${empresa} está fuera de tu ámbito`
+      if (filas.length === 0) return null
+      // El spread va primero y `empresa_id` después, como en `insertarEn`: el llamador no elige.
+      const r = (await sb.from(nombre).upsert(
+        filas.map(f => ({ ...f, empresa_id: empresa })),
+        opciones,
+      )) as unknown as { error: { message: string } | null }
+      return r.error?.message ?? null
+    },
+
     async escribir(nombre, id, cambios, sujeto, condiciones) {
       // Simétrico al spread de `insertarEn`: allá `empresa_id` se PISA (el llamador no elige la
       // empresa de una fila nueva), acá se RECHAZA. Pisarlo en un update sería peor que
@@ -245,6 +298,20 @@ export function clienteConAmbito(ambito: Ambito): ClienteConAmbito {
         ambito,
       ).select('id')) as unknown as { data: unknown[] | null; error: { message: string } | null }
       return errorDeEscrituraAcotada(r, sujeto)
+    },
+
+    async borrarDonde(nombre, condiciones) {
+      if (Object.keys(condiciones).length === 0) {
+        throw new Error(`borrarDonde('${nombre}') sin condiciones borraría todo el ámbito`)
+      }
+      if ('empresa_id' in condiciones) {
+        throw new Error(`Una condición no puede ser empresa_id ('${nombre}'): esa la pone el ámbito`)
+      }
+      const r = (await aplicarAmbito(
+        conCondiciones(sb.from(nombre).delete(), condiciones),
+        ambito,
+      )) as unknown as { error: { message: string } | null }
+      return r.error?.message ?? null
     },
 
     async borrar(nombre, id, sujeto, condiciones) {
