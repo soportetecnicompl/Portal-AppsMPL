@@ -166,21 +166,21 @@ describe('el hilo de un trámite', () => {
 
   it('getComentariosDeTramites lee por tramite_id y agrupa', async () => {
     doble.lecturas.set('rrhh_comentarios', { data: [COMENTARIO], error: null })
-    const m = await c.getComentariosDeTramites([T1])
+    const m = await c.getComentariosDeTramites(AMBITO, [T1])
     expect(m.get(T1)).toEqual([SIN_DUENO])
     const a = doble.de('rrhh_comentarios', 'select')[0]!
     expect(a.columnas).toBe('id,autor_email,texto,created_at,tramite_id')
-    expect(a.filtros).toEqual([`in:tramite_id=[${T1}]`])
+    expect(a.filtros).toEqual([`eq:empresa_id=${EMP}`, `in:tramite_id=[${T1}]`])
   })
 
   it('getComentariosDeTramite lee UN hilo por tramite_id y falla fuerte al llegar al techo', async () => {
     doble.lecturas.set('rrhh_comentarios', { data: [SIN_DUENO], error: null })
-    expect(await c.getComentariosDeTramite(T1)).toEqual([SIN_DUENO])
+    expect(await c.getComentariosDeTramite(AMBITO, T1)).toEqual([SIN_DUENO])
     const a = doble.de('rrhh_comentarios', 'select')[0]!
     expect(a.columnas).toBe('id,autor_email,texto,created_at')
-    expect(a.filtros).toEqual([`eq:tramite_id=${T1}`])
+    expect(a.filtros).toEqual([`eq:empresa_id=${EMP}`, `eq:tramite_id=${T1}`])
     doble.lecturas.set('rrhh_comentarios', { data: Array.from({ length: 500 }, (_, i) => ({ ...SIN_DUENO, id: `c${i}` })), error: null })
-    await expect(c.getComentariosDeTramite(T1)).rejects.toThrow(/quedaría incompleto/)
+    await expect(c.getComentariosDeTramite(AMBITO, T1)).rejects.toThrow(/quedaría incompleto/)
   })
 
   it('el hilo de un trámite y el detalle propio usan la lectura de UN hilo (la que falla fuerte)', async () => {
@@ -188,7 +188,7 @@ describe('el hilo de un trámite', () => {
     doble.lecturas.set('rrhh_comentarios', { data: Array.from({ length: 500 }, (_, i) => ({ ...SIN_DUENO, id: `c${i}` })), error: null })
     await expect(s.getHiloDeTramite(AMBITO, T1, { employeeId: ANA, role: 'colaborador' })).rejects.toThrow(/quedaría incompleto/)
     await expect(s.getMiTramiteParaPantalla(AMBITO, T1, ANA)).rejects.toThrow(/quedaría incompleto/)
-    for (const a of doble.de('rrhh_comentarios', 'select')) expect(a.filtros).toEqual([`eq:tramite_id=${T1}`])
+    for (const a of doble.de('rrhh_comentarios', 'select')) expect(a.filtros).toEqual([`eq:empresa_id=${EMP}`, `eq:tramite_id=${T1}`])
   })
 
   it('lo lee la persona dueña', async () => {
@@ -335,7 +335,7 @@ describe('getHilosYAdjuntos', () => {
       ],
       error: null,
     })
-    const r = await s.getHilosYAdjuntos(ids)
+    const r = await s.getHilosYAdjuntos(AMBITO, ids)
     expect(doble.de('rrhh_documentos', 'select')).toHaveLength(3)
     expect(doble.de('rrhh_comentarios', 'select')).toHaveLength(3)
     expect(r.comentarios[ids[0]!]).toEqual([{ id: 'c1', autor_email: 'ana@mpl.hn', texto: 'hola', created_at: '2026-10-10T15:00:00Z' }])
@@ -343,7 +343,7 @@ describe('getHilosYAdjuntos', () => {
   })
 
   it('cada trozo pide sus 80 ids (o menos), y solo adjuntos tipo "otro"', async () => {
-    await s.getHilosYAdjuntos(ids)
+    await s.getHilosYAdjuntos(AMBITO, ids)
     const docs = doble.de('rrhh_documentos', 'select')
     const largos = docs.map(d => d.filtros.find(f => f.startsWith('in:tramite_id='))!.split('|').length)
     expect(largos).toEqual([80, 80, 10])
@@ -357,7 +357,7 @@ describe('getHilosYAdjuntos', () => {
 
   it('un comentario de un trámite que no se pidió se descarta en memoria', async () => {
     doble.lecturas.set('rrhh_comentarios', { data: [comentario('c1', T1), comentario('c2', T2)], error: null })
-    const r = await s.getHilosYAdjuntos([T1])
+    const r = await s.getHilosYAdjuntos(AMBITO, [T1])
     expect(Object.keys(r.comentarios)).toEqual([T1])
     expect(JSON.stringify(r)).not.toContain('c2')
   })
@@ -369,7 +369,7 @@ describe('getHilosYAdjuntos', () => {
       { data: [comentario('c9', ids[0]!, 'intruso'), comentario('c2', ids[100]!)], error: null },
       { data: [], error: null },
     ])
-    const r = await s.getHilosYAdjuntos(ids)
+    const r = await s.getHilosYAdjuntos(AMBITO, ids)
     expect(r.comentarios[ids[0]!]!.map(x => x.texto)).toEqual(['el bueno'])
     expect(r.comentarios[ids[100]!]!.map(x => x.id)).toEqual(['c2'])
   })
@@ -377,29 +377,29 @@ describe('getHilosYAdjuntos', () => {
   it('un trozo que llega al techo de filas de PostgREST (1000) falla fuerte; 999 pasa', async () => {
     const muchos = (n: number) => Array.from({ length: n }, (_, i) => comentario(`c${i}`, ids[i % 80]!))
     doble.lecturas.set('rrhh_comentarios', { data: muchos(999), error: null })
-    const r = await s.getHilosYAdjuntos(ids.slice(0, 80))
+    const r = await s.getHilosYAdjuntos(AMBITO, ids.slice(0, 80))
     expect(Object.values(r.comentarios).flat()).toHaveLength(999)
 
     doble.lecturas.set('rrhh_comentarios', { data: muchos(1000), error: null })
-    await expect(s.getHilosYAdjuntos(ids.slice(0, 80))).rejects.toThrow(/incomplet/)
+    await expect(s.getHilosYAdjuntos(AMBITO, ids.slice(0, 80))).rejects.toThrow(/incomplet/)
     // Más de 1000: el doble (como PostgREST) recorta en 1000, y también falla.
     doble.lecturas.set('rrhh_comentarios', { data: muchos(1500), error: null })
-    await expect(s.getHilosYAdjuntos(ids.slice(0, 80))).rejects.toThrow(/incomplet/)
+    await expect(s.getHilosYAdjuntos(AMBITO, ids.slice(0, 80))).rejects.toThrow(/incomplet/)
   })
 
   it('los ids repetidos no repiten consultas', async () => {
-    await s.getHilosYAdjuntos([T1, T1, T2])
+    await s.getHilosYAdjuntos(AMBITO, [T1, T1, T2])
     expect(doble.de('rrhh_documentos', 'select')).toHaveLength(1)
     expect(doble.de('rrhh_documentos', 'select')[0]!.filtros).toContain(`in:tramite_id=[${T1}|${T2}]`)
   })
 
   it('un error de lectura se lanza', async () => {
     doble.lecturas.set('rrhh_documentos', { data: null, error: { message: 'fetch failed' } })
-    await expect(s.getHilosYAdjuntos([T1])).rejects.toThrow('fetch failed')
+    await expect(s.getHilosYAdjuntos(AMBITO, [T1])).rejects.toThrow('fetch failed')
   })
 
   it('sin ids no consulta nada', async () => {
-    expect(await s.getHilosYAdjuntos([])).toEqual({ comentarios: {}, adjuntos: {} })
+    expect(await s.getHilosYAdjuntos(AMBITO, [])).toEqual({ comentarios: {}, adjuntos: {} })
     expect(doble.anotaciones).toEqual([])
   })
 })

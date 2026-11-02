@@ -58,7 +58,7 @@ export default async function VacacionesPage() {
   // Los hilos de TODAS las solicitudes de la lista en UNA consulta. Pedirlos por fila serían 40
   // consultas para pintar una bandeja, y cargarlos al abrir cada hilo obligaría a una server action
   // por clic: son unos pocos KB de texto.
-  const comentariosPorId = await getComentariosDeSolicitudes(solicitudes.map(s => s.id))
+  const comentariosPorId = await getComentariosDeSolicitudes(ambito, solicitudes.map(s => s.id))
   const comentarios = Object.fromEntries(comentariosPorId)
 
   // Los botones de las guiadas (flujo 2), decididos acá con las reglas de las etapas; y lo que espera

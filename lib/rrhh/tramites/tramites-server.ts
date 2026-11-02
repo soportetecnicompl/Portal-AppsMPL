@@ -17,9 +17,10 @@ import {
  *
  * ── Doble cerrojo ──
  * `rrhh_tramites` se lee y se escribe SOLO con `clienteConAmbito`, y cada fila leída se vuelve a
- * comprobar con `alcanzaAEmpresa`. Comentarios y documentos no tienen `empresa_id`: se piden por ids
- * de trámites ya leídos así (o recién creados con `insertarEnEmpresa`), por trozos de `TROZO_IDS`, y se
- * vuelven a filtrar por esos ids.
+ * comprobar con `alcanzaAEmpresa`. Los comentarios llevan su propia `empresa_id` y se leen con el
+ * ámbito, además de por los ids de trámites ya leídos así. Los documentos no la tienen: se piden por
+ * ids de trámites ya leídos así (o recién creados con `insertarEnEmpresa`), por trozos de
+ * `TROZO_IDS`, y se vuelven a filtrar por esos ids.
  *
  * ── Ajeno = inexistente ──
  * Un trámite de otra empresa o de otra persona es `null`, igual que uno que no existe, y con la misma
@@ -247,7 +248,7 @@ const MAX_FILAS_POSTGREST = 1000
  * Cada fila se acepta solo si su trámite está en el trozo que la pidió. Del adjunto viaja solo lo que
  * pinta el botón (id y nombre); el path lo resuelve la descarga, que vuelve a comprobar todo.
  */
-export async function getHilosYAdjuntos(ids: readonly string[]): Promise<{
+export async function getHilosYAdjuntos(ambito: Ambito, ids: readonly string[]): Promise<{
   comentarios: Record<string, Comentario[]>; adjuntos: Record<string, AdjuntoVisible>
 }> {
   const comentarios: Record<string, Comentario[]> = {}
@@ -256,7 +257,7 @@ export async function getHilosYAdjuntos(ids: readonly string[]): Promise<{
   for (let i = 0; i < unicos.length; i += TROZO_IDS) {
     const trozo = unicos.slice(i, i + TROZO_IDS)
     const delTrozo = new Set(trozo)
-    const [hilos, delTrozoAdjuntos] = await Promise.all([getComentariosDeTramites(trozo), leerAdjuntos(trozo)])
+    const [hilos, delTrozoAdjuntos] = await Promise.all([getComentariosDeTramites(ambito, trozo), leerAdjuntos(trozo)])
     let filas = 0
     for (const lista of hilos.values()) filas += lista.length
     if (filas >= MAX_FILAS_POSTGREST) {
@@ -299,7 +300,7 @@ export async function getHiloDeTramite(
 ): Promise<Comentario[] | null> {
   const t = await getTramite(ambito, id)
   if (!t || !puedeVerTramite(t, actor)) return null
-  return getComentariosDeTramite(t.id)
+  return getComentariosDeTramite(ambito, t.id)
 }
 
 /** Mis trámites, listos para un componente: solo `aVisible`, más sus hilos y adjuntos. */
@@ -308,7 +309,7 @@ export async function getMisTramitesParaPantalla(ambito: Ambito, employeeId: str
 }> {
   // `employeeId`: el de la sesión, nunca de un formulario (ver `getMisTramites`).
   const filas = await getMisTramites(ambito, employeeId)
-  const { comentarios, adjuntos } = await getHilosYAdjuntos(filas.map(t => t.id))
+  const { comentarios, adjuntos } = await getHilosYAdjuntos(ambito, filas.map(t => t.id))
   return { tramites: filas.map(aVisible), comentarios, adjuntos }
 }
 
@@ -320,6 +321,6 @@ export async function getMiTramiteParaPantalla(ambito: Ambito, id: string, emplo
   const t = await getTramiteDe(ambito, id, employeeId)
   if (!t) return null
   // El hilo por la lectura de UN hilo (falla fuerte en su techo); el adjunto, por la de la lista.
-  const [comentarios, adjuntos] = await Promise.all([getComentariosDeTramite(t.id), leerAdjuntos([t.id])])
+  const [comentarios, adjuntos] = await Promise.all([getComentariosDeTramite(ambito, t.id), leerAdjuntos([t.id])])
   return { tramite: aVisible(t), comentarios, adjunto: adjuntos[t.id] ?? null }
 }

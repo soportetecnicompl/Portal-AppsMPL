@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { after } from 'next/server'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { getSupabase } from '@/lib/supabase/server'
 import { miColaboradorId, requireRrhhPerms, type ContextoRrhh } from '@/lib/rrhh/guard'
 import { puedePedirTramites } from '@/lib/rrhh/permissions'
@@ -242,17 +243,19 @@ export async function comentarTramite(id: string, texto: string): Promise<Result
   // porqué de un rechazo. La base no congela los comentarios.
   const v = validarComentario(texto)
   if (!v.ok) return v
-  const { data, error } = await getSupabase()
-    .from('rrhh_comentarios')
-    .insert({ tramite_id: t.id, autor_email: s.ctx.email, texto: v.texto })
-    .select('id')
-    .maybeSingle()
-  if (error || !data) {
-    console.error('Trámites: no se pudo guardar un comentario:', error?.message ?? 'sin datos')
+  // La empresa del comentario es la del TRÁMITE, que se acaba de leer con ámbito: `insertarEnEmpresa`
+  // la vuelve a comprobar contra el ámbito. Como el resto de Trámites (`crearTramiteEn`), no usa
+  // `insertar`: en el consolidado no hay empresa activa y la persona que comenta es la dueña o RRHH.
+  const r = await clienteConAmbito(s.ctx.ambito).insertarEnEmpresa('rrhh_comentarios', t.empresa_id, {
+    tramite_id: t.id, autor_email: s.ctx.email, texto: v.texto,
+  })
+  const creado = r.data[0] as { id: string } | undefined
+  if (r.error || !creado) {
+    console.error('Trámites: no se pudo guardar un comentario:', r.error ?? 'sin datos')
     return { ok: false, error: 'No se pudo guardar el comentario' }
   }
   revalidatePath(RUTA, 'layout')
-  return { ok: true, id: (data as { id: string }).id }
+  return { ok: true, id: creado.id }
 }
 
 /** El adjunto o la constancia de un trámite: URL firmada de 60 segundos, el bucket sigue privado. */

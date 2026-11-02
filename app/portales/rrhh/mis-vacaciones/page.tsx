@@ -61,7 +61,7 @@ export default async function MisVacacionesPage() {
   ])
 
   const comentarios = Object.fromEntries(
-    await getComentariosDeSolicitudes(solicitudes.map(s => s.id)),
+    await getComentariosDeSolicitudes(ambito, solicitudes.map(s => s.id)),
   )
 
   // Qué puede cancelar y por qué vía, decidido acá con las mismas reglas que las acciones.

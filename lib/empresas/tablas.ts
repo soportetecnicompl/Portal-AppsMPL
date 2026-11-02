@@ -323,9 +323,6 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // grep contra el fuente (los cuatro archivos que ya tenían una entrada permanente arriba llevan su
   // parte temporal sumada ahí, con su propio comentario). La Task 9 verifica que no quede NINGUNA
   // línea con «lo migra la Task N de este plan».
-  { ruta: 'lib/rrhh/comentarios-server.ts', apariciones: 3 }, // lo migra la Task 6 de este plan
-  { ruta: 'lib/rrhh/comentarios-actions.ts', apariciones: 3 }, // lo migra la Task 6 de este plan
-  { ruta: 'lib/rrhh/tramites/tramites-actions.ts', apariciones: 1 }, // lo migra la Task 6 de este plan
   { ruta: 'lib/rrhh/tramites/permiso-server.ts', apariciones: 6 }, // lo migra la Task 7 de este plan
   { ruta: 'lib/rrhh/permisos-guiado/etapas-server.ts', apariciones: 5 }, // lo migra la Task 7 de este plan
   { ruta: 'lib/rrhh/permisos-guiado/guiadas-actions.ts', apariciones: 2 }, // lo migra la Task 7 de este plan

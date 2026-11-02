@@ -371,7 +371,7 @@ describe('comentarTramite', () => {
   it('la persona comenta el suyo; RRHH cualquiera de su ámbito', async () => {
     doble.lecturas.set('rrhh_tramites', { data: [fila()], error: null })
     expect(await a.comentarTramite(T1, ' hola ')).toEqual({ ok: true, id: 'nuevo' })
-    expect(doble.de('rrhh_comentarios', 'insert')[0]!.payload).toEqual({ tramite_id: T1, autor_email: 'ana@mpl.hn', texto: 'hola' })
+    expect(doble.de('rrhh_comentarios', 'insert')[0]!.payload).toEqual({ tramite_id: T1, autor_email: 'ana@mpl.hn', texto: 'hola', empresa_id: EMP })
 
     m.role = 'analista_rrhh'; m.email = 'rrhh@mpl.hn'; m.employeeId = null
     expect(await a.comentarTramite(T1, 'te respondo')).toEqual({ ok: true, id: 'nuevo' })
