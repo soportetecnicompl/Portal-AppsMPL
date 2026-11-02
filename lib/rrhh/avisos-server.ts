@@ -2,8 +2,9 @@ import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { enviarCorreo } from '@/lib/correo'
 import { resolverUrlBase } from '@/lib/portal-admin/bienvenida'
-import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
-import { clienteConAmbito } from '@/lib/empresas/cliente'
+import { aplicarAmbito, ambitoVarias, type Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito, type ClienteConAmbito } from '@/lib/empresas/cliente'
+import { getEmpresas } from '@/lib/empresas/queries'
 import { getSaldosDelPadron } from './saldo-server'
 import { proximoVencimiento, type Saldo } from './saldo'
 import {
@@ -29,9 +30,13 @@ import {
  * Los dos procesos de este archivo tienen DOS caminos y no uno, y la diferencia es de seguridad:
  *
  *   - **El cron** (`app/api/rrhh/avisos-diarios/route.ts`) corre para TODO el grupo en una sola
- *     pasada. No hay sesión, así que no hay ámbito que resolver: pasa `null` y eso está bien. No
- *     hay fuga porque no hay pantalla ni respuesta que alguien lea: cada persona recibe SOLO el
- *     correo de su propio vencimiento, y el resultado vuelve al cron de Vercel y a los logs.
+ *     pasada. No hay sesión, así que no hay ámbito que resolver: pasa `null` y el proceso arma el
+ *     suyo con las empresas ACTIVAS (`ambitoDeLaCorrida`). Desde el Incremento 3 el cron ya no es
+ *     una excepción del guardián: lee y escribe las tablas de ausencias por la misma puerta que el
+ *     resto (`clienteConAmbito`), con un ámbito de lista explícita, y el día que una empresa se
+ *     desactive deja de avisarle sin que nadie toque el código. No hay fuga porque no hay pantalla
+ *     ni respuesta que alguien lea: cada persona recibe SOLO el correo de su propio vencimiento, y
+ *     el resultado vuelve al cron de Vercel y a los logs.
  *
  *   - **El botón de RRHH** (`enviarAvisosDeVencimiento` en avisos-actions.ts) es una petición de
  *     una persona, y ahí sí hay pantalla: el resultado le vuelve al navegador con los NOMBRES de
@@ -41,8 +46,8 @@ import {
  *     pasa SU ámbito y el proceso se acota: manda y reporta únicamente lo que esa persona alcanza.
  *
  * Que el parámetro sea `Ambito | null` y no opcional es la parte que importa: obliga a que el
- * único camino sin filtro sea un `null` ESCRITO en el llamador, visible en la revisión, en vez de
- * un argumento olvidado. El alcance no sirve para esto —un admin de RRHH de AISA tiene
+ * único camino «del grupo entero» sea un `null` ESCRITO en el llamador, visible en la revisión, en
+ * vez de un argumento olvidado. El alcance no sirve para esto —un admin de RRHH de AISA tiene
  * `alcance.tipo === 'todos'`—: lo único que lo limita a su empresa es el ámbito.
  */
 
@@ -58,33 +63,61 @@ export interface ResultadoAvisos {
 }
 
 /**
+ * El ámbito de una corrida: el que se pasó, o —en el cron— el del grupo entero.
+ *
+ * El del grupo son las empresas ACTIVAS (`getEmpresas()` no trae las inactivas), como la lista de
+ * `lib/rrhh/casos/avisos-casos-server.ts`: desactivar una empresa la saca del cron sin tocar nada.
+ *
+ * SIN empresas activas LANZA, y nadie lo atrapa: una corrida diaria que no avisa a nadie y tampoco
+ * se queja es peor que una que falla, porque nadie se entera en meses. El mensaje dice que es
+ * configuración, no un error del proceso.
+ */
+async function ambitoDeLaCorrida(ambito: Ambito | null): Promise<Ambito> {
+  if (ambito) return ambito
+  const ids = (await getEmpresas()).map(e => e.id)
+  if (ids.length === 0) {
+    throw new Error(
+      'No hay empresas activas, así que los avisos diarios no tienen a quién avisar. Es un problema de ' +
+      'configuración (rrhh_empresas), no de esta corrida: activá al menos una empresa.',
+    )
+  }
+  return ambitoVarias(ids)
+}
+
+/**
  * Corre el proceso completo.
  *
  * `hoy` entra por parámetro para poder correrlo contra una fecha dada —y para que el endpoint
  * decida la fecha del servidor una sola vez, en vez de que cada función pregunte el reloj.
  *
  * `ambito` acota a quién se le manda Y qué vuelve en el resultado. `null` es el camino del cron,
- * el único sin filtro; ver el encabezado del archivo.
+ * que corre para las empresas activas; ver el encabezado del archivo.
+ *
+ * Lanza si falla una lectura (el padrón, los saldos, los avisos ya enviados) o si no hay empresas
+ * activas: en el cron eso es lo correcto, porque se tiene que VER.
  */
 export async function correrAvisosDeVencimiento(
   hoy: string,
   ambito: Ambito | null,
 ): Promise<ResultadoAvisos> {
-  const sb = getSupabase()
+  const delaCorrida = await ambitoDeLaCorrida(ambito)
+  const db = clienteConAmbito(delaCorrida)
 
-  // Sigue con `.from()` directo a propósito: `clienteConAmbito` exige un `Ambito`, y el cron pasa
-  // `null` para leer el padrón del grupo entero — ver el encabezado del archivo. El cliente no
-  // tiene un modo "sin filtro" para una tabla de tenant, así que este camino queda afuera.
-  let qPadron = sb.from('employees').select('id,first_name,last_name,email').eq('status', 'active')
-  if (ambito) qPadron = aplicarAmbito(qPadron, ambito)
+  // El padrón sigue con `.from()` directo (exención de `lib/empresas/tablas.ts`), pero ya SIEMPRE
+  // acotado: con el ámbito del botón, o con el del grupo en el cron. Ya no hay camino sin filtro.
+  let qPadron = getSupabase().from('employees').select('id,first_name,last_name,email,empresa_id').eq('status', 'active')
+  qPadron = aplicarAmbito(qPadron, delaCorrida)
 
   const [{ data: emps, error }, saldos] = await Promise.all([
     qPadron,
-    getSaldosDelPadron(hoy, ambito),
+    getSaldosDelPadron(hoy, delaCorrida),
   ])
   if (error) throw new Error(`No se pudo leer el padrón: ${error.message}`)
 
-  type Emp = { id: string; first_name: string; last_name: string; email: string | null }
+  type Emp = { id: string; first_name: string; last_name: string; email: string | null; empresa_id: string | null }
+  // La empresa de cada aviso es la de la PERSONA avisada, no la del ámbito: en el cron el ámbito
+  // son varias y ninguna es «la activa».
+  const empresaDe = new Map(((emps ?? []) as unknown as Emp[]).map(e => [e.id, e.empresa_id]))
   const padron: PersonaConVencimiento[] = ((emps ?? []) as unknown as Emp[]).map(e => ({
     employeeId: e.id,
     nombre: `${e.first_name} ${e.last_name}`.trim(),
@@ -92,7 +125,7 @@ export async function correrAvisosDeVencimiento(
     vencimiento: proximoVencimiento(saldos.get(e.id)?.saldo ?? VACIO),
   }))
 
-  const yaAvisados = await getClavesEnviadas()
+  const yaAvisados = await getClavesEnviadas(db)
   const { avisos, omitidos } = repartirAvisos(padron, hoy, yaAvisados)
 
   const urlPortal = urlDelPortal()
@@ -104,7 +137,13 @@ export async function correrAvisosDeVencimiento(
   // Promise.all de 44 envíos simultáneos se gana un 429 y falla la mitad por una razón que no
   // tiene nada que ver con el aviso.
   for (const aviso of avisos) {
-    const reservado = await reservar(aviso)
+    const empresaId = empresaDe.get(aviso.employeeId)
+    // Sin empresa no hay a quién atribuirle la reserva, y no se manda un correo sin reservar.
+    if (!empresaId) {
+      fallidos.push({ nombre: aviso.nombre, email: aviso.email, error: SIN_EMPRESA })
+      continue
+    }
+    const reservado = await reservar(db, aviso, empresaId)
     if (!reservado) {
       // Otra corrida ganó la carrera. No es un error: es exactamente lo que la llave primaria
       // tiene que hacer.
@@ -121,17 +160,19 @@ export async function correrAvisosDeVencimiento(
     })
 
     if ('error' in envio) {
-      await liberar(aviso.clave)
+      await liberar(db, aviso.clave)
       fallidos.push({ nombre: aviso.nombre, email: aviso.email, error: envio.error })
       continue
     }
 
-    await confirmar(aviso.clave)
+    await confirmar(db, aviso.clave)
     enviados++
   }
 
   return { enviados, fallidos, omitidos, evaluados: padron.length }
 }
+
+const SIN_EMPRESA = 'La persona no tiene empresa en el padrón, así que no se le pudo reservar el aviso'
 
 /** Saldo neutro para alguien que no aparece en el mapa. No tiene nada que vencer. */
 const VACIO: Saldo = {
@@ -145,8 +186,8 @@ const VACIO: Saldo = {
  * proceso, así que si sigue ahí es porque el borrado también falló — y volver a intentarla sin
  * saberlo es justo el camino al correo repetido.
  */
-async function getClavesEnviadas(): Promise<Set<string>> {
-  const { data, error } = await getSupabase().from('rrhh_avisos_enviados').select('clave')
+async function getClavesEnviadas(db: ClienteConAmbito): Promise<Set<string>> {
+  const { data, error } = await db.tabla('rrhh_avisos_enviados', 'clave')
   if (error) throw new Error(`No se pudieron leer los avisos ya enviados: ${error.message}`)
   return new Set(((data ?? []) as unknown as { clave: string }[]).map(f => f.clave))
 }
@@ -165,31 +206,44 @@ function urlDelPortal(): string | null {
 }
 
 /** Reserva el aviso. `false` si otra corrida ya lo tenía: la llave primaria es la que decide. */
-async function reservar(aviso: Aviso): Promise<boolean> {
-  return reservarClave(aviso.clave, aviso.employeeId, aviso.email)
+async function reservar(db: ClienteConAmbito, aviso: Aviso, empresaId: string): Promise<boolean> {
+  return reservarClave(db, aviso.clave, aviso.employeeId, empresaId, aviso.email)
 }
 
+/**
+ * `insertarEnEmpresa` y NO `insertar`: en el cron el ámbito son varias empresas, y `insertar` lanza
+ * en el consolidado porque no hay una activa a la que atribuir la fila. La empresa es la de la
+ * persona avisada, que se leyó con este mismo ámbito (el cliente lo vuelve a comprobar).
+ */
 async function reservarClave(
+  db: ClienteConAmbito,
   clave: string,
   employeeId: string,
+  empresaId: string,
   destinatario: string,
 ): Promise<boolean> {
-  const { error } = await getSupabase()
-    .from('rrhh_avisos_enviados')
-    .insert({ clave, employee_id: employeeId, destinatario })
+  const { error } = await db.insertarEnEmpresa('rrhh_avisos_enviados', empresaId, {
+    clave, employee_id: employeeId, destinatario,
+  })
   return !error
 }
 
-async function confirmar(clave: string): Promise<void> {
-  await getSupabase()
-    .from('rrhh_avisos_enviados')
-    .update({ enviado_el: new Date().toISOString() })
-    .eq('clave', clave)
+/**
+ * Anotar que el envío salió. Si falla se registra y sigue: el correo ya se mandó, y la fila ya está
+ * reservada, así que lo único que se pierde es la hora de envío.
+ */
+async function confirmar(db: ClienteConAmbito, clave: string): Promise<void> {
+  const error = await db.escribir(
+    'rrhh_avisos_enviados', clave, { enviado_el: new Date().toISOString() }, 'El aviso',
+  )
+  if (error) console.error('[avisos] no se pudo anotar el envío de un aviso')
 }
 
 /** Libera una reserva cuyo envío falló, para que el próximo intento la reintente. */
-async function liberar(clave: string): Promise<void> {
-  await getSupabase().from('rrhh_avisos_enviados').delete().eq('clave', clave)
+async function liberar(db: ClienteConAmbito, clave: string): Promise<void> {
+  const error = await db.borrar('rrhh_avisos_enviados', clave, 'El aviso')
+  // Una reserva que no se liberó no se reintenta: se registra para que alguien lo vea.
+  if (error) console.error('[avisos] no se pudo liberar la reserva de un aviso cuyo envío falló')
 }
 
 // ── La copia a RRHH de los accesos que se le pidieron a IT ──────────────────────
@@ -323,18 +377,21 @@ export async function avisarEvaluacionEnviada(
 }
 
 /**
- * Los ids del padrón que caen dentro del ámbito, para acotar por `employee_id` las tablas que
- * todavía no llevan `empresa_id`.
+ * La empresa de cada persona del padrón que cae dentro del ámbito. Sus ids acotan por
+ * `employee_id` las tablas que todavía no llevan `empresa_id`, y la empresa es la que lleva cada
+ * aviso reservado.
  *
  * SIN filtro de `status`: una evaluación enviada a alguien que se dio de baja la semana pasada
  * sigue pendiente de firma, y excluirlo lo dejaría fuera del recordatorio por una razón que no
  * tiene nada que ver con la empresa.
  */
-async function idsDelPadron(ambito: Ambito): Promise<string[]> {
-  const db = clienteConAmbito(ambito)
-  const { data, error } = await db.tabla('employees', 'id')
+async function empresasDelPadron(db: ClienteConAmbito): Promise<Map<string, string>> {
+  const { data, error } = await db.tabla('employees', 'id,empresa_id')
   if (error) throw new Error(`No se pudo leer el padrón de tu ámbito: ${error.message}`)
-  return ((data ?? []) as unknown as { id: string }[]).map(e => e.id)
+  return new Map(
+    ((data ?? []) as unknown as { id: string; empresa_id: string | null }[])
+      .flatMap(e => (e.empresa_id ? [[e.id, e.empresa_id] as const] : [])),
+  )
 }
 
 export interface ResultadoRecordatorios {
@@ -352,31 +409,30 @@ export interface ResultadoRecordatorios {
  * (`firma_evaluacion:<id>`) así que los dos procesos no se pisan.
  *
  * ── El ámbito, por el padrón y no por la tabla ──
- * `rrhh_evaluaciones` todavía no tiene `empresa_id` —es del Incremento 3—, así que el ámbito se
- * aplica sobre `employees`, que sí lo tiene, y las evaluaciones se acotan por `employee_id`. Es el
- * mismo razonamiento que las tablas derivadas del §4 del diseño: se filtra por el padre que sí
- * lleva la columna. `null` es el camino del cron; ver el encabezado del archivo.
+ * `rrhh_evaluaciones` todavía no tiene `empresa_id` —es de un PR siguiente del Incremento 3—, así que
+ * el ámbito se aplica sobre `employees`, que sí lo tiene, y las evaluaciones se acotan por
+ * `employee_id`. Es el mismo razonamiento que las tablas derivadas del §4 del diseño: se filtra por
+ * el padre que sí lleva la columna. `null` es el camino del cron, que corre con el ámbito de las
+ * empresas activas; ver el encabezado del archivo.
  */
 export async function correrRecordatoriosDeFirma(
   hoy: string,
   ambito: Ambito | null,
 ): Promise<ResultadoRecordatorios> {
-  const sb = getSupabase()
+  const delaCorrida = await ambitoDeLaCorrida(ambito)
+  const db = clienteConAmbito(delaCorrida)
 
-  let q = sb
+  const empresaDe = await empresasDelPadron(db)
+  const ids = [...empresaDe.keys()]
+  // Sin nadie en el ámbito no hay nada que recordar. Se corta acá en vez de mandar un
+  // `in('employee_id', [])`, que PostgREST acepta pero cuya semántica no conviene depender.
+  if (ids.length === 0) return { enviados: 0, fallidos: [], omitidos: [], evaluados: 0 }
+
+  const { data, error } = await getSupabase()
     .from('rrhh_evaluaciones')
     .select('id,employee_id,periodo,enviada_el,colaborador:employees(first_name,last_name,email)')
     .eq('estado', 'enviada')
-
-  if (ambito) {
-    const ids = await idsDelPadron(ambito)
-    // Sin nadie en el ámbito no hay nada que recordar. Se corta acá en vez de mandar un
-    // `in('employee_id', [])`, que PostgREST acepta pero cuya semántica no conviene depender.
-    if (ids.length === 0) return { enviados: 0, fallidos: [], omitidos: [], evaluados: 0 }
-    q = q.in('employee_id', ids)
-  }
-
-  const { data, error } = await q
+    .in('employee_id', ids)
   if (error) throw new Error(`No se pudieron leer las evaluaciones enviadas: ${error.message}`)
 
   type Fila = {
@@ -398,7 +454,7 @@ export async function correrRecordatoriosDeFirma(
     enviadaEl: f.enviada_el,
   }))
 
-  const yaAvisados = await getClavesEnviadas()
+  const yaAvisados = await getClavesEnviadas(db)
   const { recordatorios, omitidos } = evaluacionesPorRecordar(enviadas, hoy, yaAvisados)
   const urlPortal = urlDelPortal()
 
@@ -407,7 +463,12 @@ export async function correrRecordatoriosDeFirma(
 
   // En serie, por el límite de tasa de Resend. Ver el bucle de los avisos de vencimiento.
   for (const r of recordatorios) {
-    const reservado = await reservarClave(r.clave, r.evaluacion.employeeId, r.evaluacion.email)
+    const empresaId = empresaDe.get(r.evaluacion.employeeId)
+    if (!empresaId) {
+      fallidos.push({ nombre: r.evaluacion.colaborador, email: r.evaluacion.email, error: SIN_EMPRESA })
+      continue
+    }
+    const reservado = await reservarClave(db, r.clave, r.evaluacion.employeeId, empresaId, r.evaluacion.email)
     if (!reservado) {
       omitidos.push({
         employeeId: r.evaluacion.employeeId,
@@ -426,7 +487,7 @@ export async function correrRecordatoriosDeFirma(
     })
 
     if ('error' in envio) {
-      await liberar(r.clave)
+      await liberar(db, r.clave)
       fallidos.push({
         nombre: r.evaluacion.colaborador,
         email: r.evaluacion.email,
@@ -435,7 +496,7 @@ export async function correrRecordatoriosDeFirma(
       continue
     }
 
-    await confirmar(r.clave)
+    await confirmar(db, r.clave)
     enviados++
   }
 

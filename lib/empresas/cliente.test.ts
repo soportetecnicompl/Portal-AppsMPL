@@ -40,7 +40,8 @@ class BuilderFalso {
   }
   update(cambios: unknown) { this.llamadas.push(`update(${JSON.stringify(cambios)})`); return this }
   delete() { this.llamadas.push('delete()'); return this }
-  eq(c: string, v: string) { this.llamadas.push(`eq(${c},${v})`); return this }
+  eq(c: string, v: string | number) { this.llamadas.push(`eq(${c},${v})`); return this }
+  gte(c: string, v: string) { this.llamadas.push(`gte(${c},${v})`); return this }
   neq(c: string, v: string) { this.llamadas.push(`neq(${c},${v})`); return this }
   in(c: string, v: string[]) { this.llamadas.push(`in(${c},[${v.join('|')}])`); return this }
   order(columna: string, opciones?: { ascending?: boolean }) {
@@ -206,6 +207,54 @@ describe('db.tabla — encadenar order/limit/maybeSingle no pierde el filtro', (
       )
     },
   )
+})
+
+describe('db.tabla — gte y eq numérico se encadenan después del filtro', () => {
+  it('el barrido de solicitudes recientes: eq con número y gte por fecha', () => {
+    const db = clienteConAmbito(ambitoVarias(['e-1', 'e-2']))
+    db.tabla(ASSETS, 'id').eq('flujo', 2).gte('updated_at', '2026-10-07T15:00:00.000Z')
+    expect(builder.llamadas).toEqual([
+      'select(id)',
+      'in(empresa_id,[e-1|e-2])',
+      'eq(flujo,2)',
+      'gte(updated_at,2026-10-07T15:00:00.000Z)',
+    ])
+  })
+})
+
+// `rrhh_avisos_enviados` no tiene `id`: su llave primaria es `clave`. Pedir `id` al insertar o filtrar
+// por él hacía fallar la reserva del aviso siempre (PostgREST: la columna no existe).
+describe('tablas cuya identidad no es `id` (rrhh_avisos_enviados)', () => {
+  const AVISOS = 'rrhh_avisos_enviados' as TablaConEmpresa
+
+  it('insertarEnEmpresa pide `clave` de vuelta, no `id`', async () => {
+    const db = clienteConAmbito(ambitoVarias(['e-1', 'e-2']))
+    await db.insertarEnEmpresa(AVISOS, 'e-2', { clave: 'k' })
+    expect(builder.llamadas).toEqual(['insert({"clave":"k","empresa_id":"e-2"})', 'select(clave)'])
+  })
+
+  it('escribir y borrar acotan por `clave` y por ámbito, y cuentan filas por `clave`', async () => {
+    const db = clienteConAmbito(ambitoVarias(['e-1', 'e-2']))
+    expect(await db.escribir(AVISOS, 'k', { enviado_el: 'x' }, 'El aviso')).toBeNull()
+    expect(builder.llamadas).toEqual([
+      'update({"enviado_el":"x"})', 'eq(clave,k)', 'in(empresa_id,[e-1|e-2])', 'select(clave)',
+    ])
+    builder = new BuilderFalso({ data: [{ clave: 'k' }], error: null })
+    expect(await db.borrar(AVISOS, 'k', 'El aviso')).toBeNull()
+    expect(builder.llamadas).toEqual(['delete()', 'eq(clave,k)', 'in(empresa_id,[e-1|e-2])', 'select(clave)'])
+  })
+
+  it('cero filas por `clave` sigue siendo error, no éxito silencioso', async () => {
+    builder = new BuilderFalso({ data: [], error: null })
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    expect(await db.borrar(AVISOS, 'k-ajena', 'El aviso')).not.toBeNull()
+  })
+
+  it('el resto de las tablas sigue con `id`', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    await db.insertarEnEmpresa(ASSETS, 'e-1', { brand: 'Dell' })
+    expect(builder.llamadas[1]).toBe('select(id)')
+  })
 })
 
 describe('db.insertar', () => {

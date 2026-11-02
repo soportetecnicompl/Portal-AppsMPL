@@ -1,7 +1,8 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
-import { ambitoUna } from '@/lib/empresas/ambito'
+import { ambitoUna, ambitoVarias, type Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito, type ClienteConAmbito } from '@/lib/empresas/cliente'
+import { getEmpresas } from '@/lib/empresas/queries'
 import { borrarEvento, crearEvento, SIN_PERMISO, type EventoCalendario } from '@/lib/google/calendario'
 import { tenantDeEmpresa } from '@/lib/google/tenants'
 import type { TenantGoogle } from '@/lib/google/tipos'
@@ -65,7 +66,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MENSAJE = '[permisos-guiados] Google Calendar: la sincronización se cortó en la etapa'
 
 type Etapa =
-  | 'leer la solicitud' | 'leer la persona' | 'leer el calendario compartido' | 'leer los eventos'
+  | 'leer las empresas activas' | 'leer la solicitud' | 'leer la persona' | 'leer el calendario compartido' | 'leer los eventos'
   | 'leer la cola' | 'leer las solicitudes recientes' | 'leer la cola de las recientes' | 'inesperada'
 
 class FalloDeEtapa extends Error {
@@ -121,10 +122,29 @@ interface Contexto {
 
 const ahora = () => new Date().toISOString()
 
+/**
+ * El ámbito del grupo: las empresas ACTIVAS. La cola corre sin sesión, así que no hay ámbito que
+ * resolver; con esta lista entra por `clienteConAmbito` como el resto. Una solicitud de una empresa
+ * desactivada queda fuera (no se lee, y la cola la trata como imposible).
+ *
+ * Sin empresas activas, o si la lectura falla, es un `FalloDeEtapa`: este módulo nunca lanza hacia
+ * afuera y no registra el mensaje de la base.
+ */
+async function ambitoDelGrupo(): Promise<Ambito> {
+  let ids: string[]
+  try {
+    ids = (await getEmpresas()).map(e => e.id)
+  } catch {
+    throw new FalloDeEtapa('leer las empresas activas')
+  }
+  if (ids.length === 0) throw new FalloDeEtapa('leer las empresas activas')
+  return ambitoVarias(ids)
+}
+
 /** La solicitud guiada (`flujo = 2`), o `null`. Las de la vía de siempre no van a Google. */
-async function leerSolicitud(id: string): Promise<Solicitud | null> {
-  const { data, error } = await getSupabase()
-    .from('rrhh_solicitudes').select(COLUMNAS_SOLICITUD).eq('id', id).maybeSingle()
+async function leerSolicitud(grupo: Ambito, id: string): Promise<Solicitud | null> {
+  const { data, error } = await clienteConAmbito(grupo)
+    .tabla('rrhh_solicitudes', COLUMNAS_SOLICITUD).eq('id', id).maybeSingle()
   if (error) throw new FalloDeEtapa('leer la solicitud')
   const s = data as (Omit<Solicitud, 'tipo'> & { tipo: string; flujo: number }) | null
   if (!s || s.id !== id || s.flujo !== 2 || !esTipoGuiado(s.tipo)) return null
@@ -319,7 +339,8 @@ type Resultado = 'atendida' | 'en_espera' | 'imposible'
  * LANZA `FalloDeEtapa`: quien la llama la atrapa.
  */
 async function sincronizarCon(solicitudId: string, apagadas: Set<string>): Promise<Resultado> {
-  const s = await leerSolicitud(solicitudId)
+  const grupo = await ambitoDelGrupo()
+  const s = await leerSolicitud(grupo, solicitudId)
   if (!s) return 'imposible'
   const persona = await leerPersona(s.employee_id)
   if (!persona) return 'imposible'
@@ -336,7 +357,7 @@ async function sincronizarCon(solicitudId: string, apagadas: Set<string>): Promi
     await asegurarFilas(ctx, s.id, await leerFilas(ctx, s.id), await calendarioCompartido(ctx))
     if (await crearFaltantes(ctx, s.id, eventos)) apagadas.add(persona.empresaId)
     // Una cancelación o un rechazo pudo llegar mientras se creaban: lo que se creó se borra ya.
-    const despues = await leerSolicitud(s.id)
+    const despues = await leerSolicitud(grupo, s.id)
     if (despues && TERMINALES.includes(despues.estado) && (await borrarTodos(ctx, s.id))) {
       apagadas.add(persona.empresaId)
     }
@@ -421,20 +442,19 @@ export const VENTANA_BARRIDO_DIAS = 14
  * Hasta `limite` solicitudes (y nunca más de `MAX_LOTE`), las más recientes primero. Devuelve a cuántas
  * llamó. Nunca lanza.
  *
- * Dos lecturas cruzan empresas a propósito (no hay sesión ni ámbito en un cron):
- *  - `rrhh_solicitudes` no es tabla de tenant: solo trae ids;
- *  - la cola de esas solicitudes (`solicitud_id`), exenta en `lib/empresas/tablas.ts`: solo ids, a lo
- *    sumo dos filas por solicitud (≤ 200, por debajo del `max_rows` de 1000).
- * La empresa de cada evento la decide `sincronizarEventos` a partir del EMPLEADO de la solicitud.
+ * Las solicitudes se leen con el ámbito del grupo (las empresas activas), por la misma puerta que el
+ * resto. Una lectura cruza empresas a propósito (no hay sesión en un cron): la cola de esas
+ * solicitudes (`solicitud_id`), exenta en `lib/empresas/tablas.ts`: solo ids, a lo sumo dos filas
+ * por solicitud (≤ 200, por debajo del `max_rows` de 1000). La empresa de cada evento la decide
+ * `sincronizarEventos` a partir del EMPLEADO de la solicitud.
  */
 export async function barrerSolicitudesSinEventos(limite: number): Promise<{ barridas: number }> {
   let barridas = 0
   try {
     if (!Number.isInteger(limite) || limite < 1) return { barridas }
     const desde = new Date(Date.now() - VENTANA_BARRIDO_DIAS * 86_400_000).toISOString()
-    const { data, error } = await getSupabase()
-      .from('rrhh_solicitudes')
-      .select('id')
+    const { data, error } = await clienteConAmbito(await ambitoDelGrupo())
+      .tabla('rrhh_solicitudes', 'id')
       .eq('flujo', 2)
       .in('estado', ['aprobada', 'registrada'])
       .gte('updated_at', desde)

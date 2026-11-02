@@ -1,6 +1,7 @@
 import 'server-only'
 import { alcanzaAEmpresa, type Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
+import type { TablaConEmpresa } from '@/lib/empresas/tablas'
 import { aplicarAlcance, type Alcance } from '@/lib/rrhh/alcance'
 import { fechaCorta } from '@/lib/formato'
 import { getMisAutoevaluaciones } from '@/lib/rrhh/autoevaluacion-server'
@@ -17,7 +18,6 @@ import { getRondasPendientes } from '@/lib/rrhh/pulse/pulse-server'
 import { getSolicitudes } from '@/lib/rrhh/solicitudes'
 import { pendientesDe, type Pendiente } from '@/lib/rrhh/tablero'
 import { getMisTramites } from '@/lib/rrhh/tramites/tramites-server'
-import { getSupabase } from '@/lib/supabase/server'
 
 /**
  * Lo que espera a la persona: solicitudes e incapacidades sin respuesta, contratos por firmar,
@@ -67,10 +67,9 @@ export async function getMisPendientes(
 // de contar sola). Cada lectura va en su `try/catch`: la que falla se registra y suma a `errores`,
 // las otras se cuentan igual. El layout que muestra la campana no se cae por una tabla.
 //
-// Solicitudes e incapacidades no llevan `empresa_id`: se leen con `getSupabase().from(...)` y el
-// alcance en la consulta; el filtro de empresa es el padrón visible (ámbito y alcance), que
-// `pendientesPorResolver` vuelve a aplicar en memoria. Los trámites sí son de tenant: van por
-// `clienteConAmbito` y además por `alcanzaAEmpresa` en memoria.
+// Solicitudes, incapacidades y trámites son de tenant: van por `clienteConAmbito` (el filtro de empresa
+// viaja en la consulta) y el alcance se aplica encima. El padrón visible (ámbito y alcance) lo vuelve
+// a aplicar `pendientesPorResolver` en memoria, y los trámites además pasan por `alcanzaAEmpresa`.
 
 const COL_SOLICITUDES = 'id,employee_id,tipo,estado,desde,hasta,solicitante_email,created_at'
 const COL_INCAPACIDADES = 'id,employee_id,estado,desde,hasta,created_at'
@@ -82,7 +81,8 @@ interface Consulta extends PromiseLike<{ data: unknown[] | null; error: { messag
   eq(columna: string, valor: string | number): Consulta
   in(columna: string, valores: string[]): Consulta
 }
-const sb = () => getSupabase() as unknown as { from(t: string): { select(c: string): Consulta } }
+const leerTabla = (ambito: Ambito, tabla: TablaConEmpresa, columnas: string) =>
+  clienteConAmbito(ambito).tabla(tabla, columnas) as unknown as Consulta
 
 type FilasPorResolver = Parameters<typeof pendientesPorResolver>[0]
 
@@ -129,13 +129,13 @@ export async function getPorResolver(
   const [solicitudes, incapacidades, tramites, guiadas, etapaJefe] = await Promise.all([
     // Solo flujo 1: `puedeAccionar` no conoce el flujo, y una guiada se decide con sus etapas (abajo).
     leer(leeSolicitudes, 'las solicitudes', async () => {
-      const q = aplicarAlcance(sb().from('rrhh_solicitudes').select(COL_SOLICITUDES).eq('estado', 'pendiente').eq('flujo', 1), alcance, 'employee_id')
+      const q = aplicarAlcance(leerTabla(ambito, 'rrhh_solicitudes', COL_SOLICITUDES).eq('estado', 'pendiente').eq('flujo', 1), alcance, 'employee_id')
       const { data, error } = await q
       if (error) throw new Error(error.message)
       return (data ?? []) as FilasPorResolver['solicitudes'][number][]
     }),
     leer(leeIncapacidades, 'las incapacidades', async () => {
-      const q = aplicarAlcance(sb().from('rrhh_incapacidades').select(COL_INCAPACIDADES).eq('estado', 'reportada'), alcance, 'employee_id')
+      const q = aplicarAlcance(leerTabla(ambito, 'rrhh_incapacidades', COL_INCAPACIDADES).eq('estado', 'reportada'), alcance, 'employee_id')
       const { data, error } = await q
       if (error) throw new Error(error.message)
       return (data ?? []) as FilasPorResolver['incapacidades'][number][]

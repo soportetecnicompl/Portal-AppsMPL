@@ -128,6 +128,13 @@ describe('getPorResolver y contarPendientesDe', () => {
     expect(col('rrhh_tramites')).toBe('id,empresa_id,employee_id,tipo,estado,solicitante_email,created_at')
   })
 
+  it('solicitudes e incapacidades por resolver llevan el filtro de empresa en la consulta', async () => {
+    await getPorResolver(ctxDe('admin_rrhh'), RRHH_ID)
+    for (const t of ['rrhh_solicitudes', 'rrhh_incapacidades', 'rrhh_tramites']) {
+      expect(doble.de(t, 'select')[0]!.filtros, t).toContain(`eq:empresa_id=${EMP}`)
+    }
+  })
+
   it('con las tres tablas vacías no se pide el padrón', async () => {
     for (const t of TABLAS) carga(t, [])
     expect(await getPorResolver(ctxDe('admin_rrhh'), RRHH_ID)).toEqual({ items: [], errores: [] })

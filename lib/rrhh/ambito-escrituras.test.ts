@@ -248,14 +248,17 @@ describe('los procesos de aviso reciben ámbito', () => {
   it('los dos lo llevan en la firma, y nulo es un valor explícito', () => {
     // Obligatorio-pero-anulable y no opcional: así el único camino sin filtro es un `null`
     // ESCRITO en el llamador, visible en la revisión, en vez de un argumento olvidado.
-    expect(FUENTES.avisosServidor.match(/ambito: Ambito \| null/g) ?? []).toHaveLength(2)
+    // Los dos procesos y `ambitoDeLaCorrida`, que resuelve el `null` del cron.
+    expect(FUENTES.avisosServidor.match(/ambito: Ambito \| null/g) ?? []).toHaveLength(3)
     expect(FUENTES.saldo).toContain('ambito: Ambito | null')
   })
 
   it('el aviso de vencimiento acota el padrón y el saldo', () => {
     const cuerpo = cuerpoDe(FUENTES.avisosServidor, 'correrAvisosDeVencimiento')
-    expect(cuerpo).toContain('if (ambito) qPadron = aplicarAmbito(qPadron, ambito)')
-    expect(cuerpo).toContain('getSaldosDelPadron(hoy, ambito)')
+    // Siempre con el ámbito de la corrida (el del botón o el del grupo), nunca condicional.
+    expect(cuerpo).toContain('qPadron = aplicarAmbito(qPadron, delaCorrida)')
+    expect(cuerpo).not.toContain('if (ambito) qPadron')
+    expect(cuerpo).toContain('getSaldosDelPadron(hoy, delaCorrida)')
   })
 
   it('getSaldosDelPadron acota el padrón en vez de pasar de rebote', () => {
@@ -268,8 +271,8 @@ describe('los procesos de aviso reciben ámbito', () => {
   it('el recordatorio de firma acota por el padrón, que es quien tiene la empresa', () => {
     // rrhh_evaluaciones no tiene empresa_id hasta el Incremento 3, así que se filtra por el padre.
     const cuerpo = cuerpoDe(FUENTES.avisosServidor, 'correrRecordatoriosDeFirma')
-    expect(cuerpo).toContain('idsDelPadron(ambito)')
-    expect(cuerpo).toContain("q.in('employee_id', ids)")
+    expect(cuerpo).toContain('empresasDelPadron(db)')
+    expect(cuerpo).toContain(".in('employee_id', ids)")
   })
 
   it('el BOTÓN de RRHH pasa su ámbito, nunca null', () => {

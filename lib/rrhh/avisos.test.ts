@@ -302,13 +302,13 @@ describe('el proceso de avisos', () => {
     // Al revés, un registro fallido después de un envío exitoso manda el mismo correo todos los
     // días — que es exactamente el daño que la tabla de avisos existe para evitar.
     const bucle = servidor.slice(servidor.indexOf('for (const aviso of avisos)'))
-    expect(bucle.indexOf('await reservar(aviso)')).toBeLessThan(bucle.indexOf('await enviarCorreo('))
+    expect(bucle.indexOf('await reservar(db, aviso, empresaId)')).toBeLessThan(bucle.indexOf('await enviarCorreo('))
   })
 
   it('LIBERA la reserva cuando el envío falla', () => {
     // Sin esto, un fallo transitorio de Resend quema ese umbral para siempre.
     const bucle = servidor.slice(servidor.indexOf('for (const aviso of avisos)'))
-    expect(bucle).toContain('await liberar(aviso.clave)')
+    expect(bucle).toContain('await liberar(db, aviso.clave)')
   })
 
   it('envía en SERIE, no en paralelo', () => {
@@ -335,7 +335,7 @@ describe('el proceso de avisos', () => {
     // que sí escribe `enviado_el` con todo derecho, y el test fallaba con el código correcto.
     const desde = servidor.indexOf('async function getClavesEnviadas')
     const lector = servidor.slice(desde, servidor.indexOf('async function reservar'))
-    expect(lector).toContain("select('clave')")
+    expect(lector).toContain("tabla('rrhh_avisos_enviados', 'clave')")
     expect(lector).not.toContain('enviado_el')
   })
 
@@ -553,12 +553,12 @@ describe('el recordatorio de firma en el servidor', () => {
 
   it('reserva antes de enviar y libera si falla, igual que el otro proceso', () => {
     expect(cuerpo.indexOf('await reservarClave(')).toBeLessThan(cuerpo.indexOf('await enviarCorreo('))
-    expect(cuerpo).toContain('await liberar(r.clave)')
+    expect(cuerpo).toContain('await liberar(db, r.clave)')
   })
 
   it('comparte la tabla de reservas con el aviso de vencimiento', () => {
     // Una tabla por proceso sería dos idempotencias que pueden divergir.
-    expect(cuerpo).toContain('await getClavesEnviadas()')
+    expect(cuerpo).toContain('await getClavesEnviadas(db)')
   })
 })
 

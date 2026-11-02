@@ -2,7 +2,7 @@ import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaAEmpresa, aplicarAmbito, empresaParaEscribir, type Ambito } from './ambito'
 import { errorDeEscrituraAcotada } from './escritura'
-import type { TablaConEmpresa } from './tablas'
+import { columnaDeIdentidad, type TablaConEmpresa } from './tablas'
 
 // La ÚNICA puerta a las tablas que llevan `empresa_id`.
 //
@@ -55,8 +55,10 @@ interface Builder extends PromiseLike<RespuestaLista> {
   upsert(filas: unknown, opciones?: { onConflict?: string; ignoreDuplicates?: boolean }): Builder
   update(cambios: unknown): Builder
   delete(): Builder
-  eq(columna: string, valor: string): Builder
+  eq(columna: string, valor: string | number): Builder
   neq(columna: string, valor: string): Builder
+  /** `.gte('updated_at', desde)`: el barrido de solicitudes recientes de la cola de Google Calendar. */
+  gte(columna: string, valor: string): Builder
   /** Negación de un operador (`.not('fecha', 'lt', d)` = fecha >= d): los rangos de fechas de las ausencias. */
   not(columna: string, operador: string, valor: unknown): Builder
   in(columna: string, valores: string[]): Builder
@@ -286,7 +288,7 @@ export function clienteConAmbito(ambito: Ambito): ClienteConAmbito {
   async function insertarEn(nombre: TablaConEmpresa, empresa: string, fila: Record<string, unknown>) {
     // El spread va PRIMERO y `empresa_id` después: así un `empresa_id` que venga en la fila
     // queda pisado por el resuelto acá en vez de pisarlo. El llamador no elige la empresa.
-    const r = (await sb.from(nombre).insert({ ...fila, empresa_id: empresa }).select('id')) as unknown as {
+    const r = (await sb.from(nombre).insert({ ...fila, empresa_id: empresa }).select(columnaDeIdentidad(nombre))) as unknown as {
       data: unknown[] | null
       error: { message: string } | null
     }
@@ -352,10 +354,11 @@ export function clienteConAmbito(ambito: Ambito): ClienteConAmbito {
       validarCondiciones(nombre, condiciones)
       // El `.select('id')` no es decorativo: es lo único que distingue "actualicé la fila" de
       // "el filtro no encontró nada". Sin él, PostgREST devuelve error: null en los dos casos.
+      const identidad = columnaDeIdentidad(nombre)
       const r = (await aplicarAmbito(
-        conCondiciones(sb.from(nombre).update(cambios).eq('id', id), condiciones),
+        conCondiciones(sb.from(nombre).update(cambios).eq(identidad, id), condiciones),
         ambito,
-      ).select('id')) as unknown as { data: unknown[] | null; error: { message: string } | null }
+      ).select(identidad)) as unknown as { data: unknown[] | null; error: { message: string } | null }
       return errorDeEscrituraAcotada(r, sujeto)
     },
 
@@ -383,10 +386,11 @@ export function clienteConAmbito(ambito: Ambito): ClienteConAmbito {
 
     async borrar(nombre, id, sujeto, condiciones) {
       validarCondiciones(nombre, condiciones)
+      const identidad = columnaDeIdentidad(nombre)
       const r = (await aplicarAmbito(
-        conCondiciones(sb.from(nombre).delete().eq('id', id), condiciones),
+        conCondiciones(sb.from(nombre).delete().eq(identidad, id), condiciones),
         ambito,
-      ).select('id')) as unknown as { data: unknown[] | null; error: { message: string } | null }
+      ).select(identidad)) as unknown as { data: unknown[] | null; error: { message: string } | null }
       return errorDeEscrituraAcotada(r, sujeto)
     },
   }

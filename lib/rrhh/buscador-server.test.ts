@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { ambitoUna } from '@/lib/empresas/ambito'
+import { ambitoUna, ambitoVarias } from '@/lib/empresas/ambito'
 import { alcanceEquipo, alcancePropio, alcanceTodos, type Alcance } from './alcance'
 import type { Perms } from './permissions'
 import { doble } from './tramites/doble-supabase'
@@ -82,6 +82,16 @@ describe('buscarEnRrhh', () => {
     expect(r.personas.map(p => p.clave)).toEqual([ANA])
     expect(r.solicitudes.map(s => s.titulo).join('|')).not.toContain('Beto')
     expect(r.solicitudes.some(s => s.clave.includes(T2))).toBe(false)
+  })
+
+  it('el buscador no encuentra solicitudes ni incapacidades de otra empresa', async () => {
+    // Beto es de AISA: no está en el padrón del ámbito, y sus filas no salen aunque la base las devuelva.
+    carga('employees', [emp(ANA, 'Ana', 'Pérez')])
+    carga('rrhh_solicitudes', [sol('s2', BETO)])
+    carga('rrhh_incapacidades', [inc('i2', BETO)])
+    const r = await buscarEnRrhh(ctx(alcanceTodos()), null, 'beto')
+    expect(r.personas).toEqual([])
+    expect(r.solicitudes).toEqual([])
   })
 
   it('una jefatura no ve personas ni solicitudes fuera de su equipo', async () => {
@@ -176,6 +186,23 @@ describe('los filtros viajan en la CONSULTA, no solo en memoria', () => {
     await buscarEnRrhh(ctx(alcancePropio(ANA), 'colaborador'), ANA, 'ana')
     for (const t of ['rrhh_solicitudes', 'rrhh_incapacidades']) {
       expect(filtros(t)).toContain(`eq:employee_id=${ANA}`)
+    }
+  })
+
+  it('solicitudes e incapacidades llevan el filtro de empresa EN la consulta, con cualquier alcance', async () => {
+    carga('employees', [emp(ANA, 'Ana', 'Pérez')])
+    await buscarEnRrhh(ctx(alcanceTodos()), null, 'ana')
+    for (const t of ['rrhh_solicitudes', 'rrhh_incapacidades']) {
+      expect(filtros(t)).toContain(`eq:empresa_id=${EMP}`)
+    }
+  })
+
+  it('en el consolidado se acotan a la lista de empresas, no a «todas»', async () => {
+    carga('employees', [emp(ANA, 'Ana', 'Pérez')])
+    const consolidado = { ...ctx(alcanceTodos()), ambito: ambitoVarias([EMP, EMP_AISA]) }
+    await buscarEnRrhh(consolidado, null, 'ana')
+    for (const t of ['rrhh_solicitudes', 'rrhh_incapacidades']) {
+      expect(filtros(t)).toContain(`in:empresa_id=[${EMP}|${EMP_AISA}]`)
     }
   })
 

@@ -87,6 +87,23 @@ export const TABLAS_CON_EMPRESA = [
 export type TablaConEmpresa = (typeof TABLAS_CON_EMPRESA)[number]
 
 /**
+ * La columna que identifica UNA fila de la tabla, para los verbos que escriben «la fila tal»
+ * (`insertar`, `escribir`, `borrar` de `lib/empresas/cliente.ts`). Es `id` salvo donde se diga.
+ *
+ * `rrhh_avisos_enviados` no tiene `id`: su llave primaria es `clave` (la arma `clave()` de
+ * `lib/rrhh/avisos.ts`, y de ella depende que dos corridas no manden el mismo aviso). Sin esto el
+ * envoltorio pedía `.select('id')` a una tabla que no la tiene y PostgREST respondía con error: la
+ * reserva del aviso fallaba siempre y el cron lo habría leído como «otra corrida ya lo reservó».
+ */
+const IDENTIDAD_DE_LA_TABLA: Partial<Record<TablaConEmpresa, string>> = {
+  rrhh_avisos_enviados: 'clave',
+}
+
+export function columnaDeIdentidad(nombre: TablaConEmpresa): string {
+  return IDENTIDAD_DE_LA_TABLA[nombre] ?? 'id'
+}
+
+/**
  * El grupo "derivadas" (hija sin `empresa_id` propia, filtrada por el `id` ya filtrado del padre)
  * SE DISOLVIÓ en el Incremento 2, Task 3, y no vuelve a existir en este archivo.
  *
@@ -185,15 +202,12 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // de la empresa que sea, impide borrarlo. Devuelve un número (`head: true`), no filas.
   { ruta: 'lib/rrhh/actions.ts', apariciones: 3 },
   //
-  // `correrAvisosDeVencimiento`: recibe `Ambito | null`, y `null` es el camino del CRON que manda
-  // los avisos de vencimiento a todo el grupo. `clienteConAmbito` exige un `Ambito` real —el tipo
-  // existe justamente para que "sin filtro" no sea representable (§3.2)—, así que el cron no puede
-  // pasar por él. El botón de RRHH que dispara el mismo proceso sí pasa su ámbito real; el `null`
-  // es exclusivo del cron y está escrito en su llamador (`app/api/rrhh/avisos-diarios/route.ts`).
-  //
-  // TEMPORAL: además de esa consulta permanente, el archivo tiene 4 de las seis tablas de ausencias
-  // (Incremento 3) sin migrar: lo migra la Task 8 de este plan. Al migrarlas, esta entrada baja de 5 a 1.
-  { ruta: 'lib/rrhh/avisos-server.ts', apariciones: 5 },
+  // `correrAvisosDeVencimiento`: la lectura del padrón activo (`employees`). Recibe `Ambito | null`, y
+  // `null` es el camino del CRON, que arma su ámbito con las empresas ACTIVAS (`ambitoDeLaCorrida`):
+  // la consulta va SIEMPRE con `aplicarAmbito`, también en el cron. Sigue con `.from()` directo y no
+  // con `clienteConAmbito` por herencia, no por necesidad: se puede migrar sin cambiar su comportamiento.
+  // Las tablas de ausencias de este archivo (`rrhh_avisos_enviados`) ya van todas por `clienteConAmbito`.
+  { ruta: 'lib/rrhh/avisos-server.ts', apariciones: 1 },
   //
   // `getSaldosDelPadron`: mismo patrón que `avisos-server.ts` y su único llamador — recibe
   // `Ambito | null` y el cron le pasa `null` para poder calcular los saldos de TODO el padrón
@@ -229,10 +243,9 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // Todo lo demás (la cola de una solicitud y `google_calendarios`) va con
   // `clienteConAmbito(ambitoUna(<empresa del empleado>))`.
   //
-  // TEMPORAL: además de esas tres consultas permanentes, el archivo tiene 2 de las seis tablas de
-  // ausencias (Incremento 3) sin migrar: lo migra la Task 8 de este plan. Al migrarlas, esta entrada
-  // baja de 5 a 3.
-  { ruta: 'lib/rrhh/permisos-guiado/eventos-server.ts', apariciones: 5 },
+  // Las dos lecturas de `rrhh_solicitudes` (la de una solicitud y el barrido) ya van por
+  // `clienteConAmbito(ambitoDelGrupo())`: el cron dejó de ser una excepción para esa tabla.
+  { ruta: 'lib/rrhh/permisos-guiado/eventos-server.ts', apariciones: 3 },
   //
   // La configuración del calendario compartido (Task 15): UN upsert en `google_calendarios`
   // (`escribirCalendario`). La clave de esa tabla es `empresa_id`, sin columna `id`, y
@@ -320,6 +333,4 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // grep contra el fuente (los cuatro archivos que ya tenían una entrada permanente arriba llevan su
   // parte temporal sumada ahí, con su propio comentario). La Task 9 verifica que no quede NINGUNA
   // línea con «lo migra la Task N de este plan».
-  { ruta: 'lib/rrhh/pendientes-server.ts', apariciones: 2 }, // lo migra la Task 8 de este plan
-  { ruta: 'lib/rrhh/buscador-server.ts', apariciones: 2 }, // lo migra la Task 8 de este plan
 ]
