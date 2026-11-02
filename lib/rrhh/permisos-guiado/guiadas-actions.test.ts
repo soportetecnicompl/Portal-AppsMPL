@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { ambitoUna } from '@/lib/empresas/ambito'
+import { ambitoUna, ambitoVarias } from '@/lib/empresas/ambito'
 import { doble } from '../pulse/doble-supabase'
 import { DATOS_INVALIDOS } from './esquemas'
 
@@ -19,6 +19,8 @@ const m = vi.hoisted(() => ({
   employeeId: '11111111-1111-4111-8111-111111111111' as string | null,
   falloGuard: null as Error | null,
   disponible: 30,
+  /** Con valor, el guard devuelve este ámbito en vez de la empresa EMP. */
+  ambito: null as unknown,
   politica: { dias: null as number | null, unidad: 'dias_habiles' },
   aristas: [] as { id: string; jefe_id: string | null }[],
   notificar: vi.fn(),
@@ -58,7 +60,7 @@ vi.mock('@/lib/rrhh/guard', async () => {
       if (m.falloGuard) throw m.falloGuard
       return {
         email: m.email, perms: buildPerms(m.role as never), alcance: { tipo: 'propio', employeeId: ANA },
-        ambito: una('55555555-5555-4555-8555-555555555555'), empresas: [], puedeVerConsolidado: false,
+        ambito: m.ambito ?? una('55555555-5555-4555-8555-555555555555'), empresas: [], puedeVerConsolidado: false,
       }
     },
     miColaboradorId: async () => m.employeeId,
@@ -108,11 +110,14 @@ beforeEach(() => {
   vi.setSystemTime(NUEVE_DE_LA_MANANA)
   doble.reiniciar()
   doble.escrituras.set('rrhh_solicitudes', { data: [{ id: S1 }], error: null })
+  // La ficha de la sesión es de la empresa activa: de ahí sale la empresa de la solicitud.
+  carga('employees', [{ empresa_id: EMP }])
   m.role = 'colaborador'
   m.email = 'ana@mpl.hn'
   m.employeeId = ANA
   m.falloGuard = null
   m.disponible = 30
+  m.ambito = null
   m.politica = { dias: null, unidad: 'dias_habiles' }
   m.aristas = []
   m.programados.length = 0
@@ -128,6 +133,42 @@ beforeEach(() => {
 afterEach(() => {
   consola.mockRestore()
   vi.useRealTimers()
+})
+
+describe('crearSolicitudGuiada: la empresa', () => {
+  it('en consolidado no escribe, y no lee nada antes de decirlo', async () => {
+    m.ambito = ambitoVarias([EMP, 'otra-empresa'])
+    const r = await crearSolicitudGuiada(HOME_OFFICE)
+    expect(r).toEqual({ ok: false, error: expect.stringContaining('consolidado') })
+    expect(doble.anotaciones).toEqual([])
+    await esperarAvisos()
+    expect(m.notificar).not.toHaveBeenCalled()
+  })
+
+  it('con una ficha que no es de la empresa activa, no crea nada', async () => {
+    // La ficha se lee POR el ámbito: la de otra empresa no vuelve.
+    carga('employees', [])
+    const r = await crearSolicitudGuiada(SALIDA)
+    expect(r).toEqual({ ok: false, error: expect.stringContaining('franja') })
+    expect(doble.de('employees', 'select')[0]!.filtros).toContain(`eq:empresa_id=${EMP}`)
+    expect(doble.escriturasHechas()).toEqual([])
+    expect(m.upserts).toEqual([])
+  })
+
+  it('las lecturas del cruce y de las vacaciones van acotadas a la empresa', async () => {
+    await crearSolicitudGuiada(DILIGENCIA)
+    for (const tabla of ['rrhh_solicitudes', 'rrhh_ausencias']) {
+      const lectura = doble.de(tabla, 'select')
+      expect(lectura, tabla).toHaveLength(1)
+      expect(lectura[0]!.filtros, tabla).toContain(`eq:empresa_id=${EMP}`)
+    }
+  })
+
+  it('la ausencia de la salida lleva la empresa de la ficha de la persona', async () => {
+    await crearSolicitudGuiada(SALIDA)
+    const filas = m.upserts[0]!.filas as { empresa_id: string }[]
+    expect(filas.map(f => f.empresa_id)).toEqual([EMP])
+  })
 })
 
 describe('crearSolicitudGuiada: la persona y lo que no se puede mandar (Review Focus 1)', () => {
@@ -220,6 +261,7 @@ describe('crearSolicitudGuiada: lo que nace', () => {
     const r = await crearSolicitudGuiada(VACACIONES)
     expect(r).toEqual({ ok: true, id: S1, estado: 'pendiente' })
     expect(insertado()).toEqual({
+      empresa_id: EMP,
       employee_id: ANA,
       solicitante_email: 'ana@mpl.hn',
       tipo: 'vacaciones',
@@ -254,6 +296,7 @@ describe('crearSolicitudGuiada: lo que nace', () => {
   it('una diligencia nace pendiente, de un solo día, con sus horas y sin días hábiles', async () => {
     expect(await crearSolicitudGuiada({ ...DILIGENCIA, dia: 'manana' })).toEqual({ ok: true, id: S1, estado: 'pendiente' })
     expect(insertado()).toEqual({
+      empresa_id: EMP,
       employee_id: ANA,
       solicitante_email: 'ana@mpl.hn',
       tipo: 'diligencia_personal',
@@ -274,6 +317,7 @@ describe('crearSolicitudGuiada: lo que nace', () => {
     const r = await crearSolicitudGuiada(SALIDA)
     expect(r).toEqual({ ok: true, id: S1, estado: 'registrada' })
     expect(insertado()).toEqual({
+      empresa_id: EMP,
       employee_id: ANA,
       solicitante_email: 'ana@mpl.hn',
       tipo: 'salida_trabajo',
@@ -309,6 +353,7 @@ describe('crearSolicitudGuiada: lo que nace', () => {
     expect(m.upserts).toEqual([{
       tabla: 'rrhh_ausencias',
       filas: [{
+        empresa_id: EMP,
         employee_id: ANA,
         fecha: '2026-10-21',
         tipo: 'salida_trabajo',
@@ -331,7 +376,7 @@ describe('crearSolicitudGuiada: lo que nace', () => {
       .toEqual({ ok: false, error: 'No se pudo registrar la salida. Inténtalo de nuevo.' })
     const borrado = doble.de('rrhh_solicitudes', 'delete')
     expect(borrado).toHaveLength(1)
-    expect(borrado[0]!.filtros).toEqual([`eq:id=${S1}`])
+    expect(borrado[0]!.filtros).toEqual([`eq:id=${S1}`, `eq:empresa_id=${EMP}`])
     await esperarAvisos()
     expect(m.notificar).not.toHaveBeenCalled()
     expect(m.revalidatePath).not.toHaveBeenCalled()

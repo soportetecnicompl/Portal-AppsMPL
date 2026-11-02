@@ -333,7 +333,7 @@ describe('cancelarTramite', () => {
     doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'permiso_especial' })], error: null })
     expect(await a.cancelarTramite(T1)).toEqual({ ok: true })
     expect(doble.escriturasHechas().map(x => `${x.tabla}:${x.op}`)).toEqual(['rrhh_tramites:update', 'rrhh_ausencias:delete'])
-    expect(doble.de('rrhh_ausencias', 'delete')[0]!.filtros).toEqual([`eq:tramite_id=${T1}`])
+    expect(doble.de('rrhh_ausencias', 'delete')[0]!.filtros).toEqual([`eq:tramite_id=${T1}`, `eq:empresa_id=${EMP}`])
   })
 
   it('si la cancelación del permiso no se aplicó, no se borra nada; si el borrado falla, la cancelación igual vale', async () => {

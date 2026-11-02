@@ -48,7 +48,7 @@ describe('leerFilasEtapaJefe', () => {
     const r = await leerFilasEtapaJefe(ctx)
     expect(r.filas.map(f => f.id)).toEqual([S1, S2])
     const filtros = doble.de('rrhh_solicitudes', 'select')[0]!.filtros
-    expect(filtros).toEqual(expect.arrayContaining(['eq:flujo=2', 'eq:estado=pendiente', `in:employee_id=[${ANA}|${BETO}]`]))
+    expect(filtros).toEqual(expect.arrayContaining(['eq:flujo=2', 'eq:estado=pendiente', 'eq:empresa_id=emp-mpl', `in:employee_id=[${ANA}|${BETO}]`]))
     expect(m.leerMandos).toHaveBeenCalledWith(ctx, [ANA, BETO])
   })
 

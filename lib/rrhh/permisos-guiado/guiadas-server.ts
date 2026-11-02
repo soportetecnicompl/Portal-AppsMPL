@@ -1,5 +1,6 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import type { Ambito } from '@/lib/empresas/ambito'
 import { fechaEnHonduras } from '@/lib/fechas'
 import { normalizarEmail, type Alcance } from '../alcance'
@@ -56,15 +57,14 @@ const hhmm = (h: string) => h.slice(0, 5)
  * lo impide (haría falta btree_gist): lo decide esta lectura. `null` si la lectura falló.
  */
 async function cruzaOtraFranja(
-  employeeId: string, fecha: string, horaDesde: string, horaHasta: string,
+  ambito: Ambito, employeeId: string, fecha: string, horaDesde: string, horaHasta: string,
 ): Promise<boolean | null> {
-  const { data, error } = await getSupabase()
-    .from('rrhh_solicitudes')
-    .select('hora_desde,hora_hasta')
+  const { data, error } = await clienteConAmbito(ambito)
+    .tabla('rrhh_solicitudes', 'hora_desde,hora_hasta')
     .eq('employee_id', employeeId)
     .eq('desde', fecha)
-    .in('tipo', TIPOS_POR_HORAS)
-    .in('estado', ESTADOS_QUE_OCUPAN)
+    .in('tipo', [...TIPOS_POR_HORAS])
+    .in('estado', [...ESTADOS_QUE_OCUPAN])
   if (error) return null
   // Dos franjas se cruzan si cada una empieza antes de que la otra termine: las contiguas no.
   return ((data ?? []) as { hora_desde: string | null; hora_hasta: string | null }[])
@@ -73,10 +73,9 @@ async function cruzaOtraFranja(
 }
 
 /** ¿Ese día ya es de vacaciones aprobadas (materializadas)? `null` si la lectura falló. */
-async function esDiaDeVacaciones(employeeId: string, fecha: string): Promise<boolean | null> {
-  const { data, error } = await getSupabase()
-    .from('rrhh_ausencias')
-    .select('id')
+async function esDiaDeVacaciones(ambito: Ambito, employeeId: string, fecha: string): Promise<boolean | null> {
+  const { data, error } = await clienteConAmbito(ambito)
+    .tabla('rrhh_ausencias', 'id')
     .eq('employee_id', employeeId)
     .eq('fecha', fecha)
     .eq('tipo', 'vacaciones')
@@ -144,7 +143,7 @@ async function preparar(datos: SolicitudGuiada, quien: Solicitante, ahora: Date)
     })
     if (!horas.ok) return horas
 
-    const cruza = await cruzaOtraFranja(quien.employeeId, fecha, datos.horaDesde, datos.horaHasta)
+    const cruza = await cruzaOtraFranja(quien.ambito, quien.employeeId, fecha, datos.horaDesde, datos.horaHasta)
     if (cruza === null) return { ok: false, error: NO_SE_PUDO_COMPROBAR }
     if (cruza) {
       return { ok: false, error: 'Ya tienes una diligencia o una salida por trabajo que se cruza con ese horario.' }
@@ -153,7 +152,7 @@ async function preparar(datos: SolicitudGuiada, quien: Solicitante, ahora: Date)
     // Una diligencia en un día de vacaciones no tiene sentido (spec §10b.7); una salida por trabajo
     // no se bloquea por eso (§10b.5).
     if (datos.tipo === 'diligencia_personal') {
-      const vacaciones = await esDiaDeVacaciones(quien.employeeId, fecha)
+      const vacaciones = await esDiaDeVacaciones(quien.ambito, quien.employeeId, fecha)
       if (vacaciones === null) return { ok: false, error: NO_SE_PUDO_COMPROBAR }
       if (vacaciones) {
         return { ok: false, error: 'Ese día tienes vacaciones aprobadas: no hace falta pedir una diligencia.' }

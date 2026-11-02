@@ -131,7 +131,7 @@ export async function rechazarTramite(id: string, motivo: unknown): Promise<Resu
   if (error) return { ok: false, error }
   // Ya rechazado: un permiso que nunca se aprobó no conserva días (sobrantes de una aprobación que no
   // llegó). Best-effort: nunca hace fallar el rechazo.
-  if (t.tipo === 'permiso_especial') await borrarDiasDePermiso(t.id)
+  if (t.tipo === 'permiso_especial') await borrarDiasDePermiso(g.ctx.ambito, t)
   avisarResolucion(g, t, 'rechazada')
   revalidatePath(RUTA, 'layout')
   return { ok: true }

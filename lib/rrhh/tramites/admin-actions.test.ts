@@ -271,7 +271,7 @@ describe('aprobarTramite', () => {
         { data: ['2026-10-16', '2026-10-19', '2026-10-20'].map(dia), error: null },
       ])
       expect(await a.aprobarTramite(T1, 'Lo siento mucho')).toEqual({ ok: true })
-      expect(doble.escriturasHechas().map(x => `${x.tabla}:${x.op}`)).toEqual(['rrhh_ausencias:insert', 'rrhh_tramites:update'])
+      expect(doble.escriturasHechas().map(x => `${x.tabla}:${x.op}`)).toEqual(['rrhh_ausencias:upsert', 'rrhh_tramites:update'])
       const u = doble.de('rrhh_tramites', 'update')[0]!
       expect(u.payload).toMatchObject({ estado: 'aprobada', ausencia_id: 'a-2026-10-16', resuelto_por_email: 'rrhh@mpl.hn', resolucion: 'Lo siento mucho' })
       expect(u.filtros).toContain('eq:estado=pendiente')
@@ -439,7 +439,7 @@ describe('rechazarTramite', () => {
       doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'permiso_especial' })], error: null })
       expect(await a.rechazarTramite(T1, 'No procede')).toEqual({ ok: true })
       expect(doble.escriturasHechas().map(x => `${x.tabla}:${x.op}`)).toEqual(['rrhh_tramites:update', 'rrhh_ausencias:delete'])
-      expect(doble.de('rrhh_ausencias', 'delete')[0]!.filtros).toEqual([`eq:tramite_id=${T1}`])
+      expect(doble.de('rrhh_ausencias', 'delete')[0]!.filtros).toEqual([`eq:tramite_id=${T1}`, `eq:empresa_id=${EMP}`])
     })
 
     it('rechazarlo avisa al solicitante, una vez y sin el motivo', async () => {

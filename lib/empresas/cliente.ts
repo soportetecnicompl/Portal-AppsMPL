@@ -60,6 +60,8 @@ interface Builder extends PromiseLike<RespuestaLista> {
   /** Negación de un operador (`.not('fecha', 'lt', d)` = fecha >= d): los rangos de fechas de las ausencias. */
   not(columna: string, operador: string, valor: unknown): Builder
   in(columna: string, valores: string[]): Builder
+  /** `.is('sueldo_confirmado', null)`: la columna todavía vacía (los permisos por confirmar). */
+  is(columna: string, valor: null): Builder
   order(columna: string, opciones?: { ascending?: boolean }): Builder
   limit(n: number): Builder
   /**

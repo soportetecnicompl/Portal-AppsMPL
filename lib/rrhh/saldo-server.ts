@@ -1,7 +1,7 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA, type Alcance } from './alcance'
-import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
+import { ambitoVarias, aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { agruparTomas, calcularSaldo, periodosDe, type Periodo, type Saldo } from './saldo'
 
@@ -51,6 +51,13 @@ interface PeriodoFila {
  * Devuelve null en vez de un saldo en cero: cero se leería como "no le quedan días", y eso es una
  * afirmación sobre sus vacaciones, no sobre los permisos de quien consulta. Los DOS filtros
  * devuelven null, y no solo el alcance — ver el corte por `emp` más abajo.
+ *
+ * ── El saldo cuenta solo lo que pasó en la empresa del ámbito ──
+ * Los períodos, las vacaciones tomadas y los motivos de las solicitudes se leen TODOS por el cliente
+ * con ámbito. Es lo que hace que el número no mienta: con las ausencias de otra empresa dentro, el
+ * saldo de quien se pide en AISA descontaría días tomados en MPL, y la persona decidiría si pide
+ * días con una cuenta que no es la suya. Una ausencia es un hecho que se queda donde ocurrió (§4 del
+ * diseño), así que el saldo de una empresa es el de lo ocurrido en ella.
  */
 export async function getSaldo(
   ambito: Ambito,
@@ -60,16 +67,13 @@ export async function getSaldo(
 ): Promise<SaldoDeColaborador | null> {
   if (!alcanzaA(alcance, employeeId)) return null
 
-  const sb = getSupabase()
   const db = clienteConAmbito(ambito)
   const qEmp = db.tabla('employees', 'start_date').eq('id', employeeId)
   const [{ data: emp }, { data: filas }, { data: ausencias }] = await Promise.all([
     qEmp.maybeSingle(),
-    sb.from('rrhh_periodos_vacaciones')
-      .select('id,numero,desde,hasta,dias_derecho,dias_iniciales')
+    db.tabla('rrhh_periodos_vacaciones', 'id,numero,desde,hasta,dias_derecho,dias_iniciales')
       .eq('employee_id', employeeId),
-    sb.from('rrhh_ausencias')
-      .select('fecha,periodo_id,solicitud_id')
+    db.tabla('rrhh_ausencias', 'fecha,periodo_id,solicitud_id')
       .eq('employee_id', employeeId)
       .eq('tipo', 'vacaciones'),
   ])
@@ -111,7 +115,7 @@ export async function getSaldo(
   const idsSolicitud = [...new Set(dias.map(a => a.solicitud_id).filter((x): x is string => !!x))]
   const motivoPorSolicitud = new Map<string, string>()
   if (idsSolicitud.length > 0) {
-    const { data: sols } = await sb.from('rrhh_solicitudes').select('id,motivo').in('id', idsSolicitud)
+    const { data: sols } = await db.tabla('rrhh_solicitudes', 'id,motivo').in('id', idsSolicitud)
     for (const s of (sols ?? []) as unknown as { id: string; motivo: string | null }[]) {
       if (s.motivo) motivoPorSolicitud.set(s.id, s.motivo)
     }
@@ -168,11 +172,13 @@ export async function getDisponible(
  * llamador. Tampoco quedó exenta en `ARCHIVOS_EXENTOS`: pasaba el guardián de rebote porque otra
  * función de este archivo usa `aplicarAmbito`, que es aprovechar el hueco de la co-ocurrencia.
  *
- * Las otras dos consultas (`rrhh_periodos_vacaciones` y `rrhh_ausencias`) siguen sin acotar porque
- * esas tablas todavía no tienen `empresa_id` —es el Incremento 3— y acotarlas por `employee_id`
- * exigiría esperar al padrón y perder el paralelo. No se filtran pero tampoco se devuelven: el
- * bucle de abajo recorre `emps`, que sí está acotado, así que del mapa de salida solo salen ids
- * del ámbito. Cuando esas tablas lleven empresa, el filtro va acá.
+ * ── Los períodos y las ausencias van por el cliente con ámbito, también en el cron ──
+ * Con ámbito, el mismo que acota el padrón. Con `null` (el cron) no hay ámbito que pasarle al
+ * cliente, que no tiene un modo sin filtro, así que se arma uno con las empresas de las personas
+ * del padrón: `ambitoVarias` de las `empresa_id` de quienes se van a calcular. Es el grupo entero en
+ * la práctica, y no deja de ser una lista explícita: una empresa sin nadie activo no entra, y no hay
+ * a quién atribuirle sus filas. Eso obliga a leer el padrón ANTES, no en paralelo con los otros dos:
+ * una ida más a la base para un cálculo diario.
  */
 export async function getSaldosDelPadron(
   hoy: string,
@@ -183,21 +189,26 @@ export async function getSaldosDelPadron(
   // Sigue con `.from()` directo a propósito: `ambito` es `Ambito | null` acá (el cron pasa
   // `null` para leer el padrón del grupo entero, ver el docstring de arriba), y `clienteConAmbito`
   // exige un `Ambito` real — no tiene un modo sin filtro para una tabla de tenant.
-  let qPadron = sb.from('employees').select('id,start_date').eq('status', 'active')
+  let qPadron = sb.from('employees').select('id,start_date,empresa_id').eq('status', 'active')
   if (ambito) qPadron = aplicarAmbito(qPadron, ambito)
-
-  const [{ data: emps, error: e1 }, { data: filas, error: e2 }, { data: ausencias, error: e3 }] =
-    await Promise.all([
-      qPadron,
-      sb.from('rrhh_periodos_vacaciones')
-        .select('id,employee_id,numero,desde,hasta,dias_derecho,dias_iniciales'),
-      // Sin `solicitud_id` ni motivos: este camino alimenta los avisos automáticos, que solo
-      // necesitan el número. Traer el libro mayor de 44 personas para leerle el último renglón
-      // sería pagar por algo que nadie va a mirar.
-      sb.from('rrhh_ausencias').select('employee_id,fecha,periodo_id').eq('tipo', 'vacaciones'),
-    ])
-
+  const { data: padron, error: e1 } = await qPadron
   if (e1) throw new Error(`No se pudo leer el padrón: ${e1.message}`)
+
+  const emps = (padron ?? []) as unknown as { id: string; start_date: string | null; empresa_id: string | null }[]
+  if (emps.length === 0) return new Map()
+
+  const ambitoDeLasFilas = ambito
+    ?? ambitoVarias(emps.map(e => e.empresa_id).filter((x): x is string => !!x))
+  const db = clienteConAmbito(ambitoDeLasFilas)
+
+  const [{ data: filas, error: e2 }, { data: ausencias, error: e3 }] = await Promise.all([
+    db.tabla('rrhh_periodos_vacaciones', 'id,employee_id,numero,desde,hasta,dias_derecho,dias_iniciales'),
+    // Sin `solicitud_id` ni motivos: este camino alimenta los avisos automáticos, que solo
+    // necesitan el número. Traer el libro mayor de 44 personas para leerle el último renglón
+    // sería pagar por algo que nadie va a mirar.
+    db.tabla('rrhh_ausencias', 'employee_id,fecha,periodo_id').eq('tipo', 'vacaciones'),
+  ])
+
   if (e2) throw new Error(`No se pudieron leer los períodos: ${e2.message}`)
   if (e3) throw new Error(`No se pudieron leer las ausencias: ${e3.message}`)
 
@@ -218,7 +229,7 @@ export async function getSaldosDelPadron(
 
   const saldos = new Map<string, SaldoDeColaborador>()
 
-  for (const emp of (emps ?? []) as unknown as { id: string; start_date: string | null }[]) {
+  for (const emp of emps) {
     const guardados = periodosPorEmpleado.get(emp.id) ?? []
 
     // Las MISMAS dos reglas que `getSaldo`, y por eso conviene leerlas juntas: los períodos

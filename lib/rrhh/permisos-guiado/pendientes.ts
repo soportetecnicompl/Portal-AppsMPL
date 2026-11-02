@@ -1,5 +1,5 @@
 import 'server-only'
-import { getSupabase } from '@/lib/supabase/server'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { alcanzaA, aplicarAlcance, type Alcance } from '../alcance'
 import { metaTipoAusencia, type EstadoSolicitud } from '../estados-solicitud'
@@ -21,9 +21,10 @@ import type { Mando } from './etapas-server'
  * que aprobó como jefe. Una lista que promete lo que la acción después niega no sirve.
  *
  * ── Sin cruzar empresas ──
- * `rrhh_solicitudes` no lleva `empresa_id`: se lee con el alcance en la consulta, y la empresa la
- * pone el padrón visible (`leerPadronVisible`, por `clienteConAmbito`). Una fila cuya persona no está
- * en el padrón del ámbito no sale. El alcance se vuelve a comprobar en memoria (doble cerrojo).
+ * `rrhh_solicitudes` se lee con el ámbito Y el alcance en la consulta (`clienteConAmbito` más
+ * `aplicarAlcance`): de qué empresas y de qué personas. Además la persona tiene que estar en el padrón
+ * visible (`leerPadronVisible`): una fila cuya persona no está en él no sale. El alcance se vuelve a
+ * comprobar en memoria (doble cerrojo).
  *
  * ── Falla cerrado ──
  * Una lectura que falla o que llega al `max_rows` de PostgREST (1000, puede venir recortada sin
@@ -69,20 +70,13 @@ export function leeConfirmaciones(perms: Pick<Perms, 'role' | 'canApprove'>): bo
   return perms.role === 'admin_rrhh' && perms.canApprove
 }
 
-/** Lo que se usa de un builder de PostgREST: estructural, como en pendientes-server (evita el TS2589). */
-interface Consulta extends PromiseLike<{ data: unknown[] | null; error: { message: string } | null }> {
-  eq(columna: string, valor: string | number): Consulta
-  in(columna: string, valores: string[]): Consulta
-  is(columna: string, valor: null): Consulta
-}
-
 /**
- * Las filas candidatas, con el alcance en la consulta. LANZA (mensaje fijo) si una lectura falla o
- * llega al tope de filas.
+ * Las filas candidatas, con el ámbito y el alcance en la consulta. LANZA (mensaje fijo) si una lectura
+ * falla o llega al tope de filas.
  */
-export async function leerFilasPorConfirmar(alcance: Alcance): Promise<FilaPorConfirmar[]> {
-  const sb = getSupabase() as unknown as { from(t: string): { select(c: string): Consulta } }
-  const base = () => sb.from('rrhh_solicitudes').select(COLUMNAS).eq('flujo', 2)
+export async function leerFilasPorConfirmar(ambito: Ambito, alcance: Alcance): Promise<FilaPorConfirmar[]> {
+  const db = clienteConAmbito(ambito)
+  const base = () => db.tabla('rrhh_solicitudes', COLUMNAS).eq('flujo', '2')
   const [etapaRrhh, sueldo] = await Promise.all([
     aplicarAlcance(base().eq('estado', 'pendiente_rrhh'), alcance, 'employee_id'),
     aplicarAlcance(
@@ -94,7 +88,7 @@ export async function leerFilasPorConfirmar(alcance: Alcance): Promise<FilaPorCo
   const filas: FilaPorConfirmar[] = []
   for (const r of [etapaRrhh, sueldo]) {
     if (r.error) throw new Error(NO_SE_PUDO)
-    const data = (r.data ?? []) as unknown as FilaPorConfirmar[]
+    const data = (r.data ?? []) as FilaPorConfirmar[]
     if (data.length >= TOPE_FILAS) throw new Error(NO_SE_PUDO)
     filas.push(...data)
   }
@@ -102,7 +96,7 @@ export async function leerFilasPorConfirmar(alcance: Alcance): Promise<FilaPorCo
 }
 
 /**
- * La etapa del jefe: las guiadas en `pendiente`, con el alcance en la consulta, y la cadena de mando
+ * La etapa del jefe: las guiadas en `pendiente`, con el ámbito y el alcance en la consulta, y la cadena de mando
  * de cada persona (para decidir con `porConfirmar`). LANZA (mensaje fijo, propio) si la lectura
  * falla o llega al tope; una cadena sin comprobar degrada solo su fila y marca `incompleto`.
  */
@@ -112,14 +106,13 @@ export async function leerFilasEtapaJefe(actor: {
   alcance: Alcance
   perms: { role: RrhhRole; canApprove: boolean }
 }): Promise<{ filas: FilaPorConfirmar[]; mandos: Map<string, Mando>; incompleto: boolean }> {
-  const sb = getSupabase() as unknown as { from(t: string): { select(c: string): Consulta } }
   const r = await aplicarAlcance(
-    sb.from('rrhh_solicitudes').select(COLUMNAS).eq('flujo', 2).eq('estado', 'pendiente'),
+    clienteConAmbito(actor.ambito).tabla('rrhh_solicitudes', COLUMNAS).eq('flujo', '2').eq('estado', 'pendiente'),
     actor.alcance,
     'employee_id',
   )
   if (r.error) throw new Error(NO_SE_PUDO_JEFE)
-  const filas = (r.data ?? []) as unknown as FilaPorConfirmar[]
+  const filas = (r.data ?? []) as FilaPorConfirmar[]
   if (filas.length >= TOPE_FILAS) throw new Error(NO_SE_PUDO_JEFE)
   if (filas.length === 0) return { filas, mandos: new Map(), incompleto: false }
 
@@ -202,7 +195,7 @@ export async function getConfirmacionesPendientes(): Promise<ConfirmacionPendien
   const ctx = await requireRrhhPerms()
   if (!leeConfirmaciones(ctx.perms)) return []
 
-  const filas = await leerFilasPorConfirmar(ctx.alcance)
+  const filas = await leerFilasPorConfirmar(ctx.ambito, ctx.alcance)
   if (filas.length === 0) return []
 
   let nombres: Awaited<ReturnType<typeof leerPadronVisible>>

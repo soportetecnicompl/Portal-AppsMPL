@@ -228,7 +228,7 @@ export async function cancelarTramite(id: string): Promise<Resultado> {
   const error = await cancelarTramiteEn(g.ctx.ambito, t.id, g.employeeId, g.ctx.email)
   // Ya cancelado: un permiso que nunca se aprobó no conserva días en el calendario (los sobrantes de
   // una aprobación que no llegó). Best-effort, y solo si la cancelación se aplicó.
-  if (!error && t.tipo === 'permiso_especial') await borrarDiasDePermiso(t.id)
+  if (!error && t.tipo === 'permiso_especial') await borrarDiasDePermiso(g.ctx.ambito, t)
   revalidatePath(RUTA, 'layout')
   if (error) return { ok: false, error }
   return { ok: true }

@@ -21,6 +21,13 @@ export interface RespuestaDeEscritura {
 }
 
 /**
+ * El mensaje de una escritura acotada que no tocó ninguna fila. Exportado para que quien necesita
+ * distinguir «el filtro no encontró la fila» de «la base falló» (el estado que cambió mientras tanto,
+ * en los permisos por etapas) compare contra el MISMO texto en vez de copiarlo.
+ */
+export const mensajeSinFilas = (sujeto: string) => `${sujeto} no existe o está fuera de tu ámbito`
+
+/**
  * El mensaje de error de una escritura acotada, o `null` si de verdad escribió.
  *
  * Devuelve una cadena y no un `Resultado` porque en este repo conviven dos formas del resultado de
@@ -41,7 +48,7 @@ export function errorDeEscrituraAcotada(
 ): string | null {
   if (respuesta.error) return respuesta.error.message
   if (!respuesta.data || respuesta.data.length === 0) {
-    return `${sujeto} no existe o está fuera de tu ámbito`
+    return mensajeSinFilas(sujeto)
   }
   return null
 }

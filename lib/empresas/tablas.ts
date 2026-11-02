@@ -199,9 +199,9 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // `Ambito | null` y el cron le pasa `null` para poder calcular los saldos de TODO el padrón
   // antes de repartir avisos. Sin `clienteConAmbito` no hay forma de pedirle un modo sin filtro.
   //
-  // TEMPORAL: además de esa consulta permanente, el archivo tiene 5 de las seis tablas de ausencias
-  // (Incremento 3) sin migrar: lo migra la Task 7 de este plan. Al migrarlas, esta entrada baja de 6 a 1.
-  { ruta: 'lib/rrhh/saldo-server.ts', apariciones: 6 },
+  // Los períodos y las ausencias de ese mismo cálculo SÍ van por `clienteConAmbito`: con el ámbito dado,
+  // o —en el cron— con uno armado desde las empresas de las personas del padrón (ver el docstring).
+  { ruta: 'lib/rrhh/saldo-server.ts', apariciones: 1 },
   //
   // `mezclarRondasVencidas` (Pulse): el tercer paso del cron de avisos diarios. Lista las rondas
   // terminadas y sin mezclar de TODAS las empresas para llamar a `rrhh_pulse_mezclar`; no hay
@@ -213,10 +213,7 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // no de quien pregunta: con el ámbito del actor, un jefe de otra empresa contaría como "sin jefe" y
   // admin_rrhh resolvería la etapa de jefe que no le toca. Mismo argumento que `getEmployeeIdsPorEmails`
   // en `guard.ts`: no devuelve datos de nadie. El solicitante sí se lee con ámbito (etapas-server.ts).
-  //
-  // TEMPORAL: además de esa consulta permanente, el archivo tiene 2 de las seis tablas de ausencias
-  // (Incremento 3) sin migrar: lo migra la Task 7 de este plan. Al migrarlas, esta entrada baja de 3 a 1.
-  { ruta: 'lib/rrhh/permisos-guiado/guiadas-server.ts', apariciones: 3 },
+  { ruta: 'lib/rrhh/permisos-guiado/guiadas-server.ts', apariciones: 1 },
   //
   // La cola de eventos de Google Calendar (permisos guiados). Corre DESPUÉS de responder (`after()`) y
   // desde el cron diario, sin sesión ni ámbito. Tres consultas sin ámbito, a propósito:
@@ -323,12 +320,6 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // grep contra el fuente (los cuatro archivos que ya tenían una entrada permanente arriba llevan su
   // parte temporal sumada ahí, con su propio comentario). La Task 9 verifica que no quede NINGUNA
   // línea con «lo migra la Task N de este plan».
-  { ruta: 'lib/rrhh/tramites/permiso-server.ts', apariciones: 6 }, // lo migra la Task 7 de este plan
-  { ruta: 'lib/rrhh/permisos-guiado/etapas-server.ts', apariciones: 5 }, // lo migra la Task 7 de este plan
-  { ruta: 'lib/rrhh/permisos-guiado/guiadas-actions.ts', apariciones: 2 }, // lo migra la Task 7 de este plan
-  { ruta: 'lib/rrhh/permisos-guiado/pendientes.ts', apariciones: 2 }, // lo migra la Task 7 de este plan
-  { ruta: 'lib/rrhh/permisos-guiado/ausencias-server.ts', apariciones: 1 }, // lo migra la Task 7 de este plan
-  { ruta: 'app/portales/rrhh/vacaciones/carga/page.tsx', apariciones: 1 }, // lo migra la Task 7 de este plan
   { ruta: 'lib/rrhh/pendientes-server.ts', apariciones: 2 }, // lo migra la Task 8 de este plan
   { ruta: 'lib/rrhh/buscador-server.ts', apariciones: 2 }, // lo migra la Task 8 de este plan
 ]

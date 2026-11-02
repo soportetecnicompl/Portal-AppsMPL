@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { ambitoVarias } from '@/lib/empresas/ambito'
 import { doble } from '../pulse/doble-supabase'
 
 /**
@@ -15,6 +17,8 @@ const R1 = '44444444-4444-4444-8444-444444444444'
 const R2 = '55555555-5555-4555-8555-555555555555'
 const S1 = '66666666-6666-4666-8666-666666666666'
 const S_NO = '77777777-7777-4777-8777-777777777777'
+/** La empresa activa del guard simulado. */
+const EMP = '88888888-8888-4888-8888-888888888888'
 
 const m = vi.hoisted(() => ({
   ErrorRrhh: class ErrorRrhh extends Error {
@@ -30,6 +34,8 @@ const m = vi.hoisted(() => ({
   aristasLanzan: null as Error | null,
   falloGuard: null as Error | null,
   disponible: 30,
+  /** Con valor, el guard devuelve este ámbito en vez de la empresa EMP. */
+  ambito: null as unknown,
   getDisponible: vi.fn(),
   notificar: vi.fn(),
   revalidatePath: vi.fn(),
@@ -71,7 +77,7 @@ vi.mock('@/lib/rrhh/guard', async () => {
         ? alcanceTodos()
         : m.role === 'jefatura' ? alcanceEquipo(m.equipo) : alcancePropio(m.propio)
       return {
-        email: m.email, perms, alcance, ambito: ambitoUna('88888888-8888-4888-8888-888888888888'),
+        email: m.email, perms, alcance, ambito: m.ambito ?? ambitoUna('88888888-8888-4888-8888-888888888888'),
         empresas: [], puedeVerConsolidado: false,
       }
     },
@@ -106,7 +112,7 @@ const AHORA = new Date('2026-10-21T15:00:00Z')
 
 type Fila = Record<string, unknown>
 const fila = (extra: Fila = {}): Fila => ({
-  id: S1, employee_id: ANA, tipo: 'vacaciones', estado: 'pendiente', flujo: 2,
+  id: S1, empresa_id: EMP, employee_id: ANA, tipo: 'vacaciones', estado: 'pendiente', flujo: 2,
   desde: '2026-11-02', hasta: '2026-11-04', dias_habiles: 3, hora_desde: null, hora_hasta: null,
   solicitante_email: 'ana@mpl.hn', sueldo_propuesto: null, sueldo_confirmado: null,
   jefe_aprobo_email: null, ...extra,
@@ -154,6 +160,7 @@ beforeEach(() => {
   doble.reiniciar()
   como('jefa')
   m.canApprove = null
+  m.ambito = null
   m.ids = { 'ana@mpl.hn': ANA, 'jefa@mpl.hn': JEFA, 'otro@mpl.hn': OTRO, 'rrhh1@mpl.hn': R1, 'rrhh2@mpl.hn': R2 }
   // Ana depende de Jefa; Otro, R1 y R2 no tienen jefe.
   m.aristas = [
@@ -182,6 +189,71 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+describe('el ámbito: de qué empresas', () => {
+  const ACCIONES: [string, () => Promise<unknown>][] = [
+    ['aprobarComoJefe', () => aprobarComoJefe(S1)],
+    ['aprobarComoRrhh', () => aprobarComoRrhh(S1)],
+    ['confirmarSueldo', () => confirmarSueldo(S1, 'con_sueldo')],
+    ['rechazarGuiada', () => rechazarGuiada(S1, 'no')],
+    ['cancelarGuiada', () => cancelarGuiada(S1)],
+  ]
+
+  it.each(ACCIONES)('%s en consolidado no lee ni escribe nada', async (_nombre, correr) => {
+    m.ambito = ambitoVarias([EMP, 'otra-empresa'])
+    como('rrhh1')
+    const r = await correr()
+    expect(r).toEqual({ ok: false, error: expect.stringContaining('consolidado') })
+    expect(doble.anotaciones).toEqual([])
+    expect(m.getDisponible).not.toHaveBeenCalled()
+    expect(m.upserts).toEqual([])
+  })
+
+  it('el rechazo del consolidado va ANTES de leer la solicitud, en el fuente', () => {
+    const fuente = readFileSync('lib/rrhh/permisos-guiado/etapas-actions.ts', 'utf8')
+    const cuerpo = fuente.slice(fuente.indexOf('async function preparar('), fuente.indexOf('function decidirEtapa('))
+    const rechazo = cuerpo.indexOf('motivoSinEmpresaActiva(ctx.ambito)')
+    expect(rechazo).toBeGreaterThan(-1)
+    expect(rechazo).toBeLessThan(cuerpo.indexOf('leerFilaGuiada('))
+    expect(rechazo).toBeLessThan(cuerpo.indexOf('leerMando('))
+    // Y las cinco acciones entran por ahí: ninguna lee ni escribe sin pasar por `preparar`.
+    for (const [nombre] of ACCIONES) {
+      const accion = fuente.slice(fuente.indexOf(`export async function ${nombre}(`))
+      const hasta = accion.indexOf('export async function ', 10)
+      const c = hasta > -1 ? accion.slice(0, hasta) : accion
+      expect(c, nombre).toContain('await preparar(')
+      expect(c.indexOf('await preparar('), nombre).toBeLessThan(
+        Math.min(...['escribirSiSigue(', 'borrarAusencias(', 'materializarDias(', 'escribirAusenciasPorHoras(']
+          .map(e => c.indexOf(e)).filter(i => i > -1).concat([Infinity])),
+      )
+    }
+  })
+
+  it('la solicitud se lee por el ámbito y por el alcance', async () => {
+    await aprobarComoJefe(S1)
+    const lectura = doble.de('rrhh_solicitudes', 'select')[0]!
+    expect(lectura.filtros).toEqual(expect.arrayContaining([`eq:id=${S1}`, `eq:empresa_id=${EMP}`, `in:employee_id=[${JEFA}|${ANA}]`]))
+  })
+
+  it('una solicitud de otra empresa (el doble no filtra) es inexistente y no se escribe nada', async () => {
+    conFila({ empresa_id: 'otra-empresa' })
+    expect(await aprobarComoJefe(S1)).toEqual({ ok: false, error: NO_EXISTE })
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('las ausencias de RRHH llevan la empresa de la solicitud y el borrado va acotado a ella', async () => {
+    como('rrhh1')
+    conFila({ estado: 'pendiente_rrhh', jefe_aprobo_email: 'jefa@mpl.hn' })
+    expect(await aprobarComoRrhh(S1)).toEqual({ ok: true })
+    for (const u of m.upserts) {
+      expect((u.filas as { empresa_id: string }[]).every(f => f.empresa_id === EMP)).toBe(true)
+    }
+    await cancelarGuiada(S1)
+    for (const b of doble.de('rrhh_ausencias', 'delete')) {
+      expect(b.filtros).toEqual([`eq:solicitud_id=${S1}`, `eq:empresa_id=${EMP}`])
+    }
+  })
+})
+
 describe('etapa del jefe', () => {
   it('jefe aprueba vacaciones y queda pendiente_rrhh', async () => {
     expect(await aprobarComoJefe(S1)).toEqual({ ok: true })
@@ -191,7 +263,7 @@ describe('etapa del jefe', () => {
       estado: 'pendiente_rrhh', jefe_aprobo_email: 'jefa@mpl.hn', jefe_resolvio_el: AHORA.toISOString(),
     })
     // Escrito con condición: solo si sigue pendiente y es guiada.
-    expect(updates()[0]!.filtros).toEqual([`eq:id=${S1}`, 'eq:estado=pendiente', 'eq:flujo=2'])
+    expect(updates()[0]!.filtros).toEqual([`eq:id=${S1}`, 'eq:estado=pendiente', 'eq:flujo=2', `eq:empresa_id=${EMP}`])
     // Sin ausencias todavía: la etapa de RRHH no pasó.
     expect(ausencias()).toEqual([])
 
@@ -242,7 +314,7 @@ describe('etapa del jefe', () => {
     const franja = {
       tabla: 'rrhh_ausencias',
       filas: [{
-        employee_id: ANA, fecha: '2026-10-21', tipo: 'diligencia_personal', hora_desde: '10:00:00',
+        empresa_id: EMP, employee_id: ANA, fecha: '2026-10-21', tipo: 'diligencia_personal', hora_desde: '10:00:00',
         hora_hasta: '12:00:00', origen: 'solicitud', solicitud_id: S1, periodo_id: null,
         registrado_por_email: 'jefa@mpl.hn',
       }],
@@ -307,7 +379,7 @@ describe('etapa de RRHH', () => {
     expect(m.upserts[0]).toEqual({
       tabla: 'rrhh_ausencias',
       filas: ['2026-11-02', '2026-11-03', '2026-11-04'].map(fecha => ({
-        employee_id: ANA, fecha, tipo: 'vacaciones', hora_desde: null, hora_hasta: null,
+        empresa_id: EMP, employee_id: ANA, fecha, tipo: 'vacaciones', hora_desde: null, hora_hasta: null,
         origen: 'solicitud', solicitud_id: S1, periodo_id: null, registrado_por_email: 'rrhh1@mpl.hn',
       })),
       opciones: { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true },
@@ -316,7 +388,7 @@ describe('etapa de RRHH', () => {
     expect(updates()[0]!.payload).toEqual({
       estado: 'aprobada', aprobador_email: 'rrhh1@mpl.hn', resuelto_el: AHORA.toISOString(),
     })
-    expect(updates()[0]!.filtros).toEqual([`eq:id=${S1}`, 'eq:estado=pendiente_rrhh', 'eq:flujo=2'])
+    expect(updates()[0]!.filtros).toEqual([`eq:id=${S1}`, 'eq:estado=pendiente_rrhh', 'eq:flujo=2', `eq:empresa_id=${EMP}`])
     // Revalida el saldo con el ámbito y el alcance del actor, a la fecha de Honduras.
     expect(m.getDisponible).toHaveBeenCalledTimes(1)
     expect(m.getDisponible.mock.calls[0]![2]).toBe(ANA)
@@ -450,7 +522,7 @@ describe('RRHH confirma el sueldo de una diligencia', () => {
     expect(await confirmarSueldo(S1, 'sin_sueldo')).toEqual({ ok: true })
     expect(updates()).toHaveLength(1)
     expect(updates()[0]!.payload).toEqual({ sueldo_confirmado: 'sin_sueldo' })
-    expect(updates()[0]!.filtros).toEqual([`eq:id=${S1}`, 'eq:estado=aprobada', 'eq:flujo=2'])
+    expect(updates()[0]!.filtros).toEqual([`eq:id=${S1}`, 'eq:estado=aprobada', 'eq:flujo=2', `eq:empresa_id=${EMP}`])
     expect(ausencias()).toEqual([])
   })
 
@@ -664,7 +736,7 @@ describe('carreras y errores', () => {
     expect(m.upserts).toHaveLength(1)
     const borrados = doble.de('rrhh_ausencias', 'delete')
     expect(borrados).toHaveLength(1)
-    expect(borrados[0]!.filtros).toEqual([`eq:solicitud_id=${S1}`])
+    expect(borrados[0]!.filtros).toEqual([`eq:solicitud_id=${S1}`, `eq:empresa_id=${EMP}`])
     await esperarAvisos()
     expect(m.notificar).not.toHaveBeenCalled()
 
@@ -767,7 +839,7 @@ describe('rechazar', () => {
       estado: 'rechazada', aprobador_email: 'jefa@mpl.hn', resolucion: 'Hay cierre de mes',
       resuelto_el: AHORA.toISOString(),
     })
-    expect(updates()[0]!.filtros).toEqual([`eq:id=${S1}`, 'eq:estado=pendiente', 'eq:flujo=2'])
+    expect(updates()[0]!.filtros).toEqual([`eq:id=${S1}`, 'eq:estado=pendiente', 'eq:flujo=2', `eq:empresa_id=${EMP}`])
     await esperarAvisos()
     const aviso = m.notificar.mock.calls[0][0]
     expect(aviso).toMatchObject({ aviso: { tipo: 'solicitud_resuelta', resultado: 'rechazada' }, solicitanteEmail: 'ana@mpl.hn' })
@@ -782,7 +854,7 @@ describe('rechazar', () => {
     // Una aprobación de RRHH a medias pudo dejar ausencias: se borran ANTES del estado.
     const escrituras = doble.escriturasHechas()
     expect(escrituras.map(a => `${a.tabla}:${a.op}`)).toEqual(['rrhh_ausencias:delete', 'rrhh_solicitudes:update'])
-    expect(escrituras[0]!.filtros).toEqual([`eq:solicitud_id=${S1}`])
+    expect(escrituras[0]!.filtros).toEqual([`eq:solicitud_id=${S1}`, `eq:empresa_id=${EMP}`])
 
     doble.reiniciar()
     carga('employees', EMPLEADOS)
@@ -812,13 +884,13 @@ describe('cancelar', () => {
       conFila({ estado })
       expect(await cancelarGuiada(S1)).toEqual({ ok: true })
       expect(updates()[0]!.payload).toEqual({ estado: 'cancelada' })
-      expect(updates()[0]!.filtros).toEqual([`eq:id=${S1}`, `eq:estado=${estado}`, 'eq:flujo=2'])
+      expect(updates()[0]!.filtros).toEqual([`eq:id=${S1}`, `eq:estado=${estado}`, 'eq:flujo=2', `eq:empresa_id=${EMP}`])
       // Antes del estado (una aprobación a medias pudo dejarlas) y después (una que escribió en el medio).
       const escrituras = doble.escriturasHechas()
       expect(escrituras.map(a => `${a.tabla}:${a.op}`))
         .toEqual(['rrhh_ausencias:delete', 'rrhh_solicitudes:update', 'rrhh_ausencias:delete'])
-      expect(escrituras[0]!.filtros).toEqual([`eq:solicitud_id=${S1}`])
-      expect(escrituras[2]!.filtros).toEqual([`eq:solicitud_id=${S1}`])
+      expect(escrituras[0]!.filtros).toEqual([`eq:solicitud_id=${S1}`, `eq:empresa_id=${EMP}`])
+      expect(escrituras[2]!.filtros).toEqual([`eq:solicitud_id=${S1}`, `eq:empresa_id=${EMP}`])
     }
     // Si el segundo borrado falla, la cancelación ya quedó escrita: se informa ok.
     doble.reiniciar()
@@ -860,7 +932,7 @@ describe('cancelar', () => {
     const escrituras = doble.escriturasHechas()
     expect(escrituras.map(a => `${a.tabla}:${a.op}`))
       .toEqual(['rrhh_ausencias:delete', 'rrhh_solicitudes:update', 'rrhh_ausencias:delete'])
-    expect(escrituras[0]!.filtros).toEqual([`eq:solicitud_id=${S1}`])
+    expect(escrituras[0]!.filtros).toEqual([`eq:solicitud_id=${S1}`, `eq:empresa_id=${EMP}`])
     expect(escrituras[1]!.filtros).toContain('eq:estado=aprobada')
 
     // El jefe que aprobó la diligencia también la cancela, con sus ausencias.

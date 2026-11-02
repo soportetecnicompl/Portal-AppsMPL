@@ -252,7 +252,7 @@ describe('getPorResolver con los permisos guiados', () => {
     expect(r.items.find(i => i.clave === `solicitud:${G2}`)).toMatchObject({
       etiqueta: 'Sueldo por confirmar', detalle: 'Diligencia personal · 2026-10-21',
     })
-    expect(guiadas.filas).toHaveBeenCalledWith(alcanceTodos())
+    expect(guiadas.filas).toHaveBeenCalledWith(AMBITO, alcanceTodos())
     expect(await contarPendientesDe(ctxDe('admin_rrhh'), null, '2026-10-16')).toBe(5)
   })
 

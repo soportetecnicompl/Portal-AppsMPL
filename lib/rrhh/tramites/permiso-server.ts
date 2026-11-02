@@ -1,7 +1,6 @@
 import 'server-only'
-import { getSupabase } from '@/lib/supabase/server'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
-import { alcanzaAEmpresa, type Ambito } from '@/lib/empresas/ambito'
+import { alcanzaAEmpresa, ambitoUna, type Ambito } from '@/lib/empresas/ambito'
 import { fechaEnHonduras } from '@/lib/fechas'
 import { aniosIncompletos } from '../habiles'
 import { getPoliticas } from '../politicas'
@@ -32,8 +31,10 @@ import { leerPermiso, type FilaTramite, type TipoPermisoEspecial, type UnidadPer
  *      y el update, o falló su `deshacer`), se borran primero: sigue pendiente, así que la base lo deja.
  *      Así un reintento nunca choca con fechas viejas (por ejemplo, de antes de un feriado nuevo). Si ese
  *      borrado falla, no se escribe nada más.
- *   2b. Todas las ausencias del rango, en UN insert (atómico: o entran todas o ninguna). Si el insert
- *      falla no se borra nada: no escribió nada.
+ *   2b. Todas las ausencias del rango, en UN upsert con `ignoreDuplicates` (atómico: o entran todas o
+ *      ninguna). Si falla no se borra nada: no escribió nada. Una fila que ya existía con esa clave no
+ *      se toca (un `DO UPDATE` no tiene WHERE de ámbito): el paso 3 comprueba que las del trámite sean
+ *      exactamente las del rango, así que una que quedó sin escribir deshace en vez de pasar.
  *   3. Se releen las del trámite: tienen que ser EXACTAMENTE las fechas del rango.
  *   4. Recién ahí la aprobación: UN update con `estado = 'pendiente'` y el tipo en el WHERE, con todos
  *      los campos juntos y el ancla.
@@ -53,6 +54,14 @@ import { leerPermiso, type FilaTramite, type TipoPermisoEspecial, type UnidadPer
  * DESPLIEGUE: la migración 20261017000000_rrhh_tramites_ausencia_huerfana.sql se corre ANTES de desplegar
  * este PR. Sin ella, los días de un permiso rechazado o cancelado no se pueden borrar y quedan en el
  * calendario como ausencias reales.
+ *
+ * ── Empresa ──
+ * Las ausencias son de la empresa del TRÁMITE, no de la «activa»: Trámites escribe también en el
+ * consolidado (`insertarEnEmpresa`), y `borrarDonde` lanza ahí. Por eso las escrituras de días van por
+ * `clienteConAmbito(ambitoUna(t.empresa_id))`, un ámbito más angosto que el del actor y siempre dentro
+ * de él (`alcanzaAEmpresa` se comprueba antes). La única lectura que mira más allá es la de los choques
+ * de calendario, que usa el ámbito del actor: ve las ausencias de la persona en todas las empresas que
+ * él alcanza.
  *
  * La consola nunca recibe ids, fechas, nombres ni correos.
  */
@@ -79,6 +88,8 @@ const SALE_ANTES: Fallo = {
 const NO_REGISTRO: Fallo = { ok: false, error: 'No se pudieron registrar los días del permiso. Inténtalo de nuevo.' }
 const TIPO_AUSENCIA = 'permiso_con_sueldo'
 const ORIGEN = 'directa'
+/** El índice único de las ausencias: un `DO NOTHING` sobre él es lo que hace idempotente el alta. */
+const CONFLICTO_AUSENCIA = { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true } as const
 
 export async function getTiposPermisoEspecial(): Promise<TipoPermisoEspecial[]> {
   return tiposPermisoEspecial(await getPoliticas())
@@ -131,30 +142,36 @@ const comoMensaje = (e: unknown): string => (e instanceof Error ? e.message : 'e
  * Deshace los días de una aprobación que no llegó. Best-effort: solo registra mensajes. Ver la
  * cabecera: con el trámite aprobado no se borra nada.
  */
-async function deshacer(ambito: Ambito, tramiteId: string): Promise<void> {
+async function deshacer(ambito: Ambito, t: DiasDeTramite): Promise<void> {
   try {
-    const actual = await getTramite(ambito, tramiteId)
+    const actual = await getTramite(ambito, t.id)
     if (actual?.estado === 'aprobada') return
   } catch (e) {
     // Sin saber el estado, igual se intenta: la base no deja borrar los días de un permiso aprobado.
     console.error('Trámites: no se pudo releer un permiso antes de deshacer sus días:', comoMensaje(e))
   }
-  await borrarDiasDePermiso(tramiteId)
+  await borrarDiasDePermiso(ambito, t)
 }
+
+/** Del trámite, lo que hace falta para tocar sus días: el id y la empresa donde ocurrieron. */
+export type DiasDeTramite = Pick<FilaTramite, 'id' | 'empresa_id'>
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /**
- * Borra los días (`rrhh_ausencias`) colgados de un permiso que no se aprobó: solo por su `tramite_id`.
- * La llaman `deshacer` y las acciones de rechazar y cancelar un permiso especial, DESPUÉS de que su
+ * Borra los días (`rrhh_ausencias`) colgados de un permiso que no se aprobó: solo por su `tramite_id`
+ * y en la empresa del trámite, que tiene que estar en el ámbito. La llaman `deshacer` y las acciones de rechazar y cancelar un permiso especial, DESPUÉS de que su
  * update se aplicó. Best-effort: nunca lanza ni hace fallar a quien llama, y la consola recibe solo el
  * mensaje de la base. La base no deja borrar los de un trámite aprobado (migración 20261017000000).
  */
-export async function borrarDiasDePermiso(tramiteId: string): Promise<void> {
-  if (typeof tramiteId !== 'string' || !UUID.test(tramiteId)) return
+export async function borrarDiasDePermiso(ambito: Ambito, t: DiasDeTramite): Promise<void> {
+  if (typeof t.id !== 'string' || !UUID.test(t.id)) return
+  // El trámite ya se leyó con este ámbito: si su empresa no lo alcanza, no es de quien llama.
+  if (!alcanzaAEmpresa(ambito, t.empresa_id)) return
   try {
-    const { error } = await getSupabase().from('rrhh_ausencias').delete().eq('tramite_id', tramiteId.toLowerCase())
-    if (error) console.error('Trámites: no se pudieron borrar los días de un permiso no aprobado:', error.message)
+    const error = await clienteConAmbito(ambitoUna(t.empresa_id))
+      .borrarDonde('rrhh_ausencias', { tramite_id: t.id.toLowerCase() })
+    if (error) console.error('Trámites: no se pudieron borrar los días de un permiso no aprobado:', error)
   } catch (e) {
     console.error('Trámites: no se pudieron borrar los días de un permiso no aprobado:', comoMensaje(e))
   }
@@ -182,10 +199,12 @@ export async function aprobarPermisoEn(p: {
   const persona = await comprobarPersona(p.ambito, t, fechaEnHonduras(p.ahora), fechas[fechas.length - 1]!)
   if (persona) return persona
 
-  const sb = getSupabase()
+  // Los días son de la empresa del trámite (ya comprobada contra el ámbito); los choques se miran con el
+  // ámbito entero del actor. Ver «Empresa» en la cabecera.
+  const db = clienteConAmbito(ambitoUna(t.empresa_id))
   const delRango = new Set(fechas)
-  const { data: existentes, error: e1 } = await sb
-    .from('rrhh_ausencias').select(COLUMNAS_AUSENCIA).eq('employee_id', t.employee_id).in('fecha', fechas)
+  const { data: existentes, error: e1 } = await clienteConAmbito(p.ambito)
+    .tabla('rrhh_ausencias', COLUMNAS_AUSENCIA).eq('employee_id', t.employee_id).in('fecha', fechas)
   if (e1) throw new Error(`No se pudieron leer las ausencias: ${e1.message}`)
   // Doble cerrojo: solo cuentan las filas de esta persona y de estas fechas.
   const filas = ((existentes ?? []) as FilaAusencia[]).filter(a => a.employee_id === t.employee_id && delRango.has(a.fecha))
@@ -195,36 +214,36 @@ export async function aprobarPermisoEn(p: {
   }
 
   // 2. Lo que quedó de un intento anterior se borra primero (el trámite sigue pendiente).
-  const { data: previas, error: e2 } = await sb.from('rrhh_ausencias').select('id,tramite_id').eq('tramite_id', t.id)
+  const { data: previas, error: e2 } = await db.tabla('rrhh_ausencias', 'id,tramite_id').eq('tramite_id', t.id)
   if (e2) throw new Error(`No se pudieron leer las ausencias del permiso: ${e2.message}`)
   if (((previas ?? []) as { tramite_id: string | null }[]).some(a => a.tramite_id === t.id)) {
-    const { error } = await sb.from('rrhh_ausencias').delete().eq('tramite_id', t.id)
+    const error = await db.borrarDonde('rrhh_ausencias', { tramite_id: t.id })
     if (error) {
-      console.error('Trámites: no se pudieron borrar los días de un intento anterior de un permiso:', error.message)
+      console.error('Trámites: no se pudieron borrar los días de un intento anterior de un permiso:', error)
       return NO_REGISTRO
     }
   }
 
-  // 2b. Todas, en un solo insert (el trigger exige que el trámite siga pendiente).
-  const { error: eInsert } = await sb.from('rrhh_ausencias').insert(fechas.map(fecha => ({
+  // 2b. Todas, en un solo upsert que no pisa (el trigger exige que el trámite siga pendiente).
+  const eAlta = await db.upsertarEnEmpresa('rrhh_ausencias', t.empresa_id, fechas.map(fecha => ({
     employee_id: t.employee_id, fecha, tipo: TIPO_AUSENCIA, origen: ORIGEN, tramite_id: t.id,
     registrado_por_email: p.email, notas: `Permiso especial: ${datos.etiqueta}`,
-  })))
-  if (eInsert) {
-    console.error('Trámites: no se pudieron registrar los días de un permiso:', eInsert.message)
+  })), CONFLICTO_AUSENCIA)
+  if (eAlta) {
+    console.error('Trámites: no se pudieron registrar los días de un permiso:', eAlta)
     return NO_REGISTRO
   }
 
   // 3. Las del trámite tienen que ser exactamente las del rango.
-  const { data: creadas, error: e3 } = await sb
-    .from('rrhh_ausencias').select(COLUMNAS_AUSENCIA).eq('tramite_id', t.id).order('fecha')
+  const { data: creadas, error: e3 } = await db
+    .tabla('rrhh_ausencias', COLUMNAS_AUSENCIA).eq('tramite_id', t.id).order('fecha')
   const mias = ((creadas ?? []) as FilaAusencia[])
     .filter(a => a.tramite_id === t.id)
     .sort((x, y) => x.fecha.localeCompare(y.fecha))
   const exactas = mias.length === fechas.length && mias.every((a, i) => a.fecha === fechas[i] && esDelTramite(a, t))
   if (e3 || !exactas) {
     if (e3) console.error('Trámites: no se pudieron releer los días de un permiso:', e3.message)
-    await deshacer(p.ambito, t.id)
+    await deshacer(p.ambito, t)
     return NO_REGISTRO
   }
 
@@ -242,11 +261,11 @@ export async function aprobarPermisoEn(p: {
       datos: corrido ? { ...t.datos, hasta, hastaPedido: datos.hasta } : { ...t.datos, hasta },
     }, 'El trámite', { estado: 'pendiente', tipo: 'permiso_especial' })
   } catch (e) {
-    await deshacer(p.ambito, t.id)
+    await deshacer(p.ambito, t)
     throw e
   }
   if (error) {
-    await deshacer(p.ambito, t.id)
+    await deshacer(p.ambito, t)
     return { ok: false, error: traducirError(error) }
   }
   return corrido

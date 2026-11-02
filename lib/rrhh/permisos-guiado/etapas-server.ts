@@ -1,7 +1,7 @@
 import 'server-only'
-import { getSupabase } from '@/lib/supabase/server'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
-import type { Ambito } from '@/lib/empresas/ambito'
+import { alcanzaAEmpresa, type Ambito } from '@/lib/empresas/ambito'
+import { mensajeSinFilas } from '@/lib/empresas/escritura'
 import { aplicarAlcance, alcanzaA, cadenaDeMando, type Alcance } from '../alcance'
 import type { EstadoSolicitud } from '../estados-solicitud'
 import { getAristasMando, miColaboradorId } from '../guard'
@@ -33,6 +33,8 @@ export class FalloDeLectura extends Error {
 
 export interface FilaGuiada {
   id: string
+  /** La empresa donde ocurrió: las ausencias que genere la solicitud son de ésta. */
+  empresa_id: string
   employee_id: string
   tipo: string
   estado: EstadoSolicitud
@@ -48,20 +50,23 @@ export interface FilaGuiada {
 }
 
 const COLUMNAS =
-  'id,employee_id,tipo,estado,flujo,desde,hasta,hora_desde,hora_hasta,solicitante_email,' +
+  'id,empresa_id,employee_id,tipo,estado,flujo,desde,hasta,hora_desde,hora_hasta,solicitante_email,' +
   'sueldo_propuesto,sueldo_confirmado,jefe_aprobo_email'
 
 /**
- * La solicitud, leída con el alcance del actor. `null` si no existe o no le alcanza: el filtro va en
- * la consulta y se vuelve a comprobar en memoria con lo que llegó (doble cerrojo).
+ * La solicitud, leída con el ámbito Y el alcance del actor: de qué empresas y de qué personas. `null`
+ * si no existe o no le alcanza: los filtros van en la consulta y se vuelven a comprobar en memoria con
+ * lo que llegó (doble cerrojo).
  */
-export async function leerFilaGuiada(alcance: Alcance, id: string): Promise<FilaGuiada | null> {
-  let q = getSupabase().from('rrhh_solicitudes').select(COLUMNAS).eq('id', id)
+export async function leerFilaGuiada(ambito: Ambito, alcance: Alcance, id: string): Promise<FilaGuiada | null> {
+  let q = clienteConAmbito(ambito).tabla('rrhh_solicitudes', COLUMNAS).eq('id', id)
   q = aplicarAlcance(q, alcance, 'employee_id')
   const { data, error } = await q.maybeSingle()
   if (error) throw new FalloDeLectura()
   const fila = data as unknown as FilaGuiada | null
-  if (!fila || fila.id !== id || !alcanzaA(alcance, fila.employee_id)) return null
+  if (!fila || fila.id !== id || !alcanzaA(alcance, fila.employee_id) || !alcanzaAEmpresa(ambito, fila.empresa_id)) {
+    return null
+  }
   return fila
 }
 
@@ -127,55 +132,64 @@ export async function leerMandoCon(
  * Devuelve si se escribió.
  */
 export async function materializarDias(a: {
+  ambito: Ambito
+  /** La empresa de la SOLICITUD (`FilaGuiada.empresa_id`), no la activa: las ausencias son de donde ocurrió. */
+  empresaId: string
   solicitudId: string
   employeeId: string
   tipo: string
   fechas: readonly string[]
   registradoPorEmail: string
 }): Promise<boolean> {
-  const { error } = await getSupabase()
-    .from('rrhh_ausencias')
-    .upsert(
-      a.fechas.map(fecha => ({
-        employee_id: a.employeeId,
-        fecha,
-        tipo: a.tipo,
-        hora_desde: null,
-        hora_hasta: null,
-        origen: 'solicitud',
-        solicitud_id: a.solicitudId,
-        periodo_id: null,
-        registrado_por_email: a.registradoPorEmail,
-      })),
-      { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true },
-    )
-  return !error
+  const error = await clienteConAmbito(a.ambito).upsertarEnEmpresa(
+    'rrhh_ausencias',
+    a.empresaId,
+    a.fechas.map(fecha => ({
+      employee_id: a.employeeId,
+      fecha,
+      tipo: a.tipo,
+      hora_desde: null,
+      hora_hasta: null,
+      origen: 'solicitud',
+      solicitud_id: a.solicitudId,
+      periodo_id: null,
+      registrado_por_email: a.registradoPorEmail,
+    })),
+    { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true },
+  )
+  return error === null
 }
 
-/** Borra las ausencias de una solicitud (y solo las suyas). Devuelve si se pudo. */
-export async function borrarAusencias(solicitudId: string): Promise<boolean> {
-  const { error } = await getSupabase().from('rrhh_ausencias').delete().eq('solicitud_id', solicitudId)
-  return !error
+/**
+ * Borra las ausencias de una solicitud (y solo las suyas, y solo las de la empresa activa: `borrarDonde`
+ * rechaza el consolidado). Devuelve si se pudo.
+ */
+export async function borrarAusencias(ambito: Ambito, solicitudId: string): Promise<boolean> {
+  const error = await clienteConAmbito(ambito).borrarDonde('rrhh_ausencias', { solicitud_id: solicitudId })
+  return error === null
 }
+
+const SUJETO = 'La solicitud'
 
 /**
  * Escribe la solicitud SOLO si sigue en el estado que se leyó. Dos resoluciones simultáneas leen el
  * mismo estado; la primera en escribir lo cambia y la segunda no encuentra la fila: 'perdio'.
  */
 export async function escribirSiSigue(
+  ambito: Ambito,
   id: string,
   esperado: EstadoSolicitud,
   cambios: Record<string, unknown>,
 ): Promise<'ok' | 'perdio' | 'error'> {
-  const { data, error } = await getSupabase()
-    .from('rrhh_solicitudes')
-    .update(cambios)
-    .eq('id', id)
-    .eq('estado', esperado)
-    .eq('flujo', 2)
-    .select('id')
-  if (error) return 'error'
-  return (data ?? []).length > 0 ? 'ok' : 'perdio'
+  // `escribir` cuenta las filas: cero no es éxito. Y como el estado y el flujo van en el WHERE, cero
+  // filas es justo «alguien la resolvió antes» (o no es de este ámbito): 'perdio'. Cualquier otro
+  // mensaje es un fallo de la base.
+  const error = await clienteConAmbito(ambito).escribir('rrhh_solicitudes', id, cambios, SUJETO, {
+    estado: esperado,
+    flujo: '2',
+  })
+  if (error === null) return 'ok'
+  return error === mensajeSinFilas(SUJETO) ? 'perdio' : 'error'
 }
 
 /**
@@ -183,12 +197,12 @@ export async function escribirSiSigue(
  * las mismas filas y se quedan; si la rechazó o la canceló, se borran para no dejar días que nadie
  * aprobó. Nunca lanza: si no se puede, queda anotado sin datos.
  */
-export async function revertirSiNoQuedoAprobada(id: string): Promise<void> {
+export async function revertirSiNoQuedoAprobada(ambito: Ambito, id: string): Promise<void> {
   try {
-    const { data, error } = await getSupabase().from('rrhh_solicitudes').select('estado').eq('id', id).maybeSingle()
+    const { data, error } = await clienteConAmbito(ambito).tabla('rrhh_solicitudes', 'estado').eq('id', id).maybeSingle()
     if (error) throw new FalloDeLectura()
     if ((data as { estado?: string } | null)?.estado === 'aprobada') return
-    if (!(await borrarAusencias(id))) throw new FalloDeLectura()
+    if (!(await borrarAusencias(ambito, id))) throw new FalloDeLectura()
   } catch {
     console.error('[permisos-guiados] una resolución perdió la carrera y sus ausencias no se pudieron revisar', id)
   }

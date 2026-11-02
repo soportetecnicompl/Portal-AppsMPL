@@ -2,6 +2,7 @@
 import { revalidatePath } from 'next/cache'
 import { after } from 'next/server'
 import { fechaEnHonduras } from '@/lib/fechas'
+import { motivoSinEmpresaActiva } from '@/lib/empresas/ambito'
 import { requireRrhhPerms, type ContextoRrhh } from '@/lib/rrhh/guard'
 import { notificar } from '@/lib/rrhh/notificaciones-server'
 import { getDisponible } from '@/lib/rrhh/saldo-server'
@@ -20,10 +21,15 @@ import { sincronizarEventos } from './eventos-server'
 /**
  * Resolver los permisos guiados (`flujo = 2`) por etapas, confirmar el sueldo y cancelar.
  *
- * ── Cada acción lee con el alcance del actor ──
- * Una solicitud que no existe, que el alcance no alcanza o cuya persona es de otra empresa dan el
- * mismo error: no se distingue "no existe" de "no es tuya". Quién puede qué lo decide `etapas.ts`
+ * ── Cada acción lee con el ámbito y el alcance del actor ──
+ * Una solicitud que no existe, que el alcance no alcanza o que es de otra empresa dan el mismo error:
+ * no se distingue "no existe" de "no es tuya". Quién puede qué lo decide `etapas.ts`
  * (puro); acá se juntan los datos que esas reglas necesitan.
+ *
+ * ── En consolidado no se escribe ──
+ * Las cinco acciones pasan por `preparar`, que rechaza el consolidado con `motivoSinEmpresaActiva`
+ * ANTES de leer nada: la franja dice «solo lectura» y el módulo no puede contradecirla. Las ausencias
+ * que generan son de la empresa de la SOLICITUD (`fila.empresa_id`), no de la activa.
  *
  * ── El estado se escribe con condición ──
  * Solo si la fila sigue en el estado que se leyó: de dos resoluciones simultáneas gana una y la otra
@@ -69,9 +75,12 @@ async function preparar(solicitudId: unknown): Promise<Preparada | Fallo> {
     return falloDelGuard(e, SIN_PERMISO)
   }
   if (!esUuid(solicitudId)) return { ok: false, error: NO_EXISTE }
+  // Antes de LEER nada, también lo que solo cambia una fila que ya existe.
+  const sinEmpresa = motivoSinEmpresaActiva(ctx.ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
 
   try {
-    const fila = await leerFilaGuiada(ctx.alcance, solicitudId)
+    const fila = await leerFilaGuiada(ctx.ambito, ctx.alcance, solicitudId)
     if (!fila) return { ok: false, error: NO_EXISTE }
     const mando = await leerMando(ctx.ambito, fila.employee_id, ctx.email)
     if (!mando) return { ok: false, error: NO_EXISTE }
@@ -98,9 +107,11 @@ function decidirEtapa(p: Preparada) {
 }
 
 /** El estado no se pudo escribir. Si ya había ausencias escritas, la perdedora las revisa. */
-async function noSeEscribio(r: 'perdio' | 'error', fila: FilaGuiada, escribioAusencias: boolean): Promise<Fallo> {
+async function noSeEscribio(
+  ctx: ContextoRrhh, r: 'perdio' | 'error', fila: FilaGuiada, escribioAusencias: boolean,
+): Promise<Fallo> {
   if (r === 'perdio') {
-    if (escribioAusencias) await revertirSiNoQuedoAprobada(fila.id)
+    if (escribioAusencias) await revertirSiNoQuedoAprobada(ctx.ambito, fila.id)
     return { ok: false, error: YA_CAMBIO }
   }
   console.error('[permisos-guiados] no se pudo escribir el estado de la solicitud', fila.id)
@@ -181,6 +192,7 @@ export async function aprobarComoJefe(solicitudId: string, sueldoPropuesto?: Sue
       return { ok: false, error: NO_SE_PUDO }
     }
     const datos = {
+      ambito: ctx.ambito, empresaId: fila.empresa_id,
       solicitudId: fila.id, employeeId: fila.employee_id, tipo: fila.tipo, fecha: fila.desde,
       horaDesde: fila.hora_desde, horaHasta: fila.hora_hasta, registradoPorEmail: ctx.email,
     }
@@ -191,14 +203,14 @@ export async function aprobarComoJefe(solicitudId: string, sueldoPropuesto?: Sue
     }
   }
 
-  const r = await escribirSiSigue(fila.id, 'pendiente', {
+  const r = await escribirSiSigue(ctx.ambito, fila.id, 'pendiente', {
     estado: siguiente,
     jefe_aprobo_email: ctx.email,
     jefe_resolvio_el: ahora,
     ...(sueldoPropuesto !== undefined ? { sueldo_propuesto: sueldoPropuesto } : {}),
     ...(materializa ? { aprobador_email: ctx.email, resuelto_el: ahora } : {}),
   })
-  if (r !== 'ok') return noSeEscribio(r, fila, materializa)
+  if (r !== 'ok') return noSeEscribio(ctx, r, fila, materializa)
   if (escribirFranja) await reescribirTrasGanar(escribirFranja, fila.id)
 
   if (materializa) {
@@ -259,20 +271,20 @@ export async function aprobarComoRrhh(solicitudId: string, sueldoConfirmado?: Su
   }
 
   const escribirDias = () => materializarDias({
-    solicitudId: fila.id, employeeId: fila.employee_id, tipo: fila.tipo, fechas, registradoPorEmail: ctx.email,
+    ambito: ctx.ambito, empresaId: fila.empresa_id, solicitudId: fila.id, employeeId: fila.employee_id, tipo: fila.tipo, fechas, registradoPorEmail: ctx.email,
   })
   if (!(await escribirDias())) {
     console.error('[permisos-guiados] no se pudieron escribir las ausencias', fila.id)
     return { ok: false, error: NO_SE_PUDO }
   }
 
-  const r = await escribirSiSigue(fila.id, 'pendiente_rrhh', {
+  const r = await escribirSiSigue(ctx.ambito, fila.id, 'pendiente_rrhh', {
     estado: 'aprobada',
     aprobador_email: ctx.email,
     resuelto_el: new Date().toISOString(),
     ...(sueldo !== undefined ? { sueldo_confirmado: sueldo } : {}),
   })
-  if (r !== 'ok') return noSeEscribio(r, fila, true)
+  if (r !== 'ok') return noSeEscribio(ctx, r, fila, true)
   await reescribirTrasGanar(escribirDias, fila.id)
 
   avisarResuelta(ctx, fila, 'aprobada')
@@ -301,8 +313,8 @@ export async function confirmarSueldo(solicitudId: string, valor: Sueldo): Promi
   })
   if (!puede.ok) return puede
 
-  const r = await escribirSiSigue(fila.id, 'aprobada', { sueldo_confirmado: valor })
-  if (r !== 'ok') return noSeEscribio(r, fila, false)
+  const r = await escribirSiSigue(ctx.ambito, fila.id, 'aprobada', { sueldo_confirmado: valor })
+  if (r !== 'ok') return noSeEscribio(ctx, r, fila, false)
 
   revalidatePath(RUTA, 'layout')
   return { ok: true }
@@ -326,18 +338,18 @@ export async function rechazarGuiada(solicitudId: string, motivo: string): Promi
 
   // Una aprobación de RRHH cortada a medias (ausencias escritas, estado no) deja días en una
   // pendiente_rrhh: se borran antes del estado. Idempotente si no hay ninguna.
-  if (!(await borrarAusencias(fila.id))) {
+  if (!(await borrarAusencias(ctx.ambito, fila.id))) {
     console.error('[permisos-guiados] no se pudieron borrar las ausencias antes de rechazar', fila.id)
     return { ok: false, error: NO_SE_PUDO }
   }
 
-  const r = await escribirSiSigue(fila.id, fila.estado, {
+  const r = await escribirSiSigue(ctx.ambito, fila.id, fila.estado, {
     estado: 'rechazada',
     aprobador_email: ctx.email,
     resolucion: texto,
     resuelto_el: new Date().toISOString(),
   })
-  if (r !== 'ok') return noSeEscribio(r, fila, false)
+  if (r !== 'ok') return noSeEscribio(ctx, r, fila, false)
 
   avisarResuelta(ctx, fila, 'rechazada')
   sincronizarCalendario(fila)
@@ -371,17 +383,17 @@ export async function cancelarGuiada(solicitudId: string): Promise<Resultado> {
   }
 
   // Desde cualquier estado: también una pendiente_rrhh puede tener ausencias de una aprobación a medias.
-  if (!(await borrarAusencias(fila.id))) {
+  if (!(await borrarAusencias(ctx.ambito, fila.id))) {
     console.error('[permisos-guiados] no se pudieron revertir las ausencias', fila.id)
     return { ok: false, error: NO_SE_PUDO }
   }
 
-  const r = await escribirSiSigue(fila.id, fila.estado, { estado: 'cancelada' })
-  if (r !== 'ok') return noSeEscribio(r, fila, false)
+  const r = await escribirSiSigue(ctx.ambito, fila.id, fila.estado, { estado: 'cancelada' })
+  if (r !== 'ok') return noSeEscribio(ctx, r, fila, false)
 
   // Una aprobación que escribió sus ausencias entre el primer borrado y la cancelación (y después
   // perdió) podría no haber llegado a revertirlas: se borra otra vez, sin cortar la respuesta.
-  if (!(await borrarAusencias(fila.id))) {
+  if (!(await borrarAusencias(ctx.ambito, fila.id))) {
     console.error('[permisos-guiados] la solicitud se canceló pero el segundo borrado de ausencias falló', fila.id)
   }
 

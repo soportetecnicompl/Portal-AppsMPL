@@ -146,7 +146,7 @@ export async function getPorResolver(
       return ((data ?? []) as FilasPorResolver['tramites'][number][]).filter(t => alcanzaAEmpresa(ambito, t.empresa_id))
     }),
     // Lanza con un mensaje fijo si falla o llega al tope de filas: se registra y el resto cuenta igual.
-    leer(leeGuiadas, 'los permisos guiados', () => leerFilasPorConfirmar(alcance)),
+    leer(leeGuiadas, 'los permisos guiados', () => leerFilasPorConfirmar(ctx.ambito, alcance)),
     // La etapa del jefe de los guiados (jefatura, o admin_rrhh sin jefe vigente): con su cadena de mando.
     leer(leeSolicitudes, 'la etapa del jefe de los permisos guiados', async () => [await leerFilasEtapaJefe(ctx)]),
   ])
