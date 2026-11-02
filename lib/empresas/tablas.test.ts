@@ -135,8 +135,9 @@ describe('nadie consulta una tabla de tenant sin ambito', () => {
     // Las del Incremento 3, PR 1 se anotaron con «lo migra la Task N de este plan» y se fueron
     // quitando archivo por archivo. Una que siga acá es una consulta sin migrar con permiso para
     // seguir. Se busca en el fuente ENTERO (comentarios incluidos), que es donde vive el motivo.
-    // Y tampoco quedan frases que dependan de un plan ya ejecutado («las Tasks 3 a 8 van quitando…»,
-    // «que migra la Task 7»): quien lea esto en seis meses no tiene el plan a mano.
+    // Además busca tres patrones concretos de plan en curso: «lo migra la Task N», «migra(n) la Task N»
+    // y «Tasks N a M». NO barre toda mención de «Task N»: las de incrementos ANTERIORES son marcas
+    // históricas legítimas de dónde nació cada cosa y se quedan.
     for (const ruta of ['lib/empresas/tablas.ts', 'lib/empresas/cliente.ts']) {
       const fuente = readFileSync(ruta, 'utf8')
       expect(fuente, ruta).not.toMatch(/lo migra la Task/i)

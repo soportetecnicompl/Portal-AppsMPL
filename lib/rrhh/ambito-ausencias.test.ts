@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { readdirSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
+import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 /**
@@ -60,14 +61,17 @@ const codigo = (texto: string) => texto.split(/\r?\n/)
 /** `.from(` seguido, con espacios o saltos de por medio, de cualquier comilla y el nombre de una de las seis. */
 const CONSULTA_DIRECTA = new RegExp(`\\.from\\(\\s*['"\`](${TABLAS.join('|')})['"\`]`)
 
-function archivos(dir: string): string[] {
-  const salida: string[] = []
-  for (const e of readdirSync(dir, { withFileTypes: true })) {
+// Asíncrono a propósito: son más de 400 archivos y este caso corre junto con ~300 archivos de test en
+// paralelo. Con `readFileSync` el recorrido bloqueaba el hilo y se pasaba del timeout de 5 s en 2 de
+// cada 7 corridas de la suite completa (aislado nunca fallaba). Mismo patrón que `tablas.test.ts`.
+async function archivos(dir: string): Promise<string[]> {
+  const entradas = await readdir(dir, { withFileTypes: true })
+  const porEntrada = await Promise.all(entradas.map(async e => {
     const ruta = join(dir, e.name)
-    if (e.isDirectory()) salida.push(...archivos(ruta))
-    else if (/\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name)) salida.push(ruta.replace(/\\/g, '/'))
-  }
-  return salida
+    if (e.isDirectory()) return archivos(ruta)
+    return /\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) ? [ruta.replace(/\\/g, '/')] : []
+  }))
+  return porEntrada.flat()
 }
 
 describe('las seis tablas de ausencias solo se consultan con ámbito', () => {
@@ -78,14 +82,16 @@ describe('las seis tablas de ausencias solo se consultan con ámbito', () => {
     })
   }
 
-  it('el recorrido de lib, app y components encuentra archivos y ninguno consulta las seis directo', () => {
-    const rutas = ['lib', 'app', 'components'].flatMap(archivos)
+  it('el recorrido de lib, app y components encuentra archivos y ninguno consulta las seis directo', async () => {
+    const rutas = (await Promise.all(['lib', 'app', 'components'].map(archivos))).flat()
     expect(rutas.length, 'el recorrido no encontró archivos').toBeGreaterThan(100)
 
-    const infracciones = rutas
-      // El envoltorio es el único lugar donde `.from(nombre)` es correcto por definición.
-      .filter(r => r !== 'lib/empresas/cliente.ts')
-      .filter(r => CONSULTA_DIRECTA.test(codigo(readFileSync(r, 'utf8'))))
+    // El envoltorio es el único lugar donde `.from(nombre)` es correcto por definición.
+    const aRevisar = rutas.filter(r => r !== 'lib/empresas/cliente.ts')
+    const contenidos = await Promise.all(aRevisar.map(async r => [r, await readFile(r, 'utf8')] as const))
+    const infracciones = contenidos
+      .filter(([, texto]) => CONSULTA_DIRECTA.test(codigo(texto)))
+      .map(([ruta]) => ruta)
     expect(infracciones).toEqual([])
   })
 })
