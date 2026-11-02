@@ -8,7 +8,7 @@
 -- Si alguna fila dice FALLA, NO mergear el codigo: el portal va a filtrar por una columna
 -- que tendria que existir y estar poblada, y no lo esta.
 --
--- Molde: verificar-20260911-it-manager.sql. Los ocho chequeos son duros; despues vienen las filas
+-- Molde: verificar-20260911-it-manager.sql. Los nueve chequeos son duros; despues vienen las filas
 -- informativas (conteo de filas por empresa y tabla), que no dicen OK ni FALLA.
 --
 -- El chequeo #8 (el default temporal) espera que ESTE puesto, no que este ausente: este
@@ -142,6 +142,23 @@ with chequeos as (
                                  'rrhh_avisos_enviados')),
          6,
          'Sin el, el codigo VIEJO que sigue sirviendo trafico hasta el merge falla en toda alta. Lo quita 20261101000001 DESPUES del deploy'
+
+  union all
+  -- La migracion deshabilita estos dos triggers alrededor del backfill y los rehabilita al final.
+  -- Dentro de una corrida entera el DDL es transaccional y no puede quedar ninguno apagado; pero
+  -- pegada en el SQL Editor se puede ejecutar una seleccion parcial, y entonces el sintoma es mudo:
+  -- `updated_at` deja de mantenerse y las solicitudes guiadas dejan de generar su evento de Calendar.
+  -- 'O' = habilitado (origin); 'D' = deshabilitado.
+  select 9,
+         'triggers de updated_at habilitados (solicitudes y periodos)',
+         (select count(*) from pg_trigger tg
+            join pg_class t on t.oid = tg.tgrelid
+           where not tg.tgisinternal
+             and tg.tgenabled = 'O'
+             and ((t.relname = 'rrhh_solicitudes'         and tg.tgname = 'rrhh_solicitudes_updated_at')
+               or (t.relname = 'rrhh_periodos_vacaciones' and tg.tgname = 'rrhh_periodos_updated_at'))),
+         2,
+         'Si la migracion quedo a medias con un trigger apagado, updated_at deja de mantenerse y no hay ningun error que avise. Se rehabilitan con alter table ... enable trigger'
 
   -- ── Informativo: cuantas filas tiene cada empresa en cada tabla ────────
   -- `esperado` en null: no hay un numero correcto, es para leer y reconocer.
