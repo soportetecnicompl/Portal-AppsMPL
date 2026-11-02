@@ -162,12 +162,12 @@ on conflict (id) do nothing;
 -- 5. Saldos de vacaciones: los mismos períodos que calcula `periodosDe` (lib/rrhh/saldo.ts) al
 --    17-10-2026. colab2 trae además un ajuste de carga inicial de -2 días para ver ese renglón.
 -- ──────────────────────────────────────────────────────────────
-insert into rrhh_periodos_vacaciones (employee_id, numero, desde, hasta, dias_derecho, dias_iniciales) values
-  ('e0000000-0000-4000-8000-000000000004', 1, '2023-03-01', '2024-02-29', 10, 0),
-  ('e0000000-0000-4000-8000-000000000004', 2, '2024-03-01', '2025-02-28', 12, 0),
-  ('e0000000-0000-4000-8000-000000000004', 3, '2025-03-01', '2026-02-28', 15, 0),
-  ('e0000000-0000-4000-8000-000000000005', 1, '2024-06-17', '2025-06-16', 10, -2),
-  ('e0000000-0000-4000-8000-000000000005', 2, '2025-06-17', '2026-06-16', 12, 0)
+insert into rrhh_periodos_vacaciones (empresa_id, employee_id, numero, desde, hasta, dias_derecho, dias_iniciales) values
+  ((select empresa_id from employees where id = 'e0000000-0000-4000-8000-000000000004'), 'e0000000-0000-4000-8000-000000000004', 1, '2023-03-01', '2024-02-29', 10, 0),
+  ((select empresa_id from employees where id = 'e0000000-0000-4000-8000-000000000004'), 'e0000000-0000-4000-8000-000000000004', 2, '2024-03-01', '2025-02-28', 12, 0),
+  ((select empresa_id from employees where id = 'e0000000-0000-4000-8000-000000000004'), 'e0000000-0000-4000-8000-000000000004', 3, '2025-03-01', '2026-02-28', 15, 0),
+  ((select empresa_id from employees where id = 'e0000000-0000-4000-8000-000000000005'), 'e0000000-0000-4000-8000-000000000005', 1, '2024-06-17', '2025-06-16', 10, -2),
+  ((select empresa_id from employees where id = 'e0000000-0000-4000-8000-000000000005'), 'e0000000-0000-4000-8000-000000000005', 2, '2025-06-17', '2026-06-16', 12, 0)
 on conflict (employee_id, numero) do nothing;
 
 
@@ -299,12 +299,12 @@ select rrhh_tramite_plantilla_activar(p.id)
 -- ──────────────────────────────────────────────────────────────
 -- 10. Pendientes de ejemplo: solicitudes (vacaciones / permiso) y trámites, para la jefatura y RRHH.
 -- ──────────────────────────────────────────────────────────────
-insert into rrhh_solicitudes (id, employee_id, tipo, estado, desde, hasta, dias_habiles, motivo, solicitante_email) values
-  ('f0000000-0000-4000-8000-000000000001', 'e0000000-0000-4000-8000-000000000004', 'vacaciones', 'pendiente',
+insert into rrhh_solicitudes (id, empresa_id, employee_id, tipo, estado, desde, hasta, dias_habiles, motivo, solicitante_email) values
+  ('f0000000-0000-4000-8000-000000000001', (select empresa_id from employees where id = 'e0000000-0000-4000-8000-000000000004'), 'e0000000-0000-4000-8000-000000000004', 'vacaciones', 'pendiente',
    '2026-11-16', '2026-11-20', 5, 'Vacaciones de PRUEBA', 'colab1@prueba.local'),
-  ('f0000000-0000-4000-8000-000000000002', 'e0000000-0000-4000-8000-000000000005', 'permiso_con_sueldo', 'pendiente',
+  ('f0000000-0000-4000-8000-000000000002', (select empresa_id from employees where id = 'e0000000-0000-4000-8000-000000000005'), 'e0000000-0000-4000-8000-000000000005', 'permiso_con_sueldo', 'pendiente',
    '2026-11-03', '2026-11-03', 1, 'Cita médica (PRUEBA)', 'colab2@prueba.local'),
-  ('f0000000-0000-4000-8000-000000000003', 'e0000000-0000-4000-8000-000000000005', 'home_office', 'pendiente',
+  ('f0000000-0000-4000-8000-000000000003', (select empresa_id from employees where id = 'e0000000-0000-4000-8000-000000000005'), 'e0000000-0000-4000-8000-000000000005', 'home_office', 'pendiente',
    '2026-11-10', '2026-11-11', 2, 'Trabajo desde casa (PRUEBA)', 'colab2@prueba.local')
 on conflict (id) do nothing;
 
