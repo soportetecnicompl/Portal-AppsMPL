@@ -206,16 +206,17 @@ Run: `npx vitest run lib/rrhh/solicitudes.test.ts`
 
 Cambiar `getSupabase()` por `clienteConAmbito(ambito)` y `.from(t)` por `db.tabla(t, columnas)`. El join embebido `empleado:employees(...)` se queda como está: cuelga de una fila que ya viene filtrada.
 
-**Y actualizar a TODOS los llamadores en esta misma tarea** — la firma cambia, así que dejarlos para después rompe el build en medio del plan. Son siete, y dos de ellos no los toca ninguna otra tarea:
+**Y actualizar a TODOS los llamadores en esta misma tarea** — la firma cambia, así que dejarlos para después rompe el build en medio del plan.
 
-```
-lib/rrhh/pendientes-server.ts            lib/rrhh/solicitudes-actions.ts
-lib/rrhh/comentarios-actions.ts          lib/rrhh/incapacidades-actions.ts
-lib/rrhh/incapacidades-server.ts         lib/rrhh/solicitudes-reglas-server.ts
-app/portales/rrhh/inicio/page.tsx        app/portales/it-manager/tickets/page.tsx
+**Derivá la lista vos mismo; no confíes en ninguna lista escrita acá.** En este proyecto las listas de archivos escritas a mano salieron incompletas siete veces, la última al planificar esta misma tarea. El comando:
+
+```bash
+grep -rln "getAusenciasDelRango\|getSolicitudes" lib/ app/ --include="*.ts" --include="*.tsx" | grep -v "\.test\."
 ```
 
-Confirmalos con `grep -rn "from './solicitudes'\|from '@/lib/rrhh/solicitudes'" lib/ app/`. En ellos solo cambia la llamada: el ámbito sale de `requireRrhhPerms()`, que esos archivos ya tienen a mano.
+Al planificar daba ocho archivos además de `solicitudes.ts`, entre ellos tres páginas y `lib/rrhh/analitica/analitica-server.ts`, que ninguna otra tarea toca. Si tu `grep` da más, migralos igual y decilo en el reporte.
+
+En los llamadores solo cambia la llamada: el ámbito sale de `requireRrhhPerms()`, que ya tienen a mano. Si alguno no lo tiene —una función pura que recibe solo `alcance`—, propagá el parámetro hacia arriba hasta donde sí haya guard, y anotalo en el reporte.
 
 - [ ] **Step 5: Correr tests y `tsc`**
 
@@ -316,6 +317,16 @@ it('registrar una incapacidad crea TAMBIÉN la ausencia en la misma empresa', as
 Run: `npx vitest run lib/rrhh/incapacidades.test.ts`
 
 - [ ] **Step 4: Migrar las 13 consultas**
+
+- [ ] **Step 4b: La lectura de incapacidades de la analítica, que el guardián no ve**
+
+`lib/rrhh/analitica/analitica-server.ts` lee `rrhh_incapacidades` a través de un helper genérico `leer(tabla, ...)` con el nombre de la tabla **en una variable**. El guardián es textual: no la ve, y el conteo final de la Task 9 daría cero con esa lectura intacta.
+
+Hoy no hay fuga —filtra en memoria con `soloDelConjunto(data, ids)` y esos `ids` salen de `getColaboradores(ambito, alcance)`, que sí lleva ámbito—, pero es una defensa indirecta que ninguna herramienta puede verificar, y es la misma clase de camino especial por el que se escapó un dato en el Incremento 1.
+
+Cambiá **solo** la llamada de `rrhh_incapacidades` por una lectura con `clienteConAmbito(ambito).tabla('rrhh_incapacidades', COLUMNAS_INCAPACIDAD)`, con los mismos filtros y el mismo `aplicarAlcance`. Las otras tres tablas que pasan por `leer()` (`rrhh_contratos`, `rrhh_evaluaciones`, `rrhh_procesos`) son del PR 2: **no las toques**, y dejá el helper para ellas.
+
+Agregá `lib/rrhh/analitica/analitica-server.ts` a `ARCHIVOS_EXENTOS` con el conteo real de lo que le quede y el motivo: que el helper genérico se migra en el PR 2.
 
 - [ ] **Step 5: Correr tests y `tsc`**
 
@@ -520,7 +531,18 @@ Y en `lib/empresas/tablas.test.ts`, que ninguna exención mencione «lo migra la
 Run: `npx vitest run lib/rrhh/ambito-ausencias.test.ts lib/empresas/tablas.test.ts`
 Expected: FAIL si quedó alguno sin migrar — que es justamente para lo que sirve.
 
-- [ ] **Step 3: Quitar las exenciones y migrar lo que haya quedado**
+- [ ] **Step 3: Bajar las exenciones y migrar lo que haya quedado**
+
+**No todas se borran.** Cuatro archivos ya tenían una exención permanente de antes de este plan, y la Task 2 le sumó la parte temporal al mismo número. Esos cuatro se **decrementan**:
+
+| Archivo | Está en | Baja a |
+|---|---|---|
+| `lib/rrhh/avisos-server.ts` | 5 | 1 |
+| `lib/rrhh/saldo-server.ts` | 6 | 1 |
+| `lib/rrhh/permisos-guiado/guiadas-server.ts` | 3 | 1 |
+| `lib/rrhh/permisos-guiado/eventos-server.ts` | 5 | 3 |
+
+Borrarlos enteros hace que el guardián denuncie esos archivos por sus consultas legítimas. Las otras 16 entradas sí se borran completas. Y a `lib/rrhh/analitica/analitica-server.ts`, que la Task 5 agregó, no se le toca el número: su helper genérico se migra en el PR 2.
 
 - [ ] **Step 4: La verificación completa**
 
@@ -542,7 +564,10 @@ El orden, que es el riesgo operativo más grande de este PR:
 1. `20261101000000_rrhh_ausencias_empresa.sql` — **antes** del merge
 2. `verificar-20261101-rrhh-ausencias.sql` — leer la salida
 3. Merge
-4. `20261101000001_..._quitar_default.sql` — **después** del merge
+4. **El verificador otra vez**, antes de quitar el default: es el único control sobre las filas que el default pudo atribuir a la empresa principal durante la ventana
+5. `20261101000001_..._quitar_default.sql` — **después** del merge
+
+Y aclarar una contradicción entre dos documentos que ya existen: la cabecera de `quitar_default` dice que si los chequeos #4 o #5 dan FALLA hay que corregir esas filas, mientras que los comentarios «CADUCA» del verificador dicen que desde el primer traslado del Incremento 4 esos chequeos fallan sobre datos sanos y hay que quitarlos, no tocar los datos. Las dos cosas son ciertas en momentos distintos. Escribilo así: **mientras nadie se haya trasladado**, una FALLA ahí es una fila mal atribuida y se corrige; **después del primer traslado**, el chequeo caducó y se quita.
 
 - [ ] **Step 6: Commit**
 
