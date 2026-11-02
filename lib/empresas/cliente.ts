@@ -149,31 +149,41 @@ export interface ClienteConAmbito {
   ): Promise<{ error: string | null; data: unknown[] }>
 
   /**
-   * Alta idempotente (`upsert`) de varias filas en una empresa EXPLÍCITA dentro del ámbito.
+   * Alta idempotente de varias filas en una empresa EXPLÍCITA dentro del ámbito: un `insert ... on
+   * conflict do nothing`. Devuelve el mensaje de error, o null.
    *
    * Mismo contrato que `insertarEnEmpresa` —la empresa es la de una fila ya leída por este cliente,
    * y se vuelve a comprobar con `alcanzaAEmpresa`; el `empresa_id` de cada fila queda PISADO por el
-   * resuelto— pero devuelve solo el mensaje de error (o null), como `escribir`, y NO cuenta filas:
-   * con `ignoreDuplicates` un reintento que no inserta nada es lo esperado, no un fallo.
+   * resuelto—, pero devuelve solo el error, como `escribir`.
    *
-   * ── Por qué NO cuenta filas (decisión de seguridad) ──
+   * ── SOLO `ignoreDuplicates: true`, y por qué (decisión de seguridad) ──
+   * Un upsert con `DO UPDATE` es una escritura sobre filas EXISTENTES, y este verbo no tiene WHERE
+   * de ámbito sobre ellas: si la clave de conflicto no incluye `empresa_id` —y las de RRHH no lo
+   * incluyen (`employee_id,fecha,tipo,hora_desde`, `employee_id,numero`)—, una fila de OTRA empresa
+   * con la misma clave se sobrescribiría y además se le reescribiría el `empresa_id`. Con `DO
+   * NOTHING` una fila existente nunca se toca, sea de la empresa que sea. Por eso `opciones` pide
+   * `ignoreDuplicates: true` (en el tipo, y se comprueba en ejecución). Lo que necesite corregir
+   * filas existentes tiene que leerlas por `tabla()` (acotada) y escribirlas con `escribir()`,
+   * que sí cuenta filas — así lo hace `cargarSaldoInicial`.
+   *
+   * Límite que queda, dicho en voz alta: si la clave de una fila nueva choca con una fila de otra
+   * empresa, el `DO NOTHING` la descarta SIN error. Para las ausencias la clave lleva `employee_id`,
+   * y una persona solo tiene filas de otra empresa después de un traslado, que es un flujo aparte
+   * (§8 del diseño) y deja la historia donde ocurrió.
+   *
+   * ── Por qué NO cuenta filas ──
    * `escribir` cuenta porque ahí «cero filas» es siempre un fallo: se pidió cambiar UNA fila
-   * concreta y el filtro no la encontró. Un upsert no tiene esa expectativa —con `ignoreDuplicates`
-   * una repetición inserta cero filas y está bien—, y contar las convertiría en errores falsos que
-   * rompen la idempotencia del reintento. Lo que impide el éxito silencioso acá NO es el conteo,
-   * es que la escritura no puede salirse de la empresa: la pone este verbo (pisa la de la fila) y
-   * se comprueba contra el ámbito ANTES de escribir; una empresa ajena devuelve error y no toca
-   * la base. Un upsert que no escribe por ser duplicado no oculta ningún daño; uno que escribiera
-   * en otra empresa es el que este verbo cierra.
+   * concreta y el filtro no la encontró. Acá cero filas insertadas es el reintento idempotente de
+   * siempre, y contar las convertiría en errores falsos. Lo que impide la escritura fuera de la
+   * empresa no es el conteo sino que la empresa la pone y la valida este verbo ANTES de escribir:
+   * una empresa ajena devuelve error y no toca la base.
    *
    * El verbo no rechaza el consolidado (la empresa de la fila está en el ámbito, como en
    * `insertarEnEmpresa`): quien no deba escribir en consolidado llama antes a
    * `motivoSinEmpresaActiva`, y las acciones de solicitudes lo hacen.
    *
-   * ── Por qué no hay un `upsertar` con la empresa del ámbito ──
-   * Los cuatro upserts de RRHH escriben filas de UNA persona o de UNA solicitud, cuya empresa ya se
-   * leyó. Atribuirlas a la empresa "activa" sería mal en el consolidado (lanza) y, peor, mal con una
-   * empresa activa distinta a la de la persona. La empresa de la fila sale de la fila.
+   * No hay un `upsertar` con la empresa del ámbito: estas filas son de UNA persona o de UNA
+   * solicitud, cuya empresa ya se leyó, y atribuirlas a la "activa" sería adivinar.
    *
    * Una lista vacía no escribe y devuelve null.
    */
@@ -181,7 +191,7 @@ export interface ClienteConAmbito {
     nombre: TablaConEmpresa,
     empresaId: string | null | undefined,
     filas: Record<string, unknown>[],
-    opciones: { onConflict: string; ignoreDuplicates?: boolean },
+    opciones: { onConflict: string; ignoreDuplicates: true },
   ): Promise<string | null>
 
   /**
@@ -207,14 +217,18 @@ export interface ClienteConAmbito {
   borrar(nombre: TablaConEmpresa, id: string, sujeto: string, condiciones?: Condiciones): Promise<string | null>
 
   /**
-   * Delete en bloque acotado por empresa y por filtros `eq` (p. ej. todas las ausencias de una
-   * solicitud). Devuelve el mensaje de error, o null.
+   * Borra todo lo DERIVADO de una fila padre (p. ej. las ausencias de una solicitud). Devuelve el
+   * mensaje de error, o null. Es un borrado en bloque, así que tiene tres frenos propios:
    *
-   * A diferencia de `borrar`, que cero filas tocadas sea éxito es CORRECTO: borrar «lo de esta
-   * solicitud» cuando no tiene nada es un no-op legítimo. Lo que acota es el ámbito, y la fila
-   * padre ya se leyó con él.
-   *
-   * Exige al menos una condición y rechaza `empresa_id`: sin filtros sería «borrá todo mi ámbito».
+   *  1. LANZA en consolidado, como `insertar` (`empresaParaEscribir`). Sin esto filtraría con `in`
+   *     sobre TODAS las empresas del usuario y borraría en todas; que las acciones lo rechacen
+   *     antes es una defensa del llamador, y esta es la del verbo.
+   *  2. `condiciones` solo acepta `ColumnaDeDerivacion` (la columna que identifica al padre:
+   *     `solicitud_id`, …), en el tipo y en ejecución. Con una columna cualquiera, `{ tipo:
+   *     'vacaciones' }` borraría todas las vacaciones del ámbito. Sumar una columna a la lista es
+   *     una decisión consciente, no un string suelto.
+   *  3. Exige al menos una condición y rechaza `empresa_id` (la pone el ámbito): sin filtros sería
+   *     «borrá todo mi ámbito».
    *
    * ── Por qué cero filas es éxito, y por qué eso NO reintroduce el éxito silencioso (decisión de
    * seguridad) ──
@@ -230,7 +244,7 @@ export interface ClienteConAmbito {
    * fuera del ámbito, esa escritura falla y la acción devuelve error: el éxito nunca depende de
    * este borrado.
    */
-  borrarDonde(nombre: TablaConEmpresa, condiciones: Condiciones): Promise<string | null>
+  borrarDonde(nombre: TablaConEmpresa, condiciones: CondicionesDeDerivacion): Promise<string | null>
 }
 
 /**
@@ -240,6 +254,16 @@ export interface ClienteConAmbito {
  * `id` y `empresa_id` no se aceptan: esos los pone el envoltorio.
  */
 export type Condiciones = Readonly<Record<string, string>>
+
+/**
+ * Las columnas por las que `borrarDonde` puede acotar: las que identifican a la fila PADRE de lo que
+ * se borra. Una lista cerrada a propósito (ver el docstring de `borrarDonde`): agregar una es una
+ * decisión de seguridad y se revisa como tal. `tramite_id` es de las ausencias de un trámite, que
+ * migra la Task 7.
+ */
+export const COLUMNAS_DE_DERIVACION = ['solicitud_id', 'incapacidad_id', 'tramite_id'] as const
+export type ColumnaDeDerivacion = (typeof COLUMNAS_DE_DERIVACION)[number]
+export type CondicionesDeDerivacion = Readonly<Partial<Record<ColumnaDeDerivacion, string>>>
 
 function conCondiciones<Q extends { eq(c: string, v: string): Q }>(q: Q, condiciones: Condiciones | undefined): Q {
   let r = q
@@ -296,6 +320,11 @@ export function clienteConAmbito(ambito: Ambito): ClienteConAmbito {
     },
 
     async upsertarEnEmpresa(nombre, empresaId, filas, opciones) {
+      // El tipo ya lo exige; esto cubre un cast. Ver el docstring: `DO UPDATE` reescribiría filas de
+      // otra empresa con la misma clave.
+      if ((opciones as { ignoreDuplicates?: boolean }).ignoreDuplicates !== true) {
+        throw new Error(`upsertarEnEmpresa('${nombre}') exige ignoreDuplicates: true: un DO UPDATE no tiene WHERE de ámbito`)
+      }
       const empresa = (empresaId ?? '').trim()
       if (!empresa) return `Falta la empresa de la fila para escribir en '${nombre}'`
       if (!alcanzaAEmpresa(ambito, empresa)) return `La empresa ${empresa} está fuera de tu ámbito`
@@ -329,14 +358,22 @@ export function clienteConAmbito(ambito: Ambito): ClienteConAmbito {
     },
 
     async borrarDonde(nombre, condiciones) {
-      if (Object.keys(condiciones).length === 0) {
+      // Un borrado en bloque no puede apoyarse en que el llamador se acuerde de rechazar el
+      // consolidado: lanza como `insertar`.
+      empresaParaEscribir(ambito)
+      const columnas = Object.keys(condiciones)
+      if (columnas.length === 0) {
         throw new Error(`borrarDonde('${nombre}') sin condiciones borraría todo el ámbito`)
       }
-      if ('empresa_id' in condiciones) {
-        throw new Error(`Una condición no puede ser empresa_id ('${nombre}'): esa la pone el ámbito`)
+      // El tipo ya lo impide; esto cubre un cast o un objeto armado dinámicamente.
+      const ajena = columnas.find(c => !(COLUMNAS_DE_DERIVACION as readonly string[]).includes(c))
+      if (ajena) {
+        throw new Error(
+          `borrarDonde('${nombre}') solo acota por una columna de derivación (${COLUMNAS_DE_DERIVACION.join(', ')}), no por '${ajena}'`,
+        )
       }
       const r = (await aplicarAmbito(
-        conCondiciones(sb.from(nombre).delete(), condiciones),
+        conCondiciones(sb.from(nombre).delete(), condiciones as Condiciones),
         ambito,
       )) as unknown as { error: { message: string } | null }
       return r.error?.message ?? null

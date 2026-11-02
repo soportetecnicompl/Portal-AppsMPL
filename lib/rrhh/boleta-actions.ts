@@ -85,6 +85,11 @@ export async function crearUrlSubidaBoleta(
   const permitido = await exigirBoleta(incapacidadId)
   if (!permitido.ok) return permitido
 
+  // No toca tablas, pero firma una URL de Storage: si el consolidado la dejara pasar, la persona
+  // subiría el archivo y recién fallaría al adjuntar, dejando un objeto huérfano en el bucket.
+  const sinEmpresa = motivoSinEmpresaActiva(permitido.ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
+
   const valido = validarDocumento(nombre, tipoMime, bytes)
   if (!valido.ok) return { ok: false, error: valido.error }
 

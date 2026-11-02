@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ambitoUna, ambitoVarias } from './ambito'
 import type { TablaConEmpresa } from './tablas'
-import type { ClienteConAmbito } from './cliente'
+import { COLUMNAS_DE_DERIVACION, type ClienteConAmbito } from './cliente'
 
 // El cliente hace IO, así que el módulo de Supabase se reemplaza por un doble que registra lo que
 // se le pidió. No se prueba que PostgREST funcione —eso es de Supabase—: se prueba que el cliente
@@ -394,7 +394,7 @@ describe('condiciones extra en escribir y borrar', () => {
 // Los dos verbos del Incremento 3 (Task 4): las ausencias se materializan con un upsert idempotente
 // y se revierten borrando todas las de una solicitud. Ni `insertar` ni `borrar` lo expresan.
 describe('db.upsertarEnEmpresa', () => {
-  const OPC = { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true }
+  const OPC = { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true } as const
 
   it('pone la empresa en CADA fila y pasa las opciones del upsert', async () => {
     const db = clienteConAmbito(ambitoUna('e-1'))
@@ -435,6 +435,25 @@ describe('db.upsertarEnEmpresa', () => {
     expect(builder.llamadas).toEqual([])
   })
 
+  // El DO UPDATE no tiene WHERE de ámbito: una fila de OTRA empresa con la misma clave (la de
+  // conflicto no lleva empresa_id) se sobrescribiría y se le reescribiría el empresa_id. El doble
+  // ignora los conflictos, así que lo que se fija es la FORMA de la llamada: DO NOTHING siempre.
+  it('exige ignoreDuplicates: sin él lanza y no escribe (un DO UPDATE reescribiría filas ajenas)', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    const sin = { onConflict: 'employee_id,numero' } as unknown as typeof OPC
+    const falso = { onConflict: 'employee_id,numero', ignoreDuplicates: false } as unknown as typeof OPC
+    await expect(db.upsertarEnEmpresa(ASSETS, 'e-1', [{ numero: 1 }], sin)).rejects.toThrow(/ignoreDuplicates/)
+    await expect(db.upsertarEnEmpresa(ASSETS, 'e-1', [{ numero: 1 }], falso)).rejects.toThrow(/ignoreDuplicates/)
+    expect(builder.llamadas).toEqual([])
+  })
+
+  it('el upsert sale SIEMPRE como DO NOTHING con la clave que se pidió', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    await db.upsertarEnEmpresa(ASSETS, 'e-1', [{ fecha: 'a' }], OPC)
+    expect(builder.llamadas[0]).toMatch(/"ignoreDuplicates":true/)
+    expect(builder.llamadas[0]).toMatch(/"onConflict":"employee_id,fecha,tipo,hora_desde"/)
+  })
+
   it('devuelve el error de PostgREST', async () => {
     builder = new BuilderFalso({ data: null, error: { message: 'boom' } })
     const db = clienteConAmbito(ambitoUna('e-1'))
@@ -455,10 +474,29 @@ describe('db.borrarDonde', () => {
     expect(builder.llamadas).toEqual(['delete()', 'eq(solicitud_id,s-1)', 'eq(empresa_id,e-1)'])
   })
 
-  it('en consolidado filtra con in', async () => {
+  // Un borrado en bloque no puede apoyarse en que el llamador rechace el consolidado: sin esto
+  // filtraría con `in` sobre TODAS las empresas del usuario y borraría en todas.
+  it('en consolidado LANZA, como insertar, y no borra', async () => {
     const db = clienteConAmbito(ambitoVarias(['e-1', 'e-2']))
-    await db.borrarDonde(ASSETS, { solicitud_id: 's-1' })
-    expect(builder.llamadas).toEqual(['delete()', 'eq(solicitud_id,s-1)', 'in(empresa_id,[e-1|e-2])'])
+    await expect(db.borrarDonde(ASSETS, { solicitud_id: 's-1' })).rejects.toThrow(/consolidado/i)
+    expect(builder.llamadas).toEqual([])
+  })
+
+  it('solo acota por una columna de derivación: cualquier otra lanza y no borra', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    // El tipo ya lo impide; el cast es el atajo que este test cierra.
+    await expect(db.borrarDonde(ASSETS, { tipo: 'vacaciones' } as never)).rejects.toThrow(/columna de derivación/)
+    await expect(db.borrarDonde(ASSETS, { solicitud_id: 's-1', estado: 'x' } as never)).rejects.toThrow(/'estado'/)
+    expect(builder.llamadas).toEqual([])
+  })
+
+  it('acepta cada columna de derivación', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    for (const c of COLUMNAS_DE_DERIVACION) {
+      builder = new BuilderFalso({ data: [], error: null })
+      expect(await db.borrarDonde(ASSETS, { [c]: 'p-1' })).toBeNull()
+      expect(builder.llamadas).toEqual(['delete()', `eq(${c},p-1)`, 'eq(empresa_id,e-1)'])
+    }
   })
 
   it('cero filas borradas es éxito: borrar lo de una solicitud sin nada es un no-op legítimo', async () => {
@@ -475,7 +513,7 @@ describe('db.borrarDonde', () => {
 
   it('una condición sobre empresa_id se rechaza: la pone el ámbito', async () => {
     const db = clienteConAmbito(ambitoUna('e-1'))
-    await expect(db.borrarDonde(ASSETS, { empresa_id: 'e-2' })).rejects.toThrow(/empresa_id/)
+    await expect(db.borrarDonde(ASSETS, { empresa_id: 'e-2' } as never)).rejects.toThrow(/empresa_id/)
     expect(builder.llamadas).toEqual([])
   })
 

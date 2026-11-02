@@ -84,15 +84,45 @@ describe('las acciones de solicitudes', () => {
    * lectura o escritura. El comportamiento (mensaje, cero escrituras) lo fijan los tests del final.
    */
   it('toda acción que escribe rechaza el consolidado antes de tocar nada', () => {
-    const ACCIONES = ['crearSolicitud', 'resolverSolicitud', 'editarSolicitud', 'registrarAusenciaDirecta', 'cargarSaldoInicial']
-    for (const n of ACCIONES) {
-      const c = codigo(bloque(n))
-      const rechazo = c.indexOf('motivoSinEmpresaActiva(ambito)')
-      expect(rechazo, `${n} no rechaza el consolidado`).toBeGreaterThan(-1)
-      for (const lectura of ['getSolicitud(', 'db.tabla(', 'diasDelRango(', '.insertar(', '.escribir(', '.borrarDonde(', '.upsertarEnEmpresa(']) {
-        const pos = c.indexOf(lectura)
+    const boleta = readFileSync('lib/rrhh/boleta-actions.ts', 'utf8')
+    const bloqueDe = (texto: string, nombre: string) => {
+      const i = texto.indexOf(`export async function ${nombre}`)
+      expect(i, `no existe la acción ${nombre}`).toBeGreaterThan(-1)
+      const j = texto.indexOf('\nexport async function ', i + 1)
+      return codigo(texto.slice(i, j === -1 ? undefined : j))
+    }
+    const ACCIONES: { nombre: string; codigo: string; ambito: string; permitidas?: string[] }[] = [
+      { nombre: 'crearSolicitud', codigo: bloqueDe(fuente, 'crearSolicitud'), ambito: 'motivoSinEmpresaActiva(ambito)',
+        // Lectura inocua (¿es una solicitud propia?) que decide un permiso y no escribe nada.
+        permitidas: ['miColaboradorId('] },
+      { nombre: 'resolverSolicitud', codigo: bloqueDe(fuente, 'resolverSolicitud'), ambito: 'motivoSinEmpresaActiva(ambito)' },
+      { nombre: 'editarSolicitud', codigo: bloqueDe(fuente, 'editarSolicitud'), ambito: 'motivoSinEmpresaActiva(ambito)' },
+      { nombre: 'registrarAusenciaDirecta', codigo: bloqueDe(fuente, 'registrarAusenciaDirecta'), ambito: 'motivoSinEmpresaActiva(ambito)' },
+      { nombre: 'cargarSaldoInicial', codigo: bloqueDe(fuente, 'cargarSaldoInicial'), ambito: 'motivoSinEmpresaActiva(ambito)' },
+      // `exigirBoleta` (guard + lectura de la incapacidad, que de paso entrega el ámbito) va antes
+      // porque no escribe nada y el rechazo necesita el ámbito que devuelve.
+      { nombre: 'crearUrlSubidaBoleta', codigo: bloqueDe(boleta, 'crearUrlSubidaBoleta'),
+        ambito: 'motivoSinEmpresaActiva(permitido.ambito)', permitidas: ['exigirBoleta('] },
+      { nombre: 'adjuntarBoleta', codigo: bloqueDe(boleta, 'adjuntarBoleta'),
+        ambito: 'motivoSinEmpresaActiva(permitido.ambito)', permitidas: ['exigirBoleta('] },
+    ]
+    // Todo lo que lee o escribe. Una que no aparece en la acción se salta; una que aparece ANTES del
+    // rechazo y no está en `permitidas` rompe el test: mover el rechazo después de cualquiera de
+    // estas ya no pasa en verde.
+    const EFECTOS = [
+      'getSolicitud(', 'getIncapacidad', 'getDisponible(', 'revisarAnticipacion(', 'diasDelRango(',
+      'empresaDelColaborador(', 'miColaboradorId(', 'exigirBoleta(', 'db.tabla(', 'clienteConAmbito(',
+      'verificarObjetoSubido(', 'createSignedUploadUrl(', ".from('rrhh_documentos')",
+      '.insertar(', '.insertarEnEmpresa(', '.escribir(', '.borrarDonde(', '.upsertarEnEmpresa(',
+    ]
+    for (const a of ACCIONES) {
+      const rechazo = a.codigo.indexOf(a.ambito)
+      expect(rechazo, `${a.nombre} no rechaza el consolidado`).toBeGreaterThan(-1)
+      for (const efecto of EFECTOS) {
+        if ((a.permitidas ?? []).includes(efecto)) continue
+        const pos = a.codigo.indexOf(efecto)
         if (pos === -1) continue
-        expect(rechazo, `${n}: ${lectura} aparece antes del rechazo del consolidado`).toBeLessThan(pos)
+        expect(rechazo, `${a.nombre}: ${efecto} aparece antes del rechazo del consolidado`).toBeLessThan(pos)
       }
     }
   })
@@ -454,12 +484,41 @@ describe('las escrituras de solicitudes llevan el ámbito', () => {
       expect(doble.escriturasHechas()).toEqual([])
     })
 
-    it('cargar el saldo inicial escribe los períodos con la empresa del colaborador', async () => {
+    it('cargar el saldo inicial inserta los períodos que faltan con la empresa del colaborador', async () => {
       const r = await cargarSaldoInicial(ANA, -3)
       expect(r.ok).toBe(true)
-      const filas = doble.de('rrhh_periodos_vacaciones', 'upsert')[0]!.payload as { empresa_id: string }[]
-      expect(filas.length).toBeGreaterThan(0)
-      expect(filas.every(f => f.empresa_id === EMP)).toBe(true)
+      const altas = doble.de('rrhh_periodos_vacaciones', 'insert')
+      expect(altas.length).toBeGreaterThan(0)
+      expect(altas.every(a => (a.payload as { empresa_id: string }).empresa_id === EMP)).toBe(true)
+      // El ajuste va en el último período y en ningún otro.
+      const ajustes = altas.map(a => (a.payload as { dias_iniciales: number }).dias_iniciales)
+      expect(ajustes.filter(x => x === -3)).toHaveLength(1)
+      expect(ajustes[ajustes.length - 1]).toBe(-3)
+    })
+
+    // La clave (employee_id, numero) no lleva empresa_id: un upsert con DO UPDATE reescribiría una
+    // fila de otra empresa. Los existentes se corrigen con un update acotado por id y empresa.
+    it('cargar el saldo NO usa upsert: corrige los existentes con update acotado e inserta el resto', async () => {
+      doble.lecturas.set('rrhh_periodos_vacaciones', { data: [{ id: 'p-1', numero: 1 }, { id: 'p-2', numero: 2 }], error: null })
+      expect((await cargarSaldoInicial(ANA, -3)).ok).toBe(true)
+      expect(doble.de('rrhh_periodos_vacaciones', 'upsert')).toEqual([])
+      const cambios = doble.de('rrhh_periodos_vacaciones', 'update')
+      expect(cambios).toHaveLength(2)
+      expect(cambios[0]!.filtros).toEqual(expect.arrayContaining(['eq:id=p-1', `eq:empresa_id=${EMP}`]))
+      expect(cambios[1]!.filtros).toEqual(expect.arrayContaining(['eq:id=p-2', `eq:empresa_id=${EMP}`]))
+      const numeros = doble.de('rrhh_periodos_vacaciones', 'insert').map(a => (a.payload as { numero: number }).numero)
+      expect(numeros).not.toContain(1)
+      expect(numeros).not.toContain(2)
+      // La lectura de los existentes también va acotada por empresa.
+      expect(doble.de('rrhh_periodos_vacaciones', 'select')[0]!.filtros).toContain(`eq:empresa_id=${EMP}`)
+    })
+
+    it('un período existente que el update acotado no toca no se da por cargado', async () => {
+      doble.lecturas.set('rrhh_periodos_vacaciones', { data: [{ id: 'p-1', numero: 1 }], error: null })
+      doble.escrituras.set('rrhh_periodos_vacaciones', { data: [], error: null })
+      const r = await cargarSaldoInicial(ANA, -3)
+      expect(r.ok).toBe(false)
+      expect(!r.ok && r.error).toContain('no existe o está fuera de tu ámbito')
     })
 
     it('en consolidado no carga saldos y explica por qué', async () => {

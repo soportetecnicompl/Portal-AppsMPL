@@ -420,22 +420,46 @@ export async function cargarSaldoInicial(
     return { ok: false, error: 'Ese colaborador todavía no cumple un año: no tiene períodos que cargar.' }
   }
 
-  const error = await db.upsertarEnEmpresa(
-    'rrhh_periodos_vacaciones',
-    (emp as { empresa_id: string | null }).empresa_id,
-    periodos.map((p, i) => ({
-      employee_id: employeeId,
-      numero: p.numero,
+  // ── Leer, corregir los que existen, insertar los que faltan: NO un upsert ──
+  // Esta carga se puede volver a correr para corregir, o sea que tiene que sobrescribir períodos
+  // existentes, y un upsert con `DO UPDATE` no tiene WHERE de ámbito: la clave (employee_id,
+  // numero) no incluye `empresa_id`, así que una fila de otra empresa con la misma clave se
+  // reescribiría. Por eso los existentes se leen por el ámbito y se corrigen con `escribir` (que
+  // acota por id y empresa y cuenta filas), y solo los que faltan se insertan. Un período que
+  // choque con una fila de otra empresa, invisible para esta lectura, hace fallar el insert por la
+  // clave única: se ve, no se pisa.
+  const empresaId = (emp as { empresa_id: string | null }).empresa_id
+  const { data: existentes, error: errorLeer } = await db
+    .tabla('rrhh_periodos_vacaciones', 'id,numero')
+    .eq('employee_id', employeeId)
+  if (errorLeer) return { ok: false, error: `No se pudieron leer los períodos: ${errorLeer.message}` }
+  const idPorNumero = new Map((existentes ?? []).map((f: { id: string; numero: number }) => [f.numero, f.id]))
+
+  for (const [i, p] of periodos.entries()) {
+    const datos = {
       desde: p.desde,
       hasta: p.hasta,
       dias_derecho: p.dias_derecho,
       // El ajuste va entero en el ÚLTIMO período: es el más reciente y el que sigue vivo, así que
       // es donde el saldo lo va a poder usar. Repartirlo entre todos escondería su origen.
       dias_iniciales: i === periodos.length - 1 ? ajuste : 0,
-    })),
-    { onConflict: 'employee_id,numero' },
-  )
-  if (error) return { ok: false, error: `No se pudieron cargar los períodos: ${error}` }
+    }
+    const id = idPorNumero.get(p.numero)
+    const error = id
+      ? await db.escribir('rrhh_periodos_vacaciones', id, datos, `El período ${p.numero}`)
+      : (await db.insertarEnEmpresa('rrhh_periodos_vacaciones', empresaId, {
+          employee_id: employeeId,
+          numero: p.numero,
+          ...datos,
+        })).error
+    if (error) {
+      return {
+        ok: false,
+        error: `No se pudieron cargar los períodos (falló el ${p.numero}): ${error}. ` +
+          `Volvé a correr la carga: es idempotente.`,
+      }
+    }
+  }
 
   revalidar()
   return { ok: true, periodos: periodos.length }

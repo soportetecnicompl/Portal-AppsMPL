@@ -38,7 +38,7 @@ vi.mock('./documentos-server', () => ({
   verificarObjetoSubido: async () => ({ ok: true }),
 }))
 
-const { adjuntarBoleta } = await import('./boleta-actions')
+const { adjuntarBoleta, crearUrlSubidaBoleta } = await import('./boleta-actions')
 
 const INC = '77777777-7777-4777-8777-777777777777'
 const DOC = '99999999-9999-4999-8999-999999999999'
@@ -58,6 +58,19 @@ beforeEach(() => {
   doble.reiniciar()
   doble.escrituras.set('rrhh_documentos', { data: [{ id: DOC }], error: null })
   doble.escrituras.set('rrhh_incapacidades', { data: [{ id: INC }], error: null })
+})
+
+describe('crearUrlSubidaBoleta', () => {
+  it('en consolidado no firma la URL: el archivo no llega a subirse', async () => {
+    m.consolidado = true
+    const r = await crearUrlSubidaBoleta(INC, 'boleta.pdf', 'application/pdf', 1000)
+    expect(r).toEqual({
+      ok: false,
+      error: 'No se puede escribir en el consolidado: elegí una empresa antes de crear o modificar',
+    })
+    // Si hubiera llegado a firmar, el doble (sin Storage) habría lanzado un TypeError.
+    expect(doble.peticiones).toEqual([])
+  })
 })
 
 describe('adjuntarBoleta', () => {
