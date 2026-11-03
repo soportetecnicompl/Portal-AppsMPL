@@ -4,7 +4,7 @@ import { getAusenciasDelRango, getFeriados, getSolicitudes } from '@/lib/rrhh/so
 import { getColaboradores } from '@/lib/rrhh/queries'
 import { describirAlcance } from '@/lib/rrhh/alcance'
 import { resumirSolapamiento, type ResumenSolapamiento } from '@/lib/rrhh/calendario'
-import { getSaldo } from '@/lib/rrhh/saldo-server'
+import { getSaldoParaPantalla } from '@/lib/rrhh/saldo-pantalla'
 import { getComentariosDeSolicitudes } from '@/lib/rrhh/comentarios-server'
 import { getPoliticaAnticipacion } from '@/lib/rrhh/politicas'
 import { ETIQUETA_UNIDAD, primeraFechaValida } from '@/lib/rrhh/anticipacion'
@@ -22,7 +22,7 @@ export default async function VacacionesPage() {
   const anioActual = Number(hoy.slice(0, 4))
 
   const [solicitudes, colaboradores, feriados, politica] = await Promise.all([
-    getSolicitudes(alcance),
+    getSolicitudes(ambito, alcance),
     getColaboradores(ambito, alcance),
     getFeriados(),
     getPoliticaAnticipacion(),
@@ -58,7 +58,7 @@ export default async function VacacionesPage() {
   // Los hilos de TODAS las solicitudes de la lista en UNA consulta. Pedirlos por fila serían 40
   // consultas para pintar una bandeja, y cargarlos al abrir cada hilo obligaría a una server action
   // por clic: son unos pocos KB de texto.
-  const comentariosPorId = await getComentariosDeSolicitudes(solicitudes.map(s => s.id))
+  const comentariosPorId = await getComentariosDeSolicitudes(ambito, solicitudes.map(s => s.id))
   const comentarios = Object.fromEntries(comentariosPorId)
 
   // Los botones de las guiadas (flujo 2), decididos acá con las reglas de las etapas; y lo que espera
@@ -78,7 +78,7 @@ export default async function VacacionesPage() {
   if (pendientes.length > 0) {
     const desde = pendientes.reduce((m, s) => (s.desde < m ? s.desde : m), pendientes[0]!.desde)
     const hasta = pendientes.reduce((m, s) => (s.hasta > m ? s.hasta : m), pendientes[0]!.hasta)
-    const ausencias = await getAusenciasDelRango(alcance, desde, hasta)
+    const ausencias = await getAusenciasDelRango(ambito, alcance, desde, hasta)
     const deptoDe = new Map(colaboradores.map(c => [c.id, c.departamento_id]))
     for (const s of pendientes) {
       solapamientos[s.id] = resumirSolapamiento(
@@ -94,7 +94,10 @@ export default async function VacacionesPage() {
   // sola fila no hay ambigüedad sobre de quién es. Para una jefatura o para RRHH, que eligen a
   // quién, mostrar "tu saldo" sería el saldo de la persona equivocada.
   const unico = colaboradores.length === 1 ? colaboradores[0] : undefined
-  const saldoPropio = unico ? (await getSaldo(ambito, alcance, unico.id, hoy))?.saldo.disponible ?? null : null
+  // No lanza: si no se pudo calcular, la bandeja sigue y la línea del saldo dice que no se pudo.
+  const saldoDePropio = unico ? await getSaldoParaPantalla(ambito, alcance, unico.id, hoy) : null
+  const saldoPropio = saldoDePropio?.saldo.disponible ?? null
+  const saldoPropioFallo = unico !== undefined && saldoDePropio === null
 
   return (
     <div className="p-6 space-y-5">
@@ -133,6 +136,7 @@ export default async function VacacionesPage() {
         aniosFaltantes={aniosFaltantes}
         solapamientos={solapamientos}
         saldoPropio={saldoPropio}
+        saldoPropioFallo={saldoPropioFallo}
         miEmail={email}
         hoy={hoy}
         anticipacion={anticipacion}

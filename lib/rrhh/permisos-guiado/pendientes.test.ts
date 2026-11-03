@@ -103,7 +103,9 @@ describe('getConfirmacionesPendientes', () => {
       expect(l.columnas).not.toMatch(/motivo|destino|resolucion|nota/)
       expect(l.filtros).toContain('eq:flujo=2')
     }
-    expect(lecturas.map(l => l.filtros.filter(f => !f.startsWith('eq:flujo')))).toEqual([
+    // Y la empresa: sin ella, un admin de AISA vería las solicitudes por confirmar de MPL.
+    for (const l of lecturas) expect(l.filtros).toContain('eq:empresa_id=emp-mpl')
+    expect(lecturas.map(l => l.filtros.filter(f => !f.startsWith('eq:flujo') && !f.startsWith('eq:empresa_id')))).toEqual([
       ['eq:estado=pendiente_rrhh'],
       ['eq:tipo=diligencia_personal', 'eq:estado=aprobada', 'is:sueldo_confirmado=null'],
     ])

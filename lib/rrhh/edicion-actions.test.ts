@@ -55,7 +55,7 @@ describe('editarSolicitud', () => {
     // Al revés, un saldo insuficiente dejaría la solicitud aprobada SIN días: el saldo se infla y
     // la planilla deja de ver una ausencia que sí ocurrió.
     const validacion = c.indexOf('rango.dias > efectivo')
-    const borrado = c.indexOf(".delete().eq('solicitud_id'")
+    const borrado = c.indexOf(".borrarDonde('rrhh_ausencias'")
     expect(validacion).toBeGreaterThan(-1)
     expect(borrado).toBeGreaterThan(-1)
     expect(validacion).toBeLessThan(borrado)
@@ -73,14 +73,16 @@ describe('editarSolicitud', () => {
   })
 
   it('escribe las ausencias antes que la fila, igual que al aprobar', () => {
-    const ausencias = c.indexOf("from('rrhh_ausencias')")
-    const fila = c.indexOf("from('rrhh_solicitudes')")
+    const ausencias = c.indexOf(".upsertarEnEmpresa(")
+    const fila = c.indexOf(".escribir('rrhh_solicitudes'")
+    expect(ausencias).toBeGreaterThan(-1)
+    expect(fila).toBeGreaterThan(-1)
     expect(ausencias).toBeLessThan(fila)
   })
 
   it('borra los días viejos por solicitud_id, no por rango de fechas', () => {
     // Por fechas borraría también los de otra solicitud, o los que RRHH registró directo.
-    expect(c).toContain(".delete().eq('solicitud_id', solicitud.id)")
+    expect(c).toContain(".borrarDonde('rrhh_ausencias', { solicitud_id: solicitud.id })")
   })
 
   it('sólo toca las ausencias cuando la solicitud ya estaba aprobada', () => {
@@ -90,7 +92,7 @@ describe('editarSolicitud', () => {
 
   it('el rastro va completo o no va: motivo, autor y fecha juntos', () => {
     // El CHECK de la base también lo exige; acá se cuida que no se manden dos de tres.
-    const rastro = c.slice(c.indexOf('justificacion\n        ? {'))
+    const rastro = c.slice(c.indexOf('justificacion\n      ? {'))
     for (const campo of ['modificado_por_email', 'modificado_en', 'motivo_modificacion']) {
       expect(rastro).toContain(campo)
     }
@@ -109,14 +111,16 @@ describe('editarIncapacidad', () => {
   })
 
   it('vuelve a comprobar el traslape, excluyendo el propio id', () => {
-    // Mover las fechas puede meterla encima de otro caso, y `asegurarDias` hace upsert: sin esto
-    // le robaría los días al otro en silencio. Sin excluir el id, chocaría consigo misma.
-    expect(c).toContain('choqueDeFechas(caso.employee_id, datos.desde, datos.hasta, id)')
+    // Mover las fechas puede meterla encima de otro caso, y `asegurarDias` no adopta los días de otro
+    // caso: sin esto esta quedaría con menos días de los que le corresponden. Sin excluir el id,
+    // chocaría consigo misma.
+    expect(c).toContain('choqueDeFechas(db, caso.employee_id, datos.desde, datos.hasta, id)')
   })
 
   it('comprueba el traslape ANTES de escribir', () => {
     const traslape = c.indexOf('choqueDeFechas(')
-    const update = c.indexOf(".from('rrhh_incapacidades')")
+    const update = c.indexOf(".escribir('rrhh_incapacidades'")
+    expect(update, 'no escribe el caso').toBeGreaterThan(-1)
     expect(traslape).toBeLessThan(update)
   })
 
@@ -129,7 +133,7 @@ describe('editarIncapacidad', () => {
   })
 
   it('borra los días viejos por incapacidad_id, no por rango', () => {
-    expect(c).toContain(".delete().eq('incapacidad_id', id)")
+    expect(c).toContain(".borrarDonde('rrhh_ausencias', { incapacidad_id: id })")
   })
 
   it('el diagnóstico sólo se pisa si vino: undefined no borra lo que había', () => {
@@ -151,7 +155,7 @@ describe('las acciones de comentarios', () => {
   it('pero SÍ comprueba el alcance en las dos', () => {
     // Es el único control: sin él, un colaborador escribiría en el hilo de cualquier persona
     // pasando un id a la server action.
-    expect(codigo(bloque(COMENTARIOS, 'comentarSolicitud'))).toContain('getSolicitud(alcance,')
+    expect(codigo(bloque(COMENTARIOS, 'comentarSolicitud'))).toContain('getSolicitud(ambito, alcance,')
     expect(codigo(bloque(COMENTARIOS, 'comentarIncapacidad'))).toContain('alcanzaA(alcance,')
   })
 

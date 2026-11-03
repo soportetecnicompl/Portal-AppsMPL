@@ -14,7 +14,8 @@
  * Incremento 1: employees.
  * Incremento 2, Task 3: assets, licenses, tickets, activity_log, license_assignments,
  * ticket_comments, y la vista license_assignment_counts.
- * Incremento 3 agregará: las 15 de RRHH.
+ * Incremento 3, PR 1: las seis del dominio de ausencias (ver su bloque más abajo). Las otras
+ * nueve de RRHH entran en los PR siguientes.
  *
  * `license_assignments` y `ticket_comments` entran acá, no en un grupo de "derivadas" (ver el
  * comentario de más abajo sobre por qué ese grupo se disolvió): tienen su propia columna
@@ -42,8 +43,9 @@ export const TABLAS_CON_EMPRESA = [
   'rrhh_pulse_rondas',
   'rrhh_pulse_respuestas',
   // Trámites (C2). Entra el mismo día en que se crea: toda lectura lleva el ámbito desde el primero.
-  // Comentarios, documentos y ausencias de un trámite no tienen `empresa_id`: se piden por ids de
-  // trámites ya leídos con ámbito.
+  // Los documentos de un trámite (`rrhh_documentos`) todavía no tienen `empresa_id` —entran con el PR 2
+  // del Incremento 3—: se piden por ids de trámites ya leídos con ámbito. Sus comentarios y sus
+  // ausencias (`rrhh_comentarios`, `rrhh_ausencias`) YA la tienen y van por el ámbito como cualquier otra.
   'rrhh_tramites',
   'rrhh_tramite_numeracion',
   // Notificaciones (C1). Entra el día en que se crea, como Pulse y Trámites.
@@ -62,6 +64,18 @@ export const TABLAS_CON_EMPRESA = [
   'rrhh_concepto_escalas',
   'rrhh_concepto_tramos',
   'rrhh_conceptos',
+  // Ausencias (Incremento 3, PR 1). Las seis tablas del dominio de ausencias: lo que una persona
+  // pidió (solicitudes), lo que se le descontó o concedió (ausencias y períodos de vacaciones), sus
+  // incapacidades, los comentarios de cada solicitud y los avisos de vencimiento ya enviados. Entran
+  // con su `empresa_id` backfilleado y en NOT NULL por la migración de este incremento. A diferencia
+  // de Pulse o Trámites, ya tenían consultas, y todas se migraron a `clienteConAmbito`: ninguna
+  // de las seis tiene una exención en ARCHIVOS_EXENTOS.
+  'rrhh_ausencias',
+  'rrhh_solicitudes',
+  'rrhh_incapacidades',
+  'rrhh_periodos_vacaciones',
+  'rrhh_comentarios',
+  'rrhh_avisos_enviados',
 ] as const
 
 /**
@@ -72,6 +86,80 @@ export const TABLAS_CON_EMPRESA = [
  * directo. Sin este tipo, el envoltorio sería una convención; con él, es el compilador.
  */
 export type TablaConEmpresa = (typeof TABLAS_CON_EMPRESA)[number]
+
+/**
+ * Cómo se identifica UNA fila de cada tabla, para los verbos que escriben «la fila tal» (`insertar`,
+ * `insertarEnEmpresa`, `escribir`, `borrar` de `lib/empresas/cliente.ts`).
+ *
+ * Es un `Record<TablaConEmpresa, …>`, así que NO admite claves de menos: agregar una tabla a
+ * `TABLAS_CON_EMPRESA` sin decir acá cómo se identifica no compila. Quien la agregue se entera al
+ * escribirla, no cuando una escritura falle en producción.
+ *
+ *  - `'id'`: lo normal.
+ *  - `'clave'` (`rrhh_avisos_enviados`): su llave primaria es `clave` (la arma `clave()` de
+ *    `lib/rrhh/avisos.ts`, y de ella depende que dos corridas no manden el mismo aviso). Sin esto el
+ *    envoltorio pedía `.select('id')` a una tabla que no la tiene y PostgREST respondía con error: la
+ *    reserva del aviso fallaba siempre y el cron lo habría leído como «ya avisado».
+ *  - un texto (tres tablas): no tienen una columna que sirva. `columnaDeIdentidad` LANZA con ese texto en
+ *    vez de devolver `'id'` por defecto, que sería prometer algo falso (PostgREST rechazaría la
+ *    consulta). Hoy ningún llamador las escribe con estos verbos; quien lo necesite tiene que resolver
+ *    antes cómo identificar la fila. `tabla()` (las lecturas) no pasa por acá y las sigue leyendo.
+ */
+type Identidad = { readonly columna: string } | { readonly sinColumna: string }
+const ID: Identidad = { columna: 'id' }
+
+const IDENTIDAD_DE_LA_TABLA: Record<TablaConEmpresa, Identidad> = {
+  employees: ID,
+  assets: ID,
+  licenses: ID,
+  tickets: ID,
+  activity_log: ID,
+  license_assignments: ID,
+  ticket_comments: ID,
+  license_assignment_counts: {
+    sinColumna:
+      'es una VISTA (`license_id`, `empresa_id`, `assigned_count`), no una tabla: solo se lee con `tabla()`, ' +
+      'no se inserta, ni se actualiza, ni se borra',
+  },
+  rrhh_pulse_rondas: ID,
+  rrhh_pulse_respuestas: ID,
+  rrhh_tramites: ID,
+  rrhh_tramite_numeracion: {
+    sinColumna:
+      'no tiene columna `id`: su llave primaria es compuesta (`empresa_id`, `anio`), un contador por empresa y ' +
+      'año que mueve una función SQL. Para usar estos verbos hay que decidir antes cómo identificar la fila',
+  },
+  rrhh_notificaciones: ID,
+  rrhh_casos: ID,
+  rrhh_caso_receptores: ID,
+  rrhh_caso_receptores_cambios: ID,
+  rrhh_eventos_calendario: ID,
+  google_calendarios: {
+    sinColumna:
+      'no tiene columna `id`: su llave primaria es `empresa_id` (una fila por empresa), y estos verbos acotan ' +
+      'por identidad Y por empresa. Se escribe con el upsert de `calendario-config-server.ts`; para usar estos ' +
+      'verbos hay que decidir antes cómo identificar la fila',
+  },
+  rrhh_concepto_bases: ID,
+  rrhh_concepto_escalas: ID,
+  rrhh_concepto_tramos: ID,
+  rrhh_conceptos: ID,
+  rrhh_ausencias: ID,
+  rrhh_solicitudes: ID,
+  rrhh_incapacidades: ID,
+  rrhh_periodos_vacaciones: ID,
+  rrhh_comentarios: ID,
+  rrhh_avisos_enviados: { columna: 'clave' },
+}
+
+/** La columna por la que se identifica una fila de la tabla, o LANZA si la tabla no tiene una. */
+export function columnaDeIdentidad(nombre: TablaConEmpresa): string {
+  const identidad = IDENTIDAD_DE_LA_TABLA[nombre]
+  if ('sinColumna' in identidad) {
+    throw new Error(`'${nombre}' no se puede escribir por identidad con el cliente con ámbito: ${identidad.sinColumna}`)
+  }
+  return identidad.columna
+}
 
 /**
  * El grupo "derivadas" (hija sin `empresa_id` propia, filtrada por el `id` ya filtrado del padre)
@@ -172,17 +260,11 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // de la empresa que sea, impide borrarlo. Devuelve un número (`head: true`), no filas.
   { ruta: 'lib/rrhh/actions.ts', apariciones: 3 },
   //
-  // `correrAvisosDeVencimiento`: recibe `Ambito | null`, y `null` es el camino del CRON que manda
-  // los avisos de vencimiento a todo el grupo. `clienteConAmbito` exige un `Ambito` real —el tipo
-  // existe justamente para que "sin filtro" no sea representable (§3.2)—, así que el cron no puede
-  // pasar por él. El botón de RRHH que dispara el mismo proceso sí pasa su ámbito real; el `null`
-  // es exclusivo del cron y está escrito en su llamador (`app/api/rrhh/avisos-diarios/route.ts`).
-  { ruta: 'lib/rrhh/avisos-server.ts', apariciones: 1 },
+  // `lib/rrhh/avisos-server.ts` YA NO ESTÁ ACÁ: el cron arma su ámbito con las empresas activas y el
+  // padrón y `rrhh_avisos_enviados` van por `clienteConAmbito`. Lo verifica el guardián como cualquier otro.
   //
-  // `getSaldosDelPadron`: mismo patrón que `avisos-server.ts` y su único llamador — recibe
-  // `Ambito | null` y el cron le pasa `null` para poder calcular los saldos de TODO el padrón
-  // antes de repartir avisos. Sin `clienteConAmbito` no hay forma de pedirle un modo sin filtro.
-  { ruta: 'lib/rrhh/saldo-server.ts', apariciones: 1 },
+  // `lib/rrhh/saldo-server.ts` YA NO ESTÁ ACÁ: `getSaldosDelPadron` recibe un `Ambito` obligatorio (el
+  // del botón o el del grupo en el cron) y el padrón, los períodos y las ausencias van por `clienteConAmbito`.
   //
   // `mezclarRondasVencidas` (Pulse): el tercer paso del cron de avisos diarios. Lista las rondas
   // terminadas y sin mezclar de TODAS las empresas para llamar a `rrhh_pulse_mezclar`; no hay
@@ -209,6 +291,9 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   //    después con `sincronizarEventos`, que decide su empresa por el empleado.
   // Todo lo demás (la cola de una solicitud y `google_calendarios`) va con
   // `clienteConAmbito(ambitoUna(<empresa del empleado>))`.
+  //
+  // Las dos lecturas de `rrhh_solicitudes` (la de una solicitud y el barrido) ya van por
+  // `clienteConAmbito(ambitoDelGrupo())`: el cron dejó de ser una excepción para esa tabla.
   { ruta: 'lib/rrhh/permisos-guiado/eventos-server.ts', apariciones: 3 },
   //
   // La configuración del calendario compartido (Task 15): UN upsert en `google_calendarios`
@@ -279,4 +364,19 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // pie de un documento que esa misma persona está emitiendo. Los datos de la persona de la constancia
   // siguen leyéndose con `clienteConAmbito`.
   { ruta: 'lib/rrhh/tramites/constancia-server.ts', apariciones: 1 },
+  //
+  // `getAnalitica` (analítica de RRHH): el helper local `leer(tabla, …)` lee contratos, evaluaciones y
+  // procesos con el nombre de la tabla en una VARIABLE (`cliente.from(tabla)`), así que el guardián,
+  // que es textual, no la ve — por eso este archivo declara 0 apariciones y no 1 o 2: no hay ninguna
+  // consulta con tabla literal que contar. Lo que sí es cierto es que esas tres tablas (que hoy no
+  // están en `TABLAS_CON_EMPRESA`) se leen ahí SIN ámbito, filtradas solo por alcance y por el
+  // conjunto de ids de `getColaboradores(ámbito, alcance)`. Las incapacidades, que sí son de tenant,
+  // se sacaron del helper y van por `clienteConAmbito`. TEMPORAL: el PR 2 migra esas tres tablas, quita
+  // el helper y con él esta entrada — sin ella el guardián pasa a verificar el archivo como cualquier otro.
+  { ruta: 'lib/rrhh/analitica/analitica-server.ts', apariciones: 0 },
+  //
+  //
+  // Las seis tablas de ausencias (Incremento 3, PR 1) ya no tienen ninguna exención: no queda un solo
+  // `.from()` directo sobre ellas fuera de `lib/empresas/cliente.ts`. Una consulta nueva a cualquiera
+  // de las seis en un archivo que no esté en esta lista rompe el guardián.
 ]

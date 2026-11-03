@@ -70,6 +70,24 @@ describe('GET /api/rrhh/eventos-calendario', () => {
     expect(m.orden).toEqual(['reintentar', 'barrer'])
   })
 
+  it('si no hay empresas activas la corrida no puede empezar: 500 con el motivo de configuración, no un 200 con ceros', async () => {
+    const motivo = 'No hay empresas activas, así que la cola de Google Calendar no puede correr. Es un problema de configuración.'
+    m.reintentar.mockResolvedValue({ procesados: 0, errorDeCorrida: motivo })
+    m.barrer.mockResolvedValue({ barridas: 0, errorDeCorrida: motivo })
+
+    const res = await llamar('Bearer s3creto')
+
+    expect(res.status).toBe(500)
+    expect(await res.json()).toEqual({ error: motivo })
+  })
+
+  it('basta con que lo marque uno de los dos pasos', async () => {
+    m.barrer.mockResolvedValue({ barridas: 0, errorDeCorrida: 'configuración' })
+    const res = await llamar('Bearer s3creto')
+    expect(res.status).toBe(500)
+    expect(await res.json()).toEqual({ error: 'configuración' })
+  })
+
   it('el secreto con espacios alrededor en la variable se recorta, como en avisos diarios', async () => {
     process.env.CRON_SECRET = '  s3creto  '
     expect((await llamar('Bearer s3creto')).status).toBe(200)

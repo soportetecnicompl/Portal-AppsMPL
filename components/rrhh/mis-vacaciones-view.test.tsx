@@ -155,3 +155,20 @@ describe('MisVacacionesView: historial de los permisos guiados', () => {
     expect(acc.cancelarGuiada).toHaveBeenCalledTimes(1)
   }, 15000)
 })
+
+describe('MisVacacionesView: el saldo no se pudo calcular', () => {
+  it('el error queda en el bloque del saldo y el historial sigue vivo', () => {
+    render(
+      <MisVacacionesView
+        miEmail="yo@mpl.hn" comentarios={{}} saldo={null} vencimiento={null}
+        solicitudes={[sol(S1)]} directas={[]} startDate="2016-01-10" cancelables={{}}
+      />,
+    )
+    expect(screen.getByRole('alert').textContent).toContain('No se pudo calcular tu saldo')
+    // Ni un número ni un cero: no hay tarjetas de saldo.
+    expect(screen.queryByText('Días disponibles')).toBeNull()
+    // Lo demás sigue: pedir y el historial.
+    expect(screen.getByRole('link', { name: /Nueva solicitud/ })).toBeTruthy()
+    expect(within(screen.getByRole('list', { name: 'Mis solicitudes' })).getAllByRole('listitem')).toHaveLength(1)
+  })
+})

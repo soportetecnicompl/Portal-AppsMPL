@@ -25,7 +25,7 @@ export default async function TramitesPage() {
   const employeeId = await miColaboradorId(email)
   const actor = { email, employeeId, role: perms.role, canSeeCompensation: perms.canSeeCompensation }
   const { tramites, truncada } = await getBandeja(ambito, actor, hoy)
-  const { comentarios, adjuntos } = await getHilosYAdjuntos(tramites.map(t => t.id))
+  const { comentarios, adjuntos } = await getHilosYAdjuntos(ambito, tramites.map(t => t.id))
 
   return (
     <div className="p-4 sm:p-6 space-y-5">

@@ -7,6 +7,7 @@ import {
   describirAmbito,
   elegirAmbito,
   empresaParaEscribir,
+  motivoSinEmpresaActiva,
   esConsolidado,
   VALOR_CONSOLIDADO,
   type FiltrablePorEmpresa,
@@ -64,6 +65,20 @@ describe('escritura', () => {
     // El diseño dice que en consolidado no se crea nada. Los botones desactivados son cortesia;
     // esto es la barrera.
     expect(() => empresaParaEscribir(ambitoVarias(['e-1', 'e-2']))).toThrow(/consolidado/i)
+  })
+})
+
+describe('motivoSinEmpresaActiva', () => {
+  it('con una empresa no hay motivo: se puede escribir', () => {
+    expect(motivoSinEmpresaActiva(ambitoUna('e-1'))).toBeNull()
+  })
+
+  it('en consolidado devuelve el mismo mensaje que empresaParaEscribir, sin lanzar', () => {
+    const a = ambitoVarias(['e-1', 'e-2'])
+    let mensaje = ''
+    try { empresaParaEscribir(a) } catch (e) { mensaje = (e as Error).message }
+    expect(mensaje).toMatch(/consolidado/i)
+    expect(motivoSinEmpresaActiva(a)).toBe(mensaje)
   })
 })
 

@@ -40,6 +40,10 @@ export async function GET(req: Request): Promise<Response> {
     { ambito: ctx.ambito, alcance: ctx.alcance, empresas: ctx.empresas, miEmployeeId },
     { rango, comparar, hoy },
   )
+  // Un libro con la hoja de Vacaciones vacía se leería como «nadie tiene saldo»: mejor no entregarlo.
+  if (datos.saldosEnError) {
+    return new Response('No se pudieron calcular los saldos de vacaciones; reintentá en un momento', { status: 503 })
+  }
   const buffer = await libroDeAnalitica(datos)
 
   return new Response(new Uint8Array(buffer), {

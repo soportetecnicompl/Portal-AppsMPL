@@ -40,118 +40,15 @@ interface Props {
 export function MisVacacionesView({
   miEmail, comentarios, saldo, vencimiento, solicitudes, directas, startDate, cancelables = {},
 }: Props) {
-  if (saldo === null) {
-    return (
-      <div className="bg-ink-0 border border-brand-10 rounded-md p-10 text-center">
-        <CircleAlert className="w-6 h-6 text-ink-40 mx-auto mb-3" strokeWidth={1.5} aria-hidden />
-        <p className="text-sm text-ink-60">No se pudo leer tu saldo.</p>
-      </div>
-    )
-  }
-
-  const s = saldo.saldo
-  const sinPeriodos = s.detalle.length === 0
+  // El saldo y lo que depende de él van en su propio bloque: si no se pudo calcular, el error se acota ahí
+  // y el resto de la pantalla (pedir, el historial, las ausencias de RRHH) sigue viva.
+  const sinPeriodos = saldo !== null && saldo.saldo.detalle.length === 0
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Tarjeta etiqueta="Días disponibles" valor={s.disponible} destacada />
-        <Tarjeta etiqueta="Días tomados" valor={s.tomado} />
-        <Tarjeta etiqueta="Días vencidos" valor={s.vencido} alerta={s.vencido > 0} />
-        <Tarjeta etiqueta="Tomados de más" valor={s.excedido} alerta={s.excedido > 0} />
-      </div>
-
-      {/*
-        El único número de esta pantalla que sirve para ACTUAR. "Tenés 10 días" no apura a nadie;
-        "10 días se vencen el 15 de marzo" sí.
-      */}
-      {vencimiento !== null && (
-        <div className="bg-warning-10 border border-warning-150/25 rounded-md px-4 py-3 flex items-start gap-2">
-          <Hourglass className="w-4 h-4 text-warning-150 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
-          <p className="text-sm text-ink-60 leading-relaxed">
-            <strong className="text-warning-200">
-              {vencimiento.dias} {vencimiento.dias === 1 ? 'día se vence' : 'días se vencen'} el{' '}
-              {vencimiento.fecha}
-            </strong>{' '}
-            — son los del período {vencimiento.numero}, que se cierra cuando cumplís tu próximo año
-            de servicio. Los días que se piden se descuentan siempre del período más viejo, así que
-            pedirlos antes de esa fecha es lo que evita perderlos.
-          </p>
-        </div>
-      )}
-
-      {s.excedido > 0 && (
-        <div className="bg-error-10 border border-error-150/25 rounded-md px-4 py-3 flex items-start gap-2">
-          <TriangleAlert className="w-4 h-4 text-error-150 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
-          <p className="text-sm text-ink-60 leading-relaxed">
-            Tenés <strong className="text-error-200">{s.excedido} días tomados por encima</strong> de
-            lo que otorgan tus períodos. Normalmente es un adelanto acordado o un error de captura;
-            en cualquier caso conviene revisarlo con Recursos Humanos.
-          </p>
-        </div>
-      )}
-
-      {sinPeriodos ? (
-        <div className="bg-info-10 border border-info-150/25 rounded-md px-4 py-3 flex items-start gap-2">
-          <Info className="w-4 h-4 text-info-150 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
-          <p className="text-sm text-ink-60 leading-relaxed">
-            {startDate === null
-              ? 'Tu expediente no tiene fecha de ingreso, así que todavía no se puede calcular tu derecho a vacaciones. Recursos Humanos puede cargarla.'
-              : `Ingresaste el ${startDate} y el derecho a vacaciones se gana al CUMPLIR el año de servicio, no durante. Tu primer período se abre en tu primer aniversario.`}
-          </p>
-        </div>
-      ) : (
-        <>
-          <section className="hidden md:block bg-ink-0 border border-brand-10 rounded-md overflow-x-auto">
-            <EncabezadoPeriodos origen={saldo.origen} />
-            <table className="w-full text-sm min-w-[34rem]">
-              <thead>
-                <tr className="text-left text-xs text-ink-40 border-b border-brand-10">
-                  <th className="px-4 py-2 font-medium">Período</th>
-                  <th className="px-4 py-2 font-medium">Año de servicio</th>
-                  <th className="px-4 py-2 font-medium text-right">Derecho</th>
-                  <th className="px-4 py-2 font-medium text-right">Tomado</th>
-                  <th className="px-4 py-2 font-medium text-right">Disponible</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-brand-10">
-                {s.detalle.map(d => (
-                  <tr key={d.numero} className={d.vencido_total ? 'text-ink-40' : ''}>
-                    <td className="px-4 py-2 tabular-nums">
-                      {d.numero}
-                      {d.vencido_total && <MarcaVencido />}
-                    </td>
-                    <td className="px-4 py-2 text-ink-60">{rangoDeServicio(d)}</td>
-                    <td className="px-4 py-2 text-right tabular-nums">{d.derecho}</td>
-                    <td className="px-4 py-2 text-right tabular-nums">{d.tomado}</td>
-                    <td className={`px-4 py-2 text-right tabular-nums ${
-                      d.vencido_total ? '' : 'text-ink-100 font-medium'
-                    }`}>
-                      {d.disponible}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
-
-          {/* Bajo md la tabla de cinco columnas obliga a deslizar de lado: cada período es una tarjeta. */}
-          <section className="bg-ink-0 border border-brand-10 rounded-md md:hidden">
-            <EncabezadoPeriodos origen={saldo.origen} />
-            <ul className="divide-y divide-brand-10 md:hidden">
-              {s.detalle.map(d => <PeriodoTarjeta key={d.numero} d={d} />)}
-            </ul>
-          </section>
-        </>
-      )}
-
-      {/*
-        El libro mayor va DEBAJO de la tabla de períodos y no en su lugar. Son dos preguntas
-        distintas: la tabla dice cuánto hay en cada período, el libro dice cómo se llegó hasta acá.
-        La segunda es la que explica una baja que la persona no pidió —un vencimiento— y por eso
-        no alcanza con la primera.
-      */}
-      <LibroMayorSaldo movimientos={s.movimientos} />
+      {saldo === null
+        ? <SaldoNoCalculado />
+        : <BloqueSaldo saldo={saldo} vencimiento={vencimiento} startDate={startDate} />}
 
       <div className="flex flex-wrap items-center gap-3">
         <Link href="/portales/rrhh/mis-vacaciones/nueva"
@@ -269,13 +166,136 @@ export function MisVacacionesView({
         </section>
       )}
 
-      {solicitudes.length === 0 && directas.length === 0 && !sinPeriodos && (
+      {saldo !== null && solicitudes.length === 0 && directas.length === 0 && !sinPeriodos && (
         <p className="text-xs text-ink-40 flex items-center gap-1.5 px-1">
           <CalendarDays className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
           No hay ausencias registradas a tu nombre.
         </p>
       )}
     </div>
+  )
+}
+
+/** El saldo no se pudo calcular: ni un número ni un cero, que se leería como «no te quedan días». */
+function SaldoNoCalculado() {
+  return (
+    <div role="alert" className="bg-ink-0 border border-brand-10 rounded-md p-8 text-center">
+      <CircleAlert className="w-6 h-6 text-ink-40 mx-auto mb-3" strokeWidth={1.5} aria-hidden />
+      <p className="text-sm text-ink-100 font-medium">No se pudo calcular tu saldo.</p>
+      <p className="text-sm text-ink-60 mt-1">Recarga la página en un momento. Tus solicitudes siguen acá abajo.</p>
+    </div>
+  )
+}
+
+function BloqueSaldo({ saldo, vencimiento, startDate }: {
+  saldo: SaldoDeColaborador
+  vencimiento: Props['vencimiento']
+  startDate: string | null
+}) {
+  const s = saldo.saldo
+  const sinPeriodos = s.detalle.length === 0
+
+  return (
+    <>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Tarjeta etiqueta="Días disponibles" valor={s.disponible} destacada />
+        <Tarjeta etiqueta="Días tomados" valor={s.tomado} />
+        <Tarjeta etiqueta="Días vencidos" valor={s.vencido} alerta={s.vencido > 0} />
+        <Tarjeta etiqueta="Tomados de más" valor={s.excedido} alerta={s.excedido > 0} />
+      </div>
+
+      {/*
+        El único número de esta pantalla que sirve para ACTUAR. "Tenés 10 días" no apura a nadie;
+        "10 días se vencen el 15 de marzo" sí.
+      */}
+      {vencimiento !== null && (
+        <div className="bg-warning-10 border border-warning-150/25 rounded-md px-4 py-3 flex items-start gap-2">
+          <Hourglass className="w-4 h-4 text-warning-150 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
+          <p className="text-sm text-ink-60 leading-relaxed">
+            <strong className="text-warning-200">
+              {vencimiento.dias} {vencimiento.dias === 1 ? 'día se vence' : 'días se vencen'} el{' '}
+              {vencimiento.fecha}
+            </strong>{' '}
+            — son los del período {vencimiento.numero}, que se cierra cuando cumplís tu próximo año
+            de servicio. Los días que se piden se descuentan siempre del período más viejo, así que
+            pedirlos antes de esa fecha es lo que evita perderlos.
+          </p>
+        </div>
+      )}
+
+      {s.excedido > 0 && (
+        <div className="bg-error-10 border border-error-150/25 rounded-md px-4 py-3 flex items-start gap-2">
+          <TriangleAlert className="w-4 h-4 text-error-150 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
+          <p className="text-sm text-ink-60 leading-relaxed">
+            Tenés <strong className="text-error-200">{s.excedido} días tomados por encima</strong> de
+            lo que otorgan tus períodos. Normalmente es un adelanto acordado o un error de captura;
+            en cualquier caso conviene revisarlo con Recursos Humanos.
+          </p>
+        </div>
+      )}
+
+      {sinPeriodos ? (
+        <div className="bg-info-10 border border-info-150/25 rounded-md px-4 py-3 flex items-start gap-2">
+          <Info className="w-4 h-4 text-info-150 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
+          <p className="text-sm text-ink-60 leading-relaxed">
+            {startDate === null
+              ? 'Tu expediente no tiene fecha de ingreso, así que todavía no se puede calcular tu derecho a vacaciones. Recursos Humanos puede cargarla.'
+              : `Ingresaste el ${startDate} y el derecho a vacaciones se gana al CUMPLIR el año de servicio, no durante. Tu primer período se abre en tu primer aniversario.`}
+          </p>
+        </div>
+      ) : (
+        <>
+          <section className="hidden md:block bg-ink-0 border border-brand-10 rounded-md overflow-x-auto">
+            <EncabezadoPeriodos origen={saldo.origen} />
+            <table className="w-full text-sm min-w-[34rem]">
+              <thead>
+                <tr className="text-left text-xs text-ink-40 border-b border-brand-10">
+                  <th className="px-4 py-2 font-medium">Período</th>
+                  <th className="px-4 py-2 font-medium">Año de servicio</th>
+                  <th className="px-4 py-2 font-medium text-right">Derecho</th>
+                  <th className="px-4 py-2 font-medium text-right">Tomado</th>
+                  <th className="px-4 py-2 font-medium text-right">Disponible</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-brand-10">
+                {s.detalle.map(d => (
+                  <tr key={d.numero} className={d.vencido_total ? 'text-ink-40' : ''}>
+                    <td className="px-4 py-2 tabular-nums">
+                      {d.numero}
+                      {d.vencido_total && <MarcaVencido />}
+                    </td>
+                    <td className="px-4 py-2 text-ink-60">{rangoDeServicio(d)}</td>
+                    <td className="px-4 py-2 text-right tabular-nums">{d.derecho}</td>
+                    <td className="px-4 py-2 text-right tabular-nums">{d.tomado}</td>
+                    <td className={`px-4 py-2 text-right tabular-nums ${
+                      d.vencido_total ? '' : 'text-ink-100 font-medium'
+                    }`}>
+                      {d.disponible}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+
+          {/* Bajo md la tabla de cinco columnas obliga a deslizar de lado: cada período es una tarjeta. */}
+          <section className="bg-ink-0 border border-brand-10 rounded-md md:hidden">
+            <EncabezadoPeriodos origen={saldo.origen} />
+            <ul className="divide-y divide-brand-10 md:hidden">
+              {s.detalle.map(d => <PeriodoTarjeta key={d.numero} d={d} />)}
+            </ul>
+          </section>
+        </>
+      )}
+
+      {/*
+        El libro mayor va DEBAJO de la tabla de períodos y no en su lugar. Son dos preguntas
+        distintas: la tabla dice cuánto hay en cada período, el libro dice cómo se llegó hasta acá.
+        La segunda es la que explica una baja que la persona no pidió —un vencimiento— y por eso
+        no alcanza con la primera.
+      */}
+      <LibroMayorSaldo movimientos={s.movimientos} />
+    </>
   )
 }
 

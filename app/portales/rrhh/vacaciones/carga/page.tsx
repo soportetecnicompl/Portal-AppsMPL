@@ -2,7 +2,7 @@ import { fechaEnHonduras } from '@/lib/fechas'
 import { redirect } from 'next/navigation'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getColaboradores } from '@/lib/rrhh/queries'
-import { getSupabase } from '@/lib/supabase/server'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { CargaSaldosView } from '@/components/rrhh/carga-saldos-view'
 import { Migaja } from '@/components/migaja'
 
@@ -21,10 +21,10 @@ export default async function CargaSaldosPage() {
 
   const [colaboradores, { data: yaCargados }] = await Promise.all([
     getColaboradores(ambito, alcance),
-    getSupabase()
-      .from('rrhh_periodos_vacaciones')
-      .select('employee_id,dias_iniciales')
-      .eq('numero', 1),
+    // Los períodos de la empresa del ámbito: en la carga de saldos, «ya cargado» es un dato de ESTA empresa.
+    clienteConAmbito(ambito)
+      .tabla('rrhh_periodos_vacaciones', 'employee_id,dias_iniciales')
+      .eq('numero', '1'),
   ])
 
   // Quiénes ya tienen períodos escritos, para no re-cargar sin darse cuenta.

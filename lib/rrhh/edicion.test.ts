@@ -304,8 +304,11 @@ describe('las acciones de la boleta', () => {
     // Al revés es imposible —la clave foránea exige que el documento exista— y si lo fuera dejaría
     // la incapacidad apuntando a la nada.
     const paso2 = codigo.slice(codigo.indexOf('export async function adjuntarBoleta'))
-    expect(paso2.indexOf("from('rrhh_documentos')"))
-      .toBeLessThan(paso2.indexOf("from('rrhh_incapacidades')"))
+    const documento = paso2.indexOf("from('rrhh_documentos')")
+    const vinculo = paso2.indexOf("'rrhh_incapacidades'")
+    expect(documento).toBeGreaterThan(-1)
+    expect(vinculo).toBeGreaterThan(-1)
+    expect(documento).toBeLessThan(vinculo)
   })
 
   it('"propia" es de la PERSONA de la incapacidad, no de quien la reportó', () => {

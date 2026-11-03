@@ -128,6 +128,13 @@ describe('getPorResolver y contarPendientesDe', () => {
     expect(col('rrhh_tramites')).toBe('id,empresa_id,employee_id,tipo,estado,solicitante_email,created_at')
   })
 
+  it('solicitudes e incapacidades por resolver llevan el filtro de empresa en la consulta', async () => {
+    await getPorResolver(ctxDe('admin_rrhh'), RRHH_ID)
+    for (const t of ['rrhh_solicitudes', 'rrhh_incapacidades', 'rrhh_tramites']) {
+      expect(doble.de(t, 'select')[0]!.filtros, t).toContain(`eq:empresa_id=${EMP}`)
+    }
+  })
+
   it('con las tres tablas vacías no se pide el padrón', async () => {
     for (const t of TABLAS) carga(t, [])
     expect(await getPorResolver(ctxDe('admin_rrhh'), RRHH_ID)).toEqual({ items: [], errores: [] })
@@ -252,7 +259,7 @@ describe('getPorResolver con los permisos guiados', () => {
     expect(r.items.find(i => i.clave === `solicitud:${G2}`)).toMatchObject({
       etiqueta: 'Sueldo por confirmar', detalle: 'Diligencia personal · 2026-10-21',
     })
-    expect(guiadas.filas).toHaveBeenCalledWith(alcanceTodos())
+    expect(guiadas.filas).toHaveBeenCalledWith(AMBITO, alcanceTodos())
     expect(await contarPendientesDe(ctxDe('admin_rrhh'), null, '2026-10-16')).toBe(5)
   })
 
@@ -347,8 +354,8 @@ describe('getLoMio', () => {
     const c = ctxDe('admin_rrhh')
     const r = await getLoMio(c, ANA)
     expect(r.map(i => i.clave)).toEqual([`tramite:${T1}`, 'incapacidad:i1', 'solicitud:s1'])
-    expect(getSolicitudes).toHaveBeenCalledWith(c.alcance, { employeeId: ANA })
-    expect(getIncapacidadesDe).toHaveBeenCalledWith(c.alcance, ANA)
+    expect(getSolicitudes).toHaveBeenCalledWith(c.ambito, c.alcance, { employeeId: ANA })
+    expect(getIncapacidadesDe).toHaveBeenCalledWith(c.ambito, c.alcance, ANA)
     expect(getMisTramites).toHaveBeenCalledWith(AMBITO, ANA)
   })
 })

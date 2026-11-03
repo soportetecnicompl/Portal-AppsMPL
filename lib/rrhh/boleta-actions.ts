@@ -2,6 +2,8 @@
 import { randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
+import { motivoSinEmpresaActiva, type Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { alcanzaA } from './alcance'
 import { miColaboradorId, requireRrhhPerms } from './guard'
 import { puedeAdjuntarBoleta } from './edicion'
@@ -43,11 +45,13 @@ type Resultado<T = unknown> = ({ ok: true } & T) | { ok: false; error: string }
  * FILA, nunca del cliente.
  */
 async function exigirBoleta(incapacidadId: string): Promise<
-  Resultado<{ employeeId: string; email: string; reemplaza: string | null }>
+  Resultado<{ employeeId: string; email: string; reemplaza: string | null; ambito: Ambito }>
 > {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
-  const caso = await getIncapacidad(incapacidadId)
+  // Con el ámbito: una incapacidad de otra empresa devuelve null y se rechaza ACÁ, antes de firmar
+  // una URL o de insertar el documento. El alcance no la frena (recorta personas, no empresas).
+  const caso = await getIncapacidad(ambito, incapacidadId)
   if (!caso) return { ok: false, error: 'Esa incapacidad no existe' }
   if (!alcanzaA(alcance, caso.employee_id)) {
     return { ok: false, error: 'Esa incapacidad está fuera de tu alcance' }
@@ -69,6 +73,7 @@ async function exigirBoleta(incapacidadId: string): Promise<
     employeeId: caso.employee_id,
     email,
     reemplaza: caso.boleta_documento_id,
+    ambito,
   }
 }
 
@@ -81,6 +86,11 @@ export async function crearUrlSubidaBoleta(
 ): Promise<Resultado<{ path: string; url: string; token: string }>> {
   const permitido = await exigirBoleta(incapacidadId)
   if (!permitido.ok) return permitido
+
+  // No toca tablas, pero firma una URL de Storage: si el consolidado la dejara pasar, la persona
+  // subiría el archivo y recién fallaría al adjuntar, dejando un objeto huérfano en el bucket.
+  const sinEmpresa = motivoSinEmpresaActiva(permitido.ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
 
   const valido = validarDocumento(nombre, tipoMime, bytes)
   if (!valido.ok) return { ok: false, error: valido.error }
@@ -118,6 +128,11 @@ export async function adjuntarBoleta(
 ): Promise<Resultado<{ id: string }>> {
   const permitido = await exigirBoleta(incapacidadId)
   if (!permitido.ok) return permitido
+
+  // En consolidado no se escribe: ni el documento ni el vínculo. Antes de insertar nada, para no
+  // dejar un documento suelto en el expediente.
+  const sinEmpresa = motivoSinEmpresaActiva(permitido.ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
 
   // (a) La forma del path y su pertenencia. `employeeId` sale de la fila, así que un path armado
   // a mano para el expediente de otra persona no pasa de acá.
@@ -158,16 +173,17 @@ export async function adjuntarBoleta(
   }
   const documentoId = (data as { id: string }).id
 
-  const { error: errorVinculo } = await sb
-    .from('rrhh_incapacidades')
-    .update({ boleta_documento_id: documentoId })
-    .eq('id', incapacidadId)
+  // `escribir` acota por empresa y cuenta las filas: una incapacidad fuera del ámbito no se liga
+  // y lo dice, en vez de contestar «listo» con la boleta suelta en el expediente.
+  const errorVinculo = await clienteConAmbito(permitido.ambito).escribir(
+    'rrhh_incapacidades', incapacidadId, { boleta_documento_id: documentoId }, 'Esa incapacidad',
+  )
 
   if (errorVinculo) {
     return {
       ok: false,
       error: `La boleta se guardó en el expediente pero no quedó ligada a la incapacidad ` +
-        `(${errorVinculo.message}). Volvé a adjuntarla.`,
+        `(${errorVinculo}). Volvé a adjuntarla.`,
     }
   }
 

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { alcanceEquipo, alcanceTodos } from '../alcance'
-import { ambitoUna } from '@/lib/empresas/ambito'
+import { ambitoUna, ambitoVarias } from '@/lib/empresas/ambito'
 import type { Empresa } from '@/lib/empresas/types'
 import { getAnalitica, type ContextoAnalitica, type ParametrosAnalitica } from './analitica-server'
 import { COLUMNAS_PROHIBIDAS } from './columnas'
@@ -8,9 +8,12 @@ import { COLUMNAS_PROHIBIDAS } from './columnas'
 /**
  * El doble cerrojo de alcance de `getAnalitica`, EJERCITADO.
  *
- * `getAusenciasDelRango` y las tablas satélite no aplican el ámbito de empresa: con alcance `todos`
- * en una sola empresa traen filas de las demás. Lo que las frena es `soloDelConjunto` (y el
- * `continue` del bucle de saldos), y quitar cualquiera de los dos no rompe ningún otro test.
+ * `getAusenciasDelRango` y las incapacidades ya aplican el ámbito de empresa en la consulta, así que
+ * para ellas este filtro en memoria es un segundo cerrojo. Las tablas satélite que pasan por el
+ * helper `leer()` (contratos, evaluaciones y procesos; las migra el PR 2) todavía NO lo aplican: con
+ * alcance `todos` en una sola empresa traen filas de las demás. Lo que las frena es
+ * `soloDelConjunto` (y el `continue` del bucle de saldos), y quitar cualquiera de los dos no rompe
+ * ningún otro test.
  *
  * Por eso cada lectura devuelve, además de las filas de las personas del alcance, filas de una
  * persona AJENA (`x9`). El doble de Supabase ignora los filtros a propósito: así lo único que
@@ -27,7 +30,11 @@ const estado = vi.hoisted(() => ({
   ausenciasMes: [] as unknown[],
   ausenciasHoy: [] as unknown[],
   saldos: new Map<string, unknown>(),
+  /** Con un mensaje, `getSaldosDelPadron` rechaza (como cuando falla una de sus lecturas). */
+  errorDeSaldos: null as string | null,
   getSaldosDelPadron: vi.fn(),
+  /** Cada filtro que se encadenó a una consulta, para afirmar el ámbito y el alcance de una lectura. */
+  llamadas: [] as { tabla: string; metodo: string; args: unknown[] }[],
 }))
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -38,7 +45,9 @@ vi.mock('@/lib/supabase/server', () => ({
         error: estado.errores[tabla] ? { message: estado.errores[tabla] } : null,
       })
       const b: Record<string, unknown> = {}
-      for (const m of ['select', 'eq', 'neq', 'not', 'in', 'order', 'limit', 'gte', 'lte']) b[m] = () => b
+      for (const m of ['select', 'eq', 'neq', 'not', 'in', 'order', 'limit', 'gte', 'lte']) {
+        b[m] = (...args: unknown[]) => { estado.llamadas.push({ tabla, metodo: m, args }); return b }
+      }
       b.maybeSingle = () => Promise.resolve(respuesta())
       b.then = (ok: (r: unknown) => unknown, ko: (e: unknown) => unknown) => Promise.resolve(respuesta()).then(ok, ko)
       return b
@@ -54,7 +63,7 @@ vi.mock('../queries', () => ({
 }))
 
 vi.mock('../solicitudes', () => ({
-  getAusenciasDelRango: async (_a: unknown, desde: string, hasta: string) =>
+  getAusenciasDelRango: async (_ambito: unknown, _a: unknown, desde: string, hasta: string) =>
     desde === HOY && hasta === HOY ? estado.ausenciasHoy : estado.ausenciasMes,
   getFeriados: async () => ({ fechas: new Set<string>(), aniosConMoviles: new Set<number>() }),
 }))
@@ -66,7 +75,7 @@ vi.mock('../catalogos', () => ({
 vi.mock('../saldo-server', () => ({
   getSaldosDelPadron: (...args: unknown[]) => {
     estado.getSaldosDelPadron(...args)
-    return Promise.resolve(estado.saldos)
+    return estado.errorDeSaldos ? Promise.reject(new Error(estado.errorDeSaldos)) : Promise.resolve(estado.saldos)
   },
 }))
 
@@ -88,7 +97,9 @@ const saldo = (disponible: number) => ({ saldo: { disponible, detalle: [] } })
 /** Carga los doubles. `conAjenos` agrega las filas de `x9`, que no está en el conjunto. */
 function cargar(conAjenos: boolean) {
   estado.errores = {}
+  estado.llamadas = []
   estado.getSaldosDelPadron.mockClear()
+  estado.errorDeSaldos = null
   estado.filas = {
     rrhh_incapacidades: [
       { id: 'i1', employee_id: 'e1', tipo: 'enfermedad', desde: '2026-05-05', hasta: '2026-05-06', estado: 'registrada' },
@@ -203,6 +214,27 @@ describe('getAnalitica — el doble cerrojo de alcance (alcance todos, una sola 
   })
 })
 
+describe('getAnalitica — las incapacidades se leen con ámbito Y con alcance', () => {
+  /** Los filtros que recibió la consulta a `rrhh_incapacidades`, como `metodo:columna=valor`. */
+  const filtrosDeIncapacidades = () => estado.llamadas
+    .filter(l => l.tabla === 'rrhh_incapacidades' && l.metodo !== 'select')
+    .map(l => `${l.metodo}:${l.args[0]}=${JSON.stringify(l.args[1] ?? null)}`)
+
+  it('una empresa: el filtro de empresa y el del equipo van los dos', async () => {
+    await getAnalitica(ctxEquipo(), params)
+    expect(filtrosDeIncapacidades()).toEqual(expect.arrayContaining([
+      'eq:empresa_id="emp1"',
+      'in:employee_id=["e1","e2"]',
+      'eq:estado="registrada"',
+    ]))
+  })
+
+  it('consolidado: la lista explícita de empresas, nunca «sin filtro»', async () => {
+    await getAnalitica({ ...ctxTodos(), ambito: ambitoVarias(['emp1', 'emp2']) }, params)
+    expect(filtrosDeIncapacidades()).toContain('in:empresa_id=["emp1","emp2"]')
+  })
+})
+
 describe('getAnalitica — velo de los tipos sensibles de hoy', () => {
   it('equipo sin id propio vela incapacidad y falta injustificada (falla cerrado)', async () => {
     const r = await getAnalitica(ctxEquipo(), params)
@@ -286,6 +318,28 @@ describe('getAnalitica — una lectura que falla no es "sin datos"', () => {
       await expect(getAnalitica(ctxTodos(), params)).rejects.toThrow(/boom/)
     },
   )
+})
+
+describe('getAnalitica — si fallan los saldos, solo se cae la pestaña de Vacaciones', () => {
+  it('devuelve el resto del tablero, con los saldos vacíos y la marca de error', async () => {
+    cargar(false)
+    estado.errorDeSaldos = 'No se pudieron leer las ausencias: boom'
+    const consola = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const r = await getAnalitica(ctxTodos(), params)
+
+    expect(r.saldosEnError).toBe(true)
+    expect(r.detalle.saldos).toEqual([])
+    expect(r.plantilla.final).toBeGreaterThan(0)
+    expect(r.detalle.incapacidades).not.toEqual([])
+    expect(consola).toHaveBeenCalled()
+    consola.mockRestore()
+  })
+
+  it('con los saldos bien, la marca es falsa', async () => {
+    cargar(false)
+    expect((await getAnalitica(ctxTodos(), params)).saldosEnError).toBe(false)
+  })
 })
 
 describe('getAnalitica — vacaciones es la foto de hoy', () => {

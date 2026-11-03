@@ -91,6 +91,28 @@ export function empresaParaEscribir(ambito: Ambito): string {
   return ambito.empresaId
 }
 
+/**
+ * Lo mismo que `empresaParaEscribir`, pero devuelve el motivo en vez de lanzar: `null` si se puede
+ * escribir, el mensaje si no.
+ *
+ * Existe para las server actions. Una acción que lanza llega a la pantalla como una explosión
+ * genérica, no como el cartel que dice qué hacer; con esto devuelven el `{ ok: false, error }` de
+ * siempre. Es la MISMA decisión que `empresaParaEscribir` —se apoya en ella, no la reimplementa—,
+ * así que «en consolidado no se escribe» sigue teniendo un solo lugar donde se decide.
+ *
+ * Toda acción que escribe en una tabla con empresa la llama ANTES de leer o calcular nada, también
+ * las que modifican una fila ya existente (aprobar, editar): la franja del consolidado dice «solo
+ * lectura», y el módulo no puede contradecirla.
+ */
+export function motivoSinEmpresaActiva(ambito: Ambito): string | null {
+  try {
+    empresaParaEscribir(ambito)
+    return null
+  } catch (e) {
+    return e instanceof Error ? e.message : 'Elegí una empresa antes de crear o modificar'
+  }
+}
+
 /** ¿El ámbito alcanza a esta empresa? Para validar en memoria lo que ya se leyó. */
 export function alcanzaAEmpresa(ambito: Ambito, empresaId: string): boolean {
   return ambito.tipo === 'una'

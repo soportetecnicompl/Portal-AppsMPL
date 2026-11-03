@@ -67,6 +67,14 @@ describe('GET /portales/rrhh/analitica/exportar', () => {
     expect(Buffer.from(await r.arrayBuffer()).toString()).toBe('xlsx')
   })
 
+  it('si no se pudieron calcular los saldos, no entrega un libro con la hoja de Vacaciones vacía: 503', async () => {
+    requireRrhhPerms.mockResolvedValue(contexto('admin_rrhh'))
+    getAnalitica.mockResolvedValue({ rango: MES, saldosEnError: true })
+    const r = await pedir()
+    expect(r.status).toBe(503)
+    expect(libroDeAnalitica).not.toHaveBeenCalled()
+  })
+
   it('consulta con el contexto del usuario (ámbito, alcance, empresas) y su id de colaborador', async () => {
     requireRrhhPerms.mockResolvedValue(contexto('admin_rrhh'))
     await pedir('?desde=2026-03-01&hasta=2026-03-31&comparar=0')

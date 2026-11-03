@@ -2,6 +2,8 @@
 import { randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { after } from 'next/server'
+import { motivoSinEmpresaActiva } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { getSupabase } from '@/lib/supabase/server'
 import { miColaboradorId, requireRrhhPerms, type ContextoRrhh } from '@/lib/rrhh/guard'
 import { puedePedirTramites } from '@/lib/rrhh/permissions'
@@ -226,7 +228,7 @@ export async function cancelarTramite(id: string): Promise<Resultado> {
   const error = await cancelarTramiteEn(g.ctx.ambito, t.id, g.employeeId, g.ctx.email)
   // Ya cancelado: un permiso que nunca se aprobó no conserva días en el calendario (los sobrantes de
   // una aprobación que no llegó). Best-effort, y solo si la cancelación se aplicó.
-  if (!error && t.tipo === 'permiso_especial') await borrarDiasDePermiso(t.id)
+  if (!error && t.tipo === 'permiso_especial') await borrarDiasDePermiso(g.ctx.ambito, t)
   revalidatePath(RUTA, 'layout')
   if (error) return { ok: false, error }
   return { ok: true }
@@ -236,23 +238,30 @@ export async function comentarTramite(id: string, texto: string): Promise<Result
   const s = await exigirSesion()
   if (!s.ok) return s
   if (!esUuid(id) || typeof texto !== 'string') return NO_EXISTE
+  // En consolidado NO se comenta, como en las solicitudes y las incapacidades: la franja dice «solo
+  // lectura» y `borrarComentario` también rechaza ahí, así que dejar comentar sería poder escribir
+  // algo que después no se puede borrar. Va antes de leer nada. El resto de Trámites sí escribe en
+  // consolidado (`insertarEnEmpresa`): esa asimetría queda anotada como pendiente, no se resuelve acá.
+  const sinEmpresa = motivoSinEmpresaActiva(s.ctx.ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
   const t = await getTramite(s.ctx.ambito, id)
   if (!t || !puedeVerTramite(t, s.actor)) return NO_EXISTE
   // El hilo sigue abierto en un trámite resuelto, como en las solicitudes: es donde se pregunta el
   // porqué de un rechazo. La base no congela los comentarios.
   const v = validarComentario(texto)
   if (!v.ok) return v
-  const { data, error } = await getSupabase()
-    .from('rrhh_comentarios')
-    .insert({ tramite_id: t.id, autor_email: s.ctx.email, texto: v.texto })
-    .select('id')
-    .maybeSingle()
-  if (error || !data) {
-    console.error('Trámites: no se pudo guardar un comentario:', error?.message ?? 'sin datos')
+  // La empresa del comentario la pone el ámbito (`insertar`), no el trámite: con una empresa activa
+  // las dos coinciden, porque el trámite se leyó con ese mismo ámbito.
+  const r = await clienteConAmbito(s.ctx.ambito).insertar('rrhh_comentarios', {
+    tramite_id: t.id, autor_email: s.ctx.email, texto: v.texto,
+  })
+  const creado = r.data[0] as { id: string } | undefined
+  if (r.error || !creado) {
+    console.error('Trámites: no se pudo guardar un comentario:', r.error ?? 'sin datos')
     return { ok: false, error: 'No se pudo guardar el comentario' }
   }
   revalidatePath(RUTA, 'layout')
-  return { ok: true, id: (data as { id: string }).id }
+  return { ok: true, id: creado.id }
 }
 
 /** El adjunto o la constancia de un trámite: URL firmada de 60 segundos, el bucket sigue privado. */

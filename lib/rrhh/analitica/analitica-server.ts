@@ -1,13 +1,14 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { esConsolidado, nombresDeEmpresa, type Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import type { Empresa } from '@/lib/empresas/types'
 import { aplicarAlcance, type Alcance } from '../alcance'
 import type { ClienteRrhh, ConsultaRrhh } from '../cliente'
 import { getPuestos } from '../catalogos'
 import { getColaboradores } from '../queries'
 import { proximoVencimiento } from '../saldo'
-import { getSaldosDelPadron } from '../saldo-server'
+import { getSaldosDelPadron, type SaldoDeColaborador } from '../saldo-server'
 import { getAusenciasDelRango, getFeriados } from '../solicitudes'
 import { ausentesHoy } from '../tablero'
 import { armarAnalitica, type DatosAnalitica, type FueraHoy } from './analitica'
@@ -39,6 +40,31 @@ export interface ParametrosAnalitica {
 
 export type ResultadoAnalitica = DatosAnalitica & {
   detalle: DetalleAnalitica
+  /**
+   * `true` si no se pudieron calcular los saldos de vacaciones: las listas de saldos vienen vacías y
+   * la pestaña de Vacaciones NO debe pintar sus cifras como si fueran ceros. La pantalla lo avisa y
+   * la descarga se niega.
+   */
+  saldosEnError?: boolean
+}
+
+/**
+ * Los saldos de hoy, o un mapa vacío con la marca de que fallaron.
+ *
+ * `getSaldosDelPadron` LANZA si falla una de sus lecturas (un saldo sin las ausencias sale inflado).
+ * Acá el error se acota a la pestaña de Vacaciones, como `getSaldoParaPantalla` hace en las páginas de
+ * vacaciones: el resto del tablero (plantilla, ausentismo, contratos) no se cae por eso. Y no se
+ * convierte en «nadie tiene saldo»: la marca viaja hasta la pantalla.
+ */
+async function saldosDeHoy(
+  hoy: string, ambito: Ambito,
+): Promise<{ saldos: Map<string, SaldoDeColaborador>; enError: boolean }> {
+  try {
+    return { saldos: await getSaldosDelPadron(hoy, ambito), enError: false }
+  } catch (e) {
+    console.error('[analitica] no se pudieron calcular los saldos de vacaciones:', e instanceof Error ? e.message : 'error desconocido')
+    return { saldos: new Map(), enError: true }
+  }
 }
 
 /**
@@ -47,8 +73,10 @@ export type ResultadoAnalitica = DatosAnalitica & {
  * Dos cerrojos, a propósito:
  *  1. Cada consulta aplica el ALCANCE (`aplicarAlcance`).
  *  2. Lo leído se filtra en memoria por el conjunto de ids de `getColaboradores(ámbito, alcance)`.
- *     Hace falta porque `getAusenciasDelRango` y las tablas satélite NO aplican el ámbito de
- *     empresa: con alcance `todos` en una sola empresa traerían filas de las demás.
+ *     `getAusenciasDelRango` y las incapacidades YA aplican el ámbito de empresa en la consulta
+ *     (este filtro es su segundo cerrojo); las que pasan por `leer()` —contratos, evaluaciones y
+ *     procesos— todavía NO (las migra el PR 2): con alcance `todos` en una sola empresa traerían
+ *     filas de las demás, y lo único que las frena es este filtro.
  * Una lectura que falla lanza: nunca se convierte en lista vacía, porque "no hay datos" y "la
  * consulta falló" no pueden verse igual en un tablero.
  */
@@ -64,6 +92,19 @@ export async function getAnalitica(
   const ids = idsDelConjunto(personas)
 
   const cliente = getSupabase() as unknown as ClienteRrhh
+  // Las incapacidades van por el cliente con ámbito, no por `leer()`: ahí el nombre de la tabla
+  // viaja en una variable y el guardián de `lib/empresas/tablas.test.ts`, que es textual, no la ve.
+  // Mismos filtros, mismo alcance y mismo filtro en memoria que las demás.
+  const leerIncapacidades = async (): Promise<(IncapacidadAnalitica & { employee_id: string })[]> => {
+    const q = aplicarAlcance(
+      clienteConAmbito(ambito).tabla('rrhh_incapacidades', COLUMNAS_INCAPACIDAD)
+        .eq('estado', 'registrada').not('hasta', 'lt', desdeConsulta).not('desde', 'gt', rango.hasta),
+      alcance, 'employee_id',
+    )
+    const { data, error } = await q
+    if (error) throw new Error(`No se pudo leer rrhh_incapacidades para la analítica: ${error.message}`)
+    return soloDelConjunto((data ?? []) as unknown as (IncapacidadAnalitica & { employee_id: string })[], ids)
+  }
   const leer = async <T extends { employee_id: string }>(
     tabla: string, columnas: string, filtrar: (q: ConsultaRrhh) => ConsultaRrhh = q => q,
   ): Promise<T[]> => {
@@ -78,20 +119,18 @@ export async function getAnalitica(
   const ventanas = ventanasMensuales({ desde: desdeConsulta, hasta: rango.hasta })
   const [
     ausenciasPorVentana, ausenciasHoy, incapacidades, contratos, evaluaciones, procesos, feriados,
-    saldosMapa,
+    saldosDeLaFoto,
   ] = await Promise.all([
-    Promise.all(ventanas.map(v => getAusenciasDelRango(alcance, v.desde, v.hasta))),
-    getAusenciasDelRango(alcance, hoy, hoy),
-    leer<IncapacidadAnalitica & { employee_id: string }>(
-      'rrhh_incapacidades', COLUMNAS_INCAPACIDAD,
-      q => q.eq('estado', 'registrada').not('hasta', 'lt', desdeConsulta).not('desde', 'gt', rango.hasta),
-    ),
+    Promise.all(ventanas.map(v => getAusenciasDelRango(ambito, alcance, v.desde, v.hasta))),
+    getAusenciasDelRango(ambito, alcance, hoy, hoy),
+    leerIncapacidades(),
     leer<ContratoAnalitico>('rrhh_contratos', COLUMNAS_CONTRATO, q => q.eq('vigente', true)),
     leer<EvaluacionAnalitica>('rrhh_evaluaciones', COLUMNAS_EVALUACION),
     leer<ProcesoAnalitico>('rrhh_procesos', COLUMNAS_PROCESO, q => q.in('estado', ['abierto', 'bloqueado'])),
     getFeriados(),
-    getSaldosDelPadron(hoy, ambito) // vacaciones: siempre la foto de hoy, no depende del periodo,
+    saldosDeHoy(hoy, ambito), // vacaciones: siempre la foto de hoy, no depende del periodo
   ])
+  const saldosMapa = saldosDeLaFoto.saldos
 
   const ausencias: AusenciaAnalitica[] = soloDelConjunto(ausenciasPorVentana.flat(), ids).map(a => ({
     employee_id: a.employee_id, fecha: a.fecha, tipo: a.tipo, departamentoId: a.departamentoId,
@@ -159,7 +198,7 @@ export async function getAnalitica(
     fueraHoy: ausentesDeHoy.map(x => ({ employeeId: x.employeeId, tipos: x.tipos })),
   })
 
-  return { ...datos, detalle }
+  return { ...datos, detalle, saldosEnError: saldosDeLaFoto.enError }
 }
 
 async function nombresDeDepartamentos(

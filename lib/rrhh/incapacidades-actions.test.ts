@@ -41,17 +41,59 @@ describe('las acciones de incapacidades', () => {
 
   const ACCIONES = ['registrarIncapacidad', 'repararDias', 'anularIncapacidad']
 
+  /** Todo lo que lee o escribe la base, directa o indirectamente. */
+  const EFECTOS = [
+    'getIncapacidad(', 'clienteConAmbito(', 'empresaDelColaborador(', 'miColaboradorId(',
+    'choqueDeFechas(', 'asegurarDias(', 'db.tabla(',
+    '.insertar(', '.escribir(', '.borrarDonde(', '.upsertarEnEmpresa(',
+  ]
+
   it('todas las acciones pasan por el guard antes de tocar la base', () => {
     for (const nombre of ACCIONES) {
       const c = codigo(bloque(nombre))
       const guard = c.indexOf('requireRrhhPerms')
       expect(guard, `${nombre} no llama al guard`).toBeGreaterThan(-1)
 
-      const primerAcceso = c.indexOf('getSupabase()')
-      if (primerAcceso > -1) {
-        expect(guard, `${nombre} toca la base antes del guard`).toBeLessThan(primerAcceso)
+      for (const efecto of EFECTOS) {
+        const pos = c.indexOf(efecto)
+        if (pos > -1) expect(guard, `${nombre}: ${efecto} aparece antes del guard`).toBeLessThan(pos)
       }
     }
+  })
+
+  /**
+   * En consolidado no se escribe, y eso no depende de la memoria de quien agregue una acción: las
+   * seis piden `motivoSinEmpresaActiva` después del guard y las validaciones puras, y ANTES de
+   * cualquier lectura o escritura —también `getIncapacidad`, que lee—. Mover el rechazo después de
+   * cualquiera de esas llamadas no pasa en verde. El comportamiento (mensaje, cero escrituras) lo
+   * fijan los tests de `incapacidades-ambito.test.ts`.
+   */
+  it('toda acción rechaza el consolidado antes de leer o escribir nada', () => {
+    for (const nombre of [...ACCIONES, 'reportarIncapacidad', 'confirmarIncapacidad', 'editarIncapacidad']) {
+      const c = codigo(bloque(nombre))
+      const rechazo = c.indexOf('motivoSinEmpresaActiva(ambito)')
+      expect(rechazo, `${nombre} no rechaza el consolidado`).toBeGreaterThan(-1)
+      for (const efecto of EFECTOS) {
+        const pos = c.indexOf(efecto)
+        if (pos > -1) {
+          expect(rechazo, `${nombre}: ${efecto} aparece antes del rechazo del consolidado`).toBeLessThan(pos)
+        }
+      }
+    }
+  })
+
+  /**
+   * Ninguna consulta de este módulo va directa a la base: todas pasan por `clienteConAmbito`, que
+   * es lo que las acota por empresa. El guardián textual de `lib/empresas/tablas.test.ts` ya lo
+   * exige para las tablas de tenant; esto lo dice también para el archivo entero.
+   */
+  it('ni las acciones ni las lecturas tocan la base sin el cliente con ámbito', () => {
+    expect(codigo(fuente)).not.toContain('getSupabase')
+    expect(codigo(fuente)).not.toContain('.from(')
+    const lecturas = codigo(readFileSync('lib/rrhh/incapacidades-server.ts', 'utf8'))
+    // La única lectura directa es la de `rrhh_parametros_legales`, que no es de ninguna empresa.
+    const directas = lecturas.split('\n').map(l => l.trim()).filter(l => l.includes('.from('))
+    expect(directas).toEqual([".from('rrhh_parametros_legales')"])
   })
 
   it('todas comprueban canEdit: leer no alcanza para escribir', () => {
@@ -77,8 +119,8 @@ describe('las acciones de incapacidades', () => {
    */
   it('al anular, los días se revierten ANTES de marcar el estado', () => {
     const c = codigo(bloque('anularIncapacidad'))
-    const borrado = c.indexOf(".from('rrhh_ausencias')")
-    const marcado = c.indexOf(".from('rrhh_incapacidades')")
+    const borrado = c.indexOf(".borrarDonde('rrhh_ausencias'")
+    const marcado = c.indexOf(".escribir('rrhh_incapacidades'")
 
     expect(borrado, 'no borra los días').toBeGreaterThan(-1)
     expect(marcado, 'no marca el estado').toBeGreaterThan(-1)
@@ -88,9 +130,10 @@ describe('las acciones de incapacidades', () => {
   it('el borrado de los días va por incapacidad_id, no por rango de fechas', () => {
     const c = codigo(bloque('anularIncapacidad'))
     // Por rango borraría también los días de otra incapacidad que comparta una fecha. La columna
-    // `incapacidad_id` existe exactamente para que esto no pase.
-    expect(c).toContain(".eq('incapacidad_id', id)")
-    expect(c).not.toMatch(/\.gte\('fecha'|\.lte\('fecha'/)
+    // `incapacidad_id` existe exactamente para que esto no pase (y `borrarDonde` solo acepta
+    // columnas de derivación como esa).
+    expect(c).toContain(".borrarDonde('rrhh_ausencias', { incapacidad_id: id })")
+    expect(c).not.toMatch(/\.gte\('fecha'|\.lte\('fecha'|\.not\('fecha'/)
   })
 
   /**
@@ -103,7 +146,7 @@ describe('las acciones de incapacidades', () => {
     nombre => {
       const c = codigo(bloque(nombre))
       const consulta = c.indexOf('choqueDeFechas(')
-      const insert = c.indexOf('.insert({')
+      const insert = c.indexOf('.insertar(')
 
       expect(consulta, 'no comprueba el solapamiento').toBeGreaterThan(-1)
       expect(insert, 'no inserta el caso').toBeGreaterThan(-1)
@@ -113,9 +156,9 @@ describe('las acciones de incapacidades', () => {
 
   it('confirmar vuelve a comprobar el solapamiento antes de materializar los días', () => {
     // Entre el reporte y la confirmación pueden pasar días, y en el medio alguien pudo registrarle
-    // otra incapacidad que pise las mismas fechas. `asegurarDias` hace upsert, así que sin esta
-    // comprobación le robaría los días al otro caso EN SILENCIO y lo dejaría incompleto para
-    // siempre. Se excluye el propio id: si no, el caso chocaría consigo mismo.
+    // otra incapacidad que pise las mismas fechas. `asegurarDias` no adopta los días de otro caso,
+    // así que sin esta comprobación ESTE quedaría con menos días de los que le corresponden, marcado
+    // como incompleto para siempre. Se excluye el propio id: si no, el caso chocaría consigo mismo.
     const c = codigo(bloque('confirmarIncapacidad'))
     const consulta = c.indexOf('choqueDeFechas(')
     const dias = c.indexOf('asegurarDias(')
@@ -123,7 +166,7 @@ describe('las acciones de incapacidades', () => {
     expect(consulta, 'no vuelve a comprobar el solapamiento').toBeGreaterThan(-1)
     expect(dias, 'no materializa los días').toBeGreaterThan(-1)
     expect(consulta).toBeLessThan(dias)
-    expect(c).toContain('choqueDeFechas(caso.employee_id, caso.desde, caso.hasta, id)')
+    expect(c).toContain('choqueDeFechas(db, caso.employee_id, caso.desde, caso.hasta, id)')
   })
 
   it('el solapamiento mira las reportadas Y las registradas, pero NO las anuladas', () => {
@@ -192,7 +235,9 @@ describe('las acciones de incapacidades', () => {
    * confirmando a la vez pasarían las dos y `asegurarDias` correría dos veces sobre el mismo caso.
    */
   it('confirmar sólo pisa una fila que siga reportada', () => {
-    expect(codigo(bloque('confirmarIncapacidad'))).toContain(".eq('estado', 'reportada')")
+    // Ahora es una condición extra del `escribir` (va en el WHERE del update, no en memoria): si la
+    // fila cambió, se tocan cero filas y eso es un error, no un éxito.
+    expect(codigo(bloque('confirmarIncapacidad'))).toMatch(/todavía reportada,', \{\s*estado: 'reportada',?\s*\}\)/)
   })
 
   /**
@@ -207,20 +252,28 @@ describe('las acciones de incapacidades', () => {
   })
 
   /**
-   * `asegurarDias` actualiza en conflicto en vez de ignorar. Con `ignoreDuplicates` un día que la
-   * persona ya tuviera registrado como incapacidad suelta —sin caso— dejaría al caso con menos días
-   * PARA SIEMPRE, marcado como incompleto sin forma de arreglarlo.
+   * Un día suelto que la persona ya tuviera como incapacidad —sin caso— dejaría al caso con menos
+   * días PARA SIEMPRE, marcado como incompleto sin forma de arreglarlo. Antes lo adoptaba un
+   * `DO UPDATE`; el cliente con ámbito ya no lo permite (reescribiría filas de otra empresa con la
+   * misma clave), así que ahora el alta ignora los duplicados y los sueltos se LEEN y se cuelgan del
+   * caso uno por uno con `escribir`, que cuenta filas.
    *
-   * Lo que este test NO cubre: que el upsert adopte de verdad la fila vieja. Eso necesita una base.
+   * Lo que este test NO cubre es la base real; el comportamiento (qué filas se adoptan y cuáles no)
+   * lo fija `incapacidades-ambito.test.ts`.
    */
-  it('la materialización de los días no ignora los duplicados: los adopta', () => {
+  it('la materialización de los días ignora los duplicados y adopta los sueltos', () => {
     const i = fuente.indexOf('async function asegurarDias')
     expect(i, 'no existe asegurarDias').toBeGreaterThan(-1)
     const c = codigo(fuente.slice(i, fuente.indexOf('\nexport async function ', i)))
 
-    expect(c).toContain("onConflict: 'employee_id,fecha,tipo,hora_desde'")
-    expect(c).not.toContain('ignoreDuplicates')
-    expect(c).toContain('incapacidad_id')
+    expect(c).toContain('.upsertarEnEmpresa(')
+    expect(c).toContain('DIAS_CONFLICTO')
+    expect(c).toContain('incapacidad_id: incapacidadId')
+    expect(c).toContain('.escribir(')
+    // La clave de conflicto y la bandera que la hace inocua viven juntas en una constante.
+    expect(codigo(fuente)).toContain(
+      "const DIAS_CONFLICTO = { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true } as const",
+    )
   })
 
   /**
@@ -237,8 +290,9 @@ describe('las acciones de incapacidades', () => {
   it('anular exige un motivo antes de tocar la base', () => {
     const c = codigo(bloque('anularIncapacidad'))
     const motivo = c.indexOf('motivo.trim()')
-    const base = c.indexOf('getSupabase()')
+    const base = c.indexOf('getIncapacidad(')
     expect(motivo).toBeGreaterThan(-1)
+    expect(base).toBeGreaterThan(-1)
     expect(motivo, 'toca la base antes de exigir el motivo').toBeLessThan(base)
   })
 

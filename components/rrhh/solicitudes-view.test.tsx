@@ -367,3 +367,17 @@ describe('SolicitudesView: pedir sin canEdit va por Nueva solicitud (NOTA I6)', 
     expect(vi.mocked(crearSolicitud).mock.calls[0]![0]).toMatchObject({ employeeId: YO, tipo: 'permiso_con_sueldo' })
   }, 15000)
 })
+
+describe('SolicitudesView: el saldo propio no se pudo calcular', () => {
+  it('lo dice en vez de callarlo, y no da ningún número', () => {
+    render(<SolicitudesView {...props({ puedeCrear: true, puedeEditar: false, saldoPropio: null, saldoPropioFallo: true })} />)
+    expect(screen.getAllByText(/No se pudo calcular tu saldo/).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/días de vacaciones disponibles/)).toBeNull()
+  })
+
+  it('sin fallo no dice nada del saldo', () => {
+    render(<SolicitudesView {...props({ puedeCrear: true, puedeEditar: false, saldoPropio: 7 })} />)
+    expect(screen.queryByText(/No se pudo calcular tu saldo/)).toBeNull()
+    expect(screen.getAllByText(/días de vacaciones disponibles/)[0]!.textContent).toContain('7')
+  })
+})

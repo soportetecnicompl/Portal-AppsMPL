@@ -1,7 +1,7 @@
 import 'server-only'
-import { alcanzaAEmpresa } from '@/lib/empresas/ambito'
+import { alcanzaAEmpresa, type Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
-import { getSupabase } from '@/lib/supabase/server'
+import type { TablaConEmpresa } from '@/lib/empresas/tablas'
 import { fechaEnHonduras } from '@/lib/fechas'
 import { aplicarAlcance, alcanzaA, type Alcance } from './alcance'
 import {
@@ -44,14 +44,13 @@ interface Consulta extends PromiseLike<{ data: unknown[] | null; error: { messag
   order(columna: string, opciones?: { ascending?: boolean }): Consulta
   range(desde: number, hasta: number): Consulta
 }
-type ClienteSatelite = { from(t: string): { select(c: string): Consulta } }
-const sb = () => getSupabase() as unknown as ClienteSatelite
 
-// `.from()` con tabla LITERAL (no variable): lo que ve que estas lecturas pidan solo sus columnas es
-// el test de columnas exactas de buscador-server.test.ts (estas tablas no llevan `empresa_id`, así
-// que tablas.test.ts no las vigila).
-const leerSolicitudes = () => sb().from('rrhh_solicitudes').select(COL_SOLICITUDES)
-const leerIncapacidades = () => sb().from('rrhh_incapacidades').select(COL_INCAPACIDADES)
+// Las dos son de tenant: el filtro de empresa viaja en la consulta (`clienteConAmbito`). Lo que ve que
+// pidan solo sus columnas es el test de columnas exactas de buscador-server.test.ts.
+const leerTabla = (ambito: Ambito, tabla: TablaConEmpresa, columnas: string) =>
+  clienteConAmbito(ambito).tabla(tabla, columnas) as unknown as Consulta
+const leerSolicitudes = (ambito: Ambito) => leerTabla(ambito, 'rrhh_solicitudes', COL_SOLICITUDES)
+const leerIncapacidades = (ambito: Ambito) => leerTabla(ambito, 'rrhh_incapacidades', COL_INCAPACIDADES)
 
 type Contexto = Pick<ContextoRrhh, 'email' | 'perms' | 'alcance' | 'ambito'>
 type Padron = Awaited<ReturnType<typeof leerPadronVisible>>
@@ -123,14 +122,14 @@ async function leerPedidos<T extends { id: string }>(
 }
 
 /**
- * Una tabla satélite (sin `empresa_id`): el lote de ids sale del padrón visible, que ya está acotado
- * por empresa y por alcance, así que el `in` del lote es a la vez el filtro de empresa y el de
- * personas. En alcance 'propio' el padrón es solo la persona: se pide con su `eq`, que es lo mismo.
+ * Una tabla de personas (solicitudes, incapacidades): ya viene acotada por empresa; acá se acota además
+ * por personas con el lote de ids del padrón visible (que ya está acotado por empresa y por alcance).
+ * En alcance 'propio' el padrón es solo la persona: se pide con su `eq`, que es lo mismo.
  */
 function satelite(base: () => Consulta, alcance: Alcance) {
   return (pedido: Pedido, lote: string[] | null): Consulta => {
-    // Sin lote no hay lectura: una satélite nunca se pide sin acotar por personas.
-    if (!lote) throw new Error('Lectura de una tabla satélite sin lote de ids')
+    // Sin lote no hay lectura: estas tablas nunca se piden sin acotar por personas.
+    if (!lote) throw new Error('Lectura de una tabla de personas sin lote de ids')
     const q = alcance.tipo === 'propio' ? aplicarAlcance(base(), alcance, 'employee_id') : base().in('employee_id', lote)
     return pedido.tipos ? q.in('tipo', pedido.tipos) : q
   }
@@ -190,7 +189,7 @@ export async function buscarEnRrhh(
       const href = alcance.tipo === 'propio' ? '/portales/rrhh/mis-vacaciones' : '/portales/rrhh/vacaciones'
       const filas = await leerPedidos<{
         id: string; employee_id: string; tipo: string; estado: string; desde: string; hasta: string; created_at: string
-      }>(planear(visibles, consulta, CATALOGO_AUSENCIAS), [...visibles.keys()], satelite(leerSolicitudes, alcance))
+      }>(planear(visibles, consulta, CATALOGO_AUSENCIAS), [...visibles.keys()], satelite(() => leerSolicitudes(ambito), alcance))
       return filas.flatMap(s => {
         const persona = visibles.get(s.employee_id)
         if (!persona || !alcanzaA(alcance, s.employee_id)) return []
@@ -207,7 +206,7 @@ export async function buscarEnRrhh(
       const visibles = await padron
       const ids = idsQueCoinciden(visibles, consulta, 'Incapacidad')
       const filas = await leerPedidos<{ id: string; employee_id: string; estado: string; desde: string; hasta: string; created_at: string }>(
-        [{ ids, tipos: null }], [...visibles.keys()], satelite(leerIncapacidades, alcance))
+        [{ ids, tipos: null }], [...visibles.keys()], satelite(() => leerIncapacidades(ambito), alcance))
       return filas.flatMap(i => {
         const persona = visibles.get(i.employee_id)
         if (!persona || !alcanzaA(alcance, i.employee_id)) return []

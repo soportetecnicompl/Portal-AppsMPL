@@ -2,7 +2,7 @@ import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaAEmpresa, aplicarAmbito, empresaParaEscribir, type Ambito } from './ambito'
 import { errorDeEscrituraAcotada } from './escritura'
-import type { TablaConEmpresa } from './tablas'
+import { columnaDeIdentidad, type TablaConEmpresa } from './tablas'
 
 // La ÚNICA puerta a las tablas que llevan `empresa_id`.
 //
@@ -25,6 +25,10 @@ import type { TablaConEmpresa } from './tablas'
 //
 // `insertarEnEmpresa` se sumó en la ronda 2 de la Task 4 y es el caso de la fila cuya empresa NO es
 // la activa sino la de la cosa que cambió (la bitácora). Ver su docstring.
+//
+// `upsertarEnEmpresa` y `borrarDonde` se suman en el Incremento 3 por las ausencias: aprobar
+// una solicitud materializa N filas con un upsert idempotente, y cancelarla las borra todas por
+// `solicitud_id`. Ni `insertar` (no hace upsert) ni `borrar` (acota por UN id) lo expresan.
 
 /**
  * Lo que este módulo necesita de un builder de PostgREST. Estructural, no importado.
@@ -40,15 +44,26 @@ import type { TablaConEmpresa } from './tablas'
  * retirados con `.neq('status', 'retired')` y esa consulta es de `assets`. Mismo patrón que los
  * tres anteriores: registrar en el doble de prueba y devolver `this`/el builder para seguir
  * encadenando.
+ *
+ * `not` se agrega en el Incremento 3: las tres lecturas de `rrhh_ausencias` por rango de
+ * fechas usan `.not('fecha', 'lt', …)` y `.not('fecha', 'gt', …)` para los dos bordes inclusivos.
  */
 interface Builder extends PromiseLike<RespuestaLista> {
   select(columnas: string, opciones?: { count?: 'exact'; head?: boolean }): Builder
   insert(fila: unknown): Builder
+  /** Para `upsertarEnEmpresa`: el alta idempotente de las ausencias y los períodos. */
+  upsert(filas: unknown, opciones?: { onConflict?: string; ignoreDuplicates?: boolean }): Builder
   update(cambios: unknown): Builder
   delete(): Builder
-  eq(columna: string, valor: string): Builder
+  eq(columna: string, valor: string | number): Builder
   neq(columna: string, valor: string): Builder
+  /** `.gte('updated_at', desde)`: el barrido de solicitudes recientes de la cola de Google Calendar. */
+  gte(columna: string, valor: string): Builder
+  /** Negación de un operador (`.not('fecha', 'lt', d)` = fecha >= d): los rangos de fechas de las ausencias. */
+  not(columna: string, operador: string, valor: unknown): Builder
   in(columna: string, valores: string[]): Builder
+  /** `.is('sueldo_confirmado', null)`: la columna todavía vacía (los permisos por confirmar). */
+  is(columna: string, valor: null): Builder
   order(columna: string, opciones?: { ascending?: boolean }): Builder
   limit(n: number): Builder
   /**
@@ -110,7 +125,7 @@ export interface ClienteConAmbito {
   insertar(
     nombre: TablaConEmpresa,
     fila: Record<string, unknown>,
-  ): Promise<{ error: string | null; data: unknown[]; empresa: string }>
+  ): Promise<{ error: string | null; codigo: string | null; data: unknown[]; empresa: string }>
 
   /**
    * Alta en una empresa EXPLÍCITA, que tiene que estar dentro del ámbito.
@@ -130,12 +145,63 @@ export interface ClienteConAmbito {
    *
    * Devuelve el error como valor y no como excepción a propósito: su único uso hoy es la bitácora,
    * que es best-effort y no debe tumbar la mutación que ya ocurrió.
+   *
+   * `codigo` es el SQLSTATE que devolvió Postgres (`'23505'` = clave única violada), o `null` si no
+   * hubo error o no vino uno —también cuando el rechazo es del propio envoltorio, que no tiene
+   * código—. Existe para que quien reserva por clave única (los avisos) distinga «ya estaba» de
+   * cualquier otro fallo sin leer el texto del mensaje.
    */
   insertarEnEmpresa(
     nombre: TablaConEmpresa,
     empresaId: string | null | undefined,
     fila: Record<string, unknown>,
-  ): Promise<{ error: string | null; data: unknown[] }>
+  ): Promise<{ error: string | null; codigo: string | null; data: unknown[] }>
+
+  /**
+   * Alta idempotente de varias filas en una empresa EXPLÍCITA dentro del ámbito: un `insert ... on
+   * conflict do nothing`. Devuelve el mensaje de error, o null.
+   *
+   * Mismo contrato que `insertarEnEmpresa` —la empresa es la de una fila ya leída por este cliente,
+   * y se vuelve a comprobar con `alcanzaAEmpresa`; el `empresa_id` de cada fila queda PISADO por el
+   * resuelto—, pero devuelve solo el error, como `escribir`.
+   *
+   * ── SOLO `ignoreDuplicates: true`, y por qué (decisión de seguridad) ──
+   * Un upsert con `DO UPDATE` es una escritura sobre filas EXISTENTES, y este verbo no tiene WHERE
+   * de ámbito sobre ellas: si la clave de conflicto no incluye `empresa_id` —y las de RRHH no lo
+   * incluyen (`employee_id,fecha,tipo,hora_desde`, `employee_id,numero`)—, una fila de OTRA empresa
+   * con la misma clave se sobrescribiría y además se le reescribiría el `empresa_id`. Con `DO
+   * NOTHING` una fila existente nunca se toca, sea de la empresa que sea. Por eso `opciones` pide
+   * `ignoreDuplicates: true` (en el tipo, y se comprueba en ejecución). Lo que necesite corregir
+   * filas existentes tiene que leerlas por `tabla()` (acotada) y escribirlas con `escribir()`,
+   * que sí cuenta filas — así lo hace `cargarSaldoInicial`.
+   *
+   * Límite que queda, dicho en voz alta: si la clave de una fila nueva choca con una fila de otra
+   * empresa, el `DO NOTHING` la descarta SIN error. Para las ausencias la clave lleva `employee_id`,
+   * y una persona solo tiene filas de otra empresa después de un traslado, que es un flujo aparte
+   * (§8 del diseño) y deja la historia donde ocurrió.
+   *
+   * ── Por qué NO cuenta filas ──
+   * `escribir` cuenta porque ahí «cero filas» es siempre un fallo: se pidió cambiar UNA fila
+   * concreta y el filtro no la encontró. Acá cero filas insertadas es el reintento idempotente de
+   * siempre, y contar las convertiría en errores falsos. Lo que impide la escritura fuera de la
+   * empresa no es el conteo sino que la empresa la pone y la valida este verbo ANTES de escribir:
+   * una empresa ajena devuelve error y no toca la base.
+   *
+   * El verbo no rechaza el consolidado (la empresa de la fila está en el ámbito, como en
+   * `insertarEnEmpresa`): quien no deba escribir en consolidado llama antes a
+   * `motivoSinEmpresaActiva`, y las acciones de solicitudes lo hacen.
+   *
+   * No hay un `upsertar` con la empresa del ámbito: estas filas son de UNA persona o de UNA
+   * solicitud, cuya empresa ya se leyó, y atribuirlas a la "activa" sería adivinar.
+   *
+   * Una lista vacía no escribe y devuelve null.
+   */
+  upsertarEnEmpresa(
+    nombre: TablaConEmpresa,
+    empresaId: string | null | undefined,
+    filas: Record<string, unknown>[],
+    opciones: { onConflict: string; ignoreDuplicates: true },
+  ): Promise<string | null>
 
   /**
    * Update acotado por id y empresa. Devuelve el mensaje de error, o null si de verdad escribió.
@@ -158,6 +224,36 @@ export interface ClienteConAmbito {
 
   /** Delete acotado por id y empresa. Mismo contrato que `escribir`. */
   borrar(nombre: TablaConEmpresa, id: string, sujeto: string, condiciones?: Condiciones): Promise<string | null>
+
+  /**
+   * Borra todo lo DERIVADO de una fila padre (p. ej. las ausencias de una solicitud). Devuelve el
+   * mensaje de error, o null. Es un borrado en bloque, así que tiene tres frenos propios:
+   *
+   *  1. LANZA en consolidado, como `insertar` (`empresaParaEscribir`). Sin esto filtraría con `in`
+   *     sobre TODAS las empresas del usuario y borraría en todas; que las acciones lo rechacen
+   *     antes es una defensa del llamador, y esta es la del verbo.
+   *  2. `condiciones` solo acepta `ColumnaDeDerivacion` (la columna que identifica al padre:
+   *     `solicitud_id`, …), en el tipo y en ejecución. Con una columna cualquiera, `{ tipo:
+   *     'vacaciones' }` borraría todas las vacaciones del ámbito. Sumar una columna a la lista es
+   *     una decisión consciente, no un string suelto.
+   *  3. Exige al menos una condición y rechaza `empresa_id` (la pone el ámbito): sin filtros sería
+   *     «borrá todo mi ámbito».
+   *
+   * ── Por qué cero filas es éxito, y por qué eso NO reintroduce el éxito silencioso (decisión de
+   * seguridad) ──
+   * El éxito silencioso que `escribir` y `borrar` previenen es «dije listo y no cambié la fila que
+   * me pidieron»: ahí el llamador apunta a UNA fila por id y necesita saber que existía en su
+   * ámbito. Acá el llamador no apunta a una fila sino a «todo lo derivado de ésta» (las ausencias
+   * de una solicitud), y que no haya nada es un estado válido (la solicitud nunca tuvo días, o ya
+   * se revirtieron en un intento anterior). Exigir una fila haría fallar el reintento.
+   *
+   * Lo que acota el daño es el WHERE, no el conteo: el borrado lleva SIEMPRE el filtro de ámbito
+   * (`eq`/`in` sobre `empresa_id`), así que no puede tocar filas de otra empresa; y la fila padre
+   * (la solicitud) ya se leyó y se escribió con `escribir`, que sí cuenta. Si el padre estuviera
+   * fuera del ámbito, esa escritura falla y la acción devuelve error: el éxito nunca depende de
+   * este borrado.
+   */
+  borrarDonde(nombre: TablaConEmpresa, condiciones: CondicionesDeDerivacion): Promise<string | null>
 }
 
 /**
@@ -167,6 +263,16 @@ export interface ClienteConAmbito {
  * `id` y `empresa_id` no se aceptan: esos los pone el envoltorio.
  */
 export type Condiciones = Readonly<Record<string, string>>
+
+/**
+ * Las columnas por las que `borrarDonde` puede acotar: las que identifican a la fila PADRE de lo que
+ * se borra. Una lista cerrada a propósito (ver el docstring de `borrarDonde`): agregar una es una
+ * decisión de seguridad y se revisa como tal. `tramite_id` es de las ausencias que crea la aprobación
+ * de un permiso especial (`lib/rrhh/tramites/permiso-server.ts`).
+ */
+export const COLUMNAS_DE_DERIVACION = ['solicitud_id', 'incapacidad_id', 'tramite_id'] as const
+export type ColumnaDeDerivacion = (typeof COLUMNAS_DE_DERIVACION)[number]
+export type CondicionesDeDerivacion = Readonly<Partial<Record<ColumnaDeDerivacion, string>>>
 
 function conCondiciones<Q extends { eq(c: string, v: string): Q }>(q: Q, condiciones: Condiciones | undefined): Q {
   let r = q
@@ -187,11 +293,11 @@ export function clienteConAmbito(ambito: Ambito): ClienteConAmbito {
   async function insertarEn(nombre: TablaConEmpresa, empresa: string, fila: Record<string, unknown>) {
     // El spread va PRIMERO y `empresa_id` después: así un `empresa_id` que venga en la fila
     // queda pisado por el resuelto acá en vez de pisarlo. El llamador no elige la empresa.
-    const r = (await sb.from(nombre).insert({ ...fila, empresa_id: empresa }).select('id')) as unknown as {
+    const r = (await sb.from(nombre).insert({ ...fila, empresa_id: empresa }).select(columnaDeIdentidad(nombre))) as unknown as {
       data: unknown[] | null
-      error: { message: string } | null
+      error: { message: string; code?: string } | null
     }
-    return { error: r.error?.message ?? null, data: r.data ?? [] }
+    return { error: r.error?.message ?? null, codigo: r.error?.code ?? null, data: r.data ?? [] }
   }
 
   return {
@@ -212,14 +318,32 @@ export function clienteConAmbito(ambito: Ambito): ClienteConAmbito {
       // que un insert sin ella lo rechaza Postgres igual — pero con un 23502 en vez de un mensaje
       // que dice de dónde tenía que salir el dato.
       if (!empresa) {
-        return { error: `Falta la empresa de la fila para insertar en '${nombre}'`, data: [] }
+        return { error: `Falta la empresa de la fila para insertar en '${nombre}'`, codigo: null, data: [] }
       }
       // La segunda mitad de la garantía: la empresa viene de una fila ya leída con ámbito, y acá se
       // comprueba. Si no coincidiera, el llamador está escribiendo fuera de su ámbito.
       if (!alcanzaAEmpresa(ambito, empresa)) {
-        return { error: `La empresa ${empresa} está fuera de tu ámbito`, data: [] }
+        return { error: `La empresa ${empresa} está fuera de tu ámbito`, codigo: null, data: [] }
       }
       return insertarEn(nombre, empresa, fila)
+    },
+
+    async upsertarEnEmpresa(nombre, empresaId, filas, opciones) {
+      // El tipo ya lo exige; esto cubre un cast. Ver el docstring: `DO UPDATE` reescribiría filas de
+      // otra empresa con la misma clave.
+      if ((opciones as { ignoreDuplicates?: boolean }).ignoreDuplicates !== true) {
+        throw new Error(`upsertarEnEmpresa('${nombre}') exige ignoreDuplicates: true: un DO UPDATE no tiene WHERE de ámbito`)
+      }
+      const empresa = (empresaId ?? '').trim()
+      if (!empresa) return `Falta la empresa de la fila para escribir en '${nombre}'`
+      if (!alcanzaAEmpresa(ambito, empresa)) return `La empresa ${empresa} está fuera de tu ámbito`
+      if (filas.length === 0) return null
+      // El spread va primero y `empresa_id` después, como en `insertarEn`: el llamador no elige.
+      const r = (await sb.from(nombre).upsert(
+        filas.map(f => ({ ...f, empresa_id: empresa })),
+        opciones,
+      )) as unknown as { error: { message: string } | null }
+      return r.error?.message ?? null
     },
 
     async escribir(nombre, id, cambios, sujeto, condiciones) {
@@ -235,19 +359,43 @@ export function clienteConAmbito(ambito: Ambito): ClienteConAmbito {
       validarCondiciones(nombre, condiciones)
       // El `.select('id')` no es decorativo: es lo único que distingue "actualicé la fila" de
       // "el filtro no encontró nada". Sin él, PostgREST devuelve error: null en los dos casos.
+      const identidad = columnaDeIdentidad(nombre)
       const r = (await aplicarAmbito(
-        conCondiciones(sb.from(nombre).update(cambios).eq('id', id), condiciones),
+        conCondiciones(sb.from(nombre).update(cambios).eq(identidad, id), condiciones),
         ambito,
-      ).select('id')) as unknown as { data: unknown[] | null; error: { message: string } | null }
+      ).select(identidad)) as unknown as { data: unknown[] | null; error: { message: string } | null }
       return errorDeEscrituraAcotada(r, sujeto)
+    },
+
+    async borrarDonde(nombre, condiciones) {
+      // Un borrado en bloque no puede apoyarse en que el llamador se acuerde de rechazar el
+      // consolidado: lanza como `insertar`.
+      empresaParaEscribir(ambito)
+      const columnas = Object.keys(condiciones)
+      if (columnas.length === 0) {
+        throw new Error(`borrarDonde('${nombre}') sin condiciones borraría todo el ámbito`)
+      }
+      // El tipo ya lo impide; esto cubre un cast o un objeto armado dinámicamente.
+      const ajena = columnas.find(c => !(COLUMNAS_DE_DERIVACION as readonly string[]).includes(c))
+      if (ajena) {
+        throw new Error(
+          `borrarDonde('${nombre}') solo acota por una columna de derivación (${COLUMNAS_DE_DERIVACION.join(', ')}), no por '${ajena}'`,
+        )
+      }
+      const r = (await aplicarAmbito(
+        conCondiciones(sb.from(nombre).delete(), condiciones as Condiciones),
+        ambito,
+      )) as unknown as { error: { message: string } | null }
+      return r.error?.message ?? null
     },
 
     async borrar(nombre, id, sujeto, condiciones) {
       validarCondiciones(nombre, condiciones)
+      const identidad = columnaDeIdentidad(nombre)
       const r = (await aplicarAmbito(
-        conCondiciones(sb.from(nombre).delete().eq('id', id), condiciones),
+        conCondiciones(sb.from(nombre).delete().eq(identidad, id), condiciones),
         ambito,
-      ).select('id')) as unknown as { data: unknown[] | null; error: { message: string } | null }
+      ).select(identidad)) as unknown as { data: unknown[] | null; error: { message: string } | null }
       return errorDeEscrituraAcotada(r, sujeto)
     },
   }

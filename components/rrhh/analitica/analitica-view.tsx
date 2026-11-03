@@ -105,9 +105,11 @@ interface Abierta { lista: ListaClave; titulo: string; filtro?: (f: never) => bo
  * `detalle` llega ya recortado; `totales` trae el tamaño real de cada lista.
  */
 export function AnaliticaView({
-  datos, pestanaInicial, aviso, detalle, totales,
+  datos, pestanaInicial, aviso, detalle, totales, saldosEnError = false,
 }: {
   datos: DatosAnalitica; pestanaInicial: Pestana; aviso: string | null
+  /** Los saldos no se pudieron calcular: la pestaña de Vacaciones lo dice en vez de pintar ceros. */
+  saldosEnError?: boolean
   detalle: DetalleAnalitica; totales: Record<ListaClave, number>
 }) {
   const router = useRouter()
@@ -310,7 +312,13 @@ export function AnaliticaView({
           </>
         )}
 
-        {pestana === 'vacaciones' && (
+        {pestana === 'vacaciones' && saldosEnError && (
+          <p role="alert" className="rounded-md border border-brand-10 bg-ink-0 p-4 text-sm text-ink-80">
+            No se pudieron calcular los saldos de vacaciones. Recargá la página; si sigue igual, avisá a soporte.
+            Las demás pestañas no se ven afectadas.
+          </p>
+        )}
+        {pestana === 'vacaciones' && !saldosEnError && (
           <>
             <p className="text-sm text-ink-60">Foto de hoy ({datos.hoy}): los saldos no dependen del periodo seleccionado.</p>
             <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">

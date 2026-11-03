@@ -66,7 +66,7 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
       getProcesos(alcance, ambito, hoy, { employeeId: id, abiertos: true }),
       // El alcance ya se comprobó arriba con `getColaborador`: si no alcanzara, la página
       // ya devolvió notFound antes de llegar acá.
-      getIncapacidadesDe(alcance, id),
+      getIncapacidadesDe(ambito, alcance, id),
       getEvaluaciones(alcance, email, { employeeId: id }),
       getAmonestaciones(alcance, { employeeId: id }),
     ])

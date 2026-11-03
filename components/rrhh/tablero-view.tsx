@@ -43,7 +43,7 @@ export function TableroView({
           Icon={Plane}
           etiqueta="Días disponibles"
           valor={saldo ? String(saldo.disponible) : '—'}
-          nota={saldo === null ? 'No se pudo leer tu saldo' : undefined}
+          nota={saldo === null ? 'No se pudo calcular tu saldo. Recarga en un momento.' : undefined}
           destacada
         />
         <Tarjeta

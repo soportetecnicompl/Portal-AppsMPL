@@ -27,7 +27,7 @@ export default async function IncapacidadesPage({
   const soloVigentes = ver !== 'todas'
 
   const [incapacidades, colaboradores] = await Promise.all([
-    getIncapacidades(alcance, { soloVigentes }),
+    getIncapacidades(ambito, alcance, { soloVigentes }),
     getColaboradores(ambito, alcance),
   ])
 
@@ -38,7 +38,7 @@ export default async function IncapacidadesPage({
   // Los hilos de toda la lista en UNA consulta, por el mismo motivo que en la bandeja de
   // vacaciones: pedirlos por fila serían N consultas para pintar una pantalla.
   const comentarios = Object.fromEntries(
-    await getComentariosDeIncapacidades(incapacidades.map(i => i.id)),
+    await getComentariosDeIncapacidades(ambito, incapacidades.map(i => i.id)),
   )
 
   return (

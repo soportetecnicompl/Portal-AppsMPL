@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { doble } from './pulse/doble-supabase'
-import { ANA, T1 } from './tramites/fixtures'
+import { ANA, EMP, T1 } from './tramites/fixtures'
 
 /**
  * La vía de siempre (`resolverSolicitud`, `editarSolicitud`) y el `flujo` de la solicitud.
@@ -12,19 +12,14 @@ import { ANA, T1 } from './tramites/fixtures'
 
 vi.mock('@/lib/supabase/server', async () => {
   const { supabaseFalso } = await import('./pulse/doble-supabase')
-  const conUpsert = {
-    ...supabaseFalso,
-    from: (tabla: string) => {
-      const b = supabaseFalso.from(tabla)
-      return Object.assign(b, { upsert: (filas: unknown) => b.insert(filas) })
-    },
-  }
-  return { getSupabase: () => conUpsert }
+  return { getSupabase: () => supabaseFalso }
 })
 
 const m = vi.hoisted(() => ({
   getSolicitud: vi.fn(),
   email: 'jefa@mpl.hn',
+  /** Con valor, `getDisponible` lanza este mensaje: una lectura del saldo que falla. */
+  saldoFalla: null as string | null,
 }))
 
 vi.mock('next/server', () => ({ after: () => undefined }))
@@ -45,7 +40,12 @@ vi.mock('./solicitudes', () => ({
   getFeriados: async () => ({ fechas: new Set<string>(), aniosConMoviles: new Set([2026]) }),
   getSolicitud: (...a: unknown[]) => m.getSolicitud(...a),
 }))
-vi.mock('./saldo-server', () => ({ getDisponible: async () => 30 }))
+vi.mock('./saldo-server', () => ({
+  getDisponible: async () => {
+    if (m.saldoFalla) throw new Error(m.saldoFalla)
+    return 30
+  },
+}))
 vi.mock('./politicas', () => ({ getPoliticaAnticipacion: async () => null }))
 vi.mock('./anticipacion', () => ({ validarAnticipacion: () => ({ ok: true, excepcion: '' }) }))
 
@@ -58,7 +58,7 @@ const solicitud = (extra: Record<string, unknown> = {}) => ({
   hasta: '2026-11-06', dias_habiles: 5, motivo: '', solicitante_email: 'ana@mpl.hn',
   aprobador_email: '', resolucion: '', resuelto_el: null, modificado_por_email: '',
   modificado_en: null, motivo_modificacion: '', excepcion_anticipacion: '',
-  created_at: '2026-10-10T15:00:00Z', ...extra,
+  created_at: '2026-10-10T15:00:00Z', empresa_id: EMP, ...extra,
 })
 
 const edicion = { tipo: 'vacaciones' as const, desde: '2026-11-09', hasta: '2026-11-10', motivo: '' }
@@ -66,6 +66,7 @@ const edicion = { tipo: 'vacaciones' as const, desde: '2026-11-09', hasta: '2026
 beforeEach(() => {
   doble.reiniciar()
   m.email = 'jefa@mpl.hn'
+  m.saldoFalla = null
   m.getSolicitud.mockReset().mockResolvedValue(solicitud())
 })
 
@@ -73,8 +74,9 @@ describe('la vía de siempre no toca una solicitud guiada (flujo 2)', () => {
   it('getSolicitud lee el flujo: sin la columna, una flujo 2 pasaría por flujo 1', async () => {
     const real = await vi.importActual<typeof import('./solicitudes')>('./solicitudes')
     const { alcanceTodos } = await import('./alcance')
+    const { ambitoUna } = await import('@/lib/empresas/ambito')
     doble.lecturas.set('rrhh_solicitudes', { data: [solicitud({ flujo: 2 })], error: null })
-    expect((await real.getSolicitud(alcanceTodos(), T1))?.flujo).toBe(2)
+    expect((await real.getSolicitud(ambitoUna('emp-mpl'), alcanceTodos(), T1))?.flujo).toBe(2)
     expect(doble.de('rrhh_solicitudes', 'select')[0]!.columnas.split(',')).toContain('flujo')
   })
 
@@ -100,11 +102,40 @@ describe('la vía de siempre no toca una solicitud guiada (flujo 2)', () => {
   })
 })
 
+describe('si el saldo no se puede calcular, no se valida a ciegas', () => {
+  const NO_CALCULADO = 'No se pudo calcular el saldo de vacaciones, así que no se puede validar la solicitud. Inténtalo de nuevo en un momento.'
+
+  it('resolverSolicitud no aprueba: devuelve el error, no escribe y no filtra el mensaje de la base', async () => {
+    m.saldoFalla = 'SECRETO-DE-LA-BASE'
+    m.getSolicitud.mockResolvedValue(solicitud({ flujo: 1 }))
+    const consola = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await resolverSolicitud(T1, 'aprobada')).toEqual({ ok: false, error: NO_CALCULADO })
+    expect(doble.escriturasHechas()).toEqual([])
+    consola.mockRestore()
+  })
+
+  it('resolverSolicitud rechazar o cancelar no necesita el saldo y sigue andando', async () => {
+    m.saldoFalla = 'SECRETO-DE-LA-BASE'
+    m.getSolicitud.mockResolvedValue(solicitud({ flujo: 1 }))
+    expect(await resolverSolicitud(T1, 'rechazada')).toEqual({ ok: true })
+  })
+
+  it('editarSolicitud no guarda: devuelve el error y no escribe', async () => {
+    m.saldoFalla = 'SECRETO-DE-LA-BASE'
+    m.email = 'ana@mpl.hn'
+    m.getSolicitud.mockResolvedValue(solicitud({ flujo: 1 }))
+    const consola = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await editarSolicitud(T1, edicion)).toEqual({ ok: false, error: NO_CALCULADO })
+    expect(doble.escriturasHechas()).toEqual([])
+    consola.mockRestore()
+  })
+})
+
 describe('una solicitud flujo 1 se sigue resolviendo en una etapa', () => {
   it('pendiente → aprobada de una vez, con sus ausencias', async () => {
     m.getSolicitud.mockResolvedValue(solicitud({ flujo: 1 }))
     expect(await resolverSolicitud(T1, 'aprobada')).toEqual({ ok: true })
-    expect(doble.de('rrhh_ausencias', 'insert')).toHaveLength(1)
+    expect(doble.de('rrhh_ausencias', 'upsert')).toHaveLength(1)
     expect(doble.de('rrhh_solicitudes', 'update')[0]?.payload).toMatchObject({ estado: 'aprobada' })
   })
 

@@ -2,11 +2,12 @@
 import { fechaEnHonduras } from '@/lib/fechas'
 import { revalidatePath } from 'next/cache'
 import { after } from 'next/server'
-import { getSupabase } from '@/lib/supabase/server'
-import { alcanzaA } from './alcance'
+import { motivoSinEmpresaActiva, type Ambito } from '@/lib/empresas/ambito'
+import { alcanzaA, type Alcance } from './alcance'
 import { miColaboradorId, requireRrhhPerms } from './guard'
 import { capturaPorUnaEtapa } from './permisos-guiado/etapas'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
+import { empresaDelColaborador } from './empresa-del-colaborador'
 import { puedeAccionar, type EstadoSolicitud, type TipoSolicitable } from './estados-solicitud'
 import { validarAnticipacion } from './anticipacion'
 import { getPoliticaAnticipacion } from './politicas'
@@ -32,6 +33,27 @@ const POR_ETAPAS = 'Esta solicitud se resuelve por etapas: usa los botones de su
 /** Los tipos que consumen saldo de vacaciones. Los permisos no lo consumen. */
 const CONSUME_SALDO = new Set(['vacaciones'])
 
+const SALDO_NO_CALCULADO =
+  'No se pudo calcular el saldo de vacaciones, así que no se puede validar la solicitud. Inténtalo de nuevo en un momento.'
+
+/**
+ * El saldo disponible para VALIDAR una solicitud. `getDisponible` lanza si una de sus lecturas falla
+ * (un saldo calculado a medias saldría inflado), y acá eso sale como un `{ ok: false }` con un mensaje
+ * que se entiende, no como una explosión genérica. NO deja seguir: si no se puede saber el saldo no se
+ * puede validar, y aprobar o crear a ciegas es justo lo que el `throw` existe para evitar.
+ */
+async function disponibleParaValidar(
+  ambito: Ambito, alcance: Alcance, employeeId: string, hoy: string,
+): Promise<{ ok: true; disponible: number } | { ok: false; error: string }> {
+  try {
+    return { ok: true, disponible: await getDisponible(ambito, alcance, employeeId, hoy) }
+  } catch (e) {
+    // Sin datos de nadie: solo el mensaje de la lectura que falló.
+    console.error('[solicitudes] no se pudo calcular el saldo para validar:', e instanceof Error ? e.message : 'error desconocido')
+    return { ok: false, error: SALDO_NO_CALCULADO }
+  }
+}
+
 /** Lo que esta vía ya no captura (ver `capturaPorUnaEtapa`) se pide por la pantalla guiada. */
 const A_NUEVA_SOLICITUD =
   'Esta solicitud se pide con el botón "Nueva solicitud" de Vacaciones y Permisos, para que pase por el jefe.'
@@ -42,6 +64,14 @@ const A_NUEVA_SOLICITUD =
  * Cada acción llama al guard antes de tocar la base: una server action es un endpoint HTTP y el
  * layout no la protege.
  */
+
+/**
+ * En consolidado NINGUNA de estas acciones escribe, ni siquiera las que modifican una solicitud ya
+ * existente (aprobar, editar): la franja del consolidado dice «solo lectura» y es la misma que ven
+ * IT Manager y RRHH. Cada acción llama a `motivoSinEmpresaActiva` ANTES de leer o calcular nada.
+ */
+
+const AUSENCIA_CONFLICTO = { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true } as const
 
 // `diasDelRango` (días hábiles y feriados) vive en `solicitudes-reglas-server.ts`: lo comparten
 // estas acciones y las de los permisos guiados.
@@ -100,6 +130,12 @@ export async function crearSolicitud(datos: {
     return { ok: false, error: 'La fecha de fin no puede ser anterior a la de inicio' }
   }
 
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
+  const db = clienteConAmbito(ambito)
+  const colaborador = await empresaDelColaborador(db, datos.employeeId)
+  if (!colaborador.ok) return colaborador
+
   const rango = await diasDelRango(datos.desde, datos.hasta)
   if (!rango.ok) return rango
 
@@ -108,7 +144,9 @@ export async function crearSolicitud(datos: {
 
   if (CONSUME_SALDO.has(datos.tipo)) {
     const hoy = fechaEnHonduras()
-    const disponible = await getDisponible(ambito, alcance, datos.employeeId, hoy)
+    const saldo = await disponibleParaValidar(ambito, alcance, datos.employeeId, hoy)
+    if (!saldo.ok) return saldo
+    const disponible = saldo.disponible
     if (rango.dias > disponible) {
       return {
         ok: false,
@@ -117,26 +155,23 @@ export async function crearSolicitud(datos: {
     }
   }
 
-  const { data, error } = await getSupabase()
-    .from('rrhh_solicitudes')
-    .insert({
-      employee_id: datos.employeeId,
-      tipo: datos.tipo,
-      estado: 'pendiente',
-      desde: datos.desde,
-      hasta: datos.hasta,
-      dias_habiles: rango.dias,
-      motivo: datos.motivo.trim(),
-      excepcion_anticipacion: anticipacion.excepcion,
-      solicitante_email: email,
-    })
-    .select('id')
-    .maybeSingle()
+  // La empresa la pone el ámbito, no los datos: `insertar` pisa cualquier `empresa_id` que viniera.
+  const { data, error } = await db.insertar('rrhh_solicitudes', {
+    employee_id: datos.employeeId,
+    tipo: datos.tipo,
+    estado: 'pendiente',
+    desde: datos.desde,
+    hasta: datos.hasta,
+    dias_habiles: rango.dias,
+    motivo: datos.motivo.trim(),
+    excepcion_anticipacion: anticipacion.excepcion,
+    solicitante_email: email,
+  })
 
-  if (error || !data) {
-    return { ok: false, error: `No se pudo crear la solicitud: ${error?.message ?? 'sin datos'}` }
+  const id = (data[0] as { id: string } | undefined)?.id
+  if (error || !id) {
+    return { ok: false, error: `No se pudo crear la solicitud: ${error ?? 'sin datos'}` }
   }
-  const id = (data as { id: string }).id
   // Después de responder y sin texto libre (nada del motivo): `notificar` nunca lanza, así que un
   // correo que no sale no toca el resultado de la solicitud ya creada.
   after(() => notificar({
@@ -179,8 +214,10 @@ export async function resolverSolicitud(
   resolucion = '',
 ): Promise<Resultado> {
   const { email, perms, alcance, ambito } = await requireRrhhPerms()
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
 
-  const solicitud = await getSolicitud(alcance, solicitudId)
+  const solicitud = await getSolicitud(ambito, alcance, solicitudId)
   if (!solicitud) return { ok: false, error: 'La solicitud no existe o está fuera de tu alcance' }
   if (solicitud.flujo !== 1) return { ok: false, error: POR_ETAPAS }
 
@@ -191,7 +228,7 @@ export async function resolverSolicitud(
   })
   if (!decision.ok) return { ok: false, error: decision.error }
 
-  const sb = getSupabase()
+  const db = clienteConAmbito(ambito)
   const hoy = fechaEnHonduras()
 
   if (siguiente === 'aprobada') {
@@ -199,7 +236,9 @@ export async function resolverSolicitud(
     if (!rango.ok) return rango
 
     if (CONSUME_SALDO.has(solicitud.tipo)) {
-      const disponible = await getDisponible(ambito, alcance, solicitud.employee_id, hoy)
+      const saldo = await disponibleParaValidar(ambito, alcance, solicitud.employee_id, hoy)
+      if (!saldo.ok) return saldo
+      const disponible = saldo.disponible
       if (rango.dias > disponible) {
         return {
           ok: false,
@@ -209,54 +248,53 @@ export async function resolverSolicitud(
       }
     }
 
-    // 1. Las ausencias primero. `upsert` con ignoreDuplicates para que un reintento no falle:
-    // el unique de la tabla es lo que hace idempotente esta operación.
-    const { error: errorAusencias } = await sb
-      .from('rrhh_ausencias')
-      .upsert(
-        rango.fechas.map(fecha => ({
-          employee_id: solicitud.employee_id,
-          fecha,
-          tipo: solicitud.tipo,
-          origen: 'solicitud',
-          solicitud_id: solicitud.id,
-          // periodo_id queda nulo: el motor de saldo lo atribuye FIFO al leer. Misma decisión
-          // que el saldo derivado — no guardar una atribución que pueda quedar desincronizada.
-          periodo_id: null,
-          registrado_por_email: email,
-        })),
-        { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true },
-      )
+    // 1. Las ausencias primero. Upsert con ignoreDuplicates para que un reintento no falle:
+    // el unique de la tabla es lo que hace idempotente esta operación. Llevan la empresa de la
+    // SOLICITUD (hoy igual a la activa, y `upsertarEnEmpresa` lo comprueba contra el ámbito).
+    const errorAusencias = await db.upsertarEnEmpresa(
+      'rrhh_ausencias',
+      solicitud.empresa_id,
+      rango.fechas.map(fecha => ({
+        employee_id: solicitud.employee_id,
+        fecha,
+        tipo: solicitud.tipo,
+        origen: 'solicitud',
+        solicitud_id: solicitud.id,
+        // periodo_id queda nulo: el motor de saldo lo atribuye FIFO al leer. Misma decisión
+        // que el saldo derivado — no guardar una atribución que pueda quedar desincronizada.
+        periodo_id: null,
+        registrado_por_email: email,
+      })),
+      AUSENCIA_CONFLICTO,
+    )
     if (errorAusencias) {
-      return { ok: false, error: `No se pudieron registrar las ausencias: ${errorAusencias.message}` }
+      return { ok: false, error: `No se pudieron registrar las ausencias: ${errorAusencias}` }
     }
   }
 
   if (siguiente === 'cancelada' && solicitud.estado === 'aprobada') {
     // Cancelar una aprobada obliga a revertir sus ausencias: si quedaran, el saldo seguiría
     // descontando días que la persona no tomó.
-    const { error } = await sb.from('rrhh_ausencias').delete().eq('solicitud_id', solicitud.id)
+    const error = await db.borrarDonde('rrhh_ausencias', { solicitud_id: solicitud.id })
     if (error) {
-      return { ok: false, error: `No se pudieron revertir las ausencias: ${error.message}` }
+      return { ok: false, error: `No se pudieron revertir las ausencias: ${error}` }
     }
   }
 
-  // 2. El estado, al final.
-  const { error } = await sb
-    .from('rrhh_solicitudes')
-    .update({
-      estado: siguiente,
-      aprobador_email: siguiente === 'pendiente' ? '' : email,
-      resolucion: resolucion.trim(),
-      resuelto_el: siguiente === 'pendiente' ? null : new Date().toISOString(),
-    })
-    .eq('id', solicitud.id)
+  // 2. El estado, al final. `escribir` cuenta las filas: si el filtro de ámbito no encontró la
+  // solicitud, PostgREST contestaría `error: null` y esto diría «listo» sin haber cambiado nada.
+  const error = await db.escribir('rrhh_solicitudes', solicitud.id, {
+    estado: siguiente,
+    aprobador_email: siguiente === 'pendiente' ? '' : email,
+    resolucion: resolucion.trim(),
+    resuelto_el: siguiente === 'pendiente' ? null : new Date().toISOString(),
+  }, 'Esa solicitud')
 
   if (error) {
     return {
       ok: false,
       error: `Las ausencias se registraron pero no se pudo cambiar el estado de la solicitud ` +
-        `(${error.message}). Volvé a intentar la aprobación: no se van a duplicar.`,
+        `(${error}). Volvé a intentar la aprobación: no se van a duplicar.`,
     }
   }
 
@@ -296,30 +334,35 @@ export async function registrarAusenciaDirecta(datos: {
   tipo: 'incapacidad' | 'falta_injustificada' | 'permiso_sin_sueldo'
   notas?: string
 }): Promise<Resultado<{ dias: number }>> {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
   if (!perms.canEdit) return { ok: false, error: 'No tenés permiso para registrar ausencias' }
   if (!alcanzaA(alcance, datos.employeeId)) {
     return { ok: false, error: 'Ese colaborador está fuera de tu alcance' }
   }
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
+  const db = clienteConAmbito(ambito)
+  const colaborador = await empresaDelColaborador(db, datos.employeeId)
+  if (!colaborador.ok) return colaborador
 
   const rango = await diasDelRango(datos.desde, datos.hasta)
   if (!rango.ok) return rango
 
-  const { error } = await getSupabase()
-    .from('rrhh_ausencias')
-    .upsert(
-      rango.fechas.map(fecha => ({
-        employee_id: datos.employeeId,
-        fecha,
-        tipo: datos.tipo,
-        origen: 'directa',
-        registrado_por_email: email,
-        notas: datos.notas?.trim() ?? '',
-      })),
-      { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true },
-    )
-  if (error) return { ok: false, error: `No se pudieron registrar las ausencias: ${error.message}` }
+  const error = await db.upsertarEnEmpresa(
+    'rrhh_ausencias',
+    colaborador.empresaId,
+    rango.fechas.map(fecha => ({
+      employee_id: datos.employeeId,
+      fecha,
+      tipo: datos.tipo,
+      origen: 'directa',
+      registrado_por_email: email,
+      notas: datos.notas?.trim() ?? '',
+    })),
+    AUSENCIA_CONFLICTO,
+  )
+  if (error) return { ok: false, error: `No se pudieron registrar las ausencias: ${error}` }
 
   revalidar()
   return { ok: true, dias: rango.dias }
@@ -357,16 +400,19 @@ export async function cargarSaldoInicial(
     return { ok: false, error: 'Ese colaborador está fuera de tu alcance' }
   }
 
-  const sb = getSupabase()
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
+
   const hoy = fechaEnHonduras()
 
   const db = clienteConAmbito(ambito)
-  const { data: emp, error: errorEmp } = await db.tabla('employees', 'start_date')
+  const { data: emp, error: errorEmp } = await db.tabla('employees', 'start_date,empresa_id')
     .eq('id', employeeId)
     .maybeSingle()
   if (errorEmp) return { ok: false, error: errorEmp.message }
+  if (!emp) return { ok: false, error: 'Ese colaborador no existe o está fuera de tu ámbito' }
 
-  const inicio = (emp as { start_date: string | null } | null)?.start_date ?? null
+  const inicio = (emp as { start_date: string | null }).start_date ?? null
   if (!inicio) {
     return {
       ok: false,
@@ -381,20 +427,46 @@ export async function cargarSaldoInicial(
     return { ok: false, error: 'Ese colaborador todavía no cumple un año: no tiene períodos que cargar.' }
   }
 
-  const { error } = await sb.from('rrhh_periodos_vacaciones').upsert(
-    periodos.map((p, i) => ({
-      employee_id: employeeId,
-      numero: p.numero,
+  // ── Leer, corregir los que existen, insertar los que faltan: NO un upsert ──
+  // Esta carga se puede volver a correr para corregir, o sea que tiene que sobrescribir períodos
+  // existentes, y un upsert con `DO UPDATE` no tiene WHERE de ámbito: la clave (employee_id,
+  // numero) no incluye `empresa_id`, así que una fila de otra empresa con la misma clave se
+  // reescribiría. Por eso los existentes se leen por el ámbito y se corrigen con `escribir` (que
+  // acota por id y empresa y cuenta filas), y solo los que faltan se insertan. Un período que
+  // choque con una fila de otra empresa, invisible para esta lectura, hace fallar el insert por la
+  // clave única: se ve, no se pisa.
+  const empresaId = (emp as { empresa_id: string | null }).empresa_id
+  const { data: existentes, error: errorLeer } = await db
+    .tabla('rrhh_periodos_vacaciones', 'id,numero')
+    .eq('employee_id', employeeId)
+  if (errorLeer) return { ok: false, error: `No se pudieron leer los períodos: ${errorLeer.message}` }
+  const idPorNumero = new Map((existentes ?? []).map((f: { id: string; numero: number }) => [f.numero, f.id]))
+
+  for (const [i, p] of periodos.entries()) {
+    const datos = {
       desde: p.desde,
       hasta: p.hasta,
       dias_derecho: p.dias_derecho,
       // El ajuste va entero en el ÚLTIMO período: es el más reciente y el que sigue vivo, así que
       // es donde el saldo lo va a poder usar. Repartirlo entre todos escondería su origen.
       dias_iniciales: i === periodos.length - 1 ? ajuste : 0,
-    })),
-    { onConflict: 'employee_id,numero' },
-  )
-  if (error) return { ok: false, error: `No se pudieron cargar los períodos: ${error.message}` }
+    }
+    const id = idPorNumero.get(p.numero)
+    const error = id
+      ? await db.escribir('rrhh_periodos_vacaciones', id, datos, `El período ${p.numero}`)
+      : (await db.insertarEnEmpresa('rrhh_periodos_vacaciones', empresaId, {
+          employee_id: employeeId,
+          numero: p.numero,
+          ...datos,
+        })).error
+    if (error) {
+      return {
+        ok: false,
+        error: `No se pudieron cargar los períodos (falló el ${p.numero}): ${error}. ` +
+          `Volvé a correr la carga: es idempotente.`,
+      }
+    }
+  }
 
   revalidar()
   return { ok: true, periodos: periodos.length }
@@ -439,8 +511,10 @@ export async function editarSolicitud(
   },
 ): Promise<Resultado<{ dias: number }>> {
   const { email, perms, alcance, ambito } = await requireRrhhPerms()
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
 
-  const solicitud = await getSolicitud(alcance, solicitudId)
+  const solicitud = await getSolicitud(ambito, alcance, solicitudId)
   if (!solicitud) return { ok: false, error: 'La solicitud no existe o está fuera de tu alcance' }
   if (solicitud.flujo !== 1) return { ok: false, error: POR_ETAPAS }
 
@@ -474,12 +548,14 @@ export async function editarSolicitud(
   const anticipacion = await revisarAnticipacion(datos, perms.canApprove)
   if (!anticipacion.ok) return { ok: false, error: anticipacion.error }
 
-  const sb = getSupabase()
+  const db = clienteConAmbito(ambito)
   const eraAprobada = solicitud.estado === 'aprobada'
 
   if (CONSUME_SALDO.has(datos.tipo)) {
     const hoy = fechaEnHonduras()
-    const disponible = await getDisponible(ambito, alcance, solicitud.employee_id, hoy)
+    const saldo = await disponibleParaValidar(ambito, alcance, solicitud.employee_id, hoy)
+    if (!saldo.ok) return saldo
+    const disponible = saldo.disponible
 
     // Los días que esta solicitud tiene tomados HOY vuelven al saldo si se modifica, así que
     // cuentan como disponibles para ella misma. Sin esto, mover una semana un día para adelante
@@ -499,66 +575,63 @@ export async function editarSolicitud(
   if (eraAprobada) {
     // Se revierten los días viejos y se ponen los nuevos. Borrar por `solicitud_id` toca sólo los
     // de esta solicitud: los de otra, o los que RRHH registró directo, no llevan este id.
-    const { error: errorBorrado } = await sb
-      .from('rrhh_ausencias').delete().eq('solicitud_id', solicitud.id)
+    const errorBorrado = await db.borrarDonde('rrhh_ausencias', { solicitud_id: solicitud.id })
     if (errorBorrado) {
-      return { ok: false, error: `No se pudieron revertir los días viejos: ${errorBorrado.message}` }
+      return { ok: false, error: `No se pudieron revertir los días viejos: ${errorBorrado}` }
     }
 
-    const { error: errorAusencias } = await sb
-      .from('rrhh_ausencias')
-      .upsert(
-        rango.fechas.map(fecha => ({
-          employee_id: solicitud.employee_id,
-          fecha,
-          tipo: datos.tipo,
-          origen: 'solicitud',
-          solicitud_id: solicitud.id,
-          periodo_id: null,
-          registrado_por_email: email,
-        })),
-        { onConflict: 'employee_id,fecha,tipo,hora_desde', ignoreDuplicates: true },
-      )
+    // Las ausencias nuevas llevan la empresa de la solicitud, como al aprobar.
+    const errorAusencias = await db.upsertarEnEmpresa(
+      'rrhh_ausencias',
+      solicitud.empresa_id,
+      rango.fechas.map(fecha => ({
+        employee_id: solicitud.employee_id,
+        fecha,
+        tipo: datos.tipo,
+        origen: 'solicitud',
+        solicitud_id: solicitud.id,
+        periodo_id: null,
+        registrado_por_email: email,
+      })),
+      AUSENCIA_CONFLICTO,
+    )
     if (errorAusencias) {
       return {
         ok: false,
         error: `Los días viejos se revirtieron pero los nuevos no se pudieron registrar ` +
-          `(${errorAusencias.message}). La solicitud quedó aprobada sin días: volvé a guardarla.`,
+          `(${errorAusencias}). La solicitud quedó aprobada sin días: volvé a guardarla.`,
       }
     }
   }
 
-  const { error } = await sb
-    .from('rrhh_solicitudes')
-    .update({
-      tipo: datos.tipo,
-      desde: datos.desde,
-      hasta: datos.hasta,
-      dias_habiles: rango.dias,
-      motivo: datos.motivo.trim(),
-      // Se reescribe siempre, también con cadena vacía: si el cambio movió las fechas a un rango
-      // que SÍ cumple la política, la excepción vieja tiene que desaparecer. Dejarla pegada
-      // marcaría como excepcional una solicitud que dejó de serlo.
-      excepcion_anticipacion: anticipacion.excepcion,
-      // Los tres campos del rastro van juntos o ninguno: el CHECK de la base lo exige, y una
-      // modificación con autor pero sin motivo sería un dato a medias que nadie puede interpretar.
-      ...(justificacion
-        ? {
-            modificado_por_email: email,
-            modificado_en: new Date().toISOString(),
-            motivo_modificacion: justificacion,
-          }
-        : {}),
-    })
-    .eq('id', solicitud.id)
+  const error = await db.escribir('rrhh_solicitudes', solicitud.id, {
+    tipo: datos.tipo,
+    desde: datos.desde,
+    hasta: datos.hasta,
+    dias_habiles: rango.dias,
+    motivo: datos.motivo.trim(),
+    // Se reescribe siempre, también con cadena vacía: si el cambio movió las fechas a un rango
+    // que SÍ cumple la política, la excepción vieja tiene que desaparecer. Dejarla pegada
+    // marcaría como excepcional una solicitud que dejó de serlo.
+    excepcion_anticipacion: anticipacion.excepcion,
+    // Los tres campos del rastro van juntos o ninguno: el CHECK de la base lo exige, y una
+    // modificación con autor pero sin motivo sería un dato a medias que nadie puede interpretar.
+    ...(justificacion
+      ? {
+          modificado_por_email: email,
+          modificado_en: new Date().toISOString(),
+          motivo_modificacion: justificacion,
+        }
+      : {}),
+  }, 'Esa solicitud')
 
   if (error) {
     return {
       ok: false,
       error: eraAprobada
-        ? `Los días se actualizaron pero la solicitud no (${error.message}). Volvé a guardarla: ` +
+        ? `Los días se actualizaron pero la solicitud no (${error}). Volvé a guardarla: ` +
           `no se van a duplicar.`
-        : `No se pudo modificar la solicitud: ${error.message}`,
+        : `No se pudo modificar la solicitud: ${error}`,
     }
   }
 

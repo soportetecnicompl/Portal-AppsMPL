@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { ARCHIVOS_EXENTOS, TABLAS_CON_EMPRESA } from './tablas'
+import { ARCHIVOS_EXENTOS, TABLAS_CON_EMPRESA, columnaDeIdentidad } from './tablas'
 import { esCopiaDeConflicto } from '@/lib/copias-de-conflicto'
 
 /**
@@ -117,6 +118,34 @@ describe('nadie consulta una tabla de tenant sin ambito', () => {
     expect(infracciones).toEqual([])
   })
 
+  it('las seis tablas del dominio de ausencias llevan ámbito', () => {
+    for (const t of [
+      'rrhh_ausencias',
+      'rrhh_solicitudes',
+      'rrhh_incapacidades',
+      'rrhh_periodos_vacaciones',
+      'rrhh_comentarios',
+      'rrhh_avisos_enviados',
+    ]) {
+      expect(TABLAS_CON_EMPRESA, t).toContain(t)
+    }
+  })
+
+  it('ninguna exención temporal quedó sin cumplir', () => {
+    // Las del Incremento 3, PR 1 se anotaron con «lo migra la Task N de este plan» y se fueron
+    // quitando archivo por archivo. Una que siga acá es una consulta sin migrar con permiso para
+    // seguir. Se busca en el fuente ENTERO (comentarios incluidos), que es donde vive el motivo.
+    // Además busca tres patrones concretos de plan en curso: «lo migra la Task N», «migra(n) la Task N»
+    // y «Tasks N a M». NO barre toda mención de «Task N»: las de incrementos ANTERIORES son marcas
+    // históricas legítimas de dónde nació cada cosa y se quedan.
+    for (const ruta of ['lib/empresas/tablas.ts', 'lib/empresas/cliente.ts']) {
+      const fuente = readFileSync(ruta, 'utf8')
+      expect(fuente, ruta).not.toMatch(/lo migra la Task/i)
+      expect(fuente, ruta).not.toMatch(/migra(n)? la Task/i)
+      expect(fuente, ruta).not.toMatch(/Tasks \d+ a \d+/)
+    }
+  })
+
   it('los archivos exentos existen de verdad', async () => {
     // Un exento con la ruta mal escrita es una excepcion que no exime nada y que nadie nota.
     const rutas = (await Promise.all(DIRS.map(archivosTs))).flat()
@@ -156,5 +185,34 @@ describe('nadie consulta una tabla de tenant sin ambito', () => {
     // Se comparan los dos objetos enteros y no una asercion por archivo: asi el mensaje de error
     // muestra de una sola vez cual se movio y en cuanto, en vez de parar en el primero.
     expect(medidos).toEqual(declarados)
+  })
+})
+
+// ── La columna de identidad de cada tabla ──
+//
+// `insertar`, `insertarEnEmpresa`, `escribir` y `borrar` identifican la fila por una columna. El mapa que
+// lo decide (`IDENTIDAD_DE_LA_TABLA` en tablas.ts) es un `Record<TablaConEmpresa, …>`: una tabla nueva sin
+// declarar no compila. Acá se comprueba lo que el compilador no ve: que ninguna tabla escape devolviendo
+// una columna que no existe, y que las cuatro con identidad especial sean exactamente las que son (el
+// esquema real: rrhh_avisos_enviados usa `clave`; la vista y las dos de PK propia no tienen `id`).
+const SIN_ID = ['google_calendarios', 'rrhh_tramite_numeracion', 'license_assignment_counts'] as const
+
+describe('columnaDeIdentidad cubre TODA la lista', () => {
+  it('cada tabla de TABLAS_CON_EMPRESA devuelve una columna o lanza con explicación', () => {
+    for (const tabla of TABLAS_CON_EMPRESA) {
+      if ((SIN_ID as readonly string[]).includes(tabla)) {
+        expect(() => columnaDeIdentidad(tabla), tabla).toThrow(new RegExp(`'${tabla}' no se puede escribir por identidad`))
+      } else {
+        const columna = columnaDeIdentidad(tabla)
+        expect(columna, tabla).toBe(tabla === 'rrhh_avisos_enviados' ? 'clave' : 'id')
+      }
+    }
+  })
+
+  it('el mensaje de cada tabla sin `id` dice por qué, y el de la vista dice que es una vista', () => {
+    expect(() => columnaDeIdentidad('google_calendarios')).toThrow(/empresa_id/)
+    expect(() => columnaDeIdentidad('rrhh_tramite_numeracion')).toThrow(/compuesta/)
+    expect(() => columnaDeIdentidad('license_assignment_counts')).toThrow(/VISTA/)
+    expect(() => columnaDeIdentidad('license_assignment_counts')).toThrow(/no se inserta/)
   })
 })

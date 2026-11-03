@@ -223,9 +223,12 @@ dato que puede desincronizarse.
 
 **`rrhh_comentarios` es el caso difícil y va aparte.** Es polimórfica: tiene FK anulables a
 `rrhh_solicitudes` y a `rrhh_incapacidades`, y el padre real es el que venga con valor. No se
-puede filtrar por "el padre" sin saber cuál es. Se filtra por el padre que corresponda en cada
-consulta, y el cliente con ámbito (§9.1) expone una función explícita para eso en vez de dejar que
-cada archivo improvise un `join`.
+puede filtrar por "el padre" sin saber cuál es.
+
+> **Revisado el 2026-11-01, al planificar el Incremento 3: lleva `empresa_id` propia**, como el
+> resto de las derivadas. Resolver el padre en cada consulta —aunque fuera con una función del
+> cliente con ámbito— es exactamente el camino especial que el párrafo de arriba acaba de descartar
+> para las demás. Una sola regla, y el guardián la cubre sin excepciones.
 
 ### Grupo 3 — De ficha: viajan con la persona
 
@@ -590,12 +593,44 @@ Decisiones tomadas con el usuario el 2026-09-11:
 | ¿A qué empresa va el backfill? | **Todo a MPL Asesores**, sin deducirlo del empleado |
 
 **Incremento 3 — RRHH, tablas de hecho.** `empresa_id` en las **15** tablas de hecho de RRHH (las
-12 ligadas a una persona y las 3 que son propiedad de la empresa); las derivadas por su padre;
-`rrhh_comentarios` por el padre que corresponda; el encadenado Ámbito ∩ Alcance; el consolidado.
-Se elimina `licenses.company`.
+12 ligadas a una persona y las 3 que son propiedad de la empresa), más las derivadas; el
+encadenado Ámbito ∩ Alcance; el consolidado. (`licenses.company` ya se eliminó en el Incremento 2.)
 
-Es el incremento más grande de los cuatro: por volumen conviene partirlo en dos PR —el expediente
-y las ausencias primero, los archivos y las plantillas después— pero eso lo decide su plan.
+Es el incremento más grande de los cuatro.
+
+**Alcance medido el 2026-11-01, no estimado** — contado sobre `main` en `d35ad7d`:
+
+| | |
+|---|---|
+| Consultas directas | **177** sobre 20 tablas |
+| Archivos | **48** |
+| Las más pesadas | `rrhh_ausencias` 28 · `rrhh_solicitudes` 19 · `rrhh_incapacidades` 15 · `rrhh_documentos` 14 · `rrhh_contratos` 13 |
+
+El número creció bastante desde que se escribió este diseño: Trámites, Casos, Permisos guiados y
+la Analítica se construyeron encima de estas tablas y son consumidores nuevos de ellas.
+
+Decisiones tomadas con el usuario el 2026-11-01, antes de planificar:
+
+| Pregunta | Decisión |
+|---|---|
+| ¿De dónde sale el `empresa_id` del backfill? | **De la persona** (`employee_id` → su `empresa_id`) en las 12 ligadas a alguien; a MPL Asesores en las 3 que no tienen persona. Hoy da lo mismo —las 15 personas son de MPL— pero deja el dato correcto si algún día se carga histórico de otra empresa |
+| ¿`rrhh_comentarios`, polimórfica, cómo se filtra? | **Columna propia**, como el resto de las derivadas. Deroga lo que decía §4: resolver el padre en cada consulta es un camino especial más, y este diseño ya aprendió que cada camino especial es por donde se escapa un dato |
+| ¿Un PR o dos? | **Dos.** Expediente y ausencias primero; archivos, plantillas y políticas después. 177 consultas en un solo PR no se revisan de verdad |
+
+> **Corrección (2026-11-02, al cerrar el PR 1): la fila «¿Un PR o dos?» de arriba queda derogada en
+> cuanto al corte.** Seguían siendo dos PR, pero no por donde decía la tabla («expediente y ausencias
+> primero; archivos, plantillas y políticas después»). El PR 1 fue **solo ausencias**: las seis
+> tablas `rrhh_ausencias`, `rrhh_solicitudes`, `rrhh_incapacidades`, `rrhh_periodos_vacaciones`,
+> `rrhh_comentarios` y `rrhh_avisos_enviados`, con **69 consultas** y su guardián. El expediente
+> pasó al PR 2. Reparto real:
+>
+> | | Contenido | Consultas |
+> |---|---|---|
+> | **PR 1** | Las seis tablas de ausencias | **69** |
+> | **PR 2** | Expediente, desempeño, procesos, archivos y las tablas de empresa | **108** |
+>
+> 69 + 108 = 177, el total medido el 2026-11-01. El PR 2 se planifica desde este reparto, no desde la
+> fila vieja de la tabla.
 
 **Incremento 4 — Traslado de personas.** La acción guiada, las dos fechas de ingreso, la opción de
 liquidación o continuidad, `empresa_id` fuera del formulario de edición.

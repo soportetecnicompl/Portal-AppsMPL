@@ -1678,3 +1678,149 @@ el de las empresas del usuario, que es lo que la tarjeta debería decir. Lo cier
 
 Los otros llamadores sin ámbito están bien: `/portales/admin/empresas` y `/portales/admin/usuarios`
 son de super admin, y `lib/rrhh/casos/avisos-casos-server.ts` es la corrida diaria del grupo.
+
+---
+
+## Multiempresa — Incremento 3, PR 1: las seis tablas de ausencias (2026-11-02)
+
+Las seis tablas del dominio de ausencias (`rrhh_ausencias`, `rrhh_solicitudes`, `rrhh_incapacidades`,
+`rrhh_periodos_vacaciones`, `rrhh_comentarios`, `rrhh_avisos_enviados`) llevan `empresa_id` y las 69
+consultas que las leían o escribían pasan por `clienteConAmbito`. El guardián
+(`lib/empresas/tablas.test.ts`) no tiene ya ninguna exención temporal, y
+`lib/rrhh/ambito-ausencias.test.ts` fija los 20 archivos del dominio.
+
+**Esto vuelve vieja la tabla de «las cinco pantallas» de arriba en dos de sus filas:** incapacidades
+(`incapacidades-server.ts`) y solicitudes/calendario de vacaciones (`solicitudes.ts`) ya filtran por
+Ámbito además de Alcance. Siguen igual desempeño, procesos y documentos (ver «Lo que falta» abajo).
+
+### El orden de despliegue — es el riesgo operativo más grande de este PR
+
+Respetarlo al pie de la letra. Las migraciones se corren a mano en el SQL Editor de Supabase.
+
+> **⚠️ Si hay que volver atrás el deploy DESPUÉS del paso 5, primero reponer el default.**
+> Pasado el paso 5 el `DEFAULT` ya no existe, y un rollback de Vercel deja al código VIEJO sirviendo
+> tráfico: ese código no escribe `empresa_id`, así que **toda alta de vacaciones, ausencia,
+> incapacidad, período, comentario y aviso falla** (`null value in column "empresa_id" violates
+> not-null constraint`). Es la misma ventana que el default cubría antes del merge, recorrida al
+> revés. Orden para volver atrás: (a) correr de nuevo `20261101000000` (es idempotente; su paso 6
+> repone el default) **antes** de hacer el rollback del deploy; (b) hacer el rollback; (c) el día que
+> el código nuevo vuelva, correr el verificador, corregir lo que marquen el #4 y el #5, y recién
+> entonces correr `20261101000001` otra vez. Antes del paso 5 no hace falta nada de esto: el default
+> sigue puesto.
+>
+> **Ojo con el bloqueo:** re-correr `20261101000000` vuelve a tomar `ACCESS EXCLUSIVE` sobre las seis
+> tablas hasta que termina, unos segundos con el volumen de hoy. Lo notarás justo cuando producción
+> ya anda mal: durante ese rato nadie lee ni escribe vacaciones, ausencias, incapacidades, períodos,
+> comentarios ni avisos. Es el costo esperado de reponer el default; no la cortes a la mitad ni
+> la dividas (ejecutarla entera de una vez, como en el paso 1).
+
+**Aviso de bloqueo:** el paso 1 toma `ACCESS EXCLUSIVE` sobre las seis tablas hasta que termina (todo
+va en una transacción). Con el volumen de hoy (unas 15 personas) son segundos, pero durante ese rato
+nadie puede leer ni escribir esas tablas: conviene no correrla a media mañana.
+
+1. `supabase/migrations/20261101000000_rrhh_ausencias_empresa.sql` — **ANTES del merge.** Agrega
+   `empresa_id` a las seis, la rellena desde la persona, la pone en NOT NULL y deja un `DEFAULT`
+   temporal (la empresa principal) para que el código viejo, que no escribe `empresa_id`, siga
+   pudiendo dar de alta durante la ventana.
+
+   **Pegarla y ejecutarla ENTERA, de una vez, sin seleccionar un tramo.** Deshabilita y rehabilita
+   dos triggers de `updated_at` alrededor del backfill; en una corrida entera el DDL es
+   transaccional y no puede quedar ninguno apagado, pero una selección parcial sí puede dejarlo así
+   (el chequeo #9 del verificador lo detecta).
+
+   **Si aborta** (el preflight del paso 4 de la migración): no cambió nada, la transacción se
+   revierte. El mensaje trae los conteos por tabla de filas que quedaron sin empresa. Buscar los
+   `employees` con `empresa_id` nulo (o los `employee_id` que ya no existen en `employees`),
+   corregirlos y volver a correr la migración: es idempotente. Si el mensaje dice que no hay empresa
+   principal, cargarla en `rrhh_empresas` (`es_principal`) y volver a correr.
+2. `supabase/migrations/verificar-20261101-rrhh-ausencias.sql` — correrlo y **leer la salida**. Si
+   alguna fila dice FALLA, no se mergea. Ahora debe dar OK en los nueve chequeos.
+3. **Merge**, y **esperar a que el deploy nuevo sea el único sirviendo tráfico**. En Vercel se
+   confirma así: el deployment de producción del commit del merge está en **Ready** y tiene el alias
+   de producción asignado (el dominio ya apunta a él). Es la precondición de los pasos 4 y 5: hasta
+   entonces el código viejo puede seguir escribiendo.
+4. **El verificador OTRA VEZ**, después del deploy y **antes** del paso 5. Es el único control sobre
+   las filas que el `DEFAULT` temporal pudo atribuir a la empresa principal durante la ventana: el
+   código viejo escribía sin `empresa_id`, y si una persona de AISA o ACC pidió vacaciones en ese
+   rato, su fila quedó en MPL. Va antes del 5 **por procedimiento**: lo exige la cabecera de
+   `20261101000001`, y es el único momento en que medir la ventana sale barato: las filas mal
+   atribuidas son pocas y recientes, y todavía se sabe a qué persona corresponde cada una. (No es que el default pueda seguir atribuyendo
+   filas: con el deploy nuevo como único sirviendo, nada inserta sin `empresa_id`. Y quitarlo no
+   cambia los datos: el #4 y el #5 seguirían detectando las filas mal atribuidas; lo que cambia es
+   que ya no nacen más.)
+
+   - **FALLA en el #4 o el #5**: es una fila mal atribuida. Corregirla (ponerle la empresa de su
+     persona, ver la sección siguiente) y **volver a correr el verificador hasta que el #4 y el #5
+     digan OK**. No pasar al paso 5 con ninguno de los dos en FALLA.
+   - **FALLA en cualquier otro chequeo** (#1, #2, #3, #6, #7 o #9): no es un problema de la ventana,
+     es que la migración 1 no quedó completa. **No correr el paso 5.** Volver a correr
+     `20261101000000` entera (idempotente) y repetir el verificador; si sigue en FALLA, parar y
+     revisar. El #8 no cuenta acá: antes del paso 5 debe dar OK.
+5. `supabase/migrations/20261101000001_rrhh_ausencias_empresa_quitar_default.sql` — **DESPUÉS del
+   merge**, y solo después. Quita los seis defaults. A partir de ahí un `insert` sin `empresa_id`
+   falla, que es la garantía que el incremento existe para dar. Antes del merge rompe el código viejo.
+   Desde acá rige el aviso de rollback de arriba.
+
+   **⚠️ No volver a correr `20261101000000` después del paso 5, salvo para un rollback del deploy.**
+   Es idempotente, pero su paso 6 REINSTALA el default: el NOT NULL sigue vigente (el default llena
+   la columna), lo que se pierde es que un `insert` sin `empresa_id` falle; vuelve a caer en la
+   empresa principal en silencio. Si se corrió **fuera de un rollback** (por error, o para repetir el
+   paso 1 con el código nuevo ya sirviendo), correr de nuevo `20261101000001` justo después. **Dentro de
+   un rollback NO**: ahí el orden es el del aviso de arriba (la `20261101000001` va recién en el paso (c),
+   con el código nuevo de vuelta); quitar el default antes de revertir deja al código viejo sin poder
+   escribir.
+
+### Qué hacer con un FALLA en los chequeos #4 y #5 del verificador
+
+La cabecera de `quitar_default` y los comentarios «CADUCA» del verificador parecen contradecirse, y no:
+dicen cosas ciertas en momentos distintos.
+
+- **Mientras nadie se haya trasladado de empresa** (el traslado es del Incremento 4): una FALLA en el
+  #4 (fila cuya empresa difiere de la de su persona) o el #5 (comentario cuya empresa difiere de la de
+  su padre) **es una fila mal atribuida**, casi seguro por el `DEFAULT` de la ventana. Se **corrige la
+  fila** (ponerle la empresa de su persona) antes de correr el paso 5.
+- **Después del primer traslado de una persona**: esos dos chequeos **caducaron**. Su historia se queda
+  en la empresa donde ocurrió, por diseño (§4, grupo 1 del spec), así que dan FALLA sobre datos
+  sanos. Ahí **se quitan del verificador**, no se tocan los datos.
+
+El #8 (el default temporal) es al revés que los demás: antes del paso 5 espera el default PUESTO, y
+después del paso 5 dice FALLA con 0 de 6, que es lo correcto.
+
+### Lo que falta, con su consecuencia
+
+- **Las lecturas de RRHH que faltan (el PR 2 del Incremento 3):** expediente (`rrhh_contratos`,
+  `rrhh_contratos_documento`, `rrhh_documentos`, `rrhh_movimientos`, `rrhh_historial_laboral`),
+  desempeño (`rrhh_evaluaciones`, `rrhh_evaluacion_respuestas`, `rrhh_amonestaciones`), procesos
+  (`rrhh_procesos`, `rrhh_proceso_tareas`), archivos (`rrhh_carpetas_archivo`, `rrhh_archivos`) y las
+  de empresa (`rrhh_politicas`, `rrhh_plantillas_contrato`). Son **108 consultas**. **Consecuencia:**
+  hasta que entre, esas pantallas siguen mostrando filas de todo el grupo, con nombre y apellido: un
+  `admin_rrhh` de AISA ve el expediente, el desempeño y los procesos de MPL. También sigue sin
+  ámbito la analítica sobre contratos, evaluaciones y procesos (`lib/rrhh/analitica/analitica-server.ts`,
+  su helper `leer(tabla, ...)`), con una exención de 0 apariciones como recordatorio.
+- **La paginación de PostgREST (`max_rows`, 1000 filas)** en `getSaldosDelPadron`
+  (`lib/rrhh/saldo-server.ts`) y en `getClavesEnviadas` (`lib/rrhh/avisos-server.ts`). Las dos traen
+  una tabla entera de una vez.
+  - **`getSaldosDelPadron`:** el disparador no es que el grupo crezca, es el **paso del tiempo**.
+    `rrhh_ausencias` se lee con `tipo = 'vacaciones'` y **sin filtro de fecha**, y guarda una fila por
+    día: se acumulan año tras año, así que el techo de 1000 se alcanza por antigüedad del registro,
+    no por cantidad de gente. Como la lectura no tiene `order`, el recorte sería arbitrario (no «las
+    más viejas»). **Consecuencia:** una lectura recortada **infla los saldos** de los avisos y de la
+    analítica (faltan ausencias que descontar) **sin que nada avise**: no es un error, es una lista
+    más corta.
+  - **`getClavesEnviadas`:** es leve. Aunque la lectura venga recortada, la reserva del aviso choca
+    con la clave primaria y devuelve `duplicada`, así que **no hay riesgo de correo repetido**; el
+    peor efecto es un omitido (`ya_avisado`) contado por la vía tardía, la de la reserva, y no por la
+    temprana.
+  - El cliente ya tiene `range()`, así que paginar con un `order` único es viable.
+- **El módulo de Trámites escribe en consolidado.** `crearTramiteEn`, `registrarAdjuntoEn`,
+  `cancelarTramite` y las acciones de resolver (`aprobarTramite` y las demás) no piden
+  `motivoSinEmpresaActiva`. En este PR se alineó solo `comentarTramite`, así que el módulo quedó mitad
+  y mitad. **Consecuencia:** la franja del consolidado dice «solo lectura», pero en esas acciones nada
+  hace cumplirlo. Y el hueco **no es solo del módulo de Trámites: alcanza a una tabla de este PR**:
+  aprobar un permiso especial en consolidado materializa filas en `rrhh_ausencias` (una por día
+  hábil, con la empresa del trámite). No quedan mal atribuidas, pero se escriben con la franja
+  diciendo «solo lectura». Por su parte, `registrarAdjuntoEn` escribe en `rrhh_documentos`, que **no**
+  es todavía una tabla con empresa (entra en el PR 2): ahí el hueco es del módulo, no de este PR.
+- **El log de `app/api/rrhh/avisos-diarios/route.ts` registra los `fallidos` completos, con nombre y
+  correo.** Es preexistente. **Consecuencia:** nombres y correos de colaboradores quedan en los logs
+  de Vercel, con la retención y el acceso que tengan esos logs.

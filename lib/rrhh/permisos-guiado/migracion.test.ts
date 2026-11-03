@@ -128,8 +128,11 @@ describe('la migración de los permisos guiados', () => {
       expect(fuente, ruta).not.toContain("onConflict: 'employee_id,fecha,tipo'")
       expect(fuente, ruta).toContain("onConflict: 'employee_id,fecha,tipo,hora_desde'")
     }
-    const n = readFileSync('lib/rrhh/solicitudes-actions.ts', 'utf8').split("onConflict: 'employee_id,fecha,tipo,hora_desde'").length - 1
-    expect(n).toBe(3)
+    // Las tres escrituras de ausencias de solicitudes-actions (aprobar, registrar directo, editar)
+    // comparten UNA constante con la clave de 4 columnas: se cuenta definirla una vez y usarla tres.
+    const fuente = readFileSync('lib/rrhh/solicitudes-actions.ts', 'utf8')
+    expect(fuente.split("onConflict: 'employee_id,fecha,tipo,hora_desde'").length - 1).toBe(1)
+    expect(fuente.split('AUSENCIA_CONFLICTO,').length - 1).toBe(3)
   })
 
   it('el destino solo en una salida por trabajo', () => {

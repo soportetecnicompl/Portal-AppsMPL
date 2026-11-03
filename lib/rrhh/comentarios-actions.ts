@@ -1,6 +1,7 @@
 'use server'
 import { revalidatePath } from 'next/cache'
-import { getSupabase } from '@/lib/supabase/server'
+import { motivoSinEmpresaActiva, type Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { alcanzaA } from './alcance'
 import { requireRrhhPerms } from './guard'
 import { validarComentario } from './edicion'
@@ -26,62 +27,77 @@ type Resultado<T = unknown> = ({ ok: true } & T) | { ok: false; error: string }
  * ── Por qué se resuelve la fila antes de insertar ──
  * Para poder comprobar el alcance hace falta saber de quién es, y eso sólo lo dice la fila. Un
  * insert directo con el id que mandó el navegador no tendría contra qué comparar.
+ *
+ * ── La empresa del comentario es la del ÁMBITO, no la del padre ──
+ * `rrhh_comentarios` lleva `empresa_id` propia. La pone `db.insertar` desde el ámbito, no la elige el
+ * llamador ni se deduce del padre que mandaron: y como el padre se lee antes con ese mismo ámbito,
+ * las dos coinciden. El `solicitud_id` / `incapacidad_id` dice de qué hilo es; la empresa, de quién.
+ *
+ * ── En consolidado NINGUNA de estas acciones escribe ──
+ * Comentar y borrar piden `motivoSinEmpresaActiva` después del guard y las validaciones puras, y
+ * ANTES de leer o escribir nada: sin una empresa activa no hay empresa en la que dejar el comentario.
  */
 export async function comentarSolicitud(
   solicitudId: string,
   texto: string,
 ): Promise<Resultado<{ id: string }>> {
-  const { email, alcance } = await requireRrhhPerms()
+  const { email, alcance, ambito } = await requireRrhhPerms()
 
   const v = validarComentario(texto)
   if (!v.ok) return v
 
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
+
   // `getSolicitud` YA aplica el alcance en la consulta, así que una solicitud fuera de alcance no
   // sale de la base: devuelve null, igual que una que no existe. Distinguir los dos casos filtraría
   // información —confirmaría que esa solicitud existe— y no cambiaría lo que se puede hacer.
-  const solicitud = await getSolicitud(alcance, solicitudId)
+  const solicitud = await getSolicitud(ambito, alcance, solicitudId)
   if (!solicitud) return { ok: false, error: 'Esa solicitud no existe o está fuera de tu alcance' }
 
-  return insertar({ solicitud_id: solicitudId }, email, v.texto)
+  return insertar(ambito, { solicitud_id: solicitudId }, email, v.texto)
 }
 
 export async function comentarIncapacidad(
   incapacidadId: string,
   texto: string,
 ): Promise<Resultado<{ id: string }>> {
-  const { email, alcance } = await requireRrhhPerms()
+  const { email, alcance, ambito } = await requireRrhhPerms()
 
   const v = validarComentario(texto)
   if (!v.ok) return v
 
-  // `getIncapacidad` NO recibe alcance —lee por id— así que acá sí hay que comprobarlo en memoria.
-  // Es la asimetría entre las dos consultas, no un descuido: se anota para que nadie la "unifique"
-  // quitando este `alcanzaA`.
-  const caso = await getIncapacidad(incapacidadId)
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
+
+  // `getIncapacidad` recibe el ámbito (la EMPRESA) pero no el alcance (las PERSONAS) —lee por id—, así
+  // que el alcance sí hay que comprobarlo en memoria. Es la asimetría entre las dos consultas, no un
+  // descuido: se anota para que nadie la "unifique" quitando este `alcanzaA`.
+  const caso = await getIncapacidad(ambito, incapacidadId)
   if (!caso) return { ok: false, error: 'Esa incapacidad no existe' }
   if (!alcanzaA(alcance, caso.employee_id)) {
     return { ok: false, error: 'Esa incapacidad está fuera de tu alcance' }
   }
 
-  return insertar({ incapacidad_id: incapacidadId }, email, v.texto)
+  return insertar(ambito, { incapacidad_id: incapacidadId }, email, v.texto)
 }
 
 async function insertar(
+  ambito: Ambito,
   dueno: { solicitud_id: string } | { incapacidad_id: string },
   email: string,
   texto: string,
 ): Promise<Resultado<{ id: string }>> {
-  const { data, error } = await getSupabase()
-    .from('rrhh_comentarios')
-    .insert({ ...dueno, autor_email: email, texto })
-    .select('id')
-    .maybeSingle()
+  const { data, error } = await clienteConAmbito(ambito).insertar('rrhh_comentarios', {
+    ...dueno, autor_email: email, texto,
+  })
+  const creado = data[0] as { id: string } | undefined
 
-  if (error || !data) {
-    return { ok: false, error: `No se pudo guardar el comentario: ${error?.message ?? 'sin datos'}` }
+  if (error || !creado) {
+    return { ok: false, error: `No se pudo guardar el comentario: ${error ?? 'sin datos'}` }
   }
   revalidar()
-  return { ok: true, id: (data as { id: string }).id }
+  return { ok: true, id: creado.id }
 }
 
 /**
@@ -97,9 +113,14 @@ async function insertar(
 export async function borrarComentario(id: string): Promise<Resultado> {
   const { email, ambito } = await requireRrhhPerms()
 
-  const { data, error: errorLectura } = await getSupabase()
-    .from('rrhh_comentarios')
-    .select('id,autor_email,tramite_id')
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
+  const db = clienteConAmbito(ambito)
+
+  // Un comentario de otra empresa no sale de esta lectura, y se trata igual que uno que ya no está:
+  // distinguirlos confirmaría que existe.
+  const { data, error: errorLectura } = await db
+    .tabla('rrhh_comentarios', 'id,autor_email,tramite_id')
     .eq('id', id)
     .maybeSingle()
 
@@ -124,8 +145,10 @@ export async function borrarComentario(id: string): Promise<Resultado> {
     }
   }
 
-  const { error } = await getSupabase().from('rrhh_comentarios').delete().eq('id', id)
-  if (error) return { ok: false, error: `No se pudo borrar el comentario: ${error.message}` }
+  // `db.borrar` cuenta filas: un delete acotado que no toca ninguna devuelve `error: null` y se
+  // leería como éxito. Acá cero filas es un error (se leyó un instante antes, en este mismo ámbito).
+  const error = await db.borrar('rrhh_comentarios', id, 'Ese comentario')
+  if (error) return { ok: false, error: `No se pudo borrar el comentario: ${error}` }
 
   revalidar()
   return { ok: true }

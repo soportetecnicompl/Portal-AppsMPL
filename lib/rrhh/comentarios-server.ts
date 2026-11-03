@@ -1,17 +1,26 @@
 import 'server-only'
-import { getSupabase } from '@/lib/supabase/server'
+import type { Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 
 /**
  * Los hilos de comentarios de solicitudes, incapacidades y trámites.
  *
- * ── Sobre el alcance ──
- * Estas funciones NO reciben un `Alcance` y no filtran por él, a propósito: se llaman con ids que
- * quien llama ya comprobó. La solicitud llegó de `getSolicitudes(alcance)` y la incapacidad de
- * `getIncapacidades(alcance)`, así que el filtro de filas ya ocurrió una vez.
+ * ── Sobre la empresa y sobre el alcance: son dos filtros distintos ──
+ * Todas reciben el `Ambito` y filtran por `empresa_id`, que `rrhh_comentarios` lleva en su propia
+ * columna (como el resto de las tablas de tenant). Es el filtro que impide el cruce entre empresas,
+ * y va SIEMPRE: pedir el hilo de una solicitud de otra empresa devuelve [], aunque se sepa su id.
  *
- * Es la misma forma que `getIncapacidadesDe`, y por el mismo motivo: volver a filtrar acá pediría
- * un join con employees en cada lectura del hilo para averiguar de quién es la solicitud —dato que
- * quien llama ya tiene— y abriría la puerta a que las dos comprobaciones discrepen.
+ * El filtro por padre (`solicitud_id`, `incapacidad_id`, `tramite_id`) se queda ADEMÁS: dice de qué
+ * hilo es cada comentario. Uno no reemplaza al otro. La tabla es polimórfica —el padre real es el
+ * que venga con valor—, y resolver el padre en cada consulta para saber la empresa era el camino
+ * especial que este diseño ya aprendió a evitar: por eso la empresa es una columna, no un JOIN.
+ *
+ * Lo que estas funciones NO reciben es un `Alcance` (qué PERSONAS puede ver quien llama): se llaman
+ * con ids que quien llama ya comprobó. La solicitud llegó de `getSolicitudes(ambito, alcance)` y la
+ * incapacidad de `getIncapacidades(ambito, alcance)`, así que el filtro de filas por persona ya
+ * ocurrió una vez. Volver a filtrarlo acá pediría un join con employees en cada lectura del hilo
+ * para averiguar de quién es la solicitud —dato que quien llama ya tiene— y abriría la puerta a que
+ * las dos comprobaciones discrepen.
  *
  * La consecuencia es una regla que hay que respetar: NUNCA llamar a estas funciones con un id que
  * no vino de una consulta con alcance.
@@ -36,10 +45,9 @@ const LIMITE = 500
 /** De quién cuelga el hilo. Ver el check `rrhh_comentarios_un_solo_dueno`. */
 type ColumnaDueno = 'solicitud_id' | 'incapacidad_id' | 'tramite_id'
 
-async function leer(columna: ColumnaDueno, id: string): Promise<Comentario[]> {
-  const { data, error } = await getSupabase()
-    .from('rrhh_comentarios')
-    .select(COLUMNAS)
+async function leer(ambito: Ambito, columna: ColumnaDueno, id: string): Promise<Comentario[]> {
+  const { data, error } = await clienteConAmbito(ambito)
+    .tabla('rrhh_comentarios', COLUMNAS)
     .eq(columna, id)
     .order('created_at')
     .limit(LIMITE)
@@ -52,10 +60,10 @@ async function leer(columna: ColumnaDueno, id: string): Promise<Comentario[]> {
   return filas
 }
 
-export const getComentariosDeSolicitud = (id: string) => leer('solicitud_id', id)
-export const getComentariosDeIncapacidad = (id: string) => leer('incapacidad_id', id)
+export const getComentariosDeSolicitud = (ambito: Ambito, id: string) => leer(ambito, 'solicitud_id', id)
+export const getComentariosDeIncapacidad = (ambito: Ambito, id: string) => leer(ambito, 'incapacidad_id', id)
 /** El hilo de UN trámite, con el mismo techo que falla fuerte. Solo con un id ya leído con ámbito. */
-export const getComentariosDeTramite = (id: string) => leer('tramite_id', id)
+export const getComentariosDeTramite = (ambito: Ambito, id: string) => leer(ambito, 'tramite_id', id)
 
 /**
  * Los hilos de VARIAS filas de una vez, agrupados por id.
@@ -64,15 +72,15 @@ export const getComentariosDeTramite = (id: string) => leer('tramite_id', id)
  * simplemente no aparece en el Map — quien llama usa `?? []`, que es lo mismo que un hilo vacío.
  */
 async function leerVarios(
+  ambito: Ambito,
   columna: ColumnaDueno,
   ids: readonly string[],
 ): Promise<Map<string, Comentario[]>> {
   const porId = new Map<string, Comentario[]>()
   if (ids.length === 0) return porId
 
-  const { data, error } = await getSupabase()
-    .from('rrhh_comentarios')
-    .select(`${COLUMNAS},${columna}`)
+  const { data, error } = await clienteConAmbito(ambito)
+    .tabla('rrhh_comentarios', `${COLUMNAS},${columna}`)
     .in(columna, [...ids])
     .order('created_at')
     .limit(LIMITE * 10)
@@ -90,8 +98,10 @@ async function leerVarios(
   return porId
 }
 
-export const getComentariosDeSolicitudes = (ids: readonly string[]) => leerVarios('solicitud_id', ids)
-export const getComentariosDeIncapacidades = (ids: readonly string[]) => leerVarios('incapacidad_id', ids)
+export const getComentariosDeSolicitudes = (ambito: Ambito, ids: readonly string[]) =>
+  leerVarios(ambito, 'solicitud_id', ids)
+export const getComentariosDeIncapacidades = (ambito: Ambito, ids: readonly string[]) =>
+  leerVarios(ambito, 'incapacidad_id', ids)
 /**
  * Los hilos de varios trámites. Mismo contrato: solo con ids de trámites ya leídos con ámbito, y
  * solo para quien `puedeVerTramite` (la dueña o RRHH; la jefatura no). Esa comprobación la hace quien
@@ -99,7 +109,8 @@ export const getComentariosDeIncapacidades = (ids: readonly string[]) => leerVar
  * `leerVarios` NO falla al llegar al `max_rows` de PostgREST (1000): `getHilosYAdjuntos` cuenta las
  * filas de cada trozo y falla fuerte ahí.
  */
-export const getComentariosDeTramites = (ids: readonly string[]) => leerVarios('tramite_id', ids)
+export const getComentariosDeTramites = (ambito: Ambito, ids: readonly string[]) =>
+  leerVarios(ambito, 'tramite_id', ids)
 
 /**
  * Cuántos comentarios tiene cada hilo, para una lista.
@@ -108,15 +119,15 @@ export const getComentariosDeTramites = (ids: readonly string[]) => leerVarios('
  * de una lista porque quien llama pregunta por id.
  */
 async function contar(
+  ambito: Ambito,
   columna: ColumnaDueno,
   ids: readonly string[],
 ): Promise<Map<string, number>> {
   const cuenta = new Map<string, number>()
   if (ids.length === 0) return cuenta
 
-  const { data, error } = await getSupabase()
-    .from('rrhh_comentarios')
-    .select(columna)
+  const { data, error } = await clienteConAmbito(ambito)
+    .tabla('rrhh_comentarios', columna)
     .in(columna, [...ids])
     .limit(LIMITE * 10)
 
@@ -128,5 +139,7 @@ async function contar(
   return cuenta
 }
 
-export const contarComentariosDeSolicitudes = (ids: readonly string[]) => contar('solicitud_id', ids)
-export const contarComentariosDeIncapacidades = (ids: readonly string[]) => contar('incapacidad_id', ids)
+export const contarComentariosDeSolicitudes = (ambito: Ambito, ids: readonly string[]) =>
+  contar(ambito, 'solicitud_id', ids)
+export const contarComentariosDeIncapacidades = (ambito: Ambito, ids: readonly string[]) =>
+  contar(ambito, 'incapacidad_id', ids)

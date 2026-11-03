@@ -33,6 +33,7 @@ const m = vi.hoisted(() => ({
   trasUpdate: null as null | ((n: number, tocadas: number) => void),
   updates: 0,
   tenantDeEmpresa: vi.fn(),
+  getEmpresas: vi.fn(),
   crearEvento: vi.fn(),
   borrarEvento: vi.fn(),
 }))
@@ -118,6 +119,8 @@ vi.mock('@/lib/supabase/server', () => {
   return { getSupabase: () => cliente }
 })
 vi.mock('@/lib/google/tenants', () => ({ tenantDeEmpresa: m.tenantDeEmpresa }))
+// La cola corre sin sesión: su ámbito es el de las empresas ACTIVAS (getEmpresas no trae las inactivas).
+vi.mock('@/lib/empresas/queries', () => ({ getEmpresas: m.getEmpresas }))
 vi.mock('@/lib/google/calendario', () => ({
   crearEvento: m.crearEvento,
   borrarEvento: m.borrarEvento,
@@ -126,7 +129,7 @@ vi.mock('@/lib/google/calendario', () => ({
 
 const {
   sincronizarEventos, reintentarEventos, barrerSolicitudesSinEventos, MAX_INTENTOS, MAX_LOTE, SIN_DESTINO,
-  SIN_SOLICITUD, VENTANA_BARRIDO_DIAS,
+  SIN_SOLICITUD, VENTANA_BARRIDO_DIAS, SIN_EMPRESAS_ACTIVAS, EMPRESAS_ILEGIBLES,
 } = await import('./eventos-server')
 const { idClienteDe } = await import('./eventos')
 const { SIN_PERMISO } = await import('@/lib/google/calendario')
@@ -136,11 +139,15 @@ const tenantDe = (empresa: string) => ({
   ou_por_defecto: '/', activo: true,
 })
 
-const solicitud = (extra: Fila = {}): Fila => ({
-  id: SOL, employee_id: ANA, tipo: 'vacaciones', estado: 'aprobada', flujo: 2,
-  desde: '2026-11-02', hasta: '2026-11-04', hora_desde: null, hora_hasta: null,
-  motivo: 'Viaje familiar', destino: null, ...extra,
-})
+const solicitud = (extra: Fila = {}): Fila => {
+  const base = {
+    id: SOL, employee_id: ANA, tipo: 'vacaciones', estado: 'aprobada', flujo: 2,
+    desde: '2026-11-02', hasta: '2026-11-04', hora_desde: null, hora_hasta: null,
+    motivo: 'Viaje familiar', destino: null, ...extra,
+  }
+  // La solicitud lleva la empresa de su persona (como la columna real): la lectura la filtra por ámbito.
+  return { empresa_id: base.employee_id === LUIS ? EMPRESA_B : EMPRESA_A, ...base }
+}
 
 const eventos = () => m.tablas['rrhh_eventos_calendario'] ?? []
 const eventoDe = (destino: string, sol = SOL) => eventos().find(f => f.destino === destino && f.solicitud_id === sol)
@@ -164,6 +171,7 @@ beforeEach(() => {
   m.trasUpdate = null
   m.updates = 0
   m.tenantDeEmpresa.mockReset().mockImplementation(async (empresa: string) => tenantDe(empresa))
+  m.getEmpresas.mockReset().mockResolvedValue([{ id: EMPRESA_A }, { id: EMPRESA_B }])
   let n = 0
   m.crearEvento.mockReset().mockImplementation(async () => ({ ok: true, id: `evento${++n}` }))
   m.borrarEvento.mockReset().mockResolvedValue({ ok: true })
@@ -408,6 +416,37 @@ describe('sincronizarEventos: crear', () => {
       consola.mockClear()
       await expect(sincronizarEventos(SOL), falla).resolves.toBeUndefined()
       expect(consola.mock.calls, falla).toEqual([[MENSAJE, etapa]])
+    }
+    expect(m.crearEvento).not.toHaveBeenCalled()
+    consolaLimpia()
+  })
+
+  it('la solicitud se lee con el ámbito de las empresas ACTIVAS, por la misma puerta que el resto', async () => {
+    await sincronizarEventos(SOL)
+
+    const lectura = m.consultas.find(c => c.tabla === 'rrhh_solicitudes' && c.op === 'select')!
+    expect(lectura.filtros).toContain(`in:empresa_id=[${EMPRESA_A}|${EMPRESA_B}]`)
+  })
+
+  it('una solicitud de una empresa desactivada queda fuera: no se lee y la cola la trata como imposible', async () => {
+    m.getEmpresas.mockResolvedValue([{ id: EMPRESA_B }])
+
+    await sincronizarEventos(SOL)
+
+    expect(m.crearEvento).not.toHaveBeenCalled()
+    expect(eventos()).toEqual([])
+  })
+
+  it('sin empresas activas, o si no se pueden leer, no hace nada y registra solo la etapa', async () => {
+    const MENSAJE = '[permisos-guiados] Google Calendar: la sincronización se cortó en la etapa'
+    for (const preparar of [
+      () => m.getEmpresas.mockResolvedValue([]),
+      () => m.getEmpresas.mockRejectedValue(new Error('secreto de la base')),
+    ]) {
+      preparar()
+      consola.mockClear()
+      await expect(sincronizarEventos(SOL)).resolves.toBeUndefined()
+      expect(consola.mock.calls).toEqual([[MENSAJE, 'leer las empresas activas']])
     }
     expect(m.crearEvento).not.toHaveBeenCalled()
     consolaLimpia()
@@ -801,6 +840,44 @@ describe('reintentarEventos', () => {
   })
 })
 
+describe('el cron sin empresas activas: la corrida no puede empezar, y se ve', () => {
+  const MENSAJE = '[permisos-guiados] Google Calendar: la sincronización se cortó en la etapa'
+  const casos = [
+    ['sin empresas activas', () => m.getEmpresas.mockResolvedValue([]), SIN_EMPRESAS_ACTIVAS],
+    ['no se pueden leer las empresas', () => m.getEmpresas.mockRejectedValue(new Error('secreto de la base')), EMPRESAS_ILEGIBLES],
+  ] as const
+
+  it.each(casos)('reintentarEventos: %s => errorDeCorrida, y no lee la cola', async (_n, preparar, texto) => {
+    preparar()
+    m.tablas.rrhh_eventos_calendario = [{
+      id: crypto.randomUUID(), solicitud_id: SOL, empresa_id: EMPRESA_A, destino: 'personal',
+      estado: 'pendiente', intentos: 0, actualizado_el: ANTES,
+    }]
+
+    expect(await reintentarEventos(10)).toEqual({ procesados: 0, errorDeCorrida: texto })
+
+    expect(m.consultas).toEqual([])
+    expect(m.crearEvento).not.toHaveBeenCalled()
+    expect(consola.mock.calls).toEqual([[MENSAJE, 'leer las empresas activas']])
+    consolaLimpia()
+  })
+
+  it.each(casos)('barrerSolicitudesSinEventos: %s => errorDeCorrida, y no lee nada', async (_n, preparar, texto) => {
+    preparar()
+
+    expect(await barrerSolicitudesSinEventos(10)).toEqual({ barridas: 0, errorDeCorrida: texto })
+
+    expect(m.consultas).toEqual([])
+    expect(consola.mock.calls).toEqual([[MENSAJE, 'leer las empresas activas']])
+  })
+
+  it('el texto de configuración lo dice, y con empresas activas no hay marca', async () => {
+    expect(SIN_EMPRESAS_ACTIVAS).toMatch(/configuración/)
+    expect(await reintentarEventos(10)).toEqual({ procesados: 0 })
+    expect(await barrerSolicitudesSinEventos(10)).toEqual({ barridas: 0 })
+  })
+})
+
 describe('barrerSolicitudesSinEventos', () => {
   const RECIENTE = '2026-10-20T10:00:00.000Z'
   const DESDE = '2026-10-07T15:00:00.000Z'
@@ -833,7 +910,9 @@ describe('barrerSolicitudesSinEventos', () => {
     expect(await barrerSolicitudesSinEventos(5000)).toEqual({ barridas: 0 })
 
     const lectura = lecturaDeSolicitudes()
-    expect(lectura.filtros).toEqual(['eq:flujo=2', 'in:estado=[aprobada|registrada]', `gte:updated_at=${DESDE}`])
+    expect(lectura.filtros).toEqual([
+      `in:empresa_id=[${EMPRESA_A}|${EMPRESA_B}]`, 'eq:flujo=2', 'in:estado=[aprobada|registrada]', `gte:updated_at=${DESDE}`,
+    ])
     expect(lectura.orden).toEqual(['updated_at:desc', 'id:asc'])
     expect(lectura.limite).toBe(MAX_LOTE)
     expect(VENTANA_BARRIDO_DIAS).toBe(14)

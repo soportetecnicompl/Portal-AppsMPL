@@ -55,7 +55,7 @@ export default async function CalendarioPage({
   const [ausencias, feriados] = await Promise.all([
     velado
       ? getAusenciasDelDepartamento(ambito, alcance.employeeId, visible.desde, visible.hasta)
-      : getAusenciasDelRango(alcance, visible.desde, visible.hasta),
+      : getAusenciasDelRango(ambito, alcance, visible.desde, visible.hasta),
     getFeriados(),
   ])
 

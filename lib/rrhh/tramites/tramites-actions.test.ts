@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { ambitoUna } from '@/lib/empresas/ambito'
+import { ambitoUna, ambitoVarias } from '@/lib/empresas/ambito'
 import { almacen, doble } from './doble-supabase'
 import { ANA, BETO, DOC, EMP, EMP_AISA, fila, OBJ, T1, T2 } from './fixtures'
 
@@ -333,7 +333,7 @@ describe('cancelarTramite', () => {
     doble.lecturas.set('rrhh_tramites', { data: [fila({ tipo: 'permiso_especial' })], error: null })
     expect(await a.cancelarTramite(T1)).toEqual({ ok: true })
     expect(doble.escriturasHechas().map(x => `${x.tabla}:${x.op}`)).toEqual(['rrhh_tramites:update', 'rrhh_ausencias:delete'])
-    expect(doble.de('rrhh_ausencias', 'delete')[0]!.filtros).toEqual([`eq:tramite_id=${T1}`])
+    expect(doble.de('rrhh_ausencias', 'delete')[0]!.filtros).toEqual([`eq:tramite_id=${T1}`, `eq:empresa_id=${EMP}`])
   })
 
   it('si la cancelación del permiso no se aplicó, no se borra nada; si el borrado falla, la cancelación igual vale', async () => {
@@ -371,7 +371,7 @@ describe('comentarTramite', () => {
   it('la persona comenta el suyo; RRHH cualquiera de su ámbito', async () => {
     doble.lecturas.set('rrhh_tramites', { data: [fila()], error: null })
     expect(await a.comentarTramite(T1, ' hola ')).toEqual({ ok: true, id: 'nuevo' })
-    expect(doble.de('rrhh_comentarios', 'insert')[0]!.payload).toEqual({ tramite_id: T1, autor_email: 'ana@mpl.hn', texto: 'hola' })
+    expect(doble.de('rrhh_comentarios', 'insert')[0]!.payload).toEqual({ tramite_id: T1, autor_email: 'ana@mpl.hn', texto: 'hola', empresa_id: EMP })
 
     m.role = 'analista_rrhh'; m.email = 'rrhh@mpl.hn'; m.employeeId = null
     expect(await a.comentarTramite(T1, 'te respondo')).toEqual({ ok: true, id: 'nuevo' })
@@ -391,6 +391,15 @@ describe('comentarTramite', () => {
     expect(await a.comentarTramite(T1, 'hola')).toEqual(NO_EXISTE)
     expect(await a.comentarTramite('x', 'hola')).toEqual(NO_EXISTE)
     expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('en consolidado no se comenta: rechaza antes de leer nada', async () => {
+    m.ambito = ambitoVarias([EMP, EMP_AISA])
+    doble.lecturas.set('rrhh_tramites', { data: [fila()], error: null })
+    expect(await a.comentarTramite(T1, 'hola')).toEqual({
+      ok: false, error: 'No se puede escribir en el consolidado: elegí una empresa antes de crear o modificar',
+    })
+    expect(doble.anotaciones).toEqual([])
   })
 
   it('un comentario vacío o demasiado largo no se guarda', async () => {

@@ -609,7 +609,7 @@ describe('el calendario del colaborador', () => {
   it('la consulta del departamento NO trae solicitud_id ni notas de la ausencia ajena', () => {
     const s = sinComentarios(readFileSync('lib/rrhh/solicitudes.ts', 'utf8'))
     const cuerpo = s.slice(s.indexOf('export async function getAusenciasDelDepartamento'))
-    const select = cuerpo.slice(cuerpo.indexOf("from('rrhh_ausencias')"))
+    const select = cuerpo.slice(cuerpo.indexOf("'rrhh_ausencias'"))
     const hasta = select.indexOf('.not(')
     expect(select.slice(0, hasta)).not.toContain('solicitud_id')
     expect(select.slice(0, hasta)).not.toContain('notas')
@@ -620,7 +620,7 @@ describe('el calendario del colaborador', () => {
       readFileSync('app/portales/rrhh/vacaciones/calendario/page.tsx', 'utf8'))
     expect(s).toMatch(/const velado = alcance\.tipo === 'propio'/)
     expect(s).toMatch(/velado\s*\?\s*getAusenciasDelDepartamento/)
-    expect(s).toContain('getAusenciasDelRango(alcance,')
+    expect(s).toContain('getAusenciasDelRango(ambito, alcance,')
   })
 
   it('la consulta del departamento no recibe un Alcance: su conjunto de personas es explícito', () => {
