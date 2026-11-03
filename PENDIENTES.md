@@ -1695,6 +1695,15 @@ consultas que las leían o escribían pasan por `clienteConAmbito`. El guardián
 
 ### El orden de despliegue — es el riesgo operativo más grande de este PR
 
+> **✅ Corrido entero el 2026-11-02.** Los cinco pasos están hechos: la migración, el verificador
+> (nueve en OK), el merge (`f054108`, deploy de producción en verde), el verificador **otra vez**
+> (nueve en OK, y los conteos informativos idénticos a la primera corrida — durante la ventana no
+> nació ninguna fila, así que el `DEFAULT` no atribuyó nada) y `20261101000001`, que quitó los seis
+> defaults. Desde acá el chequeo #8 dice FALLA con 0 de 6 y es lo correcto.
+>
+> Lo que sigue queda como registro, y por una razón viva: **el aviso de rollback de abajo rige desde
+> ahora**. Pasado el paso 5, revertir el deploy rompe toda alta hasta que se reponga el default.
+
 Respetarlo al pie de la letra. Las migraciones se corren a mano en el SQL Editor de Supabase.
 
 > **⚠️ Si hay que volver atrás el deploy DESPUÉS del paso 5, primero reponer el default.**
