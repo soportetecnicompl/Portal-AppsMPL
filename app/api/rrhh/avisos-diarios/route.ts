@@ -8,6 +8,7 @@ import { mezclarRondasVencidas } from '@/lib/rrhh/pulse/mezcla-server'
 import { purgarNotificacionesLeidas } from '@/lib/rrhh/notificaciones-server'
 // La única excepción del guardián de aislamiento de casos (lib/rrhh/casos/aislamiento.test.ts).
 import { correrAvisosDeCasos } from '@/lib/rrhh/casos/avisos-casos-server'
+import { registrarFallo, registrarConteo, registrarEnviosFallidos } from '@/lib/rrhh/registro-avisos'
 
 /**
  * El disparador automático de los avisos diarios del módulo.
@@ -85,14 +86,20 @@ export async function GET(request: Request) {
     const vencimientos = await correrAvisosDeVencimiento(hoy, null)
     const firmas = await correrRecordatoriosDeFirma(hoy, null)
 
-    // Los fallidos van en el cuerpo Y en el log: el cuerpo lo ve quien llame a mano, el log es lo
-    // que queda cuando lo llamó el cron y nadie estaba mirando.
+    // El DETALLE (nombre y correo de cada fallido) va solo en el cuerpo, que lo ve quien llama a
+    // mano con el secreto del cron, y en el resultado del botón de RRHH, que corre con sesión. Al
+    // log van números por clase: el log queda en Vercel, fuera del control de acceso del portal, y
+    // cuando lo llamó el cron nadie estaba mirando. Ver lib/rrhh/registro-avisos.ts.
     const fallidos = [...vencimientos.fallidos, ...firmas.fallidos]
-    if (fallidos.length > 0) console.error('[avisos] envíos fallidos', fallidos)
+    registrarEnviosFallidos({
+      'sin-empresa': fallidos.filter(f => f.clase === 'sin-empresa').length,
+      reserva: fallidos.filter(f => f.clase === 'reserva').length,
+      envio: fallidos.filter(f => f.clase === 'envio').length,
+    })
 
     avisos = { ok: true, vencimientos, firmas }
   } catch (e) {
-    console.error('[avisos] la corrida falló', e)
+    registrarFallo('corrida')
     avisos = { ok: false, error: e instanceof Error ? e.message : 'La corrida de avisos falló' }
   }
 
@@ -103,9 +110,9 @@ export async function GET(request: Request) {
   let mezcla: Awaited<ReturnType<typeof mezclarRondasVencidas>> | { error: string }
   try {
     mezcla = await mezclarRondasVencidas(hoy)
-    if (mezcla.fallidas.length > 0) console.error('[pulse] rondas sin mezclar tras la corrida', mezcla.fallidas)
+    registrarConteo('pulse-mezcla', mezcla.fallidas.length)
   } catch (e) {
-    console.error('[pulse] la mezcla diaria falló', e instanceof Error ? e.message : 'error desconocido')
+    registrarFallo('pulse-mezcla')
     mezcla = { error: e instanceof Error ? e.message : 'La mezcla del Pulse falló' }
   }
 
@@ -116,13 +123,15 @@ export async function GET(request: Request) {
   try {
     const purga = await purgarNotificacionesLeidas()
     if ('error' in purga) {
-      console.error('[notificaciones] la purga devolvió error', purga.error)
+      // `purga.error` viene de una función SQL por PostgREST: puede traer la fila entera.
+      registrarFallo('notificaciones-purga')
       notificaciones = { error: PURGA_FALLO }
     } else {
       notificaciones = purga
     }
-  } catch (e) {
-    console.error('[notificaciones] la purga diaria falló', e instanceof Error ? e.message : 'error desconocido')
+  } catch {
+    // El error no se mira: su mensaje puede traer la fila entera, y al log va solo la etapa.
+    registrarFallo('notificaciones-purga')
     notificaciones = { error: PURGA_FALLO }
   }
 

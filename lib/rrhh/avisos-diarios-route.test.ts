@@ -71,12 +71,54 @@ describe('GET /api/rrhh/avisos-diarios', () => {
     expect(cuerpo.mezcla).toEqual({ error: 'base en pausa' })
   })
 
-  it('con rondas fallidas: el 200 las lleva en el cuerpo y las registra', async () => {
+  /**
+   * H25, el hallazgo que motivó todo esto: hasta el 2026-11-20 esta ruta imprimía `fallidos`
+   * entero, y `fallidos` es `{ nombre, email, error, clase }[]`. O sea que cada día a las 13:00
+   * UTC, cada persona a la que no se le pudo mandar un aviso dejaba su nombre y su correo en los
+   * logs de Vercel. Nadie los leía; quedaban igual.
+   */
+  it('con envíos fallidos: al log van números por clase, nunca un nombre ni un correo', async () => {
+    m.vencimientos.mockResolvedValue({
+      enviados: 0,
+      evaluados: 2,
+      omitidos: [],
+      fallidos: [
+        { nombre: 'Ana Prueba', email: 'ana@mpl.hn', error: 'sin empresa', clase: 'sin-empresa' },
+        { nombre: 'Beto Prueba', email: 'beto@mpl.hn', error: 'Resend caído', clase: 'envio' },
+      ],
+    })
+    m.firmas.mockResolvedValue({
+      enviados: 0,
+      evaluados: 1,
+      omitidos: [],
+      fallidos: [{ nombre: 'Caro Prueba', email: 'caro@mpl.hn', error: 'Resend caído', clase: 'envio' }],
+    })
+
+    const res = await llamar('Bearer s3creto')
+    expect(res.status).toBe(200)
+
+    // El detalle sigue en el cuerpo, que lo ve quien llama con el secreto del cron, y en el
+    // resultado del botón de RRHH, que corre con sesión.
+    expect(JSON.stringify(await res.json())).toContain('ana@mpl.hn')
+
+    const impreso = JSON.stringify((console.error as unknown as { mock: { calls: unknown[] } }).mock.calls)
+    expect(impreso).toContain('[avisos] envíos fallidos: total=3 sin-empresa=1 reserva=0 envio=2')
+    // La comprobación que de verdad cierra H25: ni un arroba, ni un nombre.
+    expect(impreso).not.toContain('@')
+    for (const n of ['Ana', 'Beto', 'Caro']) expect(impreso).not.toContain(n)
+  })
+
+  it('con rondas fallidas: el 200 las lleva en el cuerpo y al log va solo cuántas', async () => {
     m.mezcla.mockResolvedValue({ mezcladas: 1, fallidas: ['ronda-x'] })
     const res = await llamar('Bearer s3creto')
     expect(res.status).toBe(200)
+    // El cuerpo sí lleva los ids: lo ve quien llama con el secreto del cron.
     expect((await res.json()).mezcla).toEqual({ mezcladas: 1, fallidas: ['ronda-x'] })
-    expect(console.error).toHaveBeenCalledWith(expect.any(String), ['ronda-x'])
+    // El log no. Una lista de ids junto a una hora es un hilo del que se tira, y el log queda en
+    // Vercel fuera del control de acceso del portal. Ver lib/rrhh/registro-avisos.ts.
+    expect(console.error).toHaveBeenCalledWith('[avisos] pulse-mezcla: 1')
+    expect(JSON.stringify((console.error as unknown as { mock: { calls: unknown[] } }).mock.calls))
+      .not.toContain('ronda-x')
   })
 
   it('si los avisos fallan, responde 500 como siempre pero la mezcla corre igual', async () => {
@@ -97,7 +139,7 @@ describe('GET /api/rrhh/avisos-diarios', () => {
     expect(m.purga).toHaveBeenCalledTimes(1)
   })
 
-  it('si la purga lanza, igual devuelve 200 con los avisos y un error genérico (el detalle, al log)', async () => {
+  it('si la purga lanza, igual devuelve 200 con los avisos y un error genérico, y el detalle NO va al log', async () => {
     m.purga.mockRejectedValue(new Error('relation "rrhh_notificaciones" does not exist'))
     const res = await llamar('Bearer s3creto')
     expect(res.status).toBe(200)
@@ -106,17 +148,23 @@ describe('GET /api/rrhh/avisos-diarios', () => {
     expect(cuerpo.mezcla).toEqual({ mezcladas: 3, fallidas: [] })
     expect(cuerpo.notificaciones).toEqual({ error: 'La purga de notificaciones falló' })
     expect(JSON.stringify(cuerpo)).not.toContain('rrhh_notificaciones')
-    expect(console.error).toHaveBeenCalledWith(expect.any(String), 'relation "rrhh_notificaciones" does not exist')
+    // Antes el detalle iba al log a propósito. Ya no: el mensaje de una función SQL por PostgREST
+    // puede traer la fila entera. Al log va la etapa y nada más.
+    expect(console.error).toHaveBeenCalledWith('[avisos] falló: notificaciones-purga')
+    expect(JSON.stringify((console.error as unknown as { mock: { calls: unknown[] } }).mock.calls))
+      .not.toContain('rrhh_notificaciones')
   })
 
-  it('si la purga devuelve error, el cuerpo lleva el genérico, el log el detalle, y sigue 200', async () => {
+  it('si la purga devuelve error, el cuerpo lleva el genérico, el log solo la etapa, y sigue 200', async () => {
     m.purga.mockResolvedValue({ error: 'p_dias inválido' })
     const res = await llamar('Bearer s3creto')
     expect(res.status).toBe(200)
     const cuerpo = await res.json()
     expect(cuerpo.notificaciones).toEqual({ error: 'La purga de notificaciones falló' })
     expect(JSON.stringify(cuerpo)).not.toContain('p_dias')
-    expect(console.error).toHaveBeenCalledWith(expect.any(String), 'p_dias inválido')
+    expect(console.error).toHaveBeenCalledWith('[avisos] falló: notificaciones-purga')
+    expect(JSON.stringify((console.error as unknown as { mock: { calls: unknown[] } }).mock.calls))
+      .not.toContain('p_dias')
   })
 
   it('si la mezcla lanza, la purga corre igual y su resultado llega al cuerpo', async () => {

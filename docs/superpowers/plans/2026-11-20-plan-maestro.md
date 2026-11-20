@@ -420,7 +420,7 @@ Es el punto 4 del encargo. Verifiqué el contenido pieza por pieza: el export de
 
 **Files:** `legado-miniportal/referencias/MPL-Flujo-Reclamo-Gastos-Medicos.json`, `legado-miniportal/referencias/DRN - MPL 01 2026.docx`, `legado-miniportal/referencias/Manual-de-Marca-MPL.pdf`, `legado-miniportal/referencias/Portal Clientes - MPL (Corregido).json`, `legado-miniportal/referencias/camposreclamospolizaypolizadetalledelimitado.csv`, `legado-miniportal/referencias/implementation_plan_v2.md`, `legado-miniportal/SECURITY_NOTICE.md`
 
-- [ ] **Hecho cuando:** cd /home/user/Portal-AppsMPL && grep -rohI "[A-Za-z0-9._%+-]\+@mpl\.hn" legado-miniportal/ | sort -u   tiene que devolver solo buzones funcionales (hoy devuelve karen.rodriguez@ y soportetecnico@). Y  python3 -I -c "import json;d=json.load(open('legado-miniportal/referencias/MPL-Flujo-Reclamo-Gastos-Medicos.json'));print('ok')"  para confirmar que el JSON sigue siendo válido.
+- [x] **Hecho cuando:** cd /home/user/Portal-AppsMPL && grep -rohI "[A-Za-z0-9._%+-]\+@mpl\.hn" legado-miniportal/ | sort -u   tiene que devolver solo buzones funcionales (hoy devuelve karen.rodriguez@ y soportetecnico@). Y  python3 -I -c "import json;d=json.load(open('legado-miniportal/referencias/MPL-Flujo-Reclamo-Gastos-Medicos.json'));print('ok')"  para confirmar que el JSON sigue siendo válido.
 
 > ⚠ **1 corrección(es) que rompen la tarea si se ignoran** — leer el detalle antes de empezar:
 > - La verificación no ve el archivo mas sucio de la carpeta. `grep -rohI ... legado-miniportal/` lleva -I, así que SALTEA los binarios: el .docx es un zip y sus correos son invisibles para ese comando. Lo abri en aislado y…
@@ -435,12 +435,20 @@ Es la parte de datos personales de H13, y es acotada y verificable. Comprobé qu
 
 **Files:** `lib/reclamos/audit.ts`, `lib/reclamos/actions.ts`, `lib/rrhh/casos/registro.ts`
 
-- [ ] **Hecho cuando:** cd /home/user/Portal-AppsMPL && npx vitest run lib/reclamos   verde ; y  grep -n 'console\.' lib/reclamos/*.ts  tiene que devolver solo la línea permitida de audit.ts, sin `error.message` ; y el guardián de A1 rojo cuando se repone la forma vieja.
+- [x] **Hecho cuando:** cd /home/user/Portal-AppsMPL && npx vitest run lib/reclamos   verde ; y  grep -n 'console\.' lib/reclamos/*.ts  tiene que devolver solo la línea permitida de audit.ts, sin `error.message` ; y el guardián de A1 rojo cuando se repone la forma vieja.
 
 > ⚠ **1 corrección(es) que rompen la tarea si se ignoran** — leer el detalle antes de empezar:
 > - El como_se_verifica es inalcanzable con los pasos listados. Dice que `grep -n 'console\.' lib/reclamos/*.ts` «tiene que devolver solo la linea permitida de audit.ts». Hoy devuelve 8 lineas y los pasos de A7 solo tocan un…
 
 *7 pasos y 1 corrección(es) en el detalle → `2026-11-20-plan-maestro-detalle.md`, Task A7.*
+
+**Hecho el 2026-11-20.** Los ocho `console.` del módulo pasan a uno solo, `lib/reclamos/registro.ts`, con etapa de lista cerrada. Queda una excepción declarada (`copiar-datos.ts`, aviso de variable de entorno faltante).
+
+La bitácora de auditoría guardaba `{ nombre, bytes }` y `{ nombre: adjunto.nombre_original }`: pasa a guardar el id de la fila.
+
+**La tercera puerta, que el plan no había visto:** `sync-sf.ts` armaba un error con `No se pudo leer el archivo ${a.nombre_original} del bucket`, y ese texto viajaba al log, a `reclamos.sf_sync_error` **y** a una nota del reclamo. El nombre sale del mensaje. En vez del texto, la bitácora guarda una CLASE de una unión cerrada que cada sitio declara; el tipo encontró un noveno sitio de fallo que el grep no había visto.
+
+Cuatro mutaciones, las cuatro atrapadas.
 
 ### Task A1: Sacar nombres y correos de los logs del cron diario, con guardián estructural
 
@@ -450,9 +458,17 @@ Cierra H25 y los dos agujeros hermanos que encontré. El cron corre todos los d�
 
 **Files:** `app/api/rrhh/avisos-diarios/route.ts`, `lib/rrhh/avisos-server.ts`, `lib/rrhh/notificaciones-server.ts`, `lib/rrhh/avisos-diarios-route.test.ts`, `lib/rrhh/casos/registro.ts`, `lib/rrhh/casos/aislamiento.test.ts`, `lib/rrhh/avisos-actions.ts`
 
-- [ ] **Hecho cuando:** cd /home/user/Portal-AppsMPL && npx vitest run lib/rrhh/avisos-diarios-route.test.ts lib/rrhh/sin-datos-personales-en-logs.test.ts  (hoy el primero da 15 tests verdes en 562 ms) ; y  grep -nE 'console\.' app/api/rrhh/avisos-diarios/route.ts lib/rrhh/notificaciones-server.ts | grep -iE 'fallidos|destinatario|, e\)|nombre|email'  tiene que no devolver nada.
+- [x] **Hecho cuando:** cd /home/user/Portal-AppsMPL && npx vitest run lib/rrhh/avisos-diarios-route.test.ts lib/rrhh/sin-datos-personales-en-logs.test.ts  (hoy el primero da 15 tests verdes en 562 ms) ; y  grep -nE 'console\.' app/api/rrhh/avisos-diarios/route.ts lib/rrhh/notificaciones-server.ts | grep -iE 'fallidos|destinatario|, e\)|nombre|email'  tiene que no devolver nada.
 
 *8 pasos y 2 corrección(es) en el detalle → `2026-11-20-plan-maestro-detalle.md`, Task A1.*
+
+**Hecho el 2026-11-20.** `[avisos] envíos fallidos: total=3 sin-empresa=1 reserva=0 envio=2` en vez de la lista de personas. El guardián `lib/sin-datos-personales-en-logs.test.ts` (creado en A7) se ensancha al camino del cron, por lista de archivos y no por directorio: `lib/rrhh` entero tiene 72 consolas y no todas están bajo esta regla todavía.
+
+**Se amplió a las cuatro líneas que el escéptico señaló** (opción (a)), incluida `route.ts:119`, que imprimía `purga.error` de una función SQL. Y a dos más que ni el plan ni el escéptico habían nombrado: `notificaciones-server.ts:257` imprimía el correo del destinatario en un `console.info` de éxito —un aviso de que todo salió bien que dejaba una dirección en los logs en cada reintento— y `avisos-server.ts:256` imprimía el código y el mensaje de Postgres.
+
+**Decisión sobre D2, distinta de la que el plan recomendaba:** el cuerpo de la respuesta CONSERVA el detalle. El plan proponía reducirlo también. No lo hice porque el cuerpo está detrás del secreto del cron y es efímero, mientras que el log queda en un sistema de terceros con retención desconocida: el riesgo no es comparable, y reducir el cuerpo le quita el detalle a quien depura a mano. El detalle por persona sigue además en el camino con sesión, que es lo que la pantalla de RRHH pinta.
+
+**Seis pruebas existentes fijaban el texto viejo y se actualizaron.** Dos de ellas afirmaban literalmente «el detalle, al log» para la purga: esa afirmación se invierte, porque es justo la fuga que el escéptico señaló. El caso nuevo comprueba que lo impreso no contiene ni un arroba ni un nombre, y la mutación que repone el volcado lo pone en rojo.
 
 ### Task A2: Sintetizar el padrón real: supabase/seed.sql y apps/IT-Manager/MPL_IT_Manager.html
 
@@ -510,7 +526,7 @@ Las cinco comprobaciones de A8 y las verificaciones de A2 y A3 son todas grep so
 
 **Files:** `scripts/privacidad/barrer.mjs`, `legado-miniportal/referencias/DRN - MPL 01 2026.docx`, `legado-miniportal/referencias/Manual-de-Marca-MPL.pdf`
 
-- [ ] **Hecho cuando:** (definir al abrir la tarea)
+- [x] **Hecho cuando:** (definir al abrir la tarea)
 
 ---
 
@@ -522,6 +538,15 @@ Las cinco comprobaciones de A8 y las verificaciones de A2 y A3 son todas grep so
 
 **La etapa se cierra cuando.** `git ls-remote --heads origin` devuelve solo refs/heads/main (hoy devuelve 9, verificado). Sobre el mirror reescrito y ANTES del push: los ONCE términos del --replace-text dan 0 en `git log --all --oneline -S'<término>' | wc -l`, y los DOS excluidos a propósito (el nombre de la aseguradora y el dominio Lightning) siguen dando 3 y 12 — si bajaron a 0, el replace-text pegó donde no debía y se descarta el mirror. `git rev-list --count --all` sigue dando 701 y NINGÚN commit conserva su SHA: `git log --reverse --format=%H | head -1` ya no es b99d6f7. Después del push, desde un clon nuevo, `git cat-file -t 06d5ca7` falla. El mirror existe, `git -C <mirror> rev-parse HEAD` da b266a9037c41e5261e16ab1161808f555312d917 y su fecha de destrucción (30 días) está escrita en PENDIENTES.md.
 
+**Hecho el 2026-11-20.** El `sendTo` del flujo de n8n lleva ahora `destinatario-real-en-n8n@ejemplo.invalid`; se conserva `soportetecnico@` en el `ccList`, que es un buzón funcional. Queda `legado-miniportal/referencias/README.md` con qué se sacó, qué se dejó a propósito y por qué.
+
+**La decisión que el escéptico pedía tomar acá y no delegar:** `DRN - MPL 01 2026.docx` se borra de HEAD. Es el documento de requerimientos de **otro proyecto** (IA en Conciliación de Comisiones, Cobros, marzo 2026), ningún archivo de este repositorio lo nombra, y verifiqué sus **tres correos reales** abriéndolo en aislado —uno de una persona que no está en el padrón del portal—. Los llevaba dentro del zip que es un `.docx`, así que ningún `grep -I` los veía. Sigue en la historia hasta `A5`.
+
+**Hecho el 2026-11-20.** `scripts/privacidad/binarios-declarados.mjs` más su prueba. Exige que todo archivo versionado que un `grep` no pueda leer esté declarado con qué es y cómo se lo miró.
+
+**El criterio «binario» resultó ser el equivocado**, y la heurística obvia falla en este mismo repositorio: `MPL_MiniPortal_Plan.pdf` no tiene un solo byte NUL en sus 17.857 bytes, así que `git ls-files --eol` lo reporta como texto. El criterio pasa a ser «opaco para un `grep`», por firma de formato, con el barrido de NUL como red de atrás. Lo cazó la prueba sintética del detector.
+
+Sobre el manual de marca se declara lo que se sabe y no más: `pdftotext` devuelve 34 caracteres porque su texto está en imágenes, así que no se puede afirmar que no haya un correo impreso en una página. «No se pudo comprobar» es honesto; «limpio» sin haber mirado, no.
 
 ### Task A4: Quiescencia, poda de ramas y PUNTO DE NO RETORNO
 

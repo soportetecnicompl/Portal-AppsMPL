@@ -151,7 +151,7 @@ describe('notificar', () => {
     aviso.mockRestore()
   })
 
-  it('si la fila ya existía (duplicado, 23505), no reenvía el correo y lo registra como info', async () => {
+  it('si la fila ya existía (duplicado, 23505), no reenvía el correo y NO registra nada', async () => {
     cargarEscenarioNuevo()
     doble.escrituras.set('rrhh_notificaciones', {
       data: null, error: { message: 'duplicate key value violates unique constraint "rrhh_notificaciones_evento_key"' },
@@ -164,8 +164,10 @@ describe('notificar', () => {
     // Un reintento del mismo evento es lo esperado, no un error.
     expect(r.errores).toEqual([])
     expect(consola).not.toHaveBeenCalled()
-    expect(info).toHaveBeenCalledTimes(2)
-    expect(String(info.mock.calls[0]![0])).toMatch(/^\[notificaciones\] .*ya notificado/)
+    // Antes esto imprimía un `console.info` con el correo del destinatario: un aviso de que todo
+    // salió bien que dejaba una dirección en los logs de Vercel en cada reintento. Un reintento
+    // esperado no se registra. Ver lib/rrhh/registro-avisos.ts.
+    expect(info).not.toHaveBeenCalled()
     info.mockRestore()
   })
 

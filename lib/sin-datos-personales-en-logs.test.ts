@@ -24,16 +24,47 @@ import { esCopiaDeConflicto } from './copias-de-conflicto'
  * regla; no agregarlo no lo exime, solo significa que nadie lo revisó todavía.
  */
 
-const MODULOS = [
+interface Modulo {
+  nombre: string
+  /** Un directorio entero, o una lista de archivos cuando el camino cruza varios módulos. */
+  dir?: string
+  archivos?: string[]
+  registro: string
+  /** Cuántas consolas tiene su registro. Declarado para que no se agregue una cuarta sin que se note. */
+  consolasDelRegistro: number
+  excepciones: Record<string, string>
+}
+
+const MODULOS: Modulo[] = [
   {
     nombre: 'reclamos',
     dir: 'lib/reclamos',
     registro: 'lib/reclamos/registro.ts',
+    consolasDelRegistro: 1,
     excepciones: {
       'lib/reclamos/copiar-datos.ts':
         'avisa que falta NEXT_PUBLIC_SALESFORCE_LIGHTNING_URL. Es un aviso de configuración: ' +
         'no nombra ni un dato de nadie, y sin él nadie entiende por qué no sale el enlace al Case.',
-    } as Record<string, string>,
+    },
+  },
+  {
+    // El camino del cron diario cruza tres archivos de dos módulos, así que va por lista y no por
+    // directorio: `lib/rrhh` entero tiene 72 consolas y no todas están bajo esta regla todavía.
+    nombre: 'el cron diario de avisos',
+    archivos: [
+      'app/api/rrhh/avisos-diarios/route.ts',
+      'lib/rrhh/avisos-server.ts',
+      'lib/rrhh/notificaciones-server.ts',
+    ],
+    registro: 'lib/rrhh/registro-avisos.ts',
+    // registrarFallo, registrarConteo y registrarEnviosFallidos.
+    consolasDelRegistro: 3,
+    excepciones: {
+      'lib/rrhh/notificaciones-server.ts':
+        'avisa que el correo quedó deshabilitado por configuración faltante (RESEND_API_KEY o ' +
+        'CORREO_REMITENTE). Es texto fijo sobre variables de entorno: no nombra a nadie, y sin ' +
+        'él una corrida que no manda ni un correo se ve igual que una que los mandó todos.',
+    },
   },
 ]
 
@@ -62,11 +93,34 @@ function soloCodigo(codigo: string): string {
   return codigo.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/[^\n]*$/gm, '')
 }
 
+/**
+ * Lo que una línea de consola de verdad IMPRIME, sin la prosa del mensaje.
+ *
+ * La regla mira variables, no palabras. Sin esto, `console.warn('correo deshabilitado')` cae por
+ * la palabra «correo» y `console.error('envíos fallidos: …')` por «fallidos», que son dos falsos
+ * positivos reales que aparecieron al escribir esto. Lo que importa es si se interpola o se pasa
+ * un identificador que lleva datos de alguien.
+ *
+ * Deja: lo de adentro de cada `${...}`, y los argumentos después del primero.
+ * Saca: el contenido de las comillas simples y dobles, y la parte literal de las plantillas.
+ */
+export function soloExpresiones(linea: string): string {
+  const interpolado = [...linea.matchAll(/\$\{([^}]*)\}/g)].map(m => m[1]).join(' ')
+  const sinPlantillas = linea.replace(/`[^`]*`/g, '``')
+  const sinComillas = sinPlantillas.replace(/'[^']*'/g, "''").replace(/"[^"]*"/g, '""')
+  return `${interpolado} ${sinComillas}`
+}
+
 /** Las líneas con un `console.` y lo que les sigue hasta cerrar el paréntesis de esa línea. */
 function llamadasAConsola(codigo: string): string[] {
   return soloCodigo(codigo)
     .split(/\r?\n/)
     .filter(l => /\bconsole\s*\./.test(l))
+}
+
+async function archivosDe(mod: Modulo): Promise<string[]> {
+  if (mod.archivos) return [...mod.archivos, mod.registro]
+  return [...(await fuentes(mod.dir!)), mod.registro].filter((v, i, a) => a.indexOf(v) === i)
 }
 
 async function fuentes(dir: string): Promise<string[]> {
@@ -95,10 +149,22 @@ describe('el detector, con casos sintéticos', () => {
   })
 
   it('los prohibidos cazan lo que tienen que cazar', () => {
-    const cae = (l: string) => PROHIBIDOS.some(p => p.patron.test(l))
+    const cae = (l: string) => PROHIBIDOS.some(p => p.patron.test(soloExpresiones(l)))
     expect(cae("console.error('x', error.message)")).toBe(true)
     expect(cae('console.error(`adjunto ${a.nombre}`)')).toBe(true)
-    expect(cae("console.error('[avisos] fallidos', fallidos)")).toBe(true)
+    expect(cae("console.error('[avisos] envíos fallidos', fallidos)")).toBe(true)
+    expect(cae('console.error(`a ${destinatario}`)')).toBe(true)
+  })
+
+  /**
+   * Los dos falsos positivos que aparecieron al escribir este guardián. La regla mira la VARIABLE
+   * que se imprime, no las palabras del mensaje: si vuelve a mirar el texto, estos dos caen y el
+   * guardián empieza a pedir que se reescriban mensajes que no tienen ningún dato de nadie.
+   */
+  it('no cae por una palabra del mensaje', () => {
+    const cae = (l: string) => PROHIBIDOS.some(p => p.patron.test(soloExpresiones(l)))
+    expect(cae('console.warn(`[notificaciones] correo deshabilitado: ${config.error}`)')).toBe(false)
+    expect(cae('console.error(`[avisos] envíos fallidos: total=${total} ${desglose}`)')).toBe(false)
     expect(cae("console.error(`[casos] falló: ${etapa}`)")).toBe(false)
   })
 })
@@ -106,7 +172,7 @@ describe('el detector, con casos sintéticos', () => {
 describe.each(MODULOS)('la consola de $nombre no lleva datos personales', mod => {
   it('el único archivo con console es su registro', async () => {
     const malos: string[] = []
-    for (const f of await fuentes(mod.dir)) {
+    for (const f of await archivosDe(mod)) {
       if (f === mod.registro || f in mod.excepciones) continue
       if (/\bconsole\s*\./.test(soloCodigo(await readFile(f, 'utf8')))) malos.push(f)
     }
@@ -120,24 +186,29 @@ describe.each(MODULOS)('la consola de $nombre no lleva datos personales', mod =>
 
   it('ninguna llamada a la consola nombra un identificador con datos de una persona', async () => {
     const malos: string[] = []
-    for (const f of await fuentes(mod.dir)) {
+    for (const f of await archivosDe(mod)) {
       for (const linea of llamadasAConsola(await readFile(f, 'utf8'))) {
+        const impreso = soloExpresiones(linea)
         for (const p of PROHIBIDOS) {
-          if (p.patron.test(linea)) malos.push(`${f}: ${p.porque}\n      ${linea.trim()}`)
+          if (p.patron.test(impreso)) malos.push(`${f}: ${p.porque}\n      ${linea.trim()}`)
         }
       }
     }
     expect(malos, `\n${malos.join('\n')}`).toEqual([])
   })
 
-  it('el registro tiene un solo console y solo imprime la etapa', async () => {
+  it('el registro tiene exactamente las consolas que declara', async () => {
     const codigo = soloCodigo(await readFile(mod.registro, 'utf8'))
     // Se cuentan ocurrencias, no líneas: dos `console` en una misma línea también fallan.
-    expect(codigo.match(/\bconsole\s*\./g) ?? []).toHaveLength(1)
+    expect(
+      codigo.match(/\bconsole\s*\./g) ?? [],
+      `${mod.registro} declara ${mod.consolasDelRegistro} consola(s). Si agregaste una, decilo acá ` +
+        `y explicá en el archivo qué imprime: el punto de tener un solo registro es que se pueda leer entero.`,
+    ).toHaveLength(mod.consolasDelRegistro)
   })
 
   it('toda excepción nombra un archivo que existe y dice por qué', async () => {
-    const todos = await fuentes(mod.dir)
+    const todos = await archivosDe(mod)
     for (const [ruta, motivo] of Object.entries(mod.excepciones)) {
       expect(todos, `la excepción de ${ruta} apunta a un archivo que no existe`).toContain(ruta)
       expect(motivo.length, `la excepción de ${ruta} no explica por qué`).toBeGreaterThan(40)

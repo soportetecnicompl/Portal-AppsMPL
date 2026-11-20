@@ -7,6 +7,7 @@ import { clienteConAmbito, type ClienteConAmbito } from '@/lib/empresas/cliente'
 import { getEmpresas } from '@/lib/empresas/queries'
 import { getSaldosDelPadron } from './saldo-server'
 import { proximoVencimiento, type Saldo } from './saldo'
+import { registrarFallo, type ClaseFalloAviso } from './registro-avisos'
 import {
   correoDeAviso, correoDeEvaluacion, correoDeFirmaPendiente, correoDeOnboarding,
   evaluacionesPorRecordar, repartirAvisos,
@@ -59,7 +60,7 @@ export interface ResultadoAvisos {
    * para reintentar), no hubo empresa a quién atribuirle la reserva, o la reserva falló por un error
    * que NO es «ya estaba reservado» (en ese caso no se manda el correo, para no duplicar, y se registra).
    */
-  fallidos: { nombre: string; email: string; error: string }[]
+  fallidos: { nombre: string; email: string; error: string; clase: ClaseFalloAviso }[]
   /** Por qué cada uno de los demás no recibió nada. */
   omitidos: Omitido[]
   /** Cuántas personas se evaluaron. `enviados + fallidos + omitidos` debe dar esto. */
@@ -141,7 +142,7 @@ export async function correrAvisosDeVencimiento(
     const empresaId = empresaDe.get(aviso.employeeId)
     // Sin empresa no hay a quién atribuirle la reserva, y no se manda un correo sin reservar.
     if (!empresaId) {
-      fallidos.push({ nombre: aviso.nombre, email: aviso.email, error: SIN_EMPRESA })
+      fallidos.push({ nombre: aviso.nombre, email: aviso.email, error: SIN_EMPRESA, clase: 'sin-empresa' })
       continue
     }
     const reserva = await reservar(db, aviso, empresaId)
@@ -154,7 +155,7 @@ export async function correrAvisosDeVencimiento(
     if (reserva === 'fallo') {
       // Cualquier otro error: no se sabe si el aviso salió, así que no se manda (un correo repetido es
       // peor que uno tardío), pero SE VE: queda en los fallidos del resultado y en el registro.
-      fallidos.push({ nombre: aviso.nombre, email: aviso.email, error: RESERVA_FALLIDA })
+      fallidos.push({ nombre: aviso.nombre, email: aviso.email, error: RESERVA_FALLIDA, clase: 'reserva' })
       continue
     }
 
@@ -168,7 +169,7 @@ export async function correrAvisosDeVencimiento(
 
     if ('error' in envio) {
       await liberar(db, aviso.clave)
-      fallidos.push({ nombre: aviso.nombre, email: aviso.email, error: envio.error })
+      fallidos.push({ nombre: aviso.nombre, email: aviso.email, error: envio.error, clase: 'envio' })
       continue
     }
 
@@ -253,7 +254,8 @@ async function reservarClave(
   if (codigo === CLAVE_DUPLICADA) return 'duplicada'
   // El mensaje puede traer detalles de la base pero no el correo ni el nombre: la fila que se insertó
   // lleva el destinatario, y Postgres no lo repite en `message`.
-  console.error(`[avisos] no se pudo reservar un aviso (${codigo ?? 'sin código'}): ${error}`)
+  // El código de Postgres ya no se imprime tampoco: el mensaje puede traer detalles de la fila.
+  registrarFallo('reserva')
   return 'fallo'
 }
 
@@ -265,14 +267,14 @@ async function confirmar(db: ClienteConAmbito, clave: string): Promise<void> {
   const error = await db.escribir(
     'rrhh_avisos_enviados', clave, { enviado_el: new Date().toISOString() }, 'El aviso',
   )
-  if (error) console.error('[avisos] no se pudo anotar el envío de un aviso')
+  if (error) registrarFallo('anotar-envio')
 }
 
 /** Libera una reserva cuyo envío falló, para que el próximo intento la reintente. */
 async function liberar(db: ClienteConAmbito, clave: string): Promise<void> {
   const error = await db.borrar('rrhh_avisos_enviados', clave, 'El aviso')
   // Una reserva que no se liberó no se reintenta: se registra para que alguien lo vea.
-  if (error) console.error('[avisos] no se pudo liberar la reserva de un aviso cuyo envío falló')
+  if (error) registrarFallo('liberar-reserva')
 }
 
 // ── La copia a RRHH de los accesos que se le pidieron a IT ──────────────────────
@@ -425,7 +427,7 @@ async function empresasDelPadron(db: ClienteConAmbito): Promise<Map<string, stri
 
 export interface ResultadoRecordatorios {
   enviados: number
-  fallidos: { nombre: string; email: string; error: string }[]
+  fallidos: { nombre: string; email: string; error: string; clase: ClaseFalloAviso }[]
   omitidos: Omitido[]
   evaluados: number
 }
@@ -494,7 +496,7 @@ export async function correrRecordatoriosDeFirma(
   for (const r of recordatorios) {
     const empresaId = empresaDe.get(r.evaluacion.employeeId)
     if (!empresaId) {
-      fallidos.push({ nombre: r.evaluacion.colaborador, email: r.evaluacion.email, error: SIN_EMPRESA })
+      fallidos.push({ nombre: r.evaluacion.colaborador, email: r.evaluacion.email, error: SIN_EMPRESA, clase: 'sin-empresa' })
       continue
     }
     const reserva = await reservarClave(db, r.clave, r.evaluacion.employeeId, empresaId, r.evaluacion.email)
@@ -507,7 +509,7 @@ export async function correrRecordatoriosDeFirma(
       continue
     }
     if (reserva === 'fallo') {
-      fallidos.push({ nombre: r.evaluacion.colaborador, email: r.evaluacion.email, error: RESERVA_FALLIDA })
+      fallidos.push({ nombre: r.evaluacion.colaborador, email: r.evaluacion.email, error: RESERVA_FALLIDA, clase: 'reserva' })
       continue
     }
 
@@ -525,6 +527,7 @@ export async function correrRecordatoriosDeFirma(
         nombre: r.evaluacion.colaborador,
         email: r.evaluacion.email,
         error: envio.error,
+        clase: 'envio',
       })
       continue
     }

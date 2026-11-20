@@ -145,11 +145,11 @@
 
 **Pasos:**
 
-- [ ] Reemplazar los dos correos reales del export de n8n (líneas 199 y 210) por los sintéticos que ya usa el árbol, y dejar una línea de comentario diciendo que el valor real vive en la instancia de n8n, no acá.
-- [ ] NO tocar el path del webhook ni los webhookId de ese JSON. Razones comprobadas: el mismo path ya está en lib/reclamos/sync-sf.ts, en legado-miniportal/sitio-original/js/app.js y en 6 documentos de docs/, así que sacarlo de un archivo no cambia nada; y desde el 2026-08-06 el webhook va autenticado con la cabecera x-mpl-webhook-secret (.env.local.example lo documenta). Si igual se quiere sacar, es un frente aparte, no este.
-- [ ] NO tocar el dominio Lightning del org ni el nombre de la aseguradora: no son datos personales y están vivos en archivos actuales (ver A5, paso 2).
-- [ ] Dejar en la carpeta un README corto que diga qué se sacó, por qué, y dónde vive ahora cada cosa.
-- [ ] Dejar anotado —y NO ejecutar acá— que la salida de los dos binarios de la historia se decide en A5 y se hace en la misma pasada de filter-repo, porque es la única ventana en que sale gratis.
+- [x] Reemplazar los dos correos reales del export de n8n (líneas 199 y 210) por los sintéticos que ya usa el árbol, y dejar una línea de comentario diciendo que el valor real vive en la instancia de n8n, no acá.
+- [x] NO tocar el path del webhook ni los webhookId de ese JSON. Razones comprobadas: el mismo path ya está en lib/reclamos/sync-sf.ts, en legado-miniportal/sitio-original/js/app.js y en 6 documentos de docs/, así que sacarlo de un archivo no cambia nada; y desde el 2026-08-06 el webhook va autenticado con la cabecera x-mpl-webhook-secret (.env.local.example lo documenta). Si igual se quiere sacar, es un frente aparte, no este.
+- [x] NO tocar el dominio Lightning del org ni el nombre de la aseguradora: no son datos personales y están vivos en archivos actuales (ver A5, paso 2).
+- [x] Dejar en la carpeta un README corto que diga qué se sacó, por qué, y dónde vive ahora cada cosa.
+- [x] Dejar anotado —y NO ejecutar acá— que la salida de los dos binarios de la historia se decide en A5 y se hace en la misma pasada de filter-repo, porque es la única ventana en que sale gratis.
 
 **Si sale mal.** Dejar el JSON mal formado y perder el único registro escrito del flujo legado. Mitiga: editar con un script que cargue y vuelva a serializar el JSON, no a mano, y verificar con el comando de arriba.
 
@@ -164,13 +164,13 @@
 
 **Pasos:**
 
-- [ ] lib/reclamos/actions.ts:303 — dejar de poner `nombre` en el metadata del 'adjuntar': guardar el id del adjunto y los bytes. El nombre ya vive en la tabla de adjuntos, con el control de acceso del módulo.
-- [ ] lib/reclamos/actions.ts:348 — lo mismo para 'eliminar_adjunto' (`{ nombre: adjunto.nombre_original }`): el id del adjunto alcanza para auditar.
-- [ ] lib/reclamos/actions.ts:159 y :364 — `{ error: envio.error }` es el texto de error del webhook, armado a partir del payload: guardar la CLASE de error, no el texto.
-- [ ] lib/reclamos/audit.ts:18 — calcarlo de lib/rrhh/casos/registro.ts: imprimir la acción, de una lista cerrada, y nada más. Nunca `error.message`.
-- [ ] Extender el guardián de A1 (lib/rrhh/sin-datos-personales-en-logs.test.ts) para que cubra también lib/reclamos, o agregar su hermano. Quitar comentarios antes de buscar.
-- [ ] Validar con mutation testing: reponer cada una de las cuatro formas viejas; el guardián rojo 4 de 4.
-- [ ] NO construir acá la pantalla que LEA audit_log: eso es el resto de H13 y es otro frente. Esta tarea solo corta la fuga.
+- [x] lib/reclamos/actions.ts:303 — dejar de poner `nombre` en el metadata del 'adjuntar': guardar el id del adjunto y los bytes. El nombre ya vive en la tabla de adjuntos, con el control de acceso del módulo.
+- [x] lib/reclamos/actions.ts:348 — lo mismo para 'eliminar_adjunto' (`{ nombre: adjunto.nombre_original }`): el id del adjunto alcanza para auditar.
+- [x] lib/reclamos/actions.ts:159 y :364 — `{ error: envio.error }` es el texto de error del webhook, armado a partir del payload: guardar la CLASE de error, no el texto.
+- [x] lib/reclamos/audit.ts:18 — calcarlo de lib/rrhh/casos/registro.ts: imprimir la acción, de una lista cerrada, y nada más. Nunca `error.message`.
+- [x] Extender el guardián de A1 (lib/rrhh/sin-datos-personales-en-logs.test.ts) para que cubra también lib/reclamos, o agregar su hermano. Quitar comentarios antes de buscar.
+- [x] Validar con mutation testing: reponer cada una de las cuatro formas viejas; el guardián rojo 4 de 4.
+- [x] NO construir acá la pantalla que LEA audit_log: eso es el resto de H13 y es otro frente. Esta tarea solo corta la fuga.
 
 **Si sale mal.** Quedarse sin forma de diagnosticar una auditoría que no se graba. Mitiga: el mismo compromiso que ya tomó el módulo de casos y que está argumentado en la cabecera de registro.ts; si hace falta más, el detalle va a una tabla con control de acceso, no al log.
 
@@ -185,14 +185,14 @@
 
 **Pasos:**
 
-- [ ] Leer lib/rrhh/casos/registro.ts entero: es el modelo ya aceptado en este repo (un solo console, una etapa de lista cerrada, nunca el error ni un id ni un correo) y su cabecera explica por qué un error.message de PostgREST puede traer la fila entera.
-- [ ] route.ts:91 — cambiar `console.error('[avisos] envíos fallidos', fallidos)` por un renglón que solo cuente: el total y el desglose por CLASE de error de una lista cerrada (SIN_EMPRESA, RESERVA_FALLIDA, envío), nunca nombre ni email. Las clases ya existen como constantes en lib/rrhh/avisos-server.ts.
-- [ ] route.ts:95 — cambiar `console.error('[avisos] la corrida falló', e)` por el mismo criterio: la etapa al log, el detalle al cuerpo de la respuesta.
-- [ ] Decidir si el CUERPO de la respuesta sigue llevando nombre y correo (hoy devuelve `vencimientos` y `firmas` enteros, y `omitidos` también trae nombre, lib/rrhh/avisos.ts:76-80). Recomendación: reducir también el cuerpo a conteos y clases, y dejar el detalle por persona solo en el botón de RRHH (lib/rrhh/avisos-actions.ts), que corre con sesión y se pinta en components/rrhh/solicitudes-view.tsx (está documentado en avisos-server.ts:43). Argumento: al cuerpo del cron no lo lee nadie, así que ahí el detalle es riesgo puro.
-- [ ] lib/rrhh/notificaciones-server.ts — :257 quitar `${destinatario}` del console.info; :261 separar los dos destinos de `registrar()` (:186): el texto con el correo se queda en `resultado.errores` (se lee en sesión) y al console va la versión sin correo.
-- [ ] Crear el guardián lib/rrhh/sin-datos-personales-en-logs.test.ts, calcado de lib/rrhh/casos/aislamiento.test.ts:400-431: sobre una lista cerrada de archivos del camino del cron, quitar comentarios con el mismo helper (`sinComentarios`/`soloCodigo`, obligatorio por convención del repo), buscar cada `console.` y exigir que su lista de argumentos no nombre ninguno de los identificadores prohibidos (fallidos, omitidos, nombre, email, destinatario, e, error).
-- [ ] Validar el guardián con mutation testing deliberado: reponer una por una las 4 llamadas viejas; el test tiene que ponerse rojo 4 de 4. Anotar el resultado en el cuerpo del PR.
-- [ ] Agregar a lib/rrhh/avisos-diarios-route.test.ts un caso con un envío fallido que espíe console.error y afirme que lo impreso no contiene '@'.
+- [x] Leer lib/rrhh/casos/registro.ts entero: es el modelo ya aceptado en este repo (un solo console, una etapa de lista cerrada, nunca el error ni un id ni un correo) y su cabecera explica por qué un error.message de PostgREST puede traer la fila entera.
+- [x] route.ts:91 — cambiar `console.error('[avisos] envíos fallidos', fallidos)` por un renglón que solo cuente: el total y el desglose por CLASE de error de una lista cerrada (SIN_EMPRESA, RESERVA_FALLIDA, envío), nunca nombre ni email. Las clases ya existen como constantes en lib/rrhh/avisos-server.ts.
+- [x] route.ts:95 — cambiar `console.error('[avisos] la corrida falló', e)` por el mismo criterio: la etapa al log, el detalle al cuerpo de la respuesta.
+- [x] Decidir si el CUERPO de la respuesta sigue llevando nombre y correo (hoy devuelve `vencimientos` y `firmas` enteros, y `omitidos` también trae nombre, lib/rrhh/avisos.ts:76-80). Recomendación: reducir también el cuerpo a conteos y clases, y dejar el detalle por persona solo en el botón de RRHH (lib/rrhh/avisos-actions.ts), que corre con sesión y se pinta en components/rrhh/solicitudes-view.tsx (está documentado en avisos-server.ts:43). Argumento: al cuerpo del cron no lo lee nadie, así que ahí el detalle es riesgo puro.
+- [x] lib/rrhh/notificaciones-server.ts — :257 quitar `${destinatario}` del console.info; :261 separar los dos destinos de `registrar()` (:186): el texto con el correo se queda en `resultado.errores` (se lee en sesión) y al console va la versión sin correo.
+- [x] Crear el guardián lib/rrhh/sin-datos-personales-en-logs.test.ts, calcado de lib/rrhh/casos/aislamiento.test.ts:400-431: sobre una lista cerrada de archivos del camino del cron, quitar comentarios con el mismo helper (`sinComentarios`/`soloCodigo`, obligatorio por convención del repo), buscar cada `console.` y exigir que su lista de argumentos no nombre ninguno de los identificadores prohibidos (fallidos, omitidos, nombre, email, destinatario, e, error).
+- [x] Validar el guardián con mutation testing deliberado: reponer una por una las 4 llamadas viejas; el test tiene que ponerse rojo 4 de 4. Anotar el resultado en el cuerpo del PR.
+- [x] Agregar a lib/rrhh/avisos-diarios-route.test.ts un caso con un envío fallido que espíe console.error y afirme que lo impreso no contiene '@'.
 
 **Si sale mal.** Si se reduce también el cuerpo sin avisar a RRHH, la persona que hoy aprieta el botón de avisos pierde el detalle de a quién no le llegó el correo y lo nota tarde. Mitiga: el detalle por persona se conserva en lib/rrhh/avisos-actions.ts, que es el camino con sesión; confirmarlo en pantalla antes de mergear.
 
@@ -211,14 +211,14 @@
 
 **Pasos:**
 
-- [ ] Volver a armar el conjunto de referencia, para no trabajar de memoria: grep -oh "[A-Za-z0-9._%+-]\+@mpl\.hn" supabase/seed.sql apps/IT-Manager/MPL_IT_Manager.html | sort -u   (hoy da 45; 44 en cada archivo, con uno distinto de cada lado: esa divergencia es real y hay que resolverla al sintetizar).
-- [ ] Sintetizar las 44 filas de supabase/seed.sql conservando la FORMA y los conteos que el repo cita como línea base: 44 filas, 13 con `dept` y 31 sin (70,5%), 10 departamentos con 'Producción' y 'Producción TGA' separados, las cuatro sedes (TGU/SPS/OS/CHL), la fila inactiva y la que lleva nota. Esos números están en 20260821000001_rrhh_catalogos.sql:282 y en 2026-08-21-rrhh-incremento-0.md:43 y :255 como auditoría del backfill del Incremento 0.
-- [ ] Sintetizar con el MISMO generador el bloque de empleados de apps/IT-Manager/MPL_IT_Manager.html (líneas ~250-295), para que los dos padrones queden idénticos. Es un prototipo autónomo con su propia copia en localStorage y ningún archivo del proyecto Next lo referencia (lo dice 2026-08-21-rrhh-incremento-0.md:27 y lo confirmé con grep).
-- [ ] Sintetizar también el bloque de equipos de seed.sql (desde la línea 52): ata laptops a personas por correo y lleva número de serie, AnyDesk e it_tag. No son datos personales por sí mismos, pero identifican a la persona por la máquina.
-- [ ] Corregir el comentario de 20260821000001_rrhh_catalogos.sql:282 para que diga que los valores esperados salen del padrón REAL de producción, no de un archivo que ya no lo tiene.
-- [ ] Corregir las citas con número de línea en 2026-08-21-rrhh-incremento-0.md (:39, :591, :616 citan `seed.sql:36`) y PENDIENTES.md:274, que quedan colgando.
-- [ ] Agregar un guardián estructural (archivo nuevo, p. ej. supabase/sin-padron-real.test.ts): recorre los archivos trackeados, junta los correos @mpl.hn y falla si aparece alguno que no esté en una lista blanca cerrada (rrhh@, soportetecnico@ y los sintéticos). Quitar comentarios antes de buscar, como manda la convención.
-- [ ] Validarlo con mutation testing: reponer un correo real; el test tiene que ponerse rojo.
+- [x] Volver a armar el conjunto de referencia, para no trabajar de memoria: grep -oh "[A-Za-z0-9._%+-]\+@mpl\.hn" supabase/seed.sql apps/IT-Manager/MPL_IT_Manager.html | sort -u   (hoy da 45; 44 en cada archivo, con uno distinto de cada lado: esa divergencia es real y hay que resolverla al sintetizar).
+- [x] Sintetizar las 44 filas de supabase/seed.sql conservando la FORMA y los conteos que el repo cita como línea base: 44 filas, 13 con `dept` y 31 sin (70,5%), 10 departamentos con 'Producción' y 'Producción TGA' separados, las cuatro sedes (TGU/SPS/OS/CHL), la fila inactiva y la que lleva nota. Esos números están en 20260821000001_rrhh_catalogos.sql:282 y en 2026-08-21-rrhh-incremento-0.md:43 y :255 como auditoría del backfill del Incremento 0.
+- [x] Sintetizar con el MISMO generador el bloque de empleados de apps/IT-Manager/MPL_IT_Manager.html (líneas ~250-295), para que los dos padrones queden idénticos. Es un prototipo autónomo con su propia copia en localStorage y ningún archivo del proyecto Next lo referencia (lo dice 2026-08-21-rrhh-incremento-0.md:27 y lo confirmé con grep).
+- [x] Sintetizar también el bloque de equipos de seed.sql (desde la línea 52): ata laptops a personas por correo y lleva número de serie, AnyDesk e it_tag. No son datos personales por sí mismos, pero identifican a la persona por la máquina.
+- [x] Corregir el comentario de 20260821000001_rrhh_catalogos.sql:282 para que diga que los valores esperados salen del padrón REAL de producción, no de un archivo que ya no lo tiene.
+- [x] Corregir las citas con número de línea en 2026-08-21-rrhh-incremento-0.md (:39, :591, :616 citan `seed.sql:36`) y PENDIENTES.md:274, que quedan colgando.
+- [x] Agregar un guardián estructural (archivo nuevo, p. ej. supabase/sin-padron-real.test.ts): recorre los archivos trackeados, junta los correos @mpl.hn y falla si aparece alguno que no esté en una lista blanca cerrada (rrhh@, soportetecnico@ y los sintéticos). Quitar comentarios antes de buscar, como manda la convención.
+- [x] Validarlo con mutation testing: reponer un correo real; el test tiene que ponerse rojo.
 
 **Si sale mal.** Si se sintetiza cambiando los conteos, la auditoría del backfill del Incremento 0 deja de poder compararse con la nube y se pierde la única línea base que hay de ese paso. Mitiga: el paso 2 fija los conteos antes de generar nada.
 
@@ -237,8 +237,8 @@
 
 **Pasos:**
 
-- [ ] Sustituir por los sintéticos que ya usa el resto del árbol.
-- [ ] Ajustar las aserciones de los dos tests que fijan el nombre real.
+- [x] Sustituir por los sintéticos que ya usa el resto del árbol.
+- [x] Ajustar las aserciones de los dos tests que fijan el nombre real.
 
 
 ## Task A9: Sacar del arbol los nombres completos reales del padron (código, tests y docs), no solo los correos
