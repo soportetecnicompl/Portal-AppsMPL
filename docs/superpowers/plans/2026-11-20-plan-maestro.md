@@ -287,9 +287,11 @@ Cierra H4. Mientras siga, el 57% de las corridas de la suite sale en rojo por al
 
 **Files:** `/home/user/Portal-AppsMPL/components/rrhh/casos/seguimiento-por-codigo.test.tsx`, `/home/user/Portal-AppsMPL/components/rrhh/casos/seguimiento-por-codigo.tsx`, `/home/user/Portal-AppsMPL/components/rrhh/casos/conversacion-caso.tsx`
 
-- [ ] **Hecho cuando:** cd /home/user/Portal-AppsMPL && n=0; for i in $(seq 20); do npx vitest run components/rrhh/casos/seguimiento-por-codigo.test.tsx >/dev/null 2>&1 || n=$((n+1)); done; echo "archivo solo, rojas: $n de 20"; m=0; for i in $(seq 10); do npx vitest run >/dev/null 2>&1 || m=$((m+1)); done; echo "suite entera, rojas: $m de 10"  →  tiene que imprimir 0 de 20 y 0 de 10. Antes del arreglo da 8 de 8 y ~4 de 7. Tarda unos 14 minutos; es el precio de afirmar que un intermitente se fue.
+- [x] **Hecho cuando:** cd /home/user/Portal-AppsMPL && n=0; for i in $(seq 20); do npx vitest run components/rrhh/casos/seguimiento-por-codigo.test.tsx >/dev/null 2>&1 || n=$((n+1)); done; echo "archivo solo, rojas: $n de 20"; m=0; for i in $(seq 10); do npx vitest run >/dev/null 2>&1 || m=$((m+1)); done; echo "suite entera, rojas: $m de 10"  →  tiene que imprimir 0 de 20 y 0 de 10. Antes del arreglo da 8 de 8 y ~4 de 7. Tarda unos 14 minutos; es el precio de afirmar que un intermitente se fue.
 
 *7 pasos y 0 corrección(es) en el detalle → `2026-11-20-plan-maestro-detalle.md`, Task D1.*
+
+**Medido el 2026-11-20** (commit `b50d120`): archivo solo **0 rojas de 20** (antes 7 de 8); suite entera **0 rojas de 10**, 5727 de 5727 en las diez. Mutación de control: quitándole el `focus()` al componente caen 8 pruebas, así que la espera está atada al comportamiento y no es un retardo disfrazado.
 
 ### Task D3: Dejar el lint en cero advertencias para que el CI pueda exigirlo
 
