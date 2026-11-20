@@ -5,7 +5,7 @@
 > Las tareas usan casillas `- [ ]` y cada una lleva **Hecho cuando:** (lo comprueba una
 > máquina) o **Acta:** (lo comprueba una persona y firma).
 
-**Fecha:** 2026-11-20 · **Sobre:** `main` en `b266a90` · **Tareas:** 117 en 11 etapas
+**Fecha:** 2026-11-20 · **Sobre:** `main` en `b266a90` · **Tareas:** 116 en 11 etapas (117 diseñadas; `D2` se descarta, ver abajo)
 
 **Goal:** cerrar los 25 hallazgos del informe del 2026-11-17 —y los 9 que ese informe dejó
 a medias— en un orden que una sola persona, trabajando con sesiones de agente, pueda
