@@ -1,6 +1,7 @@
 import { readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { describe, it, expect } from 'vitest'
+import { esCopiaDeConflicto } from '@/lib/copias-de-conflicto'
 
 /**
  * Un `loading.tsx` no puede estar por encima de un `layout.tsx` anidado.
@@ -19,6 +20,9 @@ const RAIZ = path.join(process.cwd(), 'app')
 
 function recorrer(dir: string, acc: { loadings: string[]; layouts: string[] } = { loadings: [], layouts: [] }) {
   for (const nombre of readdirSync(dir)) {
+    // Ver lib/copias-de-conflicto.ts: un `loading-NEFI-PC.tsx` no es una pantalla de carga
+    // del proyecto, y una carpeta copiada tampoco hay que recorrerla.
+    if (esCopiaDeConflicto(nombre)) continue
     const ruta = path.join(dir, nombre)
     if (statSync(ruta).isDirectory()) { recorrer(ruta, acc); continue }
     if (nombre === 'loading.tsx') acc.loadings.push(dir)

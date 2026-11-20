@@ -11,6 +11,7 @@ import {
   type EntradaConstancia,
 } from './constancia-pdf'
 import { textoDelPdf, lineasDelPdf } from './leer-pdf'
+import { esCopiaDeConflicto } from '@/lib/copias-de-conflicto'
 
 const ENTRADA: EntradaConstancia = {
   membrete: 'Mercadeo y Publicidad Latina, S.A.',
@@ -255,6 +256,9 @@ describe('leer-pdf es solo de tests', () => {
     const recorrer = (dir: string) => {
       for (const nombre of readdirSync(dir)) {
         if (['node_modules', '.next', '.git', '.superpowers', 'docs'].includes(nombre)) continue
+        // Ver lib/copias-de-conflicto.ts: una copia de OneDrive que importara leer-pdf no
+        // sería un archivo de producción, y denunciarla sería un rojo de nadie.
+        if (esCopiaDeConflicto(nombre)) continue
         const ruta = path.join(dir, nombre)
         if (statSync(ruta).isDirectory()) recorrer(ruta)
         else if (/\.(ts|tsx)$/.test(nombre) && !/\.test\.tsx?$/.test(nombre) && nombre !== 'leer-pdf.ts') {

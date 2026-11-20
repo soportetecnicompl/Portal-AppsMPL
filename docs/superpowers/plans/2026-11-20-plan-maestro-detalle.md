@@ -83,10 +83,10 @@
 
 **Pasos:**
 
-- [ ] Ver las dos: `cd /home/user/Portal-AppsMPL && npx eslint . | tail -8`.
-- [ ] directorio-view.tsx línea 3: `import Link from 'next/link'` no se usa. Confirmar con `grep -n '<Link' components/rrhh/directorio-view.tsx` (sin resultados) y borrar la línea.
-- [ ] solicitudes-view.tsx línea 16: `editarSolicitud` entra en el import y no se usa. ANTES de borrarlo, averiguar por qué: `grep -rn editarSolicitud --include=*.ts --include=*.tsx lib components app`. Si editar una solicitud se hace hoy por otro camino, se borra del import; si resulta que la pantalla perdió la capacidad de editar, eso es un hallazgo de producto y se anota en PENDIENTES.md en vez de taparlo borrando la línea.
-- [ ] No agregar un `eslint-disable`: el punto es que el contador quede en cero de verdad.
+- [x] Ver las dos: `cd /home/user/Portal-AppsMPL && npx eslint . | tail -8`.
+- [x] directorio-view.tsx línea 3: `import Link from 'next/link'` no se usa. Confirmar con `grep -n '<Link' components/rrhh/directorio-view.tsx` (sin resultados) y borrar la línea.
+- [x] solicitudes-view.tsx línea 16: `editarSolicitud` entra en el import y no se usa. ANTES de borrarlo, averiguar por qué: `grep -rn editarSolicitud --include=*.ts --include=*.tsx lib components app`. Si editar una solicitud se hace hoy por otro camino, se borra del import; si resulta que la pantalla perdió la capacidad de editar, eso es un hallazgo de producto y se anota en PENDIENTES.md en vez de taparlo borrando la línea.
+- [x] No agregar un `eslint-disable`: el punto es que el contador quede en cero de verdad.
 
 **Si sale mal.** Borrar `editarSolicitud` sin mirar puede esconder una funcionalidad caída. Por eso el paso 3 es averiguar antes de borrar.
 
@@ -97,11 +97,11 @@
 
 **Pasos:**
 
-- [ ] Sacar la lista exacta, que es la de archivos de esta tarea: `cd /home/user/Portal-AppsMPL && for f in $(grep -rln readdirSync --include=*.test.ts --include=*.test.tsx lib components app scripts); do grep -q esCopiaDeConflicto "$f" || echo "FALTA $f"; done`.
-- [ ] Copiar el patrón que ya usa el repo, no inventar otro: lib/rrhh/esquema.test.ts:116 hace `.filter(f => f.endsWith('.ts') && !f.endsWith('.test.ts') && !esCopiaDeConflicto(f))`. Importar desde '@/lib/copias-de-conflicto'.
-- [ ] El caso de lib/rrhh/embebidos.test.ts es el que importa: su función `fuentes()` (líneas 95-102) recorre lib/ entera recursivamente y lee todo .ts que no termine en .test.ts. Ahí el filtro va en el mismo filter, y también en la rama de directorios (una carpeta copiada por OneDrive también se recorre).
-- [ ] Mutation testing obligatorio, que acá sale casi gratis: crear a mano lib/rrhh/zzz-NEFI-PC.ts con un embebido ambiguo (por ejemplo una cadena con `depto:rrhh_departamentos(` sobre el par employees↔rrhh_departamentos, que esquema.test.ts documenta con dos llaves foráneas), correr la suite SIN el filtro (tiene que salir roja), aplicar el filtro, correr otra vez (verde), y borrar el archivo. Dejar el procedimiento escrito en el comentario del test.
-- [ ] Ojo con scripts/pruebas/scripts-pruebas.test.ts: ahí el readdirSync es sobre scripts/pruebas y el filtro vale igual, pero revisar si alguna afirmación cuenta archivos (un filtro nuevo cambiaría el conteo).
+- [x] Sacar la lista exacta, que es la de archivos de esta tarea: `cd /home/user/Portal-AppsMPL && for f in $(grep -rln readdirSync --include=*.test.ts --include=*.test.tsx lib components app scripts); do grep -q esCopiaDeConflicto "$f" || echo "FALTA $f"; done`.
+- [x] Copiar el patrón que ya usa el repo, no inventar otro: lib/rrhh/esquema.test.ts:116 hace `.filter(f => f.endsWith('.ts') && !f.endsWith('.test.ts') && !esCopiaDeConflicto(f))`. Importar desde '@/lib/copias-de-conflicto'.
+- [x] El caso de lib/rrhh/embebidos.test.ts es el que importa: su función `fuentes()` (líneas 95-102) recorre lib/ entera recursivamente y lee todo .ts que no termine en .test.ts. Ahí el filtro va en el mismo filter, y también en la rama de directorios (una carpeta copiada por OneDrive también se recorre).
+- [x] Mutation testing obligatorio, que acá sale casi gratis: crear a mano lib/rrhh/zzz-NEFI-PC.ts con un embebido ambiguo (por ejemplo una cadena con `depto:rrhh_departamentos(` sobre el par employees↔rrhh_departamentos, que esquema.test.ts documenta con dos llaves foráneas), correr la suite SIN el filtro (tiene que salir roja), aplicar el filtro, correr otra vez (verde), y borrar el archivo. Dejar el procedimiento escrito en el comentario del test.
+- [x] **Corregido al ejecutar:** en `scripts/pruebas/scripts-pruebas.test.ts` los dos `readdirSync` (líneas 23 y 33) recorren `supabase/migrations`, NO scripts/pruebas y el filtro vale igual, pero revisar si alguna afirmación cuenta archivos (un filtro nuevo cambiaría el conteo).
 
 **Si sale mal.** Un filtro demasiado ancho (por ejemplo excluir cualquier archivo con guion) dejaría ciega a la prueba sobre código real. esCopiaDeConflicto ya exige el guion delante del nombre de máquina justamente por eso; usarla tal cual y no escribir un regex nuevo.
 

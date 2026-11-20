@@ -5,6 +5,7 @@ import { esUrlLocal as esUrlLocalScript, PUERTO_APP } from './comun.mjs'
 import { configDePruebas, planDeMigraciones } from './db.mjs'
 import { SIEMPRE_VACIAS, entornoDePruebas, leerEnvPropio, motivoParaNoArrancar, nombresDeEnv } from './dev.mjs'
 import { esUrlLocal as esUrlLocalLib, accesoPruebasActivo, USUARIOS_PRUEBA } from '@/lib/auth/acceso-pruebas'
+import { esCopiaDeConflicto } from '@/lib/copias-de-conflicto'
 
 const RAIZ = path.resolve(__dirname, '..', '..')
 
@@ -20,7 +21,9 @@ describe('esUrlLocal de los scripts = el de lib/auth/acceso-pruebas', () => {
 
 describe('planDeMigraciones', () => {
   it('ninguna versión repetida, el orden lexicográfico se conserva y los verificar-* quedan fuera', () => {
-    const archivos = readdirSync(path.join(RAIZ, 'supabase', 'migrations'))
+    // Ver lib/copias-de-conflicto.ts: una copia de OneDrive entraría al plan como una
+    // migración más y se aplicaría dos veces contra la base de pruebas.
+    const archivos = readdirSync(path.join(RAIZ, 'supabase', 'migrations')).filter(a => !esCopiaDeConflicto(a))
     const plan = planDeMigraciones(archivos)
     const versiones = plan.map(p => p.destino.split('_')[0])
     expect(new Set(versiones).size).toBe(versiones.length)
@@ -30,7 +33,13 @@ describe('planDeMigraciones', () => {
   })
 
   it('el repo de verdad tiene versiones repetidas (la razón de existir de este plan)', () => {
+    // El filtro es imprescindible JUSTO acá, aunque parezca que no cambia nada: esta prueba
+    // afirma que el repo tiene versiones repetidas, y una copia `0001_init-NEFI-PC.sql`
+    // repite la versión de su original. Sin filtrar, la prueba podría pasar por la copia y
+    // no por las cuatro versiones que de verdad están duplicadas, que es lo que justifica
+    // que `planDeMigraciones` exista.
     const versiones = readdirSync(path.join(RAIZ, 'supabase', 'migrations'))
+      .filter(a => !esCopiaDeConflicto(a))
       .map(a => /^(\d+)_/.exec(a)?.[1])
       .filter(Boolean)
     expect(new Set(versiones).size).toBeLessThan(versiones.length)

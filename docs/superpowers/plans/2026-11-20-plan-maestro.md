@@ -301,9 +301,11 @@ Son dos importaciones muertas. Si el CI arranca con `--max-warnings 0` sin limpi
 
 **Files:** `/home/user/Portal-AppsMPL/components/rrhh/directorio-view.tsx`, `/home/user/Portal-AppsMPL/components/rrhh/solicitudes-view.tsx`
 
-- [ ] **Hecho cuando:** cd /home/user/Portal-AppsMPL && npx eslint . --max-warnings 0; echo "salida=$?"  →  tiene que imprimir salida=0. Hoy imprime salida=1.
+- [x] **Hecho cuando:** cd /home/user/Portal-AppsMPL && npx eslint . --max-warnings 0; echo "salida=$?"  →  tiene que imprimir salida=0. Hoy imprime salida=1.
 
 *4 pasos y 0 corrección(es) en el detalle → `2026-11-20-plan-maestro-detalle.md`, Task D3.*
+
+**Medido el 2026-11-20:** `npx eslint . --max-warnings 0` sale **0**. Averiguado antes de borrar, como pedía el paso 3: editar una solicitud NO se perdió — pasa por `ModalEditarSolicitud` (`components/rrhh/solicitudes-view.tsx:521`), que importa y llama a `editarSolicitud` por su cuenta. El import de la vista era un sobrante de cuando la vista la llamaba directo. No es hallazgo de producto.
 
 ### Task D6: Que las 10 pruebas estructurales que recorren carpetas filtren las copias de conflicto de OneDrive
 
@@ -313,12 +315,14 @@ Es la otra mitad de la señal rota, y no estaba en la lista de 25. lib/copias-de
 
 **Files:** `/home/user/Portal-AppsMPL/lib/rrhh/embebidos.test.ts`, `/home/user/Portal-AppsMPL/lib/rrhh/shell-movil.test.ts`, `/home/user/Portal-AppsMPL/lib/rrhh/casos/rutas.test.ts`, `/home/user/Portal-AppsMPL/lib/rrhh/documentos.test.ts`, `/home/user/Portal-AppsMPL/lib/rrhh/migracion-notificaciones.test.ts`, `/home/user/Portal-AppsMPL/lib/rrhh/tramites/constancia-pdf.test.ts`, `/home/user/Portal-AppsMPL/lib/ui/sin-botones-copiados.test.ts`, `/home/user/Portal-AppsMPL/lib/ui/loading-sin-layouts-anidados.test.ts`, `/home/user/Portal-AppsMPL/lib/ui/boton-solo-icono.test.ts`, `/home/user/Portal-AppsMPL/scripts/pruebas/scripts-pruebas.test.ts`, `/home/user/Portal-AppsMPL/lib/copias-de-conflicto.ts`, `/home/user/Portal-AppsMPL/lib/rrhh/esquema.test.ts`
 
-- [ ] **Hecho cuando:** cd /home/user/Portal-AppsMPL && for f in $(grep -rln readdirSync --include=*.test.ts --include=*.test.tsx lib components app scripts); do grep -q esCopiaDeConflicto "$f" || echo "FALTA $f"; done  →  no tiene que imprimir nada. Hoy imprime 10 líneas. Y la prueba viva: `touch lib/rrhh/zzz-NEFI-PC.ts && npx vitest run && rm lib/rrhh/zzz-NEFI-PC.ts` tiene que seguir verde.
+- [x] **Hecho cuando:** `for f in $(grep -rln readdirSync --include=*.test.ts --include=*.test.tsx lib components app scripts); do python3 -c "import re,sys; s=open(sys.argv[1]).read(); t=re.sub(r'/\*[\s\S]*?\*/','',re.sub(r'^\s*//[^\n]*$','',s,flags=re.M)); sys.exit(0 if t.count('esCopiaDeConflicto')>t.count('copias-de-conflicto') else 1)" "$f" || echo "FALTA $f"; done` → no tiene que imprimir nada. **Corregido al ejecutar (2026-11-20):** el comando original usaba `grep -q esCopiaDeConflicto "$f"`, que se satisface con una simple MENCIÓN en un comentario —y este arreglo agrega comentarios que la nombran en los diez archivos—, así que daba por hecha la tarea sin que el filtro existiera. La versión de arriba cuenta usos fuera de comentarios y descuenta el import. Es la tercera vez en este repositorio que un test estructural se deja engañar por un comentario.
 
 > ⚠ **1 corrección(es) que rompen la tarea si se ignoran** — leer el detalle antes de empezar:
 > - El `como_se_verifica` no verifica nada. Dice `touch lib/rrhh/zzz-NEFI-PC.ts && npx vitest run && rm lib/rrhh/zzz-NEFI-PC.ts` → 'tiene que seguir verde'. `touch` crea un archivo VACÍO, y un .ts vacío pasa las 12 pruebas e…
 
 *5 pasos y 2 corrección(es) en el detalle → `2026-11-20-plan-maestro-detalle.md`, Task D6.*
+
+**Medido el 2026-11-20:** los 10 archivos tienen uso real (1 cada uno, 2 en `embebidos.test.ts` y en `scripts-pruebas.test.ts`). Suite entera 5727 de 5727. **Mutación, con las dos mitades que exigió el escéptico** —porque la verificación original usaba `touch`, y un `.ts` vacío pasa con filtro y sin filtro—: con `lib/rrhh/zzz-NEFI-PC.ts` conteniendo `sb.from('employees').select('id, d:rrhh_departamentos(nombre)')`, la prueba sale **verde con el filtro (7 de 7)** y **roja sin él (1 de 7)**, nombrando el archivo y el par ambiguo. El procedimiento quedó escrito en el comentario de `fuentes()`.
 
 ### Task D9: Decidir y documentar qué pasa con las pruebas que el CI corre y la máquina de Jeffrey no (y al revés)
 
