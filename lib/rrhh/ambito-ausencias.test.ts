@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { esCopiaDeConflicto } from '@/lib/copias-de-conflicto'
 
 /**
  * El cierre del Incremento 3, PR 1: ninguna consulta a las seis tablas de ausencias sale sin ámbito.
@@ -67,6 +68,10 @@ const CONSULTA_DIRECTA = new RegExp(`\\.from\\(\\s*['"\`](${TABLAS.join('|')})['
 async function archivos(dir: string): Promise<string[]> {
   const entradas = await readdir(dir, { withFileTypes: true })
   const porEntrada = await Promise.all(entradas.map(async e => {
+    // Ver lib/copias-de-conflicto.ts: una copia de OneDrive de un archivo de antes del
+    // PR 1 todavía tiene las consultas sin ámbito, y este guardián la denunciaría como
+    // código vivo.
+    if (esCopiaDeConflicto(e.name)) return []
     const ruta = join(dir, e.name)
     if (e.isDirectory()) return archivos(ruta)
     return /\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) ? [ruta.replace(/\\/g, '/')] : []

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { readdir, readFile } from 'node:fs/promises'
 import { join, posix, relative, sep } from 'node:path'
+import { esCopiaDeConflicto } from '@/lib/copias-de-conflicto'
 
 /**
  * El guardián de aislamiento de los casos (Review Focus 5).
@@ -87,6 +88,9 @@ async function recorrer(dir: string): Promise<string[]> {
   const entradas = await readdir(dir, { withFileTypes: true })
   const salida: string[] = []
   for (const e of entradas) {
+    // Ver lib/copias-de-conflicto.ts: una copia de OneDrive con un `logActivity` sobre un
+    // caso —de antes de que esta regla existiera— se denunciaría como código vivo.
+    if (esCopiaDeConflicto(e.name)) continue
     const ruta = join(dir, e.name)
     if (e.isDirectory()) salida.push(...(await recorrer(ruta)))
     else if (e.name.endsWith('.ts') || e.name.endsWith('.tsx')) salida.push(relative('.', ruta).split(sep).join('/'))

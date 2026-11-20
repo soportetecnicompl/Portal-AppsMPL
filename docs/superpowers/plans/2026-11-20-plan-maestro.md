@@ -61,6 +61,10 @@ Un 3,3%. La casilla falla porque es una afirmación que nadie verifica y que cue
 poner o no poner, así que se deja de poner. El arreglo no es insistir: **es que el estado
 deje de declararse y pase a calcularse.**
 
+0. **Una sola gramática**, en `docs/operacion/gramatica-del-acta.md`. Es lo que `estado-plan.sh`
+   lee y lo que todo registro de este repositorio escribe. `D8` (el comando de estado) y `E3` (el
+   registro de migraciones corridas) la siguen: ninguno inventa la suya. Eso es lo que `D12` cerró,
+   y se acordó antes de que nadie escribiera un script, que era el punto.
 1. **Un solo archivo de plan:** este.
 2. **Un solo comando:** `bash docs/superpowers/scripts/estado-plan.sh`, que recorre las
    tareas, corre cada **Hecho cuando:**, mira si el **Acta:** está llena, e imprime
@@ -332,7 +336,13 @@ D6 arregla que las copias de conflicto de OneDrive ensucien las 10 pruebas estru
 
 **Files:** `/home/user/Portal-AppsMPL/lib/copias-de-conflicto.ts`, `/home/user/Portal-AppsMPL/lib/copias-de-conflicto.test.ts`, `/home/user/Portal-AppsMPL/lib/rrhh/embebidos.test.ts`
 
-- [ ] **Hecho cuando:** (definir al abrir la tarea)
+- [x] **Hecho cuando:** `npx vitest run lib/copias-de-conflicto-aplicado.test.ts` en verde (9 pruebas) y el bucle de D6 sin salida.
+
+**Hecho el 2026-11-20.** El entregable es `lib/copias-de-conflicto-aplicado.test.ts`: convierte en PRUEBA lo que hasta ahora era un comando que alguien tenía que acordarse de correr. Recorre `lib`, `components`, `app` y `scripts`, encuentra toda prueba que recorra carpetas y exige que llame al filtro.
+
+**Lo que apareció al escribirlo, y que ningún frente había visto:** el alcance de D6 lo definía la palabra `readdirSync`, y **tres guardianes recorren el fuente con el `readdir` asíncrono de `node:fs/promises`** — `lib/rrhh/ambito-ausencias.test.ts`, `lib/rrhh/casos/aislamiento.test.ts` y `lib/fechas.test.ts`. Los tres denuncian infracciones, así que una copia de OneDrive vieja —con las consultas sin ámbito, con un `logActivity` sobre un caso, con un `toISOString()` recortado— se denunciaba como código vivo. Arreglados acá.
+
+**Mutaciones, tres, todas atrapadas:** (1) quitarle la llamada a un guardián → lo denuncia por nombre; (2) dejar solo la mención en un comentario → sigue roja, que es el engaño que ya pasó tres veces en este repositorio; (3) cegar el detector → el piso de 10 recorridos lo caza antes de que apruebe por vacío.
 
 ### Task D10: Hacer que el gancho pre-push de D5 corra solo lo que cambió, o medir de verdad cuánto cuesta
 
@@ -342,7 +352,22 @@ D5 reconoce el riesgo ('que 2,5 minutos por push empujen a usar --no-verify siem
 
 **Files:** `/home/user/Portal-AppsMPL/scripts/git-hooks/pre-push`, `/home/user/Portal-AppsMPL/package.json`
 
-- [ ] **Hecho cuando:** (definir al abrir la tarea)
+- [x] **Hecho cuando:** `grep -n eslintcache .gitignore` devuelve una línea, y la decisión sobre la forma del gancho está escrita acá abajo antes de que D5 lo escriba.
+
+**Decidido el 2026-11-20, con medición en vez de estimación.** El escéptico temía «a veces 40 s y a veces 3 minutos». Medido en esta máquina:
+
+| | en frío | en caliente |
+|---|---|---|
+| `tsc --noEmit` | 19,5 s | 3,7 s |
+| `eslint .` sin caché | 24,0 s | 24,9 s |
+| `eslint . --cache` | 23,9 s | **1,3 s** |
+| `vitest run` | — | ~63 s |
+
+**La decisión: el gancho corre `tsc --noEmit` y `eslint --cache`, y NO la suite.** Eso es ~5 s en caliente y ~44 s en frío. La suite entera va al CI, que es donde corresponde.
+
+**Y la premisa de esta tarea —«que corra solo lo que cambió»— es incorrecta para este repositorio, así que se descarta explícitamente.** Los guardianes estructurales (`tablas.test.ts`, `embebidos.test.ts`, `aislamiento.test.ts`, `copias-de-conflicto-aplicado.test.ts`) leen el ÁRBOL ENTERO: acotar las pruebas a los archivos tocados saltearía justo a los que más probabilidad tienen de cazar un error que cruza módulos. La respuesta no es acotar, es mover la puerta lenta al CI y hacer que la rápida sea de verdad rápida.
+
+Para eso `.eslintcache` tenía que estar ignorado, y no lo estaba. Agregado.
 
 ### Task D11: Un paso que arranque el CI en modo informativo antes de que nadie dependa de él
 
@@ -352,7 +377,13 @@ D4 mitiga el riesgo de la primera corrida roja haciendo que la primera PR sea la
 
 **Files:** `/home/user/Portal-AppsMPL/package-lock.json`, `/home/user/Portal-AppsMPL/.github/workflows/verificacion.yml`
 
-- [ ] **Hecho cuando:** (definir al abrir la tarea)
+- [x] **Hecho cuando:** `npm ci` desde cero en un directorio limpio sale 0, y existe `.nvmrc` en la raíz.
+
+**Comprobado el 2026-11-20, de verdad y no en simulacro:** copié `package.json` y `package-lock.json` a un directorio vacío y corrí `npm ci` con caché aparte. **Exit 0, 635 paquetes, 17 s, 823 MB.** El lockfile resuelve limpio en Linux: la primera corrida del CI no va a salir roja por la instalación, que era el riesgo que esta tarea venía a descartar. Hay 7 avisos de dependencias transitivas obsoletas (`rimraf@2`, `glob@7`, `inflight`, `uuid@8`, …); son avisos, no errores, y no son del repo.
+
+**Lo que faltaba y nadie había notado: nada en el repositorio fija la versión de Node.** No hay `.nvmrc`, no hay `.node-version`, no hay `engines` en `package.json`, y `@types/node` dice `^20` mientras el proyecto corre en v22.23.4. El CI de D4 necesita una versión y no tenía de dónde sacarla. Creado `.nvmrc` con `22`, que es donde el proyecto demostradamente funciona; `setup-node` lo lee con `node-version-file`.
+
+**Acta pendiente, chica:** confirmar contra el tablero de Vercel que su proyecto también construye con Node 22. Desde esta sesión no se puede (403). Si Vercel usa otra, mandan ellos y el `.nvmrc` se ajusta.
 
 ### Task D12: Acordar la gramática del acta con el frente de H20 ANTES de escribir D8, no después
 
@@ -362,7 +393,11 @@ Las notas del plan dicen que la gramática del acta de D8 es la misma que H20 ne
 
 **Files:** `/home/user/Portal-AppsMPL/PENDIENTES.md`, `/home/user/Portal-AppsMPL/docs/superpowers/scripts/estado-plan.sh`
 
-- [ ] **Hecho cuando:** (definir al abrir la tarea)
+- [x] **Hecho cuando:** existe `docs/operacion/gramatica-del-acta.md`, y tanto D8 como E3 la nombran en vez de inventar cada uno la suya.
+
+**Hecho el 2026-11-20.** La queja de esta tarea era exacta: la gramática «quedó en las notas y no es tarea de nadie», así que el primero que escribiera su script fijaría el formato de hecho para los demás. Ahora es un archivo, con las dos líneas (`**Hecho cuando:**` y `**Acta:**`), quién la usa, y la regla del marcado en el mismo commit del merge.
+
+Lleva además la lección que estas tareas dejaron, escrita como regla: **antes de escribir un «Hecho cuando», correrlo sin haber hecho la tarea; si sale bien, no verifica nada.** Con los dos casos reales de este plan —el `touch` sobre un archivo vacío y el `grep -q` que se satisface con un comentario— porque una regla con su contraejemplo al lado se entiende y una sola no.
 
 ---
 

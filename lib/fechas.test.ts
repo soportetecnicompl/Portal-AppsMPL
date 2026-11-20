@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fechaEnHonduras } from './fechas'
+import { esCopiaDeConflicto } from './copias-de-conflicto'
 
 /**
  * El día de Honduras, y el guardián que impide que vuelva a salir de UTC.
@@ -82,6 +83,9 @@ async function archivosTs(dir: string): Promise<string[]> {
   const entradas = await readdir(dir, { withFileTypes: true })
   const salida: string[] = []
   for (const e of entradas) {
+    // Ver lib/copias-de-conflicto.ts: una copia de OneDrive de antes de que el día de
+    // Honduras existiera todavía recorta `toISOString()`, y este guardián la denunciaría.
+    if (esCopiaDeConflicto(e.name)) continue
     const ruta = join(dir, e.name)
     if (e.isDirectory()) salida.push(...(await archivosTs(ruta)))
     else if (
