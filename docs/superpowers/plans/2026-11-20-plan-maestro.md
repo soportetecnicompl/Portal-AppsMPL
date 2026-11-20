@@ -212,7 +212,7 @@ retención en producción (`Z10`) y la trampa de rollback gemela de IT Manager (
 
 # Etapa 1 — Día 1: las preguntas salen y el pedido de SQL se arma
 
-**Objetivo.** Que nada de lo que tiene semanas de latencia empiece a contar después. Cuatro tareas nuevas que ningún frente tenía dueño. Z3 = la pregunta urgente a Marcelo sobre mpl-reclamos-handoff, que va sola y primero. Z1 = las seis cartas a MPL agrupadas POR DESTINATARIO (Marcelo; Jeffrey; RRHH/Michelle Ruiz; el contador; dirección/Alfredo Lara; el ejecutivo de Davivienda y las instituciones) en vez de por frente, con la pregunta de cada frente íntegra y sin resumir. Z2 = UN archivo .sql de solo lectura que responde de una vez las cinco preguntas que hoy están repartidas en cinco frentes. Z4 = acordar la gramática del acta y el comando de estado antes de que nadie escriba un script.
+**Objetivo.** Que nada de lo que tiene semanas de latencia empiece a contar después. Cuatro tareas nuevas que ningún frente tenía dueño. Z3 = la pregunta urgente a Marcelo sobre mpl-reclamos-handoff, que va sola y primero. Z1 = las seis cartas a MPL agrupadas POR DESTINATARIO (Marcelo; Jeffrey; RRHH; el contador; dirección; el ejecutivo de Davivienda y las instituciones) en vez de por frente, con la pregunta de cada frente íntegra y sin resumir. Z2 = UN archivo .sql de solo lectura que responde de una vez las cinco preguntas que hoy están repartidas en cinco frentes. Z4 = acordar la gramática del acta y el comando de estado antes de que nadie escriba un script.
 
 **Por qué va acá.** Z3 va primero y solo porque su respuesta cambia el cuadro legal completo: si el repositorio de entrega se construyó y se entregó a un desarrollador externo, los datos de salud salieron de la empresa y hay que replanificar el Frente A entero ANTES de tocar nada. El Frente A lo pone como paso de A6, es decir después del force-push irreversible; el propio Frente A dice que hay que preguntarlo antes de empezar el frente. Z2 existe porque comprobé que E2, G3, H3, B3 y H1/SQL-1 son todas preguntas de solo lectura al mismo SQL Editor y a la misma persona. Z4 existe porque cinco frentes proponen cinco mecanismos de seguimiento distintos y el primero que se escriba fija el formato de hecho para los demás.
 
@@ -478,13 +478,27 @@ Cierra H11 y el H11-bis que encontré. Los 43 correos personales y los 44 nombre
 
 **Files:** `supabase/seed.sql`, `apps/IT-Manager/MPL_IT_Manager.html`, `supabase/migrations/20260821000001_rrhh_catalogos.sql`, `supabase/seed-pruebas.sql`, `scripts/pruebas/db.mjs`, `docs/superpowers/plans/2026-08-21-rrhh-incremento-0.md`, `PENDIENTES.md`
 
-- [ ] **Hecho cuando:** cd /home/user/Portal-AppsMPL && git ls-files -z | xargs -0 grep -ohI "[A-Za-z0-9._%+-]\+@mpl\.hn" | sort -u   tiene que devolver SOLO la lista blanca (hoy devuelve 45 reales). Además: npx vitest run  verde, y  npm run pruebas:db:reiniciar  sigue levantando la base local (no toca seed.sql: scripts/pruebas/db.mjs:45 apunta a seed-pruebas.sql).
+- [x] **Hecho cuando:** cd /home/user/Portal-AppsMPL && git ls-files -z | xargs -0 grep -ohI "[A-Za-z0-9._%+-]\+@mpl\.hn" | sort -u   tiene que devolver SOLO la lista blanca (hoy devuelve 45 reales). Además: npx vitest run  verde, y  npm run pruebas:db:reiniciar  sigue levantando la base local (no toca seed.sql: scripts/pruebas/db.mjs:45 apunta a seed-pruebas.sql).
 
 > ⚠ **2 corrección(es) que rompen la tarea si se ignoran** — leer el detalle antes de empezar:
 > - El como_se_verifica no prueba lo que dice. `git ls-files -z | xargs -0 grep -ohI "[A-Za-z0-9._%+-]\+@mpl\.hn" | sort -u` devuelve HOY 150 direcciones distintas, no 45: el patron no distingue el padron real de los cientos…
 > - El «porque» descansa en dos afirmaciones falsas que son las que justifican el alcance. (a) «los 44 nombres completos están en esos dos archivos y en ningún otro lado del código»: arme los 44 nombres completos de seed.sql…
 
 *8 pasos y 2 corrección(es) en el detalle → `2026-11-20-plan-maestro-detalle.md`, Task A2.*
+
+**Hecho el 2026-11-20.** Los dos padrones son sintéticos. Se conservó **todo** salvo nombre y correo, así que los conteos que la auditoría del Incremento 0 usa como línea base quedan intactos por construcción y están verificados por `lib/sin-padron-real.test.ts`: 44 filas, 13 con departamento y 31 sin, 10 departamentos con «Producción» y «Producción TGA» separados, las cuatro sedes, una persona inactiva y dos con nota.
+
+Se sintetizaron además los equipos: número de serie, `it_tag` y sobre todo los **ids de AnyDesk**, que son identificadores de acceso remoto.
+
+**El guardián va al derecho y no al revés**, por la corrección del escéptico: una lista negra tendría que guardar los correos reales en el repositorio, que es lo que esto viene a evitar, y una lista blanca sobre todo el árbol chocaría con las ~150 direcciones sintéticas de los archivos de prueba. Así que la regla está acotada a los dos archivos QUE SON un padrón, con la lista de los 44 sintéticos declarada.
+
+**Dos errores propios, encontrados y corregidos en la misma tanda:**
+1. Verifiqué que no se repitiera el nombre COMPLETO y nada más, y quedaron **tres nombres de pila y seis apellidos reales** repartidos en otras combinaciones del padrón sintético. Hay que comprobar las partes por separado.
+2. Una fila del prototipo de IT Manager quedó con el nombre real y el correo sintético, porque su nombre no coincidía con el del seed para el mismo correo. Era una segunda divergencia entre los dos archivos, además de la que el plan ya anticipaba.
+
+**Una divergencia preexistente se declara en vez de taparse:** el prototipo tiene **una persona menos** que el seed. No se le inventa una fila para que cuadre un test recién escrito; es un archivo muerto y su padrón es la foto de lo que tenía.
+
+**Barrido final contra la referencia congelada:** cero correos personales y cero nombres completos en todo el árbol versionado, con **una excepción declarada**: la línea de atribución de `docs/superpowers/specs/2026-08-21-rrhh-brainstorm.md:452`, que nombra a los participantes de una sesión de diseño. Es procedencia de un documento, no un padrón —sin correo, sede ni departamento— y quitarla rompería la trazabilidad de quién afirmó qué. **Si MPL prefiere que salga, es una línea.**
 
 ### Task Z5: Sacar los 44 nombres completos reales de los siete archivos fuera del padrón
 
@@ -494,9 +508,13 @@ El objetivo del Frente A nombra «nombre de paciente» y ninguna de sus ocho tar
 
 **Files:** `lib/rrhh/guard.ts:171`, `lib/rrhh/tramites/constancia-pdf.test.ts:21,83,240`, `lib/rrhh/tramites/constancia-server.test.ts:76,113`
 
-- [ ] **Hecho cuando:** Los 44 nombres completos no aparecen en ningún archivo trackeado fuera del archivo de referencia. Hoy aparecen en 9.
+- [x] **Hecho cuando:** Los 44 nombres completos no aparecen en ningún archivo trackeado fuera del archivo de referencia. Hoy aparecen en 9.
 
 *2 pasos y 0 corrección(es) en el detalle → `2026-11-20-plan-maestro-detalle.md`, Task Z5.*
+
+**Hecho el 2026-11-20, junto con A2.** Los 44 nombres completos salieron de los siete archivos que el escéptico encontró, más dos que él tampoco vio: `lib/rrhh/tramites/admin-actions.test.ts` y el plan de Trámites, que citan el mismo fixture. Y el plan del 2026-09-06 (A10) quedó saneado: era el cuarto archivo con un correo personal.
+
+**Lo que el barrido por nombre completo NO veía:** ocho fixtures tenían el nombre **partido** en `first_name` y `last_name`. Un `grep` de «Nombre Apellido» los daba por limpios. El barrido se corrigió para buscar también las dos partes en la misma línea.
 
 ### Task A9: Sacar del arbol los nombres completos reales del padron (código, tests y docs), no solo los correos
 
@@ -506,7 +524,11 @@ El objetivo declarado del frente nombra «nombre de paciente» y «correo de col
 
 **Files:** `lib/rrhh/guard.ts`, `lib/rrhh/tramites/constancia-pdf.test.ts`, `lib/rrhh/tramites/constancia-server.test.ts`, `docs/superpowers/plans/2026-10-15-tramites.md`, `docs/superpowers/specs/2026-08-21-rrhh-brainstorm.md`, `docs/superpowers/plans/2026-08-21-rrhh-incremento-0.md`, `PENDIENTES.md`, `supabase/seed.sql`
 
-- [ ] **Hecho cuando:** (definir al abrir la tarea)
+- [x] **Hecho cuando:** (definir al abrir la tarea)
+
+**Hecho el 2026-11-20, junto con A2.** Los 44 nombres completos salieron de los siete archivos que el escéptico encontró, más dos que él tampoco vio: `lib/rrhh/tramites/admin-actions.test.ts` y el plan de Trámites, que citan el mismo fixture. Y el plan del 2026-09-06 (A10) quedó saneado: era el cuarto archivo con un correo personal.
+
+**Lo que el barrido por nombre completo NO veía:** ocho fixtures tenían el nombre **partido** en `first_name` y `last_name`. Un `grep` de «Nombre Apellido» los daba por limpios. El barrido se corrigió para buscar también las dos partes en la misma línea.
 
 ### Task A10: Sanear docs/superpowers/plans/2026-09-06-reescribir-historial-datos-reales.md ANTES de A2
 
@@ -516,7 +538,11 @@ Es el cuarto de los cuatro archivos trackeados con correo personal (lo confirme:
 
 **Files:** `docs/superpowers/plans/2026-09-06-reescribir-historial-datos-reales.md`
 
-- [ ] **Hecho cuando:** (definir al abrir la tarea)
+- [x] **Hecho cuando:** (definir al abrir la tarea)
+
+**Hecho el 2026-11-20, junto con A2.** Los 44 nombres completos salieron de los siete archivos que el escéptico encontró, más dos que él tampoco vio: `lib/rrhh/tramites/admin-actions.test.ts` y el plan de Trámites, que citan el mismo fixture. Y el plan del 2026-09-06 (A10) quedó saneado: era el cuarto archivo con un correo personal.
+
+**Lo que el barrido por nombre completo NO veía:** ocho fixtures tenían el nombre **partido** en `first_name` y `last_name`. Un `grep` de «Nombre Apellido» los daba por limpios. El barrido se corrigió para buscar también las dos partes en la misma línea.
 
 ### Task A11: Una comprobacion que mire dentro de los archivos binarios trackeados
 
@@ -1446,7 +1472,7 @@ F2 duplica los super admins por continuidad, y hace bien. Pero el super administ
 
 `mediano` · bloqueado por: código · *la encontró el escéptico*
 
-Parseando MPL-Flujo-Reclamo-Gastos-Medicos.json aparece un quinto nodo que el plan no menciona en ningún lado: `Send a message1`, de tipo n8n-nodes-base.gmail, con credencial `gmailOAuth2` id AKBhItkGKq3uEoGN, nombre 'Gmail SoporteIT', que manda el correo '🚨 RECLAMO MÉDICO CREADO DESDE PORTAL 🚨' a un destinatario ESCRITO A MANO en el nodo: karen.rodriguez@mpl.hn.
+Parseando MPL-Flujo-Reclamo-Gastos-Medicos.json aparece un quinto nodo que el plan no menciona en ningún lado: `Send a message1`, de tipo n8n-nodes-base.gmail, con credencial `gmailOAuth2` id AKBhItkGKq3uEoGN, nombre 'Gmail SoporteIT', que manda el correo '🚨 RECLAMO MÉDICO CREADO DESDE PORTAL 🚨' a un destinatario ESCRITO A MANO en el nodo: el correo de una persona del padrón.
 
 Son dos dependencias de una sola persona cada una, en el mismo frente que el plan dice cerrar. La credencial 'Gmail SoporteIT' casi con seguridad es la misma soportetecnico@mpl.hn que F2 identifica como el super admin único: si esa cuenta se pierde, además del portal se cae el aviso de cada reclamo creado. Y si Karen cambia de puesto o sale, los avisos de reclamos entran a un buzón que nadie lee, sin que nada falle ni avise — el flujo sigue en verde.
 

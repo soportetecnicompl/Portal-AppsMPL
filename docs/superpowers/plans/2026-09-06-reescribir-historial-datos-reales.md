@@ -28,7 +28,7 @@ adelante.
 
 Fuera de alcance: `supabase/seed.sql` y
 `legado-miniportal/referencias/MPL-Flujo-Reclamo-Gastos-Medicos.json` también
-traen `karen.rodriguez@mpl.hn`, pero son el padrón real de usuarios y la
+traen el correo de una persona del padrón, pero son el padrón real de usuarios y la
 configuración real del flujo, no fixtures. No se tocan.
 
 ## Por qué no se hizo de una vez

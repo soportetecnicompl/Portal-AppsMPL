@@ -270,8 +270,8 @@ group by 1,2;
       cualquier rol deben verse **7 toggles de permiso, no 4**.
 - [ ] Abrir `/portales/admin/usuarios`. Debe cargar sin error (es el escenario del crash que se
       blindó) y RRHH debe aparecer en el bloque activo, ya no en "Próximamente".
-- [ ] Crear la fila de `portal_users` para **`rrhh@mpl.hn` (Michelle Ruiz)**. Ya está en
-      `employees` (`seed.sql:36`) pero **no** en `portal_users`, así que hoy el módulo no tiene
+- [ ] Crear la fila de `portal_users` para **`rrhh@mpl.hn` (la jefatura de RRHH)**. Ya está en
+      `employees` (el padrón de `supabase/seed.sql`) pero **no** en `portal_users`, así que hoy el módulo no tiene
       ni un usuario real.
 - [ ] Darle acceso a RRHH y **subirla de `colaborador` a `admin_rrhh`**: el toggle asigna el
       mínimo privilegio por diseño.

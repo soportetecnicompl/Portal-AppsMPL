@@ -168,7 +168,7 @@ export async function requireRrhhPerms(): Promise<ContextoRrhh> {
  *    referirse. Ahí se lanza 'sin_vinculo' en vez de degradar a una lista vacía, porque una lista
  *    vacía se lee en pantalla como "no hay datos" y esto es una configuración incompleta.
  *  - Caso real del padrón: `soportetecnico@mpl.hn` está en las dos tablas (super admin y
- *    empleado); `rrhh@mpl.hn` (Michelle Ruiz) está en `employees` pero todavía no en
+ *    empleado); `rrhh@mpl.hn` (la jefatura de RRHH) está en `employees` pero todavía no en
  *    `portal_users`, así que necesita fila y acceso antes de poder entrar.
  */
 async function resolverAlcance(email: string, role: RrhhRole): Promise<Alcance> {
