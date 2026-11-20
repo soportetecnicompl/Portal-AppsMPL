@@ -1,6 +1,7 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import type { ReclamoBusqueda } from './types'
+import { registrarFallo } from './registro'
 
 /**
  * Registra una búsqueda. Upsert por (usuario_email, identidad): buscar diez
@@ -28,7 +29,7 @@ export async function registrarBusqueda(
       },
       { onConflict: 'usuario_email,identidad' },
     )
-  if (error) console.error('[reclamos] no se pudo registrar la búsqueda:', error.message)
+  if (error) registrarFallo('busqueda')
 }
 
 export async function getBusquedasRecientes(email: string, limite = 8): Promise<ReclamoBusqueda[]> {

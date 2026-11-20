@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
 import { requireReclamosPerms } from './guard'
 import { logAudit } from './audit'
+import { registrarFallo } from './registro'
 import { crearReclamoGMSchema } from './schemas'
 import { puedeTransicionar, ESTADO_META } from './estados'
 import { buscarPolizas, type Poliza } from './polizas'
@@ -95,7 +96,7 @@ export async function crearReclamoGM(
     tipo: 'sistema',
     contenido: `Reclamo ${reclamo.numero} creado (Gastos Médicos).`,
   })
-  if (notaError) console.error(`[reclamos] nota de creación no registrada para ${reclamo.id}:`, notaError.message)
+  if (notaError) registrarFallo('nota-creacion')
 
   // Los archivos ya están en el bucket (se subieron en el paso 2, antes de que
   // este reclamo existiera): ahora que hay una fila en reclamos, se registran
@@ -111,12 +112,13 @@ export async function crearReclamoGM(
     const validos: typeof d.adjuntos = []
     for (const a of d.adjuntos) {
       if (!perteneceAlReclamo(a.path, reclamo.id)) {
-        console.error(`[reclamos] adjunto omitido para ${reclamo.id} (${a.nombre}): el path no pertenece a este reclamo`)
+        // El nombre del adjunto NO se imprime: es dato de salud. Ver lib/reclamos/registro.ts.
+        registrarFallo('adjunto-ajeno')
         continue
       }
       const v = await verificarObjetoSubido(a.path, a.tamano_bytes, a.tipo_mime)
       if (v.ok) validos.push(a)
-      else console.error(`[reclamos] adjunto omitido para ${reclamo.id} (${a.nombre}):`, v.error)
+      else registrarFallo('adjunto-invalido')
     }
     if (validos.length > 0) {
       const { error: adjError } = await sb.from('reclamo_adjuntos').insert(
@@ -129,7 +131,7 @@ export async function crearReclamoGM(
           subido_por_email: email,
         })),
       )
-      if (adjError) console.error(`[reclamos] adjuntos no registrados para ${reclamo.id}:`, adjError.message)
+      if (adjError) registrarFallo('adjuntos')
     }
   }
 
@@ -156,7 +158,7 @@ export async function crearReclamoGM(
       tipo: 'sistema',
       contenido: `No se pudo enviar a Salesforce: ${envio.error}`,
     })
-    await logAudit(email, 'sincronizar', reclamo.id, { error: envio.error })
+    await logAudit(email, 'sincronizar', reclamo.id, { clase: envio.clase })
   }
 
   revalidate()
@@ -199,7 +201,7 @@ export async function cambiarEstado(
     estado_anterior: reclamo.estado,
     estado_nuevo: siguiente,
   })
-  if (notaError) console.error(`[reclamos] nota de cambio de estado no registrada para ${reclamoId}:`, notaError.message)
+  if (notaError) registrarFallo('nota-estado')
   await logAudit(email, 'cambiar_estado', reclamoId, { de: reclamo.estado, a: siguiente })
   revalidate()
   return { success: true }
@@ -300,7 +302,9 @@ export async function registrarAdjuntoAction(
     .single()
 
   if (error || !data) return { ok: false, error: error?.message ?? 'No se pudo registrar el archivo' }
-  await logAudit(email, 'adjuntar', reclamoId, { nombre, bytes })
+  // El nombre del adjunto no entra en la bitácora: ya vive en `reclamo_adjuntos`, con el control
+  // de acceso del módulo. Acá alcanza el id de la fila. Ver lib/reclamos/registro.ts.
+  await logAudit(email, 'adjuntar', reclamoId, { adjunto: data.id, bytes })
   revalidate()
   return { ok: true, adjunto: data as ReclamoAdjunto }
 }
@@ -345,7 +349,7 @@ export async function eliminarAdjuntoAction(id: string): Promise<{ ok: true } | 
   const { error } = await sb.from('reclamo_adjuntos').delete().eq('id', id)
   if (error) return { ok: false, error: error.message }
 
-  await logAudit(email, 'eliminar_adjunto', adjunto.reclamo_id, { nombre: adjunto.nombre_original })
+  await logAudit(email, 'eliminar_adjunto', adjunto.reclamo_id, { adjunto: id })
   revalidate()
   return { ok: true }
 }
@@ -361,7 +365,7 @@ export async function reintentarSincronizacionAction(
 
   if (!envio.ok) {
     await sb.from('reclamos').update({ sf_sync_estado: 'error', sf_sync_error: envio.error }).eq('id', reclamoId)
-    await logAudit(email, 'sincronizar', reclamoId, { error: envio.error })
+    await logAudit(email, 'sincronizar', reclamoId, { clase: envio.clase })
     revalidate()
     return { ok: false, error: envio.error }
   }
