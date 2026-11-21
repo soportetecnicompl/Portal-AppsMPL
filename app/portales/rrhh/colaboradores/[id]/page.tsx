@@ -77,7 +77,7 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
   // navegador, cambiar el reloj de la máquina cambiaría qué documentos están vencidos.
   const idVigente = contratos.find(x => x.vigente)?.id ?? null
   const [contratoDocumento, previa] = await Promise.all([
-    idVigente ? getContratoDocumento(alcance, verComp, idVigente) : Promise.resolve(null),
+    idVigente ? getContratoDocumento(ambito, alcance, verComp, idVigente) : Promise.resolve(null),
     idVigente && verComp
       ? getVistaPreviaContrato(ambito, alcance, idVigente, hoy)
       : Promise.resolve(null),

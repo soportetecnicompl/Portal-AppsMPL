@@ -992,7 +992,7 @@ Cierra H2, la única fuga de compensacion alcanzable navegando. Hoy un admin_rrh
 
 **Files:** `lib/rrhh/contratos-documento-server.ts`, `app/portales/rrhh/contratos/[id]/imprimir/page.tsx`, `app/portales/rrhh/colaboradores/[id]/page.tsx`, `lib/rrhh/empresa-del-colaborador.ts`, `lib/rrhh/contratos-documento-actions.ts`, `lib/rrhh/contratos-documento-server.test.ts`
 
-- [ ] **Hecho cuando:** npx vitest run lib/rrhh/contratos-documento-server.test.ts (4 tests nuevos en verde) && npx tsc --noEmit (el cambio de firma tiene que obligar a los dos llamadores: si compila sin tocarlos, la firma no cambio) && grep -n 'getContratoDocumento' 'app/portales/rrhh/contratos/[id]/imprimir/page.tsx' 'app/portales/rrhh/colaboradores/[id]/page.tsx' (las dos lineas tienen que decir ámbito) && npx vitest run (los 5727 siguen en verde)
+- [x] **Hecho cuando:** npx vitest run lib/rrhh/contratos-documento-server.test.ts (4 tests nuevos en verde) && npx tsc --noEmit (el cambio de firma tiene que obligar a los dos llamadores: si compila sin tocarlos, la firma no cambio) && grep -n 'getContratoDocumento' 'app/portales/rrhh/contratos/[id]/imprimir/page.tsx' 'app/portales/rrhh/colaboradores/[id]/page.tsx' (las dos lineas tienen que decir ámbito) && npx vitest run (los 5727 siguen en verde)
 
 *11 pasos y 0 corrección(es) en el detalle → `2026-11-20-plan-maestro-detalle.md`, Task B1.*
 

@@ -4,6 +4,7 @@ import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA, type Alcance } from './alcance'
 import type { Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
+import { empresaDelColaborador } from './empresa-del-colaborador'
 import {
   montoDeContrato, resolverPlantilla, type DatosContrato, type Resolucion,
 } from './contrato-documento'
@@ -209,13 +210,34 @@ export async function getVistaPreviaContrato(
   }
 }
 
-/** El documento de un contrato, o null si no se generó todavía o el alcance no llega. */
+/**
+ * El documento de un contrato, o null si no se generó todavía, o el ámbito o el alcance no llegan.
+ *
+ * ── Por qué los TRES cortes, y no dos ──
+ *
+ * El cuerpo de un contrato es compensación —lleva el salario escrito— **y** es de una empresa:
+ * lleva la razón social y el RTN de quien contrata. Así que hacen falta los tres filtros, y cada
+ * uno corta algo distinto:
+ *
+ *  - el permiso de compensación decide si se puede ver un salario,
+ *  - el **alcance** recorta de qué PERSONAS,
+ *  - el **ámbito** recorta de qué EMPRESAS.
+ *
+ * Hasta el 2026-11-21 faltaba el tercero, y el segundo no lo suplía: `alcanzaA` con alcance
+ * `'todos'` —que es el de `admin_rrhh`, `analista_rrhh` y `auditor`— devuelve true para CUALQUIER
+ * id. O sea que alguien de AISA con permiso de compensación, escribiendo a mano el UUID de un
+ * contrato de MPL en `/portales/rrhh/contratos/<uuid>/imprimir`, veía el contrato entero con el
+ * sueldo. No era una lista que se pudiera recorrer —había que conocer el UUID— pero los UUID de
+ * contratos circulan en enlaces internos y en la ficha del colaborador.
+ */
 export async function getContratoDocumento(
+  ambito: Ambito,
   alcance: Alcance,
   puedeVerCompensacion: boolean,
   contratoId: string,
 ): Promise<ContratoDocumento | null> {
   // El cuerpo lleva el salario: sin el permiso de compensación no se pide. Ver el encabezado.
+  // Va PRIMERO a propósito: un rol sin compensación no paga ninguna lectura.
   if (!puedeVerCompensacion) return null
 
   const sb = getSupabase()
@@ -234,6 +256,15 @@ export async function getContratoDocumento(
     .from('rrhh_contratos').select('employee_id').eq('id', contratoId).maybeSingle()
   const dueno = (c as { employee_id: string } | null)?.employee_id
   if (!dueno || !alcanzaA(alcance, dueno)) return null
+
+  // Y el ámbito, que es el corte que `alcanzaA` NO hace. Se lee al dueño por el cliente con
+  // ámbito: si es de otra empresa, la fila no vuelve. Es el mismo camino que usa `firmarContrato`
+  // en contratos-documento-actions.ts, y el mismo helper que ya usan solicitudes, incapacidades y
+  // los permisos guiados.
+  const enAmbito = await empresaDelColaborador(clienteConAmbito(ambito), dueno)
+  // `null` y no un error: la página hace `notFound()`, y para quien está fuera de su ámbito ese
+  // contrato no existe. Distinguir «no existe» de «existe y no podés verlo» filtra información.
+  if (!enAmbito.ok) return null
 
   return doc
 }
