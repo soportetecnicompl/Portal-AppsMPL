@@ -1125,7 +1125,7 @@ El encargo del frente pide corregir el defecto de metodo (711 casillas sin marca
 
 **Files:** `docs/superpowers/plans/2026-11-20-frente-b-fugas.md`, `docs/superpowers/plans/2026-11-01-multiempresa-incremento-3-pr1.md`, `PENDIENTES.md`
 
-- [ ] **Hecho cuando:** (definir al abrir la tarea)
+- [x] **Hecho cuando:** npx vitest run lib/operacion/plan-frente-b.test.ts (15 en verde). El archivo es `docs/superpowers/plans/2026-11-20-frente-b-fugas.md`, con la regla de marcado en su PRIMERA sección y no en la cola, y cada una de sus 12 tareas con su comando de verificación pegado dentro y un **testigo** mecánico. La verificación NO es un grep contra `git log` —un clon superficial no tiene los commits viejos y el guardián se volvería rojo por el `fetch-depth` del CI—: el testigo mira el CÓDIGO, y el guardián exige las dos direcciones (hecho ⇒ marcado, marcado ⇒ hecho). Mutación deliberada, seis mutantes y los seis mueren: desmarcar una casilla de una tarea hecha, romper un testigo, quitar un commit, poner un segundo «pendiente», borrar la sección de la regla y moverla a la cola. El defecto medido es peor que el citado: **1 759 casillas en 32 planes**, 29 de ellos sin una sola marca; no pude reproducir el recorte de «711 en nueve planes».
 
 ### Task B10: Anotar en PENDIENTES.md el resultado de B1 a B5, no solo el de B6
 

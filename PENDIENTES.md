@@ -1914,6 +1914,17 @@ entrada de acá lleva su commit.
   Es de solo lectura y es una sola consulta. Su chequeo 0 comprueba que los tres roles de Supabase
   existen: sin ellos, los chequeos de `anon` darían verde por vacío.
 
+- **✅ El defecto de método: las casillas que nadie marcaba.** Medido, no citado: **1 759 casillas
+  sin marcar en los 32 planes** anteriores a este frente, y en **29 de ellos ni una sola marca**.
+  No es que el marcado se atrasara: nunca ocurrió, así que un plan dejó de decir qué se hizo y
+  pasó a decir qué se pensaba hacer. La regla —al mergear una tarea se marcan sus casillas en el
+  mismo commit— ya se había escrito antes como recomendación en la cola de un plan, y así falló.
+  Ahora está en `docs/superpowers/plans/2026-11-20-frente-b-fugas.md`, en su PRIMERA sección, y
+  la hace cumplir `lib/operacion/plan-frente-b.test.ts`, que exige las dos direcciones: mergear
+  sin marcar pone la suite en rojo, y marcar sin mergear también.
+  **Lo que NO se hizo:** marcar hacia atrás los planes viejos. Hoy nadie puede decir qué casilla
+  se cerró con qué commit, y escribirlo sería falsa precisión.
+
 - **✅ H2bis — el censo de las lecturas comprobadas solo por alcance** (`6301231`). Son **44**
   llamadas directas a `alcanzaA(` en 22 archivos, no las 45 del plan (la 45.ª estaba dentro de un
   comentario). `lib/rrhh/alcance-sin-ambito.ts` las declara con su categoría y su motivo, y su
