@@ -8,7 +8,6 @@ import {
   alcanzaAEmpresa, aplicarAmbito, empresaParaEscribir, type Ambito,
 } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
-import { errorDeEscrituraAcotada } from '@/lib/empresas/escritura'
 import type { CentroCosto } from './types'
 
 const RUTA = '/portales/rrhh'
@@ -121,14 +120,22 @@ export async function crearDepartamento(datos: {
     return { error: `Ya existe un departamento equivalente a "${nombre}" en esa empresa` }
   }
 
-  const { error } = await getSupabase().from('rrhh_departamentos').insert({
-    empresa_id: empresa.empresaId,
-    nombre,
-    sede: datos.sede,
-    // Cadena vacía a null: un uuid vacío rompe la clave foránea con un mensaje que no ayuda.
-    centro_costo_id: datos.centro_costo_id?.trim() || null,
-  })
-  if (error) return { error: error.message }
+  // `insertarEnEmpresa` y no `insertar`: los dos ponen la empresa, pero `insertar` llama a
+  // `empresaParaEscribir`, que LANZA en consolidado — y acá el consolidado ya se resolvió arriba
+  // con `empresaDelAmbito`, que lo convierte en el cartel rojo de la pantalla. Una explosión de
+  // server action en su lugar sería un paso atrás. La empresa que se pasa vuelve a comprobarse
+  // contra el ámbito dentro del verbo.
+  const { error } = await clienteConAmbito(permitido.ambito).insertarEnEmpresa(
+    'rrhh_departamentos',
+    empresa.empresaId,
+    {
+      nombre,
+      sede: datos.sede,
+      // Cadena vacía a null: un uuid vacío rompe la clave foránea con un mensaje que no ayuda.
+      centro_costo_id: datos.centro_costo_id?.trim() || null,
+    },
+  )
+  if (error) return { error }
   revalidar()
   return { ok: true }
 }
@@ -165,6 +172,7 @@ export async function actualizarDepartamento(
   if (datos.activo !== undefined) parche.activo = datos.activo
 
   const sb = getSupabase()
+  const db = clienteConAmbito(permitido.ambito)
 
   // ── El catálogo se acota igual que la gente ──
   // Acá el filtro estaba SOLO en la propagación a `employees` de abajo: se podía renombrar o
@@ -172,12 +180,10 @@ export async function actualizarDepartamento(
   // estaba acotada, su gente se quedaba con la columna desnormalizada `dept` vieja —que es la que
   // IT Manager muestra— mientras el catálogo decía otra cosa.
   //
-  // El `.select('id')` no es decorativo: un `update` acotado que no encuentra la fila devuelve
-  // `error: null`, así que sin contar las filas afectadas esto devolvería `{ ok: true }` sobre una
-  // escritura que nunca ocurrió. Ver lib/empresas/escritura.ts.
-  let qDepto = sb.from('rrhh_departamentos').update(parche).eq('id', id)
-  qDepto = aplicarAmbito(qDepto, permitido.ambito)
-  const errorDepto = errorDeEscrituraAcotada(await qDepto.select('id'), 'Ese departamento')
+  // Por `db.escribir`, que acota por id Y por empresa y además CUENTA las filas tocadas: un
+  // `update` acotado que no encuentra la fila devuelve `error: null`, así que sin ese conteo esto
+  // devolvería `{ ok: true }` sobre una escritura que nunca ocurrió. Ver lib/empresas/escritura.ts.
+  const errorDepto = await db.escribir('rrhh_departamentos', id, parche, 'Ese departamento')
   if (errorDepto) return { error: errorDepto }
 
   // Al renombrar hay que propagar el nombre a la columna desnormalizada `dept` de su gente.
@@ -234,6 +240,7 @@ export async function fusionarDepartamentos(origenId: string, destinoId: string)
   }
 
   const sb = getSupabase()
+  const db = clienteConAmbito(permitido.ambito)
   // Mismo caso que en `actualizarDepartamento`: UPDATE masivo por `departamento_id` (FK), no por
   // `id`. No entra en `db.escribir`. `aplicarAmbito` sigue siendo el filtro real.
   let qMover = sb.from('employees').update({ departamento_id: destinoId }).eq('departamento_id', origenId)
@@ -243,9 +250,9 @@ export async function fusionarDepartamentos(origenId: string, destinoId: string)
 
   // Acotada también, aunque el origen ya se validó arriba: el filtro es lo que IMPIDE la
   // escritura, la validación es lo que da el mensaje.
-  let qBaja = sb.from('rrhh_departamentos').update({ activo: false }).eq('id', origenId)
-  qBaja = aplicarAmbito(qBaja, permitido.ambito)
-  const errorBaja = errorDeEscrituraAcotada(await qBaja.select('id'), 'El departamento de origen')
+  const errorBaja = await db.escribir(
+    'rrhh_departamentos', origenId, { activo: false }, 'El departamento de origen',
+  )
   if (errorBaja) return { error: errorBaja }
 
   revalidar()
@@ -362,8 +369,8 @@ export async function asignarPuesto(
   // DESPUÉS del «sin cambio», así que quien ya lo ocupa no se ve afectado, y solo mira el destino:
   // quitar el puesto (`null`) o sacar a alguien de uno inactivo sigue siendo posible.
   if (puestoId) {
-    const { data: destino, error: errorDestino } = await sb
-      .from('rrhh_puestos').select('activo').eq('id', puestoId).maybeSingle()
+    const { data: destino, error: errorDestino } = await db
+      .tabla('rrhh_puestos', 'activo').eq('id', puestoId).maybeSingle()
     if (errorDestino) return { error: `No se pudo leer el puesto: ${errorDestino.message}` }
     if (destino && !(destino as { activo: boolean }).activo) {
       return { error: 'Ese puesto está desactivado: reactívalo en Catálogos para asignarlo' }
@@ -462,17 +469,19 @@ export async function crearPuesto(datos: {
   const nombre = datos.nombre.trim()
   if (!nombre) return { error: 'El nombre del puesto es requerido' }
 
-  const { error } = await getSupabase().from('rrhh_puestos').insert({
-    empresa_id: empresa.empresaId,
-    departamento_id: datos.departamento_id,
-    nombre,
-    descripcion: datos.descripcion.trim(),
-  })
+  // Como `crearDepartamento`: `insertarEnEmpresa` no lanza en consolidado. El `codigo` que
+  // devuelve es el SQLSTATE crudo de Postgres, que es lo que esta acción necesita para distinguir
+  // «ya existe» de cualquier otro fallo sin leer el texto del mensaje.
+  const { error, codigo } = await clienteConAmbito(permitido.ambito).insertarEnEmpresa(
+    'rrhh_puestos',
+    empresa.empresaId,
+    { departamento_id: datos.departamento_id, nombre, descripcion: datos.descripcion.trim() },
+  )
   if (error) {
     return {
-      error: error.code === '23505'
+      error: codigo === '23505'
         ? `Ya existe un puesto equivalente a "${nombre}" en esa empresa`
-        : error.message,
+        : error,
     }
   }
   revalidar()
@@ -516,9 +525,7 @@ export async function actualizarPuesto(
   // Acotado, por lo mismo que `actualizarDepartamento`: el catálogo es de una empresa desde el
   // Incremento 0, y `getPuestos` ya no devuelve los de las demás. Poder editarlos sin poder
   // verlos es el mismo agujero por la puerta de atrás.
-  let q = getSupabase().from('rrhh_puestos').update(parche).eq('id', id)
-  q = aplicarAmbito(q, permitido.ambito)
-  const error = errorDeEscrituraAcotada(await q.select('id'), 'Ese puesto')
+  const error = await clienteConAmbito(permitido.ambito).escribir('rrhh_puestos', id, parche, 'Ese puesto')
   if (error) return { error }
   revalidar()
   return { ok: true }
@@ -550,9 +557,7 @@ export async function eliminarPuesto(id: string): Promise<Resultado> {
   }
 
   // El borrado también: es la escritura más difícil de deshacer de las tres.
-  let q = sb.from('rrhh_puestos').delete().eq('id', id)
-  q = aplicarAmbito(q, permitido.ambito)
-  const error = errorDeEscrituraAcotada(await q.select('id'), 'Ese puesto')
+  const error = await clienteConAmbito(permitido.ambito).borrar('rrhh_puestos', id, 'Ese puesto')
   if (error) return { error }
   revalidar()
   return { ok: true }
@@ -606,12 +611,12 @@ export async function crearCentroCosto(datos: {
     }
   }
 
-  const { error } = await getSupabase().from('rrhh_centros_costo').insert({
-    codigo,
-    nombre: datos.nombre.trim(),
-    empresa_id: empresa.empresaId,
-  })
-  if (error) return { error: error.message }
+  const { error } = await clienteConAmbito(permitido.ambito).insertarEnEmpresa(
+    'rrhh_centros_costo',
+    empresa.empresaId,
+    { codigo, nombre: datos.nombre.trim() },
+  )
+  if (error) return { error }
   revalidar()
   return { ok: true }
 }
@@ -645,9 +650,8 @@ export async function actualizarCentroCosto(
   if (datos.activo !== undefined) parche.activo = datos.activo
 
   // Acotado, igual que los otros dos catálogos del grupo 4.
-  let q = getSupabase().from('rrhh_centros_costo').update(parche).eq('id', id)
-  q = aplicarAmbito(q, permitido.ambito)
-  const error = errorDeEscrituraAcotada(await q.select('id'), 'Ese centro de costo')
+  const error = await clienteConAmbito(permitido.ambito)
+    .escribir('rrhh_centros_costo', id, parche, 'Ese centro de costo')
   if (error) return { error }
   revalidar()
   return { ok: true }

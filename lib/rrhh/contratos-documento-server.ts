@@ -146,11 +146,14 @@ export async function getDatosDelContrato(
     e.empresa_id
       ? sb.from('rrhh_empresas').select('nombre,razon_social,rtn').eq('id', e.empresa_id).maybeSingle()
       : Promise.resolve({ data: null }),
+    // Los dos catálogos por el cliente con ámbito (Incremento 3): el id viene de una fila de
+    // `employees` que ya se leyó con ámbito, así que el filtro no cambia nada hoy — lo que cambia
+    // es que el guardián de `lib/empresas/tablas.ts` ahora lo ve.
     e.puesto_id
-      ? sb.from('rrhh_puestos').select('nombre').eq('id', e.puesto_id).maybeSingle()
+      ? db.tabla('rrhh_puestos', 'nombre').eq('id', e.puesto_id).maybeSingle()
       : Promise.resolve({ data: null }),
     e.departamento_id
-      ? sb.from('rrhh_departamentos').select('nombre').eq('id', e.departamento_id).maybeSingle()
+      ? db.tabla('rrhh_departamentos', 'nombre').eq('id', e.departamento_id).maybeSingle()
       : Promise.resolve({ data: null }),
   ])
 

@@ -55,7 +55,14 @@ interface Builder extends PromiseLike<RespuestaLista> {
   upsert(filas: unknown, opciones?: { onConflict?: string; ignoreDuplicates?: boolean }): Builder
   update(cambios: unknown): Builder
   delete(): Builder
-  eq(columna: string, valor: string | number): Builder
+  /**
+   * `boolean` entra desde el Incremento 3 (los tres catálogos de RRHH): los tres se leen con
+   * `.eq('activo', true)`, que es exactamente lo que PostgREST traduce a `activo=eq.true`. Sin
+   * esto, migrar esas lecturas al cliente obligaba a escribirlas con un string `'true'` —que
+   * funciona por accidente y se lee como un error— o a dejarlas fuera del envoltorio, que es
+   * justamente lo que la migración vino a cerrar.
+   */
+  eq(columna: string, valor: string | number | boolean): Builder
   neq(columna: string, valor: string): Builder
   /** `.gte('updated_at', desde)`: el barrido de solicitudes recientes de la cola de Google Calendar. */
   gte(columna: string, valor: string): Builder

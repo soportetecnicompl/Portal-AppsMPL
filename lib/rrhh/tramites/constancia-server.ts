@@ -119,12 +119,16 @@ export async function getDatosConstancia(
   if (e.status !== 'active' || (e.end_date !== null && e.end_date !== undefined && e.end_date < hoy)) return INACTIVA
 
   const sb = getSupabase()
+  const db = clienteConAmbito(ambito)
   const nada = Promise.resolve({ data: null, error: null })
   const [expediente, empresa, puesto, depto, contrato] = await Promise.all([
     sb.from('rrhh_expediente').select('identidad').eq('employee_id', employeeId).maybeSingle(),
     sb.from('rrhh_empresas').select('id,nombre,razon_social').eq('id', tramite.empresa_id).maybeSingle(),
-    e.puesto_id ? sb.from('rrhh_puestos').select('nombre').eq('id', e.puesto_id).maybeSingle() : nada,
-    e.departamento_id ? sb.from('rrhh_departamentos').select('nombre').eq('id', e.departamento_id).maybeSingle() : nada,
+    // Los dos catálogos van por el cliente con ámbito desde el Incremento 3: el id sale de una
+    // fila de `employees` ya leída con ámbito, así que el filtro no cambia nada hoy — lo que
+    // cambia es que el guardián de `lib/empresas/tablas.ts` ahora lo VE.
+    e.puesto_id ? db.tabla('rrhh_puestos', 'nombre').eq('id', e.puesto_id).maybeSingle() : nada,
+    e.departamento_id ? db.tabla('rrhh_departamentos', 'nombre').eq('id', e.departamento_id).maybeSingle() : nada,
     // El sueldo: solo para el modelo que lo imprime. El de sin sueldo ni siquiera lo pide.
     modelo === 'constancia_con_sueldo'
       ? sb.from('rrhh_contratos').select('salario_base,moneda,fecha_fin').eq('employee_id', employeeId).eq('vigente', true).maybeSingle()

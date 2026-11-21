@@ -69,43 +69,48 @@ describe('toda escritura acotada comprueba que tocó su fila', () => {
    * acción devuelve error cuando el ámbito no alcanza a la fila, o si devuelve un éxito que no
    * ocurrió.
    */
-  const CASOS = [
-    ['acciones', 'actualizarDepartamento'],
-    ['acciones', 'fusionarDepartamentos'],
-    ['acciones', 'actualizarPuesto'],
-    ['acciones', 'eliminarPuesto'],
-    ['acciones', 'actualizarCentroCosto'],
-  ] as const
-
-  it.each(CASOS)('%s · %s cuenta las filas afectadas', (archivo, nombre) => {
-    const cuerpo = cuerpoDe(FUENTES[archivo], nombre)
-    expect(cuerpo, `${nombre} no pide las filas afectadas`).toContain(".select('id')")
-    expect(cuerpo, `${nombre} no comprueba el resultado de la escritura`)
-      .toContain('errorDeEscrituraAcotada(')
-  })
-
-  it.each(CASOS)('%s · %s aplica el ámbito a la escritura', (archivo, nombre) => {
-    expect(cuerpoDe(FUENTES[archivo], nombre)).toContain('aplicarAmbito(')
-  })
-
   /**
-   * `asignarEmpresa` y `cerrarProceso` migraron a `clienteConAmbito` en el Incremento 2 (Task 2):
-   * ya no arman `.update(...).select('id')` + `aplicarAmbito` + `errorDeEscrituraAcotada` a mano,
-   * delegan las tres cosas en `db.escribir(...)`. Esa garantía ("cero filas no es éxito") la
-   * verifica lib/empresas/cliente.test.ts; acá solo se comprueba que estas dos funciones usan el
-   * cliente y no volvieron a un `.update()` suelto sin comprobar filas afectadas.
+   * `asignarEmpresa` y `cerrarProceso` migraron a `clienteConAmbito` en el Incremento 2 (Task 2),
+   * y las CINCO escrituras de los tres catálogos en el Incremento 3 (B3): ya no arman
+   * `.update(...).select('id')` + `aplicarAmbito` + `errorDeEscrituraAcotada` a mano, delegan las
+   * tres cosas en `db.escribir(...)` o `db.borrar(...)`.
+   *
+   * La propiedad no cambió, cambió dónde se verifica. «Cero filas no es éxito» y «el WHERE lleva
+   * el ámbito» los garantiza el envoltorio, y los prueba lib/empresas/cliente.test.ts una sola vez
+   * para todas. Acá se comprueba lo que sigue siendo de ESTAS funciones: que la escritura pasa por
+   * el cliente y sobre la tabla que corresponde, y no volvió a ser un `.update()` suelto.
+   *
+   * Que no quede duda de qué se perdería si alguien «simplifica» esto a un `.update()`: un update
+   * acotado que no encuentra la fila devuelve `error: null`, así que la acción contestaría
+   * `{ ok: true }` sobre una escritura que nunca ocurrió.
    */
   const CASOS_CLIENTE = [
-    ['acciones', 'asignarEmpresa'],
-    ['procesos', 'cerrarProceso'],
+    ['acciones', 'asignarEmpresa', 'db.escribir(', "'employees'"],
+    ['procesos', 'cerrarProceso', 'db.escribir(', "'employees'"],
+    ['acciones', 'actualizarDepartamento', 'db.escribir(', "'rrhh_departamentos'"],
+    ['acciones', 'fusionarDepartamentos', 'db.escribir(', "'rrhh_departamentos'"],
+    ['acciones', 'actualizarPuesto', '.escribir(', "'rrhh_puestos'"],
+    ['acciones', 'eliminarPuesto', '.borrar(', "'rrhh_puestos'"],
+    ['acciones', 'actualizarCentroCosto', '.escribir(', "'rrhh_centros_costo'"],
   ] as const
 
-  it.each(CASOS_CLIENTE)('%s · %s usa db.escribir sobre employees', (archivo, nombre) => {
-    // Dos checks separados y no uno cruzando el salto de línea: el archivo es CRLF y
-    // `db.escribir(` y `'employees'` caen en líneas distintas en cerrarProceso.
+  it.each(CASOS_CLIENTE)('%s · %s escribe por el cliente con ámbito', (archivo, nombre, verbo, tabla) => {
+    // Dos checks separados y no uno cruzando el salto de línea: el archivo es CRLF y el verbo y la
+    // tabla caen en líneas distintas en cerrarProceso y en actualizarCentroCosto.
     const cuerpo = cuerpoDe(FUENTES[archivo], nombre)
-    expect(cuerpo, `${nombre} no usa db.escribir`).toContain('db.escribir(')
-    expect(cuerpo, `${nombre} no escribe sobre 'employees'`).toContain("'employees'")
+    expect(cuerpo, `${nombre} no usa ${verbo}`).toContain(verbo)
+    expect(cuerpo, `${nombre} no escribe sobre ${tabla}`).toContain(tabla)
+  })
+
+  it.each(CASOS_CLIENTE)('%s · %s no volvió a un update suelto', (archivo, nombre) => {
+    // El `.update(` y el `.delete(` sueltos son justo lo que el cliente reemplazó. Dos de estas
+    // funciones SÍ tienen un `.update()` directo —los UPDATE masivos por `departamento_id`, que
+    // es una FK y no la PK, y que ningún verbo del cliente cubre—, así que lo que se prohíbe es
+    // el update sobre la tabla del CATÁLOGO, no cualquier update.
+    const cuerpo = cuerpoDe(FUENTES[archivo], nombre)
+    for (const tabla of ['rrhh_departamentos', 'rrhh_puestos', 'rrhh_centros_costo']) {
+      expect(cuerpo, `${nombre} volvió a tocar ${tabla} sin el cliente`).not.toContain(`from('${tabla}')`)
+    }
   })
 
   it('las dos hermanas que ya lo hacían por lectura previa siguen haciéndolo', () => {
@@ -185,9 +190,24 @@ describe('crear un catálogo lo crea en la empresa del ÁMBITO, no en la princip
     // el departamento en MPL Asesores —en silencio— y después no lo veía, porque `getDepartamentos`
     // filtra por ámbito.
     const cuerpo = cuerpoDe(FUENTES.acciones, nombre)
-    antesQue(cuerpo, 'empresaDelAmbito(permitido.ambito)', '.insert({', nombre)
-    expect(cuerpo, `${nombre} no escribe la empresa que resolvió`)
-      .toContain('empresa_id: empresa.empresaId')
+    antesQue(cuerpo, 'empresaDelAmbito(permitido.ambito)', 'insertarEnEmpresa(', nombre)
+    expect(cuerpo, `${nombre} no le pasa al verbo la empresa que resolvió`)
+      .toContain('empresa.empresaId')
+    // Desde B3 el alta va por `insertarEnEmpresa`, que PONE la empresa y vuelve a comprobarla
+    // contra el ámbito. Por eso el cuerpo ya no escribe `empresa_id:` a mano: la línea que antes
+    // era la garantía ahora sería una que el envoltorio pisa igual.
+    expect(cuerpo, `${nombre} volvió a escribir empresa_id a mano`).not.toContain('empresa_id:')
+    expect(cuerpo, `${nombre} volvió a un .insert() suelto`).not.toContain('.insert({')
+  })
+
+  it.each(CREAR)('%s usa insertarEnEmpresa y NO insertar, que lanzaría en consolidado', nombre => {
+    // `insertar` llama a `empresaParaEscribir`, que LANZA con un ámbito de varias empresas. Acá el
+    // consolidado ya se resolvió arriba con `empresaDelAmbito`, que lo convierte en el cartel rojo
+    // de la pantalla (ver el caso de abajo). Usar `insertar` devolvería esa explosión cruda y
+    // desharía justamente lo que ese helper existe para evitar.
+    const cuerpo = cuerpoDe(FUENTES.acciones, nombre)
+    expect(cuerpo).toContain('insertarEnEmpresa(')
+    expect(cuerpo, `${nombre} usa el verbo que lanza en consolidado`).not.toMatch(/\.insertar\(/)
   })
 
   it.each(CREAR)('%s ya no recibe empresa_id del cliente', nombre => {

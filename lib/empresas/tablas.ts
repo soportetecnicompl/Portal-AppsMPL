@@ -76,6 +76,19 @@ export const TABLAS_CON_EMPRESA = [
   'rrhh_periodos_vacaciones',
   'rrhh_comentarios',
   'rrhh_avisos_enviados',
+  // Los tres catálogos de RRHH (departamentos, puestos y centros de costo). Son los más viejos de
+  // esta lista y entran los últimos, que es justamente el problema que cierran: tienen `empresa_id`
+  // NOT NULL desde el Incremento 1 (20260910000000_multiempresa_cimientos.sql:201-203) y aun así
+  // el guardián no los miraba, porque el guardián solo mira lo que está acá. En ese hueco ya había
+  // entrado una consulta sin filtro —`directorio-server.ts` leía los dos catálogos ENTEROS, de
+  // todas las empresas—, y nadie se enteró.
+  //
+  // Lo que se ve hoy no es fuga de datos personales (id y nombre de un puesto), pero sí es un
+  // desplegable donde se podía elegir el departamento de otra empresa. Lo que importa más es lo
+  // otro: era la puerta por la que iba a entrar la próxima consulta sin filtro, en silencio.
+  'rrhh_departamentos',
+  'rrhh_puestos',
+  'rrhh_centros_costo',
 ] as const
 
 /**
@@ -150,6 +163,9 @@ const IDENTIDAD_DE_LA_TABLA: Record<TablaConEmpresa, Identidad> = {
   rrhh_periodos_vacaciones: ID,
   rrhh_comentarios: ID,
   rrhh_avisos_enviados: { columna: 'clave' },
+  rrhh_departamentos: ID,
+  rrhh_puestos: ID,
+  rrhh_centros_costo: ID,
 }
 
 /** La columna por la que se identifica una fila de la tabla, o LANZA si la tabla no tiene una. */
@@ -371,12 +387,24 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // consulta con tabla literal que contar. Lo que sí es cierto es que esas tres tablas (que hoy no
   // están en `TABLAS_CON_EMPRESA`) se leen ahí SIN ámbito, filtradas solo por alcance y por el
   // conjunto de ids de `getColaboradores(ámbito, alcance)`. Las incapacidades, que sí son de tenant,
-  // se sacaron del helper y van por `clienteConAmbito`. TEMPORAL: el PR 2 migra esas tres tablas, quita
-  // el helper y con él esta entrada — sin ella el guardián pasa a verificar el archivo como cualquier otro.
+  // se sacaron del helper y van por `clienteConAmbito`, y desde el Incremento 3 también
+  // `nombresDeDepartamentos`, que era la única consulta de ese archivo con la tabla ESCRITA —por eso
+  // el 0 sigue siendo 0 después de que los tres catálogos entraran a la lista—. TEMPORAL: el PR 2
+  // migra esas tres tablas, quita el helper y con él esta entrada — sin ella el guardián pasa a
+  // verificar el archivo como cualquier otro.
   { ruta: 'lib/rrhh/analitica/analitica-server.ts', apariciones: 0 },
   //
   //
   // Las seis tablas de ausencias (Incremento 3, PR 1) ya no tienen ninguna exención: no queda un solo
   // `.from()` directo sobre ellas fuera de `lib/empresas/cliente.ts`. Una consulta nueva a cualquiera
   // de las seis en un archivo que no esté en esta lista rompe el guardián.
+  //
+  // Los TRES CATÁLOGOS (Incremento 3, B3) tampoco tienen ninguna: las catorce consultas que había
+  // —tres lecturas de catálogo, dos del directorio, cuatro de fichas y constancias, una de la
+  // analítica y las cinco escrituras de `actions.ts`, más las tres altas— se migraron todas. Las
+  // altas van por `insertarEnEmpresa` y no por `insertar`, porque `insertar` llama a
+  // `empresaParaEscribir`, que LANZA en consolidado, y las tres acciones resuelven el consolidado
+  // antes con `empresaDelAmbito`, que lo convierte en el cartel rojo de la pantalla. Ninguna de las
+  // cuentas de arriba se movió por esta migración: ese 3 de `lib/rrhh/actions.ts` sigue siendo el de
+  // `employees` y `activity_log`, y el 1 de `constancia-server.ts` el de `nombreDelEmisor`.
 ]

@@ -1,6 +1,6 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
-import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
+import { type Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { columnasPuesto, marcarCompensacion, type PuestoBase, type PuestoCompensacion, type PuestoVisible } from './compensacion'
 import type { CentroCosto, Departamento } from './types'
@@ -46,8 +46,7 @@ export async function getDepartamentos(
   ambito: Ambito,
   opciones: { incluirInactivos?: boolean } = {},
 ): Promise<Departamento[]> {
-  let q = getSupabase().from('rrhh_departamentos').select(COLUMNAS_DEPARTAMENTO)
-  q = aplicarAmbito(q, ambito)
+  let q = clienteConAmbito(ambito).tabla('rrhh_departamentos', COLUMNAS_DEPARTAMENTO)
   if (!opciones.incluirInactivos) q = q.eq('activo', true)
   const { data, error } = await q.order('nombre')
   if (error) throw new Error(`No se pudieron leer los departamentos: ${error.message}`)
@@ -64,8 +63,7 @@ export async function getCentrosCosto(
   ambito: Ambito,
   opciones: { incluirInactivos?: boolean } = {},
 ): Promise<CentroCosto[]> {
-  let q = getSupabase().from('rrhh_centros_costo').select(COLUMNAS_CENTRO_COSTO)
-  q = aplicarAmbito(q, ambito)
+  let q = clienteConAmbito(ambito).tabla('rrhh_centros_costo', COLUMNAS_CENTRO_COSTO)
   if (!opciones.incluirInactivos) q = q.eq('activo', true)
   const { data, error } = await q.order('codigo')
   if (error) throw new Error(`No se pudieron leer los centros de costo: ${error.message}`)
@@ -91,8 +89,7 @@ export async function getPuestos(
   puedeVerCompensacion: boolean,
   opciones: { incluirInactivos?: boolean } = {},
 ): Promise<PuestoVisible[]> {
-  let q = getSupabase().from('rrhh_puestos').select(columnasPuesto(puedeVerCompensacion))
-  q = aplicarAmbito(q, ambito)
+  let q = clienteConAmbito(ambito).tabla('rrhh_puestos', columnasPuesto(puedeVerCompensacion))
   if (!opciones.incluirInactivos) q = q.eq('activo', true)
   const { data, error } = await q.order('nombre')
   if (error) throw new Error(`No se pudieron leer los puestos: ${error.message}`)

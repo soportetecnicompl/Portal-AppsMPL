@@ -1,5 +1,4 @@
 import 'server-only'
-import { getSupabase } from '@/lib/supabase/server'
 import { normalizarEmail } from './alcance'
 import type { Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
@@ -55,7 +54,6 @@ const COLUMNAS =
 const LIMITE = 2000
 
 export async function getDirectorio(ambito: Ambito, miEmail: string): Promise<DirectorioPersona[]> {
-  const sb = getSupabase()
   const db = clienteConAmbito(ambito)
 
   const qPersonas = db.tabla('employees', COLUMNAS)
@@ -65,10 +63,16 @@ export async function getDirectorio(ambito: Ambito, miEmail: string): Promise<Di
 
   const [{ data, error }, { data: puestos }, { data: departamentos }] = await Promise.all([
     qPersonas,
-    // Los catálogos ENTEROS, incluidos los inactivos: alguien puede seguir apuntando a un puesto
-    // desactivado, y el directorio tiene que poder nombrarlo en vez de dejar el renglón en blanco.
-    sb.from('rrhh_puestos').select('id,nombre'),
-    sb.from('rrhh_departamentos').select('id,nombre'),
+    // Los catálogos de la EMPRESA, enteros: incluidos los inactivos, porque alguien puede seguir
+    // apuntando a un puesto desactivado y el directorio tiene que poder nombrarlo en vez de dejar
+    // el renglón en blanco. Hasta el 2026-11-21 estas dos iban por `getSupabase().from()` y traían los
+    // catálogos de TODAS las empresas; ahora van por `db`, como las personas.
+    //
+    // Siguen siendo DOS lecturas sueltas con el cruce en memoria de más abajo, y eso no es un
+    // descuido: ver la cabecera. Un embebido `puesto:rrhh_puestos(nombre)` falla SIEMPRE con
+    // PGRST201 porque hay dos FKs entre `employees` y cada catálogo, y el directorio no cargaba.
+    db.tabla('rrhh_puestos', 'id,nombre'),
+    db.tabla('rrhh_departamentos', 'id,nombre'),
   ])
 
   if (error) throw new Error(`No se pudo leer el directorio: ${error.message}`)

@@ -157,7 +157,7 @@ export async function getAnalitica(
   }
 
   // Los nombres de departamento salen del padrón ya leído: un departamento sin nadie no aparece.
-  const nombresDepartamento = await nombresDeDepartamentos(cliente, personas.map(p => p.departamento_id))
+  const nombresDepartamento = await nombresDeDepartamentos(ambito, personas.map(p => p.departamento_id))
 
   const datos = armarAnalitica({
     hoy, rango, comparar,
@@ -201,12 +201,20 @@ export async function getAnalitica(
   return { ...datos, detalle, saldosEnError: saldosDeLaFoto.enError }
 }
 
+/**
+ * Los nombres de los departamentos que aparecen en la foto.
+ *
+ * Va por el cliente con ámbito desde el Incremento 3: `rrhh_departamentos` entró a
+ * `TABLAS_CON_EMPRESA`. Los ids ya vienen de personas leídas con ámbito, así que el filtro no
+ * cambia lo que sale — lo que cambia es que ahora el guardián lo ve, y este archivo puede seguir
+ * declarando CERO apariciones en `ARCHIVOS_EXENTOS`.
+ */
 async function nombresDeDepartamentos(
-  cliente: ClienteRrhh, ids: readonly (string | null)[],
+  ambito: Ambito, ids: readonly (string | null)[],
 ): Promise<Map<string, string>> {
   const unicos = [...new Set(ids.filter((i): i is string => !!i))]
   if (unicos.length === 0) return new Map()
-  const { data, error } = await cliente.from('rrhh_departamentos').select('id,nombre').in('id', unicos)
+  const { data, error } = await clienteConAmbito(ambito).tabla('rrhh_departamentos', 'id,nombre').in('id', unicos)
   if (error) throw new Error(`No se pudieron leer los departamentos para la analítica: ${error.message}`)
   return new Map(((data ?? []) as unknown as { id: string; nombre: string }[]).map(d => [d.id, d.nombre]))
 }
