@@ -173,6 +173,11 @@ describe('aprobarPermisoEn: la empresa de los días', () => {
   })
 
   it('en consolidado aprueba igual: lee con el ámbito del actor y escribe solo en la empresa del trámite', async () => {
+    // OJO: esto NO quiere decir que desde la pantalla se pueda aprobar en consolidado. Desde el
+    // 2026-11-21 `aprobarTramite` (admin-actions.ts) rechaza el consolidado antes de leer nada: el
+    // cerrojo está en la ACCIÓN. Este test fija que la capa server es correcta igual, que es la red
+    // por si ese cerrojo se quita alguna vez, y la razón por la que el cerrojo no se puso acá:
+    // puesto abajo, `aprobarPermisoEn` lanzaría a mitad de camino sobre un trámite ya tocado.
     lecturasAusencias([], FECHAS.map(f => ausencia(f)), [ausencia('2026-10-23')])
     const r = await s.aprobarPermisoEn({
       ambito: ambitoVarias([EMP, EMP_AISA]), tramite: fila({ tipo: 'permiso_especial', datos: DATOS }),
@@ -374,6 +379,8 @@ describe('borrarDiasDePermiso', () => {
 
   it('en consolidado borra, pero solo en la empresa del trámite', async () => {
     // `borrarDonde` lanza con un ámbito de varias empresas: el borrado va por el de la empresa del trámite.
+    // Como el de arriba: desde la pantalla no se llega acá en consolidado —`cancelarTramite` y
+    // `rechazarTramite` lo rechazan antes—, pero la capa server sigue siendo correcta por su cuenta.
     await s.borrarDiasDePermiso(ambitoVarias([EMP, EMP_AISA]), { id: T1, empresa_id: EMP_AISA })
     expect(doble.de('rrhh_ausencias', 'delete')[0]!.filtros).toEqual([`eq:tramite_id=${T1}`, `eq:empresa_id=${EMP_AISA}`])
     expect(consola).not.toHaveBeenCalled()

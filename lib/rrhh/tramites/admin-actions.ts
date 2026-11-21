@@ -1,6 +1,7 @@
 'use server'
 import { revalidatePath } from 'next/cache'
 import { after } from 'next/server'
+import { motivoSinEmpresaActiva } from '@/lib/empresas/ambito'
 import { miColaboradorId, requireRrhhPerms, type ContextoRrhh } from '@/lib/rrhh/guard'
 import { puedeResolverTramites } from '@/lib/rrhh/permissions'
 import { fechaEnHonduras } from '@/lib/fechas'
@@ -36,6 +37,23 @@ import { esConstancia, type FilaTramite } from './tipos'
  * Un solo update con `estado = 'pendiente'` en el WHERE y todos los campos de la resolución: si otra
  * persona de RRHH lo resolvió entre la lectura y la escritura, se tocan cero filas y se dice
  * "cambió mientras tanto".
+ *
+ * ── En consolidado no se resuelve ──
+ * `aprobarTramite` y `rechazarTramite` llaman a `motivoSinEmpresaActiva` después del guard y del
+ * parseo, y ANTES de leer el trámite: la franja del consolidado dice «solo lectura» y aprobar es lo
+ * más irreversible del módulo. El cerrojo va en la ACCIÓN y no en la capa server a propósito:
+ * `aprobarPermisoEn` y `emitirConstanciaEn` siguen siendo correctas con un ámbito consolidado
+ * —sacan la empresa de la fila ya leída con ámbito— y ponerlo abajo las dejaría lanzando a mitad de
+ * camino sobre un trámite ya tocado. Sus tests de consolidado siguen en pie por eso.
+ *
+ * Dos cosas de este archivo NO llevan cerrojo, y ninguna es un olvido:
+ *
+ *  - `vistaPreviaConstancia` es una LECTURA (no gasta número ni escribe), y el consolidado es de
+ *    lectura.
+ *  - `crearPlantillaConstancia` y `activarPlantillaConstancia` escriben en `rrhh_tramite_plantillas`,
+ *    que es GLOBAL por diseño: no tiene `empresa_id` (como las políticas), y el membrete de cada
+ *    empresa sale de `rrhh_empresas` al emitir. La franja promete «solo lectura» sobre los datos de
+ *    una empresa; una tabla que no es de ninguna no entra en esa promesa. Su puerta es quién llama.
  *
  * Este archivo solo exporta acciones async.
  */
@@ -84,6 +102,11 @@ export async function aprobarTramite(id: string, resolucion: unknown): Promise<{
   if (!esUuid(id)) return NO_EXISTE
   const r = resolucionSchema.safeParse(resolucion ?? '')
   if (!r.success) return { ok: false, error: primerError(r.error) }
+  // En consolidado no se aprueba (ver la cabecera). Aprobar es lo MÁS irreversible del módulo
+  // —materializa días en el calendario, gasta un número de constancia, emite un PDF— así que es
+  // justo lo que la franja no puede estar prometiendo en falso. Antes de leer nada.
+  const sinEmpresa = motivoSinEmpresaActiva(g.ctx.ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
   const t = await getTramite(g.ctx.ambito, id)
   if (!t) return NO_EXISTE
   const d = puedeResolver(t, 'aprobada', g.actor)
@@ -123,6 +146,9 @@ export async function rechazarTramite(id: string, motivo: unknown): Promise<Resu
   if (!esUuid(id)) return NO_EXISTE
   const r = motivoRechazoSchema.safeParse(motivo ?? '')
   if (!r.success) return { ok: false, error: primerError(r.error) }
+  // Rechazar también escribe: un update y, en un permiso especial, el borrado de los días sobrantes.
+  const sinEmpresa = motivoSinEmpresaActiva(g.ctx.ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
   const t = await getTramite(g.ctx.ambito, id)
   if (!t) return NO_EXISTE
   const d = puedeResolver(t, 'rechazada', g.actor)

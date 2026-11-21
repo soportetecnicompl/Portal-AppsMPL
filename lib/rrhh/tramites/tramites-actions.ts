@@ -54,6 +54,26 @@ import {
  * La única limpieza es DESPUÉS de cancelar y solo en un permiso especial: los días que hayan quedado
  * de una aprobación que no llegó (`borrarDiasDePermiso`); un permiso cancelado nunca tuvo días legítimos.
  *
+ * ── En consolidado NINGUNA de estas acciones escribe ──
+ * Ni crear, ni preparar la subida de un adjunto, ni cancelar, ni comentar: la franja del consolidado
+ * dice «solo lectura» y es la misma que ven IT Manager y RRHH. Cada acción que escribe llama a
+ * `motivoSinEmpresaActiva` después del guard y de las validaciones puras, y ANTES de leer o escribir
+ * nada — la misma regla y la misma posición que solicitudes, incapacidades, comentarios, etapas y
+ * permisos guiados.
+ *
+ * Hasta el 2026-11-21 Trámites era el único módulo de RRHH a medias: de sus cinco escrituras solo
+ * `comentarTramite` tenía el cerrojo, así que en consolidado se podía APROBAR un trámite —irreversible:
+ * materializa días en `rrhh_ausencias` y emite una constancia con número y PDF— y no se podía
+ * COMENTARLO. La franja decía una cosa y el módulo hacía otra.
+ *
+ * El cerrojo va en la ACCIÓN y no en la capa server, y eso es deliberado: `aprobarPermisoEn`,
+ * `borrarDiasDePermiso` y `emitirConstanciaEn` siguen aceptando un ámbito consolidado y funcionando
+ * bien, porque sacan la empresa de la fila del trámite ya leída con ámbito. Ponerlo abajo las dejaría
+ * lanzando a mitad de camino sobre un trámite ya tocado. La puerta es la acción.
+ *
+ * Las LECTURAS no llevan cerrojo, y tampoco es un olvido: `descargarDocumentoTramite` es una lectura
+ * y el consolidado es de lectura.
+ *
  * ── Consola ──
  * Solo el mensaje de la base: ni ids, ni correos, ni el texto del trámite.
  *
@@ -128,6 +148,11 @@ export async function crearTramite(
   const p = nuevoTramiteSchema.safeParse(entrada)
   if (!p.success) return { ok: false, error: primerError(p.error) }
   const nuevo = p.data
+  // En consolidado no se crea (ver la cabecera). Va acá, después de las validaciones puras y ANTES
+  // del adjunto: comprobarlo consulta el bucket y la tabla de documentos, y no se paga una lectura
+  // por algo que se va a rechazar igual.
+  const sinEmpresa = motivoSinEmpresaActiva(g.ctx.ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
 
   // El adjunto: forma y pertenencia del path ANTES de preguntarle al bucket; después, el objeto real.
   let adj: Adjunto | null = null
@@ -205,6 +230,11 @@ export async function crearUrlAdjuntoTramite(
   if (!g.ok) return g
   const a = archivoLibreSchema.safeParse({ nombre, tipoMime, bytes })
   if (!a.success) return { ok: false, error: primerError(a.error) }
+  // En consolidado tampoco se prepara la subida: es el primer paso de crear un trámite, y dejar
+  // subir el archivo para después rechazar el trámite deja basura en el bucket y hace creer que
+  // faltó poco. Se rechaza en la puerta, con el mismo mensaje.
+  const sinEmpresa = motivoSinEmpresaActiva(g.ctx.ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
   // El path lo decide el SERVIDOR, en la carpeta de la persona de la sesión: si lo propusiera el
   // cliente, la comprobación de pertenencia de `crearTramite` sería teatro.
   const path = rutaDocumento(g.employeeId, a.data.nombre, randomUUID())
@@ -220,6 +250,9 @@ export async function cancelarTramite(id: string): Promise<Resultado> {
   const g = await exigirPersona()
   if (!g.ok) return g
   if (!esUuid(id)) return NO_EXISTE
+  // Cancelar es un update, y en consolidado no se escribe. Antes de leer nada.
+  const sinEmpresa = motivoSinEmpresaActiva(g.ctx.ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
   const t = await getTramiteDe(g.ctx.ambito, id, g.employeeId)
   if (!t) return NO_EXISTE
   const d = puedeCancelar(t, g.actor)
@@ -240,8 +273,7 @@ export async function comentarTramite(id: string, texto: string): Promise<Result
   if (!esUuid(id) || typeof texto !== 'string') return NO_EXISTE
   // En consolidado NO se comenta, como en las solicitudes y las incapacidades: la franja dice «solo
   // lectura» y `borrarComentario` también rechaza ahí, así que dejar comentar sería poder escribir
-  // algo que después no se puede borrar. Va antes de leer nada. El resto de Trámites sí escribe en
-  // consolidado (`insertarEnEmpresa`): esa asimetría queda anotada como pendiente, no se resuelve acá.
+  // algo que después no se puede borrar. Va antes de leer nada.
   const sinEmpresa = motivoSinEmpresaActiva(s.ctx.ambito)
   if (sinEmpresa) return { ok: false, error: sinEmpresa }
   const t = await getTramite(s.ctx.ambito, id)

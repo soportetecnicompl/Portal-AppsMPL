@@ -1019,7 +1019,7 @@ Cierra H7. Hoy el modulo es mitad y mitad: de las cinco escrituras, solo comenta
 
 **Files:** `lib/rrhh/tramites/tramites-actions.ts`, `lib/rrhh/tramites/admin-actions.ts`, `lib/rrhh/tramites/tramites-actions.test.ts`, `lib/rrhh/tramites/admin-actions.test.ts`, `lib/rrhh/tramites/permiso-server.test.ts`, `components/empresas/franja-empresa.tsx`, `PENDIENTES.md`
 
-- [ ] **Hecho cuando:** npx vitest run lib/rrhh/tramites/ (los cinco casos nuevos en verde y permiso-server.test.ts:175 y :375 TAMBIEN, sin cambios de comportamiento) && grep -c 'motivoSinEmpresaActiva' lib/rrhh/tramites/tramites-actions.ts (tiene que dar 5: el import mas cuatro usos) && grep -c 'motivoSinEmpresaActiva' lib/rrhh/tramites/admin-actions.ts (tiene que dar 3: el import mas dos usos) && npx vitest run
+- [x] **Hecho cuando:** npx vitest run lib/rrhh/tramites/ (los cinco casos nuevos en verde y permiso-server.test.ts:175 y :375 TAMBIEN, sin cambios de comportamiento) && grep -c 'motivoSinEmpresaActiva' lib/rrhh/tramites/tramites-actions.ts (tiene que dar 5: el import mas cuatro usos) && grep -c 'motivoSinEmpresaActiva' lib/rrhh/tramites/admin-actions.ts (tiene que dar 3: el import mas dos usos) && npx vitest run
 
 *9 pasos y 2 corrección(es) en el detalle → `2026-11-20-plan-maestro-detalle.md`, Task B6.*
 

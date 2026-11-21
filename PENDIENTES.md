@@ -1830,9 +1830,19 @@ después del paso 5 dice FALLA con 0 de 6, que es lo correcto.
     peor efecto es un omitido (`ya_avisado`) contado por la vía tardía, la de la reserva, y no por la
     temprana.
   - El cliente ya tiene `range()`, así que paginar con un `order` único es viable.
-- **El módulo de Trámites escribe en consolidado.** `crearTramiteEn`, `registrarAdjuntoEn`,
-  `cancelarTramite` y las acciones de resolver (`aprobarTramite` y las demás) no piden
-  `motivoSinEmpresaActiva`. En este PR se alineó solo `comentarTramite`, así que el módulo quedó mitad
+- **~~El módulo de Trámites escribe en consolidado.~~ ✅ resuelto el 2026-11-21.** `crearTramite`,
+  `crearUrlAdjuntoTramite`, `cancelarTramite`, `aprobarTramite` y `rechazarTramite` llaman ahora a
+  `motivoSinEmpresaActiva` después del guard y de las validaciones puras, y antes de leer nada: el
+  módulo dejó de ser el único de RRHH a medias. El cerrojo va en la ACCIÓN y no en la capa server
+  —`aprobarPermisoEn`, `borrarDiasDePermiso` y `emitirConstanciaEn` siguen siendo correctas con un
+  ámbito consolidado, y ponerlo abajo las dejaría lanzando a mitad de camino sobre un trámite ya
+  tocado—. Las lecturas (`descargarDocumentoTramite`, `vistaPreviaConstancia`) no llevan cerrojo
+  porque el consolidado es de lectura, y las dos acciones de plantillas tampoco porque
+  `rrhh_tramite_plantillas` es GLOBAL por diseño: no tiene `empresa_id`, así que no entra en lo que
+  la franja promete. Lo que sigue abajo es el diagnóstico de entonces.
+  `crearTramiteEn`, `registrarAdjuntoEn`,
+  `cancelarTramite` y las acciones de resolver (`aprobarTramite` y las demás) no pedían
+  `motivoSinEmpresaActiva`. En aquel PR se alineó solo `comentarTramite`, así que el módulo quedó mitad
   y mitad. **Consecuencia:** la franja del consolidado dice «solo lectura», pero en esas acciones nada
   hace cumplirlo. Y el hueco **no es solo del módulo de Trámites: alcanza a una tabla de este PR**:
   aprobar un permiso especial en consolidado materializa filas en `rrhh_ausencias` (una por día
