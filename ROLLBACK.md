@@ -88,6 +88,32 @@ select a.id, a.employee_id, a.empresa_id, e.empresa_id as empresa_de_la_persona
 
 ---
 
+## Una tercera trampa, que todavía NO existe pero va a existir
+
+`20261121000002_rrhh_expediente_empresa_quitar_default.sql` quita el default temporal de
+`empresa_id` en las cinco tablas del expediente. **Hoy no está aplicada** (ver el registro de
+migraciones), así que la tabla de arriba sigue teniendo dos trampas y no tres.
+
+El día que se corra —después del deploy del PR 2A— nace la tercera, idéntica a las otras dos:
+volver a un commit anterior a ese deploy deja al código viejo sin poder dar de alta un contrato,
+un documento del expediente, un movimiento, un documento de contrato ni una plantilla, con el
+mismo mensaje:
+
+```
+null value in column "empresa_id" violates not-null constraint
+```
+
+El reverso es volver a correr `20261121000001_rrhh_expediente_empresa.sql`, cuyo paso 7 reinstala
+el default. No hay un `reverso-*.sql` aparte por eso: el archivo de ida ya es el de vuelta, y su
+cabecera lo dice.
+
+**Esto no es teórico: pasó el 2026-11-21.** Ese archivo se corrió por error junto con la migración,
+con el código viejo sirviendo tráfico, y las altas del expediente quedaron rotas hasta que se
+repuso el default. Se detectó por el chequeo 8 del verificador. Desde entonces el archivo lleva un
+freno que lo obliga a declarar explícitamente que el PR 2A está desplegado.
+
+---
+
 ## La migración que NO tiene reverso, y no es un olvido
 
 `20261121000000_nomina_catalogo_rls.sql` enciende RLS y acota los permisos de las cuatro tablas

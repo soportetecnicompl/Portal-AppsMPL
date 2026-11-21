@@ -40,7 +40,39 @@
 -- "empresa_id" of relation ... does not exist`, y por estar todo en una transacción no deja nada
 -- a medias.
 
+-- ============================================================
+-- FRENO DELIBERADO — leer esto antes de correr
+-- ============================================================
+-- El 2026-11-21 este archivo se corrió por error, el mismo día que 20261121000001 y con el código
+-- del PR 2A todavía sin escribir. El efecto fue inmediato y silencioso: con `empresa_id` en NOT
+-- NULL y sin default, el código VIEJO —que no escribe esa columna— dejó de poder dar de alta un
+-- contrato, un documento del expediente, un movimiento, un documento de contrato o una plantilla.
+-- Se detectó porque el chequeo 8 del verificador dijo FALLA, y se reparó volviendo a correr
+-- 20261121000001, que reinstala el default.
+--
+-- Nada se perdió, pero la ventana existió. Por eso ahora hay un freno: este archivo NO corre
+-- solo. Hay que declarar explícitamente que el PR 2A ya está desplegado, descomentando la línea
+-- de abajo y corriéndola JUNTO con el resto del archivo.
+--
+-- No lo descomentes para «probar». Si el código nuevo no está sirviendo tráfico todavía, correr
+-- esto rompe las altas del expediente para todo el mundo hasta que alguien lo note.
+--
+-- La línea va DENTRO de la transacción y es `set local` a propósito: así el permiso dura esta
+-- corrida y nada más. Fuera del `begin`, un `set local` no tiene efecto y el freno seguiría
+-- negándose — comprobado.
+
 begin;
+
+-- ↓↓↓ DESCOMENTAR SOLO SI EL PR 2A YA ESTÁ DESPLEGADO ↓↓↓
+-- set local app.pr2a_desplegado = 'si';
+
+do $$
+begin
+  if current_setting('app.pr2a_desplegado', true) is distinct from 'si' then
+    raise exception
+      E'Este archivo va DESPUES del deploy del PR 2A, nunca antes.\nSi el codigo nuevo ya esta sirviendo trafico, descomenta la linea `set local app.pr2a_desplegado` del encabezado y corre todo junto.\nSi NO lo esta, no corras esto: dejaria sin poder dar de alta contratos, documentos, movimientos y plantillas hasta que se reponga el default con 20261121000001.';
+  end if;
+end $$;
 
 alter table rrhh_contratos            alter column empresa_id drop default;
 alter table rrhh_documentos           alter column empresa_id drop default;

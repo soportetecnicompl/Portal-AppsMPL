@@ -122,7 +122,7 @@ with chequeos as (
              and table_name in ('rrhh_contratos','rrhh_documentos','rrhh_movimientos',
                                 'rrhh_contratos_documento','rrhh_plantillas_contrato')),
          5,
-         'Sin el, entre el set not null y el deploy toda alta del expediente falla con el codigo viejo'
+         'FALLA aqui + PR 2A sin desplegar = las altas del expediente estan ROTAS: volve a correr 20261121000001, que lo reinstala'
 
   union all
   -- Solo significa algo si este verificador se corre JUNTO con la migracion: ver la cabecera.
