@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync } from 'node:fs'
 import { TABLAS_CON_EMPRESA } from '@/lib/empresas/tablas'
 import { TIPOS_NOTIFICACION } from './notificaciones'
+import { esCopiaDeConflicto } from '@/lib/copias-de-conflicto'
 
 /**
  * La migración de la campana, leída como texto (se prueba además en Docker). Los comentarios `--` se
@@ -32,7 +33,10 @@ describe('la migración de rrhh_notificaciones', () => {
     // Cada migración que suma un tipo recrea el CHECK entero: la que vale en la base es la de nombre
     // más alto (hoy la de permisos guiados, 20261023000000, con los 9 tipos).
     const ultima = readdirSync('supabase/migrations')
-      .filter((f) => /^\d{14}_.*\.sql$/.test(f))
+      // Ver lib/copias-de-conflicto.ts. Acá importa el orden, no solo el conteo: una copia
+      // `2026…_x-NEFI-PC.sql` pasa el patrón de arriba y puede quedar última al ordenar, y
+      // entonces el CHECK que esta prueba da por vigente sería el de una copia vieja.
+      .filter((f) => /^\d{14}_.*\.sql$/.test(f) && !esCopiaDeConflicto(f))
       .sort()
       .map((f) => tiposDelCheck(readFileSync(`supabase/migrations/${f}`, 'utf8')))
       .filter((t): t is string[] => t !== null)

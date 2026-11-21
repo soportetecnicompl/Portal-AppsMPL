@@ -36,11 +36,11 @@
 | `roles.at(-1)?.value ?? 'viewer'` es el rol por defecto al otorgar acceso | `users-view.tsx:132`, ordenado por `(portal_id, created_at)` en `queries.ts:46-49` | Los seeds existentes usan un `INSERT` multi-fila donde `now()` es constante en la transacción: con `created_at` empatado el orden es **indeterminado** en Postgres. El seed de rrhh debe fijar `created_at` explícitos y crecientes, con `colaborador` al final. |
 | `UNIQUE(user_id, portal_id)` en `user_portal_access` | `20240110000000_portal_users.sql:19` | Un solo rol por usuario por portal. El alcance no puede derivarse de la unión de varios roles. |
 | `PortalRole`, `DEFAULT_ROLES`, `PORTAL_ROLES`, `getPortalRoles()` son código muerto (cero imports) | `lib/portal-admin/types.ts:20-57` | Los roles de rrhh se crean **solo** por seed SQL. Tocar esos arrays es trabajo desperdiciado. |
-| `employees.email` y `portal_users.email` son ambos `text unique` **sin ninguna FK entre ellos** | `init.sql:11`, `portal_users.sql:5` | El correo normalizado es la única llave para resolver el alcance. `rrhh@mpl.hn` está en `employees` (`seed.sql:36`) pero **no** en `portal_users`. |
+| `employees.email` y `portal_users.email` son ambos `text unique` **sin ninguna FK entre ellos** | `init.sql:11`, `portal_users.sql:5` | El correo normalizado es la única llave para resolver el alcance. `rrhh@mpl.hn` está en `employees` (`supabase/seed.sql`) pero **no** en `portal_users`. |
 | `/portales/admin/*` exige `is_super_admin` estricto | `app/portales/admin/layout.tsx:13-14` | Solo `soportetecnico@mpl.hn` puede sembrar roles y dar el grant. Ningún `admin_rrhh` puede autoasignarse permisos. |
 | `getTickets()` y la página de costos nombran `dept` en un select anidado y devuelven `data ?? []` | `ticket-queries.ts:7`, `costs/page.tsx:10,13` | Si `dept` desapareciera, **no hay error**: la cola de tickets y el reporte de costos se muestran vacíos en silencio. Por eso `dept` se conserva y se rellena. |
 | `costs-view.tsx:116` agrupa por `a.employee?.dept \|\| 'Sin departamento'` | idem | Única lectura de `dept` que alimenta un cálculo. Hoy 31 de 44 empleados caen en "Sin departamento". |
-| Padrón real en `seed.sql`: **44 filas, 31 con `dept` vacío (70,5%)**, 13 con valor en 10 valores distintos, y `Producción` convive con `Producción TGA` | `seed.sql:7-51` | Un trigger que resuelva `dept → departamento_id` por nombre dejaría el 70% en NULL y haría match cruzado en "Producción". El backfill es un paso de datos de una pasada, no un trigger. |
+| Padrón real en `seed.sql`: **44 filas, 31 con `dept` vacío (70,5%)**, 13 con valor en 10 valores distintos, y `Producción` convive con `Producción TGA` | `supabase/seed.sql`-51` | Un trigger que resuelva `dept → departamento_id` por nombre dejaría el 70% en NULL y haría match cruzado en "Producción". El backfill es un paso de datos de una pasada, no un trigger. |
 | `dept` se escribe como **texto libre en dos `<input>`**, y `''` es el default del formulario y de la columna | `employees-view.tsx:66,636`; `onboarding-wizard.tsx:221-223` | Son dos formularios, no uno. Todo backfill debe tratar `''` y `NULL` como el mismo caso (`nullif(btrim(dept),'')`). |
 | `createEmployee(form as Omit<Employee,…>)` y `updateEmployee(selected.id, form)` | `employees-view.tsx:337,341` | El `as` y el paso de una **variable** apagan el chequeo de propiedades en exceso: el compilador **no** defiende ese formulario. El literal de `onboarding-wizard.tsx:83-91` sí. |
 | Realtime está suscrito a `employees` con `event:'*'` y dispara `router.refresh()` | `realtime-provider.tsx:13`, montado en `it-manager/layout.tsx` | El trigger debe ser `BEFORE` y mutar solo `NEW`. Un `AFTER` que haga `update employees` genera un segundo evento: doble refresh en todos los navegadores abiertos y riesgo de recursión. |
@@ -588,7 +588,7 @@ Las dos que nombran `dept` explícitamente son el punto ciego: si fallan, devuel
 - [ ] **Step 4: Puesta en marcha (requiere super admin)**
 
 Solo `soportetecnico@mpl.hn` puede hacerlo (`app/portales/admin/layout.tsx:13-14`):
-1. Crear la fila de `portal_users` para `rrhh@mpl.hn` (Michelle Ruiz). Ya está en `employees` (`seed.sql:36`) pero **no** en `portal_users`, así que hoy el módulo no tendría ni un usuario real. **Ver Pregunta Abierta 5.**
+1. Crear la fila de `portal_users` para `rrhh@mpl.hn` (la jefatura de RRHH). Ya está en `employees` (`supabase/seed.sql`) pero **no** en `portal_users`, así que hoy el módulo no tendría ni un usuario real. **Ver Pregunta Abierta 5.**
 2. Otorgarle acceso a RRHH y **subirla de `colaborador` a `admin_rrhh`** — el toggle asigna el mínimo privilegio por diseño.
 3. Entrar con ella y confirmar que la franja de rol dice "Administrador RRHH" en rojo.
 
@@ -613,7 +613,7 @@ Las cuatro que cambiaban código de este incremento ya están tomadas y aplicada
 
 Ninguna bloquea el arranque; las tres son de puesta en marcha o de convención.
 
-1. **La fila de `portal_users` para Michelle (`rrhh@mpl.hn`).** ¿Entra en este incremento o se hace después? Ya está en `employees` (`seed.sql:36`) pero no en `portal_users`, así que hasta que exista el módulo no tiene ni un usuario real. Solo un super admin puede crearla (Task 8, Step 4).
+1. **La fila de `portal_users` para la jefatura de RRHH (`rrhh@mpl.hn`).** ¿Entra en este incremento o se hace después? Ya está en `employees` (`supabase/seed.sql`) pero no en `portal_users`, así que hasta que exista el módulo no tiene ni un usuario real. Solo un super admin puede crearla (Task 8, Step 4).
 
 2. **¿Se acepta que `lib/rrhh/queries.ts` lance en vez de devolver `[]` cuando Supabase da error?** Rompe a propósito la convención del resto del repo, y la justificación es que ese patrón es justo el que hoy convertiría un error de esquema en una cola de tickets vacía sin mensaje. Si se acepta, vale anotarlo como el patrón para los módulos que vengan.
 

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { esCopiaDeConflicto } from '@/lib/copias-de-conflicto'
 
 /** Tests estructurales de la navegación móvil de RRHH: leen el fuente (tolerantes a CRLF). */
 const leer = (ruta: string) => readFileSync(ruta, 'utf8')
@@ -9,6 +10,8 @@ const sinComentarios = (s: string) =>
 
 function archivosFuente(dir: string): string[] {
   return readdirSync(dir).flatMap(nombre => {
+    // Ver lib/copias-de-conflicto.ts: las copias de OneDrive no son código del proyecto.
+    if (esCopiaDeConflicto(nombre)) return []
     const ruta = join(dir, nombre)
     if (statSync(ruta).isDirectory()) return archivosFuente(ruta)
     return /\.tsx?$/.test(ruta) ? [ruta] : []

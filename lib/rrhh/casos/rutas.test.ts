@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
+import { esCopiaDeConflicto } from '@/lib/copias-de-conflicto'
 
 /**
  * Las páginas de casos (lee el fuente). Su puerta es `requireCasos`, nunca `requireRrhhPerms` a secas
@@ -23,6 +24,8 @@ const leer = (f: string) => sinComentarios(readFileSync(f, 'utf8'))
 function paginas(dir: string): string[] {
   const salida: string[] = []
   for (const e of readdirSync(dir, { withFileTypes: true })) {
+    // Ver lib/copias-de-conflicto.ts: un `page-NEFI-PC.tsx` no es una ruta de Next.
+    if (esCopiaDeConflicto(e.name)) continue
     const ruta = join(dir, e.name)
     if (e.isDirectory()) salida.push(...paginas(ruta))
     else if (e.name === 'page.tsx') salida.push(relative('.', ruta).split(sep).join('/'))

@@ -279,9 +279,12 @@ create trigger a_rrhh_empresa_por_defecto before insert on employees
 -- ──────────────────────────────────────────────────────────────
 -- 8. Auditoría del backfill — correr esto y anotar el resultado
 -- ──────────────────────────────────────────────────────────────
--- Esperado contra el padrón de supabase/seed.sql:
+-- Esperado contra el padrón REAL de producción, que es de donde salieron estos números:
 --   ligados 13, sin_ligar 31, total 44, sin_empresa 0
 --   y 10 departamentos, con 'Producción' y 'Producción TGA' como filas SEPARADAS.
+-- (Antes esta nota citaba supabase/seed.sql. Ese archivo ya no trae el padrón real: el 2026-11-20
+--  se sintetizó conservando exactamente esta forma —44 filas, 13 con dept, las cuatro sedes, la
+--  fila inactiva y las dos con nota— justamente para que siga sirviendo de línea base.)
 -- Si en la nube los números difieren, ese es el inventario real que RRHH va a limpiar.
 --
 --   select count(*) filter (where departamento_id is not null) as ligados,

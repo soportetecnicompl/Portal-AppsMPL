@@ -27,7 +27,7 @@ Dos detalles del estado actual que vale la pena nombrar porque son oportunidad, 
 - **`employees.dept` es texto libre y está vacío en la mayoría de las filas.** Normalizarlo en un
   catálogo de departamentos con jefatura y centro de costo es requisito de RRHH — y de paso le
   da a IT Manager filtros y reportes por departamento que hoy no puede hacer.
-- **`rrhh@mpl.hn` (Michelle Ruiz, SPS, dept RRHH) ya está en `employees`.** La primera usuaria del
+- **`rrhh@mpl.hn` (la jefatura de RRHH, SPS, dept RRHH) ya está en `employees`.** La primera usuaria del
   módulo ya es una fila de la tabla que el módulo va a administrar.
 
 ---

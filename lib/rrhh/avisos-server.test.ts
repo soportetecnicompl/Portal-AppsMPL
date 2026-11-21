@@ -177,9 +177,13 @@ describe('el cron de avisos de vencimiento (ámbito null)', () => {
     expect(r.omitidos.filter(o => o.motivo === 'ya_avisado')).toEqual([])
     expect(r.fallidos).toHaveLength(2)
     expect(r.fallidos[0]!.error).toMatch(/no se mandó el correo/)
-    // El registro lleva el código y el mensaje de la base, nunca el correo de la persona.
+    // El registro lleva la etapa y nada más: ni el correo de la persona, ni el código ni el
+    // mensaje de la base. Un mensaje de Postgres puede traer la fila entera («Failing row
+    // contains (...)»), así que tampoco el código, que venía con él. Ver lib/rrhh/registro-avisos.ts.
     const texto = JSON.stringify(consola.mock.calls)
-    expect(texto).toContain('42703')
+    expect(texto).toContain('[avisos] falló: reserva')
+    expect(texto).not.toContain('42703')
+    expect(texto).not.toContain('does not exist')
     expect(texto).not.toContain('ana@mpl.hn')
   })
 
@@ -220,7 +224,7 @@ describe('el cron de avisos de vencimiento (ámbito null)', () => {
 
     // El doble devuelve cero filas tocadas: `borrar` lo cuenta como fallo.
     const texto = JSON.stringify(consola.mock.calls)
-    expect(texto).toContain('no se pudo liberar la reserva')
+    expect(texto).toContain('[avisos] falló: liberar-reserva')
     expect(texto).not.toContain('ana@mpl.hn')
   })
 })

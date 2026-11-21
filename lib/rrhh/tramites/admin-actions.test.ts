@@ -140,7 +140,7 @@ describe('los avisos de la resolución', () => {
     })
     doble.colas.set('employees', [
       { data: [{ id: ANA, first_name: 'Ana', last_name: 'Pérez', start_date: '2021-03-03', empresa_id: EMP, puesto_id: null, departamento_id: null, status: 'active', end_date: null }], error: null },
-      { data: [{ first_name: 'Michelle', last_name: 'Ruiz', email: 'rrhh@mpl.hn' }], error: null },
+      { data: [{ first_name: 'Marta', last_name: 'Rivera', email: 'rrhh@mpl.hn' }], error: null },
     ])
     doble.lecturas.set('rrhh_empresas', { data: [{ id: EMP, nombre: 'MPL', razon_social: 'Mercadeo y Publicidad Latina, S.A.' }], error: null })
     doble.lecturas.set('rrhh_contratos', { data: [{ salario_base: 98765, moneda: 'HNL' }], error: null })
@@ -353,7 +353,7 @@ describe('aprobarTramite', () => {
       })
       doble.colas.set('employees', [
         { data: [{ id: fila().employee_id, first_name: 'Ana', last_name: 'Pérez', start_date: '2021-03-03', empresa_id: EMP, puesto_id: null, departamento_id: null, status: 'active', end_date: null }], error: null },
-        { data: [{ first_name: 'Michelle', last_name: 'Ruiz', email: 'rrhh@mpl.hn' }], error: null },
+        { data: [{ first_name: 'Marta', last_name: 'Rivera', email: 'rrhh@mpl.hn' }], error: null },
       ])
       doble.lecturas.set('rrhh_empresas', { data: [{ id: EMP, nombre: 'MPL', razon_social: 'Mercadeo y Publicidad Latina, S.A.' }], error: null })
       doble.rpcRespuesta = { data: '2026-0001', error: null }

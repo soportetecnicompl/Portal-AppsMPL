@@ -1,5 +1,14 @@
 # Pendientes Fase 0 — todo en un solo documento
 
+> **Cómo volver atrás un deploy: [`ROLLBACK.md`](ROLLBACK.md), en la raíz.** Antes ese
+> procedimiento vivía en la línea 1710 de este archivo, que tiene más de 1800: a las once de la
+> noche no lo encontraba nadie.
+>
+> **Qué migraciones corrieron en la nube: [`docs/operacion/migraciones-corridas.md`](docs/operacion/migraciones-corridas.md).**
+> Se llena corriendo `supabase/migrations/verificar-estado-base.sql`, que contesta las 62 de una vez.
+
+
+
 Sigue estos pasos en orden. Los primeros 3 son rápidos (minutos), el último es más largo.
 
 ---
@@ -270,8 +279,8 @@ group by 1,2;
       cualquier rol deben verse **7 toggles de permiso, no 4**.
 - [ ] Abrir `/portales/admin/usuarios`. Debe cargar sin error (es el escenario del crash que se
       blindó) y RRHH debe aparecer en el bloque activo, ya no en "Próximamente".
-- [ ] Crear la fila de `portal_users` para **`rrhh@mpl.hn` (Michelle Ruiz)**. Ya está en
-      `employees` (`seed.sql:36`) pero **no** en `portal_users`, así que hoy el módulo no tiene
+- [ ] Crear la fila de `portal_users` para **`rrhh@mpl.hn` (la jefatura de RRHH)**. Ya está en
+      `employees` (el padrón de `supabase/seed.sql`) pero **no** en `portal_users`, así que hoy el módulo no tiene
       ni un usuario real.
 - [ ] Darle acceso a RRHH y **subirla de `colaborador` a `admin_rrhh`**: el toggle asigna el
       mínimo privilegio por diseño.

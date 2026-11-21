@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { esCopiaDeConflicto } from '@/lib/copias-de-conflicto'
 
 /**
  * Los recursos EMBEBIDOS de PostgREST, verificados contra las llaves foráneas de las migraciones.
@@ -43,7 +44,11 @@ function par(a: string, b: string): string {
 function fksPorPar(): Map<string, string[]> {
   const cuenta = new Map<string, string[]>()
 
-  const archivos = readdirSync(DIR_MIGRACIONES).filter(f => f.endsWith('.sql')).sort()
+  // El filtro de copias va acá y no después: una `..._tablas-NEFI-PC.sql` duplicaría las
+  // llaves foráneas de su original y el grafo saldría con pares ambiguos inventados.
+  const archivos = readdirSync(DIR_MIGRACIONES)
+    .filter(f => f.endsWith('.sql') && !esCopiaDeConflicto(f))
+    .sort()
 
   for (const archivo of archivos) {
     const sql = readFileSync(join(DIR_MIGRACIONES, archivo), 'utf8')
@@ -91,9 +96,30 @@ function sinComentarios(codigo: string): string {
   return codigo.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/[^\n]*$/gm, '')
 }
 
-/** Todos los `.ts` de lib, menos los tests. */
+/**
+ * Todos los `.ts` de lib, menos los tests.
+ *
+ * ── Cómo comprobar que el filtro de copias de conflicto sigue sirviendo ──
+ * Un filtro que no filtra nada se ve igual que uno que filtra bien: las dos veces sale verde.
+ * Para distinguirlos hace falta un archivo con veneno, no uno vacío (un `.ts` vacío pasa esta
+ * prueba con filtro y sin filtro, así que verificar con `touch` no verifica nada):
+ *
+ *   1. Crear `lib/rrhh/zzz-NEFI-PC.ts` con `sb.from('employees').select('id, d:rrhh_departamentos(nombre)')`
+ *      — ese par tiene dos llaves foráneas, y es justo el que da PGRST201.
+ *   2. `npx vitest run lib/rrhh/embebidos.test.ts` → tiene que salir VERDE: el filtro lo saltea.
+ *   3. Apagar la línea de `esCopiaDeConflicto` de abajo y correr otra vez → tiene que salir ROJA,
+ *      nombrando el archivo. Si sale verde, el veneno no era veneno y la comprobación no vale.
+ *   4. Volver a poner la línea y borrar el archivo.
+ *
+ * Corrido así el 2026-11-20: verde con filtro (7 de 7), roja sin filtro (1 de 7).
+ */
 function fuentes(dir = DIR_FUENTE): string[] {
   return readdirSync(dir).flatMap(entrada => {
+    // Ver lib/copias-de-conflicto.ts. Acá es donde más duele: una copia de OneDrive de un
+    // archivo que YA tenía un embebido ambiguo —o uno viejo, de antes de arreglarlo— se
+    // denunciaría como si fuera código vivo. Va antes de la rama de directorios porque una
+    // carpeta copiada también se recorrería entera.
+    if (esCopiaDeConflicto(entrada)) return []
     const ruta = join(dir, entrada)
     if (statSync(ruta).isDirectory()) return fuentes(ruta)
     if (!ruta.endsWith('.ts') || ruta.endsWith('.test.ts')) return []

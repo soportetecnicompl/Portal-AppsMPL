@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { describe, it, expect } from 'vitest'
 import { botonesSoloIconoSinNombre } from './boton-solo-icono'
+import { esCopiaDeConflicto } from '@/lib/copias-de-conflicto'
 
 describe('botonesSoloIconoSinNombre', () => {
   it('marca un Button cuyo único contenido es un icono y no tiene aria-label', () => {
@@ -34,6 +35,8 @@ describe('el repo', () => {
   it('ningún Button solo-icono carece de nombre accesible', () => {
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap(n => {
+        // Ver lib/copias-de-conflicto.ts: las copias de OneDrive no son código del proyecto.
+        if (esCopiaDeConflicto(n)) return []
         const p = path.join(d, n)
         if (statSync(p).isDirectory()) return walk(p)
         return p.endsWith('.tsx') && !p.endsWith('.test.tsx') ? [p] : []

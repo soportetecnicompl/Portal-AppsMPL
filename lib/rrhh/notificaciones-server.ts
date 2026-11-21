@@ -11,6 +11,7 @@ import {
   type AvisoNotificacion, type CandidatoRrhh, type TipoNotificacion,
 } from './notificaciones'
 import { componerPerms, rolDeClave, type FilaPermisosDb, type RrhhRole } from './permissions'
+import { registrarFallo } from './registro-avisos'
 
 // El IO de las notificaciones: quién puede enterarse (con los permisos reales), la fila de la
 // campana, el correo y la lista que ve cada persona. La regla de a quién avisar y el texto del correo
@@ -182,8 +183,10 @@ function esDuplicado(mensaje: string): boolean {
  */
 export async function notificar(e: EventoNotificable): Promise<ResultadoNotificar> {
   const resultado: ResultadoNotificar = { filas: 0, enviados: 0, fallidos: 0, deshabilitado: false, errores: [] }
+  // Dos destinos distintos a propósito: el texto con el correo se queda en `resultado.errores`,
+  // que se lee con sesión; al log va solo la etapa. Ver lib/rrhh/registro-avisos.ts.
   const registrar = (mensaje: string) => {
-    console.error(`[notificaciones] ${mensaje}`)
+    registrarFallo('notificacion')
     resultado.errores.push(mensaje)
   }
 
@@ -253,8 +256,10 @@ export async function notificar(e: EventoNotificable): Promise<ResultadoNotifica
         })
         const id = (alta.data[0] as { id?: string } | undefined)?.id
         if (alta.error && esDuplicado(alta.error)) {
-          // El índice único dice que este evento ya se le avisó (un reintento): es lo esperado.
-          console.info(`[notificaciones] ${tipo} ${e.referenciaId} ya notificado a ${destinatario}: sin fila ni correo nuevos`)
+          // El índice único dice que este evento ya se le avisó (un reintento): es lo esperado, no
+          // un fallo, así que no se registra nada. Antes se imprimía un `console.info` con el
+          // correo del destinatario: un aviso de que todo salió bien que dejaba una dirección en
+          // los logs de Vercel todos los días. Ver lib/rrhh/registro-avisos.ts.
           continue
         }
         if (alta.error || !id) {
@@ -373,7 +378,7 @@ export async function marcarTodasLeidasDe(ambito: Ambito, email: string): Promis
   let marcadas = 0
   for (const f of noLeidas) {
     const error = await marcarLeidaDe(ambito, email, f.id)
-    if (error) console.error(`[notificaciones] no se pudo marcar ${f.id} como leída: ${error}`)
+    if (error) registrarFallo('marcar-leida')
     else marcadas++
   }
   return marcadas

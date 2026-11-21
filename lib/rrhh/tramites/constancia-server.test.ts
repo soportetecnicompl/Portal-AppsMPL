@@ -34,7 +34,7 @@ function cargar(cuerpo = CUERPO, modelo = 'constancia_sin_sueldo', extra: { iden
   doble.lecturas.set('rrhh_tramite_plantillas', { data: [{ id: 'pl1', modelo, nombre: 'v1', cuerpo, activa: true, creada_por_email: '', created_at: '' }], error: null })
   doble.colas.set('employees', [
     { data: [extra.persona ?? PERSONA], error: null },
-    { data: [{ first_name: 'Michelle', last_name: 'Ruiz', email: 'rrhh@mpl.hn' }], error: null },
+    { data: [{ first_name: 'Marta', last_name: 'Rivera', email: 'rrhh@mpl.hn' }], error: null },
   ])
   doble.lecturas.set('rrhh_expediente', { data: [{ identidad: extra.identidad ?? '0801-1990-12345' }], error: null })
   doble.lecturas.set('rrhh_empresas', { data: [{ id: EMP, nombre: 'MPL', razon_social: 'Mercadeo y Publicidad Latina, S.A.' }], error: null })
@@ -73,7 +73,7 @@ describe('emitirConstanciaEn', () => {
     expect(doble.de('rrhh_tramite_plantillas')).toHaveLength(1)
 
     const texto = await textoPlano(almacen.subidas[0]!.bytes)
-    for (const parte of ['Ana Pérez', '0801-1990-12345', 'Analista', 'Operaciones', 'Mercadeo y Publicidad Latina, S.A.', '3 de marzo de 2021', '2026-0007', '15 de octubre de 2026', 'Michelle Ruiz']) {
+    for (const parte of ['Ana Pérez', '0801-1990-12345', 'Analista', 'Operaciones', 'Mercadeo y Publicidad Latina, S.A.', '3 de marzo de 2021', '2026-0007', '15 de octubre de 2026', 'Marta Rivera']) {
       expect(texto, parte).toContain(parte)
     }
     expect(texto).not.toContain(montoDeContrato(25000))
@@ -106,11 +106,11 @@ describe('emitirConstanciaEn', () => {
     cargar()
     doble.colas.set('employees', [
       { data: [PERSONA], error: null },
-      { data: [{ first_name: 'Michelle', last_name: 'Ruiz', email: 'RRHH@mpl.hn', empresa_id: EMP_AISA }], error: null },
+      { data: [{ first_name: 'Marta', last_name: 'Rivera', email: 'RRHH@mpl.hn', empresa_id: EMP_AISA }], error: null },
     ])
     expect((await emitir()).ok).toBe(true)
     const texto = await textoPlano(almacen.subidas[0]!.bytes)
-    expect(texto).toContain('Michelle Ruiz')
+    expect(texto).toContain('Marta Rivera')
     expect(texto).not.toContain('rrhh@mpl.hn')
     const lectura = doble.de('employees')[1]!
     expect(lectura.filtros).toContain('eq:email=rrhh@mpl.hn')
@@ -384,8 +384,8 @@ describe('emitirConstanciaEn', () => {
     cargar()
     doble.colas.set('employees', [
       { data: [PERSONA], error: null }, { data: [PERSONA], error: null },
-      { data: [{ first_name: 'Michelle', last_name: 'Ruiz', email: 'rrhh@mpl.hn' }], error: null },
-      { data: [{ first_name: 'Michelle', last_name: 'Ruiz', email: 'rrhh@mpl.hn' }], error: null },
+      { data: [{ first_name: 'Marta', last_name: 'Rivera', email: 'rrhh@mpl.hn' }], error: null },
+      { data: [{ first_name: 'Marta', last_name: 'Rivera', email: 'rrhh@mpl.hn' }], error: null },
     ])
     let tocadas = 0
     const original = doble.escrituras.get.bind(doble.escrituras)
@@ -412,8 +412,8 @@ describe('emitirConstanciaEn', () => {
     cargar()
     doble.colas.set('employees', [
       { data: [PERSONA], error: null }, { data: [PERSONA], error: null },
-      { data: [{ first_name: 'Michelle', last_name: 'Ruiz', email: 'rrhh@mpl.hn' }], error: null },
-      { data: [{ first_name: 'Michelle', last_name: 'Ruiz', email: 'rrhh@mpl.hn' }], error: null },
+      { data: [{ first_name: 'Marta', last_name: 'Rivera', email: 'rrhh@mpl.hn' }], error: null },
+      { data: [{ first_name: 'Marta', last_name: 'Rivera', email: 'rrhh@mpl.hn' }], error: null },
     ])
     // Como la base: el primer UPDATE con estado = 'pendiente' en el WHERE toca la fila; el segundo, cero.
     let tocadas = 0

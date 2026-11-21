@@ -1,0 +1,120 @@
+# Volver atrás un deploy
+
+**Está en la raíz a propósito.** Antes este procedimiento vivía en la línea 1710 de `PENDIENTES.md`,
+que tiene 1835 líneas. A las once de la noche, con el portal caído, nadie lo encuentra ahí.
+
+---
+
+## Lo primero, en una línea
+
+> **Revertir el deploy de Vercel NO alcanza, y además rompe cosas.** Hay dos migraciones que
+> quitaron un default que el código viejo necesitaba. Si volvés atrás más allá de ciertos commits,
+> tenés que pegar también el reverso correspondiente, o el módulo queda caído en silencio.
+
+---
+
+## Las dos trampas
+
+| Trampa | Desde | Qué rompe si volvés atrás sin el reverso |
+|---|---|---|
+| **Ausencias de RRHH** | 2026-11-02 (`f054108`) | Toda alta de vacaciones, ausencia, incapacidad, período, comentario y aviso |
+| **IT Manager** | 2026-09-11 (`b2690d7`) | Toda alta de equipo, licencia, asignación, ticket y comentario, más cada renglón de bitácora |
+
+Las dos fallan igual, con el mismo mensaje:
+
+```
+null value in column "empresa_id" violates not-null constraint
+```
+
+La de IT Manager tiene **un segundo filo**: además borró la columna `licenses.company`, que el
+código anterior a ese deploy escribe. Ahí el error es otro y aparece aunque repongas los defaults:
+
+```
+column "company" of relation "licenses" does not exist
+```
+
+Un reverso que solo repusiera defaults no arregla eso. Por eso el reverso de IT Manager repone
+también la columna.
+
+---
+
+## Qué hacer, según hasta dónde volvés
+
+### 1. A `b266a90`, `d221c7d` o `f054108` (los tres deployments más recientes)
+
+**No hay que hacer nada.** Los tres llevan el código nuevo; entre `f054108` y `b266a90` solo hay
+dos commits y los dos tocan únicamente `PENDIENTES.md`. Revertir a cualquiera de ellos es inocuo.
+
+### 2. A `d35ad7d` (PR #115, 2026-11-01) o anterior, pero posterior al 2026-09-11
+
+El código no escribe `empresa_id` en las seis tablas de ausencias. Pegá en el SQL Editor:
+
+```
+supabase/migrations/reverso-20261101000001_reponer_default_empresa.sql
+```
+
+### 3. A un commit anterior al 2026-09-11
+
+Las dos trampas a la vez. Pegá **los dos**:
+
+```
+supabase/migrations/reverso-20261101000001_reponer_default_empresa.sql
+supabase/migrations/reverso-20260911000001_reponer_empresa_it_manager.sql
+```
+
+---
+
+## Al volver adelante
+
+1. Desplegá el código nuevo.
+2. Pegá otra vez las migraciones originales, para quitar los defaults:
+   - `20261101000001_rrhh_ausencias_empresa_quitar_default.sql`
+   - `20260911000001_multiempresa_drop_licenses_company.sql` (si habías usado ese reverso)
+3. **Revisá lo que se creó durante la ventana.** Mientras el default estuvo puesto, toda fila nueva
+   quedó atribuida a la **empresa principal**, aunque la persona fuera de otra. Eso es justo la
+   puerta que el `NOT NULL` vino a cerrar:
+
+```sql
+select a.id, a.employee_id, a.empresa_id, e.empresa_id as empresa_de_la_persona
+  from rrhh_ausencias a join employees e on e.id = a.employee_id
+ where a.empresa_id is distinct from e.empresa_id;
+```
+
+(y lo mismo para `rrhh_solicitudes`, `rrhh_incapacidades`, `rrhh_periodos_vacaciones`,
+`rrhh_comentarios` y `rrhh_avisos_enviados`).
+
+4. Corré `supabase/migrations/verificar-estado-base.sql` y anotá el resultado en
+   `docs/operacion/migraciones-corridas.md`.
+
+---
+
+## Lo que el reverso de IT Manager NO recupera
+
+Los valores que `licenses.company` tenía antes del drop. Esa columna se borró y sus datos se fueron
+con ella: al reponerla, las filas existentes toman el default `'MPL Asesores'`, que es lo que tenía
+desde `20240101000000_init.sql`. Para un rollback de emergencia alcanza —el código viejo vuelve a
+poder escribir— pero si alguna licencia tenía otra razón social, se perdió.
+
+---
+
+## Cómo sé que esto funciona
+
+No está escrito de memoria. El 2026-11-21 se levantó un Postgres 16 limpio, se le aplicaron las 62
+migraciones, y se corrió el viaje completo:
+
+1. Las 62 aplicadas → el verificador da **62 CORRIO, 0 FALTA**.
+2. Se pegan los dos reversos → el verificador da **FALTA en exactamente esas dos migraciones**, y
+   en ninguna otra.
+3. Se vuelven a pegar las dos originales → **62 CORRIO, 0 FALTA** otra vez.
+4. Los dos reversos corridos dos veces seguidas: sin error. Son idempotentes.
+
+---
+
+## Lo que falta, y no depende del código
+
+- **Borrar de Vercel los deployments anteriores a `f054108`**, que es la única forma de que nadie
+  pueda revertir a uno peligroso por accidente. Necesita acceso al tablero de Vercel; desde una
+  sesión de agente da 403. Es la tarea `E5` del plan maestro.
+- **Un respaldo de la base.** Hoy no hay ninguno: ni `pg_dump` programado, ni PITR documentado.
+  Todo esto permite volver atrás un *esquema*; nada permite recuperar *datos* borrados por error.
+  Es la tarea `E6`, y necesita una decisión sobre el plan de Supabase.

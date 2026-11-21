@@ -13,7 +13,10 @@ import {
   ESTADO_SOLICITUD_META, TIPOS_SOLICITABLES, metaTipoAusencia, puedeAccionar,
   type EstadoSolicitud, type TipoSolicitable,
 } from '@/lib/rrhh/estados-solicitud'
-import { crearSolicitud, editarSolicitud, resolverSolicitud } from '@/lib/rrhh/solicitudes-actions'
+// `editarSolicitud` no entra acá: editar pasa por `ModalEditarSolicitud`, que importa la
+// acción y la llama por su cuenta. El import que había era un sobrante de cuando la vista
+// la llamaba directo.
+import { crearSolicitud, resolverSolicitud } from '@/lib/rrhh/solicitudes-actions'
 import { enviarAvisosDeVencimiento } from '@/lib/rrhh/avisos-actions'
 import { puedeEditarSolicitud } from '@/lib/rrhh/edicion'
 import type { Comentario } from '@/lib/rrhh/comentarios-server'

@@ -1,6 +1,5 @@
 'use client'
 import { useMemo, useState } from 'react'
-import Link from 'next/link'
 import { AtSign, LayoutGrid, List, Phone, Search, Users } from 'lucide-react'
 import {
   agrupar, buscar, contacto, type Agrupador, type DirectorioPersona,

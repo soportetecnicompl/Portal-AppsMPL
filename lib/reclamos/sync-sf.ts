@@ -3,6 +3,7 @@ import { getSupabase } from '@/lib/supabase/server'
 import { getAdjuntos, BUCKET } from './adjuntos-server'
 import { getReclamo } from './queries'
 import { cabecerasWebhook } from './webhook-auth'
+import type { ClaseFalloEnvio } from './registro'
 
 /**
  * Campos que espera `POST /webhook/reclamo-gastos-medicos`. Los nombres son
@@ -62,14 +63,16 @@ const TIMEOUT_MS = 120_000
  */
 export async function enviarReclamoASalesforce(
   reclamoId: string,
-): Promise<{ ok: true; sfId: string; sfCaseId: string | null } | { ok: false; error: string }> {
+): Promise<{ ok: true; sfId: string; sfCaseId: string | null } | { ok: false; error: string; clase: ClaseFalloEnvio }> {
   const url = process.env.RECLAMO_GM_WEBHOOK_URL
-  if (!url) return { ok: false, error: 'Configuración faltante: RECLAMO_GM_WEBHOOK_URL' }
+  if (!url) return { ok: false, clase: 'configuracion', error: 'Configuración faltante: RECLAMO_GM_WEBHOOK_URL' }
   const auth = cabecerasWebhook()
-  if (!auth.ok) return auth
+  // `cabecerasWebhook` solo falla por configuración faltante (N8N_WEBHOOK_SECRET), así que la
+  // clase se pone acá y no allá: ese helper lo usan otros caminos que no clasifican.
+  if (!auth.ok) return { ...auth, clase: 'configuracion' }
 
   const reclamo = await getReclamo(reclamoId)
-  if (!reclamo) return { ok: false, error: 'El reclamo no existe' }
+  if (!reclamo) return { ok: false, clase: 'reclamo-inexistente', error: 'El reclamo no existe' }
 
   const datos = reclamo.datos_tipo as {
     diagnostico?: string
@@ -77,7 +80,7 @@ export async function enviarReclamoASalesforce(
     detalle_id?: string
     dependiente_id?: string
   }
-  if (!datos.detalle_id) return { ok: false, error: 'El reclamo no tiene la referencia de la póliza (detalle_id)' }
+  if (!datos.detalle_id) return { ok: false, clase: 'sin-poliza', error: 'El reclamo no tiene la referencia de la póliza (detalle_id)' }
 
   const sb = getSupabase()
   const adjuntos = await getAdjuntos(reclamoId)
@@ -85,7 +88,9 @@ export async function enviarReclamoASalesforce(
   for (const a of adjuntos) {
     const { data, error } = await sb.storage.from(BUCKET).download(a.storage_path)
     if (error || !data) {
-      return { ok: false, error: `No se pudo leer el archivo ${a.nombre_original} del bucket` }
+      // El nombre original del adjunto NO entra en el mensaje: es dato de salud, y este texto
+      // viaja al registro, a `reclamos.sf_sync_error` y a una nota del reclamo. Ver registro.ts.
+      return { ok: false, clase: 'adjunto-ilegible', error: 'No se pudo leer un archivo adjunto del bucket' }
     }
     archivos.push({ nombre: a.nombre_original, tipo: a.tipo_mime, datos: data })
   }
@@ -114,17 +119,17 @@ export async function enviarReclamoASalesforce(
       signal: controller.signal,
       cache: 'no-store',
     })
-    if (!res.ok) return { ok: false, error: `El flujo respondió ${res.status}` }
+    if (!res.ok) return { ok: false, clase: 'rechazo-remoto', error: `El flujo respondió ${res.status}` }
 
     const cuerpo: unknown = await res.json().catch(() => null)
     const sfId = extraerSfId(cuerpo)
-    if (!sfId) return { ok: false, error: 'El flujo respondió sin identificador de Salesforce' }
+    if (!sfId) return { ok: false, clase: 'respuesta-invalida', error: 'El flujo respondió sin identificador de Salesforce' }
     return { ok: true, sfId, sfCaseId: extraerCaseId(cuerpo) }
   } catch (e) {
     if (e instanceof Error && e.name === 'AbortError') {
-      return { ok: false, error: 'El envío a Salesforce tardó demasiado. Puedes reintentarlo.' }
+      return { ok: false, clase: 'tiempo-agotado', error: 'El envío a Salesforce tardó demasiado. Puedes reintentarlo.' }
     }
-    return { ok: false, error: 'No se pudo conectar con el flujo de Salesforce' }
+    return { ok: false, clase: 'sin-conexion', error: 'No se pudo conectar con el flujo de Salesforce' }
   } finally {
     clearTimeout(timeout)
   }

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { esCopiaDeConflicto } from '@/lib/copias-de-conflicto'
 import {
   MAX_BYTES, TIPOS_DOCUMENTO, agruparPorVencimiento, diasHasta, estadoVencimiento,
   formaValidaDePath, perteneceAlColaborador, rutaDocumento, validarDocumento,
@@ -170,7 +171,9 @@ describe('perteneceAlColaborador y formaValidaDePath', () => {
 describe('TIPOS_DOCUMENTO es espejo del CHECK de la migración', () => {
   const definicionesDelCheck = (): string[][] => {
     const dir = join(process.cwd(), 'supabase', 'migrations')
-    const archivos = readdirSync(dir).filter(f => f.endsWith('.sql')).sort()
+    // Ver lib/copias-de-conflicto.ts: una copia de OneDrive traería un segundo CHECK de
+    // `tipo`, idéntico o viejo, y esta prueba lo contaría como una definición más.
+    const archivos = readdirSync(dir).filter(f => f.endsWith('.sql') && !esCopiaDeConflicto(f)).sort()
     const encontradas: string[][] = []
     for (const archivo of archivos) {
       const sql = readFileSync(join(dir, archivo), 'utf8')

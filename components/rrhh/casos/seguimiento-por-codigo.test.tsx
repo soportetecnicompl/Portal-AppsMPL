@@ -41,6 +41,11 @@ async function entrar(codigo = CODIGO) {
   await userEvent.type(campo(), codigo)
   await userEvent.click(ver())
   await screen.findByText('Conflicto entre personas')
+  // La apertura no terminó cuando aparece el texto: el componente manda el foco al
+  // encabezado en el requestAnimationFrame siguiente. Quien teclee antes de eso escribe
+  // en un cuadro que el foco está por abandonar, y pierde las primeras letras. Una
+  // persona real tampoco teclea en el cuadro 0: esperar el foco es esperar la apertura.
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Tu caso' })).toHaveFocus())
 }
 
 let espias: { mock: { calls: unknown[] } }[] = []

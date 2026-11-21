@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { describe, it, expect } from 'vitest'
 import { buscarRecetas } from './receta-boton'
+import { esCopiaDeConflicto } from '@/lib/copias-de-conflicto'
 
 /**
  * Nadie vuelve a copiar la receta del botón azul: se usa `Button` (o `clasesBoton` para un enlace).
@@ -21,6 +22,10 @@ const CARPETAS = ['app', 'components']
 
 function archivosTsx(dir: string): string[] {
   return readdirSync(dir).flatMap(nombre => {
+    // Ver lib/copias-de-conflicto.ts: OneDrive deja copias con el nombre de la máquina
+    // pegado al final, y este recorrido las leería como archivos del proyecto. Vale tanto
+    // para archivos como para carpetas.
+    if (esCopiaDeConflicto(nombre)) return []
     const ruta = path.join(dir, nombre)
     if (statSync(ruta).isDirectory()) return archivosTsx(ruta)
     return ruta.endsWith('.tsx') && !ruta.endsWith('.test.tsx') ? [ruta] : []

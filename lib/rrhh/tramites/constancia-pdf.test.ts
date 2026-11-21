@@ -11,6 +11,7 @@ import {
   type EntradaConstancia,
 } from './constancia-pdf'
 import { textoDelPdf, lineasDelPdf } from './leer-pdf'
+import { esCopiaDeConflicto } from '@/lib/copias-de-conflicto'
 
 const ENTRADA: EntradaConstancia = {
   membrete: 'Mercadeo y Publicidad Latina, S.A.',
@@ -18,7 +19,7 @@ const ENTRADA: EntradaConstancia = {
   cuerpo: 'Hacemos constar que José Pérez Núñez, con identidad 0801-1990-12345, trabaja con nosotros desde el 3 de marzo de 2021.\r\n\r\nSe extiende a solicitud del interesado.',
   numero: '2026-0007',
   fechaEmision: '15 de octubre de 2026',
-  emisor: 'Michelle Ruiz',
+  emisor: 'Marta Rivera',
   emitidaEl: new Date(Date.UTC(2026, 9, 15, 16, 0, 0)),
 }
 
@@ -80,7 +81,7 @@ describe('partirEnLineas', () => {
 describe('generarConstanciaPdf', () => {
   it('el PDF dice el membrete, el texto con tildes, el número, la fecha y quién emite', async () => {
     const texto = await textoDelPdf(await generarConstanciaPdf(ENTRADA))
-    for (const parte of ['Mercadeo y Publicidad Latina, S.A.', 'José Pérez Núñez', '2026-0007', '15 de octubre de 2026', 'Michelle Ruiz']) {
+    for (const parte of ['Mercadeo y Publicidad Latina, S.A.', 'José Pérez Núñez', '2026-0007', '15 de octubre de 2026', 'Marta Rivera']) {
       expect(texto, parte).toContain(parte)
     }
     expect(texto).not.toContain('{{')
@@ -237,7 +238,7 @@ describe('metadatos y determinismo', () => {
     expect(doc.getCreationDate()?.toISOString()).toBe('2026-10-15T16:00:00.000Z')
     expect(doc.getModificationDate()?.toISOString()).toBe('2026-10-15T16:00:00.000Z')
     expect(doc.getTitle()).toBe('Constancia 2026-0007')
-    expect(doc.getAuthor()).toBe('Michelle Ruiz')
+    expect(doc.getAuthor()).toBe('Marta Rivera')
     expect(doc.getCreator()).toContain('Portal MPL')
   })
 
@@ -255,6 +256,9 @@ describe('leer-pdf es solo de tests', () => {
     const recorrer = (dir: string) => {
       for (const nombre of readdirSync(dir)) {
         if (['node_modules', '.next', '.git', '.superpowers', 'docs'].includes(nombre)) continue
+        // Ver lib/copias-de-conflicto.ts: una copia de OneDrive que importara leer-pdf no
+        // sería un archivo de producción, y denunciarla sería un rojo de nadie.
+        if (esCopiaDeConflicto(nombre)) continue
         const ruta = path.join(dir, nombre)
         if (statSync(ruta).isDirectory()) recorrer(ruta)
         else if (/\.(ts|tsx)$/.test(nombre) && !/\.test\.tsx?$/.test(nombre) && nombre !== 'leer-pdf.ts') {
