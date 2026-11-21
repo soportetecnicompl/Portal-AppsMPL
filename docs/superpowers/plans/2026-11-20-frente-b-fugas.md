@@ -316,7 +316,7 @@ npx vitest run lib/empresas/tablas.test.ts lib/rrhh/ambito-escrituras.test.ts
 
 ### Task B9: este archivo, y el guardián que lo hace cumplir
 
-**Estado:** cerrada · **Commit:** `pendiente`
+**Estado:** cerrada · **Commit:** `50c8ec3`
 **Testigo:** `lib/operacion/plan-frente-b.test.ts` existe
 
 **Files:** `docs/superpowers/plans/2026-11-20-frente-b-fugas.md`, `lib/operacion/plan-frente-b.test.ts`, `PENDIENTES.md`
