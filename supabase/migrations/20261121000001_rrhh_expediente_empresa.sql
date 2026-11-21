@@ -8,7 +8,7 @@
 --
 -- Esta migración SOLO pone esquema: columna, backfill, NOT NULL, default temporal e índice.
 -- Ninguna consulta de la app se toca acá. Es esperado que, apenas corra, el guardián de
--- lib/empresas/tablas.test.ts marque infracciones sobre lib/rrhh: las 46 consultas de estas cinco
+-- lib/empresas/tablas.test.ts marque infracciones sobre lib/rrhh: las 43 consultas de estas cinco
 -- tablas todavía no llevan `clienteConAmbito`.
 --
 -- ── Las CINCO tablas, y por qué no son seis ──

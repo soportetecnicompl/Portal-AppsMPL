@@ -131,19 +131,82 @@ describe('nadie consulta una tabla de tenant sin ambito', () => {
     }
   })
 
-  it('ninguna exención temporal quedó sin cumplir', () => {
-    // Las del Incremento 3, PR 1 se anotaron con «lo migra la Task N de este plan» y se fueron
-    // quitando archivo por archivo. Una que siga acá es una consulta sin migrar con permiso para
-    // seguir. Se busca en el fuente ENTERO (comentarios incluidos), que es donde vive el motivo.
-    // Además busca tres patrones concretos de plan en curso: «lo migra la Task N», «migra(n) la Task N»
-    // y «Tasks N a M». NO barre toda mención de «Task N»: las de incrementos ANTERIORES son marcas
-    // históricas legítimas de dónde nació cada cosa y se quedan.
+  /**
+   * ── Cómo se declara una exención TEMPORAL, y por qué cambió en el PR 2A ──
+   *
+   * En el Incremento 3, PR 1 las temporales se anotaban en prosa, con una frase del tipo «lo
+   * migra la Task N de este plan», y este test prohibía esa frase para que ninguna quedara
+   * olvidada. Eso funcionaba mientras no hubiera ninguna abierta, pero obligaba a elegir entre dos
+   * cosas malas en cuanto la había: o la frase no se escribía —y entonces nada distinguía una
+   * exención que se va de una que se queda—, o se escribía y la suite quedaba ROJA A PROPÓSITO
+   * durante las semanas del PR. Lo segundo es exactamente cómo se aprende a ignorar una suite, y
+   * es lo que el plan del PR 2A proponía hacer.
+   *
+   * Desde el PR 2A la temporalidad se declara con el campo `hasta`, que dice qué tarea la quita.
+   * Es legible por una máquina y la suite sigue en verde.
+   *
+   * Lo que impide que una temporal se quede para siempre NO es la frase prohibida: es «cada exento
+   * tapa exactamente las consultas que declara», que compara con `toBe`. Cuando la tarea migra el
+   * archivo, su conteo medido baja a 0, el declarado sigue en N y la suite se pone roja hasta que
+   * la entrada se borre. Esa red ya existía y es más fuerte que el grep, porque no depende de que
+   * alguien haya escrito la frase correcta.
+   *
+   * La prohibición de la prosa se queda, por eso: una nota en un comentario es invisible para todo
+   * lo de arriba.
+   */
+  it('las cinco tablas del expediente llevan ámbito', () => {
+    // El PR 2A. `rrhh_historial_laboral` NO está, y es deliberado: es el empleo que la persona tuvo
+    // ANTES de entrar al grupo, como sus hermanas `rrhh_expediente`, `rrhh_dependientes` y
+    // `rrhh_educacion`, que tampoco son de empresa. Ver la cabecera de
+    // 20261121000001_rrhh_expediente_empresa.sql.
+    for (const t of [
+      'rrhh_contratos',
+      'rrhh_contratos_documento',
+      'rrhh_documentos',
+      'rrhh_movimientos',
+      'rrhh_plantillas_contrato',
+    ]) {
+      expect(TABLAS_CON_EMPRESA, t).toContain(t)
+    }
+    expect(TABLAS_CON_EMPRESA, 'rrhh_historial_laboral viaja con la persona, no con la empresa')
+      .not.toContain('rrhh_historial_laboral')
+  })
+
+  it('ninguna exención temporal se declara en prosa, y toda temporal dice quién la quita', () => {
+    // La prosa sigue prohibida. NO se barre toda mención de «Task N»: las de incrementos
+    // ANTERIORES son marcas históricas legítimas de dónde nació cada cosa y se quedan.
     for (const ruta of ['lib/empresas/tablas.ts', 'lib/empresas/cliente.ts']) {
       const fuente = readFileSync(ruta, 'utf8')
-      expect(fuente, ruta).not.toMatch(/lo migra la Task/i)
+      expect(fuente, `${ruta}: una exención temporal se declara con el campo \`hasta\`, no con una frase`)
+        .not.toMatch(/lo migra la Task/i)
       expect(fuente, ruta).not.toMatch(/migra(n)? la Task/i)
       expect(fuente, ruta).not.toMatch(/Tasks \d+ a \d+/)
     }
+
+    // Y toda temporal nombra la tarea que la quita, con forma de id de tarea del plan maestro.
+    const sinTarea = ARCHIVOS_EXENTOS
+      .filter(e => e.hasta !== undefined)
+      .filter(e => !/^[A-Z]-?[A-Z]?\d+(\/[A-Z]-?[A-Z]?\d+)*$/.test(e.hasta!))
+      .map(e => `${e.ruta}: «${e.hasta}»`)
+    expect(sinTarea, '`hasta` tiene que nombrar la tarea que borra la entrada, p. ej. C-A3').toEqual([])
+  })
+
+  it('ninguna exención temporal sobrevivió a su tarea', () => {
+    // Red redundante con el conteo, a propósito: el conteo dice «el número no cuadra» y esto dice
+    // qué hacer. Una temporal cuyo archivo ya no tiene ninguna consulta de tenant está cubriendo
+    // un archivo limpio, que es la definición de exención huérfana.
+    const cumplidas: string[] = []
+    for (const e of ARCHIVOS_EXENTOS.filter(x => x.hasta !== undefined)) {
+      const texto = readFileSync(e.ruta, 'utf8')
+      let hits = 0
+      for (const tabla of TABLAS_CON_EMPRESA) hits += texto.split(`.from('${tabla}')`).length - 1
+      if (hits === 0) cumplidas.push(`${e.ruta} (la quitaba ${e.hasta})`)
+    }
+    expect(
+      cumplidas,
+      'estos archivos ya no consultan ninguna tabla de tenant sin ámbito: su exención temporal ' +
+        'cumplió y hay que BORRARLA, no bajarle el número.',
+    ).toEqual([])
   })
 
   it('los archivos exentos existen de verdad', async () => {
