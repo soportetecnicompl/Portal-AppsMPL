@@ -868,9 +868,26 @@ Cierra H24. Las cuatro fallas son silenciosas por diseño y cada una se nota tar
 
 **Files:** `/home/user/Portal-AppsMPL/lib/operacion/variables.ts (CREAR: el catálogo)`, `/home/user/Portal-AppsMPL/lib/operacion/variables.test.ts (CREAR: el guardián)`, `/home/user/Portal-AppsMPL/app/portales/admin/salud/page.tsx (CREAR)`, `/home/user/Portal-AppsMPL/.env.example (MODIFICAR: hoy documenta 2)`, `/home/user/Portal-AppsMPL/.env.local.example (MODIFICAR: documenta 16, una de ellas —N8N_API_KEY— que el código no lee)`, `/home/user/Portal-AppsMPL/app/portales/admin/layout.tsx (MODIFICAR: enlazar la pantalla)`, `/home/user/Portal-AppsMPL/lib/correo.ts (MOLDE: `validarConfigCorreo` ya hace exactamente esto para dos variables)`, `/home/user/Portal-AppsMPL/lib/portal-admin/bienvenida.ts (LEER: `resolverUrlBase`, líneas 44-59)`
 
-- [ ] **Hecho cuando:** El guardián: `cd /home/user/Portal-AppsMPL && npx vitest run lib/operacion/variables.test.ts` en verde, y rojo al agregar una lectura de `process.env` nueva sin catalogarla. El conteo, corrible por otra persona: `for v in $(grep -rhoE "process\.env\.[A-Z0-9_]+" --include=*.ts --include=*.tsx app lib components auth.ts proxy.ts next.config.ts scripts apps | sed 's/process\.env\.//' | sort -u); do grep -rl "process\.env\.$v\b" --include=*.ts --include=*.tsx app lib components auth.ts proxy.ts next.config.ts scripts apps | grep -v '\.test\.' | head -1 | sed "s|^|$v |"; done` — devuelve 23 nombres con lector que no es test (TZ aparece solo en tests), y los 23 tienen que estar en lib/operacion/variables.ts. Y la pantalla: abrirla en el ensayo de E7 con todas las variables puestas (todo en verde) y después quitando CRON_SECRET del entorno (esa fila en rojo, con su frase).
+- [x] **Hecho cuando:** El guardián: `cd /home/user/Portal-AppsMPL && npx vitest run lib/operacion/variables.test.ts` en verde, y rojo al agregar una lectura de `process.env` nueva sin catalogarla. El conteo, corrible por otra persona: `for v in $(grep -rhoE "process\.env\.[A-Z0-9_]+" --include=*.ts --include=*.tsx app lib components auth.ts proxy.ts next.config.ts scripts apps | sed 's/process\.env\.//' | sort -u); do grep -rl "process\.env\.$v\b" --include=*.ts --include=*.tsx app lib components auth.ts proxy.ts next.config.ts scripts apps | grep -v '\.test\.' | head -1 | sed "s|^|$v |"; done` — devuelve 23 nombres con lector que no es test (TZ aparece solo en tests), y los 23 tienen que estar en lib/operacion/variables.ts. Y la pantalla: abrirla en el ensayo de E7 con todas las variables puestas (todo en verde) y después quitando CRON_SECRET del entorno (esa fila en rojo, con su frase).
 
 *8 pasos y 1 corrección(es) en el detalle → `2026-11-20-plan-maestro-detalle.md`, Task E8.*
+
+**Hecho el 2026-11-21.** `lib/operacion/variables.ts` con las **25**: las 23 que el código lee —las medí, y son exactamente las que el plan listaba— más `AUTH_GOOGLE_ID` y `AUTH_GOOGLE_SECRET`, que no aparecen en ningún `process.env` porque las lee NextAuth y sin ellas **no entra nadie**.
+
+Cada una dice quién la lee (con archivo real, y un test comprueba que ese archivo existe), si la pone una persona o la plataforma, y **qué se rompe**. Todas fallan en silencio, que es el punto.
+
+**La regla única que el escéptico pedía**, porque el plan se contradecía: el catálogo lleva las 25 con su `origen`; `.env.example` declara solo las de origen `persona` y nombra las otras como comentario; el test exige presencia solo para ésas. Y una sola lista de directorios para el test y la comprobación, la ancha —`app, lib, components, scripts, apps` más los sueltos—, así no pueden decir cosas distintas.
+
+**Tres cosas que corrigen al plan:**
+1. Son **21** las que pone una persona, no 22: `VERCEL_PROJECT_PRODUCTION_URL` la pone Vercel y el plan la contaba como de persona.
+2. `faltantes()` **no reclama** `ACCESO_PRUEBAS`. Reclamarla sería pedir que enciendan el ingreso con usuarios de prueba en producción. Las `opcional` se documentan pero no se reclaman.
+3. `.env.local.example` **se elimina**. Era la segunda fuente de verdad, sin guardián, y por eso se pudrió: documentaba `N8N_API_KEY`, que ningún archivo lee. Ahora un test exige que haya **un solo** archivo de ejemplo.
+
+La pantalla vive en `/portales/admin/salud`, bajo el layout que ya exige `is_super_admin`, y **no muestra ni un valor**: es literalmente la lista de dónde están las llaves del sistema.
+
+Las lecturas van con el nombre literal, nunca `process.env[nombre]`: un bucle compila, pasa los tests en Node y en el build de Next reporta que faltan todas.
+
+**Seis mutaciones, las seis atrapadas.** Y el propio test encontró un error mío: como el catálogo lee las 21 para poder reportarlas, se contaba a sí mismo como lector y volvía inútil la comprobación de variables fantasma.
 
 ### Task Z6: Poner en Vercel las variables que faltan, empezando por CRON_SECRET
 

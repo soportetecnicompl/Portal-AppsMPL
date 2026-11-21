@@ -4,7 +4,7 @@ import { getPortalUserByEmail } from '@/lib/portal-admin/queries'
 import Link from 'next/link'
 import Image from 'next/image'
 import { signOut } from '@/auth'
-import { ArrowLeft, Building2, Users, Shield, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, Building2, Users, Shield, Activity, type LucideIcon } from 'lucide-react'
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const session = await auth()
@@ -48,6 +48,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             <NavLink href="/portales/admin/usuarios" label="Usuarios y Roles" icon={Users} />
             <NavLink href="/portales/admin/roles" label="Roles por Portal" icon={Shield} />
             <NavLink href="/portales/admin/empresas" label="Empresas" icon={Building2} />
+            <NavLink href="/portales/admin/salud" label="Salud de la configuración" icon={Activity} />
           </nav>
         </aside>
 
