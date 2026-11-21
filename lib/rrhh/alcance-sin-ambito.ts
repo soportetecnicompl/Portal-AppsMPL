@@ -20,17 +20,25 @@
  *
  * ── Las tres categorías, y por qué solo una es deuda ──
  *
- *   (a) el `employeeId` viene de una fila YA LEÍDA CON ÁMBITO. El alcance es el segundo filtro, no
- *       el único. No es deuda.
- *   (b) el `employeeId` viene de la PROPIA SESIÓN (`miColaboradorId()`, `ctx.miEmployeeId`, el
- *       `employeeId` que devuelve el guard). Nadie puede pedir el de otro. No es deuda.
- *   (c) el `employeeId` viene de la PETICIÓN y la tabla que se lee NO tiene `empresa_id` todavía.
- *       ES DEUDA: la cierra el PR 2, y `DEUDA_DEL_PR_2` es ese número.
+ *   (a) la función RECIBE el ámbito y lo USA: o resuelve el `employeeId` con una lectura acotada
+ *       (`empresaDelColaborador`, `correoDe`, `getIncapacidad(ambito, …)`) antes de tocar nada, o
+ *       el id sale de una fila que ella misma leyó por `clienteConAmbito`. El `alcanzaA` es el
+ *       segundo filtro, no el único. No es deuda.
+ *   (b) el `employeeId` sale de la PROPIA SESIÓN y nadie puede pedir el de otro. No es deuda.
+ *   (c) el `employeeId` viene de la PETICIÓN, la función NO recibe el ámbito, y la tabla que se
+ *       lee no tiene `empresa_id` todavía. ES DEUDA: la cierra el PR 2.
  *
- * La regla para escribir un motivo es la que impide que esta lista se llene de «legítimo»: si no
- * se puede explicar en DOS LÍNEAS por qué el id no puede venir de la petición sin ámbito, la
- * categoría es (c). Sobreestimar la deuda solo hace que el PR 2 parezca más grande; subestimarla
- * deja una fuga sin contar.
+ * La línea entre (a) y (c) está puesta a propósito en la FIRMA y no en el llamador. Varias
+ * funciones de (c) tienen hoy un único llamador que valida el id contra el ámbito antes —la ficha
+ * del colaborador hace `getColaborador(ambito, alcance, id)` y `notFound()` antes de leer el
+ * expediente— y eso NO las saca de (c). Una garantía que vive solo en el llamador es exactamente
+ * la forma que tenía H2: la ruta de impresión del contrato también «sabía» que el id era de la
+ * ficha, hasta que alguien escribió el UUID a mano.
+ *
+ * Y la regla que impide que esta lista se llene de «legítimo»: si no se puede explicar en DOS
+ * LÍNEAS por qué el id no puede venir de la petición sin ámbito, la categoría es (c).
+ * Sobreestimar la deuda solo hace que el PR 2 parezca más grande; subestimarla deja una fuga sin
+ * contar.
  *
  * ── El límite del instrumento, dicho en voz alta ──
  *
@@ -46,20 +54,24 @@
  * Es la misma disciplina que `ARCHIVOS_EXENTOS` en `lib/empresas/tablas.ts`: cada entrada declara
  * CUÁNTAS tapa, con el motivo al lado, y el test compara con `toBe` y no con `toBeGreaterThan`.
  * Una de menos también falla. Un umbral mudo deja agregar apariciones sin que nadie se entere.
+ *
+ * Un archivo puede aparecer más de una vez, una por categoría: `desempeno-actions.ts` tiene una
+ * lectura (a) y seis (c), y colapsarlas en una sola entrada escondería justamente la diferencia
+ * que este censo existe para mostrar.
  */
 
 export type CategoriaDeAlcance =
-  /** El employeeId viene de una fila ya leída con ámbito. */
+  /** La función recibe el ámbito y lo usa: el `alcanzaA` es el segundo filtro. */
   | 'a'
-  /** El employeeId viene de la propia sesión. */
+  /** El employeeId sale de la propia sesión. */
   | 'b'
-  /** El employeeId viene de la petición y la tabla no tiene `empresa_id` todavía. Deuda del PR 2. */
+  /** Viene de la petición, sin ámbito, sobre una tabla sin `empresa_id`. Deuda del PR 2. */
   | 'c'
 
 export interface LecturaSoloPorAlcance {
   /** Ruta relativa al repositorio, con barras normales. */
   readonly ruta: string
-  /** Cuántas llamadas directas a `alcanzaA(` tiene el archivo, sin contar comentarios. */
+  /** Cuántas de las llamadas de ese archivo caen en esta categoría. */
   readonly apariciones: number
   readonly categoria: CategoriaDeAlcance
   /** Por qué cae en esa categoría. Dos líneas. Si no alcanzan, la categoría es (c). */
@@ -70,13 +82,238 @@ export interface LecturaSoloPorAlcance {
  * Lo que se mide hoy en `lib/rrhh`, `app/portales/rrhh` y `components/rrhh`.
  *
  * El plan decía 45. Son 44: el grep del plan contaba también la mención en prosa de
- * `expediente.ts:28` («Cada función comprueba `alcanzaA()` antes de consultar»), que está dentro de
- * un comentario y no ejecuta nada. Es justamente por lo que este censo quita los comentarios antes
- * de contar.
+ * `expediente.ts:28` («Cada función comprueba `alcanzaA()` antes de consultar»), que está dentro
+ * de un comentario y no ejecuta nada. Es justamente por lo que este censo quita los comentarios
+ * antes de contar.
  */
 export const LINEA_BASE = 44
 
-export const LECTURAS_SOLO_POR_ALCANCE: readonly LecturaSoloPorAlcance[] = []
+export const LECTURAS_SOLO_POR_ALCANCE: readonly LecturaSoloPorAlcance[] = [
+  // ── (a) El ámbito está en la firma y se usa ───────────────────────────────────
 
-/** La suma de las apariciones de categoría (c): lo que el PR 2 tiene que llevar a cero. */
-export const DEUDA_DEL_PR_2 = 0
+  {
+    ruta: 'lib/rrhh/desempeno-actions.ts',
+    apariciones: 1,
+    categoria: 'a',
+    porQue:
+      'crearEvaluacion: el id viene de la petición, pero `correoDe(ambito, employeeId)` lo lee por ' +
+      '`clienteConAmbito` antes de tocar nada de desempeño, y uno de otra empresa corta con «Ese ' +
+      'colaborador no existe».',
+  },
+  {
+    ruta: 'lib/rrhh/incapacidades-actions.ts',
+    apariciones: 5,
+    categoria: 'a',
+    porQue:
+      'registrarIncapacidad resuelve el id con `empresaDelColaborador(db, …)` antes de escribir; las ' +
+      'otras cuatro (reparar, anular, confirmar, editar) lo sacan de la fila que devolvió ' +
+      '`getIncapacidad(ambito, id)`, así que nunca reciben un employeeId de la petición.',
+  },
+  {
+    ruta: 'lib/rrhh/contratos-documento-server.ts',
+    apariciones: 2,
+    categoria: 'a',
+    porQue:
+      'getDatosDelContrato y getContratoDocumento leen al dueño del contrato por `clienteConAmbito` ' +
+      '—la segunda con `empresaDelColaborador`, que es el arreglo de H2 (2026-11-21)— y devuelven ' +
+      '`null` si cae fuera del ámbito.',
+  },
+  {
+    ruta: 'lib/rrhh/ficha.ts',
+    apariciones: 2,
+    categoria: 'a',
+    porQue:
+      'getEquiposAsignados y getLicenciasAsignadas reciben `Ambito` y leen `assets` y ' +
+      '`license_assignments` por `clienteConAmbito`; las dos tablas tienen `empresa_id` y están en ' +
+      'TABLAS_CON_EMPRESA, así que el corte de empresa vive en la consulta.',
+  },
+  {
+    ruta: 'lib/rrhh/solicitudes-actions.ts',
+    apariciones: 3,
+    categoria: 'a',
+    porQue:
+      'crearSolicitud, registrarAusenciaDirecta y cargarSaldoInicial resuelven el employeeId de la ' +
+      'petición con `empresaDelColaborador(clienteConAmbito(ambito), …)` antes de escribir, y usan ' +
+      'esa empresa para la fila que crean.',
+  },
+  {
+    ruta: 'lib/rrhh/solicitudes.ts',
+    apariciones: 1,
+    categoria: 'a',
+    porQue:
+      'getAusencias recibe `Ambito` y lee `rrhh_ausencias` por `clienteConAmbito`; esa tabla tiene ' +
+      '`empresa_id` desde el Incremento 3, así que el filtro de empresa está en la consulta.',
+  },
+  {
+    ruta: 'lib/rrhh/saldo-server.ts',
+    apariciones: 1,
+    categoria: 'a',
+    porQue:
+      'getSaldo recibe `Ambito` y lee la ficha, los períodos y las ausencias por `clienteConAmbito`: ' +
+      'una persona de otra empresa no devuelve ficha y la función contesta `null`, no un saldo en cero.',
+  },
+  {
+    ruta: 'lib/rrhh/buscador-server.ts',
+    apariciones: 2,
+    categoria: 'a',
+    porQue:
+      'Los dos `alcanzaA` filtran filas que ya vinieron de `leerSolicitudes(ambito)` y ' +
+      '`leerIncapacidades(ambito)`, y además se cruzan contra el padrón visible del ámbito: el id ' +
+      'nunca entra por la consulta del buscador.',
+  },
+  {
+    ruta: 'lib/rrhh/padron-visible-server.ts',
+    apariciones: 1,
+    categoria: 'a',
+    porQue:
+      'leerPadronVisible no recibe ningún employeeId: el `alcanzaA` es el segundo cerrojo en memoria ' +
+      'sobre filas de `employees` que esa misma función acaba de leer por `clienteConAmbito`.',
+  },
+  {
+    ruta: 'lib/rrhh/boleta-actions.ts',
+    apariciones: 1,
+    categoria: 'a',
+    porQue:
+      'exigirBoleta saca el employeeId de la fila que devolvió `getIncapacidad(ambito, id)`; el ' +
+      'parámetro de las dos acciones que la usan es el id del CASO, nunca una persona.',
+  },
+  {
+    ruta: 'lib/rrhh/comentarios-actions.ts',
+    apariciones: 1,
+    categoria: 'a',
+    porQue:
+      'comentarIncapacidad: mismo molde que boleta. El id sale de `getIncapacidad(ambito, …)`, y el ' +
+      'comentario del propio archivo ya explica por qué el `alcanzaA` se queda además del ámbito.',
+  },
+  {
+    ruta: 'lib/rrhh/permisos-guiado/etapas-server.ts',
+    apariciones: 1,
+    categoria: 'a',
+    porQue:
+      'leerFilaGuiada lee la solicitud con `clienteConAmbito` y `aplicarAlcance` en la consulta, y ' +
+      'después comprueba en memoria el alcance Y `alcanzaAEmpresa`: doble cerrojo en los dos ejes.',
+  },
+  {
+    ruta: 'lib/rrhh/permisos-guiado/pendientes.ts',
+    apariciones: 1,
+    categoria: 'a',
+    porQue:
+      'porConfirmar es puro: recibe filas que `leerFilasPorConfirmar(ambito, alcance)` ya leyó ' +
+      'acotadas, y el `alcanzaA` las vuelve a cruzar contra el padrón visible.',
+  },
+  {
+    ruta: 'lib/rrhh/pendientes.ts',
+    apariciones: 1,
+    categoria: 'a',
+    porQue:
+      'pendientesPorResolver es puro: las solicitudes, incapacidades y trámites que recibe las leyó ' +
+      '`pendientes-server.ts` por `clienteConAmbito`, y el `alcanzaA` va junto a un `nombres.has(id)` ' +
+      'que es el padrón del ámbito.',
+  },
+
+  // ── (b) El id es el de la sesión ──────────────────────────────────────────────
+
+  {
+    ruta: 'lib/rrhh/contratos-documento-server.ts',
+    apariciones: 1,
+    categoria: 'b',
+    porQue:
+      'getContratosPendientesDeFirma: sus dos llamadores pasan `await miColaboradorId(email)` con el ' +
+      'correo de la sesión. Además no devuelve el cuerpo del contrato, solo que hay algo pendiente.',
+  },
+
+  // ── (c) Deuda: el id viene de la petición y la tabla no tiene empresa_id ──────
+
+  {
+    ruta: 'lib/rrhh/desempeno-actions.ts',
+    apariciones: 6,
+    categoria: 'c',
+    porQue:
+      'Las tres de evaluaciones y las tres de amonestaciones: el id de la fila viene de la petición y ' +
+      '`getEvaluacion`/`getAmonestacion` la leen con `getSupabase()` sin ámbito. registrarAmonestacion ' +
+      'es la peor: ni siquiera destructura `ambito`.',
+  },
+  {
+    ruta: 'lib/rrhh/expediente.ts',
+    apariciones: 4,
+    categoria: 'c',
+    porQue:
+      'getExpediente, getContratos, getContratoVigente y getMovimientos reciben el employeeId de la ' +
+      'URL y NO reciben `Ambito`. Que hoy la ficha valide el id antes con `getColaborador(ambito, …)` ' +
+      'no cambia la firma: es una garantía del llamador, que es la forma exacta que tenía H2.',
+  },
+  {
+    ruta: 'lib/rrhh/contratos-documento-server.ts',
+    apariciones: 1,
+    categoria: 'c',
+    porQue:
+      'getContratosDocumentoDe no recibe `Ambito` y hoy no tiene ningún llamador. Se deja en deuda a ' +
+      'propósito: el día que aparezca uno, el corte tiene que entrar con él.',
+  },
+  {
+    ruta: 'lib/rrhh/expediente-actions.ts',
+    apariciones: 2,
+    categoria: 'c',
+    porQue:
+      'El helper `exigir` (cinco acciones) y guardarContacto toman el employeeId como primer ' +
+      'argumento de la server action. El `miColaboradorId` de guardarContacto solo calcula `esPropio`; ' +
+      'no reemplaza al parámetro.',
+  },
+  {
+    ruta: 'lib/rrhh/documentos-actions.ts',
+    apariciones: 2,
+    categoria: 'c',
+    porQue:
+      'El helper `exigir` (subir, registrar y eliminar) y obtenerUrlDescarga reciben el employeeId de ' +
+      'la petición sobre `rrhh_documentos`, que no tiene `empresa_id`. La descarga devuelve una URL ' +
+      'firmada del bucket.',
+  },
+  {
+    ruta: 'lib/rrhh/documentos-server.ts',
+    apariciones: 1,
+    categoria: 'c',
+    porQue:
+      'getDocumentos lee `rrhh_documentos` con `getSupabase()` directo y no recibe `Ambito`. Su único ' +
+      'llamador valida el id antes, pero eso vive en la ficha, no en la firma: misma clase que ' +
+      '`expediente.ts`, y su gemelo `documentos-actions.ts` ya está en (c).',
+  },
+  {
+    ruta: 'lib/rrhh/detalle-server.ts',
+    apariciones: 1,
+    categoria: 'c',
+    porQue:
+      'getDetalle lee dependientes, educación e historial laboral por el employeeId de la URL, sin ' +
+      '`Ambito`: ninguna de las tres tablas tiene `empresa_id`.',
+  },
+  {
+    ruta: 'lib/rrhh/detalle-actions.ts',
+    apariciones: 1,
+    categoria: 'c',
+    porQue:
+      'El helper `exigir` guarda las siete acciones de dependientes, educación e historial, y el ' +
+      'employeeId es el primer parámetro de todas: llega desde el navegador como prop de la vista.',
+  },
+  {
+    ruta: 'lib/rrhh/procesos-actions.ts',
+    apariciones: 1,
+    categoria: 'c',
+    porQue:
+      'iniciarProceso recibe el employeeId crudo de la petición y abre un proceso en ' +
+      '`rrhh_procesos`, que no tiene `empresa_id`.',
+  },
+  {
+    ruta: 'lib/rrhh/procesos-server.ts',
+    apariciones: 1,
+    categoria: 'c',
+    porQue:
+      'getProcesoAbierto recibe el mismo employeeId crudo: es la lectura que `iniciarProceso` hace ' +
+      'antes de crear, y hereda su problema.',
+  },
+]
+
+/**
+ * La suma de las apariciones de categoría (c): lo que el PR 2 tiene que llevar a cero.
+ *
+ * Es el número que hay que mirar bajar. Hoy, 20 de 44.
+ */
+export const DEUDA_DEL_PR_2 = 20

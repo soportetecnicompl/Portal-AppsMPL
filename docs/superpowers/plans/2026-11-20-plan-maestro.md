@@ -1062,7 +1062,7 @@ B1 cierra el único sitio de ese patron alcanzable navegando, pero el patron tie
 
 **Files:** `lib/rrhh/alcance-sin-ambito.ts`, `lib/rrhh/alcance-sin-ambito.test.ts`, `lib/empresas/tablas.ts`, `lib/empresas/tablas.test.ts`, `lib/rrhh/alcance.ts`
 
-- [ ] **Hecho cuando:** npx vitest run lib/rrhh/alcance-sin-ambito.test.ts && comprobar a mano que la suma de las apariciones declaradas da exactamente lo que devuelve el grep de la linea base (hoy 45 tras descontar la definicion) && npx vitest run lib/empresas/tablas.test.ts (el guardian viejo sigue verde) && el PR tiene que decir en su cuerpo cuantas entradas son de categoria (c): ese es el tamano real del PR 2
+- [x] **Hecho cuando:** npx vitest run lib/rrhh/alcance-sin-ambito.test.ts (9 en verde) && npx vitest run lib/empresas/tablas.test.ts (el guardián viejo sigue verde) && npx vitest run (5845). La línea base NO es 45: son **44**. El grep del plan contaba también la mención en prosa de `expediente.ts:28`, que está dentro de un comentario y no ejecuta nada — justamente lo que este censo quita antes de contar. El reparto es **(a) 23, (b) 1, (c) 20**, y las 20 de (c) son el número que el PR 2 tiene que llevar a cero.
 
 *7 pasos y 2 corrección(es) en el detalle → `2026-11-20-plan-maestro-detalle.md`, Task B2.*
 

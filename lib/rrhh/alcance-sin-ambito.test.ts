@@ -89,8 +89,13 @@ describe('el censo de lecturas comprobadas solo por alcance', () => {
 
   it('el censo declara exactamente lo que se mide, archivo por archivo', async () => {
     const medido = [...(await medidas())].map(([r, n]) => `${r}: ${n}`).sort()
-    const declarado = LECTURAS_SOLO_POR_ALCANCE
-      .map(e => `${e.ruta}: ${e.apariciones}`).sort()
+    // Un archivo puede tener entradas de varias categorías (desempeno-actions.ts tiene una (a) y
+    // seis (c)): lo que se compara con lo medido es la SUMA por ruta.
+    const porRuta = new Map<string, number>()
+    for (const e of LECTURAS_SOLO_POR_ALCANCE) {
+      porRuta.set(e.ruta, (porRuta.get(e.ruta) ?? 0) + e.apariciones)
+    }
+    const declarado = [...porRuta].map(([r, n]) => `${r}: ${n}`).sort()
 
     // Se comparan los dos objetos enteros y no una aserción por archivo: así el mensaje de fallo
     // muestra de una sola vez cuál se movió y en cuánto. Es el molde de ARCHIVOS_EXENTOS.
@@ -120,9 +125,22 @@ describe('el censo de lecturas comprobadas solo por alcance', () => {
     }
   })
 
-  it('ninguna ruta se declara dos veces', () => {
-    const rutas = LECTURAS_SOLO_POR_ALCANCE.map(e => e.ruta)
-    expect(rutas.length, 'hay una ruta repetida en el censo').toBe(new Set(rutas).size)
+  it('ninguna ruta repite categoría', () => {
+    // Una ruta puede aparecer hasta tres veces, una por categoría. Dos entradas de la MISMA ruta y
+    // la MISMA categoría son una lista que se editó dos veces sin leerse.
+    const claves = LECTURAS_SOLO_POR_ALCANCE.map(e => `${e.ruta}#${e.categoria}`)
+    expect(claves.length, 'hay una ruta con la misma categoría declarada dos veces').toBe(new Set(claves).size)
+  })
+
+  it('las tres categorías están representadas', () => {
+    // Si alguna quedara vacía, lo más probable es que se hayan colapsado entradas al editar — y el
+    // número que importa, el de (c), se vuelve incomparable con el de ayer.
+    for (const cat of ['a', 'b', 'c'] as const) {
+      expect(
+        LECTURAS_SOLO_POR_ALCANCE.some(e => e.categoria === cat),
+        `no quedó ninguna entrada de categoría (${cat})`,
+      ).toBe(true)
+    }
   })
 
   it('la deuda del PR 2 es la suma de las (c), y se exporta para poder medirla bajar', () => {
