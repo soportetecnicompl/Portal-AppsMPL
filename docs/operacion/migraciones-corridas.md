@@ -1,6 +1,6 @@
 # Qué migraciones corrieron en la nube
 
-**Una fila por migración. 62 filas.** Este archivo responde una sola pregunta, y es la que hoy
+**Una fila por migración. 63 filas.** Este archivo responde una sola pregunta, y es la que hoy
 nadie puede contestar: *¿esta migración está aplicada en el Supabase de producción?*
 
 ## Por qué existe
@@ -20,10 +20,10 @@ estado desconocido, y que un rollback se decide a ciegas.
 
 1. Pegar `supabase/migrations/verificar-estado-base.sql` entero en el SQL Editor de Supabase y
    correr. Es de solo lectura: no escribe nada, y se puede correr en producción a cualquier hora.
-2. Devuelve `CORRIO` o `FALTA` para las 62, de una sola vez.
+2. Devuelve `CORRIO` o `FALTA` para las 63, de una sola vez.
 3. Pasar ese resultado a la columna **Estado**, y llenar el acta de cada fila que cambie.
 
-Una corrida contesta las 62 filas. No hace falta ir migración por migración.
+Una corrida contesta las 63 filas. No hace falta ir migración por migración.
 
 ## La gramática
 
@@ -135,3 +135,4 @@ con un estado fuera de los cinco, y no hay lista que llevarle a RRHH. La migraci
 | `20261023000001_rrhh_ausencias_quita_unique3.sql` | corrió | 2026-11-21 | Jeffrey | `bfac09c` | Corrida completa de `verificar-estado-base.sql` en el SQL Editor: 61 de 62 en CORRIO. |
 | `20261101000000_rrhh_ausencias_empresa.sql` | corrió | 2026-11-02 | Jeffrey | `d221c7d` | Los cinco pasos del orden de despliegue, con el verificador en 9 OK dos veces y conteos idénticos. Ver PENDIENTES.md. |
 | `20261101000001_rrhh_ausencias_empresa_quitar_default.sql` | corrió | 2026-11-02 | Jeffrey | `d221c7d` | Los cinco pasos del orden de despliegue, con el verificador en 9 OK dos veces y conteos idénticos. Ver PENDIENTES.md. |
+| `20261121000000_nomina_catalogo_rls.sql` | sin confirmar | ___ | ___ | ___ | Migración correctiva de H8: RLS, `revoke` y `grant` para las cuatro tablas del catálogo de nómina, que `20260918000000` creó sin ellas. Nace sin correr: se aplica en la nube junto con el despliegue de esta rama. Su verificador propio es `verificar-20261121-nomina-catalogo.sql` (8 chequeos; el 0 comprueba que los tres roles existen, porque sin ellos los chequeos de `anon` darían verde por vacío). |

@@ -5,7 +5,7 @@
 -- Pegá este archivo entero en el SQL Editor de Supabase y corré. No escribe nada: ni un
 -- insert, ni un alter, ni un create. Se puede correr en producción a cualquier hora.
 --
--- Responde, para las 62 migraciones de supabase/migrations, cuáles están aplicadas en la nube.
+-- Responde, para las 63 migraciones de supabase/migrations, cuáles están aplicadas en la nube.
 -- Hasta ahora eso había que deducirlo abriendo 11 verificadores sueltos, y 23 migraciones no
 -- tenían ninguno: por eso nadie lo hacía, y cada despliegue se planeaba sobre una base en estado
 -- desconocido.
@@ -25,7 +25,7 @@
 -- muestra el resultado del ÚLTIMO select y no muestra los NOTICE, así que de 62 migraciones se
 -- veía una línea. Un verificador que en su entorno real contesta otra cosa no sirve.
 --
--- Ahora es una sola consulta que devuelve 63 filas: las 62 migraciones y un aviso al final.
+-- Ahora es una sola consulta que devuelve 64 filas: las 63 migraciones y un aviso al final.
 --
 -- ── Por qué nada consulta una tabla de frente ──
 --
@@ -114,6 +114,7 @@ from (
     ('20261023000001_rrhh_ausencias_quita_unique3.sql', 'rrhh_ausencias existe y el unique de 3 columnas YA NO', (to_regclass('public.rrhh_ausencias') is not null and not exists (select 1 from pg_indexes where schemaname='public' and indexname='rrhh_ausencias_employee_id_fecha_tipo_key'))),
     ('20261101000000_rrhh_ausencias_empresa.sql', 'constraint rrhh_ausencias_empresa_id_fkey', (exists (select 1 from pg_constraint where conname='rrhh_ausencias_empresa_id_fkey'))),
     ('20261101000001_rrhh_ausencias_empresa_quitar_default.sql', 'rrhh_ausencias.empresa_id existe y YA NO tiene default', (exists (select 1 from information_schema.columns where table_schema='public' and table_name='rrhh_ausencias' and column_name='empresa_id' and column_default is null))),
+    ('20261121000000_nomina_catalogo_rls.sql', 'rrhh_conceptos con RLS encendida', (exists (select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace and n.nspname='public' where c.relname='rrhh_conceptos' and c.relrowsecurity))),
     ('20260821000002_rrhh_roles.sql', 'filas de rol sembradas (>= 10)', ((case when to_regclass('public.portal_roles') is not null then (xpath('/row/c/text()', query_to_xml('select count(*) as c from portal_roles where true', false, true, '')))[1]::text::bigint else null end) >= 10)),
     ('20260822000004_rrhh_colaborador_solicita.sql', 'el rol colaborador de RRHH puede solicitar (>= 1)', ((case when to_regclass('public.portal_roles') is not null then (xpath('/row/c/text()', query_to_xml('select count(*) as c from portal_roles where portal_id = ''rrhh'' and key = ''colaborador'' and can_create', false, true, '')))[1]::text::bigint else null end) >= 1)),
     ('20260825000001_rrhh_feriados_moviles.sql', 'feriados móviles cargados (>= 8)', ((case when to_regclass('public.rrhh_feriados') is not null then (xpath('/row/c/text()', query_to_xml('select count(*) as c from rrhh_feriados where tipo = ''movil''', false, true, '')))[1]::text::bigint else null end) >= 8)),
