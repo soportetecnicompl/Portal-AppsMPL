@@ -1,0 +1,109 @@
+# Qué migraciones corrieron en la nube
+
+**Una fila por migración. 62 filas.** Este archivo responde una sola pregunta, y es la que hoy
+nadie puede contestar: *¿esta migración está aplicada en el Supabase de producción?*
+
+## Por qué existe
+
+Las migraciones de este repositorio se aplican **a mano**, pegándolas en el SQL Editor de Supabase.
+No hay una tabla de control: el repositorio no sabe qué corrió. Al 2026-11-17, de las 25 migraciones
+posteriores al 2026-09-04, **23 no tenían una sola línea escrita en ningún lado** diciendo que se
+habían corrido. Y las dos plantillas de verificación de los Incrementos 1 y 2 de multiempresa están,
+todavía hoy, con Fecha, Quién probó y Commit **en blanco**: el formulario existe y nadie lo llenó.
+
+Eso no es un problema de prolijidad. Significa que cada despliegue se planifica sobre una base en
+estado desconocido, y que un rollback se decide a ciegas.
+
+## Cómo se llena
+
+**No se llena a mano, de memoria.** Se corre el verificador y se copia lo que dice:
+
+1. Pegar `supabase/migrations/verificar-estado-base.sql` entero en el SQL Editor de Supabase y
+   correr. Es de solo lectura: no escribe nada, y se puede correr en producción a cualquier hora.
+2. Devuelve `CORRIO` o `FALTA` para las 62, de una sola vez.
+3. Pasar ese resultado a la columna **Estado**, y llenar el acta de cada fila que cambie.
+
+Una corrida contesta las 62 filas. No hace falta ir migración por migración.
+
+## La gramática
+
+Es la de `docs/operacion/gramatica-del-acta.md`, la misma que usa el plan maestro. Los cuatro
+campos del acta son obligatorios, y **«Qué se observó» no es un visto bueno**: es lo que la persona
+vio, con números si los hubo.
+
+Los tres estados posibles:
+
+- **corrió** — el verificador dijo `CORRIO` y el acta está llena.
+- **falta** — el verificador dijo `FALTA`. Hay que correrla, y eso es trabajo, no una anotación.
+- **sin confirmar** — nadie corrió el verificador todavía contra esta fila. Es el estado inicial de
+  todas menos dos, y **se sale de él corriendo el verificador**, no discutiéndolo.
+
+Un estado `corrió` con campos del acta vacíos es exactamente el modo de fallo que este archivo
+viene a corregir, y `lib/operacion/registro-migraciones.test.ts` lo prohíbe.
+
+## El registro
+
+| Migración | Estado | Fecha | Quién | Commit | Qué se observó |
+|---|---|---|---|---|---|
+| `20240101000000_init.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20240102000000_grants.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20240103000000_activity_entity_ids.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20240105000000_tickets.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20240110000000_portal_users.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20240115000000_portal_roles.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260707_fase0_reclamos_polizas_ot_portal_cliente.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260720000000_reclamos_incremento1.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260729000000_reclamos_incremento2.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260820000000_seguridad_revocar_anon.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260821000000_reclamos_sf_case_id.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260821000000_rrhh_permisos.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260821000000_super_admin_guardrail.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260821000001_rrhh_catalogos.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260821000002_rrhh_roles.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260821000003_rrhh_sync_dept.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260821010000_it_manager_nucleo.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260822000000_correo_bienvenida.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260822000000_rrhh_expediente.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260822000001_rrhh_documentos.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260822000002_rrhh_expediente_detalle.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260822000003_rrhh_vacaciones.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260822000004_rrhh_colaborador_solicita.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260823000000_assets_vinculados.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260823000000_rrhh_procesos.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260824000000_rrhh_incapacidades.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260824000001_rrhh_desempeno.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260825000000_rrhh_centros_costo.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260825000001_rrhh_feriados_moviles.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260825000002_rrhh_feriados_moviles_2028_2030.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260903000000_rrhh_parametros_incapacidad_nota.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260903000001_portal_users_correo_normalizado.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260903000002_rrhh_incapacidades_reportadas.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260903000003_rrhh_comentarios.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260903000004_rrhh_movimiento_cambio_puesto.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260903000005_rrhh_bitacora_nombres_jefatura.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260904000000_rrhh_avisos_enviados.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260905000000_rrhh_archivos_empresa.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260905000001_employees_contacto_laboral.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260906000000_rrhh_expediente_autoservicio.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260907000000_rrhh_politicas.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260908000000_rrhh_contratos_documento.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260909000000_rrhh_autoevaluacion.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260910000000_employees_estado_laboral.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260910000000_multiempresa_cimientos.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260911000000_multiempresa_it_manager.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260911000001_multiempresa_drop_licenses_company.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260911000002_multiempresa_fix_rpc_onboarding_empresa.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260918000000_nomina_catalogo_conceptos.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260927000000_google_workspace.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20261002000000_licencias_google_sku.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20261011000000_fechas_en_honduras.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20261012000000_rrhh_pulse.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20261015000000_rrhh_tramites.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20261016000000_rrhh_tramites_documento_huerfano.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20261017000000_rrhh_tramites_ausencia_huerfana.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20261018000000_rrhh_notificaciones.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20261022000000_rrhh_casos.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20261023000000_rrhh_permisos_guiado.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20261023000001_rrhh_ausencias_quita_unique3.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20261101000000_rrhh_ausencias_empresa.sql` | corrió | 2026-11-02 | Jeffrey | `d221c7d` | Los cinco pasos del orden de despliegue, con el verificador en 9 OK dos veces y conteos idénticos. Ver PENDIENTES.md. |
+| `20261101000001_rrhh_ausencias_empresa_quitar_default.sql` | corrió | 2026-11-02 | Jeffrey | `d221c7d` | Los cinco pasos del orden de despliegue, con el verificador en 9 OK dos veces y conteos idénticos. Ver PENDIENTES.md. |

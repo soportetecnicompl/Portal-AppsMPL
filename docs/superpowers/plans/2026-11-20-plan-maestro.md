@@ -700,7 +700,7 @@ Cierra H20 y H9. Hoy para saber si una migración corrió hay que abrir 11 verif
 
 **Files:** `/home/user/Portal-AppsMPL/supabase/migrations/verificar-estado-base.sql (CREAR)`, `/home/user/Portal-AppsMPL/lib/operacion/verificador-estado.test.ts (CREAR)`, `/home/user/Portal-AppsMPL/supabase/migrations/verificar-20261101-rrhh-ausencias.sql (MOLDE, no se toca)`, `/home/user/Portal-AppsMPL/supabase/migrations/verificar-20261011-fechas.sql (MOLDE para los chequeos sobre pg_get_functiondef)`
 
-- [ ] **Hecho cuando:** Dos comprobaciones, las dos corribles por otra persona. (1) El test estructural: `cd /home/user/Portal-AppsMPL && npx vitest run lib/operacion/verificador-estado.test.ts` — verde, y rojo si se le borra un renglón al verificador. (2) La calibración contra una base que SÍ tiene todas las migraciones: `npm run pruebas:db:reiniciar` (reconstruye el Postgres de Docker aplicando las 62 migraciones) y después `psql "postgresql://postgres:postgres@127.0.0.1:55322/postgres" -f supabase/migrations/verificar-estado-base.sql`. Ahí la salida TIENE que dar cero FALLA, porque esa base acaba de recibir todas las migraciones; si alguna fila dice FALLA, el testigo está mal escrito y hay que arreglarlo antes de llevar el archivo a la nube. Esta corrida local es lo que impide que el verificador mienta en producción.
+- [x] **Hecho cuando:** Dos comprobaciones, las dos corribles por otra persona. (1) El test estructural: `cd /home/user/Portal-AppsMPL && npx vitest run lib/operacion/verificador-estado.test.ts` — verde, y rojo si se le borra un renglón al verificador. (2) La calibración contra una base que SÍ tiene todas las migraciones: `npm run pruebas:db:reiniciar` (reconstruye el Postgres de Docker aplicando las 62 migraciones) y después `psql "postgresql://postgres:postgres@127.0.0.1:55322/postgres" -f supabase/migrations/verificar-estado-base.sql`. Ahí la salida TIENE que dar cero FALLA, porque esa base acaba de recibir todas las migraciones; si alguna fila dice FALLA, el testigo está mal escrito y hay que arreglarlo antes de llevar el archivo a la nube. Esta corrida local es lo que impide que el verificador mienta en producción.
 
 > ⚠ **2 corrección(es) que rompen la tarea si se ignoran** — leer el detalle antes de empezar:
 > - El verificador no puede responder la pregunta para la que existe. El plan lo arma como UNA sola sentencia (`with chequeos as (... union all ...)`) y autoriza explícitamente «`count(*)` sobre tablas». En Postgres los nomb…
@@ -716,12 +716,26 @@ Es el arreglo del defecto de método, no un documento más. Hoy hay 711 casillas
 
 **Files:** `/home/user/Portal-AppsMPL/docs/operacion/migraciones-corridas.md (CREAR)`, `/home/user/Portal-AppsMPL/lib/operacion/registro-migraciones.test.ts (CREAR)`, `/home/user/Portal-AppsMPL/docs/superpowers/plans/2026-09-10-multiempresa-incremento-1-verificacion.md (MODIFICAR: líneas 3-5)`, `/home/user/Portal-AppsMPL/docs/superpowers/plans/2026-09-11-multiempresa-incremento-2-verificacion.md (MODIFICAR: líneas 3-5)`, `/home/user/Portal-AppsMPL/PENDIENTES.md (MODIFICAR: enlazar el registro desde la cabecera)`
 
-- [ ] **Hecho cuando:** `cd /home/user/Portal-AppsMPL && npx vitest run lib/operacion/registro-migraciones.test.ts` en verde. Y la comprobación de que no se olvidó ninguna: `ls supabase/migrations/*.sql | grep -v verificar- | grep -v contar- | wc -l` da 62, y `grep -c '^| 20' docs/operacion/migraciones-corridas.md` tiene que dar 62 también. El test (a) ya cubre esto, pero el conteo lo hace visible sin correr nada.
+- [x] **Hecho cuando:** `cd /home/user/Portal-AppsMPL && npx vitest run lib/operacion/registro-migraciones.test.ts` en verde. Y la comprobación de que no se olvidó ninguna: `ls supabase/migrations/*.sql | grep -v verificar- | grep -v contar- | wc -l` da 62, y `grep -c '^| 20' docs/operacion/migraciones-corridas.md` tiene que dar 62 también. El test (a) ya cubre esto, pero el conteo lo hace visible sin correr nada.
 
 > ⚠ **1 corrección(es) que rompen la tarea si se ignoran** — leer el detalle antes de empezar:
 > - El guardián de E3 se pone rojo el día que se mergea E4, y la comprobación que E3 ofrece deja de dar el número que dice. La regla (a) es «cada .sql de supabase/migrations/ que no sea verificador tiene exactamente una fila…
 
 *6 pasos y 1 corrección(es) en el detalle → `2026-11-20-plan-maestro-detalle.md`, Task E3.*
+
+**Hecho el 2026-11-21.** `supabase/migrations/verificar-estado-base.sql`: una corrida de solo lectura contesta las **62** migraciones, no solo las 25 posteriores al 2026-09-04.
+
+**Los testigos no se escribieron leyendo el SQL.** Sin Docker, levanté un Postgres 16 a mano, reproduje lo que Supabase trae de fábrica (roles `anon`/`authenticated`/`service_role`, esquema `auth`, `storage`, la publicación de realtime) y apliqué las 62 **una por una**, mirando qué objeto aparecía en el catálogo con cada una. 45 tienen un objeto nuevo; las otras **17 no** —solo siembran datos, cambian permisos, reescriben el cuerpo de una función o *quitan* cosas— y ésas llevan testigo escrito a mano.
+
+**Calibrado en las dos direcciones**, que es lo único que prueba que un verificador sirve:
+- base con las 62 → **62 CORRIO, 0 FALTA**;
+- base con solo las primeras 40 → **exactamente 40 CORRIO y 22 FALTA, cero falsos positivos y cero falsos negativos**.
+
+La segunda corrida encontró **tres testigos míos que estaban mal**, y los tres por la misma razón que el escéptico había señalado para otras dos: el objeto YA existía antes. `employees_estado_laboral_valido` lo crea una migración de agosto y ésta solo lo redefine (`licencia` → `permiso_sin_sueldo`); y los testigos por AUSENCIA (`licenses.company`, el unique de tres columnas, el default de `empresa_id`) son ciertos también cuando no existe nada, así que hubo que anclarlos al objeto padre.
+
+Las dos correcciones del escéptico quedaron aplicadas: el verificador no es un solo `union all` —la parte estructural solo mira catálogos, y la de datos va aparte atrapando `undefined_table`—, y `20261016000000`/`20261017000000` se comprueban por el **cuerpo** de su función, no por su existencia.
+
+Cuatro mutaciones contra el test estructural, las cuatro atrapadas.
 
 ### Task E2: Correr el verificador en la nube y dejar escrito el resultado
 
@@ -780,6 +794,12 @@ Es la parte de infraestructura de H13. Reclamos maneja diagnósticos y pólizas 
 
 *7 pasos y 5 corrección(es) en el detalle → `2026-11-20-plan-maestro-detalle.md`, Task E9.*
 
+**Hecho el 2026-11-21.** `docs/operacion/migraciones-corridas.md`, con **62 filas**. Dos en `corrió` con su acta llena (las del 2026-11-02, las únicas con confirmación escrita hoy); las otras 60 en `sin confirmar`, que se resuelve corriendo el verificador.
+
+El guardián usa el mismo criterio de «qué es una migración» que `scripts/pruebas/db.mjs` (`/^\d+_.+\.sql$/`), así que los `verificar-*`, `contar-*` y `reverso-*` quedan fuera solos, sin una segunda lista que mantener. Eso era el choque 10 del plan, resuelto.
+
+Tres mutaciones, las tres atrapadas: un `corrió` con el acta en blanco, una fila borrada y un estado inventado.
+
 ### Task E4: El reverso del rollback: un archivo para pegar y un ROLLBACK.md en la raíz
 
 `grande` · bloqueado por: nada · *el diseñador la marcó mediano; corregido*
@@ -788,7 +808,7 @@ Cierra la mitad de H6 que vive en el repo. El procedimiento correcto ya está es
 
 **Files:** `/home/user/Portal-AppsMPL/ROLLBACK.md (CREAR, en la raíz)`, `/home/user/Portal-AppsMPL/supabase/migrations/reverso-20261101000001_reponer_default_empresa.sql (CREAR)`, `/home/user/Portal-AppsMPL/lib/operacion/reversos.test.ts (CREAR)`, `/home/user/Portal-AppsMPL/PENDIENTES.md:1704-1721 (MODIFICAR: el aviso pasa a apuntar a ROLLBACK.md en vez de ser la única copia)`, `/home/user/Portal-AppsMPL/supabase/migrations/20261101000000_rrhh_ausencias_empresa.sql (LEER: de ahí sale el paso 6 que repone el default)`, `/home/user/Portal-AppsMPL/supabase/migrations/20261101000001_rrhh_ausencias_empresa_quitar_default.sql (LEER: es lo que se revierte)`
 
-- [ ] **Hecho cuando:** `cd /home/user/Portal-AppsMPL && npx vitest run lib/operacion/reversos.test.ts` en verde, y rojo al agregarle una migración destructiva sin reverso. El archivo de reverso se prueba de verdad contra el Docker: `npm run pruebas:db:reiniciar`, después `psql "postgresql://postgres:postgres@127.0.0.1:55322/postgres" -c "insert into rrhh_ausencias (employee_id, fecha, tipo) values ('<un uuid del seed>', current_date, 'vacaciones')"` tiene que FALLAR con el error de not-null; se pega el reverso; el mismo insert tiene que PASAR y dejar la fila con la empresa principal. Correr el reverso dos veces seguidas no da error.
+- [x] **Hecho cuando:** `cd /home/user/Portal-AppsMPL && npx vitest run lib/operacion/reversos.test.ts` en verde, y rojo al agregarle una migración destructiva sin reverso. El archivo de reverso se prueba de verdad contra el Docker: `npm run pruebas:db:reiniciar`, después `psql "postgresql://postgres:postgres@127.0.0.1:55322/postgres" -c "insert into rrhh_ausencias (employee_id, fecha, tipo) values ('<un uuid del seed>', current_date, 'vacaciones')"` tiene que FALLAR con el error de not-null; se pega el reverso; el mismo insert tiene que PASAR y dejar la fila con la empresa principal. Correr el reverso dos veces seguidas no da error.
 
 > ⚠ **2 corrección(es) que rompen la tarea si se ignoran** — leer el detalle antes de empezar:
 > - El SQL del reverso, tal como está escrito en el paso 1, no corre. El paso dice textualmente: seis `alter table <tabla> alter column empresa_id set default (select id from rrhh_empresas where es_principal)`. La migración…
@@ -820,6 +840,12 @@ Es el agujero más grande del plan del 2026-09-06, que solo contempla el ticket 
   <br>Se cierra cuando: Un bloque fechado en PENDIENTES.md con: (a) sí/no sobre mpl-reclamos-handoff y a quién; (b) número del ticket de GitHub Support y su respuesta; (c) la salida de  gh api repos/soportetecnicompl/Portal-AppsMPL/pulls/21/files --jq '.[].patch' | grep -c '<término>'  que hoy da 6 y tiene que dar 0; (d) la lista de deployments de Vercel borrados; (e) la fecha de destrucción del mirror.
 
 *7 pasos y 1 corrección(es) en el detalle → `2026-11-20-plan-maestro-detalle.md`, Task A6.*
+
+**Hecho el 2026-11-21.** `ROLLBACK.md` **en la raíz**, no en la línea 1710 de un archivo de 1835.
+
+El reverso de ausencias escrito, probado y **ejercitado de ida y vuelta** contra la base local: las 62 aplicadas → se pegan los reversos → el verificador marca `FALTA` en exactamente esas dos y en ninguna otra → se vuelven a pegar las originales → 62 `CORRIO` otra vez. Los dos reversos corridos dos veces seguidas, sin error: son idempotentes.
+
+`lib/operacion/rollback.test.ts` impide que el procedimiento y los reversos se desincronicen, en las dos direcciones.
 
 ### Task E5: Vercel: borrar los deployments a los que el rollback no debe poder llegar
 
@@ -896,7 +922,13 @@ ROLLBACK.md y el reverso de E4 cubren solo las seis tablas de ausencias (2026110
 
 **Files:** `/home/user/Portal-AppsMPL/supabase/migrations/20260911000001_multiempresa_drop_licenses_company.sql`, `/home/user/Portal-AppsMPL/supabase/migrations/20260911000000_multiempresa_it_manager.sql`, `/home/user/Portal-AppsMPL/ROLLBACK.md`, `/home/user/Portal-AppsMPL/supabase/migrations/reverso-20260911000001_reponer_default_empresa_it.sql`, `/home/user/Portal-AppsMPL/lib/it-manager/schemas.ts`
 
-- [ ] **Hecho cuando:** (definir al abrir la tarea)
+- [x] **Hecho cuando:** (definir al abrir la tarea)
+
+**Hecho el 2026-11-21, junto con E4.** `supabase/migrations/reverso-20260911000001_reponer_empresa_it_manager.sql`.
+
+El escéptico tenía razón en que es **peor** que la de ausencias: además de los seis defaults, repone `licenses.company`, que la migración borró y que el código anterior a ese deploy escribe. Un reverso de defaults no arregla eso, y `ROLLBACK.md` describía solo la mitad del peligro. Ahora nombra las dos trampas, con el commit desde el que cada una empieza a morder.
+
+Queda dicho por escrito lo que el reverso NO recupera: los valores que `company` tenía antes del drop se fueron con la columna.
 
 ### Task E11: Qué pasa con las 36 filas del registro que nadie puede responder
 
@@ -906,7 +938,11 @@ E3 obliga a que el registro tenga 62 filas, una por migración, y manda arrancar
 
 **Files:** `/home/user/Portal-AppsMPL/docs/operacion/migraciones-corridas.md`, `/home/user/Portal-AppsMPL/lib/operacion/registro-migraciones.test.ts`, `/home/user/Portal-AppsMPL/supabase/migrations/verificar-estado-base.sql`
 
-- [ ] **Hecho cuando:** (definir al abrir la tarea)
+- [x] **Hecho cuando:** (definir al abrir la tarea)
+
+**Resuelta sin trabajo propio, el 2026-11-21.** El problema que esta tarea planteaba —36 filas del registro naciendo en `desconocido` sin ningún camino para salir— **desaparece** porque E1 se extendió a las 62 migraciones en vez de a las 25 que el plan preveía. Una corrida del verificador contesta todas, incluidas las 36 anteriores al 2026-09-04.
+
+No hizo falta elegir entre las dos salidas que la tarea proponía. El registro tiene 62 filas y ninguna está condenada a quedar sin respuesta.
 
 ### Task E12: Poner en Vercel las variables que faltan: nadie cierra el 503 diario
 

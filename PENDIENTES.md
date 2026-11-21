@@ -1,5 +1,14 @@
 # Pendientes Fase 0 — todo en un solo documento
 
+> **Cómo volver atrás un deploy: [`ROLLBACK.md`](ROLLBACK.md), en la raíz.** Antes ese
+> procedimiento vivía en la línea 1710 de este archivo, que tiene más de 1800: a las once de la
+> noche no lo encontraba nadie.
+>
+> **Qué migraciones corrieron en la nube: [`docs/operacion/migraciones-corridas.md`](docs/operacion/migraciones-corridas.md).**
+> Se llena corriendo `supabase/migrations/verificar-estado-base.sql`, que contesta las 62 de una vez.
+
+
+
 Sigue estos pasos en orden. Los primeros 3 son rápidos (minutos), el último es más largo.
 
 ---
