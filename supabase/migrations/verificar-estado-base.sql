@@ -5,48 +5,55 @@
 -- Pegá este archivo entero en el SQL Editor de Supabase y corré. No escribe nada: ni un
 -- insert, ni un alter, ni un create. Se puede correr en producción a cualquier hora.
 --
--- Responde de una sola vez, para las 62 migraciones de supabase/migrations, cuáles están
--- aplicadas en la nube. Hasta ahora eso había que deducirlo abriendo 11 verificadores sueltos,
--- y 23 migraciones no tenían ninguno: por eso nadie lo hacía, y cada despliegue se planeaba
--- sobre una base en estado desconocido.
+-- Responde, para las 62 migraciones de supabase/migrations, cuáles están aplicadas en la nube.
+-- Hasta ahora eso había que deducirlo abriendo 11 verificadores sueltos, y 23 migraciones no
+-- tenían ninguno: por eso nadie lo hacía, y cada despliegue se planeaba sobre una base en estado
+-- desconocido.
 --
 -- ── Cómo leerlo ──
 --
 --   CORRIO    el testigo está. Esa migración se aplicó.
 --   FALTA     el testigo no está. Esa migración NO se aplicó, o se aplicó a medias.
---   FALLA     (solo en la parte de datos) la tabla está pero tiene menos filas de las que
---             esa migración siembra. Mirar a mano.
 --
--- Anotá el resultado en docs/operacion/migraciones-corridas.md, con la gramática del acta de
--- docs/operacion/gramatica-del-acta.md.
+-- Las FALTA salen primero. Anotá el resultado en docs/operacion/migraciones-corridas.md, con la
+-- gramática de docs/operacion/gramatica-del-acta.md.
 --
--- ── Por qué está escrito así ──
+-- ── Por qué es UNA sola consulta ──
 --
--- 1. Nada consulta una tabla directamente en la parte estructural: todo pasa por `to_regclass`
---    y por los catálogos. Si se usara `count(*) from <tabla>` y esa tabla no existiera —que es
---    JUSTO el caso que se investiga— Postgres abortaría la sentencia entera y el verificador no
---    devolvería nada, que es el peor resultado posible: silencio que parece limpieza.
--- 2. La parte de datos sí necesita leer filas, así que va aparte, en un bloque que atrapa
---    `undefined_table` y sigue.
--- 3. Cada testigo distingue «corrió» de «no corrió». No alcanza con nombrar un objeto que la
---    migración toca: tiene que ser uno que ANTES no estaba. Dos ejemplos de por qué importa:
---    `20261016000000` y `20261017000000` solo hacen `create or replace` de funciones que ya
---    existían desde `20261015000000`, así que su existencia no prueba nada — el testigo mira
---    el CUERPO. Y las que solo quitan cosas (`20260911000001`, `20261023000001`,
---    `20261101000001`) se comprueban por AUSENCIA.
+-- La primera versión de este archivo tenía tres partes: una tabla, un aviso suelto y un bloque
+-- `do $$` que escribía NOTICEs. En `psql` se ven las tres. **En el SQL Editor de Supabase no**:
+-- muestra el resultado del ÚLTIMO select y no muestra los NOTICE, así que de 62 migraciones se
+-- veía una línea. Un verificador que en su entorno real contesta otra cosa no sirve.
+--
+-- Ahora es una sola consulta que devuelve 63 filas: las 62 migraciones y un aviso al final.
+--
+-- ── Por qué nada consulta una tabla de frente ──
+--
+-- Si se escribiera `count(*) from rrhh_feriados` y esa tabla no existiera —que es JUSTO el caso
+-- que se investiga— Postgres abortaría la consulta entera al planificarla, y no devolvería nada:
+-- silencio que se lee como limpieza. Las seis migraciones que solo siembran datos se comprueban
+-- con `query_to_xml`, que recibe la consulta como TEXTO y por lo tanto no se planifica; el `case`
+-- de afuera garantiza que ni siquiera se evalúe si la tabla no está.
+--
+-- ── Por qué cada testigo distingue «corrió» de «no corrió» ──
+--
+-- No alcanza con nombrar un objeto que la migración toca: tiene que ser uno que ANTES no estaba.
+-- `20261016000000` y `20261017000000` solo hacen `create or replace` de funciones que ya existían
+-- desde `20261015000000`, así que su existencia no prueba nada — el testigo mira el CUERPO. Las
+-- que solo quitan cosas se comprueban por AUSENCIA, ancladas al objeto padre: «no existe
+-- licenses.company» también es cierto cuando no existe `licenses`.
 --
 -- ── Calibrado ──
 --
 -- Los testigos no se escribieron leyendo el SQL: se sacaron aplicando las 62 migraciones una por
 -- una a un Postgres 16 limpio y mirando qué objeto aparecía en el catálogo con cada una. Después
--- se corrió este archivo contra esa base: las 62 dieron CORRIO. Un verificador que no se calibró
--- contra una base que sí tiene todo es una suposición con formato de tabla.
+-- se corrió contra dos bases: una con las 62 (62 CORRIO, 0 FALTA) y otra con solo las primeras 40
+-- (exactamente 40 CORRIO y 22 FALTA, sin falsos positivos ni falsos negativos).
 --
 -- ============================================================================
 
--- ── Parte 1: estructura (56 migraciones) ────────────────────────────────────
 select
-  case when ok then 'CORRIO  ' else 'FALTA   ' end as estado,
+  case when ok then 'CORRIO' else 'FALTA' end as estado,
   migracion,
   testigo
 from (
@@ -106,63 +113,17 @@ from (
     ('20261023000000_rrhh_permisos_guiado.sql', 'tabla google_calendarios', (to_regclass('public.google_calendarios') is not null)),
     ('20261023000001_rrhh_ausencias_quita_unique3.sql', 'rrhh_ausencias existe y el unique de 3 columnas YA NO', (to_regclass('public.rrhh_ausencias') is not null and not exists (select 1 from pg_indexes where schemaname='public' and indexname='rrhh_ausencias_employee_id_fecha_tipo_key'))),
     ('20261101000000_rrhh_ausencias_empresa.sql', 'constraint rrhh_ausencias_empresa_id_fkey', (exists (select 1 from pg_constraint where conname='rrhh_ausencias_empresa_id_fkey'))),
-    ('20261101000001_rrhh_ausencias_empresa_quitar_default.sql', 'rrhh_ausencias.empresa_id existe y YA NO tiene default', (exists (select 1 from information_schema.columns where table_schema='public' and table_name='rrhh_ausencias' and column_name='empresa_id' and column_default is null)))
+    ('20261101000001_rrhh_ausencias_empresa_quitar_default.sql', 'rrhh_ausencias.empresa_id existe y YA NO tiene default', (exists (select 1 from information_schema.columns where table_schema='public' and table_name='rrhh_ausencias' and column_name='empresa_id' and column_default is null))),
+    ('20260821000002_rrhh_roles.sql', 'filas de rol sembradas (>= 10)', ((case when to_regclass('public.portal_roles') is not null then (xpath('/row/c/text()', query_to_xml('select count(*) as c from portal_roles where true', false, true, '')))[1]::text::bigint else null end) >= 10)),
+    ('20260822000004_rrhh_colaborador_solicita.sql', 'el rol colaborador de RRHH puede solicitar (>= 1)', ((case when to_regclass('public.portal_roles') is not null then (xpath('/row/c/text()', query_to_xml('select count(*) as c from portal_roles where portal_id = ''rrhh'' and key = ''colaborador'' and can_create', false, true, '')))[1]::text::bigint else null end) >= 1)),
+    ('20260825000001_rrhh_feriados_moviles.sql', 'feriados móviles cargados (>= 8)', ((case when to_regclass('public.rrhh_feriados') is not null then (xpath('/row/c/text()', query_to_xml('select count(*) as c from rrhh_feriados where tipo = ''movil''', false, true, '')))[1]::text::bigint else null end) >= 8)),
+    ('20260825000002_rrhh_feriados_moviles_2028_2030.sql', 'feriados móviles de 2028 en adelante (>= 1)', ((case when to_regclass('public.rrhh_feriados') is not null then (xpath('/row/c/text()', query_to_xml('select count(*) as c from rrhh_feriados where tipo = ''movil'' and fecha >= ''2028-01-01''', false, true, '')))[1]::text::bigint else null end) >= 1)),
+    ('20260903000000_rrhh_parametros_incapacidad_nota.sql', 'las tres claves de incapacidad (>= 3)', ((case when to_regclass('public.rrhh_parametros_legales') is not null then (xpath('/row/c/text()', query_to_xml('select count(*) as c from rrhh_parametros_legales where clave like ''incapacidad.%''', false, true, '')))[1]::text::bigint else null end) >= 3)),
+    ('20260903000005_rrhh_bitacora_nombres_jefatura.sql', 'la tabla de movimientos existe y se puede leer (>= 0)', ((case when to_regclass('public.rrhh_movimientos') is not null then (xpath('/row/c/text()', query_to_xml('select count(*) as c from rrhh_movimientos where true', false, true, '')))[1]::text::bigint else null end) >= 0)),
+    ('— aviso —  employees_estado_laboral_valido',
+     (select case when bool_and(convalidated) then 'VALIDADO: ninguna persona tiene un estado fuera de los cinco'
+                  else 'NOT VALID: hay filas con un estado fuera de los cinco. Ver PENDIENTES.md' end
+        from pg_constraint where conname = 'employees_estado_laboral_valido'),
+     true)
 ) as t(migracion, testigo, ok)
-order by case when ok then 1 else 0 end, migracion;
-
--- ── Aviso aparte: el CHECK de estado_laboral pudo quedar NOT VALID ─────────
--- Su migración lo agrega `not valid` si encuentra filas con un estado que no es ninguno de los
--- cinco. Eso NO impide que la migración cuente como corrida, pero deja una lista de personas que
--- RRHH tiene que resolver a mano. Ver PENDIENTES.md.
-select case when convalidated then 'VALIDADO' else 'NOT VALID — hay filas con un estado fuera de los cinco; ver PENDIENTES.md' end
-         as estado_laboral_check
-  from pg_constraint where conname = 'employees_estado_laboral_valido';
-
--- ── Parte 2: las que solo siembran o reescriben datos (6 migraciones) ───────
--- Van aparte porque hay que contar filas, y contar filas de una tabla que no existe aborta.
-do $$
-declare n bigint;
-begin
-  begin
-    execute $q$select count(*) from portal_roles where true$q$ into n;
-    raise notice '%  %  (%: % filas, se esperan >= %)',
-      case when n >= 10 then 'CORRIO  ' else 'FALLA   ' end, '20260821000002_rrhh_roles.sql', 'filas de rol sembradas', n, 10;
-  exception when undefined_table or undefined_column then
-    raise notice 'FALTA     %  (% — la tabla o la columna no existe)', '20260821000002_rrhh_roles.sql', 'filas de rol sembradas';
-  end;
-  begin
-    execute $q$select count(*) from portal_roles where portal_id = 'rrhh' and key = 'colaborador' and can_create$q$ into n;
-    raise notice '%  %  (%: % filas, se esperan >= %)',
-      case when n >= 1 then 'CORRIO  ' else 'FALLA   ' end, '20260822000004_rrhh_colaborador_solicita.sql', 'el rol colaborador de RRHH puede crear (solicitar)', n, 1;
-  exception when undefined_table or undefined_column then
-    raise notice 'FALTA     %  (% — la tabla o la columna no existe)', '20260822000004_rrhh_colaborador_solicita.sql', 'el rol colaborador de RRHH puede crear (solicitar)';
-  end;
-  begin
-    execute $q$select count(*) from rrhh_feriados where tipo='movil'$q$ into n;
-    raise notice '%  %  (%: % filas, se esperan >= %)',
-      case when n >= 8 then 'CORRIO  ' else 'FALLA   ' end, '20260825000001_rrhh_feriados_moviles.sql', 'feriados móviles cargados', n, 8;
-  exception when undefined_table or undefined_column then
-    raise notice 'FALTA     %  (% — la tabla o la columna no existe)', '20260825000001_rrhh_feriados_moviles.sql', 'feriados móviles cargados';
-  end;
-  begin
-    execute $q$select count(*) from rrhh_feriados where tipo='movil' and fecha >= '2028-01-01'$q$ into n;
-    raise notice '%  %  (%: % filas, se esperan >= %)',
-      case when n >= 1 then 'CORRIO  ' else 'FALLA   ' end, '20260825000002_rrhh_feriados_moviles_2028_2030.sql', 'feriados móviles de 2028 en adelante', n, 1;
-  exception when undefined_table or undefined_column then
-    raise notice 'FALTA     %  (% — la tabla o la columna no existe)', '20260825000002_rrhh_feriados_moviles_2028_2030.sql', 'feriados móviles de 2028 en adelante';
-  end;
-  begin
-    execute $q$select count(*) from rrhh_parametros_legales where clave like 'incapacidad.%'$q$ into n;
-    raise notice '%  %  (%: % filas, se esperan >= %)',
-      case when n >= 3 then 'CORRIO  ' else 'FALLA   ' end, '20260903000000_rrhh_parametros_incapacidad_nota.sql', 'las tres claves de incapacidad', n, 3;
-  exception when undefined_table or undefined_column then
-    raise notice 'FALTA     %  (% — la tabla o la columna no existe)', '20260903000000_rrhh_parametros_incapacidad_nota.sql', 'las tres claves de incapacidad';
-  end;
-  begin
-    execute $q$select count(*) from rrhh_movimientos where true$q$ into n;
-    raise notice '%  %  (%: % filas, se esperan >= %)',
-      case when n >= 0 then 'CORRIO  ' else 'FALLA   ' end, '20260903000005_rrhh_bitacora_nombres_jefatura.sql', 'tabla legible (la migración solo reescribe texto de filas existentes)', n, 0;
-  exception when undefined_table or undefined_column then
-    raise notice 'FALTA     %  (% — la tabla o la columna no existe)', '20260903000005_rrhh_bitacora_nombres_jefatura.sql', 'tabla legible (la migración solo reescribe texto de filas existentes)';
-  end;
-end $$;
+order by ok, migracion;

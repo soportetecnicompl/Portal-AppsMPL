@@ -41,6 +41,19 @@ Los tres estados posibles:
 Un estado `corrió` con campos del acta vacíos es exactamente el modo de fallo que este archivo
 viene a corregir, y `lib/operacion/registro-migraciones.test.ts` lo prohíbe.
 
+## Lo que ya se sabe
+
+**2026-11-21.** La primera corrida en el SQL Editor devolvió **una sola línea** en vez de las 62:
+el archivo tenía tres partes y el editor de Supabase muestra el resultado del último `select` y no
+muestra los `NOTICE`. Ya está corregido —ahora es una sola consulta que devuelve 63 filas— pero de
+esa corrida quedó un dato firme, que era justamente el que `PENDIENTES.md` advertía:
+
+> `employees_estado_laboral_valido` → **VALIDADO**
+
+O sea que el `CHECK` de los cinco estados laborales **no quedó `NOT VALID`**: no hay ninguna persona
+con un estado fuera de los cinco, y no hay lista que llevarle a RRHH. La migración
+`20260910000000_employees_estado_laboral.sql` corrió y corrió entera.
+
 ## El registro
 
 | Migración | Estado | Fecha | Quién | Commit | Qué se observó |
@@ -88,7 +101,7 @@ viene a corregir, y `lib/operacion/registro-migraciones.test.ts` lo prohíbe.
 | `20260907000000_rrhh_politicas.sql` | sin confirmar | ____ | ____ | ____ | ____ |
 | `20260908000000_rrhh_contratos_documento.sql` | sin confirmar | ____ | ____ | ____ | ____ |
 | `20260909000000_rrhh_autoevaluacion.sql` | sin confirmar | ____ | ____ | ____ | ____ |
-| `20260910000000_employees_estado_laboral.sql` | sin confirmar | ____ | ____ | ____ | ____ |
+| `20260910000000_employees_estado_laboral.sql` | corrió | 2026-11-21 | Jeffrey | `1cba30f` | El CHECK `employees_estado_laboral_valido` existe y está **VALIDADO**: ninguna persona tiene un estado fuera de los cinco, así que no quedó `NOT VALID` y no hay lista que resolver a mano. |
 | `20260910000000_multiempresa_cimientos.sql` | sin confirmar | ____ | ____ | ____ | ____ |
 | `20260911000000_multiempresa_it_manager.sql` | sin confirmar | ____ | ____ | ____ | ____ |
 | `20260911000001_multiempresa_drop_licenses_company.sql` | sin confirmar | ____ | ____ | ____ | ____ |
