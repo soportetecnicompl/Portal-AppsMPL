@@ -1898,3 +1898,28 @@ entrada de acá lleva su commit.
 
 - **✅ H7 — Trámites dejó de contradecir la franja del consolidado** (`9fcf00e`). Ver su entrada
   arriba.
+
+- **✅ H8 — las cuatro tablas del catálogo de nómina ya tienen RLS, `revoke` y `grant`**
+  (`26fa051`). `20260918000000` las creó sin las tres sentencias; eran las únicas cuatro de las 78
+  del esquema así. **No era una puerta abierta**: la llave `anon` no llegaba, porque el `alter
+  default privileges … revoke` del 2026-08-20 cerró el camino para los objetos futuros y estas
+  cuatro son futuras respecto de él. Lo que faltaba era la defensa en profundidad, y las tablas en
+  cuestión son las que van a guardar las tasas y los tramos del ISR.
+  **Y la otra mitad: que no vuelva a pasar.** El defecto no fue teclear mal el SQL — el plan del
+  2026-09-18 dictó un SQL incompleto y el merge lo copió. `lib/empresas/rls-tablas-nuevas.test.ts`
+  exige las tres sentencias para toda tabla creada desde el 2026-09-10, con las 50 anteriores
+  declaradas una por una y los conteos exactos (50 y 28; el plan decía 31 viejas, y ese número
+  nunca se había comprobado).
+  **ANTES DE DESPLEGAR:** correr la migración y después `verificar-20261121-nomina-catalogo.sql`.
+  Es de solo lectura y es una sola consulta. Su chequeo 0 comprueba que los tres roles de Supabase
+  existen: sin ellos, los chequeos de `anon` darían verde por vacío.
+
+- **✅ H2bis — el censo de las lecturas comprobadas solo por alcance** (`6301231`). Son **44**
+  llamadas directas a `alcanzaA(` en 22 archivos, no las 45 del plan (la 45.ª estaba dentro de un
+  comentario). `lib/rrhh/alcance-sin-ambito.ts` las declara con su categoría y su motivo, y su
+  guardián falla si aparece una sin clasificar.
+  **Lo que queda, y es el número a mirar: `DEUDA_DEL_PR_2 = 20`.** Son las lecturas donde el
+  `employeeId` viene de la petición, la función no recibe ámbito y la tabla no tiene `empresa_id`:
+  expediente, contratos, movimientos, documentos, detalle, procesos, evaluaciones y
+  amonestaciones. Es un PISO, no el total: el censo cuenta llamadas directas, así que un chequeo
+  envuelto en un helper no aparece.
