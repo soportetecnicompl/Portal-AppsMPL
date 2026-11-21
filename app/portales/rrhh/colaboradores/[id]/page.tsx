@@ -57,7 +57,7 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
       getMovimientos(alcance, verComp, id),
       getEquiposAsignados(ambito, alcance, id),
       getLicenciasAsignadas(ambito, alcance, id),
-      getDocumentos(alcance, id),
+      getDocumentos(ambito, alcance, id),
       getDetalle(alcance, id),
       getDepartamentos(ambito, { incluirInactivos: true }),
       // `false`: cambiar de puesto no necesita la banda salarial, así que no se pide. Lo que no

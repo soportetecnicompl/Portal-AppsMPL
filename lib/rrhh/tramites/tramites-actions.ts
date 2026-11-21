@@ -171,7 +171,7 @@ export async function crearTramite(
     if (!etiqueta.success) return { ok: false, error: primerError(etiqueta.error) }
     // Un documento ya registrado de la persona (su constancia, su expediente) no entra como adjunto:
     // el insert chocaría con el UNIQUE y el trámite quedaría sin él.
-    const registrado = await adjuntoYaRegistrado(a.data.storagePath)
+    const registrado = await adjuntoYaRegistrado(g.ctx.ambito, a.data.storagePath)
     if (registrado === null) return { ok: false, error: 'No se pudo comprobar el adjunto. Inténtalo de nuevo.' }
     if (registrado) return { ok: false, error: 'Ese archivo no se puede adjuntar: súbelo de nuevo' }
     const real = await verificarObjetoSubido(a.data.storagePath, a.data.bytes, a.data.tipoMime)
@@ -201,7 +201,7 @@ export async function crearTramite(
   // Con el trámite recién creado (pendiente): la base solo deja enlazar el documento a un pendiente
   // de la misma persona y empresa.
   const aviso = adj
-    ? await registrarAdjuntoEn({ tramiteId: r.id, employeeId: g.employeeId, email: g.ctx.email, adjunto: adj })
+    ? await registrarAdjuntoEn(g.ctx.ambito, empresaId, { tramiteId: r.id, employeeId: g.employeeId, email: g.ctx.email, adjunto: adj })
     : null
   // El trámite ya existe (aunque el adjunto no se haya podido registrar). El aviso lleva solo el tipo
   // y, en un permiso especial, sus fechas: ni asunto, ni descripción. `notificar` nunca lanza.
@@ -311,9 +311,11 @@ export async function descargarDocumentoTramite(
 
   // Postgres devuelve el uuid en minúsculas: se compara así.
   const docId = documentoId.toLowerCase()
-  const { data, error } = await getSupabase()
-    .from('rrhh_documentos')
-    .select('id,storage_path,tramite_id')
+  // Con ámbito desde el PR 2A: el trámite ya se leyó acotado, y ahora el documento también. Sigue
+  // yendo el `.eq('tramite_id', t.id)` —y la comprobación en memoria— porque son cortes distintos:
+  // uno dice de qué empresa, el otro de qué trámite.
+  const { data, error } = await clienteConAmbito(s.ctx.ambito)
+    .tabla('rrhh_documentos', 'id,storage_path,tramite_id')
     .eq('id', docId)
     .eq('tramite_id', t.id)
     .maybeSingle()

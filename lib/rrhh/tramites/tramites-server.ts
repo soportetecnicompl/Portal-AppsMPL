@@ -1,5 +1,4 @@
 import 'server-only'
-import { getSupabase } from '@/lib/supabase/server'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { alcanzaAEmpresa, type Ambito } from '@/lib/empresas/ambito'
 import { getComentariosDeTramite, getComentariosDeTramites, type Comentario } from '@/lib/rrhh/comentarios-server'
@@ -188,15 +187,30 @@ export async function cancelarTramiteEn(
 const AVISO_ADJUNTO = 'El trámite se creó, pero el adjunto no se pudo guardar. Escríbele a RRHH en el hilo del trámite.'
 
 /**
- * ¿Ese objeto del bucket ya es un documento registrado? `storage_path` es UNIQUE en `rrhh_documentos`:
- * un path ya registrado (la propia constancia con sueldo, un documento del expediente) no puede volver a
- * entrar como adjunto de otro trámite. Se pregunta ANTES de crear el trámite, para no dejar uno sin su
- * adjunto. Por la ruta exacta, que es única en toda la tabla. null si no se pudo leer.
+ * ¿Ese objeto del bucket ya es un documento registrado? Un path ya registrado (la propia constancia
+ * con sueldo, un documento del expediente) no puede volver a entrar como adjunto de otro trámite.
+ * Se pregunta ANTES de crear el trámite, para no dejar uno sin su adjunto. null si no se pudo leer.
+ *
+ * ── Por qué la pregunta es global y la lectura acotada, y por qué no hay contradicción ──
+ *
+ * `storage_path` es UNIQUE en TODA la tabla, sin empresa (20260822000001, y 20261121000001 no lo
+ * tocó). Así que la lectura acotada por ámbito y la global solo pueden diferir si existe una fila
+ * con este path en OTRA empresa — y hoy eso no es alcanzable: el llamador ya exigió que el path sea
+ * de la carpeta de la persona de la SESIÓN, y las filas de una persona solo se reparten entre dos
+ * empresas después de un traslado, que no existe (§8.2; `asignarEmpresa` no tiene llamadores y
+ * además fallaría siempre, porque `db.escribir` rechaza `empresa_id`).
+ *
+ * El día que exista, el cinturón no es esta lectura sino el 23505 que `registrarAdjuntoEn` traduce:
+ * `insertarEnEmpresa` devuelve el SQLSTATE justamente para esto. Dos cerrojos, y el de abajo es el
+ * que la base garantiza.
+ *
+ * Se eligió acotar y no eximir del guardián: una exención sobre una tabla del expediente tendría
+ * que sobrevivir además al guardián de dominio de C-A6 (molde de `lib/rrhh/ambito-ausencias.test.ts`),
+ * que NO lee `ARCHIVOS_EXENTOS` y perdona un solo archivo en todo el repo.
  */
-export async function adjuntoYaRegistrado(path: string): Promise<boolean | null> {
-  const { data, error } = await getSupabase()
-    .from('rrhh_documentos')
-    .select('id,storage_path')
+export async function adjuntoYaRegistrado(ambito: Ambito, path: string): Promise<boolean | null> {
+  const { data, error } = await clienteConAmbito(ambito)
+    .tabla('rrhh_documentos', 'id,storage_path')
     .eq('storage_path', path)
     .limit(1)
   if (error) {
@@ -206,7 +220,12 @@ export async function adjuntoYaRegistrado(path: string): Promise<boolean | null>
   return ((data ?? []) as { storage_path: string }[]).some(d => d.storage_path === path)
 }
 
-export async function registrarAdjuntoEn(p: {
+/** El 23505 del UNIQUE de `storage_path`: el único fallo del adjunto que la persona puede resolver. */
+const AVISO_YA_REGISTRADO =
+  'El trámite se creó, pero ese archivo ya estaba registrado y no se pudo adjuntar. Subilo de ' +
+  'nuevo y adjuntalo desde el hilo del trámite.'
+
+export async function registrarAdjuntoEn(ambito: Ambito, empresaId: string, p: {
   tramiteId: string; employeeId: string; email: string; adjunto: Adjunto
 }): Promise<string | null> {
   const path = p.adjunto.storagePath
@@ -215,9 +234,12 @@ export async function registrarAdjuntoEn(p: {
     console.error('Trámites: un adjunto con una ruta que no es de la persona no se registró')
     return AVISO_ADJUNTO
   }
-  const { error } = await getSupabase()
-    .from('rrhh_documentos')
-    .insert({
+  // `insertarEnEmpresa` y no `insertar`: la empresa es la DEL TRÁMITE —la que ya resolvió el
+  // llamador leyendo con ámbito—, no la activa de la franja, y este verbo no lanza en consolidado.
+  // Que el consolidado se rechace o no es decisión de la ACCIÓN (y `crearTramite` la toma, desde
+  // H7): esta capa tiene que seguir siendo correcta con un ámbito consolidado.
+  const { error, codigo } = await clienteConAmbito(ambito)
+    .insertarEnEmpresa('rrhh_documentos', empresaId, {
       employee_id: p.employeeId,
       tipo: 'otro',
       storage_path: p.adjunto.storagePath,
@@ -228,10 +250,11 @@ export async function registrarAdjuntoEn(p: {
       notas: 'Adjunto de un trámite',
       tramite_id: p.tramiteId,
     })
-    .select('id')
   if (!error) return null
-  console.error('Trámites: no se pudo registrar un adjunto:', error.message)
-  return AVISO_ADJUNTO
+  console.error('Trámites: no se pudo registrar un adjunto:', error)
+  // El segundo cerrojo del UNIQUE global de `storage_path`: lo que `adjuntoYaRegistrado` no vea
+  // —una fila de otra empresa— lo ve la base. Con un aviso que dice qué hacer, no uno mudo.
+  return codigo === '23505' ? AVISO_YA_REGISTRADO : AVISO_ADJUNTO
 }
 
 /** Un `in()` con cientos de uuids pasa el largo de URL que acepta la API: se lee por trozos. */
@@ -257,7 +280,7 @@ export async function getHilosYAdjuntos(ambito: Ambito, ids: readonly string[]):
   for (let i = 0; i < unicos.length; i += TROZO_IDS) {
     const trozo = unicos.slice(i, i + TROZO_IDS)
     const delTrozo = new Set(trozo)
-    const [hilos, delTrozoAdjuntos] = await Promise.all([getComentariosDeTramites(ambito, trozo), leerAdjuntos(trozo)])
+    const [hilos, delTrozoAdjuntos] = await Promise.all([getComentariosDeTramites(ambito, trozo), leerAdjuntos(ambito, trozo)])
     let filas = 0
     for (const lista of hilos.values()) filas += lista.length
     if (filas >= MAX_FILAS_POSTGREST) {
@@ -270,13 +293,14 @@ export async function getHilosYAdjuntos(ambito: Ambito, ids: readonly string[]):
 }
 
 /** Los adjuntos (documentos `otro`) de un trozo de ids ya leídos con ámbito; re-filtrados por el trozo. */
-async function leerAdjuntos(trozo: readonly string[]): Promise<Record<string, AdjuntoVisible>> {
+async function leerAdjuntos(ambito: Ambito, trozo: readonly string[]): Promise<Record<string, AdjuntoVisible>> {
   const adjuntos: Record<string, AdjuntoVisible> = {}
   if (trozo.length === 0) return adjuntos
   const delTrozo = new Set(trozo)
-  const docs = await getSupabase()
-    .from('rrhh_documentos')
-    .select('id,tramite_id,nombre_original')
+  // Los trámites del trozo ya se leyeron con ámbito, así que este filtro no cambia qué sale hoy; lo
+  // que cambia es que el corte vive en la consulta y no en la promesa de quien llama.
+  const docs = await clienteConAmbito(ambito)
+    .tabla('rrhh_documentos', 'id,tramite_id,nombre_original')
     .in('tramite_id', [...trozo])
     .eq('tipo', 'otro')
     .order('created_at')
@@ -321,6 +345,6 @@ export async function getMiTramiteParaPantalla(ambito: Ambito, id: string, emplo
   const t = await getTramiteDe(ambito, id, employeeId)
   if (!t) return null
   // El hilo por la lectura de UN hilo (falla fuerte en su techo); el adjunto, por la de la lista.
-  const [comentarios, adjuntos] = await Promise.all([getComentariosDeTramite(ambito, t.id), leerAdjuntos([t.id])])
+  const [comentarios, adjuntos] = await Promise.all([getComentariosDeTramite(ambito, t.id), leerAdjuntos(ambito, [t.id])])
   return { tramite: aVisible(t), comentarios, adjunto: adjuntos[t.id] ?? null }
 }

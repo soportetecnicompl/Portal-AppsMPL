@@ -304,7 +304,9 @@ describe('las acciones de la boleta', () => {
     // Al revés es imposible —la clave foránea exige que el documento exista— y si lo fuera dejaría
     // la incapacidad apuntando a la nada.
     const paso2 = codigo.slice(codigo.indexOf('export async function adjuntarBoleta'))
-    const documento = paso2.indexOf("from('rrhh_documentos')")
+    // Desde el PR 2A el alta va por el cliente con ámbito, así que el literal que la delata es el
+    // nombre de la tabla dentro de `insertar(...)`, no un `.from(...)`.
+    const documento = paso2.indexOf("insertar('rrhh_documentos'")
     const vinculo = paso2.indexOf("'rrhh_incapacidades'")
     expect(documento).toBeGreaterThan(-1)
     expect(vinculo).toBeGreaterThan(-1)

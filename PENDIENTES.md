@@ -1872,14 +1872,19 @@ entrada de acá lleva su commit.
   `getContratoDocumento` comprobaba compensación y alcance y nada más, y `alcanzaA` con alcance
   `'todos'` —el de `admin_rrhh`, `analista_rrhh` y `auditor`— devuelve true para CUALQUIER id:
   recorta de qué PERSONAS, no de qué EMPRESAS. Alguien de una empresa del grupo, con permiso de
-  compensación y el UUID de un contrato de otra, veía el documento entero con el sueldo. Ahora el
-  dueño se lee por `empresaDelColaborador(clienteConAmbito(ámbito), dueño)` y devuelve `null`, no
-  un error: la página hace `notFound()`, y distinguir «no existe» de «existe y no podés verlo»
-  filtra información.
-  **Queda:** `getContratosDocumentoDe` sigue sin ámbito a propósito — hoy no tiene ningún llamador,
-  y agregarle un parámetro que nadie pasa sería inventar una garantía sin camino que la ejerza.
-  `getContratosPendientesDeFirma` tampoco, y ahí es definitivo: siempre recibe el employeeId de la
-  propia sesión y no devuelve el cuerpo.
+  compensación y el UUID de un contrato de otra, veía el documento entero con el sueldo. Ahora
+  devuelve `null`, no un error: la página hace `notFound()`, y distinguir «no existe» de «existe y
+  no podés verlo» filtra información.
+  **Esto se reforzó el 2026-11-21 con el PR 2A** (`ea6a914`, Task C-A3) y conviene leerlo junto:
+  B1 cerró la fuga releyendo al dueño con `empresaDelColaborador(clienteConAmbito(ámbito), dueño)`
+  DESPUÉS de traer el documento —la fila con el salario salía de la base y se descartaba en el
+  servidor—, que era lo único posible mientras `rrhh_contratos_documento` no tuviera columna de
+  empresa. Ya la tiene, así que el corte bajó a la CONSULTA y el cuerpo ya no sale. El chequeo de
+  alcance contra el dueño se quedó ADEMÁS, no en vez.
+  **Lo que decía «queda» ya no queda:** `getContratosDocumentoDe` recibe `Ambito` desde C-A3 — el
+  corte entró con la columna, no «cuando apareciera un llamador». `getContratosPendientesDeFirma`
+  sigue sin ámbito, y ahí es definitivo: siempre recibe el employeeId de la propia sesión y no
+  devuelve el cuerpo.
 
 - **✅ H18 — los tres catálogos de RRHH entran a `TABLAS_CON_EMPRESA`** (`8dc2cba`).
   `rrhh_departamentos`, `rrhh_puestos` y `rrhh_centros_costo` tenían `empresa_id` NOT NULL desde el
@@ -1929,8 +1934,88 @@ entrada de acá lleva su commit.
   llamadas directas a `alcanzaA(` en 22 archivos, no las 45 del plan (la 45.ª estaba dentro de un
   comentario). `lib/rrhh/alcance-sin-ambito.ts` las declara con su categoría y su motivo, y su
   guardián falla si aparece una sin clasificar.
-  **Lo que queda, y es el número a mirar: `DEUDA_DEL_PR_2 = 20`.** Son las lecturas donde el
-  `employeeId` viene de la petición, la función no recibe ámbito y la tabla no tiene `empresa_id`:
-  expediente, contratos, movimientos, documentos, detalle, procesos, evaluaciones y
-  amonestaciones. Es un PISO, no el total: el censo cuenta llamadas directas, así que un chequeo
-  envuelto en un helper no aparece.
+  **Lo que queda, y es el número a mirar: `DEUDA_DEL_PR_2`.** Son las lecturas donde el
+  `employeeId` viene de la petición, la función no recibe ámbito y la tabla no tiene `empresa_id`.
+  Empezó en **20 de 44**; C-A3 la dejó en **16** y C-A4 en **13** (desempeño 6, expediente 2,
+  expediente-actions 1, detalle 2, procesos 2). Es un PISO, no el total: el censo cuenta llamadas
+  directas, así que un chequeo envuelto en un helper no aparece.
+  **La línea base se queda en 44 y eso es la señal de que se hizo bien:** al migrar NO se quita el
+  `alcanzaA` —sigue siendo el filtro de PERSONAS—, así que lo único que cambia es la categoría. Una
+  línea base que baje junto con la deuda querría decir que alguien creyó que el ámbito reemplaza al
+  alcance, que es el error que dio origen a H2.
+
+---
+
+# Multiempresa — Incremento 3, PR 2A: el expediente con empresa (2026-11-21)
+
+Las cinco tablas del expediente —`rrhh_contratos`, `rrhh_contratos_documento`,
+`rrhh_plantillas_contrato`, `rrhh_documentos` y `rrhh_movimientos`— reciben `empresa_id` NOT NULL y
+sus consultas pasan por `clienteConAmbito`. `rrhh_historial_laboral` queda FUERA a propósito: es el
+empleo que la persona tuvo ANTES de entrar al grupo, como `rrhh_expediente`, `rrhh_dependientes` y
+`rrhh_educacion`.
+
+## Lo que ya está hecho
+
+- **✅ C-A1 — la migración** (`f43d666`). `20261121000001_rrhh_expediente_empresa.sql`: columna,
+  backfill, preflight, NOT NULL, índices, y el único de plantillas pasa de global a por empresa.
+  Deja un DEFAULT temporal a la empresa principal, que existe para cubrir la ventana entre la
+  migración y el deploy del código nuevo. Probada contra un Postgres 16 local con las 63
+  migraciones aplicadas desde cero.
+- **✅ C-A2 — el guardián ve las cinco tablas** (`ddd5544`), con exenciones temporales declaradas
+  con el campo `hasta`, no en prosa.
+- **✅ C-A3 — contratos, su documento y la plantilla** (`ea6a914`). 24 consultas en 6 archivos.
+  Cierra H2 por columna y arregla un fallo que no hacía ruido: `getPlantillaActiva` era un
+  `.limit(1)` sobre todo el grupo, así que en consolidado un contrato de AISA podía imprimirse con
+  la razón social y el RTN de MPL Asesores.
+- **✅ C-A4 — los documentos.** Las 13 consultas de `rrhh_documentos`. Ver abajo.
+
+## Lo que C-A4 cerró, y que el plan no había visto
+
+- **H2 otra vez, y esta vez sobre un PDF.** `obtenerUrlDescarga(employeeId, documentoId)`
+  comprobaba `alcanzaA` y, sobre la fila ya leída, que el `employee_id` coincidiera. Con alcance
+  `'todos'` eso pasa para cualquier id del grupo: quien conociera el par (employeeId de otra
+  empresa, documentoId) recibía una **URL firmada** del PDF. Ahora el corte está en la consulta.
+- **La misma fuga del lado de ESCRIBIR, que ninguna consulta podía cerrar.** `crearUrlSubida` no
+  consulta ninguna tabla: solo firma una URL de subida sobre `rutaDocumento(employeeId, …)`. Un
+  `admin_rrhh` de AISA con alcance `'todos'` obtenía una URL de PUT dentro de la carpeta de alguien
+  de MPL, y después `registrarDocumento` le colgaba la fila. El corte vive en el helper `exigir`,
+  que ahora resuelve la persona con `empresaDelColaborador` —una lectura ACOTADA de `employees`— y
+  devuelve su empresa.
+- **Y esa empresa es con la que nace el documento**, no la de la franja activa. El chequeo 4 del
+  verificador exige que `rrhh_documentos.empresa_id` sea el de su `employee_id`, y **nada en la
+  base lo sostiene**: no hay clave foránea compuesta. Con `db.insertar` (la empresa activa) una
+  franja en AISA sobre una persona de MPL dejaba una fila que MPL no ve ni puede borrar y que AISA
+  sí. Por eso va `insertarEnEmpresa(<empresa del colaborador>)`.
+- **Un verbo nuevo en `clienteConAmbito`: `borrarConCodigo`.** `db.borrar` colapsa el SQLSTATE a un
+  mensaje, y `eliminarDocumento` necesita el `23503` para explicar que un documento es la constancia
+  de una amonestación. Era eso o abrir la primera exención permanente de pura conveniencia sobre una
+  tabla del expediente. La carencia estaba declarada desde el Incremento 2 en la entrada de
+  `lib/it-manager/actions.ts` de `ARCHIVOS_EXENTOS`; esto cierra su mitad de borrado.
+
+## Lo que queda, con su consecuencia
+
+- **`20261121000002` (quitar el default temporal) NO se ha corrido, y no debe correrse hasta que el
+  PR 2A esté desplegado.** Tiene un freno deliberado que aborta salvo que se descomente una línea.
+  Mientras el default esté puesto, cualquier fila escrita por código viejo cae en la empresa
+  principal. **Consecuencia:** si alguien registró un documento de una persona de otra empresa entre
+  la migración y el deploy, quedó atribuido a MPL. Los chequeos 3 y 4 del verificador son el único
+  control sobre eso, y hay que correrlo OTRA VEZ después del deploy y antes de esa migración.
+- **`adjuntoYaRegistrado` manda el `storage_path` en la URL de la petición** (`?storage_path=eq.…`),
+  y ese path lleva el id de la persona y el nombre del archivo. Es preexistente y C-A4 no lo empeora,
+  pero el repo ya tiene la invariante escrita en sentido contrario para el módulo de Casos (I2, en
+  `20261022000000_rrhh_casos.sql`): ahí la misma pregunta se contesta por `rpc`, que es un POST, para
+  que los paths viajen en el cuerpo y no queden en los registros de Vercel y de Supabase.
+  **El arreglo, si se decide hacerlo:** clonar `rrhh_caso_documentos_registrados` como
+  `rrhh_documentos_registrados(p_paths text[])`, `security invoker`, con sus `revoke`/`grant`.
+  Cuesta una migración. **Consecuencia de no hacerlo:** los registros de peticiones guardan rutas
+  de archivos del expediente, con la retención y el acceso que tengan esos registros.
+- **`getVencimientos` no tiene ningún llamador de producción.** Se migró igual —dejarla sin ámbito
+  hasta que alguien la estrene es lo que hace que el día del estreno nadie se acuerde— y hay un test
+  que FALLA el día que aparezca uno, para que la pantalla que la estrene traiga su propio test.
+  Borrarla es otra discusión.
+- **Falta C-A5 (movimientos) y C-A6 (cerrar el guardián).** Quedan 6 consultas de
+  `rrhh_movimientos`: tres en `expediente-actions.ts`, dos en `actions.ts` y una en `expediente.ts`.
+- **El `exigir()` de `lib/rrhh/detalle-actions.ts` tiene el mismo defecto que tenía el de
+  documentos**: solo mira `alcanzaA` y nunca el ámbito. Lo cierra C-A5, y ahora hay un molde que
+  copiar. **Consecuencia hasta entonces:** un `admin_rrhh` de otra empresa con alcance `'todos'`
+  puede escribir dependientes, educación e historial en la ficha de alguien que no debería ver.

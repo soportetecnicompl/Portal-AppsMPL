@@ -111,12 +111,12 @@ export const LECTURAS_SOLO_POR_ALCANCE: readonly LecturaSoloPorAlcance[] = [
   },
   {
     ruta: 'lib/rrhh/contratos-documento-server.ts',
-    apariciones: 2,
+    apariciones: 3,
     categoria: 'a',
     porQue:
-      'getDatosDelContrato y getContratoDocumento leen al dueño del contrato por `clienteConAmbito` ' +
-      '—la segunda con `empresaDelColaborador`, que es el arreglo de H2 (2026-11-21)— y devuelven ' +
-      '`null` si cae fuera del ámbito.',
+      'getDatosDelContrato, getContratoDocumento y getContratosDocumentoDe reciben `Ambito` y leen ' +
+      'las tablas del contrato por `clienteConAmbito`: desde C-A3 el corte de empresa está EN LA ' +
+      'CONSULTA, no en una relectura del dueño, y un contrato ajeno devuelve `null`.',
   },
   {
     ruta: 'lib/rrhh/ficha.ts',
@@ -211,6 +211,43 @@ export const LECTURAS_SOLO_POR_ALCANCE: readonly LecturaSoloPorAlcance[] = [
       'que es el padrón del ámbito.',
   },
 
+  {
+    ruta: 'lib/rrhh/expediente.ts',
+    apariciones: 2,
+    categoria: 'a',
+    porQue:
+      'getContratos y getContratoVigente reciben `Ambito` desde C-A3 y leen `rrhh_contratos` por ' +
+      '`clienteConAmbito`: esa tabla tiene `empresa_id` desde 20261121000001, así que un employeeId ' +
+      'de otra empresa no devuelve ninguna fila y el `alcanzaA` queda como el filtro de personas.',
+  },
+  {
+    ruta: 'lib/rrhh/expediente-actions.ts',
+    apariciones: 1,
+    categoria: 'a',
+    porQue:
+      'El helper `exigir` (las cinco acciones) resuelve el employeeId con `empresaDelColaborador` ' +
+      'ANTES de escribir y devuelve su empresa, que es la que llevan las filas que crea. Era (c), y ' +
+      'su propio docstring lo dice.',
+  },
+  {
+    ruta: 'lib/rrhh/documentos-actions.ts',
+    apariciones: 2,
+    categoria: 'a',
+    porQue:
+      'El helper `exigir` resuelve la persona con `empresaDelColaborador` antes de firmar una URL o ' +
+      'escribir, y obtenerUrlDescarga lee `rrhh_documentos` por `clienteConAmbito`: un documento de ' +
+      'otra empresa devuelve el mismo «no existe» que uno inexistente, no un enlace firmado.',
+  },
+  {
+    ruta: 'lib/rrhh/documentos-server.ts',
+    apariciones: 1,
+    categoria: 'a',
+    porQue:
+      'getDocumentos recibe `Ambito` en la firma desde C-A4 y lee por `clienteConAmbito`: el corte ' +
+      'de empresa dejó de vivir en la ficha y pasó a la consulta. El `alcanzaA` se queda además, ' +
+      'porque es el filtro de personas.',
+  },
+
   // ── (b) El id es el de la sesión ──────────────────────────────────────────────
 
   {
@@ -235,47 +272,21 @@ export const LECTURAS_SOLO_POR_ALCANCE: readonly LecturaSoloPorAlcance[] = [
   },
   {
     ruta: 'lib/rrhh/expediente.ts',
-    apariciones: 4,
+    apariciones: 2,
     categoria: 'c',
     porQue:
-      'getExpediente, getContratos, getContratoVigente y getMovimientos reciben el employeeId de la ' +
-      'URL y NO reciben `Ambito`. Que hoy la ficha valide el id antes con `getColaborador(ambito, …)` ' +
-      'no cambia la firma: es una garantía del llamador, que es la forma exacta que tenía H2.',
-  },
-  {
-    ruta: 'lib/rrhh/contratos-documento-server.ts',
-    apariciones: 1,
-    categoria: 'c',
-    porQue:
-      'getContratosDocumentoDe no recibe `Ambito` y hoy no tiene ningún llamador. Se deja en deuda a ' +
-      'propósito: el día que aparezca uno, el corte tiene que entrar con él.',
+      'getExpediente y getMovimientos siguen recibiendo el employeeId de la URL sin `Ambito`. ' +
+      '`rrhh_expediente` no tiene `empresa_id` ni lo va a tener; `rrhh_movimientos` sí lo tiene ' +
+      'desde 20261121000001, pero sus consultas las migra C-A5 y hoy nadie usa la columna.',
   },
   {
     ruta: 'lib/rrhh/expediente-actions.ts',
-    apariciones: 2,
-    categoria: 'c',
-    porQue:
-      'El helper `exigir` (cinco acciones) y guardarContacto toman el employeeId como primer ' +
-      'argumento de la server action. El `miColaboradorId` de guardarContacto solo calcula `esPropio`; ' +
-      'no reemplaza al parámetro.',
-  },
-  {
-    ruta: 'lib/rrhh/documentos-actions.ts',
-    apariciones: 2,
-    categoria: 'c',
-    porQue:
-      'El helper `exigir` (subir, registrar y eliminar) y obtenerUrlDescarga reciben el employeeId de ' +
-      'la petición sobre `rrhh_documentos`, que no tiene `empresa_id`. La descarga devuelve una URL ' +
-      'firmada del bucket.',
-  },
-  {
-    ruta: 'lib/rrhh/documentos-server.ts',
     apariciones: 1,
     categoria: 'c',
     porQue:
-      'getDocumentos lee `rrhh_documentos` con `getSupabase()` directo y no recibe `Ambito`. Su único ' +
-      'llamador valida el id antes, pero eso vive en la ficha, no en la firma: misma clase que ' +
-      '`expediente.ts`, y su gemelo `documentos-actions.ts` ya está en (c).',
+      'guardarContacto no destructura `ambito` del guard: toma el employeeId como primer argumento ' +
+      'de la server action y escribe `rrhh_expediente`, que no tiene `empresa_id`. El ' +
+      '`miColaboradorId` solo calcula `esPropio`; no reemplaza al parámetro.',
   },
   {
     ruta: 'lib/rrhh/detalle-server.ts',
@@ -314,6 +325,11 @@ export const LECTURAS_SOLO_POR_ALCANCE: readonly LecturaSoloPorAlcance[] = [
 /**
  * La suma de las apariciones de categoría (c): lo que el PR 2 tiene que llevar a cero.
  *
- * Es el número que hay que mirar bajar. Hoy, 20 de 44.
+ * Es el número que hay que mirar bajar. Empezó en 20 de 44; C-A3 lo dejó en 16 y C-A4 en 13.
+ *
+ * `LINEA_BASE` no se mueve con ninguna de las dos, y eso es la señal de que se hizo bien: el
+ * `alcanzaA` NO se quita al migrar —sigue siendo el filtro de PERSONAS— así que lo único que
+ * cambia es la categoría. Un `LINEA_BASE` que baja junto con la deuda significaría que alguien
+ * creyó que el ámbito reemplaza al alcance.
  */
-export const DEUDA_DEL_PR_2 = 20
+export const DEUDA_DEL_PR_2 = 13

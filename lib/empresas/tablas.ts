@@ -418,11 +418,12 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // tres columnas (nombre, apellido y el correo para confirmar la fila), solo para imprimirlas en el
   // pie de un documento que esa misma persona está emitiendo. Los datos de la persona de la constancia
   // siguen leyéndose con `clienteConAmbito`.
-  // ── +2 TEMPORAL (PR 2A) ──
-  // Dos de `rrhh_documentos`: el registro del PDF emitido y su lectura. Eran tres: la del sueldo
-  // del contrato vigente la migró C-A3, y por eso el `select('salario_base,…')` de la constancia
-  // ya va por `db.tabla`. Las dos que quedan las migra C-A4; después, el número vuelve a 1.
-  { ruta: 'lib/rrhh/tramites/constancia-server.ts', apariciones: 3, hasta: 'C-A4' },
+  // Era 4 y volvió a 1, que es esta: las tres temporales del PR 2A se fueron. C-A3 migró la lectura
+  // del sueldo del contrato vigente y C-A4 el alta del PDF emitido y su borrado de compensación —y
+  // de paso corrige lo que decía esta entrada, que hablaba de «el registro del PDF y su lectura»
+  // cuando en realidad eran un INSERT y un DELETE; no había ninguna lectura de `rrhh_documentos`
+  // en este archivo. Medir habría bastado para no escribirlo mal, y por eso el guardián cuenta.
+  { ruta: 'lib/rrhh/tramites/constancia-server.ts', apariciones: 1 },
   //
   // `getAnalitica` (analítica de RRHH): el helper local `leer(tabla, …)` lee contratos, evaluaciones y
   // procesos con el nombre de la tabla en una VARIABLE (`cliente.from(tabla)`), así que el guardián,
@@ -445,14 +446,15 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   { ruta: 'lib/rrhh/analitica/analitica-server.ts', apariciones: 0 },
   //
   //
-  // ── Las seis exenciones TEMPORALES que quedan del PR 2A ──
+  // ── La exención TEMPORAL que queda del PR 2A ──
   //
   // Las cinco tablas del expediente entraron a TABLAS_CON_EMPRESA con la migración
   // 20261121000001, así que el guardián ya las ve. Eran 43 consultas por `getSupabase()`; C-A3
-  // migró las 24 de `rrhh_contratos`, `rrhh_contratos_documento` y `rrhh_plantillas_contrato`
-  // —esas tres tablas ya no tienen NI UNA consulta fuera de `clienteConAmbito`— y quedan 19: 13
-  // de `rrhh_documentos` (C-A4) y 6 de `rrhh_movimientos` (C-A5). Cada entrada de acá se BORRA en
-  // la misma tarea que migra su archivo, y el campo `hasta` dice cuál.
+  // migró las 24 de `rrhh_contratos`, `rrhh_contratos_documento` y `rrhh_plantillas_contrato`, y
+  // C-A4 las 13 de `rrhh_documentos`. Cuatro de las cinco tablas ya no tienen NI UNA consulta
+  // fuera de `clienteConAmbito`. Quedan las 6 de `rrhh_movimientos`, que migra C-A5: tres en
+  // `expediente-actions.ts`, dos en `actions.ts` y una en `expediente.ts`, declaradas arriba con
+  // su `hasta`. Cada entrada se BORRA en la misma tarea que migra su archivo.
   //
   // Lo que impide que alguna se quede para siempre no es una promesa: es el test «cada exento tapa
   // exactamente las consultas que declara», que compara con `toBe`. Migrado el archivo, su conteo
@@ -469,17 +471,22 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // contratos y el contrato vigente— las migró C-A3, y las dos funciones ahora reciben un `Ambito`
   // obligatorio y un `db` inyectable. Es categoría (c) del censo de `lib/rrhh/alcance-sin-ambito.ts`.
   { ruta: 'lib/rrhh/expediente.ts', apariciones: 1, hasta: 'C-A5' },
-  // Subir, registrar, borrar y descargar un documento del expediente. `obtenerUrlDescarga` es la que
-  // devuelve una URL firmada a partir de un id: la misma forma de H2, sobre el PDF.
-  { ruta: 'lib/rrhh/documentos-actions.ts', apariciones: 4, hasta: 'C-A4' },
-  // La lista del expediente y el tablero de vencimientos.
-  { ruta: 'lib/rrhh/documentos-server.ts', apariciones: 2, hasta: 'C-A4' },
-  // El adjunto de una solicitud libre y el documento emitido de un trámite, en `rrhh_documentos`.
-  { ruta: 'lib/rrhh/tramites/tramites-server.ts', apariciones: 3, hasta: 'C-A4' },
-  // El registro del adjunto recién subido, colgado del trámite.
-  { ruta: 'lib/rrhh/tramites/tramites-actions.ts', apariciones: 1, hasta: 'C-A4' },
-  // La boleta de una incapacidad, que también es una fila de `rrhh_documentos`.
-  { ruta: 'lib/rrhh/boleta-actions.ts', apariciones: 1, hasta: 'C-A4' },
+  // `lib/rrhh/documentos-actions.ts`, `lib/rrhh/documentos-server.ts`,
+  // `lib/rrhh/tramites/tramites-server.ts`, `lib/rrhh/tramites/tramites-actions.ts` y
+  // `lib/rrhh/boleta-actions.ts` YA NO ESTÁN: C-A4 migró sus 11 consultas y los cinco archivos
+  // quedaron en cero. Ninguna sobrevivió como permanente, y eso costó dos decisiones:
+  //
+  //  · `adjuntoYaRegistrado` pregunta por un `storage_path`, que es UNIQUE en TODA la tabla y sin
+  //    empresa. Se evaluó eximirla —la pregunta es global— y se descartó: acotada no pierde ningún
+  //    caso alcanzable hoy (el llamador ya exige que el path sea de la carpeta de la persona de la
+  //    sesión, y no existe flujo de traslado), y lo que la lectura no vea lo ve el UNIQUE, cuyo
+  //    23505 `registrarAdjuntoEn` ahora traduce a un aviso que dice qué hacer. Una exención ahí
+  //    habría tenido que sobrevivir además al guardián de dominio de C-A6, que no lee esta lista.
+  //  · `eliminarDocumento` necesita el SQLSTATE crudo (23503) para explicar que un documento es la
+  //    constancia de una amonestación. `db.borrar` lo colapsaba a un mensaje, que es la carencia
+  //    que la entrada de `lib/it-manager/actions.ts` declara más abajo. En vez de abrir la primera
+  //    exención permanente de pura conveniencia sobre una tabla del expediente, se le agregó a
+  //    `clienteConAmbito` el verbo que faltaba: `borrarConCodigo`.
   //
   // `lib/rrhh/detalle-actions.ts` NO necesita exención, y es la consecuencia visible de dejar
   // `rrhh_historial_laboral` fuera: sus dos consultas son de esa tabla, que no es de empresa.
