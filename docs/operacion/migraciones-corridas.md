@@ -43,10 +43,18 @@ viene a corregir, y `lib/operacion/registro-migraciones.test.ts` lo prohíbe.
 
 ## Lo que ya se sabe
 
-**2026-11-21, corrida completa.** `verificar-estado-base.sql` corrió entero en el SQL Editor y
-contestó las 62 de una vez: **61 CORRIO y 1 FALTA**.
+**2026-11-21. Las 62 están aplicadas.**
 
-La que falta es `20260903000001_portal_users_correo_normalizado.sql`, y no es cosmética: ver abajo.
+`verificar-estado-base.sql` corrió entero en el SQL Editor y contestó las 62 de una vez: **61
+CORRIO y 1 FALTA**. La única que faltaba —`20260903000001_portal_users_correo_normalizado.sql`— se
+corrió ese mismo día y quedó cerrada.
+
+No era cosmética, y el momento era exactamente el que su propia cabecera anticipaba: sin el índice,
+`portal_users.email` es `UNIQUE` pero distingue mayúsculas, mientras `getPortalUserByEmail` busca
+siempre en minúsculas. Una fila creada a mano en el SQL Editor con una sola mayúscula —que es el
+procedimiento documentado para dar acceso a alguien de otro dominio, el escenario multiempresa que
+está vivo— quedaba **invisible para el portal**. El síntoma: «le creé el usuario y no puede entrar»,
+con la fila a la vista en la tabla.
 
 ### La corrida anterior, y por qué devolvió una línea
 
@@ -96,7 +104,7 @@ con un estado fuera de los cinco, y no hay lista que llevarle a RRHH. La migraci
 | `20260825000001_rrhh_feriados_moviles.sql` | corrió | 2026-11-21 | Jeffrey | `bfac09c` | Corrida completa de `verificar-estado-base.sql` en el SQL Editor: 61 de 62 en CORRIO. |
 | `20260825000002_rrhh_feriados_moviles_2028_2030.sql` | corrió | 2026-11-21 | Jeffrey | `bfac09c` | Corrida completa de `verificar-estado-base.sql` en el SQL Editor: 61 de 62 en CORRIO. |
 | `20260903000000_rrhh_parametros_incapacidad_nota.sql` | corrió | 2026-11-21 | Jeffrey | `bfac09c` | Corrida completa de `verificar-estado-base.sql` en el SQL Editor: 61 de 62 en CORRIO. |
-| `20260903000001_portal_users_correo_normalizado.sql` | falta | 2026-11-21 | Jeffrey | `bfac09c` | El verificador la marcó **FALTA**: el índice `portal_users_email_lower_unico` no existe. Las otras 61 dieron CORRIO. |
+| `20260903000001_portal_users_correo_normalizado.sql` | corrió | 2026-11-21 | Jeffrey | `6f0e12f` | Era la única FALTA de las 62. Se corrió el mismo día: la consulta de duplicados previa no devolvió ninguno, el `update` normalizó, y `select indexname from pg_indexes` devuelve `portal_users_email_lower_unico`. |
 | `20260903000002_rrhh_incapacidades_reportadas.sql` | corrió | 2026-11-21 | Jeffrey | `bfac09c` | Corrida completa de `verificar-estado-base.sql` en el SQL Editor: 61 de 62 en CORRIO. |
 | `20260903000003_rrhh_comentarios.sql` | corrió | 2026-11-21 | Jeffrey | `bfac09c` | Corrida completa de `verificar-estado-base.sql` en el SQL Editor: 61 de 62 en CORRIO. |
 | `20260903000004_rrhh_movimiento_cambio_puesto.sql` | corrió | 2026-11-21 | Jeffrey | `bfac09c` | Corrida completa de `verificar-estado-base.sql` en el SQL Editor: 61 de 62 en CORRIO. |
