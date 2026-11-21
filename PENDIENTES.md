@@ -1814,10 +1814,19 @@ después del paso 5 dice FALLA con 0 de 6, que es lo correcto.
   hasta que entre, esas pantallas siguen mostrando filas de todo el grupo, con nombre y apellido: un
   `admin_rrhh` de AISA ve el expediente, el desempeño y los procesos de MPL. También sigue sin
   ámbito la analítica sobre contratos, evaluaciones y procesos (`lib/rrhh/analitica/analitica-server.ts`,
-  su helper `leer(tabla, ...)`), con una exención de 0 apariciones como recordatorio.
-- **La paginación de PostgREST (`max_rows`, 1000 filas)** en `getSaldosDelPadron`
-  (`lib/rrhh/saldo-server.ts`) y en `getClavesEnviadas` (`lib/rrhh/avisos-server.ts`). Las dos traen
-  una tabla entera de una vez.
+  su helper `leer(tabla, ...)`), con una exención de 0 apariciones como recordatorio. **Desde el
+  2026-11-21 esas tres lecturas sí llevan el conjunto EN LA CONSULTA** (`in('employee_id', …)`,
+  troceado de a 200), además del alcance y además del filtro en memoria, que se quedó como segundo
+  cerrojo: la diferencia es entre «la fila se descartó» y «la fila nunca salió de la base». El
+  `empresa_id` de verdad sigue siendo del PR 2.
+- **~~La paginación de PostgREST (`max_rows`, 1000 filas)~~ ✅ resuelta el 2026-11-21.** Las cinco
+  lecturas de lote del cron van por `leerPaginado` (`lib/rrhh/paginar.ts`): las tres de
+  `getSaldosDelPadron`, el padrón de `correrAvisosDeVencimiento` y el de `empresasDelPadron`, y
+  `getClavesEnviadas` —esta última ordenada por `clave` y no por `id`, porque esa tabla no tiene
+  columna `id`—. El orden es parámetro obligatorio: sin una columna única, dos páginas se solapan y
+  el bug se invierte (contar de más) sin avisar tampoco. El doble de `saldo-server.test.ts` simula
+  ahora el tope, que es lo que hace que sus tests prueben algo.
+  Lo que sigue es el diagnóstico de entonces: las dos traían una tabla entera de una vez.
   - **`getSaldosDelPadron`:** el disparador no es que el grupo crezca, es el **paso del tiempo**.
     `rrhh_ausencias` se lee con `tipo = 'vacaciones'` y **sin filtro de fecha**, y guarda una fila por
     día: se acumulan año tras año, así que el techo de 1000 se alcanza por antigüedad del registro,
@@ -1852,3 +1861,40 @@ después del paso 5 dice FALLA con 0 de 6, que es lo correcto.
 - **El log de `app/api/rrhh/avisos-diarios/route.ts` registra los `fallidos` completos, con nombre y
   correo.** Es preexistente. **Consecuencia:** nombres y correos de colaboradores quedan en los logs
   de Vercel, con la retención y el acceso que tengan esos logs.
+
+### Frente B — lo que se cerró el 2026-11-21, y qué queda de cada cosa
+
+Esta sección existe porque la anterior no existía cuando hacía falta: nueve planes de septiembre y
+octubre dejaron 711 casillas sin marcar, y entonces nadie podía decir qué se había hecho. Cada
+entrada de acá lleva su commit.
+
+- **✅ H2 — el contrato impreso ya no sale por URL desde otra empresa** (`3c8aacf`).
+  `getContratoDocumento` comprobaba compensación y alcance y nada más, y `alcanzaA` con alcance
+  `'todos'` —el de `admin_rrhh`, `analista_rrhh` y `auditor`— devuelve true para CUALQUIER id:
+  recorta de qué PERSONAS, no de qué EMPRESAS. Alguien de una empresa del grupo, con permiso de
+  compensación y el UUID de un contrato de otra, veía el documento entero con el sueldo. Ahora el
+  dueño se lee por `empresaDelColaborador(clienteConAmbito(ámbito), dueño)` y devuelve `null`, no
+  un error: la página hace `notFound()`, y distinguir «no existe» de «existe y no podés verlo»
+  filtra información.
+  **Queda:** `getContratosDocumentoDe` sigue sin ámbito a propósito — hoy no tiene ningún llamador,
+  y agregarle un parámetro que nadie pasa sería inventar una garantía sin camino que la ejerza.
+  `getContratosPendientesDeFirma` tampoco, y ahí es definitivo: siempre recibe el employeeId de la
+  propia sesión y no devuelve el cuerpo.
+
+- **✅ H18 — los tres catálogos de RRHH entran a `TABLAS_CON_EMPRESA`** (`8dc2cba`).
+  `rrhh_departamentos`, `rrhh_puestos` y `rrhh_centros_costo` tenían `empresa_id` NOT NULL desde el
+  Incremento 1 y el guardián no los miraba, porque el guardián solo mira lo que está en esa lista.
+  En ese hueco ya había entrado una consulta sin filtro: el directorio leía los dos catálogos
+  enteros, de todas las empresas. Catorce consultas migradas, cero exenciones nuevas.
+  **ANTES DE DESPLEGAR:** correr `supabase/migrations/verificar-b3-catalogos.sql` en el SQL Editor.
+  Es de solo lectura, es una sola consulta y tiene que decir `OK - se puede desplegar` con 0/0/0 y
+  4. Si `empresa_id` estuviera nulo, los tres catálogos aparecerían VACÍOS en producción —en SQL,
+  ni `=` ni `in` alcanzan un NULL— y se vería como una caída del módulo.
+
+- **✅ H19 — la analítica bajó el cerrojo del conjunto a la consulta** (`a2c4383`). Ver el detalle
+  en la entrada del PR 2, arriba.
+
+- **✅ H17 — las lecturas de lote del cron van paginadas** (`22346e5`). Ver su entrada arriba.
+
+- **✅ H7 — Trámites dejó de contradecir la franja del consolidado** (`9fcf00e`). Ver su entrada
+  arriba.

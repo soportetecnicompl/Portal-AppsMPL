@@ -1105,7 +1105,7 @@ Es el trabajo real que B3 esconde. Ese archivo (313 lineas) fija, leyendo el fue
 
 **Files:** `lib/rrhh/ambito-escrituras.test.ts`, `lib/rrhh/actions.ts`, `lib/empresas/cliente.test.ts`
 
-- [ ] **Hecho cuando:** (definir al abrir la tarea)
+- [x] **Hecho cuando:** npx vitest run lib/rrhh/ambito-escrituras.test.ts (42 en verde; los 5 casos de catálogo pasaron al molde CASOS_CLIENTE, que ahora lleva verbo y tabla por caso, y se sumó uno que prohíbe volver a `from('<catálogo>')`) && npx vitest run lib/empresas/cliente.test.ts (la garantía de cero-filas-no-es-éxito se sigue probando ahí, una vez para todas). Hecho dentro de B3, commit `8dc2cba`.
 
 ### Task B8: Decidir y escribir que pasa con las tres altas de catalogo en el consolidado
 
@@ -1115,7 +1115,7 @@ Es una consecuencia que el plan no vio y que cae justo en la grieta entre B3 y B
 
 **Files:** `lib/rrhh/actions.ts`, `lib/empresas/tablas.ts`, `lib/rrhh/ambito-escrituras.test.ts`
 
-- [ ] **Hecho cuando:** (definir al abrir la tarea)
+- [x] **Hecho cuando:** DECIDIDO: ninguna de las dos opciones del plan, sino una tercera que el escéptico no consideró — las tres altas van por `db.insertarEnEmpresa`, que NO llama a `empresaParaEscribir` y por tanto NO lanza en consolidado, pone la empresa igual, la vuelve a comprobar contra el ámbito y devuelve el SQLSTATE crudo que `crearPuesto` necesita. El consolidado se sigue resolviendo arriba con `empresaDelAmbito`, así que llega a la pantalla como mensaje. La exención de `lib/rrhh/actions.ts` se queda en 3 y no sube a 6. Verificado con: npx vitest run lib/empresas/tablas.test.ts (el conteo declarado sigue coincidiendo con el medido) && npx vitest run lib/rrhh/ambito-escrituras.test.ts (los tres `crear*` fijan ahora `insertarEnEmpresa(`, que el cuerpo NO escriba `empresa_id:` a mano, y un caso propio que prohíbe `insertar`). Hecho dentro de B3, commit `8dc2cba`.
 
 ### Task B9: Escribir el archivo del plan y la regla de marcado, con su propia verificación
 
@@ -1135,7 +1135,7 @@ El paso 9 de B6 manda marcar hecha su entrada con fecha y commit, y la sql_a_cor
 
 **Files:** `PENDIENTES.md`
 
-- [ ] **Hecho cuando:** (definir al abrir la tarea)
+- [x] **Hecho cuando:** grep -c 'Frente B — lo que se cerró el 2026-11-21' PENDIENTES.md (tiene que dar 1) y las cinco entradas (H2, H7, H17, H18, H19) nombran su commit. Las de H7, H17 y H19 se anotaron sobre la entrada que ya existía; las de H2 y H18 no tenían ninguna y abren la sección nueva.
 
 ---
 
