@@ -2,6 +2,7 @@ import 'server-only'
 import { alcanzaAEmpresa, type Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { alcanzaA, aplicarAlcance, type Alcance } from './alcance'
+import { leerPaginado } from './paginar'
 
 /**
  * A quién ve esta persona: la ÚNICA definición para las tablas que no llevan `empresa_id`
@@ -16,7 +17,6 @@ import { alcanzaA, aplicarAlcance, type Alcance } from './alcance'
  * siguen viéndose (como en Vacaciones), pero quien liste PERSONAS debe dejarlos fuera.
  */
 const COLUMNAS_PADRON = 'id,first_name,last_name,empresa_id,status'
-const PAGINA = 1000
 
 export interface PersonaVisible { nombre: string; empresaId: string; activo: boolean }
 
@@ -25,22 +25,22 @@ export async function leerPadronVisible(
   alcance: Alcance,
 ): Promise<Map<string, PersonaVisible>> {
   const db = clienteConAmbito(ambito)
+  const filas = await leerPaginado<
+    { id: string; first_name: string; last_name: string; empresa_id: string; status: string }
+  >(
+    () => aplicarAlcance(db.tabla('employees', COLUMNAS_PADRON), alcance, 'id'),
+    'id',
+    'No se pudo leer el padrón',
+  )
+
   const visibles = new Map<string, PersonaVisible>()
-  for (let desde = 0; ; desde += PAGINA) {
-    const q = aplicarAlcance(db.tabla('employees', COLUMNAS_PADRON), alcance, 'id')
-      .order('id')
-      .range(desde, desde + PAGINA - 1)
-    const { data, error } = await q
-    if (error) throw new Error(`No se pudo leer el padrón: ${error.message}`)
-    const filas = (data ?? []) as { id: string; first_name: string; last_name: string; empresa_id: string; status: string }[]
-    for (const e of filas) {
-      if (alcanzaAEmpresa(ambito, e.empresa_id) && alcanzaA(alcance, e.id)) {
-        visibles.set(e.id, {
-          nombre: `${e.first_name} ${e.last_name}`.trim(), empresaId: e.empresa_id, activo: e.status === 'active',
-        })
-      }
+  for (const e of filas) {
+    // El segundo cerrojo, en memoria: una fila ajena que llegara por error no sale igual.
+    if (alcanzaAEmpresa(ambito, e.empresa_id) && alcanzaA(alcance, e.id)) {
+      visibles.set(e.id, {
+        nombre: `${e.first_name} ${e.last_name}`.trim(), empresaId: e.empresa_id, activo: e.status === 'active',
+      })
     }
-    if (filas.length < PAGINA) break
   }
   return visibles
 }

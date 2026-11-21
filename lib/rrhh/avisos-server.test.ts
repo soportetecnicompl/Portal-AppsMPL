@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ambitoUna, ambitoVarias } from '@/lib/empresas/ambito'
 import { doble } from './pulse/doble-supabase'
+import { clave, umbralPara } from './avisos'
 
 /**
  * Los dos procesos de aviso (vencimiento de vacaciones y firma de evaluaciones), con el cron y el botón.
@@ -276,5 +277,62 @@ describe('el recordatorio de firma', () => {
 
     expect(inserts().map(f => f.employee_id)).toEqual([ANA])
     expect(r.fallidos.map(f => f.nombre)).toEqual(['X Y'])
+  })
+})
+
+/**
+ * El tope de 1000 filas de PostgREST en el camino del cron (H17).
+ *
+ * `rrhh_avisos_enviados` crece con cada aviso reservado y no se poda: una fila por persona, por
+ * período y por umbral, todos los días que alguien cruza uno. El doble compartido simula el tope
+ * (`MAX_FILAS_DOBLE` en pulse/doble-supabase.ts), así que estos tests fallan sobre el código sin
+ * paginar.
+ *
+ * La consecuencia de leer de menos acá es leve —la reserva choca igual contra la llave primaria y
+ * no sale un correo repetido— pero no es ninguna: el aviso se cuenta como «fallido» en el
+ * resultado del cron en vez de como «ya avisado», y eso es ruido en el único lugar donde alguien
+ * mira si el proceso anda bien.
+ */
+describe('el tope de 1000 filas en los avisos ya enviados', () => {
+  /** La clave real de Ana para el vencimiento que el mock fija: 12 días → umbral 15. */
+  const CLAVE_DE_ANA = clave(ANA, 1, umbralPara(12)!)
+
+  const relleno = (cuantas: number) =>
+    Array.from({ length: cuantas }, (_, i) => ({ clave: `vencimiento:relleno-${String(i).padStart(5, '0')}:1:15` }))
+
+  it('una clave en la página 2 se ve: Ana queda omitida, no se le reserva de nuevo', async () => {
+    // El relleno va PRIMERO y la clave de Ana al final: sin paginar, la lectura se queda con las
+    // primeras 1000 y la de Ana nunca llega.
+    carga('rrhh_avisos_enviados', [...relleno(1000), { clave: CLAVE_DE_ANA }])
+
+    const r = await correrAvisosDeVencimiento(HOY, null)
+
+    expect(r.omitidos.find(o => o.employeeId === ANA)?.motivo).toBe('ya_avisado')
+    expect(inserts().map(f => f.employee_id)).toEqual([BETO])
+  })
+
+  it('pide las dos páginas, ordenadas por `clave` y no por `id`', async () => {
+    // `rrhh_avisos_enviados` NO tiene columna `id`: su llave primaria es la clave misma. Un
+    // `order=id` lo rechaza PostgREST, y el cron se caería entero por el arreglo de esta tarea.
+    carga('rrhh_avisos_enviados', [...relleno(1000), { clave: CLAVE_DE_ANA }])
+
+    await correrAvisosDeVencimiento(HOY, null)
+
+    const paginas = doble.de('rrhh_avisos_enviados', 'select')
+    expect(paginas.map(p => p.filtros.find(f => f.startsWith('range:')))).toEqual([
+      'range:0-999', 'range:1000-1999',
+    ])
+    for (const p of paginas) expect(p.filtros).toContain('order:clave')
+  })
+
+  it('el padrón del recordatorio de firma también va paginado y ordenado', async () => {
+    await correrRecordatoriosDeFirma(HOY, null)
+
+    const paginas = doble.de('employees', 'select')
+    expect(paginas.length).toBeGreaterThan(0)
+    for (const p of paginas) {
+      expect(p.filtros).toContain('order:id')
+      expect(p.filtros.some(f => f.startsWith('range:'))).toBe(true)
+    }
   })
 })

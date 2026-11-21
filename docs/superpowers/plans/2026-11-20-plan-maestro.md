@@ -1004,7 +1004,7 @@ Cierra H17. lib/rrhh/saldo-server.ts:201 lee rrhh_ausencias con tipo='vacaciones
 
 **Files:** `lib/rrhh/saldo-server.ts`, `lib/rrhh/avisos-server.ts`, `lib/rrhh/saldo-server.test.ts`, `lib/rrhh/avisos-server.test.ts`, `lib/rrhh/padron-visible-server.ts`, `lib/rrhh/pulse/doble-supabase.ts`
 
-- [ ] **Hecho cuando:** npx vitest run lib/rrhh/saldo-server.test.ts lib/rrhh/avisos-server.test.ts && grep -n "tabla('employees'\|tabla('rrhh_periodos_vacaciones'\|tabla('rrhh_ausencias'\|tabla('rrhh_avisos_enviados'" lib/rrhh/saldo-server.ts lib/rrhh/avisos-server.ts (cada una de las lecturas de lote tiene que tener .order y .range cerca; las de una sola fila con maybeSingle, como saldo-server.ts:70, NO) && npx vitest run
+- [x] **Hecho cuando:** npx vitest run lib/rrhh/saldo-server.test.ts lib/rrhh/avisos-server.test.ts && grep -n "tabla('employees'\|tabla('rrhh_periodos_vacaciones'\|tabla('rrhh_ausencias'\|tabla('rrhh_avisos_enviados'" lib/rrhh/saldo-server.ts lib/rrhh/avisos-server.ts (cada una de las lecturas de lote tiene que tener .order y .range cerca; las de una sola fila con maybeSingle, como saldo-server.ts:70, NO) && npx vitest run
 
 > ⚠ **1 corrección(es) que rompen la tarea si se ignoran** — leer el detalle antes de empezar:
 > - El paso 6 manda agregar range() al doble propio de lib/rrhh/saldo-server.test.ts y solo pide que 'recorte de verdad' (this.filas().slice(desde, hasta+1)). Falta lo esencial: ese doble NO simula el tope de 1000 filas de P…

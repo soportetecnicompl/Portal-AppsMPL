@@ -3,6 +3,7 @@ import { alcanzaA, type Alcance } from './alcance'
 import { type Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { agruparTomas, calcularSaldo, periodosDe, type Periodo, type Saldo } from './saldo'
+import { leerPaginado } from './paginar'
 
 /**
  * El saldo de vacaciones, leído de la base.
@@ -187,33 +188,45 @@ export async function getSaldosDelPadron(
 ): Promise<Map<string, SaldoDeColaborador>> {
   const db = clienteConAmbito(ambito)
 
-  const { data: padron, error: e1 } = await db.tabla('employees', 'id,start_date,empresa_id').eq('status', 'active')
-  if (e1) throw new Error(`No se pudo leer el padrón: ${e1.message}`)
-
-  const emps = (padron ?? []) as unknown as { id: string; start_date: string | null; empresa_id: string | null }[]
+  // Las tres lecturas van PAGINADAS. Las ausencias son el caso que obliga: una fila por día
+  // tomado, sin filtro de fecha, acumulándose año tras año. Con 44 personas el tope de 1000 filas
+  // de PostgREST se cruza por el PASO DEL TIEMPO, no porque el grupo crezca — y cuando se cruza,
+  // el saldo sale INFLADO (faltan días que descontar) sin que nada falle. Ver lib/rrhh/paginar.ts.
+  const emps = await leerPaginado<{ id: string; start_date: string | null; empresa_id: string | null }>(
+    () => db.tabla('employees', 'id,start_date,empresa_id').eq('status', 'active'),
+    'id',
+    'No se pudo leer el padrón',
+  )
   if (emps.length === 0) return new Map()
 
-  const [{ data: filas, error: e2 }, { data: ausencias, error: e3 }] = await Promise.all([
-    db.tabla('rrhh_periodos_vacaciones', 'id,employee_id,numero,desde,hasta,dias_derecho,dias_iniciales'),
+  const [filas, ausencias] = await Promise.all([
+    leerPaginado<PeriodoFila & { employee_id: string }>(
+      () => db.tabla('rrhh_periodos_vacaciones', 'id,employee_id,numero,desde,hasta,dias_derecho,dias_iniciales'),
+      'id',
+      'No se pudieron leer los períodos',
+    ),
     // Sin `solicitud_id` ni motivos: este camino alimenta los avisos automáticos, que solo
     // necesitan el número. Traer el libro mayor de 44 personas para leerle el último renglón
     // sería pagar por algo que nadie va a mirar.
-    db.tabla('rrhh_ausencias', 'employee_id,fecha,periodo_id').eq('tipo', 'vacaciones'),
+    //
+    // El orden es por `id` y no por `fecha`: `fecha` se repite (varias personas toman el mismo
+    // día) y un orden no único hace que dos páginas se solapen o se salten filas.
+    leerPaginado<{ employee_id: string; fecha: string; periodo_id: string | null }>(
+      () => db.tabla('rrhh_ausencias', 'employee_id,fecha,periodo_id').eq('tipo', 'vacaciones'),
+      'id',
+      'No se pudieron leer las ausencias',
+    ),
   ])
 
-  if (e2) throw new Error(`No se pudieron leer los períodos: ${e2.message}`)
-  if (e3) throw new Error(`No se pudieron leer las ausencias: ${e3.message}`)
-
   const periodosPorEmpleado = new Map<string, (PeriodoFila & { employee_id: string })[]>()
-  for (const p of (filas ?? []) as unknown as (PeriodoFila & { employee_id: string })[]) {
+  for (const p of filas) {
     const lista = periodosPorEmpleado.get(p.employee_id)
     if (lista) lista.push(p)
     else periodosPorEmpleado.set(p.employee_id, [p])
   }
 
   const ausenciasPorEmpleado = new Map<string, { fecha: string; periodo_id: string | null }[]>()
-  for (const a of (ausencias ?? []) as unknown as
-    { employee_id: string; fecha: string; periodo_id: string | null }[]) {
+  for (const a of ausencias) {
     const lista = ausenciasPorEmpleado.get(a.employee_id)
     if (lista) lista.push(a)
     else ausenciasPorEmpleado.set(a.employee_id, [a])

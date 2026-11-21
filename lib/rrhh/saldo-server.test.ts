@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { alcanceEquipo, alcanceTodos } from './alcance'
 import { ambitoUna, ambitoVarias } from '@/lib/empresas/ambito'
+import { MAX_FILAS_DOBLE } from './pulse/doble-supabase'
 
 /**
  * El saldo de vacaciones sale de tres tablas (períodos, ausencias, solicitudes) y es el número con el
@@ -26,16 +27,32 @@ vi.mock('@/lib/supabase/server', () => {
   class Consulta {
     private filtros: ((f: Fila) => boolean)[] = []
     private nombres: string[] = []
+    private orden: string | null = null
+    private rango: [number, number] | null = null
     constructor(private readonly tabla: string) {}
     select() { return this }
     eq(c: string, v: unknown) { this.nombres.push(`eq:${c}=${String(v)}`); this.filtros.push(f => f[c] === v); return this }
     neq(c: string, v: unknown) { this.nombres.push(`neq:${c}=${String(v)}`); this.filtros.push(f => f[c] !== v); return this }
     in(c: string, v: unknown[]) { this.nombres.push(`in:${c}=[${v.join('|')}]`); this.filtros.push(f => v.includes(f[c])); return this }
-    order() { return this }
+    order(c?: string) { this.orden = c ?? null; return this }
     limit() { return this }
+    /**
+     * Como PostgREST: devuelve `desde..hasta` (inclusive) y DESPUÉS recorta en `max_rows`. Anota
+     * el rango y, si lo hay, el orden — que es lo que distingue «paginada» de «paginada estable».
+     */
+    range(desde: number, hasta: number) { this.rango = [desde, hasta]; return this }
     private filas() {
-      e.consultas.push({ tabla: this.tabla, filtros: this.nombres })
-      return (e.tablas[this.tabla] ?? []).filter(f => this.filtros.every(p => p(f)))
+      const nombres = [...this.nombres]
+      if (this.rango) {
+        nombres.push(`range:${this.rango[0]}-${this.rango[1]}`)
+        if (this.orden !== null) nombres.push(`order:${this.orden}`)
+      }
+      e.consultas.push({ tabla: this.tabla, filtros: nombres })
+      const todas = (e.tablas[this.tabla] ?? []).filter(f => this.filtros.every(p => p(f)))
+      const pagina = this.rango ? todas.slice(this.rango[0], this.rango[1] + 1) : todas
+      // EL TOPE, que es el bug que esta tarea cierra. Sin él, una lectura sin paginar devolvería
+      // las 1001 filas igual y el test de paginación pasaría en verde sobre el código roto.
+      return pagina.slice(0, MAX_FILAS_DOBLE)
     }
     private error() {
       const m = e.errores[this.tabla]
@@ -189,6 +206,76 @@ describe('getSaldosDelPadron: el cron y el botón', () => {
     e.tablas.employees = []
     expect((await getSaldosDelPadron(HOY, ambitoVarias([A, B]))).size).toBe(0)
     expect(e.consultas.map(c => c.tabla)).toEqual(['employees'])
+  })
+})
+
+/**
+ * El tope de 1000 filas de PostgREST, que es el bug H17.
+ *
+ * El disparador no es que el grupo crezca: es el PASO DEL TIEMPO. `rrhh_ausencias` lleva una fila
+ * por día tomado, la lectura no tiene filtro de fecha, y con 44 personas tomando ~15 días al año
+ * las 1000 filas se cruzan solas. Cuando se cruzan, el saldo sale INFLADO —faltan días que
+ * descontar— y `error` viene en `null`: una lista corta se ve igual que una lista completa.
+ *
+ * El doble de este archivo simula el tope (ver su clase `Consulta`), así que estos tests FALLAN
+ * sobre el código sin paginar. Sin el tope simulado probarían nada.
+ */
+describe('el tope de 1000 filas de PostgREST', () => {
+  /** 2001 días distintos: fuerza TRES páginas, que es lo que atrapa un off-by-one de borde. */
+  const DIAS = 2001
+  const diasSeguidos = (desde: string, cuantos: number) => {
+    const fechas: string[] = []
+    const d = new Date(`${desde}T00:00:00Z`)
+    for (let i = 0; i < cuantos; i++) {
+      fechas.push(d.toISOString().slice(0, 10))
+      d.setUTCDate(d.getUTCDate() + 1)
+    }
+    return fechas
+  }
+
+  it('con 2001 ausencias las cuenta TODAS, no las primeras 1000', async () => {
+    e.tablas.rrhh_ausencias = diasSeguidos('2020-01-02', DIAS).map((f, i) =>
+      vacacion(A, ANA, f, { id: `au-${String(i).padStart(5, '0')}` }))
+
+    const saldos = await getSaldosDelPadron(HOY, ambitoUna(A))
+    expect(saldos.get(ANA)!.saldo.tomado).toBe(DIAS)
+  })
+
+  it('pide las tres páginas, y todas con orden por la llave', async () => {
+    // Sin `order` por una columna ÚNICA dos páginas se solapan o se saltan filas, y entonces el
+    // conteo sale mal para el otro lado (de más) sin avisar tampoco. Que el conteo dé bien con un
+    // doble que no reordena no prueba la estabilidad: eso lo prueba esta afirmación.
+    e.tablas.rrhh_ausencias = diasSeguidos('2020-01-02', DIAS).map((f, i) =>
+      vacacion(A, ANA, f, { id: `au-${String(i).padStart(5, '0')}` }))
+
+    await getSaldosDelPadron(HOY, ambitoUna(A))
+    const paginas = e.consultas.filter(c => c.tabla === 'rrhh_ausencias')
+    expect(paginas.map(c => c.filtros.find(f => f.startsWith('range:')))).toEqual([
+      'range:0-999', 'range:1000-1999', 'range:2000-2999',
+    ])
+    for (const p of paginas) expect(p.filtros).toContain('order:id')
+  })
+
+  it('el padrón y los períodos también van paginados y ordenados', async () => {
+    await getSaldosDelPadron(HOY, ambitoUna(A))
+    for (const tabla of ['employees', 'rrhh_periodos_vacaciones']) {
+      const paginas = e.consultas.filter(c => c.tabla === tabla)
+      expect(paginas.length, tabla).toBeGreaterThan(0)
+      for (const p of paginas) {
+        expect(p.filtros, tabla).toContain('order:id')
+        expect(p.filtros.some(f => f.startsWith('range:')), tabla).toBe(true)
+      }
+    }
+  })
+
+  it('una página EXACTA de 1000 no se da por terminada', async () => {
+    // El off-by-one que se come la cola: con 1000 filas justas, `filas.length < PAGINA` es falso y
+    // hay que pedir una página más. Quien corte en `<=` pierde todo lo que venga después.
+    e.tablas.rrhh_ausencias = diasSeguidos('2020-01-02', 1000).map((f, i) =>
+      vacacion(A, ANA, f, { id: `au-${String(i).padStart(5, '0')}` }))
+
+    await getSaldosDelPadron(HOY, ambitoUna(A))
+    expect(e.consultas.filter(c => c.tabla === 'rrhh_ausencias')).toHaveLength(2)
   })
 })
 
