@@ -1047,7 +1047,7 @@ Cierra el margen de error de H19. lib/rrhh/analitica/analitica-server.ts:111 lee
 
 **Files:** `lib/rrhh/analitica/analitica-server.ts`, `lib/rrhh/analitica/conjunto.ts`, `lib/rrhh/analitica/analitica-server.test.ts`, `lib/empresas/tablas.ts`, `lib/rrhh/cliente.ts`
 
-- [ ] **Hecho cuando:** npx vitest run lib/rrhh/analitica/analitica-server.test.ts && npx vitest run lib/empresas/tablas.test.ts (el número declarado para analitica-server.ts tiene que coincidir con el medido) && npx tsc --noEmit (la union literal tiene que rechazar leer('rrhh_documentos', ...) si alguien lo prueba a mano) && npx vitest run
+- [x] **Hecho cuando:** npx vitest run lib/rrhh/analitica/analitica-server.test.ts && npx vitest run lib/empresas/tablas.test.ts (el número declarado para analitica-server.ts tiene que coincidir con el medido) && npx tsc --noEmit (la union literal tiene que rechazar leer('rrhh_documentos', ...) si alguien lo prueba a mano) && npx vitest run
 
 > ⚠ **1 corrección(es) que rompen la tarea si se ignoran** — leer el detalle antes de empezar:
 > - El plan dice textualmente: 'Crear lib/rrhh/analitica/analitica-server.test.ts (hoy no existe)'. SI EXISTE: son 351 lineas con unas 20 pruebas, y es el archivo que hoy defiende el cerrojo en memoria. Su cabecera (:8-21) d…

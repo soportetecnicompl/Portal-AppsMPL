@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { alcanceEquipo, alcanceTodos } from '../alcance'
 import { ambitoUna, ambitoVarias } from '@/lib/empresas/ambito'
 import type { Empresa } from '@/lib/empresas/types'
@@ -16,8 +18,18 @@ import { COLUMNAS_PROHIBIDAS } from './columnas'
  * ningún otro test.
  *
  * Por eso cada lectura devuelve, además de las filas de las personas del alcance, filas de una
- * persona AJENA (`x9`). El doble de Supabase ignora los filtros a propósito: así lo único que
+ * persona AJENA (`x9`). El doble de Supabase ignora los filtros a propósito: con él, lo único que
  * separa a `x9` de las cifras es el filtro en memoria que este archivo defiende.
+ *
+ * ── Desde B4 hay DOS cerrojos, y los dos se prueban acá ──
+ *
+ * El helper `leer()` acota ahora por `in('employee_id', …)` EN LA CONSULTA, con los ids del
+ * conjunto que ya estaban calculados. O sea que la frase de arriba dejó de describir el código y
+ * pasó a describir el DOBLE: contra la base de verdad, las filas de `x9` ya no salen. Los tests de
+ * `x9` se quedan igual y siguen valiendo —fijan el segundo cerrojo, el que protege si el primero
+ * se pierde en una edición—, y abajo se suman los que fijan el primero: que cada lectura pide el
+ * `in`, que la lista se trocea sin perder ni repetir ids, y que el orden de los dos cerrojos no se
+ * puede invertir ni borrar.
  */
 
 const HOY = '2026-05-20'
@@ -35,6 +47,8 @@ const estado = vi.hoisted(() => ({
   getSaldosDelPadron: vi.fn(),
   /** Cada filtro que se encadenó a una consulta, para afirmar el ámbito y el alcance de una lectura. */
   llamadas: [] as { tabla: string; metodo: string; args: unknown[] }[],
+  /** Lo que devuelve `getColaboradores`: el conjunto. Variable, para poder forzar el troceo. */
+  padron: [] as unknown[],
 }))
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -55,12 +69,7 @@ vi.mock('@/lib/supabase/server', () => ({
   }),
 }))
 
-vi.mock('../queries', () => ({
-  getColaboradores: async () => [
-    persona('e1', 'Ana', 'Pérez'),
-    persona('e2', 'Luis', 'Mejía'),
-  ],
-}))
+vi.mock('../queries', () => ({ getColaboradores: async () => estado.padron }))
 
 vi.mock('../solicitudes', () => ({
   getAusenciasDelRango: async (_ambito: unknown, _a: unknown, desde: string, hasta: string) =>
@@ -98,6 +107,7 @@ const saldo = (disponible: number) => ({ saldo: { disponible, detalle: [] } })
 function cargar(conAjenos: boolean) {
   estado.errores = {}
   estado.llamadas = []
+  estado.padron = [persona('e1', 'Ana', 'Pérez'), persona('e2', 'Luis', 'Mejía')]
   estado.getSaldosDelPadron.mockClear()
   estado.errorDeSaldos = null
   estado.filas = {
@@ -232,6 +242,96 @@ describe('getAnalitica — las incapacidades se leen con ámbito Y con alcance',
   it('consolidado: la lista explícita de empresas, nunca «sin filtro»', async () => {
     await getAnalitica({ ...ctxTodos(), ambito: ambitoVarias(['emp1', 'emp2']) }, params)
     expect(filtrosDeIncapacidades()).toContain('in:empresa_id=["emp1","emp2"]')
+  })
+})
+
+describe('getAnalitica — el conjunto va en la CONSULTA, no solo en memoria (B4)', () => {
+  const TABLAS = ['rrhh_contratos', 'rrhh_evaluaciones', 'rrhh_procesos'] as const
+
+  /** Los `in('employee_id', …)` que recibió cada consulta a esa tabla, en orden. */
+  const idsPedidos = (tabla: string) => estado.llamadas
+    .filter(l => l.tabla === tabla && l.metodo === 'in' && l.args[0] === 'employee_id')
+    .map(l => l.args[1] as string[])
+
+  it.each(TABLAS)('%s se pide acotada a los ids del conjunto', async tabla => {
+    await getAnalitica(ctxTodos(), params)
+    expect(idsPedidos(tabla)).toEqual([['e1', 'e2']])
+  })
+
+  it('el filtro de alcance sigue yendo además del conjunto', async () => {
+    // Los dos filtros, no uno en lugar del otro: el conjunto sale de `getColaboradores(ámbito,
+    // alcance)` y el alcance se vuelve a aplicar sobre la consulta. Con equipo, `aplicarAlcance`
+    // agrega su propio `in('employee_id', …)`, así que son DOS.
+    await getAnalitica(ctxEquipo(), params)
+    expect(idsPedidos('rrhh_contratos').length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('con más ids que el tamaño de trozo, la lista se parte sin perder ni repetir ninguno', async () => {
+    // El riesgo del troceo es que la analítica muestre MENOS de lo que hay, y eso no se ve: un
+    // tablero con menos contratos parece un tablero correcto. Lo que se afirma es lo que se PIDIÓ
+    // —el doble ignora el `in`, así que las filas devueltas no distinguirían unión de duplicado—:
+    // que los trozos cubren el conjunto EXACTAMENTE, sin solapes ni huecos.
+    const muchos = Array.from({ length: 450 }, (_, i) => persona(`p${i}`, 'N', String(i)))
+    estado.padron = muchos
+    estado.llamadas = []
+
+    await getAnalitica(ctxTodos(), params)
+
+    for (const tabla of TABLAS) {
+      const trozos = idsPedidos(tabla)
+      expect(trozos.map(t => t.length), tabla).toEqual([200, 200, 50])
+      const union = trozos.flat()
+      expect(new Set(union).size, `${tabla}: hay ids repetidos entre trozos`).toBe(union.length)
+      expect([...union].sort(), tabla).toEqual(muchos.map(p => p.id).sort())
+    }
+  })
+
+  it('un conjunto vacío no lee nada: NO se interpreta como «sin filtro»', async () => {
+    estado.padron = []
+    estado.llamadas = []
+
+    const r = await getAnalitica(ctxTodos(), params)
+
+    for (const tabla of TABLAS) {
+      expect(estado.llamadas.filter(l => l.tabla === tabla), tabla).toEqual([])
+    }
+    expect(r.contratos.evaluaciones).toEqual({ borrador: 0, enviada: 0, firmada: 0 })
+  })
+})
+
+describe('getAnalitica — el doble cerrojo, leído del fuente', () => {
+  /** Sin comentarios: lo que un comentario nombre no se ejecuta. Convención del repo. */
+  const codigo = readFileSync(join(__dirname, 'analitica-server.ts'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/[^\n]*$/gm, '')
+  const cuerpoDeLeer = codigo.slice(
+    codigo.indexOf('const leer = async'), codigo.indexOf('const ventanas ='),
+  )
+
+  it('el helper existe y se encontró su cuerpo', () => {
+    // Sin esto, todo lo de abajo pasaría por vacío si el helper cambiara de nombre.
+    expect(cuerpoDeLeer.length).toBeGreaterThan(200)
+  })
+
+  it('el `in` del conjunto va ANTES de aplicarAlcance', () => {
+    const elIn = cuerpoDeLeer.indexOf("q.in('employee_id'")
+    const elAlcance = cuerpoDeLeer.indexOf('aplicarAlcance(')
+    expect(elIn, 'el helper ya no acota por los ids del conjunto en la consulta').toBeGreaterThan(-1)
+    expect(elAlcance).toBeGreaterThan(-1)
+    expect(elIn).toBeLessThan(elAlcance)
+  })
+
+  it('el cerrojo en memoria NO se fue al poner el de la consulta', () => {
+    // Los dos, siempre. El de la consulta es el que impide que el dato salga de la base; el de
+    // memoria es la red por si el primero se pierde en una edición, y lo único que protegería una
+    // lectura nueva que naciera sin acordarse del primero.
+    expect(cuerpoDeLeer, 'se borró soloDelConjunto creyendo que el `in` alcanza').toContain('soloDelConjunto(')
+  })
+
+  it('el helper solo acepta las tres tablas de la foto, como unión cerrada', () => {
+    // No lo ve el guardián textual (la tabla viaja en una variable), pero convierte «agregar una
+    // cuarta tabla» en un error de compilación en vez de un cambio invisible.
+    expect(codigo).toContain("type TablaDeLaFoto = 'rrhh_contratos' | 'rrhh_evaluaciones' | 'rrhh_procesos'")
+    expect(cuerpoDeLeer, 'el parámetro volvió a ser `string`').toContain('tabla: TablaDeLaFoto')
   })
 })
 

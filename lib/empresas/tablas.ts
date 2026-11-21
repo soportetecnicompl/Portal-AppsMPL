@@ -384,14 +384,21 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // `getAnalitica` (analítica de RRHH): el helper local `leer(tabla, …)` lee contratos, evaluaciones y
   // procesos con el nombre de la tabla en una VARIABLE (`cliente.from(tabla)`), así que el guardián,
   // que es textual, no la ve — por eso este archivo declara 0 apariciones y no 1 o 2: no hay ninguna
-  // consulta con tabla literal que contar. Lo que sí es cierto es que esas tres tablas (que hoy no
-  // están en `TABLAS_CON_EMPRESA`) se leen ahí SIN ámbito, filtradas solo por alcance y por el
-  // conjunto de ids de `getColaboradores(ámbito, alcance)`. Las incapacidades, que sí son de tenant,
-  // se sacaron del helper y van por `clienteConAmbito`, y desde el Incremento 3 también
-  // `nombresDeDepartamentos`, que era la única consulta de ese archivo con la tabla ESCRITA —por eso
-  // el 0 sigue siendo 0 después de que los tres catálogos entraran a la lista—. TEMPORAL: el PR 2
-  // migra esas tres tablas, quita el helper y con él esta entrada — sin ella el guardián pasa a
-  // verificar el archivo como cualquier otro.
+  // consulta con tabla literal que contar. Las incapacidades, que sí son de tenant, se sacaron del
+  // helper y van por `clienteConAmbito`, y desde el Incremento 3 también `nombresDeDepartamentos`,
+  // que era la única consulta de ese archivo con la tabla ESCRITA — por eso el 0 sigue siendo 0
+  // después de que los tres catálogos entraran a la lista.
+  //
+  // Esas tres tablas todavía no llevan `empresa_id` (lo pone el PR 2), así que el ámbito de empresa
+  // no se puede aplicar ahí. Lo que sí se aplica DESDE B4, y en la consulta, es el conjunto de ids
+  // de `getColaboradores(ámbito, alcance)`: `in('employee_id', …)`, troceado, además del alcance.
+  // La diferencia con antes es la que importa —«la fila se descartó en memoria» contra «la fila
+  // nunca salió de la base»— y el filtro en memoria se quedó como segundo cerrojo. El parámetro
+  // `tabla` del helper es además una unión cerrada de esas tres: el guardián textual no la ve, pero
+  // una cuarta tabla deja de ser un cambio invisible y pasa a ser un error de compilación.
+  //
+  // TEMPORAL: el PR 2 migra esas tres tablas, quita el helper y con él esta entrada — sin ella el
+  // guardián pasa a verificar el archivo como cualquier otro.
   { ruta: 'lib/rrhh/analitica/analitica-server.ts', apariciones: 0 },
   //
   //

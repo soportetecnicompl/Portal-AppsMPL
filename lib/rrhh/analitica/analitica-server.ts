@@ -38,6 +38,30 @@ export interface ParametrosAnalitica {
   hoy: string
 }
 
+/**
+ * Las tres tablas que `leer()` sabe leer, como UNIÓN CERRADA y no como `string`.
+ *
+ * El guardián de `lib/empresas/tablas.ts` es textual, así que no ve un `cliente.from(tabla)` con el
+ * nombre en una variable — por eso este archivo declara una exención. Este tipo no lo arregla, pero
+ * cierra la otra mitad del problema: agregar una cuarta tabla al helper deja de ser un cambio
+ * invisible y pasa a ser un error de compilación, con la revisión que eso obliga. Es la misma idea
+ * que `TablaConEmpresa`.
+ *
+ * Las tres siguen sin `empresa_id` hasta el PR 2. El día que lo tengan, este helper desaparece y
+ * las tres lecturas pasan a `clienteConAmbito`.
+ */
+type TablaDeLaFoto = 'rrhh_contratos' | 'rrhh_evaluaciones' | 'rrhh_procesos'
+
+/**
+ * Cuántos ids entran en el `in` de una consulta.
+ *
+ * El `in` de PostgREST viaja en la URL, y una lista larga la desborda. El repositorio ya tiene el
+ * precedente probado en `lib/rrhh/guard.ts` (`getEmployeeIdsPorEmails`, trozos de 80); acá los ids
+ * son uuids sin comillas ni escapes, así que 200 entran de sobra. Con el tope del padrón en 2000
+ * son 10 consultas en el peor caso y UNA en el real, de unas 60 personas.
+ */
+const IDS_POR_CONSULTA = 200
+
 export type ResultadoAnalitica = DatosAnalitica & {
   detalle: DetalleAnalitica
   /**
@@ -106,14 +130,38 @@ export async function getAnalitica(
     return soloDelConjunto((data ?? []) as unknown as (IncapacidadAnalitica & { employee_id: string })[], ids)
   }
   const leer = async <T extends { employee_id: string }>(
-    tabla: string, columnas: string, filtrar: (q: ConsultaRrhh) => ConsultaRrhh = q => q,
+    tabla: TablaDeLaFoto, columnas: string, filtrar: (q: ConsultaRrhh) => ConsultaRrhh = q => q,
   ): Promise<T[]> => {
-    let q = cliente.from(tabla).select(columnas)
-    q = filtrar(q)
-    q = aplicarAlcance(q, alcance, 'employee_id')
-    const { data, error } = await q
-    if (error) throw new Error(`No se pudo leer ${tabla} para la analítica: ${error.message}`)
-    return soloDelConjunto((data ?? []) as unknown as T[], ids)
+    // Un conjunto vacío deja pasar NADA, nunca «sin filtro» (lib/rrhh/analitica/conjunto.ts). Sin
+    // trozos que recorrer no se hace ninguna consulta, que es la misma respuesta —cero filas— sin
+    // pagar un viaje. Lo que NO se puede hacer es saltarse el `in` porque la lista esté vacía: eso
+    // convertiría «no ve a nadie» en «ve a todos».
+    if (ids.size === 0) return []
+
+    const lista = [...ids]
+    const trozos: string[][] = []
+    for (let i = 0; i < lista.length; i += IDS_POR_CONSULTA) {
+      trozos.push(lista.slice(i, i + IDS_POR_CONSULTA))
+    }
+
+    const paginas = await Promise.all(trozos.map(async trozo => {
+      let q = cliente.from(tabla).select(columnas)
+      q = filtrar(q)
+      // EL CERROJO, EN LA CONSULTA. Estas tres tablas todavía no llevan `empresa_id` —lo pone el
+      // PR 2— así que el ámbito no se puede aplicar acá. Lo que sí se puede es acotar por los ids
+      // del conjunto, que YA están calculados (`getColaboradores(ámbito, alcance)` arriba): la
+      // diferencia es entre «la fila se descartó en memoria» y «la fila nunca salió de la base».
+      q = q.in('employee_id', trozo)
+      q = aplicarAlcance(q, alcance, 'employee_id')
+      const { data, error } = await q
+      if (error) throw new Error(`No se pudo leer ${tabla} para la analítica: ${error.message}`)
+      return (data ?? []) as unknown as T[]
+    }))
+
+    // El cerrojo en memoria SE QUEDA, como segundo. No es redundancia por gusto: es la red por si
+    // el `in` se pierde en una edición, y es lo único que protege si alguien agrega una lectura
+    // nueva sin acordarse del primero.
+    return soloDelConjunto(paginas.flat(), ids)
   }
 
   const ventanas = ventanasMensuales({ desde: desdeConsulta, hasta: rango.hasta })
