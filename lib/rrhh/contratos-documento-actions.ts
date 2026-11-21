@@ -1,13 +1,13 @@
 'use server'
 import { fechaEnHonduras } from '@/lib/fechas'
 import { revalidatePath } from 'next/cache'
-import { getSupabase } from '@/lib/supabase/server'
 import { miColaboradorId, requireRrhhPerms } from './guard'
 import { listoParaEnviar, puedeFirmar, resolverPlantilla } from './contrato-documento'
 import {
   getDatosDelContrato, getPlantillaActiva, hashDeContrato,
 } from './contratos-documento-server'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
+import { motivoSinEmpresaActiva } from '@/lib/empresas/ambito'
 
 /**
  * Generar el contrato y firmarlo.
@@ -23,6 +23,16 @@ import { clienteConAmbito } from '@/lib/empresas/cliente'
  * queda con el correo de quien lo hizo en `enviado_por_email`. Agregar un botón "firmar como
  * empresa" sugeriría una ceremonia que el portal no puede sostener: quien lo apretara sería quien
  * tuviera la sesión abierta, exactamente igual que ahora, pero con la apariencia de algo más.
+ *
+ * ── Y en consolidado no se escribe (PR 2A) ──
+ * Las tres acciones llaman a `motivoSinEmpresaActiva` después del guard y de las validaciones
+ * puras, y ANTES de leer o escribir nada. La franja del consolidado dice «solo lectura» y el
+ * módulo no puede contradecirla.
+ *
+ * Para `generarContratoDocumento` no bastaba con el cliente: la empresa del documento la decide
+ * `insertarEnEmpresa` a partir de la persona del contrato, que en consolidado está perfectamente
+ * definida — así que el insert habría FUNCIONADO, en silencio, desde una franja que dice lo
+ * contrario. El corte es deliberado, no un efecto de `empresaParaEscribir`.
  */
 
 const RUTA = '/portales/rrhh'
@@ -51,19 +61,24 @@ export async function generarContratoDocumento(contratoId: string): Promise<Resu
     }
   }
 
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
+
   const hoy = fechaEnHonduras()
-  const [contexto, plantilla] = await Promise.all([
-    // El alcance y el ámbito se comprueban adentro, contra el dueño del contrato.
-    getDatosDelContrato(ambito, alcance, contratoId, hoy),
-    getPlantillaActiva(),
-  ])
+  // En serie: la plantilla que corresponde es la de la empresa DE LA PERSONA del contrato, y esa
+  // empresa sale de la primera lectura. Hasta el PR 2A las dos iban en paralelo y la plantilla se
+  // elegía sin saber de quién era el contrato — por eso un contrato de AISA podía imprimirse con
+  // la razón social y el RTN de MPL Asesores, en silencio.
+  const contexto = await getDatosDelContrato(ambito, alcance, contratoId, hoy)
   if (!contexto) return { ok: false, error: 'Ese contrato no existe o está fuera de tu alcance' }
+  const plantilla = await getPlantillaActiva(contexto.empresaId)
 
   if (!plantilla || plantilla.cuerpo.trim() === '') {
     return {
       ok: false,
-      error: 'Todavía no hay una plantilla de contrato cargada. Se carga en Catálogos, pegando el ' +
-        'texto que MPL ya tenga aprobado y marcando los datos variables con {{marcadores}}.',
+      error: 'Todavía no hay una plantilla de contrato cargada para esa empresa. Se carga en ' +
+        'Catálogos, pegando el texto que MPL ya tenga aprobado y marcando los datos variables ' +
+        'con {{marcadores}}.',
     }
   }
 
@@ -81,11 +96,10 @@ export async function generarContratoDocumento(contratoId: string): Promise<Resu
     return { ok: false, error: `El contrato no se puede generar porque ${problemas}.` }
   }
 
-  const sb = getSupabase()
+  const db = clienteConAmbito(ambito)
 
-  const { data: existente } = await sb
-    .from('rrhh_contratos_documento')
-    .select('id,estado')
+  const { data: existente } = await db
+    .tabla('rrhh_contratos_documento', 'id,estado')
     .eq('contrato_id', contratoId)
     .maybeSingle()
 
@@ -108,11 +122,14 @@ export async function generarContratoDocumento(contratoId: string): Promise<Resu
     enviado_por_email: email,
   }
 
-  const { error } = previo
-    ? await sb.from('rrhh_contratos_documento').update(fila).eq('id', previo.id)
-    : await sb.from('rrhh_contratos_documento').insert(fila)
+  // La empresa del documento es la de la PERSONA del contrato, no la activa de quien genera:
+  // `insertarEnEmpresa` la pone y la vuelve a comprobar contra el ámbito. Es lo que mantiene el
+  // documento y su contrato en la misma empresa, que es lo que el chequeo 5 del verificador mira.
+  const error = previo
+    ? await db.escribir('rrhh_contratos_documento', previo.id, fila, 'Ese contrato')
+    : (await db.insertarEnEmpresa('rrhh_contratos_documento', contexto.empresaId, fila)).error
 
-  if (error) return { ok: false, error: `No se pudo generar el contrato: ${error.message}` }
+  if (error) return { ok: false, error: `No se pudo generar el contrato: ${error}` }
 
   revalidar()
   return { ok: true }
@@ -135,10 +152,15 @@ export async function firmarContrato(
 ): Promise<Resultado> {
   const { email, ambito } = await requireRrhhPerms()
 
-  const sb = getSupabase()
-  const { data: doc, error: errorDoc } = await sb
-    .from('rrhh_contratos_documento')
-    .select('id,contrato_id,estado')
+  // Hoy es inalcanzable —quien firma es el titular, y un colaborador tiene una sola empresa— pero
+  // va igual: el día que alguien con consolidado tenga un contrato propio, firmarlo sería una
+  // escritura desde la franja de solo lectura.
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
+
+  const db = clienteConAmbito(ambito)
+  const { data: doc, error: errorDoc } = await db
+    .tabla('rrhh_contratos_documento', 'id,contrato_id,estado')
     .eq('contrato_id', contratoId)
     .maybeSingle()
 
@@ -146,12 +168,11 @@ export async function firmarContrato(
   const documento = doc as { id: string; estado: 'enviado' | 'firmado' } | null
   if (!documento) return { ok: false, error: 'Ese contrato todavía no tiene documento generado' }
 
-  const { data: c } = await sb
-    .from('rrhh_contratos').select('employee_id').eq('id', contratoId).maybeSingle()
+  const { data: c } = await db
+    .tabla('rrhh_contratos', 'employee_id').eq('id', contratoId).maybeSingle()
   const dueno = (c as { employee_id: string } | null)?.employee_id
   if (!dueno) return { ok: false, error: 'Ese contrato no existe' }
 
-  const db = clienteConAmbito(ambito)
   const { data: emp } = await db.tabla('employees', 'first_name,last_name').eq('id', dueno).maybeSingle()
   const persona = emp as { first_name: string; last_name: string } | null
   if (!persona) return { ok: false, error: 'El colaborador del contrato no está en el padrón' }
@@ -166,23 +187,24 @@ export async function firmarContrato(
   })
   if (!decision.ok) return { ok: false, error: decision.explicacion }
 
-  // `.eq('estado', 'enviado')` además de la comprobación de arriba: entre leer y escribir alguien
-  // pudo firmarlo, y sin esto la segunda firma pisaría la fecha de la primera.
-  const { data: firmado, error } = await sb
-    .from('rrhh_contratos_documento')
-    .update({
+  // La condición `estado = 'enviado'` va en el WHERE además de la comprobación de arriba: entre
+  // leer y escribir alguien pudo firmarlo, y sin esto la segunda firma pisaría la fecha de la
+  // primera. `db.escribir` la lleva como condición extra y además CUENTA las filas tocadas, que es
+  // lo que distingue «ya estaba firmado» de «se escribió».
+  const error = await db.escribir(
+    'rrhh_contratos_documento',
+    documento.id,
+    {
       estado: 'firmado',
       firmado_el: new Date().toISOString(),
       firmado_por_email: email,
       nombre_firmante: nombreTecleado.trim(),
-    })
-    .eq('id', documento.id)
-    .eq('estado', 'enviado')
-    .select('id')
-    .maybeSingle()
+    },
+    'El contrato ya había sido firmado',
+    { estado: 'enviado' },
+  )
 
-  if (error) return { ok: false, error: `No se pudo firmar: ${error.message}` }
-  if (!firmado) return { ok: false, error: 'El contrato ya había sido firmado' }
+  if (error) return { ok: false, error }
 
   revalidar()
   return { ok: true }
@@ -202,21 +224,22 @@ export async function guardarPlantillaContrato(
   plantillaId: string,
   cuerpo: string,
 ): Promise<Resultado> {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
   if (!perms.canEdit || alcance.tipo !== 'todos') {
     return { ok: false, error: 'No tenés permiso para editar la plantilla del contrato' }
   }
 
-  const { data, error } = await getSupabase()
-    .from('rrhh_plantillas_contrato')
-    .update({ cuerpo, actualizado_por_email: email })
-    .eq('id', plantillaId)
-    .select('id')
-    .maybeSingle()
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
 
-  if (error) return { ok: false, error: error.message }
-  if (!data) return { ok: false, error: 'Esa plantilla no existe' }
+  // Desde el PR 2A la plantilla es DE UNA EMPRESA, así que editar la de otra ya no es posible:
+  // `db.escribir` acota por id Y por empresa, y cuenta las filas tocadas. El mensaje de «no
+  // existe» cubre los dos casos a propósito — para quien está fuera de su ámbito, no existe.
+  const error = await clienteConAmbito(ambito)
+    .escribir('rrhh_plantillas_contrato', plantillaId, { cuerpo, actualizado_por_email: email }, 'Esa plantilla')
+
+  if (error) return { ok: false, error }
 
   revalidar()
   return { ok: true }

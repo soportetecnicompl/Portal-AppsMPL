@@ -129,9 +129,11 @@ export async function getDatosConstancia(
     // cambia es que el guardián de `lib/empresas/tablas.ts` ahora lo VE.
     e.puesto_id ? db.tabla('rrhh_puestos', 'nombre').eq('id', e.puesto_id).maybeSingle() : nada,
     e.departamento_id ? db.tabla('rrhh_departamentos', 'nombre').eq('id', e.departamento_id).maybeSingle() : nada,
-    // El sueldo: solo para el modelo que lo imprime. El de sin sueldo ni siquiera lo pide.
+    // El sueldo: solo para el modelo que lo imprime. El de sin sueldo ni siquiera lo pide. Por el
+    // cliente con ámbito desde el PR 2A: `rrhh_contratos` ya tiene columna de empresa, así que el
+    // salario de alguien de otra empresa no sale de la base ni para descartarse acá.
     modelo === 'constancia_con_sueldo'
-      ? sb.from('rrhh_contratos').select('salario_base,moneda,fecha_fin').eq('employee_id', employeeId).eq('vigente', true).maybeSingle()
+      ? db.tabla('rrhh_contratos', 'salario_base,moneda,fecha_fin').eq('employee_id', employeeId).eq('vigente', true).maybeSingle()
       : nada,
   ])
   for (const r of [expediente, empresa, puesto, depto, contrato]) {

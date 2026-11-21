@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { alcancePropio, alcanceTodos, alcanceEquipo } from './alcance'
+import { ambitoUna } from '@/lib/empresas/ambito'
 import {
   COLUMNAS_CONTRATO_BASE, COLUMNAS_CONTRATO_COMPLETO,
   COLUMNAS_EXPEDIENTE_BASE, COLUMNAS_EXPEDIENTE_COMPLETO,
@@ -36,9 +37,20 @@ function espia(filas: unknown[] = []) {
   const cliente: ClienteRrhh = {
     from(tabla: string) { visto.tabla = tabla; return consulta as never },
   }
-  return { cliente, visto }
+  // Desde el PR 2A las dos lecturas de contratos van por el cliente con ÁMBITO, que pide la tabla
+  // y las columnas en la misma llamada. El doble recuerda lo mismo por los dos caminos: la
+  // propiedad que importa —qué lista de columnas viajó— no cambia.
+  const db = {
+    tabla(tabla: 'rrhh_contratos', columnas: string) {
+      visto.tabla = tabla
+      visto.columnas = columnas
+      return consulta as never
+    },
+  }
+  return { cliente, db, visto }
 }
 
+const AMBITO = ambitoUna('empresa-de-prueba')
 const ID = '11111111-1111-1111-1111-111111111111'
 const OTRO = '22222222-2222-2222-2222-222222222222'
 
@@ -89,27 +101,27 @@ describe('getExpediente — el cortafuegos aplicado a la consulta', () => {
 
 describe('getContratos y getContratoVigente', () => {
   it('sin el permiso no piden el salario', async () => {
-    const { cliente, visto } = espia([])
-    await getContratos(alcanceTodos(), false, ID, cliente)
+    const { db, visto } = espia([])
+    await getContratos(AMBITO, alcanceTodos(), false, ID, db)
     expect(visto.columnas).toBe(COLUMNAS_CONTRATO_BASE)
     expect(visto.columnas).not.toContain('salario_base')
   })
 
   it('con el permiso lo piden', async () => {
-    const { cliente, visto } = espia([])
-    await getContratos(alcanceTodos(), true, ID, cliente)
+    const { db, visto } = espia([])
+    await getContratos(AMBITO, alcanceTodos(), true, ID, db)
     expect(visto.columnas).toBe(COLUMNAS_CONTRATO_COMPLETO)
   })
 
   it('el vigente filtra por vigente = true', async () => {
-    const { cliente, visto } = espia([{ id: 'c1' }])
-    await getContratoVigente(alcanceTodos(), true, ID, cliente)
+    const { db, visto } = espia([{ id: 'c1' }])
+    await getContratoVigente(AMBITO, alcanceTodos(), true, ID, db)
     expect(visto.eq).toContainEqual(['vigente', true])
   })
 
   it('respetan el alcance igual que el expediente', async () => {
-    const { cliente } = espia([])
-    const r = await getContratos(alcancePropio(ID), true, OTRO, cliente)
+    const { db } = espia([])
+    const r = await getContratos(AMBITO, alcancePropio(ID), true, OTRO, db)
     expect(r).toEqual([])
   })
 })

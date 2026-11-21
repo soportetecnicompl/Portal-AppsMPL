@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { alcanceTodos } from './alcance'
+import { alcanceEquipo, alcanceTodos } from './alcance'
 import { ambitoUna, ambitoVarias } from '@/lib/empresas/ambito'
 
 /**
@@ -64,13 +64,15 @@ beforeEach(() => {
       { id: ANA, empresa_id: A },
       { id: BETO, empresa_id: B },
     ],
+    // Desde el PR 2A las dos tablas llevan `empresa_id`, así que el doble también: el corte de
+    // empresa ya no se hace leyendo al dueño después, se hace EN LA CONSULTA.
     rrhh_contratos: [
-      { id: CONTRATO_DE_A, employee_id: ANA },
-      { id: CONTRATO_DE_B, employee_id: BETO },
+      { id: CONTRATO_DE_A, employee_id: ANA, empresa_id: A },
+      { id: CONTRATO_DE_B, employee_id: BETO, empresa_id: B },
     ],
     rrhh_contratos_documento: [
-      { contrato_id: CONTRATO_DE_A, cuerpo: 'Sueldo de Ana', estado: 'firmado' },
-      { contrato_id: CONTRATO_DE_B, cuerpo: 'Sueldo de Beto', estado: 'firmado' },
+      { contrato_id: CONTRATO_DE_A, cuerpo: 'Sueldo de Ana', estado: 'firmado', empresa_id: A },
+      { contrato_id: CONTRATO_DE_B, cuerpo: 'Sueldo de Beto', estado: 'firmado', empresa_id: B },
     ],
   }
 })
@@ -97,6 +99,23 @@ describe('getContratoDocumento', () => {
     expect(deB).not.toBeNull()
   })
 
+  it('el ámbito se aplica ADEMÁS del alcance, no en vez de él', async () => {
+    // La otra mitad de la propiedad. El test de arriba prueba que el ámbito corta donde el alcance
+    // no llega; este prueba que no se lo comió: el documento es de MI empresa —el filtro de la
+    // consulta lo deja pasar— y Ana está FUERA de mi equipo. Si al bajar el corte de empresa a la
+    // consulta alguien hubiera quitado el `alcanzaA`, esto saldría.
+    const doc = await getContratoDocumento(
+      ambitoUna(A), alcanceEquipo([BETO]), true, CONTRATO_DE_A,
+    )
+    expect(doc).toBeNull()
+  })
+
+  it('con el alcance puesto sobre la persona correcta, sí sale', async () => {
+    // El control del de arriba: sin esto, pasaría con un `alcanzaA` que devolviera false siempre.
+    const doc = await getContratoDocumento(ambitoUna(A), alcanceEquipo([ANA]), true, CONTRATO_DE_A)
+    expect(doc).not.toBeNull()
+  })
+
   it('sin permiso de compensación no sale ninguno, y no se paga ninguna lectura', async () => {
     // El corte de compensación va PRIMERO a propósito: un rol sin ese permiso no tiene por qué
     // pagar una consulta. Si alguien mueve el corte del ámbito antes, este test sigue en verde
@@ -104,15 +123,20 @@ describe('getContratoDocumento', () => {
     expect(await getContratoDocumento(ambitoUna(A), alcanceTodos(), false, CONTRATO_DE_A)).toBeNull()
   })
 
-  it('el corte de compensación sigue siendo el primero', () => {
+  it('el corte de compensación sigue siendo el primero, y el de empresa está en la consulta', () => {
+    // La propiedad no cambió con el PR 2A; cambió dónde vive el corte de empresa. Antes era una
+    // lectura del dueño con `empresaDelColaborador` DESPUÉS de traer el documento —la fila con el
+    // salario salía de la base y se descartaba acá—. Ahora `rrhh_contratos_documento` tiene
+    // columna propia y el corte lo hace `db.tabla`, así que el cuerpo ya no sale.
     const codigo = readFileSync('lib/rrhh/contratos-documento-server.ts', 'utf8')
       .split('export async function getContratoDocumento')[1]!
       .split('\n}')[0]!
     const compensacion = codigo.indexOf('if (!puedeVerCompensacion) return null')
-    const ambito = codigo.indexOf('empresaDelColaborador')
-    expect(compensacion).toBeGreaterThan(-1)
-    expect(ambito).toBeGreaterThan(-1)
-    expect(compensacion, 'el corte barato va antes que la lectura').toBeLessThan(ambito)
+    const lectura = codigo.indexOf("db\n    .tabla('rrhh_contratos_documento'")
+    expect(compensacion, 'se perdió el corte de compensación').toBeGreaterThan(-1)
+    expect(lectura, 'la lectura del documento volvió a saltarse el cliente con ámbito').toBeGreaterThan(-1)
+    expect(compensacion, 'el corte barato va antes que la lectura').toBeLessThan(lectura)
+    expect(codigo, 'el alcance se quedó ADEMÁS del ámbito, no en vez').toContain('alcanzaA(alcance, dueno)')
   })
 })
 

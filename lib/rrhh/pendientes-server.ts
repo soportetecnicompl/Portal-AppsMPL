@@ -34,7 +34,7 @@ export async function getMisPendientes(
     getSolicitudes(ambito, alcance, { employeeId }),
     getIncapacidadesDe(ambito, alcance, employeeId),
     // Sólo el id y la fecha: basta saber que hay algo pendiente, no leer el contrato.
-    getContratosPendientesDeFirma(alcance, employeeId),
+    getContratosPendientesDeFirma(ambito, alcance, employeeId),
     getMisAutoevaluaciones(employeeId),
     // Las encuestas Pulse abiertas para su grupo que todavía no respondió.
     getRondasPendientes(ambito, employeeId, hoy).catch((e: unknown) => {

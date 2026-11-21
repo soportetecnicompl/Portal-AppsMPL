@@ -52,8 +52,8 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
   const [expediente, contratos, vigente, movimientos, equipos, licencias, documentos, detalle, departamentos, puestosCatalogo, procesos, incapacidades, evaluaciones, amonestaciones] =
     await Promise.all([
       getExpediente(alcance, verComp, id),
-      getContratos(alcance, verComp, id),
-      getContratoVigente(alcance, verComp, id),
+      getContratos(ambito, alcance, verComp, id),
+      getContratoVigente(ambito, alcance, verComp, id),
       getMovimientos(alcance, verComp, id),
       getEquiposAsignados(ambito, alcance, id),
       getLicenciasAsignadas(ambito, alcance, id),

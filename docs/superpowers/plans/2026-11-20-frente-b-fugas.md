@@ -101,7 +101,7 @@ Los cuatro números del plan que se pudieron contrastar estaban mal. No es anecd
 ### Task B1: H2 — el contrato impreso deja de salir por URL desde otra empresa
 
 **Estado:** cerrada · **Commit:** `3c8aacf`
-**Testigo:** `lib/rrhh/contratos-documento-server.ts` contiene `empresaDelColaborador(clienteConAmbito(ambito), dueno)`
+**Testigo:** `lib/rrhh/contratos-documento-server.ts` contiene `.tabla('rrhh_contratos_documento', COL_DOCUMENTO)`
 
 **Files:** `lib/rrhh/contratos-documento-server.ts`, `lib/rrhh/contratos-documento-server.test.ts`, `app/portales/rrhh/contratos/[id]/imprimir/page.tsx`, `app/portales/rrhh/colaboradores/[id]/page.tsx`
 
@@ -113,10 +113,25 @@ Los cuatro números del plan que se pudieron contrastar estaban mal. No es anecd
 - [x] Cuatro tests de comportamiento con un doble que SÍ filtra, más tres estructurales sobre las páginas.
 - [x] Mutation testing: borrar la línea del ámbito, quitarlo de cada llamada, y dejarlo solo en un comentario.
 
+**El testigo cambió el 2026-11-21, y conviene decir por qué.** Era
+`empresaDelColaborador(clienteConAmbito(ambito), dueno)`: la defensa que B1 pudo poner, que leía al
+dueño CON ámbito después de traer el documento y lo descartaba en el servidor. Era lo único posible
+entonces, porque `rrhh_contratos_documento` no tenía columna de empresa.
+
+La Task C-A3 del plan maestro se la llevó, y no por descuido: la migración `20261121000001` le dio
+columna propia a la tabla, así que el corte bajó a la consulta y el cuerpo con el salario ya no sale
+de la base. La comprobación de alcance contra el dueño se quedó ADEMÁS, no en vez.
+
+El guardián hizo exactamente lo que existe para hacer: se puso rojo cuando el testigo dejó de ser
+verdadero. Lo que corresponde en ese caso —y lo dice la sección de la regla de marcado— es mirar si
+la tarea se deshizo o si el testigo apunta mal. Acá apuntaba mal: H2 está MÁS cerrada que antes, y
+el testigo nuevo nombra la defensa en vigor. Lo que no se hace nunca es bajar el testigo a algo que
+ya era verdadero antes del arreglo para que el test deje de molestar.
+
 **Verificación (pegar tal cual):**
 
 ```bash
-npx vitest run lib/rrhh/contratos-documento-server.test.ts && npx tsc --noEmit
+npx vitest run lib/rrhh/contratos-documento-server.test.ts lib/rrhh/contratos-documento-ambito.test.ts && npx tsc --noEmit
 ```
 
 ### Task B5: H17 — las lecturas de lote del cron van paginadas
