@@ -1,5 +1,25 @@
 // El Alcance: qué FILAS puede ver quien ya tiene permiso de entrar.
 //
+// ── `alcanzaA` NO es un filtro de empresa. Leer esto antes de usarlo ──
+//
+// Con alcance `'todos'` —el de `admin_rrhh`, `analista_rrhh` y `auditor`— `alcanzaA` devuelve
+// TRUE PARA CUALQUIER ID DEL GRUPO. Es correcto: el alcance recorta de qué PERSONAS son las
+// filas, y «todos» quiere decir todos. De qué EMPRESAS son las filas lo recorta el ÁMBITO
+// (lib/empresas/ambito.ts), que es otro filtro y vive en otro lado.
+//
+// La consecuencia práctica, que es la que hay que tener presente: una lectura POR UN ID QUE VIENE
+// DE LA PETICIÓN, comprobada solo con `alcanzaA`, deja ver la fila de alguien de otra empresa del
+// grupo a quien conozca el UUID. Necesita ADEMÁS una lectura con ámbito —`empresaDelColaborador(
+// clienteConAmbito(ambito), employeeId)` es el helper que ya usan solicitudes, incapacidades,
+// trámites y los permisos guiados—.
+//
+// Esto no es teórico: es exactamente el hallazgo H2. `/portales/rrhh/contratos/<uuid>/imprimir`
+// comprobaba permiso de compensación y alcance, y nada más; alguien de una empresa del grupo veía
+// el contrato de otra, con el sueldo adentro. Este párrafo es el comentario que le habría ahorrado
+// ese error a quien escribió esa ruta.
+//
+// El censo de dónde sigue pasando está en lib/rrhh/alcance-sin-ambito.ts, con su guardián.
+//
 // Módulo PURO a propósito. lib/rrhh/guard.ts hace el IO (NextAuth + Supabase) y no se puede
 // testear en este repo (vitest corre en node, sin jsdom y sin mocks de Supabase). Todo lo que
 // decide el alcance —el mapeo rol→tipo, la caminata de la cadena de mando y la aplicación del

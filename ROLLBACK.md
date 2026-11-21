@@ -88,6 +88,24 @@ select a.id, a.employee_id, a.empresa_id, e.empresa_id as empresa_de_la_persona
 
 ---
 
+## La migración que NO tiene reverso, y no es un olvido
+
+`20261121000000_nomina_catalogo_rls.sql` enciende RLS y acota los permisos de las cuatro tablas
+del catálogo de nómina. **No tiene reverso, a propósito**, por dos razones:
+
+1. **Deshacerla reabre el agujero.** Es una migración correctiva de seguridad (H8): volverla atrás
+   deja las cuatro tablas sin RLS y con los permisos por defecto, que es el estado que vino a
+   cerrar. No hay escenario de rollback en el que eso sea lo que querés.
+2. **No rompe nada hacia atrás.** No agrega ni quita columnas, ni defaults, ni constraints. El
+   código anterior a este deploy no consulta esas cuatro tablas —están vacías y ningún módulo las
+   usa todavía— así que volver a un commit previo funciona con la migración puesta.
+
+Si algún día hubiera que deshacerla de verdad, son cuatro `alter table … disable row level
+security` y un `grant all … to service_role`. No se deja escrito como reverso porque un archivo
+`reverso-*.sql` en esta carpeta se lee como «esto hay que pegarlo al volver atrás», y acá no.
+
+---
+
 ## Lo que el reverso de IT Manager NO recupera
 
 Los valores que `licenses.company` tenía antes del drop. Esa columna se borró y sus datos se fueron

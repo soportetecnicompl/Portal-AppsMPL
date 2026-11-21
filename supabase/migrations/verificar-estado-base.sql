@@ -50,6 +50,11 @@
 -- se corrió contra dos bases: una con las 62 (62 CORRIO, 0 FALTA) y otra con solo las primeras 40
 -- (exactamente 40 CORRIO y 22 FALTA, sin falsos positivos ni falsos negativos).
 --
+-- La 63.ª —`20261121000000_nomina_catalogo_rls.sql`— se calibró igual, en tres sentidos: con la
+-- correctiva aplicada dice CORRIO; con la RLS de `rrhh_conceptos` apagada a mano dice FALTA; y
+-- sobre una base donde esa tabla no existe dice FALTA sin abortar la consulta —las 64 filas salen
+-- igual—, que es la propiedad que el `to_regclass` y el `exists` están ahí para sostener.
+--
 -- ============================================================================
 
 select
