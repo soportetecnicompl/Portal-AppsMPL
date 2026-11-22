@@ -8,6 +8,33 @@ import { ESTADO_SOLICITUD_META } from './estados-solicitud'
 import type { EstadoSolicitud } from './estados-solicitud'
 import { ESTADOS_INCAPACIDAD } from './incapacidades'
 
+/**
+ * Quita los comentarios antes de buscar.
+ *
+ * Los bloques de `asignarPuesto`, `asignarDepartamento` y `bloqueMovimiento` recortan el fuente y
+ * buscan cadenas dentro. Sin esto, una MENCIÓN de la escritura en un comentario —y estos archivos
+ * las tienen a montones, explicando justo lo que el test mide— hace pasar la aserción sin que el
+ * código haga nada. Es el mismo filtro que ya usaban `las acciones de la boleta` acá abajo y
+ * `lib/rrhh/ambito-escrituras.test.ts` entero; estos tres bloques eran los que faltaban.
+ */
+const sinComentarios = (texto: string) => texto.split('\n')
+  .filter(l => {
+    const t = l.trimStart()
+    return !t.startsWith('*') && !t.startsWith('//') && !t.startsWith('/*')
+  })
+  .join('\n')
+
+/**
+ * La escritura de la bitácora, tal como quedó en C-A5.
+ *
+ * Era `from('rrhh_movimientos')` sobre `getSupabase()`. Desde que `rrhh_movimientos` lleva
+ * `empresa_id` (20261121000001) las tres acciones la escriben por el cliente con ámbito, y con la
+ * empresa de la PERSONA —no la activa—, que es lo que el verificador de la migración exige y lo
+ * que nada en la base sostiene. Buscar el verbo nuevo mantiene la MISMA garantía que estas
+ * aserciones protegían (el orden de las dos escrituras) y además fija por dónde pasa.
+ */
+const BITACORA = "insertarEnEmpresa('rrhh_movimientos'"
+
 const DUENO: QuienEdita = { esPropia: true, canEdit: false }
 const AJENO: QuienEdita = { esPropia: false, canEdit: false }
 const RRHH: QuienEdita = { esPropia: false, canEdit: true }
@@ -324,10 +351,20 @@ describe('las acciones de la boleta', () => {
 
 describe('asignarPuesto', () => {
   const fuente = readFileSync('lib/rrhh/actions.ts', 'utf8')
-  const bloque = fuente.slice(
+  const bloque = sinComentarios(fuente.slice(
     fuente.indexOf('export async function asignarPuesto'),
     fuente.indexOf('async function nombresDeCatalogo'),
-  )
+  ))
+
+  it('lee a la persona por el ámbito, y de ahí saca la empresa del movimiento', () => {
+    // La hermana de abajo (`asignarDepartamento`) tenía esta aserción desde el Incremento 2 y
+    // ésta no, así que el día que alguien cambiara ESTE select nada se enteraba. Desde C-A5 la
+    // lectura trae además `empresa_id`: es la empresa que lleva el renglón de la bitácora, y sale
+    // de una fila que el ámbito ya filtró, nunca de la petición. Una segunda consulta para lo
+    // mismo sería un viaje de más — la fila ya está acá.
+    expect(bloque).toContain("db.tabla('employees', 'puesto_id,empresa_id')")
+    expect(bloque).toContain('persona.empresa_id')
+  })
 
   it('escribe el puesto ANTES del movimiento', () => {
     // Si falla el movimiento queda un hueco en la bitácora: visible. Al revés quedaría un
@@ -340,7 +377,9 @@ describe('asignarPuesto', () => {
     // docs sobre "Tests que leen el fuente + CRLF").
     const i = bloque.indexOf("{ puesto_id: puestoId }, 'Ese colaborador'")
     expect(i, 'no encuentra el db.escribir del puesto').toBeGreaterThan(-1)
-    expect(i).toBeLessThan(bloque.indexOf("from('rrhh_movimientos')"))
+    const j = bloque.indexOf(BITACORA)
+    expect(j, 'no encuentra la escritura de la bitácora').toBeGreaterThan(-1)
+    expect(i).toBeLessThan(j)
   })
 
   it('no escribe nada cuando el puesto no cambió', () => {
@@ -372,10 +411,10 @@ describe('asignarPuesto', () => {
 
 describe('asignarDepartamento', () => {
   const fuente = readFileSync('lib/rrhh/actions.ts', 'utf8')
-  const bloque = fuente.slice(
+  const bloque = sinComentarios(fuente.slice(
     fuente.indexOf('export async function asignarDepartamento'),
     fuente.indexOf('export async function asignarPuesto'),
-  )
+  ))
 
   it('ahora también CAMBIA, no sólo asigna: lee el valor anterior', () => {
     // La sección "Sin departamento" de Catálogos sólo lista a quien no tiene ninguno, así que a
@@ -384,7 +423,11 @@ describe('asignarDepartamento', () => {
     // Desde que `employees` pasa por `clienteConAmbito` (Incremento 2, Task 2), la lectura ya no
     // es un `.select('departamento_id')` suelto: es `db.tabla('employees', 'departamento_id')`,
     // que el cliente ya filtra por ámbito.
-    expect(bloque).toContain("db.tabla('employees', 'departamento_id')")
+    // Desde C-A5 la misma lectura trae `empresa_id`: es la empresa que lleva el renglón de la
+    // bitácora, y sale de una fila que el ámbito ya filtró. Ver la aserción gemela de
+    // `asignarPuesto`.
+    expect(bloque).toContain("db.tabla('employees', 'departamento_id,empresa_id')")
+    expect(bloque).toContain('persona.empresa_id')
   })
 
   it('no escribe nada cuando el departamento no cambió', () => {
@@ -396,7 +439,9 @@ describe('asignarDepartamento', () => {
     // `db.escribir('employees', …)`. Ver la nota de CRLF en el test análogo de asignarPuesto.
     const i = bloque.indexOf("{ departamento_id: departamentoId }, 'Ese colaborador'")
     expect(i, 'no encuentra el db.escribir del departamento').toBeGreaterThan(-1)
-    expect(i).toBeLessThan(bloque.indexOf("from('rrhh_movimientos')"))
+    const j = bloque.indexOf(BITACORA)
+    expect(j, 'no encuentra la escritura de la bitácora').toBeGreaterThan(-1)
+    expect(i).toBeLessThan(j)
   })
 
   it('NO registra movimiento cuando antes no había departamento', () => {
@@ -405,7 +450,8 @@ describe('asignarDepartamento', () => {
     // cuando lo único que pasó es que alguien terminó de cargar la migración. De la nada a un
     // lugar no es un traslado, es una corrección.
     expect(bloque).toContain('if (anterior !== null) {')
-    const movimiento = bloque.indexOf("from('rrhh_movimientos')")
+    const movimiento = bloque.indexOf(BITACORA)
+    expect(movimiento, 'no encuentra la escritura de la bitácora').toBeGreaterThan(-1)
     const guarda = bloque.indexOf('if (anterior !== null) {')
     expect(guarda).toBeGreaterThan(-1)
     expect(guarda).toBeLessThan(movimiento)
@@ -449,12 +495,17 @@ describe('los tres movimientos que escribe el módulo', () => {
   const acciones = readFileSync('lib/rrhh/actions.ts', 'utf8')
   const expediente = readFileSync('lib/rrhh/expediente-actions.ts', 'utf8')
 
+  /**
+   * El ancla NO se «adapta», se repone: si deja de encontrarse, `bloqueMovimiento` no devuelve el
+   * bloque y los tres casos fallan de golpe con un mensaje que miente sobre la causa («no escribe
+   * en la bitácora») y manda a la próxima persona a buscar el bug en el código de producción.
+   */
   function bloqueMovimiento(fuente: string, nombre: string): string {
     const i = fuente.indexOf(`export async function ${nombre}`)
     expect(i, `no existe ${nombre}`).toBeGreaterThan(-1)
     const j = fuente.indexOf('\nexport async function ', i + 1)
-    const cuerpo = fuente.slice(i, j === -1 ? undefined : j)
-    const k = cuerpo.indexOf("from('rrhh_movimientos')")
+    const cuerpo = sinComentarios(fuente.slice(i, j === -1 ? undefined : j))
+    const k = cuerpo.indexOf(BITACORA)
     expect(k, `${nombre} no escribe en la bitácora`).toBeGreaterThan(-1)
     return cuerpo.slice(k, k + 600)
   }

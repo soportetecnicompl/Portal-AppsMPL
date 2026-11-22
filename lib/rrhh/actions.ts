@@ -284,16 +284,18 @@ export async function asignarDepartamento(
   const permitido = await exigirEdicion()
   if ('error' in permitido) return permitido
 
-  const sb = getSupabase()
   const db = clienteConAmbito(permitido.ambito)
 
-  const { data: antes, error: errorAntes } = await db.tabla('employees', 'departamento_id')
+  // `empresa_id` viaja en esta MISMA lectura acotada, y de ahí sale la empresa del movimiento: es
+  // la de la persona tocada, no la activa del ámbito. Ver la nota de `insertarEnEmpresa` abajo.
+  const { data: antes, error: errorAntes } = await db.tabla('employees', 'departamento_id,empresa_id')
     .eq('id', employeeId)
     .maybeSingle()
   if (errorAntes) return { error: `No se pudo leer el departamento actual: ${errorAntes.message}` }
   if (!antes) return { error: 'Ese colaborador no existe o está fuera de tu ámbito' }
 
-  const anterior = (antes as { departamento_id: string | null } | null)?.departamento_id ?? null
+  const persona = antes as { departamento_id: string | null; empresa_id: string | null }
+  const anterior = persona.departamento_id ?? null
   if (anterior === departamentoId) return { ok: true }
 
   const errorUpdate = await db.escribir(
@@ -304,7 +306,12 @@ export async function asignarDepartamento(
   // Ver el bloque de arriba: de "sin departamento" a uno no es un traslado.
   if (anterior !== null) {
     const nombres = await nombresDeCatalogo('rrhh_departamentos', [anterior, departamentoId])
-    await sb.from('rrhh_movimientos').insert({
+    // La empresa es la de la PERSONA (leída arriba por el ámbito), no la activa: `db.insertar`
+    // pondría la del ámbito y además lanzaría en el consolidado, donde este flujo hoy funciona.
+    // El verificador de la migración exige que `rrhh_movimientos.empresa_id` coincida con la de su
+    // `employee_id`, y en la base no hay nada que lo sostenga —ni FK compuesta ni trigger—: lo
+    // sostiene esta línea.
+    await db.insertarEnEmpresa('rrhh_movimientos', persona.empresa_id, {
       employee_id: employeeId,
       tipo: 'traslado',
       valor_anterior: nombres.get(anterior) ?? 'departamento eliminado',
@@ -350,16 +357,18 @@ export async function asignarPuesto(
   const permitido = await exigirEdicion()
   if ('error' in permitido) return permitido
 
-  const sb = getSupabase()
   const db = clienteConAmbito(permitido.ambito)
 
-  const { data: antes, error: errorAntes } = await db.tabla('employees', 'puesto_id')
+  // `empresa_id` en la misma lectura acotada, como en `asignarDepartamento`: es la empresa que
+  // lleva el movimiento.
+  const { data: antes, error: errorAntes } = await db.tabla('employees', 'puesto_id,empresa_id')
     .eq('id', employeeId)
     .maybeSingle()
   if (errorAntes) return { error: `No se pudo leer el puesto actual: ${errorAntes.message}` }
   if (!antes) return { error: 'Ese colaborador no existe o está fuera de tu ámbito' }
 
-  const anterior = (antes as { puesto_id: string | null } | null)?.puesto_id ?? null
+  const persona = antes as { puesto_id: string | null; empresa_id: string | null }
+  const anterior = persona.puesto_id ?? null
   // Sin cambio no se escribe nada: un movimiento por guardar el mismo valor llenaría la bitácora
   // de renglones que no dicen nada, y taparía los que sí.
   if (anterior === puestoId) return { ok: true }
@@ -383,7 +392,8 @@ export async function asignarPuesto(
   if (errorUpdate) return { error: errorUpdate }
 
   const nombres = await nombresDeCatalogo('rrhh_puestos', [anterior, puestoId])
-  await sb.from('rrhh_movimientos').insert({
+  // La empresa de la persona, no la activa. Ver la nota de `asignarDepartamento`.
+  await db.insertarEnEmpresa('rrhh_movimientos', persona.empresa_id, {
     employee_id: employeeId,
     tipo: 'cambio_puesto',
     valor_anterior: anterior ? nombres.get(anterior) ?? 'puesto eliminado' : 'sin puesto',

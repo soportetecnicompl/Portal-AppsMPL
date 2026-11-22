@@ -49,6 +49,15 @@ export interface LectorDeContratos {
   tabla(nombre: 'rrhh_contratos', columnas: string): ConsultaRrhh
 }
 
+/**
+ * Lo mismo para la bitácora. Es una interfaz APARTE y no una unión con la de contratos: cada
+ * función declara la única tabla que puede pedir, así que un `tabla('rrhh_contratos', …)` dentro
+ * de `getMovimientos` no compila. `clienteConAmbito(ambito)` satisface las dos.
+ */
+export interface LectorDeMovimientos {
+  tabla(nombre: 'rrhh_movimientos', columnas: string): ConsultaRrhh
+}
+
 /** El cliente real. El cast es el único de este archivo y vive aquí, no en cada función. */
 function clientePorDefecto(): ClienteRrhh {
   return getSupabase() as unknown as ClienteRrhh
@@ -137,16 +146,25 @@ export async function getContratoVigente(
 
 // ── Movimientos ─────────────────────────────────────────────────────────────────
 
-/** La trayectoria del colaborador: ascensos, aumentos, traslados y cambios de jefatura. */
+/**
+ * La trayectoria del colaborador: ascensos, aumentos, traslados y cambios de jefatura.
+ *
+ * Recibe ÁMBITO desde C-A5, igual que las dos lecturas de contratos. Antes el corte de empresa
+ * vivía en el llamador —la ficha valida el id con `getColaborador(ambito, …)` antes de llegar
+ * acá—, que es la forma exacta que tenía H2: la ruta de impresión del contrato también "sabía"
+ * que el id venía de la ficha, hasta que alguien escribió el uuid a mano. En el censo de
+ * `lib/rrhh/alcance-sin-ambito.ts` esta función era categoría (c) y pasa a (a).
+ */
 export async function getMovimientos(
+  ambito: Ambito,
   alcance: Alcance,
   puedeVerCompensacion: boolean,
   employeeId: string,
-  cliente: ClienteRrhh = clientePorDefecto(),
+  db: LectorDeMovimientos = clienteConAmbito(ambito),
 ): Promise<MovimientoVisible[]> {
   if (!alcanzaA(alcance, employeeId)) return []
 
-  let q = cliente.from('rrhh_movimientos').select(columnasMovimiento(puedeVerCompensacion))
+  let q = db.tabla('rrhh_movimientos', columnasMovimiento(puedeVerCompensacion))
   q = q.eq('employee_id', employeeId)
   q = aplicarAlcance(q, alcance, 'employee_id')
 

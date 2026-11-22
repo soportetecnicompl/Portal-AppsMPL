@@ -213,12 +213,13 @@ export const LECTURAS_SOLO_POR_ALCANCE: readonly LecturaSoloPorAlcance[] = [
 
   {
     ruta: 'lib/rrhh/expediente.ts',
-    apariciones: 2,
+    apariciones: 3,
     categoria: 'a',
     porQue:
-      'getContratos y getContratoVigente reciben `Ambito` desde C-A3 y leen `rrhh_contratos` por ' +
-      '`clienteConAmbito`: esa tabla tiene `empresa_id` desde 20261121000001, así que un employeeId ' +
-      'de otra empresa no devuelve ninguna fila y el `alcanzaA` queda como el filtro de personas.',
+      'getContratos y getContratoVigente (C-A3) y getMovimientos (C-A5) reciben `Ambito` y leen ' +
+      '`rrhh_contratos`/`rrhh_movimientos` por `clienteConAmbito`: las dos tablas tienen ' +
+      '`empresa_id` desde 20261121000001, así que un employeeId de otra empresa no devuelve ' +
+      'ninguna fila y el `alcanzaA` queda como el filtro de personas.',
   },
   {
     ruta: 'lib/rrhh/expediente-actions.ts',
@@ -237,6 +238,15 @@ export const LECTURAS_SOLO_POR_ALCANCE: readonly LecturaSoloPorAlcance[] = [
       'El helper `exigir` resuelve la persona con `empresaDelColaborador` antes de firmar una URL o ' +
       'escribir, y obtenerUrlDescarga lee `rrhh_documentos` por `clienteConAmbito`: un documento de ' +
       'otra empresa devuelve el mismo «no existe» que uno inexistente, no un enlace firmado.',
+  },
+  {
+    ruta: 'lib/rrhh/detalle-actions.ts',
+    apariciones: 1,
+    categoria: 'a',
+    porQue:
+      'El helper `exigir` (las siete acciones de dependientes, educación e historial) resuelve el ' +
+      'employeeId con `empresaDelColaborador` desde C-A5. Las tres tablas no llevan `empresa_id` ' +
+      'y no lo van a llevar: el corte de empresa está en la PERSONA, no en la fila.',
   },
   {
     ruta: 'lib/rrhh/documentos-server.ts',
@@ -272,12 +282,12 @@ export const LECTURAS_SOLO_POR_ALCANCE: readonly LecturaSoloPorAlcance[] = [
   },
   {
     ruta: 'lib/rrhh/expediente.ts',
-    apariciones: 2,
+    apariciones: 1,
     categoria: 'c',
     porQue:
-      'getExpediente y getMovimientos siguen recibiendo el employeeId de la URL sin `Ambito`. ' +
-      '`rrhh_expediente` no tiene `empresa_id` ni lo va a tener; `rrhh_movimientos` sí lo tiene ' +
-      'desde 20261121000001, pero sus consultas las migra C-A5 y hoy nadie usa la columna.',
+      'getExpediente sigue recibiendo el employeeId de la URL sin `Ambito`: `rrhh_expediente` no ' +
+      'tiene `empresa_id` ni lo va a tener, así que no hay consulta que acotar. La cierra C-B2, ' +
+      'resolviendo la persona antes de leer, como hizo C-A5 con `detalle-actions.ts`.',
   },
   {
     ruta: 'lib/rrhh/expediente-actions.ts',
@@ -295,14 +305,6 @@ export const LECTURAS_SOLO_POR_ALCANCE: readonly LecturaSoloPorAlcance[] = [
     porQue:
       'getDetalle lee dependientes, educación e historial laboral por el employeeId de la URL, sin ' +
       '`Ambito`: ninguna de las tres tablas tiene `empresa_id`.',
-  },
-  {
-    ruta: 'lib/rrhh/detalle-actions.ts',
-    apariciones: 1,
-    categoria: 'c',
-    porQue:
-      'El helper `exigir` guarda las siete acciones de dependientes, educación e historial, y el ' +
-      'employeeId es el primer parámetro de todas: llega desde el navegador como prop de la vista.',
   },
   {
     ruta: 'lib/rrhh/procesos-actions.ts',
@@ -325,11 +327,13 @@ export const LECTURAS_SOLO_POR_ALCANCE: readonly LecturaSoloPorAlcance[] = [
 /**
  * La suma de las apariciones de categoría (c): lo que el PR 2 tiene que llevar a cero.
  *
- * Es el número que hay que mirar bajar. Empezó en 20 de 44; C-A3 lo dejó en 16 y C-A4 en 13.
+ * Es el número que hay que mirar bajar. Empezó en 20 de 44; C-A3 lo dejó en 16, C-A4 en 13 y
+ * C-A5 en 11 (getMovimientos pasó a (a) al recibir `Ambito`, y el `exigir` de `detalle-actions.ts`
+ * al resolver la persona con `empresaDelColaborador`).
  *
  * `LINEA_BASE` no se mueve con ninguna de las dos, y eso es la señal de que se hizo bien: el
  * `alcanzaA` NO se quita al migrar —sigue siendo el filtro de PERSONAS— así que lo único que
  * cambia es la categoría. Un `LINEA_BASE` que baja junto con la deuda significaría que alguien
  * creyó que el ámbito reemplaza al alcance.
  */
-export const DEUDA_DEL_PR_2 = 13
+export const DEUDA_DEL_PR_2 = 11

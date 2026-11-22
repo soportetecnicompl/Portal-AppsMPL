@@ -1204,19 +1204,18 @@ rrhh_documentos es la tabla con más consultas del PR (13) y la más repartida: 
 
 *5 pasos y 0 corrección(es) en el detalle → `2026-11-20-plan-maestro-detalle.md`, Task C-A4.*
 
-### Task C-A5: PR 2A — Movimientos, historial laboral, y las siete aserciones estructurales que esto rompe
+### Task C-A5: PR 2A — Movimientos, historial laboral, y las ocho aserciones estructurales que esto rompe
 
-`mediano` · bloqueado por: decisión de MPL · depende de C-A1, C-A2
+`mediano` · bloqueado por: nada · depende de C-A1, C-A2
 
 rrhh_movimientos es la bitácora de cambios de puesto, departamento, jefe y salario: una fila de otra empresa ahí dice quién ganaba cuánto. Y es la tarea que paga la deuda escondida del PR: siete aserciones de tres archivos de test afirman el ORDEN de dos escrituras buscando la cadena literal from('rrhh_movimientos') / from('rrhh_documentos'), que el cliente con ámbito hace desaparecer. Si no se arreglan acá, el PR llega a revisión en rojo y alguien las va a "arreglar" aflojándolas.
 
-**Files:** `lib/rrhh/expediente-actions.ts`, `lib/rrhh/actions.ts`, `lib/rrhh/expediente.ts`, `lib/rrhh/detalle-actions.ts`, `lib/rrhh/edicion.test.ts`, `lib/rrhh/ambito-escrituras.test.ts`, `lib/rrhh/solicitudes-actions.test.ts`
+**Files:** `lib/rrhh/expediente-actions.ts`, `lib/rrhh/actions.ts`, `lib/rrhh/expediente.ts`, `lib/rrhh/detalle-actions.ts`, `lib/rrhh/edicion.test.ts`, `lib/rrhh/ambito-escrituras.test.ts`, `lib/rrhh/expediente.test.ts`, `lib/rrhh/expediente-actions.test.ts`, `lib/empresas/tablas.ts`, `lib/rrhh/alcance-sin-ambito.ts`, `app/portales/rrhh/colaboradores/[id]/page.tsx`
 
-- [ ] **Acta:** Fecha: ____ | Quién: ____ | Commit: ____ | Qué se observó: ____
-  <br>Se cierra cuando: npx vitest run lib/rrhh/ && npx tsc --noEmit — la suite queda con los 4 fallos preexistentes de lib/rrhh/edicion* y ninguno más. Y grep -rn "from('rrhh_movimientos')\|from('rrhh_historial_laboral')" lib/ app/ components/ | grep -v '\.test\.' | wc -l → 0 (o 2, si D2 deja historial laboral con la persona: en ese caso el 2 está en detalle-actions.ts y esa tabla NO está en TABLAS_CON_EMPRESA).
+- [x] **Acta:** Fecha: 2026-11-22 | Quién: Claude (sesión de C-A1..C-A5) | Commit: ver abajo | Qué se observó: la decisión D2 ya estaba tomada cuando se corrió C-A1 —la migración 20261121000001 altera cinco tablas y `rrhh_historial_laboral` no está entre ellas—, así que la tarea no estaba bloqueada. Las seis consultas de `rrhh_movimientos` migraron a `insertarEnEmpresa` con la empresa de la PERSONA (el verificador lo exige y nada en la base lo sostiene: no hay FK compuesta ni trigger). `getMovimientos` recibe `Ambito`. El `exigir()` de `detalle-actions.ts` resuelve la persona con `empresaDelColaborador`: ese archivo no tenía NI UN test y ahora tiene cinco. Eran OCHO aserciones y no siete: faltaba `edicion.test.ts:387`, que fija el literal del SELECT que la tarea cambia.
+  <br>Se cierra cuando: `npx vitest run` queda en verde entero (5902 → 5913; cualquier fallo es de este cambio), `npx tsc --noEmit` y `npm run lint` sin salida, y grep -rn "from('rrhh_movimientos')\|from('rrhh_historial_laboral')" lib/ app/ components/ | grep -v '\.test\.' | wc -l → 2, los dos de `rrhh_historial_laboral` en detalle-actions.ts, que NO está en TABLAS_CON_EMPRESA (D2: viaja con la persona).
 
-> ⚠ **1 corrección(es) que rompen la tarea si se ignoran** — leer el detalle antes de empezar:
-> - La suite NO tiene los 4 fallos preexistentes que el plan declara en estado_hoy §9 y usa como criterio de aceptacion. Corri `npx vitest run` entero en b266a90: 300 archivos pasados, 5727 tests pasados, CERO fallos. Corri…
+> ✓ Las dos correcciones del escéptico se aplicaron: el criterio de cierre ya no autoriza «4 fallos preexistentes» (no existían) y el conteo de aserciones dice ocho. Se le sumó una novena, que el plan no tenía: `edicion.test.ts:387`.
 
 *7 pasos y 2 corrección(es) en el detalle → `2026-11-20-plan-maestro-detalle.md`, Task C-A5.*
 

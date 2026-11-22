@@ -4,8 +4,9 @@ import { ambitoUna } from '@/lib/empresas/ambito'
 import {
   COLUMNAS_CONTRATO_BASE, COLUMNAS_CONTRATO_COMPLETO,
   COLUMNAS_EXPEDIENTE_BASE, COLUMNAS_EXPEDIENTE_COMPLETO,
+  COLUMNAS_MOVIMIENTO_BASE, COLUMNAS_MOVIMIENTO_COMPLETO,
 } from './compensacion'
-import { getContratos, getContratoVigente, getExpediente } from './expediente'
+import { getContratos, getContratoVigente, getExpediente, getMovimientos } from './expediente'
 import type { ClienteRrhh } from './cliente'
 
 /**
@@ -37,11 +38,15 @@ function espia(filas: unknown[] = []) {
   const cliente: ClienteRrhh = {
     from(tabla: string) { visto.tabla = tabla; return consulta as never },
   }
-  // Desde el PR 2A las dos lecturas de contratos van por el cliente con ÁMBITO, que pide la tabla
-  // y las columnas en la misma llamada. El doble recuerda lo mismo por los dos caminos: la
-  // propiedad que importa —qué lista de columnas viajó— no cambia.
+  // Desde el PR 2A las lecturas de contratos (C-A3) y la de movimientos (C-A5) van por el cliente
+  // con ÁMBITO, que pide la tabla y las columnas en la misma llamada. El doble recuerda lo mismo
+  // por los dos caminos: la propiedad que importa —qué lista de columnas viajó— no cambia.
+  //
+  // La unión de las dos tablas es lo que deja pasar este mismo `db` a `getContratos` y a
+  // `getMovimientos`, cuyas interfaces (`LectorDeContratos`, `LectorDeMovimientos`) declaran una
+  // tabla cada una. En producción las dos las satisface `clienteConAmbito`, que acepta cualquiera.
   const db = {
-    tabla(tabla: 'rrhh_contratos', columnas: string) {
+    tabla(tabla: 'rrhh_contratos' | 'rrhh_movimientos', columnas: string) {
       visto.tabla = tabla
       visto.columnas = columnas
       return consulta as never
@@ -123,5 +128,47 @@ describe('getContratos y getContratoVigente', () => {
     const { db } = espia([])
     const r = await getContratos(AMBITO, alcancePropio(ID), true, OTRO, db)
     expect(r).toEqual([])
+  })
+})
+
+describe('getMovimientos — la bitácora, acotada por ámbito desde C-A5', () => {
+  it('sin el permiso no pide el salario', async () => {
+    const { db, visto } = espia([])
+    await getMovimientos(AMBITO, alcanceTodos(), false, ID, db)
+    expect(visto.columnas).toBe(COLUMNAS_MOVIMIENTO_BASE)
+    expect(visto.columnas).not.toContain('salario_anterior')
+    expect(visto.columnas).not.toContain('salario_nuevo')
+  })
+
+  it('con el permiso lo pide', async () => {
+    const { db, visto } = espia([])
+    await getMovimientos(AMBITO, alcanceTodos(), true, ID, db)
+    expect(visto.columnas).toBe(COLUMNAS_MOVIMIENTO_COMPLETO)
+  })
+
+  it('va por el cliente con ÁMBITO, no por un from() suelto', async () => {
+    // Es la mitad que `alcanzaA` NO hace: con alcance 'todos' cualquier id pasa el corte de
+    // personas, y lo único que impide ver la trayectoria de alguien de otra empresa es que la
+    // consulta salga del cliente acotado. Si volviera a `cliente.from(...)`, `visto.tabla` se
+    // llenaría igual —el doble recuerda los dos caminos— pero el segundo argumento no viajaría.
+    const { db, visto } = espia([])
+    await getMovimientos(AMBITO, alcanceTodos(), true, ID, db)
+    expect(visto.tabla).toBe('rrhh_movimientos')
+    expect(visto.columnas).not.toBe('')
+    expect(visto.eq).toContainEqual(['employee_id', ID])
+  })
+
+  it('respeta el alcance igual que los contratos', async () => {
+    const { db, visto } = espia([{ employee_id: OTRO }])
+    const r = await getMovimientos(AMBITO, alcancePropio(ID), true, OTRO, db)
+    expect(r).toEqual([])
+    // Y no llegó a consultar: el corte limpio es antes de tocar la base.
+    expect(visto.tabla).toBe('')
+  })
+
+  it('con alcance de equipo el filtro viaja EN la consulta, no sólo en memoria', async () => {
+    const { db, visto } = espia([])
+    await getMovimientos(AMBITO, alcanceEquipo([ID, OTRO]), true, ID, db)
+    expect(visto.in).toContainEqual(['employee_id', [ID, OTRO]])
   })
 })

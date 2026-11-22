@@ -1968,6 +1968,8 @@ empleo que la persona tuvo ANTES de entrar al grupo, como `rrhh_expediente`, `rr
   `.limit(1)` sobre todo el grupo, así que en consolidado un contrato de AISA podía imprimirse con
   la razón social y el RTN de MPL Asesores.
 - **✅ C-A4 — los documentos.** Las 13 consultas de `rrhh_documentos`. Ver abajo.
+- **✅ C-A5 — los movimientos, y la guarda del detalle.** Las 6 consultas de `rrhh_movimientos` y
+  el `exigir()` de `detalle-actions.ts`. Ver abajo.
 
 ## Lo que C-A4 cerró, y que el plan no había visto
 
@@ -2020,8 +2022,8 @@ empleo que la persona tuvo ANTES de entrar al grupo, como `rrhh_expediente`, `rr
   hasta que alguien la estrene es lo que hace que el día del estreno nadie se acuerde— y hay un test
   que FALLA el día que aparezca uno, para que la pantalla que la estrene traiga su propio test.
   Borrarla es otra discusión.
-- **Falta C-A5 (movimientos) y C-A6 (cerrar el guardián).** Quedan 6 consultas de
-  `rrhh_movimientos`: tres en `expediente-actions.ts`, dos en `actions.ts` y una en `expediente.ts`.
+- **~~Falta C-A5 (movimientos)~~ — cerrado.** Las 6 consultas de `rrhh_movimientos` migraron. Falta
+  C-A6 (cerrar el guardián y la lectura de contratos de la analítica).
 - **`rrhh_contratos` ya lleva `empresa_id` pero todavía se lee fuera de `clienteConAmbito`**, en el
   helper `leer()` de la analítica (`lib/rrhh/analitica/analitica-server.ts`), donde el nombre de la
   tabla viaja en una VARIABLE y por eso el guardián textual no la cuenta — su exención declara 0
@@ -2031,7 +2033,65 @@ empleo que la persona tuvo ANTES de entrar al grupo, como `rrhh_expediente`, `rr
   B4 dejó. Tres comentarios afirmaban que esa tabla «todavía no lleva `empresa_id`» —falso desde
   C-A1— y uno contaba cuatro de las cinco tablas ya migradas; quedan corregidos. Lo que el guardián
   no ve no deja de existir: es la razón de que C-A6 escriba además un test de dominio.
-- **El `exigir()` de `lib/rrhh/detalle-actions.ts` tiene el mismo defecto que tenía el de
-  documentos**: solo mira `alcanzaA` y nunca el ámbito. Lo cierra C-A5, y ahora hay un molde que
-  copiar. **Consecuencia hasta entonces:** un `admin_rrhh` de otra empresa con alcance `'todos'`
-  puede escribir dependientes, educación e historial en la ficha de alguien que no debería ver.
+- **~~El `exigir()` de `lib/rrhh/detalle-actions.ts`~~ — cerrado por C-A5.** Resuelve la persona con
+  `empresaDelColaborador`, como los de documentos y expediente.
+
+## Lo que C-A5 cerró, y las cuatro cosas que el plan no había visto
+
+- **La tarea no estaba bloqueada, y yo mismo lo había dicho al revés.** Al cerrar C-A4 escribí que
+  C-A5 quedaba «bloqueada por la decisión D2 de MPL» sobre `rrhh_historial_laboral`. Falso, y era
+  comprobable sin preguntarle a nadie: la migración `20261121000001` altera CINCO tablas y esa no
+  está entre ellas, el plan detalle lo dice en su línea 79, y `lib/empresas/tablas.test.ts` tiene un
+  test que fija que no pertenece a `TABLAS_CON_EMPRESA`. La decisión estaba tomada desde C-A1. La
+  lección es la de siempre acá: antes de declarar algo bloqueado por una persona, medirlo contra el
+  repo — un bloqueo inventado cuesta lo mismo que un bug y no lo caza ningún test.
+- **El `exigir()` del detalle, cerrado — y ese archivo no tenía NI UN test.** Siete acciones que
+  escriben dependientes, educación e historial de cualquier persona del grupo, y cero cobertura.
+  Ahora resuelve la persona con `empresaDelColaborador` y hay cinco tests estructurales en
+  `ambito-escrituras.test.ts`. Las tres tablas siguen SIN `empresa_id` y seguirán así (viajan con la
+  persona): el corte de empresa no está en la fila, está en la persona, y por eso vive en el guard.
+- **Tres tests se habrían aflojado en silencio al migrar.** En `expediente-actions.test.ts`, el
+  bucle de «toda acción llama a un guard antes de escribir» hace `if (pos === -1) continue` sobre
+  una lista de verbos que no incluía los del cliente con ámbito. Migrados los tres `.insert(` de
+  `rrhh_movimientos`, `abrirContrato`, `registrarMovimiento` y `asignarJefe` quedaban sin NINGUNA
+  escritura que mirar — tres aserciones en verde que ya no afirmaban nada; lo mismo con el
+  `getSupabase()` que desaparece de `registrarMovimiento`. Es la misma familia del hallazgo de
+  C-A4 (`borrarConCodigo` con un solo guardia, y de texto): **un bucle con `continue` sobre «no lo
+  encontré» convierte un test en un adorno el día que lo que buscaba cambia de nombre.** La lista
+  ahora cubre los once verbos del cliente, y hay un test que la compara contra la interfaz de
+  `ClienteConAmbito` para que agregar un verbo sin nombrarlo acá sea rojo.
+- **El quita-comentarios no era cosmético, medido en los dos sentidos.** El paso del plan mandaba
+  pasar los bloques de `edicion.test.ts` por «el `codigo()` que ya existe arriba». Ese helper no
+  existe: en ese archivo `codigo` es una CONSTANTE con el fuente de `boleta-actions.ts`, fuera del
+  alcance de esos bloques. Se escribió uno de módulo, y se midió qué tapa: **borrando la escritura
+  real y dejando sólo un comentario que la menciona, sin el filtro los 69 tests pasan en verde; con
+  el filtro caen cinco.**
+- **La aserción número nueve.** El plan listaba ocho literales a reponer; dos ya no existían (una la
+  cerró C-A4, otra quedó muerta con `rrhh_documentos`) y faltaba una que nadie había contado:
+  `edicion.test.ts:387` fija el literal del SELECT de `asignarDepartamento`, que este cambio toca
+  porque la empresa del movimiento sale de esa misma lectura acotada en vez de un segundo viaje. Su
+  hermana `asignarPuesto` no tenía aserción gemela; ahora la tiene.
+
+## Lo que queda de C-A5, con su consecuencia
+
+- **La invariante del chequeo 4 del verificador la sostiene SOLO el código.** `rrhh_movimientos`,
+  `rrhh_contratos` y `rrhh_documentos` tienen `empresa_id` NOT NULL, pero nada en la base obliga a
+  que coincida con la del `employee_id`: no hay FK compuesta ni trigger, a diferencia de
+  `rrhh_tramites`, que sí tiene uno (`rrhh_tramites_reglas`, en `20261015000000`). Lo único que lo
+  sostiene son los `insertarEnEmpresa(<empresa de la persona>)` de C-A3, C-A4 y C-A5.
+  **Consecuencia:** un `insert` desde el SQL Editor, o un flujo nuevo que use `db.insertar` por
+  descuido, deja filas que el verificador marca y nadie más. **El arreglo, si se decide hacerlo:**
+  un trigger por tabla, calcado del de trámites. Cuesta una migración y cierra la clase entera.
+- **`nombresDeCatalogo` (`lib/rrhh/actions.ts`) lee `rrhh_puestos` y `rrhh_departamentos` sin
+  ámbito**, con `getSupabase().from(tabla)` donde `tabla` es una VARIABLE — el mismo punto ciego del
+  guardián textual que el `leer()` de la analítica. Sólo rotula un renglón de la bitácora con
+  nombres de filas que el llamador ya pudo escribir, y es preexistente: C-A5 no lo empeora.
+  **Consecuencia:** en consolidado un nombre de catálogo de otra empresa puede acabar como texto en
+  un renglón de bitácora. Queda anotado donde el guardián no puede verlo, que es la única defensa
+  que admite.
+- **Las cuatro escrituras de `detalle-actions.ts` siguen reportando éxito sobre cero filas.** Son
+  `update`/`delete` acotados por `id` + `employee_id` sin contar filas afectadas: PostgREST devuelve
+  `error: null` cuando no tocó nada, así que un `dependienteId` de otra persona devuelve `{ ok:
+  true }`. Es preexistente y el guard nuevo lo acota a personas del ámbito, pero el éxito silencioso
+  sigue ahí. **El arreglo:** el equivalente de `db.escribir` para tablas sin `empresa_id`, o contar
+  filas a mano con `.select('id')`. No es de este PR.

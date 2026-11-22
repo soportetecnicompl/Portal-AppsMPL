@@ -54,7 +54,7 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
       getExpediente(alcance, verComp, id),
       getContratos(ambito, alcance, verComp, id),
       getContratoVigente(ambito, alcance, verComp, id),
-      getMovimientos(alcance, verComp, id),
+      getMovimientos(ambito, alcance, verComp, id),
       getEquiposAsignados(ambito, alcance, id),
       getLicenciasAsignadas(ambito, alcance, id),
       getDocumentos(ambito, alcance, id),

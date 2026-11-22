@@ -257,7 +257,6 @@ export async function abrirContrato(
   if (!(datos.salario_base >= 0)) return { error: 'El salario base no puede ser negativo' }
   if (!datos.fecha_inicio) return { error: 'La fecha de inicio es requerida' }
 
-  const sb = getSupabase()
   const db = clienteConAmbito(permitido.ambito)
 
   // El anterior, para el movimiento y para poder reabrirlo si algo falla.
@@ -315,21 +314,29 @@ export async function abrirContrato(
 
   // 3. La bitácora. El contrato ya está bien; si esto falla, se avisa en vez de callarlo.
   const esAumento = previo && previo.salario_base !== datos.salario_base
-  const { error: errorMovimiento } = await sb.from('rrhh_movimientos').insert({
-    employee_id: employeeId,
-    tipo: esAumento ? 'aumento' : previo ? 'cambio_contrato' : 'ingreso',
-    fecha: datos.fecha_inicio,
-    motivo: datos.motivo ?? '',
-    salario_anterior: previo?.salario_base ?? null,
-    salario_nuevo: datos.salario_base,
-    registrado_por_email: permitido.email,
-  })
+  // La empresa es la de la PERSONA —`exigir` la resolvió con una lectura acotada—, no la activa
+  // del ámbito. El verificador de 20261121000001 exige que `rrhh_movimientos.empresa_id` coincida
+  // con la de su `employee_id`, y en la base no hay FK compuesta ni trigger que lo sostenga: lo
+  // sostiene esta línea. Además `db.insertar` lanzaría en el consolidado, donde esto funciona.
+  const { error: errorMovimiento } = await db.insertarEnEmpresa(
+    'rrhh_movimientos',
+    permitido.empresaId,
+    {
+      employee_id: employeeId,
+      tipo: esAumento ? 'aumento' : previo ? 'cambio_contrato' : 'ingreso',
+      fecha: datos.fecha_inicio,
+      motivo: datos.motivo ?? '',
+      salario_anterior: previo?.salario_base ?? null,
+      salario_nuevo: datos.salario_base,
+      registrado_por_email: permitido.email,
+    },
+  )
 
   revalidar()
   if (errorMovimiento) {
     return {
       error: `El contrato se guardó, pero no se pudo registrar el movimiento en la bitácora ` +
-        `(${errorMovimiento.message}). Un cambio de salario sin registro es un problema de ` +
+        `(${errorMovimiento}). Un cambio de salario sin registro es un problema de ` +
         `auditoría: avisá a soporte.`,
     }
   }
@@ -355,7 +362,9 @@ export async function registrarMovimiento(
   const permitido = await exigir(employeeId)
   if ('error' in permitido) return permitido
 
-  const { error } = await getSupabase().from('rrhh_movimientos').insert({
+  // La empresa de la persona, resuelta por `exigir`. Ver la nota de `abrirContrato`.
+  const db = clienteConAmbito(permitido.ambito)
+  const { error } = await db.insertarEnEmpresa('rrhh_movimientos', permitido.empresaId, {
     employee_id: employeeId,
     tipo: datos.tipo,
     fecha: datos.fecha,
@@ -364,7 +373,8 @@ export async function registrarMovimiento(
     valor_nuevo: datos.valor_nuevo ?? '',
     registrado_por_email: permitido.email,
   })
-  if (error) return { error: error.message }
+  // `insertarEnEmpresa` devuelve el mensaje ya armado, no el error crudo de Postgres.
+  if (error) return { error }
   revalidar()
   return { ok: true }
 }
@@ -474,7 +484,8 @@ export async function asignarJefe(
   const anterior = colaborador.jefe_id
   if (anterior !== jefeId) {
     const nombres = await nombresDeEmpleados(permitido.ambito, [anterior, jefeId])
-    await sb.from('rrhh_movimientos').insert({
+    // La empresa de la persona, resuelta por `exigir`. Ver la nota de `abrirContrato`.
+    await db.insertarEnEmpresa('rrhh_movimientos', permitido.empresaId, {
       employee_id: employeeId,
       tipo: 'cambio_jefatura',
       valor_anterior: anterior ? nombres.get(anterior) ?? 'jefatura anterior' : 'sin jefatura',

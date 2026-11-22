@@ -99,8 +99,9 @@ export const TABLAS_CON_EMPRESA = [
   // —`rrhh_expediente`, `rrhh_dependientes` y `rrhh_educacion`— tampoco son de empresa. El
   // razonamiento completo está en la cabecera de esa migración.
   //
-  // Las 43 consultas de estas cinco se migran en las tareas C-A3, C-A4 y C-A5. Mientras tanto
-  // tienen exención TEMPORAL acá abajo, con su campo `hasta`.
+  // Las 43 consultas de estas cinco las migraron las tareas C-A3, C-A4 y C-A5, cada una con su
+  // exención TEMPORAL acá abajo mientras duró. Ya no queda ninguna: el campo `hasta` desapareció
+  // de las tres entradas que lo llevaban.
   'rrhh_contratos',
   'rrhh_contratos_documento',
   'rrhh_documentos',
@@ -294,12 +295,11 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // impedía antes de esa misma validación—, así que acotar esa lectura dejaría pasar justo el
   // ciclo que existe para detectar. Es dos columnas de ids de ~60 filas, no datos de nadie —mismo
   // argumento que exime a `lib/rrhh/guard.ts`.
-  // ── +3 TEMPORAL (PR 2A) ──
-  // Tres consultas de `rrhh_movimientos` —la bitácora que escribe `abrirContrato`, la de
-  // `registrarMovimiento` y la que lista el historial— que todavía van por `getSupabase()`. Eran
-  // siete: C-A3 migró las cuatro de `rrhh_contratos` y de su documento. Las tres que quedan las
-  // migra C-A5. La aparición permanente de arriba se queda; cuando se migren, el número vuelve a 1.
-  { ruta: 'lib/rrhh/expediente-actions.ts', apariciones: 4, hasta: 'C-A5' },
+  // Las tres consultas de `rrhh_movimientos` —la bitácora de `abrirContrato`, la de
+  // `registrarMovimiento` y la del cambio de jefatura— YA NO ESTÁN: C-A5 las migró a
+  // `insertarEnEmpresa`, con la empresa de la PERSONA y no la del ámbito. Eran siete con las
+  // cuatro de `rrhh_contratos` y su documento, que migró C-A3. Queda la permanente de arriba.
+  { ruta: 'lib/rrhh/expediente-actions.ts', apariciones: 1 },
   //
   // `actualizarDepartamento` y `fusionarDepartamentos`: dos UPDATE masivos de `employees` filtrados
   // por `departamento_id` (una FK), no por `id`. `db.escribir` solo acota por UN id, así que un
@@ -310,10 +310,17 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // `eliminarPuesto`: cuenta `employees` con ese `puesto_id` SIN ámbito, a propósito. Es la guarda
   // que reemplaza a la llave foránea (`on delete set null`): cualquier persona que apunte al puesto,
   // de la empresa que sea, impide borrarlo. Devuelve un número (`head: true`), no filas.
-  // ── +2 TEMPORAL (PR 2A) ──
-  // Dos consultas de `rrhh_movimientos` (la bitácora de `asignarDepartamento` y `asignarPuesto`).
-  // Las migra C-A5, que es la que toma los movimientos. Cuando se migren, el número vuelve a 3.
-  { ruta: 'lib/rrhh/actions.ts', apariciones: 5, hasta: 'C-A5' },
+  // Las dos consultas de `rrhh_movimientos` (la bitácora de `asignarDepartamento` y
+  // `asignarPuesto`) YA NO ESTÁN: C-A5 las migró. La empresa del renglón sale de la MISMA lectura
+  // acotada que ya traía el valor anterior, así que no costó un viaje de más.
+  //
+  // Lo que el guardián NO ve en este archivo, dicho en voz alta: `nombresDeCatalogo` lee
+  // `rrhh_puestos` y `rrhh_departamentos` con `getSupabase().from(tabla)`, donde `tabla` es una
+  // VARIABLE. El conteo de arriba es textual y no la cuenta, así que esta exención no la tapa ni
+  // la declara. Sólo rotula un renglón de la bitácora con nombres de filas que el llamador ya
+  // pudo escribir, pero es la misma clase de punto ciego que el `leer()` de la analítica (ver
+  // `lib/rrhh/analitica/analitica-server.ts`): lo que el guardián no ve no deja de existir.
+  { ruta: 'lib/rrhh/actions.ts', apariciones: 3 },
   //
   // `lib/rrhh/avisos-server.ts` YA NO ESTÁ ACÁ: el cron arma su ámbito con las empresas activas y el
   // padrón y `rrhh_avisos_enviados` van por `clienteConAmbito`. Lo verifica el guardián como cualquier otro.
@@ -448,21 +455,20 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   { ruta: 'lib/rrhh/analitica/analitica-server.ts', apariciones: 0 },
   //
   //
-  // ── La exención TEMPORAL que queda del PR 2A ──
+  // ── Lo que queda del PR 2A ──
   //
   // Las cinco tablas del expediente entraron a TABLAS_CON_EMPRESA con la migración
   // 20261121000001, así que el guardián ya las ve. Eran 43 consultas por `getSupabase()`; C-A3
-  // migró las 24 de `rrhh_contratos`, `rrhh_contratos_documento` y `rrhh_plantillas_contrato`, y
-  // C-A4 las 13 de `rrhh_documentos`. Tres de las cinco tablas —`rrhh_contratos_documento`,
-  // `rrhh_plantillas_contrato` y `rrhh_documentos`— ya no tienen NI UNA consulta fuera de
-  // `clienteConAmbito`. Quedan las 6 de `rrhh_movimientos`, que migra C-A5: tres en
-  // `expediente-actions.ts`, dos en `actions.ts` y una en `expediente.ts`, declaradas arriba con
-  // su `hasta`. Cada entrada se BORRA en la misma tarea que migra su archivo.
+  // migró las 24 de `rrhh_contratos`, `rrhh_contratos_documento` y `rrhh_plantillas_contrato`,
+  // C-A4 las 13 de `rrhh_documentos` y C-A5 las 6 de `rrhh_movimientos`. Con eso NO queda ninguna
+  // exención temporal del PR 2A: las 43 están migradas y las tres entradas que las declaraban
+  // (`expediente-actions.ts`, `actions.ts`, `expediente.ts`) volvieron a su número permanente o
+  // se borraron, que es lo que la tarea de cada una exigía.
   //
   // Y queda UNA de `rrhh_contratos` que no está entre esas 43, y conviene no darla por cerrada: la
   // lectura del helper `leer()` de la analítica, donde el nombre de la tabla viaja en una VARIABLE
   // y por eso el guardián textual no la cuenta (su entrada, acá arriba, declara 0 apariciones a
-  // propósito). La migra C-A6. Escribir «cuatro de cinco ya están» sería cierto para el guardián y
+  // propósito). La migra C-A6. Escribir «las cinco ya están» sería cierto para el guardián y
   // falso para la base: lo que el guardián no ve no deja de existir, y es justo la razón por la que
   // C-A6 suma además un test de dominio que NO lee `ARCHIVOS_EXENTOS`.
   //
@@ -477,10 +483,11 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // tenant, su exención quedó huérfana. Borrarlas es parte de la tarea, no una limpieza posterior:
   // el test «ninguna exención temporal sobrevivió a su tarea» las habría nombrado una por una.
   //
-  // De `lib/rrhh/expediente.ts` queda UNA: el historial de movimientos. Las otras dos —la lista de
-  // contratos y el contrato vigente— las migró C-A3, y las dos funciones ahora reciben un `Ambito`
-  // obligatorio y un `db` inyectable. Es categoría (c) del censo de `lib/rrhh/alcance-sin-ambito.ts`.
-  { ruta: 'lib/rrhh/expediente.ts', apariciones: 1, hasta: 'C-A5' },
+  // `lib/rrhh/expediente.ts` YA NO ESTÁ: C-A3 migró la lista de contratos y el contrato vigente, y
+  // C-A5 el historial de movimientos. Las tres reciben ahora un `Ambito` obligatorio y un `db`
+  // inyectable, y las tres pasaron de categoría (c) a (a) en `lib/rrhh/alcance-sin-ambito.ts`.
+  // Queda `getExpediente`, que lee `rrhh_expediente`: esa tabla NO es de tenant —no está en
+  // `TABLAS_CON_EMPRESA`— así que el guardián nunca la miró y la entrada no la tapaba.
   // `lib/rrhh/documentos-actions.ts`, `lib/rrhh/documentos-server.ts`,
   // `lib/rrhh/tramites/tramites-server.ts`, `lib/rrhh/tramites/tramites-actions.ts` y
   // `lib/rrhh/boleta-actions.ts` YA NO ESTÁN: C-A4 migró sus 11 consultas y los cinco archivos

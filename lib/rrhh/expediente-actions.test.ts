@@ -79,29 +79,85 @@ describe('las acciones que tocan compensación piden el permiso', () => {
     return conExigir !== -1 ? conExigir : cuerpo.indexOf('await requireRrhhPerms(')
   }
 
+  /**
+   * Los verbos de escritura, los crudos de PostgREST y los del cliente con ámbito.
+   *
+   * Los del cliente NO estaban, y eso casi convierte este test en un adorno: C-A5 migró los tres
+   * `.insert(` de `rrhh_movimientos` a `insertarEnEmpresa`, y con la lista vieja el `continue` de
+   * abajo dejaba a `abrirContrato`, `registrarMovimiento` y `asignarJefe` sin NINGUNA escritura
+   * que mirar — tres aserciones en verde que ya no afirmaban nada. Un test que se afloja al
+   * migrar es peor que no tenerlo: dice que la garantía sigue.
+   *
+   * `escribirExpediente(` cuenta: es el escritor privado de la tabla, y sin nombrarlo acá una
+   * acción podría delegarle el upsert y saltarse esta comprobación.
+   */
+  const ESCRITURAS = [
+    '.upsert(', '.insert(', '.update(', '.delete(',
+    '.insertar(', '.insertarEnEmpresa(', '.upsertarEnEmpresa(',
+    '.escribir(', '.borrar(', '.borrarDonde(', '.borrarConCodigo(',
+    'escribirExpediente(',
+  ]
+
+  /**
+   * Y que la lista no se quede atrás en silencio: si alguien agrega un verbo de escritura a
+   * `ClienteConAmbito` y no lo nombra acá, el `continue` de arriba lo deja pasar. El cliente
+   * declara sus verbos en una interfaz; acá se comparan con los que esta lista cubre.
+   */
+  it('la lista de escrituras cubre todos los verbos del cliente con ámbito', () => {
+    const cliente = readFileSync('lib/empresas/cliente.ts', 'utf8')
+    const interfaz = cliente.slice(
+      cliente.indexOf('export interface ClienteConAmbito'),
+      cliente.indexOf('export type Condiciones'),
+    )
+    expect(interfaz.length, 'no se encontró la interfaz del cliente').toBeGreaterThan(0)
+    const verbos = [...interfaz.matchAll(/^ {2}([a-zA-Z]+)\(/gm)].map(m => m[1])
+    expect(verbos.length, 'no se encontró ningún verbo en la interfaz').toBeGreaterThan(4)
+    const faltan = verbos
+      .filter(v => v !== 'tabla')
+      .filter(v => !ESCRITURAS.includes(`.${v}(`))
+    expect(faltan, 'verbos de escritura del cliente que esta lista no mira').toEqual([])
+  })
+
   it('toda acción llama a un guard antes de escribir', () => {
     for (const { nombre, cuerpo } of funciones) {
       const posGuard = posicionDelGuard(cuerpo)
       expect(posGuard, `${nombre} no llama a ningún guard`).toBeGreaterThanOrEqual(0)
 
+      // Y que quede alguna: con cero escrituras encontradas el bucle de abajo no afirma nada.
+      const escrituras = ESCRITURAS.filter(e => cuerpo.includes(e))
+      expect(escrituras.length, `${nombre}: ninguna escritura reconocida`).toBeGreaterThan(0)
+
       // El guard va ANTES de la primera escritura: si no, el chequeo no protege nada.
-      // `escribirExpediente(` cuenta como escritura: es el escritor privado de la tabla, y sin
-      // nombrarlo acá una acción podría delegarle el upsert y saltarse esta comprobación.
-      for (const escritura of ['.upsert(', '.insert(', '.update(', '.delete(', 'escribirExpediente(']) {
+      for (const escritura of escrituras) {
         const pos = cuerpo.indexOf(escritura)
-        if (pos === -1) continue
         expect(posGuard, `${nombre}: ${escritura} aparece antes del guard`).toBeLessThan(pos)
       }
     }
   })
 
-  /** El guard es el único camino: nadie puede saltárselo llamando directo a Supabase. */
-  it('ninguna acción usa getSupabase antes de haber llamado al guard', () => {
+  /**
+   * El guard es el único camino: nadie puede saltárselo abriendo un cliente antes.
+   *
+   * `clienteConAmbito(` cuenta igual que `getSupabase()`, y por dos razones: es el otro camino a
+   * la base, y su argumento es el ámbito que el guard devuelve —abrirlo antes significaría
+   * sacarlo de otro lado—. Sin él, C-A5 habría dejado a `registrarMovimiento` sin sujeto: su
+   * `getSupabase()` desapareció al migrar y el `continue` la sacaba del test en silencio.
+   */
+  it('ninguna acción abre un cliente antes de haber llamado al guard', () => {
     for (const { nombre, cuerpo } of funciones) {
-      const posCliente = cuerpo.indexOf('getSupabase()')
-      if (posCliente === -1) continue
-      expect(posicionDelGuard(cuerpo), `${nombre}: getSupabase() antes del guard`)
-        .toBeLessThan(posCliente)
+      const posiciones = ['getSupabase()', 'clienteConAmbito(']
+        .map(c => cuerpo.indexOf(c))
+        .filter(i => i !== -1)
+      if (posiciones.length === 0) {
+        // Que no abra cliente propio sólo vale si DELEGA en el escritor del expediente, que ya
+        // tiene su propio guardián acá abajo. Sin esta rama, una acción que escribiera por un
+        // camino nuevo saldría del test callada.
+        expect(cuerpo, `${nombre}: no abre cliente y tampoco delega en escribirExpediente`)
+          .toContain('escribirExpediente(')
+        continue
+      }
+      expect(posicionDelGuard(cuerpo), `${nombre}: abre un cliente antes del guard`)
+        .toBeLessThan(Math.min(...posiciones))
     }
   })
 

@@ -32,6 +32,7 @@ const FUENTES = {
   avisosServidor: codigo(readFileSync('lib/rrhh/avisos-server.ts', 'utf8')),
   avisosAccion: codigo(readFileSync('lib/rrhh/avisos-actions.ts', 'utf8')),
   saldo: codigo(readFileSync('lib/rrhh/saldo-server.ts', 'utf8')),
+  detalle: codigo(readFileSync('lib/rrhh/detalle-actions.ts', 'utf8')),
   cron: codigo(readFileSync('app/api/rrhh/avisos-diarios/route.ts', 'utf8')),
   vistaCatalogos: codigo(readFileSync('components/rrhh/catalogos-view.tsx', 'utf8')),
 }
@@ -119,7 +120,9 @@ describe('toda escritura acotada comprueba que tocó su fila', () => {
     // no vale es ninguna.
     for (const nombre of ['asignarDepartamento', 'asignarPuesto']) {
       const cuerpo = cuerpoDe(FUENTES.acciones, nombre)
-      antesQue(cuerpo, 'if (!antes) return', "from('rrhh_movimientos')", nombre)
+      // Desde C-A5 la bitácora se escribe por el cliente con ámbito. La garantía es la misma —el
+      // corte por `!antes` va ANTES del renglón—; lo que cambia es por dónde pasa el renglón.
+      antesQue(cuerpo, 'if (!antes) return', "insertarEnEmpresa('rrhh_movimientos'", nombre)
     }
   })
 
@@ -145,7 +148,7 @@ describe('asignarJefe', () => {
     // y encima escribía un renglón en rrhh_movimientos para alguien que nunca se tocó. Desde el
     // Incremento 2 (Task 2) la escritura es `db.escribir(...)`, no un `.update({ jefe_id })` suelto.
     antesQue(cuerpo, 'if (!colaborador) return', 'db.escribir(', 'asignarJefe')
-    antesQue(cuerpo, 'if (!colaborador) return', "from('rrhh_movimientos')", 'asignarJefe')
+    antesQue(cuerpo, 'if (!colaborador) return', "insertarEnEmpresa('rrhh_movimientos'", 'asignarJefe')
     expect(cuerpo).toContain('Ese colaborador no existe o está fuera de tu ámbito')
   })
 
@@ -329,5 +332,60 @@ describe('getSaldo', () => {
   it('el corte por alcance sigue estando, y va primero', () => {
     antesQue(cuerpo, 'if (!alcanzaA(alcance, employeeId)) return null', 'if (!emp) return null',
       'getSaldo')
+  })
+})
+
+// ── El detalle: dependientes, educación e historial laboral ───────────────────
+//
+// Las tres tablas viajan con la PERSONA y no llevan `empresa_id` (decisión D2, fijada en
+// `lib/empresas/tablas.ts`), así que acá no hay consulta acotada que mirar: el único corte de
+// empresa posible es resolver a la persona por el ámbito ANTES de escribir. Hasta C-A5 no estaba,
+// y `alcanzaA(alcance, …)` con alcance 'todos' no lo reemplaza: devuelve true para cualquier id
+// del grupo. Este bloque es el único test que tiene el archivo.
+
+describe('el detalle del expediente corta por ámbito aunque sus tablas no lo lleven', () => {
+  const guard = cuerpoDe(FUENTES.detalle, 'exigir')
+
+  it('`exigir` resuelve la persona por el ámbito, no sólo por el alcance', () => {
+    expect(guard, 'exigir no mira el ámbito').toContain('empresaDelColaborador(')
+    expect(guard, 'exigir resuelve la persona sin el cliente con ámbito')
+      .toContain('clienteConAmbito(ambito)')
+    // El alcance SIGUE: recorta de qué personas, que es otra pregunta. Quitarlo sería creer que
+    // el ámbito lo reemplaza.
+    expect(guard, 'exigir dejó de comprobar el alcance').toContain('alcanzaA(alcance, employeeId)')
+  })
+
+  it('el ámbito se comprueba ANTES de devolver ok', () => {
+    antesQue(guard, 'empresaDelColaborador(', 'return { ok: true }', 'exigir')
+    expect(guard, 'exigir no corta cuando la persona no es del ámbito')
+      .toContain('if (!empresa.ok) return')
+  })
+
+  it('las siete acciones pasan por ese guard antes de tocar la base', () => {
+    const ACCIONES = [
+      'agregarDependiente', 'actualizarDependiente', 'eliminarDependiente',
+      'agregarEducacion', 'eliminarEducacion',
+      'agregarEmpleoAnterior', 'eliminarEmpleoAnterior',
+    ]
+    for (const nombre of ACCIONES) {
+      const cuerpo = cuerpoDe(FUENTES.detalle, nombre)
+      for (const escritura of ['.insert(', '.update(', '.delete(']) {
+        if (!cuerpo.includes(escritura)) continue
+        antesQue(cuerpo, 'await exigir(', escritura, nombre)
+      }
+    }
+  })
+
+  it('el borrado pide canDelete y no canEdit', () => {
+    // El segundo parámetro de `exigir` es el que lo distingue; las tres acciones de borrado lo
+    // pasan y ninguna otra. Sin esto, `canEdit` alcanzaría para borrar la ficha de los hijos.
+    for (const nombre of ['eliminarDependiente', 'eliminarEducacion', 'eliminarEmpleoAnterior']) {
+      expect(cuerpoDe(FUENTES.detalle, nombre), `${nombre} no pide canDelete`)
+        .toContain('await exigir(employeeId, true)')
+    }
+    for (const nombre of ['agregarDependiente', 'agregarEducacion', 'agregarEmpleoAnterior']) {
+      expect(cuerpoDe(FUENTES.detalle, nombre), `${nombre} pide permiso de borrado`)
+        .toContain('await exigir(employeeId)')
+    }
   })
 })
