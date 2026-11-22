@@ -99,8 +99,9 @@ async function saldosDeHoy(
  *  2. Lo leído se filtra en memoria por el conjunto de ids de `getColaboradores(ámbito, alcance)`.
  *     `getAusenciasDelRango` y las incapacidades YA aplican el ámbito de empresa en la consulta
  *     (este filtro es su segundo cerrojo); las que pasan por `leer()` —contratos, evaluaciones y
- *     procesos— todavía NO (las migra el PR 2): con alcance `todos` en una sola empresa traerían
- *     filas de las demás, y lo único que las frena es este filtro.
+ *     procesos— todavía NO: con alcance `todos` en una sola empresa traerían filas de las demás, y
+ *     lo único que las frena es este filtro. La de contratos la migra C-A6 (la columna ya está
+ *     desde C-A1); las otras dos, C-B4, cuando el PR 2B les ponga `empresa_id`.
  * Una lectura que falla lanza: nunca se convierte en lista vacía, porque "no hay datos" y "la
  * consulta falló" no pueden verse igual en un tablero.
  */
@@ -147,8 +148,10 @@ export async function getAnalitica(
     const paginas = await Promise.all(trozos.map(async trozo => {
       let q = cliente.from(tabla).select(columnas)
       q = filtrar(q)
-      // EL CERROJO, EN LA CONSULTA. Estas tres tablas todavía no llevan `empresa_id` —lo pone el
-      // PR 2— así que el ámbito no se puede aplicar acá. Lo que sí se puede es acotar por los ids
+      // EL CERROJO, EN LA CONSULTA. `rrhh_evaluaciones` y `rrhh_procesos` todavía no llevan
+      // `empresa_id` —lo pone el PR 2B—, y `rrhh_contratos` ya lo lleva desde C-A1 pero sigue
+      // leyéndose por acá hasta que C-A6 la saque del helper; mientras tanto, el ámbito no se
+      // aplica en esta consulta. Lo que sí se puede es acotar por los ids
       // del conjunto, que YA están calculados (`getColaboradores(ámbito, alcance)` arriba): la
       // diferencia es entre «la fila se descartó en memoria» y «la fila nunca salió de la base».
       q = q.in('employee_id', trozo)

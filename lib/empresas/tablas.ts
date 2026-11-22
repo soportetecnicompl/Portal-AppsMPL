@@ -433,16 +433,18 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // que era la única consulta de ese archivo con la tabla ESCRITA — por eso el 0 sigue siendo 0
   // después de que los tres catálogos entraran a la lista.
   //
-  // Esas tres tablas todavía no llevan `empresa_id` (lo pone el PR 2), así que el ámbito de empresa
-  // no se puede aplicar ahí. Lo que sí se aplica DESDE B4, y en la consulta, es el conjunto de ids
+  // De esas tres, `rrhh_contratos` YA lleva `empresa_id` desde C-A1 (migración 20261121000001) y lo
+  // que falta es sacar su lectura del helper, que es el primer paso de C-A6; `rrhh_evaluaciones` y
+  // `rrhh_procesos` reciben la columna en el PR 2B y las migra C-B4. Hasta entonces el ámbito de
+  // empresa no se puede aplicar acá. Lo que sí se aplica DESDE B4, y en la consulta, es el conjunto de ids
   // de `getColaboradores(ámbito, alcance)`: `in('employee_id', …)`, troceado, además del alcance.
   // La diferencia con antes es la que importa —«la fila se descartó en memoria» contra «la fila
   // nunca salió de la base»— y el filtro en memoria se quedó como segundo cerrojo. El parámetro
   // `tabla` del helper es además una unión cerrada de esas tres: el guardián textual no la ve, pero
   // una cuarta tabla deja de ser un cambio invisible y pasa a ser un error de compilación.
   //
-  // TEMPORAL: el PR 2 migra esas tres tablas, quita el helper y con él esta entrada — sin ella el
-  // guardián pasa a verificar el archivo como cualquier otro.
+  // TEMPORAL: C-A6 migra la lectura de `rrhh_contratos` y C-B4 las otras dos, quita el helper y con
+  // él esta entrada — sin ella el guardián pasa a verificar el archivo como cualquier otro.
   { ruta: 'lib/rrhh/analitica/analitica-server.ts', apariciones: 0 },
   //
   //
@@ -451,10 +453,18 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // Las cinco tablas del expediente entraron a TABLAS_CON_EMPRESA con la migración
   // 20261121000001, así que el guardián ya las ve. Eran 43 consultas por `getSupabase()`; C-A3
   // migró las 24 de `rrhh_contratos`, `rrhh_contratos_documento` y `rrhh_plantillas_contrato`, y
-  // C-A4 las 13 de `rrhh_documentos`. Cuatro de las cinco tablas ya no tienen NI UNA consulta
-  // fuera de `clienteConAmbito`. Quedan las 6 de `rrhh_movimientos`, que migra C-A5: tres en
+  // C-A4 las 13 de `rrhh_documentos`. Tres de las cinco tablas —`rrhh_contratos_documento`,
+  // `rrhh_plantillas_contrato` y `rrhh_documentos`— ya no tienen NI UNA consulta fuera de
+  // `clienteConAmbito`. Quedan las 6 de `rrhh_movimientos`, que migra C-A5: tres en
   // `expediente-actions.ts`, dos en `actions.ts` y una en `expediente.ts`, declaradas arriba con
   // su `hasta`. Cada entrada se BORRA en la misma tarea que migra su archivo.
+  //
+  // Y queda UNA de `rrhh_contratos` que no está entre esas 43, y conviene no darla por cerrada: la
+  // lectura del helper `leer()` de la analítica, donde el nombre de la tabla viaja en una VARIABLE
+  // y por eso el guardián textual no la cuenta (su entrada, acá arriba, declara 0 apariciones a
+  // propósito). La migra C-A6. Escribir «cuatro de cinco ya están» sería cierto para el guardián y
+  // falso para la base: lo que el guardián no ve no deja de existir, y es justo la razón por la que
+  // C-A6 suma además un test de dominio que NO lee `ARCHIVOS_EXENTOS`.
   //
   // Lo que impide que alguna se quede para siempre no es una promesa: es el test «cada exento tapa
   // exactamente las consultas que declara», que compara con `toBe`. Migrado el archivo, su conteo

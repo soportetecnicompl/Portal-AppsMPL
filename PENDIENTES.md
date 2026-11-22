@@ -1991,6 +1991,13 @@ empleo que la persona tuvo ANTES de entrar al grupo, como `rrhh_expediente`, `rr
   de una amonestación. Era eso o abrir la primera exención permanente de pura conveniencia sobre una
   tabla del expediente. La carencia estaba declarada desde el Incremento 2 en la entrada de
   `lib/it-manager/actions.ts` de `ARCHIVOS_EXENTOS`; esto cierra su mitad de borrado.
+  Lo único que vigilaba al verbo cuando nació eran dos `toContain` sobre el fuente del llamador, y
+  no alcanzaban: devolver `codigo: null` —o sea, volver `borrarConCodigo` indistinguible de
+  `borrar`— dejaba la suite ENTERA en verde. Ahora el código tiene prueba de COMPORTAMIENTO en
+  `lib/empresas/cliente.test.ts` y su traducción a la frase de la amonestación en
+  `lib/rrhh/documentos-server.test.ts`, con el doble devolviendo un 23503 de verdad. **La lección
+  es general:** un test que lee el fuente prueba que el llamador PIDE algo, nunca que ese algo
+  salga.
 
 ## Lo que queda, con su consecuencia
 
@@ -2015,6 +2022,15 @@ empleo que la persona tuvo ANTES de entrar al grupo, como `rrhh_expediente`, `rr
   Borrarla es otra discusión.
 - **Falta C-A5 (movimientos) y C-A6 (cerrar el guardián).** Quedan 6 consultas de
   `rrhh_movimientos`: tres en `expediente-actions.ts`, dos en `actions.ts` y una en `expediente.ts`.
+- **`rrhh_contratos` ya lleva `empresa_id` pero todavía se lee fuera de `clienteConAmbito`**, en el
+  helper `leer()` de la analítica (`lib/rrhh/analitica/analitica-server.ts`), donde el nombre de la
+  tabla viaja en una VARIABLE y por eso el guardián textual no la cuenta — su exención declara 0
+  apariciones a propósito. La migra C-A6. **Consecuencia hasta entonces:** en esa lectura el corte
+  de empresa no vive en la consulta; lo sostienen el `in('employee_id', …)` con los ids de
+  `getColaboradores(ámbito, alcance)` y el filtro en memoria, que es el mismo par de cerrojos que
+  B4 dejó. Tres comentarios afirmaban que esa tabla «todavía no lleva `empresa_id`» —falso desde
+  C-A1— y uno contaba cuatro de las cinco tablas ya migradas; quedan corregidos. Lo que el guardián
+  no ve no deja de existir: es la razón de que C-A6 escriba además un test de dominio.
 - **El `exigir()` de `lib/rrhh/detalle-actions.ts` tiene el mismo defecto que tenía el de
   documentos**: solo mira `alcanzaA` y nunca el ámbito. Lo cierra C-A5, y ahora hay un molde que
   copiar. **Consecuencia hasta entonces:** un `admin_rrhh` de otra empresa con alcance `'todos'`

@@ -30,7 +30,11 @@ import { alcanceEquipo, alcanceTodos } from './alcance'
  */
 
 type Fila = Record<string, unknown>
-const e = vi.hoisted(() => ({ tablas: {} as Record<string, Fila[]> }))
+const e = vi.hoisted(() => ({
+  tablas: {} as Record<string, Fila[]>,
+  /** Lo que Postgres contesta a un `delete`. Con un error, NO se borra nada: así es un `restrict`. */
+  errorDeBorrado: null as { message: string; code?: string } | null,
+}))
 
 vi.mock('@/lib/supabase/server', async () => {
   const { supabaseFalso } = await import('./tramites/doble-supabase')
@@ -55,9 +59,17 @@ vi.mock('@/lib/supabase/server', async () => {
       if (this.borrando) e.tablas[this.tabla] = todas.filter(f => !tocadas.includes(f))
       return tocadas
     }
-    maybeSingle() { return Promise.resolve({ data: this.filas()[0] ?? null, error: null }) }
+    /** El error solo puede venir de un delete, y si viene no se llama a `filas()`: la fila queda. */
+    private respuesta() {
+      const error = this.borrando ? e.errorDeBorrado : null
+      return error ? { data: null, error } : { data: this.filas(), error: null }
+    }
+    maybeSingle() {
+      const r = this.respuesta()
+      return Promise.resolve({ data: r.data?.[0] ?? null, error: r.error })
+    }
     then(ok?: (r: unknown) => unknown, ko?: (x: unknown) => unknown) {
-      return Promise.resolve({ data: this.filas(), error: null }).then(ok, ko)
+      return Promise.resolve(this.respuesta()).then(ok, ko)
     }
   }
   return {
@@ -91,6 +103,7 @@ const DOC_DE_B = 'documento-de-beto'
 
 beforeEach(() => {
   almacen.reiniciar()
+  e.errorDeBorrado = null
   m.ambito = ambitoUna(A)
   m.alcance = alcanceTodos()
   e.tablas = {
@@ -176,6 +189,38 @@ describe('eliminarDocumento', () => {
   it('el de la propia empresa sí se borra, y el objeto después', async () => {
     expect(await eliminarDocumento(ANA, DOC_DE_A)).toEqual({ ok: true })
     expect(almacen.borrados).toEqual([`${ANA}/uno.pdf`])
+  })
+
+  /**
+   * ── El cuarto corte, que no es de ámbito sino de integridad ──
+   *
+   * Es la razón de ser de `borrarConCodigo`: la constancia de una amonestación escrita se
+   * referencia con `on delete restrict` (20260824000001), así que Postgres niega el borrado con un
+   * 23503 que hay que traducir. `borrar` colapsa el SQLSTATE a un mensaje y la traducción muere.
+   *
+   * Los dos tests van juntos: el primero sin el segundo pasaría con una acción que contesta lo
+   * mismo ante CUALQUIER error de la base.
+   */
+  it('la constancia de una amonestación no se borra, y el mensaje dice por qué', async () => {
+    e.errorDeBorrado = {
+      message: 'update or delete on table "rrhh_documentos" violates foreign key constraint ' +
+        '"rrhh_amonestaciones_documento_id_fkey" on table "rrhh_amonestaciones"',
+      code: '23503',
+    }
+    expect(await eliminarDocumento(ANA, DOC_DE_A)).toEqual({
+      ok: false,
+      error: 'Ese documento es la constancia de una amonestación y no se puede borrar. Si la ' +
+        'amonestación se registró por error, hay que corregirla primero.',
+    })
+    // Y el PDF se conserva: la fila sigue en la base, el objeto tiene que seguir en el bucket.
+    expect(almacen.borrados, 'se borró el PDF de un documento que la base NO borró').toEqual([])
+    expect(e.tablas.rrhh_documentos.map(f => f.id)).toContain(DOC_DE_A)
+  })
+
+  it('cualquier otro error de la base se muestra tal cual: solo el 23503 se traduce', async () => {
+    e.errorDeBorrado = { message: 'deadlock detected', code: '40P01' }
+    expect(await eliminarDocumento(ANA, DOC_DE_A)).toEqual({ ok: false, error: 'deadlock detected' })
+    expect(almacen.borrados).toEqual([])
   })
 })
 
