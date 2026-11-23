@@ -5,17 +5,17 @@ import { alcanceEquipo, alcanceTodos } from '../alcance'
 import { ambitoUna, ambitoVarias } from '@/lib/empresas/ambito'
 import type { Empresa } from '@/lib/empresas/types'
 import { getAnalitica, type ContextoAnalitica, type ParametrosAnalitica } from './analitica-server'
-import { COLUMNAS_PROHIBIDAS } from './columnas'
+import { COLUMNAS_CONTRATO, COLUMNAS_PROHIBIDAS } from './columnas'
 
 /**
  * El doble cerrojo de alcance de `getAnalitica`, EJERCITADO.
  *
- * `getAusenciasDelRango` y las incapacidades ya aplican el ámbito de empresa en la consulta, así que
- * para ellas este filtro en memoria es un segundo cerrojo. Las tablas satélite que pasan por el
- * helper `leer()` (contratos, evaluaciones y procesos; las migra el PR 2) todavía NO lo aplican: con
- * alcance `todos` en una sola empresa traen filas de las demás. Lo que las frena es
- * `soloDelConjunto` (y el `continue` del bucle de saldos), y quitar cualquiera de los dos no rompe
- * ningún otro test.
+ * `getAusenciasDelRango`, las incapacidades y —desde C-A6— los contratos ya aplican el ámbito de
+ * empresa en la consulta, así que para ellos este filtro en memoria es un segundo cerrojo. Las dos
+ * tablas satélite que siguen entrando por `leerSinAmbito()` (evaluaciones y procesos; las migra el
+ * PR 2B) todavía NO lo aplican: con alcance `todos` en una sola empresa traen filas de las demás.
+ * Lo que las frena es `soloDelConjunto` (y el `continue` del bucle de saldos), y quitar cualquiera
+ * de los dos no rompe ningún otro test.
  *
  * Por eso cada lectura devuelve, además de las filas de las personas del alcance, filas de una
  * persona AJENA (`x9`). El doble de Supabase ignora los filtros a propósito: con él, lo único que
@@ -242,6 +242,53 @@ describe('getAnalitica — las incapacidades se leen con ámbito Y con alcance',
   it('consolidado: la lista explícita de empresas, nunca «sin filtro»', async () => {
     await getAnalitica({ ...ctxTodos(), ambito: ambitoVarias(['emp1', 'emp2']) }, params)
     expect(filtrosDeIncapacidades()).toContain('in:empresa_id=["emp1","emp2"]')
+  })
+})
+
+describe('getAnalitica — los contratos se leen CON ámbito (C-A6)', () => {
+  /**
+   * Lo que C-A6 compra, afirmado donde se puede afirmar: en la CONSULTA.
+   *
+   * Hasta C-A6 `rrhh_contratos` salía por `cliente.from(tabla)` con el nombre en una variable, así
+   * que ningún guardián textual la veía y el corte de empresa no viajaba a la base. Un test que lea
+   * el fuente no sirve para fijar esto —prueba que el llamador PIDE algo, nunca que salga—, y el
+   * guardián de dominio de `ambito-expediente.test.ts` tampoco: su aserción sobre este archivo ya
+   * pasaba ANTES de C-A6, porque la tabla nunca estuvo escrita. Lo único que distingue «se lee con
+   * el ámbito del llamador» de «se lee con cualquier ámbito» es mirar los filtros que recibió la
+   * consulta, como ya hace el bloque de incapacidades de arriba.
+   */
+  const filtrosDeContratos = () => estado.llamadas
+    .filter(l => l.tabla === 'rrhh_contratos' && l.metodo !== 'select')
+    .map(l => `${l.metodo}:${l.args[0]}=${JSON.stringify(l.args[1] ?? null)}`)
+
+  const columnasDeContratos = () => estado.llamadas
+    .filter(l => l.tabla === 'rrhh_contratos' && l.metodo === 'select')
+    .map(l => l.args[0])
+
+  it('una empresa: el filtro de empresa va en la consulta, junto al del conjunto', async () => {
+    await getAnalitica(ctxTodos(), params)
+    expect(filtrosDeContratos()).toEqual(expect.arrayContaining([
+      'eq:empresa_id="emp1"',
+      'eq:vigente=true',
+      'in:employee_id=["e1","e2"]',
+    ]))
+  })
+
+  it('consolidado: la lista explícita de empresas, nunca «sin filtro»', async () => {
+    await getAnalitica({ ...ctxTodos(), ambito: ambitoVarias(['emp1', 'emp2']) }, params)
+    expect(filtrosDeContratos()).toContain('in:empresa_id=["emp1","emp2"]')
+  })
+
+  it('pide las columnas nombradas, nunca todas', async () => {
+    // `tabla()` admite omitir las columnas y entonces pide `*`; el `leer()` de antes las exigía. Sin
+    // esta prueba, borrar el segundo argumento no rompe nada: `tsc` pasa, y el guardián de
+    // `columnas.test.ts` tampoco lo ve, porque busca un `select('*')` ESCRITO en este archivo y con
+    // el envoltorio ya no hay ninguno.
+    await getAnalitica(ctxTodos(), params)
+    expect(columnasDeContratos()).toEqual([COLUMNAS_CONTRATO])
+    for (const prohibida of COLUMNAS_PROHIBIDAS) {
+      expect(columnasDeContratos().join(','), prohibida).not.toContain(prohibida)
+    }
   })
 })
 

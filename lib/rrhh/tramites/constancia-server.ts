@@ -360,8 +360,10 @@ export async function emitirConstanciaEn(p: {
     //
     // `insertarEnEmpresa` con la empresa DEL TRÁMITE —`t.empresa_id`, de la fila que la acción ya
     // leyó con ámbito—, no `insertar` con la de la franja. Dos razones, y las dos importan:
-    // el documento tiene que quedar en la misma empresa que su trámite y que su persona (es lo que
-    // miran los chequeos 3 y 4 del verificador de la migración), y este verbo NO lanza en
+    // el documento tiene que quedar en la misma empresa que su trámite y que su persona —y las dos
+    // son la MISMA empresa, porque el trigger `rrhh_tramites_reglas` (20261015000000:162) no deja
+    // nacer un trámite cuya empresa difiera de la de su persona; que el documento la herede es lo
+    // que mira el chequeo 4 del verificador de la migración—, y este verbo NO lanza en
     // consolidado. El cerrojo del consolidado vive en la ACCIÓN (`aprobarTramite` lo pone desde
     // H7); esta capa tiene que seguir siendo correcta con un ámbito consolidado, porque si lanzara
     // acá lo haría con el PDF ya subido y el número ya consumido.

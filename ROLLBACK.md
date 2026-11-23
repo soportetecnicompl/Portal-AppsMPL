@@ -107,6 +107,29 @@ El reverso es volver a correr `20261121000001_rrhh_expediente_empresa.sql`, cuyo
 el default. No hay un `reverso-*.sql` aparte por eso: el archivo de ida ya es el de vuelta, y su
 cabecera lo dice.
 
+### El segundo filo de esta trampa: las plantillas de contrato
+
+Reponer el default **no alcanza**, igual que no alcanzaba en IT Manager. La migración hace además
+otra cosa que ningún reverso deshace: `20261121000001` borra el índice único GLOBAL de plantillas
+(`rrhh_plantillas_contrato_nombre_uq`) y crea uno por empresa. Volver a correr el archivo de ida no
+lo recrea —el `drop … if exists` es un no-op y el `create … if not exists` es el del índice nuevo—.
+
+Eso por sí solo no rompe nada. Lo que sí importa es lo que el código VIEJO hace con esa tabla:
+`getPlantillaActiva` era un `.eq('activo', true).order('updated_at desc').limit(1)` sobre TODA la
+tabla, sin filtro de empresa. O sea que, con el código viejo sirviendo, **un contrato de MPL puede
+imprimirse con la plantilla de AISA** —su membrete, su razón social, su RTN— si esa fue la última
+que se editó. Es el mismo fallo que C-A3 vino a cerrar.
+
+Mientras estés vuelto atrás, el control es de datos y se hace en un minuto:
+
+```sql
+select p.id, p.nombre, p.activo, p.updated_at, e.nombre as empresa
+  from rrhh_plantillas_contrato p left join rrhh_empresas e on e.id = p.empresa_id
+ where p.activo order by p.updated_at desc;
+```
+
+Si aparece más de una empresa, dejá activa SOLO la de la empresa principal hasta volver adelante.
+
 **Esto no es teórico: pasó el 2026-11-21.** Ese archivo se corrió por error junto con la migración,
 con el código viejo sirviendo tráfico, y las altas del expediente quedaron rotas hasta que se
 repuso el default. Se detectó por el chequeo 8 del verificador. Desde entonces el archivo lleva un

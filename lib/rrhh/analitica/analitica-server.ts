@@ -2,6 +2,7 @@ import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { esConsolidado, nombresDeEmpresa, type Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
+import type { TablaConEmpresa } from '@/lib/empresas/tablas'
 import type { Empresa } from '@/lib/empresas/types'
 import { aplicarAlcance, type Alcance } from '../alcance'
 import type { ClienteRrhh, ConsultaRrhh } from '../cliente'
@@ -47,10 +48,23 @@ export interface ParametrosAnalitica {
  * invisible y pasa a ser un error de compilación, con la revisión que eso obliga. Es la misma idea
  * que `TablaConEmpresa`.
  *
- * Las tres siguen sin `empresa_id` hasta el PR 2. El día que lo tengan, este helper desaparece y
- * las tres lecturas pasan a `clienteConAmbito`.
+ * `rrhh_contratos` sigue nombrada acá DESPUÉS de C-A6, y no es un olvido: `leer()` le pone el
+ * troceo y los dos cerrojos igual que a las otras dos. Lo que cambió es de dónde sale su consulta
+ * base —`clienteConAmbito(ámbito).tabla(…)` en vez de `cliente.from(…)`—, y eso se declara en el
+ * tipo de abajo, no acá. Las otras dos reciben `empresa_id` en el PR 2B.
  */
 type TablaDeLaFoto = 'rrhh_contratos' | 'rrhh_evaluaciones' | 'rrhh_procesos'
+
+/**
+ * Las de la foto que todavía se leen SIN ámbito. No está escrita a mano: es `TablaDeLaFoto` menos
+ * las que llevan `empresa_id`.
+ *
+ * Es el disparador de C-B4, y es alcanzable: el día que el PR 2B meta `rrhh_evaluaciones` o
+ * `rrhh_procesos` en `TABLAS_CON_EMPRESA`, esta unión se achica sola y la llamada de abajo deja de
+ * compilar —en el SITIO DE LLAMADA, con el nombre de la tabla a la vista—. El compilador manda a
+ * migrar esa lectura en vez de confiar en que alguien se acuerde.
+ */
+type TablaSinAmbito = Exclude<TablaDeLaFoto, TablaConEmpresa>
 
 /**
  * Cuántos ids entran en el `in` de una consulta.
@@ -97,11 +111,11 @@ async function saldosDeHoy(
  * Dos cerrojos, a propósito:
  *  1. Cada consulta aplica el ALCANCE (`aplicarAlcance`).
  *  2. Lo leído se filtra en memoria por el conjunto de ids de `getColaboradores(ámbito, alcance)`.
- *     `getAusenciasDelRango` y las incapacidades YA aplican el ámbito de empresa en la consulta
- *     (este filtro es su segundo cerrojo); las que pasan por `leer()` —contratos, evaluaciones y
- *     procesos— todavía NO: con alcance `todos` en una sola empresa traerían filas de las demás, y
- *     lo único que las frena es este filtro. La de contratos la migra C-A6 (la columna ya está
- *     desde C-A1); las otras dos, C-B4, cuando el PR 2B les ponga `empresa_id`.
+ *     `getAusenciasDelRango`, las incapacidades y —desde C-A6— los contratos YA aplican el ámbito
+ *     de empresa en la consulta (este filtro es su segundo cerrojo); las dos que quedan en
+ *     `leerSinAmbito()` —evaluaciones y procesos— todavía NO: con alcance `todos` en una sola
+ *     empresa traerían filas de las demás, y lo único que las frena es este filtro. Las migra C-B4,
+ *     cuando el PR 2B les ponga `empresa_id`.
  * Una lectura que falla lanza: nunca se convierte en lista vacía, porque "no hay datos" y "la
  * consulta falló" no pueden verse igual en un tablero.
  */
@@ -130,8 +144,12 @@ export async function getAnalitica(
     if (error) throw new Error(`No se pudo leer rrhh_incapacidades para la analítica: ${error.message}`)
     return soloDelConjunto((data ?? []) as unknown as (IncapacidadAnalitica & { employee_id: string })[], ids)
   }
+  // `leer` es el TROCEO y los DOS CERROJOS, no la puerta a la base: recibe `base`, que dice cómo se
+  // arma la consulta de esa tabla. Así la de contratos puede venir de `clienteConAmbito` —con el
+  // corte de empresa YA en la consulta— sin que el troceo se duplique ni se pierda. `tabla` queda
+  // para el mensaje de error y para que el parámetro siga siendo una unión cerrada y no `string`.
   const leer = async <T extends { employee_id: string }>(
-    tabla: TablaDeLaFoto, columnas: string, filtrar: (q: ConsultaRrhh) => ConsultaRrhh = q => q,
+    tabla: TablaDeLaFoto, base: () => ConsultaRrhh, filtrar: (q: ConsultaRrhh) => ConsultaRrhh = q => q,
   ): Promise<T[]> => {
     // Un conjunto vacío deja pasar NADA, nunca «sin filtro» (lib/rrhh/analitica/conjunto.ts). Sin
     // trozos que recorrer no se hace ninguna consulta, que es la misma respuesta —cero filas— sin
@@ -146,14 +164,13 @@ export async function getAnalitica(
     }
 
     const paginas = await Promise.all(trozos.map(async trozo => {
-      let q = cliente.from(tabla).select(columnas)
+      let q = base()
       q = filtrar(q)
-      // EL CERROJO, EN LA CONSULTA. `rrhh_evaluaciones` y `rrhh_procesos` todavía no llevan
-      // `empresa_id` —lo pone el PR 2B—, y `rrhh_contratos` ya lo lleva desde C-A1 pero sigue
-      // leyéndose por acá hasta que C-A6 la saque del helper; mientras tanto, el ámbito no se
-      // aplica en esta consulta. Lo que sí se puede es acotar por los ids
-      // del conjunto, que YA están calculados (`getColaboradores(ámbito, alcance)` arriba): la
-      // diferencia es entre «la fila se descartó en memoria» y «la fila nunca salió de la base».
+      // EL CERROJO, EN LA CONSULTA. Para contratos el ámbito ya viene puesto desde `base()`; para
+      // `rrhh_evaluaciones` y `rrhh_procesos` todavía no se puede, porque no llevan `empresa_id`
+      // —lo pone el PR 2B—. Lo que sí se puede en las tres es acotar por los ids del conjunto, que
+      // YA están calculados (`getColaboradores(ámbito, alcance)` arriba): la diferencia es entre
+      // «la fila se descartó en memoria» y «la fila nunca salió de la base».
       q = q.in('employee_id', trozo)
       q = aplicarAlcance(q, alcance, 'employee_id')
       const { data, error } = await q
@@ -167,6 +184,12 @@ export async function getAnalitica(
     return soloDelConjunto(paginas.flat(), ids)
   }
 
+  // Las dos que todavía no llevan `empresa_id`: misma lectura, con la tabla en una VARIABLE y sin
+  // ámbito. El tipo del parámetro es lo que hace que esto no sobreviva al PR 2B sin que nadie mire.
+  const leerSinAmbito = <T extends { employee_id: string }>(
+    tabla: TablaSinAmbito, columnas: string, filtrar?: (q: ConsultaRrhh) => ConsultaRrhh,
+  ): Promise<T[]> => leer<T>(tabla, () => cliente.from(tabla).select(columnas), filtrar)
+
   const ventanas = ventanasMensuales({ desde: desdeConsulta, hasta: rango.hasta })
   const [
     ausenciasPorVentana, ausenciasHoy, incapacidades, contratos, evaluaciones, procesos, feriados,
@@ -175,9 +198,18 @@ export async function getAnalitica(
     Promise.all(ventanas.map(v => getAusenciasDelRango(ambito, alcance, v.desde, v.hasta))),
     getAusenciasDelRango(ambito, alcance, hoy, hoy),
     leerIncapacidades(),
-    leer<ContratoAnalitico>('rrhh_contratos', COLUMNAS_CONTRATO, q => q.eq('vigente', true)),
-    leer<EvaluacionAnalitica>('rrhh_evaluaciones', COLUMNAS_EVALUACION),
-    leer<ProcesoAnalitico>('rrhh_procesos', COLUMNAS_PROCESO, q => q.in('estado', ['abierto', 'bloqueado'])),
+    leer<ContratoAnalitico>(
+      'rrhh_contratos',
+      // COLUMNAS_CONTRATO explícito, y no es decorativo: a diferencia del `leer()` de antes,
+      // `tabla()` admite omitir las columnas y entonces pide todas, que es justo lo que prohíbe
+      // `lib/rrhh/analitica/columnas.ts` —las de compensación viven en esta tabla—. Ya no queda un
+      // `select(…)` escrito acá para que el guardián textual de ese archivo lo vea, así que lo que
+      // lo sostiene es una prueba de COMPORTAMIENTO en `analitica-server.test.ts`.
+      () => clienteConAmbito(ambito).tabla('rrhh_contratos', COLUMNAS_CONTRATO),
+      q => q.eq('vigente', true),
+    ),
+    leerSinAmbito<EvaluacionAnalitica>('rrhh_evaluaciones', COLUMNAS_EVALUACION),
+    leerSinAmbito<ProcesoAnalitico>('rrhh_procesos', COLUMNAS_PROCESO, q => q.in('estado', ['abierto', 'bloqueado'])),
     getFeriados(),
     saldosDeHoy(hoy, ambito), // vacaciones: siempre la foto de hoy, no depende del periodo
   ])

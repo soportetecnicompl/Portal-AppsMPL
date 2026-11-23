@@ -23,9 +23,10 @@
 --
 -- Antes de correrla: correr verificar-20261121-rrhh-expediente.sql OTRA VEZ, DESPUÉS del deploy y
 -- ANTES de esta migración. Durante la ventana en que el código viejo sirvió tráfico, el default
--- pudo atribuir a la empresa principal filas de empleados de OTRA empresa. Los chequeos 3 y 4 de
--- ese verificador —la fila contra la empresa de su persona, y el documento contra la de su
--- contrato— son el único control sobre eso. Si dan FALLA, corregir esas filas antes de seguir,
+-- pudo atribuir a la empresa principal filas de empleados de OTRA empresa. Los chequeos 4 y 5 de
+-- ese verificador —la fila contra la empresa de su persona, y el documento de contrato contra la de
+-- su contrato— son el único control sobre eso. (Decían «3 y 4»: las descripciones eran las
+-- correctas y los números no. El 3 es «filas sin empresa», que es otra cosa.) Si dan FALLA, corregir esas filas antes de seguir,
 -- MIENTRAS NADIE SE HAYA TRASLADADO de empresa. Desde la primera persona trasladada (Incremento 4)
 -- esos dos chequeos caducan y darían FALLA sobre datos sanos, porque la historia se queda en la
 -- empresa donde ocurrió: ahí se QUITAN del verificador, no se tocan los datos.

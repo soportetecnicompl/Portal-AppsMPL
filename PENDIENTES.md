@@ -1970,6 +1970,9 @@ empleo que la persona tuvo ANTES de entrar al grupo, como `rrhh_expediente`, `rr
 - **✅ C-A4 — los documentos.** Las 13 consultas de `rrhh_documentos`. Ver abajo.
 - **✅ C-A5 — los movimientos, y la guarda del detalle.** Las 6 consultas de `rrhh_movimientos` y
   el `exigir()` de `detalle-actions.ts`. Ver abajo.
+- **✅ C-A6 — el guardián de dominio, la analítica y el despliegue.** `ambito-expediente.test.ts`,
+  la lectura de contratos de la analítica por `clienteConAmbito`, y el orden de despliegue de acá
+  abajo. Ver abajo.
 
 ## Lo que C-A4 cerró, y que el plan no había visto
 
@@ -2003,12 +2006,18 @@ empleo que la persona tuvo ANTES de entrar al grupo, como `rrhh_expediente`, `rr
 
 ## Lo que queda, con su consecuencia
 
-- **`20261121000002` (quitar el default temporal) NO se ha corrido, y no debe correrse hasta que el
-  PR 2A esté desplegado.** Tiene un freno deliberado que aborta salvo que se descomente una línea.
-  Mientras el default esté puesto, cualquier fila escrita por código viejo cae en la empresa
-  principal. **Consecuencia:** si alguien registró un documento de una persona de otra empresa entre
-  la migración y el deploy, quedó atribuido a MPL. Los chequeos 3 y 4 del verificador son el único
-  control sobre eso, y hay que correrlo OTRA VEZ después del deploy y antes de esa migración.
+- **`20261121000002` (quitar el default temporal) NO está aplicada, y no debe correrse hasta que el
+  PR 2A esté desplegado.** Dicho con precisión, porque «no se ha corrido» es falso y el repo lo tiene
+  escrito en dos lados: se corrió POR ERROR el 2026-11-21, junto con la migración y con el código
+  viejo sirviendo tráfico, y se deshizo el mismo día volviendo a correr `20261121000001`, que
+  reinstala el default (`docs/operacion/migraciones-corridas.md`, y la cabecera del propio archivo).
+  Su efecto no está aplicado; el estado correcto es «falta». Desde entonces tiene un freno
+  deliberado que aborta salvo que se descomente `set local app.pr2a_desplegado = 'si'` DENTRO de su
+  transacción. Mientras el default esté puesto, cualquier fila escrita por código viejo cae en la
+  empresa principal. **Consecuencia:** si alguien registró un documento de una persona de otra
+  empresa entre la migración y el deploy, quedó atribuido a MPL. Los chequeos **4 y 5** del
+  verificador son el único control sobre eso (decía «3 y 4»: el 3 es «filas sin empresa», otra
+  cosa), y hay que correrlo OTRA VEZ después del deploy y antes de esa migración.
 - **`adjuntoYaRegistrado` manda el `storage_path` en la URL de la petición** (`?storage_path=eq.…`),
   y ese path lleva el id de la persona y el nombre del archivo. Es preexistente y C-A4 no lo empeora,
   pero el repo ya tiene la invariante escrita en sentido contrario para el módulo de Casos (I2, en
@@ -2022,17 +2031,15 @@ empleo que la persona tuvo ANTES de entrar al grupo, como `rrhh_expediente`, `rr
   hasta que alguien la estrene es lo que hace que el día del estreno nadie se acuerde— y hay un test
   que FALLA el día que aparezca uno, para que la pantalla que la estrene traiga su propio test.
   Borrarla es otra discusión.
-- **~~Falta C-A5 (movimientos)~~ — cerrado.** Las 6 consultas de `rrhh_movimientos` migraron. Falta
-  C-A6 (cerrar el guardián y la lectura de contratos de la analítica).
-- **`rrhh_contratos` ya lleva `empresa_id` pero todavía se lee fuera de `clienteConAmbito`**, en el
-  helper `leer()` de la analítica (`lib/rrhh/analitica/analitica-server.ts`), donde el nombre de la
-  tabla viaja en una VARIABLE y por eso el guardián textual no la cuenta — su exención declara 0
-  apariciones a propósito. La migra C-A6. **Consecuencia hasta entonces:** en esa lectura el corte
-  de empresa no vive en la consulta; lo sostienen el `in('employee_id', …)` con los ids de
-  `getColaboradores(ámbito, alcance)` y el filtro en memoria, que es el mismo par de cerrojos que
-  B4 dejó. Tres comentarios afirmaban que esa tabla «todavía no lleva `empresa_id`» —falso desde
-  C-A1— y uno contaba cuatro de las cinco tablas ya migradas; quedan corregidos. Lo que el guardián
-  no ve no deja de existir: es la razón de que C-A6 escriba además un test de dominio.
+- **~~Falta C-A5 (movimientos)~~ — cerrado.** Las 6 consultas de `rrhh_movimientos` migraron.
+- **~~Falta C-A6~~ — cerrado.** El guardián de dominio existe (`lib/rrhh/ambito-expediente.test.ts`)
+  y la lectura de contratos de la analítica pasa por `clienteConAmbito`. Lo que queda del PR 2A es
+  el DESPLIEGUE, acá abajo.
+- **~~`rrhh_contratos` se lee fuera de `clienteConAmbito` en la analítica~~ — cerrado por C-A6.**
+  Ahora el corte de empresa viaja en la consulta (`eq:empresa_id`, o la lista explícita en
+  consolidado), y lo fija una prueba de comportamiento sobre los filtros que recibe, no un conteo
+  textual: ahí la tabla viaja en una variable y ningún guardián textual puede medir nada. Los dos
+  cerrojos de B4 —el `in('employee_id', …)` troceado y el filtro en memoria— siguen enteros.
 - **~~El `exigir()` de `lib/rrhh/detalle-actions.ts`~~ — cerrado por C-A5.** Resuelve la persona con
   `empresaDelColaborador`, como los de documentos y expediente.
 
@@ -2084,7 +2091,8 @@ empleo que la persona tuvo ANTES de entrar al grupo, como `rrhh_expediente`, `rr
   un trigger por tabla, calcado del de trámites. Cuesta una migración y cierra la clase entera.
 - **`nombresDeCatalogo` (`lib/rrhh/actions.ts`) lee `rrhh_puestos` y `rrhh_departamentos` sin
   ámbito**, con `getSupabase().from(tabla)` donde `tabla` es una VARIABLE — el mismo punto ciego del
-  guardián textual que el `leer()` de la analítica. Sólo rotula un renglón de la bitácora con
+  guardián textual que tenía la analítica, y desde C-A6 el ÚNICO que queda: es el último sitio donde
+  una tabla de `TABLAS_CON_EMPRESA` se consulta con el nombre en una variable. Sólo rotula un renglón de la bitácora con
   nombres de filas que el llamador ya pudo escribir, y es preexistente: C-A5 no lo empeora.
   **Consecuencia:** en consolidado un nombre de catálogo de otra empresa puede acabar como texto en
   un renglón de bitácora. Queda anotado donde el guardián no puede verlo, que es la única defensa
@@ -2095,3 +2103,119 @@ empleo que la persona tuvo ANTES de entrar al grupo, como `rrhh_expediente`, `rr
   true }`. Es preexistente y el guard nuevo lo acota a personas del ámbito, pero el éxito silencioso
   sigue ahí. **El arreglo:** el equivalente de `db.escribir` para tablas sin `empresa_id`, o contar
   filas a mano con `.select('id')`. No es de este PR.
+
+## El orden de despliegue del PR 2A — lo que falta, paso por paso
+
+Escrito con el mismo rigor que el del PR 1 (línea 1705), y con una diferencia que conviene leer
+antes: **el paso 1 ya se corrió**. La migración está aplicada en producción desde el 2026-11-21.
+Lo que falta empieza en el paso 3.
+
+El procedimiento de VUELTA ATRÁS no está acá: vive en **`ROLLBACK.md`**, en la raíz, y ahí tiene su
+propia sección para el PR 2A («Una tercera trampa»). Está en la raíz a propósito —a las once de la
+noche, con el portal caído, nadie lo busca en la línea 2100 de este archivo—. No se duplica acá
+para que no haya dos versiones que puedan discrepar.
+
+**Aviso de bloqueo:** re-correr `20261121000001` (es lo que manda el reverso) toma `ACCESS
+EXCLUSIVE` sobre las cinco tablas hasta que termina: con el volumen de hoy son segundos, pero en ese
+rato nadie lee ni escribe contratos, documentos del expediente, movimientos, documentos de contrato
+ni plantillas. Pegarla ENTERA, de una vez, sin seleccionar un tramo: apaga y vuelve a encender tres
+triggers de `updated_at` alrededor de los backfills, y una selección parcial puede dejar uno
+apagado. Eso lo detecta el **chequeo 10** del verificador, que C-A6 agregó justamente para eso
+(antes no existía, y el síntoma es mudo: `updated_at` deja de mantenerse, `getPlantillaActiva`
+ordena por esa columna y Catálogos la muestra como «última actualización»).
+
+1. ✅ **`supabase/migrations/20261121000001_rrhh_expediente_empresa.sql`** — corrida el 2026-11-21
+   (`f43d666`, Jeffrey). Hubo que correrla dos veces: ver el registro de migraciones.
+2. ✅ **`verificar-20261121-rrhh-expediente.sql`, corrida 1** — dio **9 OK de 9**. El chequeo 10 no
+   existía todavía; se lee en la corrida 2 y no hay que repetir la 1 por eso.
+3. **Merge, y esperar a que el deploy nuevo sea el ÚNICO sirviendo tráfico.** En Vercel: el
+   deployment de producción del commit del merge en **Ready** y con el alias de producción asignado.
+   Es la precondición de los pasos 4 y 5: hasta entonces el código viejo puede seguir escribiendo
+   sin `empresa_id`, y el default lo manda a la empresa principal.
+4. **El verificador OTRA VEZ**, después del deploy y **antes** del paso 5. Es el único control sobre
+   las filas que el `DEFAULT` temporal pudo atribuir mal durante la ventana.
+
+   - **FALLA en el #4 o el #5**: es una fila mal atribuida (la de una persona de AISA que quedó en
+     MPL, o un documento de contrato separado de su contrato). Corregirla y volver a correr el
+     verificador **hasta que los dos digan OK**. No pasar al paso 5 con ninguno en FALLA.
+   - **FALLA en el #10**: un trigger quedó apagado. `alter table <tabla> enable trigger <nombre>`,
+     y volver a correr el verificador. Bloqueante, y no caduca.
+   - **FALLA en el #1, #2, #3, #6 o #7**: no es un problema de la ventana, es que la migración no
+     quedó completa. **No correr el paso 5.** Volver a correr `20261121000001` entera (es
+     idempotente) y repetir el verificador; si sigue en FALLA, parar y preguntar.
+   - **FALLA en el #9: NO es bloqueante acá, y es la diferencia con el PR 1.** El #9 del PR 1 mira
+     el estado de los triggers —durable—; el de este verificador mira que el backfill no haya
+     pisado `updated_at` en los últimos 15 minutos, y eso solo significa algo si el verificador se
+     corre JUNTO con la migración. En la corrida 2, horas o días después, cualquier edición normal
+     de una plantilla o un contrato lo pone en FALLA sin que nada esté mal. Su cabecera lo dice.
+     Lo durable es el #10.
+   - **FALLA en el #8**: el default ya no está, o sea que `20261121000002` se corrió antes de
+     tiempo. Si el PR 2A todavía no está desplegado, **las altas del expediente están rotas en
+     producción**: volver a correr `20261121000001`, que lo reinstala. Pasó el 2026-11-21.
+5. **`supabase/migrations/20261121000002_rrhh_expediente_empresa_quitar_default.sql`** — quita el
+   default de las cinco. Tiene un **freno deliberado**: aborta salvo que se descomente
+   `set local app.pr2a_desplegado = 'si'` DENTRO de su transacción (el `begin` está en el archivo;
+   descomentarla fuera no sirve). El freno existe porque esto ya salió mal una vez.
+6. **El verificador por tercera vez.** Ahora el **chequeo 8 tiene que decir FALLA**: esa FALLA es la
+   prueba de que el paso 5 se corrió. Todo lo demás, OK. Anotar las tres corridas en el acta al pie
+   del verificador y la migración en `docs/operacion/migraciones-corridas.md`.
+
+## Lo que el PR 2A NO cierra, con su consecuencia en una línea
+
+- **Desempeño y procesos siguen mostrando el grupo entero.** `rrhh_evaluaciones`,
+  `rrhh_evaluacion_respuestas`, `rrhh_amonestaciones`, `rrhh_procesos` y `rrhh_proceso_tareas` no
+  tienen `empresa_id`: las pantallas `/portales/rrhh/desempeno` y `/portales/rrhh/procesos` muestran
+  a todo el grupo con alcance `todos`. **Lo cierra el PR 2B** (C-B1..C-B4). Es H1, y se ve navegando.
+- **Archivos y políticas, igual.** `rrhh_politicas` y las tablas de archivos quedan para el **PR 2C**
+  (C-C1..C-C3). `getPoliticaAutoevaluacion` decide quién ve la nota que alguien se puso a sí mismo y
+  hoy falla cerrado: no tocarla de paso.
+- **Las dos lecturas sin ámbito que quedan en la analítica** (`rrhh_evaluaciones` y `rrhh_procesos`)
+  no son un descuido ni dependen de que alguien se acuerde: el parámetro de la puerta sin ámbito se
+  deriva de `TABLAS_CON_EMPRESA`, así que el día que el PR 2B meta cualquiera de las dos en esa
+  lista, su lectura **deja de compilar**. Medido con `tsc`, no prometido.
+- **`rrhh_historial_laboral`, `rrhh_dependientes` y `rrhh_educacion` quedan sin `empresa_id`** a
+  propósito (es historia anterior al grupo): las migra Z8. Su lectura en `detalle-server.ts` usa el
+  cliente crudo con la tabla en una variable, y por eso C-A6 le puso el mismo tipo derivado: si Z8
+  les pone `empresa_id`, esa llamada deja de compilar.
+
+## Lo que C-A6 cerró, y las seis cosas que el plan no había visto
+
+- **El criterio de cierre del plan ya daba 0 antes de empezar.** El «Hecho cuando» de C-A6 era un
+  `grep` de `.from('<tabla>')` sobre `lib/`, `app/` y `components/`, esperando 0. Medido sobre la
+  serie entera: `8b727d8` (padre de C-A1) 43, `ea6a914` (C-A3) 19, `26c03b1` (C-A4) 6, `e01f1aa`
+  (C-A5) **0**. O sea que daba 0 con la lectura de la analítica intacta — exactamente el agujero que
+  la justificación de la tarea describe dos renglones más arriba. **La lección:** un criterio de
+  cierre que no distingue «se hizo» de «no se hizo» no es un criterio, es una ceremonia. El de C-A6
+  pasó a ser el test de dominio más la prueba de comportamiento de la analítica, que sí fallan si la
+  tarea no se hace. (Y el número tampoco era 45 sino 44: 43 literales más la lectura por variable.)
+- **La forma obvia de migrar la analítica rompía cuatro garantías que tienen test.** El plan decía
+  reemplazar la lectura por `clienteConAmbito(…).tabla(…).eq('vigente', true)` a secas. Hecho así, se
+  pierde el troceo de ids que B4 había puesto: cuatro `it` del describe «el conjunto va en la
+  CONSULTA» se ponen rojos. Se hizo al revés: `leer()` dejó de recibir el NOMBRE de la tabla para
+  recibir CÓMO se arma su consulta base, así que el troceo y los dos cerrojos quedaron intactos y
+  nada en ese archivo de test cambió. Un refactor que no toca ni un test existente es la señal de que
+  la costura estaba en el lugar correcto.
+- **Un test que no puede fallar no prueba nada, dicho en voz alta.** La aserción del guardián de
+  dominio sobre `analitica-server.ts` pasa por construcción: ahí la tabla nunca estuvo escrita, así
+  que pasaba igual ANTES de C-A6. En vez de sumarla a la lista y contarla como trece, quedó aparte,
+  con el porqué escrito y un puntero a la prueba que sí distingue: la que mira los filtros que
+  recibió la consulta. (Y los archivos del dominio son DOCE, no trece: el treceavo del `git grep`
+  del plan era un archivo de test.)
+- **Tres entradas muertas en el test del consolidado, y el bucle que las escondía.** La lista
+  `EFECTOS` de `solicitudes-actions.test.ts` se recorre con `if (pos === -1) continue`: una entrada
+  que ya no existe no falla, deja de mirar en silencio. Estaban muertas `".from('rrhh_documentos')"`
+  (C-A3/C-A4 la cambiaron por `.insertar(`), `getDisponible(` (las acciones ahora llaman a
+  `disponibleParaValidar(`) y `getIncapacidad` (se mudó dentro de `exigirBoleta(`). El paso del plan
+  de C-A5 que mandaba reponer la primera estaba marcado como hecho **sin hacerse**. Ahora hay una
+  aserción que falla si cualquier entrada queda sin aparecer en ninguna acción.
+- **El verificador del PR 2A no tenía el chequeo de triggers que el del PR 1 sí tiene.** La
+  migración apaga TRES triggers de `updated_at` alrededor de sus backfills; una selección parcial en
+  el SQL Editor puede dejar uno apagado, y el síntoma es mudo. El PR 1 tiene un chequeo durable para
+  eso (su #9) y este no tenía ninguno: su #9 mira una fecha, no un estado, y caduca a los 15 minutos.
+  Se agregó como **chequeo 10**, calibrado en los dos sentidos contra un Postgres 16 (3 con los tres
+  encendidos, 2 con uno apagado). Los informativos pasaron a 11-16.
+- **Cuatro sitios citaban mal los chequeos del verificador.** «Los chequeos 3 y 4» en
+  `20261121000002`, en este archivo y en `constancia-server.ts`; y «el chequeo 4» en la propia
+  migración de ida, hablando de lo que mira el 5. Las descripciones eran correctas y los números no,
+  que es la peor combinación: quien lee la descripción no sospecha, y quien va a mirar el número se
+  encuentra con otra cosa.

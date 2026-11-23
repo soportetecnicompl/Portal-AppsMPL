@@ -1,5 +1,6 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
+import type { TablaConEmpresa } from '@/lib/empresas/tablas'
 import { alcanzaA, aplicarAlcance, type Alcance } from './alcance'
 
 /** Fila de rrhh_dependientes. */
@@ -40,6 +41,24 @@ export interface EmpleoAnterior {
   created_at: string
 }
 
+/**
+ * Las tres tablas del detalle, como UNIÓN CERRADA y no como `string`, y sin las de tenant.
+ *
+ * `consulta()` lee con `getSupabase()` crudo, con el nombre de la tabla en una VARIABLE: ningún
+ * guardián textual puede verlo (ni `lib/empresas/tablas.test.ts`, ni `ambito-expediente.test.ts`).
+ * Hoy eso está bien, porque las tres son las de Z8 y todavía no llevan `empresa_id` — pero el
+ * parámetro decía `string`, y con `string` nada impedía pasarle mañana una tabla del expediente y
+ * dejar una consulta sin ámbito en la misma pantalla que acaba de cerrarse.
+ *
+ * El `Exclude` es lo que hace que no sea una promesa: el día que Z8 le ponga `empresa_id` a
+ * cualquiera de las tres y la meta en `TABLAS_CON_EMPRESA`, su llamada de abajo DEJA DE COMPILAR,
+ * con el nombre de la tabla a la vista. Mismo mecanismo que `TablaSinAmbito` en la analítica.
+ */
+type TablaDelDetalle = Exclude<
+  'rrhh_dependientes' | 'rrhh_educacion' | 'rrhh_historial_laboral',
+  TablaConEmpresa
+>
+
 const COL_DEPENDIENTE =
   'id,employee_id,nombre,parentesco,fecha_nacimiento,identidad,es_beneficiario,porcentaje,activo,created_at'
 const COL_EDUCACION = 'id,employee_id,nivel,titulo,institucion,anio,documento_id,created_at'
@@ -60,7 +79,7 @@ export async function getDetalle(
 
   const sb = getSupabase()
 
-  const consulta = (tabla: string, columnas: string, orden: string, asc = true) => {
+  const consulta = (tabla: TablaDelDetalle, columnas: string, orden: string, asc = true) => {
     let q = sb.from(tabla).select(columnas).eq('employee_id', employeeId)
     q = aplicarAlcance(q, alcance, 'employee_id')
     return q.order(orden, { ascending: asc })

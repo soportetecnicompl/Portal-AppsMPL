@@ -147,7 +147,8 @@ update rrhh_movimientos t
 -- Por el contrato y no por la persona, aunque `rrhh_contratos.employee_id` exista: la fila es del
 -- contrato (`contrato_id` es UNIQUE y `on delete cascade`), y atarla a la misma empresa que su
 -- padre es lo que hace imposible que un documento quede en otra empresa que su contrato. Ese
--- desfase es justamente lo que el chequeo 4 del verificador busca.
+-- desfase es justamente lo que el chequeo 5 del verificador busca (el 4 es el de las tres tablas
+-- con persona).
 alter table rrhh_contratos_documento disable trigger rrhh_contratos_documento_updated_at;
 
 update rrhh_contratos_documento d

@@ -248,7 +248,8 @@ export interface ClienteConAmbito {
    * «`falla()` necesita el `.code` crudo de Postgres … y `db.escribir`/`db.borrar` lo colapsan a
    * un string». Este verbo cierra la mitad de borrado de esa carencia: la alternativa era abrir la
    * PRIMERA exención permanente de pura conveniencia sobre una tabla del expediente, y además
-   * chocar con el guardián de dominio que C-A6 va a escribir, que no lee `ARCHIVOS_EXENTOS`.
+   * chocar con el guardián de dominio que escribió C-A6 (`lib/rrhh/ambito-expediente.test.ts`),
+   * que no lee `ARCHIVOS_EXENTOS`.
    *
    * `codigo` es `null` cuando no hubo error de Postgres — también cuando el rechazo es del propio
    * envoltorio (cero filas tocadas), que no tiene código. Mismo contrato que `insertarEnEmpresa`.

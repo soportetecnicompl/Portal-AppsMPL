@@ -24,6 +24,8 @@
 --   · El 9 solo significa algo si este verificador se corre JUNTO con la migracion: mira que el
 --     backfill no haya pisado `updated_at`. Pasadas unas horas, cualquier edicion normal de una
 --     plantilla o un contrato lo pone en FALLA sin que nada este mal. Leerlo con esa salvedad.
+--     El 10 es su hermano DURABLE —mira el estado de los triggers, no una fecha— y ese si vale
+--     siempre: una FALLA ahi es una migracion que quedo a medias, en cualquier corrida.
 --   · Los 4 y 5 CADUCAN con el Incremento 4: desde la primera persona trasladada de empresa, su
 --     historia se queda donde ocurrio (spec multiempresa §4 grupo 1) y estos dos darian FALLA
 --     sobre datos sanos. En ese momento se QUITAN del verificador, no se tocan los datos.
@@ -134,21 +136,41 @@ with chequeos as (
          0,
          'getPlantillaActiva ordena por updated_at y Catalogos lo muestra: pisarlo hace mentir la bitacora'
 
+  union all
+  -- Durable, a diferencia del 9: mira el ESTADO del trigger, no una fecha. Es el equivalente del
+  -- chequeo 9 de verificar-20261101-rrhh-ausencias.sql, que a este verificador le faltaba.
+  -- La migracion apaga TRES triggers alrededor de sus backfills y los vuelve a encender. En una
+  -- corrida entera el DDL es transaccional y no puede quedar ninguno apagado; pegada en el SQL
+  -- Editor se puede ejecutar una seleccion parcial, y entonces el sintoma es MUDO: `updated_at`
+  -- deja de mantenerse, `getPlantillaActiva` ordena por esa columna y Catalogos la muestra como
+  -- «ultima actualizacion». 'O' = habilitado (origin); 'D' = deshabilitado.
+  select 10,
+         'triggers de updated_at habilitados (contratos, documento de contrato y plantillas)',
+         (select count(*)::int from pg_trigger tg
+            join pg_class t on t.oid = tg.tgrelid
+           where not tg.tgisinternal
+             and tg.tgenabled = 'O'
+             and ((t.relname = 'rrhh_contratos'           and tg.tgname = 'rrhh_contratos_updated_at')
+               or (t.relname = 'rrhh_contratos_documento' and tg.tgname = 'rrhh_contratos_documento_updated_at')
+               or (t.relname = 'rrhh_plantillas_contrato' and tg.tgname = 'rrhh_plantillas_contrato_updated_at'))),
+         3,
+         'Si la migracion quedo a medias con un trigger apagado, updated_at deja de mantenerse y no hay ningun error que avise. Se rehabilitan con alter table ... enable trigger'
+
   -- ── Informativos ───────────────────────────────────────────────────────
   union all
-  select 10, 'INFORMATIVO — contratos', (select count(*)::int from rrhh_contratos), null::int,
+  select 11, 'INFORMATIVO — contratos', (select count(*)::int from rrhh_contratos), null::int,
          'Cuantas filas quedaron atribuidas en total'
   union all
-  select 11, 'INFORMATIVO — documentos del expediente', (select count(*)::int from rrhh_documentos), null::int, ''
+  select 12, 'INFORMATIVO — documentos del expediente', (select count(*)::int from rrhh_documentos), null::int, ''
   union all
-  select 12, 'INFORMATIVO — movimientos', (select count(*)::int from rrhh_movimientos), null::int, ''
+  select 13, 'INFORMATIVO — movimientos', (select count(*)::int from rrhh_movimientos), null::int, ''
   union all
-  select 13, 'INFORMATIVO — documentos de contrato', (select count(*)::int from rrhh_contratos_documento), null::int, ''
+  select 14, 'INFORMATIVO — documentos de contrato', (select count(*)::int from rrhh_contratos_documento), null::int, ''
   union all
-  select 14, 'INFORMATIVO — plantillas de contrato', (select count(*)::int from rrhh_plantillas_contrato), null::int,
+  select 15, 'INFORMATIVO — plantillas de contrato', (select count(*)::int from rrhh_plantillas_contrato), null::int,
          'Todas van a la empresa principal: hasta hoy la tabla era global'
   union all
-  select 15, 'INFORMATIVO — empresas distintas que aparecen en las cinco',
+  select 16, 'INFORMATIVO — empresas distintas que aparecen en las cinco',
          (select count(*)::int from (
             select empresa_id from rrhh_contratos
             union select empresa_id from rrhh_documentos
@@ -183,11 +205,13 @@ order by
 -- Acta — llenar al correr
 -- ──────────────────────────────────────────────────────────────
 --   Corrida 1 (antes del merge)    Fecha: ______  Quien: ______  Commit: ______
---     Resultado: ____ OK de 9, ____ FALLA.  Informativos 10-15: ______________________
+--     Resultado: ____ OK de 10, ____ FALLA.  Informativos 11-16: ______________________
+--     (La corrida 1 real fue el 2026-11-21 y dio 9 OK de 9: el chequeo 10 lo agrego C-A6 despues.
+--      No hay que repetirla por eso — el 10 se lee en la corrida 2.)
 --
 --   Corrida 2 (tras el deploy, antes de quitar el default)
 --                                  Fecha: ______  Quien: ______  Commit: ______
---     Resultado: ____ OK de 9, ____ FALLA.  Chequeos 4 y 5: ______________________
+--     Resultado: ____ OK de 10, ____ FALLA.  Chequeos 4, 5 y 10: ______________________
 --
 --   Corrida 3 (tras 20261121000002; el chequeo 8 tiene que decir FALLA)
 --                                  Fecha: ______  Quien: ______  Commit: ______

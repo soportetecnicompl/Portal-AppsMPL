@@ -205,8 +205,9 @@ const AVISO_ADJUNTO = 'El trámite se creó, pero el adjunto no se pudo guardar.
  * que la base garantiza.
  *
  * Se eligió acotar y no eximir del guardián: una exención sobre una tabla del expediente tendría
- * que sobrevivir además al guardián de dominio de C-A6 (molde de `lib/rrhh/ambito-ausencias.test.ts`),
- * que NO lee `ARCHIVOS_EXENTOS` y perdona un solo archivo en todo el repo.
+ * que sobrevivir además al guardián de dominio de C-A6 (`lib/rrhh/ambito-expediente.test.ts`, molde
+ * de `lib/rrhh/ambito-ausencias.test.ts`), que NO lee `ARCHIVOS_EXENTOS` y perdona un solo archivo
+ * en todo el repo.
  */
 export async function adjuntoYaRegistrado(ambito: Ambito, path: string): Promise<boolean | null> {
   const { data, error } = await clienteConAmbito(ambito)

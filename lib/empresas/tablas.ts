@@ -318,8 +318,10 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // `rrhh_puestos` y `rrhh_departamentos` con `getSupabase().from(tabla)`, donde `tabla` es una
   // VARIABLE. El conteo de arriba es textual y no la cuenta, así que esta exención no la tapa ni
   // la declara. Sólo rotula un renglón de la bitácora con nombres de filas que el llamador ya
-  // pudo escribir, pero es la misma clase de punto ciego que el `leer()` de la analítica (ver
-  // `lib/rrhh/analitica/analitica-server.ts`): lo que el guardián no ve no deja de existir.
+  // pudo escribir, pero sigue siendo un punto ciego: lo que el guardián no ve no deja de existir.
+  // Era la misma clase de punto ciego que la lectura de contratos de la analítica; esa la cerró
+  // C-A6, y con ella queda ÉSTE como el único sitio donde una tabla de TABLAS_CON_EMPRESA se
+  // consulta con el nombre en una variable.
   { ruta: 'lib/rrhh/actions.ts', apariciones: 3 },
   //
   // `lib/rrhh/avisos-server.ts` YA NO ESTÁ ACÁ: el cron arma su ámbito con las empresas activas y el
@@ -440,18 +442,27 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // que era la única consulta de ese archivo con la tabla ESCRITA — por eso el 0 sigue siendo 0
   // después de que los tres catálogos entraran a la lista.
   //
-  // De esas tres, `rrhh_contratos` YA lleva `empresa_id` desde C-A1 (migración 20261121000001) y lo
-  // que falta es sacar su lectura del helper, que es el primer paso de C-A6; `rrhh_evaluaciones` y
-  // `rrhh_procesos` reciben la columna en el PR 2B y las migra C-B4. Hasta entonces el ámbito de
-  // empresa no se puede aplicar acá. Lo que sí se aplica DESDE B4, y en la consulta, es el conjunto de ids
-  // de `getColaboradores(ámbito, alcance)`: `in('employee_id', …)`, troceado, además del alcance.
-  // La diferencia con antes es la que importa —«la fila se descartó en memoria» contra «la fila
-  // nunca salió de la base»— y el filtro en memoria se quedó como segundo cerrojo. El parámetro
-  // `tabla` del helper es además una unión cerrada de esas tres: el guardián textual no la ve, pero
-  // una cuarta tabla deja de ser un cambio invisible y pasa a ser un error de compilación.
+  // De esas tres, `rrhh_contratos` ya NO se lee sin ámbito: C-A6 la pasó a
+  // `clienteConAmbito(ámbito).tabla(…)`, que sigue entrando al mismo helper para el troceo y los
+  // dos cerrojos pero arma su consulta base con el corte de empresa YA puesto. Quedan DOS tablas
+  // leídas sin ámbito, `rrhh_evaluaciones` y `rrhh_procesos`, y no es un descuido: no tienen
+  // `empresa_id` hasta el PR 2B, y las migra C-B4. Lo que sí se les aplica DESDE B4, y en la
+  // consulta, es el conjunto de ids de `getColaboradores(ámbito, alcance)`: `in('employee_id', …)`,
+  // troceado, además del alcance. La diferencia con antes es la que importa —«la fila se descartó
+  // en memoria» contra «la fila nunca salió de la base»— y el filtro en memoria se quedó como
+  // segundo cerrojo.
   //
-  // TEMPORAL: C-A6 migra la lectura de `rrhh_contratos` y C-B4 las otras dos, quita el helper y con
-  // él esta entrada — sin ella el guardián pasa a verificar el archivo como cualquier otro.
+  // El parámetro de la puerta sin ámbito se DERIVA de esta lista en vez de escribirse a mano
+  // (`Exclude<TablaDeLaFoto, TablaConEmpresa>`), y eso es lo que hace que C-B4 no dependa de la
+  // memoria de nadie: el día que una de las dos entre acá arriba, su lectura deja de compilar en el
+  // sitio de llamada. Medido con `tsc`, no prometido.
+  //
+  // SIN `hasta`, y a propósito: el campo dispara el test «ninguna exención temporal sobrevivió a su
+  // tarea», que compara el conteo textual de `.from('<tabla>')` del archivo contra lo declarado. Acá
+  // ese conteo es 0 —la tabla viaja en una variable— así que un `hasta` pondría la suite en rojo el
+  // mismo día que se escribe, sin que haya nada que arreglar. La temporalidad vive en esta prosa.
+  // Cuando C-B4 migre las dos, la entrada se borra entera y el archivo se verifica como cualquier
+  // otro.
   { ruta: 'lib/rrhh/analitica/analitica-server.ts', apariciones: 0 },
   //
   //
@@ -465,12 +476,13 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // (`expediente-actions.ts`, `actions.ts`, `expediente.ts`) volvieron a su número permanente o
   // se borraron, que es lo que la tarea de cada una exigía.
   //
-  // Y queda UNA de `rrhh_contratos` que no está entre esas 43, y conviene no darla por cerrada: la
-  // lectura del helper `leer()` de la analítica, donde el nombre de la tabla viaja en una VARIABLE
-  // y por eso el guardián textual no la cuenta (su entrada, acá arriba, declara 0 apariciones a
-  // propósito). La migra C-A6. Escribir «las cinco ya están» sería cierto para el guardián y
-  // falso para la base: lo que el guardián no ve no deja de existir, y es justo la razón por la que
-  // C-A6 suma además un test de dominio que NO lee `ARCHIVOS_EXENTOS`.
+  // Había UNA de `rrhh_contratos` que no estaba entre esas 43 y que el guardián no podía ver —la
+  // lectura de la analítica, con el nombre de la tabla en una VARIABLE—: la cerró C-A6, y desde
+  // entonces esa consulta lleva el ámbito en la consulta misma. No la fija un conteo textual, que
+  // ahí no puede medir nada, sino una prueba de COMPORTAMIENTO sobre los filtros que recibe
+  // (`lib/rrhh/analitica/analitica-server.test.ts`). C-A6 agregó además el guardián de dominio
+  // `lib/rrhh/ambito-expediente.test.ts`, que NO lee `ARCHIVOS_EXENTOS` y recorre también
+  // `components/`: dos guardianes que fallan por motivos distintos.
   //
   // Lo que impide que alguna se quede para siempre no es una promesa: es el test «cada exento tapa
   // exactamente las consultas que declara», que compara con `toBe`. Migrado el archivo, su conteo
@@ -498,7 +510,8 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   //    caso alcanzable hoy (el llamador ya exige que el path sea de la carpeta de la persona de la
   //    sesión, y no existe flujo de traslado), y lo que la lectura no vea lo ve el UNIQUE, cuyo
   //    23505 `registrarAdjuntoEn` ahora traduce a un aviso que dice qué hacer. Una exención ahí
-  //    habría tenido que sobrevivir además al guardián de dominio de C-A6, que no lee esta lista.
+  //    habría tenido que sobrevivir además al guardián de dominio de C-A6
+  //    (`lib/rrhh/ambito-expediente.test.ts`), que no lee esta lista.
   //  · `eliminarDocumento` necesita el SQLSTATE crudo (23503) para explicar que un documento es la
   //    constancia de una amonestación. `db.borrar` lo colapsaba a un mensaje, que es la carencia
   //    que la entrada de `lib/it-manager/actions.ts` declara más abajo. En vez de abrir la primera
