@@ -2,7 +2,7 @@ import 'server-only'
 import { createHash } from 'node:crypto'
 import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA, type Alcance } from './alcance'
-import type { Ambito } from '@/lib/empresas/ambito'
+import { ambitoUna, type Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import {
   montoDeContrato, resolverPlantilla, type DatosContrato, type Resolucion,
@@ -57,21 +57,39 @@ export function hashDeContrato(cuerpo: string): string {
   return createHash('sha256').update(cuerpo, 'utf8').digest('hex')
 }
 
-export async function getPlantillasContrato(): Promise<PlantillaContrato[]> {
-  const { data, error } = await getSupabase()
-    .from('rrhh_plantillas_contrato')
-    .select(COL_PLANTILLA)
+export async function getPlantillasContrato(ambito: Ambito): Promise<PlantillaContrato[]> {
+  const { data, error } = await clienteConAmbito(ambito)
+    .tabla('rrhh_plantillas_contrato', COL_PLANTILLA)
     .order('nombre')
 
   if (error) throw new Error(`No se pudieron leer las plantillas: ${error.message}`)
   return (data ?? []) as unknown as PlantillaContrato[]
 }
 
-/** La plantilla activa. `null` si no hay ninguna: la pantalla lo dice en vez de generar en blanco. */
-export async function getPlantillaActiva(): Promise<PlantillaContrato | null> {
-  const { data, error } = await getSupabase()
-    .from('rrhh_plantillas_contrato')
-    .select(COL_PLANTILLA)
+/**
+ * La plantilla activa DE UNA EMPRESA. `null` si no hay ninguna: la pantalla lo dice en vez de
+ * generar en blanco.
+ *
+ * ── Por qué recibe una empresa y no un ámbito ──
+ *
+ * Porque un contrato se imprime para UNA persona, que es de UNA empresa, y la plantilla que le
+ * corresponde es la de esa empresa — no «alguna del ámbito». Con el ámbito, el consolidado
+ * elegiría entre las de varias, y `.limit(1)` convierte esa elección en un sorteo.
+ *
+ * Y ese era el modo de falla, que es el que importa: hasta el PR 2A esta función leía la tabla
+ * ENTERA, sin ningún filtro, y se quedaba con la más reciente. No fallaba nunca. Simplemente, un
+ * contrato de AISA se imprimía con la plantilla de MPL Asesores —su razón social y su RTN— y nadie
+ * lo notaba hasta que alguien lo firmaba. Un error que no se ve es peor que uno que revienta.
+ *
+ * `empresaId` sale de la ficha de la persona del contrato, que `getDatosDelContrato` ya lee con
+ * ámbito para la razón social y el RTN. No se recibe de la petición.
+ *
+ * NO confundir con el `getPlantillaActiva` de `lib/rrhh/tramites/plantillas-server.ts`: ese es
+ * sobre `rrhh_tramite_plantillas`, que es GLOBAL por diseño, y no se toca.
+ */
+export async function getPlantillaActiva(empresaId: string): Promise<PlantillaContrato | null> {
+  const { data, error } = await clienteConAmbito(ambitoUna(empresaId))
+    .tabla('rrhh_plantillas_contrato', COL_PLANTILLA)
     .eq('activo', true)
     .order('updated_at', { ascending: false })
     .limit(1)
@@ -107,12 +125,15 @@ export async function getDatosDelContrato(
   alcance: Alcance,
   contratoId: string,
   hoy: string,
-): Promise<{ datos: DatosContrato; employeeId: string; nombre: string } | null> {
+): Promise<{ datos: DatosContrato; employeeId: string; nombre: string; empresaId: string } | null> {
   const sb = getSupabase()
+  const db = clienteConAmbito(ambito)
 
-  const { data: filaContrato, error } = await sb
-    .from('rrhh_contratos')
-    .select('id,employee_id,tipo,jornada,salario_base,moneda,fecha_inicio,fecha_fin')
+  // El contrato, YA acotado por empresa en la consulta. Antes del PR 2A esta lectura era por id a
+  // secas y el corte de empresa llegaba después, al leer a la persona: el dato salía de la base
+  // igual. Ahora no sale.
+  const { data: filaContrato, error } = await db
+    .tabla('rrhh_contratos', 'id,employee_id,tipo,jornada,salario_base,moneda,fecha_inicio,fecha_fin')
     .eq('id', contratoId)
     .maybeSingle()
 
@@ -123,7 +144,6 @@ export async function getDatosDelContrato(
   // El alcance se comprueba con el employee_id del CONTRATO, no con uno que venga de afuera.
   if (!alcanzaA(alcance, contrato.employee_id)) return null
 
-  const db = clienteConAmbito(ambito)
   const qEmp = db.tabla('employees', 'first_name,last_name,sede,empresa_id,puesto_id,departamento_id')
     .eq('id', contrato.employee_id)
 
@@ -139,17 +159,23 @@ export async function getDatosDelContrato(
     first_name: string; last_name: string; sede: string | null
     empresa_id: string | null; puesto_id: string | null; departamento_id: string | null
   } | null
-  if (!e) return null
+  // Sin persona no hay contrato que resolver; sin empresa tampoco, porque la plantilla, la razón
+  // social y el RTN salen todos de ella. `employees.empresa_id` es NOT NULL desde el Incremento 1,
+  // así que este segundo corte solo cubre un tipo que todavía la declara nullable.
+  if (!e || !e.empresa_id) return null
 
   const [{ data: empresa }, { data: puesto }, { data: depto }] = await Promise.all([
     e.empresa_id
       ? sb.from('rrhh_empresas').select('nombre,razon_social,rtn').eq('id', e.empresa_id).maybeSingle()
       : Promise.resolve({ data: null }),
+    // Los dos catálogos por el cliente con ámbito (Incremento 3): el id viene de una fila de
+    // `employees` que ya se leyó con ámbito, así que el filtro no cambia nada hoy — lo que cambia
+    // es que el guardián de `lib/empresas/tablas.ts` ahora lo ve.
     e.puesto_id
-      ? sb.from('rrhh_puestos').select('nombre').eq('id', e.puesto_id).maybeSingle()
+      ? db.tabla('rrhh_puestos', 'nombre').eq('id', e.puesto_id).maybeSingle()
       : Promise.resolve({ data: null }),
     e.departamento_id
-      ? sb.from('rrhh_departamentos').select('nombre').eq('id', e.departamento_id).maybeSingle()
+      ? db.tabla('rrhh_departamentos', 'nombre').eq('id', e.departamento_id).maybeSingle()
       : Promise.resolve({ data: null }),
   ])
 
@@ -160,6 +186,7 @@ export async function getDatosDelContrato(
   return {
     employeeId: contrato.employee_id,
     nombre,
+    empresaId: e.empresa_id,
     datos: {
       colaborador: nombre,
       identidad: expediente?.identidad ?? '',
@@ -196,11 +223,12 @@ export async function getVistaPreviaContrato(
   contratoId: string,
   hoy: string,
 ): Promise<{ resolucion: Resolucion; plantilla: PlantillaContrato | null; nombre: string } | null> {
-  const [contexto, plantilla] = await Promise.all([
-    getDatosDelContrato(ambito, alcance, contratoId, hoy),
-    getPlantillaActiva(),
-  ])
+  // En serie y no en paralelo, a propósito: la plantilla que corresponde es la de la empresa DE LA
+  // PERSONA del contrato, y esa empresa sale de la primera lectura. Pedirlas a la vez obligaría a
+  // elegir la plantilla sin saber de quién es el contrato, que es exactamente lo que hacía antes.
+  const contexto = await getDatosDelContrato(ambito, alcance, contratoId, hoy)
   if (!contexto) return null
+  const plantilla = await getPlantillaActiva(contexto.empresaId)
 
   return {
     resolucion: resolverPlantilla(plantilla?.cuerpo ?? '', contexto.datos),
@@ -209,53 +237,92 @@ export async function getVistaPreviaContrato(
   }
 }
 
-/** El documento de un contrato, o null si no se generó todavía o el alcance no llega. */
+/**
+ * El documento de un contrato, o null si no se generó todavía, o el ámbito o el alcance no llegan.
+ *
+ * ── Por qué los TRES cortes, y no dos ──
+ *
+ * El cuerpo de un contrato es compensación —lleva el salario escrito— **y** es de una empresa:
+ * lleva la razón social y el RTN de quien contrata. Así que hacen falta los tres filtros, y cada
+ * uno corta algo distinto:
+ *
+ *  - el permiso de compensación decide si se puede ver un salario,
+ *  - el **alcance** recorta de qué PERSONAS,
+ *  - el **ámbito** recorta de qué EMPRESAS.
+ *
+ * Hasta el 2026-11-21 faltaba el tercero, y el segundo no lo suplía: `alcanzaA` con alcance
+ * `'todos'` —que es el de `admin_rrhh`, `analista_rrhh` y `auditor`— devuelve true para CUALQUIER
+ * id. O sea que alguien de AISA con permiso de compensación, escribiendo a mano el UUID de un
+ * contrato de MPL en `/portales/rrhh/contratos/<uuid>/imprimir`, veía el contrato entero con el
+ * sueldo. No era una lista que se pudiera recorrer —había que conocer el UUID— pero los UUID de
+ * contratos circulan en enlaces internos y en la ficha del colaborador.
+ *
+ * ── Y por qué el ámbito ahora va EN LA CONSULTA ──
+ *
+ * El arreglo del 2026-11-21 cerró el agujero leyendo al dueño con ámbito DESPUÉS de traer el
+ * documento: la fila salía de la base y se descartaba en el servidor. Era correcto y era lo único
+ * posible, porque `rrhh_contratos_documento` no tenía columna de empresa.
+ *
+ * Desde el PR 2A la tiene, así que el corte baja a la consulta y el cuerpo con el salario ya no
+ * sale de la base. La comprobación de alcance contra el dueño se queda ADEMÁS, no en vez: son dos
+ * filtros distintos y el de personas lo sigue haciendo `alcanzaA`.
+ */
 export async function getContratoDocumento(
+  ambito: Ambito,
   alcance: Alcance,
   puedeVerCompensacion: boolean,
   contratoId: string,
 ): Promise<ContratoDocumento | null> {
   // El cuerpo lleva el salario: sin el permiso de compensación no se pide. Ver el encabezado.
+  // Va PRIMERO a propósito: un rol sin compensación no paga ninguna lectura.
   if (!puedeVerCompensacion) return null
 
-  const sb = getSupabase()
-  const { data, error } = await sb
-    .from('rrhh_contratos_documento')
-    .select(COL_DOCUMENTO)
+  const db = clienteConAmbito(ambito)
+  const { data, error } = await db
+    .tabla('rrhh_contratos_documento', COL_DOCUMENTO)
     .eq('contrato_id', contratoId)
     .maybeSingle()
 
   if (error) throw new Error(`No se pudo leer el documento del contrato: ${error.message}`)
   const doc = data as unknown as ContratoDocumento | null
+  // `null` y no un error: la página hace `notFound()`, y para quien está fuera de su ámbito ese
+  // contrato no existe. Distinguir «no existe» de «existe y no podés verlo» filtra información.
   if (!doc) return null
 
-  // El alcance se comprueba contra el dueño del contrato, que es de donde sale la fila.
-  const { data: c } = await sb
-    .from('rrhh_contratos').select('employee_id').eq('id', contratoId).maybeSingle()
+  // El alcance, que es el otro corte: de qué PERSONAS. Se comprueba contra el dueño del contrato,
+  // leído también con ámbito.
+  const { data: c } = await db
+    .tabla('rrhh_contratos', 'employee_id').eq('id', contratoId).maybeSingle()
   const dueno = (c as { employee_id: string } | null)?.employee_id
   if (!dueno || !alcanzaA(alcance, dueno)) return null
 
   return doc
 }
 
-/** Los documentos de varios contratos a la vez, por contrato_id. Para la pestaña de contratos. */
+/**
+ * Los documentos de varios contratos a la vez, por contrato_id. Para la pestaña de contratos.
+ *
+ * Recibe ámbito desde el PR 2A. En el censo de `lib/rrhh/alcance-sin-ambito.ts` esta función era
+ * categoría (c) —deuda— con una nota: no tenía ningún llamador, así que el corte entraba «cuando
+ * apareciera uno». Entra ahora, con la columna, que es cuando se puede hacer bien.
+ */
 export async function getContratosDocumentoDe(
+  ambito: Ambito,
   alcance: Alcance,
   puedeVerCompensacion: boolean,
   employeeId: string,
 ): Promise<Map<string, ContratoDocumento>> {
   if (!puedeVerCompensacion || !alcanzaA(alcance, employeeId)) return new Map()
 
-  const sb = getSupabase()
-  const { data: contratos } = await sb
-    .from('rrhh_contratos').select('id').eq('employee_id', employeeId)
+  const db = clienteConAmbito(ambito)
+  const { data: contratos } = await db
+    .tabla('rrhh_contratos', 'id').eq('employee_id', employeeId)
 
   const ids = ((contratos ?? []) as unknown as { id: string }[]).map(c => c.id)
   if (ids.length === 0) return new Map()
 
-  const { data, error } = await sb
-    .from('rrhh_contratos_documento')
-    .select(COL_DOCUMENTO)
+  const { data, error } = await db
+    .tabla('rrhh_contratos_documento', COL_DOCUMENTO)
     .in('contrato_id', ids)
 
   if (error) throw new Error(`No se pudieron leer los documentos: ${error.message}`)
@@ -276,21 +343,21 @@ export async function getContratosDocumentoDe(
  * de compensación. Leerlo sí, y para eso está `getContratoDocumento`.
  */
 export async function getContratosPendientesDeFirma(
+  ambito: Ambito,
   alcance: Alcance,
   employeeId: string,
 ): Promise<{ contratoId: string; enviadoEl: string }[]> {
   if (!alcanzaA(alcance, employeeId)) return []
 
-  const sb = getSupabase()
-  const { data: contratos } = await sb
-    .from('rrhh_contratos').select('id').eq('employee_id', employeeId)
+  const db = clienteConAmbito(ambito)
+  const { data: contratos } = await db
+    .tabla('rrhh_contratos', 'id').eq('employee_id', employeeId)
 
   const ids = ((contratos ?? []) as unknown as { id: string }[]).map(c => c.id)
   if (ids.length === 0) return []
 
-  const { data, error } = await sb
-    .from('rrhh_contratos_documento')
-    .select('contrato_id,enviado_el')
+  const { data, error } = await db
+    .tabla('rrhh_contratos_documento', 'contrato_id,enviado_el')
     .in('contrato_id', ids)
     .eq('estado', 'enviado')
 

@@ -8,6 +8,7 @@ import { getEmpresas } from '@/lib/empresas/queries'
 import { getSaldosDelPadron } from './saldo-server'
 import { proximoVencimiento, type Saldo } from './saldo'
 import { registrarFallo, type ClaseFalloAviso } from './registro-avisos'
+import { leerPaginado } from './paginar'
 import {
   correoDeAviso, correoDeEvaluacion, correoDeFirmaPendiente, correoDeOnboarding,
   evaluacionesPorRecordar, repartirAvisos,
@@ -108,19 +109,23 @@ export async function correrAvisosDeVencimiento(
   const delaCorrida = await ambitoDeLaCorrida(ambito)
   const db = clienteConAmbito(delaCorrida)
 
+  type Emp = { id: string; first_name: string; last_name: string; email: string | null; empresa_id: string | null }
   // El padrón va por la misma puerta, con el ámbito del botón o con el del grupo en el cron: ya no hay
-  // camino sin filtro ni archivo exento.
-  const [{ data: emps, error }, saldos] = await Promise.all([
-    db.tabla('employees', 'id,first_name,last_name,email,empresa_id').eq('status', 'active'),
+  // camino sin filtro ni archivo exento. Y PAGINADO: este es el camino del cron, y una página
+  // recortada deja gente sin su aviso de vencimiento sin que nada falle.
+  const [emps, saldos] = await Promise.all([
+    leerPaginado<Emp>(
+      () => db.tabla('employees', 'id,first_name,last_name,email,empresa_id').eq('status', 'active'),
+      'id',
+      'No se pudo leer el padrón',
+    ),
     getSaldosDelPadron(hoy, delaCorrida),
   ])
-  if (error) throw new Error(`No se pudo leer el padrón: ${error.message}`)
 
-  type Emp = { id: string; first_name: string; last_name: string; email: string | null; empresa_id: string | null }
   // La empresa de cada aviso es la de la PERSONA avisada, no la del ámbito: en el cron el ámbito
   // son varias y ninguna es «la activa».
-  const empresaDe = new Map(((emps ?? []) as unknown as Emp[]).map(e => [e.id, e.empresa_id]))
-  const padron: PersonaConVencimiento[] = ((emps ?? []) as unknown as Emp[]).map(e => ({
+  const empresaDe = new Map(emps.map(e => [e.id, e.empresa_id]))
+  const padron: PersonaConVencimiento[] = emps.map(e => ({
     employeeId: e.id,
     nombre: `${e.first_name} ${e.last_name}`.trim(),
     email: e.email ?? '',
@@ -196,9 +201,17 @@ const VACIO: Saldo = {
  * saberlo es justo el camino al correo repetido.
  */
 async function getClavesEnviadas(db: ClienteConAmbito): Promise<Set<string>> {
-  const { data, error } = await db.tabla('rrhh_avisos_enviados', 'clave')
-  if (error) throw new Error(`No se pudieron leer los avisos ya enviados: ${error.message}`)
-  return new Set(((data ?? []) as unknown as { clave: string }[]).map(f => f.clave))
+  // Paginada y ordenada por `clave`, no por `id`: esta tabla NO tiene columna `id` — su llave
+  // primaria es la clave misma (ver IDENTIDAD_DE_LA_TABLA en lib/empresas/tablas.ts), y pedir un
+  // `order=id` haría que PostgREST respondiera con error. Una página recortada acá es leve —la
+  // reserva choca igual contra la llave primaria y no sale un correo repetido— pero la lectura es
+  // la misma y arreglarla cuesta lo mismo.
+  const filas = await leerPaginado<{ clave: string }>(
+    () => db.tabla('rrhh_avisos_enviados', 'clave'),
+    'clave',
+    'No se pudieron leer los avisos ya enviados',
+  )
+  return new Set(filas.map(f => f.clave))
 }
 
 /**
@@ -417,12 +430,14 @@ export async function avisarEvaluacionEnviada(
  * tiene nada que ver con la empresa.
  */
 async function empresasDelPadron(db: ClienteConAmbito): Promise<Map<string, string>> {
-  const { data, error } = await db.tabla('employees', 'id,empresa_id')
-  if (error) throw new Error(`No se pudo leer el padrón de tu ámbito: ${error.message}`)
-  return new Map(
-    ((data ?? []) as unknown as { id: string; empresa_id: string | null }[])
-      .flatMap(e => (e.empresa_id ? [[e.id, e.empresa_id] as const] : [])),
+  // Paginada por la misma razón que el padrón de los vencimientos: es el otro camino del cron, y
+  // sin empresa una persona queda fuera del recordatorio de firma en silencio.
+  const filas = await leerPaginado<{ id: string; empresa_id: string | null }>(
+    () => db.tabla('employees', 'id,empresa_id'),
+    'id',
+    'No se pudo leer el padrón de tu ámbito',
   )
+  return new Map(filas.flatMap(e => (e.empresa_id ? [[e.id, e.empresa_id] as const] : [])))
 }
 
 export interface ResultadoRecordatorios {
@@ -440,10 +455,12 @@ export interface ResultadoRecordatorios {
  * (`firma_evaluacion:<id>`) así que los dos procesos no se pisan.
  *
  * ── El ámbito, por el padrón y no por la tabla ──
- * `rrhh_evaluaciones` todavía no tiene `empresa_id` —es de un PR siguiente del Incremento 3—, así que
- * el ámbito se aplica sobre `employees`, que sí lo tiene, y las evaluaciones se acotan por
- * `employee_id`. Es el mismo razonamiento que las tablas derivadas del §4 del diseño: se filtra por
- * el padre que sí lleva la columna. `null` es el camino del cron, que corre con el ámbito de las
+ * `rrhh_evaluaciones` YA tiene `empresa_id` desde C-B1 (`20261130000000`), pero esta consulta
+ * todavía no lo usa: el ámbito se aplica sobre `employees`, que también lo tiene, y las
+ * evaluaciones se acotan por `employee_id`. Es el mismo razonamiento que las tablas derivadas del
+ * §4 del diseño —se filtra por el padre que sí lleva la columna— y acota igual de bien; lo que
+ * cambia con C-B2, que migra esta lectura, es que el corte pasa a vivir en la consulta de la propia
+ * tabla y deja de depender de que el padrón esté bien filtrado. `null` es el camino del cron, que corre con el ámbito de las
  * empresas activas; ver el encabezado del archivo.
  */
 export async function correrRecordatoriosDeFirma(

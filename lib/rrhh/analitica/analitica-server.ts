@@ -1,10 +1,10 @@
 import 'server-only'
-import { getSupabase } from '@/lib/supabase/server'
 import { esConsolidado, nombresDeEmpresa, type Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
+import type { TablaConEmpresa } from '@/lib/empresas/tablas'
 import type { Empresa } from '@/lib/empresas/types'
 import { aplicarAlcance, type Alcance } from '../alcance'
-import type { ClienteRrhh, ConsultaRrhh } from '../cliente'
+import type { ConsultaRrhh } from '../cliente'
 import { getPuestos } from '../catalogos'
 import { getColaboradores } from '../queries'
 import { proximoVencimiento } from '../saldo'
@@ -37,6 +37,58 @@ export interface ParametrosAnalitica {
   comparar: boolean
   hoy: string
 }
+
+/**
+ * Las tres tablas que `leer()` sabe leer, como UNIÓN CERRADA y no como `string`.
+ *
+ * El guardián de `lib/empresas/tablas.ts` es textual, así que no ve una consulta con el nombre de
+ * la tabla en una variable — por eso este archivo declara una exención. Este tipo no lo arregla,
+ * pero cierra la otra mitad del problema: agregar una cuarta tabla al helper deja de ser un cambio
+ * invisible y pasa a ser un error de compilación, con la revisión que eso obliga. Es la misma idea
+ * que `TablaConEmpresa`.
+ *
+ * Las tres se leen hoy por `clienteConAmbito(ámbito).tabla(…)`: `rrhh_contratos` desde C-A6 y las
+ * otras dos desde C-B1, cuando el PR 2B les dio `empresa_id`. `leer()` les pone a las tres el mismo
+ * troceo y los mismos dos cerrojos; lo único que este tipo decide es QUÉ tablas sabe leer.
+ */
+type TablaDeLaFoto = 'rrhh_contratos' | 'rrhh_evaluaciones' | 'rrhh_procesos'
+
+/**
+ * Las de la foto que todavía se leen SIN ámbito. No está escrita a mano: es `TablaDeLaFoto` menos
+ * las que llevan `empresa_id`.
+ *
+ * **Hoy vale `never`, y eso es el final de su historia, no un error.** C-A6 la escribió como
+ * disparador de C-B4: «el día que el PR 2B meta `rrhh_evaluaciones` o `rrhh_procesos` en
+ * `TABLAS_CON_EMPRESA`, esta unión se achica sola y la llamada deja de compilar». Ese día fue
+ * C-B1, y el disparo funcionó: `tsc` falló con `Argument of type '"rrhh_evaluaciones"' is not
+ * assignable to parameter of type 'never'`, en el sitio de llamada y con el nombre de la tabla a
+ * la vista. Por eso las tres lecturas de la foto pasan ahora por `clienteConAmbito`.
+ *
+ * Se deja declarada —y usada en el `satisfies` de abajo— en vez de borrarla, porque mientras exista
+ * dice una cosa que vale la pena seguir afirmando: que no queda NINGUNA tabla de la foto leyéndose
+ * sin ámbito. Si mañana alguien agrega una cuarta tabla sin `empresa_id` al helper, esto deja de
+ * ser `never` y el `satisfies` lo denuncia en compilación.
+ */
+type TablaSinAmbito = Exclude<TablaDeLaFoto, TablaConEmpresa>
+
+/**
+ * Ninguna tabla de la foto se lee sin ámbito, afirmado en el COMPILADOR.
+ *
+ * `[] as TablaSinAmbito[] satisfies never[]` solo compila mientras `TablaSinAmbito` sea `never`.
+ * Es la mitad que faltaba del disparador: aquella avisaba cuando una tabla SE MIGRABA, y esta avisa
+ * si alguna vuelve a entrar sin ámbito.
+ */
+const _ningunaDeLaFotoSinAmbito = [] as TablaSinAmbito[] satisfies never[]
+
+/**
+ * Cuántos ids entran en el `in` de una consulta.
+ *
+ * El `in` de PostgREST viaja en la URL, y una lista larga la desborda. El repositorio ya tiene el
+ * precedente probado en `lib/rrhh/guard.ts` (`getEmployeeIdsPorEmails`, trozos de 80); acá los ids
+ * son uuids sin comillas ni escapes, así que 200 entran de sobra. Con el tope del padrón en 2000
+ * son 10 consultas en el peor caso y UNA en el real, de unas 60 personas.
+ */
+const IDS_POR_CONSULTA = 200
 
 export type ResultadoAnalitica = DatosAnalitica & {
   detalle: DetalleAnalitica
@@ -73,10 +125,11 @@ async function saldosDeHoy(
  * Dos cerrojos, a propósito:
  *  1. Cada consulta aplica el ALCANCE (`aplicarAlcance`).
  *  2. Lo leído se filtra en memoria por el conjunto de ids de `getColaboradores(ámbito, alcance)`.
- *     `getAusenciasDelRango` y las incapacidades YA aplican el ámbito de empresa en la consulta
- *     (este filtro es su segundo cerrojo); las que pasan por `leer()` —contratos, evaluaciones y
- *     procesos— todavía NO (las migra el PR 2): con alcance `todos` en una sola empresa traerían
- *     filas de las demás, y lo único que las frena es este filtro.
+ *     Desde C-B1 este filtro es el SEGUNDO cerrojo de todas las lecturas de este archivo, sin
+ *     excepción: `getAusenciasDelRango`, las incapacidades y —desde C-A6 los contratos, desde C-B1
+ *     las evaluaciones y los procesos— aplican el ámbito de empresa en la propia consulta. Lo que
+ *     este filtro sigue haciendo SOLO él es acotar al CONJUNTO (equipo, o una persona), que no es
+ *     lo mismo que la empresa: el ámbito separa empresas, el alcance separa personas dentro de una.
  * Una lectura que falla lanza: nunca se convierte en lista vacía, porque "no hay datos" y "la
  * consulta falló" no pueden verse igual en un tablero.
  */
@@ -91,7 +144,11 @@ export async function getAnalitica(
   const personas = await getColaboradores(ambito, alcance, { incluirInactivos: true })
   const ids = idsDelConjunto(personas)
 
-  const cliente = getSupabase() as unknown as ClienteRrhh
+  // `getSupabase()` crudo YA NO SE USA en esta función, y es el resultado de C-B1: cuando las
+  // últimas dos tablas de la foto pasaron a `clienteConAmbito`, el cast a `ClienteRrhh` quedó sin
+  // un solo llamador y eslint lo denunció. Se borra en vez de silenciarlo con un `_`: una variable
+  // que abre la puerta cruda y que nadie usa es la puerta que la próxima consulta va a encontrar
+  // abierta.
   // Las incapacidades van por el cliente con ámbito, no por `leer()`: ahí el nombre de la tabla
   // viaja en una variable y el guardián de `lib/empresas/tablas.test.ts`, que es textual, no la ve.
   // Mismos filtros, mismo alcance y mismo filtro en memoria que las demás.
@@ -105,16 +162,54 @@ export async function getAnalitica(
     if (error) throw new Error(`No se pudo leer rrhh_incapacidades para la analítica: ${error.message}`)
     return soloDelConjunto((data ?? []) as unknown as (IncapacidadAnalitica & { employee_id: string })[], ids)
   }
+  // `leer` es el TROCEO y los DOS CERROJOS, no la puerta a la base: recibe `base`, que dice cómo se
+  // arma la consulta de esa tabla. Así la de contratos puede venir de `clienteConAmbito` —con el
+  // corte de empresa YA en la consulta— sin que el troceo se duplique ni se pierda. `tabla` queda
+  // para el mensaje de error y para que el parámetro siga siendo una unión cerrada y no `string`.
   const leer = async <T extends { employee_id: string }>(
-    tabla: string, columnas: string, filtrar: (q: ConsultaRrhh) => ConsultaRrhh = q => q,
+    tabla: TablaDeLaFoto, base: () => ConsultaRrhh, filtrar: (q: ConsultaRrhh) => ConsultaRrhh = q => q,
   ): Promise<T[]> => {
-    let q = cliente.from(tabla).select(columnas)
-    q = filtrar(q)
-    q = aplicarAlcance(q, alcance, 'employee_id')
-    const { data, error } = await q
-    if (error) throw new Error(`No se pudo leer ${tabla} para la analítica: ${error.message}`)
-    return soloDelConjunto((data ?? []) as unknown as T[], ids)
+    // Un conjunto vacío deja pasar NADA, nunca «sin filtro» (lib/rrhh/analitica/conjunto.ts). Sin
+    // trozos que recorrer no se hace ninguna consulta, que es la misma respuesta —cero filas— sin
+    // pagar un viaje. Lo que NO se puede hacer es saltarse el `in` porque la lista esté vacía: eso
+    // convertiría «no ve a nadie» en «ve a todos».
+    if (ids.size === 0) return []
+
+    const lista = [...ids]
+    const trozos: string[][] = []
+    for (let i = 0; i < lista.length; i += IDS_POR_CONSULTA) {
+      trozos.push(lista.slice(i, i + IDS_POR_CONSULTA))
+    }
+
+    const paginas = await Promise.all(trozos.map(async trozo => {
+      let q = base()
+      q = filtrar(q)
+      // EL CERROJO, EN LA CONSULTA. El ámbito de empresa ya viene puesto desde `base()` en las
+      // TRES tablas de la foto: contratos desde C-A6, evaluaciones y procesos desde C-B1. Lo que
+      // se agrega acá es el corte por los ids del conjunto, que YA están calculados
+      // (`getColaboradores(ámbito, alcance)` arriba): la diferencia es entre «la fila se descartó
+      // en memoria» y «la fila nunca salió de la base».
+      q = q.in('employee_id', trozo)
+      q = aplicarAlcance(q, alcance, 'employee_id')
+      const { data, error } = await q
+      if (error) throw new Error(`No se pudo leer ${tabla} para la analítica: ${error.message}`)
+      return (data ?? []) as unknown as T[]
+    }))
+
+    // El cerrojo en memoria SE QUEDA, como segundo. No es redundancia por gusto: es la red por si
+    // el `in` se pierde en una edición, y es lo único que protege si alguien agrega una lectura
+    // nueva sin acordarse del primero.
+    return soloDelConjunto(paginas.flat(), ids)
   }
+
+  // Las tres tablas de la foto se leen por el cliente con ámbito. `leerDeLaFoto` existe para que
+  // eso sea UNA línea y no tres iguales: el troceo y los dos cerrojos los sigue poniendo `leer()`.
+  // Lo que ya no existe es un camino sin ámbito, y que no exista lo sostiene el `satisfies` de
+  // arriba, no lo que diga este archivo.
+  const leerDeLaFoto = <T extends { employee_id: string }>(
+    tabla: TablaDeLaFoto, columnas: string, filtrar?: (q: ConsultaRrhh) => ConsultaRrhh,
+  ): Promise<T[]> =>
+    leer<T>(tabla, () => clienteConAmbito(ambito).tabla(tabla, columnas), filtrar)
 
   const ventanas = ventanasMensuales({ desde: desdeConsulta, hasta: rango.hasta })
   const [
@@ -124,9 +219,14 @@ export async function getAnalitica(
     Promise.all(ventanas.map(v => getAusenciasDelRango(ambito, alcance, v.desde, v.hasta))),
     getAusenciasDelRango(ambito, alcance, hoy, hoy),
     leerIncapacidades(),
-    leer<ContratoAnalitico>('rrhh_contratos', COLUMNAS_CONTRATO, q => q.eq('vigente', true)),
-    leer<EvaluacionAnalitica>('rrhh_evaluaciones', COLUMNAS_EVALUACION),
-    leer<ProcesoAnalitico>('rrhh_procesos', COLUMNAS_PROCESO, q => q.in('estado', ['abierto', 'bloqueado'])),
+    // Las columnas van explícitas en las tres, y no es decorativo: a diferencia del `leer()` de
+    // antes, `tabla()` admite omitirlas y entonces pide todas, que es justo lo que prohíbe
+    // `lib/rrhh/analitica/columnas.ts`. Ya no queda un `select(…)` escrito acá para que el guardián
+    // textual de ese archivo lo vea, así que lo que lo sostiene es una prueba de COMPORTAMIENTO en
+    // `analitica-server.test.ts`.
+    leerDeLaFoto<ContratoAnalitico>('rrhh_contratos', COLUMNAS_CONTRATO, q => q.eq('vigente', true)),
+    leerDeLaFoto<EvaluacionAnalitica>('rrhh_evaluaciones', COLUMNAS_EVALUACION),
+    leerDeLaFoto<ProcesoAnalitico>('rrhh_procesos', COLUMNAS_PROCESO, q => q.in('estado', ['abierto', 'bloqueado'])),
     getFeriados(),
     saldosDeHoy(hoy, ambito), // vacaciones: siempre la foto de hoy, no depende del periodo
   ])
@@ -157,7 +257,7 @@ export async function getAnalitica(
   }
 
   // Los nombres de departamento salen del padrón ya leído: un departamento sin nadie no aparece.
-  const nombresDepartamento = await nombresDeDepartamentos(cliente, personas.map(p => p.departamento_id))
+  const nombresDepartamento = await nombresDeDepartamentos(ambito, personas.map(p => p.departamento_id))
 
   const datos = armarAnalitica({
     hoy, rango, comparar,
@@ -201,12 +301,20 @@ export async function getAnalitica(
   return { ...datos, detalle, saldosEnError: saldosDeLaFoto.enError }
 }
 
+/**
+ * Los nombres de los departamentos que aparecen en la foto.
+ *
+ * Va por el cliente con ámbito desde el Incremento 3: `rrhh_departamentos` entró a
+ * `TABLAS_CON_EMPRESA`. Los ids ya vienen de personas leídas con ámbito, así que el filtro no
+ * cambia lo que sale — lo que cambia es que ahora el guardián lo ve, y este archivo puede seguir
+ * declarando CERO apariciones en `ARCHIVOS_EXENTOS`.
+ */
 async function nombresDeDepartamentos(
-  cliente: ClienteRrhh, ids: readonly (string | null)[],
+  ambito: Ambito, ids: readonly (string | null)[],
 ): Promise<Map<string, string>> {
   const unicos = [...new Set(ids.filter((i): i is string => !!i))]
   if (unicos.length === 0) return new Map()
-  const { data, error } = await cliente.from('rrhh_departamentos').select('id,nombre').in('id', unicos)
+  const { data, error } = await clienteConAmbito(ambito).tabla('rrhh_departamentos', 'id,nombre').in('id', unicos)
   if (error) throw new Error(`No se pudieron leer los departamentos para la analítica: ${error.message}`)
   return new Map(((data ?? []) as unknown as { id: string; nombre: string }[]).map(d => [d.id, d.nombre]))
 }

@@ -1,6 +1,8 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
-import type { ClienteRrhh } from './cliente'
+import type { ClienteRrhh, ConsultaRrhh } from './cliente'
+import type { Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { alcanzaA, aplicarAlcance, type Alcance } from './alcance'
 import {
   columnasContrato, columnasExpediente, columnasMovimiento, marcarCompensacion,
@@ -36,6 +38,26 @@ import {
  * pueden verse igual.
  */
 
+/**
+ * Lo mínimo que las dos lecturas de contratos necesitan del cliente con ÁMBITO.
+ *
+ * Declarado acá y estructural, no importado entero, por la misma razón que `ClienteRrhh`: así el
+ * doble de prueba puede ser un objeto de tres métodos en vez de implementar los nueve verbos de
+ * `ClienteConAmbito`. `clienteConAmbito(ambito)` lo satisface tal cual.
+ */
+export interface LectorDeContratos {
+  tabla(nombre: 'rrhh_contratos', columnas: string): ConsultaRrhh
+}
+
+/**
+ * Lo mismo para la bitácora. Es una interfaz APARTE y no una unión con la de contratos: cada
+ * función declara la única tabla que puede pedir, así que un `tabla('rrhh_contratos', …)` dentro
+ * de `getMovimientos` no compila. `clienteConAmbito(ambito)` satisface las dos.
+ */
+export interface LectorDeMovimientos {
+  tabla(nombre: 'rrhh_movimientos', columnas: string): ConsultaRrhh
+}
+
 /** El cliente real. El cast es el único de este archivo y vive aquí, no en cada función. */
 function clientePorDefecto(): ClienteRrhh {
   return getSupabase() as unknown as ClienteRrhh
@@ -67,16 +89,23 @@ export async function getExpediente(
 
 // ── Contratos ───────────────────────────────────────────────────────────────────
 
-/** Todos los contratos, del más reciente al más viejo. Es el historial salarial. */
+/**
+ * Todos los contratos, del más reciente al más viejo. Es el historial salarial.
+ *
+ * Recibe ÁMBITO desde el PR 2A. Antes no lo recibía y el corte de empresa vivía en el llamador —la
+ * ficha valida el id con `getColaborador(ambito, …)` antes de llegar acá—, que es la forma exacta
+ * que tenía H2. En el censo de `lib/rrhh/alcance-sin-ambito.ts` esta función era categoría (c).
+ */
 export async function getContratos(
+  ambito: Ambito,
   alcance: Alcance,
   puedeVerCompensacion: boolean,
   employeeId: string,
-  cliente: ClienteRrhh = clientePorDefecto(),
+  db: LectorDeContratos = clienteConAmbito(ambito),
 ): Promise<ContratoVisible[]> {
   if (!alcanzaA(alcance, employeeId)) return []
 
-  let q = cliente.from('rrhh_contratos').select(columnasContrato(puedeVerCompensacion))
+  let q = db.tabla('rrhh_contratos', columnasContrato(puedeVerCompensacion))
   q = q.eq('employee_id', employeeId)
   q = aplicarAlcance(q, alcance, 'employee_id')
 
@@ -96,14 +125,15 @@ export async function getContratos(
  * dos, el problema estaría en la base y no aquí.
  */
 export async function getContratoVigente(
+  ambito: Ambito,
   alcance: Alcance,
   puedeVerCompensacion: boolean,
   employeeId: string,
-  cliente: ClienteRrhh = clientePorDefecto(),
+  db: LectorDeContratos = clienteConAmbito(ambito),
 ): Promise<ContratoVisible | null> {
   if (!alcanzaA(alcance, employeeId)) return null
 
-  let q = cliente.from('rrhh_contratos').select(columnasContrato(puedeVerCompensacion))
+  let q = db.tabla('rrhh_contratos', columnasContrato(puedeVerCompensacion))
   q = q.eq('employee_id', employeeId).eq('vigente', true)
   q = aplicarAlcance(q, alcance, 'employee_id')
 
@@ -116,16 +146,25 @@ export async function getContratoVigente(
 
 // ── Movimientos ─────────────────────────────────────────────────────────────────
 
-/** La trayectoria del colaborador: ascensos, aumentos, traslados y cambios de jefatura. */
+/**
+ * La trayectoria del colaborador: ascensos, aumentos, traslados y cambios de jefatura.
+ *
+ * Recibe ÁMBITO desde C-A5, igual que las dos lecturas de contratos. Antes el corte de empresa
+ * vivía en el llamador —la ficha valida el id con `getColaborador(ambito, …)` antes de llegar
+ * acá—, que es la forma exacta que tenía H2: la ruta de impresión del contrato también "sabía"
+ * que el id venía de la ficha, hasta que alguien escribió el uuid a mano. En el censo de
+ * `lib/rrhh/alcance-sin-ambito.ts` esta función era categoría (c) y pasa a (a).
+ */
 export async function getMovimientos(
+  ambito: Ambito,
   alcance: Alcance,
   puedeVerCompensacion: boolean,
   employeeId: string,
-  cliente: ClienteRrhh = clientePorDefecto(),
+  db: LectorDeMovimientos = clienteConAmbito(ambito),
 ): Promise<MovimientoVisible[]> {
   if (!alcanzaA(alcance, employeeId)) return []
 
-  let q = cliente.from('rrhh_movimientos').select(columnasMovimiento(puedeVerCompensacion))
+  let q = db.tabla('rrhh_movimientos', columnasMovimiento(puedeVerCompensacion))
   q = q.eq('employee_id', employeeId)
   q = aplicarAlcance(q, alcance, 'employee_id')
 

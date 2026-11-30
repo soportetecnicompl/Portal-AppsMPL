@@ -2,6 +2,14 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Sobre las casillas de este archivo (nota del 2026-11-21).** Están todas sin marcar, y el
+> trabajo SÍ se hizo y se desplegó. Este plan es anterior a la regla de marcado, que se escribió
+> y se puso a prueba en `2026-11-20-frente-b-fugas.md`: al mergear una tarea se marcan sus
+> casillas en el mismo commit, y un guardián lo comprueba. No se marcan hacia atrás porque sería
+> falsa precisión — hoy nadie puede decir qué casilla se cerró con qué commit. Lo que sí hay,
+> y es lo que vale consultar, es el estado real: `docs/operacion/migraciones-corridas.md` para
+> las migraciones y `PENDIENTES.md` para los hallazgos.
+
 **Goal:** que las seis tablas del dominio de ausencias lleven `empresa_id` y que ninguna consulta sobre ellas pueda devolver una fila de otra empresa.
 
 **Architecture:** el mismo camino que el Incremento 2, ya probado: la columna entra con un `DEFAULT` temporal para que el código viejo siga funcionando entre el SQL y el merge; las 69 consultas pasan por `clienteConAmbito`; el guardián estricto prohíbe el `.from()` directo. Lo nuevo de este PR es que en RRHH hay **dos** filtros encadenados —Ámbito recorta de qué empresas, Alcance de qué personas— y que dos procesos de cron leen estas tablas a propósito sobre todo el grupo.

@@ -55,7 +55,14 @@ interface Builder extends PromiseLike<RespuestaLista> {
   upsert(filas: unknown, opciones?: { onConflict?: string; ignoreDuplicates?: boolean }): Builder
   update(cambios: unknown): Builder
   delete(): Builder
-  eq(columna: string, valor: string | number): Builder
+  /**
+   * `boolean` entra desde el Incremento 3 (los tres catálogos de RRHH): los tres se leen con
+   * `.eq('activo', true)`, que es exactamente lo que PostgREST traduce a `activo=eq.true`. Sin
+   * esto, migrar esas lecturas al cliente obligaba a escribirlas con un string `'true'` —que
+   * funciona por accidente y se lee como un error— o a dejarlas fuera del envoltorio, que es
+   * justamente lo que la migración vino a cerrar.
+   */
+  eq(columna: string, valor: string | number | boolean): Builder
   neq(columna: string, valor: string): Builder
   /** `.gte('updated_at', desde)`: el barrido de solicitudes recientes de la cola de Google Calendar. */
   gte(columna: string, valor: string): Builder
@@ -226,6 +233,35 @@ export interface ClienteConAmbito {
   borrar(nombre: TablaConEmpresa, id: string, sujeto: string, condiciones?: Condiciones): Promise<string | null>
 
   /**
+   * Lo mismo que `borrar`, y además el SQLSTATE crudo de Postgres.
+   *
+   * ── Por qué hace falta un verbo y no un parámetro ──
+   * `borrar` devuelve `string | null` y ese string sale de `errorDeEscrituraAcotada`, que mira
+   * `error.message` y DESCARTA `error.code`. Para casi todo da igual. Para un borrado que la base
+   * puede negar por una razón que el usuario tiene que entender, no: `rrhh_documentos` está
+   * referenciado con `on delete restrict` desde la amonestación que ese documento sostiene, así
+   * que borrarlo devuelve un 23503 que hay que traducir a una frase. Sin el código, la persona ve
+   * el nombre de un constraint.
+   *
+   * Esta carencia estaba DECLARADA como motivo de una exención permanente: la entrada de
+   * `lib/it-manager/actions.ts` en `ARCHIVOS_EXENTOS` dice que a `updateEmployee`/`deleteEmployee`
+   * «`falla()` necesita el `.code` crudo de Postgres … y `db.escribir`/`db.borrar` lo colapsan a
+   * un string». Este verbo cierra la mitad de borrado de esa carencia: la alternativa era abrir la
+   * PRIMERA exención permanente de pura conveniencia sobre una tabla del expediente, y además
+   * chocar con el guardián de dominio que escribió C-A6 (`lib/rrhh/ambito-expediente.test.ts`),
+   * que no lee `ARCHIVOS_EXENTOS`.
+   *
+   * `codigo` es `null` cuando no hubo error de Postgres — también cuando el rechazo es del propio
+   * envoltorio (cero filas tocadas), que no tiene código. Mismo contrato que `insertarEnEmpresa`.
+   */
+  borrarConCodigo(
+    nombre: TablaConEmpresa,
+    id: string,
+    sujeto: string,
+    condiciones?: Condiciones,
+  ): Promise<{ error: string | null; codigo: string | null }>
+
+  /**
    * Borra todo lo DERIVADO de una fila padre (p. ej. las ausencias de una solicitud). Devuelve el
    * mensaje de error, o null. Es un borrado en bloque, así que tiene tres frenos propios:
    *
@@ -298,6 +334,22 @@ export function clienteConAmbito(ambito: Ambito): ClienteConAmbito {
       error: { message: string; code?: string } | null
     }
     return { error: r.error?.message ?? null, codigo: r.error?.code ?? null, data: r.data ?? [] }
+  }
+
+  /** El delete de verdad. Lo comparten `borrar` y `borrarConCodigo`: una sola consulta, dos vistas. */
+  async function borrarEn(
+    nombre: TablaConEmpresa, id: string, sujeto: string, condiciones: Condiciones | undefined,
+  ): Promise<{ error: string | null; codigo: string | null }> {
+    validarCondiciones(nombre, condiciones)
+    const identidad = columnaDeIdentidad(nombre)
+    const r = (await aplicarAmbito(
+      conCondiciones(sb.from(nombre).delete().eq(identidad, id), condiciones),
+      ambito,
+    ).select(identidad)) as unknown as {
+      data: unknown[] | null
+      error: { message: string; code?: string } | null
+    }
+    return { error: errorDeEscrituraAcotada(r, sujeto), codigo: r.error?.code ?? null }
   }
 
   return {
@@ -390,13 +442,11 @@ export function clienteConAmbito(ambito: Ambito): ClienteConAmbito {
     },
 
     async borrar(nombre, id, sujeto, condiciones) {
-      validarCondiciones(nombre, condiciones)
-      const identidad = columnaDeIdentidad(nombre)
-      const r = (await aplicarAmbito(
-        conCondiciones(sb.from(nombre).delete().eq(identidad, id), condiciones),
-        ambito,
-      ).select(identidad)) as unknown as { data: unknown[] | null; error: { message: string } | null }
-      return errorDeEscrituraAcotada(r, sujeto)
+      return (await borrarEn(nombre, id, sujeto, condiciones)).error
+    },
+
+    async borrarConCodigo(nombre, id, sujeto, condiciones) {
+      return borrarEn(nombre, id, sujeto, condiciones)
     },
   }
 }

@@ -1,6 +1,7 @@
 'use server'
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
+import { empresaDelColaborador } from './empresa-del-colaborador'
 import { alcanzaA } from './alcance'
 import { alcanceDeEdicion, sanearContacto, sanearIdentidad } from './autoservicio'
 import { miColaboradorId, requireRrhhPerms } from './guard'
@@ -28,11 +29,28 @@ type Resultado = { error: string } | { ok: true }
  * tendría sentido dejar escribir a ciegas algo que no se puede leer.
  */
 
-/** Permiso + alcance en un solo paso. Todas las acciones empiezan por aquí. */
+/**
+ * Permiso + alcance + ÁMBITO en un solo paso. Todas las acciones empiezan por aquí.
+ *
+ * ── El corte de empresa entra en el PR 2A, y por qué faltaba ──
+ *
+ * Hasta acá `exigir` comprobaba `alcanzaA` y nada más. Con alcance `'todos'` —el de `admin_rrhh`,
+ * `analista_rrhh` y `auditor`— eso devuelve true para CUALQUIER id del grupo, así que estas cinco
+ * acciones aceptaban el `employeeId` de la petición sin mirar de qué empresa era. Era la categoría
+ * (c) del censo de `lib/rrhh/alcance-sin-ambito.ts`, y la única razón de que no fuera explotable
+ * desde la pantalla es que la ficha valida el id antes — una garantía que vive en el llamador, que
+ * es la forma exacta que tenía H2.
+ *
+ * Ahora la persona se lee POR EL ÁMBITO con `empresaDelColaborador`, el mismo helper que usan
+ * solicitudes, incapacidades, trámites y los permisos guiados. Una de otra empresa no vuelve.
+ *
+ * Devuelve además su `empresaId`: es la empresa que llevan las filas que estas acciones crean, y
+ * sale de una lectura acotada, nunca de la petición.
+ */
 async function exigir(
   employeeId: string,
   opciones: { compensacion?: boolean; borrado?: boolean } = {},
-): Promise<{ error: string } | { ok: true; email: string; ambito: Ambito }> {
+): Promise<{ error: string } | { ok: true; email: string; ambito: Ambito; empresaId: string }> {
   const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
   if (opciones.borrado ? !perms.canDelete : !perms.canEdit) {
@@ -46,7 +64,12 @@ async function exigir(
   if (!alcanzaA(alcance, employeeId)) {
     return { error: 'Ese colaborador está fuera de tu alcance' }
   }
-  return { ok: true, email, ambito }
+  // Y el ámbito, que es el corte que `alcanzaA` NO hace. El mensaje es el mismo que el de alcance
+  // a propósito: distinguir «no es de tu empresa» de «no es de tu equipo» confirma que existe.
+  const empresa = await empresaDelColaborador(clienteConAmbito(ambito), employeeId)
+  if (!empresa.ok) return { error: 'Ese colaborador está fuera de tu alcance' }
+
+  return { ok: true, email, ambito, empresaId: empresa.empresaId }
 }
 
 // ── Expediente: identidad y contacto ────────────────────────────────────────────
@@ -234,12 +257,11 @@ export async function abrirContrato(
   if (!(datos.salario_base >= 0)) return { error: 'El salario base no puede ser negativo' }
   if (!datos.fecha_inicio) return { error: 'La fecha de inicio es requerida' }
 
-  const sb = getSupabase()
+  const db = clienteConAmbito(permitido.ambito)
 
   // El anterior, para el movimiento y para poder reabrirlo si algo falla.
-  const { data: anterior, error: errorLectura } = await sb
-    .from('rrhh_contratos')
-    .select('id,salario_base,fecha_fin')
+  const { data: anterior, error: errorLectura } = await db
+    .tabla('rrhh_contratos', 'id,salario_base,fecha_fin')
     .eq('employee_id', employeeId)
     .eq('vigente', true)
     .maybeSingle()
@@ -249,64 +271,72 @@ export async function abrirContrato(
 
   // 1. Cerrar el anterior.
   if (previo) {
-    const { error } = await sb
-      .from('rrhh_contratos')
-      .update({ vigente: false, fecha_fin: previo.fecha_fin ?? datos.fecha_inicio })
-      .eq('id', previo.id)
-    if (error) return { error: `No se pudo cerrar el contrato anterior: ${error.message}` }
+    const error = await db.escribir(
+      'rrhh_contratos', previo.id,
+      { vigente: false, fecha_fin: previo.fecha_fin ?? datos.fecha_inicio },
+      'El contrato anterior',
+    )
+    if (error) return { error: `No se pudo cerrar el contrato anterior: ${error}` }
   }
 
   // 2. Abrir el nuevo. Con compensación si falla: sin esto el colaborador quedaría sin vigente.
-  const { data: nuevo, error: errorAlta } = await sb
-    .from('rrhh_contratos')
-    .insert({
-      employee_id: employeeId,
-      tipo: datos.tipo,
-      jornada: datos.jornada,
-      salario_base: datos.salario_base,
-      moneda: datos.moneda,
-      fecha_inicio: datos.fecha_inicio,
-      fecha_fin: datos.fecha_fin ?? null,
-      vigente: true,
-      notas: datos.notas ?? '',
-    })
-    .select('id')
-    .maybeSingle()
+  // La empresa es la de la PERSONA, que `exigir` resolvió con una lectura acotada.
+  const alta = await db.insertarEnEmpresa('rrhh_contratos', permitido.empresaId, {
+    employee_id: employeeId,
+    tipo: datos.tipo,
+    jornada: datos.jornada,
+    salario_base: datos.salario_base,
+    moneda: datos.moneda,
+    fecha_inicio: datos.fecha_inicio,
+    fecha_fin: datos.fecha_fin ?? null,
+    vigente: true,
+    notas: datos.notas ?? '',
+  })
+  const nuevo = alta.data[0] as { id: string } | undefined
 
-  if (errorAlta || !nuevo) {
+  if (alta.error || !nuevo) {
     if (previo) {
-      const { error: errorReapertura } = await sb
-        .from('rrhh_contratos')
-        .update({ vigente: true, fecha_fin: previo.fecha_fin })
-        .eq('id', previo.id)
+      const errorReapertura = await db.escribir(
+        'rrhh_contratos', previo.id,
+        { vigente: true, fecha_fin: previo.fecha_fin },
+        'El contrato anterior',
+      )
       if (errorReapertura) {
         return {
-          error: `No se pudo crear el contrato nuevo (${errorAlta?.message ?? 'sin datos'}) y ` +
-            `tampoco reabrir el anterior (${errorReapertura.message}). ` +
+          error: `No se pudo crear el contrato nuevo (${alta.error ?? 'sin datos'}) y ` +
+            `tampoco reabrir el anterior (${errorReapertura}). ` +
             `El colaborador quedó SIN contrato vigente: hay que corregirlo a mano.`,
         }
       }
     }
-    return { error: `No se pudo crear el contrato: ${errorAlta?.message ?? 'sin datos'}` }
+    return { error: `No se pudo crear el contrato: ${alta.error ?? 'sin datos'}` }
   }
 
   // 3. La bitácora. El contrato ya está bien; si esto falla, se avisa en vez de callarlo.
   const esAumento = previo && previo.salario_base !== datos.salario_base
-  const { error: errorMovimiento } = await sb.from('rrhh_movimientos').insert({
-    employee_id: employeeId,
-    tipo: esAumento ? 'aumento' : previo ? 'cambio_contrato' : 'ingreso',
-    fecha: datos.fecha_inicio,
-    motivo: datos.motivo ?? '',
-    salario_anterior: previo?.salario_base ?? null,
-    salario_nuevo: datos.salario_base,
-    registrado_por_email: permitido.email,
-  })
+  // La empresa es la de la PERSONA —`exigir` la resolvió con una lectura acotada—, no la activa
+  // del ámbito. El verificador de 20261121000001 exige que `rrhh_movimientos.empresa_id` coincida
+  // con la de su `employee_id`, y en la base no hay FK compuesta ni trigger que lo sostenga: lo
+  // sostiene esta línea. Además `db.insertar` lanzaría en el consolidado, donde esto funciona.
+  const { error: errorMovimiento } = await db.insertarEnEmpresa(
+    'rrhh_movimientos',
+    permitido.empresaId,
+    {
+      employee_id: employeeId,
+      tipo: esAumento ? 'aumento' : previo ? 'cambio_contrato' : 'ingreso',
+      fecha: datos.fecha_inicio,
+      motivo: datos.motivo ?? '',
+      salario_anterior: previo?.salario_base ?? null,
+      salario_nuevo: datos.salario_base,
+      registrado_por_email: permitido.email,
+    },
+  )
 
   revalidar()
   if (errorMovimiento) {
     return {
       error: `El contrato se guardó, pero no se pudo registrar el movimiento en la bitácora ` +
-        `(${errorMovimiento.message}). Un cambio de salario sin registro es un problema de ` +
+        `(${errorMovimiento}). Un cambio de salario sin registro es un problema de ` +
         `auditoría: avisá a soporte.`,
     }
   }
@@ -332,7 +362,9 @@ export async function registrarMovimiento(
   const permitido = await exigir(employeeId)
   if ('error' in permitido) return permitido
 
-  const { error } = await getSupabase().from('rrhh_movimientos').insert({
+  // La empresa de la persona, resuelta por `exigir`. Ver la nota de `abrirContrato`.
+  const db = clienteConAmbito(permitido.ambito)
+  const { error } = await db.insertarEnEmpresa('rrhh_movimientos', permitido.empresaId, {
     employee_id: employeeId,
     tipo: datos.tipo,
     fecha: datos.fecha,
@@ -341,7 +373,8 @@ export async function registrarMovimiento(
     valor_nuevo: datos.valor_nuevo ?? '',
     registrado_por_email: permitido.email,
   })
-  if (error) return { error: error.message }
+  // `insertarEnEmpresa` devuelve el mensaje ya armado, no el error crudo de Postgres.
+  if (error) return { error }
   revalidar()
   return { ok: true }
 }
@@ -451,7 +484,8 @@ export async function asignarJefe(
   const anterior = colaborador.jefe_id
   if (anterior !== jefeId) {
     const nombres = await nombresDeEmpleados(permitido.ambito, [anterior, jefeId])
-    await sb.from('rrhh_movimientos').insert({
+    // La empresa de la persona, resuelta por `exigir`. Ver la nota de `abrirContrato`.
+    await db.insertarEnEmpresa('rrhh_movimientos', permitido.empresaId, {
       employee_id: employeeId,
       tipo: 'cambio_jefatura',
       valor_anterior: anterior ? nombres.get(anterior) ?? 'jefatura anterior' : 'sin jefatura',

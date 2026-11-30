@@ -1,6 +1,5 @@
 import 'server-only'
-import { getSupabase } from '@/lib/supabase/server'
-import { aplicarAmbito, type Ambito } from '@/lib/empresas/ambito'
+import { type Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { columnasPuesto, marcarCompensacion, type PuestoBase, type PuestoCompensacion, type PuestoVisible } from './compensacion'
 import type { CentroCosto, Departamento } from './types'
@@ -46,8 +45,7 @@ export async function getDepartamentos(
   ambito: Ambito,
   opciones: { incluirInactivos?: boolean } = {},
 ): Promise<Departamento[]> {
-  let q = getSupabase().from('rrhh_departamentos').select(COLUMNAS_DEPARTAMENTO)
-  q = aplicarAmbito(q, ambito)
+  let q = clienteConAmbito(ambito).tabla('rrhh_departamentos', COLUMNAS_DEPARTAMENTO)
   if (!opciones.incluirInactivos) q = q.eq('activo', true)
   const { data, error } = await q.order('nombre')
   if (error) throw new Error(`No se pudieron leer los departamentos: ${error.message}`)
@@ -64,8 +62,7 @@ export async function getCentrosCosto(
   ambito: Ambito,
   opciones: { incluirInactivos?: boolean } = {},
 ): Promise<CentroCosto[]> {
-  let q = getSupabase().from('rrhh_centros_costo').select(COLUMNAS_CENTRO_COSTO)
-  q = aplicarAmbito(q, ambito)
+  let q = clienteConAmbito(ambito).tabla('rrhh_centros_costo', COLUMNAS_CENTRO_COSTO)
   if (!opciones.incluirInactivos) q = q.eq('activo', true)
   const { data, error } = await q.order('codigo')
   if (error) throw new Error(`No se pudieron leer los centros de costo: ${error.message}`)
@@ -91,8 +88,7 @@ export async function getPuestos(
   puedeVerCompensacion: boolean,
   opciones: { incluirInactivos?: boolean } = {},
 ): Promise<PuestoVisible[]> {
-  let q = getSupabase().from('rrhh_puestos').select(columnasPuesto(puedeVerCompensacion))
-  q = aplicarAmbito(q, ambito)
+  let q = clienteConAmbito(ambito).tabla('rrhh_puestos', columnasPuesto(puedeVerCompensacion))
   if (!opciones.incluirInactivos) q = q.eq('activo', true)
   const { data, error } = await q.order('nombre')
   if (error) throw new Error(`No se pudieron leer los puestos: ${error.message}`)
@@ -137,17 +133,24 @@ export async function contarPorDepartamento(ambito: Ambito): Promise<{
  * recibe ámbito: un conteo del padrón de otra empresa es una fuga aunque no muestre nombres.
  *
  * El cálculo entero está en lib/rrhh/puestos-resumen.ts, que es puro y tiene tests. Acá sólo se
- * traen las dos listas. `rrhh_contratos` no lleva `empresa_id` —el ámbito se aplica sobre
- * `employees`, y `resumirPuestos` cruza por `employee_id`— así que un contrato de otra empresa
- * nunca entra al cálculo porque su empleado ya quedó fuera de la lista filtrada.
+ * traen las dos listas.
+ *
+ * ── El cruce dejó de ser la defensa (PR 2A) ──
+ *
+ * Hasta el PR 2A `rrhh_contratos` no llevaba `empresa_id`, así que el ámbito se aplicaba solo
+ * sobre `employees` y lo que mantenía fuera a un contrato ajeno era el cruce por `employee_id` de
+ * `resumirPuestos`: el contrato salía de la base y se descartaba al cruzar. Funcionaba, y
+ * dependía de que nadie tocara el cruce.
+ *
+ * Ahora la tabla tiene columna propia y las dos listas se leen acotadas. El cruce sigue estando
+ * —es como se arma el resumen— pero ya no es lo que protege.
  */
 export async function getResumenPuestos(ambito: Ambito): Promise<Map<string, ResumenPuesto>> {
-  const sb = getSupabase()
   const db = clienteConAmbito(ambito)
   const qPersonas = db.tabla('employees', 'id,puesto_id').eq('status', 'active')
   const [{ data: personas, error: e1 }, { data: contratos, error: e2 }] = await Promise.all([
     qPersonas,
-    sb.from('rrhh_contratos').select('employee_id,tipo,jornada').eq('vigente', true),
+    db.tabla('rrhh_contratos', 'employee_id,tipo,jornada').eq('vigente', true),
   ])
   if (e1) throw new Error(`No se pudo leer el padrón por puesto: ${e1.message}`)
   if (e2) throw new Error(`No se pudieron leer los contratos vigentes: ${e2.message}`)

@@ -18,7 +18,10 @@ describe('actualizarPuesto: la banda salarial es compensación', () => {
   it('rechaza bandas negativas y máximos menores que el mínimo antes de escribir', () => {
     expect(bloque).toContain('no puede ser negativa')
     expect(bloque).toContain('no puede ser menor que el mínimo')
-    expect(bloque.indexOf('no puede ser menor que el mínimo')).toBeLessThan(bloque.indexOf('.update('))
+    // La escritura ya no es un `.update(` suelto: desde B3 va por `db.escribir(` (el cliente con
+    // ámbito, que además cuenta las filas tocadas). La propiedad que este test fija —validar antes
+    // de escribir— no cambió; cambió cómo se escribe la consulta.
+    expect(bloque.indexOf('no puede ser menor que el mínimo')).toBeLessThan(bloque.indexOf(".escribir('rrhh_puestos'"))
   })
 
   it('no escribe la banda si no se mandó', () => {
@@ -33,7 +36,9 @@ describe('asignarPuesto: un puesto desactivado no se asigna', () => {
 
   it('comprueba activo del destino después del «sin cambio» y antes de escribir', () => {
     const sinCambio = bloqueAsignar.indexOf('if (anterior === puestoId) return')
-    const comprueba = bloqueAsignar.indexOf(".from('rrhh_puestos').select('activo')")
+    // Antes era `.from('rrhh_puestos').select('activo')`; desde B3 el catálogo está en
+    // TABLAS_CON_EMPRESA y la lectura va por el cliente con ámbito.
+    const comprueba = bloqueAsignar.indexOf(".tabla('rrhh_puestos', 'activo')")
     const escribe = bloqueAsignar.indexOf('db.escribir(')
     expect(comprueba).toBeGreaterThan(sinCambio)
     expect(comprueba).toBeLessThan(escribe)
@@ -50,7 +55,8 @@ describe('eliminarPuesto: no borra un puesto en uso', () => {
   const bloqueEliminar = fuente.slice(ini, fuente.indexOf('// ─── Centros de costo'))
 
   it('cuenta personas y competencias ANTES de borrar', () => {
-    const borra = bloqueEliminar.indexOf('.delete()')
+    // El borrado es `db.borrar(` desde B3, no un `.delete()` suelto.
+    const borra = bloqueEliminar.indexOf(".borrar('rrhh_puestos'")
     expect(borra).toBeGreaterThan(-1)
     for (const t of ["from('employees')", "from('rrhh_competencias')"]) {
       const i = bloqueEliminar.indexOf(t)

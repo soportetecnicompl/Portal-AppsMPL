@@ -80,8 +80,9 @@ export default async function CatalogosPage() {
     getColaboradores(ambito, alcance),
     // Las políticas internas. No reciben alcance: no son la fila de nadie, aplican a todos.
     getPoliticas(),
-    // La plantilla del contrato, por lo mismo: es el texto que va a firmar todo el mundo.
-    getPlantillasContrato(),
+    // La plantilla del contrato. Desde el PR 2A es DE UNA EMPRESA: cada una puede tener la suya,
+    // con su membrete y su razón social, y el ámbito decide cuáles se ven.
+    getPlantillasContrato(ambito),
     // TODAS las vigencias, no sólo la abierta: la pantalla muestra la historia, que es la razón
     // entera de que esta tabla esté versionada.
     getParametrosIncapacidad(),

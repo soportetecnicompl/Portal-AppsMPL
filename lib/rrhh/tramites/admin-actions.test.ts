@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { ambitoUna } from '@/lib/empresas/ambito'
+import { ambitoUna, ambitoVarias } from '@/lib/empresas/ambito'
 import { almacen, doble } from './doble-supabase'
 import { MENSAJE_PROPIO, MENSAJE_SUELDO } from './estados'
 import { ANA, EMP, EMP_AISA, fila, RRHH_ID, T1 } from './fixtures'
@@ -206,6 +206,15 @@ describe('aprobarTramite', () => {
     expect(typeof (u.payload as { resuelto_el: unknown }).resuelto_el).toBe('string')
     expect(u.filtros).toEqual(expect.arrayContaining(['eq:estado=pendiente', 'eq:tipo=libre', `eq:empresa_id=${EMP}`]))
     expect(m.revalidatePath).toHaveBeenCalledWith('/portales/rrhh', 'layout')
+  })
+
+  it('en consolidado no se aprueba: rechaza antes de leer nada', async () => {
+    // Era el agujero de H7: hasta el 2026-11-21 esto aprobaba. Y aprobar es lo más irreversible
+    // del módulo —materializa días en rrhh_ausencias, gasta un número de constancia, emite un
+    // PDF— mientras la franja de arriba decía «solo lectura». Comentar, en cambio, ya se negaba.
+    m.ambito = ambitoVarias([EMP, EMP_AISA])
+    expect(await a.aprobarTramite(T1, 'Te escribo por correo')).toEqual({ ok: false, error: 'No se puede escribir en el consolidado: elegí una empresa antes de crear o modificar' })
+    expect(doble.anotaciones).toEqual([])
   })
 
   it('sin resolución se aprueba con resolución vacía', async () => {
@@ -427,6 +436,13 @@ describe('rechazarTramite', () => {
     expect(u.payload).toMatchObject({ estado: 'rechazada', resuelto_por_email: 'rrhh@mpl.hn', resolucion: 'Falta el contrato firmado' })
     expect(u.filtros).toEqual(expect.arrayContaining(['eq:estado=pendiente', `eq:empresa_id=${EMP}`]))
     expect(m.revalidatePath).toHaveBeenCalledWith('/portales/rrhh', 'layout')
+  })
+
+  it('en consolidado no se rechaza: rechaza antes de leer nada', async () => {
+    // Rechazar también escribe: el update y, en un permiso especial, el borrado de los días.
+    m.ambito = ambitoVarias([EMP, EMP_AISA])
+    expect(await a.rechazarTramite(T1, 'Falta el contrato firmado')).toEqual({ ok: false, error: 'No se puede escribir en el consolidado: elegí una empresa antes de crear o modificar' })
+    expect(doble.anotaciones).toEqual([])
   })
 
   it.each(['constancia_sin_sueldo', 'permiso_especial'] as const)('%s se puede rechazar', async tipo => {

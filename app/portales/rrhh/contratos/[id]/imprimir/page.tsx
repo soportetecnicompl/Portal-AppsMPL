@@ -16,16 +16,19 @@ import { BotonImprimir } from '@/components/rrhh/boton-imprimir'
  * guardado— para llegar al mismo resultado que "Guardar como PDF" del diálogo de impresión.
  *
  * ── El permiso ──
- * `getContratoDocumento` exige alcance Y compensación: el texto lleva el salario adentro. Sin eso
- * esta ruta sería la puerta de atrás al sueldo que el resto del módulo protege por columnas.
+ * `getContratoDocumento` exige ámbito, alcance Y compensación: el texto lleva el salario adentro
+ * y la razón social de la empresa. Sin los tres, esta ruta sería la puerta de atrás al sueldo que
+ * el resto del módulo protege por columnas — y hasta el 2026-11-21 lo fue: faltaba el ámbito, y
+ * `alcanzaA` con alcance 'todos' devuelve true para cualquier id, así que con el UUID de un
+ * contrato de otra empresa salía el documento entero.
  */
 export default async function ImprimirContratoPage({
   params,
 }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const { perms, alcance } = await requireRrhhPerms()
+  const { perms, alcance, ambito } = await requireRrhhPerms()
 
-  const documento = await getContratoDocumento(alcance, perms.canSeeCompensation, id)
+  const documento = await getContratoDocumento(ambito, alcance, perms.canSeeCompensation, id)
   // notFound y no un mensaje de "sin permiso": para quien está fuera de su alcance, ese contrato
   // no existe. Distinguir "no existe" de "existe y no podés verlo" filtra información.
   if (!documento) notFound()

@@ -99,6 +99,22 @@ describe('crearTramite', () => {
     expect(m.revalidatePath).toHaveBeenCalledWith('/portales/rrhh', 'layout')
   })
 
+  it('en consolidado no se crea: rechaza antes de leer nada', async () => {
+    // Hasta el 2026-11-21 esto creaba el trámite. Con `insertarEnEmpresa` funcionaba —la empresa
+    // salía de la ficha de la persona— pero la franja de arriba decía «solo lectura».
+    m.ambito = ambitoVarias([EMP, EMP_AISA])
+    expect(await a.crearTramite(LIBRE, null)).toEqual({ ok: false, error: 'No se puede escribir en el consolidado: elegí una empresa antes de crear o modificar' })
+    expect(doble.anotaciones).toEqual([])
+  })
+
+  it('en consolidado tampoco se comprueba el adjunto: no se paga ninguna lectura', async () => {
+    // El cerrojo va ANTES del bloque del adjunto, que consulta el bucket y la tabla de documentos.
+    m.ambito = ambitoVarias([EMP, EMP_AISA])
+    expect((await a.crearTramite(LIBRE, ADJUNTO)).ok).toBe(false)
+    expect(doble.anotaciones).toEqual([])
+    expect(almacen.listados).toEqual([])
+  })
+
   it('crear un trámite avisa a RRHH sin asunto ni descripción', async () => {
     const r = await a.crearTramite({ tipo: 'libre', asunto: 'ASUNTO-X', descripcion: 'DESC-X' }, null)
     await esperarAvisos()
@@ -252,6 +268,16 @@ describe('crearUrlAdjuntoTramite', () => {
     }
   })
 
+  it('en consolidado no se prepara la subida: el bucket no se toca', async () => {
+    // Es el primer paso de crear un trámite. Dejar subir el archivo para rechazar el trámite
+    // después deja basura en el bucket y hace creer que faltó poco.
+    m.ambito = ambitoVarias([EMP, EMP_AISA])
+    expect(await a.crearUrlAdjuntoTramite('nota.pdf', 'application/pdf', 1000)).toEqual({
+      ok: false, error: 'No se puede escribir en el consolidado: elegí una empresa antes de crear o modificar',
+    })
+    expect(almacen.urlsDeSubida).toEqual([])
+  })
+
   it('un nombre con barras no cambia la carpeta', async () => {
     const r = await a.crearUrlAdjuntoTramite(`../${BETO}/nota.pdf`, 'application/pdf', 1000)
     expect(r.ok).toBe(true)
@@ -284,6 +310,13 @@ describe('cancelarTramite', () => {
     expect(await a.cancelarTramite('no-es-uuid')).toEqual(NO_EXISTE)
     expect(doble.escriturasHechas()).toEqual([])
     expect(almacen.borrados).toEqual([])
+  })
+
+  it('en consolidado no se cancela: rechaza antes de leer nada', async () => {
+    m.ambito = ambitoVarias([EMP, EMP_AISA])
+    doble.lecturas.set('rrhh_tramites', { data: [fila()], error: null })
+    expect(await a.cancelarTramite(T1)).toEqual({ ok: false, error: 'No se puede escribir en el consolidado: elegí una empresa antes de crear o modificar' })
+    expect(doble.anotaciones).toEqual([])
   })
 
   it('ajeno e inexistente hacen la misma única lectura', async () => {

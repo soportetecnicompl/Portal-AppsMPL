@@ -434,6 +434,39 @@ describe('db.borrar', () => {
     const db = clienteConAmbito(ambitoUna('e-1'))
     expect(await db.borrar(ASSETS, 'a-ajeno', 'Ese equipo')).toBe('Ese equipo no existe o está fuera de tu ámbito')
   })
+
+  /**
+   * ── El verbo gemelo, y por qué su prueba es de COMPORTAMIENTO ──
+   *
+   * `borrarConCodigo` existe por una sola razón: devolver el SQLSTATE que `borrar` colapsa a un
+   * mensaje. Un `rrhh_documentos` referenciado con `on delete restrict` desde la amonestación que
+   * sostiene devuelve 23503, y sin el código la persona lee el nombre de un constraint.
+   *
+   * Durante un rato lo único que vigilaba eso fueron dos `toContain` sobre el fuente de la acción.
+   * No alcanzaban: devolver `codigo: null` acá —o sea, volver este verbo indistinguible de
+   * `borrar`— dejaba la suite ENTERA en verde. Un test que mira el texto del llamador prueba que
+   * el llamador pide el código; no prueba que el código salga.
+   */
+  it('borrarConCodigo devuelve el SQLSTATE, con la misma consulta acotada que borrar', async () => {
+    // El literal va en una variable: `BuilderFalso` declara el error sin `code` y el chequeo de
+    // propiedades de más solo pega sobre un objeto literal pasado directo (igual que el de
+    // `insertarEnEmpresa` más arriba).
+    const respuesta = { data: null, error: { message: 'violates foreign key constraint "x_fkey"', code: '23503' } }
+    builder = new BuilderFalso(respuesta)
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    expect(await db.borrarConCodigo(ASSETS, 'a-1', 'Ese equipo'))
+      .toEqual({ error: 'violates foreign key constraint "x_fkey"', codigo: '23503' })
+    expect(builder.llamadas).toEqual(['delete()', 'eq(id,a-1)', 'eq(empresa_id,e-1)', 'select(id)'])
+  })
+
+  it('borrarConCodigo: sin error de Postgres no hay código, tampoco cuando rechaza el envoltorio', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    expect(await db.borrarConCodigo(ASSETS, 'a-1', 'Ese equipo')).toEqual({ error: null, codigo: null })
+    // Cero filas es un rechazo del envoltorio, no de Postgres: hay mensaje y no hay código.
+    builder = new BuilderFalso({ data: [], error: null })
+    expect(await db.borrarConCodigo(ASSETS, 'a-ajeno', 'Ese equipo'))
+      .toEqual({ error: 'Ese equipo no existe o está fuera de tu ámbito', codigo: null })
+  })
 })
 
 // Las condiciones extra existen para las escrituras que dependen del ESTADO de la fila (el Pulse:

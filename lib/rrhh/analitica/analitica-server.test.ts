@@ -1,23 +1,35 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { alcanceEquipo, alcanceTodos } from '../alcance'
 import { ambitoUna, ambitoVarias } from '@/lib/empresas/ambito'
 import type { Empresa } from '@/lib/empresas/types'
 import { getAnalitica, type ContextoAnalitica, type ParametrosAnalitica } from './analitica-server'
-import { COLUMNAS_PROHIBIDAS } from './columnas'
+import { COLUMNAS_CONTRATO, COLUMNAS_EVALUACION, COLUMNAS_PROCESO, COLUMNAS_PROHIBIDAS } from './columnas'
 
 /**
  * El doble cerrojo de alcance de `getAnalitica`, EJERCITADO.
  *
- * `getAusenciasDelRango` y las incapacidades ya aplican el ámbito de empresa en la consulta, así que
- * para ellas este filtro en memoria es un segundo cerrojo. Las tablas satélite que pasan por el
- * helper `leer()` (contratos, evaluaciones y procesos; las migra el PR 2) todavía NO lo aplican: con
- * alcance `todos` en una sola empresa traen filas de las demás. Lo que las frena es
- * `soloDelConjunto` (y el `continue` del bucle de saldos), y quitar cualquiera de los dos no rompe
- * ningún otro test.
+ * Desde C-B1 TODAS las lecturas de este archivo aplican el ámbito de empresa en la consulta
+ * —`getAusenciasDelRango`, las incapacidades, los contratos (C-A6) y las dos tablas satélite,
+ * evaluaciones y procesos (C-B1)—, así que el filtro en memoria es en todas el SEGUNDO cerrojo.
+ * Lo que ese segundo cerrojo hace solo él es acotar al CONJUNTO de personas del alcance:
+ * `soloDelConjunto` (y el `continue` del bucle de saldos), y quitar cualquiera de los dos no
+ * rompe ningún otro test.
  *
  * Por eso cada lectura devuelve, además de las filas de las personas del alcance, filas de una
- * persona AJENA (`x9`). El doble de Supabase ignora los filtros a propósito: así lo único que
+ * persona AJENA (`x9`). El doble de Supabase ignora los filtros a propósito: con él, lo único que
  * separa a `x9` de las cifras es el filtro en memoria que este archivo defiende.
+ *
+ * ── Desde B4 hay DOS cerrojos, y los dos se prueban acá ──
+ *
+ * El helper `leer()` acota ahora por `in('employee_id', …)` EN LA CONSULTA, con los ids del
+ * conjunto que ya estaban calculados. O sea que la frase de arriba dejó de describir el código y
+ * pasó a describir el DOBLE: contra la base de verdad, las filas de `x9` ya no salen. Los tests de
+ * `x9` se quedan igual y siguen valiendo —fijan el segundo cerrojo, el que protege si el primero
+ * se pierde en una edición—, y abajo se suman los que fijan el primero: que cada lectura pide el
+ * `in`, que la lista se trocea sin perder ni repetir ids, y que el orden de los dos cerrojos no se
+ * puede invertir ni borrar.
  */
 
 const HOY = '2026-05-20'
@@ -35,6 +47,8 @@ const estado = vi.hoisted(() => ({
   getSaldosDelPadron: vi.fn(),
   /** Cada filtro que se encadenó a una consulta, para afirmar el ámbito y el alcance de una lectura. */
   llamadas: [] as { tabla: string; metodo: string; args: unknown[] }[],
+  /** Lo que devuelve `getColaboradores`: el conjunto. Variable, para poder forzar el troceo. */
+  padron: [] as unknown[],
 }))
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -55,12 +69,7 @@ vi.mock('@/lib/supabase/server', () => ({
   }),
 }))
 
-vi.mock('../queries', () => ({
-  getColaboradores: async () => [
-    persona('e1', 'Ana', 'Pérez'),
-    persona('e2', 'Luis', 'Mejía'),
-  ],
-}))
+vi.mock('../queries', () => ({ getColaboradores: async () => estado.padron }))
 
 vi.mock('../solicitudes', () => ({
   getAusenciasDelRango: async (_ambito: unknown, _a: unknown, desde: string, hasta: string) =>
@@ -98,6 +107,7 @@ const saldo = (disponible: number) => ({ saldo: { disponible, detalle: [] } })
 function cargar(conAjenos: boolean) {
   estado.errores = {}
   estado.llamadas = []
+  estado.padron = [persona('e1', 'Ana', 'Pérez'), persona('e2', 'Luis', 'Mejía')]
   estado.getSaldosDelPadron.mockClear()
   estado.errorDeSaldos = null
   estado.filas = {
@@ -232,6 +242,171 @@ describe('getAnalitica — las incapacidades se leen con ámbito Y con alcance',
   it('consolidado: la lista explícita de empresas, nunca «sin filtro»', async () => {
     await getAnalitica({ ...ctxTodos(), ambito: ambitoVarias(['emp1', 'emp2']) }, params)
     expect(filtrosDeIncapacidades()).toContain('in:empresa_id=["emp1","emp2"]')
+  })
+})
+
+describe('getAnalitica — las tres tablas de la foto se leen CON ámbito (C-A6 y C-B1)', () => {
+  /**
+   * Lo que C-A6 compra, afirmado donde se puede afirmar: en la CONSULTA.
+   *
+   * Hasta C-A6 `rrhh_contratos` salía por `cliente.from(tabla)` con el nombre en una variable, y
+   * hasta C-B1 salían así también `rrhh_evaluaciones` y `rrhh_procesos`: ningún guardián textual las
+   * veía y el corte de empresa no viajaba a la base. Un test que lea el fuente no sirve para fijar
+   * esto —prueba que el llamador PIDE algo, nunca que salga—, y el guardián de dominio de
+   * `ambito-expediente.test.ts` tampoco: su aserción sobre este archivo ya pasaba ANTES, porque la
+   * tabla nunca estuvo escrita. Lo único que distingue «se lee con el ámbito del llamador» de «se
+   * lee con cualquier ámbito» es mirar los filtros que recibió la consulta, como ya hace el bloque
+   * de incapacidades de arriba.
+   *
+   * Las tres juntas y no solo contratos: el PR 2B les dio `empresa_id` a evaluaciones y procesos, y
+   * lo que hizo que se migraran ese mismo día no fue el plan sino el compilador —el tipo derivado
+   * `Exclude<TablaDeLaFoto, TablaConEmpresa>` se volvió `never` y la llamada dejó de compilar—. Un
+   * tipo que avisa no es una prueba de que el dato salga filtrado; esto sí.
+   */
+  const DE_LA_FOTO = [
+    { tabla: 'rrhh_contratos', columnas: COLUMNAS_CONTRATO },
+    { tabla: 'rrhh_evaluaciones', columnas: COLUMNAS_EVALUACION },
+    { tabla: 'rrhh_procesos', columnas: COLUMNAS_PROCESO },
+  ] as const
+
+  const filtrosDe = (tabla: string) => estado.llamadas
+    .filter(l => l.tabla === tabla && l.metodo !== 'select')
+    .map(l => `${l.metodo}:${l.args[0]}=${JSON.stringify(l.args[1] ?? null)}`)
+
+  const columnasDe = (tabla: string) => estado.llamadas
+    .filter(l => l.tabla === tabla && l.metodo === 'select')
+    .map(l => l.args[0])
+
+  it.each(DE_LA_FOTO)('$tabla: una empresa, el filtro va en la consulta junto al del conjunto', async ({ tabla }) => {
+    await getAnalitica(ctxTodos(), params)
+    expect(filtrosDe(tabla)).toEqual(expect.arrayContaining([
+      'eq:empresa_id="emp1"',
+      'in:employee_id=["e1","e2"]',
+    ]))
+  })
+
+  it.each(DE_LA_FOTO)('$tabla: consolidado, la lista explícita de empresas y nunca «sin filtro»', async ({ tabla }) => {
+    await getAnalitica({ ...ctxTodos(), ambito: ambitoVarias(['emp1', 'emp2']) }, params)
+    expect(filtrosDe(tabla)).toContain('in:empresa_id=["emp1","emp2"]')
+  })
+
+  it('el filtro propio de cada lectura sigue yendo, además del de empresa', async () => {
+    // Que la consulta cambie de puerta no puede perder lo que la consulta pedía.
+    await getAnalitica(ctxTodos(), params)
+    expect(filtrosDe('rrhh_contratos')).toContain('eq:vigente=true')
+    expect(filtrosDe('rrhh_procesos')).toContain('in:estado=["abierto","bloqueado"]')
+  })
+
+  it.each(DE_LA_FOTO)('$tabla: pide las columnas nombradas, nunca todas', async ({ tabla, columnas }) => {
+    // `tabla()` admite omitir las columnas y entonces pide `*`; el `leer()` de antes las exigía. Sin
+    // esta prueba, borrar ese argumento no rompe nada: `tsc` pasa, y el guardián de
+    // `columnas.test.ts` tampoco lo ve, porque busca un `select('*')` ESCRITO en este archivo y con
+    // el envoltorio ya no hay ninguno.
+    await getAnalitica(ctxTodos(), params)
+    expect(columnasDe(tabla)).toEqual([columnas])
+    for (const prohibida of COLUMNAS_PROHIBIDAS) {
+      expect(columnasDe(tabla).join(','), prohibida).not.toContain(prohibida)
+    }
+  })
+})
+
+describe('getAnalitica — el conjunto va en la CONSULTA, no solo en memoria (B4)', () => {
+  const TABLAS = ['rrhh_contratos', 'rrhh_evaluaciones', 'rrhh_procesos'] as const
+
+  /** Los `in('employee_id', …)` que recibió cada consulta a esa tabla, en orden. */
+  const idsPedidos = (tabla: string) => estado.llamadas
+    .filter(l => l.tabla === tabla && l.metodo === 'in' && l.args[0] === 'employee_id')
+    .map(l => l.args[1] as string[])
+
+  it.each(TABLAS)('%s se pide acotada a los ids del conjunto', async tabla => {
+    await getAnalitica(ctxTodos(), params)
+    expect(idsPedidos(tabla)).toEqual([['e1', 'e2']])
+  })
+
+  it('el filtro de alcance sigue yendo además del conjunto', async () => {
+    // Los dos filtros, no uno en lugar del otro: el conjunto sale de `getColaboradores(ámbito,
+    // alcance)` y el alcance se vuelve a aplicar sobre la consulta. Con equipo, `aplicarAlcance`
+    // agrega su propio `in('employee_id', …)`, así que son DOS.
+    await getAnalitica(ctxEquipo(), params)
+    expect(idsPedidos('rrhh_contratos').length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('con más ids que el tamaño de trozo, la lista se parte sin perder ni repetir ninguno', async () => {
+    // El riesgo del troceo es que la analítica muestre MENOS de lo que hay, y eso no se ve: un
+    // tablero con menos contratos parece un tablero correcto. Lo que se afirma es lo que se PIDIÓ
+    // —el doble ignora el `in`, así que las filas devueltas no distinguirían unión de duplicado—:
+    // que los trozos cubren el conjunto EXACTAMENTE, sin solapes ni huecos.
+    const muchos = Array.from({ length: 450 }, (_, i) => persona(`p${i}`, 'N', String(i)))
+    estado.padron = muchos
+    estado.llamadas = []
+
+    await getAnalitica(ctxTodos(), params)
+
+    for (const tabla of TABLAS) {
+      const trozos = idsPedidos(tabla)
+      expect(trozos.map(t => t.length), tabla).toEqual([200, 200, 50])
+      const union = trozos.flat()
+      expect(new Set(union).size, `${tabla}: hay ids repetidos entre trozos`).toBe(union.length)
+      expect([...union].sort(), tabla).toEqual(muchos.map(p => p.id).sort())
+    }
+  })
+
+  it('un conjunto vacío no lee nada: NO se interpreta como «sin filtro»', async () => {
+    estado.padron = []
+    estado.llamadas = []
+
+    const r = await getAnalitica(ctxTodos(), params)
+
+    for (const tabla of TABLAS) {
+      expect(estado.llamadas.filter(l => l.tabla === tabla), tabla).toEqual([])
+    }
+    expect(r.contratos.evaluaciones).toEqual({ borrador: 0, enviada: 0, firmada: 0 })
+  })
+})
+
+describe('getAnalitica — el doble cerrojo, leído del fuente', () => {
+  /** Sin comentarios: lo que un comentario nombre no se ejecuta. Convención del repo. */
+  const codigo = readFileSync(join(__dirname, 'analitica-server.ts'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/[^\n]*$/gm, '')
+  const abre = codigo.indexOf('const leer = async')
+  // El cierre de la ventana cambió en C-B1, y NO es cosmético. Hasta entonces terminaba en
+  // `const ventanas =`, con `leerSinAmbito` —que decía `tabla: TablaSinAmbito`— adentro. C-B1 borró
+  // ese helper y puso en su lugar `leerDeLaFoto`, cuya firma dice `tabla: TablaDeLaFoto`: la misma
+  // aguja que el último caso de este describe busca. Desde ese momento la aserción pasaba a
+  // satisfacerse con el helper equivocado. MEDIDO: con la ventana vieja, aflojar el parámetro de
+  // `leer()` a `string` dejaba el caso en VERDE. Ahora la ventana es solo el cuerpo de `leer()` y
+  // esa misma mutación lo pone en rojo.
+  const cierra = codigo.indexOf('const leerDeLaFoto')
+  const cuerpoDeLeer = codigo.slice(abre, cierra)
+
+  it('el helper existe y se encontró su cuerpo', () => {
+    // Sin esto, todo lo de abajo pasaría por vacío si el helper cambiara de nombre. Los dos
+    // extremos se afirman por separado: un `indexOf` que da -1 no recorta nada, RECORTA AL REVÉS.
+    expect(abre, 'no se encontró `const leer = async`').toBeGreaterThan(-1)
+    expect(cierra, 'no se encontró `const leerDeLaFoto`, que es donde cierra la ventana').toBeGreaterThan(abre)
+    expect(cuerpoDeLeer.length).toBeGreaterThan(200)
+  })
+
+  it('el `in` del conjunto va ANTES de aplicarAlcance', () => {
+    const elIn = cuerpoDeLeer.indexOf("q.in('employee_id'")
+    const elAlcance = cuerpoDeLeer.indexOf('aplicarAlcance(')
+    expect(elIn, 'el helper ya no acota por los ids del conjunto en la consulta').toBeGreaterThan(-1)
+    expect(elAlcance).toBeGreaterThan(-1)
+    expect(elIn).toBeLessThan(elAlcance)
+  })
+
+  it('el cerrojo en memoria NO se fue al poner el de la consulta', () => {
+    // Los dos, siempre. El de la consulta es el que impide que el dato salga de la base; el de
+    // memoria es la red por si el primero se pierde en una edición, y lo único que protegería una
+    // lectura nueva que naciera sin acordarse del primero.
+    expect(cuerpoDeLeer, 'se borró soloDelConjunto creyendo que el `in` alcanza').toContain('soloDelConjunto(')
+  })
+
+  it('el helper solo acepta las tres tablas de la foto, como unión cerrada', () => {
+    // No lo ve el guardián textual (la tabla viaja en una variable), pero convierte «agregar una
+    // cuarta tabla» en un error de compilación en vez de un cambio invisible.
+    expect(codigo).toContain("type TablaDeLaFoto = 'rrhh_contratos' | 'rrhh_evaluaciones' | 'rrhh_procesos'")
+    expect(cuerpoDeLeer, 'el parámetro volvió a ser `string`').toContain('tabla: TablaDeLaFoto')
   })
 })
 

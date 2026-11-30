@@ -150,10 +150,12 @@ export async function adjuntarBoleta(
   const verificado = await verificarObjetoSubido(datos.storagePath, datos.bytes, datos.tipoMime)
   if (!verificado.ok) return { ok: false, error: verificado.error }
 
-  const sb = getSupabase()
-  const { data, error } = await sb
-    .from('rrhh_documentos')
-    .insert({
+  // `insertar` y no `insertarEnEmpresa`: acá la empresa del ámbito ES la de la fila. El
+  // consolidado ya se rechazó arriba, así que el ámbito es de UNA empresa; la incapacidad se leyó
+  // CON ese ámbito (`getIncapacidad(ambito, …)` en `exigirBoleta`), y su persona es de esa misma
+  // empresa. No hay nada que resolver que el ámbito no diga ya.
+  const { error, data } = await clienteConAmbito(permitido.ambito)
+    .insertar('rrhh_documentos', {
       employee_id: permitido.employeeId,
       // Escrito acá y no recibido: es lo que impide que este camino sirva para subir un contrato,
       // una amonestación o cualquier otro tipo al expediente.
@@ -165,13 +167,12 @@ export async function adjuntarBoleta(
       fecha_emision: datos.fechaEmision ?? null,
       subido_por_email: permitido.email,
     })
-    .select('id')
-    .maybeSingle()
 
-  if (error || !data) {
-    return { ok: false, error: `No se pudo registrar la boleta: ${error?.message ?? 'sin datos'}` }
+  const creado = data[0] as { id: string } | undefined
+  if (error || !creado) {
+    return { ok: false, error: `No se pudo registrar la boleta: ${error ?? 'sin datos'}` }
   }
-  const documentoId = (data as { id: string }).id
+  const documentoId = creado.id
 
   // `escribir` acota por empresa y cuenta las filas: una incapacidad fuera del ámbito no se liga
   // y lo dice, en vez de contestar «listo» con la boleta suelta en el expediente.

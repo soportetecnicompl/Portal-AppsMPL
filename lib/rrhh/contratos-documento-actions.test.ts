@@ -4,8 +4,17 @@ import { readFileSync } from 'node:fs'
 /**
  * Propiedades estructurales de las acciones del contrato.
  *
- * Ninguna se puede probar con un test de comportamiento en este repo —no hay doble de Supabase— y
- * todas fallan en silencio si se rompen:
+ * ── Qué quedó acá y qué se fue (PR 2A) ──
+ *
+ * Este archivo decía «ninguna se puede probar con un test de comportamiento en este repo —no hay
+ * doble de Supabase—». Eso dejó de ser cierto: `lib/rrhh/contratos-documento-ambito.test.ts`
+ * ejercita las tres acciones contra el doble compartido y comprueba lo que ESCRIBEN. Todo lo que
+ * se pueda probar así se prueba allá, porque un test estructural pasa en verde sobre código que
+ * nunca se ejecutó.
+ *
+ * Lo que se queda acá son las propiedades que no tienen forma de comportamiento observable: reglas
+ * sobre CÓMO está escrita la acción —qué decide antes de qué, con qué se decide— que fallan en
+ * silencio si se rompen porque el resultado sigue siendo el mismo hasta el día que no lo es:
  *
  *   1. **Sólo el titular firma.** Si `firmarContrato` pasara a apoyarse en el alcance, firmar
  *      seguiría funcionando y RRHH —que alcanza a todos— podría firmar por cualquiera. "Firmado"
@@ -104,9 +113,20 @@ describe('las acciones del contrato como documento', () => {
     expect(codigo(bloque('firmarContrato'))).toMatch(/puedeFirmar\(/)
   })
 
-  /** Entre leer y escribir alguien pudo firmarlo: sin esto la segunda firma pisa la primera. */
-  it('firmar escribe condicionado al estado enviado', () => {
-    expect(codigo(bloque('firmarContrato'))).toMatch(/\.eq\('estado',\s*'enviado'\)/)
+  /**
+   * Entre leer y escribir alguien pudo firmarlo: sin esto la segunda firma pisa la primera.
+   *
+   * La propiedad no cambió con el PR 2A, cambió cómo se escribe la consulta: la condición dejó de
+   * ser un `.eq('estado', 'enviado')` encadenado a mano y pasa a ser la condición extra de
+   * `db.escribir`, que la pone en el WHERE Y cuenta las filas tocadas. Lo que garantizaba el
+   * `.select('id')` suelto —que cero filas no se reporte como éxito— ahora lo garantiza el
+   * envoltorio, y lo prueba `lib/empresas/cliente.test.ts` una vez para todas.
+   */
+  it('firmar escribe condicionado al estado enviado, por el cliente con ámbito', () => {
+    const cuerpo = codigo(bloque('firmarContrato'))
+    expect(cuerpo, 'la escritura volvió a un .update() suelto').toContain('db.escribir(')
+    expect(cuerpo, 'se perdió la condición de carrera').toMatch(/\{\s*estado:\s*'enviado'\s*\}/)
+    expect(cuerpo).toContain("'rrhh_contratos_documento'")
   })
 
   /** La plantilla es el contrato que va a firmar todo el mundo: no la edita quien ve un equipo. */

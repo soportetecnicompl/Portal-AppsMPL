@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { alcanceEquipo, alcanceTodos, type Alcance } from '@/lib/rrhh/alcance'
+import { ambitoUna } from '@/lib/empresas/ambito'
 import { almacen, doble } from './doble-supabase'
-import { ANA, DOC, T1 } from './fixtures'
+import { ANA, DOC, EMP, T1 } from './fixtures'
 
 /**
  * Los documentos nacidos de un trámite (el adjunto de una solicitud libre, la constancia emitida) no
@@ -17,6 +18,9 @@ const m = vi.hoisted(() => ({
   canDelete: true,
   alcance: null as unknown,
 }))
+
+/** El ámbito es el de una empresa: lo que se prueba acá es el corte por TRÁMITE, no el de empresa. */
+const AMBITO = ambitoUna(EMP)
 vi.mock('@/lib/supabase/server', async () => {
   const { supabaseFalso } = await import('./doble-supabase')
   return { getSupabase: () => supabaseFalso }
@@ -26,6 +30,9 @@ vi.mock('@/lib/rrhh/guard', () => ({
     email: 'jefa@mpl.hn',
     perms: { role: m.role, canEdit: m.canEdit, canDelete: m.canDelete },
     alcance: m.alcance,
+    // Desde el PR 2A las acciones de documentos sacan el ámbito del guard: sin él,
+    // `clienteConAmbito(undefined)` revienta y caen todos los casos de este archivo de golpe.
+    ambito: AMBITO,
   }),
 }))
 vi.mock('next/cache', () => ({ revalidatePath: m.revalidatePath }))
@@ -44,16 +51,18 @@ beforeEach(() => {
   m.alcance = alcanceTodos()
   m.revalidatePath.mockClear()
   doble.lecturas.set('rrhh_documentos', { data: [DE_TRAMITE], error: null })
+  // `exigir` resuelve la empresa de la persona con `empresaDelColaborador` antes de tocar nada.
+  doble.lecturas.set('employees', { data: [{ empresa_id: EMP }], error: null })
 })
 
 describe('los documentos de un trámite no salen por el expediente', () => {
   it('getDocumentos excluye los documentos de trámites en la consulta', async () => {
-    await getDocumentos(alcanceTodos(), ANA)
+    await getDocumentos(AMBITO, alcanceTodos(), ANA)
     expect(doble.de('rrhh_documentos', 'select')[0]!.filtros).toContain('is:tramite_id=null')
   })
 
   it('el tablero de vencimientos tampoco los trae', async () => {
-    await getVencimientos(alcanceTodos())
+    await getVencimientos(AMBITO, alcanceTodos())
     expect(doble.de('rrhh_documentos', 'select')[0]!.filtros).toContain('is:tramite_id=null')
   })
 
@@ -86,7 +95,7 @@ describe('una jefatura con la persona en su equipo', () => {
   })
 
   it('no ve el documento del trámite en la lista de la ficha', async () => {
-    await getDocumentos(m.alcance as Alcance, ANA)
+    await getDocumentos(AMBITO, m.alcance as Alcance, ANA)
     const select = doble.de('rrhh_documentos', 'select')
     expect(select).toHaveLength(1)
     expect(select[0]!.filtros).toContain('is:tramite_id=null')

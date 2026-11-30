@@ -1,7 +1,9 @@
 'use server'
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { alcanzaA } from './alcance'
+import { empresaDelColaborador } from './empresa-del-colaborador'
 import { requireRrhhPerms } from './guard'
 import { validarBeneficiarios, type DependienteBase } from './detalle'
 
@@ -16,15 +18,49 @@ type Resultado = { error: string } | { ok: true }
  * Ninguna es compensación, así que ninguna pide `canSeeCompensation` — solo `canEdit` y el
  * alcance. Y como en el resto del módulo, cada acción llama al guard antes de tocar la base:
  * una server action es un endpoint HTTP y el layout no la protege.
+ *
+ * ── Las tres tablas NO llevan `empresa_id`, y el corte de empresa igual tiene que existir ──
+ * `rrhh_dependientes`, `rrhh_educacion` y `rrhh_historial_laboral` viajan con la PERSONA, no con
+ * la empresa: los hijos de alguien y el empleo que tuvo antes de entrar al grupo no cambian
+ * porque lo trasladen de MPL a AISA. Por eso quedaron fuera de `TABLAS_CON_EMPRESA` y de la
+ * migración 20261121000001 (es la decisión D2, y `lib/empresas/tablas.ts` la fija con un test).
+ *
+ * Que la tabla no lleve empresa no quiere decir que la ESCRITURA no tenga que acotarse. El corte
+ * que falta no está en la fila: está en la PERSONA. Por eso `exigir` lo pone acá abajo.
+ */
+
+/**
+ * El guard de las siete acciones del detalle: permiso, alcance y ÁMBITO.
+ *
+ * ── El hueco que cierra (C-A5) ──
+ * Hasta acá `exigir` comprobaba `canEdit`/`canDelete` y `alcanzaA(alcance, employeeId)`, y nada
+ * más. `alcanzaA` con alcance `'todos'` —el de `admin_rrhh`, `analista_rrhh` y `auditor`—
+ * devuelve TRUE PARA CUALQUIER ID del grupo, porque recorta de qué PERSONAS son las filas y no de
+ * qué EMPRESAS. Resultado: un `admin_rrhh` cuyo ámbito es AISA podía agregar, editar y borrar
+ * dependientes, estudios y empleos anteriores en la ficha de alguien de MPL Asesores con sólo
+ * conocer su uuid. Ninguna de las tres tablas tiene `empresa_id`, así que no había consulta
+ * acotada que lo frenara después.
+ *
+ * El corte es el mismo que usan solicitudes, incapacidades, trámites, documentos y el expediente:
+ * resolver la persona POR EL ÁMBITO antes de tocar nada. `empresaDelColaborador` lee `employees`
+ * —que sí lleva `empresa_id`— con `clienteConAmbito`, así que una persona de otra empresa no
+ * vuelve. Se descarta la empresa que devuelve: acá no hay fila que etiquetar, sólo una persona
+ * que autorizar.
+ *
+ * El mensaje es el MISMO que el del alcance, a propósito: distinguir «no es de tu empresa» de «no
+ * es de tu equipo» confirma que esa persona existe. Es la misma decisión que en
+ * `expediente-actions.ts`.
  */
 async function exigir(employeeId: string, borrado = false): Promise<{ error: string } | { ok: true }> {
-  const { perms, alcance } = await requireRrhhPerms()
+  const { perms, alcance, ambito } = await requireRrhhPerms()
   if (borrado ? !perms.canDelete : !perms.canEdit) {
     return { error: 'No tienes permiso para modificar el expediente' }
   }
   if (!alcanzaA(alcance, employeeId)) {
     return { error: 'Ese colaborador está fuera de tu alcance' }
   }
+  const empresa = await empresaDelColaborador(clienteConAmbito(ambito), employeeId)
+  if (!empresa.ok) return { error: 'Ese colaborador está fuera de tu alcance' }
   return { ok: true }
 }
 

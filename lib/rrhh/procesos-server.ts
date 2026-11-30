@@ -59,10 +59,15 @@ export interface ProcesoDetalle extends ProcesoEnLista {
   /**
    * La empresa del COLABORADOR de este proceso, para el renglón de bitácora de `cerrarProceso`.
    *
-   * Viene del join que ya existía (`empleado:employees(...)`), no de una consulta nueva:
-   * `rrhh_procesos` no tiene `empresa_id` —es del Incremento 3— y la empresa del renglón de
-   * `activity_log` es la de la fila afectada, no la del ámbito activo de quien cierra. Ver el
-   * docstring de `logActivity` en lib/it-manager/actions.ts.
+   * Viene del join que ya existía (`empleado:employees(...)`), no de una consulta nueva. La empresa
+   * del renglón de `activity_log` es la de la fila afectada, no la del ámbito activo de quien
+   * cierra. Ver el docstring de `logActivity` en lib/it-manager/actions.ts.
+   *
+   * Desde C-B1 `rrhh_procesos` SÍ tiene `empresa_id` propio, con el mismo valor que esto deriva (el
+   * backfill lo sacó de la persona). Se sigue leyendo del join porque esta consulta todavía no
+   * acota por empresa; C-B3, que la pasa a `clienteConAmbito`, es la que tiene que reemplazar la
+   * derivación por la columna y borrar este párrafo. Dos fuentes para el mismo dato es una que
+   * puede quedar atrás.
    *
    * Nulo solo si el join no resolvió (FK en cascada: no debería pasar), y entonces la bitácora no
    * se escribe en vez de escribirse en una empresa adivinada.
@@ -362,10 +367,10 @@ export interface ProcesoParaIt {
 
 /**
  * `ambito` solo se usa para `getRealidad` (equipos y licencias de IT Manager, que ya llevan
- * `empresa_id` desde la Task 3). La consulta de `rrhh_procesos` sigue SIN acotar por empresa: esa
- * tabla todavía no tiene `empresa_id` propio (lo agrega el Incremento 3 de RRHH), así que no hay
- * columna que filtrar acá — el mismo motivo por el que este archivo no toca `rrhh_procesos` en
- * ningún otro lado de esta tarea.
+ * `empresa_id` desde la Task 3). La consulta de `rrhh_procesos` sigue SIN acotar por empresa, pero
+ * desde C-B1 ya NO es porque falte la columna: la tabla tiene `empresa_id` NOT NULL desde
+ * `20261130000000`. Lo que falta es migrar la consulta, y eso es C-B3 — hasta entonces esta pantalla
+ * de IT ve los procesos abiertos de todo el grupo, que es exactamente lo que el PR 2B cierra.
  */
 export async function getProcesosAbiertosParaIt(ambito: Ambito, hoy: string): Promise<ProcesoParaIt[]> {
   const cliente = getSupabase() as unknown as ClienteRrhh

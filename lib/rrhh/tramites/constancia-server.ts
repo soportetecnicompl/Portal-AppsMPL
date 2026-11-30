@@ -1,7 +1,7 @@
 import 'server-only'
 import { randomUUID } from 'node:crypto'
 import { getSupabase } from '@/lib/supabase/server'
-import { clienteConAmbito } from '@/lib/empresas/cliente'
+import { clienteConAmbito, type ClienteConAmbito } from '@/lib/empresas/cliente'
 import { alcanzaAEmpresa, type Ambito } from '@/lib/empresas/ambito'
 import { normalizarEmail } from '../alcance'
 import { rutaDocumento } from '../documentos'
@@ -119,15 +119,21 @@ export async function getDatosConstancia(
   if (e.status !== 'active' || (e.end_date !== null && e.end_date !== undefined && e.end_date < hoy)) return INACTIVA
 
   const sb = getSupabase()
+  const db = clienteConAmbito(ambito)
   const nada = Promise.resolve({ data: null, error: null })
   const [expediente, empresa, puesto, depto, contrato] = await Promise.all([
     sb.from('rrhh_expediente').select('identidad').eq('employee_id', employeeId).maybeSingle(),
     sb.from('rrhh_empresas').select('id,nombre,razon_social').eq('id', tramite.empresa_id).maybeSingle(),
-    e.puesto_id ? sb.from('rrhh_puestos').select('nombre').eq('id', e.puesto_id).maybeSingle() : nada,
-    e.departamento_id ? sb.from('rrhh_departamentos').select('nombre').eq('id', e.departamento_id).maybeSingle() : nada,
-    // El sueldo: solo para el modelo que lo imprime. El de sin sueldo ni siquiera lo pide.
+    // Los dos catálogos van por el cliente con ámbito desde el Incremento 3: el id sale de una
+    // fila de `employees` ya leída con ámbito, así que el filtro no cambia nada hoy — lo que
+    // cambia es que el guardián de `lib/empresas/tablas.ts` ahora lo VE.
+    e.puesto_id ? db.tabla('rrhh_puestos', 'nombre').eq('id', e.puesto_id).maybeSingle() : nada,
+    e.departamento_id ? db.tabla('rrhh_departamentos', 'nombre').eq('id', e.departamento_id).maybeSingle() : nada,
+    // El sueldo: solo para el modelo que lo imprime. El de sin sueldo ni siquiera lo pide. Por el
+    // cliente con ámbito desde el PR 2A: `rrhh_contratos` ya tiene columna de empresa, así que el
+    // salario de alguien de otra empresa no sale de la base ni para descartarse acá.
     modelo === 'constancia_con_sueldo'
-      ? sb.from('rrhh_contratos').select('salario_base,moneda,fecha_fin').eq('employee_id', employeeId).eq('vigente', true).maybeSingle()
+      ? db.tabla('rrhh_contratos', 'salario_base,moneda,fecha_fin').eq('employee_id', employeeId).eq('vigente', true).maybeSingle()
       : nada,
   ])
   for (const r of [expediente, empresa, puesto, depto, contrato]) {
@@ -242,13 +248,19 @@ const comoError = (e: unknown): Error => (e instanceof Error ? e : new Error('er
  * existe. Un objeto de más es limpieza; una constancia aprobada sin su PDF, no. Sin fila (falló la
  * verificación o el insert), el objeto se borra siempre.
  */
-async function deshacer(path: string, documentoId: string | null, tramiteId: string): Promise<void> {
+async function deshacer(
+  db: ClienteConAmbito, path: string, documentoId: string | null, tramiteId: string,
+): Promise<void> {
   const sb = getSupabase()
   if (documentoId) {
     try {
-      const { error } = await sb.from('rrhh_documentos').delete().eq('id', documentoId).eq('tramite_id', tramiteId)
+      // Acotado por empresa desde el PR 2A, y por el trámite como antes. `borrar` además CUENTA las
+      // filas: si no borró ninguna devuelve mensaje en vez de `null`, así que una fila que ya no
+      // está —o que no es de este trámite— ahora conserva el PDF en lugar de borrarlo. Es el lado
+      // que este helper ya elegía: un objeto de más es limpieza, una constancia sin su PDF no.
+      const error = await db.borrar('rrhh_documentos', documentoId, 'El documento', { tramite_id: tramiteId })
       if (error) {
-        console.error('Trámites: no se pudo borrar el documento de una constancia no aprobada; el PDF se conserva:', error.message)
+        console.error('Trámites: no se pudo borrar el documento de una constancia no aprobada; el PDF se conserva:', error)
         return
       }
     } catch (e) {
@@ -305,6 +317,7 @@ export async function emitirConstanciaEn(p: {
 
   // 4. El número. Desde acá, una falla deja un hueco (nunca un repetido).
   const sb = getSupabase()
+  const db = clienteConAmbito(p.ambito)
   const num = await sb.rpc('rrhh_tramite_siguiente_numero', { p_empresa_id: t.empresa_id })
   const numero = typeof num.data === 'string' && NUMERO_VALIDO.test(num.data) ? num.data : null
   if (num.error || !numero) {
@@ -339,26 +352,36 @@ export async function emitirConstanciaEn(p: {
     if (!verificado.ok) {
       // El motivo lleva tamaños y tipos, no datos de la persona; igual, a la consola va el hecho y nada más.
       console.error('Trámites: el PDF subido de una constancia no se pudo verificar')
-      await deshacer(path, null, t.id)
+      await deshacer(db, path, null, t.id)
       return NO_GUARDO
     }
 
     // 7. Su fila del expediente, colgada del trámite (que sigue pendiente).
-    const doc = await sb.from('rrhh_documentos').insert({
+    //
+    // `insertarEnEmpresa` con la empresa DEL TRÁMITE —`t.empresa_id`, de la fila que la acción ya
+    // leyó con ámbito—, no `insertar` con la de la franja. Dos razones, y las dos importan:
+    // el documento tiene que quedar en la misma empresa que su trámite y que su persona —y las dos
+    // son la MISMA empresa, porque el trigger `rrhh_tramites_reglas` (20261015000000:162) no deja
+    // nacer un trámite cuya empresa difiera de la de su persona; que el documento la herede es lo
+    // que mira el chequeo 4 del verificador de la migración—, y este verbo NO lanza en
+    // consolidado. El cerrojo del consolidado vive en la ACCIÓN (`aprobarTramite` lo pone desde
+    // H7); esta capa tiene que seguir siendo correcta con un ámbito consolidado, porque si lanzara
+    // acá lo haría con el PDF ya subido y el número ya consumido.
+    const doc = await db.insertarEnEmpresa('rrhh_documentos', t.empresa_id, {
       employee_id: t.employee_id, tipo: 'constancia', storage_path: path, nombre_original: `Constancia ${numero}.pdf`,
       tipo_mime: 'application/pdf', tamano_bytes: bytes.length, fecha_emision: p.hoy, subido_por_email: p.email,
       notas: TIPO_TRAMITE_META[t.tipo].label, tramite_id: t.id,
-    }).select('id').maybeSingle()
-    const id = (doc.data as { id?: unknown } | null)?.id
+    })
+    const id = (doc.data[0] as { id?: unknown } | undefined)?.id
     if (doc.error || typeof id !== 'string') {
-      console.error('Trámites: no se pudo registrar una constancia:', doc.error?.message ?? 'sin id')
-      await deshacer(path, null, t.id)
+      console.error('Trámites: no se pudo registrar una constancia:', doc.error ?? 'sin id')
+      await deshacer(db, path, null, t.id)
       return NO_GUARDO
     }
     documentoId = id
 
     // 8. La aprobación: al final, un solo update, con el estado en el WHERE.
-    const error = await clienteConAmbito(p.ambito).escribir('rrhh_tramites', t.id, {
+    const error = await db.escribir('rrhh_tramites', t.id, {
       estado: 'aprobada',
       resuelto_por_email: p.email,
       resuelto_el: p.ahora.toISOString(),
@@ -368,11 +391,11 @@ export async function emitirConstanciaEn(p: {
       datos: { ...t.datos, texto: final.cuerpo, plantilla: { id: plantilla.id, nombre: plantilla.nombre } },
     }, 'El trámite', { estado: 'pendiente', tipo: t.tipo })
     if (error) {
-      await deshacer(path, documentoId, t.id)
+      await deshacer(db, path, documentoId, t.id)
       return { ok: false, error: traducirError(error) }
     }
   } catch (e) {
-    await deshacer(path, documentoId, t.id)
+    await deshacer(db, path, documentoId, t.id)
     throw e
   }
   return { ok: true, numero }

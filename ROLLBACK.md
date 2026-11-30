@@ -88,6 +88,101 @@ select a.id, a.employee_id, a.empresa_id, e.empresa_id as empresa_de_la_persona
 
 ---
 
+## Una tercera trampa, que todavía NO existe pero va a existir
+
+`20261121000002_rrhh_expediente_empresa_quitar_default.sql` quita el default temporal de
+`empresa_id` en las cinco tablas del expediente. **Hoy no está aplicada** (ver el registro de
+migraciones), así que la tabla de arriba sigue teniendo dos trampas y no tres.
+
+El día que se corra —después del deploy del PR 2A— nace la tercera, idéntica a las otras dos.
+**Ese día hay que volver acá y moverla a la tabla de arriba**, que pasa a tener tres trampas: es
+el paso 7 del orden de despliegue en PENDIENTES.md, y está escrito ahí porque esta sección existe
+justamente por una trampa que estuvo diez semanas sin anotar. La tercera es:
+volver a un commit anterior a ese deploy deja al código viejo sin poder dar de alta un contrato,
+un documento del expediente, un movimiento, un documento de contrato ni una plantilla, con el
+mismo mensaje:
+
+```
+null value in column "empresa_id" violates not-null constraint
+```
+
+El reverso es volver a correr `20261121000001_rrhh_expediente_empresa.sql`, cuyo paso 7 reinstala
+el default. No hay un `reverso-*.sql` aparte por eso: el archivo de ida ya es el de vuelta, y su
+cabecera lo dice.
+
+### El segundo filo de esta trampa: las plantillas de contrato
+
+Reponer el default **no alcanza**, igual que no alcanzaba en IT Manager. La migración hace además
+otra cosa que ningún reverso deshace: `20261121000001` borra el índice único GLOBAL de plantillas
+(`rrhh_plantillas_contrato_nombre_uq`) y crea uno por empresa. Volver a correr el archivo de ida no
+lo recrea —el `drop … if exists` es un no-op y el `create … if not exists` es el del índice nuevo—.
+
+Eso por sí solo no rompe nada. Lo que sí importa es lo que el código VIEJO hace con esa tabla:
+`getPlantillaActiva` era un `.eq('activo', true).order('updated_at desc').limit(1)` sobre TODA la
+tabla, sin filtro de empresa. O sea que, con el código viejo sirviendo, **un contrato de MPL puede
+imprimirse con la plantilla de AISA** —su membrete, su razón social, su RTN— si esa fue la última
+que se editó. Es el mismo fallo que C-A3 vino a cerrar.
+
+Mientras estés vuelto atrás, el control es de datos y se hace en un minuto:
+
+```sql
+select p.id, p.nombre, p.activo, p.updated_at, e.nombre as empresa
+  from rrhh_plantillas_contrato p left join rrhh_empresas e on e.id = p.empresa_id
+ where p.activo order by p.updated_at desc;
+```
+
+Si aparece más de una empresa, dejá activa SOLO la de la empresa principal hasta volver adelante.
+
+**Esto no es teórico: pasó el 2026-11-21.** Ese archivo se corrió por error junto con la migración,
+con el código viejo sirviendo tráfico, y las altas del expediente quedaron rotas hasta que se
+repuso el default. Se detectó por el chequeo 8 del verificador. Desde entonces el archivo lleva un
+freno que lo obliga a declarar explícitamente que el PR 2A está desplegado.
+
+---
+
+## Y una cuarta, idéntica, que llega con el PR 2B
+
+`20261130000001_rrhh_desempeno_procesos_empresa_quitar_default.sql` hace con las cinco tablas de
+desempeño y procesos —`rrhh_evaluaciones`, `rrhh_evaluacion_respuestas`, `rrhh_amonestaciones`,
+`rrhh_procesos` y `rrhh_proceso_tareas`— exactamente lo que la tercera hace con el expediente.
+**Hoy tampoco está aplicada**, así que la tabla de arriba sigue teniendo dos trampas.
+
+Se escribe acá desde el día en que el archivo existe, y no el día del deploy, por lo que pasó con
+la de IT Manager: existía desde el 2026-09-11 y estuvo sin escribir hasta el 2026-11-21, así que
+durante diez semanas este procedimiento describía la mitad del peligro. Una trampa que todavía no
+se armó se puede anotar; una que ya se armó, no siempre se recuerda.
+
+Cuando se corra —y eso NO es el día del merge de C-B1: su precondición es que **C-B2 y C-B3 estén
+desplegadas**, porque son las que ponen `empresa_id` en las 33 consultas— hay que volver acá y
+moverla a la tabla de arriba, igual que la tercera. El reverso es el mismo: volver a correr
+`20261130000000_rrhh_desempeno_procesos_empresa.sql`, cuyo paso 7 reinstala el default. Comprobado
+contra un Postgres 16 local: tras quitar el default, el insert sin `empresa_id` falla; tras volver
+a correr la de ida, el mismo insert pasa y cae en la empresa principal.
+
+El archivo de quitar el default **trae el freno de fábrica**: no corre si no se descomenta
+`set local app.pr2b_desplegado = 'si'` dentro de su transacción. Eso es herencia directa del
+2026-11-21 y no de un susto propio.
+
+---
+
+## La migración que NO tiene reverso, y no es un olvido
+
+`20261121000000_nomina_catalogo_rls.sql` enciende RLS y acota los permisos de las cuatro tablas
+del catálogo de nómina. **No tiene reverso, a propósito**, por dos razones:
+
+1. **Deshacerla reabre el agujero.** Es una migración correctiva de seguridad (H8): volverla atrás
+   deja las cuatro tablas sin RLS y con los permisos por defecto, que es el estado que vino a
+   cerrar. No hay escenario de rollback en el que eso sea lo que querés.
+2. **No rompe nada hacia atrás.** No agrega ni quita columnas, ni defaults, ni constraints. El
+   código anterior a este deploy no consulta esas cuatro tablas —están vacías y ningún módulo las
+   usa todavía— así que volver a un commit previo funciona con la migración puesta.
+
+Si algún día hubiera que deshacerla de verdad, son cuatro `alter table … disable row level
+security` y un `grant all … to service_role`. No se deja escrito como reverso porque un archivo
+`reverso-*.sql` en esta carpeta se lee como «esto hay que pegarlo al volver atrás», y acá no.
+
+---
+
 ## Lo que el reverso de IT Manager NO recupera
 
 Los valores que `licenses.company` tenía antes del drop. Esa columna se borró y sus datos se fueron

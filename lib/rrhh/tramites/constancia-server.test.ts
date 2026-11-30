@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ambitoUna, ambitoVarias } from '@/lib/empresas/ambito'
 import { montoDeContrato } from '../contrato-documento'
 import { almacen, doble } from './doble-supabase'
-import { ANA, EMP, EMP_AISA, fila } from './fixtures'
+import { ANA, EMP, EMP_AISA, fila, T1 } from './fixtures'
 import { textoDelPdf } from './leer-pdf'
 import { NUMERO_AL_EMITIR, SUELDO_OCULTO } from './marcadores'
 
@@ -215,6 +215,25 @@ describe('emitirConstanciaEn', () => {
     doble.colas.set('employees', [{ data: [], error: null }])
     expect(await emitir()).toEqual(OTRA_EMPRESA)
     nadaEscrito()
+  })
+
+  /**
+   * El documento de la constancia nace en la empresa DEL TRÁMITE, y por `insertarEnEmpresa`.
+   *
+   * Con `insertar` habría dos problemas, y el segundo es el caro: la empresa sería la de la franja
+   * (que en consolidado no existe) y el verbo LANZARÍA — con el PDF ya subido al bucket y el número
+   * ya consumido, o sea un hueco en la numeración y un objeto huérfano. Por eso el cerrojo del
+   * consolidado vive en `aprobarTramite` y esta capa sigue siendo correcta sin él.
+   */
+  it('el documento se registra en la empresa del trámite, también con ámbito consolidado', async () => {
+    cargar()
+    const r = await s.emitirConstanciaEn({
+      ambito: ambitoVarias([EMP, EMP_AISA]), tramite: fila({ tipo: 'constancia_sin_sueldo' }), email: 'rrhh@mpl.hn',
+      hoy: '2026-10-15', resolucion: '', ahora: AHORA,
+    })
+    expect(r).toEqual({ ok: true, numero: '2026-0007' })
+    const [alta] = doble.de('rrhh_documentos', 'insert')
+    expect(alta!.payload).toMatchObject({ tipo: 'constancia', tramite_id: T1, empresa_id: EMP })
   })
 
   it('una persona que se fue a otra empresa DENTRO del ámbito: lo mismo', async () => {
@@ -487,11 +506,27 @@ describe('getVistaPreviaConstancia', () => {
 })
 
 describe('el módulo', () => {
+  /**
+   * A la consola va el HECHO y, como mucho, el texto del error. Nunca una ruta del bucket, un id de
+   * trámite ni un correo: los registros de Vercel tienen otra retención y otro acceso.
+   *
+   * La regla se afloja un poco con el PR 2A y conviene decir por qué: `db.borrar` y
+   * `insertarEnEmpresa` devuelven el error como CADENA, no como objeto, así que la segunda mitad ya
+   * no siempre termina en `.message`. Lo que se sigue exigiendo es que el segundo argumento sea un
+   * texto de error —algo que se llame `error`/`Error` o que termine en `.message`, con un literal
+   * de respaldo opcional—, que es la propiedad que importa. `path`, `t.id` o `p.email` no pasan.
+   */
   it('la consola solo recibe mensajes', async () => {
     const { readFileSync } = await import('node:fs')
     const fuente = readFileSync('lib/rrhh/tramites/constancia-server.ts', 'utf8')
-    for (const l of fuente.split(/\r?\n/).filter(x => x.includes('console.'))) {
-      expect(l).toMatch(/console\.error\('[^']*'(, [a-zA-Z.?]+\.message( \?\? '[^']*')?)?\)/)
+    const lineas = fuente.split(/\r?\n/).filter(x => x.includes('console.'))
+    expect(lineas.length, 'el barrido no encontró ninguna línea de consola').toBeGreaterThan(0)
+    for (const l of lineas) {
+      const m = l.match(/console\.error\('[^']*'(?:, (.+))?\)\s*$/)
+      expect(m, l).not.toBeNull()
+      const segundo = m![1]
+      if (segundo === undefined) continue
+      expect(segundo, l).toMatch(/^(?:[A-Za-z_$][\w$]*\??\.)*(?:message|[Ee]rror)(?: \?\? '[^']*')?$/)
     }
   })
 })

@@ -1,7 +1,8 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
+import { type Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { alcanzaA, aplicarAlcance, type Alcance } from './alcance'
-import type { ClienteRrhh } from './cliente'
 
 export const BUCKET = 'rrhh-documentos'
 
@@ -25,12 +26,25 @@ const COLUMNAS =
   'id,employee_id,tipo,storage_path,nombre_original,tipo_mime,tamano_bytes,' +
   'fecha_emision,fecha_vencimiento,subido_por_email,notas,created_at'
 
-export async function getDocumentos(alcance: Alcance, employeeId: string): Promise<Documento[]> {
+/**
+ * Los documentos del expediente de una persona.
+ *
+ * El `Ambito` va PRIMERO y es obligatorio desde el PR 2A. Antes no estaba, y lo único que separaba
+ * a esta lectura de la fuga H2 era que su único llamador —la ficha— validara el id antes con
+ * `getColaborador(ambito, …)`. Una garantía que vive en el llamador es exactamente la forma que
+ * tenía H2. Ahora `rrhh_documentos` lleva `empresa_id` y el corte está en la consulta.
+ *
+ * El `alcanzaA` se queda ADEMÁS: recorta de qué PERSONAS, que es otro filtro.
+ */
+export async function getDocumentos(
+  ambito: Ambito, alcance: Alcance, employeeId: string,
+): Promise<Documento[]> {
   if (!alcanzaA(alcance, employeeId)) return []
 
   // Los documentos nacidos de un trámite (la constancia, el adjunto de una solicitud) no se listan en
   // la ficha: la constancia con sueldo no puede llegarle así a una jefatura. Se bajan desde Trámites.
-  let q = getSupabase().from('rrhh_documentos').select(COLUMNAS).eq('employee_id', employeeId).is('tramite_id', null)
+  let q = clienteConAmbito(ambito)
+    .tabla('rrhh_documentos', COLUMNAS).eq('employee_id', employeeId).is('tramite_id', null)
   q = aplicarAlcance(q, alcance, 'employee_id')
 
   const { data, error } = await q.order('created_at', { ascending: false })
@@ -47,18 +61,31 @@ export async function getDocumentos(alcance: Alcance, employeeId: string): Promi
  *
  * Devuelve además el nombre del colaborador, porque un tablero que dice "3 documentos vencidos"
  * sin decir de quién no sirve para actuar.
+ *
+ * ── Sin llamador de producción, migrada igual ──
+ * Hoy el único uso es `lib/rrhh/tramites/expediente.test.ts`. Se migra porque la alternativa
+ * —dejarla sin ámbito hasta que alguien la estrene— es la que hace que el día del estreno nadie
+ * se acuerde. Dicho en voz alta: si se migrara mal, NINGUNA pantalla lo delataría.
  */
 export interface DocumentoConPersona extends Documento {
   colaborador: string
 }
 
-export async function getVencimientos(alcance: Alcance): Promise<DocumentoConPersona[]> {
-  // Literal y no un template con COLUMNAS: la inferencia de tipos de supabase-js parsea la
-  // cadena del select, y concatenar la hace demasiado profunda (TS2589).
-  const cliente = getSupabase() as unknown as ClienteRrhh
-  let q = cliente
-    .from('rrhh_documentos')
-    .select(
+export async function getVencimientos(
+  ambito: Ambito, alcance: Alcance,
+): Promise<DocumentoConPersona[]> {
+  // El cast a `ClienteRrhh` que había acá ya no hace falta: `tabla()` recibe las columnas como un
+  // `string` plano, y ahí muere la inferencia de supabase-js que desbordaba (TS2589). La cadena
+  // sigue escrita entera y no concatenada con COLUMNAS por legibilidad, no por el compilador.
+  //
+  // El join embebido no necesita filtro propio: con la tabla padre acotada, el embebido queda
+  // alcanzado por inducción (§9.1, y lo dice el docstring de `tabla`). Esa inducción vale mientras
+  // la empresa del documento sea la de su persona — que es lo que sostiene `registrarDocumento`
+  // escribiendo con `insertarEnEmpresa(<empresa del colaborador>)` y lo que mira el chequeo 4 del
+  // verificador de la migración. Si ese invariante se rompiera, ESTE tablero es por donde se vería.
+  let q = clienteConAmbito(ambito)
+    .tabla(
+      'rrhh_documentos',
       'id,employee_id,tipo,storage_path,nombre_original,tipo_mime,tamano_bytes,' +
         'fecha_emision,fecha_vencimiento,subido_por_email,notas,created_at,' +
         'empleado:employees(first_name,last_name)',

@@ -52,12 +52,12 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
   const [expediente, contratos, vigente, movimientos, equipos, licencias, documentos, detalle, departamentos, puestosCatalogo, procesos, incapacidades, evaluaciones, amonestaciones] =
     await Promise.all([
       getExpediente(alcance, verComp, id),
-      getContratos(alcance, verComp, id),
-      getContratoVigente(alcance, verComp, id),
-      getMovimientos(alcance, verComp, id),
+      getContratos(ambito, alcance, verComp, id),
+      getContratoVigente(ambito, alcance, verComp, id),
+      getMovimientos(ambito, alcance, verComp, id),
       getEquiposAsignados(ambito, alcance, id),
       getLicenciasAsignadas(ambito, alcance, id),
-      getDocumentos(alcance, id),
+      getDocumentos(ambito, alcance, id),
       getDetalle(alcance, id),
       getDepartamentos(ambito, { incluirInactivos: true }),
       // `false`: cambiar de puesto no necesita la banda salarial, así que no se pide. Lo que no
@@ -77,7 +77,7 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
   // navegador, cambiar el reloj de la máquina cambiaría qué documentos están vencidos.
   const idVigente = contratos.find(x => x.vigente)?.id ?? null
   const [contratoDocumento, previa] = await Promise.all([
-    idVigente ? getContratoDocumento(alcance, verComp, idVigente) : Promise.resolve(null),
+    idVigente ? getContratoDocumento(ambito, alcance, verComp, idVigente) : Promise.resolve(null),
     idVigente && verComp
       ? getVistaPreviaContrato(ambito, alcance, idVigente, hoy)
       : Promise.resolve(null),

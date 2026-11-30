@@ -868,9 +868,26 @@ Cierra H24. Las cuatro fallas son silenciosas por diseño y cada una se nota tar
 
 **Files:** `/home/user/Portal-AppsMPL/lib/operacion/variables.ts (CREAR: el catálogo)`, `/home/user/Portal-AppsMPL/lib/operacion/variables.test.ts (CREAR: el guardián)`, `/home/user/Portal-AppsMPL/app/portales/admin/salud/page.tsx (CREAR)`, `/home/user/Portal-AppsMPL/.env.example (MODIFICAR: hoy documenta 2)`, `/home/user/Portal-AppsMPL/.env.local.example (MODIFICAR: documenta 16, una de ellas —N8N_API_KEY— que el código no lee)`, `/home/user/Portal-AppsMPL/app/portales/admin/layout.tsx (MODIFICAR: enlazar la pantalla)`, `/home/user/Portal-AppsMPL/lib/correo.ts (MOLDE: `validarConfigCorreo` ya hace exactamente esto para dos variables)`, `/home/user/Portal-AppsMPL/lib/portal-admin/bienvenida.ts (LEER: `resolverUrlBase`, líneas 44-59)`
 
-- [ ] **Hecho cuando:** El guardián: `cd /home/user/Portal-AppsMPL && npx vitest run lib/operacion/variables.test.ts` en verde, y rojo al agregar una lectura de `process.env` nueva sin catalogarla. El conteo, corrible por otra persona: `for v in $(grep -rhoE "process\.env\.[A-Z0-9_]+" --include=*.ts --include=*.tsx app lib components auth.ts proxy.ts next.config.ts scripts apps | sed 's/process\.env\.//' | sort -u); do grep -rl "process\.env\.$v\b" --include=*.ts --include=*.tsx app lib components auth.ts proxy.ts next.config.ts scripts apps | grep -v '\.test\.' | head -1 | sed "s|^|$v |"; done` — devuelve 23 nombres con lector que no es test (TZ aparece solo en tests), y los 23 tienen que estar en lib/operacion/variables.ts. Y la pantalla: abrirla en el ensayo de E7 con todas las variables puestas (todo en verde) y después quitando CRON_SECRET del entorno (esa fila en rojo, con su frase).
+- [x] **Hecho cuando:** El guardián: `cd /home/user/Portal-AppsMPL && npx vitest run lib/operacion/variables.test.ts` en verde, y rojo al agregar una lectura de `process.env` nueva sin catalogarla. El conteo, corrible por otra persona: `for v in $(grep -rhoE "process\.env\.[A-Z0-9_]+" --include=*.ts --include=*.tsx app lib components auth.ts proxy.ts next.config.ts scripts apps | sed 's/process\.env\.//' | sort -u); do grep -rl "process\.env\.$v\b" --include=*.ts --include=*.tsx app lib components auth.ts proxy.ts next.config.ts scripts apps | grep -v '\.test\.' | head -1 | sed "s|^|$v |"; done` — devuelve 23 nombres con lector que no es test (TZ aparece solo en tests), y los 23 tienen que estar en lib/operacion/variables.ts. Y la pantalla: abrirla en el ensayo de E7 con todas las variables puestas (todo en verde) y después quitando CRON_SECRET del entorno (esa fila en rojo, con su frase).
 
 *8 pasos y 1 corrección(es) en el detalle → `2026-11-20-plan-maestro-detalle.md`, Task E8.*
+
+**Hecho el 2026-11-21.** `lib/operacion/variables.ts` con las **25**: las 23 que el código lee —las medí, y son exactamente las que el plan listaba— más `AUTH_GOOGLE_ID` y `AUTH_GOOGLE_SECRET`, que no aparecen en ningún `process.env` porque las lee NextAuth y sin ellas **no entra nadie**.
+
+Cada una dice quién la lee (con archivo real, y un test comprueba que ese archivo existe), si la pone una persona o la plataforma, y **qué se rompe**. Todas fallan en silencio, que es el punto.
+
+**La regla única que el escéptico pedía**, porque el plan se contradecía: el catálogo lleva las 25 con su `origen`; `.env.example` declara solo las de origen `persona` y nombra las otras como comentario; el test exige presencia solo para ésas. Y una sola lista de directorios para el test y la comprobación, la ancha —`app, lib, components, scripts, apps` más los sueltos—, así no pueden decir cosas distintas.
+
+**Tres cosas que corrigen al plan:**
+1. Son **21** las que pone una persona, no 22: `VERCEL_PROJECT_PRODUCTION_URL` la pone Vercel y el plan la contaba como de persona.
+2. `faltantes()` **no reclama** `ACCESO_PRUEBAS`. Reclamarla sería pedir que enciendan el ingreso con usuarios de prueba en producción. Las `opcional` se documentan pero no se reclaman.
+3. `.env.local.example` **se elimina**. Era la segunda fuente de verdad, sin guardián, y por eso se pudrió: documentaba `N8N_API_KEY`, que ningún archivo lee. Ahora un test exige que haya **un solo** archivo de ejemplo.
+
+La pantalla vive en `/portales/admin/salud`, bajo el layout que ya exige `is_super_admin`, y **no muestra ni un valor**: es literalmente la lista de dónde están las llaves del sistema.
+
+Las lecturas van con el nombre literal, nunca `process.env[nombre]`: un bucle compila, pasa los tests en Node y en el build de Next reporta que faltan todas.
+
+**Seis mutaciones, las seis atrapadas.** Y el propio test encontró un error mío: como el catálogo lee las 21 para poder reportarlas, se contaba a sí mismo como lector y volvía inútil la comprobación de variables fantasma.
 
 ### Task Z6: Poner en Vercel las variables que faltan, empezando por CRON_SECRET
 
@@ -975,7 +992,7 @@ Cierra H2, la única fuga de compensacion alcanzable navegando. Hoy un admin_rrh
 
 **Files:** `lib/rrhh/contratos-documento-server.ts`, `app/portales/rrhh/contratos/[id]/imprimir/page.tsx`, `app/portales/rrhh/colaboradores/[id]/page.tsx`, `lib/rrhh/empresa-del-colaborador.ts`, `lib/rrhh/contratos-documento-actions.ts`, `lib/rrhh/contratos-documento-server.test.ts`
 
-- [ ] **Hecho cuando:** npx vitest run lib/rrhh/contratos-documento-server.test.ts (4 tests nuevos en verde) && npx tsc --noEmit (el cambio de firma tiene que obligar a los dos llamadores: si compila sin tocarlos, la firma no cambio) && grep -n 'getContratoDocumento' 'app/portales/rrhh/contratos/[id]/imprimir/page.tsx' 'app/portales/rrhh/colaboradores/[id]/page.tsx' (las dos lineas tienen que decir ámbito) && npx vitest run (los 5727 siguen en verde)
+- [x] **Hecho cuando:** npx vitest run lib/rrhh/contratos-documento-server.test.ts (4 tests nuevos en verde) && npx tsc --noEmit (el cambio de firma tiene que obligar a los dos llamadores: si compila sin tocarlos, la firma no cambio) && grep -n 'getContratoDocumento' 'app/portales/rrhh/contratos/[id]/imprimir/page.tsx' 'app/portales/rrhh/colaboradores/[id]/page.tsx' (las dos lineas tienen que decir ámbito) && npx vitest run (los 5727 siguen en verde)
 
 *11 pasos y 0 corrección(es) en el detalle → `2026-11-20-plan-maestro-detalle.md`, Task B1.*
 
@@ -987,7 +1004,7 @@ Cierra H17. lib/rrhh/saldo-server.ts:201 lee rrhh_ausencias con tipo='vacaciones
 
 **Files:** `lib/rrhh/saldo-server.ts`, `lib/rrhh/avisos-server.ts`, `lib/rrhh/saldo-server.test.ts`, `lib/rrhh/avisos-server.test.ts`, `lib/rrhh/padron-visible-server.ts`, `lib/rrhh/pulse/doble-supabase.ts`
 
-- [ ] **Hecho cuando:** npx vitest run lib/rrhh/saldo-server.test.ts lib/rrhh/avisos-server.test.ts && grep -n "tabla('employees'\|tabla('rrhh_periodos_vacaciones'\|tabla('rrhh_ausencias'\|tabla('rrhh_avisos_enviados'" lib/rrhh/saldo-server.ts lib/rrhh/avisos-server.ts (cada una de las lecturas de lote tiene que tener .order y .range cerca; las de una sola fila con maybeSingle, como saldo-server.ts:70, NO) && npx vitest run
+- [x] **Hecho cuando:** npx vitest run lib/rrhh/saldo-server.test.ts lib/rrhh/avisos-server.test.ts && grep -n "tabla('employees'\|tabla('rrhh_periodos_vacaciones'\|tabla('rrhh_ausencias'\|tabla('rrhh_avisos_enviados'" lib/rrhh/saldo-server.ts lib/rrhh/avisos-server.ts (cada una de las lecturas de lote tiene que tener .order y .range cerca; las de una sola fila con maybeSingle, como saldo-server.ts:70, NO) && npx vitest run
 
 > ⚠ **1 corrección(es) que rompen la tarea si se ignoran** — leer el detalle antes de empezar:
 > - El paso 6 manda agregar range() al doble propio de lib/rrhh/saldo-server.test.ts y solo pide que 'recorte de verdad' (this.filas().slice(desde, hasta+1)). Falta lo esencial: ese doble NO simula el tope de 1000 filas de P…
@@ -1002,7 +1019,7 @@ Cierra H7. Hoy el modulo es mitad y mitad: de las cinco escrituras, solo comenta
 
 **Files:** `lib/rrhh/tramites/tramites-actions.ts`, `lib/rrhh/tramites/admin-actions.ts`, `lib/rrhh/tramites/tramites-actions.test.ts`, `lib/rrhh/tramites/admin-actions.test.ts`, `lib/rrhh/tramites/permiso-server.test.ts`, `components/empresas/franja-empresa.tsx`, `PENDIENTES.md`
 
-- [ ] **Hecho cuando:** npx vitest run lib/rrhh/tramites/ (los cinco casos nuevos en verde y permiso-server.test.ts:175 y :375 TAMBIEN, sin cambios de comportamiento) && grep -c 'motivoSinEmpresaActiva' lib/rrhh/tramites/tramites-actions.ts (tiene que dar 5: el import mas cuatro usos) && grep -c 'motivoSinEmpresaActiva' lib/rrhh/tramites/admin-actions.ts (tiene que dar 3: el import mas dos usos) && npx vitest run
+- [x] **Hecho cuando:** npx vitest run lib/rrhh/tramites/ (los cinco casos nuevos en verde y permiso-server.test.ts:175 y :375 TAMBIEN, sin cambios de comportamiento) && grep -c 'motivoSinEmpresaActiva' lib/rrhh/tramites/tramites-actions.ts (tiene que dar 5: el import mas cuatro usos) && grep -c 'motivoSinEmpresaActiva' lib/rrhh/tramites/admin-actions.ts (tiene que dar 3: el import mas dos usos) && npx vitest run
 
 *9 pasos y 2 corrección(es) en el detalle → `2026-11-20-plan-maestro-detalle.md`, Task B6.*
 
@@ -1014,7 +1031,7 @@ Cierra H18. rrhh_departamentos, rrhh_puestos y rrhh_centros_costo tienen empresa
 
 **Files:** `lib/empresas/tablas.ts`, `lib/rrhh/catalogos.ts`, `lib/rrhh/directorio-server.ts`, `lib/rrhh/actions.ts`, `lib/rrhh/contratos-documento-server.ts`, `lib/rrhh/tramites/constancia-server.ts`, `lib/rrhh/analitica/analitica-server.ts`, `lib/rrhh/puesto-banda.test.ts`, `supabase/migrations/verificar-20260910-multiempresa.sql`
 
-- [ ] **Hecho cuando:** npx vitest run lib/empresas/tablas.test.ts (los 8 tests en verde con las tres tablas nuevas adentro) && for t in rrhh_departamentos rrhh_puestos rrhh_centros_costo; do grep -ro ".from('$t')" --include=*.ts --include=*.tsx lib/rrhh lib/it-manager app lib/empresas lib/google | grep -v '\.test\.' | wc -l; done (tiene que bajar de 9/8/2 a 0/1/0: la única que queda es la insert de crearPuesto, tapada por la exencion de actions.ts) && npx vitest run lib/rrhh/puesto-banda.test.ts && npx tsc --noEmit && npx vitest run
+- [x] **Hecho cuando:** npx vitest run lib/empresas/tablas.test.ts (los 8 tests en verde con las tres tablas nuevas adentro) && for t in rrhh_departamentos rrhh_puestos rrhh_centros_costo; do grep -ro ".from('$t')" --include=*.ts --include=*.tsx lib/rrhh lib/it-manager app lib/empresas lib/google | grep -v '\.test\.' | wc -l; done (tiene que bajar de 9/8/2 a 0/1/0: la única que queda es la insert de crearPuesto, tapada por la exencion de actions.ts) && npx vitest run lib/rrhh/puesto-banda.test.ts && npx tsc --noEmit && npx vitest run
 
 > ⚠ **2 corrección(es) que rompen la tarea si se ignoran** — leer el detalle antes de empezar:
 > - El plan afirma: 'ESTE ES EL UNICO TEST EXISTENTE QUE CAMBIA EN ESTA TAREA' (por puesto-banda.test.ts:36). Es falso. lib/rrhh/ambito-escrituras.test.ts (313 lineas) lee lib/rrhh/actions.ts como fuente y B3 lo rompe en una…
@@ -1030,7 +1047,7 @@ Cierra el margen de error de H19. lib/rrhh/analitica/analitica-server.ts:111 lee
 
 **Files:** `lib/rrhh/analitica/analitica-server.ts`, `lib/rrhh/analitica/conjunto.ts`, `lib/rrhh/analitica/analitica-server.test.ts`, `lib/empresas/tablas.ts`, `lib/rrhh/cliente.ts`
 
-- [ ] **Hecho cuando:** npx vitest run lib/rrhh/analitica/analitica-server.test.ts && npx vitest run lib/empresas/tablas.test.ts (el número declarado para analitica-server.ts tiene que coincidir con el medido) && npx tsc --noEmit (la union literal tiene que rechazar leer('rrhh_documentos', ...) si alguien lo prueba a mano) && npx vitest run
+- [x] **Hecho cuando:** npx vitest run lib/rrhh/analitica/analitica-server.test.ts && npx vitest run lib/empresas/tablas.test.ts (el número declarado para analitica-server.ts tiene que coincidir con el medido) && npx tsc --noEmit (la union literal tiene que rechazar leer('rrhh_documentos', ...) si alguien lo prueba a mano) && npx vitest run
 
 > ⚠ **1 corrección(es) que rompen la tarea si se ignoran** — leer el detalle antes de empezar:
 > - El plan dice textualmente: 'Crear lib/rrhh/analitica/analitica-server.test.ts (hoy no existe)'. SI EXISTE: son 351 lineas con unas 20 pruebas, y es el archivo que hoy defiende el cerrojo en memoria. Su cabecera (:8-21) d…
@@ -1045,7 +1062,7 @@ B1 cierra el único sitio de ese patron alcanzable navegando, pero el patron tie
 
 **Files:** `lib/rrhh/alcance-sin-ambito.ts`, `lib/rrhh/alcance-sin-ambito.test.ts`, `lib/empresas/tablas.ts`, `lib/empresas/tablas.test.ts`, `lib/rrhh/alcance.ts`
 
-- [ ] **Hecho cuando:** npx vitest run lib/rrhh/alcance-sin-ambito.test.ts && comprobar a mano que la suma de las apariciones declaradas da exactamente lo que devuelve el grep de la linea base (hoy 45 tras descontar la definicion) && npx vitest run lib/empresas/tablas.test.ts (el guardian viejo sigue verde) && el PR tiene que decir en su cuerpo cuantas entradas son de categoria (c): ese es el tamano real del PR 2
+- [x] **Hecho cuando:** npx vitest run lib/rrhh/alcance-sin-ambito.test.ts (9 en verde) && npx vitest run lib/empresas/tablas.test.ts (el guardián viejo sigue verde) && npx vitest run (5845). La línea base NO es 45: son **44**. El grep del plan contaba también la mención en prosa de `expediente.ts:28`, que está dentro de un comentario y no ejecuta nada — justamente lo que este censo quita antes de contar. El reparto es **(a) 23, (b) 1, (c) 20**, y las 20 de (c) son el número que el PR 2 tiene que llevar a cero.
 
 *7 pasos y 2 corrección(es) en el detalle → `2026-11-20-plan-maestro-detalle.md`, Task B2.*
 
@@ -1057,7 +1074,7 @@ Cierra H8. Son las únicas cuatro tablas creadas después de la auditoría del 2
 
 **Files:** `supabase/migrations/20261121000000_nomina_catalogo_rls.sql`, `supabase/migrations/verificar-20261121-nomina-catalogo.sql`, `supabase/migrations/20260918000000_nomina_catalogo_conceptos.sql`, `supabase/migrations/20260927000000_google_workspace.sql`, `supabase/migrations/20261023000000_rrhh_permisos_guiado.sql`
 
-- [ ] **Hecho cuando:** docker run --rm -d --name pg-nomina-rls -e POSTGRES_PASSWORD=postgres -p 55433:5432 postgres:17 ; for i in 1 2 3; do for f in /home/user/Portal-AppsMPL/supabase/migrations/2*.sql; do psql "postgresql://postgres:postgres@localhost:55433/postgres" -v ON_ERROR_STOP=1 -f "$f" >/dev/null || echo "FALLA en $f (corrida $i)"; done; done — esperado: ninguna línea FALLA. Después: psql "postgresql://postgres:postgres@localhost:55433/postgres" -f /home/user/Portal-AppsMPL/supabase/migrations/verificar-20261121-nomina-catalogo.sql — esperado: cuatro filas con relrowsecurity=t y cero filas de privilegios para anon/authenticated.
+- [x] **Hecho cuando:** NO hay demonio de Docker en este entorno, así que se usó el cluster de referencia Postgres 16 local, con la corrección del escéptico aplicada (crear antes los roles `anon`, `authenticated` y `service_role`, que no existen en un Postgres recién levantado y sin los cuales el verificador da VERDE FALSO). Resultado: 20260918000000 aplicada sobre un cimiento mínimo; la correctiva corrida TRES veces seguidas sin error; `verificar-20261121-nomina-catalogo.sql` en 7 OK + 1 informativo. Contra-calibrado en seis sentidos: antes de la correctiva los chequeos 1 y 4 dicen FALLA; con un `grant select` a `anon` el 2 dice FALLA; con `truncate` a `service_role` el 5; con una política de RLS el 6; con la RLS apagada en una tabla el 1; y sin el rol `anon` en el cluster el chequeo 0 dice FALLA mientras el 2 daría OK por vacío — que es exactamente la trampa que el escéptico describió. La migración sobre una base sin las tablas LANZA con el mensaje que nombra 20260918000000, en vez de callarse.
 
 > ⚠ **1 corrección(es) que rompen la tarea si se ignoran** — leer el detalle antes de empezar:
 > - El `como_se_verifica` no puede dar nunca el resultado que declara ("esperado: ninguna línea FALLA"). Sobre un `postgres:17` recién levantado los roles `anon`, `authenticated` y `service_role` NO existen, y supabase/migra…
@@ -1072,7 +1089,7 @@ Cierra la otra mitad de H8: que no vuelva a pasar. El defecto no fue un descuido
 
 **Files:** `lib/empresas/rls-tablas-nuevas.test.ts`, `lib/rrhh/esquema.test.ts`, `lib/rrhh/embebidos.test.ts`, `lib/copias-de-conflicto.ts`, `supabase/migrations/20260820000000_seguridad_revocar_anon.sql`
 
-- [ ] **Hecho cuando:** cd /home/user/Portal-AppsMPL && npx vitest run lib/empresas/rls-tablas-nuevas.test.ts — esperado PASS una vez mergeado G1 (y FAIL nombrando las cuatro tablas de 20260918 si se corre antes). Mutación: sed -i '50d' supabase/migrations/20260927000000_google_workspace.sql && npx vitest run lib/empresas/rls-tablas-nuevas.test.ts (esperado: FAIL mencionando google_tenants) && git checkout supabase/migrations/20260927000000_google_workspace.sql
+- [x] **Hecho cuando:** npx vitest run lib/empresas/rls-tablas-nuevas.test.ts (8 en verde). Se eligió la opción (a) del escéptico: las tres sentencias pueden venir en CUALQUIER archivo con fecha >= la del que crea la tabla, porque una migración correctiva es legítima y la lista de excepciones es lo que se pudre. Los conteos declarados son los medidos —50 viejas y 28 nuevas, no las 31 del plan— y van con `toBe`. Mutación deliberada: borrando por separado las líneas 49, 50 y 51 de 20260927000000_google_workspace.sql el test falla nombrando el archivo, `google_tenants` y cuál de las tres falta; borrando la correctiva de G1 entera, falla nombrando las cuatro tablas de nómina. Tres casos más fijan que un comentario no cumple, que la sentencia de otra tabla no cumple, y que un prefijo real (`rrhh_contratos` / `rrhh_contratos_documento`) tampoco.
 
 > ⚠ **2 corrección(es) que rompen la tarea si se ignoran** — leer el detalle antes de empezar:
 > - Contradicción interna que deja el guardián en rojo para siempre. El paso 4 exige las tres sentencias «en el MISMO archivo» que el `create table`, pero G1 las pone en supabase/migrations/20261121000000_nomina_catalogo_rls…
@@ -1088,7 +1105,7 @@ Es el trabajo real que B3 esconde. Ese archivo (313 lineas) fija, leyendo el fue
 
 **Files:** `lib/rrhh/ambito-escrituras.test.ts`, `lib/rrhh/actions.ts`, `lib/empresas/cliente.test.ts`
 
-- [ ] **Hecho cuando:** (definir al abrir la tarea)
+- [x] **Hecho cuando:** npx vitest run lib/rrhh/ambito-escrituras.test.ts (42 en verde; los 5 casos de catálogo pasaron al molde CASOS_CLIENTE, que ahora lleva verbo y tabla por caso, y se sumó uno que prohíbe volver a `from('<catálogo>')`) && npx vitest run lib/empresas/cliente.test.ts (la garantía de cero-filas-no-es-éxito se sigue probando ahí, una vez para todas). Hecho dentro de B3, commit `8dc2cba`.
 
 ### Task B8: Decidir y escribir que pasa con las tres altas de catalogo en el consolidado
 
@@ -1098,7 +1115,7 @@ Es una consecuencia que el plan no vio y que cae justo en la grieta entre B3 y B
 
 **Files:** `lib/rrhh/actions.ts`, `lib/empresas/tablas.ts`, `lib/rrhh/ambito-escrituras.test.ts`
 
-- [ ] **Hecho cuando:** (definir al abrir la tarea)
+- [x] **Hecho cuando:** DECIDIDO: ninguna de las dos opciones del plan, sino una tercera que el escéptico no consideró — las tres altas van por `db.insertarEnEmpresa`, que NO llama a `empresaParaEscribir` y por tanto NO lanza en consolidado, pone la empresa igual, la vuelve a comprobar contra el ámbito y devuelve el SQLSTATE crudo que `crearPuesto` necesita. El consolidado se sigue resolviendo arriba con `empresaDelAmbito`, así que llega a la pantalla como mensaje. La exención de `lib/rrhh/actions.ts` se queda en 3 y no sube a 6. Verificado con: npx vitest run lib/empresas/tablas.test.ts (el conteo declarado sigue coincidiendo con el medido) && npx vitest run lib/rrhh/ambito-escrituras.test.ts (los tres `crear*` fijan ahora `insertarEnEmpresa(`, que el cuerpo NO escriba `empresa_id:` a mano, y un caso propio que prohíbe `insertar`). Hecho dentro de B3, commit `8dc2cba`.
 
 ### Task B9: Escribir el archivo del plan y la regla de marcado, con su propia verificación
 
@@ -1108,7 +1125,7 @@ El encargo del frente pide corregir el defecto de metodo (711 casillas sin marca
 
 **Files:** `docs/superpowers/plans/2026-11-20-frente-b-fugas.md`, `docs/superpowers/plans/2026-11-01-multiempresa-incremento-3-pr1.md`, `PENDIENTES.md`
 
-- [ ] **Hecho cuando:** (definir al abrir la tarea)
+- [x] **Hecho cuando:** npx vitest run lib/operacion/plan-frente-b.test.ts (15 en verde). El archivo es `docs/superpowers/plans/2026-11-20-frente-b-fugas.md`, con la regla de marcado en su PRIMERA sección y no en la cola, y cada una de sus 12 tareas con su comando de verificación pegado dentro y un **testigo** mecánico. La verificación NO es un grep contra `git log` —un clon superficial no tiene los commits viejos y el guardián se volvería rojo por el `fetch-depth` del CI—: el testigo mira el CÓDIGO, y el guardián exige las dos direcciones (hecho ⇒ marcado, marcado ⇒ hecho). Mutación deliberada, seis mutantes y los seis mueren: desmarcar una casilla de una tarea hecha, romper un testigo, quitar un commit, poner un segundo «pendiente», borrar la sección de la regla y moverla a la cola. El defecto medido es peor que el citado: **1 759 casillas en 32 planes**, 29 de ellos sin una sola marca; no pude reproducir el recorte de «711 en nueve planes».
 
 ### Task B10: Anotar en PENDIENTES.md el resultado de B1 a B5, no solo el de B6
 
@@ -1118,7 +1135,7 @@ El paso 9 de B6 manda marcar hecha su entrada con fecha y commit, y la sql_a_cor
 
 **Files:** `PENDIENTES.md`
 
-- [ ] **Hecho cuando:** (definir al abrir la tarea)
+- [x] **Hecho cuando:** grep -c 'Frente B — lo que se cerró el 2026-11-21' PENDIENTES.md (tiene que dar 1) y las cinco entradas (H2, H7, H17, H18, H19) nombran su commit. Las de H7, H17 y H19 se anotaron sobre la entrada que ya existía; las de H2 y H18 no tenían ninguna y abren la sección nueva.
 
 ---
 
@@ -1141,7 +1158,7 @@ Es la precondición de todo el PR 2A: sin la columna, ninguna consulta puede fil
 
 **Files:** `supabase/migrations/20261121000000_rrhh_expediente_empresa.sql`, `supabase/migrations/20261121000001_rrhh_expediente_empresa_quitar_default.sql`, `supabase/migrations/verificar-20261121-rrhh-expediente.sql`, `supabase/migrations/20261101000000_rrhh_ausencias_empresa.sql`, `supabase/migrations/verificar-20261101-rrhh-ausencias.sql`
 
-- [ ] **Hecho cuando:** npm run pruebas:db:reiniciar && docker exec -i supabase_db_portal-pruebas-local psql -U postgres -d postgres < supabase/migrations/verificar-20261121-rrhh-expediente.sql — todas las filas de la tabla de chequeos tienen que decir OK (el del default incluido). Y correr el script dos veces más sin reiniciar: mismo resultado.
+- [x] **Hecho cuando:** NO hay demonio de Docker en este entorno, así que se usó un cluster Postgres 16 local con las **63 migraciones previas aplicadas sin un solo fallo** (hizo falta un `create publication supabase_realtime` en el arranque: sin él, `20240101000000_init.sql` aborta en su línea 96 y `set_updated_at()` nunca se crea, que era la causa en cascada de 30 fallos). Sobre esa base, con datos sembrados en DOS empresas: la migración corrió TRES veces seguidas sin error y el verificador dio **9 OK de 9** más 6 informativos. Los cinco escenarios del molde, comprobados uno por uno: (1) tres corridas idempotentes; (2) una fila huérfana aborta el preflight nombrando la tabla y el conteo, y la base queda INTACTA —cero columnas creadas—; (3) con el default puesto, un insert sin `empresa_id` cae en la principal; (4) tras quitar el default, el mismo insert falla con `null value in column "empresa_id"`; (5) el chequeo 8 se da vuelta a FALLA. Y cuatro más: el backfill respeta la empresa de CADA persona (AISA 1 / MPL 1, no todo a la principal), el documento de contrato sigue a su contrato y no a la principal, `updated_at` queda en 2024 en las tres tablas con trigger, y el único por empresa deja a AISA tener su propia «Contrato permanente» pero no dos. **`rrhh_historial_laboral` queda fuera**: ver la cabecera de la migración. Los dos testigos nuevos de `verificar-estado-base.sql`, calibrados en tres sentidos.
 
 > ⚠ **1 corrección(es) que rompen la tarea si se ignoran** — leer el detalle antes de empezar:
 > - Falta el paso de los triggers updated_at, que es justamente el paso que el molde que A1 manda copiar dedica un bloque entero a explicar. set_updated_at() (20240101000000_init.sql:105-108) hace `new.updated_at = now()` SI…
@@ -1156,7 +1173,7 @@ El guardián de lib/empresas/tablas.test.ts solo mira las tablas que están en T
 
 **Files:** `lib/empresas/tablas.ts`, `lib/empresas/tablas.test.ts`
 
-- [ ] **Hecho cuando:** npx vitest run lib/empresas/tablas.test.ts && npx tsc --noEmit — el test nuevo pasa, el de «cada exento tapa exactamente las consultas que declara» pasa (compara con toBe los dos objetos enteros), y tsc queda limpio.
+- [x] **Hecho cuando:** npx vitest run lib/empresas/tablas.test.ts (10 en verde) y npx tsc --noEmit (comandos SEPARADOS, no encadenados con `&&`: el escéptico tenía razón en que el `&&` hace que tsc ni siquiera corra si el test falla). **La suite NO queda roja a propósito**, que es lo que el plan proponía: en vez de anotar las exenciones temporales en prosa —la frase que `ninguna exención temporal quedó sin cumplir` prohíbe— se agregó el campo `hasta` al tipo `ArchivoExento`, legible por una máquina. Lo que impide que una temporal se quede para siempre no era nunca la frase: es «cada exento tapa exactamente las consultas que declara», que compara con `toBe` y se pone rojo en cuanto el archivo se migra. Se sumó además un test que dice qué hacer («su exención cumplió: BORRARLA, no bajarle el número»). Conteos MEDIDOS, no copiados: nueve entradas nuevas (9/7/4/3/3/2/1/1/1) y tres incrementadas (expediente-actions 1→8, actions 3→5, constancia-server 1→4), 43 apariciones en total. `detalle-actions.ts` no necesita entrada, que es la consecuencia visible de dejar `rrhh_historial_laboral` fuera — el propio plan lo anticipaba. Mutación deliberada: sacar una tabla de la lista, bajar un conteo, migrar un archivo sin borrar su exención, y volver a la prosa; los cuatro mueren.
 
 > ⚠ **1 corrección(es) que rompen la tarea si se ignoran** — leer el detalle antes de empezar:
 > - El como_se_verifica no puede dar verde, y el `&&` hace que tsc ni siquiera corra. lib/empresas/tablas.test.ts contiene `it('ninguna exencion temporal quedo sin cumplir')`, que lee lib/empresas/tablas.ts y exige `.not.toM…
@@ -1187,19 +1204,18 @@ rrhh_documentos es la tabla con más consultas del PR (13) y la más repartida: 
 
 *5 pasos y 0 corrección(es) en el detalle → `2026-11-20-plan-maestro-detalle.md`, Task C-A4.*
 
-### Task C-A5: PR 2A — Movimientos, historial laboral, y las siete aserciones estructurales que esto rompe
+### Task C-A5: PR 2A — Movimientos, historial laboral, y las ocho aserciones estructurales que esto rompe
 
-`mediano` · bloqueado por: decisión de MPL · depende de C-A1, C-A2
+`mediano` · bloqueado por: nada · depende de C-A1, C-A2
 
 rrhh_movimientos es la bitácora de cambios de puesto, departamento, jefe y salario: una fila de otra empresa ahí dice quién ganaba cuánto. Y es la tarea que paga la deuda escondida del PR: siete aserciones de tres archivos de test afirman el ORDEN de dos escrituras buscando la cadena literal from('rrhh_movimientos') / from('rrhh_documentos'), que el cliente con ámbito hace desaparecer. Si no se arreglan acá, el PR llega a revisión en rojo y alguien las va a "arreglar" aflojándolas.
 
-**Files:** `lib/rrhh/expediente-actions.ts`, `lib/rrhh/actions.ts`, `lib/rrhh/expediente.ts`, `lib/rrhh/detalle-actions.ts`, `lib/rrhh/edicion.test.ts`, `lib/rrhh/ambito-escrituras.test.ts`, `lib/rrhh/solicitudes-actions.test.ts`
+**Files:** `lib/rrhh/expediente-actions.ts`, `lib/rrhh/actions.ts`, `lib/rrhh/expediente.ts`, `lib/rrhh/detalle-actions.ts`, `lib/rrhh/edicion.test.ts`, `lib/rrhh/ambito-escrituras.test.ts`, `lib/rrhh/expediente.test.ts`, `lib/rrhh/expediente-actions.test.ts`, `lib/empresas/tablas.ts`, `lib/rrhh/alcance-sin-ambito.ts`, `app/portales/rrhh/colaboradores/[id]/page.tsx`
 
-- [ ] **Acta:** Fecha: ____ | Quién: ____ | Commit: ____ | Qué se observó: ____
-  <br>Se cierra cuando: npx vitest run lib/rrhh/ && npx tsc --noEmit — la suite queda con los 4 fallos preexistentes de lib/rrhh/edicion* y ninguno más. Y grep -rn "from('rrhh_movimientos')\|from('rrhh_historial_laboral')" lib/ app/ components/ | grep -v '\.test\.' | wc -l → 0 (o 2, si D2 deja historial laboral con la persona: en ese caso el 2 está en detalle-actions.ts y esa tabla NO está en TABLAS_CON_EMPRESA).
+- [x] **Acta:** Fecha: 2026-11-22 | Quién: Claude (sesión de C-A1..C-A5) | Commit: ver abajo | Qué se observó: la decisión D2 ya estaba tomada cuando se corrió C-A1 —la migración 20261121000001 altera cinco tablas y `rrhh_historial_laboral` no está entre ellas—, así que la tarea no estaba bloqueada. Las seis consultas de `rrhh_movimientos` migraron a `insertarEnEmpresa` con la empresa de la PERSONA (el verificador lo exige y nada en la base lo sostiene: no hay FK compuesta ni trigger). `getMovimientos` recibe `Ambito`. El `exigir()` de `detalle-actions.ts` resuelve la persona con `empresaDelColaborador`: ese archivo no tenía NI UN test y ahora tiene cinco. Eran OCHO aserciones y no siete: faltaba `edicion.test.ts:387`, que fija el literal del SELECT que la tarea cambia.
+  <br>Se cierra cuando: `npx vitest run` queda en verde entero (5902 → 5913; cualquier fallo es de este cambio), `npx tsc --noEmit` y `npm run lint` sin salida, y grep -rn "from('rrhh_movimientos')\|from('rrhh_historial_laboral')" lib/ app/ components/ | grep -v '\.test\.' | wc -l → 2, los dos de `rrhh_historial_laboral` en detalle-actions.ts, que NO está en TABLAS_CON_EMPRESA (D2: viaja con la persona).
 
-> ⚠ **1 corrección(es) que rompen la tarea si se ignoran** — leer el detalle antes de empezar:
-> - La suite NO tiene los 4 fallos preexistentes que el plan declara en estado_hoy §9 y usa como criterio de aceptacion. Corri `npx vitest run` entero en b266a90: 300 archivos pasados, 5727 tests pasados, CERO fallos. Corri…
+> ✓ Las dos correcciones del escéptico se aplicaron: el criterio de cierre ya no autoriza «4 fallos preexistentes» (no existían) y el conteo de aserciones dice ocho. Se le sumó una novena, que el plan no tenía: `edicion.test.ts:387`.
 
 *7 pasos y 2 corrección(es) en el detalle → `2026-11-20-plan-maestro-detalle.md`, Task C-A5.*
 
@@ -1209,9 +1225,12 @@ rrhh_movimientos es la bitácora de cambios de puesto, departamento, jefe y sala
 
 Es lo único que prueba que no quedó ninguna consulta afuera, y es donde el plan se vuelve verificable desde afuera en vez de marcable de memoria. La analítica entra acá porque lee rrhh_contratos con el nombre de tabla en variable: si se deja, el conteo final da cero con esa lectura intacta, que es exactamente el hueco del Incremento 1.
 
-**Files:** `lib/empresas/tablas.ts`, `lib/empresas/tablas.test.ts`, `lib/rrhh/analitica/analitica-server.ts`, `lib/rrhh/ambito-expediente.test.ts`, `PENDIENTES.md`
+**Files:** `lib/empresas/tablas.ts`, `lib/rrhh/analitica/analitica-server.ts`, `lib/rrhh/analitica/analitica-server.test.ts`, `lib/rrhh/ambito-expediente.test.ts`, `lib/rrhh/detalle-server.ts`, `lib/rrhh/solicitudes-actions.test.ts`, `supabase/migrations/verificar-20261121-rrhh-expediente.sql`, `supabase/migrations/20261121000001_rrhh_expediente_empresa.sql`, `supabase/migrations/20261121000002_rrhh_expediente_empresa_quitar_default.sql`, `lib/rrhh/tramites/constancia-server.ts`, `PENDIENTES.md`, `ROLLBACK.md`, `docs/operacion/migraciones-corridas.md`
 
-- [ ] **Hecho cuando:** npx tsc --noEmit && npm run lint && npx vitest run, y el conteo final: grep -rn "from('rrhh_contratos')\|from('rrhh_contratos_documento')\|from('rrhh_documentos')\|from('rrhh_movimientos')\|from('rrhh_plantillas_contrato')" lib/ app/ components/ | grep -v '\.test\.' | wc -l → 0. Las 45 pasaron por clienteConAmbito.
+- [x] **Acta:** Fecha: 2026-11-23 | Quién: Claude (sesión de C-A1..C-A6) | Commit: ver abajo | Qué se observó: **el criterio de cierre de abajo ya daba 0 ANTES de empezar la tarea**, medido sobre la serie entera (8b727d8 → 43, ea6a914 → 19, 26c03b1 → 6, e01f1aa → **0**), que es exactamente el agujero que la justificación de esta tarea describe dos renglones más arriba. El número tampoco era 45 sino 44 (43 literales más la lectura por variable), como ya había medido `lib/rrhh/alcance-sin-ambito.ts:84` para otro conteo del mismo plan. Y los archivos del dominio son DOCE, no trece: el treceavo que devuelve el `git grep` es `solicitudes-actions.test.ts`, un archivo de test.
+  <br>Se cierra cuando: `npx vitest run` queda en verde entero (5913 → **5930**; cualquier fallo es de este cambio), `npx tsc --noEmit` y `npm run lint` sin salida, y —en vez del grep de abajo, que no distingue «se hizo» de «no se hizo»— los dos guardianes que sí fallan si la tarea no se hace: `lib/rrhh/ambito-expediente.test.ts` (14 casos, validado con cuatro mutaciones: un `.from()` vivo repuesto cae, el mismo texto en un comentario NO cae, uno en `components/` cae, y la unión derivada escrita a mano cae) y el bloque «los contratos se leen CON ámbito (C-A6)» de `analitica-server.test.ts` (validado con tres mutaciones: ámbito equivocado, vuelta al cliente crudo, y columnas omitidas — cada una muere en el test que le toca).
+
+> ✓ El criterio de cierre original queda abajo como registro, no como criterio: `grep -rn "from('rrhh_contratos')\|from('rrhh_contratos_documento')\|from('rrhh_documentos')\|from('rrhh_movimientos')\|from('rrhh_plantillas_contrato')" lib/ app/ components/ | grep -v '\.test\.' | wc -l → 0`. Sigue dando 0, y seguía dándolo con la lectura de la analítica intacta.
 
 *5 pasos y 0 corrección(es) en el detalle → `2026-11-20-plan-maestro-detalle.md`, Task C-A6.*
 
@@ -1221,11 +1240,14 @@ Es lo único que prueba que no quedó ninguna consulta afuera, y es donde el pla
 
 Son las cinco tablas detrás de las DOS pantallas que H1 dice que se ven navegando: /portales/rrhh/desempeno y /portales/rrhh/procesos. Es el PR que cierra la parte visible a simple vista del hallazgo.
 
-**Files:** `supabase/migrations/20261122000000_rrhh_desempeno_procesos_empresa.sql`, `supabase/migrations/20261122000001_rrhh_desempeno_procesos_empresa_quitar_default.sql`, `supabase/migrations/verificar-20261122-rrhh-desempeno-procesos.sql`, `lib/empresas/tablas.ts`, `lib/empresas/tablas.test.ts`
+**Files:** `supabase/migrations/20261130000000_rrhh_desempeno_procesos_empresa.sql`, `supabase/migrations/20261130000001_rrhh_desempeno_procesos_empresa_quitar_default.sql`, `supabase/migrations/verificar-20261130-rrhh-desempeno-procesos.sql`, `supabase/migrations/verificar-estado-base.sql`, `docs/operacion/migraciones-corridas.md`, `lib/empresas/tablas.ts`, `lib/empresas/tablas.test.ts`, `lib/rrhh/analitica/analitica-server.ts`, `lib/rrhh/analitica/analitica-server.test.ts`, `lib/rrhh/ambito-expediente.test.ts`, `ROLLBACK.md`, `PENDIENTES.md`
 
-- [ ] **Hecho cuando:** npm run pruebas:db:reiniciar && docker exec -i supabase_db_portal-pruebas-local psql -U postgres -d postgres < supabase/migrations/verificar-20261122-rrhh-desempeno-procesos.sql → todos OK; y npx vitest run lib/empresas/tablas.test.ts && npx tsc --noEmit en verde.
+- [x] **Acta:** Fecha: 2026-11-30 | Quién: Claude (sesión de C-A1..C-B1) | Commit: ver abajo | Qué se observó: **el disparador que C-A6 dejó armado se disparó y movió trabajo de C-B4 a C-B1**. Meter las cinco tablas en `TABLAS_CON_EMPRESA` volvió `never` al tipo derivado `Exclude<TablaDeLaFoto, TablaConEmpresa>` de la analítica, y `tsc` cortó en el sitio de llamada: migrar esas dos lecturas no era postergable, y no convenía que lo fuera —con la columna puesta y la lectura sin migrar, el tablero habría seguido contando evaluaciones de otras empresas—. Además: el nombre `20261122000000` que pedía el plan ya está reservado por el propio plan para la migración de G8 (dos archivos con la misma versión rompen la CLI de Supabase), así que se usó `20261130`; el índice único que el plan manda no tocar es hoy `(evaluacion_id, competencia_nombre, origen)` y no el de dos columnas que nombra; y faltaban en el plan los DOS registros estructurales que la suite exige por migración nueva (un testigo en `verificar-estado-base.sql` y una fila en `migraciones-corridas.md`).
+  <br>Se cierra cuando: NO hay demonio de Docker en este entorno, así que —como en C-A1— se usó un Postgres 16 local con las **65 migraciones anteriores corridas desde cero** —64 aplican sin un solo fallo y la 65.ª, `20261121000002`, aborta por su propio freno— y datos sembrados en DOS empresas. Los cinco escenarios del molde, uno por uno: (1) tres corridas idempotentes; (2) el preflight aborta nombrando la tabla y el conteo y la base queda INTACTA —cero columnas—, y para conseguir la fila huérfana hubo que soltar la FK a mano; (3) con el default puesto, un insert sin `empresa_id` de alguien de AISA cae en la principal, que es la fila que el chequeo 4 existe para encontrar y encontró; (4) tras quitar el default el mismo insert falla con `null value in column "empresa_id"`; (5) el chequeo 8 se da vuelta a FALLA. Y cinco más: el backfill respeta la empresa de CADA persona (AISA 1 / MPL 1), la respuesta sigue a su evaluación y la tarea a su proceso, `updated_at` queda en 2024 en las tres tablas que lo tienen, el freno de la de quitar el default aborta y deja los cinco defaults puestos, y volver a correr la de ida tras quitarlo lo reinstala. Verificador: **11 OK de 11** más 8 informativos, con CINCO chequeos —4, 5, 6, 10 y 11— calibrados también en el sentido «detecta», en seis escenarios; el 9 solo en el sentido OK, y queda dicho porque nombrarlo entre los calibrados sería contar evidencia que no hay. El informativo 19 (el denominador del 11) se agregó al revisar el PR y está medido en los dos sentidos. Los dos testigos de `verificar-estado-base.sql`, calibrados en tres sentidos. `npx tsc --noEmit`, `npm run lint` y `npx vitest run` (5930 → **5939**) en verde.
 
-*5 pasos y 0 corrección(es) en el detalle → `2026-11-20-plan-maestro-detalle.md`, Task C-B1.*
+> ✓ El criterio original (`npm run pruebas:db:reiniciar` + `docker exec`) no se pudo correr y no se simuló: no hay demonio de Docker. Se sustituyó por el camino de C-A1, que prueba lo mismo contra un Postgres 16 real, y queda dicho acá en vez de darse por hecho.
+
+*5 pasos y 3 corrección(es) en el detalle → `2026-11-20-plan-maestro-detalle.md`, Task C-B1.*
 
 ### Task C-B2: PR 2B — Evaluaciones, respuestas y amonestaciones (cierra /portales/rrhh/desempeno)
 

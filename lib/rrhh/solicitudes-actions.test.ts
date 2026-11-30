@@ -110,21 +110,34 @@ describe('las acciones de solicitudes', () => {
     // rechazo y no está en `permitidas` rompe el test: mover el rechazo después de cualquiera de
     // estas ya no pasa en verde.
     const EFECTOS = [
-      'getSolicitud(', 'getIncapacidad', 'getDisponible(', 'revisarAnticipacion(', 'diasDelRango(',
+      'getSolicitud(', 'disponibleParaValidar(', 'revisarAnticipacion(', 'diasDelRango(',
       'empresaDelColaborador(', 'miColaboradorId(', 'exigirBoleta(', 'db.tabla(', 'clienteConAmbito(',
-      'verificarObjetoSubido(', 'createSignedUploadUrl(', ".from('rrhh_documentos')",
+      'verificarObjetoSubido(', 'createSignedUploadUrl(', "insertar('rrhh_documentos'",
       '.insertar(', '.insertarEnEmpresa(', '.escribir(', '.borrarDonde(', '.upsertarEnEmpresa(',
     ]
+    const vistos = new Set<string>()
     for (const a of ACCIONES) {
       const rechazo = a.codigo.indexOf(a.ambito)
       expect(rechazo, `${a.nombre} no rechaza el consolidado`).toBeGreaterThan(-1)
       for (const efecto of EFECTOS) {
-        if ((a.permitidas ?? []).includes(efecto)) continue
         const pos = a.codigo.indexOf(efecto)
+        if (pos > -1) vistos.add(efecto)
+        if ((a.permitidas ?? []).includes(efecto)) continue
         if (pos === -1) continue
         expect(rechazo, `${a.nombre}: ${efecto} aparece antes del rechazo del consolidado`).toBeLessThan(pos)
       }
     }
+
+    // NINGUNA entrada de EFECTOS puede estar muerta, y esto no es higiene: el bucle de arriba se
+    // SALTA lo que no encuentra (`if (pos === -1) continue`), así que una entrada que ya no existe
+    // en ningún lado no falla — deja de mirar, en silencio. Pasó: `".from('rrhh_documentos')"`
+    // sobrevivió a C-A3/C-A4, que cambiaron esa escritura por `.insertar('rrhh_documentos', {`, y
+    // el paso del plan que mandaba reponerla quedó marcado como hecho sin hacerse. Mientras estuvo
+    // muerta, mover el rechazo del consolidado detrás de esa escritura volvía a pasar en verde.
+    // Al escribir esta línea aparecieron otras dos igual de muertas: `getDisponible(`, que las
+    // acciones ya no llaman directo sino por `disponibleParaValidar(`, y `getIncapacidad`, cuya
+    // llamada se mudó dentro de `exigirBoleta(` —que sí está listado—. Tres de diecisiete.
+    expect([...EFECTOS].filter(e => !vistos.has(e)), 'entradas de EFECTOS que ya no aparecen en ninguna acción: o se renombró el verbo, o sobran').toEqual([])
   })
 
   it('toda acción llama al guard antes de escribir', () => {

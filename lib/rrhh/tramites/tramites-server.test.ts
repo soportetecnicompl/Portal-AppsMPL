@@ -137,7 +137,11 @@ describe('lo que viaja al navegador', () => {
       error: null,
     })
     expect((await s.getMiTramiteParaPantalla(AMBITO, T1, ANA))?.adjunto).toEqual({ id: DOC, nombre: 'nota.pdf' })
-    expect(doble.de('rrhh_documentos', 'select')[0]!.filtros).toEqual([`in:tramite_id=[${T1}]`, 'eq:tipo=otro'])
+    // El `eq:empresa_id` lo pone `clienteConAmbito` desde el PR 2A, y va PRIMERO: la lista se
+    // compara entera —y no con `arrayContaining`— justamente para que quitar el corte de empresa
+    // ponga este test en rojo en vez de pasar desapercibido.
+    expect(doble.de('rrhh_documentos', 'select')[0]!.filtros)
+      .toEqual([`eq:empresa_id=${EMP}`, `in:tramite_id=[${T1}]`, 'eq:tipo=otro'])
   })
 
   it('el detalle propio: el mismo recorte; uno ajeno es null sin leer hilo ni adjunto', async () => {
@@ -289,7 +293,7 @@ describe('escribir', () => {
     ]
     for (const storagePath of ajenas) {
       const adjunto = { storagePath, nombreOriginal: 'nota.pdf', tipoMime: 'application/pdf', bytes: 1000 }
-      const aviso = await s.registrarAdjuntoEn({ tramiteId: T1, employeeId: ANA, email: 'ana@mpl.hn', adjunto })
+      const aviso = await s.registrarAdjuntoEn(AMBITO, EMP, { tramiteId: T1, employeeId: ANA, email: 'ana@mpl.hn', adjunto })
       expect(aviso, storagePath).toMatch(/el adjunto no se pudo guardar/)
       if (storagePath) expect(aviso).not.toContain(storagePath)
     }
@@ -301,17 +305,58 @@ describe('escribir', () => {
 
   it('registrarAdjuntoEn guarda el adjunto como documento "otro" colgado del trámite', async () => {
     const adjunto = { storagePath: `${ANA}/${OBJ}-nota.pdf`, nombreOriginal: 'nota.pdf', tipoMime: 'application/pdf', bytes: 1000 }
-    expect(await s.registrarAdjuntoEn({ tramiteId: T1, employeeId: ANA, email: 'ana@mpl.hn', adjunto })).toBeNull()
+    expect(await s.registrarAdjuntoEn(AMBITO, EMP, { tramiteId: T1, employeeId: ANA, email: 'ana@mpl.hn', adjunto })).toBeNull()
     expect(doble.de('rrhh_documentos', 'insert')[0]!.payload).toMatchObject({
       employee_id: ANA, tipo: 'otro', storage_path: adjunto.storagePath, tramite_id: T1, subido_por_email: 'ana@mpl.hn',
       nombre_original: 'nota.pdf', tipo_mime: 'application/pdf', tamano_bytes: 1000,
+      // La empresa es la DEL TRÁMITE, que el llamador ya resolvió con ámbito, no la de la franja.
+      empresa_id: EMP,
     })
+  })
+
+  /**
+   * El cerrojo del consolidado vive en la ACCIÓN (`crearTramite` lo pone desde H7), no acá. Esta
+   * capa tiene que seguir siendo correcta con un ámbito consolidado, y por eso el alta va por
+   * `insertarEnEmpresa` —que recibe la empresa del trámite— y no por `insertar`, que LANZARÍA.
+   */
+  it('registrarAdjuntoEn escribe en la empresa DEL TRÁMITE, también en consolidado', async () => {
+    const adjunto = { storagePath: `${ANA}/${OBJ}-nota.pdf`, nombreOriginal: 'nota.pdf', tipoMime: 'application/pdf', bytes: 1000 }
+    const aviso = await s.registrarAdjuntoEn(
+      ambitoVarias([EMP, EMP_AISA]), EMP_AISA,
+      { tramiteId: T1, employeeId: ANA, email: 'ana@mpl.hn', adjunto },
+    )
+    expect(aviso, 'con `insertar` esto habría lanzado en consolidado').toBeNull()
+    expect((doble.de('rrhh_documentos', 'insert')[0]!.payload as { empresa_id: string }).empresa_id)
+      .toBe(EMP_AISA)
+  })
+
+  /**
+   * El segundo cerrojo del UNIQUE global de `storage_path`. `adjuntoYaRegistrado` pregunta con
+   * ámbito, así que una fila con ese path en OTRA empresa no la ve; la base sí, y devuelve 23505.
+   * Sin esta traducción el aviso sería el genérico, que no dice qué hacer.
+   */
+  it('registrarAdjuntoEn traduce el 23505 a un aviso que dice qué hacer', async () => {
+    doble.escrituras.set('rrhh_documentos', {
+      data: null, error: { message: 'duplicate key', code: '23505' } as { message: string },
+    })
+    const adjunto = { storagePath: `${ANA}/${OBJ}-nota.pdf`, nombreOriginal: 'nota.pdf', tipoMime: 'application/pdf', bytes: 1000 }
+    const aviso = await s.registrarAdjuntoEn(AMBITO, EMP, { tramiteId: T1, employeeId: ANA, email: 'ana@mpl.hn', adjunto })
+    expect(aviso).toMatch(/ya estaba registrado/)
+    expect(aviso).toMatch(/Subilo de nuevo/)
+  })
+
+  it('adjuntoYaRegistrado pregunta por el path CON ámbito', async () => {
+    doble.lecturas.set('rrhh_documentos', { data: [], error: null })
+    expect(await s.adjuntoYaRegistrado(AMBITO, `${ANA}/${OBJ}-nota.pdf`)).toBe(false)
+    const [lectura] = doble.de('rrhh_documentos', 'select')
+    expect(lectura!.filtros).toContain(`eq:empresa_id=${EMP}`)
+    expect(lectura!.filtros).toContain(`eq:storage_path=${ANA}/${OBJ}-nota.pdf`)
   })
 
   it('registrarAdjuntoEn: si falla devuelve un aviso, y la consola no lleva ids ni correos', async () => {
     doble.escrituras.set('rrhh_documentos', { data: null, error: { message: 'El trámite tiene que estar pendiente y ser de la misma persona y empresa' } })
     const adjunto = { storagePath: `${ANA}/${OBJ}-nota.pdf`, nombreOriginal: 'nota.pdf', tipoMime: 'application/pdf', bytes: 1000 }
-    const aviso = await s.registrarAdjuntoEn({ tramiteId: T1, employeeId: ANA, email: 'ana@mpl.hn', adjunto })
+    const aviso = await s.registrarAdjuntoEn(AMBITO, EMP, { tramiteId: T1, employeeId: ANA, email: 'ana@mpl.hn', adjunto })
     expect(aviso).toMatch(/el adjunto no se pudo guardar/)
     const logs = JSON.stringify(consola.mock.calls)
     expect(logs).not.toContain(ANA)

@@ -75,24 +75,38 @@ describe('el verificador único', () => {
     ).toEqual([])
   })
 
-  it('la parte de datos atrapa la tabla que no existe', () => {
-    // Si una tabla de la parte 2 no existe —que es justo el caso que se investiga— sin este
-    // manejo de excepción la sentencia aborta y el verificador no devuelve NADA: silencio que
-    // se lee como limpieza.
-    expect(soloCodigo).toContain('undefined_table')
+  it('es UNA sola consulta, sin NOTICE ni resultados sueltos', () => {
+    // El SQL Editor de Supabase muestra el resultado del ÚLTIMO select y no muestra los NOTICE.
+    // La primera versión de este archivo tenía tres partes —una tabla, un aviso suelto y un
+    // bloque `do $$` que escribía NOTICEs— y en psql se veían las tres; en el editor real se veía
+    // UNA LÍNEA de 62 migraciones. Un verificador que en su entorno de verdad contesta otra cosa
+    // no sirve, por más calibrado que esté.
+    expect(soloCodigo, 'un bloque do $$ escribe NOTICEs que el SQL Editor no muestra').not.toContain('do $$')
+    expect(soloCodigo, 'raise notice no se ve en el SQL Editor').not.toMatch(/raise\s+notice/i)
+    const selects = (soloCodigo.match(/^\s*select\b/gim) ?? []).length
+    expect(selects, 'tiene que haber un solo select de nivel superior').toBe(1)
+    expect((soloCodigo.match(/;/g) ?? []).length, 'una sola sentencia, un solo punto y coma').toBe(1)
   })
 
-  it('la parte estructural no consulta ninguna tabla del proyecto', () => {
-    // Un `from <tabla>` sobre una tabla que no existe aborta la sentencia entera. La parte 1
-    // solo puede mirar catálogos.
-    const parte1 = soloCodigo.split('do $$')[0]!
-    const tablas = (parte1.match(/\bfrom\s+(\w+)/gi) ?? [])
+  it('ninguna tabla del proyecto se consulta de frente', () => {
+    // Un `from <tabla>` sobre una tabla que no existe aborta la consulta ENTERA al planificarla,
+    // y no devuelve nada: silencio que se lee como limpieza. Las seis migraciones que solo
+    // siembran datos pasan por `query_to_xml`, que recibe la consulta como texto —así no se
+    // planifica— y por un `case` que impide incluso evaluarla si la tabla no está.
+    const sinDinamicas = soloCodigo.replace(/query_to_xml\('[^']*(?:''[^']*)*'/g, "query_to_xml(''")
+    const tablas = (sinDinamicas.match(/\bfrom\s+(\w+)/gi) ?? [])
       .map(m => m.split(/\s+/)[1]!.toLowerCase())
       .filter(t => !t.startsWith('pg_') && !['information_schema', 't'].includes(t))
     expect(
       [...new Set(tablas)],
-      'la parte estructural solo puede leer catálogos (pg_*, information_schema): ' +
-        'cualquier otra tabla aborta la consulta si no existe.',
+      'solo se pueden leer catálogos (pg_*, information_schema) de frente.',
     ).toEqual([])
+  })
+
+  it('cada consulta dinámica va guardada por un to_regclass', () => {
+    // Sin el `case`, `query_to_xml` se evalúa igual y revienta si la tabla no existe.
+    const dinamicas = (soloCodigo.match(/query_to_xml/g) ?? []).length
+    const guardas = (soloCodigo.match(/case when to_regclass\([^)]*\) is not null then \(xpath/g) ?? []).length
+    expect(guardas, `${dinamicas} consultas dinámicas y ${guardas} guardadas`).toBe(dinamicas)
   })
 })

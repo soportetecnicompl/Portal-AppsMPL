@@ -2,7 +2,10 @@
 import { randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
+import { motivoSinEmpresaActiva, type Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { alcanzaA } from './alcance'
+import { empresaDelColaborador } from './empresa-del-colaborador'
 import { requireRrhhPerms } from './guard'
 import {
   formaValidaDePath, perteneceAlColaborador, rutaDocumento, validarDocumento,
@@ -32,21 +35,59 @@ const revalidar = () => revalidatePath(RUTA, 'layout')
  *
  * Sin (a), alguien podría registrar bajo un colaborador el documento de otro — y el borrado se
  * llevaría después el archivo ajeno. Sin (b), podría declarar 10 KB para un archivo de 2 GB.
+ *
+ * ── (c) El ámbito, que faltaba, y que no lo daba ninguna consulta (PR 2A) ──
+ *
+ * Las cuatro acciones reciben el `employeeId` COMO PARÁMETRO: son server actions, o sea endpoints
+ * POST, y nadie garantiza que ese id venga de una pantalla. Hasta el PR 2A el único corte sobre él
+ * era `alcanzaA`, que recorta de qué PERSONAS y no de qué EMPRESAS: con alcance `'todos'` —el de
+ * `admin_rrhh`, `analista_rrhh` y `auditor`— devuelve true para CUALQUIER id del grupo. Era H2 otra
+ * vez, por partida doble:
+ *
+ *   · `obtenerUrlDescarga` entregaba una URL FIRMADA del PDF de alguien de otra empresa a quien
+ *     conociera el par (employeeId, documentoId);
+ *   · `crearUrlSubida` entregaba una URL firmada de SUBIDA a la carpeta de alguien de otra empresa,
+ *     y `registrarDocumento` colgaba la fila del expediente de esa persona.
+ *
+ * Migrar las consultas no alcanzaba para la segunda mitad: `crearUrlSubida` no consulta ninguna
+ * tabla —solo habla con el bucket—, así que no hay consulta donde poner un filtro. Por eso el corte
+ * vive en `exigir`, que resuelve la persona con `empresaDelColaborador` (una lectura ACOTADA de
+ * `employees`) y devuelve su empresa. De ahí sale además el `empresa_id` con el que nace el
+ * documento: la empresa de la PERSONA, no la de la franja activa. Ver `exigir`.
  */
 
 // `T = unknown` porque `{ ok: true } & unknown` se reduce a `{ ok: true }`: así el caso sin
 // payload no necesita un tipo aparte. `Record<string, never>` no sirve: su índice choca con `ok`.
 type Resultado<T = unknown> = ({ ok: true } & T) | { ok: false; error: string }
 
-async function exigir(employeeId: string, borrado = false) {
-  const { email, perms, alcance } = await requireRrhhPerms()
+/**
+ * Permiso, alcance y ÁMBITO. Los tres, en ese orden, antes de tocar el bucket o la base.
+ *
+ * El tercero es el que faltaba y el que no da ninguna consulta de `rrhh_documentos`: la persona se
+ * resuelve con `empresaDelColaborador`, que lee `employees` POR el ámbito. Un `employeeId` de otra
+ * empresa muere acá, y de paso queda su `empresaId` —la empresa de la PERSONA— que es con la que
+ * nace el documento. Es el mismo molde que `exigir` de `lib/rrhh/expediente-actions.ts`.
+ *
+ * El mensaje es el mismo que el del alcance a propósito: distinguir «no es de tu empresa» de «no es
+ * de tu equipo» confirma que esa persona existe.
+ *
+ * NO llama a `motivoSinEmpresaActiva`: lo hacen las tres acciones que ESCRIBEN, cada una por su
+ * cuenta. Ponerlo acá rompería `obtenerUrlDescarga`, que es una lectura y en consolidado tiene que
+ * seguir funcionando: la franja dice «solo lectura», no «nada».
+ */
+async function exigir(employeeId: string, borrado = false): Promise<
+  { ok: false; error: string } | { ok: true; email: string; ambito: Ambito; empresaId: string }
+> {
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
   if (borrado ? !perms.canDelete : !perms.canEdit) {
     return { ok: false as const, error: 'No tienes permiso para modificar documentos' }
   }
   if (!alcanzaA(alcance, employeeId)) {
     return { ok: false as const, error: 'Ese colaborador está fuera de tu alcance' }
   }
-  return { ok: true as const, email }
+  const empresa = await empresaDelColaborador(clienteConAmbito(ambito), employeeId)
+  if (!empresa.ok) return { ok: false as const, error: 'Ese colaborador está fuera de tu alcance' }
+  return { ok: true as const, email, ambito, empresaId: empresa.empresaId }
 }
 
 export async function crearUrlSubida(
@@ -57,6 +98,12 @@ export async function crearUrlSubida(
 ): Promise<Resultado<{ path: string; url: string; token: string }>> {
   const permitido = await exigir(employeeId)
   if (!permitido.ok) return permitido
+
+  // No toca tablas, pero firma una URL de Storage: si el consolidado la dejara pasar, la persona
+  // subiría el archivo y recién fallaría al registrarlo, dejando un objeto huérfano en el bucket.
+  // Mismo razonamiento —y mismo comentario— que `crearUrlSubidaBoleta`.
+  const sinEmpresa = motivoSinEmpresaActiva(permitido.ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
 
   const valido = validarDocumento(nombre, tipoMime, bytes)
   if (!valido.ok) return { ok: false, error: valido.error }
@@ -88,6 +135,10 @@ export async function registrarDocumento(
   const permitido = await exigir(employeeId)
   if (!permitido.ok) return permitido
 
+  // En consolidado no se escribe, y va antes de preguntarle nada al bucket.
+  const sinEmpresa = motivoSinEmpresaActiva(permitido.ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
+
   // (a) La forma del path y su pertenencia. Se comprueba ANTES de tocar Storage: no tiene
   // sentido pedirle al bucket información sobre un path que ya sabemos que no es válido.
   if (!formaValidaDePath(datos.storagePath)) {
@@ -104,9 +155,14 @@ export async function registrarDocumento(
   const verificado = await verificarObjetoSubido(datos.storagePath, datos.bytes, datos.tipoMime)
   if (!verificado.ok) return { ok: false, error: verificado.error }
 
-  const { data, error } = await getSupabase()
-    .from('rrhh_documentos')
-    .insert({
+  // La empresa del documento es la de la PERSONA —la que resolvió `exigir` leyendo `employees` con
+  // ámbito—, NO la activa de la franja. No es un matiz: el chequeo 4 del verificador de la
+  // migración exige que `rrhh_documentos.empresa_id` sea el de su `employee_id`, y nada en la base
+  // lo sostiene (no hay clave foránea compuesta). Con `insertar` —que pone la empresa activa— una
+  // franja en AISA sobre una persona de MPL dejaría una fila que MPL no ve ni puede borrar y que
+  // AISA sí: invisible para quien le toca y visible para quien no.
+  const { error, data } = await clienteConAmbito(permitido.ambito)
+    .insertarEnEmpresa('rrhh_documentos', permitido.empresaId, {
       employee_id: employeeId,
       tipo: datos.tipo,
       storage_path: datos.storagePath,
@@ -118,14 +174,13 @@ export async function registrarDocumento(
       subido_por_email: permitido.email,
       notas: datos.notas ?? '',
     })
-    .select('id')
-    .maybeSingle()
 
-  if (error || !data) {
-    return { ok: false, error: `No se pudo registrar el documento: ${error?.message ?? 'sin datos'}` }
+  const creado = data[0] as { id: string } | undefined
+  if (error || !creado) {
+    return { ok: false, error: `No se pudo registrar el documento: ${error ?? 'sin datos'}` }
   }
   revalidar()
-  return { ok: true, id: (data as { id: string }).id }
+  return { ok: true, id: creado.id }
 }
 
 /**
@@ -144,13 +199,18 @@ export async function eliminarDocumento(
   const permitido = await exigir(employeeId, true)
   if (!permitido.ok) return permitido
 
+  // Borrar es escribir: en consolidado tampoco.
+  const sinEmpresa = motivoSinEmpresaActiva(permitido.ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
+
   const sb = getSupabase()
+  const db = clienteConAmbito(permitido.ambito)
 
   // Se relee el path de la BASE en vez de recibirlo del cliente: así el borrado nunca puede
-  // apuntar a un objeto que el cliente eligió.
-  const { data, error: errorLectura } = await sb
-    .from('rrhh_documentos')
-    .select('storage_path,employee_id,tramite_id')
+  // apuntar a un objeto que el cliente eligió. Y se relee CON ámbito: un documento de otra empresa
+  // no llega ni a leerse, así que su `storage_path` no puede acabar en un `storage.remove`.
+  const { data, error: errorLectura } = await db
+    .tabla('rrhh_documentos', 'storage_path,employee_id,tramite_id')
     .eq('id', documentoId)
     .maybeSingle()
   if (errorLectura) return { ok: false, error: errorLectura.message }
@@ -167,7 +227,10 @@ export async function eliminarDocumento(
     return { ok: false, error: 'Ese documento es de un trámite: se gestiona desde Trámites' }
   }
 
-  const { error: errorBorrado } = await sb.from('rrhh_documentos').delete().eq('id', documentoId)
+  // `borrarConCodigo` y no `borrar`: el 23503 de abajo se pierde si el SQLSTATE se colapsa a un
+  // mensaje. El delete va acotado por id Y por empresa, y cuenta las filas tocadas.
+  const { error: errorBorrado, codigo } = await db
+    .borrarConCodigo('rrhh_documentos', documentoId, 'Ese documento')
   if (errorBorrado) {
     // ── Un documento puede ser la EVIDENCIA de otra cosa ──
     // La constancia de una amonestación escrita o de una suspensión se referencia con
@@ -175,14 +238,14 @@ export async function eliminarDocumento(
     // el documento el que sostiene un despido con causa justificada. Postgres devuelve 23503
     // (violación de clave foránea) y sin esta traducción el usuario vería el nombre de un
     // constraint en vez de una frase.
-    if (errorBorrado.code === '23503') {
+    if (codigo === '23503') {
       return {
         ok: false,
         error: 'Ese documento es la constancia de una amonestación y no se puede borrar. Si la ' +
           'amonestación se registró por error, hay que corregirla primero.',
       }
     }
-    return { ok: false, error: errorBorrado.message }
+    return { ok: false, error: errorBorrado }
   }
 
   const { error: errorObjeto } = await sb.storage.from(BUCKET).remove([fila.storage_path])
@@ -200,15 +263,23 @@ export async function obtenerUrlDescarga(
   employeeId: string,
   documentoId: string,
 ): Promise<Resultado<{ url: string }>> {
-  const { perms, alcance } = await requireRrhhPerms()
+  const { perms, alcance, ambito } = await requireRrhhPerms()
   void perms
   if (!alcanzaA(alcance, employeeId)) {
     return { ok: false, error: 'Ese colaborador está fuera de tu alcance' }
   }
 
-  const { data } = await getSupabase()
-    .from('rrhh_documentos')
-    .select('storage_path,employee_id,tramite_id')
+  // Acá el ámbito NO pasa por `exigir`: esta acción no exige permiso de edición (bajar un documento
+  // que ya se puede ver no es modificar nada) y no necesita resolver la persona, porque el
+  // documento lleva su propia empresa. El corte está donde tiene que estar —en la consulta—, así
+  // que el `storage_path` de otra empresa no sale de la base y no hay URL que firmar.
+  //
+  // Es la mitad de H2 que vivía acá: `alcanzaA(alcance, employeeId)` con alcance 'todos' pasa para
+  // cualquier id, así que quien conociera el par (employeeId, documentoId) de otra empresa se
+  // llevaba un enlace firmado del PDF. No era una lista que se pudiera recorrer; los uuid de
+  // documentos sí circulan en la ficha.
+  const { data } = await clienteConAmbito(ambito)
+    .tabla('rrhh_documentos', 'storage_path,employee_id,tramite_id')
     .eq('id', documentoId)
     .maybeSingle()
   const fila = data as { storage_path: string; employee_id: string; tramite_id?: string | null } | null
