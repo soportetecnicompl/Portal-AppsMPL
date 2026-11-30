@@ -56,7 +56,8 @@
 -- igual—, que es la propiedad que el `to_regclass` y el `exists` están ahí para sostener.
 --
 -- Las dos del PR 2B —`20261130000000` y `20261130000001`— se calibraron en los mismos tres
--- sentidos, contra un Postgres 16 con las 64 migraciones anteriores aplicadas desde cero: con la
+-- sentidos, contra un Postgres 16 con las 65 migraciones anteriores corridas desde cero (64 aplican
+-- y la del quitar-default del PR 2A aborta por su freno, que es lo correcto): con la
 -- de ida corrida la primera dice CORRIO y la segunda FALTA (el default temporal está puesto, que
 -- es lo que la segunda viene a quitar); tras correr la de quitar el default las dos dicen CORRIO;
 -- y con `rrhh_evaluaciones` fuera de su nombre las dos dicen FALTA sin abortar la consulta.

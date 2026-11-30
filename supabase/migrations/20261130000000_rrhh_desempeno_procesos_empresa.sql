@@ -57,8 +57,8 @@
 --
 --   rrhh_procesos_updated_at, rrhh_proceso_tareas_updated_at
 --
--- Las otras tres no lo necesitan, y está MEDIDO contra un Postgres 16 con las 64 migraciones
--- aplicadas, no deducido de leer los archivos:
+-- Las otras tres no lo necesitan, y está MEDIDO contra un Postgres 16 con las 65 migraciones
+-- anteriores corridas desde cero, no deducido de leer los archivos:
 --
 --   · `rrhh_amonestaciones` y `rrhh_evaluacion_respuestas` no tienen columna `updated_at`.
 --   · `rrhh_evaluaciones` SÍ la tiene, y NO tiene trigger: la escribe la aplicación a mano

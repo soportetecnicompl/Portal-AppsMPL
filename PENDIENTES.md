@@ -2378,7 +2378,8 @@ uno de ellos ya se corrió por error en producción.
 
 ### Cómo se probó, porque no hay Docker en el entorno del agente
 
-Un Postgres 16 local con las **64 migraciones anteriores aplicadas desde cero, sin un solo fallo**
+Un Postgres 16 local con las **65 migraciones anteriores corridas desde cero** —64 aplican sin un
+solo fallo y la 65.ª, `20261121000002`, aborta por su propio freno, que es lo correcto—
 (hace falta `create publication supabase_realtime` y stubs de `auth.users`/`storage.buckets`, que es
 lo que el entorno de Supabase pone y un Postgres pelado no). Sobre esa base, con datos sembrados en
 DOS empresas:
