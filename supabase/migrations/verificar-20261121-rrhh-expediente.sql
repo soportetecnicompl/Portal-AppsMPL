@@ -178,7 +178,7 @@ with chequeos as (
             union select empresa_id from rrhh_contratos_documento
             union select empresa_id from rrhh_plantillas_contrato) s),
          null::int,
-         'Hoy tiene que dar 1: las otras empresas del grupo todavia no tienen empleados'
+         'Cuenta empresas entre las filas que YA existen. Un 1 NO dice que las demas no tengan empleados: una empresa sin ninguna fila en estas cinco es invisible aca. Eso lo contesta: select count(distinct empresa_id) from employees'
 
 )
 select
@@ -210,9 +210,19 @@ order by
 --      No hay que repetirla por eso — el 10 se lee en la corrida 2.)
 --
 --   Corrida 2 (tras el deploy, antes de quitar el default)
---                                  Fecha: ______  Quien: ______  Commit: ______
---     Resultado: ____ OK de 10, ____ FALLA.  Chequeos 4, 5 y 10: ______________________
+--                                  Fecha: 2026-11-30  Quien: Jeffrey  Commit: ca31a54
+--     Resultado: 10 OK de 10, 0 FALLA.  Chequeos 4, 5 y 10: 0, 0 y 3 — los dos primeros son el
+--     unico control sobre la ventana en que el codigo viejo sirvio trafico con el default puesto,
+--     y dan cero: en esos nueve dias no se atribuyo mal ni una fila. Informativos 11-16 identicos
+--     a los del 2026-11-21 y a los de la mañana del 30 (0 / 1 / 6 / 0 / 1 / 1), o sea que en esa
+--     ventana no nacio ninguna fila en las cinco tablas y el default no llego a actuar sobre nada.
+--     El chequeo 9 dio 0 (OK) y no FALLA: nadie habia editado una plantilla ni un contrato en los
+--     15 minutos previos. Se esperaba que pudiera dar FALLA sin que nada estuviera mal.
 --
 --   Corrida 3 (tras 20261121000002; el chequeo 8 tiene que decir FALLA)
---                                  Fecha: ______  Quien: ______  Commit: ______
---     Resultado: ______________________
+--                                  Fecha: 2026-11-30  Quien: Jeffrey  Commit: ca31a54
+--     Resultado: 9 OK y el 8 en FALLA (obtenido 0, esperado 5), que es exactamente lo que este
+--     verificador espera a partir de aqui: esa FALLA es la prueba de que 20261121000002 se corrio.
+--     Los demas sin cambios, informativos identicos. Desde este punto un insert sin `empresa_id`
+--     en las cinco tablas del expediente vuelve a fallar, que es la garantia que el PR 2A existe
+--     para dar.

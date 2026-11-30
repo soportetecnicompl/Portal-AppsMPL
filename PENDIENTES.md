@@ -2007,18 +2007,16 @@ empleo que la persona tuvo ANTES de entrar al grupo, como `rrhh_expediente`, `rr
 
 ## Lo que queda, con su consecuencia
 
-- **`20261121000002` (quitar el default temporal) NO está aplicada, y no debe correrse hasta que el
-  PR 2A esté desplegado.** Dicho con precisión, porque «no se ha corrido» es falso y el repo lo tiene
-  escrito en dos lados: se corrió POR ERROR el 2026-11-21, junto con la migración y con el código
-  viejo sirviendo tráfico, y se deshizo el mismo día volviendo a correr `20261121000001`, que
-  reinstala el default (`docs/operacion/migraciones-corridas.md`, y la cabecera del propio archivo).
-  Su efecto no está aplicado; el estado correcto es «falta». Desde entonces tiene un freno
-  deliberado que aborta salvo que se descomente `set local app.pr2a_desplegado = 'si'` DENTRO de su
-  transacción. Mientras el default esté puesto, cualquier fila escrita por código viejo cae en la
-  empresa principal. **Consecuencia:** si alguien registró un documento de una persona de otra
-  empresa entre la migración y el deploy, quedó atribuido a MPL. Los chequeos **4 y 5** del
-  verificador son el único control sobre eso (decía «3 y 4»: el 3 es «filas sin empresa», otra
-  cosa), y hay que correrlo OTRA VEZ después del deploy y antes de esa migración.
+- **✅ `20261121000002` (quitar el default temporal) CORRIÓ el 2026-11-30**, después del merge
+  (`ca31a54`) y de que su deployment de producción quedara en Ready. El control previo se hizo y
+  dio limpio: corrida 2 del verificador con **10 OK de 10**, chequeos **4 y 5 en 0** e informativos
+  idénticos a los del 2026-11-21, o sea que durante los nueve días en que el código viejo sirvió
+  tráfico con el default puesto no nació ni una fila en esas cinco tablas y no hubo nada que
+  atribuir mal. La corrida 3, después, dejó el **chequeo 8 en FALLA**, que es su prueba. Desde este
+  punto un insert sin `empresa_id` en el expediente vuelve a fallar: la empresa la decide
+  `clienteConAmbito`, nunca un default. **Y `ROLLBACK.md` tiene tres trampas y no dos:** volver a
+  un commit anterior a `ca31a54` exige volver a correr `20261121000001`. (El 2026-11-21 este mismo
+  archivo ya se había corrido POR ERROR, con el código viejo sirviendo; de ahí nació su freno.)
 - **`adjuntoYaRegistrado` manda el `storage_path` en la URL de la petición** (`?storage_path=eq.…`),
   y ese path lleva el id de la persona y el nombre del archivo. Es preexistente y C-A4 no lo empeora,
   pero el repo ya tiene la invariante escrita en sentido contrario para el módulo de Casos (I2, en
@@ -2155,12 +2153,15 @@ ordena por esa columna y Catálogos la muestra como «última actualización»).
    movimientos, 0 documentos de contrato, 1 plantilla, 1 empresa distinta—, o sea que en nueve días
    no nació ni una fila en esas cinco tablas: la ventana del default temporal no atribuyó nada mal,
    y los chequeos 4 y 5 en 0 no son el dato más fuerte, lo es que no hubo nada que atribuir.
-3. **Merge, y esperar a que el deploy nuevo sea el ÚNICO sirviendo tráfico.** En Vercel: el
-   deployment de producción del commit del merge en **Ready** y con el alias de producción asignado.
-   Es la precondición de los pasos 4 y 5: hasta entonces el código viejo puede seguir escribiendo
-   sin `empresa_id`, y el default lo manda a la empresa principal.
-4. **El verificador OTRA VEZ**, después del deploy y **antes** del paso 5. Es el único control sobre
-   las filas que el `DEFAULT` temporal pudo atribuir mal durante la ventana.
+3. ✅ **Merge, y esperar a que el deploy nuevo sea el ÚNICO sirviendo tráfico.** Hecho el
+   2026-11-30: merge `ca31a54` (PR #119) y deployment de producción de ese commit completado.
+   Era la precondición de los pasos 4 y 5: hasta ese momento el código viejo podía seguir
+   escribiendo sin `empresa_id`, y el default lo mandaba a la empresa principal.
+4. ✅ **El verificador OTRA VEZ**, después del deploy y **antes** del paso 5. Es el único control
+   sobre las filas que el `DEFAULT` temporal pudo atribuir mal durante la ventana. Corrida el
+   2026-11-30: **10 OK de 10**, chequeos 4 y 5 en 0, el 10 en 3, informativos sin cambios. El 9 dio
+   OK (0) y no FALLA, que también era posible sin que nada estuviera mal. Lo que sigue es la guía
+   de lectura, que vale para la próxima vez:
 
    - **FALLA en el #4 o el #5**: es una fila mal atribuida (la de una persona de AISA que quedó en
      MPL, o un documento de contrato separado de su contrato). Corregirla y volver a correr el
@@ -2179,18 +2180,21 @@ ordena por esa columna y Catálogos la muestra como «última actualización»).
    - **FALLA en el #8**: el default ya no está, o sea que `20261121000002` se corrió antes de
      tiempo. Si el PR 2A todavía no está desplegado, **las altas del expediente están rotas en
      producción**: volver a correr `20261121000001`, que lo reinstala. Pasó el 2026-11-21.
-5. **`supabase/migrations/20261121000002_rrhh_expediente_empresa_quitar_default.sql`** — quita el
-   default de las cinco. Tiene un **freno deliberado**: aborta salvo que se descomente
-   `set local app.pr2a_desplegado = 'si'` DENTRO de su transacción (el `begin` está en el archivo;
-   descomentarla fuera no sirve). El freno existe porque esto ya salió mal una vez.
-6. **El verificador por tercera vez.** Ahora el **chequeo 8 tiene que decir FALLA**: esa FALLA es la
-   prueba de que el paso 5 se corrió. Todo lo demás, OK. Anotar las tres corridas en el acta al pie
-   del verificador y la migración en `docs/operacion/migraciones-corridas.md`.
-7. **Mover la trampa en `ROLLBACK.md`.** El paso 5 la arma: hasta ese momento la tercera trampa
-   «todavía no existe», y a partir de él existe. Pasa de su sección propia a la tabla **«Las dos
-   trampas»**, que deja de ser dos. No es prolijidad: ese archivo describe la mitad del peligro
-   mientras no se haga, y ya pasó —la trampa de IT Manager estuvo diez semanas sin anotar—. Lo
-   mismo valdrá para la cuarta, la del PR 2B, cuando le toque.
+5. ✅ **`supabase/migrations/20261121000002_rrhh_expediente_empresa_quitar_default.sql`** — corrida
+   el 2026-11-30 descomentando `set local app.pr2a_desplegado = 'si'` DENTRO de su transacción (el
+   `begin` está en el archivo; descomentarla fuera no sirve). El freno existe porque esto ya salió
+   mal una vez, el 2026-11-21.
+6. ✅ **El verificador por tercera vez.** El **chequeo 8 dijo FALLA** (obtenido 0, esperado 5), que
+   es la prueba de que el paso 5 corrió; los otros nueve en OK e informativos sin cambios. Las tres
+   corridas quedaron anotadas en el acta al pie del verificador y la migración en
+   `docs/operacion/migraciones-corridas.md`, ya como «corrió».
+7. ✅ **Trampa movida en `ROLLBACK.md`.** El paso 5 la armó, así que la del expediente pasó de su
+   sección propia a la tabla, que ahora se llama **«Las tres trampas»**, con su caso propio en
+   «Qué hacer, según hasta dónde volvés»: **volver a `b266a90`, `d221c7d` o `f054108` ya NO es
+   inocuo**, que es lo que decía ese archivo hasta hoy. Y `lib/operacion/rollback.test.ts` dejó de
+   creerle a un `toContain` suelto —el número aparece también en la sección de detalle— y mira la
+   TABLA: exige sus tres filas, con sus nombres y en orden. Lo mismo valdrá para la cuarta, la del
+   PR 2B, cuando le toque.
 
 ## Lo que el PR 2A NO cierra, con su consecuencia en una línea
 

@@ -7,20 +7,29 @@ que tiene 1835 líneas. A las once de la noche, con el portal caído, nadie lo e
 
 ## Lo primero, en una línea
 
-> **Revertir el deploy de Vercel NO alcanza, y además rompe cosas.** Hay dos migraciones que
+> **Revertir el deploy de Vercel NO alcanza, y además rompe cosas.** Hay TRES migraciones que
 > quitaron un default que el código viejo necesitaba. Si volvés atrás más allá de ciertos commits,
 > tenés que pegar también el reverso correspondiente, o el módulo queda caído en silencio.
+> La tercera se armó el **2026-11-30** y es la más reciente: hoy, volver atrás un solo deploy ya
+> cae en ella.
 
 ---
 
-## Las dos trampas
+## Las tres trampas
 
 | Trampa | Desde | Qué rompe si volvés atrás sin el reverso |
 |---|---|---|
+| **Expediente de RRHH** | 2026-11-30 (`ca31a54`) | Toda alta de contrato, documento del expediente, movimiento, documento de contrato y plantilla |
 | **Ausencias de RRHH** | 2026-11-02 (`f054108`) | Toda alta de vacaciones, ausencia, incapacidad, período, comentario y aviso |
 | **IT Manager** | 2026-09-11 (`b2690d7`) | Toda alta de equipo, licencia, asignación, ticket y comentario, más cada renglón de bitácora |
 
-Las dos fallan igual, con el mismo mensaje:
+La del expediente se armó el 2026-11-30 al correr
+`20261121000002_rrhh_expediente_empresa_quitar_default.sql` después del deploy del PR 2A, y se
+anotó acá ese mismo día. Su reverso NO es un `reverso-*.sql`: es volver a correr el archivo de
+ida, `20261121000001_rrhh_expediente_empresa.sql`, cuyo paso 7 reinstala el default. Y tiene un
+**segundo filo** que reponer el default no arregla: ver la sección propia más abajo.
+
+Las tres fallan igual, con el mismo mensaje:
 
 ```
 null value in column "empresa_id" violates not-null constraint
@@ -40,22 +49,36 @@ también la columna.
 
 ## Qué hacer, según hasta dónde volvés
 
-### 1. A `b266a90`, `d221c7d` o `f054108` (los tres deployments más recientes)
+### 1. A `ca31a54` (PR #119, 2026-11-30) o posterior
 
-**No hay que hacer nada.** Los tres llevan el código nuevo; entre `f054108` y `b266a90` solo hay
-dos commits y los dos tocan únicamente `PENDIENTES.md`. Revertir a cualquiera de ellos es inocuo.
+**No hay que hacer nada.** Es el deploy que armó la trampa del expediente: su código escribe
+`empresa_id` en las cinco tablas.
 
-### 2. A `d35ad7d` (PR #115, 2026-11-01) o anterior, pero posterior al 2026-09-11
+### 2. A cualquier commit ANTERIOR a `ca31a54`, incluidos `b266a90`, `d221c7d` y `f054108`
 
-El código no escribe `empresa_id` en las seis tablas de ausencias. Pegá en el SQL Editor:
+**Esto cambió el 2026-11-30.** Hasta ese día volver a esos tres deployments era inocuo; ya no lo
+es, porque su código no escribe `empresa_id` en el expediente y el default ya no está. Volvé a
+correr, entero, en el SQL Editor:
+
+```
+supabase/migrations/20261121000001_rrhh_expediente_empresa.sql
+```
+
+Es idempotente y su paso 7 repone los cinco defaults. Después, el control de plantillas de la
+sección «El segundo filo de esta trampa», que reponer el default NO arregla.
+
+### 3. A `d35ad7d` (PR #115, 2026-11-01) o anterior, pero posterior al 2026-09-11
+
+Lo del punto 2, **más** la de ausencias: el código tampoco escribe `empresa_id` en las seis tablas
+de ausencias. Pegá también:
 
 ```
 supabase/migrations/reverso-20261101000001_reponer_default_empresa.sql
 ```
 
-### 3. A un commit anterior al 2026-09-11
+### 4. A un commit anterior al 2026-09-11
 
-Las dos trampas a la vez. Pegá **los dos**:
+Las tres trampas a la vez. Lo del punto 2, **más** los dos reversos:
 
 ```
 supabase/migrations/reverso-20261101000001_reponer_default_empresa.sql
@@ -88,19 +111,20 @@ select a.id, a.employee_id, a.empresa_id, e.empresa_id as empresa_de_la_persona
 
 ---
 
-## Una tercera trampa, que todavía NO existe pero va a existir
+## La tercera trampa, en detalle (armada el 2026-11-30)
 
-`20261121000002_rrhh_expediente_empresa_quitar_default.sql` quita el default temporal de
-`empresa_id` en las cinco tablas del expediente. **Hoy no está aplicada** (ver el registro de
-migraciones), así que la tabla de arriba sigue teniendo dos trampas y no tres.
+`20261121000002_rrhh_expediente_empresa_quitar_default.sql` quitó el default temporal de
+`empresa_id` en las cinco tablas del expediente. **Corrió el 2026-11-30**, después del deploy del
+PR 2A (merge `ca31a54`), con el control previo hecho: el verificador dio 10 OK de 10 con los
+chequeos 4 y 5 en cero, y en la corrida siguiente el chequeo 8 pasó a FALLA, que es su prueba.
 
-El día que se corra —después del deploy del PR 2A— nace la tercera, idéntica a las otras dos.
-**Ese día hay que volver acá y moverla a la tabla de arriba**, que pasa a tener tres trampas: es
-el paso 7 del orden de despliegue en PENDIENTES.md, y está escrito ahí porque esta sección existe
-justamente por una trampa que estuvo diez semanas sin anotar. La tercera es:
-volver a un commit anterior a ese deploy deja al código viejo sin poder dar de alta un contrato,
-un documento del expediente, un movimiento, un documento de contrato ni una plantilla, con el
-mismo mensaje:
+Esta sección se escribió el día que el archivo nació, cuando la trampa todavía no existía, y se
+movió a la tabla de arriba el día que se armó. No es prolijidad: la de IT Manager existía desde el
+2026-09-11 y estuvo sin anotar hasta el 2026-11-21, así que durante diez semanas este
+procedimiento describía la mitad del peligro.
+
+Qué pasa si volvés atrás: el código viejo se queda sin poder dar de alta un contrato, un documento
+del expediente, un movimiento, un documento de contrato ni una plantilla, con el mismo mensaje:
 
 ```
 null value in column "empresa_id" violates not-null constraint
@@ -145,7 +169,7 @@ freno que lo obliga a declarar explícitamente que el PR 2A está desplegado.
 `20261130000001_rrhh_desempeno_procesos_empresa_quitar_default.sql` hace con las cinco tablas de
 desempeño y procesos —`rrhh_evaluaciones`, `rrhh_evaluacion_respuestas`, `rrhh_amonestaciones`,
 `rrhh_procesos` y `rrhh_proceso_tareas`— exactamente lo que la tercera hace con el expediente.
-**Hoy tampoco está aplicada**, así que la tabla de arriba sigue teniendo dos trampas.
+**Esta sí sigue sin aplicarse**, así que la tabla de arriba tiene tres trampas y no cuatro.
 
 Se escribe acá desde el día en que el archivo existe, y no el día del deploy, por lo que pasó con
 la de IT Manager: existía desde el 2026-09-11 y estuvo sin escribir hasta el 2026-11-21, así que

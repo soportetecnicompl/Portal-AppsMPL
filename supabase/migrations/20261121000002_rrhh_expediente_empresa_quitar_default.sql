@@ -4,6 +4,14 @@
 -- Idempotente. Se corre a mano en el SQL Editor de Supabase, DESPUÉS de que el código del PR 2A
 -- esté desplegado en producción — nunca antes ni junto con esa migración/ese deploy.
 --
+-- ── CORRIÓ EL 2026-11-30 ──
+--
+-- Con el PR 2A ya mergeado (`ca31a54`) y su deployment de producción completado. Control previo:
+-- el verificador dio 10 OK de 10 con los chequeos 4 y 5 en cero; después, su chequeo 8 pasó a
+-- FALLA, que es la prueba de esta corrida. Desde ese día `ROLLBACK.md` tiene TRES trampas: volver
+-- a un commit anterior a `ca31a54` exige volver a correr 20261121000001, que repone el default.
+-- Correrla otra vez es un no-op; lo que no hay que hacer es quitarle el freno.
+--
 -- 20261121000001 (paso 7) le puso a las cinco tablas del expediente un DEFAULT de `empresa_id`
 -- igual a la empresa principal. Existió por una sola razón: esa migración corre ANTES del merge,
 -- así que entre su `set not null` y el deploy del código nuevo, el que sirve tráfico es el código

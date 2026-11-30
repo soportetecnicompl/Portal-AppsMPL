@@ -46,13 +46,34 @@ describe('el procedimiento de vuelta atrás', () => {
     expect(fantasmas, `ROLLBACK.md nombra reversos que no existen:\n${fantasmas.join('\n')}`).toEqual([])
   })
 
-  it('nombra las DOS trampas, no una', () => {
+  it('nombra las trampas y el segundo filo de la de IT Manager', () => {
     // La de IT Manager existe desde 2026-09-11 y estuvo sin escribir hasta el 2026-11-21: el
     // procedimiento describía solo la mitad del peligro.
     expect(doc).toContain('20261101000001')
     expect(doc).toContain('20260911000001')
+    // La del expediente se armó el 2026-11-30, al correr el quitar-default tras el deploy del PR 2A.
+    expect(doc).toContain('20261121000002')
     // Y el segundo filo de la de IT Manager, que un reverso de defaults no arregla.
     expect(doc).toContain('licenses.company')
+  })
+
+  it('la TABLA tiene una fila por trampa armada, y las nombra', () => {
+    // Buscar el número en cualquier parte del documento no sirve para esto: `20261121000002`
+    // aparece también en su sección de detalle, que existe desde antes de que la trampa se
+    // armara, así que un `toContain` suelto seguiría en verde con la fila borrada de la tabla.
+    // Una trampa que no está en la tabla no se ve a las once de la noche: es el modo de fallo que
+    // este archivo documenta y que ya costó diez semanas una vez.
+    const abre = doc.indexOf('## Las tres trampas')
+    const cierra = doc.indexOf('## Qué hacer')
+    expect(abre, 'no se encontró el encabezado de la tabla de trampas').toBeGreaterThan(-1)
+    expect(cierra, 'no se encontró la sección «Qué hacer», que cierra la tabla').toBeGreaterThan(abre)
+
+    const filas = doc.slice(abre, cierra).split('\n').filter(l => l.startsWith('| **'))
+    expect(
+      filas.map(l => l.split('|')[1].trim()),
+      'la tabla de trampas no tiene exactamente las tres armadas. Si se armó una cuarta, va acá y ' +
+        'el número de este caso sube; si una dejó de existir, baja. Lo que no se hace es dejarla fuera.',
+    ).toEqual(['**Expediente de RRHH**', '**Ausencias de RRHH**', '**IT Manager**'])
   })
 
   it('los reversos quedan fuera de lo que la CLI aplica como migración', () => {
