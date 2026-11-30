@@ -2249,6 +2249,13 @@ motivo de sus amonestaciones.
 
 ## Lo que ya está hecho
 
+- **✅ La migración está CORRIDA en producción** (2026-11-30, `b1ca599`). El verificador dio **11 OK
+  de 11**. Informativos: 2 evaluaciones, 7 respuestas, 0 amonestaciones, 4 procesos, 40 tareas, **1
+  empresa distinta** y 7 competencias generales. Dos cosas que conviene no perder de vista: el
+  backfill que de verdad se ejercitó fue el de 53 filas —la parte de `rrhh_amonestaciones` pasó en
+  vacío, como les pasó a los chequeos 4 y 5 del PR 2A—, y ese **1** del informativo 17 es lo que
+  vuelve inocua la ventana del default temporal: hoy solo la empresa principal tiene empleados, así
+  que ninguna fila nueva puede quedar mal atribuida mientras el código viejo sirve tráfico.
 - **✅ C-B1 — la migración, el verificador y el guardián.**
   `20261130000000_rrhh_desempeno_procesos_empresa.sql`: columna, backfill, preflight, NOT NULL,
   default temporal e índices en las cinco. Las cinco entran a `TABLAS_CON_EMPRESA` con sus siete
