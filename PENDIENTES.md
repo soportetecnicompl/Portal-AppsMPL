@@ -2104,6 +2104,25 @@ empleo que la persona tuvo ANTES de entrar al grupo, como `rrhh_expediente`, `rr
   sigue ahí. **El arreglo:** el equivalente de `db.escribir` para tablas sin `empresa_id`, o contar
   filas a mano con `.select('id')`. No es de este PR.
 
+## Un aviso para cualquier migración que se pegue en el SQL Editor
+
+**Un «Success» del editor no prueba que el archivo se haya corrido entero.** Pasó el 2026-11-30 con
+`20261121000000_nomina_catalogo_rls.sql`: se pegó, el editor no se quejó, y el verificador propio
+dio los chequeos 1 y 4 en FALLA con obtenido 0 —RLS apagada en las cuatro tablas y `service_role`
+sin un solo privilegio, que es exactamente el estado de ANTES—. Se volvió a correr y quedó.
+
+La causa más común es que el editor ejecuta **solo lo seleccionado** si quedó texto resaltado. Por
+eso el procedimiento de abajo dice «pegar entera, de una vez, sin seleccionar un tramo», y por eso
+cada migración de este incremento trae un verificador que se corre DESPUÉS: la única forma de saber
+que una migración se aplicó es preguntárselo al catálogo.
+
+Lo que hace fiable esa pregunta es de dónde sale el dato. El chequeo de RLS lee
+`pg_class.relrowsecurity`, una columna del catálogo que ningún permiso filtra: si dice que está
+apagada, está apagada. Los de privilegios salen de `information_schema.role_table_grants`, que SÍ
+depende del rol que corre la consulta — por eso el chequeo 0 de ese verificador comprueba primero
+que los tres roles existan, para que un cero no se lea como «está bien» cuando significa «no
+encontré nada».
+
 ## El orden de despliegue del PR 2A — lo que falta, paso por paso
 
 Escrito con el mismo rigor que el del PR 1 (línea 1705), y con una diferencia que conviene leer
