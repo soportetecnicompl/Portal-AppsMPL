@@ -236,8 +236,12 @@ export async function guardarDatosBancarios(
  *
  * El orden inverso (insertar antes de cerrar) no sirve: el índice unique parcial
  * `rrhh_contratos_uno_vigente` rechazaría el segundo vigente. La versión realmente atómica
- * necesita una función de Postgres, y el repo no tiene ni un `.rpc()`: queda anotado como
- * decisión pendiente, no como olvido.
+ * necesita una función de Postgres. Queda anotado como decisión pendiente, no como olvido —y
+ * pendiente de verdad: el repo SÍ usa `.rpc()` (`rrhh_casos_crear`, `rrhh_casos_mensaje`,
+ * `rrhh_tramite_siguiente_numero`, `rrhh_pulse_responder` y una docena más hacen exactamente esta
+ * clase de escritura multipaso atómica). O sea que el mecanismo está disponible y lo que falta es
+ * escribir la función; lo que lo frena es que las migraciones se aplican a mano y sin CI, así que
+ * una función ausente en producción se nota tarde.
  */
 export async function abrirContrato(
   employeeId: string,

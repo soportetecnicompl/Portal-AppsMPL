@@ -1806,19 +1806,24 @@ después del paso 5 dice FALLA con 0 de 6, que es lo correcto.
 
 ### Lo que falta, con su consecuencia
 
-- **Las lecturas de RRHH que faltan (el PR 2 del Incremento 3):** expediente (`rrhh_contratos`,
-  `rrhh_contratos_documento`, `rrhh_documentos`, `rrhh_movimientos`, `rrhh_historial_laboral`),
-  desempeño (`rrhh_evaluaciones`, `rrhh_evaluacion_respuestas`, `rrhh_amonestaciones`), procesos
-  (`rrhh_procesos`, `rrhh_proceso_tareas`), archivos (`rrhh_carpetas_archivo`, `rrhh_archivos`) y las
-  de empresa (`rrhh_politicas`, `rrhh_plantillas_contrato`). Son **108 consultas**. **Consecuencia:**
-  hasta que entre, esas pantallas siguen mostrando filas de todo el grupo, con nombre y apellido: un
-  `admin_rrhh` de AISA ve el expediente, el desempeño y los procesos de MPL. También sigue sin
-  ámbito la analítica sobre contratos, evaluaciones y procesos (`lib/rrhh/analitica/analitica-server.ts`,
-  su helper `leer(tabla, ...)`), con una exención de 0 apariciones como recordatorio. **Desde el
-  2026-11-21 esas tres lecturas sí llevan el conjunto EN LA CONSULTA** (`in('employee_id', …)`,
-  troceado de a 200), además del alcance y además del filtro en memoria, que se quedó como segundo
-  cerrojo: la diferencia es entre «la fila se descartó» y «la fila nunca salió de la base». El
-  `empresa_id` de verdad sigue siendo del PR 2.
+- **Las lecturas de RRHH que faltan (lo que queda del PR 2 del Incremento 3).** El censo original
+  eran **108 consultas**; el **PR 2A cerró 43 + la analítica**, desplegado el 2026-11-30 (`ca31a54`),
+  así que **esta lista ya no incluye el expediente**: `rrhh_contratos`, `rrhh_contratos_documento`,
+  `rrhh_documentos`, `rrhh_movimientos` y `rrhh_plantillas_contrato` leen por `clienteConAmbito`.
+  Lo que **sigue faltando** es desempeño (`rrhh_evaluaciones`, `rrhh_evaluacion_respuestas`,
+  `rrhh_amonestaciones`) y procesos (`rrhh_procesos`, `rrhh_proceso_tareas`) —**33 consultas**, las
+  migran C-B2 (20) y C-B3 (13)—, más archivos (`rrhh_carpetas_archivo`, `rrhh_archivos`) y
+  `rrhh_politicas`, que son el PR 2C. **Consecuencia, hoy:** `/portales/rrhh/desempeno` y
+  `/portales/rrhh/procesos` siguen mostrando a todo el grupo con nombre y apellido —un `admin_rrhh`
+  de AISA ve el desempeño y los procesos de MPL—, y lo mismo archivos y políticas. El expediente ya
+  no: eso dejó de ser cierto el 2026-11-30.
+  **La analítica tampoco:** sus tres lecturas (contratos, evaluaciones, procesos) llevan ámbito
+  desde C-A6 y C-B1, y la exención de `analitica-server.ts` quedó retirada; el filtro en memoria se
+  quedó como segundo cerrojo de las tres. Lo que sí sigue siendo de 2026-11-21 es que el conjunto
+  va **EN LA CONSULTA** (`in('employee_id', …)`, troceado de a 200): la diferencia entre «la fila se
+  descartó» y «la fila nunca salió de la base».
+  `rrhh_historial_laboral` no está en ninguna de las dos listas: queda sin `empresa_id` a propósito
+  (es historia anterior al grupo) y la migra Z8.
 - **~~La paginación de PostgREST (`max_rows`, 1000 filas)~~ ✅ resuelta el 2026-11-21.** Las cinco
   lecturas de lote del cron van por `leerPaginado` (`lib/rrhh/paginar.ts`): las tres de
   `getSaldosDelPadron`, el padrón de `correrAvisosDeVencimiento` y el de `empresasDelPadron`, y
@@ -2122,11 +2127,16 @@ depende del rol que corre la consulta — por eso el chequeo 0 de ese verificado
 que los tres roles existan, para que un cero no se lea como «está bien» cuando significa «no
 encontré nada».
 
-## El orden de despliegue del PR 2A — lo que falta, paso por paso
+## El orden de despliegue del PR 2A — ✅ corrido entero el 2026-11-30
 
-Escrito con el mismo rigor que el del PR 1 (línea 1705), y con una diferencia que conviene leer
-antes: **el paso 1 ya se corrió**. La migración está aplicada en producción desde el 2026-11-21.
-Lo que falta empieza en el paso 3.
+Escrito con el mismo rigor que el del PR 1 (línea 1705), y **cerrado igual que aquél**: los siete
+pasos están hechos. El 1 corrió el 2026-11-21; del 3 al 7, el 2026-11-30 —merge `ca31a54`, su
+deployment de producción, las corridas 2 y 3 del verificador y `20261121000002`—. Queda escrito
+entero, con los números de cada corrida, porque es el molde del PR 2B.
+
+**Lo que esto significa para un rollback, en una línea:** el default temporal de las cinco tablas
+del expediente **ya no está**, así que volver a cualquier commit anterior a `ca31a54` exige correr
+`20261121000001` ANTES de revertir. No es inocuo, y es la tercera trampa de `ROLLBACK.md`, caso 2.
 
 El procedimiento de VUELTA ATRÁS no está acá: vive en **`ROLLBACK.md`**, en la raíz, y ahí tiene su
 propia sección para el PR 2A («Una tercera trampa»). Está en la raíz a propósito —a las once de la
@@ -2161,7 +2171,9 @@ ordena por esa columna y Catálogos la muestra como «última actualización»).
    sobre las filas que el `DEFAULT` temporal pudo atribuir mal durante la ventana. Corrida el
    2026-11-30: **10 OK de 10**, chequeos 4 y 5 en 0, el 10 en 3, informativos sin cambios. El 9 dio
    OK (0) y no FALLA, que también era posible sin que nada estuviera mal. Lo que sigue es la guía
-   de lectura, que vale para la próxima vez:
+   de lectura. **Está escrita para ESE momento —la corrida 2, con el paso 5 todavía sin correr—**,
+   que es cuando vale entera; para el PR 2B se lee igual, con su verificador gemelo delante. Lo que
+   cambia ahora que el paso 5 ya corrió está al pie de la lista, y cambia un bullet.
 
    - **FALLA en el #4 o el #5**: es una fila mal atribuida (la de una persona de AISA que quedó en
      MPL, o un documento de contrato separado de su contrato). Corregirla y volver a correr el
@@ -2180,6 +2192,26 @@ ordena por esa columna y Catálogos la muestra como «última actualización»).
    - **FALLA en el #8**: el default ya no está, o sea que `20261121000002` se corrió antes de
      tiempo. Si el PR 2A todavía no está desplegado, **las altas del expediente están rotas en
      producción**: volver a correr `20261121000001`, que lo reinstala. Pasó el 2026-11-21.
+
+   **Lo que cambió el 2026-11-30, con el paso 5 ya corrido.** Re-correr `20261121000001` dejó de
+   ser gratis: su **paso 7 REINSTALA el default** en las cinco tablas (`alter table … alter column
+   empresa_id set default`, línea 283 de ese archivo), y su propia cabecera lo dice en mayúsculas
+   —«NO VOLVER A CORRER esta migración después de la de quitar el default, SALVO para un rollback
+   del deploy»—. El PR 1 lleva ese aviso desde su día (línea 1782); esta sección no lo tenía, y su
+   bullet del «FALLA en el #1, #2, #3, #6 o #7» manda exactamente eso, con un «no correr el paso 5»
+   que ya no corresponde. De acá en adelante:
+
+   - **Fuera de un rollback** (un FALLA del #1, #2, #3, #6 o #7): correr `20261121000001` entera y
+     después **`20261121000002`, para volver a quitar el default**. El «No correr el paso 5» de ese
+     bullet valía sólo mientras el paso 5 no había corrido.
+   - **Dentro de un rollback**: el default tiene que quedarse puesto. Ahí manda `ROLLBACK.md`, y la
+     de quitarlo se vuelve a correr al volver adelante, no antes.
+   - **Equivocarse no hace ruido.** Con el default repuesto y el código nuevo sirviendo, este
+     verificador vuelve a dar 10 OK de 10 —su chequeo 8 espera el default PUESTO—, así que nada
+     avisa de que la garantía del PR 2A se perdió: toda escritura que se olvide de la empresa
+     vuelve a caer en la principal en silencio. Lo que sí lo ve es `verificar-estado-base.sql`,
+     cuyo testigo de `20261121000002` es «`rrhh_contratos.empresa_id` existe y YA NO tiene
+     default»: diría FALTA contra un registro que dice «corrió».
 5. ✅ **`supabase/migrations/20261121000002_rrhh_expediente_empresa_quitar_default.sql`** — corrida
    el 2026-11-30 descomentando `set local app.pr2a_desplegado = 'si'` DENTRO de su transacción (el
    `begin` está en el archivo; descomentarla fuera no sirve). El freno existe porque esto ya salió
@@ -2447,3 +2479,105 @@ DOS empresas:
    ninguna fila vinculada da 0 —y entonces el chequeo 11 imprime un OK que no miró nada—, y en
    cuanto existe una amonestación con su documento da 1, con el 11 en 0 si está sana y en 1 si se
    le cambia la empresa al documento. Es el denominador sin el cual el OK del 11 no se puede leer.
+
+## La auditoría de después del despliegue (2026-11-30), y lo que encontró
+
+Con `20261121000002` ya corrida, se barrió el repositorio entero buscando una sola cosa: **frases
+que el cambio de estado hubiera vuelto falsas**. Cinco lentes en paralelo —`ROLLBACK.md`, el
+registro de migraciones, este archivo, el código y los guardianes—, cada hallazgo con dos escépticos
+encima cuyo trabajo era refutarlo. De 21 hallazgos, 9 sobrevivieron; de los 12 descartados, 3 eran
+igualmente falsos aunque no los hubiera causado este despliegue, y se arreglaron también.
+
+No es una lista de prolijidad. **Tres de los nueve se cobraban en un rollback a las once de la
+noche**, que es el único momento en que alguien abre estos archivos.
+
+### Lo que estaba mal, y por qué importaba
+
+1. **`ROLLBACK.md`, «Al volver adelante», mandaba pegar dos migraciones y hoy son tres.** La lista
+   nació con dos trampas y no se tocó el día que se armó la tercera. Quien volviera adelante dejaba
+   las cinco tablas del expediente **con el default puesto para siempre**: toda escritura que se
+   olvidara de la empresa dejaba de fallar y caía en la principal en silencio, que es exactamente
+   la puerta que el NOT NULL vino a cerrar. Ahora es una tabla de «si pegaste X, pegá Y», y hay un
+   guardián por cada dirección.
+2. **La tarea E5 seguía diciendo que el corte era `f054108`.** Hacerla con ese corte borraba de
+   Vercel lo anterior al 2026-11-02 y dejaba vivos `f054108`, `d221c7d`, `b266a90` y `e676d53` —los
+   cuatro peligrosos desde hoy— con la tarea marcada como cerrada y la promesa «ya nadie puede
+   revertir a uno peligroso por accidente» escrita al lado. El corte es `ca31a54`.
+3. **La guía de lectura del verificador del PR 2A mandaba re-correr `20261121000001`** ante un FALLA
+   del #1, #2, #3, #6 o #7, y además «no correr el paso 5». Eso era correcto antes del paso 5 y hoy
+   repone los cinco defaults con el código nuevo sirviendo. **El síntoma es mudo:** el verificador
+   vuelve a dar 10 OK de 10, porque su chequeo 8 espera el default PUESTO. El PR 1 tenía ese aviso
+   desde su día; esta sección no.
+4. **El control de «lo que se creó durante la ventana» sólo cubría ausencias.** Las cinco del
+   expediente no estaban, pese a que desde hoy todo rollback repone su default. Ahora apunta a los
+   chequeos 4 y 5 del verificador, que es donde esa consulta ya está escrita.
+5. **El seed de pruebas no escribía `empresa_id` en `rrhh_contratos`** — la única tabla de tenant
+   del archivo que no lo hacía. Los ocho contratos caían en la empresa principal por el default,
+   **incluidos los de las personas de AISA y de ACC que el propio seed crea «para ver el ámbito por
+   empresa»**: el fixture con el que alguien comprueba a mano que el expediente corta por empresa
+   traía dos contratos mal atribuidos de fábrica. Y en cuanto alguien reprodujera en local el estado
+   real de producción, `pruebas:db` moría en el seed con un 23502 y se llevaba la base entera. Ya
+   había pasado idéntico con ausencias en `dd41439`; a contratos se le pasó.
+6. **El testigo de `20260903000005` en `verificar-estado-base.sql` no podía dar FALTA nunca.** Decía
+   «la tabla de movimientos existe y se puede leer (>= 0)», y `count(*) >= 0` es verdadero siempre
+   —además esa tabla la crea una migración diecisiete lugares antes—. O sea que esa fila venía
+   diciendo «corrió» sin que nadie hubiera comprobado nada, y el registro se llena copiando lo que
+   el verificador dice. **La fila bajó a «sin confirmar»**, que es su estado honesto hasta la
+   próxima corrida.
+7. **El guardián de `ROLLBACK.md` no podía fallar por la trampa de hoy.** Miraba sólo nombres
+   `reverso-*.sql`, y el archivo de vuelta del expediente no es uno: es la migración de ida. Medido:
+   escribir mal esa ruta, apuntar al archivo OPUESTO, o reescribir el caso 2 para que volviera a
+   decir «no hay que hacer nada» — las tres mutaciones quedaban en VERDE.
+8. **El censo de «lecturas de RRHH que faltan»** seguía contando las 43 del expediente y la
+   analítica, y describía una fuga que hoy no existe.
+9. **El título del orden de despliegue del PR 2A decía «lo que falta»** con sus siete pasos en ✅.
+
+Y de los descartados, tres que eran falsos igual: el comentario de `lib/empresas/tablas.ts` que
+decía que `rrhh_documentos` «todavía no tiene `empresa_id`» mientras la lista de 60 líneas más abajo
+lo incluye; el «el repo no tiene ni un `.rpc()`» que justifica dos decisiones de diseño (hay ~19);
+y que el caso de la TABLA de trampas miraba sólo la primera columna, así que el **commit pivote** se
+podía cambiar sin que nada se pusiera rojo.
+
+### Los cuatro guardianes nuevos, y qué mutación mata a cada uno
+
+Ninguno se escribió sin verlo fallar primero.
+
+- **«`ROLLBACK.md` no manda a pegar NINGÚN `.sql` que ya no está»** (antes: sólo `reverso-*.sql`).
+  Muere con un nombre mal escrito en cualquier parte del procedimiento.
+- **«"Qué hacer" nombra el archivo de VUELTA de cada trampa armada»**. Muere al apuntar al archivo
+  opuesto y al reescribir el caso 2 como «no hay que hacer nada».
+- **«"Al volver adelante" nombra el archivo de IDA de cada trampa armada»**. Muere al borrar
+  cualquiera de las tres filas de la tabla nueva. Es el que no existía y por eso esto pasó.
+- **«el seed escribe `empresa_id` en toda tabla de tenant»**. La lista sale de `TABLAS_CON_EMPRESA`,
+  no se escribe a mano: una tabla que entre al ámbito mañana queda vigilada en el seed ese mismo
+  día. Se vio rojo sobre `rrhh_contratos` antes de arreglarlo.
+- Y dos más sobre el verificador de estado: **ningún testigo puede comparar un conteo con «>= 0»**
+  (mata la tautología de arriba), y **cada consulta dinámica lleva un `to_regclass` por CADA tabla
+  que lee** —antes contaba guardas una a una, y el testigo nuevo lee dos tablas—.
+
+El caso de la tabla de trampas ahora exige también el **commit pivote** de cada fila, que es el dato
+con el que alguien decide un rollback y el corte que usa E5.
+
+### Comprobado contra Postgres 16, no prometido
+
+- El insert de contratos del seed, con el default YA QUITADO (el estado de producción): las ocho
+  filas caen en la empresa de su persona, AISA y ACC incluidas. Con el insert viejo, el mismo
+  escenario muere con `null value in column "empresa_id" violates not-null constraint`.
+- El testigo nuevo de `20260903000005`, en tres sentidos: con una fila `cambio_jefatura` sin reparar
+  dice **FALTA** (y el testigo viejo decía CORRIO); tras correr el `update` de la migración dice
+  **CORRIO**; y con un uuid que ya no resuelve contra `employees` —las filas que la migración deja a
+  propósito— sigue diciendo **CORRIO**.
+- **Su punto ciego, dicho entero:** sobre una base donde nunca hubo una fila que reparar, dice
+  CORRIO haya corrido o no. Es inevitable en una reparación de datos y es el único testigo del
+  archivo del que eso es cierto; está escrito en la cabecera del `.sql`.
+
+### Lo que queda abierto
+
+- **Correr `verificar-estado-base.sql` otra vez.** Es de solo lectura y contesta las 67 de una vez.
+  Lo que interesa es la fila de `20260903000005`, que con el testigo nuevo por primera vez puede
+  decir FALTA. Si lo dice, la reparación nunca corrió y la trayectoria de los expedientes muestra
+  uuid crudos donde debería ir un nombre.
+- **`select count(distinct empresa_id) as empresas_con_empleados from employees;`** sigue sin
+  respuesta. Decide si la ventana de la analítica está viva: si da 1, no hay nada que mirar; si da
+  más, las cinco tablas del PR 2B tienen filas que se están escribiendo sin `empresa_id` mientras la
+  analítica ya filtra por ella.

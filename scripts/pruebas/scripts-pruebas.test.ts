@@ -6,6 +6,7 @@ import { configDePruebas, planDeMigraciones } from './db.mjs'
 import { SIEMPRE_VACIAS, entornoDePruebas, leerEnvPropio, motivoParaNoArrancar, nombresDeEnv } from './dev.mjs'
 import { esUrlLocal as esUrlLocalLib, accesoPruebasActivo, USUARIOS_PRUEBA } from '@/lib/auth/acceso-pruebas'
 import { esCopiaDeConflicto } from '@/lib/copias-de-conflicto'
+import { TABLAS_CON_EMPRESA } from '@/lib/empresas/tablas'
 
 const RAIZ = path.resolve(__dirname, '..', '..')
 
@@ -126,6 +127,50 @@ describe('cable trampa de supabase/seed-pruebas.sql', () => {
 
   it('en portal_users también, con la única excepción de la fila que crean las migraciones', () => {
     expect(cable).toMatch(/from portal_users\s+where email is null\s+or \(email not like '%@prueba\.local' and lower\(btrim\(email\)\) <> 'soportetecnico@mpl\.hn'\)/)
+  })
+})
+
+describe('el seed escribe `empresa_id` en toda tabla de tenant', () => {
+  /**
+   * Esto ya pasó dos veces. En `dd41439` el seed no escribía `empresa_id` en
+   * `rrhh_periodos_vacaciones` ni en `rrhh_solicitudes`, y `pruebas:db` murió en el seed el día que
+   * `20261101000001` quitó el default de ausencias. En `rrhh_contratos` se repitió, y esa vez pasó
+   * desapercibida nueve días porque el quitar-default del expediente **aborta por su freno** al
+   * reconstruir la base de pruebas: el default sobrevive sólo ahí, así que el insert funciona en
+   * local y las ocho filas caen todas en la empresa principal — incluidas las de las personas de
+   * AISA y ACC, que el propio seed crea «para ver el ámbito por empresa».
+   *
+   * O sea que el daño no espera al día en que el seed muera: el fixture con el que alguien
+   * comprueba a mano que el expediente corta por empresa trae dos contratos mal atribuidos de
+   * fábrica, que es exactamente la corrupción que el chequeo 4 de
+   * `verificar-20261121-rrhh-expediente.sql` existe para detectar. Quien pruebe el ámbito ahí ve a
+   * la persona de AISA sin contrato y un contrato de AISA colgando de MPL, y va a buscar el bug en
+   * el código.
+   *
+   * La lista no se escribe a mano acá: sale de `TABLAS_CON_EMPRESA`, así que una tabla que entre al
+   * ámbito mañana queda vigilada en el seed desde ese mismo commit.
+   */
+  const seed = readFileSync(path.join(RAIZ, 'supabase', 'seed-pruebas.sql'), 'utf8')
+  const deTenant = new Set<string>(TABLAS_CON_EMPRESA as readonly string[])
+
+  const inserts = [...seed.matchAll(/insert\s+into\s+([a-z0-9_]+)\s*\(([^)]*)\)/gi)]
+    .map(m => ({ tabla: m[1], columnas: m[2].split(',').map(c => c.trim()) }))
+    .filter(i => deTenant.has(i.tabla))
+
+  it('hay inserts de tenant que vigilar', () => {
+    // Sin esto, lo de abajo pasaría por vacío el día que el regex deje de encajar.
+    expect(inserts.length).toBeGreaterThan(5)
+  })
+
+  it('ninguno se apoya en el DEFAULT temporal', () => {
+    const sinEmpresa = inserts.filter(i => !i.columnas.includes('empresa_id')).map(i => i.tabla)
+    expect(
+      sinEmpresa,
+      `estos inserts del seed no escriben \`empresa_id\`:\n${sinEmpresa.join('\n')}\n\n` +
+        `Mientras el DEFAULT temporal exista, la fila cae en la empresa principal sin avisar; en ` +
+        `cuanto se quite, \`pruebas:db\` muere en el seed con un 23502 y se lleva la base entera ` +
+        `(psql corre con ON_ERROR_STOP=1 y el seed va dentro de un \`begin\`).`,
+    ).toEqual([])
   })
 })
 

@@ -43,9 +43,11 @@ export const TABLAS_CON_EMPRESA = [
   'rrhh_pulse_rondas',
   'rrhh_pulse_respuestas',
   // Trámites (C2). Entra el mismo día en que se crea: toda lectura lleva el ámbito desde el primero.
-  // Los documentos de un trámite (`rrhh_documentos`) todavía no tienen `empresa_id` —entran con el PR 2
-  // del Incremento 3—: se piden por ids de trámites ya leídos con ámbito. Sus comentarios y sus
-  // ausencias (`rrhh_comentarios`, `rrhh_ausencias`) YA la tienen y van por el ámbito como cualquier otra.
+  // Sus comentarios y sus ausencias (`rrhh_comentarios`, `rrhh_ausencias`) YA tienen `empresa_id` y
+  // van por el ámbito como cualquier otra. Los documentos (`rrhh_documentos`) **también, desde el PR
+  // 2A**: están 60 líneas más abajo en esta misma lista. Hasta entonces se pedían por ids de
+  // trámites ya leídos con ámbito, y este comentario decía que «todavía no tienen `empresa_id`»:
+  // quedó falso el día que C-A2 los metió acá, contra la lista de abajo, en este mismo archivo.
   'rrhh_tramites',
   'rrhh_tramite_numeracion',
   // Notificaciones (C1). Entra el día en que se crea, como Pulse y Trámites.

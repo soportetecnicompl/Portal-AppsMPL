@@ -103,10 +103,55 @@ describe('el verificador único', () => {
     ).toEqual([])
   })
 
-  it('cada consulta dinámica va guardada por un to_regclass', () => {
-    // Sin el `case`, `query_to_xml` se evalúa igual y revienta si la tabla no existe.
-    const dinamicas = (soloCodigo.match(/query_to_xml/g) ?? []).length
-    const guardas = (soloCodigo.match(/case when to_regclass\([^)]*\) is not null then \(xpath/g) ?? []).length
-    expect(guardas, `${dinamicas} consultas dinámicas y ${guardas} guardadas`).toBe(dinamicas)
+  it('ningún testigo se conforma con «>= 0», que para un conteo es verdadero siempre', () => {
+    // El testigo de `20260903000005` decía «la tabla de movimientos existe y se puede leer (>= 0)»
+    // y por lo tanto decía CORRIO corriera o no corriera la migración: `count(*) >= 0` no puede ser
+    // falso. Un testigo así no es un testigo flojo, es ninguno — y el registro de migraciones se
+    // llena copiando lo que este archivo dice, así que esa fila se venía anotando como «corrió»
+    // sin que nadie hubiera comprobado nada.
+    //
+    // No hay `count(*) >= 0` legítimo: si lo único que se quiere saber es que la tabla está, eso
+    // lo contesta `to_regclass` sin consulta dinámica. La cabecera lo dice en prosa; esto lo
+    // sostiene.
+    const tautologias = soloCodigo
+      .split('\n')
+      .filter(l => /\)\s*>=\s*0\)/.test(l))
+      .map(l => l.match(/\('([\w.-]+\.sql)'/)?.[1] ?? l.trim().slice(0, 70))
+    expect(
+      tautologias,
+      `estos testigos comparan un conteo con «>= 0», que es verdadero siempre:\n` +
+        `${tautologias.join('\n')}\n\n` +
+        `Un testigo que no puede dar FALTA dice CORRIO sobre una base donde la migración no corrió.`,
+    ).toEqual([])
+  })
+
+  it('cada consulta dinámica va guardada por un to_regclass POR CADA tabla que lee', () => {
+    // Sin el `case`, `query_to_xml` se evalúa igual y revienta si la tabla no existe: la consulta
+    // ENTERA aborta y el verificador no devuelve nada, que es el modo de fallo que este archivo
+    // existe para no tener.
+    //
+    // Antes esto contaba guardas contra `query_to_xml`, uno a uno. Alcanzaba mientras cada
+    // consulta dinámica leyera UNA tabla; el testigo de `20260903000005` lee dos —`rrhh_movimientos`
+    // y `employees`, porque la reparación se comprueba por los uuid que resuelven contra el
+    // padrón— y con el conteo viejo bastaba con guardar una de las dos para quedar en verde,
+    // justo en la fila que tiene dos formas de abortar.
+    const filas = soloCodigo.split('\n').filter(l => l.includes('query_to_xml'))
+    expect(filas.length, 'no se encontró ninguna consulta dinámica').toBeGreaterThan(5)
+
+    const desguarnecidas: string[] = []
+    for (const fila of filas) {
+      const guardadas = [...fila.matchAll(/to_regclass\('public\.(\w+)'\)/g)].map(m => m[1])
+      const consulta = fila.match(/query_to_xml\('((?:[^']|'')*)'/)?.[1] ?? ''
+      const leidas = [...new Set([...consulta.matchAll(/\b(?:from|join)\s+(\w+)/gi)].map(m => m[1]!))]
+      const migracion = fila.match(/\('([\w.-]+\.sql)'/)?.[1] ?? fila.slice(0, 60)
+      for (const t of leidas) if (!guardadas.includes(t)) desguarnecidas.push(`${migracion}: lee ${t}`)
+    }
+    expect(
+      desguarnecidas,
+      `estas consultas dinámicas leen una tabla que su \`case\` no comprueba con to_regclass:\n` +
+        `${desguarnecidas.join('\n')}\n\n` +
+        `Si esa tabla no existe, query_to_xml aborta la consulta entera y el verificador devuelve ` +
+        `cero filas en vez de 68: silencio que se lee como «no hay nada que ver».`,
+    ).toEqual([])
   })
 })

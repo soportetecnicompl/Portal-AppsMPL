@@ -43,6 +43,27 @@
 -- que solo quitan cosas se comprueban por AUSENCIA, ancladas al objeto padre: «no existe
 -- licenses.company» también es cierto cuando no existe `licenses`.
 --
+-- ── El único testigo que NO es de catálogo, y su punto ciego ──
+--
+-- `20260903000005` es una reparación de DATOS: reemplaza por nombres los uuid de jefatura que
+-- `asignarJefe` había escrito en `valor_anterior`/`valor_nuevo`. No crea ni borra ningún objeto,
+-- así que no hay catálogo que mirar. Su testigo decía «la tabla de movimientos existe y se puede
+-- leer (>= 0)», que es VERDADERO SIEMPRE: `rrhh_movimientos` la crea `20260822000000`, diecisiete
+-- migraciones antes, y `count(*) >= 0` no puede ser falso. O sea que esa fila decía CORRIO corriera
+-- o no corriera la reparación — exactamente lo que la sección de arriba dice que no se hace.
+--
+-- Ahora mira la AUSENCIA de lo que la migración quita: filas `cambio_jefatura` cuyo
+-- `valor_anterior` o `valor_nuevo` sea el id de alguien que está en `employees`. Calibrado contra
+-- un Postgres 16 con las migraciones aplicadas, en tres sentidos: con una fila de ésas sin reparar
+-- dice FALTA (y el testigo viejo decía CORRIO); tras correr el `update` de la migración dice
+-- CORRIO; y con una fila cuyo uuid YA NO resuelve —las que la migración deja a propósito, porque
+-- el id es lo único que queda de esa persona— sigue diciendo CORRIO.
+--
+-- **El punto ciego, dicho entero:** sobre una base donde nunca hubo una fila que reparar, dice
+-- CORRIO haya corrido o no. Es inevitable —una reparación que no encontró nada no deja huella— y
+-- es el único testigo del archivo del que eso es cierto. No se arregla con un testigo mejor: se
+-- arregla sabiendo que esta fila sola no decide, y mirando la de al lado en el registro.
+--
 -- ── Calibrado ──
 --
 -- Los testigos no se escribieron leyendo el SQL: se sacaron aplicando las 62 migraciones una por
@@ -136,7 +157,7 @@ from (
     ('20260825000001_rrhh_feriados_moviles.sql', 'feriados móviles cargados (>= 8)', ((case when to_regclass('public.rrhh_feriados') is not null then (xpath('/row/c/text()', query_to_xml('select count(*) as c from rrhh_feriados where tipo = ''movil''', false, true, '')))[1]::text::bigint else null end) >= 8)),
     ('20260825000002_rrhh_feriados_moviles_2028_2030.sql', 'feriados móviles de 2028 en adelante (>= 1)', ((case when to_regclass('public.rrhh_feriados') is not null then (xpath('/row/c/text()', query_to_xml('select count(*) as c from rrhh_feriados where tipo = ''movil'' and fecha >= ''2028-01-01''', false, true, '')))[1]::text::bigint else null end) >= 1)),
     ('20260903000000_rrhh_parametros_incapacidad_nota.sql', 'las tres claves de incapacidad (>= 3)', ((case when to_regclass('public.rrhh_parametros_legales') is not null then (xpath('/row/c/text()', query_to_xml('select count(*) as c from rrhh_parametros_legales where clave like ''incapacidad.%''', false, true, '')))[1]::text::bigint else null end) >= 3)),
-    ('20260903000005_rrhh_bitacora_nombres_jefatura.sql', 'la tabla de movimientos existe y se puede leer (>= 0)', ((case when to_regclass('public.rrhh_movimientos') is not null then (xpath('/row/c/text()', query_to_xml('select count(*) as c from rrhh_movimientos where true', false, true, '')))[1]::text::bigint else null end) >= 0)),
+    ('20260903000005_rrhh_bitacora_nombres_jefatura.sql', 'no queda en la bitácora ni un uuid de jefatura que resuelva (= 0)', ((case when to_regclass('public.rrhh_movimientos') is not null and to_regclass('public.employees') is not null then (xpath('/row/c/text()', query_to_xml('select count(*) as c from rrhh_movimientos m join employees e on e.id::text = m.valor_anterior or e.id::text = m.valor_nuevo where m.tipo = ''cambio_jefatura''', false, true, '')))[1]::text::bigint else null end) = 0)),
     ('— aviso —  employees_estado_laboral_valido',
      (select case when bool_and(convalidated) then 'VALIDADO: ninguna persona tiene un estado fuera de los cinco'
                   else 'NOT VALID: hay filas con un estado fuera de los cinco. Ver PENDIENTES.md' end

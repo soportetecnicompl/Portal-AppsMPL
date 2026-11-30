@@ -90,9 +90,20 @@ supabase/migrations/reverso-20260911000001_reponer_empresa_it_manager.sql
 ## Al volver adelante
 
 1. Desplegá el código nuevo.
-2. Pegá otra vez las migraciones originales, para quitar los defaults:
-   - `20261101000001_rrhh_ausencias_empresa_quitar_default.sql`
-   - `20260911000001_multiempresa_drop_licenses_company.sql` (si habías usado ese reverso)
+2. **Pegá otra vez la migración de ida de cada trampa que hayas revertido.** Una por una, la que
+   corresponde a lo que pegaste al volver atrás. Si te saltás una, su `empresa_id` se queda con el
+   default puesto para siempre, que es exactamente la puerta que el `NOT NULL` vino a cerrar: una
+   consulta nueva que se olvide de la empresa deja de fallar y escribe en la principal en silencio.
+
+   | Si al volver atrás pegaste… | …al volver adelante pegá |
+   |---|---|
+   | `20261121000001_rrhh_expediente_empresa.sql` | `20261121000002_rrhh_expediente_empresa_quitar_default.sql` |
+   | `reverso-20261101000001_reponer_default_empresa.sql` | `20261101000001_rrhh_ausencias_empresa_quitar_default.sql` |
+   | `reverso-20260911000001_reponer_empresa_it_manager.sql` | `20260911000001_multiempresa_drop_licenses_company.sql` |
+
+   La del expediente **tiene freno**: no corre si no descomentás `set local app.pr2a_desplegado =
+   'si'` DENTRO de su `begin`. No es un estorbo, es el freno que existe porque esto ya salió mal el
+   2026-11-21; descomentarla acá es correcto, porque el código nuevo ya está sirviendo (paso 1).
 3. **Revisá lo que se creó durante la ventana.** Mientras el default estuvo puesto, toda fila nueva
    quedó atribuida a la **empresa principal**, aunque la persona fuera de otra. Eso es justo la
    puerta que el `NOT NULL` vino a cerrar:
@@ -106,6 +117,13 @@ select a.id, a.employee_id, a.empresa_id, e.empresa_id as empresa_de_la_persona
 (y lo mismo para `rrhh_solicitudes`, `rrhh_incapacidades`, `rrhh_periodos_vacaciones`,
 `rrhh_comentarios` y `rrhh_avisos_enviados`).
 
+   **Para las cinco del expediente no corras esa consulta a mano: ya está escrita.** Son los
+   **chequeos 4 y 5** de `supabase/migrations/verificar-20261121-rrhh-expediente.sql` —la fila
+   contra la empresa de su persona, y el documento de contrato contra la de su contrato—, que la
+   cabecera de `20261121000002` llama «el único control sobre eso». Corré ese verificador entero y
+   mirá esos dos. Acá importa más que en ausencias: un contrato mal atribuido arrastra al documento
+   de contrato que cuelga de él. (Esos dos chequeos **caducan** desde el primer traslado de una
+   persona entre empresas, en el Incremento 4: ahí darían FALLA sobre datos sanos.)
 4. Corré `supabase/migrations/verificar-estado-base.sql` y anotá el resultado en
    `docs/operacion/migraciones-corridas.md`.
 
@@ -231,9 +249,14 @@ migraciones, y se corrió el viaje completo:
 
 ## Lo que falta, y no depende del código
 
-- **Borrar de Vercel los deployments anteriores a `f054108`**, que es la única forma de que nadie
-  pueda revertir a uno peligroso por accidente. Necesita acceso al tablero de Vercel; desde una
-  sesión de agente da 403. Es la tarea `E5` del plan maestro.
+- **Borrar de Vercel los deployments anteriores a `ca31a54`**, que es la única forma de que nadie
+  pueda revertir a uno peligroso por accidente. **Decía `f054108`, y el 2026-11-30 dejó de alcanzar:**
+  desde que corrió `20261121000002`, todo deployment anterior a `ca31a54` cae en la trampa del
+  expediente, `f054108` incluido. Hacer E5 con el corte viejo dejaría vivos `f054108`, `d221c7d`,
+  `b266a90` y `e676d53` —los cuatro peligrosos— con la tarea marcada como cerrada, que es peor que
+  no haberla hecho. El corte se mueve cada vez que se arma una trampa: es el commit de la fila de
+  más arriba de la tabla. Necesita acceso al tablero de Vercel; desde una sesión de agente da 403.
+  Es la tarea `E5` del plan maestro.
 - **Un respaldo de la base.** Hoy no hay ninguno: ni `pg_dump` programado, ni PITR documentado.
   Todo esto permite volver atrás un *esquema*; nada permite recuperar *datos* borrados por error.
   Es la tarea `E6`, y necesita una decisión sobre el plan de Supabase.

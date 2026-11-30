@@ -146,15 +146,19 @@ insert into rrhh_expediente (employee_id, identidad, fecha_nacimiento, genero, e
   ('e0000000-0000-4000-8000-000000000008', '0000-1991-00008', '1991-02-21', 'F', 'casado',  'Dirección de PRUEBA', '0000-0008')
 on conflict (employee_id) do nothing;
 
-insert into rrhh_contratos (id, employee_id, tipo, jornada, salario_base, moneda, fecha_inicio, vigente, notas) values
-  ('c0000000-0000-4000-8000-000000000001', 'e0000000-0000-4000-8000-000000000001', 'permanente', 'completa', 65000.00, 'HNL', '2021-01-11', true, 'Contrato de PRUEBA'),
-  ('c0000000-0000-4000-8000-000000000002', 'e0000000-0000-4000-8000-000000000002', 'permanente', 'completa', 32000.00, 'HNL', '2022-05-02', true, 'Contrato de PRUEBA'),
-  ('c0000000-0000-4000-8000-000000000003', 'e0000000-0000-4000-8000-000000000003', 'permanente', 'completa', 48000.00, 'HNL', '2021-08-16', true, 'Contrato de PRUEBA'),
-  ('c0000000-0000-4000-8000-000000000004', 'e0000000-0000-4000-8000-000000000004', 'permanente', 'completa', 25000.00, 'HNL', '2023-03-01', true, 'Contrato de PRUEBA'),
-  ('c0000000-0000-4000-8000-000000000005', 'e0000000-0000-4000-8000-000000000005', 'permanente', 'completa', 22000.00, 'HNL', '2024-06-17', true, 'Contrato de PRUEBA'),
-  ('c0000000-0000-4000-8000-000000000006', 'e0000000-0000-4000-8000-000000000006', 'permanente', 'completa', 27000.00, 'HNL', '2022-02-01', true, 'Contrato de PRUEBA'),
-  ('c0000000-0000-4000-8000-000000000007', 'e0000000-0000-4000-8000-000000000007', 'permanente', 'completa', 18000.00, 'HNL', '2025-01-06', true, 'Contrato de PRUEBA'),
-  ('c0000000-0000-4000-8000-000000000008', 'e0000000-0000-4000-8000-000000000008', 'permanente', 'completa', 30000.00, 'HNL', '2022-09-05', true, 'Contrato de PRUEBA')
+-- `empresa_id` se escribe explícitamente y se saca de la PERSONA, no de la empresa principal: es
+-- la invariante que comprueba el chequeo 4 de `verificar-20261121-rrhh-expediente.sql` (la fila
+-- contra la empresa de su persona). Apoyarse en el DEFAULT temporal metía los contratos de las
+-- personas de AISA y de ACC en MPL, justo en el fixture que existe para ver el ámbito por empresa.
+insert into rrhh_contratos (id, empresa_id, employee_id, tipo, jornada, salario_base, moneda, fecha_inicio, vigente, notas) values
+  ('c0000000-0000-4000-8000-000000000001', (select empresa_id from employees where id = 'e0000000-0000-4000-8000-000000000001'), 'e0000000-0000-4000-8000-000000000001', 'permanente', 'completa', 65000.00, 'HNL', '2021-01-11', true, 'Contrato de PRUEBA'),
+  ('c0000000-0000-4000-8000-000000000002', (select empresa_id from employees where id = 'e0000000-0000-4000-8000-000000000002'), 'e0000000-0000-4000-8000-000000000002', 'permanente', 'completa', 32000.00, 'HNL', '2022-05-02', true, 'Contrato de PRUEBA'),
+  ('c0000000-0000-4000-8000-000000000003', (select empresa_id from employees where id = 'e0000000-0000-4000-8000-000000000003'), 'e0000000-0000-4000-8000-000000000003', 'permanente', 'completa', 48000.00, 'HNL', '2021-08-16', true, 'Contrato de PRUEBA'),
+  ('c0000000-0000-4000-8000-000000000004', (select empresa_id from employees where id = 'e0000000-0000-4000-8000-000000000004'), 'e0000000-0000-4000-8000-000000000004', 'permanente', 'completa', 25000.00, 'HNL', '2023-03-01', true, 'Contrato de PRUEBA'),
+  ('c0000000-0000-4000-8000-000000000005', (select empresa_id from employees where id = 'e0000000-0000-4000-8000-000000000005'), 'e0000000-0000-4000-8000-000000000005', 'permanente', 'completa', 22000.00, 'HNL', '2024-06-17', true, 'Contrato de PRUEBA'),
+  ('c0000000-0000-4000-8000-000000000006', (select empresa_id from employees where id = 'e0000000-0000-4000-8000-000000000006'), 'e0000000-0000-4000-8000-000000000006', 'permanente', 'completa', 27000.00, 'HNL', '2022-02-01', true, 'Contrato de PRUEBA'),
+  ('c0000000-0000-4000-8000-000000000007', (select empresa_id from employees where id = 'e0000000-0000-4000-8000-000000000007'), 'e0000000-0000-4000-8000-000000000007', 'permanente', 'completa', 18000.00, 'HNL', '2025-01-06', true, 'Contrato de PRUEBA'),
+  ('c0000000-0000-4000-8000-000000000008', (select empresa_id from employees where id = 'e0000000-0000-4000-8000-000000000008'), 'e0000000-0000-4000-8000-000000000008', 'permanente', 'completa', 30000.00, 'HNL', '2022-09-05', true, 'Contrato de PRUEBA')
 on conflict (id) do nothing;
 
 

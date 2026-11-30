@@ -25,6 +25,50 @@ const reversos = readdirSync(DIR)
   .filter(f => /^reverso-.+\.sql$/.test(f) && !esCopiaDeConflicto(f))
   .sort()
 
+/**
+ * Cada trampa ARMADA, con los dos archivos que la acompañan y el commit donde empieza a morder.
+ * Los tres datos viven en secciones distintas del procedimiento y se desincronizan por separado,
+ * que es justo lo que pasó: el 2026-11-30 se armó la del expediente, se escribió su fila en la
+ * tabla y su caso en «Qué hacer», y «Al volver adelante» se quedó con la lista de dos de antes.
+ *
+ * - `vuelta`: lo que se pega ANTES de revertir, para reponer el default.
+ * - `ida`: lo que se pega al volver adelante, para volver a quitarlo. Saltárselo deja el default
+ *   puesto para siempre, que es la puerta que el NOT NULL vino a cerrar.
+ * - `desde`: el commit a partir del cual volver atrás es seguro. Es el dato que decide un rollback
+ *   a las once de la noche y el que la tarea E5 usa como corte.
+ *
+ * Cuando se arme la cuarta (la del PR 2B, `20261130000001`), acá va su renglón y los casos de
+ * abajo empiezan a exigirla en las tres secciones a la vez.
+ */
+const TRAMPAS = [
+  {
+    trampa: '**Expediente de RRHH**',
+    desde: 'ca31a54',
+    vuelta: '20261121000001_rrhh_expediente_empresa.sql',
+    ida: '20261121000002_rrhh_expediente_empresa_quitar_default.sql',
+  },
+  {
+    trampa: '**Ausencias de RRHH**',
+    desde: 'f054108',
+    vuelta: 'reverso-20261101000001_reponer_default_empresa.sql',
+    ida: '20261101000001_rrhh_ausencias_empresa_quitar_default.sql',
+  },
+  {
+    trampa: '**IT Manager**',
+    desde: 'b2690d7',
+    vuelta: 'reverso-20260911000001_reponer_empresa_it_manager.sql',
+    ida: '20260911000001_multiempresa_drop_licenses_company.sql',
+  },
+] as const
+
+/** El texto de una sección, de su encabezado `##` al siguiente. */
+function seccion(titulo: string): string {
+  const abre = doc.indexOf(titulo)
+  expect(abre, `no se encontró la sección «${titulo}» en ROLLBACK.md`).toBeGreaterThan(-1)
+  const cierra = doc.indexOf('\n## ', abre + titulo.length)
+  return doc.slice(abre, cierra === -1 ? undefined : cierra)
+}
+
 describe('el procedimiento de vuelta atrás', () => {
   it('hay reversos de verdad', () => {
     // Sin esto, lo de abajo pasaría por vacío el día que alguien renombre los archivos.
@@ -40,10 +84,20 @@ describe('el procedimiento de vuelta atrás', () => {
     ).toEqual([])
   })
 
-  it('ROLLBACK.md no manda a pegar un reverso que ya no está', () => {
-    const nombrados = [...new Set(doc.match(/reverso-[a-z0-9_]+\.sql/g) ?? [])]
-    const fantasmas = nombrados.filter(n => !reversos.includes(n))
-    expect(fantasmas, `ROLLBACK.md nombra reversos que no existen:\n${fantasmas.join('\n')}`).toEqual([])
+  it('ROLLBACK.md no manda a pegar NINGÚN .sql que ya no está', () => {
+    // Antes esto miraba solo `reverso-*.sql`, y por eso no podía fallar por la trampa que se armó
+    // el 2026-11-30: su archivo de vuelta no es un reverso, es la migración de ida
+    // `20261121000001_rrhh_expediente_empresa.sql`, cuyo paso 7 repone el default. Con el regex
+    // viejo, escribir mal ese nombre —o apuntar al archivo OPUESTO, el de quitar el default— dejaba
+    // el guardián en verde y al operador pegando un archivo que no existe, o el que no es.
+    const nombrados = [...new Set(doc.match(/[A-Za-z0-9_-]+\.sql/g) ?? [])]
+    const existen = new Set(readdirSync(DIR))
+    const fantasmas = nombrados.filter(n => !existen.has(n))
+    expect(
+      fantasmas,
+      `ROLLBACK.md nombra archivos .sql que no están en supabase/migrations/:\n${fantasmas.join('\n')}\n\n` +
+        `A las once de la noche, con el portal caído, nadie descubre un nombre mal escrito: lo pega.`,
+    ).toEqual([])
   })
 
   it('nombra las trampas y el segundo filo de la de IT Manager', () => {
@@ -73,7 +127,46 @@ describe('el procedimiento de vuelta atrás', () => {
       filas.map(l => l.split('|')[1].trim()),
       'la tabla de trampas no tiene exactamente las tres armadas. Si se armó una cuarta, va acá y ' +
         'el número de este caso sube; si una dejó de existir, baja. Lo que no se hace es dejarla fuera.',
-    ).toEqual(['**Expediente de RRHH**', '**Ausencias de RRHH**', '**IT Manager**'])
+    ).toEqual(TRAMPAS.map(t => t.trampa))
+
+    // Y la columna «Desde», que es el dato que decide el rollback: mirar solo los nombres dejaba
+    // cambiar el commit pivote sin que nada se pusiera rojo, y un pivote movido convierte este
+    // documento en una garantía falsa justo en el renglón que alguien lee para decidir.
+    for (const [i, t] of TRAMPAS.entries()) {
+      expect(
+        filas[i],
+        `la fila de ${t.trampa} no nombra su commit \`${t.desde}\`, que es desde dónde volver ` +
+          `atrás es seguro. Es el mismo corte que usa la tarea E5.`,
+      ).toContain(t.desde)
+    }
+  })
+
+  it('«Qué hacer» nombra el archivo de VUELTA de cada trampa armada', () => {
+    // El caso 2 («a cualquier commit anterior a ca31a54») es el primero que toca cualquiera que
+    // revierta un solo deploy, y lo único que lo hace útil es el nombre del archivo que repone el
+    // default. Reescribir ese caso para que diga «no hay que hacer nada» —que es lo que decía
+    // hasta el 2026-11-30— no ponía rojo a nada.
+    const texto = seccion('## Qué hacer')
+    const ausentes = TRAMPAS.filter(t => !texto.includes(t.vuelta))
+    expect(
+      ausentes.map(t => `${t.trampa} → ${t.vuelta}`),
+      `«Qué hacer, según hasta dónde volvés» no dice con qué archivo se repone el default de estas ` +
+        `trampas. Sin ese nombre, el procedimiento describe el peligro y no lo resuelve.`,
+    ).toEqual([])
+  })
+
+  it('«Al volver adelante» nombra el archivo de IDA de cada trampa armada', () => {
+    // Esta es la que falló de verdad: la lista nació con dos trampas y no se tocó el día que se
+    // armó la tercera. Quien volviera adelante pegaba dos migraciones, daba el rollback por
+    // cerrado, y las cinco tablas del expediente se quedaban con el default puesto para siempre.
+    const texto = seccion('## Al volver adelante')
+    const ausentes = TRAMPAS.filter(t => !texto.includes(t.ida))
+    expect(
+      ausentes.map(t => `${t.trampa} → ${t.ida}`),
+      `«Al volver adelante» no manda volver a quitar el default de estas trampas. Un default que ` +
+        `se queda puesto no rompe nada y no avisa: deja pasar en silencio toda escritura que se ` +
+        `olvide de la empresa, que es justo lo que el NOT NULL vino a cerrar.`,
+    ).toEqual([])
   })
 
   it('los reversos quedan fuera de lo que la CLI aplica como migración', () => {

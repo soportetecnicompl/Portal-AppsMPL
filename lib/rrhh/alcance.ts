@@ -121,10 +121,12 @@ export function requiereVinculoEmpleado(role: RrhhRole): boolean {
  *   select id from descendencia;
  *
  * Se prefirió la caminata en TypeScript por tres razones: (1) el padrón son ~60 filas de dos
- * columnas, unos pocos KB; (2) el repo no tiene ni un `.rpc()` y las migraciones se aplican a
- * mano sin CI, así que una función de Postgres ausente devolvería `data ?? []` — una jefatura
- * viendo un equipo vacío, sin error; (3) así el caso del ciclo es un test unitario y no una
- * verificación manual en el SQL Editor. `getAristasMando()` en el guard pone el tope de filas
+ * columnas, unos pocos KB; (2) las migraciones se aplican a mano y sin CI, así que una función de
+ * Postgres ausente devolvería `data ?? []` — una jefatura viendo un equipo vacío, sin error; (3)
+ * así el caso del ciclo es un test unitario y no una verificación manual en el SQL Editor.
+ * (La razón 2 decía además «el repo no tiene ni un `.rpc()`», y eso es falso: hay ~19 llamadas en
+ * `lib/`. No cambia la decisión —el riesgo es que la función FALTE, no que no se sepa llamarla—
+ * pero sí la vuelve una elección y no una imposibilidad.) `getAristasMando()` en el guard pone el tope de filas
  * que hace que este razonamiento siga siendo cierto.
  */
 export function cadenaDeMando(aristas: readonly AristaMando[], raizId: string): string[] {
