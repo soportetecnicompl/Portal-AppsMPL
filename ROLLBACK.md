@@ -137,6 +137,29 @@ freno que lo obliga a declarar explícitamente que el PR 2A está desplegado.
 
 ---
 
+## Y una cuarta, idéntica, que llega con el PR 2B
+
+`20261130000001_rrhh_desempeno_procesos_empresa_quitar_default.sql` hace con las cinco tablas de
+desempeño y procesos —`rrhh_evaluaciones`, `rrhh_evaluacion_respuestas`, `rrhh_amonestaciones`,
+`rrhh_procesos` y `rrhh_proceso_tareas`— exactamente lo que la tercera hace con el expediente.
+**Hoy tampoco está aplicada**, así que la tabla de arriba sigue teniendo dos trampas.
+
+Se escribe acá desde el día en que el archivo existe, y no el día del deploy, por lo que pasó con
+la de IT Manager: existía desde el 2026-09-11 y estuvo sin escribir hasta el 2026-11-21, así que
+durante diez semanas este procedimiento describía la mitad del peligro. Una trampa que todavía no
+se armó se puede anotar; una que ya se armó, no siempre se recuerda.
+
+Cuando se corra —después del deploy del PR 2B— el reverso es el mismo: volver a correr
+`20261130000000_rrhh_desempeno_procesos_empresa.sql`, cuyo paso 7 reinstala el default. Comprobado
+contra un Postgres 16 local: tras quitar el default, el insert sin `empresa_id` falla; tras volver
+a correr la de ida, el mismo insert pasa y cae en la empresa principal.
+
+El archivo de quitar el default **trae el freno de fábrica**: no corre si no se descomenta
+`set local app.pr2b_desplegado = 'si'` dentro de su transacción. Eso es herencia directa del
+2026-11-21 y no de un susto propio.
+
+---
+
 ## La migración que NO tiene reverso, y no es un olvido
 
 `20261121000000_nomina_catalogo_rls.sql` enciende RLS y acota los permisos de las cuatro tablas

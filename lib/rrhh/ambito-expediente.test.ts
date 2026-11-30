@@ -123,13 +123,22 @@ describe('el decimotercer archivo: el que ningún guardián textual puede ver', 
    * recibió la consulta (`eq:empresa_id`, y la lista explícita en consolidado). Acá solo queda el
    * recordatorio de que ese sitio existe.
    */
-  it('la analítica no volvió a leer contratos por fuera del cliente con ámbito', () => {
+  it('la analítica no volvió a leer la foto por fuera del cliente con ámbito', () => {
     const texto = codigo(readFileSync('lib/rrhh/analitica/analitica-server.ts', 'utf8'))
-    expect(texto).toContain("clienteConAmbito(ambito).tabla('rrhh_contratos'")
-    // El helper sin ámbito no puede recibir una tabla de tenant: su parámetro se DERIVA de la lista
-    // de verdad en vez de escribirse a mano. Si alguien reemplaza el `Exclude` por la unión escrita,
-    // el día que el PR 2B le ponga `empresa_id` a evaluaciones o procesos nada deja de compilar y
-    // C-B4 pasa a depender de que alguien se acuerde.
+
+    // El ancla cambió en C-B1 y se REPUSO, no se aflojó. C-A6 fijaba la cadena
+    // `clienteConAmbito(ambito).tabla('rrhh_contratos'`, con la tabla escrita; cuando las otras dos
+    // de la foto se migraron, las tres pasaron a un solo envoltorio y esa cadena dejó de existir.
+    // Un `toContain` cuya aguja desaparece no falla por la razón que dice: falla por la cadena, y
+    // manda a buscar el bug al código de producción. Lo que se afirma ahora es lo mismo en el
+    // sitio nuevo.
+    expect(texto).toContain('clienteConAmbito(ambito).tabla(tabla, columnas)')
+
+    // Y que no quede NINGÚN camino sin ámbito, afirmado donde el compilador lo sostiene: el tipo se
+    // deriva de la lista de verdad (`Exclude<…, TablaConEmpresa>`) y el `satisfies never[]` solo
+    // compila mientras esa derivación sea vacía. Si alguien reemplaza el `Exclude` por una unión
+    // escrita a mano, las dos líneas se van juntas y esto lo denuncia.
     expect(texto).toContain('type TablaSinAmbito = Exclude<TablaDeLaFoto, TablaConEmpresa>')
+    expect(texto).toContain('satisfies never[]')
   })
 })

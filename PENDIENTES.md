@@ -2219,3 +2219,154 @@ ordena por esa columna y Catálogos la muestra como «última actualización»).
   migración de ida, hablando de lo que mira el 5. Las descripciones eran correctas y los números no,
   que es la peor combinación: quien lee la descripción no sospecha, y quien va a mirar el número se
   encuentra con otra cosa.
+
+# Multiempresa — Incremento 3, PR 2B: desempeño y procesos con empresa (2026-11-30)
+
+Las cinco tablas detrás de las DOS pantallas que H1 dice que se ven navegando
+—`/portales/rrhh/desempeno` y `/portales/rrhh/procesos`— reciben `empresa_id` NOT NULL y sus
+consultas pasarán por `clienteConAmbito`. Con alcance `todos` en una sola empresa esas pantallas
+muestran hoy al grupo entero: la calificación y el plan de acción de gente de otra empresa, y el
+motivo de sus amonestaciones.
+
+## Lo que ya está hecho
+
+- **✅ C-B1 — la migración, el verificador y el guardián.**
+  `20261130000000_rrhh_desempeno_procesos_empresa.sql`: columna, backfill, preflight, NOT NULL,
+  default temporal e índices en las cinco. Las cinco entran a `TABLAS_CON_EMPRESA` con sus siete
+  exenciones temporales declaradas con `hasta`. Probada contra un Postgres 16 local con las 64
+  migraciones anteriores aplicadas desde cero.
+
+## Lo que falta del PR 2B, con su consecuencia
+
+- **Las 33 consultas siguen sin ámbito**, por diseño del incremento: la migración entra antes del
+  merge y las consultas se migran después. Las 20 de desempeño y autoevaluación las migra **C-B2**;
+  las 13 de procesos, **C-B3**. **Consecuencia hasta entonces:** las dos pantallas siguen mostrando
+  al grupo entero. La columna ya está, el filtro todavía no.
+- **El orden de despliegue del PR 2B lo escribe C-B4**, con el mismo rigor que el del PR 2A. Lo que
+  no puede esperar a C-B4, porque ya es cierto: **`20261130000000` va en el SQL Editor ANTES del
+  merge.** Al revés, lo PRIMERO que se rompe es la analítica —no las dos pantallas—, porque desde
+  C-B1 su lectura de evaluaciones y procesos filtra por una columna que todavía no existiría.
+- **`20261130000001` (quitar el default) NO está aplicada** y no debe correrse hasta que el PR 2B
+  esté desplegado. Trae el freno de fábrica: aborta salvo que se descomente
+  `set local app.pr2b_desplegado = 'si'` DENTRO de su transacción.
+- **`rrhh_competencias` y `rrhh_plantilla_tareas` se quedan globales.** Son catálogos, no filas
+  sobre una persona, y lo que se ve de ellas son nombres. Pero no es un caso cerrado y conviene no
+  olvidarlo: `rrhh_plantillas_contrato` también era un catálogo global y el PR 2A tuvo que darle
+  columna. `rrhh_competencias` tiene además un único GLOBAL sobre el nombre de las generales
+  (`rrhh_competencias_general_unica`), que es exactamente la forma del
+  `rrhh_plantillas_contrato_nombre_uq` que el PR 2A tuvo que cambiar: con él, si MPL define la
+  competencia «Puntualidad», AISA no puede tener la suya. **Consecuencia:** el catálogo de
+  competencias y la checklist de onboarding son uno solo para todo el grupo, y el día que una
+  empresa quiera el suyo hace falta otra migración. El informativo 17 del verificador cuenta las
+  competencias generales para que el número esté a la vista.
+- **El `documentoId` de una amonestación llega desde el llamador, no se deriva de la persona**
+  (`lib/rrhh/desempeno-actions.ts:335`), y apunta a `rrhh_documentos`, que lleva `empresa_id` desde
+  el PR 2A. Hoy no hay desfase porque el documento y la amonestación nacen del mismo flujo, pero
+  **nada lo impide**: a diferencia de la respuesta y de la tarea, que heredan la empresa de su padre
+  dentro de la misma migración, este vínculo cruza de PR. **C-B2 tiene que validarlo contra el
+  ámbito al escribir**, y el **chequeo 11** del verificador es lo que avisa si no se hizo. Vale lo
+  mismo para `rrhh_evaluaciones.documento_id`.
+- **`rrhh_evaluaciones.updated_at` existe y no tiene trigger**, a diferencia de `rrhh_procesos` y
+  `rrhh_proceso_tareas`. La escribe la aplicación a mano, en dos sitios
+  (`lib/rrhh/desempeno-actions.ts:219` y `:279`). Es preexistente y C-B1 no lo empeora —el backfill
+  no la toca justamente porque no hay trigger— pero **consecuencia:** cualquier escritura futura que
+  se olvide del campo deja la columna mintiendo, y no hay nada que avise. El arreglo es una
+  migración de tres líneas (`create trigger … execute function set_updated_at()`); no es de este PR
+  porque cambiaría el valor de filas existentes al primer update.
+
+## Lo que C-B1 cerró, y las seis cosas que el plan no había visto
+
+- **El disparador que C-A6 dejó armado se disparó, y movió trabajo de C-B4 a C-B1.** C-A6 había
+  dejado el parámetro de la puerta sin ámbito de la analítica DERIVADO de `TABLAS_CON_EMPRESA`
+  (`Exclude<TablaDeLaFoto, TablaConEmpresa>`) en vez de escrito a mano, con esta promesa: «el día
+  que el PR 2B meta `rrhh_evaluaciones` o `rrhh_procesos` en esa lista, la llamada deja de
+  compilar». Ese día fue C-B1 y la promesa se cumplió al pie de la letra: `tsc` cortó con *Argument
+  of type `"rrhh_evaluaciones"` is not assignable to parameter of type `never`*, en el sitio de
+  llamada. El plan le daba ese trabajo a C-B4, pero no era postergable **ni convenía que lo fuera**:
+  con la columna puesta y la lectura sin migrar, la analítica habría seguido contando evaluaciones y
+  procesos de otras empresas con el tablero ya «migrado». Las tres tablas de la foto pasan ahora por
+  `clienteConAmbito`, con prueba de comportamiento sobre los filtros de cada consulta y cuatro
+  mutaciones que la matan.
+- **Al quedarse sin la última lectura cruda, el `getSupabase()` de la analítica quedó sin un solo
+  llamador.** Lo denunció eslint. Se borró en vez de silenciarlo con un `_`: una variable que abre
+  la puerta cruda y que nadie usa es la puerta que la próxima consulta va a encontrar abierta. Y se
+  dejó en su lugar la mitad que faltaba del guardián —`[] as TablaSinAmbito[] satisfies never[]`—,
+  que ahora falla si alguna tabla de la foto VUELVE a leerse sin ámbito, nombrándola.
+- **Dos registros estructurales que el plan de C-B1 no nombra, y sin los cuales la suite queda
+  roja.** `lib/operacion/verificador-estado.test.ts` exige un testigo por migración en
+  `verificar-estado-base.sql`, y `lib/operacion/registro-migraciones.test.ts` una fila por migración
+  en `docs/operacion/migraciones-corridas.md`. Los dos testigos nuevos se calibraron en los tres
+  sentidos que la cabecera de ese archivo exige: con la ida corrida dicen CORRIO/FALTA, tras quitar
+  el default los dos dicen CORRIO, y con `rrhh_evaluaciones` fuera de su nombre los dos dicen FALTA
+  **sin abortar la consulta** —las 68 filas salen igual—.
+- **El nombre que el plan daba a la migración ya estaba tomado.** El plan pedía
+  `20261122000000_rrhh_desempeno_procesos_empresa.sql`, y `20261122000000` es también el número que
+  el propio plan le reserva a la migración de parámetros de maternidad de la tarea G8. Dos archivos
+  con la misma versión rompen la CLI de Supabase, que la usa como llave primaria de
+  `supabase_migrations.schema_migrations` — lo dice la cabecera de `scripts/pruebas/db.mjs`. Se usó
+  `20261130`, que además es la fecha real en que se escribió.
+- **El índice único que el plan manda no tocar ya no es el que el plan nombra.** Dice «el unique
+  `(evaluacion_id, competencia_nombre)`»; `20260909000000_rrhh_autoevaluacion.sql` lo reemplazó al
+  abrir la autoevaluación por `rrhh_evaluacion_respuestas_uq (evaluacion_id, competencia_nombre,
+  origen)`. El de dos columnas no existe. La instrucción —no tocarlo— sigue siendo correcta; el
+  nombre, no.
+- **El verificador nace con el chequeo que al del PR 2A hubo que agregarle después.** El 10 mira el
+  ESTADO de los dos triggers de `updated_at`, no una fecha: una selección parcial en el SQL Editor
+  que deje uno apagado es muda, y el chequeo 9 (el de la fecha) caduca a los 15 minutos. Lo mismo
+  con el freno de la migración de quitar el default: en el PR 2A se agregó después de que el archivo
+  se corriera por error; acá viene de fábrica.
+
+### El freno rompe `npm run pruebas:db:reiniciar`, y eso ya era cierto antes de este PR
+
+**Medido:** aplicadas las 67 migraciones en orden contra un Postgres 16 limpio, con el mismo
+criterio de archivos que usa `scripts/pruebas/db.mjs` (`/^\d+_.+\.sql$/`, orden lexicográfico), dan
+**65 OK y 2 abortos**, y los dos abortos son los frenos de `20261121000002` (PR 2A) y
+`20261130000001` (PR 2B) haciendo exactamente lo suyo.
+
+**Lo que NO está medido**, porque no hay demonio de Docker en este entorno: que `supabase db reset
+--local` aborte la reconstrucción entera al toparse con uno. Es lo que hace la CLI con cualquier
+migración que falle, y `scripts/pruebas/db.mjs:200-208` reintenta una vez y después llama a
+`fallar`. Si es así, **`npm run pruebas:db:reiniciar` está roto desde el 2026-11-21** (`717684d`, el
+commit que le puso el freno al archivo del PR 2A), y este PR agrega el segundo. Nadie lo reportó,
+que es coherente con que la pila local se levante poco.
+
+**Consecuencia:** quien quiera probar el portal en local no puede reconstruir la base, y el camino
+documentado en `docs/pruebas-local.md` no funciona. **El arreglo propuesto, que no es de este PR
+porque no se puede probar sin Docker:** `planDeMigraciones` ya copia cada migración a
+`.pruebas/supabase/migrations/` con otro nombre; que de paso DESCOMENTE la línea
+`set local app.pr*_desplegado = 'si'` al copiar. La pila local sí corre el código nuevo, así que
+declarar el deploy ahí es cierto, no un bypass. Es una transformación de dos líneas, verificable
+con los tests que `scripts/pruebas/scripts-pruebas.test.ts` ya tiene para esa función, y hay que
+correr `npm run pruebas:db:reiniciar` una vez con Docker para confirmarlo.
+
+**Lo que NO hay que hacer:** quitarle el freno a ninguno de los dos archivos. El freno existe porque
+uno de ellos ya se corrió por error en producción.
+
+### Cómo se probó, porque no hay Docker en el entorno del agente
+
+Un Postgres 16 local con las **64 migraciones anteriores aplicadas desde cero, sin un solo fallo**
+(hace falta `create publication supabase_realtime` y stubs de `auth.users`/`storage.buckets`, que es
+lo que el entorno de Supabase pone y un Postgres pelado no). Sobre esa base, con datos sembrados en
+DOS empresas:
+
+1. **Tres corridas seguidas** de la migración de ida: sin error (solo los NOTICE de `if not exists`).
+2. **El preflight aborta** nombrando la tabla y el conteo, y la base queda INTACTA: cero columnas
+   creadas. Para conseguir una fila huérfana hubo que soltar la clave foránea a mano —con ella
+   puesta, el caso no es alcanzable—, y eso también es un dato: el preflight es la red de abajo.
+3. **Con el default puesto**, un insert sin `empresa_id` de una persona de AISA cae en la principal.
+   Es exactamente la fila mal atribuida que el chequeo 4 existe para encontrar, y el verificador la
+   encontró: FALLA, obtenido 1.
+4. **Tras quitar el default**, el mismo insert falla con `null value in column "empresa_id"`.
+5. **El chequeo 8 se da vuelta a FALLA**, que es la prueba de que ese archivo se corrió.
+6. El backfill **respeta la empresa de CADA persona** (AISA 1 / MPL 1, no todo a la principal), la
+   respuesta sigue a su evaluación y la tarea a su proceso, y `updated_at` queda en 2024 en las
+   tres tablas que lo tienen.
+7. **El freno funciona**: correr la de quitar el default sin descomentar la línea aborta y deja los
+   cinco defaults puestos.
+8. **El rollback funciona**: volver a correr la de ida tras haber quitado el default lo reinstala, y
+   el insert del código viejo vuelve a pasar.
+9. El verificador sobre datos sanos: **11 OK de 11** más 7 informativos. Los chequeos 4, 5, 6, 9,
+   10 y 11 se calibraron además en el sentido «detecta»: una fila atribuida a otra empresa, una
+   respuesta separada de su evaluación, una tarea separada de su proceso, un trigger apagado a mano,
+   y —los dos términos del 11— una amonestación de AISA colgada de un documento de MPL y una tarea
+   de AISA colgada de un ticket de MPL. Los cinco se vieron en FALLA con el número exacto.

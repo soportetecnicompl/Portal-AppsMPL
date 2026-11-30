@@ -1,6 +1,6 @@
 # Qué migraciones corrieron en la nube
 
-**Una fila por migración. 65 filas.** Este archivo responde una sola pregunta, y es la que hoy
+**Una fila por migración. 67 filas.** Este archivo responde una sola pregunta, y es la que hoy
 nadie puede contestar: *¿esta migración está aplicada en el Supabase de producción?*
 
 ## Por qué existe
@@ -20,10 +20,10 @@ estado desconocido, y que un rollback se decide a ciegas.
 
 1. Pegar `supabase/migrations/verificar-estado-base.sql` entero en el SQL Editor de Supabase y
    correr. Es de solo lectura: no escribe nada, y se puede correr en producción a cualquier hora.
-2. Devuelve `CORRIO` o `FALTA` para las 65, de una sola vez.
+2. Devuelve `CORRIO` o `FALTA` para las 67, de una sola vez.
 3. Pasar ese resultado a la columna **Estado**, y llenar el acta de cada fila que cambie.
 
-Una corrida contesta las 65 filas. No hace falta ir migración por migración.
+Una corrida contesta las 67 filas. No hace falta ir migración por migración.
 
 ## La gramática
 
@@ -138,3 +138,5 @@ con un estado fuera de los cinco, y no hay lista que llevarle a RRHH. La migraci
 | `20261121000000_nomina_catalogo_rls.sql` | sin confirmar | ___ | ___ | ___ | Migración correctiva de H8: RLS, `revoke` y `grant` para las cuatro tablas del catálogo de nómina, que `20260918000000` creó sin ellas. Nace sin correr: se aplica en la nube junto con el despliegue de esta rama. Su verificador propio es `verificar-20261121-nomina-catalogo.sql` (8 chequeos; el 0 comprueba que los tres roles existen, porque sin ellos los chequeos de `anon` darían verde por vacío). |
 | `20261121000001_rrhh_expediente_empresa.sql` | corrió | 2026-11-21 | Jeffrey | `f43d666` | Corrida en el SQL Editor. El verificador dio **9 OK de 9**. Informativos: 0 contratos, 1 documento del expediente, 6 movimientos, 0 documentos de contrato, 1 plantilla, 1 empresa distinta. **Hubo que correrla DOS veces**: la primera vez se corrió también `20261121000002` por error, lo que dejó las cinco columnas sin default y, con el código viejo todavía sirviendo, las altas del expediente rotas. Lo detectó el chequeo 8 (FALLA, obtenido 0). Se reparó volviendo a correr este mismo archivo, cuyo paso 7 reinstala el default; `pg_attrdef` confirmó las cinco con su default puesto. OJO al leer: los chequeos 4 y 5 pasaron EN VACÍO (0 contratos y 0 documentos de contrato en producción), así que el backfill que de verdad se ejercitó fue el de 1 documento, 6 movimientos y 1 plantilla. Y el verificador tenía NUEVE chequeos ese día: C-A6 le agregó después el **10** (que los tres triggers de `updated_at` hayan quedado habilitados), así que «9 OK de 9» no es un chequeo omitido sino uno que todavía no existía. Se lee en la corrida 2, y si dijera FALLA habría que habilitar el trigger a mano. |
 | `20261121000002_rrhh_expediente_empresa_quitar_default.sql` | falta | ___ | ___ | ___ | **Se corrió por error el 2026-11-21 y se deshizo el mismo día**, así que su efecto NO está aplicado y el estado correcto es «falta». Va después del deploy del PR 2A, que todavía no existe. Desde entonces el archivo tiene un freno: no corre si no se descomenta `set local app.pr2a_desplegado = 'si'` dentro de su transacción. Antes de correrla de verdad: correr el verificador por segunda vez y mirar sus chequeos 4 y 5. |
+| `20261130000000_rrhh_desempeno_procesos_empresa.sql` | sin confirmar | ___ | ___ | ___ | PR 2B: `empresa_id` NOT NULL en las cinco tablas de desempeño y procesos, con backfill, preflight, default temporal e índices. **Nace sin correr**: va en el SQL Editor ANTES del merge del PR 2B. Probada contra un Postgres 16 local con las 64 migraciones anteriores aplicadas desde cero —no hay demonio de Docker en el entorno del agente— con datos en DOS empresas: tres corridas seguidas sin error, el preflight aborta nombrando la tabla y deja la base intacta, el backfill respeta la empresa de CADA persona (AISA 1 / MPL 1, no todo a la principal), la respuesta sigue a su evaluación y la tarea a su proceso, y `updated_at` queda en 2024 en las dos tablas con trigger. Verificador propio: `verificar-20261130-rrhh-desempeno-procesos.sql`, **11 OK de 11** más 7 informativos, con los chequeos 4, 5, 6, 9, 10 y 11 calibrados también en el sentido «detecta». |
+| `20261130000001_rrhh_desempeno_procesos_empresa_quitar_default.sql` | sin confirmar | ___ | ___ | ___ | PR 2B: quita el default temporal de las cinco. Va DESPUÉS del deploy del PR 2B, que todavía no existe. **Trae el freno de fábrica**, que es la lección del 2026-11-21: no corre si no se descomenta `set local app.pr2b_desplegado = 'si'` dentro de su transacción. Comprobado contra el Postgres local: sin descomentar aborta y deja los cinco defaults puestos; con la línea, corre, el insert sin `empresa_id` vuelve a fallar y correrla dos veces seguidas es seguro. Antes de correrla de verdad: correr el verificador por segunda vez y mirar sus chequeos 4, 5, 6 y 11. |

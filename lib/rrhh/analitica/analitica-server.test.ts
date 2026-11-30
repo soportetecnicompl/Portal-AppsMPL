@@ -5,7 +5,7 @@ import { alcanceEquipo, alcanceTodos } from '../alcance'
 import { ambitoUna, ambitoVarias } from '@/lib/empresas/ambito'
 import type { Empresa } from '@/lib/empresas/types'
 import { getAnalitica, type ContextoAnalitica, type ParametrosAnalitica } from './analitica-server'
-import { COLUMNAS_CONTRATO, COLUMNAS_PROHIBIDAS } from './columnas'
+import { COLUMNAS_CONTRATO, COLUMNAS_EVALUACION, COLUMNAS_PROCESO, COLUMNAS_PROHIBIDAS } from './columnas'
 
 /**
  * El doble cerrojo de alcance de `getAnalitica`, EJERCITADO.
@@ -245,49 +245,67 @@ describe('getAnalitica — las incapacidades se leen con ámbito Y con alcance',
   })
 })
 
-describe('getAnalitica — los contratos se leen CON ámbito (C-A6)', () => {
+describe('getAnalitica — las tres tablas de la foto se leen CON ámbito (C-A6 y C-B1)', () => {
   /**
    * Lo que C-A6 compra, afirmado donde se puede afirmar: en la CONSULTA.
    *
-   * Hasta C-A6 `rrhh_contratos` salía por `cliente.from(tabla)` con el nombre en una variable, así
-   * que ningún guardián textual la veía y el corte de empresa no viajaba a la base. Un test que lea
-   * el fuente no sirve para fijar esto —prueba que el llamador PIDE algo, nunca que salga—, y el
-   * guardián de dominio de `ambito-expediente.test.ts` tampoco: su aserción sobre este archivo ya
-   * pasaba ANTES de C-A6, porque la tabla nunca estuvo escrita. Lo único que distingue «se lee con
-   * el ámbito del llamador» de «se lee con cualquier ámbito» es mirar los filtros que recibió la
-   * consulta, como ya hace el bloque de incapacidades de arriba.
+   * Hasta C-A6 `rrhh_contratos` salía por `cliente.from(tabla)` con el nombre en una variable, y
+   * hasta C-B1 salían así también `rrhh_evaluaciones` y `rrhh_procesos`: ningún guardián textual las
+   * veía y el corte de empresa no viajaba a la base. Un test que lea el fuente no sirve para fijar
+   * esto —prueba que el llamador PIDE algo, nunca que salga—, y el guardián de dominio de
+   * `ambito-expediente.test.ts` tampoco: su aserción sobre este archivo ya pasaba ANTES, porque la
+   * tabla nunca estuvo escrita. Lo único que distingue «se lee con el ámbito del llamador» de «se
+   * lee con cualquier ámbito» es mirar los filtros que recibió la consulta, como ya hace el bloque
+   * de incapacidades de arriba.
+   *
+   * Las tres juntas y no solo contratos: el PR 2B les dio `empresa_id` a evaluaciones y procesos, y
+   * lo que hizo que se migraran ese mismo día no fue el plan sino el compilador —el tipo derivado
+   * `Exclude<TablaDeLaFoto, TablaConEmpresa>` se volvió `never` y la llamada dejó de compilar—. Un
+   * tipo que avisa no es una prueba de que el dato salga filtrado; esto sí.
    */
-  const filtrosDeContratos = () => estado.llamadas
-    .filter(l => l.tabla === 'rrhh_contratos' && l.metodo !== 'select')
+  const DE_LA_FOTO = [
+    { tabla: 'rrhh_contratos', columnas: COLUMNAS_CONTRATO },
+    { tabla: 'rrhh_evaluaciones', columnas: COLUMNAS_EVALUACION },
+    { tabla: 'rrhh_procesos', columnas: COLUMNAS_PROCESO },
+  ] as const
+
+  const filtrosDe = (tabla: string) => estado.llamadas
+    .filter(l => l.tabla === tabla && l.metodo !== 'select')
     .map(l => `${l.metodo}:${l.args[0]}=${JSON.stringify(l.args[1] ?? null)}`)
 
-  const columnasDeContratos = () => estado.llamadas
-    .filter(l => l.tabla === 'rrhh_contratos' && l.metodo === 'select')
+  const columnasDe = (tabla: string) => estado.llamadas
+    .filter(l => l.tabla === tabla && l.metodo === 'select')
     .map(l => l.args[0])
 
-  it('una empresa: el filtro de empresa va en la consulta, junto al del conjunto', async () => {
+  it.each(DE_LA_FOTO)('$tabla: una empresa, el filtro va en la consulta junto al del conjunto', async ({ tabla }) => {
     await getAnalitica(ctxTodos(), params)
-    expect(filtrosDeContratos()).toEqual(expect.arrayContaining([
+    expect(filtrosDe(tabla)).toEqual(expect.arrayContaining([
       'eq:empresa_id="emp1"',
-      'eq:vigente=true',
       'in:employee_id=["e1","e2"]',
     ]))
   })
 
-  it('consolidado: la lista explícita de empresas, nunca «sin filtro»', async () => {
+  it.each(DE_LA_FOTO)('$tabla: consolidado, la lista explícita de empresas y nunca «sin filtro»', async ({ tabla }) => {
     await getAnalitica({ ...ctxTodos(), ambito: ambitoVarias(['emp1', 'emp2']) }, params)
-    expect(filtrosDeContratos()).toContain('in:empresa_id=["emp1","emp2"]')
+    expect(filtrosDe(tabla)).toContain('in:empresa_id=["emp1","emp2"]')
   })
 
-  it('pide las columnas nombradas, nunca todas', async () => {
+  it('el filtro propio de cada lectura sigue yendo, además del de empresa', async () => {
+    // Que la consulta cambie de puerta no puede perder lo que la consulta pedía.
+    await getAnalitica(ctxTodos(), params)
+    expect(filtrosDe('rrhh_contratos')).toContain('eq:vigente=true')
+    expect(filtrosDe('rrhh_procesos')).toContain('in:estado=["abierto","bloqueado"]')
+  })
+
+  it.each(DE_LA_FOTO)('$tabla: pide las columnas nombradas, nunca todas', async ({ tabla, columnas }) => {
     // `tabla()` admite omitir las columnas y entonces pide `*`; el `leer()` de antes las exigía. Sin
-    // esta prueba, borrar el segundo argumento no rompe nada: `tsc` pasa, y el guardián de
+    // esta prueba, borrar ese argumento no rompe nada: `tsc` pasa, y el guardián de
     // `columnas.test.ts` tampoco lo ve, porque busca un `select('*')` ESCRITO en este archivo y con
     // el envoltorio ya no hay ninguno.
     await getAnalitica(ctxTodos(), params)
-    expect(columnasDeContratos()).toEqual([COLUMNAS_CONTRATO])
+    expect(columnasDe(tabla)).toEqual([columnas])
     for (const prohibida of COLUMNAS_PROHIBIDAS) {
-      expect(columnasDeContratos().join(','), prohibida).not.toContain(prohibida)
+      expect(columnasDe(tabla).join(','), prohibida).not.toContain(prohibida)
     }
   })
 })

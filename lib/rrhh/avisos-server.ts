@@ -455,10 +455,12 @@ export interface ResultadoRecordatorios {
  * (`firma_evaluacion:<id>`) así que los dos procesos no se pisan.
  *
  * ── El ámbito, por el padrón y no por la tabla ──
- * `rrhh_evaluaciones` todavía no tiene `empresa_id` —es de un PR siguiente del Incremento 3—, así que
- * el ámbito se aplica sobre `employees`, que sí lo tiene, y las evaluaciones se acotan por
- * `employee_id`. Es el mismo razonamiento que las tablas derivadas del §4 del diseño: se filtra por
- * el padre que sí lleva la columna. `null` es el camino del cron, que corre con el ámbito de las
+ * `rrhh_evaluaciones` YA tiene `empresa_id` desde C-B1 (`20261130000000`), pero esta consulta
+ * todavía no lo usa: el ámbito se aplica sobre `employees`, que también lo tiene, y las
+ * evaluaciones se acotan por `employee_id`. Es el mismo razonamiento que las tablas derivadas del
+ * §4 del diseño —se filtra por el padre que sí lleva la columna— y acota igual de bien; lo que
+ * cambia con C-B2, que migra esta lectura, es que el corte pasa a vivir en la consulta de la propia
+ * tabla y deja de depender de que el padrón esté bien filtrado. `null` es el camino del cron, que corre con el ámbito de las
  * empresas activas; ver el encabezado del archivo.
  */
 export async function correrRecordatoriosDeFirma(

@@ -172,6 +172,30 @@ describe('nadie consulta una tabla de tenant sin ambito', () => {
       .not.toContain('rrhh_historial_laboral')
   })
 
+  it('las cinco tablas de desempeño y procesos llevan ámbito', () => {
+    // El PR 2B. Son las dos pantallas que H1 dice que se ven navegando: con alcance `todos` en una
+    // sola empresa, /portales/rrhh/desempeno muestra la calificación y el plan de acción de gente
+    // de otra empresa, y el motivo de sus amonestaciones.
+    for (const t of [
+      'rrhh_evaluaciones',
+      'rrhh_evaluacion_respuestas',
+      'rrhh_amonestaciones',
+      'rrhh_procesos',
+      'rrhh_proceso_tareas',
+    ]) {
+      expect(TABLAS_CON_EMPRESA, t).toContain(t)
+    }
+    // Las dos que el PR 2B deja FUERA, y que no son un olvido: son catálogos globales, no filas
+    // sobre una persona. Está acá para que volver a meterlas sea una decisión y no un descuido —y
+    // para que, si algún día entran, este test obligue a borrar la línea y a leer por qué estaban
+    // fuera. El razonamiento completo está en la cabecera de
+    // 20261130000000_rrhh_desempeno_procesos_empresa.sql.
+    for (const t of ['rrhh_competencias', 'rrhh_plantilla_tareas']) {
+      expect(TABLAS_CON_EMPRESA, `${t} sigue siendo un catálogo global: ver la cabecera de 20261130000000`)
+        .not.toContain(t)
+    }
+  })
+
   it('ninguna exención temporal se declara en prosa, y toda temporal dice quién la quita', () => {
     // La prosa sigue prohibida. NO se barre toda mención de «Task N»: las de incrementos
     // ANTERIORES son marcas históricas legítimas de dónde nació cada cosa y se quedan.
@@ -189,6 +213,36 @@ describe('nadie consulta una tabla de tenant sin ambito', () => {
       .filter(e => !/^[A-Z]-?[A-Z]?\d+(\/[A-Z]-?[A-Z]?\d+)*$/.test(e.hasta!))
       .map(e => `${e.ruta}: «${e.hasta}»`)
     expect(sinTarea, '`hasta` tiene que nombrar la tarea que borra la entrada, p. ej. C-A3').toEqual([])
+  })
+
+  it('toda exención que tape una tabla del PR 2B dice quién la quita', () => {
+    // El `hasta` es voluntario: quitárselo a una entrada la convierte en permanente y la saca del
+    // radar del test de abajo, sin que nada falle. Medido con una mutación deliberada, y es el
+    // único agujero que sobrevivió de las cuatro que se probaron sobre esta lista.
+    //
+    // Acá se cierra para las cinco tablas del PR 2B, que es donde importa ahora: sus siete
+    // exenciones son temporales POR CONSTRUCCIÓN —la migración entra antes del merge y las 33
+    // consultas las migran C-B2 y C-B3—, así que una sin `hasta` es una entrada mintiendo sobre su
+    // propia naturaleza. La lista no se copia: se deriva de qué archivo consulta qué tabla.
+    //
+    // Cuando C-B4 cierre el PR 2B no quedará ninguna y este caso pasará en vacío: ahí se borra,
+    // junto con las entradas. Es un guardián de ventana, y dura lo que dura la ventana.
+    const DEL_PR_2B = [
+      'rrhh_evaluaciones', 'rrhh_evaluacion_respuestas', 'rrhh_amonestaciones',
+      'rrhh_procesos', 'rrhh_proceso_tareas',
+    ]
+    const permanentesQueNoLoSon = ARCHIVOS_EXENTOS
+      .filter(e => e.hasta === undefined)
+      .filter(e => {
+        const texto = readFileSync(e.ruta, 'utf8')
+        return DEL_PR_2B.some(t => texto.includes(`.from('${t}')`))
+      })
+      .map(e => e.ruta)
+    expect(
+      permanentesQueNoLoSon,
+      'estas entradas tapan una tabla del PR 2B, cuyas consultas migran C-B2 y C-B3: son ' +
+        'temporales y tienen que decirlo con `hasta`, o nadie va a saber que hay que borrarlas.',
+    ).toEqual([])
   })
 
   it('ninguna exención temporal sobrevivió a su tarea', () => {

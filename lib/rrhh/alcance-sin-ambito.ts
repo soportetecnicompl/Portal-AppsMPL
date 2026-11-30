@@ -312,7 +312,8 @@ export const LECTURAS_SOLO_POR_ALCANCE: readonly LecturaSoloPorAlcance[] = [
     categoria: 'c',
     porQue:
       'iniciarProceso recibe el employeeId crudo de la petición y abre un proceso en ' +
-      '`rrhh_procesos`, que no tiene `empresa_id`.',
+      '`rrhh_procesos`, cuya consulta todavía no acota por empresa (la columna existe desde C-B1; ' +
+      'la migra C-B3).',
   },
   {
     ruta: 'lib/rrhh/procesos-server.ts',

@@ -107,6 +107,29 @@ export const TABLAS_CON_EMPRESA = [
   'rrhh_documentos',
   'rrhh_movimientos',
   'rrhh_plantillas_contrato',
+  // Desempeño y procesos (Incremento 3, PR 2B). Las cinco tablas detrás de las DOS pantallas que
+  // H1 dice que se ven navegando: /portales/rrhh/desempeno y /portales/rrhh/procesos. Con alcance
+  // `todos` en una sola empresa muestran hoy al grupo entero —la calificación y el plan de acción
+  // de gente de otra empresa, y el motivo de sus amonestaciones—. Entran con su `empresa_id`
+  // backfilleado y en NOT NULL por 20261130000000_rrhh_desempeno_procesos_empresa.sql.
+  //
+  // Las dos derivadas (`rrhh_evaluacion_respuestas` por su evaluación, `rrhh_proceso_tareas` por su
+  // proceso) reciben columna PROPIA, no un filtro por el id ya filtrado del padre: es la misma
+  // decisión del Incremento 2 con `license_assignments` y `ticket_comments`, y está explicada más
+  // abajo en «El grupo "derivadas" SE DISOLVIÓ».
+  //
+  // `rrhh_competencias` y `rrhh_plantilla_tareas` NO entran: son catálogos globales, y la decisión
+  // queda anotada con su consecuencia en la cabecera de esa migración y en PENDIENTES.md. No es un
+  // caso cerrado —`rrhh_plantillas_contrato` también era un catálogo global y el PR 2A le dio
+  // columna— pero lo que se ve de las dos son nombres de catálogo, no datos de una persona.
+  //
+  // Las 33 consultas de estas cinco las migran C-B2 (20) y C-B3 (13). Hasta entonces, los siete
+  // archivos que las tienen llevan una exención TEMPORAL acá abajo, con el campo `hasta`.
+  'rrhh_evaluaciones',
+  'rrhh_evaluacion_respuestas',
+  'rrhh_amonestaciones',
+  'rrhh_procesos',
+  'rrhh_proceso_tareas',
 ] as const
 
 /**
@@ -189,6 +212,11 @@ const IDENTIDAD_DE_LA_TABLA: Record<TablaConEmpresa, Identidad> = {
   rrhh_documentos: ID,
   rrhh_movimientos: ID,
   rrhh_plantillas_contrato: ID,
+  rrhh_evaluaciones: ID,
+  rrhh_evaluacion_respuestas: ID,
+  rrhh_amonestaciones: ID,
+  rrhh_procesos: ID,
+  rrhh_proceso_tareas: ID,
 }
 
 /** La columna por la que se identifica una fila de la tabla, o LANZA si la tabla no tiene una. */
@@ -442,27 +470,29 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // que era la única consulta de ese archivo con la tabla ESCRITA — por eso el 0 sigue siendo 0
   // después de que los tres catálogos entraran a la lista.
   //
-  // De esas tres, `rrhh_contratos` ya NO se lee sin ámbito: C-A6 la pasó a
-  // `clienteConAmbito(ámbito).tabla(…)`, que sigue entrando al mismo helper para el troceo y los
-  // dos cerrojos pero arma su consulta base con el corte de empresa YA puesto. Quedan DOS tablas
-  // leídas sin ámbito, `rrhh_evaluaciones` y `rrhh_procesos`, y no es un descuido: no tienen
-  // `empresa_id` hasta el PR 2B, y las migra C-B4. Lo que sí se les aplica DESDE B4, y en la
-  // consulta, es el conjunto de ids de `getColaboradores(ámbito, alcance)`: `in('employee_id', …)`,
-  // troceado, además del alcance. La diferencia con antes es la que importa —«la fila se descartó
-  // en memoria» contra «la fila nunca salió de la base»— y el filtro en memoria se quedó como
-  // segundo cerrojo.
+  // Las TRES pasan ya por `clienteConAmbito`, y la tercera llegó antes de lo planeado. C-A6 migró
+  // `rrhh_contratos` y dejó el parámetro de la puerta sin ámbito DERIVADO de esta lista
+  // (`Exclude<TablaDeLaFoto, TablaConEmpresa>`) en vez de escrito a mano, para que el día que
+  // `rrhh_evaluaciones` o `rrhh_procesos` entraran acá arriba su lectura dejara de compilar. Ese día
+  // fue C-B1, y disparó: `tsc` cortó con «Argument of type '"rrhh_evaluaciones"' is not assignable
+  // to parameter of type 'never'», en el sitio de llamada. El plan le daba ese trabajo a C-B4; el
+  // compilador no dejó esperar, y tenía razón — con la columna puesta y la lectura sin migrar, la
+  // analítica habría seguido contando evaluaciones de otras empresas.
   //
-  // El parámetro de la puerta sin ámbito se DERIVA de esta lista en vez de escribirse a mano
-  // (`Exclude<TablaDeLaFoto, TablaConEmpresa>`), y eso es lo que hace que C-B4 no dependa de la
-  // memoria de nadie: el día que una de las dos entre acá arriba, su lectura deja de compilar en el
-  // sitio de llamada. Medido con `tsc`, no prometido.
+  // Las tres entran igual al mismo helper, que es quien pone el troceo por ids y los dos cerrojos:
+  // `in('employee_id', …)` en la consulta más el filtro en memoria, la diferencia entre «la fila se
+  // descartó en memoria» y «la fila nunca salió de la base».
+  //
+  // La entrada se QUEDA aunque ya no tape ninguna lectura sin ámbito, y en 0: es el único lugar
+  // donde está escrito que este archivo consulta tablas de tenant con el nombre en una variable, y
+  // que por eso el conteo textual del guardián no puede medir nada acá. Lo que sostiene el archivo
+  // es una prueba de COMPORTAMIENTO sobre los filtros que recibe cada consulta
+  // (`lib/rrhh/analitica/analitica-server.test.ts`), no este número.
   //
   // SIN `hasta`, y a propósito: el campo dispara el test «ninguna exención temporal sobrevivió a su
   // tarea», que compara el conteo textual de `.from('<tabla>')` del archivo contra lo declarado. Acá
   // ese conteo es 0 —la tabla viaja en una variable— así que un `hasta` pondría la suite en rojo el
-  // mismo día que se escribe, sin que haya nada que arreglar. La temporalidad vive en esta prosa.
-  // Cuando C-B4 migre las dos, la entrada se borra entera y el archivo se verifica como cualquier
-  // otro.
+  // mismo día que se escribe, sin que haya nada que arreglar.
   { ruta: 'lib/rrhh/analitica/analitica-server.ts', apariciones: 0 },
   //
   //
@@ -533,4 +563,39 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   // antes con `empresaDelAmbito`, que lo convierte en el cartel rojo de la pantalla. Ninguna de las
   // cuentas de arriba se movió por esta migración: ese 3 de `lib/rrhh/actions.ts` sigue siendo el de
   // `employees` y `activity_log`, y el 1 de `constancia-server.ts` el de `nombreDelEmisor`.
+  //
+  //
+  // ── Incremento 3, PR 2B: desempeño y procesos ──
+  //
+  // Las SIETE entradas de acá abajo son TEMPORALES y nacieron todas el mismo día, con
+  // 20261130000000. Son el estado intermedio obligado de este incremento: la migración entra antes
+  // del merge, así que entre ella y las tareas que migran las consultas hay una ventana en la que
+  // las cinco tablas YA están en `TABLAS_CON_EMPRESA` y sus 33 consultas todavía no pasan por
+  // `clienteConAmbito`. Sin estas entradas el guardián marca 33 infracciones y la suite queda roja
+  // a propósito durante semanas, que es exactamente cómo se aprende a ignorar una suite.
+  //
+  // Los siete conteos están MEDIDOS con el método del guardián (`texto.split(".from('<tabla>')")`),
+  // no copiados del plan, y suman 33: 20 las migra C-B2 y 13 C-B3. Ninguno de los siete archivos
+  // tenía una exención antes de este PR —los siete daban 0 consultas de tenant—, así que cada
+  // número es íntegramente de las cinco tablas nuevas.
+  //
+  // `lib/rrhh/avisos-server.ts` merece una nota: el PR 1 lo SACÓ de esta lista a propósito cuando
+  // migró sus consultas de ausencias, y vuelve ahora por una sola lectura de `rrhh_evaluaciones`
+  // desde el cron. Es una entrada nueva, no la vieja resucitada, y C-B2 la borra entera.
+  //
+  // Y TRES lecturas que el conteo no ve, y conviene decirlas en voz alta: `rrhh_evaluacion_respuestas`
+  // también se lee por JOIN EMBEBIDO —`'respuestas:rrhh_evaluacion_respuestas(…)'` dentro del
+  // `select` de su padre— en `desempeno-server.ts:193` y `:247` y en `autoevaluacion-server.ts:42`.
+  // No llevan `.from()`, así que ningún conteo de arriba las incluye: los números de esos dos
+  // archivos son de `rrhh_evaluaciones` y `rrhh_amonestaciones`. No hace falta tratarlas distinto
+  // —con el padre filtrado, el embebido queda alcanzado por inducción (§9.1, y el docstring de
+  // `tabla()` en `cliente.ts`)— pero significa que se arreglan solas el día que C-B2 migre a los
+  // padres, y que hasta entonces ningún número de esta lista las nombra.
+  { ruta: 'lib/rrhh/desempeno-actions.ts', apariciones: 9, hasta: 'C-B2' },
+  { ruta: 'lib/rrhh/desempeno-server.ts', apariciones: 4, hasta: 'C-B2' },
+  { ruta: 'lib/rrhh/autoevaluacion-actions.ts', apariciones: 4, hasta: 'C-B2' },
+  { ruta: 'lib/rrhh/autoevaluacion-server.ts', apariciones: 2, hasta: 'C-B2' },
+  { ruta: 'lib/rrhh/avisos-server.ts', apariciones: 1, hasta: 'C-B2' },
+  { ruta: 'lib/rrhh/procesos-actions.ts', apariciones: 8, hasta: 'C-B3' },
+  { ruta: 'lib/rrhh/procesos-server.ts', apariciones: 5, hasta: 'C-B3' },
 ]

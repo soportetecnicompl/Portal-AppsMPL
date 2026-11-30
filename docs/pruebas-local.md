@@ -8,6 +8,22 @@ Supabase que corre en Docker en tu máquina. Sirve para probar flujos que necesi
 > hay forma de encenderlo ahí: ver [Garantías de seguridad](#garantías-de-seguridad). No es tampoco
 > una copia de producción: los datos son inventados y todos dicen PRUEBA.
 
+> ### ⚠️ `pruebas:db:reiniciar` probablemente esté roto desde el 2026-11-21
+>
+> Dos migraciones llevan un **freno deliberado** que las hace abortar salvo que se descomente una
+> línea: `20261121000002` (PR 2A, desde el commit `717684d`) y `20261130000001` (PR 2B). El freno
+> existe porque la primera se corrió por error en producción y rompió las altas del expediente.
+>
+> La CLI aplica TODAS las migraciones al reconstruir, así que se topa con los dos frenos. Medido:
+> aplicadas en orden contra un Postgres 16 limpio dan 65 OK y esos 2 abortos. Lo que NO está medido
+> —no hay Docker en el entorno donde se escribió esto— es que `supabase db reset` aborte la
+> reconstrucción entera, que es lo que hace con cualquier migración que falle.
+>
+> **Si te pasa:** no le quites el freno a los archivos. El arreglo propuesto está en `PENDIENTES.md`
+> (que `planDeMigraciones` descomente la línea al copiar cada migración a `.pruebas/`, porque la
+> pila local sí corre el código nuevo). Mientras tanto, `npm run pruebas:db` sobre una pila ya
+> levantada no reconstruye y sigue sirviendo.
+
 ## Requisitos
 
 - Docker Desktop corriendo (probado con Docker 29; la pila usa ~2 GB de RAM y ~6 GB de imágenes).
@@ -24,7 +40,7 @@ Supabase que corre en Docker en tu máquina. Sirve para probar flujos que necesi
 | --- | --- |
 | `npm run pruebas:db` | Levanta (o reutiliza) la base local, aplica las migraciones y el seed de pruebas, y escribe `.env.pruebas.local`. |
 | `npm run pruebas:dev` | Arranca `next dev` en **http://localhost:3100** (solo en `127.0.0.1`) contra esa base. |
-| `npm run pruebas:db:reiniciar` | Borra la base local y la reconstruye desde cero (migraciones + seed). |
+| `npm run pruebas:db:reiniciar` | Borra la base local y la reconstruye desde cero (migraciones + seed). **Ver el aviso de abajo.** |
 | `npm run pruebas:db:parar` | Apaga la pila de Docker y borra sus volúmenes. **Correlo al terminar de probar.** |
 | `npm run pruebas:db:cerrar-red` | (Opcional, PowerShell **como administrador**) Crea una regla del firewall de Windows que bloquea la entrada desde otros equipos a `55320`–`55329`. |
 | `npm run pruebas:db:abrir-red` | (PowerShell **como administrador**) Quita esa regla, y solo esa. |

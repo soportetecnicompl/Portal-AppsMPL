@@ -1,11 +1,10 @@
 import 'server-only'
-import { getSupabase } from '@/lib/supabase/server'
 import { esConsolidado, nombresDeEmpresa, type Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import type { TablaConEmpresa } from '@/lib/empresas/tablas'
 import type { Empresa } from '@/lib/empresas/types'
 import { aplicarAlcance, type Alcance } from '../alcance'
-import type { ClienteRrhh, ConsultaRrhh } from '../cliente'
+import type { ConsultaRrhh } from '../cliente'
 import { getPuestos } from '../catalogos'
 import { getColaboradores } from '../queries'
 import { proximoVencimiento } from '../saldo'
@@ -42,16 +41,15 @@ export interface ParametrosAnalitica {
 /**
  * Las tres tablas que `leer()` sabe leer, como UNIÓN CERRADA y no como `string`.
  *
- * El guardián de `lib/empresas/tablas.ts` es textual, así que no ve un `cliente.from(tabla)` con el
- * nombre en una variable — por eso este archivo declara una exención. Este tipo no lo arregla, pero
- * cierra la otra mitad del problema: agregar una cuarta tabla al helper deja de ser un cambio
+ * El guardián de `lib/empresas/tablas.ts` es textual, así que no ve una consulta con el nombre de
+ * la tabla en una variable — por eso este archivo declara una exención. Este tipo no lo arregla,
+ * pero cierra la otra mitad del problema: agregar una cuarta tabla al helper deja de ser un cambio
  * invisible y pasa a ser un error de compilación, con la revisión que eso obliga. Es la misma idea
  * que `TablaConEmpresa`.
  *
- * `rrhh_contratos` sigue nombrada acá DESPUÉS de C-A6, y no es un olvido: `leer()` le pone el
- * troceo y los dos cerrojos igual que a las otras dos. Lo que cambió es de dónde sale su consulta
- * base —`clienteConAmbito(ámbito).tabla(…)` en vez de `cliente.from(…)`—, y eso se declara en el
- * tipo de abajo, no acá. Las otras dos reciben `empresa_id` en el PR 2B.
+ * Las tres se leen hoy por `clienteConAmbito(ámbito).tabla(…)`: `rrhh_contratos` desde C-A6 y las
+ * otras dos desde C-B1, cuando el PR 2B les dio `empresa_id`. `leer()` les pone a las tres el mismo
+ * troceo y los mismos dos cerrojos; lo único que este tipo decide es QUÉ tablas sabe leer.
  */
 type TablaDeLaFoto = 'rrhh_contratos' | 'rrhh_evaluaciones' | 'rrhh_procesos'
 
@@ -59,12 +57,28 @@ type TablaDeLaFoto = 'rrhh_contratos' | 'rrhh_evaluaciones' | 'rrhh_procesos'
  * Las de la foto que todavía se leen SIN ámbito. No está escrita a mano: es `TablaDeLaFoto` menos
  * las que llevan `empresa_id`.
  *
- * Es el disparador de C-B4, y es alcanzable: el día que el PR 2B meta `rrhh_evaluaciones` o
- * `rrhh_procesos` en `TABLAS_CON_EMPRESA`, esta unión se achica sola y la llamada de abajo deja de
- * compilar —en el SITIO DE LLAMADA, con el nombre de la tabla a la vista—. El compilador manda a
- * migrar esa lectura en vez de confiar en que alguien se acuerde.
+ * **Hoy vale `never`, y eso es el final de su historia, no un error.** C-A6 la escribió como
+ * disparador de C-B4: «el día que el PR 2B meta `rrhh_evaluaciones` o `rrhh_procesos` en
+ * `TABLAS_CON_EMPRESA`, esta unión se achica sola y la llamada deja de compilar». Ese día fue
+ * C-B1, y el disparo funcionó: `tsc` falló con `Argument of type '"rrhh_evaluaciones"' is not
+ * assignable to parameter of type 'never'`, en el sitio de llamada y con el nombre de la tabla a
+ * la vista. Por eso las tres lecturas de la foto pasan ahora por `clienteConAmbito`.
+ *
+ * Se deja declarada —y usada en el `satisfies` de abajo— en vez de borrarla, porque mientras exista
+ * dice una cosa que vale la pena seguir afirmando: que no queda NINGUNA tabla de la foto leyéndose
+ * sin ámbito. Si mañana alguien agrega una cuarta tabla sin `empresa_id` al helper, esto deja de
+ * ser `never` y el `satisfies` lo denuncia en compilación.
  */
 type TablaSinAmbito = Exclude<TablaDeLaFoto, TablaConEmpresa>
+
+/**
+ * Ninguna tabla de la foto se lee sin ámbito, afirmado en el COMPILADOR.
+ *
+ * `[] as TablaSinAmbito[] satisfies never[]` solo compila mientras `TablaSinAmbito` sea `never`.
+ * Es la mitad que faltaba del disparador: aquella avisaba cuando una tabla SE MIGRABA, y esta avisa
+ * si alguna vuelve a entrar sin ámbito.
+ */
+const _ningunaDeLaFotoSinAmbito = [] as TablaSinAmbito[] satisfies never[]
 
 /**
  * Cuántos ids entran en el `in` de una consulta.
@@ -130,7 +144,11 @@ export async function getAnalitica(
   const personas = await getColaboradores(ambito, alcance, { incluirInactivos: true })
   const ids = idsDelConjunto(personas)
 
-  const cliente = getSupabase() as unknown as ClienteRrhh
+  // `getSupabase()` crudo YA NO SE USA en esta función, y es el resultado de C-B1: cuando las
+  // últimas dos tablas de la foto pasaron a `clienteConAmbito`, el cast a `ClienteRrhh` quedó sin
+  // un solo llamador y eslint lo denunció. Se borra en vez de silenciarlo con un `_`: una variable
+  // que abre la puerta cruda y que nadie usa es la puerta que la próxima consulta va a encontrar
+  // abierta.
   // Las incapacidades van por el cliente con ámbito, no por `leer()`: ahí el nombre de la tabla
   // viaja en una variable y el guardián de `lib/empresas/tablas.test.ts`, que es textual, no la ve.
   // Mismos filtros, mismo alcance y mismo filtro en memoria que las demás.
@@ -184,11 +202,14 @@ export async function getAnalitica(
     return soloDelConjunto(paginas.flat(), ids)
   }
 
-  // Las dos que todavía no llevan `empresa_id`: misma lectura, con la tabla en una VARIABLE y sin
-  // ámbito. El tipo del parámetro es lo que hace que esto no sobreviva al PR 2B sin que nadie mire.
-  const leerSinAmbito = <T extends { employee_id: string }>(
-    tabla: TablaSinAmbito, columnas: string, filtrar?: (q: ConsultaRrhh) => ConsultaRrhh,
-  ): Promise<T[]> => leer<T>(tabla, () => cliente.from(tabla).select(columnas), filtrar)
+  // Las tres tablas de la foto se leen por el cliente con ámbito. `leerDeLaFoto` existe para que
+  // eso sea UNA línea y no tres iguales: el troceo y los dos cerrojos los sigue poniendo `leer()`.
+  // Lo que ya no existe es un camino sin ámbito, y que no exista lo sostiene el `satisfies` de
+  // arriba, no lo que diga este archivo.
+  const leerDeLaFoto = <T extends { employee_id: string }>(
+    tabla: TablaDeLaFoto, columnas: string, filtrar?: (q: ConsultaRrhh) => ConsultaRrhh,
+  ): Promise<T[]> =>
+    leer<T>(tabla, () => clienteConAmbito(ambito).tabla(tabla, columnas), filtrar)
 
   const ventanas = ventanasMensuales({ desde: desdeConsulta, hasta: rango.hasta })
   const [
@@ -198,18 +219,14 @@ export async function getAnalitica(
     Promise.all(ventanas.map(v => getAusenciasDelRango(ambito, alcance, v.desde, v.hasta))),
     getAusenciasDelRango(ambito, alcance, hoy, hoy),
     leerIncapacidades(),
-    leer<ContratoAnalitico>(
-      'rrhh_contratos',
-      // COLUMNAS_CONTRATO explícito, y no es decorativo: a diferencia del `leer()` de antes,
-      // `tabla()` admite omitir las columnas y entonces pide todas, que es justo lo que prohíbe
-      // `lib/rrhh/analitica/columnas.ts` —las de compensación viven en esta tabla—. Ya no queda un
-      // `select(…)` escrito acá para que el guardián textual de ese archivo lo vea, así que lo que
-      // lo sostiene es una prueba de COMPORTAMIENTO en `analitica-server.test.ts`.
-      () => clienteConAmbito(ambito).tabla('rrhh_contratos', COLUMNAS_CONTRATO),
-      q => q.eq('vigente', true),
-    ),
-    leerSinAmbito<EvaluacionAnalitica>('rrhh_evaluaciones', COLUMNAS_EVALUACION),
-    leerSinAmbito<ProcesoAnalitico>('rrhh_procesos', COLUMNAS_PROCESO, q => q.in('estado', ['abierto', 'bloqueado'])),
+    // Las columnas van explícitas en las tres, y no es decorativo: a diferencia del `leer()` de
+    // antes, `tabla()` admite omitirlas y entonces pide todas, que es justo lo que prohíbe
+    // `lib/rrhh/analitica/columnas.ts`. Ya no queda un `select(…)` escrito acá para que el guardián
+    // textual de ese archivo lo vea, así que lo que lo sostiene es una prueba de COMPORTAMIENTO en
+    // `analitica-server.test.ts`.
+    leerDeLaFoto<ContratoAnalitico>('rrhh_contratos', COLUMNAS_CONTRATO, q => q.eq('vigente', true)),
+    leerDeLaFoto<EvaluacionAnalitica>('rrhh_evaluaciones', COLUMNAS_EVALUACION),
+    leerDeLaFoto<ProcesoAnalitico>('rrhh_procesos', COLUMNAS_PROCESO, q => q.in('estado', ['abierto', 'bloqueado'])),
     getFeriados(),
     saldosDeHoy(hoy, ambito), // vacaciones: siempre la foto de hoy, no depende del periodo
   ])
