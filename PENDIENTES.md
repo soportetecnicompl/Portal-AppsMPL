@@ -1891,10 +1891,11 @@ entrada de acá lleva su commit.
   Incremento 1 y el guardián no los miraba, porque el guardián solo mira lo que está en esa lista.
   En ese hueco ya había entrado una consulta sin filtro: el directorio leía los dos catálogos
   enteros, de todas las empresas. Catorce consultas migradas, cero exenciones nuevas.
-  **ANTES DE DESPLEGAR:** correr `supabase/migrations/verificar-b3-catalogos.sql` en el SQL Editor.
-  Es de solo lectura, es una sola consulta y tiene que decir `OK - se puede desplegar` con 0/0/0 y
-  4. Si `empresa_id` estuviera nulo, los tres catálogos aparecerían VACÍOS en producción —en SQL,
-  ni `=` ni `in` alcanzan un NULL— y se vería como una caída del módulo.
+  **✅ CORRIDO el 2026-11-30:** `supabase/migrations/verificar-b3-catalogos.sql` dio
+  `OK - se puede desplegar`, con 0 departamentos, 0 puestos y 0 centros de costo sin empresa, y las
+  4 columnas en NOT NULL. Era el único control previo que faltaba: si `empresa_id` estuviera nulo,
+  los tres catálogos aparecerían VACÍOS en producción —en SQL, ni `=` ni `in` alcanzan un NULL— y
+  se vería como una caída del módulo.
 
 - **✅ H19 — la analítica bajó el cerrojo del conjunto a la consulta** (`a2c4383`). Ver el detalle
   en la entrada del PR 2, arriba.
@@ -2145,8 +2146,15 @@ ordena por esa columna y Catálogos la muestra como «última actualización»).
 
 1. ✅ **`supabase/migrations/20261121000001_rrhh_expediente_empresa.sql`** — corrida el 2026-11-21
    (`f43d666`, Jeffrey). Hubo que correrla dos veces: ver el registro de migraciones.
-2. ✅ **`verificar-20261121-rrhh-expediente.sql`, corrida 1** — dio **9 OK de 9**. El chequeo 10 no
-   existía todavía; se lee en la corrida 2 y no hay que repetir la 1 por eso.
+2. ✅ **`verificar-20261121-rrhh-expediente.sql`, corrida 1** — dio **9 OK de 9** el 2026-11-21. El
+   chequeo 10 no existía todavía.
+   ✅ **Repetida el 2026-11-30, ya con el chequeo 10: 10 OK de 10.** Contesta la pregunta que C-A6
+   dejó abierta al agregarlo: **los tres triggers de `updated_at` quedaron habilitados** (obtenido
+   3), así que la corrida doble del 21 no dejó ninguno apagado. Y los seis informativos dieron
+   EXACTAMENTE los mismos números que el 21 —0 contratos, 1 documento del expediente, 6
+   movimientos, 0 documentos de contrato, 1 plantilla, 1 empresa distinta—, o sea que en nueve días
+   no nació ni una fila en esas cinco tablas: la ventana del default temporal no atribuyó nada mal,
+   y los chequeos 4 y 5 en 0 no son el dato más fuerte, lo es que no hubo nada que atribuir.
 3. **Merge, y esperar a que el deploy nuevo sea el ÚNICO sirviendo tráfico.** En Vercel: el
    deployment de producción del commit del merge en **Ready** y con el alias de producción asignado.
    Es la precondición de los pasos 4 y 5: hasta entonces el código viejo puede seguir escribiendo
