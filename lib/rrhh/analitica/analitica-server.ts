@@ -125,11 +125,11 @@ async function saldosDeHoy(
  * Dos cerrojos, a propósito:
  *  1. Cada consulta aplica el ALCANCE (`aplicarAlcance`).
  *  2. Lo leído se filtra en memoria por el conjunto de ids de `getColaboradores(ámbito, alcance)`.
- *     `getAusenciasDelRango`, las incapacidades y —desde C-A6— los contratos YA aplican el ámbito
- *     de empresa en la consulta (este filtro es su segundo cerrojo); las dos que quedan en
- *     `leerSinAmbito()` —evaluaciones y procesos— todavía NO: con alcance `todos` en una sola
- *     empresa traerían filas de las demás, y lo único que las frena es este filtro. Las migra C-B4,
- *     cuando el PR 2B les ponga `empresa_id`.
+ *     Desde C-B1 este filtro es el SEGUNDO cerrojo de todas las lecturas de este archivo, sin
+ *     excepción: `getAusenciasDelRango`, las incapacidades y —desde C-A6 los contratos, desde C-B1
+ *     las evaluaciones y los procesos— aplican el ámbito de empresa en la propia consulta. Lo que
+ *     este filtro sigue haciendo SOLO él es acotar al CONJUNTO (equipo, o una persona), que no es
+ *     lo mismo que la empresa: el ámbito separa empresas, el alcance separa personas dentro de una.
  * Una lectura que falla lanza: nunca se convierte en lista vacía, porque "no hay datos" y "la
  * consulta falló" no pueden verse igual en un tablero.
  */
@@ -184,11 +184,11 @@ export async function getAnalitica(
     const paginas = await Promise.all(trozos.map(async trozo => {
       let q = base()
       q = filtrar(q)
-      // EL CERROJO, EN LA CONSULTA. Para contratos el ámbito ya viene puesto desde `base()`; para
-      // `rrhh_evaluaciones` y `rrhh_procesos` todavía no se puede, porque no llevan `empresa_id`
-      // —lo pone el PR 2B—. Lo que sí se puede en las tres es acotar por los ids del conjunto, que
-      // YA están calculados (`getColaboradores(ámbito, alcance)` arriba): la diferencia es entre
-      // «la fila se descartó en memoria» y «la fila nunca salió de la base».
+      // EL CERROJO, EN LA CONSULTA. El ámbito de empresa ya viene puesto desde `base()` en las
+      // TRES tablas de la foto: contratos desde C-A6, evaluaciones y procesos desde C-B1. Lo que
+      // se agrega acá es el corte por los ids del conjunto, que YA están calculados
+      // (`getColaboradores(ámbito, alcance)` arriba): la diferencia es entre «la fila se descartó
+      // en memoria» y «la fila nunca salió de la base».
       q = q.in('employee_id', trozo)
       q = aplicarAlcance(q, alcance, 'employee_id')
       const { data, error } = await q

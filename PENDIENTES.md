@@ -2186,20 +2186,27 @@ ordena por esa columna y Catálogos la muestra como «última actualización»).
 6. **El verificador por tercera vez.** Ahora el **chequeo 8 tiene que decir FALLA**: esa FALLA es la
    prueba de que el paso 5 se corrió. Todo lo demás, OK. Anotar las tres corridas en el acta al pie
    del verificador y la migración en `docs/operacion/migraciones-corridas.md`.
+7. **Mover la trampa en `ROLLBACK.md`.** El paso 5 la arma: hasta ese momento la tercera trampa
+   «todavía no existe», y a partir de él existe. Pasa de su sección propia a la tabla **«Las dos
+   trampas»**, que deja de ser dos. No es prolijidad: ese archivo describe la mitad del peligro
+   mientras no se haga, y ya pasó —la trampa de IT Manager estuvo diez semanas sin anotar—. Lo
+   mismo valdrá para la cuarta, la del PR 2B, cuando le toque.
 
 ## Lo que el PR 2A NO cierra, con su consecuencia en una línea
 
 - **Desempeño y procesos siguen mostrando el grupo entero.** `rrhh_evaluaciones`,
-  `rrhh_evaluacion_respuestas`, `rrhh_amonestaciones`, `rrhh_procesos` y `rrhh_proceso_tareas` no
-  tienen `empresa_id`: las pantallas `/portales/rrhh/desempeno` y `/portales/rrhh/procesos` muestran
-  a todo el grupo con alcance `todos`. **Lo cierra el PR 2B** (C-B1..C-B4). Es H1, y se ve navegando.
+  `rrhh_evaluacion_respuestas`, `rrhh_amonestaciones`, `rrhh_procesos` y `rrhh_proceso_tareas`
+  **ya tienen `empresa_id` desde C-B1**, pero sus 33 consultas todavía no lo usan: las pantallas
+  `/portales/rrhh/desempeno` y `/portales/rrhh/procesos` siguen mostrando a todo el grupo con
+  alcance `todos`. Las migran **C-B2** (20) y **C-B3** (13). Es H1, y se ve navegando.
 - **Archivos y políticas, igual.** `rrhh_politicas` y las tablas de archivos quedan para el **PR 2C**
   (C-C1..C-C3). `getPoliticaAutoevaluacion` decide quién ve la nota que alguien se puso a sí mismo y
   hoy falla cerrado: no tocarla de paso.
-- **Las dos lecturas sin ámbito que quedan en la analítica** (`rrhh_evaluaciones` y `rrhh_procesos`)
-  no son un descuido ni dependen de que alguien se acuerde: el parámetro de la puerta sin ámbito se
-  deriva de `TABLAS_CON_EMPRESA`, así que el día que el PR 2B meta cualquiera de las dos en esa
-  lista, su lectura **deja de compilar**. Medido con `tsc`, no prometido.
+- **Las dos lecturas sin ámbito que quedaban en la analítica** (`rrhh_evaluaciones` y
+  `rrhh_procesos`) **ya no existen: las cerró C-B1**, y no porque alguien se acordara. El parámetro
+  de la puerta sin ámbito se derivaba de `TABLAS_CON_EMPRESA`, así que en cuanto C-B1 metió las dos
+  tablas en esa lista la lectura **dejó de compilar** y hubo que migrarla en el acto. Medido con
+  `tsc`, no prometido: era trabajo de C-B4 y se adelantó solo.
 - **`rrhh_historial_laboral`, `rrhh_dependientes` y `rrhh_educacion` quedan sin `empresa_id`** a
   propósito (es historia anterior al grupo): las migra Z8. Su lectura en `detalle-server.ts` usa el
   cliente crudo con la tabla en una variable, y por eso C-A6 le puso el mismo tipo derivado: si Z8
@@ -2261,13 +2268,30 @@ motivo de sus amonestaciones.
   de 11**. Informativos: 2 evaluaciones, 7 respuestas, 0 amonestaciones, 4 procesos, 40 tareas, **1
   empresa distinta** y 7 competencias generales. Dos cosas que conviene no perder de vista: el
   backfill que de verdad se ejercitó fue el de 53 filas —la parte de `rrhh_amonestaciones` pasó en
-  vacío, como les pasó a los chequeos 4 y 5 del PR 2A—, y ese **1** del informativo 17 es lo que
-  vuelve inocua la ventana del default temporal: hoy solo la empresa principal tiene empleados, así
-  que ninguna fila nueva puede quedar mal atribuida mientras el código viejo sirve tráfico.
+  vacío, como les pasó a los chequeos 4 y 5 del PR 2A—, y el informativo 17 dio **1**.
+- **Lo que ese 1 dice, y lo que NO dice.** El informativo 17 cuenta empresas distintas **entre las
+  filas que ya existen** en las cinco tablas. Una empresa cuyos empleados todavía no tienen ni una
+  evaluación, ni una amonestación, ni un proceso es exactamente la que ese número no puede ver, y
+  es exactamente la empresa cuya PRIMERA alta se atribuiría mal mientras el default esté puesto. El
+  chequeo 4 tiene el mismo punto ciego por la misma razón: compara filas existentes contra la
+  empresa de su persona, y sin filas da 0. La pregunta que de verdad cierra el riesgo se contesta
+  con **otra** consulta, que todavía no se corrió:
+
+  ```sql
+  select count(distinct empresa_id) as empresas_con_empleados from employees;
+  ```
+
+  Si da **1**, la ventana del default es inocua y no hay nada más que hacer. Si da **más de 1**, hay
+  una consecuencia que corre desde el deploy de C-B1 hasta que C-B2 y C-B3 estén desplegadas: una
+  evaluación o un proceso creado para una persona de una empresa que no es la principal nace con el
+  `empresa_id` del default —la principal—, y **la analítica de su empresa deja de verlo**, porque
+  desde C-B1 esa lectura sí filtra por `empresa_id`. No lanza error: muestra menos. En las dos
+  pantallas de desempeño y procesos la fila sigue a la vista, porque sus 33 consultas tampoco
+  filtran todavía; el que resta es el tablero. Quien corra esa consulta: anotar el número acá.
 - **✅ C-B1 — la migración, el verificador y el guardián.**
   `20261130000000_rrhh_desempeno_procesos_empresa.sql`: columna, backfill, preflight, NOT NULL,
   default temporal e índices en las cinco. Las cinco entran a `TABLAS_CON_EMPRESA` con sus siete
-  exenciones temporales declaradas con `hasta`. Probada contra un Postgres 16 local con las 64
+  exenciones temporales declaradas con `hasta`. Probada contra un Postgres 16 local con las 65
   migraciones anteriores aplicadas desde cero.
 
 ## Lo que falta del PR 2B, con su consecuencia
@@ -2280,9 +2304,14 @@ motivo de sus amonestaciones.
   no puede esperar a C-B4, porque ya es cierto: **`20261130000000` va en el SQL Editor ANTES del
   merge.** Al revés, lo PRIMERO que se rompe es la analítica —no las dos pantallas—, porque desde
   C-B1 su lectura de evaluaciones y procesos filtra por una columna que todavía no existiría.
-- **`20261130000001` (quitar el default) NO está aplicada** y no debe correrse hasta que el PR 2B
-  esté desplegado. Trae el freno de fábrica: aborta salvo que se descomente
-  `set local app.pr2b_desplegado = 'si'` DENTRO de su transacción.
+- **`20261130000001` (quitar el default) NO está aplicada.** Su precondición NO es este merge: es
+  que **C-B2 y C-B3 estén desplegadas**, porque son las que ponen `empresa_id` en las 33 consultas.
+  «PR 2B» en este repositorio son las cuatro tareas C-B1..C-B4, y C-B1 sola deja los seis sitios de
+  escritura (`desempeno-actions.ts`, `autoevaluacion-actions.ts`, `procesos-actions.ts`) tal como
+  estaban: sin la columna en el insert. Correrla antes deja al grupo entero sin poder crear
+  evaluaciones, respuestas de autoevaluación, amonestaciones, procesos ni tareas. Trae el freno de
+  fábrica: aborta salvo que se descomente `set local app.pr2b_desplegado = 'si'` DENTRO de su
+  transacción.
 - **`rrhh_competencias` y `rrhh_plantilla_tareas` se quedan globales.** Son catálogos, no filas
   sobre una persona, y lo que se ve de ellas son nombres. Pero no es un caso cerrado y conviene no
   olvidarlo: `rrhh_plantillas_contrato` también era un catálogo global y el PR 2A tuvo que darle
@@ -2400,8 +2429,17 @@ DOS empresas:
    cinco defaults puestos.
 8. **El rollback funciona**: volver a correr la de ida tras haber quitado el default lo reinstala, y
    el insert del código viejo vuelve a pasar.
-9. El verificador sobre datos sanos: **11 OK de 11** más 7 informativos. Los chequeos 4, 5, 6, 9,
-   10 y 11 se calibraron además en el sentido «detecta»: una fila atribuida a otra empresa, una
-   respuesta separada de su evaluación, una tarea separada de su proceso, un trigger apagado a mano,
-   y —los dos términos del 11— una amonestación de AISA colgada de un documento de MPL y una tarea
-   de AISA colgada de un ticket de MPL. Los cinco se vieron en FALLA con el número exacto.
+9. El verificador sobre datos sanos: **11 OK de 11** más 8 informativos. **Cinco** chequeos se
+   calibraron además en el sentido «detecta», con **seis** escenarios: una fila atribuida a otra
+   empresa (4), una respuesta separada de su evaluación (5), una tarea separada de su proceso (6),
+   un trigger apagado a mano (10) y —los dos términos del 11— una amonestación de AISA colgada de
+   un documento de MPL y una tarea de AISA colgada de un ticket de MPL. Los seis se vieron en FALLA
+   con el número exacto. **El chequeo 9 NO se ejercitó en ese sentido:** de él solo se vio el lado
+   OK (`updated_at` en 2024 tras el backfill), así que está comprobado que no da falso positivo y
+   no está comprobado que distinga un backfill que pisó `updated_at` de uno que no. Es, además, el
+   que caduca a los 15 minutos; lo durable de esa pregunta la contesta el 10, que mira el ESTADO
+   del trigger.
+10. **El informativo 19, agregado el 2026-11-30 al revisar el PR**, medido en los dos sentidos: con
+   ninguna fila vinculada da 0 —y entonces el chequeo 11 imprime un OK que no miró nada—, y en
+   cuanto existe una amonestación con su documento da 1, con el 11 en 0 si está sana y en 1 si se
+   le cambia la empresa al documento. Es el denominador sin el cual el OK del 11 no se puede leer.

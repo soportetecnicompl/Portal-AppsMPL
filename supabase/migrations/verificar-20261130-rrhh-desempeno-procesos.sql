@@ -13,10 +13,15 @@
 -- ── Se corre DOS veces, y la segunda es la que mas importa ──
 --
 --   1. Justo despues de la migracion y ANTES del merge: todas las filas tienen que decir OK.
---   2. Despues del deploy y ANTES de 20261130000001 (el que quita el default): los chequeos 4, 5 y
---      6 son el unico control sobre lo que el default temporal pudo atribuir mal mientras el codigo
---      viejo servia trafico. El 11 mira el vinculo con los documentos del PR 2A, que no depende del
---      default sino del llamador.
+--   2. ANTES de 20261130000001 (el que quita el default), que va cuando C-B2 y C-B3 esten
+--      desplegadas y NO el dia del merge de C-B1: los chequeos 4, 5 y 6 son el unico control sobre
+--      lo que el default temporal pudo atribuir mal mientras el codigo viejo escribia sin
+--      `empresa_id`. El 11 mira el vinculo con los documentos del PR 2A, que no depende del
+--      default sino del llamador; se lee con el informativo 19 al lado, que es su denominador.
+--
+--      OJO con la ventana: dura desde el deploy de C-B1 hasta el de C-B3, no hasta el deploy de
+--      C-B1. Correr esta corrida 2 el dia del merge mide un solo dia de esa ventana; conviene
+--      repetirla antes de cada paso, y obligatoriamente antes de 20261130000001.
 --
 -- ── Chequeos que CAMBIAN de sentido, a proposito ──
 --
@@ -173,6 +178,11 @@ with chequeos as (
   -- El del ticket si lo es hoy —`insertarEnEmpresa('tickets', proceso.empresaId, …)` en
   -- procesos-actions.ts:207 usa la empresa de la persona, que es la misma que el backfill le puso a
   -- la tarea— y se mira igual: lo que sostiene esa igualdad es una linea de codigo, no la base.
+  -- OJO: los tres sumandos son JOINs sobre columnas que admiten null (`documento_id` en dos tablas,
+  -- `ticket_id` en la tercera). Si ninguna fila tiene el vinculo puesto, los tres JOINs no producen
+  -- filas, la suma da 0 y este chequeo imprime un OK IDENTICO al de cien filas vinculadas y sanas.
+  -- Por eso el informativo 19 cuenta cuantas filas entran de verdad a los tres JOINs: un 11 en OK
+  -- con un 19 en cero no es una verificacion, es un chequeo que no miro nada. Anotar los dos juntos.
   select 11,
          'filas que cuelgan de una fila de OTRA empresa (documentos del PR 2A, tickets del Incremento 2)',
          (select count(*)::int from rrhh_evaluaciones t
@@ -208,7 +218,7 @@ with chequeos as (
             union select empresa_id from rrhh_procesos
             union select empresa_id from rrhh_proceso_tareas) s),
          null::int,
-         'Hoy tiene que dar 1: las otras empresas del grupo todavia no tienen empleados'
+         'Cuenta empresas entre las filas que YA existen. Un 1 NO dice que las demas no tengan empleados: una empresa sin ninguna fila en estas cinco es invisible aca, y es la que peor se atribuiria. Eso lo contesta: select count(distinct empresa_id) from employees'
   union all
   -- Las dos tablas que este PR NO toca y que son catalogos globales: ver la cabecera de la
   -- migracion. El numero no bloquea, pero si alguna vez da mas de 1 empresa usando el portal,
@@ -216,6 +226,18 @@ with chequeos as (
   select 18, 'INFORMATIVO — competencias generales (unicas en TODO el grupo, sin empresa)',
          (select count(*)::int from rrhh_competencias where puesto_id is null), null::int,
          'rrhh_competencias y rrhh_plantilla_tareas siguen globales: su nombre no se puede repetir entre empresas'
+
+  union all
+  -- El denominador del chequeo 11, sin el cual su OK no se puede leer: cuantas filas tienen de
+  -- verdad el vinculo puesto y por lo tanto ENTRAN a los tres JOINs. Si esto da 0, el 11 paso en
+  -- vacio. En la corrida 1 (2026-11-30) el acta ya no pudo contestar esta pregunta con la salida
+  -- que tenia; desde aca si.
+  select 19, 'INFORMATIVO — filas que ENTRAN a los tres JOINs del chequeo 11 (su denominador)',
+         (select count(*)::int from rrhh_evaluaciones   where documento_id is not null)
+       + (select count(*)::int from rrhh_amonestaciones where documento_id is not null)
+       + (select count(*)::int from rrhh_proceso_tareas where ticket_id   is not null),
+         null::int,
+         'Un chequeo 11 en OK con este informativo en 0 no verifico nada: no habia ninguna fila vinculada que mirar'
 
 )
 select
@@ -242,11 +264,12 @@ order by
 -- Acta — llenar al correr
 -- ──────────────────────────────────────────────────────────────
 --   Corrida 1 (antes del merge)    Fecha: ______  Quien: ______  Commit: ______
---     Resultado: ____ OK de 11, ____ FALLA.  Informativos 12-18: ______________________
+--     Resultado: ____ OK de 11, ____ FALLA.  Informativos 12-19: ______________________
 --
 --   Corrida 2 (tras el deploy, antes de quitar el default)
 --                                  Fecha: ______  Quien: ______  Commit: ______
---     Resultado: ____ OK de 11, ____ FALLA.  Chequeos 4, 5, 6, 10 y 11: ______________________
+--     Resultado: ____ OK de 11, ____ FALLA.  Chequeos 4, 5, 6, 10 y 11 (el 11, con el informativo
+--     19 al lado: sin el, su OK no se puede leer): ______________________
 --
 --   Corrida 3 (tras 20261130000001; el chequeo 8 tiene que decir FALLA)
 --                                  Fecha: ______  Quien: ______  Commit: ______

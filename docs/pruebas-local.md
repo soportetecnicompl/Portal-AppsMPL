@@ -19,10 +19,17 @@ Supabase que corre en Docker en tu máquina. Sirve para probar flujos que necesi
 > —no hay Docker en el entorno donde se escribió esto— es que `supabase db reset` aborte la
 > reconstrucción entera, que es lo que hace con cualquier migración que falle.
 >
+> **Lo mismo vale para la receta de «Empezar de cero del todo»** de más abajo (`pruebas:db:parar` y
+> después `pruebas:db`): después de `parar` no queda pila levantada, así que `pruebas:db` entra por
+> la rama que llama a `supabase start` y aplica todas las migraciones, frenos incluidos. Y
+> `pruebas:db:parar` es lo que la tabla de comandos manda correr al terminar de probar, así que al
+> día siguiente se entra por ahí sin haber hecho nada raro.
+>
 > **Si te pasa:** no le quites el freno a los archivos. El arreglo propuesto está en `PENDIENTES.md`
 > (que `planDeMigraciones` descomente la línea al copiar cada migración a `.pruebas/`, porque la
-> pila local sí corre el código nuevo). Mientras tanto, `npm run pruebas:db` sobre una pila ya
-> levantada no reconstruye y sigue sirviendo.
+> pila local sí corre el código nuevo). Mientras tanto, `npm run pruebas:db` sobre una pila **ya
+> levantada** no reconstruye y sigue sirviendo: mientras esto esté roto, conviene NO correr
+> `pruebas:db:parar` al terminar.
 
 ## Requisitos
 
@@ -151,7 +158,8 @@ caso.
 
 - **Volver a los datos del seed:** `npm run pruebas:db:reiniciar`.
 - **Empezar de cero del todo** (por ejemplo, si una migración nueva rompe): `npm run pruebas:db:parar`
-  y después `npm run pruebas:db`.
+  y después `npm run pruebas:db`. **Ojo:** este es el camino que choca con los dos frenos de
+  migración — ver el aviso del principio.
 - **Si `pruebas:dev` dice que la base no está corriendo:** abrir Docker Desktop y `npm run pruebas:db`.
 
 ## Cómo está armado

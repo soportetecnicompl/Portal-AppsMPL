@@ -4,6 +4,22 @@
 -- Idempotente. Se corre a mano en el SQL Editor de Supabase, DESPUÉS de que el código del PR 2B
 -- esté desplegado en producción — nunca antes ni junto con esa migración/ese deploy.
 --
+-- ── QUÉ SIGNIFICA «EL PR 2B DESPLEGADO», QUE NO ES LO QUE PARECE ──
+--
+-- «PR 2B» son las CUATRO tareas C-B1..C-B4, no el merge que trae esta migración. C-B1 pone la
+-- columna y migra la analítica; las 33 consultas de las cinco tablas las migran C-B2 (20) y C-B3
+-- (13), y los SEIS sitios que ESCRIBEN —desempeno-actions.ts (3), autoevaluacion-actions.ts (1),
+-- procesos-actions.ts (2)— siguen, tras el merge de C-B1, exactamente como estaban: sin mandar
+-- `empresa_id` en el insert. O sea que el día del merge de C-B1 la respuesta honesta a «¿está
+-- desplegado el PR 2B?» es NO.
+--
+-- La precondición concreta, sin interpretación: **C-B2 y C-B3 desplegadas**. Antes de eso, correr
+-- este archivo deja al grupo entero sin poder crear evaluaciones, respuestas de autoevaluación,
+-- amonestaciones, procesos ni tareas, exactamente como pasó el 2026-11-21 con el gemelo del PR 2A.
+-- Si tenés que comprobarlo en vez de creerlo: `grep -n empresa_id lib/rrhh/desempeno-actions.ts
+-- lib/rrhh/autoevaluacion-actions.ts lib/rrhh/procesos-actions.ts` — mientras ahí no aparezca la
+-- columna en los inserts, este archivo NO va.
+--
 -- 20261130000000 (paso 7) le puso a las cinco tablas de desempeño y procesos un DEFAULT de
 -- `empresa_id` igual a la empresa principal. Existió por una sola razón: esa migración corre ANTES
 -- del merge, así que entre su `set not null` y el deploy del código nuevo, el que sirve tráfico es
@@ -56,8 +72,10 @@
 -- archivo NO corre solo. Hay que declarar explícitamente que el PR 2B ya está desplegado,
 -- descomentando la línea de abajo y corriéndola JUNTO con el resto del archivo.
 --
--- No lo descomentes para «probar». Si el código nuevo no está sirviendo tráfico todavía, correr
--- esto rompe las altas de desempeño y de procesos para todo el mundo hasta que alguien lo note.
+-- No lo descomentes para «probar». Si las escrituras todavía no mandan `empresa_id` —o sea, si
+-- C-B2 y C-B3 no están desplegadas—, correr esto rompe las altas de desempeño y de procesos para
+-- todo el mundo hasta que alguien lo note. «Ya mergeamos el PR» no es la condición; «los inserts
+-- ya mandan la columna» sí.
 --
 -- La línea va DENTRO de la transacción y es `set local` a propósito: así el permiso dura esta
 -- corrida y nada más. Fuera del `begin`, un `set local` no tiene efecto y el freno seguiría
@@ -72,7 +90,7 @@ do $$
 begin
   if current_setting('app.pr2b_desplegado', true) is distinct from 'si' then
     raise exception
-      E'Este archivo va DESPUES del deploy del PR 2B, nunca antes.\nSi el codigo nuevo ya esta sirviendo trafico, descomenta la linea `set local app.pr2b_desplegado` del encabezado y corre todo junto.\nSi NO lo esta, no corras esto: dejaria sin poder dar de alta evaluaciones, respuestas de autoevaluacion, amonestaciones, procesos ni tareas hasta que se reponga el default con 20261130000000.';
+      E'Este archivo va cuando C-B2 y C-B3 esten DESPLEGADAS (las 33 consultas con clienteConAmbito), no el dia del merge de C-B1.\nSi los seis sitios de escritura ya mandan empresa_id en el insert, descomenta la linea `set local app.pr2b_desplegado` del encabezado y corre todo junto.\nSi NO lo esta, no corras esto: dejaria sin poder dar de alta evaluaciones, respuestas de autoevaluacion, amonestaciones, procesos ni tareas hasta que se reponga el default con 20261130000000.';
   end if;
 end $$;
 

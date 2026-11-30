@@ -94,7 +94,10 @@ select a.id, a.employee_id, a.empresa_id, e.empresa_id as empresa_de_la_persona
 `empresa_id` en las cinco tablas del expediente. **Hoy no está aplicada** (ver el registro de
 migraciones), así que la tabla de arriba sigue teniendo dos trampas y no tres.
 
-El día que se corra —después del deploy del PR 2A— nace la tercera, idéntica a las otras dos:
+El día que se corra —después del deploy del PR 2A— nace la tercera, idéntica a las otras dos.
+**Ese día hay que volver acá y moverla a la tabla de arriba**, que pasa a tener tres trampas: es
+el paso 7 del orden de despliegue en PENDIENTES.md, y está escrito ahí porque esta sección existe
+justamente por una trampa que estuvo diez semanas sin anotar. La tercera es:
 volver a un commit anterior a ese deploy deja al código viejo sin poder dar de alta un contrato,
 un documento del expediente, un movimiento, un documento de contrato ni una plantilla, con el
 mismo mensaje:
@@ -149,7 +152,9 @@ la de IT Manager: existía desde el 2026-09-11 y estuvo sin escribir hasta el 20
 durante diez semanas este procedimiento describía la mitad del peligro. Una trampa que todavía no
 se armó se puede anotar; una que ya se armó, no siempre se recuerda.
 
-Cuando se corra —después del deploy del PR 2B— el reverso es el mismo: volver a correr
+Cuando se corra —y eso NO es el día del merge de C-B1: su precondición es que **C-B2 y C-B3 estén
+desplegadas**, porque son las que ponen `empresa_id` en las 33 consultas— hay que volver acá y
+moverla a la tabla de arriba, igual que la tercera. El reverso es el mismo: volver a correr
 `20261130000000_rrhh_desempeno_procesos_empresa.sql`, cuyo paso 7 reinstala el default. Comprobado
 contra un Postgres 16 local: tras quitar el default, el insert sin `empresa_id` falla; tras volver
 a correr la de ida, el mismo insert pasa y cae en la empresa principal.

@@ -65,7 +65,7 @@ export type CategoriaDeAlcance =
   | 'a'
   /** El employeeId sale de la propia sesión. */
   | 'b'
-  /** Viene de la petición, sin ámbito, sobre una tabla sin `empresa_id`. Deuda del PR 2. */
+  /** Viene de la petición, sin ámbito, y la consulta no acota por empresa. Deuda del PR 2. */
   | 'c'
 
 export interface LecturaSoloPorAlcance {
@@ -269,7 +269,7 @@ export const LECTURAS_SOLO_POR_ALCANCE: readonly LecturaSoloPorAlcance[] = [
       'correo de la sesión. Además no devuelve el cuerpo del contrato, solo que hay algo pendiente.',
   },
 
-  // ── (c) Deuda: el id viene de la petición y la tabla no tiene empresa_id ──────
+  // ── (c) Deuda: el id viene de la petición y la consulta no acota por empresa ──
 
   {
     ruta: 'lib/rrhh/desempeno-actions.ts',

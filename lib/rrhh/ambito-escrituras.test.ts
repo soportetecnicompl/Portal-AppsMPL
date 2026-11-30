@@ -297,7 +297,8 @@ describe('los procesos de aviso reciben ámbito', () => {
   })
 
   it('el recordatorio de firma acota por el padrón, que es quien tiene la empresa', () => {
-    // rrhh_evaluaciones no tiene empresa_id hasta el Incremento 3, así que se filtra por el padre.
+    // `rrhh_evaluaciones` recibió `empresa_id` en C-B1, pero ESTA consulta todavía no lo usa (la
+    // migra C-B2): hasta entonces lo que la acota es el padrón, que sí tiene la empresa.
     const cuerpo = cuerpoDe(FUENTES.avisosServidor, 'correrRecordatoriosDeFirma')
     expect(cuerpo).toContain('empresasDelPadron(db)')
     expect(cuerpo).toContain(".in('employee_id', ids)")

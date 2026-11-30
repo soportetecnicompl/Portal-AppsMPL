@@ -289,8 +289,10 @@ alter table rrhh_proceso_tareas        alter column empresa_id set not null;
 -- subconsulta en un DEFAULT («cannot use subquery in DEFAULT expression»), así que el valor se lee
 -- acá y se pega con `format('%L')`.
 --
--- Lo quita 20261130000001, DESPUÉS del deploy: a partir de ahí un insert sin `empresa_id` vuelve a
--- fallar, que es la garantía que este incremento existe para dar.
+-- Lo quita 20261130000001, y NO el día del merge de C-B1: su precondición es que C-B2 y C-B3 estén
+-- desplegadas, porque son las que ponen `empresa_id` en las 33 consultas. Desde ese momento un
+-- insert sin `empresa_id` vuelve a fallar, que es la garantía que este incremento existe para dar.
+-- Mientras tanto, este default es lo ÚNICO que sostiene las altas de las cinco tablas.
 do $$
 declare
   v_principal uuid;

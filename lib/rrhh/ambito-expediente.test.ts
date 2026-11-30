@@ -112,8 +112,10 @@ describe('las cinco tablas del expediente solo se consultan con ámbito', () => 
 
 describe('el decimotercer archivo: el que ningún guardián textual puede ver', () => {
   /**
-   * `lib/rrhh/analitica/analitica-server.ts` lee contratos con el nombre de la tabla en una
-   * VARIABLE (`cliente.from(tabla)`), así que las aserciones de arriba pasan sobre él POR
+   * `lib/rrhh/analitica/analitica-server.ts` lee las tres tablas de la foto —contratos entre
+   * ellas— con el nombre de la tabla en una VARIABLE (hoy
+   * `clienteConAmbito(ambito).tabla(tabla, columnas)`, antes `cliente.from(tabla)`), así que las
+   * aserciones de arriba pasan sobre él POR
    * CONSTRUCCIÓN: pasaban antes de C-A6, con la lectura sin ámbito intacta. Un test que no puede
    * fallar no prueba nada, y decirlo en voz alta vale más que sumarlo a la lista de arriba y
    * contarlo como trece.

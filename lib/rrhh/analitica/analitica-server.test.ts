@@ -10,12 +10,12 @@ import { COLUMNAS_CONTRATO, COLUMNAS_EVALUACION, COLUMNAS_PROCESO, COLUMNAS_PROH
 /**
  * El doble cerrojo de alcance de `getAnalitica`, EJERCITADO.
  *
- * `getAusenciasDelRango`, las incapacidades y —desde C-A6— los contratos ya aplican el ámbito de
- * empresa en la consulta, así que para ellos este filtro en memoria es un segundo cerrojo. Las dos
- * tablas satélite que siguen entrando por `leerSinAmbito()` (evaluaciones y procesos; las migra el
- * PR 2B) todavía NO lo aplican: con alcance `todos` en una sola empresa traen filas de las demás.
- * Lo que las frena es `soloDelConjunto` (y el `continue` del bucle de saldos), y quitar cualquiera
- * de los dos no rompe ningún otro test.
+ * Desde C-B1 TODAS las lecturas de este archivo aplican el ámbito de empresa en la consulta
+ * —`getAusenciasDelRango`, las incapacidades, los contratos (C-A6) y las dos tablas satélite,
+ * evaluaciones y procesos (C-B1)—, así que el filtro en memoria es en todas el SEGUNDO cerrojo.
+ * Lo que ese segundo cerrojo hace solo él es acotar al CONJUNTO de personas del alcance:
+ * `soloDelConjunto` (y el `continue` del bucle de saldos), y quitar cualquiera de los dos no
+ * rompe ningún otro test.
  *
  * Por eso cada lectura devuelve, además de las filas de las personas del alcance, filas de una
  * persona AJENA (`x9`). El doble de Supabase ignora los filtros a propósito: con él, lo único que
@@ -368,12 +368,22 @@ describe('getAnalitica — el doble cerrojo, leído del fuente', () => {
   /** Sin comentarios: lo que un comentario nombre no se ejecuta. Convención del repo. */
   const codigo = readFileSync(join(__dirname, 'analitica-server.ts'), 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/[^\n]*$/gm, '')
-  const cuerpoDeLeer = codigo.slice(
-    codigo.indexOf('const leer = async'), codigo.indexOf('const ventanas ='),
-  )
+  const abre = codigo.indexOf('const leer = async')
+  // El cierre de la ventana cambió en C-B1, y NO es cosmético. Hasta entonces terminaba en
+  // `const ventanas =`, con `leerSinAmbito` —que decía `tabla: TablaSinAmbito`— adentro. C-B1 borró
+  // ese helper y puso en su lugar `leerDeLaFoto`, cuya firma dice `tabla: TablaDeLaFoto`: la misma
+  // aguja que el último caso de este describe busca. Desde ese momento la aserción pasaba a
+  // satisfacerse con el helper equivocado. MEDIDO: con la ventana vieja, aflojar el parámetro de
+  // `leer()` a `string` dejaba el caso en VERDE. Ahora la ventana es solo el cuerpo de `leer()` y
+  // esa misma mutación lo pone en rojo.
+  const cierra = codigo.indexOf('const leerDeLaFoto')
+  const cuerpoDeLeer = codigo.slice(abre, cierra)
 
   it('el helper existe y se encontró su cuerpo', () => {
-    // Sin esto, todo lo de abajo pasaría por vacío si el helper cambiara de nombre.
+    // Sin esto, todo lo de abajo pasaría por vacío si el helper cambiara de nombre. Los dos
+    // extremos se afirman por separado: un `indexOf` que da -1 no recorta nada, RECORTA AL REVÉS.
+    expect(abre, 'no se encontró `const leer = async`').toBeGreaterThan(-1)
+    expect(cierra, 'no se encontró `const leerDeLaFoto`, que es donde cierra la ventana').toBeGreaterThan(abre)
     expect(cuerpoDeLeer.length).toBeGreaterThan(200)
   })
 
