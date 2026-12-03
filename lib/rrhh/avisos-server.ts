@@ -1,6 +1,7 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import { enviarCorreo } from '@/lib/correo'
+import type { MotivoFalloCorreo } from '@/lib/motivos-correo'
 import { resolverUrlBase } from '@/lib/portal-admin/bienvenida'
 import { ambitoVarias, type Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito, type ClienteConAmbito } from '@/lib/empresas/cliente'
@@ -61,7 +62,7 @@ export interface ResultadoAvisos {
    * para reintentar), no hubo empresa a quién atribuirle la reserva, o la reserva falló por un error
    * que NO es «ya estaba reservado» (en ese caso no se manda el correo, para no duplicar, y se registra).
    */
-  fallidos: { nombre: string; email: string; error: string; clase: ClaseFalloAviso }[]
+  fallidos: { nombre: string; email: string; error: string; clase: ClaseFalloAviso; motivo?: MotivoFalloCorreo }[]
   /** Por qué cada uno de los demás no recibió nada. */
   omitidos: Omitido[]
   /** Cuántas personas se evaluaron. `enviados + fallidos + omitidos` debe dar esto. */
@@ -174,7 +175,13 @@ export async function correrAvisosDeVencimiento(
 
     if ('error' in envio) {
       await liberar(db, aviso.clave)
-      fallidos.push({ nombre: aviso.nombre, email: aviso.email, error: envio.error, clase: 'envio' })
+      fallidos.push({
+        nombre: aviso.nombre,
+        email: aviso.email,
+        error: envio.error,
+        clase: 'envio',
+        motivo: envio.motivo,
+      })
       continue
     }
 
@@ -442,7 +449,7 @@ async function empresasDelPadron(db: ClienteConAmbito): Promise<Map<string, stri
 
 export interface ResultadoRecordatorios {
   enviados: number
-  fallidos: { nombre: string; email: string; error: string; clase: ClaseFalloAviso }[]
+  fallidos: { nombre: string; email: string; error: string; clase: ClaseFalloAviso; motivo?: MotivoFalloCorreo }[]
   omitidos: Omitido[]
   evaluados: number
 }
@@ -542,6 +549,7 @@ export async function correrRecordatoriosDeFirma(
         email: r.evaluacion.email,
         error: envio.error,
         clase: 'envio',
+        motivo: envio.motivo,
       })
       continue
     }

@@ -8,7 +8,9 @@ import { mezclarRondasVencidas } from '@/lib/rrhh/pulse/mezcla-server'
 import { purgarNotificacionesLeidas } from '@/lib/rrhh/notificaciones-server'
 // La única excepción del guardián de aislamiento de casos (lib/rrhh/casos/aislamiento.test.ts).
 import { correrAvisosDeCasos } from '@/lib/rrhh/casos/avisos-casos-server'
-import { registrarFallo, registrarConteo, registrarEnviosFallidos } from '@/lib/rrhh/registro-avisos'
+import {
+  registrarFallo, registrarConteo, registrarEnviosFallidos, contarMotivosDeEnvio,
+} from '@/lib/rrhh/registro-avisos'
 
 /**
  * El disparador automático de los avisos diarios del módulo.
@@ -91,11 +93,15 @@ export async function GET(request: Request) {
     // log van números por clase: el log queda en Vercel, fuera del control de acceso del portal, y
     // cuando lo llamó el cron nadie estaba mirando. Ver lib/rrhh/registro-avisos.ts.
     const fallidos = [...vencimientos.fallidos, ...firmas.fallidos]
-    registrarEnviosFallidos({
-      'sin-empresa': fallidos.filter(f => f.clase === 'sin-empresa').length,
-      reserva: fallidos.filter(f => f.clase === 'reserva').length,
-      envio: fallidos.filter(f => f.clase === 'envio').length,
-    })
+    registrarEnviosFallidos(
+      {
+        'sin-empresa': fallidos.filter(f => f.clase === 'sin-empresa').length,
+        reserva: fallidos.filter(f => f.clase === 'reserva').length,
+        envio: fallidos.filter(f => f.clase === 'envio').length,
+      },
+      // Por qué falló cada envío, en etiquetas fijas: sin la dirección ni el texto de Resend.
+      contarMotivosDeEnvio(fallidos),
+    )
 
     avisos = { ok: true, vencimientos, firmas }
   } catch (e) {

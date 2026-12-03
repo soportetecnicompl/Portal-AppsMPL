@@ -108,6 +108,65 @@ describe('GET /api/rrhh/avisos-diarios', () => {
     for (const n of ['Ana', 'Beto', 'Caro']) expect(impreso).not.toContain(n)
   })
 
+  /**
+   * El log dice por qué falló cada envío, en etiquetas fijas: sin la dirección ni el texto de Resend,
+   * que puede traerla. Es lo que faltaba para saber, desde Vercel, qué falla cada día.
+   */
+  it('con envíos fallidos: al log va también el MOTIVO de cada uno, sin datos de nadie', async () => {
+    m.vencimientos.mockResolvedValue({
+      enviados: 0,
+      evaluados: 2,
+      omitidos: [],
+      fallidos: [
+        { nombre: 'Ana Prueba', email: 'ana@mpl.hn', error: 'Resend rechazó el envío: ana@mpl.hn', clase: 'envio', motivo: 'solicitud-invalida' },
+        { nombre: 'Beto Prueba', email: 'beto@mpl.hn', error: 'Resend caído', clase: 'envio', motivo: 'servicio-de-correo' },
+      ],
+    })
+    m.firmas.mockResolvedValue({
+      enviados: 0,
+      evaluados: 1,
+      omitidos: [],
+      fallidos: [
+        { nombre: 'Caro Prueba', email: 'caro@mpl.hn', error: 'x', clase: 'envio', motivo: 'solicitud-invalida' },
+        // Una clase que no es de envío no aporta motivo: el correo ni se intentó.
+        { nombre: 'Dani Prueba', email: 'dani@mpl.hn', error: 'sin empresa', clase: 'sin-empresa' },
+      ],
+    })
+
+    await llamar('Bearer s3creto')
+
+    const impreso = JSON.stringify((console.error as unknown as { mock: { calls: unknown[] } }).mock.calls)
+    expect(impreso).toContain('envio=3')
+    expect(impreso).toContain('motivos-de-envio=solicitud-invalida:2,servicio-de-correo:1')
+    expect(impreso).not.toContain('@')
+    for (const n of ['Ana', 'Beto', 'Caro', 'Dani', 'rechazó', 'caído']) expect(impreso).not.toContain(n)
+  })
+
+  it('un fallido de envío sin motivo cuenta como desconocido', async () => {
+    m.firmas.mockResolvedValue({
+      enviados: 0,
+      evaluados: 1,
+      omitidos: [],
+      fallidos: [{ nombre: 'Caro Prueba', email: 'caro@mpl.hn', error: 'x', clase: 'envio' }],
+    })
+    await llamar('Bearer s3creto')
+    const impreso = JSON.stringify((console.error as unknown as { mock: { calls: unknown[] } }).mock.calls)
+    expect(impreso).toContain('motivos-de-envio=desconocido:1')
+  })
+
+  it('sin envíos fallidos no se agrega ningún motivo', async () => {
+    m.firmas.mockResolvedValue({
+      enviados: 0,
+      evaluados: 1,
+      omitidos: [],
+      fallidos: [{ nombre: 'Caro Prueba', email: 'caro@mpl.hn', error: 'sin empresa', clase: 'sin-empresa' }],
+    })
+    await llamar('Bearer s3creto')
+    const impreso = JSON.stringify((console.error as unknown as { mock: { calls: unknown[] } }).mock.calls)
+    expect(impreso).toContain('[avisos] envíos fallidos: total=1')
+    expect(impreso).not.toContain('motivos-de-envio')
+  })
+
   it('con rondas fallidas: el 200 las lleva en el cuerpo y al log va solo cuántas', async () => {
     m.mezcla.mockResolvedValue({ mezcladas: 1, fallidas: ['ronda-x'] })
     const res = await llamar('Bearer s3creto')

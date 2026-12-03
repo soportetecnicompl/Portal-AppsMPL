@@ -154,10 +154,23 @@ se armó se puede anotar; una que ya se armó, no siempre se recuerda.
 
 Cuando se corra —y eso NO es el día del merge de C-B1: su precondición es que **C-B2 y C-B3 estén
 desplegadas**, porque son las que ponen `empresa_id` en las 33 consultas— hay que volver acá y
-moverla a la tabla de arriba, igual que la tercera. El reverso es el mismo: volver a correr
-`20261130000000_rrhh_desempeno_procesos_empresa.sql`, cuyo paso 7 reinstala el default. Comprobado
-contra un Postgres 16 local: tras quitar el default, el insert sin `empresa_id` falla; tras volver
-a correr la de ida, el mismo insert pasa y cae en la empresa principal.
+moverla a la tabla de arriba, igual que la tercera. El reverso es este parche, para pegar en el SQL
+Editor:
+
+```
+supabase/migrations/reverso-20261130000001_reponer_default_empresa.sql
+```
+
+Repone el default (la empresa principal) en las cinco tablas, es idempotente, y trae al final dos
+consultas de solo lectura: la comprobación de que el default quedó puesto y la revisión de las filas
+que se escribieron en la ventana con una empresa distinta a la de su persona o su padre. Esa revisión
+se corre al volver adelante, **antes** de volver a quitar el default.
+
+Volver a correr `20261130000000_rrhh_desempeno_procesos_empresa.sql`, cuyo paso 7 también reinstala
+el default, sigue siendo una alternativa, pero rehace el backfill y los índices. Comprobado contra un
+Postgres 16 local, con esa alternativa: tras quitar el default, el insert sin `empresa_id` falla; tras
+volver a correr la de ida, el mismo insert pasa y cae en la empresa principal. El parche nuevo todavía
+no se ha corrido: de él se validaron solo sus consultas de lectura contra la base real.
 
 El archivo de quitar el default **trae el freno de fábrica**: no corre si no se descomenta
 `set local app.pr2b_desplegado = 'si'` dentro de su transacción. Eso es herencia directa del
