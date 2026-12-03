@@ -34,7 +34,8 @@
 -- principal, aunque la persona sea de otra. Es el precio de seguir operando mientras se arregla el
 -- deploy. Al volver adelante hay que, EN ESTE ORDEN:
 --   1. desplegar otra vez el código de C-B2/C-B3;
---   2. correr la consulta de revisión de abajo y corregir a mano lo que dé distinto de cero,
+--   2. correr la consulta de revisión de abajo y corregir a mano lo que dé distinto de cero (y, al
+--      corregir un padre, también sus hijas),
 --      MIENTRAS NADIE SE HAYA TRASLADADO de empresa (desde el primer traslado esos cruces
 --      caducan, igual que los chequeos 4, 5 y 6 de verificar-20261130-rrhh-desempeno-procesos.sql);
 --   3. volver a correr 20261130000001 (con su freno `app.pr2b_desplegado`).
@@ -86,10 +87,20 @@ select table_name, (column_default is not null) as tiene_default
 -- Consulta de revisión (SOLO LECTURA): qué quedó atribuido a la empresa equivocada
 -- ============================================================================
 -- Para correr DESPUÉS de volver a desplegar el código nuevo y ANTES de volver a quitar el default.
--- Cada fila cuenta los registros cuya empresa no coincide con la de su persona (evaluaciones,
--- amonestaciones, procesos) o con la de su padre (respuestas con su evaluación, tareas con su
--- proceso). Todo en cero = la ventana no mezcló empresas. Distinto de cero = corregir esas filas a
--- mano antes de continuar; el detalle sale cambiando `count(*)` por `x.id, x.empresa_id`.
+-- Cada fila cuenta los registros cuya empresa no coincide con la de su persona. Las respuestas y las
+-- tareas no tienen persona propia: se comparan con la de su evaluación o su proceso, y TAMBIÉN con la
+-- de su padre.
+--
+-- ── Por qué las hijas se miran contra la persona y no solo contra el padre ──
+-- Con el default puesto, una evaluación que el código viejo creó para alguien de otra empresa cae en la
+-- principal, y las respuestas que se le cuelgan después caen igual en la principal. Comparadas SOLO
+-- con su padre dan "coincide" y la revisión las daba por buenas, aunque la persona sea de otra empresa
+-- (ensayado en una base local el 2026-12-03: de cinco tablas mal atribuidas, la consulta anterior
+-- detectaba tres). Pasando por el padre hasta la persona, se ven las cinco.
+--
+-- Todo en cero = la ventana no mezcló empresas. Distinto de cero = corregir esas filas a mano antes de
+-- continuar, y **al corregir un padre, corregir también sus hijas** (las respuestas de la evaluación,
+-- las tareas del proceso). El detalle sale cambiando `count(*)` por `x.id, x.empresa_id`.
 select 'rrhh_evaluaciones' as tabla, count(*) as filas_con_empresa_distinta
   from rrhh_evaluaciones x join employees e on e.id = x.employee_id
  where x.empresa_id is distinct from e.empresa_id
@@ -103,10 +114,16 @@ select 'rrhh_procesos', count(*)
  where x.empresa_id is distinct from e.empresa_id
 union all
 select 'rrhh_evaluacion_respuestas', count(*)
-  from rrhh_evaluacion_respuestas x join rrhh_evaluaciones p on p.id = x.evaluacion_id
- where x.empresa_id is distinct from p.empresa_id
+  from rrhh_evaluacion_respuestas x
+  join rrhh_evaluaciones p on p.id = x.evaluacion_id
+  join employees e on e.id = p.employee_id
+ where x.empresa_id is distinct from e.empresa_id
+    or x.empresa_id is distinct from p.empresa_id
 union all
 select 'rrhh_proceso_tareas', count(*)
-  from rrhh_proceso_tareas x join rrhh_procesos p on p.id = x.proceso_id
- where x.empresa_id is distinct from p.empresa_id
+  from rrhh_proceso_tareas x
+  join rrhh_procesos p on p.id = x.proceso_id
+  join employees e on e.id = p.employee_id
+ where x.empresa_id is distinct from e.empresa_id
+    or x.empresa_id is distinct from p.empresa_id
 order by 1;
