@@ -567,35 +567,9 @@ export const ARCHIVOS_EXENTOS: readonly ArchivoExento[] = [
   //
   // ── Incremento 3, PR 2B: desempeño y procesos ──
   //
-  // Las SIETE entradas de acá abajo son TEMPORALES y nacieron todas el mismo día, con
-  // 20261130000000. Son el estado intermedio obligado de este incremento: la migración entra antes
-  // del merge, así que entre ella y las tareas que migran las consultas hay una ventana en la que
-  // las cinco tablas YA están en `TABLAS_CON_EMPRESA` y sus 33 consultas todavía no pasan por
-  // `clienteConAmbito`. Sin estas entradas el guardián marca 33 infracciones y la suite queda roja
-  // a propósito durante semanas, que es exactamente cómo se aprende a ignorar una suite.
-  //
-  // Los siete conteos están MEDIDOS con el método del guardián (`texto.split(".from('<tabla>')")`),
-  // no copiados del plan, y suman 33: 20 las migra C-B2 y 13 C-B3. Ninguno de los siete archivos
-  // tenía una exención antes de este PR —los siete daban 0 consultas de tenant—, así que cada
-  // número es íntegramente de las cinco tablas nuevas.
-  //
-  // `lib/rrhh/avisos-server.ts` merece una nota: el PR 1 lo SACÓ de esta lista a propósito cuando
-  // migró sus consultas de ausencias, y vuelve ahora por una sola lectura de `rrhh_evaluaciones`
-  // desde el cron. Es una entrada nueva, no la vieja resucitada, y C-B2 la borra entera.
-  //
-  // Y TRES lecturas que el conteo no ve, y conviene decirlas en voz alta: `rrhh_evaluacion_respuestas`
-  // también se lee por JOIN EMBEBIDO —`'respuestas:rrhh_evaluacion_respuestas(…)'` dentro del
-  // `select` de su padre— en `desempeno-server.ts:193` y `:247` y en `autoevaluacion-server.ts:42`.
-  // No llevan `.from()`, así que ningún conteo de arriba las incluye: los números de esos dos
-  // archivos son de `rrhh_evaluaciones` y `rrhh_amonestaciones`. No hace falta tratarlas distinto
-  // —con el padre filtrado, el embebido queda alcanzado por inducción (§9.1, y el docstring de
-  // `tabla()` en `cliente.ts`)— pero significa que se arreglan solas el día que C-B2 migre a los
-  // padres, y que hasta entonces ningún número de esta lista las nombra.
-  { ruta: 'lib/rrhh/desempeno-actions.ts', apariciones: 9, hasta: 'C-B2' },
-  { ruta: 'lib/rrhh/desempeno-server.ts', apariciones: 4, hasta: 'C-B2' },
-  { ruta: 'lib/rrhh/autoevaluacion-actions.ts', apariciones: 4, hasta: 'C-B2' },
-  { ruta: 'lib/rrhh/autoevaluacion-server.ts', apariciones: 2, hasta: 'C-B2' },
-  { ruta: 'lib/rrhh/avisos-server.ts', apariciones: 1, hasta: 'C-B2' },
-  { ruta: 'lib/rrhh/procesos-actions.ts', apariciones: 8, hasta: 'C-B3' },
-  { ruta: 'lib/rrhh/procesos-server.ts', apariciones: 5, hasta: 'C-B3' },
+  // Las siete exenciones TEMPORALES que nacieron con 20261130000000 (33 consultas de las cinco tablas
+  // nuevas) se retiraron: C-B2 migró las 20 de desempeño, autoevaluación y el cron, y C-B3 las 13 de
+  // procesos. Ninguno de esos siete archivos lleva ya una consulta directa a esas tablas. Las tres
+  // lecturas por JOIN EMBEBIDO de `rrhh_evaluacion_respuestas` quedan acotadas por su tabla padre
+  // (§9.1, y el docstring de `tabla()` en `cliente.ts`).
 ]

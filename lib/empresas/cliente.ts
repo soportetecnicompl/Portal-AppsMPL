@@ -297,8 +297,11 @@ export interface ClienteConAmbito {
  * Pulse: borrar solo un borrador, cerrar solo una abierta). Comprobar el estado en memoria y después
  * escribir deja una carrera; en el WHERE no: si la fila cambió, se tocan cero filas y eso es error.
  * `id` y `empresa_id` no se aceptan: esos los pone el envoltorio.
+ *
+ * Un valor `null` pide `IS NULL` (la columna todavía vacía): es lo que necesita «enviar solo si aún no
+ * se envió» —la autoevaluación—, donde un `eq` no sirve porque no hay un valor que comparar.
  */
-export type Condiciones = Readonly<Record<string, string>>
+export type Condiciones = Readonly<Record<string, string | null>>
 
 /**
  * Las columnas por las que `borrarDonde` puede acotar: las que identifican a la fila PADRE de lo que
@@ -310,9 +313,14 @@ export const COLUMNAS_DE_DERIVACION = ['solicitud_id', 'incapacidad_id', 'tramit
 export type ColumnaDeDerivacion = (typeof COLUMNAS_DE_DERIVACION)[number]
 export type CondicionesDeDerivacion = Readonly<Partial<Record<ColumnaDeDerivacion, string>>>
 
-function conCondiciones<Q extends { eq(c: string, v: string): Q }>(q: Q, condiciones: Condiciones | undefined): Q {
+function conCondiciones<Q extends { eq(c: string, v: string): Q; is(c: string, v: null): Q }>(
+  q: Q,
+  condiciones: Condiciones | undefined,
+): Q {
   let r = q
-  for (const [columna, valor] of Object.entries(condiciones ?? {})) r = r.eq(columna, valor)
+  for (const [columna, valor] of Object.entries(condiciones ?? {})) {
+    r = valor === null ? r.is(columna, null) : r.eq(columna, valor)
+  }
   return r
 }
 

@@ -1,5 +1,7 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
+import type { Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { aplicarAlcance, normalizarEmail, type Alcance } from './alcance'
 import {
   veLaAutoevaluacion, type OrigenRespuesta, type PoliticaAutoevaluacion,
@@ -28,6 +30,11 @@ export const VENTANA_MESES = 12
 
 export interface Evaluacion {
   id: string
+  /**
+   * La empresa de la evaluación (NOT NULL desde `20261130000000`). Viaja con la fila para que las
+   * escrituras de sus hijas —las respuestas— la usen y no la del ámbito de quien escribe.
+   */
+  empresa_id: string
   employee_id: string
   periodo: string
   evaluador_email: string
@@ -68,6 +75,8 @@ export interface RespuestaFila extends Respuesta {
 
 export interface AmonestacionFila {
   id: string
+  /** La empresa de la amonestación (NOT NULL desde `20261130000000`). */
+  empresa_id: string
   employee_id: string
   tipo: TipoAmonestacion
   fecha: string
@@ -86,13 +95,13 @@ export interface AmonestacionResuelta extends AmonestacionFila {
 }
 
 const COL_EVAL =
-  'id,employee_id,periodo,evaluador_email,estado,plan_accion,comentario_evaluador,' +
+  'id,empresa_id,employee_id,periodo,evaluador_email,estado,plan_accion,comentario_evaluador,' +
   'comentario_colaborador,autoevaluacion_enviada_el,enviada_el,firmada_el,documento_id,created_at'
 
 const COL_RESP = 'id,competencia_id,competencia_nombre,peso,calificacion,comentario,origen'
 
 const COL_AMON =
-  'id,employee_id,tipo,fecha,motivo,descargo,descargo_el,dias_suspension,documento_id,' +
+  'id,empresa_id,employee_id,tipo,fecha,motivo,descargo,descargo_el,dias_suspension,documento_id,' +
   'registrado_por_email,notas,created_at'
 
 /** Un techo, por el mismo motivo que en las otras listas: recortar en silencio miente. */
@@ -174,11 +183,15 @@ function resolverEval(
 /**
  * Las evaluaciones del alcance de quien consulta.
  *
+ * El ÁMBITO recorta de qué EMPRESAS son las filas (`clienteConAmbito`) y el ALCANCE de qué PERSONAS:
+ * una jefatura de AISA ve `su equipo ∩ AISA`. Las respuestas embebidas quedan acotadas por su padre.
+ *
  * Cada una se mide contra el catálogo de SU puesto, igual que el detalle: una consulta para el
  * catálogo completo y `aplicablesA` por fila. La versión anterior medía todo contra el catálogo
  * general, y eso hacía que una competencia de puesto no se pudiera calificar desde la lista.
  */
 export async function getEvaluaciones(
+  ambito: Ambito,
   alcance: Alcance,
   /**
    * El correo de quien consulta. NO es opcional a propósito: de él sale si cada evaluación es la
@@ -189,8 +202,10 @@ export async function getEvaluaciones(
   miEmail: string,
   opciones?: { employeeId?: string },
 ): Promise<EvaluacionResuelta[]> {
-  let q = getSupabase().from('rrhh_evaluaciones')
-    .select(`${COL_EVAL},colaborador:employees(first_name,last_name,email,puesto_id),respuestas:rrhh_evaluacion_respuestas(${COL_RESP})`)
+  let q = clienteConAmbito(ambito).tabla(
+    'rrhh_evaluaciones',
+    `${COL_EVAL},colaborador:employees(first_name,last_name,email,puesto_id),respuestas:rrhh_evaluacion_respuestas(${COL_RESP})`,
+  )
 
   // Ver el bloque de cabecera: un borrador no se le muestra al evaluado.
   if (alcance.tipo === 'propio') q = q.neq('estado', 'borrador')
@@ -238,13 +253,16 @@ function velarAutoevaluaciones(
 /**
  * Una evaluación con sus respuestas, medida contra el catálogo del PUESTO de la persona.
  *
- * Devuelve `null` si no existe. El alcance lo comprueba quien llama — las acciones lo hacen sobre
- * `employee_id` después de leer.
+ * Devuelve `null` si no existe O si es de una empresa fuera del ámbito (las dos se ven igual a
+ * propósito: distinguirlas confirmaría que el id existe). El alcance lo comprueba quien llama — las
+ * acciones lo hacen sobre `employee_id` después de leer.
  */
-export async function getEvaluacion(id: string): Promise<EvaluacionResuelta | null> {
-  const { data, error } = await getSupabase()
-    .from('rrhh_evaluaciones')
-    .select(`${COL_EVAL},colaborador:employees(first_name,last_name,email,puesto_id),respuestas:rrhh_evaluacion_respuestas(${COL_RESP})`)
+export async function getEvaluacion(ambito: Ambito, id: string): Promise<EvaluacionResuelta | null> {
+  const { data, error } = await clienteConAmbito(ambito)
+    .tabla(
+      'rrhh_evaluaciones',
+      `${COL_EVAL},colaborador:employees(first_name,last_name,email,puesto_id),respuestas:rrhh_evaluacion_respuestas(${COL_RESP})`,
+    )
     .eq('id', id)
     .maybeSingle()
 
@@ -258,11 +276,12 @@ export async function getEvaluacion(id: string): Promise<EvaluacionResuelta | nu
 
 /** Las amonestaciones del alcance de quien consulta. */
 export async function getAmonestaciones(
+  ambito: Ambito,
   alcance: Alcance,
   opciones?: { employeeId?: string },
 ): Promise<AmonestacionResuelta[]> {
-  let q = getSupabase().from('rrhh_amonestaciones')
-    .select(`${COL_AMON},colaborador:employees(first_name,last_name)`)
+  let q = clienteConAmbito(ambito)
+    .tabla('rrhh_amonestaciones', `${COL_AMON},colaborador:employees(first_name,last_name)`)
   if (opciones?.employeeId) q = q.eq('employee_id', opciones.employeeId)
 
   const { data, error } = await aplicarAlcance(q, alcance, 'employee_id')
@@ -284,11 +303,13 @@ export async function getAmonestaciones(
   })
 }
 
-/** Una amonestación sola, para releerla desde la base antes de escribir. */
-export async function getAmonestacion(id: string): Promise<AmonestacionFila | null> {
-  const { data, error } = await getSupabase()
-    .from('rrhh_amonestaciones')
-    .select(COL_AMON)
+/**
+ * Una amonestación sola, para releerla desde la base antes de escribir. `null` si no existe o es de
+ * una empresa fuera del ámbito.
+ */
+export async function getAmonestacion(ambito: Ambito, id: string): Promise<AmonestacionFila | null> {
+  const { data, error } = await clienteConAmbito(ambito)
+    .tabla('rrhh_amonestaciones', COL_AMON)
     .eq('id', id)
     .maybeSingle()
 

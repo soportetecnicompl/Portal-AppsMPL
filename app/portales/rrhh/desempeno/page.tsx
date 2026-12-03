@@ -32,8 +32,8 @@ export default async function DesempenoPage({
   const enDisciplina = ver === 'disciplina'
 
   const [evaluaciones, amonestaciones, colaboradores, politicaAuto] = await Promise.all([
-    getEvaluaciones(alcance, email),
-    getAmonestaciones(alcance),
+    getEvaluaciones(ambito, alcance, email),
+    getAmonestaciones(ambito, alcance),
     getColaboradores(ambito, alcance),
     getPoliticaAutoevaluacion(),
   ])
@@ -49,7 +49,7 @@ export default async function DesempenoPage({
     colaborador no ve; ver el encabezado de ese archivo.
   */
   const mias = miEmployeeId
-    ? (await getMisAutoevaluaciones(miEmployeeId)).abiertas
+    ? (await getMisAutoevaluaciones(ambito, miEmployeeId)).abiertas
     : []
 
   // Crear una evaluación exige a QUIÉN evaluar, y con alcance 'propio' la lista trae exactamente

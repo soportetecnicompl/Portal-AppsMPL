@@ -1,9 +1,10 @@
 'use server'
 import { fechaEnHonduras } from '@/lib/fechas'
 import { revalidatePath } from 'next/cache'
-import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA } from './alcance'
+import { empresaDelColaborador } from './empresa-del-colaborador'
 import { requireRrhhPerms } from './guard'
+import type { Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { bloqueos, puedeCerrar, resolverTareas } from './procesos'
 import {
@@ -50,17 +51,25 @@ type Resultado<T = unknown> = ({ ok: true } & T) | { ok: false; error: string }
  * crear el proceso **y** al encontrar uno que ya existía, y eso es a propósito — si la copia se
  * cortó a medio camino la primera vez, el segundo intento la completa en vez de dejar un proceso
  * con media checklist para siempre. Es la misma decisión que el `upsert` de las ausencias.
+ *
+ * Las tareas llevan la empresa del PROCESO (`empresaId`), no la del ámbito de quien escribe: son
+ * hijas del proceso y tienen que coincidir. `upsertarEnEmpresa` con `ignoreDuplicates` es el verbo
+ * hecho para esto: un alta idempotente que nunca toca una fila existente.
  */
 async function asegurarChecklist(
+  ambito: Ambito,
+  empresaId: string,
   procesoId: string,
   tipo: Proceso['tipo'],
 ): Promise<{ ok: true; agregadas: number } | { ok: false; error: string }> {
-  const [plantilla, existentes] = await Promise.all([getPlantilla(tipo), getTareas(procesoId)])
+  const [plantilla, existentes] = await Promise.all([getPlantilla(tipo), getTareas(ambito, procesoId)])
   const yaEstan = new Set(existentes.map(t => t.clave))
   const faltan = plantilla.filter(p => !yaEstan.has(p.clave))
   if (faltan.length === 0) return { ok: true, agregadas: 0 }
 
-  const { error } = await getSupabase().from('rrhh_proceso_tareas').insert(
+  const error = await clienteConAmbito(ambito).upsertarEnEmpresa(
+    'rrhh_proceso_tareas',
+    empresaId,
     faltan.map(p => ({
       proceso_id: procesoId,
       carril: p.carril,
@@ -72,8 +81,9 @@ async function asegurarChecklist(
       bloquea_cierre: p.bloquea_cierre,
       ticket_type: p.ticket_type,
     })),
+    { onConflict: 'proceso_id,clave', ignoreDuplicates: true },
   )
-  if (error) return { ok: false, error: `No se pudo copiar la checklist: ${error.message}` }
+  if (error) return { ok: false, error: `No se pudo copiar la checklist: ${error}` }
   return { ok: true, agregadas: faltan.length }
 }
 
@@ -98,48 +108,45 @@ export async function iniciarProceso(
     return { ok: false, error: 'Ese colaborador está fuera de tu alcance' }
   }
 
-  const abierto = await getProcesoAbierto(alcance, employeeId, tipo)
+  // ── La empresa del proceso es la de la PERSONA, no la del ámbito ──
+  // `db.insertar` la tomaba del ámbito y por eso LANZABA en el consolidado (ver el docstring de
+  // `logActivity` en lib/it-manager/actions.ts). Acá la fila afectada es el colaborador: se lee POR el
+  // ámbito —una persona de otra empresa corta acá, algo que `iniciarProceso` nunca validaba— y su
+  // empresa es la del proceso, la de sus tareas y la del renglón de bitácora.
+  const db = clienteConAmbito(ambito)
+  const colaborador = await empresaDelColaborador(db, employeeId)
+  if (!colaborador.ok) return colaborador
+
+  const abierto = await getProcesoAbierto(alcance, ambito, employeeId, tipo)
   if (abierto) {
     // Se completa la checklist igual: si la copia quedó a medias, este es el intento que la cierra.
-    const r = await asegurarChecklist(abierto.id, tipo)
+    const r = await asegurarChecklist(ambito, abierto.empresa_id, abierto.id, tipo)
     if (!r.ok) return r
     revalidar()
     return { ok: true, id: abierto.id, yaExistia: true }
   }
 
-  const { data, error } = await getSupabase()
-    .from('rrhh_procesos')
-    .insert({
-      employee_id: employeeId,
-      tipo,
-      estado: 'abierto',
-      fecha_objetivo: fechaObjetivo,
-      iniciado_por_email: email,
-    })
-    .select('id')
-    .maybeSingle()
+  const { data, error } = await db.insertarEnEmpresa('rrhh_procesos', colaborador.empresaId, {
+    employee_id: employeeId,
+    tipo,
+    estado: 'abierto',
+    fecha_objetivo: fechaObjetivo,
+    iniciado_por_email: email,
+  })
 
-  if (error || !data) {
-    return { ok: false, error: `No se pudo iniciar el proceso: ${error?.message ?? 'sin datos'}` }
+  const creado = data[0] as { id: string } | undefined
+  if (error || !creado) {
+    return { ok: false, error: `No se pudo iniciar el proceso: ${error ?? 'sin datos'}` }
   }
-  const id = (data as { id: string }).id
+  const id = creado.id
 
   // Proceso primero, checklist después. Si se corta en medio queda un proceso con la checklist
   // incompleta —visible, con menos tareas de las que debería— y el siguiente `iniciarProceso` la
   // completa. Al revés no hay a quién colgarle las tareas.
-  const r = await asegurarChecklist(id, tipo)
+  const r = await asegurarChecklist(ambito, colaborador.empresaId, id, tipo)
   if (!r.ok) return r
 
-  // ── La empresa del renglón de bitácora sale de la PERSONA, no del ámbito ──
-  // `db.insertar` la tomaba del ámbito y por eso LANZABA en el consolidado (ver el docstring de
-  // `logActivity` en lib/it-manager/actions.ts): el proceso y su checklist quedaban creados y la
-  // acción rechazaba igual. Acá la fila afectada es el colaborador, y esta función no la tenía
-  // leída: es la ÚNICA consulta extra que este arreglo agregó en todo el repo. Paga además una
-  // comprobación que faltaba —`iniciarProceso` validaba el alcance pero nunca el ámbito— así que
-  // cuando no devuelve fila, la bitácora no se escribe.
-  const db = clienteConAmbito(ambito)
-  const { data: emp } = await db.tabla('employees', 'empresa_id').eq('id', employeeId).maybeSingle()
-  const { error: errorLog } = await db.insertarEnEmpresa('activity_log', emp?.empresa_id, {
+  const { error: errorLog } = await db.insertarEnEmpresa('activity_log', colaborador.empresaId, {
     type: tipo,
     description: `${tipo === 'onboarding' ? 'Onboarding' : 'Offboarding'} iniciado` +
       `${fechaObjetivo ? ` — fecha objetivo ${fechaObjetivo}` : ''}`,
@@ -185,11 +192,10 @@ export async function materializarTickets(
     return { ok: false, error: 'El proceso ya está cerrado: no se le pueden abrir tickets nuevos' }
   }
 
-  const tareas = await getTareas(procesoId)
+  const tareas = await getTareas(ambito, procesoId)
   const pendientes = tareas.filter(t => t.clase === 'ticket' && t.ticket_id === null)
   if (pendientes.length === 0) return { ok: true, creados: 0 }
 
-  const sb = getSupabase()
   const db = clienteConAmbito(ambito)
   const esAlta = proceso.tipo === 'onboarding'
   const cuando = proceso.fecha_objetivo
@@ -229,16 +235,18 @@ export async function materializarTickets(
       }
     }
 
-    const { error: errorVinculo } = await sb
-      .from('rrhh_proceso_tareas')
-      .update({ ticket_id: (data[0] as { id: string }).id })
-      .eq('id', t.id)
+    const errorVinculo = await db.escribir(
+      'rrhh_proceso_tareas',
+      t.id,
+      { ticket_id: (data[0] as { id: string }).id },
+      'La tarea',
+    )
 
     if (errorVinculo) {
       return {
         ok: false,
         error: `El ticket de "${t.titulo}" se creó pero no quedó vinculado a la tarea: ` +
-          `${errorVinculo.message}. Reintentá; el ticket suelto se puede cancelar en IT.`,
+          `${errorVinculo}. Reintentá; el ticket suelto se puede cancelar en IT.`,
       }
     }
     creados++
@@ -274,13 +282,15 @@ export async function materializarTickets(
 
 async function tareaDelAlcance(
   tareaId: string,
-): Promise<{ ok: true; email: string; proceso: string; clase: string; titulo: string } | { ok: false; error: string }> {
+): Promise<
+  | { ok: true; email: string; ambito: Ambito; proceso: string; clase: string; titulo: string }
+  | { ok: false; error: string }
+> {
   const { email, perms, alcance, ambito } = await requireRrhhPerms()
   if (!perms.canEdit) return { ok: false, error: 'No tenés permiso para modificar tareas' }
 
-  const { data, error } = await getSupabase()
-    .from('rrhh_proceso_tareas')
-    .select('id,clase,titulo,proceso_id')
+  const { data, error } = await clienteConAmbito(ambito)
+    .tabla('rrhh_proceso_tareas', 'id,clase,titulo,proceso_id')
     .eq('id', tareaId)
     .maybeSingle()
 
@@ -295,7 +305,7 @@ async function tareaDelAlcance(
   const proceso = await getProceso(alcance, ambito, fila.proceso_id, hoy)
   if (!proceso) return { ok: false, error: 'Esa tarea pertenece a un proceso fuera de tu alcance' }
 
-  return { ok: true, email, proceso: fila.proceso_id, clase: fila.clase, titulo: fila.titulo }
+  return { ok: true, email, ambito, proceso: fila.proceso_id, clase: fila.clase, titulo: fila.titulo }
 }
 
 /**
@@ -326,17 +336,19 @@ export async function completarTarea(tareaId: string, notas = ''): Promise<Resul
     }
   }
 
-  const { error } = await getSupabase()
-    .from('rrhh_proceso_tareas')
-    .update({
+  const error = await clienteConAmbito(ctx.ambito).escribir(
+    'rrhh_proceso_tareas',
+    tareaId,
+    {
       completada: true,
       completada_el: new Date().toISOString(),
       completada_por_email: ctx.email,
       notas: notas.trim(),
-    })
-    .eq('id', tareaId)
+    },
+    'La tarea',
+  )
 
-  if (error) return { ok: false, error: `No se pudo marcar la tarea: ${error.message}` }
+  if (error) return { ok: false, error: `No se pudo marcar la tarea: ${error}` }
   revalidar()
   return { ok: true }
 }
@@ -349,12 +361,14 @@ export async function desmarcarTarea(tareaId: string): Promise<Resultado> {
     return { ok: false, error: `"${ctx.titulo}" no se marca a mano, así que tampoco se desmarca.` }
   }
 
-  const { error } = await getSupabase()
-    .from('rrhh_proceso_tareas')
-    .update({ completada: false, completada_el: null, completada_por_email: '' })
-    .eq('id', tareaId)
+  const error = await clienteConAmbito(ctx.ambito).escribir(
+    'rrhh_proceso_tareas',
+    tareaId,
+    { completada: false, completada_el: null, completada_por_email: '' },
+    'La tarea',
+  )
 
-  if (error) return { ok: false, error: `No se pudo desmarcar la tarea: ${error.message}` }
+  if (error) return { ok: false, error: `No se pudo desmarcar la tarea: ${error}` }
   revalidar()
   return { ok: true }
 }
@@ -389,12 +403,11 @@ export async function cerrarProceso(procesoId: string): Promise<Resultado> {
   if (proceso.estado === 'cancelado') return { ok: false, error: 'El proceso está cancelado' }
 
   // Se recalcula todo acá, contra la base. No se usa nada de lo que trajo la pantalla.
-  const [tareas, realidad] = await Promise.all([getTareas(procesoId), getRealidad(ambito, proceso.employee_id)])
+  const [tareas, realidad] = await Promise.all([getTareas(ambito, procesoId), getRealidad(ambito, proceso.employee_id)])
   const bl = bloqueos(tareas, realidad)
   const decision = puedeCerrar(resolverTareas(tareas, realidad), bl)
   if (!decision.ok) return { ok: false, error: decision.error }
 
-  const sb = getSupabase()
   const db = clienteConAmbito(ambito)
 
   // ── El orden, elegido por cómo falla ──
@@ -418,12 +431,14 @@ export async function cerrarProceso(procesoId: string): Promise<Resultado> {
     if (errorBaja) return { ok: false, error: `No se pudo dar de baja al colaborador: ${errorBaja}` }
   }
 
-  const { error } = await sb
-    .from('rrhh_procesos')
-    .update({ estado: 'completado', cerrado_el: new Date().toISOString() })
-    .eq('id', procesoId)
+  const error = await db.escribir(
+    'rrhh_procesos',
+    procesoId,
+    { estado: 'completado', cerrado_el: new Date().toISOString() },
+    'El proceso',
+  )
 
-  if (error) return { ok: false, error: `No se pudo cerrar el proceso: ${error.message}` }
+  if (error) return { ok: false, error: `No se pudo cerrar el proceso: ${error}` }
 
   // La empresa del renglón es la del COLABORADOR (viene en el join de `getProceso`), no la del
   // ámbito: con `db.insertar` esto LANZABA en el consolidado, y era el peor caso de todos — la baja
@@ -461,16 +476,18 @@ export async function cancelarProceso(procesoId: string, motivo: string): Promis
     return { ok: false, error: 'Un proceso ya completado no se cancela' }
   }
 
-  const { error } = await getSupabase()
-    .from('rrhh_procesos')
-    .update({
+  const error = await clienteConAmbito(ambito).escribir(
+    'rrhh_procesos',
+    procesoId,
+    {
       estado: 'cancelado',
       cerrado_el: new Date().toISOString(),
       notas: `Cancelado por ${email}: ${motivo.trim()}`,
-    })
-    .eq('id', procesoId)
+    },
+    'El proceso',
+  )
 
-  if (error) return { ok: false, error: `No se pudo cancelar el proceso: ${error.message}` }
+  if (error) return { ok: false, error: `No se pudo cancelar el proceso: ${error}` }
   revalidar()
   return { ok: true }
 }

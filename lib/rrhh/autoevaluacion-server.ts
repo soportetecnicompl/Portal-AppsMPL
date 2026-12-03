@@ -1,5 +1,6 @@
 import 'server-only'
-import { getSupabase } from '@/lib/supabase/server'
+import type { Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { normalizarEmail } from './alcance'
 import { aplicablesA, type Competencia } from './desempeno'
 import { getTodasLasCompetencias } from './desempeno-server'
@@ -62,8 +63,13 @@ interface Fila {
  *
  * `employeeId` lo resuelve quien llama contra el correo de la sesión, nunca desde la URL. Acá se
  * vuelve a filtrar por ese id igual: la consulta no tiene otro alcance que ése.
+ *
+ * El ÁMBITO recorta de qué EMPRESAS son las filas, igual que en las otras listas «lo mío» de la
+ * persona (solicitudes, incapacidades): una persona con otra empresa activa no ve acá las de la
+ * primera. Las respuestas embebidas quedan acotadas por su evaluación.
  */
 export async function getMisAutoevaluaciones(
+  ambito: Ambito,
   employeeId: string,
 ): Promise<{ politica: PoliticaAutoevaluacion; abiertas: MiAutoevaluacion[] }> {
   const politica = await getPoliticaAutoevaluacion()
@@ -71,9 +77,8 @@ export async function getMisAutoevaluaciones(
   if (!politica.activa) return { politica, abiertas: [] }
 
   const [{ data, error }, todas] = await Promise.all([
-    getSupabase()
-      .from('rrhh_evaluaciones')
-      .select(COLUMNAS)
+    clienteConAmbito(ambito)
+      .tabla('rrhh_evaluaciones', COLUMNAS)
       .eq('employee_id', employeeId)
       .eq('estado', 'borrador')
       .order('periodo', { ascending: false }),
@@ -109,15 +114,17 @@ export async function getMisAutoevaluaciones(
   return { politica, abiertas }
 }
 
-/** El employee_id del dueño de una evaluación, y si quien consulta es esa persona. */
+/**
+ * El employee_id del dueño de una evaluación, y si quien consulta es esa persona. `null` si no
+ * existe o es de una empresa fuera del ámbito.
+ */
 export async function esElEvaluado(
+  ambito: Ambito,
   evaluacionId: string,
   email: string,
 ): Promise<{ employeeId: string; esElEvaluado: boolean } | null> {
-  const sb = getSupabase()
-  const { data } = await sb
-    .from('rrhh_evaluaciones')
-    .select('employee_id,colaborador:employees(email)')
+  const { data } = await clienteConAmbito(ambito)
+    .tabla('rrhh_evaluaciones', 'employee_id,colaborador:employees(email)')
     .eq('id', evaluacionId)
     .maybeSingle()
 

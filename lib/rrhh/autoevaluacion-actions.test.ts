@@ -42,7 +42,7 @@ describe('las acciones de autoevaluación', () => {
       fuente.indexOf('async function exigirAutoevaluacion'),
       fuente.indexOf('export async function guardarAutoevaluacion'),
     ))
-    expect(guard).toMatch(/esElEvaluado\(evaluacionId, email\)/)
+    expect(guard).toMatch(/esElEvaluado\(ambito, evaluacionId, email\)/)
     expect(guard).toMatch(/puedeAutoevaluarse\(/)
     expect(guard, 'no puede apoyarse en el alcance').not.toMatch(/alcanzaA\(/)
     expect(guard, 'no puede apoyarse en un permiso').not.toMatch(/perms\.can/)
@@ -62,23 +62,31 @@ describe('las acciones de autoevaluación', () => {
   })
 
   /** Sin el origen en el conflicto, la autoevaluación pisaría la respuesta del evaluador. */
-  it('escribe con origen colaborador y desambigua el upsert con él', () => {
+  it('escribe con origen colaborador y desambigua la respuesta con él', () => {
     const c = bloque('guardarAutoevaluacion')
     expect(c).toMatch(/origen: 'colaborador'/)
-    expect(c).toMatch(/onConflict: 'evaluacion_id,competencia_nombre,origen'/)
+    expect(c).toMatch(/guardarRespuestaDeEvaluacion\(/)
+    // Ya no es un `upsert` con `onConflict`: la respuesta se busca por (evaluación, competencia,
+    // ORIGEN) antes de actualizarla o crearla. Sin el origen en esa búsqueda, la autoevaluación
+    // pisaría la respuesta del evaluador sobre la misma competencia.
+    const ayudante = readFileSync('lib/rrhh/respuestas-evaluacion.ts', 'utf8')
+    expect(ayudante).toMatch(/\.eq\('evaluacion_id', r\.evaluacionId\)/)
+    expect(ayudante).toMatch(/\.eq\('competencia_nombre', r\.competenciaNombre\)/)
+    expect(ayudante).toMatch(/\.eq\('origen', r\.origen\)/)
   })
 
   /** Enviar cierra la ventana: enviar a medias deja competencias en blanco para siempre. */
   it('enviar exige que esté completa, recalculado desde la base', () => {
     const c = bloque('enviarAutoevaluacion')
     expect(c).toMatch(/progresoAutoevaluacion\(/)
-    expect(c).toMatch(/from\('rrhh_evaluacion_respuestas'\)/)
+    expect(c).toMatch(/tabla\('rrhh_evaluacion_respuestas'/)
     expect(c).toMatch(/faltan\.length > 0/)
   })
 
   /** Entre leer y escribir pudo enviarse: sin esto la segunda pasada pisa la fecha de la primera. */
   it('enviar condiciona la escritura a que siga sin enviar', () => {
-    expect(bloque('enviarAutoevaluacion')).toMatch(/\.is\('autoevaluacion_enviada_el', null\)/)
+    // Con el cliente por empresa la condición va como `{ columna: null }` y se traduce a `IS NULL`.
+    expect(bloque('enviarAutoevaluacion')).toMatch(/\{ autoevaluacion_enviada_el: null \}/)
   })
 })
 

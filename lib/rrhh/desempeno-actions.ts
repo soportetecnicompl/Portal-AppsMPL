@@ -1,10 +1,12 @@
 'use server'
 import { revalidatePath } from 'next/cache'
-import { getSupabase } from '@/lib/supabase/server'
 import { alcanzaA, normalizarEmail } from './alcance'
+import { empresaDelColaborador } from './empresa-del-colaborador'
 import { requireRrhhPerms } from './guard'
-import type { Ambito } from '@/lib/empresas/ambito'
+import { guardarRespuestaDeEvaluacion } from './respuestas-evaluacion'
+import { ambitoUna, motivoSinEmpresaActiva, type Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
+import { empresaDelSolicitante } from '@/lib/empresas/guard'
 import {
   ESCALA_MAX, ESCALA_MIN, puedeEnviar, puedeEvaluar, puedeFirmar, validarAmonestacion,
   type TipoAmonestacion,
@@ -67,6 +69,13 @@ export async function crearEvaluacion(datos: {
   const periodo = datos.periodo.trim()
   if (!periodo) return { ok: false, error: 'Escribí el período que se evalúa, por ejemplo 2026-S1' }
 
+  // En consolidado no se crea nada: la evaluación llevaría la empresa de quién sabe quién.
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
+  const db = clienteConAmbito(ambito)
+
+  // Leída POR el ámbito: una persona de otra empresa devuelve `null` y no se le crea nada con la
+  // empresa activa.
   const correo = await correoDe(ambito, datos.employeeId)
   if (correo === null) return { ok: false, error: 'Ese colaborador no existe' }
 
@@ -81,13 +90,10 @@ export async function crearEvaluacion(datos: {
     }
   }
 
-  const sb = getSupabase()
-
   // El unique (employee_id, periodo) es la red; esto es la puerta, y devuelve la que ya existe en vez
   // de un error de constraint. Mismo patrón que `iniciarProceso` con el proceso abierto.
-  const { data: previa, error: errorPrevia } = await sb
-    .from('rrhh_evaluaciones')
-    .select('id')
+  const { data: previa, error: errorPrevia } = await db
+    .tabla('rrhh_evaluaciones', 'id')
     .eq('employee_id', datos.employeeId)
     .eq('periodo', periodo)
     .maybeSingle()
@@ -99,23 +105,20 @@ export async function crearEvaluacion(datos: {
     return { ok: true, id: (previa as { id: string }).id, yaExistia: true }
   }
 
-  const { data, error } = await sb
-    .from('rrhh_evaluaciones')
-    .insert({
-      employee_id: datos.employeeId,
-      periodo,
-      evaluador_email: email,
-      estado: 'borrador',
-    })
-    .select('id')
-    .maybeSingle()
+  const { data, error } = await db.insertar('rrhh_evaluaciones', {
+    employee_id: datos.employeeId,
+    periodo,
+    evaluador_email: email,
+    estado: 'borrador',
+  })
 
-  if (error || !data) {
-    return { ok: false, error: `No se pudo crear la evaluación: ${error?.message ?? 'sin datos'}` }
+  const creada = data[0] as { id: string } | undefined
+  if (error || !creada) {
+    return { ok: false, error: `No se pudo crear la evaluación: ${error ?? 'sin datos'}` }
   }
 
   revalidar()
-  return { ok: true, id: (data as { id: string }).id, yaExistia: false }
+  return { ok: true, id: creada.id, yaExistia: false }
 }
 
 /**
@@ -128,10 +131,13 @@ export async function guardarRespuesta(
   evaluacionId: string,
   datos: { competenciaId: string; calificacion: number; comentario?: string },
 ): Promise<Resultado> {
-  const { perms, alcance } = await requireRrhhPerms()
+  const { perms, alcance, ambito } = await requireRrhhPerms()
   if (!perms.canCreate) return { ok: false, error: 'No tenés permiso para evaluar' }
 
-  const evaluacion = await getEvaluacion(evaluacionId)
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
+
+  const evaluacion = await getEvaluacion(ambito, evaluacionId)
   if (!evaluacion) return { ok: false, error: 'Esa evaluación no existe' }
   if (!alcanzaA(alcance, evaluacion.employee_id)) {
     return { ok: false, error: 'Ese colaborador está fuera de tu alcance' }
@@ -152,24 +158,19 @@ export async function guardarRespuesta(
   const competencia = evaluacion.catalogo.find(c => c.id === datos.competenciaId)
   if (!competencia) return { ok: false, error: 'Esa competencia no está en el catálogo activo' }
 
-  const { error } = await getSupabase()
-    .from('rrhh_evaluacion_respuestas')
-    .upsert(
-      {
-        evaluacion_id: evaluacionId,
-        competencia_id: competencia.id,
-        competencia_nombre: competencia.nombre,
-        peso: competencia.peso,
-        calificacion: datos.calificacion,
-        comentario: datos.comentario?.trim() ?? '',
-        origen: 'evaluador',
-      },
-      // Con el origen desde que existe la autoevaluación: sin él, esta escritura y la del
-      // colaborador se pisarían entre sí sobre la misma competencia.
-      { onConflict: 'evaluacion_id,competencia_nombre,origen' },
-    )
+  // Con el origen desde que existe la autoevaluación: sin él, esta escritura y la del colaborador se
+  // pisarían entre sí sobre la misma competencia. La respuesta lleva la empresa de la EVALUACIÓN.
+  const error = await guardarRespuestaDeEvaluacion(clienteConAmbito(ambito), evaluacion.empresa_id, {
+    evaluacionId,
+    competenciaId: competencia.id,
+    competenciaNombre: competencia.nombre,
+    peso: competencia.peso,
+    calificacion: datos.calificacion,
+    comentario: datos.comentario?.trim() ?? '',
+    origen: 'evaluador',
+  })
 
-  if (error) return { ok: false, error: `No se pudo guardar la calificación: ${error.message}` }
+  if (error) return { ok: false, error: `No se pudo guardar la calificación: ${error}` }
 
   revalidar()
   return { ok: true }
@@ -186,10 +187,13 @@ export async function enviarEvaluacion(
   id: string,
   datos?: { planAccion?: string; comentario?: string },
 ): Promise<Resultado<{ avisoColaborador?: string }>> {
-  const { perms, alcance } = await requireRrhhPerms()
+  const { perms, alcance, ambito } = await requireRrhhPerms()
   if (!perms.canCreate) return { ok: false, error: 'No tenés permiso para evaluar' }
 
-  const evaluacion = await getEvaluacion(id)
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
+
+  const evaluacion = await getEvaluacion(ambito, id)
   if (!evaluacion) return { ok: false, error: 'Esa evaluación no existe' }
   if (!alcanzaA(alcance, evaluacion.employee_id)) {
     return { ok: false, error: 'Ese colaborador está fuera de tu alcance' }
@@ -209,18 +213,20 @@ export async function enviarEvaluacion(
     }
   }
 
-  const { error } = await getSupabase()
-    .from('rrhh_evaluaciones')
-    .update({
+  const error = await clienteConAmbito(ambito).escribir(
+    'rrhh_evaluaciones',
+    id,
+    {
       estado: 'enviada',
       enviada_el: new Date().toISOString(),
       plan_accion: datos?.planAccion?.trim() ?? evaluacion.plan_accion,
       comentario_evaluador: datos?.comentario?.trim() ?? evaluacion.comentario_evaluador,
       updated_at: new Date().toISOString(),
-    })
-    .eq('id', id)
+    },
+    'La evaluación',
+  )
 
-  if (error) return { ok: false, error: `No se pudo enviar la evaluación: ${error.message}` }
+  if (error) return { ok: false, error: `No se pudo enviar la evaluación: ${error}` }
 
   // ── El aviso al colaborador ──
   //
@@ -253,7 +259,14 @@ export async function firmarEvaluacion(
 ): Promise<Resultado> {
   const { email } = await requireRrhhPerms()
 
-  const evaluacion = await getEvaluacion(id)
+  // Autoservicio: quien firma es el evaluado, y el ámbito de su sesión es la empresa que tenga activa
+  // en la franja, que puede no ser la de su evaluación (o ser el consolidado, que no encontraría
+  // nada). Se lee con la empresa de la PERSONA por su correo —el mismo criterio que el alta pública
+  // de tickets— y la titularidad se comprueba igual por correo más abajo.
+  const empresaId = await empresaDelSolicitante(email)
+  if (!empresaId) return { ok: false, error: 'No encontramos tu ficha en el padrón' }
+
+  const evaluacion = await getEvaluacion(ambitoUna(empresaId), id)
   if (!evaluacion) return { ok: false, error: 'Esa evaluación no existe' }
 
   const esElEvaluado =
@@ -270,17 +283,19 @@ export async function firmarEvaluacion(
     return { ok: false, error: mensajes[permiso.motivo] }
   }
 
-  const { error } = await getSupabase()
-    .from('rrhh_evaluaciones')
-    .update({
+  const error = await clienteConAmbito(ambitoUna(empresaId)).escribir(
+    'rrhh_evaluaciones',
+    id,
+    {
       estado: 'firmada',
       firmada_el: new Date().toISOString(),
       comentario_colaborador: comentario?.trim() ?? '',
       updated_at: new Date().toISOString(),
-    })
-    .eq('id', id)
+    },
+    'Tu evaluación',
+  )
 
-  if (error) return { ok: false, error: `No se pudo firmar: ${error.message}` }
+  if (error) return { ok: false, error: `No se pudo firmar: ${error}` }
 
   revalidar()
   return { ok: true }
@@ -288,10 +303,13 @@ export async function firmarEvaluacion(
 
 /** Borra un BORRADOR. Una evaluación enviada o firmada no se borra: ya la vio alguien. */
 export async function eliminarEvaluacion(id: string): Promise<Resultado> {
-  const { perms, alcance } = await requireRrhhPerms()
+  const { perms, alcance, ambito } = await requireRrhhPerms()
   if (!perms.canDelete) return { ok: false, error: 'No tenés permiso para borrar evaluaciones' }
 
-  const evaluacion = await getEvaluacion(id)
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
+
+  const evaluacion = await getEvaluacion(ambito, id)
   if (!evaluacion) return { ok: false, error: 'Esa evaluación no existe' }
   if (!alcanzaA(alcance, evaluacion.employee_id)) {
     return { ok: false, error: 'Ese colaborador está fuera de tu alcance' }
@@ -300,8 +318,8 @@ export async function eliminarEvaluacion(id: string): Promise<Resultado> {
     return { ok: false, error: 'Una evaluación que ya se envió no se borra: queda en el expediente' }
   }
 
-  const { error } = await getSupabase().from('rrhh_evaluaciones').delete().eq('id', id)
-  if (error) return { ok: false, error: `No se pudo borrar: ${error.message}` }
+  const error = await clienteConAmbito(ambito).borrar('rrhh_evaluaciones', id, 'La evaluación')
+  if (error) return { ok: false, error: `No se pudo borrar: ${error}` }
 
   revalidar()
   return { ok: true }
@@ -324,7 +342,7 @@ export async function registrarAmonestacion(datos: {
   documentoId?: string | null
   notas?: string
 }): Promise<Resultado<{ id: string }>> {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
   if (!perms.canEdit) return { ok: false, error: 'No tenés permiso para registrar amonestaciones' }
   if (!alcanzaA(alcance, datos.employeeId)) {
@@ -353,27 +371,32 @@ export async function registrarAmonestacion(datos: {
     return { ok: false, error: mensajes[valido.motivo] ?? 'La amonestación no es válida' }
   }
 
-  const { data, error } = await getSupabase()
-    .from('rrhh_amonestaciones')
-    .insert({
-      employee_id: datos.employeeId,
-      tipo: datos.tipo,
-      fecha: datos.fecha,
-      motivo: datos.motivo.trim(),
-      dias_suspension: diasSuspension,
-      documento_id: documentoId,
-      registrado_por_email: email,
-      notas: datos.notas?.trim() ?? '',
-    })
-    .select('id')
-    .maybeSingle()
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
+  const db = clienteConAmbito(ambito)
+  // El alcance recorta de qué PERSONAS, no de qué EMPRESAS: sin esta lectura un admin con alcance
+  // 'todos' amonestaría a alguien de otra empresa con la empresa que tiene activa.
+  const colaborador = await empresaDelColaborador(db, datos.employeeId)
+  if (!colaborador.ok) return colaborador
 
-  if (error || !data) {
-    return { ok: false, error: `No se pudo registrar la amonestación: ${error?.message ?? 'sin datos'}` }
+  const { data, error } = await db.insertar('rrhh_amonestaciones', {
+    employee_id: datos.employeeId,
+    tipo: datos.tipo,
+    fecha: datos.fecha,
+    motivo: datos.motivo.trim(),
+    dias_suspension: diasSuspension,
+    documento_id: documentoId,
+    registrado_por_email: email,
+    notas: datos.notas?.trim() ?? '',
+  })
+
+  const creada = data[0] as { id: string } | undefined
+  if (error || !creada) {
+    return { ok: false, error: `No se pudo registrar la amonestación: ${error ?? 'sin datos'}` }
   }
 
   revalidar()
-  return { ok: true, id: (data as { id: string }).id }
+  return { ok: true, id: creada.id }
 }
 
 /**
@@ -388,7 +411,7 @@ export async function registrarAmonestacion(datos: {
 export async function registrarDescargo(id: string, texto: string): Promise<Resultado> {
   const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
-  const amonestacion = await getAmonestacion(id)
+  const amonestacion = await getAmonestacion(ambito, id)
   if (!amonestacion) return { ok: false, error: 'Esa amonestación no existe' }
   if (!alcanzaA(alcance, amonestacion.employee_id)) {
     return { ok: false, error: 'Esa amonestación está fuera de tu alcance' }
@@ -402,12 +425,14 @@ export async function registrarDescargo(id: string, texto: string): Promise<Resu
 
   if (!texto.trim()) return { ok: false, error: 'El descargo está vacío' }
 
-  const { error } = await getSupabase()
-    .from('rrhh_amonestaciones')
-    .update({ descargo: texto.trim(), descargo_el: new Date().toISOString() })
-    .eq('id', id)
+  const error = await clienteConAmbito(ambito).escribir(
+    'rrhh_amonestaciones',
+    id,
+    { descargo: texto.trim(), descargo_el: new Date().toISOString() },
+    'La amonestación',
+  )
 
-  if (error) return { ok: false, error: `No se pudo guardar el descargo: ${error.message}` }
+  if (error) return { ok: false, error: `No se pudo guardar el descargo: ${error}` }
 
   revalidar()
   return { ok: true }
@@ -420,17 +445,20 @@ export async function registrarDescargo(id: string, texto: string): Promise<Resu
  * ni dinero. Lo que sí tiene es peso en un expediente, y por eso el permiso es el más alto.
  */
 export async function eliminarAmonestacion(id: string): Promise<Resultado> {
-  const { perms, alcance } = await requireRrhhPerms()
+  const { perms, alcance, ambito } = await requireRrhhPerms()
   if (!perms.canDelete) return { ok: false, error: 'No tenés permiso para borrar amonestaciones' }
 
-  const amonestacion = await getAmonestacion(id)
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
+
+  const amonestacion = await getAmonestacion(ambito, id)
   if (!amonestacion) return { ok: false, error: 'Esa amonestación no existe' }
   if (!alcanzaA(alcance, amonestacion.employee_id)) {
     return { ok: false, error: 'Esa amonestación está fuera de tu alcance' }
   }
 
-  const { error } = await getSupabase().from('rrhh_amonestaciones').delete().eq('id', id)
-  if (error) return { ok: false, error: `No se pudo borrar: ${error.message}` }
+  const error = await clienteConAmbito(ambito).borrar('rrhh_amonestaciones', id, 'La amonestación')
+  if (error) return { ok: false, error: `No se pudo borrar: ${error}` }
 
   revalidar()
   return { ok: true }

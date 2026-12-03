@@ -454,14 +454,12 @@ export interface ResultadoRecordatorios {
  * disciplina: reservar antes de enviar, liberar si el envío falla. La clave es distinta
  * (`firma_evaluacion:<id>`) así que los dos procesos no se pisan.
  *
- * ── El ámbito, por el padrón y no por la tabla ──
- * `rrhh_evaluaciones` YA tiene `empresa_id` desde C-B1 (`20261130000000`), pero esta consulta
- * todavía no lo usa: el ámbito se aplica sobre `employees`, que también lo tiene, y las
- * evaluaciones se acotan por `employee_id`. Es el mismo razonamiento que las tablas derivadas del
- * §4 del diseño —se filtra por el padre que sí lleva la columna— y acota igual de bien; lo que
- * cambia con C-B2, que migra esta lectura, es que el corte pasa a vivir en la consulta de la propia
- * tabla y deja de depender de que el padrón esté bien filtrado. `null` es el camino del cron, que corre con el ámbito de las
- * empresas activas; ver el encabezado del archivo.
+ * ── El ámbito, en la tabla y también por el padrón ──
+ * `rrhh_evaluaciones` lleva `empresa_id` desde C-B1 (`20261130000000`) y esta lectura va por
+ * `clienteConAmbito`: el corte por empresa vive en la consulta de la propia tabla y ya no depende
+ * de que el padrón esté bien filtrado. Se conserva además el `in('employee_id', ids)` sobre el padrón
+ * del ámbito: es el segundo cerrojo, y de él sale la empresa de cada aviso. `null` es el camino del
+ * cron, que corre con el ámbito de las empresas activas; ver el encabezado del archivo.
  */
 export async function correrRecordatoriosDeFirma(
   hoy: string,
@@ -476,9 +474,8 @@ export async function correrRecordatoriosDeFirma(
   // `in('employee_id', [])`, que PostgREST acepta pero cuya semántica no conviene depender.
   if (ids.length === 0) return { enviados: 0, fallidos: [], omitidos: [], evaluados: 0 }
 
-  const { data, error } = await getSupabase()
-    .from('rrhh_evaluaciones')
-    .select('id,employee_id,periodo,enviada_el,colaborador:employees(first_name,last_name,email)')
+  const { data, error } = await db
+    .tabla('rrhh_evaluaciones', 'id,employee_id,periodo,enviada_el,colaborador:employees(first_name,last_name,email)')
     .eq('estado', 'enviada')
     .in('employee_id', ids)
   if (error) throw new Error(`No se pudieron leer las evaluaciones enviadas: ${error.message}`)
