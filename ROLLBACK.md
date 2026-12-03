@@ -196,8 +196,11 @@ supabase/migrations/reverso-20261130000001_reponer_default_empresa.sql
 
 Repone el default (la empresa principal) en las cinco tablas, es idempotente, y trae al final dos
 consultas de solo lectura: la comprobación de que el default quedó puesto y la revisión de las filas
-que se escribieron en la ventana con una empresa distinta a la de su persona o su padre. Esa revisión
-se corre al volver adelante, **antes** de volver a quitar el default.
+que se escribieron en la ventana con una empresa distinta a la de su persona (las respuestas y las
+tareas se miran contra la persona de su evaluación o su proceso, no solo contra su padre: con el
+default puesto, padre e hija caen juntos en la principal y parecerían coincidir). Esa revisión se
+corre al volver adelante, **antes** de volver a quitar el default; al corregir un padre hay que
+corregir también sus hijas.
 
 Volver a correr `20261130000000_rrhh_desempeno_procesos_empresa.sql`, cuyo paso 7 también reinstala
 el default, sigue siendo una alternativa, pero rehace el backfill y los índices. Comprobado contra un
