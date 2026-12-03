@@ -93,20 +93,27 @@ with chequeos as (
   union all
   -- CADUCA con el Incremento 4: ver la cabecera.
   select 5,
-         'respuestas cuya empresa difiere de la de su evaluacion',
+         'respuestas cuya empresa difiere de la de su evaluacion o de la persona evaluada',
+         -- Contra la persona TAMBIEN, no solo contra la evaluacion: con el default puesto, padre e hija
+         -- caen juntos en la principal y comparadas solo entre si "coinciden" aunque la persona sea de
+         -- otra empresa (ver la consulta de revision de reverso-20261130000001).
          (select count(*)::int from rrhh_evaluacion_respuestas r
             join rrhh_evaluaciones ev on ev.id = r.evaluacion_id
-           where r.empresa_id is distinct from ev.empresa_id),
+            join employees e on e.id = ev.employee_id
+           where r.empresa_id is distinct from ev.empresa_id
+              or r.empresa_id is distinct from e.empresa_id),
          0,
          'La respuesta y su evaluacion son la misma cosa: separarlas es la fuga H2 por la puerta de atras'
 
   union all
   -- CADUCA con el Incremento 4: ver la cabecera.
   select 6,
-         'tareas cuya empresa difiere de la de su proceso',
+         'tareas cuya empresa difiere de la de su proceso o de la persona del proceso',
          (select count(*)::int from rrhh_proceso_tareas ta
             join rrhh_procesos p on p.id = ta.proceso_id
-           where ta.empresa_id is distinct from p.empresa_id),
+            join employees e on e.id = p.employee_id
+           where ta.empresa_id is distinct from p.empresa_id
+              or ta.empresa_id is distinct from e.empresa_id),
          0,
          'Una tarea de checklist separada de su proceso la ve quien no debe'
 
