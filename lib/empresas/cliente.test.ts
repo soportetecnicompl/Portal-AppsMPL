@@ -43,6 +43,7 @@ class BuilderFalso {
   eq(c: string, v: string | number) { this.llamadas.push(`eq(${c},${v})`); return this }
   gte(c: string, v: string) { this.llamadas.push(`gte(${c},${v})`); return this }
   neq(c: string, v: string) { this.llamadas.push(`neq(${c},${v})`); return this }
+  is(c: string, v: null) { this.llamadas.push(`is(${c},${v})`); return this }
   in(c: string, v: string[]) { this.llamadas.push(`in(${c},[${v.join('|')}])`); return this }
   order(columna: string, opciones?: { ascending?: boolean }) {
     this.llamadas.push(opciones ? `order(${columna},${JSON.stringify(opciones)})` : `order(${columna})`)
@@ -486,6 +487,14 @@ describe('condiciones extra en escribir y borrar', () => {
     expect(await db.borrar(ASSETS, 'a-1', 'Ese equipo', { status: 'borrador' })).toBeNull()
     expect(builder.llamadas).toEqual([
       'delete()', 'eq(id,a-1)', 'eq(status,borrador)', 'in(empresa_id,[e-1|e-2])', 'select(id)',
+    ])
+  })
+
+  it('un valor null se agrega como is(columna, null): la columna todavía vacía', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    expect(await db.escribir(ASSETS, 'a-1', { brand: 'HP' }, 'Ese equipo', { enviada_el: null })).toBeNull()
+    expect(builder.llamadas).toEqual([
+      'update({"brand":"HP"})', 'eq(id,a-1)', 'is(enviada_el,null)', 'eq(empresa_id,e-1)', 'select(id)',
     ])
   })
 

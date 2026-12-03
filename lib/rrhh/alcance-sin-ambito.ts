@@ -93,12 +93,13 @@ export const LECTURAS_SOLO_POR_ALCANCE: readonly LecturaSoloPorAlcance[] = [
 
   {
     ruta: 'lib/rrhh/desempeno-actions.ts',
-    apariciones: 1,
+    apariciones: 7,
     categoria: 'a',
     porQue:
-      'crearEvaluacion: el id viene de la petición, pero `correoDe(ambito, employeeId)` lo lee por ' +
-      '`clienteConAmbito` antes de tocar nada de desempeño, y uno de otra empresa corta con «Ese ' +
-      'colaborador no existe».',
+      'crearEvaluacion y registrarAmonestacion resuelven la persona por `clienteConAmbito` antes de ' +
+      'escribir (`correoDe` / `empresaDelColaborador`); las otras cinco leen la fila con ' +
+      '`getEvaluacion(ambito, id)` / `getAmonestacion(ambito, id)` —o con la empresa de la persona, ' +
+      'la firma—, así que una fila de otra empresa devuelve `null` y nunca llega a escribirse.',
   },
   {
     ruta: 'lib/rrhh/incapacidades-actions.ts',
@@ -258,6 +259,23 @@ export const LECTURAS_SOLO_POR_ALCANCE: readonly LecturaSoloPorAlcance[] = [
       'porque es el filtro de personas.',
   },
 
+  {
+    ruta: 'lib/rrhh/procesos-actions.ts',
+    apariciones: 1,
+    categoria: 'a',
+    porQue:
+      'iniciarProceso resuelve el employeeId de la petición con `empresaDelColaborador(db, …)` antes ' +
+      'de crear nada, y usa esa empresa para el proceso, su checklist y la bitácora.',
+  },
+  {
+    ruta: 'lib/rrhh/procesos-server.ts',
+    apariciones: 1,
+    categoria: 'a',
+    porQue:
+      'getProcesoAbierto recibe `Ambito` desde C-B3 y lee `rrhh_procesos` por `clienteConAmbito`: el ' +
+      'corte de empresa vive en la consulta, y un proceso ajeno devuelve `null`.',
+  },
+
   // ── (b) El id es el de la sesión ──────────────────────────────────────────────
 
   {
@@ -271,15 +289,6 @@ export const LECTURAS_SOLO_POR_ALCANCE: readonly LecturaSoloPorAlcance[] = [
 
   // ── (c) Deuda: el id viene de la petición y la consulta no acota por empresa ──
 
-  {
-    ruta: 'lib/rrhh/desempeno-actions.ts',
-    apariciones: 6,
-    categoria: 'c',
-    porQue:
-      'Las tres de evaluaciones y las tres de amonestaciones: el id de la fila viene de la petición y ' +
-      '`getEvaluacion`/`getAmonestacion` la leen con `getSupabase()` sin ámbito. registrarAmonestacion ' +
-      'es la peor: ni siquiera destructura `ambito`.',
-  },
   {
     ruta: 'lib/rrhh/expediente.ts',
     apariciones: 1,
@@ -306,23 +315,6 @@ export const LECTURAS_SOLO_POR_ALCANCE: readonly LecturaSoloPorAlcance[] = [
       'getDetalle lee dependientes, educación e historial laboral por el employeeId de la URL, sin ' +
       '`Ambito`: ninguna de las tres tablas tiene `empresa_id`.',
   },
-  {
-    ruta: 'lib/rrhh/procesos-actions.ts',
-    apariciones: 1,
-    categoria: 'c',
-    porQue:
-      'iniciarProceso recibe el employeeId crudo de la petición y abre un proceso en ' +
-      '`rrhh_procesos`, cuya consulta todavía no acota por empresa (la columna existe desde C-B1; ' +
-      'la migra C-B3).',
-  },
-  {
-    ruta: 'lib/rrhh/procesos-server.ts',
-    apariciones: 1,
-    categoria: 'c',
-    porQue:
-      'getProcesoAbierto recibe el mismo employeeId crudo: es la lectura que `iniciarProceso` hace ' +
-      'antes de crear, y hereda su problema.',
-  },
 ]
 
 /**
@@ -330,11 +322,13 @@ export const LECTURAS_SOLO_POR_ALCANCE: readonly LecturaSoloPorAlcance[] = [
  *
  * Es el número que hay que mirar bajar. Empezó en 20 de 44; C-A3 lo dejó en 16, C-A4 en 13 y
  * C-A5 en 11 (getMovimientos pasó a (a) al recibir `Ambito`, y el `exigir` de `detalle-actions.ts`
- * al resolver la persona con `empresaDelColaborador`).
+ * al resolver la persona con `empresaDelColaborador`). C-B2 (desempeño) y C-B3 (procesos) la dejaron
+ * en 3: seis lecturas de `desempeno-actions.ts` y las dos de procesos pasaron a (a). Quedan las tres
+ * de tablas sin `empresa_id`: `expediente.ts`, `expediente-actions.ts` y `detalle-server.ts`.
  *
  * `LINEA_BASE` no se mueve con ninguna de las dos, y eso es la señal de que se hizo bien: el
  * `alcanzaA` NO se quita al migrar —sigue siendo el filtro de PERSONAS— así que lo único que
  * cambia es la categoría. Un `LINEA_BASE` que baja junto con la deuda significaría que alguien
  * creyó que el ámbito reemplaza al alcance.
  */
-export const DEUDA_DEL_PR_2 = 11
+export const DEUDA_DEL_PR_2 = 3

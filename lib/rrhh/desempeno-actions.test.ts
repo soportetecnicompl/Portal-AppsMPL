@@ -66,7 +66,7 @@ describe('las acciones de desempeño', () => {
   it('crearEvaluacion llama a puedeEvaluar ANTES de insertar', () => {
     const c = codigo(bloque('crearEvaluacion'))
     const compuerta = c.indexOf('puedeEvaluar(')
-    const insert = c.indexOf('.insert({')
+    const insert = c.indexOf("db.insertar('rrhh_evaluaciones'")
 
     expect(compuerta, 'no pasa por puedeEvaluar').toBeGreaterThan(-1)
     expect(insert, 'no inserta').toBeGreaterThan(-1)
@@ -113,7 +113,7 @@ describe('las acciones de desempeño', () => {
   // ── Compuerta 3: lo completo se recalcula desde la base ──
   it('enviarEvaluacion recalcula desde la base y no desde parámetros', () => {
     const c = codigo(bloque('enviarEvaluacion'))
-    const lectura = c.indexOf('await getEvaluacion(id)')
+    const lectura = c.indexOf('await getEvaluacion(ambito, id)')
     const decision = c.indexOf('puedeEnviar(')
 
     expect(lectura, 'no relee la evaluación de la base').toBeGreaterThan(-1)
@@ -135,7 +135,7 @@ describe('las acciones de desempeño', () => {
   it('registrarAmonestacion valida ANTES de insertar', () => {
     const c = codigo(bloque('registrarAmonestacion'))
     const validacion = c.indexOf('validarAmonestacion(')
-    const insert = c.indexOf('.insert({')
+    const insert = c.indexOf("db.insertar('rrhh_amonestaciones'")
 
     expect(validacion, 'no valida').toBeGreaterThan(-1)
     expect(validacion, 'inserta antes de validar').toBeLessThan(insert)

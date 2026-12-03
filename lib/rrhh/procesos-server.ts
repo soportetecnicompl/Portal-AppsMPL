@@ -4,7 +4,6 @@ import { licAnnualCost } from '@/lib/it-manager/types'
 import type { Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { alcanzaA, aplicarAlcance, type Alcance } from './alcance'
-import type { ClienteRrhh } from './cliente'
 import {
   avance, bloqueos, diasHastaObjetivo, estadoDerivado, montoBloqueado, puedeCerrar, resolverTareas,
   type Avance, type Bloqueo, type Carril, type ClaseTarea, type Decision, type EstadoProceso,
@@ -25,6 +24,11 @@ import {
 
 export interface Proceso {
   id: string
+  /**
+   * La empresa del proceso (NOT NULL desde `20261130000000`). Las escrituras de sus tareas la usan,
+   * y es la que ya trae el proceso que `iniciarProceso` reencuentra.
+   */
+  empresa_id: string
   employee_id: string
   tipo: 'onboarding' | 'offboarding'
   estado: EstadoProceso
@@ -57,26 +61,18 @@ export interface ProcesoDetalle extends ProcesoEnLista {
   realidad: Realidad
   cierre: Decision
   /**
-   * La empresa del COLABORADOR de este proceso, para el renglón de bitácora de `cerrarProceso`.
+   * La empresa de este proceso, para el renglón de bitácora de `cerrarProceso`.
    *
-   * Viene del join que ya existía (`empleado:employees(...)`), no de una consulta nueva. La empresa
-   * del renglón de `activity_log` es la de la fila afectada, no la del ámbito activo de quien
-   * cierra. Ver el docstring de `logActivity` en lib/it-manager/actions.ts.
-   *
-   * Desde C-B1 `rrhh_procesos` SÍ tiene `empresa_id` propio, con el mismo valor que esto deriva (el
-   * backfill lo sacó de la persona). Se sigue leyendo del join porque esta consulta todavía no
-   * acota por empresa; C-B3, que la pasa a `clienteConAmbito`, es la que tiene que reemplazar la
-   * derivación por la columna y borrar este párrafo. Dos fuentes para el mismo dato es una que
-   * puede quedar atrás.
-   *
-   * Nulo solo si el join no resolvió (FK en cascada: no debería pasar), y entonces la bitácora no
-   * se escribe en vez de escribirse en una empresa adivinada.
+   * Sale de la columna `empresa_id` de `rrhh_procesos`, que es la de la fila afectada y no la del
+   * ámbito activo de quien cierra. Ver el docstring de `logActivity` en lib/it-manager/actions.ts.
+   * Antes se derivaba del join con el empleado; desde C-B3 la fuente es la propia columna, para que
+   * no haya dos fuentes del mismo dato.
    */
-  empresaId: string | null
+  empresaId: string
 }
 
 const COL_PROCESO =
-  'id,employee_id,tipo,estado,fecha_objetivo,iniciado_por_email,cerrado_el,notas,created_at'
+  'id,empresa_id,employee_id,tipo,estado,fecha_objetivo,iniciado_por_email,cerrado_el,notas,created_at'
 
 const COL_TAREA =
   'id,carril,clase,clave,titulo,orden,obligatoria,bloquea_cierre,completada,completada_el,' +
@@ -167,14 +163,17 @@ export async function getRealidad(ambito: Ambito, employeeId: string): Promise<R
   }
 }
 
-/** Las tareas de un proceso, con el estado REAL del ticket traído por el join. */
-export async function getTareas(procesoId: string): Promise<TareaConTicket[]> {
-  const cliente = getSupabase() as unknown as ClienteRrhh
-  const { data, error } = await cliente
-    .from('rrhh_proceso_tareas')
+/**
+ * Las tareas de un proceso, con el estado REAL del ticket traído por el join.
+ *
+ * Las tareas llevan `empresa_id` propio (no un filtro por el id ya filtrado del proceso): una tarea
+ * de otra empresa no sale de la base aunque se conozca el `proceso_id`.
+ */
+export async function getTareas(ambito: Ambito, procesoId: string): Promise<TareaConTicket[]> {
+  const { data, error } = await clienteConAmbito(ambito)
     // El estado del ticket viene del join y NO se guarda en la tarea. Por eso reabrir un ticket
     // reabre la tarea sola: no hay copia que actualizar.
-    .select(`${COL_TAREA},ticket:tickets(status,number)`)
+    .tabla('rrhh_proceso_tareas', `${COL_TAREA},ticket:tickets(status,number)`)
     .eq('proceso_id', procesoId)
     .order('orden')
 
@@ -220,6 +219,8 @@ function armar(
 /**
  * Los procesos del alcance de quien consulta.
  *
+ * El ÁMBITO recorta de qué EMPRESAS son las filas (`clienteConAmbito`) y el ALCANCE de qué PERSONAS.
+ *
  * Trae las tareas y la realidad de cada uno porque el semáforo de la lista es el mismo que el del
  * detalle: calcularlo distinto en las dos pantallas es como empiezan a discrepar. Con los procesos
  * abiertos de una empresa de 45 personas son unas pocas consultas; si algún día fueran cientos, el
@@ -231,10 +232,8 @@ export async function getProcesos(
   hoy: string,
   filtros: { abiertos?: boolean; employeeId?: string } = {},
 ): Promise<ProcesoEnLista[]> {
-  const cliente = getSupabase() as unknown as ClienteRrhh
-  let q = cliente
-    .from('rrhh_procesos')
-    .select(`${COL_PROCESO},empleado:employees(first_name,last_name,sede)`)
+  let q = clienteConAmbito(ambito)
+    .tabla('rrhh_procesos', `${COL_PROCESO},empleado:employees(first_name,last_name,sede)`)
   if (filtros.abiertos) q = q.in('estado', ['abierto', 'bloqueado'])
   if (filtros.employeeId) q = q.eq('employee_id', filtros.employeeId)
   q = aplicarAlcance(q, alcance, 'employee_id')
@@ -246,7 +245,7 @@ export async function getProcesos(
   const filas = (data ?? []) as unknown as Fila[]
 
   const armados = await Promise.all(filas.map(async f => {
-    const [tareas, realidad] = await Promise.all([getTareas(f.id), getRealidad(ambito, f.employee_id)])
+    const [tareas, realidad] = await Promise.all([getTareas(ambito, f.id), getRealidad(ambito, f.employee_id)])
     const { tareas: _resueltas, ...resto } = armar(
       f,
       f.empleado ? `${f.empleado.first_name} ${f.empleado.last_name}` : '—',
@@ -283,12 +282,10 @@ export async function getProceso(
   id: string,
   hoy: string,
 ): Promise<ProcesoDetalle | null> {
-  const cliente = getSupabase() as unknown as ClienteRrhh
-  let q = cliente
-    .from('rrhh_procesos')
-    // `empresa_id` va en el MISMO join que el nombre y la sede: es la empresa del renglón de
-    // bitácora de `cerrarProceso` y no cuesta una consulta más. Ver `ProcesoDetalle.empresaId`.
-    .select(`${COL_PROCESO},empleado:employees(first_name,last_name,sede,empresa_id)`)
+  // La empresa del proceso viene en `COL_PROCESO`: es la del renglón de bitácora de `cerrarProceso`.
+  // Ver `ProcesoDetalle.empresaId`.
+  let q = clienteConAmbito(ambito)
+    .tabla('rrhh_procesos', `${COL_PROCESO},empleado:employees(first_name,last_name,sede)`)
     .eq('id', id)
   // El alcance va en la MISMA consulta que el id: si el proceso existe pero es de alguien fuera
   // del alcance, la consulta devuelve cero filas y el dato nunca sale de la base.
@@ -299,11 +296,11 @@ export async function getProceso(
   if (!data) return null
 
   type Fila = Proceso & {
-    empleado: { first_name: string; last_name: string; sede: string; empresa_id: string | null } | null
+    empleado: { first_name: string; last_name: string; sede: string } | null
   }
   const f = data as unknown as Fila
 
-  const [tareas, realidad] = await Promise.all([getTareas(f.id), getRealidad(ambito, f.employee_id)])
+  const [tareas, realidad] = await Promise.all([getTareas(ambito, f.id), getRealidad(ambito, f.employee_id)])
   const base = armar(
     f,
     f.empleado ? `${f.empleado.first_name} ${f.empleado.last_name}` : '—',
@@ -317,21 +314,25 @@ export async function getProceso(
     ...base,
     realidad,
     cierre: puedeCerrar(base.tareas, base.bloqueos),
-    empresaId: f.empleado?.empresa_id ?? null,
+    empresaId: f.empresa_id,
   }
 }
 
-/** El proceso abierto de una persona, si tiene. Lo usa la ficha y lo usa `iniciarProceso`. */
+/**
+ * El proceso abierto de una persona, si tiene. Lo usa la ficha y lo usa `iniciarProceso`.
+ *
+ * `ambito` va DESPUÉS de `alcance`, como en `getProceso`. Un proceso de otra empresa devuelve `null`.
+ */
 export async function getProcesoAbierto(
   alcance: Alcance,
+  ambito: Ambito,
   employeeId: string,
   tipo: Proceso['tipo'],
 ): Promise<Proceso | null> {
   if (!alcanzaA(alcance, employeeId)) return null
 
-  let q = getSupabase()
-    .from('rrhh_procesos')
-    .select(COL_PROCESO)
+  let q = clienteConAmbito(ambito)
+    .tabla('rrhh_procesos', COL_PROCESO)
     .eq('employee_id', employeeId)
     .eq('tipo', tipo)
     .in('estado', ['abierto', 'bloqueado'])
@@ -366,17 +367,13 @@ export interface ProcesoParaIt {
 }
 
 /**
- * `ambito` solo se usa para `getRealidad` (equipos y licencias de IT Manager, que ya llevan
- * `empresa_id` desde la Task 3). La consulta de `rrhh_procesos` sigue SIN acotar por empresa, pero
- * desde C-B1 ya NO es porque falte la columna: la tabla tiene `empresa_id` NOT NULL desde
- * `20261130000000`. Lo que falta es migrar la consulta, y eso es C-B3 — hasta entonces esta pantalla
- * de IT ve los procesos abiertos de todo el grupo, que es exactamente lo que el PR 2B cierra.
+ * `ambito` acota la consulta de `rrhh_procesos` (que lleva `empresa_id` NOT NULL desde
+ * `20261130000000`) y también `getTareas` y `getRealidad` (equipos y licencias de IT Manager): esta
+ * pantalla de IT ve los procesos abiertos de las empresas de su ámbito, no los de todo el grupo.
  */
 export async function getProcesosAbiertosParaIt(ambito: Ambito, hoy: string): Promise<ProcesoParaIt[]> {
-  const cliente = getSupabase() as unknown as ClienteRrhh
-  const { data, error } = await cliente
-    .from('rrhh_procesos')
-    .select('id,employee_id,tipo,fecha_objetivo,empleado:employees(first_name,last_name,sede)')
+  const { data, error } = await clienteConAmbito(ambito)
+    .tabla('rrhh_procesos', 'id,employee_id,tipo,fecha_objetivo,empleado:employees(first_name,last_name,sede)')
     .in('estado', ['abierto', 'bloqueado'])
     .order('fecha_objetivo')
 
@@ -388,7 +385,7 @@ export async function getProcesosAbiertosParaIt(ambito: Ambito, hoy: string): Pr
   }
 
   return Promise.all(((data ?? []) as unknown as Fila[]).map(async f => {
-    const [tareas, realidad] = await Promise.all([getTareas(f.id), getRealidad(ambito, f.employee_id)])
+    const [tareas, realidad] = await Promise.all([getTareas(ambito, f.id), getRealidad(ambito, f.employee_id)])
     const soloIt = resolverTareas(tareas, realidad).filter(t => t.carril === 'it')
     return {
       id: f.id,

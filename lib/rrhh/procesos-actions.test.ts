@@ -124,7 +124,8 @@ describe('las acciones de procesos', () => {
     // Desde el cliente con ámbito (Incremento 2, Task 2) la baja es `db.escribir('employees', …)`,
     // no un `.from('employees')` suelto.
     const baja = c.indexOf('db.escribir(')
-    const cierre = c.indexOf("from('rrhh_procesos')")
+    // Y el cierre del proceso es `db.escribir('rrhh_procesos', …)`, ya no un `.from('rrhh_procesos')`.
+    const cierre = c.indexOf("'rrhh_procesos'")
     expect(baja, 'no da de baja al colaborador').toBeGreaterThan(-1)
     expect(cierre, 'no cierra el proceso').toBeGreaterThan(-1)
     expect(baja).toBeLessThan(cierre)
@@ -196,7 +197,8 @@ describe('las acciones de procesos', () => {
     // El update solo se alcanza después de los dos rechazos.
     const rechazoDerivada = c.indexOf("ctx.clase === 'derivada'")
     const rechazoTicket = c.indexOf("ctx.clase === 'ticket'")
-    const update = c.indexOf('.update(')
+    const update = c.indexOf('escribir(')
+    expect(update, 'no escribe la tarea').toBeGreaterThan(-1)
     expect(rechazoDerivada).toBeLessThan(update)
     expect(rechazoTicket).toBeLessThan(update)
   })
@@ -205,7 +207,8 @@ describe('las acciones de procesos', () => {
     const c = codigo(bloque('iniciarProceso'))
     expect(c).toContain('getProcesoAbierto(')
     const consulta = c.indexOf('getProcesoAbierto(')
-    const insert = c.indexOf('.insert(')
+    const insert = c.indexOf("insertarEnEmpresa('rrhh_procesos'")
+    expect(insert, 'no crea el proceso').toBeGreaterThan(-1)
     expect(consulta).toBeLessThan(insert)
     expect(c).toContain('yaExistia: true')
   })
@@ -224,7 +227,8 @@ describe('las acciones de procesos', () => {
     const c = codigo(bloque('cancelarProceso'))
     expect(c).toContain('motivo.trim()')
     const guardaMotivo = c.indexOf('!motivo.trim()')
-    const update = c.indexOf('.update(')
+    const update = c.indexOf('escribir(')
+    expect(update, 'no escribe la cancelación').toBeGreaterThan(-1)
     expect(guardaMotivo).toBeLessThan(update)
   })
 

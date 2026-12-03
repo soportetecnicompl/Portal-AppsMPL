@@ -67,8 +67,8 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
       // El alcance ya se comprobó arriba con `getColaborador`: si no alcanzara, la página
       // ya devolvió notFound antes de llegar acá.
       getIncapacidadesDe(ambito, alcance, id),
-      getEvaluaciones(alcance, email, { employeeId: id }),
-      getAmonestaciones(alcance, { employeeId: id }),
+      getEvaluaciones(ambito, alcance, email, { employeeId: id }),
+      getAmonestaciones(ambito, alcance, { employeeId: id }),
     ])
 
   // El salario solo entra al cálculo si el contrato vigente vino con compensación. La unión

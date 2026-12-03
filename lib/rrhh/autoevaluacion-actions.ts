@@ -1,7 +1,10 @@
 'use server'
 import { revalidatePath } from 'next/cache'
-import { getSupabase } from '@/lib/supabase/server'
+import { ambitoUna, type Ambito } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
+import { empresaDelSolicitante } from '@/lib/empresas/guard'
 import { requireRrhhPerms } from './guard'
+import { guardarRespuestaDeEvaluacion } from './respuestas-evaluacion'
 import { ESCALA_MAX, aplicablesA } from './desempeno'
 import { getTodasLasCompetencias } from './desempeno-server'
 import { getPoliticaAutoevaluacion } from './politicas'
@@ -28,21 +31,41 @@ const revalidar = () => revalidatePath(RUTA, 'layout')
 
 type Resultado<T = unknown> = ({ ok: true } & T) | { ok: false; error: string }
 
-/** Estado y titularidad, en un solo paso. Las dos acciones empiezan por acá. */
+/**
+ * Estado y titularidad, en un solo paso. Las dos acciones empiezan por acá.
+ *
+ * ── El ámbito es el de la PERSONA, no el de su sesión ──
+ * Quien escribe es la persona evaluada, y el ámbito de su sesión es la empresa que tenga activa en la
+ * franja —o el consolidado, que no encontraría nada—: puede no ser la de su evaluación. Se resuelve
+ * con la empresa del empleado por su correo (`empresaDelSolicitante`, el mismo criterio del alta
+ * pública de tickets) y la titularidad se comprueba igual por correo, así que el ámbito no abre nada:
+ * solo ubica la evaluación en la empresa donde la persona trabaja.
+ *
+ * Devuelve ese ámbito y la empresa de la evaluación para que las acciones escriban con ellos.
+ */
 async function exigirAutoevaluacion(
   evaluacionId: string,
-): Promise<{ ok: true; employeeId: string; puestoId: string | null } | { ok: false; error: string }> {
+): Promise<
+  | { ok: true; employeeId: string; puestoId: string | null; empresaId: string; ambito: Ambito }
+  | { ok: false; error: string }
+> {
   const { email } = await requireRrhhPerms()
 
-  const sb = getSupabase()
-  const { data, error } = await sb
-    .from('rrhh_evaluaciones')
-    .select('id,employee_id,estado,autoevaluacion_enviada_el,colaborador:employees(puesto_id)')
+  const empresaDeLaPersona = await empresaDelSolicitante(email)
+  if (!empresaDeLaPersona) return { ok: false, error: 'No encontramos tu ficha en el padrón' }
+  const ambito = ambitoUna(empresaDeLaPersona)
+
+  const { data, error } = await clienteConAmbito(ambito)
+    .tabla(
+      'rrhh_evaluaciones',
+      'id,empresa_id,employee_id,estado,autoevaluacion_enviada_el,colaborador:employees(puesto_id)',
+    )
     .eq('id', evaluacionId)
     .maybeSingle()
 
   if (error) return { ok: false, error: `No se pudo leer la evaluación: ${error.message}` }
   const ev = data as {
+    empresa_id: string
     employee_id: string
     estado: 'borrador' | 'enviada' | 'firmada'
     autoevaluacion_enviada_el: string | null
@@ -50,7 +73,7 @@ async function exigirAutoevaluacion(
   } | null
   if (!ev) return { ok: false, error: 'Esa evaluación no existe' }
 
-  const titular = await esElEvaluado(evaluacionId, email)
+  const titular = await esElEvaluado(ambito, evaluacionId, email)
   const politica = await getPoliticaAutoevaluacion()
 
   const decision = puedeAutoevaluarse({
@@ -61,7 +84,13 @@ async function exigirAutoevaluacion(
   })
   if (!decision.ok) return { ok: false, error: decision.explicacion }
 
-  return { ok: true, employeeId: ev.employee_id, puestoId: ev.colaborador?.puesto_id ?? null }
+  return {
+    ok: true,
+    employeeId: ev.employee_id,
+    puestoId: ev.colaborador?.puesto_id ?? null,
+    empresaId: ev.empresa_id,
+    ambito,
+  }
 }
 
 /**
@@ -89,24 +118,20 @@ export async function guardarAutoevaluacion(
   const competencia = catalogo.find(c => c.id === datos.competenciaId && c.activo)
   if (!competencia) return { ok: false, error: 'Esa competencia no está en tu catálogo activo' }
 
-  const { error } = await getSupabase()
-    .from('rrhh_evaluacion_respuestas')
-    .upsert(
-      {
-        evaluacion_id: evaluacionId,
-        competencia_id: competencia.id,
-        competencia_nombre: competencia.nombre,
-        peso: competencia.peso,
-        calificacion: datos.calificacion,
-        comentario: datos.comentario?.trim() ?? '',
-        origen: 'colaborador',
-      },
-      // Con el origen: sin él, la autoevaluación pisaría la respuesta del evaluador sobre la misma
-      // competencia, que es exactamente lo que el unique nuevo de la migración evita.
-      { onConflict: 'evaluacion_id,competencia_nombre,origen' },
-    )
+  // Con el origen: sin él, la autoevaluación pisaría la respuesta del evaluador sobre la misma
+  // competencia, que es exactamente lo que el unique nuevo de la migración evita. La respuesta lleva
+  // la empresa de su evaluación.
+  const error = await guardarRespuestaDeEvaluacion(clienteConAmbito(permitido.ambito), permitido.empresaId, {
+    evaluacionId,
+    competenciaId: competencia.id,
+    competenciaNombre: competencia.nombre,
+    peso: competencia.peso,
+    calificacion: datos.calificacion,
+    comentario: datos.comentario?.trim() ?? '',
+    origen: 'colaborador',
+  })
 
-  if (error) return { ok: false, error: `No se pudo guardar: ${error.message}` }
+  if (error) return { ok: false, error: `No se pudo guardar: ${error}` }
 
   revalidar()
   return { ok: true }
@@ -125,10 +150,9 @@ export async function enviarAutoevaluacion(evaluacionId: string): Promise<Result
   const permitido = await exigirAutoevaluacion(evaluacionId)
   if (!permitido.ok) return permitido
 
-  const sb = getSupabase()
+  const db = clienteConAmbito(permitido.ambito)
   const [{ data: filas }, todas] = await Promise.all([
-    sb.from('rrhh_evaluacion_respuestas')
-      .select('competencia_nombre,peso,calificacion,origen')
+    db.tabla('rrhh_evaluacion_respuestas', 'competencia_nombre,peso,calificacion,origen')
       .eq('evaluacion_id', evaluacionId),
     getTodasLasCompetencias(),
   ])
@@ -152,18 +176,19 @@ export async function enviarAutoevaluacion(evaluacionId: string): Promise<Result
     }
   }
 
-  // `.is('autoevaluacion_enviada_el', null)` además de la comprobación de arriba: entre leer y
-  // escribir pudo enviarse, y sin esto la segunda pasada pisaría la fecha de la primera.
-  const { data, error } = await sb
-    .from('rrhh_evaluaciones')
-    .update({ autoevaluacion_enviada_el: new Date().toISOString() })
-    .eq('id', evaluacionId)
-    .is('autoevaluacion_enviada_el', null)
-    .select('id')
-    .maybeSingle()
+  // La condición `autoevaluacion_enviada_el: null` (un `IS NULL` en el WHERE) además de la
+  // comprobación de arriba: entre leer y escribir pudo enviarse, y sin esto la segunda pasada pisaría
+  // la fecha de la primera. Si no toca ninguna fila, `escribir` lo devuelve como error: la evaluación
+  // se acaba de leer, así que lo más probable es que la hayan enviado en medio.
+  const error = await db.escribir(
+    'rrhh_evaluaciones',
+    evaluacionId,
+    { autoevaluacion_enviada_el: new Date().toISOString() },
+    'Tu autoevaluación',
+    { autoevaluacion_enviada_el: null },
+  )
 
-  if (error) return { ok: false, error: `No se pudo enviar: ${error.message}` }
-  if (!data) return { ok: false, error: 'Tu autoevaluación ya había sido enviada' }
+  if (error) return { ok: false, error: `No se pudo enviar: ${error}` }
 
   revalidar()
   return { ok: true }
