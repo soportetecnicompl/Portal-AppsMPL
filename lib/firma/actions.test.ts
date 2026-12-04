@@ -746,6 +746,40 @@ describe('reenviarSolicitudFirma', () => {
     expect(JSON.stringify(r)).not.toContain(token)
   })
 
+  describe('hoja de responsabilidad de equipos (solicitud con filas en rrhh_solicitud_equipos)', () => {
+    beforeEach(() => {
+      cargar('rrhh_solicitud_equipos', [{ asset_id: 'asset-1', datos: { tipo: 'laptop' } }])
+    })
+
+    it('manda al correo corporativo aun con correo_personal nulo, y lo pide Tecnología (IT)', async () => {
+      cargar('employees', [persona({ correo_personal: null })])
+      const r = await reenviarSolicitudFirma(SOLICITUD)
+      expect(r.ok).toBe(true)
+      const { correo } = correoEnviado()
+      expect(correo.to).toBe('ana@mpl.hn')
+      expect(correo.text).toContain('Tecnología (IT)')
+    })
+
+    it('ignora el correo personal aunque exista', async () => {
+      await reenviarSolicitudFirma(SOLICITUD)
+      expect(correoEnviado().correo.to).toBe('ana@mpl.hn')
+    })
+
+    it('vincula los equipos a la solicitud nueva', async () => {
+      await reenviarSolicitudFirma(SOLICITUD)
+      const [v] = doble.de('rrhh_solicitud_equipos', 'upsert')
+      const filas = v!.payload as { asset_id: string }[]
+      expect(filas.map(f => f.asset_id)).toEqual(['asset-1'])
+    })
+  })
+
+  it('una solicitud SIN filas de equipos sigue usando correo_personal', async () => {
+    const r = await reenviarSolicitudFirma(SOLICITUD)
+    expect(r.ok).toBe(true)
+    expect(correoEnviado().correo.to).toBe('ana.perez@gmail.com')
+    expect(doble.de('rrhh_solicitud_equipos', 'upsert')).toEqual([])
+  })
+
   it('una pendiente ya vencida por fecha se marca vencida (no anulada)', async () => {
     cargar('rrhh_solicitudes_firma', [solicitudFila({ caduca_el: pasado() })])
     expect((await reenviarSolicitudFirma(SOLICITUD)).ok).toBe(true)

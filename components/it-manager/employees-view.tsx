@@ -14,6 +14,9 @@ import { User, Laptop, Monitor, Smartphone, Cable, Package, KeyRound, ClipboardL
 import { moneda } from '@/lib/formato'
 import { generarCsv } from '@/lib/csv'
 import { hijosDe, etiquetaEquipo } from '@/lib/it-manager/vinculos'
+import { pedirHojaEquipos } from '@/lib/firma/hoja-equipos-actions'
+import { avisoHoja, hojaSinProblema } from '@/lib/firma/hoja-equipos-avisos'
+import type { RespuestaHoja } from '@/lib/firma/hoja-equipos-server'
 import { BotonExportar, Field, INP, InfoRow, Modal, Toasts, useConfirm, usePestanas, useToast } from './ui'
 import { PanelCuentaGoogle } from './google/panel-cuenta'
 import { puedeGoogle } from '@/lib/google/permisos'
@@ -125,6 +128,10 @@ interface PanelProps {
   setQuickLicense: (v: string) => void
   onUnassignAsset: (id: string) => void
   onAssignAsset: () => void
+  /** Pide (o reenvía) la hoja de responsabilidad de los equipos de la persona. Sin esto no hay botón. */
+  onPedirHoja?: () => void
+  /** La persona ya tiene una hoja pedida en esta sesión: el botón pasa a «Reenviar hoja». */
+  hojaPedida?: boolean
   onRevokeLicense: (id: string) => void
   onAssignLicense: () => void
   isPending: boolean
@@ -255,6 +262,14 @@ export function EmployeeDetailPanel(p: PanelProps) {
                 ))}
               </div>
             )}
+            {canEdit && p.onPedirHoja && empAssets.length > 0 && (
+              <div className="border-t border-brand-10 pt-3 flex items-center justify-between gap-3">
+                <p className="text-xs text-ink-60">Firma de la hoja de responsabilidad por los equipos que tiene asignados.</p>
+                <Button onClick={p.onPedirHoja} disabled={p.isPending} className="flex-shrink-0">
+                  {p.hojaPedida ? 'Reenviar hoja' : 'Pedir hoja de responsabilidad'}
+                </Button>
+              </div>
+            )}
             {canEdit && availableAssets.length > 0 && (
               <div className="border-t border-brand-10 pt-3">
                 <p className="text-xs font-semibold uppercase tracking-wide text-ink-60 mb-2">Asignar equipo disponible</p>
@@ -358,6 +373,8 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
   const { toasts, show } = useToast()
   const { pedir, dialogo } = useConfirm()
   const [viewMode, setViewMode] = useViewMode('employees')
+  // Personas a las que ya se les pidió la hoja en esta sesión: el botón pasa a «Reenviar hoja».
+  const [hojaPedida, setHojaPedida] = useState<Set<string>>(() => new Set())
 
   const [q, setQ] = useState('')
   const [sedeFilter, setSedeFilter] = useState('')
@@ -444,11 +461,33 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
     })
   }
 
+  /** Los avisos de la hoja que pidió una asignación: nunca cambian el éxito de la asignación. */
+  function avisarHoja(descargo: RespuestaHoja | undefined, correo?: string) {
+    if (!descargo) return
+    const aviso = avisoHoja(descargo, correo)
+    if (aviso) show(aviso, hojaSinProblema(descargo))
+    if (descargo.estado === 'solicitado' || descargo.estado === 'no_enviado' || descargo.estado === 'ya_existia') {
+      if (selected) setHojaPedida(h => new Set(h).add(selected.id))
+    }
+  }
+
+  function handlePedirHoja() {
+    if (!selected) return
+    const persona = selected
+    const reenviar = hojaPedida.has(persona.id)
+    startTransition(async () => {
+      const res = await pedirHojaEquipos(persona.id, { reenviar })
+      if (!res.ok) { show(res.error, false); return }
+      avisarHoja(res.resultado, persona.email)
+      router.refresh()
+    })
+  }
+
   async function handleUnassignAsset(assetId: string) {
     startTransition(async () => {
       const res = await assignAsset(assetId, null)
       if (res.error) { show(res.error, false); return }
-      show('Equipo liberado'); router.refresh()
+      show('Equipo liberado'); avisarHoja(res.descargo, selected?.email); router.refresh()
     })
   }
 
@@ -457,7 +496,7 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
     startTransition(async () => {
       const res = await assignAsset(quickAsset, selected.id)
       if (res.error) { show(res.error, false); return }
-      show('Equipo asignado'); setQuickAsset(''); router.refresh()
+      show('Equipo asignado'); avisarHoja(res.descargo, selected.email); setQuickAsset(''); router.refresh()
     })
   }
 
@@ -488,6 +527,8 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
     quickLicense, setQuickLicense,
     onUnassignAsset: handleUnassignAsset,
     onAssignAsset: handleQuickAssignAsset,
+    onPedirHoja: handlePedirHoja,
+    hojaPedida: selected ? hojaPedida.has(selected.id) : false,
     onRevokeLicense: handleRevokeLicense,
     onAssignLicense: handleQuickAssignLicense,
     isPending,

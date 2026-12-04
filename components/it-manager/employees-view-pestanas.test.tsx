@@ -10,6 +10,7 @@ vi.mock('@/lib/it-manager/actions', () => ({
   updateEmployee: vi.fn(), deleteEmployee: vi.fn(),
   assignAsset: vi.fn(), assignLicense: vi.fn(), revokeLicense: vi.fn(),
 }))
+vi.mock('@/lib/firma/hoja-equipos-actions', () => ({ pedirHojaEquipos: vi.fn() }))
 vi.mock('@/lib/it-manager/google-actions', () => ({
   altaGoogle: vi.fn(), correoSugerido: vi.fn(), suspenderGoogle: vi.fn(),
   reactivarGoogle: vi.fn(), resetearGoogle: vi.fn(), codigosGoogle: vi.fn(),

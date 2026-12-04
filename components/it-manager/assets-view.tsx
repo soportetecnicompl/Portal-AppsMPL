@@ -5,6 +5,9 @@ import { useRouter } from 'next/navigation'
 import { createAsset, updateAsset, deleteAsset, assignAsset, asignarConVinculados, vincularEquipos, desvincularEquipo } from '@/lib/it-manager/actions'
 import { empName } from '@/lib/it-manager/types'
 import { etiquetaCondicion, type Condicion } from '@/lib/firma/hoja-equipos'
+import { pedirHojaEquipos } from '@/lib/firma/hoja-equipos-actions'
+import { avisoHoja, hojaSinProblema } from '@/lib/firma/hoja-equipos-avisos'
+import type { RespuestaHoja } from '@/lib/firma/hoja-equipos-server'
 import type { Asset, Employee, AssetType, AssetStatus } from '@/lib/it-manager/types'
 import { AsyncActivityFeed } from './activity-feed'
 import { useViewMode, ViewToggle } from './view-toggle'
@@ -71,7 +74,18 @@ type ModalMode = 'create' | 'edit' | 'assign' | null
 type ViewTab = 'detalle' | 'historial'
 
 // ─── Panel de detalle compartido ─────────────────────────────
-function AssetDetailPanel({ asset, viewTab, setViewTab }: { asset: Asset; viewTab: ViewTab; setViewTab: (t: ViewTab) => void }) {
+interface DetalleProps {
+  asset: Asset
+  viewTab: ViewTab
+  setViewTab: (t: ViewTab) => void
+  /** Pide (o reenvía) la hoja de los equipos de la persona. Sin esto, o sin persona, no hay botón. */
+  onPedirHoja?: () => void
+  /** A esa persona ya se le pidió la hoja en esta sesión: el botón pasa a «Reenviar hoja». */
+  hojaPedida?: boolean
+  pendiente?: boolean
+}
+
+function AssetDetailPanel({ asset, viewTab, setViewTab, onPedirHoja, hojaPedida, pendiente }: DetalleProps) {
   const aria = usePestanas(['detalle', 'historial'] as const, viewTab, setViewTab)
   return (
     <>
@@ -112,6 +126,14 @@ function AssetDetailPanel({ asset, viewTab, setViewTab }: { asset: Asset; viewTa
             </InfoRow>
             <InfoRow label="Fecha de Compra">{asset.purchase_date || '—'}</InfoRow>
             <InfoRow label="Fecha de Asignación">{asset.assigned_date || '—'}</InfoRow>
+            {onPedirHoja && asset.assigned_to_id && (
+              <div className="col-span-2 flex items-center justify-between gap-3 p-3 bg-page border border-brand-10 rounded-sm">
+                <p className="text-xs text-ink-60">Hoja de responsabilidad de los equipos de esta persona.</p>
+                <Button onClick={onPedirHoja} disabled={pendiente} className="flex-shrink-0">
+                  {hojaPedida ? 'Reenviar hoja' : 'Pedir hoja de responsabilidad'}
+                </Button>
+              </div>
+            )}
             {asset.notes && (
               <div className="col-span-2 p-3 bg-warning-10 border border-warning-150/20 rounded-sm">
                 <p className="text-xs text-warning-150"><span className="font-semibold">Notas: </span>{asset.notes}</p>
@@ -137,6 +159,8 @@ export function AssetsView({ assets, employees, empresas, consolidado }: Props) 
   const { toasts, show } = useToast()
   const { pedir, dialogo } = useConfirm()
   const [viewMode, setViewMode] = useViewMode('assets')
+  // Personas a las que ya se les pidió la hoja en esta sesión: el botón pasa a «Reenviar hoja».
+  const [hojaPedida, setHojaPedida] = useState<Set<string>>(() => new Set())
 
   const [q, setQ] = useState('')
   const [typeFilter, setTypeFilter] = useState('')
@@ -202,6 +226,36 @@ export function AssetsView({ assets, employees, empresas, consolidado }: Props) 
     })
   }
 
+  /** Los avisos de la hoja que pidió una asignación: nunca cambian el éxito de la asignación. */
+  function avisarHoja(descargo: RespuestaHoja | undefined, personaId: string | null, correo?: string) {
+    if (!descargo) return
+    const aviso = avisoHoja(descargo, correo)
+    if (aviso) show(aviso, hojaSinProblema(descargo))
+    if (personaId && (descargo.estado === 'solicitado' || descargo.estado === 'no_enviado' || descargo.estado === 'ya_existia')) {
+      setHojaPedida(h => new Set(h).add(personaId))
+    }
+  }
+
+  function handlePedirHoja() {
+    const personaId = selected?.assigned_to_id
+    if (!personaId) return
+    const correo = employees.find(e => e.id === personaId)?.email
+    const reenviar = hojaPedida.has(personaId)
+    startTransition(async () => {
+      const res = await pedirHojaEquipos(personaId, { reenviar })
+      if (!res.ok) { show(res.error, false); return }
+      avisarHoja(res.resultado, personaId, correo)
+      router.refresh()
+    })
+  }
+
+  const detalle = (a: Asset) => ({
+    asset: a, viewTab, setViewTab,
+    onPedirHoja: canEdit ? handlePedirHoja : undefined,
+    hojaPedida: a.assigned_to_id ? hojaPedida.has(a.assigned_to_id) : false,
+    pendiente: isPending,
+  })
+
   function handleAssign() {
     if (!selected) return
     const destino = assignTarget || null
@@ -215,6 +269,7 @@ export function AssetsView({ assets, employees, empresas, consolidado }: Props) 
         const res = await assignAsset(selected.id, destino)
         if (res.error) { show(res.error, false); return }
         show(destino ? 'Equipo asignado' : 'Equipo liberado')
+        avisarHoja(res.descargo, destino, employees.find(e => e.id === destino)?.email)
         closeModal(); router.refresh()
       })
       return
@@ -229,6 +284,7 @@ export function AssetsView({ assets, employees, empresas, consolidado }: Props) 
         const res = await asignarConVinculados(selected.id, destino)
         if (res.error) { show(res.error, false); return }
         show(destino ? 'Conjunto asignado' : 'Conjunto liberado')
+        avisarHoja(res.descargo, destino, employees.find(e => e.id === destino)?.email)
         closeModal(); router.refresh()
       }),
     })
@@ -485,7 +541,7 @@ export function AssetsView({ assets, employees, empresas, consolidado }: Props) 
                     {canDelete && <button onClick={() => handleDelete(selected)} className="text-xs px-2 py-1.5 rounded-sm border border-brand-10 text-ink-40 hover:border-error-100/20 hover:text-error-100 hover:bg-error-10 transition-colors"><Trash2 className="w-3.5 h-3.5" strokeWidth={2} aria-hidden /></button>}
                   </div>
                 </div>
-                <AssetDetailPanel asset={selected} viewTab={viewTab} setViewTab={setViewTab} />
+                <AssetDetailPanel {...detalle(selected)} />
               </>
             )}
           </div>
@@ -517,7 +573,7 @@ export function AssetsView({ assets, employees, empresas, consolidado }: Props) 
             </>
           }
         >
-          <AssetDetailPanel asset={selected} viewTab={viewTab} setViewTab={setViewTab} />
+          <AssetDetailPanel {...detalle(selected)} />
         </Modal>
       )}
 

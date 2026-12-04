@@ -36,6 +36,7 @@ const revalidar = () => revalidatePath('/portales/rrhh', 'layout')
  * así otra petición se adelanta, el insert devuelve 23505 y se traduce a un mensaje amable.
  */
 
+const CORREO_CORPORATIVO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const FUERA = 'Ese colaborador está fuera de tu alcance'
 const SIN_PERMISO = 'No tienes permiso para gestionar firmas'
 
@@ -484,7 +485,24 @@ export async function reenviarSolicitudFirma(
 
   const base = urlBaseFirma()
   if (!base.ok) return base
-  const destino = destinatario(persona.colaborador)
+
+  // Hoja de responsabilidad de equipos: la solicitud tiene filas en `rrhh_solicitud_equipos`. Esa
+  // hoja va SIEMPRE al correo corporativo (es un asunto de trabajo, lo pide Tecnología) y nunca al
+  // personal. Una solicitud sin esas filas conserva el comportamiento de siempre.
+  const eq = await db.tabla('rrhh_solicitud_equipos', 'asset_id,datos').eq('solicitud_id', vieja.id)
+  if (eq.error) return { ok: false, error: `No se pudieron leer los equipos de la hoja: ${eq.error.message}` }
+  const equipos = (eq.data ?? []) as { asset_id: string; datos: unknown }[]
+  const esHoja = equipos.length > 0
+
+  let destino: { ok: true; persona: Persona } | { ok: false; error: string }
+  if (esHoja) {
+    const corporativo = (persona.colaborador.email ?? '').trim()
+    destino = CORREO_CORPORATIVO.test(corporativo)
+      ? { ok: true, persona: { correo: corporativo, nombre: persona.colaborador.first_name ?? '' } }
+      : { ok: false, error: 'La persona no tiene correo corporativo: no se puede reenviar la hoja' }
+  } else {
+    destino = destinatario(persona.colaborador)
+  }
   if (!destino.ok) return destino
 
   let cerroAnterior = false
@@ -498,7 +516,7 @@ export async function reenviarSolicitudFirma(
     cerroAnterior = true
   }
 
-  return emitir(
+  const emision = await emitir(
     ctx, persona.empresaId, vieja.employee_id, destino.persona,
     {
       nombre: vieja.plantilla_nombre,
@@ -507,7 +525,22 @@ export async function reenviarSolicitudFirma(
       version: vieja.plantilla_version,
     },
     vieja.proceso_tarea_id, base.base, cerroAnterior,
+    esHoja ? 'Tecnología (IT)' : undefined,
   )
+
+  // La hoja nueva cubre los mismos equipos que la anterior (con su foto): sin esto nadie sabría
+  // que esos equipos tienen hoja viva y el siguiente reenvío iría al correo personal. Si el correo
+  // falló pero la fila se creó, también se vincula (el reenvío siguiente la encuentra).
+  const nuevaId = emision.ok ? emision.id : emision.solicitudId
+  if (esHoja && nuevaId) {
+    const fallo = await db.upsertarEnEmpresa(
+      'rrhh_solicitud_equipos', persona.empresaId,
+      equipos.map(e => ({ solicitud_id: nuevaId, asset_id: e.asset_id, datos: e.datos })),
+      { onConflict: 'solicitud_id,asset_id', ignoreDuplicates: true },
+    )
+    if (fallo) console.error('[firma] reenvío de hoja: no se pudieron vincular los equipos:', fallo)
+  }
+  return emision
 }
 
 const SEGUNDOS_DESCARGA = 300
