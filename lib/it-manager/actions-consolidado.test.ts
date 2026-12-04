@@ -181,6 +181,39 @@ describe('la bitácora se escribe en la empresa de la FILA AFECTADA', () => {
     expect(bitacora()[0].empresa_id).toBe('e-B')
   })
 
+  it('deleteEmployee de alguien con firmas dice por qué no se puede, sin el nombre del constraint', async () => {
+    lecturas.set('employees', {
+      data: [{ empresa_id: 'e-B', first_name: 'Ana', last_name: 'Prueba', email: 'ana@mpl.hn' }],
+      error: null,
+    })
+    escrituras.set('employees', {
+      data: null,
+      error: {
+        code: '23503',
+        message: 'update or delete on table "employees" violates foreign key constraint ' +
+          '"rrhh_solicitudes_firma_employee_id_fkey" on table "rrhh_solicitudes_firma"',
+      },
+    })
+
+    const r = await deleteEmployee(ID_A)
+    expect(r.error).toMatch(/firma/i)
+    expect(r.error).not.toContain('rrhh_solicitudes_firma')
+    expect(bitacora()).toEqual([])
+  })
+
+  it('deleteEmployee con otro 23503 conserva el mensaje genérico', async () => {
+    lecturas.set('employees', {
+      data: [{ empresa_id: 'e-B', first_name: 'Ana', last_name: 'Prueba', email: 'ana@mpl.hn' }],
+      error: null,
+    })
+    escrituras.set('employees', {
+      data: null,
+      error: { code: '23503', message: 'violates foreign key constraint "otra_fkey" on table "otra"' },
+    })
+
+    expect((await deleteEmployee(ID_A)).error).not.toMatch(/firma/i)
+  })
+
   it('con UNA empresa el renglón sigue siendo el de la fila, que es la misma', async () => {
     ambitoActual = ambitoUna('e-A')
     lecturas.set('assets', { data: [{ empresa_id: 'e-A', brand: 'Dell', model: 'XPS' }], error: null })

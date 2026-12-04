@@ -1,0 +1,652 @@
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { PDFDocument } from 'pdf-lib'
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
+import { almacen, doble } from '@/lib/rrhh/tramites/doble-supabase'
+import { hashToken } from './token'
+
+/**
+ * Acciones de RRHH del módulo de firma: plantillas, solicitudes y bandeja.
+ *
+ * El doble de Supabase IGNORA los filtros y los anota: lo que se afirma es sobre la consulta y el
+ * payload, no sobre su resultado. Por eso los casos de «otra empresa» se simulan con una lectura
+ * vacía (lo que devolvería la base si el filtro de ámbito la dejara sin filas).
+ *
+ * La propiedad que más importa de este archivo: el token en CLARO no aparece en ningún insert,
+ * update ni valor devuelto. Solo existe en el correo que sale.
+ */
+
+const MPL = 'emp-mpl'
+const AISA = 'emp-aisa'
+const ANA = '11111111-1111-4111-8111-111111111111'
+const PLANTILLA = '22222222-2222-4222-8222-222222222222'
+const SOLICITUD = '33333333-3333-4333-8333-333333333333'
+const TAREA = '44444444-4444-4444-8444-444444444444'
+const BASE = 'https://portal.mpl.hn'
+
+const m = vi.hoisted(() => ({
+  rol: 'admin_rrhh' as string,
+  alcance: 'todos' as 'todos' | 'equipo',
+  consolidado: false,
+  enviar: undefined as unknown as ReturnType<typeof vi.fn<(c: unknown) => Promise<unknown>>>,
+}))
+
+vi.mock('@/lib/supabase/server', async () => {
+  const { supabaseFalso } = await import('@/lib/rrhh/tramites/doble-supabase')
+  return { getSupabase: () => supabaseFalso }
+})
+vi.mock('next/cache', () => ({ revalidatePath: () => undefined }))
+vi.mock('@/lib/rrhh/guard', async () => {
+  const { buildPerms } = await import('@/lib/rrhh/permissions')
+  const { alcanceTodos, alcanceEquipo } = await import('@/lib/rrhh/alcance')
+  const { ambitoUna, ambitoVarias } = await import('@/lib/empresas/ambito')
+  return {
+    requireRrhhPerms: async () => ({
+      email: 'rrhh@mpl.hn',
+      perms: buildPerms(m.rol as never),
+      alcance: m.alcance === 'todos' ? alcanceTodos() : alcanceEquipo(['otro-id']),
+      ambito: m.consolidado ? ambitoVarias([MPL, AISA]) : ambitoUna(MPL),
+    }),
+  }
+})
+vi.mock('@/lib/correo', () => {
+  m.enviar = vi.fn(async () => ({ success: true }))
+  return { enviarCorreo: (c: unknown) => m.enviar(c) }
+})
+
+const { crearPlantillaFirma, crearSolicitudFirma, reenviarSolicitudFirma, anularSolicitudFirma } =
+  await import('./actions')
+const { getBandejaFirmas } = await import('./server')
+const { ambitoUna } = await import('@/lib/empresas/ambito')
+const { alcanceTodos, alcanceEquipo } = await import('@/lib/rrhh/alcance')
+
+const CONSOLIDADO = 'No se puede escribir en el consolidado: elegí una empresa antes de crear o modificar'
+const FUERA = 'Ese colaborador está fuera de tu alcance'
+
+const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex')
+const HEX64 = /^[0-9a-f]{64}$/
+
+async function pdfValido(): Promise<Uint8Array> {
+  const d = await PDFDocument.create()
+  d.addPage()
+  return d.save()
+}
+
+const futuro = () => new Date(Date.now() + 3 * 86400_000).toISOString()
+const pasado = () => new Date(Date.now() - 86400_000).toISOString()
+
+function persona(extra: Record<string, unknown> = {}) {
+  return {
+    empresa_id: MPL, email: 'ana@mpl.hn', correo_personal: 'ana.perez@gmail.com',
+    first_name: 'Ana', last_name: 'Pérez', ...extra,
+  }
+}
+
+const PLANTILLA_FILA = {
+  id: PLANTILLA, nombre: 'Reglamento interno', storage_path: 'plantillas/emp-mpl/abc.pdf',
+  sha256: 'a'.repeat(64), version: 2, activa: true,
+}
+
+function solicitudFila(extra: Record<string, unknown> = {}) {
+  return {
+    id: SOLICITUD, employee_id: ANA, empresa_id: MPL, estado: 'pendiente', caduca_el: futuro(),
+    token_hash: 'b'.repeat(64), proceso_tarea_id: null,
+    plantilla_nombre: 'Reglamento interno', plantilla_storage_path: 'plantillas/emp-mpl/abc.pdf',
+    plantilla_sha256: 'a'.repeat(64), plantilla_version: 2, ...extra,
+  }
+}
+
+function cargar(tabla: string, data: unknown[], error: { message: string; code?: string } | null = null) {
+  doble.lecturas.set(tabla, { data, error })
+}
+
+/** Posición de una escritura en el orden en que salieron. */
+function posicion(tabla: string, op: 'insert' | 'update', cual = 0) {
+  const idx = doble.anotaciones
+    .map((a, i) => ({ a, i }))
+    .filter(({ a }) => a.tabla === tabla && a.op === op)
+  return idx[cual]?.i ?? -1
+}
+
+/** El enlace y el token del último correo enviado. */
+function correoEnviado() {
+  const c = m.enviar.mock.calls.at(-1)![0] as { to: string; text: string; html: string }
+  const enlace = /https?:\/\/\S+\/firmar\/[\w-]+/.exec(c.text)![0]
+  return { correo: c, enlace, token: enlace.slice(enlace.lastIndexOf('/') + 1) }
+}
+
+beforeEach(() => {
+  m.rol = 'admin_rrhh'
+  m.alcance = 'todos'
+  m.consolidado = false
+  m.enviar.mockReset()
+  m.enviar.mockResolvedValue({ success: true })
+  doble.reiniciar()
+  almacen.reiniciar()
+  process.env.FIRMA_URL_BASE = BASE
+  cargar('employees', [persona()])
+  cargar('rrhh_plantillas_firma', [PLANTILLA_FILA])
+  cargar('rrhh_solicitudes_firma', [])
+})
+afterEach(() => { delete process.env.FIRMA_URL_BASE })
+
+// ───────────────────────────── plantillas ─────────────────────────────
+describe('crearPlantillaFirma', () => {
+  it('sin canEdit: error y nada escrito', async () => {
+    m.rol = 'auditor'
+    const bytes = await pdfValido()
+    const r = await crearPlantillaFirma('Reglamento', 'x.pdf', bytes, sha(bytes))
+    expect(r.ok).toBe(false)
+    expect(doble.escriturasHechas()).toEqual([])
+    expect(almacen.subidas).toEqual([])
+  })
+
+  it('sin alcance sobre toda la empresa: error y nada escrito', async () => {
+    m.alcance = 'equipo'
+    const bytes = await pdfValido()
+    const r = await crearPlantillaFirma('Reglamento', 'x.pdf', bytes, sha(bytes))
+    expect(r).toEqual(expect.objectContaining({ ok: false }))
+    expect(doble.escriturasHechas()).toEqual([])
+    expect(almacen.subidas).toEqual([])
+  })
+
+  it('en consolidado: el motivo, sin subir ni escribir', async () => {
+    m.consolidado = true
+    const bytes = await pdfValido()
+    expect(await crearPlantillaFirma('Reglamento', 'x.pdf', bytes, sha(bytes)))
+      .toEqual({ ok: false, error: CONSOLIDADO })
+    expect(almacen.subidas).toEqual([])
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('rechaza lo que no es un PDF, uno corrupto y uno de más de 10 MB', async () => {
+    const texto = new TextEncoder().encode('hola, no soy un pdf')
+    expect((await crearPlantillaFirma('R', 'x.pdf', texto, sha(texto))).ok).toBe(false)
+
+    const roto = new TextEncoder().encode('%PDF-1.7 esto no se puede abrir')
+    expect((await crearPlantillaFirma('R', 'x.pdf', roto, sha(roto))).ok).toBe(false)
+
+    const grande = new Uint8Array(10 * 1024 * 1024 + 1)
+    grande.set(new TextEncoder().encode('%PDF-'))
+    expect((await crearPlantillaFirma('R', 'x.pdf', grande, sha(grande))).ok).toBe(false)
+
+    expect(almacen.subidas).toEqual([])
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it.each(['../otra/robo.pdf', '/etc/robo.pdf', 'a\b.pdf', ''])('una ruta de forma rara (%s) se rechaza', async (ruta) => {
+    const bytes = await pdfValido()
+    expect((await crearPlantillaFirma('R', ruta, bytes, sha(bytes))).ok).toBe(false)
+    expect(almacen.subidas).toEqual([])
+  })
+
+  it('rechaza un nombre vacío', async () => {
+    const bytes = await pdfValido()
+    expect((await crearPlantillaFirma('   ', 'x.pdf', bytes, sha(bytes))).ok).toBe(false)
+    expect(almacen.subidas).toEqual([])
+  })
+
+  it('un sha256 del cliente que no coincide con los bytes: error, nada subido', async () => {
+    const bytes = await pdfValido()
+    const r = await crearPlantillaFirma('R', 'x.pdf', bytes, 'f'.repeat(64))
+    expect(r.ok).toBe(false)
+    expect(almacen.subidas).toEqual([])
+  })
+
+  it('sube con una ruta que decide el servidor y guarda el hash calculado acá', async () => {
+    cargar('rrhh_plantillas_firma', [])
+    const bytes = await pdfValido()
+    const r = await crearPlantillaFirma('Reglamento', 'carpeta-ajena/robo.pdf', bytes, sha(bytes))
+    expect(r.ok).toBe(true)
+
+    const [subida] = almacen.subidas
+    expect(subida!.bucket).toBe('rrhh-firmas')
+    expect(subida!.path).toMatch(/^plantillas\/emp-mpl\/[0-9a-f-]{36}\.pdf$/)
+    expect(subida!.path).not.toContain('robo')
+    expect(subida!.contentType).toBe('application/pdf')
+    expect(subida!.upsert).not.toBe(true)
+
+    const [alta] = doble.de('rrhh_plantillas_firma', 'insert')
+    expect(alta!.payload).toEqual(expect.objectContaining({
+      empresa_id: MPL, nombre: 'Reglamento', storage_path: subida!.path, sha256: sha(bytes), version: 1, activa: true,
+    }))
+  })
+
+  it('la versión es la mayor anterior del mismo nombre + 1, y desactiva las previas DESPUÉS de insertar', async () => {
+    cargar('rrhh_plantillas_firma', [{ id: 'p1', version: 1 }, { id: 'p2', version: 2 }])
+    const bytes = await pdfValido()
+    const r = await crearPlantillaFirma('Reglamento', 'x.pdf', bytes, sha(bytes))
+    expect(r.ok).toBe(true)
+
+    const [alta] = doble.de('rrhh_plantillas_firma', 'insert')
+    expect((alta!.payload as { version: number }).version).toBe(3)
+
+    const bajas = doble.de('rrhh_plantillas_firma', 'update')
+    expect(bajas).toHaveLength(2)
+    for (const b of bajas) expect(b.payload).toEqual({ activa: false })
+    expect(posicion('rrhh_plantillas_firma', 'insert')).toBeLessThan(posicion('rrhh_plantillas_firma', 'update'))
+  })
+
+  it('si falla el insert, el objeto subido se borra', async () => {
+    cargar('rrhh_plantillas_firma', [])
+    doble.escrituras.set('rrhh_plantillas_firma', { data: null, error: { message: 'boom' } })
+    const bytes = await pdfValido()
+    const r = await crearPlantillaFirma('Reglamento', 'x.pdf', bytes, sha(bytes))
+    expect(r.ok).toBe(false)
+    expect(almacen.borrados).toEqual([almacen.subidas[0]!.path])
+  })
+})
+
+// ───────────────────────────── crear solicitud ─────────────────────────────
+describe('crearSolicitudFirma', () => {
+  it('sin canEdit: error y nada escrito ni enviado', async () => {
+    m.rol = 'auditor'
+    expect((await crearSolicitudFirma(ANA, PLANTILLA)).ok).toBe(false)
+    expect(doble.escriturasHechas()).toEqual([])
+    expect(m.enviar).not.toHaveBeenCalled()
+  })
+
+  it('en consolidado: el motivo de motivoSinEmpresaActiva', async () => {
+    m.consolidado = true
+    expect(await crearSolicitudFirma(ANA, PLANTILLA)).toEqual({ ok: false, error: CONSOLIDADO })
+    expect(doble.escriturasHechas()).toEqual([])
+    expect(m.enviar).not.toHaveBeenCalled()
+  })
+
+  it('una persona de otra empresa no pasa', async () => {
+    cargar('employees', [])
+    expect(await crearSolicitudFirma(ANA, PLANTILLA)).toEqual({ ok: false, error: FUERA })
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('sin correo personal: error que lo dice, y nada escrito', async () => {
+    cargar('employees', [persona({ correo_personal: null })])
+    const r = await crearSolicitudFirma(ANA, PLANTILLA)
+    expect(r.ok).toBe(false)
+    expect((r as { error: string }).error).toContain('correo personal')
+    expect(doble.escriturasHechas()).toEqual([])
+    expect(m.enviar).not.toHaveBeenCalled()
+  })
+
+  it('el correo personal igual al corporativo tampoco sirve', async () => {
+    cargar('employees', [persona({ correo_personal: 'ANA@mpl.hn' })])
+    const r = await crearSolicitudFirma(ANA, PLANTILLA)
+    expect(r.ok).toBe(false)
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('sin FIRMA_URL_BASE falla nombrando la variable, antes de crear nada', async () => {
+    delete process.env.FIRMA_URL_BASE
+    const r = await crearSolicitudFirma(ANA, PLANTILLA)
+    expect(r.ok).toBe(false)
+    expect((r as { error: string }).error).toContain('FIRMA_URL_BASE')
+    expect(doble.escriturasHechas()).toEqual([])
+    expect(m.enviar).not.toHaveBeenCalled()
+  })
+
+  it.each(['ftp://portal.mpl.hn', 'portal.mpl.hn', 'javascript:alert(1)', '   '])(
+    'una FIRMA_URL_BASE que no es http(s) (%s) falla igual',
+    async (valor) => {
+      process.env.FIRMA_URL_BASE = valor
+      const r = await crearSolicitudFirma(ANA, PLANTILLA)
+      expect(r.ok).toBe(false)
+      expect((r as { error: string }).error).toContain('FIRMA_URL_BASE')
+      expect(doble.escriturasHechas()).toEqual([])
+    },
+  )
+
+  it('la plantilla que no existe o está fuera del ámbito: error', async () => {
+    cargar('rrhh_plantillas_firma', [])
+    expect((await crearSolicitudFirma(ANA, PLANTILLA)).ok).toBe(false)
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('una plantilla ya reemplazada (inactiva) no se pide', async () => {
+    cargar('rrhh_plantillas_firma', [{ ...PLANTILLA_FILA, activa: false }])
+    const r = await crearSolicitudFirma(ANA, PLANTILLA)
+    expect(r.ok).toBe(false)
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('crea con token_hash, copia la plantilla y manda el correo al correo PERSONAL', async () => {
+    const r = await crearSolicitudFirma(ANA, PLANTILLA)
+    expect(r.ok).toBe(true)
+
+    const [alta] = doble.de('rrhh_solicitudes_firma', 'insert')
+    const p = alta!.payload as Record<string, unknown>
+    expect(p).toEqual(expect.objectContaining({
+      empresa_id: MPL,
+      employee_id: ANA,
+      estado: 'pendiente',
+      plantilla_nombre: 'Reglamento interno',
+      plantilla_storage_path: 'plantillas/emp-mpl/abc.pdf',
+      plantilla_sha256: 'a'.repeat(64),
+      plantilla_version: 2,
+      creada_por_email: 'rrhh@mpl.hn',
+      proceso_tarea_id: null,
+    }))
+    expect(p.token_hash).toMatch(HEX64)
+    expect(Date.parse(p.caduca_el as string)).toBeGreaterThan(Date.now() + 6 * 86400_000)
+
+    expect(m.enviar).toHaveBeenCalledTimes(1)
+    const { correo, enlace, token } = correoEnviado()
+    expect(correo.to).toBe('ana.perez@gmail.com')
+    expect(enlace.startsWith(`${BASE}/firmar/`)).toBe(true)
+    // El hash guardado es el del token que viajó en el correo.
+    expect(hashToken(token)).toBe(p.token_hash)
+  })
+
+  it('FIRMA_URL_BASE con barra final no duplica la barra', async () => {
+    process.env.FIRMA_URL_BASE = `${BASE}///`
+    await crearSolicitudFirma(ANA, PLANTILLA)
+    expect(correoEnviado().enlace.startsWith(`${BASE}/firmar/`)).toBe(true)
+  })
+
+  it('el token en claro no está en ninguna escritura ni en lo que devuelve', async () => {
+    const r = await crearSolicitudFirma(ANA, PLANTILLA)
+    const { token } = correoEnviado()
+    expect(token.length).toBeGreaterThan(30)
+    expect(JSON.stringify(doble.escriturasHechas())).not.toContain(token)
+    expect(JSON.stringify(doble.anotaciones)).not.toContain(token)
+    expect(JSON.stringify(r)).not.toContain(token)
+  })
+
+  it('una solicitud pendiente VENCIDA por fecha se marca vencida ANTES de insertar la nueva', async () => {
+    cargar('rrhh_solicitudes_firma', [{ id: 'viejo', estado: 'pendiente', caduca_el: pasado() }])
+    const r = await crearSolicitudFirma(ANA, PLANTILLA)
+    expect(r.ok).toBe(true)
+
+    const [baja] = doble.de('rrhh_solicitudes_firma', 'update')
+    expect(baja!.payload).toEqual({ estado: 'vencida' })
+    expect(baja!.filtros).toContain('eq:id=viejo')
+    // Solo si sigue pendiente: si alguien la firmó entre la lectura y la escritura, no se pisa.
+    expect(baja!.filtros).toContain('eq:estado=pendiente')
+    expect(posicion('rrhh_solicitudes_firma', 'update')).toBeLessThan(posicion('rrhh_solicitudes_firma', 'insert'))
+  })
+
+  it('una pendiente todavía VIGENTE bloquea: ya hay una solicitud pendiente', async () => {
+    cargar('rrhh_solicitudes_firma', [{ id: 'vigente', estado: 'pendiente', caduca_el: futuro() }])
+    const r = await crearSolicitudFirma(ANA, PLANTILLA)
+    expect(r.ok).toBe(false)
+    expect((r as { error: string }).error).toMatch(/pendiente/i)
+    expect(doble.escriturasHechas()).toEqual([])
+    expect(m.enviar).not.toHaveBeenCalled()
+  })
+
+  it('si el índice único salta (23505) por una carrera, el error es amable y no se manda nada', async () => {
+    doble.escrituras.set('rrhh_solicitudes_firma', {
+      data: null,
+      error: { message: 'duplicate key value violates unique constraint "rrhh_solicitudes_firma_una_pendiente_uq"', code: '23505' } as never,
+    })
+    const r = await crearSolicitudFirma(ANA, PLANTILLA)
+    expect(r.ok).toBe(false)
+    expect((r as { error: string }).error).toMatch(/ya hay una solicitud pendiente/i)
+    expect((r as { error: string }).error).not.toContain('rrhh_solicitudes_firma_una_pendiente_uq')
+    expect(m.enviar).not.toHaveBeenCalled()
+  })
+
+  it('si el correo falla, la fila queda y la acción lo dice y menciona reenviar', async () => {
+    m.enviar.mockResolvedValue({ error: 'Resend rechazó el envío: dominio no verificado' })
+    const r = await crearSolicitudFirma(ANA, PLANTILLA)
+    expect(r.ok).toBe(false)
+    const error = (r as { error: string }).error
+    expect(error).toMatch(/reenv/i)
+    expect(error).toContain('dominio no verificado')
+    expect(doble.de('rrhh_solicitudes_firma', 'insert')).toHaveLength(1)
+    // La fila no se borra ni se anula: reenviar emite un token nuevo.
+    expect(doble.de('rrhh_solicitudes_firma', 'delete')).toEqual([])
+    expect(doble.de('rrhh_solicitudes_firma', 'update')).toEqual([])
+    const { token } = correoEnviado()
+    expect(error).not.toContain(token)
+  })
+
+  describe('con tarea de proceso', () => {
+    it('una tarea que no es de esta persona, o que no es de firma, no sirve', async () => {
+      cargar('rrhh_proceso_tareas', [{ clase: 'firma', proceso: { employee_id: 'otra-persona' } }])
+      expect((await crearSolicitudFirma(ANA, PLANTILLA, TAREA)).ok).toBe(false)
+      cargar('rrhh_proceso_tareas', [{ clase: 'subida', proceso: { employee_id: ANA } }])
+      expect((await crearSolicitudFirma(ANA, PLANTILLA, TAREA)).ok).toBe(false)
+      cargar('rrhh_proceso_tareas', [])
+      expect((await crearSolicitudFirma(ANA, PLANTILLA, TAREA)).ok).toBe(false)
+      expect(doble.escriturasHechas()).toEqual([])
+    })
+
+    it('la tarea de la persona queda ligada a la solicitud', async () => {
+      cargar('rrhh_proceso_tareas', [{ clase: 'firma', proceso: { employee_id: ANA } }])
+      expect((await crearSolicitudFirma(ANA, PLANTILLA, TAREA)).ok).toBe(true)
+      const [alta] = doble.de('rrhh_solicitudes_firma', 'insert')
+      expect((alta!.payload as { proceso_tarea_id: string }).proceso_tarea_id).toBe(TAREA)
+    })
+  })
+})
+
+// ───────────────────────────── reenviar ─────────────────────────────
+describe('reenviarSolicitudFirma', () => {
+  beforeEach(() => {
+    cargar('rrhh_solicitudes_firma', [solicitudFila()])
+  })
+
+  it('sin canEdit: error y nada escrito', async () => {
+    m.rol = 'auditor'
+    expect((await reenviarSolicitudFirma(SOLICITUD)).ok).toBe(false)
+    expect(doble.escriturasHechas()).toEqual([])
+    expect(m.enviar).not.toHaveBeenCalled()
+  })
+
+  it('en consolidado: el motivo', async () => {
+    m.consolidado = true
+    expect(await reenviarSolicitudFirma(SOLICITUD)).toEqual({ ok: false, error: CONSOLIDADO })
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('una solicitud que no existe o es de otra empresa: error', async () => {
+    cargar('rrhh_solicitudes_firma', [])
+    expect((await reenviarSolicitudFirma(SOLICITUD)).ok).toBe(false)
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('una persona fuera del ámbito: error', async () => {
+    cargar('employees', [])
+    expect(await reenviarSolicitudFirma(SOLICITUD)).toEqual({ ok: false, error: FUERA })
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it.each(['firmada', 'anulada'])('una solicitud %s no se reenvía', async (estado) => {
+    cargar('rrhh_solicitudes_firma', [solicitudFila({ estado })])
+    expect((await reenviarSolicitudFirma(SOLICITUD)).ok).toBe(false)
+    expect(doble.escriturasHechas()).toEqual([])
+    expect(m.enviar).not.toHaveBeenCalled()
+  })
+
+  it('sin FIRMA_URL_BASE falla nombrándola y no anula la solicitud anterior', async () => {
+    delete process.env.FIRMA_URL_BASE
+    const r = await reenviarSolicitudFirma(SOLICITUD)
+    expect((r as { error: string }).error).toContain('FIRMA_URL_BASE')
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('sin correo personal no anula nada', async () => {
+    cargar('employees', [persona({ correo_personal: '' })])
+    const r = await reenviarSolicitudFirma(SOLICITUD)
+    expect((r as { error: string }).error).toContain('correo personal')
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('anula la vigente, inserta una nueva con otro token_hash y el viejo deja de servir', async () => {
+    const r = await reenviarSolicitudFirma(SOLICITUD)
+    expect(r.ok).toBe(true)
+
+    const [baja] = doble.de('rrhh_solicitudes_firma', 'update')
+    expect(baja!.payload).toEqual({ estado: 'anulada' })
+    expect(baja!.filtros).toContain(`eq:id=${SOLICITUD}`)
+    expect(baja!.filtros).toContain('eq:estado=pendiente')
+
+    const [alta] = doble.de('rrhh_solicitudes_firma', 'insert')
+    const p = alta!.payload as Record<string, unknown>
+    expect(p.token_hash).toMatch(HEX64)
+    expect(p.token_hash).not.toBe('b'.repeat(64))
+    expect(p).toEqual(expect.objectContaining({
+      employee_id: ANA, empresa_id: MPL, estado: 'pendiente', creada_por_email: 'rrhh@mpl.hn',
+      plantilla_nombre: 'Reglamento interno', plantilla_storage_path: 'plantillas/emp-mpl/abc.pdf',
+      plantilla_sha256: 'a'.repeat(64), plantilla_version: 2,
+    }))
+    // La anulación va ANTES: si no, el índice único de pendientes bloquearía el insert.
+    expect(posicion('rrhh_solicitudes_firma', 'update')).toBeLessThan(posicion('rrhh_solicitudes_firma', 'insert'))
+
+    const { correo, enlace, token } = correoEnviado()
+    expect(correo.to).toBe('ana.perez@gmail.com')
+    expect(enlace.startsWith(`${BASE}/firmar/`)).toBe(true)
+    expect(hashToken(token)).toBe(p.token_hash)
+    expect(JSON.stringify(doble.anotaciones)).not.toContain(token)
+    expect(JSON.stringify(r)).not.toContain(token)
+  })
+
+  it('una pendiente ya vencida por fecha se marca vencida (no anulada)', async () => {
+    cargar('rrhh_solicitudes_firma', [solicitudFila({ caduca_el: pasado() })])
+    expect((await reenviarSolicitudFirma(SOLICITUD)).ok).toBe(true)
+    const [baja] = doble.de('rrhh_solicitudes_firma', 'update')
+    expect(baja!.payload).toEqual({ estado: 'vencida' })
+  })
+
+  it('una ya marcada vencida se reemite sin tocarla otra vez', async () => {
+    cargar('rrhh_solicitudes_firma', [solicitudFila({ estado: 'vencida' })])
+    expect((await reenviarSolicitudFirma(SOLICITUD)).ok).toBe(true)
+    expect(doble.de('rrhh_solicitudes_firma', 'update')).toEqual([])
+    expect(doble.de('rrhh_solicitudes_firma', 'insert')).toHaveLength(1)
+  })
+
+  it('conserva la tarea de proceso de la solicitud original', async () => {
+    cargar('rrhh_solicitudes_firma', [solicitudFila({ proceso_tarea_id: TAREA })])
+    await reenviarSolicitudFirma(SOLICITUD)
+    const [alta] = doble.de('rrhh_solicitudes_firma', 'insert')
+    expect((alta!.payload as { proceso_tarea_id: string }).proceso_tarea_id).toBe(TAREA)
+  })
+
+  it('si el correo falla, la nueva queda y el error dice que se puede reenviar de nuevo', async () => {
+    m.enviar.mockResolvedValue({ error: 'No se pudo contactar al servicio de correo' })
+    const r = await reenviarSolicitudFirma(SOLICITUD)
+    expect(r.ok).toBe(false)
+    expect((r as { error: string }).error).toMatch(/reenv/i)
+    expect(doble.de('rrhh_solicitudes_firma', 'insert')).toHaveLength(1)
+    expect(doble.de('rrhh_solicitudes_firma', 'delete')).toEqual([])
+  })
+
+  it('un 23505 al insertar da el error amable', async () => {
+    cargar('rrhh_solicitudes_firma', [solicitudFila({ estado: 'vencida' })])
+    doble.escrituras.set('rrhh_solicitudes_firma', {
+      data: null, error: { message: 'duplicate key', code: '23505' } as never,
+    })
+    const r = await reenviarSolicitudFirma(SOLICITUD)
+    expect((r as { error: string }).error).toMatch(/ya hay una solicitud pendiente/i)
+    expect(m.enviar).not.toHaveBeenCalled()
+  })
+})
+
+// ───────────────────────────── anular ─────────────────────────────
+describe('anularSolicitudFirma', () => {
+  beforeEach(() => {
+    cargar('rrhh_solicitudes_firma', [solicitudFila()])
+  })
+
+  it('sin canEdit: error y nada escrito', async () => {
+    m.rol = 'auditor'
+    expect((await anularSolicitudFirma(SOLICITUD)).ok).toBe(false)
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('en consolidado: el motivo', async () => {
+    m.consolidado = true
+    expect(await anularSolicitudFirma(SOLICITUD)).toEqual({ ok: false, error: CONSOLIDADO })
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('una pendiente pasa a anulada, acotada a que siga pendiente', async () => {
+    expect(await anularSolicitudFirma(SOLICITUD)).toEqual({ ok: true })
+    const [baja] = doble.de('rrhh_solicitudes_firma', 'update')
+    expect(baja!.payload).toEqual({ estado: 'anulada' })
+    expect(baja!.filtros).toContain(`eq:id=${SOLICITUD}`)
+    expect(baja!.filtros).toContain('eq:estado=pendiente')
+    expect(baja!.filtros).toContain(`eq:empresa_id=${MPL}`)
+  })
+
+  it.each(['firmada', 'vencida', 'anulada'])('una %s no se anula', async (estado) => {
+    cargar('rrhh_solicitudes_firma', [solicitudFila({ estado })])
+    expect((await anularSolicitudFirma(SOLICITUD)).ok).toBe(false)
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('una solicitud que no existe en el ámbito: error', async () => {
+    cargar('rrhh_solicitudes_firma', [])
+    expect((await anularSolicitudFirma(SOLICITUD)).ok).toBe(false)
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('una persona fuera del ámbito: error', async () => {
+    cargar('employees', [])
+    expect(await anularSolicitudFirma(SOLICITUD)).toEqual({ ok: false, error: FUERA })
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+})
+
+// ───────────────────────────── bandeja ─────────────────────────────
+describe('getBandejaFirmas', () => {
+  const fila = (extra: Record<string, unknown>) => ({
+    id: 's', employee_id: ANA, plantilla_nombre: 'Reglamento', plantilla_version: 1, estado: 'pendiente',
+    caduca_el: futuro(), created_at: '2026-12-01T10:00:00Z', creada_por_email: 'rrhh@mpl.hn',
+    proceso_tarea_id: null, empleado: { first_name: 'Ana', last_name: 'Pérez' }, ...extra,
+  })
+
+  it('calcula el estado efectivo: una pendiente pasada de fecha se ve vencida', async () => {
+    cargar('rrhh_solicitudes_firma', [
+      fila({ id: 'a', caduca_el: pasado() }),
+      fila({ id: 'b' }),
+      fila({ id: 'c', estado: 'firmada', caduca_el: pasado() }),
+    ])
+    const r = await getBandejaFirmas(ambitoUna(MPL), alcanceTodos())
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.filas.map(f => [f.id, f.estado])).toEqual([['a', 'vencida'], ['b', 'pendiente'], ['c', 'firmada']])
+    expect(r.filas[0]).toEqual(expect.objectContaining({
+      empleado: 'Ana Pérez', documento: 'Reglamento', version: 1, creadaPor: 'rrhh@mpl.hn',
+    }))
+  })
+
+  it('es de solo lectura y va acotada por empresa', async () => {
+    cargar('rrhh_solicitudes_firma', [fila({})])
+    await getBandejaFirmas(ambitoUna(MPL), alcanceTodos())
+    expect(doble.escriturasHechas()).toEqual([])
+    const [lectura] = doble.de('rrhh_solicitudes_firma', 'select')
+    expect(lectura!.filtros).toContain(`eq:empresa_id=${MPL}`)
+  })
+
+  it('con alcance de equipo solo salen las personas que alcanza', async () => {
+    cargar('rrhh_solicitudes_firma', [fila({ id: 'mia', employee_id: ANA }), fila({ id: 'ajena', employee_id: 'otro-id-2' })])
+    const r = await getBandejaFirmas(ambitoUna(MPL), alcanceEquipo([ANA]))
+    expect(r.ok && r.filas.map(f => f.id)).toEqual(['mia'])
+  })
+
+  it('un error de lectura se devuelve, no se traga', async () => {
+    cargar('rrhh_solicitudes_firma', [], { message: 'caído' })
+    expect((await getBandejaFirmas(ambitoUna(MPL), alcanceTodos())).ok).toBe(false)
+  })
+})
+
+// ───────────────────────────── estructura ─────────────────────────────
+describe('estructura de lib/firma/actions.ts', () => {
+  const fuente = readFileSync('lib/firma/actions.ts', 'utf8')
+
+  it('es un archivo de server actions', () => {
+    expect(fuente.trimStart().startsWith("'use server'")).toBe(true)
+  })
+
+  it('NO exporta la bandeja: recibiría un ámbito que mandaría el cliente (la fuga H2)', () => {
+    expect(fuente).not.toMatch(/export (async )?function getBandejaFirmas/)
+  })
+
+  it('el token en claro no se escribe en consola', () => {
+    const codigo = fuente.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/[^\n]*$/gm, '')
+    for (const linea of codigo.split('\n').filter(l => /console\./.test(l))) {
+      expect(linea, 'un console.* menciona el token o el enlace').not.toMatch(/token|enlace/i)
+    }
+  })
+})

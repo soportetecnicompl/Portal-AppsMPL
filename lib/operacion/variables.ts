@@ -146,6 +146,16 @@ export const VARIABLES: readonly Variable[] = [
       'No hay error ni registro: el correo llega, sin enlace.',
   },
   {
+    nombre: 'FIRMA_URL_BASE',
+    origen: 'persona',
+    siFalta: 'degrada',
+    lee: 'lib/firma/server.ts',
+    rompe:
+      'Sin ella RRHH no puede pedir firmas: crear o reenviar una solicitud falla con el nombre de ' +
+      'la variable (a propósito no hay suplente: el enlace es una credencial). Va la URL del portal ' +
+      'completa, con https://.',
+  },
+  {
     nombre: 'VERCEL_PROJECT_PRODUCTION_URL',
     origen: 'plataforma',
     siFalta: 'degrada',
@@ -355,6 +365,7 @@ function leerDelProceso(): Record<string, string | undefined> {
     RESEND_API_KEY: process.env.RESEND_API_KEY,
     CORREO_REMITENTE: process.env.CORREO_REMITENTE,
     NEXTAUTH_URL: process.env.NEXTAUTH_URL,
+    FIRMA_URL_BASE: process.env.FIRMA_URL_BASE,
     CRON_SECRET: process.env.CRON_SECRET,
     IT_MANAGER_WEBHOOK_URL: process.env.IT_MANAGER_WEBHOOK_URL,
     IT_MANAGER_WEBHOOK_TOKEN: process.env.IT_MANAGER_WEBHOOK_TOKEN,
