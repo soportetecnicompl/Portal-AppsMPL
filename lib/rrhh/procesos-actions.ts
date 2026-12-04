@@ -80,6 +80,7 @@ async function asegurarChecklist(
       obligatoria: p.obligatoria,
       bloquea_cierre: p.bloquea_cierre,
       ticket_type: p.ticket_type,
+      tipo_documento: p.tipo_documento,
     })),
     { onConflict: 'proceso_id,clave', ignoreDuplicates: true },
   )
@@ -314,6 +315,7 @@ async function tareaDelAlcance(
  * Las otras dos clases se rechazan con el motivo, no con un "no se puede":
  *   derivada → se comprueba contra el inventario; marcarla sería la casilla que miente.
  *   ticket   → se cierra cerrando el ticket en la cola de IT.
+ *   subida   → se cierra subiendo el documento; firma → cuando la persona firma.
  *
  * La base además lo impide para las derivadas (hay un CHECK), así que esto es la puerta y el CHECK
  * es la red — igual que el índice único de los procesos.
@@ -333,6 +335,19 @@ export async function completarTarea(tareaId: string, notas = ''): Promise<Resul
     return {
       ok: false,
       error: `"${ctx.titulo}" se cierra resolviendo su ticket en la cola de IT, no marcándola acá.`,
+    }
+  }
+
+  if (ctx.clase === 'subida') {
+    return {
+      ok: false,
+      error: `"${ctx.titulo}" se cierra subiendo el documento en el expediente de la persona, no marcándola acá.`,
+    }
+  }
+  if (ctx.clase === 'firma') {
+    return {
+      ok: false,
+      error: `"${ctx.titulo}" se cierra cuando la persona firma el documento, no marcándola acá.`,
     }
   }
 

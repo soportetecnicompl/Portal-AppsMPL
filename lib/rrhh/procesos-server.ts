@@ -88,12 +88,14 @@ export interface FilaPlantilla {
   obligatoria: boolean
   bloquea_cierre: boolean
   ticket_type: string
+  /** Qué documento pide la tarea de subida o de firma; null en las demás. */
+  tipo_documento: string | null
 }
 
 export async function getPlantilla(tipo: Proceso['tipo']): Promise<FilaPlantilla[]> {
   const { data, error } = await getSupabase()
     .from('rrhh_plantilla_tareas')
-    .select('carril,clase,clave,titulo,orden,obligatoria,bloquea_cierre,ticket_type')
+    .select('carril,clase,clave,titulo,orden,obligatoria,bloquea_cierre,ticket_type,tipo_documento')
     .eq('tipo_proceso', tipo)
     .eq('activo', true)
     .order('orden')
@@ -118,12 +120,19 @@ export async function getPlantilla(tipo: Proceso['tipo']): Promise<FilaPlantilla
 export async function getRealidad(ambito: Ambito, employeeId: string): Promise<Realidad> {
   const db = clienteConAmbito(ambito)
 
-  const [equipos, licencias] = await Promise.all([
+  const [equipos, licencias, documentos] = await Promise.all([
     db.tabla('assets', 'id,type,brand,model,serie,purchase_price')
       .eq('assigned_to_id', employeeId)
       .neq('status', 'retired'),
     db.tabla('license_assignments', 'license_id,licencia:licenses(id,name,cost_per_unit,billing_cycle)')
       .eq('employee_id', employeeId),
+    // Los documentos que cumplen una tarea de subida. `rrhh_documentos` no se borra de forma lógica
+    // (el borrado es físico), así que "con documento" es "existe una fila". Se acota por persona y no
+    // por los ids de las tareas del proceso porque las tareas se leen en paralelo y no se conocen acá;
+    // el motor busca por id de tarea, así que un id de otro proceso de la misma persona no estorba.
+    db.tabla('rrhh_documentos', 'proceso_tarea_id')
+      .eq('employee_id', employeeId)
+      .not('proceso_tarea_id', 'is', null),
   ])
 
   // Un fallo de estas consultas NO puede devolver una realidad vacía: "sin equipos asignados" es
@@ -131,6 +140,8 @@ export async function getRealidad(ambito: Ambito, employeeId: string): Promise<R
   // todo". Es el mismo motivo por el que el padrón lanza en vez de devolver lista vacía.
   if (equipos.error) throw new Error(`No se pudo leer el inventario de equipos: ${equipos.error.message}`)
   if (licencias.error) throw new Error(`No se pudieron leer las licencias asignadas: ${licencias.error.message}`)
+  // Mismo criterio: sin leer los documentos, una tarea de subida figuraría pendiente por un error de red.
+  if (documentos.error) throw new Error(`No se pudieron leer los documentos del proceso: ${documentos.error.message}`)
 
   type FilaAsset = {
     id: string; type: string; brand: string; model: string | null
@@ -160,9 +171,13 @@ export async function getRealidad(ambito: Ambito, employeeId: string): Promise<R
           billing_cycle: l.licencia!.billing_cycle as 'monthly' | 'annual',
         }),
       })),
-    // Los documentos y las firmas todavía no se leen acá: los llena la Task 4. Mientras tanto
-    // quedan vacíos, así que las tareas de subida y firma figuran pendientes (nunca falsamente hechas).
-    tareasConDocumento: [],
+    tareasConDocumento: [
+      ...new Set(
+        ((documentos.data ?? []) as unknown as { proceso_tarea_id: string }[]).map(d => d.proceso_tarea_id),
+      ),
+    ],
+    // Las firmas las lee el PR 3. Mientras tanto queda vacío: las tareas de firma figuran pendientes
+    // (nunca falsamente hechas).
     tareasFirmadas: [],
   }
 }
