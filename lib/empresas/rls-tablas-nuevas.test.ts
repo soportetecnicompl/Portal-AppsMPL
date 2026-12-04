@@ -181,14 +181,14 @@ describe('toda tabla nueva trae RLS, revoke y grant', () => {
     // Sin esto, todo lo de abajo pasaría por vacío el día que cambie el nombre del directorio o la
     // forma de escribir un `create table`. Es el molde de no-vacuidad de motor/pureza.test.ts.
     expect(MIGRACIONES.length).toBeGreaterThan(50)
-    expect(CREADA_EN.size).toBe(82)
+    expect(CREADA_EN.size).toBe(84)
   })
 
-  it('el corte parte las tablas en 50 viejas y 32 nuevas', () => {
+  it('el corte parte las tablas en 50 viejas y 34 nuevas', () => {
     // Conteos EXACTOS y no `>=`: una tabla nueva sin declarar tiene que romper este test. El plan
     // decía 31 viejas; eran 50, y ese número nunca se había comprobado contra las migraciones.
     expect(viejas.length, 'cambió el conteo de tablas anteriores al corte').toBe(50)
-    expect(nuevas.length, 'se creó (o se borró) una tabla desde el corte').toBe(32)
+    expect(nuevas.length, 'se creó (o se borró) una tabla desde el corte').toBe(34)
   })
 
   it('las 50 viejas declaradas son exactamente las 50 que existen, con su archivo', () => {

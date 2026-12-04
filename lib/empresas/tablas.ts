@@ -137,6 +137,10 @@ export const TABLAS_CON_EMPRESA = [
   'rrhh_plantillas_firma',
   'rrhh_solicitudes_firma',
   'rrhh_firmas',
+  // Hoja de responsabilidad de equipos: qué equipos cubre cada solicitud de firma. Entra con su
+  // `empresa_id` NOT NULL por 20261205000000_hoja_equipos.sql. `rrhh_plantillas_documento` NO entra:
+  // es un catálogo global de texto (una plantilla para todas las empresas), como `rrhh_plantilla_tareas`.
+  'rrhh_solicitud_equipos',
 ] as const
 
 /**
@@ -227,6 +231,7 @@ const IDENTIDAD_DE_LA_TABLA: Record<TablaConEmpresa, Identidad> = {
   rrhh_plantillas_firma: ID,
   rrhh_solicitudes_firma: ID,
   rrhh_firmas: ID,
+  rrhh_solicitud_equipos: ID,
 }
 
 /** La columna por la que se identifica una fila de la tabla, o LANZA si la tabla no tiene una. */
