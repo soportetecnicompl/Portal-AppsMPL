@@ -17,6 +17,28 @@ const ALTO_FIRMA = 120
 
 interface Palabra { texto: string; fuente: PDFFont; ancho: number }
 
+/** Parte el texto en líneas que caben en `max`; una palabra más ancha se corta por caracteres. */
+function envolver(texto: string, font: PDFFont, size: number, max: number): string[] {
+  const lineas: string[] = []
+  let actual = ''
+  const ancho = (t: string) => font.widthOfTextAtSize(t, size)
+  for (const palabra of texto.split(/\s+/).filter(Boolean)) {
+    const prueba = actual ? `${actual} ${palabra}` : palabra
+    if (ancho(prueba) <= max) { actual = prueba; continue }
+    if (actual) { lineas.push(actual); actual = '' }
+    let resto = palabra
+    while (ancho(resto) > max) {
+      let n = resto.length - 1
+      while (n > 1 && ancho(resto.slice(0, n)) > max) n--
+      lineas.push(resto.slice(0, n))
+      resto = resto.slice(n)
+    }
+    actual = resto
+  }
+  if (actual || !lineas.length) lineas.push(actual)
+  return lineas
+}
+
 export async function renderizarHoja(args: {
   titulo: string
   bloques: BloqueHoja[]
@@ -88,19 +110,8 @@ export async function renderizarHoja(args: {
     y -= 8
   }
 
-  function linea(texto: string, opts: { x?: number; font?: PDFFont; size?: number; color?: ReturnType<typeof rgb> } = {}) {
-    const font = opts.font ?? normal
-    const size = opts.size ?? TAM
-    const x = opts.x ?? MARGEN
-    let t = seguro(texto)
-    // Nunca se sale del ancho útil: recorta con puntos suspensivos.
-    while (t.length > 4 && font.widthOfTextAtSize(t, size) > A4[0] - MARGEN - x) t = t.slice(0, -4) + '...'
-    asegurar(INTERLINEA)
-    pagina.drawText(t, { x, y: y - size, size, font, color: opts.color ?? TINTA })
-    y -= INTERLINEA
-  }
-
   function equipos(lista: EquipoHoja[]) {
+    const sangria = MARGEN + 18
     lista.forEach((e, i) => {
       const accesorios = e.accesorios.length ? e.accesorios.join(', ') : 'Ninguno'
       const filas: [string, string][] = [
@@ -113,22 +124,33 @@ export async function renderizarHoja(args: {
       const asignado = e.asignadoEl && /^\d{4}-\d{2}-\d{2}$/.test(e.asignadoEl)
         ? ` · Asignado el ${e.asignadoEl.split('-').reverse().join('/')}` : ''
       const gris = `Etiqueta IT ${e.etiquetaIt.trim() || VACIO}${asignado}`
-      // Todo el equipo en la misma página.
-      asegurar(INTERLINEA * (filas.length + 1) + 8)
-      const sangria = MARGEN + 18
-      filas.forEach(([rotulo, valor], j) => {
-        if (j === 0) {
-          pagina.drawText(`${i + 1}.`, { x: MARGEN, y: y - TAM, size: TAM, font: negrita, color: TINTA })
-        }
+      // Se envuelve todo antes de dibujar para reservar el alto real del bloque.
+      const armadas = filas.map(([rotulo, valor]) => {
         const etiqueta = seguro(`${rotulo}: `)
         const ancho = negrita.widthOfTextAtSize(etiqueta, TAM)
-        pagina.drawText(etiqueta, { x: sangria, y: y - TAM, size: TAM, font: negrita, color: TINTA })
-        let t = seguro(valor)
-        while (t.length > 4 && normal.widthOfTextAtSize(t, TAM) > A4[0] - MARGEN - sangria - ancho) t = t.slice(0, -4) + '...'
-        pagina.drawText(t, { x: sangria + ancho, y: y - TAM, size: TAM, font: normal, color: TINTA })
-        y -= INTERLINEA
+        return { etiqueta, ancho, lineas: envolver(seguro(valor), normal, TAM, A4[0] - MARGEN - sangria - ancho) }
       })
-      linea(gris, { x: sangria, size: 9, color: GRIS })
+      const lineasGris = envolver(seguro(gris), normal, 9, A4[0] - MARGEN - sangria)
+      const total = armadas.reduce((a, f) => a + f.lineas.length, 0) + lineasGris.length
+      const alto = INTERLINEA * total + 6
+      // El bloque no se parte salvo que solo él exceda una página; entonces sigue en la siguiente.
+      if (alto <= A4[1] - MARGEN * 2) asegurar(alto)
+      armadas.forEach((f, j) => {
+        f.lineas.forEach((texto, k) => {
+          asegurar(INTERLINEA)
+          if (j === 0 && k === 0) {
+            pagina.drawText(`${i + 1}.`, { x: MARGEN, y: y - TAM, size: TAM, font: negrita, color: TINTA })
+          }
+          if (k === 0) pagina.drawText(f.etiqueta, { x: sangria, y: y - TAM, size: TAM, font: negrita, color: TINTA })
+          pagina.drawText(texto, { x: sangria + f.ancho, y: y - TAM, size: TAM, font: normal, color: TINTA })
+          y -= INTERLINEA
+        })
+      })
+      for (const texto of lineasGris) {
+        asegurar(INTERLINEA)
+        pagina.drawText(texto, { x: sangria, y: y - 9, size: 9, font: normal, color: GRIS })
+        y -= INTERLINEA
+      }
       y -= 6
     })
     y -= 4

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { PDFDocument } from 'pdf-lib'
+import { PDFDocument, PDFName, PDFArray, PDFRawStream, decodePDFRawStream } from 'pdf-lib'
 import { renderizarHoja } from './hoja-equipos-pdf'
 import type { BloqueHoja, DatosHoja, EquipoHoja } from './hoja-equipos'
 
@@ -23,6 +23,21 @@ function bloques(): BloqueHoja[] {
     { tipo: 'equipos' },
     { tipo: 'parrafo', segmentos: [{ texto: 'Fin del texto.', negrita: false }] },
   ]
+}
+
+// Texto dibujado en una página: pdf-lib escribe cada Tj como cadena hexadecimal WinAnsi.
+function textoPagina(doc: PDFDocument, i: number): string {
+  const c = doc.getPage(i).node.lookup(PDFName.of('Contents'))
+  const flujos = c instanceof PDFArray ? c.asArray().map((r) => doc.context.lookup(r)) : [c]
+  const crudo = flujos.map((f) => Buffer.from(decodePDFRawStream(f as PDFRawStream).decode()).toString('latin1')).join('\n')
+  return [...crudo.matchAll(/<([0-9A-Fa-f]+)>\s*Tj/g)]
+    .map((m) => Buffer.from(m[1], 'hex').toString('latin1').replace(/\x97/g, '—'))
+    .join('\n')
+}
+
+async function textoTodo(bytes: Uint8Array): Promise<{ doc: PDFDocument; paginas: string[] }> {
+  const doc = await PDFDocument.load(bytes)
+  return { doc, paginas: doc.getPages().map((_, i) => textoPagina(doc, i)) }
 }
 
 async function render(equipos: EquipoHoja[]) {
@@ -58,5 +73,45 @@ describe('renderizarHoja', () => {
       const doc = await PDFDocument.load(await render(Array.from({ length: n }, () => equipo())))
       expect(doc.getPageCount()).toBeGreaterThanOrEqual(1)
     }
+  })
+
+  it('envuelve los accesorios largos sin recortar ningún nombre', async () => {
+    const nombres = Array.from({ length: 8 }, (_, i) => `Accesorio${i}X`)
+    const largos = nombres.map((n) => `${n} Logitech Inalambrico Ergonomico Modelo Especial`)
+    const { paginas } = await textoTodo(await render([equipo({ accesorios: largos })]))
+    const todo = paginas.join('\n').replace(/\n/g, ' ')
+    for (const n of nombres) expect(todo).toContain(n)
+    expect(todo).toContain('Especial')
+    expect(todo).not.toContain('...')
+  })
+
+  it('corta por caracteres una palabra más ancha que la página', async () => {
+    const serie = 'X'.repeat(200)
+    const { paginas } = await textoTodo(await render([equipo({ serie })]))
+    expect(paginas.join('').replace(/\n/g, '').match(/X/g)?.length).toBe(200)
+  })
+
+  it('la firma pasa sola a una página nueva cuando no cabe', async () => {
+    let hallado = false
+    for (let n = 1; n <= 12 && !hallado; n++) {
+      const { doc, paginas } = await textoTodo(await render(Array.from({ length: n }, () => equipo())))
+      if (doc.getPageCount() === 2 && paginas[1].includes('Firma del Empleado')) {
+        hallado = true
+        expect(paginas[0]).not.toContain('Firma del Empleado')
+        expect(paginas[1]).toContain('Firma de Encargado')
+      }
+    }
+    expect(hallado).toBe(true)
+  })
+
+  it('dibuja — para vacíos y ? para el emoji, conservando la ñ', async () => {
+    const { paginas } = await textoTodo(await render([
+      equipo({ marca: 'Dell 💻 ñandú', modelo: '', serie: '', etiquetaIt: '' }),
+    ]))
+    const t = paginas.join('\n')
+    expect(t).toContain('Modelo: ')
+    expect(t).toContain('—')
+    expect(t).toContain('Dell ? ñandú')
+    expect(t).toContain('Etiqueta IT —')
   })
 })
