@@ -192,9 +192,9 @@ describe('DocumentosDrop: avisos', () => {
     soltar(zonaDe(), [pdf()])
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^subir$/i })) })
 
-    expect(screen.getAllByText('No tienes permiso sobre este colaborador').length).toBeGreaterThan(0)
+    expect(within(screen.getByRole('alert')).getByText('No tienes permiso sobre este colaborador')).toBeTruthy()
     await act(async () => { vi.advanceTimersByTime(6000) })
-    expect(screen.getAllByText('No tienes permiso sobre este colaborador').length).toBeGreaterThan(0)
+    expect(within(screen.getByRole('alert')).getByText('No tienes permiso sobre este colaborador')).toBeTruthy()
 
     fireEvent.click(screen.getAllByRole('button', { name: /^cerrar$/i })[0])
     // El aviso se cierra; el error de la fila (con Reintentar) permanece.
@@ -233,11 +233,64 @@ describe('DocumentosDrop: avisos', () => {
     await act(async () => { vi.advanceTimersByTime(2000) })
     soltar(zonaDe(), [pdf('b.pdf')])
     await subirUno()
-    expect(screen.getAllByText('Falló la segunda subida').length).toBeGreaterThan(0)
+    expect(within(screen.getByRole('alert')).getByText('Falló la segunda subida')).toBeTruthy()
 
     // 6 s desde el éxito: el temporizador viejo ya habría disparado.
     await act(async () => { vi.advanceTimersByTime(4000) })
-    expect(screen.getAllByText('Falló la segunda subida').length).toBeGreaterThan(0)
+    expect(within(screen.getByRole('alert')).getByText('Falló la segunda subida')).toBeTruthy()
+  })
+})
+
+describe('DocumentosDrop: Subir todos con la cola cambiando', () => {
+  function diferido() {
+    let resolver!: (v: unknown) => void
+    const promesa = new Promise(r => { resolver = r })
+    return { promesa, resolver }
+  }
+
+  it('una fila subida a mano durante el lote no se sube dos veces', async () => {
+    const espera = diferido()
+    const creadas: string[] = []
+    m.crearUrlSubida.mockImplementation(async (_e: string, nombre: string) => {
+      creadas.push(nombre)
+      if (nombre === 'a.pdf') await espera.promesa
+      return { ok: true, url: 'https://bucket/x', path: `p-${nombre}` }
+    })
+    m.registrarDocumento.mockResolvedValue({ ok: true })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200 }))
+    pintar()
+    soltar(zonaDe(), [pdf('a.pdf'), pdf('b.pdf')])
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /subir todos/i })) })
+    // El lote está detenido en a.pdf. El usuario sube b.pdf por su cuenta.
+    const filaB = screen.getAllByRole('listitem').find(f => within(f).queryByText('b.pdf'))!
+    await act(async () => { fireEvent.click(within(filaB).getByRole('button', { name: /^subir$/i })) })
+    await act(async () => { espera.resolver(undefined) })
+
+    expect(creadas.filter(n => n === 'b.pdf')).toHaveLength(1)
+    expect(creadas.filter(n => n === 'a.pdf')).toHaveLength(1)
+    expect(m.registrarDocumento).toHaveBeenCalledTimes(2)
+    expect(screen.queryAllByRole('listitem')).toHaveLength(0)
+  })
+
+  it('el tipo y el vencimiento editados durante el lote son los que se mandan', async () => {
+    const espera = diferido()
+    m.crearUrlSubida.mockImplementation(async (_e: string, nombre: string) => {
+      if (nombre === 'a.pdf') await espera.promesa
+      return { ok: true, url: 'https://bucket/x', path: `p-${nombre}` }
+    })
+    m.registrarDocumento.mockResolvedValue({ ok: true })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200 }))
+    pintar()
+    soltar(zonaDe(), [pdf('a.pdf'), pdf('b.pdf')])
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /subir todos/i })) })
+    const filaB = screen.getAllByRole('listitem').find(f => within(f).queryByText('b.pdf'))!
+    fireEvent.change(within(filaB).getByRole('combobox'), { target: { value: 'rtn' } })
+    fireEvent.change(within(filaB).getByLabelText(/vence/i), { target: { value: '2027-02-01' } })
+    await act(async () => { espera.resolver(undefined) })
+
+    expect(m.registrarDocumento).toHaveBeenCalledWith(EMP, expect.objectContaining({
+      nombreOriginal: 'b.pdf', tipo: 'rtn', fechaVencimiento: '2027-02-01',
+    }))
   })
 })
 

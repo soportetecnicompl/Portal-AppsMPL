@@ -61,7 +61,14 @@ export function DocumentosDrop({ employeeId, documentos, hoy, puedeEditar, puede
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [aviso, setAviso] = useState<{ msg: string; ok: boolean } | null>(null)
-  const [cola, setCola] = useState<ItemCola[]>([])
+  const [cola, setColaEstado] = useState<ItemCola[]>([])
+  // La cola vigente, siempre al día: `subirTodos` es asíncrono y dura varias filas, y lo que vio al
+  // hacer clic (la `cola` del render) queda viejo si el usuario edita, sube o quita una fila mientras tanto.
+  const colaRef = useRef<ItemCola[]>([])
+  const setCola = useCallback((f: (previa: ItemCola[]) => ItemCola[]) => {
+    colaRef.current = f(colaRef.current)
+    setColaEstado(colaRef.current)
+  }, [])
   const [arrastrando, setArrastrando] = useState(false)
   const [visor, setVisor] = useState<Documento | null>(null)
   const entrada = useRef<HTMLInputElement>(null)
@@ -120,7 +127,11 @@ export function DocumentosDrop({ employeeId, documentos, hoy, puedeEditar, puede
   }
 
   /** Sube una fila con el flujo de tres pasos. Devuelve si salió bien. */
-  async function subirItem(item: ItemCola): Promise<boolean> {
+  async function subirItem(id: string): Promise<boolean> {
+    // Se lee la fila VIGENTE: si ya no está (se subió o se quitó) o ya se está subiendo, no se repite,
+    // y el tipo y el vencimiento son los que tiene ahora, no los de cuando se pulsó Subir todos.
+    const item = colaRef.current.find(i => i.id === id)
+    if (!item || item.estado === 'subiendo') return false
     const { archivo } = item
     cambiar(item.id, { estado: 'subiendo', error: undefined })
 
@@ -164,7 +175,7 @@ export function DocumentosDrop({ employeeId, documentos, hoy, puedeEditar, puede
 
   /** En secuencia, no en paralelo: un fallo no tumba a las demás y el servidor no recibe una ráfaga. */
   async function subirTodos() {
-    for (const item of cola.filter(i => i.estado !== 'subiendo')) await subirItem(item)
+    for (const id of colaRef.current.map(i => i.id)) await subirItem(id)
   }
 
   async function abrir(documentoId: string) {
@@ -312,7 +323,7 @@ export function DocumentosDrop({ employeeId, documentos, hoy, puedeEditar, puede
                     </label>
                     <div className="flex items-center gap-1 sm:justify-end">
                       <Button tamano="tactil" disabled={item.estado === 'subiendo' || isPending}
-                        onClick={() => void subirItem(item)}>
+                        onClick={() => void subirItem(item.id)}>
                         {item.estado === 'subiendo' ? (
                           <><Loader2 className="w-4 h-4 animate-spin" strokeWidth={2} aria-hidden />Subiendo…</>
                         ) : item.estado === 'error' ? 'Reintentar' : 'Subir'}
