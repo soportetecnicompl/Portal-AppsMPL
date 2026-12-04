@@ -7,7 +7,6 @@ import { enviarCorreo } from '@/lib/correo'
 import { empresaParaEscribir, motivoSinEmpresaActiva } from '@/lib/empresas/ambito'
 import { clienteConAmbito, type ClienteConAmbito } from '@/lib/empresas/cliente'
 import { alcanzaA } from '@/lib/rrhh/alcance'
-import { empresaDelColaborador } from '@/lib/rrhh/empresa-del-colaborador'
 import { requireRrhhPerms, type ContextoRrhh } from '@/lib/rrhh/guard'
 import { validarCorreoPersonal } from '@/lib/rrhh/correo-personal'
 import { armarCorreoFirma } from './correo'
@@ -55,136 +54,190 @@ async function exigirPermiso(): Promise<{ ok: true; ctx: ContextoRrhh } | { ok: 
   return { ok: true, ctx }
 }
 
+interface FilaColaborador {
+  empresa_id: string | null
+  correo_personal: string | null
+  email: string
+  first_name: string
+}
+
 /**
  * Alcance y ÁMBITO sobre una persona: el alcance recorta de qué PERSONAS y no de qué EMPRESAS, así
- * que además se resuelve la persona leyendo `employees` por el ámbito (molde de `documentos-actions`).
- * Devuelve la empresa de la PERSONA: es con la que nace la solicitud. Un mismo mensaje para «fuera
- * de alcance» y «de otra empresa»: distinguirlos confirmaría que la persona existe.
+ * que además se resuelve la persona leyendo `employees` por el ámbito (el mismo corte que
+ * `empresaDelColaborador`, pero en UNA lectura que trae también el correo y el nombre: así no hay
+ * una segunda lectura que pueda ver otra fila). Devuelve la empresa de la PERSONA: es con la que
+ * nace la solicitud. Un mismo mensaje para «fuera de alcance» y «de otra empresa»: distinguirlos
+ * confirmaría que la persona existe.
  */
 async function exigirPersona(
   ctx: Contexto,
   employeeId: string,
-): Promise<{ ok: true; empresaId: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; empresaId: string; colaborador: FilaColaborador } | { ok: false; error: string }> {
   if (!alcanzaA(ctx.alcance, employeeId)) return { ok: false, error: FUERA }
-  const empresa = await empresaDelColaborador(clienteConAmbito(ctx.ambito), employeeId)
-  if (!empresa.ok) return { ok: false, error: FUERA }
-  return { ok: true, empresaId: empresa.empresaId }
+  const { data, error } = await clienteConAmbito(ctx.ambito)
+    .tabla('employees', 'empresa_id,correo_personal,email,first_name')
+    .eq('id', employeeId)
+    .maybeSingle()
+  if (error) return { ok: false, error: `No se pudo leer al colaborador: ${error.message}` }
+  const fila = data as FilaColaborador | null
+  if (!fila?.empresa_id) return { ok: false, error: FUERA }
+  return { ok: true, empresaId: fila.empresa_id, colaborador: fila }
 }
 
 // ───────────────────────────── plantillas ─────────────────────────────
 
 const MAX_PDF = 10 * 1024 * 1024
 const MAX_NOMBRE = 120
-const MAX_RUTA = 300
 const FIRMA_PDF = '%PDF-'
 
-/** La forma de la ruta que sugirió el navegador. NO se usa para guardar: solo se descartan las raras. */
-function formaValidaDeRuta(ruta: unknown): ruta is string {
-  return (
-    typeof ruta === 'string' &&
-    ruta.length > 0 &&
-    ruta.length <= MAX_RUTA &&
-    !/[\u0000-\u001f\\]/.test(ruta) &&
-    !ruta.startsWith('/') &&
-    !ruta.split('/').some(p => p === '..' || p === '')
-  )
-}
-
-function aBytes(entrada: unknown): Uint8Array | null {
-  if (entrada instanceof Uint8Array) return entrada
-  if (entrada instanceof ArrayBuffer) return new Uint8Array(entrada)
-  return null
-}
-
 /**
- * Sube una plantilla de PDF y la deja como la versión activa de su nombre.
- *
- * ── Por qué recibe los bytes y no usa el flujo de URL firmada de `documentos-actions` ──
- * El brief fija la firma `(nombre, storagePath, bytes, sha256)`. Recibir los bytes deja al SERVIDOR
- * ver el archivo completo antes de guardarlo: comprueba que es un PDF que `pdf-lib` abre, calcula
- * él mismo el hash y decide la ruta. Con el flujo de tres pasos el navegador sube directo al bucket
- * y el servidor solo podría verificar tamaño y tipo declarados, no el contenido. El precio es el
- * límite de cuerpo de una server action (1 MB por defecto en Next): ver el informe de la tarea.
- *
- * `storagePath` es lo que sugiere el cliente: se comprueba su forma y se IGNORA. La ruta real la
- * decide el servidor (`plantillas/<empresa>/<uuid>.pdf`); el `sha256` del cliente solo sirve para
- * detectar un archivo que se corrompió en el camino, nunca se guarda.
- *
- * ── El orden ──
- * 1. Se sube el objeto (ruta nueva, `upsert: false`). 2. Se inserta la versión nueva ACTIVA.
- * 3. Recién entonces se desactivan las anteriores: si algo falla en medio, nunca queda el nombre
- * sin una versión activa. Si el insert falla, el objeto se borra.
+ * Lo común a las dos acciones de plantillas: permiso, alcance sobre toda la empresa (igual que los
+ * Archivos de la empresa), empresa activa y nombre. Devuelve la empresa donde se escribe.
  */
-export async function crearPlantillaFirma(
-  nombre: string,
-  storagePath: string,
-  bytes: Uint8Array | ArrayBuffer,
-  sha256: string,
-): Promise<Resultado<{ id: string; version: number; aviso?: string }>> {
+async function exigirAdminPlantillas(nombre: unknown): Promise<
+  { ok: false; error: string } | { ok: true; ctx: ContextoRrhh; empresaId: string; nombre: string }
+> {
   const permiso = await exigirPermiso()
   if (!permiso.ok) return permiso
   const { ctx } = permiso
-
-  // Administrar plantillas es de quien ve toda la empresa (igual que los Archivos de la empresa).
   if (ctx.alcance.tipo !== 'todos') {
     return { ok: false, error: 'Administrar las plantillas de firma requiere alcance sobre toda la empresa' }
   }
   const sinEmpresa = motivoSinEmpresaActiva(ctx.ambito)
   if (sinEmpresa) return { ok: false, error: sinEmpresa }
-  const empresaId = empresaParaEscribir(ctx.ambito)
-
-  const nombreLimpio = typeof nombre === 'string' ? nombre.trim() : ''
-  if (!nombreLimpio) return { ok: false, error: 'Falta el nombre de la plantilla' }
-  if (nombreLimpio.length > MAX_NOMBRE) {
+  const limpio = typeof nombre === 'string' ? nombre.trim() : ''
+  if (!limpio) return { ok: false, error: 'Falta el nombre de la plantilla' }
+  if (limpio.length > MAX_NOMBRE) {
     return { ok: false, error: `El nombre de la plantilla no puede pasar de ${MAX_NOMBRE} caracteres` }
   }
-  if (!formaValidaDeRuta(storagePath)) return { ok: false, error: 'La ruta del archivo no tiene una forma válida' }
+  return { ok: true, ctx, empresaId: empresaParaEscribir(ctx.ambito), nombre: limpio }
+}
 
-  const contenido = aBytes(bytes)
-  if (!contenido || contenido.length === 0) return { ok: false, error: 'No llegó el archivo' }
-  if (contenido.length > MAX_PDF) return { ok: false, error: 'El PDF no puede pesar más de 10 MB' }
-  if (new TextDecoder('latin1').decode(contenido.subarray(0, FIRMA_PDF.length)) !== FIRMA_PDF) {
-    return { ok: false, error: 'El archivo no es un PDF' }
+/** La ruta que produce `crearUrlSubidaPlantilla`, y solo esa, dentro de la carpeta de ESTA empresa. */
+function rutaDePlantillaValida(ruta: unknown, empresaId: string): ruta is string {
+  if (typeof ruta !== 'string') return false
+  const [raiz, empresa, archivo, sobra] = ruta.split('/')
+  return (
+    sobra === undefined &&
+    raiz === 'plantillas' &&
+    empresa === empresaId &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.pdf$/.test(archivo ?? '')
+  )
+}
+
+/**
+ * Paso 1 de la subida de una plantilla: una URL firmada de subida para una ruta que decide el
+ * SERVIDOR (`plantillas/<empresa>/<uuid>.pdf`, en el bucket `rrhh-firmas`).
+ *
+ * ── Por qué el flujo de tres pasos y no recibir los bytes ──
+ * Como en `documentos-actions`: el archivo no atraviesa el servidor de Next, así que no hay límite
+ * de cuerpo de una server action (1 MB en Next, ~4,5 MB en Vercel) y los 10 MB del bucket se
+ * pueden alcanzar. El precio: el servidor recibe después una ruta que el cliente pudo manipular, y
+ * `registrarPlantillaFirma` no se fía del objeto hasta haberlo descargado y mirado.
+ */
+export async function crearUrlSubidaPlantilla(
+  nombre: string,
+): Promise<Resultado<{ path: string; url: string; token: string }>> {
+  const exigido = await exigirAdminPlantillas(nombre)
+  if (!exigido.ok) return exigido
+
+  const path = `plantillas/${exigido.empresaId}/${randomUUID()}.pdf`
+  const { data, error } = await getSupabase().storage.from(BUCKET_FIRMAS).createSignedUploadUrl(path)
+  if (error || !data) {
+    return { ok: false, error: `No se pudo preparar la subida: ${error?.message ?? 'sin datos'}` }
   }
+  return { ok: true, path, url: data.signedUrl, token: data.token }
+}
 
-  const hash = createHash('sha256').update(contenido).digest('hex')
-  if (typeof sha256 !== 'string' || sha256.trim().toLowerCase() !== hash) {
-    return { ok: false, error: 'El archivo cambió durante la subida: vuelve a intentarlo' }
-  }
+/**
+ * Paso 3: registra la plantilla subida y la deja como la versión activa de su nombre.
+ *
+ * Nada de lo que declara el cliente cuenta salvo el path, y ese se re-valida: tiene que ser EXACTAMENTE
+ * la forma que produce `crearUrlSubidaPlantilla` y colgar de la carpeta de ESTA empresa (otra empresa
+ * o una ruta rara se rechaza SIN tocar el bucket: no es un objeto nuestro). Después el servidor baja el
+ * objeto y lo mira él: tamaño, firma `%PDF-`, que `pdf-lib` lo abra y tenga páginas, y calcula el
+ * sha256 con los bytes que bajó. Cualquier fallo borra el objeto subido.
+ *
+ * Un path que ya tiene fila se rechaza antes de bajar nada y SIN borrar: ese objeto es una plantilla
+ * registrada, y borrarlo por un segundo intento dejaría una plantilla sin archivo.
+ *
+ * ── El orden ──
+ * Se inserta la versión nueva ACTIVA y recién entonces se desactivan las anteriores: si algo falla en
+ * medio, nunca queda el nombre sin una versión activa.
+ */
+export async function registrarPlantillaFirma(
+  nombre: string,
+  path: string,
+): Promise<Resultado<{ id: string; version: number; aviso?: string }>> {
+  const exigido = await exigirAdminPlantillas(nombre)
+  if (!exigido.ok) return exigido
+  const { ctx, empresaId } = exigido
 
-  try {
-    const pdf = await PDFDocument.load(contenido, { updateMetadata: false })
-    if (pdf.getPageCount() === 0) return { ok: false, error: 'El PDF no tiene páginas' }
-  } catch {
-    return { ok: false, error: 'El PDF está dañado, protegido con contraseña o no se puede abrir' }
+  if (!rutaDePlantillaValida(path, empresaId)) {
+    return { ok: false, error: 'La ruta del archivo no es una de las que preparó el sistema para esta empresa' }
   }
 
   const db = clienteConAmbito(ctx.ambito)
+  const sb = getSupabase()
+  // Desde acá el objeto es nuestro y se borra si algo sale mal.
+  const descartar = async () => {
+    const { error } = await sb.storage.from(BUCKET_FIRMAS).remove([path])
+    if (error) console.error('[firma] plantilla no registrada y objeto sin borrar:', error.message)
+  }
+
+  const { data: yaRegistrada, error: errorRuta } = await db
+    .tabla('rrhh_plantillas_firma', 'id')
+    .eq('storage_path', path)
+    .maybeSingle()
+  if (errorRuta) return { ok: false, error: `No se pudo comprobar la ruta: ${errorRuta.message}` }
+  if (yaRegistrada) return { ok: false, error: 'Ese archivo ya está registrado como plantilla' }
+
+  const bajada = await sb.storage.from(BUCKET_FIRMAS).download(path)
+  if (bajada.error || !bajada.data) {
+    return { ok: false, error: 'No se encontró el archivo subido: vuelve a intentarlo' }
+  }
+  if (bajada.data.size === 0 || bajada.data.size > MAX_PDF) {
+    await descartar()
+    return { ok: false, error: bajada.data.size === 0 ? 'El archivo está vacío' : 'El PDF no puede pesar más de 10 MB' }
+  }
+  const contenido = new Uint8Array(await bajada.data.arrayBuffer())
+  if (new TextDecoder('latin1').decode(contenido.subarray(0, FIRMA_PDF.length)) !== FIRMA_PDF) {
+    await descartar()
+    return { ok: false, error: 'El archivo no es un PDF' }
+  }
+  try {
+    const pdf = await PDFDocument.load(contenido, { updateMetadata: false })
+    if (pdf.getPageCount() === 0) {
+      await descartar()
+      return { ok: false, error: 'El PDF no tiene páginas' }
+    }
+  } catch {
+    await descartar()
+    return { ok: false, error: 'El PDF está dañado, protegido con contraseña o no se puede abrir' }
+  }
+  // El hash lo calcula el servidor con lo que bajó: es el que después se estampa como «original».
+  const hash = createHash('sha256').update(contenido).digest('hex')
+
   const { data: previas, error: errorLectura } = await db
     .tabla('rrhh_plantillas_firma', 'id,version,activa')
-    .eq('nombre', nombreLimpio)
-  if (errorLectura) return { ok: false, error: `No se pudieron leer las versiones anteriores: ${errorLectura.message}` }
+    .eq('nombre', exigido.nombre)
+  if (errorLectura) {
+    await descartar()
+    return { ok: false, error: `No se pudieron leer las versiones anteriores: ${errorLectura.message}` }
+  }
   const anteriores = (previas ?? []) as { id: string; version: number; activa?: boolean }[]
   const version = anteriores.reduce((mayor, f) => Math.max(mayor, f.version), 0) + 1
 
-  const ruta = `plantillas/${empresaId}/${randomUUID()}.pdf`
-  const sb = getSupabase()
-  const { error: errorSubida } = await sb.storage
-    .from(BUCKET_FIRMAS)
-    .upload(ruta, contenido, { contentType: 'application/pdf', upsert: false })
-  if (errorSubida) return { ok: false, error: `No se pudo guardar el archivo: ${errorSubida.message}` }
-
   const alta = await db.insertarEnEmpresa('rrhh_plantillas_firma', empresaId, {
-    nombre: nombreLimpio, storage_path: ruta, sha256: hash, version, activa: true,
+    nombre: exigido.nombre, storage_path: path, sha256: hash, version, activa: true,
   })
   const creada = alta.data[0] as { id: string } | undefined
   if (alta.error || !creada) {
-    // Sin fila no hay quién apunte al objeto: se borra en vez de dejar un huérfano.
-    const { error: errorBorrado } = await sb.storage.from(BUCKET_FIRMAS).remove([ruta])
-    if (errorBorrado) console.error('[firma] plantilla no registrada y objeto sin borrar:', errorBorrado.message)
     if (alta.codigo === '23505') {
+      // Otra petición registró ese path o esa versión a la vez: el objeto puede ser el de ELLA.
       return { ok: false, error: 'Otra persona subió esa plantilla al mismo tiempo: vuelve a intentarlo' }
     }
+    await descartar()
     return { ok: false, error: `No se pudo registrar la plantilla: ${alta.error ?? 'sin datos'}` }
   }
 
@@ -214,18 +267,10 @@ interface Persona {
   nombre: string
 }
 
-/** El correo personal de la persona (validado) y su nombre, leídos POR el ámbito. */
-async function leerPersona(
-  db: ClienteConAmbito,
-  employeeId: string,
-): Promise<{ ok: true; persona: Persona } | { ok: false; error: string }> {
-  const { data, error } = await db
-    .tabla('employees', 'correo_personal,email,first_name')
-    .eq('id', employeeId)
-    .maybeSingle()
-  if (error) return { ok: false, error: `No se pudo leer al colaborador: ${error.message}` }
-  const fila = data as { correo_personal: string | null; email: string; first_name: string } | null
-  if (!fila) return { ok: false, error: FUERA }
+/** El correo personal de la persona, validado (sin él no se pide la firma), y su nombre. */
+function destinatario(
+  fila: FilaColaborador,
+): { ok: true; persona: Persona } | { ok: false; error: string } {
   const correo = validarCorreoPersonal(fila.correo_personal ?? '', fila.email ?? '')
   if (!correo.ok) return { ok: false, error: correo.error }
   return { ok: true, persona: { correo: correo.correo, nombre: fila.first_name ?? '' } }
@@ -243,6 +288,10 @@ interface CopiaPlantilla {
  *
  * Quien llama ya dejó libre el índice único (marcó o anuló lo anterior). Si el insert aun así choca
  * (otra petición se adelantó) devuelve el error amable. Si el correo falla, la fila se queda.
+ *
+ * `cerroAnterior`: quien llama acaba de anular o vencer la solicitud anterior (un reenvío). Si el
+ * insert falla entonces, la persona se queda SIN enlace válido y el mensaje tiene que decirlo: ni el
+ * «ya hay una pendiente» del índice único (sería falso: la anterior ya está cerrada) ni un genérico.
  */
 async function emitir(
   ctx: Contexto,
@@ -252,6 +301,7 @@ async function emitir(
   copia: CopiaPlantilla,
   procesoTareaId: string | null,
   base: string,
+  cerroAnterior = false,
 ): Promise<Resultado<{ id: string; enviadoA: string }>> {
   const { token, hash } = generarToken()
   const caduca = caducaEl(new Date())
@@ -269,11 +319,19 @@ async function emitir(
     creada_por_email: ctx.email,
   })
   const creada = alta.data[0] as { id: string } | undefined
+  // Con insert fallido o no, la lista de la bandeja puede haber cambiado (se cerró la anterior).
+  revalidar()
   if (alta.error || !creada) {
+    if (cerroAnterior) {
+      return {
+        ok: false,
+        error: 'No se pudo emitir el enlace nuevo y el anterior ya no sirve: la persona se quedó sin ' +
+          'ningún enlace válido. Crea una solicitud nueva desde la bandeja de firmas.',
+      }
+    }
     if (alta.codigo === '23505') return { ok: false, error: YA_HAY_PENDIENTE }
     return { ok: false, error: `No se pudo crear la solicitud: ${alta.error ?? 'sin datos'}` }
   }
-  revalidar()
 
   const envio = await enviarCorreo(armarCorreoFirma({
     nombre: persona.nombre,
@@ -295,9 +353,10 @@ async function emitir(
 /**
  * Pide la firma de una plantilla a una persona y le manda el enlace a su correo personal.
  *
- * Con `procesoTareaId` la solicitud cumple esa tarea: se comprueba que sea de ESTA persona y de
- * clase `firma` (mismo molde que `tareaDeSubida`). La plantilla tiene que estar activa: una versión
- * reemplazada no se vuelve a pedir.
+ * Con `procesoTareaId` la solicitud cumple esa tarea: se comprueba que sea de ESTA persona, de
+ * clase `firma` y que su plantilla sea la que se pide (misma `nombre`: la tarea puede apuntar a una
+ * versión ya reemplazada, y entonces se pide la versión ACTIVA de ese nombre). Sin tarea, la
+ * plantilla tiene que estar activa: una versión reemplazada no se vuelve a pedir.
  */
 export async function crearSolicitudFirma(
   employeeId: string,
@@ -318,23 +377,29 @@ export async function crearSolicitudFirma(
   if (!base.ok) return base
 
   const db = clienteConAmbito(ctx.ambito)
-  const destino = await leerPersona(db, employeeId)
+  const destino = destinatario(persona.colaborador)
   if (!destino.ok) return destino
 
-  const { data: dp, error: errorPlantilla } = await db
-    .tabla('rrhh_plantillas_firma', 'id,nombre,storage_path,sha256,version,activa')
-    .eq('id', plantillaId)
-    .maybeSingle()
-  if (errorPlantilla) return { ok: false, error: `No se pudo leer la plantilla: ${errorPlantilla.message}` }
-  const plantilla = dp as { nombre: string; storage_path: string; sha256: string; version: number; activa: boolean } | null
-  if (!plantilla) return { ok: false, error: 'Esa plantilla no existe o está fuera de tu ámbito' }
-  if (!plantilla.activa) {
-    return { ok: false, error: 'Esa plantilla ya fue reemplazada por una versión nueva: usa la versión vigente' }
-  }
+  const pedida = await leerPlantilla(db, { id: plantillaId })
+  if (!pedida.ok) return pedida
+  let plantilla = pedida.plantilla
 
   if (procesoTareaId) {
     const tarea = await tareaDeFirma(db, employeeId, procesoTareaId)
     if (!tarea.ok) return tarea
+    // La tarea pide UN documento: el que se firma tiene que ser ése (por nombre, no por versión).
+    const deLaTarea = await leerPlantilla(db, { id: tarea.plantillaId })
+    if (!deLaTarea.ok || deLaTarea.plantilla.nombre !== plantilla.nombre) {
+      return { ok: false, error: 'Esa tarea pide otro documento: la plantilla no corresponde a la tarea' }
+    }
+    if (!plantilla.activa) {
+      const vigente = await leerPlantilla(db, { nombreActivo: plantilla.nombre })
+      if (!vigente.ok) return vigente
+      plantilla = vigente.plantilla
+    }
+  }
+  if (!plantilla.activa) {
+    return { ok: false, error: 'Esa plantilla ya fue reemplazada por una versión nueva: usa la versión vigente' }
   }
 
   const libre = await liberarPendientes(db, employeeId, plantilla.storage_path, procesoTareaId ?? null)
@@ -347,24 +412,50 @@ export async function crearSolicitudFirma(
   )
 }
 
+interface FilaPlantilla {
+  id: string
+  nombre: string
+  storage_path: string
+  sha256: string
+  version: number
+  activa: boolean
+}
+
+/** Una plantilla leída POR el ámbito: por id, o la versión ACTIVA más nueva de un nombre. */
+async function leerPlantilla(
+  db: ClienteConAmbito,
+  cual: { id: string } | { nombreActivo: string },
+): Promise<{ ok: true; plantilla: FilaPlantilla } | { ok: false; error: string }> {
+  const base = db.tabla('rrhh_plantillas_firma', 'id,nombre,storage_path,sha256,version,activa')
+  const q = 'id' in cual
+    ? base.eq('id', cual.id)
+    : base.eq('nombre', cual.nombreActivo).eq('activa', true).order('version', { ascending: false }).limit(1)
+  const { data, error } = await q.maybeSingle()
+  if (error) return { ok: false, error: `No se pudo leer la plantilla: ${error.message}` }
+  if (!data) return { ok: false, error: 'Esa plantilla no existe o está fuera de tu ámbito' }
+  return { ok: true, plantilla: data as FilaPlantilla }
+}
+
 /** La tarea, leída POR el ámbito: de esta persona y de clase `firma`. Un solo mensaje para ambos casos. */
 async function tareaDeFirma(
   db: ClienteConAmbito,
   employeeId: string,
   tareaId: string,
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<{ ok: true; plantillaId: string } | { ok: false; error: string }> {
   const { data, error } = await db
-    .tabla('rrhh_proceso_tareas', 'clase,proceso:rrhh_procesos(employee_id)')
+    .tabla('rrhh_proceso_tareas', 'clase,plantilla_firma_id,proceso:rrhh_procesos(employee_id)')
     .eq('id', tareaId)
     .maybeSingle()
   if (error) return { ok: false, error: `No se pudo leer la tarea: ${error.message}` }
   type Proceso = { employee_id: string }
-  const fila = data as { clase: string; proceso: Proceso | Proceso[] | null } | null
+  const fila = data as {
+    clase: string; plantilla_firma_id: string | null; proceso: Proceso | Proceso[] | null
+  } | null
   const proceso = Array.isArray(fila?.proceso) ? fila?.proceso[0] : fila?.proceso
-  if (!fila || proceso?.employee_id !== employeeId || fila.clase !== 'firma') {
+  if (!fila || proceso?.employee_id !== employeeId || fila.clase !== 'firma' || !fila.plantilla_firma_id) {
     return { ok: false, error: 'Esa tarea no existe, no es de este colaborador o no pide una firma' }
   }
-  return { ok: true }
+  return { ok: true, plantillaId: fila.plantilla_firma_id }
 }
 
 /**
@@ -474,9 +565,10 @@ export async function reenviarSolicitudFirma(
 
   const base = urlBaseFirma()
   if (!base.ok) return base
-  const destino = await leerPersona(db, vieja.employee_id)
+  const destino = destinatario(persona.colaborador)
   if (!destino.ok) return destino
 
+  let cerroAnterior = false
   if (vieja.estado === 'pendiente') {
     // Vigente → anulada; ya pasada de fecha → vencida. Acotado a que siga pendiente.
     const nuevoEstado = estadoEfectivo(vieja, new Date()) === 'pendiente' ? 'anulada' : 'vencida'
@@ -484,6 +576,7 @@ export async function reenviarSolicitudFirma(
       'rrhh_solicitudes_firma', vieja.id, { estado: nuevoEstado }, 'Esa solicitud', { estado: 'pendiente' },
     )
     if (error) return { ok: false, error: `No se pudo cerrar la solicitud anterior: ${error}` }
+    cerroAnterior = true
   }
 
   return emitir(
@@ -494,7 +587,7 @@ export async function reenviarSolicitudFirma(
       sha256: vieja.plantilla_sha256,
       version: vieja.plantilla_version,
     },
-    vieja.proceso_tarea_id, base.base,
+    vieja.proceso_tarea_id, base.base, cerroAnterior,
   )
 }
 

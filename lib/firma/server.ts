@@ -38,6 +38,20 @@ export function urlBaseFirma(): { ok: true; base: string } | { ok: false; error:
       error: 'FIRMA_URL_BASE debe ser una URL http(s) sin usuario, parámetros ni fragmento',
     }
   }
+  // El enlace es una credencial: por http viajaría en claro. En producción solo https; fuera de ella,
+  // http únicamente hacia la propia máquina (desarrollo).
+  if (url.protocol === 'http:') {
+    const enProduccion = process.env.NODE_ENV === 'production'
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+    if (enProduccion || !local) {
+      return {
+        ok: false,
+        error: enProduccion
+          ? 'FIRMA_URL_BASE debe ser https:// en producción: el enlace de firma es una credencial'
+          : 'FIRMA_URL_BASE solo puede ser http:// si apunta a localhost o 127.0.0.1; en cualquier otro caso usa https://',
+      }
+    }
+  }
   return { ok: true, base: crudo.replace(/\/+$/, '') }
 }
 
