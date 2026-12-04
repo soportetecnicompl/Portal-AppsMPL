@@ -111,7 +111,10 @@ export function AccionesCuentaGoogle({
       alExito?.()
 
       const data = res.data as
-        { contrasena?: string; codigos?: string[]; correo?: string; correoFicha?: string; generada?: boolean } | undefined
+        {
+          contrasena?: string; codigos?: string[]; correo?: string; correoFicha?: string; generada?: boolean
+          enviadoA?: string; avisoCorreo?: string
+        } | undefined
 
       // §4.4: una contraseña que escribió el operador NO se le muestra de vuelta con el aviso de
       // "guardala, no se vuelve a ver": ya la sabe, y el aviso pierde fuerza para cuando importa.
@@ -120,14 +123,23 @@ export function AccionesCuentaGoogle({
 
       // §7.1: si la cuenta se creó con un correo distinto al de la ficha, el portal PIERDE el
       // vínculo con la cuenta que acaba de crear. No se arregla solo: se dice.
+      const avisos: string[] = []
       if (data?.correoFicha && data.correo) {
-        setAviso(
+        avisos.push(
           `La cuenta se creó como ${data.correo}, pero la ficha del empleado dice ${data.correoFicha}. ` +
           'Mientras no coincidan, el portal no va a encontrar esta cuenta: la ficha va a seguir diciendo ' +
           'que no tiene cuenta y la cuenta va a aparecer en «Cuentas sin empleado». Corregí el correo en ' +
           'la ficha del empleado, o el de la cuenta en admin.google.com, para enlazarlos.',
         )
       }
+
+      // El alta manda los accesos al correo personal. Si salieron, el servidor NO devuelve la
+      // contraseña (abajo no hay secreto que mostrar); si no, vuelve en pantalla con el motivo.
+      if (data?.enviadoA) avisos.push(`Los accesos se enviaron a ${data.enviadoA}.`)
+      if (data?.avisoCorreo) {
+        avisos.push(`${data.avisoCorreo} Copiá la contraseña de abajo y pasásela a la persona.`)
+      }
+      if (avisos.length > 0) setAviso(avisos.join(' '))
 
       if (data?.contrasena && !esSecreto) setAviso(`Contraseña restablecida para ${data.correo}.`)
 

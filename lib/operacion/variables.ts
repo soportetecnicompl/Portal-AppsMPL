@@ -156,6 +156,16 @@ export const VARIABLES: readonly Variable[] = [
       'completa, con https://.',
   },
   {
+    nombre: 'ACCESOS_INCLUIR_ENLACE_PORTAL',
+    origen: 'persona',
+    siFalta: 'opcional',
+    lee: 'lib/it-manager/correo-accesos.ts',
+    rompe:
+      'Apagada por defecto: el correo con los accesos de Google al correo personal sale SIN enlace ' +
+      'al portal. Con el valor exacto «true» lo incluye, tomando la raíz de FIRMA_URL_BASE (si esa ' +
+      'falta o es inválida, el correo sale sin enlace igual).',
+  },
+  {
     nombre: 'VERCEL_PROJECT_PRODUCTION_URL',
     origen: 'plataforma',
     siFalta: 'degrada',
@@ -366,6 +376,7 @@ function leerDelProceso(): Record<string, string | undefined> {
     CORREO_REMITENTE: process.env.CORREO_REMITENTE,
     NEXTAUTH_URL: process.env.NEXTAUTH_URL,
     FIRMA_URL_BASE: process.env.FIRMA_URL_BASE,
+    ACCESOS_INCLUIR_ENLACE_PORTAL: process.env.ACCESOS_INCLUIR_ENLACE_PORTAL,
     CRON_SECRET: process.env.CRON_SECRET,
     IT_MANAGER_WEBHOOK_URL: process.env.IT_MANAGER_WEBHOOK_URL,
     IT_MANAGER_WEBHOOK_TOKEN: process.env.IT_MANAGER_WEBHOOK_TOKEN,
