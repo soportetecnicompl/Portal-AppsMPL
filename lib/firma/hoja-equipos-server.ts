@@ -149,19 +149,26 @@ export async function solicitarHojaEquipos(
   assetIds: string[],
   opciones: { reenviar?: boolean } = {},
 ): Promise<RespuestaHoja> {
+  // Entre la subida del PDF y la creación de la solicitud, `descartar` borra el PDF: una excepción
+  // en ese tramo no deja un huérfano en Storage.
+  const limpieza: Limpieza = { descartar: null }
   try {
-    return await solicitar(ctx, employeeId, assetIds, opciones.reenviar === true)
+    return await solicitar(ctx, employeeId, assetIds, opciones.reenviar === true, limpieza)
   } catch (e) {
     console.error('[firma] hoja de equipos:', e instanceof Error ? e.message : e)
+    if (limpieza.descartar) await limpieza.descartar()
     return error(ERROR_GENERICO)
   }
 }
+
+interface Limpieza { descartar: (() => Promise<void>) | null }
 
 async function solicitar(
   ctx: Contexto,
   employeeId: string,
   assetIdsCrudos: string[],
   reenviar: boolean,
+  limpieza: Limpieza,
 ): Promise<RespuestaHoja> {
   const pedidos = [...new Set((assetIdsCrudos ?? []).filter(i => typeof i === 'string' && i.trim()))]
   if (pedidos.length === 0) return { estado: 'no_aplica' }
@@ -175,28 +182,59 @@ async function solicitar(
   if (!persona?.empresa_id) return error('Esa persona no existe o está fuera de tu ámbito')
   const empresaId = persona.empresa_id
 
-  // ── Los equipos pedidos y sus accesorios ──
-  const le = await db.tabla('assets', COLUMNAS_EQUIPO)
-    .in('id', pedidos).eq('assigned_to_id', employeeId).neq('status', 'retired').eq('empresa_id', empresaId)
-  if (le.error) return error(`No se pudieron leer los equipos: ${le.error.message}`)
-  const validos = ((le.data ?? []) as FilaEquipo[]).filter(a => esDeLaPersona(a, employeeId, empresaId))
-  const idsValidos = new Set(validos.map(a => a.id))
-  // Un hijo cuyo principal también va en la hoja se imprime dentro de él; si no, es un equipo más.
-  const candidatos = validos
-    .filter(a => !a.parent_id || !idsValidos.has(a.parent_id))
-    .sort((a, b) => pedidos.indexOf(a.id) - pedidos.indexOf(b.id))
-  if (candidatos.length === 0) return { estado: 'no_aplica' }
+  // ── Los equipos pedidos y sus accesorios: de la persona, de su empresa, no retirados ──
+  const leerEquipos = async (ids: string[], columna: 'id' | 'parent_id'): Promise<FilaEquipo[]> => {
+    if (ids.length === 0) return []
+    const r = await db.tabla('assets', COLUMNAS_EQUIPO)
+      .in(columna, ids).eq('assigned_to_id', employeeId).neq('status', 'retired').eq('empresa_id', empresaId)
+    if (r.error) throw new Error(`No se pudieron leer los equipos: ${r.error.message}`)
+    return ((r.data ?? []) as FilaEquipo[]).filter(a => esDeLaPersona(a, employeeId, empresaId))
+  }
+  const idsDe = (filas: FilaEquipo[]) => [...new Set(filas.map(a => a.id))]
 
-  // ── Lo que ya tiene una solicitud viva no entra ──
-  const cob = await coberturas(db, candidatos.map(a => a.id))
+  let validos = await leerEquipos(pedidos, 'id')
+  if (validos.length === 0) return { estado: 'no_aplica' }
+  let hijos = await leerEquipos(idsDe(validos), 'parent_id')
+  // La cobertura se mira sobre los equipos Y sus accesorios: un accesorio también es un equipo
+  // con una sola solicitud viva (si ya tiene la suya, no se vuelve a vincular en otra).
+  let cob = await coberturas(db, idsDe([...validos, ...hijos]))
   const vivas = (id: string) => (cob.get(id) ?? []).filter(s => s.estado === 'pendiente' || s.estado === 'firmada')
-  // Con `reenviar`, una pendiente vigente se anulará: solo la firmada bloquea.
-  const bloquea = (id: string) => vivas(id).some(s => !reenviar || s.estado === 'firmada')
-  const principales = candidatos.filter(a => !bloquea(a.id))
+
+  // Con `reenviar`, las pendientes vigentes que cubren lo pedido (o sus accesorios) se anulan ENTERAS.
+  // Sus otros equipos que siguen con la persona entran en la hoja nueva: si no, quedarían sin hoja viva.
+  const reemplazadas = new Set<string>()
+  if (reenviar) {
+    for (const a of [...validos, ...hijos]) {
+      for (const s of vivas(a.id)) if (s.estado === 'pendiente') reemplazadas.add(s.id)
+    }
+    if (reemplazadas.size > 0) {
+      const v = await db.tabla('rrhh_solicitud_equipos', 'asset_id').in('solicitud_id', [...reemplazadas])
+      if (v.error) throw new Error(`No se pudieron leer los equipos de las hojas a reemplazar: ${v.error.message}`)
+      const conocidos = new Set(idsDe(validos))
+      const otros = [...new Set(((v.data ?? []) as { asset_id: string }[]).map(f => f.asset_id))]
+        .filter(id => !conocidos.has(id))
+      validos = [...validos, ...(await leerEquipos(otros, 'id'))]
+      hijos = await leerEquipos(idsDe(validos), 'parent_id')
+      cob = await coberturas(db, idsDe([...validos, ...hijos]))
+    }
+  }
+  // Bloquea una solicitud viva que NO se va a reemplazar.
+  const bloquea = (id: string) => vivas(id).some(s => !reemplazadas.has(s.id))
+
+  // Un hijo cuyo principal también va en la hoja se imprime dentro de él; si no (su principal no se
+  // pidió, o ya tiene hoja), es un equipo más.
+  const idsValidos = new Set(idsDe(validos))
+  const raices = validos.filter(a => !(a.parent_id && idsValidos.has(a.parent_id)) && !bloquea(a.id))
+  const idsRaices = new Set(idsDe(raices))
+  const sueltos = validos.filter(a =>
+    a.parent_id && idsValidos.has(a.parent_id) && !idsRaices.has(a.parent_id) && !bloquea(a.id))
+  const orden = (id: string) => { const i = pedidos.indexOf(id); return i === -1 ? pedidos.length : i }
+  const principales = [...raices, ...sueltos].sort((a, b) => orden(a.id) - orden(b.id))
   if (principales.length === 0) return { estado: 'ya_existia' }
-  const aAnular = reenviar
-    ? [...new Set(principales.flatMap(a => vivas(a.id).filter(s => s.estado === 'pendiente').map(s => s.id)))]
-    : []
+  const idsPrincipales = new Set(idsDe(principales))
+  const hijosDe = (id: string) =>
+    hijos.filter(h => h.parent_id === id && !idsPrincipales.has(h.id) && !bloquea(h.id))
+  const aAnular = [...reemplazadas]
 
   // ── Comprobaciones que pueden fallar, ANTES de anular o subir nada ──
   const correo = (persona.email ?? '').trim()
@@ -220,14 +258,6 @@ async function solicitar(
   // El encargado: quien pide, por su correo en `employees`; si no está, el correo.
   const lenc = await db.tabla('employees', 'first_name,last_name').eq('email', ctx.email).limit(1)
   const encargado = !lenc.error && lenc.data?.[0] ? nombreDe(lenc.data[0] as FilaPersona) : ''
-
-  // Los accesorios de cada principal: hijos de la persona, de su empresa, no retirados.
-  const lh = await db.tabla('assets', COLUMNAS_EQUIPO)
-    .in('parent_id', principales.map(a => a.id)).eq('assigned_to_id', employeeId)
-    .neq('status', 'retired').eq('empresa_id', empresaId)
-  if (lh.error) return error(`No se pudieron leer los accesorios: ${lh.error.message}`)
-  const hijos = ((lh.data ?? []) as FilaEquipo[]).filter(a => esDeLaPersona(a, employeeId, empresaId))
-  const hijosDe = (id: string) => hijos.filter(h => h.parent_id === id)
 
   const equipos = principales.map(a => aEquipoHoja(a, hijosDe(a.id)))
   const ahora = new Date()
@@ -261,6 +291,7 @@ async function solicitar(
       console.error('[firma] hoja de equipos: PDF huérfano sin borrar:', e instanceof Error ? e.message : e)
     }
   }
+  limpieza.descartar = descartar
 
   const fallaAnular = await anularPendientes(db, aAnular)
   if (fallaAnular) {
@@ -283,6 +314,8 @@ async function solicitar(
     },
     null, base.base, aAnular.length > 0, ORIGEN,
   )
+  // Desde acá la solicitud puede existir y apuntar al PDF: ya no se borra por una excepción.
+  limpieza.descartar = null
   const solicitudId = r.ok ? r.id : r.solicitudId
   if (!solicitudId) {
     await descartar()

@@ -17,7 +17,7 @@ const bd = vi.hoisted(() => ({
   objetos: new Map<string, Uint8Array>(),
   borrados: [] as string[],
   enviar: undefined as unknown as ReturnType<typeof import('vitest').vi.fn<(c: unknown) => Promise<unknown>>>,
-  falla: { subida: false, vinculo: false, solicitud: false },
+  falla: { subida: false, vinculo: false, solicitud: false, lanzaLectura: false },
 }))
 
 vi.mock('@/lib/supabase/server', async () => {
@@ -44,6 +44,7 @@ vi.mock('@/lib/supabase/server', async () => {
     private run(): { data: Fila[] | null; error: { message: string; code?: string } | null } {
       const filas = (bd.filas[this.tabla] ??= [])
       if (this.op === 'select') {
+        if (this.tabla === 'rrhh_solicitudes_firma' && bd.falla.lanzaLectura) throw new Error('caída de red')
         const r = filas.filter(f => this.coincide(f)).map(f => ({ ...f }))
         return { data: this.tope === null ? r : r.slice(0, this.tope), error: null }
       }
@@ -132,7 +133,7 @@ beforeEach(() => {
   for (const k of Object.keys(bd.filas)) delete bd.filas[k]
   bd.objetos.clear()
   bd.borrados.length = 0
-  bd.falla = { subida: false, vinculo: false, solicitud: false }
+  bd.falla = { subida: false, vinculo: false, solicitud: false, lanzaLectura: false }
   bd.enviar.mockReset()
   bd.enviar.mockResolvedValue({ success: true })
   process.env.FIRMA_URL_BASE = 'https://portal.mpl.hn'
@@ -209,10 +210,49 @@ describe('solicitarHojaEquipos', () => {
     expect(correo.text).toContain('Tecnología (IT)')
   })
 
-  it('el cargador pedido solo, con su principal también de la persona, sale como accesorio de una hoja de la laptop', async () => {
+  it('pedir solo la laptop trae a su cargador (hijo de la persona) como accesorio vinculado', async () => {
     const r = await solicitarHojaEquipos(CTX, ANA, [LAPTOP])
     expect(r.estado).toBe('solicitado')
     expect(vinculos().map(v => v.asset_id).sort()).toEqual([LAPTOP, CARGADOR].sort())
+  })
+
+  const vivasDe = (asset: string) => vinculos()
+    .filter(v => v.asset_id === asset)
+    .map(v => solicitudes().find(s => s.id === v.solicitud_id)!)
+    .filter(s => s.estado === 'pendiente' || s.estado === 'firmada')
+
+  it('cargador primero y laptop después: el cargador no se vincula otra vez (una sola hoja viva)', async () => {
+    const delCargador = await solicitarHojaEquipos(CTX, ANA, [CARGADOR])
+    expect(delCargador.estado).toBe('solicitado')
+    expect(vinculos().map(v => v.asset_id)).toEqual([CARGADOR])
+
+    const deLaLaptop = await solicitarHojaEquipos(CTX, ANA, [LAPTOP])
+    expect(deLaLaptop.estado).toBe('solicitado')
+    expect(vinculos().filter(v => v.solicitud_id === deLaLaptop.solicitudId).map(v => v.asset_id)).toEqual([LAPTOP])
+    const datos = vinculos().find(v => v.asset_id === LAPTOP)!.datos as { accesorios: string[] }
+    expect(datos.accesorios).toEqual([])
+    expect(vivasDe(CARGADOR)).toHaveLength(1)
+    expect(solicitudes().find(s => s.id === delCargador.solicitudId)!.estado).toBe('pendiente')
+  })
+
+  it('cargador primero y laptop después con reenviar: se anula la hoja del cargador y la nueva lo cubre', async () => {
+    const delCargador = await solicitarHojaEquipos(CTX, ANA, [CARGADOR])
+    const r = await solicitarHojaEquipos(CTX, ANA, [LAPTOP], { reenviar: true })
+    expect(r.estado).toBe('solicitado')
+    expect(solicitudes().find(s => s.id === delCargador.solicitudId)!.estado).toBe('anulada')
+    expect(vinculos().filter(v => v.solicitud_id === r.solicitudId).map(v => v.asset_id).sort())
+      .toEqual([LAPTOP, CARGADOR].sort())
+    expect(vivasDe(CARGADOR)).toHaveLength(1)
+  })
+
+  it('un accesorio pedido junto a su principal ya firmado: sale como equipo propio', async () => {
+    const monitor = await solicitarHojaEquipos(CTX, ANA, [MONITOR])
+    solicitudes().find(s => s.id === monitor.solicitudId)!.estado = 'firmada'
+    // El monitor pasa a ser «principal» del cargador solo para este caso.
+    tabla('assets').find(a => a.id === CARGADOR)!.parent_id = MONITOR
+    const r = await solicitarHojaEquipos(CTX, ANA, [MONITOR, CARGADOR])
+    expect(r.estado).toBe('solicitado')
+    expect(vinculos().filter(v => v.solicitud_id === r.solicitudId).map(v => v.asset_id)).toEqual([CARGADOR])
   })
 
   it('(b) sin correo corporativo válido: sin_correo, sin PDF ni solicitud', async () => {
@@ -264,8 +304,25 @@ describe('solicitarHojaEquipos', () => {
     expect(r.solicitudId).not.toBe(primera.solicitudId)
     expect(solicitudes().find(s => s.id === primera.solicitudId)!.estado).toBe('anulada')
     expect(solicitudes().find(s => s.id === r.solicitudId)!.estado).toBe('pendiente')
+    // La anterior se anuló entera: el monitor, que seguía con Ana, entra en la nueva.
+    expect(vinculos().filter(v => v.solicitud_id === r.solicitudId).map(v => v.asset_id).sort())
+      .toEqual([LAPTOP, CARGADOR, MONITOR].sort())
+    expect(String(solicitudes().find(s => s.id === r.solicitudId)!.plantilla_nombre)).toContain('y 1 más')
     expect(pdfs()).toHaveLength(2)
     expect(bd.enviar).toHaveBeenCalledTimes(2)
+  })
+
+  it('reenviar: un hermano de la hoja anulada que ya se devolvió o se retiró no entra en la nueva', async () => {
+    tabla('assets').push(equipo('a0000000-0000-4000-8000-000000000005', { type: 'phone', brand: 'Samsung', serie: 'TEL1' }))
+    const TEL = 'a0000000-0000-4000-8000-000000000005'
+    const primera = await solicitarHojaEquipos(CTX, ANA, [LAPTOP, MONITOR, TEL])
+    tabla('assets').find(a => a.id === MONITOR)!.assigned_to_id = null
+    tabla('assets').find(a => a.id === TEL)!.status = 'retired'
+    const r = await solicitarHojaEquipos(CTX, ANA, [LAPTOP], { reenviar: true })
+    expect(r.estado).toBe('solicitado')
+    expect(solicitudes().find(s => s.id === primera.solicitudId)!.estado).toBe('anulada')
+    expect(vinculos().filter(v => v.solicitud_id === r.solicitudId).map(v => v.asset_id).sort())
+      .toEqual([LAPTOP, CARGADOR].sort())
   })
 
   it('reenviar sin correo no anula la pendiente', async () => {
@@ -309,6 +366,19 @@ describe('solicitarHojaEquipos', () => {
     const otra = await solicitarHojaEquipos(CTX, ANA, [LAPTOP], { reenviar: true })
     expect(otra.estado).toBe('solicitado')
     expect(solicitudes().find(s => s.id === r.solicitudId)!.estado).toBe('anulada')
+  })
+
+  it('una EXCEPCIÓN entre la subida y la solicitud: error y se borra el PDF subido', async () => {
+    // `liberarPendientes` lee rrhh_solicitudes_firma después de subir; sin vínculos previos, nada
+    // la lee antes.
+    bd.falla.lanzaLectura = true
+    const espia = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const r = await solicitarHojaEquipos(CTX, ANA, [LAPTOP])
+    espia.mockRestore()
+    expect(r.estado).toBe('error')
+    expect(bd.borrados).toHaveLength(1)
+    expect(pdfs()).toEqual([])
+    expect(solicitudes()).toEqual([])
   })
 
   it('si emitir falla ANTES de crear la solicitud: error y se borra el PDF subido', async () => {
