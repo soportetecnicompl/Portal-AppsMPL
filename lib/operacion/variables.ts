@@ -232,6 +232,48 @@ export const VARIABLES: readonly Variable[] = [
       'propia falta de configuración, con un aviso en la consola.',
   },
 
+  // ── Dashboard de desarrollo ───────────────────────────────────────────────
+  {
+    nombre: 'GITHUB_TOKEN',
+    origen: 'persona',
+    siFalta: 'degrada',
+    lee: 'lib/dashboard-dev/servicio.ts',
+    rompe:
+      'El dashboard de desarrollo (/portales/admin/dashboard) consulta GitHub sin autenticar: con el ' +
+      'límite de 60 peticiones por hora se queda sin datos a la segunda carga, y no puede leer ' +
+      'repositorios privados ni buscar TODO/FIXME por API.',
+  },
+  {
+    nombre: 'REPO_OWNER',
+    origen: 'persona',
+    siFalta: 'opcional',
+    lee: 'lib/dashboard-dev/servicio.ts',
+    rompe: 'El dashboard de desarrollo analiza soportetecnicompl/Portal-AppsMPL, que es el valor por defecto.',
+  },
+  {
+    nombre: 'REPO_NAME',
+    origen: 'persona',
+    siFalta: 'opcional',
+    lee: 'lib/dashboard-dev/servicio.ts',
+    rompe: 'Igual que REPO_OWNER: se usa el repositorio por defecto.',
+  },
+  {
+    nombre: 'AI_API_KEY',
+    origen: 'persona',
+    siFalta: 'opcional',
+    lee: 'lib/dashboard-dev/report/llm.ts',
+    rompe:
+      'El reporte ejecutivo del dashboard se arma con reglas locales en lugar de un modelo de IA. ' +
+      'La pantalla lo avisa, así que no falla en silencio.',
+  },
+  {
+    nombre: 'AI_MODEL',
+    origen: 'persona',
+    siFalta: 'opcional',
+    lee: 'lib/dashboard-dev/report/llm.ts',
+    rompe: 'Se usa el modelo por defecto del reporte ejecutivo (claude-sonnet-5-5).',
+  },
+
   // ── Acceso de pruebas ─────────────────────────────────────────────────────
   {
     nombre: 'ACCESO_PRUEBAS',

@@ -1,0 +1,72 @@
+{
+  "_nota": "PROPUESTA inicial armada a partir de los PRs y módulos del repositorio: corrígela. Las fechas de lo hecho salen solas de los PRs cuyo ámbito (feat(ámbito): …) esté en 'scopes'. Lo pendiente se proyecta con PERT: estimacion = días optimista, más probable y pesimista.",
+  "proyecto": "Portal MPL",
+  "etapas": [
+    {
+      "id": "base",
+      "nombre": "Base del portal, seguridad y experiencia de uso",
+      "descripcion": "Login, portales, Next 16, CSP, endurecimiento de seguridad y pulido de interfaz.",
+      "estado": "hecho",
+      "scopes": ["portal", "portales", "seguridad", "ui", "pruebas"]
+    },
+    {
+      "id": "reclamos",
+      "nombre": "Reclamos y seguros",
+      "descripcion": "Gestión de reclamos de seguros y su bitácora.",
+      "estado": "hecho",
+      "depende": ["base"],
+      "scopes": ["reclamos"]
+    },
+    {
+      "id": "it-manager",
+      "nombre": "IT Manager",
+      "descripcion": "Inventario y gestión de equipos y accesos de TI.",
+      "estado": "hecho",
+      "depende": ["base"],
+      "scopes": ["it-manager", "google"]
+    },
+    {
+      "id": "rrhh",
+      "nombre": "Recursos Humanos",
+      "descripcion": "Expediente, puestos, Pulse, Trámites, casos de RRHH, vacaciones y permisos, analítica, versión móvil.",
+      "estado": "hecho",
+      "depende": ["base"],
+      "scopes": ["rrhh", "nomina", "fechas", "avisos"]
+    },
+    {
+      "id": "multiempresa",
+      "nombre": "Multiempresa: aislamiento de datos por empresa",
+      "descripcion": "Incremento 3: cada módulo de RRHH escribe y lee por empresa_id, con verificador, reverso y plan de rollback.",
+      "estado": "en-curso",
+      "avance": 65,
+      "depende": ["rrhh"],
+      "scopes": ["multiempresa", "verificador", "reverso", "rollback"],
+      "estimacion": { "o": 4, "m": 7, "p": 14 }
+    },
+    {
+      "id": "datos-personales",
+      "nombre": "Datos personales fuera del alcance de otras empresas",
+      "descripcion": "Cerrar los módulos que aún leen sin filtrar por empresa y repetir el Frente B de fugas.",
+      "estado": "pendiente",
+      "depende": ["multiempresa"],
+      "estimacion": { "o": 3, "m": 5, "p": 10 }
+    },
+    {
+      "id": "despliegue-multiempresa",
+      "nombre": "Despliegue y verificación del Incremento 3 en producción",
+      "descripcion": "Migraciones corridas, verificador en verde y prueba de aislamiento final.",
+      "estado": "pendiente",
+      "depende": ["datos-personales"],
+      "estimacion": { "o": 1, "m": 2, "p": 5 }
+    },
+    {
+      "id": "dashboard",
+      "nombre": "Dashboard de desarrollo",
+      "descripcion": "Este tablero dentro del portal, para super administradores.",
+      "estado": "en-curso",
+      "avance": 90,
+      "depende": ["base"],
+      "estimacion": { "o": 0.5, "m": 1, "p": 2 }
+    }
+  ]
+}
