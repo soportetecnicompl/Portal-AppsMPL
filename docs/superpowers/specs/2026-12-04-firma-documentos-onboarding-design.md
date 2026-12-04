@@ -1,7 +1,7 @@
 # Documentos y firma en onboarding y offboarding — diseño
 
 **Fecha:** 2026-12-04
-**Estado:** diseño aprobado en conversación; pendiente de revisión escrita
+**Estado:** aprobado
 **Antecedentes:** procesos (onboarding/offboarding unificados con TI), `lib/rrhh/documentos*` (expediente), `lib/it-manager/google-actions.ts` (cuentas de Google), `lib/correo.ts` (Resend).
 
 ---
@@ -180,4 +180,4 @@ propia ruta.
 Entregar los PDFs de los descargos actuales; confirmar el tipo de documento exacto que pide cada
 tarea de subida; definir cuánto tiempo se conservan los documentos firmados.
 
-La URL base del enlace de firma (variable de entorno nueva) la define quien administra el despliegue: hoy el dominio definitivo del portal no está listo.
+**Decidido (2026-12-04):** el enlace de firma usa la URL actual de Vercel como base, en una variable de entorno nueva para cambiarla cuando el dominio definitivo esté listo. Estado del diseño: **aprobado**.
