@@ -42,7 +42,7 @@ const TIPOS: Record<TipoEquipo, string> = {
   monitor: 'Monitor',
   phone: 'Teléfono',
   accessory: 'Accesorio',
-  other: 'Otro equipo',
+  other: 'Equipo',
 }
 
 const CONDICIONES: Record<Condicion, string> = {
@@ -105,6 +105,7 @@ export function nombreSolicitud(equipos: EquipoHoja[]): string {
 const MARCADOR = /\{\{\s*([^{}]*?)\s*\}\}/g
 
 function valorMarcador(nombre: string, d: DatosHoja): string {
+  if (!nombre) throw new ErrorHoja('La plantilla tiene un marcador vacío: {{}}')
   switch (nombre) {
     case 'fecha': return d.fecha
     case 'persona_nombre': return d.personaNombre

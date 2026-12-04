@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   armarBloques, DEPARTAMENTO_COBRO, ErrorHoja, etiquetaCondicion, etiquetaTipo, fechaCorta,
@@ -71,6 +72,21 @@ describe('armarBloques', () => {
     expect(() => armarBloques('Equipos: {{equipos}}', datos)).toThrow(ErrorHoja)
   })
 
+  it('un marcador vacío lanza ErrorHoja claro', () => {
+    expect(() => armarBloques('Hola {{}}', datos)).toThrow(ErrorHoja)
+    expect(() => armarBloques('Hola {{}}', datos)).toThrow(/vacío/)
+  })
+
+  it('arma sin error el texto real sembrado por la migración', () => {
+    const sql = readFileSync('supabase/migrations/20261205000000_hoja_equipos.sql', 'utf8')
+    const m = /\$texto\$([\s\S]*?)\$texto\$/.exec(sql)
+    expect(m).not.toBeNull()
+    const b = armarBloques(m![1], datos)
+    expect(b).toHaveLength(6)
+    expect(b[2]).toEqual({ tipo: 'equipos' })
+    expect(b.filter((x) => x.tipo === 'parrafo')).toHaveLength(5)
+  })
+
   it('negrita sin cerrar lanza ErrorHoja', () => {
     expect(() => armarBloques('Hola **mundo', datos)).toThrow(ErrorHoja)
   })
@@ -80,6 +96,12 @@ describe('etiquetas', () => {
   it('lineaMarca une tipo y marca', () => {
     expect(lineaMarca(equipo())).toBe('Laptop Lenovo')
     expect(etiquetaTipo('monitor')).toBe('Monitor')
+  })
+  it('etiquetaTipo cubre los seis tipos', () => {
+    expect(
+      (['laptop', 'desktop', 'monitor', 'phone', 'accessory', 'other'] as const).map(etiquetaTipo),
+    ).toEqual(['Laptop', 'Computadora de escritorio', 'Monitor', 'Teléfono', 'Accesorio', 'Equipo'])
+    expect(lineaMarca(equipo({ tipo: 'other', marca: 'Acme' }))).toBe('Equipo Acme')
   })
   it('lineaMarca sin marca muestra solo el tipo', () => {
     expect(lineaMarca(equipo({ marca: '' }))).toBe('Laptop')
