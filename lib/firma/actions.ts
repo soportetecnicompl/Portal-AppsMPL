@@ -380,23 +380,31 @@ export async function crearSolicitudFirma(
   const destino = destinatario(persona.colaborador)
   if (!destino.ok) return destino
 
-  const pedida = await leerPlantilla(db, { id: plantillaId })
-  if (!pedida.ok) return pedida
-  let plantilla = pedida.plantilla
-
+  let plantilla: FilaPlantilla
   if (procesoTareaId) {
     const tarea = await tareaDeFirma(db, employeeId, procesoTareaId)
     if (!tarea.ok) return tarea
-    // La tarea pide UN documento: el que se firma tiene que ser ése (por nombre, no por versión).
-    const deLaTarea = await leerPlantilla(db, { id: tarea.plantillaId })
-    if (!deLaTarea.ok || deLaTarea.plantilla.nombre !== plantilla.nombre) {
+    const firmada = await tareaYaFirmada(db, procesoTareaId)
+    if (!firmada.ok) return firmada
+    // La checklist es GLOBAL y las plantillas son POR EMPRESA: el id de la tarea puede ser de otra
+    // empresa. Solo se lee su NOMBRE (sin ámbito) y el documento se resuelve por nombre DENTRO de la
+    // empresa de la persona. La tarea pide UN documento: el pedido y el de la tarea tienen que ser el
+    // mismo (por nombre, no por versión).
+    const pedido = await nombreDePlantilla(plantillaId)
+    if (!pedido.ok) return pedido
+    const deLaTarea = await nombreDePlantilla(tarea.plantillaId)
+    if (!deLaTarea.ok || deLaTarea.nombre !== pedido.nombre) {
       return { ok: false, error: 'Esa tarea pide otro documento: la plantilla no corresponde a la tarea' }
     }
-    if (!plantilla.activa) {
-      const vigente = await leerPlantilla(db, { nombreActivo: plantilla.nombre })
-      if (!vigente.ok) return vigente
-      plantilla = vigente.plantilla
+    const vigente = await leerPlantilla(db, { nombreActivo: pedido.nombre })
+    if (!vigente.ok) {
+      return { ok: false, error: `No hay una plantilla de firma «${pedido.nombre}» en esta empresa` }
     }
+    plantilla = vigente.plantilla
+  } else {
+    const pedida = await leerPlantilla(db, { id: plantillaId })
+    if (!pedida.ok) return pedida
+    plantilla = pedida.plantilla
   }
   if (!plantilla.activa) {
     return { ok: false, error: 'Esa plantilla ya fue reemplazada por una versión nueva: usa la versión vigente' }
@@ -434,6 +442,37 @@ async function leerPlantilla(
   if (error) return { ok: false, error: `No se pudo leer la plantilla: ${error.message}` }
   if (!data) return { ok: false, error: 'Esa plantilla no existe o está fuera de tu ámbito' }
   return { ok: true, plantilla: data as FilaPlantilla }
+}
+
+/**
+ * El nombre de una plantilla por su id, SIN ámbito: la tarea de la checklist global apunta al id de la
+ * plantilla de UNA empresa y la persona puede ser de otra. Solo sale el nombre; la plantilla que se usa
+ * se lee después por nombre y por el ámbito.
+ */
+async function nombreDePlantilla(
+  id: string,
+): Promise<{ ok: true; nombre: string } | { ok: false; error: string }> {
+  const { data, error } = await getSupabase().from('rrhh_plantillas_firma').select('nombre').eq('id', id).maybeSingle()
+  if (error) return { ok: false, error: `No se pudo leer la plantilla: ${error.message}` }
+  const nombre = (data as { nombre: string } | null)?.nombre
+  if (!nombre) return { ok: false, error: 'Esa plantilla no existe' }
+  return { ok: true, nombre }
+}
+
+/** Una tarea cuya solicitud ya se firmó no se vuelve a pedir: la nueva fila la regresaría a pendiente. */
+async function tareaYaFirmada(
+  db: ClienteConAmbito,
+  tareaId: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { data, error } = await db
+    .tabla('rrhh_solicitudes_firma', 'id,estado')
+    .eq('proceso_tarea_id', tareaId)
+    .eq('estado', 'firmada')
+  if (error) return { ok: false, error: `No se pudieron leer las solicitudes de la tarea: ${error.message}` }
+  if (((data ?? []) as { estado: string }[]).some(s => s.estado === 'firmada')) {
+    return { ok: false, error: 'Esa tarea ya está firmada' }
+  }
+  return { ok: true }
 }
 
 /** La tarea, leída POR el ámbito: de esta persona y de clase `firma`. Un solo mensaje para ambos casos. */
@@ -561,6 +600,11 @@ export async function reenviarSolicitudFirma(
   if (vieja.estado === 'firmada') return { ok: false, error: 'Esa solicitud ya está firmada' }
   if (vieja.estado === 'anulada') {
     return { ok: false, error: 'Esa solicitud se anuló: crea una nueva en vez de reenviarla' }
+  }
+
+  if (vieja.proceso_tarea_id) {
+    const firmada = await tareaYaFirmada(db, vieja.proceso_tarea_id)
+    if (!firmada.ok) return firmada
   }
 
   const base = urlBaseFirma()

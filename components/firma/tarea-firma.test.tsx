@@ -48,11 +48,29 @@ beforeEach(() => Object.values(m).forEach(f => f.mockReset()))
 afterEach(cleanup)
 
 describe('TareaFirma', () => {
-  it('pendiente: dice que se envió el enlace y cuándo vence, sin botón', () => {
+  it('pendiente: dice que está pendiente y cuándo vence, sin afirmar que el correo salió', () => {
     pintar({ solicitud: solicitud() })
-    expect(screen.getByText(/esperando la firma/i)).toBeTruthy()
-    expect(screen.getByText(/vence el/i)).toBeTruthy()
+    expect(screen.getByText(/solicitud pendiente de firma, vence el/i)).toBeTruthy()
+    expect(screen.queryByText(/se envió/i)).toBeNull()
     expect(reemitir()).toBeNull()
+  })
+
+  it('pendiente: ofrece Reenviar enlace (reenvía ESA solicitud) por si el correo no salió', async () => {
+    m.reenviarSolicitudFirma.mockResolvedValue({ ok: true, id: 'nueva', enviadoA: 'ana@gmail.com' })
+    pintar({ solicitud: solicitud() })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /reenviar el enlace/i })) })
+    expect(m.reenviarSolicitudFirma).toHaveBeenCalledWith('s1')
+    expect(m.crearSolicitudFirma).not.toHaveBeenCalled()
+    expect(m.refresh).toHaveBeenCalled()
+  })
+
+  it('pendiente: sin permiso o en consolidado no hay Reenviar enlace y se explica', () => {
+    pintar({ solicitud: solicitud(), puedeEditar: false })
+    expect(screen.queryByRole('button', { name: /reenviar el enlace/i })).toBeNull()
+    expect(screen.getByRole('note').textContent).toMatch(/permiso/i)
+    cleanup()
+    pintar({ solicitud: solicitud(), consolidado: true })
+    expect((screen.getByRole('button', { name: /reenviar el enlace/i }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('una pendiente ya pasada de fecha se ve vencida y deja reemitir', () => {

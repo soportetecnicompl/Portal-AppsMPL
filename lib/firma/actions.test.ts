@@ -607,6 +607,44 @@ describe('crearSolicitudFirma', () => {
       }))
     })
 
+    it('la plantilla de la tarea es de OTRA empresa: se pide la activa del mismo nombre en la de la persona', async () => {
+      cargar('rrhh_proceso_tareas', [tarea({ plantilla_firma_id: 'de-aisa' })])
+      const ajena = { ...PLANTILLA_FILA, id: 'de-aisa' }
+      const propia = { ...PLANTILLA_FILA, id: 'de-mpl', storage_path: 'plantillas/emp-mpl/propia.pdf', sha256: 'd'.repeat(64) }
+      doble.colas.set('rrhh_plantillas_firma', [
+        { data: [{ nombre: ajena.nombre }], error: null }, // nombre del id pedido (sin ámbito)
+        { data: [{ nombre: ajena.nombre }], error: null }, // nombre del id de la tarea (sin ámbito)
+        { data: [propia], error: null }, // la activa de ESE nombre en la empresa de la persona
+      ])
+      expect((await crearSolicitudFirma(ANA, 'de-aisa', TAREA)).ok).toBe(true)
+      const [alta] = doble.de('rrhh_solicitudes_firma', 'insert')
+      expect(alta!.payload).toEqual(expect.objectContaining({ plantilla_storage_path: 'plantillas/emp-mpl/propia.pdf' }))
+      const [, , busca] = doble.de('rrhh_plantillas_firma', 'select')
+      expect(busca!.filtros).toEqual(expect.arrayContaining([`eq:empresa_id=${MPL}`, 'eq:activa=true']))
+    })
+
+    it('sin plantilla con ese nombre en la empresa de la persona: falla cerrado con el mensaje', async () => {
+      cargar('rrhh_proceso_tareas', [tarea({ plantilla_firma_id: 'de-aisa' })])
+      doble.colas.set('rrhh_plantillas_firma', [
+        { data: [{ nombre: 'Reglamento interno' }], error: null },
+        { data: [{ nombre: 'Reglamento interno' }], error: null },
+        { data: [], error: null },
+      ])
+      const r = await crearSolicitudFirma(ANA, 'de-aisa', TAREA)
+      expect(r).toEqual({ ok: false, error: 'No hay una plantilla de firma «Reglamento interno» en esta empresa' })
+      expect(doble.escriturasHechas()).toEqual([])
+      expect(m.enviar).not.toHaveBeenCalled()
+    })
+
+    it('una tarea ya firmada no se vuelve a pedir', async () => {
+      cargar('rrhh_proceso_tareas', [tarea()])
+      cargar('rrhh_solicitudes_firma', [solicitudFila({ estado: 'firmada', proceso_tarea_id: TAREA })])
+      const r = await crearSolicitudFirma(ANA, PLANTILLA, TAREA)
+      expect(r).toEqual({ ok: false, error: 'Esa tarea ya está firmada' })
+      expect(doble.escriturasHechas()).toEqual([])
+      expect(m.enviar).not.toHaveBeenCalled()
+    })
+
     it('sin tarea, una plantilla inactiva sigue sin pedirse', async () => {
       cargar('rrhh_plantillas_firma', [{ ...PLANTILLA_FILA, activa: false }])
       expect((await crearSolicitudFirma(ANA, PLANTILLA)).ok).toBe(false)
@@ -708,6 +746,16 @@ describe('reenviarSolicitudFirma', () => {
     expect((await reenviarSolicitudFirma(SOLICITUD)).ok).toBe(true)
     expect(doble.de('rrhh_solicitudes_firma', 'update')).toEqual([])
     expect(doble.de('rrhh_solicitudes_firma', 'insert')).toHaveLength(1)
+  })
+
+  it('reenviar una solicitud cuya tarea ya tiene una firmada: error y nada escrito', async () => {
+    cargar('rrhh_solicitudes_firma', [
+      solicitudFila({ estado: 'vencida', proceso_tarea_id: TAREA }),
+      solicitudFila({ id: 'otra', estado: 'firmada', proceso_tarea_id: TAREA }),
+    ])
+    expect(await reenviarSolicitudFirma(SOLICITUD)).toEqual({ ok: false, error: 'Esa tarea ya está firmada' })
+    expect(doble.escriturasHechas()).toEqual([])
+    expect(m.enviar).not.toHaveBeenCalled()
   })
 
   it('conserva la tarea de proceso de la solicitud original', async () => {

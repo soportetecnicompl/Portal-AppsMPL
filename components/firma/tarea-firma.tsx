@@ -37,12 +37,15 @@ export function TareaFirma({ tarea, employeeId, solicitud, puedeEditar, consolid
     ? estadoEfectivo({ estado: solicitud.estado, caduca_el: solicitud.caducaEl }, new Date())
     : null
   const hecha = tarea.estado === 'completada'
+  const pendiente = !hecha && estado === 'pendiente'
   const necesitaReemitir = !hecha && (estado === null || estado === 'vencida' || estado === 'anulada')
+  // Un enlace vivo también se puede reenviar: la solicitud pudo crearse y el correo no salir.
+  const puedeAccionar = necesitaReemitir || pendiente
   // Reenviar solo sirve con una solicitud a la que reenviar (vencida); lo demás crea una nueva y
   // necesita el documento de la tarea.
-  const reenvia = estado === 'vencida' && solicitud !== undefined
-  const sinDocumento = necesitaReemitir && !reenvia && !tarea.plantilla_firma_id
-  const motivo = necesitaReemitir
+  const reenvia = (estado === 'vencida' || estado === 'pendiente') && solicitud !== undefined
+  const sinDocumento = puedeAccionar && !reenvia && !tarea.plantilla_firma_id
+  const motivo = puedeAccionar
     ? motivoReemisionBloqueada({ puedeEditar, consolidado })
     : null
 
@@ -54,7 +57,7 @@ export function TareaFirma({ tarea, employeeId, solicitud, puedeEditar, consolid
         ? await reenviarSolicitudFirma(solicitud!.id)
         : await crearSolicitudFirma(employeeId, tarea.plantilla_firma_id ?? '', tarea.id)
       if (!r.ok) { setAviso({ msg: r.error, ok: false }); return }
-      setAviso({ msg: 'Enlace de firma enviado al correo personal', ok: true })
+      setAviso({ msg: `Enlace de firma enviado a ${r.enviadoA}`, ok: true })
       router.refresh()
     } catch {
       setAviso({ msg: 'No se pudo reemitir la firma. Revisa tu conexión e inténtalo de nuevo.', ok: false })
@@ -65,7 +68,7 @@ export function TareaFirma({ tarea, employeeId, solicitud, puedeEditar, consolid
 
   let linea: string
   if (hecha) linea = `Firmado el ${fechaHn(solicitud?.firmadoEl)}`
-  else if (estado === 'pendiente') linea = `Esperando la firma: el enlace se envió al correo personal y vence el ${fechaHn(solicitud!.caducaEl)}`
+  else if (estado === 'pendiente') linea = `Solicitud pendiente de firma, vence el ${fechaHn(solicitud!.caducaEl)}`
   else if (estado === 'vencida') linea = `El enlace venció el ${fechaHn(solicitud!.caducaEl)} sin que firmaran`
   else if (estado === 'anulada') linea = 'La solicitud se anuló: hay que reemitirla'
   else linea = 'Todavía no se pidió la firma'
@@ -79,21 +82,21 @@ export function TareaFirma({ tarea, employeeId, solicitud, puedeEditar, consolid
         {linea}
       </p>
 
-      {necesitaReemitir && (motivo || sinDocumento) && (
+      {puedeAccionar && (motivo || sinDocumento) && (
         <p className="flex items-center gap-1.5 text-xs text-info-150" role="note">
           <Info className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden />
           {motivo ?? 'La tarea no tiene un documento asignado: revisa la plantilla de tareas.'}
         </p>
       )}
 
-      {necesitaReemitir && (puedeEditar || consolidado) && (
+      {puedeAccionar && (puedeEditar || consolidado) && (
         <Button variante="secundario" tamano="tactil"
           disabled={consolidado || sinDocumento}
           cargando={enCurso}
           icono={<RefreshCw className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />}
           onClick={reemitir}
-          aria-label={`Reemitir la firma de "${tarea.titulo}"`}>
-          Reemitir
+          aria-label={`${pendiente ? 'Reenviar el enlace de' : 'Reemitir'} la firma de "${tarea.titulo}"`}>
+          {pendiente ? 'Reenviar enlace' : 'Reemitir'}
         </Button>
       )}
 

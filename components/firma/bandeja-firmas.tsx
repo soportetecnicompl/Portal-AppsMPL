@@ -79,7 +79,9 @@ export function BandejaFirmas({ filas, plantillas, consolidado, errorPlantillas 
   const descargar = (f: FilaBandeja) => correr(f.id, async () => {
     const r = await urlDescargaFirmado(f.id)
     if (!r.ok) return r
-    window.open(r.url, '_blank', 'noopener,noreferrer')
+    // location.assign y no window.open: tras un `await` el navegador (Safari/iOS, Firefox) ya no
+    // considera el clic un gesto y bloquearía la ventana. La URL trae `download`, así que no sale de la página.
+    window.location.assign(r.url)
     return { ok: true, refrescar: false }
   })
 

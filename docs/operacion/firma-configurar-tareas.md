@@ -102,10 +102,12 @@ update rrhh_plantilla_tareas
 ## Dos limitaciones a tener presentes
 
 1. **Las plantillas PDF son por empresa; la checklist no.** `rrhh_plantilla_tareas` es global (no tiene
-   `empresa_id`) y `rrhh_plantillas_firma.empresa_id` sí. Una tarea de firma apunta al `id` de la
-   plantilla de UNA empresa: en un proceso de otra empresa esa plantilla «no existe o está fuera de tu
-   ámbito» y el aviso al iniciar el proceso lo dice. Hoy conviene configurar tareas de firma solo si
-   hay una empresa que las use, o separar las checklists por empresa en una mejora futura.
+   `empresa_id`) y `rrhh_plantillas_firma.empresa_id` sí. La tarea guarda el `id` de la plantilla de una
+   empresa, pero al pedir la firma el sistema solo usa su **nombre** y busca la plantilla ACTIVA con ese
+   mismo nombre en la empresa de la persona. Por eso la tarea funciona en todas las empresas, **siempre
+   que cada una tenga subida una plantilla con exactamente el mismo nombre**. Si una empresa no la tiene,
+   la solicitud no se crea y el aviso dice «No hay una plantilla de firma «X» en esta empresa»: se sube
+   desde Firmas → Plantillas con ese nombre y se usa «Reemitir».
 2. **La checklist no se re-copia sola.** Agregar una tarea a la plantilla no la agrega a procesos ya
    abiertos, y la pantalla no ofrece «iniciar» un proceso que ya está en curso. Si hace falta, se
    agrega a mano la fila equivalente en `rrhh_proceso_tareas` de ese proceso (con su `empresa_id`, y

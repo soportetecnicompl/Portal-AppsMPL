@@ -158,14 +158,17 @@ describe('BandejaFirmas — acciones', () => {
     expect(m.refresh).toHaveBeenCalled()
   })
 
-  it('Descargar firmado pide la URL firmada de ESA solicitud y la abre sin referrer', async () => {
+  it('Descargar firmado pide la URL firmada de ESA solicitud y navega a ella (sin window.open tras el await)', async () => {
+    const asignar = vi.fn()
     const abrir = vi.fn()
     vi.stubGlobal('open', abrir)
+    vi.stubGlobal('location', { assign: asignar })
     m.urlDescargaFirmado.mockResolvedValue({ ok: true, url: 'https://bucket/firmado.pdf' })
     pintar({ filas: [fila({ estado: 'firmada' })] })
     await act(async () => { fireEvent.click(boton(/descargar firmado/i)!) })
     expect(m.urlDescargaFirmado).toHaveBeenCalledWith('s1')
-    expect(abrir).toHaveBeenCalledWith('https://bucket/firmado.pdf', '_blank', 'noopener,noreferrer')
+    expect(asignar).toHaveBeenCalledWith('https://bucket/firmado.pdf')
+    expect(abrir).not.toHaveBeenCalled()
   })
 
   it('un error al descargar sale en un alert', async () => {
