@@ -101,6 +101,14 @@ describe('DocumentosDrop: cola de confirmación', () => {
     expect(m.crearUrlSubida).not.toHaveBeenCalled()
   })
 
+  it('el selector de tipo NO ofrece descargo_firmado (solo lo crea la firma electrónica)', () => {
+    pintar()
+    soltar(zonaDe(), [pdf('a.pdf')])
+    const valores = [...screen.getByRole('combobox').querySelectorAll('option')].map(o => (o as HTMLOptionElement).value)
+    expect(valores).toContain('otro')
+    expect(valores).not.toContain('descargo_firmado')
+  })
+
   it('Enter sobre la zona abre el selector de archivos', () => {
     const { container } = pintar()
     const input = container.querySelector('input[type="file"]') as HTMLInputElement

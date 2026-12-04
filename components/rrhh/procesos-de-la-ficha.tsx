@@ -36,6 +36,9 @@ export function ProcesosDeLaFicha({
   const [pidiendoAlta, setPidiendoAlta] = useState(false)
   const [correo, setCorreo] = useState('')
   const [error, setError] = useState('')
+  // Si el proceso se creó pero alguna firma no salió, NO se navega de inmediato: el aviso se perdería.
+  const [avisos, setAvisos] = useState<string[]>([])
+  const [creado, setCreado] = useState<string | null>(null)
 
   const alta = abiertos.find(p => p.tipo === 'onboarding')
   const baja = abiertos.find(p => p.tipo === 'offboarding')
@@ -47,6 +50,12 @@ export function ProcesosDeLaFicha({
       if (!r.ok) { setError(r.error); return }
       setPidiendoBaja(false)
       setPidiendoAlta(false)
+      if (r.avisos.length > 0) {
+        setAvisos(r.avisos)
+        setCreado(r.id)
+        router.refresh() // la ficha pasa a mostrar el proceso en curso; el aviso se queda en pantalla
+        return
+      }
       router.push(`/portales/rrhh/procesos/${r.id}`)
     })
   }
@@ -164,6 +173,22 @@ export function ProcesosDeLaFicha({
           Sin fecha de ingreso en el padrón, el onboarding se inicia sin fecha objetivo — y el
           carril de IT no tiene contra qué prepararse. Conviene cargarla primero.
         </p>
+      )}
+
+      {creado && avisos.length > 0 && (
+        <div className="text-xs text-warning-200 bg-warning-10 border border-warning-150/25 rounded-sm px-3 py-2.5 space-y-1.5" role="alert">
+          <p className="font-semibold flex items-start gap-1.5">
+            <TriangleAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
+            El proceso se creó, pero hay firmas que no se pudieron pedir:
+          </p>
+          <ul className="list-disc pl-6 space-y-0.5">
+            {avisos.map(a => <li key={a}>{a}</li>)}
+          </ul>
+          <Link href={`/portales/rrhh/procesos/${creado}`}
+                className="inline-flex items-center gap-1 font-semibold text-brand-100 hover:text-brand-hover min-h-11 md:min-h-0">
+            Ir al proceso y reemitirlas <ArrowRight className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
+          </Link>
+        </div>
       )}
 
       {error && (

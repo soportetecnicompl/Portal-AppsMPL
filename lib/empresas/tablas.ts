@@ -130,6 +130,13 @@ export const TABLAS_CON_EMPRESA = [
   'rrhh_amonestaciones',
   'rrhh_procesos',
   'rrhh_proceso_tareas',
+  // Firma electrónica de documentos (PR 3). Las tres entran el día en que se crean, con su
+  // `empresa_id` NOT NULL por 20261204000001_rrhh_firma.sql: plantillas (lo que RRHH sube),
+  // solicitudes (a quién se le pidió firmar) y firmas (la evidencia, que es de solo inserción).
+  // `rrhh_firma_intentos` NO entra: se indexa por IP y no tiene empresa (ver la migración).
+  'rrhh_plantillas_firma',
+  'rrhh_solicitudes_firma',
+  'rrhh_firmas',
 ] as const
 
 /**
@@ -217,6 +224,9 @@ const IDENTIDAD_DE_LA_TABLA: Record<TablaConEmpresa, Identidad> = {
   rrhh_amonestaciones: ID,
   rrhh_procesos: ID,
   rrhh_proceso_tareas: ID,
+  rrhh_plantillas_firma: ID,
+  rrhh_solicitudes_firma: ID,
+  rrhh_firmas: ID,
 }
 
 /** La columna por la que se identifica una fila de la tabla, o LANZA si la tabla no tiene una. */

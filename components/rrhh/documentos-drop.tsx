@@ -5,7 +5,7 @@ import {
   CircleCheck, Download, Eye, FileText, Info, Loader2, Trash2, TriangleAlert, Upload, X,
 } from 'lucide-react'
 import {
-  MAX_BYTES, TIPOS_DOCUMENTO, TIPOS_PERMITIDOS, estadoVencimiento, motivoSubidaBloqueada,
+  MAX_BYTES, TIPOS_DOCUMENTO, TIPOS_DOCUMENTO_MANUAL, TIPOS_PERMITIDOS, estadoVencimiento, motivoSubidaBloqueada,
   textoVencimiento,
 } from '@/lib/rrhh/documentos'
 import type { Documento } from '@/lib/rrhh/documentos-server'
@@ -310,7 +310,7 @@ export function DocumentosDrop({ employeeId, documentos, hoy, puedeEditar, puede
                       <select className={`${INP} w-full min-h-11 md:min-h-0`} value={item.tipo}
                         disabled={item.estado === 'subiendo'}
                         onChange={e => cambiar(item.id, { tipo: e.target.value })}>
-                        {TIPOS_DOCUMENTO.map(t => <option key={t.valor} value={t.valor}>{t.label}</option>)}
+                        {TIPOS_DOCUMENTO_MANUAL.map(t => <option key={t.valor} value={t.valor}>{t.label}</option>)}
                       </select>
                     </label>
                     <label className="block">

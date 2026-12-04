@@ -12,6 +12,8 @@ import {
 } from '@/lib/rrhh/procesos-actions'
 import { Button } from '@/components/ui/button'
 import { TareaSubida } from '@/components/rrhh/tarea-subida'
+import { TareaFirma } from '@/components/firma/tarea-firma'
+import type { UltimaSolicitud } from '@/lib/firma/server'
 
 const CARRIL_META: Record<Carril, { titulo: string; nota: string }> = {
   rrhh: { titulo: 'Carril de Recursos Humanos', nota: 'Contrato, seguridad social, expediente' },
@@ -217,6 +219,7 @@ export function ProcesoDetalleView({ proceso, puedeEditar, puedeAbrirTickets, co
                       puedeEditar={puedeEditar}
                       employeeId={proceso.employee_id}
                       consolidado={consolidado}
+                      solicitudFirma={proceso.solicitudesFirma[t.id]}
                       isPending={isPending}
                       onMarcar={() => correr(() => completarTarea(t.id), `"${t.titulo}" marcada`)}
                       onDesmarcar={() => correr(() => desmarcarTarea(t.id), `"${t.titulo}" desmarcada`)}
@@ -324,13 +327,14 @@ export function ProcesoDetalleView({ proceso, puedeEditar, puedeAbrirTickets, co
 }
 
 function Tarea({
-  tarea, cerrado, puedeEditar, employeeId, consolidado, isPending, onMarcar, onDesmarcar,
+  tarea, cerrado, puedeEditar, employeeId, consolidado, solicitudFirma, isPending, onMarcar, onDesmarcar,
 }: {
   tarea: TareaResuelta & { ticket_numero?: number | null }
   cerrado: boolean
   puedeEditar: boolean
   employeeId: string
   consolidado: boolean
+  solicitudFirma: UltimaSolicitud | undefined
   isPending: boolean
   onMarcar: () => void
   onDesmarcar: () => void
@@ -370,6 +374,11 @@ function Tarea({
         {/* Se cierra subiendo el documento: no hay casilla. Con el proceso cerrado no se sube más. */}
         {tarea.clase === 'subida' && !(cerrado && tarea.estado !== 'completada') && (
           <TareaSubida tarea={tarea} employeeId={employeeId}
+            puedeEditar={puedeEditar && !cerrado} consolidado={consolidado} />
+        )}
+        {/* Se cierra cuando la persona firma el enlace del correo: el estado de la solicitud y «Reemitir». */}
+        {tarea.clase === 'firma' && !(cerrado && tarea.estado !== 'completada') && (
+          <TareaFirma tarea={tarea} employeeId={employeeId} solicitud={solicitudFirma}
             puedeEditar={puedeEditar && !cerrado} consolidado={consolidado} />
         )}
       </span>

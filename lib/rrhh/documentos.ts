@@ -43,8 +43,20 @@ export const TIPOS_DOCUMENTO = [
   { valor: 'boleta_incapacidad', label: 'Boleta de incapacidad' },
   { valor: 'amonestacion', label: 'Amonestación' },
   { valor: 'evaluacion', label: 'Evaluación de desempeño' },
+  { valor: 'descargo_firmado', label: 'Documento firmado' },
   { valor: 'otro', label: 'Otro' },
 ] as const
+
+/**
+ * Tipo que SOLO crea el flujo de firma electrónica (inserta la fila directo, con el PDF sellado). No
+ * se ofrece en el selector de subida manual ni lo acepta `registrarDocumento`: un documento subido a
+ * mano no puede hacerse pasar por un documento firmado. Sigue en `TIPOS_DOCUMENTO` porque esa lista
+ * es espejo del CHECK de la base y sirve para ETIQUETAR.
+ */
+export const TIPO_SOLO_FIRMA = 'descargo_firmado'
+
+/** Los tipos que una persona puede elegir al subir un documento a mano. */
+export const TIPOS_DOCUMENTO_MANUAL = TIPOS_DOCUMENTO.filter(t => t.valor !== TIPO_SOLO_FIRMA)
 
 type Resultado = { ok: true } | { ok: false; error: string }
 

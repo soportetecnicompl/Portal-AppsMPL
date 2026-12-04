@@ -11,7 +11,7 @@ import { BuscadorProvider, BotonBuscarEscritorio } from '@/components/rrhh/busca
 import { Campana, NotificacionesProvider } from '@/components/rrhh/notificaciones'
 import { contarPendientesDe } from '@/lib/rrhh/pendientes-server'
 import { fechaEnHonduras } from '@/lib/fechas'
-import { puedePedirTramites, puedeResolverTramites, puedeVerAnalitica, puedeVerResultadosPulse } from '@/lib/rrhh/permissions'
+import { puedeGestionarFirmas, puedePedirTramites, puedeResolverTramites, puedeVerAnalitica, puedeVerResultadosPulse } from '@/lib/rrhh/permissions'
 import { FranjaEmpresa } from '@/components/empresas/franja-empresa'
 import { sidebarColapsado } from '@/lib/sidebar-cookie'
 
@@ -73,7 +73,7 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
       <BuscadorProvider>
       <NotificacionesProvider contadorInicial={contadorInicial}>
       <div className="flex h-dvh overflow-hidden bg-page">
-        <RrhhSidebar alcance={alcance.tipo} puedeAnalitica={puedeVerAnalitica(perms.role)} puedePulse={puedeVerResultadosPulse(perms.role)} puedeTramites={puedeResolverTramites(perms.role)} puedeMisTramites={puedePedirTramites(perms.role)} colapsadoInicial={colapsado} />
+        <RrhhSidebar alcance={alcance.tipo} puedeAnalitica={puedeVerAnalitica(perms.role)} puedePulse={puedeVerResultadosPulse(perms.role)} puedeTramites={puedeResolverTramites(perms.role)} puedeMisTramites={puedePedirTramites(perms.role)} puedeFirmas={puedeGestionarFirmas(perms.role)} colapsadoInicial={colapsado} />
         <main className="flex-1 overflow-y-auto flex flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
           {/* Buscar y la campana, solo en el computador: en el celular los reemplaza la barra inferior. */}
           <div className="hidden md:flex justify-end items-center gap-2 px-6 pt-3">

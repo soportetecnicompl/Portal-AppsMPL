@@ -216,6 +216,18 @@ export function puedeResolverTramites(role: RrhhRole): boolean {
 }
 
 /**
+ * Quién gestiona las firmas de documentos (bandeja, reenviar, anular, plantillas): quien puede escribir
+ * en RRHH, o sea la administración y el analista. Coincide con los roles que tienen `canEdit` en la
+ * tabla de código, pero NO es `canEdit`: este sale de `portal_roles` (base de datos) y puede estar
+ * personalizado, así que un rol ajustado a mano podría ver la entrada sin acceso o al revés. Es una lista
+ * cerrada, igual que sus vecinas (un rol que no se conoce no gestiona nada). Solo decide el MENÚ; la
+ * página y las acciones comprueban `canEdit` de verdad.
+ */
+export function puedeGestionarFirmas(role: RrhhRole): boolean {
+  return role === 'admin_rrhh' || role === 'analista_rrhh'
+}
+
+/**
  * Quién usa Mis trámites: todos menos el auditor, que solo lee (spec de Trámites §7). Lista cerrada,
  * no `role !== 'auditor'`: un rol que no se conoce no pide nada.
  */

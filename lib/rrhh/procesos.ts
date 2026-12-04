@@ -97,6 +97,8 @@ export interface TareaProceso {
   ticket_id: string | null
   /** Qué documento pide la tarea (subida o firma). Cadena vacía en las demás clases. */
   tipoDocumento: string
+  /** La plantilla PDF que pide una tarea de firma (null en las demás). El motor no la usa: la pantalla sí. */
+  plantilla_firma_id?: string | null
   /**
    * El estado REAL del ticket, traído por la consulta. No es una copia guardada: viene del join.
    *

@@ -124,6 +124,10 @@ export async function updateEmployee(id: string, input: unknown): Promise<Result
   return { success: true }
 }
 
+const MENSAJE_CON_FIRMAS =
+  'Este usuario tiene solicitudes o registros de firma de documentos y no se puede eliminar: ' +
+  'son evidencia y no se borran. Desactívalo en lugar de eliminarlo.'
+
 export async function deleteEmployee(id: string): Promise<Resultado> {
   const { perms, email, ambito } = await requireITManagerPerms()
   if (!perms.canDelete) return NO_AUTORIZADO
@@ -146,7 +150,16 @@ export async function deleteEmployee(id: string): Promise<Resultado> {
   let qDelete = sb.from('employees').delete().eq('id', id)
   qDelete = aplicarAmbito(qDelete, ambito)
   const { error } = await qDelete
-  if (error) return falla(error, { porDefecto: 'No se pudo eliminar el usuario.' })
+  if (error) {
+    // Una persona con solicitudes o firmas electrónicas no se borra: `rrhh_solicitudes_firma` y
+    // `rrhh_firmas` la referencian con `on delete restrict` para no arrastrar la evidencia. El
+    // 23503 se distingue por el nombre de la tabla en el mensaje, porque `porCodigo` solo conoce
+    // el código y otras claves foráneas también lo devuelven.
+    if (error.code === '23503' && /rrhh_(solicitudes_firma|firmas)/.test(error.message ?? '')) {
+      return falla(error, { porCodigo: { '23503': MENSAJE_CON_FIRMAS } })
+    }
+    return falla(error, { porDefecto: 'No se pudo eliminar el usuario.' })
+  }
 
   // Sin employeeId: la fila ya no existe y la FK es ON DELETE SET NULL. La EMPRESA sí se conserva
   // —se leyó antes de borrar—: el renglón de bitácora es de la empresa de quien se dio de baja.

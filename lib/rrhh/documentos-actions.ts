@@ -8,7 +8,7 @@ import { alcanzaA } from './alcance'
 import { empresaDelColaborador } from './empresa-del-colaborador'
 import { requireRrhhPerms } from './guard'
 import {
-  formaValidaDePath, perteneceAlColaborador, rutaDocumento, validarDocumento,
+  TIPO_SOLO_FIRMA, formaValidaDePath, perteneceAlColaborador, rutaDocumento, validarDocumento,
 } from './documentos'
 import { BUCKET, urlDeDescarga, verificarObjetoSubido } from './documentos-server'
 
@@ -189,6 +189,11 @@ export async function registrarDocumento(
     if (!tarea.ok) return tarea
     tipo = tarea.tipoDocumento
     procesoTareaId = datos.procesoTareaId
+  }
+
+  // El tipo de los documentos firmados electrónicamente lo pone solo el flujo de firma.
+  if (tipo === TIPO_SOLO_FIRMA) {
+    return { ok: false, error: 'Ese tipo de documento lo crea la firma electrónica y no se puede subir a mano' }
   }
 
   const valido = validarDocumento(datos.nombreOriginal, datos.tipoMime, datos.bytes)
