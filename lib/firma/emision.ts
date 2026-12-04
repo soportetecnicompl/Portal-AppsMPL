@@ -16,6 +16,14 @@ const revalidar = () => revalidatePath('/portales/rrhh', 'layout')
 export type Resultado<T = unknown> = ({ ok: true } & T) | { ok: false; error: string }
 export type Contexto = { email: string; ambito: Ambito }
 
+/**
+ * El resultado de `emitir`. En el fallo, `solicitudId` viene SOLO si la fila se creó y lo que falló
+ * fue el correo: quien la llama (la hoja de equipos) necesita el id para vincular lo que cubre.
+ */
+export type ResultadoEmision =
+  | { ok: true; id: string; enviadoA: string }
+  | { ok: false; error: string; solicitudId?: string }
+
 export const YA_HAY_PENDIENTE =
   'Ya hay una solicitud pendiente de ese documento para esa persona. Anúlala, o espera a que venza, antes de pedir otra.'
 
@@ -53,7 +61,7 @@ export async function emitir(
   base: string,
   cerroAnterior = false,
   origen = 'Recursos Humanos',
-): Promise<Resultado<{ id: string; enviadoA: string }>> {
+): Promise<ResultadoEmision> {
   const { token, hash } = generarToken()
   const caduca = caducaEl(new Date())
 
@@ -97,6 +105,7 @@ export async function emitir(
       ok: false,
       error: `La solicitud se creó, pero no se pudo enviar el correo: ${envio.error}. ` +
         'Puedes reenviarla desde la bandeja de firmas.',
+      solicitudId: creada.id,
     }
   }
   return { ok: true, id: creada.id, enviadoA: persona.correo }

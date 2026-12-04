@@ -551,6 +551,18 @@ describe('crearSolicitudFirma', () => {
     expect(error).not.toContain(token)
   })
 
+  it('si el correo falla, el fallo trae el id de la solicitud creada (y sin insert, no)', async () => {
+    m.enviar.mockResolvedValue({ error: 'SMTP caído' })
+    const r = await crearSolicitudFirma(ANA, PLANTILLA)
+    expect(r).toMatchObject({ ok: false, solicitudId: 'nuevo' })
+
+    m.enviar.mockResolvedValue({ success: true })
+    m.fallaInsertSolicitud = {}
+    const sinFila = await crearSolicitudFirma(ANA, PLANTILLA)
+    expect(sinFila.ok).toBe(false)
+    expect(sinFila).not.toHaveProperty('solicitudId')
+  })
+
   describe('con tarea de proceso', () => {
     const tarea = (extra: Record<string, unknown> = {}) => ({
       clase: 'firma', plantilla_firma_id: PLANTILLA, proceso: { employee_id: ANA }, ...extra,
