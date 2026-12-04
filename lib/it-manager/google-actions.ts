@@ -175,7 +175,13 @@ async function enviarAccesos(p: {
       enlacePortal: enlacePortalAccesos(),
     })
     const r = await enviarCorreo({ ...correo, to: valido.correo })
-    if ('error' in r) return { aviso: `No se pudo enviar el correo con los accesos: ${r.error}` }
+    if ('error' in r) {
+      // Texto FIJO por `motivo` (vocabulario cerrado): `r.error` puede traer la dirección de destino.
+      const causa = r.motivo === 'configuracion'
+        ? 'el servicio de correo no está configurado en el portal'
+        : 'el servicio de correo no lo aceptó'
+      return { aviso: `No se pudo enviar el correo con los accesos: ${causa}.` }
+    }
   } catch {
     return { aviso: 'No se pudo enviar el correo con los accesos.' }
   }

@@ -48,6 +48,8 @@ describe('armarCorreoAccesos', () => {
     expect(c.html).not.toContain('<script>')
     expect(c.html).not.toContain('<b>Ana</b>')
     expect(c.html).toContain('&lt;script&gt;x&lt;/script&gt;&amp;')
+    expect(c.html).toContain('a&quot;b@mpl.hn')
+    expect(c.html).not.toContain('a"b@mpl.hn')
     // El texto plano va tal cual: ahí no hay html que inyectar.
     expect(c.text).toContain('<script>x</script>&')
   })
@@ -92,6 +94,18 @@ describe('enlacePortalAccesos', () => {
 describe('enmascararCorreo', () => {
   it('deja la primera letra y el dominio', () => {
     expect(enmascararCorreo('juan.perez@gmail.com')).toBe('j***@gmail.com')
+  })
+  it('con plus-addressing solo deja la primera letra', () => {
+    expect(enmascararCorreo('juan+tag@gmail.com')).toBe('j***@gmail.com')
+  })
+  it('un primer carácter astral no se corta a la mitad', () => {
+    expect(enmascararCorreo('😀ana@gmail.com')).toBe('😀***@gmail.com')
+  })
+  it('conserva una primera letra con tilde', () => {
+    expect(enmascararCorreo('ñandú@gmail.com')).toBe('ñ***@gmail.com')
+  })
+  it('un local de un solo carácter se enmascara igual', () => {
+    expect(enmascararCorreo('a@gmail.com')).toBe('a***@gmail.com')
   })
   it('no revela nada si no tiene forma de correo', () => {
     expect(enmascararCorreo('sin-arroba')).toBe('***')

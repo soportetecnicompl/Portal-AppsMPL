@@ -52,7 +52,8 @@ export function enlacePortalAccesos(): string | null {
 export function enmascararCorreo(correo: string): string {
   const arroba = correo.lastIndexOf('@')
   if (arroba < 1) return '***'
-  return `${correo[0]}***${correo.slice(arroba)}`
+  // `Array.from` parte por caracteres, no por unidades UTF-16: un primer carácter astral no se corta.
+  return `${Array.from(correo)[0]}***${correo.slice(arroba)}`
 }
 
 export function armarCorreoAccesos(p: DatosCorreoAccesos): Correo {

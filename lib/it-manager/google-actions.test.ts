@@ -282,7 +282,10 @@ describe('altaGoogle: accesos al correo personal', () => {
     expect(res.data?.generada).toBe(true)
     // El correo completo del empleado nunca vuelve al cliente.
     expect(JSON.stringify(res)).not.toContain('ana.privada@gmail.com')
-    nadaContiene(crearUsuario.mock.calls[0][1].contrasena)
+    const pass = crearUsuario.mock.calls[0][1].contrasena
+    nadaContiene(pass)
+    // Y el payload completo que viaja al cliente tampoco la lleva.
+    expect(JSON.stringify(res)).not.toContain(pass)
   })
 
   it('la contraseña enviada es la MISMA que se creó en Google, y va al correo personal', async () => {
@@ -304,7 +307,7 @@ describe('altaGoogle: accesos al correo personal', () => {
   })
 
   it('si el envío falla: la cuenta queda creada, vuelve la contraseña y el motivo', async () => {
-    enviarCorreo.mockResolvedValue({ error: 'Falta configurar RESEND_API_KEY en el entorno' })
+    enviarCorreo.mockResolvedValue({ error: 'Falta configurar RESEND_API_KEY en el entorno', motivo: 'configuracion' })
 
     const res = await altaGoogle(entrada)
 
@@ -312,8 +315,25 @@ describe('altaGoogle: accesos al correo personal', () => {
     expect(res.error).toBeUndefined()
     expect(res.data?.contrasena).toBe(crearUsuario.mock.calls[0][1].contrasena)
     expect(res.data?.enviadoA).toBeUndefined()
-    expect(res.data?.avisoCorreo).toContain('RESEND_API_KEY')
+    expect(res.data?.avisoCorreo).toContain('no está configurado')
+    expect(res.data?.avisoCorreo).not.toContain('RESEND_API_KEY')
     nadaContiene(res.data!.contrasena!)
+  })
+
+  it('el aviso nunca repite el texto del proveedor, ni la contraseña, ni el correo personal', async () => {
+    enviarCorreo.mockResolvedValue({
+      error: 'Resend rechazó el envío: ana.privada@gmail.com no es válido', motivo: 'solicitud-invalida',
+    })
+
+    const res = await altaGoogle(entrada)
+
+    const aviso = res.data!.avisoCorreo!
+    expect(aviso).toBeTruthy()
+    expect(aviso).not.toContain('ana.privada')
+    expect(aviso).not.toContain('gmail.com')
+    expect(aviso).not.toContain('Resend')
+    expect(aviso).not.toContain(res.data!.contrasena!)
+    expect(JSON.stringify(consoleError.mock.calls)).not.toContain('ana.privada')
   })
 
   it('si enviarCorreo lanza una excepción, igual devuelve la contraseña', async () => {
