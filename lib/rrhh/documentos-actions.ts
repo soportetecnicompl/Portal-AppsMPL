@@ -119,6 +119,36 @@ export async function crearUrlSubida(
   return { ok: true, path, url: data.signedUrl, token: data.token }
 }
 
+/**
+ * La tarea a la que se quiere colgar un documento, comprobada. Se lee POR el ámbito (una tarea de
+ * otra empresa no sale) y se exige que su proceso sea de `employeeId` y que la tarea sea `subida`.
+ * Un mismo mensaje para «no existe» y «es de otro»: distinguirlos confirmaría que existe.
+ */
+async function tareaDeSubida(
+  ambito: Ambito,
+  employeeId: string,
+  tareaId: string,
+): Promise<{ ok: true; tipoDocumento: string } | { ok: false; error: string }> {
+  const { data, error } = await clienteConAmbito(ambito)
+    .tabla('rrhh_proceso_tareas', 'clase,tipo_documento,proceso:rrhh_procesos(employee_id)')
+    .eq('id', tareaId)
+    .maybeSingle()
+  if (error) return { ok: false, error: `No se pudo leer la tarea: ${error.message}` }
+
+  type Proceso = { employee_id: string }
+  const fila = data as unknown as {
+    clase: string; tipo_documento: string | null; proceso: Proceso | Proceso[] | null
+  } | null
+  const proceso = Array.isArray(fila?.proceso) ? fila?.proceso[0] : fila?.proceso
+  if (!fila || proceso?.employee_id !== employeeId) {
+    return { ok: false, error: 'Esa tarea no existe o no es de este colaborador' }
+  }
+  if (fila.clase !== 'subida' || !fila.tipo_documento) {
+    return { ok: false, error: 'Esa tarea no pide un documento' }
+  }
+  return { ok: true, tipoDocumento: fila.tipo_documento }
+}
+
 export async function registrarDocumento(
   employeeId: string,
   datos: {
@@ -130,6 +160,8 @@ export async function registrarDocumento(
     fechaEmision?: string | null
     fechaVencimiento?: string | null
     notas?: string
+    /** La tarea de subida de un proceso que este documento cumple. Ver `tareaDeSubida`. */
+    procesoTareaId?: string
   },
 ): Promise<Resultado<{ id: string }>> {
   const permitido = await exigir(employeeId)
@@ -148,6 +180,17 @@ export async function registrarDocumento(
     return { ok: false, error: 'La ruta del archivo no pertenece a este colaborador' }
   }
 
+  // Si el documento cumple una tarea de un proceso, el servidor comprueba que la tarea es de ESTE
+  // colaborador y de clase `subida`, y de ella toma el tipo: el que mande el cliente no cuenta.
+  let tipo = datos.tipo
+  let procesoTareaId: string | null = null
+  if (datos.procesoTareaId) {
+    const tarea = await tareaDeSubida(permitido.ambito, employeeId, datos.procesoTareaId)
+    if (!tarea.ok) return tarea
+    tipo = tarea.tipoDocumento
+    procesoTareaId = datos.procesoTareaId
+  }
+
   const valido = validarDocumento(datos.nombreOriginal, datos.tipoMime, datos.bytes)
   if (!valido.ok) return { ok: false, error: valido.error }
 
@@ -164,7 +207,8 @@ export async function registrarDocumento(
   const { error, data } = await clienteConAmbito(permitido.ambito)
     .insertarEnEmpresa('rrhh_documentos', permitido.empresaId, {
       employee_id: employeeId,
-      tipo: datos.tipo,
+      tipo,
+      ...(procesoTareaId ? { proceso_tarea_id: procesoTareaId } : {}),
       storage_path: datos.storagePath,
       nombre_original: datos.nombreOriginal,
       tipo_mime: datos.tipoMime,

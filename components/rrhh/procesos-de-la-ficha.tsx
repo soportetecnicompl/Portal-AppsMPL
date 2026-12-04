@@ -16,6 +16,8 @@ interface Props {
   /** Los procesos que la persona ya tiene abiertos, para enlazarlos en vez de duplicarlos. */
   abiertos: { id: string; tipo: 'onboarding' | 'offboarding' }[]
   puedeIniciar: boolean
+  /** El correo personal que la persona ya tiene guardado, para precargar el campo del onboarding. */
+  correoPersonal?: string
 }
 
 /**
@@ -25,23 +27,26 @@ interface Props {
  * meterle un formulario de proceso la habría obligado a conocer algo que no le toca.
  */
 export function ProcesosDeLaFicha({
-  employeeId, nombre, startDate, activo, hoy, abiertos, puedeIniciar,
+  employeeId, nombre, startDate, activo, hoy, abiertos, puedeIniciar, correoPersonal = '',
 }: Props) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [pidiendoBaja, setPidiendoBaja] = useState(false)
   const [fechaSalida, setFechaSalida] = useState('')
+  const [pidiendoAlta, setPidiendoAlta] = useState(false)
+  const [correo, setCorreo] = useState('')
   const [error, setError] = useState('')
 
   const alta = abiertos.find(p => p.tipo === 'onboarding')
   const baja = abiertos.find(p => p.tipo === 'offboarding')
 
-  function iniciar(tipo: 'onboarding' | 'offboarding', fecha: string | null) {
+  function iniciar(tipo: 'onboarding' | 'offboarding', fecha: string | null, correoPersonal?: string) {
     setError('')
     startTransition(async () => {
-      const r = await iniciarProceso(employeeId, tipo, fecha)
+      const r = await iniciarProceso(employeeId, tipo, fecha, correoPersonal)
       if (!r.ok) { setError(r.error); return }
       setPidiendoBaja(false)
+      setPidiendoAlta(false)
       router.push(`/portales/rrhh/procesos/${r.id}`)
     })
   }
@@ -66,10 +71,10 @@ export function ProcesosDeLaFicha({
           </Link>
         ))}
 
-        {puedeIniciar && !alta && activo && (
+        {puedeIniciar && !alta && activo && !pidiendoAlta && (
           <button
             disabled={isPending}
-            onClick={() => iniciar('onboarding', startDate)}
+            onClick={() => { setPidiendoAlta(true); setCorreo(correoPersonal); setError('') }}
             className="px-3 py-1.5 rounded-sm border border-brand-20 text-brand-100 hover:bg-brand-10 text-xs font-semibold flex items-center gap-1.5 transition-colors"
           >
             <UserPlus className="w-3.5 h-3.5" strokeWidth={2.5} aria-hidden />
@@ -94,6 +99,36 @@ export function ProcesosDeLaFicha({
         Incremento 5, y también es lo que IT ve en su cola para saber hasta cuándo hacen falta los
         accesos.
       */}
+      {/*
+        El onboarding pide el correo PERSONAL: es a donde se mandan los accesos de quien todavía no
+        puede abrir su buzón corporativo. El servidor lo valida; acá sólo se muestra su error.
+      */}
+      {pidiendoAlta && (
+        <div className="flex flex-wrap items-end gap-2 bg-page border border-brand-10 rounded-sm px-3 py-2.5">
+          <label className="text-xs text-ink-60 basis-full sm:basis-auto sm:min-w-72">
+            <span className="block mb-1 font-medium">Correo personal de {nombre}</span>
+            <input type="email" inputMode="email" autoComplete="off" required value={correo}
+                   onChange={e => setCorreo(e.target.value)} placeholder="nombre@gmail.com"
+                   aria-invalid={error ? true : undefined}
+                   className="w-full min-h-11 px-3 py-2 rounded-sm border border-brand-20 bg-ink-0 text-sm text-ink-100 outline-none focus:border-brand" />
+          </label>
+          <Button
+            className="min-h-11"
+            disabled={isPending || !correo.trim()}
+            onClick={() => iniciar('onboarding', startDate, correo)}
+          >
+            Iniciar el onboarding
+          </Button>
+          <button onClick={() => { setPidiendoAlta(false); setError('') }}
+                  className="min-h-11 px-3 py-2 text-sm text-ink-60 hover:text-ink-100">
+            Cancelar
+          </button>
+          <p className="text-xs text-ink-40 basis-full leading-relaxed">
+            Los accesos del colaborador se envían a este correo, así que no puede ser el corporativo.
+          </p>
+        </div>
+      )}
+
       {pidiendoBaja && (
         <div className="flex flex-wrap items-end gap-2 bg-page border border-brand-10 rounded-sm px-3 py-2.5">
           <label className="text-xs text-ink-60">

@@ -1,5 +1,29 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
+import { almacen, doble } from './tramites/doble-supabase'
+
+vi.mock('@/lib/supabase/server', async () => {
+  const { supabaseFalso } = await import('./tramites/doble-supabase')
+  return { getSupabase: () => supabaseFalso }
+})
+vi.mock('next/cache', () => ({ revalidatePath: () => undefined }))
+vi.mock('./guard', async () => {
+  const { buildPerms } = await import('./permissions')
+  const { alcanceTodos } = await import('./alcance')
+  const { ambitoUna } = await import('@/lib/empresas/ambito')
+  return {
+    requireRrhhPerms: async () => ({
+      email: 'rrhh@mpl.hn',
+      perms: buildPerms('admin_rrhh'),
+      alcance: alcanceTodos(),
+      ambito: ambitoUna('emp-mpl'),
+    }),
+    miColaboradorId: async () => null,
+  }
+})
+
+const { registrarDocumento } = await import('./documentos-actions')
+const { rutaDocumento } = await import('./documentos')
 
 /**
  * Propiedades estructurales del archivo de acciones de documentos que el compilador no ve.
@@ -151,5 +175,69 @@ describe('las defensas de las acciones de documentos', () => {
     expect(b, 'con db.borrar el código se pierde y el mensaje de la amonestación muere')
       .toContain('.borrarConCodigo(')
     expect(b).toContain("codigo === '23503'")
+  })
+})
+
+/**
+ * Una tarea de subida de un proceso cuelga su documento por `proceso_tarea_id`. El id lo manda el
+ * cliente, así que el servidor comprueba que la tarea es de un proceso de ESE colaborador y que es
+ * de clase `subida`; el `tipo` del documento sale de la tarea, no de lo que diga el cliente.
+ */
+describe('registrarDocumento con procesoTareaId', () => {
+  const ANA = '11111111-1111-4111-8111-111111111111'
+  const OTRA = '99999999-9999-4999-8999-999999999999'
+  const TAREA = '55555555-5555-4555-8555-555555555555'
+  const PATH = rutaDocumento(ANA, 'dni.pdf', '33333333-3333-4333-8333-333333333333')
+
+  const datos = (extra: Record<string, unknown> = {}) => ({
+    storagePath: PATH, nombreOriginal: 'dni.pdf', tipoMime: 'application/pdf', bytes: 1000,
+    tipo: 'otro', procesoTareaId: TAREA, ...extra,
+  })
+  const tarea = (clase: string, employeeId: string, tipoDocumento: string | null = 'identidad') =>
+    doble.lecturas.set('rrhh_proceso_tareas', {
+      data: [{ clase, tipo_documento: tipoDocumento, proceso: { employee_id: employeeId } }], error: null,
+    })
+
+  beforeEach(() => {
+    doble.reiniciar()
+    almacen.reiniciar()
+    doble.lecturas.set('employees', { data: [{ empresa_id: 'emp-mpl' }], error: null })
+    almacen.listado = [{ name: PATH.slice(PATH.lastIndexOf('/') + 1), metadata: { size: 1000, mimetype: 'application/pdf' } }]
+  })
+
+  it('una tarea de un proceso de otro colaborador falla y no inserta', async () => {
+    tarea('subida', OTRA)
+    const r = await registrarDocumento(ANA, datos())
+    expect(r.ok).toBe(false)
+    expect(doble.de('rrhh_documentos', 'insert')).toEqual([])
+  })
+
+  it('una tarea que no existe falla y no inserta', async () => {
+    doble.lecturas.set('rrhh_proceso_tareas', { data: [], error: null })
+    expect((await registrarDocumento(ANA, datos())).ok).toBe(false)
+    expect(doble.de('rrhh_documentos', 'insert')).toEqual([])
+  })
+
+  it('una tarea que no es de subida falla y no inserta', async () => {
+    tarea('declarativa', ANA)
+    const r = await registrarDocumento(ANA, datos())
+    expect(r.ok).toBe(false)
+    expect(doble.de('rrhh_documentos', 'insert')).toEqual([])
+  })
+
+  it('una tarea válida inserta con proceso_tarea_id y el tipo de la tarea, no el del cliente', async () => {
+    tarea('subida', ANA, 'identidad')
+    expect((await registrarDocumento(ANA, datos({ tipo: 'otro' }))).ok).toBe(true)
+    const [alta] = doble.de('rrhh_documentos', 'insert')
+    expect(alta!.payload).toEqual(expect.objectContaining({
+      employee_id: ANA, proceso_tarea_id: TAREA, tipo: 'identidad',
+    }))
+  })
+
+  it('sin procesoTareaId no se lee la tarea y no se guarda proceso_tarea_id', async () => {
+    expect((await registrarDocumento(ANA, datos({ procesoTareaId: undefined }))).ok).toBe(true)
+    expect(doble.de('rrhh_proceso_tareas', 'select')).toEqual([])
+    const [alta] = doble.de('rrhh_documentos', 'insert')
+    expect(Object.keys(alta!.payload as object)).not.toContain('proceso_tarea_id')
   })
 })

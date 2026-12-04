@@ -20,7 +20,7 @@ import { ContratoDocumentoPanel } from '@/components/rrhh/contrato-documento-pan
 import type { ContratoDocumento } from '@/lib/rrhh/contratos-documento-server'
 import type { Resolucion } from '@/lib/rrhh/contrato-documento'
 import { asignarDepartamento, asignarPuesto } from '@/lib/rrhh/actions'
-import { guardarContacto, guardarIdentidad } from '@/lib/rrhh/expediente-actions'
+import { guardarContacto, guardarCorreoPersonal, guardarIdentidad } from '@/lib/rrhh/expediente-actions'
 
 const ICONO_EQUIPO: Record<string, LucideIcon> = {
   laptop: Laptop, desktop: Monitor, monitor: Monitor,
@@ -55,6 +55,8 @@ interface Props {
    * servidor contra el padrón, no una pantalla.
    */
   puedeEditarContacto: boolean
+  /** El correo personal guardado (`employees.correo_personal`); va a donde se mandan los accesos. */
+  correoPersonal: string
   puedeEliminar: boolean
   /** El documento del contrato VIGENTE, si se generó. */
   contratoDocumento: ContratoDocumento | null
@@ -70,7 +72,7 @@ interface Props {
 export function FichaView({
   colaborador: c, departamentos, puestos, expediente, contratos, movimientos,
   equipos, licencias, documentos, dependientes, educacion, empleos, hoy, costo,
-  puedeVerCompensacion, puedeEditar, puedeEditarContacto, puedeEliminar,
+  puedeVerCompensacion, puedeEditar, puedeEditarContacto, correoPersonal, puedeEliminar,
   contratoDocumento, contratoVistaPrevia, hayPlantillaContrato, esPropio, consolidado,
 }: Props) {
   const [pestania, setPestania] = useState<Pestania>('expediente')
@@ -168,6 +170,7 @@ export function FichaView({
           puedeVerCompensacion={puedeVerCompensacion}
           puedeEditar={puedeEditar}
           puedeEditarContacto={puedeEditarContacto}
+          correoPersonal={correoPersonal}
         />
       )}
       {pestania === 'contrato' && (
@@ -258,13 +261,14 @@ const ESTADOS_CIVILES = [
 ]
 
 function Expediente({
-  employeeId, expediente, puedeVerCompensacion, puedeEditar, puedeEditarContacto,
+  employeeId, expediente, puedeVerCompensacion, puedeEditar, puedeEditarContacto, correoPersonal,
 }: {
   employeeId: string
   expediente: ExpedienteVisible | null
   puedeVerCompensacion: boolean
   puedeEditar: boolean
   puedeEditarContacto: boolean
+  correoPersonal: string
 }) {
   if (!expediente) {
     return (
@@ -309,9 +313,23 @@ function Expediente({
         Icon={Phone}
         puedeEditar={puedeEditarContacto}
         nota="Cada quien actualiza su propio contacto desde su expediente."
-        onGuardar={datos => guardarContacto(employeeId, datos)}
+        onGuardar={async ({ correo_personal, ...datos }) => {
+          // El correo vive en `employees` y el resto en el expediente: dos escrituras. Se toca el
+          // correo sólo si cambió, así quien no tiene uno cargado puede corregir su teléfono sin
+          // que el campo vacío le bloquee el guardado.
+          if (puedeEditar && (correo_personal ?? '').trim() !== correoPersonal.trim()) {
+            const r = await guardarCorreoPersonal(employeeId, correo_personal ?? '')
+            if ('error' in r) return r
+          }
+          return guardarContacto(employeeId, datos)
+        }}
         campos={[
           { clave: 'telefono_personal', etiqueta: 'Teléfono', valor: expediente.telefono_personal },
+          // Sólo RRHH lo ve y lo cambia: es a donde se mandan las credenciales (ver guardarCorreoPersonal).
+          ...(puedeEditar ? [{
+            clave: 'correo_personal', etiqueta: 'Correo personal', valor: correoPersonal,
+            ayuda: 'A donde se envían los accesos; no puede ser el correo corporativo',
+          }] : []),
           { clave: 'direccion', etiqueta: 'Dirección', valor: expediente.direccion },
           { clave: 'contacto_emergencia_nombre', etiqueta: 'Emergencia', valor: expediente.contacto_emergencia_nombre,
             ayuda: 'A quién llamar si te pasa algo en el trabajo' },

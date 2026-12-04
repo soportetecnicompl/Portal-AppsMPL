@@ -2,6 +2,7 @@
 import { fechaEnHonduras } from '@/lib/fechas'
 import { revalidatePath } from 'next/cache'
 import { alcanzaA } from './alcance'
+import { validarCorreoPersonal } from './correo-personal'
 import { empresaDelColaborador } from './empresa-del-colaborador'
 import { requireRrhhPerms } from './guard'
 import type { Ambito } from '@/lib/empresas/ambito'
@@ -80,6 +81,7 @@ async function asegurarChecklist(
       obligatoria: p.obligatoria,
       bloquea_cierre: p.bloquea_cierre,
       ticket_type: p.ticket_type,
+      tipo_documento: p.tipo_documento,
     })),
     { onConflict: 'proceso_id,clave', ignoreDuplicates: true },
   )
@@ -95,11 +97,17 @@ async function asegurarChecklist(
  *
  * Si ya hay un proceso abierto del mismo tipo **no crea el segundo**: devuelve el que existe con un
  * aviso. Dos procesos abiertos de la misma cosa son dos semáforos que se contradicen.
+ *
+ * ── El correo personal ──
+ * Un onboarding lo EXIGE (`correoPersonal`): es a donde se mandan los accesos de quien todavía no
+ * puede abrir su buzón corporativo. Se valida y se guarda en `employees.correo_personal` ANTES de
+ * crear nada, así que un correo malo no deja un proceso a medias. Una baja no lo pide.
  */
 export async function iniciarProceso(
   employeeId: string,
   tipo: Proceso['tipo'],
   fechaObjetivo: string | null,
+  correoPersonal?: string,
 ): Promise<Resultado<{ id: string; yaExistia: boolean }>> {
   const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
@@ -117,6 +125,19 @@ export async function iniciarProceso(
   const colaborador = await empresaDelColaborador(db, employeeId)
   if (!colaborador.ok) return colaborador
 
+  // El correo se VALIDA antes de todo (un correo malo no deja nada a medias), pero se GUARDA recién
+  // cuando se va a crear el proceso: repetir la llamada con un onboarding ya abierto no pisa el
+  // correo que ya estaba.
+  let correoValido: string | null = null
+  if (tipo === 'onboarding') {
+    const { data: fila, error: errorLectura } = await db.tabla('employees', 'email').eq('id', employeeId).maybeSingle()
+    if (errorLectura) return { ok: false, error: errorLectura.message }
+    const corporativo = (fila as { email: string | null } | null)?.email ?? ''
+    const valido = validarCorreoPersonal(correoPersonal ?? '', corporativo)
+    if (!valido.ok) return valido
+    correoValido = valido.correo
+  }
+
   const abierto = await getProcesoAbierto(alcance, ambito, employeeId, tipo)
   if (abierto) {
     // Se completa la checklist igual: si la copia quedó a medias, este es el intento que la cierra.
@@ -124,6 +145,13 @@ export async function iniciarProceso(
     if (!r.ok) return r
     revalidar()
     return { ok: true, id: abierto.id, yaExistia: true }
+  }
+
+  if (correoValido !== null) {
+    const errorGuardado = await db.escribir(
+      'employees', employeeId, { correo_personal: correoValido }, 'Ese colaborador',
+    )
+    if (errorGuardado) return { ok: false, error: `No se pudo guardar el correo personal: ${errorGuardado}` }
   }
 
   const { data, error } = await db.insertarEnEmpresa('rrhh_procesos', colaborador.empresaId, {
@@ -314,6 +342,7 @@ async function tareaDelAlcance(
  * Las otras dos clases se rechazan con el motivo, no con un "no se puede":
  *   derivada → se comprueba contra el inventario; marcarla sería la casilla que miente.
  *   ticket   → se cierra cerrando el ticket en la cola de IT.
+ *   subida   → se cierra subiendo el documento; firma → cuando la persona firma.
  *
  * La base además lo impide para las derivadas (hay un CHECK), así que esto es la puerta y el CHECK
  * es la red — igual que el índice único de los procesos.
@@ -333,6 +362,19 @@ export async function completarTarea(tareaId: string, notas = ''): Promise<Resul
     return {
       ok: false,
       error: `"${ctx.titulo}" se cierra resolviendo su ticket en la cola de IT, no marcándola acá.`,
+    }
+  }
+
+  if (ctx.clase === 'subida') {
+    return {
+      ok: false,
+      error: `"${ctx.titulo}" se cierra subiendo el documento en el expediente de la persona, no marcándola acá.`,
+    }
+  }
+  if (ctx.clase === 'firma') {
+    return {
+      ok: false,
+      error: `"${ctx.titulo}" se cierra cuando la persona firma el documento, no marcándola acá.`,
     }
   }
 

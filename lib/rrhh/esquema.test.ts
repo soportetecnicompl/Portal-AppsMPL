@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { esCopiaDeConflicto } from '@/lib/copias-de-conflicto'
+import { COLUMNAS_EMPLEADO_IT } from '@/lib/it-manager/queries'
 
 /**
  * La premisa del cortafuegos de compensación, verificada contra las MIGRACIONES.
@@ -45,6 +46,16 @@ const COLUMNAS_PERMITIDAS = [
 ] as const
 
 /**
+ * Columnas de `employees` que existen pero IT Manager NO debe leer. Cada una está acá por decisión:
+ * `lib/it-manager/queries.ts` enumera las columnas que sí lee (`COLUMNAS_EMPLEADO_IT`) y el test de
+ * abajo exige que ninguna de éstas esté en esa lista.
+ *
+ * `correo_personal`: a donde se mandan las credenciales de quien ingresa. Es un dato de contacto
+ * personal, no de planilla, pero tampoco es del técnico de IT.
+ */
+const COLUMNAS_SOLO_RRHH = ['correo_personal'] as const
+
+/**
  * Lo que NUNCA puede aparecer en `employees`, por raíz de palabra. No es una lista de nombres
  * exactos: `salario_base`, `salario_mensual` y `salarioBase` caen los tres en 'salario'.
  */
@@ -82,7 +93,21 @@ describe('el esquema de employees', () => {
   /** Si esto encuentra cero, el test de abajo pasaría por vacío y no por correcto. */
   it('el lector encuentra de verdad las columnas que las migraciones agregan', () => {
     expect(agregadas.length).toBeGreaterThan(0)
-    expect(agregadas.map(a => a.columna).sort()).toEqual([...COLUMNAS_PERMITIDAS].sort())
+    expect(agregadas.map(a => a.columna).sort())
+      .toEqual([...COLUMNAS_PERMITIDAS, ...COLUMNAS_SOLO_RRHH].sort())
+  })
+
+  /**
+   * Lo que sí protege a las columnas de COLUMNAS_SOLO_RRHH: que IT no las pida. Un `select('*')`
+   * sobre employees las mandaría al navegador del técnico, así que se exige la lista explícita.
+   */
+  it('IT Manager lee employees con columnas explícitas y sin las de solo RRHH', () => {
+    const columnas = COLUMNAS_EMPLEADO_IT.split(',')
+    expect(columnas).not.toContain('*')
+    for (const c of COLUMNAS_SOLO_RRHH) expect(columnas, `IT lee employees.${c}`).not.toContain(c)
+
+    const fuente = readFileSync('lib/it-manager/queries.ts', 'utf8')
+    expect(fuente).not.toMatch(/tabla\('employees',\s*'\*'/)
   })
 
   it('ninguna migración agrega una columna sensible a employees', () => {
