@@ -63,13 +63,15 @@ interface Props {
   hayPlantillaContrato: boolean
   /** Si quien mira ES esta persona. Lo resuelve el servidor contra el padrón, no la URL. */
   esPropio: boolean
+  /** Vista de varias empresas a la vez (ámbito 'varias'): ahí no se puede subir documentos. */
+  consolidado: boolean
 }
 
 export function FichaView({
   colaborador: c, departamentos, puestos, expediente, contratos, movimientos,
   equipos, licencias, documentos, dependientes, educacion, empleos, hoy, costo,
   puedeVerCompensacion, puedeEditar, puedeEditarContacto, puedeEliminar,
-  contratoDocumento, contratoVistaPrevia, hayPlantillaContrato, esPropio,
+  contratoDocumento, contratoVistaPrevia, hayPlantillaContrato, esPropio, consolidado,
 }: Props) {
   const [pestania, setPestania] = useState<Pestania>('expediente')
 
@@ -200,6 +202,7 @@ export function FichaView({
             hoy={hoy}
             puedeEditar={puedeEditar}
             puedeEliminar={puedeEliminar}
+            consolidado={consolidado}
           />
         </div>
       )}

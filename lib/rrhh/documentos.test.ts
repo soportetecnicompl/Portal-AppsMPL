@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { esCopiaDeConflicto } from '@/lib/copias-de-conflicto'
 import {
   MAX_BYTES, TIPOS_DOCUMENTO, agruparPorVencimiento, diasHasta, estadoVencimiento,
-  formaValidaDePath, perteneceAlColaborador, rutaDocumento, validarDocumento,
+  formaValidaDePath, motivoSubidaBloqueada, perteneceAlColaborador, rutaDocumento, validarDocumento,
 } from './documentos'
 
 const EMP = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
@@ -218,5 +218,23 @@ describe('TIPOS_DOCUMENTO es espejo del CHECK de la migración', () => {
 
   it("'otro' queda último en la lista: es el cajón de sastre del select", () => {
     expect(TIPOS_DOCUMENTO[TIPOS_DOCUMENTO.length - 1].valor).toBe('otro')
+  })
+})
+
+describe('motivoSubidaBloqueada', () => {
+  it('sin permiso, el motivo habla del permiso', () => {
+    expect(motivoSubidaBloqueada({ puedeEditar: false, consolidado: false })).toContain('permiso')
+  })
+
+  it('con permiso pero en vista consolidada, el motivo habla de la empresa', () => {
+    expect(motivoSubidaBloqueada({ puedeEditar: true, consolidado: true })).toContain('empresa')
+  })
+
+  it('con permiso y una sola empresa se puede subir', () => {
+    expect(motivoSubidaBloqueada({ puedeEditar: true, consolidado: false })).toBeNull()
+  })
+
+  it('sin permiso y consolidado, gana el permiso', () => {
+    expect(motivoSubidaBloqueada({ puedeEditar: false, consolidado: true })).toContain('permiso')
   })
 })

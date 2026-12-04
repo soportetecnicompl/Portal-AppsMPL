@@ -225,3 +225,18 @@ export function textoVencimiento(fechaVencimiento: string | null, hoy: string): 
   }
   return `Vence en ${dias} ${dias === 1 ? 'día' : 'días'}`
 }
+
+/**
+ * Por qué no se puede subir un documento, o null si se puede. Pura, para que la pantalla no
+ * tenga que adivinar: antes el botón simplemente no aparecía y nadie sabía por qué.
+ * El permiso gana sobre la vista consolidada: sin permiso, cambiar de empresa no arregla nada.
+ */
+export function motivoSubidaBloqueada(p: { puedeEditar: boolean; consolidado: boolean }): string | null {
+  if (!p.puedeEditar) {
+    return 'No tienes permiso para subir documentos al expediente. Pídele a RRHH que te lo habilite.'
+  }
+  if (p.consolidado) {
+    return 'Estás viendo todas las empresas a la vez. Elige una sola empresa en el selector para subir documentos.'
+  }
+  return null
+}

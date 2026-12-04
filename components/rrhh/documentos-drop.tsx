@@ -2,11 +2,11 @@
 import { useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import {
-  CircleCheck, Download, FileText, Trash2, TriangleAlert, Upload,
+  CircleCheck, Download, FileText, Info, Trash2, TriangleAlert, Upload, X,
 } from 'lucide-react'
 import {
-  MAX_BYTES, TIPOS_DOCUMENTO, TIPOS_PERMITIDOS, estadoVencimiento, textoVencimiento,
-  validarDocumento,
+  MAX_BYTES, TIPOS_DOCUMENTO, TIPOS_PERMITIDOS, estadoVencimiento, motivoSubidaBloqueada,
+  textoVencimiento, validarDocumento,
 } from '@/lib/rrhh/documentos'
 import type { Documento } from '@/lib/rrhh/documentos-server'
 import {
@@ -32,9 +32,11 @@ interface Props {
   hoy: string
   puedeEditar: boolean
   puedeEliminar: boolean
+  /** Vista de varias empresas a la vez: ahí no se sabe a cuál pertenece el documento. */
+  consolidado: boolean
 }
 
-export function DocumentosDrop({ employeeId, documentos, hoy, puedeEditar, puedeEliminar }: Props) {
+export function DocumentosDrop({ employeeId, documentos, hoy, puedeEditar, puedeEliminar, consolidado }: Props) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [aviso, setAviso] = useState<{ msg: string; ok: boolean } | null>(null)
@@ -45,7 +47,9 @@ export function DocumentosDrop({ employeeId, documentos, hoy, puedeEditar, puede
 
   function mostrar(msg: string, ok = true) {
     setAviso({ msg, ok })
-    setTimeout(() => setAviso(null), 5000)
+    // Solo el éxito se borra solo. Un error se queda hasta que se cierre: antes desaparecía a los
+    // 5 s y quien subía el archivo no alcanzaba a leer por qué falló.
+    if (ok) setTimeout(() => setAviso(null), 5000)
   }
 
   async function subir(archivo: File) {
@@ -105,20 +109,38 @@ export function DocumentosDrop({ employeeId, documentos, hoy, puedeEditar, puede
     })
   }
 
+  const motivo = motivoSubidaBloqueada({ puedeEditar, consolidado })
+
   return (
     <div className="space-y-4">
+      {motivo && (
+        <div className="flex items-center gap-2 px-4 py-2.5 rounded-sm text-sm border bg-info-10 text-info-150 border-info-150/25"
+          role="note">
+          <Info className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden />
+          {motivo}
+        </div>
+      )}
+
       {aviso && (
         <div className={`flex items-center gap-2 px-4 py-2.5 rounded-sm text-sm border ${
           aviso.ok ? 'bg-success-10 text-success-200 border-success-150/25' : 'bg-error-10 text-error-150 border-error-150/25'
-        }`} role="status">
+        }`} role={aviso.ok ? 'status' : 'alert'}>
           {aviso.ok ? <CircleCheck className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden />
                     : <TriangleAlert className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden />}
-          {aviso.msg}
+          <span className="flex-1">{aviso.msg}</span>
+          {!aviso.ok && (
+            <button onClick={() => setAviso(null)} className="shrink-0 hover:opacity-70 transition-opacity"
+              aria-label="Cerrar">
+              <X className="w-4 h-4" strokeWidth={2} aria-hidden />
+            </button>
+          )}
         </div>
       )}
 
       {puedeEditar && (
-        <div className="bg-page border border-brand-10 rounded-md p-4 grid gap-2 sm:grid-cols-[1fr_1fr_auto] items-end">
+        <div className={`bg-page border border-brand-10 rounded-md p-4 grid gap-2 sm:grid-cols-[1fr_1fr_auto] items-end ${
+          consolidado ? 'opacity-60' : ''
+        }`}>
           <label className="block">
             <span className="text-[10px] font-semibold uppercase tracking-wide text-brand-60 block mb-1">Tipo</span>
             <select className={`${INP} w-full`} value={tipo} onChange={e => setTipo(e.target.value)}>
@@ -134,7 +156,7 @@ export function DocumentosDrop({ employeeId, documentos, hoy, puedeEditar, puede
           </label>
           <Button
             onClick={() => entrada.current?.click()}
-            disabled={subiendo || isPending}
+            disabled={subiendo || isPending || consolidado}
           >
             <Upload className="w-4 h-4" strokeWidth={2.5} aria-hidden />
             {subiendo ? 'Subiendo…' : 'Subir archivo'}

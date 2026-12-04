@@ -135,6 +135,7 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
         hayPlantillaContrato={(previa?.plantilla?.cuerpo ?? '').trim() !== ''}
         esPropio={esPropio}
         puedeEliminar={perms.canDelete}
+        consolidado={ambito.tipo === 'varias'}
       />
     </div>
   )
