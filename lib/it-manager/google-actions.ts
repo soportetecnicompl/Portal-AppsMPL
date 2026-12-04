@@ -13,6 +13,9 @@ import {
 import { asignarLicencia, quitarLicencia } from '@/lib/google/licencias-escritura'
 import { leerAsignacionesOFallar, invalidarCacheDeLicencias } from '@/lib/google/licencias'
 import { proponerCorreo } from '@/lib/google/correo'
+import { enviarCorreo } from '@/lib/correo'
+import { validarCorreoPersonal } from '@/lib/rrhh/correo-personal'
+import { armarCorreoAccesos, enlacePortalAccesos, enmascararCorreo } from './correo-accesos'
 import { generarContrasena } from '@/lib/google/contrasena'
 import { LARGO_MAXIMO_NOTA, type TenantGoogle, type UsuarioGoogle } from '@/lib/google/tipos'
 
@@ -129,10 +132,71 @@ export async function correoSugerido(
 }
 
 /**
+ * Manda los accesos (usuario + contraseña temporal) al correo PERSONAL del empleado.
+ *
+ * `correo_personal` se lee ACÁ, en el servidor y con una consulta propia: la lectura de IT
+ * (`COLUMNAS_EMPLEADO_IT`) no lo trae a propósito, y este valor no sale de esta función —al cliente
+ * llega solo `enviadoA`, enmascarado—. La consulta va acotada por id y por empresa (`db.tabla`).
+ *
+ * Nunca lanza: la cuenta de Google YA existe y la contraseña ya está en la mano, así que cualquier
+ * fallo (sin correo personal, correo inválido, lectura caída, envío rechazado) se devuelve como
+ * `aviso` y quien llama muestra la contraseña en pantalla. Ni la contraseña ni el correo personal
+ * entran en ningún mensaje de error ni log.
+ */
+async function enviarAccesos(p: {
+  db: ClienteConAmbito
+  empleado: FilaEmpleado
+  correoGoogle: string
+  contrasena: string
+}): Promise<{ enviadoA: string } | { aviso: string }> {
+  const SIN_CORREO =
+    'El empleado no tiene un correo personal válido cargado en su ficha, así que los accesos no se enviaron.'
+
+  let crudo = ''
+  try {
+    const { data } = await p.db
+      .tabla('employees', 'correo_personal')
+      .eq('id', p.empleado.id)
+      .maybeSingle()
+    crudo = ((data as { correo_personal?: string | null } | null)?.correo_personal ?? '')
+  } catch {
+    // Sin el mensaje de la excepción: no hace falta para decidir y no hay por qué arriesgar un dato.
+    return { aviso: 'No se pudo leer el correo personal del empleado, así que los accesos no se enviaron.' }
+  }
+
+  const valido = validarCorreoPersonal(crudo, p.correoGoogle)
+  if (!valido.ok) return { aviso: SIN_CORREO }
+
+  try {
+    const correo = armarCorreoAccesos({
+      nombre: p.empleado.first_name,
+      correoGoogle: p.correoGoogle,
+      contrasena: p.contrasena,
+      enlacePortal: enlacePortalAccesos(),
+    })
+    const r = await enviarCorreo({ ...correo, to: valido.correo })
+    if ('error' in r) {
+      // Texto FIJO por `motivo` (vocabulario cerrado): `r.error` puede traer la dirección de destino.
+      const causa = r.motivo === 'configuracion'
+        ? 'el servicio de correo no está configurado en el portal'
+        : 'el servicio de correo no lo aceptó'
+      return { aviso: `No se pudo enviar el correo con los accesos: ${causa}.` }
+    }
+  } catch {
+    return { aviso: 'No se pudo enviar el correo con los accesos.' }
+  }
+  return { enviadoA: enmascararCorreo(valido.correo) }
+}
+
+/**
  * Crea la cuenta de Google del empleado.
  *
- * La contraseña temporal vuelve en `data` y NO se guarda en ninguna parte: ni en la base, ni en
- * `activity_log`, ni en un log. La pantalla la muestra una vez; si se pierde, se resetea de nuevo.
+ * Los accesos se mandan al correo PERSONAL del empleado, DESPUÉS de crear la cuenta: si el envío
+ * falla, la cuenta no se revierte. La contraseña temporal vuelve en `data` SOLO si no se pudo
+ * enviar (y la pantalla la muestra una vez); si salió, vuelve `enviadoA` y nada más.
+ *
+ * Con o sin envío, la contraseña NO se guarda en ninguna parte: ni en la base, ni en
+ * `activity_log`, ni en un log.
  */
 export async function altaGoogle(entrada: {
   employeeId: string
@@ -142,9 +206,14 @@ export async function altaGoogle(entrada: {
   cambiarAlIngresar?: boolean
 }): Promise<ResultadoCon<{
   correo: string
-  contrasena: string
+  /** SOLO si los accesos NO se pudieron enviar al correo personal: es la única copia. */
+  contrasena?: string
   /** `true` si la generó el servidor; `false` si vino escrita a mano. */
   generada: boolean
+  /** Adónde salieron los accesos, enmascarado (`j***@gmail.com`). Excluyente con `contrasena`. */
+  enviadoA?: string
+  /** Por qué NO se enviaron (y por eso viene `contrasena`). Nunca contiene el correo personal. */
+  avisoCorreo?: string
   /**
    * El correo que tiene la FICHA del empleado, y SOLO cuando difiere del que se acaba de crear.
    *
@@ -209,16 +278,25 @@ export async function altaGoogle(entrada: {
       }
     }
 
+    // Los accesos al correo personal, DESPUÉS de crear la cuenta (y de rellenar la ficha): un fallo
+    // acá no revierte nada. Mientras el envío no salga, la contraseña es la única copia.
+    const envio = await enviarAccesos({
+      db, empleado, correoGoogle: correo, contrasena: elegida.contrasena,
+    })
+    const enviado = 'enviadoA' in envio
+
     // La diferencia se registra en la bitácora ADEMÁS de mostrarse: quien mira la pantalla puede
     // cerrarla, pero el desenlace de "por qué esta cuenta quedó huérfana" tiene que quedar escrito.
     const distinto = !!correoFicha && correoFicha !== correo
     // La empresa del renglón es la del EMPLEADO afectado, no el ámbito activo de quien opera: ver
     // el docstring de `logActivity`. En consolidado el ámbito no sabe a qué empresa atribuirlo.
+    // Se registra si los accesos salieron, nunca la contraseña ni a qué dirección personal.
+    const destino = enviado ? 'accesos enviados al correo personal' : 'accesos NO enviados al correo personal'
     await logActivity(
       db, empleado.empresa_id, actor, 'google_user_create',
       distinto
-        ? `Cuenta de Google creada: ${correo} (${elegida.modo}; la ficha del empleado dice ${correoFicha})`
-        : `Cuenta de Google creada: ${correo} (${elegida.modo})`,
+        ? `Cuenta de Google creada: ${correo} (${elegida.modo}; ${destino}; la ficha del empleado dice ${correoFicha})`
+        : `Cuenta de Google creada: ${correo} (${elegida.modo}; ${destino})`,
       { employeeId: empleado.id },
     )
     await revalidate()
@@ -226,8 +304,11 @@ export async function altaGoogle(entrada: {
     return {
       data: {
         correo,
-        contrasena: elegida.contrasena,
         generada: elegida.generada,
+        // Excluyentes: la contraseña viaja al cliente solo cuando no hay otra copia en un buzón.
+        ...(enviado
+          ? { enviadoA: envio.enviadoA }
+          : { contrasena: elegida.contrasena, avisoCorreo: (envio as { aviso: string }).aviso }),
         ...(distinto ? { correoFicha } : {}),
       },
     }
