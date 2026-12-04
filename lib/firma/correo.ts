@@ -15,6 +15,8 @@ export interface DatosCorreoFirma {
   documento?: string
   /** El buzón de destino. Vacío si quien llama lo asigna después. */
   para?: string
+  /** Quién pide la firma. Por defecto «Recursos Humanos». Es texto del sistema, pero se escapa igual. */
+  origen?: string
 }
 
 function esc(texto: string): string {
@@ -42,17 +44,18 @@ export function armarCorreoFirma(p: DatosCorreoFirma): Correo {
   const nombre = p.nombre.trim() || 'colaborador'
   const documento = p.documento?.trim() ?? ''
   const hasta = fechaLarga(p.caduca)
+  const origen = p.origen?.trim() || 'Recursos Humanos'
 
   const queFirmar = documento ? `el documento «${documento}»` : 'un documento'
   const text = [
     `Hola, ${nombre}:`,
     '',
-    `Recursos Humanos te pide firmar ${queFirmar}.`,
+    `${origen} te pide firmar ${queFirmar}.`,
     '',
     `Ábrelo aquí, léelo completo y fírmalo: ${p.enlace}`,
     '',
     `El enlace es personal, sirve una sola vez y vale hasta el ${hasta}. No lo reenvíes.`,
-    'Si no esperabas este correo, ignóralo y avisa a Recursos Humanos.',
+    `Si no esperabas este correo, ignóralo y avisa a ${origen}.`,
   ].join('\n')
 
   const html = `<!doctype html>
@@ -65,14 +68,14 @@ export function armarCorreoFirma(p: DatosCorreoFirma): Correo {
                style="max-width:600px;width:100%;background:#ffffff;border-radius:12px;overflow:hidden;font-family:Segoe UI,Helvetica,Arial,sans-serif;">
           <tr>
             <td style="background:linear-gradient(to right,#121e6c,#919395);padding:28px 32px;">
-              <p style="margin:0;color:#ffffff;font-size:20px;font-weight:700;">Recursos Humanos</p>
+              <p style="margin:0;color:#ffffff;font-size:20px;font-weight:700;">${esc(origen)}</p>
             </td>
           </tr>
           <tr>
             <td style="padding:32px;">
               <p style="margin:0 0 16px 0;color:${AZUL};font-size:18px;font-weight:700;">Hola, ${esc(nombre)}</p>
               <p style="margin:0 0 24px 0;color:${GRIS_TEXTO};font-size:14px;line-height:1.6;">
-                Recursos Humanos te pide firmar ${documento ? `el documento <strong>${esc(documento)}</strong>` : 'un documento'}.
+                ${esc(origen)} te pide firmar ${documento ? `el documento <strong>${esc(documento)}</strong>` : 'un documento'}.
                 Ábrelo, léelo completo y fírmalo desde el botón.
               </p>
               <p style="margin:0 0 28px 0;">
@@ -83,7 +86,7 @@ export function armarCorreoFirma(p: DatosCorreoFirma): Correo {
               <p style="margin:0;padding-top:20px;border-top:1px solid #eaeaf1;color:${GRIS_SUAVE};font-size:12px;line-height:1.6;">
                 El enlace es personal, sirve una sola vez y vale hasta el ${esc(hasta)}. No lo reenvíes.
                 Si el botón no funciona, copia este enlace: ${esc(p.enlace)}<br>
-                Si no esperabas este correo, ignóralo y avisa a Recursos Humanos.
+                Si no esperabas este correo, ignóralo y avisa a ${esc(origen)}.
               </p>
             </td>
           </tr>
@@ -94,5 +97,5 @@ export function armarCorreoFirma(p: DatosCorreoFirma): Correo {
 </body>
 </html>`
 
-  return { to: p.para ?? '', subject: 'Recursos Humanos te pide una firma', html, text }
+  return { to: p.para ?? '', subject: `${origen} te pide una firma`, html, text }
 }

@@ -3,16 +3,14 @@ import { createHash, randomUUID } from 'node:crypto'
 import { PDFDocument } from 'pdf-lib'
 import { revalidatePath } from 'next/cache'
 import { getSupabase } from '@/lib/supabase/server'
-import { enviarCorreo } from '@/lib/correo'
 import { empresaParaEscribir, motivoSinEmpresaActiva } from '@/lib/empresas/ambito'
 import { clienteConAmbito, type ClienteConAmbito } from '@/lib/empresas/cliente'
 import { alcanzaA } from '@/lib/rrhh/alcance'
 import { requireRrhhPerms, type ContextoRrhh } from '@/lib/rrhh/guard'
 import { validarCorreoPersonal } from '@/lib/rrhh/correo-personal'
-import { armarCorreoFirma } from './correo'
-import { BUCKET_FIRMAS, enlaceDeFirma, urlBaseFirma } from './server'
-import { caducaEl, estadoEfectivo, type EstadoSolicitud } from './solicitud'
-import { generarToken } from './token'
+import { emitir, liberarPendientes, type Persona, type Resultado } from './emision'
+import { BUCKET_FIRMAS, urlBaseFirma } from './server'
+import { estadoEfectivo, type EstadoSolicitud } from './solicitud'
 
 const revalidar = () => revalidatePath('/portales/rrhh', 'layout')
 
@@ -38,12 +36,8 @@ const revalidar = () => revalidatePath('/portales/rrhh', 'layout')
  * así otra petición se adelanta, el insert devuelve 23505 y se traduce a un mensaje amable.
  */
 
-type Resultado<T = unknown> = ({ ok: true } & T) | { ok: false; error: string }
-
 const FUERA = 'Ese colaborador está fuera de tu alcance'
 const SIN_PERMISO = 'No tienes permiso para gestionar firmas'
-const YA_HAY_PENDIENTE =
-  'Ya hay una solicitud pendiente de ese documento para esa persona. Anúlala, o espera a que venza, antes de pedir otra.'
 
 type Contexto = Pick<ContextoRrhh, 'email' | 'ambito' | 'alcance'>
 
@@ -262,11 +256,6 @@ export async function registrarPlantillaFirma(
 
 // ───────────────────────────── solicitudes ─────────────────────────────
 
-interface Persona {
-  correo: string
-  nombre: string
-}
-
 /** El correo personal de la persona, validado (sin él no se pide la firma), y su nombre. */
 function destinatario(
   fila: FilaColaborador,
@@ -274,80 +263,6 @@ function destinatario(
   const correo = validarCorreoPersonal(fila.correo_personal ?? '', fila.email ?? '')
   if (!correo.ok) return { ok: false, error: correo.error }
   return { ok: true, persona: { correo: correo.correo, nombre: fila.first_name ?? '' } }
-}
-
-interface CopiaPlantilla {
-  nombre: string
-  path: string
-  sha256: string
-  version: number
-}
-
-/**
- * Inserta la solicitud nueva con un token nuevo y manda el correo.
- *
- * Quien llama ya dejó libre el índice único (marcó o anuló lo anterior). Si el insert aun así choca
- * (otra petición se adelantó) devuelve el error amable. Si el correo falla, la fila se queda.
- *
- * `cerroAnterior`: quien llama acaba de anular o vencer la solicitud anterior (un reenvío). Si el
- * insert falla entonces, la persona se queda SIN enlace válido y el mensaje tiene que decirlo: ni el
- * «ya hay una pendiente» del índice único (sería falso: la anterior ya está cerrada) ni un genérico.
- */
-async function emitir(
-  ctx: Contexto,
-  empresaId: string,
-  employeeId: string,
-  persona: Persona,
-  copia: CopiaPlantilla,
-  procesoTareaId: string | null,
-  base: string,
-  cerroAnterior = false,
-): Promise<Resultado<{ id: string; enviadoA: string }>> {
-  const { token, hash } = generarToken()
-  const caduca = caducaEl(new Date())
-
-  const alta = await clienteConAmbito(ctx.ambito).insertarEnEmpresa('rrhh_solicitudes_firma', empresaId, {
-    employee_id: employeeId,
-    plantilla_nombre: copia.nombre,
-    plantilla_storage_path: copia.path,
-    plantilla_sha256: copia.sha256,
-    plantilla_version: copia.version,
-    token_hash: hash,
-    estado: 'pendiente',
-    caduca_el: caduca.toISOString(),
-    proceso_tarea_id: procesoTareaId,
-    creada_por_email: ctx.email,
-  })
-  const creada = alta.data[0] as { id: string } | undefined
-  // Con insert fallido o no, la lista de la bandeja puede haber cambiado (se cerró la anterior).
-  revalidar()
-  if (alta.error || !creada) {
-    if (cerroAnterior) {
-      return {
-        ok: false,
-        error: 'No se pudo emitir el enlace nuevo y el anterior ya no sirve: la persona se quedó sin ' +
-          'ningún enlace válido. Crea una solicitud nueva desde la bandeja de firmas.',
-      }
-    }
-    if (alta.codigo === '23505') return { ok: false, error: YA_HAY_PENDIENTE }
-    return { ok: false, error: `No se pudo crear la solicitud: ${alta.error ?? 'sin datos'}` }
-  }
-
-  const envio = await enviarCorreo(armarCorreoFirma({
-    nombre: persona.nombre,
-    documento: copia.nombre,
-    enlace: enlaceDeFirma(base, token),
-    caduca,
-    para: persona.correo,
-  }))
-  if ('error' in envio) {
-    return {
-      ok: false,
-      error: `La solicitud se creó, pero no se pudo enviar el correo: ${envio.error}. ` +
-        'Puedes reenviarla desde la bandeja de firmas.',
-    }
-  }
-  return { ok: true, id: creada.id, enviadoA: persona.correo }
 }
 
 /**
@@ -495,46 +410,6 @@ async function tareaDeFirma(
     return { ok: false, error: 'Esa tarea no existe, no es de este colaborador o no pide una firma' }
   }
   return { ok: true, plantillaId: fila.plantilla_firma_id }
-}
-
-/**
- * Deja libre el índice único de pendientes para (persona, tarea o documento).
- *
- * Una pendiente VIGENTE bloquea (hay que anularla o reenviarla). Una pendiente VENCIDA por fecha se
- * marca `vencida` ahora: en la base seguía `pendiente` y bloquearía el insert. La escritura va
- * acotada a `estado = 'pendiente'`: si entre la lectura y la escritura alguien la firmó, no se pisa
- * y la acción falla en vez de declararla vencida.
- */
-async function liberarPendientes(
-  db: ClienteConAmbito,
-  employeeId: string,
-  plantillaPath: string,
-  procesoTareaId: string | null,
-): Promise<{ ok: true } | { ok: false; error: string }> {
-  let q = db
-    .tabla('rrhh_solicitudes_firma', 'id,estado,caduca_el')
-    .eq('employee_id', employeeId)
-    .eq('estado', 'pendiente')
-  q = procesoTareaId
-    ? q.eq('proceso_tarea_id', procesoTareaId)
-    : q.is('proceso_tarea_id', null).eq('plantilla_storage_path', plantillaPath)
-  const { data, error } = await q
-  if (error) return { ok: false, error: `No se pudieron leer las solicitudes anteriores: ${error.message}` }
-
-  const ahora = new Date()
-  const pendientes = (data ?? []) as { id: string; estado: EstadoSolicitud; caduca_el: string }[]
-  const vencidas: string[] = []
-  for (const p of pendientes) {
-    if (estadoEfectivo(p, ahora) === 'pendiente') return { ok: false, error: YA_HAY_PENDIENTE }
-    vencidas.push(p.id)
-  }
-  for (const id of vencidas) {
-    const errorEscritura = await db.escribir(
-      'rrhh_solicitudes_firma', id, { estado: 'vencida' }, 'Esa solicitud', { estado: 'pendiente' },
-    )
-    if (errorEscritura) return { ok: false, error: `No se pudo cerrar la solicitud vencida: ${errorEscritura}` }
-  }
-  return { ok: true }
 }
 
 interface FilaSolicitud {

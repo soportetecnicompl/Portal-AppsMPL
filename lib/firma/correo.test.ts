@@ -40,4 +40,13 @@ describe('armarCorreoFirma', () => {
   it('tolera una fecha inválida sin lanzar', () => {
     expect(() => armarCorreoFirma({ nombre: 'Ana', enlace: ENLACE, caduca: new Date('x') })).not.toThrow()
   })
+
+  it('dice quién pide la firma: el origen dado, o Recursos Humanos por defecto', () => {
+    const it = armarCorreoFirma({ nombre: 'Ana', enlace: ENLACE, caduca: CADUCA, origen: 'Tecnología (IT)' })
+    expect(it.text).toContain('Tecnología (IT) te pide firmar')
+    expect(it.html).toContain('Tecnología (IT) te pide firmar')
+    const rrhh = armarCorreoFirma({ nombre: 'Ana', enlace: ENLACE, caduca: CADUCA })
+    expect(rrhh.text).toContain('Recursos Humanos te pide firmar')
+    expect(rrhh.html).toContain('Recursos Humanos te pide firmar')
+  })
 })
