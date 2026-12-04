@@ -1,5 +1,5 @@
 'use client'
-import { useRef, useState, useTransition } from 'react'
+import { useEffect, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   CircleCheck, Download, FileText, Info, Trash2, TriangleAlert, Upload, X,
@@ -44,12 +44,20 @@ export function DocumentosDrop({ employeeId, documentos, hoy, puedeEditar, puede
   const [tipo, setTipo] = useState('otro')
   const [vencimiento, setVencimiento] = useState('')
   const entrada = useRef<HTMLInputElement>(null)
+  const temporizador = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // Al desmontar no queda un temporizador vivo tocando el estado de un componente que ya no existe.
+  useEffect(() => () => { if (temporizador.current) clearTimeout(temporizador.current) }, [])
 
   function mostrar(msg: string, ok = true) {
+    // El temporizador de un aviso anterior no puede borrar el nuevo: sin esto, un éxito seguido
+    // de un error en menos de 5 s hacía desaparecer el error antes de poder leerlo.
+    if (temporizador.current) clearTimeout(temporizador.current)
+    temporizador.current = null
     setAviso({ msg, ok })
     // Solo el éxito se borra solo. Un error se queda hasta que se cierre: antes desaparecía a los
     // 5 s y quien subía el archivo no alcanzaba a leer por qué falló.
-    if (ok) setTimeout(() => setAviso(null), 5000)
+    if (ok) temporizador.current = setTimeout(() => setAviso(null), 5000)
   }
 
   async function subir(archivo: File) {

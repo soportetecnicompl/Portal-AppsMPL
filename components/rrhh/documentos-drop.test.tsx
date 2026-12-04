@@ -71,4 +71,44 @@ describe('DocumentosDrop: avisos de error', () => {
     fireEvent.click(screen.getByRole('button', { name: /cerrar/i }))
     expect(screen.queryByText('No tienes permiso sobre este colaborador')).toBeNull()
   })
+
+  async function subirArchivo(container: HTMLElement) {
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement
+    const archivo = new File(['x'], 'cedula.pdf', { type: 'application/pdf' })
+    await act(async () => { fireEvent.change(input, { target: { files: [archivo] } }) })
+  }
+
+  it('un éxito solo se borra solo a los 5 s', async () => {
+    vi.useFakeTimers()
+    m.crearUrlSubida.mockResolvedValue({ ok: true, url: 'https://bucket/x', path: 'p' })
+    m.registrarDocumento.mockResolvedValue({ ok: true })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200 }))
+    const { container } = pintar()
+    await subirArchivo(container)
+    expect(screen.getByText('cedula.pdf agregado')).toBeTruthy()
+    await act(async () => { vi.advanceTimersByTime(5000) })
+    expect(screen.queryByText('cedula.pdf agregado')).toBeNull()
+    vi.unstubAllGlobals()
+  })
+
+  it('el temporizador de un éxito anterior no borra un error posterior', async () => {
+    vi.useFakeTimers()
+    m.crearUrlSubida
+      .mockResolvedValueOnce({ ok: true, url: 'https://bucket/x', path: 'p' })
+      .mockResolvedValueOnce({ ok: false, error: 'Falló la segunda subida' })
+    m.registrarDocumento.mockResolvedValue({ ok: true })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200 }))
+    const { container } = pintar()
+    await subirArchivo(container)
+    expect(screen.getByText('cedula.pdf agregado')).toBeTruthy()
+
+    await act(async () => { vi.advanceTimersByTime(2000) })
+    await subirArchivo(container)
+    expect(screen.getByText('Falló la segunda subida')).toBeTruthy()
+
+    // 6 s desde el éxito: el temporizador viejo ya habría disparado.
+    await act(async () => { vi.advanceTimersByTime(4000) })
+    expect(screen.getByText('Falló la segunda subida')).toBeTruthy()
+    vi.unstubAllGlobals()
+  })
 })
