@@ -132,7 +132,7 @@ const { solicitarHojaEquipos, anularHojasPendientesDeEquipos } = vi.hoisted(() =
 vi.mock('@/lib/firma/hoja-equipos-server', () => ({ solicitarHojaEquipos, anularHojasPendientesDeEquipos }))
 
 const {
-  assignAsset, assignLicense, revokeLicense, updateAsset, deleteEmployee,
+  assignAsset, assignLicense, revokeLicense, updateAsset, deleteAsset, deleteEmployee,
   asignarConVinculados, vincularEquipos, confirmOnboarding, confirmOffboarding,
 } = await import('./actions')
 
@@ -523,5 +523,68 @@ describe('la asignación pide y anula la hoja de responsabilidad', () => {
     expect(await confirmOffboarding(ID_A, [ID_B], [])).toEqual({ success: true })
     expect(anularHojasPendientesDeEquipos).toHaveBeenCalledWith(CTX, [ID_B])
     expect(solicitarHojaEquipos).not.toHaveBeenCalled()
+  })
+})
+
+
+// ── Cierre de ciclo al editar o borrar un equipo (revisión final: I1, I2) ──
+
+describe('editar o borrar un equipo y la hoja de responsabilidad', () => {
+  const CTX = { email: 'soportetecnico@mpl.hn', ambito: expect.anything() }
+  const conTitular = (status = 'assigned', titular: string | null = ID_B) =>
+    ({ data: [{ empresa_id: 'e-A', brand: 'Dell', model: 'XPS', status, assigned_to_id: titular }], error: null })
+
+  it('dar de baja un equipo con titular anula sus hojas pendientes', async () => {
+    lecturas.set('assets', conTitular())
+    expect(await updateAsset(ID_A, { status: 'retired' })).toEqual({ success: true })
+    expect(anularHojasPendientesDeEquipos).toHaveBeenCalledWith(CTX, [ID_A])
+  })
+
+  it('cambiar el titular anula las hojas pendientes del anterior', async () => {
+    lecturas.set('assets', conTitular())
+    await updateAsset(ID_A, { assigned_to_id: ID_C })
+    expect(anularHojasPendientesDeEquipos).toHaveBeenCalledWith(CTX, [ID_A])
+  })
+
+  it('una edición que no cambia titular ni estado no toca las hojas', async () => {
+    lecturas.set('assets', conTitular())
+    await updateAsset(ID_A, { brand: 'HP' })
+    await updateAsset(ID_A, { assigned_to_id: ID_B })
+    expect(anularHojasPendientesDeEquipos).not.toHaveBeenCalled()
+  })
+
+  it('si la escritura falla no se anula nada', async () => {
+    lecturas.set('assets', conTitular())
+    escrituras.set('assets', { data: null, error: { message: 'boom' } })
+    expect((await updateAsset(ID_A, { status: 'retired' })).error).toBeTruthy()
+    expect(anularHojasPendientesDeEquipos).not.toHaveBeenCalled()
+  })
+
+  it('si anular lanza, la edición sigue en success', async () => {
+    lecturas.set('assets', conTitular())
+    anularHojasPendientesDeEquipos.mockRejectedValue(new Error('boom'))
+    expect(await updateAsset(ID_A, { status: 'retired' })).toEqual({ success: true })
+  })
+
+  it('deleteAsset de un equipo con hojas explica por qué no se puede, sin el constraint', async () => {
+    lecturas.set('assets', { data: [{ empresa_id: 'e-A', brand: 'Dell', model: 'XPS', serie: 'S1' }], error: null })
+    escrituras.set('assets', {
+      data: null,
+      error: {
+        code: '23503',
+        message: 'update or delete on table "assets" violates foreign key constraint ' +
+          '"rrhh_solicitud_equipos_asset_id_fkey" on table "rrhh_solicitud_equipos"',
+      },
+    })
+    const r = await deleteAsset(ID_A)
+    expect(r.error).toMatch(/hojas de responsabilidad/i)
+    expect(r.error).toMatch(/dalo de baja/i)
+    expect(r.error).not.toContain('rrhh_solicitud_equipos')
+    expect(bitacora()).toEqual([])
+  })
+
+  it('deleteAsset de un equipo sin hojas sigue funcionando', async () => {
+    lecturas.set('assets', { data: [{ empresa_id: 'e-A', brand: 'Dell', model: 'XPS', serie: '' }], error: null })
+    expect(await deleteAsset(ID_A)).toEqual({ success: true })
   })
 })

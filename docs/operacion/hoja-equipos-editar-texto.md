@@ -139,3 +139,4 @@ La versión mala queda guardada (inactiva) para historial. La siguiente versión
   se quiere que salgan con el texto nuevo, hay que reenviarlas desde el IT Manager («Reenviar»), que
   anula la pendiente y genera otra.
 - El texto nuevo solo aplica a las hojas que se generen **después** de activarlo.
+- Un equipo que ya tiene hojas de responsabilidad emitidas o firmadas **no se puede eliminar** del inventario (las hojas son evidencia): el sistema lo dice y lo correcto es darlo de baja.

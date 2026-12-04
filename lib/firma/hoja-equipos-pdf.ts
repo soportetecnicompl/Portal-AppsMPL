@@ -13,7 +13,6 @@ const INTERLINEA = 14.5
 const TINTA = rgb(0.1, 0.1, 0.1)
 const GRIS = rgb(0.4, 0.4, 0.4)
 const VACIO = '—'
-const ALTO_FIRMA = 120
 
 interface Palabra { texto: string; fuente: PDFFont; ancho: number }
 
@@ -28,7 +27,8 @@ function envolver(texto: string, font: PDFFont, size: number, max: number): stri
     if (actual) { lineas.push(actual); actual = '' }
     let resto = palabra
     while (ancho(resto) > max) {
-      let n = resto.length - 1
+      // n >= 1 siempre: con 0 no se avanzaría y el ciclo no terminaría.
+      let n = Math.max(1, resto.length - 1)
       while (n > 1 && ancho(resto.slice(0, n)) > max) n--
       lineas.push(resto.slice(0, n))
       resto = resto.slice(n)
@@ -76,7 +76,9 @@ export async function renderizarHoja(args: {
     for (const s of segmentos) {
       const fuente = s.negrita ? negrita : normal
       for (const texto of seguro(s.texto).split(/\s+/).filter(Boolean)) {
-        palabras.push({ texto, fuente, ancho: fuente.widthOfTextAtSize(texto, TAM) })
+        // Una palabra más ancha que la línea (un correo, un código) se parte en trozos que sí caben.
+        const trozos = fuente.widthOfTextAtSize(texto, TAM) > anchoUtil ? envolver(texto, fuente, TAM, anchoUtil) : [texto]
+        for (const t of trozos) palabras.push({ texto: t, fuente, ancho: fuente.widthOfTextAtSize(t, TAM) })
       }
     }
     const espacio = normal.widthOfTextAtSize(' ', TAM)
@@ -161,27 +163,37 @@ export async function renderizarHoja(args: {
     else equipos(args.datos.equipos)
   }
 
-  // Bloque de firmas: dos columnas, en página nueva si no caben.
-  asegurar(ALTO_FIRMA)
-  y -= 36
+  // Bloque de firmas: dos columnas, en página nueva si no caben. Nombres y la línea «Emitido por»
+  // se ENVUELVEN (nunca se truncan: es la identidad de quien firma y de quien emite), así que el
+  // alto se calcula con las líneas reales antes de reservarlo.
   const colAncho = (anchoUtil - 40) / 2
-  const columnas: { x: number; rotulo: string; nombre: string; nota: string }[] = [
+  const columnas = [
     { x: MARGEN, rotulo: 'Firma del Empleado', nombre: args.datos.personaNombre, nota: 'Firma electrónica en la hoja final' },
     {
       x: MARGEN + colAncho + 40, rotulo: 'Firma de Encargado', nombre: args.datos.encargadoNombre,
       nota: `Emitido por ${args.datos.emitidoPor} el ${args.datos.emitidoEl}`,
     },
-  ]
+  ].map(c => ({
+    ...c,
+    rotuloL: envolver(seguro(c.rotulo), normal, 10, colAncho),
+    nombreL: envolver(seguro(c.nombre), negrita, 10.5, colAncho),
+    notaL: envolver(seguro(c.nota), normal, 8.5, colAncho),
+  }))
+  const ALTO_NOMBRE = 13
+  const ALTO_NOTA = 11
+  const altoColumna = (c: (typeof columnas)[number]) =>
+    14 + (c.rotuloL.length - 1) * ALTO_NOMBRE + 14 + c.nombreL.length * ALTO_NOMBRE + 2 + c.notaL.length * ALTO_NOTA
+  const altoFirma = Math.max(...columnas.map(altoColumna))
+  asegurar(36 + altoFirma + 8)
+  y -= 36
   for (const c of columnas) {
     pagina.drawLine({ start: { x: c.x, y }, end: { x: c.x + colAncho, y }, thickness: 0.7, color: GRIS })
-    const fila = (texto: string, dy: number, font: PDFFont, size: number, color: ReturnType<typeof rgb>) => {
-      let t = seguro(texto)
-      while (t.length > 4 && font.widthOfTextAtSize(t, size) > colAncho) t = t.slice(0, -4) + '...'
-      pagina.drawText(t, { x: c.x, y: y - dy, size, font, color })
-    }
-    fila(c.rotulo, 14, normal, 10, TINTA)
-    fila(c.nombre, 28, negrita, 10.5, TINTA)
-    fila(c.nota, 42, normal, 8.5, GRIS)
+    let dy = 14
+    for (const t of c.rotuloL) { pagina.drawText(t, { x: c.x, y: y - dy, size: 10, font: normal, color: TINTA }); dy += ALTO_NOMBRE }
+    dy += 1
+    for (const t of c.nombreL) { pagina.drawText(t, { x: c.x, y: y - dy, size: 10.5, font: negrita, color: TINTA }); dy += ALTO_NOMBRE }
+    dy += 2
+    for (const t of c.notaL) { pagina.drawText(t, { x: c.x, y: y - dy, size: 8.5, font: normal, color: GRIS }); dy += ALTO_NOTA }
   }
 
   return doc.save()

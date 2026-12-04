@@ -143,5 +143,8 @@ export function armarBloques(texto: string, datos: DatosHoja): BloqueHoja[] {
     }
     bloques.push({ tipo: 'parrafo', segmentos: armarParrafo(parrafo, datos) })
   }
+  const cuantos = bloques.filter(b => b.tipo === 'equipos').length
+  if (cuantos === 0) throw new ErrorHoja('El texto de la hoja no tiene el marcador {{equipos}}')
+  if (cuantos > 1) throw new ErrorHoja('El texto de la hoja tiene el marcador {{equipos}} más de una vez')
   return bloques
 }

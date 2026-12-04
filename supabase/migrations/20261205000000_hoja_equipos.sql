@@ -77,6 +77,8 @@ create table if not exists rrhh_solicitud_equipos (
 
 create index if not exists rrhh_solicitud_equipos_asset_idx
   on rrhh_solicitud_equipos (asset_id);
+create index if not exists rrhh_solicitud_equipos_empresa_idx
+  on rrhh_solicitud_equipos (empresa_id);
 
 alter table rrhh_solicitud_equipos enable row level security;
 revoke all on rrhh_solicitud_equipos from anon, authenticated;

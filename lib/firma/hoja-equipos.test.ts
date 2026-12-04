@@ -28,6 +28,8 @@ const datos: DatosHoja = {
   equipos: [equipo()],
 }
 
+const NL = String.fromCharCode(10, 10)
+
 describe('armarBloques', () => {
   it('pone un bloque equipos donde estaba {{equipos}}', () => {
     const b = armarBloques(TEXTO, datos)
@@ -54,12 +56,12 @@ describe('armarBloques', () => {
   })
 
   it('un valor con ** no se interpreta como negrita', () => {
-    const b = armarBloques('Hola {{persona_nombre}}', { ...datos, personaNombre: 'A **B**' })
-    expect(b).toEqual([{ tipo: 'parrafo', segmentos: [{ texto: 'Hola A **B**', negrita: false }] }])
+    const b = armarBloques('Hola {{persona_nombre}}' + NL + '{{equipos}}', { ...datos, personaNombre: 'A **B**' })
+    expect(b[0]).toEqual({ tipo: 'parrafo', segmentos: [{ texto: 'Hola A **B**', negrita: false }] })
   })
 
   it('resuelve encargado_nombre', () => {
-    const b = armarBloques('Atiende {{encargado_nombre}}', datos)
+    const b = armarBloques('Atiende {{encargado_nombre}}' + NL + '{{equipos}}', datos)
     expect(b[0]).toEqual({ tipo: 'parrafo', segmentos: [{ texto: 'Atiende Jeff Demo', negrita: false }] })
   })
 
@@ -70,6 +72,17 @@ describe('armarBloques', () => {
 
   it('{{equipos}} mezclado con otro texto lanza ErrorHoja', () => {
     expect(() => armarBloques('Equipos: {{equipos}}', datos)).toThrow(ErrorHoja)
+  })
+
+  it('sin {{equipos}} lanza ErrorHoja claro', () => {
+    expect(() => armarBloques('Solo texto', datos)).toThrow(ErrorHoja)
+    expect(() => armarBloques('Solo texto', datos)).toThrow(/\{\{equipos\}\}/)
+  })
+
+  it('con {{equipos}} repetido lanza ErrorHoja claro', () => {
+    const t = ['Uno', '{{equipos}}', 'Dos', '{{equipos}}'].join(NL)
+    expect(() => armarBloques(t, datos)).toThrow(ErrorHoja)
+    expect(() => armarBloques(t, datos)).toThrow(/más de una vez/)
   })
 
   it('un marcador vacío lanza ErrorHoja claro', () => {

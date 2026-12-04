@@ -393,6 +393,68 @@ describe('solicitarHojaEquipos', () => {
     expect(bd.enviar).not.toHaveBeenCalled()
   })
 
+  it('una EXCEPCIÓN dentro o después del insert de emitir NO borra el PDF de la solicitud viva', async () => {
+    bd.enviar.mockRejectedValue(new Error('caída del correo'))
+    const espia = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const r = await solicitarHojaEquipos(CTX, ANA, [LAPTOP])
+    espia.mockRestore()
+    expect(r.estado).toBe('error')
+    expect(solicitudes()).toHaveLength(1)
+    expect(solicitudes()[0]!.estado).toBe('pendiente')
+    expect(pdfs()).toHaveLength(1)
+    expect(bd.borrados).toEqual([])
+  })
+
+  describe('la cobertura es de la persona actual (equipo + titular)', () => {
+    const BRUNO = '22222222-2222-4222-8222-222222222222'
+    beforeEach(() => {
+      tabla('employees').push({
+        id: BRUNO, empresa_id: MPL, first_name: 'Bruno', last_name: 'Díaz', email: 'bruno@mpl.hn',
+      })
+    })
+    const reasignar = (a: string, a_quien: string) => {
+      tabla('assets').find(x => x.id === a)!.assigned_to_id = a_quien
+    }
+
+    it('firmada por Ana y reasignada a Bruno: Bruno recibe su hoja y la firmada de Ana no se toca', async () => {
+      const deAna = await solicitarHojaEquipos(CTX, ANA, [LAPTOP])
+      solicitudes().find(s => s.id === deAna.solicitudId)!.estado = 'firmada'
+      reasignar(LAPTOP, BRUNO); reasignar(CARGADOR, BRUNO)
+
+      const r = await solicitarHojaEquipos(CTX, BRUNO, [LAPTOP])
+      expect(r.estado).toBe('solicitado')
+      expect(solicitudes().find(s => s.id === deAna.solicitudId)!.estado).toBe('firmada')
+      const nueva = solicitudes().find(s => s.id === r.solicitudId)!
+      expect(nueva).toMatchObject({ employee_id: BRUNO, estado: 'pendiente' })
+      expect(vinculos().filter(v => v.solicitud_id === r.solicitudId).map(v => v.asset_id).sort())
+        .toEqual([LAPTOP, CARGADOR].sort())
+    })
+
+    it('pendiente de Ana sobre el equipo y se pide para Bruno: la de Ana se anula y se crea la de Bruno', async () => {
+      const deAna = await solicitarHojaEquipos(CTX, ANA, [LAPTOP])
+      reasignar(LAPTOP, BRUNO); reasignar(CARGADOR, BRUNO)
+
+      const r = await solicitarHojaEquipos(CTX, BRUNO, [LAPTOP])
+      expect(r.estado).toBe('solicitado')
+      expect(solicitudes().find(s => s.id === deAna.solicitudId)!.estado).toBe('anulada')
+      expect(solicitudes().find(s => s.id === r.solicitudId)).toMatchObject({ employee_id: BRUNO, estado: 'pendiente' })
+    })
+
+    it('la pendiente de Ana sobre OTRO equipo que sigue con ella no se toca', async () => {
+      const deAna = await solicitarHojaEquipos(CTX, ANA, [MONITOR])
+      reasignar(LAPTOP, BRUNO); reasignar(CARGADOR, BRUNO)
+      const r = await solicitarHojaEquipos(CTX, BRUNO, [LAPTOP])
+      expect(r.estado).toBe('solicitado')
+      expect(solicitudes().find(s => s.id === deAna.solicitudId)!.estado).toBe('pendiente')
+    })
+
+    it('Bruno pidiendo dos veces: la segunda es ya_existia', async () => {
+      reasignar(LAPTOP, BRUNO); reasignar(CARGADOR, BRUNO)
+      expect((await solicitarHojaEquipos(CTX, BRUNO, [LAPTOP])).estado).toBe('solicitado')
+      expect((await solicitarHojaEquipos(CTX, BRUNO, [LAPTOP])).estado).toBe('ya_existia')
+    })
+  })
+
   it('si la subida falla: error, sin solicitud', async () => {
     bd.falla.subida = true
     const r = await solicitarHojaEquipos(CTX, ANA, [LAPTOP])

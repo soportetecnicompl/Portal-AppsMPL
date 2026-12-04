@@ -114,4 +114,51 @@ describe('renderizarHoja', () => {
     expect(t).toContain('Dell ? ñandú')
     expect(t).toContain('Etiqueta IT —')
   })
+
+  it('el bloque de firmas envuelve nombres largos y el correo del encargado, sin puntos suspensivos', async () => {
+    const emisor = `${'encargado.con.un.nombre.muy.largo'.repeat(3)}@empresa-con-dominio-largo.example.com`
+    const d = {
+      ...datos([equipo()]),
+      personaNombre: 'María de los Ángeles Fernández de la Cruz y Montenegro Villalobos',
+      encargadoNombre: emisor, emitidoPor: emisor,
+    }
+    const bytes = await renderizarHoja({ titulo: 'Hoja', bloques: bloques(), datos: d })
+    const { paginas } = await textoTodo(bytes)
+    const todo = paginas.join(String.fromCharCode(10)).replace(/\n/g, '')
+    expect(todo).not.toContain('...')
+    expect(todo).toContain('Villalobos')
+    expect(todo.split(emisor).length - 1).toBe(2) // como nombre y en «Emitido por»
+  })
+
+  it('la línea «Emitido por» larga conserva fecha y hora', async () => {
+    const d = { ...datos([equipo()]), emitidoPor: `${'a'.repeat(90)}@mpl.hn`, emitidoEl: '04/12/2026 09:15' }
+    const { paginas } = await textoTodo(await renderizarHoja({ titulo: 'Hoja', bloques: bloques(), datos: d }))
+    expect(paginas.join(String.fromCharCode(10)).replace(/\n/g, '')).toContain('el 04/12/2026 09:15')
+  })
+
+  it('el bloque de firmas con textos largos nunca se sale de la página', async () => {
+    const largo = 'Nombre '.repeat(40).trim()
+    for (let n = 1; n <= 12; n++) {
+      const d = { ...datos(Array.from({ length: n }, () => equipo())), personaNombre: largo, encargadoNombre: largo }
+      const { doc, paginas } = await textoTodo(await renderizarHoja({ titulo: 'Hoja', bloques: bloques(), datos: d }))
+      const ultima = paginas[doc.getPageCount() - 1]
+      expect(ultima).toContain('Firma de Encargado')
+      // Ninguna línea se dibuja bajo el margen inferior.
+      const c = doc.getPage(doc.getPageCount() - 1).node.lookup(PDFName.of('Contents'))
+      const flujos = c instanceof PDFArray ? c.asArray().map((r) => doc.context.lookup(r)) : [c]
+      const crudo = flujos.map((f) => Buffer.from(decodePDFRawStream(f as PDFRawStream).decode()).toString('latin1')).join(String.fromCharCode(10))
+      const ys = [...crudo.matchAll(/1 0 0 1 [\d.]+ ([\d.]+) Tm/g)].map((m) => Number(m[1]))
+      expect(ys.length).toBeGreaterThan(0)
+      for (const y of ys) expect(y).toBeGreaterThanOrEqual(64 - 1)
+    }
+  })
+
+  it('una palabra más ancha que la línea en un párrafo se parte sin perder caracteres', async () => {
+    const b: BloqueHoja[] = [
+      { tipo: 'parrafo', segmentos: [{ texto: `inicio ${'Z'.repeat(150)} fin`, negrita: false }] },
+      { tipo: 'equipos' },
+    ]
+    const { paginas } = await textoTodo(await renderizarHoja({ titulo: 'Hoja', bloques: b, datos: datos([equipo()]) }))
+    expect(paginas.join('').replace(/\n/g, '').match(/Z/g)?.length).toBe(150)
+  })
 })

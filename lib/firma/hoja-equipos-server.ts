@@ -83,12 +83,14 @@ function esDeLaPersona(a: FilaEquipo, employeeId: string, empresaId: string): bo
 }
 
 /**
- * Las solicitudes que cubren cada equipo, con su estado EFECTIVO (una pendiente pasada de fecha
- * sale `vencida`). Lee por el ámbito.
+ * Las solicitudes de ESTA persona que cubren cada equipo, con su estado EFECTIVO (una pendiente
+ * pasada de fecha sale `vencida`). Lee por el ámbito. Solo cuentan las de la persona actual: un
+ * equipo firmado por Ana y reasignado a Bruno no tiene hoja de Bruno (la clave es equipo + titular).
  */
 async function coberturas(
   db: ClienteConAmbito,
   assetIds: string[],
+  employeeId: string,
 ): Promise<Map<string, { id: string; estado: EstadoSolicitud }[]>> {
   const mapa = new Map<string, { id: string; estado: EstadoSolicitud }[]>()
   if (assetIds.length === 0) return mapa
@@ -97,7 +99,7 @@ async function coberturas(
   const vinculos = (v.data ?? []) as { solicitud_id: string; asset_id: string }[]
   const ids = [...new Set(vinculos.map(x => x.solicitud_id))]
   if (ids.length === 0) return mapa
-  const s = await db.tabla('rrhh_solicitudes_firma', 'id,estado,caduca_el').in('id', ids)
+  const s = await db.tabla('rrhh_solicitudes_firma', 'id,estado,caduca_el').in('id', ids).eq('employee_id', employeeId)
   if (s.error) throw new Error(`No se pudieron leer las solicitudes de los equipos: ${s.error.message}`)
   const ahora = new Date()
   const estados = new Map(
@@ -112,6 +114,21 @@ async function coberturas(
     mapa.set(x.asset_id, lista)
   }
   return mapa
+}
+
+/**
+ * Las solicitudes `pendiente` de OTRAS personas que cubren alguno de estos equipos: hojas viejas de
+ * un titular anterior que ya no corresponden. Las firmadas no se tocan (nunca se piden aquí).
+ */
+async function pendientesDeOtros(db: ClienteConAmbito, assetIds: string[], employeeId: string): Promise<string[]> {
+  if (assetIds.length === 0) return []
+  const v = await db.tabla('rrhh_solicitud_equipos', 'solicitud_id').in('asset_id', assetIds)
+  if (v.error) throw new Error(`No se pudieron leer las hojas de los equipos: ${v.error.message}`)
+  const ids = [...new Set(((v.data ?? []) as { solicitud_id: string }[]).map(x => x.solicitud_id))]
+  if (ids.length === 0) return []
+  const s = await db.tabla('rrhh_solicitudes_firma', 'id,employee_id').in('id', ids).eq('estado', 'pendiente').neq('employee_id', employeeId)
+  if (s.error) throw new Error(`No se pudieron leer las solicitudes de otros titulares: ${s.error.message}`)
+  return ((s.data ?? []) as { id: string }[]).map(f => f.id)
 }
 
 /**
@@ -196,7 +213,7 @@ async function solicitar(
   let hijos = await leerEquipos(idsDe(validos), 'parent_id')
   // La cobertura se mira sobre los equipos Y sus accesorios: un accesorio también es un equipo
   // con una sola solicitud viva (si ya tiene la suya, no se vuelve a vincular en otra).
-  let cob = await coberturas(db, idsDe([...validos, ...hijos]))
+  let cob = await coberturas(db, idsDe([...validos, ...hijos]), employeeId)
   const vivas = (id: string) => (cob.get(id) ?? []).filter(s => s.estado === 'pendiente' || s.estado === 'firmada')
 
   // Con `reenviar`, las pendientes vigentes que cubren lo pedido (o sus accesorios) se anulan ENTERAS.
@@ -214,7 +231,7 @@ async function solicitar(
         .filter(id => !conocidos.has(id))
       validos = [...validos, ...(await leerEquipos(otros, 'id'))]
       hijos = await leerEquipos(idsDe(validos), 'parent_id')
-      cob = await coberturas(db, idsDe([...validos, ...hijos]))
+      cob = await coberturas(db, idsDe([...validos, ...hijos]), employeeId)
     }
   }
   // Bloquea una solicitud viva que NO se va a reemplazar.
@@ -234,6 +251,10 @@ async function solicitar(
   const hijosDe = (id: string) =>
     hijos.filter(h => h.parent_id === id && !idsPrincipales.has(h.id) && !bloquea(h.id))
   const aAnular = [...reemplazadas]
+  // Hojas pendientes de un titular anterior sobre estos mismos equipos: obsoletas, se anulan al emitir.
+  const obsoletas = await pendientesDeOtros(
+    db, idsDe([...principales, ...principales.flatMap(a => hijosDe(a.id))]), employeeId,
+  )
 
   // ── Comprobaciones que pueden fallar, ANTES de anular o subir nada ──
   const correo = (persona.email ?? '').trim()
@@ -292,7 +313,7 @@ async function solicitar(
   }
   limpieza.descartar = descartar
 
-  const fallaAnular = await anularPendientes(db, aAnular)
+  const fallaAnular = await anularPendientes(db, [...aAnular, ...obsoletas])
   if (fallaAnular) {
     await descartar()
     return error(`No se pudo anular la hoja pendiente anterior: ${fallaAnular}`)
@@ -303,6 +324,9 @@ async function solicitar(
     return error(libre.error)
   }
 
+  // Desde que `emitir` arranca la solicitud puede existir y apuntar al PDF (su insert ocurre dentro):
+  // una excepción dentro o después de él ya no debe borrar el PDF de una solicitud viva.
+  limpieza.descartar = null
   const r = await emitir(
     ctx, empresaId, employeeId, { correo, nombre: persona.first_name ?? '' },
     {
@@ -313,8 +337,6 @@ async function solicitar(
     },
     null, base.base, aAnular.length > 0, ORIGEN,
   )
-  // Desde acá la solicitud puede existir y apuntar al PDF: ya no se borra por una excepción.
-  limpieza.descartar = null
   const solicitudId = r.ok ? r.id : r.solicitudId
   if (!solicitudId) {
     await descartar()

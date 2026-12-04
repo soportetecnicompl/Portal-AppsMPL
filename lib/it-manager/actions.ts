@@ -242,17 +242,27 @@ export async function updateAsset(id: string, input: unknown): Promise<Resultado
   // Leído y acotado ANTES de escribir, mismo motivo que updateEmployee: sin este corte el
   // `update` de abajo tocaba cero filas para un id de otra empresa (o inexistente) y `error`
   // salía `null` igual — éxito silencioso con la etiqueta "Equipo" en el log.
-  const { data: antes } = await db.tabla('assets', 'empresa_id,brand,model').eq('id', id).maybeSingle()
+  const { data: antes } = await db.tabla('assets', 'empresa_id,brand,model,status,assigned_to_id').eq('id', id).maybeSingle()
   if (!antes) return { error: 'Ese equipo no existe o está fuera de tu ámbito' }
 
   const error = await db.escribir('assets', id, parsed.data, 'Ese equipo')
   if (error) return { error }
+
+  // Cierre de ciclo: dar de baja el equipo o cambiarle de titular deja sin objeto las hojas
+  // pendientes del titular anterior. Con la edición ya escrita; `anularHoja` nunca lanza.
+  const datos = parsed.data as { status?: string; assigned_to_id?: string | null }
+  const deBaja = datos.status === 'retired'
+  const cambioTitular = 'assigned_to_id' in datos && datos.assigned_to_id !== antes.assigned_to_id
+  if (deBaja || cambioTitular) await anularHoja({ email, ambito }, [id])
 
   const etiqueta = `${antes.brand} ${antes.model}`.trimEnd()
   await logActivity(db, antes.empresa_id, email, 'asset_update', `Equipo actualizado: ${etiqueta} (${Object.keys(parsed.data).join(', ')})`, { assetId: id })
   await revalidate()
   return { success: true }
 }
+
+const MENSAJE_EQUIPO_CON_HOJAS =
+  'Este equipo tiene hojas de responsabilidad firmadas o emitidas y no se puede eliminar; dalo de baja en su lugar.'
 
 export async function deleteAsset(id: string): Promise<Resultado> {
   const { perms, email, ambito } = await requireITManagerPerms()
@@ -265,8 +275,13 @@ export async function deleteAsset(id: string): Promise<Resultado> {
   const { data: antes } = await db.tabla('assets', 'empresa_id,brand,model,serie').eq('id', id).maybeSingle()
   if (!antes) return { error: 'Ese equipo no existe o está fuera de tu ámbito' }
 
-  const error = await db.borrar('assets', id, 'Ese equipo')
-  if (error) return { error }
+  // `rrhh_solicitud_equipos.asset_id` es `on delete restrict`: un equipo con hojas emitidas o firmadas
+  // no se borra. El 23503 se traduce a una frase en vez de dejar pasar el mensaje crudo de Postgres.
+  const { error, codigo } = await db.borrarConCodigo('assets', id, 'Ese equipo')
+  if (error) {
+    if (codigo === '23503') return { error: MENSAJE_EQUIPO_CON_HOJAS }
+    return { error }
+  }
 
   const etiqueta = `${antes.brand} ${antes.model}${antes.serie ? ` · ${antes.serie}` : ''}`
   await logActivity(db, antes.empresa_id, email, 'asset_delete', `Equipo eliminado: ${etiqueta}`)
