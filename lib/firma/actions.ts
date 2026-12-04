@@ -10,7 +10,7 @@ import { requireRrhhPerms, type ContextoRrhh } from '@/lib/rrhh/guard'
 import { validarCorreoPersonal } from '@/lib/rrhh/correo-personal'
 import { emitir, liberarPendientes, type Persona, type Resultado } from './emision'
 import { BUCKET_FIRMAS, urlBaseFirma } from './server'
-import { estadoEfectivo, type EstadoSolicitud } from './solicitud'
+import { CORREO_VALIDO, estadoEfectivo, type EstadoSolicitud } from './solicitud'
 
 const revalidar = () => revalidatePath('/portales/rrhh', 'layout')
 
@@ -36,7 +36,6 @@ const revalidar = () => revalidatePath('/portales/rrhh', 'layout')
  * así otra petición se adelanta, el insert devuelve 23505 y se traduce a un mensaje amable.
  */
 
-const CORREO_CORPORATIVO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const FUERA = 'Ese colaborador está fuera de tu alcance'
 const SIN_PERMISO = 'No tienes permiso para gestionar firmas'
 
@@ -497,7 +496,7 @@ export async function reenviarSolicitudFirma(
   let destino: { ok: true; persona: Persona } | { ok: false; error: string }
   if (esHoja) {
     const corporativo = (persona.colaborador.email ?? '').trim()
-    destino = CORREO_CORPORATIVO.test(corporativo)
+    destino = CORREO_VALIDO.test(corporativo)
       ? { ok: true, persona: { correo: corporativo, nombre: persona.colaborador.first_name ?? '' } }
       : { ok: false, error: 'La persona no tiene correo corporativo: no se puede reenviar la hoja' }
   } else {
@@ -528,17 +527,29 @@ export async function reenviarSolicitudFirma(
     esHoja ? 'Tecnología (IT)' : undefined,
   )
 
-  // La hoja nueva cubre los mismos equipos que la anterior (con su foto): sin esto nadie sabría
-  // que esos equipos tienen hoja viva y el siguiente reenvío iría al correo personal. Si el correo
-  // falló pero la fila se creó, también se vincula (el reenvío siguiente la encuentra).
+  // La hoja nueva cubre los mismos equipos que la anterior (con su foto, y en la empresa de la
+  // persona). Una hoja viva SIN vínculos es peor que ninguna: el siguiente reenvío iría al correo
+  // personal y un «Pedir» manual emitiría una duplicada. Por eso se reintenta una vez y, si aun así
+  // falla, se anula la nueva (acotado a `pendiente`, mejor esfuerzo) y se devuelve un error visible.
+  // Vale también si el correo falló pero la fila se creó.
   const nuevaId = emision.ok ? emision.id : emision.solicitudId
   if (esHoja && nuevaId) {
-    const fallo = await db.upsertarEnEmpresa(
-      'rrhh_solicitud_equipos', persona.empresaId,
-      equipos.map(e => ({ solicitud_id: nuevaId, asset_id: e.asset_id, datos: e.datos })),
+    const filas = equipos.map(e => ({ solicitud_id: nuevaId, asset_id: e.asset_id, datos: e.datos }))
+    const vincular = () => db.upsertarEnEmpresa(
+      'rrhh_solicitud_equipos', persona.empresaId, filas,
       { onConflict: 'solicitud_id,asset_id', ignoreDuplicates: true },
     )
-    if (fallo) console.error('[firma] reenvío de hoja: no se pudieron vincular los equipos:', fallo)
+    let fallo = await vincular()
+    if (fallo) fallo = await vincular()
+    if (fallo) {
+      console.error('[firma] reenvío de hoja: no se pudieron vincular los equipos:', fallo)
+      const anular = await db.escribir(
+        'rrhh_solicitudes_firma', nuevaId, { estado: 'anulada' }, 'Esa solicitud', { estado: 'pendiente' },
+      )
+      if (anular) console.error('[firma] reenvío de hoja: no se pudo anular la hoja sin vínculos:', anular)
+      revalidar()
+      return { ok: false, error: 'No se pudo vincular los equipos a la nueva hoja; vuelve a pedirla.' }
+    }
   }
   return emision
 }

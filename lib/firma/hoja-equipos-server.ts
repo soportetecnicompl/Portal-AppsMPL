@@ -9,7 +9,7 @@ import {
 } from './hoja-equipos'
 import { renderizarHoja } from './hoja-equipos-pdf'
 import { BUCKET_FIRMAS, urlBaseFirma } from './server'
-import { estadoEfectivo, type EstadoSolicitud } from './solicitud'
+import { CORREO_VALIDO, estadoEfectivo, type EstadoSolicitud } from './solicitud'
 
 // Orquestación de la hoja de responsabilidad de equipos (spec 2026-12-04-descargos-equipo, §5.5-5.10):
 // lee persona, equipos y plantilla, arma y sube el PDF, emite la solicitud de firma y vincula los
@@ -25,7 +25,6 @@ export interface RespuestaHoja { estado: EstadoHoja; mensaje?: string; solicitud
 const CODIGO_PLANTILLA = 'hoja_responsabilidad_equipos'
 const ORIGEN = 'Tecnología (IT)'
 const ERROR_GENERICO = 'No se pudo pedir la hoja de responsabilidad. Vuelve a intentarlo.'
-const CORREO_VALIDO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 const TIPOS: readonly TipoEquipo[] = ['laptop', 'desktop', 'monitor', 'phone', 'accessory', 'other']
 const CONDICIONES: readonly Condicion[] = ['nueva', 'buena', 'usada', 'reacondicionada']

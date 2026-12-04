@@ -34,6 +34,8 @@ const m = vi.hoisted(() => ({
   objetos: new Map<string, Uint8Array>(),
   /** Con un valor, el próximo INSERT de solicitudes falla con ese código (el UPDATE previo pasa). */
   fallaInsertSolicitud: null as { code?: string } | null,
+  /** Cuántos upserts de vínculos de equipos fallan antes de dejar pasar. */
+  fallasVinculo: 0,
 }))
 
 vi.mock('@/lib/supabase/server', async () => {
@@ -50,6 +52,18 @@ vi.mock('@/lib/supabase/server', async () => {
           doble.escrituras.set(tabla, { data: null, error: { message: 'boom', ...m.fallaInsertSolicitud } as never })
         }
         return insert(fila)
+      }
+      const up = (b as unknown as { upsert: (f: unknown, o?: unknown) => unknown }).upsert?.bind(b)
+      if (up) {
+        ;(b as unknown as { upsert: unknown }).upsert = (f: unknown, o?: unknown) => {
+          if (tabla === 'rrhh_solicitud_equipos' && m.fallasVinculo > 0) {
+            m.fallasVinculo--
+            doble.escrituras.set(tabla, { data: null, error: { message: 'boom' } as never })
+          } else if (tabla === 'rrhh_solicitud_equipos') {
+            doble.escrituras.delete(tabla)
+          }
+          return up(f, o)
+        }
       }
       return b
     },
@@ -155,6 +169,7 @@ beforeEach(() => {
   m.consolidado = false
   m.objetos.clear()
   m.fallaInsertSolicitud = null
+  m.fallasVinculo = 0
   m.revalidar.mockReset()
   m.enviar.mockReset()
   m.enviar.mockResolvedValue({ success: true })
@@ -763,6 +778,47 @@ describe('reenviarSolicitudFirma', () => {
     it('ignora el correo personal aunque exista', async () => {
       await reenviarSolicitudFirma(SOLICITUD)
       expect(correoEnviado().correo.to).toBe('ana@mpl.hn')
+    })
+
+    it('los vínculos conservan datos y van a la empresa de la persona', async () => {
+      await reenviarSolicitudFirma(SOLICITUD)
+      const [v] = doble.de('rrhh_solicitud_equipos', 'upsert')
+      expect(v!.payload).toEqual([expect.objectContaining({
+        asset_id: 'asset-1', datos: { tipo: 'laptop' }, empresa_id: MPL,
+      })])
+    })
+
+    it('si vincular falla una vez y luego pasa: ok', async () => {
+      m.fallasVinculo = 1
+      expect((await reenviarSolicitudFirma(SOLICITUD)).ok).toBe(true)
+      expect(doble.de('rrhh_solicitud_equipos', 'upsert')).toHaveLength(2)
+      expect(doble.de('rrhh_solicitudes_firma', 'update').filter(u => (u.payload as { estado: string }).estado === 'anulada'))
+        .toHaveLength(1) // solo la vieja
+    })
+
+    it('si vincular falla dos veces: anula la nueva (acotado a pendiente) y devuelve el error', async () => {
+      m.fallasVinculo = 2
+      const r = await reenviarSolicitudFirma(SOLICITUD)
+      expect(r).toEqual({ ok: false, error: 'No se pudo vincular los equipos a la nueva hoja; vuelve a pedirla.' })
+      const bajas = doble.de('rrhh_solicitudes_firma', 'update')
+      expect(bajas).toHaveLength(2) // la vieja y la nueva
+      expect(bajas[1]!.payload).toEqual({ estado: 'anulada' })
+      expect(bajas[1]!.filtros).toContain('eq:estado=pendiente')
+    })
+
+    it('si el correo falla pero la fila se creó: vincula los equipos igual', async () => {
+      m.enviar.mockResolvedValue({ error: 'sin servicio' })
+      const r = await reenviarSolicitudFirma(SOLICITUD)
+      expect(r.ok).toBe(false)
+      expect(doble.de('rrhh_solicitud_equipos', 'upsert')).toHaveLength(1)
+    })
+
+    it('si el correo falla y vincular también: anula la nueva', async () => {
+      m.enviar.mockResolvedValue({ error: 'sin servicio' })
+      m.fallasVinculo = 2
+      const r = await reenviarSolicitudFirma(SOLICITUD)
+      expect((r as { error: string }).error).toContain('vuelve a pedirla')
+      expect(doble.de('rrhh_solicitudes_firma', 'update')).toHaveLength(2)
     })
 
     it('vincula los equipos a la solicitud nueva', async () => {

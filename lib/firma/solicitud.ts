@@ -25,3 +25,6 @@ export function estadoEfectivo(
 export function puedeFirmar(estado: EstadoSolicitud): boolean {
   return estado === 'pendiente'
 }
+
+/** Forma mínima de un correo válido: la comparten el reenvío y la hoja de equipos. */
+export const CORREO_VALIDO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
