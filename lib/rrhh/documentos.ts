@@ -43,6 +43,7 @@ export const TIPOS_DOCUMENTO = [
   { valor: 'boleta_incapacidad', label: 'Boleta de incapacidad' },
   { valor: 'amonestacion', label: 'Amonestación' },
   { valor: 'evaluacion', label: 'Evaluación de desempeño' },
+  { valor: 'descargo_firmado', label: 'Documento firmado' },
   { valor: 'otro', label: 'Otro' },
 ] as const
 
