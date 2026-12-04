@@ -24,10 +24,11 @@
 --  * rrhh_solicitud_equipos.solicitud_id y asset_id son `on delete restrict`: ni una solicitud con
 --    equipos ni un equipo que figura en una hoja se borran en cascada (la hoja firmada es evidencia).
 --  * rrhh_solicitud_equipos entra al registro multiempresa (lib/empresas/tablas.ts) con empresa_id NOT NULL.
---  * El texto usa **…** para negrita y los marcadores {{fecha}}, {{persona_nombre}}, {{empresa_nombre}},
---    {{departamento_cobro}}, {{equipos}} y {{encargado_nombre}}; párrafos separados por línea en blanco.
---    El título y las líneas de firma no van en el texto: el título es la columna `titulo` y las firmas
---    las maqueta el generador del PDF.
+--  * El texto usa **…** para negrita y cinco marcadores: {{fecha}}, {{persona_nombre}}, {{empresa_nombre}},
+--    {{departamento_cobro}} y {{equipos}}; párrafos separados por línea en blanco. {{encargado_nombre}}
+--    también es un marcador válido, pero NO aparece en el texto: lo resuelve el generador del PDF para el
+--    bloque de firmas. El título y las líneas de firma no van en el texto: el título es la columna
+--    `titulo` y las firmas las maqueta el generador del PDF.
 
 begin;
 

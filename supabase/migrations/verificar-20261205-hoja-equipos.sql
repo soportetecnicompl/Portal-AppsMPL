@@ -140,17 +140,16 @@ with chequeos as (
 
   union all
   select 14,
-         'la plantilla contiene los seis marcadores',
+         'la plantilla contiene los cinco marcadores del cuerpo',
          (select count(*)::int from rrhh_plantillas_documento
            where codigo = 'hoja_responsabilidad_equipos' and version = 1
              and texto like '%{{fecha}}%'
              and texto like '%{{persona_nombre}}%'
              and texto like '%{{empresa_nombre}}%'
              and texto like '%{{departamento_cobro}}%'
-             and texto like '%{{equipos}}%'
-             and texto like '%{{encargado_nombre}}%'),
+             and texto like '%{{equipos}}%'),
          1,
-         'Un marcador ausente deja un dato sin imprimir en el documento'
+         'Un marcador ausente deja un dato sin imprimir. {{encargado_nombre}} no va en el texto: lo resuelve el generador del PDF para el bloque de firmas'
 
   union all
   select 15,
@@ -163,6 +162,17 @@ with chequeos as (
 
   union all
   select 16,
+         'rrhh_solicitud_equipos.empresa_id referencia rrhh_empresas',
+         (select count(*)::int from pg_constraint c
+            join pg_class t on t.oid = c.conrelid
+           where c.contype = 'f' and t.relname = 'rrhh_solicitud_equipos'
+             and c.confrelid = 'public.rrhh_empresas'::regclass
+             and pg_get_constraintdef(c.oid) like 'FOREIGN KEY (empresa_id)%'),
+         1,
+         'Sin la FK, una fila podria apuntar a una empresa que no existe'
+
+  union all
+  select 17,
          'INFORMATIVO — filas: plantillas / equipos vinculados / equipos con condicion',
          (select count(*)::int from rrhh_plantillas_documento),
          null::int,
@@ -195,4 +205,4 @@ order by
 -- Acta — llenar al correr
 -- ──────────────────────────────────────────────────────────────
 --   Fecha: ______  Quien: ______  Commit: ______
---     Resultado: ____ OK de 15, ____ FALLA.  Informativo 16: ______________________
+--     Resultado: ____ OK de 16, ____ FALLA.  Informativo 17: ______________________
