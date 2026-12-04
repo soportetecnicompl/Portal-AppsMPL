@@ -16,15 +16,28 @@
 -- los permisos sobre rrhh_firma_intentos; no hace falta elevar nada. EXECUTE solo para service_role.
 begin;
 
+-- Limpieza: cada llamada borra las ventanas de más de un día (ya no cuentan para nada), así la
+-- tabla no crece sin fin con una fila por IP y cuarto de hora. El índice por `ventana` hace barato
+-- ese borrado.
+create index if not exists rrhh_firma_intentos_ventana_idx on rrhh_firma_intentos (ventana);
+
 create or replace function rrhh_firma_registrar_intento(p_ip text, p_ventana timestamptz)
 returns integer
-language sql
+language plpgsql
 set search_path = ''
 as $$
+declare
+  v_cuenta integer;
+begin
+  delete from public.rrhh_firma_intentos where ventana < now() - interval '1 day';
+
   insert into public.rrhh_firma_intentos as i (ip, ventana, cuenta)
   values (p_ip, p_ventana, 1)
   on conflict (ip, ventana) do update set cuenta = i.cuenta + 1
-  returning i.cuenta;
+  returning i.cuenta into v_cuenta;
+
+  return v_cuenta;
+end;
 $$;
 
 revoke all on function rrhh_firma_registrar_intento(text, timestamptz) from public, anon, authenticated;

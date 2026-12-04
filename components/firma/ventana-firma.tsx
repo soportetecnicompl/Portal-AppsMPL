@@ -72,7 +72,12 @@ export function VentanaFirma({ token, nombreDocumento }: Props) {
       id={`${id}-tab-${valor}`}
       aria-selected={metodo === valor}
       aria-controls={`${id}-panel`}
-      onClick={() => setMetodo(valor)}
+      onClick={() => {
+        // El lienzo se desmonta al salir de Dibujar: el trazo viejo no puede sobrevivir y habilitar
+        // «Firmar» sobre un lienzo que al volver está en blanco.
+        if (valor !== metodo) setTrazo(null)
+        setMetodo(valor)
+      }}
       className={`min-h-11 flex-1 px-4 text-sm font-semibold rounded-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
         metodo === valor ? 'bg-brand-hover text-ink-0' : 'bg-brand-10 text-brand-100 hover:bg-brand-20'
       }`}

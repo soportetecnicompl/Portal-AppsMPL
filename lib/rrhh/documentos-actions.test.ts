@@ -234,6 +234,18 @@ describe('registrarDocumento con procesoTareaId', () => {
     }))
   })
 
+  it('descargo_firmado no se puede subir a mano: lo crea solo la firma electrónica', async () => {
+    const r = await registrarDocumento(ANA, datos({ procesoTareaId: undefined, tipo: 'descargo_firmado' }))
+    expect(r.ok).toBe(false)
+    expect(doble.de('rrhh_documentos', 'insert')).toEqual([])
+  })
+
+  it('tampoco por una tarea cuyo tipo_documento sea descargo_firmado', async () => {
+    tarea('subida', ANA, 'descargo_firmado')
+    expect((await registrarDocumento(ANA, datos())).ok).toBe(false)
+    expect(doble.de('rrhh_documentos', 'insert')).toEqual([])
+  })
+
   it('sin procesoTareaId no se lee la tarea y no se guarda proceso_tarea_id', async () => {
     expect((await registrarDocumento(ANA, datos({ procesoTareaId: undefined }))).ok).toBe(true)
     expect(doble.de('rrhh_proceso_tareas', 'select')).toEqual([])

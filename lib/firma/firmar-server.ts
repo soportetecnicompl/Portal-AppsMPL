@@ -75,8 +75,15 @@ interface Solicitud {
 
 const sha256 = (b: Uint8Array) => createHash('sha256').update(b).digest('hex')
 
-async function dentroDelLimite(ctx: ContextoFirma): Promise<boolean> {
-  return (await registrarIntento(ctx.ip, new Date())).permitido
+/**
+ * Cuenta un intento y dice si sigue dentro del tope. La clave es la IP; si la petición no trae
+ * ninguna, NO se usa un cubo compartido (bloquearía a todos los que tampoco la traen): se cuenta por
+ * el hash del token, que sigue limitando los intentos sobre ESE enlace.
+ */
+async function dentroDelLimite(ctx: ContextoFirma, token: unknown): Promise<boolean> {
+  const ip = (ctx.ip || '').trim()
+  const clave = ip || `tok:${hashToken(typeof token === 'string' ? token : '').slice(0, 24)}`
+  return (await registrarIntento(clave, new Date())).permitido
 }
 
 /** La solicitud del token, solo si todavía se puede firmar. */
@@ -95,9 +102,13 @@ async function cargarSolicitud(token: unknown): Promise<Solicitud | null> {
 
 export async function solicitudPublica(token: string, ctx: ContextoFirma): Promise<RespuestaSolicitud> {
   try {
-    if (!(await dentroDelLimite(ctx))) return NEGATIVO()
+    // Solo cuenta el acceso que FALLA: abrir la página con un enlace bueno no gasta intentos (el
+    // límite está para frenar el adivinar enlaces y el envío repetido, no al firmante legítimo).
     const s = await cargarSolicitud(token)
-    if (!s) return NEGATIVO()
+    if (!s) {
+      await dentroDelLimite(ctx, token)
+      return NEGATIVO()
+    }
     const { data, error } = await getSupabase().storage
       .from(BUCKET_FIRMAS).createSignedUrl(s.plantilla_storage_path, SEGUNDOS_URL)
     if (error || !data?.signedUrl) return NEGATIVO()
@@ -131,7 +142,7 @@ export async function firmarConContexto(
   const v = validar(datos)
   if (!v) return NEGATIVO()
   try {
-    if (!(await dentroDelLimite(ctx))) return NEGATIVO()
+    if (!(await dentroDelLimite(ctx, token))) return NEGATIVO()
     const s = await cargarSolicitud(token)
     if (!s) return NEGATIVO()
 
@@ -164,21 +175,34 @@ export async function firmarConContexto(
     }
 
     const db = clienteConAmbito(ambitoUna(s.empresa_id))
+    const sha256Firmado = sha256(firmado)
     const firma = await db.insertarEnEmpresa('rrhh_firmas', s.empresa_id, {
       solicitud_id: s.id,
       metodo: v.metodo,
       nombre_firmante: v.nombre,
       imagen_firma_path: v.imagen ? rutaImg : null,
       sha256_original: s.plantilla_sha256,
-      sha256_firmado: sha256(firmado),
+      sha256_firmado: sha256Firmado,
       ip: (ctx.ip || '').trim().slice(0, MAX_IP) || 'desconocida',
       user_agent: (ctx.userAgent || '').slice(0, MAX_UA),
       firmado_el: ahora.toISOString(),
       pdf_firmado_path: rutaPdf,
     })
     if (firma.error || firma.data.length === 0) {
-      await bucket.remove(propios)
-      return NEGATIVO()
+      // Un error del insert puede ser ambiguo (la fila se escribió y la respuesta se perdió). Borrar
+      // el PDF en ese caso dejaría una firma inmutable apuntando a nada: se vuelve a leer ANTES.
+      const { data: fila, error: errorLectura } = await db
+        .tabla('rrhh_firmas', 'id,sha256_firmado,pdf_firmado_path')
+        .eq('solicitud_id', s.id)
+        .maybeSingle()
+      const f = fila as { sha256_firmado: string; pdf_firmado_path: string } | null
+      if (errorLectura) return NEGATIVO() // no se sabe: no se borra nada (huérfano > evidencia rota)
+      if (!f) {
+        await bucket.remove(propios) // de verdad no hay firma: se limpia lo que subimos
+        return NEGATIVO()
+      }
+      // Hay fila: si es la nuestra, la firma quedó registrada y se sigue; si no, no tocamos nada.
+      if (f.pdf_firmado_path !== rutaPdf || f.sha256_firmado !== sha256Firmado) return NEGATIVO()
     }
 
     // ── Desde aquí la firma existe y es inmutable: todo lo demás es conciliable ──

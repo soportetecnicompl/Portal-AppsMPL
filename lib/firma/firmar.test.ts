@@ -26,7 +26,8 @@ const bd = vi.hoisted(() => ({
   /** Todo lo que se escribió, en orden: `insert:tabla`, `update:tabla`, `put:bucket/path`, `del:bucket/path`. */
   escrituras: [] as string[],
   cuenta: 0,
-  falla: { firmas: false, documentos: false, solicitud: false, subidaDocumentos: false },
+  claves: [] as string[],
+  falla: { firmas: false, firmasAmbigua: false, documentos: false, solicitud: false, subidaDocumentos: false },
   firmadas: [] as { bucket: string; path: string; seg: number }[],
 }))
 
@@ -53,6 +54,11 @@ vi.mock('@/lib/supabase/server', () => {
           rrhh_firmas: ['solicitud_id', 'pdf_firmado_path'], rrhh_documentos: ['storage_path'],
         }
         if (this.tabla === 'rrhh_firmas' && bd.falla.firmas) return { data: null, error: { message: 'boom' } }
+        if (this.tabla === 'rrhh_firmas' && bd.falla.firmasAmbigua) {
+          // La fila SÍ se escribió pero la respuesta se perdió: error ambiguo.
+          filas.push({ id: 'rrhh_firmas-1', ...this.payload })
+          return { data: null, error: { message: 'fetch failed' } }
+        }
         if (this.tabla === 'rrhh_documentos' && bd.falla.documentos) return { data: null, error: { message: 'boom' } }
         for (const col of unicas[this.tabla] ?? []) {
           if (filas.some(f => f[col] === this.payload[col])) {
@@ -75,7 +81,7 @@ vi.mock('@/lib/supabase/server', () => {
   }
   const supabase = {
     from: (t: string) => new Builder(t),
-    rpc: async () => ({ data: ++bd.cuenta, error: null }),
+    rpc: async (_n: string, p: { p_ip: string }) => { bd.claves.push(p.p_ip); return { data: ++bd.cuenta, error: null } },
     storage: {
       from: (bucket: string) => ({
         download: async (path: string) => {
@@ -169,7 +175,8 @@ beforeEach(() => {
   bd.escrituras.length = 0
   bd.firmadas.length = 0
   bd.cuenta = 0
-  bd.falla = { firmas: false, documentos: false, solicitud: false, subidaDocumentos: false }
+  bd.claves.length = 0
+  bd.falla = { firmas: false, firmasAmbigua: false, documentos: false, solicitud: false, subidaDocumentos: false }
 })
 
 const escrita = (nombre = 'Ana Pérez') => ({ metodo: 'escrita' as const, nombre, acepto: true as const })
@@ -357,10 +364,10 @@ describe('firmarConContexto: entradas inválidas no escriben nada', () => {
 })
 
 describe('límite de intentos', () => {
-  it('con más de 10 intentos de la misma IP en la ventana, ni obtiene ni firma', async () => {
+  it('con más de 10 intentos de la misma IP en la ventana, no firma (y un enlace malo sigue siendo «no»)', async () => {
     await sembrar()
     bd.cuenta = 10 // el próximo intento es el 11
-    expect(await solicitudPublica(TOKEN, CTX)).toStrictEqual({ ok: false })
+    expect(await solicitudPublica('x', CTX)).toStrictEqual({ ok: false })
     expect(await firmarConContexto(TOKEN, escrita(), CTX)).toStrictEqual({ ok: false })
     expect(tabla('rrhh_firmas')).toHaveLength(0)
     expect(bd.escrituras).toEqual([])
@@ -369,7 +376,38 @@ describe('límite de intentos', () => {
   it('dentro del tope sí', async () => {
     await sembrar()
     bd.cuenta = 8
-    expect((await solicitudPublica(TOKEN, CTX)).ok).toBe(true)
+    expect((await firmarConContexto(TOKEN, escrita(), CTX)).ok).toBe(true)
+  })
+
+  it('abrir la página con un enlace VÁLIDO no gasta intentos', async () => {
+    await sembrar()
+    for (let i = 0; i < 15; i++) expect((await solicitudPublica(TOKEN, CTX)).ok).toBe(true)
+    expect(bd.cuenta).toBe(0)
+  })
+
+  it('abrir la página con un enlace que FALLA sí cuenta (frena el adivinar enlaces)', async () => {
+    await sembrar()
+    await solicitudPublica(generarToken().token, CTX)
+    await solicitudPublica('basura', CTX)
+    expect(bd.cuenta).toBe(2)
+  })
+
+  it('cada envío del formulario cuenta uno', async () => {
+    await sembrar()
+    await firmarConContexto(TOKEN, escrita(), CTX)
+    expect(bd.cuenta).toBe(1)
+  })
+
+  it('sin IP no hay cubo compartido: se cuenta por el hash del token (y nunca el token en claro)', async () => {
+    await sembrar()
+    await firmarConContexto(TOKEN, escrita(), { ip: '', userAgent: '' })
+    expect(bd.claves).toHaveLength(1)
+    expect(bd.claves[0]).toMatch(/^tok:[0-9a-f]{24}$/)
+    expect(bd.claves[0]).not.toContain(TOKEN.slice(0, 10))
+    // Otro enlace, otra clave: un enlace con intentos agotados no encierra a los demás.
+    await sembrar({ id: 'otra' })
+    await firmarConContexto(TOKEN, escrita(), { ip: '', userAgent: '' })
+    expect(bd.claves[1]).not.toBe(bd.claves[0])
   })
 })
 
@@ -384,6 +422,16 @@ describe('fallos a medias', () => {
     // Y se puede reintentar: el enlace no quedó quemado.
     bd.falla.firmas = false
     expect(await firmarConContexto(TOKEN, escrita(), CTX)).toEqual({ ok: true })
+  })
+
+  it('el insert de la firma da error AMBIGUO pero la fila existe: NO se borran los objetos y se sigue como firma registrada', async () => {
+    await sembrar()
+    bd.falla.firmasAmbigua = true
+    expect(await firmarConContexto(TOKEN, escrita(), CTX)).toEqual({ ok: true })
+    expect(tabla('rrhh_firmas')).toHaveLength(1)
+    expect(bd.objetos.has(`rrhh-firmas/firmados/${EMPRESA}/${SOLICITUD}.pdf`)).toBe(true)
+    expect(bd.escrituras.filter(e => e.startsWith('del:rrhh-firmas'))).toEqual([])
+    expect(tabla('rrhh_solicitudes_firma')[0].estado).toBe('firmada')
   })
 
   it('firma registrada pero el documento del expediente falla: sigue siendo { ok: true } (la firma es la evidencia) y no se puede firmar de nuevo', async () => {

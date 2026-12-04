@@ -61,6 +61,18 @@ describe('VentanaFirma', () => {
     expect(firmar()).toBeDisabled()
   })
 
+  it('Dibujar → Escribir → Dibujar: el trazo viejo no sobrevive, Firmar vuelve a estar deshabilitado', () => {
+    render(<VentanaFirma token="tok" nombreDocumento="Reglamento" />)
+    fireEvent.change(nombre(), { target: { value: 'Ana Pérez' } })
+    fireEvent.click(aceptar())
+    fireEvent.click(screen.getByText('trazar'))
+    expect(firmar()).toBeEnabled()
+    fireEvent.click(screen.getByRole('tab', { name: 'Escribir' }))
+    expect(firmar()).toBeEnabled() // escrita no necesita trazo
+    fireEvent.click(screen.getByRole('tab', { name: 'Dibujar' }))
+    expect(firmar()).toBeDisabled() // lienzo nuevo, en blanco
+  })
+
   it('en Escribir muestra el nombre en letra manuscrita', () => {
     render(<VentanaFirma token="tok" nombreDocumento="Reglamento" />)
     fireEvent.click(screen.getByRole('tab', { name: 'Escribir' }))
