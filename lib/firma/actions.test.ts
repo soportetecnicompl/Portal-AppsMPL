@@ -34,6 +34,8 @@ const m = vi.hoisted(() => ({
   objetos: new Map<string, Uint8Array>(),
   /** Con un valor, el próximo INSERT de solicitudes falla con ese código (el UPDATE previo pasa). */
   fallaInsertSolicitud: null as { code?: string } | null,
+  /** Cuántos upserts de vínculos de equipos fallan antes de dejar pasar. */
+  fallasVinculo: 0,
 }))
 
 vi.mock('@/lib/supabase/server', async () => {
@@ -50,6 +52,18 @@ vi.mock('@/lib/supabase/server', async () => {
           doble.escrituras.set(tabla, { data: null, error: { message: 'boom', ...m.fallaInsertSolicitud } as never })
         }
         return insert(fila)
+      }
+      const up = (b as unknown as { upsert: (f: unknown, o?: unknown) => unknown }).upsert?.bind(b)
+      if (up) {
+        ;(b as unknown as { upsert: unknown }).upsert = (f: unknown, o?: unknown) => {
+          if (tabla === 'rrhh_solicitud_equipos' && m.fallasVinculo > 0) {
+            m.fallasVinculo--
+            doble.escrituras.set(tabla, { data: null, error: { message: 'boom' } as never })
+          } else if (tabla === 'rrhh_solicitud_equipos') {
+            doble.escrituras.delete(tabla)
+          }
+          return up(f, o)
+        }
       }
       return b
     },
@@ -155,6 +169,7 @@ beforeEach(() => {
   m.consolidado = false
   m.objetos.clear()
   m.fallaInsertSolicitud = null
+  m.fallasVinculo = 0
   m.revalidar.mockReset()
   m.enviar.mockReset()
   m.enviar.mockResolvedValue({ success: true })
@@ -551,6 +566,18 @@ describe('crearSolicitudFirma', () => {
     expect(error).not.toContain(token)
   })
 
+  it('si el correo falla, el fallo trae el id de la solicitud creada (y sin insert, no)', async () => {
+    m.enviar.mockResolvedValue({ error: 'SMTP caído' })
+    const r = await crearSolicitudFirma(ANA, PLANTILLA)
+    expect(r).toMatchObject({ ok: false, solicitudId: 'nuevo' })
+
+    m.enviar.mockResolvedValue({ success: true })
+    m.fallaInsertSolicitud = {}
+    const sinFila = await crearSolicitudFirma(ANA, PLANTILLA)
+    expect(sinFila.ok).toBe(false)
+    expect(sinFila).not.toHaveProperty('solicitudId')
+  })
+
   describe('con tarea de proceso', () => {
     const tarea = (extra: Record<string, unknown> = {}) => ({
       clase: 'firma', plantilla_firma_id: PLANTILLA, proceso: { employee_id: ANA }, ...extra,
@@ -732,6 +759,81 @@ describe('reenviarSolicitudFirma', () => {
     expect(hashToken(token)).toBe(p.token_hash)
     expect(JSON.stringify(doble.anotaciones)).not.toContain(token)
     expect(JSON.stringify(r)).not.toContain(token)
+  })
+
+  describe('hoja de responsabilidad de equipos (solicitud con filas en rrhh_solicitud_equipos)', () => {
+    beforeEach(() => {
+      cargar('rrhh_solicitud_equipos', [{ asset_id: 'asset-1', datos: { tipo: 'laptop' } }])
+    })
+
+    it('manda al correo corporativo aun con correo_personal nulo, y lo pide Tecnología (IT)', async () => {
+      cargar('employees', [persona({ correo_personal: null })])
+      const r = await reenviarSolicitudFirma(SOLICITUD)
+      expect(r.ok).toBe(true)
+      const { correo } = correoEnviado()
+      expect(correo.to).toBe('ana@mpl.hn')
+      expect(correo.text).toContain('Tecnología (IT)')
+    })
+
+    it('ignora el correo personal aunque exista', async () => {
+      await reenviarSolicitudFirma(SOLICITUD)
+      expect(correoEnviado().correo.to).toBe('ana@mpl.hn')
+    })
+
+    it('los vínculos conservan datos y van a la empresa de la persona', async () => {
+      await reenviarSolicitudFirma(SOLICITUD)
+      const [v] = doble.de('rrhh_solicitud_equipos', 'upsert')
+      expect(v!.payload).toEqual([expect.objectContaining({
+        asset_id: 'asset-1', datos: { tipo: 'laptop' }, empresa_id: MPL,
+      })])
+    })
+
+    it('si vincular falla una vez y luego pasa: ok', async () => {
+      m.fallasVinculo = 1
+      expect((await reenviarSolicitudFirma(SOLICITUD)).ok).toBe(true)
+      expect(doble.de('rrhh_solicitud_equipos', 'upsert')).toHaveLength(2)
+      expect(doble.de('rrhh_solicitudes_firma', 'update').filter(u => (u.payload as { estado: string }).estado === 'anulada'))
+        .toHaveLength(1) // solo la vieja
+    })
+
+    it('si vincular falla dos veces: anula la nueva (acotado a pendiente) y devuelve el error', async () => {
+      m.fallasVinculo = 2
+      const r = await reenviarSolicitudFirma(SOLICITUD)
+      expect(r).toEqual({ ok: false, error: 'No se pudo vincular los equipos a la nueva hoja; vuelve a pedirla.' })
+      const bajas = doble.de('rrhh_solicitudes_firma', 'update')
+      expect(bajas).toHaveLength(2) // la vieja y la nueva
+      expect(bajas[1]!.payload).toEqual({ estado: 'anulada' })
+      expect(bajas[1]!.filtros).toContain('eq:estado=pendiente')
+    })
+
+    it('si el correo falla pero la fila se creó: vincula los equipos igual', async () => {
+      m.enviar.mockResolvedValue({ error: 'sin servicio' })
+      const r = await reenviarSolicitudFirma(SOLICITUD)
+      expect(r.ok).toBe(false)
+      expect(doble.de('rrhh_solicitud_equipos', 'upsert')).toHaveLength(1)
+    })
+
+    it('si el correo falla y vincular también: anula la nueva', async () => {
+      m.enviar.mockResolvedValue({ error: 'sin servicio' })
+      m.fallasVinculo = 2
+      const r = await reenviarSolicitudFirma(SOLICITUD)
+      expect((r as { error: string }).error).toContain('vuelve a pedirla')
+      expect(doble.de('rrhh_solicitudes_firma', 'update')).toHaveLength(2)
+    })
+
+    it('vincula los equipos a la solicitud nueva', async () => {
+      await reenviarSolicitudFirma(SOLICITUD)
+      const [v] = doble.de('rrhh_solicitud_equipos', 'upsert')
+      const filas = v!.payload as { asset_id: string }[]
+      expect(filas.map(f => f.asset_id)).toEqual(['asset-1'])
+    })
+  })
+
+  it('una solicitud SIN filas de equipos sigue usando correo_personal', async () => {
+    const r = await reenviarSolicitudFirma(SOLICITUD)
+    expect(r.ok).toBe(true)
+    expect(correoEnviado().correo.to).toBe('ana.perez@gmail.com')
+    expect(doble.de('rrhh_solicitud_equipos', 'upsert')).toEqual([])
   })
 
   it('una pendiente ya vencida por fecha se marca vencida (no anulada)', async () => {

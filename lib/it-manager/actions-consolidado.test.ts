@@ -123,9 +123,17 @@ vi.mock('./guard', () => ({
 vi.mock('next/cache', () => ({ revalidatePath: () => {} }))
 vi.mock('./realtime', () => ({ notifyITManagerChange: () => Promise.resolve() }))
 
+// La hoja de responsabilidad (Task 6) se sustituye: acá se mide qué DECIDE la acción, no la hoja.
+// Por defecto no devuelve nada, así que el resto de los casos no ve `descargo`.
+const { solicitarHojaEquipos, anularHojasPendientesDeEquipos } = vi.hoisted(() => ({
+  solicitarHojaEquipos: vi.fn(),
+  anularHojasPendientesDeEquipos: vi.fn(),
+}))
+vi.mock('@/lib/firma/hoja-equipos-server', () => ({ solicitarHojaEquipos, anularHojasPendientesDeEquipos }))
+
 const {
-  assignAsset, assignLicense, revokeLicense, updateAsset, deleteEmployee,
-  asignarConVinculados, vincularEquipos, confirmOnboarding,
+  assignAsset, assignLicense, revokeLicense, updateAsset, deleteAsset, deleteEmployee,
+  asignarConVinculados, vincularEquipos, confirmOnboarding, confirmOffboarding,
 } = await import('./actions')
 
 // uuids válidos de verdad: `idSchema` es `z.string().uuid()` y zod 4 comprueba el nibble de
@@ -151,6 +159,8 @@ beforeEach(() => {
   anotaciones = []
   rpcs = []
   ambitoActual = ambitoVarias(['e-A', 'e-B'])
+  solicitarHojaEquipos.mockReset().mockResolvedValue(undefined)
+  anularHojasPendientesDeEquipos.mockReset().mockResolvedValue(undefined)
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
@@ -366,5 +376,215 @@ describe('revokeLicense', () => {
 
     expect((await revokeLicense(ID_A, ID_B)).error).toMatch(/empresas distintas/i)
     expect(escrituraSobre('license_assignments')).toEqual([])
+  })
+})
+
+// ── La hoja de responsabilidad de equipos (spec 2026-12-04-descargos-equipo §5.7) ──
+
+describe('la asignación pide y anula la hoja de responsabilidad', () => {
+  const CTX = { email: 'soportetecnico@mpl.hn', ambito: expect.anything() }
+  const empleado = (empresa = 'e-A') => ({ data: [{ empresa_id: empresa, first_name: 'Ana', last_name: 'Prueba' }], error: null })
+  const equipo = (asignado: string | null = null) =>
+    ({ data: [{ empresa_id: 'e-A', brand: 'Dell', model: 'XPS', assigned_to_id: asignado }], error: null })
+
+  it('assignAsset pide la hoja con el equipo y devuelve el descargo, sin cambiar success', async () => {
+    lecturas.set('employees', empleado())
+    lecturas.set('assets', equipo())
+    solicitarHojaEquipos.mockResolvedValue({ estado: 'solicitado', solicitudId: 's1' })
+
+    const res = await assignAsset(ID_A, ID_B)
+
+    expect(res).toEqual({ success: true, descargo: { estado: 'solicitado', solicitudId: 's1' } })
+    expect(solicitarHojaEquipos).toHaveBeenCalledWith(CTX, ID_B, [ID_A])
+    expect(anularHojasPendientesDeEquipos).not.toHaveBeenCalled()
+    // La asignación quedó escrita.
+    expect(escrituraSobre('assets')).toHaveLength(1)
+  })
+
+  it('si la hoja lanza, la asignación sigue en success y no se revierte', async () => {
+    lecturas.set('employees', empleado())
+    lecturas.set('assets', equipo())
+    solicitarHojaEquipos.mockRejectedValue(new Error('boom'))
+
+    const res = await assignAsset(ID_A, ID_B)
+
+    expect(res).toEqual({ success: true })
+    expect(escrituraSobre('assets')).toHaveLength(1)
+  })
+
+  it('si la hoja devuelve error, success sigue y el estado viaja en descargo', async () => {
+    lecturas.set('employees', empleado())
+    lecturas.set('assets', equipo())
+    solicitarHojaEquipos.mockResolvedValue({ estado: 'error', mensaje: 'no se pudo' })
+
+    const res = await assignAsset(ID_A, ID_B)
+
+    expect(res.success).toBe(true)
+    expect(res.error).toBeUndefined()
+    expect(res.descargo).toEqual({ estado: 'error', mensaje: 'no se pudo' })
+  })
+
+  it('assignAsset(id, null) anula las pendientes y no pide hoja', async () => {
+    lecturas.set('assets', equipo(ID_B))
+
+    const res = await assignAsset(ID_A, null)
+
+    expect(res).toEqual({ success: true })
+    expect(anularHojasPendientesDeEquipos).toHaveBeenCalledWith(CTX, [ID_A])
+    expect(solicitarHojaEquipos).not.toHaveBeenCalled()
+  })
+
+  it('si anular lanza, la devolución sigue en success', async () => {
+    lecturas.set('assets', equipo(ID_B))
+    anularHojasPendientesDeEquipos.mockRejectedValue(new Error('boom'))
+
+    expect(await assignAsset(ID_A, null)).toEqual({ success: true })
+  })
+
+  it('reasignar de A a B anula ANTES de pedir la nueva', async () => {
+    lecturas.set('employees', empleado())
+    lecturas.set('assets', equipo(ID_C))
+    const orden: string[] = []
+    anularHojasPendientesDeEquipos.mockImplementation(async () => { orden.push('anular') })
+    solicitarHojaEquipos.mockImplementation(async () => { orden.push('pedir'); return { estado: 'solicitado' } })
+
+    await assignAsset(ID_A, ID_B)
+
+    expect(orden).toEqual(['anular', 'pedir'])
+    expect(anularHojasPendientesDeEquipos).toHaveBeenCalledWith(CTX, [ID_A])
+  })
+
+  it('una asignación rechazada no toca la hoja', async () => {
+    lecturas.set('employees', empleado('e-A'))
+    lecturas.set('assets', { data: [{ empresa_id: 'e-B', brand: 'Dell', model: 'XPS', assigned_to_id: null }], error: null })
+
+    expect((await assignAsset(ID_A, ID_B)).error).toMatch(/empresas distintas/i)
+    expect(solicitarHojaEquipos).not.toHaveBeenCalled()
+    expect(anularHojasPendientesDeEquipos).not.toHaveBeenCalled()
+  })
+
+  it('asignarConVinculados pide la hoja con todo el conjunto', async () => {
+    lecturas.set('employees', empleado('e-B'))
+    colas.set('assets', [
+      { data: [{ id: ID_B, empresa_id: 'e-B', brand: 'L', model: 'X', serie: 'S1', parent_id: null, assigned_to_id: null }], error: null },
+      { data: [{ id: ID_C, empresa_id: 'e-B', brand: 'M', model: 'U', serie: 'S2', parent_id: ID_B, assigned_to_id: null }], error: null },
+    ])
+    solicitarHojaEquipos.mockResolvedValue({ estado: 'solicitado' })
+
+    const res = await asignarConVinculados(ID_B, ID_A)
+
+    expect(res).toEqual({ success: true, descargo: { estado: 'solicitado' } })
+    expect(solicitarHojaEquipos).toHaveBeenCalledWith(CTX, ID_A, [ID_B, ID_C])
+    expect(anularHojasPendientesDeEquipos).not.toHaveBeenCalled()
+  })
+
+  it('asignarConVinculados a null anula el conjunto; si cambia de persona, anula y pide', async () => {
+    colas.set('assets', [
+      { data: [{ id: ID_B, empresa_id: 'e-B', brand: 'L', model: 'X', serie: 'S1', parent_id: null, assigned_to_id: ID_A }], error: null },
+      { data: [{ id: ID_C, empresa_id: 'e-B', brand: 'M', model: 'U', serie: 'S2', parent_id: ID_B, assigned_to_id: ID_A }], error: null },
+    ])
+    expect(await asignarConVinculados(ID_B, null)).toEqual({ success: true })
+    expect(anularHojasPendientesDeEquipos).toHaveBeenCalledWith(CTX, [ID_B, ID_C])
+    expect(solicitarHojaEquipos).not.toHaveBeenCalled()
+
+    anularHojasPendientesDeEquipos.mockClear()
+    lecturas.set('employees', empleado('e-B'))
+    colas.set('assets', [
+      { data: [{ id: ID_B, empresa_id: 'e-B', brand: 'L', model: 'X', serie: 'S1', parent_id: null, assigned_to_id: ID_C }], error: null },
+      { data: [], error: null },
+    ])
+    await asignarConVinculados(ID_B, ID_A)
+    expect(anularHojasPendientesDeEquipos).toHaveBeenCalledWith(CTX, [ID_B])
+    expect(solicitarHojaEquipos).toHaveBeenCalledWith(CTX, ID_A, [ID_B])
+  })
+
+  it('confirmOnboarding pide la hoja para sus equipos', async () => {
+    lecturas.set('employees', { data: [{ id: ID_A, empresa_id: 'e-A' }], error: null })
+    lecturas.set('assets', { data: [{ id: ID_B, empresa_id: 'e-A' }], error: null })
+    solicitarHojaEquipos.mockResolvedValue({ estado: 'solicitado' })
+
+    const res = await confirmOnboarding(ID_A, [ID_B], [])
+
+    expect(res).toEqual({ success: true, descargo: { estado: 'solicitado' } })
+    expect(solicitarHojaEquipos).toHaveBeenCalledWith(CTX, ID_A, [ID_B])
+  })
+
+  it('confirmOnboarding sin equipos no pide hoja', async () => {
+    lecturas.set('employees', { data: [{ id: ID_A, empresa_id: 'e-A' }], error: null })
+
+    expect(await confirmOnboarding(ID_A, [], [])).toEqual({ success: true })
+    expect(solicitarHojaEquipos).not.toHaveBeenCalled()
+  })
+
+  it('confirmOffboarding anula las hojas de sus equipos', async () => {
+    lecturas.set('employees', { data: [{ id: ID_A, empresa_id: 'e-A' }], error: null })
+    lecturas.set('assets', { data: [{ id: ID_B, empresa_id: 'e-A' }], error: null })
+
+    expect(await confirmOffboarding(ID_A, [ID_B], [])).toEqual({ success: true })
+    expect(anularHojasPendientesDeEquipos).toHaveBeenCalledWith(CTX, [ID_B])
+    expect(solicitarHojaEquipos).not.toHaveBeenCalled()
+  })
+})
+
+
+// ── Cierre de ciclo al editar o borrar un equipo (revisión final: I1, I2) ──
+
+describe('editar o borrar un equipo y la hoja de responsabilidad', () => {
+  const CTX = { email: 'soportetecnico@mpl.hn', ambito: expect.anything() }
+  const conTitular = (status = 'assigned', titular: string | null = ID_B) =>
+    ({ data: [{ empresa_id: 'e-A', brand: 'Dell', model: 'XPS', status, assigned_to_id: titular }], error: null })
+
+  it('dar de baja un equipo con titular anula sus hojas pendientes', async () => {
+    lecturas.set('assets', conTitular())
+    expect(await updateAsset(ID_A, { status: 'retired' })).toEqual({ success: true })
+    expect(anularHojasPendientesDeEquipos).toHaveBeenCalledWith(CTX, [ID_A])
+  })
+
+  it('cambiar el titular anula las hojas pendientes del anterior', async () => {
+    lecturas.set('assets', conTitular())
+    await updateAsset(ID_A, { assigned_to_id: ID_C })
+    expect(anularHojasPendientesDeEquipos).toHaveBeenCalledWith(CTX, [ID_A])
+  })
+
+  it('una edición que no cambia titular ni estado no toca las hojas', async () => {
+    lecturas.set('assets', conTitular())
+    await updateAsset(ID_A, { brand: 'HP' })
+    await updateAsset(ID_A, { assigned_to_id: ID_B })
+    expect(anularHojasPendientesDeEquipos).not.toHaveBeenCalled()
+  })
+
+  it('si la escritura falla no se anula nada', async () => {
+    lecturas.set('assets', conTitular())
+    escrituras.set('assets', { data: null, error: { message: 'boom' } })
+    expect((await updateAsset(ID_A, { status: 'retired' })).error).toBeTruthy()
+    expect(anularHojasPendientesDeEquipos).not.toHaveBeenCalled()
+  })
+
+  it('si anular lanza, la edición sigue en success', async () => {
+    lecturas.set('assets', conTitular())
+    anularHojasPendientesDeEquipos.mockRejectedValue(new Error('boom'))
+    expect(await updateAsset(ID_A, { status: 'retired' })).toEqual({ success: true })
+  })
+
+  it('deleteAsset de un equipo con hojas explica por qué no se puede, sin el constraint', async () => {
+    lecturas.set('assets', { data: [{ empresa_id: 'e-A', brand: 'Dell', model: 'XPS', serie: 'S1' }], error: null })
+    escrituras.set('assets', {
+      data: null,
+      error: {
+        code: '23503',
+        message: 'update or delete on table "assets" violates foreign key constraint ' +
+          '"rrhh_solicitud_equipos_asset_id_fkey" on table "rrhh_solicitud_equipos"',
+      },
+    })
+    const r = await deleteAsset(ID_A)
+    expect(r.error).toMatch(/hojas de responsabilidad/i)
+    expect(r.error).toMatch(/dalo de baja/i)
+    expect(r.error).not.toContain('rrhh_solicitud_equipos')
+    expect(bitacora()).toEqual([])
+  })
+
+  it('deleteAsset de un equipo sin hojas sigue funcionando', async () => {
+    lecturas.set('assets', { data: [{ empresa_id: 'e-A', brand: 'Dell', model: 'XPS', serie: '' }], error: null })
+    expect(await deleteAsset(ID_A)).toEqual({ success: true })
   })
 })
