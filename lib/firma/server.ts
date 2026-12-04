@@ -76,6 +76,88 @@ export interface FilaBandeja {
 
 const LIMITE_BANDEJA = 500
 
+/** La solicitud más reciente de una tarea del proceso, con su estado EFECTIVO. */
+export interface UltimaSolicitud {
+  id: string
+  estado: EstadoSolicitud
+  caducaEl: string
+  creadaEl: string
+  /** Cuándo firmó (solo si `estado` es `firmada`). */
+  firmadoEl: string | null
+}
+
+/**
+ * La solicitud MÁS RECIENTE de cada tarea de firma de una persona (clave: id de la tarea).
+ *
+ * Un reenvío crea una fila NUEVA y deja la vieja `anulada` o `vencida`: la tarea tiene que seguir a la
+ * última por `created_at`, no a «alguna firmada». Lee por el ámbito, acotada a la persona y a las
+ * solicitudes que cuelgan de una tarea. LANZA si la base falla: devolver «sin firmas» por un error de
+ * red dejaría las tareas pendientes por un fallo que nadie ve (y, al revés, la ficha no puede
+ * inventar una firma). Sin `canEdit` ni alcance propios: quien la llama (el proceso) ya los aplicó.
+ */
+export async function getUltimasSolicitudesPorTarea(
+  ambito: Ambito,
+  employeeId: string,
+  ahora: Date = new Date(),
+): Promise<Record<string, UltimaSolicitud>> {
+  const { data, error } = await clienteConAmbito(ambito)
+    .tabla(
+      'rrhh_solicitudes_firma',
+      'id,proceso_tarea_id,estado,caduca_el,created_at,firma:rrhh_firmas(firmado_el)',
+    )
+    .eq('employee_id', employeeId)
+    .not('proceso_tarea_id', 'is', null)
+    .order('created_at', { ascending: false })
+  if (error) throw new Error(`No se pudieron leer las solicitudes de firma: ${error.message}`)
+
+  type Firma = { firmado_el: string }
+  type Fila = {
+    id: string; proceso_tarea_id: string; estado: EstadoSolicitud; caduca_el: string; created_at: string
+    firma: Firma | Firma[] | null
+  }
+  // El orden se repite en memoria: no se depende de que la consulta lo haya respetado.
+  const filas = [...((data ?? []) as unknown as Fila[])]
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+  const ultimas: Record<string, UltimaSolicitud> = {}
+  for (const f of filas) {
+    if (Object.hasOwn(ultimas, f.proceso_tarea_id)) continue
+    const firma = Array.isArray(f.firma) ? f.firma[0] : f.firma
+    ultimas[f.proceso_tarea_id] = {
+      id: f.id,
+      estado: estadoEfectivo({ estado: f.estado, caduca_el: f.caduca_el }, ahora),
+      caducaEl: f.caduca_el,
+      creadaEl: f.created_at,
+      firmadoEl: firma?.firmado_el ?? null,
+    }
+  }
+  return ultimas
+}
+
+export interface PlantillaActiva {
+  id: string
+  nombre: string
+  version: number
+  creadaEl: string
+}
+
+/** Las plantillas ACTIVAS de la empresa del ámbito (una versión por nombre), por nombre. */
+export async function getPlantillasActivas(
+  ambito: Ambito,
+): Promise<{ ok: true; plantillas: PlantillaActiva[] } | { ok: false; error: string }> {
+  const { data, error } = await clienteConAmbito(ambito)
+    .tabla('rrhh_plantillas_firma', 'id,nombre,version,created_at')
+    .eq('activa', true)
+    .order('nombre')
+  if (error) return { ok: false, error: `No se pudieron leer las plantillas: ${error.message}` }
+  type Fila = { id: string; nombre: string; version: number; created_at: string }
+  return {
+    ok: true,
+    plantillas: ((data ?? []) as unknown as Fila[]).map(f => (
+      { id: f.id, nombre: f.nombre, version: f.version, creadaEl: f.created_at }
+    )),
+  }
+}
+
 /**
  * Las solicitudes de firma del ámbito y el alcance, de la más nueva a la más vieja. Solo lee.
  *

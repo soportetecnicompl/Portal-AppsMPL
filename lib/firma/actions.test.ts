@@ -88,6 +88,7 @@ vi.mock('@/lib/correo', () => {
 
 const {
   crearUrlSubidaPlantilla, registrarPlantillaFirma, crearSolicitudFirma, reenviarSolicitudFirma, anularSolicitudFirma,
+  urlDescargaFirmado,
 } = await import('./actions')
 const { getBandejaFirmas } = await import('./server')
 const { ambitoUna } = await import('@/lib/empresas/ambito')
@@ -798,6 +799,59 @@ describe('anularSolicitudFirma', () => {
     cargar('employees', [])
     expect(await anularSolicitudFirma(SOLICITUD)).toEqual({ ok: false, error: FUERA })
     expect(doble.escriturasHechas()).toEqual([])
+  })
+})
+
+// ───────────────────────────── descargar el firmado ─────────────────────────────
+describe('urlDescargaFirmado', () => {
+  const RUTA_FIRMADO = `firmados/${MPL}/${SOLICITUD}.pdf`
+  beforeEach(() => {
+    cargar('rrhh_solicitudes_firma', [solicitudFila({ estado: 'firmada' })])
+    cargar('rrhh_firmas', [{ pdf_firmado_path: RUTA_FIRMADO }])
+  })
+
+  it('sin canEdit: error y ninguna URL firmada', async () => {
+    m.rol = 'auditor'
+    expect((await urlDescargaFirmado(SOLICITUD)).ok).toBe(false)
+    expect(almacen.firmadas).toEqual([])
+  })
+
+  it('firma una URL corta del PDF firmado en rrhh-firmas, leído por el ámbito', async () => {
+    const r = await urlDescargaFirmado(SOLICITUD)
+    expect(r).toEqual({ ok: true, url: `https://firmada.test/${RUTA_FIRMADO}` })
+    expect(almacen.firmadas).toEqual([expect.objectContaining({ path: RUTA_FIRMADO, segundos: 300 })])
+    const [lectura] = doble.de('rrhh_firmas', 'select')
+    expect(lectura!.filtros).toContain(`eq:solicitud_id=${SOLICITUD}`)
+    expect(lectura!.filtros).toContain(`eq:empresa_id=${MPL}`)
+  })
+
+  it('funciona en consolidado: no escribe nada', async () => {
+    m.consolidado = true
+    expect((await urlDescargaFirmado(SOLICITUD)).ok).toBe(true)
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it.each(['pendiente', 'vencida', 'anulada'])('una %s no tiene firmado que descargar', async (estado) => {
+    cargar('rrhh_solicitudes_firma', [solicitudFila({ estado })])
+    expect((await urlDescargaFirmado(SOLICITUD)).ok).toBe(false)
+    expect(almacen.firmadas).toEqual([])
+  })
+
+  it('una solicitud fuera del ámbito, o una persona fuera del alcance: error', async () => {
+    cargar('rrhh_solicitudes_firma', [])
+    expect((await urlDescargaFirmado(SOLICITUD)).ok).toBe(false)
+    cargar('rrhh_solicitudes_firma', [solicitudFila({ estado: 'firmada' })])
+    cargar('employees', [])
+    expect(await urlDescargaFirmado(SOLICITUD)).toEqual({ ok: false, error: FUERA })
+    expect(almacen.firmadas).toEqual([])
+  })
+
+  it('sin fila de firma, o si Storage no firma: error', async () => {
+    cargar('rrhh_firmas', [])
+    expect((await urlDescargaFirmado(SOLICITUD)).ok).toBe(false)
+    cargar('rrhh_firmas', [{ pdf_firmado_path: RUTA_FIRMADO }])
+    almacen.errorFirmada = { message: 'boom' }
+    expect((await urlDescargaFirmado(SOLICITUD)).ok).toBe(false)
   })
 })
 

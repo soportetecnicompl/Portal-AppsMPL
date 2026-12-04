@@ -591,6 +591,46 @@ export async function reenviarSolicitudFirma(
   )
 }
 
+const SEGUNDOS_DESCARGA = 300
+
+/**
+ * Una URL firmada y CORTA del PDF firmado de una solicitud `firmada`, para el botón «Descargar firmado»
+ * de la bandeja. Mismos cortes que las demás acciones: `canEdit`, solicitud leída POR el ámbito y
+ * persona dentro del alcance. Solo lee (por eso sirve también en el consolidado). La ruta sale de la
+ * fila de evidencia `rrhh_firmas`, nunca de lo que mande el cliente: el cliente solo dice el id de la
+ * solicitud.
+ */
+export async function urlDescargaFirmado(solicitudId: string): Promise<Resultado<{ url: string }>> {
+  const permiso = await exigirPermiso()
+  if (!permiso.ok) return permiso
+  const { ctx } = permiso
+
+  const db = clienteConAmbito(ctx.ambito)
+  const leida = await leerSolicitud(db, solicitudId)
+  if (!leida.ok) return leida
+  const persona = await exigirPersona(ctx, leida.fila.employee_id)
+  if (!persona.ok) return persona
+  if (leida.fila.estado !== 'firmada') {
+    return { ok: false, error: 'Esa solicitud todavía no está firmada: no hay documento firmado que descargar' }
+  }
+
+  const { data, error } = await db
+    .tabla('rrhh_firmas', 'pdf_firmado_path')
+    .eq('solicitud_id', solicitudId)
+    .maybeSingle()
+  if (error) return { ok: false, error: `No se pudo leer la firma: ${error.message}` }
+  const ruta = (data as { pdf_firmado_path: string } | null)?.pdf_firmado_path
+  if (!ruta) return { ok: false, error: 'No se encontró el documento firmado de esa solicitud' }
+
+  const firmada = await getSupabase().storage.from(BUCKET_FIRMAS).createSignedUrl(ruta, SEGUNDOS_DESCARGA, {
+    download: `${leida.fila.plantilla_nombre} (firmado).pdf`,
+  })
+  if (firmada.error || !firmada.data?.signedUrl) {
+    return { ok: false, error: `No se pudo preparar la descarga: ${firmada.error?.message ?? 'sin datos'}` }
+  }
+  return { ok: true, url: firmada.data.signedUrl }
+}
+
 /** Anula una solicitud `pendiente`: su enlace deja de servir. Las demás no se tocan. */
 export async function anularSolicitudFirma(solicitudId: string): Promise<Resultado> {
   const permiso = await exigirPermiso()

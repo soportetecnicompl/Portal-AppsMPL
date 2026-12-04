@@ -23,6 +23,7 @@
 
 import type { TipoAlcance } from './alcance'
 import {
+  puedeGestionarFirmas,
   puedePedirTramites,
   puedeResolverTramites,
   puedeVerAnalitica,
@@ -53,6 +54,8 @@ export interface OpcionesMenu {
   tramites?: boolean
   /** Incluye Mis trámites en el menú de gestión: quien `puedePedirTramites` (todos menos el auditor). */
   misTramites?: boolean
+  /** Incluye la bandeja Firmas (en Procesos): solo para quien `puedeGestionarFirmas` (RRHH). */
+  firmas?: boolean
 }
 
 const RAIZ = '/portales/rrhh'
@@ -153,6 +156,7 @@ function gestion(tipo: Exclude<TipoAlcance, 'propio'>, opciones: OpcionesMenu): 
       title: 'Procesos',
       items: [
         { clave: 'procesos', label: 'Altas y bajas', href: `${RAIZ}/procesos` },
+        ...(opciones.firmas ? [{ clave: 'firmas', label: 'Firmas', href: `${RAIZ}/firmas` }] : []),
       ],
     },
     {
@@ -224,5 +228,6 @@ export function opcionesDeRol(role: RrhhRole): OpcionesMenu {
     pulse: puedeVerResultadosPulse(role),
     tramites: puedeResolverTramites(role),
     misTramites: puedePedirTramites(role),
+    firmas: puedeGestionarFirmas(role),
   }
 }
