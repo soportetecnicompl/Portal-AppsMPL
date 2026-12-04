@@ -86,3 +86,81 @@
     -webkit-font-smoothing: antialiased;
   }
 }
+
+/* ── Dashboard de desarrollo (components/dashboard-dev) ──────────────────────
+   Paleta propia acotada a .dash-root: oscura por defecto, clara con data-theme="light".
+   Las variables son canales RGB para que Tailwind pueda aplicar opacidad (bg-dash-surface/60). */
+.dash-root {
+  --dash-bg: 9 9 11;
+  --dash-surface: 17 17 20;
+  --dash-surface-2: 23 23 28;
+  --dash-line: 38 38 45;
+  --dash-fg: 237 237 240;
+  --dash-muted: 143 143 154;
+  --dash-accent: 139 147 255;
+  --dash-ok: 62 207 142;
+  --dash-warn: 245 165 36;
+  --dash-bad: 244 87 122;
+  color-scheme: dark;
+  background: rgb(var(--dash-bg));
+  color: rgb(var(--dash-fg));
+}
+
+.dash-root[data-theme='light'] {
+  --dash-bg: 250 250 250;
+  --dash-surface: 255 255 255;
+  --dash-surface-2: 243 243 246;
+  --dash-line: 228 228 234;
+  --dash-fg: 23 23 28;
+  --dash-muted: 107 107 118;
+  --dash-accent: 79 70 229;
+  --dash-ok: 15 157 107;
+  --dash-warn: 183 121 31;
+  --dash-bad: 214 51 90;
+  color-scheme: light;
+}
+
+.dash-root .dash-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-root .recharts-text {
+  fill: rgb(var(--dash-muted));
+}
+
+@keyframes dash-shimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+
+.dash-root .dash-skeleton {
+  background: linear-gradient(90deg, rgb(var(--dash-surface)) 0%, rgb(var(--dash-surface-2)) 50%, rgb(var(--dash-surface)) 100%);
+  background-size: 800px 100%;
+  animation: dash-shimmer 1.4s infinite linear;
+  border-radius: 10px;
+}
+
+@keyframes dash-pulse-ring {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 45%, transparent); }
+  100% { box-shadow: 0 0 0 14px transparent; }
+}
+
+.dash-root .dash-light-on {
+  animation: dash-pulse-ring 2s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dash-root .dash-skeleton,
+  .dash-root .dash-light-on {
+    animation: none;
+  }
+}
+
+.dash-root .dash-scroll-thin::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.dash-root .dash-scroll-thin::-webkit-scrollbar-thumb {
+  background: rgb(var(--dash-line));
+  border-radius: 8px;
+}
