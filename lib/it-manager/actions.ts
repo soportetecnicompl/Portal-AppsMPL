@@ -16,6 +16,10 @@ import {
 } from './schemas'
 import { etiquetaEquipo } from './vinculos'
 import { logActivity } from './activity'
+import {
+  solicitarHojaEquipos, anularHojasPendientesDeEquipos, type RespuestaHoja,
+} from '@/lib/firma/hoja-equipos-server'
+import type { Ambito } from '@/lib/empresas/ambito'
 
 /**
  * Contrato de retorno de las Server Actions: o `error` con un mensaje en
@@ -23,7 +27,12 @@ import { logActivity } from './activity'
  * infiera la unión) para que los componentes puedan leer `res.error` sin
  * estrechar el tipo a mano.
  */
-export type Resultado = { error?: string; success?: true }
+export type Resultado = {
+  error?: string
+  success?: true
+  /** Qué pasó con la hoja de responsabilidad que pidió una asignación. Nunca cambia `success`. */
+  descargo?: RespuestaHoja
+}
 export type ResultadoCon<T> = { error?: string; data?: T }
 
 const PATH = '/portales/it-manager'
@@ -40,6 +49,35 @@ const revalidate = async () => {
   revalidatePath('/portales/rrhh', 'layout')
   await notifyITManagerChange()
 }
+
+/**
+ * Hoja de responsabilidad de equipos (spec 2026-12-04-descargos-equipo §5.7). Se pide DESPUÉS de que
+ * la asignación quedó escrita y revalidada: es «mejor esfuerzo» y jamás bloquea ni revierte nada.
+ * Los dos módulos de abajo ya no lanzan, pero el try/catch es el cinturón: lo que salga mal aquí
+ * se registra y la acción sigue en `success: true`. Son funciones internas, no exports: este
+ * archivo es 'use server' y todo export sería un endpoint público.
+ */
+async function pedirHoja(
+  ctx: { email: string; ambito: Ambito }, employeeId: string, assetIds: string[],
+): Promise<RespuestaHoja | undefined> {
+  try {
+    return await solicitarHojaEquipos(ctx, employeeId, assetIds)
+  } catch (e) {
+    console.error('[it-manager] no se pudo pedir la hoja de responsabilidad:', e instanceof Error ? e.message : e)
+    return undefined
+  }
+}
+
+async function anularHoja(ctx: { email: string; ambito: Ambito }, assetIds: string[]): Promise<void> {
+  try {
+    await anularHojasPendientesDeEquipos(ctx, assetIds)
+  } catch (e) {
+    console.error('[it-manager] no se pudieron anular las hojas pendientes:', e instanceof Error ? e.message : e)
+  }
+}
+
+const conDescargo = (descargo: RespuestaHoja | undefined): Resultado =>
+  descargo ? { success: true, descargo } : { success: true }
 
 const NO_AUTORIZADO = { error: 'No tienes permiso para esta acción' }
 
@@ -298,7 +336,14 @@ export async function assignAsset(assetId: string, employeeId: string | null): P
   }
 
   await revalidate()
-  return { success: true }
+
+  const ctx = { email, ambito }
+  // Cierre de ciclo: el equipo se libera o cambia de persona, y la hoja pendiente de la anterior
+  // ya no describe a quien lo tiene. Las firmadas no se tocan.
+  if (!employeeId || (asset.assigned_to_id && asset.assigned_to_id !== employeeId)) {
+    await anularHoja(ctx, [assetId])
+  }
+  return conDescargo(employeeId ? await pedirHoja(ctx, employeeId, [assetId]) : undefined)
 }
 
 // ─── Licencias ──────────────────────────────────────────────
@@ -629,7 +674,13 @@ export async function asignarConVinculados(
   }
 
   await revalidate()
-  return { success: true }
+
+  const ctx = { email, ambito }
+  const ids = conjunto.map(x => x.id)
+  if (!employeeId || conjunto.some(x => x.assigned_to_id && x.assigned_to_id !== employeeId)) {
+    await anularHoja(ctx, ids)
+  }
+  return conDescargo(employeeId ? await pedirHoja(ctx, employeeId, ids) : undefined)
 }
 
 // ─── Onboarding / Offboarding ───────────────────────────────
@@ -702,7 +753,9 @@ export async function confirmOnboarding(employeeId: string, assetIds: string[], 
   if (error) return falla(error, { porDefecto: 'No se pudo completar el onboarding.' })
 
   await revalidate()
-  return { success: true }
+  return conDescargo(
+    assetsOk.data.length > 0 ? await pedirHoja({ email, ambito }, employeeId, assetsOk.data) : undefined,
+  )
 }
 
 export async function confirmOffboarding(employeeId: string, assetIds: string[], licenseIds: string[]): Promise<Resultado> {
@@ -729,5 +782,6 @@ export async function confirmOffboarding(employeeId: string, assetIds: string[],
   if (error) return falla(error, { porDefecto: 'No se pudo completar el offboarding.' })
 
   await revalidate()
+  if (assetsOk.data.length > 0) await anularHoja({ email, ambito }, assetsOk.data)
   return { success: true }
 }
