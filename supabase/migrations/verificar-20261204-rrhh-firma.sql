@@ -94,8 +94,15 @@ begin
 end;
 $$;
 
+-- La sonda corre en su PROPIA sentencia: el TRUNCATE que hace por dentro falla con «objeto en uso»
+-- si otra parte de la misma consulta esta leyendo rrhh_firmas. El resultado queda en una tabla
+-- temporal de la sesion (no se puede usar ON COMMIT DROP: el SQL Editor corre en autocommit y se
+-- borraria antes del select final); el `drop` previo hace re-corrible el script.
+drop table if exists pg_temp._sonda_rrhh_firma;
+create temp table _sonda_rrhh_firma as select * from pg_temp.sonda_rrhh_firma();
+
 with sonda as (
-  select * from pg_temp.sonda_rrhh_firma()
+  select * from pg_temp._sonda_rrhh_firma
 ),
 chequeos as (
 
@@ -201,9 +208,9 @@ chequeos as (
 
   union all
   select 11,
-         'service_role sin update, delete ni truncate sobre rrhh_firmas',
+         'service_role sin update, delete, truncate, trigger ni references sobre rrhh_firmas',
          (select case when has_table_privilege('service_role', 'public.rrhh_firmas',
-                                               'UPDATE,DELETE,TRUNCATE') then 1 else 0 end),
+                                               'UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES') then 1 else 0 end),
          0,
          'Primera linea de defensa; el trigger es la segunda'
 
