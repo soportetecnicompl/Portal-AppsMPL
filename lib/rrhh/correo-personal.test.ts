@@ -17,6 +17,17 @@ describe('validarCorreoPersonal', () => {
     expect(validarCorreoPersonal('a b@c.com', CORP).ok).toBe(false)
   })
 
+  it('rechaza dominios mal formados: punto al inicio, puntos seguidos o punto final', () => {
+    for (const malo of ['a@.com', 'a@b..com', 'a@b.com.', 'a@b.', '@b.com', 'a@@b.com', 'a@b@c.com']) {
+      expect(validarCorreoPersonal(malo, CORP).ok, malo).toBe(false)
+    }
+  })
+
+  it('con el corporativo vacío solo aplican las demás reglas', () => {
+    expect(validarCorreoPersonal('ana@gmail.com', '')).toEqual({ ok: true, correo: 'ana@gmail.com' })
+    expect(validarCorreoPersonal('', '').ok).toBe(false)
+  })
+
   it('rechaza el mismo correo corporativo, sin importar mayúsculas ni espacios', () => {
     const r = validarCorreoPersonal('  Ana.Perez@MPL.hn ', CORP)
     expect(r.ok).toBe(false)

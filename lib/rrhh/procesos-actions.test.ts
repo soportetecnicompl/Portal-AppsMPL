@@ -484,6 +484,13 @@ describe('subida y firma no se marcan a mano', async () => {
       expect(doble.de('employees', 'update')).toEqual([])
     })
 
+    it('repetir con un onboarding ya abierto no pisa el correo guardado', async () => {
+      doble.lecturas.set('rrhh_procesos', { data: [PROCESO], error: null })
+      const r = await iniciarProceso(PERSONA, 'onboarding', null, 'otro@gmail.com')
+      expect(r.ok && r.yaExistia).toBe(true)
+      expect(doble.de('employees', 'update')).toEqual([])
+    })
+
     it('un onboarding con correo válido lo guarda recortado y en minúsculas', async () => {
       const r = await iniciarProceso(PERSONA, 'onboarding', null, '  Ana@Gmail.com ')
       expect(r.ok).toBe(true)

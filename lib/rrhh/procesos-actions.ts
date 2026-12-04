@@ -125,16 +125,17 @@ export async function iniciarProceso(
   const colaborador = await empresaDelColaborador(db, employeeId)
   if (!colaborador.ok) return colaborador
 
+  // El correo se VALIDA antes de todo (un correo malo no deja nada a medias), pero se GUARDA recién
+  // cuando se va a crear el proceso: repetir la llamada con un onboarding ya abierto no pisa el
+  // correo que ya estaba.
+  let correoValido: string | null = null
   if (tipo === 'onboarding') {
     const { data: fila, error: errorLectura } = await db.tabla('employees', 'email').eq('id', employeeId).maybeSingle()
     if (errorLectura) return { ok: false, error: errorLectura.message }
     const corporativo = (fila as { email: string | null } | null)?.email ?? ''
     const valido = validarCorreoPersonal(correoPersonal ?? '', corporativo)
     if (!valido.ok) return valido
-    const errorGuardado = await db.escribir(
-      'employees', employeeId, { correo_personal: valido.correo }, 'Ese colaborador',
-    )
-    if (errorGuardado) return { ok: false, error: `No se pudo guardar el correo personal: ${errorGuardado}` }
+    correoValido = valido.correo
   }
 
   const abierto = await getProcesoAbierto(alcance, ambito, employeeId, tipo)
@@ -144,6 +145,13 @@ export async function iniciarProceso(
     if (!r.ok) return r
     revalidar()
     return { ok: true, id: abierto.id, yaExistia: true }
+  }
+
+  if (correoValido !== null) {
+    const errorGuardado = await db.escribir(
+      'employees', employeeId, { correo_personal: correoValido }, 'Ese colaborador',
+    )
+    if (errorGuardado) return { ok: false, error: `No se pudo guardar el correo personal: ${errorGuardado}` }
   }
 
   const { data, error } = await db.insertarEnEmpresa('rrhh_procesos', colaborador.empresaId, {

@@ -36,9 +36,13 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
   const hoy = fechaEnHonduras()
 
   // El correo personal no está en la proyección `Colaborador` (que es la que usan el padrón y las
-  // listas): se lee acá, acotado por el ámbito, sólo para esta ficha.
-  const { data: filaCorreo } = await clienteConAmbito(ambito)
-    .tabla('employees', 'correo_personal').eq('id', id).maybeSingle()
+  // listas): se lee acá, acotado por el ámbito. Sólo se LEE si quien mira lo puede usar (RRHH que
+  // edita o inicia procesos): ocultarlo en la pantalla no basta, lo que llega como prop viaja al
+  // navegador de jefaturas, auditoría y autoservicio.
+  const veCorreoPersonal = perms.canEdit || perms.canCreate
+  const { data: filaCorreo } = veCorreoPersonal
+    ? await clienteConAmbito(ambito).tabla('employees', 'correo_personal').eq('id', id).maybeSingle()
+    : { data: null }
   const correoPersonal = (filaCorreo as { correo_personal: string | null } | null)?.correo_personal ?? ''
 
   /*
@@ -112,7 +116,7 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
         hoy={hoy}
         abiertos={procesos.map(p => ({ id: p.id, tipo: p.tipo }))}
         puedeIniciar={perms.canCreate && alcance.tipo === 'todos'}
-        correoPersonal={correoPersonal}
+        correoPersonal={perms.canCreate ? correoPersonal : ''}
       />
       <IncapacidadesDeLaFicha incapacidades={incapacidades} />
       <DesempenoDeLaFicha
@@ -138,7 +142,7 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
         puedeVerCompensacion={verComp}
         puedeEditar={perms.canEdit}
         puedeEditarContacto={perms.canEdit || esPropio}
-        correoPersonal={correoPersonal}
+        correoPersonal={perms.canEdit ? correoPersonal : ''}
         contratoDocumento={contratoDocumento}
         contratoVistaPrevia={previa?.resolucion ?? null}
         hayPlantillaContrato={(previa?.plantilla?.cuerpo ?? '').trim() !== ''}
