@@ -76,7 +76,7 @@ const COL_PROCESO =
 
 const COL_TAREA =
   'id,carril,clase,clave,titulo,orden,obligatoria,bloquea_cierre,completada,completada_el,' +
-  'completada_por_email,ticket_id,ticket_type'
+  'completada_por_email,ticket_id,ticket_type,tipo_documento'
 
 /** Una fila de la plantilla, para copiarla al iniciar un proceso. */
 export interface FilaPlantilla {
@@ -160,6 +160,10 @@ export async function getRealidad(ambito: Ambito, employeeId: string): Promise<R
           billing_cycle: l.licencia!.billing_cycle as 'monthly' | 'annual',
         }),
       })),
+    // Los documentos y las firmas todavía no se leen acá: los llena la Task 4. Mientras tanto
+    // quedan vacíos, así que las tareas de subida y firma figuran pendientes (nunca falsamente hechas).
+    tareasConDocumento: [],
+    tareasFirmadas: [],
   }
 }
 
@@ -179,12 +183,15 @@ export async function getTareas(ambito: Ambito, procesoId: string): Promise<Tare
 
   if (error) throw new Error(`No se pudieron leer las tareas del proceso: ${error.message}`)
 
-  type Fila = TareaProceso & {
+  // La columna es `tipo_documento`; el motor la llama `tipoDocumento`. Se renombra acá, en el borde.
+  type Fila = Omit<TareaProceso, 'tipoDocumento'> & {
     ticket_type: string
+    tipo_documento: string | null
     ticket: { status: string; number: number } | null
   }
   return ((data ?? []) as unknown as Fila[]).map(t => ({
     ...t,
+    tipoDocumento: t.tipo_documento ?? '',
     ticket_estado: (t.ticket?.status as EstadoTicket | undefined) ?? null,
     ticket_numero: t.ticket?.number ?? null,
   }))

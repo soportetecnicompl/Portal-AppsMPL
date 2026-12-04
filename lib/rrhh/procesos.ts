@@ -9,6 +9,8 @@
  *
  *   derivada    → se consulta el inventario. No hay forma de marcarla a mano (lo impide un CHECK).
  *   ticket      → se deriva del ESTADO del ticket, no de una copia guardada de ese estado.
+ *   subida      → se deriva de que exista al menos un documento ligado a la tarea.
+ *   firma       → se deriva de que exista una solicitud de firma en estado `firmada`.
  *   declarativa → alguien la marca, y queda con su nombre y la fecha. Es el único caso en que se
  *                 confía en una casilla, y es porque no hay nada contra qué comprobarla.
  *
@@ -18,7 +20,7 @@
  */
 
 export type Carril = 'rrhh' | 'it'
-export type ClaseTarea = 'derivada' | 'ticket' | 'declarativa'
+export type ClaseTarea = 'derivada' | 'ticket' | 'declarativa' | 'subida' | 'firma'
 
 /** Los estados de `tickets` de IT Manager que este motor necesita distinguir. */
 export type EstadoTicket = 'abierto' | 'en_progreso' | 'pendiente' | 'resuelto' | 'cancelado' | 'escalado'
@@ -63,10 +65,17 @@ export interface LicenciaAsignada {
  * 'retired'`) y deja de ser un pendiente. Es la salida honesta al caso del equipo que no va a
  * volver — deja de bloquear porque dejó de existir, no porque alguien apretó un botón. El filtro
  * lo aplica la consulta; acá solo llega el resultado.
+ *
+ * Los documentos y las firmas entran igual: como ids de tarea, ya resueltos por la consulta. El
+ * motor no sabe qué es un archivo ni una solicitud de firma — solo si hay o no hay.
  */
 export interface Realidad {
   equipos: readonly EquipoAsignado[]
   licencias: readonly LicenciaAsignada[]
+  /** Ids de las tareas con al menos un documento ligado. Es la realidad de las de `subida`. */
+  tareasConDocumento: readonly string[]
+  /** Ids de las tareas cuya solicitud de firma está `firmada`. Es la realidad de las de `firma`. */
+  tareasFirmadas: readonly string[]
 }
 
 // ── Las tareas ───────────────────────────────────────────────────────────────────
@@ -86,6 +95,8 @@ export interface TareaProceso {
   completada_el: string | null
   completada_por_email: string
   ticket_id: string | null
+  /** Qué documento pide la tarea (subida o firma). Cadena vacía en las demás clases. */
+  tipoDocumento: string
   /**
    * El estado REAL del ticket, traído por la consulta. No es una copia guardada: viene del join.
    *
@@ -174,6 +185,10 @@ const TEXTO_TICKET: Record<EstadoTicket, string> = {
  *   ticket      → contra el ESTADO del ticket. Sin ticket todavía, está pendiente y se dice que
  *                 falta materializarla. Un ticket cancelado NO la cierra: IT decidió no hacerla,
  *                 pero la tarea sigue haciendo falta.
+ *   subida      → contra los documentos: completada si la tarea tiene al menos uno ligado. Su
+ *                 casilla `completada` se ignora, igual que en las derivadas.
+ *   firma       → contra las solicitudes de firma: completada solo si alguna está `firmada`. Subir
+ *                 el documento NO la cierra; una solicitud pendiente o rechazada tampoco.
  *   declarativa → su casilla. Es el único caso en que se confía en una marca, porque no hay nada
  *                 contra qué comprobarla.
  */
@@ -212,6 +227,24 @@ export function resolverTareas(
           ...t,
           estado: estadoTicket === 'resuelto' ? ('completada' as const) : ('pendiente' as const),
           comprobacion: TEXTO_TICKET[estadoTicket],
+        }
+      }
+
+      if (t.clase === 'subida') {
+        const hecha = realidad.tareasConDocumento.includes(t.id)
+        return {
+          ...t,
+          estado: hecha ? ('completada' as const) : ('pendiente' as const),
+          comprobacion: hecha ? 'Documento subido' : 'Falta subir el documento',
+        }
+      }
+
+      if (t.clase === 'firma') {
+        const hecha = realidad.tareasFirmadas.includes(t.id)
+        return {
+          ...t,
+          estado: hecha ? ('completada' as const) : ('pendiente' as const),
+          comprobacion: hecha ? 'Documento firmado' : 'Falta la firma del documento',
         }
       }
 

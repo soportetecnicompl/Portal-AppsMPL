@@ -7,7 +7,7 @@ import {
   type EstadoProceso, type Realidad, type TareaProceso,
 } from './procesos'
 
-const VACIA: Realidad = { equipos: [], licencias: [] }
+const VACIA: Realidad = { equipos: [], licencias: [], tareasConDocumento: [], tareasFirmadas: [] }
 
 const CON_EQUIPO: Realidad = {
   equipos: [
@@ -15,6 +15,8 @@ const CON_EQUIPO: Realidad = {
     { id: 'a2', descripcion: 'Monitor Dell 24"', serie: '', valor_compra: 4500 },
   ],
   licencias: [],
+  tareasConDocumento: [],
+  tareasFirmadas: [],
 }
 
 const CON_LICENCIAS: Realidad = {
@@ -23,9 +25,11 @@ const CON_LICENCIAS: Realidad = {
     { id: 'l1', nombre: 'Microsoft 365 E3', costo_anual: 8400 },
     { id: 'l2', nombre: 'Salesforce Sales Cloud', costo_anual: 18000 },
   ],
+  tareasConDocumento: [],
+  tareasFirmadas: [],
 }
 
-const CON_TODO: Realidad = { equipos: CON_EQUIPO.equipos, licencias: CON_LICENCIAS.licencias }
+const CON_TODO: Realidad = { ...CON_EQUIPO, licencias: CON_LICENCIAS.licencias }
 
 let n = 0
 function tarea(cambios: Partial<TareaProceso> = {}): TareaProceso {
@@ -43,6 +47,7 @@ function tarea(cambios: Partial<TareaProceso> = {}): TareaProceso {
     completada_el: null,
     completada_por_email: '',
     ticket_id: null,
+    tipoDocumento: '',
     ...cambios,
   }
 }
@@ -275,6 +280,8 @@ describe('bloqueos — la razón de ser del incremento', () => {
     const b = bloqueos(tareasDeBaja(), {
       equipos: [{ id: 'a', descripcion: 'Teclado', serie: '', valor_compra: null }],
       licencias: [],
+      tareasConDocumento: [],
+      tareasFirmadas: [],
     })
     expect(b[0]!.cantidad).toBe(1)
     expect(b[0]!.monto).toBe(0)
@@ -505,5 +512,58 @@ describe('esFiltroProceso', () => {
 describe('ETIQUETA_FILTRO', () => {
   it('nombra los cuatro: una pestaña sin etiqueta saldría vacía', () => {
     for (const f of FILTROS_PROCESO) expect(ETIQUETA_FILTRO[f]).toBeTruthy()
+  })
+})
+
+describe('subida y firma — el documento y la firma son la realidad', () => {
+  const subida = (cambios: Partial<TareaProceso> = {}) =>
+    tarea({ clase: 'subida', clave: 'dni', tipoDocumento: 'dni', ...cambios })
+  const firma = (cambios: Partial<TareaProceso> = {}) =>
+    tarea({ clase: 'firma', clave: 'contrato', tipoDocumento: 'contrato', ...cambios })
+
+  it('una tarea de subida sin documento está pendiente', () => {
+    const t = subida()
+    const [r] = resolverTareas([t], VACIA)
+    expect(r!.estado).toBe('pendiente')
+  })
+
+  it('una tarea de subida con documento está completada', () => {
+    const t = subida()
+    const [r] = resolverTareas([t], { ...VACIA, tareasConDocumento: [t.id] })
+    expect(r!.estado).toBe('completada')
+  })
+
+  it('una de firma sin solicitud firmada está pendiente', () => {
+    const t = firma()
+    // Un documento subido NO firma: solo cuenta la solicitud firmada.
+    const [r] = resolverTareas([t], { ...VACIA, tareasConDocumento: [t.id] })
+    expect(r!.estado).toBe('pendiente')
+  })
+
+  it('una de firma con solicitud firmada está completada', () => {
+    const t = firma()
+    const [r] = resolverTareas([t], { ...VACIA, tareasFirmadas: [t.id] })
+    expect(r!.estado).toBe('completada')
+  })
+
+  it('las de subida y firma no cuentan como no_comprobable', () => {
+    const ts = [subida(), firma()]
+    const rs = resolverTareas(ts, VACIA)
+    expect(rs.every(r => r.estado !== 'no_comprobable')).toBe(true)
+    expect(avance(rs).noComprobables).toBe(0)
+  })
+
+  it('su casilla completada se ignora: solo manda el documento o la firma', () => {
+    const rs = resolverTareas([subida({ completada: true }), firma({ completada: true })], VACIA)
+    expect(rs.map(r => r.estado)).toEqual(['pendiente', 'pendiente'])
+  })
+
+  it('puedeCerrar bloquea si queda una subida obligatoria pendiente', () => {
+    const t = subida({ titulo: 'Copia del DNI' })
+    const r = puedeCerrar(resolverTareas([t], VACIA), [])
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.error).toContain('Copia del DNI')
+    const ok = puedeCerrar(resolverTareas([t], { ...VACIA, tareasConDocumento: [t.id] }), [])
+    expect(ok.ok).toBe(true)
   })
 })
