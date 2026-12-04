@@ -33,7 +33,7 @@ export function lineasHoja(firma: Pick<FirmaParaSellar, 'nombre' | 'fecha' | 'ha
 
 // Las fuentes estándar solo codifican WinAnsi: lo que no se pueda codificar se reemplaza por '?'
 // (las tildes y la ñ sí se codifican) y los caracteres de control por un espacio.
-function textoSeguro(texto: string, fuente: PDFFont): string {
+export function textoSeguro(texto: string, fuente: PDFFont): string {
   const codificables = new Set(fuente.getCharacterSet())
   return Array.from(texto)
     .map((c) => {
