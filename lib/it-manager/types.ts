@@ -2,6 +2,7 @@
 // (employees_estado_laboral_valido), y dos copias de una lista así es justo lo que ya se había
 // desincronizado. Vive en lib/rrhh/types.ts, que es de donde sale el vocabulario.
 import type { EstadoLaboral } from '@/lib/rrhh/types'
+import type { Condicion } from '@/lib/firma/hoja-equipos'
 
 export type Sede = 'TGU' | 'SPS' | 'OS' | 'CHL' | ''
 export type TicketType     = 'soporte' | 'acceso' | 'equipo' | 'incidente'
@@ -100,6 +101,8 @@ export interface Asset {
   parent_id: string | null
   anydesk: string
   it_tag: string
+  /** Estado físico del equipo (hoja de responsabilidad). NULL = sin especificar. */
+  condicion: Condicion | null
   notes: string
   created_at: string
   updated_at: string

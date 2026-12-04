@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { createAsset, updateAsset, deleteAsset, assignAsset, asignarConVinculados, vincularEquipos, desvincularEquipo } from '@/lib/it-manager/actions'
 import { empName } from '@/lib/it-manager/types'
+import { etiquetaCondicion, type Condicion } from '@/lib/firma/hoja-equipos'
 import type { Asset, Employee, AssetType, AssetStatus } from '@/lib/it-manager/types'
 import { AsyncActivityFeed } from './activity-feed'
 import { useViewMode, ViewToggle } from './view-toggle'
@@ -43,6 +44,8 @@ const STATUS_LABEL: Record<string, string> = {
   maintenance: 'Mantenimiento', retired: 'Dado de baja',
 }
 
+const CONDICIONES_OPCIONES: Condicion[] = ['nueva', 'buena', 'usada', 'reacondicionada']
+
 const BLANK_ASSET = {
   type: 'laptop' as AssetType,
   brand: '', model: '', serie: '', it_tag: '', anydesk: '',
@@ -50,6 +53,7 @@ const BLANK_ASSET = {
   assigned_to_id: null as string | null,
   assigned_date: null as string | null,
   parent_id: null as string | null,
+  condicion: null as Condicion | null,
   purchase_price: 0 as number,
   purchase_date: null as string | null,
   notes: '',
@@ -102,6 +106,7 @@ function AssetDetailPanel({ asset, viewTab, setViewTab }: { asset: Asset; viewTa
               <span className="font-mono text-xs">{asset.anydesk || '—'}</span>
             </InfoRow>
             <InfoRow label="Tag IT">{asset.it_tag || '—'}</InfoRow>
+            <InfoRow label="Condición">{etiquetaCondicion(asset.condicion)}</InfoRow>
             <InfoRow label="Precio de Compra">
               {asset.purchase_price > 0 ? moneda(asset.purchase_price) : '—'}
             </InfoRow>
@@ -161,7 +166,7 @@ export function AssetsView({ assets, employees, empresas, consolidado }: Props) 
     setForm({
       type: a.type, brand: a.brand, model: a.model, serie: a.serie, it_tag: a.it_tag,
       anydesk: a.anydesk, status: a.status, assigned_to_id: a.assigned_to_id,
-      assigned_date: a.assigned_date, parent_id: a.parent_id,
+      assigned_date: a.assigned_date, parent_id: a.parent_id, condicion: a.condicion ?? null,
       purchase_price: a.purchase_price,
       purchase_date: a.purchase_date, notes: a.notes,
     })
@@ -556,10 +561,16 @@ export function AssetsView({ assets, employees, empresas, consolidado }: Props) 
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <Field label="Tag IT"><input className={INP} value={form.it_tag} onChange={e => setField('it_tag', e.target.value)} /></Field>
-                <Field label="Precio de Compra">
-                  <input className={INP} type="number" min="0" step="0.01" value={form.purchase_price || ''} onChange={e => setField('purchase_price', parseFloat(e.target.value) || 0)} />
+                <Field label="Condición">
+                  <select className={INP} value={form.condicion ?? ''} onChange={e => setField('condicion', (e.target.value || null) as Condicion | null)}>
+                    <option value="">Sin especificar</option>
+                    {CONDICIONES_OPCIONES.map(c => <option key={c} value={c}>{etiquetaCondicion(c)}</option>)}
+                  </select>
                 </Field>
               </div>
+              <Field label="Precio de Compra">
+                <input className={INP} type="number" min="0" step="0.01" value={form.purchase_price || ''} onChange={e => setField('purchase_price', parseFloat(e.target.value) || 0)} />
+              </Field>
               <Field label="Fecha de Compra">
                 <input className={INP} type="date" value={form.purchase_date ?? ''} onChange={e => setField('purchase_date', e.target.value || null)} />
               </Field>
