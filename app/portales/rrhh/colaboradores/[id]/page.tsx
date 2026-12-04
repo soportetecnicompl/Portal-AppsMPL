@@ -12,6 +12,7 @@ import { getProcesos } from '@/lib/rrhh/procesos-server'
 import { getIncapacidadesDe } from '@/lib/rrhh/incapacidades-server'
 import { getAmonestaciones, getEvaluaciones, resumirDisciplina } from '@/lib/rrhh/desempeno-server'
 import { costoAnual } from '@/lib/rrhh/costo'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { FichaView } from '@/components/rrhh/ficha-view'
 import { ProcesosDeLaFicha } from '@/components/rrhh/procesos-de-la-ficha'
 import { IncapacidadesDeLaFicha } from '@/components/rrhh/incapacidades-de-la-ficha'
@@ -33,6 +34,12 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
   if (!colaborador) notFound()
 
   const hoy = fechaEnHonduras()
+
+  // El correo personal no está en la proyección `Colaborador` (que es la que usan el padrón y las
+  // listas): se lee acá, acotado por el ámbito, sólo para esta ficha.
+  const { data: filaCorreo } = await clienteConAmbito(ambito)
+    .tabla('employees', 'correo_personal').eq('id', id).maybeSingle()
+  const correoPersonal = (filaCorreo as { correo_personal: string | null } | null)?.correo_personal ?? ''
 
   /*
     ── El autoservicio del expediente ──
@@ -105,6 +112,7 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
         hoy={hoy}
         abiertos={procesos.map(p => ({ id: p.id, tipo: p.tipo }))}
         puedeIniciar={perms.canCreate && alcance.tipo === 'todos'}
+        correoPersonal={correoPersonal}
       />
       <IncapacidadesDeLaFicha incapacidades={incapacidades} />
       <DesempenoDeLaFicha
@@ -130,6 +138,7 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
         puedeVerCompensacion={verComp}
         puedeEditar={perms.canEdit}
         puedeEditarContacto={perms.canEdit || esPropio}
+        correoPersonal={correoPersonal}
         contratoDocumento={contratoDocumento}
         contratoVistaPrevia={previa?.resolucion ?? null}
         hayPlantillaContrato={(previa?.plantilla?.cuerpo ?? '').trim() !== ''}

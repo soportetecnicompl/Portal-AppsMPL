@@ -403,6 +403,7 @@ describe('subida y firma no se marcan a mano', async () => {
   const { ambitoUna } = await import('@/lib/empresas/ambito')
 
   const TAREA = 'tarea-1'
+  const CORPORATIVO = 'ana.perez@mpl.hn'
   const PERSONA = '11111111-1111-4111-8111-111111111111'
   const PROCESO = {
     id: 'proc-1', empresa_id: 'emp-mpl', employee_id: PERSONA, tipo: 'onboarding', estado: 'abierto',
@@ -436,7 +437,7 @@ describe('subida y firma no se marcan a mano', async () => {
   })
 
   it('iniciarProceso copia el tipo_documento y la clase desde la plantilla', async () => {
-    doble.lecturas.set('employees', { data: [{ empresa_id: 'emp-mpl' }], error: null })
+    doble.lecturas.set('employees', { data: [{ empresa_id: 'emp-mpl', email: CORPORATIVO }], error: null })
     doble.lecturas.set('rrhh_plantilla_tareas', {
       data: [
         {
@@ -450,13 +451,46 @@ describe('subida y firma no se marcan a mano', async () => {
       ],
       error: null,
     })
-    const r = await iniciarProceso(PERSONA, 'onboarding', null)
+    const r = await iniciarProceso(PERSONA, 'onboarding', null, 'ana@gmail.com')
     expect(r.ok).toBe(true)
 
     const [alta] = doble.de('rrhh_proceso_tareas', 'upsert')
     const filas = alta!.payload as { clave: string; clase: string; tipo_documento: string | null }[]
     expect(filas.find(f => f.clave === 'contrato')).toMatchObject({ clase: 'subida', tipo_documento: 'contrato' })
     expect(filas.find(f => f.clave === 'bienvenida')).toMatchObject({ clase: 'declarativa', tipo_documento: null })
+  })
+
+  describe('iniciarProceso y el correo personal', () => {
+    beforeEach(() => {
+      doble.lecturas.set('employees', { data: [{ empresa_id: 'emp-mpl', email: CORPORATIVO }], error: null })
+    })
+
+    it('un onboarding sin correo falla y no crea nada', async () => {
+      const r = await iniciarProceso(PERSONA, 'onboarding', null)
+      expect(r.ok).toBe(false)
+      expect(!r.ok && r.error).toContain('correo personal')
+      expect(doble.escriturasHechas()).toEqual([])
+    })
+
+    it('un onboarding con el correo corporativo falla y no crea nada', async () => {
+      const r = await iniciarProceso(PERSONA, 'onboarding', null, 'Ana.Perez@MPL.hn')
+      expect(r.ok).toBe(false)
+      expect(doble.escriturasHechas()).toEqual([])
+    })
+
+    it('un offboarding no exige el correo personal', async () => {
+      const r = await iniciarProceso(PERSONA, 'offboarding', '2026-12-31')
+      expect(r.ok).toBe(true)
+      expect(doble.de('employees', 'update')).toEqual([])
+    })
+
+    it('un onboarding con correo válido lo guarda recortado y en minúsculas', async () => {
+      const r = await iniciarProceso(PERSONA, 'onboarding', null, '  Ana@Gmail.com ')
+      expect(r.ok).toBe(true)
+      const [upd] = doble.de('employees', 'update')
+      expect(upd!.payload).toEqual({ correo_personal: 'ana@gmail.com' })
+      expect(doble.de('rrhh_procesos', 'insert')).toHaveLength(1)
+    })
   })
 
   describe('getRealidad.tareasConDocumento', () => {
