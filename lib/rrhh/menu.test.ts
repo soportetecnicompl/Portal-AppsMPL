@@ -237,6 +237,30 @@ describe('Firmas en el menú', () => {
   })
 })
 
+describe('Plantillas en el menú', () => {
+  it('aparece solo con la opción, en Procesos justo después de Firmas, y nunca en el autoservicio', () => {
+    for (const tipo of TIPOS) expect(claves(menuDeAlcance(tipo))).not.toContain('plantillas')
+    expect(claves(menuDeAlcance('todos', { plantillas: false }))).not.toContain('plantillas')
+    expect(claves(menuDeAlcance('propio', { plantillas: true }))).not.toContain('plantillas')
+    const procesos = menuDeAlcance('todos', { firmas: true, plantillas: true }).find(s => s.title === 'Procesos')!
+    expect(procesos.items).toEqual([
+      { clave: 'procesos', label: 'Altas y bajas', href: '/portales/rrhh/procesos' },
+      { clave: 'firmas', label: 'Firmas', href: '/portales/rrhh/firmas' },
+      { clave: 'plantillas', label: 'Plantillas', href: '/portales/rrhh/plantillas' },
+    ])
+  })
+
+  it('un gestor habilitado sin Firmas (jefatura de equipo) también la ve', () => {
+    const procesos = menuDeAlcance('equipo', { plantillas: true }).find(s => s.title === 'Procesos')!
+    expect(procesos.items.map(i => i.clave)).toEqual(['procesos', 'plantillas'])
+  })
+
+  it('alcanceVe respeta la opción', () => {
+    expect(alcanceVe('todos', 'plantillas')).toBe(false)
+    expect(alcanceVe('todos', 'plantillas', { plantillas: true })).toBe(true)
+  })
+})
+
 describe('Casos en el menú', () => {
   it.each(TIPOS)('el menú de %s trae Casos en Confidencial, al final', tipo => {
     const m = menuDeAlcance(tipo, { analitica: true, pulse: true, tramites: true, misTramites: true })
@@ -374,8 +398,9 @@ describe('las rutas administrativas se defienden solas', () => {
     const s = sinComentarios(readFileSync('app/portales/rrhh/layout.tsx', 'utf8'))
     expect(s).toMatch(/puedePulse=\{puedeVerResultadosPulse\(perms\.role\)\}/)
     const barra = sinComentarios(readFileSync('components/rrhh/sidebar.tsx', 'utf8'))
-    expect(barra).toMatch(/menuDeAlcance\(alcance,\s*\{\s*analitica:\s*puedeAnalitica,\s*pulse:\s*puedePulse,\s*tramites:\s*puedeTramites,\s*misTramites:\s*puedeMisTramites,\s*firmas:\s*puedeFirmas\s*\}\)/)
+    expect(barra).toMatch(/menuDeAlcance\(alcance,\s*\{\s*analitica:\s*puedeAnalitica,\s*pulse:\s*puedePulse,\s*tramites:\s*puedeTramites,\s*misTramites:\s*puedeMisTramites,\s*firmas:\s*puedeFirmas,\s*plantillas:\s*puedePlantillas\s*\}\)/)
     expect(s).toMatch(/puedeFirmas=\{puedeGestionarFirmas\(perms\.role\)\}/)
+    expect(s).toMatch(/puedePlantillas=\{puedePlantillas\}/)
     expect(s).toMatch(/puedeTramites=\{puedeResolverTramites\(perms\.role\)\}/)
     expect(s).toMatch(/puedeMisTramites=\{puedePedirTramites\(perms\.role\)\}/)
   })

@@ -56,6 +56,11 @@ export interface OpcionesMenu {
   misTramites?: boolean
   /** Incluye la bandeja Firmas (en Procesos): solo para quien `puedeGestionarFirmas` (RRHH). */
   firmas?: boolean
+  /**
+   * Incluye Plantillas (en Procesos, tras Firmas): admin_rrhh siempre, otros roles solo si están
+   * habilitados como gestores en la empresa. No sale de `opcionesDeRol` porque depende de una consulta.
+   */
+  plantillas?: boolean
 }
 
 const RAIZ = '/portales/rrhh'
@@ -157,6 +162,7 @@ function gestion(tipo: Exclude<TipoAlcance, 'propio'>, opciones: OpcionesMenu): 
       items: [
         { clave: 'procesos', label: 'Altas y bajas', href: `${RAIZ}/procesos` },
         ...(opciones.firmas ? [{ clave: 'firmas', label: 'Firmas', href: `${RAIZ}/firmas` }] : []),
+        ...(opciones.plantillas ? [{ clave: 'plantillas', label: 'Plantillas', href: `${RAIZ}/plantillas` }] : []),
       ],
     },
     {

@@ -5,6 +5,11 @@
 --
 -- Devuelve UNA tabla con una fila por chequeo (el SQL Editor no muestra los NOTICE, por eso todo sale
 -- en una sola consulta). Las filas `informativo` NO bloquean: su `esperado` viene en null.
+--
+-- NOTA (20261209): despues de correr 20261209000000_plantillas_modulo.sql, los chequeos 11, 12, 14 y 15
+-- (y el 13, que cuenta filas de la v1) de este verificador quedan SUPERADOS por
+-- verificar-20261209-plantillas.sql: la tabla de textos deja de ser global (unico y activa pasan a ser
+-- por empresa) y la v1 deja de ser una sola fila. Con la migracion nueva aplicada esos pueden marcar FALLA y no es una regresion; el verificador nuevo es el que manda.
 
 with chequeos as (
 

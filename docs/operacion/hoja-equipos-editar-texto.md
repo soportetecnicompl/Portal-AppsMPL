@@ -1,22 +1,25 @@
 # Editar el texto de la hoja de responsabilidad de equipos
 
-**No hay pantalla para editar el texto.** Vive en la tabla `rrhh_plantillas_documento` (global: una
-sola para todas las empresas) y se cambia con SQL en el SQL Editor de Supabase. Cada cambio es una
-**versión nueva**: nunca se hace `UPDATE` del `texto` de una versión que ya se usó.
+**La forma normal es la pantalla: RRHH → Plantillas.** Ahí se edita el texto de la hoja, se ve una
+vista previa en PDF con datos de muestra y se guarda. No se usa SQL para el día a día.
 
-Antes: la migración `20261205000000_hoja_equipos.sql` tiene que estar corrida (ver
-`migraciones-corridas.md`). Ella siembra la versión 1 de `hoja_responsabilidad_equipos`.
+## Quién puede y cómo funciona
 
-## Cómo está guardada
+- Pueden editar el **admin de RRHH** y los **analistas o jefaturas de RRHH habilitados** como gestores
+  de esa empresa (el admin los habilita en el panel de gestores de la misma pantalla).
+- **El texto es por empresa.** Cada empresa tiene el suyo; se edita eligiendo la empresa activa. En
+  el consolidado (varias empresas a la vez) se puede ver, pero no guardar: hay que elegir una.
+- **Cada guardado crea una versión nueva** y la deja activa. Las versiones son **inmutables**: nunca
+  se edita una ya usada; la anterior queda guardada como historial.
+- El generador toma la versión activa de la empresa **al pedir la hoja**. Si la empresa no tiene
+  ninguna activa, la hoja no se crea y el IT Manager muestra «No hay un texto activo de la hoja de
+  responsabilidad». Una empresa creada después de la migración empieza sin texto hasta que alguien lo
+  cargue aquí.
+- `titulo` es el título del PDF (máximo 120 caracteres). Las líneas de firma y la tabla de equipos las
+  maqueta el generador, no van en el texto.
 
-`rrhh_plantillas_documento`: `codigo`, `version`, `titulo`, `texto`, `activa`, `created_at`.
-
-- `codigo = 'hoja_responsabilidad_equipos'`.
-- `unique (codigo, version)` y un índice único parcial: **solo una versión activa por código**.
-- El generador toma la fila con `activa = true` al momento de pedir la hoja. Si no hay ninguna activa,
-  la hoja no se crea y el IT Manager muestra «No hay un texto activo de la hoja de responsabilidad».
-- `titulo` es el título del PDF. Las líneas de firma y la tabla de equipos las maqueta el generador,
-  no van en el texto.
+Antes de la primera vez: la migración `20261209000000_plantillas_modulo.sql` tiene que estar corrida
+(ver `migraciones-corridas.md`).
 
 ## Reglas del texto
 
@@ -41,94 +44,98 @@ plantilla». Un typo no sale en el PDF: bloquea la hoja, así que probar despué
 antes y después. Si comparte párrafo con otro texto, error «El marcador {{equipos}} debe ir solo en su
 párrafo». En ese lugar se dibuja la tabla de equipos.
 
-## Publicar una versión nueva (N+1)
-
-Una sola transacción. **El orden importa**: primero se desactiva la actual y después se inserta; al
-revés, el índice único parcial rechaza la segunda fila activa.
-
-El `insert` lee la versión más alta y copia el título de esa versión (cámbialo en el `select` si
-también cambia). Pega el texto completo entre `$texto$ … $texto$` (no hace falta escapar comillas).
-
-```sql
-begin;
-
-update rrhh_plantillas_documento
-   set activa = false
- where codigo = 'hoja_responsabilidad_equipos' and activa;
-
-insert into rrhh_plantillas_documento (codigo, version, titulo, texto, activa)
-select codigo,
-       version + 1,
-       titulo,   -- o un título nuevo entre comillas simples
-       $texto$Fecha: {{fecha}}
-
-Yo, {{persona_nombre}}, empleado de **{{empresa_nombre}}**, ... (texto completo nuevo) ...
-
-{{equipos}}
-
-... resto del texto ...$texto$,
-       true
-  from rrhh_plantillas_documento
- where codigo = 'hoja_responsabilidad_equipos'
- order by version desc
- limit 1;
-
-commit;
-
--- Comprobar: una sola fila activa, y es la nueva.
-select version, activa, titulo, created_at
-  from rrhh_plantillas_documento
- where codigo = 'hoja_responsabilidad_equipos'
- order by version;
-```
-
-Si el `commit` falla, no queda nada a medias (puede quedar sin versión activa solo si se ejecuta cada
-sentencia por separado: corre el bloque entero de una vez).
-
 ## Qué versión firmó cada persona
 
 La solicitud de firma guarda la versión del texto con que se generó su hoja en
-`rrhh_solicitudes_firma.plantilla_version` (el nombre real de la columna). Esa columna es común a todas
-las plantillas de firma, por eso se filtra por el nombre de la solicitud.
+`rrhh_solicitudes_firma.plantilla_version`. Esa columna es común a todas las plantillas de firma, por
+eso se filtra por el nombre de la solicitud. **Las versiones se numeran por empresa**, así que la
+versión 2 de una empresa no es la versión 2 de otra: siempre se mira junto con la empresa.
 
 ```sql
-select e.first_name || ' ' || e.last_name as persona,
+select emp.nombre                         as empresa,
+       e.first_name || ' ' || e.last_name as persona,
        s.plantilla_nombre                 as hoja,
        s.plantilla_version                as version_del_texto,
        s.estado,
        s.created_at                       as pedida_el
   from rrhh_solicitudes_firma s
   join employees e on e.id = s.employee_id
+  join rrhh_empresas emp on emp.id = s.empresa_id
  where s.plantilla_nombre like 'Hoja de responsabilidad%'
+   and s.empresa_id = '<uuid de la empresa>'
  order by s.created_at desc;
 ```
 
-Para ver el texto exacto de una versión: `select texto from rrhh_plantillas_documento where codigo =
-'hoja_responsabilidad_equipos' and version = <N>;`. Los equipos de cada hoja están en
-`rrhh_solicitud_equipos` (`solicitud_id`, `asset_id`, `datos` con la foto de marca, modelo, serie,
-accesorios y condición).
+Para ver el texto exacto de una versión (en la pantalla Plantillas también aparece el historial):
 
-## Volver a la versión anterior
+```sql
+select texto from rrhh_plantillas_documento
+ where codigo = 'hoja_responsabilidad_equipos'
+   and empresa_id = '<uuid de la empresa>' and version = <N>;
+```
+
+Los equipos de cada hoja están en `rrhh_solicitud_equipos` (`solicitud_id`, `asset_id`, `datos` con la
+foto de marca, modelo, serie, accesorios y condición).
+
+## Emergencia: hacerlo con SQL (solo si la pantalla no está disponible)
+
+**Con varias empresas, todo `update` o `insert` SIN `empresa_id` es peligroso**: desactiva la hoja de
+todas las empresas, falla por `NOT NULL` o toca una fila ambigua. **Cada sentencia lleva
+`and empresa_id = '<uuid>'`.** El uuid sale de `select id, nombre from rrhh_empresas;`.
+
+El trigger de la tabla **rechaza cualquier cambio salvo `activa`**: no se puede editar el `texto`, el
+`titulo` ni borrar una versión; tampoco vaciar la tabla (`TRUNCATE`).
+
+### Publicar una versión nueva
+
+Usa la función, que numera, desactiva la anterior e inserta de forma atómica para esa empresa. Pega el
+texto completo entre `$texto$ … $texto$` (no hace falta escapar comillas).
+
+```sql
+select rrhh_plantilla_nueva_version(
+  '<uuid de la empresa>',
+  'hoja_responsabilidad_equipos',
+  '<titulo>',
+  $texto$Fecha: {{fecha}}
+
+Yo, {{persona_nombre}}, empleado de **{{empresa_nombre}}**, ... (texto completo nuevo) ...
+
+{{equipos}}
+
+... resto del texto ...$texto$
+);   -- devuelve el número de versión creada
+
+-- Comprobar: una sola fila activa, y es la nueva.
+select version, activa, titulo, created_at
+  from rrhh_plantillas_documento
+ where codigo = 'hoja_responsabilidad_equipos' and empresa_id = '<uuid de la empresa>'
+ order by version;
+```
+
+### Volver a la versión anterior
 
 No se borra ni se edita nada: se cambia cuál está activa. Primero se desactiva la actual y después se
-activa la anterior (mismo motivo del índice único). Ejemplo, de la 3 a la 2:
+activa la anterior (el índice único parcial solo admite una activa por empresa y código). Ejemplo,
+de la 3 a la 2, **en una sola transacción**:
 
 ```sql
 begin;
 
 update rrhh_plantillas_documento
    set activa = false
- where codigo = 'hoja_responsabilidad_equipos' and activa;
+ where codigo = 'hoja_responsabilidad_equipos'
+   and empresa_id = '<uuid de la empresa>' and activa;
 
 update rrhh_plantillas_documento
    set activa = true
- where codigo = 'hoja_responsabilidad_equipos' and version = 2;
+ where codigo = 'hoja_responsabilidad_equipos'
+   and empresa_id = '<uuid de la empresa>' and version = 2;
 
 commit;
 ```
 
 La versión mala queda guardada (inactiva) para historial. La siguiente versión nueva usará
-`max(version) + 1`, o sea la 4, no la 3.
+`max(version) + 1` de esa empresa, o sea la 4, no la 3.
 
 ## Qué NO cambia
 

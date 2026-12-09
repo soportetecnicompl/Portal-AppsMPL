@@ -13,6 +13,8 @@ import { contarPendientesDe } from '@/lib/rrhh/pendientes-server'
 import { fechaEnHonduras } from '@/lib/fechas'
 import { puedeGestionarFirmas, puedePedirTramites, puedeResolverTramites, puedeVerAnalitica, puedeVerResultadosPulse } from '@/lib/rrhh/permissions'
 import { FranjaEmpresa } from '@/components/empresas/franja-empresa'
+import { esGestorDePlantillas } from '@/lib/plantillas/gestores-server'
+import { puedeGestionarPlantillas } from '@/lib/plantillas/permiso'
 import { sidebarColapsado } from '@/lib/sidebar-cookie'
 
 // El color de la barra del navegador en el celular (el --blue-100 de globals.css), solo en RRHH.
@@ -54,7 +56,7 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
   // El número de la campana va en paralelo con el rol y la cookie del menú: no depende de ellos.
   // `contarPendientesDe` no lanza; el vínculo sí podría, y un contador que falla no puede tumbar
   // todo el portal: cuenta 0.
-  const [dbRole, colapsado, contadorInicial] = await Promise.all([
+  const [dbRole, colapsado, contadorInicial, puedePlantillas] = await Promise.all([
     getPortalRoleByKey('rrhh', perms.role),
     sidebarColapsado(),
     miColaboradorId(contexto.email)
@@ -63,6 +65,13 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
         console.error('[campana] no se pudo calcular el contador:', e instanceof Error ? e.message : 'error desconocido')
         return 0
       }),
+    // Plantillas: admin_rrhh siempre; el resto solo si está habilitado como gestor en TODAS las
+    // empresas del ámbito. Si la consulta falla, no se muestra (la página lo vuelve a comprobar).
+    perms.role === 'admin_rrhh'
+      ? Promise.resolve(puedeGestionarPlantillas(perms.role, false))
+      : esGestorDePlantillas(ambito, contexto.email)
+          .then(g => puedeGestionarPlantillas(perms.role, g))
+          .catch(() => false),
   ])
   const etiqueta = dbRole?.label ?? perms.role
   const color = dbRole ? (ROLE_COLORS[dbRole.color] ?? ROLE_COLORS.gray) : ROLE_COLORS.gray
@@ -73,7 +82,7 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
       <BuscadorProvider>
       <NotificacionesProvider contadorInicial={contadorInicial}>
       <div className="flex h-dvh overflow-hidden bg-page">
-        <RrhhSidebar alcance={alcance.tipo} puedeAnalitica={puedeVerAnalitica(perms.role)} puedePulse={puedeVerResultadosPulse(perms.role)} puedeTramites={puedeResolverTramites(perms.role)} puedeMisTramites={puedePedirTramites(perms.role)} puedeFirmas={puedeGestionarFirmas(perms.role)} colapsadoInicial={colapsado} />
+        <RrhhSidebar alcance={alcance.tipo} puedeAnalitica={puedeVerAnalitica(perms.role)} puedePulse={puedeVerResultadosPulse(perms.role)} puedeTramites={puedeResolverTramites(perms.role)} puedeMisTramites={puedePedirTramites(perms.role)} puedeFirmas={puedeGestionarFirmas(perms.role)} puedePlantillas={puedePlantillas} colapsadoInicial={colapsado} />
         <main className="flex-1 overflow-y-auto flex flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
           {/* Buscar y la campana, solo en el computador: en el celular los reemplaza la barra inferior. */}
           <div className="hidden md:flex justify-end items-center gap-2 px-6 pt-3">
