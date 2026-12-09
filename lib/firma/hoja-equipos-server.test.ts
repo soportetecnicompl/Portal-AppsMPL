@@ -349,8 +349,8 @@ describe('solicitarHojaEquipos', () => {
   })
 
   const SIN_TEXTO = 'Tu empresa no tiene un texto activo de la hoja de responsabilidad. Cárgalo en Plantillas'
-  const textoDeAisa = () => tabla('rrhh_plantillas_documento').push({
-    id: 'p3', empresa_id: AISA, codigo: 'hoja_responsabilidad_equipos', version: 1,
+  const textoDeAisa = () => tabla('rrhh_plantillas_documento').unshift({
+    id: 'p3', empresa_id: AISA, codigo: 'hoja_responsabilidad_equipos', version: 7,
     titulo: 'Hoja de AISA', texto: 'Texto propio de AISA\n\n{{equipos}}', activa: true,
   })
 
@@ -371,7 +371,7 @@ describe('solicitarHojaEquipos', () => {
 
   it('la empresa sin texto activo propio: mensaje claro, aunque otra empresa sí tenga, sin PDF ni solicitud', async () => {
     textoDeAisa()
-    tabla('rrhh_plantillas_documento')[1]!.activa = false
+    tabla('rrhh_plantillas_documento').find(p => p.id === 'p2')!.activa = false
     const r = await solicitarHojaEquipos(CTX, ANA, [LAPTOP])
     expect(r.estado).toBe('error')
     expect(r.mensaje).toBe(SIN_TEXTO)
