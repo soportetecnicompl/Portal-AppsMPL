@@ -100,6 +100,21 @@ describe('armarBloques', () => {
     expect(b.filter((x) => x.tipo === 'parrafo')).toHaveLength(5)
   })
 
+  it("con equipos: 'prohibido' un {{equipos}} lanza ErrorHoja", () => {
+    const t = 'Uno' + NL + '{{equipos}}'
+    expect(() => armarBloques(t, datos, { equipos: 'prohibido' })).toThrow(ErrorHoja)
+    expect(() => armarBloques('Equipos: {{equipos}}', datos, { equipos: 'prohibido' })).toThrow(ErrorHoja)
+  })
+
+  it("con equipos: 'prohibido' no exige {{equipos}}", () => {
+    const b = armarBloques('Solo texto ' + '{{persona_nombre}}', datos, { equipos: 'prohibido' })
+    expect(b).toEqual([{ tipo: 'parrafo', segmentos: [{ texto: 'Solo texto Ana López', negrita: false }] }])
+  })
+
+  it("con equipos: 'exigido' explícito se comporta como el valor por defecto", () => {
+    expect(() => armarBloques('Solo texto', datos, { equipos: 'exigido' })).toThrow(/\{\{equipos\}\}/)
+  })
+
   it('negrita sin cerrar lanza ErrorHoja', () => {
     expect(() => armarBloques('Hola **mundo', datos)).toThrow(ErrorHoja)
   })

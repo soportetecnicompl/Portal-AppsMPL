@@ -129,12 +129,19 @@ function armarParrafo(parrafo: string, datos: DatosHoja): Segmento[] {
   return segmentos
 }
 
-export function armarBloques(texto: string, datos: DatosHoja): BloqueHoja[] {
+export interface OpcionesBloques {
+  /** 'exigido' (por defecto): la hoja de equipos. 'prohibido': plantillas sin equipos. */
+  equipos?: 'exigido' | 'prohibido'
+}
+
+export function armarBloques(texto: string, datos: DatosHoja, opciones: OpcionesBloques = {}): BloqueHoja[] {
+  const prohibido = opciones.equipos === 'prohibido'
   const bloques: BloqueHoja[] = []
   for (const bruto of texto.split(/\r?\n[ \t]*\r?\n/)) {
     const parrafo = bruto.trim()
     if (!parrafo) continue
     if (/\{\{\s*equipos\s*\}\}/.test(parrafo)) {
+      if (prohibido) throw new ErrorHoja('El marcador {{equipos}} no se puede usar en esta plantilla')
       if (!/^\{\{\s*equipos\s*\}\}$/.test(parrafo)) {
         throw new ErrorHoja('El marcador {{equipos}} debe ir solo en su párrafo')
       }
@@ -143,6 +150,7 @@ export function armarBloques(texto: string, datos: DatosHoja): BloqueHoja[] {
     }
     bloques.push({ tipo: 'parrafo', segmentos: armarParrafo(parrafo, datos) })
   }
+  if (prohibido) return bloques
   const cuantos = bloques.filter(b => b.tipo === 'equipos').length
   if (cuantos === 0) throw new ErrorHoja('El texto de la hoja no tiene el marcador {{equipos}}')
   if (cuantos > 1) throw new ErrorHoja('El texto de la hoja tiene el marcador {{equipos}} más de una vez')
