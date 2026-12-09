@@ -14,7 +14,7 @@ import { validarCorreoPersonal } from '@/lib/rrhh/correo-personal'
 import type { ContextoRrhh } from '@/lib/rrhh/guard'
 import { getSupabase } from '@/lib/supabase/server'
 import { TABLA_PLANTILLAS } from './server'
-import { esDeSistema, validarTexto } from './texto'
+import { esDeSistema, MAX_PERSONAS_POR_PEDIDO, validarTexto } from './texto'
 
 // Aplicar una plantilla (de texto libre o PDF subido) a las personas elegidas: por cada una, arma o
 // reutiliza el PDF, y emite la solicitud de firma a su correo personal (spec 2026-12-09-plantillas-
@@ -26,7 +26,7 @@ import { esDeSistema, validarTexto } from './texto'
 // de un texto libre tiene una ruta nueva en cada subida, NO deduplica: por eso hay un control explícito
 // de «ya hay una pendiente con ese nombre» antes de subir nada.
 
-export const MAX_PERSONAS_POR_PEDIDO = 50
+export { MAX_PERSONAS_POR_PEDIDO }
 
 export type OrigenAplicar = { tipo: 'texto'; codigo: string } | { tipo: 'pdf'; plantillaId: string }
 export type EstadoAplicado = 'solicitado' | 'ya_existia' | 'sin_correo' | 'no_enviado' | 'fuera_de_alcance' | 'error'

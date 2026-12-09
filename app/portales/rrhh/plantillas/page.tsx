@@ -1,10 +1,13 @@
 import { Building2, ShieldAlert } from 'lucide-react'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
+import { getPlantillasActivas } from '@/lib/firma/server'
+import { getPersonasAplicables } from '@/lib/plantillas/aplicar-server'
 import { getPlantillasTexto } from '@/lib/plantillas/server'
 import { esGestorDePlantillas, getGestores, SIN_PERMISO_PLANTILLAS } from '@/lib/plantillas/gestores-server'
 import { puedeGestionarPlantillas } from '@/lib/plantillas/permiso'
 import { EditorPlantillas } from '@/components/plantillas/editor-plantilla'
 import { PanelGestores } from '@/components/plantillas/panel-gestores'
+import { PdfSubidos } from '@/components/plantillas/pdf-subidos'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
 import { Migaja } from '@/components/migaja'
 
@@ -20,7 +23,7 @@ import { Migaja } from '@/components/migaja'
  * no se puede escribir. El panel de gestores es solo del admin y solo con una empresa elegida.
  */
 export default async function PlantillasPage() {
-  const { perms, ambito, email } = await requireRrhhPerms()
+  const { perms, ambito, email, alcance } = await requireRrhhPerms()
 
   const gestor = perms.role === 'admin_rrhh' ? false : await esGestorDePlantillas(ambito, email)
   if (!puedeGestionarPlantillas(perms.role, gestor)) {
@@ -50,9 +53,12 @@ export default async function PlantillasPage() {
   }
 
   const esAdmin = perms.role === 'admin_rrhh'
-  const [lectura, gestores] = await Promise.all([
+  // Personas y PDF activos: solo aquí, después del permiso y con una sola empresa.
+  const [lectura, gestores, personas, pdfs] = await Promise.all([
     getPlantillasTexto(ambito),
     esAdmin ? getGestores(ambito) : Promise.resolve(null),
+    getPersonasAplicables({ ambito, alcance }),
+    getPlantillasActivas(ambito),
   ])
 
   return (
@@ -67,12 +73,26 @@ export default async function PlantillasPage() {
       </header>
 
       {lectura.ok ? (
-        <EditorPlantillas plantillas={lectura.plantillas} />
+        <EditorPlantillas plantillas={lectura.plantillas} personas={personas.ok ? personas.personas : null} />
       ) : (
         <p className="text-sm text-error-150 bg-error-10 border border-error-150/25 rounded-sm px-4 py-3" role="alert">
           {lectura.error}
         </p>
       )}
+
+      {!personas.ok && (
+        <p className="text-sm text-error-150 bg-error-10 border border-error-150/25 rounded-sm px-4 py-3" role="alert">
+          {personas.error}
+        </p>
+      )}
+
+      {!pdfs.ok ? (
+        <p className="text-sm text-error-150 bg-error-10 border border-error-150/25 rounded-sm px-4 py-3" role="alert">
+          {pdfs.error}
+        </p>
+      ) : personas.ok ? (
+        <PdfSubidos plantillas={pdfs.plantillas} personas={personas.personas} />
+      ) : null}
 
       {gestores && (
         <PanelGestores
