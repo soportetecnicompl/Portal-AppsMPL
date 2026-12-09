@@ -46,7 +46,7 @@ vi.mock('@/lib/portal-admin/queries', () => ({
 
 const { habilitarGestor } = await import('./gestores-actions')
 const { esGestorDePlantillas, getGestores, exigirGestorPlantillas } = await import('./gestores-server')
-const { ambitoUna } = await import('@/lib/empresas/ambito')
+const { ambitoUna, ambitoVarias } = await import('@/lib/empresas/ambito')
 
 const CONSOLIDADO = 'No se puede escribir en el consolidado: elegí una empresa antes de crear o modificar'
 const SIN_PERMISO = 'No tienes permiso para gestionar plantillas'
@@ -155,7 +155,7 @@ describe('habilitarGestor', () => {
 
 describe('esGestorDePlantillas', () => {
   it('true si hay una fila habilitada para el correo (compara en minúsculas)', async () => {
-    doble.lecturas.set(T, { data: [{ email: 'Ana@Mpl.hn', habilitado: true }], error: null })
+    doble.lecturas.set(T, { data: [{ empresa_id: MPL, email: 'Ana@Mpl.hn', habilitado: true }], error: null })
     expect(await esGestorDePlantillas(ambitoUna(MPL), 'ANA@mpl.hn')).toBe(true)
     expect(doble.de(T, 'select')[0].filtros.join(' ')).toContain(`eq:empresa_id=${MPL}`)
   })
@@ -163,15 +163,55 @@ describe('esGestorDePlantillas', () => {
   it('false sin fila, con fila de otro correo o con fila deshabilitada', async () => {
     doble.lecturas.set(T, { data: [], error: null })
     expect(await esGestorDePlantillas(ambitoUna(MPL), 'ana@mpl.hn')).toBe(false)
-    doble.lecturas.set(T, { data: [{ email: 'otra@mpl.hn', habilitado: true }], error: null })
+    doble.lecturas.set(T, { data: [{ empresa_id: MPL, email: 'otra@mpl.hn', habilitado: true }], error: null })
     expect(await esGestorDePlantillas(ambitoUna(MPL), 'ana@mpl.hn')).toBe(false)
-    doble.lecturas.set(T, { data: [{ email: 'ana@mpl.hn', habilitado: false }], error: null })
+    doble.lecturas.set(T, { data: [{ empresa_id: MPL, email: 'ana@mpl.hn', habilitado: false }], error: null })
     expect(await esGestorDePlantillas(ambitoUna(MPL), 'ana@mpl.hn')).toBe(false)
   })
 
   it('false si la lectura falla (no se concede por error)', async () => {
     doble.lecturas.set(T, { data: null, error: { message: 'boom' } })
     expect(await esGestorDePlantillas(ambitoUna(MPL), 'ana@mpl.hn')).toBe(false)
+  })
+
+  describe('en el consolidado (A+B)', () => {
+    const AB = ambitoVarias([MPL, AISA])
+    const fila = (empresa_id: string, habilitado = true) => ({ empresa_id, email: 'ana@mpl.hn', habilitado })
+
+    it('solo habilitado en A: false', async () => {
+      doble.lecturas.set(T, { data: [fila(MPL)], error: null })
+      expect(await esGestorDePlantillas(AB, 'ana@mpl.hn')).toBe(false)
+    })
+
+    it('habilitado en A y en B: true', async () => {
+      doble.lecturas.set(T, { data: [fila(MPL), fila(AISA)], error: null })
+      expect(await esGestorDePlantillas(AB, 'ana@mpl.hn')).toBe(true)
+    })
+
+    it('una fila deshabilitada en una de las empresas: false', async () => {
+      doble.lecturas.set(T, { data: [fila(MPL), fila(AISA, false)], error: null })
+      expect(await esGestorDePlantillas(AB, 'ana@mpl.hn')).toBe(false)
+    })
+
+    it('dos filas de la misma empresa no cubren a la otra', async () => {
+      doble.lecturas.set(T, { data: [fila(MPL), fila(MPL)], error: null })
+      expect(await esGestorDePlantillas(AB, 'ana@mpl.hn')).toBe(false)
+    })
+
+    it('exigirGestorPlantillas niega al gestor solo de A en el consolidado y deja pasar al de A y B', async () => {
+      m.rol = 'analista_rrhh'
+      m.email = 'ana@mpl.hn'
+      m.consolidado = true
+      doble.lecturas.set(T, { data: [fila(MPL)], error: null })
+      expect(await exigirGestorPlantillas()).toEqual({ ok: false, error: SIN_PERMISO })
+      doble.lecturas.set(T, { data: [fila(MPL), fila(AISA)], error: null })
+      expect((await exigirGestorPlantillas()).ok).toBe(true)
+    })
+
+    it('admin_rrhh sigue pasando en el consolidado', async () => {
+      m.consolidado = true
+      expect((await exigirGestorPlantillas()).ok).toBe(true)
+    })
   })
 })
 
@@ -226,7 +266,7 @@ describe('exigirGestorPlantillas', () => {
   it('un rol con fila habilitada pasa y recibe el contexto', async () => {
     m.rol = 'analista_rrhh'
     m.email = 'Ana@mpl.hn'
-    doble.lecturas.set(T, { data: [{ email: 'ana@mpl.hn', habilitado: true }], error: null })
+    doble.lecturas.set(T, { data: [{ empresa_id: MPL, email: 'ana@mpl.hn', habilitado: true }], error: null })
     const r = await exigirGestorPlantillas()
     expect(r.ok).toBe(true)
     expect(r.ok && r.ctx.email).toBe('Ana@mpl.hn')
@@ -236,7 +276,7 @@ describe('exigirGestorPlantillas', () => {
     m.rol = 'jefatura'
     doble.lecturas.set(T, { data: [], error: null })
     expect(await exigirGestorPlantillas()).toEqual({ ok: false, error: SIN_PERMISO })
-    doble.lecturas.set(T, { data: [{ email: m.email, habilitado: false }], error: null })
+    doble.lecturas.set(T, { data: [{ empresa_id: MPL, email: m.email, habilitado: false }], error: null })
     expect(await exigirGestorPlantillas()).toEqual({ ok: false, error: SIN_PERMISO })
   })
 })

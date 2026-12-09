@@ -15,20 +15,28 @@ export const SIN_PERMISO_PLANTILLAS = 'No tienes permiso para gestionar plantill
 export type Gestor = { email: string; nombre: string; habilitado: boolean }
 
 interface FilaGestor {
+  empresa_id?: string
   email: string
   habilitado: boolean
 }
 
 /**
- * ¿Hay una fila habilitada para este correo en la(s) empresa(s) del ámbito? La comparación es en
- * minúsculas, como el índice único. Si la lectura falla, NO se concede: ante la duda, no puede.
+ * ¿Está habilitado en TODAS las empresas del ámbito? Con una empresa, su fila; en el consolidado,
+ * una fila habilitada por cada empresa: quien solo es gestor de A no gana lectura sobre B al
+ * cambiar a «todas». La comparación del correo es en minúsculas, como el índice único. Si la
+ * lectura falla, NO se concede: ante la duda, no puede.
  */
 export async function esGestorDePlantillas(ambito: Ambito, email: string): Promise<boolean> {
   const correo = normalizarEmail(email)
   if (!correo) return false
-  const { data, error } = await clienteConAmbito(ambito).tabla(TABLA_GESTORES, 'email,habilitado').eq('habilitado', true)
+  const { data, error } = await clienteConAmbito(ambito).tabla(TABLA_GESTORES, 'empresa_id,email,habilitado').eq('habilitado', true)
   if (error) return false
-  return ((data ?? []) as FilaGestor[]).some(f => f.habilitado && normalizarEmail(f.email) === correo)
+  const empresas = ambito.tipo === 'una' ? [ambito.empresaId] : ambito.empresaIds
+  if (empresas.length === 0) return false
+  const habilitadas = new Set(
+    ((data ?? []) as FilaGestor[]).filter(f => f.habilitado && normalizarEmail(f.email) === correo).map(f => f.empresa_id),
+  )
+  return empresas.every(id => habilitadas.has(id))
 }
 
 /**
