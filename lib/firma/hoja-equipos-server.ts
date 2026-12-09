@@ -264,11 +264,13 @@ async function solicitar(
   const base = urlBaseFirma()
   if (!base.ok) return error(base.error)
 
-  const lt = await sb.from('rrhh_plantillas_documento')
-    .select('version,titulo,texto').eq('codigo', CODIGO_PLANTILLA).eq('activa', true).maybeSingle()
+  // El texto es de la empresa de la persona: el ámbito acota, y el `eq` fija UNA empresa aunque el
+  // ámbito sea de varias (si no, habría un texto activo por empresa y `maybeSingle` fallaría).
+  const lt = await db.tabla('rrhh_plantillas_documento', 'version,titulo,texto')
+    .eq('empresa_id', empresaId).eq('codigo', CODIGO_PLANTILLA).eq('activa', true).maybeSingle()
   if (lt.error) return error(`No se pudo leer el texto de la hoja: ${lt.error.message}`)
   const plantilla = lt.data as { version: number; titulo: string; texto: string } | null
-  if (!plantilla) return error('No hay un texto activo de la hoja de responsabilidad')
+  if (!plantilla) return error('Tu empresa no tiene un texto activo de la hoja de responsabilidad. Cárgalo en Plantillas')
 
   const lem = await sb.from('rrhh_empresas').select('nombre').eq('id', empresaId).maybeSingle()
   if (lem.error) return error(`No se pudo leer la empresa: ${lem.error.message}`)

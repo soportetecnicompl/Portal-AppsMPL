@@ -146,9 +146,9 @@ beforeEach(() => {
   )
   tabla('rrhh_empresas').push({ id: MPL, nombre: 'MPL Asesores' }, { id: AISA, nombre: 'AISA' })
   tabla('rrhh_plantillas_documento').push(
-    { id: 'p1', codigo: 'hoja_responsabilidad_equipos', version: 1, titulo: 'Hoja vieja', texto: 'x', activa: false },
+    { id: 'p1', empresa_id: MPL, codigo: 'hoja_responsabilidad_equipos', version: 1, titulo: 'Hoja vieja', texto: 'x', activa: false },
     {
-      id: 'p2', codigo: 'hoja_responsabilidad_equipos', version: 2,
+      id: 'p2', empresa_id: MPL, codigo: 'hoja_responsabilidad_equipos', version: 2,
       titulo: 'Hoja de Responsabilidad para la Entrega de Equipos de IT', texto: TEXTO, activa: true,
     },
   )
@@ -346,6 +346,37 @@ describe('solicitarHojaEquipos', () => {
     const r = await solicitarHojaEquipos(CTX, ANA, [LAPTOP])
     expect(r.estado).toBe('error')
     expect(pdfs()).toEqual([])
+  })
+
+  const SIN_TEXTO = 'Tu empresa no tiene un texto activo de la hoja de responsabilidad. Cárgalo en Plantillas'
+  const textoDeAisa = () => tabla('rrhh_plantillas_documento').push({
+    id: 'p3', empresa_id: AISA, codigo: 'hoja_responsabilidad_equipos', version: 1,
+    titulo: 'Hoja de AISA', texto: 'Texto propio de AISA\n\n{{equipos}}', activa: true,
+  })
+
+  it('con dos empresas, cada una con su texto: la hoja de MPL usa el de MPL y nunca el de AISA', async () => {
+    textoDeAisa()
+    const r = await solicitarHojaEquipos(CTX, ANA, [LAPTOP])
+    expect(r.estado).toBe('solicitado')
+    expect(solicitudes()[0]!.plantilla_version).toBe(2)
+    expect(solicitudes()[0]!.plantilla_nombre).not.toContain('AISA')
+  })
+
+  it('con ámbito de varias empresas, la persona de MPL usa el texto de MPL (no falla por tener dos activos)', async () => {
+    textoDeAisa()
+    const r = await solicitarHojaEquipos({ ...CTX, ambito: ambitoVarias([MPL, AISA]) }, ANA, [LAPTOP])
+    expect(r.estado).toBe('solicitado')
+    expect(solicitudes()[0]!.plantilla_version).toBe(2)
+  })
+
+  it('la empresa sin texto activo propio: mensaje claro, aunque otra empresa sí tenga, sin PDF ni solicitud', async () => {
+    textoDeAisa()
+    tabla('rrhh_plantillas_documento')[1]!.activa = false
+    const r = await solicitarHojaEquipos(CTX, ANA, [LAPTOP])
+    expect(r.estado).toBe('error')
+    expect(r.mensaje).toBe(SIN_TEXTO)
+    expect(pdfs()).toEqual([])
+    expect(solicitudes()).toEqual([])
   })
 
   it('(f) si el correo falla: no_enviado con el mensaje, la solicitud y sus filas quedan, y se puede reenviar', async () => {
