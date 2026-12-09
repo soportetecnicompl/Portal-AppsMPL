@@ -1,7 +1,7 @@
 'use client'
 import {
   Activity, BarChart3, BookUser, CalendarDays, CalendarRange, ClipboardList, FileText, FolderTree, HeartPulse, Inbox, LayoutDashboard,
-  Library, PenLine, Network, ShieldAlert, UserCheck, UserCircle, Users, Workflow, type LucideIcon,
+  Library, PenLine, FileType2, Network, ShieldAlert, UserCheck, UserCircle, Users, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { PortalSidebar, type SeccionMenu } from '@/components/portal-sidebar'
 import { BarraInferiorRrhh } from '@/components/rrhh/barra-inferior'
@@ -39,6 +39,7 @@ const ICONOS: Record<string, LucideIcon> = {
   'mis-tramites': FileText,
   tramites: Inbox,
   firmas: PenLine,
+  plantillas: FileType2,
   casos: ShieldAlert,
 }
 
@@ -54,9 +55,10 @@ export function seccionesDelMenu(p: {
   puedeTramites: boolean
   puedeMisTramites: boolean
   puedeFirmas: boolean
+  puedePlantillas: boolean
 }): SeccionMenu[] {
-  const { alcance, puedeAnalitica, puedePulse, puedeTramites, puedeMisTramites, puedeFirmas } = p
-  return menuDeAlcance(alcance, { analitica: puedeAnalitica, pulse: puedePulse, tramites: puedeTramites, misTramites: puedeMisTramites, firmas: puedeFirmas }).map(s => ({
+  const { alcance, puedeAnalitica, puedePulse, puedeTramites, puedeMisTramites, puedeFirmas, puedePlantillas } = p
+  return menuDeAlcance(alcance, { analitica: puedeAnalitica, pulse: puedePulse, tramites: puedeTramites, misTramites: puedeMisTramites, firmas: puedeFirmas, plantillas: puedePlantillas }).map(s => ({
     title: s.title,
     // `?? Users` en vez de `!`: si mañana alguien agrega una entrada al menú y olvida el icono, el
     // menú aparece igual con un icono genérico. Quedarse sin menú por un icono sería absurdo.
@@ -82,6 +84,7 @@ export function RrhhSidebar({
   puedeTramites,
   puedeMisTramites,
   puedeFirmas,
+  puedePlantillas,
   colapsadoInicial,
 }: {
   alcance: TipoAlcance
@@ -90,9 +93,10 @@ export function RrhhSidebar({
   puedeTramites: boolean
   puedeMisTramites: boolean
   puedeFirmas: boolean
+  puedePlantillas: boolean
   colapsadoInicial: boolean
 }) {
-  const secciones = seccionesDelMenu({ alcance, puedeAnalitica, puedePulse, puedeTramites, puedeMisTramites, puedeFirmas })
+  const secciones = seccionesDelMenu({ alcance, puedeAnalitica, puedePulse, puedeTramites, puedeMisTramites, puedeFirmas, puedePlantillas })
 
   return (
     <>
