@@ -97,7 +97,7 @@ export function AplicarPlantilla({
             pendiente de este documento, no se crea otra.
           </p>
         </div>
-        <Button variante="terciario" tamano="tactil" onClick={onCerrar} aria-label="Cerrar" disabled={enviando}
+        <Button variante="terciario" tamano="tactil" onClick={onCerrar} aria-label="Cerrar panel" disabled={enviando}
           icono={<X className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />} />
       </header>
 

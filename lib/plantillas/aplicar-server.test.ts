@@ -213,6 +213,12 @@ describe('aplicarAPersonas: validación del pedido', () => {
     expect(bd.enviar).not.toHaveBeenCalled()
   })
 
+  it('ids que no son texto se rechazan', async () => {
+    const r = await aplicarAPersonas(ctxDe(), TEXTO, [1, null, {}] as unknown as string[])
+    expect(r.ok).toBe(false)
+    expect(bd.subidas).toHaveLength(0)
+  })
+
   it('sin personas se rechaza', async () => {
     expect((await aplicarAPersonas(ctxDe(), TEXTO, [])).ok).toBe(false)
   })
@@ -262,6 +268,52 @@ describe('aplicarAPersonas: por persona', () => {
     expect(r.resultados.map(x => x.estado)).toEqual(['fuera_de_alcance', 'fuera_de_alcance'])
     expect(r.resultados[0]!.mensaje).toBe(r.resultados[1]!.mensaje)
     expect(bd.subidas).toHaveLength(0)
+  })
+
+  it('una persona inactiva de la misma empresa sale fuera_de_alcance sin subir nada', async () => {
+    tabla('employees').find(e => e.id === ANA)!.status = 'inactive'
+    const r = await aplicarAPersonas(ctxDe(), TEXTO, [ANA])
+    expect(r).toMatchObject({ ok: true, resultados: [{ employeeId: ANA, estado: 'fuera_de_alcance' }] })
+    expect(bd.subidas).toHaveLength(0)
+    expect(solicitudes()).toHaveLength(0)
+  })
+
+  it('una pendiente CON tarea no cuenta como duplicado', async () => {
+    solicitudes().push({
+      id: 'conTarea', empresa_id: MPL, employee_id: ANA, plantilla_nombre: 'Acuerdo de confidencialidad',
+      plantilla_storage_path: 'plantillas/emp-mpl/t.pdf', estado: 'pendiente', caduca_el: futuro(), proceso_tarea_id: 'tarea-1',
+    })
+    const r = await aplicarAPersonas(ctxDe(), TEXTO, [ANA])
+    expect(r).toMatchObject({ ok: true, resultados: [{ estado: 'solicitado' }] })
+  })
+
+  it('la pendiente de otra persona con el mismo nombre no bloquea', async () => {
+    solicitudes().push({
+      id: 'deBruno', empresa_id: MPL, employee_id: BRUNO, plantilla_nombre: 'Acuerdo de confidencialidad',
+      plantilla_storage_path: 'plantillas/emp-mpl/b.pdf', estado: 'pendiente', caduca_el: futuro(), proceso_tarea_id: null,
+    })
+    const r = await aplicarAPersonas(ctxDe(), TEXTO, [ANA])
+    expect(r).toMatchObject({ ok: true, resultados: [{ estado: 'solicitado' }] })
+  })
+
+  it('PDF: si liberarPendientes falla no se emite', async () => {
+    solicitudes().push({
+      id: 'misma', empresa_id: MPL, employee_id: ANA, plantilla_nombre: 'Otro nombre',
+      plantilla_storage_path: 'plantillas/emp-mpl/r.pdf', estado: 'pendiente', caduca_el: futuro(), proceso_tarea_id: null,
+    })
+    const r = await aplicarAPersonas(ctxDe(), PDF, [ANA])
+    expect(r.ok && ['error', 'ya_existia']).toContain(r.ok && r.resultados[0]!.estado)
+    expect(solicitudes()).toHaveLength(1)
+    expect(bd.enviar).not.toHaveBeenCalled()
+  })
+
+  it('el aviso de no_enviado no lleva el correo de la persona', async () => {
+    bd.enviar.mockResolvedValue({ error: 'rechazado para ana.perez@gmail.com' })
+    const r = await aplicarAPersonas(ctxDe(), TEXTO, [ANA])
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.resultados[0]!.estado).toBe('no_enviado')
+    expect(r.resultados[0]!.mensaje).not.toContain('@')
   })
 
   it('sin correo personal no sube PDF', async () => {

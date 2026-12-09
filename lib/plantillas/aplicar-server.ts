@@ -39,6 +39,7 @@ const ORIGEN = 'Recursos Humanos'
 
 interface FilaPersona {
   empresa_id: string | null
+  status?: string | null
   first_name: string | null
   last_name: string | null
   email: string | null
@@ -96,7 +97,7 @@ async function resolverPlantilla(
   }
   if (origen.tipo === 'pdf' && typeof origen.plantillaId === 'string' && origen.plantillaId) {
     const { data, error } = await db.tabla('rrhh_plantillas_firma', 'id,nombre,storage_path,sha256,version,activa')
-      .eq('id', origen.plantillaId).maybeSingle()
+      .eq('id', origen.plantillaId).eq('empresa_id', empresaId).maybeSingle()
     if (error) return { ok: false, error: `No se pudo leer la plantilla: ${error.message}` }
     const f = data as { nombre: string; storage_path: string; sha256: string; version: number; activa: boolean } | null
     if (!f) return { ok: false, error: 'Esa plantilla no existe o está fuera de tu ámbito' }
@@ -211,12 +212,12 @@ async function aplicarA(
   try {
     if (!alcanzaA(ctx.alcance, employeeId)) return res('fuera_de_alcance', FUERA)
     const lp = await db
-      .tabla('employees', 'empresa_id,first_name,last_name,email,correo_personal')
+      .tabla('employees', 'empresa_id,status,first_name,last_name,email,correo_personal')
       .eq('id', employeeId)
       .maybeSingle()
     if (lp.error) return res('error', `No se pudo leer a la persona: ${lp.error.message}`)
     const persona = lp.data as FilaPersona | null
-    if (!persona || persona.empresa_id !== empresaId) return res('fuera_de_alcance', FUERA)
+    if (!persona || persona.empresa_id !== empresaId || persona.status !== 'active') return res('fuera_de_alcance', FUERA)
     nombre = nombreDe(persona) || (persona.email ?? '')
 
     const correo = validarCorreoPersonal(persona.correo_personal ?? '', persona.email ?? '')
@@ -278,7 +279,9 @@ async function aplicarA(
       }
       return res('error', r.ok ? ERROR_GENERICO : r.error)
     }
-    return r.ok ? res('solicitado') : res('no_enviado', r.error)
+    if (r.ok) return res('solicitado')
+    console.error('[plantillas] aplicar: la solicitud se creó pero el correo no salió')
+    return res('no_enviado', 'La solicitud se creó, pero no se pudo enviar el correo. Puedes reenviarla desde Firmas.')
   } catch (e) {
     console.error('[plantillas] aplicar a una persona:', e instanceof Error ? e.message : e)
     await descartar()
