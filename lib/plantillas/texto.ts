@@ -7,6 +7,8 @@ export const CODIGOS_SISTEMA = ['hoja_responsabilidad_equipos'] as const
 const CODIGO_HOJA = 'hoja_responsabilidad_equipos'
 const MAX_TEXTO = 20000
 const MAX_CODIGO = 60
+/** Largo máximo del título/nombre de una plantilla; lo usan la validación y los inputs del editor. */
+export const MAX_TITULO = 120
 
 export function esDeSistema(codigo: string): boolean {
   return (CODIGOS_SISTEMA as readonly string[]).includes(codigo)
@@ -35,6 +37,7 @@ export const DATOS_DE_MUESTRA: DatosHoja = {
 export function validarTexto(codigo: string, titulo: string, texto: string): string[] {
   const errores: string[] = []
   if (!titulo.trim()) errores.push('El título no puede estar vacío')
+  if (titulo.trim().length > MAX_TITULO) errores.push(`El título no puede pasar de ${MAX_TITULO} caracteres`)
   if (!texto.trim()) errores.push('El texto no puede estar vacío')
   if (texto.length > MAX_TEXTO) errores.push('El texto no puede pasar de 20 000 caracteres')
   if (!texto.trim() || texto.length > MAX_TEXTO) return errores

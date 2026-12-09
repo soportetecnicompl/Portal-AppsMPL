@@ -49,7 +49,9 @@ export async function guardarVersionTexto(
   const empresaId = empresaParaEscribir(ambito)
 
   const cod = String(codigo ?? '')
-  const errores = validarTexto(cod, String(titulo ?? ''), String(texto ?? ''))
+  const tit = typeof titulo === 'string' ? titulo.trim() : ''
+  const txt = typeof texto === 'string' ? texto : ''
+  const errores = validarTexto(cod, tit, txt)
   if (errores.length) return { ok: false, error: errores.join('. ') }
 
   if (!esDeSistema(cod)) {
@@ -58,7 +60,7 @@ export async function guardarVersionTexto(
     if (!existe) return { ok: false, error: 'Esa plantilla no existe en esta empresa' }
   }
 
-  const r = await nuevaVersion(empresaId, cod, titulo.trim(), texto)
+  const r = await nuevaVersion(empresaId, cod, tit, txt)
   return r.ok ? { ok: true, version: r.version } : r
 }
 
@@ -73,21 +75,22 @@ export async function crearPlantillaLibre(
   if (motivo) return { ok: false, error: motivo }
   const empresaId = empresaParaEscribir(ambito)
 
-  const titulo = String(nombre ?? '').trim()
+  const tit = typeof nombre === 'string' ? nombre.trim() : ''
+  const txt = typeof texto === 'string' ? texto : ''
   let codigo: string
   try {
-    codigo = codigoLibre(titulo)
+    codigo = codigoLibre(tit)
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : 'El nombre no es válido' }
   }
-  const errores = validarTexto(codigo, titulo, String(texto ?? ''))
+  const errores = validarTexto(codigo, tit, txt)
   if (errores.length) return { ok: false, error: errores.join('. ') }
 
   const existe = await existeCodigo(ambito, codigo)
   if (existe === null) return { ok: false, error: 'No se pudo comprobar la plantilla; inténtalo de nuevo' }
   if (existe) return { ok: false, error: 'Ya existe una plantilla con ese nombre' }
 
-  const r = await nuevaVersion(empresaId, codigo, titulo, texto)
+  const r = await nuevaVersion(empresaId, codigo, tit, txt)
   return r.ok ? { ok: true, codigo } : r
 }
 
@@ -99,12 +102,14 @@ export async function vistaPreviaTexto(
   if (!permiso.ok) return permiso
 
   const cod = String(codigo ?? '')
-  const errores = validarTexto(cod, String(titulo ?? ''), String(texto ?? ''))
+  const tit = typeof titulo === 'string' ? titulo.trim() : ''
+  const txt = typeof texto === 'string' ? texto : ''
+  const errores = validarTexto(cod, tit, txt)
   if (errores.length) return { ok: false, error: errores.join('. ') }
 
   try {
-    const bloques = armarBloques(texto, DATOS_DE_MUESTRA, esDeSistema(cod) ? {} : { equipos: 'prohibido' })
-    const pdf = await renderizarHoja({ titulo: titulo.trim(), bloques, datos: DATOS_DE_MUESTRA })
+    const bloques = armarBloques(txt, DATOS_DE_MUESTRA, esDeSistema(cod) ? {} : { equipos: 'prohibido' })
+    const pdf = await renderizarHoja({ titulo: tit, bloques, datos: DATOS_DE_MUESTRA })
     return { ok: true, pdfBase64: Buffer.from(pdf).toString('base64') }
   } catch (e) {
     return { ok: false, error: `No se pudo generar la vista previa: ${e instanceof Error ? e.message : 'error desconocido'}` }

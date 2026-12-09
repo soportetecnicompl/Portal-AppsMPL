@@ -3,7 +3,7 @@
 -- ============================================================
 -- Spec: docs/superpowers/specs/2026-12-09-modulo-plantillas-documentos-design.md (decisiones 3.1 a 3.5)
 --
--- Idempotente. Se corre a mano en el SQL Editor de Supabase, ANTES del deploy del código del módulo.
+-- Idempotente (y se detiene sin cambios si hay textos globales y ninguna empresa). Se corre a mano en el SQL Editor de Supabase, ANTES del deploy del código del módulo.
 -- Después se corre verificar-20261209-plantillas.sql (todo tiene que decir OK).
 -- PRECONDICIONES: 20261205000000_hoja_equipos.sql aplicada (rrhh_plantillas_documento) y la tabla
 -- rrhh_empresas con TODAS las empresas que deben recibir el texto (se copia una vez por cada fila).
@@ -36,6 +36,12 @@
 --    (service_role); search_path vacío y objetos calificados.
 --  * rrhh_plantillas_gestores.email se compara en minúsculas (único sobre lower(email)); el servidor
 --    también lo normaliza. `habilitado` permite retirar a alguien sin perder quién lo había puesto.
+--  * Guarda contra pérdida de datos: si existen filas globales y rrhh_empresas está vacía, no habría a
+--    quién copiarlas y el borrado de las globales las perdería. Un bloque do $$ lo detecta ANTES del
+--    borrado y aborta la transacción entera (no queda nada a medias). Con las globales ya migradas no
+--    hay filas globales y el bloque no hace nada.
+--  * TRUNCATE: el trigger por fila no se dispara con TRUNCATE; un trigger por sentencia lo rechaza
+--    (igual que rrhh_firmas en 20261204000001), para que el historial de versiones no se pueda vaciar.
 --  * Las dos tablas entran al registro multiempresa (lib/empresas/tablas.ts) con empresa_id NOT NULL.
 
 begin;
@@ -52,6 +58,14 @@ drop index if exists rrhh_plantillas_documento_una_activa_uq;
 -- ── 3. Copiar cada versión global a cada empresa y borrar las globales ─────
 -- El trigger de inmutabilidad (si ya existe de una corrida anterior) se quita para poder borrar.
 drop trigger if exists rrhh_plantillas_documento_inmutable on rrhh_plantillas_documento;
+
+do $$
+begin
+  if exists (select 1 from rrhh_plantillas_documento where empresa_id is null)
+     and not exists (select 1 from rrhh_empresas) then
+    raise exception 'No hay empresas en rrhh_empresas: no se pueden copiar los textos globales; la migración se detiene para no perderlos';
+  end if;
+end $$;
 
 insert into rrhh_plantillas_documento (empresa_id, codigo, version, titulo, texto, activa, created_at)
 select e.id, g.codigo, g.version, g.titulo, g.texto, g.activa, g.created_at
@@ -112,6 +126,21 @@ revoke all on function rrhh_plantillas_documento_inmutable() from public, anon, 
 drop trigger if exists rrhh_plantillas_documento_inmutable on rrhh_plantillas_documento;
 create trigger rrhh_plantillas_documento_inmutable before update or delete on rrhh_plantillas_documento
   for each row execute function rrhh_plantillas_documento_inmutable();
+
+create or replace function rrhh_plantillas_documento_no_truncar()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  raise exception 'Las versiones de plantilla no se vacían';
+end $$;
+
+revoke all on function rrhh_plantillas_documento_no_truncar() from public, anon, authenticated;
+
+drop trigger if exists rrhh_plantillas_documento_no_truncar on rrhh_plantillas_documento;
+create trigger rrhh_plantillas_documento_no_truncar before truncate on rrhh_plantillas_documento
+  for each statement execute function rrhh_plantillas_documento_no_truncar();
 
 -- ── 6. Gestores de plantillas por empresa ──────────────────────────────────
 create table if not exists rrhh_plantillas_gestores (

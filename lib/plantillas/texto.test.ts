@@ -110,3 +110,10 @@ describe('DATOS_DE_MUESTRA', () => {
     expect(DATOS_DE_MUESTRA.equipos).toHaveLength(1)
   })
 })
+
+describe('validarTexto: largo del título', () => {
+  it('120 caracteres pasa y 121 se rechaza', () => {
+    expect(validarTexto(HOJA, 'a'.repeat(120), textoSembrado())).toEqual([])
+    expect(validarTexto(HOJA, 'a'.repeat(121), textoSembrado())).toEqual(['El título no puede pasar de 120 caracteres'])
+  })
+})

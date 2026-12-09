@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { CircleCheck, Eye, FilePlus2, Plus, Save, TriangleAlert } from 'lucide-react'
 import { crearPlantillaLibre, guardarVersionTexto, vistaPreviaTexto } from '@/lib/plantillas/actions'
 import type { PlantillaTexto } from '@/lib/plantillas/server'
-import { marcadoresDe, validarTexto } from '@/lib/plantillas/texto'
+import { MAX_TITULO, marcadoresDe, validarTexto } from '@/lib/plantillas/texto'
 import { Button } from '@/components/ui/button'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
 
@@ -218,7 +218,7 @@ function Editor({ plantilla }: { plantilla: PlantillaTexto }) {
 
       <label className="block text-xs font-semibold text-ink-60">
         Título
-        <input type="text" value={titulo} maxLength={120} onChange={e => setTitulo(e.target.value)}
+        <input type="text" value={titulo} maxLength={MAX_TITULO} onChange={e => setTitulo(e.target.value)}
           disabled={ocupada !== null} className={`${CLASE_CAMPO} min-h-11 md:min-h-0`} />
       </label>
 
@@ -277,7 +277,7 @@ function NuevaPlantilla({ onCancelar, onCreada }: { onCancelar: () => void; onCr
       <h2 className="text-sm font-semibold text-brand-100">Nueva plantilla de texto</h2>
       <label className="block text-xs font-semibold text-ink-60">
         Nombre de la plantilla
-        <input type="text" value={nombre} maxLength={120} onChange={e => setNombre(e.target.value)}
+        <input type="text" value={nombre} maxLength={MAX_TITULO} onChange={e => setNombre(e.target.value)}
           disabled={ocupada} className={`${CLASE_CAMPO} min-h-11 md:min-h-0`} />
       </label>
       <AreaTexto codigo={CODIGO_NUEVA} valor={texto} onCambio={setTexto} deshabilitado={ocupada} />

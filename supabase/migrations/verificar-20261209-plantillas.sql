@@ -230,6 +230,19 @@ with chequeos as (
 
   union all
   select 22,
+         'trigger que impide TRUNCATE en rrhh_plantillas_documento',
+         (select count(*)::int from pg_trigger tg
+            join pg_class t on t.oid = tg.tgrelid
+           where t.relname = 'rrhh_plantillas_documento' and not tg.tgisinternal
+             and tg.tgname = 'rrhh_plantillas_documento_no_truncar'
+             and (tg.tgtype & 32) = 32   -- TRUNCATE
+             and (tg.tgtype & 2) = 2     -- BEFORE
+             and (tg.tgtype & 1) = 0),   -- por sentencia
+         1,
+         'Un TRUNCATE saltaria el trigger por fila y vaciaria el historial de versiones'
+
+  union all
+  select 23,
          'INFORMATIVO — filas: versiones de plantilla / empresas / gestores',
          (select count(*)::int from rrhh_plantillas_documento),
          null::int,
@@ -262,4 +275,4 @@ order by
 -- Acta — llenar al correr
 -- ──────────────────────────────────────────────────────────────
 --   Fecha: ______  Quien: ______  Commit: ______
---     Resultado: ____ OK de 21, ____ FALLA.  Informativo 22: ______________________
+--     Resultado: ____ OK de 22, ____ FALLA.  Informativo 23: ______________________

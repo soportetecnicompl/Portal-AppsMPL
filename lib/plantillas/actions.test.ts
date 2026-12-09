@@ -233,3 +233,24 @@ describe('getPlantillasTexto', () => {
     expect((r as { error: string }).error).toMatch(/No se pudo leer/)
   })
 })
+
+describe('entradas que no son texto', () => {
+  const raros: [string, unknown][] = [['número', 42], ['arreglo', ['a']], ['objeto', { a: 1 }], ['undefined', undefined]]
+  it.each(raros)('un título %s se rechaza sin lanzar y sin escribir', async (_n, v) => {
+    expect(await guardarVersionTexto(HOJA, v as never, TEXTO_HOJA)).toMatchObject({ ok: false })
+    expect(await crearPlantillaLibre(v as never, TEXTO_LIBRE)).toMatchObject({ ok: false })
+    expect(await vistaPreviaTexto(HOJA, v as never, TEXTO_HOJA)).toMatchObject({ ok: false })
+    sinEfectos()
+  })
+  it.each(raros)('un texto %s se rechaza sin lanzar y sin escribir', async (_n, v) => {
+    expect(await guardarVersionTexto(HOJA, 'Hoja', v as never)).toMatchObject({ ok: false })
+    expect(await crearPlantillaLibre('Carta', v as never)).toMatchObject({ ok: false })
+    expect(await vistaPreviaTexto(HOJA, 'Hoja', v as never)).toMatchObject({ ok: false })
+    sinEfectos()
+  })
+  it('un título de 121 caracteres se rechaza y uno de 120 se acepta', async () => {
+    expect(await guardarVersionTexto(HOJA, 'a'.repeat(121), TEXTO_HOJA)).toMatchObject({ ok: false })
+    sinEfectos()
+    expect(await guardarVersionTexto(HOJA, 'a'.repeat(120), TEXTO_HOJA)).toMatchObject({ ok: true })
+  })
+})
