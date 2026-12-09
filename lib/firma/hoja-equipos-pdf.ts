@@ -14,7 +14,9 @@ const TINTA = rgb(0.1, 0.1, 0.1)
 const GRIS = rgb(0.4, 0.4, 0.4)
 const VACIO = '—'
 
-interface Palabra { texto: string; fuente: PDFFont; ancho: number }
+interface Parte { texto: string; fuente: PDFFont; ancho: number }
+/** Una palabra del párrafo; si dos segmentos se tocan sin espacio («**X**,»), van juntas en la misma palabra. */
+interface Palabra { partes: Parte[]; ancho: number }
 
 /** Parte el texto en líneas que caben en `max`; una palabra más ancha se corta por caracteres. */
 function envolver(texto: string, font: PDFFont, size: number, max: number): string[] {
@@ -73,12 +75,27 @@ export async function renderizarHoja(args: {
   function parrafo(segmentos: Segmento[]) {
     // Palabras con su fuente; los espacios se reparten al justificar.
     const palabras: Palabra[] = []
+    let anteriorTerminaEnEspacio = true
     for (const s of segmentos) {
       const fuente = s.negrita ? negrita : normal
-      for (const texto of seguro(s.texto).split(/\s+/).filter(Boolean)) {
+      const limpio = seguro(s.texto)
+      const pegadaAlAnterior = !anteriorTerminaEnEspacio && !/^\s/.test(limpio)
+      anteriorTerminaEnEspacio = /\s$/.test(limpio)
+      let primera = true
+      for (const texto of limpio.split(/\s+/).filter(Boolean)) {
         // Una palabra más ancha que la línea (un correo, un código) se parte en trozos que sí caben.
         const trozos = fuente.widthOfTextAtSize(texto, TAM) > anchoUtil ? envolver(texto, fuente, TAM, anchoUtil) : [texto]
-        for (const t of trozos) palabras.push({ texto: t, fuente, ancho: fuente.widthOfTextAtSize(t, TAM) })
+        for (const t of trozos) {
+          const parte: Parte = { texto: t, fuente, ancho: fuente.widthOfTextAtSize(t, TAM) }
+          const ultima = palabras[palabras.length - 1]
+          if (primera && pegadaAlAnterior && ultima) {
+            ultima.partes.push(parte)
+            ultima.ancho += parte.ancho
+          } else {
+            palabras.push({ partes: [parte], ancho: parte.ancho })
+          }
+          primera = false
+        }
       }
     }
     const espacio = normal.widthOfTextAtSize(' ', TAM)
@@ -104,7 +121,11 @@ export async function renderizarHoja(args: {
       const hueco = linea.length > 1 && !ultima ? (anchoUtil - suma) / (linea.length - 1) : espacio
       let x = MARGEN
       for (const p of linea) {
-        pagina.drawText(p.texto, { x, y: y - TAM, size: TAM, font: p.fuente, color: TINTA })
+        let xp = x
+        for (const parte of p.partes) {
+          pagina.drawText(parte.texto, { x: xp, y: y - TAM, size: TAM, font: parte.fuente, color: TINTA })
+          xp += parte.ancho
+        }
         x += p.ancho + hueco
       }
       y -= INTERLINEA
