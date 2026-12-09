@@ -4,7 +4,7 @@ import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { getPortalUsers } from '@/lib/portal-admin/queries'
 import { normalizarEmail } from '@/lib/rrhh/alcance'
 import { requireRrhhPerms, type ContextoRrhh } from '@/lib/rrhh/guard'
-import { puedeGestionarPlantillas } from './permiso'
+import { puedeGestionarPlantillas, ROLES_GESTORES_POSIBLES } from './permiso'
 
 // Lecturas de los gestores de plantillas. NO viven en `gestores-actions.ts` (`'use server'`): estas
 // funciones reciben el ámbito como PARÁMETRO y, expuestas como acción, el cliente lo elegiría.
@@ -40,8 +40,8 @@ export async function esGestorDePlantillas(ambito: Ambito, email: string): Promi
 }
 
 /**
- * Los usuarios del portal con acceso a RRHH que NO son administradores (ni `admin_rrhh` ni super
- * admin: esos siempre pueden), con si están habilitados. Es la lista de interruptores del admin.
+ * Los usuarios del portal con rol de RRHH analista o jefatura (`ROLES_GESTORES_POSIBLES`), sin contar
+ * a `admin_rrhh` ni al super admin: esos siempre pueden, con si están habilitados. Es la lista de interruptores del admin.
  */
 export async function getGestores(
   ambito: Ambito,
@@ -59,7 +59,10 @@ export async function getGestores(
       .filter(u => {
         if (u.is_super_admin) return false
         const rrhh = (u.access ?? []).filter(a => a.portal_id === 'rrhh')
-        return rrhh.length > 0 && !rrhh.some(a => a.role === 'admin_rrhh')
+        return (
+          rrhh.some(a => (ROLES_GESTORES_POSIBLES as readonly string[]).includes(a.role)) &&
+          !rrhh.some(a => a.role === 'admin_rrhh')
+        )
       })
       .map(u => ({
         email: normalizarEmail(u.email),

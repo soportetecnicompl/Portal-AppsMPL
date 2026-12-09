@@ -6,6 +6,7 @@ import { getPortalUserByEmail } from '@/lib/portal-admin/queries'
 import { normalizarEmail } from '@/lib/rrhh/alcance'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import type { Resultado } from '@/lib/firma/emision'
+import { ROLES_GESTORES_POSIBLES, SOLO_ANALISTAS_Y_JEFATURAS } from './permiso'
 import { TABLA_GESTORES } from './gestores-server'
 
 /**
@@ -36,6 +37,11 @@ export async function habilitarGestor(email: string, habilitado: boolean): Promi
   }
   if (!usuario || !usuario.access.some(a => a.portal_id === 'rrhh')) {
     return { ok: false, error: 'Ese correo no pertenece a un usuario con acceso al portal de RRHH' }
+  }
+
+  // Habilitar solo a analistas y jefaturas. Deshabilitar sí se permite a cualquiera con fila vieja.
+  if (habilitado && !usuario.access.some(a => a.portal_id === 'rrhh' && (ROLES_GESTORES_POSIBLES as readonly string[]).includes(a.role))) {
+    return { ok: false, error: SOLO_ANALISTAS_Y_JEFATURAS }
   }
 
   const db = clienteConAmbito(ctx.ambito)

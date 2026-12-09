@@ -39,8 +39,8 @@ export function PanelGestores({ gestores, error }: { gestores: Gestor[]; error?:
       <header className="px-4 py-3 border-b border-brand-10">
         <h2 className="text-xs font-semibold uppercase tracking-wide text-brand-60">Gestores de plantillas</h2>
         <p className="text-xs text-ink-40 mt-0.5">
-          Un gestor habilitado puede editar y aplicar plantillas de esa empresa. Los administradores de RRHH
-          siempre pueden.
+          Un gestor habilitado (analistas y jefaturas de RRHH) puede editar y aplicar plantillas de esa
+          empresa. Los administradores de RRHH siempre pueden.
         </p>
       </header>
 

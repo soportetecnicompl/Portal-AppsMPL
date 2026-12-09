@@ -100,6 +100,26 @@ describe('habilitarGestor', () => {
     expect(doble.escriturasHechas()).toEqual([])
   })
 
+  it.each(['colaborador', 'auditor'])('no se puede habilitar a un %s', async rol => {
+    m.usuario.mockResolvedValue(usuario('ana@mpl.hn', { access: [acceso(rol)] }))
+    const r = await habilitarGestor('ana@mpl.hn', true)
+    expect(r).toEqual({ ok: false, error: 'Solo analistas y jefaturas de RRHH pueden gestionar plantillas' })
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('un jefatura sí se puede habilitar', async () => {
+    doble.lecturas.set(T, { data: [], error: null })
+    m.usuario.mockResolvedValue(usuario('beto@mpl.hn', { access: [acceso('jefatura')] }))
+    expect(await habilitarGestor('beto@mpl.hn', true)).toEqual({ ok: true })
+  })
+
+  it('deshabilitar a un colaborador con fila vieja sí funciona', async () => {
+    m.usuario.mockResolvedValue(usuario('ana@mpl.hn', { access: [acceso('colaborador')] }))
+    doble.lecturas.set(T, { data: [{ id: 'g1', email: 'ana@mpl.hn' }], error: null })
+    expect(await habilitarGestor('ana@mpl.hn', false)).toEqual({ ok: true })
+    expect(doble.de(T, 'update')[0]!.payload).toMatchObject({ habilitado: false })
+  })
+
   it('alta: inserta con el correo normalizado, quién lo creó y updated_at, y la empresa del ámbito', async () => {
     doble.lecturas.set(T, { data: [], error: null })
     const r = await habilitarGestor('  Ana@MPL.hn ', true)
@@ -216,7 +236,7 @@ describe('esGestorDePlantillas', () => {
 })
 
 describe('getGestores', () => {
-  it('lista a los usuarios con acceso a RRHH que no son admin_rrhh, con su estado', async () => {
+  it('lista a los analistas y jefaturas de RRHH (no admin_rrhh), con su estado', async () => {
     m.usuarios.mockResolvedValue([
       usuario('admin@mpl.hn', { access: [acceso('admin_rrhh')] }),
       usuario('super@mpl.hn', { is_super_admin: true, access: [acceso('analista_rrhh')] }),
@@ -236,6 +256,18 @@ describe('getGestores', () => {
         { email: 'beto@mpl.hn', nombre: 'Nombre beto@mpl.hn', habilitado: false },
       ],
     })
+  })
+
+  it('no lista a colaboradores ni auditores', async () => {
+    m.usuarios.mockResolvedValue([
+      usuario('col@mpl.hn', { access: [acceso('colaborador')] }),
+      usuario('aud@mpl.hn', { access: [acceso('auditor')] }),
+      usuario('ana@mpl.hn'),
+    ])
+    doble.lecturas.set(T, { data: [], error: null })
+    const r = await getGestores(ambitoUna(MPL))
+    expect(r).toMatchObject({ ok: true, gestores: [{ email: 'ana@mpl.hn' }] })
+    expect((r as { gestores: unknown[] }).gestores).toHaveLength(1)
   })
 
   it('sin fila, habilitado es false', async () => {
