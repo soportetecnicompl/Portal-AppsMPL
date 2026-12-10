@@ -7,6 +7,7 @@ export const TABLA_PLANTILLAS = 'rrhh_plantillas_documento'
 
 const TITULO_DE_SISTEMA: Record<string, string> = {
   hoja_responsabilidad_equipos: 'Hoja de responsabilidad de equipos',
+  devolucion_equipos: 'Constancia de devolución de equipos',
 }
 
 export type VersionTexto = { version: number; activa: boolean; creada: string }
