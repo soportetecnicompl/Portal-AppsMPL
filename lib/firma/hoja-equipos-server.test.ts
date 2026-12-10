@@ -571,6 +571,13 @@ describe('anularHojasPendientesDeEquipos', () => {
     await anularHojasPendientesDeEquipos(CTX, [LAPTOP])
     expect(solicitudes()[0]!.estado).toBe('vencida')
   })
+
+  it('gemela con tipo hoja: una hoja de otra persona que ya no está pendiente no se toca', async () => {
+    tabla('rrhh_solicitudes_firma').push({ id: 's-vieja', empresa_id: MPL, employee_id: 'otro', estado: 'vencida', caduca_el: futuro() })
+    tabla('rrhh_solicitud_equipos').push({ id: 'v1', empresa_id: MPL, solicitud_id: 's-vieja', asset_id: LAPTOP, tipo: 'hoja', datos: {} })
+    await anularHojasPendientesDeEquipos(CTX, [LAPTOP])
+    expect(solicitudes()[0]!.estado).toBe('vencida')
+  })
 })
 
 // ── Constancia de devolución (parte 3) ──────────────────────────────────────────────────────────

@@ -485,16 +485,24 @@ export async function reenviarSolicitudFirma(
   const base = urlBaseFirma()
   if (!base.ok) return base
 
-  // Hoja de responsabilidad de equipos: la solicitud tiene filas en `rrhh_solicitud_equipos`. Esa
-  // hoja va SIEMPRE al correo corporativo (es un asunto de trabajo, lo pide Tecnología) y nunca al
-  // personal. Una solicitud sin esas filas conserva el comportamiento de siempre.
-  const eq = await db.tabla('rrhh_solicitud_equipos', 'asset_id,datos').eq('solicitud_id', vieja.id)
+  // Documento de equipos: la solicitud tiene filas en `rrhh_solicitud_equipos`, todas del mismo `tipo`.
+  // La hoja de responsabilidad va SIEMPRE al correo corporativo (es un asunto de trabajo, lo pide
+  // Tecnología). La constancia de devolución va SIEMPRE al correo personal (quien devuelve suele
+  // irse) y nunca al corporativo. Una solicitud sin esas filas conserva el comportamiento de siempre.
+  const eq = await db.tabla('rrhh_solicitud_equipos', 'asset_id,datos,tipo').eq('solicitud_id', vieja.id)
   if (eq.error) return { ok: false, error: `No se pudieron leer los equipos de la hoja: ${eq.error.message}` }
-  const equipos = (eq.data ?? []) as { asset_id: string; datos: unknown }[]
-  const esHoja = equipos.length > 0
+  const equipos = (eq.data ?? []) as { asset_id: string; datos: unknown; tipo?: string | null }[]
+  const esEquipos = equipos.length > 0
+  const esDevolucion = esEquipos && equipos[0]!.tipo === 'devolucion'
+  const tipoEquipos = esDevolucion ? 'devolucion' : 'hoja'
 
   let destino: { ok: true; persona: Persona } | { ok: false; error: string }
-  if (esHoja) {
+  if (esDevolucion) {
+    const personal = validarCorreoPersonal(persona.colaborador.correo_personal ?? '', persona.colaborador.email ?? '')
+    destino = personal.ok
+      ? { ok: true, persona: { correo: personal.correo, nombre: persona.colaborador.first_name ?? '' } }
+      : { ok: false, error: 'La persona no tiene correo personal válido: no se puede reenviar la constancia' }
+  } else if (esEquipos) {
     const corporativo = (persona.colaborador.email ?? '').trim()
     destino = CORREO_VALIDO.test(corporativo)
       ? { ok: true, persona: { correo: corporativo, nombre: persona.colaborador.first_name ?? '' } }
@@ -524,7 +532,7 @@ export async function reenviarSolicitudFirma(
       version: vieja.plantilla_version,
     },
     vieja.proceso_tarea_id, base.base, cerroAnterior,
-    esHoja ? 'Tecnología (IT)' : undefined,
+    esEquipos ? 'Tecnología (IT)' : undefined,
   )
 
   // La hoja nueva cubre los mismos equipos que la anterior (con su foto, y en la empresa de la
@@ -533,8 +541,8 @@ export async function reenviarSolicitudFirma(
   // falla, se anula la nueva (acotado a `pendiente`, mejor esfuerzo) y se devuelve un error visible.
   // Vale también si el correo falló pero la fila se creó.
   const nuevaId = emision.ok ? emision.id : emision.solicitudId
-  if (esHoja && nuevaId) {
-    const filas = equipos.map(e => ({ solicitud_id: nuevaId, asset_id: e.asset_id, datos: e.datos }))
+  if (esEquipos && nuevaId) {
+    const filas = equipos.map(e => ({ solicitud_id: nuevaId, asset_id: e.asset_id, tipo: tipoEquipos, datos: e.datos }))
     const vincular = () => db.upsertarEnEmpresa(
       'rrhh_solicitud_equipos', persona.empresaId, filas,
       { onConflict: 'solicitud_id,asset_id', ignoreDuplicates: true },
@@ -542,13 +550,14 @@ export async function reenviarSolicitudFirma(
     let fallo = await vincular()
     if (fallo) fallo = await vincular()
     if (fallo) {
-      console.error('[firma] reenvío de hoja: no se pudieron vincular los equipos:', fallo)
+      const doc = esDevolucion ? 'constancia' : 'hoja'
+      console.error(`[firma] reenvío de ${doc}: no se pudieron vincular los equipos:`, fallo)
       const anular = await db.escribir(
         'rrhh_solicitudes_firma', nuevaId, { estado: 'anulada' }, 'Esa solicitud', { estado: 'pendiente' },
       )
-      if (anular) console.error('[firma] reenvío de hoja: no se pudo anular la hoja sin vínculos:', anular)
+      if (anular) console.error(`[firma] reenvío de ${doc}: no se pudo anular la ${doc} sin vínculos:`, anular)
       revalidar()
-      return { ok: false, error: 'No se pudo vincular los equipos a la nueva hoja; vuelve a pedirla.' }
+      return { ok: false, error: `No se pudo vincular los equipos a la nueva ${doc}; vuelve a pedirla.` }
     }
   }
   return emision
