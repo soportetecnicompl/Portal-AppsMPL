@@ -17,7 +17,8 @@ import {
 import { etiquetaEquipo } from './vinculos'
 import { logActivity } from './activity'
 import {
-  solicitarHojaEquipos, anularHojasPendientesDeEquipos, type RespuestaHoja,
+  solicitarHojaEquipos, anularHojasPendientesDeEquipos, solicitarConstanciaDevolucion,
+  type RespuestaHoja, type EquipoDevuelto,
 } from '@/lib/firma/hoja-equipos-server'
 import type { Ambito } from '@/lib/empresas/ambito'
 
@@ -32,6 +33,8 @@ export type Resultado = {
   success?: true
   /** Qué pasó con la hoja de responsabilidad que pidió una asignación. Nunca cambia `success`. */
   descargo?: RespuestaHoja
+  /** Qué pasó con la constancia de devolución que pidió una liberación. Campo propio; nunca cambia `success`. */
+  devolucion?: RespuestaHoja
 }
 export type ResultadoCon<T> = { error?: string; data?: T }
 
@@ -76,8 +79,27 @@ async function anularHoja(ctx: { email: string; ambito: Ambito }, assetIds: stri
   }
 }
 
-const conDescargo = (descargo: RespuestaHoja | undefined): Resultado =>
-  descargo ? { success: true, descargo } : { success: true }
+/**
+ * Constancia de devolución de equipos (spec 2026-12-10-devolucion-equipos). Misma política que
+ * `pedirHoja`: se pide DESPUÉS de que la liberación quedó escrita y revalidada, es «mejor esfuerzo»
+ * y jamás bloquea ni revierte nada. Interna, no export: el archivo es 'use server'.
+ */
+async function pedirDevolucion(
+  ctx: { email: string; ambito: Ambito }, employeeId: string, equipos: EquipoDevuelto[],
+): Promise<RespuestaHoja | undefined> {
+  try {
+    return await solicitarConstanciaDevolucion(ctx, employeeId, equipos)
+  } catch (e) {
+    console.error('[it-manager] no se pudo pedir la constancia de devolución:', e instanceof Error ? e.message : e)
+    return undefined
+  }
+}
+
+const conDescargo = (descargo: RespuestaHoja | undefined, devolucion?: RespuestaHoja): Resultado => ({
+  success: true,
+  ...(descargo ? { descargo } : {}),
+  ...(devolucion ? { devolucion } : {}),
+})
 
 const NO_AUTORIZADO = { error: 'No tienes permiso para esta acción' }
 
@@ -318,7 +340,7 @@ export async function assignAsset(assetId: string, employeeId: string | null): P
 
   // El mismo cruce mirado del otro lado: `assets` ya lleva `empresa_id` (Task 3), así que un
   // equipo de otra empresa se corta acá aunque el `employeeId` sí estuviera en ámbito.
-  const { data: asset } = await db.tabla('assets', 'empresa_id,brand,model,assigned_to_id').eq('id', assetId).maybeSingle()
+  const { data: asset } = await db.tabla('assets', 'empresa_id,brand,model,assigned_to_id,assigned_date').eq('id', assetId).maybeSingle()
   if (!asset) return { error: 'El equipo indicado no existe o está fuera de tu ámbito.' }
 
   // Y la comparación, que es lo único que cierra el cruce EN CONSOLIDADO: con `tipo: 'varias'` los
@@ -358,7 +380,11 @@ export async function assignAsset(assetId: string, employeeId: string | null): P
   if (!employeeId || (asset.assigned_to_id && asset.assigned_to_id !== employeeId)) {
     await anularHoja(ctx, [assetId])
   }
-  return conDescargo(employeeId ? await pedirHoja(ctx, employeeId, [assetId]) : undefined)
+  if (employeeId) return conDescargo(await pedirHoja(ctx, employeeId, [assetId]))
+  // Liberación: `asset` se leyó ANTES del update, así que el titular y la fecha siguen a mano.
+  return conDescargo(undefined, asset.assigned_to_id
+    ? await pedirDevolucion(ctx, asset.assigned_to_id, [{ id: assetId, asignadoEl: asset.assigned_date ?? null }])
+    : undefined)
 }
 
 // ─── Licencias ──────────────────────────────────────────────
@@ -643,7 +669,7 @@ export async function asignarConVinculados(
   // Mismo cruce que assignAsset del otro lado: `assets` ya lleva `empresa_id` (Task 3), así que
   // padre e hijos se leen acotados y un equipo de otra empresa nunca llega al `conjunto`.
   const { data: padre } = await db
-    .tabla('assets', 'id,empresa_id,brand,model,serie,parent_id,assigned_to_id')
+    .tabla('assets', 'id,empresa_id,brand,model,serie,parent_id,assigned_to_id,assigned_date')
     .eq('id', assetId)
     .maybeSingle()
   if (!padre) return { error: 'El equipo indicado no existe o está fuera de tu ámbito.' }
@@ -651,7 +677,7 @@ export async function asignarConVinculados(
   if (empresaEmpleado && empresaEmpleado !== padre.empresa_id) return { error: CRUCE_EQUIPO }
 
   const { data: hijos } = await db
-    .tabla('assets', 'id,empresa_id,brand,model,serie,parent_id,assigned_to_id')
+    .tabla('assets', 'id,empresa_id,brand,model,serie,parent_id,assigned_to_id,assigned_date')
     .eq('parent_id', assetId)
 
   const conjunto = [padre, ...(hijos ?? [])]
@@ -695,7 +721,24 @@ export async function asignarConVinculados(
   if (!employeeId || conjunto.some(x => x.assigned_to_id && x.assigned_to_id !== employeeId)) {
     await anularHoja(ctx, ids)
   }
-  return conDescargo(employeeId ? await pedirHoja(ctx, employeeId, ids) : undefined)
+  if (employeeId) return conDescargo(await pedirHoja(ctx, employeeId, ids))
+
+  // Liberación del conjunto: una constancia POR titular previo, con los equipos que tenía él (los
+  // hijos que eran de otra persona van en la suya). Todo sale de `conjunto`, leído antes del UPDATE.
+  const porTitular = new Map<string, EquipoDevuelto[]>()
+  for (const a of conjunto) {
+    if (!a.assigned_to_id) continue
+    const lista = porTitular.get(a.assigned_to_id) ?? []
+    lista.push({ id: a.id, asignadoEl: a.assigned_date ?? null })
+    porTitular.set(a.assigned_to_id, lista)
+  }
+  let devolucion: RespuestaHoja | undefined
+  for (const [titular, equipos] of porTitular) {
+    const r = await pedirDevolucion(ctx, titular, equipos)
+    // `devolucion` es un solo campo: si alguna constancia falla, esa es la que se muestra.
+    if (r && (!devolucion || r.estado === 'error')) devolucion = r
+  }
+  return conDescargo(undefined, devolucion)
 }
 
 // ─── Onboarding / Offboarding ───────────────────────────────
@@ -788,6 +831,16 @@ export async function confirmOffboarding(employeeId: string, assetIds: string[],
   const cruce = await fueraDeAmbito(db, employeeId, assetsOk.data, licsOk.data)
   if (cruce) return { error: cruce }
 
+  // Los equipos que de verdad tenía esta persona, leídos ANTES de la RPC: después de ella
+  // `assigned_to_id` ya es null y no habría de qué dejar constancia.
+  let devueltos: EquipoDevuelto[] = []
+  if (assetsOk.data.length > 0) {
+    const { data: tenidos } = await db.tabla('assets', 'id,assigned_date')
+      .in('id', [...assetsOk.data])
+      .eq('assigned_to_id', employeeId)
+    devueltos = (tenidos ?? []).map(a => ({ id: a.id, asignadoEl: a.assigned_date ?? null }))
+  }
+
   const { error } = await getSupabase().rpc('it_offboarding_confirmar', {
     p_employee_id: employeeId,
     p_asset_ids:   assetsOk.data,
@@ -797,6 +850,7 @@ export async function confirmOffboarding(employeeId: string, assetIds: string[],
   if (error) return falla(error, { porDefecto: 'No se pudo completar el offboarding.' })
 
   await revalidate()
-  if (assetsOk.data.length > 0) await anularHoja({ email, ambito }, assetsOk.data)
-  return { success: true }
+  const ctx = { email, ambito }
+  if (assetsOk.data.length > 0) await anularHoja(ctx, assetsOk.data)
+  return conDescargo(undefined, devueltos.length > 0 ? await pedirDevolucion(ctx, employeeId, devueltos) : undefined)
 }
