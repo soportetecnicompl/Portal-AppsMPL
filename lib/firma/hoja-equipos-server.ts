@@ -162,7 +162,7 @@ async function anularPendientes(db: ClienteConAmbito, solicitudIds: string[]): P
       'rrhh_solicitudes_firma', s.id, { estado: 'anulada' }, 'Esa solicitud', { estado: 'pendiente' },
     )
     if (fallo) {
-      console.error('[firma] hoja de equipos: no se pudo anular una solicitud pendiente:', fallo)
+      console.error('[firma] documento de equipos: no se pudo anular una solicitud pendiente:', fallo)
       primero ??= fallo
     }
   }

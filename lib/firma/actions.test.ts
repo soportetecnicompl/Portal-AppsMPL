@@ -856,6 +856,16 @@ describe('reenviarSolicitudFirma', () => {
         expect(lectura).toContain('tipo')
       })
 
+      it('un conjunto mixto [hoja, devolucion] va por el camino del correo personal', async () => {
+        cargar('rrhh_solicitud_equipos', [
+          { asset_id: 'asset-1', tipo: 'hoja', datos: { tipo: 'laptop' } },
+          { asset_id: 'asset-2', tipo: 'devolucion', datos: { tipo: 'monitor' } },
+        ])
+        const r = await reenviarSolicitudFirma(SOLICITUD)
+        expect(r.ok).toBe(true)
+        expect(correoEnviado().correo.to).toBe('ana.perez@gmail.com')
+      })
+
       it('sin correo personal válido: error y la solicitud anterior sigue pendiente', async () => {
         cargar('employees', [persona({ correo_personal: null })])
         const r = await reenviarSolicitudFirma(SOLICITUD)

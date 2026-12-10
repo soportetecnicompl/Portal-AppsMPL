@@ -284,7 +284,7 @@ export async function updateAsset(id: string, input: unknown): Promise<Resultado
 }
 
 const MENSAJE_EQUIPO_CON_HOJAS =
-  'Este equipo tiene hojas de responsabilidad firmadas o emitidas y no se puede eliminar; dalo de baja en su lugar.'
+  'Este equipo tiene hojas de responsabilidad o constancias de devolución emitidas o firmadas y no se puede eliminar; dalo de baja en su lugar.'
 
 export async function deleteAsset(id: string): Promise<Resultado> {
   const { perms, email, ambito } = await requireITManagerPerms()
@@ -835,9 +835,10 @@ export async function confirmOffboarding(employeeId: string, assetIds: string[],
   // `assigned_to_id` ya es null y no habría de qué dejar constancia.
   let devueltos: EquipoDevuelto[] = []
   if (assetsOk.data.length > 0) {
-    const { data: tenidos } = await db.tabla('assets', 'id,assigned_date')
+    const { data: tenidos, error: errTenidos } = await db.tabla('assets', 'id,assigned_date')
       .in('id', [...assetsOk.data])
       .eq('assigned_to_id', employeeId)
+    if (errTenidos) console.error('[it-manager] offboarding: no se pudieron leer los equipos devueltos:', errTenidos.message)
     devueltos = (tenidos ?? []).map(a => ({ id: a.id, asignadoEl: a.assigned_date ?? null }))
   }
 

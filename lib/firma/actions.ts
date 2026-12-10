@@ -490,10 +490,10 @@ export async function reenviarSolicitudFirma(
   // Tecnología). La constancia de devolución va SIEMPRE al correo personal (quien devuelve suele
   // irse) y nunca al corporativo. Una solicitud sin esas filas conserva el comportamiento de siempre.
   const eq = await db.tabla('rrhh_solicitud_equipos', 'asset_id,datos,tipo').eq('solicitud_id', vieja.id)
-  if (eq.error) return { ok: false, error: `No se pudieron leer los equipos de la hoja: ${eq.error.message}` }
+  if (eq.error) return { ok: false, error: `No se pudieron leer los equipos de la solicitud: ${eq.error.message}` }
   const equipos = (eq.data ?? []) as { asset_id: string; datos: unknown; tipo?: string | null }[]
   const esEquipos = equipos.length > 0
-  const esDevolucion = esEquipos && equipos[0]!.tipo === 'devolucion'
+  const esDevolucion = esEquipos && equipos.some(e => e.tipo === 'devolucion')
   const tipoEquipos = esDevolucion ? 'devolucion' : 'hoja'
 
   let destino: { ok: true; persona: Persona } | { ok: false; error: string }

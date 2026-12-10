@@ -10,6 +10,7 @@ la liberación sigue hecha y el IT Manager muestra un aviso.
 
 ## Orden de despliegue (importante)
 
+0. Confirmar que `20261209000000_plantillas_modulo.sql` ya corrió (ver `migraciones-corridas.md`); si no, esa va primero.
 1. Correr `supabase/migrations/20261210100000_devolucion_equipos.sql` en el SQL Editor de Supabase.
 2. Correr `verificar-20261210b-devolucion-equipos.sql`: las 9 filas de chequeo tienen que decir `OK`
    (las 2 informativas no bloquean).
@@ -81,7 +82,7 @@ muestra un aviso: el de la que falló, si alguna falló.
 ## Qué queda congelado en la solicitud
 
 Al emitir, cada equipo se guarda en `rrhh_solicitud_equipos.datos` como foto: **tipo, marca,
-modelo, serie, etiqueta IT, condición, fecha de asignación y accesorios**. Los accesorios del
+modelo, serie, etiqueta IT, condición registrada en el inventario (no se revisa al devolver), fecha de asignación y accesorios**. Los accesorios del
 equipo también se vinculan con su propia fila (`accesorioDe`). Si el inventario cambia después, la
 constancia ya emitida no cambia.
 
