@@ -6,6 +6,7 @@ type Fila = Record<string, unknown>
 const bd = vi.hoisted(() => ({
   filas: {} as Record<string, Record<string, unknown>[]>,
   error: null as string | null,
+  lanza: false,
 }))
 
 vi.mock('@/lib/supabase/server', () => {
@@ -22,13 +23,17 @@ vi.mock('@/lib/supabase/server', () => {
       return Promise.resolve(out).then(res, rej)
     }
   }
-  return { getSupabase: () => ({ from: (t: string) => new Builder(t) }) }
+  return { getSupabase: () => {
+    if (bd.lanza) throw new Error('sin env')
+    return { from: (t: string) => new Builder(t) }
+  } }
 })
 
 import { getCatalogoNombres, getTareasFirmaChecklist } from './checklist-firmas-server'
 
 beforeEach(() => {
   bd.error = null
+  bd.lanza = false
   bd.filas = {
     rrhh_empresas: [
       { id: 'e1', nombre: 'Alfa', activo: true },
@@ -62,6 +67,17 @@ describe('getCatalogoNombres', () => {
   it('devuelve error si Supabase falla', async () => {
     bd.error = 'boom'
     expect(await getCatalogoNombres()).toEqual({ ok: false, error: 'boom' })
+  })
+})
+
+describe('excepciones', () => {
+  it('getCatalogoNombres devuelve error si getSupabase lanza', async () => {
+    bd.lanza = true
+    expect(await getCatalogoNombres()).toEqual({ ok: false, error: 'sin env' })
+  })
+  it('getTareasFirmaChecklist devuelve error si getSupabase lanza', async () => {
+    bd.lanza = true
+    expect(await getTareasFirmaChecklist()).toEqual({ ok: false, error: 'sin env' })
   })
 })
 

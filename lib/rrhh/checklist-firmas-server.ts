@@ -6,6 +6,7 @@ import type { NombreDelCatalogo, TareaFirmaChecklist } from './checklist-firmas'
 export async function getTareasFirmaChecklist(): Promise<
   { ok: true; tareas: TareaFirmaChecklist[] } | { ok: false; error: string }
 > {
+  try {
   const { data, error } = await getSupabase()
     .from('rrhh_plantilla_tareas')
     .select('id,tipo_proceso,carril,clave,titulo,descripcion,orden,obligatoria,bloquea_cierre,activo,plantilla_firma_nombre')
@@ -29,13 +30,18 @@ export async function getTareasFirmaChecklist(): Promise<
     plantillaNombre: (f.plantilla_firma_nombre as string | null) ?? '',
   }))
   return { ok: true, tareas }
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) }
+  }
 }
 
 /** Nombres de plantilla activos, con las empresas (activas) que los tienen y las que no. */
 export async function getCatalogoNombres(): Promise<
   { ok: true; nombres: NombreDelCatalogo[] } | { ok: false; error: string }
 > {
+  try {
   const sb = getSupabase()
+  // faltaEn considera solo empresas activas a propósito: una empresa inactiva no debe verse como un hueco permanente.
   const [emp, pl] = await Promise.all([
     sb.from('rrhh_empresas').select('id,nombre').eq('activo', true).order('nombre'),
     sb.from('rrhh_plantillas_firma').select('empresa_id,nombre').eq('activa', true),
@@ -62,4 +68,7 @@ export async function getCatalogoNombres(): Promise<
     }))
     .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
   return { ok: true, nombres }
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) }
+  }
 }
