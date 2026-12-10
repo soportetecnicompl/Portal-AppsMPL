@@ -301,19 +301,12 @@ export async function crearSolicitudFirma(
     if (!tarea.ok) return tarea
     const firmada = await tareaYaFirmada(db, procesoTareaId)
     if (!firmada.ok) return firmada
-    // La checklist es GLOBAL y las plantillas son POR EMPRESA: el id de la tarea puede ser de otra
-    // empresa. Solo se lee su NOMBRE (sin ámbito) y el documento se resuelve por nombre DENTRO de la
-    // empresa de la persona. La tarea pide UN documento: el pedido y el de la tarea tienen que ser el
-    // mismo (por nombre, no por versión).
-    const pedido = await nombreDePlantilla(plantillaId)
-    if (!pedido.ok) return pedido
-    const deLaTarea = await nombreDePlantilla(tarea.plantillaId)
-    if (!deLaTarea.ok || deLaTarea.nombre !== pedido.nombre) {
-      return { ok: false, error: 'Esa tarea pide otro documento: la plantilla no corresponde a la tarea' }
-    }
-    const vigente = await leerPlantilla(db, { nombreActivo: pedido.nombre })
+    // La checklist es GLOBAL y las plantillas son POR EMPRESA: la tarea guarda el NOMBRE del documento
+    // y el documento se resuelve por ese nombre DENTRO de la empresa de la persona. El `plantillaId`
+    // que llega se ignora: la tarea manda.
+    const vigente = await leerPlantilla(db, { nombreActivo: tarea.nombre })
     if (!vigente.ok) {
-      return { ok: false, error: `No hay una plantilla de firma «${pedido.nombre}» en esta empresa` }
+      return { ok: false, error: `No hay una plantilla de firma «${tarea.nombre}» en esta empresa` }
     }
     plantilla = vigente.plantilla
   } else {
@@ -395,21 +388,25 @@ async function tareaDeFirma(
   db: ClienteConAmbito,
   employeeId: string,
   tareaId: string,
-): Promise<{ ok: true; plantillaId: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; nombre: string } | { ok: false; error: string }> {
   const { data, error } = await db
-    .tabla('rrhh_proceso_tareas', 'clase,plantilla_firma_id,proceso:rrhh_procesos(employee_id)')
+    .tabla('rrhh_proceso_tareas', 'clase,plantilla_firma_id,plantilla_firma_nombre,proceso:rrhh_procesos(employee_id)')
     .eq('id', tareaId)
     .maybeSingle()
   if (error) return { ok: false, error: `No se pudo leer la tarea: ${error.message}` }
   type Proceso = { employee_id: string }
   const fila = data as {
-    clase: string; plantilla_firma_id: string | null; proceso: Proceso | Proceso[] | null
+    clase: string; plantilla_firma_id: string | null; plantilla_firma_nombre: string | null
+    proceso: Proceso | Proceso[] | null
   } | null
   const proceso = Array.isArray(fila?.proceso) ? fila?.proceso[0] : fila?.proceso
-  if (!fila || proceso?.employee_id !== employeeId || fila.clase !== 'firma' || !fila.plantilla_firma_id) {
-    return { ok: false, error: 'Esa tarea no existe, no es de este colaborador o no pide una firma' }
-  }
-  return { ok: true, plantillaId: fila.plantilla_firma_id }
+  const noSirve = { ok: false as const, error: 'Esa tarea no existe, no es de este colaborador o no pide una firma' }
+  if (!fila || proceso?.employee_id !== employeeId || fila.clase !== 'firma') return noSirve
+  if (fila.plantilla_firma_nombre) return { ok: true, nombre: fila.plantilla_firma_nombre }
+  // Relleno para tareas creadas por código viejo: solo tienen el id de la plantilla.
+  if (!fila.plantilla_firma_id) return noSirve
+  const deId = await nombreDePlantilla(fila.plantilla_firma_id)
+  return deId.ok ? { ok: true, nombre: deId.nombre } : deId
 }
 
 interface FilaSolicitud {

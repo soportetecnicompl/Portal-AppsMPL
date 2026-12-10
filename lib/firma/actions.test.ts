@@ -602,63 +602,44 @@ describe('crearSolicitudFirma', () => {
       expect((alta!.payload as { proceso_tarea_id: string }).proceso_tarea_id).toBe(TAREA)
     })
 
-    it('una tarea que pide OTRA plantilla (otro nombre) se rechaza: no se cumple con un documento ajeno', async () => {
-      cargar('rrhh_proceso_tareas', [tarea({ plantilla_firma_id: 'otra-plantilla' })])
-      // Lecturas de plantilla en orden: la que se pide, y la que la tarea exige.
-      doble.colas.set('rrhh_plantillas_firma', [
-        { data: [PLANTILLA_FILA], error: null },
-        { data: [{ ...PLANTILLA_FILA, id: 'otra-plantilla', nombre: 'Código de ética' }], error: null },
-      ])
-      const r = await crearSolicitudFirma(ANA, PLANTILLA, TAREA)
-      expect(r.ok).toBe(false)
-      expect((r as { error: string }).error).toMatch(/otro documento/i)
-      expect(doble.escriturasHechas()).toEqual([])
-      expect(m.enviar).not.toHaveBeenCalled()
-    })
-
-    it('si la plantilla de la tarea fue reemplazada, se pide la versión ACTIVA del mismo nombre', async () => {
-      cargar('rrhh_proceso_tareas', [tarea({ plantilla_firma_id: 'vieja' })])
-      const vigente = { ...PLANTILLA_FILA, id: 'nueva', version: 3, storage_path: 'plantillas/emp-mpl/v3.pdf', sha256: 'c'.repeat(64) }
-      doble.colas.set('rrhh_plantillas_firma', [
-        // la que se pide: la versión vieja, ya inactiva
-        { data: [{ ...PLANTILLA_FILA, id: 'vieja', version: 1, activa: false }], error: null },
-        // la de la tarea: la misma vieja
-        { data: [{ ...PLANTILLA_FILA, id: 'vieja', version: 1, activa: false }], error: null },
-        // la activa del nombre
-        { data: [vigente], error: null },
-      ])
-      expect((await crearSolicitudFirma(ANA, 'vieja', TAREA)).ok).toBe(true)
+    it('la tarea manda por su NOMBRE: el plantillaId pasado se ignora aunque sea de otro nombre', async () => {
+      cargar('rrhh_proceso_tareas', [tarea({ plantilla_firma_id: null, plantilla_firma_nombre: 'Reglamento' })])
+      const propia = { ...PLANTILLA_FILA, id: 'de-mpl', nombre: 'Reglamento', storage_path: 'plantillas/emp-mpl/reg.pdf', sha256: 'e'.repeat(64) }
+      doble.colas.set('rrhh_plantillas_firma', [{ data: [propia], error: null }])
+      const r = await crearSolicitudFirma(ANA, 'de-otro-nombre', TAREA)
+      expect(r.ok).toBe(true)
       const [alta] = doble.de('rrhh_solicitudes_firma', 'insert')
-      expect(alta!.payload).toEqual(expect.objectContaining({
-        plantilla_version: 3, plantilla_storage_path: 'plantillas/emp-mpl/v3.pdf', plantilla_sha256: 'c'.repeat(64),
-      }))
+      expect(alta!.payload).toEqual(expect.objectContaining({ plantilla_storage_path: 'plantillas/emp-mpl/reg.pdf' }))
+      const [busca] = doble.de('rrhh_plantillas_firma', 'select')
+      expect(busca!.filtros).toEqual(expect.arrayContaining([`eq:empresa_id=${MPL}`, 'eq:nombre=Reglamento', 'eq:activa=true']))
     })
 
-    it('la plantilla de la tarea es de OTRA empresa: se pide la activa del mismo nombre en la de la persona', async () => {
+    it('una tarea vieja con solo plantilla_firma_id usa el nombre de esa plantilla', async () => {
       cargar('rrhh_proceso_tareas', [tarea({ plantilla_firma_id: 'de-aisa' })])
-      const ajena = { ...PLANTILLA_FILA, id: 'de-aisa' }
       const propia = { ...PLANTILLA_FILA, id: 'de-mpl', storage_path: 'plantillas/emp-mpl/propia.pdf', sha256: 'd'.repeat(64) }
       doble.colas.set('rrhh_plantillas_firma', [
-        { data: [{ nombre: ajena.nombre }], error: null }, // nombre del id pedido (sin ámbito)
-        { data: [{ nombre: ajena.nombre }], error: null }, // nombre del id de la tarea (sin ámbito)
+        { data: [{ nombre: 'Reglamento interno' }], error: null }, // nombre del id de la tarea (sin ámbito)
         { data: [propia], error: null }, // la activa de ESE nombre en la empresa de la persona
       ])
-      expect((await crearSolicitudFirma(ANA, 'de-aisa', TAREA)).ok).toBe(true)
+      expect((await crearSolicitudFirma(ANA, 'cualquiera', TAREA)).ok).toBe(true)
       const [alta] = doble.de('rrhh_solicitudes_firma', 'insert')
       expect(alta!.payload).toEqual(expect.objectContaining({ plantilla_storage_path: 'plantillas/emp-mpl/propia.pdf' }))
-      const [, , busca] = doble.de('rrhh_plantillas_firma', 'select')
-      expect(busca!.filtros).toEqual(expect.arrayContaining([`eq:empresa_id=${MPL}`, 'eq:activa=true']))
+      const [, busca] = doble.de('rrhh_plantillas_firma', 'select')
+      expect(busca!.filtros).toEqual(expect.arrayContaining([`eq:empresa_id=${MPL}`, 'eq:nombre=Reglamento interno', 'eq:activa=true']))
     })
 
-    it('sin plantilla con ese nombre en la empresa de la persona: falla cerrado con el mensaje', async () => {
-      cargar('rrhh_proceso_tareas', [tarea({ plantilla_firma_id: 'de-aisa' })])
-      doble.colas.set('rrhh_plantillas_firma', [
-        { data: [{ nombre: 'Reglamento interno' }], error: null },
-        { data: [{ nombre: 'Reglamento interno' }], error: null },
-        { data: [], error: null },
-      ])
-      const r = await crearSolicitudFirma(ANA, 'de-aisa', TAREA)
-      expect(r).toEqual({ ok: false, error: 'No hay una plantilla de firma «Reglamento interno» en esta empresa' })
+    it('una tarea sin nombre ni id no sirve', async () => {
+      cargar('rrhh_proceso_tareas', [tarea({ plantilla_firma_id: null, plantilla_firma_nombre: null })])
+      const r = await crearSolicitudFirma(ANA, PLANTILLA, TAREA)
+      expect(r).toEqual({ ok: false, error: 'Esa tarea no existe, no es de este colaborador o no pide una firma' })
+      expect(doble.escriturasHechas()).toEqual([])
+    })
+
+    it('sin plantilla activa con ese nombre en la empresa de la persona: falla cerrado con el mensaje', async () => {
+      cargar('rrhh_proceso_tareas', [tarea({ plantilla_firma_id: null, plantilla_firma_nombre: 'Reglamento' })])
+      doble.colas.set('rrhh_plantillas_firma', [{ data: [], error: null }])
+      const r = await crearSolicitudFirma(ANA, PLANTILLA, TAREA)
+      expect(r).toEqual({ ok: false, error: 'No hay una plantilla de firma «Reglamento» en esta empresa' })
       expect(doble.escriturasHechas()).toEqual([])
       expect(m.enviar).not.toHaveBeenCalled()
     })

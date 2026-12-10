@@ -84,6 +84,7 @@ async function asegurarChecklist(
       ticket_type: p.ticket_type,
       tipo_documento: p.tipo_documento,
       plantilla_firma_id: p.plantilla_firma_id,
+      plantilla_firma_nombre: p.plantilla_firma_nombre,
     })),
     { onConflict: 'proceso_id,clave', ignoreDuplicates: true },
   )
@@ -113,11 +114,13 @@ async function pedirFirmasDelProceso(
   try {
     const db = clienteConAmbito(ambito)
     const { data, error } = await db
-      .tabla('rrhh_proceso_tareas', 'id,titulo,plantilla_firma_id')
+      .tabla('rrhh_proceso_tareas', 'id,titulo,plantilla_firma_id,plantilla_firma_nombre')
       .eq('proceso_id', procesoId)
       .eq('clase', 'firma')
     if (error) return [`No se pudieron leer las tareas de firma: ${error.message}`]
-    const tareas = (data ?? []) as unknown as { id: string; titulo: string; plantilla_firma_id: string | null }[]
+    const tareas = (data ?? []) as unknown as {
+      id: string; titulo: string; plantilla_firma_id: string | null; plantilla_firma_nombre: string | null
+    }[]
     if (tareas.length === 0) return []
 
     const { data: previas, error: errorPrevias } = await db
@@ -128,12 +131,12 @@ async function pedirFirmasDelProceso(
 
     const avisos: string[] = []
     for (const t of tareas.filter(t => !yaPedidas.has(t.id))) {
-      if (!t.plantilla_firma_id) {
+      if (!t.plantilla_firma_nombre && !t.plantilla_firma_id) {
         avisos.push(`"${t.titulo}" no tiene un documento asignado: la firma no se pidió. Revisa la plantilla de tareas.`)
         continue
       }
       try {
-        const r = await crearSolicitudFirma(employeeId, t.plantilla_firma_id, t.id)
+        const r = await crearSolicitudFirma(employeeId, t.plantilla_firma_id ?? '', t.id)
         if (!r.ok) avisos.push(`"${t.titulo}": ${r.error}`)
       } catch (e) {
         console.error('[rrhh] no se pudo pedir la firma de una tarea', e)

@@ -30,10 +30,11 @@ function pintar(p: {
   puedeEditar?: boolean
   consolidado?: boolean
   plantilla?: string | null
+  nombre?: string | null
 } = {}) {
   return render(
     <TareaFirma
-      tarea={{ id: 't1', titulo: 'Firmar el reglamento', estado: p.estado ?? 'pendiente', plantilla_firma_id: p.plantilla === undefined ? 'pl-1' : p.plantilla }}
+      tarea={{ id: 't1', titulo: 'Firmar el reglamento', estado: p.estado ?? 'pendiente', plantilla_firma_id: p.plantilla === undefined ? 'pl-1' : p.plantilla, plantilla_firma_nombre: p.nombre }}
       employeeId={EMP}
       solicitud={p.solicitud}
       puedeEditar={p.puedeEditar ?? true}
@@ -152,6 +153,15 @@ describe('TareaFirma', () => {
     pintar({ plantilla: null })
     expect((reemitir() as HTMLButtonElement).disabled).toBe(true)
     expect(screen.getByRole('note').textContent).toMatch(/documento/i)
+  })
+
+  it('con nombre de documento y sin id: Reemitir está habilitado y crea la solicitud sin id', async () => {
+    m.crearSolicitudFirma.mockResolvedValue({ ok: true, id: 'nueva', enviadoA: 'ana@gmail.com' })
+    pintar({ plantilla: null, nombre: 'Reglamento' })
+    expect((reemitir() as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.queryByRole('note')).toBeNull()
+    await act(async () => { fireEvent.click(reemitir()!) })
+    expect(m.crearSolicitudFirma).toHaveBeenCalledWith(EMP, '', 't1')
   })
 
   it('el botón es táctil (44px) en celular', () => {

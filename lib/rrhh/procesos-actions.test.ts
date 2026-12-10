@@ -546,7 +546,7 @@ describe('subida y firma no se marcan a mano', async () => {
       doble.lecturas.set('rrhh_plantilla_tareas', {
         data: [{
           carril: 'rrhh', clase: 'firma', clave: 'reglamento', titulo: 'Firmar el reglamento', orden: 1,
-          obligatoria: true, bloquea_cierre: false, ticket_type: '', tipo_documento: null, plantilla_firma_id: 'pl-1',
+          obligatoria: true, bloquea_cierre: false, ticket_type: '', tipo_documento: null, plantilla_firma_id: 'pl-1', plantilla_firma_nombre: 'Reglamento',
         }],
         error: null,
       })
@@ -559,6 +559,23 @@ describe('subida y firma no se marcan a mano', async () => {
       const [alta] = doble.de('rrhh_proceso_tareas', 'upsert')
       const filas = alta!.payload as { clave: string; plantilla_firma_id: string | null }[]
       expect(filas[0]).toMatchObject({ clave: 'reglamento', plantilla_firma_id: 'pl-1' })
+    })
+
+    it('copia plantilla_firma_nombre a la tarea del proceso', async () => {
+      await iniciarProceso(PERSONA, 'offboarding', '2026-12-31')
+      const [alta] = doble.de('rrhh_proceso_tareas', 'upsert')
+      const filas = alta!.payload as { plantilla_firma_nombre: string | null }[]
+      expect(filas[0]).toMatchObject({ plantilla_firma_nombre: 'Reglamento' })
+    })
+
+    it('una tarea con nombre y sin id sí pide la firma', async () => {
+      doble.colas.set('rrhh_proceso_tareas', [
+        { data: [], error: null },
+        { data: [{ ...FIRMA_TAREA, plantilla_firma_id: null, plantilla_firma_nombre: 'Reglamento' }], error: null },
+      ])
+      const r = await iniciarProceso(PERSONA, 'offboarding', '2026-12-31')
+      expect(firma.crear).toHaveBeenCalledWith(PERSONA, '', 't-firma')
+      expect(r.ok && r.avisos).toEqual([])
     })
 
     it('crea la solicitud de cada tarea de firma, ligada a su tarea', async () => {
@@ -602,7 +619,7 @@ describe('subida y firma no se marcan a mano', async () => {
 
     it('una tarea sin plantilla de firma se avisa y no se pide', async () => {
       doble.colas.set('rrhh_proceso_tareas', [
-        { data: [], error: null }, { data: [{ ...FIRMA_TAREA, plantilla_firma_id: null }], error: null },
+        { data: [], error: null }, { data: [{ ...FIRMA_TAREA, plantilla_firma_id: null, plantilla_firma_nombre: null }], error: null },
       ])
       const r = await iniciarProceso(PERSONA, 'offboarding', '2026-12-31')
       expect(r.ok && r.avisos[0]).toContain('no tiene un documento')

@@ -10,7 +10,10 @@ import type { TareaResuelta } from '@/lib/rrhh/procesos'
 import { Button } from '@/components/ui/button'
 
 interface Props {
-  tarea: Pick<TareaResuelta, 'id' | 'titulo' | 'estado'> & { plantilla_firma_id?: string | null }
+  tarea: Pick<TareaResuelta, 'id' | 'titulo' | 'estado'> & {
+    plantilla_firma_id?: string | null
+    plantilla_firma_nombre?: string | null
+  }
   employeeId: string
   /** La solicitud MÁS RECIENTE de la tarea, o `undefined` si nunca se pidió. */
   solicitud: UltimaSolicitud | undefined
@@ -44,7 +47,7 @@ export function TareaFirma({ tarea, employeeId, solicitud, puedeEditar, consolid
   // Reenviar solo sirve con una solicitud a la que reenviar (vencida); lo demás crea una nueva y
   // necesita el documento de la tarea.
   const reenvia = (estado === 'vencida' || estado === 'pendiente') && solicitud !== undefined
-  const sinDocumento = puedeAccionar && !reenvia && !tarea.plantilla_firma_id
+  const sinDocumento = puedeAccionar && !reenvia && !tarea.plantilla_firma_nombre && !tarea.plantilla_firma_id
   const motivo = puedeAccionar
     ? motivoReemisionBloqueada({ puedeEditar, consolidado })
     : null
