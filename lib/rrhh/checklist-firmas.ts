@@ -67,7 +67,7 @@ export function validarTareaFirma(
   }
 
   const plantillaNombre = typeof r.plantillaNombre === 'string' ? r.plantillaNombre.trim() : ''
-  if (!plantillaNombre) return { ok: false, error: 'Elegí la plantilla de firma.' }
+  if (!plantillaNombre) return { ok: false, error: 'Elige la plantilla de firma.' }
 
   return {
     ok: true,

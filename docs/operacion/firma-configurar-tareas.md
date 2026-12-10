@@ -52,6 +52,7 @@ Notas:
 - Si el documento de una tarea ya no existe en el catálogo, la pantalla muestra «Este documento ya no
   existe en el catálogo» y hay que elegir otro antes de guardar.
 - Si el título genera una clave que ya existe en ese proceso, la acción lo rechaza: cambia el título.
+- La **Descripción** es texto de referencia para la checklist: no se muestra dentro de cada proceso.
 
 ## 3. Agregar una tarea de subida
 

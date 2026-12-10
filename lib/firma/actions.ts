@@ -268,10 +268,11 @@ function destinatario(
 /**
  * Pide la firma de una plantilla a una persona y le manda el enlace a su correo personal.
  *
- * Con `procesoTareaId` la solicitud cumple esa tarea: se comprueba que sea de ESTA persona, de
- * clase `firma` y que su plantilla sea la que se pide (misma `nombre`: la tarea puede apuntar a una
- * versión ya reemplazada, y entonces se pide la versión ACTIVA de ese nombre). Sin tarea, la
- * plantilla tiene que estar activa: una versión reemplazada no se vuelve a pedir.
+ * Con `procesoTareaId` la solicitud cumple esa tarea: se comprueba que sea de ESTA persona y de
+ * clase `firma`, y el NOMBRE de la tarea (`plantilla_firma_nombre`, o a falta de él el nombre de la
+ * plantilla en `plantilla_firma_id`) decide el documento: se pide la versión ACTIVA de ese nombre
+ * en la empresa de la persona y `plantillaId` se ignora. Sin tarea, la plantilla pedida tiene que
+ * estar activa: una versión reemplazada no se vuelve a pedir.
  */
 export async function crearSolicitudFirma(
   employeeId: string,

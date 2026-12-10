@@ -595,6 +595,17 @@ describe('crearSolicitudFirma', () => {
       expect(doble.escriturasHechas()).toEqual([])
     })
 
+    it('una tarea con NOMBRE pero de otra persona o de otra clase tampoco sirve (la persona y la clase se comprueban antes que el nombre)', async () => {
+      const error = 'Esa tarea no existe, no es de este colaborador o no pide una firma'
+      const conNombre = { plantilla_firma_id: null, plantilla_firma_nombre: 'Reglamento' }
+      cargar('rrhh_proceso_tareas', [tarea({ ...conNombre, proceso: { employee_id: 'otra-persona' } })])
+      expect(await crearSolicitudFirma(ANA, PLANTILLA, TAREA)).toEqual({ ok: false, error })
+      cargar('rrhh_proceso_tareas', [tarea({ ...conNombre, clase: 'subida' })])
+      expect(await crearSolicitudFirma(ANA, PLANTILLA, TAREA)).toEqual({ ok: false, error })
+      expect(doble.escriturasHechas()).toEqual([])
+      expect(m.enviar).not.toHaveBeenCalled()
+    })
+
     it('la tarea de la persona queda ligada a la solicitud', async () => {
       cargar('rrhh_proceso_tareas', [tarea()])
       expect((await crearSolicitudFirma(ANA, PLANTILLA, TAREA)).ok).toBe(true)
