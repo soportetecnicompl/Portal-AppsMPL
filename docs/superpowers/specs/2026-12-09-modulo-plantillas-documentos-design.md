@@ -83,8 +83,8 @@ no se toca. El módulo solo agrega versiones.
    guard de permiso, pantalla de catálogo con subir PDF, redactar texto con vista previa y
    versionar. La hoja lee su plantilla por empresa.
 2. **Aplicar firmas** desde el módulo a personas elegidas, y selector de plantillas en las tareas
-   de proceso desde el catálogo. Estado: 2a hecha (aplicar desde Plantillas); 2b pendiente
-   (selector en tareas de proceso).
+   de proceso desde el catálogo. Estado: 2a hecha (aplicar desde Plantillas); 2b hecha
+   (selector y checklist de firmas); 2c pendiente (plantillas de texto en las tareas de proceso).
 3. **Devolución de equipos:** plantilla de sistema y flujo igual al de la hoja, disparado al
    devolver el equipo.
 4. **Contrato a firma remota:** conectar el documento de contrato ya generado al flujo de firma.
