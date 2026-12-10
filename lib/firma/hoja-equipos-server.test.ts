@@ -572,3 +572,261 @@ describe('anularHojasPendientesDeEquipos', () => {
     expect(solicitudes()[0]!.estado).toBe('vencida')
   })
 })
+
+// ── Constancia de devolución (parte 3) ──────────────────────────────────────────────────────────
+const { solicitarConstanciaDevolucion } = await import('./hoja-equipos-server')
+
+describe('solicitarConstanciaDevolucion', () => {
+  const TEXTO_DEV = (() => {
+    const sql = readFileSync('supabase/migrations/20261210100000_devolucion_equipos.sql', 'utf8')
+    return /\$texto\$([\s\S]*?)\$texto\$/.exec(sql)![1]!
+  })()
+  const BRUNO = '22222222-2222-4222-8222-222222222222'
+  const constancias = () => [...bd.objetos.keys()].filter(k => k.startsWith('rrhh-firmas/devoluciones/'))
+  const SIN_CORREO = 'La persona no tiene correo personal válido'
+  const SIN_TEXTO_DEV = 'Tu empresa no tiene un texto activo de la constancia de devolución. Cárgalo en Plantillas'
+  /** Lo que haría IT Manager: lee la fecha de asignación ANTES de liberar, y libera. */
+  const liberar = (...ids: string[]) => {
+    for (const id of ids) {
+      const a = tabla('assets').find(x => x.id === id)!
+      a.assigned_to_id = null
+      a.assigned_date = null
+      a.status = 'available'
+    }
+  }
+  const de = (solicitudId: string | undefined) =>
+    vinculos().filter(v => v.solicitud_id === solicitudId).map(v => v.asset_id).sort()
+  const solicitud = (id: string | undefined) => solicitudes().find(s => s.id === id)!
+
+  beforeEach(() => {
+    tabla('rrhh_plantillas_documento').push({
+      id: 'd1', empresa_id: MPL, codigo: 'devolucion_equipos', version: 1,
+      titulo: 'Constancia de devolución de equipos', texto: TEXTO_DEV, activa: true,
+    })
+    tabla('employees').push({
+      id: BRUNO, empresa_id: MPL, first_name: 'Bruno', last_name: 'Díaz', email: 'bruno@mpl.hn',
+      correo_personal: 'bruno.diaz@gmail.com',
+    })
+  })
+
+  it('(a) caso feliz: PDF en devoluciones/<empresa>/, correo personal, vínculos tipo devolucion con asignadoEl recibido', async () => {
+    liberar(LAPTOP, CARGADOR)
+    const r = await solicitarConstanciaDevolucion(CTX, ANA, [
+      { id: LAPTOP, asignadoEl: '2026-10-01' }, { id: CARGADOR, asignadoEl: '2026-10-02T15:00:00Z' },
+    ])
+    expect(r.estado).toBe('solicitado')
+
+    expect(pdfs()).toEqual([])
+    expect(constancias()).toHaveLength(1)
+    const clave = constancias()[0]!
+    expect(clave).toMatch(/^rrhh-firmas\/devoluciones\/emp-mpl\/[0-9a-f-]{36}\.pdf$/)
+    const bytes = bd.objetos.get(clave)!
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(0)
+
+    expect(solicitudes()).toHaveLength(1)
+    const s = solicitudes()[0]!
+    expect(r.solicitudId).toBe(s.id)
+    expect(s).toMatchObject({
+      estado: 'pendiente', employee_id: ANA, empresa_id: MPL, proceso_tarea_id: null,
+      plantilla_storage_path: clave.slice('rrhh-firmas/'.length), plantilla_sha256: sha(bytes),
+      plantilla_version: 1, creada_por_email: 'carlos@mpl.hn',
+    })
+    expect(s.plantilla_nombre).toBe('Devolución de equipos: Laptop Lenovo V15 G4 (serie PF9XB5A31278)')
+
+    // (e) El cargador, cuyo principal también va, se imprime dentro de la laptop.
+    expect(vinculos()).toHaveLength(2)
+    const laptop = vinculos().find(v => v.asset_id === LAPTOP)!
+    expect(laptop).toMatchObject({ solicitud_id: s.id, empresa_id: MPL, tipo: 'devolucion' })
+    expect(laptop.datos).toMatchObject({
+      tipo: 'laptop', marca: 'Lenovo', modelo: 'V15 G4', serie: 'PF9XB5A31278', etiquetaIt: 'IT-001',
+      condicion: 'buena', asignadoEl: '2026-10-01', accesorios: ['Dell Cargador 65W'],
+    })
+    const cargador = vinculos().find(v => v.asset_id === CARGADOR)!
+    expect(cargador).toMatchObject({ tipo: 'devolucion' })
+    expect(cargador.datos).toMatchObject({ serie: 'CG1', asignadoEl: '2026-10-02', accesorioDe: LAPTOP })
+
+    expect(bd.enviar).toHaveBeenCalledTimes(1)
+    const correo = bd.enviar.mock.calls[0]![0] as { to: string; text: string }
+    expect(correo.to).toBe('ana.perez@gmail.com')
+    expect(JSON.stringify(bd.enviar.mock.calls)).not.toContain('ana@mpl.hn')
+    expect(correo.text).toContain('Devolución de equipos')
+  })
+
+  it('(b) sin correo personal válido: sin_correo, sin PDF ni solicitud, y nunca usa el corporativo', async () => {
+    liberar(LAPTOP)
+    for (const correoPersonal of [undefined, null, '', '   ', 'no-es-correo', 'ANA@mpl.hn']) {
+      tabla('employees')[0]!.correo_personal = correoPersonal
+      const r = await solicitarConstanciaDevolucion(CTX, ANA, [{ id: LAPTOP, asignadoEl: '2026-10-01' }])
+      expect(r).toEqual({ estado: 'sin_correo', mensaje: SIN_CORREO })
+    }
+    expect(constancias()).toEqual([])
+    expect(solicitudes()).toEqual([])
+    expect(vinculos()).toEqual([])
+    expect(bd.enviar).not.toHaveBeenCalled()
+  })
+
+  it('(c) sin texto activo de la constancia: error que pide cargarlo en Plantillas, aunque haya texto de la hoja', async () => {
+    tabla('rrhh_plantillas_documento').find(p => p.id === 'd1')!.activa = false
+    const r = await solicitarConstanciaDevolucion(CTX, ANA, [{ id: LAPTOP, asignadoEl: null }])
+    expect(r).toEqual({ estado: 'error', mensaje: SIN_TEXTO_DEV })
+    expect(constancias()).toEqual([])
+    expect(solicitudes()).toEqual([])
+  })
+
+  it('(d) equipos de otra empresa, inexistentes o retirados se descartan; sin ninguno válido, no_aplica', async () => {
+    const ctx = { email: 'carlos@mpl.hn', ambito: ambitoVarias([MPL, AISA]) }
+    tabla('assets').find(a => a.id === MONITOR)!.status = 'retired'
+    liberar(LAPTOP)
+    const r = await solicitarConstanciaDevolucion(ctx, ANA, [
+      { id: AJENO, asignadoEl: null }, { id: MONITOR, asignadoEl: null },
+      { id: 'no-existe', asignadoEl: null }, { id: LAPTOP, asignadoEl: '2026-10-01' },
+    ])
+    expect(r.estado).toBe('solicitado')
+    expect(de(r.solicitudId)).toEqual([LAPTOP])
+
+    for (const lista of [
+      [{ id: AJENO, asignadoEl: null }, { id: MONITOR, asignadoEl: null }, { id: 'no-existe', asignadoEl: null }],
+      [],
+    ]) {
+      expect((await solicitarConstanciaDevolucion(ctx, ANA, lista)).estado).toBe('no_aplica')
+    }
+    expect(constancias()).toHaveLength(1)
+  })
+
+  it('(e) solo la laptop no arrastra a su cargador; solo el cargador sale como equipo propio', async () => {
+    const r1 = await solicitarConstanciaDevolucion(CTX, ANA, [{ id: LAPTOP, asignadoEl: null }])
+    expect(de(r1.solicitudId)).toEqual([LAPTOP])
+    expect((vinculos().find(v => v.asset_id === LAPTOP)!.datos as { accesorios: string[] }).accesorios).toEqual([])
+
+    const r2 = await solicitarConstanciaDevolucion(CTX, BRUNO, [{ id: CARGADOR, asignadoEl: null }])
+    expect(r2.estado).toBe('solicitado')
+    const cargador = vinculos().find(v => v.solicitud_id === r2.solicitudId)!
+    expect(cargador.datos).not.toHaveProperty('accesorioDe')
+    expect(solicitud(r2.solicitudId).plantilla_nombre).toBe('Devolución de equipos: Accesorio Dell Cargador 65W (serie CG1)')
+  })
+
+  it('(f) una devolución pendiente de la misma persona se anula entera y sus otros equipos entran a la nueva', async () => {
+    const vieja = await solicitarConstanciaDevolucion(CTX, ANA, [
+      { id: LAPTOP, asignadoEl: '2026-10-01' }, { id: MONITOR, asignadoEl: '2026-09-15' },
+    ])
+    const deBruno = await solicitarConstanciaDevolucion(CTX, BRUNO, [{ id: LAPTOP, asignadoEl: null }])
+    const r = await solicitarConstanciaDevolucion(CTX, ANA, [{ id: LAPTOP, asignadoEl: '2026-10-01' }])
+    expect(r.estado).toBe('solicitado')
+    expect(solicitud(vieja.solicitudId).estado).toBe('anulada')
+    expect(solicitud(r.solicitudId).estado).toBe('pendiente')
+    // La de otra persona sobre el mismo equipo no se toca.
+    expect(solicitud(deBruno.solicitudId).estado).toBe('pendiente')
+    expect(de(r.solicitudId)).toEqual([LAPTOP, MONITOR].sort())
+    // El monitor conserva la fecha de asignación con la que se congeló.
+    const monitor = vinculos().find(v => v.solicitud_id === r.solicitudId && v.asset_id === MONITOR)!
+    expect((monitor.datos as { asignadoEl: string }).asignadoEl).toBe('2026-09-15')
+    expect(String(solicitud(r.solicitudId).plantilla_nombre)).toContain('y 1 más')
+  })
+
+  it('(f) al reemplazar, emitir sabe que cerró la anterior: si el alta falla, lo dice', async () => {
+    const vieja = await solicitarConstanciaDevolucion(CTX, ANA, [{ id: LAPTOP, asignadoEl: null }])
+    bd.falla.solicitud = true
+    const r = await solicitarConstanciaDevolucion(CTX, ANA, [{ id: LAPTOP, asignadoEl: null }])
+    expect(r.estado).toBe('error')
+    expect(r.mensaje).toContain('sin ningún enlace válido')
+    expect(solicitud(vieja.solicitudId).estado).toBe('anulada')
+    expect(constancias()).toHaveLength(1)
+  })
+
+  it('(g) una devolución FIRMADA previa del mismo equipo no bloquea: sale otra', async () => {
+    const firmada = await solicitarConstanciaDevolucion(CTX, ANA, [{ id: LAPTOP, asignadoEl: null }])
+    solicitud(firmada.solicitudId).estado = 'firmada'
+    const r = await solicitarConstanciaDevolucion(CTX, ANA, [{ id: LAPTOP, asignadoEl: null }])
+    expect(r.estado).toBe('solicitado')
+    expect(r.solicitudId).not.toBe(firmada.solicitudId)
+    expect(solicitud(firmada.solicitudId).estado).toBe('firmada')
+  })
+
+  it('(h) una hoja pendiente o firmada no cuenta como devolución viva', async () => {
+    const hoja = await solicitarHojaEquipos(CTX, ANA, [LAPTOP])
+    const r1 = await solicitarConstanciaDevolucion(CTX, ANA, [{ id: LAPTOP, asignadoEl: null }])
+    expect(r1.estado).toBe('solicitado')
+    expect(solicitud(hoja.solicitudId).estado).toBe('pendiente')
+
+    solicitud(hoja.solicitudId).estado = 'firmada'
+    const r2 = await solicitarConstanciaDevolucion(CTX, ANA, [{ id: LAPTOP, asignadoEl: null }])
+    expect(r2.estado).toBe('solicitado')
+    expect(solicitud(hoja.solicitudId).estado).toBe('firmada')
+  })
+
+  it('(h) una devolución no cuenta como cobertura de la hoja: la hoja del mismo equipo sigue emitiéndose', async () => {
+    const dev = await solicitarConstanciaDevolucion(CTX, ANA, [{ id: LAPTOP, asignadoEl: null }])
+    const hoja = await solicitarHojaEquipos(CTX, ANA, [LAPTOP])
+    expect(hoja.estado).toBe('solicitado')
+    expect(de(hoja.solicitudId)).toEqual([LAPTOP, CARGADOR].sort())
+    expect(vinculos().filter(v => v.solicitud_id === hoja.solicitudId).every(v => v.tipo === 'hoja')).toBe(true)
+    expect(solicitud(dev.solicitudId).estado).toBe('pendiente')
+
+    // Firmada tampoco bloquea la hoja; y con reenviar la devolución no se anula.
+    solicitud(dev.solicitudId).estado = 'firmada'
+    expect((await solicitarHojaEquipos(CTX, ANA, [MONITOR])).estado).toBe('solicitado')
+    const otra = await solicitarConstanciaDevolucion(CTX, ANA, [{ id: MONITOR, asignadoEl: null }])
+    await solicitarHojaEquipos(CTX, ANA, [MONITOR], { reenviar: true })
+    expect(solicitud(otra.solicitudId).estado).toBe('pendiente')
+  })
+
+  it('(h) la devolución pendiente de Ana no es una «hoja de otro titular» cuando el equipo pasa a Bruno', async () => {
+    const dev = await solicitarConstanciaDevolucion(CTX, ANA, [{ id: LAPTOP, asignadoEl: null }])
+    for (const id of [LAPTOP, CARGADOR]) tabla('assets').find(a => a.id === id)!.assigned_to_id = BRUNO
+    const hoja = await solicitarHojaEquipos(CTX, BRUNO, [LAPTOP])
+    expect(hoja.estado).toBe('solicitado')
+    expect(solicitud(dev.solicitudId).estado).toBe('pendiente')
+  })
+
+  it('(i) anularHojasPendientesDeEquipos no anula una devolución pendiente', async () => {
+    const dev = await solicitarConstanciaDevolucion(CTX, ANA, [{ id: LAPTOP, asignadoEl: null }])
+    const hoja = await solicitarHojaEquipos(CTX, ANA, [MONITOR])
+    await anularHojasPendientesDeEquipos(CTX, [LAPTOP, MONITOR])
+    expect(solicitud(dev.solicitudId).estado).toBe('pendiente')
+    expect(solicitud(hoja.solicitudId).estado).toBe('anulada')
+  })
+
+  it('(j) si no se pueden vincular los equipos: la solicitud nueva se anula y devuelve error', async () => {
+    bd.falla.vinculo = true
+    const r = await solicitarConstanciaDevolucion(CTX, ANA, [{ id: LAPTOP, asignadoEl: null }])
+    expect(r.estado).toBe('error')
+    expect(r.mensaje).toContain('constancia')
+    expect(solicitudes()[0]!.estado).toBe('anulada')
+  })
+
+  it('(k) una EXCEPCIÓN tras la subida: error sin lanzar y se borra el PDF subido', async () => {
+    bd.falla.lanzaLectura = true
+    const espia = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const r = await solicitarConstanciaDevolucion(CTX, ANA, [{ id: LAPTOP, asignadoEl: null }])
+    espia.mockRestore()
+    expect(r.estado).toBe('error')
+    expect(bd.borrados).toHaveLength(1)
+    expect(bd.borrados[0]).toMatch(/^rrhh-firmas\/devoluciones\//)
+    expect(constancias()).toEqual([])
+    expect(solicitudes()).toEqual([])
+  })
+
+  it('(k) nunca lanza: una excepción de la base o una entrada rara se vuelven un estado', async () => {
+    const espia = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect((await solicitarConstanciaDevolucion(CTX, ANA, null as unknown as [])).estado).toBe('no_aplica')
+    const filas = bd.filas
+    Object.defineProperty(bd.filas, 'employees', { get: () => { throw new Error('caída') }, configurable: true })
+    const r = await solicitarConstanciaDevolucion(CTX, ANA, [{ id: LAPTOP, asignadoEl: null }])
+    expect(r.estado).toBe('error')
+    expect(espia).toHaveBeenCalled()
+    espia.mockRestore()
+    delete (filas as Record<string, unknown>).employees
+  })
+
+  it('persona fuera del ámbito: error sin escribir', async () => {
+    const r = await solicitarConstanciaDevolucion({ email: 'carlos@mpl.hn', ambito: ambitoUna(AISA) }, ANA, [{ id: LAPTOP, asignadoEl: null }])
+    expect(r.estado).toBe('error')
+    expect(constancias()).toEqual([])
+    expect(solicitudes()).toEqual([])
+  })
+
+  it('la hoja sigue escribiendo tipo hoja en sus vínculos', async () => {
+    const r = await solicitarHojaEquipos(CTX, ANA, [LAPTOP])
+    expect(vinculos().filter(v => v.solicitud_id === r.solicitudId).map(v => v.tipo)).toEqual(['hoja', 'hoja'])
+  })
+})
