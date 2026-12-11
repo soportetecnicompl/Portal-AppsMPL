@@ -10,11 +10,31 @@ const m = vi.hoisted(() => ({
   role: 'admin_rrhh',
   ambito: null as unknown,
   falloGuard: null as Error | null,
+  fkEnBorrado: false,
+  intentosBorrado: 0,
   revalidatePath: vi.fn(),
 }))
 vi.mock('@/lib/supabase/server', async () => {
   const { supabaseFalso } = await import('../pulse/doble-supabase')
-  return { getSupabase: () => supabaseFalso }
+  // Como supabaseFalso, pero un DELETE sobre versiones puede fallar por la llave foránea (la carrera).
+  return {
+    getSupabase: () => ({
+      ...supabaseFalso,
+      from: (tabla: string) => {
+        const b = supabaseFalso.from(tabla)
+        if (tabla !== 'rrhh_eval_pregunta_versiones') return b
+        const borrar = b.delete.bind(b)
+        const then = b.then.bind(b)
+        let esBorrado = false
+        b.delete = () => { esBorrado = true; m.intentosBorrado++; return borrar() }
+        b.then = ((ok?: (r: unknown) => unknown, ko?: (e: unknown) => unknown) =>
+          esBorrado && m.fkEnBorrado
+            ? Promise.resolve({ data: null, error: { message: 'violates foreign key constraint', code: '23503' } }).then(ok, ko)
+            : then(ok, ko)) as typeof b.then
+        return b
+      },
+    }),
+  }
 })
 vi.mock('@/lib/rrhh/guard', () => ({
   ErrorRrhh: m.ErrorRrhh,
@@ -86,6 +106,8 @@ beforeEach(() => {
   m.role = 'admin_rrhh'
   m.ambito = ambitoUna(EMP) as Ambito
   m.falloGuard = null
+  m.fkEnBorrado = false
+  m.intentosBorrado = 0
   m.revalidatePath.mockClear()
 })
 
@@ -159,15 +181,34 @@ describe('guardarPreguntaBanco', () => {
     expect(doble.de('rrhh_eval_pregunta_versiones', 'delete')).toEqual([])
   })
 
-  it('guardarPreguntaBanco con cambio de texto sobre una versión que ningún ciclo usó actualiza la versión en el lugar (no crea otra)', async () => {
+  it('guardarPreguntaBanco con cambio de texto sobre una versión que ningún ciclo usó inserta la N+1 primero y retira la N sin uso', async () => {
     cargarPregunta({ enCiclo: false })
     const r = await a.guardarPreguntaBanco(PRE, { ...ENTRADA, texto: 'Comunica con mucha claridad' })
     expect(r).toEqual({ ok: true, id: PRE })
-    expect(doble.de('rrhh_eval_pregunta_versiones', 'insert')).toEqual([])
-    const cambios = doble.de('rrhh_eval_pregunta_versiones', 'update')
-    expect(cambios).toHaveLength(1)
-    expect(cambios[0]!.payload).toMatchObject({ texto: 'Comunica con mucha claridad' })
-    expect(cambios[0]!.filtros).toContain(`eq:id=${VER}`)
+    const ops = doble.escriturasHechas().filter(x => x.tabla === 'rrhh_eval_pregunta_versiones')
+    expect(ops.map(x => x.op)).toEqual(['insert', 'delete'])
+    expect(ops[0]!.payload).toMatchObject({ pregunta_id: PRE, version: 3, texto: 'Comunica con mucha claridad' })
+    expect(ops[1]!.filtros).toContain(`eq:id=${VER}`)
+    expect(doble.de('rrhh_eval_pregunta_versiones', 'update')).toEqual([])
+    // La comprobación de uso ocurre DESPUÉS del alta.
+    const orden = doble.peticiones.map(p => p.split(' ').slice(0, 2).join(' '))
+    expect(orden.indexOf('POST rrhh_eval_pregunta_versiones')).toBeLessThan(orden.indexOf('GET rrhh_eval_ciclo_preguntas'))
+  })
+
+  it('guardarPreguntaBanco: si un ciclo copió la N justo antes de borrarla, la llave foránea la conserva y la acción sigue ok', async () => {
+    cargarPregunta({ enCiclo: false })
+    m.fkEnBorrado = true
+    const r = await a.guardarPreguntaBanco(PRE, { ...ENTRADA, texto: 'Comunica con mucha claridad' })
+    expect(r).toEqual({ ok: true, id: PRE })
+    expect(doble.de('rrhh_eval_pregunta_versiones', 'insert')).toHaveLength(1)
+    expect(m.intentosBorrado).toBe(1)
+  })
+
+  it('guardarPreguntaBanco: si falla la lectura de uso en ciclos, no se borra nada', async () => {
+    cargarPregunta({ enCiclo: false })
+    doble.lecturas.set('rrhh_eval_ciclo_preguntas', { data: null, error: { message: 'boom' } })
+    await expect(a.guardarPreguntaBanco(PRE, { ...ENTRADA, texto: 'Otro texto' })).rejects.toThrow(/boom/)
+    expect(doble.de('rrhh_eval_pregunta_versiones', 'delete')).toEqual([])
   })
 
   it('guardarPreguntaBanco rechaza una pregunta de una sección de otra empresa', async () => {

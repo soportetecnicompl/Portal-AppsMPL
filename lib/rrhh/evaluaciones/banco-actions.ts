@@ -4,7 +4,7 @@ import type { Ambito } from '@/lib/empresas/ambito'
 import { ErrorRrhh, requireRrhhPerms, type ContextoRrhh } from '@/lib/rrhh/guard'
 import { puedeAdministrarEvaluaciones } from '@/lib/rrhh/permissions'
 import {
-  actualizarPreguntaEn, actualizarVersionEn, cambiarActivoPreguntaEn, cambiarActivoSeccion,
+  actualizarPreguntaEn, borrarVersionEn, cambiarActivoPreguntaEn, cambiarActivoSeccion,
   crearPreguntaEn, crearSeccionEn, crearVersionEn, getPreguntas, getSecciones, getVersiones,
   intercambiarOrden, MENSAJE_SECCION_REPETIDA, renombrarSeccionEn, versionesVigentes, versionUsadaPorCiclo,
   type FilaVersion,
@@ -23,9 +23,10 @@ import { validarPregunta, type EntradaPregunta, type TipoRespuesta } from './dom
  *
  * ── Versiones ──
  * Texto, redacción alternativa, tipo, niveles, obligatoria y «sin información» son el CONTENIDO y
- * viven en la versión. Si la versión vigente ya la copió algún ciclo, un cambio de contenido crea la
- * N+1 y deja la N intacta (lo ya respondido sigue siendo lo que se preguntó); si ningún ciclo la usó,
- * se corrige en el lugar. Sección, orden, a quién aplica y activo viven en la pregunta y no versionan.
+ * viven en la versión. Un cambio de contenido SIEMPRE inserta la N+1 primero; después, si ningún ciclo
+ * copió la N, se retira (la pregunta queda con una sola versión); si alguno la copió, se queda intacta
+ * (lo ya respondido sigue siendo lo que se preguntó). Nunca se reescribe una versión en el lugar: un
+ * ciclo que se abra a mitad de camino copiaría la N+1, y si copió la N la llave foránea impide borrarla. Sección, orden, a quién aplica y activo viven en la pregunta y no versionan.
  *
  * `entrada` llega de un cliente sin tipar: se convierte a la forma de `EntradaPregunta` ANTES de
  * `validarPregunta`, que lanza con niveles que no son lista o textos que no son texto.
@@ -210,11 +211,17 @@ export async function guardarPreguntaBanco(id: string | null, entrada: unknown):
   const cambioDeContenido = !contenidoIgual(vigente, e)
 
   if (cambioDeContenido) {
-    const enUso = await versionUsadaPorCiclo(g.ambito, vigente.id)
-    const error = enUso
-      ? await crearVersionEn(g.ambito, actual.empresa_id, id, vigente.version + 1, contenido)
-      : await actualizarVersionEn(g.ambito, vigente.id, contenido)
+    // Insertar primero: desde aquí cualquier ciclo que se abra copia la N+1 (la mayor). Después se
+    // mira si la N ya la usó un ciclo; si no, se retira. Editar la N en el lugar tenía una carrera:
+    // un ciclo que la copiara entre la comprobación y la escritura vería el texto cambiado.
+    const error = await crearVersionEn(g.ambito, actual.empresa_id, id, vigente.version + 1, contenido)
     if (error) return { ok: false, error }
+    // Si la lectura falla lanza: nunca se toma un error como "sin uso".
+    if (!(await versionUsadaPorCiclo(g.ambito, vigente.id))) {
+      // Si un ciclo la copió justo ahora, la llave foránea lo impide y la N se queda: está bien.
+      const borrado = await borrarVersionEn(g.ambito, vigente.id)
+      if (borrado.error) console.error('Evaluaciones: no se pudo retirar la versión anterior sin uso')
+    }
   }
   if (cambioDePregunta) {
     const error = await actualizarPreguntaEn(g.ambito, id, {

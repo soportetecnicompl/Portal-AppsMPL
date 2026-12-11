@@ -278,12 +278,17 @@ export async function actualizarPreguntaEn(ambito: Ambito, id: string, datos: Da
   return e === null ? null : traducir(e)
 }
 
-/** Corrige una versión que ningún ciclo usó todavía. */
-export async function actualizarVersionEn(ambito: Ambito, id: string, datos: DatosVersion): Promise<string | null> {
-  const e = await clienteConAmbito(ambito).escribir(
-    'rrhh_eval_pregunta_versiones', id, filaVersion(datos), 'Esa versión',
-  )
-  return e === null ? null : traducir(e)
+/**
+ * Borra una versión vieja que ningún ciclo usa. Devuelve `copiada: true` si la base lo impidió por la
+ * llave foránea (un ciclo la copió justo antes): en ese caso la versión se queda y no es un fallo.
+ */
+export async function borrarVersionEn(
+  ambito: Ambito, id: string,
+): Promise<{ error: string | null; copiada: boolean }> {
+  const r = await clienteConAmbito(ambito).borrarConCodigo('rrhh_eval_pregunta_versiones', id, 'Esa versión')
+  if (r.error === null) return { error: null, copiada: false }
+  if (r.codigo === '23503') return { error: null, copiada: true }
+  return { error: traducir(r.error), copiada: false }
 }
 
 /**
