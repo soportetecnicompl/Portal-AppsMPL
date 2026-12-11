@@ -4,6 +4,23 @@
 
 export type TipoProcesoChecklist = 'onboarding' | 'offboarding'
 
+export type TipoDocumentoTarea = 'pdf' | 'texto'
+
+const PREFIJO_LIBRE = 'libre_'
+
+/** ¿La tarea tiene documento configurado? texto → código libre_*; pdf (o sin tipo) → nombre o id legado. */
+export function tareaTieneDocumento(t: {
+  plantilla_firma_tipo?: string | null
+  plantilla_firma_nombre?: string | null
+  plantilla_firma_codigo?: string | null
+  plantilla_firma_id?: string | null
+}): boolean {
+  if (t.plantilla_firma_tipo === 'texto') {
+    return (t.plantilla_firma_codigo ?? '').startsWith(PREFIJO_LIBRE)
+  }
+  return Boolean((t.plantilla_firma_nombre ?? '').trim()) || Boolean(t.plantilla_firma_id)
+}
+
 export interface TareaFirmaChecklist {
   id: string
   tipo: TipoProcesoChecklist
@@ -15,11 +32,20 @@ export interface TareaFirmaChecklist {
   obligatoria: boolean
   bloqueaCierre: boolean
   activo: boolean
+  plantillaTipo: TipoDocumentoTarea
   plantillaNombre: string
+  plantillaCodigo: string
 }
 
 export interface NombreDelCatalogo {
   nombre: string
+  empresas: string[]
+  faltaEn: string[]
+}
+
+export interface TextoDelCatalogo {
+  codigo: string
+  titulo: string
   empresas: string[]
   faltaEn: string[]
 }
@@ -32,7 +58,9 @@ export interface EntradaTareaFirma {
   orden: number
   obligatoria: boolean
   bloqueaCierre: boolean
+  plantillaTipo: TipoDocumentoTarea
   plantillaNombre: string
+  plantillaCodigo: string
 }
 
 export const MAX_TITULO = 120
@@ -66,8 +94,18 @@ export function validarTareaFirma(
     return { ok: false, error: 'El orden debe ser un entero mayor o igual a cero.' }
   }
 
-  const plantillaNombre = typeof r.plantillaNombre === 'string' ? r.plantillaNombre.trim() : ''
-  if (!plantillaNombre) return { ok: false, error: 'Elige la plantilla de firma.' }
+  const plantillaTipo = r.plantillaTipo === undefined ? 'pdf' : r.plantillaTipo
+  if (plantillaTipo !== 'pdf' && plantillaTipo !== 'texto') return { ok: false, error: 'Tipo de documento inválido.' }
+
+  let plantillaNombre = ''
+  let plantillaCodigo = ''
+  if (plantillaTipo === 'pdf') {
+    plantillaNombre = typeof r.plantillaNombre === 'string' ? r.plantillaNombre.trim() : ''
+    if (!plantillaNombre) return { ok: false, error: 'Elige la plantilla de firma.' }
+  } else {
+    plantillaCodigo = typeof r.plantillaCodigo === 'string' ? r.plantillaCodigo.trim() : ''
+    if (!plantillaCodigo.startsWith(PREFIJO_LIBRE)) return { ok: false, error: 'Elige la plantilla de texto.' }
+  }
 
   return {
     ok: true,
@@ -79,7 +117,9 @@ export function validarTareaFirma(
       orden: r.orden,
       obligatoria: r.obligatoria === true,
       bloqueaCierre: r.bloqueaCierre === true,
+      plantillaTipo,
       plantillaNombre,
+      plantillaCodigo,
     },
   }
 }
