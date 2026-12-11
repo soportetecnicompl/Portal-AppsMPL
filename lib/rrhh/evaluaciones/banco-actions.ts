@@ -1,8 +1,8 @@
 'use server'
 import { revalidatePath } from 'next/cache'
 import type { Ambito } from '@/lib/empresas/ambito'
-import { ErrorRrhh, requireRrhhPerms, type ContextoRrhh } from '@/lib/rrhh/guard'
-import { puedeAdministrarEvaluaciones } from '@/lib/rrhh/permissions'
+import type { ContextoRrhh } from '@/lib/rrhh/guard'
+import { exigirAdministradorEvaluaciones } from './guard-evaluaciones'
 import {
   actualizarPreguntaEn, borrarVersionEn, cambiarActivoPreguntaEn, cambiarActivoSeccion,
   crearPreguntaEn, crearSeccionEn, crearVersionEn, getPreguntas, getSecciones, getVersiones,
@@ -37,7 +37,6 @@ import { validarPregunta, type EntradaPregunta, type TipoRespuesta } from './dom
 const RUTA = '/portales/rrhh'
 type Fallo = { ok: false; error: string }
 type Resultado<T = object> = ({ ok: true } & T) | Fallo
-const SIN_PERMISO: Fallo = { ok: false, error: 'Solo RRHH administra las evaluaciones' }
 const EN_CONSOLIDADO: Fallo = {
   ok: false,
   error: 'Elige una empresa: en el consolidado no se edita el banco de preguntas',
@@ -51,30 +50,10 @@ const NOMBRE_MAX = 80
 const TIPOS: readonly TipoRespuesta[] = ['niveles', 'escala5', 'texto']
 
 async function exigirAdministrador(): Promise<{ ok: true; ctx: ContextoRrhh; ambito: Ambito } | Fallo> {
-  let ctx: ContextoRrhh
-  try {
-    ctx = await requireRrhhPerms()
-  } catch (e) {
-    if (!(e instanceof ErrorRrhh)) throw e
-    switch (e.motivo) {
-      case 'no_autenticado':
-        return { ok: false, error: 'Tu sesión expiró: vuelve a iniciar sesión' }
-      case 'sin_acceso':
-        return SIN_PERMISO
-      case 'sin_vinculo':
-        return { ok: false, error: 'Tu usuario no está vinculado a un colaborador del padrón' }
-      case 'padron_excedido':
-      case 'sin_empresas':
-        return { ok: false, error: 'No se pudo comprobar tu acceso, inténtalo de nuevo' }
-      default: {
-        const _exhaustivo: never = e.motivo
-        return _exhaustivo
-      }
-    }
-  }
-  if (!puedeAdministrarEvaluaciones(ctx.perms.role)) return SIN_PERMISO
-  if (ctx.ambito.tipo === 'varias') return EN_CONSOLIDADO
-  return { ok: true, ctx, ambito: ctx.ambito }
+  const g = await exigirAdministradorEvaluaciones()
+  if (!g.ok) return g
+  if (g.ctx.ambito.tipo === 'varias') return EN_CONSOLIDADO
+  return { ok: true, ctx: g.ctx, ambito: g.ctx.ambito }
 }
 
 const esId = (id: unknown): id is string => typeof id === 'string' && UUID.test(id)
