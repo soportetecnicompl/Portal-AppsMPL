@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation'
 import { Plus, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cambiarActivaTareaFirma } from '@/lib/rrhh/checklist-firmas-actions'
-import type { NombreDelCatalogo, TareaFirmaChecklist, TipoProcesoChecklist } from '@/lib/rrhh/checklist-firmas'
+import { tareaTieneDocumento, type NombreDelCatalogo, type TareaFirmaChecklist, type TextoDelCatalogo, type TipoProcesoChecklist } from '@/lib/rrhh/checklist-firmas'
 import { DOCUMENTO_PERDIDO, FormularioTareaFirma, SIN_CONEXION } from './checklist-firmas-form'
 
 const PROCESOS: Array<{ tipo: TipoProcesoChecklist; titulo: string }> = [
@@ -19,14 +19,30 @@ const PROCESOS: Array<{ tipo: TipoProcesoChecklist; titulo: string }> = [
  * `editando` es el id de la tarea abierta, 'nueva' para el alta, o null. Los cambios no tocan los
  * procesos ya iniciados: por eso el aviso fijo.
  */
-export function ChecklistFirmas({ tareas, catalogo }: { tareas: TareaFirmaChecklist[]; catalogo: NombreDelCatalogo[] }) {
+export function ChecklistFirmas({ tareas, catalogo, textos }: {
+  tareas: TareaFirmaChecklist[]
+  catalogo: NombreDelCatalogo[]
+  textos: TextoDelCatalogo[]
+}) {
   const router = useRouter()
   const [editando, setEditando] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [ok, setOk] = useState<string | null>(null)
 
-  const enCatalogo = new Set(catalogo.map(n => n.nombre))
+  const pdfs = new Set(catalogo.map(n => n.nombre))
+  const titulos = new Map(textos.map(t => [t.codigo, t.titulo]))
+
+  /** Lo que se muestra del documento y si ya no existe en su catálogo. */
+  function documentoDe(t: TareaFirmaChecklist): { nombre: string; perdido: boolean } {
+    const tiene = tareaTieneDocumento({
+      plantilla_firma_tipo: t.plantillaTipo, plantilla_firma_nombre: t.plantillaNombre, plantilla_firma_codigo: t.plantillaCodigo,
+    })
+    if (t.plantillaTipo === 'texto') {
+      return { nombre: tiene ? (titulos.get(t.plantillaCodigo) ?? t.plantillaCodigo) : 'Sin documento', perdido: !titulos.has(t.plantillaCodigo) }
+    }
+    return { nombre: tiene ? t.plantillaNombre : 'Sin documento', perdido: !pdfs.has(t.plantillaNombre) }
+  }
 
   async function cambiarActiva(t: TareaFirmaChecklist) {
     if (ocupado) return
@@ -67,7 +83,7 @@ export function ChecklistFirmas({ tareas, catalogo }: { tareas: TareaFirmaCheckl
       {ok && <p className="text-sm text-ink-60" role="status">{ok}</p>}
 
       {editando === 'nueva' && (
-        <FormularioTareaFirma tarea={null} catalogo={catalogo}
+        <FormularioTareaFirma tarea={null} catalogo={catalogo} textos={textos}
           onCerrar={() => setEditando(null)} onGuardada={() => setOk('Tarea guardada.')} />
       )}
 
@@ -82,23 +98,25 @@ export function ChecklistFirmas({ tareas, catalogo }: { tareas: TareaFirmaCheckl
               <p className="px-4 py-4 text-sm text-ink-60">No hay tareas de firma en este proceso.</p>
             ) : (
               <ul className="divide-y divide-brand-10">
-                {delProceso.map(t => (
+                {delProceso.map(t => {
+                  const doc = documentoDe(t)
+                  return (
                   <li key={t.id} className="px-4 py-3">
                     {editando === t.id ? (
-                      <FormularioTareaFirma tarea={t} catalogo={catalogo}
+                      <FormularioTareaFirma tarea={t} catalogo={catalogo} textos={textos}
                         onCerrar={() => setEditando(null)} onGuardada={() => setOk('Tarea guardada.')} />
                     ) : (
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="min-w-0">
                           <p className="text-sm font-medium text-ink-100">{t.titulo}</p>
                           <p className="text-xs text-ink-60 mt-0.5">
-                            {t.plantillaNombre || 'Sin documento'}
+                            {doc.nombre}
                             {' · '}Orden {t.orden}
                             {' · '}{t.carril === 'it' ? 'IT' : 'RRHH'}
                             {' · '}{t.obligatoria ? 'Obligatoria' : 'Opcional'}
                             {t.bloqueaCierre ? ' · Bloquea el cierre' : ''}
                           </p>
-                          {!enCatalogo.has(t.plantillaNombre) && (
+                          {doc.perdido && (
                             <p className="mt-1 text-xs text-error-150 flex items-start gap-1.5">
                               <TriangleAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
                               {DOCUMENTO_PERDIDO}
@@ -122,7 +140,8 @@ export function ChecklistFirmas({ tareas, catalogo }: { tareas: TareaFirmaCheckl
                       </div>
                     )}
                   </li>
-                ))}
+                  )
+                })}
               </ul>
             )}
           </section>

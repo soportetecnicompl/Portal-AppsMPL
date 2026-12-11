@@ -34,7 +34,7 @@ hasta subir un PDF con **exactamente ese nombre** en Firmas → Plantillas.
 Al pedir la firma el sistema usa la versión **activa** del documento con ese nombre: subir una versión
 nueva no obliga a tocar la tarea.
 
-Las plantillas de **texto** todavía no se pueden usar en tareas (previsto en la parte 2c).
+Las plantillas de **texto** redactadas también se pueden usar en tareas: ver «Tarea con plantilla de texto».
 
 ## 2. Agregar o editar una tarea de firma
 
@@ -53,6 +53,26 @@ Notas:
   existe en el catálogo» y hay que elegir otro antes de guardar.
 - Si el título genera una clave que ya existe en ese proceso, la acción lo rechaza: cambia el título.
 - La **Descripción** es texto de referencia para la checklist: no se muestra dentro de cada proceso.
+
+## Tarea con plantilla de texto
+
+Además de un PDF subido, una tarea de firma puede apuntar a un **texto redactado** (los documentos
+«libre_*» de Firmas → Plantillas). En lugar de un PDF fijo, el sistema genera **un PDF por persona** con
+sus datos en el momento de pedir la firma.
+
+- **Cómo se crea:** en **Procesos → Checklist de firmas**, **Agregar tarea** (o **Editar**) y en el
+  selector «Documento» elige una opción del grupo **Textos redactados** (el grupo **PDF subidos** son
+  los de siempre). Si el texto no está en alguna empresa activa, aparece como
+  «Título (Falta en: Empresa A, Empresa B)».
+- **Si una empresa no tiene copia activa de ese texto:** en esa empresa la solicitud no se crea y la
+  tarea queda pendiente con el botón «Reemitir». Activa o crea el texto en esa empresa (Firmas →
+  Plantillas) y usa «Reemitir».
+- **Si el texto desaparece del catálogo:** la lista muestra «Este documento ya no existe en el catálogo»
+  y al editar hay que elegir otro documento antes de guardar.
+- **Antes de desplegar:** tiene que estar corrida la migración
+  `20261210200000_checklist_firma_texto.sql` (agrega el tipo y el código del documento a las tareas de
+  firma). Y las partes 2a y 2b (plantillas de texto y su generación) tienen que estar mergeadas antes
+  que esta.
 
 ## 3. Agregar una tarea de subida
 

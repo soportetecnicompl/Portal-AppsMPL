@@ -6,6 +6,7 @@ const m = vi.hoisted(() => ({
   rol: 'admin_rrhh' as string,
   tareas: vi.fn(),
   catalogo: vi.fn(),
+  textos: vi.fn(),
 }))
 
 vi.mock('@/lib/rrhh/guard', () => ({
@@ -14,6 +15,7 @@ vi.mock('@/lib/rrhh/guard', () => ({
 vi.mock('@/lib/rrhh/checklist-firmas-server', () => ({
   getTareasFirmaChecklist: (...a: unknown[]) => m.tareas(...a),
   getCatalogoNombres: (...a: unknown[]) => m.catalogo(...a),
+  getCatalogoTextos: (...a: unknown[]) => m.textos(...a),
 }))
 vi.mock('@/components/rrhh/checklist-firmas', () => ({ ChecklistFirmas: function ChecklistFirmas() { return null } }))
 vi.mock('@/components/migaja', () => ({ Migaja: function Migaja() { return null } }))
@@ -37,6 +39,8 @@ beforeEach(() => {
   m.rol = 'admin_rrhh'
   m.tareas.mockReset()
   m.catalogo.mockReset()
+  m.textos.mockReset()
+  m.textos.mockResolvedValue({ ok: true, textos: [{ codigo: 'libre_acta', titulo: 'Acta', empresas: [], faltaEn: [] }] })
   m.tareas.mockResolvedValue({ ok: true, tareas: [{ id: 't1' }] })
   m.catalogo.mockResolvedValue({ ok: true, nombres: [{ nombre: 'Reglamento', empresas: [], faltaEn: [] }] })
 })
@@ -47,6 +51,7 @@ describe('/portales/rrhh/procesos/checklist', () => {
     const arbol = await ChecklistPage()
     expect(m.tareas).not.toHaveBeenCalled()
     expect(m.catalogo).not.toHaveBeenCalled()
+    expect(m.textos).not.toHaveBeenCalled()
     expect(buscar(arbol, 'ChecklistFirmas')).toBeNull()
     expect(buscar(arbol, 'EstadoVacio')!.props).toMatchObject({
       titulo: 'Solo el administrador de RRHH puede editar la checklist',
@@ -57,6 +62,7 @@ describe('/portales/rrhh/procesos/checklist', () => {
     const arbol = await ChecklistPage()
     expect(buscar(arbol, 'ChecklistFirmas')!.props).toMatchObject({
       tareas: [{ id: 't1' }], catalogo: [{ nombre: 'Reglamento' }],
+      textos: [{ codigo: 'libre_acta' }],
     })
   })
 
@@ -73,5 +79,12 @@ describe('/portales/rrhh/procesos/checklist', () => {
     const arbol = await ChecklistPage()
     expect(buscar(arbol, 'ChecklistFirmas')).toBeNull()
     expect(JSON.stringify(arbol)).toContain('catálogo caído')
+  })
+
+  it('si falla la lectura de los textos muestra el error en un alert', async () => {
+    m.textos.mockResolvedValue({ ok: false, error: 'textos caídos' })
+    const arbol = await ChecklistPage()
+    expect(buscar(arbol, 'ChecklistFirmas')).toBeNull()
+    expect(JSON.stringify(arbol)).toContain('textos caídos')
   })
 })
