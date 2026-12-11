@@ -23,6 +23,7 @@
 
 import type { TipoAlcance } from './alcance'
 import {
+  puedeAdministrarEvaluaciones,
   puedePedirTramites,
   puedeResolverTramites,
   puedeVerAnalitica,
@@ -53,6 +54,8 @@ export interface OpcionesMenu {
   tramites?: boolean
   /** Incluye Mis trámites en el menú de gestión: quien `puedePedirTramites` (todos menos el auditor). */
   misTramites?: boolean
+  /** Incluye la entrada Evaluaciones: solo para quien `puedeAdministrarEvaluaciones` (admin_rrhh). */
+  evaluaciones?: boolean
 }
 
 const RAIZ = '/portales/rrhh'
@@ -186,6 +189,14 @@ function gestion(tipo: Exclude<TipoAlcance, 'propio'>, opciones: OpcionesMenu): 
     })
   }
 
+  // Evaluaciones 360: su propia sección, después de Clima, para no mover nada de lo anterior.
+  if (opciones.evaluaciones) {
+    secciones.push({
+      title: 'Evaluaciones',
+      items: [{ clave: 'evaluaciones', label: 'Evaluaciones', href: `${RAIZ}/evaluaciones` }],
+    })
+  }
+
   // Siempre, y siempre la última: después de Clima, igual que en el autoservicio.
   secciones.push(confidencial())
 
@@ -214,7 +225,7 @@ export function alcanceVe(tipo: TipoAlcance, clave: string, opciones: OpcionesMe
 }
 
 /**
- * Las opciones de menú que le tocan a un rol. El layout pasa estas mismas cuatro decisiones como
+ * Las opciones de menú que le tocan a un rol. El layout pasa estas mismas cinco decisiones como
  * props literales; esta función existe para el servidor del buscador, que no tiene layout, y un
  * test fija que ambas dicen lo mismo.
  */
@@ -224,5 +235,6 @@ export function opcionesDeRol(role: RrhhRole): OpcionesMenu {
     pulse: puedeVerResultadosPulse(role),
     tramites: puedeResolverTramites(role),
     misTramites: puedePedirTramites(role),
+    evaluaciones: puedeAdministrarEvaluaciones(role),
   }
 }

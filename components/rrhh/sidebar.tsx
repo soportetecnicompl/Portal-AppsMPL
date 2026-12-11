@@ -1,6 +1,6 @@
 'use client'
 import {
-  Activity, BarChart3, BookUser, CalendarDays, CalendarRange, ClipboardList, FileText, FolderTree, HeartPulse, Inbox, LayoutDashboard,
+  Activity, BarChart3, BookUser, CalendarDays, CalendarRange, ClipboardCheck, ClipboardList, FileText, FolderTree, HeartPulse, Inbox, LayoutDashboard,
   Library, Network, ShieldAlert, UserCheck, UserCircle, Users, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { PortalSidebar, type SeccionMenu } from '@/components/portal-sidebar'
@@ -36,6 +36,7 @@ const ICONOS: Record<string, LucideIcon> = {
   archivos: Library,
   analitica: BarChart3,
   pulse: Activity,
+  evaluaciones: ClipboardCheck,
   'mis-tramites': FileText,
   tramites: Inbox,
   casos: ShieldAlert,
@@ -52,9 +53,10 @@ export function seccionesDelMenu(p: {
   puedePulse: boolean
   puedeTramites: boolean
   puedeMisTramites: boolean
+  puedeEvaluaciones: boolean
 }): SeccionMenu[] {
-  const { alcance, puedeAnalitica, puedePulse, puedeTramites, puedeMisTramites } = p
-  return menuDeAlcance(alcance, { analitica: puedeAnalitica, pulse: puedePulse, tramites: puedeTramites, misTramites: puedeMisTramites }).map(s => ({
+  const { alcance, puedeAnalitica, puedePulse, puedeTramites, puedeMisTramites, puedeEvaluaciones } = p
+  return menuDeAlcance(alcance, { analitica: puedeAnalitica, pulse: puedePulse, tramites: puedeTramites, misTramites: puedeMisTramites, evaluaciones: puedeEvaluaciones }).map(s => ({
     title: s.title,
     // `?? Users` en vez de `!`: si mañana alguien agrega una entrada al menú y olvida el icono, el
     // menú aparece igual con un icono genérico. Quedarse sin menú por un icono sería absurdo.
@@ -79,6 +81,7 @@ export function RrhhSidebar({
   puedePulse,
   puedeTramites,
   puedeMisTramites,
+  puedeEvaluaciones,
   colapsadoInicial,
 }: {
   alcance: TipoAlcance
@@ -86,9 +89,10 @@ export function RrhhSidebar({
   puedePulse: boolean
   puedeTramites: boolean
   puedeMisTramites: boolean
+  puedeEvaluaciones: boolean
   colapsadoInicial: boolean
 }) {
-  const secciones = seccionesDelMenu({ alcance, puedeAnalitica, puedePulse, puedeTramites, puedeMisTramites })
+  const secciones = seccionesDelMenu({ alcance, puedeAnalitica, puedePulse, puedeTramites, puedeMisTramites, puedeEvaluaciones })
 
   return (
     <>
