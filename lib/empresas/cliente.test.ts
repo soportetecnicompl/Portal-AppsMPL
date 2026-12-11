@@ -44,6 +44,7 @@ class BuilderFalso {
   gte(c: string, v: string) { this.llamadas.push(`gte(${c},${v})`); return this }
   neq(c: string, v: string) { this.llamadas.push(`neq(${c},${v})`); return this }
   is(c: string, v: null) { this.llamadas.push(`is(${c},${v})`); return this }
+  not(c: string, op: string, v: unknown) { this.llamadas.push(`not(${c},${op},${v})`); return this }
   in(c: string, v: string[]) { this.llamadas.push(`in(${c},[${v.join('|')}])`); return this }
   order(columna: string, opciones?: { ascending?: boolean }) {
     this.llamadas.push(opciones ? `order(${columna},${JSON.stringify(opciones)})` : `order(${columna})`)
@@ -636,5 +637,61 @@ describe('db.borrarDonde', () => {
     builder = new BuilderFalso({ data: null, error: { message: 'boom' } })
     const db = clienteConAmbito(ambitoUna('e-1'))
     expect(await db.borrarDonde(ASSETS, { solicitud_id: 's-1' })).toBe('boom')
+  })
+})
+
+describe('db.borrarDonde con excepciones', () => {
+  const U1 = '11111111-1111-4111-8111-111111111111'
+  const U2 = '22222222-2222-4222-8222-222222222222'
+
+  it('conserva los ids pedidos con un not-in y sigue acotado por la derivación y el ámbito', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    expect(await db.borrarDonde(ASSETS, { asignacion_id: 'a-1' }, { columna: 'ciclo_pregunta_id', valores: [U1, U2] })).toBeNull()
+    expect(builder.llamadas).toEqual([
+      'delete()', 'eq(asignacion_id,a-1)', `not(ciclo_pregunta_id,in,(${U1},${U2}))`, 'eq(empresa_id,e-1)',
+    ])
+  })
+
+  it('con la lista vacía no excluye nada', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    await db.borrarDonde(ASSETS, { asignacion_id: 'a-1' }, { columna: 'ciclo_pregunta_id', valores: [] })
+    expect(builder.llamadas).toEqual(['delete()', 'eq(asignacion_id,a-1)', 'eq(empresa_id,e-1)'])
+  })
+
+  it('rechaza una columna de excepción ajena y valores que no son uuid, sin borrar', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    await expect(db.borrarDonde(ASSETS, { asignacion_id: 'a-1' }, { columna: 'estado', valores: [U1] } as never)).rejects.toThrow(/solo excluye/)
+    await expect(db.borrarDonde(ASSETS, { asignacion_id: 'a-1' }, { columna: 'ciclo_pregunta_id', valores: ['x),(y'] })).rejects.toThrow(/uuid/)
+    expect(builder.llamadas).toEqual([])
+  })
+})
+
+describe('db.upsertarDeDerivacion', () => {
+  it('hace un solo upsert DO UPDATE con la empresa pisada y el onConflict pedido', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    const e = await db.upsertarDeDerivacion(ASSETS, 'e-1',
+      [{ asignacion_id: 'a-1', ciclo_pregunta_id: 'q1', empresa_id: 'otra' }, { asignacion_id: 'a-1', ciclo_pregunta_id: 'q2' }],
+      { onConflict: 'asignacion_id,ciclo_pregunta_id' })
+    expect(e).toBeNull()
+    expect(builder.llamadas).toHaveLength(1)
+    expect(builder.llamadas[0]).toBe(`upsert(${JSON.stringify([
+      { asignacion_id: 'a-1', ciclo_pregunta_id: 'q1', empresa_id: 'e-1' },
+      { asignacion_id: 'a-1', ciclo_pregunta_id: 'q2', empresa_id: 'e-1' },
+    ])},{"onConflict":"asignacion_id,ciclo_pregunta_id"})`)
+  })
+
+  it('lanza si el onConflict no empieza por una columna de derivación o si una fila no trae al padre, y no escribe', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    await expect(db.upsertarDeDerivacion(ASSETS, 'e-1', [{ x: 1 }], { onConflict: 'id' })).rejects.toThrow(/columna de derivación/)
+    await expect(db.upsertarDeDerivacion(ASSETS, 'e-1',
+      [{ asignacion_id: 'a-1' }, { ciclo_pregunta_id: 'q' }], { onConflict: 'asignacion_id,ciclo_pregunta_id' })).rejects.toThrow(/asignacion_id/)
+    expect(builder.llamadas).toEqual([])
+  })
+
+  it('rechaza una empresa fuera del ámbito y no escribe con la lista vacía', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    expect(await db.upsertarDeDerivacion(ASSETS, 'e-2', [{ asignacion_id: 'a' }], { onConflict: 'asignacion_id' })).toMatch(/fuera de tu ámbito/)
+    expect(await db.upsertarDeDerivacion(ASSETS, 'e-1', [], { onConflict: 'asignacion_id' })).toBeNull()
+    expect(builder.llamadas).toEqual([])
   })
 })

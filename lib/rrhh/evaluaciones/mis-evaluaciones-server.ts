@@ -281,6 +281,19 @@ function armarAsignacion(
   }
 }
 
+/** Las asignaciones de UN ciclo donde la persona es la evaluadora (pedidas y vueltas a comprobar). */
+export async function leerMisAsignacionesDelCiclo(
+  ambito: Ambito, empresaId: string, yoId: string, cicloId: string,
+): Promise<FilaAsignacionMia[]> {
+  return (await leerTodo<FilaAsignacionMia>('tus asignaciones', (d, h) =>
+    clienteConAmbito(ambito).tabla('rrhh_eval_asignaciones', COLUMNAS_ASIGNACION)
+      .eq('ciclo_id', cicloId)
+      .eq('evaluador_id', yoId)
+      .order('id')
+      .range(d, h)))
+    .filter(a => a.evaluador_id === yoId && a.ciclo_id === cicloId && a.empresa_id === empresaId && alcanzaAEmpresa(ambito, a.empresa_id))
+}
+
 /**
  * «Mis evaluaciones»: el ciclo abierto de la empresa de la persona (o, si no hay, el cerrado más
  * reciente) y las asignaciones donde ELLA es la evaluadora.
@@ -314,13 +327,7 @@ export async function getMisEvaluaciones(email: string): Promise<MisEvaluaciones
     }
   }
 
-  const filas = (await leerTodo<FilaAsignacionMia>('tus asignaciones', (d, h) =>
-    clienteConAmbito(ambito).tabla('rrhh_eval_asignaciones', COLUMNAS_ASIGNACION)
-      .eq('ciclo_id', elegido.id)
-      .eq('evaluador_id', yoId)
-      .order('id')
-      .range(d, h)))
-    .filter(a => a.evaluador_id === yoId && a.ciclo_id === elegido.id && a.empresa_id === empresaId && alcanzaAEmpresa(ambito, a.empresa_id))
+  const filas = await leerMisAsignacionesDelCiclo(ambito, empresaId, yoId, elegido.id)
 
   const [personas, todas, respuestas] = await Promise.all([
     leerPersonas(ambito, empresaId, [yoId, ...filas.map(a => a.evaluado_id)]),
@@ -337,12 +344,23 @@ export async function getMisEvaluaciones(email: string): Promise<MisEvaluaciones
   return { ciclo, yo: { id: yoId, nombre: personas.get(yoId)?.nombre ?? '' }, asignaciones }
 }
 
+export interface AsignacionPropia extends CuestionarioDe {
+  yoId: string
+  empresaId: string
+  ambito: Ambito
+  /** Estado del ciclo en la base; con el `cierre` de `ciclo` decide `puedeResponder`. */
+  estadoCiclo: 'borrador' | 'abierto' | 'cerrado'
+}
+
 /**
- * El cuestionario de una asignación PROPIA, con sus preguntas (las copias del ciclo que aplican al
- * tipo, con su versión congelada) y lo que ya respondió. `null` si no existe, no es de esta persona
- * o es de otra empresa: no se distingue para no revelar qué ids existen.
+ * Carga una asignación PROPIA con su cuestionario, o `null` si no existe, no es de esta persona o es
+ * de otra empresa: no se distingue para no revelar qué ids existen. Es la base común de
+ * `getCuestionario` y del guard de titularidad de las acciones (`exigirMiAsignacion`): la titularidad
+ * se resuelve en un solo sitio. `conRespuestas: false` no lee `rrhh_eval_respuestas`.
  */
-export async function getCuestionario(email: string, asignacionId: string): Promise<CuestionarioDe | null> {
+export async function cargarAsignacionPropia(
+  email: string, asignacionId: string, opciones: { conRespuestas: boolean },
+): Promise<AsignacionPropia | null> {
   if (typeof asignacionId !== 'string' || !UUID.test(asignacionId)) return null
   const quien = await quienConsulta(email)
   if (!quien) return null
@@ -367,7 +385,9 @@ export async function getCuestionario(email: string, asignacionId: string): Prom
   const [personas, todas, respuestas] = await Promise.all([
     leerPersonas(ambito, empresaId, [fila.evaluado_id]),
     leerPreguntasDelCiclo(ambito, empresaId, elegido.id),
-    leerRespuestasPropias(ambito, empresaId, [fila.id]),
+    opciones.conRespuestas
+      ? leerRespuestasPropias(ambito, empresaId, [fila.id])
+      : Promise.resolve(new Map<string, RespuestaDada[]>()),
   ])
   const preguntas = preguntasDelTipo(todas, fila.tipo)
   const dadas = respuestas.get(fila.id) ?? []
@@ -377,5 +397,14 @@ export async function getCuestionario(email: string, asignacionId: string): Prom
     ciclo: cicloMio(elegido, fechaEnHonduras()),
     preguntas,
     respuestas: dadas,
+    yoId, empresaId, ambito,
+    estadoCiclo: elegido.estado,
   }
+}
+
+/** El cuestionario de una asignación PROPIA, con lo que ya respondió. `null` si no es de esta persona. */
+export async function getCuestionario(email: string, asignacionId: string): Promise<CuestionarioDe | null> {
+  const c = await cargarAsignacionPropia(email, asignacionId, { conRespuestas: true })
+  if (!c) return null
+  return { asignacion: c.asignacion, ciclo: c.ciclo, preguntas: c.preguntas, respuestas: c.respuestas }
 }

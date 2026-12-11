@@ -1,0 +1,228 @@
+'use server'
+import { revalidatePath } from 'next/cache'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
+import { mensajeSinFilas } from '@/lib/empresas/escritura'
+import { exigirMiAsignacion, type Fallo } from './mis-evaluaciones-guard'
+import { leerMisAsignacionesDelCiclo } from './mis-evaluaciones-server'
+import {
+  progreso, validarRespuesta, type PreguntaDelCuestionario, type RespuestaDada,
+} from './respuestas'
+
+/**
+ * Las acciones de QUIEN RESPONDE una evaluación 360: guardar una respuesta, enviar y editar lo enviado.
+ *
+ * ── Quién y dónde ──
+ * Las tres empiezan por `exigirMiAsignacion`: lo habilita SER el evaluador de la asignación (resuelto
+ * por el correo de la sesión), nunca un permiso, y el ciclo tiene que estar abierto. La empresa y la
+ * persona salen SIEMPRE de la sesión: el payload es `unknown`, se lee sin lanzar y solo se toman de
+ * él el id de la pregunta, el valor, `sinInfo` y el comentario; cualquier otra clave (`empresa_id`,
+ * `evaluador_id`, `asignacion_id`) se ignora.
+ *
+ * ── Validación ──
+ * Cada respuesta se valida contra la copia de la pregunta EN EL CICLO (su versión congelada), no
+ * contra el banco vigente. `guardarCambios` valida TODA la lista antes de escribir: una falla no deja
+ * nada a medias. Este archivo solo exporta acciones async: el guard y sus constantes viven en
+ * `mis-evaluaciones-guard.ts`.
+ */
+
+const RUTA = '/portales/rrhh'
+const revalidar = () => revalidatePath(RUTA, 'layout')
+
+type Resultado<T = object> = ({ ok: true } & T) | Fallo
+
+const YA_ENVIADA: Fallo = { ok: false, error: 'Esta evaluación ya se envió. Para cambiar tus respuestas usa «Editar»' }
+const NO_ENVIADA: Fallo = { ok: false, error: 'Solo puedes editar una evaluación que ya enviaste. Termina de responderla y envíala' }
+const ENTRADA_INVALIDA: Fallo = { ok: false, error: 'La respuesta no es válida' }
+const PREGUNTA_AJENA: Fallo = { ok: false, error: 'Esa pregunta no es de esta evaluación' }
+const TABLA = 'rrhh_eval_respuestas'
+const CONFLICTO = 'asignacion_id,ciclo_pregunta_id'
+
+interface EntradaRespuesta {
+  preguntaId: string
+  valor?: unknown
+  sinInfo?: unknown
+  comentario?: unknown
+}
+
+/** Una respuesta del payload, o `null` si no tiene la forma mínima. Nunca lanza. */
+function leerEntrada(x: unknown): EntradaRespuesta | null {
+  if (x === null || typeof x !== 'object' || Array.isArray(x)) return null
+  const { preguntaId, valor, sinInfo, comentario } = x as Record<string, unknown>
+  if (typeof preguntaId !== 'string' || preguntaId === '') return null
+  return { preguntaId, valor, sinInfo, comentario }
+}
+
+const aRespuestaDada = (preguntaId: string, r: { valor: number | null; sinInfo: boolean; comentario: string }): RespuestaDada =>
+  ({ preguntaId, valor: r.valor, sinInfo: r.sinInfo, comentario: r.comentario })
+
+const filaDe = (asignacionId: string, r: RespuestaDada) => ({
+  asignacion_id: asignacionId,
+  ciclo_pregunta_id: r.preguntaId,
+  valor: r.valor,
+  sin_info: r.sinInfo,
+  comentario: r.comentario,
+  updated_at: new Date().toISOString(),
+})
+
+/** Una respuesta vacía no se guarda: un comentario sin texto. */
+const esVacia = (p: PreguntaDelCuestionario, r: RespuestaDada) =>
+  p.tipo === 'texto' && r.comentario.trim().length === 0
+
+/**
+ * Guarda UNA respuesta (el autoguardado de la pantalla). Valida contra la copia del ciclo, hace upsert
+ * por (asignación, pregunta) y, en el primer guardado, pasa la asignación de `pendiente` a `en_curso`.
+ */
+export async function guardarRespuesta(
+  asignacionId: string,
+  entrada: unknown,
+): Promise<Resultado<{ respondidas: number; total: number }>> {
+  const propia = await exigirMiAsignacion(asignacionId, { conRespuestas: true })
+  if (!propia.ok) return propia
+  if (propia.asignacion.estado === 'enviada') return YA_ENVIADA
+
+  const dato = leerEntrada(entrada)
+  if (!dato) return ENTRADA_INVALIDA
+  const pregunta = propia.preguntas.find(p => p.id === dato.preguntaId)
+  if (!pregunta) return PREGUNTA_AJENA
+
+  const valida = validarRespuesta(pregunta, dato)
+  if (!valida.ok) return { ok: false, error: valida.error }
+  const nueva = aRespuestaDada(pregunta.id, valida.respuesta)
+  const previa = propia.respuestas.find(r => r.preguntaId === pregunta.id)
+
+  const db = clienteConAmbito(propia.ambito)
+  // Vaciar un comentario que ya existía sí se guarda (si no, el viejo quedaría); uno vacío que nunca
+  // existió no se escribe.
+  if (!esVacia(pregunta, nueva) || previa) {
+    const error = await db.upsertarDeDerivacion(
+      TABLA, propia.empresaId, [filaDe(propia.asignacion.id, nueva)], { onConflict: CONFLICTO },
+    )
+    if (error) return { ok: false, error: `No se pudo guardar: ${error}` }
+
+    // Solo la primera vez. La condición `estado = pendiente` va en el WHERE: si otro guardado se
+    // adelantó, no toca filas y no pasa nada (la respuesta ya quedó guardada).
+    if (propia.asignacion.estado === 'pendiente') {
+      const pasar = await db.escribir(
+        'rrhh_eval_asignaciones', propia.asignacion.id, { estado: 'en_curso' }, 'Tu evaluación', { estado: 'pendiente' },
+      )
+      if (pasar && pasar !== mensajeSinFilas('Tu evaluación')) {
+        console.error('Evaluaciones: no se pudo pasar la asignación a en curso:', pasar)
+      }
+    }
+  }
+
+  const todas = [...propia.respuestas.filter(r => r.preguntaId !== pregunta.id), nueva]
+  const p = progreso(propia.preguntas, todas)
+  revalidar()
+  return { ok: true, respondidas: p.respondidas, total: p.total }
+}
+
+/**
+ * Envía la evaluación. Exige todas las obligatorias respondidas y marca `enviada` con `enviada_el`
+ * condicionando el UPDATE al estado previo: un segundo envío (o un doble clic) no toca filas y se
+ * dice con claridad, sin duplicar nada. `pendientes` = cuántas asignaciones suyas siguen sin enviar.
+ */
+export async function enviarEvaluacion(asignacionId: string): Promise<Resultado<{ pendientes: number }>> {
+  const propia = await exigirMiAsignacion(asignacionId, { conRespuestas: true })
+  if (!propia.ok) return propia
+  const previo = propia.asignacion.estado
+  if (previo === 'enviada') return YA_ENVIADA
+
+  const p = progreso(propia.preguntas, propia.respuestas)
+  if (p.faltanObligatorias > 0) {
+    const n = p.faltanObligatorias
+    return {
+      ok: false,
+      error: n === 1
+        ? 'Te falta 1 pregunta obligatoria por responder'
+        : `Te faltan ${n} preguntas obligatorias por responder`,
+    }
+  }
+
+  const db = clienteConAmbito(propia.ambito)
+  const error = await db.escribir(
+    'rrhh_eval_asignaciones',
+    propia.asignacion.id,
+    { estado: 'enviada', enviada_el: new Date().toISOString() },
+    'Tu evaluación',
+    { estado: previo },
+  )
+  if (error) {
+    // Cero filas = el estado ya no era el que se leyó: casi seguro otro envío acaba de ocurrir.
+    if (error === mensajeSinFilas('Tu evaluación')) return YA_ENVIADA
+    return { ok: false, error: `No se pudo enviar: ${error}` }
+  }
+
+  // Ya quedó enviada: contar lo que falta no debe convertir el éxito en error.
+  let pendientes = 0
+  try {
+    const mias = await leerMisAsignacionesDelCiclo(propia.ambito, propia.empresaId, propia.yoId, propia.ciclo.id)
+    pendientes = mias.filter(a => a.id !== propia.asignacion.id && a.estado !== 'enviada').length
+  } catch (e) {
+    console.error('Evaluaciones: no se pudieron contar las pendientes:', e instanceof Error ? e.message : e)
+  }
+  revalidar()
+  return { ok: true, pendientes }
+}
+
+/**
+ * Edita una evaluación YA enviada (con el ciclo abierto). Recibe la lista COMPLETA de respuestas: valida
+ * todo antes de escribir (todas las obligatorias deben quedar respondidas), las reemplaza en UN solo
+ * upsert y borra, en UN solo borrado acotado por la asignación, las que ya no vienen (comentarios
+ * vaciados). El estado y `enviada_el` no cambian.
+ */
+export async function guardarCambios(asignacionId: string, entrada: unknown): Promise<Resultado> {
+  const propia = await exigirMiAsignacion(asignacionId, { conRespuestas: false })
+  if (!propia.ok) return propia
+  if (propia.asignacion.estado !== 'enviada') return NO_ENVIADA
+
+  if (!Array.isArray(entrada)) return ENTRADA_INVALIDA
+  const porPregunta = new Map(propia.preguntas.map(p => [p.id, p]))
+  const vistas = new Set<string>()
+  const finales: RespuestaDada[] = []
+
+  // 1. Validar TODA la lista: nada se escribe hasta que todas pasen.
+  for (const x of entrada) {
+    const dato = leerEntrada(x)
+    if (!dato) return ENTRADA_INVALIDA
+    const pregunta = porPregunta.get(dato.preguntaId)
+    if (!pregunta) return PREGUNTA_AJENA
+    if (vistas.has(pregunta.id)) return { ok: false, error: 'Hay una pregunta repetida en tus respuestas' }
+    vistas.add(pregunta.id)
+    const valida = validarRespuesta(pregunta, dato)
+    if (!valida.ok) return { ok: false, error: valida.error }
+    const r = aRespuestaDada(pregunta.id, valida.respuesta)
+    if (!esVacia(pregunta, r)) finales.push(r)
+  }
+
+  const p = progreso(propia.preguntas, finales)
+  if (p.faltanObligatorias > 0) {
+    const n = p.faltanObligatorias
+    return {
+      ok: false,
+      error: n === 1
+        ? 'Te falta 1 pregunta obligatoria por responder'
+        : `Te faltan ${n} preguntas obligatorias por responder`,
+    }
+  }
+
+  // 2. Un solo upsert con todo lo que queda, y después un solo borrado de lo que ya no viene. En ese
+  // orden: si el borrado fallara, sobra un comentario viejo, pero nunca se pierde lo nuevo.
+  const db = clienteConAmbito(propia.ambito)
+  const errUpsert = await db.upsertarDeDerivacion(
+    TABLA, propia.empresaId, finales.map(r => filaDe(propia.asignacion.id, r)), { onConflict: CONFLICTO },
+  )
+  if (errUpsert) return { ok: false, error: `No se pudieron guardar los cambios: ${errUpsert}` }
+
+  const errBorrado = await db.borrarDonde(
+    TABLA,
+    { asignacion_id: propia.asignacion.id },
+    { columna: 'ciclo_pregunta_id', valores: finales.map(r => r.preguntaId) },
+  )
+  if (errBorrado) {
+    return { ok: false, error: `Se guardaron tus respuestas, pero no se pudieron quitar las vaciadas: ${errBorrado}. Vuelve a guardar` }
+  }
+
+  revalidar()
+  return { ok: true }
+}

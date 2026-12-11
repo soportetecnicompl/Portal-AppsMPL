@@ -289,8 +289,48 @@ export interface ClienteConAmbito {
    * fuera del ámbito, esa escritura falla y la acción devuelve error: el éxito nunca depende de
    * este borrado.
    */
-  borrarDonde(nombre: TablaConEmpresa, condiciones: CondicionesDeDerivacion): Promise<string | null>
+  borrarDonde(
+    nombre: TablaConEmpresa,
+    condiciones: CondicionesDeDerivacion,
+    excepto?: ExcepcionDeBorrado,
+  ): Promise<string | null>
+
+  /**
+   * Upsert (`DO UPDATE`) de varias filas DERIVADAS de una fila padre ya comprobada, en UNA sola
+   * petición. Devuelve el mensaje de error, o null. Lista vacía: no escribe.
+   *
+   * ── Por qué existe, si `upsertarEnEmpresa` desaconseja el DO UPDATE ──
+   * Aquel verbo rechaza el `DO UPDATE` porque su clave de conflicto puede no incluir la empresa y una
+   * fila de OTRA empresa con la misma clave se sobrescribiría. Acá la clave de conflicto EMPIEZA por
+   * la columna del padre (`ColumnaDeDerivacion`, p. ej. `asignacion_id`), que es un uuid único de una
+   * sola empresa que el llamador ya leyó y comprobó con este mismo cliente. Eso, más tres frenos:
+   *
+   *  1. `onConflict` tiene que empezar por una `ColumnaDeDerivacion` (en el tipo y en ejecución).
+   *  2. TODAS las filas deben traer un valor no vacío en esa columna del padre.
+   *  3. La empresa es explícita y debe estar en el ámbito (`alcanzaAEmpresa`), y se PISA en cada fila.
+   *
+   * Es todo o nada: una petición, un solo upsert, así que una falla no deja filas a medias.
+   */
+  upsertarDeDerivacion(
+    nombre: TablaConEmpresa,
+    empresaId: string | null | undefined,
+    filas: Record<string, unknown>[],
+    opciones: { onConflict: string },
+  ): Promise<string | null>
 }
+
+/**
+ * Las columnas por las que `borrarDonde` puede EXCLUIR filas del borrado (las que se conservan). Cerrada
+ * como `COLUMNAS_DE_DERIVACION`. `ciclo_pregunta_id` es de las respuestas de una evaluación: al
+ * reemplazar todas las de una asignación, las que ya no vienen se borran y las demás se conservan.
+ */
+export const COLUMNAS_DE_EXCEPCION = ['ciclo_pregunta_id'] as const
+export type ExcepcionDeBorrado = Readonly<{
+  columna: (typeof COLUMNAS_DE_EXCEPCION)[number]
+  /** Ids (uuid) que NO se borran. Vacío: no se excluye nada. */
+  valores: readonly string[]
+}>
+const UUID_EXCEPCION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /**
  * Filtros `eq` EXTRA de una escritura acotada, para las que dependen del estado de la fila (el
@@ -311,7 +351,7 @@ export type Condiciones = Readonly<Record<string, string | null>>
  * evaluación en borrador dejó a medias (copias de preguntas y asignaciones): abrirlo lo limpia antes
  * de volver a generarlo (`lib/rrhh/evaluaciones/ciclos-server.ts`).
  */
-export const COLUMNAS_DE_DERIVACION = ['solicitud_id', 'incapacidad_id', 'tramite_id', 'ciclo_id'] as const
+export const COLUMNAS_DE_DERIVACION = ['solicitud_id', 'incapacidad_id', 'tramite_id', 'ciclo_id', 'asignacion_id'] as const
 export type ColumnaDeDerivacion = (typeof COLUMNAS_DE_DERIVACION)[number]
 export type CondicionesDeDerivacion = Readonly<Partial<Record<ColumnaDeDerivacion, string>>>
 
@@ -429,7 +469,29 @@ export function clienteConAmbito(ambito: Ambito): ClienteConAmbito {
       return errorDeEscrituraAcotada(r, sujeto)
     },
 
-    async borrarDonde(nombre, condiciones) {
+    async upsertarDeDerivacion(nombre, empresaId, filas, opciones) {
+      const claves = String(opciones?.onConflict ?? '').split(',').map(c => c.trim())
+      const padre = claves[0] ?? ''
+      if (!(COLUMNAS_DE_DERIVACION as readonly string[]).includes(padre)) {
+        throw new Error(
+          `upsertarDeDerivacion('${nombre}') exige que onConflict empiece por una columna de derivación (${COLUMNAS_DE_DERIVACION.join(', ')})`,
+        )
+      }
+      const empresa = (empresaId ?? '').trim()
+      if (!empresa) return `Falta la empresa de la fila para escribir en '${nombre}'`
+      if (!alcanzaAEmpresa(ambito, empresa)) return `La empresa ${empresa} está fuera de tu ámbito`
+      if (filas.length === 0) return null
+      if (filas.some(f => typeof f[padre] !== 'string' || (f[padre] as string).trim() === '')) {
+        throw new Error(`upsertarDeDerivacion('${nombre}'): toda fila debe traer '${padre}'`)
+      }
+      const r = (await sb.from(nombre).upsert(
+        filas.map(f => ({ ...f, empresa_id: empresa })),
+        { onConflict: opciones.onConflict },
+      )) as unknown as { error: { message: string } | null }
+      return r.error?.message ?? null
+    },
+
+    async borrarDonde(nombre, condiciones, excepto) {
       // Un borrado en bloque no puede apoyarse en que el llamador se acuerde de rechazar el
       // consolidado: lanza como `insertar`.
       empresaParaEscribir(ambito)
@@ -444,10 +506,19 @@ export function clienteConAmbito(ambito: Ambito): ClienteConAmbito {
           `borrarDonde('${nombre}') solo acota por una columna de derivación (${COLUMNAS_DE_DERIVACION.join(', ')}), no por '${ajena}'`,
         )
       }
-      const r = (await aplicarAmbito(
-        conCondiciones(sb.from(nombre).delete(), condiciones as Condiciones),
-        ambito,
-      )) as unknown as { error: { message: string } | null }
+      const conservar = excepto && excepto.valores.length > 0 ? excepto : null
+      if (conservar) {
+        if (!(COLUMNAS_DE_EXCEPCION as readonly string[]).includes(conservar.columna)) {
+          throw new Error(`borrarDonde('${nombre}') solo excluye por ${COLUMNAS_DE_EXCEPCION.join(', ')}, no por '${conservar.columna}'`)
+        }
+        // Los valores van dentro de un filtro `in.(...)`: solo uuid, nada que cierre el paréntesis.
+        if (conservar.valores.some(v => typeof v !== 'string' || !UUID_EXCEPCION.test(v))) {
+          throw new Error(`borrarDonde('${nombre}'): los valores a conservar deben ser uuid`)
+        }
+      }
+      let consulta = conCondiciones(sb.from(nombre).delete(), condiciones as Condiciones)
+      if (conservar) consulta = consulta.not(conservar.columna, 'in', `(${conservar.valores.join(',')})`)
+      const r = (await aplicarAmbito(consulta, ambito)) as unknown as { error: { message: string } | null }
       return r.error?.message ?? null
     },
 
