@@ -141,6 +141,7 @@ export const TABLAS_CON_EMPRESA = [
   'rrhh_eval_ciclos',
   'rrhh_eval_ciclo_preguntas',
   'rrhh_eval_asignaciones',
+  'rrhh_eval_respuestas',
 ] as const
 
 /**
@@ -234,6 +235,7 @@ const IDENTIDAD_DE_LA_TABLA: Record<TablaConEmpresa, Identidad> = {
   rrhh_eval_ciclos: ID,
   rrhh_eval_ciclo_preguntas: ID,
   rrhh_eval_asignaciones: ID,
+  rrhh_eval_respuestas: ID,
 }
 
 /** La columna por la que se identifica una fila de la tabla, o LANZA si la tabla no tiene una. */
