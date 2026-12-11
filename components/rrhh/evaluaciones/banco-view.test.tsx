@@ -140,4 +140,71 @@ describe('BancoView', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Solo RRHH administra')
     expect(m.refresh).not.toHaveBeenCalled()
   })
+
+  it('Editar y Guardar manda la entrada exacta a guardarPreguntaBanco(id, entrada)', async () => {
+    render(<BancoView secciones={SECCIONES} />)
+    const p1 = screen.getByRole('listitem', { name: 'Comunica con claridad' })
+    await userEvent.click(within(p1).getByRole('button', { name: /^Editar/ }))
+    const form = within(p1).getByRole('form')
+    const texto = within(form).getByRole('textbox', { name: 'Texto de la pregunta' })
+    await userEvent.clear(texto)
+    await userEvent.type(texto, 'Comunica mejor')
+    await userEvent.click(within(form).getByRole('button', { name: 'Guardar' }))
+    expect(m.guardarPreguntaBanco).toHaveBeenCalledWith('p1', {
+      seccionId: 's1', texto: 'Comunica mejor', textoOtro: '', tipo: 'niveles', niveles: ['Nunca', 'A veces', 'Siempre'],
+      obligatoria: true, permiteSinInfo: false, aplicaAuto: true, aplicaLider: true, aplicaEquipo: false,
+    })
+    expect(m.refresh).toHaveBeenCalled()
+  })
+
+  it('Editar y Cancelar descarta sin llamar a la acción', async () => {
+    render(<BancoView secciones={SECCIONES} />)
+    const p1 = screen.getByRole('listitem', { name: 'Comunica con claridad' })
+    await userEvent.click(within(p1).getByRole('button', { name: /^Editar/ }))
+    await userEvent.click(within(p1).getByRole('button', { name: 'Cancelar' }))
+    expect(m.guardarPreguntaBanco).not.toHaveBeenCalled()
+    expect(within(p1).queryByRole('form')).not.toBeInTheDocument()
+  })
+
+  it('las acciones de sección llaman a moverSeccionBanco y activarSeccion', async () => {
+    render(<BancoView secciones={[...SECCIONES, { ...SECCIONES[0]!, id: 's2', nombre: 'Equipo', preguntas: [] }]} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Bajar sección Liderazgo' }))
+    expect(m.moverSeccionBanco).toHaveBeenCalledWith('s1', 'abajo')
+    await userEvent.click(screen.getByRole('button', { name: 'Subir sección Equipo' }))
+    expect(m.moverSeccionBanco).toHaveBeenCalledWith('s2', 'arriba')
+    await userEvent.click(screen.getByRole('button', { name: 'Desactivar sección Liderazgo' }))
+    expect(m.activarSeccion).toHaveBeenCalledWith('s1', false)
+  })
+
+  it('crear una sección llama a guardarSeccion(null, { nombre })', async () => {
+    render(<BancoView secciones={SECCIONES} />)
+    const form = screen.getByRole('form', { name: 'Nueva sección' })
+    await userEvent.type(within(form).getByRole('textbox', { name: 'Nombre de la sección' }), 'Comunicación')
+    await userEvent.click(within(form).getByRole('button', { name: 'Agregar sección' }))
+    expect(m.guardarSeccion).toHaveBeenCalledWith(null, { nombre: 'Comunicación' })
+    expect(m.refresh).toHaveBeenCalled()
+  })
+
+  it('Renombrar abre el campo con el nombre, Guardar llama a guardarSeccion(id, { nombre })', async () => {
+    render(<BancoView secciones={SECCIONES} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Renombrar sección Liderazgo' }))
+    const campo = screen.getByRole('textbox', { name: 'Nuevo nombre de la sección' })
+    expect(campo).toHaveValue('Liderazgo')
+    await userEvent.clear(campo)
+    await userEvent.type(campo, 'Liderazgo y mando')
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+    expect(m.guardarSeccion).toHaveBeenCalledWith('s1', { nombre: 'Liderazgo y mando' })
+    expect(m.refresh).toHaveBeenCalled()
+  })
+
+  it('Renombrar muestra el error de la acción y Cancelar descarta', async () => {
+    m.guardarSeccion.mockResolvedValue({ ok: false, error: 'Ya existe una sección con ese nombre' })
+    render(<BancoView secciones={SECCIONES} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Renombrar sección Liderazgo' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Ya existe una sección')
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+    expect(screen.queryByRole('textbox', { name: 'Nuevo nombre de la sección' })).not.toBeInTheDocument()
+    expect(m.refresh).not.toHaveBeenCalled()
+  })
 })

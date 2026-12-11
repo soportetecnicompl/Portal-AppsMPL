@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { alcanzaAEmpresa } from '@/lib/empresas/ambito'
+import { alcanzaAEmpresa, esConsolidado } from '@/lib/empresas/ambito'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { puedeAdministrarEvaluaciones } from '@/lib/rrhh/permissions'
 import { destinoDePortada } from '@/lib/rrhh/portada'
@@ -35,7 +35,7 @@ export default async function EvaluacionesPage() {
           Banco de preguntas
         </Link>
       </header>
-      <CiclosView ciclos={ciclos} empresas={delAmbito} />
+      <CiclosView ciclos={ciclos} empresas={delAmbito} consolidado={esConsolidado(ambito)} />
     </div>
   )
 }

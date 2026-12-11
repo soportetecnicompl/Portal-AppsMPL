@@ -34,6 +34,7 @@ export function BancoView({ secciones }: { secciones: SeccionDelBanco[] }) {
   const [editando, setEditando] = useState<string | null>(null)
   const [formNuevo, setFormNuevo] = useState(0)
   const [nombreSeccion, setNombreSeccion] = useState('')
+  const [renombrando, setRenombrando] = useState<{ id: string; nombre: string } | null>(null)
 
   function correr(accion: () => Promise<Resultado>, exito: string, alTerminar?: () => void) {
     if (isPending) return
@@ -79,10 +80,26 @@ export function BancoView({ secciones }: { secciones: SeccionDelBanco[] }) {
       {secciones.map((s, i) => (
         <div key={s.id} className={`border-b border-brand-10 ${s.activo ? '' : 'opacity-60'}`}>
           <div className="px-4 py-2 bg-page border-b border-brand-10 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-brand-100">
-              {s.nombre}{!s.activo && <span className="text-xs font-normal text-ink-60"> · Desactivada</span>}
-            </h3>
+            {renombrando?.id === s.id ? (
+              <form aria-label={`Renombrar sección ${s.nombre}`} className="flex flex-wrap items-center gap-1.5"
+                    onSubmit={e => {
+                      e.preventDefault()
+                      correr(() => guardarSeccion(s.id, { nombre: renombrando.nombre }), 'Sección renombrada', () => setRenombrando(null))
+                    }}>
+                <input aria-label="Nuevo nombre de la sección" className={`${INP} w-64`} value={renombrando.nombre} maxLength={120}
+                       onChange={e => setRenombrando({ id: s.id, nombre: e.target.value })} />
+                <Button type="submit" tamano="sm" cargando={isPending}>Guardar</Button>
+                <Button variante="terciario" tamano="sm" disabled={isPending} onClick={() => setRenombrando(null)}>Cancelar</Button>
+              </form>
+            ) : (
+              <h3 className="text-sm font-semibold text-brand-100">
+                {s.nombre}{!s.activo && <span className="text-xs font-normal text-ink-60"> · Desactivada</span>}
+              </h3>
+            )}
             <div className="flex gap-1.5">
+              <Button variante="secundario" tamano="sm" disabled={isPending}
+                      aria-label={`Renombrar sección ${s.nombre}`}
+                      onClick={() => setRenombrando({ id: s.id, nombre: s.nombre })}>Renombrar</Button>
               <Button variante="terciario" tamano="sm" disabled={isPending || i === 0}
                       aria-label={`Subir sección ${s.nombre}`}
                       onClick={() => correr(() => moverSeccionBanco(s.id, 'arriba'), 'Sección movida')}>Subir</Button>

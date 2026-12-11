@@ -26,6 +26,7 @@ import type { SeccionDelBanco } from './banco-server'
 
 export interface CicloResumen {
   id: string
+  empresaId: string
   nombre: string
   inicio: string
   cierre: string
@@ -123,6 +124,7 @@ export async function getCiclos(ambito: Ambito): Promise<CicloResumen[]> {
   }
   return ciclos.map(c => ({
     id: c.id,
+    empresaId: c.empresa_id,
     nombre: c.nombre,
     inicio: c.inicio,
     cierre: c.cierre,

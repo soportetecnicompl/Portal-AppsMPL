@@ -45,7 +45,7 @@ describe('getCiclos', () => {
     const r = await getCiclos(ambitoUna(EMP))
     expect(r.map(c => c.id)).toEqual(['c-borrador', 'c-nuevo', 'c-viejo'])
     expect(r[1]).toEqual({
-      id: 'c-nuevo', nombre: 'Ciclo c-nuevo', inicio: '2026-06-01', cierre: '2099-12-31', estado: 'abierto',
+      id: 'c-nuevo', empresaId: EMP, nombre: 'Ciclo c-nuevo', inicio: '2026-06-01', cierre: '2099-12-31', estado: 'abierto',
       abiertoEl: '2026-01-02T00:00:00Z', cerradoEl: null,
       asignaciones: { auto: 2, lider: 1, equipo: 1, enviadas: 2 },
     })
@@ -64,6 +64,7 @@ describe('getCiclos', () => {
     })
     const r = await getCiclos(ambitoVarias([EMP, OTRA]))
     expect(r.map(c => c.id)).toEqual(['b', 'a'])
+    expect(r.map(c => c.empresaId)).toEqual([OTRA, EMP])
   })
 
   it('getCiclos lanza si la base falla, en vez de devolver una lista vacía', async () => {

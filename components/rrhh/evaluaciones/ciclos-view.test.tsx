@@ -16,10 +16,10 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: m.refresh }) })
 
 const sin = { auto: 0, lider: 0, equipo: 0, enviadas: 0 }
 const CICLOS: CicloResumen[] = [
-  { id: 'c1', nombre: 'Ciclo 2026 S1', inicio: '2026-06-01', cierre: '2026-06-30', estado: 'borrador', abiertoEl: null, cerradoEl: null, asignaciones: sin },
-  { id: 'c2', nombre: 'Ciclo 2026 S2', inicio: '2026-11-01', cierre: '2026-12-15', estado: 'abierto', abiertoEl: '2026-11-01T10:00:00Z', cerradoEl: null,
+  { id: 'c1', empresaId: 'e1', nombre: 'Ciclo 2026 S1', inicio: '2026-06-01', cierre: '2026-06-30', estado: 'borrador', abiertoEl: null, cerradoEl: null, asignaciones: sin },
+  { id: 'c2', empresaId: 'e2', nombre: 'Ciclo 2026 S2', inicio: '2026-11-01', cierre: '2026-12-15', estado: 'abierto', abiertoEl: '2026-11-01T10:00:00Z', cerradoEl: null,
     asignaciones: { auto: 10, lider: 9, equipo: 20, enviadas: 12 } },
-  { id: 'c3', nombre: 'Ciclo 2025', inicio: '2025-06-01', cierre: '2025-06-30', estado: 'cerrado', abiertoEl: '2025-06-01T10:00:00Z', cerradoEl: '2025-07-01T10:00:00Z',
+  { id: 'c3', empresaId: 'e1', nombre: 'Ciclo 2025', inicio: '2025-06-01', cierre: '2025-06-30', estado: 'cerrado', abiertoEl: '2025-06-01T10:00:00Z', cerradoEl: '2025-07-01T10:00:00Z',
     asignaciones: { auto: 5, lider: 5, equipo: 8, enviadas: 18 } },
 ]
 const EMPRESAS = [{ id: 'e1', nombre: 'MPL Seguros' }, { id: 'e2', nombre: 'MPL Asesores' }]
@@ -119,5 +119,49 @@ describe('CiclosView', () => {
     await userEvent.click(within(form).getByRole('button', { name: 'Crear ciclo' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Elige al menos una empresa')
     expect(m.crearCiclo).not.toHaveBeenCalled()
+  })
+
+  it('crear en varias empresas manda el payload exacto', async () => {
+    render(<CiclosView ciclos={CICLOS} empresas={EMPRESAS} />)
+    const form = screen.getByRole('form', { name: 'Nuevo ciclo' })
+    await userEvent.type(within(form).getByRole('textbox', { name: 'Nombre del ciclo' }), 'Ciclo 2027')
+    await userEvent.type(within(form).getByLabelText('Inicio'), '2027-01-10')
+    await userEvent.type(within(form).getByLabelText('Cierre'), '2027-01-31')
+    await userEvent.click(within(form).getByRole('checkbox', { name: 'MPL Seguros' }))
+    await userEvent.click(within(form).getByRole('checkbox', { name: 'MPL Asesores' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Crear ciclo' }))
+    expect(m.crearCiclo).toHaveBeenCalledWith({
+      nombre: 'Ciclo 2027', inicio: '2027-01-10', cierre: '2027-01-31', empresaIds: ['e1', 'e2'],
+    })
+  })
+
+  it('el error de crearCiclo se muestra', async () => {
+    m.crearCiclo.mockResolvedValue({ ok: false, error: 'Elige una fecha de inicio válida' })
+    render(<CiclosView ciclos={CICLOS} empresas={EMPRESAS} />)
+    const form = screen.getByRole('form', { name: 'Nuevo ciclo' })
+    await userEvent.click(within(form).getByRole('checkbox', { name: 'MPL Seguros' }))
+    await userEvent.type(within(form).getByRole('textbox', { name: 'Nombre del ciclo' }), 'X')
+    await userEvent.click(within(form).getByRole('button', { name: 'Crear ciclo' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Elige una fecha de inicio válida')
+    expect(m.refresh).not.toHaveBeenCalled()
+  })
+
+  it('en consolidado muestra la empresa, sin botones de acción y con la indicación', () => {
+    render(<CiclosView ciclos={CICLOS} empresas={EMPRESAS} consolidado />)
+    expect(within(fila('Ciclo 2026 S1')).getByText(/MPL Seguros/)).toBeInTheDocument()
+    expect(within(fila('Ciclo 2026 S2')).getByText(/MPL Asesores/)).toBeInTheDocument()
+    for (const n of ['Ciclo 2026 S1', 'Ciclo 2026 S2', 'Ciclo 2025']) {
+      expect(within(fila(n)).queryAllByRole('button')).toHaveLength(0)
+    }
+    expect(within(fila('Ciclo 2026 S1')).getByText('Elige una empresa para abrir o cerrar este ciclo')).toBeInTheDocument()
+    expect(within(fila('Ciclo 2026 S2')).getByText('Elige una empresa para abrir o cerrar este ciclo')).toBeInTheDocument()
+  })
+
+  it('el texto de confirmar abrir no promete avisos', async () => {
+    render(<CiclosView ciclos={CICLOS} empresas={EMPRESAS} />)
+    await userEvent.click(within(fila('Ciclo 2026 S1')).getByRole('button', { name: 'Abrir ciclo' }))
+    const txt = vi.mocked(window.confirm).mock.calls[0]![0] as string
+    expect(txt).toContain('se generan las evaluaciones de cada persona')
+    expect(txt).not.toContain('se avisa')
   })
 })

@@ -24,7 +24,15 @@ type Resultado = { ok: true; aviso?: string } | { ok: false; error: string }
 
 const fecha = (iso: string) => iso.split('-').reverse().join('/')
 
-export function CiclosView({ ciclos, empresas }: { ciclos: CicloResumen[]; empresas: { id: string; nombre: string }[] }) {
+export function CiclosView({
+  ciclos, empresas, consolidado = false,
+}: {
+  ciclos: CicloResumen[]
+  empresas: { id: string; nombre: string }[]
+  /** El ámbito es el consolidado: se crea en varias empresas, pero abrir y cerrar piden una sola. */
+  consolidado?: boolean
+}) {
+  const nombreEmpresa = new Map(empresas.map(e => [e.id, e.nombre]))
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [aviso, setAviso] = useState<{ msg: string; ok: boolean } | null>(null)
@@ -92,7 +100,10 @@ export function CiclosView({ ciclos, empresas }: { ciclos: CicloResumen[]; empre
                   {c.nombre}
                   <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${e.clases}`}>{e.label}</span>
                 </p>
-                <p className="text-xs text-ink-60 mt-0.5">{fecha(c.inicio)} al {fecha(c.cierre)}</p>
+                <p className="text-xs text-ink-60 mt-0.5">
+                  {consolidado && nombreEmpresa.get(c.empresaId) && <>{nombreEmpresa.get(c.empresaId)} · </>}
+                  {fecha(c.inicio)} al {fecha(c.cierre)}
+                </p>
                 {c.estado !== 'borrador' && (
                   <p className="text-xs text-ink-60 mt-0.5">
                     {a.auto} autoevaluaciones · {a.lider} al líder · {a.equipo} al equipo · {a.enviadas} enviadas
@@ -100,13 +111,16 @@ export function CiclosView({ ciclos, empresas }: { ciclos: CicloResumen[]; empre
                 )}
               </div>
               <div className="flex flex-wrap gap-1.5 shrink-0">
-                {c.estado === 'borrador' && (
+                {consolidado && c.estado !== 'cerrado' && (
+                  <p className="text-xs text-ink-60 max-w-48">Elige una empresa para abrir o cerrar este ciclo</p>
+                )}
+                {!consolidado && c.estado === 'borrador' && (
                   <Button tamano="sm" disabled={isPending} onClick={() => {
-                    if (!window.confirm(`¿Abrir «${c.nombre}»? Se congelan las preguntas del banco y se avisa a quienes evalúan.`)) return
+                    if (!window.confirm(`¿Abrir «${c.nombre}»? Se congelan las preguntas del banco y se generan las evaluaciones de cada persona.`)) return
                     correr(() => abrirCiclo(c.id), 'Ciclo abierto')
                   }}>Abrir ciclo</Button>
                 )}
-                {c.estado === 'abierto' && (
+                {!consolidado && c.estado === 'abierto' && (
                   <>
                     <Button variante="secundario" tamano="sm" disabled={isPending}
                             onClick={() => correr(async () => {
