@@ -86,7 +86,7 @@ export function BancoView({ secciones }: { secciones: SeccionDelBanco[] }) {
                       e.preventDefault()
                       correr(() => guardarSeccion(s.id, { nombre: renombrando.nombre }), 'Sección renombrada', () => setRenombrando(null))
                     }}>
-                <input aria-label="Nuevo nombre de la sección" className={`${INP} w-64`} value={renombrando.nombre} maxLength={120}
+                <input aria-label="Nuevo nombre de la sección" className={`${INP} w-64`} value={renombrando.nombre} maxLength={80}
                        onChange={e => setRenombrando({ id: s.id, nombre: e.target.value })} />
                 <Button type="submit" tamano="sm" cargando={isPending}>Guardar</Button>
                 <Button variante="terciario" tamano="sm" disabled={isPending} onClick={() => setRenombrando(null)}>Cancelar</Button>
@@ -154,7 +154,7 @@ export function BancoView({ secciones }: { secciones: SeccionDelBanco[] }) {
       >
         <label className="text-xs text-ink-60 space-y-1 block">
           <span>Nombre de la sección</span>
-          <input aria-label="Nombre de la sección" className={`${INP} w-64`} value={nombreSeccion} maxLength={120}
+          <input aria-label="Nombre de la sección" className={`${INP} w-64`} value={nombreSeccion} maxLength={80}
                  onChange={e => setNombreSeccion(e.target.value)} required />
         </label>
         <Button type="submit" tamano="sm" cargando={isPending}>Agregar sección</Button>

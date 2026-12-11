@@ -26,7 +26,8 @@ import { validarPregunta, type EntradaPregunta, type TipoRespuesta } from './dom
  * viven en la versión. Un cambio de contenido SIEMPRE inserta la N+1 primero; después, si ningún ciclo
  * copió la N, se retira (la pregunta queda con una sola versión); si alguno la copió, se queda intacta
  * (lo ya respondido sigue siendo lo que se preguntó). Nunca se reescribe una versión en el lugar: un
- * ciclo que se abra a mitad de camino copiaría la N+1, y si copió la N la llave foránea impide borrarla. Sección, orden, a quién aplica y activo viven en la pregunta y no versionan.
+ * ciclo que se abra a mitad de camino copiaría la N+1, y si copió la N la llave foránea impide
+ * borrarla. Sección, orden, a quién aplica y activo viven en la pregunta y no versionan.
  *
  * `entrada` llega de un cliente sin tipar: se convierte a la forma de `EntradaPregunta` ANTES de
  * `validarPregunta`, que lanza con niveles que no son lista o textos que no son texto.
@@ -186,7 +187,7 @@ export async function guardarPreguntaBanco(id: string | null, entrada: unknown):
   // 1. Lo que vive en la pregunta (nunca versiona). Cambiar de sección la manda al final de la nueva.
   const cambioDePregunta = actual.seccion_id !== e.seccionId || actual.aplica_auto !== e.aplicaAuto ||
     actual.aplica_lider !== e.aplicaLider || actual.aplica_equipo !== e.aplicaEquipo
-  // 2. El contenido: nueva versión solo si un ciclo ya copió la vigente.
+  // 2. El contenido: si cambia, SIEMPRE se inserta la N+1 y luego se retira la N si ningún ciclo la copió.
   const cambioDeContenido = !contenidoIgual(vigente, e)
 
   if (cambioDeContenido) {

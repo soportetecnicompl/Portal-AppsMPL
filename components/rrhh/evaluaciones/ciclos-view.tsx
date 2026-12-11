@@ -106,7 +106,7 @@ export function CiclosView({
                 </p>
                 {c.estado !== 'borrador' && (
                   <p className="text-xs text-ink-60 mt-0.5">
-                    {a.auto} autoevaluaciones · {a.lider} al líder · {a.equipo} al equipo · {a.enviadas} enviadas
+                    {a.auto} autoevaluaciones · {a.lider} al líder · {a.equipo} al equipo · {a.enviadas} enviadas (auto y equipo)
                   </p>
                 )}
               </div>

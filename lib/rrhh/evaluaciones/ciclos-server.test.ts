@@ -47,7 +47,7 @@ describe('getCiclos', () => {
     expect(r[1]).toEqual({
       id: 'c-nuevo', empresaId: EMP, nombre: 'Ciclo c-nuevo', inicio: '2026-06-01', cierre: '2099-12-31', estado: 'abierto',
       abiertoEl: '2026-01-02T00:00:00Z', cerradoEl: null,
-      asignaciones: { auto: 2, lider: 1, equipo: 1, enviadas: 2 },
+      asignaciones: { auto: 2, lider: 1, equipo: 1, enviadas: 1 },
     })
     expect(r[0]!.asignaciones).toEqual({ auto: 0, lider: 0, equipo: 0, enviadas: 0 })
     expect(r[2]!.asignaciones).toEqual({ auto: 1, lider: 0, equipo: 0, enviadas: 1 })
@@ -55,6 +55,19 @@ describe('getCiclos', () => {
     // Y se lo pide a la base con el ámbito.
     expect(doble.de('rrhh_eval_ciclos', 'select')[0]!.filtros).toContain(`eq:empresa_id=${EMP}`)
     expect(doble.de('rrhh_eval_asignaciones', 'select')[0]!.filtros).toContain(`eq:empresa_id=${EMP}`)
+  })
+
+  it('getCiclos no cuenta como enviadas las del líder (solo auto y equipo)', async () => {
+    doble.lecturas.set('rrhh_eval_ciclos', { data: [ciclo('c-1', '2026-06-01')], error: null })
+    doble.lecturas.set('rrhh_eval_asignaciones', {
+      data: [
+        asig('c-1', 'lider', 'enviada'), asig('c-1', 'lider', 'enviada'),
+        asig('c-1', 'auto', 'enviada'), asig('c-1', 'equipo', 'enviada'), asig('c-1', 'equipo', 'pendiente'),
+      ],
+      error: null,
+    })
+    const r = await getCiclos(ambitoUna(EMP))
+    expect(r[0]!.asignaciones).toEqual({ auto: 1, lider: 2, equipo: 2, enviadas: 2 })
   })
 
   it('getCiclos en un consolidado trae las de las empresas del ámbito', async () => {

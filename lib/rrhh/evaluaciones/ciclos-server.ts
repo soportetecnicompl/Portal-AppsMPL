@@ -14,11 +14,11 @@ import type { SeccionDelBanco } from './banco-server'
  * escriben SOLO con `clienteConAmbito`; cada lectura vuelve a filtrar en memoria con
  * `alcanzaAEmpresa` (doble cerrojo, como el banco).
  *
- * ── Abrir un ciclo es idempotente, no atómico ──
+ * ── Abrir un ciclo es reintentable, no atómico ──
  * Copiar las preguntas, insertar las asignaciones y marcar el ciclo `abierto` son tres escrituras
- * sin transacción entre ellas. Las dos primeras son upserts que ignoran lo ya insertado
- * (`ignoreDuplicates`) y la tercera va SIEMPRE al final, así que una falla a medias deja un
- * `borrador` con copias de más y reintentar converge sin duplicar nada.
+ * sin transacción entre ellas. La marca de `abierto` va SIEMPRE al final, así que una falla a medias
+ * deja un `borrador`. Al reintentar, abrir primero borra las copias y asignaciones que dejó el
+ * intento anterior en ese borrador (R5, `limpiarCicloEnBorrador`) y luego vuelve a insertarlo todo.
  *
  * ── Consola ──
  * Solo se registra el mensaje de la base, nunca ids ni nombres de personas.
@@ -119,7 +119,9 @@ export async function getCiclos(ambito: Ambito): Promise<CicloResumen[]> {
     if (!ids.has(x.ciclo_id) || !alcanzaAEmpresa(ambito, x.empresa_id)) continue
     const c = cuentas.get(x.ciclo_id) ?? { auto: 0, lider: 0, equipo: 0, enviadas: 0 }
     if (x.tipo === 'auto' || x.tipo === 'lider' || x.tipo === 'equipo') c[x.tipo]++
-    if (x.estado === 'enviada') c.enviadas++
+    // Las del líder NO se cuentan: mientras el ciclo está abierto nadie (ni RRHH) ve nada de las
+    // evaluaciones al líder, ni siquiera cuántas se enviaron.
+    if (x.estado === 'enviada' && x.tipo !== 'lider') c.enviadas++
     cuentas.set(x.ciclo_id, c)
   }
   return ciclos.map(c => ({
@@ -240,6 +242,11 @@ export async function crearCicloEn(
  * banco o el padrón cambiados mezclaría lo viejo con lo nuevo (la llave única es por versión, no por
  * pregunta, y sincronizar nunca borra). Cero filas es lo normal en la primera apertura.
  * Las asignaciones primero: no dependen de las copias, y si falla a medias se vuelve a limpiar.
+ *
+ * OJO (parte 2): borra por ciclo_id sin comprobar estado='borrador'. Dos aperturas simultáneas podrían
+ * hacer que la segunda borre las filas vivas de un ciclo que la primera acaba de abrir. La tabla de
+ * respuestas debe referenciar las asignaciones con ON DELETE RESTRICT; ver «Para la parte 2» en
+ * docs/operacion/evaluaciones-360-parte1.md.
  */
 export async function limpiarCicloEnBorrador(ambito: Ambito, cicloId: string): Promise<string | null> {
   const db = clienteConAmbito(ambito)

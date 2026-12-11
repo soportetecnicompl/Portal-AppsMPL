@@ -26,8 +26,9 @@ import { exigirAdministradorEvaluaciones } from './guard-evaluaciones'
  * Copia a `rrhh_eval_ciclo_preguntas` las preguntas activas de secciones activas (en su versión
  * vigente, con el nombre y el orden de la sección) y genera las asignaciones de los activos con
  * correo. Todos los rechazos (ya hay uno abierto, falta un tipo de pregunta, no es borrador) ocurren
- * ANTES de escribir nada; después las copias y las asignaciones son upserts que ignoran lo ya
- * insertado y la marca de `abierto` es lo ÚLTIMO, así que reintentar tras una falla no duplica nada.
+ * ANTES de escribir nada; después, si el ciclo en borrador trae restos de un intento anterior,
+ * primero se borran sus copias y asignaciones (R5), luego se vuelven a insertar, y la marca de
+ * `abierto` es lo ÚLTIMO, así que reintentar tras una falla no duplica nada.
  * La regla de uno abierto por empresa también la impone un índice único parcial en la base.
  *
  * `entrada` y los ids llegan de un cliente sin tipar: se leen defensivamente y nunca lanzan.

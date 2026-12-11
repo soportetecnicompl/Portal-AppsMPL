@@ -150,7 +150,7 @@ Con el selector en varias empresas (consolidado):
 - **Nadie recibe aviso.** Abrir un ciclo no manda correos ni notificaciones. Hasta la parte 2 nadie
   puede además contestar.
 - **Quien ingresa tarde o cambia de jefe no entra solo.** Hay que pulsar **Actualizar asignaciones**
-  en el ciclo abierto. La parte 2 hará que esto se llame automáticamente.
+  en el ciclo abierto. Está previsto que la parte 2 lo llame automáticamente.
 - **Cambiar de jefe no quita asignaciones.** Actualizar solo agrega: las asignaciones viejas se quedan.
 - Las evaluaciones y los ciclos de una empresa **nunca se mezclan** con los de otra.
 
@@ -196,9 +196,45 @@ registrado):
    dos niveles, aplicada a Auto, Líder y Equipo).
 2. En **Evaluaciones**, **crear** un ciclo de prueba con cierre en una fecha futura.
 3. **Abrirlo.** Debe decir «Ciclo abierto» y mostrar la cuenta de autoevaluaciones, al líder y al
-   equipo. Intentar abrir un segundo ciclo de la misma empresa debe rechazarse con «Ya hay un ciclo
-   abierto…».
-4. **Cerrarlo.** Debe quedar en Cerrado.
+   equipo.
+4. **Crear un segundo ciclo** de la misma empresa (queda en borrador) e intentar **abrirlo**: debe
+   rechazarse con «Ya hay un ciclo abierto…».
+5. **Cerrar** el primer ciclo. Debe quedar en Cerrado.
+6. **Borrar los ciclos de prueba** (ver abajo).
 
 Si la empresa tiene gente real activa y con correo, la prueba generará asignaciones reales (nadie las
 ve ni recibe aviso, pero quedan guardadas en el ciclo cerrado).
+
+#### Cómo quitar el ciclo de prueba
+
+En el SQL Editor, por cada ciclo de prueba:
+
+```sql
+delete from rrhh_eval_ciclos where id = '<id>';
+```
+
+Esto borra en cascada sus copias de preguntas y sus asignaciones. Conviene hacerlo porque en la parte 2
+las personas verán los ciclos cerrados: una evaluación de prueba sin contestar aparecería en su
+historial. La alternativa es hacer la prueba con una empresa de prueba y dejarla ahí.
+
+## Para la parte 2
+
+Notas para quien construya la parte 2 (respuestas y contestar).
+
+1. **Las respuestas sobre un líder se leen solo con consultas agregadas.** Esas consultas nunca
+   devuelven `asignacion_id`, `evaluador_id`, `enviada_el` ni marcas de tiempo por fila, y los
+   comentarios salen sin ids y **sin el orden en que se enviaron**. Si no, se podría deducir quién dijo qué.
+2. **El estado y `enviada_el` de las asignaciones `tipo='lider'` no se muestran nunca mientras el ciclo
+   está abierto**, ni siquiera a RRHH. Por eso `getCiclos` ya no cuenta las del líder en «enviadas».
+3. **La tabla de respuestas debe referenciar `rrhh_eval_asignaciones` con `ON DELETE RESTRICT`.**
+   `limpiarCicloEnBorrador` borra por `ciclo_id` sin comprobar que el estado sea `borrador`: dos
+   aperturas simultáneas podrían hacer que la segunda borre las filas vivas de un ciclo que la primera
+   acaba de abrir. Lo mejor es que «abrir» pase a ser una sola función/transacción de Postgres.
+4. **`employees(id)` es `ON DELETE CASCADE`** desde `evaluador_id` y `evaluado_id`: borrar de verdad a
+   un empleado borraría sus asignaciones (y sus respuestas, si estas también cascadean). La parte 2
+   debe decidir esto de forma explícita.
+5. **`sincronizarAsignaciones` se bloquea por completo** si algún tipo no tiene preguntas congeladas en
+   el ciclo. Debería insertar los tipos que sí tienen preguntas e informar de los demás. Importa en
+   cuanto la parte 2 lo llame automáticamente.
+6. **Las lecturas del banco** (`getSecciones`, `getPreguntas`, `getVersiones`) no están paginadas y
+   cortarían en silencio pasadas las 1000 filas.
