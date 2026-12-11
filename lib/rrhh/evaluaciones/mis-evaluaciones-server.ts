@@ -352,7 +352,11 @@ export async function getCuestionario(email: string, asignacionId: string): Prom
     .tabla('rrhh_eval_asignaciones', COLUMNAS_ASIGNACION)
     .eq('id', asignacionId)
     .eq('evaluador_id', yoId)
-  if (error) throw new Error(`No se pudo leer tu evaluación: ${error.message}`)
+  if (error) {
+    // Solo el mensaje, nunca ids. Sin lectura no hay cuestionario que mostrar: se trata como no encontrada.
+    console.error('Evaluaciones: no se pudo leer la asignación:', error.message)
+    return null
+  }
   const fila = ((data ?? []) as FilaAsignacionMia[])
     .find(a => a.id === asignacionId && a.evaluador_id === yoId && a.empresa_id === empresaId && alcanzaAEmpresa(ambito, a.empresa_id))
   if (!fila) return null

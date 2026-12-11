@@ -154,6 +154,21 @@ describe('getMisEvaluaciones', () => {
     expect(await getMisEvaluaciones('nadie@mpl.hn')).toEqual({ ciclo: null, yo: null, asignaciones: [] })
   })
 
+  it('getMisEvaluaciones sin ciclo abierto elige el cerrado más reciente', async () => {
+    escenario()
+    doble.lecturas.set('rrhh_eval_ciclos', {
+      data: [
+        ciclo({ id: 'viejo', nombre: 'Viejo', estado: 'cerrado', inicio: '2024-01-01', created_at: '2024-01-01T00:00:00Z' }),
+        ciclo({ id: CICLO, nombre: 'Reciente', estado: 'cerrado', inicio: '2025-01-01', created_at: '2025-01-01T00:00:00Z' }),
+        ciclo({ id: 'medio', nombre: 'Medio', estado: 'cerrado', inicio: '2024-06-01', created_at: '2024-06-01T00:00:00Z' }),
+      ],
+      error: null,
+    })
+    const r = await getMisEvaluaciones('yo@mpl.hn')
+    expect(r.ciclo!.nombre).toBe('Reciente')
+    expect(m.sincronizar).not.toHaveBeenCalled()
+  })
+
   it('getMisEvaluaciones con ciclo cerrado devuelve abierto: false', async () => {
     escenario({ ciclo: { estado: 'cerrado', cerrado_el: '2026-12-01T00:00:00Z' } })
     const r = await getMisEvaluaciones('yo@mpl.hn')
@@ -163,6 +178,15 @@ describe('getMisEvaluaciones', () => {
 })
 
 describe('getCuestionario', () => {
+  it('getCuestionario devuelve null y no lanza si la lectura de la asignación falla', async () => {
+    escenario()
+    doble.lecturas.set('rrhh_eval_asignaciones', { data: null, error: { message: 'caída' } })
+    const silencio = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await expect(getCuestionario('yo@mpl.hn', A1)).resolves.toBeNull()
+    silencio.mockRestore()
+    expect(doble.de('rrhh_eval_respuestas')).toEqual([])
+  })
+
   it('getCuestionario devuelve null para una asignación ajena y para una inexistente', async () => {
     escenario()
     doble.lecturas.set('rrhh_eval_asignaciones', {
@@ -249,20 +273,62 @@ describe('getCuestionario', () => {
 })
 
 describe('anonimato en la lectura de quien responde', () => {
-  const fuente = readFileSync(new URL('./mis-evaluaciones-server.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+  const asignacionesPedidas = () => doble.de('rrhh_eval_asignaciones', 'select')
+  const respuestasPedidas = () => doble.de('rrhh_eval_respuestas', 'select')
+  /** Los ids de `in:asignacion_id=[a|b]` de un select de respuestas. */
+  const idsPedidos = (filtros: string[]) => {
+    const f = filtros.find(x => x.startsWith('in:asignacion_id=['))
+    return f ? f.slice('in:asignacion_id=['.length, -1).split('|') : null
+  }
 
-  it('las lecturas de respuestas de tipo=lider nunca se piden con asignacion_id ni evaluador_id en el SELECT hacia pantallas de terceros: solo se consulta rrhh_eval_respuestas filtrando por la asignacion_id de una asignación ya comprobada como propia', () => {
-    // Cada consulta a rrhh_eval_respuestas filtra por asignacion_id en la misma cadena.
-    const consultas = [...fuente.matchAll(/'rrhh_eval_respuestas'[\s\S]{0,400}?(?=\n\s*\n|\n\s*(?:const|let|return|for|if|\}))/g)]
-    expect(consultas.length).toBeGreaterThan(0)
-    for (const c of consultas) expect(c[0]).toMatch(/\.(eq|in)\('asignacion_id'/)
-    // Ninguna consulta a respuestas pasa por la lista de asignaciones de otras personas: las
-    // asignaciones se piden siempre acotadas al evaluador (la persona que consulta).
-    const deAsignaciones = [...fuente.matchAll(/'rrhh_eval_asignaciones'[\s\S]{0,300}?\n\s*\n/g)]
-    expect(deAsignaciones.length).toBeGreaterThan(0)
-    for (const c of deAsignaciones) expect(c[0]).toMatch(/\.eq\('evaluador_id'/)
-    // Lo que sale hacia fuera nunca lleva el evaluador ni el id de asignación junto a respuestas.
-    expect(fuente).not.toMatch(/interface RespuestaDada[\s\S]*asignacionId/)
-    expect(fuente).not.toMatch(/from\(['"]rrhh_eval_respuestas/)
+  it('toda lectura de asignaciones de getMisEvaluaciones y de getCuestionario lleva el filtro evaluador_id de la persona de la sesión', async () => {
+    escenario()
+    await getMisEvaluaciones('yo@mpl.hn')
+    await getCuestionario('yo@mpl.hn', A2)
+    const lecturas = asignacionesPedidas()
+    expect(lecturas).toHaveLength(2)
+    for (const l of lecturas) expect(l.filtros).toContain('eq:evaluador_id=yo')
+    // La del cuestionario además pide solo esa asignación.
+    expect(lecturas[1]!.filtros).toContain(`eq:id=${A2}`)
+  })
+
+  it('toda lectura de respuestas lleva el filtro asignacion_id limitado a asignaciones ya comprobadas como propias', async () => {
+    escenario()
+    doble.lecturas.set('rrhh_eval_asignaciones', {
+      data: [asig(A1, 'auto', 'yo', 'yo'), asig(A2, 'lider', 'yo', 'jefe'), asig(AJENA, 'equipo', 'otro', 'yo')],
+      error: null,
+    })
+    await getMisEvaluaciones('yo@mpl.hn')
+    const lista = respuestasPedidas()
+    expect(lista.length).toBeGreaterThan(0)
+    for (const l of lista) {
+      const ids = idsPedidos(l.filtros)
+      expect(ids).not.toBeNull()
+      // Solo las propias; la ajena que el doble devolvió nunca se usa para leer respuestas.
+      expect(ids!.every(id => [A1, A2].includes(id))).toBe(true)
+    }
+
+    doble.reiniciar()
+    escenario()
+    await getCuestionario('yo@mpl.hn', A2)
+    const unica = respuestasPedidas()
+    expect(unica).toHaveLength(1)
+    expect(idsPedidos(unica[0]!.filtros)).toEqual([A2])
+    // El SELECT de respuestas no trae al evaluador.
+    expect(unica[0]!.columnas).not.toMatch(/evaluador/)
+  })
+
+  it('respaldo de código fuente: cada cadena sobre rrhh_eval_asignaciones filtra por evaluador_id y cada una sobre rrhh_eval_respuestas por asignacion_id', () => {
+    const fuente = readFileSync(new URL('./mis-evaluaciones-server.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+    // Cada `.tabla(...)` va desde su apertura hasta la siguiente `.tabla(` (o el final), sin ventana fija.
+    const trozos = fuente.split(/(?=\.tabla\(\s*['"])/).slice(1)
+    const de = (tabla: string) => trozos.filter(x => new RegExp(`^\\.tabla\\(\\s*['"]${tabla}['"]`).test(x))
+    const asignaciones = de('rrhh_eval_asignaciones')
+    const respuestas = de('rrhh_eval_respuestas')
+    expect(asignaciones.length).toBe(2)
+    expect(respuestas.length).toBe(1)
+    for (const c of asignaciones) expect(c).toMatch(/\.eq\(\s*['"]evaluador_id['"]/)
+    for (const c of respuestas) expect(c).toMatch(/\.(eq|in)\(\s*['"]asignacion_id['"]/)
+    expect(fuente).not.toMatch(/\.from\(\s*['"]rrhh_eval_respuestas/)
   })
 })
