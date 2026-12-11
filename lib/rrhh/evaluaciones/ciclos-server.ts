@@ -2,7 +2,7 @@ import 'server-only'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { alcanzaAEmpresa, type Ambito } from '@/lib/empresas/ambito'
 import { mensajeSinFilas } from '@/lib/empresas/escritura'
-import type { Asignacion, Persona, TipoEvaluacion } from './dominio'
+import { generarAsignaciones, tiposSinPreguntas, type Asignacion, type Persona, type TipoEvaluacion } from './dominio'
 import type { SeccionDelBanco } from './banco-server'
 
 /**
@@ -78,6 +78,23 @@ export const MENSAJE_YA_ABIERTO = 'Ya hay un ciclo abierto en esta empresa: cié
 export const MENSAJE_BANCO_CAMBIO = 'El banco de preguntas cambió mientras se abría el ciclo; vuelve a intentarlo.'
 export const MENSAJE_CICLO_CAMBIO = 'El ciclo cambió de estado mientras tanto: recarga e inténtalo de nuevo'
 export const SUJETO_CICLO = 'Ese ciclo'
+
+const PARA_EL_TIPO: Record<TipoEvaluacion, string> = {
+  auto: 'la autoevaluación',
+  lider: 'evaluar al líder',
+  equipo: 'evaluar al equipo',
+}
+/** El rechazo de abrir o sincronizar cuando a un tipo de asignación no le aplica ninguna pregunta. */
+export const mensajeSinPreguntasPara = (tipos: readonly TipoEvaluacion[]) =>
+  `No hay preguntas activas para ${PARA_EL_TIPO[tipos[0]!]}`
+
+/** Un rechazo de `sincronizarCiclo` con el mensaje ya listo para mostrar. Los fallos de la base lanzan otros errores. */
+export class ErrorSincronizacion extends Error {
+  constructor(mensaje: string) {
+    super(mensaje)
+    this.name = 'ErrorSincronizacion'
+  }
+}
 
 // ── Lecturas ─────────────────────────────────────────────────────────────────────
 
@@ -307,4 +324,38 @@ export async function marcarCerrado(ambito: Ambito, id: string): Promise<string 
     'rrhh_eval_ciclos', id, { estado: 'cerrado', cerrado_el: new Date().toISOString() }, SUJETO_CICLO, { estado: 'abierto' },
   )
   return e === null ? null : traducir(e, 'cerrar el ciclo')
+}
+
+/**
+ * Agrega a un ciclo ABIERTO las asignaciones que le faltan (alta posterior de una persona, cambio de
+ * líder). Solo agrega, nunca borra ni toca las existentes; reintentar no duplica (upsert que ignora
+ * duplicados). Es el núcleo de `sincronizarAsignaciones` (la acción del administrador, que pone su
+ * guard antes) y de «Mis evaluaciones» (que la corre con el ámbito de la empresa de la persona):
+ * por eso NO tiene guard de administrador, y por eso solo se importa desde código de servidor.
+ *
+ * Un rechazo esperado (ciclo inexistente, no abierto, tipo sin preguntas, escritura fallida) lanza
+ * `ErrorSincronizacion` con el mensaje para mostrar; quien llama decide si lo muestra o lo ignora.
+ */
+export async function sincronizarCiclo(ambito: Ambito, cicloId: string): Promise<{ nuevas: number }> {
+  const ciclo = (await getFilasCiclos(ambito)).find(c => c.id === cicloId)
+  if (!ciclo) throw new ErrorSincronizacion('Ese ciclo no existe')
+  if (ciclo.estado !== 'abierto') throw new ErrorSincronizacion('Solo se sincroniza un ciclo abierto')
+
+  const personas = await getParticipantes(ambito, ciclo.empresa_id)
+  const faltantes = asignacionesFaltantes(
+    generarAsignaciones(personas), await getAsignacionesDelCiclo(ambito, ciclo.id),
+  )
+  if (faltantes.length === 0) return { nuevas: 0 }
+
+  // Las preguntas del ciclo ya están congeladas: un tipo sin ninguna no se podría contestar.
+  const copiadas = await getPreguntasDelCiclo(ambito, ciclo.id)
+  const sinPreguntas = tiposSinPreguntas(
+    copiadas.map(p => ({ aplicaAuto: p.aplica_auto, aplicaLider: p.aplica_lider, aplicaEquipo: p.aplica_equipo })),
+    faltantes,
+  )
+  if (sinPreguntas.length > 0) throw new ErrorSincronizacion(mensajeSinPreguntasPara(sinPreguntas))
+
+  const error = await insertarAsignaciones(ambito, ciclo.empresa_id, ciclo.id, faltantes)
+  if (error) throw new ErrorSincronizacion(error)
+  return { nuevas: faltantes.length }
 }

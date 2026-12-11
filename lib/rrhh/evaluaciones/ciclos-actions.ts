@@ -5,9 +5,9 @@ import { fechaEnHonduras } from '@/lib/fechas'
 import type { ContextoRrhh } from '@/lib/rrhh/guard'
 import { getBanco } from './banco-server'
 import {
-  asignacionesFaltantes, copiarPreguntasAlCiclo, crearCicloEn, getAsignacionesDelCiclo, getFilasCiclos,
-  getParticipantes, getPreguntasDelCiclo, insertarAsignaciones, limpiarCicloEnBorrador, marcarAbierto, marcarCerrado,
-  MENSAJE_YA_ABIERTO, preguntasParaCopiar, type FilaCiclo,
+  copiarPreguntasAlCiclo, crearCicloEn, ErrorSincronizacion, getFilasCiclos, getParticipantes,
+  insertarAsignaciones, limpiarCicloEnBorrador, marcarAbierto, marcarCerrado, mensajeSinPreguntasPara,
+  MENSAJE_YA_ABIERTO, preguntasParaCopiar, sincronizarCiclo, type FilaCiclo,
 } from './ciclos-server'
 import { generarAsignaciones, tiposSinPreguntas, type TipoEvaluacion } from './dominio'
 import { exigirAdministradorEvaluaciones } from './guard-evaluaciones'
@@ -47,11 +47,6 @@ const CICLO_INEXISTENTE: Fallo = { ok: false, error: 'Ese ciclo no existe' }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const FECHA = /^(\d{4})-(\d{2})-(\d{2})$/
 const NOMBRE_MAX = 120
-const PARA_EL_TIPO: Record<TipoEvaluacion, string> = {
-  auto: 'la autoevaluación',
-  lider: 'evaluar al líder',
-  equipo: 'evaluar al equipo',
-}
 
 async function exigirAdministrador(): Promise<{ ok: true; ctx: ContextoRrhh } | Fallo> {
   return exigirAdministradorEvaluaciones()
@@ -80,7 +75,7 @@ const esFechaReal = (f: string) => {
 function sinPreguntasPara(
   tipos: TipoEvaluacion[],
 ): Fallo {
-  return { ok: false, error: `No hay preguntas activas para ${PARA_EL_TIPO[tipos[0]!]}` }
+  return { ok: false, error: mensajeSinPreguntasPara(tipos) }
 }
 
 export async function crearCiclo(
@@ -182,24 +177,14 @@ export async function sincronizarAsignaciones(id: string): Promise<Resultado<{ n
   const { ambito, ciclo } = c
   if (ciclo.estado !== 'abierto') return { ok: false, error: 'Solo se sincroniza un ciclo abierto' }
 
-  const personas = await getParticipantes(ambito, ciclo.empresa_id)
-  const faltantes = asignacionesFaltantes(
-    generarAsignaciones(personas), await getAsignacionesDelCiclo(ambito, ciclo.id),
-  )
-  if (faltantes.length === 0) return { ok: true, nuevas: 0 }
-
-  // Las preguntas del ciclo ya están congeladas: un tipo sin ninguna no se podría contestar.
-  const copiadas = await getPreguntasDelCiclo(ambito, ciclo.id)
-  const sinPreguntas = tiposSinPreguntas(
-    copiadas.map(p => ({ aplicaAuto: p.aplica_auto, aplicaLider: p.aplica_lider, aplicaEquipo: p.aplica_equipo })),
-    faltantes,
-  )
-  if (sinPreguntas.length > 0) return sinPreguntasPara(sinPreguntas)
-
-  const error = await insertarAsignaciones(ambito, ciclo.empresa_id, ciclo.id, faltantes)
-  if (error) return { ok: false, error }
-  revalidatePath(RUTA, 'layout')
-  return { ok: true, nuevas: faltantes.length }
+  try {
+    const { nuevas } = await sincronizarCiclo(ambito, ciclo.id)
+    if (nuevas > 0) revalidatePath(RUTA, 'layout')
+    return { ok: true, nuevas }
+  } catch (e) {
+    if (e instanceof ErrorSincronizacion) return { ok: false, error: e.message }
+    throw e
+  }
 }
 
 export async function cerrarCiclo(id: string): Promise<Resultado> {

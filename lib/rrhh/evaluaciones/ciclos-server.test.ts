@@ -7,7 +7,7 @@ vi.mock('@/lib/supabase/server', async () => {
   return { getSupabase: () => supabaseFalso }
 })
 
-const { getCiclos } = await import('./ciclos-server')
+const { getCiclos, sincronizarCiclo } = await import('./ciclos-server')
 
 const EMP = 'emp-mpl'
 const OTRA = 'emp-aisa'
@@ -83,5 +83,58 @@ describe('getCiclos', () => {
   it('getCiclos lanza si la base falla, en vez de devolver una lista vacía', async () => {
     doble.lecturas.set('rrhh_eval_ciclos', { data: null, error: { message: 'caída' } })
     await expect(getCiclos(ambitoUna(EMP))).rejects.toThrow()
+  })
+})
+
+describe('sincronizarCiclo', () => {
+  const emp = (id: string, jefe_id: string | null) => (
+    { id, jefe_id, email: `${id}@mpl.hn`, estado_laboral: 'activo', empresa_id: EMP }
+  )
+  const asignacion = (tipo: string, evaluador_id: string, evaluado_id: string) => (
+    { ciclo_id: 'c-1', empresa_id: EMP, tipo, estado: 'pendiente', evaluador_id, evaluado_id }
+  )
+  function escenario(estado = 'abierto') {
+    doble.lecturas.set('rrhh_eval_ciclos', { data: [ciclo('c-1', '2026-06-01', { estado })], error: null })
+    doble.lecturas.set('rrhh_eval_ciclo_preguntas', {
+      data: [{ ciclo_id: 'c-1', empresa_id: EMP, aplica_auto: true, aplica_lider: true, aplica_equipo: true }],
+      error: null,
+    })
+    doble.lecturas.set('rrhh_eval_asignaciones', {
+      data: [
+        asignacion('auto', 'A', 'A'), asignacion('auto', 'B', 'B'),
+        asignacion('lider', 'B', 'A'), asignacion('equipo', 'A', 'B'),
+      ],
+      error: null,
+    })
+    doble.lecturas.set('employees', { data: [emp('A', null), emp('B', 'A'), emp('C', 'A')], error: null })
+  }
+
+  it('sincronizarCiclo agrega las asignaciones faltantes, no toca las existentes y rechaza un ciclo no abierto', async () => {
+    escenario()
+    expect(await sincronizarCiclo(ambitoUna(EMP), 'c-1')).toEqual({ nuevas: 3 })
+    const altas = doble.de('rrhh_eval_asignaciones', 'upsert')
+    expect(altas).toHaveLength(1)
+    expect(altas[0]!.payload).toEqual([
+      { ciclo_id: 'c-1', tipo: 'auto', evaluador_id: 'C', evaluado_id: 'C', empresa_id: EMP },
+      { ciclo_id: 'c-1', tipo: 'lider', evaluador_id: 'C', evaluado_id: 'A', empresa_id: EMP },
+      { ciclo_id: 'c-1', tipo: 'equipo', evaluador_id: 'A', evaluado_id: 'C', empresa_id: EMP },
+    ])
+    // Solo agrega: ningún update ni delete.
+    expect(doble.escriturasHechas()).toHaveLength(1)
+
+    for (const estado of ['cerrado', 'borrador']) {
+      doble.reiniciar()
+      escenario(estado)
+      await expect(sincronizarCiclo(ambitoUna(EMP), 'c-1')).rejects.toThrow('Solo se sincroniza un ciclo abierto')
+      expect(doble.escriturasHechas()).toEqual([])
+    }
+  })
+
+  it('sincronizarCiclo no escribe nada si no hay faltantes y rechaza un ciclo de otra empresa', async () => {
+    escenario()
+    doble.lecturas.set('employees', { data: [emp('A', null), emp('B', 'A')], error: null })
+    expect(await sincronizarCiclo(ambitoUna(EMP), 'c-1')).toEqual({ nuevas: 0 })
+    expect(doble.escriturasHechas()).toEqual([])
+    await expect(sincronizarCiclo(ambitoUna(OTRA), 'c-1')).rejects.toThrow('Ese ciclo no existe')
   })
 })
