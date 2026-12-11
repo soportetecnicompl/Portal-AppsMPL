@@ -12,6 +12,7 @@ import {
   getPlantilla, getProceso, getProcesoAbierto, getRealidad, getTareas, type Proceso,
 } from './procesos-server'
 import { avisarOnboardingARrhh } from './avisos-server'
+import { tareaTieneDocumento } from './checklist-firmas'
 import { crearSolicitudFirma } from '@/lib/firma/actions'
 import type { EstadoLaboral } from './types'
 
@@ -85,6 +86,8 @@ async function asegurarChecklist(
       tipo_documento: p.tipo_documento,
       plantilla_firma_id: p.plantilla_firma_id,
       plantilla_firma_nombre: p.plantilla_firma_nombre,
+      plantilla_firma_tipo: p.plantilla_firma_tipo,
+      plantilla_firma_codigo: p.plantilla_firma_codigo,
     })),
     { onConflict: 'proceso_id,clave', ignoreDuplicates: true },
   )
@@ -114,12 +117,13 @@ async function pedirFirmasDelProceso(
   try {
     const db = clienteConAmbito(ambito)
     const { data, error } = await db
-      .tabla('rrhh_proceso_tareas', 'id,titulo,plantilla_firma_id,plantilla_firma_nombre')
+      .tabla('rrhh_proceso_tareas', 'id,titulo,plantilla_firma_id,plantilla_firma_nombre,plantilla_firma_tipo,plantilla_firma_codigo')
       .eq('proceso_id', procesoId)
       .eq('clase', 'firma')
     if (error) return [`No se pudieron leer las tareas de firma: ${error.message}`]
     const tareas = (data ?? []) as unknown as {
       id: string; titulo: string; plantilla_firma_id: string | null; plantilla_firma_nombre: string | null
+      plantilla_firma_tipo: string | null; plantilla_firma_codigo: string | null
     }[]
     if (tareas.length === 0) return []
 
@@ -131,7 +135,7 @@ async function pedirFirmasDelProceso(
 
     const avisos: string[] = []
     for (const t of tareas.filter(t => !yaPedidas.has(t.id))) {
-      if (!t.plantilla_firma_nombre && !t.plantilla_firma_id) {
+      if (!tareaTieneDocumento(t)) {
         avisos.push(`"${t.titulo}" no tiene un documento asignado: la firma no se pidió. Revisa la plantilla de tareas.`)
         continue
       }
