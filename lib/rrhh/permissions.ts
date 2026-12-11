@@ -166,6 +166,15 @@ export function puedeAdministrarPulse(role: RrhhRole): boolean {
 }
 
 /**
+ * Quién administra las evaluaciones 360: el banco de preguntas, los ciclos y las asignaciones.
+ * Solo admin_rrhh, a diferencia del Pulse: una evaluación nombra personas y lo que se pregunta
+ * y a quién fija cómo se las evalúa, así que no se abre al analista sin una decisión aparte.
+ */
+export function puedeAdministrarEvaluaciones(role: RrhhRole): boolean {
+  return role === 'admin_rrhh'
+}
+
+/**
  * Quién ve resultados del Pulse: RRHH (toda la empresa) y la jefatura (solo su equipo, y solo con 5
  * respuestas o más: eso lo decide resultados-server.ts con su alcance). El colaborador y el auditor
  * no ven resultados; responder no depende de esto.
