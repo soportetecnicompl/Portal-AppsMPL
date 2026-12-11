@@ -233,6 +233,22 @@ export async function crearCicloEn(
 }
 
 /**
+ * Borra lo que un intento anterior de abrir dejó en un ciclo en borrador: las copias de preguntas y
+ * las asignaciones. Mientras es borrador nadie pudo contestar nada, y sin esto un reintento con el
+ * banco o el padrón cambiados mezclaría lo viejo con lo nuevo (la llave única es por versión, no por
+ * pregunta, y sincronizar nunca borra). Cero filas es lo normal en la primera apertura.
+ * Las asignaciones primero: no dependen de las copias, y si falla a medias se vuelve a limpiar.
+ */
+export async function limpiarCicloEnBorrador(ambito: Ambito, cicloId: string): Promise<string | null> {
+  const db = clienteConAmbito(ambito)
+  for (const tabla of ['rrhh_eval_asignaciones', 'rrhh_eval_ciclo_preguntas'] as const) {
+    const error = await db.borrarDonde(tabla, { ciclo_id: cicloId })
+    if (error !== null) return traducir(error, 'limpiar el ciclo en borrador')
+  }
+  return null
+}
+
+/**
  * Copia las preguntas al ciclo. Si la base rechaza por llave foránea es que una versión se retiró
  * después de leer el banco (la editaron a mitad de camino): se dice con claridad y se puede reintentar.
  */

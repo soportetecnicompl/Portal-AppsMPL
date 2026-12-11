@@ -10,11 +10,30 @@ const m = vi.hoisted(() => ({
   role: 'admin_rrhh',
   ambito: null as unknown,
   falloGuard: null as Error | null,
+  falloUpsert: new Map<string, string>(),
   revalidatePath: vi.fn(),
 }))
 vi.mock('@/lib/supabase/server', async () => {
   const { supabaseFalso } = await import('../pulse/doble-supabase')
-  return { getSupabase: () => supabaseFalso }
+  // Como supabaseFalso, pero el UPSERT de una tabla puede fallar (la carrera con el banco, una caída);
+  // los borrados previos de lo que dejó un intento anterior no fallan.
+  return {
+    getSupabase: () => ({
+      ...supabaseFalso,
+      from: (tabla: string) => {
+        const b = supabaseFalso.from(tabla)
+        const upsert = b.upsert.bind(b)
+        const then = b.then.bind(b)
+        let esUpsert = false
+        b.upsert = ((...args: Parameters<typeof b.upsert>) => { esUpsert = true; return upsert(...args) }) as typeof b.upsert
+        b.then = ((ok?: (r: unknown) => unknown, ko?: (e: unknown) => unknown) =>
+          esUpsert && m.falloUpsert.has(tabla)
+            ? Promise.resolve({ data: null, error: { message: m.falloUpsert.get(tabla)! } }).then(ok, ko)
+            : then(ok, ko)) as typeof b.then
+        return b
+      },
+    }),
+  }
 })
 vi.mock('@/lib/rrhh/guard', () => ({
   ErrorRrhh: m.ErrorRrhh,
@@ -87,6 +106,7 @@ beforeEach(() => {
   m.role = 'admin_rrhh'
   m.ambito = ambitoUna(EMP) as Ambito
   m.falloGuard = null
+  m.falloUpsert.clear()
   m.revalidatePath.mockClear()
 })
 
@@ -260,7 +280,7 @@ describe('abrirCiclo', () => {
     cargarCiclo(ciclo())
     cargarBanco()
     equipoABC()
-    doble.escrituras.set('rrhh_eval_asignaciones', { data: null, error: { message: 'connection reset' } })
+    m.falloUpsert.set('rrhh_eval_asignaciones', 'connection reset')
 
     const primero = await a.abrirCiclo(CICLO)
     expect(primero.ok).toBe(false)
@@ -268,17 +288,18 @@ describe('abrirCiclo', () => {
     // La marca de abierto es la ÚLTIMA escritura: sin ella el ciclo sigue en borrador y se puede reintentar.
     expect(escritasEn('rrhh_eval_ciclos')).toEqual([])
 
-    doble.escrituras.delete('rrhh_eval_asignaciones')
+    m.falloUpsert.clear()
     const segundo = await a.abrirCiclo(CICLO)
     expect(segundo).toEqual({ ok: true, asignaciones: 7 })
 
     // Las dos pasadas escriben lo mismo y siempre con el upsert que ignora lo ya insertado.
-    const copias = doble.de('rrhh_eval_ciclo_preguntas')
+    // (Cada pasada empieza borrando lo que dejó la anterior; aquí se miran solo los upserts.)
+    const copias = doble.de('rrhh_eval_ciclo_preguntas', 'upsert')
     expect(copias).toHaveLength(2)
     expect(copias.every(c => c.op === 'upsert' && c.filtros.includes('ignoreDuplicates'))).toBe(true)
     expect(copias[0]!.payload).toEqual(copias[1]!.payload)
-    const altas = doble.de('rrhh_eval_asignaciones')
-    expect(altas.every(c => c.op === 'upsert' && c.filtros.includes('ignoreDuplicates'))).toBe(true)
+    const altas = doble.de('rrhh_eval_asignaciones', 'upsert')
+    expect(altas.every(c => c.filtros.includes('ignoreDuplicates'))).toBe(true)
     expect(altas[0]!.payload).toEqual(altas[altas.length - 1]!.payload)
     // Y solo después de todo, el ciclo pasa a abierto.
     const marcas = escritasEn('rrhh_eval_ciclos')
@@ -290,17 +311,80 @@ describe('abrirCiclo', () => {
     expect(orden[orden.length - 1]).toBe('rrhh_eval_ciclos:update')
   })
 
+  it('abrirCiclo en la primera apertura (sin nada que borrar) limpia con borrados acotados al ciclo y abre', async () => {
+    cargarCiclo(ciclo())
+    cargarBanco()
+    equipoABC()
+    expect(await a.abrirCiclo(CICLO)).toEqual({ ok: true, asignaciones: 7 })
+    const orden = doble.anotaciones.filter(x => x.op !== 'select').map(x => `${x.tabla}:${x.op}`)
+    expect(orden).toEqual([
+      'rrhh_eval_asignaciones:delete', 'rrhh_eval_ciclo_preguntas:delete',
+      'rrhh_eval_ciclo_preguntas:upsert', 'rrhh_eval_asignaciones:upsert', 'rrhh_eval_ciclos:update',
+    ])
+    for (const d of doble.anotaciones.filter(x => x.op === 'delete')) {
+      expect(d.filtros).toEqual(expect.arrayContaining([`eq:ciclo_id=${CICLO}`, `eq:empresa_id=${EMP}`]))
+    }
+  })
+
+  it('abrirCiclo reintentado con el banco y el padrón cambiados deja solo lo vigente: borra lo viejo antes de copiar y abre al final', async () => {
+    cargarCiclo(ciclo())
+    equipoABC()
+    doble.lecturas.set('rrhh_eval_secciones', { data: [seccion('s1')], error: null })
+    doble.lecturas.set('rrhh_eval_preguntas', { data: [pregunta('p1', 's1'), pregunta('p2', 's1', { orden: 4 })], error: null })
+    doble.lecturas.set('rrhh_eval_pregunta_versiones', { data: [version('v1', 'p1'), version('v2', 'p2')], error: null })
+    m.falloUpsert.set('rrhh_eval_asignaciones', 'connection reset')
+    expect((await a.abrirCiclo(CICLO)).ok).toBe(false)
+
+    // Antes del reintento: p1 tiene una versión nueva, p2 se desactiva y C deja de ser participante.
+    doble.reiniciar()
+    m.falloUpsert.clear()
+    cargarCiclo(ciclo())
+    cargarEquipo(emp('A', null), emp('B', 'A'), emp('C', 'A', { estado_laboral: 'inactivo' }))
+    doble.lecturas.set('rrhh_eval_secciones', { data: [seccion('s1')], error: null })
+    doble.lecturas.set('rrhh_eval_preguntas', {
+      data: [pregunta('p1', 's1'), pregunta('p2', 's1', { orden: 4, activo: false })], error: null,
+    })
+    doble.lecturas.set('rrhh_eval_pregunta_versiones', {
+      data: [version('v1', 'p1'), version('v1b', 'p1', { version: 2 }), version('v2', 'p2')], error: null,
+    })
+    expect(await a.abrirCiclo(CICLO)).toEqual({ ok: true, asignaciones: 4 })
+
+    const escrituras = doble.anotaciones.filter(x => x.op !== 'select')
+    const orden = escrituras.map(x => `${x.tabla}:${x.op}`)
+    expect(orden).toEqual([
+      'rrhh_eval_asignaciones:delete', 'rrhh_eval_ciclo_preguntas:delete',
+      'rrhh_eval_ciclo_preguntas:upsert', 'rrhh_eval_asignaciones:upsert', 'rrhh_eval_ciclos:update',
+    ])
+    expect(escrituras.filter(x => x.op === 'delete').every(x => x.filtros.includes(`eq:ciclo_id=${CICLO}`))).toBe(true)
+    // Solo el conjunto vigente: la versión nueva de p1, nada de p2, y nadie de C.
+    const copias = doble.de('rrhh_eval_ciclo_preguntas', 'upsert')[0]!.payload as { version_id: string }[]
+    expect(copias.map(c => c.version_id)).toEqual(['v1b'])
+    const filas = doble.de('rrhh_eval_asignaciones', 'upsert')[0]!.payload as { evaluador_id: string; evaluado_id: string }[]
+    expect(filas.some(f => f.evaluador_id === 'C' || f.evaluado_id === 'C')).toBe(false)
+  })
+
+  it('abrirCiclo rechazado (otro ciclo abierto, tipo sin preguntas, sin participantes) no borra nada', async () => {
+    cargarBanco()
+    equipoABC()
+    cargarCiclo(ciclo(), ciclo({ id: CICLO_ABIERTO, estado: 'abierto' }))
+    expect((await a.abrirCiclo(CICLO)).ok).toBe(false)
+    cargarCiclo(ciclo())
+    cargarBanco({ aplicaLider: false })
+    expect((await a.abrirCiclo(CICLO)).ok).toBe(false)
+    cargarBanco()
+    cargarEquipo()
+    expect((await a.abrirCiclo(CICLO)).ok).toBe(false)
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
   it('abrirCiclo explica que el banco cambió si la versión copiada se retiró a mitad de camino', async () => {
     cargarCiclo(ciclo())
     cargarBanco()
     equipoABC()
-    doble.escrituras.set('rrhh_eval_ciclo_preguntas', {
-      data: null,
-      error: { message: 'insert or update on table "rrhh_eval_ciclo_preguntas" violates foreign key constraint "rrhh_eval_ciclo_preguntas_version_id_fkey"' },
-    })
+    m.falloUpsert.set('rrhh_eval_ciclo_preguntas', 'insert or update on table "rrhh_eval_ciclo_preguntas" violates foreign key constraint "rrhh_eval_ciclo_preguntas_version_id_fkey"')
     const r = await a.abrirCiclo(CICLO)
     expect(r).toEqual({ ok: false, error: 'El banco de preguntas cambió mientras se abría el ciclo; vuelve a intentarlo.' })
-    expect(escritasEn('rrhh_eval_asignaciones')).toEqual([])
+    expect(escritasEn('rrhh_eval_asignaciones').every(w => w.op === 'delete')).toBe(true)
     expect(escritasEn('rrhh_eval_ciclos')).toEqual([])
   })
 

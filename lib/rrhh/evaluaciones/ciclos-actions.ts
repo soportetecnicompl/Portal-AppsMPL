@@ -6,7 +6,7 @@ import type { ContextoRrhh } from '@/lib/rrhh/guard'
 import { getBanco } from './banco-server'
 import {
   asignacionesFaltantes, copiarPreguntasAlCiclo, crearCicloEn, getAsignacionesDelCiclo, getFilasCiclos,
-  getParticipantes, getPreguntasDelCiclo, insertarAsignaciones, marcarAbierto, marcarCerrado,
+  getParticipantes, getPreguntasDelCiclo, insertarAsignaciones, limpiarCicloEnBorrador, marcarAbierto, marcarCerrado,
   MENSAJE_YA_ABIERTO, preguntasParaCopiar, type FilaCiclo,
 } from './ciclos-server'
 import { generarAsignaciones, tiposSinPreguntas, type TipoEvaluacion } from './dominio'
@@ -157,7 +157,11 @@ export async function abrirCiclo(id: string): Promise<Resultado<{ asignaciones: 
   const faltan = tiposSinPreguntas(preguntas, asignaciones)
   if (faltan.length > 0) return sinPreguntasPara(faltan)
 
-  // 2. Escrituras idempotentes; abrir es lo último.
+  // 2. Reconciliar: lo que dejó un intento anterior se borra (en borrador nada se pudo contestar),
+  //    para que un banco o un padrón que cambiaron no se mezclen con lo viejo. Luego las escrituras
+  //    idempotentes; abrir es lo último.
+  const errorLimpieza = await limpiarCicloEnBorrador(ambito, ciclo.id)
+  if (errorLimpieza) return { ok: false, error: errorLimpieza }
   const errorCopia = await copiarPreguntasAlCiclo(ambito, ciclo.empresa_id, ciclo.id, preguntas)
   if (errorCopia) return { ok: false, error: errorCopia }
   const errorAsignaciones = await insertarAsignaciones(ambito, ciclo.empresa_id, ciclo.id, asignaciones)

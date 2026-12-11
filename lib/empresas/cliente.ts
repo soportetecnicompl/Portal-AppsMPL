@@ -307,9 +307,11 @@ export type Condiciones = Readonly<Record<string, string | null>>
  * Las columnas por las que `borrarDonde` puede acotar: las que identifican a la fila PADRE de lo que
  * se borra. Una lista cerrada a propósito (ver el docstring de `borrarDonde`): agregar una es una
  * decisión de seguridad y se revisa como tal. `tramite_id` es de las ausencias que crea la aprobación
- * de un permiso especial (`lib/rrhh/tramites/permiso-server.ts`).
+ * de un permiso especial (`lib/rrhh/tramites/permiso-server.ts`). `ciclo_id` es de lo que un ciclo de
+ * evaluación en borrador dejó a medias (copias de preguntas y asignaciones): abrirlo lo limpia antes
+ * de volver a generarlo (`lib/rrhh/evaluaciones/ciclos-server.ts`).
  */
-export const COLUMNAS_DE_DERIVACION = ['solicitud_id', 'incapacidad_id', 'tramite_id'] as const
+export const COLUMNAS_DE_DERIVACION = ['solicitud_id', 'incapacidad_id', 'tramite_id', 'ciclo_id'] as const
 export type ColumnaDeDerivacion = (typeof COLUMNAS_DE_DERIVACION)[number]
 export type CondicionesDeDerivacion = Readonly<Partial<Record<ColumnaDeDerivacion, string>>>
 
