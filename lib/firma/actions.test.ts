@@ -721,7 +721,7 @@ describe('crearSolicitudFirma', () => {
       })
 
       it('sin esa plantilla en la empresa: devuelve el error de generarPdfDeTexto, sin emitir', async () => {
-        const error = `No hay una plantilla de texto «${CODIGO}» activa en esta empresa`
+        const error = 'No hay una plantilla de texto «Acuerdo de confidencialidad» activa en esta empresa'
         m.generar.mockResolvedValue({ ok: false, error })
         expect(await crearSolicitudFirma(ANA, '', TAREA)).toEqual({ ok: false, error })
         expect(doble.escriturasHechas()).toEqual([])

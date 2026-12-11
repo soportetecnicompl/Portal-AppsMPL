@@ -157,6 +157,23 @@ export type PdfDeTexto =
   | { ok: false; error: string }
 
 /**
+ * Título de cualquier copia (versión o empresa del ámbito) con ese código, la más nueva primero, solo
+ * para el mensaje de «falta». Lee SOLO `titulo` (nunca el texto). Nunca lanza: sin copia o con fallo
+ * devuelve el código.
+ */
+async function tituloDeCodigo(db: ClienteConAmbito, codigo: string): Promise<string> {
+  try {
+    const { data, error } = await db.tabla(TABLA_PLANTILLAS, 'titulo')
+      .eq('codigo', codigo).order('version', { ascending: false }).limit(1)
+    if (error) return codigo
+    const titulo = (data as { titulo?: unknown }[] | null)?.[0]?.titulo
+    return typeof titulo === 'string' && titulo.trim() ? titulo.trim() : codigo
+  } catch {
+    return codigo
+  }
+}
+
+/**
  * El PDF de una plantilla de texto LIBRE para UNA persona, con la versión ACTIVA de ese código en
  * `empresaId` (la de la persona): lo arma, lo sube y devuelve la copia que se congela en la solicitud.
  * Para las tareas de firma de un proceso (spec 2026-12-10-plantillas-tareas-texto). NO emite ni toca
@@ -175,7 +192,9 @@ export async function generarPdfDeTexto(
     if (!rt.ok) {
       return {
         ok: false,
-        error: rt.falta ? `No hay una plantilla de texto «${codigo}» activa en esta empresa` : rt.error,
+        error: rt.falta
+          ? `No hay una plantilla de texto «${await tituloDeCodigo(db, codigo)}» activa en esta empresa`
+          : rt.error,
       }
     }
     const ee = await empresaYEncargado(ctx, db, empresaId)

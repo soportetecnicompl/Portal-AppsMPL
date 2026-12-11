@@ -33,18 +33,18 @@ async function errorDeNombre(nombre: string): Promise<string | null> {
 async function columnasDeDocumento(
   e: EntradaTareaFirma,
 ): Promise<
-  | { ok: true; cols: { plantilla_firma_tipo: string; plantilla_firma_codigo: string | null; plantilla_firma_nombre: string | null } }
+  | { ok: true; cols: { plantilla_firma_tipo: string; plantilla_firma_id: null; plantilla_firma_codigo: string | null; plantilla_firma_nombre: string | null } }
   | { ok: false; error: string }
 > {
   if (e.plantillaTipo === 'texto') {
     const cat = await getCatalogoTextos()
     if (!cat.ok) return { ok: false, error: cat.error }
     if (!cat.textos.some(t => t.codigo === e.plantillaCodigo)) return { ok: false, error: SIN_TEXTO }
-    return { ok: true, cols: { plantilla_firma_tipo: 'texto', plantilla_firma_codigo: e.plantillaCodigo, plantilla_firma_nombre: null } }
+    return { ok: true, cols: { plantilla_firma_tipo: 'texto', plantilla_firma_id: null, plantilla_firma_codigo: e.plantillaCodigo, plantilla_firma_nombre: null } }
   }
   const falloNombre = await errorDeNombre(e.plantillaNombre)
   if (falloNombre) return { ok: false, error: falloNombre }
-  return { ok: true, cols: { plantilla_firma_tipo: 'pdf', plantilla_firma_codigo: null, plantilla_firma_nombre: e.plantillaNombre } }
+  return { ok: true, cols: { plantilla_firma_tipo: 'pdf', plantilla_firma_id: null, plantilla_firma_codigo: null, plantilla_firma_nombre: e.plantillaNombre } }
 }
 
 /** Lee la fila y confirma que es de firma. `null` si está bien. */

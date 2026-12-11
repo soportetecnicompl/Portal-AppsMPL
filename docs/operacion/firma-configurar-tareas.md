@@ -73,6 +73,11 @@ sus datos en el momento de pedir la firma.
   `20261210200000_checklist_firma_texto.sql` (agrega el tipo y el código del documento a las tareas de
   firma). Y las partes 2a y 2b (plantillas de texto y su generación) tienen que estar mergeadas antes
   que esta.
+  Córrela ANTES de desplegar el código nuevo: sin la migración, los selects de `plantilla_firma_tipo`
+  fallan y toda la página de la checklist falla (el código viejo de 2b, en cambio, sigue funcionando
+  con las columnas nuevas por el `default 'pdf'`). Antes tienen que haber corrido `20261209000000` y
+  `20261210000000` (2b): si se saltó la de 2b, esta migración se detiene con un error claro y no cambia
+  nada.
 
 ## 3. Agregar una tarea de subida
 

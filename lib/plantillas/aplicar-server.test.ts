@@ -403,9 +403,18 @@ describe('generarPdfDeTexto (tareas de proceso con plantilla de texto)', () => {
     expect(bd.subidas).toHaveLength(0)
   })
 
-  it('sin esa plantilla activa en la empresa: el mensaje con el código, sin subir nada', async () => {
+  it('sin esa plantilla activa en la empresa y sin ninguna copia con ese código: el mensaje con el código, sin subir nada', async () => {
     const r = await generarPdfDeTexto(ctxDe(), MPL, 'libre_nada', ANA_P)
     expect(r).toEqual({ ok: false, error: 'No hay una plantilla de texto «libre_nada» activa en esta empresa' })
+    expect(bd.subidas).toHaveLength(0)
+  })
+
+  it('sin copia activa pero con otra versión del código: el mensaje muestra el título', async () => {
+    tabla('rrhh_plantillas_documento').push(
+      { id: 'x1', empresa_id: MPL, codigo: 'libre_vieja', version: 1, titulo: 'Política antigua', texto: 'a', activa: false },
+    )
+    const r = await generarPdfDeTexto(ctxDe(), MPL, 'libre_vieja', ANA_P)
+    expect(r).toEqual({ ok: false, error: 'No hay una plantilla de texto «Política antigua» activa en esta empresa' })
     expect(bd.subidas).toHaveLength(0)
   })
 

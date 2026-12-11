@@ -117,7 +117,7 @@ describe('crearTareaFirma', () => {
       tipo_proceso: 'onboarding', carril: 'rrhh', clase: 'firma', clave: 'firma_del_reglamento',
       titulo: 'Firma del reglamento', descripcion: 'Leer y firmar', orden: 40, obligatoria: true,
       bloquea_cierre: false, ticket_type: '', tipo_documento: '', plantilla_firma_tipo: 'pdf',
-      plantilla_firma_codigo: null, plantilla_firma_nombre: 'Reglamento interno', activo: true,
+      plantilla_firma_id: null, plantilla_firma_codigo: null, plantilla_firma_nombre: 'Reglamento interno', activo: true,
     })
     expect(ins.payload).not.toHaveProperty('updated_at')
     expect(m.revalidar).toHaveBeenCalledWith('/portales/rrhh', 'layout')
@@ -152,6 +152,7 @@ describe('crearTareaFirma con plantilla de texto', () => {
     const [ins] = doble.de(T, 'insert')
     expect(ins.payload).toMatchObject({
       plantilla_firma_tipo: 'texto', plantilla_firma_codigo: 'libre_politica_ti', plantilla_firma_nombre: null,
+      plantilla_firma_id: null,
     })
     expect(m.catalogo).not.toHaveBeenCalled()
   })
@@ -200,7 +201,7 @@ describe('actualizarTareaFirma', () => {
     expect(up.payload).toEqual({
       carril: 'it', titulo: 'Otro título', descripcion: 'Leer y firmar', orden: 40, obligatoria: true,
       bloquea_cierre: false, plantilla_firma_tipo: 'pdf', plantilla_firma_codigo: null,
-      plantilla_firma_nombre: 'Reglamento interno',
+      plantilla_firma_nombre: 'Reglamento interno', plantilla_firma_id: null,
     })
     expect(up.filtros).toEqual(expect.arrayContaining(['eq:id=t1', 'eq:clase=firma']))
     expect(m.revalidar).toHaveBeenCalledWith('/portales/rrhh', 'layout')
@@ -212,6 +213,7 @@ describe('actualizarTareaFirma', () => {
     const [up] = doble.de(T, 'update')
     expect(up.payload).toMatchObject({
       plantilla_firma_tipo: 'texto', plantilla_firma_codigo: 'libre_politica_ti', plantilla_firma_nombre: null,
+      plantilla_firma_id: null,
     })
   })
 
