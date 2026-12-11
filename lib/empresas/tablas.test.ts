@@ -172,6 +172,21 @@ describe('nadie consulta una tabla de tenant sin ambito', () => {
       .not.toContain('rrhh_historial_laboral')
   })
 
+  it('las seis tablas de evaluaciones 360 llevan ámbito', () => {
+    // Banco de preguntas, ciclos y asignaciones. Nacen con `empresa_id` NOT NULL: toda lectura y
+    // escritura lleva el ámbito desde el primer día. Ver 20261211000000_evaluaciones360_banco_ciclos.sql.
+    for (const t of [
+      'rrhh_eval_secciones',
+      'rrhh_eval_preguntas',
+      'rrhh_eval_pregunta_versiones',
+      'rrhh_eval_ciclos',
+      'rrhh_eval_ciclo_preguntas',
+      'rrhh_eval_asignaciones',
+    ]) {
+      expect(TABLAS_CON_EMPRESA, t).toContain(t)
+    }
+  })
+
   it('las cinco tablas de desempeño y procesos llevan ámbito', () => {
     // El PR 2B. Son las dos pantallas que H1 dice que se ven navegando: con alcance `todos` en una
     // sola empresa, /portales/rrhh/desempeno muestra la calificación y el plan de acción de gente

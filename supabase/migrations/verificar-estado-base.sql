@@ -5,7 +5,7 @@
 -- Pegá este archivo entero en el SQL Editor de Supabase y corré. No escribe nada: ni un
 -- insert, ni un alter, ni un create. Se puede correr en producción a cualquier hora.
 --
--- Responde, para las 67 migraciones de supabase/migrations, cuáles están aplicadas en la nube.
+-- Responde, para las 68 migraciones de supabase/migrations, cuáles están aplicadas en la nube.
 -- Hasta ahora eso había que deducirlo abriendo 11 verificadores sueltos, y 23 migraciones no
 -- tenían ninguno: por eso nadie lo hacía, y cada despliegue se planeaba sobre una base en estado
 -- desconocido.
@@ -25,7 +25,7 @@
 -- muestra el resultado del ÚLTIMO select y no muestra los NOTICE, así que de 62 migraciones se
 -- veía una línea. Un verificador que en su entorno real contesta otra cosa no sirve.
 --
--- Ahora es una sola consulta que devuelve 68 filas: las 67 migraciones y un aviso al final.
+-- Ahora es una sola consulta que devuelve 69 filas: las 68 migraciones y un aviso al final.
 --
 -- ── Por qué nada consulta una tabla de frente ──
 --
@@ -131,6 +131,7 @@ from (
     ('20261121000002_rrhh_expediente_empresa_quitar_default.sql', 'rrhh_contratos.empresa_id existe y YA NO tiene default', (exists (select 1 from information_schema.columns where table_schema='public' and table_name='rrhh_contratos' and column_name='empresa_id' and column_default is null))),
     ('20261130000000_rrhh_desempeno_procesos_empresa.sql', 'rrhh_evaluaciones.empresa_id existe y es NOT NULL', (exists (select 1 from information_schema.columns where table_schema='public' and table_name='rrhh_evaluaciones' and column_name='empresa_id' and is_nullable='NO'))),
     ('20261130000001_rrhh_desempeno_procesos_empresa_quitar_default.sql', 'rrhh_evaluaciones.empresa_id existe y YA NO tiene default', (exists (select 1 from information_schema.columns where table_schema='public' and table_name='rrhh_evaluaciones' and column_name='empresa_id' and column_default is null))),
+    ('20261211000000_evaluaciones360_banco_ciclos.sql', 'tabla rrhh_eval_asignaciones (la última de las seis)', (to_regclass('public.rrhh_eval_asignaciones') is not null)),
     ('20260821000002_rrhh_roles.sql', 'filas de rol sembradas (>= 10)', ((case when to_regclass('public.portal_roles') is not null then (xpath('/row/c/text()', query_to_xml('select count(*) as c from portal_roles where true', false, true, '')))[1]::text::bigint else null end) >= 10)),
     ('20260822000004_rrhh_colaborador_solicita.sql', 'el rol colaborador de RRHH puede solicitar (>= 1)', ((case when to_regclass('public.portal_roles') is not null then (xpath('/row/c/text()', query_to_xml('select count(*) as c from portal_roles where portal_id = ''rrhh'' and key = ''colaborador'' and can_create', false, true, '')))[1]::text::bigint else null end) >= 1)),
     ('20260825000001_rrhh_feriados_moviles.sql', 'feriados móviles cargados (>= 8)', ((case when to_regclass('public.rrhh_feriados') is not null then (xpath('/row/c/text()', query_to_xml('select count(*) as c from rrhh_feriados where tipo = ''movil''', false, true, '')))[1]::text::bigint else null end) >= 8)),
