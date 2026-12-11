@@ -78,22 +78,123 @@ type Plantilla =
   | { tipo: 'texto'; nombre: string; texto: string; version: number }
   | { tipo: 'pdf'; nombre: string; path: string; sha256: string; version: number }
 
+type PlantillaTexto = Extract<Plantilla, { tipo: 'texto' }>
+
+/**
+ * La versión ACTIVA de una plantilla de texto LIBRE en la empresa, validada. `falta` distingue «no hay
+ * ninguna activa con ese código en la empresa» de los demás fallos (quien llama elige su mensaje).
+ */
+async function resolverTexto(
+  db: ClienteConAmbito, empresaId: string, codigoPedido: unknown,
+): Promise<{ ok: true; plantilla: PlantillaTexto } | { ok: false; error: string; falta?: true }> {
+  const codigo = typeof codigoPedido === 'string' ? codigoPedido : ''
+  if (!codigo.startsWith('libre_') || esDeSistema(codigo)) {
+    return { ok: false, error: 'Esa plantilla no se puede aplicar a personas' }
+  }
+  const { data, error } = await db.tabla(TABLA_PLANTILLAS, 'version,titulo,texto')
+    .eq('empresa_id', empresaId).eq('codigo', codigo).eq('activa', true).maybeSingle()
+  if (error) return { ok: false, error: `No se pudo leer la plantilla: ${error.message}` }
+  const f = data as { version: number; titulo: string; texto: string } | null
+  if (!f) return { ok: false, error: 'Esa plantilla no existe en esta empresa', falta: true }
+  const errores = validarTexto(codigo, f.titulo, f.texto)
+  if (errores.length) return { ok: false, error: errores.join('. ') }
+  return { ok: true, plantilla: { tipo: 'texto', nombre: f.titulo.trim(), texto: f.texto, version: f.version } }
+}
+
+/**
+ * Renderiza el texto para UNA persona y lo sube a `plantillas-aplicadas/<empresa>/<uuid>.pdf` (ruta
+ * nueva en cada llamada). La comparten «Aplicar a personas» y las tareas de proceso de texto, para que
+ * el PDF salga igual por los dos caminos. Un fallo de render LANZA (cada llamador lo maneja como ya lo
+ * hacía); un fallo de subida vuelve como error. Si devuelve `ok`, el objeto existe en el bucket y es
+ * de quien llama borrarlo si después algo falla.
+ */
+async function renderizarYSubir(
+  ctx: Pick<ContextoRrhh, 'email'>,
+  empresaId: string,
+  empresaNombre: string,
+  encargado: string,
+  plantilla: { nombre: string; texto: string },
+  persona: { first_name: string | null; last_name: string | null },
+): Promise<{ ok: true; path: string; sha256: string } | { ok: false; error: string }> {
+  const ahora = new Date()
+  const datos: DatosHoja = {
+    fecha: fechaCorta(ahora),
+    personaNombre: nombreDe(persona),
+    empresaNombre,
+    encargadoNombre: encargado || ctx.email,
+    emitidoPor: ctx.email,
+    emitidoEl: fechaHoraCorta(ahora),
+    equipos: [],
+  }
+  const bytes = await renderizarHoja({
+    titulo: plantilla.nombre,
+    bloques: armarBloques(plantilla.texto, datos, { equipos: 'prohibido' }),
+    datos,
+  })
+  const sha256 = createHash('sha256').update(bytes).digest('hex')
+  const path = `plantillas-aplicadas/${empresaId}/${randomUUID()}.pdf`
+  const subida = await getSupabase().storage.from(BUCKET_FIRMAS)
+    .upload(path, bytes, { contentType: 'application/pdf', upsert: false })
+  if (subida.error) return { ok: false, error: `No se pudo guardar el PDF: ${subida.error.message}` }
+  return { ok: true, path, sha256 }
+}
+
+/** El nombre de la empresa y el del encargado (quien pide), como los arma «Aplicar a personas». */
+async function empresaYEncargado(
+  ctx: Pick<ContextoRrhh, 'email'>, db: ClienteConAmbito, empresaId: string,
+): Promise<{ ok: true; empresaNombre: string; encargado: string } | { ok: false; error: string }> {
+  const le = await getSupabase().from('rrhh_empresas').select('nombre').eq('id', empresaId).maybeSingle()
+  if (le.error) return { ok: false, error: `No se pudo leer la empresa: ${le.error.message}` }
+  const empresaNombre = ((le.data as { nombre: string } | null)?.nombre ?? '').trim()
+  if (!empresaNombre) return { ok: false, error: 'No se encontró la empresa' }
+  const lenc = await db.tabla('employees', 'first_name,last_name').eq('email', ctx.email).limit(1)
+  const encargado = !lenc.error && lenc.data?.[0] ? nombreDe(lenc.data[0] as FilaPersona) : ''
+  return { ok: true, empresaNombre, encargado }
+}
+
+export type PdfDeTexto =
+  | { ok: true; nombre: string; version: number; path: string; sha256: string }
+  | { ok: false; error: string }
+
+/**
+ * El PDF de una plantilla de texto LIBRE para UNA persona, con la versión ACTIVA de ese código en
+ * `empresaId` (la de la persona): lo arma, lo sube y devuelve la copia que se congela en la solicitud.
+ * Para las tareas de firma de un proceso (spec 2026-12-10-plantillas-tareas-texto). NO emite ni toca
+ * solicitudes. NUNCA lanza. Con `ok`, el PDF ya está en el bucket: si quien llama no llega a crear la
+ * solicitud, tiene que borrarlo.
+ */
+export async function generarPdfDeTexto(
+  ctx: ContextoRrhh,
+  empresaId: string,
+  codigo: string,
+  persona: { first_name: string | null; last_name: string | null },
+): Promise<PdfDeTexto> {
+  try {
+    const db = clienteConAmbito(ctx.ambito)
+    const rt = await resolverTexto(db, empresaId, codigo)
+    if (!rt.ok) {
+      return {
+        ok: false,
+        error: rt.falta ? `No hay una plantilla de texto «${codigo}» activa en esta empresa` : rt.error,
+      }
+    }
+    const ee = await empresaYEncargado(ctx, db, empresaId)
+    if (!ee.ok) return ee
+    const subido = await renderizarYSubir(ctx, empresaId, ee.empresaNombre, ee.encargado, rt.plantilla, persona)
+    if (!subido.ok) return subido
+    return { ok: true, nombre: rt.plantilla.nombre, version: rt.plantilla.version, path: subido.path, sha256: subido.sha256 }
+  } catch (e) {
+    console.error('[plantillas] generar PDF de texto:', e instanceof Error ? e.message : e)
+    return { ok: false, error: 'No se pudo generar el documento. Vuelve a intentarlo.' }
+  }
+}
+
 async function resolverPlantilla(
   db: ClienteConAmbito, empresaId: string, origen: OrigenAplicar,
 ): Promise<{ ok: true; plantilla: Plantilla } | { ok: false; error: string }> {
   if (origen.tipo === 'texto') {
-    const codigo = typeof origen.codigo === 'string' ? origen.codigo : ''
-    if (!codigo.startsWith('libre_') || esDeSistema(codigo)) {
-      return { ok: false, error: 'Esa plantilla no se puede aplicar a personas' }
-    }
-    const { data, error } = await db.tabla(TABLA_PLANTILLAS, 'version,titulo,texto')
-      .eq('empresa_id', empresaId).eq('codigo', codigo).eq('activa', true).maybeSingle()
-    if (error) return { ok: false, error: `No se pudo leer la plantilla: ${error.message}` }
-    const f = data as { version: number; titulo: string; texto: string } | null
-    if (!f) return { ok: false, error: 'Esa plantilla no existe en esta empresa' }
-    const errores = validarTexto(codigo, f.titulo, f.texto)
-    if (errores.length) return { ok: false, error: errores.join('. ') }
-    return { ok: true, plantilla: { tipo: 'texto', nombre: f.titulo.trim(), texto: f.texto, version: f.version } }
+    const r = await resolverTexto(db, empresaId, origen.codigo)
+    return r.ok ? r : { ok: false, error: r.error }
   }
   if (origen.tipo === 'pdf' && typeof origen.plantillaId === 'string' && origen.plantillaId) {
     const { data, error } = await db.tabla('rrhh_plantillas_firma', 'id,nombre,storage_path,sha256,version,activa')
@@ -154,7 +255,6 @@ export async function aplicarAPersonas(
     if (!base.ok) return { ok: false, error: base.error }
 
     const db = clienteConAmbito(ctx.ambito)
-    const sb = getSupabase()
 
     // La empresa donde se pide: la del ámbito (una sola, ya comprobado arriba).
     const empresaId = empresaParaEscribir(ctx.ambito)
@@ -163,13 +263,9 @@ export async function aplicarAPersonas(
     if (!rp.ok) return rp
     const plantilla = rp.plantilla
 
-    const le = await sb.from('rrhh_empresas').select('nombre').eq('id', empresaId).maybeSingle()
-    if (le.error) return { ok: false, error: `No se pudo leer la empresa: ${le.error.message}` }
-    const empresaNombre = ((le.data as { nombre: string } | null)?.nombre ?? '').trim()
-    if (!empresaNombre) return { ok: false, error: 'No se encontró la empresa' }
-
-    const lenc = await db.tabla('employees', 'first_name,last_name').eq('email', ctx.email).limit(1)
-    const encargado = !lenc.error && lenc.data?.[0] ? nombreDe(lenc.data[0] as FilaPersona) : ''
+    const ee = await empresaYEncargado(ctx, db, empresaId)
+    if (!ee.ok) return ee
+    const { empresaNombre, encargado } = ee
 
     const resultados: ResultadoPersona[] = []
     for (const id of ids) {
@@ -230,27 +326,11 @@ async function aplicarA(
     let path: string
     let sha256: string
     if (plantilla.tipo === 'texto') {
-      const ahora = new Date()
-      const datos: DatosHoja = {
-        fecha: fechaCorta(ahora),
-        personaNombre: nombreDe(persona),
-        empresaNombre,
-        encargadoNombre: encargado || ctx.email,
-        emitidoPor: ctx.email,
-        emitidoEl: fechaHoraCorta(ahora),
-        equipos: [],
-      }
-      const bytes = await renderizarHoja({
-        titulo: plantilla.nombre,
-        bloques: armarBloques(plantilla.texto, datos, { equipos: 'prohibido' }),
-        datos,
-      })
-      path = `plantillas-aplicadas/${empresaId}/${randomUUID()}.pdf`
-      const subida = await getSupabase().storage.from(BUCKET_FIRMAS)
-        .upload(path, bytes, { contentType: 'application/pdf', upsert: false })
-      if (subida.error) return res('error', `No se pudo guardar el PDF: ${subida.error.message}`)
+      const generado = await renderizarYSubir(ctx, empresaId, empresaNombre, encargado, plantilla, persona)
+      if (!generado.ok) return res('error', generado.error)
+      path = generado.path
       subido = path
-      sha256 = createHash('sha256').update(bytes).digest('hex')
+      sha256 = generado.sha256
     } else {
       path = plantilla.path
       sha256 = plantilla.sha256

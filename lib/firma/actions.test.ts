@@ -36,6 +36,12 @@ const m = vi.hoisted(() => ({
   fallaInsertSolicitud: null as { code?: string } | null,
   /** Cuántos upserts de vínculos de equipos fallan antes de dejar pasar. */
   fallasVinculo: 0,
+  /** El doble de `generarPdfDeTexto` (lib/plantillas/aplicar-server). */
+  generar: vi.fn<(...a: unknown[]) => Promise<unknown>>(),
+}))
+
+vi.mock('@/lib/plantillas/aplicar-server', () => ({
+  generarPdfDeTexto: (...a: unknown[]) => m.generar(...a),
 }))
 
 vi.mock('@/lib/supabase/server', async () => {
@@ -173,6 +179,8 @@ beforeEach(() => {
   m.revalidar.mockReset()
   m.enviar.mockReset()
   m.enviar.mockResolvedValue({ success: true })
+  m.generar.mockReset()
+  m.generar.mockResolvedValue({ ok: false, error: 'sin configurar' })
   doble.reiniciar()
   almacen.reiniciar()
   process.env.FIRMA_URL_BASE = BASE
@@ -668,6 +676,103 @@ describe('crearSolicitudFirma', () => {
       cargar('rrhh_plantillas_firma', [{ ...PLANTILLA_FILA, activa: false }])
       expect((await crearSolicitudFirma(ANA, PLANTILLA)).ok).toBe(false)
       expect(doble.escriturasHechas()).toEqual([])
+    })
+
+    it('una tarea PDF (tipo pdf o sin tipo) no genera nada', async () => {
+      cargar('rrhh_proceso_tareas', [tarea({ plantilla_firma_tipo: 'pdf' })])
+      expect((await crearSolicitudFirma(ANA, PLANTILLA, TAREA)).ok).toBe(true)
+      expect(m.generar).not.toHaveBeenCalled()
+    })
+
+    describe('con plantilla de texto', () => {
+      const CODIGO = 'libre_acuerdo'
+      const RUTA_GEN = `plantillas-aplicadas/${MPL}/${UUID}.pdf`
+      const tareaTexto = (extra: Record<string, unknown> = {}) => tarea({
+        plantilla_firma_id: null, plantilla_firma_nombre: null,
+        plantilla_firma_tipo: 'texto', plantilla_firma_codigo: CODIGO, ...extra,
+      })
+      const generado = { ok: true, nombre: 'Acuerdo de confidencialidad', version: 4, path: RUTA_GEN, sha256: 'c'.repeat(64) }
+
+      beforeEach(() => {
+        cargar('rrhh_proceso_tareas', [tareaTexto()])
+        m.generar.mockResolvedValue(generado)
+      })
+
+      it('genera el PDF con la empresa de la persona y el código de la tarea, y emite con esa copia y la tarea', async () => {
+        const r = await crearSolicitudFirma(ANA, '', TAREA)
+        expect(r.ok).toBe(true)
+        expect(m.generar).toHaveBeenCalledTimes(1)
+        const [ctx, empresa, codigo, quien] = m.generar.mock.calls[0]!
+        expect((ctx as { email: string }).email).toBe('rrhh@mpl.hn')
+        expect(empresa).toBe(MPL)
+        expect(codigo).toBe(CODIGO)
+        expect(quien).toEqual(expect.objectContaining({ first_name: 'Ana', last_name: 'Pérez' }))
+
+        const [alta] = doble.de('rrhh_solicitudes_firma', 'insert')
+        expect(alta!.payload).toEqual(expect.objectContaining({
+          employee_id: ANA, empresa_id: MPL, proceso_tarea_id: TAREA,
+          plantilla_nombre: 'Acuerdo de confidencialidad', plantilla_storage_path: RUTA_GEN,
+          plantilla_sha256: 'c'.repeat(64), plantilla_version: 4,
+        }))
+        // La plantilla PDF ni se busca.
+        expect(doble.de('rrhh_plantillas_firma', 'select')).toEqual([])
+        expect(almacen.borrados).toEqual([])
+        expect(correoEnviado().correo.to).toBe('ana.perez@gmail.com')
+      })
+
+      it('sin esa plantilla en la empresa: devuelve el error de generarPdfDeTexto, sin emitir', async () => {
+        const error = `No hay una plantilla de texto «${CODIGO}» activa en esta empresa`
+        m.generar.mockResolvedValue({ ok: false, error })
+        expect(await crearSolicitudFirma(ANA, '', TAREA)).toEqual({ ok: false, error })
+        expect(doble.escriturasHechas()).toEqual([])
+        expect(almacen.subidas).toEqual([])
+        expect(m.enviar).not.toHaveBeenCalled()
+      })
+
+      it('sin correo personal válido: error ANTES de generar nada', async () => {
+        cargar('employees', [persona({ correo_personal: null })])
+        const r = await crearSolicitudFirma(ANA, '', TAREA)
+        expect(r.ok).toBe(false)
+        expect((r as { error: string }).error).toContain('correo personal')
+        expect(m.generar).not.toHaveBeenCalled()
+        expect(doble.escriturasHechas()).toEqual([])
+      })
+
+      it('una tarea de texto ya firmada no genera', async () => {
+        cargar('rrhh_solicitudes_firma', [solicitudFila({ estado: 'firmada', proceso_tarea_id: TAREA })])
+        expect(await crearSolicitudFirma(ANA, '', TAREA)).toEqual({ ok: false, error: 'Esa tarea ya está firmada' })
+        expect(m.generar).not.toHaveBeenCalled()
+      })
+
+      it('una tarea de texto sin código no sirve', async () => {
+        cargar('rrhh_proceso_tareas', [tareaTexto({ plantilla_firma_codigo: null })])
+        expect(await crearSolicitudFirma(ANA, '', TAREA)).toEqual({
+          ok: false, error: 'Esa tarea no existe, no es de este colaborador o no pide una firma',
+        })
+        expect(m.generar).not.toHaveBeenCalled()
+      })
+
+      it('si emitir falla SIN dejar solicitud: se borra el PDF generado', async () => {
+        m.fallaInsertSolicitud = {}
+        const r = await crearSolicitudFirma(ANA, '', TAREA)
+        expect(r.ok).toBe(false)
+        expect(almacen.borrados).toEqual([RUTA_GEN])
+      })
+
+      it('si ya hay una pendiente vigente de la tarea: error y se borra el PDF generado', async () => {
+        cargar('rrhh_solicitudes_firma', [{ id: 'vigente', estado: 'pendiente', caduca_el: futuro() }])
+        const r = await crearSolicitudFirma(ANA, '', TAREA)
+        expect((r as { error: string }).error).toMatch(/pendiente/i)
+        expect(doble.de('rrhh_solicitudes_firma', 'insert')).toEqual([])
+        expect(almacen.borrados).toEqual([RUTA_GEN])
+      })
+
+      it('si la solicitud se creó y solo falló el correo: el PDF se queda', async () => {
+        m.enviar.mockResolvedValue({ error: 'sin servicio' })
+        const r = await crearSolicitudFirma(ANA, '', TAREA)
+        expect(r).toMatchObject({ ok: false, solicitudId: 'nuevo' })
+        expect(almacen.borrados).toEqual([])
+      })
     })
   })
 })
