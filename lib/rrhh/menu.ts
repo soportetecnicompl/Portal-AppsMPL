@@ -116,6 +116,7 @@ const AUTOSERVICIO: SeccionMenuRrhh[] = [
     title: 'Expediente',
     items: [
       { clave: 'desempeno', label: 'Mi desempeño', href: `${RAIZ}/desempeno` },
+      { clave: 'mis-evaluaciones', label: 'Mis evaluaciones', href: `${RAIZ}/mis-evaluaciones` },
     ],
   },
   confidencial(),
@@ -162,6 +163,8 @@ function gestion(tipo: Exclude<TipoAlcance, 'propio'>, opciones: OpcionesMenu): 
       title: 'Expediente',
       items: [
         { clave: 'desempeno', label: 'Desempeño', href: `${RAIZ}/desempeno` },
+        // Autoservicio: las evaluaciones 360 que ESTA persona responde. Para todo rol con padrón.
+        { clave: 'mis-evaluaciones', label: 'Mis evaluaciones', href: `${RAIZ}/mis-evaluaciones` },
         { clave: 'archivos',  label: 'Archivos',  href: `${RAIZ}/archivos` },
       ],
     },

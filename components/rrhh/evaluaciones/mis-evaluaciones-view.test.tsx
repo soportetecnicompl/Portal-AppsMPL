@@ -1,0 +1,140 @@
+// @vitest-environment jsdom
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { AsignacionMia, MisEvaluaciones } from '@/lib/rrhh/evaluaciones/mis-evaluaciones-server'
+import { MisEvaluacionesView } from './mis-evaluaciones-view'
+
+const asig = (id: string, tipo: AsignacionMia['tipo'], estado: AsignacionMia['estado'], nombre: string, respondidas = 0, total = 4): AsignacionMia => ({
+  id, tipo, estado, enviadaEl: estado === 'enviada' ? '2026-12-01T10:00:00Z' : null,
+  evaluado: { id: `p-${id}`, nombre, puesto: `Puesto de ${nombre}` }, total, respondidas,
+})
+
+const ABIERTO = { id: 'c1', nombre: 'Ciclo 2026', cierre: '2026-12-31', abierto: true }
+const YO = { id: 'yo', nombre: 'Ana Maria Lopez' }
+
+const ASIGNACIONES: AsignacionMia[] = [
+  asig('a1', 'auto', 'pendiente', 'Ana Maria Lopez'),
+  asig('a2', 'lider', 'en_curso', 'Luis Jefe', 2),
+  asig('e1', 'equipo', 'pendiente', 'Berta Equipo'),
+  asig('e2', 'equipo', 'enviada', 'Carlos Equipo', 4),
+  asig('e3', 'equipo', 'enviada', 'Diana Equipo', 4),
+]
+
+const datos = (o: Partial<MisEvaluaciones> = {}): MisEvaluaciones => ({
+  ciclo: ABIERTO, yo: YO, asignaciones: ASIGNACIONES, ...o,
+})
+const tarjeta = (nombre: string) => screen.getByRole('listitem', { name: nombre })
+
+describe('MisEvaluacionesView', () => {
+  it('saluda con el primer nombre y resume lo pendiente', () => {
+    render(<MisEvaluacionesView datos={datos()} />)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Hola, Ana')
+    expect(screen.getByText('Tienes 3 evaluaciones pendientes')).toBeInTheDocument()
+  })
+
+  it('en singular y en cero', () => {
+    const { unmount } = render(<MisEvaluacionesView datos={datos({ asignaciones: [asig('a1', 'auto', 'en_curso', 'Ana', 1)] })} />)
+    expect(screen.getByText('Tienes 1 evaluación pendiente')).toBeInTheDocument()
+    unmount()
+    render(<MisEvaluacionesView datos={datos({ asignaciones: [asig('a1', 'auto', 'enviada', 'Ana', 4)] })} />)
+    expect(screen.getByText('No tienes evaluaciones pendientes')).toBeInTheDocument()
+  })
+
+  it('las pills y el anillo reflejan completadas y pendientes', () => {
+    render(<MisEvaluacionesView datos={datos()} />)
+    expect(screen.getByText('2 completadas')).toBeInTheDocument()
+    expect(screen.getByText('3 pendientes')).toBeInTheDocument()
+    const anillo = screen.getByRole('img', { name: '2 de 5 evaluaciones completadas, 40 por ciento' })
+    expect(anillo).toBeInTheDocument()
+    expect(screen.getByText('40%')).toBeInTheDocument()
+    expect(screen.getByText('2 de 5')).toBeInTheDocument()
+  })
+
+  it('muestra las tres secciones con subtítulo y las tarjetas con su botón según el estado', () => {
+    render(<MisEvaluacionesView datos={datos()} />)
+    for (const t of ['Tu autoevaluación', 'Evalúa a tu líder', 'Evalúa a tu equipo']) {
+      expect(screen.getByRole('heading', { name: t })).toBeInTheDocument()
+    }
+    expect(within(tarjeta('Ana Maria Lopez')).getByRole('link', { name: /Empezar/ })).toBeInTheDocument()
+    expect(within(tarjeta('Luis Jefe')).getByRole('link', { name: /Continuar/ })).toBeInTheDocument()
+    expect(within(tarjeta('Berta Equipo')).getByRole('link', { name: /Empezar/ })).toBeInTheDocument()
+    expect(within(tarjeta('Luis Jefe')).getByText('Puesto de Luis Jefe')).toBeInTheDocument()
+    expect(within(tarjeta('Luis Jefe')).getByRole('img', { name: '2 de 4 preguntas respondidas' })).toBeInTheDocument()
+    expect(within(tarjeta('Luis Jefe')).getByText('LJ')).toBeInTheDocument()
+  })
+
+  it('las enviadas van abajo en «Completadas» con «Ver mis respuestas»', () => {
+    render(<MisEvaluacionesView datos={datos()} />)
+    const completadas = screen.getByRole('region', { name: 'Completadas' })
+    expect(within(completadas).getByText('Carlos Equipo')).toBeInTheDocument()
+    expect(within(completadas).getByText('Diana Equipo')).toBeInTheDocument()
+    expect(within(completadas).getAllByRole('link', { name: /Ver mis respuestas/ })).toHaveLength(2)
+    expect(within(completadas).queryByText('Berta Equipo')).not.toBeInTheDocument()
+  })
+
+  it('cada enlace apunta a su asignación', () => {
+    render(<MisEvaluacionesView datos={datos()} />)
+    expect(within(tarjeta('Luis Jefe')).getByRole('link')).toHaveAttribute('href', '/portales/rrhh/mis-evaluaciones/a2')
+    expect(within(tarjeta('Carlos Equipo')).getByRole('link')).toHaveAttribute('href', '/portales/rrhh/mis-evaluaciones/e2')
+  })
+
+  it('los filtros son botones con aria-pressed y cuentan las asignaciones de cada tipo', () => {
+    render(<MisEvaluacionesView datos={datos()} />)
+    const todas = screen.getByRole('button', { name: /^Todas/ })
+    expect(todas).toHaveAttribute('aria-pressed', 'true')
+    expect(todas).toHaveTextContent('5')
+    expect(screen.getByRole('button', { name: /^Mi autoevaluación/ })).toHaveTextContent('1')
+    expect(screen.getByRole('button', { name: /^Mi equipo/ })).toHaveTextContent('3')
+    expect(screen.getByRole('button', { name: /^Mi líder/ })).toHaveTextContent('1')
+  })
+
+  it('elegir un filtro deja solo las secciones de ese tipo y marca el botón', async () => {
+    const u = userEvent.setup()
+    render(<MisEvaluacionesView datos={datos()} />)
+    await u.click(screen.getByRole('button', { name: /^Mi equipo/ }))
+    expect(screen.getByRole('button', { name: /^Mi equipo/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: /^Todas/ })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('heading', { name: 'Evalúa a tu equipo' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Tu autoevaluación' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Evalúa a tu líder' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Luis Jefe')).not.toBeInTheDocument()
+    // Las completadas también se filtran.
+    expect(within(screen.getByRole('region', { name: 'Completadas' })).getByText('Carlos Equipo')).toBeInTheDocument()
+
+    await u.click(screen.getByRole('button', { name: /^Mi líder/ }))
+    expect(screen.getByText('Luis Jefe')).toBeInTheDocument()
+    expect(screen.queryByText('Berta Equipo')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Completadas' })).not.toBeInTheDocument()
+
+    // El resumen global no cambia con el filtro.
+    expect(screen.getByText('2 completadas')).toBeInTheDocument()
+  })
+
+  it('ciclo cerrado: avisa que ya cerró y solo ofrece «Ver mis respuestas»', () => {
+    render(<MisEvaluacionesView datos={datos({ ciclo: { ...ABIERTO, abierto: false } })} />)
+    expect(screen.getByText('El ciclo ya cerró')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Empezar/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Continuar/ })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: /Ver mis respuestas/ })).toHaveLength(5)
+  })
+
+  it('sin ciclo: estado vacío', () => {
+    render(<MisEvaluacionesView datos={datos({ ciclo: null, asignaciones: [] })} />)
+    expect(screen.getByText('No hay una evaluación abierta por ahora.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Todas/ })).not.toBeInTheDocument()
+  })
+
+  it('ciclo abierto sin asignaciones: lo dice sin mostrar un anillo en cero', () => {
+    render(<MisEvaluacionesView datos={datos({ asignaciones: [] })} />)
+    expect(screen.getByText('No tienes evaluaciones asignadas en este ciclo.')).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: /completadas/ })).not.toBeInTheDocument()
+  })
+
+  it('no revela cuántas evaluaciones al líder han enviado otras personas: la vista solo recibe las propias', () => {
+    const src = readFileSync('components/rrhh/evaluaciones/mis-evaluaciones-view.tsx', 'utf8')
+    expect(src).not.toMatch(/evaluador_id|evaluadorId/)
+    expect(src).not.toMatch(/import (?!type)[^\n]*mis-evaluaciones-server/)
+  })
+})

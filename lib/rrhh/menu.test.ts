@@ -150,6 +150,35 @@ describe('menuDeAlcance', () => {
     }
   })
 
+  it('Mis evaluaciones sale para los cinco roles con padrón, en Expediente justo después del desempeño', () => {
+    const roles: RrhhRole[] = ['admin_rrhh', 'analista_rrhh', 'jefatura', 'colaborador', 'auditor']
+    for (const r of roles) {
+      const m = menuDeAlcance(tipoAlcanceDeRol(r), opcionesDeRol(r))
+      const item = m.flatMap(s => s.items).find(i => i.clave === 'mis-evaluaciones')
+      expect(item, r).toEqual({ clave: 'mis-evaluaciones', label: 'Mis evaluaciones', href: '/portales/rrhh/mis-evaluaciones' })
+      const exp = m.find(s => s.title === 'Expediente')!.items.map(i => i.clave)
+      expect(exp.indexOf('mis-evaluaciones'), r).toBe(exp.indexOf('desempeno') + 1)
+      expect(exp.indexOf('desempeno'), r).toBeGreaterThanOrEqual(0)
+    }
+  })
+
+  it('Mis evaluaciones no mueve los catálogos ni repite claves o hrefs en ningún alcance', () => {
+    for (const tipo of TIPOS) {
+      const m = menuDeAlcance(tipo, { analitica: true, pulse: true, tramites: true, misTramites: true, evaluaciones: true })
+      expect(new Set(claves(m)).size).toBe(claves(m).length)
+      expect(new Set(hrefs(m)).size).toBe(hrefs(m).length)
+      if (tipo === 'todos') expect(m.find(s => s.title === 'Expediente')!.items.map(i => i.clave)).toContain('catalogos')
+    }
+    expect(alcanceVe('propio', 'mis-evaluaciones')).toBe(true)
+    expect(alcanceVe('equipo', 'mis-evaluaciones')).toBe(true)
+  })
+
+  it('la página de Mis evaluaciones va por requireRrhhPerms y lee solo lo propio', () => {
+    const s = sinComentarios(readFileSync('app/portales/rrhh/mis-evaluaciones/page.tsx', 'utf8'))
+    expect(s).toMatch(/requireRrhhPerms\(\)/)
+    expect(s).toMatch(/getMisEvaluaciones\(\s*email\s*\)/)
+  })
+
   it('el layout decide Evaluaciones con la misma función que la página', () => {
     const s = sinComentarios(readFileSync('app/portales/rrhh/layout.tsx', 'utf8'))
     expect(s).toMatch(/puedeEvaluaciones=\{puedeAdministrarEvaluaciones\(perms\.role\)\}/)
