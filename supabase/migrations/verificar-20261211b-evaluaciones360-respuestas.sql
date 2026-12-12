@@ -74,17 +74,34 @@ with chequeos as (
 
   union all
   select 7,
-         'FK asignacion_id -> rrhh_eval_asignaciones con restrict',
+         'FK compuesta (asignacion_id, empresa_id) -> rrhh_eval_asignaciones (id, empresa_id) con restrict',
          (select count(*)::int from pg_constraint
            where contype = 'f'
+             and conname = 'rrhh_eval_respuestas_asignacion_empresa_fk'
              and conrelid = to_regclass('public.rrhh_eval_respuestas')
              and confrelid = to_regclass('public.rrhh_eval_asignaciones')
              and confdeltype = 'r'
-             and conkey = array[(select attnum from pg_attribute
-                                  where attrelid = to_regclass('public.rrhh_eval_respuestas')
-                                    and attname = 'asignacion_id')]),
+             and conkey = array[
+                   (select attnum from pg_attribute where attrelid = to_regclass('public.rrhh_eval_respuestas') and attname = 'asignacion_id'),
+                   (select attnum from pg_attribute where attrelid = to_regclass('public.rrhh_eval_respuestas') and attname = 'empresa_id')]
+             and confkey = array[
+                   (select attnum from pg_attribute where attrelid = to_regclass('public.rrhh_eval_asignaciones') and attname = 'id'),
+                   (select attnum from pg_attribute where attrelid = to_regclass('public.rrhh_eval_asignaciones') and attname = 'empresa_id')]),
          1,
-         'Con cascade, borrar una asignacion o una persona arrastraria en silencio lo que respondio'
+         'Con cascade, borrar una asignacion arrastraria lo respondido; y sin el par, una respuesta podria quedar con la empresa de otra'
+
+  union all
+  select 16,
+         'unico (id, empresa_id) en rrhh_eval_asignaciones',
+         (select count(*)::int from pg_constraint
+           where contype = 'u'
+             and conname = 'rrhh_eval_asignaciones_id_empresa_unica'
+             and conrelid = to_regclass('public.rrhh_eval_asignaciones')
+             and conkey = array[
+                   (select attnum from pg_attribute where attrelid = to_regclass('public.rrhh_eval_asignaciones') and attname = 'id'),
+                   (select attnum from pg_attribute where attrelid = to_regclass('public.rrhh_eval_asignaciones') and attname = 'empresa_id')]),
+         1,
+         'Es el destino de la llave foranea compuesta: sin el, la FK no se puede crear y el upsert por derivacion queda sin respaldo en la base'
 
   union all
   select 8,
@@ -164,7 +181,7 @@ with chequeos as (
 
   -- ── Informativo ────────────────────────────────────────────────────────
   union all
-  select 15, 'INFORMATIVO — respuestas',
+  select 99, 'INFORMATIVO — respuestas',
          (select case when to_regclass('public.rrhh_eval_respuestas') is not null
                       then (xpath('/row/c/text()', query_to_xml('select count(*) as c from rrhh_eval_respuestas', false, true, '')))[1]::text::int
                       else null end),
@@ -196,4 +213,4 @@ order by
 -- ──────────────────────────────────────────────────────────────
 --   Corrida 1 (despues de la migracion, antes del merge)
 --                                  Fecha: ______  Quien: ______  Commit: ______
---     Resultado: ____ OK de 14, ____ FALLA.  Informativo 15: ______________________
+--     Resultado: ____ OK de 15, ____ FALLA.  Informativo 99: ______________________

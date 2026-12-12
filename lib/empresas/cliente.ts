@@ -296,18 +296,27 @@ export interface ClienteConAmbito {
   ): Promise<string | null>
 
   /**
-   * Upsert (`DO UPDATE`) de varias filas DERIVADAS de una fila padre ya comprobada, en UNA sola
-   * petición. Devuelve el mensaje de error, o null. Lista vacía: no escribe.
+   * Upsert (`DO UPDATE`) de varias filas DERIVADAS de una fila padre, en UNA sola petición. Devuelve el
+   * mensaje de error, o null. Lista vacía: no escribe.
    *
    * ── Por qué existe, si `upsertarEnEmpresa` desaconseja el DO UPDATE ──
-   * Aquel verbo rechaza el `DO UPDATE` porque su clave de conflicto puede no incluir la empresa y una
-   * fila de OTRA empresa con la misma clave se sobrescribiría. Acá la clave de conflicto EMPIEZA por
-   * la columna del padre (`ColumnaDeDerivacion`, p. ej. `asignacion_id`), que es un uuid único de una
-   * sola empresa que el llamador ya leyó y comprobó con este mismo cliente. Eso, más tres frenos:
+   * Aquel verbo rechaza el `DO UPDATE` porque su clave de conflicto puede no incluir la empresa. Este
+   * verbo TAMPOCO tiene un WHERE de ámbito sobre las filas existentes: el upsert se resuelve solo por
+   * la clave de conflicto. Lo que lo acota es:
    *
-   *  1. `onConflict` tiene que empezar por una `ColumnaDeDerivacion` (en el tipo y en ejecución).
+   *  1. `onConflict` tiene que EMPEZAR por una `ColumnaDeDerivacion` (en el tipo y en ejecución): la
+   *     clave arranca por el uuid del padre.
    *  2. TODAS las filas deben traer un valor no vacío en esa columna del padre.
-   *  3. La empresa es explícita y debe estar en el ámbito (`alcanzaAEmpresa`), y se PISA en cada fila.
+   *  3. Lanza en consolidado (`empresaParaEscribir`), como los demás verbos de escritura, y la empresa
+   *     explícita debe estar en el ámbito (`alcanzaAEmpresa`); se PISA en cada fila.
+   *
+   * ── Riesgo residual, dicho en voz alta ──
+   * Nada de lo anterior comprueba que el padre sea de esa empresa: eso lo tiene que haber verificado
+   * el llamador (leyéndolo por este mismo cliente, acotado por ámbito) antes de llamar. Si no lo
+   * hiciera, un `DO UPDATE` podría sobrescribir y re-estampar una fila de otra empresa. El respaldo es
+   * la base: la tabla destino debe tener una llave foránea COMPUESTA (padre, empresa_id) hacia el padre,
+   * que impide que exista una fila hija con otra empresa que la de su padre
+   * (`rrhh_eval_respuestas_asignacion_empresa_fk`). No uses este verbo sobre una tabla sin esa llave.
    *
    * Es todo o nada: una petición, un solo upsert, así que una falla no deja filas a medias.
    */
@@ -315,7 +324,7 @@ export interface ClienteConAmbito {
     nombre: TablaConEmpresa,
     empresaId: string | null | undefined,
     filas: Record<string, unknown>[],
-    opciones: { onConflict: string },
+    opciones: { onConflict: `${ColumnaDeDerivacion}${string}` },
   ): Promise<string | null>
 }
 
@@ -470,6 +479,8 @@ export function clienteConAmbito(ambito: Ambito): ClienteConAmbito {
     },
 
     async upsertarDeDerivacion(nombre, empresaId, filas, opciones) {
+      // Como `insertar` y `borrarDonde`: en consolidado no hay empresa donde escribir.
+      empresaParaEscribir(ambito)
       const claves = String(opciones?.onConflict ?? '').split(',').map(c => c.trim())
       const padre = claves[0] ?? ''
       if (!(COLUMNAS_DE_DERIVACION as readonly string[]).includes(padre)) {

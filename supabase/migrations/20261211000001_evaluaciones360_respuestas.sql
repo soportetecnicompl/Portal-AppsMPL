@@ -22,6 +22,15 @@
 -- `restrict` el borrado falla y alguien tiene que decidirlo a propósito. Lo mismo para
 -- `ciclo_pregunta_id`: una pregunta del ciclo con respuestas no se borra.
 --
+-- ── Llave foránea COMPUESTA (asignacion_id, empresa_id), defensa en profundidad ──
+-- El portal guarda respuestas con un upsert `DO UPDATE` (lib/empresas/cliente.ts,
+-- `upsertarDeDerivacion`) cuya clave de conflicto es (asignacion_id, ciclo_pregunta_id) y NO lleva
+-- la empresa: ese verbo no tiene un WHERE de ámbito sobre filas existentes y confía en que quien lo
+-- llama ya comprobó la asignación padre. Para que un descuido de código no pueda re-estampar o
+-- sobrescribir una respuesta de otra empresa, la base lo impide: `rrhh_eval_asignaciones` gana un
+-- único (id, empresa_id) y la respuesta apunta a ese par, así que una respuesta de una empresa
+-- distinta a la de su asignación no puede existir. Sigue siendo `on delete restrict`.
+--
 -- ── Seguridad ──
 -- `empresa_id` NOT NULL y SIN default: una fila sin empresa tiene que fallar, no caer en una por
 -- casualidad. RLS encendida, revoke a anon/authenticated y grant a service_role: el portal solo la
@@ -35,7 +44,7 @@ create table if not exists rrhh_eval_respuestas (
   empresa_id        uuid not null references rrhh_empresas(id) on delete restrict,
   created_at        timestamptz not null default now(),
   updated_at        timestamptz not null default now(),
-  asignacion_id     uuid not null references rrhh_eval_asignaciones(id) on delete restrict,
+  asignacion_id     uuid not null,
   ciclo_pregunta_id uuid not null references rrhh_eval_ciclo_preguntas(id) on delete restrict,
   valor             integer,
   sin_info          boolean not null default false,
@@ -44,6 +53,17 @@ create table if not exists rrhh_eval_respuestas (
 
 do $$
 begin
+  if not exists (select 1 from pg_constraint where conname = 'rrhh_eval_asignaciones_id_empresa_unica') then
+    alter table rrhh_eval_asignaciones
+      add constraint rrhh_eval_asignaciones_id_empresa_unica
+      unique (id, empresa_id);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'rrhh_eval_respuestas_asignacion_empresa_fk') then
+    alter table rrhh_eval_respuestas
+      add constraint rrhh_eval_respuestas_asignacion_empresa_fk
+      foreign key (asignacion_id, empresa_id)
+      references rrhh_eval_asignaciones (id, empresa_id) on delete restrict;
+  end if;
   if not exists (select 1 from pg_constraint where conname = 'rrhh_eval_respuestas_unica') then
     alter table rrhh_eval_respuestas
       add constraint rrhh_eval_respuestas_unica

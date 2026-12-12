@@ -667,6 +667,12 @@ describe('db.borrarDonde con excepciones', () => {
 })
 
 describe('db.upsertarDeDerivacion', () => {
+  it('en consolidado LANZA y no escribe', async () => {
+    const db = clienteConAmbito(ambitoVarias(['e-1', 'e-2']))
+    await expect(db.upsertarDeDerivacion(ASSETS, 'e-1', [{ asignacion_id: 'a' }], { onConflict: 'asignacion_id' })).rejects.toThrow(/consolidado/i)
+    expect(builder.llamadas).toEqual([])
+  })
+
   it('hace un solo upsert DO UPDATE con la empresa pisada y el onConflict pedido', async () => {
     const db = clienteConAmbito(ambitoUna('e-1'))
     const e = await db.upsertarDeDerivacion(ASSETS, 'e-1',
@@ -682,7 +688,7 @@ describe('db.upsertarDeDerivacion', () => {
 
   it('lanza si el onConflict no empieza por una columna de derivación o si una fila no trae al padre, y no escribe', async () => {
     const db = clienteConAmbito(ambitoUna('e-1'))
-    await expect(db.upsertarDeDerivacion(ASSETS, 'e-1', [{ x: 1 }], { onConflict: 'id' })).rejects.toThrow(/columna de derivación/)
+    await expect(db.upsertarDeDerivacion(ASSETS, 'e-1', [{ x: 1 }], { onConflict: 'id' } as never)).rejects.toThrow(/columna de derivación/)
     await expect(db.upsertarDeDerivacion(ASSETS, 'e-1',
       [{ asignacion_id: 'a-1' }, { ciclo_pregunta_id: 'q' }], { onConflict: 'asignacion_id,ciclo_pregunta_id' })).rejects.toThrow(/asignacion_id/)
     expect(builder.llamadas).toEqual([])

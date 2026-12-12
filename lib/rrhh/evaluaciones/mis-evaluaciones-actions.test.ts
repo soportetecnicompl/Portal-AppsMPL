@@ -211,6 +211,37 @@ describe('guardarRespuesta', () => {
   })
 })
 
+describe('guardarRespuesta frente a un envío concurrente', () => {
+  const ya = (extra: Record<string, unknown> = {}) => [
+    { data: [asig(A1, 'auto', 'yo', 'yo', { estado: 'en_curso' })], error: null },
+    { data: [asig(A1, 'auto', 'yo', 'yo', { estado: 'enviada', enviada_el: '2026-12-11T10:00:00Z', ...extra })], error: null },
+  ]
+
+  it('si la asignación se envió entre el guard y el upsert, restaura la respuesta previa (un comentario vaciado no deja nada sin responder) y dice que ya se envió', async () => {
+    escenario({ respuestas: [resp(A1, Q3, { valor: null, comentario: 'hola' })] })
+    doble.colas.set('rrhh_eval_asignaciones', ya())
+    const r = await guardarRespuesta(A1, { preguntaId: Q3, comentario: '' })
+    expect(r.ok).toBe(false)
+    expect((r as { error: string }).error).toMatch(/ya se envi/i)
+    const ups = doble.de('rrhh_eval_respuestas', 'upsert')
+    expect(ups).toHaveLength(2)
+    expect((ups[0]!.payload as Record<string, unknown>[])[0]).toMatchObject({ comentario: '' })
+    expect((ups[1]!.payload as Record<string, unknown>[])[0]).toMatchObject({ ciclo_pregunta_id: Q3, comentario: 'hola' })
+    expect(doble.de('rrhh_eval_asignaciones', 'update')).toEqual([])
+  })
+
+  it('si no había respuesta previa, borra solo la fila recién escrita (conserva todas las demás preguntas)', async () => {
+    escenario()
+    doble.colas.set('rrhh_eval_asignaciones', ya())
+    const r = await guardarRespuesta(A1, { preguntaId: Q1, valor: 3 })
+    expect(r.ok).toBe(false)
+    const dels = doble.de('rrhh_eval_respuestas', 'delete')
+    expect(dels).toHaveLength(1)
+    expect(dels[0]!.filtros).toContain(`eq:asignacion_id=${A1}`)
+    expect(dels[0]!.filtros).toContain(`not:ciclo_pregunta_id.in=(${Q2},${Q3})`)
+  })
+})
+
 describe('enviarEvaluacion', () => {
   it('enviarEvaluacion rechaza con obligatorias faltantes y dice cuántas', async () => {
     escenario({ a1: { estado: 'en_curso' }, respuestas: [resp(A1, Q1)] })
@@ -243,13 +274,34 @@ describe('enviarEvaluacion', () => {
     expect((otra as { error: string }).error).toMatch(/ya (se )?envi/i)
     expect(escrituras()).toEqual([])
 
-    // Doble clic en carrera: la lectura aún la ve en curso, pero el UPDATE condicionado no toca filas.
+    // Doble clic en carrera: la lectura del guard la ve en curso, el UPDATE condicionado no toca filas y
+    // la relectura confirma que ya está enviada.
     doble.reiniciar()
     escenario({ a1: { estado: 'en_curso' }, respuestas: [resp(A1, Q1), resp(A1, Q2)] })
+    doble.colas.set('rrhh_eval_asignaciones', [
+      { data: [asig(A1, 'auto', 'yo', 'yo', { estado: 'en_curso' })], error: null },
+      { data: [asig(A1, 'auto', 'yo', 'yo', { estado: 'enviada', enviada_el: '2026-12-11T10:00:00Z' })], error: null },
+    ])
     doble.escrituras.set('rrhh_eval_asignaciones', { data: [], error: null })
     const carrera = await enviarEvaluacion(A1)
     expect(carrera.ok).toBe(false)
     expect((carrera as { error: string }).error).toMatch(/ya (se )?envi/i)
+  })
+
+  it('enviarEvaluacion con cero filas relee: si NO está enviada reintenta una vez con el estado actual y no dice que ya se envió', async () => {
+    escenario({ a1: { estado: 'pendiente' }, respuestas: [resp(A1, Q1), resp(A1, Q2)] })
+    doble.colas.set('rrhh_eval_asignaciones', [
+      { data: [asig(A1, 'auto', 'yo', 'yo', { estado: 'pendiente' })], error: null },
+      { data: [asig(A1, 'auto', 'yo', 'yo', { estado: 'en_curso' })], error: null },
+    ])
+    doble.escrituras.set('rrhh_eval_asignaciones', { data: [], error: null })
+    const r = await enviarEvaluacion(A1)
+    expect(r.ok).toBe(false)
+    expect((r as { error: string }).error).not.toMatch(/ya (se )?envi/i)
+    const ups = doble.de('rrhh_eval_asignaciones', 'update')
+    expect(ups).toHaveLength(2)
+    expect(ups[0]!.filtros).toContain('eq:estado=pendiente')
+    expect(ups[1]!.filtros).toContain('eq:estado=en_curso')
   })
 
   it('enviarEvaluacion rechaza ajena, de otra empresa y con ciclo cerrado', async () => {

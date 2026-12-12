@@ -1,5 +1,6 @@
 'use server'
 import { revalidatePath } from 'next/cache'
+import type { Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { mensajeSinFilas } from '@/lib/empresas/escritura'
 import { exigirMiAsignacion, type Fallo } from './mis-evaluaciones-guard'
@@ -68,6 +69,19 @@ const filaDe = (asignacionId: string, r: RespuestaDada) => ({
 const esVacia = (p: PreguntaDelCuestionario, r: RespuestaDada) =>
   p.tipo === 'texto' && r.comentario.trim().length === 0
 
+/** El estado de la asignación según la base AHORA (relectura). `null` si no se pudo leer. */
+async function estadoActualDe(
+  propia: { ambito: Ambito; empresaId: string; yoId: string; ciclo: { id: string }; asignacion: { id: string } },
+): Promise<'pendiente' | 'en_curso' | 'enviada' | null> {
+  try {
+    const mias = await leerMisAsignacionesDelCiclo(propia.ambito, propia.empresaId, propia.yoId, propia.ciclo.id)
+    return mias.find(a => a.id === propia.asignacion.id)?.estado ?? null
+  } catch (e) {
+    console.error('Evaluaciones: no se pudo releer la asignación:', e instanceof Error ? e.message : e)
+    return null
+  }
+}
+
 /**
  * Guarda UNA respuesta (el autoguardado de la pantalla). Valida contra la copia del ciclo, hace upsert
  * por (asignación, pregunta) y, en el primer guardado, pasa la asignación de `pendiente` a `en_curso`.
@@ -99,9 +113,30 @@ export async function guardarRespuesta(
     )
     if (error) return { ok: false, error: `No se pudo guardar: ${error}` }
 
+    // PostgREST no deja condicionar el upsert al estado de OTRA tabla, así que se relee la asignación
+    // DESPUÉS de escribir: si entre el guard y el upsert se envió, lo escrito se deshace (se restaura
+    // la respuesta previa, o se borra la fila nueva) y se responde que ya se envió. Una evaluación
+    // enviada nunca queda cambiada ni con una obligatoria vaciada por un guardado tardío. Queda una
+    // ventana de milisegundos entre la relectura y el deshacer; el envío exige todas las obligatorias,
+    // así que lo único que podría colarse ahí es una respuesta a una pregunta opcional.
+    const estadoActual = await estadoActualDe(propia)
+    if (estadoActual === 'enviada') {
+      const errDeshacer = previa
+        ? await db.upsertarDeDerivacion(
+          TABLA, propia.empresaId, [filaDe(propia.asignacion.id, previa)], { onConflict: CONFLICTO })
+        : await db.borrarDonde(
+          TABLA,
+          { asignacion_id: propia.asignacion.id },
+          // Todas las demás preguntas se conservan: solo cae la fila recién escrita.
+          { columna: 'ciclo_pregunta_id', valores: propia.preguntas.filter(q => q.id !== pregunta.id).map(q => q.id) },
+        )
+      if (errDeshacer) console.error('Evaluaciones: no se pudo deshacer un guardado posterior al envío:', errDeshacer)
+      return YA_ENVIADA
+    }
+
     // Solo la primera vez. La condición `estado = pendiente` va en el WHERE: si otro guardado se
     // adelantó, no toca filas y no pasa nada (la respuesta ya quedó guardada).
-    if (propia.asignacion.estado === 'pendiente') {
+    if (estadoActual === 'pendiente') {
       const pasar = await db.escribir(
         'rrhh_eval_asignaciones', propia.asignacion.id, { estado: 'en_curso' }, 'Tu evaluación', { estado: 'pendiente' },
       )
@@ -140,18 +175,26 @@ export async function enviarEvaluacion(asignacionId: string): Promise<Resultado<
   }
 
   const db = clienteConAmbito(propia.ambito)
-  const error = await db.escribir(
+  const enviar = (estadoPrevio: string) => db.escribir(
     'rrhh_eval_asignaciones',
     propia.asignacion.id,
     { estado: 'enviada', enviada_el: new Date().toISOString() },
     'Tu evaluación',
-    { estado: previo },
+    { estado: estadoPrevio },
   )
-  if (error) {
-    // Cero filas = el estado ya no era el que se leyó: casi seguro otro envío acaba de ocurrir.
-    if (error === mensajeSinFilas('Tu evaluación')) return YA_ENVIADA
-    return { ok: false, error: `No se pudo enviar: ${error}` }
+  let error = await enviar(previo)
+  if (error === mensajeSinFilas('Tu evaluación')) {
+    // Cero filas: o ya la enviaron, o el estado cambió de pendiente a en_curso (un guardado). Se relee
+    // y solo se dice «ya se envió» si de verdad lo está; si no, se reintenta UNA vez con el estado actual.
+    const actual = await estadoActualDe(propia)
+    if (actual === 'enviada') return YA_ENVIADA
+    if (actual === null) return { ok: false, error: 'No se pudo enviar: no se pudo confirmar el estado. Intenta de nuevo' }
+    error = await enviar(actual)
+    if (error === mensajeSinFilas('Tu evaluación')) {
+      return { ok: false, error: 'No se pudo enviar porque la evaluación cambió mientras tanto. Intenta de nuevo' }
+    }
   }
+  if (error) return { ok: false, error: `No se pudo enviar: ${error}` }
 
   // Ya quedó enviada: contar lo que falta no debe convertir el éxito en error.
   let pendientes = 0
