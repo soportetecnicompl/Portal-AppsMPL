@@ -279,3 +279,7 @@ De la sección «Para la parte 3b» de `evaluaciones-360-parte3a.md`:
   antes del cierre (no podrá firmar). Ver las partes 2 y 3a.
 - **Antes de llevar todo a producción:** la prueba de humo de las partes 3a y 3b en un Postgres real y
   en un navegador, porque nada de eso se ha hecho.
+
+## Parte 4
+
+Las evaluaciones anteriores quedaron solo para consulta; ver `evaluaciones-360-parte4.md`.
