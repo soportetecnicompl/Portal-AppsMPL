@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { CircleCheck, ClipboardCheck, Lock } from 'lucide-react'
 import { clasesBoton } from '@/components/ui/button'
 import { Anillo, iniciales } from './anillo'
-import type { AsignacionMia, MisEvaluaciones } from '@/lib/rrhh/evaluaciones/mis-evaluaciones-server'
+import type { AsignacionMia, MisEvaluaciones, RecibidaResumen } from '@/lib/rrhh/evaluaciones/mis-evaluaciones-server'
 
 /**
  * «Mis evaluaciones»: lo que ESTA persona responde en el ciclo de su empresa. Solo recibe sus propias
@@ -84,18 +84,67 @@ function Lista({ titulo, subtitulo, items, abierto, region = false }: {
   )
 }
 
+const fechaLarga = (iso: string) =>
+  new Date(iso).toLocaleDateString('es-HN', { timeZone: 'America/Tegucigalpa', day: 'numeric', month: 'long', year: 'numeric' })
+
+function TarjetaRecibida({ r }: { r: RecibidaResumen }) {
+  const firmable = r.esLaMasReciente && !r.firmada
+  return (
+    <li aria-label={`Evaluación de ${r.lider.nombre}`} className="flex items-center gap-3 bg-ink-0 border border-brand-10 rounded-md px-4 py-3">
+      <span aria-hidden className="w-10 h-10 shrink-0 rounded-full bg-brand-10 text-brand-100 text-sm font-semibold flex items-center justify-center">
+        {iniciales(r.lider.nombre)}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium text-ink-100 truncate">{r.lider.nombre}</p>
+        <p className="text-xs text-ink-60 truncate">{r.cicloNombre}</p>
+        <p className="text-xs text-ink-60">Enviada el {fechaLarga(r.enviadaEl)}</p>
+      </div>
+      {r.firmada && (
+        <span className="inline-flex items-center gap-1 rounded-full bg-success-10 text-success-200 text-xs font-medium px-2.5 py-1 shrink-0">
+          <CircleCheck className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />Firmada
+        </span>
+      )}
+      <Link
+        href={`${RAIZ}/recibida/${r.id}`}
+        className={clasesBoton({ variante: firmable ? 'primario' : 'secundario', tamano: 'tactil', className: 'shrink-0' })}
+      >
+        {firmable ? 'Ver y firmar' : 'Ver'}{' '}
+        <span className="sr-only">la evaluación de {r.lider.nombre}</span>
+      </Link>
+    </li>
+  )
+}
+
+function SeccionRecibidas({ recibidas }: { recibidas: RecibidaResumen[] }) {
+  if (recibidas.length === 0) return null
+  return (
+    <section aria-labelledby="mis-eval-recibidas" className="space-y-2">
+      <div>
+        <h2 id="mis-eval-recibidas" className="text-subtitle text-brand-100">Evaluación de tu líder sobre ti</h2>
+        <p className="text-xs text-ink-60 mt-0.5">Revisa lo que tu líder envió sobre ti y firma tu evaluación.</p>
+      </div>
+      <ul className="space-y-2">
+        {recibidas.map(r => <TarjetaRecibida key={r.id} r={r} />)}
+      </ul>
+    </section>
+  )
+}
+
 const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`
 
 export function MisEvaluacionesView({ datos }: { datos: MisEvaluaciones }) {
   const [filtro, setFiltro] = useState<Filtro>('todas')
-  const { ciclo, yo, asignaciones } = datos
+  const { ciclo, yo, asignaciones, recibidas } = datos
 
   if (!ciclo) {
     return (
+      <div className="space-y-5">
       <div className="bg-ink-0 border border-brand-10 rounded-md p-10 text-center">
         <ClipboardCheck className="w-6 h-6 text-ink-40 mx-auto mb-3" strokeWidth={1.5} aria-hidden />
         <p className="text-sm text-ink-100 font-medium">No hay una evaluación abierta por ahora.</p>
         <p className="text-sm text-ink-60 mt-1.5">Cuando tu empresa abra un ciclo, tus evaluaciones aparecerán aquí.</p>
+      </div>
+      <SeccionRecibidas recibidas={recibidas} />
       </div>
     )
   }
@@ -127,6 +176,8 @@ export function MisEvaluacionesView({ datos }: { datos: MisEvaluaciones }) {
           <span className="text-ink-60">Puedes revisar lo que respondiste, pero ya no editarlo.</span>
         </div>
       )}
+
+      <SeccionRecibidas recibidas={recibidas} />
 
       {asignaciones.length === 0 ? (
         <p className="bg-ink-0 border border-brand-10 rounded-md px-4 py-6 text-sm text-ink-60">

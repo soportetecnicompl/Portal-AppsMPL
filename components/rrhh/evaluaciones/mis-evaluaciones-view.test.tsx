@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { AsignacionMia, MisEvaluaciones } from '@/lib/rrhh/evaluaciones/mis-evaluaciones-server'
+import type { AsignacionMia, MisEvaluaciones, RecibidaResumen } from '@/lib/rrhh/evaluaciones/mis-evaluaciones-server'
 import { MisEvaluacionesView } from './mis-evaluaciones-view'
 
 const asig = (id: string, tipo: AsignacionMia['tipo'], estado: AsignacionMia['estado'], nombre: string, respondidas = 0, total = 4): AsignacionMia => ({
@@ -136,6 +136,40 @@ describe('MisEvaluacionesView', () => {
     render(<MisEvaluacionesView datos={datos({ asignaciones: [] })} />)
     expect(screen.getByText('No tienes evaluaciones asignadas en este ciclo.')).toBeInTheDocument()
     expect(screen.queryByRole('img', { name: /completadas/ })).not.toBeInTheDocument()
+  })
+
+  describe('evaluación de tu líder sobre ti', () => {
+    const rec = (id: string, o: Partial<RecibidaResumen> = {}): RecibidaResumen => ({
+      id, cicloNombre: 'Ciclo 2026', lider: { id: 'l1', nombre: 'Marta Líder' },
+      enviadaEl: '2026-12-05T18:00:00Z', firmada: false, esLaMasReciente: true, ...o,
+    })
+
+    it('muestra la sección con «Ver y firmar» para la más reciente sin firmar, enlazada a la ruta nueva', () => {
+      render(<MisEvaluacionesView datos={datos({ recibidas: [rec('r1')] })} />)
+      expect(screen.getByRole('heading', { name: 'Evaluación de tu líder sobre ti' })).toBeInTheDocument()
+      const t = screen.getByRole('listitem', { name: 'Evaluación de Marta Líder' })
+      expect(within(t).getByText('Marta Líder')).toBeInTheDocument()
+      expect(within(t).getByText(/5 de diciembre de 2026/)).toBeInTheDocument()
+      expect(within(t).getByRole('link', { name: /Ver y firmar/ })).toHaveAttribute('href', '/portales/rrhh/mis-evaluaciones/recibida/r1')
+    })
+
+    it('«Ver» para las firmadas o las que ya no son la más reciente', () => {
+      render(<MisEvaluacionesView datos={datos({ recibidas: [
+        rec('r1', { firmada: true }),
+        rec('r2', { esLaMasReciente: false, lider: { id: 'l2', nombre: 'Pedro Antes' }, cicloNombre: 'Ciclo 2025' }),
+      ] })} />)
+      const a = screen.getByRole('listitem', { name: 'Evaluación de Marta Líder' })
+      expect(within(a).getByRole('link', { name: /^Ver\b/ })).toHaveAttribute('href', '/portales/rrhh/mis-evaluaciones/recibida/r1')
+      expect(within(a).getByText('Firmada')).toBeInTheDocument()
+      const b = screen.getByRole('listitem', { name: 'Evaluación de Pedro Antes' })
+      expect(within(b).getByText('Ciclo 2025')).toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: /Ver y firmar/ })).not.toBeInTheDocument()
+    })
+
+    it('sin recibidas no muestra la sección', () => {
+      render(<MisEvaluacionesView datos={datos({ recibidas: [] })} />)
+      expect(screen.queryByRole('heading', { name: 'Evaluación de tu líder sobre ti' })).not.toBeInTheDocument()
+    })
   })
 
   it('no revela cuántas evaluaciones al líder han enviado otras personas: la vista solo recibe las propias', () => {
