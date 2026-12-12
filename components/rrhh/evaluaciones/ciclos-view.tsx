@@ -1,8 +1,9 @@
 'use client'
 import { useState, useTransition } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { CircleCheck, ClipboardCheck, TriangleAlert } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Button, clasesBoton } from '@/components/ui/button'
 import { abrirCiclo, cerrarCiclo, crearCiclo, sincronizarAsignaciones } from '@/lib/rrhh/evaluaciones/ciclos-actions'
 import type { CicloResumen } from '@/lib/rrhh/evaluaciones/ciclos-server'
 
@@ -10,7 +11,8 @@ import type { CicloResumen } from '@/lib/rrhh/evaluaciones/ciclos-server'
  * Los ciclos de evaluación 360, para quien administra. Crear deja el ciclo en borrador; «Abrir» congela
  * el banco de preguntas y genera las asignaciones; «Actualizar asignaciones» suma a quien entró
  * después; «Cerrar» no se deshace. Abrir y cerrar piden confirmación. Los errores del servidor
- * (ya hay un ciclo abierto, falta un tipo de pregunta, consolidado) se muestran tal cual.
+ * (ya hay un ciclo abierto, falta un tipo de pregunta, consolidado) se muestran tal cual. Un ciclo
+ * cerrado enlaza a sus «Resultados» de liderazgo (también en el consolidado).
  */
 
 const INP = 'px-2.5 py-1.5 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand'
@@ -111,6 +113,12 @@ export function CiclosView({
                 )}
               </div>
               <div className="flex flex-wrap gap-1.5 shrink-0">
+                {c.estado === 'cerrado' && (
+                  <Link href={`/portales/rrhh/evaluaciones/${c.id}/resultados`}
+                        className={clasesBoton({ variante: 'secundario', tamano: 'sm' })}>
+                    Resultados<span className="sr-only"> de {c.nombre}</span>
+                  </Link>
+                )}
                 {consolidado && c.estado !== 'cerrado' && (
                   <p className="text-xs text-ink-60 max-w-48">Elige una empresa para abrir o cerrar este ciclo</p>
                 )}

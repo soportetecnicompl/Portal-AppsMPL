@@ -148,11 +148,13 @@ describe('getMisEvaluaciones', () => {
     expect(sinCiclo.recibidas).toEqual([])
     expect(sinCiclo.yo).toEqual({ id: 'yo', nombre: 'Yo Pérez' })
 
+    expect(sinCiclo.liderazgo).toEqual([])
+
     m.yo = null
-    expect(await getMisEvaluaciones('nadie@mpl.hn')).toEqual({ ciclo: null, yo: null, asignaciones: [], recibidas: [] })
+    expect(await getMisEvaluaciones('nadie@mpl.hn')).toEqual({ ciclo: null, yo: null, asignaciones: [], recibidas: [], liderazgo: [] })
     m.yo = 'yo'
     m.empresa = null
-    expect(await getMisEvaluaciones('nadie@mpl.hn')).toEqual({ ciclo: null, yo: null, asignaciones: [], recibidas: [] })
+    expect(await getMisEvaluaciones('nadie@mpl.hn')).toEqual({ ciclo: null, yo: null, asignaciones: [], recibidas: [], liderazgo: [] })
   })
 
   it('getMisEvaluaciones sin ciclo abierto elige el cerrado más reciente', async () => {
@@ -329,6 +331,87 @@ describe('getMisEvaluaciones: recibidas de otros ciclos', () => {
     ])
     const lectura = doble.de('rrhh_eval_asignaciones', 'select').find(l => l.filtros.includes('eq:evaluado_id=yo'))!
     expect(lectura.filtros).toEqual(expect.arrayContaining(['eq:tipo=equipo', 'eq:estado=enviada']))
+  })
+})
+
+describe('getMisEvaluaciones: liderazgo', () => {
+  const C1 = 'a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1'
+  const C2 = 'a2a2a2a2-a2a2-4a2a-8a2a-a2a2a2a2a2a2'
+  const C3 = 'a3a3a3a3-a3a3-4a3a-8a3a-a3a3a3a3a3a3'
+  const C4 = 'a4a4a4a4-a4a4-4a4a-8a4a-a4a4a4a4a4a4'
+  const id = (n: number) => `b${n}b${n}b${n}b${n}-b${n}b${n}-4b${n}b-8b${n}b-b${n}b${n}b${n}b${n}b${n}b${n}`
+
+  it('getMisEvaluaciones.liderazgo solo incluye ciclos cerrados con asignaciones equipo propias, nunca ciclos abiertos y nunca lee asignaciones lider', async () => {
+    escenario()
+    doble.lecturas.set('rrhh_eval_ciclos', {
+      data: [
+        ciclo(),
+        ciclo({ id: C1, nombre: 'Cerrado con equipo', estado: 'cerrado', created_at: '2025-06-01T00:00:00Z' }),
+        ciclo({ id: C2, nombre: 'Cerrado solo lider', estado: 'cerrado', created_at: '2025-03-01T00:00:00Z' }),
+        ciclo({ id: C3, nombre: 'Cerrado de otro líder', estado: 'cerrado', created_at: '2025-01-01T00:00:00Z' }),
+        ciclo({ id: C4, nombre: 'Cerrado de otra empresa', estado: 'cerrado', empresa_id: OTRA, created_at: '2025-02-01T00:00:00Z' }),
+      ],
+      error: null,
+    })
+    doble.lecturas.set('rrhh_eval_asignaciones', {
+      data: [
+        // En el ciclo ABIERTO tiene equipo propia: no cuenta.
+        asig(A3, 'equipo', 'yo', 'sub'),
+        asig(id(1), 'equipo', 'yo', 'sub', { ciclo_id: C1, estado: 'enviada' }),
+        asig(id(2), 'equipo', 'yo', 'sub2', { ciclo_id: C1 }),
+        // Solo evaluó a su líder, o la evaluaron a ella: no es líder en ese ciclo.
+        asig(id(3), 'lider', 'yo', 'jefe', { ciclo_id: C2, estado: 'enviada' }),
+        asig(id(4), 'lider', 'sub', 'yo', { ciclo_id: C2, estado: 'enviada' }),
+        asig(id(5), 'equipo', 'jefe', 'yo', { ciclo_id: C2, estado: 'enviada' }),
+        // Equipo de otra persona.
+        asig(id(6), 'equipo', 'otro', 'sub', { ciclo_id: C3, estado: 'enviada' }),
+        // Ciclo y asignación de otra empresa.
+        asig(id(7), 'equipo', 'yo', 'sub', { ciclo_id: C4, empresa_id: OTRA }),
+      ],
+      error: null,
+    })
+    const r = await getMisEvaluaciones('yo@mpl.hn')
+    expect(r.liderazgo).toEqual([{ cicloId: C1, cicloNombre: 'Cerrado con equipo' }])
+
+    // Ninguna lectura de asignaciones pide tipo lider; la de liderazgo pide equipo y evaluador = yo.
+    const lecturas = doble.de('rrhh_eval_asignaciones', 'select')
+    expect(lecturas.some(l => l.filtros.includes('eq:tipo=lider'))).toBe(false)
+    const deLiderazgo = lecturas.filter(l => l.filtros.includes('eq:tipo=equipo') && !l.filtros.some(f => f.startsWith('eq:evaluado_id=')))
+    expect(deLiderazgo).toHaveLength(1)
+    expect(deLiderazgo[0]!.filtros).toContain('eq:evaluador_id=yo')
+    expect(deLiderazgo[0]!.columnas).not.toMatch(/enviada_el|comentario|plan_accion|firmada_el/)
+
+    // Respaldo de fuente: la cadena de liderazgo filtra equipo y evaluador, y nada pide 'lider'.
+    const fuente = readFileSync(new URL('./mis-evaluaciones-server.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+    const cadenas = fuente.split(/(?=\.tabla\(\s*['"])/).slice(1).filter(x => /^\.tabla\(\s*['"]rrhh_eval_asignaciones['"]/.test(x))
+    const equipoPropias = cadenas.filter(c => /\.eq\(\s*['"]tipo['"],\s*['"]equipo['"]/.test(c) && /\.eq\(\s*['"]evaluador_id['"]/.test(c))
+    expect(equipoPropias).toHaveLength(1)
+    for (const c of cadenas) expect(c).not.toMatch(/['"]lider['"]/)
+  })
+
+  it('getMisEvaluaciones.liderazgo sin ciclos cerrados es vacío y no hace la lectura', async () => {
+    escenario()
+    const r = await getMisEvaluaciones('yo@mpl.hn')
+    expect(r.liderazgo).toEqual([])
+    expect(doble.de('rrhh_eval_asignaciones', 'select')
+      .some(l => l.filtros.includes('eq:tipo=equipo') && l.filtros.includes('eq:evaluador_id=yo'))).toBe(false)
+  })
+
+  it('getMisEvaluaciones.liderazgo incluye el ciclo cerrado elegido, del más reciente al más antiguo', async () => {
+    escenario()
+    doble.lecturas.set('rrhh_eval_ciclos', {
+      data: [
+        ciclo({ id: C1, nombre: 'Viejo', estado: 'cerrado', created_at: '2024-01-01T00:00:00Z', inicio: '2024-01-01' }),
+        ciclo({ estado: 'cerrado', nombre: 'Reciente', created_at: '2026-01-01T00:00:00Z' }),
+      ],
+      error: null,
+    })
+    doble.lecturas.set('rrhh_eval_asignaciones', {
+      data: [asig(A3, 'equipo', 'yo', 'sub'), asig(id(1), 'equipo', 'yo', 'sub', { ciclo_id: C1 })],
+      error: null,
+    })
+    const r = await getMisEvaluaciones('yo@mpl.hn')
+    expect(r.liderazgo).toEqual([{ cicloId: CICLO, cicloNombre: 'Reciente' }, { cicloId: C1, cicloNombre: 'Viejo' }])
   })
 })
 
@@ -512,16 +595,17 @@ describe('anonimato en la lectura de quien responde', () => {
     const de = (tabla: string) => trozos.filter(x => new RegExp(`^\\.tabla\\(\\s*['"]${tabla}['"]`).test(x))
     const asignaciones = de('rrhh_eval_asignaciones')
     const respuestas = de('rrhh_eval_respuestas')
-    // Cuatro cadenas: mis asignaciones del ciclo, una asignación propia, las recibidas (equipo con
-    // evaluado_id = la persona) y la autoevaluación de la persona evaluada (evaluador = evaluado).
-    expect(asignaciones.length).toBe(4)
+    // Cinco cadenas: mis asignaciones del ciclo, una asignación propia, las recibidas (equipo con
+    // evaluado_id = la persona), la autoevaluación de la persona evaluada (evaluador = evaluado) y,
+    // desde la parte 3b, mis asignaciones equipo como evaluadora (los ciclos de «liderazgo»).
+    expect(asignaciones.length).toBe(5)
     expect(respuestas.length).toBe(1)
     const evaluador = /\.eq\(\s*['"]evaluador_id['"]/
     const recibidas = (c: string) => /\.eq\(\s*['"]tipo['"],\s*['"]equipo['"]/.test(c) && /\.eq\(\s*['"]evaluado_id['"]/.test(c)
     for (const c of asignaciones) expect(evaluador.test(c) || recibidas(c)).toBe(true)
     // Ninguna lectura nueva pide asignaciones lider.
     for (const c of asignaciones) expect(c).not.toMatch(/['"]lider['"]/)
-    expect(asignaciones.filter(c => !recibidas(c)).length).toBe(3)
+    expect(asignaciones.filter(c => !recibidas(c)).length).toBe(4)
     for (const c of asignaciones.filter(c => !recibidas(c))) expect(c).toMatch(evaluador)
     for (const c of respuestas) expect(c).toMatch(/\.(eq|in)\(\s*['"]asignacion_id['"]/)
     expect(fuente).not.toMatch(/\.from\(\s*['"]rrhh_eval_respuestas/)

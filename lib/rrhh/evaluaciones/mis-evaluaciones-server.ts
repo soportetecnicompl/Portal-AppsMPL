@@ -63,6 +63,13 @@ export interface MisEvaluaciones {
   yo: { id: string; nombre: string } | null
   asignaciones: AsignacionMia[]
   recibidas: RecibidaResumen[]
+  /**
+   * Los ciclos CERRADOS de la empresa de la persona en los que ella evaluó a su equipo (asignaciones
+   * `equipo` propias como evaluadora), del más reciente al más antiguo: donde puede haber resultados
+   * de lo que su equipo opina de su liderazgo. Se deriva solo de SUS asignaciones `equipo`; nunca se
+   * lee una asignación `lider` para saberlo.
+   */
+  liderazgo: { cicloId: string; cicloNombre: string }[]
 }
 
 export interface CuestionarioDe {
@@ -343,6 +350,32 @@ export async function leerRecibidasEnviadas(
       && (!cicloId || a.ciclo_id === cicloId) && a.empresa_id === empresaId && alcanzaAEmpresa(ambito, a.empresa_id))
 }
 
+/** Solo lo necesario para saber en qué ciclos la persona evaluó a su equipo: nada de fechas ni notas. */
+const COLUMNAS_EQUIPO_PROPIA = 'id, empresa_id, ciclo_id, tipo, evaluador_id'
+
+/**
+ * Los ids de los ciclos (de entre `ciclosIds`) en los que la persona tiene asignaciones `equipo` como
+ * evaluadora. Pide `tipo = 'equipo'` y `evaluador_id = la persona` a la base y lo vuelve a comprobar en
+ * memoria: nunca toca asignaciones `lider` ni las de otra persona.
+ */
+async function leerCiclosConMiEquipo(
+  ambito: Ambito, empresaId: string, yoId: string, ciclosIds: readonly string[],
+): Promise<Set<string>> {
+  const permitidos = new Set(ciclosIds)
+  if (permitidos.size === 0) return new Set()
+  const filas = await leerTodo<Pick<FilaAsignacionMia, 'id' | 'empresa_id' | 'ciclo_id' | 'tipo' | 'evaluador_id'>>(
+    'los ciclos de tu equipo', (d, h) =>
+      clienteConAmbito(ambito).tabla('rrhh_eval_asignaciones', COLUMNAS_EQUIPO_PROPIA)
+        .eq('tipo', 'equipo')
+        .eq('evaluador_id', yoId)
+        .order('id')
+        .range(d, h))
+  return new Set(filas
+    .filter(a => a.tipo === 'equipo' && a.evaluador_id === yoId && permitidos.has(a.ciclo_id)
+      && a.empresa_id === empresaId && alcanzaAEmpresa(ambito, a.empresa_id))
+    .map(a => a.ciclo_id))
+}
+
 /** La autoevaluación de una persona en un ciclo (evaluador y evaluado son ella), o `null`. */
 export async function leerAutoDe(
   ambito: Ambito, empresaId: string, personaId: string, cicloId: string,
@@ -369,7 +402,7 @@ export async function leerAutoDe(
  */
 export async function getMisEvaluaciones(email: string): Promise<MisEvaluaciones> {
   const quien = await quienConsulta(email)
-  if (!quien) return { ciclo: null, yo: null, asignaciones: [], recibidas: [] }
+  if (!quien) return { ciclo: null, yo: null, asignaciones: [], recibidas: [], liderazgo: [] }
   const { yoId, empresaId, ambito } = quien
   const hoy = fechaEnHonduras()
 
@@ -379,7 +412,7 @@ export async function getMisEvaluaciones(email: string): Promise<MisEvaluaciones
 
   if (!elegido) {
     const yo = (await leerPersonas(ambito, empresaId, [yoId])).get(yoId)
-    return { ciclo: null, yo: { id: yoId, nombre: yo?.nombre ?? '' }, asignaciones: [], recibidas: [] }
+    return { ciclo: null, yo: { id: yoId, nombre: yo?.nombre ?? '' }, asignaciones: [], recibidas: [], liderazgo: [] }
   }
 
   const ciclo = cicloMio(elegido, hoy)
@@ -400,11 +433,16 @@ export async function getMisEvaluaciones(email: string): Promise<MisEvaluaciones
   const enviadas = (await leerRecibidasEnviadas(ambito, empresaId, yoId))
     .filter(a => nombresCiclo.has(a.ciclo_id) && (a.ciclo_id === elegido.id || (a.firmada_el ?? null) === null))
 
-  const [personas, todas, respuestas] = await Promise.all([
+  // Los ciclos cerrados en que la persona evaluó a su equipo: ahí puede ver lo que su equipo opina de
+  // su liderazgo. Sin ciclos cerrados no se hace la lectura.
+  const cerrados = ciclos.filter(c => c.estado === 'cerrado')
+  const [personas, todas, respuestas, conMiEquipo] = await Promise.all([
     leerPersonas(ambito, empresaId, [yoId, ...filas.map(a => a.evaluado_id), ...enviadas.map(a => a.evaluador_id)]),
     filas.length > 0 ? leerPreguntasDelCiclo(ambito, empresaId, elegido.id) : Promise.resolve([]),
     leerRespuestasDeAsignacionesVerificadas(ambito, empresaId, filas.map(a => a.id)),
+    leerCiclosConMiEquipo(ambito, empresaId, yoId, cerrados.map(c => c.id)),
   ])
+  const liderazgo = cerrados.filter(c => conMiEquipo.has(c.id)).map(c => ({ cicloId: c.id, cicloNombre: c.nombre }))
 
   const asignaciones = filas
     .map(f => armarAsignacion(f, personas, preguntasDelTipo(todas, f.tipo), respuestas.get(f.id) ?? []))
@@ -429,7 +467,7 @@ export async function getMisEvaluaciones(email: string): Promise<MisEvaluaciones
     }))
     .sort((a, b) => Date.parse(b.enviadaEl) - Date.parse(a.enviadaEl) || (a.id < b.id ? 1 : -1))
 
-  return { ciclo, yo: { id: yoId, nombre: personas.get(yoId)?.nombre ?? '' }, asignaciones, recibidas }
+  return { ciclo, yo: { id: yoId, nombre: personas.get(yoId)?.nombre ?? '' }, asignaciones, recibidas, liderazgo }
 }
 
 export interface AsignacionPropia extends CuestionarioDe {

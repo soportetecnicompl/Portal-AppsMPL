@@ -157,6 +157,20 @@ describe('CiclosView', () => {
     expect(within(fila('Ciclo 2026 S2')).getByText('Elige una empresa para abrir o cerrar este ciclo')).toBeInTheDocument()
   })
 
+  it('la lista de ciclos muestra «Resultados» solo en ciclos cerrados', () => {
+    const { unmount } = render(<CiclosView ciclos={CICLOS} empresas={EMPRESAS} />)
+    expect(within(fila('Ciclo 2025')).getByRole('link', { name: /Resultados/ }))
+      .toHaveAttribute('href', '/portales/rrhh/evaluaciones/c3/resultados')
+    expect(within(fila('Ciclo 2026 S1')).queryByRole('link', { name: /Resultados/ })).not.toBeInTheDocument()
+    expect(within(fila('Ciclo 2026 S2')).queryByRole('link', { name: /Resultados/ })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: /Resultados/ })).toHaveLength(1)
+    unmount()
+    // En el consolidado también: la lectura resuelve la empresa de la fila del ciclo.
+    render(<CiclosView ciclos={CICLOS} empresas={EMPRESAS} consolidado />)
+    expect(within(fila('Ciclo 2025')).getByRole('link', { name: /Resultados/ }))
+      .toHaveAttribute('href', '/portales/rrhh/evaluaciones/c3/resultados')
+  })
+
   it('el texto de confirmar abrir no promete avisos', async () => {
     render(<CiclosView ciclos={CICLOS} empresas={EMPRESAS} />)
     await userEvent.click(within(fila('Ciclo 2026 S1')).getByRole('button', { name: 'Abrir ciclo' }))

@@ -130,11 +130,42 @@ function SeccionRecibidas({ recibidas }: { recibidas: RecibidaResumen[] }) {
   )
 }
 
+/**
+ * Los ciclos cerrados en que la persona evaluó a su equipo: un enlace por ciclo a lo que su equipo
+ * opina de su liderazgo. Sin ciclos no aparece. Aquí no hay ningún número: los resultados (o el aviso
+ * de que no hay suficientes respuestas) están en la pantalla de cada ciclo.
+ */
+function SeccionLiderazgo({ liderazgo }: { liderazgo: MisEvaluaciones['liderazgo'] }) {
+  if (liderazgo.length === 0) return null
+  return (
+    <section aria-labelledby="mis-eval-liderazgo" className="space-y-2">
+      <div>
+        <h2 id="mis-eval-liderazgo" className="text-subtitle text-brand-100">Lo que tu equipo opina de tu liderazgo</h2>
+        <p className="text-xs text-ink-60 mt-0.5">Resultados anónimos de los ciclos cerrados en los que evaluaste a tu equipo.</p>
+      </div>
+      <ul className="space-y-2">
+        {liderazgo.map(l => (
+          <li key={l.cicloId} aria-label={l.cicloNombre} className="flex items-center gap-3 bg-ink-0 border border-brand-10 rounded-md px-4 py-3">
+            <p className="min-w-0 flex-1 text-sm font-medium text-ink-100 truncate">{l.cicloNombre}</p>
+            <Link
+              href={`${RAIZ}/liderazgo/${l.cicloId}`}
+              className={clasesBoton({ variante: 'secundario', tamano: 'tactil', className: 'shrink-0' })}
+            >
+              Ver resultados
+              <span className="sr-only"> de {l.cicloNombre}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`
 
 export function MisEvaluacionesView({ datos }: { datos: MisEvaluaciones }) {
   const [filtro, setFiltro] = useState<Filtro>('todas')
-  const { ciclo, yo, asignaciones, recibidas } = datos
+  const { ciclo, yo, asignaciones, recibidas, liderazgo } = datos
 
   if (!ciclo) {
     return (
@@ -145,6 +176,7 @@ export function MisEvaluacionesView({ datos }: { datos: MisEvaluaciones }) {
         <p className="text-sm text-ink-60 mt-1.5">Cuando tu empresa abra un ciclo, tus evaluaciones aparecerán aquí.</p>
       </div>
       <SeccionRecibidas recibidas={recibidas} />
+      <SeccionLiderazgo liderazgo={liderazgo} />
       </div>
     )
   }
@@ -178,6 +210,8 @@ export function MisEvaluacionesView({ datos }: { datos: MisEvaluaciones }) {
       )}
 
       <SeccionRecibidas recibidas={recibidas} />
+
+      <SeccionLiderazgo liderazgo={liderazgo} />
 
       {asignaciones.length === 0 ? (
         <p className="bg-ink-0 border border-brand-10 rounded-md px-4 py-6 text-sm text-ink-60">

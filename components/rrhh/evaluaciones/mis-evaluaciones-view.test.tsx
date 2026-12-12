@@ -23,7 +23,7 @@ const ASIGNACIONES: AsignacionMia[] = [
 ]
 
 const datos = (o: Partial<MisEvaluaciones> = {}): MisEvaluaciones => ({
-  ciclo: ABIERTO, yo: YO, asignaciones: ASIGNACIONES, recibidas: [], ...o,
+  ciclo: ABIERTO, yo: YO, asignaciones: ASIGNACIONES, recibidas: [], liderazgo: [], ...o,
 })
 const tarjeta = (nombre: string) => screen.getByRole('listitem', { name: nombre })
 
@@ -169,6 +169,37 @@ describe('MisEvaluacionesView', () => {
     it('sin recibidas no muestra la sección', () => {
       render(<MisEvaluacionesView datos={datos({ recibidas: [] })} />)
       expect(screen.queryByRole('heading', { name: 'Evaluación de tu líder sobre ti' })).not.toBeInTheDocument()
+    })
+  })
+
+  describe('lo que tu equipo opina de tu liderazgo', () => {
+    const TITULO = 'Lo que tu equipo opina de tu liderazgo'
+
+    it('la lista muestra la sección y el enlace correcto, y no la muestra sin liderazgo', () => {
+      const { unmount } = render(<MisEvaluacionesView datos={datos({ liderazgo: [
+        { cicloId: 'c9', cicloNombre: 'Ciclo 2025' },
+        { cicloId: 'c8', cicloNombre: 'Ciclo 2024' },
+      ] })} />)
+      const seccion = screen.getByRole('region', { name: TITULO })
+      const t = within(seccion).getByRole('listitem', { name: 'Ciclo 2025' })
+      expect(within(t).getByText('Ciclo 2025')).toBeInTheDocument()
+      expect(within(t).getByRole('link', { name: /Ver resultados/ }))
+        .toHaveAttribute('href', '/portales/rrhh/mis-evaluaciones/liderazgo/c9')
+      expect(within(seccion).getByRole('listitem', { name: 'Ciclo 2024' })).toBeInTheDocument()
+      expect(within(seccion).getAllByRole('link', { name: /Ver resultados/ })).toHaveLength(2)
+      // Lo ya probado sigue igual.
+      expect(screen.getByText('Tienes 3 evaluaciones pendientes')).toBeInTheDocument()
+      expect(screen.getByRole('region', { name: 'Completadas' })).toBeInTheDocument()
+      unmount()
+
+      render(<MisEvaluacionesView datos={datos()} />)
+      expect(screen.queryByRole('heading', { name: TITULO })).not.toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: /Ver resultados/ })).not.toBeInTheDocument()
+    })
+
+    it('también aparece sin ciclo vigente', () => {
+      render(<MisEvaluacionesView datos={datos({ ciclo: null, asignaciones: [], liderazgo: [{ cicloId: 'c9', cicloNombre: 'Ciclo 2025' }] })} />)
+      expect(screen.getByRole('link', { name: /Ver resultados/ })).toHaveAttribute('href', '/portales/rrhh/mis-evaluaciones/liderazgo/c9')
     })
   })
 
