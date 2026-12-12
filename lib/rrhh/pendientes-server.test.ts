@@ -6,6 +6,12 @@ vi.mock('@/lib/rrhh/contratos-documento-server', () => ({ getContratosPendientes
 vi.mock('@/lib/rrhh/autoevaluacion-server', () => ({ getMisAutoevaluaciones: vi.fn() }))
 vi.mock('@/lib/rrhh/pulse/pulse-server', () => ({ getRondasPendientes: vi.fn() }))
 vi.mock('@/lib/rrhh/tramites/tramites-server', () => ({ getMisTramites: vi.fn() }))
+// El retiro del flujo anterior: la constante real es `true`; los tests la mueven con este interruptor.
+const retiro = vi.hoisted(() => ({ soloLectura: false }))
+vi.mock('@/lib/rrhh/desempeno', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/rrhh/desempeno')>()),
+  get EVALUACIONES_ANTERIORES_SOLO_LECTURA() { return retiro.soloLectura },
+}))
 // Los permisos guiados tienen su lectura propia (probada en permisos-guiado/pendientes.test.ts): acá
 // se reemplaza solo la lectura, para que las demás tablas sigan contando sus consultas como siempre.
 const guiadas = vi.hoisted(() => ({ filas: vi.fn(), jefe: vi.fn() }))
@@ -42,6 +48,7 @@ const EMPLEADO = '3f1c2a4e-5b6d-4e7f-8a9b-0c1d2e3f4a5b'
 
 beforeEach(() => {
   vi.clearAllMocks()
+  retiro.soloLectura = false
   guiadas.filas.mockReset().mockResolvedValue([])
   guiadas.jefe.mockReset().mockResolvedValue({ filas: [], mandos: new Map() })
   vi.mocked(getSolicitudes).mockResolvedValue([
@@ -63,6 +70,13 @@ beforeEach(() => {
 })
 
 describe('getMisPendientes', () => {
+  it('pendientes-server no consulta las autoevaluaciones con la constante activa', async () => {
+    retiro.soloLectura = true
+    const r = await getMisPendientes(ctx, EMPLEADO, '2026-10-16')
+    expect(getMisAutoevaluaciones).not.toHaveBeenCalled()
+    expect(r.map(p => p.clave).sort()).toEqual(['incapacidad:i1', 'pulse:r1', 'solicitud:s1'])
+  })
+
   it('arma los pendientes con las mismas reglas del Inicio', async () => {
     const r = await getMisPendientes(ctx, EMPLEADO, '2026-10-16')
     expect(r).toHaveLength(4)

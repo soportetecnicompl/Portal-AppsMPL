@@ -10,6 +10,7 @@ import { getSaldosDelPadron } from './saldo-server'
 import { proximoVencimiento, type Saldo } from './saldo'
 import { registrarFallo, type ClaseFalloAviso } from './registro-avisos'
 import { leerPaginado } from './paginar'
+import { EVALUACIONES_ANTERIORES_SOLO_LECTURA } from './desempeno'
 import {
   correoDeAviso, correoDeEvaluacion, correoDeFirmaPendiente, correoDeOnboarding,
   evaluacionesPorRecordar, repartirAvisos,
@@ -471,7 +472,12 @@ export interface ResultadoRecordatorios {
 export async function correrRecordatoriosDeFirma(
   hoy: string,
   ambito: Ambito | null,
+  /** Con el flujo anterior en solo lectura nadie puede firmar: no hay nada que recordar. */
+  soloLectura: boolean = EVALUACIONES_ANTERIORES_SOLO_LECTURA,
 ): Promise<ResultadoRecordatorios> {
+  // Antes de resolver el ámbito o leer la base y el padrón: el cron sigue respondiendo, con ceros.
+  if (soloLectura) return { enviados: 0, fallidos: [], omitidos: [], evaluados: 0 }
+
   const delaCorrida = await ambitoDeLaCorrida(ambito)
   const db = clienteConAmbito(delaCorrida)
 
