@@ -1,7 +1,5 @@
 import Link from 'next/link'
-import {
-  CalendarPlus, CalendarRange, Clock, HeartPulse, Plane, TriangleAlert, Users,
-} from 'lucide-react'
+import { CalendarRange, Clock, Plane, TriangleAlert, Users } from 'lucide-react'
 import type { DiaCalendario } from '@/lib/rrhh/calendario'
 import { DIAS_SEMANA } from '@/lib/rrhh/calendario'
 import { metaTipoAusencia } from '@/lib/rrhh/estados-solicitud'
@@ -28,12 +26,10 @@ interface Props {
   semanas: DiaCalendario[][]
   mes: string
   hoy: string
-  puedeReportarIncapacidad: boolean
 }
 
 export function TableroView({
   saldo, vencimiento, pendientes, ausentes, salidas, ventanaDias, semanas, mes, hoy,
-  puedeReportarIncapacidad,
 }: Props) {
   return (
     <div className="space-y-4">
@@ -83,15 +79,6 @@ export function TableroView({
           </p>
         </div>
       )}
-
-      <div className="flex flex-wrap gap-2">
-        <Accion href="/portales/rrhh/vacaciones" Icon={CalendarPlus} label="Solicitar vacaciones" primaria />
-        {puedeReportarIncapacidad && (
-          <Accion href="/portales/rrhh/incapacidades" Icon={HeartPulse} label="Reportar una incapacidad" />
-        )}
-        <Accion href="/portales/rrhh/mis-vacaciones" Icon={Plane} label="Mi saldo y mi historial" />
-        <Accion href="/portales/rrhh/vacaciones/calendario" Icon={CalendarRange} label="Calendario completo" />
-      </div>
 
       <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
         <div className="space-y-4">
@@ -193,22 +180,6 @@ function Tarjeta({ Icon, etiqueta, valor, nota, destacada = false }: {
       </p>
       {nota && <p className="text-xs text-ink-40 mt-0.5">{nota}</p>}
     </div>
-  )
-}
-
-function Accion({ href, Icon, label, primaria = false }: {
-  href: string; Icon: typeof Plane; label: string; primaria?: boolean
-}) {
-  return (
-    <Link href={href}
-          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm text-sm font-medium transition-colors ${
-            primaria
-              ? 'bg-brand-100 text-ink-0 hover:bg-brand-hover'
-              : 'bg-ink-0 border border-brand-20 text-ink-60 hover:border-brand hover:text-ink-100'
-          }`}>
-      <Icon className="w-4 h-4" strokeWidth={2} aria-hidden />
-      {label}
-    </Link>
   )
 }
 
