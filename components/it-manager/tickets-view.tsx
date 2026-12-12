@@ -17,6 +17,7 @@ import { SlaBadge, SLADashboard } from './tickets/sla'
 import { TicketDetailModal } from './tickets/detalle-modal'
 import { CreateTicketModal } from './tickets/crear-modal'
 import { fechaHora } from '@/lib/formato'
+import { BARRA_PANEL, CAMPO_PANEL } from '@/components/ui/panel-control'
 
 // ─── Vista principal ───────────────────────────────────────────
 interface Props {
@@ -102,18 +103,18 @@ export function TicketsView({ tickets, feriados, aniosConMoviles, empresas, cons
   return (
     <div>
       {/* Toolbar */}
-      <div className="flex gap-3 mb-4 items-center flex-wrap">
+      <div className={`${BARRA_PANEL} mb-4`}>
         <input
-          className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 bg-ink-0 w-56"
+          className={`${CAMPO_PANEL} w-56`}
           placeholder="Buscar tickets..."
           value={q} onChange={e => setQ(e.target.value)}
         />
-        <select className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand bg-ink-0"
+        <select className={`${CAMPO_PANEL}`}
           value={typeFilter} onChange={e => setTypeFilter(e.target.value as TicketType | '')}>
           <option value="">Todos los tipos</option>
           {Object.entries(TYPE_META).map(([v, m]) => <option key={v} value={v}>{m.icon} {m.label}</option>)}
         </select>
-        <select className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand bg-ink-0"
+        <select className={`${CAMPO_PANEL}`}
           value={priorityFilter} onChange={e => setPriorityFilter(e.target.value as TicketPriority | '')}>
           <option value="">Todas las prioridades</option>
           {Object.entries(PRIORITY_META).map(([v, m]) => <option key={v} value={v}>{m.label}</option>)}

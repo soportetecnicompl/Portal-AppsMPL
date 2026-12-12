@@ -18,6 +18,7 @@ import { generarCsv } from '@/lib/csv'
 import { diasHastaRenovacion, estadoRenovacion } from '@/lib/it-manager/fechas'
 import { BotonCrear, BotonExportar, Modal, Toasts, useConfirm, usePestanas, useToast } from './ui'
 import { Button } from '@/components/ui/button'
+import { BARRA_PANEL, CAMPO_PANEL } from '@/components/ui/panel-control'
 
 interface Props {
   licenses: License[]
@@ -412,8 +413,8 @@ export function LicensesView({ licenses, employees, empresas, consolidado, consu
       )}
 
       {/* Toolbar */}
-      <div className="flex gap-3 mb-4 items-center flex-wrap">
-        <input className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 bg-ink-0 w-64"
+      <div className={`${BARRA_PANEL} mb-4`}>
+        <input className={`${CAMPO_PANEL} w-64`}
           placeholder="Buscar servicio, proveedor..."
           value={q} onChange={e => setQ(e.target.value)} />
         <span className="text-sm text-ink-60">
