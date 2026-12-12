@@ -46,6 +46,7 @@ const datos = (o: {
     ciclo: { id: 'c1', nombre: 'Ciclo 2026', cierre: '2026-12-31', abierto: o.abierto ?? true },
     preguntas,
     respuestas: o.respuestas ?? [],
+    autoevaluacionDeLaPersona: null, notas: null, firmada: false,
   }
 }
 

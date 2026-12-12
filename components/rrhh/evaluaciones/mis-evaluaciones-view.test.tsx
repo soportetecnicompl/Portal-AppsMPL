@@ -23,7 +23,7 @@ const ASIGNACIONES: AsignacionMia[] = [
 ]
 
 const datos = (o: Partial<MisEvaluaciones> = {}): MisEvaluaciones => ({
-  ciclo: ABIERTO, yo: YO, asignaciones: ASIGNACIONES, ...o,
+  ciclo: ABIERTO, yo: YO, asignaciones: ASIGNACIONES, recibidas: [], ...o,
 })
 const tarjeta = (nombre: string) => screen.getByRole('listitem', { name: nombre })
 

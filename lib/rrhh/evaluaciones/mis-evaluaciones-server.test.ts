@@ -145,13 +145,14 @@ describe('getMisEvaluaciones', () => {
     const sinCiclo = await getMisEvaluaciones('yo@mpl.hn')
     expect(sinCiclo.ciclo).toBeNull()
     expect(sinCiclo.asignaciones).toEqual([])
+    expect(sinCiclo.recibidas).toEqual([])
     expect(sinCiclo.yo).toEqual({ id: 'yo', nombre: 'Yo Pérez' })
 
     m.yo = null
-    expect(await getMisEvaluaciones('nadie@mpl.hn')).toEqual({ ciclo: null, yo: null, asignaciones: [] })
+    expect(await getMisEvaluaciones('nadie@mpl.hn')).toEqual({ ciclo: null, yo: null, asignaciones: [], recibidas: [] })
     m.yo = 'yo'
     m.empresa = null
-    expect(await getMisEvaluaciones('nadie@mpl.hn')).toEqual({ ciclo: null, yo: null, asignaciones: [] })
+    expect(await getMisEvaluaciones('nadie@mpl.hn')).toEqual({ ciclo: null, yo: null, asignaciones: [], recibidas: [] })
   })
 
   it('getMisEvaluaciones sin ciclo abierto elige el cerrado más reciente', async () => {
@@ -272,6 +273,107 @@ describe('getCuestionario', () => {
   })
 })
 
+describe('getMisEvaluaciones: recibidas', () => {
+  const E1 = '71717171-7171-4717-8717-717171717171'
+  const E2 = '72727272-7272-4727-8727-727272727272'
+  it('getMisEvaluaciones incluye recibidas solo con asignaciones equipo enviadas donde la persona es el evaluado, nunca una lider, nunca borradores', async () => {
+    escenario()
+    doble.lecturas.set('rrhh_eval_asignaciones', {
+      data: [
+        asig(A1, 'auto', 'yo', 'yo'),
+        asig(E1, 'equipo', 'jefe', 'yo', { estado: 'enviada', enviada_el: '2026-05-01T10:00:00Z' }),
+        asig(E2, 'equipo', 'jefe2', 'yo', { estado: 'enviada', enviada_el: '2026-06-01T10:00:00Z', firmada_el: '2026-06-02T10:00:00Z' }),
+        asig('73737373-7373-4737-8737-737373737373', 'equipo', 'jefe', 'yo', { estado: 'en_curso' }),
+        asig('74747474-7474-4747-8747-747474747474', 'lider', 'yo', 'yo', { estado: 'enviada', enviada_el: '2026-06-01T10:00:00Z' }),
+        asig('75757575-7575-4757-8757-757575757575', 'equipo', 'jefe', 'otro', { estado: 'enviada', enviada_el: '2026-06-01T10:00:00Z' }),
+        asig('76767676-7676-4767-8767-767676767676', 'equipo', 'jefe', 'yo', { estado: 'enviada', enviada_el: '2026-06-01T10:00:00Z', empresa_id: OTRA }),
+      ],
+      error: null,
+    })
+    doble.lecturas.set('employees', {
+      data: [persona('yo', 'Yo'), persona('jefe', 'Jefa'), persona('jefe2', 'Jefe2')], error: null,
+    })
+    const r = await getMisEvaluaciones('yo@mpl.hn')
+    expect(r.recibidas).toEqual([
+      { id: E2, lider: { id: 'jefe2', nombre: 'Jefe2 Pérez' }, enviadaEl: '2026-06-01T10:00:00Z', firmada: true, esLaMasReciente: true },
+      { id: E1, lider: { id: 'jefe', nombre: 'Jefa Pérez' }, enviadaEl: '2026-05-01T10:00:00Z', firmada: false, esLaMasReciente: false },
+    ])
+    const lectura = doble.de('rrhh_eval_asignaciones', 'select').find(l => l.filtros.includes('eq:evaluado_id=yo'))!
+    expect(lectura.filtros).toEqual(expect.arrayContaining(['eq:tipo=equipo', 'eq:evaluado_id=yo', 'eq:estado=enviada', `eq:ciclo_id=${CICLO}`]))
+  })
+})
+
+describe('getCuestionario de una asignación equipo', () => {
+  const POLITICAS = {
+    activa: [{ clave: 'desempeno.autoevaluacion', valor: 1 }],
+    visible: [{ clave: 'desempeno.autoevaluacion', valor: 1 }, { clave: 'desempeno.autoevaluacion_visible_antes', valor: 1 }],
+    apagada: [],
+  }
+  const montar = (politica: { clave: string; valor: number }[], estadoAuto: string | null, equipo: Record<string, unknown> = {}) => {
+    escenario()
+    doble.lecturas.set('rrhh_politicas', { data: politica, error: null })
+    const filas = [
+      asig(A3, 'equipo', 'yo', 'sub', equipo),
+      ...(estadoAuto ? [asig(A1, 'auto', 'sub', 'sub', { estado: estadoAuto })] : []),
+    ]
+    doble.lecturas.set('rrhh_eval_asignaciones', { data: filas, error: null })
+    doble.lecturas.set('rrhh_eval_respuestas', { data: [resp(A1, 'q1', { valor: 5 }), resp(A3, 'q1', { valor: 2 })], error: null })
+  }
+
+  it('getCuestionario de una asignación equipo incluye autoevaluacionDeLaPersona solo cuando la política lo permite (cuatro combinaciones)', async () => {
+    const caso = async (politica: { clave: string; valor: number }[], estado: string | null) => {
+      doble.reiniciar()
+      montar(politica, estado)
+      return (await getCuestionario('yo@mpl.hn', A3))!.autoevaluacionDeLaPersona
+    }
+    const con = { respuestas: [{ preguntaId: 'q1', valor: 5, sinInfo: false, comentario: '' }] }
+    expect(await caso(POLITICAS.activa, 'enviada')).toEqual(con)
+    expect(await caso(POLITICAS.activa, 'en_curso')).toBeNull()
+    expect(await caso(POLITICAS.visible, 'en_curso')).toEqual(con)
+    expect(await caso(POLITICAS.apagada, 'enviada')).toBeNull()
+    expect(await caso(POLITICAS.visible, null)).toBeNull()
+  })
+
+  it('getCuestionario de equipo incluye notas y firmada; para auto y lider son null y falso', async () => {
+    montar(POLITICAS.activa, 'enviada', { comentario_jefatura: 'Muy bien', plan_accion: 'Capacitar', firmada_el: '2026-06-02T10:00:00Z' })
+    const equipo = (await getCuestionario('yo@mpl.hn', A3))!
+    expect(equipo.notas).toEqual({ comentario: 'Muy bien', plan: 'Capacitar' })
+    expect(equipo.firmada).toBe(true)
+
+    doble.reiniciar()
+    escenario()
+    for (const id of [A1, A2]) {
+      const c = (await getCuestionario('yo@mpl.hn', id))!
+      expect(c.autoevaluacionDeLaPersona).toBeNull()
+      expect(c.notas).toBeNull()
+      expect(c.firmada).toBe(false)
+    }
+    // Para auto y lider no se consultó la política ni la autoevaluación de nadie más.
+    expect(doble.de('rrhh_politicas')).toEqual([])
+    expect(doble.de('rrhh_eval_asignaciones', 'select').every(l => l.filtros.includes('eq:evaluador_id=yo'))).toBe(true)
+  })
+
+  it('las respuestas de la autoevaluación que ve el líder se leen por el asignacion_id de la autoevaluación verificada del evaluado de ESA evaluación', async () => {
+    montar(POLITICAS.activa, 'enviada')
+    // Una autoevaluación de otra persona y una lider en la respuesta de la base nunca se usan.
+    doble.lecturas.set('rrhh_eval_asignaciones', {
+      data: [
+        asig(A3, 'equipo', 'yo', 'sub'),
+        asig(A1, 'auto', 'sub', 'sub', { estado: 'enviada' }),
+        asig(AJENA, 'auto', 'otro', 'otro', { estado: 'enviada' }),
+        asig('77777777-7777-4777-8777-777777777777', 'lider', 'sub', 'yo', { estado: 'enviada' }),
+      ],
+      error: null,
+    })
+    await getCuestionario('yo@mpl.hn', A3)
+    const lecturas = doble.de('rrhh_eval_asignaciones', 'select')
+    const deAuto = lecturas.find(l => l.filtros.includes('eq:tipo=auto'))!
+    expect(deAuto.filtros).toEqual(expect.arrayContaining(['eq:evaluador_id=sub', 'eq:evaluado_id=sub']))
+    const pedidos = doble.de('rrhh_eval_respuestas', 'select').map(l => l.filtros.find(f => f.startsWith('in:asignacion_id=')))
+    expect(pedidos).toEqual([`in:asignacion_id=[${A3}]`, `in:asignacion_id=[${A1}]`])
+  })
+})
+
 describe('anonimato en la lectura de quien responde', () => {
   const asignacionesPedidas = () => doble.de('rrhh_eval_asignaciones', 'select')
   const respuestasPedidas = () => doble.de('rrhh_eval_respuestas', 'select')
@@ -286,10 +388,14 @@ describe('anonimato en la lectura de quien responde', () => {
     await getMisEvaluaciones('yo@mpl.hn')
     await getCuestionario('yo@mpl.hn', A2)
     const lecturas = asignacionesPedidas()
-    expect(lecturas).toHaveLength(2)
-    for (const l of lecturas) expect(l.filtros).toContain('eq:evaluador_id=yo')
+    // Mis asignaciones, las recibidas (equipo con evaluado_id = la persona) y la asignación del cuestionario.
+    expect(lecturas).toHaveLength(3)
+    const recibidas = lecturas.filter(l => !l.filtros.includes('eq:evaluador_id=yo'))
+    expect(recibidas).toHaveLength(1)
+    expect(recibidas[0]!.filtros).toEqual(expect.arrayContaining(['eq:tipo=equipo', 'eq:evaluado_id=yo', 'eq:estado=enviada']))
     // La del cuestionario además pide solo esa asignación.
-    expect(lecturas[1]!.filtros).toContain(`eq:id=${A2}`)
+    expect(lecturas[2]!.filtros).toContain(`eq:evaluador_id=yo`)
+    expect(lecturas[2]!.filtros).toContain(`eq:id=${A2}`)
   })
 
   it('toda lectura de respuestas lleva el filtro asignacion_id limitado a asignaciones ya comprobadas como propias', async () => {
@@ -325,9 +431,17 @@ describe('anonimato en la lectura de quien responde', () => {
     const de = (tabla: string) => trozos.filter(x => new RegExp(`^\\.tabla\\(\\s*['"]${tabla}['"]`).test(x))
     const asignaciones = de('rrhh_eval_asignaciones')
     const respuestas = de('rrhh_eval_respuestas')
-    expect(asignaciones.length).toBe(2)
+    // Cuatro cadenas: mis asignaciones del ciclo, una asignación propia, las recibidas (equipo con
+    // evaluado_id = la persona) y la autoevaluación de la persona evaluada (evaluador = evaluado).
+    expect(asignaciones.length).toBe(4)
     expect(respuestas.length).toBe(1)
-    for (const c of asignaciones) expect(c).toMatch(/\.eq\(\s*['"]evaluador_id['"]/)
+    const evaluador = /\.eq\(\s*['"]evaluador_id['"]/
+    const recibidas = (c: string) => /\.eq\(\s*['"]tipo['"],\s*['"]equipo['"]/.test(c) && /\.eq\(\s*['"]evaluado_id['"]/.test(c)
+    for (const c of asignaciones) expect(evaluador.test(c) || recibidas(c)).toBe(true)
+    // Ninguna lectura nueva pide asignaciones lider.
+    for (const c of asignaciones) expect(c).not.toMatch(/['"]lider['"]/)
+    expect(asignaciones.filter(c => !recibidas(c)).length).toBe(3)
+    for (const c of asignaciones.filter(c => !recibidas(c))) expect(c).toMatch(evaluador)
     for (const c of respuestas) expect(c).toMatch(/\.(eq|in)\(\s*['"]asignacion_id['"]/)
     expect(fuente).not.toMatch(/\.from\(\s*['"]rrhh_eval_respuestas/)
   })

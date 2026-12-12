@@ -4,8 +4,10 @@ import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { empresaDelSolicitante } from '@/lib/empresas/guard'
 import { fechaEnHonduras } from '@/lib/fechas'
 import { miColaboradorId } from '@/lib/rrhh/guard'
+import { getPoliticaAutoevaluacion } from '@/lib/rrhh/politicas'
 import { cicloAbierto, type TipoEvaluacion } from './dominio'
 import { getFilasCiclos, sincronizarCiclo, type FilaCiclo } from './ciclos-server'
+import { jefaturaVeAutoevaluacion, laMasReciente } from './firma'
 import { progreso, textoDePregunta, type PreguntaDelCuestionario, type RespuestaDada } from './respuestas'
 
 /**
@@ -46,10 +48,20 @@ export interface CicloMio {
   abierto: boolean
 }
 
+/** La evaluación que un líder envió sobre la persona (asignación `equipo`, ya `enviada`). */
+export interface RecibidaResumen {
+  id: string
+  lider: { id: string; nombre: string }
+  enviadaEl: string
+  firmada: boolean
+  esLaMasReciente: boolean
+}
+
 export interface MisEvaluaciones {
   ciclo: CicloMio | null
   yo: { id: string; nombre: string } | null
   asignaciones: AsignacionMia[]
+  recibidas: RecibidaResumen[]
 }
 
 export interface CuestionarioDe {
@@ -57,9 +69,15 @@ export interface CuestionarioDe {
   ciclo: CicloMio
   preguntas: PreguntaDelCuestionario[]
   respuestas: RespuestaDada[]
+  /** Solo `equipo`, y solo si la política deja a la jefatura verla; si no, `null`. */
+  autoevaluacionDeLaPersona: { respuestas: RespuestaDada[] } | null
+  /** Solo `equipo`: comentario y plan de acción de la jefatura; `null` para `auto` y `lider`. */
+  notas: { comentario: string; plan: string } | null
+  /** Solo `equipo`: la persona evaluada ya firmó. */
+  firmada: boolean
 }
 
-interface FilaAsignacionMia {
+export interface FilaAsignacionMia {
   id: string
   empresa_id: string
   ciclo_id: string
@@ -68,9 +86,13 @@ interface FilaAsignacionMia {
   enviada_el: string | null
   evaluador_id: string
   evaluado_id: string
+  comentario_jefatura?: string | null
+  plan_accion?: string | null
+  firmada_el?: string | null
+  comentario_colaborador?: string | null
 }
 
-interface FilaCicloPreguntaCompleta {
+export interface FilaCicloPreguntaCompleta {
   id: string
   empresa_id: string
   ciclo_id: string
@@ -83,7 +105,7 @@ interface FilaCicloPreguntaCompleta {
   aplica_equipo: boolean
 }
 
-interface FilaVersionCongelada {
+export interface FilaVersionCongelada {
   id: string
   empresa_id: string
   texto: string
@@ -111,7 +133,7 @@ interface FilaRespuesta {
   comentario: string | null
 }
 
-const COLUMNAS_ASIGNACION = 'id, empresa_id, ciclo_id, tipo, estado, enviada_el, evaluador_id, evaluado_id'
+export const COLUMNAS_ASIGNACION = 'id, empresa_id, ciclo_id, tipo, estado, enviada_el, evaluador_id, evaluado_id, comentario_jefatura, plan_accion, firmada_el, comentario_colaborador'
 const COLUMNAS_PREGUNTA = 'id, empresa_id, ciclo_id, version_id, seccion_nombre, seccion_orden, orden, aplica_auto, aplica_lider, aplica_equipo'
 const COLUMNAS_VERSION = 'id, empresa_id, texto, texto_otro, tipo, niveles, obligatoria, permite_sin_info'
 const COLUMNAS_PERSONA = 'id, empresa_id, first_name, last_name, puesto_id'
@@ -119,12 +141,12 @@ const COLUMNAS_RESPUESTA = 'asignacion_id, empresa_id, ciclo_pregunta_id, valor,
 const PAGINA = 1000
 /** Ids por `.in()`: no desbordar la URL de PostgREST. */
 const TROZO = 80
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ORDEN_TIPO: Record<TipoEvaluacion, number> = { auto: 0, lider: 1, equipo: 2 }
 
 type Pagina = PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>
 
-async function leerTodo<T>(que: string, pagina: (desde: number, hasta: number) => Pagina): Promise<T[]> {
+export async function leerTodo<T>(que: string, pagina: (desde: number, hasta: number) => Pagina): Promise<T[]> {
   const filas: T[] = []
   for (let desde = 0; ; desde += PAGINA) {
     const { data, error } = await pagina(desde, desde + PAGINA - 1)
@@ -142,7 +164,7 @@ const trozos = <T>(lista: readonly T[]): T[][] => {
 }
 
 /** Quién consulta: su id de padrón y el ámbito de SU empresa. `null` si no está en el padrón. */
-async function quienConsulta(email: string): Promise<{ yoId: string; empresaId: string; ambito: Ambito } | null> {
+export async function quienConsulta(email: string): Promise<{ yoId: string; empresaId: string; ambito: Ambito } | null> {
   const [empresaId, yoId] = await Promise.all([empresaDelSolicitante(email), miColaboradorId(email)])
   if (!empresaId || !yoId) return null
   return { yoId, empresaId, ambito: ambitoUna(empresaId) }
@@ -151,7 +173,7 @@ async function quienConsulta(email: string): Promise<{ yoId: string; empresaId: 
 const nombreCompleto = (p: FilaPersona) => `${p.first_name ?? ''} ${p.last_name ?? ''}`.trim()
 
 /** Nombre y puesto de unas personas (las de la misma empresa que consulta). */
-async function leerPersonas(
+export async function leerPersonas(
   ambito: Ambito, empresaId: string, ids: readonly string[],
 ): Promise<Map<string, { nombre: string; puesto: string | null }>> {
   const unicos = [...new Set(ids)]
@@ -178,7 +200,7 @@ async function leerPersonas(
 }
 
 /** Las preguntas del ciclo con su versión congelada, en el orden de sección y de pregunta de la copia. */
-async function leerPreguntasDelCiclo(
+export async function leerPreguntasDelCiclo(
   ambito: Ambito, empresaId: string, cicloId: string,
 ): Promise<{ copia: FilaCicloPreguntaCompleta; version: FilaVersionCongelada }[]> {
   const copias = (await leerTodo<FilaCicloPreguntaCompleta>('las preguntas del ciclo', (d, h) =>
@@ -209,7 +231,7 @@ async function leerPreguntasDelCiclo(
 }
 
 /** Las preguntas que le tocan a un tipo de evaluación, con el texto ya resuelto. */
-function preguntasDelTipo(
+export function preguntasDelTipo(
   todas: { copia: FilaCicloPreguntaCompleta; version: FilaVersionCongelada }[], tipo: TipoEvaluacion,
 ): PreguntaDelCuestionario[] {
   const aplica = { auto: 'aplica_auto', lider: 'aplica_lider', equipo: 'aplica_equipo' } as const
@@ -237,7 +259,7 @@ const aRespuestaDada = (r: FilaRespuesta): RespuestaDada => ({
  * Las respuestas de asignaciones que YA se comprobaron propias (`propias`), agrupadas por asignación.
  * Es la única lectura de `rrhh_eval_respuestas`: siempre por `asignacion_id`.
  */
-async function leerRespuestasPropias(
+export async function leerRespuestasPropias(
   ambito: Ambito, empresaId: string, propias: readonly string[],
 ): Promise<Map<string, RespuestaDada[]>> {
   const porAsignacion = new Map<string, RespuestaDada[]>()
@@ -258,7 +280,7 @@ async function leerRespuestasPropias(
   return porAsignacion
 }
 
-function cicloMio(c: FilaCiclo, hoy: string): CicloMio {
+export function cicloMio(c: FilaCiclo, hoy: string): CicloMio {
   return { id: c.id, nombre: c.nombre, cierre: c.cierre, abierto: cicloAbierto(c, hoy) }
 }
 
@@ -295,6 +317,41 @@ export async function leerMisAsignacionesDelCiclo(
 }
 
 /**
+ * Las evaluaciones hacia abajo YA ENVIADAS donde la persona es la evaluada (asignaciones `equipo`).
+ * Nunca toca asignaciones `lider`: pide `tipo = 'equipo'` y `evaluado_id = la persona` a la base y lo
+ * vuelve a comprobar en memoria. Los borradores no salen (`estado = 'enviada'`).
+ */
+export async function leerRecibidasEnviadas(
+  ambito: Ambito, empresaId: string, yoId: string, cicloId?: string,
+): Promise<FilaAsignacionMia[]> {
+  return (await leerTodo<FilaAsignacionMia>('las evaluaciones que recibiste', (d, h) => {
+    const q = clienteConAmbito(ambito).tabla('rrhh_eval_asignaciones', COLUMNAS_ASIGNACION)
+      .eq('tipo', 'equipo')
+      .eq('evaluado_id', yoId)
+      .eq('estado', 'enviada')
+    return (cicloId ? q.eq('ciclo_id', cicloId) : q).order('id').range(d, h)
+  }))
+    .filter(a => a.tipo === 'equipo' && a.evaluado_id === yoId && a.estado === 'enviada'
+      && (!cicloId || a.ciclo_id === cicloId) && a.empresa_id === empresaId && alcanzaAEmpresa(ambito, a.empresa_id))
+}
+
+/** La autoevaluación de una persona en un ciclo (evaluador y evaluado son ella), o `null`. */
+export async function leerAutoDe(
+  ambito: Ambito, empresaId: string, personaId: string, cicloId: string,
+): Promise<FilaAsignacionMia | null> {
+  const { data, error } = await clienteConAmbito(ambito)
+    .tabla('rrhh_eval_asignaciones', COLUMNAS_ASIGNACION)
+    .eq('ciclo_id', cicloId)
+    .eq('tipo', 'auto')
+    .eq('evaluador_id', personaId)
+    .eq('evaluado_id', personaId)
+  if (error) throw new Error(`No se pudo leer la autoevaluación: ${error.message}`)
+  return ((data ?? []) as FilaAsignacionMia[]).find(a =>
+    a.tipo === 'auto' && a.evaluador_id === personaId && a.evaluado_id === personaId && a.ciclo_id === cicloId
+    && a.empresa_id === empresaId && alcanzaAEmpresa(ambito, a.empresa_id)) ?? null
+}
+
+/**
  * «Mis evaluaciones»: el ciclo abierto de la empresa de la persona (o, si no hay, el cerrado más
  * reciente) y las asignaciones donde ELLA es la evaluadora.
  *
@@ -304,7 +361,7 @@ export async function leerMisAsignacionesDelCiclo(
  */
 export async function getMisEvaluaciones(email: string): Promise<MisEvaluaciones> {
   const quien = await quienConsulta(email)
-  if (!quien) return { ciclo: null, yo: null, asignaciones: [] }
+  if (!quien) return { ciclo: null, yo: null, asignaciones: [], recibidas: [] }
   const { yoId, empresaId, ambito } = quien
   const hoy = fechaEnHonduras()
 
@@ -314,7 +371,7 @@ export async function getMisEvaluaciones(email: string): Promise<MisEvaluaciones
 
   if (!elegido) {
     const yo = (await leerPersonas(ambito, empresaId, [yoId])).get(yoId)
-    return { ciclo: null, yo: { id: yoId, nombre: yo?.nombre ?? '' }, asignaciones: [] }
+    return { ciclo: null, yo: { id: yoId, nombre: yo?.nombre ?? '' }, asignaciones: [], recibidas: [] }
   }
 
   const ciclo = cicloMio(elegido, hoy)
@@ -329,8 +386,10 @@ export async function getMisEvaluaciones(email: string): Promise<MisEvaluaciones
 
   const filas = await leerMisAsignacionesDelCiclo(ambito, empresaId, yoId, elegido.id)
 
+  const enviadas = await leerRecibidasEnviadas(ambito, empresaId, yoId, elegido.id)
+
   const [personas, todas, respuestas] = await Promise.all([
-    leerPersonas(ambito, empresaId, [yoId, ...filas.map(a => a.evaluado_id)]),
+    leerPersonas(ambito, empresaId, [yoId, ...filas.map(a => a.evaluado_id), ...enviadas.map(a => a.evaluador_id)]),
     filas.length > 0 ? leerPreguntasDelCiclo(ambito, empresaId, elegido.id) : Promise.resolve([]),
     leerRespuestasPropias(ambito, empresaId, filas.map(a => a.id)),
   ])
@@ -341,7 +400,19 @@ export async function getMisEvaluaciones(email: string): Promise<MisEvaluaciones
       ORDEN_TIPO[a.tipo] - ORDEN_TIPO[b.tipo] || a.evaluado.nombre.localeCompare(b.evaluado.nombre, 'es')
         || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 
-  return { ciclo, yo: { id: yoId, nombre: personas.get(yoId)?.nombre ?? '' }, asignaciones }
+  const masReciente = laMasReciente(enviadas.map(a => ({ id: a.id, estado: a.estado, enviadaEl: a.enviada_el })))
+  const recibidas: RecibidaResumen[] = enviadas
+    .filter(a => a.enviada_el !== null)
+    .map(a => ({
+      id: a.id,
+      lider: { id: a.evaluador_id, nombre: personas.get(a.evaluador_id)?.nombre ?? '' },
+      enviadaEl: a.enviada_el as string,
+      firmada: (a.firmada_el ?? null) !== null,
+      esLaMasReciente: a.id === masReciente,
+    }))
+    .sort((a, b) => Date.parse(b.enviadaEl) - Date.parse(a.enviadaEl) || (a.id < b.id ? 1 : -1))
+
+  return { ciclo, yo: { id: yoId, nombre: personas.get(yoId)?.nombre ?? '' }, asignaciones, recibidas }
 }
 
 export interface AsignacionPropia extends CuestionarioDe {
@@ -392,11 +463,28 @@ export async function cargarAsignacionPropia(
   const preguntas = preguntasDelTipo(todas, fila.tipo)
   const dadas = respuestas.get(fila.id) ?? []
 
+  // Solo para la evaluación hacia abajo: lo que la jefatura puede ver de la autoevaluación de la
+  // persona evaluada. Las respuestas se leen por el id de la autoevaluación VERIFICADA de ESA persona
+  // en ESTE ciclo (`leerAutoDe`), nunca por un id de la entrada, y solo si la política lo permite.
+  let autoevaluacionDeLaPersona: CuestionarioDe['autoevaluacionDeLaPersona'] = null
+  if (fila.tipo === 'equipo' && opciones.conRespuestas) {
+    const auto = await leerAutoDe(ambito, empresaId, fila.evaluado_id, fila.ciclo_id)
+    const politica = await getPoliticaAutoevaluacion()
+    if (auto && jefaturaVeAutoevaluacion(politica, auto.estado)) {
+      const deAuto = await leerRespuestasPropias(ambito, empresaId, [auto.id])
+      autoevaluacionDeLaPersona = { respuestas: deAuto.get(auto.id) ?? [] }
+    }
+  }
+  const esEquipo = fila.tipo === 'equipo'
+
   return {
     asignacion: armarAsignacion(fila, personas, preguntas, dadas),
     ciclo: cicloMio(elegido, fechaEnHonduras()),
     preguntas,
     respuestas: dadas,
+    autoevaluacionDeLaPersona,
+    notas: esEquipo ? { comentario: fila.comentario_jefatura ?? '', plan: fila.plan_accion ?? '' } : null,
+    firmada: esEquipo && (fila.firmada_el ?? null) !== null,
     yoId, empresaId, ambito,
     estadoCiclo: elegido.estado,
   }
@@ -406,5 +494,8 @@ export async function cargarAsignacionPropia(
 export async function getCuestionario(email: string, asignacionId: string): Promise<CuestionarioDe | null> {
   const c = await cargarAsignacionPropia(email, asignacionId, { conRespuestas: true })
   if (!c) return null
-  return { asignacion: c.asignacion, ciclo: c.ciclo, preguntas: c.preguntas, respuestas: c.respuestas }
+  return {
+    asignacion: c.asignacion, ciclo: c.ciclo, preguntas: c.preguntas, respuestas: c.respuestas,
+    autoevaluacionDeLaPersona: c.autoevaluacionDeLaPersona, notas: c.notas, firmada: c.firmada,
+  }
 }
