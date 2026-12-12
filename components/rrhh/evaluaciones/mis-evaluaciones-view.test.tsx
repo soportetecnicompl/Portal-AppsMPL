@@ -42,6 +42,12 @@ describe('MisEvaluacionesView', () => {
     expect(screen.getByText('No tienes evaluaciones pendientes')).toBeInTheDocument()
   })
 
+  it('las pills van en singular con una sola', () => {
+    render(<MisEvaluacionesView datos={datos({ asignaciones: [asig('a1', 'auto', 'enviada', 'Ana', 4), asig('a2', 'lider', 'pendiente', 'Luis Jefe')] })} />)
+    expect(screen.getByText('1 completada')).toBeInTheDocument()
+    expect(screen.getByText('1 pendiente')).toBeInTheDocument()
+  })
+
   it('las pills y el anillo reflejan completadas y pendientes', () => {
     render(<MisEvaluacionesView datos={datos()} />)
     expect(screen.getByText('2 completadas')).toBeInTheDocument()

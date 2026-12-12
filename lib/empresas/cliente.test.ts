@@ -667,15 +667,23 @@ describe('db.borrarDonde con excepciones', () => {
 })
 
 describe('db.upsertarDeDerivacion', () => {
+  const RESPUESTAS = 'rrhh_eval_respuestas' as const
+
+  it('lanza con una tabla sin llave compuesta y no escribe', async () => {
+    const db = clienteConAmbito(ambitoUna('e-1'))
+    await expect(db.upsertarDeDerivacion(ASSETS as never, 'e-1', [{ asignacion_id: 'a' }], { onConflict: 'asignacion_id' })).rejects.toThrow(/llave foránea compuesta/)
+    expect(builder.llamadas).toEqual([])
+  })
+
   it('en consolidado LANZA y no escribe', async () => {
     const db = clienteConAmbito(ambitoVarias(['e-1', 'e-2']))
-    await expect(db.upsertarDeDerivacion(ASSETS, 'e-1', [{ asignacion_id: 'a' }], { onConflict: 'asignacion_id' })).rejects.toThrow(/consolidado/i)
+    await expect(db.upsertarDeDerivacion(RESPUESTAS, 'e-1', [{ asignacion_id: 'a' }], { onConflict: 'asignacion_id' })).rejects.toThrow(/consolidado/i)
     expect(builder.llamadas).toEqual([])
   })
 
   it('hace un solo upsert DO UPDATE con la empresa pisada y el onConflict pedido', async () => {
     const db = clienteConAmbito(ambitoUna('e-1'))
-    const e = await db.upsertarDeDerivacion(ASSETS, 'e-1',
+    const e = await db.upsertarDeDerivacion(RESPUESTAS, 'e-1',
       [{ asignacion_id: 'a-1', ciclo_pregunta_id: 'q1', empresa_id: 'otra' }, { asignacion_id: 'a-1', ciclo_pregunta_id: 'q2' }],
       { onConflict: 'asignacion_id,ciclo_pregunta_id' })
     expect(e).toBeNull()
@@ -688,16 +696,16 @@ describe('db.upsertarDeDerivacion', () => {
 
   it('lanza si el onConflict no empieza por una columna de derivación o si una fila no trae al padre, y no escribe', async () => {
     const db = clienteConAmbito(ambitoUna('e-1'))
-    await expect(db.upsertarDeDerivacion(ASSETS, 'e-1', [{ x: 1 }], { onConflict: 'id' } as never)).rejects.toThrow(/columna de derivación/)
-    await expect(db.upsertarDeDerivacion(ASSETS, 'e-1',
+    await expect(db.upsertarDeDerivacion(RESPUESTAS, 'e-1', [{ x: 1 }], { onConflict: 'id' } as never)).rejects.toThrow(/columna de derivación/)
+    await expect(db.upsertarDeDerivacion(RESPUESTAS, 'e-1',
       [{ asignacion_id: 'a-1' }, { ciclo_pregunta_id: 'q' }], { onConflict: 'asignacion_id,ciclo_pregunta_id' })).rejects.toThrow(/asignacion_id/)
     expect(builder.llamadas).toEqual([])
   })
 
   it('rechaza una empresa fuera del ámbito y no escribe con la lista vacía', async () => {
     const db = clienteConAmbito(ambitoUna('e-1'))
-    expect(await db.upsertarDeDerivacion(ASSETS, 'e-2', [{ asignacion_id: 'a' }], { onConflict: 'asignacion_id' })).toMatch(/fuera de tu ámbito/)
-    expect(await db.upsertarDeDerivacion(ASSETS, 'e-1', [], { onConflict: 'asignacion_id' })).toBeNull()
+    expect(await db.upsertarDeDerivacion(RESPUESTAS, 'e-2', [{ asignacion_id: 'a' }], { onConflict: 'asignacion_id' })).toMatch(/fuera de tu ámbito/)
+    expect(await db.upsertarDeDerivacion(RESPUESTAS, 'e-1', [], { onConflict: 'asignacion_id' })).toBeNull()
     expect(builder.llamadas).toEqual([])
   })
 })

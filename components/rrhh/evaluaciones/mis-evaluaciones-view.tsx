@@ -146,10 +146,10 @@ export function MisEvaluacionesView({ datos }: { datos: MisEvaluaciones }) {
               <div className="flex flex-wrap gap-2">
                 <span className="inline-flex items-center gap-1 rounded-full bg-success-10 text-success-200 text-xs font-medium px-2.5 py-1">
                   <CircleCheck className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
-                  {completadas} completadas
+                  {plural(completadas, 'completada', 'completadas')}
                 </span>
                 <span className="inline-flex items-center rounded-full bg-brand-10 text-brand-100 text-xs font-medium px-2.5 py-1">
-                  {pendientes} pendientes
+                  {plural(pendientes, 'pendiente', 'pendientes')}
                 </span>
               </div>
             </div>

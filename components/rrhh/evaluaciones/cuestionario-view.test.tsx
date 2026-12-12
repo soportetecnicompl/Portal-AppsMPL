@@ -103,6 +103,36 @@ describe('CuestionarioView', () => {
     expect(campo).toHaveAttribute('maxlength', '2000')
   })
 
+  it('la ayuda de una pregunta de texto depende de si es obligatoria', () => {
+    const { unmount } = render(<CuestionarioView datos={datos()} />)
+    expect(within(tarjeta(5)).getByText('Puedes dejarlo en blanco si no tienes nada que agregar.')).toBeInTheDocument()
+    expect(within(tarjeta(5)).queryByText('Esta pregunta es obligatoria.')).not.toBeInTheDocument()
+    unmount()
+    render(<CuestionarioView datos={datos({ preguntas: [...PREGUNTAS.slice(0, 4), pregunta(5, { tipo: 'texto', niveles: [], obligatoria: true })] })} />)
+    expect(within(tarjeta(5)).getByText('Esta pregunta es obligatoria.')).toBeInTheDocument()
+    expect(within(tarjeta(5)).queryByText(/Puedes dejarlo en blanco/)).not.toBeInTheDocument()
+  })
+
+  it('un guardado fallido no deshace una opción más nueva de la misma pregunta', async () => {
+    const u = userEvent.setup()
+    let fallaA!: (v: { ok: false; error: string }) => void
+    let okB!: (v: { ok: true; respondidas: number; total: number }) => void
+    m.guardarRespuesta
+      .mockImplementationOnce(() => new Promise(r => { fallaA = r }))
+      .mockImplementationOnce(() => new Promise(r => { okB = r }))
+    render(<CuestionarioView datos={datos()} />)
+    await u.click(opcion(1, 'Opción 1: Rara vez'))
+    await u.click(opcion(1, 'Opción 2: A veces'))
+    await waitFor(() => expect(m.guardarRespuesta).toHaveBeenCalledTimes(2))
+    // La A falla mientras la B todavía se está guardando.
+    await act(async () => { fallaA({ ok: false, error: 'Sin conexión' }) })
+    expect(await barra().findByRole('alert')).toHaveTextContent('Sin conexión')
+    await act(async () => { okB({ ok: true, respondidas: 1, total: 4 }) })
+    expect(opcion(1, 'Opción 2: A veces')).toHaveAttribute('aria-pressed', 'true')
+    expect(opcion(1, 'Opción 1: Rara vez')).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByText('1 de 4 respondidas')).toBeInTheDocument()
+  })
+
   it('«Enviar evaluación» con obligatorias faltantes no abre el diálogo y dice cuántas faltan; con todo respondido abre el diálogo y «Sí, enviar» llama a enviarEvaluacion una sola vez aunque se haga doble clic, y muestra la pantalla final', async () => {
     const u = userEvent.setup()
     let liberar: (v: unknown) => void = () => {}

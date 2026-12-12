@@ -143,7 +143,7 @@ function TarjetaPregunta({ p, indice, total, r, editable, onValor, onSinInfo, on
               className="w-full rounded-md border border-brand-20 bg-ink-0 px-3 py-2 text-sm text-ink-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             />
             <div className="flex items-start justify-between gap-2 text-xs text-ink-60">
-              <span>Puedes dejarlo en blanco si no tienes nada que agregar.</span>
+              <span>{p.obligatoria ? 'Esta pregunta es obligatoria.' : 'Puedes dejarlo en blanco si no tienes nada que agregar.'}</span>
               <span>{comentario.length} / {COMENTARIO_MAX}</span>
             </div>
           </div>
@@ -255,7 +255,10 @@ export function CuestionarioView({ datos }: { datos: CuestionarioDe }) {
         setAviso({ texto: res.error, error: true })
         if (q.tipo !== 'texto') {
           const previa = confirmadas.current.get(q.id)
+          // Solo si lo que se ve sigue siendo lo que falló: una opción más nueva de la misma pregunta
+          // (otro clic mientras este guardado estaba en vuelo) no se deshace.
           setRespuestas(m => {
+            if (m.get(q.id) !== r) return m
             const n = new Map(m)
             if (previa) n.set(q.id, previa); else n.delete(q.id)
             return n

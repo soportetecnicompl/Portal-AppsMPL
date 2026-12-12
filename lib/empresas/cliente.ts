@@ -316,17 +316,26 @@ export interface ClienteConAmbito {
    * hiciera, un `DO UPDATE` podría sobrescribir y re-estampar una fila de otra empresa. El respaldo es
    * la base: la tabla destino debe tener una llave foránea COMPUESTA (padre, empresa_id) hacia el padre,
    * que impide que exista una fila hija con otra empresa que la de su padre
-   * (`rrhh_eval_respuestas_asignacion_empresa_fk`). No uses este verbo sobre una tabla sin esa llave.
+   * (`rrhh_eval_respuestas_asignacion_empresa_fk`). Por eso el verbo solo acepta las tablas de
+   * `TABLAS_CON_PADRE_COMPUESTO` (lista cerrada, en el tipo y en ejecución: lanza con cualquier otra,
+   * antes de escribir). Al sumar una tabla, verifica primero que tenga esa llave compuesta.
    *
    * Es todo o nada: una petición, un solo upsert, así que una falla no deja filas a medias.
    */
   upsertarDeDerivacion(
-    nombre: TablaConEmpresa,
+    nombre: TablaConPadreCompuesto,
     empresaId: string | null | undefined,
     filas: Record<string, unknown>[],
     opciones: { onConflict: `${ColumnaDeDerivacion}${string}` },
   ): Promise<string | null>
 }
+
+/**
+ * Las tablas sobre las que `upsertarDeDerivacion` puede escribir: las que tienen una llave foránea
+ * COMPUESTA (padre, empresa_id) hacia su padre, que es el respaldo en la base de ese verbo. Cerrada.
+ */
+export const TABLAS_CON_PADRE_COMPUESTO = ['rrhh_eval_respuestas'] as const
+export type TablaConPadreCompuesto = (typeof TABLAS_CON_PADRE_COMPUESTO)[number]
 
 /**
  * Las columnas por las que `borrarDonde` puede EXCLUIR filas del borrado (las que se conservan). Cerrada
@@ -479,6 +488,13 @@ export function clienteConAmbito(ambito: Ambito): ClienteConAmbito {
     },
 
     async upsertarDeDerivacion(nombre, empresaId, filas, opciones) {
+      // El tipo ya lo exige; esto cubre un cast. Sin la llave compuesta (padre, empresa_id) el DO UPDATE
+      // podría reescribir una fila de otra empresa. Antes de cualquier otra comprobación y de escribir.
+      if (!(TABLAS_CON_PADRE_COMPUESTO as readonly string[]).includes(nombre)) {
+        throw new Error(
+          `upsertarDeDerivacion('${nombre}') exige una tabla con llave foránea compuesta (padre, empresa_id): solo ${TABLAS_CON_PADRE_COMPUESTO.join(', ')}`,
+        )
+      }
       // Como `insertar` y `borrarDonde`: en consolidado no hay empresa donde escribir.
       empresaParaEscribir(ambito)
       const claves = String(opciones?.onConflict ?? '').split(',').map(c => c.trim())

@@ -7,8 +7,10 @@ sigue vigente.
 
 ## Qué entrega la parte 2, y qué no
 
-La parte 2 es **la pantalla de quien responde**. Cualquier persona con una evaluación asignada puede
-verla, contestarla, enviarla y, mientras el ciclo siga abierto, corregirla.
+La parte 2 es **la pantalla de quien responde**. Cualquier persona con una evaluación asignada **y acceso
+al portal de RRHH** puede verla, contestarla, enviarla y, mientras el ciclo siga abierto, corregirla.
+Sin acceso al portal la persona es redirigida y sus asignaciones quedan pendientes (ver «Quién puede
+responder»).
 
 **Todavía no hay** (son las partes 3 y 4):
 
@@ -23,6 +25,13 @@ Por eso hoy lo que la gente contesta se **guarda**, pero nadie, ni RRHH, ve resu
 **Cualquier persona que esté en el padrón y tenga una evaluación asignada**, sea cual sea su rol:
 colaborador, jefatura, analista, auditor o admin. Lo que habilita responder no es un permiso: es **ser
 la persona que evalúa** en esa asignación.
+
+- **Responder también exige entrar al portal de RRHH.** Las pantallas y las acciones pasan por
+  `requireRrhhPerms`, que pide: un usuario activo en `portal_users`, una fila en `user_portal_access`
+  para el portal `rrhh` (o ser super admin) y al menos una empresa asignada a ese usuario. Sin acceso al
+  portal la persona es **redirigida** a `/portales?sin_acceso=rrhh`; sin empresa asignada ve un aviso de
+  configuración. En ambos casos sus asignaciones **quedan pendientes** y nadie recibe error. **RRHH debe
+  revisar el acceso al portal de cada evaluador antes de abrir un ciclo.**
 
 - La persona se reconoce por el **correo con el que entró** al portal, buscado en el padrón. La
   empresa sale de esa persona, nunca de lo que se escriba en la pantalla.
@@ -69,12 +78,13 @@ Se abre desde una tarjeta: `/portales/rrhh/mis-evaluaciones/<id de la evaluació
 - **Cada opción se guarda al elegirla** (guardado automático). Si el guardado falla, la opción vuelve a
   como estaba y aparece un aviso en rojo.
 - Las preguntas de **texto libre** guardan **al salir del campo** (cuando haces clic fuera o pasas al
-  siguiente). El tope es **2000 caracteres** y la pantalla muestra el contador. Un comentario en blanco
-  es válido: las preguntas de texto se pueden dejar vacías.
+  siguiente). El tope es **2000 caracteres** y la pantalla muestra el contador. Las preguntas de texto
+  **opcionales** se pueden dejar en blanco; una pregunta de texto **obligatoria** debe tener texto antes
+  de enviar.
 - **«No cuento con la información suficiente para responder esta pregunta»** solo aparece en las
   preguntas del banco que lo permiten. No existe en las de texto libre.
-- Arriba hay un anillo con las obligatorias respondidas, mensajes de ánimo y avisos al llegar al 25,
-  50, 75 y 100 %. Abajo, una barra con números para saltar a cualquier pregunta.
+- Arriba hay un anillo con las obligatorias respondidas y mensajes de ánimo. Abajo, la barra con números
+  para saltar a cualquier pregunta muestra también los avisos al llegar al 25, 50, 75 y 100 %.
 - **Guardar y volver** sale de la pantalla (antes espera a que se guarde todo lo pendiente) y regresa a
   la lista. Se puede volver más tarde para terminar.
 - **Enviar evaluación:** solo con **todas las preguntas obligatorias** respondidas; si faltan, la
@@ -194,7 +204,8 @@ fecha, quién y lo que observó el verificador.
 
 Conviene hacerla en una empresa de prueba, o en una donde se pueda dejar el ciclo borrado después, porque
 el ciclo se abre de verdad y genera asignaciones reales. Necesitas una persona de prueba **con jefe
-registrado** y poder entrar al portal como ella.
+registrado**, **con acceso al portal de RRHH** (fila en `user_portal_access` para `rrhh` y empresa
+asignada) y poder entrar al portal como ella.
 
 1. En **Banco de preguntas**, tener al menos una pregunta aplicada a Auto y a Líder (por ejemplo, una de
    Niveles obligatoria y una de Texto libre opcional).
