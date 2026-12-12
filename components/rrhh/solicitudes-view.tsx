@@ -221,7 +221,8 @@ export function SolicitudesView({
         <div className="bg-ink-0 border border-brand-10 rounded-md px-4 py-3 flex flex-wrap items-center gap-3">
           <p className="text-xs text-ink-60 flex-1 leading-relaxed min-w-0 basis-full sm:basis-auto">
             El sistema avisa por correo a quien está por perder días —a los 60, 30 y 15 del
-            vencimiento— y a quien lleva una semana sin firmar su evaluación. Corre solo una vez al
+            vencimiento—. El recordatorio de firma de evaluaciones está apagado mientras las
+            evaluaciones anteriores sean de solo lectura. Corre solo una vez al
             día; este botón lo adelanta y muestra el resultado. Repetirlo no manda nada dos veces.
           </p>
           <button

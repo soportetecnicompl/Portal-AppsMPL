@@ -44,6 +44,9 @@ function abrir(n: RegExp) {
   fireEvent.click(screen.getByRole('button', { name: n }))
 }
 
+// La etiqueta también aparece en el panorama «En qué van»; estas pruebas cuentan solo las de las filas.
+const enFilas = (els: HTMLElement[]) => els.filter(el => el.closest('button'))
+
 const TODAS = [/Ana Pérez/, /Beto Ruiz/, /Cris Soto/]
 
 describe('EvaluacionesView en solo lectura', () => {
@@ -64,7 +67,7 @@ describe('EvaluacionesView en solo lectura', () => {
 
   it('con soloLectura una evaluación sin completar muestra su etiqueta y una firmada conserva su fecha y su comparación', () => {
     render(<EvaluacionesView {...props(true, { politicaAuto: { activa: true, visibleAntes: true } })} />)
-    expect(screen.getAllByText('Sin completar (flujo anterior)')).toHaveLength(2)
+    expect(enFilas(screen.getAllByText('Sin completar (flujo anterior)'))).toHaveLength(2)
     expect(screen.getByText(/firmada 2026-03-04/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /Cris Soto/ }))
     expect(screen.getByText('Jefatura')).toBeTruthy()
@@ -77,7 +80,21 @@ describe('EvaluacionesView en solo lectura', () => {
     const fila = screen.getByRole('button', { name: /Beto Ruiz/ })
     expect(fila.textContent).toContain('Sin completar (flujo anterior)')
     expect(fila.textContent).not.toMatch(/pendiente de firma/i)
-    expect(screen.getAllByText('Sin completar (flujo anterior)')).toHaveLength(2)
+    expect(enFilas(screen.getAllByText('Sin completar (flujo anterior)'))).toHaveLength(2)
+  })
+
+  it('con soloLectura el panorama «En qué van» dice «Sin completar (flujo anterior)» y no «pendiente de firma»', () => {
+    render(<EvaluacionesView {...props(true)} />)
+    const panorama = screen.getByText('En qué van').closest('section') as HTMLElement
+    expect(panorama.textContent).toContain('Sin completar (flujo anterior)')
+    expect(panorama.textContent).not.toMatch(/pendiente de firma/i)
+  })
+
+  it('sin soloLectura el panorama conserva «Enviada — pendiente de firma»', () => {
+    render(<EvaluacionesView {...props(false)} />)
+    const panorama = screen.getByText('En qué van').closest('section') as HTMLElement
+    expect(panorama.textContent).toContain('Enviada — pendiente de firma')
+    expect(panorama.textContent).not.toContain('Sin completar (flujo anterior)')
   })
 
   it('sin soloLectura una evaluación enviada conserva su chip de pendiente de firma', () => {

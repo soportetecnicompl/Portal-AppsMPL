@@ -156,7 +156,7 @@ export function EvaluacionesView({
 
   return (
     <div className="space-y-4">
-      {evaluaciones.length > 0 && <Panorama panorama={panorama} />}
+      {evaluaciones.length > 0 && <Panorama panorama={panorama} soloLectura={soloLectura} />}
 
       {aviso && (
         <div className={`flex items-start gap-2 px-4 py-2.5 rounded-sm text-sm border ${
@@ -435,7 +435,7 @@ export function EvaluacionesView({
  * barras son de un solo color y la leyenda de la escala, que sí está escrita, vive en el
  * formulario donde se califica.
  */
-function Panorama({ panorama }: { panorama: ReturnType<typeof panoramaDesempeno> }) {
+function Panorama({ panorama, soloLectura }: { panorama: ReturnType<typeof panoramaDesempeno>; soloLectura: boolean }) {
   const pico = Math.max(1, ...panorama.histograma)
   const total = panorama.porEstado.reduce((n, e) => n + e.cuantas, 0)
 
@@ -487,10 +487,14 @@ function Panorama({ panorama }: { panorama: ReturnType<typeof panoramaDesempeno>
         <ul className="space-y-1.5">
           {panorama.porEstado.map(e => {
             const meta = ESTADO_META[e.estado as EstadoEvaluacion]
+            // En solo lectura nadie puede firmar: una enviada no está «pendiente de firma», está sin completar.
+            const etiqueta = soloLectura && e.estado === 'enviada'
+              ? 'Sin completar (flujo anterior)'
+              : (meta?.label ?? e.estado)
             return (
               <li key={e.estado} className="text-xs">
                 <div className="flex items-center justify-between gap-2 text-ink-60">
-                  <span className="truncate">{meta?.label ?? e.estado}</span>
+                  <span className="truncate">{etiqueta}</span>
                   <span className="tabular-nums text-ink-100 font-medium">{e.cuantas}</span>
                 </div>
                 <div className="h-1.5 bg-brand-10 rounded-full mt-0.5 overflow-hidden">
