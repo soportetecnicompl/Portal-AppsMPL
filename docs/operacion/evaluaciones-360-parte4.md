@@ -60,7 +60,7 @@ puede modificar. Usa Mis evaluaciones.»
   firma», porque ya nadie puede firmarla. Lo mismo en el panorama «En qué van»: la fila de enviadas dice «Sin
   completar (flujo anterior)».
 - La pestaña ya no muestra el contador de «pendientes de firma».
-- Ya no aparece el bloque de autoevaluación abierta encima de la lista.
+- Ya no aparece el bloque de autoevaluación abierta encima de la lista, y ni siquiera se consultan las autoevaluaciones abiertas.
 
 ### Ficha de la persona
 
@@ -76,7 +76,7 @@ de firma. Las amonestaciones y el historial disciplinario no cambian.
   cron de avisos diarios sigue corriendo sin error, y los otros avisos (vencimiento de vacaciones, Pulse, purga,
   casos) siguen igual. El botón de «avisos ahora» de la pantalla de solicitudes también corre esa misma función.
 - **El aviso inmediato de «evaluación enviada»** deja de salir solo, porque `enviarEvaluacion` está bloqueada.
-- **El pendiente «Autoevaluación pendiente»** del tablero y de la campana. Con la constante activa ni siquiera
+- **El pendiente «Autoevaluación pendiente»** de Inicio y de la página Pendientes (la campana nunca contó autoevaluaciones). Con la constante activa ni siquiera
   se consulta la base de autoevaluaciones (`lib/rrhh/pendientes-server.ts`) y `pendientesDe`
   (`lib/rrhh/tablero.ts`) no lo incluye. Se apagó porque nadie puede ya escribir esa autoevaluación.
 
@@ -93,7 +93,7 @@ migran y no se cierran por nadie. Mientras la constante esté activa:
 1. En `lib/rrhh/desempeno.ts`, cambiar `EVALUACIONES_ANTERIORES_SOLO_LECTURA` a `false`.
 2. Redesplegar.
 
-Con eso vuelven las acciones, los botones, los recordatorios y los pendientes. El recordatorio, el tablero y la
+Con eso vuelven las acciones, los botones, los recordatorios, los pendientes y el bloque de autoevaluación abierta de Desempeño (con su consulta), y los textos vuelven a los de antes («Evaluaciones», «Crear una», el aviso del recordatorio de firma). El recordatorio, el tablero y la
 ficha reciben el valor como un parámetro opcional al final que, si no se pasa, toma la constante; por eso no hay
 otro sitio que tocar. No hace falta ninguna migración para ir ni para volver.
 
@@ -107,13 +107,14 @@ otro sitio que tocar. No hace falta ninguna migración para ir ni para volver.
    `lib/rrhh/analitica/contratos.ts`, `sinFirmar30` en `detalle.ts`, y `listas.ts` y `resumen.ts`, **sigue
    contando las evaluaciones viejas enviadas** que nadie puede firmar ahora. Con el tiempo ese número solo
    crece y puede leerse como una alerta que ya no tiene salida.
-3. **La constante** está en `lib/rrhh/desempeno.ts`. Ponerla en `false` restaura acciones, botones,
+3. **Quien tenía una autoevaluación vieja en una evaluación en borrador ya no puede ver sus propias respuestas.** `getEvaluaciones` esconde los borradores al alcance propio y el bloque de autoevaluación no se muestra mientras el flujo esté en solo lectura. Las respuestas siguen en la base.
+4. **La constante** está en `lib/rrhh/desempeno.ts`. Ponerla en `false` restaura acciones, botones,
    recordatorios y pendientes (ver «Cómo reactivar»).
-4. **La entrada de menú «Desempeño» se mantiene** por las amonestaciones, aunque la parte de evaluaciones ya sea
+5. **La entrada de menú «Desempeño» se mantiene** por las amonestaciones, aunque la parte de evaluaciones ya sea
    solo de consulta.
-5. **El código viejo sigue en el repositorio, a propósito.** Su retiro definitivo es una decisión aparte, para
+6. **El código viejo sigue en el repositorio, a propósito.** Su retiro definitivo es una decisión aparte, para
    cuando las evaluaciones nuevas se hayan usado con datos reales.
-6. **Nada de esto se probó en un Postgres real ni en un navegador**, solo con pruebas automáticas. Es lo primero
+7. **Nada de esto se probó en un Postgres real ni en un navegador**, solo con pruebas automáticas. Es lo primero
    que mira la prueba de humo.
 
 ## Prueba de humo después del despliegue
@@ -129,7 +130,7 @@ otro sitio que tocar. No hace falta ninguna migración para ir ni para volver.
 5. Registrar una **amonestación de prueba** y confirmar que sigue funcionando (y quitarla después si es una de
    prueba).
 6. Entrar como un **colaborador que solo tenía autoevaluaciones abiertas**: no ve el bloque de autoevaluación en
-   Desempeño y no recibe «Autoevaluación pendiente» en el tablero ni en la campana.
+   Desempeño y no recibe «Autoevaluación pendiente» en Inicio ni en la página Pendientes.
 7. Como RRHH, pulsar el botón de **avisos diarios** en Solicitudes: el resultado sale sin errores y sin
    recordatorios de firma.
 8. Confirmar que el menú conserva «Desempeño» y «Mis evaluaciones».
