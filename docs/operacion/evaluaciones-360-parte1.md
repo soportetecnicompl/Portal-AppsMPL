@@ -213,7 +213,9 @@ En el SQL Editor, por cada ciclo de prueba:
 delete from rrhh_eval_ciclos where id = '<id>';
 ```
 
-Esto borra en cascada sus copias de preguntas y sus asignaciones. Conviene hacerlo porque en la parte 2
+Esto borra en cascada sus copias de preguntas y sus asignaciones. **Desde la parte 2 esto ya no basta
+si alguien respondió algo:** hay que borrar primero las respuestas del ciclo (ver
+`docs/operacion/evaluaciones-360-parte2.md`, «Cómo quitar el ciclo de prueba»). Conviene hacerlo porque en la parte 2
 las personas verán los ciclos cerrados: una evaluación de prueba sin contestar aparecería en su
 historial. La alternativa es hacer la prueba con una empresa de prueba y dejarla ahí.
 
