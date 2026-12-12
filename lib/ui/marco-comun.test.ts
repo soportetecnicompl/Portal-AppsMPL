@@ -48,4 +48,13 @@ describe('marco común de la plataforma', () => {
       expect(f, ruta).toContain('${CAMPO_PANEL}')
     }
   })
+
+  it('Administración y Soporte usan el mismo marco: barra superior común, y Admin el menú compartido', () => {
+    const admin = sinComentarios(leer('app/portales/admin/layout.tsx'))
+    expect(admin).toContain('<Header />')
+    expect(admin).toContain('AdminSidebar')
+    expect(admin).not.toMatch(/<header\b/)
+    expect(sinComentarios(leer('components/admin/sidebar.tsx'))).toContain('PortalSidebar')
+    expect(sinComentarios(leer('app/portales/soporte/layout.tsx'))).toContain('<Header />')
+  })
 })
