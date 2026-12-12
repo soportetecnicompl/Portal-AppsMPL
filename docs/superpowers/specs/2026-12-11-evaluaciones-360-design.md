@@ -71,6 +71,12 @@ Surgieron de la revisión del constructor; son mías, no del dueño.
 
 - **Resultados de la evaluación al líder solo al cerrar el ciclo.** Mientras el ciclo está abierto, ni el líder ni RRHH ven promedios ni comentarios, ni siquiera cuántas respuestas hay. Al cierre se muestran si hubo al menos 3 respuestas; si no, «Aún no hay suficientes respuestas para proteger el anonimato». Esto evita deducir respuestas individuales viendo cómo se mueve el promedio.
 
+## Decisiones del dueño durante la parte 3 (2026-12-11)
+
+- **La firma es un cambio de estado, como hoy.** La firma actual de evaluaciones no genera PDF ni archivo: solo marca la evaluación como firmada. Se conserva así. Se retira del diseño el «PDF con las dos columnas en el expediente»; la persona ve las dos columnas en pantalla y la firma queda registrada en la evaluación (quién, cuándo, comentario opcional).
+- **La parte 3 se entrega en dos: 3a y 3b.** 3a: evaluación hacia abajo (comentario y plan de acción de la jefatura), vista de dos columnas, firma y bloqueo al firmar. 3b: resultados anónimos de la evaluación al líder (solo al cerrar el ciclo, mínimo 3) y vista de RRHH por líder y ciclo.
+- **Decisión del redactor (a revisar):** la firma se permite también después de cerrado el ciclo, porque firmar es dar por enterada a la persona de una evaluación ya fija, no responder; si no, quien no alcanzó a firmar quedaría sin poder hacerlo nunca.
+
 ## Lo que queda al constructor
 
 Esquema exacto de tablas y llaves; cómo guardar el vínculo respondiente-respuesta de la evaluación al líder de modo que ninguna lectura del portal lo devuelva (por ejemplo, tabla separada sin acceso desde las consultas de resultados); cómo aplicar el mínimo de 3 y evitar deducción cuando un solo dato identifique a alguien; nombres de rutas; el tratamiento de ciclos con empresas distintas; textos finales; pruebas; documentación operativa y los `verificar-*.sql`.
