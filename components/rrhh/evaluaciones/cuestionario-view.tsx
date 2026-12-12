@@ -8,6 +8,7 @@ import {
   enviarEvaluacion, guardarCambios, guardarRespuesta,
 } from '@/lib/rrhh/evaluaciones/mis-evaluaciones-actions'
 import type { CuestionarioDe } from '@/lib/rrhh/evaluaciones/mis-evaluaciones-server'
+import { guardarNotasJefatura } from '@/lib/rrhh/evaluaciones/recibida-actions'
 import {
   COMENTARIO_MAX, estaRespondida, hitoAlcanzado, mensajeDeAnimo, progreso, puedeResponder,
   type PreguntaDelCuestionario, type RespuestaDada,
@@ -25,6 +26,10 @@ import { Anillo, iniciales } from './anillo'
 
 const RAIZ = '/portales/rrhh/mis-evaluaciones'
 const SIN_INFO = 'No cuento con la información suficiente para responder esta pregunta'
+const SIN_INFO_CORTO = 'No cuento con información suficiente'
+const AVISO_FIRMADA_LIDER = 'La persona ya firmó esta evaluación: no se puede cambiar'
+const AVISO_FIRMADA_AUTO = 'Ya firmaste tu evaluación: tu autoevaluación no se puede cambiar'
+type Notas = { comentario: string; plan: string }
 
 type Modo = 'responder' | 'lectura' | 'edicion' | 'exito'
 type Tipo = CuestionarioDe['asignacion']['tipo']
@@ -113,8 +118,20 @@ function etiquetasDe(p: PreguntaDelCuestionario): { n: number; label: string }[]
   return []
 }
 
-function TarjetaPregunta({ p, indice, total, r, editable, onValor, onSinInfo, onTexto, onSalir }: {
+/** Lo que la persona respondió de sí misma, como texto corto; `null` si no respondió esa pregunta. */
+function textoDeAuto(p: PreguntaDelCuestionario, r: RespuestaDada | undefined): string | null {
+  if (!r) return null
+  if (p.tipo === 'texto') return r.comentario.trim() ? r.comentario : null
+  if (r.sinInfo) return SIN_INFO_CORTO
+  if (r.valor == null) return null
+  const e = etiquetasDe(p).find(x => x.n === r.valor)
+  return e?.label ? `${e.n}. ${e.label}` : `${r.valor}`
+}
+
+function TarjetaPregunta({ p, indice, total, r, editable, deLaPersona, onValor, onSinInfo, onTexto, onSalir }: {
   p: PreguntaDelCuestionario; indice: number; total: number; r: RespuestaDada | undefined; editable: boolean
+  /** Lo que la persona evaluada respondió de sí misma (ya como texto), o `null`. */
+  deLaPersona: string | null
   onValor: (valor: number) => void; onSinInfo: () => void
   onTexto: (comentario: string) => void; onSalir: () => void
 }) {
@@ -133,6 +150,9 @@ function TarjetaPregunta({ p, indice, total, r, editable, onValor, onSinInfo, on
         </span>
       </div>
       <p className="text-sm font-medium text-ink-100">{p.texto}</p>
+      {deLaPersona && (
+        <p className="text-xs text-ink-60 border-l-2 border-brand-20 pl-2 whitespace-pre-wrap">{deLaPersona}</p>
+      )}
 
       {p.tipo === 'texto' ? (
         editable ? (
@@ -178,6 +198,36 @@ function TarjetaPregunta({ p, indice, total, r, editable, onValor, onSinInfo, on
   )
 }
 
+function CampoNota({ etiqueta, valor, editable, onCambio, onSalir }: {
+  etiqueta: string; valor: string; editable: boolean; onCambio: (v: string) => void; onSalir: () => void
+}) {
+  return (
+    <div className="space-y-1">
+      {editable ? (
+        <label className="block text-sm font-medium text-ink-100">
+          {etiqueta}
+          <textarea
+            value={valor} maxLength={COMENTARIO_MAX} rows={4} onChange={e => onCambio(e.target.value)} onBlur={onSalir}
+            className="mt-1 w-full rounded-md border border-brand-20 bg-ink-0 px-3 py-2 text-sm font-normal text-ink-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          />
+        </label>
+      ) : (
+        <p className="text-sm font-medium text-ink-100">{etiqueta}</p>
+      )}
+      {editable ? (
+        <div className="flex items-start justify-between gap-2 text-xs text-ink-60">
+          <span>Opcional.</span>
+          <span>{valor.length} / {COMENTARIO_MAX}</span>
+        </div>
+      ) : (
+        <p className="text-sm text-ink-100 whitespace-pre-wrap bg-ink-10 rounded-md px-3 py-2">
+          {valor.trim() ? valor : <span className="text-ink-60">Sin comentario</span>}
+        </p>
+      )}
+    </div>
+  )
+}
+
 // ─────────────────────────── vista ───────────────────────────
 
 export function CuestionarioView({ datos }: { datos: CuestionarioDe }) {
@@ -188,15 +238,28 @@ export function CuestionarioView({ datos }: { datos: CuestionarioDe }) {
 
   // `hoy` no hace falta: el servidor ya dijo si el ciclo está abierto; con `cierre` como «hoy» la regla
   // (ciclo abierto y no firmada) se decide solo por ese dato, sin depender del reloj del navegador.
+  // La firma deja fija la evaluación: la `equipo` firmada, o la `auto` de quien ya firmó la suya.
+  const bloqueada = datos.bloqueadaPorFirma || (tipo === 'equipo' && datos.firmada)
+  const avisoFirma = tipo === 'equipo' ? AVISO_FIRMADA_LIDER : AVISO_FIRMADA_AUTO
   const [estado, setEstado] = useState(asignacion.estado)
   const [enviadaEl, setEnviadaEl] = useState(asignacion.enviadaEl)
   const puedeEditar = puedeResponder(
     { estado },
     { estado: ciclo.abierto ? 'abierto' : 'cerrado', cierre: ciclo.cierre },
     ciclo.cierre,
+    bloqueada,
   ).ok
 
-  const [modo, setModo] = useState<Modo>(estado === 'enviada' || !ciclo.abierto ? 'lectura' : 'responder')
+  const [modo, setModo] = useState<Modo>(estado === 'enviada' || !ciclo.abierto || bloqueada ? 'lectura' : 'responder')
+  // Solo la evaluación hacia abajo tiene comentario y plan de acción de la jefatura.
+  const conNotas = tipo === 'equipo' && datos.notas !== null
+  const [notas, setNotas] = useState<Notas>(datos.notas ?? { comentario: '', plan: '' })
+  /** Lo que el servidor ya confirmó de las notas: base para reintentar y para descartar una edición. */
+  const notasConfirmadas = useRef<Notas>(datos.notas ?? { comentario: '', plan: '' })
+  const autoDeLaPersona = useMemo(
+    () => (tipo === 'equipo' && datos.autoevaluacionDeLaPersona ? aMapa(datos.autoevaluacionDeLaPersona.respuestas) : null),
+    [tipo, datos.autoevaluacionDeLaPersona],
+  )
   const [respuestas, setRespuestas] = useState<Mapa>(() => aMapa(datos.respuestas))
   const [borrador, setBorrador] = useState<Mapa | null>(null)
   const [aviso, setAviso] = useState<{ texto: string; error: boolean } | null>(null)
@@ -306,6 +369,31 @@ export function CuestionarioView({ datos }: { datos: CuestionarioDe }) {
     void guardarUna(q, r)
   }
 
+  /** Guarda las notas de la jefatura (autoguardado al salir del campo). Devuelve si quedaron guardadas. */
+  const guardarNotas = (valor: Notas): Promise<boolean> => {
+    setAviso(null)
+    const trabajo = (async () => {
+      let res
+      try {
+        res = await guardarNotasJefatura(asignacionId, { comentario: valor.comentario, plan: valor.plan })
+      } catch {
+        res = { ok: false as const, error: 'No se pudo guardar tu comentario. Revisa tu conexión e intenta de nuevo.' }
+      }
+      if (!res.ok) { setAviso({ texto: res.error, error: true }); return false }
+      notasConfirmadas.current = valor
+      return true
+    })()
+    enCurso.current.add(trabajo)
+    void trabajo.finally(() => enCurso.current.delete(trabajo))
+    return trabajo
+  }
+  const notasSinGuardar = (v: Notas) =>
+    v.comentario !== notasConfirmadas.current.comentario || v.plan !== notasConfirmadas.current.plan
+  const salirDeNota = () => {
+    if (enEdicion || !conNotas || !notasSinGuardar(notas)) return
+    void guardarNotas(notas)
+  }
+
   /**
    * Antes de enviar o salir: espera los guardados en vuelo y vuelve a guardar todo comentario cuyo
    * texto local difiere del confirmado (un autoguardado que falló lo dejaría fuera). `false` si algo
@@ -316,7 +404,8 @@ export function CuestionarioView({ datos }: { datos: CuestionarioDe }) {
     const sueltos = preguntas.filter(q => q.tipo === 'texto'
       && (respuestas.get(q.id)?.comentario ?? '') !== (confirmadas.current.get(q.id)?.comentario ?? ''))
     const vueltos = await Promise.all(sueltos.map(q => guardarUna(q, respuestas.get(q.id) ?? { preguntaId: q.id, valor: null, sinInfo: false, comentario: '' })))
-    return enVuelo && vueltos.every(Boolean)
+    const notasOk = !conNotas || !notasSinGuardar(notas) || await guardarNotas(notas)
+    return enVuelo && vueltos.every(Boolean) && notasOk
   }
 
   const irA = (q: PreguntaDelCuestionario) => {
@@ -377,7 +466,7 @@ export function CuestionarioView({ datos }: { datos: CuestionarioDe }) {
         .map(x => entradaDe(x.q, x.r!))
       let r
       try {
-        r = await guardarCambios(asignacionId, lista)
+        r = await guardarCambios(asignacionId, conNotas ? { respuestas: lista, notas: { comentario: notas.comentario, plan: notas.plan } } : lista)
       } catch {
         r = { ok: false as const, error: 'No se pudieron guardar los cambios. Revisa tu conexión e intenta de nuevo.' }
       }
@@ -389,6 +478,7 @@ export function CuestionarioView({ datos }: { datos: CuestionarioDe }) {
         if (v && estaRespondida(x, v)) nuevas.set(x.id, v)
       }
       confirmadas.current = nuevas
+      if (conNotas) notasConfirmadas.current = notas
       setRespuestas(nuevas)
       setBorrador(null)
       setAviso(null)
@@ -411,6 +501,7 @@ export function CuestionarioView({ datos }: { datos: CuestionarioDe }) {
     setModo('edicion')
   }
   const cancelarEdicion = () => {
+    setNotas(notasConfirmadas.current)
     setBorrador(null)
     setAviso(null)
     setModo('lectura')
@@ -498,6 +589,11 @@ export function CuestionarioView({ datos }: { datos: CuestionarioDe }) {
             {ciclo.nombre}
             {tipo === 'lider' && ' · Tus respuestas sobre tu líder son anónimas.'}
           </p>
+          {bloqueada && (
+            <p role="status" className="inline-flex items-center gap-1.5 rounded-md bg-brand-10 text-brand-100 text-sm font-medium px-3 py-1.5">
+              <Lock className="w-4 h-4" strokeWidth={2} aria-hidden />{avisoFirma}
+            </p>
+          )}
           {modo === 'lectura' && (
             <p className="text-sm text-ink-100">
               {enviadaEl ? `Enviada el ${fechaLarga(enviadaEl)}.` : 'Esta evaluación no se envió.'}
@@ -538,6 +634,7 @@ export function CuestionarioView({ datos }: { datos: CuestionarioDe }) {
               {s.items.map(({ p: q, indice }) => (
                 <TarjetaPregunta
                   key={q.id} p={q} indice={indice} total={preguntas.length} r={vista.get(q.id)} editable={editable}
+                  deLaPersona={autoDeLaPersona ? ((t) => (t ? `${evaluado.nombre} respondió: ${t}` : null))(textoDeAuto(q, autoDeLaPersona.get(q.id))) : null}
                   onValor={v => elegirValor(q, v)} onSinInfo={() => elegirSinInfo(q)}
                   onTexto={t => escribir(q, t)} onSalir={() => salirDelCampo(q)}
                 />
@@ -545,6 +642,20 @@ export function CuestionarioView({ datos }: { datos: CuestionarioDe }) {
             </section>
           )
         })}
+
+        {conNotas && (
+          <section aria-label="Comentario y plan de acción" className="bg-ink-0 border border-brand-10 rounded-md p-4 space-y-4">
+            <h2 className="text-subtitle text-brand-100">Para cerrar</h2>
+            <CampoNota
+              etiqueta={`Tu comentario para ${evaluado.nombre}`} valor={notas.comentario} editable={editable}
+              onCambio={v => setNotas(n => ({ ...n, comentario: v }))} onSalir={salirDeNota}
+            />
+            <CampoNota
+              etiqueta="Plan de acción" valor={notas.plan} editable={editable}
+              onCambio={v => setNotas(n => ({ ...n, plan: v }))} onSalir={salirDeNota}
+            />
+          </section>
+        )}
       </div>
 
       {/* Pegada al borde de `main` (que es el contenedor con scroll): no tapa la barra lateral ni, en el

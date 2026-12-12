@@ -8,10 +8,12 @@ import { CuestionarioView } from './cuestionario-view'
 
 const m = vi.hoisted(() => ({
   guardarRespuesta: vi.fn(), enviarEvaluacion: vi.fn(), guardarCambios: vi.fn(), push: vi.fn(),
+  guardarNotasJefatura: vi.fn(),
 }))
 vi.mock('@/lib/rrhh/evaluaciones/mis-evaluaciones-actions', () => ({
   guardarRespuesta: m.guardarRespuesta, enviarEvaluacion: m.enviarEvaluacion, guardarCambios: m.guardarCambios,
 }))
+vi.mock('@/lib/rrhh/evaluaciones/recibida-actions', () => ({ guardarNotasJefatura: m.guardarNotasJefatura }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: m.push, refresh: vi.fn() }) }))
 
 const NIVELES = ['Rara vez', 'A veces', 'Siempre']
@@ -33,6 +35,8 @@ const dada = (preguntaId: string, valor: number | null, o: Partial<RespuestaDada
 const datos = (o: {
   tipo?: 'auto' | 'lider' | 'equipo'; estado?: 'pendiente' | 'en_curso' | 'enviada'; abierto?: boolean
   respuestas?: RespuestaDada[]; preguntas?: PreguntaDelCuestionario[]; nombre?: string
+  auto?: RespuestaDada[] | null; notas?: { comentario: string; plan: string } | null
+  firmada?: boolean; bloqueadaPorFirma?: boolean
 } = {}): CuestionarioDe => {
   const preguntas = o.preguntas ?? PREGUNTAS
   const estado = o.estado ?? 'pendiente'
@@ -46,7 +50,9 @@ const datos = (o: {
     ciclo: { id: 'c1', nombre: 'Ciclo 2026', cierre: '2026-12-31', abierto: o.abierto ?? true },
     preguntas,
     respuestas: o.respuestas ?? [],
-    autoevaluacionDeLaPersona: null, notas: null, firmada: false,
+    autoevaluacionDeLaPersona: o.auto ? { respuestas: o.auto } : null,
+    notas: o.notas ?? null, firmada: o.firmada ?? false,
+    bloqueadaPorFirma: o.bloqueadaPorFirma ?? o.firmada ?? false,
   }
 }
 
@@ -60,6 +66,7 @@ beforeEach(() => {
   m.guardarRespuesta.mockResolvedValue({ ok: true, respondidas: 1, total: 4 })
   m.enviarEvaluacion.mockResolvedValue({ ok: true, pendientes: 2 })
   m.guardarCambios.mockResolvedValue({ ok: true })
+  m.guardarNotasJefatura.mockResolvedValue({ ok: true })
   Element.prototype.scrollIntoView = vi.fn()
   window.scrollTo = vi.fn()
 })
@@ -361,5 +368,172 @@ describe('CuestionarioView', () => {
     await u.click(opcion(1, 'Opción 1: Rara vez'))
     await u.click(screen.getByRole('button', { name: 'Guardar y volver' }))
     await waitFor(() => expect(m.push).toHaveBeenCalledWith('/portales/rrhh/mis-evaluaciones'))
+  })
+})
+
+describe('CuestionarioView: evaluación hacia abajo (equipo)', () => {
+  const NOTAS = { comentario: '', plan: '' }
+  const campoComentario = () => screen.getByRole('textbox', { name: 'Tu comentario para Berta Equipo' })
+  const campoPlan = () => screen.getByRole('textbox', { name: 'Plan de acción' })
+
+  it('en una evaluación de equipo la respuesta de la persona aparece bajo cada pregunta cuando viene en los datos y no aparece cuando es null', () => {
+    const auto = [
+      dada('q1', 2), dada('q2', 4), dada('q3', null, { sinInfo: true }), dada('q5', null, { comentario: 'Aprendí mucho' }),
+    ]
+    const { unmount } = render(<CuestionarioView datos={datos({ notas: NOTAS, auto })} />)
+    expect(within(tarjeta(1)).getByText('Berta Equipo respondió: 2. A veces')).toBeInTheDocument()
+    expect(within(tarjeta(2)).getByText('Berta Equipo respondió: 4')).toBeInTheDocument()
+    expect(within(tarjeta(3)).getByText('Berta Equipo respondió: No cuento con información suficiente')).toBeInTheDocument()
+    expect(within(tarjeta(4)).queryByText(/respondió/)).not.toBeInTheDocument()
+    expect(within(tarjeta(5)).getByText('Berta Equipo respondió: Aprendí mucho')).toBeInTheDocument()
+    unmount()
+    render(<CuestionarioView datos={datos({ notas: NOTAS, auto: null })} />)
+    expect(screen.queryByText(/respondió:/)).not.toBeInTheDocument()
+  })
+
+  it('los campos comentario y plan solo existen en evaluaciones de equipo, muestran su contador n / 2000 y guardan al salir del campo con guardarNotasJefatura(asignacionId, { comentario, plan }) exactos', async () => {
+    const u = userEvent.setup()
+    render(<CuestionarioView datos={datos({ notas: NOTAS })} />)
+    expect(screen.getAllByText('0 / 2000')).toHaveLength(3) // la pregunta de texto y los dos campos
+    await u.type(campoComentario(), 'Gran año')
+    expect(screen.getByText('8 / 2000')).toBeInTheDocument()
+    expect(campoComentario()).toHaveAttribute('maxlength', '2000')
+    expect(m.guardarNotasJefatura).not.toHaveBeenCalled()
+    await u.tab()
+    expect(m.guardarNotasJefatura).toHaveBeenCalledTimes(1)
+    expect(m.guardarNotasJefatura).toHaveBeenLastCalledWith('asig-1', { comentario: 'Gran año', plan: '' })
+    await u.type(campoPlan(), 'Curso de liderazgo')
+    await u.tab()
+    expect(m.guardarNotasJefatura).toHaveBeenLastCalledWith('asig-1', { comentario: 'Gran año', plan: 'Curso de liderazgo' })
+    expect(m.guardarNotasJefatura).toHaveBeenCalledTimes(2)
+    // Salir sin cambios no vuelve a guardar.
+    campoPlan().focus(); await u.tab()
+    expect(m.guardarNotasJefatura).toHaveBeenCalledTimes(2)
+    expect(m.guardarRespuesta).not.toHaveBeenCalled()
+  })
+
+  it('un fallo al guardar las notas muestra el error en la región de acciones y no pierde el texto', async () => {
+    const u = userEvent.setup()
+    m.guardarNotasJefatura.mockResolvedValue({ ok: false, error: 'No se pudo guardar el comentario' })
+    render(<CuestionarioView datos={datos({ notas: NOTAS })} />)
+    await u.type(campoComentario(), 'Texto largo')
+    await u.tab()
+    expect(await barra().findByRole('alert')).toHaveTextContent('No se pudo guardar el comentario')
+    expect(campoComentario()).toHaveValue('Texto largo')
+  })
+
+  it('«Enviar evaluación» exige solo las obligatorias del banco; antes de enviar se reintentan las notas no guardadas y, si falla, se bloquea', async () => {
+    const u = userEvent.setup()
+    m.guardarNotasJefatura.mockResolvedValue({ ok: false, error: 'Sin conexión' })
+    render(<CuestionarioView datos={datos({ notas: NOTAS, respuestas: TODAS_BIEN })} />)
+    // Con las notas vacías se puede enviar: no son obligatorias.
+    expect(screen.getByText('Todo listo, ya puedes enviar.')).toBeInTheDocument()
+    await u.type(campoPlan(), 'Plan')
+    await u.tab()
+    expect(m.guardarNotasJefatura).toHaveBeenCalledTimes(1)
+    await u.click(screen.getByRole('button', { name: 'Enviar evaluación' }))
+    await u.click(screen.getByRole('button', { name: 'Sí, enviar' }))
+    expect(m.guardarNotasJefatura).toHaveBeenCalledTimes(2)
+    expect(m.enviarEvaluacion).not.toHaveBeenCalled()
+    expect(await barra().findByRole('alert')).toHaveTextContent('Sin conexión')
+    // Con conexión otra vez el reintento pasa y se envía.
+    m.guardarNotasJefatura.mockResolvedValue({ ok: true })
+    await u.click(screen.getByRole('button', { name: 'Enviar evaluación' }))
+    await u.click(screen.getByRole('button', { name: 'Sí, enviar' }))
+    expect(m.guardarNotasJefatura).toHaveBeenCalledTimes(3)
+    expect(m.enviarEvaluacion).toHaveBeenCalledTimes(1)
+  })
+
+  it('«Guardar y volver» no sale si las notas no se pudieron guardar', async () => {
+    const u = userEvent.setup()
+    m.guardarNotasJefatura.mockResolvedValue({ ok: false, error: 'Sin conexión' })
+    render(<CuestionarioView datos={datos({ notas: NOTAS })} />)
+    await u.type(campoComentario(), 'Hola')
+    await u.click(screen.getByRole('button', { name: 'Guardar y volver' }))
+    expect(m.push).not.toHaveBeenCalled()
+    expect(await barra().findByRole('alert')).toHaveTextContent('Sin conexión')
+  })
+
+  it('en edición «Guardar cambios» llama a guardarCambios con { respuestas, notas } y sin llamar a guardarRespuesta ni a guardarNotasJefatura', async () => {
+    const u = userEvent.setup()
+    render(<CuestionarioView datos={datos({
+      estado: 'enviada', respuestas: TODAS_BIEN, notas: { comentario: 'Antes', plan: 'Plan viejo' },
+    })} />)
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(screen.getByText('Antes')).toBeInTheDocument()
+    await u.click(screen.getByRole('button', { name: 'Editar mis respuestas' }))
+    await u.clear(campoComentario())
+    await u.type(campoComentario(), 'Después')
+    await u.tab()
+    expect(m.guardarNotasJefatura).not.toHaveBeenCalled()
+    await u.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+    await u.click(screen.getByRole('button', { name: 'Sí, guardar' }))
+    expect(m.guardarCambios).toHaveBeenCalledTimes(1)
+    expect(m.guardarCambios).toHaveBeenCalledWith('asig-1', {
+      respuestas: [
+        { preguntaId: 'q1', valor: 3 }, { preguntaId: 'q2', valor: 4 }, { preguntaId: 'q3', valor: 2 }, { preguntaId: 'q4', valor: 1 },
+      ],
+      notas: { comentario: 'Después', plan: 'Plan viejo' },
+    })
+    expect(m.guardarRespuesta).not.toHaveBeenCalled()
+    expect(m.guardarNotasJefatura).not.toHaveBeenCalled()
+    expect(await screen.findByText('Después')).toBeInTheDocument()
+  })
+
+  it('cancelar la edición descarta los cambios de las notas', async () => {
+    const u = userEvent.setup()
+    render(<CuestionarioView datos={datos({ estado: 'enviada', respuestas: TODAS_BIEN, notas: { comentario: 'Antes', plan: '' } })} />)
+    await u.click(screen.getByRole('button', { name: 'Editar mis respuestas' }))
+    await u.type(campoComentario(), ' y más')
+    await u.click(screen.getByRole('button', { name: 'Cancelar' }))
+    expect(screen.getByText('Antes')).toBeInTheDocument()
+    await u.click(screen.getByRole('button', { name: 'Editar mis respuestas' }))
+    expect(campoComentario()).toHaveValue('Antes')
+  })
+
+  it('con firmada verdadero: sin fichas editables, sin «Editar mis respuestas», con el aviso exacto', () => {
+    render(<CuestionarioView datos={datos({
+      estado: 'enviada', respuestas: TODAS_BIEN, firmada: true, auto: [dada('q1', 2)],
+      notas: { comentario: 'Bien', plan: 'Plan' },
+    })} />)
+    expect(screen.getByText('La persona ya firmó esta evaluación: no se puede cambiar')).toBeInTheDocument()
+    expect(document.querySelectorAll('[aria-pressed]')).toHaveLength(0)
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Editar mis respuestas' })).not.toBeInTheDocument()
+    expect(screen.getByText('Bien')).toBeInTheDocument()
+  })
+
+  it('nada de las notas ni de la autoevaluación aparece en auto ni en lider', () => {
+    for (const tipo of ['auto', 'lider'] as const) {
+      const { unmount } = render(<CuestionarioView datos={datos({ tipo, respuestas: TODAS_BIEN })} />)
+      expect(screen.queryByText(/respondió:/)).not.toBeInTheDocument()
+      expect(screen.queryByRole('textbox', { name: 'Plan de acción' })).not.toBeInTheDocument()
+      expect(screen.queryByText(/Tu comentario para/)).not.toBeInTheDocument()
+      expect(screen.queryByText(/ya firmó|Ya firmaste/)).not.toBeInTheDocument()
+      unmount()
+    }
+  })
+})
+
+describe('CuestionarioView: autoevaluación bloqueada por la firma de su equipo', () => {
+  it('la autoevaluación enviada queda en solo lectura, sin «Editar mis respuestas» y con el aviso propio', () => {
+    render(<CuestionarioView datos={datos({ tipo: 'auto', estado: 'enviada', respuestas: TODAS_BIEN, bloqueadaPorFirma: true })} />)
+    expect(screen.getByText('Ya firmaste tu evaluación: tu autoevaluación no se puede cambiar')).toBeInTheDocument()
+    expect(screen.queryByText(/La persona ya firmó/)).not.toBeInTheDocument()
+    expect(document.querySelectorAll('[aria-pressed]')).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: 'Editar mis respuestas' })).not.toBeInTheDocument()
+  })
+
+  it('una autoevaluación sin enviar tampoco se puede responder cuando está bloqueada', () => {
+    render(<CuestionarioView datos={datos({ tipo: 'auto', estado: 'en_curso', bloqueadaPorFirma: true })} />)
+    expect(screen.getByText('Ya firmaste tu evaluación: tu autoevaluación no se puede cambiar')).toBeInTheDocument()
+    expect(document.querySelectorAll('[aria-pressed]')).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: 'Enviar evaluación' })).not.toBeInTheDocument()
+  })
+
+  it('sin bloqueo la autoevaluación enviada sigue pudiendo editarse', () => {
+    render(<CuestionarioView datos={datos({ tipo: 'auto', estado: 'enviada', respuestas: TODAS_BIEN })} />)
+    expect(screen.queryByText(/Ya firmaste/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Editar mis respuestas' })).toBeInTheDocument()
   })
 })

@@ -379,7 +379,46 @@ describe('getCuestionario de una asignación equipo', () => {
     }
     // Para auto y lider no se consultó la política ni la autoevaluación de nadie más.
     expect(doble.de('rrhh_politicas')).toEqual([])
-    expect(doble.de('rrhh_eval_asignaciones', 'select').every(l => l.filtros.includes('eq:evaluador_id=yo'))).toBe(true)
+    // La autoevaluación pregunta además por las recibidas (equipo con evaluado_id = la persona), la del
+    // bloqueo por firma; el resto de lecturas sigue acotado por evaluador.
+    expect(doble.de('rrhh_eval_asignaciones', 'select')
+      .filter(l => !l.filtros.includes('eq:evaluado_id=yo') || l.filtros.includes('eq:evaluador_id=yo'))
+      .every(l => l.filtros.includes('eq:evaluador_id=yo'))).toBe(true)
+  })
+
+  it('getCuestionario de la autoevaluación sale bloqueada por firma solo si la persona firmó una evaluación de equipo enviada de ESTE ciclo; la lider nunca', async () => {
+    const OTRO = '82828282-8282-4828-8828-828282828282'
+    const E1 = '95959595-9595-4959-8959-959595959595'
+    const enviada = { estado: 'enviada', enviada_el: '2026-06-01T10:00:00Z' }
+    const firmada = { ...enviada, firmada_el: '2026-06-02T10:00:00Z' }
+    const bloqueada = async (id: string, otras: ReturnType<typeof asig>[]) => {
+      doble.reiniciar()
+      escenario()
+      doble.lecturas.set('rrhh_eval_asignaciones', {
+        data: [asig(A1, 'auto', 'yo', 'yo'), asig(A2, 'lider', 'yo', 'jefe'), ...otras], error: null,
+      })
+      return (await getCuestionario('yo@mpl.hn', id))!.bloqueadaPorFirma
+    }
+    // Firmó la que le hizo su jefa en este ciclo: la auto queda fija.
+    expect(await bloqueada(A1, [asig(E1, 'equipo', 'jefe', 'yo', firmada)])).toBe(true)
+    // Sin firmar, firmada de otra persona, de otro ciclo, o donde ella es la evaluadora: no.
+    expect(await bloqueada(A1, [asig(E1, 'equipo', 'jefe', 'yo', enviada)])).toBe(false)
+    expect(await bloqueada(A1, [asig(E1, 'equipo', 'jefe', 'otro', firmada)])).toBe(false)
+    expect(await bloqueada(A1, [asig(E1, 'equipo', 'jefe', 'yo', { ...firmada, ciclo_id: OTRO })])).toBe(false)
+    expect(await bloqueada(A1, [asig(E1, 'equipo', 'yo', 'sub', firmada)])).toBe(false)
+    // La lider nunca, ni con una firmada de la persona en el mismo ciclo; y no lee las recibidas.
+    expect(await bloqueada(A2, [asig(E1, 'equipo', 'jefe', 'yo', firmada)])).toBe(false)
+    expect(doble.de('rrhh_eval_asignaciones', 'select').some(l => l.filtros.includes('eq:evaluado_id=yo'))).toBe(false)
+  })
+
+  it('getCuestionario de equipo: bloqueadaPorFirma es igual a firmada', async () => {
+    montar(POLITICAS.activa, 'enviada', { firmada_el: '2026-06-02T10:00:00Z' })
+    const c = (await getCuestionario('yo@mpl.hn', A3))!
+    expect([c.firmada, c.bloqueadaPorFirma]).toEqual([true, true])
+    doble.reiniciar()
+    montar(POLITICAS.activa, 'enviada')
+    const d = (await getCuestionario('yo@mpl.hn', A3))!
+    expect([d.firmada, d.bloqueadaPorFirma]).toEqual([false, false])
   })
 
   it('la carga de la ruta de acciones (sin conAutoDeLaPersona) no lee política, ni la autoevaluación, ni respuestas ajenas', async () => {

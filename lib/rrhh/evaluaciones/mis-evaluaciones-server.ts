@@ -76,6 +76,11 @@ export interface CuestionarioDe {
   notas: { comentario: string; plan: string } | null
   /** Solo `equipo`: la persona evaluada ya firmó. */
   firmada: boolean
+  /**
+   * La firma deja fija esta evaluación. `equipo`: igual a `firmada`. `auto`: la persona ya firmó la
+   * evaluación hacia abajo que recibió en ESTE ciclo. `lider`: siempre `false`.
+   */
+  bloqueadaPorFirma: boolean
 }
 
 export interface FilaAsignacionMia {
@@ -523,10 +528,11 @@ export async function cargarAsignacionPropia(
 
 /** El cuestionario de una asignación PROPIA, con lo que ya respondió. `null` si no es de esta persona. */
 export async function getCuestionario(email: string, asignacionId: string): Promise<CuestionarioDe | null> {
-  const c = await cargarAsignacionPropia(email, asignacionId, { conRespuestas: true, conAutoDeLaPersona: true })
+  const c = await cargarAsignacionPropia(email, asignacionId, { conRespuestas: true, conAutoDeLaPersona: true, conBloqueoPorFirma: true })
   if (!c) return null
   return {
     asignacion: c.asignacion, ciclo: c.ciclo, preguntas: c.preguntas, respuestas: c.respuestas,
     autoevaluacionDeLaPersona: c.autoevaluacionDeLaPersona, notas: c.notas, firmada: c.firmada,
+    bloqueadaPorFirma: c.bloqueadaPorFirma,
   }
 }
