@@ -85,9 +85,11 @@ export function ResultadosLiderView({ datos, titulo }: { datos: ResultadosVista;
         <section key={s.seccion} aria-labelledby={`res-sec-${i}`} className="space-y-3">
           <div className="space-y-0.5">
             <h2 id={`res-sec-${i}`} className="text-subtitle text-brand-100">{s.seccion}</h2>
-            <p className="text-sm text-ink-60">
-              {s.promedio === null ? `Promedio de la sección: ${SIN_DATOS.toLowerCase()}` : `Promedio de la sección: ${fmt(s.promedio)}`}
-            </p>
+            {!s.preguntas.every(p => p.tipo === 'texto') && (
+              <p className="text-sm text-ink-60">
+                {s.promedio === null ? `Promedio de la sección: ${SIN_DATOS.toLowerCase()}` : `Promedio de la sección: ${fmt(s.promedio)}`}
+              </p>
+            )}
           </div>
           {s.preguntas.map(p => <Tarjeta key={p.preguntaId} p={p} />)}
         </section>

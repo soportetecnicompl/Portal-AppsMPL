@@ -92,6 +92,28 @@ describe('ResultadosLiderView', () => {
     expect(within(tarjeta).queryByText(/Nivel/)).toBeNull()
   })
 
+  it('una sección solo de preguntas de texto no muestra la línea de promedio; una numérica sin promedio sí', () => {
+    render(<ResultadosLiderView datos={conResultados} />)
+    const texto = screen.getByRole('region', { name: 'Comunicación' })
+    expect(within(texto).queryByText(/Promedio de la sección/)).toBeNull()
+    const numerica = screen.getByRole('region', { name: 'Liderazgo' })
+    expect(within(numerica).getByText('Promedio de la sección: 2.4')).toBeTruthy()
+  })
+
+  it('una sección con preguntas numéricas y promedio null dice sin datos suficientes', () => {
+    render(<ResultadosLiderView datos={{
+      ciclo: CICLO, lider: LIDER,
+      resultado: {
+        suficiente: true, respondieron: 5,
+        secciones: [{
+          seccion: 'Liderazgo', promedio: null,
+          preguntas: [pregunta({ promedio: null, respondieron: null, distribucion: null })],
+        }],
+      },
+    }} />)
+    expect(screen.getByText('Promedio de la sección: sin datos suficientes')).toBeTruthy()
+  })
+
   it('la vista solo hace import type de módulos de servidor', () => {
     const src = readFileSync('components/rrhh/evaluaciones/resultados-lider-view.tsx', 'utf8')
     expect(src).not.toMatch(/import (?!type)[^\n]*resultados-server/)

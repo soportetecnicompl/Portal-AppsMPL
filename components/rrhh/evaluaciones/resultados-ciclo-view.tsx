@@ -8,6 +8,7 @@ import type { LideresDelCiclo } from '@/lib/rrhh/evaluaciones/resultados-server'
  */
 
 const AVISO_VACIO = 'Los resultados se publican cuando el ciclo se cierra'
+const AVISO_VACIO_CERRADO = 'Nadie evaluó a un líder en este ciclo'
 const SIN_NOMBRE = 'Sin nombre en el padrón'
 
 export function ResultadosCicloView({ datos, rutaBase }: { datos: LideresDelCiclo; rutaBase: string }) {
@@ -20,7 +21,7 @@ export function ResultadosCicloView({ datos, rutaBase }: { datos: LideresDelCicl
       </header>
 
       {lideres.length === 0 ? (
-        <p role="status" className="text-sm text-ink-100 bg-ink-10 rounded-md px-4 py-3">{AVISO_VACIO}</p>
+        <p role="status" className="text-sm text-ink-100 bg-ink-10 rounded-md px-4 py-3">{ciclo.estado === 'cerrado' ? AVISO_VACIO_CERRADO : AVISO_VACIO}</p>
       ) : (
         <ul className="bg-ink-0 border border-brand-10 rounded-md divide-y divide-brand-10">
           {lideres.map(l => {

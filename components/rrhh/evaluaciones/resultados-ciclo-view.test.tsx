@@ -44,6 +44,13 @@ describe('ResultadosCicloView', () => {
     expect(screen.queryByRole('list')).toBeNull()
   })
 
+  it('con lideres vacío y el ciclo cerrado dice que nadie evaluó a un líder', () => {
+    render(<ResultadosCicloView datos={{ ciclo: CICLO, lideres: [] }} rutaBase={RUTA} />)
+    expect(screen.getByText('Nadie evaluó a un líder en este ciclo')).toBeTruthy()
+    expect(screen.queryByText('Los resultados se publican cuando el ciclo se cierra')).toBeNull()
+    expect(screen.queryByRole('list')).toBeNull()
+  })
+
   it('la vista solo hace import type de módulos de servidor', () => {
     const src = readFileSync('components/rrhh/evaluaciones/resultados-ciclo-view.tsx', 'utf8')
     expect(src).not.toMatch(/import (?!type)[^\n]*-server['"]/)

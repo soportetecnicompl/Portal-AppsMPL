@@ -46,12 +46,12 @@ distinguir 0 de 1 o de 2. Solo cuentan las evaluaciones **enviadas**: una a medi
 - **Dónde:** en «Mis evaluaciones» aparece la sección **«Lo que tu equipo opina de tu liderazgo»**, con
   una tarjeta por ciclo cerrado y el botón **«Ver resultados»**, que lleva a
   `/portales/rrhh/mis-evaluaciones/liderazgo/<id del ciclo>`.
-- **Qué ciclos salen en la lista:** los ciclos **cerrados** de su empresa en los que ella tuvo
-  evaluaciones de **equipo** propias como evaluadora (es decir, en los que evaluó a alguien de su
-  equipo). La lista se arma solo con esas asignaciones suyas; nunca lee las evaluaciones al líder. Por
-  eso la tarjeta sale **aunque nadie la haya evaluado**: al abrirla verá el aviso. Y al revés, un líder
-  que recibió evaluaciones pero no tuvo ninguna de equipo propia en ese ciclo no ve la tarjeta, aunque
-  la dirección directa sí le funciona.
+- **Qué ciclos salen en la lista:** los ciclos **cerrados** de su empresa en los que ella tiene
+  asignadas evaluaciones de **equipo** propias como evaluadora. Basta con tener la asignación: no
+  importa que la haya enviado o no. La lista se arma solo con esas asignaciones suyas; nunca lee las
+  evaluaciones al líder. Por eso la tarjeta sale **aunque nadie la haya evaluado**: al abrirla verá el
+  aviso. Y al revés, un líder que recibió evaluaciones pero no tuvo ninguna asignación de equipo propia
+  en ese ciclo no ve la tarjeta, aunque la dirección directa sí le funciona.
 - **Solo los suyos.** De la dirección solo sale el ciclo; el líder siempre es la persona que inició
   sesión (se busca por su correo en el padrón). No hay forma de pedir los de otra persona por esa ruta.
   Un ciclo inexistente o de otra empresa da «no encontrada».
@@ -69,6 +69,9 @@ distinguir 0 de 1 o de 2. Solo cuentan las evaluaciones **enviadas**: una a medi
 - **La lista:** los líderes que recibieron al menos una evaluación al líder en ese ciclo (enviada o no),
   en orden alfabético, cada uno con **«Con resultados»** (3 o más enviadas) o **«Sin suficientes
   respuestas»**. **Nunca dice cuántas respuestas hay.** Solo los que tienen resultados llevan «Ver».
+- **Ciclo cerrado sin ninguna evaluación al líder:** la lista sale vacía con el aviso «Nadie evaluó a un
+  líder en este ciclo». Con el ciclo sin cerrar, el aviso es «Los resultados se publican cuando el ciclo
+  se cierra».
 - **El detalle** (`…/resultados/<id del líder>`) es la misma vista que ve el líder.
 - El ciclo tiene que estar en el ámbito de quien consulta; si no, «no encontrada». En el consolidado,
   cada ciclo se resuelve con la empresa de su propia fila.
@@ -106,7 +109,7 @@ Las lecturas de esta parte (`lib/rrhh/evaluaciones/resultados-server.ts`) piden 
 
 **Nunca se leen** `evaluador_id`, `enviada_el`, `created_at` ni `updated_at` de las asignaciones al
 líder, ni `asignacion_id`, `created_at` ni `updated_at` de sus respuestas. Sin `asignacion_id` en la
-respuesta leída, el servidor no puede volver a juntar las respuestas por persona. Los ids de asignación
+respuesta leída, el código no las vuelve a juntar por persona. Los ids de asignación
 se usan solo dentro del servidor para pedir las respuestas y no llegan a la pantalla. Hay pruebas que
 fallan si alguna de esas lecturas pide otra columna (sobre lo que recibe el doble de Supabase y sobre
 el código fuente).
@@ -170,8 +173,8 @@ deshacer»). Solo se cierra un ciclo abierto, y en el consolidado hay que elegir
 
 Otros límites menores:
 
-- La tarjeta de «Lo que tu equipo opina de tu liderazgo» depende de haber evaluado a alguien del equipo
-  en ese ciclo (ver «El líder»), no de haber recibido evaluaciones.
+- La tarjeta de «Lo que tu equipo opina de tu liderazgo» depende de tener asignada alguna evaluación de
+  equipo en ese ciclo (enviada o no; ver «El líder»), no de haber recibido evaluaciones.
 - Un **cambio de líder a mitad de ciclo** da dos conjuntos separados: cada líder ve solo las evaluaciones
   que se hicieron sobre él, con su propio mínimo de 3. No se mezclan ni se suman.
 - Nadie recibe aviso de que ya hay resultados (y los correos del portal no salen hasta verificar el
@@ -199,8 +202,7 @@ Conviene hacerla en una empresa de prueba, o en una donde se pueda borrar el cic
    Equipo para que el ciclo abra.
 2. Crear un ciclo de prueba con cierre futuro y **abrirlo**.
 3. **Desde 4 cuentas del equipo:** abrir «Evalúa a tu líder», responder (que no todas elijan lo mismo;
-   escribir algún comentario) y **enviar**. Como el líder, evaluar al menos a una persona del equipo
-   («Evalúa a tu equipo») para que luego le salga la tarjeta.
+   escribir algún comentario) y **enviar**.
 4. **Con el ciclo abierto, comprobar que no se ve nada ni hay conteos:**
    - como el líder, «Mis evaluaciones» no tiene la sección «Lo que tu equipo opina de tu liderazgo»; y
      abriendo a mano `/portales/rrhh/mis-evaluaciones/liderazgo/<id del ciclo>` sale solo «Los
