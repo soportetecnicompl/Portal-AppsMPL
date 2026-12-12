@@ -21,6 +21,8 @@ describe('página de Desempeño', () => {
     expect(fuente).toMatch(/puedeCrearEvaluaciones\s*=\s*!EVALUACIONES_ANTERIORES_SOLO_LECTURA/)
     expect(fuente).toContain("label: 'Evaluaciones anteriores'")
     expect(fuente).toMatch(/<h1[^>]*>\{?[^<]*Desempeño/)
+    // Nadie puede firmar ya: la pestaña de evaluaciones no lleva el punto de «N pendientes».
+    expect(fuente).toMatch(/sinFirmar\s*=\s*EVALUACIONES_ANTERIORES_SOLO_LECTURA\s*\?\s*0\s*:/)
     // Las amonestaciones no cambian.
     expect(fuente).toContain("label: 'Amonestaciones'")
   })

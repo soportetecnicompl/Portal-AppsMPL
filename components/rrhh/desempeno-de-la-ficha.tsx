@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { ArrowRight, ClipboardList, Paperclip, ShieldAlert, TriangleAlert } from 'lucide-react'
-import { ESCALA_MAX, type Conteo, type EstadoEvaluacion, type TipoAmonestacion } from '@/lib/rrhh/desempeno'
+import { ESCALA_MAX, EVALUACIONES_ANTERIORES_SOLO_LECTURA, type Conteo, type EstadoEvaluacion, type TipoAmonestacion } from '@/lib/rrhh/desempeno'
 import type { AmonestacionResuelta, EvaluacionResuelta } from '@/lib/rrhh/desempeno-server'
 
 /**
@@ -26,10 +26,13 @@ export function DesempenoDeLaFicha({
   evaluaciones,
   amonestaciones,
   historial,
+  soloLectura = EVALUACIONES_ANTERIORES_SOLO_LECTURA,
 }: {
   evaluaciones: EvaluacionResuelta[]
   amonestaciones: AmonestacionResuelta[]
   historial: { ventanaMeses: number; enVentana: Conteo; historico: Conteo }
+  /** Con el flujo anterior en solo lectura nadie puede firmar: una enviada se muestra como sin completar. */
+  soloLectura?: boolean
 }) {
   const sinDescargo = amonestaciones.filter(a => !a.descargo).length
 
@@ -62,9 +65,15 @@ export function DesempenoDeLaFicha({
                 <div className="min-w-0">
                   <p className="text-sm text-ink-100 tabular-nums">
                     {e.periodo}
-                    <span className={`text-xs px-2 py-0.5 rounded-full ml-2 ${ESTADO[e.estado].chip}`}>
-                      {ESTADO[e.estado].label}
-                    </span>
+                    {soloLectura && e.estado === 'enviada' ? (
+                      <span className="text-xs px-2 py-0.5 rounded-full ml-2 border border-brand-20 text-ink-60">
+                        Sin completar (flujo anterior)
+                      </span>
+                    ) : (
+                      <span className={`text-xs px-2 py-0.5 rounded-full ml-2 ${ESTADO[e.estado].chip}`}>
+                        {ESTADO[e.estado].label}
+                      </span>
+                    )}
                   </p>
                   <p className="text-xs text-ink-40 tabular-nums">
                     {e.progreso.respondidas} de {e.progreso.total} competencias

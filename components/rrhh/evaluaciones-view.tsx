@@ -249,7 +249,10 @@ export function EvaluacionesView({
                             {e.colaborador}
                           </span>
                           <span className="text-xs text-ink-40 tabular-nums">{e.periodo}</span>
-                          <span className={`text-xs px-2 py-0.5 rounded-full ${meta.chip}`}>{meta.label}</span>
+                          {/* En solo lectura nadie puede firmar: una enviada no está «pendiente de firma», está sin completar. */}
+                          {!(sinCompletar && e.estado === 'enviada') && (
+                            <span className={`text-xs px-2 py-0.5 rounded-full ${meta.chip}`}>{meta.label}</span>
+                          )}
                           {sinCompletar && (
                             <span className="text-xs px-2 py-0.5 rounded-full border border-brand-20 text-ink-60">
                               Sin completar (flujo anterior)

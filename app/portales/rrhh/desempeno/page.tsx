@@ -55,7 +55,10 @@ export default async function DesempenoPage({
   const puedeCrearEvaluaciones =
     !EVALUACIONES_ANTERIORES_SOLO_LECTURA && perms.canCreate && alcance.tipo !== 'propio'
 
-  const sinFirmar = evaluaciones.filter(e => e.estado === 'enviada').length
+  // Con el flujo anterior en solo lectura nadie puede firmar: no hay pendiente que señalar en la pestaña.
+  const sinFirmar = EVALUACIONES_ANTERIORES_SOLO_LECTURA
+    ? 0
+    : evaluaciones.filter(e => e.estado === 'enviada').length
   const sinDescargo = amonestaciones.filter(a => !a.descargo).length
 
   const pestanas = [

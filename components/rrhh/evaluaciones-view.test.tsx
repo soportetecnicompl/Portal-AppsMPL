@@ -71,6 +71,20 @@ describe('EvaluacionesView en solo lectura', () => {
     expect(screen.getByText('La persona')).toBeTruthy()
   })
 
+  it('con soloLectura una evaluación enviada muestra solo «Sin completar (flujo anterior)», sin el chip de pendiente de firma', () => {
+    render(<EvaluacionesView {...props(true)} />)
+    // La fila de Beto (enviada): su botón no lleva el chip, solo la etiqueta de sin completar.
+    const fila = screen.getByRole('button', { name: /Beto Ruiz/ })
+    expect(fila.textContent).toContain('Sin completar (flujo anterior)')
+    expect(fila.textContent).not.toMatch(/pendiente de firma/i)
+    expect(screen.getAllByText('Sin completar (flujo anterior)')).toHaveLength(2)
+  })
+
+  it('sin soloLectura una evaluación enviada conserva su chip de pendiente de firma', () => {
+    render(<EvaluacionesView {...props(false)} />)
+    expect(screen.getAllByText('Enviada — pendiente de firma').length).toBeGreaterThan(0)
+  })
+
   it('sin soloLectura la vista se comporta como antes', () => {
     render(<EvaluacionesView {...props(false)} />)
     expect(screen.getByRole('button', { name: /Nueva evaluación/ })).toBeTruthy()

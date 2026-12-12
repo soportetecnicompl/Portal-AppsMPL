@@ -8,6 +8,34 @@ const historial = {
   enVentana: { total: 0 }, historico: { total: 0 },
 } as unknown as Parameters<typeof DesempenoDeLaFicha>[0]['historial']
 
+describe('DesempenoDeLaFicha — evaluación enviada', () => {
+  const enviada = {
+    id: 'e2', periodo: '2026-S1', estado: 'enviada', firmada_el: null,
+    progreso: { respondidas: 3, total: 3, faltan: [] }, global: { ok: true, valor: 4 },
+  }
+  const ficha = (soloLectura: boolean) => (
+    <DesempenoDeLaFicha
+      evaluaciones={[enviada] as never} amonestaciones={[]} historial={historial} soloLectura={soloLectura} />
+  )
+
+  it('en solo lectura una enviada muestra solo «Sin completar (flujo anterior)», sin «Pendiente de firma»', () => {
+    render(ficha(true))
+    expect(screen.getByText('Sin completar (flujo anterior)')).toBeTruthy()
+    expect(screen.queryByText('Pendiente de firma')).toBeNull()
+  })
+
+  it('sin solo lectura una enviada conserva «Pendiente de firma»', () => {
+    render(ficha(false))
+    expect(screen.getByText('Pendiente de firma')).toBeTruthy()
+    expect(screen.queryByText('Sin completar (flujo anterior)')).toBeNull()
+  })
+
+  it('sin la prop rige la constante real, en solo lectura', () => {
+    render(<DesempenoDeLaFicha evaluaciones={[enviada] as never} amonestaciones={[]} historial={historial} />)
+    expect(screen.queryByText('Pendiente de firma')).toBeNull()
+  })
+})
+
 describe('DesempenoDeLaFicha', () => {
   it('la ficha muestra Evaluaciones anteriores sin el enlace Crear una y conserva Ver todas y las amonestaciones', () => {
     const evaluacion = {
