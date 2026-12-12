@@ -188,13 +188,15 @@ export function CuestionarioView({ datos }: { datos: CuestionarioDe }) {
 
   // `hoy` no hace falta: el servidor ya dijo si el ciclo está abierto; con `cierre` como «hoy» la regla
   // (ciclo abierto y no firmada) se decide solo por ese dato, sin depender del reloj del navegador.
+  const [estado, setEstado] = useState(asignacion.estado)
+  const [enviadaEl, setEnviadaEl] = useState(asignacion.enviadaEl)
   const puedeEditar = puedeResponder(
-    { estado: asignacion.estado },
+    { estado },
     { estado: ciclo.abierto ? 'abierto' : 'cerrado', cierre: ciclo.cierre },
     ciclo.cierre,
   ).ok
 
-  const [modo, setModo] = useState<Modo>(asignacion.estado === 'enviada' || !ciclo.abierto ? 'lectura' : 'responder')
+  const [modo, setModo] = useState<Modo>(estado === 'enviada' || !ciclo.abierto ? 'lectura' : 'responder')
   const [respuestas, setRespuestas] = useState<Mapa>(() => aMapa(datos.respuestas))
   const [borrador, setBorrador] = useState<Mapa | null>(null)
   const [aviso, setAviso] = useState<{ texto: string; error: boolean } | null>(null)
@@ -301,8 +303,18 @@ export function CuestionarioView({ datos }: { datos: CuestionarioDe }) {
     void guardarUna(q, r)
   }
 
-  /** Espera los guardados en vuelo; `false` si alguno falló. */
-  const esperarGuardados = async () => (await Promise.all([...enCurso.current])).every(Boolean)
+  /**
+   * Antes de enviar o salir: espera los guardados en vuelo y vuelve a guardar todo comentario cuyo
+   * texto local difiere del confirmado (un autoguardado que falló lo dejaría fuera). `false` si algo
+   * no quedó guardado: la acción se bloquea y el error ya se muestra.
+   */
+  const esperarGuardados = async () => {
+    const enVuelo = (await Promise.all([...enCurso.current])).every(Boolean)
+    const sueltos = preguntas.filter(q => q.tipo === 'texto'
+      && (respuestas.get(q.id)?.comentario ?? '') !== (confirmadas.current.get(q.id)?.comentario ?? ''))
+    const vueltos = await Promise.all(sueltos.map(q => guardarUna(q, respuestas.get(q.id) ?? { preguntaId: q.id, valor: null, sinInfo: false, comentario: '' })))
+    return enVuelo && vueltos.every(Boolean)
+  }
 
   const irA = (q: PreguntaDelCuestionario) => {
     const el = document.getElementById(`cuest-pregunta-${q.id}`)
@@ -341,6 +353,8 @@ export function CuestionarioView({ datos }: { datos: CuestionarioDe }) {
       if (!r.ok) { setAviso({ texto: r.error, error: true }); return }
       setAviso(null)
       setPendientes(r.pendientes)
+      setEstado('enviada')
+      setEnviadaEl(new Date().toISOString())
       setModo('exito')
       window.scrollTo?.({ top: 0 })
     } finally {
@@ -448,7 +462,7 @@ export function CuestionarioView({ datos }: { datos: CuestionarioDe }) {
   )
 
   return (
-    <div className="pb-48">
+    <div>
       <div className="sticky top-0 z-20 -mx-6 px-6 py-2.5 bg-ink-0 border-b border-brand-10 flex items-center gap-3">
         <Link href={RAIZ} className="inline-flex items-center gap-1 text-sm text-brand-100 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded-sm">
           <ArrowLeft className="w-4 h-4" strokeWidth={2} aria-hidden />Regresar
@@ -468,36 +482,6 @@ export function CuestionarioView({ datos }: { datos: CuestionarioDe }) {
       </div>
 
       <div className="max-w-3xl mx-auto space-y-5 pt-5">
-        {(aviso || hito || guardado) && (
-          <div className="space-y-2">
-            {aviso && (
-              <div
-                role={aviso.error ? 'alert' : 'status'}
-                className={`flex items-start gap-2 px-4 py-2.5 rounded-md border text-sm ${
-                  aviso.error ? 'border-error-100 bg-error-10 text-error-150' : 'border-brand-20 bg-brand-10 text-brand-100'
-                }`}
-              >
-                <TriangleAlert className="w-4 h-4 mt-0.5 shrink-0" strokeWidth={2} aria-hidden />
-                <span>{aviso.texto}</span>
-              </div>
-            )}
-            {hito && (
-              <div role="status" className="flex items-center gap-2 px-4 py-2.5 rounded-md border border-success-150 bg-success-10 text-sm text-success-200">
-                <CircleCheck className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden />
-                <span className="flex-1">{TEXTO_HITO[hito]}</span>
-                <button type="button" aria-label="Cerrar aviso" onClick={() => setHito(null)} className="rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
-                  <X className="w-4 h-4" strokeWidth={2} aria-hidden />
-                </button>
-              </div>
-            )}
-            {guardado && !aviso && (
-              <div role="status" className="flex items-center gap-2 px-4 py-2.5 rounded-md border border-success-150 bg-success-10 text-sm text-success-200">
-                <CircleCheck className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden />Tus cambios se guardaron.
-              </div>
-            )}
-          </div>
-        )}
-
         <header className="bg-ink-0 border border-brand-10 rounded-md p-5 space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-title text-brand-100">{tituloHeader}</h1>
@@ -513,7 +497,7 @@ export function CuestionarioView({ datos }: { datos: CuestionarioDe }) {
           </p>
           {modo === 'lectura' && (
             <p className="text-sm text-ink-100">
-              {asignacion.enviadaEl ? `Enviada el ${fechaLarga(asignacion.enviadaEl)}.` : 'Esta evaluación no se envió.'}
+              {enviadaEl ? `Enviada el ${fechaLarga(enviadaEl)}.` : 'Esta evaluación no se envió.'}
               {!ciclo.abierto && ' El ciclo ya cerró: puedes revisar lo que respondiste, pero ya no editarlo.'}
             </p>
           )}
@@ -560,8 +544,39 @@ export function CuestionarioView({ datos }: { datos: CuestionarioDe }) {
         })}
       </div>
 
-      <div className="fixed bottom-0 inset-x-0 z-20 bg-ink-0 border-t border-brand-10 px-6 py-3">
+      {/* Pegada al borde de `main` (que es el contenedor con scroll): no tapa la barra lateral ni, en el
+          celular, la barra inferior de navegación (4rem + zona segura). */}
+      <div role="region" aria-label="Acciones del cuestionario" className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] md:bottom-0 z-20 -mx-6 mt-6 bg-ink-0 border-t border-brand-10 px-6 py-3">
         <div className="max-w-3xl mx-auto space-y-2">
+          {(aviso || hito || guardado) && (
+            <div className="space-y-2">
+              {aviso && (
+                <div
+                  role={aviso.error ? 'alert' : 'status'}
+                  className={`flex items-start gap-2 px-4 py-2.5 rounded-md border text-sm ${
+                    aviso.error ? 'border-error-100 bg-error-10 text-error-150' : 'border-brand-20 bg-brand-10 text-brand-100'
+                  }`}
+                >
+                  <TriangleAlert className="w-4 h-4 mt-0.5 shrink-0" strokeWidth={2} aria-hidden />
+                  <span>{aviso.texto}</span>
+                </div>
+              )}
+              {hito && (
+                <div role="status" className="flex items-center gap-2 px-4 py-2.5 rounded-md border border-success-150 bg-success-10 text-sm text-success-200">
+                  <CircleCheck className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden />
+                  <span className="flex-1">{TEXTO_HITO[hito]}</span>
+                  <button type="button" aria-label="Cerrar aviso" onClick={() => setHito(null)} className="rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+                    <X className="w-4 h-4" strokeWidth={2} aria-hidden />
+                  </button>
+                </div>
+              )}
+              {guardado && !aviso && (
+                <div role="status" className="flex items-center gap-2 px-4 py-2.5 rounded-md border border-success-150 bg-success-10 text-sm text-success-200">
+                  <CircleCheck className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden />Tus cambios se guardaron.
+                </div>
+              )}
+            </div>
+          )}
           {editable && (
             <>
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
@@ -599,7 +614,7 @@ export function CuestionarioView({ datos }: { datos: CuestionarioDe }) {
             {modo === 'lectura' && (
               <>
                 <Link href={RAIZ} className={clasesBoton({ variante: 'secundario', tamano: 'tactil' })}>Ver mis evaluaciones</Link>
-                {puedeEditar && asignacion.estado === 'enviada' && (
+                {puedeEditar && estado === 'enviada' && (
                   <Button variante="primario" tamano="tactil" onClick={empezarEdicion}>Editar mis respuestas</Button>
                 )}
               </>

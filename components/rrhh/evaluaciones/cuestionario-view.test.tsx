@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { CuestionarioDe } from '@/lib/rrhh/evaluaciones/mis-evaluaciones-server'
 import type { PreguntaDelCuestionario, RespuestaDada } from '@/lib/rrhh/evaluaciones/respuestas'
@@ -50,6 +50,7 @@ const datos = (o: {
 }
 
 const TODAS_BIEN: RespuestaDada[] = [dada('q1', 3), dada('q2', 4), dada('q3', 2), dada('q4', 1)]
+const barra = () => within(screen.getByRole('region', { name: 'Acciones del cuestionario' }))
 const tarjeta = (n: number) => screen.getByRole('article', { name: new RegExp(`^Pregunta ${n}:`) })
 const opcion = (n: number, nombre: string | RegExp) => within(tarjeta(n)).getByRole('button', { name: nombre })
 
@@ -118,7 +119,8 @@ describe('CuestionarioView', () => {
     await u.click(screen.getByRole('button', { name: 'Enviar evaluación' }))
     const dlg = screen.getByRole('dialog', { name: '¿Enviar tu evaluación?' })
     expect(within(dlg).getByRole('button', { name: 'Volver' })).toHaveFocus()
-    await u.dblClick(within(dlg).getByRole('button', { name: 'Sí, enviar' }))
+    const si = within(dlg).getByRole('button', { name: 'Sí, enviar' })
+    act(() => { fireEvent.click(si); fireEvent.click(si) })
     await act(async () => { liberar({ ok: true, pendientes: 2 }) })
     expect(m.enviarEvaluacion).toHaveBeenCalledTimes(1)
     expect(m.enviarEvaluacion).toHaveBeenCalledWith('asig-1')
@@ -127,6 +129,9 @@ describe('CuestionarioView', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     await u.click(screen.getByRole('button', { name: 'Ver lo que respondí' }))
     expect(screen.getByText('Solo lectura')).toBeInTheDocument()
+    expect(screen.getByText(/Enviada el/)).toBeInTheDocument()
+    expect(screen.queryByText('Esta evaluación no se envió.')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Editar mis respuestas' })).toBeInTheDocument()
   })
 
   it('el diálogo de la evaluación al líder dice que es anónima y el de las demás nombra a la persona evaluada', async () => {
@@ -175,7 +180,7 @@ describe('CuestionarioView', () => {
     m.guardarRespuesta.mockResolvedValue({ ok: false, error: 'El ciclo ya cerró' })
     render(<CuestionarioView datos={datos()} />)
     await u.click(opcion(1, 'Opción 3: Siempre'))
-    expect(await screen.findByRole('alert')).toHaveTextContent('El ciclo ya cerró')
+    expect(await barra().findByRole('alert')).toHaveTextContent('El ciclo ya cerró')
     expect(opcion(1, 'Opción 3: Siempre')).toHaveAttribute('aria-pressed', 'false')
     expect(screen.getByText('0 de 4 respondidas')).toBeInTheDocument()
   })
@@ -186,7 +191,7 @@ describe('CuestionarioView', () => {
     render(<CuestionarioView datos={datos({ respuestas: TODAS_BIEN })} />)
     await u.click(screen.getByRole('button', { name: 'Enviar evaluación' }))
     await u.click(screen.getByRole('button', { name: 'Sí, enviar' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo enviar')
+    expect(await barra().findByRole('alert')).toHaveTextContent('No se pudo enviar')
     expect(screen.queryByText('Listo, gracias por tu evaluación')).not.toBeInTheDocument()
     await u.click(screen.getByRole('button', { name: 'Enviar evaluación' }))
     await u.click(screen.getByRole('button', { name: 'Sí, enviar' }))
@@ -256,7 +261,7 @@ describe('CuestionarioView', () => {
     await u.click(screen.getByRole('button', { name: 'Editar mis respuestas' }))
     await u.click(screen.getByRole('button', { name: 'Guardar cambios' }))
     await u.click(screen.getByRole('button', { name: 'Sí, guardar' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudieron guardar los cambios')
+    expect(await barra().findByRole('alert')).toHaveTextContent('No se pudieron guardar los cambios')
     expect(screen.getByRole('button', { name: 'Cancelar' })).toBeInTheDocument()
   })
 
@@ -267,6 +272,56 @@ describe('CuestionarioView', () => {
     })} />)
     expect(screen.getByText('Comunica con claridad')).toBeInTheDocument()
     expect(screen.getByText('Elige lo que mejor describa a Luis Jefe')).toBeInTheDocument()
+  })
+
+  it('un comentario cuyo autoguardado falló se vuelve a guardar al enviar y, si falla otra vez, se bloquea el envío', async () => {
+    const u = userEvent.setup()
+    m.guardarRespuesta.mockResolvedValue({ ok: false, error: 'Sin conexión' })
+    render(<CuestionarioView datos={datos({ respuestas: TODAS_BIEN })} />)
+    await u.type(within(tarjeta(5)).getByRole('textbox'), 'Importante')
+    await u.tab()
+    expect(m.guardarRespuesta).toHaveBeenCalledTimes(1)
+    await u.click(screen.getByRole('button', { name: 'Enviar evaluación' }))
+    await u.click(screen.getByRole('button', { name: 'Sí, enviar' }))
+    expect(m.guardarRespuesta).toHaveBeenCalledTimes(2)
+    expect(m.guardarRespuesta).toHaveBeenLastCalledWith('asig-1', { preguntaId: 'q5', comentario: 'Importante' })
+    expect(m.enviarEvaluacion).not.toHaveBeenCalled()
+    expect(await barra().findByRole('alert')).toHaveTextContent('Sin conexión')
+    // Con conexión otra vez el reintento pasa y se envía.
+    m.guardarRespuesta.mockResolvedValue({ ok: true, respondidas: 4, total: 4 })
+    await u.click(screen.getByRole('button', { name: 'Enviar evaluación' }))
+    await u.click(screen.getByRole('button', { name: 'Sí, enviar' }))
+    expect(m.enviarEvaluacion).toHaveBeenCalledTimes(1)
+  })
+
+  it('«Guardar y volver» no sale si un comentario no se pudo guardar', async () => {
+    const u = userEvent.setup()
+    m.guardarRespuesta.mockResolvedValue({ ok: false, error: 'Sin conexión' })
+    render(<CuestionarioView datos={datos()} />)
+    await u.type(within(tarjeta(5)).getByRole('textbox'), 'Hola')
+    await u.click(screen.getByRole('button', { name: 'Guardar y volver' }))
+    expect(m.push).not.toHaveBeenCalled()
+    expect(await barra().findByRole('alert')).toHaveTextContent('Sin conexión')
+  })
+
+  it('el aviso de hito no se repite al volver a pasar por el mismo porcentaje', async () => {
+    const u = userEvent.setup()
+    const preguntas = [pregunta(1), pregunta(2), pregunta(3, { tipo: 'texto', niveles: [] }), pregunta(4, { tipo: 'texto', niveles: [] })]
+    render(<CuestionarioView datos={datos({ preguntas })} />)
+    await u.click(opcion(1, 'Opción 1: Rara vez'))
+    await u.click(opcion(2, 'Opción 1: Rara vez'))
+    await u.click(barra().getByRole('button', { name: 'Cerrar aviso' }))
+    const campo = within(tarjeta(3)).getByRole('textbox')
+    await u.type(campo, 'a')
+    await u.tab()
+    expect(await barra().findByText(/Llegaste al 75 %/)).toBeInTheDocument()
+    await u.click(barra().getByRole('button', { name: 'Cerrar aviso' }))
+    await u.clear(campo)
+    await u.tab()
+    await u.type(campo, 'b')
+    await u.tab()
+    await waitFor(() => expect(m.guardarRespuesta).toHaveBeenCalledTimes(5))
+    expect(screen.queryByText(/Llegaste al 75 %/)).not.toBeInTheDocument()
   })
 
   it('«Guardar y volver» espera lo pendiente y regresa a la lista', async () => {
