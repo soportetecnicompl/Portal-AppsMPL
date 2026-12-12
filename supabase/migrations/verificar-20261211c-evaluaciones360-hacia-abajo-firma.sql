@@ -8,7 +8,8 @@
 -- Supabase muestra el resultado del ULTIMO select y no muestra los NOTICE.
 --
 -- Los chequeos de definicion comparan la definicion REAL (tipo y default de cada columna con
--- information_schema, y pg_get_constraintdef de cada check), no solo que exista un nombre.
+-- information_schema, pg_get_constraintdef de cada check, y en pg_proc / pg_trigger la forma de la
+-- funcion y del trigger que dejan fijas las respuestas al firmar), no solo que exista un nombre.
 --
 -- Las filas `informativo` NO bloquean: se reconocen porque su `esperado` viene en null.
 --
@@ -112,6 +113,31 @@ with chequeos as (
          1,
          'Las columnas nuevas guardan comentarios y firmas: no pueden quedar legibles con la llave publica'
 
+  union all
+  select 10,
+         'funcion rrhh_eval_respuestas_fijas_al_firmar: devuelve trigger, SECURITY INVOKER, search_path=public',
+         (select count(*)::int from pg_proc p
+            join pg_namespace n on n.oid = p.pronamespace and n.nspname = 'public'
+           where p.proname = 'rrhh_eval_respuestas_fijas_al_firmar'
+             and p.prorettype = 'trigger'::regtype
+             and not p.prosecdef
+             and p.proconfig @> array['search_path=public']),
+         1,
+         'Es el respaldo en la base del bloqueo al firmar; SECURITY DEFINER o sin search_path fijo seria un riesgo'
+
+  union all
+  select 11,
+         'trigger rrhh_eval_respuestas_fijas_al_firmar en rrhh_eval_respuestas: BEFORE, por fila, INSERT/UPDATE/DELETE, habilitado',
+         (select count(*)::int from pg_trigger t
+           where t.tgname = 'rrhh_eval_respuestas_fijas_al_firmar'
+             and not t.tgisinternal
+             and t.tgrelid = to_regclass('public.rrhh_eval_respuestas')
+             and t.tgfoid = to_regprocedure('public.rrhh_eval_respuestas_fijas_al_firmar()')
+             and t.tgtype = 31          -- 1 por fila + 2 BEFORE + 4 INSERT + 8 DELETE + 16 UPDATE
+             and t.tgenabled = 'O'),
+         1,
+         'Sin el, un guardado del lider o de la persona que llega justo despues de la firma cambia una evaluacion ya firmada'
+
   -- ── Informativo ────────────────────────────────────────────────────────
   union all
   select 99, 'INFORMATIVO — asignaciones firmadas',
@@ -148,4 +174,4 @@ order by
 -- ──────────────────────────────────────────────────────────────
 --   Corrida 1 (despues de la migracion, antes del merge)
 --                                  Fecha: ______  Quien: ______  Commit: ______
---     Resultado: ____ OK de 9, ____ FALLA.  Informativo 99: ______________________
+--     Resultado: ____ OK de 11, ____ FALLA.  Informativo 99: ______________________
