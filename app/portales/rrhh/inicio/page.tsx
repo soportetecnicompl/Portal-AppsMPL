@@ -10,6 +10,8 @@ import { construirMes, mesDe, rangoVisible } from '@/lib/rrhh/calendario'
 import { antiguedad, diasVacacionesPorAntiguedad, textoAntiguedad } from '@/lib/rrhh/organigrama'
 import { ausentesHoy, proximasSalidas, sumarDias } from '@/lib/rrhh/tablero'
 import { TableroView } from '@/components/rrhh/tablero-view'
+import { MiEspacio } from '@/components/rrhh/mi-espacio'
+import { puedePedirTramites } from '@/lib/rrhh/permissions'
 
 /**
  * El tablero: la primera pantalla de quien entra a RRHH sin administrarlo.
@@ -91,6 +93,11 @@ export default async function InicioPage() {
         </p>
       </header>
 
+      <MiEspacio
+        puedeReportarIncapacidad={!perms.canEdit}
+        puedeTramites={puedePedirTramites(perms.role)}
+      />
+
       <TableroView
         saldo={saldo?.saldo ?? null}
         vencimiento={saldo ? proximoVencimiento(saldo.saldo) : null}
@@ -103,7 +110,6 @@ export default async function InicioPage() {
         semanas={semanas}
         mes={mes}
         hoy={hoy}
-        puedeReportarIncapacidad={!perms.canEdit}
       />
     </div>
   )
