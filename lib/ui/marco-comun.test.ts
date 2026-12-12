@@ -1,0 +1,41 @@
+import { describe, it, expect } from 'vitest'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { esCopiaDeConflicto } from '@/lib/copias-de-conflicto'
+
+/**
+ * Tests estructurales del marco común: leen el fuente (tolerantes a CRLF). Fijan que la barra
+ * superior es UNA sola y que las pantallas de RRHH no vuelven a pintar su propia migaja.
+ */
+const leer = (ruta: string) => readFileSync(ruta, 'utf8')
+const sinComentarios = (s: string) =>
+  s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+
+describe('marco común de la plataforma', () => {
+  it('los layouts de RRHH e IT Manager montan la barra superior sobre su menú lateral', () => {
+    for (const ruta of ['app/portales/rrhh/layout.tsx', 'app/portales/it-manager/layout.tsx']) {
+      const s = sinComentarios(leer(ruta))
+      expect(s, ruta).toContain("from '@/components/header'")
+      expect(s, ruta).toContain('<Header />')
+      expect(s, ruta).toMatch(/flex flex-col h-(dvh|screen) overflow-hidden/)
+    }
+  })
+
+  it('la barra superior lleva el lanzador al catálogo, la migaja y la salida', () => {
+    const s = sinComentarios(leer('components/header.tsx'))
+    expect(s).toContain('aria-label="Todas las aplicaciones"')
+    expect(s).toContain('<Migaja />')
+    expect(s).toContain('signOut')
+  })
+
+  it('las páginas de RRHH no repiten la migaja: la pone la barra superior', () => {
+    const paginas = (dir: string): string[] => readdirSync(dir).flatMap(n => {
+      if (esCopiaDeConflicto(n)) return []
+      const r = join(dir, n)
+      if (statSync(r).isDirectory()) return paginas(r)
+      return /\.tsx$/.test(r) ? [r] : []
+    })
+    const conMigaja = paginas('app/portales/rrhh').filter(f => /<Migaja\b/.test(leer(f)))
+    expect(conMigaja).toEqual([])
+  })
+})

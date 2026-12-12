@@ -5,7 +5,6 @@ import { destinoDePortada } from '@/lib/rrhh/portada'
 import { fechaEnHonduras } from '@/lib/fechas'
 import { getResultadosRonda } from '@/lib/rrhh/pulse/resultados-server'
 import { ResultadosPulseView } from '@/components/rrhh/pulse/resultados-pulse-view'
-import { Migaja } from '@/components/migaja'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -30,7 +29,6 @@ export default async function ResultadosPulsePage({ params }: { params: Promise<
 
   return (
     <div className="p-6 space-y-5">
-      <Migaja />
       <ResultadosPulseView vista={vista} />
     </div>
   )

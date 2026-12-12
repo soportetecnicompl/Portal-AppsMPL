@@ -9,7 +9,6 @@ import {
   resumenPorGrupo,
 } from '@/lib/rrhh/calendario'
 import { CalendarioView } from '@/components/rrhh/calendario-view'
-import { Migaja } from '@/components/migaja'
 
 /**
  * El calendario de ausencias: quién está fuera y cuándo.
@@ -72,7 +71,6 @@ export default async function CalendarioPage({
 
   return (
     <div className="p-6 space-y-5">
-      <Migaja />
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-title text-brand-100">Calendario de ausencias</h1>

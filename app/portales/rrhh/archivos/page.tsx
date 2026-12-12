@@ -1,7 +1,6 @@
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getArchivosDeEmpresa } from '@/lib/rrhh/archivos-server'
 import { ArchivosView } from '@/components/rrhh/archivos-view'
-import { Migaja } from '@/components/migaja'
 
 /**
  * Los archivos de la empresa: reglamento, políticas, formularios, material de inducción.
@@ -22,7 +21,6 @@ export default async function ArchivosPage() {
 
   return (
     <div className="p-6 space-y-5">
-      <Migaja />
       <header>
         <h1 className="text-title text-brand-100">Archivos de la empresa</h1>
         <p className="text-sm text-ink-60 mt-1">

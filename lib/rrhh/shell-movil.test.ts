@@ -43,7 +43,9 @@ describe('shell móvil de RRHH', () => {
 
   it('el contenedor de RRHH mide la altura dinámica del celular (dvh), no h-screen', () => {
     const s = sinComentarios(leer('app/portales/rrhh/layout.tsx'))
-    expect(s).toMatch(/flex h-dvh overflow-hidden/)
+    // Con la barra superior el contenedor es una columna: Header arriba, menú y contenido debajo.
+    expect(s).toMatch(/flex flex-col h-dvh overflow-hidden/)
+    expect(s).toContain('<Header />')
     expect(s).not.toMatch(/(?<![-\w])h-screen/)
   })
 

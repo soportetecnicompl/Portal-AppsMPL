@@ -5,7 +5,6 @@ import { getDepartamentos, getPuestos } from '@/lib/rrhh/catalogos'
 import { describirAlcance } from '@/lib/rrhh/alcance'
 import { ColaboradoresView } from '@/components/rrhh/colaboradores-view'
 import { AltaColaborador } from '@/components/rrhh/alta-colaborador'
-import { Migaja } from '@/components/migaja'
 
 export default async function ColaboradoresPage() {
   const { perms, alcance, ambito, empresas } = await requireRrhhPerms()
@@ -35,7 +34,6 @@ export default async function ColaboradoresPage() {
 
   return (
     <div className="p-6 space-y-5">
-      <Migaja />
       <header>
         <h1 className="text-title text-brand-100">Colaboradores</h1>
         <p className="text-sm text-ink-60 mt-1">

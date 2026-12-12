@@ -13,7 +13,6 @@ import { getContactos } from '@/lib/rrhh/pulse/resultados-server'
 import { paraLista } from '@/lib/rrhh/pulse/rondas'
 import { RondasView } from '@/components/rrhh/pulse/rondas-view'
 import { ContactosView } from '@/components/rrhh/pulse/contactos-view'
-import { Migaja } from '@/components/migaja'
 import { clasesBoton } from '@/components/ui/button'
 
 /**
@@ -61,7 +60,6 @@ export default async function PulsePage() {
 
   return (
     <div className="p-6 space-y-5">
-      <Migaja />
       <header>
         <h1 className="text-title text-brand-100">Pulse</h1>
         <p className="text-sm text-ink-60 mt-1 max-w-2xl">

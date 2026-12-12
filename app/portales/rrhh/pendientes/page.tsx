@@ -6,7 +6,6 @@ import { getLoMio, getMisPendientes, getPorResolver } from '@/lib/rrhh/pendiente
 import { puedeResolverTramites } from '@/lib/rrhh/permissions'
 import { PendientesView } from '@/components/rrhh/pendientes-view'
 import { AvisosPendientes } from '@/components/rrhh/avisos-pendientes'
-import { Migaja } from '@/components/migaja'
 
 /**
  * Pendientes: lo que a la persona le toca resolver, lo que espera respuesta y lo último que pidió.
@@ -43,7 +42,6 @@ export default async function PendientesPage() {
 
   return (
     <div className="p-6 space-y-5">
-      <Migaja />
       <h1 className="text-title text-brand-100">Pendientes</h1>
       {(porResolverIncompleto || falloLoMio) && (
         <p role="alert" className="flex items-start gap-2 bg-warning-10 border border-warning-150/25 rounded-md px-4 py-3 text-sm text-ink-100">

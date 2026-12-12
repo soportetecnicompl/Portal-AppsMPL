@@ -17,7 +17,6 @@ import { FichaView } from '@/components/rrhh/ficha-view'
 import { ProcesosDeLaFicha } from '@/components/rrhh/procesos-de-la-ficha'
 import { IncapacidadesDeLaFicha } from '@/components/rrhh/incapacidades-de-la-ficha'
 import { DesempenoDeLaFicha } from '@/components/rrhh/desempeno-de-la-ficha'
-import { Migaja } from '@/components/migaja'
 
 /**
  * La ficha 360. Es la pantalla que hace visible la tesis del spec: el mismo registro, dos
@@ -99,7 +98,6 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
 
   return (
     <div className="p-6 space-y-5">
-      <Migaja />
       {/*
         Iniciar un alta o una baja desde acá, que es donde RRHH ya está cuando contrata o da de
         baja. Va en la página y no dentro de FichaView: la ficha es una pantalla de consulta con

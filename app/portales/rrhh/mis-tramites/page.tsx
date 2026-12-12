@@ -8,7 +8,6 @@ import { getTiposPermisoEspecial } from '@/lib/rrhh/tramites/permiso-server'
 import { getMisTramitesParaPantalla } from '@/lib/rrhh/tramites/tramites-server'
 import { MisTramitesView } from '@/components/rrhh/tramites/mis-tramites-view'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
-import { Migaja } from '@/components/migaja'
 
 /**
  * Mis trámites: lo que la persona pidió a RRHH. Guard propio (el layout no es la puerta): quien no
@@ -25,7 +24,6 @@ export default async function MisTramitesPage() {
   if (employeeId === null) {
     return (
       <div className="p-4 sm:p-6 space-y-5">
-        <Migaja />
         <h1 className="text-title text-brand-100">Mis trámites</h1>
         <EstadoVacio icono={UserX} titulo="Tu usuario no está vinculado a un colaborador del padrón"
                      texto={`La cuenta ${email} no tiene una fila propia en el padrón, así que no puede pedir trámites. El resto del módulo funciona igual.`} />
@@ -46,7 +44,6 @@ export default async function MisTramitesPage() {
 
   return (
     <div className="p-4 sm:p-6 space-y-5">
-      <Migaja />
       <header>
         <h1 className="text-title text-brand-100">Mis trámites</h1>
         <p className="text-sm text-ink-60 mt-1 max-w-2xl">Pide una constancia o escríbele a RRHH, y sigue cada pedido aquí.</p>
