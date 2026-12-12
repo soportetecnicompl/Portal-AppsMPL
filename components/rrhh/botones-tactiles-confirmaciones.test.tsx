@@ -90,7 +90,7 @@ describe('botones de confirmación de RRHH: 44px en el celular', () => {
         { ...base, id: 'v1', colaborador: 'Ana Pérez', colaborador_email: 'ana@mpl.hn', estado: 'borrador' },
         { ...base, id: 'v2', colaborador: 'Beto Ruiz', colaborador_email: 'yo@mpl.hn', estado: 'enviada' },
       ],
-      colaboradores: [], miEmail: 'yo@mpl.hn', politicaAuto: { activa: false }, puedeCrear: true, puedeBorrar: true,
+      colaboradores: [], miEmail: 'yo@mpl.hn', politicaAuto: { activa: false }, puedeCrear: true, puedeBorrar: true, soloLectura: false,
     } as unknown as Parameters<typeof EvaluacionesView>[0]
     render(<EvaluacionesView {...props} />)
     fireEvent.click(screen.getByRole('button', { name: /Ana Pérez/ }))

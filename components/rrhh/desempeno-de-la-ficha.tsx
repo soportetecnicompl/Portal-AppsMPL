@@ -6,7 +6,7 @@ import type { AmonestacionResuelta, EvaluacionResuelta } from '@/lib/rrhh/desemp
 /**
  * Desempeño y disciplina de la persona, en su ficha. Componente de SERVIDOR: sin estado ni acciones.
  *
- * Evaluar, firmar y amonestar viven en la pantalla de Desempeño. Esto es para VER, con el enlace a
+ * Las evaluaciones anteriores son solo de consulta; amonestar vive en la pantalla de Desempeño. Esto es para VER, con el enlace a
  * donde se hace — la misma división que usan los procesos y las incapacidades en la ficha.
  */
 
@@ -39,16 +39,18 @@ export function DesempenoDeLaFicha({
         <header className="px-4 py-3 flex items-center justify-between gap-3 border-b border-brand-10">
           <div className="flex items-center gap-2 min-w-0">
             <ClipboardList className="w-4 h-4 text-brand-100 shrink-0" strokeWidth={2} aria-hidden />
-            <h2 className="text-sm font-medium text-ink-100">Evaluaciones</h2>
+            <h2 className="text-sm font-medium text-ink-100">Evaluaciones anteriores</h2>
             {evaluaciones.length > 0 && (
               <span className="text-xs text-ink-40 tabular-nums">{evaluaciones.length}</span>
             )}
           </div>
-          <Link href="/portales/rrhh/desempeno"
-                className="text-xs text-brand-100 hover:text-brand-hover inline-flex items-center gap-1 shrink-0">
-            {evaluaciones.length === 0 ? 'Crear una' : 'Ver todas'}
-            <ArrowRight className="w-3 h-3" strokeWidth={2} aria-hidden />
-          </Link>
+          {evaluaciones.length > 0 && (
+            <Link href="/portales/rrhh/desempeno"
+                  className="text-xs text-brand-100 hover:text-brand-hover inline-flex items-center gap-1 shrink-0">
+              Ver todas
+              <ArrowRight className="w-3 h-3" strokeWidth={2} aria-hidden />
+            </Link>
+          )}
         </header>
 
         {evaluaciones.length === 0 ? (

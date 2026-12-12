@@ -63,10 +63,15 @@ interface Props {
   politicaAuto: PoliticaAutoevaluacion
   puedeCrear: boolean
   puedeBorrar: boolean
+  /**
+   * El flujo anterior quedó solo para consulta: se ocultan crear, calificar, enviar, borrar y firmar.
+   * La acción del servidor también lo rechaza; esto evita ofrecer botones que van a fallar.
+   */
+  soloLectura: boolean
 }
 
 export function EvaluacionesView({
-  evaluaciones, colaboradores, miEmail, politicaAuto, puedeCrear, puedeBorrar,
+  evaluaciones, colaboradores, miEmail, politicaAuto, puedeCrear, puedeBorrar, soloLectura,
 }: Props) {
   const router = useRouter()
   // El panorama se calcula en el módulo puro, que tiene tests. Acá sólo se dibuja.
@@ -164,7 +169,7 @@ export function EvaluacionesView({
         </div>
       )}
 
-      {puedeCrear && (
+      {puedeCrear && !soloLectura && (
         <div className="bg-ink-0 border border-brand-10 rounded-md">
           <button type="button" onClick={() => setAbierto(v => !v)}
                   className="w-full flex items-center gap-2 px-4 py-3 text-sm font-medium text-ink-100 hover:bg-brand-10/40 transition-colors">
@@ -217,7 +222,8 @@ export function EvaluacionesView({
             const abierta = expandida === e.id
             const esMia = !!e.colaborador_email &&
               e.colaborador_email.trim().toLowerCase() === miEmail.trim().toLowerCase()
-            const puedoFirmar = esMia && e.estado === 'enviada'
+            const puedoFirmar = esMia && e.estado === 'enviada' && !soloLectura
+            const sinCompletar = soloLectura && e.estado !== 'firmada'
             // SÓLO las del evaluador: desde la autoevaluación esta lista trae dos columnas, y sin
             // el filtro los botones de la escala mostrarían marcada la nota que se puso la persona
             // como si la hubiera puesto su jefatura.
@@ -244,6 +250,11 @@ export function EvaluacionesView({
                           </span>
                           <span className="text-xs text-ink-40 tabular-nums">{e.periodo}</span>
                           <span className={`text-xs px-2 py-0.5 rounded-full ${meta.chip}`}>{meta.label}</span>
+                          {sinCompletar && (
+                            <span className="text-xs px-2 py-0.5 rounded-full border border-brand-20 text-ink-60">
+                              Sin completar (flujo anterior)
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs text-ink-40 mt-0.5 tabular-nums">
                           {e.progreso.respondidas} de {e.progreso.total} competencias
@@ -276,7 +287,7 @@ export function EvaluacionesView({
                       <ul className="space-y-1.5">
                         {catalogo.map(c => {
                           const r = respondidas.get(c.nombre)
-                          const editable = e.estado === 'borrador' && puedeCrear
+                          const editable = e.estado === 'borrador' && puedeCrear && !soloLectura
                           return (
                             <li key={c.id} className="flex items-center justify-between gap-3 flex-wrap">
                               <span className="text-sm text-ink-60 min-w-0">
@@ -352,7 +363,7 @@ export function EvaluacionesView({
                       )}
 
                       <div className="flex items-center gap-2 flex-wrap">
-                        {e.estado === 'borrador' && puedeCrear && (
+                        {e.estado === 'borrador' && puedeCrear && !soloLectura && (
                           <button type="button" onClick={() => enviar(e.id)}
                                   disabled={isPending || e.progreso.faltan.length > 0}
                                   className="min-h-11 md:min-h-0 text-xs px-2.5 py-1 rounded-sm bg-brand-100 text-ink-0 hover:bg-brand-hover disabled:opacity-50 transition-colors inline-flex items-center gap-1.5">
@@ -360,12 +371,12 @@ export function EvaluacionesView({
                             Enviar al colaborador
                           </button>
                         )}
-                        {e.estado === 'borrador' && e.progreso.faltan.length > 0 && (
+                        {e.estado === 'borrador' && !soloLectura && e.progreso.faltan.length > 0 && (
                           <span className="text-xs text-ink-40">
                             Faltan: {e.progreso.faltan.join(', ')}
                           </span>
                         )}
-                        {e.estado === 'borrador' && puedeBorrar && (
+                        {e.estado === 'borrador' && puedeBorrar && !soloLectura && (
                           <button type="button" onClick={() => borrar(e.id)} disabled={isPending}
                                   className="min-h-11 md:min-h-0 text-xs px-2.5 py-1 rounded-sm border border-brand-20 text-ink-60 hover:border-error-150 hover:text-error-150 disabled:opacity-50 transition-colors inline-flex items-center gap-1.5">
                             <Trash2 className="w-3 h-3" strokeWidth={2} aria-hidden />

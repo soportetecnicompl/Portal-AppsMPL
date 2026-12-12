@@ -1,0 +1,35 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import { DesempenoDeLaFicha } from './desempeno-de-la-ficha'
+
+const historial = {
+  ventanaMeses: 12,
+  enVentana: { total: 0 }, historico: { total: 0 },
+} as unknown as Parameters<typeof DesempenoDeLaFicha>[0]['historial']
+
+describe('DesempenoDeLaFicha', () => {
+  it('la ficha muestra Evaluaciones anteriores sin el enlace Crear una y conserva Ver todas y las amonestaciones', () => {
+    const evaluacion = {
+      id: 'e1', periodo: '2025-S2', estado: 'firmada', firmada_el: '2026-01-05T10:00:00Z',
+      progreso: { respondidas: 3, total: 3, faltan: [] }, global: { ok: true, valor: 4 },
+    }
+    const amonestacion = {
+      id: 'a1', tipo: 'verbal', fecha: '2026-02-01', motivo: 'Tarde', descargo: 'x',
+      dias_suspension: 0, documento_id: null,
+    }
+    const { rerender } = render(
+      <DesempenoDeLaFicha
+        evaluaciones={[evaluacion] as never} amonestaciones={[amonestacion] as never} historial={historial} />,
+    )
+    expect(screen.getByRole('heading', { name: 'Evaluaciones anteriores' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Evaluaciones' })).toBeNull()
+    expect(screen.getByText(/firmada 2026-01-05/)).toBeTruthy()
+    expect(screen.getAllByRole('link', { name: /Ver todas/ })).toHaveLength(2)
+    expect(screen.getByRole('heading', { name: 'Amonestaciones' })).toBeTruthy()
+
+    rerender(<DesempenoDeLaFicha evaluaciones={[]} amonestaciones={[]} historial={historial} />)
+    expect(screen.queryByText(/Crear una/)).toBeNull()
+    expect(screen.getByText('Sin evaluaciones.')).toBeTruthy()
+  })
+})
