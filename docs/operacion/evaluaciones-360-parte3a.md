@@ -377,3 +377,5 @@ cada líder de sus propios resultados). Lo que la parte 3b tiene que respetar de
 - **Lo de la parte 3a que RRHH todavía no ve:** el comentario y el plan del líder, la firma (quién,
   cuándo) y el comentario de la persona al firmar. La vista de RRHH puede mostrarlos: la evaluación
   hacia abajo **no es anónima**.
+
+Lo que hizo la parte 3b, y cómo probarla, está en `evaluaciones-360-parte3b.md`.
