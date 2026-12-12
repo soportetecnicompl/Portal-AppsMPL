@@ -212,7 +212,7 @@ export function correoDeAviso(aviso: Aviso, urlPortal: string | null): CorreoAvi
     `<p>Tenés <strong>${dias}</strong> de vacaciones del período ${aviso.periodo} que se vencen ` +
       `el <strong>${aviso.fecha}</strong>. Después de esa fecha se pierden.</p>`,
     enlace
-      ? `<p><a href="${enlace}" style="color:#2b2e70">Pedirlas desde el portal</a></p>`
+      ? `<p><a href="${enlace}" style="color:#11327b">Pedirlas desde el portal</a></p>`
       : '<p>Podés pedirlas desde el portal, en Recursos Humanos → Vacaciones y Permisos.</p>',
     '<p style="color:#606060;font-size:14px">Si ya las tenés planificadas o no te corresponde ' +
       'tomarlas ahora, hablalo con tu jefatura o con Recursos Humanos.</p>',
@@ -257,7 +257,7 @@ export function correoDeOnboarding(
     '<p>IT tiene estas gestiones pendientes:</p>',
     `<ul>${datos.tareas.map(t => `<li>${escapar(t)}</li>`).join('')}</ul>`,
     enlace
-      ? `<p><a href="${enlace}" style="color:#2b2e70">Ver el proceso</a></p>`
+      ? `<p><a href="${enlace}" style="color:#11327b">Ver el proceso</a></p>`
       : '<p>Seguimiento en Recursos Humanos → Altas y bajas.</p>',
     '</div>',
   ].join('')
@@ -378,7 +378,7 @@ export function correoDeEvaluacion(
     `<p>Tenés tu evaluación de desempeño del período <strong>${escapar(evaluacion.periodo)}</strong> ` +
       'lista para revisar.</p>',
     enlace
-      ? `<p><a href="${enlace}" style="color:#2b2e70">Revisarla y firmarla</a></p>`
+      ? `<p><a href="${enlace}" style="color:#11327b">Revisarla y firmarla</a></p>`
       : '<p>Abrila desde el portal, en Recursos Humanos → Desempeño.</p>',
     '<p style="color:#606060;font-size:14px">Al firmarla podés dejar tu propio comentario. Firmar ' +
       'deja constancia de que la viste, no de que estés de acuerdo.</p>',
@@ -420,7 +420,7 @@ export function correoDeFirmaPendiente(
     `<p>Tu evaluación de desempeño del período <strong>${escapar(evaluacion.periodo)}</strong> sigue ` +
       `sin firmar desde hace <strong>${dias} días</strong>.</p>`,
     enlace
-      ? `<p><a href="${enlace}" style="color:#2b2e70">Revisarla</a></p>`
+      ? `<p><a href="${enlace}" style="color:#11327b">Revisarla</a></p>`
       : '<p>Podés revisarla desde el portal, en Recursos Humanos → Desempeño.</p>',
     '<p style="color:#606060;font-size:14px">Si no estás de acuerdo con algo, firmala igual y ' +
       'dejalo escrito en tu comentario: eso queda en tu expediente.</p>',

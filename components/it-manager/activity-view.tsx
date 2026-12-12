@@ -105,7 +105,7 @@ export function ActivityView({ logs, empresas, consolidado }: Props) {
               key={f}
               onClick={() => setFilter(f)}
               className={`px-3 py-2 text-sm font-medium transition-colors border-r last:border-r-0 border-brand-10 ${
-                filter === f ? 'bg-brand-hover text-ink-0' : 'text-ink-60 hover:text-brand-100 hover:bg-page'
+                filter === f ? 'bg-accent text-ink-0' : 'text-ink-60 hover:text-brand-100 hover:bg-page'
               }`}
             >
               {FILTER_LABELS[f]}

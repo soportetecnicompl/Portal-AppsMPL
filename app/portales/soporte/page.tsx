@@ -180,7 +180,7 @@ export default function SoportePage() {
             <button
               type="submit"
               disabled={isPending}
-              className="w-full flex items-center justify-center gap-2 bg-brand-hover hover:bg-brand disabled:opacity-50 text-ink-0 font-bold py-3 px-6 rounded-sm transition-colors text-sm"
+              className="w-full flex items-center justify-center gap-2 bg-accent hover:bg-accent-hover disabled:opacity-50 text-ink-0 font-bold py-3 px-6 rounded-sm transition-colors text-sm"
             >
               {isPending ? 'Enviando solicitud...' : <>Enviar solicitud al equipo IT <ArrowRight className="w-4 h-4" strokeWidth={2} aria-hidden /></>}
             </button>

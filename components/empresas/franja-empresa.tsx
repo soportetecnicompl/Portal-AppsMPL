@@ -45,7 +45,7 @@ export function FranjaEmpresa({
 }) {
   const consolidado = esConsolidado(ambito)
   const clases = consolidado
-    ? 'bg-amber-50 text-amber-900 border-amber-200'
+    ? 'bg-warning-10 text-warning-200 border-warning-150/25'
     : (claseRol ?? 'bg-brand-10 text-ink-60 border-brand-10')
 
   return (

@@ -65,7 +65,7 @@ export function PanelGestores({ gestores, error }: { gestores: Gestor[]; error?:
                 aria-label={`Permitir a ${g.nombre || g.email} gestionar plantillas`}
                 disabled={ocupado !== null} onClick={() => cambiar(g)}
                 className={`relative shrink-0 w-11 h-6 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60 ${
-                  g.habilitado ? 'bg-brand-hover' : 'bg-ink-20'}`}>
+                  g.habilitado ? 'bg-accent' : 'bg-ink-20'}`}>
                 <span aria-hidden className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-ink-0 shadow transition-transform ${
                   g.habilitado ? 'translate-x-5' : ''}`} />
               </button>

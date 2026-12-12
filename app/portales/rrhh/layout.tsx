@@ -18,7 +18,7 @@ import { puedeGestionarPlantillas } from '@/lib/plantillas/permiso'
 import { sidebarColapsado } from '@/lib/sidebar-cookie'
 
 // El color de la barra del navegador en el celular (el --blue-100 de globals.css), solo en RRHH.
-export const viewport: Viewport = { themeColor: '#2b2e70' }
+export const viewport: Viewport = { themeColor: '#11327b' }
 
 /**
  * Guard del árbol de rutas de RRHH. Molde de app/portales/it-manager/layout.tsx, con dos

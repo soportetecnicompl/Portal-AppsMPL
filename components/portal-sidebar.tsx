@@ -3,6 +3,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { ArrowLeft, PanelLeftClose, PanelLeftOpen, type LucideIcon } from 'lucide-react'
+import { IsotipoMpl } from '@/components/logo-mpl'
 
 /**
  * El menú lateral contraíble de los portales de panel (IT Manager y RRHH).
@@ -111,9 +112,7 @@ export function PortalSidebar({ titulo, secciones, raiz, colapsadoInicial = fals
       aria-label={`Secciones de ${titulo}`}
     >
       <div className={`flex items-center gap-2.5 py-[18px] border-b border-brand-10 ${colapsado ? 'px-3 justify-center' : 'px-4'}`}>
-        <div className="w-8 h-8 bg-brand-hover rounded-sm flex items-center justify-center text-ink-0 font-extrabold text-[13px] shrink-0">
-          MPL
-        </div>
+        <IsotipoMpl className="w-8 h-8 text-brand shrink-0" />
         {!colapsado && (
           <div className="min-w-0">
             <div className="text-[15px] font-bold text-brand-100 leading-none truncate">{titulo}</div>

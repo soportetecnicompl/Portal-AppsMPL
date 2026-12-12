@@ -148,7 +148,7 @@ function esc(texto: string): string {
     .replace(/'/g, '&#39;')
 }
 
-const AZUL = '#2b2e70'
+const AZUL = '#11327b'
 const AZUL_HOVER = '#23265c'
 const GRIS_TEXTO = '#4b4b57'
 const GRIS_SUAVE = '#8a8a99'

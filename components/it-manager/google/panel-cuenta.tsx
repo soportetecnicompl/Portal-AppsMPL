@@ -55,14 +55,14 @@ export function PanelCuentaGoogle({ employeeId }: { employeeId: string }) {
 
   // Solo en la PRIMERA carga. En un refresco la ficha se queda en pantalla: si se desmontara,
   // se llevaría consigo el estado de los hijos — que es exactamente el bug que borraba el secreto.
-  if (cargando && !datos) return <p className="text-sm text-gray-500">Consultando Google…</p>
+  if (cargando && !datos) return <p className="text-sm text-ink-60">Consultando Google…</p>
 
   // Google caído no puede dejar sin ficha al empleado: este bloque falla solo.
   if (error) {
     return (
-      <div className="rounded border border-amber-200 bg-amber-50 p-3 text-sm">
-        <p className="text-amber-800">No se pudo consultar Google: {error}</p>
-        <button type="button" onClick={reintentar} className="mt-2 text-amber-900 underline">
+      <div className="rounded border border-warning-150/25 bg-warning-10 p-3 text-sm">
+        <p className="text-warning-200">No se pudo consultar Google: {error}</p>
+        <button type="button" onClick={reintentar} className="mt-2 text-warning-200 underline">
           Reintentar
         </button>
       </div>
@@ -71,7 +71,7 @@ export function PanelCuentaGoogle({ employeeId }: { employeeId: string }) {
 
   if (!datos?.conectado) {
     return (
-      <p className="text-sm text-gray-500">
+      <p className="text-sm text-ink-60">
         Esta empresa no tiene Google Workspace conectado.
       </p>
     )
@@ -80,7 +80,7 @@ export function PanelCuentaGoogle({ employeeId }: { employeeId: string }) {
   if (!datos.existe) {
     return (
       <div className="space-y-3">
-        <p className="text-sm text-gray-600">Esta persona no tiene cuenta en {datos.dominio}.</p>
+        <p className="text-sm text-ink-60">Esta persona no tiene cuenta en {datos.dominio}.</p>
         <AccionesCuentaGoogle employeeId={employeeId} estado={datos} alRefrescar={reintentar} />
       </div>
     )
@@ -89,25 +89,25 @@ export function PanelCuentaGoogle({ employeeId }: { employeeId: string }) {
   return (
     <div className="space-y-4">
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-        <dt className="text-gray-500">Cuenta</dt>
+        <dt className="text-ink-60">Cuenta</dt>
         <dd className="font-medium">{datos.correo}</dd>
 
-        <dt className="text-gray-500">Estado</dt>
+        <dt className="text-ink-60">Estado</dt>
         <dd>{datos.suspendido ? 'Suspendida' : 'Activa'}</dd>
 
-        <dt className="text-gray-500">Verificación en dos pasos</dt>
+        <dt className="text-ink-60">Verificación en dos pasos</dt>
         <dd>{datos.tiene2FA ? 'Sí' : 'No'}</dd>
 
-        <dt className="text-gray-500">Último acceso</dt>
+        <dt className="text-ink-60">Último acceso</dt>
         <dd>{datos.ultimoAcceso ? fmt.format(new Date(datos.ultimoAcceso)) : 'Nunca'}</dd>
 
-        <dt className="text-gray-500">Unidad organizativa</dt>
+        <dt className="text-ink-60">Unidad organizativa</dt>
         <dd>{datos.ou}</dd>
 
-        <dt className="text-gray-500">Licencia</dt>
+        <dt className="text-ink-60">Licencia</dt>
         <dd>
           {datos.licenciaNoLeida
-            ? <span className="text-amber-800">No se pudo consultar la licencia</span>
+            ? <span className="text-warning-200">No se pudo consultar la licencia</span>
             : (datos.licencia ?? 'Sin licencia asignada')}
         </dd>
       </dl>

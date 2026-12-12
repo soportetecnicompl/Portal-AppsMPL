@@ -37,7 +37,7 @@ describe('shell móvil de RRHH', () => {
   })
 
   it('el layout de RRHH declara theme-color y el raíz no (IT Manager y el login no cambian)', () => {
-    expect(leer('app/portales/rrhh/layout.tsx')).toMatch(/export const viewport[^=]*=\s*\{\s*themeColor:\s*['"]#2b2e70['"]/)
+    expect(leer('app/portales/rrhh/layout.tsx')).toMatch(/export const viewport[^=]*=\s*\{\s*themeColor:\s*['"]#11327b['"]/)
     expect(leer('app/layout.tsx')).not.toMatch(/themeColor/)
   })
 
