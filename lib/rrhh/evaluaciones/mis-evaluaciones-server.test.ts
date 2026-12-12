@@ -19,7 +19,7 @@ vi.mock('./ciclos-server', async () => {
   return { ...real, sincronizarCiclo: m.sincronizar }
 })
 
-const { getMisEvaluaciones, getCuestionario } = await import('./mis-evaluaciones-server')
+const { getMisEvaluaciones, getCuestionario, cargarAsignacionPropia } = await import('./mis-evaluaciones-server')
 
 const EMP = 'emp-mpl'
 const OTRA = 'emp-aisa'
@@ -295,11 +295,40 @@ describe('getMisEvaluaciones: recibidas', () => {
     })
     const r = await getMisEvaluaciones('yo@mpl.hn')
     expect(r.recibidas).toEqual([
-      { id: E2, lider: { id: 'jefe2', nombre: 'Jefe2 Pérez' }, enviadaEl: '2026-06-01T10:00:00Z', firmada: true, esLaMasReciente: true },
-      { id: E1, lider: { id: 'jefe', nombre: 'Jefa Pérez' }, enviadaEl: '2026-05-01T10:00:00Z', firmada: false, esLaMasReciente: false },
+      { id: E2, cicloNombre: 'Evaluación 2026', lider: { id: 'jefe2', nombre: 'Jefe2 Pérez' }, enviadaEl: '2026-06-01T10:00:00Z', firmada: true, esLaMasReciente: true },
+      { id: E1, cicloNombre: 'Evaluación 2026', lider: { id: 'jefe', nombre: 'Jefa Pérez' }, enviadaEl: '2026-05-01T10:00:00Z', firmada: false, esLaMasReciente: false },
     ])
     const lectura = doble.de('rrhh_eval_asignaciones', 'select').find(l => l.filtros.includes('eq:evaluado_id=yo'))!
-    expect(lectura.filtros).toEqual(expect.arrayContaining(['eq:tipo=equipo', 'eq:evaluado_id=yo', 'eq:estado=enviada', `eq:ciclo_id=${CICLO}`]))
+    expect(lectura.filtros).toEqual(expect.arrayContaining(['eq:tipo=equipo', 'eq:evaluado_id=yo', 'eq:estado=enviada']))
+  })
+})
+
+describe('getMisEvaluaciones: recibidas de otros ciclos', () => {
+  it('incluye las enviadas sin firmar de otros ciclos con cicloNombre, no las firmadas, y esLaMasReciente por ciclo', async () => {
+    escenario()
+    const OTRO = '81818181-8181-4818-8818-818181818181'
+    const x = (id: string, ciclo_id: string, extra: Record<string, unknown> = {}) =>
+      asig(id, 'equipo', 'jefe', 'yo', { ciclo_id, estado: 'enviada', enviada_el: '2025-06-01T10:00:00Z', ...extra })
+    doble.lecturas.set('rrhh_eval_asignaciones', {
+      data: [
+        x('91919191-9191-4919-8919-919191919191', CICLO, { enviada_el: '2026-06-01T10:00:00Z' }),
+        x('92929292-9292-4929-8929-929292929292', OTRO),
+        x('93939393-9393-4939-8939-939393939393', OTRO, { firmada_el: '2025-06-02T10:00:00Z' }),
+        x('94949494-9494-4949-8949-949494949494', 'ciclo-ajeno'),
+      ],
+      error: null,
+    })
+    doble.lecturas.set('rrhh_eval_ciclos', {
+      data: [ciclo(), ciclo({ id: OTRO, nombre: 'Evaluación 2025', estado: 'cerrado', created_at: '2025-01-01T00:00:00Z' })],
+      error: null,
+    })
+    const r = await getMisEvaluaciones('yo@mpl.hn')
+    expect(r.recibidas.map(x => [x.id.slice(0, 2), x.cicloNombre, x.firmada, x.esLaMasReciente])).toEqual([
+      ['91', 'Evaluación 2026', false, true],
+      ['92', 'Evaluación 2025', false, true],
+    ])
+    const lectura = doble.de('rrhh_eval_asignaciones', 'select').find(l => l.filtros.includes('eq:evaluado_id=yo'))!
+    expect(lectura.filtros).toEqual(expect.arrayContaining(['eq:tipo=equipo', 'eq:estado=enviada']))
   })
 })
 
@@ -353,6 +382,19 @@ describe('getCuestionario de una asignación equipo', () => {
     expect(doble.de('rrhh_eval_asignaciones', 'select').every(l => l.filtros.includes('eq:evaluador_id=yo'))).toBe(true)
   })
 
+  it('la carga de la ruta de acciones (sin conAutoDeLaPersona) no lee política, ni la autoevaluación, ni respuestas ajenas', async () => {
+    montar(POLITICAS.visible, 'enviada')
+    const c = (await cargarAsignacionPropia('yo@mpl.hn', A3, { conRespuestas: true }))!
+    expect(c.autoevaluacionDeLaPersona).toBeNull()
+    expect(c.notas).toEqual({ comentario: '', plan: '' })
+    expect(doble.de('rrhh_politicas')).toEqual([])
+    expect(doble.de('rrhh_eval_asignaciones', 'select').every(l => l.filtros.includes('eq:evaluador_id=yo'))).toBe(true)
+    expect(doble.de('rrhh_eval_respuestas', 'select').map(l => l.filtros.find(f => f.startsWith('in:asignacion_id='))))
+      .toEqual([`in:asignacion_id=[${A3}]`])
+    const con = (await cargarAsignacionPropia('yo@mpl.hn', A3, { conRespuestas: true, conAutoDeLaPersona: true }))!
+    expect(con.autoevaluacionDeLaPersona).not.toBeNull()
+  })
+
   it('las respuestas de la autoevaluación que ve el líder se leen por el asignacion_id de la autoevaluación verificada del evaluado de ESA evaluación', async () => {
     montar(POLITICAS.activa, 'enviada')
     // Una autoevaluación de otra persona y una lider en la respuesta de la base nunca se usan.
@@ -368,7 +410,7 @@ describe('getCuestionario de una asignación equipo', () => {
     await getCuestionario('yo@mpl.hn', A3)
     const lecturas = doble.de('rrhh_eval_asignaciones', 'select')
     const deAuto = lecturas.find(l => l.filtros.includes('eq:tipo=auto'))!
-    expect(deAuto.filtros).toEqual(expect.arrayContaining(['eq:evaluador_id=sub', 'eq:evaluado_id=sub']))
+    expect(deAuto.filtros).toEqual(expect.arrayContaining(['eq:evaluador_id=sub', 'eq:evaluado_id=sub', `eq:ciclo_id=${CICLO}`]))
     const pedidos = doble.de('rrhh_eval_respuestas', 'select').map(l => l.filtros.find(f => f.startsWith('in:asignacion_id=')))
     expect(pedidos).toEqual([`in:asignacion_id=[${A3}]`, `in:asignacion_id=[${A1}]`])
   })

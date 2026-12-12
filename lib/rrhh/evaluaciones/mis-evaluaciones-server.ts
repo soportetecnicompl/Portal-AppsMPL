@@ -51,6 +51,7 @@ export interface CicloMio {
 /** La evaluación que un líder envió sobre la persona (asignación `equipo`, ya `enviada`). */
 export interface RecibidaResumen {
   id: string
+  cicloNombre: string
   lider: { id: string; nombre: string }
   enviadaEl: string
   firmada: boolean
@@ -92,7 +93,7 @@ export interface FilaAsignacionMia {
   comentario_colaborador?: string | null
 }
 
-export interface FilaCicloPreguntaCompleta {
+interface FilaCicloPreguntaCompleta {
   id: string
   empresa_id: string
   ciclo_id: string
@@ -105,7 +106,7 @@ export interface FilaCicloPreguntaCompleta {
   aplica_equipo: boolean
 }
 
-export interface FilaVersionCongelada {
+interface FilaVersionCongelada {
   id: string
   empresa_id: string
   texto: string
@@ -146,7 +147,7 @@ const ORDEN_TIPO: Record<TipoEvaluacion, number> = { auto: 0, lider: 1, equipo: 
 
 type Pagina = PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>
 
-export async function leerTodo<T>(que: string, pagina: (desde: number, hasta: number) => Pagina): Promise<T[]> {
+async function leerTodo<T>(que: string, pagina: (desde: number, hasta: number) => Pagina): Promise<T[]> {
   const filas: T[] = []
   for (let desde = 0; ; desde += PAGINA) {
     const { data, error } = await pagina(desde, desde + PAGINA - 1)
@@ -233,9 +234,11 @@ export async function leerPreguntasDelCiclo(
 /** Las preguntas que le tocan a un tipo de evaluación, con el texto ya resuelto. */
 export function preguntasDelTipo(
   todas: { copia: FilaCicloPreguntaCompleta; version: FilaVersionCongelada }[], tipo: TipoEvaluacion,
+  /** Qué preguntas entran; por defecto las que aplican al tipo. El texto siempre es el del `tipo`. */
+  entran: (c: FilaCicloPreguntaCompleta) => boolean = c =>
+    c[({ auto: 'aplica_auto', lider: 'aplica_lider', equipo: 'aplica_equipo' } as const)[tipo]],
 ): PreguntaDelCuestionario[] {
-  const aplica = { auto: 'aplica_auto', lider: 'aplica_lider', equipo: 'aplica_equipo' } as const
-  return todas.filter(x => x.copia[aplica[tipo]]).map(({ copia, version }) => ({
+  return todas.filter(x => entran(x.copia)).map(({ copia, version }) => ({
     id: copia.id,
     seccion: copia.seccion_nombre,
     seccionOrden: copia.seccion_orden,
@@ -259,7 +262,7 @@ const aRespuestaDada = (r: FilaRespuesta): RespuestaDada => ({
  * Las respuestas de asignaciones que YA se comprobaron propias (`propias`), agrupadas por asignación.
  * Es la única lectura de `rrhh_eval_respuestas`: siempre por `asignacion_id`.
  */
-export async function leerRespuestasPropias(
+export async function leerRespuestasDeAsignacionesVerificadas(
   ambito: Ambito, empresaId: string, propias: readonly string[],
 ): Promise<Map<string, RespuestaDada[]>> {
   const porAsignacion = new Map<string, RespuestaDada[]>()
@@ -280,7 +283,7 @@ export async function leerRespuestasPropias(
   return porAsignacion
 }
 
-export function cicloMio(c: FilaCiclo, hoy: string): CicloMio {
+function cicloMio(c: FilaCiclo, hoy: string): CicloMio {
   return { id: c.id, nombre: c.nombre, cierre: c.cierre, abierto: cicloAbierto(c, hoy) }
 }
 
@@ -386,12 +389,16 @@ export async function getMisEvaluaciones(email: string): Promise<MisEvaluaciones
 
   const filas = await leerMisAsignacionesDelCiclo(ambito, empresaId, yoId, elegido.id)
 
-  const enviadas = await leerRecibidasEnviadas(ambito, empresaId, yoId, elegido.id)
+  // Las del ciclo elegido más las enviadas SIN firmar de otros ciclos: nadie pierde la posibilidad de
+  // firmar porque el ciclo se cerró o se abrió uno nuevo.
+  const nombresCiclo = new Map(ciclos.map(c => [c.id, c.nombre]))
+  const enviadas = (await leerRecibidasEnviadas(ambito, empresaId, yoId))
+    .filter(a => nombresCiclo.has(a.ciclo_id) && (a.ciclo_id === elegido.id || (a.firmada_el ?? null) === null))
 
   const [personas, todas, respuestas] = await Promise.all([
     leerPersonas(ambito, empresaId, [yoId, ...filas.map(a => a.evaluado_id), ...enviadas.map(a => a.evaluador_id)]),
     filas.length > 0 ? leerPreguntasDelCiclo(ambito, empresaId, elegido.id) : Promise.resolve([]),
-    leerRespuestasPropias(ambito, empresaId, filas.map(a => a.id)),
+    leerRespuestasDeAsignacionesVerificadas(ambito, empresaId, filas.map(a => a.id)),
   ])
 
   const asignaciones = filas
@@ -400,15 +407,20 @@ export async function getMisEvaluaciones(email: string): Promise<MisEvaluaciones
       ORDEN_TIPO[a.tipo] - ORDEN_TIPO[b.tipo] || a.evaluado.nombre.localeCompare(b.evaluado.nombre, 'es')
         || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 
-  const masReciente = laMasReciente(enviadas.map(a => ({ id: a.id, estado: a.estado, enviadaEl: a.enviada_el })))
+  const masRecientePorCiclo = new Map<string, string | null>()
+  for (const cid of new Set(enviadas.map(a => a.ciclo_id))) {
+    masRecientePorCiclo.set(cid, laMasReciente(enviadas.filter(a => a.ciclo_id === cid)
+      .map(a => ({ id: a.id, estado: a.estado, enviadaEl: a.enviada_el }))))
+  }
   const recibidas: RecibidaResumen[] = enviadas
     .filter(a => a.enviada_el !== null)
     .map(a => ({
       id: a.id,
+      cicloNombre: nombresCiclo.get(a.ciclo_id) ?? '',
       lider: { id: a.evaluador_id, nombre: personas.get(a.evaluador_id)?.nombre ?? '' },
       enviadaEl: a.enviada_el as string,
       firmada: (a.firmada_el ?? null) !== null,
-      esLaMasReciente: a.id === masReciente,
+      esLaMasReciente: a.id === masRecientePorCiclo.get(a.ciclo_id),
     }))
     .sort((a, b) => Date.parse(b.enviadaEl) - Date.parse(a.enviadaEl) || (a.id < b.id ? 1 : -1))
 
@@ -430,7 +442,7 @@ export interface AsignacionPropia extends CuestionarioDe {
  * se resuelve en un solo sitio. `conRespuestas: false` no lee `rrhh_eval_respuestas`.
  */
 export async function cargarAsignacionPropia(
-  email: string, asignacionId: string, opciones: { conRespuestas: boolean },
+  email: string, asignacionId: string, opciones: { conRespuestas: boolean; conAutoDeLaPersona?: boolean },
 ): Promise<AsignacionPropia | null> {
   if (typeof asignacionId !== 'string' || !UUID.test(asignacionId)) return null
   const quien = await quienConsulta(email)
@@ -457,7 +469,7 @@ export async function cargarAsignacionPropia(
     leerPersonas(ambito, empresaId, [fila.evaluado_id]),
     leerPreguntasDelCiclo(ambito, empresaId, elegido.id),
     opciones.conRespuestas
-      ? leerRespuestasPropias(ambito, empresaId, [fila.id])
+      ? leerRespuestasDeAsignacionesVerificadas(ambito, empresaId, [fila.id])
       : Promise.resolve(new Map<string, RespuestaDada[]>()),
   ])
   const preguntas = preguntasDelTipo(todas, fila.tipo)
@@ -467,11 +479,11 @@ export async function cargarAsignacionPropia(
   // persona evaluada. Las respuestas se leen por el id de la autoevaluación VERIFICADA de ESA persona
   // en ESTE ciclo (`leerAutoDe`), nunca por un id de la entrada, y solo si la política lo permite.
   let autoevaluacionDeLaPersona: CuestionarioDe['autoevaluacionDeLaPersona'] = null
-  if (fila.tipo === 'equipo' && opciones.conRespuestas) {
+  if (fila.tipo === 'equipo' && opciones.conRespuestas && opciones.conAutoDeLaPersona === true) {
     const auto = await leerAutoDe(ambito, empresaId, fila.evaluado_id, fila.ciclo_id)
     const politica = await getPoliticaAutoevaluacion()
     if (auto && jefaturaVeAutoevaluacion(politica, auto.estado)) {
-      const deAuto = await leerRespuestasPropias(ambito, empresaId, [auto.id])
+      const deAuto = await leerRespuestasDeAsignacionesVerificadas(ambito, empresaId, [auto.id])
       autoevaluacionDeLaPersona = { respuestas: deAuto.get(auto.id) ?? [] }
     }
   }
@@ -492,7 +504,7 @@ export async function cargarAsignacionPropia(
 
 /** El cuestionario de una asignación PROPIA, con lo que ya respondió. `null` si no es de esta persona. */
 export async function getCuestionario(email: string, asignacionId: string): Promise<CuestionarioDe | null> {
-  const c = await cargarAsignacionPropia(email, asignacionId, { conRespuestas: true })
+  const c = await cargarAsignacionPropia(email, asignacionId, { conRespuestas: true, conAutoDeLaPersona: true })
   if (!c) return null
   return {
     asignacion: c.asignacion, ciclo: c.ciclo, preguntas: c.preguntas, respuestas: c.respuestas,

@@ -2,7 +2,7 @@ import 'server-only'
 import { getFilasCiclos } from './ciclos-server'
 import {
   UUID, leerAutoDe, leerPersonas, leerPreguntasDelCiclo, leerRecibidasEnviadas,
-  leerRespuestasPropias, preguntasDelTipo, quienConsulta,
+  leerRespuestasDeAsignacionesVerificadas, preguntasDelTipo, quienConsulta,
 } from './mis-evaluaciones-server'
 import { compararLados, laMasReciente, promedioPorSeccion, puedeFirmarEvaluacion, type FilaComparada } from './firma'
 
@@ -58,13 +58,12 @@ export async function getRecibida(email: string, asignacionId: string): Promise<
   const [personas, todas, respuestas] = await Promise.all([
     leerPersonas(ambito, empresaId, [fila.evaluador_id]),
     leerPreguntasDelCiclo(ambito, empresaId, fila.ciclo_id),
-    leerRespuestasPropias(ambito, empresaId, auto ? [fila.id, auto.id] : [fila.id]),
+    leerRespuestasDeAsignacionesVerificadas(ambito, empresaId, auto ? [fila.id, auto.id] : [fila.id]),
   ])
 
-  // Las preguntas comparables: las que aplican a la autoevaluación y a la evaluación hacia abajo,
-  // con el texto en primera persona (el de la columna de la persona) en ambas columnas.
-  const aplicanAlLider = new Set(todas.filter(x => x.copia.aplica_equipo).map(x => x.copia.id))
-  const preguntas = preguntasDelTipo(todas, 'auto').filter(p => aplicanAlLider.has(p.id))
+  // Las preguntas de cualquiera de las dos columnas (unión), con el texto en primera persona; el
+  // lado al que una pregunta no aplica queda en null.
+  const preguntas = preguntasDelTipo(todas, 'auto', c => c.aplica_auto || c.aplica_equipo)
   const filas = compararLados(preguntas, auto ? respuestas.get(auto.id) ?? [] : [], respuestas.get(fila.id) ?? [])
 
   const firmadaEl = fila.firmada_el ?? null

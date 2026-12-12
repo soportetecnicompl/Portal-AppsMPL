@@ -60,7 +60,7 @@ function escenario(opts: { asignaciones?: Record<string, unknown>[]; ciclo?: Rec
   doble.lecturas.set('rrhh_puestos', { data: [{ id: 'pu1', empresa_id: EMP, nombre: 'Gerente' }], error: null })
   doble.lecturas.set('rrhh_eval_ciclo_preguntas', {
     data: [cp('q1', 'v1'), cp('q2', 'v2', { orden: 2 }), cp('q3', 'v3', { orden: 3, seccion_nombre: 'Equipo', seccion_orden: 2 }),
-      cp('q4', 'v4', { orden: 4, aplica_equipo: false })],
+      cp('q4', 'v4', { orden: 4, aplica_auto: false, aplica_equipo: false })],
     error: null,
   })
   doble.lecturas.set('rrhh_eval_pregunta_versiones', {
@@ -113,6 +113,7 @@ describe('getRecibida', () => {
     expect(r.ciclo).toEqual({ id: CICLO, nombre: 'Evaluación 2026', cierre: '2099-12-31', estado: 'abierto' })
     expect(r.lider).toEqual({ nombre: 'Lidera Pérez', puesto: 'Gerente' })
     // q4 no aplica a la evaluación hacia abajo: no se compara. El texto es el de la persona ('auto').
+    // q4 no aplica a ninguna de las dos columnas.
     expect(r.filas.map(f => [f.preguntaId, f.seccion, f.texto])).toEqual([
       ['q1', 'Liderazgo', 'Yo v1'], ['q2', 'Liderazgo', 'Yo v2'], ['q3', 'Equipo', 'Yo v3'],
     ])
@@ -165,6 +166,25 @@ describe('getRecibida', () => {
     expect(sinFila.filas[0]!.auto).toBeNull()
   })
 
+  it('getRecibida compara con la unión de preguntas: una que solo aplica al líder muestra su respuesta y comentario con auto null', async () => {
+    escenario()
+    doble.lecturas.set('rrhh_eval_ciclo_preguntas', {
+      data: [cp('q1', 'v1'), cp('q5', 'v5', { orden: 2, aplica_auto: false }), cp('q6', 'v6', { orden: 3, aplica_equipo: false })],
+      error: null,
+    })
+    doble.lecturas.set('rrhh_eval_pregunta_versiones', { data: [version('v1'), version('v5'), version('v6')], error: null })
+    doble.lecturas.set('rrhh_eval_respuestas', {
+      data: [resp(AUTO, 'q1', { valor: 4 }), resp(AUTO, 'q6', { valor: 2 }), resp(R1, 'q1'), resp(R1, 'q5', { valor: 5, comentario: 'Solo del líder' })],
+      error: null,
+    })
+    const r = (await getRecibida('yo@mpl.hn', R1))!
+    expect(r.filas.map(f => f.preguntaId)).toEqual(['q1', 'q5', 'q6'])
+    expect(r.filas[1]!.auto).toBeNull()
+    expect(r.filas[1]!.lider).toEqual({ valor: 5, sinInfo: false, comentario: 'Solo del líder' })
+    expect(r.filas[2]!.lider).toBeNull()
+    expect(r.filas[2]!.auto!.valor).toBe(2)
+  })
+
   it('getRecibida con el ciclo cerrado devuelve estado cerrado y sigue permitiendo firmar', async () => {
     escenario({ ciclo: { estado: 'cerrado', cerrado_el: '2026-12-01T00:00:00Z' } })
     const r = (await getRecibida('yo@mpl.hn', R1))!
@@ -181,7 +201,7 @@ describe('anonimato de recibida-server', () => {
     expect(lecturas.length).toBeGreaterThan(0)
     for (const l of lecturas) {
       const esEquipo = l.filtros.includes('eq:tipo=equipo') && l.filtros.includes('eq:evaluado_id=yo')
-      const esAuto = l.filtros.includes('eq:tipo=auto') && l.filtros.includes('eq:evaluador_id=yo') && l.filtros.includes('eq:evaluado_id=yo')
+      const esAuto = l.filtros.includes(`eq:ciclo_id=${CICLO}`) && l.filtros.includes('eq:tipo=auto') && l.filtros.includes('eq:evaluador_id=yo') && l.filtros.includes('eq:evaluado_id=yo')
       expect(esEquipo || esAuto).toBe(true)
       expect(l.filtros).not.toContain('eq:tipo=lider')
     }
