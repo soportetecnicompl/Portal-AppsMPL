@@ -371,3 +371,21 @@ export function panoramaDesempeno(
     },
   }
 }
+
+/**
+ * Retiro del flujo anterior de evaluaciones (parte 4 de Evaluaciones 360).
+ *
+ * Con `true` las siete acciones que escribían evaluaciones y autoevaluaciones viejas devuelven el
+ * mensaje de abajo y no tocan la base. Es la única constante: ponerla en `false` lo revierte todo.
+ */
+export const EVALUACIONES_ANTERIORES_SOLO_LECTURA = true
+
+export const MENSAJE_EVALUACIONES_ANTERIORES =
+  'Esta evaluación pertenece al flujo anterior y ya no se puede modificar. Usa Mis evaluaciones.'
+
+/** El fallo que devuelven las acciones viejas si el bloqueo está activo; `null` si no. */
+export function bloqueoEvaluacionesAnteriores(
+  activo: boolean = EVALUACIONES_ANTERIORES_SOLO_LECTURA,
+): { ok: false; error: string } | null {
+  return activo ? { ok: false, error: MENSAJE_EVALUACIONES_ANTERIORES } : null
+}
