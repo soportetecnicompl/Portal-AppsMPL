@@ -11,6 +11,10 @@ import type { ReactNode } from 'react'
 export const CAMPO_PANEL =
   'h-9 px-3 rounded-full border border-brand-20 bg-ink-0 text-sm text-ink-100 outline-none transition-colors focus:border-accent focus-visible:ring-2 focus-visible:ring-accent/30'
 
+/** El marco de la barra, para las pantallas cuya barra lleva más que búsqueda y filtros (IT Manager). */
+export const BARRA_PANEL =
+  'flex flex-wrap items-center gap-2 rounded-md border border-brand-10 bg-ink-0 p-2.5 shadow-2'
+
 export function PanelControl({ children, derecha }: {
   /** Búsqueda y filtros, a la izquierda. */
   children: ReactNode
@@ -18,7 +22,7 @@ export function PanelControl({ children, derecha }: {
   derecha?: ReactNode
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-md border border-brand-10 bg-ink-0 p-2.5 shadow-2">
+    <div className={BARRA_PANEL}>
       <div className="flex flex-1 flex-wrap items-center gap-2 min-w-0">{children}</div>
       {derecha && <div className="flex items-center gap-2 shrink-0">{derecha}</div>}
     </div>

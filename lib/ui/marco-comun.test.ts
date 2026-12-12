@@ -38,4 +38,14 @@ describe('marco común de la plataforma', () => {
     const conMigaja = paginas('app/portales/rrhh').filter(f => /<Migaja\b/.test(leer(f)))
     expect(conMigaja).toEqual([])
   })
+
+  it('las listas de IT Manager usan la misma barra de búsqueda y filtros que RRHH', () => {
+    for (const v of ['tickets', 'assets', 'employees', 'licenses', 'renewals']) {
+      const ruta = `components/it-manager/${v}-view.tsx`
+      const f = sinComentarios(leer(ruta))
+      expect(f, ruta).toContain("from '@/components/ui/panel-control'")
+      expect(f, ruta).toContain('${BARRA_PANEL}')
+      expect(f, ruta).toContain('${CAMPO_PANEL}')
+    }
+  })
 })

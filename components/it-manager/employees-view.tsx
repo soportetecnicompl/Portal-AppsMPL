@@ -23,6 +23,7 @@ import { puedeGoogle } from '@/lib/google/permisos'
 import { puestosDeLicencia, FUENTE_DE_PUESTOS_EN_LINEA, type ConsumoPorEmpresa } from '@/lib/google/consumo'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
 import { Button } from '@/components/ui/button'
+import { BARRA_PANEL, CAMPO_PANEL } from '@/components/ui/panel-control'
 
 const SEDE_BADGE: Record<string, string> = {
   TGU: 'bg-info-10 text-info-150',
@@ -537,18 +538,18 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
   return (
     <div>
       {/* Toolbar */}
-      <div className="flex gap-3 mb-4 items-center flex-wrap">
+      <div className={`${BARRA_PANEL} mb-4`}>
         <input
-          className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 bg-ink-0 w-56"
+          className={`${CAMPO_PANEL} w-56`}
           placeholder="Buscar nombre, correo..."
           value={q} onChange={e => setQ(e.target.value)}
         />
-        <select className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand bg-ink-0"
+        <select className={`${CAMPO_PANEL}`}
           value={sedeFilter} onChange={e => setSedeFilter(e.target.value)}>
           <option value="">Todas las sedes</option>
           {(['TGU','SPS','OS','CHL'] as Sede[]).map(s => <option key={s} value={s}>{s}</option>)}
         </select>
-        <select className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand bg-ink-0"
+        <select className={`${CAMPO_PANEL}`}
           value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
           <option value="">Todos</option>
           <option value="active">Activos</option>
