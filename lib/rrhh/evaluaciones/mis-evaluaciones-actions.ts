@@ -113,30 +113,13 @@ export async function guardarRespuesta(
     )
     if (error) return { ok: false, error: `No se pudo guardar: ${error}` }
 
-    // PostgREST no deja condicionar el upsert al estado de OTRA tabla, así que se relee la asignación
-    // DESPUÉS de escribir: si entre el guard y el upsert se envió, lo escrito se deshace (se restaura
-    // la respuesta previa, o se borra la fila nueva) y se responde que ya se envió. Una evaluación
-    // enviada nunca queda cambiada ni con una obligatoria vaciada por un guardado tardío. Queda una
-    // ventana de milisegundos entre la relectura y el deshacer; el envío exige todas las obligatorias,
-    // así que lo único que podría colarse ahí es una respuesta a una pregunta opcional.
-    const estadoActual = await estadoActualDe(propia)
-    if (estadoActual === 'enviada') {
-      const errDeshacer = previa
-        ? await db.upsertarDeDerivacion(
-          TABLA, propia.empresaId, [filaDe(propia.asignacion.id, previa)], { onConflict: CONFLICTO })
-        : await db.borrarDonde(
-          TABLA,
-          { asignacion_id: propia.asignacion.id },
-          // Todas las demás preguntas se conservan: solo cae la fila recién escrita.
-          { columna: 'ciclo_pregunta_id', valores: propia.preguntas.filter(q => q.id !== pregunta.id).map(q => q.id) },
-        )
-      if (errDeshacer) console.error('Evaluaciones: no se pudo deshacer un guardado posterior al envío:', errDeshacer)
-      return YA_ENVIADA
-    }
-
+    // Un guardado que corre pegado a un envío puede aterrizar en la evaluación ya enviada: es una
+    // respuesta del propio dueño, validada, y el ciclo sigue abierto. PostgREST no deja condicionar el
+    // upsert al estado de otra tabla, y deshacer a ciegas borraría o revertiría datos que el envío ya
+    // contó, así que ante esa carrera NUNCA se borra ni se revierte nada.
     // Solo la primera vez. La condición `estado = pendiente` va en el WHERE: si otro guardado se
     // adelantó, no toca filas y no pasa nada (la respuesta ya quedó guardada).
-    if (estadoActual === 'pendiente') {
+    if (propia.asignacion.estado === 'pendiente') {
       const pasar = await db.escribir(
         'rrhh_eval_asignaciones', propia.asignacion.id, { estado: 'en_curso' }, 'Tu evaluación', { estado: 'pendiente' },
       )

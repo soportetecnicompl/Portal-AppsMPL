@@ -212,33 +212,17 @@ describe('guardarRespuesta', () => {
 })
 
 describe('guardarRespuesta frente a un envío concurrente', () => {
-  const ya = (extra: Record<string, unknown> = {}) => [
-    { data: [asig(A1, 'auto', 'yo', 'yo', { estado: 'en_curso' })], error: null },
-    { data: [asig(A1, 'auto', 'yo', 'yo', { estado: 'enviada', enviada_el: '2026-12-11T10:00:00Z', ...extra })], error: null },
-  ]
-
-  it('si la asignación se envió entre el guard y el upsert, restaura la respuesta previa (un comentario vaciado no deja nada sin responder) y dice que ya se envió', async () => {
+  it('no borra ni restaura nada después del upsert aunque la asignación pase a enviada justo después', async () => {
     escenario({ respuestas: [resp(A1, Q3, { valor: null, comentario: 'hola' })] })
-    doble.colas.set('rrhh_eval_asignaciones', ya())
+    doble.colas.set('rrhh_eval_asignaciones', [
+      { data: [asig(A1, 'auto', 'yo', 'yo', { estado: 'en_curso' })], error: null },
+      { data: [asig(A1, 'auto', 'yo', 'yo', { estado: 'enviada', enviada_el: '2026-12-11T10:00:00Z' })], error: null },
+    ])
     const r = await guardarRespuesta(A1, { preguntaId: Q3, comentario: '' })
-    expect(r.ok).toBe(false)
-    expect((r as { error: string }).error).toMatch(/ya se envi/i)
-    const ups = doble.de('rrhh_eval_respuestas', 'upsert')
-    expect(ups).toHaveLength(2)
-    expect((ups[0]!.payload as Record<string, unknown>[])[0]).toMatchObject({ comentario: '' })
-    expect((ups[1]!.payload as Record<string, unknown>[])[0]).toMatchObject({ ciclo_pregunta_id: Q3, comentario: 'hola' })
-    expect(doble.de('rrhh_eval_asignaciones', 'update')).toEqual([])
-  })
-
-  it('si no había respuesta previa, borra solo la fila recién escrita (conserva todas las demás preguntas)', async () => {
-    escenario()
-    doble.colas.set('rrhh_eval_asignaciones', ya())
-    const r = await guardarRespuesta(A1, { preguntaId: Q1, valor: 3 })
-    expect(r.ok).toBe(false)
-    const dels = doble.de('rrhh_eval_respuestas', 'delete')
-    expect(dels).toHaveLength(1)
-    expect(dels[0]!.filtros).toContain(`eq:asignacion_id=${A1}`)
-    expect(dels[0]!.filtros).toContain(`not:ciclo_pregunta_id.in=(${Q2},${Q3})`)
+    expect(r.ok).toBe(true)
+    expect(doble.de('rrhh_eval_respuestas', 'upsert')).toHaveLength(1)
+    expect(doble.de('rrhh_eval_respuestas', 'delete')).toEqual([])
+    expect(doble.de('rrhh_eval_asignaciones').filter(a => a.op !== 'select')).toEqual([])
   })
 })
 

@@ -58,6 +58,9 @@ begin
       add constraint rrhh_eval_asignaciones_id_empresa_unica
       unique (id, empresa_id);
   end if;
+  -- Una versión anterior de esta migración creó una FK simple en línea (nombre por defecto
+  -- <tabla>_<columna>_fkey): se quita para que quede UNA sola llave, la compuesta.
+  alter table rrhh_eval_respuestas drop constraint if exists rrhh_eval_respuestas_asignacion_id_fkey;
   if not exists (select 1 from pg_constraint where conname = 'rrhh_eval_respuestas_asignacion_empresa_fk') then
     alter table rrhh_eval_respuestas
       add constraint rrhh_eval_respuestas_asignacion_empresa_fk
