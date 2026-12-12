@@ -36,7 +36,7 @@ function fechaLarga(fecha: Date): string {
   }).format(fecha)
 }
 
-const AZUL = '#2b2e70'
+const AZUL = '#11327b'
 const GRIS_TEXTO = '#4b4b57'
 const GRIS_SUAVE = '#8a8a99'
 

@@ -29,7 +29,15 @@ const config: Config = {
           20: "rgb(var(--blue-20) / <alpha-value>)",
           10: "rgb(var(--blue-10) / <alpha-value>)",
         },
-        // Coral / CTA (paleta neutra de acción del sistema)
+        // Acento / CTA: Azul Vivo del manual MPL 2026
+        accent: {
+          hover: "rgb(var(--accent-hover) / <alpha-value>)",
+          DEFAULT: "rgb(var(--accent-100) / <alpha-value>)",
+          100: "rgb(var(--accent-100) / <alpha-value>)",
+          20: "rgb(var(--accent-20) / <alpha-value>)",
+          10: "rgb(var(--accent-10) / <alpha-value>)",
+        },
+        // Coral (alias heredado): solo estados deshabilitados, en gris neutro
         coral: {
           hover: "rgb(var(--coral-hover) / <alpha-value>)",
           DEFAULT: "rgb(var(--coral-100) / <alpha-value>)",

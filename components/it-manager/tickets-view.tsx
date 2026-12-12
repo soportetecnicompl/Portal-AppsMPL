@@ -167,7 +167,7 @@ export function TicketsView({ tickets, feriados, aniosConMoviles, empresas, cons
             >
               {sm && <span className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-ink-0' : sm.dot}`} />}
               {label}
-              <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${isActive ? 'bg-brand-hover text-ink-0' : 'bg-ink-10 text-ink-60'}`}>
+              <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${isActive ? 'bg-accent text-ink-0' : 'bg-ink-10 text-ink-60'}`}>
                 {count}
               </span>
             </button>

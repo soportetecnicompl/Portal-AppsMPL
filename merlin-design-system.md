@@ -1,5 +1,7 @@
 # Merlin Design System — Referencia de estilos
-> Generado con el Editor Visual Merlin · 2026-07-20
+> Merlin adaptado a la identidad MPL Seguros 2026 (marino #11327b, azul vivo #1141cf, DM Sans).
+> Los valores de este archivo son los de `app/globals.css`, que es la fuente de verdad.
+> Versión anterior (Editor Visual Merlin, 2026-07-20): azul #2b2e70, Poppins, coral gris.
 
 ---
 
@@ -10,20 +12,26 @@
 ```css
 :root {
   /* ── Tipografía ── */
-  --font-family: 'Poppins', sans-serif;
+  --font-family: 'DM Sans', sans-serif;
 
   /* ── Brand Blue ── */
-  --blue-hover: #23265c;   /* Hover azul */
-  --blue-100: #2b2e70;   /* Títulos, CTAs sec., labels */
-  --blue-80: #55588d;
-  --blue-60: #8082a9;
-  --blue-50: #9597b8;
-  --blue-40: #aaabc6;
-  --blue-30: #bfc0d4;   /* Deshabilitado / subtle */
-  --blue-20: #d5d5e2;
-  --blue-10: #eaeaf1;   /* Fondo botón Tertiary */
+  --blue-hover: #0a1a4a;   /* Hover azul */
+  --blue-100: #11327b;   /* Títulos, CTAs sec., labels */
+  --blue-80: #415b95;
+  --blue-60: #7084b0;
+  --blue-50: #8899bd;
+  --blue-40: #a0adca;
+  --blue-30: #b8c2d7;   /* Deshabilitado / subtle */
+  --blue-20: #cfd6e5;
+  --blue-10: #e7ebf2;   /* Fondo botón Tertiary */
 
-  /* ── Coral / CTA ── */
+  /* ── Acento / CTA (Azul Vivo MPL) ── */
+  --accent-hover: #0e34a6;   /* Hover del acento */
+  --accent-100: #1141cf;   /* CTA primario, enlaces, activo */
+  --accent-20: #d0defb;   /* Azul Neutro: fondos suaves, chips */
+  --accent-10: #eaf0fd;
+
+  /* ── Coral (alias heredado, solo deshabilitado) ── */
   --coral-hover: #77797a;   /* Hover CTA */
   --coral-100: #919395;   /* CTA primario, destructivo */
   --coral-60: #bdbebf;   /* Deshabilitado fondo */
@@ -65,8 +73,8 @@
   --info-10: #f1f9ff;
 
   /* ── Gradientes ── */
-  --gradient-horizontal: linear-gradient(to right, #121e6c, #919395);
-  --gradient-vertical: linear-gradient(to bottom, #919395, #121e6c);
+  --gradient-horizontal: linear-gradient(to right, #11327b, #1141cf);
+  --gradient-vertical: linear-gradient(to bottom, #1141cf, #11327b);
 
   /* ── Tamaños de fuente ── */
   --font-size-header: 48px;
@@ -84,10 +92,10 @@
   --radius-full: 100px;   /* Botones APP, tags */
 
   /* ── Sombras ── */
-  --shadow-2: 0px 4px 12px 0px rgba(18,30,108,0.08);
-  --shadow-4: 0px 4px 16px 0px rgba(18,30,108,0.08);
-  --shadow-8: 0px 8px 20px 0px rgba(18,30,108,0.08);
-  --shadow-12: 0px 12px 28px 0px rgba(18,30,108,0.08);
+  --shadow-2: 0px 4px 12px 0px rgba(17,50,123,0.08);
+  --shadow-4: 0px 4px 16px 0px rgba(17,50,123,0.08);
+  --shadow-8: 0px 8px 20px 0px rgba(17,50,123,0.08);
+  --shadow-12: 0px 12px 28px 0px rgba(17,50,123,0.08);
 }
 ```
 
@@ -95,20 +103,24 @@
 
 | Grupo | Token | Valor | Uso |
 |---|---|---|---|
-| Brand Blue | `--blue-hover` | `#23265c` | Hover azul |
-| Brand Blue | `--blue-100` | `#2b2e70` | Títulos, CTAs sec., labels |
-| Brand Blue | `--blue-80` | `#55588d` | — |
-| Brand Blue | `--blue-60` | `#8082a9` | — |
-| Brand Blue | `--blue-50` | `#9597b8` | — |
-| Brand Blue | `--blue-40` | `#aaabc6` | — |
-| Brand Blue | `--blue-30` | `#bfc0d4` | Deshabilitado / subtle |
-| Brand Blue | `--blue-20` | `#d5d5e2` | — |
-| Brand Blue | `--blue-10` | `#eaeaf1` | Fondo botón Tertiary |
-| Coral / CTA | `--coral-hover` | `#77797a` | Hover CTA |
-| Coral / CTA | `--coral-100` | `#919395` | CTA primario, destructivo |
-| Coral / CTA | `--coral-60` | `#bdbebf` | Deshabilitado fondo |
-| Coral / CTA | `--coral-30` | `#dedfdf` | Deshabilitado texto |
-| Coral / CTA | `--coral-10` | `#f4f4f4` | — |
+| Brand Blue | `--blue-hover` | `#0a1a4a` | Hover azul |
+| Brand Blue | `--blue-100` | `#11327b` | Títulos, CTAs sec., labels |
+| Brand Blue | `--blue-80` | `#415b95` | — |
+| Brand Blue | `--blue-60` | `#7084b0` | — |
+| Brand Blue | `--blue-50` | `#8899bd` | — |
+| Brand Blue | `--blue-40` | `#a0adca` | — |
+| Brand Blue | `--blue-30` | `#b8c2d7` | Deshabilitado / subtle |
+| Brand Blue | `--blue-20` | `#cfd6e5` | — |
+| Brand Blue | `--blue-10` | `#e7ebf2` | Fondo botón Tertiary |
+| Acento / CTA | `--accent-hover` | `#0e34a6` | Hover del acento |
+| Acento / CTA | `--accent-100` | `#1141cf` | CTA primario, enlaces, activo |
+| Acento / CTA | `--accent-20` | `#d0defb` | Fondos suaves y chips |
+| Acento / CTA | `--accent-10` | `#eaf0fd` | — |
+| Coral (alias) | `--coral-hover` | `#77797a` | Hover CTA |
+| Coral (alias) | `--coral-100` | `#919395` | CTA primario, destructivo |
+| Coral (alias) | `--coral-60` | `#bdbebf` | Deshabilitado fondo |
+| Coral (alias) | `--coral-30` | `#dedfdf` | Deshabilitado texto |
+| Coral (alias) | `--coral-10` | `#f4f4f4` | — |
 | Neutrals | `--black-100` | `#1e1e1e` | Texto body principal |
 | Neutrals | `--black-60` | `#606060` | Placeholder, helper |
 | Neutrals | `--black-40` | `#969696` | Texto deshabilitado |
@@ -136,7 +148,7 @@
 
 ## 2. TIPOGRAFÍA
 
-**Font family:** `Poppins`
+**Font family:** `DM Sans`
 
 | Nivel | Size | Weight | Line-Height |
 |---|---|---|---|
@@ -164,10 +176,10 @@
 ## 4. SOMBRAS
 
 ```css
---shadow-2: 0px 4px 12px 0px rgba(18,30,108,0.08);
---shadow-4: 0px 4px 16px 0px rgba(18,30,108,0.08);
---shadow-8: 0px 8px 20px 0px rgba(18,30,108,0.08);
---shadow-12: 0px 12px 28px 0px rgba(18,30,108,0.08);
+--shadow-2: 0px 4px 12px 0px rgba(17,50,123,0.08);
+--shadow-4: 0px 4px 16px 0px rgba(17,50,123,0.08);
+--shadow-8: 0px 8px 20px 0px rgba(17,50,123,0.08);
+--shadow-12: 0px 12px 28px 0px rgba(17,50,123,0.08);
 ```
 
 ---
@@ -176,7 +188,7 @@
 
 | Variante | Fondo | Texto | Border |
 |---|---|---|---|
-| Primary | `--blue-hover` (#23265c) | `--black-0` (#ffffff) | — |
-| Secondary | `--blue-10` (#eaeaf1) | `--blue-100` (#2b2e70) | — |
-| Tertiary | `--black-10` (#f3f3f3) | `--blue-100` (#2b2e70) | — |
+| Primary | `--accent-100` (#1141cf), hover `--accent-hover` | `--black-0` (#ffffff) | — |
+| Secondary | `--blue-10` (#e7ebf2) | `--blue-100` (#11327b) | — |
+| Tertiary | `--black-10` (#f3f3f3) | `--blue-100` (#11327b) | — |
 | Primary Disabled | `--coral-60` (#bdbebf) | `--coral-30` (#dedfdf) | — |

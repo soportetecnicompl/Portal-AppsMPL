@@ -59,7 +59,7 @@ function BloqueDeEmpresa({ bloque }: { bloque: BloqueEmpresa }) {
     return (
       <section>
         <h2 className="font-medium">{bloque.empresa} <span className="text-ink-60">({bloque.dominio})</span></h2>
-        <p className="mt-2 text-sm text-amber-700">No se pudo consultar Google: {bloque.error}</p>
+        <p className="mt-2 text-sm text-warning-150">No se pudo consultar Google: {bloque.error}</p>
       </section>
     )
   }
@@ -85,7 +85,7 @@ function BloqueDeEmpresa({ bloque }: { bloque: BloqueEmpresa }) {
                     // Marcada solo si el rol puede liberar: sin ese permiso la casilla ni se ofrece.
                     setConfirmando({ correo: x.correo, liberar: puedeLiberar })
                   }}
-                  className="border border-red-200 text-red-700 text-xs px-2 py-1 rounded-sm disabled:opacity-40"
+                  className="border border-error-100/20 text-error-150 text-xs px-2 py-1 rounded-sm disabled:opacity-40"
                 >
                   Suspender
                 </button>
@@ -99,7 +99,7 @@ function BloqueDeEmpresa({ bloque }: { bloque: BloqueEmpresa }) {
                 (la casilla de liberar, su permiso y su explicación) vive en `CasillaLiberarLicencia`
                 y se comparte, para que las dos pantallas ofrezcan lo mismo con las mismas palabras. */}
             {confirmando?.correo === x.correo && (
-              <div className="mt-2 rounded border border-red-200 bg-red-50 p-3 space-y-3 text-sm">
+              <div className="mt-2 rounded border border-error-100/20 bg-error-10 p-3 space-y-3 text-sm">
                 <p>
                   ¿Suspender la cuenta de <strong>{x.correo}</strong>? También se cierran sus
                   sesiones abiertas.
@@ -131,7 +131,7 @@ function BloqueDeEmpresa({ bloque }: { bloque: BloqueEmpresa }) {
                       if (res.error) { setError(res.error); return }
                       setConfirmando(null)
                     })}
-                    className="bg-red-700 hover:bg-red-800 text-ink-0 font-semibold px-4 py-2 rounded-sm disabled:opacity-40"
+                    className="bg-error-100 hover:bg-error-150 text-ink-0 font-semibold px-4 py-2 rounded-sm disabled:opacity-40"
                   >
                     Confirmar suspensión
                   </button>
@@ -139,7 +139,7 @@ function BloqueDeEmpresa({ bloque }: { bloque: BloqueEmpresa }) {
                     type="button"
                     disabled={pendiente}
                     onClick={() => setConfirmando(null)}
-                    className="px-4 py-2 rounded-sm border border-red-200 disabled:opacity-40"
+                    className="px-4 py-2 rounded-sm border border-error-100/20 disabled:opacity-40"
                   >
                     Cancelar
                   </button>
@@ -164,7 +164,7 @@ function BloqueDeEmpresa({ bloque }: { bloque: BloqueEmpresa }) {
         ))}
       </Lista>
 
-      {error && <p className="text-sm text-red-700">{error}</p>}
+      {error && <p className="text-sm text-error-150">{error}</p>}
     </section>
   )
 }

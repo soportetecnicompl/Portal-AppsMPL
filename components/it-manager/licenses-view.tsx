@@ -239,7 +239,7 @@ function AssignmentsPanel({
                           : 'border-brand-10 bg-ink-0 hover:border-brand-30 hover:bg-brand-10/40'
                       }`}
                     >
-                      <div className={`w-4 h-4 rounded flex items-center justify-center flex-shrink-0 border-2 text-[10px] ${isAssigned ? 'bg-brand-hover border-brand-hover text-ink-0' : 'border-brand-30'}`}>
+                      <div className={`w-4 h-4 rounded flex items-center justify-center flex-shrink-0 border-2 text-[10px] ${isAssigned ? 'bg-accent border-accent text-ink-0' : 'border-brand-30'}`}>
                         {isAssigned && <Check className="w-3 h-3" strokeWidth={3} aria-hidden />}
                       </div>
                       <div className="flex-1 min-w-0">

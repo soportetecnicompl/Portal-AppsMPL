@@ -1,6 +1,6 @@
 import Image from "next/image"
 import Link from "next/link"
-import { LayoutGrid } from "lucide-react"
+import { IsotipoMpl } from "@/components/logo-mpl"
 import { auth, signOut } from "@/auth"
 import { Migaja } from "@/components/migaja"
 
@@ -15,7 +15,7 @@ export async function Header() {
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
         <div className="flex items-center gap-4 min-w-0">
           <Link href="/portales" className="flex items-center gap-2.5 flex-shrink-0 group">
-            <LayoutGrid className="w-6 h-6 text-brand" strokeWidth={2} aria-hidden />
+            <IsotipoMpl className="w-7 h-7 text-brand" />
             <span className="font-bold text-brand-100 text-lg tracking-tight group-hover:text-brand transition-colors">Portal MPL</span>
           </Link>
           <Migaja />
