@@ -433,6 +433,13 @@ export interface AsignacionPropia extends CuestionarioDe {
   ambito: Ambito
   /** Estado del ciclo en la base; con el `cierre` de `ciclo` decide `puedeResponder`. */
   estadoCiclo: 'borrador' | 'abierto' | 'cerrado'
+  /**
+   * La firma deja fija esta asignación (el `firmada` de `puedeResponder`). `equipo`: ya se firmó.
+   * `auto`: la persona ya firmó una evaluación hacia abajo sobre ella en ESTE ciclo. `lider`: nunca.
+   * Lo de la `auto` cuesta una lectura y solo se calcula con `conBloqueoPorFirma` (la ruta de
+   * acciones); sin esa opción una `auto` da `false`.
+   */
+  bloqueadaPorFirma: boolean
 }
 
 /**
@@ -442,7 +449,8 @@ export interface AsignacionPropia extends CuestionarioDe {
  * se resuelve en un solo sitio. `conRespuestas: false` no lee `rrhh_eval_respuestas`.
  */
 export async function cargarAsignacionPropia(
-  email: string, asignacionId: string, opciones: { conRespuestas: boolean; conAutoDeLaPersona?: boolean },
+  email: string, asignacionId: string,
+  opciones: { conRespuestas: boolean; conAutoDeLaPersona?: boolean; conBloqueoPorFirma?: boolean },
 ): Promise<AsignacionPropia | null> {
   if (typeof asignacionId !== 'string' || !UUID.test(asignacionId)) return null
   const quien = await quienConsulta(email)
@@ -488,6 +496,16 @@ export async function cargarAsignacionPropia(
     }
   }
   const esEquipo = fila.tipo === 'equipo'
+  const firmada = esEquipo && (fila.firmada_el ?? null) !== null
+
+  // La autoevaluación queda fija cuando la persona firmó su evaluación hacia abajo del mismo ciclo.
+  // Se pregunta por las `equipo` ENVIADAS con `evaluado_id` = la persona (que en una `auto` verificada
+  // es también la evaluadora) y ese ciclo: nunca se lee una asignación `lider`.
+  let bloqueadaPorFirma = firmada
+  if (fila.tipo === 'auto' && opciones.conBloqueoPorFirma === true) {
+    const recibidas = await leerRecibidasEnviadas(ambito, empresaId, yoId, fila.ciclo_id)
+    bloqueadaPorFirma = recibidas.some(a => (a.firmada_el ?? null) !== null)
+  }
 
   return {
     asignacion: armarAsignacion(fila, personas, preguntas, dadas),
@@ -496,9 +514,10 @@ export async function cargarAsignacionPropia(
     respuestas: dadas,
     autoevaluacionDeLaPersona,
     notas: esEquipo ? { comentario: fila.comentario_jefatura ?? '', plan: fila.plan_accion ?? '' } : null,
-    firmada: esEquipo && (fila.firmada_el ?? null) !== null,
+    firmada,
     yoId, empresaId, ambito,
     estadoCiclo: elegido.estado,
+    bloqueadaPorFirma,
   }
 }
 

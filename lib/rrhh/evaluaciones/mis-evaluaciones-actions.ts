@@ -3,7 +3,7 @@ import { revalidatePath } from 'next/cache'
 import type { Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { mensajeSinFilas } from '@/lib/empresas/escritura'
-import { exigirMiAsignacion, type Fallo } from './mis-evaluaciones-guard'
+import { NOTAS_NO_APLICAN, columnasDeNotas, exigirMiAsignacion, type Fallo } from './mis-evaluaciones-guard'
 import { leerMisAsignacionesDelCiclo } from './mis-evaluaciones-server'
 import {
   progreso, validarRespuesta, type PreguntaDelCuestionario, type RespuestaDada,
@@ -14,7 +14,8 @@ import {
  *
  * ── Quién y dónde ──
  * Las tres empiezan por `exigirMiAsignacion`: lo habilita SER el evaluador de la asignación (resuelto
- * por el correo de la sesión), nunca un permiso, y el ciclo tiene que estar abierto. La empresa y la
+ * por el correo de la sesión), nunca un permiso; el ciclo tiene que estar abierto y la firma no la
+ * tiene que haber dejado fija (la `equipo` firmada, o la `auto` de quien ya firmó la suya). La empresa y la
  * persona salen SIEMPRE de la sesión: el payload es `unknown`, se lee sin lanzar y solo se toman de
  * él el id de la pregunta, el valor, `sinInfo` y el comentario; cualquier otra clave (`empresa_id`,
  * `evaluador_id`, `asignacion_id`) se ignora.
@@ -191,24 +192,39 @@ export async function enviarEvaluacion(asignacionId: string): Promise<Resultado<
   return { ok: true, pendientes }
 }
 
+/** La entrada de `guardarCambios`: la lista sola, o `{ respuestas, notas? }` (notas solo en `equipo`). */
+function leerCambios(entrada: unknown): { lista: unknown[]; notas: unknown; conNotas: boolean } | null {
+  if (Array.isArray(entrada)) return { lista: entrada, notas: undefined, conNotas: false }
+  if (entrada === null || typeof entrada !== 'object') return null
+  const { respuestas, notas } = entrada as Record<string, unknown>
+  if (!Array.isArray(respuestas)) return null
+  return { lista: respuestas, notas, conNotas: notas !== undefined }
+}
+
 /**
- * Edita una evaluación YA enviada (con el ciclo abierto). Recibe la lista COMPLETA de respuestas: valida
- * todo antes de escribir (todas las obligatorias deben quedar respondidas), las reemplaza en UN solo
- * upsert y borra, en UN solo borrado acotado por la asignación, las que ya no vienen (comentarios
- * vaciados). El estado y `enviada_el` no cambian.
+ * Edita una evaluación YA enviada (con el ciclo abierto y sin firmar). Recibe la lista COMPLETA de
+ * respuestas (y, en una `equipo`, opcionalmente las notas de la jefatura): valida todo antes de
+ * escribir (todas las obligatorias deben quedar respondidas, y las notas con `validarNotas`), las
+ * reemplaza en UN solo upsert, borra, en UN solo borrado acotado por la asignación, las que ya no
+ * vienen (comentarios vaciados), y al final guarda las notas en UN UPDATE de la asignación
+ * condicionado a `firmada_el is null`. El estado y `enviada_el` no cambian.
  */
 export async function guardarCambios(asignacionId: string, entrada: unknown): Promise<Resultado> {
   const propia = await exigirMiAsignacion(asignacionId, { conRespuestas: false })
   if (!propia.ok) return propia
   if (propia.asignacion.estado !== 'enviada') return NO_ENVIADA
 
-  if (!Array.isArray(entrada)) return ENTRADA_INVALIDA
+  const cambios = leerCambios(entrada)
+  if (!cambios) return ENTRADA_INVALIDA
+  if (cambios.conNotas && propia.asignacion.tipo !== 'equipo') return NOTAS_NO_APLICAN
+  const notas = cambios.conNotas ? columnasDeNotas(cambios.notas) : null
+  if (notas && !notas.ok) return notas
   const porPregunta = new Map(propia.preguntas.map(p => [p.id, p]))
   const vistas = new Set<string>()
   const finales: RespuestaDada[] = []
 
   // 1. Validar TODA la lista: nada se escribe hasta que todas pasen.
-  for (const x of entrada) {
+  for (const x of cambios.lista) {
     const dato = leerEntrada(x)
     if (!dato) return ENTRADA_INVALIDA
     const pregunta = porPregunta.get(dato.preguntaId)
@@ -247,6 +263,20 @@ export async function guardarCambios(asignacionId: string, entrada: unknown): Pr
   )
   if (errBorrado) {
     return { ok: false, error: `Se guardaron tus respuestas, pero no se pudieron quitar las vaciadas: ${errBorrado}. Vuelve a guardar` }
+  }
+
+  // 3. Las notas, después de las respuestas y en un solo UPDATE condicionado a que no se haya firmado.
+  if (notas && Object.keys(notas.cambios).length > 0) {
+    const errNotas = await db.escribir(
+      'rrhh_eval_asignaciones', propia.asignacion.id, notas.cambios, 'Tu evaluación',
+      { tipo: 'equipo', evaluador_id: propia.yoId, firmada_el: null },
+    )
+    if (errNotas === mensajeSinFilas('Tu evaluación')) {
+      return { ok: false, error: 'Se guardaron tus respuestas, pero no el comentario ni el plan de acción: la evaluación ya se firmó' }
+    }
+    if (errNotas) {
+      return { ok: false, error: `Se guardaron tus respuestas, pero no se pudieron guardar el comentario y el plan de acción: ${errNotas}. Vuelve a guardar` }
+    }
   }
 
   revalidar()

@@ -87,6 +87,8 @@ function escenario(opts: { ciclo?: Record<string, unknown>; a1?: Record<string, 
 
 const escrituras = () => doble.escriturasHechas()
 const lecturasDeRespuestas = () => doble.de('rrhh_eval_respuestas', 'select')
+/** El guard de una `auto` lee además si su evaluación hacia abajo está firmada: esa lectura va en la cola. */
+const SIN_FIRMA = { data: [], error: null }
 
 beforeEach(() => {
   doble.reiniciar()
@@ -216,6 +218,7 @@ describe('guardarRespuesta frente a un envío concurrente', () => {
     escenario({ respuestas: [resp(A1, Q3, { valor: null, comentario: 'hola' })] })
     doble.colas.set('rrhh_eval_asignaciones', [
       { data: [asig(A1, 'auto', 'yo', 'yo', { estado: 'en_curso' })], error: null },
+      SIN_FIRMA,
       { data: [asig(A1, 'auto', 'yo', 'yo', { estado: 'enviada', enviada_el: '2026-12-11T10:00:00Z' })], error: null },
     ])
     const r = await guardarRespuesta(A1, { preguntaId: Q3, comentario: '' })
@@ -264,6 +267,7 @@ describe('enviarEvaluacion', () => {
     escenario({ a1: { estado: 'en_curso' }, respuestas: [resp(A1, Q1), resp(A1, Q2)] })
     doble.colas.set('rrhh_eval_asignaciones', [
       { data: [asig(A1, 'auto', 'yo', 'yo', { estado: 'en_curso' })], error: null },
+      SIN_FIRMA,
       { data: [asig(A1, 'auto', 'yo', 'yo', { estado: 'enviada', enviada_el: '2026-12-11T10:00:00Z' })], error: null },
     ])
     doble.escrituras.set('rrhh_eval_asignaciones', { data: [], error: null })
@@ -276,6 +280,7 @@ describe('enviarEvaluacion', () => {
     escenario({ a1: { estado: 'pendiente' }, respuestas: [resp(A1, Q1), resp(A1, Q2)] })
     doble.colas.set('rrhh_eval_asignaciones', [
       { data: [asig(A1, 'auto', 'yo', 'yo', { estado: 'pendiente' })], error: null },
+      SIN_FIRMA,
       { data: [asig(A1, 'auto', 'yo', 'yo', { estado: 'en_curso' })], error: null },
     ])
     doble.escrituras.set('rrhh_eval_asignaciones', { data: [], error: null })
@@ -444,5 +449,113 @@ describe('código fuente', () => {
   it('ninguna lectura de este archivo toca respuestas ni asignaciones fuera del guard', () => {
     expect(codigo(fuente)).not.toMatch(/\.tabla\(\s*['"]rrhh_eval_(respuestas|asignaciones)/)
     expect(fuente).not.toMatch(/getSupabase|\.from\(/)
+  })
+})
+
+describe('bloqueo al firmar', () => {
+  const A3 = '63636363-6363-4636-8636-636363636363' // `yo` evalúa a `colab` (hacia abajo)
+  const REC = '65656565-6565-4656-8656-656565656565' // `jefe` evalúa a `yo` (la que `yo` firma)
+  const FIRMADA_EL = { firmada_el: '2026-12-05T10:00:00Z' }
+  const ENVIADA = { estado: 'enviada', enviada_el: '2026-12-01T10:00:00Z' }
+  const completaEquipo = [{ preguntaId: Q1, valor: 5 }, { preguntaId: Q2, valor: 2 }, { preguntaId: QAJENA, valor: 4 }]
+  const completaAuto = [{ preguntaId: Q1, valor: 5 }, { preguntaId: Q2, valor: 2 }]
+
+  function conEquipo(opts: { a1?: Record<string, unknown>; a3?: Record<string, unknown>; rec?: Record<string, unknown>; respuestas?: unknown[] } = {}) {
+    escenario({ respuestas: opts.respuestas })
+    doble.lecturas.set('rrhh_eval_asignaciones', {
+      data: [
+        asig(A1, 'auto', 'yo', 'yo', opts.a1),
+        asig(A2, 'lider', 'yo', 'jefe'),
+        asig(A3, 'equipo', 'yo', 'colab', { comentario_jefatura: '', plan_accion: '', firmada_el: null, ...opts.a3 }),
+        asig(REC, 'equipo', 'jefe', 'yo', { ...ENVIADA, firmada_el: null, ...opts.rec }),
+      ],
+      error: null,
+    })
+  }
+  const FIRMADA_MSG = 'Esta evaluación ya se firmó y no se puede cambiar'
+
+  it('tras firmar, guardarRespuesta/enviarEvaluacion/guardarCambios sobre la equipo firmada devuelven el mensaje FIRMADA', async () => {
+    conEquipo({ a3: { ...ENVIADA, ...FIRMADA_EL } })
+    expect(await guardarRespuesta(A3, { preguntaId: Q1, valor: 3 })).toEqual({ ok: false, error: FIRMADA_MSG })
+    expect(await enviarEvaluacion(A3)).toEqual({ ok: false, error: FIRMADA_MSG })
+    expect(await guardarCambios(A3, completaEquipo)).toEqual({ ok: false, error: FIRMADA_MSG })
+    expect(await guardarCambios(A3, { respuestas: completaEquipo, notas: { comentario: 'x' } })).toEqual({ ok: false, error: FIRMADA_MSG })
+    expect(escrituras()).toEqual([])
+  })
+
+  it('lo mismo sobre la auto de la persona cuando su evaluación hacia abajo está firmada; sobre una lider de la misma persona siguen permitidos', async () => {
+    conEquipo({ a1: { estado: 'en_curso' }, rec: FIRMADA_EL })
+    expect(await guardarRespuesta(A1, { preguntaId: Q1, valor: 3 })).toEqual({ ok: false, error: FIRMADA_MSG })
+    expect(await enviarEvaluacion(A1)).toEqual({ ok: false, error: FIRMADA_MSG })
+    doble.reiniciar()
+    conEquipo({ a1: ENVIADA, rec: FIRMADA_EL })
+    expect(await guardarCambios(A1, completaAuto)).toEqual({ ok: false, error: FIRMADA_MSG })
+    expect(escrituras()).toEqual([])
+
+    // La lider de la misma persona no se bloquea por firmar.
+    expect((await guardarRespuesta(A2, { preguntaId: Q1, valor: 3 })).ok).toBe(true)
+    // La lectura de la firma de la auto es solo de `equipo` con `evaluado_id` = la persona, en el ciclo.
+    const lecturaFirma = doble.de('rrhh_eval_asignaciones', 'select').find(a => a.filtros.includes('eq:tipo=equipo'))!
+    expect(lecturaFirma.filtros).toEqual(expect.arrayContaining(['eq:evaluado_id=yo', `eq:ciclo_id=${CICLO}`]))
+  })
+
+  it('la auto no se bloquea si su evaluación hacia abajo está enviada sin firmar, ni por una firmada de otro ciclo', async () => {
+    conEquipo({ a1: { estado: 'en_curso' } })
+    expect((await guardarRespuesta(A1, { preguntaId: Q1, valor: 3 })).ok).toBe(true)
+    doble.reiniciar()
+    conEquipo({ a1: { estado: 'en_curso' }, rec: { ...FIRMADA_EL, ciclo_id: '59595959-5959-4595-8595-595959595959' } })
+    expect((await guardarRespuesta(A1, { preguntaId: Q1, valor: 3 })).ok).toBe(true)
+  })
+
+  it('guardarCambios de una equipo enviada: valida respuestas Y notas antes de escribir (notas inválidas → nada escrito) y las guarda junto con las respuestas; con la evaluación firmada se rechaza', async () => {
+    conEquipo({ a3: ENVIADA, respuestas: [resp(A3, Q1), resp(A3, Q2), resp(A3, QAJENA)] })
+    for (const notas of [{ comentario: 'x'.repeat(2001) }, { plan: 3 }, 'suelto', [1]]) {
+      const r = await guardarCambios(A3, { respuestas: completaEquipo, notas })
+      expect(r.ok, JSON.stringify(notas).slice(0, 30)).toBe(false)
+    }
+    // Respuestas inválidas con notas válidas: tampoco nada.
+    expect((await guardarCambios(A3, { respuestas: [{ preguntaId: Q1, valor: 9 }], notas: { comentario: 'ok' } })).ok).toBe(false)
+    expect((await guardarCambios(A3, { notas: { comentario: 'ok' } })).ok).toBe(false)
+    expect(escrituras()).toEqual([])
+
+    const r = await guardarCambios(A3, { respuestas: completaEquipo, notas: { comentario: '  Bien  ', plan: ' Delegar ' } })
+    expect(r).toEqual({ ok: true })
+    const orden = doble.peticiones.filter(p => !p.startsWith('GET') && !p.startsWith('HEAD'))
+    expect(orden).toHaveLength(3)
+    expect(orden[0]!).toMatch(/^POST\s.*rrhh_eval_respuestas/)
+    expect(orden[1]!).toMatch(/^DELETE\s.*rrhh_eval_respuestas/)
+    expect(orden[2]!).toMatch(/^PATCH\s.*rrhh_eval_asignaciones/)
+    const notas = doble.de('rrhh_eval_asignaciones', 'update')
+    expect(notas).toHaveLength(1)
+    expect(notas[0]!.payload).toEqual({ comentario_jefatura: 'Bien', plan_accion: 'Delegar' })
+    expect(notas[0]!.filtros).toContain(`eq:id=${A3}`)
+    expect(notas[0]!.filtros).toContain('is:firmada_el=null')
+
+    // Sin notas (la lista de siempre) no toca la asignación.
+    doble.reiniciar()
+    conEquipo({ a3: ENVIADA })
+    expect((await guardarCambios(A3, completaEquipo)).ok).toBe(true)
+    expect(doble.de('rrhh_eval_asignaciones', 'update')).toEqual([])
+
+    // Notas en una auto: no aplican.
+    doble.reiniciar()
+    conEquipo({ a1: ENVIADA })
+    expect((await guardarCambios(A1, { respuestas: completaAuto, notas: { comentario: 'x' } })).ok).toBe(false)
+    expect(escrituras()).toEqual([])
+
+    // Firmada: rechazada.
+    doble.reiniciar()
+    conEquipo({ a3: { ...ENVIADA, ...FIRMADA_EL } })
+    expect((await guardarCambios(A3, { respuestas: completaEquipo, notas: { comentario: 'x' } })).ok).toBe(false)
+    expect(escrituras()).toEqual([])
+  })
+
+  it('guardarCambios con cero filas al guardar las notas (se firmó en medio) lo dice sin perder las respuestas', async () => {
+    conEquipo({ a3: ENVIADA })
+    doble.escrituras.set('rrhh_eval_asignaciones', { data: [], error: null })
+    const r = await guardarCambios(A3, { respuestas: completaEquipo, notas: { comentario: 'x' } })
+    expect(r.ok).toBe(false)
+    expect((r as { error: string }).error).toMatch(/respuestas/i)
+    expect((r as { error: string }).error).toMatch(/firm/i)
   })
 })
