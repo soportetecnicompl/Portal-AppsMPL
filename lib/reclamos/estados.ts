@@ -1,13 +1,13 @@
 import type { EstadoReclamo } from './types'
 
 export const ESTADO_META: Record<EstadoReclamo, { label: string; color: string; bg: string; dot: string }> = {
-  nuevo:                    { label: 'Nuevo',                    color: 'text-blue-700',   bg: 'bg-blue-50 border-blue-200',     dot: 'bg-blue-500'   },
-  documentacion_incompleta: { label: 'Documentación incompleta', color: 'text-amber-700',  bg: 'bg-amber-50 border-amber-200',   dot: 'bg-amber-500'  },
-  en_proceso:               { label: 'En proceso',               color: 'text-indigo-700', bg: 'bg-indigo-50 border-indigo-200', dot: 'bg-indigo-500' },
-  enviado_aseguradora:      { label: 'Enviado a aseguradora',    color: 'text-purple-700', bg: 'bg-purple-50 border-purple-200', dot: 'bg-purple-500' },
-  aprobado:                 { label: 'Aprobado',                 color: 'text-green-700',  bg: 'bg-green-50 border-green-200',   dot: 'bg-green-500'  },
-  rechazado:                { label: 'Rechazado',                color: 'text-red-700',    bg: 'bg-red-50 border-red-200',       dot: 'bg-red-500'    },
-  pagado_cerrado:           { label: 'Pagado / Cerrado',         color: 'text-gray-600',   bg: 'bg-gray-100 border-gray-200',    dot: 'bg-gray-400'   },
+  nuevo:                    { label: 'Nuevo', color: 'text-info-150', bg: 'bg-info-10 border-info-150/25', dot: 'bg-info-150' },
+  documentacion_incompleta: { label: 'Documentación incompleta', color: 'text-warning-150', bg: 'bg-warning-10 border-warning-150/25', dot: 'bg-warning-150' },
+  en_proceso:               { label: 'En proceso', color: 'text-accent', bg: 'bg-accent-10 border-accent-20', dot: 'bg-accent' },
+  enviado_aseguradora:      { label: 'Enviado a aseguradora', color: 'text-brand-100', bg: 'bg-brand-10 border-brand-20', dot: 'bg-brand-100' },
+  aprobado:                 { label: 'Aprobado', color: 'text-success-150', bg: 'bg-success-10 border-success-150/25', dot: 'bg-success-150' },
+  rechazado:                { label: 'Rechazado', color: 'text-error-150', bg: 'bg-error-10 border-error-150/25', dot: 'bg-error-150' },
+  pagado_cerrado:           { label: 'Pagado / Cerrado', color: 'text-ink-60', bg: 'bg-ink-10 border-ink-20', dot: 'bg-ink-40' },
 }
 
 const TRANSICIONES: Record<EstadoReclamo, EstadoReclamo[]> = {
