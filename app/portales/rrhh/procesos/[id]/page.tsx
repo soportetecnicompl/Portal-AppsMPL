@@ -4,7 +4,6 @@ import Link from 'next/link'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getProceso } from '@/lib/rrhh/procesos-server'
 import { ProcesoDetalleView } from '@/components/rrhh/proceso-detalle-view'
-import { Migaja } from '@/components/migaja'
 
 export default async function ProcesoPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -20,7 +19,6 @@ export default async function ProcesoPage({ params }: { params: Promise<{ id: st
 
   return (
     <div className="p-6 space-y-5">
-      <Migaja />
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-title text-brand-100">

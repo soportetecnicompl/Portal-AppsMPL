@@ -6,7 +6,6 @@ import { destinoDePortada } from '@/lib/rrhh/portada'
 import { getBandeja } from '@/lib/rrhh/tramites/admin-server'
 import { getHilosYAdjuntos } from '@/lib/rrhh/tramites/tramites-server'
 import { BandejaTramitesView } from '@/components/rrhh/tramites/bandeja-tramites-view'
-import { Migaja } from '@/components/migaja'
 
 /**
  * La bandeja de RRHH (spec §8). Guard propio (el layout no es la puerta): quien no
@@ -29,7 +28,6 @@ export default async function TramitesPage() {
 
   return (
     <div className="p-4 sm:p-6 space-y-5">
-      <Migaja />
       <header>
         <h1 className="text-title text-brand-100">Trámites</h1>
         <p className="text-sm text-ink-60 mt-1 max-w-2xl">Lo que las personas le piden a RRHH. Nadie resuelve su propio trámite.</p>

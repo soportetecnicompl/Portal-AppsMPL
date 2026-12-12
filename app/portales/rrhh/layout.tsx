@@ -16,6 +16,7 @@ import { FranjaEmpresa } from '@/components/empresas/franja-empresa'
 import { esGestorDePlantillas } from '@/lib/plantillas/gestores-server'
 import { puedeGestionarPlantillas } from '@/lib/plantillas/permiso'
 import { sidebarColapsado } from '@/lib/sidebar-cookie'
+import { Header } from '@/components/header'
 
 // El color de la barra del navegador en el celular (el --blue-100 de globals.css), solo en RRHH.
 export const viewport: Viewport = { themeColor: '#11327b' }
@@ -81,7 +82,9 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
     <PermisosProvider perms={perms}>
       <BuscadorProvider>
       <NotificacionesProvider contadorInicial={contadorInicial}>
-      <div className="flex h-dvh overflow-hidden bg-page">
+      <div className="flex flex-col h-dvh overflow-hidden bg-page">
+        <Header />
+        <div className="flex flex-1 min-h-0">
         <RrhhSidebar alcance={alcance.tipo} puedeAnalitica={puedeVerAnalitica(perms.role)} puedePulse={puedeVerResultadosPulse(perms.role)} puedeTramites={puedeResolverTramites(perms.role)} puedeMisTramites={puedePedirTramites(perms.role)} puedeFirmas={puedeGestionarFirmas(perms.role)} puedePlantillas={puedePlantillas} colapsadoInicial={colapsado} />
         <main className="flex-1 overflow-y-auto flex flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
           {/* Buscar y la campana, solo en el computador: en el celular los reemplaza la barra inferior. */}
@@ -107,6 +110,7 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
           />
           {children}
         </main>
+        </div>
       </div>
       </NotificacionesProvider>
       </BuscadorProvider>

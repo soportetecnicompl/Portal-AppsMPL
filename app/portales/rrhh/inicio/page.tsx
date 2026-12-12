@@ -10,7 +10,6 @@ import { construirMes, mesDe, rangoVisible } from '@/lib/rrhh/calendario'
 import { antiguedad, diasVacacionesPorAntiguedad, textoAntiguedad } from '@/lib/rrhh/organigrama'
 import { ausentesHoy, proximasSalidas, sumarDias } from '@/lib/rrhh/tablero'
 import { TableroView } from '@/components/rrhh/tablero-view'
-import { Migaja } from '@/components/migaja'
 
 /**
  * El tablero: la primera pantalla de quien entra a RRHH sin administrarlo.
@@ -43,7 +42,6 @@ export default async function InicioPage() {
   if (employeeId === null) {
     return (
       <div className="p-6 space-y-5">
-        <Migaja />
         <h1 className="text-title text-brand-100">Inicio</h1>
         <div className="bg-ink-0 border border-brand-10 rounded-md p-10 text-center">
           <UserX className="w-6 h-6 text-ink-40 mx-auto mb-3" strokeWidth={1.5} aria-hidden />
@@ -83,7 +81,6 @@ export default async function InicioPage() {
 
   return (
     <div className="p-6 space-y-5">
-      <Migaja />
       <header>
         <h1 className="text-title text-brand-100">
           Hola{yo ? `, ${yo.first_name}` : ''}

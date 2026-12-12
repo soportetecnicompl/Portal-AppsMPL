@@ -48,7 +48,7 @@ export default async function PortalesPage({
   return (
     <>
       <Header />
-      <main className="min-h-[calc(100vh-4rem)] bg-page">
+      <main className="min-h-[calc(100vh-3.5rem)] bg-page">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
 
           {/* Mensaje de acceso denegado */}
