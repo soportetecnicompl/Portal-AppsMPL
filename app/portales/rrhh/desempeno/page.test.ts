@@ -14,12 +14,15 @@ describe('página de Desempeño', () => {
     expect(fuente).toMatch(/puedeAdministrarEvaluaciones\(perms\.role\)\s*&&[\s\S]{0,400}\/portales\/rrhh\/evaluaciones['"]/)
     expect(fuente.match(/href="\/portales\/rrhh\/evaluaciones"/g)).toHaveLength(1)
 
-    expect(fuente).not.toContain('MiAutoevaluacionView')
-    expect(fuente).not.toContain('getMisAutoevaluaciones')
+    // Con el flujo anterior en solo lectura no se renderiza ni se consulta la autoevaluación.
+    expect(fuente).toMatch(/!EVALUACIONES_ANTERIORES_SOLO_LECTURA && <MiAutoevaluacionView abiertas=\{mias\} \/>/)
+    expect(fuente).toMatch(/mias = !EVALUACIONES_ANTERIORES_SOLO_LECTURA && miEmployeeId \? \(await getMisAutoevaluaciones\(ambito, miEmployeeId\)\)\.abiertas : \[\]/)
+    // La consulta solo aparece una vez y detrás de esa condición.
+    expect(fuente.match(/getMisAutoevaluaciones\(/g)).toHaveLength(1)
 
     expect(fuente).toContain('soloLectura={EVALUACIONES_ANTERIORES_SOLO_LECTURA}')
     expect(fuente).toMatch(/puedeCrearEvaluaciones\s*=\s*!EVALUACIONES_ANTERIORES_SOLO_LECTURA/)
-    expect(fuente).toContain("label: 'Evaluaciones anteriores'")
+    expect(fuente).toContain("EVALUACIONES_ANTERIORES_SOLO_LECTURA ? 'Evaluaciones anteriores' : 'Evaluaciones'")
     expect(fuente).toMatch(/<h1[^>]*>\{?[^<]*Desempeño/)
     // Nadie puede firmar ya: la pestaña de evaluaciones no lleva el punto de «N pendientes».
     expect(fuente).toMatch(/sinFirmar\s*=\s*EVALUACIONES_ANTERIORES_SOLO_LECTURA\s*\?\s*0\s*:/)

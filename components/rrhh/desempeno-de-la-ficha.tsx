@@ -42,15 +42,17 @@ export function DesempenoDeLaFicha({
         <header className="px-4 py-3 flex items-center justify-between gap-3 border-b border-brand-10">
           <div className="flex items-center gap-2 min-w-0">
             <ClipboardList className="w-4 h-4 text-brand-100 shrink-0" strokeWidth={2} aria-hidden />
-            <h2 className="text-sm font-medium text-ink-100">Evaluaciones anteriores</h2>
+            <h2 className="text-sm font-medium text-ink-100">
+              {soloLectura ? 'Evaluaciones anteriores' : 'Evaluaciones'}
+            </h2>
             {evaluaciones.length > 0 && (
               <span className="text-xs text-ink-40 tabular-nums">{evaluaciones.length}</span>
             )}
           </div>
-          {evaluaciones.length > 0 && (
+          {(!soloLectura || evaluaciones.length > 0) && (
             <Link href="/portales/rrhh/desempeno"
                   className="text-xs text-brand-100 hover:text-brand-hover inline-flex items-center gap-1 shrink-0">
-              Ver todas
+              {evaluaciones.length === 0 ? 'Crear una' : 'Ver todas'}
               <ArrowRight className="w-3 h-3" strokeWidth={2} aria-hidden />
             </Link>
           )}

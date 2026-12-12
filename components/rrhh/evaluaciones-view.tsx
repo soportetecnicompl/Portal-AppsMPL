@@ -212,8 +212,10 @@ export function EvaluacionesView({
       {evaluaciones.length === 0 ? (
         <EstadoVacio
           icono={ClipboardList}
-          titulo="No hay evaluaciones."
-          texto="Se crea una por persona y período, y el colaborador la firma cuando la recibe."
+          titulo={soloLectura ? 'Sin evaluaciones anteriores.' : 'No hay evaluaciones.'}
+          texto={soloLectura
+            ? 'Las evaluaciones nuevas están en Mis evaluaciones.'
+            : 'Se crea una por persona y período, y el colaborador la firma cuando la recibe.'}
         />
       ) : (
         <ul className="bg-ink-0 border border-brand-10 rounded-md divide-y divide-brand-10">
@@ -335,6 +337,7 @@ export function EvaluacionesView({
                             estadoEvaluacion: e.estado,
                           })}
                           autoevaluacionEnviada={e.autoevaluacion_enviada_el !== null}
+                          soloLectura={soloLectura}
                         />
                       )}
 

@@ -7,6 +7,8 @@ import { EVALUACIONES_ANTERIORES_SOLO_LECTURA } from '@/lib/rrhh/desempeno'
 import { puedeAdministrarEvaluaciones } from '@/lib/rrhh/permissions'
 import { VENTANA_MESES, getAmonestaciones, getEvaluaciones } from '@/lib/rrhh/desempeno-server'
 import { EvaluacionesView } from '@/components/rrhh/evaluaciones-view'
+import { MiAutoevaluacionView } from '@/components/rrhh/mi-autoevaluacion-view'
+import { getMisAutoevaluaciones } from '@/lib/rrhh/autoevaluacion-server'
 import { getPoliticaAutoevaluacion } from '@/lib/rrhh/politicas'
 import { AmonestacionesView } from '@/components/rrhh/amonestaciones-view'
 import { Migaja } from '@/components/migaja'
@@ -43,6 +45,18 @@ export default async function DesempenoPage({
   // justo quien necesita poder escribir su propio descargo. Para RRHH el permiso ya alcanza.
   const miEmployeeId = alcance.tipo === 'propio' ? alcance.employeeId : null
 
+  /*
+    Las autoevaluaciones abiertas de quien mira. Se piden con SU employee_id, resuelto del alcance
+    y no de la URL — y `getMisAutoevaluaciones` vuelve a filtrar por ese id igual: no tiene otro
+    alcance que ése. Es una puerta estrecha a un borrador, que en el resto del módulo el
+    colaborador no ve; ver el encabezado de ese archivo.
+
+    Con el flujo anterior en solo lectura no se consulta nada: nadie puede escribirlas.
+  */
+  const mias = !EVALUACIONES_ANTERIORES_SOLO_LECTURA && miEmployeeId
+    ? (await getMisAutoevaluaciones(ambito, miEmployeeId)).abiertas
+    : []
+
   // Crear una evaluación exige a QUIÉN evaluar, y con alcance 'propio' la lista trae exactamente
   // una persona: quien mira. `puedeEvaluar` prohíbe evaluarse a uno mismo (lib/rrhh/desempeno.ts),
   // así que el formulario se ofrecía para una acción que el servidor siempre iba a rechazar.
@@ -62,7 +76,7 @@ export default async function DesempenoPage({
   const sinDescargo = amonestaciones.filter(a => !a.descargo).length
 
   const pestanas = [
-    { clave: '', label: 'Evaluaciones anteriores', cuenta: evaluaciones.length, pendientes: sinFirmar },
+    { clave: '', label: EVALUACIONES_ANTERIORES_SOLO_LECTURA ? 'Evaluaciones anteriores' : 'Evaluaciones', cuenta: evaluaciones.length, pendientes: sinFirmar },
     { clave: 'disciplina', label: 'Amonestaciones', cuenta: amonestaciones.length, pendientes: sinDescargo },
   ] as const
 
@@ -132,6 +146,12 @@ export default async function DesempenoPage({
               )}
             </p>
           )}
+          {/*
+            La autoevaluación va ARRIBA de la lista y no adentro: es lo único de esta pantalla que
+            el colaborador tiene que hacer, y las evaluaciones enviadas de años anteriores lo
+            dejarían enterrado. Sólo con el flujo anterior activo, y sólo si hay alguna abierta.
+          */}
+          {!EVALUACIONES_ANTERIORES_SOLO_LECTURA && <MiAutoevaluacionView abiertas={mias} />}
           <EvaluacionesView
             evaluaciones={evaluaciones}
             colaboradores={colaboradores.map(c => ({

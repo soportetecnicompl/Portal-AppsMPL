@@ -49,6 +49,41 @@ const enFilas = (els: HTMLElement[]) => els.filter(el => el.closest('button'))
 
 const TODAS = [/Ana Pérez/, /Beto Ruiz/, /Cris Soto/]
 
+describe('EvaluacionesView vacía y comparación velada', () => {
+  it('sin evaluaciones, en solo lectura no dice que se crean ni que el colaborador firma', () => {
+    render(<EvaluacionesView {...props(true, { evaluaciones: [] })} />)
+    expect(screen.getByText('Sin evaluaciones anteriores.')).toBeTruthy()
+    expect(screen.queryByText(/Se crea una por persona/)).toBeNull()
+  })
+
+  it('sin evaluaciones y sin solo lectura conserva el texto de siempre', () => {
+    render(<EvaluacionesView {...props(false, { evaluaciones: [] })} />)
+    expect(screen.getByText('No hay evaluaciones.')).toBeTruthy()
+    expect(screen.getByText(/Se crea una por persona y período/)).toBeTruthy()
+  })
+
+  it('con la autoevaluación velada, en solo lectura no promete verla al enviar la tuya', () => {
+    const conAuto = { autoevaluacion_enviada_el: '2026-01-01T00:00:00Z' }
+    const ev = (extra: Record<string, unknown>) => ({
+      evaluaciones: [{ ...props(true).evaluaciones[0], ...conAuto }], ...extra,
+    })
+    render(<EvaluacionesView {...props(true, { ...ev({}), politicaAuto: { activa: true, visibleAntes: false } })} />)
+    abrir(/Ana Pérez/)
+    expect(screen.queryByText(/cuando envíes la tuya/)).toBeNull()
+    expect(screen.getByText(/no se completó en el flujo anterior/)).toBeTruthy()
+  })
+
+  it('con la autoevaluación velada y sin solo lectura conserva «cuando envíes la tuya»', () => {
+    const conAuto = { autoevaluacion_enviada_el: '2026-01-01T00:00:00Z' }
+    render(<EvaluacionesView {...props(false, {
+      evaluaciones: [{ ...props(false).evaluaciones[0], ...conAuto }],
+      politicaAuto: { activa: true, visibleAntes: false },
+    })} />)
+    abrir(/Ana Pérez/)
+    expect(screen.getByText(/cuando envíes la tuya/)).toBeTruthy()
+  })
+})
+
 describe('EvaluacionesView en solo lectura', () => {
   it('con soloLectura no hay botones de crear, calificar, enviar, borrar ni firmar', () => {
     render(<EvaluacionesView {...props(true)} />)

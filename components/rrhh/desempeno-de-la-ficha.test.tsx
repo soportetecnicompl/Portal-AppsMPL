@@ -61,3 +61,20 @@ describe('DesempenoDeLaFicha', () => {
     expect(screen.getByText('Sin evaluaciones.')).toBeTruthy()
   })
 })
+
+describe('DesempenoDeLaFicha con el flujo anterior activo (soloLectura false)', () => {
+  it('restaura el encabezado «Evaluaciones» y el enlace «Crear una» / «Ver todas»', () => {
+    const { rerender } = render(
+      <DesempenoDeLaFicha evaluaciones={[]} amonestaciones={[]} historial={historial} soloLectura={false} />,
+    )
+    expect(screen.getByRole('heading', { name: 'Evaluaciones' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Evaluaciones anteriores' })).toBeNull()
+    expect(screen.getByRole('link', { name: /Crear una/ })).toBeTruthy()
+
+    const ev = { id: 'e1', periodo: '2025-S2', estado: 'firmada', firmada_el: '2026-01-05T10:00:00Z',
+      progreso: { respondidas: 1, total: 1, faltan: [] }, global: { ok: true, valor: 4 } }
+    rerender(<DesempenoDeLaFicha evaluaciones={[ev] as never} amonestaciones={[]} historial={historial} soloLectura={false} />)
+    expect(screen.getAllByRole('link', { name: /Ver todas/ }).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Crear una/)).toBeNull()
+  })
+})
