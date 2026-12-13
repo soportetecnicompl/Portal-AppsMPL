@@ -21,6 +21,7 @@ import { nombresDeEmpresa } from '@/lib/empresas/ambito'
 import type { Empresa } from '@/lib/empresas/types'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
 import { Button } from '@/components/ui/button'
+import { BARRA_PANEL, CAMPO_PANEL } from '@/components/ui/panel-control'
 
 const TYPE_ICON: Record<string, string> = {
   laptop: '💻', desktop: '🖥️', monitor: '🖥️', phone: '📱', accessory: '🔌', other: '📦',
@@ -325,18 +326,18 @@ export function AssetsView({ assets, employees, empresas, consolidado }: Props) 
       </div>
 
       {/* Toolbar */}
-      <div className="flex gap-3 mb-4 items-center flex-wrap">
-        <input className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 bg-ink-0 w-56"
+      <div className={`${BARRA_PANEL} mb-4`}>
+        <input className={`${CAMPO_PANEL} w-56`}
           placeholder="Buscar marca, serie, AnyDesk..."
           value={q} onChange={e => setQ(e.target.value)} />
-        <select className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand bg-ink-0"
+        <select className={`${CAMPO_PANEL}`}
           value={typeFilter} onChange={e => setTypeFilter(e.target.value)}>
           <option value="">Todos los tipos</option>
           {Object.keys(TYPE_ICON).map(t => (
             <option key={t} value={t}>{TYPE_ICON[t]} {t.charAt(0).toUpperCase() + t.slice(1)}</option>
           ))}
         </select>
-        <select className="border border-brand-10 rounded-sm px-3 py-2 text-sm outline-none focus:border-brand bg-ink-0"
+        <select className={`${CAMPO_PANEL}`}
           value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
           <option value="">Todos los estados</option>
           {Object.keys(STATUS_LABEL).map(s => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}

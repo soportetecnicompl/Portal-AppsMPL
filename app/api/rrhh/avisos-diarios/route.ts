@@ -17,7 +17,8 @@ import {
  *
  * Hoy son cinco trabajos, en este orden:
  *  1. el aviso de vencimiento de vacaciones;
- *  2. el recordatorio de las evaluaciones enviadas sin firmar;
+ *  2. el recordatorio de las evaluaciones enviadas sin firmar (apagado, devuelve ceros, mientras
+ *     `EVALUACIONES_ANTERIORES_SOLO_LECTURA` sea `true`: nadie puede firmar el flujo anterior);
  *  3. la mezcla de las rondas del Pulse que terminaron por fecha (`rrhh_pulse_mezclar`, sin que
  *     nadie abra la página);
  *  4. la purga de las notificaciones leídas de más de 90 días;

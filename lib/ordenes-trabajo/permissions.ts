@@ -22,8 +22,8 @@ export function buildPerms(role: OrdenesTrabajoRole): Perms {
 }
 
 export const ROLE_LABELS: Record<OrdenesTrabajoRole, { label: string; color: string; bg: string }> = {
-  admin:       { label: 'Administrador',        color: 'text-red-700',    bg: 'bg-red-50 border-red-200'    },
-  aprobador:   { label: 'Aprobador/Supervisor', color: 'text-purple-700', bg: 'bg-purple-50 border-purple-200' },
-  gestor:      { label: 'Gestor/Tramitador',    color: 'text-blue-700',   bg: 'bg-blue-50 border-blue-200'  },
-  solicitante: { label: 'Solicitante',          color: 'text-gray-600',   bg: 'bg-gray-100 border-gray-200' },
+  admin:       { label: 'Administrador',        color: 'text-error-150',    bg: 'bg-error-10 border-error-100/30'    },
+  aprobador:   { label: 'Aprobador/Supervisor', color: 'text-brand-100', bg: 'bg-brand-10 border-brand-30' },
+  gestor:      { label: 'Gestor/Tramitador',    color: 'text-info-150',   bg: 'bg-info-10 border-info-100/30'  },
+  solicitante: { label: 'Solicitante',          color: 'text-ink-60',   bg: 'bg-ink-10 border-ink-40/30' },
 }

@@ -10,6 +10,7 @@ import { moneda } from '@/lib/formato'
 import { generarCsv } from '@/lib/csv'
 import { BotonExportar } from '@/components/it-manager/ui'
 import { usoDeLicencia, FUENTE_EN_LINEA, type ConsumoPorEmpresa } from '@/lib/google/consumo'
+import { BARRA_PANEL, CAMPO_PANEL } from '@/components/ui/panel-control'
 
 interface LicenseWithDays extends License {
   daysUntil: number
@@ -178,11 +179,11 @@ export function RenewalsView({ allLicenses, empresas, consumo = SIN_CONSUMO }: P
       )}
 
       {/* Toolbar */}
-      <div className="flex gap-2 mb-4 flex-wrap items-center">
+      <div className={`${BARRA_PANEL} mb-4`}>
         <div className="relative w-60">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-40" strokeWidth={2} aria-hidden />
           <input
-            className="border border-brand-10 rounded-sm pl-9 pr-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-10 bg-ink-0 w-full"
+            className={`${CAMPO_PANEL} pl-10 w-full`}
             placeholder="Buscar servicio..."
             value={q}
             onChange={e => setQ(e.target.value)}

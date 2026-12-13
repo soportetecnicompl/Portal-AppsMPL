@@ -15,7 +15,7 @@ const CLASE_ERROR = 'text-sm text-error-150 bg-error-10 border border-error-150/
  * y NO se lee nada de la base. Las acciones del editor vuelven a comprobar el rol en el servidor.
  */
 export default async function ChecklistFirmasPage() {
-  const { perms } = await requireRrhhPerms()
+  const { perms, empresas } = await requireRrhhPerms()
 
   if (perms.role !== 'admin_rrhh') {
     return (
@@ -30,7 +30,7 @@ export default async function ChecklistFirmasPage() {
     )
   }
 
-  const [tareas, catalogo] = await Promise.all([getTareasFirmaChecklist(), getCatalogoNombres()])
+  const [tareas, catalogo] = await Promise.all([getTareasFirmaChecklist(), getCatalogoNombres(empresas)])
 
   return (
     <div className="p-4 sm:p-6 space-y-5">

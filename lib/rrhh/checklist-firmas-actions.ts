@@ -4,6 +4,7 @@ import type { Resultado } from '@/lib/firma/emision'
 import { getSupabase } from '@/lib/supabase/server'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { claveDesdeTitulo, validarTareaFirma, type EntradaTareaFirma } from './checklist-firmas'
+import type { Empresa } from '@/lib/empresas/types'
 import { getCatalogoNombres } from './checklist-firmas-server'
 
 /**
@@ -22,8 +23,8 @@ const NO_EXISTE = 'Esa tarea no existe o no es de firma'
 const mensaje = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** Comprueba que el nombre exista entre las plantillas activas. `null` si está bien. */
-async function errorDeNombre(nombre: string): Promise<string | null> {
-  const cat = await getCatalogoNombres()
+async function errorDeNombre(nombre: string, empresas: Empresa[]): Promise<string | null> {
+  const cat = await getCatalogoNombres(empresas)
   if (!cat.ok) return cat.error
   return cat.nombres.some(n => n.nombre === nombre) ? null : SIN_PLANTILLA
 }
@@ -51,7 +52,7 @@ export async function crearTareaFirma(entrada: unknown): Promise<Resultado<{ id:
     const clave = claveDesdeTitulo(e.titulo)
     if (!clave) return { ok: false, error: 'El título debe tener al menos una letra o un número.' }
 
-    const falloNombre = await errorDeNombre(e.plantillaNombre)
+    const falloNombre = await errorDeNombre(e.plantillaNombre, ctx.empresas)
     if (falloNombre) return { ok: false, error: falloNombre }
 
     const { data, error } = await getSupabase()
@@ -102,7 +103,7 @@ export async function actualizarTareaFirma(id: string, entrada: unknown): Promis
 
     const falloFila = await errorDeFila(id)
     if (falloFila) return { ok: false, error: falloFila }
-    const falloNombre = await errorDeNombre(e.plantillaNombre)
+    const falloNombre = await errorDeNombre(e.plantillaNombre, ctx.empresas)
     if (falloNombre) return { ok: false, error: falloNombre }
 
     const { error } = await getSupabase()

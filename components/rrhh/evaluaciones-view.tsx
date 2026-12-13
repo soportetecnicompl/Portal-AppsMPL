@@ -63,10 +63,15 @@ interface Props {
   politicaAuto: PoliticaAutoevaluacion
   puedeCrear: boolean
   puedeBorrar: boolean
+  /**
+   * El flujo anterior quedó solo para consulta: se ocultan crear, calificar, enviar, borrar y firmar.
+   * La acción del servidor también lo rechaza; esto evita ofrecer botones que van a fallar.
+   */
+  soloLectura: boolean
 }
 
 export function EvaluacionesView({
-  evaluaciones, colaboradores, miEmail, politicaAuto, puedeCrear, puedeBorrar,
+  evaluaciones, colaboradores, miEmail, politicaAuto, puedeCrear, puedeBorrar, soloLectura,
 }: Props) {
   const router = useRouter()
   // El panorama se calcula en el módulo puro, que tiene tests. Acá sólo se dibuja.
@@ -151,7 +156,7 @@ export function EvaluacionesView({
 
   return (
     <div className="space-y-4">
-      {evaluaciones.length > 0 && <Panorama panorama={panorama} />}
+      {evaluaciones.length > 0 && <Panorama panorama={panorama} soloLectura={soloLectura} />}
 
       {aviso && (
         <div className={`flex items-start gap-2 px-4 py-2.5 rounded-sm text-sm border ${
@@ -164,7 +169,7 @@ export function EvaluacionesView({
         </div>
       )}
 
-      {puedeCrear && (
+      {puedeCrear && !soloLectura && (
         <div className="bg-ink-0 border border-brand-10 rounded-md">
           <button type="button" onClick={() => setAbierto(v => !v)}
                   className="w-full flex items-center gap-2 px-4 py-3 text-sm font-medium text-ink-100 hover:bg-brand-10/40 transition-colors">
@@ -207,8 +212,10 @@ export function EvaluacionesView({
       {evaluaciones.length === 0 ? (
         <EstadoVacio
           icono={ClipboardList}
-          titulo="No hay evaluaciones."
-          texto="Se crea una por persona y período, y el colaborador la firma cuando la recibe."
+          titulo={soloLectura ? 'Sin evaluaciones anteriores.' : 'No hay evaluaciones.'}
+          texto={soloLectura
+            ? 'Las evaluaciones nuevas están en Mis evaluaciones.'
+            : 'Se crea una por persona y período, y el colaborador la firma cuando la recibe.'}
         />
       ) : (
         <ul className="bg-ink-0 border border-brand-10 rounded-md divide-y divide-brand-10">
@@ -217,7 +224,8 @@ export function EvaluacionesView({
             const abierta = expandida === e.id
             const esMia = !!e.colaborador_email &&
               e.colaborador_email.trim().toLowerCase() === miEmail.trim().toLowerCase()
-            const puedoFirmar = esMia && e.estado === 'enviada'
+            const puedoFirmar = esMia && e.estado === 'enviada' && !soloLectura
+            const sinCompletar = soloLectura && e.estado !== 'firmada'
             // SÓLO las del evaluador: desde la autoevaluación esta lista trae dos columnas, y sin
             // el filtro los botones de la escala mostrarían marcada la nota que se puso la persona
             // como si la hubiera puesto su jefatura.
@@ -243,7 +251,15 @@ export function EvaluacionesView({
                             {e.colaborador}
                           </span>
                           <span className="text-xs text-ink-40 tabular-nums">{e.periodo}</span>
-                          <span className={`text-xs px-2 py-0.5 rounded-full ${meta.chip}`}>{meta.label}</span>
+                          {/* En solo lectura nadie puede firmar: una enviada no está «pendiente de firma», está sin completar. */}
+                          {!(sinCompletar && e.estado === 'enviada') && (
+                            <span className={`text-xs px-2 py-0.5 rounded-full ${meta.chip}`}>{meta.label}</span>
+                          )}
+                          {sinCompletar && (
+                            <span className="text-xs px-2 py-0.5 rounded-full border border-brand-20 text-ink-60">
+                              Sin completar (flujo anterior)
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs text-ink-40 mt-0.5 tabular-nums">
                           {e.progreso.respondidas} de {e.progreso.total} competencias
@@ -276,7 +292,7 @@ export function EvaluacionesView({
                       <ul className="space-y-1.5">
                         {catalogo.map(c => {
                           const r = respondidas.get(c.nombre)
-                          const editable = e.estado === 'borrador' && puedeCrear
+                          const editable = e.estado === 'borrador' && puedeCrear && !soloLectura
                           return (
                             <li key={c.id} className="flex items-center justify-between gap-3 flex-wrap">
                               <span className="text-sm text-ink-60 min-w-0">
@@ -321,6 +337,7 @@ export function EvaluacionesView({
                             estadoEvaluacion: e.estado,
                           })}
                           autoevaluacionEnviada={e.autoevaluacion_enviada_el !== null}
+                          soloLectura={soloLectura}
                         />
                       )}
 
@@ -352,7 +369,7 @@ export function EvaluacionesView({
                       )}
 
                       <div className="flex items-center gap-2 flex-wrap">
-                        {e.estado === 'borrador' && puedeCrear && (
+                        {e.estado === 'borrador' && puedeCrear && !soloLectura && (
                           <button type="button" onClick={() => enviar(e.id)}
                                   disabled={isPending || e.progreso.faltan.length > 0}
                                   className="min-h-11 md:min-h-0 text-xs px-2.5 py-1 rounded-sm bg-brand-100 text-ink-0 hover:bg-brand-hover disabled:opacity-50 transition-colors inline-flex items-center gap-1.5">
@@ -360,12 +377,12 @@ export function EvaluacionesView({
                             Enviar al colaborador
                           </button>
                         )}
-                        {e.estado === 'borrador' && e.progreso.faltan.length > 0 && (
+                        {e.estado === 'borrador' && !soloLectura && e.progreso.faltan.length > 0 && (
                           <span className="text-xs text-ink-40">
                             Faltan: {e.progreso.faltan.join(', ')}
                           </span>
                         )}
-                        {e.estado === 'borrador' && puedeBorrar && (
+                        {e.estado === 'borrador' && puedeBorrar && !soloLectura && (
                           <button type="button" onClick={() => borrar(e.id)} disabled={isPending}
                                   className="min-h-11 md:min-h-0 text-xs px-2.5 py-1 rounded-sm border border-brand-20 text-ink-60 hover:border-error-150 hover:text-error-150 disabled:opacity-50 transition-colors inline-flex items-center gap-1.5">
                             <Trash2 className="w-3 h-3" strokeWidth={2} aria-hidden />
@@ -421,7 +438,7 @@ export function EvaluacionesView({
  * barras son de un solo color y la leyenda de la escala, que sí está escrita, vive en el
  * formulario donde se califica.
  */
-function Panorama({ panorama }: { panorama: ReturnType<typeof panoramaDesempeno> }) {
+function Panorama({ panorama, soloLectura }: { panorama: ReturnType<typeof panoramaDesempeno>; soloLectura: boolean }) {
   const pico = Math.max(1, ...panorama.histograma)
   const total = panorama.porEstado.reduce((n, e) => n + e.cuantas, 0)
 
@@ -473,10 +490,14 @@ function Panorama({ panorama }: { panorama: ReturnType<typeof panoramaDesempeno>
         <ul className="space-y-1.5">
           {panorama.porEstado.map(e => {
             const meta = ESTADO_META[e.estado as EstadoEvaluacion]
+            // En solo lectura nadie puede firmar: una enviada no está «pendiente de firma», está sin completar.
+            const etiqueta = soloLectura && e.estado === 'enviada'
+              ? 'Sin completar (flujo anterior)'
+              : (meta?.label ?? e.estado)
             return (
               <li key={e.estado} className="text-xs">
                 <div className="flex items-center justify-between gap-2 text-ink-60">
-                  <span className="truncate">{meta?.label ?? e.estado}</span>
+                  <span className="truncate">{etiqueta}</span>
                   <span className="tabular-nums text-ink-100 font-medium">{e.cuantas}</span>
                 </div>
                 <div className="h-1.5 bg-brand-10 rounded-full mt-0.5 overflow-hidden">

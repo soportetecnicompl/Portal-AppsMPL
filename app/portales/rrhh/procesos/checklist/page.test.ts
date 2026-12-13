@@ -9,7 +9,7 @@ const m = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/rrhh/guard', () => ({
-  requireRrhhPerms: async () => ({ email: 'rrhh@mpl.hn', perms: buildPerms(m.rol as RrhhRole) }),
+  requireRrhhPerms: async () => ({ email: 'rrhh@mpl.hn', perms: buildPerms(m.rol as RrhhRole), empresas: [{ id: 'e1', nombre: 'Alfa', activo: true }] }),
 }))
 vi.mock('@/lib/rrhh/checklist-firmas-server', () => ({
   getTareasFirmaChecklist: (...a: unknown[]) => m.tareas(...a),

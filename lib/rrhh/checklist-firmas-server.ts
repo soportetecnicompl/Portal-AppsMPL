@@ -1,5 +1,8 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
+import { ambitoVarias } from '@/lib/empresas/ambito'
+import type { Empresa } from '@/lib/empresas/types'
 import type { NombreDelCatalogo, TareaFirmaChecklist } from './checklist-firmas'
 
 /** Tareas de firma de la checklist (catálogo global, ambos tipos de proceso). */
@@ -35,21 +38,30 @@ export async function getTareasFirmaChecklist(): Promise<
   }
 }
 
-/** Nombres de plantilla activos, con las empresas (activas) que los tienen y las que no. */
-export async function getCatalogoNombres(): Promise<
+/**
+ * Nombres de plantilla activos, con las empresas (activas) que los tienen y las que no.
+ *
+ * `rrhh_plantillas_firma` es de tenant: se lee por el cliente con ámbito, nunca con `.from()`.
+ * Recibe las `empresas` que ya devolvió el guard (las del usuario, activas) y el ámbito es esa
+ * lista explícita —el consolidado de SUS empresas, no la empresa activa—, porque la pregunta
+ * («¿en cuáles de mis empresas falta esta plantilla?») es de todas ellas. Así un usuario no ve
+ * ni los nombres de plantilla ni las empresas que no le corresponden.
+ */
+export async function getCatalogoNombres(empresasDelUsuario: Empresa[]): Promise<
   { ok: true; nombres: NombreDelCatalogo[] } | { ok: false; error: string }
 > {
   try {
-  const sb = getSupabase()
   // faltaEn considera solo empresas activas a propósito: una empresa inactiva no debe verse como un hueco permanente.
-  const [emp, pl] = await Promise.all([
-    sb.from('rrhh_empresas').select('id,nombre').eq('activo', true).order('nombre'),
-    sb.from('rrhh_plantillas_firma').select('empresa_id,nombre').eq('activa', true),
-  ])
-  if (emp.error) return { ok: false, error: emp.error.message }
+  const empresas = empresasDelUsuario
+    .filter(e => e.activo)
+    .map(e => ({ id: e.id, nombre: e.nombre }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+  if (empresas.length === 0) return { ok: true, nombres: [] }
+
+  const db = clienteConAmbito(ambitoVarias(empresas.map(e => e.id)))
+  const pl = await db.tabla('rrhh_plantillas_firma', 'empresa_id,nombre').eq('activa', true)
   if (pl.error) return { ok: false, error: pl.error.message }
 
-  const empresas = (emp.data ?? []) as Array<{ id: string; nombre: string }>
   const nombreEmpresa = new Map(empresas.map(e => [e.id, e.nombre]))
   const porNombre = new Map<string, Set<string>>()
   for (const p of (pl.data ?? []) as Array<{ empresa_id: string; nombre: string }>) {

@@ -23,6 +23,7 @@
 
 import type { TipoAlcance } from './alcance'
 import {
+  puedeAdministrarEvaluaciones,
   puedeGestionarFirmas,
   puedePedirTramites,
   puedeResolverTramites,
@@ -54,6 +55,8 @@ export interface OpcionesMenu {
   tramites?: boolean
   /** Incluye Mis trámites en el menú de gestión: quien `puedePedirTramites` (todos menos el auditor). */
   misTramites?: boolean
+  /** Incluye la entrada Evaluaciones: solo para quien `puedeAdministrarEvaluaciones` (admin_rrhh). */
+  evaluaciones?: boolean
   /** Incluye la bandeja Firmas (en Procesos): solo para quien `puedeGestionarFirmas` (RRHH). */
   firmas?: boolean
   /**
@@ -121,6 +124,7 @@ const AUTOSERVICIO: SeccionMenuRrhh[] = [
     title: 'Expediente',
     items: [
       { clave: 'desempeno', label: 'Mi desempeño', href: `${RAIZ}/desempeno` },
+      { clave: 'mis-evaluaciones', label: 'Mis evaluaciones', href: `${RAIZ}/mis-evaluaciones` },
     ],
   },
   confidencial(),
@@ -169,6 +173,8 @@ function gestion(tipo: Exclude<TipoAlcance, 'propio'>, opciones: OpcionesMenu): 
       title: 'Expediente',
       items: [
         { clave: 'desempeno', label: 'Desempeño', href: `${RAIZ}/desempeno` },
+        // Autoservicio: las evaluaciones 360 que ESTA persona responde. Para todo rol con padrón.
+        { clave: 'mis-evaluaciones', label: 'Mis evaluaciones', href: `${RAIZ}/mis-evaluaciones` },
         { clave: 'archivos',  label: 'Archivos',  href: `${RAIZ}/archivos` },
       ],
     },
@@ -193,6 +199,14 @@ function gestion(tipo: Exclude<TipoAlcance, 'propio'>, opciones: OpcionesMenu): 
     secciones.push({
       title: 'Clima',
       items: [{ clave: 'pulse', label: 'Pulse', href: `${RAIZ}/pulse` }],
+    })
+  }
+
+  // Evaluaciones 360: su propia sección, después de Clima, para no mover nada de lo anterior.
+  if (opciones.evaluaciones) {
+    secciones.push({
+      title: 'Evaluaciones',
+      items: [{ clave: 'evaluaciones', label: 'Evaluaciones', href: `${RAIZ}/evaluaciones` }],
     })
   }
 
@@ -224,7 +238,7 @@ export function alcanceVe(tipo: TipoAlcance, clave: string, opciones: OpcionesMe
 }
 
 /**
- * Las opciones de menú que le tocan a un rol. El layout pasa estas mismas cuatro decisiones como
+ * Las opciones de menú que le tocan a un rol. El layout pasa estas mismas cinco decisiones como
  * props literales; esta función existe para el servidor del buscador, que no tiene layout, y un
  * test fija que ambas dicen lo mismo.
  */
@@ -234,6 +248,7 @@ export function opcionesDeRol(role: RrhhRole): OpcionesMenu {
     pulse: puedeVerResultadosPulse(role),
     tramites: puedeResolverTramites(role),
     misTramites: puedePedirTramites(role),
+    evaluaciones: puedeAdministrarEvaluaciones(role),
     firmas: puedeGestionarFirmas(role),
   }
 }

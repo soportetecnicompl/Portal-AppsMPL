@@ -20,7 +20,7 @@ vi.mock('@/lib/supabase/server', async () => {
   return { getSupabase: () => { m.getSupabase(); return supabaseFalso } }
 })
 vi.mock('next/cache', () => ({ revalidatePath: (...a: unknown[]) => m.revalidar(...a) }))
-vi.mock('@/lib/rrhh/checklist-firmas-server', () => ({ getCatalogoNombres: () => m.catalogo() }))
+vi.mock('@/lib/rrhh/checklist-firmas-server', () => ({ getCatalogoNombres: (...a: unknown[]) => m.catalogo(...a) }))
 vi.mock('@/lib/rrhh/guard', async () => {
   const { buildPerms } = await import('@/lib/rrhh/permissions')
   const { alcanceTodos } = await import('@/lib/rrhh/alcance')
@@ -31,6 +31,7 @@ vi.mock('@/lib/rrhh/guard', async () => {
       perms: buildPerms(m.rol as never),
       alcance: alcanceTodos(),
       ambito: ambitoUna('emp-mpl'),
+      empresas: [{ id: 'emp-mpl', nombre: 'MPL', activo: true }],
     }),
   }
 })

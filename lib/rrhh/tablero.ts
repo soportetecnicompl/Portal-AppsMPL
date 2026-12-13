@@ -20,6 +20,7 @@
 // que pueden discrepar sobre qué se publica.
 
 import { agruparEnTramos, type TramoAusencia } from './calendario'
+import { EVALUACIONES_ANTERIORES_SOLO_LECTURA } from './desempeno'
 
 /** Lo mínimo que el tablero necesita de una ausencia. Subconjunto de `AusenciaConPersona`. */
 export interface AusenciaDeTablero {
@@ -183,7 +184,7 @@ export function pendientesDe(entrada: {
    * (los tests de antes del Pulse) obtiene el mismo tablero de siempre.
    */
   pulse?: readonly { rondaId: string; nombre: string; cierra: string | null }[]
-}): Pendiente[] {
+}, soloLectura: boolean = EVALUACIONES_ANTERIORES_SOLO_LECTURA): Pendiente[] {
   const p: Pendiente[] = []
 
   for (const s of entrada.solicitudes) {
@@ -220,7 +221,8 @@ export function pendientesDe(entrada: {
 
   // Y la autoevaluación tiene una ventana que se cierra sola: cuando la jefatura envía la suya,
   // ya no se puede escribir. Enterarse tarde no es "llegar tarde", es perder el turno.
-  for (const a of entrada.autoevaluaciones) {
+  // Con el flujo anterior en solo lectura nadie puede escribir esa autoevaluación: no se avisa de ella.
+  for (const a of soloLectura ? [] : entrada.autoevaluaciones) {
     p.push({
       clave: `autoevaluacion:${a.evaluacionId}`,
       etiqueta: 'Autoevaluación pendiente',

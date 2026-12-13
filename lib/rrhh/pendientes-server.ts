@@ -5,6 +5,7 @@ import type { TablaConEmpresa } from '@/lib/empresas/tablas'
 import { aplicarAlcance, type Alcance } from '@/lib/rrhh/alcance'
 import { fechaCorta } from '@/lib/formato'
 import { getMisAutoevaluaciones } from '@/lib/rrhh/autoevaluacion-server'
+import { EVALUACIONES_ANTERIORES_SOLO_LECTURA } from '@/lib/rrhh/desempeno'
 import { getContratosPendientesDeFirma } from '@/lib/rrhh/contratos-documento-server'
 import type { ContextoRrhh } from '@/lib/rrhh/guard'
 import { getIncapacidadesDe } from '@/lib/rrhh/incapacidades-server'
@@ -30,12 +31,14 @@ export async function getMisPendientes(
   hoy: string,
 ): Promise<Pendiente[]> {
   const { ambito, alcance } = ctx
+  // Con el flujo anterior en solo lectura no se consulta ni se avisa de sus autoevaluaciones.
+  const soloLectura = EVALUACIONES_ANTERIORES_SOLO_LECTURA
   const [solicitudes, incapacidades, contratos, autoevaluaciones, pulse] = await Promise.all([
     getSolicitudes(ambito, alcance, { employeeId }),
     getIncapacidadesDe(ambito, alcance, employeeId),
     // Sólo el id y la fecha: basta saber que hay algo pendiente, no leer el contrato.
     getContratosPendientesDeFirma(ambito, alcance, employeeId),
-    getMisAutoevaluaciones(ambito, employeeId),
+    soloLectura ? Promise.resolve({ abiertas: [] }) : getMisAutoevaluaciones(ambito, employeeId),
     // Las encuestas Pulse abiertas para su grupo que todavía no respondió.
     getRondasPendientes(ambito, employeeId, hoy).catch((e: unknown) => {
       // Es un aviso opcional: que falle (p. ej. la migración del Pulse sin correr) no tumba la pantalla.
@@ -57,7 +60,7 @@ export async function getMisPendientes(
       nombre: p.ronda.nombre,
       cierra: p.ronda.cierra ? fechaCorta(`${p.ronda.cierra}T12:00:00Z`) : null,
     })),
-  })
+  }, soloLectura)
 }
 
 // ── Por resolver, lo mío y el contador de la campana ──

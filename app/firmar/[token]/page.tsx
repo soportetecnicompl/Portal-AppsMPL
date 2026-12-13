@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { obtenerSolicitudPublica } from '@/lib/firma/firmar'
 import { VentanaFirma } from '@/components/firma/ventana-firma'
 import { VisorPdfPublico } from '@/components/firma/visor-pdf-publico'
+import { IsotipoMpl } from '@/components/logo-mpl'
 
 // Página PÚBLICA (sin sesión), accesible solo con el enlace del correo. El token va en la URL:
 //  · `noindex`: que ningún buscador la guarde;
@@ -24,7 +25,7 @@ export default async function PaginaFirma({ params }: { params: Promise<{ token:
     // Un solo mensaje para todo motivo (inexistente, vencido, usado, anulado, límite): no se
     // confirma nada sobre el enlace.
     return (
-      <main className="min-h-screen flex items-center justify-center p-6">
+      <main className="min-h-screen bg-page flex items-center justify-center p-6">
         <div className="max-w-md text-center space-y-2">
           <h1 className="text-lg font-semibold">Este enlace no es válido o ya fue usado</h1>
           <p className="text-sm text-brand-60">Si necesitas firmar un documento, pide a RRHH que te envíe un enlace nuevo.</p>
@@ -34,11 +35,14 @@ export default async function PaginaFirma({ params }: { params: Promise<{ token:
   }
 
   return (
-    <main className="min-h-screen p-4 md:p-8">
+    <main className="min-h-screen bg-page p-4 md:p-8">
       <div className="mx-auto max-w-6xl space-y-4">
-        <header>
-          <h1 className="text-xl font-semibold">{solicitud.nombre}</h1>
-          <p className="text-sm text-brand-60">Lee el documento y firma al final.</p>
+        <header className="flex items-center gap-3">
+          <IsotipoMpl className="w-9 h-9 text-brand shrink-0" />
+          <div>
+            <h1 className="text-xl font-semibold text-brand-100">{solicitud.nombre}</h1>
+            <p className="text-sm text-brand-60">Lee el documento y firma al final.</p>
+          </div>
         </header>
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
           <div className="h-[60vh] lg:h-[80vh] rounded-md border border-brand-10 overflow-hidden bg-ink-0">

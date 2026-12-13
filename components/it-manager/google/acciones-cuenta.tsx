@@ -28,22 +28,22 @@ function SecretoUnaVez({
   alDescartar: () => void
 }) {
   return (
-    <div className="rounded border border-emerald-200 bg-emerald-50 p-3 text-sm">
-      <p className="font-medium text-emerald-900">{titulo}</p>
-      <ul className="mt-2 space-y-1 font-mono text-emerald-950">
+    <div className="rounded border border-success-150/25 bg-success-10 p-3 text-sm">
+      <p className="font-medium text-success-200">{titulo}</p>
+      <ul className="mt-2 space-y-1 font-mono text-success-200">
         {valores.map(v => <li key={v}>{v}</li>)}
       </ul>
       <button
         type="button"
         onClick={() => void navigator.clipboard?.writeText(valores.join('\n'))}
-        className="mt-2 text-emerald-900 underline"
+        className="mt-2 text-success-200 underline"
       >
         Copiar
       </button>
-      <button type="button" onClick={alDescartar} className="mt-2 ml-3 text-emerald-900 underline">
+      <button type="button" onClick={alDescartar} className="mt-2 ml-3 text-success-200 underline">
         Ya lo copié
       </button>
-      <p className="mt-2 text-xs text-emerald-800">
+      <p className="mt-2 text-xs text-success-200">
         Guardalo ahora: no se vuelve a mostrar. Si se pierde, generá uno nuevo.
       </p>
     </div>
@@ -90,7 +90,7 @@ export function AccionesCuentaGoogle({
   // El candado de §11: una cuenta que es admin en Google no se toca desde el portal.
   if (estado.esAdmin) {
     return (
-      <p className="text-sm text-amber-700">
+      <p className="text-sm text-warning-150">
         Esta cuenta es administrador en Google. Por seguridad, el portal no ejecuta acciones sobre
         ella: hacelo desde admin.google.com.
       </p>
@@ -174,7 +174,7 @@ export function AccionesCuentaGoogle({
     })
   }
 
-  const avisoAlta = aviso && <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded p-2">{aviso}</p>
+  const avisoAlta = aviso && <p className="text-sm text-warning-200 bg-warning-10 border border-warning-150/25 rounded p-2">{aviso}</p>
 
   if (!estado.existe) {
     if (!puede('alta')) return null
@@ -226,7 +226,7 @@ export function AccionesCuentaGoogle({
             </div>
           </div>
         )}
-        {error && <p className="text-sm text-red-700">{error}</p>}
+        {error && <p className="text-sm text-error-150">{error}</p>}
         {avisoAlta}
         {secreto && (
           <SecretoUnaVez titulo={secreto.titulo} valores={secreto.valores} alDescartar={descartarSecreto} />
@@ -275,7 +275,7 @@ export function AccionesCuentaGoogle({
               // Marcada solo si el rol puede liberar: sin ese permiso la casilla ni se ofrece.
               setFormSuspender({ nota: '', liberar: puede('quitar_licencia') })
             }}
-            className="border border-red-200 text-red-700 text-sm px-3 py-1.5 rounded-sm disabled:opacity-40">
+            className="border border-error-100/20 text-error-150 text-sm px-3 py-1.5 rounded-sm disabled:opacity-40">
             Suspender cuenta
           </button>
         )}
@@ -309,7 +309,7 @@ export function AccionesCuentaGoogle({
               // de un secreto y sin valores que mostrar no dibuja nada.
               () => setAviso(`Licencia quitada: ${estado.licencia || estado.skuId}.`),
             )}
-            className="border border-red-200 text-red-700 text-sm px-3 py-1.5 rounded-sm disabled:opacity-40">
+            className="border border-error-100/20 text-error-150 text-sm px-3 py-1.5 rounded-sm disabled:opacity-40">
             Quitar licencia
           </button>
         </div>
@@ -401,7 +401,7 @@ export function AccionesCuentaGoogle({
       )}
 
       {confirmarCierre && puede('cerrar_sesiones') && (
-        <div className="rounded border border-red-200 bg-red-50 p-3 space-y-3 text-sm">
+        <div className="rounded border border-error-100/20 bg-error-10 p-3 space-y-3 text-sm">
           <p className="font-medium">
             Se va a cerrar la sesión de esta persona en todos sus dispositivos.
           </p>
@@ -431,11 +431,11 @@ export function AccionesCuentaGoogle({
                   )
                 },
               )}
-              className="bg-red-700 hover:bg-red-800 text-ink-0 font-semibold px-4 py-2 rounded-sm disabled:opacity-40">
+              className="bg-error-100 hover:bg-error-150 text-ink-0 font-semibold px-4 py-2 rounded-sm disabled:opacity-40">
               Confirmar cierre de sesiones
             </button>
             <button type="button" disabled={pendiente} onClick={() => setConfirmarCierre(false)}
-              className="px-4 py-2 rounded-sm border border-red-200 disabled:opacity-40">
+              className="px-4 py-2 rounded-sm border border-error-100/20 disabled:opacity-40">
               Cancelar
             </button>
           </div>
@@ -454,7 +454,7 @@ export function AccionesCuentaGoogle({
         </p>
       )}
 
-      {error && <p className="text-sm text-red-700">{error}</p>}
+      {error && <p className="text-sm text-error-150">{error}</p>}
       {avisoAlta}
       {secreto && (
         <SecretoUnaVez titulo={secreto.titulo} valores={secreto.valores} alDescartar={descartarSecreto} />

@@ -1,7 +1,6 @@
 import { redirect } from 'next/navigation'
 import { UserX } from 'lucide-react'
 import { miColaboradorId, requireRrhhPerms } from '@/lib/rrhh/guard'
-import { Migaja } from '@/components/migaja'
 
 /**
  * "Mi expediente": la propia ficha, sin pasar por la lista.
@@ -25,7 +24,6 @@ export default async function MiExpedientePage() {
   // vacía o a un notFound que se leería como "tu expediente no existe".
   return (
     <div className="p-6 space-y-5">
-      <Migaja />
       <h1 className="text-title text-brand-100">Mi expediente</h1>
       <div className="bg-ink-0 border border-brand-10 rounded-md p-10 text-center">
         <UserX className="w-6 h-6 text-ink-40 mx-auto mb-3" strokeWidth={1.5} aria-hidden />
