@@ -1,4 +1,5 @@
 import { fechaEnHonduras } from '@/lib/fechas'
+import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { alcanceVe } from '@/lib/rrhh/menu'
@@ -21,7 +22,7 @@ export default async function ProcesosPage({
 }: {
   searchParams: Promise<{ ver?: string }>
 }) {
-  const { alcance, ambito } = await requireRrhhPerms()
+  const { alcance, ambito, perms } = await requireRrhhPerms()
 
   // Un colaborador no tiene procesos de alta y baja que mirar: el suyo lo lleva RRHH con IT, y el
   // de los demás no le corresponde. Con alcance 'propio' esta pantalla mostraba, en el mejor caso,
@@ -60,6 +61,13 @@ export default async function ProcesosPage({
           Cada pestaña dice CUÁNTOS hay detrás. Es la diferencia entre elegir y adivinar: sin el
           número hay que abrir las dos para saber si alguna tiene algo.
         */}
+        <div className="flex flex-wrap items-center gap-3">
+        {perms.role === 'admin_rrhh' && (
+          <Link href="/portales/rrhh/procesos/checklist"
+                className="text-xs font-medium text-brand-100 underline underline-offset-2 hover:text-brand">
+            Checklist de firmas
+          </Link>
+        )}
         <div className="flex flex-wrap gap-1 border border-brand-10 rounded-sm overflow-hidden">
           {FILTROS_PROCESO.map(f => {
             const activo = f === filtro
@@ -80,6 +88,7 @@ export default async function ProcesosPage({
               </a>
             )
           })}
+        </div>
         </div>
       </header>
       <ProcesosView procesos={procesos} hoy={hoy} />
