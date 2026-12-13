@@ -7,7 +7,7 @@ export const ESTADO_META: Record<EstadoReclamo, { label: string; color: string; 
   enviado_aseguradora:      { label: 'Enviado a aseguradora', color: 'text-brand-100', bg: 'bg-brand-10 border-brand-20', dot: 'bg-brand-100' },
   aprobado:                 { label: 'Aprobado', color: 'text-success-150', bg: 'bg-success-10 border-success-150/25', dot: 'bg-success-150' },
   rechazado:                { label: 'Rechazado', color: 'text-error-150', bg: 'bg-error-10 border-error-150/25', dot: 'bg-error-150' },
-  pagado_cerrado:           { label: 'Pagado / Cerrado', color: 'text-ink-60', bg: 'bg-ink-10 border-ink-20', dot: 'bg-ink-40' },
+  pagado_cerrado:           { label: 'Pagado / Cerrado', color: 'text-ink-60', bg: 'bg-ink-10 border-ink-40/30', dot: 'bg-ink-40' },
 }
 
 const TRANSICIONES: Record<EstadoReclamo, EstadoReclamo[]> = {
