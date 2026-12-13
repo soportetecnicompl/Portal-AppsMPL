@@ -9,7 +9,6 @@ import { EditorPlantillas } from '@/components/plantillas/editor-plantilla'
 import { PanelGestores } from '@/components/plantillas/panel-gestores'
 import { PdfSubidos } from '@/components/plantillas/pdf-subidos'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
-import { Migaja } from '@/components/migaja'
 
 /**
  * Las plantillas de texto de RRHH (la hoja de responsabilidad de equipos y las libres).
@@ -29,7 +28,6 @@ export default async function PlantillasPage() {
   if (!puedeGestionarPlantillas(perms.role, gestor)) {
     return (
       <div className="p-4 sm:p-6 space-y-5">
-        <Migaja />
         <EstadoVacio
           icono={ShieldAlert}
           titulo={SIN_PERMISO_PLANTILLAS}
@@ -42,7 +40,6 @@ export default async function PlantillasPage() {
   if (ambito.tipo === 'varias') {
     return (
       <div className="p-4 sm:p-6 space-y-5">
-        <Migaja />
         <EstadoVacio
           icono={Building2}
           titulo="Elige una empresa"
@@ -63,7 +60,6 @@ export default async function PlantillasPage() {
 
   return (
     <div className="p-4 sm:p-6 space-y-5">
-      <Migaja />
       <header>
         <h1 className="text-title text-brand-100">Plantillas</h1>
         <p className="text-sm text-ink-60 mt-1 max-w-2xl">

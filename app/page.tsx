@@ -1,7 +1,8 @@
 import { auth, signIn } from "@/auth"
 import { AuthError } from "next-auth"
 import { redirect } from "next/navigation"
-import { LayoutGrid, AlertTriangle } from "lucide-react"
+import { AlertTriangle } from "lucide-react"
+import { IsotipoMpl } from "@/components/logo-mpl"
 import { AccesoPruebas } from "@/components/auth/acceso-pruebas"
 import { USUARIOS_PRUEBA, accesoPruebasActivo, entornoDelProceso } from "@/lib/auth/acceso-pruebas"
 
@@ -33,7 +34,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-16 h-16 mb-4">
-            <LayoutGrid className="w-12 h-12 text-white" strokeWidth={1.75} aria-hidden />
+            <IsotipoMpl className="w-14 h-14 text-white" />
           </div>
           <h1 className="text-3xl font-bold text-white tracking-tight">Portal MPL</h1>
           <p className="text-white/80 mt-2 text-sm">Acceso interno para colaboradores</p>

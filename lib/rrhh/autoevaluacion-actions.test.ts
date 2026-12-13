@@ -1,5 +1,34 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
+import { MENSAJE_EVALUACIONES_ANTERIORES } from './desempeno'
+
+const m = vi.hoisted(() => ({ guard: vi.fn(), tocaBase: vi.fn(), revalidatePath: vi.fn() }))
+vi.mock('next/cache', () => ({ revalidatePath: m.revalidatePath }))
+vi.mock('./guard', () => ({ requireRrhhPerms: m.guard }))
+vi.mock('@/lib/empresas/cliente', () => ({ clienteConAmbito: (...a: unknown[]) => m.tocaBase('clienteConAmbito', ...a) }))
+vi.mock('@/lib/empresas/guard', () => ({ empresaDelSolicitante: (...a: unknown[]) => m.tocaBase('empresaDelSolicitante', ...a) }))
+vi.mock('./respuestas-evaluacion', () => ({ guardarRespuestaDeEvaluacion: (...a: unknown[]) => m.tocaBase('guardarRespuestaDeEvaluacion', ...a) }))
+vi.mock('./autoevaluacion-server', () => ({ esElEvaluado: (...a: unknown[]) => m.tocaBase('esElEvaluado', ...a) }))
+vi.mock('./politicas', () => ({ getPoliticaAutoevaluacion: (...a: unknown[]) => m.tocaBase('getPoliticaAutoevaluacion', ...a) }))
+vi.mock('./desempeno-server', () => ({ getTodasLasCompetencias: (...a: unknown[]) => m.tocaBase('getTodasLasCompetencias', ...a) }))
+
+describe('el bloqueo de las acciones de autoevaluación vieja', () => {
+  beforeEach(() => {
+    m.tocaBase.mockReset()
+    m.guard.mockReset()
+    m.guard.mockResolvedValue({ email: 'ana@mpl.hn' })
+  })
+
+  it('cada acción de evaluación vieja devuelve el mensaje y no toca la base', async () => {
+    const a = await import('./autoevaluacion-actions')
+    expect(await a.guardarAutoevaluacion('ev1', { competenciaId: 'c1', calificacion: 3 }))
+      .toEqual({ ok: false, error: MENSAJE_EVALUACIONES_ANTERIORES })
+    expect(await a.enviarAutoevaluacion('ev1')).toEqual({ ok: false, error: MENSAJE_EVALUACIONES_ANTERIORES })
+    expect(m.guard).toHaveBeenCalledTimes(2)
+    expect(m.tocaBase).not.toHaveBeenCalled()
+  })
+})
+
 
 /**
  * Propiedades estructurales de la autoevaluación.
@@ -58,6 +87,27 @@ describe('las acciones de autoevaluación', () => {
         if (pos === -1) continue
         expect(guard, `${nombre}: ${escritura} antes del guard`).toBeLessThan(pos)
       }
+    }
+  })
+
+  it('el bloqueo va después del guard y antes de leer la base', () => {
+    // Las dos acciones pasan por `exigirAutoevaluacion`: el bloqueo va dentro, tras requireRrhhPerms y
+    // antes de cualquier lectura, y devuelve la forma `{ ok: false, error }` de ese helper.
+    const c = codigo(fuente.slice(
+      fuente.indexOf('async function exigirAutoevaluacion'),
+      fuente.indexOf('export async function guardarAutoevaluacion'),
+    ))
+    const guard = c.indexOf('await requireRrhhPerms()')
+    const bloqueo = c.indexOf('const bloqueo = bloqueoEvaluacionesAnteriores()')
+    expect(guard).toBeGreaterThan(-1)
+    expect(bloqueo, 'no consulta el bloqueo').toBeGreaterThan(guard)
+    expect(c.slice(bloqueo)).toMatch(/^const bloqueo = bloqueoEvaluacionesAnteriores\(\)\s*\n\s*if \(bloqueo\) return bloqueo/)
+    for (const lectura of ['empresaDelSolicitante(', 'clienteConAmbito(', 'esElEvaluado(', 'getPoliticaAutoevaluacion(']) {
+      expect(bloqueo, `${lectura} antes del bloqueo`).toBeLessThan(c.indexOf(lectura))
+    }
+    // Y las dos acciones lo reciben de ese helper, antes de cualquier otra cosa.
+    for (const nombre of ['guardarAutoevaluacion', 'enviarAutoevaluacion']) {
+      expect(bloque(nombre).trimStart().indexOf('await exigirAutoevaluacion(')).toBeGreaterThan(-1)
     }
   })
 

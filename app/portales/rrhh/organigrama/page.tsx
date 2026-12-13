@@ -4,7 +4,6 @@ import { getLineaDeMando, getPadronOrganigrama } from '@/lib/rrhh/organigrama-se
 import { getDepartamentos } from '@/lib/rrhh/catalogos'
 import { describirAlcance } from '@/lib/rrhh/alcance'
 import { OrganigramaView } from '@/components/rrhh/organigrama-view'
-import { Migaja } from '@/components/migaja'
 
 export default async function OrganigramaPage() {
   const { perms, alcance, ambito } = await requireRrhhPerms()
@@ -23,7 +22,6 @@ export default async function OrganigramaPage() {
 
   return (
     <div className="p-6 space-y-5">
-      <Migaja />
       <header>
         <h1 className="text-title text-brand-100">Organigrama</h1>
         <p className="text-sm text-ink-60 mt-1">

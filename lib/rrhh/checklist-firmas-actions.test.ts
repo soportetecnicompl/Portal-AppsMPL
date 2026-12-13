@@ -22,8 +22,8 @@ vi.mock('@/lib/supabase/server', async () => {
 })
 vi.mock('next/cache', () => ({ revalidatePath: (...a: unknown[]) => m.revalidar(...a) }))
 vi.mock('@/lib/rrhh/checklist-firmas-server', () => ({
-  getCatalogoNombres: () => m.catalogo(),
-  getCatalogoTextos: () => m.textos(),
+  getCatalogoNombres: (...a: unknown[]) => m.catalogo(...a),
+  getCatalogoTextos: (...a: unknown[]) => m.textos(...a),
 }))
 vi.mock('@/lib/rrhh/guard', async () => {
   const { buildPerms } = await import('@/lib/rrhh/permissions')
@@ -35,6 +35,7 @@ vi.mock('@/lib/rrhh/guard', async () => {
       perms: buildPerms(m.rol as never),
       alcance: alcanceTodos(),
       ambito: ambitoUna('emp-mpl'),
+      empresas: [{ id: 'emp-mpl', nombre: 'MPL', activo: true }],
     }),
   }
 })
@@ -121,6 +122,8 @@ describe('crearTareaFirma', () => {
     })
     expect(ins.payload).not.toHaveProperty('updated_at')
     expect(m.revalidar).toHaveBeenCalledWith('/portales/rrhh', 'layout')
+    // El catálogo se consulta con las empresas del usuario que devolvió el guard.
+    expect(m.catalogo).toHaveBeenCalledWith([{ id: 'emp-mpl', nombre: 'MPL', activo: true }])
   })
 
   it('clave repetida (23505) devuelve el mensaje amable', async () => {
@@ -155,6 +158,7 @@ describe('crearTareaFirma con plantilla de texto', () => {
       plantilla_firma_id: null,
     })
     expect(m.catalogo).not.toHaveBeenCalled()
+    expect(m.textos).toHaveBeenCalledWith([{ id: 'emp-mpl', nombre: 'MPL', activo: true }])
   })
 
   it('un código fuera del catálogo se rechaza sin escribir', async () => {

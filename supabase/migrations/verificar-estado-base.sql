@@ -5,7 +5,7 @@
 -- Pegá este archivo entero en el SQL Editor de Supabase y corré. No escribe nada: ni un
 -- insert, ni un alter, ni un create. Se puede correr en producción a cualquier hora.
 --
--- Responde, para las 67 migraciones de supabase/migrations, cuáles están aplicadas en la nube.
+-- Responde, para las 78 migraciones de supabase/migrations, cuáles están aplicadas en la nube.
 -- Hasta ahora eso había que deducirlo abriendo 11 verificadores sueltos, y 23 migraciones no
 -- tenían ninguno: por eso nadie lo hacía, y cada despliegue se planeaba sobre una base en estado
 -- desconocido.
@@ -25,7 +25,7 @@
 -- muestra el resultado del ÚLTIMO select y no muestra los NOTICE, así que de 62 migraciones se
 -- veía una línea. Un verificador que en su entorno real contesta otra cosa no sirve.
 --
--- Ahora es una sola consulta que devuelve 68 filas: las 67 migraciones y un aviso al final.
+-- Ahora es una sola consulta que devuelve 79 filas: las 78 migraciones y un aviso al final.
 --
 -- ── Por qué nada consulta una tabla de frente ──
 --
@@ -136,9 +136,12 @@ from (
     ('20261204000002_rrhh_firma_intentos_fn.sql', 'función rrhh_firma_registrar_intento', (exists (select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='rrhh_firma_registrar_intento'))),
     ('20261204000003_rrhh_documentos_descargo_firmado.sql', 'el CHECK de tipo admite descargo_firmado', (exists (select 1 from pg_constraint where conname='rrhh_documentos_tipo_check' and pg_get_constraintdef(oid) like '%descargo_firmado%'))),
     ('20261205000000_hoja_equipos.sql', 'assets.condicion existe', (exists (select 1 from information_schema.columns where table_schema='public' and table_name='assets' and column_name='condicion'))),
-    ('20261209000000_plantillas_modulo.sql', 'función rrhh_plantilla_nueva_version', (exists (select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='rrhh_plantilla_nueva_version'))),
+    ('20261209000000_plantillas_modulo.sql', 'tabla rrhh_plantillas_gestores', (to_regclass('public.rrhh_plantillas_gestores') is not null)),
     ('20261210000000_checklist_firma_nombre.sql', 'rrhh_plantilla_tareas.plantilla_firma_nombre existe', (exists (select 1 from information_schema.columns where table_schema='public' and table_name='rrhh_plantilla_tareas' and column_name='plantilla_firma_nombre'))),
     ('20261210200000_checklist_firma_texto.sql', 'rrhh_plantilla_tareas.plantilla_firma_tipo existe', (exists (select 1 from information_schema.columns where table_schema='public' and table_name='rrhh_plantilla_tareas' and column_name='plantilla_firma_tipo'))),
+    ('20261211000000_evaluaciones360_banco_ciclos.sql', 'tabla rrhh_eval_asignaciones (la última de las seis)', (to_regclass('public.rrhh_eval_asignaciones') is not null)),
+    ('20261211000001_evaluaciones360_respuestas.sql', 'tabla rrhh_eval_respuestas (Evaluaciones 360, parte 2)', (to_regclass('public.rrhh_eval_respuestas') is not null)),
+    ('20261211000002_evaluaciones360_hacia_abajo_firma.sql', 'rrhh_eval_asignaciones.firmada_el existe (Evaluaciones 360, parte 3a)', (exists (select 1 from information_schema.columns where table_schema='public' and table_name='rrhh_eval_asignaciones' and column_name='firmada_el'))),
     ('20260821000002_rrhh_roles.sql', 'filas de rol sembradas (>= 10)', ((case when to_regclass('public.portal_roles') is not null then (xpath('/row/c/text()', query_to_xml('select count(*) as c from portal_roles where true', false, true, '')))[1]::text::bigint else null end) >= 10)),
     ('20260822000004_rrhh_colaborador_solicita.sql', 'el rol colaborador de RRHH puede solicitar (>= 1)', ((case when to_regclass('public.portal_roles') is not null then (xpath('/row/c/text()', query_to_xml('select count(*) as c from portal_roles where portal_id = ''rrhh'' and key = ''colaborador'' and can_create', false, true, '')))[1]::text::bigint else null end) >= 1)),
     ('20260825000001_rrhh_feriados_moviles.sql', 'feriados móviles cargados (>= 8)', ((case when to_regclass('public.rrhh_feriados') is not null then (xpath('/row/c/text()', query_to_xml('select count(*) as c from rrhh_feriados where tipo = ''movil''', false, true, '')))[1]::text::bigint else null end) >= 8)),

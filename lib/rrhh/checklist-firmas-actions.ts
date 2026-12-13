@@ -4,6 +4,7 @@ import type { Resultado } from '@/lib/firma/emision'
 import { getSupabase } from '@/lib/supabase/server'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { claveDesdeTitulo, validarTareaFirma, type EntradaTareaFirma } from './checklist-firmas'
+import type { Empresa } from '@/lib/empresas/types'
 import { getCatalogoNombres, getCatalogoTextos } from './checklist-firmas-server'
 
 /**
@@ -23,8 +24,8 @@ const NO_EXISTE = 'Esa tarea no existe o no es de firma'
 const mensaje = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** Comprueba que el nombre exista entre las plantillas activas. `null` si está bien. */
-async function errorDeNombre(nombre: string): Promise<string | null> {
-  const cat = await getCatalogoNombres()
+async function errorDeNombre(nombre: string, empresas: Empresa[]): Promise<string | null> {
+  const cat = await getCatalogoNombres(empresas)
   if (!cat.ok) return cat.error
   return cat.nombres.some(n => n.nombre === nombre) ? null : SIN_PLANTILLA
 }
@@ -32,17 +33,18 @@ async function errorDeNombre(nombre: string): Promise<string | null> {
 /** Valida el documento según el tipo y devuelve las columnas a guardar. */
 async function columnasDeDocumento(
   e: EntradaTareaFirma,
+  empresas: Empresa[],
 ): Promise<
   | { ok: true; cols: { plantilla_firma_tipo: string; plantilla_firma_id: null; plantilla_firma_codigo: string | null; plantilla_firma_nombre: string | null } }
   | { ok: false; error: string }
 > {
   if (e.plantillaTipo === 'texto') {
-    const cat = await getCatalogoTextos()
+    const cat = await getCatalogoTextos(empresas)
     if (!cat.ok) return { ok: false, error: cat.error }
     if (!cat.textos.some(t => t.codigo === e.plantillaCodigo)) return { ok: false, error: SIN_TEXTO }
     return { ok: true, cols: { plantilla_firma_tipo: 'texto', plantilla_firma_id: null, plantilla_firma_codigo: e.plantillaCodigo, plantilla_firma_nombre: null } }
   }
-  const falloNombre = await errorDeNombre(e.plantillaNombre)
+  const falloNombre = await errorDeNombre(e.plantillaNombre, empresas)
   if (falloNombre) return { ok: false, error: falloNombre }
   return { ok: true, cols: { plantilla_firma_tipo: 'pdf', plantilla_firma_id: null, plantilla_firma_codigo: null, plantilla_firma_nombre: e.plantillaNombre } }
 }
@@ -70,7 +72,7 @@ export async function crearTareaFirma(entrada: unknown): Promise<Resultado<{ id:
     const clave = claveDesdeTitulo(e.titulo)
     if (!clave) return { ok: false, error: 'El título debe tener al menos una letra o un número.' }
 
-    const doc = await columnasDeDocumento(e)
+    const doc = await columnasDeDocumento(e, ctx.empresas)
     if (!doc.ok) return { ok: false, error: doc.error }
 
     const { data, error } = await getSupabase()
@@ -121,7 +123,7 @@ export async function actualizarTareaFirma(id: string, entrada: unknown): Promis
 
     const falloFila = await errorDeFila(id)
     if (falloFila) return { ok: false, error: falloFila }
-    const doc = await columnasDeDocumento(e)
+    const doc = await columnasDeDocumento(e, ctx.empresas)
     if (!doc.ok) return { ok: false, error: doc.error }
 
     const { error } = await getSupabase()

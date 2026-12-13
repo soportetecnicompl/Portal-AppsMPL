@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import { AlertCircle, Lock } from 'lucide-react'
 import { ITManagerSidebar } from '@/components/it-manager/sidebar'
 import { sidebarColapsado } from '@/lib/sidebar-cookie'
+import { Header } from '@/components/header'
 import { RealtimeProvider } from '@/components/it-manager/realtime-provider'
 import { PermissionProvider } from '@/components/it-manager/permission-context'
 import { requireITManagerPerms } from '@/lib/it-manager/guard'
@@ -53,7 +54,9 @@ export default async function ITManagerLayout({ children }: { children: React.Re
 
   return (
     <PermissionProvider perms={perms}>
-      <div className="flex h-screen overflow-hidden bg-page">
+      <div className="flex flex-col h-screen overflow-hidden bg-page">
+        <Header />
+        <div className="flex flex-1 min-h-0">
         <ITManagerSidebar colapsadoInicial={colapsado} />
         <RealtimeProvider>
           <main className="flex-1 overflow-y-auto flex flex-col">
@@ -72,6 +75,7 @@ export default async function ITManagerLayout({ children }: { children: React.Re
             {children}
           </main>
         </RealtimeProvider>
+        </div>
       </div>
     </PermissionProvider>
   )

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildPerms, componerPerms, esRrhhRole, rolDeClave, ROL_MINIMO, type RrhhRole } from './permissions'
+import { buildPerms, componerPerms, esRrhhRole, rolDeClave, ROL_MINIMO, puedeAdministrarEvaluaciones, type RrhhRole } from './permissions'
 
 const ROLES: RrhhRole[] = ['admin_rrhh', 'analista_rrhh', 'jefatura', 'colaborador', 'auditor']
 
@@ -176,5 +176,15 @@ describe('componerPerms', () => {
 
   it('sin fila, los permisos de código', () => {
     expect(componerPerms('analista_rrhh', null)).toEqual(buildPerms('analista_rrhh'))
+  })
+})
+
+describe('quién administra las evaluaciones 360', () => {
+  it('solo admin_rrhh puede', () => {
+    expect(puedeAdministrarEvaluaciones('admin_rrhh')).toBe(true)
+  })
+
+  it.each(['analista_rrhh', 'jefatura', 'colaborador', 'auditor'] as const)('%s no puede', role => {
+    expect(puedeAdministrarEvaluaciones(role)).toBe(false)
   })
 })

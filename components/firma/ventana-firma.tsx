@@ -79,7 +79,7 @@ export function VentanaFirma({ token, nombreDocumento }: Props) {
         setMetodo(valor)
       }}
       className={`min-h-11 flex-1 px-4 text-sm font-semibold rounded-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-        metodo === valor ? 'bg-brand-hover text-ink-0' : 'bg-brand-10 text-brand-100 hover:bg-brand-20'
+        metodo === valor ? 'bg-accent text-ink-0' : 'bg-brand-10 text-brand-100 hover:bg-brand-20'
       }`}
     >
       {texto}

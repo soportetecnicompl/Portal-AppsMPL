@@ -7,7 +7,6 @@ import { getAnalitica } from '@/lib/rrhh/analitica/analitica-server'
 import { leerParametros } from '@/lib/rrhh/analitica/parametros'
 import { recortarDetalle } from '@/lib/rrhh/analitica/recorte'
 import { AnaliticaView } from '@/components/rrhh/analitica/analitica-view'
-import { Migaja } from '@/components/migaja'
 
 /**
  * El tablero de analítica. Solo lo ven los roles que `puedeVerAnalitica` admite (la misma función
@@ -31,7 +30,6 @@ export default async function AnaliticaPage({
 
   return (
     <div>
-      <div className="px-6 pt-6"><Migaja /></div>
       <h1 className="px-6 pt-2 text-title text-brand-100">Analítica</h1>
       <AnaliticaView datos={datos} pestanaInicial={pestana} aviso={aviso} detalle={detalle} totales={totales} saldosEnError={saldosEnError} />
     </div>

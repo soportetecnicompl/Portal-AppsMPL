@@ -1,7 +1,6 @@
 import { miColaboradorId, requireRrhhPerms } from '@/lib/rrhh/guard'
 import { opcionesGuiadas } from '@/lib/rrhh/permisos-guiado/guiadas-actions'
 import { NuevaSolicitudFlujo } from '@/components/rrhh/permisos/nueva-solicitud-flujo'
-import { Migaja } from '@/components/migaja'
 import { UserX } from 'lucide-react'
 
 /**
@@ -15,7 +14,6 @@ export default async function NuevaSolicitudPage() {
   if ((await miColaboradorId(email)) === null) {
     return (
       <div className="p-4 sm:p-6 space-y-5">
-        <Migaja />
         <h1 className="text-title text-brand-100">Nueva solicitud</h1>
         <div className="bg-ink-0 border border-brand-10 rounded-md p-6 sm:p-10 text-center">
           <UserX className="w-6 h-6 text-ink-40 mx-auto mb-3" strokeWidth={1.5} aria-hidden />
@@ -35,7 +33,6 @@ export default async function NuevaSolicitudPage() {
 
   return (
     <div className="p-4 sm:p-6 space-y-5">
-      <Migaja />
       <h1 className="text-title text-brand-100">Nueva solicitud</h1>
       {opciones.ok ? (
         <NuevaSolicitudFlujo opciones={opciones} />
