@@ -142,6 +142,22 @@ export const TABLAS_CON_EMPRESA = [
   'rrhh_eval_ciclo_preguntas',
   'rrhh_eval_asignaciones',
   'rrhh_eval_respuestas',
+  // Firma electrónica de documentos (PR 3). Las tres entran el día en que se crean, con su
+  // `empresa_id` NOT NULL por 20261204000001_rrhh_firma.sql: plantillas (lo que RRHH sube),
+  // solicitudes (a quién se le pidió firmar) y firmas (la evidencia, que es de solo inserción).
+  // `rrhh_firma_intentos` NO entra: se indexa por IP y no tiene empresa (ver la migración).
+  'rrhh_plantillas_firma',
+  'rrhh_solicitudes_firma',
+  'rrhh_firmas',
+  // Hoja de responsabilidad de equipos: qué equipos cubre cada solicitud de firma. Entra con su
+  // `empresa_id` NOT NULL por 20261205000000_hoja_equipos.sql.
+  'rrhh_solicitud_equipos',
+  // Módulo de plantillas. `rrhh_plantillas_documento` era un catálogo global de texto (una plantilla para
+  // todas las empresas); 20261209000000_plantillas_modulo.sql le dio `empresa_id` NOT NULL y copió cada
+  // versión a cada empresa, así que desde entonces se consulta con ámbito. `rrhh_plantillas_gestores`
+  // (quién puede editar los textos de una empresa) nace con su `empresa_id` NOT NULL.
+  'rrhh_plantillas_documento',
+  'rrhh_plantillas_gestores',
 ] as const
 
 /**
@@ -236,6 +252,12 @@ const IDENTIDAD_DE_LA_TABLA: Record<TablaConEmpresa, Identidad> = {
   rrhh_eval_ciclo_preguntas: ID,
   rrhh_eval_asignaciones: ID,
   rrhh_eval_respuestas: ID,
+  rrhh_plantillas_firma: ID,
+  rrhh_solicitudes_firma: ID,
+  rrhh_firmas: ID,
+  rrhh_solicitud_equipos: ID,
+  rrhh_plantillas_documento: ID,
+  rrhh_plantillas_gestores: ID,
 }
 
 /** La columna por la que se identifica una fila de la tabla, o LANZA si la tabla no tiene una. */

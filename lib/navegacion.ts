@@ -31,6 +31,7 @@ const NOMBRES: Record<string, string> = {
   pulse: 'Pulse',
   'mis-tramites': 'Mis trámites',
   tramites: 'Trámites',
+  firmas: 'Firmas',
   casos: 'Casos',
 }
 

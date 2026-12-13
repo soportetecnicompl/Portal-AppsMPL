@@ -30,6 +30,8 @@ function buildCsp(nonce: string): string {
     `img-src 'self' data: blob: https://lh3.googleusercontent.com ${supabase}`.trim(),
     `font-src 'self'`,
     `connect-src 'self' ${supabase} ${supabaseWs}`.trim(),
+    // Visor de PDF del expediente: iframe con un blob local, no un origen externo.
+    `frame-src 'self' blob:`,
     `frame-ancestors 'none'`,
     `object-src 'none'`,
     `base-uri 'self'`,

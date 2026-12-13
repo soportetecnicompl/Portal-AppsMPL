@@ -14,6 +14,7 @@ vi.mock('@/lib/rrhh/desempeno-actions', () => ({
   firmarEvaluacion: vi.fn(), guardarRespuesta: vi.fn(),
 }))
 vi.mock('@/lib/rrhh/documentos-actions', () => ({ crearUrlSubida: vi.fn(), registrarDocumento: vi.fn() }))
+vi.mock('@/lib/firma/actions', () => ({ crearSolicitudFirma: vi.fn(), reenviarSolicitudFirma: vi.fn() }))
 vi.mock('@/lib/rrhh/procesos-actions', () => ({
   cancelarProceso: vi.fn(), cerrarProceso: vi.fn(), completarTarea: vi.fn(),
   desmarcarTarea: vi.fn(), materializarTickets: vi.fn(),

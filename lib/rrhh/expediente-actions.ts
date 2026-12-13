@@ -5,6 +5,7 @@ import { empresaDelColaborador } from './empresa-del-colaborador'
 import { alcanzaA } from './alcance'
 import { alcanceDeEdicion, sanearContacto, sanearIdentidad } from './autoservicio'
 import { miColaboradorId, requireRrhhPerms } from './guard'
+import { validarCorreoPersonal } from './correo-personal'
 import { crearíaCiclo } from './organigrama'
 import { COLUMNAS_MANDO, type AristaMando } from './types'
 import type { Ambito } from '@/lib/empresas/ambito'
@@ -161,6 +162,33 @@ export async function guardarContacto(
   if ('error' in saneado) return saneado
 
   return escribirExpediente(employeeId, saneado.datos, email)
+}
+
+/**
+ * El correo personal del colaborador (`employees.correo_personal`). **Sólo RRHH.**
+ *
+ * Es a donde se mandan sus accesos, así que NO se deja al autoservicio: quien cambiara ese correo
+ * redirigiría las credenciales de su propia cuenta a un buzón que RRHH no verificó. Por eso pasa por
+ * `exigir` (canEdit + alcance + ámbito) y no por la vía de `guardarContacto`. Se valida contra el
+ * corporativo: no puede ser el mismo buzón. Vive en `employees` y no en el expediente, por eso no
+ * pasa por `escribirExpediente`.
+ */
+export async function guardarCorreoPersonal(employeeId: string, correo: string): Promise<Resultado> {
+  const permitido = await exigir(employeeId)
+  if ('error' in permitido) return permitido
+
+  const db = clienteConAmbito(permitido.ambito)
+  const { data, error: errorLectura } = await db.tabla('employees', 'email').eq('id', employeeId).maybeSingle()
+  if (errorLectura) return { error: errorLectura.message }
+  if (!data) return { error: 'Ese colaborador está fuera de tu alcance' }
+
+  const valido = validarCorreoPersonal(correo, (data as { email: string | null }).email ?? '')
+  if (!valido.ok) return { error: valido.error }
+
+  const errorGuardado = await db.escribir('employees', employeeId, { correo_personal: valido.correo }, 'Ese colaborador')
+  if (errorGuardado) return { error: errorGuardado }
+  revalidar()
+  return { ok: true }
 }
 
 /**

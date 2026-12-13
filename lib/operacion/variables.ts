@@ -146,6 +146,26 @@ export const VARIABLES: readonly Variable[] = [
       'No hay error ni registro: el correo llega, sin enlace.',
   },
   {
+    nombre: 'FIRMA_URL_BASE',
+    origen: 'persona',
+    siFalta: 'degrada',
+    lee: 'lib/firma/server.ts',
+    rompe:
+      'Sin ella RRHH no puede pedir firmas: crear o reenviar una solicitud falla con el nombre de ' +
+      'la variable (a propósito no hay suplente: el enlace es una credencial). Va la URL del portal ' +
+      'completa, con https://.',
+  },
+  {
+    nombre: 'ACCESOS_INCLUIR_ENLACE_PORTAL',
+    origen: 'persona',
+    siFalta: 'opcional',
+    lee: 'lib/it-manager/correo-accesos.ts',
+    rompe:
+      'Apagada por defecto: el correo con los accesos de Google al correo personal sale SIN enlace ' +
+      'al portal. Con el valor exacto «true» lo incluye, tomando la raíz de FIRMA_URL_BASE (si esa ' +
+      'falta o es inválida, el correo sale sin enlace igual).',
+  },
+  {
     nombre: 'VERCEL_PROJECT_PRODUCTION_URL',
     origen: 'plataforma',
     siFalta: 'degrada',
@@ -232,6 +252,48 @@ export const VARIABLES: readonly Variable[] = [
       'propia falta de configuración, con un aviso en la consola.',
   },
 
+  // ── Dashboard de desarrollo ───────────────────────────────────────────────
+  {
+    nombre: 'GITHUB_TOKEN',
+    origen: 'persona',
+    siFalta: 'degrada',
+    lee: 'lib/dashboard-dev/servicio.ts',
+    rompe:
+      'El dashboard de desarrollo (/portales/admin/dashboard) consulta GitHub sin autenticar: con el ' +
+      'límite de 60 peticiones por hora se queda sin datos a la segunda carga, y no puede leer ' +
+      'repositorios privados ni buscar TODO/FIXME por API.',
+  },
+  {
+    nombre: 'REPO_OWNER',
+    origen: 'persona',
+    siFalta: 'opcional',
+    lee: 'lib/dashboard-dev/servicio.ts',
+    rompe: 'El dashboard de desarrollo analiza soportetecnicompl/Portal-AppsMPL, que es el valor por defecto.',
+  },
+  {
+    nombre: 'REPO_NAME',
+    origen: 'persona',
+    siFalta: 'opcional',
+    lee: 'lib/dashboard-dev/servicio.ts',
+    rompe: 'Igual que REPO_OWNER: se usa el repositorio por defecto.',
+  },
+  {
+    nombre: 'AI_API_KEY',
+    origen: 'persona',
+    siFalta: 'opcional',
+    lee: 'lib/dashboard-dev/report/llm.ts',
+    rompe:
+      'El reporte ejecutivo del dashboard se arma con reglas locales en lugar de un modelo de IA. ' +
+      'La pantalla lo avisa, así que no falla en silencio.',
+  },
+  {
+    nombre: 'AI_MODEL',
+    origen: 'persona',
+    siFalta: 'opcional',
+    lee: 'lib/dashboard-dev/report/llm.ts',
+    rompe: 'Se usa el modelo por defecto del reporte ejecutivo (claude-sonnet-5-5).',
+  },
+
   // ── Acceso de pruebas ─────────────────────────────────────────────────────
   {
     nombre: 'ACCESO_PRUEBAS',
@@ -313,6 +375,8 @@ function leerDelProceso(): Record<string, string | undefined> {
     RESEND_API_KEY: process.env.RESEND_API_KEY,
     CORREO_REMITENTE: process.env.CORREO_REMITENTE,
     NEXTAUTH_URL: process.env.NEXTAUTH_URL,
+    FIRMA_URL_BASE: process.env.FIRMA_URL_BASE,
+    ACCESOS_INCLUIR_ENLACE_PORTAL: process.env.ACCESOS_INCLUIR_ENLACE_PORTAL,
     CRON_SECRET: process.env.CRON_SECRET,
     IT_MANAGER_WEBHOOK_URL: process.env.IT_MANAGER_WEBHOOK_URL,
     IT_MANAGER_WEBHOOK_TOKEN: process.env.IT_MANAGER_WEBHOOK_TOKEN,

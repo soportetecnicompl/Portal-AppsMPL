@@ -48,6 +48,20 @@ const config: Config = {
           0: "rgb(var(--black-0) / <alpha-value>)",
         },
         page: "rgb(var(--background-page) / <alpha-value>)",
+        // Dashboard de desarrollo (components/dashboard-dev): paleta propia, oscura por defecto.
+        // Los valores viven en app/globals.css, acotados a .dash-root.
+        dash: {
+          bg: "rgb(var(--dash-bg) / <alpha-value>)",
+          surface: "rgb(var(--dash-surface) / <alpha-value>)",
+          "surface-2": "rgb(var(--dash-surface-2) / <alpha-value>)",
+          line: "rgb(var(--dash-line) / <alpha-value>)",
+          fg: "rgb(var(--dash-fg) / <alpha-value>)",
+          muted: "rgb(var(--dash-muted) / <alpha-value>)",
+          accent: "rgb(var(--dash-accent) / <alpha-value>)",
+          ok: "rgb(var(--dash-ok) / <alpha-value>)",
+          warn: "rgb(var(--dash-warn) / <alpha-value>)",
+          bad: "rgb(var(--dash-bad) / <alpha-value>)",
+        },
         // Semánticos
         error: {
           200: "rgb(var(--error-200) / <alpha-value>)",

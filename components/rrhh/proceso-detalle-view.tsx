@@ -11,6 +11,9 @@ import {
   cancelarProceso, cerrarProceso, completarTarea, desmarcarTarea, materializarTickets,
 } from '@/lib/rrhh/procesos-actions'
 import { Button } from '@/components/ui/button'
+import { TareaSubida } from '@/components/rrhh/tarea-subida'
+import { TareaFirma } from '@/components/firma/tarea-firma'
+import type { UltimaSolicitud } from '@/lib/firma/server'
 
 const CARRIL_META: Record<Carril, { titulo: string; nota: string }> = {
   rrhh: { titulo: 'Carril de Recursos Humanos', nota: 'Contrato, seguridad social, expediente' },
@@ -27,6 +30,8 @@ interface Props {
   proceso: ProcesoDetalle
   puedeEditar: boolean
   puedeAbrirTickets: boolean
+  /** Vista de varias empresas a la vez: ahí no se sube nada. */
+  consolidado: boolean
 }
 
 /**
@@ -36,7 +41,7 @@ interface Props {
  * checklist y un semáforo en el que se puede confiar: una tarea derivada muestra contra qué se
  * midió, una de ticket enlaza a su ticket, y solo la declarativa tiene un botón.
  */
-export function ProcesoDetalleView({ proceso, puedeEditar, puedeAbrirTickets }: Props) {
+export function ProcesoDetalleView({ proceso, puedeEditar, puedeAbrirTickets, consolidado }: Props) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [aviso, setAviso] = useState<{ msg: string; ok: boolean } | null>(null)
@@ -212,6 +217,9 @@ export function ProcesoDetalleView({ proceso, puedeEditar, puedeAbrirTickets }: 
                       tarea={t}
                       cerrado={cerrado}
                       puedeEditar={puedeEditar}
+                      employeeId={proceso.employee_id}
+                      consolidado={consolidado}
+                      solicitudFirma={proceso.solicitudesFirma[t.id]}
                       isPending={isPending}
                       onMarcar={() => correr(() => completarTarea(t.id), `"${t.titulo}" marcada`)}
                       onDesmarcar={() => correr(() => desmarcarTarea(t.id), `"${t.titulo}" desmarcada`)}
@@ -319,11 +327,14 @@ export function ProcesoDetalleView({ proceso, puedeEditar, puedeAbrirTickets }: 
 }
 
 function Tarea({
-  tarea, cerrado, puedeEditar, isPending, onMarcar, onDesmarcar,
+  tarea, cerrado, puedeEditar, employeeId, consolidado, solicitudFirma, isPending, onMarcar, onDesmarcar,
 }: {
   tarea: TareaResuelta & { ticket_numero?: number | null }
   cerrado: boolean
   puedeEditar: boolean
+  employeeId: string
+  consolidado: boolean
+  solicitudFirma: UltimaSolicitud | undefined
   isPending: boolean
   onMarcar: () => void
   onDesmarcar: () => void
@@ -359,6 +370,16 @@ function Tarea({
             <Ticket className="w-3 h-3" strokeWidth={2} aria-hidden />
             Ticket #{tarea.ticket_numero}
           </Link>
+        )}
+        {/* Se cierra subiendo el documento: no hay casilla. Con el proceso cerrado no se sube más. */}
+        {tarea.clase === 'subida' && !(cerrado && tarea.estado !== 'completada') && (
+          <TareaSubida tarea={tarea} employeeId={employeeId}
+            puedeEditar={puedeEditar && !cerrado} consolidado={consolidado} />
+        )}
+        {/* Se cierra cuando la persona firma el enlace del correo: el estado de la solicitud y «Reemitir». */}
+        {tarea.clase === 'firma' && !(cerrado && tarea.estado !== 'completada') && (
+          <TareaFirma tarea={tarea} employeeId={employeeId} solicitud={solicitudFirma}
+            puedeEditar={puedeEditar && !cerrado} consolidado={consolidado} />
         )}
       </span>
 

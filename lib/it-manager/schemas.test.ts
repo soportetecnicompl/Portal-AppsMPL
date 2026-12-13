@@ -215,6 +215,26 @@ describe('equipoCrearSchema', () => {
   })
 })
 
+describe('condición del equipo', () => {
+  const base = { type: 'laptop', brand: 'Dell' }
+
+  it('crear acepta condición válida y null, rechaza una fuera del catálogo', () => {
+    expect(equipoCrearSchema.safeParse({ ...base, condicion: 'usada' }).success).toBe(true)
+    expect(equipoCrearSchema.safeParse({ ...base, condicion: null }).success).toBe(true)
+    expect(equipoCrearSchema.safeParse({ ...base, condicion: 'rota' }).success).toBe(false)
+  })
+
+  it('crear da null por defecto', () => {
+    const r = equipoCrearSchema.safeParse(base)
+    expect(r.success && r.data.condicion).toBeNull()
+  })
+
+  it('editar acepta { condicion } solo', () => {
+    const r = equipoEditarSchema.safeParse({ condicion: 'nueva' })
+    expect(r.success && r.data).toEqual({ condicion: 'nueva' })
+  })
+})
+
 describe('licenciaCrearSchema', () => {
   const licOk = {
     name: 'Zoom', provider: 'Zoom', plan: 'Pro',

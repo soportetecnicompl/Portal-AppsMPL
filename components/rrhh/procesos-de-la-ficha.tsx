@@ -16,6 +16,8 @@ interface Props {
   /** Los procesos que la persona ya tiene abiertos, para enlazarlos en vez de duplicarlos. */
   abiertos: { id: string; tipo: 'onboarding' | 'offboarding' }[]
   puedeIniciar: boolean
+  /** El correo personal que la persona ya tiene guardado, para precargar el campo del onboarding. */
+  correoPersonal?: string
 }
 
 /**
@@ -25,23 +27,35 @@ interface Props {
  * meterle un formulario de proceso la habría obligado a conocer algo que no le toca.
  */
 export function ProcesosDeLaFicha({
-  employeeId, nombre, startDate, activo, hoy, abiertos, puedeIniciar,
+  employeeId, nombre, startDate, activo, hoy, abiertos, puedeIniciar, correoPersonal = '',
 }: Props) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [pidiendoBaja, setPidiendoBaja] = useState(false)
   const [fechaSalida, setFechaSalida] = useState('')
+  const [pidiendoAlta, setPidiendoAlta] = useState(false)
+  const [correo, setCorreo] = useState('')
   const [error, setError] = useState('')
+  // Si el proceso se creó pero alguna firma no salió, NO se navega de inmediato: el aviso se perdería.
+  const [avisos, setAvisos] = useState<string[]>([])
+  const [creado, setCreado] = useState<string | null>(null)
 
   const alta = abiertos.find(p => p.tipo === 'onboarding')
   const baja = abiertos.find(p => p.tipo === 'offboarding')
 
-  function iniciar(tipo: 'onboarding' | 'offboarding', fecha: string | null) {
+  function iniciar(tipo: 'onboarding' | 'offboarding', fecha: string | null, correoPersonal?: string) {
     setError('')
     startTransition(async () => {
-      const r = await iniciarProceso(employeeId, tipo, fecha)
+      const r = await iniciarProceso(employeeId, tipo, fecha, correoPersonal)
       if (!r.ok) { setError(r.error); return }
       setPidiendoBaja(false)
+      setPidiendoAlta(false)
+      if (r.avisos.length > 0) {
+        setAvisos(r.avisos)
+        setCreado(r.id)
+        router.refresh() // la ficha pasa a mostrar el proceso en curso; el aviso se queda en pantalla
+        return
+      }
       router.push(`/portales/rrhh/procesos/${r.id}`)
     })
   }
@@ -66,10 +80,10 @@ export function ProcesosDeLaFicha({
           </Link>
         ))}
 
-        {puedeIniciar && !alta && activo && (
+        {puedeIniciar && !alta && activo && !pidiendoAlta && (
           <button
             disabled={isPending}
-            onClick={() => iniciar('onboarding', startDate)}
+            onClick={() => { setPidiendoAlta(true); setCorreo(correoPersonal); setError('') }}
             className="px-3 py-1.5 rounded-sm border border-brand-20 text-brand-100 hover:bg-brand-10 text-xs font-semibold flex items-center gap-1.5 transition-colors"
           >
             <UserPlus className="w-3.5 h-3.5" strokeWidth={2.5} aria-hidden />
@@ -94,6 +108,36 @@ export function ProcesosDeLaFicha({
         Incremento 5, y también es lo que IT ve en su cola para saber hasta cuándo hacen falta los
         accesos.
       */}
+      {/*
+        El onboarding pide el correo PERSONAL: es a donde se mandan los accesos de quien todavía no
+        puede abrir su buzón corporativo. El servidor lo valida; acá sólo se muestra su error.
+      */}
+      {pidiendoAlta && (
+        <div className="flex flex-wrap items-end gap-2 bg-page border border-brand-10 rounded-sm px-3 py-2.5">
+          <label className="text-xs text-ink-60 basis-full sm:basis-auto sm:min-w-72">
+            <span className="block mb-1 font-medium">Correo personal de {nombre}</span>
+            <input type="email" inputMode="email" autoComplete="off" required value={correo}
+                   onChange={e => setCorreo(e.target.value)} placeholder="nombre@gmail.com"
+                   aria-invalid={error ? true : undefined}
+                   className="w-full min-h-11 px-3 py-2 rounded-sm border border-brand-20 bg-ink-0 text-sm text-ink-100 outline-none focus:border-brand" />
+          </label>
+          <Button
+            className="min-h-11"
+            disabled={isPending || !correo.trim()}
+            onClick={() => iniciar('onboarding', startDate, correo)}
+          >
+            Iniciar el onboarding
+          </Button>
+          <button onClick={() => { setPidiendoAlta(false); setError('') }}
+                  className="min-h-11 px-3 py-2 text-sm text-ink-60 hover:text-ink-100">
+            Cancelar
+          </button>
+          <p className="text-xs text-ink-40 basis-full leading-relaxed">
+            Los accesos del colaborador se envían a este correo, así que no puede ser el corporativo.
+          </p>
+        </div>
+      )}
+
       {pidiendoBaja && (
         <div className="flex flex-wrap items-end gap-2 bg-page border border-brand-10 rounded-sm px-3 py-2.5">
           <label className="text-xs text-ink-60">
@@ -129,6 +173,22 @@ export function ProcesosDeLaFicha({
           Sin fecha de ingreso en el padrón, el onboarding se inicia sin fecha objetivo — y el
           carril de IT no tiene contra qué prepararse. Conviene cargarla primero.
         </p>
+      )}
+
+      {creado && avisos.length > 0 && (
+        <div className="text-xs text-warning-200 bg-warning-10 border border-warning-150/25 rounded-sm px-3 py-2.5 space-y-1.5" role="alert">
+          <p className="font-semibold flex items-start gap-1.5">
+            <TriangleAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
+            El proceso se creó, pero hay firmas que no se pudieron pedir:
+          </p>
+          <ul className="list-disc pl-6 space-y-0.5">
+            {avisos.map(a => <li key={a}>{a}</li>)}
+          </ul>
+          <Link href={`/portales/rrhh/procesos/${creado}`}
+                className="inline-flex items-center gap-1 font-semibold text-brand-100 hover:text-brand-hover min-h-11 md:min-h-0">
+            Ir al proceso y reemitirlas <ArrowRight className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
+          </Link>
+        </div>
       )}
 
       {error && (

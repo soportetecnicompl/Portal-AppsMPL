@@ -43,8 +43,20 @@ export const TIPOS_DOCUMENTO = [
   { valor: 'boleta_incapacidad', label: 'Boleta de incapacidad' },
   { valor: 'amonestacion', label: 'Amonestación' },
   { valor: 'evaluacion', label: 'Evaluación de desempeño' },
+  { valor: 'descargo_firmado', label: 'Documento firmado' },
   { valor: 'otro', label: 'Otro' },
 ] as const
+
+/**
+ * Tipo que SOLO crea el flujo de firma electrónica (inserta la fila directo, con el PDF sellado). No
+ * se ofrece en el selector de subida manual ni lo acepta `registrarDocumento`: un documento subido a
+ * mano no puede hacerse pasar por un documento firmado. Sigue en `TIPOS_DOCUMENTO` porque esa lista
+ * es espejo del CHECK de la base y sirve para ETIQUETAR.
+ */
+export const TIPO_SOLO_FIRMA = 'descargo_firmado'
+
+/** Los tipos que una persona puede elegir al subir un documento a mano. */
+export const TIPOS_DOCUMENTO_MANUAL = TIPOS_DOCUMENTO.filter(t => t.valor !== TIPO_SOLO_FIRMA)
 
 type Resultado = { ok: true } | { ok: false; error: string }
 
@@ -224,4 +236,19 @@ export function textoVencimiento(fechaVencimiento: string | null, hoy: string): 
     return `Vencido hace ${d} ${d === 1 ? 'día' : 'días'}`
   }
   return `Vence en ${dias} ${dias === 1 ? 'día' : 'días'}`
+}
+
+/**
+ * Por qué no se puede subir un documento, o null si se puede. Pura, para que la pantalla no
+ * tenga que adivinar: antes el botón simplemente no aparecía y nadie sabía por qué.
+ * El permiso gana sobre la vista consolidada: sin permiso, cambiar de empresa no arregla nada.
+ */
+export function motivoSubidaBloqueada(p: { puedeEditar: boolean; consolidado: boolean }): string | null {
+  if (!p.puedeEditar) {
+    return 'No tienes permiso para subir documentos al expediente. Pídele a RRHH que te lo habilite.'
+  }
+  if (p.consolidado) {
+    return 'Estás viendo todas las empresas a la vez. Elige una sola empresa en el selector para subir documentos.'
+  }
+  return null
 }

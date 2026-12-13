@@ -38,6 +38,7 @@ describe('las acciones que tocan compensación piden el permiso', () => {
     expect(funciones.map(f => f.nombre)).toEqual([
       'guardarIdentidad',
       'guardarContacto',
+      'guardarCorreoPersonal',
       'guardarDatosBancarios',
       'abrirContrato',
       'registrarMovimiento',

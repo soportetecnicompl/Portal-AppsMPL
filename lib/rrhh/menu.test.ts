@@ -3,7 +3,10 @@ import { readFileSync } from 'node:fs'
 import { menuDeAlcance, alcanceVe, opcionesDeRol, type SeccionMenuRrhh } from './menu'
 import { tipoAlcanceDeRol, type TipoAlcance } from './alcance'
 import { destinoDePortada } from './portada'
-import { puedePedirTramites, puedeResolverTramites, puedeVerResultadosPulse, puedeVerAnalitica, puedeAdministrarEvaluaciones, type RrhhRole } from './permissions'
+import {
+  puedeAdministrarEvaluaciones, puedeGestionarFirmas, puedePedirTramites, puedeResolverTramites, puedeVerResultadosPulse, puedeVerAnalitica,
+  type RrhhRole,
+} from './permissions'
 
 const TIPOS: TipoAlcance[] = ['todos', 'equipo', 'propio']
 
@@ -252,7 +255,7 @@ describe('Trámites en el menú', () => {
   })
 
   it.each(TIPOS)('con todas las opciones, el menú de %s no repite claves ni hrefs y conserva los catálogos', tipo => {
-    const m = menuDeAlcance(tipo, { analitica: true, pulse: true, tramites: true, misTramites: true })
+    const m = menuDeAlcance(tipo, { analitica: true, pulse: true, tramites: true, misTramites: true, firmas: true })
     expect(new Set(claves(m)).size).toBe(claves(m).length)
     expect(new Set(hrefs(m)).size).toBe(hrefs(m).length)
     if (tipo === 'todos') expect(m.find(s => s.title === 'Expediente')!.items.map(i => i.clave)).toContain('catalogos')
@@ -263,6 +266,55 @@ describe('Trámites en el menú', () => {
     expect(alcanceVe('todos', 'tramites', { tramites: true })).toBe(true)
     expect(alcanceVe('todos', 'mis-tramites')).toBe(false)
     expect(alcanceVe('todos', 'mis-tramites', { misTramites: true })).toBe(true)
+  })
+})
+
+describe('Firmas en el menú', () => {
+  it('la bandeja de firmas solo con puedeGestionarFirmas, en Procesos, y nunca en el autoservicio', () => {
+    for (const tipo of TIPOS) expect(claves(menuDeAlcance(tipo))).not.toContain('firmas')
+    expect(claves(menuDeAlcance('equipo', { firmas: puedeGestionarFirmas('jefatura') }))).not.toContain('firmas')
+    expect(claves(menuDeAlcance('todos', { firmas: puedeGestionarFirmas('auditor') }))).not.toContain('firmas')
+    expect(claves(menuDeAlcance('propio', { firmas: true }))).not.toContain('firmas')
+    const procesos = menuDeAlcance('todos', { firmas: puedeGestionarFirmas('admin_rrhh') }).find(s => s.title === 'Procesos')!
+    expect(procesos.items).toEqual([
+      { clave: 'procesos', label: 'Altas y bajas', href: '/portales/rrhh/procesos' },
+      { clave: 'firmas', label: 'Firmas', href: '/portales/rrhh/firmas' },
+    ])
+  })
+
+  it('la deciden los mismos roles que pueden escribir en RRHH: administración y analista', () => {
+    expect(puedeGestionarFirmas('admin_rrhh')).toBe(true)
+    expect(puedeGestionarFirmas('analista_rrhh')).toBe(true)
+    for (const r of ['jefatura', 'colaborador', 'auditor'] as RrhhRole[]) expect(puedeGestionarFirmas(r)).toBe(false)
+  })
+
+  it('alcanceVe respeta la opción: la página redirige a quien no la ve', () => {
+    expect(alcanceVe('todos', 'firmas')).toBe(false)
+    expect(alcanceVe('todos', 'firmas', { firmas: true })).toBe(true)
+  })
+})
+
+describe('Plantillas en el menú', () => {
+  it('aparece solo con la opción, en Procesos justo después de Firmas, y nunca en el autoservicio', () => {
+    for (const tipo of TIPOS) expect(claves(menuDeAlcance(tipo))).not.toContain('plantillas')
+    expect(claves(menuDeAlcance('todos', { plantillas: false }))).not.toContain('plantillas')
+    expect(claves(menuDeAlcance('propio', { plantillas: true }))).not.toContain('plantillas')
+    const procesos = menuDeAlcance('todos', { firmas: true, plantillas: true }).find(s => s.title === 'Procesos')!
+    expect(procesos.items).toEqual([
+      { clave: 'procesos', label: 'Altas y bajas', href: '/portales/rrhh/procesos' },
+      { clave: 'firmas', label: 'Firmas', href: '/portales/rrhh/firmas' },
+      { clave: 'plantillas', label: 'Plantillas', href: '/portales/rrhh/plantillas' },
+    ])
+  })
+
+  it('un gestor habilitado sin Firmas (jefatura de equipo) también la ve', () => {
+    const procesos = menuDeAlcance('equipo', { plantillas: true }).find(s => s.title === 'Procesos')!
+    expect(procesos.items.map(i => i.clave)).toEqual(['procesos', 'plantillas'])
+  })
+
+  it('alcanceVe respeta la opción', () => {
+    expect(alcanceVe('todos', 'plantillas')).toBe(false)
+    expect(alcanceVe('todos', 'plantillas', { plantillas: true })).toBe(true)
   })
 })
 
@@ -403,7 +455,9 @@ describe('las rutas administrativas se defienden solas', () => {
     const s = sinComentarios(readFileSync('app/portales/rrhh/layout.tsx', 'utf8'))
     expect(s).toMatch(/puedePulse=\{puedeVerResultadosPulse\(perms\.role\)\}/)
     const barra = sinComentarios(readFileSync('components/rrhh/sidebar.tsx', 'utf8'))
-    expect(barra).toMatch(/menuDeAlcance\(alcance,\s*\{\s*analitica:\s*puedeAnalitica,\s*pulse:\s*puedePulse,\s*tramites:\s*puedeTramites,\s*misTramites:\s*puedeMisTramites,\s*evaluaciones:\s*puedeEvaluaciones\s*\}\)/)
+    expect(barra).toMatch(/menuDeAlcance\(alcance,\s*\{\s*analitica:\s*puedeAnalitica,\s*pulse:\s*puedePulse,\s*tramites:\s*puedeTramites,\s*misTramites:\s*puedeMisTramites,\s*evaluaciones:\s*puedeEvaluaciones,\s*firmas:\s*puedeFirmas,\s*plantillas:\s*puedePlantillas\s*\}\)/)
+    expect(s).toMatch(/puedeFirmas=\{puedeGestionarFirmas\(perms\.role\)\}/)
+    expect(s).toMatch(/puedePlantillas=\{puedePlantillas\}/)
     expect(s).toMatch(/puedeTramites=\{puedeResolverTramites\(perms\.role\)\}/)
     expect(s).toMatch(/puedeMisTramites=\{puedePedirTramites\(perms\.role\)\}/)
   })
@@ -432,6 +486,7 @@ describe('opcionesDeRol', () => {
         tramites: puedeResolverTramites(r),
         misTramites: puedePedirTramites(r),
         evaluaciones: puedeAdministrarEvaluaciones(r),
+        firmas: puedeGestionarFirmas(r),
       })
     }
   })

@@ -2,6 +2,7 @@
 import { fechaEnHonduras } from '@/lib/fechas'
 import { revalidatePath } from 'next/cache'
 import { alcanzaA } from './alcance'
+import { validarCorreoPersonal } from './correo-personal'
 import { empresaDelColaborador } from './empresa-del-colaborador'
 import { requireRrhhPerms } from './guard'
 import type { Ambito } from '@/lib/empresas/ambito'
@@ -11,6 +12,7 @@ import {
   getPlantilla, getProceso, getProcesoAbierto, getRealidad, getTareas, type Proceso,
 } from './procesos-server'
 import { avisarOnboardingARrhh } from './avisos-server'
+import { crearSolicitudFirma } from '@/lib/firma/actions'
 import type { EstadoLaboral } from './types'
 
 const RUTA = '/portales/rrhh'
@@ -80,11 +82,69 @@ async function asegurarChecklist(
       obligatoria: p.obligatoria,
       bloquea_cierre: p.bloquea_cierre,
       ticket_type: p.ticket_type,
+      tipo_documento: p.tipo_documento,
+      plantilla_firma_id: p.plantilla_firma_id,
     })),
     { onConflict: 'proceso_id,clave', ignoreDuplicates: true },
   )
   if (error) return { ok: false, error: `No se pudo copiar la checklist: ${error}` }
   return { ok: true, agregadas: faltan.length }
+}
+
+/**
+ * Pide la firma de cada tarea de clase `firma` del proceso que todavía no tenga ninguna solicitud.
+ *
+ * Reutiliza `crearSolicitudFirma` —la misma lógica que el botón de la bandeja: permiso, alcance,
+ * plantilla activa por nombre, unicidad y correo— en vez de duplicarla. Esa acción vuelve a pedir el
+ * guard y `canEdit`; para quien inicia el proceso sin ese permiso el resultado es un aviso, no un
+ * fallo.
+ *
+ * ── Nunca falla el proceso ──
+ * El proceso y su checklist ya existen: que falte el correo personal (una baja no lo exige) o que el
+ * correo no salga NO los revierte. Cada problema vuelve como un texto en `avisos`, que la pantalla
+ * muestra, y la tarea queda pendiente con su botón «Reemitir». Solo se piden las que NO tienen
+ * solicitud: reencontrar un proceso abierto no manda un correo nuevo por tarea.
+ */
+async function pedirFirmasDelProceso(
+  ambito: Ambito,
+  employeeId: string,
+  procesoId: string,
+): Promise<string[]> {
+  try {
+    const db = clienteConAmbito(ambito)
+    const { data, error } = await db
+      .tabla('rrhh_proceso_tareas', 'id,titulo,plantilla_firma_id')
+      .eq('proceso_id', procesoId)
+      .eq('clase', 'firma')
+    if (error) return [`No se pudieron leer las tareas de firma: ${error.message}`]
+    const tareas = (data ?? []) as unknown as { id: string; titulo: string; plantilla_firma_id: string | null }[]
+    if (tareas.length === 0) return []
+
+    const { data: previas, error: errorPrevias } = await db
+      .tabla('rrhh_solicitudes_firma', 'proceso_tarea_id')
+      .in('proceso_tarea_id', tareas.map(t => t.id))
+    if (errorPrevias) return [`No se pudieron leer las firmas ya pedidas: ${errorPrevias.message}`]
+    const yaPedidas = new Set(((previas ?? []) as unknown as { proceso_tarea_id: string }[]).map(s => s.proceso_tarea_id))
+
+    const avisos: string[] = []
+    for (const t of tareas.filter(t => !yaPedidas.has(t.id))) {
+      if (!t.plantilla_firma_id) {
+        avisos.push(`"${t.titulo}" no tiene un documento asignado: la firma no se pidió. Revisa la plantilla de tareas.`)
+        continue
+      }
+      try {
+        const r = await crearSolicitudFirma(employeeId, t.plantilla_firma_id, t.id)
+        if (!r.ok) avisos.push(`"${t.titulo}": ${r.error}`)
+      } catch (e) {
+        console.error('[rrhh] no se pudo pedir la firma de una tarea', e)
+        avisos.push(`"${t.titulo}": no se pudo pedir la firma. Usa «Reemitir» en la tarea.`)
+      }
+    }
+    return avisos
+  } catch (e) {
+    console.error('[rrhh] no se pudieron pedir las firmas del proceso', e)
+    return ['No se pudieron pedir las firmas del proceso. Usa «Reemitir» en cada tarea de firma.']
+  }
 }
 
 /**
@@ -95,12 +155,18 @@ async function asegurarChecklist(
  *
  * Si ya hay un proceso abierto del mismo tipo **no crea el segundo**: devuelve el que existe con un
  * aviso. Dos procesos abiertos de la misma cosa son dos semáforos que se contradicen.
+ *
+ * ── El correo personal ──
+ * Un onboarding lo EXIGE (`correoPersonal`): es a donde se mandan los accesos de quien todavía no
+ * puede abrir su buzón corporativo. Se valida y se guarda en `employees.correo_personal` ANTES de
+ * crear nada, así que un correo malo no deja un proceso a medias. Una baja no lo pide.
  */
 export async function iniciarProceso(
   employeeId: string,
   tipo: Proceso['tipo'],
   fechaObjetivo: string | null,
-): Promise<Resultado<{ id: string; yaExistia: boolean }>> {
+  correoPersonal?: string,
+): Promise<Resultado<{ id: string; yaExistia: boolean; avisos: string[] }>> {
   const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
   if (!perms.canCreate) return { ok: false, error: 'No tenés permiso para iniciar procesos' }
@@ -117,13 +183,34 @@ export async function iniciarProceso(
   const colaborador = await empresaDelColaborador(db, employeeId)
   if (!colaborador.ok) return colaborador
 
+  // El correo se VALIDA antes de todo (un correo malo no deja nada a medias), pero se GUARDA recién
+  // cuando se va a crear el proceso: repetir la llamada con un onboarding ya abierto no pisa el
+  // correo que ya estaba.
+  let correoValido: string | null = null
+  if (tipo === 'onboarding') {
+    const { data: fila, error: errorLectura } = await db.tabla('employees', 'email').eq('id', employeeId).maybeSingle()
+    if (errorLectura) return { ok: false, error: errorLectura.message }
+    const corporativo = (fila as { email: string | null } | null)?.email ?? ''
+    const valido = validarCorreoPersonal(correoPersonal ?? '', corporativo)
+    if (!valido.ok) return valido
+    correoValido = valido.correo
+  }
+
   const abierto = await getProcesoAbierto(alcance, ambito, employeeId, tipo)
   if (abierto) {
     // Se completa la checklist igual: si la copia quedó a medias, este es el intento que la cierra.
     const r = await asegurarChecklist(ambito, abierto.empresa_id, abierto.id, tipo)
     if (!r.ok) return r
+    const avisos = await pedirFirmasDelProceso(ambito, employeeId, abierto.id)
     revalidar()
-    return { ok: true, id: abierto.id, yaExistia: true }
+    return { ok: true, id: abierto.id, yaExistia: true, avisos }
+  }
+
+  if (correoValido !== null) {
+    const errorGuardado = await db.escribir(
+      'employees', employeeId, { correo_personal: correoValido }, 'Ese colaborador',
+    )
+    if (errorGuardado) return { ok: false, error: `No se pudo guardar el correo personal: ${errorGuardado}` }
   }
 
   const { data, error } = await db.insertarEnEmpresa('rrhh_procesos', colaborador.empresaId, {
@@ -156,8 +243,11 @@ export async function iniciarProceso(
   // acá no debe tumbarlo, pero tampoco desaparecer en silencio.
   if (errorLog) console.error('[rrhh] no se pudo registrar la actividad', errorLog)
 
+  // Al final: el proceso, su checklist y su bitácora ya están, pase lo que pase con los correos.
+  const avisos = await pedirFirmasDelProceso(ambito, employeeId, id)
+
   revalidar()
-  return { ok: true, id, yaExistia: false }
+  return { ok: true, id, yaExistia: false, avisos }
 }
 
 // ── Materializar los tickets del carril de IT ───────────────────────────────────
@@ -314,6 +404,7 @@ async function tareaDelAlcance(
  * Las otras dos clases se rechazan con el motivo, no con un "no se puede":
  *   derivada → se comprueba contra el inventario; marcarla sería la casilla que miente.
  *   ticket   → se cierra cerrando el ticket en la cola de IT.
+ *   subida   → se cierra subiendo el documento; firma → cuando la persona firma.
  *
  * La base además lo impide para las derivadas (hay un CHECK), así que esto es la puerta y el CHECK
  * es la red — igual que el índice único de los procesos.
@@ -333,6 +424,19 @@ export async function completarTarea(tareaId: string, notas = ''): Promise<Resul
     return {
       ok: false,
       error: `"${ctx.titulo}" se cierra resolviendo su ticket en la cola de IT, no marcándola acá.`,
+    }
+  }
+
+  if (ctx.clase === 'subida') {
+    return {
+      ok: false,
+      error: `"${ctx.titulo}" se cierra subiendo el documento en el expediente de la persona, no marcándola acá.`,
+    }
+  }
+  if (ctx.clase === 'firma') {
+    return {
+      ok: false,
+      error: `"${ctx.titulo}" se cierra cuando la persona firma el documento, no marcándola acá.`,
     }
   }
 

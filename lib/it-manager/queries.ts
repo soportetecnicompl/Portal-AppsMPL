@@ -5,16 +5,29 @@ import { licAnnualCost } from './types'
 import type { Asset, DashboardStats, License } from './types'
 
 /**
+ * Las columnas de `employees` que IT Manager lee: exactamente las de la interfaz `Employee`.
+ *
+ * Lista EXPLÍCITA y no `*`: `employees` tiene columnas que IT no necesita ni debe ver, como
+ * `correo_personal` (a donde RRHH manda las credenciales de quien ingresa). Con `*` cada columna
+ * nueva viajaría al navegador del técnico sin que nadie lo decidiera. Agregar una columna que IT sí
+ * use es agregarla acá y en `Employee`. `lib/rrhh/esquema.test.ts` verifica que esta lista no
+ * incluya lo que las migraciones declaran fuera de IT.
+ */
+export const COLUMNAS_EMPLEADO_IT =
+  'id,first_name,last_name,email,sede,dept,status,start_date,end_date,id_usuario,notes,' +
+  'empresa_id,departamento_id,puesto_id,jefe_id,tipo_contrato,estado_laboral,created_at,updated_at'
+
+/**
  * El padrón que este usuario puede ver.
  *
- * Sigue haciendo `select('*')`, y eso está bien acá por una razón que no es obvia: lo que impide
- * que un técnico de IT vea un salario NO es esta lista de columnas, es que el salario no está en
- * `employees` (vive en `rrhh_contratos`). Esa premisa la verifica `lib/rrhh/esquema.test.ts`.
- * Lo que sí cambia es de qué EMPRESA son las filas.
+ * Lo que impide que un técnico de IT vea un salario es que el salario no está en `employees` (vive
+ * en `rrhh_contratos`; premisa que verifica `lib/rrhh/esquema.test.ts`), y lo que impide que vea el
+ * correo personal es la lista de columnas de arriba. Lo que cambia entre usuarios es de qué EMPRESA
+ * son las filas.
  */
 export async function getEmployees(ambito: Ambito) {
   const db = clienteConAmbito(ambito)
-  const { data } = await db.tabla('employees', '*').order('first_name')
+  const { data } = await db.tabla('employees', COLUMNAS_EMPLEADO_IT).order('first_name')
   return data ?? []
 }
 

@@ -119,6 +119,7 @@ const equipoCampos = {
   parent_id: relacionOpcional,
   anydesk: texto(80),
   it_tag:  texto(80),
+  condicion: z.enum(['nueva', 'buena', 'usada', 'reacondicionada'], { error: 'La condición no es válida' }).nullable(),
   notes:   texto(2000),
 }
 
@@ -133,6 +134,7 @@ export const equipoCrearSchema = z.object(equipoCampos).extend({
   parent_id:      equipoCampos.parent_id.default(null),
   anydesk: equipoCampos.anydesk.default(''),
   it_tag:  equipoCampos.it_tag.default(''),
+  condicion: equipoCampos.condicion.default(null),
   notes:   equipoCampos.notes.default(''),
 })
 

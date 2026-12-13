@@ -230,6 +230,8 @@ Si algún día hubiera que deshacerla de verdad, son cuatro `alter table … dis
 security` y un `grant all … to service_role`. No se deja escrito como reverso porque un archivo
 `reverso-*.sql` en esta carpeta se lee como «esto hay que pegarlo al volver atrás», y acá no.
 
+**Módulo de plantillas (`20261209000000_plantillas_modulo.sql`):** el rollback es solo de código; los datos van hacia adelante y el código viejo nunca escribió esa tabla. Con más de una empresa, revertir el deploy deja la hoja en el estado de la ventana (el código viejo no puede leer el texto por empresa y no se genera ninguna hoja).
+
 ---
 
 ## Lo que el reverso de IT Manager NO recupera

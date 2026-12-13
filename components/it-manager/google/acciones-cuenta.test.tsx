@@ -236,6 +236,46 @@ describe('alta de Google: la diferencia con la ficha se muestra', () => {
   })
 })
 
+/** Task 13: los accesos viajan al correo personal; en pantalla solo aparece la contraseña si no salieron. */
+describe('alta de Google: los accesos al correo personal', () => {
+  beforeEach(() => {
+    correoSugerido.mockResolvedValue({ data: { correo: 'juan.perez@mpl.hn', dominio: 'mpl.hn', ou: '/' } })
+  })
+
+  async function crearCuenta() {
+    const user = userEvent.setup()
+    render(<AccionesCuentaGoogle employeeId="emp-1" estado={SIN_CUENTA} alRefrescar={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: 'Crear cuenta de Google' }))
+    await screen.findByDisplayValue('juan.perez@mpl.hn')
+    await user.click(screen.getByRole('button', { name: 'Crear cuenta' }))
+  }
+
+  it('si salió el correo, dice a dónde y NO muestra ninguna contraseña', async () => {
+    altaGoogle.mockResolvedValue({
+      data: { correo: 'juan.perez@mpl.hn', generada: true, enviadoA: 'j***@gmail.com' },
+    })
+    await crearCuenta()
+
+    const aviso = await screen.findByText(/Los accesos se enviaron a j\*\*\*@gmail\.com/)
+    expect(aviso).toBeTruthy()
+    expect(screen.queryByText('Contraseña temporal')).toBeNull()
+    expect(screen.queryByText(/Guardalo ahora/)).toBeNull()
+  })
+
+  it('si no salió, muestra la contraseña y el motivo', async () => {
+    altaGoogle.mockResolvedValue({
+      data: {
+        correo: 'juan.perez@mpl.hn', generada: true, contrasena: 'Temp-1234-abcd',
+        avisoCorreo: 'El empleado no tiene un correo personal válido cargado en su ficha, así que los accesos no se enviaron.',
+      },
+    })
+    await crearCuenta()
+
+    expect(await screen.findByText('Temp-1234-abcd')).toBeTruthy()
+    expect((await screen.findByText(/correo personal válido/)).textContent).toContain('no se enviaron')
+  })
+})
+
 describe('formulario de contraseña', () => {
   beforeEach(() => {
     resetearGoogle.mockResolvedValue({

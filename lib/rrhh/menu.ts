@@ -24,6 +24,7 @@
 import type { TipoAlcance } from './alcance'
 import {
   puedeAdministrarEvaluaciones,
+  puedeGestionarFirmas,
   puedePedirTramites,
   puedeResolverTramites,
   puedeVerAnalitica,
@@ -56,6 +57,13 @@ export interface OpcionesMenu {
   misTramites?: boolean
   /** Incluye la entrada Evaluaciones: solo para quien `puedeAdministrarEvaluaciones` (admin_rrhh). */
   evaluaciones?: boolean
+  /** Incluye la bandeja Firmas (en Procesos): solo para quien `puedeGestionarFirmas` (RRHH). */
+  firmas?: boolean
+  /**
+   * Incluye Plantillas (en Procesos, tras Firmas): admin_rrhh siempre, otros roles solo si están
+   * habilitados como gestores en la empresa. No sale de `opcionesDeRol` porque depende de una consulta.
+   */
+  plantillas?: boolean
 }
 
 const RAIZ = '/portales/rrhh'
@@ -157,6 +165,8 @@ function gestion(tipo: Exclude<TipoAlcance, 'propio'>, opciones: OpcionesMenu): 
       title: 'Procesos',
       items: [
         { clave: 'procesos', label: 'Altas y bajas', href: `${RAIZ}/procesos` },
+        ...(opciones.firmas ? [{ clave: 'firmas', label: 'Firmas', href: `${RAIZ}/firmas` }] : []),
+        ...(opciones.plantillas ? [{ clave: 'plantillas', label: 'Plantillas', href: `${RAIZ}/plantillas` }] : []),
       ],
     },
     {
@@ -239,5 +249,6 @@ export function opcionesDeRol(role: RrhhRole): OpcionesMenu {
     tramites: puedeResolverTramites(role),
     misTramites: puedePedirTramites(role),
     evaluaciones: puedeAdministrarEvaluaciones(role),
+    firmas: puedeGestionarFirmas(role),
   }
 }

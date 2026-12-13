@@ -2,14 +2,16 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const { requireAccionGoogle, tenantDeEmpresa, crearUsuario, obtenerUsuario, actualizarUsuario,
         generarCodigos, cerrarSesionesGoogleApi, logActivity, empleado, filtroEq, filtroIn,
-        asignarLicencia, quitarLicencia, asignacionesDeTenant, leerAsignacionesOFallar, invalidarCacheDeLicencias } = vi.hoisted(() => ({
+        asignarLicencia, quitarLicencia, asignacionesDeTenant, leerAsignacionesOFallar, invalidarCacheDeLicencias,
+        enviarCorreo, columnasSelect } = vi.hoisted(() => ({
   requireAccionGoogle: vi.fn(), tenantDeEmpresa: vi.fn(), crearUsuario: vi.fn(),
   obtenerUsuario: vi.fn(), actualizarUsuario: vi.fn(), generarCodigos: vi.fn(),
   cerrarSesionesGoogleApi: vi.fn(), logActivity: vi.fn(), empleado: vi.fn(),
   filtroEq: vi.fn(), filtroIn: vi.fn(),
   asignarLicencia: vi.fn(), quitarLicencia: vi.fn(), asignacionesDeTenant: vi.fn(), leerAsignacionesOFallar: vi.fn(),
-  invalidarCacheDeLicencias: vi.fn(),
+  invalidarCacheDeLicencias: vi.fn(), enviarCorreo: vi.fn(), columnasSelect: vi.fn(),
 }))
+vi.mock('@/lib/correo', () => ({ enviarCorreo }))
 
 vi.mock('./google-guard', () => ({ requireAccionGoogle }))
 vi.mock('@/lib/google/licencias-escritura', () => ({ asignarLicencia, quitarLicencia }))
@@ -44,7 +46,8 @@ vi.mock('@/lib/supabase/server', () => ({
       // envoltorio en vez de esta función — pero sobre ESTE mismo doble, así que `filtroEq` y
       // `filtroIn` siguen viendo exactamente la misma llamada y las dos aserciones de aislamiento
       // no cambiaron.
-      select: () => {
+      select: (columnas?: string) => {
+        columnasSelect(columnas)
         const cadena = {
           eq: (col: string, val: unknown) => { filtroEq(col, val); return cadena },
           in: (col: string, vals: unknown) => { filtroIn(col, vals); return cadena },
@@ -104,6 +107,8 @@ beforeEach(() => {
     data: { id: 'emp-1', first_name: 'Ana', last_name: 'Paz', email: '', empresa_id: 'e1' },
   })
   crearUsuario.mockResolvedValue({ primaryEmail: 'ana.paz@mpl.hn' })
+  enviarCorreo.mockResolvedValue({ success: true })
+  delete process.env.ACCESOS_INCLUIR_ENLACE_PORTAL
 })
 
 describe('altaGoogle', () => {
@@ -236,6 +241,191 @@ describe('altaGoogle', () => {
       expect(res.data?.correo).toBe('ana.paz@mpl.hn')
       expect(res.data?.correoFicha).toBeUndefined()
     })
+  })
+})
+
+/**
+ * Task 13: los accesos viajan al correo PERSONAL del empleado. `correo_personal` se lee solo en el
+ * servidor, con una consulta propia, y no vuelve al cliente.
+ */
+describe('altaGoogle: accesos al correo personal', () => {
+  const CON_PERSONAL = {
+    data: {
+      id: 'emp-1', first_name: 'Ana', last_name: 'Paz', email: '', empresa_id: 'e1',
+      correo_personal: 'ana.privada@gmail.com',
+    },
+  }
+  const entrada = { employeeId: 'emp-1', correo: 'ana.paz@mpl.hn' }
+
+  let consoleError: ReturnType<typeof vi.spyOn>
+  let consoleLog: ReturnType<typeof vi.spyOn>
+  /** Todo lo que pudo escribirse o salir a un registro: ninguno puede contener el secreto. */
+  function nadaContiene(secreto: string) {
+    expect(secreto).toBeTruthy()
+    expect(JSON.stringify(logActivity.mock.calls)).not.toContain(secreto)
+    expect(JSON.stringify(consoleError.mock.calls)).not.toContain(secreto)
+    expect(JSON.stringify(consoleLog.mock.calls)).not.toContain(secreto)
+  }
+  beforeEach(() => {
+    empleado.mockResolvedValue(CON_PERSONAL)
+    consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {})
+  })
+
+  it('con el correo enviado: devuelve enviadoA enmascarado y NO la contraseña', async () => {
+    const res = await altaGoogle(entrada)
+
+    expect(res.error).toBeUndefined()
+    expect(res.data?.enviadoA).toBe('a***@gmail.com')
+    expect(res.data?.contrasena).toBeUndefined()
+    expect(res.data?.avisoCorreo).toBeUndefined()
+    expect(res.data?.generada).toBe(true)
+    // El correo completo del empleado nunca vuelve al cliente.
+    expect(JSON.stringify(res)).not.toContain('ana.privada@gmail.com')
+    const pass = crearUsuario.mock.calls[0][1].contrasena
+    nadaContiene(pass)
+    // Y el payload completo que viaja al cliente tampoco la lleva.
+    expect(JSON.stringify(res)).not.toContain(pass)
+  })
+
+  it('la contraseña enviada es la MISMA que se creó en Google, y va al correo personal', async () => {
+    await altaGoogle(entrada)
+
+    const enviado = enviarCorreo.mock.calls[0][0]
+    const enGoogle = crearUsuario.mock.calls[0][1].contrasena
+    expect(enviado.to).toBe('ana.privada@gmail.com')
+    expect(enviado.text).toContain(enGoogle)
+    expect(enviado.text).toContain('ana.paz@mpl.hn')
+    expect(enviado.subject).not.toContain(enGoogle)
+    // Sin interruptor: ningún enlace.
+    expect(enviado.text).not.toMatch(/https?:\/\//)
+  })
+
+  it('el envío ocurre DESPUÉS de crear la cuenta', async () => {
+    await altaGoogle(entrada)
+    expect(crearUsuario.mock.invocationCallOrder[0]).toBeLessThan(enviarCorreo.mock.invocationCallOrder[0])
+  })
+
+  it('si el envío falla: la cuenta queda creada, vuelve la contraseña y el motivo', async () => {
+    enviarCorreo.mockResolvedValue({ error: 'Falta configurar RESEND_API_KEY en el entorno', motivo: 'configuracion' })
+
+    const res = await altaGoogle(entrada)
+
+    expect(crearUsuario).toHaveBeenCalledTimes(1)
+    expect(res.error).toBeUndefined()
+    expect(res.data?.contrasena).toBe(crearUsuario.mock.calls[0][1].contrasena)
+    expect(res.data?.enviadoA).toBeUndefined()
+    expect(res.data?.avisoCorreo).toContain('no está configurado')
+    expect(res.data?.avisoCorreo).not.toContain('RESEND_API_KEY')
+    nadaContiene(res.data!.contrasena!)
+  })
+
+  it('el aviso nunca repite el texto del proveedor, ni la contraseña, ni el correo personal', async () => {
+    enviarCorreo.mockResolvedValue({
+      error: 'Resend rechazó el envío: ana.privada@gmail.com no es válido', motivo: 'solicitud-invalida',
+    })
+
+    const res = await altaGoogle(entrada)
+
+    const aviso = res.data!.avisoCorreo!
+    expect(aviso).toBeTruthy()
+    expect(aviso).not.toContain('ana.privada')
+    expect(aviso).not.toContain('gmail.com')
+    expect(aviso).not.toContain('Resend')
+    expect(aviso).not.toContain(res.data!.contrasena!)
+    expect(JSON.stringify(consoleError.mock.calls)).not.toContain('ana.privada')
+  })
+
+  it('si enviarCorreo lanza una excepción, igual devuelve la contraseña', async () => {
+    enviarCorreo.mockRejectedValue(new Error('boom'))
+
+    const res = await altaGoogle(entrada)
+
+    expect(res.error).toBeUndefined()
+    expect(res.data?.contrasena).toBeTruthy()
+    expect(res.data?.avisoCorreo).toBeTruthy()
+    nadaContiene(res.data!.contrasena!)
+  })
+
+  it('sin correo personal: devuelve la contraseña y un aviso que lo dice, sin enviar', async () => {
+    empleado.mockResolvedValue({ data: { ...CON_PERSONAL.data, correo_personal: null } })
+
+    const res = await altaGoogle(entrada)
+
+    expect(enviarCorreo).not.toHaveBeenCalled()
+    expect(res.data?.contrasena).toHaveLength(16)
+    expect(res.data?.avisoCorreo).toContain('correo personal')
+    nadaContiene(res.data!.contrasena!)
+  })
+
+  it('un correo personal con formato inválido cuenta como "no hay correo personal válido"', async () => {
+    empleado.mockResolvedValue({ data: { ...CON_PERSONAL.data, correo_personal: 'no-es-correo' } })
+
+    const res = await altaGoogle(entrada)
+
+    expect(enviarCorreo).not.toHaveBeenCalled()
+    expect(res.data?.contrasena).toBeTruthy()
+    expect(res.data?.avisoCorreo).toContain('correo personal')
+  })
+
+  it('un correo personal igual a la cuenta nueva no se usa (sería mandarse el acceso a sí mismo)', async () => {
+    empleado.mockResolvedValue({ data: { ...CON_PERSONAL.data, correo_personal: 'Ana.Paz@mpl.hn' } })
+
+    const res = await altaGoogle(entrada)
+
+    expect(enviarCorreo).not.toHaveBeenCalled()
+    expect(res.data?.contrasena).toBeTruthy()
+    expect(res.data?.avisoCorreo).toContain('correo personal')
+  })
+
+  it('si la lectura del correo personal falla, no tumba el alta: contraseña en pantalla', async () => {
+    empleado
+      .mockResolvedValueOnce(CON_PERSONAL)
+      .mockRejectedValueOnce(new Error('db caída'))
+
+    const res = await altaGoogle(entrada)
+
+    expect(res.error).toBeUndefined()
+    expect(res.data?.contrasena).toBeTruthy()
+    expect(res.data?.avisoCorreo).toContain('correo personal')
+  })
+
+  it('la bitácora registra el hecho del envío pero nunca la contraseña ni el correo personal', async () => {
+    const res = await altaGoogle({ ...entrada, contrasena: 'Elegida-123#', cambiarAlIngresar: false })
+
+    expect(res.data?.contrasena).toBeUndefined()
+    const texto = JSON.stringify(logActivity.mock.calls)
+    expect(texto).not.toContain('ana.privada@gmail.com')
+    expect(texto).toContain('correo personal')
+    nadaContiene('Elegida-123#')
+  })
+
+  it('con contraseña escrita y envío fallido: nada se registra y vuelve en pantalla', async () => {
+    enviarCorreo.mockResolvedValue({ error: 'x' })
+    const res = await altaGoogle({ ...entrada, contrasena: 'Elegida-123#' })
+
+    expect(res.data?.contrasena).toBe('Elegida-123#')
+    nadaContiene('Elegida-123#')
+  })
+
+  it('correo_personal se lee con una consulta aparte, acotada al empleado; la de la ficha no lo pide', async () => {
+    await altaGoogle(entrada)
+
+    const columnas = columnasSelect.mock.calls.map(c => String(c[0]))
+    expect(columnas[0]).not.toContain('correo_personal')
+    expect(columnas).toContain('correo_personal')
+    expect(filtroEq).toHaveBeenCalledWith('id', 'emp-1')
+  })
+
+  it('con el interruptor encendido el correo lleva el enlace', async () => {
+    process.env.ACCESOS_INCLUIR_ENLACE_PORTAL = 'true'
+    process.env.FIRMA_URL_BASE = 'https://portal.mpl.hn'
+    try {
+      await altaGoogle(entrada)
+      expect(enviarCorreo.mock.calls[0][0].text).toContain('https://portal.mpl.hn')
+    } finally {
+      delete process.env.FIRMA_URL_BASE
+    }
   })
 })
 

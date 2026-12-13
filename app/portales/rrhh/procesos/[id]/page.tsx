@@ -44,6 +44,7 @@ export default async function ProcesoPage({ params }: { params: Promise<{ id: st
         proceso={proceso}
         puedeEditar={perms.canEdit}
         puedeAbrirTickets={perms.canTicket}
+        consolidado={ambito.tipo === 'varias'}
       />
     </div>
   )
