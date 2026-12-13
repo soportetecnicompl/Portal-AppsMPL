@@ -11,7 +11,7 @@ import { BuscadorProvider, BotonBuscarEscritorio } from '@/components/rrhh/busca
 import { Campana, NotificacionesProvider } from '@/components/rrhh/notificaciones'
 import { contarPendientesDe } from '@/lib/rrhh/pendientes-server'
 import { fechaEnHonduras } from '@/lib/fechas'
-import { puedeGestionarFirmas, puedePedirTramites, puedeResolverTramites, puedeVerAnalitica, puedeVerResultadosPulse } from '@/lib/rrhh/permissions'
+import { puedeAdministrarEvaluaciones, puedeGestionarFirmas, puedePedirTramites, puedeResolverTramites, puedeVerAnalitica, puedeVerResultadosPulse } from '@/lib/rrhh/permissions'
 import { FranjaEmpresa } from '@/components/empresas/franja-empresa'
 import { esGestorDePlantillas } from '@/lib/plantillas/gestores-server'
 import { puedeGestionarPlantillas } from '@/lib/plantillas/permiso'
@@ -85,7 +85,7 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
       <div className="flex flex-col h-dvh overflow-hidden bg-page">
         <Header />
         <div className="flex flex-1 min-h-0">
-        <RrhhSidebar alcance={alcance.tipo} puedeAnalitica={puedeVerAnalitica(perms.role)} puedePulse={puedeVerResultadosPulse(perms.role)} puedeTramites={puedeResolverTramites(perms.role)} puedeMisTramites={puedePedirTramites(perms.role)} puedeFirmas={puedeGestionarFirmas(perms.role)} puedePlantillas={puedePlantillas} colapsadoInicial={colapsado} />
+        <RrhhSidebar alcance={alcance.tipo} puedeAnalitica={puedeVerAnalitica(perms.role)} puedePulse={puedeVerResultadosPulse(perms.role)} puedeTramites={puedeResolverTramites(perms.role)} puedeMisTramites={puedePedirTramites(perms.role)} puedeFirmas={puedeGestionarFirmas(perms.role)} puedeEvaluaciones={puedeAdministrarEvaluaciones(perms.role)} puedePlantillas={puedePlantillas} colapsadoInicial={colapsado} />
         <main className="flex-1 overflow-y-auto flex flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
           {/* Buscar y la campana, solo en el computador: en el celular los reemplaza la barra inferior. */}
           <div className="hidden md:flex justify-end items-center gap-2 px-6 pt-3">

@@ -18,7 +18,7 @@ import type { FilaComparada } from '@/lib/rrhh/autoevaluacion'
  */
 
 export function ComparacionEvaluacion({
-  filas, mayores, velada, autoevaluacionEnviada,
+  filas, mayores, velada, autoevaluacionEnviada, soloLectura = false,
 }: {
   filas: readonly FilaComparada[]
   /** Las competencias donde más difieren. Sale de `mayoresDiferencias`. */
@@ -26,13 +26,17 @@ export function ComparacionEvaluacion({
   /** True cuando la política esconde las notas de la persona hasta enviar la evaluación. */
   velada: boolean
   autoevaluacionEnviada: boolean
+  /** Flujo anterior solo para consulta: «cuando envíes la tuya» ya no es posible. */
+  soloLectura?: boolean
 }) {
   if (velada) {
     return (
       <div className="bg-page border border-brand-10 rounded-sm px-3 py-2.5 flex items-start gap-2">
         <EyeOff className="w-4 h-4 text-ink-40 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
         <p className="text-xs text-ink-60 leading-relaxed">
-          {autoevaluacionEnviada
+          {autoevaluacionEnviada && soloLectura
+            ? 'La autoevaluación de esta persona no se muestra porque la evaluación no se completó en el flujo anterior.'
+            : autoevaluacionEnviada
             ? 'Esta persona ya envió su autoevaluación. Vas a poder verla cuando envíes la tuya: ' +
               'así tu criterio no queda anclado por el de ella.'
             : 'Esta persona todavía no envió su autoevaluación.'}

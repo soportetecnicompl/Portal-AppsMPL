@@ -97,7 +97,7 @@ describe('el cron de avisos de vencimiento (ámbito null)', () => {
     m.getEmpresas.mockResolvedValue([])
 
     await expect(correrAvisosDeVencimiento(HOY, null)).rejects.toThrow(/configuración/)
-    await expect(correrRecordatoriosDeFirma(HOY, null)).rejects.toThrow(/configuración/)
+    await expect(correrRecordatoriosDeFirma(HOY, null, false)).rejects.toThrow(/configuración/)
 
     // No se leyó a nadie, no se mandó nada y no se registró nada: el error sale entero hacia el cron.
     expect(m.enviarCorreo).not.toHaveBeenCalled()
@@ -205,12 +205,12 @@ describe('el cron de avisos de vencimiento (ámbito null)', () => {
     carga('rrhh_evaluaciones', [evaluacion(ANA, 'ev-a')])
 
     fallaElInsert({ message: 'duplicate key', code: '23505' })
-    const duplicada = await correrRecordatoriosDeFirma(HOY, null)
+    const duplicada = await correrRecordatoriosDeFirma(HOY, null, false)
     expect(duplicada.omitidos).toEqual([expect.objectContaining({ motivo: 'ya_avisado' })])
     expect(duplicada.fallidos).toEqual([])
 
     fallaElInsert({ message: 'permission denied', code: '42501' })
-    const fallo = await correrRecordatoriosDeFirma(HOY, null)
+    const fallo = await correrRecordatoriosDeFirma(HOY, null, false)
     expect(fallo.omitidos.filter(o => o.motivo === 'ya_avisado')).toEqual([])
     expect(fallo.fallidos).toHaveLength(1)
     expect(m.enviarCorreo).not.toHaveBeenCalled()
@@ -259,7 +259,7 @@ describe('el recordatorio de firma', () => {
   it('en el cron reserva en la empresa de la persona y acota las evaluaciones al padrón del grupo', async () => {
     carga('rrhh_evaluaciones', [evaluacion(ANA, 'ev-a'), evaluacion(BETO, 'ev-b')])
 
-    const r = await correrRecordatoriosDeFirma(HOY, null)
+    const r = await correrRecordatoriosDeFirma(HOY, null, false)
 
     expect(r.enviados).toBe(2)
     expect(inserts().find(f => f.employee_id === ANA)).toMatchObject({ empresa_id: EMP_A })
@@ -273,10 +273,38 @@ describe('el recordatorio de firma', () => {
     carga('rrhh_evaluaciones', [evaluacion(ANA, 'ev-a'), evaluacion(BETO, 'ev-b')])
 
     // El doble ignora el `in('employee_id')`: la fila de Beto llega, y sin empresa conocida no se reserva.
-    const r = await correrRecordatoriosDeFirma(HOY, ambitoUna(EMP_A))
+    const r = await correrRecordatoriosDeFirma(HOY, ambitoUna(EMP_A), false)
 
     expect(inserts().map(f => f.employee_id)).toEqual([ANA])
     expect(r.fallidos.map(f => f.nombre)).toEqual(['X Y'])
+  })
+})
+
+describe('el recordatorio de firma y el retiro del flujo anterior', () => {
+  const evaluacion = {
+    id: 'ev-a', employee_id: ANA, periodo: '2026-S1', enviada_el: '2026-08-01T10:00:00Z',
+    colaborador: { first_name: 'X', last_name: 'Y', email: 'ev-a@mpl.hn' },
+  }
+
+  it('correrRecordatoriosDeFirma con el flujo anterior en solo lectura no lee la base ni envía correos y devuelve ceros', async () => {
+    carga('rrhh_evaluaciones', [evaluacion])
+
+    // Sin tercer argumento rige la constante real (`true`); con `true` explícito es lo mismo.
+    expect(await correrRecordatoriosDeFirma(HOY, null)).toEqual({ enviados: 0, fallidos: [], omitidos: [], evaluados: 0 })
+    expect(await correrRecordatoriosDeFirma(HOY, ambitoUna(EMP_A), true)).toEqual({ enviados: 0, fallidos: [], omitidos: [], evaluados: 0 })
+
+    expect(m.getEmpresas).not.toHaveBeenCalled()
+    expect(m.enviarCorreo).not.toHaveBeenCalled()
+    expect(doble.anotaciones).toEqual([])
+  })
+
+  it('correrRecordatoriosDeFirma con el flujo anterior activo (constante en false) sigue enviando como antes', async () => {
+    carga('rrhh_evaluaciones', [evaluacion])
+
+    const r = await correrRecordatoriosDeFirma(HOY, null, false)
+
+    expect(r.enviados).toBe(1)
+    expect(m.enviarCorreo).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -326,7 +354,7 @@ describe('el tope de 1000 filas en los avisos ya enviados', () => {
   })
 
   it('el padrón del recordatorio de firma también va paginado y ordenado', async () => {
-    await correrRecordatoriosDeFirma(HOY, null)
+    await correrRecordatoriosDeFirma(HOY, null, false)
 
     const paginas = doble.de('employees', 'select')
     expect(paginas.length).toBeGreaterThan(0)

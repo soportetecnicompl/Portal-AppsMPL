@@ -5,7 +5,7 @@ import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { empresaDelSolicitante } from '@/lib/empresas/guard'
 import { requireRrhhPerms } from './guard'
 import { guardarRespuestaDeEvaluacion } from './respuestas-evaluacion'
-import { ESCALA_MAX, aplicablesA } from './desempeno'
+import { ESCALA_MAX, aplicablesA, bloqueoEvaluacionesAnteriores } from './desempeno'
 import { getTodasLasCompetencias } from './desempeno-server'
 import { getPoliticaAutoevaluacion } from './politicas'
 import { esElEvaluado } from './autoevaluacion-server'
@@ -50,6 +50,8 @@ async function exigirAutoevaluacion(
   | { ok: false; error: string }
 > {
   const { email } = await requireRrhhPerms()
+  const bloqueo = bloqueoEvaluacionesAnteriores()
+  if (bloqueo) return bloqueo
 
   const empresaDeLaPersona = await empresaDelSolicitante(email)
   if (!empresaDeLaPersona) return { ok: false, error: 'No encontramos tu ficha en el padrón' }

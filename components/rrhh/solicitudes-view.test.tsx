@@ -381,3 +381,18 @@ describe('SolicitudesView: el saldo propio no se pudo calcular', () => {
     expect(screen.getAllByText(/días de vacaciones disponibles/)[0]!.textContent).toContain('7')
   })
 })
+
+describe('SolicitudesView: aviso de los correos diarios', () => {
+  it('con las evaluaciones anteriores en solo lectura dice que el recordatorio de firma está apagado', () => {
+    render(<SolicitudesView {...props({ soloLecturaEvaluaciones: true })} />)
+    expect(screen.getByText(/recordatorio de firma de evaluaciones está apagado/)).toBeTruthy()
+    expect(screen.queryByText(/lleva una semana sin firmar su evaluación/)).toBeNull()
+  })
+
+  it('con el flujo anterior activo restaura el texto original del recordatorio', () => {
+    render(<SolicitudesView {...props({ soloLecturaEvaluaciones: false })} />)
+    expect(screen.getByText(
+      /vencimiento— y a quien lleva una semana sin firmar su evaluación\. Corre solo una vez al día;/,
+    )).toBeTruthy()
+  })
+})
