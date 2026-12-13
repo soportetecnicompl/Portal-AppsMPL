@@ -20,11 +20,11 @@ export type TamanoBoton = 'sm' | 'md' | 'lg' | 'tactil'
 
 const BASE =
   'inline-flex items-center justify-center gap-1.5 rounded-sm font-semibold transition-colors ' +
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1 ' +
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 ' +
   'disabled:cursor-not-allowed'
 
 const VARIANTES: Record<VarianteBoton, string> = {
-  primario: 'bg-brand-hover text-ink-0 hover:bg-brand disabled:bg-coral-60 disabled:text-coral-30',
+  primario: 'bg-accent text-ink-0 hover:bg-accent-hover disabled:bg-coral-60 disabled:text-coral-30',
   secundario:
     'bg-ink-0 text-brand-100 border border-brand-20 hover:bg-brand-10 ' +
     'disabled:bg-coral-10 disabled:text-coral-30 disabled:border-coral-30',

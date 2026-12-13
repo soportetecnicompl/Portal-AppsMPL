@@ -4,7 +4,6 @@ import { getColaboradores } from '@/lib/rrhh/queries'
 import { getIncapacidades } from '@/lib/rrhh/incapacidades-server'
 import { getComentariosDeIncapacidades } from '@/lib/rrhh/comentarios-server'
 import { IncapacidadesView } from '@/components/rrhh/incapacidades-view'
-import { Migaja } from '@/components/migaja'
 
 /**
  * Las incapacidades.
@@ -43,7 +42,6 @@ export default async function IncapacidadesPage({
 
   return (
     <div className="p-6 space-y-5">
-      <Migaja />
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-title text-brand-100">Incapacidades</h1>

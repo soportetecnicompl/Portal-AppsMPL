@@ -4,7 +4,6 @@ import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getColaboradores } from '@/lib/rrhh/queries'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { CargaSaldosView } from '@/components/rrhh/carga-saldos-view'
-import { Migaja } from '@/components/migaja'
 
 /**
  * La carga inicial de saldos de vacaciones.
@@ -34,7 +33,6 @@ export default async function CargaSaldosPage() {
 
   return (
     <div className="p-6 space-y-5">
-      <Migaja />
       <header>
         <h1 className="text-title text-brand-100">Carga inicial de saldos</h1>
         <p className="text-sm text-ink-60 mt-1">

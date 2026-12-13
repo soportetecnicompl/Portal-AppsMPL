@@ -9,7 +9,6 @@ import { antiguedad, diasVacacionesPorAntiguedad, textoAntiguedad } from '@/lib/
 import { getComentariosDeSolicitudes } from '@/lib/rrhh/comentarios-server'
 import { viaDeCancelar } from '@/lib/rrhh/permisos-guiado/acciones'
 import { MisVacacionesView } from '@/components/rrhh/mis-vacaciones-view'
-import { Migaja } from '@/components/migaja'
 import { CalendarPlus, UserX } from 'lucide-react'
 
 /**
@@ -35,7 +34,6 @@ export default async function MisVacacionesPage() {
   if (employeeId === null) {
     return (
       <div className="p-6 space-y-5">
-        <Migaja />
         <h1 className="text-title text-brand-100">Vacaciones y Permisos</h1>
         <div className="bg-ink-0 border border-brand-10 rounded-md p-10 text-center">
           <UserX className="w-6 h-6 text-ink-40 mx-auto mb-3" strokeWidth={1.5} aria-hidden />
@@ -82,7 +80,6 @@ export default async function MisVacacionesPage() {
 
   return (
     <div className="p-6 space-y-5">
-      <Migaja />
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
         <h1 className="text-title text-brand-100">Vacaciones y Permisos</h1>

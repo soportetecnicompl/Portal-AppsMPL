@@ -95,7 +95,7 @@ describe('las acciones que tocan compensación piden el permiso', () => {
   const ESCRITURAS = [
     '.upsert(', '.insert(', '.update(', '.delete(',
     '.insertar(', '.insertarEnEmpresa(', '.upsertarEnEmpresa(',
-    '.escribir(', '.borrar(', '.borrarDonde(', '.borrarConCodigo(',
+    '.escribir(', '.borrar(', '.borrarDonde(', '.borrarConCodigo(', '.upsertarDeDerivacion(',
     'escribirExpediente(',
   ]
 

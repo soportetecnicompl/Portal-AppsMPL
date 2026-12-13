@@ -10,7 +10,7 @@ describe('Button', () => {
     render(<Button>Guardar</Button>)
     const b = screen.getByRole('button', { name: 'Guardar' })
     expect(b).toHaveAttribute('type', 'button')
-    expect(b).toHaveClass('bg-brand-hover', 'text-ink-0', 'px-4', 'py-2', 'text-sm', 'rounded-sm', 'font-semibold')
+    expect(b).toHaveClass('bg-accent', 'text-ink-0', 'px-4', 'py-2', 'text-sm', 'rounded-sm', 'font-semibold')
   })
 
   it.each([
@@ -44,7 +44,7 @@ describe('Button', () => {
 
   it('agrega el className de quien lo usa sin perder el suyo', () => {
     render(<Button className="ml-auto">X</Button>)
-    expect(screen.getByRole('button')).toHaveClass('ml-auto', 'bg-brand-hover')
+    expect(screen.getByRole('button')).toHaveClass('ml-auto', 'bg-accent')
   })
 
   it('dispara onClick y se activa con el teclado', async () => {
@@ -107,7 +107,7 @@ describe('Button', () => {
 
   it('tiene un anillo de foco visible', () => {
     render(<Button>X</Button>)
-    expect(screen.getByRole('button')).toHaveClass('focus-visible:ring-2', 'focus-visible:ring-brand')
+    expect(screen.getByRole('button')).toHaveClass('focus-visible:ring-2', 'focus-visible:ring-accent')
   })
 })
 
@@ -119,7 +119,7 @@ describe('clasesBoton', () => {
   })
 
   it('sin argumentos equivale a primario md', () => {
-    expect(clasesBoton()).toContain('bg-brand-hover')
+    expect(clasesBoton()).toContain('bg-accent')
     expect(clasesBoton()).toContain('px-4')
   })
 })

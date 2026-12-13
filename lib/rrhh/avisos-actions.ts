@@ -11,7 +11,8 @@ type Resultado<T = unknown> = ({ ok: true } & T) | { ok: false; error: string }
 
 /**
  * Manda los avisos diarios ahora, a pedido de RRHH: vencimiento de vacaciones y evaluaciones
- * enviadas sin firmar.
+ * enviadas sin firmar (este recordatorio está apagado, devuelve ceros, mientras
+ * `EVALUACIONES_ANTERIORES_SOLO_LECTURA` sea `true`).
  *
  * ── Por qué existe, si ya hay un cron ──
  * Porque el cron depende de que Vercel lo tenga habilitado en el plan, y porque un proceso

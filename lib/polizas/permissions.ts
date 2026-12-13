@@ -17,7 +17,7 @@ export function buildPerms(role: PolizasRole): Perms {
 }
 
 export const ROLE_LABELS: Record<PolizasRole, { label: string; color: string; bg: string }> = {
-  admin:  { label: 'Administrador', color: 'text-red-700',   bg: 'bg-red-50 border-red-200'   },
-  agente: { label: 'Agente',        color: 'text-green-700', bg: 'bg-green-50 border-green-200' },
-  viewer: { label: 'Solo lectura',  color: 'text-gray-600',  bg: 'bg-gray-100 border-gray-200' },
+  admin:  { label: 'Administrador', color: 'text-error-150',   bg: 'bg-error-10 border-error-100/30'   },
+  agente: { label: 'Agente',        color: 'text-success-150', bg: 'bg-success-10 border-success-100/30' },
+  viewer: { label: 'Solo lectura',  color: 'text-ink-60',  bg: 'bg-ink-10 border-ink-40/30' },
 }
