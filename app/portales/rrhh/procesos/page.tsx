@@ -8,7 +8,6 @@ import {
 } from '@/lib/rrhh/procesos'
 import { describirAlcance } from '@/lib/rrhh/alcance'
 import { ProcesosView } from '@/components/rrhh/procesos-view'
-import { Migaja } from '@/components/migaja'
 
 /**
  * Los procesos de alta y baja. Es el semáforo compartido de §4.2 del spec.
@@ -48,7 +47,6 @@ export default async function ProcesosPage({
 
   return (
     <div className="p-6 space-y-5">
-      <Migaja />
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-title text-brand-100">Altas y bajas</h1>

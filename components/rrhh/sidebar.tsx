@@ -1,7 +1,7 @@
 'use client'
 import {
-  Activity, BarChart3, BookUser, CalendarDays, CalendarRange, ClipboardList, FileText, FolderTree, HeartPulse, Inbox, LayoutDashboard,
-  Library, PenLine, FileType2, Network, ShieldAlert, UserCheck, UserCircle, Users, Workflow, type LucideIcon,
+  Activity, BarChart3, BookUser, CalendarDays, CalendarRange, ClipboardCheck, ClipboardList, FileText, FileType2, FolderTree, HeartPulse, Inbox, LayoutDashboard,
+  Library, ListChecks, Network, PenLine, ShieldAlert, UserCheck, UserCircle, Users, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { PortalSidebar, type SeccionMenu } from '@/components/portal-sidebar'
 import { BarraInferiorRrhh } from '@/components/rrhh/barra-inferior'
@@ -36,6 +36,8 @@ const ICONOS: Record<string, LucideIcon> = {
   archivos: Library,
   analitica: BarChart3,
   pulse: Activity,
+  evaluaciones: ClipboardCheck,
+  'mis-evaluaciones': ListChecks,
   'mis-tramites': FileText,
   tramites: Inbox,
   firmas: PenLine,
@@ -54,11 +56,12 @@ export function seccionesDelMenu(p: {
   puedePulse: boolean
   puedeTramites: boolean
   puedeMisTramites: boolean
+  puedeEvaluaciones: boolean
   puedeFirmas: boolean
   puedePlantillas: boolean
 }): SeccionMenu[] {
-  const { alcance, puedeAnalitica, puedePulse, puedeTramites, puedeMisTramites, puedeFirmas, puedePlantillas } = p
-  return menuDeAlcance(alcance, { analitica: puedeAnalitica, pulse: puedePulse, tramites: puedeTramites, misTramites: puedeMisTramites, firmas: puedeFirmas, plantillas: puedePlantillas }).map(s => ({
+  const { alcance, puedeAnalitica, puedePulse, puedeTramites, puedeMisTramites, puedeEvaluaciones, puedeFirmas, puedePlantillas } = p
+  return menuDeAlcance(alcance, { analitica: puedeAnalitica, pulse: puedePulse, tramites: puedeTramites, misTramites: puedeMisTramites, evaluaciones: puedeEvaluaciones, firmas: puedeFirmas, plantillas: puedePlantillas }).map(s => ({
     title: s.title,
     // `?? Users` en vez de `!`: si mañana alguien agrega una entrada al menú y olvida el icono, el
     // menú aparece igual con un icono genérico. Quedarse sin menú por un icono sería absurdo.
@@ -83,6 +86,7 @@ export function RrhhSidebar({
   puedePulse,
   puedeTramites,
   puedeMisTramites,
+  puedeEvaluaciones,
   puedeFirmas,
   puedePlantillas,
   colapsadoInicial,
@@ -92,11 +96,12 @@ export function RrhhSidebar({
   puedePulse: boolean
   puedeTramites: boolean
   puedeMisTramites: boolean
+  puedeEvaluaciones: boolean
   puedeFirmas: boolean
   puedePlantillas: boolean
   colapsadoInicial: boolean
 }) {
-  const secciones = seccionesDelMenu({ alcance, puedeAnalitica, puedePulse, puedeTramites, puedeMisTramites, puedeFirmas, puedePlantillas })
+  const secciones = seccionesDelMenu({ alcance, puedeAnalitica, puedePulse, puedeTramites, puedeMisTramites, puedeEvaluaciones, puedeFirmas, puedePlantillas })
 
   return (
     <>

@@ -8,7 +8,6 @@ import { getVistaAtencion, relacionConCaso, yaDeclaro } from '@/lib/rrhh/casos/c
 import { paraAtender, RUTA_CASOS } from '@/lib/rrhh/casos/tipos'
 import { esUuid } from '@/lib/rrhh/tramites/guard-tramites'
 import { AtencionCaso, DeclararParaAtender } from '@/components/rrhh/casos/atencion-caso'
-import { Migaja } from '@/components/migaja'
 
 export const dynamic = 'force-dynamic'
 
@@ -41,7 +40,6 @@ export default async function AtenderCasoPage({ params }: { params: Promise<{ id
 function Marco({ children }: { children: ReactNode }) {
   return (
     <div className="p-4 sm:p-6 space-y-5">
-      <Migaja />
       <header className="space-y-2">
         <Link href={RUTA_CASOS} className="inline-flex items-center gap-1 min-h-11 md:min-h-0 text-sm text-ink-60 hover:text-brand-100 transition-colors">
           <ChevronLeft className="w-4 h-4" strokeWidth={2} aria-hidden />

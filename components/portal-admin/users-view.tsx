@@ -330,7 +330,7 @@ function UserDetailPanel({
                 quedaba bloqueado en silencio.
               */}
               {sinEmpresasActivas && (
-                <p className="text-xs text-amber-700 mb-3">
+                <p className="text-xs text-warning-150 mb-3">
                   {(user.empresas?.length ?? 0) === 0
                     ? 'Sin empresas asignadas: no puede entrar a Recursos Humanos ni a IT Manager.'
                     : 'Sus empresas asignadas están todas desactivadas: no puede entrar a Recursos Humanos ni a IT Manager.'}
@@ -431,7 +431,7 @@ function BotonBienvenida({ user, disabled, onSent, notificar }: {
         className={`flex items-center gap-2 text-sm font-semibold px-4 py-2 rounded-sm border transition-colors disabled:opacity-50 ${
           yaSeEnvio
             ? 'bg-ink-0 border-brand-10 text-ink-60 hover:border-brand-30'
-            : 'bg-brand-hover hover:bg-brand border-transparent text-ink-0'
+            : 'bg-accent hover:bg-accent-hover border-transparent text-ink-0'
         }`}
       >
         <Mail className="w-4 h-4 flex-shrink-0" strokeWidth={2} aria-hidden />

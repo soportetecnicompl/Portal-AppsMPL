@@ -8,7 +8,7 @@ import { ambitoUna, motivoSinEmpresaActiva, type Ambito } from '@/lib/empresas/a
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { empresaDelSolicitante } from '@/lib/empresas/guard'
 import {
-  ESCALA_MAX, ESCALA_MIN, puedeEnviar, puedeEvaluar, puedeFirmar, validarAmonestacion,
+  ESCALA_MAX, ESCALA_MIN, bloqueoEvaluacionesAnteriores, puedeEnviar, puedeEvaluar, puedeFirmar, validarAmonestacion,
   type TipoAmonestacion,
 } from './desempeno'
 import { getAmonestacion, getEvaluacion } from './desempeno-server'
@@ -61,6 +61,8 @@ export async function crearEvaluacion(datos: {
   periodo: string
 }): Promise<Resultado<{ id: string; yaExistia: boolean }>> {
   const { email, perms, alcance, ambito } = await requireRrhhPerms()
+  const bloqueo = bloqueoEvaluacionesAnteriores()
+  if (bloqueo) return bloqueo
 
   if (!perms.canCreate) return { ok: false, error: 'No tenés permiso para crear evaluaciones' }
   if (!alcanzaA(alcance, datos.employeeId)) {
@@ -132,6 +134,8 @@ export async function guardarRespuesta(
   datos: { competenciaId: string; calificacion: number; comentario?: string },
 ): Promise<Resultado> {
   const { perms, alcance, ambito } = await requireRrhhPerms()
+  const bloqueo = bloqueoEvaluacionesAnteriores()
+  if (bloqueo) return bloqueo
   if (!perms.canCreate) return { ok: false, error: 'No tenés permiso para evaluar' }
 
   const sinEmpresa = motivoSinEmpresaActiva(ambito)
@@ -188,6 +192,8 @@ export async function enviarEvaluacion(
   datos?: { planAccion?: string; comentario?: string },
 ): Promise<Resultado<{ avisoColaborador?: string }>> {
   const { perms, alcance, ambito } = await requireRrhhPerms()
+  const bloqueo = bloqueoEvaluacionesAnteriores()
+  if (bloqueo) return bloqueo
   if (!perms.canCreate) return { ok: false, error: 'No tenés permiso para evaluar' }
 
   const sinEmpresa = motivoSinEmpresaActiva(ambito)
@@ -258,6 +264,8 @@ export async function firmarEvaluacion(
   comentario?: string,
 ): Promise<Resultado> {
   const { email } = await requireRrhhPerms()
+  const bloqueo = bloqueoEvaluacionesAnteriores()
+  if (bloqueo) return bloqueo
 
   // Autoservicio: quien firma es el evaluado, y el ámbito de su sesión es la empresa que tenga activa
   // en la franja, que puede no ser la de su evaluación (o ser el consolidado, que no encontraría
@@ -304,6 +312,8 @@ export async function firmarEvaluacion(
 /** Borra un BORRADOR. Una evaluación enviada o firmada no se borra: ya la vio alguien. */
 export async function eliminarEvaluacion(id: string): Promise<Resultado> {
   const { perms, alcance, ambito } = await requireRrhhPerms()
+  const bloqueo = bloqueoEvaluacionesAnteriores()
+  if (bloqueo) return bloqueo
   if (!perms.canDelete) return { ok: false, error: 'No tenés permiso para borrar evaluaciones' }
 
   const sinEmpresa = motivoSinEmpresaActiva(ambito)

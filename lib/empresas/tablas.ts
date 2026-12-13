@@ -130,6 +130,18 @@ export const TABLAS_CON_EMPRESA = [
   'rrhh_amonestaciones',
   'rrhh_procesos',
   'rrhh_proceso_tareas',
+  // Evaluaciones 360 (parte 1: banco de preguntas y ciclos). Las seis nacen con `empresa_id` NOT NULL
+  // por 20261211000000_evaluaciones360_banco_ciclos.sql, así que entran el día en que se crean: toda
+  // lectura y escritura lleva el ámbito desde el primero. Las versiones, las preguntas del ciclo y las
+  // asignaciones tienen columna PROPIA, no un filtro por el id del padre (misma decisión que
+  // `license_assignments`: ver «El grupo "derivadas" SE DISOLVIÓ» más abajo).
+  'rrhh_eval_secciones',
+  'rrhh_eval_preguntas',
+  'rrhh_eval_pregunta_versiones',
+  'rrhh_eval_ciclos',
+  'rrhh_eval_ciclo_preguntas',
+  'rrhh_eval_asignaciones',
+  'rrhh_eval_respuestas',
   // Firma electrónica de documentos (PR 3). Las tres entran el día en que se crean, con su
   // `empresa_id` NOT NULL por 20261204000001_rrhh_firma.sql: plantillas (lo que RRHH sube),
   // solicitudes (a quién se le pidió firmar) y firmas (la evidencia, que es de solo inserción).
@@ -233,6 +245,13 @@ const IDENTIDAD_DE_LA_TABLA: Record<TablaConEmpresa, Identidad> = {
   rrhh_amonestaciones: ID,
   rrhh_procesos: ID,
   rrhh_proceso_tareas: ID,
+  rrhh_eval_secciones: ID,
+  rrhh_eval_preguntas: ID,
+  rrhh_eval_pregunta_versiones: ID,
+  rrhh_eval_ciclos: ID,
+  rrhh_eval_ciclo_preguntas: ID,
+  rrhh_eval_asignaciones: ID,
+  rrhh_eval_respuestas: ID,
   rrhh_plantillas_firma: ID,
   rrhh_solicitudes_firma: ID,
   rrhh_firmas: ID,

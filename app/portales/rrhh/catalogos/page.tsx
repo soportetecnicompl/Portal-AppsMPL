@@ -18,7 +18,6 @@ import { getPlantillasConstancia } from '@/lib/rrhh/tramites/plantillas-server'
 import { PlantillasConstanciaView } from '@/components/rrhh/tramites/plantillas-constancia-view'
 import { getPreguntasCatalogo } from '@/lib/rrhh/pulse/admin-server'
 import { PreguntasPulseView } from '@/components/rrhh/pulse/preguntas-pulse-view'
-import { Migaja } from '@/components/migaja'
 import { leerCalendariosParaCatalogos } from '@/lib/rrhh/permisos-guiado/calendario-config-server'
 import { CalendarioConfig } from '@/components/rrhh/permisos/calendario-config'
 import { alcanzaAEmpresa } from '@/lib/empresas/ambito'
@@ -124,7 +123,6 @@ export default async function CatalogosPage() {
 
   return (
     <div className="p-6 space-y-5">
-      <Migaja />
       <CatalogosView
         cantidadEmpresas={cantidadEmpresas}
         empresaActiva={empresaActiva}

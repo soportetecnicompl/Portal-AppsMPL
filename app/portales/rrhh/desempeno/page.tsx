@@ -2,13 +2,15 @@ import { fechaEnHonduras } from '@/lib/fechas'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { describirAlcance } from '@/lib/rrhh/alcance'
 import { getColaboradores } from '@/lib/rrhh/queries'
+import Link from 'next/link'
+import { EVALUACIONES_ANTERIORES_SOLO_LECTURA } from '@/lib/rrhh/desempeno'
+import { puedeAdministrarEvaluaciones } from '@/lib/rrhh/permissions'
 import { VENTANA_MESES, getAmonestaciones, getEvaluaciones } from '@/lib/rrhh/desempeno-server'
 import { EvaluacionesView } from '@/components/rrhh/evaluaciones-view'
 import { MiAutoevaluacionView } from '@/components/rrhh/mi-autoevaluacion-view'
 import { getMisAutoevaluaciones } from '@/lib/rrhh/autoevaluacion-server'
 import { getPoliticaAutoevaluacion } from '@/lib/rrhh/politicas'
 import { AmonestacionesView } from '@/components/rrhh/amonestaciones-view'
-import { Migaja } from '@/components/migaja'
 
 /**
  * Desempeño: evaluaciones y disciplina, en dos pestañas.
@@ -47,8 +49,10 @@ export default async function DesempenoPage({
     y no de la URL — y `getMisAutoevaluaciones` vuelve a filtrar por ese id igual: no tiene otro
     alcance que ése. Es una puerta estrecha a un borrador, que en el resto del módulo el
     colaborador no ve; ver el encabezado de ese archivo.
+
+    Con el flujo anterior en solo lectura no se consulta nada: nadie puede escribirlas.
   */
-  const mias = miEmployeeId
+  const mias = !EVALUACIONES_ANTERIORES_SOLO_LECTURA && miEmployeeId
     ? (await getMisAutoevaluaciones(ambito, miEmployeeId)).abiertas
     : []
 
@@ -59,19 +63,24 @@ export default async function DesempenoPage({
   // El permiso no bastaba para verlo: `colaborador` tiene canCreate en true desde el Incremento 2
   // —pide sus propias vacaciones—, así que la condición tiene que mirar el alcance. Quien sí
   // evalúa a otros (una jefatura, RRHH) lo conserva intacto.
-  const puedeCrearEvaluaciones = perms.canCreate && alcance.tipo !== 'propio'
+  //
+  // Con el flujo anterior en solo lectura no se crea nada, sea cual sea el permiso.
+  const puedeCrearEvaluaciones =
+    !EVALUACIONES_ANTERIORES_SOLO_LECTURA && perms.canCreate && alcance.tipo !== 'propio'
 
-  const sinFirmar = evaluaciones.filter(e => e.estado === 'enviada').length
+  // Con el flujo anterior en solo lectura nadie puede firmar: no hay pendiente que señalar en la pestaña.
+  const sinFirmar = EVALUACIONES_ANTERIORES_SOLO_LECTURA
+    ? 0
+    : evaluaciones.filter(e => e.estado === 'enviada').length
   const sinDescargo = amonestaciones.filter(a => !a.descargo).length
 
   const pestanas = [
-    { clave: '', label: 'Evaluaciones', cuenta: evaluaciones.length, pendientes: sinFirmar },
+    { clave: '', label: EVALUACIONES_ANTERIORES_SOLO_LECTURA ? 'Evaluaciones anteriores' : 'Evaluaciones', cuenta: evaluaciones.length, pendientes: sinFirmar },
     { clave: 'disciplina', label: 'Amonestaciones', cuenta: amonestaciones.length, pendientes: sinDescargo },
   ] as const
 
   return (
     <div className="p-6 space-y-5">
-      <Migaja />
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-title text-brand-100">Desempeño</h1>
@@ -116,12 +125,31 @@ export default async function DesempenoPage({
         />
       ) : (
         <>
+          {EVALUACIONES_ANTERIORES_SOLO_LECTURA && (
+            <p className="text-sm text-ink-60 bg-brand-10/40 border border-brand-10 rounded-sm px-4 py-3 leading-relaxed">
+              Las evaluaciones anteriores se conservan solo para consulta. Para evaluar, firmar o hacer tu
+              autoevaluación usa{' '}
+              <Link href="/portales/rrhh/mis-evaluaciones" className="text-brand-100 hover:text-brand-hover font-medium">
+                Mis evaluaciones
+              </Link>
+              .
+              {puedeAdministrarEvaluaciones(perms.role) && (
+                <>
+                  {' '}Para administrar los ciclos ve a{' '}
+                  <Link href="/portales/rrhh/evaluaciones" className="text-brand-100 hover:text-brand-hover font-medium">
+                    Evaluaciones
+                  </Link>
+                  .
+                </>
+              )}
+            </p>
+          )}
           {/*
             La autoevaluación va ARRIBA de la lista y no adentro: es lo único de esta pantalla que
             el colaborador tiene que hacer, y las evaluaciones enviadas de años anteriores lo
-            dejarían enterrado. Sólo aparece si hay alguna abierta.
+            dejarían enterrado. Sólo con el flujo anterior activo, y sólo si hay alguna abierta.
           */}
-          <MiAutoevaluacionView abiertas={mias} />
+          {!EVALUACIONES_ANTERIORES_SOLO_LECTURA && <MiAutoevaluacionView abiertas={mias} />}
           <EvaluacionesView
             evaluaciones={evaluaciones}
             colaboradores={colaboradores.map(c => ({
@@ -131,6 +159,7 @@ export default async function DesempenoPage({
             politicaAuto={politicaAuto}
             puedeCrear={puedeCrearEvaluaciones}
             puedeBorrar={perms.canDelete}
+            soloLectura={EVALUACIONES_ANTERIORES_SOLO_LECTURA}
           />
         </>
       )}

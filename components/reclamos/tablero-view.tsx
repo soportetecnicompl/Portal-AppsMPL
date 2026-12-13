@@ -7,8 +7,10 @@ import { ESTADO_META } from '@/lib/reclamos/estados'
 import { filtrarReclamos, agenteDe, CRITERIOS_VACIOS, SIN_ASIGNAR, LIMITE_RECLAMOS, type CriteriosFiltro, type Orden } from '@/lib/reclamos/filtros'
 import { subtipoRamo, fechaTablero } from '@/lib/reclamos/presentacion'
 import type { Reclamo, ReclamoTipo, EstadoReclamo } from '@/lib/reclamos/types'
+import { CAMPO_PANEL } from '@/components/ui/panel-control'
+import { Insignia } from '@/components/ui/insignia'
 
-const SEL = 'border border-brand-10 rounded-sm px-2.5 py-2 text-sm text-brand-100 bg-ink-0 outline-none focus:border-brand focus:ring-2 focus:ring-brand-10'
+const SEL = CAMPO_PANEL
 
 const ESTADOS: EstadoReclamo[] = [
   'nuevo', 'documentacion_incompleta', 'en_proceso', 'enviado_aseguradora', 'aprobado', 'rechazado', 'pagado_cerrado',
@@ -41,7 +43,7 @@ export function TableroView({ reclamos, tipos }: Props) {
 
   return (
     <div>
-      <div className="bg-ink-0 border border-brand-10 rounded-md p-3 mb-4">
+      <div className="bg-ink-0 border border-brand-10 rounded-md p-3 mb-4 shadow-2">
         <div className="flex flex-wrap gap-2 items-end">
           <label className="flex flex-col gap-1">
             <span className="text-[11px] font-semibold uppercase tracking-wide text-ink-60">Tipo</span>
@@ -117,7 +119,7 @@ export function TableroView({ reclamos, tipos }: Props) {
           {hayFiltros && (
             <button
               onClick={() => setC(CRITERIOS_VACIOS)}
-              className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:text-brand-100 transition-colors"
+              className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:text-brand-100 transition-colors"
             >
               <X className="w-3 h-3" strokeWidth={2} aria-hidden /> Limpiar filtros
             </button>
@@ -138,7 +140,7 @@ export function TableroView({ reclamos, tipos }: Props) {
           <p className="text-sm">Sin reclamos {reclamos.length > 0 ? 'con estos filtros' : 'todavía'}</p>
         </div>
       ) : (
-        <div className="overflow-x-auto bg-ink-0 border border-brand-10 rounded-md">
+        <div className="overflow-x-auto bg-ink-0 border border-brand-10 rounded-md shadow-2">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-[11px] uppercase tracking-wide text-ink-60 border-b border-brand-10">
@@ -160,13 +162,11 @@ export function TableroView({ reclamos, tipos }: Props) {
                   <tr
                     key={r.id}
                     onClick={() => router.push(`/portales/seguros/reclamos/${r.id}`)}
-                    className="border-b border-brand-10/50 last:border-0 hover:bg-brand-10/40 cursor-pointer"
+                    className="border-b border-brand-10/50 last:border-0 hover:bg-accent-10/60 cursor-pointer"
                   >
                     <td className="px-4 py-3 align-top font-mono text-xs font-semibold text-brand-100">{r.numero}</td>
                     <td className="px-4 py-3 align-top">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border border-brand-10 bg-brand-10 text-brand-100 whitespace-nowrap">
-                        {t?.nombre ?? r.tipo_id}
-                      </span>
+                      <Insignia>{t?.nombre ?? r.tipo_id}</Insignia>
                       {(() => {
                         const st = subtipoRamo((r.datos_tipo as { ramo?: unknown }).ramo)
                         return st && <span className="block text-[11px] text-ink-60 mt-0.5 pl-2">{st}</span>

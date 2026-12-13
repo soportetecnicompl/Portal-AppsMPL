@@ -257,11 +257,29 @@ describe('pendientesDe', () => {
    * La autoevaluación tiene una ventana que se cierra sola: cuando la jefatura envía la suya, ya no
    * se puede escribir. Enterarse tarde no es llegar tarde, es perder el turno.
    */
+  it('el tablero no incluye el pendiente de autoevaluación con la constante activa', () => {
+    const entrada = {
+      solicitudes: [sol('s1', 'pendiente')], incapacidades: [], contratos: [],
+      autoevaluaciones: [{ evaluacionId: 'e1', periodo: '2026-S1' }],
+    }
+    // Sin segundo argumento rige la constante real, hoy en `true`.
+    expect(pendientesDe(entrada).map(x => x.clave)).toEqual(['solicitud:s1'])
+    expect(pendientesDe(entrada, true).map(x => x.clave)).toEqual(['solicitud:s1'])
+  })
+
+  it('con la constante apagada lo incluye como antes', () => {
+    const r = pendientesDe({
+      solicitudes: [], incapacidades: [], contratos: [],
+      autoevaluaciones: [{ evaluacionId: 'e1', periodo: '2026-S1' }],
+    }, false)
+    expect(r.map(x => x.clave)).toEqual(['autoevaluacion:e1'])
+  })
+
   it('una autoevaluación abierta espera a la persona y lo dice', () => {
     const r = pendientesDe({
       solicitudes: [], incapacidades: [], contratos: [],
       autoevaluaciones: [{ evaluacionId: 'e1', periodo: '2026-S1' }],
-    })
+    }, false)
     expect(r).toEqual([{
       clave: 'autoevaluacion:e1',
       etiqueta: 'Autoevaluación pendiente',
@@ -276,7 +294,7 @@ describe('pendientesDe', () => {
       incapacidades: [inc('mismo', 'reportada')],
       contratos: [{ contratoId: 'mismo', enviadoEl: '2026-10-01T12:00:00Z' }],
       autoevaluaciones: [{ evaluacionId: 'mismo', periodo: '2026-S1' }],
-    })
+    }, false)
     expect(new Set(r.map(x => x.clave)).size).toBe(4)
   })
 
@@ -326,7 +344,7 @@ describe('pendientesDe — Pulse', () => {
       contratos: [{ contratoId: 'mismo', enviadoEl: '2026-10-01T12:00:00Z' }],
       autoevaluaciones: [{ evaluacionId: 'mismo', periodo: '2026-S1' }],
       pulse: [{ rondaId: 'mismo', nombre: 'Clima', cierra: '2026-10-31' }],
-    })
+    }, false)
     expect(new Set(r.map(x => x.clave)).size).toBe(5)
   })
 })

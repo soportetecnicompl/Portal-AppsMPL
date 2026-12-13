@@ -253,7 +253,7 @@ export function CostsView({ licenses, assignments, empresas }: Props) {
               <button
                 key={t.key}
                 onClick={() => setGroupBy(t.key)}
-                className={`px-3 py-1.5 rounded-sm text-xs font-semibold transition-colors ${groupBy === t.key ? 'bg-brand-hover text-ink-0' : 'bg-ink-10 text-ink-60 hover:bg-brand-10'}`}
+                className={`px-3 py-1.5 rounded-sm text-xs font-semibold transition-colors ${groupBy === t.key ? 'bg-accent text-ink-0' : 'bg-ink-10 text-ink-60 hover:bg-brand-10'}`}
               >
                 {t.label}
               </button>

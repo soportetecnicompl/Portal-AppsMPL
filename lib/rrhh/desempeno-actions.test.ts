@@ -1,5 +1,69 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
+import {
+  bloqueoEvaluacionesAnteriores, EVALUACIONES_ANTERIORES_SOLO_LECTURA, MENSAJE_EVALUACIONES_ANTERIORES,
+} from './desempeno'
+
+// Dobles para el test de comportamiento del bloqueo: cada dependencia que toca la base es un espía,
+// y el test comprueba que ninguno se llamó.
+const m = vi.hoisted(() => ({
+  guard: vi.fn(),
+  tocaBase: vi.fn(),
+  revalidatePath: vi.fn(),
+}))
+vi.mock('next/cache', () => ({ revalidatePath: m.revalidatePath }))
+vi.mock('./guard', () => ({ requireRrhhPerms: m.guard }))
+vi.mock('@/lib/empresas/cliente', () => ({ clienteConAmbito: (...a: unknown[]) => m.tocaBase('clienteConAmbito', ...a) }))
+vi.mock('@/lib/empresas/guard', () => ({ empresaDelSolicitante: (...a: unknown[]) => m.tocaBase('empresaDelSolicitante', ...a) }))
+vi.mock('./desempeno-server', () => ({
+  getEvaluacion: (...a: unknown[]) => m.tocaBase('getEvaluacion', ...a),
+  getAmonestacion: (...a: unknown[]) => m.tocaBase('getAmonestacion', ...a),
+}))
+vi.mock('./empresa-del-colaborador', () => ({ empresaDelColaborador: (...a: unknown[]) => m.tocaBase('empresaDelColaborador', ...a) }))
+vi.mock('./respuestas-evaluacion', () => ({ guardarRespuestaDeEvaluacion: (...a: unknown[]) => m.tocaBase('guardarRespuestaDeEvaluacion', ...a) }))
+vi.mock('./avisos-server', () => ({ avisarEvaluacionEnviada: (...a: unknown[]) => m.tocaBase('avisarEvaluacionEnviada', ...a) }))
+
+describe('bloqueoEvaluacionesAnteriores', () => {
+  it('devuelve el mensaje con la constante activa y null apagada', () => {
+    expect(bloqueoEvaluacionesAnteriores(true)).toEqual({ ok: false, error: MENSAJE_EVALUACIONES_ANTERIORES })
+    expect(bloqueoEvaluacionesAnteriores(false)).toBeNull()
+    expect(MENSAJE_EVALUACIONES_ANTERIORES).toBe(
+      'Esta evaluación pertenece al flujo anterior y ya no se puede modificar. Usa Mis evaluaciones.',
+    )
+    expect(EVALUACIONES_ANTERIORES_SOLO_LECTURA).toBe(true)
+    expect(bloqueoEvaluacionesAnteriores()).toEqual({ ok: false, error: MENSAJE_EVALUACIONES_ANTERIORES })
+  })
+})
+
+describe('el bloqueo de las acciones de evaluación vieja', () => {
+  beforeEach(() => {
+    m.tocaBase.mockReset()
+    m.guard.mockReset()
+    m.guard.mockResolvedValue({
+      email: 'jefa@mpl.hn',
+      perms: { canCreate: true, canEdit: true, canDelete: true },
+      alcance: { tipo: 'todos' },
+      ambito: { tipo: 'una', empresaId: 'emp-mpl' },
+    })
+  })
+
+  it('cada acción de evaluación vieja devuelve el mensaje y no toca la base', async () => {
+    const a = await import('./desempeno-actions')
+    const llamadas: [string, () => Promise<unknown>][] = [
+      ['crearEvaluacion', () => a.crearEvaluacion({ employeeId: 'e1', periodo: '2026-S1' })],
+      ['guardarRespuesta', () => a.guardarRespuesta('ev1', { competenciaId: 'c1', calificacion: 3 })],
+      ['enviarEvaluacion', () => a.enviarEvaluacion('ev1')],
+      ['firmarEvaluacion', () => a.firmarEvaluacion('ev1')],
+      ['eliminarEvaluacion', () => a.eliminarEvaluacion('ev1')],
+    ]
+    for (const [nombre, llamar] of llamadas) {
+      expect(await llamar(), nombre).toEqual({ ok: false, error: MENSAJE_EVALUACIONES_ANTERIORES })
+    }
+    expect(m.guard).toHaveBeenCalledTimes(llamadas.length)
+    expect(m.tocaBase).not.toHaveBeenCalled()
+  })
+})
+
 
 /**
  * Propiedades ESTRUCTURALES de las acciones de desempeño y disciplina.
@@ -51,6 +115,28 @@ describe('las acciones de desempeño', () => {
       if (primerAcceso > -1) {
         expect(guard, `${nombre} toca la base antes del guard`).toBeLessThan(primerAcceso)
       }
+    }
+  })
+
+  it('el bloqueo va después del guard y antes de leer la base', () => {
+    for (const nombre of ['crearEvaluacion', 'guardarRespuesta', 'enviarEvaluacion', 'firmarEvaluacion', 'eliminarEvaluacion']) {
+      const c = codigo(bloque(nombre))
+      const guard = c.indexOf('await requireRrhhPerms()')
+      const bloqueo = c.indexOf('const bloqueo = bloqueoEvaluacionesAnteriores()')
+      expect(guard, `${nombre} no llama al guard`).toBeGreaterThan(-1)
+      expect(bloqueo, `${nombre} no consulta el bloqueo`).toBeGreaterThan(guard)
+      expect(c.slice(bloqueo), `${nombre}: el bloqueo no devuelve`).toMatch(/^const bloqueo = bloqueoEvaluacionesAnteriores\(\)\s*\n\s*if \(bloqueo\) return bloqueo/)
+      for (const lectura of ['getEvaluacion(', 'clienteConAmbito(', 'correoDe(', 'empresaDelSolicitante(', 'getSupabase(']) {
+        const pos = c.indexOf(lectura)
+        if (pos === -1) continue
+        expect(bloqueo, `${nombre}: ${lectura} antes del bloqueo`).toBeLessThan(pos)
+      }
+    }
+  })
+
+  it('las acciones de amonestaciones no consultan el bloqueo', () => {
+    for (const nombre of ['registrarAmonestacion', 'registrarDescargo', 'eliminarAmonestacion']) {
+      expect(bloque(nombre), `${nombre} no puede bloquearse`).not.toContain('bloqueoEvaluacionesAnteriores')
     }
   })
 

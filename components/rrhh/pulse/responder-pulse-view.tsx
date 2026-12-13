@@ -25,7 +25,7 @@ const ESCALA = [1, 2, 3, 4, 5]
 const ENPS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 const INP = 'w-full px-2.5 py-1.5 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand'
 const OPCION = 'w-9 h-9 inline-flex items-center justify-center rounded-sm border text-sm cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-brand'
-const OPCION_ELEGIDA = 'bg-brand-hover text-ink-0 border-brand-hover'
+const OPCION_ELEGIDA = 'bg-accent text-ink-0 border-accent'
 const OPCION_LIBRE = 'bg-ink-0 text-ink-100 border-brand-20 hover:bg-brand-10'
 
 const MENSAJE_CONTACTO_VACIO = 'Escribe cómo quieres que te contacten'

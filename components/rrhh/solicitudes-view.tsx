@@ -17,6 +17,7 @@ import {
 // acción y la llama por su cuenta. El import que había era un sobrante de cuando la vista
 // la llamaba directo.
 import { crearSolicitud, resolverSolicitud } from '@/lib/rrhh/solicitudes-actions'
+import { EVALUACIONES_ANTERIORES_SOLO_LECTURA } from '@/lib/rrhh/desempeno'
 import { enviarAvisosDeVencimiento } from '@/lib/rrhh/avisos-actions'
 import { puedeEditarSolicitud } from '@/lib/rrhh/edicion'
 import type { Comentario } from '@/lib/rrhh/comentarios-server'
@@ -33,6 +34,8 @@ import { EstadoVacio } from '@/components/ui/estado-vacio'
 const INP = 'px-3 py-2 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand transition-colors'
 
 interface Props {
+  /** Con el flujo anterior en solo lectura el recordatorio de firma está apagado. */
+  soloLecturaEvaluaciones?: boolean
   solicitudes: SolicitudConPersona[]
   colaboradores: Colaborador[]
   aniosFaltantes: number[]
@@ -80,6 +83,7 @@ function AvisoSaldoNoCalculado() {
 export function SolicitudesView({
   solicitudes, colaboradores: alcanzables, aniosFaltantes, solapamientos, saldoPropio, saldoPropioFallo = false, miEmail, hoy,
   anticipacion, puedeAprobar, puedeCrear, puedeEditar, comentarios, acciones = {}, miColaboradorId = null,
+  soloLecturaEvaluaciones = EVALUACIONES_ANTERIORES_SOLO_LECTURA,
 }: Props) {
   // Sin canEdit (la jefatura) el formulario de una etapa es solo para OTRA persona del equipo.
   const colaboradores = puedeEditar ? alcanzables : alcanzables.filter(c => c.id !== miColaboradorId)
@@ -221,7 +225,11 @@ export function SolicitudesView({
         <div className="bg-ink-0 border border-brand-10 rounded-md px-4 py-3 flex flex-wrap items-center gap-3">
           <p className="text-xs text-ink-60 flex-1 leading-relaxed min-w-0 basis-full sm:basis-auto">
             El sistema avisa por correo a quien está por perder días —a los 60, 30 y 15 del
-            vencimiento— y a quien lleva una semana sin firmar su evaluación. Corre solo una vez al
+            vencimiento—
+            {soloLecturaEvaluaciones
+              ? '. El recordatorio de firma de evaluaciones está apagado mientras las evaluaciones anteriores sean de solo lectura.'
+              : ' y a quien lleva una semana sin firmar su evaluación.'}
+            {' '}Corre solo una vez al
             día; este botón lo adelanta y muestra el resultado. Repetirlo no manda nada dos veces.
           </p>
           <button

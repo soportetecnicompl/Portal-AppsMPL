@@ -4,7 +4,7 @@ import { menuDeAlcance, alcanceVe, opcionesDeRol, type SeccionMenuRrhh } from '.
 import { tipoAlcanceDeRol, type TipoAlcance } from './alcance'
 import { destinoDePortada } from './portada'
 import {
-  puedeGestionarFirmas, puedePedirTramites, puedeResolverTramites, puedeVerResultadosPulse, puedeVerAnalitica,
+  puedeAdministrarEvaluaciones, puedeGestionarFirmas, puedePedirTramites, puedeResolverTramites, puedeVerResultadosPulse, puedeVerAnalitica,
   type RrhhRole,
 } from './permissions'
 
@@ -128,6 +128,63 @@ describe('menuDeAlcance', () => {
     expect(claves(menuDeAlcance('todos', { pulse: puedeVerResultadosPulse('auditor') }))).not.toContain('pulse')
     expect(claves(menuDeAlcance('propio', { pulse: puedeVerResultadosPulse('colaborador') }))).not.toContain('pulse')
     expect(claves(menuDeAlcance('equipo', { pulse: puedeVerResultadosPulse('jefatura') }))).toContain('pulse')
+  })
+
+  it('Evaluaciones NO aparece por defecto y con la opción sale en gestión, apuntando a su ruta', () => {
+    for (const tipo of TIPOS) expect(claves(menuDeAlcance(tipo))).not.toContain('evaluaciones')
+    const m = menuDeAlcance('todos', { evaluaciones: true })
+    const item = m.flatMap(s => s.items).find(i => i.clave === 'evaluaciones')
+    expect(item).toEqual({ clave: 'evaluaciones', label: 'Evaluaciones', href: '/portales/rrhh/evaluaciones' })
+    expect(claves(menuDeAlcance('propio', { evaluaciones: true }))).not.toContain('evaluaciones')
+  })
+
+  it('con evaluaciones y pulse juntos, ni se repiten claves ni se mueven los catálogos', () => {
+    const m = menuDeAlcance('todos', { evaluaciones: true, pulse: true })
+    expect(new Set(claves(m)).size).toBe(claves(m).length)
+    expect(m.find(s => s.title === 'Clima')!.items.map(i => i.clave)).toEqual(['pulse'])
+    expect(claves(m)).toContain('catalogos')
+  })
+
+  it('la entrada Evaluaciones es solo de admin_rrhh', () => {
+    const roles: RrhhRole[] = ['admin_rrhh', 'analista_rrhh', 'jefatura', 'colaborador', 'auditor']
+    for (const r of roles) {
+      const visible = claves(menuDeAlcance(tipoAlcanceDeRol(r), opcionesDeRol(r))).includes('evaluaciones')
+      expect(visible).toBe(r === 'admin_rrhh')
+    }
+  })
+
+  it('Mis evaluaciones sale para los cinco roles con padrón, en Expediente justo después del desempeño', () => {
+    const roles: RrhhRole[] = ['admin_rrhh', 'analista_rrhh', 'jefatura', 'colaborador', 'auditor']
+    for (const r of roles) {
+      const m = menuDeAlcance(tipoAlcanceDeRol(r), opcionesDeRol(r))
+      const item = m.flatMap(s => s.items).find(i => i.clave === 'mis-evaluaciones')
+      expect(item, r).toEqual({ clave: 'mis-evaluaciones', label: 'Mis evaluaciones', href: '/portales/rrhh/mis-evaluaciones' })
+      const exp = m.find(s => s.title === 'Expediente')!.items.map(i => i.clave)
+      expect(exp.indexOf('mis-evaluaciones'), r).toBe(exp.indexOf('desempeno') + 1)
+      expect(exp.indexOf('desempeno'), r).toBeGreaterThanOrEqual(0)
+    }
+  })
+
+  it('Mis evaluaciones no mueve los catálogos ni repite claves o hrefs en ningún alcance', () => {
+    for (const tipo of TIPOS) {
+      const m = menuDeAlcance(tipo, { analitica: true, pulse: true, tramites: true, misTramites: true, evaluaciones: true })
+      expect(new Set(claves(m)).size).toBe(claves(m).length)
+      expect(new Set(hrefs(m)).size).toBe(hrefs(m).length)
+      if (tipo === 'todos') expect(m.find(s => s.title === 'Expediente')!.items.map(i => i.clave)).toContain('catalogos')
+    }
+    expect(alcanceVe('propio', 'mis-evaluaciones')).toBe(true)
+    expect(alcanceVe('equipo', 'mis-evaluaciones')).toBe(true)
+  })
+
+  it('la página de Mis evaluaciones va por requireRrhhPerms y lee solo lo propio', () => {
+    const s = sinComentarios(readFileSync('app/portales/rrhh/mis-evaluaciones/page.tsx', 'utf8'))
+    expect(s).toMatch(/requireRrhhPerms\(\)/)
+    expect(s).toMatch(/getMisEvaluaciones\(\s*email\s*\)/)
+  })
+
+  it('el layout decide Evaluaciones con la misma función que la página', () => {
+    const s = sinComentarios(readFileSync('app/portales/rrhh/layout.tsx', 'utf8'))
+    expect(s).toMatch(/puedeEvaluaciones=\{puedeAdministrarEvaluaciones\(perms\.role\)\}/)
   })
 
   it('el autoservicio ignora la opción pulse: responder se llega desde Inicio', () => {
@@ -311,8 +368,8 @@ describe('el colaborador sigue teniendo por dónde pedir vacaciones', () => {
   // /vacaciones salió del menú, y el formulario para solicitar vive SÓLO ahí. Sin un camino, el
   // colaborador se quedaría sin poder pedir — que es peor que el menú de más que se quitó. Las dos
   // pantallas que se lo dan quedan fijadas acá.
-  it('el tablero de inicio enlaza al formulario', () => {
-    const s = sinComentarios(readFileSync('components/rrhh/tablero-view.tsx', 'utf8'))
+  it('Mi espacio, en el inicio, enlaza al formulario', () => {
+    const s = sinComentarios(readFileSync('components/rrhh/mi-espacio.tsx', 'utf8'))
     expect(s).toContain('/portales/rrhh/vacaciones"')
   })
 
@@ -398,7 +455,7 @@ describe('las rutas administrativas se defienden solas', () => {
     const s = sinComentarios(readFileSync('app/portales/rrhh/layout.tsx', 'utf8'))
     expect(s).toMatch(/puedePulse=\{puedeVerResultadosPulse\(perms\.role\)\}/)
     const barra = sinComentarios(readFileSync('components/rrhh/sidebar.tsx', 'utf8'))
-    expect(barra).toMatch(/menuDeAlcance\(alcance,\s*\{\s*analitica:\s*puedeAnalitica,\s*pulse:\s*puedePulse,\s*tramites:\s*puedeTramites,\s*misTramites:\s*puedeMisTramites,\s*firmas:\s*puedeFirmas,\s*plantillas:\s*puedePlantillas\s*\}\)/)
+    expect(barra).toMatch(/menuDeAlcance\(alcance,\s*\{\s*analitica:\s*puedeAnalitica,\s*pulse:\s*puedePulse,\s*tramites:\s*puedeTramites,\s*misTramites:\s*puedeMisTramites,\s*evaluaciones:\s*puedeEvaluaciones,\s*firmas:\s*puedeFirmas,\s*plantillas:\s*puedePlantillas\s*\}\)/)
     expect(s).toMatch(/puedeFirmas=\{puedeGestionarFirmas\(perms\.role\)\}/)
     expect(s).toMatch(/puedePlantillas=\{puedePlantillas\}/)
     expect(s).toMatch(/puedeTramites=\{puedeResolverTramites\(perms\.role\)\}/)
@@ -428,6 +485,7 @@ describe('opcionesDeRol', () => {
         pulse: puedeVerResultadosPulse(r),
         tramites: puedeResolverTramites(r),
         misTramites: puedePedirTramites(r),
+        evaluaciones: puedeAdministrarEvaluaciones(r),
         firmas: puedeGestionarFirmas(r),
       })
     }

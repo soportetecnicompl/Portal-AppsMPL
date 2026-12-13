@@ -288,7 +288,7 @@ export function correoDeNotificacion(
     '<div style="font-family:system-ui,-apple-system,sans-serif;font-size:15px;line-height:1.6;color:#1e1e1e">',
     `<p>${escapar(cuerpo)}</p>`,
     enlace
-      ? `<p><a href="${escapar(enlace)}" style="color:#2b2e70">Abrirlo en el portal</a></p>`
+      ? `<p><a href="${escapar(enlace)}" style="color:#11327b">Abrirlo en el portal</a></p>`
       : '<p>Entrá al portal, en Recursos Humanos.</p>',
     '</div>',
   ].join('')
