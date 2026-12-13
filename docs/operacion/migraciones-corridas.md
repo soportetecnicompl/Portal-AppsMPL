@@ -1,6 +1,6 @@
 # Qué migraciones corrieron en la nube
 
-**Una fila por migración. 73 filas.** Este archivo responde una sola pregunta, y es la que hoy
+**Una fila por migración. 76 filas.** Este archivo responde una sola pregunta, y es la que hoy
 nadie puede contestar: *¿esta migración está aplicada en el Supabase de producción?*
 
 ## Por qué existe
