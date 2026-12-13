@@ -13,7 +13,7 @@ export default async function MisTicketsPage() {
   const tickets = await getTicketsDeUsuario(email)
 
   return (
-    <div className="min-h-screen bg-page">
+    <div className="min-h-[calc(100vh-3.5rem)] bg-page">
       <div className="max-w-3xl mx-auto px-4 py-10">
         <Link
           href="/portales/soporte"

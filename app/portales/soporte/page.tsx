@@ -61,7 +61,7 @@ export default function SoportePage() {
 
   if (submitted !== null) {
     return (
-      <div className="min-h-screen bg-page flex items-center justify-center p-4">
+      <div className="min-h-[calc(100vh-3.5rem)] bg-page flex items-center justify-center p-4">
         <div className="bg-ink-0 rounded-md shadow-12 p-10 max-w-md w-full text-center">
           <CircleCheck className="w-16 h-16 text-success-150 mx-auto mb-4" strokeWidth={1.75} aria-hidden />
           <h2 className="text-2xl font-bold text-brand-100 mb-2">¡Solicitud enviada!</h2>
@@ -89,7 +89,7 @@ export default function SoportePage() {
   }
 
   return (
-    <div className="min-h-screen bg-page flex items-start justify-center p-4 py-10">
+    <div className="min-h-[calc(100vh-3.5rem)] bg-page flex items-start justify-center p-4 py-10">
       <div className="w-full max-w-lg">
         {/* Header */}
         <div className="text-center mb-8">
@@ -180,7 +180,7 @@ export default function SoportePage() {
             <button
               type="submit"
               disabled={isPending}
-              className="w-full flex items-center justify-center gap-2 bg-brand-hover hover:bg-brand disabled:opacity-50 text-ink-0 font-bold py-3 px-6 rounded-sm transition-colors text-sm"
+              className="w-full flex items-center justify-center gap-2 bg-accent hover:bg-accent-hover disabled:opacity-50 text-ink-0 font-bold py-3 px-6 rounded-sm transition-colors text-sm"
             >
               {isPending ? 'Enviando solicitud...' : <>Enviar solicitud al equipo IT <ArrowRight className="w-4 h-4" strokeWidth={2} aria-hidden /></>}
             </button>

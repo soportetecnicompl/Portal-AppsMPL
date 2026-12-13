@@ -5,7 +5,6 @@ import { requireCasos } from '@/lib/rrhh/casos/guard-casos'
 import { RUTA_CASOS } from '@/lib/rrhh/casos/tipos'
 import { ReportarCasoForm } from '@/components/rrhh/casos/reportar-caso-form'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
-import { Migaja } from '@/components/migaja'
 
 /**
  * Reportar un caso. La puerta es `requireCasos`, como en toda página de casos; las opciones las da
@@ -20,7 +19,6 @@ export default async function ReportarCasoPage() {
 
   return (
     <div className="p-4 sm:p-6 space-y-5 max-w-2xl">
-      <Migaja />
       <header className="space-y-2">
         <Link href={RUTA_CASOS} className="inline-flex items-center gap-1 min-h-11 md:min-h-0 text-sm text-ink-60 hover:text-brand-100 transition-colors">
           <ChevronLeft className="w-4 h-4" strokeWidth={2} aria-hidden />

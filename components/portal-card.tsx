@@ -2,6 +2,7 @@ import Link from "next/link"
 import { ArrowRight } from "lucide-react"
 import type { Portal } from "@/lib/portales"
 import { PortalIcon } from "@/components/portal-icon"
+import { Insignia } from "@/components/ui/insignia"
 
 interface PortalCardProps {
   portal: Portal
@@ -11,6 +12,9 @@ interface PortalCardProps {
  * Tarjeta de un módulo al que el usuario SÍ tiene acceso: quien no lo tiene no
  * ve la tarjeta (ver `portalesRaizVisibles` / `portalesDeSegurosVisibles`), así
  * que aquí el único estado apagado es el de un módulo todavía sin construir.
+ *
+ * El ícono va dentro de un círculo azul claro con un punto de acento sobre el borde: es el
+ * círculo de la marca MPL (anillo y punto), el mismo recurso del isotipo.
  */
 export function PortalCard({ portal }: PortalCardProps) {
   const isAvailable = portal.url !== "#"
@@ -18,31 +22,29 @@ export function PortalCard({ portal }: PortalCardProps) {
   const content = (
     <>
       <div className="flex items-start justify-between mb-4">
-        {/* Icono: sin fondo, color principal (o atenuado si aún no está disponible) */}
-        <PortalIcon
-          name={portal.icon}
-          className={`w-7 h-7 flex-shrink-0 ${isAvailable ? "text-brand" : "text-brand-30"}`}
-          strokeWidth={1.75}
-        />
-        <div className="flex items-center gap-1.5">
-          {isAvailable ? (
-            <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-brand-10 text-brand">
-              {portal.categoria}
-            </span>
-          ) : (
-            <span className="text-caption font-semibold px-2 py-0.5 rounded-full bg-ink-10 text-ink-40">
-              Próximamente
-            </span>
+        <span
+          className={`relative w-14 h-14 rounded-full grid place-items-center shrink-0 ${
+            isAvailable ? "bg-accent-20 text-brand-100" : "bg-brand-10 text-brand-40"
+          }`}
+        >
+          <PortalIcon name={portal.icon} className="w-6 h-6" strokeWidth={1.75} />
+          {isAvailable && (
+            <span className="absolute top-0.5 right-1 w-2.5 h-2.5 rounded-full bg-accent" aria-hidden />
           )}
-        </div>
+        </span>
+        {isAvailable ? (
+          <Insignia variante="neutro">{portal.categoria}</Insignia>
+        ) : (
+          <Insignia variante="neutro" className="text-ink-40">Próximamente</Insignia>
+        )}
       </div>
 
       <h3 className="font-semibold text-base text-brand-100">{portal.nombre}</h3>
       <p className="text-sm mt-1 leading-relaxed flex-1 text-ink-60">{portal.descripcion}</p>
 
       {isAvailable && (
-        <div className="mt-4 flex items-center gap-1.5 text-sm font-medium text-brand opacity-0 group-hover:opacity-100 transition-opacity duration-150">
-          Abrir portal
+        <div className="mt-4 flex items-center gap-1.5 text-sm font-semibold text-accent">
+          Abrir
           <ArrowRight className="w-4 h-4 translate-x-0 group-hover:translate-x-0.5 transition-transform" strokeWidth={2} aria-hidden />
         </div>
       )}
@@ -60,7 +62,7 @@ export function PortalCard({ portal }: PortalCardProps) {
   return (
     <Link
       href={portal.url}
-      className="group flex flex-col bg-ink-0 rounded-md border border-brand-10 hover:border-brand-30 p-6 shadow-2 hover:shadow-8 hover:-translate-y-0.5 transition-all duration-200"
+      className="group flex flex-col bg-ink-0 rounded-md border border-brand-10 hover:border-accent-20 p-6 shadow-2 hover:shadow-8 hover:-translate-y-0.5 transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
     >
       {content}
     </Link>

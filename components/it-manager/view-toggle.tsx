@@ -67,7 +67,7 @@ export function ViewToggle({ mode, onChange }: { mode: ViewMode; onChange: (m: V
           title={o.title}
           onClick={() => onChange(o.id)}
           className={`px-2.5 py-2 transition-colors ${i < opts.length - 1 ? 'border-r border-brand-10' : ''} ${
-            mode === o.id ? 'bg-brand-hover text-ink-0' : 'text-ink-60 hover:text-brand-100 hover:bg-page'
+            mode === o.id ? 'bg-accent text-ink-0' : 'text-ink-60 hover:text-brand-100 hover:bg-page'
           }`}
         >
           {o.icon}

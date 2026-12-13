@@ -8,27 +8,35 @@
    sombras de la plataforma. Referenciados desde tailwind.config.ts.
    ============================================================ */
 :root {
-  /* ── Tipografía (la variable --font-poppins la inyecta next/font) ── */
-  --font-family: var(--font-poppins), 'Poppins', sans-serif;
+  /* ── Tipografía (la variable --font-dm-sans la inyecta next/font) ── */
+  --font-family: var(--font-dm-sans), 'DM Sans', sans-serif;
 
   /* Los colores se declaran como canales RGB (espacios) para que el
      modificador de opacidad de Tailwind (p. ej. border-error-100/20)
      funcione. Se consumen como rgb(var(--token) / <alpha-value>). */
 
-  /* ── Brand Blue ── */
-  --blue-hover: 35 38 92; /* #23265c — Hover azul */
-  --blue-100: 43 46 112; /* #2b2e70 — Títulos, CTAs sec., labels */
-  --blue-80: 85 88 141; /* #55588d */
-  --blue-60: 128 130 169; /* #8082a9 */
-  --blue-50: 149 151 184; /* #9597b8 */
-  --blue-40: 170 171 198; /* #aaabc6 */
-  --blue-30: 191 192 212; /* #bfc0d4 — Deshabilitado / subtle */
-  --blue-20: 213 213 226; /* #d5d5e2 */
-  --blue-10: 234 234 241; /* #eaeaf1 — Fondo botón Tertiary */
+  /* ── Brand Blue (Azul Corporativo, manual MPL 2026: #11327b) ── */
+  --blue-hover: 10 26 74; /* #0a1a4a — Azul noche */
+  --blue-100: 17 50 123; /* #11327b — Títulos, labels, navegación */
+  --blue-80: 65 91 149; /* #415b95 */
+  --blue-60: 112 132 176; /* #7084b0 */
+  --blue-50: 136 153 189; /* #8899bd */
+  --blue-40: 160 173 202; /* #a0adca */
+  --blue-30: 184 194 215; /* #b8c2d7 — Deshabilitado / subtle */
+  --blue-20: 207 214 229; /* #cfd6e5 */
+  --blue-10: 231 235 242; /* #e7ebf2 — Fondo botón Tertiary */
 
-  /* ── Coral / CTA ── */
-  --coral-hover: 119 121 122; /* #77797a — Hover CTA */
-  --coral-100: 145 147 149; /* #919395 — CTA primario, destructivo */
+  /* ── Acento / CTA (Azul Vivo, manual MPL 2026: #1141cf) ──
+     Ocupa el lugar que Merlin da al coral: botón primario, enlaces, elemento activo. */
+  --accent-hover: 14 52 166; /* #0e34a6 — Hover del acento */
+  --accent-100: 17 65 207; /* #1141cf — CTA primario */
+  --accent-20: 208 222 251; /* #d0defb — Azul Neutro: fondos suaves y chips */
+  --accent-10: 234 240 253; /* #eaf0fd */
+
+  /* ── Coral (alias heredado): solo estados deshabilitados, en gris neutro.
+     La acción NO usa este color; ver --accent-*. ── */
+  --coral-hover: 119 121 122; /* #77797a */
+  --coral-100: 145 147 149; /* #919395 */
   --coral-60: 189 190 191; /* #bdbebf — Deshabilitado fondo */
   --coral-30: 222 223 223; /* #dedfdf — Deshabilitado texto */
   --coral-10: 244 244 244; /* #f4f4f4 */
@@ -68,14 +76,14 @@
   --info-10: 241 249 255; /* #f1f9ff */
 
   /* ── Gradientes ── */
-  --gradient-horizontal: linear-gradient(to right, #121e6c, #919395);
-  --gradient-vertical: linear-gradient(to bottom, #919395, #121e6c);
+  --gradient-horizontal: linear-gradient(to right, #11327b, #1141cf);
+  --gradient-vertical: linear-gradient(to bottom, #1141cf, #11327b);
 
-  /* ── Sombras (sombra base de marca azul) ── */
-  --shadow-2: 0px 4px 12px 0px rgba(18, 30, 108, 0.08);
-  --shadow-4: 0px 4px 16px 0px rgba(18, 30, 108, 0.08);
-  --shadow-8: 0px 8px 20px 0px rgba(18, 30, 108, 0.08);
-  --shadow-12: 0px 12px 28px 0px rgba(18, 30, 108, 0.08);
+  /* ── Sombras (base del azul corporativo) ── */
+  --shadow-2: 0px 4px 12px 0px rgba(17, 50, 123, 0.08);
+  --shadow-4: 0px 4px 16px 0px rgba(17, 50, 123, 0.08);
+  --shadow-8: 0px 8px 20px 0px rgba(17, 50, 123, 0.08);
+  --shadow-12: 0px 12px 28px 0px rgba(17, 50, 123, 0.08);
 }
 
 @layer base {

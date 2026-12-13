@@ -23,7 +23,8 @@ describe('/mis-vacaciones/nueva', () => {
     expect(iGuard).toBeGreaterThanOrEqual(0)
     expect(iGuard).toBeLessThan(iFicha)
     expect(iFicha).toBeLessThan(iOpciones)
-    expect(f).toContain('<Migaja />')
+    // La migaja la pone la barra superior del marco (components/header.tsx), no la página.
+    expect(f).not.toContain('<Migaja')
     expect(f).toContain('p-4 sm:p-6')
   })
 

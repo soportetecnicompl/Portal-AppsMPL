@@ -37,13 +37,15 @@ describe('shell móvil de RRHH', () => {
   })
 
   it('el layout de RRHH declara theme-color y el raíz no (IT Manager y el login no cambian)', () => {
-    expect(leer('app/portales/rrhh/layout.tsx')).toMatch(/export const viewport[^=]*=\s*\{\s*themeColor:\s*['"]#2b2e70['"]/)
+    expect(leer('app/portales/rrhh/layout.tsx')).toMatch(/export const viewport[^=]*=\s*\{\s*themeColor:\s*['"]#11327b['"]/)
     expect(leer('app/layout.tsx')).not.toMatch(/themeColor/)
   })
 
   it('el contenedor de RRHH mide la altura dinámica del celular (dvh), no h-screen', () => {
     const s = sinComentarios(leer('app/portales/rrhh/layout.tsx'))
-    expect(s).toMatch(/flex h-dvh overflow-hidden/)
+    // Con la barra superior el contenedor es una columna: Header arriba, menú y contenido debajo.
+    expect(s).toMatch(/flex flex-col h-dvh overflow-hidden/)
+    expect(s).toContain('<Header />')
     expect(s).not.toMatch(/(?<![-\w])h-screen/)
   })
 
