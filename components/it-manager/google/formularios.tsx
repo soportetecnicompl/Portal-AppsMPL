@@ -64,12 +64,12 @@ export function FormularioSuspender({
   onCancelar: () => void
 }) {
   return (
-    <div className="rounded border border-red-200 bg-red-50 p-3 space-y-3 text-sm">
+    <div className="rounded border border-error-100/20 bg-error-10 p-3 space-y-3 text-sm">
       <label className="block">
         <span className="text-ink-80">Motivo de la suspensión</span>
         <textarea value={valores.nota} rows={2} maxLength={LARGO_MAXIMO_NOTA}
           onChange={e => onCambiar({ ...valores, nota: e.target.value })}
-          className="mt-1 w-full border border-red-200 rounded-sm px-2 py-1" />
+          className="mt-1 w-full border border-error-100/20 rounded-sm px-2 py-1" />
       </label>
 
       {/* La casilla y su parámetro (`liberarLicencia`) van JUNTOS: una versión anterior mostraba la
@@ -84,11 +84,11 @@ export function FormularioSuspender({
 
       <div className="flex gap-2">
         <button type="button" disabled={pendiente || !valores.nota.trim()} onClick={onConfirmar}
-          className="bg-red-700 hover:bg-red-800 text-ink-0 font-semibold px-4 py-2 rounded-sm disabled:opacity-40">
+          className="bg-error-100 hover:bg-error-150 text-ink-0 font-semibold px-4 py-2 rounded-sm disabled:opacity-40">
           Confirmar suspensión
         </button>
         <button type="button" onClick={onCancelar}
-          className="px-4 py-2 rounded-sm border border-red-200">
+          className="px-4 py-2 rounded-sm border border-error-100/20">
           Cancelar
         </button>
       </div>

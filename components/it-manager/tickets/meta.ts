@@ -56,7 +56,7 @@ export const STATUS_FLOW: Record<TicketStatus, { label: string; next: TicketStat
 }
 
 export const VARIANT_CLASS = {
-  primary: 'bg-brand-hover hover:bg-brand text-ink-0',
+  primary: 'bg-accent hover:bg-accent-hover text-ink-0',
   success: 'bg-success-150 hover:bg-success-200 text-ink-0',
   danger:  'bg-error-10 hover:bg-error-100/10 text-error-150 border border-error-100/20',
   warn:    'bg-warning-10 hover:bg-warning-100/10 text-warning-150 border border-warning-150/20',

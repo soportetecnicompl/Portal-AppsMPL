@@ -13,7 +13,6 @@ import { getConfirmacionesPendientes } from '@/lib/rrhh/permisos-guiado/pendient
 import { esPorResolver } from '@/lib/rrhh/permisos-guiado/presentacion'
 import { SolicitudesView } from '@/components/rrhh/solicitudes-view'
 import { PorConfirmar } from '@/components/rrhh/permisos/por-confirmar'
-import { Migaja } from '@/components/migaja'
 
 export default async function VacacionesPage() {
   const ctx = await requireRrhhPerms()
@@ -101,7 +100,6 @@ export default async function VacacionesPage() {
 
   return (
     <div className="p-6 space-y-5">
-      <Migaja />
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
         <h1 className="text-title text-brand-100">Vacaciones y permisos</h1>

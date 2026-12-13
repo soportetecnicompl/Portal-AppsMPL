@@ -132,12 +132,12 @@ export function getPortalRoles(portalId: string): PortalRole[] {
 }
 
 export const ROLE_COLORS: Record<string, { bg: string; text: string; border: string; dot: string }> = {
-  red:    { bg: 'bg-red-50',    text: 'text-red-700',    border: 'border-red-200',    dot: 'bg-red-500'    },
-  blue:   { bg: 'bg-blue-50',   text: 'text-blue-700',   border: 'border-blue-200',   dot: 'bg-blue-500'   },
-  green:  { bg: 'bg-green-50',  text: 'text-green-700',  border: 'border-green-200',  dot: 'bg-green-500'  },
-  amber:  { bg: 'bg-amber-50',  text: 'text-amber-700',  border: 'border-amber-200',  dot: 'bg-amber-500'  },
-  gray:   { bg: 'bg-gray-100',  text: 'text-gray-600',   border: 'border-gray-200',   dot: 'bg-gray-400'   },
-  purple: { bg: 'bg-purple-50', text: 'text-purple-700', border: 'border-purple-200', dot: 'bg-purple-500' },
-  orange: { bg: 'bg-orange-50', text: 'text-orange-700', border: 'border-orange-200', dot: 'bg-orange-500' },
-  pink:   { bg: 'bg-pink-50',   text: 'text-pink-700',   border: 'border-pink-200',   dot: 'bg-pink-500'   },
+  red:    { bg: 'bg-error-10',   text: 'text-error-150',   border: 'border-error-100/30',   dot: 'bg-error-100'   },
+  blue:   { bg: 'bg-info-10',    text: 'text-info-150',    border: 'border-info-100/30',    dot: 'bg-info-100'    },
+  green:  { bg: 'bg-success-10', text: 'text-success-150', border: 'border-success-100/30', dot: 'bg-success-100' },
+  amber:  { bg: 'bg-warning-10', text: 'text-warning-150', border: 'border-warning-100/30', dot: 'bg-warning-100' },
+  gray:   { bg: 'bg-ink-10',     text: 'text-ink-60',      border: 'border-ink-40/30',         dot: 'bg-ink-40'      },
+  purple: { bg: 'bg-brand-10',   text: 'text-brand-100',   border: 'border-brand-30',       dot: 'bg-brand'       },
+  orange: { bg: 'bg-warning-10', text: 'text-warning-200', border: 'border-warning-200/30', dot: 'bg-warning-200' },
+  pink:   { bg: 'bg-accent-10',  text: 'text-accent',      border: 'border-accent-20',      dot: 'bg-accent'      },
 }

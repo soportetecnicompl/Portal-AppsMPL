@@ -3,7 +3,6 @@ import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getBandejaFirmas, getPlantillasActivas } from '@/lib/firma/server'
 import { BandejaFirmas } from '@/components/firma/bandeja-firmas'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
-import { Migaja } from '@/components/migaja'
 
 /**
  * La bandeja de firmas de RRHH: las solicitudes de firma de documentos y las plantillas.
@@ -23,7 +22,6 @@ export default async function FirmasPage() {
   if (!perms.canEdit) {
     return (
       <div className="p-4 sm:p-6 space-y-5">
-        <Migaja />
         <EstadoVacio
           icono={ShieldAlert}
           titulo="No tienes permiso para gestionar firmas"
@@ -38,7 +36,6 @@ export default async function FirmasPage() {
 
   return (
     <div className="p-4 sm:p-6 space-y-5">
-      <Migaja />
       <header>
         <h1 className="text-title text-brand-100">Firmas</h1>
         <p className="text-sm text-ink-60 mt-1 max-w-2xl">

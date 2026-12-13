@@ -311,8 +311,8 @@ describe('el colaborador sigue teniendo por dónde pedir vacaciones', () => {
   // /vacaciones salió del menú, y el formulario para solicitar vive SÓLO ahí. Sin un camino, el
   // colaborador se quedaría sin poder pedir — que es peor que el menú de más que se quitó. Las dos
   // pantallas que se lo dan quedan fijadas acá.
-  it('el tablero de inicio enlaza al formulario', () => {
-    const s = sinComentarios(readFileSync('components/rrhh/tablero-view.tsx', 'utf8'))
+  it('Mi espacio, en el inicio, enlaza al formulario', () => {
+    const s = sinComentarios(readFileSync('components/rrhh/mi-espacio.tsx', 'utf8'))
     expect(s).toContain('/portales/rrhh/vacaciones"')
   })
 

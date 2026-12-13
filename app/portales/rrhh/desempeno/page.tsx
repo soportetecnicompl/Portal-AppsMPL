@@ -8,7 +8,6 @@ import { MiAutoevaluacionView } from '@/components/rrhh/mi-autoevaluacion-view'
 import { getMisAutoevaluaciones } from '@/lib/rrhh/autoevaluacion-server'
 import { getPoliticaAutoevaluacion } from '@/lib/rrhh/politicas'
 import { AmonestacionesView } from '@/components/rrhh/amonestaciones-view'
-import { Migaja } from '@/components/migaja'
 
 /**
  * Desempeño: evaluaciones y disciplina, en dos pestañas.
@@ -71,7 +70,6 @@ export default async function DesempenoPage({
 
   return (
     <div className="p-6 space-y-5">
-      <Migaja />
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-title text-brand-100">Desempeño</h1>

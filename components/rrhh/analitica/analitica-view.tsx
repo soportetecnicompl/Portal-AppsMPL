@@ -60,7 +60,7 @@ function Barras({
   const fila = (i: Etiquetado) => (
     <>
       <span className="flex justify-between"><span className="text-ink-100">{i.etiqueta}</span><span className="font-medium text-ink-100">{i.valor}</span></span>
-      <span className="mt-1 block h-2 rounded-full bg-brand-10"><span className="block h-2 rounded-full bg-brand-hover" style={{ width: `${(i.valor / max) * 100}%` }} /></span>
+      <span className="mt-1 block h-2 rounded-full bg-brand-10"><span className="block h-2 rounded-full bg-accent" style={{ width: `${(i.valor / max) * 100}%` }} /></span>
     </>
   )
   return (

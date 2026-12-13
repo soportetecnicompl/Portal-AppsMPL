@@ -110,17 +110,16 @@ export function PortalSidebar({ titulo, secciones, raiz, colapsadoInicial = fals
       className={`${ancho} transition-[width,min-width] duration-200 bg-ink-0 border-r border-brand-10 flex flex-col overflow-y-auto overflow-x-hidden`}
       aria-label={`Secciones de ${titulo}`}
     >
-      <div className={`flex items-center gap-2.5 py-[18px] border-b border-brand-10 ${colapsado ? 'px-3 justify-center' : 'px-4'}`}>
-        <div className="w-8 h-8 bg-brand-hover rounded-sm flex items-center justify-center text-ink-0 font-extrabold text-[13px] shrink-0">
-          MPL
+      {/*
+        El logo ya está en la barra superior (Header): acá solo el nombre del módulo, y contraído no
+        se pinta nada, porque un rótulo cortado no dice nada.
+      */}
+      {!colapsado && (
+        <div className="px-4 py-3.5 border-b border-brand-10">
+          <div className="text-[15px] font-bold text-brand-100 leading-none truncate">{titulo}</div>
+          <div className="text-[11px] text-ink-60 mt-1">Grupo MPL</div>
         </div>
-        {!colapsado && (
-          <div className="min-w-0">
-            <div className="text-[15px] font-bold text-brand-100 leading-none truncate">{titulo}</div>
-            <div className="text-[11px] text-ink-60 mt-0.5">Grupo MPL</div>
-          </div>
-        )}
-      </div>
+      )}
 
       <nav className="flex-1 py-2">
         {secciones.map(seccion => (
@@ -154,7 +153,7 @@ export function PortalSidebar({ titulo, secciones, raiz, colapsadoInicial = fals
                     colapsado ? 'justify-center' : ''
                   } ${
                     esActivo
-                      ? 'bg-brand-10 text-brand font-semibold'
+                      ? 'bg-accent-10 text-accent font-semibold'
                       : 'text-ink-60 hover:bg-page hover:text-brand-100'
                   }`}
                 >
