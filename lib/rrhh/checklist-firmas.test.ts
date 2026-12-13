@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_TITULO, claveDesdeTitulo, validarTareaFirma } from './checklist-firmas'
+import { MAX_TITULO, claveDesdeTitulo, tareaTieneDocumento, validarTareaFirma } from './checklist-firmas'
 
 const base = {
   tipo: 'onboarding', carril: 'rrhh', titulo: 'Firma del reglamento', descripcion: 'Leer y firmar',
@@ -23,7 +23,7 @@ describe('claveDesdeTitulo', () => {
 describe('validarTareaFirma', () => {
   it('acepta una entrada completa y recorta espacios', () => {
     const r = validarTareaFirma({ ...base, titulo: '  Firma  ', descripcion: ' d ', plantillaNombre: ' Reglamento ' })
-    expect(r).toEqual({ ok: true, valor: { ...base, titulo: 'Firma', descripcion: 'd', plantillaNombre: 'Reglamento' } })
+    expect(r).toEqual({ ok: true, valor: { ...base, titulo: 'Firma', descripcion: 'd', plantillaNombre: 'Reglamento', plantillaTipo: 'pdf', plantillaCodigo: '' } })
   })
   it.each([
     ['título vacío', { titulo: '   ' }],
@@ -42,5 +42,42 @@ describe('validarTareaFirma', () => {
   })
   it('acepta título de exactamente MAX_TITULO', () => {
     expect(validarTareaFirma({ ...base, titulo: 'x'.repeat(MAX_TITULO) }).ok).toBe(true)
+  })
+  it('sin plantillaTipo se asume pdf y devuelve código vacío', () => {
+    const r = validarTareaFirma(base)
+    expect(r.ok && r.valor.plantillaTipo).toBe('pdf')
+    expect(r.ok && r.valor.plantillaCodigo).toBe('')
+  })
+  it('acepta texto válido y devuelve plantillaNombre vacío', () => {
+    const r = validarTareaFirma({ ...base, plantillaTipo: 'texto', plantillaNombre: 'x', plantillaCodigo: 'libre_politica_ti' })
+    expect(r).toEqual({
+      ok: true,
+      valor: { ...base, plantillaTipo: 'texto', plantillaNombre: '', plantillaCodigo: 'libre_politica_ti' },
+    })
+  })
+  it('rechaza texto con código de sistema o vacío', () => {
+    const a = validarTareaFirma({ ...base, plantillaTipo: 'texto', plantillaCodigo: 'hoja_responsabilidad_equipos' })
+    expect(a).toEqual({ ok: false, error: 'Elige la plantilla de texto.' })
+    expect(validarTareaFirma({ ...base, plantillaTipo: 'texto', plantillaCodigo: '' }).ok).toBe(false)
+  })
+  it('rechaza un tipo de documento desconocido', () => {
+    expect(validarTareaFirma({ ...base, plantillaTipo: 'otro' })).toEqual({ ok: false, error: 'Tipo de documento inválido.' })
+  })
+})
+
+describe('tareaTieneDocumento', () => {
+  it('pdf con nombre, o solo con id legado, tiene documento', () => {
+    expect(tareaTieneDocumento({ plantilla_firma_tipo: 'pdf', plantilla_firma_nombre: 'Reglamento' })).toBe(true)
+    expect(tareaTieneDocumento({ plantilla_firma_id: 'abc' })).toBe(true)
+  })
+  it('pdf vacío no tiene documento', () => {
+    expect(tareaTieneDocumento({ plantilla_firma_tipo: 'pdf', plantilla_firma_nombre: '  ' })).toBe(false)
+    expect(tareaTieneDocumento({})).toBe(false)
+  })
+  it('texto exige código libre_', () => {
+    expect(tareaTieneDocumento({ plantilla_firma_tipo: 'texto', plantilla_firma_codigo: 'libre_politica_ti' })).toBe(true)
+    expect(tareaTieneDocumento({ plantilla_firma_tipo: 'texto', plantilla_firma_codigo: '' })).toBe(false)
+    expect(tareaTieneDocumento({ plantilla_firma_tipo: 'texto', plantilla_firma_codigo: 'hoja_responsabilidad_equipos' })).toBe(false)
+    expect(tareaTieneDocumento({ plantilla_firma_tipo: 'texto', plantilla_firma_nombre: 'Algo' })).toBe(false)
   })
 })

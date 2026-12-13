@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { actualizarTareaFirma, crearTareaFirma } from '@/lib/rrhh/checklist-firmas-actions'
 import {
   MAX_TITULO, validarTareaFirma,
-  type NombreDelCatalogo, type TareaFirmaChecklist, type TipoProcesoChecklist,
+  type NombreDelCatalogo, type TareaFirmaChecklist, type TextoDelCatalogo, type TipoProcesoChecklist,
 } from '@/lib/rrhh/checklist-firmas'
 
 const CLASE_CAMPO =
@@ -21,20 +21,36 @@ export function etiquetaDocumento(n: NombreDelCatalogo): string {
   return n.faltaEn.length > 0 ? `${n.nombre} (Falta en: ${n.faltaEn.join(', ')})` : n.nombre
 }
 
+/** «Acta de entrega» o «Carta (Falta en: AISA, Ventas)». */
+export function etiquetaTexto(t: TextoDelCatalogo): string {
+  return t.faltaEn.length > 0 ? `${t.titulo} (Falta en: ${t.faltaEn.join(', ')})` : t.titulo
+}
+
+/** Valor del selector: `pdf:<nombre>` o `texto:<codigo>`; vacío si el documento ya no está en su catálogo. */
+function valorInicial(tarea: TareaFirmaChecklist | null, catalogo: NombreDelCatalogo[], textos: TextoDelCatalogo[]): string {
+  if (!tarea) return ''
+  if (tarea.plantillaTipo === 'texto') {
+    return textos.some(t => t.codigo === tarea.plantillaCodigo) ? `texto:${tarea.plantillaCodigo}` : ''
+  }
+  return catalogo.some(n => n.nombre === tarea.plantillaNombre) ? `pdf:${tarea.plantillaNombre}` : ''
+}
+
 /**
  * Alta y edición de una tarea de firma. Al editar, el proceso es de solo lectura (la acción lo ignora:
  * la clave y el proceso no cambian). Si el documento guardado ya no está en el catálogo, el selector
  * empieza vacío y no se puede guardar hasta elegir otro: el servidor revalida contra el catálogo activo.
  */
-export function FormularioTareaFirma({ tarea, catalogo, onCerrar, onGuardada }: {
+export function FormularioTareaFirma({ tarea, catalogo, textos, onCerrar, onGuardada }: {
   tarea: TareaFirmaChecklist | null
   catalogo: NombreDelCatalogo[]
+  textos: TextoDelCatalogo[]
   onCerrar: () => void
   onGuardada: () => void
 }) {
   const router = useRouter()
   const id = useId()
-  const perdido = tarea !== null && !catalogo.some(n => n.nombre === tarea.plantillaNombre)
+  const inicial = valorInicial(tarea, catalogo, textos)
+  const perdido = tarea !== null && inicial === ''
 
   const [tipo, setTipo] = useState<TipoProcesoChecklist>(tarea?.tipo ?? 'onboarding')
   const [carril, setCarril] = useState<'rrhh' | 'it'>(tarea?.carril ?? 'rrhh')
@@ -43,7 +59,7 @@ export function FormularioTareaFirma({ tarea, catalogo, onCerrar, onGuardada }: 
   const [orden, setOrden] = useState(String(tarea?.orden ?? 0))
   const [obligatoria, setObligatoria] = useState(tarea?.obligatoria ?? true)
   const [bloqueaCierre, setBloqueaCierre] = useState(tarea?.bloqueaCierre ?? false)
-  const [documento, setDocumento] = useState(perdido ? '' : (tarea?.plantillaNombre ?? ''))
+  const [documento, setDocumento] = useState(inicial)
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -54,9 +70,12 @@ export function FormularioTareaFirma({ tarea, catalogo, onCerrar, onGuardada }: 
       setError('Elige el documento (plantilla de firma) que se va a firmar.')
       return
     }
+    const esTexto = documento.startsWith('texto:')
     const entrada = {
       tipo, carril, titulo, descripcion, orden: Number(orden), obligatoria, bloqueaCierre,
-      plantillaNombre: documento,
+      plantillaTipo: esTexto ? 'texto' as const : 'pdf' as const,
+      plantillaNombre: esTexto ? '' : documento.slice('pdf:'.length),
+      plantillaCodigo: esTexto ? documento.slice('texto:'.length) : '',
     }
     const v = validarTareaFirma(entrada)
     if (!v.ok) { setError(v.error); return }
@@ -117,14 +136,21 @@ export function FormularioTareaFirma({ tarea, catalogo, onCerrar, onGuardada }: 
         <select id={`${id}-documento`} value={documento} disabled={guardando}
           onChange={e => setDocumento(e.target.value)} className={CLASE_CAMPO}>
           <option value="">Elige un documento</option>
-          {catalogo.map(n => (
-            <option key={n.nombre} value={n.nombre}>{etiquetaDocumento(n)}</option>
-          ))}
+          <optgroup label="PDF subidos">
+            {catalogo.map(n => (
+              <option key={n.nombre} value={`pdf:${n.nombre}`}>{etiquetaDocumento(n)}</option>
+            ))}
+          </optgroup>
+          <optgroup label="Textos redactados">
+            {textos.map(t => (
+              <option key={t.codigo} value={`texto:${t.codigo}`}>{etiquetaTexto(t)}</option>
+            ))}
+          </optgroup>
         </select>
         {perdido && (
           <p className="mt-1 text-xs text-error-150 flex items-start gap-1.5">
             <TriangleAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
-            {DOCUMENTO_PERDIDO} («{tarea.plantillaNombre}»). Elige otro para poder guardar.
+            {DOCUMENTO_PERDIDO} («{tarea.plantillaTipo === 'texto' ? tarea.plantillaCodigo : tarea.plantillaNombre}»). Elige otro para poder guardar.
           </p>
         )}
       </div>

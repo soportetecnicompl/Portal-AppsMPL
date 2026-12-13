@@ -5,7 +5,7 @@ import { getSupabase } from '@/lib/supabase/server'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { claveDesdeTitulo, validarTareaFirma, type EntradaTareaFirma } from './checklist-firmas'
 import type { Empresa } from '@/lib/empresas/types'
-import { getCatalogoNombres } from './checklist-firmas-server'
+import { getCatalogoNombres, getCatalogoTextos } from './checklist-firmas-server'
 
 /**
  * Edición de las tareas de firma de la checklist. Solo `admin_rrhh`.
@@ -17,6 +17,7 @@ import { getCatalogoNombres } from './checklist-firmas-server'
 
 const SOLO_ADMIN = 'Solo el administrador de RRHH puede editar la checklist'
 const SIN_PLANTILLA = 'No hay ninguna plantilla PDF activa con ese nombre'
+const SIN_TEXTO = 'No hay ninguna plantilla de texto activa con ese código'
 const TITULO_REPETIDO = 'Ya hay una tarea con un título parecido en este proceso: cámbiale el título'
 const NO_EXISTE = 'Esa tarea no existe o no es de firma'
 
@@ -27,6 +28,25 @@ async function errorDeNombre(nombre: string, empresas: Empresa[]): Promise<strin
   const cat = await getCatalogoNombres(empresas)
   if (!cat.ok) return cat.error
   return cat.nombres.some(n => n.nombre === nombre) ? null : SIN_PLANTILLA
+}
+
+/** Valida el documento según el tipo y devuelve las columnas a guardar. */
+async function columnasDeDocumento(
+  e: EntradaTareaFirma,
+  empresas: Empresa[],
+): Promise<
+  | { ok: true; cols: { plantilla_firma_tipo: string; plantilla_firma_id: null; plantilla_firma_codigo: string | null; plantilla_firma_nombre: string | null } }
+  | { ok: false; error: string }
+> {
+  if (e.plantillaTipo === 'texto') {
+    const cat = await getCatalogoTextos(empresas)
+    if (!cat.ok) return { ok: false, error: cat.error }
+    if (!cat.textos.some(t => t.codigo === e.plantillaCodigo)) return { ok: false, error: SIN_TEXTO }
+    return { ok: true, cols: { plantilla_firma_tipo: 'texto', plantilla_firma_id: null, plantilla_firma_codigo: e.plantillaCodigo, plantilla_firma_nombre: null } }
+  }
+  const falloNombre = await errorDeNombre(e.plantillaNombre, empresas)
+  if (falloNombre) return { ok: false, error: falloNombre }
+  return { ok: true, cols: { plantilla_firma_tipo: 'pdf', plantilla_firma_id: null, plantilla_firma_codigo: null, plantilla_firma_nombre: e.plantillaNombre } }
 }
 
 /** Lee la fila y confirma que es de firma. `null` si está bien. */
@@ -52,8 +72,8 @@ export async function crearTareaFirma(entrada: unknown): Promise<Resultado<{ id:
     const clave = claveDesdeTitulo(e.titulo)
     if (!clave) return { ok: false, error: 'El título debe tener al menos una letra o un número.' }
 
-    const falloNombre = await errorDeNombre(e.plantillaNombre, ctx.empresas)
-    if (falloNombre) return { ok: false, error: falloNombre }
+    const doc = await columnasDeDocumento(e, ctx.empresas)
+    if (!doc.ok) return { ok: false, error: doc.error }
 
     const { data, error } = await getSupabase()
       .from('rrhh_plantilla_tareas')
@@ -69,7 +89,7 @@ export async function crearTareaFirma(entrada: unknown): Promise<Resultado<{ id:
         bloquea_cierre: e.bloqueaCierre,
         ticket_type: '',
         tipo_documento: '',
-        plantilla_firma_nombre: e.plantillaNombre,
+        ...doc.cols,
         activo: true,
       })
       .select('id')
@@ -103,8 +123,8 @@ export async function actualizarTareaFirma(id: string, entrada: unknown): Promis
 
     const falloFila = await errorDeFila(id)
     if (falloFila) return { ok: false, error: falloFila }
-    const falloNombre = await errorDeNombre(e.plantillaNombre, ctx.empresas)
-    if (falloNombre) return { ok: false, error: falloNombre }
+    const doc = await columnasDeDocumento(e, ctx.empresas)
+    if (!doc.ok) return { ok: false, error: doc.error }
 
     const { error } = await getSupabase()
       .from('rrhh_plantilla_tareas')
@@ -115,7 +135,7 @@ export async function actualizarTareaFirma(id: string, entrada: unknown): Promis
         orden: e.orden,
         obligatoria: e.obligatoria,
         bloquea_cierre: e.bloqueaCierre,
-        plantilla_firma_nombre: e.plantillaNombre,
+        ...doc.cols,
       })
       .eq('id', id)
       .eq('clase', 'firma')

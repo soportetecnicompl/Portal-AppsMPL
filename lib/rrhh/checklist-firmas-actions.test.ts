@@ -13,6 +13,7 @@ const m = vi.hoisted(() => ({
   revalidar: vi.fn(),
   getSupabase: vi.fn(),
   catalogo: vi.fn(),
+  textos: vi.fn(),
 }))
 
 vi.mock('@/lib/supabase/server', async () => {
@@ -20,7 +21,10 @@ vi.mock('@/lib/supabase/server', async () => {
   return { getSupabase: () => { m.getSupabase(); return supabaseFalso } }
 })
 vi.mock('next/cache', () => ({ revalidatePath: (...a: unknown[]) => m.revalidar(...a) }))
-vi.mock('@/lib/rrhh/checklist-firmas-server', () => ({ getCatalogoNombres: (...a: unknown[]) => m.catalogo(...a) }))
+vi.mock('@/lib/rrhh/checklist-firmas-server', () => ({
+  getCatalogoNombres: (...a: unknown[]) => m.catalogo(...a),
+  getCatalogoTextos: (...a: unknown[]) => m.textos(...a),
+}))
 vi.mock('@/lib/rrhh/guard', async () => {
   const { buildPerms } = await import('@/lib/rrhh/permissions')
   const { alcanceTodos } = await import('@/lib/rrhh/alcance')
@@ -41,6 +45,7 @@ const { crearTareaFirma, actualizarTareaFirma, cambiarActivaTareaFirma } = await
 const SOLO_ADMIN = 'Solo el administrador de RRHH puede editar la checklist'
 const SIN_PLANTILLA = 'No hay ninguna plantilla PDF activa con ese nombre'
 const DUPLICADA = 'Ya hay una tarea con un título parecido en este proceso: cámbiale el título'
+const SIN_TEXTO = 'No hay ninguna plantilla de texto activa con ese código'
 const NO_EXISTE = 'Esa tarea no existe o no es de firma'
 
 const entrada = (extra: Record<string, unknown> = {}) => ({
@@ -53,6 +58,10 @@ beforeEach(() => {
   m.revalidar.mockReset()
   m.getSupabase.mockReset()
   m.catalogo.mockReset()
+  m.textos.mockReset()
+  m.textos.mockResolvedValue({
+    ok: true, textos: [{ codigo: 'libre_politica_ti', titulo: 'Política de TI', empresas: ['MPL'], faltaEn: [] }],
+  })
   m.catalogo.mockResolvedValue({
     ok: true, nombres: [{ nombre: 'Reglamento interno', empresas: ['MPL'], faltaEn: [] }],
   })
@@ -108,11 +117,13 @@ describe('crearTareaFirma', () => {
     expect(ins.payload).toEqual({
       tipo_proceso: 'onboarding', carril: 'rrhh', clase: 'firma', clave: 'firma_del_reglamento',
       titulo: 'Firma del reglamento', descripcion: 'Leer y firmar', orden: 40, obligatoria: true,
-      bloquea_cierre: false, ticket_type: '', tipo_documento: '', plantilla_firma_nombre: 'Reglamento interno',
-      activo: true,
+      bloquea_cierre: false, ticket_type: '', tipo_documento: '', plantilla_firma_tipo: 'pdf',
+      plantilla_firma_id: null, plantilla_firma_codigo: null, plantilla_firma_nombre: 'Reglamento interno', activo: true,
     })
     expect(ins.payload).not.toHaveProperty('updated_at')
     expect(m.revalidar).toHaveBeenCalledWith('/portales/rrhh', 'layout')
+    // El catálogo se consulta con las empresas del usuario que devolvió el guard.
+    expect(m.catalogo).toHaveBeenCalledWith([{ id: 'emp-mpl', nombre: 'MPL', activo: true }])
   })
 
   it('clave repetida (23505) devuelve el mensaje amable', async () => {
@@ -132,6 +143,34 @@ describe('crearTareaFirma', () => {
   it('un error lanzado se devuelve como { ok: false }, no se propaga', async () => {
     m.catalogo.mockRejectedValue(new Error('se cayó'))
     expect(await crearTareaFirma(entrada())).toEqual({ ok: false, error: 'se cayó' })
+  })
+})
+
+describe('crearTareaFirma con plantilla de texto', () => {
+  const texto = (extra: Record<string, unknown> = {}) =>
+    entrada({ plantillaTipo: 'texto', plantillaNombre: '', plantillaCodigo: 'libre_politica_ti', ...extra })
+
+  it('un código del catálogo inserta tipo texto, código y nombre null', async () => {
+    expect(await crearTareaFirma(texto())).toEqual({ ok: true, id: 'nuevo' })
+    const [ins] = doble.de(T, 'insert')
+    expect(ins.payload).toMatchObject({
+      plantilla_firma_tipo: 'texto', plantilla_firma_codigo: 'libre_politica_ti', plantilla_firma_nombre: null,
+      plantilla_firma_id: null,
+    })
+    expect(m.catalogo).not.toHaveBeenCalled()
+    expect(m.textos).toHaveBeenCalledWith([{ id: 'emp-mpl', nombre: 'MPL', activo: true }])
+  })
+
+  it('un código fuera del catálogo se rechaza sin escribir', async () => {
+    const r = await crearTareaFirma(texto({ plantillaCodigo: 'libre_inventada' }))
+    expect(r).toEqual({ ok: false, error: SIN_TEXTO })
+    expect(doble.escriturasHechas()).toEqual([])
+  })
+
+  it('si el catálogo de textos falla, devuelve su error y no escribe', async () => {
+    m.textos.mockResolvedValue({ ok: false, error: 'boom' })
+    expect(await crearTareaFirma(texto())).toEqual({ ok: false, error: 'boom' })
+    expect(doble.escriturasHechas()).toEqual([])
   })
 })
 
@@ -165,10 +204,35 @@ describe('actualizarTareaFirma', () => {
     const [up] = doble.de(T, 'update')
     expect(up.payload).toEqual({
       carril: 'it', titulo: 'Otro título', descripcion: 'Leer y firmar', orden: 40, obligatoria: true,
-      bloquea_cierre: false, plantilla_firma_nombre: 'Reglamento interno',
+      bloquea_cierre: false, plantilla_firma_tipo: 'pdf', plantilla_firma_codigo: null,
+      plantilla_firma_nombre: 'Reglamento interno', plantilla_firma_id: null,
     })
     expect(up.filtros).toEqual(expect.arrayContaining(['eq:id=t1', 'eq:clase=firma']))
     expect(m.revalidar).toHaveBeenCalledWith('/portales/rrhh', 'layout')
+  })
+
+  it('de pdf a texto limpia el nombre y guarda el código', async () => {
+    const r = await actualizarTareaFirma('t1', entrada({ plantillaTipo: 'texto', plantillaNombre: '', plantillaCodigo: 'libre_politica_ti' }))
+    expect(r).toEqual({ ok: true })
+    const [up] = doble.de(T, 'update')
+    expect(up.payload).toMatchObject({
+      plantilla_firma_tipo: 'texto', plantilla_firma_codigo: 'libre_politica_ti', plantilla_firma_nombre: null,
+      plantilla_firma_id: null,
+    })
+  })
+
+  it('de texto a pdf limpia el código y guarda el nombre', async () => {
+    await actualizarTareaFirma('t1', entrada({ plantillaTipo: 'pdf' }))
+    const [up] = doble.de(T, 'update')
+    expect(up.payload).toMatchObject({
+      plantilla_firma_tipo: 'pdf', plantilla_firma_codigo: null, plantilla_firma_nombre: 'Reglamento interno',
+    })
+  })
+
+  it('un código de texto fuera del catálogo se rechaza sin escribir', async () => {
+    const r = await actualizarTareaFirma('t1', entrada({ plantillaTipo: 'texto', plantillaCodigo: 'libre_x' }))
+    expect(r).toEqual({ ok: false, error: SIN_TEXTO })
+    expect(doble.escriturasHechas()).toEqual([])
   })
 
   it('un error de escritura vuelve como { ok: false } y no revalida', async () => {

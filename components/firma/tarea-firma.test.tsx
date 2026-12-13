@@ -31,10 +31,12 @@ function pintar(p: {
   consolidado?: boolean
   plantilla?: string | null
   nombre?: string | null
+  tipo?: string | null
+  codigo?: string | null
 } = {}) {
   return render(
     <TareaFirma
-      tarea={{ id: 't1', titulo: 'Firmar el reglamento', estado: p.estado ?? 'pendiente', plantilla_firma_id: p.plantilla === undefined ? 'pl-1' : p.plantilla, plantilla_firma_nombre: p.nombre }}
+      tarea={{ id: 't1', titulo: 'Firmar el reglamento', estado: p.estado ?? 'pendiente', plantilla_firma_id: p.plantilla === undefined ? 'pl-1' : p.plantilla, plantilla_firma_nombre: p.nombre, plantilla_firma_tipo: p.tipo, plantilla_firma_codigo: p.codigo }}
       employeeId={EMP}
       solicitud={p.solicitud}
       puedeEditar={p.puedeEditar ?? true}
@@ -49,6 +51,17 @@ beforeEach(() => Object.values(m).forEach(f => f.mockReset()))
 afterEach(cleanup)
 
 describe('TareaFirma', () => {
+  it('una tarea de texto con código no se reporta sin documento y deja reemitir', () => {
+    pintar({ plantilla: null, tipo: 'texto', codigo: 'libre_acta' })
+    expect(screen.queryByText(/no tiene un documento asignado/i)).toBeNull()
+    expect((reemitir() as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('una tarea de texto sin código sí se reporta sin documento', () => {
+    pintar({ plantilla: null, tipo: 'texto', codigo: null })
+    expect(screen.getByText(/no tiene un documento asignado/i)).toBeTruthy()
+    expect((reemitir() as HTMLButtonElement).disabled).toBe(true)
+  })
   it('pendiente: dice que está pendiente y cuándo vence, sin afirmar que el correo salió', () => {
     pintar({ solicitud: solicitud() })
     expect(screen.getByText(/solicitud pendiente de firma, vence el/i)).toBeTruthy()

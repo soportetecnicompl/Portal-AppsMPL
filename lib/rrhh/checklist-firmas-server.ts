@@ -3,7 +3,9 @@ import { getSupabase } from '@/lib/supabase/server'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { ambitoVarias } from '@/lib/empresas/ambito'
 import type { Empresa } from '@/lib/empresas/types'
-import type { NombreDelCatalogo, TareaFirmaChecklist } from './checklist-firmas'
+import { TABLA_PLANTILLAS } from '@/lib/plantillas/server'
+import { esDeSistema } from '@/lib/plantillas/texto'
+import type { NombreDelCatalogo, TareaFirmaChecklist, TextoDelCatalogo } from './checklist-firmas'
 
 /** Tareas de firma de la checklist (catálogo global, ambos tipos de proceso). */
 export async function getTareasFirmaChecklist(): Promise<
@@ -12,7 +14,7 @@ export async function getTareasFirmaChecklist(): Promise<
   try {
   const { data, error } = await getSupabase()
     .from('rrhh_plantilla_tareas')
-    .select('id,tipo_proceso,carril,clave,titulo,descripcion,orden,obligatoria,bloquea_cierre,activo,plantilla_firma_nombre')
+    .select('id,tipo_proceso,carril,clave,titulo,descripcion,orden,obligatoria,bloquea_cierre,activo,plantilla_firma_nombre,plantilla_firma_tipo,plantilla_firma_codigo')
     .eq('clase', 'firma')
     .order('tipo_proceso')
     .order('carril')
@@ -30,7 +32,9 @@ export async function getTareasFirmaChecklist(): Promise<
     obligatoria: f.obligatoria as boolean,
     bloqueaCierre: f.bloquea_cierre as boolean,
     activo: f.activo as boolean,
+    plantillaTipo: f.plantilla_firma_tipo === 'texto' ? 'texto' : 'pdf',
     plantillaNombre: (f.plantilla_firma_nombre as string | null) ?? '',
+    plantillaCodigo: (f.plantilla_firma_codigo as string | null) ?? '',
   }))
   return { ok: true, tareas }
   } catch (e) {
@@ -80,6 +84,56 @@ export async function getCatalogoNombres(empresasDelUsuario: Empresa[]): Promise
     }))
     .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
   return { ok: true, nombres }
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+/**
+ * Plantillas de texto libre activas, con las empresas (activas) que las tienen y las que no.
+ *
+ * Mismo molde que `getCatalogoNombres`: `rrhh_plantillas_documento` es de tenant y se lee por el
+ * cliente con ámbito, con el consolidado de las `empresas` del usuario que devolvió el guard.
+ */
+export async function getCatalogoTextos(empresasDelUsuario: Empresa[]): Promise<
+  { ok: true; textos: TextoDelCatalogo[] } | { ok: false; error: string }
+> {
+  try {
+    // Solo empresas activas, como en getCatalogoNombres: una inactiva no es un hueco permanente.
+    const empresas = empresasDelUsuario
+      .filter(e => e.activo)
+      .map(e => ({ id: e.id, nombre: e.nombre }))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+    if (empresas.length === 0) return { ok: true, textos: [] }
+
+    const db = clienteConAmbito(ambitoVarias(empresas.map(e => e.id)))
+    // El cliente con ámbito no expone `.like`: el filtro `libre_%` se aplica abajo, fila por fila.
+    const pl = await db.tabla(TABLA_PLANTILLAS, 'empresa_id,codigo,titulo').eq('activa', true)
+    if (pl.error) return { ok: false, error: pl.error.message }
+
+    const ordenEmpresa = new Map(empresas.map((e, i) => [e.id, i]))
+    const porCodigo = new Map<string, Array<{ empresa: number; titulo: string }>>()
+    for (const p of (pl.data ?? []) as Array<{ empresa_id: string; codigo: string; titulo: string }>) {
+      const i = ordenEmpresa.get(p.empresa_id)
+      if (i === undefined || esDeSistema(p.codigo) || !p.codigo.startsWith('libre_')) continue
+      const lista = porCodigo.get(p.codigo) ?? []
+      lista.push({ empresa: i, titulo: p.titulo })
+      porCodigo.set(p.codigo, lista)
+    }
+
+    const textos = [...porCodigo.entries()]
+      .map(([codigo, lista]): TextoDelCatalogo => {
+        const idx = new Set(lista.map(l => l.empresa))
+        const primera = [...lista].sort((a, b) => a.empresa - b.empresa)[0]
+        return {
+          codigo,
+          titulo: primera.titulo,
+          empresas: empresas.filter((_, i) => idx.has(i)).map(e => e.nombre),
+          faltaEn: empresas.filter((_, i) => !idx.has(i)).map(e => e.nombre),
+        }
+      })
+      .sort((a, b) => a.titulo.localeCompare(b.titulo, 'es'))
+    return { ok: true, textos }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) }
   }

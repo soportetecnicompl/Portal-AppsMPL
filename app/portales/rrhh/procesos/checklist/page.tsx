@@ -1,6 +1,6 @@
 import { ShieldAlert } from 'lucide-react'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
-import { getCatalogoNombres, getTareasFirmaChecklist } from '@/lib/rrhh/checklist-firmas-server'
+import { getCatalogoNombres, getCatalogoTextos, getTareasFirmaChecklist } from '@/lib/rrhh/checklist-firmas-server'
 import { ChecklistFirmas } from '@/components/rrhh/checklist-firmas'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
 import { Migaja } from '@/components/migaja'
@@ -30,7 +30,9 @@ export default async function ChecklistFirmasPage() {
     )
   }
 
-  const [tareas, catalogo] = await Promise.all([getTareasFirmaChecklist(), getCatalogoNombres(empresas)])
+  const [tareas, catalogo, textos] = await Promise.all([
+    getTareasFirmaChecklist(), getCatalogoNombres(empresas), getCatalogoTextos(empresas),
+  ])
 
   return (
     <div className="p-4 sm:p-6 space-y-5">
@@ -46,8 +48,10 @@ export default async function ChecklistFirmasPage() {
         <p className={CLASE_ERROR} role="alert">{tareas.error}</p>
       ) : !catalogo.ok ? (
         <p className={CLASE_ERROR} role="alert">{catalogo.error}</p>
+      ) : !textos.ok ? (
+        <p className={CLASE_ERROR} role="alert">{textos.error}</p>
       ) : (
-        <ChecklistFirmas tareas={tareas.tareas} catalogo={catalogo.nombres} />
+        <ChecklistFirmas tareas={tareas.tareas} catalogo={catalogo.nombres} textos={textos.textos} />
       )}
     </div>
   )
