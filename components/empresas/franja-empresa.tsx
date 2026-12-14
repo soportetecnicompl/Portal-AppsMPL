@@ -1,15 +1,13 @@
 import { Building2, Lock } from 'lucide-react'
 import { esConsolidado, type Ambito } from '@/lib/empresas/ambito'
-import type { Empresa } from '@/lib/empresas/types'
-import { SelectorEmpresa } from './selector-empresa'
 
 /**
- * La franja de contexto: en qué empresa estás parado y, si tenés más de una, el selector.
+ * La franja de contexto: lo que NO cabe en la píldora de la barra superior.
  *
- * Se muestra SIEMPRE, también para el admin total. RRHH la escondía cuando el usuario tenía todos
- * los permisos, porque era una advertencia de permisos limitados. Con multiempresa dejó de serlo:
- * saber en qué empresa estás es contexto que necesita todo el mundo, y quien ve las tres es
- * justamente quien más lo necesita.
+ * El selector de empresa vive ahora en la barra superior (`Header`, como una píldora a la derecha,
+ * según el diseño). Acá queda lo que acompaña a ese contexto: el rol con que se ve el módulo y, en
+ * CONSOLIDADO, el aviso de solo lectura. Sin ninguno de los dos no hay nada que decir y no se
+ * pinta franja: antes ocupaba una fila entera solo para mostrar el nombre de la empresa.
  *
  * En CONSOLIDADO cambia de color, porque es un modo distinto: se lee y se compara, no se opera.
  * Los formularios de alta se desactivan en ese modo (`empresaParaEscribir` lanza), y el color es
@@ -20,30 +18,26 @@ import { SelectorEmpresa } from './selector-empresa'
  *
  * En el celular la franja pasa a la línea siguiente (`flex-wrap`) y el aviso del consolidado va
  * en su propia línea completa: con `ml-auto` en una sola fila, el texto quedaba apretado en una
- * columna de ~90px y la franja ocupaba media pantalla. Desde `md` queda como siempre, a la derecha.
+ * columna de ~90px. Desde `md` queda a la derecha.
  *
  * `detalle` es el texto que va después de la etiqueta del rol: RRHH lo usaba para el alcance
- * ("tu equipo", "toda la organización") y el aviso de compensación, y sin este hueco esa franja
- * perdería esa información al pasar por acá.
+ * ("tu equipo", "toda la organización") y el aviso de compensación.
  */
 export function FranjaEmpresa({
   ambito,
-  empresas,
-  puedeVerConsolidado,
   modulo,
   etiquetaRol,
   claseRol,
   detalle,
 }: {
   ambito: Ambito
-  empresas: Empresa[]
-  puedeVerConsolidado: boolean
   modulo: string
   etiquetaRol?: string
   claseRol?: string
   detalle?: React.ReactNode
 }) {
   const consolidado = esConsolidado(ambito)
+  if (!consolidado && !etiquetaRol) return null
   const clases = consolidado
     ? 'bg-warning-10 text-warning-200 border-warning-150/25'
     : (claseRol ?? 'bg-brand-10 text-ink-60 border-brand-10')
@@ -63,11 +57,6 @@ export function FranjaEmpresa({
       ) : (
         <Building2 className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden />
       )}
-
-      <span className="text-ink-40" aria-hidden>
-        ·
-      </span>
-      <SelectorEmpresa ambito={ambito} empresas={empresas} puedeVerConsolidado={puedeVerConsolidado} />
 
       {consolidado && (
         <span className="basis-full md:basis-auto md:ml-auto">

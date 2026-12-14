@@ -9,6 +9,7 @@ import { requireITManagerPerms } from '@/lib/it-manager/guard'
 import { ROLE_COLORS } from '@/lib/portal-admin/types'
 import { ErrorEmpresa } from '@/lib/empresas/guard'
 import { FranjaEmpresa } from '@/components/empresas/franja-empresa'
+import { SelectorEmpresa } from '@/components/empresas/selector-empresa'
 import type { Perms } from '@/lib/it-manager/permissions'
 import type { PortalRoleDB } from '@/lib/portal-admin/types'
 import type { Ambito } from '@/lib/empresas/ambito'
@@ -55,15 +56,13 @@ export default async function ITManagerLayout({ children }: { children: React.Re
   return (
     <PermissionProvider perms={perms}>
       <div className="flex flex-col h-screen overflow-hidden bg-page">
-        <Header />
+        <Header selectorEmpresa={<SelectorEmpresa ambito={ambito} empresas={empresas} puedeVerConsolidado={puedeVerConsolidado} />} />
         <div className="flex flex-1 min-h-0">
         <ITManagerSidebar colapsadoInicial={colapsado} />
         <RealtimeProvider>
           <main className="flex-1 overflow-y-auto flex flex-col">
             <FranjaEmpresa
               ambito={ambito}
-              empresas={empresas}
-              puedeVerConsolidado={puedeVerConsolidado}
               modulo="IT Manager"
             />
             {!isFullAdmin && (

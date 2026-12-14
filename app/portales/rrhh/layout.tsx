@@ -13,6 +13,7 @@ import { contarPendientesDe } from '@/lib/rrhh/pendientes-server'
 import { fechaEnHonduras } from '@/lib/fechas'
 import { puedeAdministrarEvaluaciones, puedeGestionarFirmas, puedePedirTramites, puedeResolverTramites, puedeVerAnalitica, puedeVerResultadosPulse } from '@/lib/rrhh/permissions'
 import { FranjaEmpresa } from '@/components/empresas/franja-empresa'
+import { SelectorEmpresa } from '@/components/empresas/selector-empresa'
 import { esGestorDePlantillas } from '@/lib/plantillas/gestores-server'
 import { puedeGestionarPlantillas } from '@/lib/plantillas/permiso'
 import { sidebarColapsado } from '@/lib/sidebar-cookie'
@@ -83,7 +84,7 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
       <BuscadorProvider>
       <NotificacionesProvider contadorInicial={contadorInicial}>
       <div className="flex flex-col h-dvh overflow-hidden bg-page">
-        <Header />
+        <Header selectorEmpresa={<SelectorEmpresa ambito={ambito} empresas={empresas} puedeVerConsolidado={puedeVerConsolidado} />} />
         <div className="flex flex-1 min-h-0">
         <RrhhSidebar alcance={alcance.tipo} puedeAnalitica={puedeVerAnalitica(perms.role)} puedePulse={puedeVerResultadosPulse(perms.role)} puedeTramites={puedeResolverTramites(perms.role)} puedeMisTramites={puedePedirTramites(perms.role)} puedeFirmas={puedeGestionarFirmas(perms.role)} puedeEvaluaciones={puedeAdministrarEvaluaciones(perms.role)} puedePlantillas={puedePlantillas} colapsadoInicial={colapsado} />
         <main className="flex-1 overflow-y-auto flex flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
@@ -94,8 +95,6 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
           </div>
           <FranjaEmpresa
             ambito={ambito}
-            empresas={empresas}
-            puedeVerConsolidado={puedeVerConsolidado}
             modulo="Recursos Humanos"
             etiquetaRol={esAdminTotal ? undefined : etiqueta}
             claseRol={esAdminTotal ? undefined : `${color.bg} ${color.text} ${color.border}`}
