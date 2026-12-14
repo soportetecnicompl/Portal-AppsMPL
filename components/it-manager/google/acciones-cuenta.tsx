@@ -409,7 +409,7 @@ export function AccionesCuentaGoogle({
           {/* El aviso del retardo vive ACÁ y no suelto en la ficha: es lo que el operador tiene que
               leer antes de confirmar, y lo que lo frena de concluir que falló si a los dos minutos
               la sesión sigue viva. */}
-          <p className="text-xs text-ink-80">
+          <p className="text-xs text-ink-100">
             También restablece las cookies de inicio — en Google es la misma operación. Google tarda
             hasta 10 minutos en propagarlo, y hasta una hora en las sesiones de Gmail: que la sesión
             siga viva un rato después no significa que haya fallado.

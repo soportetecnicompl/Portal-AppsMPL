@@ -12,6 +12,7 @@ import { ausentesHoy, proximasSalidas, sumarDias } from '@/lib/rrhh/tablero'
 import { TableroView } from '@/components/rrhh/tablero-view'
 import { MiEspacio } from '@/components/rrhh/mi-espacio'
 import { puedePedirTramites } from '@/lib/rrhh/permissions'
+import { fechaLarga, saludoSegunHora } from '@/lib/rrhh/saludo'
 
 /**
  * El tablero: la primera pantalla de quien entra a RRHH sin administrarlo.
@@ -85,9 +86,11 @@ export default async function InicioPage() {
     <div className="p-6 space-y-5">
       <header>
         <h1 className="text-title text-brand-100">
-          Hola{yo ? `, ${yo.first_name}` : ''}
+          {saludoSegunHora()}{yo ? `, ${yo.first_name}` : ''}
         </h1>
         <p className="text-sm text-ink-60 mt-1">
+          <span className="capitalize">{fechaLarga()}</span>
+          {anios && ' · '}
           {anios && `${textoAntiguedad(anios)} en la empresa · `}
           {anios && `${diasVacacionesPorAntiguedad(anios.anios + 1)} días al cumplir el próximo año`}
         </p>
