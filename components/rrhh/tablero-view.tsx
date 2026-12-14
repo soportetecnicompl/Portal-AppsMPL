@@ -33,15 +33,9 @@ export function TableroView({
 }: Props) {
   return (
     <div className="space-y-4">
-      {/* ── Los números y los accesos rápidos ── */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Tarjeta
-          Icon={Plane}
-          etiqueta="Días disponibles"
-          valor={saldo ? String(saldo.disponible) : '—'}
-          nota={saldo === null ? 'No se pudo calcular tu saldo. Recarga en un momento.' : undefined}
-          destacada
-        />
+      {/* ── La tarjeta de vacaciones y los dos números que importan hoy ── */}
+      <div className="grid gap-3 lg:grid-cols-[2fr_1fr_1fr]">
+        <TarjetaVacaciones saldo={saldo} vencimiento={vencimiento} />
         <Tarjeta
           Icon={Clock}
           etiqueta="Pendientes de respuesta"
@@ -54,31 +48,7 @@ export function TableroView({
           valor={String(ausentes.length)}
           nota={ausentes.length === 0 ? 'Nadie de tu equipo' : undefined}
         />
-        <Tarjeta
-          Icon={CalendarRange}
-          etiqueta={`Salen en ${ventanaDias} días`}
-          valor={String(salidas.length)}
-          nota={salidas.length === 0 ? 'Sin salidas próximas' : undefined}
-        />
       </div>
-
-      {/*
-        El vencimiento es lo único del saldo que caduca, así que va arriba y en amarillo. Es la
-        razón por la que alguien pide vacaciones ESTE mes en vez del que viene.
-      */}
-      {vencimiento && (
-        <div className="bg-warning-10 border border-warning-150/25 rounded-md px-4 py-3 flex items-start gap-2">
-          <TriangleAlert className="w-4 h-4 text-warning-150 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
-          <p className="text-sm text-ink-60 leading-relaxed">
-            <strong className="text-warning-200 tabular-nums">
-              {vencimiento.dias} {vencimiento.dias === 1 ? 'día' : 'días'}
-            </strong>{' '}
-            de tu período {vencimiento.numero} se vencen el{' '}
-            <strong className="tabular-nums">{vencimiento.fecha}</strong>. Después de esa fecha se
-            pierden.
-          </p>
-        </div>
-      )}
 
       <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
         <div className="space-y-4">
@@ -161,6 +131,55 @@ export function TableroView({
         <MiniCalendario semanas={semanas} mes={mes} hoy={hoy} />
       </div>
     </div>
+  )
+}
+
+/**
+ * La tarjeta grande del tablero: los días de vacaciones disponibles, y lo único del saldo que
+ * caduca. El vencimiento va acá, a la vista, porque es la razón por la que alguien pide vacaciones
+ * ESTE mes en vez del que viene. Los anillos y el punto son el motivo de la marca (isotipo).
+ */
+function TarjetaVacaciones({ saldo, vencimiento }: {
+  saldo: Saldo | null; vencimiento: { numero: number; dias: number; fecha: string } | null
+}) {
+  return (
+    <section
+      aria-label="Días de vacaciones disponibles"
+      className="relative overflow-hidden rounded-md bg-gradient-brand-h text-ink-0 p-6 shadow-8"
+    >
+      <span aria-hidden className="absolute -right-16 -top-20 w-64 h-64 rounded-full border-[1.5px] border-ink-0/30" />
+      <span aria-hidden className="absolute right-6 -top-8 w-36 h-36 rounded-full border-[1.5px] border-ink-0/30" />
+      <span aria-hidden className="absolute right-[5.5rem] -top-[2.3rem] w-3.5 h-3.5 rounded-full bg-ink-0" />
+
+      <p className="relative text-sm font-semibold text-ink-0/85 flex items-center gap-1.5">
+        <Plane className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
+        Días de vacaciones disponibles
+      </p>
+      <p className="relative mt-1 text-6xl font-bold tabular-nums leading-none">
+        {saldo ? String(saldo.disponible) : '—'}
+      </p>
+      {saldo === null && (
+        <p className="relative text-sm text-ink-0/85 mt-2">No se pudo calcular tu saldo. Recarga en un momento.</p>
+      )}
+      {vencimiento && (
+        <p className="relative text-sm text-ink-0/90 mt-2 flex items-start gap-1.5">
+          <TriangleAlert className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
+          <span>
+            <strong className="tabular-nums">
+              {vencimiento.dias} {vencimiento.dias === 1 ? 'día' : 'días'}
+            </strong>{' '}
+            de tu período {vencimiento.numero} se vencen el{' '}
+            <strong className="tabular-nums">{vencimiento.fecha}</strong>. Después de esa fecha se pierden.
+          </span>
+        </p>
+      )}
+      <Link
+        href="/portales/rrhh/vacaciones"
+        className="relative mt-4 inline-flex items-center h-9 px-4 rounded-pill bg-ink-0 text-brand-100 text-sm font-semibold hover:bg-accent-10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-0 focus-visible:ring-offset-2 focus-visible:ring-offset-brand-100"
+      >
+        Solicitar vacaciones
+      </Link>
+    </section>
   )
 }
 

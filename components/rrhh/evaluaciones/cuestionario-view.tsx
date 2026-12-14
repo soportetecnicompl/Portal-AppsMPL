@@ -99,7 +99,7 @@ function Ficha({ seleccionada, onClick, etiquetaAccesible, numero, children, gri
       className={`inline-flex items-center gap-2 min-h-11 md:min-h-0 px-3 py-2 rounded-md border text-sm text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
         seleccionada
           ? 'bg-brand-100 text-ink-0 border-brand-100'
-          : gris ? 'bg-ink-10 text-ink-60 border-ink-20 hover:bg-ink-20' : 'bg-ink-0 text-brand-100 border-brand-20 hover:bg-brand-10'
+          : gris ? 'bg-ink-10 text-ink-60 border-ink-40/30 hover:bg-ink-40/20' : 'bg-ink-0 text-brand-100 border-brand-20 hover:bg-brand-10'
       }`}
     >
       {numero !== undefined && (
