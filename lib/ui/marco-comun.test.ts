@@ -16,7 +16,7 @@ describe('marco común de la plataforma', () => {
     for (const ruta of ['app/portales/rrhh/layout.tsx', 'app/portales/it-manager/layout.tsx']) {
       const s = sinComentarios(leer(ruta))
       expect(s, ruta).toContain("from '@/components/header'")
-      expect(s, ruta).toContain('<Header />')
+      expect(s, ruta).toMatch(/<Header[ \/>]/)
       expect(s, ruta).toMatch(/flex flex-col h-(dvh|screen) overflow-hidden/)
     }
   })
@@ -51,10 +51,19 @@ describe('marco común de la plataforma', () => {
 
   it('Administración y Soporte usan el mismo marco: barra superior común, y Admin el menú compartido', () => {
     const admin = sinComentarios(leer('app/portales/admin/layout.tsx'))
-    expect(admin).toContain('<Header />')
+    expect(admin).toMatch(/<Header[ \/>]/)
     expect(admin).toContain('AdminSidebar')
     expect(admin).not.toMatch(/<header\b/)
     expect(sinComentarios(leer('components/admin/sidebar.tsx'))).toContain('PortalSidebar')
-    expect(sinComentarios(leer('app/portales/soporte/layout.tsx'))).toContain('<Header />')
+    expect(sinComentarios(leer('app/portales/soporte/layout.tsx'))).toMatch(/<Header[ \/>]/)
+  })
+
+  it('la empresa activa va en la barra superior, no en una franja aparte', () => {
+    for (const ruta of ['app/portales/rrhh/layout.tsx', 'app/portales/it-manager/layout.tsx']) {
+      const s = sinComentarios(leer(ruta))
+      expect(s, ruta).toMatch(/<Header selectorEmpresa=\{<SelectorEmpresa /)
+      expect(s, ruta).not.toMatch(/<FranjaEmpresa[^>]*empresas=/)
+    }
+    expect(sinComentarios(leer('components/header.tsx'))).toContain('{selectorEmpresa}')
   })
 })

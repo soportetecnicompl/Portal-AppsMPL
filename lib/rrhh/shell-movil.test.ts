@@ -45,7 +45,7 @@ describe('shell móvil de RRHH', () => {
     const s = sinComentarios(leer('app/portales/rrhh/layout.tsx'))
     // Con la barra superior el contenedor es una columna: Header arriba, menú y contenido debajo.
     expect(s).toMatch(/flex flex-col h-dvh overflow-hidden/)
-    expect(s).toContain('<Header />')
+    expect(s).toMatch(/<Header[ \/>]/)
     expect(s).not.toMatch(/(?<![-\w])h-screen/)
   })
 
