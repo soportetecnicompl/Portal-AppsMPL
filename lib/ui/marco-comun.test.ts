@@ -66,4 +66,13 @@ describe('marco común de la plataforma', () => {
     }
     expect(sinComentarios(leer('components/header.tsx'))).toContain('{selectorEmpresa}')
   })
+
+  it('el dashboard de IT ofrece Nuevo ticket solo con permiso y fuera del consolidado, y Tickets lo abre', () => {
+    const dash = sinComentarios(leer('app/portales/it-manager/page.tsx'))
+    expect(dash).toContain('Nuevo ticket')
+    expect(dash).toMatch(/perms\.canTicket && !esConsolidado\(ambito\)/)
+    expect(dash).toContain('/portales/it-manager/tickets?nuevo=1')
+    const vista = sinComentarios(leer('components/it-manager/tickets-view.tsx'))
+    expect(vista).toMatch(/useState\(abrirCrear && canTicket && !consolidado\)/)
+  })
 })
