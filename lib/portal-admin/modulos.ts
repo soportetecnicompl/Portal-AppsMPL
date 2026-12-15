@@ -19,17 +19,13 @@ export function modulosConmutables(): Portal[] {
   return [...portalesRaiz(), GRUPO_SEGUROS, ...portalesDeSeguros()]
 }
 
-/** ¿Es un módulo que todavía no existe? Apagado, ni siquiera se pinta en la pantalla principal. */
-export function estaSinConstruir(p: Portal): boolean {
-  return p.url === '#'
-}
-
 /**
- * ¿Se esconde esta tarjeta de la pantalla principal? Solo los módulos sin construir y apagados: uno
- * construido y apagado se ve con su insignia "Deshabilitado", para que se entienda por qué no abre.
+ * ¿Se esconde esta tarjeta? Un módulo apagado desde Administración no se pinta, ni en la pantalla
+ * principal ni dentro de Seguros: quien lo apaga no quiere verlo. Quien llegue a su ruta con un enlace
+ * guardado va a la pantalla principal con el aviso "está deshabilitado por ahora".
  */
 export function ocultarTarjeta(p: Portal, deshabilitados: ReadonlySet<string>): boolean {
-  return estaSinConstruir(p) && deshabilitados.has(p.id)
+  return deshabilitados.has(p.id)
 }
 
 /** ¿Este id se puede conmutar? Lo usa la acción: un id inventado no escribe nada. */

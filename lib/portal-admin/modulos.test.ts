@@ -58,17 +58,17 @@ describe('Seguros apagado apaga sus tres módulos', () => {
 describe('ocultarTarjeta', () => {
   const nomina = buscarPortalPorId('nomina')!
   const rrhh = buscarPortalPorId('rrhh')!
+  const seguros = buscarPortalPorId('seguros')!
 
-  it('esconde solo lo que no existe y está apagado', () => {
+  it('esconde todo lo que está apagado, exista o no', () => {
     expect(ocultarTarjeta(nomina, new Set(['nomina']))).toBe(true)
+    expect(ocultarTarjeta(rrhh, new Set(['rrhh']))).toBe(true)
+    expect(ocultarTarjeta(seguros, new Set(['seguros']))).toBe(true)
   })
 
-  it('un módulo sin construir y encendido se sigue viendo como Próximamente', () => {
+  it('un módulo encendido se sigue viendo (Nómina sin construir, como Próximamente)', () => {
     expect(ocultarTarjeta(nomina, new Set())).toBe(false)
-  })
-
-  it('un módulo construido y apagado se ve con su insignia, no se esconde', () => {
-    expect(ocultarTarjeta(rrhh, new Set(['rrhh']))).toBe(false)
+    expect(ocultarTarjeta(rrhh, new Set(['nomina']))).toBe(false)
   })
 })
 
