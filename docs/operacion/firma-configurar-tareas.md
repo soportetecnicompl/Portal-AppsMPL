@@ -53,7 +53,7 @@ values
    true,                         -- obligatoria
    false,                        -- bloquea_cierre
    '',                           -- ticket_type: vacío salvo en las de clase 'ticket'
-   '',                           -- tipo_documento: vacío en las de firma
+   '',                           -- tipo_documento: vacío en las de firma que crees a mano (el paso sembrado contrato_firmado del onboarding lleva 'contrato')
    '<id de la plantilla>'::uuid  -- OBLIGATORIO en clase 'firma' (lo exige un CHECK)
   );
 ```

@@ -2,6 +2,15 @@
 -- RRHH — onboarding con soportes: datos que anota la persona del proceso, derivadas de RRHH y
 -- pasos de RRHH que se cumplen con un documento
 -- ============================================================
+--
+-- ============================================================
+-- ORDEN DE DESPLIEGUE — LEER ANTES DE CORRER
+-- Esta migración se corre SOLO DESPUÉS de desplegar el código que conoce la clave derivada
+-- `expediente_completo`. Si se corre antes, los procesos nuevos reciben un paso que el motor no
+-- sabe comprobar y queda pendiente para siempre. Orden: deploy del código, luego esta migración
+-- y su verificador.
+-- ============================================================
+--
 -- Idempotente. Se corre a mano en el SQL Editor de Supabase. Reverso: reverso-20261216-rrhh-onboarding-soportes.sql.
 --
 -- Hasta hoy los cinco pasos del carril RRHH del onboarding eran 'declarativa' (una casilla que se marca
@@ -112,17 +121,19 @@ select v.tipo_proceso, v.carril,
      limit 1
   ) f on true
 on conflict (tipo_proceso, clave) do update
+  -- clase, tipo_documento y plantilla_firma_id salen de UNA sola condición, para que la fila quede
+  -- siempre coherente: en contrato_firmado, la plantilla final (la que RRHH ya tenía puesta, o si no
+  -- la nueva) decide. Con plantilla => 'firma' + 'contrato'; sin plantilla => 'declarativa' + '' + null.
   set clase              = case
-                             -- Si la plantilla de la tarea ya tenía una de firma puesta por RRHH, se respeta.
                              when excluded.clave = 'contrato_firmado'
-                               and coalesce(rrhh_plantilla_tareas.plantilla_firma_id, excluded.plantilla_firma_id) is null
-                               then 'declarativa'
+                               then case when coalesce(rrhh_plantilla_tareas.plantilla_firma_id, excluded.plantilla_firma_id) is not null
+                                         then 'firma' else 'declarativa' end
                              else excluded.clase
                            end,
       tipo_documento     = case
                              when excluded.clave = 'contrato_firmado'
-                               and coalesce(rrhh_plantilla_tareas.plantilla_firma_id, excluded.plantilla_firma_id) is null
-                               then ''
+                               then case when coalesce(rrhh_plantilla_tareas.plantilla_firma_id, excluded.plantilla_firma_id) is not null
+                                         then 'contrato' else '' end
                              else excluded.tipo_documento
                            end,
       dato_requerido     = excluded.dato_requerido,
