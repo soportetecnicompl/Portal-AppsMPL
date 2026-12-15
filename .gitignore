@@ -66,3 +66,4 @@ next-env.d.ts
 
 # acceso de pruebas SOLO LOCAL (carpeta generada por scripts/pruebas/db.mjs)
 /.pruebas/
+.superpowers/

@@ -1,26 +1,30 @@
 'use client'
+import { useState } from 'react'
+import { usePathname } from 'next/navigation'
 import {
-  Activity, BarChart3, BookUser, CalendarDays, CalendarRange, ClipboardCheck, ClipboardList, FileText, FileType2, FolderTree, HeartPulse, Inbox, LayoutDashboard,
-  Library, ListChecks, Network, PenLine, ShieldAlert, UserCheck, UserCircle, Users, Workflow, type LucideIcon,
+  Activity, BarChart3, Building2, BookUser, CalendarDays, CalendarRange, CheckSquare, ClipboardCheck, ClipboardList, FileText, FileType2,
+  FolderTree, HeartPulse, Inbox, LayoutDashboard, Library, LifeBuoy, ListChecks, Network, PenLine, Settings, ShieldAlert,
+  UserCheck, UserCircle, Users, Workflow, type LucideIcon,
 } from 'lucide-react'
-import { PortalSidebar, type SeccionMenu } from '@/components/portal-sidebar'
+import type { SeccionMenu } from '@/components/portal-sidebar'
 import { BarraInferiorRrhh } from '@/components/rrhh/barra-inferior'
-import { menuDeAlcance } from '@/lib/rrhh/menu'
+import { InterruptorEspacio, MenuAcordeonRrhh } from '@/components/rrhh/menu-acordeon'
+import { espacioActivo, organizarMenu, type Espacio } from '@/lib/rrhh/menu-espacios'
 import { portadaDe } from '@/lib/rrhh/portada'
 import type { TipoAlcance } from '@/lib/rrhh/alcance'
 
 /**
- * El menú de Recursos Humanos.
+ * El menú de Recursos Humanos: dos espacios (Mi espacio / Administrar RRHH) con grupos en acordeón.
  *
- * Ya no es una constante con las nueve entradas para todos: las entradas las decide
- * `lib/rrhh/menu.ts` a partir del ALCANCE, que es lo que tiene tests. Acá sólo quedan los iconos,
- * que son componentes de cliente y por eso no pueden vivir en un módulo puro.
+ * Qué entradas existen para cada persona lo decide `lib/rrhh/menu.ts` a partir del ALCANCE y del rol
+ * (eso es lo que protege las rutas y tiene tests); `lib/rrhh/menu-espacios.ts` solo las reagrupa y
+ * renombra. Acá quedan los iconos, que son componentes de cliente y no pueden vivir en un módulo puro.
  *
- * Para el alcance 'propio' no existen ni 'Catálogos' ni 'Analítica'; si la ruta actual no tiene
- * ítem, `PortalSidebar` ya lo tiene cubierto (ninguna entrada marcada, en vez de la primera por
- * descarte).
+ * `?? Users` (en el menú y en la barra): si mañana alguien agrega una entrada y olvida el icono, el
+ * menú aparece igual con uno genérico. Quedarse sin menú por un icono sería absurdo.
  */
 const ICONOS: Record<string, LucideIcon> = {
+  // Entradas (por `clave`)
   inicio: LayoutDashboard,
   'mi-expediente': UserCircle,
   colaboradores: Users,
@@ -43,42 +47,33 @@ const ICONOS: Record<string, LucideIcon> = {
   firmas: PenLine,
   plantillas: FileType2,
   casos: ShieldAlert,
-}
-
-/**
- * Las secciones del menú de RRHH, ya con iconos. Es la ÚNICA fuente del menú: la barra lateral y el
- * panel Menú del celular salen de acá, así que no pueden discrepar entre sí ni con lo que las
- * páginas dejan ver.
- */
-export function seccionesDelMenu(p: {
-  alcance: TipoAlcance
-  puedeAnalitica: boolean
-  puedePulse: boolean
-  puedeTramites: boolean
-  puedeMisTramites: boolean
-  puedeEvaluaciones: boolean
-  puedeFirmas: boolean
-  puedePlantillas: boolean
-}): SeccionMenu[] {
-  const { alcance, puedeAnalitica, puedePulse, puedeTramites, puedeMisTramites, puedeEvaluaciones, puedeFirmas, puedePlantillas } = p
-  return menuDeAlcance(alcance, { analitica: puedeAnalitica, pulse: puedePulse, tramites: puedeTramites, misTramites: puedeMisTramites, evaluaciones: puedeEvaluaciones, firmas: puedeFirmas, plantillas: puedePlantillas }).map(s => ({
-    title: s.title,
-    // `?? Users` en vez de `!`: si mañana alguien agrega una entrada al menú y olvida el icono, el
-    // menú aparece igual con un icono genérico. Quedarse sin menú por un icono sería absurdo.
-    items: s.items.map(i => ({ label: i.label, href: i.href, icon: ICONOS[i.clave] ?? Users })),
-  }))
+  pendientes: CheckSquare,
+  // Grupos (por `id`)
+  'por-atender': Inbox,
+  ausencias: CalendarDays,
+  expediente: UserCircle,
+  empresa: Building2,
+  ayuda: LifeBuoy,
+  personas: Users,
+  'a-ausencias': CalendarDays,
+  ingresos: Workflow,
+  documentos: FileText,
+  'a-casos': ShieldAlert,
+  config: Settings,
 }
 
 /**
  * La navegación de RRHH: barra lateral en pantallas medianas y grandes, barra inferior con panel
  * Menú en el celular.
  *
- * La barra inferior vive acá y no en el layout por dos razones: así el menú tiene una sola fuente
- * (`seccionesDelMenu`), y el layout no cambia los props de este componente, que un test fija.
+ * El espacio activo vive AQUÍ, en el cliente, y no en el layout: en el App Router el layout no se
+ * vuelve a renderizar al navegar, así que un `espacio` calculado en el servidor quedaría viejo
+ * después del primer clic. `espacioInicial` (de la cookie) solo fija el primer render, sin parpadeo.
+ * La barra lateral y el panel del celular muestran siempre el mismo espacio porque salen de este
+ * mismo estado.
  *
- * `colapsadoInicial` lo lee el layout de la cookie, en el servidor: es lo que evita el parpadeo.
- * `alcance` también lo resuelve el layout, con el guard, y por eso el menú no puede discrepar de
- * lo que las páginas dejan ver.
+ * `colapsadoInicial` lo lee el layout de la cookie, en el servidor. `alcance` también lo resuelve el
+ * layout con el guard, y por eso el menú no puede discrepar de lo que las páginas dejan ver.
  */
 export function RrhhSidebar({
   alcance,
@@ -90,6 +85,7 @@ export function RrhhSidebar({
   puedeFirmas,
   puedePlantillas,
   colapsadoInicial,
+  espacioInicial,
 }: {
   alcance: TipoAlcance
   puedeAnalitica: boolean
@@ -100,20 +96,40 @@ export function RrhhSidebar({
   puedeFirmas: boolean
   puedePlantillas: boolean
   colapsadoInicial: boolean
+  espacioInicial: Espacio
 }) {
-  const secciones = seccionesDelMenu({ alcance, puedeAnalitica, puedePulse, puedeTramites, puedeMisTramites, puedeEvaluaciones, puedeFirmas, puedePlantillas })
+  const pathname = usePathname()
+  const menu = organizarMenu(alcance, { analitica: puedeAnalitica, pulse: puedePulse, tramites: puedeTramites, misTramites: puedeMisTramites, evaluaciones: puedeEvaluaciones, firmas: puedeFirmas, plantillas: puedePlantillas })
+  const [preferido, setPreferido] = useState<Espacio>(espacioInicial)
+  const espacio = espacioActivo(pathname, menu, preferido)
+  const homeAdministrar = portadaDe(puedeAnalitica, alcance)
+
+  // El panel Menú del celular: las secciones del espacio activo. Inicio y Por atender son enlaces
+  // directos y la barra inferior ya los tiene como botones fijos (Inicio y Pendientes).
+  const grupos = (espacio === 'administrar' && menu.administrar) ? menu.administrar : menu.miEspacio
+  const secciones: SeccionMenu[] = grupos
+    .filter(g => g.href === undefined)
+    .map(g => ({ title: g.title, items: g.items.map(i => ({ label: i.label, href: i.href, icon: ICONOS[i.clave] ?? Users })) }))
 
   return (
     <>
       <div className="hidden md:flex">
-        <PortalSidebar
-          titulo="Recursos Humanos"
-          secciones={secciones}
-          raiz="/portales/rrhh"
+        <MenuAcordeonRrhh
+          menu={menu}
+          iconos={ICONOS}
+          espacio={espacio}
+          onElegirEspacio={setPreferido}
+          homeAdministrar={homeAdministrar}
           colapsadoInicial={colapsadoInicial}
         />
       </div>
-      <BarraInferiorRrhh secciones={secciones} inicioHref={portadaDe(puedeAnalitica, alcance)} />
+      <BarraInferiorRrhh
+        secciones={secciones}
+        inicioHref={homeAdministrar}
+        selectorEspacio={menu.administrar !== null
+          ? <InterruptorEspacio espacio={espacio} homeAdministrar={homeAdministrar} onElegir={setPreferido} />
+          : undefined}
+      />
     </>
   )
 }

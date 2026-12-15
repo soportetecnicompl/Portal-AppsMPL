@@ -455,7 +455,7 @@ describe('las rutas administrativas se defienden solas', () => {
     const s = sinComentarios(readFileSync('app/portales/rrhh/layout.tsx', 'utf8'))
     expect(s).toMatch(/puedePulse=\{puedeVerResultadosPulse\(perms\.role\)\}/)
     const barra = sinComentarios(readFileSync('components/rrhh/sidebar.tsx', 'utf8'))
-    expect(barra).toMatch(/menuDeAlcance\(alcance,\s*\{\s*analitica:\s*puedeAnalitica,\s*pulse:\s*puedePulse,\s*tramites:\s*puedeTramites,\s*misTramites:\s*puedeMisTramites,\s*evaluaciones:\s*puedeEvaluaciones,\s*firmas:\s*puedeFirmas,\s*plantillas:\s*puedePlantillas\s*\}\)/)
+    expect(barra).toMatch(/(?:menuDeAlcance|organizarMenu)\(alcance,\s*\{\s*analitica:\s*puedeAnalitica,\s*pulse:\s*puedePulse,\s*tramites:\s*puedeTramites,\s*misTramites:\s*puedeMisTramites,\s*evaluaciones:\s*puedeEvaluaciones,\s*firmas:\s*puedeFirmas,\s*plantillas:\s*puedePlantillas\s*\}\)/)
     expect(s).toMatch(/puedeFirmas=\{puedeGestionarFirmas\(perms\.role\)\}/)
     expect(s).toMatch(/puedePlantillas=\{puedePlantillas\}/)
     expect(s).toMatch(/puedeTramites=\{puedeResolverTramites\(perms\.role\)\}/)
