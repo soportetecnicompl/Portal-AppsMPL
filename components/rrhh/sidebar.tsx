@@ -46,6 +46,7 @@ const ICONOS: Record<string, LucideIcon> = {
   tramites: Inbox,
   firmas: PenLine,
   plantillas: FileType2,
+  'pasos-proceso': ListChecks,
   casos: ShieldAlert,
   pendientes: CheckSquare,
   // Grupos (por `id`)
@@ -84,6 +85,7 @@ export function RrhhSidebar({
   puedeEvaluaciones,
   puedeFirmas,
   puedePlantillas,
+  puedePasosProceso,
   colapsadoInicial,
   espacioInicial,
 }: {
@@ -95,11 +97,12 @@ export function RrhhSidebar({
   puedeEvaluaciones: boolean
   puedeFirmas: boolean
   puedePlantillas: boolean
+  puedePasosProceso: boolean
   colapsadoInicial: boolean
   espacioInicial: Espacio
 }) {
   const pathname = usePathname()
-  const menu = organizarMenu(alcance, { analitica: puedeAnalitica, pulse: puedePulse, tramites: puedeTramites, misTramites: puedeMisTramites, evaluaciones: puedeEvaluaciones, firmas: puedeFirmas, plantillas: puedePlantillas })
+  const menu = organizarMenu(alcance, { analitica: puedeAnalitica, pulse: puedePulse, tramites: puedeTramites, misTramites: puedeMisTramites, evaluaciones: puedeEvaluaciones, firmas: puedeFirmas, plantillas: puedePlantillas, pasosProceso: puedePasosProceso })
   const [preferido, setPreferido] = useState<Espacio>(espacioInicial)
   const espacio = espacioActivo(pathname, menu, preferido)
   const homeAdministrar = portadaDe(puedeAnalitica, alcance)

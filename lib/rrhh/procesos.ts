@@ -26,7 +26,7 @@ export type ClaseTarea = 'derivada' | 'ticket' | 'declarativa' | 'subida' | 'fir
 export type EstadoTicket = 'abierto' | 'en_progreso' | 'pendiente' | 'resuelto' | 'cancelado' | 'escalado'
 
 /**
- * Las cuatro claves derivadas que el motor sabe comprobar.
+ * Las cinco claves derivadas que el motor sabe comprobar.
  *
  * La lista NO es decorativa: `COMPROBACIONES` tiene una fila por cada una y el compilador exige
  * que estén todas. Una clave derivada que no esté acá se reporta como **no comprobable**, nunca
@@ -35,6 +35,8 @@ export type EstadoTicket = 'abierto' | 'en_progreso' | 'pendiente' | 'resuelto' 
  */
 export const CLAVES_DERIVADAS = [
   'equipo_asignado', 'licencias_asignadas', 'equipos_devueltos', 'licencias_revocadas',
+  // La única del carril de RRHH: se comprueba contra la ficha, no contra el inventario de IT.
+  'expediente_completo',
 ] as const
 
 export type ClaveDerivada = (typeof CLAVES_DERIVADAS)[number]
@@ -76,6 +78,12 @@ export interface Realidad {
   tareasConDocumento: readonly string[]
   /** Ids de las tareas cuya solicitud de firma está `firmada`. Es la realidad de las de `firma`. */
   tareasFirmadas: readonly string[]
+  /**
+   * La ficha tiene identidad, RTN, banco y cuenta, y contacto de emergencia (nombre y teléfono), todos
+   * no vacíos. Es la realidad de `expediente_completo`, del carril de RRHH: el motor solo recibe el
+   * booleano, nunca los valores, y `getProcesosAbiertosParaIt` no lo manda a IT.
+   */
+  expedienteCompleto: boolean
 }
 
 // ── Las tareas ───────────────────────────────────────────────────────────────────
@@ -99,6 +107,8 @@ export interface TareaProceso {
   tipoDocumento: string
   /** La plantilla PDF que pide una tarea de firma (null en las demás). El motor no la usa: la pantalla sí. */
   plantilla_firma_id?: string | null
+  /** Qué número de afiliación exige una tarea de subida ('num_ihss' | 'num_rap'); '' u omitido si ninguno. */
+  dato_requerido?: string
   /**
    * El estado REAL del ticket, traído por la consulta. No es una copia guardada: viene del join.
    *
@@ -130,6 +140,7 @@ const COMPROBACIONES: Record<ClaveDerivada, (r: Realidad) => boolean> = {
   licencias_asignadas: r => r.licencias.length > 0,
   equipos_devueltos:   r => r.equipos.length === 0,
   licencias_revocadas: r => r.licencias.length === 0,
+  expediente_completo: r => r.expedienteCompleto,
 }
 
 /** Cómo se lee cada comprobación en pantalla. Mismo `Record` completo, mismo motivo. */
@@ -146,6 +157,7 @@ const TEXTO_COMPROBACION: Record<ClaveDerivada, (r: Realidad) => string> = {
   licencias_revocadas: r => r.licencias.length === 0
     ? 'Ninguna licencia sigue asignada'
     : `${r.licencias.length} ${r.licencias.length === 1 ? 'licencia sigue' : 'licencias siguen'} asignadas`,
+  expediente_completo: r => r.expedienteCompleto ? 'Ficha completa' : 'Faltan datos en la ficha',
 }
 
 export function esClaveDerivada(clave: string): clave is ClaveDerivada {

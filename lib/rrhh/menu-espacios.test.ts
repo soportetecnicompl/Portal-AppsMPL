@@ -8,7 +8,7 @@ import type { TipoAlcance } from './alcance'
 
 const COMPLETAS: OpcionesMenu = {
   analitica: true, pulse: true, tramites: true, misTramites: true,
-  evaluaciones: true, firmas: true, plantillas: true,
+  evaluaciones: true, firmas: true, plantillas: true, pasosProceso: true,
 }
 const ALCANCES: TipoAlcance[] = ['propio', 'equipo', 'todos']
 
@@ -54,6 +54,7 @@ describe('organizarMenu', () => {
     expect(grupoDe('firmas')).toBe('documentos')
     expect(grupoDe('plantillas')).toBe('documentos')
     expect(grupoDe('analitica')).toBe('config')
+    expect(grupoDe('pasos-proceso')).toBe('config')
     expect(grupoDe('catalogos')).toBe('config')
     expect(grupoDe('tramites')).toBe('personas')
     expect(adm.flatMap(g => g.items).find(i => i.clave === 'evaluaciones')!.label).toBe('Evaluaciones 360')
@@ -81,7 +82,7 @@ describe('organizarMenu', () => {
         for (const clave of viejas.filter(c => c !== 'inicio')) expect(nuevas, `${alcance}/${clave}`).toContain(clave)
         if (viejas.includes('inicio')) expect(m.miEspacio.some(g => g.id === 'inicio')).toBe(true)
         const enConfig = (m.administrar ?? []).find(g => g.id === 'config')?.items.map(i => i.clave) ?? []
-        for (const clave of enConfig) expect(['catalogos', 'analitica'], `${alcance}/${clave}`).toContain(clave)
+        for (const clave of enConfig) expect(['catalogos', 'analitica', 'pasos-proceso'], `${alcance}/${clave}`).toContain(clave)
       }
     }
   })

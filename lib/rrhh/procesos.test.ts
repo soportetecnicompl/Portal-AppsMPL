@@ -8,7 +8,7 @@ import {
   type EstadoProceso, type Realidad, type TareaProceso, type TareaResuelta,
 } from './procesos'
 
-const VACIA: Realidad = { equipos: [], licencias: [], tareasConDocumento: [], tareasFirmadas: [] }
+const VACIA: Realidad = { equipos: [], licencias: [], tareasConDocumento: [], tareasFirmadas: [], expedienteCompleto: false }
 
 const CON_EQUIPO: Realidad = {
   equipos: [
@@ -18,6 +18,7 @@ const CON_EQUIPO: Realidad = {
   licencias: [],
   tareasConDocumento: [],
   tareasFirmadas: [],
+  expedienteCompleto: false,
 }
 
 const CON_LICENCIAS: Realidad = {
@@ -28,6 +29,7 @@ const CON_LICENCIAS: Realidad = {
   ],
   tareasConDocumento: [],
   tareasFirmadas: [],
+  expedienteCompleto: false,
 }
 
 const CON_TODO: Realidad = { ...CON_EQUIPO, licencias: CON_LICENCIAS.licencias }
@@ -87,10 +89,31 @@ describe('comprobarDerivada', () => {
     expect(comprobarDerivada('contrato_firmado', VACIA)).toBe('no_comprobable')
   })
 
-  it('esClaveDerivada reconoce exactamente las cuatro', () => {
+  it('esClaveDerivada reconoce exactamente las cinco', () => {
     for (const c of CLAVES_DERIVADAS) expect(esClaveDerivada(c)).toBe(true)
     expect(esClaveDerivada('otra')).toBe(false)
-    expect(CLAVES_DERIVADAS).toHaveLength(4)
+    expect(CLAVES_DERIVADAS).toHaveLength(5)
+  })
+
+  /** La ficha completa es del carril de RRHH: se comprueba contra `expedienteCompleto`, no contra el inventario. */
+  it('expediente_completo sigue a la ficha: pendiente si falta algo, completada si está todo', () => {
+    expect(comprobarDerivada('expediente_completo', VACIA)).toBe('pendiente')
+    expect(comprobarDerivada('expediente_completo', { ...VACIA, expedienteCompleto: true })).toBe('completada')
+  })
+
+  it('expediente_completo no depende del inventario', () => {
+    expect(comprobarDerivada('expediente_completo', CON_TODO)).toBe('pendiente')
+    expect(comprobarDerivada('expediente_completo', { ...CON_TODO, expedienteCompleto: true })).toBe('completada')
+  })
+
+  it('el texto de la comprobación dice «Faltan datos en la ficha» o «Ficha completa»', () => {
+    const t = tarea({ carril: 'rrhh', clase: 'derivada', clave: 'expediente_completo', titulo: 'Expediente completo' })
+    const [falta] = resolverTareas([t], VACIA)
+    expect(falta!.estado).toBe('pendiente')
+    expect(falta!.comprobacion).toBe('Faltan datos en la ficha')
+    const [lista] = resolverTareas([t], { ...VACIA, expedienteCompleto: true })
+    expect(lista!.estado).toBe('completada')
+    expect(lista!.comprobacion).toBe('Ficha completa')
   })
 })
 
@@ -283,6 +306,7 @@ describe('bloqueos — la razón de ser del incremento', () => {
       licencias: [],
       tareasConDocumento: [],
       tareasFirmadas: [],
+      expedienteCompleto: false,
     })
     expect(b[0]!.cantidad).toBe(1)
     expect(b[0]!.monto).toBe(0)
@@ -429,9 +453,22 @@ describe('el motor y la migración conocen las mismas claves derivadas', () => {
     return sql.slice(ini, fin)
   }
 
+  /**
+   * La migración de onboarding (20261216) resiembra pasos y agrega `expediente_completo` como derivada
+   * del carril de RRHH. Se acota igual: solo el `insert … select … from (values …)`.
+   */
+  function seedDeOnboarding(): string {
+    const sql = readFileSync('supabase/migrations/20261216000000_rrhh_onboarding_soportes.sql', 'utf8')
+    const ini = sql.indexOf('insert into rrhh_plantilla_tareas')
+    expect(ini).toBeGreaterThan(-1)
+    const fin = sql.indexOf('on conflict', ini)
+    expect(fin).toBeGreaterThan(ini)
+    return sql.slice(ini, fin)
+  }
+
   it('coinciden exactamente', () => {
     const enSql = new Set(
-      [...seedDeLaPlantilla().matchAll(/'derivada',\s*'([a-z_]+)'/g)].map(m => m[1]),
+      [...(seedDeLaPlantilla() + seedDeOnboarding()).matchAll(/'derivada',\s*'([a-z_]+)'/g)].map(m => m[1]),
     )
     expect(enSql.size).toBeGreaterThan(0)
     expect([...enSql].sort()).toEqual([...CLAVES_DERIVADAS].sort())
