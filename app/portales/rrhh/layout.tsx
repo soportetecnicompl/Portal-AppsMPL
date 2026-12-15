@@ -91,7 +91,7 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
       <div className="flex flex-col h-dvh overflow-hidden bg-page">
         <Header selectorEmpresa={<SelectorEmpresa ambito={ambito} empresas={empresas} puedeVerConsolidado={puedeVerConsolidado} />} />
         <div className="flex flex-1 min-h-0">
-        <RrhhSidebar alcance={alcance.tipo} puedeAnalitica={puedeVerAnalitica(perms.role)} puedePulse={puedeVerResultadosPulse(perms.role)} puedeTramites={puedeResolverTramites(perms.role)} puedeMisTramites={puedePedirTramites(perms.role)} puedeFirmas={puedeGestionarFirmas(perms.role)} puedeEvaluaciones={puedeAdministrarEvaluaciones(perms.role)} puedePlantillas={puedePlantillas} colapsadoInicial={colapsado} espacioInicial={espacio} />
+        <RrhhSidebar alcance={alcance.tipo} puedeAnalitica={puedeVerAnalitica(perms.role)} puedePulse={puedeVerResultadosPulse(perms.role)} puedeTramites={puedeResolverTramites(perms.role)} puedeMisTramites={puedePedirTramites(perms.role)} puedeFirmas={puedeGestionarFirmas(perms.role)} puedeEvaluaciones={puedeAdministrarEvaluaciones(perms.role)} puedePlantillas={puedePlantillas} puedePasosProceso={perms.canEdit} colapsadoInicial={colapsado} espacioInicial={espacio} />
         <main className="flex-1 overflow-y-auto flex flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
           {/* Buscar y la campana, solo en el computador: en el celular los reemplaza la barra inferior. */}
           <div className="hidden md:flex justify-end items-center gap-2 px-6 pt-3">
@@ -114,7 +114,7 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
           />
           <FranjaGrupo
             alcance={alcance.tipo}
-            opciones={{ analitica: puedeVerAnalitica(perms.role), pulse: puedeVerResultadosPulse(perms.role), tramites: puedeResolverTramites(perms.role), misTramites: puedePedirTramites(perms.role), evaluaciones: puedeAdministrarEvaluaciones(perms.role), firmas: puedeGestionarFirmas(perms.role), plantillas: puedePlantillas }}
+            opciones={{ analitica: puedeVerAnalitica(perms.role), pulse: puedeVerResultadosPulse(perms.role), tramites: puedeResolverTramites(perms.role), misTramites: puedePedirTramites(perms.role), evaluaciones: puedeAdministrarEvaluaciones(perms.role), firmas: puedeGestionarFirmas(perms.role), plantillas: puedePlantillas, pasosProceso: perms.canEdit }}
             espacioInicial={espacio}
           />
           {children}
