@@ -154,7 +154,7 @@ describe('la página de imprimir pasa el ámbito', () => {
   })
 
   it('la ficha del colaborador también', () => {
-    const fuente = codigo('app/portales/rrhh/colaboradores/[id]/page.tsx')
+    const fuente = codigo('components/rrhh/ficha-de-persona.tsx')
     expect(fuente).toMatch(/getContratoDocumento\(\s*ambito\s*,/)
   })
 })
