@@ -113,7 +113,7 @@ describe('inicio: el tablero', () => {
 describe('mis-vacaciones: el autoservicio', () => {
   it('con la lectura del saldo en error, la página se arma y el bloque del saldo queda en error', async () => {
     m.saldoFalla = 'SECRETO-DE-LA-BASE'
-    const pagina = await MisVacacionesPage()
+    const pagina = await MisVacacionesPage({ searchParams: Promise.resolve({}) })
     const vista = buscar(pagina, MisVacacionesView)
     expect(vista, 'la vista no se armó').not.toBeNull()
     expect(vista!.props!.saldo).toBeNull()
@@ -122,7 +122,7 @@ describe('mis-vacaciones: el autoservicio', () => {
   })
 
   it('con el saldo bien, se lo pasa a la vista', async () => {
-    const vista = buscar(await MisVacacionesPage(), MisVacacionesView)
+    const vista = buscar(await MisVacacionesPage({ searchParams: Promise.resolve({}) }), MisVacacionesView)
     expect(vista!.props!.saldo).not.toBeNull()
   })
 })

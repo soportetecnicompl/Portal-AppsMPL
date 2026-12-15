@@ -10,7 +10,7 @@ import { construirMes, mesDe, rangoVisible } from '@/lib/rrhh/calendario'
 import { antiguedad, diasVacacionesPorAntiguedad, textoAntiguedad } from '@/lib/rrhh/organigrama'
 import { ausentesHoy, proximasSalidas, sumarDias } from '@/lib/rrhh/tablero'
 import { TableroView } from '@/components/rrhh/tablero-view'
-import { MiEspacio } from '@/components/rrhh/mi-espacio'
+import { AccionesInicio } from '@/components/rrhh/acciones-inicio'
 import { SolicitudesRecientes } from '@/components/rrhh/solicitudes-recientes'
 import { solicitudesRecientes } from '@/lib/rrhh/solicitudes-recientes'
 import { puedePedirTramites } from '@/lib/rrhh/permissions'
@@ -100,7 +100,7 @@ export default async function InicioPage() {
         </p>
       </header>
 
-      <MiEspacio
+      <AccionesInicio
         puedeReportarIncapacidad={!perms.canEdit}
         puedeTramites={puedePedirTramites(perms.role)}
       />

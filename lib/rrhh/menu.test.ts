@@ -368,9 +368,10 @@ describe('el colaborador sigue teniendo por dónde pedir vacaciones', () => {
   // /vacaciones salió del menú, y el formulario para solicitar vive SÓLO ahí. Sin un camino, el
   // colaborador se quedaría sin poder pedir — que es peor que el menú de más que se quitó. Las dos
   // pantallas que se lo dan quedan fijadas acá.
-  it('Mi espacio, en el inicio, enlaza al formulario', () => {
-    const s = sinComentarios(readFileSync('components/rrhh/mi-espacio.tsx', 'utf8'))
-    expect(s).toContain('/portales/rrhh/vacaciones"')
+  it('el Inicio enlaza al formulario guiado, no a la bandeja de la jefatura', () => {
+    const s = sinComentarios(readFileSync('components/rrhh/acciones-inicio.tsx', 'utf8'))
+    expect(s).toContain('/portales/rrhh/mis-vacaciones/nueva"')
+    expect(s).not.toContain('/portales/rrhh/vacaciones"')
   })
 
   it('la entrada de autoservicio se llama "Vacaciones y Permisos" con la misma ruta', () => {
@@ -392,7 +393,7 @@ describe('el colaborador sigue teniendo por dónde pedir vacaciones', () => {
   })
 
   it('"Mis vacaciones" enlaza al formulario guiado', () => {
-    const s = sinComentarios(readFileSync('app/portales/rrhh/mis-vacaciones/page.tsx', 'utf8'))
+    const s = sinComentarios(readFileSync('components/rrhh/mis-vacaciones-view.tsx', 'utf8'))
     expect(s).toContain('/portales/rrhh/mis-vacaciones/nueva"')
   })
 

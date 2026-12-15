@@ -77,7 +77,7 @@ export function TableroView({
                   <li key={a.employeeId} className="flex items-center justify-between gap-3 px-4 py-2.5">
                     <span className="text-sm text-ink-100">
                       {a.colaborador}
-                      {a.soyYo && <span className="text-xs text-ink-40 ml-1.5">(vos)</span>}
+                      {a.soyYo && <span className="text-xs text-ink-40 ml-1.5">(usted)</span>}
                     </span>
                     <span className="flex gap-1 shrink-0">
                       {a.tipos.map(t => {
@@ -108,7 +108,7 @@ export function TableroView({
                       <span className="min-w-0">
                         <span className="text-sm text-ink-100">
                           {s.colaborador}
-                          {s.soyYo && <span className="text-xs text-ink-40 ml-1.5">(vos)</span>}
+                          {s.soyYo && <span className="text-xs text-ink-40 ml-1.5">(usted)</span>}
                         </span>
                         <span className="block text-xs text-ink-40 tabular-nums">
                           {s.desde} al {s.hasta} · {s.dias} {s.dias === 1 ? 'día' : 'días'}
