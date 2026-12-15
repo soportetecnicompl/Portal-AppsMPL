@@ -5,12 +5,14 @@ import { getColaborador } from '@/lib/rrhh/queries'
 import { getSaldoParaPantalla } from '@/lib/rrhh/saldo-pantalla'
 import { getMisPendientes } from '@/lib/rrhh/pendientes-server'
 import { proximoVencimiento } from '@/lib/rrhh/saldo'
-import { getAusenciasDelDepartamento, getAusenciasDelRango, getFeriados } from '@/lib/rrhh/solicitudes'
+import { getAusenciasDelDepartamento, getAusenciasDelRango, getFeriados, getSolicitudes } from '@/lib/rrhh/solicitudes'
 import { construirMes, mesDe, rangoVisible } from '@/lib/rrhh/calendario'
 import { antiguedad, diasVacacionesPorAntiguedad, textoAntiguedad } from '@/lib/rrhh/organigrama'
 import { ausentesHoy, proximasSalidas, sumarDias } from '@/lib/rrhh/tablero'
 import { TableroView } from '@/components/rrhh/tablero-view'
 import { MiEspacio } from '@/components/rrhh/mi-espacio'
+import { SolicitudesRecientes } from '@/components/rrhh/solicitudes-recientes'
+import { solicitudesRecientes } from '@/lib/rrhh/solicitudes-recientes'
 import { puedePedirTramites } from '@/lib/rrhh/permissions'
 import { fechaLarga, saludoSegunHora } from '@/lib/rrhh/saludo'
 
@@ -66,7 +68,7 @@ export default async function InicioPage() {
   // en el mes siguiente, y acotarla al mes la escondería justo los últimos días de cada mes.
   const hasta = sumarDias(hoy, VENTANA_DIAS) > visible.hasta ? sumarDias(hoy, VENTANA_DIAS) : visible.hasta
 
-  const [yo, saldo, pendientes, ausencias, feriados] = await Promise.all([
+  const [yo, saldo, pendientes, ausencias, feriados, misSolicitudes] = await Promise.all([
     getColaborador(ambito, alcance, employeeId),
     // No lanza: si el saldo no se pudo calcular, la tarjeta lo dice y el resto del tablero sigue.
     getSaldoParaPantalla(ambito, alcance, employeeId, hoy),
@@ -77,6 +79,8 @@ export default async function InicioPage() {
       ? getAusenciasDelDepartamento(ambito, employeeId, visible.desde, hasta)
       : getAusenciasDelRango(ambito, alcance, visible.desde, hasta),
     getFeriados(),
+    // Solo las MÍAS, aunque el alcance deje ver más: esta lista es "lo que yo pedí".
+    getSolicitudes(ambito, alcance, { employeeId }),
   ])
 
   const anios = antiguedad(yo?.start_date, hoy)
@@ -114,6 +118,8 @@ export default async function InicioPage() {
         mes={mes}
         hoy={hoy}
       />
+
+      <SolicitudesRecientes solicitudes={solicitudesRecientes(misSolicitudes)} />
     </div>
   )
 }
