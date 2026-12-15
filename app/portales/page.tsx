@@ -47,7 +47,7 @@ export default async function PortalesPage({
   const deshabilitados = await getModulosDeshabilitados()
   // Las novedades solo de los módulos que se van a pintar y están habilitados. Nunca lanza: un fallo cuenta 0.
   const novedades = baseInaccesible ? {} : await novedadesPorPortal(new Set(visibles.filter(p => !deshabilitados.has(p.id)).map(p => p.id)))
-  // Un módulo sin construir y apagado no se pinta: no hay nada que mostrar, ni siquiera "Próximamente".
+  // Un módulo apagado desde Administración → Módulos no se pinta.
   const tarjetas = visibles.filter(p => !ocultarTarjeta(p, deshabilitados))
 
   // Nombre del portal bloqueado (si viene del redirect de un guard, p. ej. por un enlace guardado)
@@ -121,8 +121,8 @@ export default async function PortalesPage({
           ) : (
             <div className="text-center bg-ink-0 border border-brand-10 rounded-md p-10">
               <Lock className="w-10 h-10 text-brand-30 mx-auto mb-3" strokeWidth={1.75} aria-hidden />
-              <p className="text-brand-100 font-semibold">Sin acceso a portales</p>
-              <p className="text-ink-40 text-sm mt-1">Contacta al administrador para solicitar acceso.</p>
+              <p className="text-brand-100 font-semibold">{visibles.length > 0 ? "Módulos deshabilitados por ahora" : "Sin acceso a portales"}</p>
+              <p className="text-ink-40 text-sm mt-1">{visibles.length > 0 ? "Los módulos a los que tienes acceso están deshabilitados. Si los necesitas, consulta con el administrador." : "Contacta al administrador para solicitar acceso."}</p>
               <a href="mailto:soportetecnico@mpl.hn" className="inline-block mt-4 text-sm text-brand hover:underline">
                 soportetecnico@mpl.hn
               </a>

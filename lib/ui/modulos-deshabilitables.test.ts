@@ -36,7 +36,11 @@ describe('el interruptor de módulos cierra cada puerta', () => {
     expect(leer('app/portales/seguros/page.tsx')).toMatch(/deshabilitados\.has\(GRUPO_SEGUROS\.id\)\) redirect\(/)
   })
 
-  it('la pantalla principal no pinta los módulos sin construir que están apagados', () => {
+  it('Seguros tampoco pinta las tarjetas de sus módulos apagados', () => {
+    expect(leer('app/portales/seguros/page.tsx')).toMatch(/\.filter\(p => !ocultarTarjeta\(p, deshabilitados\)\)/)
+  })
+
+  it('la pantalla principal no pinta los módulos apagados', () => {
     expect(leer('app/portales/page.tsx')).toMatch(/ocultarTarjeta\(p, deshabilitados\)/)
   })
 

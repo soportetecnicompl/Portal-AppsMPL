@@ -7,6 +7,7 @@ import { PortalCard } from "@/components/portal-card"
 import { GRUPO_SEGUROS, portalesDeSegurosVisibles, buscarPortalPorId, puedeVerSeguros } from "@/lib/portales"
 import { getPortalUserByEmail } from "@/lib/portal-admin/queries"
 import { getModulosDeshabilitados } from "@/lib/portal-admin/modulos-server"
+import { ocultarTarjeta } from "@/lib/portal-admin/modulos"
 
 export default async function SegurosPage({
   searchParams,
@@ -32,7 +33,7 @@ export default async function SegurosPage({
   if (deshabilitados.has(GRUPO_SEGUROS.id)) redirect(`/portales?deshabilitado=${GRUPO_SEGUROS.id}`)
 
   // Solo los módulos del usuario: los demás no se pintan bloqueados, no se pintan
-  const visibles = portalesDeSegurosVisibles(accessSet, isSuperAdmin)
+  const visibles = portalesDeSegurosVisibles(accessSet, isSuperAdmin).filter(p => !ocultarTarjeta(p, deshabilitados))
 
   // Nombre del módulo bloqueado, cuando el guard de uno de los hijos rechaza al usuario
   const blockedPortal = sin_acceso
