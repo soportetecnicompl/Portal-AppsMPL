@@ -18,6 +18,7 @@ import { SelectorEmpresa } from '@/components/empresas/selector-empresa'
 import { esGestorDePlantillas } from '@/lib/plantillas/gestores-server'
 import { puedeGestionarPlantillas } from '@/lib/plantillas/permiso'
 import { sidebarColapsado } from '@/lib/sidebar-cookie'
+import { leerEspacio } from '@/lib/rrhh/espacio-cookie'
 import { Header } from '@/components/header'
 
 // El color de la barra del navegador en el celular (el --blue-100 de globals.css), solo en RRHH.
@@ -60,9 +61,10 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
   // El número de la campana va en paralelo con el rol y la cookie del menú: no depende de ellos.
   // `contarPendientesDe` no lanza; el vínculo sí podría, y un contador que falla no puede tumbar
   // todo el portal: cuenta 0.
-  const [dbRole, colapsado, contadorInicial, puedePlantillas] = await Promise.all([
+  const [dbRole, colapsado, espacio, contadorInicial, puedePlantillas] = await Promise.all([
     getPortalRoleByKey('rrhh', perms.role),
     sidebarColapsado(),
+    leerEspacio(),
     miColaboradorId(contexto.email)
       .then(miId => contarPendientesDe(contexto, miId, fechaEnHonduras()))
       .catch((e: unknown) => {
@@ -88,7 +90,7 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
       <div className="flex flex-col h-dvh overflow-hidden bg-page">
         <Header selectorEmpresa={<SelectorEmpresa ambito={ambito} empresas={empresas} puedeVerConsolidado={puedeVerConsolidado} />} />
         <div className="flex flex-1 min-h-0">
-        <RrhhSidebar alcance={alcance.tipo} puedeAnalitica={puedeVerAnalitica(perms.role)} puedePulse={puedeVerResultadosPulse(perms.role)} puedeTramites={puedeResolverTramites(perms.role)} puedeMisTramites={puedePedirTramites(perms.role)} puedeFirmas={puedeGestionarFirmas(perms.role)} puedeEvaluaciones={puedeAdministrarEvaluaciones(perms.role)} puedePlantillas={puedePlantillas} colapsadoInicial={colapsado} />
+        <RrhhSidebar alcance={alcance.tipo} puedeAnalitica={puedeVerAnalitica(perms.role)} puedePulse={puedeVerResultadosPulse(perms.role)} puedeTramites={puedeResolverTramites(perms.role)} puedeMisTramites={puedePedirTramites(perms.role)} puedeFirmas={puedeGestionarFirmas(perms.role)} puedeEvaluaciones={puedeAdministrarEvaluaciones(perms.role)} puedePlantillas={puedePlantillas} colapsadoInicial={colapsado} espacioInicial={espacio} />
         <main className="flex-1 overflow-y-auto flex flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
           {/* Buscar y la campana, solo en el computador: en el celular los reemplaza la barra inferior. */}
           <div className="hidden md:flex justify-end items-center gap-2 px-6 pt-3">

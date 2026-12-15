@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import type { ReactNode } from 'react'
 import { ArrowLeft, CheckSquare, LayoutDashboard, Menu, Search, X } from 'lucide-react'
 import type { SeccionMenu } from '@/components/portal-sidebar'
 import { useBuscador } from '@/components/rrhh/buscador'
@@ -21,7 +22,16 @@ import { textoInsignia, useContadorPendientes } from '@/components/rrhh/notifica
 const RAIZ = '/portales/rrhh'
 const PENDIENTES = `${RAIZ}/pendientes`
 
-export function BarraInferiorRrhh({ secciones, inicioHref }: { secciones: SeccionMenu[]; inicioHref: string }) {
+export function BarraInferiorRrhh({
+  secciones,
+  inicioHref,
+  selectorEspacio,
+}: {
+  secciones: SeccionMenu[]
+  inicioHref: string
+  /** El interruptor Mi espacio / Administrar, que se pinta arriba del panel Menú. Sin él, el panel queda como siempre. */
+  selectorEspacio?: ReactNode
+}) {
   const pathname = usePathname()
   const buscador = useBuscador()
   // El número de pendientes (null sin el provider de notificaciones: entonces no hay insignia).
@@ -154,6 +164,8 @@ export function BarraInferiorRrhh({ secciones, inicioHref }: { secciones: Seccio
                 Cerrar
               </button>
             </div>
+
+            {selectorEspacio && <div className="px-4 pt-3">{selectorEspacio}</div>}
 
             {secciones.map(seccion => (
               <div key={seccion.title}>
