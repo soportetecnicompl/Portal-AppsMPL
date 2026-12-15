@@ -162,13 +162,13 @@ export function FichaView({
       {procesos}
 
       {/* Pestañas */}
-      <nav className="flex flex-wrap gap-1 border-b border-brand-10 overflow-x-auto" aria-label="Secciones del expediente">
+      <nav className="flex md:flex-wrap gap-1 border-b border-brand-10 overflow-x-auto" aria-label="Secciones del expediente">
         {PESTANIAS.map(p => (
           <button
             key={p.k}
             onClick={() => setPestania(p.k)}
             aria-current={pestania === p.k ? 'page' : undefined}
-            className={`flex items-center gap-1.5 min-h-11 md:min-h-0 px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
+            className={`flex items-center gap-1.5 shrink-0 whitespace-nowrap min-h-11 md:min-h-0 px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
               pestania === p.k
                 ? 'border-accent text-accent font-semibold'
                 : 'border-transparent text-ink-60 hover:text-ink-100'

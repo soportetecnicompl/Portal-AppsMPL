@@ -57,7 +57,7 @@ export default async function IncapacidadesPage({
           {([['', 'Vigentes'], ['todas', 'Todas']] as const).map(([v, l]) => (
             <a key={l} href={v ? `/portales/rrhh/incapacidades?ver=${v}` : '/portales/rrhh/incapacidades'}
                aria-current={(v === 'todas') === !soloVigentes ? 'page' : undefined}
-               className={`px-3 py-1.5 text-xs font-medium transition-colors ${
+               className={`inline-flex items-center min-h-11 md:min-h-0 px-4 md:px-3 py-1.5 text-sm md:text-xs font-medium transition-colors ${
                  (v === 'todas') === !soloVigentes
                    ? 'bg-brand-10 text-brand-100' : 'text-ink-60 hover:text-ink-100'
                }`}>

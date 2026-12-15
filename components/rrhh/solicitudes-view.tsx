@@ -451,7 +451,7 @@ export function SolicitudesView({
                   <AtrasoConRecordatorio
                     dias={diasEsperando(s.created_at, hoy)}
                     // Solo RRHH recuerda: es quien tiene la solicitud en su bandeja esperando a la jefatura.
-                    recordatorio={puedeEditar ? (() => {
+                    recordatorio={!puedeEditar ? undefined : (() => {
                       const jefe = jefeDe(s.employee_id, alcanzables)
                       return jefe
                         ? { jefe, href: recordatorioMailto({
@@ -459,7 +459,7 @@ export function SolicitudesView({
                             rango: rangoDeSolicitud(s), dias: diasEsperando(s.created_at, hoy),
                           }) }
                         : null
-                    })() : undefined}
+                    })()}
                   />
                 )}
 

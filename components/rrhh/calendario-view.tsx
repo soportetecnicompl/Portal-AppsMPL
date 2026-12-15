@@ -67,7 +67,7 @@ export function CalendarioView({
         <div className="flex items-center gap-1">
           <Link href={`/portales/rrhh/vacaciones/calendario?mes=${mesAnterior}`}
                 aria-label="Mes anterior"
-                className="p-2 rounded-sm text-ink-60 hover:text-brand-100 hover:bg-brand-10 transition-colors">
+                className="inline-flex items-center justify-center min-h-11 min-w-11 md:min-h-0 md:min-w-0 p-2 rounded-sm text-ink-60 hover:text-brand-100 hover:bg-brand-10 transition-colors">
             <ChevronLeft className="w-4 h-4" strokeWidth={2.5} aria-hidden />
           </Link>
           <span className="text-subtitle text-brand-100 capitalize min-w-[11rem] text-center">
@@ -75,12 +75,12 @@ export function CalendarioView({
           </span>
           <Link href={`/portales/rrhh/vacaciones/calendario?mes=${mesSiguiente}`}
                 aria-label="Mes siguiente"
-                className="p-2 rounded-sm text-ink-60 hover:text-brand-100 hover:bg-brand-10 transition-colors">
+                className="inline-flex items-center justify-center min-h-11 min-w-11 md:min-h-0 md:min-w-0 p-2 rounded-sm text-ink-60 hover:text-brand-100 hover:bg-brand-10 transition-colors">
             <ChevronRight className="w-4 h-4" strokeWidth={2.5} aria-hidden />
           </Link>
           {mes !== mesDeHoy && (
             <Link href={`/portales/rrhh/vacaciones/calendario?mes=${mesDeHoy}`}
-                  className="ml-1 text-xs font-medium text-brand-100 hover:text-brand-hover underline decoration-brand-30">
+                  className="ml-1 inline-flex items-center min-h-11 md:min-h-0 text-sm md:text-xs font-medium text-brand-100 hover:text-brand-hover underline decoration-brand-30">
               Volver al mes actual
             </Link>
           )}
@@ -139,7 +139,7 @@ export function CalendarioView({
             {(['departamento', 'sede'] as const).map(g => (
               <button key={g} onClick={() => setAgrupar(g)}
                 aria-current={agrupar === g ? 'true' : undefined}
-                className={`px-2.5 py-1 text-xs font-medium rounded-sm transition-colors ${
+                className={`min-h-11 md:min-h-0 px-3 md:px-2.5 py-1 text-sm md:text-xs font-medium rounded-sm transition-colors ${
                   agrupar === g ? 'bg-brand-10 text-brand-100' : 'text-ink-60 hover:text-ink-100'
                 }`}>
                 Por {g}

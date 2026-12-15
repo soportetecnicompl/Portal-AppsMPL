@@ -534,7 +534,7 @@ export async function cerrarProceso(procesoId: string): Promise<Resultado> {
   // un trigger), y es mejor frenar aquí con un mensaje claro que a medio camino.
   let accesoADesactivar: string | null = null
   if (proceso.tipo === 'offboarding') {
-    const { data: emp } = await getSupabase().from('employees').select('email').eq('id', proceso.employee_id).maybeSingle()
+    const { data: emp } = await db.tabla('employees', 'email').eq('id', proceso.employee_id).maybeSingle()
     const correo = (emp?.email as string | null | undefined)?.trim().toLowerCase()
     const usuario = correo ? await getPortalUserByEmail(correo) : null
     if (usuario && usuario.active) {

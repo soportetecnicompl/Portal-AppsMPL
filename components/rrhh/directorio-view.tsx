@@ -36,7 +36,7 @@ export function DirectorioView({ personas }: { personas: DirectorioPersona[] }) 
             onChange={e => setTexto(e.target.value)}
             placeholder="Buscá por nombre, puesto, departamento o sede…"
             aria-label="Buscar en el directorio"
-            className="w-full pl-9 pr-3 py-2 rounded-sm border border-brand-20 bg-ink-0 text-sm text-ink-100 outline-none focus:border-brand transition-colors"
+            className="w-full min-h-11 md:min-h-0 pl-9 pr-3 py-2 rounded-sm border border-brand-20 bg-ink-0 text-base md:text-sm text-ink-100 outline-none focus:border-brand transition-colors"
           />
         </label>
 
@@ -48,7 +48,7 @@ export function DirectorioView({ personas }: { personas: DirectorioPersona[] }) 
           ] as const).map(([clave, label, Icono]) => (
             <button key={clave} type="button" onClick={() => setPor(clave)}
                     aria-current={por === clave ? 'true' : undefined}
-                    className={`px-3 py-1.5 text-xs font-medium transition-colors inline-flex items-center gap-1.5 ${
+                    className={`min-h-11 md:min-h-0 px-3 py-1.5 text-sm md:text-xs font-medium transition-colors inline-flex items-center gap-1.5 ${
                       por === clave ? 'bg-brand-10 text-brand-100' : 'text-ink-60 hover:text-ink-100'
                     }`}>
               <Icono className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
