@@ -274,7 +274,7 @@ describe('la ficha pasa el ámbito', () => {
     readFileSync(ruta, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/[^\n]*$/gm, '')
 
   it('la ficha del colaborador llama a getDocumentos con ámbito', () => {
-    const fuente = codigo('app/portales/rrhh/colaboradores/[id]/page.tsx')
+    const fuente = codigo('components/rrhh/ficha-de-persona.tsx')
     expect(fuente).toMatch(/getDocumentos\(\s*ambito\s*,/)
     expect(fuente, 'el ámbito tiene que venir del guard').toContain('await requireRrhhPerms()')
   })
