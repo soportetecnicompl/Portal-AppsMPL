@@ -5,6 +5,7 @@ import { after } from 'next/server'
 import { motivoSinEmpresaActiva, type Ambito } from '@/lib/empresas/ambito'
 import { alcanzaA, type Alcance } from './alcance'
 import { miColaboradorId, requireRrhhPerms } from './guard'
+import { mensajeSinFilas } from '@/lib/empresas/escritura'
 import { capturaPorUnaEtapa } from './permisos-guiado/etapas'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { empresaDelColaborador } from './empresa-del-colaborador'
@@ -228,6 +229,7 @@ export async function resolverSolicitud(
     email,
     canApprove: perms.canApprove,
     canEdit: perms.canEdit,
+    employeeId: await miColaboradorId(email),
   })
   if (!decision.ok) return { ok: false, error: decision.error }
 
@@ -281,9 +283,11 @@ export async function resolverSolicitud(
     }
   }
 
-  if (siguiente === 'cancelada' && solicitud.estado === 'aprobada') {
+  if (siguiente === 'rechazada' || (siguiente === 'cancelada' && solicitud.estado === 'aprobada')) {
     // Cancelar una aprobada obliga a revertir sus ausencias: si quedaran, el saldo seguiría
-    // descontando días que la persona no tomó.
+    // descontando días que la persona no tomó. Rechazar también las borra, aunque la solicitud siga
+    // pendiente: si una aprobación anterior escribió las ausencias y falló al cambiar el estado, la
+    // rechazada quedaría descontando saldo para siempre. Sin ausencias, borrar no hace nada.
     const error = await db.borrarDonde('rrhh_ausencias', { solicitud_id: solicitud.id })
     if (error) {
       return { ok: false, error: `No se pudieron revertir las ausencias: ${error}` }
@@ -292,13 +296,26 @@ export async function resolverSolicitud(
 
   // 2. El estado, al final. `escribir` cuenta las filas: si el filtro de ámbito no encontró la
   // solicitud, PostgREST contestaría `error: null` y esto diría «listo» sin haber cambiado nada.
+  //
+  // Y solo si SIGUE en el estado que se leyó: dos resoluciones a la vez (aprobar y cancelar, o aprobar
+  // dos veces) leían el mismo estado y la segunda pisaba a la primera, duplicando avisos y dejando
+  // ausencias huérfanas. Es lo que ya hacía la vía guiada con `escribirSiSigue`.
   const error = await db.escribir('rrhh_solicitudes', solicitud.id, {
     estado: siguiente,
     aprobador_email: siguiente === 'pendiente' ? '' : email,
     resolucion: resolucion.trim(),
     resuelto_el: siguiente === 'pendiente' ? null : new Date().toISOString(),
-  }, 'Esa solicitud')
+  }, 'Esa solicitud', { estado: solicitud.estado })
 
+  if (error === mensajeSinFilas('Esa solicitud')) {
+    // Alguien la resolvió entre que se leyó y se escribió. Las ausencias que esta llamada pudo haber
+    // escrito se revierten salvo que la ganadora la dejara aprobada (son las mismas filas).
+    if (siguiente === 'aprobada') {
+      const ahora = await getSolicitud(ambito, alcance, solicitud.id)
+      if (ahora && ahora.estado !== 'aprobada') await db.borrarDonde('rrhh_ausencias', { solicitud_id: solicitud.id })
+    }
+    return { ok: false, error: `${mensajeSinFilas('Esa solicitud')}, o otra persona la resolvió antes que tú. Recarga para ver cómo quedó.` }
+  }
   if (error) {
     return {
       ok: false,
