@@ -253,6 +253,18 @@ módulo que se haya dejado deshabilitado, porque el código nuevo lee esta tabla
 supabase/migrations/reverso-20261215000000_portal_modulos.sql
 ```
 
+## Onboarding con soportes (`rrhh_plantilla_tareas` y `rrhh_proceso_tareas`)
+
+La migración `20261216000000_rrhh_onboarding_soportes.sql` agrega `dato_requerido` (plantilla y tarea) y
+`valor` (tarea), suelta las dos restricciones «una derivada es del carril IT» y resiembra cuatro pasos
+de RRHH del onboarding. El reverso las restaura tal cual estaban y devuelve esos pasos a `declarativa`.
+Ojo: borra la columna `valor`, donde IT anota cuentas de correo y accesos; el propio archivo trae el
+`select` para respaldarla antes.
+
+```
+supabase/migrations/reverso-20261216-rrhh-onboarding-soportes.sql
+```
+
 ---
 
 ## Cómo sé que esto funciona
