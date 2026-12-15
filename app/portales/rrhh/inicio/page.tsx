@@ -11,6 +11,9 @@ import { antiguedad, diasVacacionesPorAntiguedad, textoAntiguedad } from '@/lib/
 import { ausentesHoy, proximasSalidas, sumarDias } from '@/lib/rrhh/tablero'
 import { TableroView } from '@/components/rrhh/tablero-view'
 import { AccionesInicio } from '@/components/rrhh/acciones-inicio'
+import { PorResolverEquipoView } from '@/components/rrhh/por-resolver-equipo'
+import { accionesDeSolicitudes } from '@/lib/rrhh/permisos-guiado/acciones-server'
+import { porResolverDelEquipo } from '@/lib/rrhh/por-resolver-equipo'
 import { SolicitudesRecientes } from '@/components/rrhh/solicitudes-recientes'
 import { solicitudesRecientes } from '@/lib/rrhh/solicitudes-recientes'
 import { puedePedirTramites } from '@/lib/rrhh/permissions'
@@ -36,7 +39,8 @@ import { fechaLarga, saludoSegunHora } from '@/lib/rrhh/saludo'
 const VENTANA_DIAS = 14
 
 export default async function InicioPage() {
-  const { email, perms, alcance, ambito } = await requireRrhhPerms()
+  const ctx = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = ctx
   const hoy = fechaEnHonduras()
 
   const employeeId = await miColaboradorId(email)
@@ -83,6 +87,16 @@ export default async function InicioPage() {
     getSolicitudes(ambito, alcance, { employeeId }),
   ])
 
+  // La franja de la jefatura: solo quien aprueba y su alcance es un equipo. RRHH (alcance «todos») tiene
+  // su propia bandeja; un colaborador no aprueba nada.
+  const equipo = perms.canApprove && alcance.tipo === 'equipo'
+    ? await getSolicitudes(ambito, alcance, { estado: 'pendiente' })
+    : null
+  const accionesEquipo = equipo ? await accionesDeSolicitudes(ctx, equipo, hoy) : null
+  const porResolver = equipo && accionesEquipo
+    ? porResolverDelEquipo(equipo, accionesEquipo.porId, hoy)
+    : null
+
   const anios = antiguedad(yo?.start_date, hoy)
   const semanas = construirMes(mes, ausencias, { feriados: feriados.fechas, hoy })
 
@@ -99,6 +113,10 @@ export default async function InicioPage() {
           {anios && `${diasVacacionesPorAntiguedad(anios.anios + 1)} días al cumplir el próximo año`}
         </p>
       </header>
+
+      {porResolver && accionesEquipo && (
+        <PorResolverEquipoView datos={porResolver} acciones={accionesEquipo.porId} />
+      )}
 
       <AccionesInicio
         puedeReportarIncapacidad={!perms.canEdit}
