@@ -2,10 +2,10 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
   CLAVES_DERIVADAS, ETIQUETA_FILTRO, FILTROS_PROCESO, agruparAltas, agruparProcesos, avance, bloqueos,
-  comprobarDerivada, diasHastaObjetivo, esClaveDerivada, esFiltroProceso, estadoDerivado,
+  comprobarDerivada, diasHastaObjetivo, esClaveDerivada, esFiltroProceso, estadoDerivado, faltanPorCarril,
   montoBloqueado, puedeCerrar, resolverTareas,
   ETIQUETA_PESTANA_ALTA, PESTANAS_ALTA, esPestanaAlta,
-  type EstadoProceso, type Realidad, type TareaProceso,
+  type EstadoProceso, type Realidad, type TareaProceso, type TareaResuelta,
 } from './procesos'
 
 const VACIA: Realidad = { equipos: [], licencias: [], tareasConDocumento: [], tareasFirmadas: [] }
@@ -626,5 +626,26 @@ describe('agruparAltas', () => {
   it('cerradas: la más reciente primero', () => {
     const g = agruparAltas([alta('a', 'completado', null, '2026-10-01'), alta('b', 'completado', null, '2026-12-10')], HOY)
     expect(ids(g.cerradas)).toEqual(['b', 'a'])
+  })
+})
+
+describe('faltanPorCarril', () => {
+  const r = (carril: 'rrhh' | 'it', obligatoria: boolean, estado: TareaResuelta['estado']) =>
+    ({ ...tarea({ carril, obligatoria }), estado }) as TareaResuelta
+
+  it('sin tareas no falta nada', () => {
+    expect(faltanPorCarril([])).toEqual({ rrhh: 0, it: 0 })
+  })
+
+  it('cuenta solo obligatorias no completadas, por carril', () => {
+    const lista = [
+      r('rrhh', true, 'pendiente'), r('rrhh', true, 'completada'), r('rrhh', false, 'pendiente'),
+      r('it', true, 'pendiente'), r('it', true, 'pendiente'), r('it', false, 'completada'),
+    ]
+    expect(faltanPorCarril(lista)).toEqual({ rrhh: 1, it: 2 })
+  })
+
+  it('una tarea no comprobable cuenta como faltante', () => {
+    expect(faltanPorCarril([r('it', true, 'no_comprobable')])).toEqual({ rrhh: 0, it: 1 })
   })
 })

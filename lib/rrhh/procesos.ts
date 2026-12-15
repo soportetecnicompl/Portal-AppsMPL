@@ -311,6 +311,18 @@ export function avance(resueltas: readonly TareaResuelta[]): Avance {
 }
 
 /**
+ * Cuántas tareas obligatorias le faltan a cada carril. Una `no_comprobable` cuenta como faltante:
+ * el sistema no puede afirmar que esté hecha.
+ */
+export function faltanPorCarril(tareas: readonly TareaResuelta[]): { rrhh: number; it: number } {
+  const faltan = { rrhh: 0, it: 0 }
+  for (const t of tareas) {
+    if (t.obligatoria && t.estado !== 'completada') faltan[t.carril] += 1
+  }
+  return faltan
+}
+
+/**
  * Redondea hacia ABAJO salvo cuando está todo hecho.
  *
  * Nunca muestra 100 % con algo pendiente: 199 de 200 redondeado daría 100 y la pantalla diría

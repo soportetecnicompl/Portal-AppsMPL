@@ -6,7 +6,7 @@ import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { getUltimasSolicitudesPorTarea, type UltimaSolicitud } from '@/lib/firma/server'
 import { alcanzaA, aplicarAlcance, type Alcance } from './alcance'
 import {
-  avance, bloqueos, diasHastaObjetivo, estadoDerivado, montoBloqueado, puedeCerrar, resolverTareas,
+  avance, bloqueos, diasHastaObjetivo, estadoDerivado, faltanPorCarril, montoBloqueado, puedeCerrar, resolverTareas,
   type Avance, type Bloqueo, type Carril, type ClaseTarea, type Decision, type EstadoProceso,
   type EstadoTicket, type Realidad, type TareaProceso, type TareaResuelta,
 } from './procesos'
@@ -52,6 +52,8 @@ export interface ProcesoEnLista extends Proceso {
   /** Derivado del motor, no de la columna `estado`. Ver `estadoDerivado`. */
   estadoReal: EstadoProceso
   avance: Avance
+  /** Tareas obligatorias sin completar, por carril: qué falta y de quién. */
+  faltan: { rrhh: number; it: number }
   bloqueos: Bloqueo[]
   montoBloqueado: number
   diasRestantes: number | null
@@ -253,6 +255,7 @@ function armar(
     // licencia después de cerrar, el proceso se ve bloqueado otra vez, que es la verdad.
     estadoReal: proceso.estado === 'cancelado' ? 'cancelado' : estadoDerivado(resueltas, bl),
     avance: avance(resueltas),
+    faltan: faltanPorCarril(resueltas),
     bloqueos: bl,
     montoBloqueado: montoBloqueado(bl),
     diasRestantes: diasHastaObjetivo(proceso.fecha_objetivo, hoy),
