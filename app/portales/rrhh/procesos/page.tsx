@@ -2,16 +2,15 @@ import { fechaEnHonduras } from '@/lib/fechas'
 import { redirect } from 'next/navigation'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { alcanceVe } from '@/lib/rrhh/menu'
-import { getProcesos } from '@/lib/rrhh/procesos-server'
+import { getProcesos, type ProcesoEnLista } from '@/lib/rrhh/procesos-server'
 import {
-  ETIQUETA_FILTRO, ETIQUETA_PESTANA_ALTA, agruparAltas, agruparProcesos, esFiltroProceso, esPestanaAlta,
-  type PestanaAlta,
+  agruparAltas, agruparProcesos, resolverVista, type PestanaAlta,
 } from '@/lib/rrhh/procesos'
 import { describirAlcance } from '@/lib/rrhh/alcance'
 import { getColaboradores } from '@/lib/rrhh/queries'
 import { clasesBoton } from '@/components/ui/button'
 import { ProcesosView } from '@/components/rrhh/procesos-view'
-import { AltasPestanas } from '@/components/rrhh/altas-pestanas'
+import { AltasPestanas, VerTodasCerradas } from '@/components/rrhh/altas-pestanas'
 import { IniciarBaja } from '@/components/rrhh/iniciar-baja'
 import { UserPlus } from 'lucide-react'
 import Link from 'next/link'
@@ -67,30 +66,19 @@ export default async function ProcesosPage({
   const bloqueados = grupos.bloqueados.length
 
   // Las altas van en tres pestañas (`?pestana=`; `?ver=todas` suma las cerradas de hace más de 90
-  // días). Las bajas siguen en su filtro, `?ver=salidas`. Los demás `?ver=` heredados se siguen
-  // mostrando como lista, sin pestaña resaltada, para que los enlaces viejos no se rompan.
-  const altas = agruparAltas(todos, hoy, ver === 'todas')
+  // días). Las bajas y los demás `?ver=` heredados siguen resolviendo: ver `resolverVista`.
+  const base = agruparAltas(todos, hoy)
+  const vista = resolverVista({ ver, pestana, entraProntoCuenta: base.entra_pronto.length })
+  const altas = vista.verTodas ? agruparAltas(todos, hoy, true) : base
   const cuentas = {
     entra_pronto: altas.entra_pronto.length,
     en_curso: altas.en_curso.length,
     cerradas: altas.cerradas.length,
   }
-  const heredado = !esPestanaAlta(pestana) && esFiltroProceso(ver) ? ver : null
-  let activa: PestanaAlta | 'bajas' | null
-  let procesos
-  let etiqueta: string
-  if (heredado) {
-    activa = heredado === 'salidas' ? 'bajas' : null
-    procesos = grupos[heredado]
-    etiqueta = ETIQUETA_FILTRO[heredado]
-  } else {
-    const pestanaAlta: PestanaAlta = esPestanaAlta(pestana)
-      ? pestana
-      : cuentas.entra_pronto > 0 ? 'entra_pronto' : 'en_curso'
-    activa = pestanaAlta
-    procesos = altas[pestanaAlta]
-    etiqueta = ETIQUETA_PESTANA_ALTA[pestanaAlta]
-  }
+  const { activa, etiqueta } = vista
+  const procesos: ProcesoEnLista[] = vista.filtro
+    ? grupos[vista.filtro]
+    : altas[activa as PestanaAlta]
 
   return (
     <div className="p-4 md:p-6 space-y-4 md:space-y-5">
@@ -118,6 +106,7 @@ export default async function ProcesosPage({
         <AltasPestanas activa={activa} cuentas={cuentas} bajas={grupos.salidas.length} />
       </header>
       <ProcesosView procesos={procesos} hoy={hoy} />
+      {activa === 'cerradas' && <VerTodasCerradas verTodas={vista.verTodas} />}
     </div>
   )
 }

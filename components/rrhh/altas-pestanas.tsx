@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { ETIQUETA_PESTANA_ALTA, PESTANAS_ALTA, type PestanaAlta } from '@/lib/rrhh/procesos'
 
 /**
@@ -39,5 +40,17 @@ export function AltasPestanas({ activa, cuentas, bajas }: {
         )
       })}
     </nav>
+  )
+}
+
+/** Debajo de «Cerradas»: por defecto solo las últimas 90 días; este enlace alcanza las más viejas. */
+export function VerTodasCerradas({ verTodas }: { verTodas: boolean }) {
+  return (
+    <p className="text-center">
+      <Link href={verTodas ? '/portales/rrhh/procesos?pestana=cerradas' : '/portales/rrhh/procesos?pestana=cerradas&ver=todas'}
+            className="inline-flex items-center min-h-11 md:min-h-0 text-sm text-brand-100 hover:text-brand-hover underline decoration-brand-30">
+        {verTodas ? 'Ver solo los últimos 90 días' : 'Ver todas'}
+      </Link>
+    </p>
   )
 }

@@ -647,3 +647,37 @@ export function agruparAltas<T extends AltaClasificable>(
       .sort((a, b) => (diasDesdeCierre(a) === diasDesdeCierre(b) ? 0 : diasDesdeCierre(a) < diasDesdeCierre(b) ? -1 : 1)),
   }
 }
+
+/** Qué pantalla de procesos toca: pestaña resaltada, lista a mostrar y su etiqueta. */
+export interface VistaProcesos {
+  /** Pestaña resaltada; null cuando se llegó con un filtro heredado que no tiene pestaña. */
+  activa: PestanaAlta | 'bajas' | null
+  /** Filtro heredado cuya lista se muestra; null cuando se muestra una pestaña de Altas. */
+  filtro: FiltroProceso | null
+  /** Si «Cerradas» incluye las de hace más de 90 días. */
+  verTodas: boolean
+  etiqueta: string
+}
+
+/**
+ * Resuelve `?pestana=` y `?ver=` en una sola vista. Pura: no lee la URL ni la fecha.
+ *
+ * `pestana` gana sobre `ver`. `?ver=todas` no es un filtro heredado: solo ensancha «Cerradas».
+ * Los `?ver=` heredados (en_curso, ingresos, salidas, bloqueados, cerrados, todos) siguen
+ * resolviendo para que los enlaces viejos no se rompan; `salidas` resalta «Bajas», los demás
+ * ninguna pestaña. Cualquier otro valor cae en el predeterminado: «Entra pronto» si tiene filas,
+ * si no «En curso».
+ */
+export function resolverVista(
+  { ver, pestana, entraProntoCuenta }: { ver?: string; pestana?: string; entraProntoCuenta: number },
+): VistaProcesos {
+  const verTodas = ver === 'todas'
+  if (esPestanaAlta(pestana)) {
+    return { activa: pestana, filtro: null, verTodas, etiqueta: ETIQUETA_PESTANA_ALTA[pestana] }
+  }
+  if (esFiltroProceso(ver)) {
+    return { activa: ver === 'salidas' ? 'bajas' : null, filtro: ver, verTodas: false, etiqueta: ETIQUETA_FILTRO[ver] }
+  }
+  const predeterminada: PestanaAlta = entraProntoCuenta > 0 ? 'entra_pronto' : 'en_curso'
+  return { activa: predeterminada, filtro: null, verTodas, etiqueta: ETIQUETA_PESTANA_ALTA[predeterminada] }
+}

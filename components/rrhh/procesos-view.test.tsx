@@ -2,7 +2,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { render, screen, cleanup, within } from '@testing-library/react'
 import { ProcesosView } from './procesos-view'
-import { AltasPestanas } from './altas-pestanas'
+import { AltasPestanas, VerTodasCerradas } from './altas-pestanas'
 import type { ProcesoEnLista } from '@/lib/rrhh/procesos-server'
 
 afterEach(cleanup)
@@ -50,11 +50,12 @@ describe('ProcesosView — tarjeta de alta', () => {
     expect(chip.className).toContain('warning')
   })
 
-  it('ingresa en 9 días no es ámbar ni rojo', () => {
+  it('ingresa en 9 días es neutral', () => {
     pintar(proceso({ diasRestantes: 9 }))
     const chip = screen.getByText('Ingresa en 9 días')
-    expect(chip.className).not.toContain('warning')
-    expect(chip.className).not.toContain('error')
+    expect(chip.className).toContain('bg-ink-10')
+    expect(chip.className).toContain('text-ink-60')
+    expect(chip.className).not.toMatch(/warning|error|success/)
   })
 
   it('ingresó hace 2 días va en rojo', () => {
@@ -91,5 +92,16 @@ describe('AltasPestanas', () => {
   it('Bajas activa cuando se pide', () => {
     render(<AltasPestanas activa="bajas" cuentas={cuentas} bajas={1} />)
     expect(screen.getByRole('link', { name: /Bajas/ }).getAttribute('aria-current')).toBe('page')
+  })
+})
+
+describe('VerTodasCerradas', () => {
+  it('enlaza a las cerradas sin límite de 90 días', () => {
+    render(<VerTodasCerradas verTodas={false} />)
+    expect(screen.getByRole('link', { name: 'Ver todas' }).getAttribute('href')).toBe('/portales/rrhh/procesos?pestana=cerradas&ver=todas')
+  })
+  it('estando en todas, ofrece volver a los últimos 90 días', () => {
+    render(<VerTodasCerradas verTodas />)
+    expect(screen.getByRole('link', { name: /90 días/ }).getAttribute('href')).toBe('/portales/rrhh/procesos?pestana=cerradas')
   })
 })

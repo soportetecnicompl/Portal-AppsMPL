@@ -4,7 +4,7 @@ import {
   CLAVES_DERIVADAS, ETIQUETA_FILTRO, FILTROS_PROCESO, agruparAltas, agruparProcesos, avance, bloqueos,
   comprobarDerivada, diasHastaObjetivo, esClaveDerivada, esFiltroProceso, estadoDerivado, faltanPorCarril,
   montoBloqueado, puedeCerrar, resolverTareas,
-  ETIQUETA_PESTANA_ALTA, PESTANAS_ALTA, esPestanaAlta,
+  ETIQUETA_PESTANA_ALTA, PESTANAS_ALTA, esPestanaAlta, resolverVista,
   type EstadoProceso, type Realidad, type TareaProceso, type TareaResuelta,
 } from './procesos'
 
@@ -647,5 +647,38 @@ describe('faltanPorCarril', () => {
 
   it('una tarea no comprobable cuenta como faltante', () => {
     expect(faltanPorCarril([r('it', true, 'no_comprobable')])).toEqual({ rrhh: 0, it: 1 })
+  })
+})
+
+describe('resolverVista', () => {
+  const r = (ver?: string, pestana?: string, n = 0) => resolverVista({ ver, pestana, entraProntoCuenta: n })
+
+  it('por defecto abre «Entra pronto» si tiene filas, si no «En curso»', () => {
+    expect(r(undefined, undefined, 2)).toMatchObject({ activa: 'entra_pronto', filtro: null, etiqueta: 'Entra pronto' })
+    expect(r(undefined, undefined, 0)).toMatchObject({ activa: 'en_curso', filtro: null, etiqueta: 'En curso' })
+  })
+
+  it('pestana gana sobre ver', () => {
+    expect(r('salidas', 'cerradas', 0)).toMatchObject({ activa: 'cerradas', filtro: null })
+    expect(r('bloqueados', 'en_curso', 5)).toMatchObject({ activa: 'en_curso', filtro: null })
+  })
+
+  it('ver=salidas abre Bajas', () => {
+    expect(r('salidas')).toMatchObject({ activa: 'bajas', filtro: 'salidas', etiqueta: 'Salidas' })
+  })
+
+  it('ver=todas no es un filtro heredado: solo ensancha Cerradas y se conserva con pestana=cerradas', () => {
+    expect(r('todas', 'cerradas')).toMatchObject({ activa: 'cerradas', filtro: null, verTodas: true })
+    expect(r(undefined, 'cerradas').verTodas).toBe(false)
+    expect(r('todas', undefined, 0)).toMatchObject({ activa: 'en_curso', filtro: null, verTodas: true })
+  })
+
+  it.each(['bloqueados', 'cerrados', 'todos', 'ingresos', 'en_curso'] as const)('el filtro heredado %s sigue resolviendo, sin pestaña resaltada', v => {
+    expect(r(v, undefined, 3)).toMatchObject({ activa: null, filtro: v, etiqueta: ETIQUETA_FILTRO[v] })
+  })
+
+  it('un valor desconocido cae en el predeterminado', () => {
+    expect(r('zzz', 'yyy', 1)).toMatchObject({ activa: 'entra_pronto', filtro: null })
+    expect(r('zzz', undefined, 0)).toMatchObject({ activa: 'en_curso', filtro: null })
   })
 })

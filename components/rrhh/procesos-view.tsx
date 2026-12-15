@@ -137,7 +137,7 @@ function Fecha({ proceso, hoy }: { proceso: ProcesoEnLista; hoy: string }) {
   }
   if (d === 0) return <span className={`${chip} bg-error-10 text-error-150`}>{verbo} HOY</span>
   return (
-    <span className={`${chip} ${d <= 3 ? 'bg-warning-10 text-warning-150' : 'bg-success-10 text-success-150'}`}>
+    <span className={`${chip} ${d <= 3 ? 'bg-warning-10 text-warning-150' : 'bg-ink-10 text-ink-60'}`}>
       {verbo} en {d} {d === 1 ? 'día' : 'días'}
       {/* `hoy` viene del servidor: la barra no cambia porque alguien mueva el reloj de su máquina. */}
       <span className="sr-only"> (calculado al {hoy})</span>
