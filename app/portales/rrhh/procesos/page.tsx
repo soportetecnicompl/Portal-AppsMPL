@@ -7,7 +7,12 @@ import {
   ETIQUETA_FILTRO, FILTROS_PROCESO, agruparProcesos, esFiltroProceso,
 } from '@/lib/rrhh/procesos'
 import { describirAlcance } from '@/lib/rrhh/alcance'
+import { getColaboradores } from '@/lib/rrhh/queries'
+import { clasesBoton } from '@/components/ui/button'
 import { ProcesosView } from '@/components/rrhh/procesos-view'
+import { IniciarBaja } from '@/components/rrhh/iniciar-baja'
+import { UserPlus } from 'lucide-react'
+import Link from 'next/link'
 
 /**
  * Los procesos de alta y baja. Es el semáforo compartido de §4.2 del spec.
@@ -21,7 +26,7 @@ export default async function ProcesosPage({
 }: {
   searchParams: Promise<{ ver?: string }>
 }) {
-  const { alcance, ambito } = await requireRrhhPerms()
+  const { perms, alcance, ambito } = await requireRrhhPerms()
 
   // Un colaborador no tiene procesos de alta y baja que mirar: el suyo lo lleva RRHH con IT, y el
   // de los demás no le corresponde. Con alcance 'propio' esta pantalla mostraba, en el mejor caso,
@@ -41,7 +46,23 @@ export default async function ProcesosPage({
   // más — los procesos son un puñado por año, no una tabla de movimientos.
   const todos = await getProcesos(alcance, ambito, hoy)
 
+  // Iniciar un alta o una baja mueve la cola de IT: exige el mismo alcance total que el alta, igual
+  // que en la ficha. Una jefatura tiene `canCreate` para las solicitudes de su equipo, no para esto.
+  const puedeIniciar = perms.canCreate && alcance.tipo === 'todos'
+  const personas = puedeIniciar
+    ? await getColaboradores(ambito, alcance)
+    : []
+  const conBajaAbierta = new Set(
+    todos
+      .filter(p => p.tipo === 'offboarding' && (p.estadoReal === 'abierto' || p.estadoReal === 'bloqueado'))
+      .map(p => p.employee_id),
+  )
+  const paraBaja = personas
+    .filter(c => c.status === 'active' && !conBajaAbierta.has(c.id))
+    .map(c => ({ id: c.id, nombre: `${c.first_name} ${c.last_name}` }))
+
   const grupos = agruparProcesos(todos)
+  const bloqueados = grupos.bloqueados.length
   const filtro = esFiltroProceso(ver) ? ver : 'en_curso'
   const procesos = grupos[filtro]
 
@@ -49,13 +70,22 @@ export default async function ProcesosPage({
     <div className="p-6 space-y-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-title text-brand-100">Altas y bajas</h1>
+          <h1 className="text-title text-brand-100">Ingresos y salidas</h1>
           <p className="text-sm text-ink-60 mt-1">
             {procesos.length} {procesos.length === 1 ? 'proceso' : 'procesos'}
             {' · '}{ETIQUETA_FILTRO[filtro].toLowerCase()}
             {' · '}{describirAlcance(alcance).toLowerCase()}
+            {bloqueados > 0 && ` · ${bloqueados} ${bloqueados === 1 ? 'bloqueado' : 'bloqueados'}`}
           </p>
         </div>
+        {puedeIniciar && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href="/portales/rrhh/colaboradores?nuevo=1" className={clasesBoton({})}>
+              <UserPlus className="w-4 h-4" strokeWidth={2.5} aria-hidden /> Nuevo ingreso
+            </Link>
+            <IniciarBaja personas={paraBaja} hoy={hoy} />
+          </div>
+        )}
         {/*
           Cada pestaña dice CUÁNTOS hay detrás. Es la diferencia entre elegir y adivinar: sin el
           número hay que abrir las dos para saber si alguna tiene algo.

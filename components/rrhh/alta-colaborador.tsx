@@ -29,6 +29,8 @@ const TIPOS_CONTRATO = [
 ] as const
 
 interface Props {
+  /** Abre el formulario al entrar (el botón «Nuevo ingreso» de Ingresos y salidas lo pide con `?nuevo=1`). */
+  abiertoInicial?: boolean
   /**
    * El NOMBRE de la empresa donde va a quedar la persona, o `null` si quien mira está en el
    * consolidado. No es una lista para elegir: es el dato que decide el ámbito, mostrado.
@@ -64,10 +66,10 @@ const VACIO: Partial<DatosAlta> = {
  * decir nada. Un dato silenciosamente equivocado es peor que uno que no se puede tocar, así que
  * ahora se muestra como texto el lugar donde la persona va a quedar.
  */
-export function AltaColaborador({ empresaActiva, departamentos, puestos, jefaturas, hoy }: Props) {
+export function AltaColaborador({ empresaActiva, departamentos, puestos, jefaturas, hoy, abiertoInicial = false }: Props) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
-  const [abierto, setAbierto] = useState(false)
+  const [abierto, setAbierto] = useState(abiertoInicial)
   const [datos, setDatos] = useState<Partial<DatosAlta>>(VACIO)
   const [conOnboarding, setConOnboarding] = useState(true)
   const [aviso, setAviso] = useState<{ msg: string; ok: boolean; ficha?: string } | null>(null)
