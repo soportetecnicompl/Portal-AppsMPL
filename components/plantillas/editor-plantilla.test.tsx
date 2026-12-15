@@ -13,10 +13,12 @@ vi.mock('@/lib/plantillas/actions', () => ({
   crearPlantillaLibre: m.crearPlantillaLibre,
   vistaPreviaTexto: m.vistaPreviaTexto,
 }))
+vi.mock('@/lib/plantillas/aplicar-actions', () => ({ aplicarPlantilla: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: m.refresh }) }))
 
 import { EditorPlantillas } from './editor-plantilla'
 import type { PlantillaTexto } from '@/lib/plantillas/server'
+import type { PersonaAplicable } from '@/lib/plantillas/aplicar-server'
 
 const HOJA: PlantillaTexto = {
   codigo: 'hoja_responsabilidad_equipos',
@@ -31,7 +33,8 @@ const LIBRE: PlantillaTexto = {
 }
 const VACIA: PlantillaTexto = { ...HOJA, texto: '', version: 0 }
 
-const pintar = (plantillas: PlantillaTexto[] = [HOJA, LIBRE]) => render(<EditorPlantillas plantillas={plantillas} />)
+const pintar = (plantillas: PlantillaTexto[] = [HOJA, LIBRE], personas?: PersonaAplicable[] | null) =>
+  render(<EditorPlantillas plantillas={plantillas} personas={personas} />)
 const texto = () => screen.getByLabelText('Texto de la plantilla') as HTMLTextAreaElement
 const titulo = () => screen.getByLabelText('Título') as HTMLInputElement
 const guardar = () => screen.getByRole('button', { name: /guardar nueva versión/i }) as HTMLButtonElement
@@ -221,5 +224,27 @@ describe('nueva plantilla de texto', () => {
     fireEvent.change(screen.getByLabelText('Texto de la plantilla'), { target: { value: 'Hola' } })
     await act(async () => { fireEvent.click(crear()) })
     expect(screen.getByRole('alert').textContent).toMatch(/Ya existe/)
+  })
+})
+
+describe('botón Aplicar', () => {
+  const PERSONAS: PersonaAplicable[] = [{ id: 'p1', nombre: 'Ana', tieneCorreoPersonal: true }]
+  const aplicar = () => screen.queryByRole('button', { name: /^Aplicar$/ })
+
+  it('aparece en una libre con versión y abre el panel', () => {
+    pintar([LIBRE], PERSONAS)
+    fireEvent.click(aplicar()!)
+    expect(screen.getByRole('button', { name: /pedir firma/i })).toBeTruthy()
+  })
+
+  it('no aparece en la de sistema, sin versión ni sin personas', () => {
+    pintar([HOJA], PERSONAS)
+    expect(aplicar()).toBeNull()
+    cleanup()
+    pintar([{ ...LIBRE, version: 0 }], PERSONAS)
+    expect(aplicar()).toBeNull()
+    cleanup()
+    pintar([LIBRE], null)
+    expect(aplicar()).toBeNull()
   })
 })

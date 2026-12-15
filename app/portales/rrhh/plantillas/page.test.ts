@@ -17,6 +17,8 @@ const m = vi.hoisted(() => ({
   plantillas: vi.fn(),
   gestores: vi.fn(),
   esGestor: vi.fn(),
+  personas: vi.fn(),
+  pdfs: vi.fn(),
 }))
 
 vi.mock('@/lib/rrhh/guard', () => ({
@@ -35,6 +37,9 @@ vi.mock('@/lib/plantillas/gestores-server', () => ({
 }))
 vi.mock('@/components/plantillas/editor-plantilla', () => ({ EditorPlantillas: function EditorPlantillas() { return null } }))
 vi.mock('@/components/plantillas/panel-gestores', () => ({ PanelGestores: function PanelGestores() { return null } }))
+vi.mock('@/lib/plantillas/aplicar-server', () => ({ getPersonasAplicables: (...a: unknown[]) => m.personas(...a) }))
+vi.mock('@/lib/firma/server', () => ({ getPlantillasActivas: (...a: unknown[]) => m.pdfs(...a) }))
+vi.mock('@/components/plantillas/pdf-subidos', () => ({ PdfSubidos: function PdfSubidos() { return null } }))
 vi.mock('@/components/migaja', () => ({ Migaja: function Migaja() { return null } }))
 vi.mock('@/components/ui/estado-vacio', () => ({ EstadoVacio: function EstadoVacio() { return null } }))
 
@@ -59,6 +64,10 @@ beforeEach(() => {
   m.plantillas.mockReset()
   m.gestores.mockReset()
   m.esGestor.mockReset()
+  m.personas.mockReset()
+  m.pdfs.mockReset()
+  m.personas.mockResolvedValue({ ok: true, personas: [{ id: 'p1', nombre: 'Ana', tieneCorreoPersonal: true }] })
+  m.pdfs.mockResolvedValue({ ok: true, plantillas: [{ id: 'pdf1', nombre: 'Reglamento', version: 1, creadaEl: 'x' }] })
   m.esGestor.mockImplementation(async () => m.gestor)
   m.plantillas.mockResolvedValue({ ok: true, plantillas: [{ codigo: 'a' }] })
   m.gestores.mockResolvedValue({ ok: true, gestores: [{ email: 'x@mpl.hn', nombre: 'X', habilitado: false }] })
@@ -70,6 +79,8 @@ describe('/portales/rrhh/plantillas', () => {
     const arbol = await PlantillasPage()
     expect(m.plantillas).not.toHaveBeenCalled()
     expect(m.gestores).not.toHaveBeenCalled()
+    expect(m.personas).not.toHaveBeenCalled()
+    expect(m.pdfs).not.toHaveBeenCalled()
     expect(buscar(arbol, 'EstadoVacio')).not.toBeNull()
     expect(buscar(arbol, 'EditorPlantillas')).toBeNull()
     expect(buscar(arbol, 'PanelGestores')).toBeNull()
@@ -97,6 +108,8 @@ describe('/portales/rrhh/plantillas', () => {
     const arbol = await PlantillasPage()
     expect(m.plantillas).not.toHaveBeenCalled()
     expect(m.gestores).not.toHaveBeenCalled()
+    expect(m.personas).not.toHaveBeenCalled()
+    expect(m.pdfs).not.toHaveBeenCalled()
     expect(buscar(arbol, 'EditorPlantillas')).toBeNull()
     expect(buscar(arbol, 'EstadoVacio')!.props).toMatchObject({
       texto: 'Elige una empresa en la franja de arriba para ver o editar las plantillas.',
@@ -115,5 +128,30 @@ describe('/portales/rrhh/plantillas', () => {
     const arbol = await PlantillasPage()
     expect(buscar(arbol, 'EditorPlantillas')).not.toBeNull()
     expect(buscar(arbol, 'PanelGestores')!.props).toMatchObject({ gestores: [], error: 'gestores caídos' })
+  })
+
+  it('con una empresa y permiso carga personas y PDF activos y los pasa a los componentes', async () => {
+    const arbol = await PlantillasPage()
+    expect(m.personas).toHaveBeenCalledWith({ ambito: ambitoUna('emp-mpl'), alcance: alcanceTodos() })
+    expect(m.pdfs).toHaveBeenCalledWith(ambitoUna('emp-mpl'))
+    expect(buscar(arbol, 'EditorPlantillas')!.props).toMatchObject({ personas: [{ id: 'p1' }] })
+    expect(buscar(arbol, 'PdfSubidos')!.props).toMatchObject({
+      plantillas: [{ id: 'pdf1' }], personas: [{ id: 'p1' }],
+    })
+  })
+
+  it('si falla la lectura de personas muestra el error y no hay botones de Aplicar', async () => {
+    m.personas.mockResolvedValue({ ok: false, error: 'personas caídas' })
+    const arbol = await PlantillasPage()
+    expect(JSON.stringify(arbol)).toContain('personas caídas')
+    expect(buscar(arbol, 'PdfSubidos')).toBeNull()
+    expect(buscar(arbol, 'EditorPlantillas')!.props).toMatchObject({ personas: null })
+  })
+
+  it('si falla la lectura de PDF muestra el error y no la sección', async () => {
+    m.pdfs.mockResolvedValue({ ok: false, error: 'pdf caídos' })
+    const arbol = await PlantillasPage()
+    expect(JSON.stringify(arbol)).toContain('pdf caídos')
+    expect(buscar(arbol, 'PdfSubidos')).toBeNull()
   })
 })
