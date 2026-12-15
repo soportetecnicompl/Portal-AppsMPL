@@ -20,6 +20,52 @@ export interface FilaEquipo {
   dias_habiles: number | null
   created_at: string
   colaborador: string
+  /** Opcionales: sin ellos la fila se pinta igual, solo que sin motivo ni contexto. */
+  employee_id?: string
+  motivo?: string
+}
+
+/**
+ * Lo que ayuda a decidir una solicitud y no está en la solicitud: cuánto saldo de vacaciones le
+ * quedaría a la persona y quién más de su equipo falta en esas fechas. Lo arma el servidor; acá solo
+ * se describe y se redacta.
+ */
+export interface ContextoSolicitud {
+  /** Días disponibles ANTES de aprobar. `null` si no aplica (no es vacaciones) o no se pudo calcular. */
+  saldoDisponible: number | null
+  /** Nombres de las otras personas del equipo con ausencia en el rango, sin repetir y ordenados. */
+  coinciden: string[]
+}
+
+/** Quiénes más del equipo faltan entre `desde` y `hasta`, sin contar a la propia persona. */
+export function coincidenciasDe(
+  s: { employee_id?: string; desde: string; hasta: string },
+  ausencias: readonly { employee_id: string; fecha: string; colaborador: string }[],
+): string[] {
+  const nombres = new Set<string>()
+  for (const a of ausencias) {
+    if (a.employee_id === s.employee_id) continue
+    if (a.fecha < s.desde || a.fecha > s.hasta) continue
+    nombres.add(a.colaborador)
+  }
+  return [...nombres].sort((x, y) => x.localeCompare(y, 'es'))
+}
+
+/** «Coincide con Ana», «Coincide con Ana y Luis», «Coincide con Ana, Luis y 2 más». */
+export function textoCoincidencias(nombres: readonly string[]): string {
+  if (nombres.length === 0) return ''
+  if (nombres.length === 1) return `Coincide con ${nombres[0]}`
+  if (nombres.length === 2) return `Coincide con ${nombres[0]} y ${nombres[1]}`
+  return `Coincide con ${nombres[0]}, ${nombres[1]} y ${nombres.length - 2} más`
+}
+
+/**
+ * Lo que le quedaría de saldo si se aprueba, o `null` si no hay con qué decirlo (sin saldo calculado
+ * o sin días contados). Negativo = la solicitud excede lo que tiene.
+ */
+export function saldoTrasAprobar(saldoDisponible: number | null, dias: number | null): number | null {
+  if (saldoDisponible === null || dias === null) return null
+  return saldoDisponible - dias
 }
 
 export interface ItemPorResolver<T extends FilaEquipo> {

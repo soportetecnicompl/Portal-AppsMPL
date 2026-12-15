@@ -223,6 +223,39 @@ describe('pendientesDe', () => {
     expect(r.map(x => x.clave)).toEqual(['incapacidad:i1', 'solicitud:s1'])
   })
 
+  it('la solicitud dice qué es, cuántos días son, en qué etapa va y cuánto lleva esperando', () => {
+    const r = pendientesDe({
+      hoy: '2026-12-15',
+      solicitudes: [{ id: 's1', estado: 'pendiente', tipo: 'vacaciones', desde: '2026-12-22', hasta: '2026-12-23', dias_habiles: 2, created_at: '2026-12-12T15:00:00Z', flujo: 2 }],
+      incapacidades: [], contratos: [], autoevaluaciones: [],
+    })
+    expect(r[0]).toMatchObject({
+      etiqueta: 'Vacaciones · 22–23 dic',
+      detalle: '2 días · enviada hace 3 días',
+      etapa: 'Con tu jefe',
+    })
+  })
+
+  it('tras la etapa del jefe sigue esperando, ahora a RRHH', () => {
+    const r = pendientesDe({
+      hoy: '2026-12-15',
+      solicitudes: [{ id: 's1', estado: 'pendiente_rrhh', tipo: 'vacaciones', desde: '2026-12-22', hasta: '2026-12-22', dias_habiles: 1, created_at: '2026-12-15T08:00:00Z', flujo: 2 }],
+      incapacidades: [], contratos: [], autoevaluaciones: [],
+    })
+    expect(r[0]).toMatchObject({ detalle: '1 día · enviada hoy', etapa: 'Con RRHH' })
+  })
+
+  it('una solicitud de una sola etapa espera aprobación, sin decir de quién', () => {
+    const r = pendientesDe({ solicitudes: [sol('s1', 'pendiente')], incapacidades: [], contratos: [], autoevaluaciones: [] })
+    expect(r[0]!.etapa).toBe('Esperando aprobación')
+  })
+
+  it('se ordena por fecha de la solicitud, no por el texto que se muestra', () => {
+    const mas = (id: string, desde: string) => ({ id, estado: 'pendiente', tipo: 'vacaciones', desde, hasta: desde })
+    const r = pendientesDe({ solicitudes: [mas('b', '2026-12-22'), mas('a', '2026-11-03')], incapacidades: [], contratos: [], autoevaluaciones: [] })
+    expect(r.map(x => x.clave)).toEqual(['solicitud:a', 'solicitud:b'])
+  })
+
   it('ignora lo ya resuelto', () => {
     const r = pendientesDe({ solicitudes: [sol('s1', 'aprobada'), sol('s2', 'rechazada'), sol('s3', 'cancelada')], incapacidades: [inc('i1', 'registrada'), inc('i2', 'anulada')], contratos: [], autoevaluaciones: [] })
     expect(r).toEqual([])
