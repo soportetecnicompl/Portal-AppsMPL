@@ -25,18 +25,18 @@ const saldo = {
   },
 } as unknown as SaldoDeColaborador
 
-function pintar() {
+function pintar(vista?: 'solicitudes' | 'saldo') {
   return render(
     <MisVacacionesView
       miEmail="yo@mpl.hn" comentarios={{}} saldo={saldo} vencimiento={null}
-      solicitudes={[]} directas={[]} startDate="2016-01-10"
+      solicitudes={[]} directas={[]} startDate="2016-01-10" vista={vista}
     />,
   )
 }
 
 describe('MisVacacionesView: períodos', () => {
   it('en el celular cada período es una tarjeta con los mismos datos', () => {
-    const { container } = pintar()
+    const { container } = pintar('saldo')
     const lista = container.querySelector('ul.md\\:hidden') as HTMLElement
     expect(lista).not.toBeNull()
     const tarjetas = within(lista).getAllByRole('listitem')
@@ -51,7 +51,7 @@ describe('MisVacacionesView: períodos', () => {
   })
 
   it('la tabla queda para el computador', () => {
-    pintar()
+    pintar('saldo')
     const seccion = screen.getByRole('table').closest('section')!
     expect(seccion.className).toContain('hidden')
     expect(seccion.className).toContain('md:block')
@@ -109,13 +109,32 @@ describe('MisVacacionesView: historial de los permisos guiados', () => {
     expect(item.textContent).not.toContain('2026-10-23')
   })
 
-  it('el botón Nueva solicitud lleva a /mis-vacaciones/nueva', () => {
+  it('el botón Pedir vacaciones o permiso lleva a /mis-vacaciones/nueva', () => {
     pintar()
-    const enlace = screen.getByRole('link', { name: 'Nueva solicitud' })
+    const enlace = screen.getByRole('link', { name: 'Pedir vacaciones o permiso' })
     expect(enlace.getAttribute('href')).toBe('/portales/rrhh/mis-vacaciones/nueva')
     expect(enlace.className).toContain('min-h-11')
     expect(enlace.className).toContain('md:min-h-0')
-    expect(screen.queryByRole('link', { name: /Pedir vacaciones/ })).toBeNull()
+  })
+
+  it('las pestañas separan las solicitudes del saldo, y cada una se puede enlazar', () => {
+    pintar()
+    expect(screen.getByRole('link', { name: 'Mis solicitudes' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: 'Mi saldo y mi historial' }))
+      .toHaveAttribute('href', '/portales/rrhh/mis-vacaciones?vista=saldo')
+    expect(screen.queryByText('Días disponibles')).toBeNull()
+  })
+
+  it('en la pestaña del saldo no se pintan las solicitudes', () => {
+    pintar('saldo')
+    expect(screen.getByText('Días disponibles')).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Mis solicitudes' })).toBeNull()
+  })
+
+  it('cada solicitud lleva su recorrido de cuatro pasos', () => {
+    pintarCon([sol(S1)])
+    expect(screen.getByLabelText('Recorrido de la solicitud')).toBeInTheDocument()
+    expect(screen.getByText('Con tu jefe')).toBeInTheDocument()
   })
 
   it('el colaborador no ve controles de sueldo, solo la etiqueta', () => {
@@ -161,14 +180,14 @@ describe('MisVacacionesView: el saldo no se pudo calcular', () => {
     render(
       <MisVacacionesView
         miEmail="yo@mpl.hn" comentarios={{}} saldo={null} vencimiento={null}
-        solicitudes={[sol(S1)]} directas={[]} startDate="2016-01-10" cancelables={{}}
+        solicitudes={[sol(S1)]} directas={[]} startDate="2016-01-10" cancelables={{}} vista="saldo"
       />,
     )
     expect(screen.getByRole('alert').textContent).toContain('No se pudo calcular tu saldo')
     // Ni un número ni un cero: no hay tarjetas de saldo.
     expect(screen.queryByText('Días disponibles')).toBeNull()
-    // Lo demás sigue: pedir y el historial.
-    expect(screen.getByRole('link', { name: /Nueva solicitud/ })).toBeTruthy()
-    expect(within(screen.getByRole('list', { name: 'Mis solicitudes' })).getAllByRole('listitem')).toHaveLength(1)
+    // Lo demás sigue: pedir y las pestañas.
+    expect(screen.getByRole('link', { name: /Pedir vacaciones o permiso/ })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Mis solicitudes' })).toBeTruthy()
   })
 })

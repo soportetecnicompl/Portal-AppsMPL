@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { SolicitudesRecientes } from './solicitudes-recientes'
 import type { SolicitudReciente } from '@/lib/rrhh/solicitudes-recientes'
 
@@ -15,28 +15,24 @@ describe('SolicitudesRecientes', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
-  it('cada fila lleva el tipo, el rango, los días y el estado', () => {
+  it('cada solicitud lleva el tipo, el rango, los días y su recorrido de cuatro pasos', () => {
     render(<SolicitudesRecientes solicitudes={[
       sol({ id: 'a' }),
       sol({ id: 'b', tipo: 'home_office', estado: 'aprobada', desde: '2026-12-22', hasta: '2026-12-22', dias_habiles: 1 }),
     ]} />)
-    const tabla = screen.getByRole('table')
-    expect(within(tabla).getAllByRole('row')).toHaveLength(2)
-    expect(within(tabla).getByText('15–19 dic', { exact: false })).toBeInTheDocument()
-    expect(within(tabla).getByText('5 días')).toBeInTheDocument()
-    expect(within(tabla).getByText('1 día')).toBeInTheDocument()
-    expect(within(tabla).getByText('Pendiente')).toHaveClass('bg-warning-10')
-    expect(within(tabla).getByText('Aprobada')).toHaveClass('bg-success-10')
+    expect(screen.getByText('15–19 dic', { exact: false })).toBeInTheDocument()
+    expect(screen.getByText('5 días', { exact: false })).toBeInTheDocument()
+    expect(screen.getByText('1 día', { exact: false })).toBeInTheDocument()
+    expect(screen.getAllByLabelText('Recorrido de la solicitud')).toHaveLength(2)
   })
 
-  it('enlaza al historial completo', () => {
+  it('enlaza a Vacaciones y permisos', () => {
     render(<SolicitudesRecientes solicitudes={[sol({})]} />)
-    expect(screen.getByRole('link', { name: /Ver todo/ })).toHaveAttribute('href', '/portales/rrhh/mis-vacaciones')
+    expect(screen.getByRole('link', { name: /Ver todas/ })).toHaveAttribute('href', '/portales/rrhh/mis-vacaciones')
   })
 
   it('una solicitud por horas, sin días hábiles, no inventa un número', () => {
     render(<SolicitudesRecientes solicitudes={[sol({ dias_habiles: null, tipo: 'salida_trabajo', estado: 'registrada' })]} />)
-    expect(screen.queryByText(/días?$/)).toBeNull()
-    expect(screen.getByText('Registrada')).toBeInTheDocument()
+    expect(screen.queryByText(/\d días?/)).toBeNull()
   })
 })
