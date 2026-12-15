@@ -68,6 +68,19 @@ describe('FichaView: cabecera y pestañas', () => {
     expect(screen.getByRole('button', { name: /^Mis datos/ })).toBeInTheDocument()
   })
 
+  it('el colaborador no ve la tarjeta de costo en su propia ficha; RRHH sí, también la suya', () => {
+    const { unmount } = render(<FichaView {...props({ esPropio: true, puedeEditar: false })} />)
+    expect(screen.queryByText(/Costo anual/)).toBeNull()
+    unmount()
+    render(<FichaView {...props({ esPropio: true, puedeEditar: true })} />)
+    expect(screen.getByText(/Costo anual/)).toBeInTheDocument()
+  })
+
+  it('con la ficha de otra persona la tarjeta de costo se ve', () => {
+    render(<FichaView {...props({ esPropio: false, puedeEditar: false })} />)
+    expect(screen.getByText(/Costo anual/)).toBeInTheDocument()
+  })
+
   it('sin permiso de compensación no hay pestaña de contrato', () => {
     render(<FichaView {...props({ puedeVerCompensacion: false })} />)
     expect(screen.queryByRole('button', { name: /^Contrato/ })).toBeNull()
