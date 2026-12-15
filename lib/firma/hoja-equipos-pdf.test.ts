@@ -68,6 +68,34 @@ describe('renderizarHoja', () => {
       .resolves.toBeInstanceOf(Uint8Array)
   })
 
+  it('la coma pegada a un texto en negrita no deja espacio antes de ella', async () => {
+    const bytes = await renderizarHoja({
+      titulo: 'Hoja de Responsabilidad',
+      bloques: [{
+        tipo: 'parrafo',
+        segmentos: [
+          { texto: 'Yo, empleado de ', negrita: false },
+          { texto: 'MPL Asesores', negrita: true },
+          { texto: ', reconozco.', negrita: false },
+        ],
+      }],
+      datos: datos([equipo()]),
+    })
+    const doc = await PDFDocument.load(bytes)
+    const c = doc.getPage(0).node.lookup(PDFName.of('Contents'))
+    const flujos = c instanceof PDFArray ? c.asArray().map((r) => doc.context.lookup(r)) : [c]
+    const crudo = flujos.map((f) => Buffer.from(decodePDFRawStream(f as PDFRawStream).decode()).toString('latin1')).join('\n')
+    const ops = [...crudo.matchAll(/1 0 0 1 ([\d.-]+) [\d.-]+ Tm\s*<([0-9A-Fa-f]+)>\s*Tj/g)]
+      .map((m) => ({ x: parseFloat(m[1]), t: Buffer.from(m[2], 'hex').toString('latin1') }))
+    const asesores = ops.find((o) => o.t === 'Asesores')
+    const coma = ops.find((o) => o.t === ',')
+    expect(asesores).toBeDefined()
+    expect(coma).toBeDefined()
+    const medida = await PDFDocument.create()
+    const bold = await medida.embedFont('Helvetica-Bold')
+    expect(coma!.x).toBeCloseTo(asesores!.x + bold.widthOfTextAtSize('Asesores', 10.5), 1)
+  })
+
   it('la firma no cabe en la página actual: pasa a una nueva sin romper', async () => {
     for (let n = 1; n <= 12; n++) {
       const doc = await PDFDocument.load(await render(Array.from({ length: n }, () => equipo())))
