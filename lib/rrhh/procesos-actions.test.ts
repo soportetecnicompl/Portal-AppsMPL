@@ -243,8 +243,9 @@ describe('las acciones de procesos', () => {
     expect(c).toContain("from('portal_users')")
     expect(c).toMatch(/update\(\{ active: false/)
     expect(c).toContain('quitariaElUltimoSuperAdmin(')
-    // La comprobación va antes de tocar el padrón; la desactivación, antes de marcar el proceso.
-    expect(c.indexOf('quitariaElUltimoSuperAdmin(')).toBeLessThan(c.indexOf("'employees',"))
+    // La comprobación va antes de tocar el padrón (el UPDATE, no la lectura del correo); la
+    // desactivación, antes de marcar el proceso.
+    expect(c.indexOf('quitariaElUltimoSuperAdmin(')).toBeLessThan(c.indexOf("'employees',\n"))
     expect(c.indexOf("from('portal_users')")).toBeLessThan(c.indexOf("'rrhh_procesos',"))
   })
 
