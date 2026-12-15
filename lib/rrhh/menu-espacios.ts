@@ -199,3 +199,33 @@ export function valorDeEspacio(crudo: string | undefined): Espacio {
 export function nombreEspacioAdministrar(alcance: TipoAlcance): string {
   return alcance === 'equipo' ? 'Mi equipo' : 'Administrar'
 }
+
+export interface FranjaDeGrupo {
+  titulo: string
+  items: { label: string; href: string; activo: boolean }[]
+}
+
+/**
+ * Las pantallas hermanas de la que se está mirando: las entradas de su grupo del menú, para poder
+ * saltar de una a otra sin abrir el menú. `null` si la ruta no está en ningún grupo, si el grupo es un
+ * enlace directo o si solo tiene una entrada (no hay a dónde saltar).
+ *
+ * Sale del MISMO menú organizado que dibuja la barra lateral, así que no puede mostrar una pantalla
+ * que el menú de esa persona no tenga: el rol y el alcance ya los decidió `menuDeAlcance`.
+ */
+export function hermanasDelGrupo(
+  pathname: string,
+  menu: MenuOrganizado,
+  preferido: Espacio,
+): FranjaDeGrupo | null {
+  const espacio = espacioActivo(pathname, menu, preferido)
+  const grupos = (espacio === 'administrar' && menu.administrar) ? menu.administrar : menu.miEspacio
+  const id = grupoActivo(pathname, grupos)
+  const grupo = grupos.find(g => g.id === id)
+  if (!grupo || grupo.href !== undefined || grupo.items.length < 2) return null
+  const actual = hrefActivo(pathname, grupos)
+  return {
+    titulo: grupo.title,
+    items: grupo.items.map(i => ({ label: i.label, href: i.href, activo: i.href === actual })),
+  }
+}

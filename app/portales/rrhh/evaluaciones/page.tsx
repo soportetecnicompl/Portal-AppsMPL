@@ -24,7 +24,7 @@ export default async function EvaluacionesPage() {
     <div className="p-6 space-y-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-title text-brand-100">Evaluaciones</h1>
+          <h1 className="text-title text-brand-100">Evaluaciones 360</h1>
           <p className="text-sm text-ink-60 mt-1 max-w-2xl">
             Evaluaciones 360: autoevaluación, evaluación al líder y al equipo.
           </p>
