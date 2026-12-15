@@ -8,6 +8,7 @@ import { getPortalRoleByKey } from '@/lib/portal-admin/queries'
 import { ROLE_COLORS } from '@/lib/portal-admin/types'
 import { PermisosProvider } from '@/components/rrhh/permisos-context'
 import { RrhhSidebar } from '@/components/rrhh/sidebar'
+import { FranjaGrupo } from '@/components/rrhh/franja-grupo'
 import { BuscadorProvider, BotonBuscarEscritorio } from '@/components/rrhh/buscador'
 import { Campana, NotificacionesProvider } from '@/components/rrhh/notificaciones'
 import { contarPendientesDe } from '@/lib/rrhh/pendientes-server'
@@ -110,6 +111,11 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
                 </>
               )
             }
+          />
+          <FranjaGrupo
+            alcance={alcance.tipo}
+            opciones={{ analitica: puedeVerAnalitica(perms.role), pulse: puedeVerResultadosPulse(perms.role), tramites: puedeResolverTramites(perms.role), misTramites: puedePedirTramites(perms.role), evaluaciones: puedeAdministrarEvaluaciones(perms.role), firmas: puedeGestionarFirmas(perms.role), plantillas: puedePlantillas }}
+            espacioInicial={espacio}
           />
           {children}
         </main>

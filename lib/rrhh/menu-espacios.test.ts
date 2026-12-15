@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { menuDeAlcance, type OpcionesMenu } from './menu'
 import {
-  espacioActivo, grupoActivo, nombreEspacioAdministrar, organizarMenu, valorDeEspacio,
+  espacioActivo, grupoActivo, hermanasDelGrupo, nombreEspacioAdministrar, organizarMenu, valorDeEspacio,
   type GrupoMenuRrhh, type MenuOrganizado,
 } from './menu-espacios'
 import type { TipoAlcance } from './alcance'
@@ -164,5 +164,51 @@ describe('nombreEspacioAdministrar', () => {
     expect(nombreEspacioAdministrar('equipo')).toBe('Mi equipo')
     expect(nombreEspacioAdministrar('todos')).toBe('Administrar')
     expect(nombreEspacioAdministrar('propio')).toBe('Administrar')
+  })
+})
+
+describe('hermanasDelGrupo', () => {
+  const admin = organizarMenu('todos', COMPLETAS)
+  const R = '/portales/rrhh'
+
+  it('en una pantalla de «Desempeño y clima» ofrece las tres hermanas y marca la actual', () => {
+    const f = hermanasDelGrupo(`${R}/evaluaciones`, admin, 'administrar')
+    expect(f?.titulo).toBe('Desempeño y clima')
+    // El orden es el del menú: la franja no inventa uno.
+    expect(f?.items.map(i => i.label).sort()).toEqual(['Clima (Pulse)', 'Desempeño', 'Evaluaciones 360'])
+    expect(f?.items.filter(i => i.activo).map(i => i.label)).toEqual(['Evaluaciones 360'])
+  })
+
+  it('una subruta marca la entrada de su pantalla (la ficha, en Colaboradores)', () => {
+    const f = hermanasDelGrupo(`${R}/colaboradores/abc`, admin, 'administrar')
+    expect(f?.titulo).toBe('Personas')
+    expect(f?.items.find(i => i.activo)?.label).toBe('Colaboradores')
+  })
+
+  it('un grupo de una sola entrada no tiene franja', () => {
+    expect(hermanasDelGrupo(`${R}/procesos`, admin, 'administrar')).toBeNull()
+  })
+
+  it('los enlaces directos y las rutas ajenas al menú no tienen franja', () => {
+    expect(hermanasDelGrupo(`${R}/pendientes`, admin, 'administrar')).toBeNull()
+    expect(hermanasDelGrupo(`${R}/inicio`, admin, 'administrar')).toBeNull()
+    expect(hermanasDelGrupo('/otra/ruta', admin, 'administrar')).toBeNull()
+  })
+
+  it('solo ofrece lo que el menú de esa persona tiene: sin permiso de Pulse no hay Clima', () => {
+    const sinPulse = organizarMenu('todos', { ...COMPLETAS, pulse: false })
+    const f = hermanasDelGrupo(`${R}/desempeno`, sinPulse, 'administrar')
+    expect(f?.items.map(i => i.label)).not.toContain('Clima (Pulse)')
+  })
+
+  it('una ruta que está en los dos espacios usa el espacio preferido', () => {
+    expect(hermanasDelGrupo(`${R}/desempeno`, admin, 'administrar')?.titulo).toBe('Desempeño y clima')
+    expect(hermanasDelGrupo(`${R}/desempeno`, admin, 'mi-espacio')?.titulo).toBe('Mi expediente')
+  })
+
+  it('un colaborador ve las hermanas de Mi espacio', () => {
+    const f = hermanasDelGrupo(`${R}/mis-vacaciones`, organizarMenu('propio', COMPLETAS), 'mi-espacio')
+    expect(f?.titulo).toBe('Mis ausencias')
+    expect(f?.items.length).toBeGreaterThanOrEqual(2)
   })
 })
