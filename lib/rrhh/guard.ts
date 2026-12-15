@@ -1,4 +1,5 @@
 import 'server-only'
+import { exigirModuloHabilitado } from '@/lib/portal-admin/modulos-server'
 import { auth } from '@/auth'
 import { getPortalUserByEmail, getPortalRoleByKey } from '@/lib/portal-admin/queries'
 import { getSupabase } from '@/lib/supabase/server'
@@ -97,6 +98,9 @@ export async function requireRrhhPerms(): Promise<ContextoRrhh> {
   const session = await auth()
   const email = session?.user?.email
   if (!email) throw new ErrorRrhh('no_autenticado', 'No autenticado')
+
+  // Un módulo deshabilitado desde Administración no abre para nadie. Va antes de resolver permisos.
+  await exigirModuloHabilitado(PORTAL_ID)
 
   const portalUser = await getPortalUserByEmail(email)
 

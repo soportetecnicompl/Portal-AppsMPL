@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation'
+import { ErrorModuloDeshabilitado } from '@/lib/portal-admin/modulos-server'
 import { AlertCircle, Lock } from 'lucide-react'
 import { ITManagerSidebar } from '@/components/it-manager/sidebar'
 import { sidebarColapsado } from '@/lib/sidebar-cookie'
@@ -31,6 +32,7 @@ export default async function ITManagerLayout({ children }: { children: React.Re
     empresas = datos.empresas
     puedeVerConsolidado = datos.puedeVerConsolidado
   } catch (e) {
+    if (e instanceof ErrorModuloDeshabilitado) redirect('/portales?deshabilitado=it-manager')
     // 'sin_empresas' es un problema de DATOS (un usuario del portal sin ninguna empresa asignada),
     // no de permisos: redirigir por eso mandaría a la persona a una pantalla que no explica nada.
     // Acá no hay un `ErrorITManager` con motivos propio, así que el error de empresas viaja tal

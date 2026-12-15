@@ -42,4 +42,12 @@ describe('PortalCard', () => {
     render(<PortalCard portal={{ ...base, url: '#' }} novedades={4} />)
     expect(screen.queryByText(/novedad/)).toBeNull()
   })
+
+  it('un módulo deshabilitado no es un enlace, dice "Deshabilitado" y no lleva punto de novedad', () => {
+    render(<PortalCard portal={base} deshabilitado novedades={5} />)
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(screen.getByText('Deshabilitado')).toBeInTheDocument()
+    expect(screen.queryByText('Abrir')).toBeNull()
+    expect(screen.queryByText(/novedad/)).toBeNull()
+  })
 })

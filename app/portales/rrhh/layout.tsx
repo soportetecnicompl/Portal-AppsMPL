@@ -1,5 +1,6 @@
 import type { Viewport } from 'next'
 import { redirect } from 'next/navigation'
+import { ErrorModuloDeshabilitado } from '@/lib/portal-admin/modulos-server'
 import { AlertCircle, Users } from 'lucide-react'
 import { miColaboradorId, requireRrhhPerms, ErrorRrhh } from '@/lib/rrhh/guard'
 import { describirAlcance } from '@/lib/rrhh/alcance'
@@ -44,6 +45,7 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
   try {
     contexto = await requireRrhhPerms()
   } catch (e) {
+    if (e instanceof ErrorModuloDeshabilitado) redirect('/portales?deshabilitado=rrhh')
     if (e instanceof ErrorRrhh) {
       if (e.motivo === 'no_autenticado') redirect('/')
       if (e.motivo === 'sin_acceso') redirect('/portales?sin_acceso=rrhh')

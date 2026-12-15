@@ -6,6 +6,7 @@ import { Header } from "@/components/header"
 import { PortalCard } from "@/components/portal-card"
 import { GRUPO_SEGUROS, portalesDeSegurosVisibles, buscarPortalPorId, puedeVerSeguros } from "@/lib/portales"
 import { getPortalUserByEmail } from "@/lib/portal-admin/queries"
+import { getModulosDeshabilitados } from "@/lib/portal-admin/modulos-server"
 
 export default async function SegurosPage({
   searchParams,
@@ -25,6 +26,8 @@ export default async function SegurosPage({
   if (!puedeVerSeguros(accessSet, isSuperAdmin)) {
     redirect(`/portales?sin_acceso=${GRUPO_SEGUROS.id}`)
   }
+
+  const deshabilitados = await getModulosDeshabilitados()
 
   // Solo los módulos del usuario: los demás no se pintan bloqueados, no se pintan
   const visibles = portalesDeSegurosVisibles(accessSet, isSuperAdmin)
@@ -61,7 +64,7 @@ export default async function SegurosPage({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {visibles.map(portal => (
-              <PortalCard key={portal.id} portal={portal} />
+              <PortalCard key={portal.id} portal={portal} deshabilitado={deshabilitados.has(portal.id)} />
             ))}
           </div>
 
