@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
 vi.mock('@/lib/rrhh/incapacidades-actions', () => ({
@@ -104,5 +105,30 @@ describe('IncapacidadesView: la fila no se aprieta en el celular', () => {
     expect(reparto.className.split(/\s+/)).toContain('text-left')
     expect(reparto.className.split(/\s+/)).toContain('md:text-right')
     expect(reparto.className.split(/\s+/)).not.toContain('shrink-0')
+  })
+})
+
+describe('IncapacidadesView: quién puede registrar', () => {
+  const props = { incapacidades: [], colaboradores: [], miEmail: 'ana@mpl.hn', miEmployeeId: 'e1', comentarios: {} }
+
+  it('quien reporta la suya ve un botón de verdad, táctil, y al abrirlo el formulario con campos de 44 px', async () => {
+    render(<IncapacidadesView {...props} puedeEditar={false} puedeReportar />)
+    const boton = screen.getByRole('button', { name: 'Reportar mi incapacidad' })
+    expect(boton.className).toContain('min-h-11')
+    await userEvent.click(boton)
+    expect(screen.getByLabelText('Médico').className).toContain('min-h-11')
+  })
+
+  it('RRHH ve «Registrar una incapacidad» y no el reporte propio', () => {
+    render(<IncapacidadesView {...props} puedeEditar puedeReportar={false} />)
+    expect(screen.getByRole('button', { name: 'Registrar una incapacidad' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Reportar mi incapacidad' })).toBeNull()
+  })
+
+  it('en el consolidado no abre un formulario que fallaría: dice que hay que elegir una empresa', async () => {
+    render(<IncapacidadesView {...props} puedeEditar puedeReportar={false} sinEmpresaActiva />)
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar una incapacidad' }))
+    expect(screen.getByRole('status').textContent).toContain('Elegí una empresa')
+    expect(screen.queryByLabelText('Médico')).toBeNull()
   })
 })

@@ -425,7 +425,9 @@ export async function reportarIncapacidad(datos: {
   centroMedico?: string
   notas?: string
 }): Promise<Resultado<{ id: string }>> {
-  const { email, ambito } = await requireRrhhPerms()
+  const { email, ambito, perms } = await requireRrhhPerms()
+  // El auditor solo lee. Todos los demás —colaborador, jefatura— avisan de SU incapacidad.
+  if (!perms.canCreate) return { ok: false, error: 'Tu rol no puede reportar incapacidades' }
 
   const sinEmpresa = motivoSinEmpresaActiva(ambito)
   if (sinEmpresa) return { ok: false, error: sinEmpresa }

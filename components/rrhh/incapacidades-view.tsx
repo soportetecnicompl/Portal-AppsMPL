@@ -43,7 +43,8 @@ import { EstadoVacio } from '@/components/ui/estado-vacio'
  * escondería que la diferencia está en lo que cada uno ESCRIBE en la base, no en quién lo abre.
  */
 
-const INP = 'px-2 py-1.5 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand transition-colors w-full'
+// En el celular los campos miden 44 px y 16 px de letra: con menos, iOS hace zoom al tocarlos y el dedo no acierta.
+const INP = 'px-3 py-2 min-h-11 md:min-h-0 md:px-2 md:py-1.5 rounded-sm border border-brand-20 bg-page text-base md:text-sm text-ink-100 outline-none focus:border-brand transition-colors w-full'
 
 const TIPO_META: Record<TipoIncapacidad, { label: string; chip: string }> = {
   enfermedad:         { label: 'Enfermedad',          chip: 'bg-info-10 text-info-150' },
@@ -108,10 +109,13 @@ interface Props {
   miEmployeeId: string | null
   /** Los hilos de cada caso, por id. Un id sin hilo simplemente no está. */
   comentarios: Record<string, Comentario[]>
+  /** Consolidado «Todas las empresas»: es de solo lectura, así que registrar pide elegir una empresa. */
+  sinEmpresaActiva?: boolean
 }
 
 export function IncapacidadesView({
   incapacidades, colaboradores, puedeEditar, puedeReportar, miEmail, miEmployeeId, comentarios,
+  sinEmpresaActiva = false,
 }: Props) {
   // Uno a la vez: dos hilos abiertos hacen saltar la lista cada vez que se escribe.
   const [hilo, setHilo] = useState<string | null>(null)
@@ -140,6 +144,12 @@ export function IncapacidadesView({
   function mostrar(msg: string, ok = true) {
     setAviso({ msg, ok })
     setTimeout(() => setAviso(null), 8000)
+  }
+
+  /** Abre o cierra un formulario. En el consolidado no se puede escribir: se dice por qué en vez de abrir uno que fallaría al enviar. */
+  function alternarFormulario(poner: (f: (v: boolean) => boolean) => void) {
+    if (sinEmpresaActiva) { mostrar('Elegí una empresa arriba, en «Empresa activa»: el consolidado es de solo lectura.', false); return }
+    poner(v => !v)
   }
 
   /**
@@ -360,12 +370,13 @@ export function IncapacidadesView({
       */}
       {puedeReportar && (
         <div className="bg-ink-0 border border-brand-10 rounded-md">
-          <button type="button" onClick={() => setAbiertoReporte(v => !v)}
-                  className="w-full flex items-center gap-2 px-4 py-3 text-sm font-medium text-ink-100 hover:bg-brand-10/40 transition-colors">
-            {abiertoReporte ? <X className="w-4 h-4 text-ink-60" strokeWidth={2} aria-hidden />
-                            : <Plus className="w-4 h-4 text-brand-100" strokeWidth={2} aria-hidden />}
-            {abiertoReporte ? 'Cancelar' : 'Reportar mi incapacidad'}
-          </button>
+          <div className="p-3">
+            <Button variante={abiertoReporte ? 'secundario' : 'primario'} tamano="tactil"
+                   onClick={() => alternarFormulario(setAbiertoReporte)}>
+              {abiertoReporte ? <X className="w-4 h-4" strokeWidth={2} aria-hidden /> : <Plus className="w-4 h-4" strokeWidth={2} aria-hidden />}
+              {abiertoReporte ? 'Cancelar' : 'Reportar mi incapacidad'}
+            </Button>
+          </div>
 
           {abiertoReporte && (
             <div className="border-t border-brand-10 p-4 grid gap-3 sm:grid-cols-2">
@@ -430,7 +441,7 @@ export function IncapacidadesView({
 
               <div className="sm:col-span-2 flex justify-end">
                 <button type="button" onClick={reportar} disabled={isPending}
-                        className="px-4 py-2 rounded-sm bg-brand-100 text-ink-0 text-sm font-medium hover:bg-brand-hover disabled:opacity-50 transition-colors inline-flex items-center gap-1.5">
+                        className="px-4 py-2 min-h-11 md:min-h-0 rounded-sm bg-brand-100 text-ink-0 text-sm font-medium hover:bg-brand-hover disabled:opacity-50 transition-colors inline-flex items-center gap-1.5">
                   <Send className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
                   {isPending ? 'Enviando…' : 'Reportar'}
                 </button>
@@ -442,12 +453,13 @@ export function IncapacidadesView({
 
       {puedeEditar && (
         <div className="bg-ink-0 border border-brand-10 rounded-md">
-          <button type="button" onClick={() => setAbierto(v => !v)}
-                  className="w-full flex items-center gap-2 px-4 py-3 text-sm font-medium text-ink-100 hover:bg-brand-10/40 transition-colors">
-            {abierto ? <X className="w-4 h-4 text-ink-60" strokeWidth={2} aria-hidden />
-                     : <Plus className="w-4 h-4 text-brand-100" strokeWidth={2} aria-hidden />}
-            {abierto ? 'Cancelar' : 'Registrar una incapacidad'}
-          </button>
+          <div className="p-3">
+            <Button variante={abierto ? 'secundario' : 'primario'} tamano="tactil"
+                   onClick={() => alternarFormulario(setAbierto)}>
+              {abierto ? <X className="w-4 h-4" strokeWidth={2} aria-hidden /> : <Plus className="w-4 h-4" strokeWidth={2} aria-hidden />}
+              {abierto ? 'Cancelar' : 'Registrar una incapacidad'}
+            </Button>
+          </div>
 
           {abierto && (
             <div className="border-t border-brand-10 p-4 grid gap-3 sm:grid-cols-2">
@@ -527,7 +539,7 @@ export function IncapacidadesView({
 
               <div className="sm:col-span-2 flex justify-end">
                 <button type="button" onClick={guardar} disabled={isPending || subiendo}
-                        className="px-4 py-2 rounded-sm bg-brand-100 text-ink-0 text-sm font-medium hover:bg-brand-hover disabled:opacity-50 transition-colors">
+                        className="px-4 py-2 min-h-11 md:min-h-0 rounded-sm bg-brand-100 text-ink-0 text-sm font-medium hover:bg-brand-hover disabled:opacity-50 transition-colors">
                   {subiendo ? 'Subiendo la boleta…' : isPending ? 'Guardando…' : 'Registrar'}
                 </button>
               </div>

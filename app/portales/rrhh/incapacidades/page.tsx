@@ -74,11 +74,13 @@ export default async function IncapacidadesPage({
           nombre: `${c.first_name} ${c.last_name}`.trim(),
         }))}
         puedeEditar={perms.canEdit}
-        // Quien no administra RRHH pero SÍ es una persona del padrón puede avisar de la suya. El
-        // alcance 'propio' es exactamente eso: alguien que sólo se alcanza a sí mismo. La acción
-        // resuelve el employee_id del correo de la sesión, así que este flag decide si se OFRECE
-        // el formulario, no a quién puede afectar.
-        puedeReportar={!perms.canEdit && alcance.tipo === 'propio'}
+        // Cualquiera que no administre RRHH pero SEA una persona del padrón —colaborador, jefatura,
+        // auditor— avisa de la suya. Antes solo el alcance 'propio' lo ofrecía y una jefatura no podía
+        // reportar su propia incapacidad. La acción resuelve el employee_id del correo de la sesión, así
+        // que este flag decide si se OFRECE el formulario, no a quién puede afectar. Las de otras
+        // personas solo las registra RRHH (`puedeEditar`).
+        puedeReportar={perms.canCreate && !perms.canEdit && miEmployeeId !== null}
+        sinEmpresaActiva={ambito.tipo === 'varias'}
         miEmail={email}
         miEmployeeId={miEmployeeId}
         comentarios={comentarios}
