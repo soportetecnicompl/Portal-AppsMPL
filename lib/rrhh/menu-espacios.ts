@@ -21,6 +21,9 @@ import type { TipoAlcance } from './alcance'
 
 export type Espacio = 'mi-espacio' | 'administrar'
 
+/** El nombre de la cookie que recuerda el último espacio elegido. La LEE el layout (servidor) y la ESCRIBE el interruptor (cliente). */
+export const COOKIE_ESPACIO = 'mpl_rrhh_espacio'
+
 export interface GrupoMenuRrhh {
   id: string
   title: string
@@ -157,6 +160,9 @@ function mejorHref(pathname: string, grupos: GrupoMenuRrhh[]): string | null {
   }
   return mejor
 }
+
+/** El `href` de la entrada marcada como actual en estos grupos (la más específica), o `null`. */
+export const hrefActivo = mejorHref
 
 /** El grupo de la entrada que corresponde a la ruta (la más específica), o `null` si ninguno. */
 export function grupoActivo(pathname: string, grupos: GrupoMenuRrhh[]): string | null {
