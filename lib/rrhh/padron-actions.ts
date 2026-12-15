@@ -6,6 +6,7 @@ import { requireRrhhPerms } from './guard'
 import { validarAlta, type DatosAlta } from './padron'
 import { COLUMNAS_COLABORADOR, type Colaborador } from './types'
 import { alcanzaAEmpresa, empresaParaEscribir } from '@/lib/empresas/ambito'
+import { clienteConAmbito } from '@/lib/empresas/cliente'
 
 const RUTA = '/portales/rrhh'
 const revalidar = () => revalidatePath(RUTA, 'layout')
@@ -30,6 +31,42 @@ type Resultado =
   /** Un alta que choca con alguien que ya existe. Lleva a quién, para poder ofrecer su ficha. */
   | { ok: false; error: string; duplicado: { id: string; nombre: string; activo: boolean } }
   | { ok: false; error: string; duplicado?: undefined }
+
+/**
+ * Que el departamento, el puesto y la jefatura del alta existan, sean de la empresa del alta y estén
+ * activos. Devuelve el mensaje, o null si está todo bien. Lee por el ámbito: lo de otra empresa no se ve.
+ */
+async function validarReferenciasDelAlta(
+  ambito: Parameters<typeof clienteConAmbito>[0],
+  empresaId: string,
+  fila: { departamento_id: string | null; puesto_id: string | null; jefe_id: string | null },
+): Promise<string | null> {
+  const db = clienteConAmbito(ambito)
+
+  for (const [tabla, id, nombre] of [
+    ['rrhh_departamentos', fila.departamento_id, 'departamento'],
+    ['rrhh_puestos', fila.puesto_id, 'puesto'],
+  ] as const) {
+    if (!id) continue
+    const { data, error } = await db.tabla(tabla, 'empresa_id,activo').eq('id', id).maybeSingle()
+    if (error) return `No se pudo comprobar el ${nombre}: ${error.message}`
+    const f = data as { empresa_id: string | null; activo: boolean } | null
+    if (!f) return `El ${nombre} elegido no existe o está fuera de tu ámbito`
+    if (f.empresa_id !== empresaId) return `El ${nombre} tiene que ser de la misma empresa del alta`
+    if (!f.activo) return `El ${nombre} elegido está desactivado: reactívalo en Catálogos o elige otro`
+  }
+
+  if (fila.jefe_id) {
+    const { data, error } = await db.tabla('employees', 'empresa_id,status').eq('id', fila.jefe_id).maybeSingle()
+    if (error) return `No se pudo comprobar la jefatura: ${error.message}`
+    const j = data as { empresa_id: string | null; status: string } | null
+    if (!j) return 'La jefatura elegida no existe o está fuera de tu ámbito'
+    if (j.empresa_id !== empresaId) return 'La jefatura tiene que ser de la misma empresa del alta'
+    if (j.status !== 'active') return 'La jefatura elegida está dada de baja'
+  }
+
+  return null
+}
 
 export async function crearColaborador(datos: Partial<DatosAlta>): Promise<Resultado> {
   const { perms, alcance, ambito } = await requireRrhhPerms()
@@ -68,6 +105,13 @@ export async function crearColaborador(datos: Partial<DatosAlta>): Promise<Resul
   const validacion = validarAlta({ ...datos, empresa_id: empresaId }, hoy)
   if (!validacion.ok) return { ok: false, error: validacion.error }
   const fila = validacion.fila
+
+  // ── Puesto, departamento y jefatura: del navegador, así que se comprueban ──
+  // Llegaban sin validar y el insert usa el cliente sin ámbito: se podía dar de alta a alguien con la
+  // jefatura, el puesto o el departamento de OTRA empresa (o con ids que no existen). `asignarJefe`
+  // ya lo exigía al editar; el alta tenía el mismo hueco por la puerta de al lado.
+  const referencias = await validarReferenciasDelAlta(ambito, empresaId, fila)
+  if (referencias) return { ok: false, error: referencias }
 
   const sb = getSupabase()
 

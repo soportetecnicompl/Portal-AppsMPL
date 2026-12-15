@@ -397,6 +397,10 @@ async function tareaDelAlcance(
   const hoy = fechaEnHonduras()
   const proceso = await getProceso(alcance, ambito, fila.proceso_id, hoy)
   if (!proceso) return { ok: false, error: 'Esa tarea pertenece a un proceso fuera de tu alcance' }
+  // Un proceso cerrado o cancelado es historia: marcar o desmarcar sus tareas reescribiría la
+  // checklist de algo que ya se dio por terminado.
+  if (proceso.estado === 'completado') return { ok: false, error: 'El proceso ya está cerrado: sus tareas no se modifican' }
+  if (proceso.estado === 'cancelado') return { ok: false, error: 'El proceso está cancelado: sus tareas no se modifican' }
 
   return { ok: true, email, ambito, proceso: fila.proceso_id, clase: fila.clase, titulo: fila.titulo }
 }
@@ -617,6 +621,10 @@ export async function cancelarProceso(procesoId: string, motivo: string): Promis
   if (!proceso) return { ok: false, error: 'El proceso no existe o está fuera de tu alcance' }
   if (proceso.estado === 'completado') {
     return { ok: false, error: 'Un proceso ya completado no se cancela' }
+  }
+  // Cancelar de nuevo pisaría el motivo y la fecha de la primera cancelación.
+  if (proceso.estado === 'cancelado') {
+    return { ok: false, error: 'El proceso ya está cancelado' }
   }
 
   const error = await clienteConAmbito(ambito).escribir(

@@ -100,7 +100,7 @@ export function AltaColaborador({ empresaActiva, departamentos, puestos, jefatur
       const nombre = `${r.colaborador.first_name} ${r.colaborador.last_name}`
       setAviso({
         msg: conOnboarding
-          ? `${nombre} quedó en el padrón. El proceso de onboarding se inicia desde su ficha.`
+          ? `${nombre} quedó en el padrón. Falta iniciar su onboarding: se hace desde su ficha, donde se pide su correo personal.`
           : `${nombre} quedó en el padrón.`,
         ok: true,
         ficha: r.colaborador.id,
@@ -260,8 +260,9 @@ export function AltaColaborador({ empresaActiva, departamentos, puestos, jefatur
             <input type="checkbox" className="mt-0.5 accent-brand" checked={conOnboarding}
                    onChange={e => setConOnboarding(e.target.checked)} />
             <span className="text-sm text-ink-60 leading-relaxed">
-              <strong className="text-ink-100">Iniciar el proceso de onboarding</strong> — genera la
-              checklist de los dos carriles y la solicitud a IT para equipo y licencias.
+              <strong className="text-ink-100">Recordarme iniciar el onboarding</strong> — el alta solo
+              registra a la persona. El proceso (la checklist de los dos carriles y la solicitud a IT
+              para equipo y licencias) se inicia desde su ficha, donde se pide su correo personal.
               {datos.start_date && !debeIniciarOnboarding(datos.start_date, hoy) && (
                 <span className="block text-xs text-ink-40 mt-0.5">
                   La fecha de ingreso es anterior a hoy, así que viene desmarcada: si estás

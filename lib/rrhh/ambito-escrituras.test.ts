@@ -167,7 +167,8 @@ describe('asignarJefe', () => {
   it('la lectura de las dos personas SÍ va acotada', () => {
     // Desde el Incremento 2 (Task 2) la lectura pasa por `db.tabla(...)`, que ya viene filtrada
     // por ámbito: no hay un `aplicarAmbito` aparte que buscar.
-    expect(cuerpo).toContain(".tabla('employees', 'id,empresa_id,jefe_id')")
+    // `status` se lee en la misma consulta: una persona dada de baja no puede ser jefatura.
+    expect(cuerpo).toContain(".tabla('employees', 'id,empresa_id,jefe_id,status')")
   })
 
   it('el organigrama para detectar ciclos se lee COMPLETO', () => {
