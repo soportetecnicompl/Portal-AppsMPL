@@ -6,6 +6,8 @@ import { getLoMio, getMisPendientes, getPorResolver } from '@/lib/rrhh/pendiente
 import { puedeResolverTramites } from '@/lib/rrhh/permissions'
 import { PendientesView } from '@/components/rrhh/pendientes-view'
 import { AvisosPendientes } from '@/components/rrhh/avisos-pendientes'
+import { contarAtrasadas } from '@/lib/rrhh/atrasadas-server'
+import { AvisoAtrasadas } from '@/components/rrhh/aviso-atrasadas'
 
 /**
  * Pendientes: lo que a la persona le toca resolver, lo que espera respuesta y lo último que pidió.
@@ -23,7 +25,7 @@ export default async function PendientesPage() {
   const puedeResolver = perms.canApprove || perms.canEdit || puedeResolverTramites(perms.role)
   const employeeId = await miColaboradorId(email)
   let falloLoMio = false
-  const [porResolver, mios, loMio, avisos] = await Promise.all([
+  const [porResolver, mios, loMio, avisos, atrasadas] = await Promise.all([
     puedeResolver ? getPorResolver(ctx, employeeId) : null,
     employeeId === null ? null : getMisPendientes({ ambito, alcance }, employeeId, fechaEnHonduras()),
     employeeId === null
@@ -37,12 +39,15 @@ export default async function PendientesPage() {
       console.error(`[pendientes] no se pudieron leer los avisos: ${e instanceof Error ? e.message : 'error desconocido'}`)
       return null
     }),
+    // Solo RRHH lleva las solicitudes atrasadas con la jefatura.
+    perms.canEdit ? contarAtrasadas(ctx, fechaEnHonduras()) : null,
   ])
   const porResolverIncompleto = (porResolver?.errores.length ?? 0) > 0
 
   return (
     <div className="p-6 space-y-5">
       <h1 className="text-title text-brand-100">Pendientes</h1>
+      <AvisoAtrasadas cantidad={atrasadas} />
       {(porResolverIncompleto || falloLoMio) && (
         <p role="alert" className="flex items-start gap-2 bg-warning-10 border border-warning-150/25 rounded-md px-4 py-3 text-sm text-ink-100">
           <AlertCircle className="w-4 h-4 text-warning-150 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />
