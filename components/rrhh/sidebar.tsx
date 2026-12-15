@@ -9,7 +9,7 @@ import {
 import type { SeccionMenu } from '@/components/portal-sidebar'
 import { BarraInferiorRrhh } from '@/components/rrhh/barra-inferior'
 import { InterruptorEspacio, MenuAcordeonRrhh } from '@/components/rrhh/menu-acordeon'
-import { espacioActivo, organizarMenu, type Espacio } from '@/lib/rrhh/menu-espacios'
+import { espacioActivo, nombreEspacioAdministrar, organizarMenu, type Espacio } from '@/lib/rrhh/menu-espacios'
 import { portadaDe } from '@/lib/rrhh/portada'
 import type { TipoAlcance } from '@/lib/rrhh/alcance'
 
@@ -103,6 +103,7 @@ export function RrhhSidebar({
   const [preferido, setPreferido] = useState<Espacio>(espacioInicial)
   const espacio = espacioActivo(pathname, menu, preferido)
   const homeAdministrar = portadaDe(puedeAnalitica, alcance)
+  const textoAdministrar = nombreEspacioAdministrar(alcance)
 
   // El panel Menú del celular: las secciones del espacio activo. Inicio y Por atender son enlaces
   // directos y la barra inferior ya los tiene como botones fijos (Inicio y Pendientes).
@@ -120,6 +121,7 @@ export function RrhhSidebar({
           espacio={espacio}
           onElegirEspacio={setPreferido}
           homeAdministrar={homeAdministrar}
+          textoAdministrar={textoAdministrar}
           colapsadoInicial={colapsadoInicial}
         />
       </div>
@@ -127,7 +129,7 @@ export function RrhhSidebar({
         secciones={secciones}
         inicioHref={homeAdministrar}
         selectorEspacio={menu.administrar !== null
-          ? <InterruptorEspacio espacio={espacio} homeAdministrar={homeAdministrar} onElegir={setPreferido} />
+          ? <InterruptorEspacio espacio={espacio} homeAdministrar={homeAdministrar} onElegir={setPreferido} textoAdministrar={textoAdministrar} />
           : undefined}
       />
     </>

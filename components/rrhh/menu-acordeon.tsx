@@ -34,15 +34,17 @@ function guardarEspacio(espacio: Espacio) {
  * lleva allí. Se exporta porque el panel Menú del celular lo reutiliza.
  */
 export function InterruptorEspacio({
-  espacio, homeAdministrar, onElegir,
+  espacio, homeAdministrar, onElegir, textoAdministrar = 'Administrar',
 }: {
   espacio: Espacio
   homeAdministrar: string
   onElegir: (e: Espacio) => void
+  /** El nombre del segundo espacio; para una jefatura es «Mi equipo». */
+  textoAdministrar?: string
 }) {
   const opciones: { id: Espacio; texto: string; href: string }[] = [
     { id: 'mi-espacio', texto: 'Mi espacio', href: INICIO_MI_ESPACIO },
-    { id: 'administrar', texto: 'Administrar', href: homeAdministrar },
+    { id: 'administrar', texto: textoAdministrar, href: homeAdministrar },
   ]
   return (
     <div className="flex bg-ink-10 rounded-md p-0.5 gap-0.5">
@@ -74,10 +76,12 @@ interface Props {
   onElegirEspacio: (e: Espacio) => void
   /** A dónde lleva «Administrar» (la portada del rol). */
   homeAdministrar: string
+  /** Cómo se llama el segundo espacio (`nombreEspacioAdministrar`). */
+  textoAdministrar?: string
   colapsadoInicial: boolean
 }
 
-export function MenuAcordeonRrhh({ menu, iconos, espacio, onElegirEspacio, homeAdministrar, colapsadoInicial }: Props) {
+export function MenuAcordeonRrhh({ menu, iconos, espacio, onElegirEspacio, homeAdministrar, textoAdministrar = 'Administrar', colapsadoInicial }: Props) {
   const pathname = usePathname()
   const [colapsado, setColapsado] = useState(colapsadoInicial)
 
@@ -140,12 +144,12 @@ export function MenuAcordeonRrhh({ menu, iconos, espacio, onElegirEspacio, homeA
             <div className="text-[11px] text-ink-60 mt-1">Grupo MPL</div>
           </div>
           {hayInterruptor && (
-            <InterruptorEspacio espacio={espacio} homeAdministrar={homeAdministrar} onElegir={onElegirEspacio} />
+            <InterruptorEspacio espacio={espacio} homeAdministrar={homeAdministrar} onElegir={onElegirEspacio} textoAdministrar={textoAdministrar} />
           )}
         </div>
       )}
 
-      <nav className="flex-1 py-2" aria-label={espacio === 'administrar' ? 'Administrar RRHH' : 'Mi espacio'}>
+      <nav className="flex-1 py-2" aria-label={espacio === 'administrar' ? (textoAdministrar === 'Administrar' ? 'Administrar RRHH' : textoAdministrar) : 'Mi espacio'}>
         {colapsado
           ? grupos.flatMap(g => g.href
               ? [enlace(g.href, g.title, Icono(g.id))]

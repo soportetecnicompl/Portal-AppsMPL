@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { menuDeAlcance, type OpcionesMenu } from './menu'
 import {
-  espacioActivo, grupoActivo, organizarMenu, valorDeEspacio,
+  espacioActivo, grupoActivo, nombreEspacioAdministrar, organizarMenu, valorDeEspacio,
   type GrupoMenuRrhh, type MenuOrganizado,
 } from './menu-espacios'
 import type { TipoAlcance } from './alcance'
@@ -156,5 +156,13 @@ describe('valorDeEspacio', () => {
     expect(valorDeEspacio('mi-espacio')).toBe('mi-espacio')
     expect(valorDeEspacio(undefined)).toBe('mi-espacio')
     expect(valorDeEspacio('<script>')).toBe('mi-espacio')
+  })
+})
+
+describe('nombreEspacioAdministrar', () => {
+  it('la jefatura ve «Mi equipo»; quien administra todo, «Administrar»', () => {
+    expect(nombreEspacioAdministrar('equipo')).toBe('Mi equipo')
+    expect(nombreEspacioAdministrar('todos')).toBe('Administrar')
+    expect(nombreEspacioAdministrar('propio')).toBe('Administrar')
   })
 })
