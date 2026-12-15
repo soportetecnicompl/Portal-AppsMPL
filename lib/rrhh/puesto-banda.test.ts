@@ -38,7 +38,8 @@ describe('asignarPuesto: un puesto desactivado no se asigna', () => {
     const sinCambio = bloqueAsignar.indexOf('if (anterior === puestoId) return')
     // Antes era `.from('rrhh_puestos').select('activo')`; desde B3 el catálogo está en
     // TABLAS_CON_EMPRESA y la lectura va por el cliente con ámbito.
-    const comprueba = bloqueAsignar.indexOf(".tabla('rrhh_puestos', 'activo')")
+    // Desde la revisión de RRHH también trae `empresa_id`: un puesto de otra empresa o inexistente se rechaza.
+    const comprueba = bloqueAsignar.indexOf(".tabla('rrhh_puestos', 'activo,empresa_id')")
     const escribe = bloqueAsignar.indexOf('db.escribir(')
     expect(comprueba).toBeGreaterThan(sinCambio)
     expect(comprueba).toBeLessThan(escribe)
@@ -67,5 +68,19 @@ describe('eliminarPuesto: no borra un puesto en uso', () => {
 
   it('si no pudo comprobar el uso, no borra', () => {
     expect(bloqueEliminar).toContain('No se pudo comprobar si el puesto está en uso')
+  })
+})
+
+describe('asignarPuesto: el destino tiene que existir y ser de la misma empresa', () => {
+  const fuente = readFileSync('lib/rrhh/actions.ts', 'utf8').replace(/\r\n/g, '\n')
+  const i = fuente.indexOf('export async function asignarPuesto')
+  const bloque = fuente.slice(i, fuente.indexOf('\nexport async function ', i + 1))
+
+  it('rechaza un puesto inexistente en vez de seguir adelante', () => {
+    expect(bloque).toContain('if (!destino) return { error:')
+  })
+
+  it('rechaza un puesto de otra empresa', () => {
+    expect(bloque).toContain('puesto.empresa_id !== persona.empresa_id')
   })
 })

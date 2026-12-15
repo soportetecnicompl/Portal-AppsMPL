@@ -468,11 +468,11 @@ export async function asignarJefe(
 
   // Las dos personas de la operación, en una sola lectura acotada por ámbito.
   const { data: personas, error: errorPersonas } = await db
-    .tabla('employees', 'id,empresa_id,jefe_id')
+    .tabla('employees', 'id,empresa_id,jefe_id,status')
     .in('id', jefeId ? [employeeId, jefeId] : [employeeId])
   if (errorPersonas) return { error: `No se pudo leer el padrón: ${errorPersonas.message}` }
 
-  type FilaPersona = { id: string; empresa_id: string | null; jefe_id: string | null }
+  type FilaPersona = { id: string; empresa_id: string | null; jefe_id: string | null; status?: string }
   const filas = (personas ?? []) as unknown as FilaPersona[]
   const colaborador = filas.find(f => f.id === employeeId)
   if (!colaborador) return { error: 'Ese colaborador no existe o está fuera de tu ámbito' }
@@ -480,6 +480,10 @@ export async function asignarJefe(
   if (jefeId) {
     const jefe = filas.find(f => f.id === jefeId)
     if (!jefe) return { error: 'Esa jefatura no existe o está fuera de tu ámbito' }
+    // Una persona dada de baja no puede quedar al mando de nadie: su equipo se vería huérfano.
+    if (jefe.status !== undefined && jefe.status !== 'active') {
+      return { error: 'Esa persona está dada de baja: no puede ser jefatura' }
+    }
     if (jefe.empresa_id !== colaborador.empresa_id) {
       return {
         error: 'Una jefatura tiene que ser de la misma empresa que su equipo. Si la persona se ' +
