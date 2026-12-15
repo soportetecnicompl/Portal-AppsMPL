@@ -58,9 +58,14 @@ export function TableroView({
                 {pendientes.map(p => (
                   <li key={p.clave}>
                     <Link href={p.href}
-                          className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-brand-10/40 transition-colors">
-                      <span className="text-sm text-ink-100">{p.etiqueta}</span>
-                      <span className="text-xs text-ink-40 tabular-nums shrink-0">{p.detalle}</span>
+                          className="flex min-h-11 flex-col gap-1 px-4 py-2.5 hover:bg-brand-10/40 transition-colors md:min-h-0">
+                      <span className="flex items-start justify-between gap-3">
+                        <span className="min-w-0 break-words text-sm font-medium text-ink-100">{p.etiqueta}</span>
+                        {p.etapa && (
+                          <span className="shrink-0 rounded-full bg-warning-10 px-2 py-0.5 text-xs text-warning-150">{p.etapa}</span>
+                        )}
+                      </span>
+                      {p.detalle && <span className="text-xs text-ink-60 tabular-nums">{p.detalle}</span>}
                     </Link>
                   </li>
                 ))}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { diasEsperando, porResolverDelEquipo, type FilaEquipo } from './por-resolver-equipo'
+import { coincidenciasDe, diasEsperando, porResolverDelEquipo, saldoTrasAprobar, textoCoincidencias, type FilaEquipo } from './por-resolver-equipo'
 import type { AccionesSolicitud } from './permisos-guiado/acciones'
 
 const fila = (id: string, o: Partial<FilaEquipo> = {}): FilaEquipo => ({
@@ -63,5 +63,44 @@ describe('porResolverDelEquipo', () => {
   it('una guiada que no puede aprobar (la propia, sin cadena) no cuenta ni como bandeja', () => {
     const r = porResolverDelEquipo([fila('a')], {}, '2026-12-15')
     expect(r).toEqual({ items: [], enBandeja: 0 })
+  })
+})
+
+describe('coincidenciasDe', () => {
+  const aus = (employee_id: string, fecha: string, colaborador: string) => ({ employee_id, fecha, colaborador })
+  const s = { employee_id: 'yo', desde: '2026-12-20', hasta: '2026-12-24' }
+
+  it('nombra a quien falta dentro del rango, una sola vez y en orden', () => {
+    expect(coincidenciasDe(s, [
+      aus('b', '2026-12-21', 'Luis'), aus('a', '2026-12-22', 'Ana'), aus('a', '2026-12-23', 'Ana'),
+    ])).toEqual(['Ana', 'Luis'])
+  })
+  it('no cuenta fuera del rango ni a la propia persona', () => {
+    expect(coincidenciasDe(s, [
+      aus('a', '2026-12-19', 'Ana'), aus('a', '2026-12-25', 'Ana'), aus('yo', '2026-12-21', 'Yo'),
+    ])).toEqual([])
+  })
+  it('incluye los extremos del rango', () => {
+    expect(coincidenciasDe(s, [aus('a', '2026-12-20', 'Ana'), aus('b', '2026-12-24', 'Luis')])).toEqual(['Ana', 'Luis'])
+  })
+})
+
+describe('textoCoincidencias', () => {
+  it('se redacta según cuántas son', () => {
+    expect(textoCoincidencias([])).toBe('')
+    expect(textoCoincidencias(['Ana'])).toBe('Coincide con Ana')
+    expect(textoCoincidencias(['Ana', 'Luis'])).toBe('Coincide con Ana y Luis')
+    expect(textoCoincidencias(['Ana', 'Luis', 'Eva', 'Rosa'])).toBe('Coincide con Ana, Luis y 2 más')
+  })
+})
+
+describe('saldoTrasAprobar', () => {
+  it('resta los días al saldo y puede quedar negativo', () => {
+    expect(saldoTrasAprobar(10, 3)).toBe(7)
+    expect(saldoTrasAprobar(2, 5)).toBe(-3)
+  })
+  it('sin saldo o sin días no inventa un número', () => {
+    expect(saldoTrasAprobar(null, 3)).toBeNull()
+    expect(saldoTrasAprobar(10, null)).toBeNull()
   })
 })

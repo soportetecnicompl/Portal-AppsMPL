@@ -48,4 +48,29 @@ describe('PorResolverEquipoView', () => {
     expect(screen.queryByRole('button')).toBeNull()
     expect(screen.getByRole('link', { name: /bandeja de solicitudes/ })).toHaveAttribute('href', '/portales/rrhh/vacaciones')
   })
+
+  it("muestra el motivo, el saldo que le quedaría y con quién coincide", () => {
+    const s = fila("a", { motivo: "Viaje familiar", employee_id: "e1", dias_habiles: 3 })
+    render(<PorResolverEquipoView
+      datos={porResolverDelEquipo([s], { a: jefe }, "2026-12-15")} acciones={{ a: jefe }}
+      contexto={{ a: { saldoDisponible: 10, coinciden: ["Luis Mora"] } }} />)
+    expect(screen.getByText(/Viaje familiar/)).toBeInTheDocument()
+    expect(screen.getByText("Le quedarían 7 días")).toBeInTheDocument()
+    expect(screen.getByText("Coincide con Luis Mora")).toBeInTheDocument()
+  })
+
+  it("avisa cuando la solicitud excede el saldo", () => {
+    const s = fila("a", { employee_id: "e1", dias_habiles: 5 })
+    render(<PorResolverEquipoView
+      datos={porResolverDelEquipo([s], { a: jefe }, "2026-12-15")} acciones={{ a: jefe }}
+      contexto={{ a: { saldoDisponible: 2, coinciden: [] } }} />)
+    expect(screen.getByText("Excede su saldo por 3 días")).toBeInTheDocument()
+    expect(screen.queryByText(/Coincide/)).toBeNull()
+  })
+
+  it("sin contexto la fila sale igual, sin pistas", () => {
+    render(<PorResolverEquipoView
+      datos={porResolverDelEquipo([fila("a")], { a: jefe }, "2026-12-15")} acciones={{ a: jefe }} />)
+    expect(screen.queryByRole("list", { name: "Para decidir" })).toBeNull()
+  })
 })

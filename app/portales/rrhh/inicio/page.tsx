@@ -12,6 +12,7 @@ import { ausentesHoy, proximasSalidas, sumarDias } from '@/lib/rrhh/tablero'
 import { TableroView } from '@/components/rrhh/tablero-view'
 import { AccionesInicio } from '@/components/rrhh/acciones-inicio'
 import { PorResolverEquipoView } from '@/components/rrhh/por-resolver-equipo'
+import { contextoDeItems } from '@/lib/rrhh/por-resolver-contexto-server'
 import { accionesDeSolicitudes } from '@/lib/rrhh/permisos-guiado/acciones-server'
 import { porResolverDelEquipo } from '@/lib/rrhh/por-resolver-equipo'
 import { SolicitudesRecientes } from '@/components/rrhh/solicitudes-recientes'
@@ -97,6 +98,8 @@ export default async function InicioPage() {
     ? porResolverDelEquipo(equipo, accionesEquipo.porId, hoy)
     : null
 
+  const contextoEquipo = porResolver ? await contextoDeItems({ ambito, alcance }, porResolver.items, hoy) : {}
+
   const anios = antiguedad(yo?.start_date, hoy)
   const semanas = construirMes(mes, ausencias, { feriados: feriados.fechas, hoy })
 
@@ -115,7 +118,7 @@ export default async function InicioPage() {
       </header>
 
       {porResolver && accionesEquipo && (
-        <PorResolverEquipoView datos={porResolver} acciones={accionesEquipo.porId} />
+        <PorResolverEquipoView datos={porResolver} acciones={accionesEquipo.porId} contexto={contextoEquipo} />
       )}
 
       <AccionesInicio
