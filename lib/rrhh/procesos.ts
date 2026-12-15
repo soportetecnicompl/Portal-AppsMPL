@@ -521,12 +521,14 @@ export function diasHastaObjetivo(fechaObjetivo: string | null, hoy: string): nu
  * preguntas distintas, y "¿qué está trabado?" merece su propia pestaña sin dejar de contar en
  * "¿qué está abierto?".
  */
-export const FILTROS_PROCESO = ['en_curso', 'bloqueados', 'cerrados', 'todos'] as const
+export const FILTROS_PROCESO = ['en_curso', 'ingresos', 'salidas', 'bloqueados', 'cerrados', 'todos'] as const
 
 export type FiltroProceso = (typeof FILTROS_PROCESO)[number]
 
 export const ETIQUETA_FILTRO: Record<FiltroProceso, string> = {
   en_curso: 'En curso',
+  ingresos: 'Ingresos',
+  salidas: 'Salidas',
   bloqueados: 'Bloqueados',
   cerrados: 'Cerrados',
   todos: 'Todos',
@@ -539,6 +541,8 @@ export function esFiltroProceso(v: string | undefined): v is FiltroProceso {
 /** Lo mínimo que hace falta de un proceso para clasificarlo. */
 export interface ProcesoClasificable {
   estadoReal: EstadoProceso
+  /** Alta (`onboarding`) o baja (`offboarding`). Sin él, la persona no cae ni en «Ingresos» ni en «Salidas». */
+  tipo?: 'onboarding' | 'offboarding'
 }
 
 /**
@@ -554,6 +558,9 @@ export function agruparProcesos<T extends ProcesoClasificable>(
   const abierto = (p: T) => p.estadoReal === 'abierto' || p.estadoReal === 'bloqueado'
   return {
     en_curso: procesos.filter(abierto),
+    // Por tipo y en CUALQUIER estado: «Ingresos» y «Salidas» no esconden lo ya cerrado.
+    ingresos: procesos.filter(p => p.tipo === 'onboarding'),
+    salidas: procesos.filter(p => p.tipo === 'offboarding'),
     bloqueados: procesos.filter(p => p.estadoReal === 'bloqueado'),
     cerrados: procesos.filter(p => !abierto(p)),
     todos: [...procesos],

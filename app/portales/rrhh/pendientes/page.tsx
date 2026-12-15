@@ -1,4 +1,6 @@
-import { AlertCircle, UserX } from 'lucide-react'
+import Link from 'next/link'
+import { AlertCircle, UserPlus, UserX } from 'lucide-react'
+import { clasesBoton } from '@/components/ui/button'
 import { fechaEnHonduras } from '@/lib/fechas'
 import { miColaboradorId, requireRrhhPerms } from '@/lib/rrhh/guard'
 import { listarNotificacionesDe } from '@/lib/rrhh/notificaciones-server'
@@ -48,6 +50,12 @@ export default async function PendientesPage() {
     <div className="p-6 space-y-5">
       <h1 className="text-title text-brand-100">Pendientes</h1>
       <AvisoAtrasadas cantidad={atrasadas} />
+      {/* El atajo que dejó pendiente la entrega 3. Mismo criterio que el alta: alcance total. */}
+      {perms.canCreate && alcance.tipo === 'todos' && (
+        <Link href="/portales/rrhh/colaboradores?nuevo=1" className={clasesBoton({ variante: 'secundario' })}>
+          <UserPlus className="w-4 h-4" strokeWidth={2.5} aria-hidden /> Nuevo colaborador
+        </Link>
+      )}
       {(porResolverIncompleto || falloLoMio) && (
         <p role="alert" className="flex items-start gap-2 bg-warning-10 border border-warning-150/25 rounded-md px-4 py-3 text-sm text-ink-100">
           <AlertCircle className="w-4 h-4 text-warning-150 shrink-0 mt-0.5" strokeWidth={2} aria-hidden />

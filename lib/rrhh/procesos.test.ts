@@ -465,6 +465,16 @@ describe('agruparProcesos', () => {
     expect(g.en_curso.length).toBeGreaterThan(g.bloqueados.length)
   })
 
+  it('"ingresos" y "salidas" reparten por tipo, en cualquier estado', () => {
+    const t = (tipo: 'onboarding' | 'offboarding', estadoReal: EstadoProceso) => ({ tipo, estadoReal })
+    const g = agruparProcesos([
+      t('onboarding', 'abierto'), t('onboarding', 'completado'), t('offboarding', 'bloqueado'), t('offboarding', 'cancelado'),
+    ])
+    expect(g.ingresos).toHaveLength(2)
+    expect(g.salidas).toHaveLength(2)
+    expect(g.todos).toHaveLength(4)
+  })
+
   it('"cerrados" son los completados y los cancelados', () => {
     expect(agruparProcesos(LISTA).cerrados).toHaveLength(2)
   })
