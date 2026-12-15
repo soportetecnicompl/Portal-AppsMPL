@@ -12,6 +12,10 @@ export interface FilaVista {
   descripcion: string
   icon: PortalIconName
   habilitado: boolean
+  /** Módulo que todavía no existe (Nómina, Inventario): apagado, ni se pinta en la pantalla principal. */
+  sinConstruir?: boolean
+  /** Es uno de los tres de Seguros y Seguros está apagado: no abre aunque su propio interruptor esté encendido. */
+  apagadoPorSeguros?: boolean
   actualizadoPor: string | null
   actualizadoEl: string | null
 }
@@ -55,6 +59,8 @@ export function ModulosView({ filas }: { filas: FilaVista[] }) {
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-semibold text-sm text-brand-100">{f.nombre}</span>
                 {!f.habilitado && <Insignia variante="aviso">Deshabilitado</Insignia>}
+                {f.habilitado && f.apagadoPorSeguros && <Insignia variante="aviso">Apagado con Seguros</Insignia>}
+                {f.sinConstruir && <Insignia variante="neutro">Aún no existe</Insignia>}
               </div>
               <p className="text-xs text-ink-60 mt-0.5 leading-relaxed">{f.descripcion}</p>
               {!f.habilitado && f.actualizadoPor && (

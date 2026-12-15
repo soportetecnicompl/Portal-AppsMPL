@@ -7,7 +7,7 @@ import { getPortalUserByEmail } from "@/lib/portal-admin/queries"
 import { ErrorBaseInaccesible } from "@/lib/portal-admin/lectura"
 import { novedadesPorPortal } from "@/lib/portal-novedades"
 import { getModulosDeshabilitados } from "@/lib/portal-admin/modulos-server"
-import { avisoDeModuloDeshabilitado } from "@/lib/portal-admin/modulos"
+import { avisoDeModuloDeshabilitado, ocultarTarjeta } from "@/lib/portal-admin/modulos"
 import { Lock, Settings, ServerCrash } from "lucide-react"
 import Link from "next/link"
 
@@ -47,6 +47,8 @@ export default async function PortalesPage({
   const deshabilitados = await getModulosDeshabilitados()
   // Las novedades solo de los módulos que se van a pintar y están habilitados. Nunca lanza: un fallo cuenta 0.
   const novedades = baseInaccesible ? {} : await novedadesPorPortal(new Set(visibles.filter(p => !deshabilitados.has(p.id)).map(p => p.id)))
+  // Un módulo sin construir y apagado no se pinta: no hay nada que mostrar, ni siquiera "Próximamente".
+  const tarjetas = visibles.filter(p => !ocultarTarjeta(p, deshabilitados))
 
   // Nombre del portal bloqueado (si viene del redirect de un guard, p. ej. por un enlace guardado)
   const blockedPortal = sin_acceso
@@ -110,9 +112,9 @@ export default async function PortalesPage({
                 : puede ser que el proyecto de Supabase esté en pausa.
               </p>
             </div>
-          ) : visibles.length > 0 ? (
+          ) : tarjetas.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {visibles.map(portal => (
+              {tarjetas.map(portal => (
                 <PortalCard key={portal.id} portal={portal} novedades={novedades[portal.id] ?? 0} deshabilitado={deshabilitados.has(portal.id)} />
               ))}
             </div>

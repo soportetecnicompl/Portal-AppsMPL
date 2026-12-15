@@ -32,6 +32,14 @@ describe('el interruptor de módulos cierra cada puerta', () => {
     }
   })
 
+  it('la pantalla de Seguros se cierra cuando Seguros está apagado', () => {
+    expect(leer('app/portales/seguros/page.tsx')).toMatch(/deshabilitados\.has\(GRUPO_SEGUROS\.id\)\) redirect\(/)
+  })
+
+  it('la pantalla principal no pinta los módulos sin construir que están apagados', () => {
+    expect(leer('app/portales/page.tsx')).toMatch(/ocultarTarjeta\(p, deshabilitados\)/)
+  })
+
   it('la acción exige super admin antes de escribir', () => {
     const t = leer('lib/portal-admin/modulos-actions.ts')
     expect(t.indexOf('requireSuperAdmin()')).toBeLessThan(t.indexOf(".from('portal_modulos')"))

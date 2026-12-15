@@ -28,6 +28,8 @@ export default async function SegurosPage({
   }
 
   const deshabilitados = await getModulosDeshabilitados()
+  // Seguros apagado desde Administración → Módulos: la pantalla no abre (sus tres módulos tampoco).
+  if (deshabilitados.has(GRUPO_SEGUROS.id)) redirect(`/portales?deshabilitado=${GRUPO_SEGUROS.id}`)
 
   // Solo los módulos del usuario: los demás no se pintan bloqueados, no se pintan
   const visibles = portalesDeSegurosVisibles(accessSet, isSuperAdmin)
