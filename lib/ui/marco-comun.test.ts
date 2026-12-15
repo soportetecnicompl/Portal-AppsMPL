@@ -75,4 +75,11 @@ describe('marco común de la plataforma', () => {
     const vista = sinComentarios(leer('components/it-manager/tickets-view.tsx'))
     expect(vista).toMatch(/useState\(abrirCrear && canTicket && !consolidado\)/)
   })
+
+  it('IT Manager arranca con el menú contraído y los demás portales no', () => {
+    expect(sinComentarios(leer('app/portales/it-manager/layout.tsx'))).toContain('sidebarColapsado(true)')
+    for (const ruta of ['app/portales/rrhh/layout.tsx', 'app/portales/admin/layout.tsx']) {
+      expect(sinComentarios(leer(ruta)), ruta).toMatch(/sidebarColapsado\(\)/)
+    }
+  })
 })
