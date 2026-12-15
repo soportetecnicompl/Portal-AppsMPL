@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { ROLE_COLORS } from '@/lib/portal-admin/types'
+import { esCopiaDeConflicto } from '@/lib/copias-de-conflicto'
 
 /**
  * Los colores de rol salen de los tokens de la plataforma, no de la paleta cruda de Tailwind
@@ -33,6 +34,8 @@ describe('colores de rol con tokens', () => {
 
 describe('clases de color que existen', () => {
   const fuentes = (dir: string): string[] => readdirSync(dir).flatMap(n => {
+    // Ver lib/copias-de-conflicto.ts: las copias de OneDrive no son código del proyecto.
+    if (esCopiaDeConflicto(n)) return []
     const r = join(dir, n)
     if (n === 'node_modules' || n === '.next') return []
     if (statSync(r).isDirectory()) return fuentes(r)
