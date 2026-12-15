@@ -190,3 +190,12 @@ export function espacioActivo(pathname: string, menu: MenuOrganizado, preferido:
 export function valorDeEspacio(crudo: string | undefined): Espacio {
   return crudo === 'administrar' ? 'administrar' : 'mi-espacio'
 }
+
+/**
+ * Cómo se llama el segundo espacio para quien lo mira. Para una jefatura (alcance `equipo`) no es
+ * «administrar RRHH» sino SU equipo: lo que tiene delante son las solicitudes, el calendario y el
+ * desempeño de su gente. El contenido y los permisos son los mismos; solo cambia el nombre.
+ */
+export function nombreEspacioAdministrar(alcance: TipoAlcance): string {
+  return alcance === 'equipo' ? 'Mi equipo' : 'Administrar'
+}

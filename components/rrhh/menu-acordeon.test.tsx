@@ -72,6 +72,12 @@ describe('interruptor de espacio', () => {
     render(<InterruptorEspacio espacio="mi-espacio" homeAdministrar={HOME_ADMIN} onElegir={() => {}} />)
     expect(screen.getByRole('link', { name: 'Administrar' })).toBeTruthy()
   })
+
+  it('el segundo espacio puede llamarse distinto (la jefatura ve «Mi equipo»)', () => {
+    render(<InterruptorEspacio espacio="administrar" homeAdministrar={HOME_ADMIN} onElegir={() => {}} textoAdministrar="Mi equipo" />)
+    expect(screen.getByRole('link', { name: 'Mi equipo' }).getAttribute('href')).toBe(HOME_ADMIN)
+    expect(screen.queryByRole('link', { name: 'Administrar' })).toBeNull()
+  })
 })
 
 describe('acordeón', () => {
