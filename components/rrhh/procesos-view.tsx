@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { ChevronRight, CircleCheck, Lock, UserMinus, UserPlus, Workflow } from 'lucide-react'
+import { CircleCheck, Lock, Workflow } from 'lucide-react'
 import type { ProcesoEnLista } from '@/lib/rrhh/procesos-server'
 import type { EstadoProceso } from '@/lib/rrhh/procesos'
 
@@ -58,54 +58,47 @@ export function ProcesosView({ procesos, hoy }: { procesos: ProcesoEnLista[]; ho
         </div>
       )}
 
-      <ul className="bg-ink-0 border border-brand-10 rounded-md divide-y divide-brand-10 overflow-hidden">
+      <ul className="space-y-2">
         {procesos.map(p => {
           const meta = ESTADO_META[p.estadoReal]
-          const Icono = p.tipo === 'onboarding' ? UserPlus : UserMinus
+          const esAlta = p.tipo === 'onboarding'
+          const cerrado = p.estadoReal === 'completado' || p.estadoReal === 'cancelado'
           return (
             <li key={p.id}>
               <Link href={`/portales/rrhh/procesos/${p.id}`}
-                    className="flex items-center gap-3 px-4 py-3 hover:bg-brand-10/40 transition-colors group">
-                <span className={`w-8 h-8 rounded-full grid place-items-center shrink-0 ${
-                  p.tipo === 'onboarding' ? 'bg-success-10 text-success-150' : 'bg-brand-10 text-brand-100'
-                }`}>
-                  <Icono className="w-4 h-4" strokeWidth={2} aria-hidden />
-                </span>
-
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium text-ink-100 truncate">
-                    {p.colaborador}
-                    <span className="text-ink-60 font-normal">
-                      {' · '}{p.tipo === 'onboarding' ? 'Alta' : 'Baja'}
-                      {p.sede && ` · ${p.sede}`}
+                    className="block bg-ink-0 border border-brand-10 rounded-md px-4 py-3 min-h-11 hover:bg-brand-10/40 transition-colors space-y-2">
+                <span className="flex items-start justify-between gap-2">
+                  <span className="min-w-0">
+                    <span className="block text-[15px] font-medium text-ink-100 truncate">{p.colaborador}</span>
+                    <span className="block text-xs text-ink-60 truncate">
+                      {!esAlta && 'Baja · '}{p.sede}
                     </span>
                   </span>
-                  <span className="block text-xs text-ink-60">
+                  <span className="flex flex-col items-end gap-1 shrink-0">
                     <Fecha proceso={p} hoy={hoy} />
-                    {' · '}
-                    {p.avance.completadas} de {p.avance.total} tareas
-                    {p.avance.obligatoriasPendientes > 0 &&
-                      ` · ${p.avance.obligatoriasPendientes} obligatorias pendientes`}
+                    {cerrado && (
+                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${meta.chip}`}>
+                        {meta.label}
+                      </span>
+                    )}
                   </span>
-                  {/*
-                    El monto del bloqueo va en la lista y no solo en el detalle: es lo que hace que
-                    alguien entre. "1 bloqueo" se ignora; "L 36,500 sin devolver" no.
-                  */}
-                  {p.montoBloqueado > 0 && (
-                    <span className="block text-xs text-warning-150 mt-0.5">
-                      L {p.montoBloqueado.toLocaleString('es-HN')} retenidos ·{' '}
-                      {p.bloqueos.map(b => b.motivo).join('; ')}
-                    </span>
-                  )}
                 </span>
 
                 <Barra avance={p.avance.porcentaje} />
 
-                <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${meta.chip}`}>
-                  {meta.label}
-                </span>
-                <ChevronRight className="w-4 h-4 text-ink-40 group-hover:text-brand-100 transition-colors shrink-0"
-                              strokeWidth={2} aria-hidden />
+                {esAlta && !cerrado && (
+                  <span className="block text-xs text-ink-60">{textoFalta(p.faltan)}</span>
+                )}
+                {/*
+                  El monto del bloqueo va en la lista y no solo en el detalle: es lo que hace que
+                  alguien entre. "1 bloqueo" se ignora; "L 36,500 sin devolver" no.
+                */}
+                {p.montoBloqueado > 0 && (
+                  <span className="block text-xs text-warning-150">
+                    L {p.montoBloqueado.toLocaleString('es-HN')} retenidos ·{' '}
+                    {p.bloqueos.map(b => b.motivo).join('; ')}
+                  </span>
+                )}
               </Link>
             </li>
           )
@@ -115,6 +108,12 @@ export function ProcesosView({ procesos, hoy }: { procesos: ProcesoEnLista[]; ho
   )
 }
 
+/** «Falta: 1 de RRHH, 2 de IT»; sin carril pendiente, que ya se puede cerrar. */
+function textoFalta(f: { rrhh: number; it: number }): string {
+  const partes = [f.rrhh > 0 && `${f.rrhh} de RRHH`, f.it > 0 && `${f.it} de IT`].filter(Boolean)
+  return partes.length === 0 ? 'Todo listo para cerrar' : `Falta: ${partes.join(', ')}`
+}
+
 /**
  * Cuántos días faltan para el ingreso o la salida.
  *
@@ -122,25 +121,24 @@ export function ProcesosView({ procesos, hoy }: { procesos: ProcesoEnLista[]; ho
  * única urgencia real de esta pantalla.
  */
 function Fecha({ proceso, hoy }: { proceso: ProcesoEnLista; hoy: string }) {
-  if (!proceso.fecha_objetivo) return <span className="text-ink-40">Sin fecha</span>
+  const chip = 'text-[11px] font-medium px-2 py-0.5 rounded-full whitespace-nowrap'
+  if (!proceso.fecha_objetivo) return <span className={`${chip} bg-ink-10 text-ink-40`}>Sin fecha</span>
 
   const d = proceso.diasRestantes
   const cerrado = proceso.estadoReal === 'completado' || proceso.estadoReal === 'cancelado'
-  const verbo = proceso.tipo === 'onboarding' ? 'ingresa' : 'sale'
-  const pasado = proceso.tipo === 'onboarding' ? 'ingresó' : 'salió'
+  const alta = proceso.tipo === 'onboarding'
+  const verbo = alta ? 'Ingresa' : 'Sale'
+  const pasado = alta ? 'Ingresó' : 'Salió'
 
-  if (d === null || cerrado) return <>{proceso.fecha_objetivo}</>
+  if (d === null || cerrado) return <span className={`${chip} bg-ink-10 text-ink-60`}>{proceso.fecha_objetivo}</span>
   if (d < 0) {
-    return (
-      <span className="text-error-150 font-medium">
-        {pasado} el {proceso.fecha_objetivo} · hace {Math.abs(d)} {Math.abs(d) === 1 ? 'día' : 'días'}
-      </span>
-    )
+    const n = Math.abs(d)
+    return <span className={`${chip} bg-error-10 text-error-150`}>{pasado} hace {n} {n === 1 ? 'día' : 'días'}</span>
   }
-  if (d === 0) return <span className="text-error-150 font-medium">{verbo} HOY</span>
+  if (d === 0) return <span className={`${chip} bg-error-10 text-error-150`}>{verbo} HOY</span>
   return (
-    <span className={d <= 3 ? 'text-warning-150 font-medium' : ''}>
-      {verbo} el {proceso.fecha_objetivo} · en {d} {d === 1 ? 'día' : 'días'}
+    <span className={`${chip} ${d <= 3 ? 'bg-warning-10 text-warning-150' : 'bg-success-10 text-success-150'}`}>
+      {verbo} en {d} {d === 1 ? 'día' : 'días'}
       {/* `hoy` viene del servidor: la barra no cambia porque alguien mueva el reloj de su máquina. */}
       <span className="sr-only"> (calculado al {hoy})</span>
     </span>
@@ -149,7 +147,7 @@ function Fecha({ proceso, hoy }: { proceso: ProcesoEnLista; hoy: string }) {
 
 function Barra({ avance }: { avance: number }) {
   return (
-    <span className="hidden sm:flex items-center gap-2 shrink-0 w-28" aria-hidden>
+    <span className="flex items-center gap-2" aria-hidden>
       <span className="flex-1 h-1.5 rounded-full bg-brand-10 overflow-hidden">
         <span
           className={`block h-full rounded-full ${avance === 100 ? 'bg-success-150' : 'bg-brand-60'}`}
