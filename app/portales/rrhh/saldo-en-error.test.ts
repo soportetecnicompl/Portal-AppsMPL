@@ -130,7 +130,7 @@ describe('mis-vacaciones: el autoservicio', () => {
 describe('vacaciones: la bandeja', () => {
   it('con la lectura del saldo en error, la bandeja se arma y lo dice en vez de dar un número', async () => {
     m.saldoFalla = 'SECRETO-DE-LA-BASE'
-    const pagina = await VacacionesPage()
+    const pagina = await VacacionesPage({ searchParams: Promise.resolve({}) })
     const vista = buscar(pagina, SolicitudesView)
     expect(vista, 'la bandeja no se armó').not.toBeNull()
     expect(vista!.props!.saldoPropio).toBeNull()
@@ -139,7 +139,7 @@ describe('vacaciones: la bandeja', () => {
   })
 
   it('con el saldo bien, da el número y no marca fallo', async () => {
-    const vista = buscar(await VacacionesPage(), SolicitudesView)
+    const vista = buscar(await VacacionesPage({ searchParams: Promise.resolve({}) }), SolicitudesView)
     expect(vista!.props!.saldoPropio).toBe(7)
     expect(vista!.props!.saldoPropioFallo).toBe(false)
   })
@@ -147,7 +147,7 @@ describe('vacaciones: la bandeja', () => {
   it('con más de una persona en la lista no hay saldo propio, y tampoco fallo', async () => {
     m.saldoFalla = 'SECRETO-DE-LA-BASE'
     m.colaboradores = [{ id: ANA, departamento_id: null }, { id: 'otra', departamento_id: null }]
-    const vista = buscar(await VacacionesPage(), SolicitudesView)
+    const vista = buscar(await VacacionesPage({ searchParams: Promise.resolve({}) }), SolicitudesView)
     expect(vista!.props!.saldoPropio).toBeNull()
     expect(vista!.props!.saldoPropioFallo).toBe(false)
   })
