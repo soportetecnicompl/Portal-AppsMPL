@@ -11,7 +11,7 @@ import { MAX_ADJUNTOS, RUTA_CASOS, TIPO_CASO_META, TIPOS_CASO, UMBRAL_ANONIMO, t
 import { Button, clasesBoton } from '@/components/ui/button'
 import { CodigoGenerado } from './codigo-generado'
 
-const INP = 'w-full px-3 py-2 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand transition-colors'
+const INP = 'w-full min-h-11 md:min-h-0 px-3 py-2 rounded-sm border border-brand-20 bg-page text-base md:text-sm text-ink-100 outline-none focus:border-brand transition-colors'
 const ETIQUETA = 'block text-xs text-ink-60 mb-1'
 const LEYENDA = 'text-sm font-medium text-ink-100 mb-2'
 // Tarjeta de opción: el `label` entero es el blanco táctil (44 px en el celular).
