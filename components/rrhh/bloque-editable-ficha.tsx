@@ -68,9 +68,9 @@ export function BloqueEditableFicha({
   }
 
   return (
-    <section className="bg-ink-0 border border-brand-10 rounded-md p-4">
+    <section className="bg-ink-0 border border-brand-10 rounded-md shadow-2 p-4">
       <header className="flex items-baseline justify-between gap-2 mb-3">
-        <h2 className="text-xs font-semibold uppercase tracking-wide text-brand-60 flex items-center gap-1.5">
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-brand-100 flex items-center gap-1.5">
           <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden />
           {titulo}
         </h2>
