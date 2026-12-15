@@ -243,6 +243,18 @@ poder escribir— pero si alguna licencia tenía otra razón social, se perdió.
 
 ---
 
+## Módulos del portal (`portal_modulos`)
+
+La migración `20261215000000_portal_modulos.sql` crea una tabla nueva y no toca ninguna existente. El
+código anterior no la conoce, así que dejarla no estorba. Antes de borrarla hay que reponer cualquier
+módulo que se haya dejado deshabilitado, porque el código nuevo lee esta tabla. Es este reverso:
+
+```
+supabase/migrations/reverso-20261215000000_portal_modulos.sql
+```
+
+---
+
 ## Cómo sé que esto funciona
 
 No está escrito de memoria. El 2026-11-21 se levantó un Postgres 16 limpio, se le aplicaron las 62
