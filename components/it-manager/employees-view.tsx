@@ -16,6 +16,7 @@ import { generarCsv } from '@/lib/csv'
 import { hijosDe, etiquetaEquipo } from '@/lib/it-manager/vinculos'
 import { pedirHojaEquipos } from '@/lib/firma/hoja-equipos-actions'
 import { avisoHoja, hojaSinProblema } from '@/lib/firma/hoja-equipos-avisos'
+import { avisoDevolucion, devolucionSinProblema } from '@/lib/firma/devolucion-avisos'
 import type { RespuestaHoja } from '@/lib/firma/hoja-equipos-server'
 import { BotonExportar, Field, INP, InfoRow, Modal, Toasts, useConfirm, usePestanas, useToast } from './ui'
 import { PanelCuentaGoogle } from './google/panel-cuenta'
@@ -472,6 +473,13 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
     }
   }
 
+  /** El aviso de la constancia de devolución al liberar: aparte de la hoja, no toca `hojaPedida`. */
+  function avisarDevolucion(devolucion: RespuestaHoja | undefined, correo?: string) {
+    if (!devolucion) return
+    const aviso = avisoDevolucion(devolucion, correo)
+    if (aviso) show(aviso, devolucionSinProblema(devolucion))
+  }
+
   function handlePedirHoja() {
     if (!selected) return
     const persona = selected
@@ -488,7 +496,7 @@ export function EmployeesView({ employees, assets, licenses, allAssignments, dep
     startTransition(async () => {
       const res = await assignAsset(assetId, null)
       if (res.error) { show(res.error, false); return }
-      show('Equipo liberado'); avisarHoja(res.descargo, selected?.email); router.refresh()
+      show('Equipo liberado'); avisarHoja(res.descargo, selected?.email); avisarDevolucion(res.devolucion); router.refresh()
     })
   }
 
