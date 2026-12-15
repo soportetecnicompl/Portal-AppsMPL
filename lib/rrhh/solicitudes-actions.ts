@@ -15,7 +15,7 @@ import { puedeEditarSolicitud } from './edicion'
 import { periodosDe } from './saldo'
 import { getDisponible } from './saldo-server'
 import { getFeriados, getSolicitud } from './solicitudes'
-import { diasDelRango, mensajeSaldoInsuficiente } from './solicitudes-reglas-server'
+import { choqueDeAusencias, diasDelRango, mensajeSaldoInsuficiente } from './solicitudes-reglas-server'
 import { notificar } from './notificaciones-server'
 
 const RUTA = '/portales/rrhh'
@@ -139,6 +139,9 @@ export async function crearSolicitud(datos: {
   const rango = await diasDelRango(datos.desde, datos.hasta)
   if (!rango.ok) return rango
 
+  const choque = await choqueDeAusencias({ ambito, employeeId: datos.employeeId, tipo: datos.tipo, fechas: rango.fechas })
+  if (!choque.ok) return choque
+
   const anticipacion = await revisarAnticipacion(datos, perms.canApprove)
   if (!anticipacion.ok) return { ok: false, error: anticipacion.error }
 
@@ -234,6 +237,12 @@ export async function resolverSolicitud(
   if (siguiente === 'aprobada') {
     const rango = await diasDelRango(solicitud.desde, solicitud.hasta)
     if (!rango.ok) return rango
+
+    // Entre pedirla y aprobarla pudo aprobarse otra para los mismos días.
+    const choque = await choqueDeAusencias({
+      ambito, employeeId: solicitud.employee_id, tipo: solicitud.tipo, fechas: rango.fechas, exceptoSolicitudId: solicitud.id,
+    })
+    if (!choque.ok) return choque
 
     if (CONSUME_SALDO.has(solicitud.tipo)) {
       const saldo = await disponibleParaValidar(ambito, alcance, solicitud.employee_id, hoy)
