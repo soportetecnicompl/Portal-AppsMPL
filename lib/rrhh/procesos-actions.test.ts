@@ -429,7 +429,7 @@ vi.mock('@/lib/firma/actions', () => ({ crearSolicitudFirma: (...a: unknown[]) =
 describe('subida y firma no se marcan a mano', async () => {
   const { doble } = await import('./pulse/doble-supabase')
   const { completarTarea, iniciarProceso } = await import('./procesos-actions')
-  const { getRealidad } = await import('./procesos-server')
+  const { getRealidad, getProcesosAbiertosParaIt } = await import('./procesos-server')
   const { ambitoUna } = await import('@/lib/empresas/ambito')
 
   const TAREA = 'tarea-1'
@@ -559,6 +559,110 @@ describe('subida y firma no se marcan a mano', async () => {
     it('un error de la base lanza en vez de devolver "sin documentos"', async () => {
       doble.lecturas.set('rrhh_documentos', { data: null, error: { message: 'boom' } })
       await expect(getRealidad(ambitoUna('emp-mpl'), PERSONA)).rejects.toThrow('boom')
+    })
+  })
+
+  describe('getRealidad.expedienteCompleto', () => {
+    const FICHA = {
+      identidad: '0801-1990-00001', rtn: '08011990000012', banco: 'Banpais', cuenta_bancaria: '21-000-123',
+      contacto_emergencia_nombre: 'Luisa Pérez', contacto_emergencia_telefono: '9999-0000',
+    }
+    const CAMPOS = Object.keys(FICHA) as (keyof typeof FICHA)[]
+
+    function conFicha(ficha: Record<string, unknown> | null) {
+      doble.lecturas.set('employees', { data: [{ id: PERSONA }], error: null })
+      doble.lecturas.set('rrhh_expediente', { data: ficha ? [ficha] : [], error: null })
+    }
+
+    it('es true cuando están los cinco campos', async () => {
+      conFicha(FICHA)
+      expect((await getRealidad(ambitoUna('emp-mpl'), PERSONA)).expedienteCompleto).toBe(true)
+    })
+
+    it.each(CAMPOS)('es false si falta %s (vacío)', async campo => {
+      conFicha({ ...FICHA, [campo]: '' })
+      expect((await getRealidad(ambitoUna('emp-mpl'), PERSONA)).expedienteCompleto).toBe(false)
+    })
+
+    it.each(CAMPOS)('es false si %s es null o solo espacios', async campo => {
+      conFicha({ ...FICHA, [campo]: null })
+      expect((await getRealidad(ambitoUna('emp-mpl'), PERSONA)).expedienteCompleto).toBe(false)
+      conFicha({ ...FICHA, [campo]: '   ' })
+      expect((await getRealidad(ambitoUna('emp-mpl'), PERSONA)).expedienteCompleto).toBe(false)
+    })
+
+    it('sin fila de expediente es false', async () => {
+      conFicha(null)
+      expect((await getRealidad(ambitoUna('emp-mpl'), PERSONA)).expedienteCompleto).toBe(false)
+    })
+
+    it('una persona fuera del ámbito es false aunque la ficha esté completa', async () => {
+      doble.lecturas.set('employees', { data: [], error: null })
+      doble.lecturas.set('rrhh_expediente', { data: [FICHA], error: null })
+      expect((await getRealidad(ambitoUna('emp-mpl'), PERSONA)).expedienteCompleto).toBe(false)
+    })
+
+    it('lee solo esas seis columnas de la persona (nunca *) y acota la persona por el ámbito', async () => {
+      conFicha(FICHA)
+      await getRealidad(ambitoUna('emp-mpl'), PERSONA)
+      const [lectura] = doble.de('rrhh_expediente', 'select')
+      expect(lectura!.columnas.split(',').sort()).toEqual([...CAMPOS].sort())
+      expect(lectura!.columnas).not.toContain('*')
+      expect(lectura!.filtros).toContain(`eq:employee_id=${PERSONA}`)
+      const [emp] = doble.de('employees', 'select')
+      expect(emp!.filtros).toEqual(expect.arrayContaining([`eq:id=${PERSONA}`]))
+    })
+
+    it('un error de la base lanza en vez de devolver "ficha incompleta"', async () => {
+      doble.lecturas.set('employees', { data: [{ id: PERSONA }], error: null })
+      doble.lecturas.set('rrhh_expediente', { data: null, error: { message: 'boom' } })
+      await expect(getRealidad(ambitoUna('emp-mpl'), PERSONA)).rejects.toThrow('boom')
+    })
+  })
+
+  describe('getProcesosAbiertosParaIt y el carril de RRHH', () => {
+    const tarea = (id: string, carril: 'rrhh' | 'it', clave: string, clase: string) => ({
+      id, carril, clase, clave, titulo: clave, orden: 1, obligatoria: true, bloquea_cierre: false,
+      completada: false, completada_el: null, completada_por_email: '', ticket_id: null,
+      ticket_type: '', tipo_documento: null, plantilla_firma_id: null, ticket: null,
+    })
+
+    it('no expone ninguna tarea de RRHH ni valores de la ficha', async () => {
+      doble.lecturas.set('rrhh_procesos', {
+        data: [{
+          id: 'proc-1', employee_id: PERSONA, tipo: 'onboarding', fecha_objetivo: null,
+          empleado: { first_name: 'Ana', last_name: 'Pérez', sede: 'SPS' },
+        }],
+        error: null,
+      })
+      doble.lecturas.set('rrhh_proceso_tareas', {
+        data: [
+          tarea('t-exp', 'rrhh', 'expediente_completo', 'derivada'),
+          tarea('t-ihss', 'rrhh', 'alta_ihss', 'subida'),
+          tarea('t-eq', 'it', 'equipo_asignado', 'derivada'),
+        ],
+        error: null,
+      })
+      doble.lecturas.set('employees', { data: [{ id: PERSONA }], error: null })
+      doble.lecturas.set('rrhh_expediente', {
+        data: [{
+          identidad: '0801-1990-00001', rtn: '08011990000012', banco: 'Banpais', cuenta_bancaria: '21-000-123',
+          contacto_emergencia_nombre: 'Luisa Pérez', contacto_emergencia_telefono: '9999-0000',
+        }],
+        error: null,
+      })
+      const r = await getProcesosAbiertosParaIt(ambitoUna('emp-mpl'), '2026-12-15')
+      expect(r).toHaveLength(1)
+      // Solo cuenta la tarea de IT: la de RRHH (aunque su ficha esté completa) no entra en el total.
+      expect(r[0]!.totalIt).toBe(1)
+      expect(r[0]!.pendientesIt).toBe(1)
+      const texto = JSON.stringify(r)
+      for (const dato of ['0801-1990-00001', '08011990000012', 'Banpais', '21-000-123', 'Luisa', '9999-0000']) {
+        expect(texto).not.toContain(dato)
+      }
+      for (const nombre of ['expediente_completo', 'alta_ihss', 'expedienteCompleto', 'tareas', 'realidad']) {
+        expect(texto).not.toContain(nombre)
+      }
     })
   })
 
