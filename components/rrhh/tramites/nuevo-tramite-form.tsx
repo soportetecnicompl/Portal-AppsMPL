@@ -14,7 +14,7 @@ import {
 import { crearTramite, crearUrlAdjuntoTramite } from '@/lib/rrhh/tramites/tramites-actions'
 import { Button } from '@/components/ui/button'
 
-const INP = 'w-full px-3 py-2 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand transition-colors'
+const INP = 'w-full min-h-11 md:min-h-0 px-3 py-2 rounded-sm border border-brand-20 bg-page text-base md:text-sm text-ink-100 outline-none focus:border-brand transition-colors'
 const ETIQUETA = 'block text-xs text-ink-60 mb-1'
 const UNIDAD = { dias_habiles: 'días hábiles', dias_calendario: 'días calendario' } as const
 const MAX_DETALLE = 1000
