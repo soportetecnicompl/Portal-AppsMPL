@@ -5,6 +5,7 @@ import { PortalCard } from "@/components/portal-card"
 import { portalesRaizVisibles, buscarPortalPorId } from "@/lib/portales"
 import { getPortalUserByEmail } from "@/lib/portal-admin/queries"
 import { ErrorBaseInaccesible } from "@/lib/portal-admin/lectura"
+import { novedadesPorPortal } from "@/lib/portal-novedades"
 import { Lock, Settings, ServerCrash } from "lucide-react"
 import Link from "next/link"
 
@@ -39,6 +40,9 @@ export default async function PortalesPage({
 
   // Solo los módulos del usuario: los demás no se pintan bloqueados, no se pintan
   const visibles = portalesRaizVisibles(accessSet, isSuperAdmin)
+
+  // Las novedades solo de los módulos que se van a pintar. Nunca lanza: un fallo cuenta 0.
+  const novedades = baseInaccesible ? {} : await novedadesPorPortal(new Set(visibles.map(p => p.id)))
 
   // Nombre del portal bloqueado (si viene del redirect de un guard, p. ej. por un enlace guardado)
   const blockedPortal = sin_acceso
@@ -96,7 +100,7 @@ export default async function PortalesPage({
           ) : visibles.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {visibles.map(portal => (
-                <PortalCard key={portal.id} portal={portal} />
+                <PortalCard key={portal.id} portal={portal} novedades={novedades[portal.id] ?? 0} />
               ))}
             </div>
           ) : (

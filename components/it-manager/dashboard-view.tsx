@@ -56,9 +56,8 @@ function StatGrid({ stats }: { stats: DashboardStats }) {
         const Icon = c.icon
         return (
           <div key={c.label} className="bg-ink-0 rounded-md border border-brand-10 shadow-2 p-4 flex flex-col gap-1">
-            <span className="relative w-9 h-9 rounded-full bg-accent-20 text-brand-100 grid place-items-center mb-1">
+            <span className="w-9 h-9 rounded-full bg-accent-20 text-brand-100 grid place-items-center mb-1">
               <Icon className="w-[18px] h-[18px]" strokeWidth={2} aria-hidden />
-              <span aria-hidden className="absolute top-0 right-0 w-2 h-2 rounded-full bg-accent" />
             </span>
             <p className="text-xs font-semibold text-ink-60">{c.label}</p>
             <p className="text-2xl font-bold text-brand-100 leading-tight">{c.value}</p>

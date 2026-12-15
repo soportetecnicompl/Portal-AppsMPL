@@ -126,7 +126,6 @@ export function ColaboradoresView({ colaboradores, departamentos }: Props) {
               >
                 <span className="relative w-14 h-14 rounded-full bg-accent-20 text-brand-100 text-base font-semibold grid place-items-center">
                   {iniciales(c)}
-                  {c.status === 'active' && <span className="absolute top-0 right-0.5 w-2.5 h-2.5 rounded-full bg-accent" aria-hidden />}
                 </span>
                 <span className="min-w-0 w-full">
                   <span className="block text-sm font-semibold text-ink-100 truncate">{c.first_name} {c.last_name}</span>
