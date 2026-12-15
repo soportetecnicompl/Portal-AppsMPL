@@ -43,7 +43,8 @@ export default async function ITManagerLayout({ children }: { children: React.Re
     redirect('/portales?sin_acceso=it-manager')
   }
 
-  const colapsado = await sidebarColapsado()
+  // IT Manager arranca contraído (solo íconos) hasta que la persona elija: sus pantallas son listas anchas.
+  const colapsado = await sidebarColapsado(true)
   const isFullAdmin = perms.canCreate && perms.canEdit && perms.canDelete && perms.canTicket
   const bannerLabel = rolDB?.label ?? perms.role
   const bannerColor = rolDB ? (ROLE_COLORS[rolDB.color] ?? ROLE_COLORS.gray) : ROLE_COLORS.gray
