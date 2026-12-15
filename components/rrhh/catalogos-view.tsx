@@ -119,13 +119,11 @@ export function CatalogosView({ cantidadEmpresas, empresaActiva, departamentos, 
         </div>
       )}
 
-      <header>
-        <h1 className="text-title text-brand-100">Catálogos</h1>
-        <p className="text-sm text-ink-60 mt-1">
-          Empresas, departamentos y puestos. Es la base sobre la que se construye el expediente.
-          Al final de la página están las políticas internas, como la anticipación para pedir vacaciones.
-        </p>
-      </header>
+      {/* El título «Catálogos» lo pone la página, arriba de las pestañas. */}
+      <p className="text-sm text-ink-60">
+        Empresas, departamentos y puestos. Es la base sobre la que se construye el expediente.
+        Las políticas internas, como la anticipación para pedir vacaciones, están en la pestaña «Políticas y reglas».
+      </p>
 
       {/*
         Dónde van a quedar los catálogos nuevos. Un solo aviso para los tres formularios en vez de
