@@ -48,6 +48,8 @@ export interface EntradaTarea {
   tipo_documento: string
   dato_requerido: string
   activo: boolean
+  /** Solo para clase 'firma': la plantilla de firma que se pide. La resuelve y valida la acción. */
+  plantilla_firma_id?: string | null
 }
 
 /** Lo que se sabe del paso que se edita (la fila guardada). */

@@ -141,33 +141,32 @@ describe('guardarTareaPlantilla — reglas', () => {
 })
 
 describe('guardarTareaPlantilla — firma', () => {
-  it('sin plantilla de firma activa rechaza con un mensaje claro', async () => {
-    e.filas.rrhh_plantillas_firma = []
-    const r = await guardarTareaPlantilla({ ...BASE, clase: 'firma', tipo_documento: 'contrato' })
-    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/plantilla de firma/i) })
+  const FIRMA = { ...BASE, clase: 'firma' as const, tipo_documento: 'contrato' }
+
+  it('sin documento elegido rechaza y no escribe', async () => {
+    e.filas.rrhh_plantillas_firma = [{ id: 'pf-1' }]
+    const r = await guardarTareaPlantilla(FIRMA)
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/documento/i) })
     expect(escrituras()).toEqual([])
   })
 
-  it('con plantilla activa fija plantilla_firma_id', async () => {
-    e.filas.rrhh_plantillas_firma = [{ id: 'pf-1' }]
-    const r = await guardarTareaPlantilla({ ...BASE, clase: 'firma', tipo_documento: 'contrato' })
-    expect(r).toMatchObject({ ok: true })
-    expect(escrituras()[0]!.valores).toMatchObject({ plantilla_firma_id: 'pf-1' })
+  it('con un documento que no existe o no está activo rechaza', async () => {
+    e.filas.rrhh_plantillas_firma = []
+    const r = await guardarTareaPlantilla({ ...FIRMA, plantilla_firma_id: 'pf-x' })
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/no existe o ya no está activo/i) })
+    expect(escrituras()).toEqual([])
   })
 
-  it('al editar una firma conserva su plantilla_firma_id aunque no haya otra', async () => {
-    e.filas.rrhh_plantilla_tareas = [{
-      id: 't1', tipo_proceso: 'onboarding', clave: 'contrato_firmado', clase: 'firma', carril: 'rrhh',
-      plantilla_firma_id: 'pf-viejo',
-    }]
-    e.filas.rrhh_plantillas_firma = []
-    const r = await guardarTareaPlantilla({
-      ...BASE, id: 't1', clave: 'contrato_firmado', clase: 'firma', tipo_documento: 'contrato',
-    })
+  it('guarda el documento que se eligió', async () => {
+    e.filas.rrhh_plantillas_firma = [{ id: 'pf-2' }]
+    const r = await guardarTareaPlantilla({ ...FIRMA, plantilla_firma_id: 'pf-2' })
     expect(r).toMatchObject({ ok: true })
-    const w = escrituras()[0]!
-    expect(w.op).toBe('update')
-    expect(w.valores).toMatchObject({ plantilla_firma_id: 'pf-viejo' })
+    expect(escrituras()[0]!.valores).toMatchObject({ plantilla_firma_id: 'pf-2' })
+  })
+
+  it('no elige por su cuenta: la fuente no ordena plantillas por fecha', () => {
+    const f = readFileSync('lib/rrhh/plantilla-proceso-actions.ts', 'utf8')
+    expect(f).not.toMatch(/created_at|ámbito de quien edita/)
   })
 
   it('al pasar de firma a otra clase suelta la plantilla de firma', async () => {
@@ -175,8 +174,16 @@ describe('guardarTareaPlantilla — firma', () => {
       id: 't1', tipo_proceso: 'onboarding', clave: 'contrato_firmado', clase: 'firma', carril: 'rrhh',
       plantilla_firma_id: 'pf-viejo',
     }]
-    await guardarTareaPlantilla({ ...BASE, id: 't1', clave: 'contrato_firmado', clase: 'declarativa' })
+    await guardarTareaPlantilla({ ...BASE, id: 't1', clave: 'contrato_firmado', clase: 'declarativa', plantilla_firma_id: 'pf-viejo' })
     expect(escrituras()[0]!.valores).toMatchObject({ plantilla_firma_id: null })
+  })
+})
+
+describe('getPlantillasFirmaActivas', () => {
+  it('lee solo id y nombre', async () => {
+    e.filas.rrhh_plantillas_firma = [{ id: 'a', nombre: 'Contrato' }]
+    const { getPlantillasFirmaActivas } = await import('./plantilla-proceso-actions')
+    expect(await getPlantillasFirmaActivas()).toEqual([{ id: 'a', nombre: 'Contrato' }])
   })
 })
 

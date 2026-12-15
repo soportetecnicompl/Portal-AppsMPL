@@ -67,11 +67,10 @@ export async function getPlantillaCompleta(tipo: TipoProceso): Promise<TareaPlan
  *
  * ── Los pasos de firma ──
  * El CHECK `rrhh_plantilla_firma_exige_plantilla` pide `plantilla_firma_id` en toda tarea de firma.
- * Decisión: al EDITAR un paso que ya es de firma se conserva el que tiene; al crear uno o al
- * convertir otro a firma se toma la plantilla de firma ACTIVA más reciente dentro del ámbito de
- * quien edita; si no hay ninguna se rechaza con un mensaje que dice qué hacer. Al dejar de ser de
- * firma se suelta. (Al pedir la firma el motor resuelve el documento por NOMBRE dentro de la empresa
- * de cada persona, así que este id solo fija CUÁL documento pide el paso.)
+ * La persona que edita ELIGE el documento (`input.plantilla_firma_id`); la acción exige que exista y
+ * esté activo para quien edita, y no elige nunca por su cuenta. Para otro tipo de paso se
+ * guarda null. (Al pedir la firma el motor resuelve el documento por NOMBRE dentro de la empresa de
+ * cada persona, así que este id solo fija CUÁL documento pide el paso.)
  */
 export async function guardarTareaPlantilla(
   input: EntradaTarea,
@@ -109,22 +108,15 @@ export async function guardarTareaPlantilla(
 
   let plantillaFirmaId: string | null = null
   if (v.valores.clase === 'firma') {
-    plantillaFirmaId = existente?.clase === 'firma' ? existente.plantilla_firma_id : null
-    if (!plantillaFirmaId) {
-      const { data, error } = await clienteConAmbito(ambito)
-        .tabla('rrhh_plantillas_firma', 'id')
-        .eq('activa', true)
-        .order('created_at', { ascending: false })
-        .limit(1)
-      if (error) return { ok: false, error: `No se pudo leer las plantillas de firma: ${error.message}` }
-      plantillaFirmaId = ((data ?? []) as unknown as { id: string }[])[0]?.id ?? null
-    }
-    if (!plantillaFirmaId) {
-      return {
-        ok: false,
-        error: 'No hay una plantilla de firma activa. Sube el documento en Firmas antes de crear un paso de firma.',
-      }
-    }
+    if (!input.plantilla_firma_id) return { ok: false, error: 'Elige el documento que se va a firmar' }
+    const { data, error } = await clienteConAmbito(ambito)
+      .tabla('rrhh_plantillas_firma', 'id')
+      .eq('id', input.plantilla_firma_id)
+      .eq('activa', true)
+      .maybeSingle()
+    if (error) return { ok: false, error: `No se pudo leer las plantillas de firma: ${error.message}` }
+    if (!data) return { ok: false, error: 'Ese documento no existe o ya no está activo. Elige otro.' }
+    plantillaFirmaId = input.plantilla_firma_id
   }
 
   const { tipo_proceso: _tipo, ...campos } = v.valores
@@ -142,4 +134,16 @@ export async function guardarTareaPlantilla(
 
   revalidatePath('/portales/rrhh/plantillas-proceso')
   return { ok: true }
+}
+
+/** Las plantillas de firma ACTIVAS que puede elegir un paso de firma: solo id y nombre. */
+export async function getPlantillasFirmaActivas(): Promise<{ id: string; nombre: string }[]> {
+  const { perms, ambito } = await requireRrhhPerms()
+  if (!perms.canEdit) throw new Error(SIN_PERMISO)
+  const { data, error } = await clienteConAmbito(ambito)
+    .tabla('rrhh_plantillas_firma', 'id,nombre')
+    .eq('activa', true)
+    .order('nombre')
+  if (error) throw new Error(`No se pudieron leer las plantillas de firma: ${error.message}`)
+  return (data ?? []) as unknown as { id: string; nombre: string }[]
 }

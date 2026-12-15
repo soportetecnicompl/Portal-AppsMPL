@@ -1,6 +1,6 @@
 import { ShieldAlert } from 'lucide-react'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
-import { getPlantillaCompleta } from '@/lib/rrhh/plantilla-proceso-actions'
+import { getPlantillaCompleta, getPlantillasFirmaActivas } from '@/lib/rrhh/plantilla-proceso-actions'
 import { PlantillaProcesoEditor } from '@/components/rrhh/plantilla-proceso-editor'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
 
@@ -31,14 +31,14 @@ export default async function PlantillasProcesoPage({
 
   const { tipo: pedido } = await searchParams
   const tipo = pedido === 'offboarding' ? 'offboarding' : 'onboarding'
-  const tareas = await getPlantillaCompleta(tipo)
+  const [tareas, plantillasFirma] = await Promise.all([getPlantillaCompleta(tipo), getPlantillasFirmaActivas()])
 
   return (
     <div className="p-4 sm:p-6 space-y-5">
       <header>
         <h1 className="text-title text-brand-100">Pasos de los procesos</h1>
       </header>
-      <PlantillaProcesoEditor tipo={tipo} tareas={tareas} />
+      <PlantillaProcesoEditor tipo={tipo} tareas={tareas} plantillasFirma={plantillasFirma} />
     </div>
   )
 }

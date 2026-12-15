@@ -7,7 +7,7 @@ const m = vi.hoisted(() => ({ rol: 'admin_rrhh' as string, leer: vi.fn() }))
 vi.mock('@/lib/rrhh/guard', () => ({
   requireRrhhPerms: async () => ({ email: 'x@mpl.hn', perms: buildPerms(m.rol as RrhhRole) }),
 }))
-vi.mock('@/lib/rrhh/plantilla-proceso-actions', () => ({ getPlantillaCompleta: (...a: unknown[]) => m.leer(...a) }))
+vi.mock('@/lib/rrhh/plantilla-proceso-actions', () => ({ getPlantillaCompleta: (...a: unknown[]) => m.leer(...a), getPlantillasFirmaActivas: async () => [{ id: 'pf', nombre: 'C' }] }))
 vi.mock('@/components/rrhh/plantilla-proceso-editor', () => ({ PlantillaProcesoEditor: function PlantillaProcesoEditor() { return null } }))
 vi.mock('@/components/ui/estado-vacio', () => ({ EstadoVacio: function EstadoVacio() { return null } }))
 
@@ -39,7 +39,7 @@ describe('Pasos de los procesos (página)', () => {
   it('quien edita ve el editor con los pasos de ingreso por defecto', async () => {
     const arbol = await Pagina({ searchParams: Promise.resolve({}) })
     expect(m.leer).toHaveBeenCalledWith('onboarding')
-    expect(buscar(arbol, 'PlantillaProcesoEditor')!.props).toMatchObject({ tipo: 'onboarding', tareas: [{ id: 'a' }] })
+    expect(buscar(arbol, 'PlantillaProcesoEditor')!.props).toMatchObject({ tipo: 'onboarding', tareas: [{ id: 'a' }], plantillasFirma: [{ id: 'pf', nombre: 'C' }] })
   })
 
   it('?tipo=offboarding lee los de salida; un valor raro cae en ingreso', async () => {

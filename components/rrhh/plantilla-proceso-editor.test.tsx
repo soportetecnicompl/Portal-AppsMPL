@@ -9,6 +9,8 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: m.refresh, push
 import { PlantillaProcesoEditor } from './plantilla-proceso-editor'
 import type { TareaPlantilla } from '@/lib/rrhh/plantilla-proceso-actions'
 
+const FIRMAS = [{ id: 'pf', nombre: 'Contrato laboral' }, { id: 'pf2', nombre: 'Reglamento' }]
+
 const T = (p: Partial<TareaPlantilla>): TareaPlantilla => ({
   id: 'x', tipo_proceso: 'onboarding', carril: 'rrhh', clase: 'declarativa', clave: 'x', titulo: 'X', orden: 10,
   obligatoria: true, ticket_type: '', tipo_documento: '', dato_requerido: '', plantilla_firma_id: null, activo: true, ...p,
@@ -26,7 +28,7 @@ beforeEach(() => { m.guardar.mockReset(); m.refresh.mockReset() })
 afterEach(cleanup)
 
 const pintar = (tipo: 'onboarding' | 'offboarding' = 'onboarding') =>
-  render(<PlantillaProcesoEditor tipo={tipo} tareas={TAREAS} />)
+  render(<PlantillaProcesoEditor tipo={tipo} tareas={TAREAS} plantillasFirma={FIRMAS} />)
 
 describe('lista', () => {
   it('muestra las pestañas, el aviso y cada paso con su chip y su subtítulo', () => {
@@ -143,5 +145,46 @@ describe('formulario', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
     expect(m.guardar).not.toHaveBeenCalled()
     expect(screen.queryByLabelText('Título')).toBeNull()
+  })
+
+  it('un paso de firma pide el documento a firmar y lo envía', async () => {
+    m.guardar.mockResolvedValue({ ok: true })
+    pintar()
+    fireEvent.click(screen.getByRole('button', { name: /Agregar un paso/ }))
+    expect(screen.queryByLabelText('Documento a firmar')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Título'), { target: { value: 'Reglamento firmado' } })
+    fireEvent.change(screen.getByLabelText('Cómo se comprueba'), { target: { value: 'firma' } })
+    fireEvent.change(screen.getByLabelText('Tipo de documento'), { target: { value: 'contrato' } })
+    const doc = screen.getByLabelText('Documento a firmar') as HTMLSelectElement
+    expect([...doc.options].map(o => o.text)).toEqual(expect.arrayContaining(['Contrato laboral', 'Reglamento']))
+    fireEvent.change(doc, { target: { value: 'pf2' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })) })
+    expect(m.guardar).toHaveBeenCalledWith(expect.objectContaining({ clase: 'firma', plantilla_firma_id: 'pf2' }))
+  })
+
+  it('al editar un paso de firma el documento viene preseleccionado', () => {
+    pintar()
+    fireEvent.click(screen.getByRole('button', { name: /Contrato firmado/ }))
+    expect((screen.getByLabelText('Documento a firmar') as HTMLSelectElement).value).toBe('pf')
+  })
+
+  it('sin plantillas activas avisa y no deja guardar un paso de firma', () => {
+    render(<PlantillaProcesoEditor tipo="onboarding" tareas={TAREAS} plantillasFirma={[]} />)
+    fireEvent.click(screen.getByRole('button', { name: /Agregar un paso/ }))
+    fireEvent.change(screen.getByLabelText('Cómo se comprueba'), { target: { value: 'firma' } })
+    expect(screen.getByText('Primero sube la plantilla en Plantillas')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Guardar' })).toBeDisabled()
+  })
+
+  it('un orden vacío o no entero no se envía', async () => {
+    pintar()
+    fireEvent.click(screen.getByRole('button', { name: /Agregar un paso/ }))
+    fireEvent.change(screen.getByLabelText('Título'), { target: { value: 'Algo' } })
+    for (const malo of ['', '1.5', '10000']) {
+      fireEvent.change(screen.getByLabelText('Orden'), { target: { value: malo } })
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })) })
+      expect(screen.getByRole('alert')).toHaveTextContent(/orden/i)
+    }
+    expect(m.guardar).not.toHaveBeenCalled()
   })
 })

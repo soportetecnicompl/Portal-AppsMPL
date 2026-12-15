@@ -38,6 +38,7 @@ interface Borrador {
   tipo_documento: string
   dato_requerido: string
   ticket_type: string
+  plantilla_firma_id: string
   orden: string
   obligatoria: boolean
   activo: boolean
@@ -47,13 +48,13 @@ interface Borrador {
 function borradorDe(t: TareaPlantilla | null, siguienteOrden: number): Borrador {
   if (!t) {
     return {
-      titulo: '', carril: 'rrhh', clase: 'declarativa', tipo_documento: '', dato_requerido: '', ticket_type: '',
+      titulo: '', carril: 'rrhh', clase: 'declarativa', tipo_documento: '', dato_requerido: '', ticket_type: '', plantilla_firma_id: '',
       orden: String(siguienteOrden), obligatoria: true, activo: true, clave: '',
     }
   }
   return {
     id: t.id, titulo: t.titulo, carril: t.carril, clase: t.clase, tipo_documento: t.tipo_documento ?? '',
-    dato_requerido: t.dato_requerido ?? '', ticket_type: t.ticket_type ?? '', orden: String(t.orden),
+    dato_requerido: t.dato_requerido ?? '', ticket_type: t.ticket_type ?? '', plantilla_firma_id: t.plantilla_firma_id ?? '', orden: String(t.orden),
     obligatoria: t.obligatoria, activo: t.activo, clave: t.clave,
   }
 }
@@ -66,7 +67,14 @@ function subtitulo(t: TareaPlantilla): string {
   ].filter(Boolean).join(' · ')
 }
 
-export function PlantillaProcesoEditor({ tipo, tareas }: { tipo: TipoProceso; tareas: TareaPlantilla[] }) {
+export function PlantillaProcesoEditor({
+  tipo, tareas, plantillasFirma,
+}: {
+  tipo: TipoProceso
+  tareas: TareaPlantilla[]
+  /** Las plantillas de firma activas: lo que puede elegir un paso de firma. */
+  plantillasFirma: { id: string; nombre: string }[]
+}) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [editando, setEditando] = useState<{ original: TareaPlantilla | null; b: Borrador } | null>(null)
@@ -86,6 +94,11 @@ export function PlantillaProcesoEditor({ tipo, tareas }: { tipo: TipoProceso; ta
     if (!editando) return
     const { original, b } = editando
     setError('')
+    const orden = b.orden.trim() === '' ? NaN : Number(b.orden)
+    if (!Number.isInteger(orden) || orden < 0 || orden > 9999) {
+      setError('El orden debe ser un número entero entre 0 y 9999')
+      return
+    }
     const entrada: EntradaTarea = {
       id: original?.id,
       tipo_proceso: tipo,
@@ -93,12 +106,13 @@ export function PlantillaProcesoEditor({ tipo, tareas }: { tipo: TipoProceso; ta
       titulo: b.titulo,
       carril: b.carril,
       clase: b.clase,
-      orden: Number(b.orden),
+      orden,
       obligatoria: b.obligatoria,
       ticket_type: b.ticket_type,
       tipo_documento: b.tipo_documento,
       dato_requerido: b.dato_requerido,
       activo: b.activo,
+      plantilla_firma_id: b.clase === 'firma' ? b.plantilla_firma_id || null : null,
     }
     startTransition(async () => {
       const r = await guardarTareaPlantilla(entrada)
@@ -132,7 +146,7 @@ export function PlantillaProcesoEditor({ tipo, tareas }: { tipo: TipoProceso; ta
 
       {editando ? (
         <Formulario
-          editando={editando} cambiar={cambiar} error={error} pendiente={isPending}
+          editando={editando} plantillasFirma={plantillasFirma} cambiar={cambiar} error={error} pendiente={isPending}
           guardar={guardar} cancelar={() => { setEditando(null); setError('') }}
         />
       ) : (
@@ -180,8 +194,9 @@ function Campo({ id, etiqueta, children }: { id: string; etiqueta: string; child
 }
 
 function Formulario({
-  editando, cambiar, error, pendiente, guardar, cancelar,
+  editando, plantillasFirma, cambiar, error, pendiente, guardar, cancelar,
 }: {
+  plantillasFirma: { id: string; nombre: string }[]
   editando: { original: TareaPlantilla | null; b: Borrador }
   cambiar: (p: Partial<Borrador>) => void
   error: string
@@ -228,6 +243,20 @@ function Formulario({
         </Campo>
       )}
 
+      {b.clase === 'firma' && (
+        <Campo id="pp-firma" etiqueta="Documento a firmar">
+          {plantillasFirma.length === 0 ? (
+            <p className="text-sm text-error-150">Primero sube la plantilla en Plantillas</p>
+          ) : (
+            <select id="pp-firma" className={CAMPO} value={b.plantilla_firma_id}
+                    onChange={e => cambiar({ plantilla_firma_id: e.target.value })}>
+              <option value="">Elige un documento…</option>
+              {plantillasFirma.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+            </select>
+          )}
+        </Campo>
+      )}
+
       {b.clase === 'subida' && (
         <Campo id="pp-dato" etiqueta="Dato que se pide al subirlo">
           <select id="pp-dato" className={CAMPO} value={b.dato_requerido}
@@ -266,7 +295,7 @@ function Formulario({
       {error && <p role="alert" className="text-sm text-error-150">{error}</p>}
 
       <div className="flex gap-2">
-        <Button type="submit" tamano="tactil" className="flex-1" disabled={pendiente} cargando={pendiente}>Guardar</Button>
+        <Button type="submit" tamano="tactil" className="flex-1" disabled={pendiente || (b.clase === 'firma' && plantillasFirma.length === 0)} cargando={pendiente}>Guardar</Button>
         <Button variante="secundario" tamano="tactil" className="flex-1" onClick={cancelar} disabled={pendiente}>Cancelar</Button>
       </div>
     </form>
