@@ -154,7 +154,8 @@ export function FichaView({
         </div>
         <div className="flex flex-col items-end gap-3 ml-auto">
           <BarraEstado activo={c.status === 'active'} />
-          <CostoTarjeta costo={costo} />
+          {/* El costo para la empresa es de IT y RRHH; quien mira su propio expediente sin poder editar no lo ve. */}
+          {!(esPropio && !puedeEditar) && <CostoTarjeta costo={costo} />}
         </div>
       </header>
 
