@@ -223,6 +223,31 @@ describe('las acciones de procesos', () => {
     expect([...c.matchAll(/asegurarChecklist\(/g)]).toHaveLength(2)
   })
 
+  /**
+   * Un proceso con la checklist a medias no tiene las tareas que bloquean, y `bloqueos` solo recorre las
+   * que existen: una baja con equipos sin devolver se cerraba. Se completa ANTES de calcular.
+   */
+  it('cerrar completa la checklist antes de calcular los bloqueos', () => {
+    const c = codigo(bloque('cerrarProceso')).replace(/\r\n/g, '\n')
+    expect(c).toContain('asegurarChecklist(')
+    expect(c.indexOf('asegurarChecklist(')).toBeLessThan(c.indexOf('getTareas('))
+    expect(c.indexOf('asegurarChecklist(')).toBeLessThan(c.indexOf('bloqueos('))
+  })
+
+  /**
+   * La baja cierra el acceso al portal: sin `portal_users.active = false` el guard seguía dejando entrar
+   * a quien ya no trabaja ahí. Se comprueba el último super admin ANTES de escribir nada.
+   */
+  it('la baja desactiva el acceso al portal y protege al último super admin', () => {
+    const c = codigo(bloque('cerrarProceso')).replace(/\r\n/g, '\n')
+    expect(c).toContain("from('portal_users')")
+    expect(c).toMatch(/update\(\{ active: false/)
+    expect(c).toContain('quitariaElUltimoSuperAdmin(')
+    // La comprobación va antes de tocar el padrón; la desactivación, antes de marcar el proceso.
+    expect(c.indexOf('quitariaElUltimoSuperAdmin(')).toBeLessThan(c.indexOf("'employees',"))
+    expect(c.indexOf("from('portal_users')")).toBeLessThan(c.indexOf("'rrhh_procesos',"))
+  })
+
   it('cancelar exige un motivo', () => {
     const c = codigo(bloque('cancelarProceso'))
     expect(c).toContain('motivo.trim()')

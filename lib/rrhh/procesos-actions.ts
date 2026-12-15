@@ -12,6 +12,9 @@ import {
   getPlantilla, getProceso, getProcesoAbierto, getRealidad, getTareas, type Proceso,
 } from './procesos-server'
 import { avisarOnboardingARrhh } from './avisos-server'
+import { getSupabase } from '@/lib/supabase/server'
+import { getPortalUserByEmail, getPortalUsers } from '@/lib/portal-admin/queries'
+import { quitariaElUltimoSuperAdmin, MENSAJE_ULTIMO_SUPER_ADMIN } from '@/lib/portal-admin/super-admin'
 import { crearSolicitudFirma } from '@/lib/firma/actions'
 import type { EstadoLaboral } from './types'
 
@@ -506,6 +509,12 @@ export async function cerrarProceso(procesoId: string): Promise<Resultado> {
   if (proceso.estado === 'completado') return { ok: false, error: 'El proceso ya está cerrado' }
   if (proceso.estado === 'cancelado') return { ok: false, error: 'El proceso está cancelado' }
 
+  // La checklist se completa ANTES de mirar los bloqueos. Un proceso que quedó con la checklist a
+  // medias (la copia se cortó, o la plantilla ganó tareas después) no tiene las tareas que bloquean:
+  // sin esto `bloqueos` solo recorre las que existen y una baja con equipos sin devolver se cerraba.
+  const checklist = await asegurarChecklist(ambito, proceso.empresaId, procesoId, proceso.tipo)
+  if (!checklist.ok) return checklist
+
   // Se recalcula todo acá, contra la base. No se usa nada de lo que trajo la pantalla.
   const [tareas, realidad] = await Promise.all([getTareas(ambito, procesoId), getRealidad(ambito, proceso.employee_id)])
   const bl = bloqueos(tareas, realidad)
@@ -513,6 +522,24 @@ export async function cerrarProceso(procesoId: string): Promise<Resultado> {
   if (!decision.ok) return { ok: false, error: decision.error }
 
   const db = clienteConAmbito(ambito)
+
+  // ── La baja también cierra el acceso al portal ──
+  // Sin esto la persona quedaba inactiva en el padrón pero `portal_users.active` seguía en true y el
+  // guard de cada módulo la dejaba entrar. Se comprueba ANTES de escribir nada: dar de baja al único
+  // super administrador activo dejaría el portal sin nadie que lo administre (la base lo impide con
+  // un trigger), y es mejor frenar aquí con un mensaje claro que a medio camino.
+  let accesoADesactivar: string | null = null
+  if (proceso.tipo === 'offboarding') {
+    const { data: emp } = await getSupabase().from('employees').select('email').eq('id', proceso.employee_id).maybeSingle()
+    const correo = (emp?.email as string | null | undefined)?.trim().toLowerCase()
+    const usuario = correo ? await getPortalUserByEmail(correo) : null
+    if (usuario && usuario.active) {
+      if (quitariaElUltimoSuperAdmin(await getPortalUsers(), usuario.id, { active: false })) {
+        return { ok: false, error: `${MENSAJE_ULTIMO_SUPER_ADMIN} (Es el único super administrador activo.)` }
+      }
+      accesoADesactivar = usuario.id
+    }
+  }
 
   // ── El orden, elegido por cómo falla ──
   // Primero la persona, después el proceso. Si se corta en medio queda alguien inactivo con su
@@ -533,6 +560,18 @@ export async function cerrarProceso(procesoId: string): Promise<Resultado> {
       'El colaborador de este proceso',
     )
     if (errorBaja) return { ok: false, error: `No se pudo dar de baja al colaborador: ${errorBaja}` }
+
+    if (accesoADesactivar) {
+      const { error: errorAcceso } = await getSupabase()
+        .from('portal_users')
+        .update({ active: false, updated_at: new Date().toISOString() })
+        .eq('id', accesoADesactivar)
+      // El proceso sigue abierto: reintentar cierra el acceso (la baja del padrón es idempotente).
+      if (errorAcceso) {
+        console.error('[rrhh] no se pudo desactivar el acceso al portal', errorAcceso.message)
+        return { ok: false, error: 'El colaborador quedó dado de baja pero no se pudo desactivar su acceso al portal. Vuelve a intentar el cierre.' }
+      }
+    }
   }
 
   const error = await db.escribir(
