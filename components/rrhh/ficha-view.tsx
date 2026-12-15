@@ -1,8 +1,8 @@
 'use client'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
-  Banknote, Briefcase, EyeOff, FileText, FolderTree, History, IdCard, Laptop, Lock,
-  Monitor, Package, Phone, Plug, Smartphone, TriangleAlert, Users,
+  Banknote, Briefcase, CalendarOff, EyeOff, FileText, FolderTree, History, IdCard, Laptop, Lock,
+  Monitor, Package, Phone, Plug, Smartphone, Target, TriangleAlert,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { ContratoVisible, ExpedienteVisible, MovimientoVisible } from '@/lib/rrhh/compensacion'
@@ -14,6 +14,7 @@ import { agruparPorVencimiento } from '@/lib/rrhh/documentos'
 import { DocumentosDrop } from './documentos-drop'
 import type { Dependiente, Educacion, EmpleoAnterior } from '@/lib/rrhh/detalle-server'
 import { DetalleView } from './detalle-view'
+import { pestaniasDeLaFicha, type Pestania } from '@/lib/rrhh/pestanias-ficha'
 import { CampoCatalogoFicha } from '@/components/rrhh/campo-catalogo-ficha'
 import { BloqueEditableFicha } from '@/components/rrhh/bloque-editable-ficha'
 import { ContratoDocumentoPanel } from '@/components/rrhh/contrato-documento-panel'
@@ -27,9 +28,18 @@ const ICONO_EQUIPO: Record<string, LucideIcon> = {
   phone: Smartphone, accessory: Plug, other: Package,
 }
 
-type Pestania = 'expediente' | 'contrato' | 'detalle' | 'documentos' | 'equipos' | 'trayectoria'
-
 interface Props {
+  /**
+   * Los bloques que antes iban apilados ARRIBA de la ficha, ahora cada uno donde corresponde. Los arma
+   * el servidor (son componentes de servidor) y la ficha solo los coloca: `procesos` bajo el
+   * encabezado, `ausencias` y `desempeno` en su pestaña.
+   */
+  procesos?: ReactNode
+  ausencias?: ReactNode
+  desempeno?: ReactNode
+  /** Cuántas incapacidades y cuántas evaluaciones y amonestaciones, para el número de la pestaña. */
+  cuentaAusencias?: number
+  cuentaDesempeno?: number
   colaborador: Colaborador
   /** Los catálogos activos, para poder cambiar los de esta persona desde el encabezado. */
   departamentos: { id: string; nombre: string }[]
@@ -74,22 +84,24 @@ export function FichaView({
   equipos, licencias, documentos, dependientes, educacion, empleos, hoy, costo,
   puedeVerCompensacion, puedeEditar, puedeEditarContacto, correoPersonal, puedeEliminar,
   contratoDocumento, contratoVistaPrevia, hayPlantillaContrato, esPropio, consolidado,
+  procesos, ausencias, desempeno, cuentaAusencias = 0, cuentaDesempeno = 0,
 }: Props) {
-  const [pestania, setPestania] = useState<Pestania>('expediente')
+  const [pestania, setPestania] = useState<Pestania>('datos')
 
-  const PESTANIAS: { k: Pestania; label: string; Icon: LucideIcon; n?: number }[] = [
-    { k: 'expediente', label: 'Expediente', Icon: IdCard },
-    // La pestaña de contrato solo existe con el permiso. Y no es una decisión visual: sin el
-    // permiso el salario NO LLEGÓ al servidor de render, porque la consulta pidió la lista base.
-    ...(puedeVerCompensacion
-      ? [{ k: 'contrato' as const, label: 'Contrato', Icon: Banknote, n: contratos.length }]
-      : []),
-    { k: 'detalle', label: 'Familia y trayectoria previa', Icon: Users,
-      n: dependientes.filter(d => d.activo).length + educacion.length + empleos.length },
-    { k: 'documentos', label: 'Documentos', Icon: FileText, n: documentos.length },
-    { k: 'equipos', label: 'Equipos y licencias', Icon: Laptop, n: equipos.length + licencias.length },
-    { k: 'trayectoria', label: 'Trayectoria', Icon: History, n: movimientos.length },
-  ]
+  const ICONOS: Record<Pestania, LucideIcon> = {
+    datos: IdCard, contrato: Banknote, ausencias: CalendarOff, desempeno: Target,
+    documentos: FileText, equipos: Laptop, historial: History,
+  }
+  const CUENTAS: Partial<Record<Pestania, number>> = {
+    contrato: contratos.length, ausencias: cuentaAusencias, desempeno: cuentaDesempeno,
+    documentos: documentos.length, equipos: equipos.length + licencias.length, historial: movimientos.length,
+  }
+  // Los nombres y el orden los decide `pestaniasDeLaFicha` (puro y con tests). La de contrato solo
+  // existe con el permiso, y no es una decisión visual: sin él el salario NO LLEGÓ al servidor de
+  // render, porque la consulta pidió la lista base.
+  const PESTANIAS = pestaniasDeLaFicha({ esPropio, puedeVerCompensacion }).map(p => ({
+    ...p, Icon: ICONOS[p.k], n: CUENTAS[p.k],
+  }))
 
   const vigente = contratos.find(x => x.vigente)
 
@@ -101,8 +113,13 @@ export function FichaView({
           {(c.first_name[0] ?? '') + (c.last_name[0] ?? '')}
         </span>
         <div className="min-w-0 flex-1">
-          <h1 className="text-title text-brand-100 leading-tight">{c.first_name} {c.last_name}</h1>
-          <p className="text-sm text-ink-60 mt-0.5">{c.email}</p>
+          {/* Quien abre SU ficha ve «Mi expediente»; el nombre pasa a la línea de abajo. */}
+          <h1 className="text-title text-brand-100 leading-tight">
+            {esPropio ? 'Mi expediente' : `${c.first_name} ${c.last_name}`}
+          </h1>
+          <p className="text-sm text-ink-60 mt-0.5">
+            {esPropio ? `${c.first_name} ${c.last_name} · ` : ''}{c.email}
+          </p>
           <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2 text-xs text-ink-60">
             {/*
               El departamento y el puesto se editan ACÁ y no en Catálogos: allá se administra la
@@ -141,6 +158,9 @@ export function FichaView({
         </div>
       </header>
 
+      {/* Procesos de alta o baja: bajo el encabezado, no encima de él. Sin nada que decir, no pinta. */}
+      {procesos}
+
       {/* Pestañas */}
       <nav className="flex flex-wrap gap-1 border-b border-brand-10 overflow-x-auto" aria-label="Secciones del expediente">
         {PESTANIAS.map(p => (
@@ -161,15 +181,27 @@ export function FichaView({
         ))}
       </nav>
 
-      {pestania === 'expediente' && (
-        <Expediente
-          employeeId={c.id}
-          expediente={expediente}
-          puedeVerCompensacion={puedeVerCompensacion}
-          puedeEditar={puedeEditar}
-          puedeEditarContacto={puedeEditarContacto}
-          correoPersonal={correoPersonal}
-        />
+      {pestania === 'datos' && (
+        <div className="space-y-5">
+          <Expediente
+            employeeId={c.id}
+            expediente={expediente}
+            puedeVerCompensacion={puedeVerCompensacion}
+            puedeEditar={puedeEditar}
+            puedeEditarContacto={puedeEditarContacto}
+            correoPersonal={correoPersonal}
+          />
+          {/* Familia, estudios y empleos anteriores: antes una pestaña aparte, ahora una sección de «Datos». */}
+          <DetalleView
+            employeeId={c.id}
+            dependientes={dependientes}
+            educacion={educacion}
+            empleos={empleos}
+            hoy={hoy}
+            puedeEditar={puedeEditar}
+            puedeEliminar={puedeEliminar}
+          />
+        </div>
       )}
       {pestania === 'contrato' && (
         <Contratos
@@ -183,17 +215,8 @@ export function FichaView({
           esPropio={esPropio}
         />
       )}
-      {pestania === 'detalle' && (
-        <DetalleView
-          employeeId={c.id}
-          dependientes={dependientes}
-          educacion={educacion}
-          empleos={empleos}
-          hoy={hoy}
-          puedeEditar={puedeEditar}
-          puedeEliminar={puedeEliminar}
-        />
-      )}
+      {pestania === 'ausencias' && ausencias}
+      {pestania === 'desempeno' && desempeno}
       {pestania === 'documentos' && (
         <div className="space-y-3">
           <Vencimientos documentos={documentos} hoy={hoy} />
@@ -208,7 +231,7 @@ export function FichaView({
         </div>
       )}
       {pestania === 'equipos' && <EquiposYLicencias equipos={equipos} licencias={licencias} />}
-      {pestania === 'trayectoria' && <Trayectoria movimientos={movimientos} />}
+      {pestania === 'historial' && <Trayectoria movimientos={movimientos} />}
     </div>
   )
 }

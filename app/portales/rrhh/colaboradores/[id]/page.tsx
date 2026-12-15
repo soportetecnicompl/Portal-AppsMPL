@@ -98,31 +98,41 @@ export default async function FichaPage({ params }: { params: Promise<{ id: stri
 
   return (
     <div className="p-6 space-y-5">
-      {/*
-        Iniciar un alta o una baja desde acá, que es donde RRHH ya está cuando contrata o da de
-        baja. Va en la página y no dentro de FichaView: la ficha es una pantalla de consulta con
-        pestañas, y meterle un formulario de proceso la obligaría a conocer algo que no le toca.
-
-        `canCreate` no basta: iniciar un proceso mueve la cola de IT, así que se exige el mismo
-        alcance total que el alta — una jefatura tiene canCreate para las solicitudes de su equipo.
-      */}
-      <ProcesosDeLaFicha
-        employeeId={colaborador.id}
-        nombre={`${colaborador.first_name} ${colaborador.last_name}`}
-        startDate={colaborador.start_date}
-        activo={colaborador.status === 'active'}
-        hoy={hoy}
-        abiertos={procesos.map(p => ({ id: p.id, tipo: p.tipo }))}
-        puedeIniciar={perms.canCreate && alcance.tipo === 'todos'}
-        correoPersonal={perms.canCreate ? correoPersonal : ''}
-      />
-      <IncapacidadesDeLaFicha incapacidades={incapacidades} />
-      <DesempenoDeLaFicha
-        evaluaciones={evaluaciones}
-        amonestaciones={amonestaciones}
-        historial={resumirDisciplina(amonestaciones, hoy)}
-      />
       <FichaView
+        /*
+          Antes estos tres bloques iban apilados ENCIMA de la ficha, y el nombre de la persona aparecía
+          después de ellos. Ahora la ficha arranca por el encabezado y cada bloque va donde corresponde.
+        */
+        procesos={
+          /*
+            Iniciar un alta o una baja desde acá, que es donde RRHH ya está cuando contrata o da de baja.
+            Se arma aquí y no dentro de FichaView: la ficha es una pantalla de consulta, y meterle un
+            formulario de proceso la obligaría a conocer algo que no le toca.
+
+            `canCreate` no basta: iniciar un proceso mueve la cola de IT, así que se exige el mismo
+            alcance total que el alta — una jefatura tiene canCreate para las solicitudes de su equipo.
+          */
+          <ProcesosDeLaFicha
+            employeeId={colaborador.id}
+            nombre={`${colaborador.first_name} ${colaborador.last_name}`}
+            startDate={colaborador.start_date}
+            activo={colaborador.status === 'active'}
+            hoy={hoy}
+            abiertos={procesos.map(p => ({ id: p.id, tipo: p.tipo }))}
+            puedeIniciar={perms.canCreate && alcance.tipo === 'todos'}
+            correoPersonal={perms.canCreate ? correoPersonal : ''}
+          />
+        }
+        ausencias={<IncapacidadesDeLaFicha incapacidades={incapacidades} />}
+        desempeno={
+          <DesempenoDeLaFicha
+            evaluaciones={evaluaciones}
+            amonestaciones={amonestaciones}
+            historial={resumirDisciplina(amonestaciones, hoy)}
+          />
+        }
+        cuentaAusencias={incapacidades.filter(i => i.estado === 'registrada').length}
+        cuentaDesempeno={evaluaciones.length + amonestaciones.length}
         colaborador={colaborador}
         departamentos={departamentos.filter(d => d.activo).map(d => ({ id: d.id, nombre: d.nombre }))}
         puestos={puestosCatalogo.map(p => ({ id: p.id, nombre: p.nombre }))}
