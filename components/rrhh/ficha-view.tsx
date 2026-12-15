@@ -96,8 +96,8 @@ export function FichaView({
   return (
     <div className="space-y-5">
       {/* Encabezado */}
-      <header className="bg-ink-0 border border-brand-10 rounded-md p-5 flex flex-wrap items-start gap-4">
-        <span className="w-14 h-14 rounded-full bg-brand-10 text-brand-100 text-lg font-semibold grid place-items-center shrink-0">
+      <header className="bg-ink-0 border border-brand-10 rounded-md shadow-2 p-5 flex flex-wrap items-start gap-4">
+        <span className="w-14 h-14 rounded-full bg-accent-20 text-brand-100 text-lg font-semibold grid place-items-center shrink-0">
           {(c.first_name[0] ?? '') + (c.last_name[0] ?? '')}
         </span>
         <div className="min-w-0 flex-1">
@@ -133,18 +133,16 @@ export function FichaView({
             />
             {c.sede && <span>{c.sede}</span>}
             {c.start_date && <span>Desde {c.start_date}</span>}
-            <span className={`px-2 py-0.5 rounded-full font-semibold ${
-              c.status === 'active' ? 'bg-success-10 text-success-150' : 'bg-ink-10 text-ink-40'
-            }`}>
-              {c.status === 'active' ? 'Activo' : 'Inactivo'}
-            </span>
           </div>
         </div>
-        <CostoTarjeta costo={costo} />
+        <div className="flex flex-col items-end gap-3 ml-auto">
+          <BarraEstado activo={c.status === 'active'} />
+          <CostoTarjeta costo={costo} />
+        </div>
       </header>
 
       {/* Pestañas */}
-      <nav className="flex flex-wrap gap-1 border-b border-brand-10" aria-label="Secciones del expediente">
+      <nav className="flex flex-wrap gap-1 border-b border-brand-10 overflow-x-auto" aria-label="Secciones del expediente">
         {PESTANIAS.map(p => (
           <button
             key={p.k}
@@ -152,13 +150,13 @@ export function FichaView({
             aria-current={pestania === p.k ? 'page' : undefined}
             className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
               pestania === p.k
-                ? 'border-brand text-brand-100'
+                ? 'border-accent text-accent font-semibold'
                 : 'border-transparent text-ink-60 hover:text-ink-100'
             }`}
           >
             <p.Icon className="w-4 h-4" strokeWidth={2} aria-hidden />
             {p.label}
-            {p.n !== undefined && <span className="text-xs text-ink-40 tabular-nums">{p.n}</span>}
+            {p.n !== undefined && <span className={`text-xs tabular-nums px-1.5 rounded-full ${pestania === p.k ? 'bg-accent-10 text-accent' : 'bg-ink-10 text-ink-60'}`}>{p.n}</span>}
           </button>
         ))}
       </nav>
@@ -211,6 +209,26 @@ export function FichaView({
       )}
       {pestania === 'equipos' && <EquiposYLicencias equipos={equipos} licencias={licencias} />}
       {pestania === 'trayectoria' && <Trayectoria movimientos={movimientos} />}
+    </div>
+  )
+}
+
+/**
+ * El estado de la persona como la barra segmentada del mockup. Solo MUESTRA: cambiar el estado
+ * (dar de baja, reactivar) es un proceso con sus pasos, que se inicia desde `ProcesosDeLaFicha`.
+ * El padrón solo conoce dos estados (activo / inactivo), así que no se inventan más segmentos.
+ */
+function BarraEstado({ activo }: { activo: boolean }) {
+  const segmento = (encendido: boolean) =>
+    `px-4 py-1.5 text-xs font-semibold ${encendido ? 'bg-accent text-ink-0' : 'text-ink-60'}`
+  return (
+    <div
+      role="img"
+      aria-label={`Estado: ${activo ? 'Activo' : 'Inactivo'}`}
+      className="inline-flex overflow-hidden rounded-full border border-brand-20 bg-ink-0"
+    >
+      <span aria-hidden className={segmento(activo)}>Activo</span>
+      <span aria-hidden className={segmento(!activo)}>Inactivo</span>
     </div>
   )
 }
@@ -558,8 +576,8 @@ function Vencimientos({ documentos, hoy }: { documentos: Documento[]; hoy: strin
 
 function Bloque({ titulo, Icon, children }: { titulo: string; Icon: LucideIcon; children: React.ReactNode }) {
   return (
-    <section className="bg-ink-0 border border-brand-10 rounded-md p-4">
-      <h2 className="text-xs font-semibold uppercase tracking-wide text-brand-60 flex items-center gap-1.5 mb-3">
+    <section className="bg-ink-0 border border-brand-10 rounded-md shadow-2 p-4">
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-brand-100 flex items-center gap-1.5 mb-3">
         <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden />
         {titulo}
       </h2>
