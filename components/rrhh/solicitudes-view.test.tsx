@@ -376,15 +376,13 @@ describe('SolicitudesView: pedir sin canEdit va por Nueva solicitud (NOTA I6)', 
     expect(screen.queryByRole('button', { name: /Solicitar/ })).toBeNull()
   })
 
-  it('la jefatura conserva el formulario solo con permisos y para otra persona de su equipo, más el enlace', () => {
+  it('la jefatura no tiene el formulario de cargar lo de otra persona: pide lo suyo por el enlace', () => {
     render(<SolicitudesView {...props({
       puedeCrear: true, puedeEditar: false, puedeAprobar: true, colaboradores: equipo, miColaboradorId: YO,
     })} />)
     expect(screen.getByRole('link', { name: 'Nueva solicitud' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Solicitar/ })).toBeTruthy()
-    const [persona, tipo] = screen.getAllByRole('combobox')
-    expect(opciones(persona!)).toEqual(['Colaborador…', 'Otro Pérez', 'Tercera Ruiz'])
-    expect(opciones(tipo!)).toEqual(['Permiso con sueldo', 'Permiso sin sueldo'])
+    expect(screen.queryByRole('button', { name: /Solicitar/ })).toBeNull()
+    expect(screen.queryAllByRole('combobox')).toHaveLength(0)
   })
 
   it('los selectores del formulario tienen nombre accesible', () => {

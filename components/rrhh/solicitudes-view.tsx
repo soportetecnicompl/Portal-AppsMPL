@@ -93,9 +93,9 @@ export function SolicitudesView({
 }: Props) {
   // Sin canEdit (la jefatura) el formulario de una etapa es solo para OTRA persona del equipo.
   const colaboradores = puedeEditar ? alcanzables : alcanzables.filter(c => c.id !== miColaboradorId)
-  // El formulario de una etapa: RRHH (canEdit) o quien aprueba (permisos de su equipo). El
-  // colaborador pide todo por "Nueva solicitud".
-  const conFormulario = puedeCrear && (puedeEditar || puedeAprobar)
+  // El formulario de una etapa, para cargar lo de OTRA persona: solo RRHH (canEdit). La jefatura y el
+  // colaborador piden lo suyo por "Nueva solicitud".
+  const conFormulario = puedeCrear && puedeEditar
   // Qué hilo está abierto. Uno a la vez: dos hilos abiertos en una bandeja de 40 filas hacen que
   // la lista salte cada vez que se escribe.
   const [hilo, setHilo] = useState<string | null>(null)

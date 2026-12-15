@@ -61,8 +61,8 @@ export function reglasDe(tipo: TipoGuiado): ReglasTipo {
  *  - Vacaciones y Home Office (llevan etapa de RRHH): solo RRHH (`canEdit`) y para OTRA persona. Para
  *    uno mismo, aun con `canEdit`, van por "Nueva solicitud": si no, otro admin la aprobaría en una
  *    sola etapa, sin jefe.
- *  - Los permisos de siempre: RRHH (`canEdit`), o quien aprueba (`canApprove`, la jefatura) para otra
- *    persona de su equipo. El colaborador nunca.
+ *  - Los permisos de siempre: solo RRHH (`canEdit`). La jefatura y el colaborador piden el suyo por
+ *    "Nueva solicitud"; subir el de OTRA persona es de RRHH.
  * `propia`: la persona de la solicitud es la ficha de quien tiene la sesión.
  */
 export function capturaPorUnaEtapa(a: {
@@ -72,7 +72,9 @@ export function capturaPorUnaEtapa(a: {
   propia: boolean
 }): boolean {
   if (esTipoGuiado(a.tipo) && REGLAS[a.tipo].aprueba === 'jefe_y_rrhh') return a.canEdit && !a.propia
-  return a.canEdit || (a.canApprove && !a.propia)
+  // Cargar el permiso de OTRA persona es de RRHH. Antes la jefatura también podía hacerlo por su
+  // equipo; ahora cada quien registra el suyo (por «Nueva solicitud») y solo RRHH sube los ajenos.
+  return a.canEdit
 }
 
 const ESTADO_INICIAL: Record<Aprueba, 'pendiente' | 'registrada'> = {

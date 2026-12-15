@@ -30,9 +30,9 @@ vi.mock('./guard', async () => {
   const { ambitoUna: una } = await import('@/lib/empresas/ambito')
   return {
     requireRrhhPerms: async () => ({
-      email: 'jefa@mpl.hn', perms: construir('jefatura'), alcance: todos(), ambito: una('emp-mpl'),
+      email: 'jefa@mpl.hn', perms: construir('admin_rrhh'), alcance: todos(), ambito: una('emp-mpl'),
     }),
-    // La jefa no es la persona de la solicitud (crearSolicitud no deja capturar lo propio).
+    // Quien actúa no es la persona de la solicitud: capturar lo de OTRA persona es de RRHH (canEdit).
     miColaboradorId: async () => null,
   }
 })
@@ -55,7 +55,7 @@ const solicitud = (extra: Record<string, unknown> = {}) => ({
 })
 
 const datos = {
-  // Un permiso: sin canEdit, las vacaciones ya no se crean por esta vía (solicitudes-via-vieja.test.ts).
+  // Un permiso: las vacaciones propias no se crean por esta vía (solicitudes-via-vieja.test.ts).
   employeeId: ANA, tipo: 'permiso_con_sueldo' as const, desde: '2026-11-02', hasta: '2026-11-06',
   motivo: 'CONFIDENCIAL',
 }
@@ -73,8 +73,9 @@ beforeEach(() => {
 })
 
 describe('los avisos de solicitudes', () => {
-  it('el módulo de prueba usa los permisos de jefatura', () => {
-    expect(buildPerms('jefatura').canApprove).toBe(true)
+  it('el módulo de prueba usa los permisos de RRHH, que es quien carga lo ajeno', () => {
+    expect(buildPerms('admin_rrhh').canApprove).toBe(true)
+    expect(buildPerms('admin_rrhh').canEdit).toBe(true)
     expect(alcanceTodos().tipo).toBe('todos')
   })
 
