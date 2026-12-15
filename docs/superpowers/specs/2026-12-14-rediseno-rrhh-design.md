@@ -149,7 +149,7 @@ Surgieron de la revisión del diseño; son llamadas mías, no del usuario. Ningu
    (jefatura, analista, auditor, admin). Es el mismo criterio de hoy, así que nadie gana ni pierde
    acceso. La jefatura ve en Administrar solo las entradas que ya veía.
 2. **Dónde va cada entrada hoy.** Se reparten por `clave` con una tabla única (ver el plan). Pulse y
-   Evaluaciones, en *Desempeño y clima*; Catálogos y Analítica, en *Configuración y analítica*;
+   Evaluaciones, en *Desempeño y clima*; Catálogos y Analítica, en *Ajustes y analítica*;
    Firmas y Plantillas, en *Documentos*; la bandeja Trámites, en *Personas* como «Trámites
    recibidos». **«Mi equipo» no existe en la entrega 0** (llega con la 2). «Por atender» enlaza a
    `/pendientes`, que ya existe.

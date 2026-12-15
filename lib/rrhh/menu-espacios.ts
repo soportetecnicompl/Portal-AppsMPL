@@ -61,7 +61,8 @@ const GRUPOS_ADMINISTRAR: DefGrupo[] = [
   { id: 'desempeno', title: 'Desempeño y clima' },
   { id: 'documentos', title: 'Documentos' },
   { id: 'a-casos', title: 'Casos' },
-  { id: 'config', title: 'Configuración y analítica' },
+  // Corto a propósito: «Configuración y analítica» no cabe en los 220 px del menú y se cortaba con «…».
+  { id: 'config', title: 'Ajustes y analítica' },
 ]
 
 /** El grupo al que cae una clave que nadie mapeó: que una entrada nueva no desaparezca del menú. */

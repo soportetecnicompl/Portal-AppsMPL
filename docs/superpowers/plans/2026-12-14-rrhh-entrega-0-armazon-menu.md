@@ -57,7 +57,7 @@ Para alcance ≠ `propio`, `mis-tramites` solo entra si `opciones.misTramites`.
 | `desempeno` «Desempeño y clima» | `desempeno` → «Desempeño» · `evaluaciones` → «Evaluaciones 360» · `pulse` → «Clima (Pulse)» |
 | `documentos` «Documentos» | `archivos` → «Archivos» · `firmas` → «Firmas» · `plantillas` → «Plantillas» |
 | `a-casos` «Casos» | `casos` → «Casos» |
-| `config` «Configuración y analítica» | `catalogos` → «Catálogos» · `analitica` → «Analítica» + **respaldo** de cualquier clave no mapeada |
+| `config` «Ajustes y analítica» | `catalogos` → «Catálogos» · `analitica` → «Analítica» + **respaldo** de cualquier clave no mapeada |
 
 Una entrada solo aparece si `menuDeAlcance` la devuelve para esa persona (así se respetan rol y opciones). Un grupo sin entradas no se muestra.
 
