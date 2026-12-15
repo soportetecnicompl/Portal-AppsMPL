@@ -490,6 +490,28 @@ describe('subida y firma no se marcan a mano', async () => {
     expect(filas.find(f => f.clave === 'bienvenida')).toMatchObject({ clase: 'declarativa', tipo_documento: null })
   })
 
+  it('iniciarProceso copia dato_requerido desde la plantilla y deja cadena vacía si no hay', async () => {
+    doble.lecturas.set('employees', { data: [{ empresa_id: 'emp-mpl', email: CORPORATIVO }], error: null })
+    doble.lecturas.set('rrhh_plantilla_tareas', {
+      data: [
+        {
+          carril: 'rrhh', clase: 'subida', clave: 'alta_ihss', titulo: 'IHSS', orden: 1, obligatoria: true,
+          bloquea_cierre: false, ticket_type: '', tipo_documento: 'carnet_ihss', dato_requerido: 'num_ihss',
+        },
+        {
+          carril: 'rrhh', clase: 'declarativa', clave: 'bienvenida', titulo: 'Bienvenida', orden: 2,
+          obligatoria: false, bloquea_cierre: false, ticket_type: '', tipo_documento: null,
+        },
+      ],
+      error: null,
+    })
+    expect((await iniciarProceso(PERSONA, 'onboarding', null, 'ana@gmail.com')).ok).toBe(true)
+    const [alta] = doble.de('rrhh_proceso_tareas', 'upsert')
+    const filas = alta!.payload as { clave: string; dato_requerido: string }[]
+    expect(filas.find(f => f.clave === 'alta_ihss')?.dato_requerido).toBe('num_ihss')
+    expect(filas.find(f => f.clave === 'bienvenida')?.dato_requerido).toBe('')
+  })
+
   describe('iniciarProceso y el correo personal', () => {
     beforeEach(() => {
       doble.lecturas.set('employees', { data: [{ empresa_id: 'emp-mpl', email: CORPORATIVO }], error: null })

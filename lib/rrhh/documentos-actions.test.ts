@@ -253,3 +253,89 @@ describe('registrarDocumento con procesoTareaId', () => {
     expect(Object.keys(alta!.payload as object)).not.toContain('proceso_tarea_id')
   })
 })
+
+describe('registrarDocumento con dato requerido (número de afiliación)', () => {
+  const ANA = '11111111-1111-4111-8111-111111111111'
+  const TAREA = '55555555-5555-4555-8555-555555555555'
+  const PATH = rutaDocumento(ANA, 'carnet.pdf', '33333333-3333-4333-8333-333333333333')
+
+  const datos = (extra: Record<string, unknown> = {}) => ({
+    storagePath: PATH, nombreOriginal: 'carnet.pdf', tipoMime: 'application/pdf', bytes: 1000,
+    tipo: 'otro', procesoTareaId: TAREA, ...extra,
+  })
+  const tarea = (datoRequerido: string | null) =>
+    doble.lecturas.set('rrhh_proceso_tareas', {
+      data: [{
+        clase: 'subida', tipo_documento: 'carnet_ihss', dato_requerido: datoRequerido,
+        proceso: { employee_id: ANA },
+      }],
+      error: null,
+    })
+
+  beforeEach(() => {
+    doble.reiniciar()
+    almacen.reiniciar()
+    doble.lecturas.set('employees', { data: [{ empresa_id: 'emp-mpl' }], error: null })
+    almacen.listado = [{ name: PATH.slice(PATH.lastIndexOf('/') + 1), metadata: { size: 1000, mimetype: 'application/pdf' } }]
+  })
+
+  it.each([
+    ['sin dato', undefined],
+    ['con valor vacío', { campo: 'num_ihss', valor: '' }],
+    ['con solo espacios', { campo: 'num_ihss', valor: '   ' }],
+  ])('tarea que pide num_ihss %s: error y ninguna escritura', async (_n, dato) => {
+    tarea('num_ihss')
+    const r = await registrarDocumento(ANA, datos({ datoRequerido: dato }))
+    expect(r).toEqual({ ok: false, error: 'Escribe el número de afiliación' })
+    expect(doble.de('rrhh_documentos', 'insert')).toEqual([])
+    expect(doble.de('rrhh_expediente', 'upsert')).toEqual([])
+  })
+
+  it('un campo distinto al que pide la tarea se rechaza', async () => {
+    tarea('num_ihss')
+    const r = await registrarDocumento(ANA, datos({ datoRequerido: { campo: 'num_rap', valor: '123' } }))
+    expect(r.ok).toBe(false)
+    expect(doble.de('rrhh_documentos', 'insert')).toEqual([])
+    expect(doble.de('rrhh_expediente', 'upsert')).toEqual([])
+  })
+
+  it('más de 30 caracteres se rechaza', async () => {
+    tarea('num_rap')
+    const r = await registrarDocumento(ANA, datos({ datoRequerido: { campo: 'num_rap', valor: '1'.repeat(31) } }))
+    expect(r.ok).toBe(false)
+    expect(doble.de('rrhh_documentos', 'insert')).toEqual([])
+    expect(doble.de('rrhh_expediente', 'upsert')).toEqual([])
+  })
+
+  it('con valor crea el documento y guarda el número recortado en el expediente', async () => {
+    tarea('num_ihss')
+    const r = await registrarDocumento(ANA, datos({ datoRequerido: { campo: 'num_ihss', valor: '  0801-123  ' } }))
+    expect(r.ok).toBe(true)
+    expect(doble.de('rrhh_documentos', 'insert')).toHaveLength(1)
+    const [exp] = doble.de('rrhh_expediente', 'upsert')
+    expect(exp!.payload).toEqual(expect.objectContaining({
+      employee_id: ANA, num_ihss: '0801-123', actualizado_por_email: 'rrhh@mpl.hn',
+    }))
+  })
+
+  it('guarda num_rap cuando la tarea pide num_rap', async () => {
+    tarea('num_rap')
+    expect((await registrarDocumento(ANA, datos({ datoRequerido: { campo: 'num_rap', valor: 'R-9' } }))).ok).toBe(true)
+    const [exp] = doble.de('rrhh_expediente', 'upsert')
+    expect(exp!.payload).toEqual(expect.objectContaining({ employee_id: ANA, num_rap: 'R-9' }))
+  })
+
+  it('si el expediente no se puede guardar, falla y no crea el documento', async () => {
+    tarea('num_ihss')
+    doble.escrituras.set('rrhh_expediente', { data: null, error: { message: 'boom' } })
+    const r = await registrarDocumento(ANA, datos({ datoRequerido: { campo: 'num_ihss', valor: '123' } }))
+    expect(r.ok).toBe(false)
+    expect(doble.de('rrhh_documentos', 'insert')).toEqual([])
+  })
+
+  it('una tarea sin dato_requerido no toca el expediente aunque el cliente mande un dato', async () => {
+    tarea('')
+    expect((await registrarDocumento(ANA, datos({ datoRequerido: { campo: 'num_ihss', valor: '123' } }))).ok).toBe(true)
+    expect(doble.de('rrhh_expediente', 'upsert')).toEqual([])
+  })
+})

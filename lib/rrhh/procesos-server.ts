@@ -81,7 +81,7 @@ const COL_PROCESO =
 
 const COL_TAREA =
   'id,carril,clase,clave,titulo,orden,obligatoria,bloquea_cierre,completada,completada_el,' +
-  'completada_por_email,ticket_id,ticket_type,tipo_documento,plantilla_firma_id'
+  'completada_por_email,ticket_id,ticket_type,tipo_documento,dato_requerido,plantilla_firma_id'
 
 /** Una fila de la plantilla, para copiarla al iniciar un proceso. */
 export interface FilaPlantilla {
@@ -95,6 +95,8 @@ export interface FilaPlantilla {
   ticket_type: string
   /** Qué documento pide la tarea de subida o de firma; null en las demás. */
   tipo_documento: string | null
+  /** Qué número de afiliación exige la subida ('num_ihss' | 'num_rap'); '' si ninguno. */
+  dato_requerido?: string
   /** La plantilla PDF que pide una tarea de firma; null en las demás. */
   plantilla_firma_id: string | null
 }
@@ -102,7 +104,7 @@ export interface FilaPlantilla {
 export async function getPlantilla(tipo: Proceso['tipo']): Promise<FilaPlantilla[]> {
   const { data, error } = await getSupabase()
     .from('rrhh_plantilla_tareas')
-    .select('carril,clase,clave,titulo,orden,obligatoria,bloquea_cierre,ticket_type,tipo_documento,plantilla_firma_id')
+    .select('carril,clase,clave,titulo,orden,obligatoria,bloquea_cierre,ticket_type,tipo_documento,dato_requerido,plantilla_firma_id')
     .eq('tipo_proceso', tipo)
     .eq('activo', true)
     .order('orden')
