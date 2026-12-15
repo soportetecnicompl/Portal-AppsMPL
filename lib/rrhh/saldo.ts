@@ -77,6 +77,25 @@ export function periodosDe(fechaIngreso: string | null | undefined, hoy: string)
   return periodos
 }
 
+/**
+ * Los períodos de una persona: los que RRHH cargó, MÁS los que se han cumplido desde la carga.
+ *
+ * Antes, con una sola fila guardada se usaban solo las guardadas: `cargarSaldoInicial` las crea y
+ * nada crea el siguiente, así que quien tenía períodos cargados dejaba de acumular vacaciones el
+ * día de su siguiente aniversario. Ahora lo guardado manda (es lo que RRHH conció) y lo que viene
+ * después, que no puede estar guardado todavía, se deriva de la antigüedad con la misma regla del
+ * artículo 346. Los períodos cargados se numeran con `periodosDe`, así que el número es el mismo.
+ */
+export function periodosVigentes(
+  guardados: readonly Periodo[],
+  fechaIngreso: string | null | undefined,
+  hoy: string,
+): Periodo[] {
+  if (guardados.length === 0) return periodosDe(fechaIngreso, hoy)
+  const ultimo = Math.max(...guardados.map(p => p.numero))
+  return [...guardados, ...periodosDe(fechaIngreso, hoy).filter(p => p.numero > ultimo)]
+}
+
 function fecha(anio: number, mes: number, dia: number): string {
   // Recorte al último día del mes, igual que en `antiguedad`: un ingreso el 31 no puede producir
   // un 31 de febrero.
@@ -439,11 +458,16 @@ function diaSiguiente(iso: string): string {
  * Es la única cifra del autoservicio que sirve para ACTUAR: "tenés 10 días disponibles" no le dice
  * a nadie que se apure; "10 días se vencen el 15 de marzo" sí.
  *
- * La fecha se DERIVA de `PERIODOS_ACUMULABLES`, no se inventa: con dos períodos acumulables, el
- * más viejo de los vivos se cae cuando se abre el siguiente, y el siguiente se abre el día después
- * de que cierra el último — o sea, en el próximo aniversario de ingreso. Si todavía no hay tantos
- * períodos como los acumulables, no hay nada por vencerse: al cumplir el año siguiente van a
- * seguir estando todos vivos.
+ * La fecha se DERIVA de `PERIODOS_ACUMULABLES`, no se inventa. Un período se abre el día después
+ * de que cierra (el derecho se gana al cumplir el año), y el más viejo de los vivos se cae cuando
+ * se abre el que está `PERIODOS_ACUMULABLES` lugares más adelante: el mismo que usa el motor en
+ * `calcularSaldo`. Ese período todavía no existe (el último que hay ya se abrió), así que su fecha
+ * es el aniversario que cae `PERIODOS_ACUMULABLES` años después de aquel en que se abrió el más
+ * viejo. Si todavía no hay tantos períodos como los acumulables, no hay nada por vencerse: al
+ * cumplir el año siguiente van a seguir estando todos vivos.
+ *
+ * Antes devolvía el día después de que cerró el ÚLTIMO período: una fecha que ya pasó. Por eso el
+ * aviso de 60, 30 y 15 días nunca salía y la pantalla mostraba un vencimiento en el pasado.
  */
 export function proximoVencimiento(
   saldo: Saldo,
@@ -458,5 +482,8 @@ export function proximoVencimiento(
   // una alarma que enseña a ignorar las alarmas.
   if (masViejo.disponible <= 0) return null
 
-  return { numero: masViejo.numero, dias: masViejo.disponible, fecha: diaSiguiente(ultimo.hasta) }
+  // El aniversario en que se abrió el más viejo, más PERIODOS_ACUMULABLES años. Un ingreso en 29 de
+  // febrero recorta al 28 en los años no bisiestos (igual que `periodosDe`).
+  const [anio, mes, dia] = diaSiguiente(masViejo.hasta).split('-').map(Number) as [number, number, number]
+  return { numero: masViejo.numero, dias: masViejo.disponible, fecha: fecha(anio + PERIODOS_ACUMULABLES, mes, dia) }
 }
