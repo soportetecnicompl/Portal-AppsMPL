@@ -9,7 +9,7 @@ import { getAristasMando } from '../guard'
 import { getPoliticaAnticipacion } from '../politicas'
 import { getDisponible } from '../saldo-server'
 import { getFeriados } from '../solicitudes'
-import { diasDelRango, mensajeSaldoInsuficiente } from '../solicitudes-reglas-server'
+import { choqueDeAusencias, diasDelRango, mensajeSaldoInsuficiente } from '../solicitudes-reglas-server'
 import type { AristaMando } from '../types'
 import { estadoInicial, reglasDe } from './etapas'
 import type { SolicitudGuiada } from './esquemas'
@@ -178,6 +178,9 @@ async function preparar(datos: SolicitudGuiada, quien: Solicitante, ahora: Date)
 
   const rango = await diasDelRango(datos.desde, datos.hasta)
   if (!rango.ok) return rango
+
+  const choque = await choqueDeAusencias({ ambito: quien.ambito, employeeId: quien.employeeId, tipo: datos.tipo, fechas: rango.fechas })
+  if (!choque.ok) return choque
 
   if (reglas.exigeAnticipacion) {
     const anticipacion = await anticipacionDeVacaciones(datos.desde, fechaEnHonduras(ahora))
