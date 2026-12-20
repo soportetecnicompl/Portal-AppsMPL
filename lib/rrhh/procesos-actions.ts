@@ -206,6 +206,7 @@ export async function iniciarProceso(
     const r = await asegurarChecklist(ambito, abierto.empresa_id, abierto.id, tipo)
     if (!r.ok) return r
     const avisos = await pedirFirmasDelProceso(ambito, employeeId, abierto.id)
+    if (tipo === 'onboarding') avisos.push(...await ticketsDelOnboarding(abierto.id))
     revalidar()
     return { ok: true, id: abierto.id, yaExistia: true, avisos }
   }
@@ -249,6 +250,9 @@ export async function iniciarProceso(
 
   // Al final: el proceso, su checklist y su bitácora ya están, pase lo que pase con los correos.
   const avisos = await pedirFirmasDelProceso(ambito, employeeId, id)
+  // Los tickets de IT salen solos, con o sin fecha: IT no debería depender de que RRHH recuerde un
+  // botón. Un fallo es un aviso, no un error: el proceso y su checklist ya existen.
+  if (tipo === 'onboarding') avisos.push(...await ticketsDelOnboarding(id))
 
   revalidar()
   return { ok: true, id, yaExistia: false, avisos }
@@ -272,12 +276,34 @@ export async function iniciarProceso(
 export async function materializarTickets(
   procesoId: string,
 ): Promise<Resultado<{ creados: number; avisoRrhh?: string }>> {
-  const { email, perms, alcance, ambito } = await requireRrhhPerms()
+  const { perms } = await requireRrhhPerms()
 
   // `canTicket` es el permiso que la matriz de roles reserva para esto desde el Incremento 0.
   if (!perms.canTicket) {
     return { ok: false, error: 'No tenés permiso para abrir tickets en la cola de IT' }
   }
+
+  const r = await crearTicketsPendientes(procesoId)
+  if (r.ok) revalidar()
+  return r
+}
+
+/**
+ * Crea los tickets pendientes de un proceso. Es el cuerpo que antes vivía en `materializarTickets`,
+ * sin cambios de comportamiento para quien lo llama a mano.
+ *
+ * NO comprueba `canTicket`: lo hace cada puerta de entrada. `materializarTickets` lo exige; el
+ * camino automático corre dentro de `iniciarProceso` (que exige `canCreate`) o de
+ * `asegurarTicketsDelDetalle` (que exige `canTicket`). Sí resuelve el proceso con el alcance y el
+ * ámbito de la sesión, así que nunca toca un proceso ajeno.
+ *
+ * Tampoco revalida: se puede llamar mientras se renderiza una página, donde `revalidatePath` está
+ * prohibido; cada llamador revalida si le toca.
+ */
+async function crearTicketsPendientes(
+  procesoId: string,
+): Promise<Resultado<{ creados: number; avisoRrhh?: string }>> {
+  const { email, alcance, ambito } = await requireRrhhPerms()
 
   const hoy = fechaEnHonduras()
   const proceso = await getProceso(alcance, ambito, procesoId, hoy)
@@ -368,8 +394,40 @@ export async function materializarTickets(
     if ('error' in aviso) avisoRrhh = aviso.error
   }
 
-  revalidar()
   return { ok: true, creados, avisoRrhh }
+}
+
+/**
+ * Reintento al abrir el detalle: si un onboarding abierto tiene tareas de ticket sin ticket (la
+ * creación automática de `iniciarProceso` falló, o es un proceso anterior a ella), se crean ahora.
+ *
+ * Solo para quien puede abrir tickets (`canTicket`): IT y los roles de solo lectura abren el detalle
+ * sin que se les cree nada. Nunca lanza: el detalle se abre igual aunque el reintento falle.
+ * No revalida (corre durante el render); la página relee el proceso después.
+ */
+export async function asegurarTicketsDelDetalle(procesoId: string): Promise<void> {
+  try {
+    const { perms, alcance, ambito } = await requireRrhhPerms()
+    if (!perms.canTicket) return
+    const proceso = await getProceso(alcance, ambito, procesoId, fechaEnHonduras())
+    if (!proceso || proceso.tipo !== 'onboarding' || proceso.estado !== 'abierto') return
+    const r = await crearTicketsPendientes(procesoId)
+    if (!r.ok) console.error('[rrhh] reintento de tickets del onboarding', r.error)
+  } catch (e) {
+    console.error('[rrhh] no se pudo reintentar la creación de tickets', e)
+  }
+}
+
+/** Crea los tickets del onboarding recién iniciado; un fallo vuelve como aviso, nunca como error. */
+async function ticketsDelOnboarding(procesoId: string): Promise<string[]> {
+  try {
+    const r = await crearTicketsPendientes(procesoId)
+    if (!r.ok) return [`Los tickets de IT no se crearon: ${r.error.replace(/\.$/, '')}. Puedes reintentarlo desde el detalle del proceso.`]
+    return r.avisoRrhh ? [`Los tickets se crearon, pero la copia a Recursos Humanos no salió: ${r.avisoRrhh}`] : []
+  } catch (e) {
+    console.error('[rrhh] no se pudieron crear los tickets del onboarding', e)
+    return ['Los tickets de IT no se crearon. Puedes reintentarlo desde el detalle del proceso.']
+  }
 }
 
 // ── Las tareas declarativas ─────────────────────────────────────────────────────

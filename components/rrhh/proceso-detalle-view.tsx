@@ -194,6 +194,9 @@ export function ProcesoDetalleView({ proceso, puedeEditar, puedeAbrirTickets, co
                     {sinTicket.length === 1
                       ? 'Una tarea de este carril no tiene ticket todavía.'
                       : `${sinTicket.length} tareas de este carril no tienen ticket todavía.`}{' '}
+                    {proceso.tipo === 'onboarding'
+                      ? 'Se crean solos al iniciar el onboarding; si no salieron, vuelve a intentarlo. '
+                      : ''}
                     Al abrirlos, IT los ve en su cola de siempre con la fecha objetivo escrita
                     {proceso.tipo === 'onboarding' && ', y Recursos Humanos recibe copia'}.
                   </p>
@@ -202,7 +205,8 @@ export function ProcesoDetalleView({ proceso, puedeEditar, puedeAbrirTickets, co
                     onClick={abrirTickets}
                   >
                     <Ticket className="w-3.5 h-3.5" strokeWidth={2.5} aria-hidden />
-                    Abrir {sinTicket.length === 1 ? 'el ticket' : 'los tickets'}
+                    {proceso.tipo === 'onboarding' ? 'Reintentar crear' : 'Abrir'}{' '}
+                    {sinTicket.length === 1 ? 'el ticket' : 'los tickets'}
                   </Button>
                 </div>
               )}
