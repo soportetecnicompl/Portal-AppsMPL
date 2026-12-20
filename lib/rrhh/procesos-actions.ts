@@ -5,6 +5,7 @@ import { alcanzaA } from './alcance'
 import { validarCorreoPersonal } from './correo-personal'
 import { empresaDelColaborador } from './empresa-del-colaborador'
 import { requireRrhhPerms } from './guard'
+import { mensajeSinFilas } from '@/lib/empresas/escritura'
 import type { Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { bloqueos, puedeCerrar, resolverTareas } from './procesos'
@@ -19,6 +20,7 @@ import { crearSolicitudFirma } from '@/lib/firma/actions'
 import type { EstadoLaboral } from './types'
 
 const RUTA = '/portales/rrhh'
+const SUJETO_TAREA = 'La tarea'
 
 // El último de ESTADOS_LABORALES es la baja, pero se escribe el literal y se valida con
 // `satisfies`: leer «el último del ciclo de vida» en medio de un `update` obliga a ir a buscar la
@@ -323,6 +325,7 @@ async function crearTicketsPendientes(
     : `Sin fecha ${esAlta ? 'de ingreso' : 'de salida'} definida`
 
   let creados = 0
+  const fallos: string[] = []
   for (const t of pendientes) {
     // La empresa del ticket es la del COLABORADOR del proceso (§2 del diseño: el ticket es de
     // quien lo necesita, no de quien lo pide) — `proceso.empresaId`, ya resuelto por `getProceso`
@@ -348,28 +351,53 @@ async function crearTicketsPendientes(
     })
 
     if (error || data.length === 0) {
-      return {
-        ok: false,
-        error: `Se crearon ${creados} de ${pendientes.length} tickets y falló "${t.titulo}": ` +
-          `${error ?? 'sin datos'}. Reintentá: los ya creados no se duplican.`,
-      }
+      fallos.push(`"${t.titulo}": ${error ?? 'sin datos'}`)
+      continue
     }
+    const ticketId = (data[0] as { id: string }).id
 
+    // ── La guarda contra la carrera ──
+    // Dos ejecuciones paralelas (doble clic, el botón justo después de la creación automática, dos
+    // personas abriendo el detalle) pueden leer la misma tarea como pendiente y crear cada una su
+    // ticket. El vínculo se escribe CONDICIONADO a `ticket_id IS NULL`: solo una gana. La que
+    // pierde (cero filas) cancela el ticket que acaba de crear —así se descartan los tickets en
+    // este repo: nunca se borran— y la tarea conserva el del ganador. Una tarea que falla no aborta
+    // las demás: sus problemas se juntan y se reportan al final.
     const errorVinculo = await db.escribir(
       'rrhh_proceso_tareas',
       t.id,
-      { ticket_id: (data[0] as { id: string }).id },
-      'La tarea',
+      { ticket_id: ticketId },
+      SUJETO_TAREA,
+      { ticket_id: null },
     )
 
-    if (errorVinculo) {
-      return {
-        ok: false,
-        error: `El ticket de "${t.titulo}" se creó pero no quedó vinculado a la tarea: ` +
-          `${errorVinculo}. Reintentá; el ticket suelto se puede cancelar en IT.`,
+    if (errorVinculo === mensajeSinFilas(SUJETO_TAREA)) {
+      const errorCancelar = await db.escribir('tickets', ticketId, { status: 'cancelado' }, 'El ticket')
+      if (errorCancelar) {
+        console.error('[rrhh] ticket huérfano tras perder la carrera', ticketId, errorCancelar)
+        fallos.push(
+          `"${t.titulo}": otro proceso la vinculó antes y el ticket sobrante no se pudo cancelar ` +
+            `(${errorCancelar}); cancélalo en IT`,
+        )
       }
+      continue
+    }
+    if (errorVinculo) {
+      fallos.push(
+        `El ticket de "${t.titulo}" se creó pero no quedó vinculado a la tarea: ${errorVinculo}; ` +
+          'el ticket suelto se puede cancelar en IT',
+      )
+      continue
     }
     creados++
+  }
+
+  if (fallos.length > 0) {
+    return {
+      ok: false,
+      error: `Se crearon ${creados} de ${pendientes.length} tickets. ${fallos.join('. ')}. ` +
+        'Reintenta: los ya creados no se duplican.',
+    }
   }
 
   // ── La copia a RRHH ──
@@ -413,6 +441,7 @@ export async function asegurarTicketsDelDetalle(procesoId: string): Promise<void
     if (!proceso || proceso.tipo !== 'onboarding' || proceso.estado !== 'abierto') return
     const r = await crearTicketsPendientes(procesoId)
     if (!r.ok) console.error('[rrhh] reintento de tickets del onboarding', r.error)
+    else if (r.avisoRrhh) console.error('[rrhh] la copia a RRHH del reintento de tickets no salió', r.avisoRrhh)
   } catch (e) {
     console.error('[rrhh] no se pudo reintentar la creación de tickets', e)
   }
@@ -423,7 +452,10 @@ async function ticketsDelOnboarding(procesoId: string): Promise<string[]> {
   try {
     const r = await crearTicketsPendientes(procesoId)
     if (!r.ok) return [`Los tickets de IT no se crearon: ${r.error.replace(/\.$/, '')}. Puedes reintentarlo desde el detalle del proceso.`]
-    return r.avisoRrhh ? [`Los tickets se crearon, pero la copia a Recursos Humanos no salió: ${r.avisoRrhh}`] : []
+    // La copia a RRHH es un extra: con el correo sin verificar cada onboarding la fallaría y un éxito
+    // se leería como fallo parcial. Se registra; el aviso visible queda para el botón manual.
+    if (r.avisoRrhh) console.error('[rrhh] la copia a RRHH de los tickets del onboarding no salió', r.avisoRrhh)
+    return []
   } catch (e) {
     console.error('[rrhh] no se pudieron crear los tickets del onboarding', e)
     return ['Los tickets de IT no se crearon. Puedes reintentarlo desde el detalle del proceso.']

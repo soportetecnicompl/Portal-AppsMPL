@@ -431,7 +431,8 @@ vi.mock('./guard', async () => {
     miColaboradorId: async () => null,
   }
 })
-vi.mock('./avisos-server', () => ({ avisarOnboardingARrhh: async () => ({ ok: true }) }))
+const copiaRrhh = vi.hoisted(() => ({ resultado: { ok: true } as { ok: true } | { error: string } }))
+vi.mock('./avisos-server', () => ({ avisarOnboardingARrhh: async () => copiaRrhh.resultado }))
 // La solicitud de firma la crea `crearSolicitudFirma` (probada en lib/firma/actions.test.ts): acá se
 // afirma CÓMO la llama `iniciarProceso` y qué hace con su respuesta.
 const firma = vi.hoisted(() => ({ crear: vi.fn() }))
@@ -439,7 +440,7 @@ vi.mock('@/lib/firma/actions', () => ({ crearSolicitudFirma: (...a: unknown[]) =
 
 describe('subida y firma no se marcan a mano', async () => {
   const { doble } = await import('./pulse/doble-supabase')
-  const { completarTarea, iniciarProceso } = await import('./procesos-actions')
+  const { completarTarea, iniciarProceso, materializarTickets } = await import('./procesos-actions')
   const { getRealidad, getProcesosAbiertosParaIt } = await import('./procesos-server')
   const { ambitoUna } = await import('@/lib/empresas/ambito')
 
@@ -792,6 +793,7 @@ describe('subida y firma no se marcan a mano', async () => {
 
     /** Lecturas en el orden de `iniciarProceso` (nuevo): sin proceso abierto, después el proceso recién creado. */
     function preparar(tareas: unknown[], fecha: string | null = null) {
+      copiaRrhh.resultado = { ok: true }
       doble.lecturas.set('employees', { data: [{ empresa_id: 'emp-mpl', email: CORPORATIVO }], error: null })
       doble.colas.set('rrhh_procesos', [
         { data: [], error: null },
@@ -853,6 +855,48 @@ describe('subida y firma no se marcan a mano', async () => {
       expect(r.ok).toBe(true)
       expect(doble.de('rrhh_procesos', 'insert')).toHaveLength(1)
       expect(r.ok && r.avisos.join(' ')).toContain('Los tickets de IT no se crearon')
+    })
+
+    it('el vínculo se escribe condicionado a ticket_id vacío', async () => {
+      preparar([tareaTicket('t1', null)])
+      await iniciarProceso(PERSONA, 'onboarding', null, 'ana@gmail.com')
+      const [vinculo] = doble.de('rrhh_proceso_tareas', 'update')
+      expect(vinculo!.filtros).toEqual(expect.arrayContaining(['eq:id=t1', 'is:ticket_id=null']))
+    })
+
+    it('si pierde la carrera (cero filas) cancela su ticket sobrante y no toca el vínculo del ganador', async () => {
+      preparar([tareaTicket('t1', null), tareaTicket('t2', null)])
+      // Otra ejecución vinculó las tareas primero: el update condicionado no afecta ninguna fila.
+      doble.escrituras.set('rrhh_proceso_tareas', { data: [], error: null })
+      const r = await iniciarProceso(PERSONA, 'onboarding', null, 'ana@gmail.com')
+      expect(r.ok).toBe(true)
+      expect(r.ok && r.avisos).toEqual([])
+      // Cada tarea intentó vincular una sola vez y solo con la condición: nunca pisó el ticket_id.
+      const vinculos = doble.de('rrhh_proceso_tareas', 'update')
+      expect(vinculos).toHaveLength(2)
+      for (const v of vinculos) expect(v.filtros).toContain('is:ticket_id=null')
+      // Los dos tickets creados se cancelan (el bucle sigue tras el primero) y ninguno se borra.
+      const cancelaciones = doble.de('tickets', 'update')
+      expect(cancelaciones.map(c => c.payload)).toEqual([{ status: 'cancelado' }, { status: 'cancelado' }])
+      expect(doble.de('tickets', 'delete')).toEqual([])
+    })
+
+    it('el fallo de la copia a RRHH no se muestra en avisos en el camino automático', async () => {
+      preparar([tareaTicket('t1', null)])
+      copiaRrhh.resultado = { error: 'dominio sin verificar' }
+      const r = await iniciarProceso(PERSONA, 'onboarding', null, 'ana@gmail.com')
+      expect(r.ok).toBe(true)
+      expect(r.ok && r.avisos).toEqual([])
+      expect(doble.de('tickets', 'insert')).toHaveLength(1)
+    })
+
+    it('el botón manual sí devuelve el aviso de la copia a RRHH', async () => {
+      preparar([tareaTicket('t1', null)])
+      copiaRrhh.resultado = { error: 'dominio sin verificar' }
+      doble.colas.delete('rrhh_proceso_tareas')
+      doble.colas.set('rrhh_procesos', [{ data: [PROCESO], error: null }])
+      const r = await materializarTickets(PROCESO.id)
+      expect(r.ok && r.avisoRrhh).toBe('dominio sin verificar')
     })
 
     it('un offboarding no crea tickets al iniciarse', async () => {
