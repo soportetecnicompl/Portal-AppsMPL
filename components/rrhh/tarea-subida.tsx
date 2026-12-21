@@ -1,13 +1,16 @@
 'use client'
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { CircleCheck, Info, Loader2, TriangleAlert, Upload } from 'lucide-react'
 import { TIPOS_DOCUMENTO, TIPOS_PERMITIDOS, motivoSubidaBloqueada } from '@/lib/rrhh/documentos'
 import { crearUrlSubida, registrarDocumento } from '@/lib/rrhh/documentos-actions'
 import type { TareaResuelta } from '@/lib/rrhh/procesos'
 
+// El mismo estilo que los campos de `detalle-view.tsx`: 44 px de alto y 16 px de texto en móvil.
+const INP = 'px-3 py-2 min-h-11 md:min-h-0 rounded-sm border border-brand-20 bg-page text-base md:text-sm text-ink-100 outline-none focus:border-brand transition-colors'
+
 interface Props {
-  tarea: Pick<TareaResuelta, 'id' | 'titulo' | 'tipoDocumento' | 'estado'>
+  tarea: Pick<TareaResuelta, 'id' | 'titulo' | 'tipoDocumento' | 'estado' | 'dato_requerido'>
   employeeId: string
   puedeEditar: boolean
   /** Vista de varias empresas a la vez: ahí no se sabe a cuál pertenece el documento. */
@@ -27,6 +30,13 @@ export function TareaSubida({ tarea, employeeId, puedeEditar, consolidado }: Pro
   const entrada = useRef<HTMLInputElement>(null)
   const [subiendo, setSubiendo] = useState(false)
   const [aviso, setAviso] = useState<{ msg: string; ok: boolean } | null>(null)
+  const [numero, setNumero] = useState('')
+  const idNumero = useId()
+
+  // Las tareas de IHSS y RAP exigen el número de afiliación junto al documento.
+  const campoDato = tarea.dato_requerido === 'num_ihss' || tarea.dato_requerido === 'num_rap'
+    ? tarea.dato_requerido : null
+  const faltaNumero = campoDato !== null && numero.trim() === ''
 
   const etiqueta = TIPOS_DOCUMENTO.find(t => t.valor === tarea.tipoDocumento)?.label ?? tarea.tipoDocumento
   const motivo = motivoSubidaBloqueada({ puedeEditar, consolidado })
@@ -53,6 +63,7 @@ export function TareaSubida({ tarea, employeeId, puedeEditar, consolidado }: Pro
         bytes: archivo.size,
         tipo: tarea.tipoDocumento,
         procesoTareaId: tarea.id,
+        ...(campoDato ? { datoRequerido: { campo: campoDato, valor: numero.trim() } } : {}),
       })
       if (!registrado.ok) return fallar(registrado.error)
 
@@ -87,10 +98,20 @@ export function TareaSubida({ tarea, employeeId, puedeEditar, consolidado }: Pro
         </p>
       )}
 
+      {campoDato && puedeEditar && !consolidado && (
+        <div className="flex flex-col gap-1">
+          <label htmlFor={idNumero} className="text-xs font-semibold text-ink-100">Número de afiliación</label>
+          <input id={idNumero} type="text" required maxLength={30} value={numero}
+            onChange={e => setNumero(e.target.value)} autoComplete="off"
+            className={INP + ' w-full sm:max-w-xs'} />
+          <p className="text-xs text-ink-60">Obligatorio para subir el documento.</p>
+        </div>
+      )}
+
       {(puedeEditar || consolidado) && (
         <>
           <button type="button"
-            disabled={consolidado || subiendo}
+            disabled={consolidado || subiendo || faltaNumero}
             onClick={() => entrada.current?.click()}
             className="min-h-11 md:min-h-0 px-3 py-2 rounded-sm border border-brand-20 text-brand-100 hover:bg-brand-10 text-xs font-semibold transition-colors flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed">
             {subiendo

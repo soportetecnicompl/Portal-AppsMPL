@@ -99,6 +99,7 @@ const ADMINISTRAR: Record<string, Destino> = {
   firmas: { grupo: 'documentos', etiqueta: 'Firmas' },
   plantillas: { grupo: 'documentos', etiqueta: 'Plantillas' },
   casos: { grupo: 'a-casos', etiqueta: 'Casos' },
+  'pasos-proceso': { grupo: 'config', etiqueta: 'Pasos de los procesos' },
   catalogos: { grupo: 'config', etiqueta: 'Catálogos' },
   analitica: { grupo: 'config', etiqueta: 'Analítica' },
 }

@@ -81,7 +81,7 @@ const COL_PROCESO =
 
 const COL_TAREA =
   'id,carril,clase,clave,titulo,orden,obligatoria,bloquea_cierre,completada,completada_el,' +
-  'completada_por_email,ticket_id,ticket_type,tipo_documento,plantilla_firma_id'
+  'completada_por_email,ticket_id,ticket_type,tipo_documento,dato_requerido,plantilla_firma_id'
 
 /** Una fila de la plantilla, para copiarla al iniciar un proceso. */
 export interface FilaPlantilla {
@@ -95,6 +95,8 @@ export interface FilaPlantilla {
   ticket_type: string
   /** Qué documento pide la tarea de subida o de firma; null en las demás. */
   tipo_documento: string | null
+  /** Qué número de afiliación exige la subida ('num_ihss' | 'num_rap'); '' si ninguno. */
+  dato_requerido?: string
   /** La plantilla PDF que pide una tarea de firma; null en las demás. */
   plantilla_firma_id: string | null
 }
@@ -102,13 +104,26 @@ export interface FilaPlantilla {
 export async function getPlantilla(tipo: Proceso['tipo']): Promise<FilaPlantilla[]> {
   const { data, error } = await getSupabase()
     .from('rrhh_plantilla_tareas')
-    .select('carril,clase,clave,titulo,orden,obligatoria,bloquea_cierre,ticket_type,tipo_documento,plantilla_firma_id')
+    .select('carril,clase,clave,titulo,orden,obligatoria,bloquea_cierre,ticket_type,tipo_documento,dato_requerido,plantilla_firma_id')
     .eq('tipo_proceso', tipo)
     .eq('activo', true)
     .order('orden')
 
   if (error) throw new Error(`No se pudo leer la plantilla de tareas: ${error.message}`)
   return (data ?? []) as unknown as FilaPlantilla[]
+}
+
+/** Los campos de la ficha que `expediente_completo` exige no vacíos. */
+const CAMPOS_FICHA_REQUERIDA = [
+  'identidad', 'rtn', 'banco', 'cuenta_bancaria', 'contacto_emergencia_nombre', 'contacto_emergencia_telefono',
+] as const
+type CampoFicha = (typeof CAMPOS_FICHA_REQUERIDA)[number]
+const COL_FICHA_REQUERIDA = CAMPOS_FICHA_REQUERIDA.join(',')
+
+/** Un campo cuenta como lleno solo si es texto no vacío después de recortar espacios. */
+function fichaCompleta(fila: Partial<Record<CampoFicha, unknown>> | null): boolean {
+  if (!fila) return false
+  return CAMPOS_FICHA_REQUERIDA.every(c => typeof fila[c] === 'string' && fila[c].trim() !== '')
 }
 
 /**
@@ -139,7 +154,7 @@ async function leerRealidad(
 ): Promise<{ realidad: Realidad; solicitudesFirma: Record<string, UltimaSolicitud> }> {
   const db = clienteConAmbito(ambito)
 
-  const [equipos, licencias, documentos, solicitudesFirma] = await Promise.all([
+  const [equipos, licencias, documentos, solicitudesFirma, persona, ficha] = await Promise.all([
     db.tabla('assets', 'id,type,brand,model,serie,purchase_price')
       .eq('assigned_to_id', employeeId)
       .neq('status', 'retired'),
@@ -154,6 +169,16 @@ async function leerRealidad(
       .not('proceso_tarea_id', 'is', null),
     // Lanza si la base falla (mismo criterio que las demás): una tarea de firma no figura pendiente por un error de red.
     getUltimasSolicitudesPorTarea(ambito, employeeId),
+    // La persona, por el ámbito: `rrhh_expediente` no tiene `empresa_id`, así que es esta lectura la
+    // que impide mirar la ficha de alguien de otra empresa. Fuera del ámbito, la ficha no cuenta.
+    db.tabla('employees', 'id').eq('id', employeeId).maybeSingle(),
+    // Solo las seis columnas que decide `expediente_completo` (nunca `*`): los valores no salen de acá,
+    // solo el booleano.
+    getSupabase()
+      .from('rrhh_expediente')
+      .select(COL_FICHA_REQUERIDA)
+      .eq('employee_id', employeeId)
+      .maybeSingle(),
   ])
 
   // Un fallo de estas consultas NO puede devolver una realidad vacía: "sin equipos asignados" es
@@ -163,6 +188,9 @@ async function leerRealidad(
   if (licencias.error) throw new Error(`No se pudieron leer las licencias asignadas: ${licencias.error.message}`)
   // Mismo criterio: sin leer los documentos, una tarea de subida figuraría pendiente por un error de red.
   if (documentos.error) throw new Error(`No se pudieron leer los documentos del proceso: ${documentos.error.message}`)
+  // Y sin leer la ficha, `expediente_completo` figuraría «faltan datos» por un error de red.
+  if (persona.error) throw new Error(`No se pudo leer a la persona del proceso: ${persona.error.message}`)
+  if (ficha.error) throw new Error(`No se pudo leer la ficha del colaborador: ${ficha.error.message}`)
 
   type FilaAsset = {
     id: string; type: string; brand: string; model: string | null
@@ -202,6 +230,7 @@ async function leerRealidad(
     tareasFirmadas: Object.entries(solicitudesFirma)
       .filter(([, s]) => s.estado === 'firmada')
       .map(([tarea]) => tarea),
+    expedienteCompleto: persona.data !== null && fichaCompleta(ficha.data as Partial<Record<CampoFicha, unknown>> | null),
   }
   return { realidad, solicitudesFirma }
 }

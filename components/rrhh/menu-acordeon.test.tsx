@@ -16,7 +16,7 @@ vi.mock('next/navigation', () => ({ usePathname: () => rutaActual }))
 
 const COMPLETAS = {
   analitica: true, pulse: true, tramites: true, misTramites: true,
-  evaluaciones: true, firmas: true, plantillas: true,
+  evaluaciones: true, firmas: true, plantillas: true, pasosProceso: true,
 }
 const ICONOS: Record<string, LucideIcon> = new Proxy({}, { get: () => Users }) as Record<string, LucideIcon>
 const HOME_ADMIN = '/portales/rrhh/analitica'

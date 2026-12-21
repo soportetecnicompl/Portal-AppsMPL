@@ -86,6 +86,7 @@ async function asegurarChecklist(
       bloquea_cierre: p.bloquea_cierre,
       ticket_type: p.ticket_type,
       tipo_documento: p.tipo_documento,
+      dato_requerido: p.dato_requerido ?? '',
       plantilla_firma_id: p.plantilla_firma_id,
     })),
     { onConflict: 'proceso_id,clave', ignoreDuplicates: true },
