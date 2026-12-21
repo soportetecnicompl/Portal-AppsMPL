@@ -263,7 +263,7 @@ export async function iniciarProceso(
 }
 
 /**
- * Le avisa a IT que un onboarding empezó o cambió de fecha. Solo si el proceso tiene tareas de IT.
+ * Le avisa a IT que un onboarding empezó o cambió de fecha. Solo si a IT le quedan tareas pendientes.
  *
  * Best-effort y NUNCA lanza ni falla la acción: el proceso y su fecha ya están guardados. El fallo se
  * registra (sin datos de la persona) y nada más.
@@ -278,7 +278,8 @@ async function avisarFechaAIt(
       getTareas(ambito, procesoId),
       db.tabla('employees', 'first_name,last_name').eq('id', employeeId).maybeSingle(),
     ])
-    if (!tareas.some(t => t.carril === 'it')) return
+    // Solo si a IT todavía le queda algo por hacer: avisarle la fecha a quien ya terminó es ruido.
+    if (!tareas.some(t => t.carril === 'it' && !t.completada)) return
     const fila = data as { first_name: string; last_name: string } | null
     const aviso = await avisarFechaDeProcesoAIt({
       empresaId,
@@ -315,6 +316,14 @@ export async function cambiarFechaProceso(procesoId: string, fechaObjetivo: stri
     'rrhh_procesos', procesoId, { fecha_objetivo: fecha }, 'El proceso',
   )
   if (error) return { ok: false, error: `No se pudo cambiar la fecha: ${error}` }
+
+  // Bitácora, como en `iniciarProceso`: best-effort, el cambio ya se guardó.
+  const { error: errorLog } = await clienteConAmbito(ambito).insertarEnEmpresa('activity_log', proceso.empresaId, {
+    type: proceso.tipo,
+    description: `Fecha objetivo cambiada de ${proceso.fecha_objetivo ?? 'sin fecha'} a ${fecha}`,
+    employee_id: proceso.employee_id,
+  })
+  if (errorLog) console.error('[rrhh] no se pudo registrar la actividad', errorLog)
 
   if (proceso.tipo === 'onboarding') {
     await avisarFechaAIt(ambito, procesoId, proceso.empresaId, proceso.employee_id, fecha)
