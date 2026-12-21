@@ -5,6 +5,7 @@ import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getProceso } from '@/lib/rrhh/procesos-server'
 import { asegurarTicketsDelDetalle } from '@/lib/rrhh/procesos-actions'
 import { ProcesoDetalleView } from '@/components/rrhh/proceso-detalle-view'
+import { CambiarFechaProceso } from '@/components/rrhh/cambiar-fecha-proceso'
 
 export default async function ProcesoPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -34,14 +35,26 @@ export default async function ProcesoPage({ params }: { params: Promise<{ id: st
           <h1 className="text-title text-brand-100">
             {esAlta ? 'Onboarding' : 'Offboarding'} de {proceso.colaborador}
           </h1>
-          <p className="text-sm text-ink-60 mt-1">
-            {proceso.fecha_objetivo
-              ? `${esAlta ? 'Ingresa' : 'Sale'} el ${proceso.fecha_objetivo}`
-              : `Sin fecha ${esAlta ? 'de ingreso' : 'de salida'}`}
-            {proceso.sede && ` · ${proceso.sede}`}
-            {' · '}{proceso.avance.completadas} de {proceso.avance.total} tareas
-            {proceso.iniciado_por_email && ` · iniciado por ${proceso.iniciado_por_email}`}
-          </p>
+          <div className="text-sm text-ink-60 mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <span>
+              {proceso.fecha_objetivo
+                ? `${esAlta ? 'Ingresa' : 'Sale'} el ${proceso.fecha_objetivo}`
+                : `Sin fecha ${esAlta ? 'de ingreso' : 'de salida'}`}
+            </span>
+            <CambiarFechaProceso
+              procesoId={proceso.id}
+              fechaObjetivo={proceso.fecha_objetivo}
+              puedeEditar={perms.canEdit}
+              consolidado={ambito.tipo === 'varias'}
+              cerrado={proceso.estadoReal === 'completado' || proceso.estadoReal === 'cancelado'}
+              avisaAIt={esAlta && proceso.faltan.it > 0}
+            />
+            <span>
+              {proceso.sede && `${proceso.sede} · `}
+              {proceso.avance.completadas} de {proceso.avance.total} tareas
+              {proceso.iniciado_por_email && ` · iniciado por ${proceso.iniciado_por_email}`}
+            </span>
+          </div>
         </div>
         <Link href={`/portales/rrhh/colaboradores/${proceso.employee_id}`}
               className="text-sm font-medium text-brand-100 hover:text-brand-hover underline decoration-brand-30">
