@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
-  CLAVES_DERIVADAS, ETIQUETA_FILTRO, FILTROS_PROCESO, agruparProcesos, avance, bloqueos,
-  comprobarDerivada, diasHastaObjetivo, esClaveDerivada, esFiltroProceso, estadoDerivado,
+  CLAVES_DERIVADAS, ETIQUETA_FILTRO, FILTROS_PROCESO, agruparAltas, agruparProcesos, avance, bloqueos,
+  comprobarDerivada, diasHastaObjetivo, esClaveDerivada, esFiltroProceso, estadoDerivado, faltanPorCarril,
   montoBloqueado, puedeCerrar, resolverTareas,
-  type EstadoProceso, type Realidad, type TareaProceso,
+  ETIQUETA_PESTANA_ALTA, PESTANAS_ALTA, esPestanaAlta, resolverVista,
+  type EstadoProceso, type Realidad, type TareaProceso, type TareaResuelta,
 } from './procesos'
 
 const VACIA: Realidad = { equipos: [], licencias: [], tareasConDocumento: [], tareasFirmadas: [] }
@@ -575,5 +576,109 @@ describe('subida y firma — el documento y la firma son la realidad', () => {
     if (!r.ok) expect(r.error).toContain('Copia del DNI')
     const ok = puedeCerrar(resolverTareas([t], { ...VACIA, tareasConDocumento: [t.id] }), [])
     expect(ok.ok).toBe(true)
+  })
+})
+
+describe('agruparAltas', () => {
+  const HOY = '2026-12-15'
+  const alta = (id: string, estadoReal: EstadoProceso, diasRestantes: number | null, cerrado_el: string | null = null, tipo: 'onboarding' | 'offboarding' = 'onboarding') =>
+    ({ id, tipo, estadoReal, diasRestantes, cerrado_el })
+  const ids = (l: { id: string }[]) => l.map(x => x.id)
+
+  it('expone las pestañas, sus etiquetas y su guarda', () => {
+    expect([...PESTANAS_ALTA]).toEqual(['entra_pronto', 'en_curso', 'cerradas'])
+    expect(ETIQUETA_PESTANA_ALTA).toEqual({ entra_pronto: 'Entra pronto', en_curso: 'En curso', cerradas: 'Cerradas' })
+    expect(esPestanaAlta('cerradas')).toBe(true)
+    expect(esPestanaAlta('todos')).toBe(false)
+    expect(esPestanaAlta(undefined)).toBe(false)
+  })
+
+  it('ignora las bajas', () => {
+    const g = agruparAltas([alta('b', 'abierto', 1, null, 'offboarding'), alta('c', 'completado', null, '2026-12-01', 'offboarding')], HOY)
+    expect(PESTANAS_ALTA.flatMap(p => g[p])).toEqual([])
+  })
+
+  it('entra_pronto: abierto o bloqueado a 14 días o menos, incluidos los vencidos', () => {
+    const g = agruparAltas([
+      alta('a', 'abierto', 14), alta('b', 'bloqueado', -3), alta('c', 'abierto', 15), alta('d', 'abierto', 0),
+    ], HOY)
+    expect(ids(g.entra_pronto)).toEqual(['b', 'd', 'a'])
+    expect(ids(g.en_curso)).toEqual(['c'])
+  })
+
+  it('en_curso: más de 14 días o sin fecha, con la sin fecha al final', () => {
+    const g = agruparAltas([alta('n', 'abierto', null), alta('z', 'bloqueado', 40), alta('y', 'abierto', 20)], HOY)
+    expect(ids(g.en_curso)).toEqual(['y', 'z', 'n'])
+    expect(g.entra_pronto).toEqual([])
+  })
+
+  it('cerradas: completadas o canceladas dentro de 90 días; verTodas incluye las viejas', () => {
+    const lista = [
+      alta('r', 'completado', null, '2026-12-01T10:00:00Z'),
+      alta('l', 'cancelado', null, '2026-09-16'),
+      alta('v', 'completado', null, '2026-09-15'),
+      alta('s', 'completado', null, null),
+    ]
+    expect(ids(agruparAltas(lista, HOY).cerradas)).toEqual(['r', 'l'])
+    expect(ids(agruparAltas(lista, HOY, true).cerradas)).toEqual(['r', 'l', 'v', 's'])
+  })
+
+  it('cerradas: la más reciente primero', () => {
+    const g = agruparAltas([alta('a', 'completado', null, '2026-10-01'), alta('b', 'completado', null, '2026-12-10')], HOY)
+    expect(ids(g.cerradas)).toEqual(['b', 'a'])
+  })
+})
+
+describe('faltanPorCarril', () => {
+  const r = (carril: 'rrhh' | 'it', obligatoria: boolean, estado: TareaResuelta['estado']) =>
+    ({ ...tarea({ carril, obligatoria }), estado }) as TareaResuelta
+
+  it('sin tareas no falta nada', () => {
+    expect(faltanPorCarril([])).toEqual({ rrhh: 0, it: 0 })
+  })
+
+  it('cuenta solo obligatorias no completadas, por carril', () => {
+    const lista = [
+      r('rrhh', true, 'pendiente'), r('rrhh', true, 'completada'), r('rrhh', false, 'pendiente'),
+      r('it', true, 'pendiente'), r('it', true, 'pendiente'), r('it', false, 'completada'),
+    ]
+    expect(faltanPorCarril(lista)).toEqual({ rrhh: 1, it: 2 })
+  })
+
+  it('una tarea no comprobable cuenta como faltante', () => {
+    expect(faltanPorCarril([r('it', true, 'no_comprobable')])).toEqual({ rrhh: 0, it: 1 })
+  })
+})
+
+describe('resolverVista', () => {
+  const r = (ver?: string, pestana?: string, n = 0) => resolverVista({ ver, pestana, entraProntoCuenta: n })
+
+  it('por defecto abre «Entra pronto» si tiene filas, si no «En curso»', () => {
+    expect(r(undefined, undefined, 2)).toMatchObject({ activa: 'entra_pronto', filtro: null, etiqueta: 'Entra pronto' })
+    expect(r(undefined, undefined, 0)).toMatchObject({ activa: 'en_curso', filtro: null, etiqueta: 'En curso' })
+  })
+
+  it('pestana gana sobre ver', () => {
+    expect(r('salidas', 'cerradas', 0)).toMatchObject({ activa: 'cerradas', filtro: null })
+    expect(r('bloqueados', 'en_curso', 5)).toMatchObject({ activa: 'en_curso', filtro: null })
+  })
+
+  it('ver=salidas abre Bajas', () => {
+    expect(r('salidas')).toMatchObject({ activa: 'bajas', filtro: 'salidas', etiqueta: 'Salidas' })
+  })
+
+  it('ver=todas no es un filtro heredado: solo ensancha Cerradas y se conserva con pestana=cerradas', () => {
+    expect(r('todas', 'cerradas')).toMatchObject({ activa: 'cerradas', filtro: null, verTodas: true })
+    expect(r(undefined, 'cerradas').verTodas).toBe(false)
+    expect(r('todas', undefined, 0)).toMatchObject({ activa: 'en_curso', filtro: null, verTodas: true })
+  })
+
+  it.each(['bloqueados', 'cerrados', 'todos', 'ingresos', 'en_curso'] as const)('el filtro heredado %s sigue resolviendo, sin pestaña resaltada', v => {
+    expect(r(v, undefined, 3)).toMatchObject({ activa: null, filtro: v, etiqueta: ETIQUETA_FILTRO[v] })
+  })
+
+  it('un valor desconocido cae en el predeterminado', () => {
+    expect(r('zzz', 'yyy', 1)).toMatchObject({ activa: 'entra_pronto', filtro: null })
+    expect(r('zzz', undefined, 0)).toMatchObject({ activa: 'en_curso', filtro: null })
   })
 })

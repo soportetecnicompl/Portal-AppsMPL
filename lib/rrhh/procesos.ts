@@ -311,6 +311,18 @@ export function avance(resueltas: readonly TareaResuelta[]): Avance {
 }
 
 /**
+ * Cuántas tareas obligatorias le faltan a cada carril. Una `no_comprobable` cuenta como faltante:
+ * el sistema no puede afirmar que esté hecha.
+ */
+export function faltanPorCarril(tareas: readonly TareaResuelta[]): { rrhh: number; it: number } {
+  const faltan = { rrhh: 0, it: 0 }
+  for (const t of tareas) {
+    if (t.obligatoria && t.estado !== 'completada') faltan[t.carril] += 1
+  }
+  return faltan
+}
+
+/**
  * Redondea hacia ABAJO salvo cuando está todo hecho.
  *
  * Nunca muestra 100 % con algo pendiente: 199 de 200 redondeado daría 100 y la pantalla diría
@@ -565,4 +577,107 @@ export function agruparProcesos<T extends ProcesoClasificable>(
     cerrados: procesos.filter(p => !abierto(p)),
     todos: [...procesos],
   }
+}
+
+// ── Las pestañas de la pantalla «Altas» ─────────────────────────────────────────
+
+export const PESTANAS_ALTA = ['entra_pronto', 'en_curso', 'cerradas'] as const
+
+export type PestanaAlta = (typeof PESTANAS_ALTA)[number]
+
+export const ETIQUETA_PESTANA_ALTA: Record<PestanaAlta, string> = {
+  entra_pronto: 'Entra pronto',
+  en_curso: 'En curso',
+  cerradas: 'Cerradas',
+}
+
+export function esPestanaAlta(v: string | undefined): v is PestanaAlta {
+  return (PESTANAS_ALTA as readonly string[]).includes(v ?? '')
+}
+
+/** Lo mínimo que hace falta de un proceso para repartirlo en las pestañas de Altas. */
+export interface AltaClasificable {
+  tipo: 'onboarding' | 'offboarding'
+  estadoReal: EstadoProceso
+  /** Días hasta el ingreso (negativo si ya pasó); null si no tiene fecha. */
+  diasRestantes: number | null
+  /** Fecha o timestamp ISO del cierre; null si sigue abierto. */
+  cerrado_el: string | null
+}
+
+/** Una alta que entra en 14 días o menos (o que ya debió entrar) va en «Entra pronto». */
+const DIAS_ENTRA_PRONTO = 14
+/** «Cerradas» muestra por defecto solo lo cerrado en los últimos 90 días. */
+const DIAS_VENTANA_CERRADAS = 90
+
+/**
+ * Las altas repartidas en tres pestañas: lo que entra pronto, lo que sigue en curso y lo cerrado.
+ *
+ * Las bajas (`offboarding`) no entran en ninguna. «Entra pronto» no mira cuántas tareas faltan: una
+ * alta a punto de ingresar con todo listo sigue ahí hasta que se cierre. Orden: por `diasRestantes`
+ * ascendente con `null` al final; en «Cerradas», la más reciente primero. Sin `new Date()`: la
+ * fecha de referencia entra por parámetro.
+ */
+export function agruparAltas<T extends AltaClasificable>(
+  altas: readonly T[],
+  hoy: string,
+  verTodas = false,
+): Record<PestanaAlta, T[]> {
+  const delTipo = altas.filter(a => a.tipo === 'onboarding')
+  const abierta = (a: T) => a.estadoReal === 'abierto' || a.estadoReal === 'bloqueado'
+
+  const porDias = (a: T, b: T) =>
+    a.diasRestantes === b.diasRestantes ? 0
+      : a.diasRestantes === null ? 1
+      : b.diasRestantes === null ? -1
+      : a.diasRestantes - b.diasRestantes
+
+  const diasDesdeCierre = (a: T) => -(diasHastaObjetivo(a.cerrado_el?.slice(0, 10) ?? null, hoy) ?? Number.NEGATIVE_INFINITY)
+
+  return {
+    entra_pronto: delTipo
+      .filter(a => abierta(a) && a.diasRestantes !== null && a.diasRestantes <= DIAS_ENTRA_PRONTO)
+      .sort(porDias),
+    en_curso: delTipo
+      .filter(a => abierta(a) && (a.diasRestantes === null || a.diasRestantes > DIAS_ENTRA_PRONTO))
+      .sort(porDias),
+    cerradas: delTipo
+      .filter(a => !abierta(a) && (verTodas || diasDesdeCierre(a) <= DIAS_VENTANA_CERRADAS))
+      // Más reciente primero: menos días desde el cierre. Sin fecha de cierre, al final.
+      .sort((a, b) => (diasDesdeCierre(a) === diasDesdeCierre(b) ? 0 : diasDesdeCierre(a) < diasDesdeCierre(b) ? -1 : 1)),
+  }
+}
+
+/** Qué pantalla de procesos toca: pestaña resaltada, lista a mostrar y su etiqueta. */
+export interface VistaProcesos {
+  /** Pestaña resaltada; null cuando se llegó con un filtro heredado que no tiene pestaña. */
+  activa: PestanaAlta | 'bajas' | null
+  /** Filtro heredado cuya lista se muestra; null cuando se muestra una pestaña de Altas. */
+  filtro: FiltroProceso | null
+  /** Si «Cerradas» incluye las de hace más de 90 días. */
+  verTodas: boolean
+  etiqueta: string
+}
+
+/**
+ * Resuelve `?pestana=` y `?ver=` en una sola vista. Pura: no lee la URL ni la fecha.
+ *
+ * `pestana` gana sobre `ver`. `?ver=todas` no es un filtro heredado: solo ensancha «Cerradas».
+ * Los `?ver=` heredados (en_curso, ingresos, salidas, bloqueados, cerrados, todos) siguen
+ * resolviendo para que los enlaces viejos no se rompan; `salidas` resalta «Bajas», los demás
+ * ninguna pestaña. Cualquier otro valor cae en el predeterminado: «Entra pronto» si tiene filas,
+ * si no «En curso».
+ */
+export function resolverVista(
+  { ver, pestana, entraProntoCuenta }: { ver?: string; pestana?: string; entraProntoCuenta: number },
+): VistaProcesos {
+  const verTodas = ver === 'todas'
+  if (esPestanaAlta(pestana)) {
+    return { activa: pestana, filtro: null, verTodas, etiqueta: ETIQUETA_PESTANA_ALTA[pestana] }
+  }
+  if (esFiltroProceso(ver)) {
+    return { activa: ver === 'salidas' ? 'bajas' : null, filtro: ver, verTodas: false, etiqueta: ETIQUETA_FILTRO[ver] }
+  }
+  const predeterminada: PestanaAlta = entraProntoCuenta > 0 ? 'entra_pronto' : 'en_curso'
+  return { activa: predeterminada, filtro: null, verTodas, etiqueta: ETIQUETA_PESTANA_ALTA[predeterminada] }
 }
