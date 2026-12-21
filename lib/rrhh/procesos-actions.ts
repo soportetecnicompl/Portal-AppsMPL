@@ -8,11 +8,11 @@ import { requireRrhhPerms } from './guard'
 import { mensajeSinFilas } from '@/lib/empresas/escritura'
 import type { Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
-import { bloqueos, puedeCerrar, resolverTareas } from './procesos'
+import { bloqueos, faltanPorCarril, puedeCerrar, resolverTareas } from './procesos'
 import {
   getPlantilla, getProceso, getProcesoAbierto, getRealidad, getTareas, type Proceso,
 } from './procesos-server'
-import { avisarOnboardingARrhh } from './avisos-server'
+import { avisarFechaDeProcesoAIt, avisarOnboardingARrhh } from './avisos-server'
 import { getSupabase } from '@/lib/supabase/server'
 import { getPortalUserByEmail, getPortalUsers } from '@/lib/portal-admin/queries'
 import { quitariaElUltimoSuperAdmin, MENSAJE_ULTIMO_SUPER_ADMIN } from '@/lib/portal-admin/super-admin'
@@ -255,9 +255,90 @@ export async function iniciarProceso(
   // Los tickets de IT salen solos, con o sin fecha: IT no debería depender de que RRHH recuerde un
   // botón. Un fallo es un aviso, no un error: el proceso y su checklist ya existen.
   if (tipo === 'onboarding') avisos.push(...await ticketsDelOnboarding(id))
+  // A IT también se le avisa de la fecha: es con la que ordena su cola. Best-effort, nunca falla el alta.
+  if (tipo === 'onboarding') await avisarFechaAIt(ambito, id, colaborador.empresaId, employeeId, fechaObjetivo)
 
   revalidar()
   return { ok: true, id, yaExistia: false, avisos }
+}
+
+/**
+ * Le avisa a IT que un onboarding empezó o cambió de fecha. Solo si a IT le quedan tareas pendientes.
+ *
+ * «Pendiente» lo decide el motor (`resolverTareas`), nunca la columna `completada`: en las tareas de
+ * IT (ticket, derivada) esa columna es siempre false, porque su estado sale del ticket o del
+ * inventario. Quien ya tiene `faltan.it` calculado (`getProceso`) lo pasa en `faltanIt` y se evita
+ * releer; si no, se calcula aquí con las tareas y la realidad.
+ *
+ * Best-effort y NUNCA lanza ni falla la acción: el proceso y su fecha ya están guardados. El fallo se
+ * registra (sin datos de la persona) y nada más.
+ */
+async function avisarFechaAIt(
+  ambito: Ambito, procesoId: string, empresaId: string, employeeId: string, fechaObjetivo: string | null,
+  faltanIt?: number,
+): Promise<void> {
+  if (!fechaObjetivo) return
+  try {
+    const db = clienteConAmbito(ambito)
+    const [pendientesIt, { data }] = await Promise.all([
+      faltanIt !== undefined
+        ? Promise.resolve(faltanIt)
+        : Promise.all([getTareas(ambito, procesoId), getRealidad(ambito, employeeId)])
+            .then(([tareas, realidad]) => faltanPorCarril(resolverTareas(tareas, realidad)).it),
+      db.tabla('employees', 'first_name,last_name').eq('id', employeeId).maybeSingle(),
+    ])
+    // Solo si a IT todavía le queda algo por hacer: avisarle la fecha a quien ya terminó es ruido.
+    if (pendientesIt === 0) return
+    const fila = data as { first_name: string; last_name: string } | null
+    const aviso = await avisarFechaDeProcesoAIt({
+      empresaId,
+      colaborador: fila ? `${fila.first_name} ${fila.last_name}`.trim() : 'Un colaborador',
+      fechaObjetivo,
+    })
+    if ('error' in aviso) console.error('[rrhh] el aviso a IT de la fecha del proceso no salió')
+  } catch {
+    console.error('[rrhh] no se pudo avisar a IT de la fecha del proceso')
+  }
+}
+
+/**
+ * Cambia la fecha de ingreso (o salida) de un proceso abierto y, si es un onboarding con tareas de
+ * IT, le avisa a IT. La fecha vacía no se admite: quitarla dejaría al proceso sin plazo y sin avisos.
+ */
+export async function cambiarFechaProceso(procesoId: string, fechaObjetivo: string): Promise<Resultado> {
+  const { perms, alcance, ambito } = await requireRrhhPerms()
+  if (!perms.canEdit) return { ok: false, error: 'No tienes permiso para cambiar la fecha del proceso' }
+
+  const fecha = fechaObjetivo.trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || Number.isNaN(Date.parse(`${fecha}T00:00:00Z`))) {
+    return { ok: false, error: 'Escribe una fecha válida (AAAA-MM-DD)' }
+  }
+
+  const proceso = await getProceso(alcance, ambito, procesoId, fechaEnHonduras())
+  if (!proceso) return { ok: false, error: 'El proceso no existe o está fuera de tu alcance' }
+  if (proceso.estadoReal === 'completado' || proceso.estadoReal === 'cancelado') {
+    return { ok: false, error: 'Un proceso cerrado no cambia de fecha' }
+  }
+  if (proceso.fecha_objetivo === fecha) return { ok: true }
+
+  const error = await clienteConAmbito(ambito).escribir(
+    'rrhh_procesos', procesoId, { fecha_objetivo: fecha }, 'El proceso',
+  )
+  if (error) return { ok: false, error: `No se pudo cambiar la fecha: ${error}` }
+
+  // Bitácora, como en `iniciarProceso`: best-effort, el cambio ya se guardó.
+  const { error: errorLog } = await clienteConAmbito(ambito).insertarEnEmpresa('activity_log', proceso.empresaId, {
+    type: proceso.tipo,
+    description: `Fecha objetivo cambiada de ${proceso.fecha_objetivo ?? 'sin fecha'} a ${fecha}`,
+    employee_id: proceso.employee_id,
+  })
+  if (errorLog) console.error('[rrhh] no se pudo registrar la actividad', errorLog)
+
+  if (proceso.tipo === 'onboarding') {
+    await avisarFechaAIt(ambito, procesoId, proceso.empresaId, proceso.employee_id, fecha, proceso.faltan.it)
+  }
+  revalidar()
+  return { ok: true }
 }
 
 // ── Materializar los tickets del carril de IT ───────────────────────────────────

@@ -654,10 +654,28 @@ describe('agruparAltas', () => {
       alta('r', 'completado', null, '2026-12-01T10:00:00Z'),
       alta('l', 'cancelado', null, '2026-09-16'),
       alta('v', 'completado', null, '2026-09-15'),
-      alta('s', 'completado', null, null),
+      alta('s', 'cancelado', null, null),
     ]
     expect(ids(agruparAltas(lista, HOY).cerradas)).toEqual(['r', 'l'])
     expect(ids(agruparAltas(lista, HOY, true).cerradas)).toEqual(['r', 'l', 'v', 's'])
+  })
+
+  it('una alta con todo listo pero sin cerrar sigue abierta: espera el botón Cerrar de RRHH', () => {
+    const g = agruparAltas([
+      alta('vencida', 'completado', -2),
+      alta('lejana', 'completado', 30),
+      alta('sinfecha', 'completado', null),
+      alta('cerrada', 'completado', 5, '2026-12-10'),
+    ], HOY)
+    expect(ids(g.entra_pronto)).toEqual(['vencida'])
+    expect(ids(g.en_curso)).toEqual(['lejana', 'sinfecha'])
+    expect(ids(g.cerradas)).toEqual(['cerrada'])
+    expect(ids(agruparAltas([alta('vencida', 'completado', -2)], HOY, true).cerradas)).toEqual([])
+  })
+
+  it('una cancelada sin fecha de cierre no aparece como abierta', () => {
+    const g = agruparAltas([alta('x', 'cancelado', -2, null)], HOY)
+    expect(PESTANAS_ALTA.flatMap(p => g[p])).toEqual([])
   })
 
   it('cerradas: la más reciente primero', () => {

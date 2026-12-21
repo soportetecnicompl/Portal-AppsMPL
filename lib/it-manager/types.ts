@@ -59,8 +59,7 @@ export interface Employee {
   /**
    * Capa organizacional que aporta el Incremento 0 de RRHH. Se declaran REQUERIDAS a
    * propósito, aunque en la base sean nulables: así el compilador marca los sitios que crean
-   * empleados y obliga a decidir el valor. Sin eso, el único formulario que TypeScript
-   * defiende (el literal de onboarding-wizard.tsx) las omitiría en silencio.
+   * empleados y obliga a decidir el valor. Sin eso, esos sitios las omitirían en silencio.
    *
    * `status` se conserva intacto y NO se deriva de `estado_laboral`: el <select> de
    * employees-view.tsx lo escribe directo, y dos escritores sobre la misma columna se pisan.

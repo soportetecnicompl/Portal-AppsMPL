@@ -2,7 +2,7 @@ import { fechaEnHonduras } from '@/lib/fechas'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import {
-  correrAvisosDeVencimiento, correrRecordatoriosDeFirma,
+  correrAvisosDeVencimiento, correrRecordatoriosDeFirma, correrAvisosDePlazoDeProcesos,
 } from '@/lib/rrhh/avisos-server'
 import { mezclarRondasVencidas } from '@/lib/rrhh/pulse/mezcla-server'
 import { purgarNotificacionesLeidas } from '@/lib/rrhh/notificaciones-server'
@@ -15,7 +15,7 @@ import {
 /**
  * El disparador automático de los avisos diarios del módulo.
  *
- * Hoy son cinco trabajos, en este orden:
+ * Hoy son seis trabajos, en este orden:
  *  1. el aviso de vencimiento de vacaciones;
  *  2. el recordatorio de las evaluaciones enviadas sin firmar (apagado, devuelve ceros, mientras
  *     `EVALUACIONES_ANTERIORES_SOLO_LECTURA` sea `true`: nadie puede firmar el flujo anterior);
@@ -24,6 +24,10 @@ import {
  *  4. la purga de las notificaciones leídas de más de 90 días;
  *  5. los avisos genéricos de casos que dejó quien reporta (un caso nuevo, una respuesta): se avisan
  *     una vez al día y no al momento para que la hora del aviso no delate la del reporte (Ruling 4).
+ *
+ *  6. los avisos de plazo de los onboardings abiertos (faltan 1 a 3 días, o ingresa hoy, con tareas
+ *     obligatorias sin hacer): un correo al carril (RRHH o IT) con pendientes, una vez por día y
+ *     proceso (reserva en `rrhh_avisos_enviados`). Ver docs/operacion/avisos-de-plazo-onboarding.md.
  *
  * Van en UN endpoint y no en cinco porque el plan de Vercel limita cuántos crons se pueden
  * declarar, y porque todos corren a la misma hora: partirlos gastaría cupos para no ganar nada. La
@@ -47,6 +51,7 @@ export const dynamic = 'force-dynamic'
 
 const PURGA_FALLO = 'La purga de notificaciones falló'
 const CASOS_FALLO = 'Los avisos de casos fallaron'
+const PLAZOS_FALLO = 'Los avisos de plazo de los procesos fallaron'
 
 export async function GET(request: Request) {
   const secreto = process.env.CRON_SECRET?.trim()
@@ -152,9 +157,20 @@ export async function GET(request: Request) {
     casos = { error: CASOS_FALLO }
   }
 
-  if (!avisos.ok) return NextResponse.json({ error: avisos.error, mezcla, notificaciones, casos }, { status: 500 })
+  // Sexto paso: los avisos de plazo de los onboardings. Envuelto como los anteriores: su fallo no
+  // cambia el estado de la respuesta y el cuerpo lleva un texto genérico (el detalle, a lo sumo la
+  // etapa, va al log por `registrarFallo`). El resultado no lleva nombres ni correos.
+  let plazos: Awaited<ReturnType<typeof correrAvisosDePlazoDeProcesos>> | { error: string }
+  try {
+    plazos = await correrAvisosDePlazoDeProcesos(hoy, null)
+  } catch {
+    registrarFallo('corrida')
+    plazos = { error: PLAZOS_FALLO }
+  }
+
+  if (!avisos.ok) return NextResponse.json({ error: avisos.error, mezcla, notificaciones, casos, plazos }, { status: 500 })
   return NextResponse.json({
-    hoy, vencimientos: avisos.vencimientos, firmas: avisos.firmas, mezcla, notificaciones, casos,
+    hoy, vencimientos: avisos.vencimientos, firmas: avisos.firmas, mezcla, notificaciones, casos, plazos,
   })
 }
 

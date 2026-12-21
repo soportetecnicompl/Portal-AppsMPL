@@ -432,7 +432,10 @@ vi.mock('./guard', async () => {
   }
 })
 const copiaRrhh = vi.hoisted(() => ({ resultado: { ok: true } as { ok: true } | { error: string } }))
-vi.mock('./avisos-server', () => ({ avisarOnboardingARrhh: async () => copiaRrhh.resultado }))
+vi.mock('./avisos-server', () => ({
+  avisarOnboardingARrhh: async () => copiaRrhh.resultado,
+  avisarFechaDeProcesoAIt: async () => ({ enviados: 0 }),
+}))
 // La solicitud de firma la crea `crearSolicitudFirma` (probada en lib/firma/actions.test.ts): acá se
 // afirma CÓMO la llama `iniciarProceso` y qué hace con su respuesta.
 const firma = vi.hoisted(() => ({ crear: vi.fn() }))

@@ -257,7 +257,7 @@ supabase/migrations/reverso-20261215000000_portal_modulos.sql
 
 La migración `20261216000000_rrhh_onboarding_soportes.sql` agrega `dato_requerido` (plantilla y tarea) y
 `valor` (tarea), suelta las dos restricciones «una derivada es del carril IT» y resiembra cuatro pasos
-de RRHH del onboarding (se corre solo después de desplegar el código que conoce `expediente_completo`). El reverso las restaura tal cual estaban y devuelve esos pasos a `declarativa`.
+de RRHH del onboarding (se corre ANTES de desplegar el código de la reforma, PR 182 en adelante: el código nuevo lee estas columnas). El reverso las restaura tal cual estaban y devuelve esos pasos a `declarativa`.
 Ojo: borra la columna `valor`, donde IT anota cuentas de correo y accesos; el propio archivo trae el
 `select` para respaldarla antes.
 
