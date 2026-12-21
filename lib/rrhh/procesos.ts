@@ -626,7 +626,7 @@ const DIAS_VENTANA_CERRADAS = 90
  * Las altas repartidas en tres pestañas: lo que entra pronto, lo que sigue en curso y lo cerrado.
  *
  * Las bajas (`offboarding`) no entran en ninguna. «Entra pronto» no mira cuántas tareas faltan: una
- * alta a punto de ingresar con todo listo sigue ahí hasta que se cierre. Orden: por `diasRestantes`
+ * alta a punto de ingresar con todo listo sigue ahí hasta que se cierre (`cerrado_el` null). Orden: por `diasRestantes`
  * ascendente con `null` al final; en «Cerradas», la más reciente primero. Sin `new Date()`: la
  * fecha de referencia entra por parámetro.
  */
@@ -636,7 +636,12 @@ export function agruparAltas<T extends AltaClasificable>(
   verTodas = false,
 ): Record<PestanaAlta, T[]> {
   const delTipo = altas.filter(a => a.tipo === 'onboarding')
-  const abierta = (a: T) => a.estadoReal === 'abierto' || a.estadoReal === 'bloqueado'
+  // Abierta = RRHH aún no la cerró. Un proceso con todo hecho deriva `completado` mientras
+  // `cerrado_el` sigue null: espera el botón Cerrar y debe seguir visible (con «Todo listo para
+  // cerrar»), no esconderse en «Cerradas». Cerrar y cancelar fijan `cerrado_el`.
+  const abierta = (a: T) =>
+    a.estadoReal === 'abierto' || a.estadoReal === 'bloqueado'
+    || (a.estadoReal === 'completado' && a.cerrado_el === null)
 
   const porDias = (a: T, b: T) =>
     a.diasRestantes === b.diasRestantes ? 0
