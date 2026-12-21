@@ -6,7 +6,7 @@ import { validarCorreoPersonal } from './correo-personal'
 import { empresaDelColaborador } from './empresa-del-colaborador'
 import { requireRrhhPerms } from './guard'
 import { mensajeSinFilas } from '@/lib/empresas/escritura'
-import type { Ambito } from '@/lib/empresas/ambito'
+import { motivoSinEmpresaActiva, type Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { bloqueos, faltanPorCarril, puedeCerrar, resolverTareas } from './procesos'
 import {
@@ -313,6 +313,9 @@ export async function cambiarFechaProceso(procesoId: string, fechaObjetivo: stri
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || Number.isNaN(Date.parse(`${fecha}T00:00:00Z`))) {
     return { ok: false, error: 'Escribe una fecha válida (AAAA-MM-DD)' }
   }
+  // El consolidado es de solo lectura: la pantalla no ofrece el cambio, y el servidor tampoco lo acepta.
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
 
   const proceso = await getProceso(alcance, ambito, procesoId, fechaEnHonduras())
   if (!proceso) return { ok: false, error: 'El proceso no existe o está fuera de tu alcance' }
