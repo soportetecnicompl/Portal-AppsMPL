@@ -203,7 +203,7 @@ describe('iniciarProceso y el aviso de la fecha a IT', () => {
   beforeEach(() => {
     srv.getProcesoAbierto.mockResolvedValue(null)
     srv.getPlantilla.mockResolvedValue([])
-    srv.getRealidad.mockResolvedValue({})
+    srv.getRealidad.mockResolvedValue(SIN_NADA)
     // Lectura del correo corporativo del colaborador (y luego su nombre, ambas por `tabla`).
     db.tabla.mockImplementation((_t: string, cols: string) =>
       cols === 'email'
