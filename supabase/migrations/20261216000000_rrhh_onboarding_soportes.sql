@@ -5,10 +5,14 @@
 --
 -- ============================================================
 -- ORDEN DE DESPLIEGUE — LEER ANTES DE CORRER
--- Esta migración se corre SOLO DESPUÉS de desplegar el código que conoce la clave derivada
--- `expediente_completo`. Si se corre antes, los procesos nuevos reciben un paso que el motor no
--- sabe comprobar y queda pendiente para siempre. Orden: deploy del código, luego esta migración
--- y su verificador.
+-- Corre ANTES de desplegar el código de la reforma (PR 182 en adelante): el código nuevo lee estas
+-- columnas (`dato_requerido`, `valor`). Si el código sale primero, PostgREST falla con 42703 y se
+-- caen la lista de procesos, las fichas, el detalle y las páginas de IT. Esta migración solo AGREGA
+-- columnas y relaja restricciones, y el código viejo no las lee: correrla antes es seguro.
+-- Orden: esta migración y su verificador, luego el merge/deploy del código.
+-- Ventana entre ambos: un proceso creado en ese lapso recibe `expediente_completo` como paso derivado
+-- de RRHH que el código viejo reporta «no comprobable»; solo bloquea el cierre de ese proceso hasta
+-- que llegue el código.
 -- ============================================================
 --
 -- Idempotente. Se corre a mano en el SQL Editor de Supabase. Reverso: reverso-20261216-rrhh-onboarding-soportes.sql.
