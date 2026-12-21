@@ -272,8 +272,9 @@ describe('los procesos de aviso reciben ámbito', () => {
   it('los dos lo llevan en la firma, y nulo es un valor explícito', () => {
     // Obligatorio-pero-anulable y no opcional: así el único camino sin filtro es un `null`
     // ESCRITO en el llamador, visible en la revisión, en vez de un argumento olvidado.
-    // Los dos procesos y `ambitoDeLaCorrida`, que resuelve el `null` del cron.
-    expect(FUENTES.avisosServidor.match(/ambito: Ambito \| null/g) ?? []).toHaveLength(3)
+    // Los dos procesos, los avisos de plazo de los onboardings y `ambitoDeLaCorrida`, que resuelve el
+    // `null` del cron.
+    expect(FUENTES.avisosServidor.match(/ambito: Ambito \| null/g) ?? []).toHaveLength(4)
     // `getSaldosDelPadron` ya no admite `null`: su ámbito es obligatorio.
     expect(FUENTES.saldo).not.toContain('ambito: Ambito | null')
   })
