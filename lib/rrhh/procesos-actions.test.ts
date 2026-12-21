@@ -24,6 +24,14 @@ describe('las acciones de procesos', () => {
     return fuente.slice(i, j === -1 ? undefined : j)
   }
 
+  /** Una función NO exportada (`crearTicketsPendientes`): llega hasta la siguiente declaración de nivel superior. */
+  function bloqueInterno(nombre: string): string {
+    const i = fuente.indexOf(`\nasync function ${nombre}`)
+    expect(i, `no existe la función ${nombre}`).toBeGreaterThan(-1)
+    const j = fuente.indexOf('\nexport async function ', i + 1)
+    return fuente.slice(i, j === -1 ? undefined : j)
+  }
+
   /** Solo el código: los comentarios explican las decisiones y no cuentan como implementación. */
   function codigo(texto: string): string {
     return texto.split('\n')
@@ -157,7 +165,7 @@ describe('las acciones de procesos', () => {
    * inmediatamente después, tarea por tarea, dentro del mismo bucle.
    */
   it('materializar escribe ticket_id dentro del bucle, no al final', () => {
-    const c = codigo(bloque('materializarTickets'))
+    const c = codigo(bloqueInterno('crearTicketsPendientes'))
     const bucle = c.indexOf('for (const t of pendientes)')
     expect(bucle).toBeGreaterThan(-1)
     const cuerpo = c.slice(bucle)
@@ -174,14 +182,14 @@ describe('las acciones de procesos', () => {
 
   /** Un `type` nuevo dejaría estos tickets fuera de los filtros y tableros que IT usa hoy. */
   it('los tickets usan los type que ya existen, sin inventar uno nuevo', () => {
-    const c = codigo(bloque('materializarTickets'))
+    const c = codigo(bloqueInterno('crearTicketsPendientes'))
     expect(c).toContain("t.ticket_type || 'acceso'")
     expect(c).not.toMatch(/type:\s*'onboarding'/)
     expect(c).not.toMatch(/type:\s*'offboarding'/)
   })
 
   it('el título del ticket lleva la persona y la descripción la fecha objetivo', () => {
-    const c = codigo(bloque('materializarTickets'))
+    const c = codigo(bloqueInterno('crearTicketsPendientes'))
     expect(c).toContain('proceso.colaborador')
     expect(c).toContain('cuando')
   })
@@ -260,10 +268,13 @@ describe('las acciones de procesos', () => {
 
   /** El alcance también se comprueba al escribir, no solo al leer. */
   it('las acciones sobre un proceso existente lo resuelven con alcance', () => {
-    for (const nombre of ['materializarTickets', 'cerrarProceso', 'cancelarProceso']) {
+    for (const nombre of ['cerrarProceso', 'cancelarProceso']) {
       const c = codigo(bloque(nombre))
       expect(c, `${nombre} no resuelve el proceso con alcance`).toContain('getProceso(alcance,')
     }
+    // materializarTickets delega en crearTicketsPendientes, que es quien resuelve el proceso.
+    expect(codigo(bloque('materializarTickets'))).toContain('crearTicketsPendientes(procesoId)')
+    expect(codigo(bloqueInterno('crearTicketsPendientes'))).toContain('getProceso(alcance,')
     expect(codigo(bloque('iniciarProceso'))).toContain('alcanzaA(alcance, employeeId)')
   })
 })
@@ -420,7 +431,8 @@ vi.mock('./guard', async () => {
     miColaboradorId: async () => null,
   }
 })
-vi.mock('./avisos-server', () => ({ avisarOnboardingARrhh: async () => ({ ok: true }) }))
+const copiaRrhh = vi.hoisted(() => ({ resultado: { ok: true } as { ok: true } | { error: string } }))
+vi.mock('./avisos-server', () => ({ avisarOnboardingARrhh: async () => copiaRrhh.resultado }))
 // La solicitud de firma la crea `crearSolicitudFirma` (probada en lib/firma/actions.test.ts): acá se
 // afirma CÓMO la llama `iniciarProceso` y qué hace con su respuesta.
 const firma = vi.hoisted(() => ({ crear: vi.fn() }))
@@ -428,7 +440,7 @@ vi.mock('@/lib/firma/actions', () => ({ crearSolicitudFirma: (...a: unknown[]) =
 
 describe('subida y firma no se marcan a mano', async () => {
   const { doble } = await import('./pulse/doble-supabase')
-  const { completarTarea, iniciarProceso } = await import('./procesos-actions')
+  const { completarTarea, iniciarProceso, materializarTickets } = await import('./procesos-actions')
   const { getRealidad, getProcesosAbiertosParaIt } = await import('./procesos-server')
   const { ambitoUna } = await import('@/lib/empresas/ambito')
 
@@ -682,9 +694,43 @@ describe('subida y firma no se marcan a mano', async () => {
       for (const dato of ['0801-1990-00001', '08011990000012', 'Banpais', '21-000-123', 'Luisa', '9999-0000']) {
         expect(texto).not.toContain(dato)
       }
-      for (const nombre of ['expediente_completo', 'alta_ihss', 'expedienteCompleto', 'tareas', 'realidad']) {
+      for (const nombre of ['expediente_completo', 'alta_ihss', 'expedienteCompleto', '"tareas"', 'realidad']) {
         expect(texto).not.toContain(nombre)
       }
+      // La tarjeta de IT lleva solo la tarea de IT, con su forma exacta.
+      expect(r[0]!.tareasIt).toEqual([{
+        id: 't-eq', clave: 'equipo_asignado', titulo: 'equipo_asignado', clase: 'derivada',
+        estado: 'pendiente', comprobacion: expect.any(String), ticket_numero: null, valor: '',
+      }])
+    })
+
+    it('tareasIt trae número de ticket y el valor solo si la tarea está completada', async () => {
+      doble.lecturas.set('rrhh_procesos', {
+        data: [{
+          id: 'proc-1', employee_id: PERSONA, tipo: 'onboarding', fecha_objetivo: null,
+          empleado: { first_name: 'Ana', last_name: 'Pérez', sede: 'SPS' },
+        }],
+        error: null,
+      })
+      doble.lecturas.set('rrhh_proceso_tareas', {
+        data: [
+          { ...tarea('t-co', 'it', 'correo_creado', 'ticket'), orden: 1, ticket_id: 'tk-1', valor: 'ana@mpl.hn',
+            ticket: { status: 'resuelto', number: 41 } },
+          { ...tarea('t-ac', 'it', 'accesos_sistemas', 'ticket'), orden: 2, ticket_id: 'tk-2', valor: 'borrador',
+            ticket: { status: 'abierto', number: 42 } },
+        ],
+        error: null,
+      })
+      doble.lecturas.set('employees', { data: [{ id: PERSONA }], error: null })
+      doble.lecturas.set('rrhh_expediente', { data: [{}], error: null })
+      const [r] = await getProcesosAbiertosParaIt(ambitoUna('emp-mpl'), '2026-12-15')
+      expect(r!.tareasIt.map(t => [t.clave, t.estado, t.ticket_numero, t.valor])).toEqual([
+        ['correo_creado', 'completada', 41, 'ana@mpl.hn'],
+        ['accesos_sistemas', 'pendiente', 42, ''],
+      ])
+      const [lectura] = doble.de('rrhh_proceso_tareas', 'select')
+      expect(lectura!.columnas).toContain('valor')
+      expect(lectura!.columnas).not.toContain('*')
     })
   })
 
@@ -714,6 +760,8 @@ describe('subida y firma no se marcan a mano', async () => {
     })
 
     it('crea la solicitud de cada tarea de firma, ligada a su tarea', async () => {
+      // Sin tareas de ticket: el proceso recién creado se relee para los tickets y no hay nada que crear.
+      doble.colas.set('rrhh_procesos', [{ data: [], error: null }, { data: [PROCESO], error: null }])
       const r = await iniciarProceso(PERSONA, 'onboarding', null, 'ana@gmail.com')
       expect(r.ok).toBe(true)
       expect(firma.crear).toHaveBeenCalledTimes(1)
@@ -767,6 +815,128 @@ describe('subida y firma no se marcan a mano', async () => {
       const r = await iniciarProceso(PERSONA, 'offboarding', '2026-12-31')
       expect(r.ok && r.avisos).toEqual([])
       expect(firma.crear).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('iniciarProceso y los tickets automáticos', () => {
+    const tareaTicket = (id: string, ticketId: string | null) => ({
+      id, carril: 'it', clase: 'ticket', clave: `k-${id}`, titulo: `Tarea ${id}`, orden: 1, obligatoria: true,
+      bloquea_cierre: false, completada: false, completada_el: null, completada_por_email: '',
+      ticket_id: ticketId, ticket_type: 'acceso', tipo_documento: null, plantilla_firma_id: null, ticket: null,
+    })
+
+    /** Lecturas en el orden de `iniciarProceso` (nuevo): sin proceso abierto, después el proceso recién creado. */
+    function preparar(tareas: unknown[], fecha: string | null = null) {
+      copiaRrhh.resultado = { ok: true }
+      doble.lecturas.set('employees', { data: [{ empresa_id: 'emp-mpl', email: CORPORATIVO }], error: null })
+      doble.colas.set('rrhh_procesos', [
+        { data: [], error: null },
+        { data: [{ ...PROCESO, fecha_objetivo: fecha }], error: null },
+      ])
+      // asegurarChecklist y pedirFirmasDelProceso leen las tareas antes de los tickets: sin ninguna.
+      doble.colas.set('rrhh_proceso_tareas', [{ data: [], error: null }, { data: [], error: null }])
+      doble.lecturas.set('rrhh_proceso_tareas', { data: tareas, error: null })
+    }
+
+    it('crea un ticket por cada tarea de ticket sin ticket y las vincula', async () => {
+      preparar([tareaTicket('t1', null), tareaTicket('t2', null)])
+      const r = await iniciarProceso(PERSONA, 'onboarding', null, 'ana@gmail.com')
+      expect(r.ok).toBe(true)
+      expect(r.ok && r.avisos).toEqual([])
+      const tickets = doble.de('tickets', 'insert')
+      expect(tickets).toHaveLength(2)
+      expect(tickets[0]!.payload).toMatchObject({ employee_id: PERSONA, status: 'abierto', type: 'acceso' })
+      // La cola de IT queda sin asignar.
+      expect(tickets[0]!.payload).not.toHaveProperty('assigned_to')
+      expect(doble.de('rrhh_proceso_tareas', 'update').map(u => u.payload))
+        .toEqual([{ ticket_id: 'nuevo' }, { ticket_id: 'nuevo' }])
+    })
+
+    it('sin fecha_objetivo también crea y el ticket dice «Sin fecha de ingreso definida»', async () => {
+      preparar([tareaTicket('t1', null)], null)
+      await iniciarProceso(PERSONA, 'onboarding', null, 'ana@gmail.com')
+      const [t] = doble.de('tickets', 'insert')
+      expect((t!.payload as { description: string }).description).toContain('Sin fecha de ingreso definida')
+    })
+
+    it('con fecha_objetivo el ticket la lleva escrita', async () => {
+      preparar([tareaTicket('t1', null)], '2027-01-10')
+      await iniciarProceso(PERSONA, 'onboarding', '2027-01-10', 'ana@gmail.com')
+      const [t] = doble.de('tickets', 'insert')
+      expect((t!.payload as { description: string }).description).toContain('Ingreso: 2027-01-10')
+    })
+
+    it('repetir la llamada no duplica: las tareas que ya tienen ticket no se tocan', async () => {
+      preparar([tareaTicket('t1', 'tk-1'), tareaTicket('t2', 'tk-manual')])
+      const r = await iniciarProceso(PERSONA, 'onboarding', null, 'ana@gmail.com')
+      expect(r.ok).toBe(true)
+      expect(doble.de('tickets', 'insert')).toEqual([])
+      expect(doble.de('rrhh_proceso_tareas', 'update')).toEqual([])
+    })
+
+    it('una tarea con ticket manual no se toca y las demás sí se crean', async () => {
+      preparar([tareaTicket('t1', 'tk-manual'), tareaTicket('t2', null)])
+      await iniciarProceso(PERSONA, 'onboarding', null, 'ana@gmail.com')
+      expect(doble.de('tickets', 'insert')).toHaveLength(1)
+      expect(doble.de('rrhh_proceso_tareas', 'update')).toHaveLength(1)
+      expect(doble.de('rrhh_proceso_tareas', 'update')[0]!.filtros).toContain('eq:id=t2')
+    })
+
+    it('si los tickets fallan el proceso queda creado y avisos lo dice', async () => {
+      preparar([tareaTicket('t1', null)])
+      doble.escrituras.set('tickets', { data: null, error: { message: 'boom' } })
+      const r = await iniciarProceso(PERSONA, 'onboarding', null, 'ana@gmail.com')
+      expect(r.ok).toBe(true)
+      expect(doble.de('rrhh_procesos', 'insert')).toHaveLength(1)
+      expect(r.ok && r.avisos.join(' ')).toContain('Los tickets de IT no se crearon')
+    })
+
+    it('el vínculo se escribe condicionado a ticket_id vacío', async () => {
+      preparar([tareaTicket('t1', null)])
+      await iniciarProceso(PERSONA, 'onboarding', null, 'ana@gmail.com')
+      const [vinculo] = doble.de('rrhh_proceso_tareas', 'update')
+      expect(vinculo!.filtros).toEqual(expect.arrayContaining(['eq:id=t1', 'is:ticket_id=null']))
+    })
+
+    it('si pierde la carrera (cero filas) cancela su ticket sobrante y no toca el vínculo del ganador', async () => {
+      preparar([tareaTicket('t1', null), tareaTicket('t2', null)])
+      // Otra ejecución vinculó las tareas primero: el update condicionado no afecta ninguna fila.
+      doble.escrituras.set('rrhh_proceso_tareas', { data: [], error: null })
+      const r = await iniciarProceso(PERSONA, 'onboarding', null, 'ana@gmail.com')
+      expect(r.ok).toBe(true)
+      expect(r.ok && r.avisos).toEqual([])
+      // Cada tarea intentó vincular una sola vez y solo con la condición: nunca pisó el ticket_id.
+      const vinculos = doble.de('rrhh_proceso_tareas', 'update')
+      expect(vinculos).toHaveLength(2)
+      for (const v of vinculos) expect(v.filtros).toContain('is:ticket_id=null')
+      // Los dos tickets creados se cancelan (el bucle sigue tras el primero) y ninguno se borra.
+      const cancelaciones = doble.de('tickets', 'update')
+      expect(cancelaciones.map(c => c.payload)).toEqual([{ status: 'cancelado' }, { status: 'cancelado' }])
+      expect(doble.de('tickets', 'delete')).toEqual([])
+    })
+
+    it('el fallo de la copia a RRHH no se muestra en avisos en el camino automático', async () => {
+      preparar([tareaTicket('t1', null)])
+      copiaRrhh.resultado = { error: 'dominio sin verificar' }
+      const r = await iniciarProceso(PERSONA, 'onboarding', null, 'ana@gmail.com')
+      expect(r.ok).toBe(true)
+      expect(r.ok && r.avisos).toEqual([])
+      expect(doble.de('tickets', 'insert')).toHaveLength(1)
+    })
+
+    it('el botón manual sí devuelve el aviso de la copia a RRHH', async () => {
+      preparar([tareaTicket('t1', null)])
+      copiaRrhh.resultado = { error: 'dominio sin verificar' }
+      doble.colas.delete('rrhh_proceso_tareas')
+      doble.colas.set('rrhh_procesos', [{ data: [PROCESO], error: null }])
+      const r = await materializarTickets(PROCESO.id)
+      expect(r.ok && r.avisoRrhh).toBe('dominio sin verificar')
+    })
+
+    it('un offboarding no crea tickets al iniciarse', async () => {
+      preparar([tareaTicket('t1', null)])
+      await iniciarProceso(PERSONA, 'offboarding', '2026-12-31')
+      expect(doble.de('tickets', 'insert')).toEqual([])
     })
   })
 

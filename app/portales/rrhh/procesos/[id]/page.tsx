@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { getProceso } from '@/lib/rrhh/procesos-server'
+import { asegurarTicketsDelDetalle } from '@/lib/rrhh/procesos-actions'
 import { ProcesoDetalleView } from '@/components/rrhh/proceso-detalle-view'
 
 export default async function ProcesoPage({ params }: { params: Promise<{ id: string }> }) {
@@ -10,7 +11,16 @@ export default async function ProcesoPage({ params }: { params: Promise<{ id: st
   const { perms, alcance, ambito } = await requireRrhhPerms()
   const hoy = fechaEnHonduras()
 
-  const proceso = await getProceso(alcance, ambito, id, hoy)
+  let proceso = await getProceso(alcance, ambito, id, hoy)
+  // Un onboarding abierto con tareas de ticket sin ticket se completa al abrir el detalle (la
+  // creación automática pudo fallar). Solo para quien puede abrir tickets; nunca rompe la página.
+  if (
+    proceso && perms.canTicket && proceso.tipo === 'onboarding' && proceso.estado === 'abierto' &&
+    proceso.tareas.some(t => t.clase === 'ticket' && t.ticket_id === null)
+  ) {
+    await asegurarTicketsDelDetalle(id)
+    proceso = await getProceso(alcance, ambito, id, hoy)
+  }
   // notFound y no "sin permiso": para quien está fuera de su alcance, ese proceso no existe.
   // Distinguir "no existe" de "existe y no podés verlo" filtra información.
   if (!proceso) notFound()

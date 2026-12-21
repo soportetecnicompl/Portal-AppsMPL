@@ -5,6 +5,7 @@ import { alcanzaA } from './alcance'
 import { validarCorreoPersonal } from './correo-personal'
 import { empresaDelColaborador } from './empresa-del-colaborador'
 import { requireRrhhPerms } from './guard'
+import { mensajeSinFilas } from '@/lib/empresas/escritura'
 import type { Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { bloqueos, puedeCerrar, resolverTareas } from './procesos'
@@ -19,6 +20,7 @@ import { crearSolicitudFirma } from '@/lib/firma/actions'
 import type { EstadoLaboral } from './types'
 
 const RUTA = '/portales/rrhh'
+const SUJETO_TAREA = 'La tarea'
 
 // El último de ESTADOS_LABORALES es la baja, pero se escribe el literal y se valida con
 // `satisfies`: leer «el último del ciclo de vida» en medio de un `update` obliga a ir a buscar la
@@ -206,6 +208,7 @@ export async function iniciarProceso(
     const r = await asegurarChecklist(ambito, abierto.empresa_id, abierto.id, tipo)
     if (!r.ok) return r
     const avisos = await pedirFirmasDelProceso(ambito, employeeId, abierto.id)
+    if (tipo === 'onboarding') avisos.push(...await ticketsDelOnboarding(abierto.id))
     revalidar()
     return { ok: true, id: abierto.id, yaExistia: true, avisos }
   }
@@ -249,6 +252,9 @@ export async function iniciarProceso(
 
   // Al final: el proceso, su checklist y su bitácora ya están, pase lo que pase con los correos.
   const avisos = await pedirFirmasDelProceso(ambito, employeeId, id)
+  // Los tickets de IT salen solos, con o sin fecha: IT no debería depender de que RRHH recuerde un
+  // botón. Un fallo es un aviso, no un error: el proceso y su checklist ya existen.
+  if (tipo === 'onboarding') avisos.push(...await ticketsDelOnboarding(id))
 
   revalidar()
   return { ok: true, id, yaExistia: false, avisos }
@@ -272,12 +278,34 @@ export async function iniciarProceso(
 export async function materializarTickets(
   procesoId: string,
 ): Promise<Resultado<{ creados: number; avisoRrhh?: string }>> {
-  const { email, perms, alcance, ambito } = await requireRrhhPerms()
+  const { perms } = await requireRrhhPerms()
 
   // `canTicket` es el permiso que la matriz de roles reserva para esto desde el Incremento 0.
   if (!perms.canTicket) {
     return { ok: false, error: 'No tenés permiso para abrir tickets en la cola de IT' }
   }
+
+  const r = await crearTicketsPendientes(procesoId)
+  if (r.ok) revalidar()
+  return r
+}
+
+/**
+ * Crea los tickets pendientes de un proceso. Es el cuerpo que antes vivía en `materializarTickets`,
+ * sin cambios de comportamiento para quien lo llama a mano.
+ *
+ * NO comprueba `canTicket`: lo hace cada puerta de entrada. `materializarTickets` lo exige; el
+ * camino automático corre dentro de `iniciarProceso` (que exige `canCreate`) o de
+ * `asegurarTicketsDelDetalle` (que exige `canTicket`). Sí resuelve el proceso con el alcance y el
+ * ámbito de la sesión, así que nunca toca un proceso ajeno.
+ *
+ * Tampoco revalida: se puede llamar mientras se renderiza una página, donde `revalidatePath` está
+ * prohibido; cada llamador revalida si le toca.
+ */
+async function crearTicketsPendientes(
+  procesoId: string,
+): Promise<Resultado<{ creados: number; avisoRrhh?: string }>> {
+  const { email, alcance, ambito } = await requireRrhhPerms()
 
   const hoy = fechaEnHonduras()
   const proceso = await getProceso(alcance, ambito, procesoId, hoy)
@@ -297,6 +325,7 @@ export async function materializarTickets(
     : `Sin fecha ${esAlta ? 'de ingreso' : 'de salida'} definida`
 
   let creados = 0
+  const fallos: string[] = []
   for (const t of pendientes) {
     // La empresa del ticket es la del COLABORADOR del proceso (§2 del diseño: el ticket es de
     // quien lo necesita, no de quien lo pide) — `proceso.empresaId`, ya resuelto por `getProceso`
@@ -322,28 +351,53 @@ export async function materializarTickets(
     })
 
     if (error || data.length === 0) {
-      return {
-        ok: false,
-        error: `Se crearon ${creados} de ${pendientes.length} tickets y falló "${t.titulo}": ` +
-          `${error ?? 'sin datos'}. Reintentá: los ya creados no se duplican.`,
-      }
+      fallos.push(`"${t.titulo}": ${error ?? 'sin datos'}`)
+      continue
     }
+    const ticketId = (data[0] as { id: string }).id
 
+    // ── La guarda contra la carrera ──
+    // Dos ejecuciones paralelas (doble clic, el botón justo después de la creación automática, dos
+    // personas abriendo el detalle) pueden leer la misma tarea como pendiente y crear cada una su
+    // ticket. El vínculo se escribe CONDICIONADO a `ticket_id IS NULL`: solo una gana. La que
+    // pierde (cero filas) cancela el ticket que acaba de crear —así se descartan los tickets en
+    // este repo: nunca se borran— y la tarea conserva el del ganador. Una tarea que falla no aborta
+    // las demás: sus problemas se juntan y se reportan al final.
     const errorVinculo = await db.escribir(
       'rrhh_proceso_tareas',
       t.id,
-      { ticket_id: (data[0] as { id: string }).id },
-      'La tarea',
+      { ticket_id: ticketId },
+      SUJETO_TAREA,
+      { ticket_id: null },
     )
 
-    if (errorVinculo) {
-      return {
-        ok: false,
-        error: `El ticket de "${t.titulo}" se creó pero no quedó vinculado a la tarea: ` +
-          `${errorVinculo}. Reintentá; el ticket suelto se puede cancelar en IT.`,
+    if (errorVinculo === mensajeSinFilas(SUJETO_TAREA)) {
+      const errorCancelar = await db.escribir('tickets', ticketId, { status: 'cancelado' }, 'El ticket')
+      if (errorCancelar) {
+        console.error('[rrhh] ticket huérfano tras perder la carrera', ticketId, errorCancelar)
+        fallos.push(
+          `"${t.titulo}": otro proceso la vinculó antes y el ticket sobrante no se pudo cancelar ` +
+            `(${errorCancelar}); cancélalo en IT`,
+        )
       }
+      continue
+    }
+    if (errorVinculo) {
+      fallos.push(
+        `El ticket de "${t.titulo}" se creó pero no quedó vinculado a la tarea: ${errorVinculo}; ` +
+          'el ticket suelto se puede cancelar en IT',
+      )
+      continue
     }
     creados++
+  }
+
+  if (fallos.length > 0) {
+    return {
+      ok: false,
+      error: `Se crearon ${creados} de ${pendientes.length} tickets. ${fallos.join('. ')}. ` +
+        'Reintenta: los ya creados no se duplican.',
+    }
   }
 
   // ── La copia a RRHH ──
@@ -368,8 +422,44 @@ export async function materializarTickets(
     if ('error' in aviso) avisoRrhh = aviso.error
   }
 
-  revalidar()
   return { ok: true, creados, avisoRrhh }
+}
+
+/**
+ * Reintento al abrir el detalle: si un onboarding abierto tiene tareas de ticket sin ticket (la
+ * creación automática de `iniciarProceso` falló, o es un proceso anterior a ella), se crean ahora.
+ *
+ * Solo para quien puede abrir tickets (`canTicket`): IT y los roles de solo lectura abren el detalle
+ * sin que se les cree nada. Nunca lanza: el detalle se abre igual aunque el reintento falle.
+ * No revalida (corre durante el render); la página relee el proceso después.
+ */
+export async function asegurarTicketsDelDetalle(procesoId: string): Promise<void> {
+  try {
+    const { perms, alcance, ambito } = await requireRrhhPerms()
+    if (!perms.canTicket) return
+    const proceso = await getProceso(alcance, ambito, procesoId, fechaEnHonduras())
+    if (!proceso || proceso.tipo !== 'onboarding' || proceso.estado !== 'abierto') return
+    const r = await crearTicketsPendientes(procesoId)
+    if (!r.ok) console.error('[rrhh] reintento de tickets del onboarding', r.error)
+    else if (r.avisoRrhh) console.error('[rrhh] la copia a RRHH del reintento de tickets no salió', r.avisoRrhh)
+  } catch (e) {
+    console.error('[rrhh] no se pudo reintentar la creación de tickets', e)
+  }
+}
+
+/** Crea los tickets del onboarding recién iniciado; un fallo vuelve como aviso, nunca como error. */
+async function ticketsDelOnboarding(procesoId: string): Promise<string[]> {
+  try {
+    const r = await crearTicketsPendientes(procesoId)
+    if (!r.ok) return [`Los tickets de IT no se crearon: ${r.error.replace(/\.$/, '')}. Puedes reintentarlo desde el detalle del proceso.`]
+    // La copia a RRHH es un extra: con el correo sin verificar cada onboarding la fallaría y un éxito
+    // se leería como fallo parcial. Se registra; el aviso visible queda para el botón manual.
+    if (r.avisoRrhh) console.error('[rrhh] la copia a RRHH de los tickets del onboarding no salió', r.avisoRrhh)
+    return []
+  } catch (e) {
+    console.error('[rrhh] no se pudieron crear los tickets del onboarding', e)
+    return ['Los tickets de IT no se crearon. Puedes reintentarlo desde el detalle del proceso.']
+  }
 }
 
 // ── Las tareas declarativas ─────────────────────────────────────────────────────

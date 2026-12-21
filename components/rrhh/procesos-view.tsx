@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { CircleCheck, Lock, Workflow } from 'lucide-react'
 import type { ProcesoEnLista } from '@/lib/rrhh/procesos-server'
 import type { EstadoProceso } from '@/lib/rrhh/procesos'
+import { FechaChip } from './fecha-chip'
 
 /**
  * Los procesos de alta y baja en curso. Componente de SERVIDOR: no tiene estado ni acciones.
@@ -121,27 +122,14 @@ function textoFalta(f: { rrhh: number; it: number }): string {
  * única urgencia real de esta pantalla.
  */
 function Fecha({ proceso, hoy }: { proceso: ProcesoEnLista; hoy: string }) {
-  const chip = 'text-[11px] font-medium px-2 py-0.5 rounded-full whitespace-nowrap'
-  if (!proceso.fecha_objetivo) return <span className={`${chip} bg-ink-10 text-ink-40`}>Sin fecha</span>
-
-  const d = proceso.diasRestantes
-  const cerrado = proceso.estadoReal === 'completado' || proceso.estadoReal === 'cancelado'
-  const alta = proceso.tipo === 'onboarding'
-  const verbo = alta ? 'Ingresa' : 'Sale'
-  const pasado = alta ? 'Ingresó' : 'Salió'
-
-  if (d === null || cerrado) return <span className={`${chip} bg-ink-10 text-ink-60`}>{proceso.fecha_objetivo}</span>
-  if (d < 0) {
-    const n = Math.abs(d)
-    return <span className={`${chip} bg-error-10 text-error-150`}>{pasado} hace {n} {n === 1 ? 'día' : 'días'}</span>
-  }
-  if (d === 0) return <span className={`${chip} bg-error-10 text-error-150`}>{verbo} HOY</span>
   return (
-    <span className={`${chip} ${d <= 3 ? 'bg-warning-10 text-warning-150' : 'bg-ink-10 text-ink-60'}`}>
-      {verbo} en {d} {d === 1 ? 'día' : 'días'}
-      {/* `hoy` viene del servidor: la barra no cambia porque alguien mueva el reloj de su máquina. */}
-      <span className="sr-only"> (calculado al {hoy})</span>
-    </span>
+    <FechaChip
+      fechaObjetivo={proceso.fecha_objetivo}
+      diasRestantes={proceso.diasRestantes}
+      tipo={proceso.tipo}
+      cerrado={proceso.estadoReal === 'completado' || proceso.estadoReal === 'cancelado'}
+      hoy={hoy}
+    />
   )
 }
 
