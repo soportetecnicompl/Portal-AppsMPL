@@ -265,6 +265,17 @@ Ojo: borra la columna `valor`, donde IT anota cuentas de correo y accesos; el pr
 supabase/migrations/reverso-20261216-rrhh-onboarding-soportes.sql
 ```
 
+## Onboarding: pasos extra de RRHH (`rrhh_plantilla_tareas`)
+
+La migración `20261221000000_rrhh_onboarding_pasos_extra.sql` solo agrega tres filas a la plantilla del
+onboarding (`examen_medico`, `seguro_privado` y `registro_secretaria_trabajo`, casillas de RRHH). No
+cambia columnas ni restricciones y el código no depende de ella, así que dejarla no estorba. El reverso
+borra esas tres filas de la plantilla; no toca las tareas de procesos ya creados:
+
+```
+supabase/migrations/reverso-20261221-rrhh-onboarding-pasos-extra.sql
+```
+
 ---
 
 ## Cómo sé que esto funciona
