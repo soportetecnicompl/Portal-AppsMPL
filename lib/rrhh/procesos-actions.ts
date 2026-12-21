@@ -8,7 +8,7 @@ import { requireRrhhPerms } from './guard'
 import { mensajeSinFilas } from '@/lib/empresas/escritura'
 import type { Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
-import { bloqueos, puedeCerrar, resolverTareas } from './procesos'
+import { bloqueos, faltanPorCarril, puedeCerrar, resolverTareas } from './procesos'
 import {
   getPlantilla, getProceso, getProcesoAbierto, getRealidad, getTareas, type Proceso,
 } from './procesos-server'
@@ -265,21 +265,30 @@ export async function iniciarProceso(
 /**
  * Le avisa a IT que un onboarding empezó o cambió de fecha. Solo si a IT le quedan tareas pendientes.
  *
+ * «Pendiente» lo decide el motor (`resolverTareas`), nunca la columna `completada`: en las tareas de
+ * IT (ticket, derivada) esa columna es siempre false, porque su estado sale del ticket o del
+ * inventario. Quien ya tiene `faltan.it` calculado (`getProceso`) lo pasa en `faltanIt` y se evita
+ * releer; si no, se calcula aquí con las tareas y la realidad.
+ *
  * Best-effort y NUNCA lanza ni falla la acción: el proceso y su fecha ya están guardados. El fallo se
  * registra (sin datos de la persona) y nada más.
  */
 async function avisarFechaAIt(
   ambito: Ambito, procesoId: string, empresaId: string, employeeId: string, fechaObjetivo: string | null,
+  faltanIt?: number,
 ): Promise<void> {
   if (!fechaObjetivo) return
   try {
     const db = clienteConAmbito(ambito)
-    const [tareas, { data }] = await Promise.all([
-      getTareas(ambito, procesoId),
+    const [pendientesIt, { data }] = await Promise.all([
+      faltanIt !== undefined
+        ? Promise.resolve(faltanIt)
+        : Promise.all([getTareas(ambito, procesoId), getRealidad(ambito, employeeId)])
+            .then(([tareas, realidad]) => faltanPorCarril(resolverTareas(tareas, realidad)).it),
       db.tabla('employees', 'first_name,last_name').eq('id', employeeId).maybeSingle(),
     ])
     // Solo si a IT todavía le queda algo por hacer: avisarle la fecha a quien ya terminó es ruido.
-    if (!tareas.some(t => t.carril === 'it' && !t.completada)) return
+    if (pendientesIt === 0) return
     const fila = data as { first_name: string; last_name: string } | null
     const aviso = await avisarFechaDeProcesoAIt({
       empresaId,
@@ -326,7 +335,7 @@ export async function cambiarFechaProceso(procesoId: string, fechaObjetivo: stri
   if (errorLog) console.error('[rrhh] no se pudo registrar la actividad', errorLog)
 
   if (proceso.tipo === 'onboarding') {
-    await avisarFechaAIt(ambito, procesoId, proceso.empresaId, proceso.employee_id, fecha)
+    await avisarFechaAIt(ambito, procesoId, proceso.empresaId, proceso.employee_id, fecha, proceso.faltan.it)
   }
   revalidar()
   return { ok: true }
