@@ -8,7 +8,7 @@ import {
   type EstadoProceso, type Realidad, type TareaProceso, type TareaResuelta,
 } from './procesos'
 
-const VACIA: Realidad = { equipos: [], licencias: [], tareasConDocumento: [], tareasFirmadas: [], expedienteCompleto: false }
+const VACIA: Realidad = { equipos: [], licencias: [], tareasConDocumento: [], tareasFirmadas: [], expedienteCompleto: false, contrato: 'sin_contrato' }
 
 const CON_EQUIPO: Realidad = {
   equipos: [
@@ -19,6 +19,7 @@ const CON_EQUIPO: Realidad = {
   tareasConDocumento: [],
   tareasFirmadas: [],
   expedienteCompleto: false,
+  contrato: 'sin_contrato',
 }
 
 const CON_LICENCIAS: Realidad = {
@@ -30,6 +31,7 @@ const CON_LICENCIAS: Realidad = {
   tareasConDocumento: [],
   tareasFirmadas: [],
   expedienteCompleto: false,
+  contrato: 'sin_contrato',
 }
 
 const CON_TODO: Realidad = { ...CON_EQUIPO, licencias: CON_LICENCIAS.licencias }
@@ -86,13 +88,13 @@ describe('comprobarDerivada', () => {
   it('una clave que el motor no conoce es no_comprobable, nunca completada', () => {
     expect(comprobarDerivada('suspension_temporal', VACIA)).toBe('no_comprobable')
     expect(comprobarDerivada('', VACIA)).toBe('no_comprobable')
-    expect(comprobarDerivada('contrato_firmado', VACIA)).toBe('no_comprobable')
+    expect(comprobarDerivada('contrato_vigente', VACIA)).toBe('no_comprobable')
   })
 
-  it('esClaveDerivada reconoce exactamente las cinco', () => {
+  it('esClaveDerivada reconoce exactamente las seis', () => {
     for (const c of CLAVES_DERIVADAS) expect(esClaveDerivada(c)).toBe(true)
     expect(esClaveDerivada('otra')).toBe(false)
-    expect(CLAVES_DERIVADAS).toHaveLength(5)
+    expect(CLAVES_DERIVADAS).toHaveLength(6)
   })
 
   /** La ficha completa es del carril de RRHH: se comprueba contra `expedienteCompleto`, no contra el inventario. */
@@ -114,6 +116,33 @@ describe('comprobarDerivada', () => {
     const [lista] = resolverTareas([t], { ...VACIA, expedienteCompleto: true })
     expect(lista!.estado).toBe('completada')
     expect(lista!.comprobacion).toBe('Ficha completa')
+  })
+})
+
+describe('contrato_firmado — paso derivado del carril de RRHH', () => {
+  const t = tarea({ carril: 'rrhh', clase: 'derivada', clave: 'contrato_firmado', titulo: 'Contrato firmado' })
+  const CASOS = [
+    ['sin_contrato', 'pendiente', 'Falta registrar el contrato'],
+    ['sin_documento', 'pendiente', 'Falta generar el documento del contrato'],
+    ['sin_firmar', 'pendiente', 'Falta que la persona lo firme'],
+    ['firmado', 'completada', 'Contrato firmado'],
+  ] as const
+
+  for (const [contrato, estado, texto] of CASOS) {
+    it(`con contrato «${contrato}» la tarea está ${estado}: «${texto}»`, () => {
+      const [r] = resolverTareas([t], { ...VACIA, contrato })
+      expect(r!.estado).toBe(estado)
+      expect(r!.comprobacion).toBe(texto)
+      expect(comprobarDerivada('contrato_firmado', { ...VACIA, contrato })).toBe(estado)
+    })
+  }
+
+  it('faltanPorCarril lo cuenta en RRHH mientras no esté firmado', () => {
+    for (const [contrato, estado] of CASOS) {
+      const resueltas = resolverTareas([t], { ...VACIA, contrato })
+      expect(resueltas[0]!.estado).toBe(estado)
+      expect(faltanPorCarril(resueltas)).toEqual({ rrhh: contrato === 'firmado' ? 0 : 1, it: 0 })
+    }
   })
 })
 
@@ -307,6 +336,7 @@ describe('bloqueos — la razón de ser del incremento', () => {
       tareasConDocumento: [],
       tareasFirmadas: [],
       expedienteCompleto: false,
+      contrato: 'sin_contrato',
     })
     expect(b[0]!.cantidad).toBe(1)
     expect(b[0]!.monto).toBe(0)

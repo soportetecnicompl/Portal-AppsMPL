@@ -233,6 +233,7 @@ async function leerRealidad(
       .filter(([, s]) => s.estado === 'firmada')
       .map(([tarea]) => tarea),
     expedienteCompleto: persona.data !== null && fichaCompleta(ficha.data as Partial<Record<CampoFicha, unknown>> | null),
+    contrato: 'sin_contrato', // TODO Tarea 2
   }
   return { realidad, solicitudesFirma }
 }
