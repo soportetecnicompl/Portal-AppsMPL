@@ -8,7 +8,7 @@ import { alcanzaA, aplicarAlcance, type Alcance } from './alcance'
 import {
   avance, bloqueos, diasHastaObjetivo, estadoDerivado, faltanPorCarril, montoBloqueado, puedeCerrar, resolverTareas,
   type Avance, type Bloqueo, type Carril, type ClaseTarea, type Decision, type EstadoProceso,
-  type EstadoTicket, type Realidad, type TareaProceso, type TareaResuelta,
+  type EstadoTarea, type EstadoTicket, type Realidad, type TareaProceso, type TareaResuelta,
 } from './procesos'
 
 /**
@@ -44,6 +44,8 @@ export interface Proceso {
 export interface TareaConTicket extends TareaProceso {
   ticket_numero: number | null
   ticket_type: string
+  /** Lo que IT anotó al completar una tarea de ticket (correo creado, accesos). '' si nada. */
+  valor: string
 }
 
 export interface ProcesoEnLista extends Proceso {
@@ -81,7 +83,7 @@ const COL_PROCESO =
 
 const COL_TAREA =
   'id,carril,clase,clave,titulo,orden,obligatoria,bloquea_cierre,completada,completada_el,' +
-  'completada_por_email,ticket_id,ticket_type,tipo_documento,dato_requerido,plantilla_firma_id'
+  'completada_por_email,ticket_id,ticket_type,tipo_documento,dato_requerido,plantilla_firma_id,valor'
 
 /** Una fila de la plantilla, para copiarla al iniciar un proceso. */
 export interface FilaPlantilla {
@@ -254,6 +256,7 @@ export async function getTareas(ambito: Ambito, procesoId: string): Promise<Tare
   // La columna es `tipo_documento`; el motor la llama `tipoDocumento`. Se renombra acá, en el borde.
   type Fila = Omit<TareaProceso, 'tipoDocumento'> & {
     ticket_type: string
+    valor?: string | null
     tipo_documento: string | null
     ticket: { status: string; number: number } | null
   }
@@ -262,6 +265,7 @@ export async function getTareas(ambito: Ambito, procesoId: string): Promise<Tare
     tipoDocumento: t.tipo_documento ?? '',
     ticket_estado: (t.ticket?.status as EstadoTicket | undefined) ?? null,
     ticket_numero: t.ticket?.number ?? null,
+    valor: t.valor ?? '',
   }))
 }
 
@@ -443,6 +447,23 @@ export interface ProcesoParaIt {
   totalIt: number
   /** Las tareas de IT que todavía no tienen ticket. */
   sinMaterializar: number
+  /** Las tareas del carril de IT, para la tarjeta. */
+  tareasIt: TareaItTarjeta[]
+}
+
+/**
+ * Una tarea del carril de IT, tal como la dibuja la tarjeta de «Altas». Solo carril IT: nunca lleva
+ * una tarea de RRHH. `valor` se muestra únicamente cuando la tarea está completada.
+ */
+export interface TareaItTarjeta {
+  id: string
+  clave: string
+  titulo: string
+  clase: 'ticket' | 'derivada'
+  estado: EstadoTarea
+  comprobacion: string
+  ticket_numero: number | null
+  valor: string
 }
 
 /**
@@ -466,6 +487,7 @@ export async function getProcesosAbiertosParaIt(ambito: Ambito, hoy: string): Pr
   return Promise.all(((data ?? []) as unknown as Fila[]).map(async f => {
     const [tareas, realidad] = await Promise.all([getTareas(ambito, f.id), getRealidad(ambito, f.employee_id)])
     const soloIt = resolverTareas(tareas, realidad).filter(t => t.carril === 'it')
+    const porId = new Map(tareas.map(t => [t.id, t]))
     return {
       id: f.id,
       employee_id: f.employee_id,
@@ -477,6 +499,19 @@ export async function getProcesosAbiertosParaIt(ambito: Ambito, hoy: string): Pr
       pendientesIt: soloIt.filter(t => t.estado !== 'completada').length,
       totalIt: soloIt.length,
       sinMaterializar: soloIt.filter(t => t.clase === 'ticket' && t.ticket_id === null).length,
+      tareasIt: soloIt
+        .filter(t => t.clase === 'ticket' || t.clase === 'derivada')
+        .map(t => ({
+          id: t.id,
+          clave: t.clave,
+          titulo: t.titulo,
+          clase: t.clase as 'ticket' | 'derivada',
+          estado: t.estado,
+          comprobacion: t.comprobacion,
+          ticket_numero: porId.get(t.id)?.ticket_numero ?? null,
+          // Lo anotado solo viaja cuando la tarea está hecha.
+          valor: t.estado === 'completada' ? (porId.get(t.id)?.valor ?? '') : '',
+        })),
     }
   }))
 }

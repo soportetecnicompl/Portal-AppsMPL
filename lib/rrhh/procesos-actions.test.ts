@@ -694,9 +694,43 @@ describe('subida y firma no se marcan a mano', async () => {
       for (const dato of ['0801-1990-00001', '08011990000012', 'Banpais', '21-000-123', 'Luisa', '9999-0000']) {
         expect(texto).not.toContain(dato)
       }
-      for (const nombre of ['expediente_completo', 'alta_ihss', 'expedienteCompleto', 'tareas', 'realidad']) {
+      for (const nombre of ['expediente_completo', 'alta_ihss', 'expedienteCompleto', '"tareas"', 'realidad']) {
         expect(texto).not.toContain(nombre)
       }
+      // La tarjeta de IT lleva solo la tarea de IT, con su forma exacta.
+      expect(r[0]!.tareasIt).toEqual([{
+        id: 't-eq', clave: 'equipo_asignado', titulo: 'equipo_asignado', clase: 'derivada',
+        estado: 'pendiente', comprobacion: expect.any(String), ticket_numero: null, valor: '',
+      }])
+    })
+
+    it('tareasIt trae número de ticket y el valor solo si la tarea está completada', async () => {
+      doble.lecturas.set('rrhh_procesos', {
+        data: [{
+          id: 'proc-1', employee_id: PERSONA, tipo: 'onboarding', fecha_objetivo: null,
+          empleado: { first_name: 'Ana', last_name: 'Pérez', sede: 'SPS' },
+        }],
+        error: null,
+      })
+      doble.lecturas.set('rrhh_proceso_tareas', {
+        data: [
+          { ...tarea('t-co', 'it', 'correo_creado', 'ticket'), orden: 1, ticket_id: 'tk-1', valor: 'ana@mpl.hn',
+            ticket: { status: 'resuelto', number: 41 } },
+          { ...tarea('t-ac', 'it', 'accesos_sistemas', 'ticket'), orden: 2, ticket_id: 'tk-2', valor: 'borrador',
+            ticket: { status: 'abierto', number: 42 } },
+        ],
+        error: null,
+      })
+      doble.lecturas.set('employees', { data: [{ id: PERSONA }], error: null })
+      doble.lecturas.set('rrhh_expediente', { data: [{}], error: null })
+      const [r] = await getProcesosAbiertosParaIt(ambitoUna('emp-mpl'), '2026-12-15')
+      expect(r!.tareasIt.map(t => [t.clave, t.estado, t.ticket_numero, t.valor])).toEqual([
+        ['correo_creado', 'completada', 41, 'ana@mpl.hn'],
+        ['accesos_sistemas', 'pendiente', 42, ''],
+      ])
+      const [lectura] = doble.de('rrhh_proceso_tareas', 'select')
+      expect(lectura!.columnas).toContain('valor')
+      expect(lectura!.columnas).not.toContain('*')
     })
   })
 
