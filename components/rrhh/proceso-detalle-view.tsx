@@ -32,6 +32,8 @@ interface Props {
   puedeAbrirTickets: boolean
   /** Vista de varias empresas a la vez: ahí no se sube nada. */
   consolidado: boolean
+  /** Quien mira puede ver la pestaña Contrato de la ficha (permiso de compensación). */
+  puedeVerContrato: boolean
 }
 
 /**
@@ -41,7 +43,7 @@ interface Props {
  * checklist y un semáforo en el que se puede confiar: una tarea derivada muestra contra qué se
  * midió, una de ticket enlaza a su ticket, y solo la declarativa tiene un botón.
  */
-export function ProcesoDetalleView({ proceso, puedeEditar, puedeAbrirTickets, consolidado }: Props) {
+export function ProcesoDetalleView({ proceso, puedeEditar, puedeAbrirTickets, consolidado, puedeVerContrato }: Props) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [aviso, setAviso] = useState<{ msg: string; ok: boolean } | null>(null)
@@ -222,6 +224,7 @@ export function ProcesoDetalleView({ proceso, puedeEditar, puedeAbrirTickets, co
                       cerrado={cerrado}
                       puedeEditar={puedeEditar}
                       employeeId={proceso.employee_id}
+                      puedeVerContrato={puedeVerContrato}
                       consolidado={consolidado}
                       solicitudFirma={proceso.solicitudesFirma[t.id]}
                       isPending={isPending}
@@ -331,12 +334,13 @@ export function ProcesoDetalleView({ proceso, puedeEditar, puedeAbrirTickets, co
 }
 
 function Tarea({
-  tarea, cerrado, puedeEditar, employeeId, consolidado, solicitudFirma, isPending, onMarcar, onDesmarcar,
+  tarea, cerrado, puedeEditar, employeeId, puedeVerContrato, consolidado, solicitudFirma, isPending, onMarcar, onDesmarcar,
 }: {
   tarea: TareaResuelta & { ticket_numero?: number | null }
   cerrado: boolean
   puedeEditar: boolean
   employeeId: string
+  puedeVerContrato: boolean
   consolidado: boolean
   solicitudFirma: UltimaSolicitud | undefined
   isPending: boolean
@@ -373,6 +377,14 @@ function Tarea({
                 className="inline-flex items-center gap-1 text-xs text-brand-100 hover:text-brand-hover mt-0.5">
             <Ticket className="w-3 h-3" strokeWidth={2} aria-hidden />
             Ticket #{tarea.ticket_numero}
+          </Link>
+        )}
+        {/* El contrato firmado se comprueba contra el contrato vigente: el enlace lleva a su pestaña. */}
+        {tarea.clase === 'derivada' && tarea.clave === 'contrato_firmado'
+          && tarea.estado !== 'completada' && !cerrado && puedeVerContrato && (
+          <Link href={`/portales/rrhh/colaboradores/${employeeId}?pestania=contrato`}
+                className="inline-flex items-center gap-1 text-xs text-brand-100 hover:text-brand-hover mt-0.5 min-h-11 md:min-h-0">
+            Ir a su contrato
           </Link>
         )}
         {/* Se cierra subiendo el documento: no hay casilla. Con el proceso cerrado no se sube más. */}

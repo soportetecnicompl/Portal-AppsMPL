@@ -14,7 +14,7 @@ import { agruparPorVencimiento } from '@/lib/rrhh/documentos'
 import { DocumentosDrop } from './documentos-drop'
 import type { Dependiente, Educacion, EmpleoAnterior } from '@/lib/rrhh/detalle-server'
 import { DetalleView } from './detalle-view'
-import { pestaniasDeLaFicha, type Pestania } from '@/lib/rrhh/pestanias-ficha'
+import { pestaniaInicial as resolverPestaniaInicial, pestaniasDeLaFicha, type Pestania } from '@/lib/rrhh/pestanias-ficha'
 import { CampoCatalogoFicha } from '@/components/rrhh/campo-catalogo-ficha'
 import { BloqueEditableFicha } from '@/components/rrhh/bloque-editable-ficha'
 import { ContratoDocumentoPanel } from '@/components/rrhh/contrato-documento-panel'
@@ -77,6 +77,8 @@ interface Props {
   esPropio: boolean
   /** Vista de varias empresas a la vez (ámbito 'varias'): ahí no se puede subir documentos. */
   consolidado: boolean
+  /** `?pestania=` de la URL, sin validar: la ficha lo valida contra las pestañas que la persona ve. */
+  pestaniaInicial?: string
 }
 
 export function FichaView({
@@ -84,9 +86,12 @@ export function FichaView({
   equipos, licencias, documentos, dependientes, educacion, empleos, hoy, costo,
   puedeVerCompensacion, puedeEditar, puedeEditarContacto, correoPersonal, puedeEliminar,
   contratoDocumento, contratoVistaPrevia, hayPlantillaContrato, esPropio, consolidado,
-  procesos, ausencias, desempeno, cuentaAusencias = 0, cuentaDesempeno = 0,
+  procesos, ausencias, desempeno, cuentaAusencias = 0, cuentaDesempeno = 0, pestaniaInicial,
 }: Props) {
-  const [pestania, setPestania] = useState<Pestania>('datos')
+  const [pestania, setPestania] = useState<Pestania>(() => resolverPestaniaInicial(
+    pestaniaInicial,
+    pestaniasDeLaFicha({ esPropio, puedeVerCompensacion }).map(p => p.k),
+  ))
 
   const ICONOS: Record<Pestania, LucideIcon> = {
     datos: IdCard, contrato: Banknote, ausencias: CalendarOff, desempeno: Target,
