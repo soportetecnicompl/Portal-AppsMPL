@@ -657,6 +657,73 @@ describe('subida y firma no se marcan a mano', async () => {
     })
   })
 
+  describe('getRealidad.contrato', () => {
+    const CONTRATO = 'c-1'
+    const contrato = async () => (await getRealidad(ambitoUna('emp-mpl'), PERSONA)).contrato
+
+    function conContrato(contratos: { id: string; vigente: boolean }[], documento: { estado: string } | null) {
+      doble.lecturas.set('employees', { data: [{ id: PERSONA }], error: null })
+      doble.lecturas.set('rrhh_contratos', { data: contratos, error: null })
+      doble.lecturas.set('rrhh_contratos_documento', { data: documento ? [documento] : [], error: null })
+    }
+
+    it('vigente con documento firmado es "firmado"', async () => {
+      conContrato([{ id: CONTRATO, vigente: true }], { estado: 'firmado' })
+      expect(await contrato()).toBe('firmado')
+    })
+
+    it('vigente con documento enviado es "sin_firmar"', async () => {
+      conContrato([{ id: CONTRATO, vigente: true }], { estado: 'enviado' })
+      expect(await contrato()).toBe('sin_firmar')
+    })
+
+    it('vigente sin documento es "sin_documento"', async () => {
+      conContrato([{ id: CONTRATO, vigente: true }], null)
+      expect(await contrato()).toBe('sin_documento')
+    })
+
+    it('sin contratos es "sin_contrato" y no lee el documento', async () => {
+      conContrato([], null)
+      expect(await contrato()).toBe('sin_contrato')
+      expect(doble.de('rrhh_contratos_documento', 'select')).toEqual([])
+    })
+
+    it('solo contratos no vigentes es "sin_contrato"', async () => {
+      conContrato([{ id: CONTRATO, vigente: false }], { estado: 'firmado' })
+      expect(await contrato()).toBe('sin_contrato')
+    })
+
+    it('una persona fuera del ámbito es "sin_contrato" y no lee rrhh_contratos', async () => {
+      conContrato([{ id: CONTRATO, vigente: true }], { estado: 'firmado' })
+      doble.lecturas.set('employees', { data: [], error: null })
+      expect(await contrato()).toBe('sin_contrato')
+      expect(doble.de('rrhh_contratos', 'select')).toEqual([])
+    })
+
+    it('lee columnas explícitas, acota por persona y vigente, y el documento por contrato', async () => {
+      conContrato([{ id: CONTRATO, vigente: true }], { estado: 'firmado' })
+      await contrato()
+      const [c] = doble.de('rrhh_contratos', 'select')
+      expect(c!.columnas).not.toContain('*')
+      expect(c!.filtros).toEqual(expect.arrayContaining([`eq:employee_id=${PERSONA}`, 'eq:vigente=true']))
+      const [d] = doble.de('rrhh_contratos_documento', 'select')
+      expect(d!.columnas).toBe('estado')
+      expect(d!.filtros).toContain(`eq:contrato_id=${CONTRATO}`)
+    })
+
+    it('un error en rrhh_contratos lanza', async () => {
+      conContrato([], null)
+      doble.lecturas.set('rrhh_contratos', { data: null, error: { message: 'boom' } })
+      await expect(contrato()).rejects.toThrow('boom')
+    })
+
+    it('un error en rrhh_contratos_documento lanza', async () => {
+      conContrato([{ id: CONTRATO, vigente: true }], null)
+      doble.lecturas.set('rrhh_contratos_documento', { data: null, error: { message: 'boom' } })
+      await expect(contrato()).rejects.toThrow('boom')
+    })
+  })
+
   describe('getProcesosAbiertosParaIt y el carril de RRHH', () => {
     const tarea = (id: string, carril: 'rrhh' | 'it', clave: string, clase: string) => ({
       id, carril, clase, clave, titulo: clave, orden: 1, obligatoria: true, bloquea_cierre: false,
