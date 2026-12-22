@@ -147,13 +147,17 @@ export async function getDatosDelContrato(
   const qEmp = db.tabla('employees', 'first_name,last_name,sede,empresa_id,puesto_id,departamento_id')
     .eq('id', contrato.employee_id)
 
-  const [{ data: emp }, { data: exp }] = await Promise.all([
+  // Una lectura que falla se LANZA en las cinco: si se descartara, el dato saldría vacío y la pantalla
+  // diría «Faltan datos» sin que falte nada.
+  const [{ data: emp, error: errorEmp }, { data: exp, error: errorExp }] = await Promise.all([
     qEmp.maybeSingle(),
     sb.from('rrhh_expediente')
       .select('identidad,direccion')
       .eq('employee_id', contrato.employee_id)
       .maybeSingle(),
   ])
+  if (errorEmp) throw new Error(`No se pudo leer a la persona del contrato: ${errorEmp.message}`)
+  if (errorExp) throw new Error(`No se pudo leer el expediente: ${errorExp.message}`)
 
   const e = emp as {
     first_name: string; last_name: string; sede: string | null
@@ -164,20 +168,23 @@ export async function getDatosDelContrato(
   // así que este segundo corte solo cubre un tipo que todavía la declara nullable.
   if (!e || !e.empresa_id) return null
 
-  const [{ data: empresa }, { data: puesto }, { data: depto }] = await Promise.all([
+  const [lecturaEmpresa, lecturaPuesto, lecturaDepto] = await Promise.all([
     e.empresa_id
       ? sb.from('rrhh_empresas').select('nombre,razon_social,rtn').eq('id', e.empresa_id).maybeSingle()
-      : Promise.resolve({ data: null }),
+      : Promise.resolve({ data: null, error: null }),
     // Los dos catálogos por el cliente con ámbito (Incremento 3): el id viene de una fila de
     // `employees` que ya se leyó con ámbito, así que el filtro no cambia nada hoy — lo que cambia
     // es que el guardián de `lib/empresas/tablas.ts` ahora lo ve.
     e.puesto_id
       ? db.tabla('rrhh_puestos', 'nombre').eq('id', e.puesto_id).maybeSingle()
-      : Promise.resolve({ data: null }),
+      : Promise.resolve({ data: null, error: null }),
     e.departamento_id
       ? db.tabla('rrhh_departamentos', 'nombre').eq('id', e.departamento_id).maybeSingle()
-      : Promise.resolve({ data: null }),
+      : Promise.resolve({ data: null, error: null }),
   ])
+  const fallo = lecturaEmpresa.error ?? lecturaPuesto.error ?? lecturaDepto.error
+  if (fallo) throw new Error(`No se pudieron leer los datos del contrato: ${fallo.message}`)
+  const [empresa, puesto, depto] = [lecturaEmpresa.data, lecturaPuesto.data, lecturaDepto.data]
 
   const nombre = `${e.first_name} ${e.last_name}`.trim()
   const emp2 = empresa as { nombre: string; razon_social: string; rtn: string } | null
