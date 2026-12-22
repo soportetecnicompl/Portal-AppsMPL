@@ -19,6 +19,7 @@ describe('validarTareaPlantilla', () => {
   it('acepta derivada solo con una clave conocida', () => {
     expect(validarTareaPlantilla({ ...BASE, clase: 'derivada', clave: 'equipo_asignado', carril: 'it' }).ok).toBe(true)
     expect(validarTareaPlantilla({ ...BASE, clase: 'derivada', clave: 'inventada' }).ok).toBe(false)
+    expect(validarTareaPlantilla({ ...BASE, clase: 'derivada', clave: 'contrato_firmado', carril: 'rrhh' }).ok).toBe(true)
   })
   it('un dato requerido desconocido se rechaza en una subida', () => {
     const subida = { ...BASE, clase: 'subida' as const, tipo_documento: 'carnet_ihss' }

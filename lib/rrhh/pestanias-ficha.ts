@@ -28,3 +28,13 @@ export function pestaniasDeLaFicha(e: {
     .filter(k => k !== 'contrato' || e.puedeVerCompensacion)
     .map(k => ({ k, label: e.esPropio ? NOMBRES[k].propia : NOMBRES[k].ajena }))
 }
+
+/**
+ * La pestaña con la que abre la ficha. Viene de `?pestania=` y es texto de la URL: solo vale si es
+ * una de las pestañas que ESTA persona ve (la de contrato no existe sin permiso de compensación).
+ * Cualquier otra cosa —inválida, ausente o de una pestaña que no ve— abre en «datos».
+ */
+export function pestaniaInicial(valor: string | undefined, visibles: Pestania[]): Pestania {
+  const p = visibles.find(k => k === valor)
+  return p ?? 'datos'
+}

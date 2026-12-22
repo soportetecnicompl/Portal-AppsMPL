@@ -25,7 +25,7 @@ import { DesempenoDeLaFicha } from '@/components/rrhh/desempeno-de-la-ficha'
  * La dibujan dos rutas: /colaboradores/[id] (Administrar) y /mi-expediente (Mi espacio). Es la misma
  * pantalla en dos sitios para que quien abre la suya no cambie de espacio del menú.
  */
-export async function FichaDePersona({ id }: { id: string }) {
+export async function FichaDePersona({ id, pestania }: { id: string; pestania?: string }) {
   const { email, perms, alcance, ambito } = await requireRrhhPerms()
   const verComp = perms.canSeeCompensation
 
@@ -101,6 +101,7 @@ export async function FichaDePersona({ id }: { id: string }) {
   return (
     <div className="p-6 space-y-5">
       <FichaView
+        pestaniaInicial={pestania}
         /*
           Antes estos tres bloques iban apilados ENCIMA de la ficha, y el nombre de la persona aparecía
           después de ellos. Ahora la ficha arranca por el encabezado y cada bloque va donde corresponde.

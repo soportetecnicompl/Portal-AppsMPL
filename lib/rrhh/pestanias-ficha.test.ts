@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { pestaniasDeLaFicha } from './pestanias-ficha'
+import { pestaniaInicial, pestaniasDeLaFicha } from './pestanias-ficha'
 
 describe('pestaniasDeLaFicha', () => {
   it('el orden: datos, contrato, ausencias, desempeño, documentos, equipos, historial', () => {
@@ -22,5 +22,20 @@ describe('pestaniasDeLaFicha', () => {
     const labels = pestaniasDeLaFicha({ esPropio: true, puedeVerCompensacion: true }).map(p => p.label)
     expect(labels).toEqual(['Mis datos', 'Mi contrato', 'Mis ausencias', 'Mi desempeño', 'Mis documentos', 'Mis equipos', 'Mi historial'])
     expect(labels.join(' ')).not.toMatch(/xpediente/)
+  })
+})
+
+describe('pestaniaInicial', () => {
+  it('acepta una pestaña que la persona ve', () => {
+    expect(pestaniaInicial('contrato', ['datos', 'contrato'])).toBe('contrato')
+  })
+
+  it('una pestaña que la persona no ve cae a datos', () => {
+    expect(pestaniaInicial('contrato', ['datos'])).toBe('datos')
+  })
+
+  it('un valor inválido o ausente cae a datos', () => {
+    expect(pestaniaInicial('xyz', ['datos', 'contrato'])).toBe('datos')
+    expect(pestaniaInicial(undefined, ['datos', 'contrato'])).toBe('datos')
   })
 })

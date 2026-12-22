@@ -14,6 +14,8 @@
 -- OJO con contrato_firmado: sale 'firma' solo si ya habia una plantilla de firma «contrato»;
 -- si no, se queda 'declarativa' (ver la cabecera de la migracion). Los dos estados son validos y
 -- el chequeo 9 los acepta, pero lo dice el informativo 12.
+-- Despues de 20261222 (que lo deriva de la firma del contrato) tambien es valida 'derivada'; si ese verificador
+-- ya corrio, el informativo 12 puede hablar de «firma/declarativa» pero la clase buena es la derivada.
 
 with chequeos as (
 
@@ -101,12 +103,13 @@ with chequeos as (
 
   union all
   select 9,
-         'contrato_firmado es firma (con plantilla de firma) o, sin plantilla, declarativa',
+         'contrato_firmado es firma (con plantilla), declarativa o, tras 20261222, derivada',
          (select count(*)::int from rrhh_plantilla_tareas
            where tipo_proceso = 'onboarding' and clave = 'contrato_firmado' and carril = 'rrhh'
              and dato_requerido = ''
              and ((clase = 'firma' and plantilla_firma_id is not null and tipo_documento = 'contrato')
-               or (clase = 'declarativa' and plantilla_firma_id is null))),
+               or (clase = 'declarativa' and plantilla_firma_id is null)
+               or (clase = 'derivada' and plantilla_firma_id is null and tipo_documento = ''))),
          1,
          'Una firma sin plantilla la rechaza rrhh_plantilla_firma_exige_plantilla; sin PDF queda la casilla de siempre'
 

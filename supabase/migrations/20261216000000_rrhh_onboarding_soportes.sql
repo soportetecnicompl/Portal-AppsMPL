@@ -5,6 +5,8 @@
 --
 -- ============================================================
 -- ORDEN DE DESPLIEGUE — LEER ANTES DE CORRER
+-- Si 20261222000000_rrhh_onboarding_contrato_derivado.sql ya corrio, NO volver a correr esta: devolveria
+-- `contrato_firmado` a firma/declarativa.
 -- Corre ANTES de desplegar el código de la reforma (PR 182 en adelante): el código nuevo lee estas
 -- columnas (`dato_requerido`, `valor`). Si el código sale primero, PostgREST falla con 42703 y se
 -- caen la lista de procesos, las fichas, el detalle y las páginas de IT. Esta migración solo AGREGA

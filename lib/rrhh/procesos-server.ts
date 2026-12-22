@@ -7,7 +7,7 @@ import { getUltimasSolicitudesPorTarea, type UltimaSolicitud } from '@/lib/firma
 import { alcanzaA, aplicarAlcance, type Alcance } from './alcance'
 import {
   avance, bloqueos, diasHastaObjetivo, estadoDerivado, faltanPorCarril, montoBloqueado, puedeCerrar, resolverTareas,
-  type Avance, type Bloqueo, type Carril, type ClaseTarea, type Decision, type EstadoProceso,
+  type Avance, type Bloqueo, type Carril, type ClaseTarea, type Decision, type EstadoContrato, type EstadoProceso,
   type EstadoTarea, type EstadoTicket, type Realidad, type TareaProceso, type TareaResuelta,
 } from './procesos'
 
@@ -146,6 +146,27 @@ export async function getRealidad(ambito: Ambito, employeeId: string): Promise<R
 }
 
 /**
+ * El estado del contrato vigente de la persona: sin contrato vigente, vigente sin documento, con
+ * documento enviado (sin firmar) o firmado. Se deriva de lo que hay en la base, no de una marca manual.
+ */
+async function leerEstadoContrato(db: ReturnType<typeof clienteConAmbito>, employeeId: string): Promise<EstadoContrato> {
+  const contratos = await db.tabla('rrhh_contratos', 'id,vigente')
+    .eq('employee_id', employeeId)
+    .eq('vigente', true)
+  if (contratos.error) throw new Error(`No se pudo leer el contrato de la persona: ${contratos.error.message}`)
+  const vigente = ((contratos.data ?? []) as unknown as { id: string; vigente: boolean }[]).find(c => c.vigente)
+  if (!vigente) return 'sin_contrato'
+
+  const documento = await db.tabla('rrhh_contratos_documento', 'estado')
+    .eq('contrato_id', vigente.id)
+    .maybeSingle()
+  if (documento.error) throw new Error(`No se pudo leer el documento del contrato: ${documento.error.message}`)
+  const estado = (documento.data as { estado: string } | null)?.estado
+  if (estado === undefined) return 'sin_documento'
+  return estado === 'firmado' ? 'firmado' : 'sin_firmar'
+}
+
+/**
  * `getRealidad` más las solicitudes de firma más recientes, que la pantalla del proceso necesita para
  * mostrar el estado de cada tarea de firma. Salen de la MISMA lectura que `tareasFirmadas`: dos
  * lecturas podrían discrepar.
@@ -194,6 +215,11 @@ async function leerRealidad(
   if (persona.error) throw new Error(`No se pudo leer a la persona del proceso: ${persona.error.message}`)
   if (ficha.error) throw new Error(`No se pudo leer la ficha del colaborador: ${ficha.error.message}`)
 
+  // El contrato vigente de la persona y el estado de su documento. Dos lecturas en serie: la segunda
+  // solo corre si hay contrato, y ninguna si la persona está fuera del ámbito (`persona.data` nulo).
+  // Lanzan si la base falla: un error de red no puede leerse como "sin contrato".
+  const contrato = persona.data === null ? 'sin_contrato' : await leerEstadoContrato(db, employeeId)
+
   type FilaAsset = {
     id: string; type: string; brand: string; model: string | null
     serie: string | null; purchase_price: number | null
@@ -233,6 +259,7 @@ async function leerRealidad(
       .filter(([, s]) => s.estado === 'firmada')
       .map(([tarea]) => tarea),
     expedienteCompleto: persona.data !== null && fichaCompleta(ficha.data as Partial<Record<CampoFicha, unknown>> | null),
+    contrato,
   }
   return { realidad, solicitudesFirma }
 }

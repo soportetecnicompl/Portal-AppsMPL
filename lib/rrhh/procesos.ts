@@ -26,7 +26,7 @@ export type ClaseTarea = 'derivada' | 'ticket' | 'declarativa' | 'subida' | 'fir
 export type EstadoTicket = 'abierto' | 'en_progreso' | 'pendiente' | 'resuelto' | 'cancelado' | 'escalado'
 
 /**
- * Las cinco claves derivadas que el motor sabe comprobar.
+ * Las seis claves derivadas que el motor sabe comprobar.
  *
  * La lista NO es decorativa: `COMPROBACIONES` tiene una fila por cada una y el compilador exige
  * que estén todas. Una clave derivada que no esté acá se reporta como **no comprobable**, nunca
@@ -35,11 +35,19 @@ export type EstadoTicket = 'abierto' | 'en_progreso' | 'pendiente' | 'resuelto' 
  */
 export const CLAVES_DERIVADAS = [
   'equipo_asignado', 'licencias_asignadas', 'equipos_devueltos', 'licencias_revocadas',
-  // La única del carril de RRHH: se comprueba contra la ficha, no contra el inventario de IT.
+  // Del carril de RRHH: se comprueba contra la ficha, no contra el inventario de IT.
   'expediente_completo',
+  // También del carril de RRHH: sale del contrato de la persona y de su solicitud de firma.
+  'contrato_firmado',
 ] as const
 
 export type ClaveDerivada = (typeof CLAVES_DERIVADAS)[number]
+
+/**
+ * Dónde va el contrato de la persona. Solo `'firmado'` cumple el paso; los otros tres dicen qué
+ * falta: registrarlo, generar su documento o que la persona lo firme.
+ */
+export type EstadoContrato = 'sin_contrato' | 'sin_documento' | 'sin_firmar' | 'firmado'
 
 // ── Lo que el inventario de IT Manager dice ──────────────────────────────────────
 
@@ -84,6 +92,8 @@ export interface Realidad {
    * booleano, nunca los valores, y `getProcesosAbiertosParaIt` no lo manda a IT.
    */
   expedienteCompleto: boolean
+  /** Realidad de `contrato_firmado`, del carril de RRHH. Ver `EstadoContrato`. */
+  contrato: EstadoContrato
 }
 
 // ── Las tareas ───────────────────────────────────────────────────────────────────
@@ -141,6 +151,7 @@ const COMPROBACIONES: Record<ClaveDerivada, (r: Realidad) => boolean> = {
   equipos_devueltos:   r => r.equipos.length === 0,
   licencias_revocadas: r => r.licencias.length === 0,
   expediente_completo: r => r.expedienteCompleto,
+  contrato_firmado:    r => r.contrato === 'firmado',
 }
 
 /** Cómo se lee cada comprobación en pantalla. Mismo `Record` completo, mismo motivo. */
@@ -158,6 +169,14 @@ const TEXTO_COMPROBACION: Record<ClaveDerivada, (r: Realidad) => string> = {
     ? 'Ninguna licencia sigue asignada'
     : `${r.licencias.length} ${r.licencias.length === 1 ? 'licencia sigue' : 'licencias siguen'} asignadas`,
   expediente_completo: r => r.expedienteCompleto ? 'Ficha completa' : 'Faltan datos en la ficha',
+  contrato_firmado: r => {
+    switch (r.contrato) {
+      case 'sin_contrato':  return 'Falta registrar el contrato'
+      case 'sin_documento': return 'Falta generar el documento del contrato'
+      case 'sin_firmar':    return 'Falta que la persona lo firme'
+      case 'firmado':       return 'Contrato firmado'
+    }
+  },
 }
 
 export function esClaveDerivada(clave: string): clave is ClaveDerivada {

@@ -276,6 +276,17 @@ borra esas tres filas de la plantilla; no toca las tareas de procesos ya creados
 supabase/migrations/reverso-20261221-rrhh-onboarding-pasos-extra.sql
 ```
 
+## Onboarding: «Contrato firmado» derivado (`rrhh_plantilla_tareas`)
+
+La migración `20261222000000_rrhh_onboarding_contrato_derivado.sql` cambia una sola fila de la plantilla: el paso
+`contrato_firmado` del onboarding pasa a `derivada` (sin tipo de documento ni plantilla de firma). Se corre DESPUÉS de
+desplegar el código que la lee, y no se debe volver a correr `20261216000000` después de ella. No cambia columnas ni
+restricciones. El reverso devuelve el paso a `declarativa`; no toca las tareas de procesos ya creados:
+
+```
+supabase/migrations/reverso-20261222-rrhh-onboarding-contrato-derivado.sql
+```
+
 ---
 
 ## Cómo sé que esto funciona

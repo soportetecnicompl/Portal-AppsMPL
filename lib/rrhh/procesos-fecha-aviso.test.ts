@@ -63,7 +63,7 @@ import { faltanPorCarril, resolverTareas, type Realidad, type TareaProceso } fro
 // Para las tareas de IT la columna `completada` es SIEMPRE false: el motor deriva el estado del ticket
 // o del inventario. Por eso los fixtures nunca marcan `completada` en una tarea de IT.
 
-const SIN_NADA: Realidad = { equipos: [], licencias: [], tareasConDocumento: [], tareasFirmadas: [], expedienteCompleto: false }
+const SIN_NADA: Realidad = { equipos: [], licencias: [], tareasConDocumento: [], tareasFirmadas: [], expedienteCompleto: false, contrato: 'sin_contrato' }
 const CON_EQUIPO_Y_LICENCIA: Realidad = {
   ...SIN_NADA,
   equipos: [{ id: 'a1', descripcion: 'Dell Latitude', serie: 'SN-1', valor_compra: 30000 }],
