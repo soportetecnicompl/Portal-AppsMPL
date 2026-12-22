@@ -53,6 +53,7 @@ interface Anotacion {
 }
 let anotaciones: Anotacion[] = []
 let rpcs: Array<{ nombre: string; params: unknown }> = []
+let errorRpc: { message: string } | null = null
 
 const OK_ESCRITURA: Respuesta = { data: [{ id: 'tocada' }], error: null }
 
@@ -101,7 +102,7 @@ vi.mock('@/lib/supabase/server', () => ({
     from: (t: string) => new BuilderFalso(t),
     rpc: (nombre: string, params: unknown) => {
       rpcs.push({ nombre, params })
-      return Promise.resolve({ data: null, error: null })
+      return Promise.resolve({ data: null, error: errorRpc })
     },
   }),
 }))
@@ -125,11 +126,14 @@ vi.mock('./realtime', () => ({ notifyITManagerChange: () => Promise.resolve() })
 
 // La hoja de responsabilidad (Task 6) se sustituye: acá se mide qué DECIDE la acción, no la hoja.
 // Por defecto no devuelve nada, así que el resto de los casos no ve `descargo`.
-const { solicitarHojaEquipos, anularHojasPendientesDeEquipos } = vi.hoisted(() => ({
+const { solicitarHojaEquipos, anularHojasPendientesDeEquipos, solicitarConstanciaDevolucion } = vi.hoisted(() => ({
   solicitarHojaEquipos: vi.fn(),
   anularHojasPendientesDeEquipos: vi.fn(),
+  solicitarConstanciaDevolucion: vi.fn(),
 }))
-vi.mock('@/lib/firma/hoja-equipos-server', () => ({ solicitarHojaEquipos, anularHojasPendientesDeEquipos }))
+vi.mock('@/lib/firma/hoja-equipos-server', () => ({
+  solicitarHojaEquipos, anularHojasPendientesDeEquipos, solicitarConstanciaDevolucion,
+}))
 
 const {
   assignAsset, assignLicense, revokeLicense, updateAsset, deleteAsset, deleteEmployee,
@@ -158,9 +162,11 @@ beforeEach(() => {
   escrituras.clear()
   anotaciones = []
   rpcs = []
+  errorRpc = null
   ambitoActual = ambitoVarias(['e-A', 'e-B'])
   solicitarHojaEquipos.mockReset().mockResolvedValue(undefined)
   anularHojasPendientesDeEquipos.mockReset().mockResolvedValue(undefined)
+  solicitarConstanciaDevolucion.mockReset().mockResolvedValue(undefined)
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
@@ -526,6 +532,194 @@ describe('la asignación pide y anula la hoja de responsabilidad', () => {
   })
 })
 
+// ── La constancia de devolución al liberar equipos (spec 2026-12-10-devolucion-equipos) ──
+
+describe('liberar equipos pide la constancia de devolución', () => {
+  const CTX = { email: 'soportetecnico@mpl.hn', ambito: expect.anything() }
+  const FECHA = '2026-03-01'
+  const equipoDe = (titular: string | null, fecha: string | null = FECHA) =>
+    ({ data: [{ empresa_id: 'e-A', brand: 'Dell', model: 'XPS', assigned_to_id: titular, assigned_date: fecha }], error: null })
+  const fila = (id: string, titular: string | null, fecha: string | null, parent: string | null = null) =>
+    ({ id, empresa_id: 'e-B', brand: 'L', model: 'X', serie: id.slice(0, 2), parent_id: parent, assigned_to_id: titular, assigned_date: fecha })
+
+  it('assignAsset(id, null) pide la constancia con el titular y la fecha leídos ANTES de escribir', async () => {
+    lecturas.set('assets', equipoDe(ID_B))
+    solicitarConstanciaDevolucion.mockResolvedValue({ estado: 'solicitado', solicitudId: 'd1' })
+
+    const res = await assignAsset(ID_A, null)
+
+    expect(res).toEqual({ success: true, devolucion: { estado: 'solicitado', solicitudId: 'd1' } })
+    expect(solicitarConstanciaDevolucion).toHaveBeenCalledWith(CTX, ID_B, [{ id: ID_A, asignadoEl: FECHA }])
+    expect(solicitarHojaEquipos).not.toHaveBeenCalled()
+  })
+
+  it('assignAsset(id, null) pide la constancia DESPUÉS de escribir y de anular', async () => {
+    lecturas.set('assets', equipoDe(ID_B))
+    const orden: string[] = []
+    anularHojasPendientesDeEquipos.mockImplementation(async () => { orden.push('anular') })
+    solicitarConstanciaDevolucion.mockImplementation(async () => {
+      orden.push(`pedir tras ${escrituraSobre('assets').length} escritura`)
+      return { estado: 'solicitado' }
+    })
+
+    await assignAsset(ID_A, null)
+
+    expect(orden).toEqual(['anular', 'pedir tras 1 escritura'])
+  })
+
+  it('assignAsset(id, null) de un equipo sin titular no pide constancia', async () => {
+    lecturas.set('assets', equipoDe(null, null))
+
+    expect(await assignAsset(ID_A, null)).toEqual({ success: true })
+    expect(solicitarConstanciaDevolucion).not.toHaveBeenCalled()
+  })
+
+  it('assignAsset sin assigned_date pide la constancia con asignadoEl null', async () => {
+    lecturas.set('assets', equipoDe(ID_B, null))
+
+    await assignAsset(ID_A, null)
+
+    expect(solicitarConstanciaDevolucion).toHaveBeenCalledWith(CTX, ID_B, [{ id: ID_A, asignadoEl: null }])
+  })
+
+  it('cambiar de titular NO pide constancia y sigue anulando la hoja del anterior', async () => {
+    lecturas.set('employees', { data: [{ empresa_id: 'e-A', first_name: 'Ana', last_name: 'Prueba' }], error: null })
+    lecturas.set('assets', equipoDe(ID_C))
+
+    await assignAsset(ID_A, ID_B)
+
+    expect(solicitarConstanciaDevolucion).not.toHaveBeenCalled()
+    expect(anularHojasPendientesDeEquipos).toHaveBeenCalledWith(CTX, [ID_A])
+  })
+
+  it('si la constancia lanza, la liberación sigue en success y se registra el error', async () => {
+    lecturas.set('assets', equipoDe(ID_B))
+    solicitarConstanciaDevolucion.mockRejectedValue(new Error('boom'))
+
+    expect(await assignAsset(ID_A, null)).toEqual({ success: true })
+    expect(escrituraSobre('assets')).toHaveLength(1)
+    expect(console.error).toHaveBeenCalled()
+  })
+
+  it('si la constancia devuelve error, success sigue y el estado viaja en devolucion', async () => {
+    lecturas.set('assets', equipoDe(ID_B))
+    solicitarConstanciaDevolucion.mockResolvedValue({ estado: 'error', mensaje: 'no se pudo' })
+
+    const res = await assignAsset(ID_A, null)
+
+    expect(res.success).toBe(true)
+    expect(res.error).toBeUndefined()
+    expect(res.devolucion).toEqual({ estado: 'error', mensaje: 'no se pudo' })
+    expect(res.descargo).toBeUndefined()
+  })
+
+  it('una liberación que falla al escribir no pide constancia', async () => {
+    lecturas.set('assets', equipoDe(ID_B))
+    escrituras.set('assets', { data: null, error: { message: 'x' } })
+
+    expect((await assignAsset(ID_A, null)).error).toBeTruthy()
+    expect(solicitarConstanciaDevolucion).not.toHaveBeenCalled()
+  })
+
+  it('asignarConVinculados(id, null): una llamada por titular previo con SUS equipos', async () => {
+    // padre y un hijo de P, otro hijo de Q, otro sin titular.
+    colas.set('assets', [
+      { data: [fila(ID_B, ID_A, '2026-01-01')], error: null },
+      { data: [fila(ID_C, ID_A, '2026-02-02', ID_B), fila('44444444-4444-4444-8444-444444444444', ID_C, '2026-03-03', ID_B),
+        fila('55555555-5555-4555-8555-555555555555', null, null, ID_B)], error: null },
+    ])
+    solicitarConstanciaDevolucion.mockResolvedValue({ estado: 'solicitado' })
+
+    const res = await asignarConVinculados(ID_B, null)
+
+    expect(res.success).toBe(true)
+    expect(solicitarConstanciaDevolucion).toHaveBeenCalledTimes(2)
+    expect(solicitarConstanciaDevolucion).toHaveBeenCalledWith(CTX, ID_A, [
+      { id: ID_B, asignadoEl: '2026-01-01' }, { id: ID_C, asignadoEl: '2026-02-02' },
+    ])
+    expect(solicitarConstanciaDevolucion).toHaveBeenCalledWith(CTX, ID_C, [
+      { id: '44444444-4444-4444-8444-444444444444', asignadoEl: '2026-03-03' },
+    ])
+    expect(res.devolucion).toEqual({ estado: 'solicitado' })
+  })
+
+  it('asignarConVinculados(id, null) sin ningún titular previo no pide constancia', async () => {
+    colas.set('assets', [{ data: [fila(ID_B, null, null)], error: null }, { data: [], error: null }])
+
+    expect(await asignarConVinculados(ID_B, null)).toEqual({ success: true })
+    expect(solicitarConstanciaDevolucion).not.toHaveBeenCalled()
+  })
+
+  it('asignarConVinculados a una persona NO pide constancia', async () => {
+    lecturas.set('employees', { data: [{ empresa_id: 'e-B', first_name: 'Ana', last_name: 'Prueba' }], error: null })
+    colas.set('assets', [{ data: [fila(ID_B, ID_C, '2026-01-01')], error: null }, { data: [], error: null }])
+
+    await asignarConVinculados(ID_B, ID_A)
+
+    expect(solicitarConstanciaDevolucion).not.toHaveBeenCalled()
+  })
+
+  it('asignarConVinculados: si la constancia lanza, sigue en success', async () => {
+    colas.set('assets', [{ data: [fila(ID_B, ID_A, '2026-01-01')], error: null }, { data: [], error: null }])
+    solicitarConstanciaDevolucion.mockRejectedValue(new Error('boom'))
+
+    expect(await asignarConVinculados(ID_B, null)).toEqual({ success: true })
+  })
+
+  it('confirmOffboarding lee ANTES de la RPC los equipos del titular y pide la constancia tras ella', async () => {
+    lecturas.set('employees', { data: [{ id: ID_A, empresa_id: 'e-A' }], error: null })
+    colas.set('assets', [
+      { data: [{ id: ID_B, empresa_id: 'e-A' }], error: null }, // fueraDeAmbito
+      { data: [{ id: ID_B, assigned_date: FECHA }], error: null }, // lectura previa
+    ])
+    solicitarConstanciaDevolucion.mockResolvedValue({ estado: 'solicitado' })
+
+    const res = await confirmOffboarding(ID_A, [ID_B], [])
+
+    expect(res).toEqual({ success: true, devolucion: { estado: 'solicitado' } })
+    expect(solicitarConstanciaDevolucion).toHaveBeenCalledWith(CTX, ID_A, [{ id: ID_B, asignadoEl: FECHA }])
+    const lectura = anotaciones.filter(a => a.tabla === 'assets' && a.op === 'select')[1]
+    expect(lectura.filtros).toContain(`eq:assigned_to_id=${ID_A}`)
+    expect(lectura.filtros).toContain(`in:id=[${ID_B}]`)
+    expect(rpcs).toHaveLength(1)
+  })
+
+  it('confirmOffboarding sin equipos asignados al titular no pide constancia', async () => {
+    lecturas.set('employees', { data: [{ id: ID_A, empresa_id: 'e-A' }], error: null })
+    colas.set('assets', [
+      { data: [{ id: ID_B, empresa_id: 'e-A' }], error: null },
+      { data: [], error: null },
+    ])
+
+    expect(await confirmOffboarding(ID_A, [ID_B], [])).toEqual({ success: true })
+    expect(solicitarConstanciaDevolucion).not.toHaveBeenCalled()
+  })
+
+  it('confirmOffboarding sin equipos no pide constancia', async () => {
+    lecturas.set('employees', { data: [{ id: ID_A, empresa_id: 'e-A' }], error: null })
+
+    expect(await confirmOffboarding(ID_A, [], [])).toEqual({ success: true })
+    expect(solicitarConstanciaDevolucion).not.toHaveBeenCalled()
+  })
+
+  it('si la RPC del offboarding falla no se pide la constancia', async () => {
+    lecturas.set('employees', { data: [{ id: ID_A, empresa_id: 'e-A' }], error: null })
+    lecturas.set('assets', { data: [{ id: ID_B, empresa_id: 'e-A', assigned_date: FECHA }], error: null })
+    errorRpc = { message: 'rpc caída' }
+
+    expect((await confirmOffboarding(ID_A, [ID_B], [])).error).toBeTruthy()
+    expect(solicitarConstanciaDevolucion).not.toHaveBeenCalled()
+    expect(anularHojasPendientesDeEquipos).not.toHaveBeenCalled()
+  })
+
+  it('si confirmOffboarding lanza la constancia, la acción sigue en success', async () => {
+    lecturas.set('employees', { data: [{ id: ID_A, empresa_id: 'e-A' }], error: null })
+    lecturas.set('assets', { data: [{ id: ID_B, empresa_id: 'e-A', assigned_date: FECHA }], error: null })
+    solicitarConstanciaDevolucion.mockRejectedValue(new Error('boom'))
+
+    expect(await confirmOffboarding(ID_A, [ID_B], [])).toEqual({ success: true })
+  })
+})
 
 // ── Cierre de ciclo al editar o borrar un equipo (revisión final: I1, I2) ──
 

@@ -90,16 +90,20 @@ export function fechaHoraCorta(d: Date): string {
   return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}`
 }
 
-/** «Hoja de responsabilidad — Laptop Lenovo V15 G4 (serie X)»; con varios: « y N más». */
-export function nombreSolicitud(equipos: EquipoHoja[]): string {
+/** «Laptop Lenovo V15 G4 (serie X)»; con varios: « y N más». Sin equipos, vacío. */
+export function resumenEquipos(equipos: EquipoHoja[]): string {
   const primero = equipos[0]
-  if (!primero) return 'Hoja de responsabilidad'
+  if (!primero) return ''
   const modelo = primero.modelo.trim() || VACIO
   const serie = primero.serie.trim() || VACIO
   const resto = equipos.length - 1
-  return `Hoja de responsabilidad — ${lineaMarca(primero)} ${modelo} (serie ${serie})${
-    resto > 0 ? ` y ${resto} más` : ''
-  }`
+  return `${lineaMarca(primero)} ${modelo} (serie ${serie})${resto > 0 ? ` y ${resto} más` : ''}`
+}
+
+/** «Hoja de responsabilidad — Laptop Lenovo V15 G4 (serie X)»; con varios: « y N más». */
+export function nombreSolicitud(equipos: EquipoHoja[]): string {
+  if (!equipos[0]) return 'Hoja de responsabilidad'
+  return `Hoja de responsabilidad — ${resumenEquipos(equipos)}`
 }
 
 const MARCADOR = /\{\{\s*([^{}]*?)\s*\}\}/g

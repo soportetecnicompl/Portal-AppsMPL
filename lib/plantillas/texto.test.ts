@@ -5,7 +5,13 @@ import {
 } from './texto'
 
 const HOJA = 'hoja_responsabilidad_equipos'
+const DEVOL = 'devolucion_equipos'
 const NL = String.fromCharCode(10, 10)
+
+function textoDevolucionSembrado(): string {
+  const sql = readFileSync('supabase/migrations/20261210100000_devolucion_equipos.sql', 'utf8')
+  return /\$texto\$([\s\S]*?)\$texto\$/.exec(sql)![1]
+}
 
 function textoSembrado(): string {
   const sql = readFileSync('supabase/migrations/20261205000000_hoja_equipos.sql', 'utf8')
@@ -14,8 +20,9 @@ function textoSembrado(): string {
 
 describe('códigos de sistema', () => {
   it('reconoce la hoja y no un código libre', () => {
-    expect(CODIGOS_SISTEMA).toEqual([HOJA])
+    expect(CODIGOS_SISTEMA).toEqual([HOJA, DEVOL])
     expect(esDeSistema(HOJA)).toBe(true)
+    expect(esDeSistema(DEVOL)).toBe(true)
     expect(esDeSistema('libre_carta')).toBe(false)
   })
 
@@ -23,6 +30,7 @@ describe('códigos de sistema', () => {
     expect(marcadoresDe(HOJA)).toEqual([
       'fecha', 'persona_nombre', 'empresa_nombre', 'departamento_cobro', 'equipos', 'encargado_nombre',
     ])
+    expect(marcadoresDe(DEVOL)).toEqual(['fecha', 'persona_nombre', 'empresa_nombre', 'equipos', 'encargado_nombre'])
     expect(marcadoresDe('libre_carta')).toEqual(['fecha', 'persona_nombre', 'empresa_nombre'])
   })
 })
@@ -83,6 +91,42 @@ describe('validarTexto', () => {
 
   it('acumula título y texto vacíos', () => {
     expect(validarTexto('libre_carta', '', '')).toHaveLength(2)
+  })
+})
+
+describe('validarTexto: devolución de equipos', () => {
+  const TIT = 'Constancia de devolución de equipos'
+
+  it('acepta el texto sembrado por la migración', () => {
+    expect(validarTexto(DEVOL, TIT, textoDevolucionSembrado())).toEqual([])
+  })
+
+  it('acepta {{equipos}} solo en su párrafo', () => {
+    expect(validarTexto(DEVOL, TIT, ['Yo {{persona_nombre}}', '{{equipos}}', 'Recibe {{encargado_nombre}}'].join(NL))).toEqual([])
+  })
+
+  it('exige {{equipos}}', () => {
+    expect(validarTexto(DEVOL, TIT, 'Solo texto').join(' ')).toMatch(/El texto no tiene el marcador \{\{equipos\}\}/)
+  })
+
+  it('rechaza {{equipos}} repetido', () => {
+    expect(validarTexto(DEVOL, TIT, ['Uno', '{{equipos}}', 'Dos', '{{equipos}}'].join(NL)).join(' ')).toMatch(/más de una vez/)
+  })
+
+  it('rechaza {{departamento_cobro}} y lista los permitidos', () => {
+    const e = validarTexto(DEVOL, TIT, ['Cobra {{departamento_cobro}}', '{{equipos}}'].join(NL))
+    expect(e).toHaveLength(1)
+    expect(e[0]).toMatch(/\{\{departamento_cobro\}\} no existe en esta plantilla/)
+    expect(e[0]).toContain('{{encargado_nombre}}')
+    expect(e[0]).not.toContain('{{departamento_cobro}}, ')
+  })
+
+  it('la hoja sigue aceptando {{departamento_cobro}}', () => {
+    expect(validarTexto(HOJA, 'Hoja', ['Cobra {{departamento_cobro}}', '{{equipos}}'].join(NL))).toEqual([])
+  })
+
+  it('un código libre sigue prohibiendo {{equipos}}', () => {
+    expect(validarTexto('libre_x', 'X', ['Hola', '{{equipos}}'].join(NL)).join(' ')).toMatch(/equipos/)
   })
 })
 

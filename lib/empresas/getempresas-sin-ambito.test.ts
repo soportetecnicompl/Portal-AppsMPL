@@ -23,6 +23,9 @@ import { esCopiaDeConflicto } from '@/lib/copias-de-conflicto'
  * fuente por líneas fallaron solo en Windows por los CRLF.
  */
 
+/** Las dos lecturas que no llevan ámbito. */
+const LEE_TODAS = /getEmpresas(ParaAdmin)?\(/
+
 /** Dónde SÍ puede aparecer, y por qué. Si agregás una, escribí el motivo. */
 const EXENTOS: readonly { archivo: string; porque: string }[] = [
   {
@@ -66,7 +69,7 @@ describe('getEmpresas() no se usa fuera de la administración de empresas', () =
       const normalizada = ruta.split('\\').join('/')
       if (exentos.has(normalizada)) continue
       const fuente = await readFile(ruta, 'utf8')
-      if (fuente.includes('getEmpresas(')) infractores.push(normalizada)
+      if (LEE_TODAS.test(fuente)) infractores.push(normalizada)
     }
 
     expect(infractores, 'usan getEmpresas() sin ámbito; usá las empresas del guard').toEqual([])
@@ -75,7 +78,7 @@ describe('getEmpresas() no se usa fuera de la administración de empresas', () =
   it('cada exención apunta a un archivo que existe y de verdad la usa', async () => {
     for (const { archivo } of EXENTOS) {
       const fuente = await readFile(archivo, 'utf8')
-      expect(fuente, archivo).toContain('getEmpresas(')
+      expect(fuente, archivo).toMatch(LEE_TODAS)
     }
   })
 })

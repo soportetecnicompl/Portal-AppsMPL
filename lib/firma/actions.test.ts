@@ -926,6 +926,89 @@ describe('reenviarSolicitudFirma', () => {
     })
   })
 
+  describe('reenvío según el tipo de documento de equipos', () => {
+    const SIN_PERSONAL = 'La persona no tiene correo personal válido: no se puede reenviar la constancia'
+
+    describe('constancia de devolución', () => {
+      beforeEach(() => {
+        cargar('rrhh_solicitud_equipos', [{ asset_id: 'asset-1', tipo: 'devolucion', datos: { tipo: 'laptop' } }])
+      })
+
+      it('manda al correo personal (nunca al corporativo), lo pide Tecnología (IT) y vincula como devolucion', async () => {
+        const r = await reenviarSolicitudFirma(SOLICITUD)
+        expect(r.ok).toBe(true)
+        const { correo } = correoEnviado()
+        expect(correo.to).toBe('ana.perez@gmail.com')
+        expect(correo.to).not.toBe('ana@mpl.hn')
+        expect(correo.text).toContain('Tecnología (IT)')
+        const [v] = doble.de('rrhh_solicitud_equipos', 'upsert')
+        expect(v!.payload).toEqual([expect.objectContaining({
+          asset_id: 'asset-1', tipo: 'devolucion', datos: { tipo: 'laptop' }, empresa_id: MPL,
+        })])
+      })
+
+      it('lee el tipo junto con los datos de los vínculos', async () => {
+        await reenviarSolicitudFirma(SOLICITUD)
+        const lectura = doble.peticiones.find(p => p.includes('rrhh_solicitud_equipos'))
+        expect(lectura).toContain('tipo')
+      })
+
+      it('un conjunto mixto [hoja, devolucion] va por el camino del correo personal', async () => {
+        cargar('rrhh_solicitud_equipos', [
+          { asset_id: 'asset-1', tipo: 'hoja', datos: { tipo: 'laptop' } },
+          { asset_id: 'asset-2', tipo: 'devolucion', datos: { tipo: 'monitor' } },
+        ])
+        const r = await reenviarSolicitudFirma(SOLICITUD)
+        expect(r.ok).toBe(true)
+        expect(correoEnviado().correo.to).toBe('ana.perez@gmail.com')
+      })
+
+      it('sin correo personal válido: error y la solicitud anterior sigue pendiente', async () => {
+        cargar('employees', [persona({ correo_personal: null })])
+        const r = await reenviarSolicitudFirma(SOLICITUD)
+        expect(r).toEqual({ ok: false, error: SIN_PERSONAL })
+        expect(doble.de('rrhh_solicitudes_firma', 'update')).toEqual([])
+        expect(doble.de('rrhh_solicitudes_firma', 'insert')).toEqual([])
+        expect(m.enviar).not.toHaveBeenCalled()
+      })
+
+      it('con el correo personal igual al corporativo tampoco se reenvía', async () => {
+        cargar('employees', [persona({ correo_personal: 'ana@mpl.hn' })])
+        const r = await reenviarSolicitudFirma(SOLICITUD)
+        expect(r).toEqual({ ok: false, error: SIN_PERSONAL })
+        expect(doble.de('rrhh_solicitudes_firma', 'update')).toEqual([])
+      })
+
+      it('si vincular falla dos veces: dice «constancia» y anula la nueva', async () => {
+        m.fallasVinculo = 2
+        const r = await reenviarSolicitudFirma(SOLICITUD)
+        expect(r).toEqual({
+          ok: false, error: 'No se pudo vincular los equipos a la nueva constancia; vuelve a pedirla.',
+        })
+        expect(doble.de('rrhh_solicitudes_firma', 'update')).toHaveLength(2)
+      })
+    })
+
+    it('una hoja explícita sigue al corporativo y vincula con tipo hoja', async () => {
+      cargar('rrhh_solicitud_equipos', [{ asset_id: 'asset-1', tipo: 'hoja', datos: { tipo: 'laptop' } }])
+      const r = await reenviarSolicitudFirma(SOLICITUD)
+      expect(r.ok).toBe(true)
+      const { correo } = correoEnviado()
+      expect(correo.to).toBe('ana@mpl.hn')
+      expect(correo.text).toContain('Tecnología (IT)')
+      const [v] = doble.de('rrhh_solicitud_equipos', 'upsert')
+      expect(v!.payload).toEqual([expect.objectContaining({ asset_id: 'asset-1', tipo: 'hoja' })])
+    })
+
+    it('una hoja sin tipo en la lectura se trata como hoja', async () => {
+      cargar('rrhh_solicitud_equipos', [{ asset_id: 'asset-1', datos: {} }])
+      await reenviarSolicitudFirma(SOLICITUD)
+      expect(correoEnviado().correo.to).toBe('ana@mpl.hn')
+      const [v] = doble.de('rrhh_solicitud_equipos', 'upsert')
+      expect(v!.payload).toEqual([expect.objectContaining({ tipo: 'hoja' })])
+    })
+  })
+
   it('una solicitud SIN filas de equipos sigue usando correo_personal', async () => {
     const r = await reenviarSolicitudFirma(SOLICITUD)
     expect(r.ok).toBe(true)

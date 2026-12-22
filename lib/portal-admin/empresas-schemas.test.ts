@@ -25,6 +25,13 @@ describe('empresaCrearSchema', () => {
       rtn: '',
       codigo: '',
       activo: true,
+      direccion: '',
+      ciudad: '',
+      telefono: '',
+      correo: '',
+      representante_nombre: '',
+      representante_identidad: '',
+      representante_cargo: '',
     })
   })
 
@@ -42,6 +49,18 @@ describe('empresaCrearSchema', () => {
     // es MPL Asesores. zod descarta lo que no declara.
     const r = empresaCrearSchema.parse({ nombre: 'x', es_principal: true } as never)
     expect('es_principal' in r).toBe(false)
+  })
+})
+
+describe('datos legales y de contacto', () => {
+  it('el correo, si se escribe, tiene que ser un correo', () => {
+    expect(empresaCrearSchema.safeParse({ nombre: 'x', correo: 'no-es' }).success).toBe(false)
+    expect(empresaEditarSchema.safeParse({ correo: 'no-es' }).success).toBe(false)
+    expect(empresaEditarSchema.parse({ correo: ' a@b.hn ' })).toEqual({ correo: 'a@b.hn' })
+  })
+
+  it('el correo vacío queda pendiente, no es un error', () => {
+    expect(empresaEditarSchema.parse({ correo: '' })).toEqual({ correo: '' })
   })
 })
 

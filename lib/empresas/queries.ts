@@ -1,6 +1,6 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
-import { COLUMNAS_EMPRESA, type Empresa } from './types'
+import { COLUMNAS_EMPRESA, type Empresa, type EmpresaCompleta } from './types'
 
 /**
  * Las empresas del grupo.
@@ -54,3 +54,13 @@ export async function getEmpresasDeUsuario(
 // `nombresDeEmpresa` se mudó a ./ambito.ts. Es pura y su único consumidor —el selector de
 // empresa— es un componente de cliente, que no puede importar de acá: este módulo empieza con
 // `import 'server-only'`.
+
+/**
+ * Para la pantalla de administración: todas, con sus datos legales y de contacto. `*` y no una lista:
+ * así la pantalla sigue cargando aunque la migración de esos campos todavía no se haya corrido.
+ */
+export async function getEmpresasParaAdmin(): Promise<EmpresaCompleta[]> {
+  const { data, error } = await getSupabase().from('rrhh_empresas').select('*').order('nombre')
+  if (error) throw new Error(`No se pudieron leer las empresas: ${error.message}`)
+  return (data as unknown as EmpresaCompleta[]) ?? []
+}

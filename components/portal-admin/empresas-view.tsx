@@ -1,14 +1,15 @@
 'use client'
 import { useState, useTransition } from 'react'
 import { AlertCircle, Building2, Check, Plus, X } from 'lucide-react'
-import type { Empresa } from '@/lib/empresas/types'
+import type { EmpresaCompleta } from '@/lib/empresas/types'
+import { CAMPOS_EMPRESA, datosPendientes } from '@/lib/portal-admin/empresa-datos'
 import {
   alternarEmpresaActiva,
   crearEmpresa,
   editarEmpresa,
 } from '@/lib/portal-admin/empresas-actions'
 
-export function EmpresasView({ empresas }: { empresas: Empresa[] }) {
+export function EmpresasView({ empresas }: { empresas: EmpresaCompleta[] }) {
   const [creando, setCreando] = useState(false)
   const [editando, setEditando] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -54,6 +55,11 @@ export function EmpresasView({ empresas }: { empresas: Empresa[] }) {
                 {e.razon_social || 'Sin razón social'}
                 {e.rtn && ` · RTN ${e.rtn}`}
               </p>
+              {datosPendientes(e).length > 0 && (
+                <p className="text-[11px] text-ink-60">
+                  Pendiente de llenar: {datosPendientes(e).join(', ')}
+                </p>
+              )}
             </div>
             {!e.activo && <span className="text-xs text-ink-40">inactiva</span>}
             <button
@@ -104,7 +110,7 @@ export function EmpresasView({ empresas }: { empresas: Empresa[] }) {
 function FormularioEmpresa({
   empresa, pendiente, onCancelar, onGuardar,
 }: {
-  empresa?: Empresa
+  empresa?: EmpresaCompleta
   pendiente: boolean
   onCancelar: () => void
   onGuardar: (datos: Record<string, string>) => void
@@ -115,20 +121,18 @@ function FormularioEmpresa({
       onSubmit={ev => {
         ev.preventDefault()
         const f = new FormData(ev.currentTarget)
-        onGuardar({
-          nombre: String(f.get('nombre') ?? ''),
-          razon_social: String(f.get('razon_social') ?? ''),
-          rtn: String(f.get('rtn') ?? ''),
-          codigo: String(f.get('codigo') ?? ''),
-        })
+        const nombres = ['nombre', 'codigo', ...CAMPOS_EMPRESA.map(c => c.campo)]
+        onGuardar(Object.fromEntries(nombres.map(n => [n, String(f.get(n) ?? '')])))
       }}
     >
       <div className="grid gap-3 sm:grid-cols-2">
         <Campo nombre="nombre" etiqueta="Nombre" valor={empresa?.nombre} requerido />
         <Campo nombre="codigo" etiqueta="Código corto" valor={empresa?.codigo} ayuda="MPL, AISA, ACC" />
-        <Campo nombre="razon_social" etiqueta="Razón social" valor={empresa?.razon_social} />
-        <Campo nombre="rtn" etiqueta="RTN" valor={empresa?.rtn} />
+        {CAMPOS_EMPRESA.map(c => (
+          <Campo key={c.campo} nombre={c.campo} etiqueta={c.etiqueta} valor={empresa?.[c.campo]} />
+        ))}
       </div>
+      <p className="text-[11px] text-ink-40">Solo el nombre es obligatorio; lo demás se puede llenar después.</p>
       <div className="flex items-center gap-2">
         <button
           type="submit"
