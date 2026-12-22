@@ -1,5 +1,5 @@
 'use client'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Laptop, Monitor, Smartphone, Plug, Package, Check, KeyRound, DollarSign, AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, Link2 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -11,6 +11,8 @@ import { moneda } from '@/lib/formato'
 import type { Employee, Asset, License } from '@/lib/it-manager/types'
 import type { ProcesoParaIt } from '@/lib/rrhh/procesos-server'
 import { Button } from '@/components/ui/button'
+import { avisoDevolucion, devolucionSinProblema } from '@/lib/firma/devolucion-avisos'
+import { Toasts, useToast } from './ui'
 
 const ASSET_ICONS: Record<string, LucideIcon> = {
   laptop: Laptop, desktop: Monitor, monitor: Monitor, phone: Smartphone, accessory: Plug, other: Package,
@@ -39,6 +41,10 @@ export function OffboardingWizard({ employees, assets, licenses, empresas, allAs
   const [licensesToRevoke, setLicensesToRevoke] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [hecho, setHecho] = useState(false)
+  const { toasts, show } = useToast()
+  const salida = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (salida.current) clearTimeout(salida.current) }, [])
 
   const selectedEmp = employees.find(e => e.id === empId)
 
@@ -83,6 +89,16 @@ export function OffboardingWizard({ employees, assets, licenses, empresas, allAs
     try {
       const res = await confirmOffboarding(empId, assetsToReturn, licensesToRevoke)
       if (res.error) { setError(res.error); return }
+      // La baja ya está hecha. Si la constancia de devolución tiene algo que decir, se muestra antes
+      // de salir (el toast vive en este componente, que se desmonta al navegar): se espera lo que
+      // dura el toast. Sin aviso, se sale de inmediato como siempre.
+      const aviso = res.devolucion ? avisoDevolucion(res.devolucion) : ''
+      if (res.devolucion && aviso) {
+        show(aviso, devolucionSinProblema(res.devolucion))
+        setHecho(true)
+        salida.current = setTimeout(() => router.push('/portales/it-manager'), 4000)
+        return
+      }
       router.push('/portales/it-manager')
     } finally {
       setLoading(false)
@@ -494,7 +510,7 @@ export function OffboardingWizard({ employees, assets, licenses, empresas, allAs
           ) : (
             <button
               onClick={handleConfirm}
-              disabled={loading}
+              disabled={loading || hecho}
               className="bg-error-150 text-ink-0 px-4 py-2 rounded-sm text-sm font-semibold hover:bg-error-100 disabled:opacity-50"
             >
               {loading ? 'Procesando...' : <span className="inline-flex items-center gap-1"><AlertTriangle className="w-4 h-4" strokeWidth={2} aria-hidden /> Confirmar Offboarding</span>}
@@ -502,6 +518,7 @@ export function OffboardingWizard({ employees, assets, licenses, empresas, allAs
           )}
         </div>
       </div>
+      <Toasts toasts={toasts} />
     </div>
   )
 }
