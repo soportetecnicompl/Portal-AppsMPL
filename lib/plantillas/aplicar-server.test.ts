@@ -86,7 +86,7 @@ vi.mock('@/lib/correo', async () => {
   return { enviarCorreo: (c: unknown) => bd.enviar(c) }
 })
 
-const { aplicarAPersonas, getPersonasAplicables, MAX_PERSONAS_POR_PEDIDO } = await import('./aplicar-server')
+const { aplicarAPersonas, getPersonasAplicables, generarPdfDeTexto, MAX_PERSONAS_POR_PEDIDO } = await import('./aplicar-server')
 const { ambitoUna, ambitoVarias } = await import('@/lib/empresas/ambito')
 const { alcanceTodos, alcanceEquipo } = await import('@/lib/rrhh/alcance')
 
@@ -391,6 +391,72 @@ describe('aplicarAPersonas: por persona', () => {
     if (!r.ok) return
     expect(r.resultados[0]!.estado).toBe('error')
     expect(r.resultados[1]!.estado).toBe('solicitado')
+  })
+})
+
+describe('generarPdfDeTexto (tareas de proceso con plantilla de texto)', () => {
+  const ANA_P = { first_name: 'Ana', last_name: 'Pérez' }
+
+  it('un código de sistema se rechaza sin subir nada', async () => {
+    const r = await generarPdfDeTexto(ctxDe(), MPL, 'hoja_responsabilidad_equipos', ANA_P)
+    expect(r.ok).toBe(false)
+    expect(bd.subidas).toHaveLength(0)
+  })
+
+  it('sin esa plantilla activa en la empresa y sin ninguna copia con ese código: el mensaje con el código, sin subir nada', async () => {
+    const r = await generarPdfDeTexto(ctxDe(), MPL, 'libre_nada', ANA_P)
+    expect(r).toEqual({ ok: false, error: 'No hay una plantilla de texto «libre_nada» activa en esta empresa' })
+    expect(bd.subidas).toHaveLength(0)
+  })
+
+  it('sin copia activa pero con otra versión del código: el mensaje muestra el título', async () => {
+    tabla('rrhh_plantillas_documento').push(
+      { id: 'x1', empresa_id: MPL, codigo: 'libre_vieja', version: 1, titulo: 'Política antigua', texto: 'a', activa: false },
+    )
+    const r = await generarPdfDeTexto(ctxDe(), MPL, 'libre_vieja', ANA_P)
+    expect(r).toEqual({ ok: false, error: 'No hay una plantilla de texto «Política antigua» activa en esta empresa' })
+    expect(bd.subidas).toHaveLength(0)
+  })
+
+  it('con la plantilla activa: sube un PDF a plantillas-aplicadas/<empresa>/ y devuelve su hash y versión', async () => {
+    const r = await generarPdfDeTexto(ctxDe(), MPL, CODIGO, ANA_P)
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.nombre).toBe('Acuerdo de confidencialidad')
+    expect(r.version).toBe(2)
+    expect(r.path).toMatch(/^plantillas-aplicadas\/emp-mpl\/[0-9a-f-]{36}\.pdf$/)
+    expect(bd.subidas).toEqual([`rrhh-firmas/${r.path}`])
+    const bytes = bd.objetos.get(`rrhh-firmas/${r.path}`)!
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(0)
+    expect(r.sha256).toMatch(/^[0-9a-f]{64}$/)
+    expect(r.sha256).toBe(sha(bytes))
+    // Nada de solicitudes: eso lo hace quien la llama.
+    expect(solicitudes()).toHaveLength(0)
+  })
+
+  it('cada empresa usa SU versión activa', async () => {
+    const r = await generarPdfDeTexto(ctxDe({ ambito: ambitoUna(AISA) }), AISA, CODIGO, { first_name: 'Olga', last_name: 'Aisa' })
+    expect(r.ok && [r.nombre, r.version]).toEqual(['Acuerdo AISA', 1])
+    expect(r.ok && r.path).toMatch(/^plantillas-aplicadas\/emp-aisa\//)
+  })
+
+  it('una versión nueva del texto entre dos emisiones: la segunda usa la nueva', async () => {
+    const primera = await generarPdfDeTexto(ctxDe(), MPL, CODIGO, ANA_P)
+    expect(primera.ok && primera.version).toBe(2)
+    tabla('rrhh_plantillas_documento').find(f => f.id === 't1')!.activa = false
+    tabla('rrhh_plantillas_documento').push({
+      id: 't4', empresa_id: MPL, codigo: CODIGO, version: 3, titulo: 'Acuerdo v3', texto: 'Nuevo {{persona_nombre}}', activa: true,
+    })
+    const segunda = await generarPdfDeTexto(ctxDe(), MPL, CODIGO, ANA_P)
+    expect(segunda.ok && [segunda.nombre, segunda.version]).toEqual(['Acuerdo v3', 3])
+    expect(primera.ok && segunda.ok && primera.path !== segunda.path).toBe(true)
+  })
+
+  it('si la subida falla: error, nunca lanza', async () => {
+    bd.falla.subida = true
+    const r = await generarPdfDeTexto(ctxDe(), MPL, CODIGO, ANA_P)
+    expect(r.ok).toBe(false)
+    expect(bd.objetos.size).toBe(0)
   })
 })
 

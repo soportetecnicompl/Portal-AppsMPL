@@ -1,4 +1,5 @@
 import { fechaEnHonduras } from '@/lib/fechas'
+import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { requireRrhhPerms } from '@/lib/rrhh/guard'
 import { alcanceVe } from '@/lib/rrhh/menu'
@@ -13,7 +14,6 @@ import { ProcesosView } from '@/components/rrhh/procesos-view'
 import { AltasPestanas, VerTodasCerradas } from '@/components/rrhh/altas-pestanas'
 import { IniciarBaja } from '@/components/rrhh/iniciar-baja'
 import { UserPlus } from 'lucide-react'
-import Link from 'next/link'
 
 /**
  * Los procesos de alta y baja. Es el semáforo compartido de §4.2 del spec.
@@ -93,6 +93,12 @@ export default async function ProcesosPage({
               {bloqueados > 0 && ` · ${bloqueados} ${bloqueados === 1 ? 'bloqueado' : 'bloqueados'}`}
             </p>
           </div>
+          {perms.role === 'admin_rrhh' && (
+            <Link href="/portales/rrhh/procesos/checklist"
+                  className="text-xs font-medium text-brand-100 underline underline-offset-2 hover:text-brand">
+              Checklist de firmas
+            </Link>
+          )}
           {puedeIniciar && (
             <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
               <Link href="/portales/rrhh/colaboradores?nuevo=1"

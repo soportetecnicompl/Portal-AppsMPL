@@ -179,6 +179,42 @@ describe('guardarTareaPlantilla — firma', () => {
   })
 })
 
+describe('guardarTareaPlantilla — el documento se pide por nombre', () => {
+  const FIRMA = { ...BASE, clase: 'firma' as const, tipo_documento: 'contrato', id: 't1' }
+  const paso = (doc: Record<string, unknown>) => [{
+    id: 't1', tipo_proceso: 'onboarding', clave: BASE.clave, clase: 'firma', carril: 'rrhh',
+    plantilla_firma_id: null, plantilla_firma_nombre: null, plantilla_firma_tipo: 'pdf', plantilla_firma_codigo: null, ...doc,
+  }]
+
+  it('al cambiar de documento guarda también su nombre, como PDF', async () => {
+    e.filas.rrhh_plantilla_tareas = paso({ plantilla_firma_id: 'pf-1', plantilla_firma_nombre: 'Viejo' })
+    e.filas.rrhh_plantillas_firma = [{ id: 'pf-2', nombre: 'Nuevo' }]
+    await guardarTareaPlantilla({ ...FIRMA, plantilla_firma_id: 'pf-2' })
+    expect(escrituras()[0]!.valores).toMatchObject({
+      plantilla_firma_id: 'pf-2', plantilla_firma_nombre: 'Nuevo', plantilla_firma_tipo: 'pdf', plantilla_firma_codigo: null,
+    })
+  })
+
+  it.each([
+    ['un texto', { plantilla_firma_tipo: 'texto', plantilla_firma_codigo: 'libre_a' }, null],
+    ['un PDF por nombre', { plantilla_firma_nombre: 'Reglamento' }, null],
+    ['el mismo PDF', { plantilla_firma_id: 'pf-1', plantilla_firma_nombre: 'Reglamento' }, 'pf-1'],
+  ])('al editar otra cosa, un paso con %s conserva su documento', async (_n, doc, elegido) => {
+    e.filas.rrhh_plantilla_tareas = paso(doc)
+    const r = await guardarTareaPlantilla({ ...FIRMA, plantilla_firma_id: elegido })
+    expect(r).toMatchObject({ ok: true })
+    expect(Object.keys(escrituras()[0]!.valores!).filter(k => k.startsWith('plantilla_firma'))).toEqual([])
+  })
+
+  it('al pasar a otra clase suelta id, nombre, tipo y código', async () => {
+    e.filas.rrhh_plantilla_tareas = paso({ plantilla_firma_tipo: 'texto', plantilla_firma_codigo: 'libre_a' })
+    await guardarTareaPlantilla({ ...BASE, id: 't1' })
+    expect(escrituras()[0]!.valores).toMatchObject({
+      plantilla_firma_id: null, plantilla_firma_nombre: null, plantilla_firma_tipo: 'pdf', plantilla_firma_codigo: null,
+    })
+  })
+})
+
 describe('getPlantillasFirmaActivas', () => {
   it('lee solo id y nombre', async () => {
     e.filas.rrhh_plantillas_firma = [{ id: 'a', nombre: 'Contrato' }]

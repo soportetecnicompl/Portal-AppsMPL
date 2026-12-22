@@ -16,6 +16,7 @@ import { avisarFechaDeProcesoAIt, avisarOnboardingARrhh } from './avisos-server'
 import { getSupabase } from '@/lib/supabase/server'
 import { getPortalUserByEmail, getPortalUsers } from '@/lib/portal-admin/queries'
 import { quitariaElUltimoSuperAdmin, MENSAJE_ULTIMO_SUPER_ADMIN } from '@/lib/portal-admin/super-admin'
+import { tareaTieneDocumento } from './checklist-firmas'
 import { crearSolicitudFirma } from '@/lib/firma/actions'
 import type { EstadoLaboral } from './types'
 
@@ -90,6 +91,9 @@ async function asegurarChecklist(
       tipo_documento: p.tipo_documento,
       dato_requerido: p.dato_requerido ?? '',
       plantilla_firma_id: p.plantilla_firma_id,
+      plantilla_firma_nombre: p.plantilla_firma_nombre,
+      plantilla_firma_tipo: p.plantilla_firma_tipo,
+      plantilla_firma_codigo: p.plantilla_firma_codigo,
     })),
     { onConflict: 'proceso_id,clave', ignoreDuplicates: true },
   )
@@ -119,11 +123,14 @@ async function pedirFirmasDelProceso(
   try {
     const db = clienteConAmbito(ambito)
     const { data, error } = await db
-      .tabla('rrhh_proceso_tareas', 'id,titulo,plantilla_firma_id')
+      .tabla('rrhh_proceso_tareas', 'id,titulo,plantilla_firma_id,plantilla_firma_nombre,plantilla_firma_tipo,plantilla_firma_codigo')
       .eq('proceso_id', procesoId)
       .eq('clase', 'firma')
     if (error) return [`No se pudieron leer las tareas de firma: ${error.message}`]
-    const tareas = (data ?? []) as unknown as { id: string; titulo: string; plantilla_firma_id: string | null }[]
+    const tareas = (data ?? []) as unknown as {
+      id: string; titulo: string; plantilla_firma_id: string | null; plantilla_firma_nombre: string | null
+      plantilla_firma_tipo: string | null; plantilla_firma_codigo: string | null
+    }[]
     if (tareas.length === 0) return []
 
     const { data: previas, error: errorPrevias } = await db
@@ -134,12 +141,12 @@ async function pedirFirmasDelProceso(
 
     const avisos: string[] = []
     for (const t of tareas.filter(t => !yaPedidas.has(t.id))) {
-      if (!t.plantilla_firma_id) {
+      if (!tareaTieneDocumento(t)) {
         avisos.push(`"${t.titulo}" no tiene un documento asignado: la firma no se pidió. Revisa la plantilla de tareas.`)
         continue
       }
       try {
-        const r = await crearSolicitudFirma(employeeId, t.plantilla_firma_id, t.id)
+        const r = await crearSolicitudFirma(employeeId, t.plantilla_firma_id ?? '', t.id)
         if (!r.ok) avisos.push(`"${t.titulo}": ${r.error}`)
       } catch (e) {
         console.error('[rrhh] no se pudo pedir la firma de una tarea', e)

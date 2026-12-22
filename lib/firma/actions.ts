@@ -8,6 +8,7 @@ import { clienteConAmbito, type ClienteConAmbito } from '@/lib/empresas/cliente'
 import { alcanzaA } from '@/lib/rrhh/alcance'
 import { requireRrhhPerms, type ContextoRrhh } from '@/lib/rrhh/guard'
 import { validarCorreoPersonal } from '@/lib/rrhh/correo-personal'
+import { generarPdfDeTexto } from '@/lib/plantillas/aplicar-server'
 import { emitir, liberarPendientes, type Persona, type Resultado } from './emision'
 import { BUCKET_FIRMAS, urlBaseFirma } from './server'
 import { CORREO_VALIDO, estadoEfectivo, type EstadoSolicitud } from './solicitud'
@@ -53,6 +54,7 @@ interface FilaColaborador {
   correo_personal: string | null
   email: string
   first_name: string
+  last_name: string | null
 }
 
 /**
@@ -69,7 +71,7 @@ async function exigirPersona(
 ): Promise<{ ok: true; empresaId: string; colaborador: FilaColaborador } | { ok: false; error: string }> {
   if (!alcanzaA(ctx.alcance, employeeId)) return { ok: false, error: FUERA }
   const { data, error } = await clienteConAmbito(ctx.ambito)
-    .tabla('employees', 'empresa_id,correo_personal,email,first_name')
+    .tabla('employees', 'empresa_id,correo_personal,email,first_name,last_name')
     .eq('id', employeeId)
     .maybeSingle()
   if (error) return { ok: false, error: `No se pudo leer al colaborador: ${error.message}` }
@@ -268,10 +270,15 @@ function destinatario(
 /**
  * Pide la firma de una plantilla a una persona y le manda el enlace a su correo personal.
  *
- * Con `procesoTareaId` la solicitud cumple esa tarea: se comprueba que sea de ESTA persona, de
- * clase `firma` y que su plantilla sea la que se pide (misma `nombre`: la tarea puede apuntar a una
- * versión ya reemplazada, y entonces se pide la versión ACTIVA de ese nombre). Sin tarea, la
- * plantilla tiene que estar activa: una versión reemplazada no se vuelve a pedir.
+ * Con `procesoTareaId` la solicitud cumple esa tarea: se comprueba que sea de ESTA persona y de
+ * clase `firma`, y el NOMBRE de la tarea (`plantilla_firma_nombre`, o a falta de él el nombre de la
+ * plantilla en `plantilla_firma_id`) decide el documento: se pide la versión ACTIVA de ese nombre
+ * en la empresa de la persona y `plantillaId` se ignora. Sin tarea, la plantilla pedida tiene que
+ * estar activa: una versión reemplazada no se vuelve a pedir.
+ *
+ * Una tarea de TEXTO (`plantilla_firma_tipo = 'texto'`) no tiene PDF fijo: se genera uno para esta
+ * persona con la versión activa del código en SU empresa (`generarPdfDeTexto`), y esa copia (nombre,
+ * ruta, hash, versión) queda congelada en la solicitud. Ver `pedirTareaDeTexto`.
  */
 export async function crearSolicitudFirma(
   employeeId: string,
@@ -301,19 +308,19 @@ export async function crearSolicitudFirma(
     if (!tarea.ok) return tarea
     const firmada = await tareaYaFirmada(db, procesoTareaId)
     if (!firmada.ok) return firmada
-    // La checklist es GLOBAL y las plantillas son POR EMPRESA: el id de la tarea puede ser de otra
-    // empresa. Solo se lee su NOMBRE (sin ámbito) y el documento se resuelve por nombre DENTRO de la
-    // empresa de la persona. La tarea pide UN documento: el pedido y el de la tarea tienen que ser el
-    // mismo (por nombre, no por versión).
-    const pedido = await nombreDePlantilla(plantillaId)
-    if (!pedido.ok) return pedido
-    const deLaTarea = await nombreDePlantilla(tarea.plantillaId)
-    if (!deLaTarea.ok || deLaTarea.nombre !== pedido.nombre) {
-      return { ok: false, error: 'Esa tarea pide otro documento: la plantilla no corresponde a la tarea' }
+    if (tarea.documento.tipo === 'texto') {
+      return pedirTareaDeTexto(
+        ctx, db, persona.empresaId, employeeId, persona.colaborador, destino.persona,
+        tarea.documento.codigo, procesoTareaId, base.base,
+      )
     }
-    const vigente = await leerPlantilla(db, { nombreActivo: pedido.nombre })
+    // La checklist es GLOBAL y las plantillas son POR EMPRESA: la tarea guarda el NOMBRE del documento
+    // y el documento se resuelve por ese nombre DENTRO de la empresa de la persona. El `plantillaId`
+    // que llega se ignora: la tarea manda.
+    const nombre = tarea.documento.nombre
+    const vigente = await leerPlantilla(db, { nombreActivo: nombre })
     if (!vigente.ok) {
-      return { ok: false, error: `No hay una plantilla de firma «${pedido.nombre}» en esta empresa` }
+      return { ok: false, error: `No hay una plantilla de firma «${nombre}» en esta empresa` }
     }
     plantilla = vigente.plantilla
   } else {
@@ -333,6 +340,61 @@ export async function crearSolicitudFirma(
     { nombre: plantilla.nombre, path: plantilla.storage_path, sha256: plantilla.sha256, version: plantilla.version },
     procesoTareaId ?? null, base.base,
   )
+}
+
+/**
+ * La firma de una tarea de TEXTO: genera el PDF de esta persona (versión activa del código en SU
+ * empresa), deja libre el índice de pendientes de la tarea y emite con esa copia. Quien llama ya
+ * comprobó permiso, persona, correo personal y que la tarea no esté firmada: nada se genera antes.
+ *
+ * El PDF recién subido es huérfano mientras no haya solicitud que lo use: si `liberarPendientes`
+ * falla (o lanza) o `emitir` vuelve sin solicitud, se borra. Una vez que `emitir` creó la fila (aunque
+ * el correo falle), el PDF es el documento de esa solicitud y se queda.
+ */
+async function pedirTareaDeTexto(
+  ctx: ContextoRrhh,
+  db: ClienteConAmbito,
+  empresaId: string,
+  employeeId: string,
+  colaborador: FilaColaborador,
+  destino: Persona,
+  codigo: string,
+  procesoTareaId: string,
+  base: string,
+): Promise<Resultado<{ id: string; enviadoA: string }>> {
+  const generado = await generarPdfDeTexto(ctx, empresaId, codigo, {
+    first_name: colaborador.first_name ?? null, last_name: colaborador.last_name ?? null,
+  })
+  if (!generado.ok) return generado
+  const { path } = generado
+  const descartar = async () => {
+    try {
+      const { error } = await getSupabase().storage.from(BUCKET_FIRMAS).remove([path])
+      if (error) console.error('[firma] tarea de texto: PDF huérfano sin borrar:', error.message)
+    } catch (e) {
+      console.error('[firma] tarea de texto: PDF huérfano sin borrar:', e instanceof Error ? e.message : e)
+    }
+  }
+
+  let libre: Awaited<ReturnType<typeof liberarPendientes>>
+  try {
+    libre = await liberarPendientes(db, employeeId, path, procesoTareaId)
+  } catch (e) {
+    await descartar()
+    throw e
+  }
+  if (!libre.ok) {
+    await descartar()
+    return libre
+  }
+
+  const r = await emitir(
+    ctx, empresaId, employeeId, destino,
+    { nombre: generado.nombre, path, sha256: generado.sha256, version: generado.version },
+    procesoTareaId, base,
+  )
+  if (!(r.ok ? r.id : r.solicitudId)) await descartar()
+  return r
 }
 
 interface FilaPlantilla {
@@ -390,26 +452,42 @@ async function tareaYaFirmada(
   return { ok: true }
 }
 
+/** Lo que pide firmar una tarea: un PDF (por nombre) o una plantilla de texto (por código). */
+type DocumentoDeTarea = { tipo: 'pdf'; nombre: string } | { tipo: 'texto'; codigo: string }
+
 /** La tarea, leída POR el ámbito: de esta persona y de clase `firma`. Un solo mensaje para ambos casos. */
 async function tareaDeFirma(
   db: ClienteConAmbito,
   employeeId: string,
   tareaId: string,
-): Promise<{ ok: true; plantillaId: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; documento: DocumentoDeTarea } | { ok: false; error: string }> {
   const { data, error } = await db
-    .tabla('rrhh_proceso_tareas', 'clase,plantilla_firma_id,proceso:rrhh_procesos(employee_id)')
+    .tabla(
+      'rrhh_proceso_tareas',
+      'clase,plantilla_firma_id,plantilla_firma_nombre,plantilla_firma_tipo,plantilla_firma_codigo,proceso:rrhh_procesos(employee_id)',
+    )
     .eq('id', tareaId)
     .maybeSingle()
   if (error) return { ok: false, error: `No se pudo leer la tarea: ${error.message}` }
   type Proceso = { employee_id: string }
   const fila = data as {
-    clase: string; plantilla_firma_id: string | null; proceso: Proceso | Proceso[] | null
+    clase: string; plantilla_firma_id: string | null; plantilla_firma_nombre: string | null
+    plantilla_firma_tipo?: string | null; plantilla_firma_codigo?: string | null
+    proceso: Proceso | Proceso[] | null
   } | null
   const proceso = Array.isArray(fila?.proceso) ? fila?.proceso[0] : fila?.proceso
-  if (!fila || proceso?.employee_id !== employeeId || fila.clase !== 'firma' || !fila.plantilla_firma_id) {
-    return { ok: false, error: 'Esa tarea no existe, no es de este colaborador o no pide una firma' }
+  const noSirve = { ok: false as const, error: 'Esa tarea no existe, no es de este colaborador o no pide una firma' }
+  if (!fila || proceso?.employee_id !== employeeId || fila.clase !== 'firma') return noSirve
+  // Sin tipo (filas de antes de la columna) es PDF.
+  if (fila.plantilla_firma_tipo === 'texto') {
+    const codigo = (fila.plantilla_firma_codigo ?? '').trim()
+    return codigo ? { ok: true, documento: { tipo: 'texto', codigo } } : noSirve
   }
-  return { ok: true, plantillaId: fila.plantilla_firma_id }
+  if (fila.plantilla_firma_nombre) return { ok: true, documento: { tipo: 'pdf', nombre: fila.plantilla_firma_nombre } }
+  // Relleno para tareas creadas por código viejo: solo tienen el id de la plantilla.
+  if (!fila.plantilla_firma_id) return noSirve
+  const deId = await nombreDePlantilla(fila.plantilla_firma_id)
+  return deId.ok ? { ok: true, documento: { tipo: 'pdf', nombre: deId.nombre } } : deId
 }
 
 interface FilaSolicitud {

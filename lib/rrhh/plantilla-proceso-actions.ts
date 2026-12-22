@@ -6,6 +6,7 @@ import { requireRrhhPerms } from './guard'
 import {
   validarTareaPlantilla, type EntradaTarea, type TareaGuardada, type TipoProceso,
 } from './plantilla-proceso'
+import { tareaTieneDocumento } from './checklist-firmas'
 import type { Carril, ClaseTarea } from './procesos'
 
 type Resultado = { ok: true } | { ok: false; error: string }
@@ -27,11 +28,15 @@ export interface TareaPlantilla {
   tipo_documento: string
   dato_requerido: string
   plantilla_firma_id: string | null
+  /** El documento se pide por nombre (PDF) o por código (texto); el id puede venir vacío. */
+  plantilla_firma_nombre?: string | null
+  plantilla_firma_tipo?: string | null
+  plantilla_firma_codigo?: string | null
   activo: boolean
 }
 
 const COLUMNAS =
-  'id,tipo_proceso,carril,clase,clave,titulo,orden,obligatoria,ticket_type,tipo_documento,dato_requerido,plantilla_firma_id,activo'
+  'id,tipo_proceso,carril,clase,clave,titulo,orden,obligatoria,ticket_type,tipo_documento,dato_requerido,plantilla_firma_id,plantilla_firma_nombre,plantilla_firma_tipo,plantilla_firma_codigo,activo'
 
 /**
  * Los pasos de un tipo de proceso, activos e inactivos, por `orden`.
@@ -80,11 +85,16 @@ export async function guardarTareaPlantilla(
 
   const db = getSupabase()
 
-  let existente = null as (TareaGuardada & { plantilla_firma_id: string | null }) | null
+  let existente = null as (TareaGuardada & {
+    plantilla_firma_id: string | null
+    plantilla_firma_nombre?: string | null
+    plantilla_firma_tipo?: string | null
+    plantilla_firma_codigo?: string | null
+  }) | null
   if (input.id) {
     const { data, error } = await db
       .from(TABLA)
-      .select('id,tipo_proceso,clave,clase,carril,plantilla_firma_id')
+      .select('id,tipo_proceso,clave,clase,carril,plantilla_firma_id,plantilla_firma_nombre,plantilla_firma_tipo,plantilla_firma_codigo')
       .eq('id', input.id)
       .maybeSingle()
     if (error) return { ok: false, error: `No se pudo leer el paso: ${error.message}` }
@@ -106,21 +116,31 @@ export async function guardarTareaPlantilla(
     }
   }
 
-  let plantillaFirmaId: string | null = null
-  if (v.valores.clase === 'firma') {
+  // Un paso que no es de firma no guarda documento. Uno de firma que ya tiene documento lo CONSERVA
+  // mientras no se elija otro: puede ser un texto o un nombre que este formulario no sabe ofrecer.
+  const conserva = v.valores.clase === 'firma' && existente?.clase === 'firma' && tareaTieneDocumento(existente)
+    && (!input.plantilla_firma_id || input.plantilla_firma_id === existente.plantilla_firma_id)
+  let documento: Record<string, string | null> = conserva ? {} : {
+    plantilla_firma_id: null, plantilla_firma_nombre: null, plantilla_firma_tipo: 'pdf', plantilla_firma_codigo: null,
+  }
+  if (v.valores.clase === 'firma' && !conserva) {
     if (!input.plantilla_firma_id) return { ok: false, error: 'Elige el documento que se va a firmar' }
     const { data, error } = await clienteConAmbito(ambito)
-      .tabla('rrhh_plantillas_firma', 'id')
+      .tabla('rrhh_plantillas_firma', 'id,nombre')
       .eq('id', input.plantilla_firma_id)
       .eq('activa', true)
       .maybeSingle()
     if (error) return { ok: false, error: `No se pudo leer las plantillas de firma: ${error.message}` }
     if (!data) return { ok: false, error: 'Ese documento no existe o ya no está activo. Elige otro.' }
-    plantillaFirmaId = input.plantilla_firma_id
+    documento = {
+      ...documento,
+      plantilla_firma_id: input.plantilla_firma_id,
+      plantilla_firma_nombre: (data as unknown as { nombre: string }).nombre,
+    }
   }
 
   const { tipo_proceso: _tipo, ...campos } = v.valores
-  const fila = { ...campos, plantilla_firma_id: plantillaFirmaId }
+  const fila = { ...campos, ...documento }
 
   const { error } = existente
     ? await db.from(TABLA).update(fila).eq('id', input.id!)

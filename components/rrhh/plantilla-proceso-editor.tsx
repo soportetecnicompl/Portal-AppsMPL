@@ -205,6 +205,9 @@ function Formulario({
   cancelar: () => void
 }) {
   const { original, b } = editando
+  // El documento que el paso ya pide, si es de firma: elegir «Sin cambios» lo conserva.
+  const actual = original?.clase !== 'firma' ? ''
+    : original.plantilla_firma_tipo === 'texto' ? 'texto ya elegido' : original.plantilla_firma_nombre ?? ''
   const bloqueada = original?.clase === 'derivada'
   // Una derivada ya existente conserva su clase; a un paso nuevo (o a uno que no lo es) no se le ofrece.
   const clases = CLASES.filter(c => c.valor !== 'derivada' || bloqueada)
@@ -250,7 +253,7 @@ function Formulario({
           ) : (
             <select id="pp-firma" className={CAMPO} value={b.plantilla_firma_id}
                     onChange={e => cambiar({ plantilla_firma_id: e.target.value })}>
-              <option value="">Elige un documento…</option>
+              <option value="">{actual ? `Sin cambios: ${actual}` : 'Elige un documento…'}</option>
               {plantillasFirma.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
             </select>
           )}
