@@ -38,6 +38,8 @@ Las plantillas de **texto** todavía no se pueden usar en tareas (previsto en la
 
 ## 2. Agregar o editar una tarea de firma
 
+«Contrato firmado» del onboarding ya no se configura como tarea de firma por plantilla: es un paso derivado del contrato vigente y su firma (migración `20261222000000`).
+
 En **Procesos → Checklist de firmas**:
 
 1. **Agregar tarea** (o **Editar** en una existente).

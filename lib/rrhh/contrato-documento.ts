@@ -95,9 +95,9 @@ export type MotivoNoFirmable =
 export const EXPLICACION_NO_FIRMABLE: Record<MotivoNoFirmable, string> = {
   no_es_el_titular: 'Sólo la persona del contrato puede firmarlo',
   ya_firmado: 'Este contrato ya está firmado',
-  sin_nombre: 'Escribí tu nombre completo para firmar',
+  sin_nombre: 'Escribe tu nombre completo para firmar',
   nombre_no_coincide:
-    'El nombre que escribiste no coincide con el del contrato. Escribilo como aparece arriba.',
+    'El nombre que escribiste no coincide con el del contrato. Escríbelo como aparece arriba.',
 }
 
 /**

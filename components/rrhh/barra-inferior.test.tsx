@@ -194,3 +194,32 @@ describe('BarraInferiorRrhh', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
+
+describe('selector de espacio en el panel Menú', () => {
+  it('con selectorEspacio, el panel lo muestra arriba de las secciones', async () => {
+    render(
+      <NotificacionesProvider contadorInicial={0}>
+        <BuscadorProvider>
+          <BarraInferiorRrhh secciones={SECCIONES} inicioHref="/portales/rrhh/inicio" selectorEspacio={<span>SELECTOR</span>} />
+        </BuscadorProvider>
+      </NotificacionesProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Menú' }))
+    const panel = screen.getByRole('dialog')
+    const selector = within(panel).getByText('SELECTOR')
+    const primeraSeccion = within(panel).getByText('Personas')
+    expect(selector.compareDocumentPosition(primeraSeccion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('sin selectorEspacio, el panel no cambia', async () => {
+    render(
+      <NotificacionesProvider contadorInicial={0}>
+        <BuscadorProvider>
+          <BarraInferiorRrhh secciones={SECCIONES} inicioHref="/portales/rrhh/inicio" />
+        </BuscadorProvider>
+      </NotificacionesProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Menú' }))
+    expect(within(screen.getByRole('dialog')).queryByText('SELECTOR')).toBeNull()
+  })
+})

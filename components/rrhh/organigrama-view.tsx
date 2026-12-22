@@ -108,7 +108,7 @@ export function OrganigramaView({ padron, departamentos, hoy, puedeEditar }: Pro
         </div>
       )}
 
-      <div className="flex flex-wrap gap-1 border-b border-brand-10">
+      <div className="flex md:flex-wrap gap-1 border-b border-brand-10 overflow-x-auto">
         <Solapa activa={vista === 'arbol'} onClick={() => setVista('arbol')} Icon={Network} label="Jerarquía" />
         <Solapa activa={vista === 'departamentos'} onClick={() => setVista('departamentos')} Icon={FolderTree} label="Por departamento" />
         <Solapa activa={vista === 'antiguedad'} onClick={() => setVista('antiguedad')} Icon={CalendarClock} label="Antigüedad y vacaciones" />
@@ -157,7 +157,7 @@ function Solapa({ activa, onClick, Icon, label }: {
     <button
       onClick={onClick}
       aria-current={activa ? 'page' : undefined}
-      className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
+      className={`flex items-center gap-1.5 shrink-0 whitespace-nowrap min-h-11 md:min-h-0 px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
         activa ? 'border-brand text-brand-100' : 'border-transparent text-ink-60 hover:text-ink-100'
       }`}
     >

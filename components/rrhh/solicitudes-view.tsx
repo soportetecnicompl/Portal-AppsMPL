@@ -25,6 +25,10 @@ import { HiloComentarios } from '@/components/rrhh/hilo-comentarios'
 import { ModalEditarSolicitud } from '@/components/rrhh/modal-editar-solicitud'
 import type { AccionesSolicitud } from '@/lib/rrhh/permisos-guiado/acciones'
 import { esPorResolver, rangoDeSolicitud, textoDiasHabiles } from '@/lib/rrhh/permisos-guiado/presentacion'
+import {
+  GRUPOS_SOLICITUD, estaAtrasada, grupoDe, jefeDe, recordatorioMailto, type GrupoSolicitud,
+} from '@/lib/rrhh/grupos-solicitudes'
+import { diasEsperando } from '@/lib/rrhh/por-resolver-equipo'
 import { capturaPorUnaEtapa } from '@/lib/rrhh/permisos-guiado/etapas'
 import { AccionesGuiadas } from '@/components/rrhh/permisos/acciones-guiadas'
 import { EtiquetaSueldo } from '@/components/rrhh/permisos/etiqueta-sueldo'
@@ -69,6 +73,8 @@ interface Props {
   acciones?: Record<string, AccionesSolicitud>
   /** La ficha de quien consulta: lo propio no se captura por el formulario de una etapa. */
   miColaboradorId?: string | null
+  /** El grupo con el que abre la bandeja. Sin él: «Para RRHH» para RRHH y «Con jefatura» para una jefatura. */
+  grupoInicial?: GrupoSolicitud | 'todas'
 }
 
 /** El saldo no se pudo calcular: ni un número ni un cero, que se leería como «no te quedan días». */
@@ -82,14 +88,14 @@ function AvisoSaldoNoCalculado() {
 
 export function SolicitudesView({
   solicitudes, colaboradores: alcanzables, aniosFaltantes, solapamientos, saldoPropio, saldoPropioFallo = false, miEmail, hoy,
-  anticipacion, puedeAprobar, puedeCrear, puedeEditar, comentarios, acciones = {}, miColaboradorId = null,
+  anticipacion, puedeAprobar, puedeCrear, puedeEditar, comentarios, acciones = {}, miColaboradorId = null, grupoInicial,
   soloLecturaEvaluaciones = EVALUACIONES_ANTERIORES_SOLO_LECTURA,
 }: Props) {
   // Sin canEdit (la jefatura) el formulario de una etapa es solo para OTRA persona del equipo.
   const colaboradores = puedeEditar ? alcanzables : alcanzables.filter(c => c.id !== miColaboradorId)
-  // El formulario de una etapa: RRHH (canEdit) o quien aprueba (permisos de su equipo). El
-  // colaborador pide todo por "Nueva solicitud".
-  const conFormulario = puedeCrear && (puedeEditar || puedeAprobar)
+  // El formulario de una etapa, para cargar lo de OTRA persona: solo RRHH (canEdit). La jefatura y el
+  // colaborador piden lo suyo por "Nueva solicitud".
+  const conFormulario = puedeCrear && puedeEditar
   // Qué hilo está abierto. Uno a la vez: dos hilos abiertos en una bandeja de 40 filas hacen que
   // la lista salte cada vez que se escribe.
   const [hilo, setHilo] = useState<string | null>(null)
@@ -98,7 +104,7 @@ export function SolicitudesView({
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [aviso, setAviso] = useState<{ msg: string; ok: boolean } | null>(null)
-  const [filtro, setFiltro] = useState<'pendiente' | 'todas'>('pendiente')
+  const [filtro, setFiltro] = useState<GrupoSolicitud | 'todas'>(grupoInicial ?? (puedeEditar ? 'rrhh' : 'jefatura'))
   const [nueva, setNueva] = useState({
     employeeId: '', tipo: 'vacaciones' as TipoSolicitable,
     desde: '', hasta: '', motivo: '', excepcionAnticipacion: '',
@@ -123,12 +129,21 @@ export function SolicitudesView({
   const necesitaExcepcion =
     pideAnticipacion && puedeAprobar && nueva.desde !== '' && nueva.desde < anticipacion!.primerDia
 
-  // Pendientes: las dos etapas y el sueldo sin confirmar de una diligencia (el mismo criterio que la cabecera).
-  const porResolver = useMemo(
-    () => solicitudes.filter(s => esPorResolver(s, acciones[s.id])),
-    [solicitudes, acciones],
-  )
-  const visibles = filtro === 'todas' ? solicitudes : porResolver
+  // Los tres grupos de la bandeja. «Para RRHH» incluye lo que `esPorResolver` ya cuenta como pendiente
+  // (la etapa de RRHH y el sueldo sin confirmar de una diligencia): el mismo criterio que la cabecera.
+  const porGrupo = useMemo(() => {
+    const g: Record<GrupoSolicitud, SolicitudConPersona[]> = { rrhh: [], jefatura: [], listas: [] }
+    for (const s of solicitudes) {
+      const grupo = grupoDe(s, {
+        esRrhh: puedeEditar,
+        esperaResolucion: esPorResolver(s, acciones[s.id]),
+        aprobaComoJefe: acciones[s.id]?.acciones.includes('aprobar_jefe'),
+      })
+      if (grupo) g[grupo].push(s)
+    }
+    return g
+  }, [solicitudes, acciones, puedeEditar])
+  const visibles = filtro === 'todas' ? solicitudes : porGrupo[filtro]
 
   function mostrar(msg: string, ok = true) {
     setAviso({ msg, ok })
@@ -368,15 +383,15 @@ export function SolicitudesView({
       )}
 
       <div className="flex gap-1 border-b border-brand-10">
-        {(['pendiente', 'todas'] as const).map(f => (
-          <button key={f} onClick={() => setFiltro(f)}
-            aria-current={filtro === f ? 'page' : undefined}
-            className={`px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
-              filtro === f ? 'border-brand text-brand-100' : 'border-transparent text-ink-60 hover:text-ink-100'
+        {([...GRUPOS_SOLICITUD, { id: 'todas' as const, titulo: 'Todas' }]).map(g => (
+          <button key={g.id} onClick={() => setFiltro(g.id)}
+            aria-current={filtro === g.id ? 'page' : undefined}
+            className={`min-h-11 md:min-h-0 px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
+              filtro === g.id ? 'border-brand text-brand-100' : 'border-transparent text-ink-60 hover:text-ink-100'
             }`}>
-            {f === 'pendiente' ? 'Pendientes' : 'Todas'}
+            {g.titulo}
             <span className="ml-1.5 text-xs text-ink-40 tabular-nums">
-              {f === 'pendiente' ? porResolver.length : solicitudes.length}
+              {g.id === 'todas' ? solicitudes.length : porGrupo[g.id].length}
             </span>
           </button>
         ))}
@@ -385,7 +400,7 @@ export function SolicitudesView({
       {visibles.length === 0 ? (
         <EstadoVacio
           icono={CalendarDays}
-          titulo={filtro === 'pendiente' ? 'No hay solicitudes pendientes.' : 'No hay solicitudes todavía.'}
+          titulo={filtro === 'todas' ? 'No hay solicitudes todavía.' : `No hay solicitudes en «${GRUPOS_SOLICITUD.find(g => g.id === filtro)!.titulo}».`}
         />
       ) : (
         <ul className="bg-ink-0 border border-brand-10 rounded-md divide-y divide-brand-10">
@@ -432,6 +447,21 @@ export function SolicitudesView({
                 <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${meta.bg} ${meta.color}`}>
                   {meta.label}
                 </span>
+                {estaAtrasada(s, hoy) && !(puedeEditar && accionesGuiada?.acciones.includes('aprobar_jefe')) && (
+                  <AtrasoConRecordatorio
+                    dias={diasEsperando(s.created_at, hoy)}
+                    // Solo RRHH recuerda: es quien tiene la solicitud en su bandeja esperando a la jefatura.
+                    recordatorio={!puedeEditar ? undefined : (() => {
+                      const jefe = jefeDe(s.employee_id, alcanzables)
+                      return jefe
+                        ? { jefe, href: recordatorioMailto({
+                            jefe, colaborador: s.colaborador, tipo: metaTipoAusencia(s.tipo).label,
+                            rango: rangoDeSolicitud(s), dias: diasEsperando(s.created_at, hoy),
+                          }) }
+                        : null
+                    })()}
+                  />
+                )}
 
                 {s.estado === 'pendiente' && esPropia && !puedeOk && (
                   <span className="text-[10px] text-ink-40 flex items-center gap-1 shrink-0">
@@ -592,6 +622,30 @@ export function SolicitudesView({
   es que el número esté delante de los ojos EN EL MOMENTO de aprobar. Por eso el bloque grande
   aparece solo cuando la acción es 'aprobada': al rechazar no cambia la decisión.
 */
+
+/**
+ * «Atrasada»: lleva más de 3 días con la jefatura. RRHH ve además «Recordarle a [jefe]», que abre un
+ * correo ya escrito desde su propio buzón: no sube sola a RRHH ni se resuelve sin la jefatura.
+ * Sin jefe conocido, el botón no aparece: no se inventa un destinatario.
+ */
+function AtrasoConRecordatorio({ dias, recordatorio }: {
+  dias: number
+  recordatorio?: { jefe: { nombre: string }; href: string } | null
+}) {
+  return (
+    <>
+      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 bg-error-10 text-error-150">
+        Atrasada · {dias} días con la jefatura
+      </span>
+      {recordatorio && (
+        <a href={recordatorio.href}
+           className="min-h-11 md:min-h-0 inline-flex items-center text-xs font-semibold text-accent hover:underline shrink-0">
+          Recordarle a {recordatorio.jefe.nombre}
+        </a>
+      )}
+    </>
+  )
+}
 
 function SolapeCompacto({ resumen }: { resumen: ResumenSolapamiento | undefined }) {
   if (resumen === undefined || resumen.pico === null) return null

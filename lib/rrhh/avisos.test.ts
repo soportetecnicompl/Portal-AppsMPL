@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest'
 import {
   DIAS_RECORDATORIO_FIRMA, UMBRALES_AVISO, clave, claveFirma, correoDeAviso, correoDeEvaluacion,
   correoDeFirmaPendiente, correoDeOnboarding, escapar, evaluacionesPorRecordar, repartirAvisos,
-  umbralPara, urgenciaDe, type EvaluacionParaAvisar, type PersonaConVencimiento,
+  umbralPara, urgenciaDe, avisosDeProceso, correoDeAvisoProceso, destinatariosDeCarril, claveAvisoProceso,
+  type EvaluacionParaAvisar, type PersonaConVencimiento, type UsuarioConAcceso,
 } from './avisos'
 
 const HOY = '2026-09-10'
@@ -577,5 +578,125 @@ describe('el aviso al enviar una evaluación', () => {
 
   it('no falla la operación si el correo no sale: lo reporta', () => {
     expect(bloque).toContain("avisoColaborador: 'error' in aviso ? aviso.error : undefined")
+  })
+})
+
+// ── Avisos de plazo de un proceso de ingreso ────────────────────────────────────
+
+describe('avisosDeProceso', () => {
+  const p = (extra: Partial<Parameters<typeof avisosDeProceso>[0]> = {}) => ({
+    diasRestantes: 3, faltan: { rrhh: 0, it: 1 }, estadoReal: 'abierto' as const, ...extra,
+  })
+
+  it('a 3 días con 1 pendiente de IT avisa solo a IT', () => {
+    expect(avisosDeProceso(p())).toEqual([{ tipo: 'proceso_ingreso_pendiente', carril: 'it' }])
+  })
+
+  it('a 2 días con todo completo no avisa a nadie', () => {
+    expect(avisosDeProceso(p({ diasRestantes: 2, faltan: { rrhh: 0, it: 0 } }))).toEqual([])
+  })
+
+  it('el día del ingreso avisa a cada carril que tenga pendientes', () => {
+    expect(avisosDeProceso(p({ diasRestantes: 0, faltan: { rrhh: 2, it: 1 } }))).toEqual([
+      { tipo: 'proceso_ingresa_hoy_sin_listo', carril: 'rrhh' },
+      { tipo: 'proceso_ingresa_hoy_sin_listo', carril: 'it' },
+    ])
+    expect(avisosDeProceso(p({ diasRestantes: 0, faltan: { rrhh: 2, it: 0 } }))).toEqual([
+      { tipo: 'proceso_ingresa_hoy_sin_listo', carril: 'rrhh' },
+    ])
+  })
+
+  it('a 1 día avisa a los dos carriles si ambos tienen pendientes', () => {
+    expect(avisosDeProceso(p({ diasRestantes: 1, faltan: { rrhh: 1, it: 1 } }))).toEqual([
+      { tipo: 'proceso_ingreso_pendiente', carril: 'rrhh' },
+      { tipo: 'proceso_ingreso_pendiente', carril: 'it' },
+    ])
+  })
+
+  it('un proceso cerrado no avisa', () => {
+    for (const estadoReal of ['completado', 'cancelado'] as const) {
+      expect(avisosDeProceso(p({ estadoReal }))).toEqual([])
+    }
+  })
+
+  it('un proceso bloqueado sigue abierto: avisa', () => {
+    expect(avisosDeProceso(p({ estadoReal: 'bloqueado' }))).toHaveLength(1)
+  })
+
+  it('sin fecha no avisa', () => {
+    expect(avisosDeProceso(p({ diasRestantes: null }))).toEqual([])
+  })
+
+  it('lejos (4 días o más) o vencido (negativo) no genera aviso nuevo', () => {
+    expect(avisosDeProceso(p({ diasRestantes: 4 }))).toEqual([])
+    expect(avisosDeProceso(p({ diasRestantes: 30 }))).toEqual([])
+    expect(avisosDeProceso(p({ diasRestantes: -1 }))).toEqual([])
+  })
+})
+
+describe('el correo de un aviso de proceso', () => {
+  const datos = {
+    colaborador: 'Ana <Pérez>', fechaObjetivo: '2026-09-12', diasRestantes: 2, faltan: 3,
+  }
+
+  it('dice nombre, fecha y cuántas tareas faltan del carril, en tuteo, sin datos sensibles', () => {
+    const c = correoDeAvisoProceso({ tipo: 'proceso_ingreso_pendiente', carril: 'it' }, datos, null)
+    expect(c.asunto).toContain('Ana <Pérez>')
+    expect(c.texto).toContain('2026-09-12')
+    expect(c.texto).toContain('faltan 3 tareas de IT')
+    expect(c.texto).not.toMatch(/\b(tenés|podés|hablalo)\b/)
+    expect(c.html).toContain('Ana &lt;Pérez&gt;')
+    expect(c.html).not.toContain('<Pérez>')
+  })
+
+  it('singulariza «falta 1 tarea» y distingue el día del ingreso', () => {
+    const hoy = correoDeAvisoProceso(
+      { tipo: 'proceso_ingresa_hoy_sin_listo', carril: 'rrhh' }, { ...datos, diasRestantes: 0, faltan: 1 }, null,
+    )
+    expect(hoy.texto).toContain('falta 1 tarea de Recursos Humanos')
+    expect(hoy.asunto).toMatch(/hoy/i)
+  })
+
+  it('el de fecha cambiada anuncia la fecha nueva', () => {
+    const c = correoDeAvisoProceso({ tipo: 'proceso_fecha_cambiada', carril: 'it' }, datos, 'https://portal.mpl.hn')
+    expect(c.texto).toContain('2026-09-12')
+    expect(c.texto).toContain('https://portal.mpl.hn/portales/it-manager')
+  })
+})
+
+describe('destinatariosDeCarril', () => {
+  const u = (email: string, extra: Partial<UsuarioConAcceso> = {}): UsuarioConAcceso => ({
+    email, activo: true, superAdmin: false, rol: 'admin_rrhh', empresas: ['e1'], ...extra,
+  })
+
+  it('solo el rol del carril, activo, con correo y de la empresa del proceso', () => {
+    const lista = [
+      u('a@mpl.hn'),
+      u('b@mpl.hn', { rol: 'analista_rrhh' }),
+      u('c@mpl.hn', { rol: 'auditor' }),
+      u('d@mpl.hn', { activo: false }),
+      u('e@mpl.hn', { empresas: ['e2'] }),
+      u('  ', {}),
+      u('F@mpl.hn', { superAdmin: true, rol: null, empresas: [] }),
+    ]
+    expect(destinatariosDeCarril(lista, 'rrhh', 'e1')).toEqual(['a@mpl.hn', 'b@mpl.hn', 'f@mpl.hn'])
+  })
+
+  it('el carril de IT usa los roles de IT Manager', () => {
+    const lista = [u('t@mpl.hn', { rol: 'tecnico' }), u('v@mpl.hn', { rol: 'viewer' }), u('r@mpl.hn')]
+    expect(destinatariosDeCarril(lista, 'it', 'e1')).toEqual(['t@mpl.hn'])
+  })
+
+  it('sin repetidos', () => {
+    expect(destinatariosDeCarril([u('a@mpl.hn'), u('A@mpl.hn')], 'rrhh', 'e1')).toEqual(['a@mpl.hn'])
+  })
+})
+
+describe('claveAvisoProceso', () => {
+  it('es una por proceso, tipo, carril y día', () => {
+    const k = claveAvisoProceso('p1', 'proceso_ingreso_pendiente', 'it', '2026-09-10')
+    expect(k).toBe('proceso:p1:proceso_ingreso_pendiente:it:2026-09-10')
+    expect(claveAvisoProceso('p1', 'proceso_ingreso_pendiente', 'it', '2026-09-11')).not.toBe(k)
+    expect(claveAvisoProceso('p1', 'proceso_ingreso_pendiente', 'rrhh', '2026-09-10')).not.toBe(k)
   })
 })

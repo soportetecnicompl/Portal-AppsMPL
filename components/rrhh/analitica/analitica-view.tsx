@@ -313,7 +313,7 @@ export function AnaliticaView({
         )}
 
         {pestana === 'vacaciones' && saldosEnError && (
-          <p role="alert" className="rounded-md border border-brand-10 bg-ink-0 p-4 text-sm text-ink-80">
+          <p role="alert" className="rounded-md border border-brand-10 bg-ink-0 p-4 text-sm text-ink-100">
             No se pudieron calcular los saldos de vacaciones. Recargá la página; si sigue igual, avisá a soporte.
             Las demás pestañas no se ven afectadas.
           </p>

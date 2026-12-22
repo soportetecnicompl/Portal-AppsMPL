@@ -2,7 +2,7 @@ import 'server-only'
 import { alcanzaA, type Alcance } from './alcance'
 import { type Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
-import { agruparTomas, calcularSaldo, periodosDe, type Periodo, type Saldo } from './saldo'
+import { agruparTomas, calcularSaldo, periodosVigentes, type Periodo, type Saldo } from './saldo'
 import { leerPaginado } from './paginar'
 
 /**
@@ -102,16 +102,19 @@ export async function getSaldo(
   const guardados = (filas ?? []) as unknown as PeriodoFila[]
 
   // Los períodos de la base tienen prioridad sobre los derivados: si RRHH ya conció los saldos,
-  // esa es la verdad. Sin filas, se derivan de la antigüedad según el artículo 346.
-  const periodos: Periodo[] = guardados.length > 0
-    ? guardados.map(p => ({
-        numero: p.numero,
-        desde: p.desde,
-        hasta: p.hasta,
-        dias_derecho: Number(p.dias_derecho),
-        dias_iniciales: Number(p.dias_iniciales),
-      }))
-    : periodosDe(start_date, hoy)
+  // esa es la verdad. Los que se cumplieron DESPUÉS de la carga no pueden estar guardados todavía,
+  // así que se agregan derivados según el artículo 346 (ver `periodosVigentes`); sin filas, todos.
+  const periodos: Periodo[] = periodosVigentes(
+    guardados.map(p => ({
+      numero: p.numero,
+      desde: p.desde,
+      hasta: p.hasta,
+      dias_derecho: Number(p.dias_derecho),
+      dias_iniciales: Number(p.dias_iniciales),
+    })),
+    start_date,
+    hoy,
+  )
 
   // El `periodo_id` de una ausencia es un uuid y el motor razona con el NÚMERO de período, así
   // que hace falta traducirlo. Hoy todas las vacaciones se guardan sin imputar —el motor las
@@ -240,15 +243,17 @@ export async function getSaldosDelPadron(
     // Las MISMAS dos reglas que `getSaldo`, y por eso conviene leerlas juntas: los períodos
     // cargados por RRHH ganan sobre los derivados, y una imputación que no corresponda a ningún
     // período cae a FIFO en vez de perderse.
-    const periodos: Periodo[] = guardados.length > 0
-      ? guardados.map(p => ({
-          numero: p.numero,
-          desde: p.desde,
-          hasta: p.hasta,
-          dias_derecho: Number(p.dias_derecho),
-          dias_iniciales: Number(p.dias_iniciales),
-        }))
-      : periodosDe(emp.start_date, hoy)
+    const periodos: Periodo[] = periodosVigentes(
+      guardados.map(p => ({
+        numero: p.numero,
+        desde: p.desde,
+        hasta: p.hasta,
+        dias_derecho: Number(p.dias_derecho),
+        dias_iniciales: Number(p.dias_iniciales),
+      })),
+      emp.start_date,
+      hoy,
+    )
 
     const numeroPorId = new Map(guardados.map(p => [p.id, p.numero]))
     const tomas = agruparTomas((ausenciasPorEmpleado.get(emp.id) ?? []).map(a => ({

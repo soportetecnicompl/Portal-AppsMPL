@@ -24,6 +24,14 @@ describe('las acciones de procesos', () => {
     return fuente.slice(i, j === -1 ? undefined : j)
   }
 
+  /** Una función NO exportada (`crearTicketsPendientes`): llega hasta la siguiente declaración de nivel superior. */
+  function bloqueInterno(nombre: string): string {
+    const i = fuente.indexOf(`\nasync function ${nombre}`)
+    expect(i, `no existe la función ${nombre}`).toBeGreaterThan(-1)
+    const j = fuente.indexOf('\nexport async function ', i + 1)
+    return fuente.slice(i, j === -1 ? undefined : j)
+  }
+
   /** Solo el código: los comentarios explican las decisiones y no cuentan como implementación. */
   function codigo(texto: string): string {
     return texto.split('\n')
@@ -157,7 +165,7 @@ describe('las acciones de procesos', () => {
    * inmediatamente después, tarea por tarea, dentro del mismo bucle.
    */
   it('materializar escribe ticket_id dentro del bucle, no al final', () => {
-    const c = codigo(bloque('materializarTickets'))
+    const c = codigo(bloqueInterno('crearTicketsPendientes'))
     const bucle = c.indexOf('for (const t of pendientes)')
     expect(bucle).toBeGreaterThan(-1)
     const cuerpo = c.slice(bucle)
@@ -174,14 +182,14 @@ describe('las acciones de procesos', () => {
 
   /** Un `type` nuevo dejaría estos tickets fuera de los filtros y tableros que IT usa hoy. */
   it('los tickets usan los type que ya existen, sin inventar uno nuevo', () => {
-    const c = codigo(bloque('materializarTickets'))
+    const c = codigo(bloqueInterno('crearTicketsPendientes'))
     expect(c).toContain("t.ticket_type || 'acceso'")
     expect(c).not.toMatch(/type:\s*'onboarding'/)
     expect(c).not.toMatch(/type:\s*'offboarding'/)
   })
 
   it('el título del ticket lleva la persona y la descripción la fecha objetivo', () => {
-    const c = codigo(bloque('materializarTickets'))
+    const c = codigo(bloqueInterno('crearTicketsPendientes'))
     expect(c).toContain('proceso.colaborador')
     expect(c).toContain('cuando')
   })
@@ -223,6 +231,32 @@ describe('las acciones de procesos', () => {
     expect([...c.matchAll(/asegurarChecklist\(/g)]).toHaveLength(2)
   })
 
+  /**
+   * Un proceso con la checklist a medias no tiene las tareas que bloquean, y `bloqueos` solo recorre las
+   * que existen: una baja con equipos sin devolver se cerraba. Se completa ANTES de calcular.
+   */
+  it('cerrar completa la checklist antes de calcular los bloqueos', () => {
+    const c = codigo(bloque('cerrarProceso')).replace(/\r\n/g, '\n')
+    expect(c).toContain('asegurarChecklist(')
+    expect(c.indexOf('asegurarChecklist(')).toBeLessThan(c.indexOf('getTareas('))
+    expect(c.indexOf('asegurarChecklist(')).toBeLessThan(c.indexOf('bloqueos('))
+  })
+
+  /**
+   * La baja cierra el acceso al portal: sin `portal_users.active = false` el guard seguía dejando entrar
+   * a quien ya no trabaja ahí. Se comprueba el último super admin ANTES de escribir nada.
+   */
+  it('la baja desactiva el acceso al portal y protege al último super admin', () => {
+    const c = codigo(bloque('cerrarProceso')).replace(/\r\n/g, '\n')
+    expect(c).toContain("from('portal_users')")
+    expect(c).toMatch(/update\(\{ active: false/)
+    expect(c).toContain('quitariaElUltimoSuperAdmin(')
+    // La comprobación va antes de tocar el padrón (el UPDATE, no la lectura del correo); la
+    // desactivación, antes de marcar el proceso.
+    expect(c.indexOf('quitariaElUltimoSuperAdmin(')).toBeLessThan(c.indexOf("'employees',\n"))
+    expect(c.indexOf("from('portal_users')")).toBeLessThan(c.indexOf("'rrhh_procesos',"))
+  })
+
   it('cancelar exige un motivo', () => {
     const c = codigo(bloque('cancelarProceso'))
     expect(c).toContain('motivo.trim()')
@@ -234,10 +268,13 @@ describe('las acciones de procesos', () => {
 
   /** El alcance también se comprueba al escribir, no solo al leer. */
   it('las acciones sobre un proceso existente lo resuelven con alcance', () => {
-    for (const nombre of ['materializarTickets', 'cerrarProceso', 'cancelarProceso']) {
+    for (const nombre of ['cerrarProceso', 'cancelarProceso']) {
       const c = codigo(bloque(nombre))
       expect(c, `${nombre} no resuelve el proceso con alcance`).toContain('getProceso(alcance,')
     }
+    // materializarTickets delega en crearTicketsPendientes, que es quien resuelve el proceso.
+    expect(codigo(bloque('materializarTickets'))).toContain('crearTicketsPendientes(procesoId)')
+    expect(codigo(bloqueInterno('crearTicketsPendientes'))).toContain('getProceso(alcance,')
     expect(codigo(bloque('iniciarProceso'))).toContain('alcanzaA(alcance, employeeId)')
   })
 })
@@ -394,7 +431,11 @@ vi.mock('./guard', async () => {
     miColaboradorId: async () => null,
   }
 })
-vi.mock('./avisos-server', () => ({ avisarOnboardingARrhh: async () => ({ ok: true }) }))
+const copiaRrhh = vi.hoisted(() => ({ resultado: { ok: true } as { ok: true } | { error: string } }))
+vi.mock('./avisos-server', () => ({
+  avisarOnboardingARrhh: async () => copiaRrhh.resultado,
+  avisarFechaDeProcesoAIt: async () => ({ enviados: 0 }),
+}))
 // La solicitud de firma la crea `crearSolicitudFirma` (probada en lib/firma/actions.test.ts): acá se
 // afirma CÓMO la llama `iniciarProceso` y qué hace con su respuesta.
 const firma = vi.hoisted(() => ({ crear: vi.fn() }))
@@ -402,8 +443,8 @@ vi.mock('@/lib/firma/actions', () => ({ crearSolicitudFirma: (...a: unknown[]) =
 
 describe('subida y firma no se marcan a mano', async () => {
   const { doble } = await import('./pulse/doble-supabase')
-  const { completarTarea, iniciarProceso } = await import('./procesos-actions')
-  const { getRealidad } = await import('./procesos-server')
+  const { completarTarea, iniciarProceso, materializarTickets } = await import('./procesos-actions')
+  const { getRealidad, getProcesosAbiertosParaIt } = await import('./procesos-server')
   const { ambitoUna } = await import('@/lib/empresas/ambito')
 
   const TAREA = 'tarea-1'
@@ -462,6 +503,28 @@ describe('subida y firma no se marcan a mano', async () => {
     const filas = alta!.payload as { clave: string; clase: string; tipo_documento: string | null }[]
     expect(filas.find(f => f.clave === 'contrato')).toMatchObject({ clase: 'subida', tipo_documento: 'contrato' })
     expect(filas.find(f => f.clave === 'bienvenida')).toMatchObject({ clase: 'declarativa', tipo_documento: null })
+  })
+
+  it('iniciarProceso copia dato_requerido desde la plantilla y deja cadena vacía si no hay', async () => {
+    doble.lecturas.set('employees', { data: [{ empresa_id: 'emp-mpl', email: CORPORATIVO }], error: null })
+    doble.lecturas.set('rrhh_plantilla_tareas', {
+      data: [
+        {
+          carril: 'rrhh', clase: 'subida', clave: 'alta_ihss', titulo: 'IHSS', orden: 1, obligatoria: true,
+          bloquea_cierre: false, ticket_type: '', tipo_documento: 'carnet_ihss', dato_requerido: 'num_ihss',
+        },
+        {
+          carril: 'rrhh', clase: 'declarativa', clave: 'bienvenida', titulo: 'Bienvenida', orden: 2,
+          obligatoria: false, bloquea_cierre: false, ticket_type: '', tipo_documento: null,
+        },
+      ],
+      error: null,
+    })
+    expect((await iniciarProceso(PERSONA, 'onboarding', null, 'ana@gmail.com')).ok).toBe(true)
+    const [alta] = doble.de('rrhh_proceso_tareas', 'upsert')
+    const filas = alta!.payload as { clave: string; dato_requerido: string }[]
+    expect(filas.find(f => f.clave === 'alta_ihss')?.dato_requerido).toBe('num_ihss')
+    expect(filas.find(f => f.clave === 'bienvenida')?.dato_requerido).toBe('')
   })
 
   describe('iniciarProceso y el correo personal', () => {
@@ -536,6 +599,211 @@ describe('subida y firma no se marcan a mano', async () => {
     })
   })
 
+  describe('getRealidad.expedienteCompleto', () => {
+    const FICHA = {
+      identidad: '0801-1990-00001', rtn: '08011990000012', banco: 'Banpais', cuenta_bancaria: '21-000-123',
+      contacto_emergencia_nombre: 'Luisa Pérez', contacto_emergencia_telefono: '9999-0000',
+    }
+    const CAMPOS = Object.keys(FICHA) as (keyof typeof FICHA)[]
+
+    function conFicha(ficha: Record<string, unknown> | null) {
+      doble.lecturas.set('employees', { data: [{ id: PERSONA }], error: null })
+      doble.lecturas.set('rrhh_expediente', { data: ficha ? [ficha] : [], error: null })
+    }
+
+    it('es true cuando están los cinco campos', async () => {
+      conFicha(FICHA)
+      expect((await getRealidad(ambitoUna('emp-mpl'), PERSONA)).expedienteCompleto).toBe(true)
+    })
+
+    it.each(CAMPOS)('es false si falta %s (vacío)', async campo => {
+      conFicha({ ...FICHA, [campo]: '' })
+      expect((await getRealidad(ambitoUna('emp-mpl'), PERSONA)).expedienteCompleto).toBe(false)
+    })
+
+    it.each(CAMPOS)('es false si %s es null o solo espacios', async campo => {
+      conFicha({ ...FICHA, [campo]: null })
+      expect((await getRealidad(ambitoUna('emp-mpl'), PERSONA)).expedienteCompleto).toBe(false)
+      conFicha({ ...FICHA, [campo]: '   ' })
+      expect((await getRealidad(ambitoUna('emp-mpl'), PERSONA)).expedienteCompleto).toBe(false)
+    })
+
+    it('sin fila de expediente es false', async () => {
+      conFicha(null)
+      expect((await getRealidad(ambitoUna('emp-mpl'), PERSONA)).expedienteCompleto).toBe(false)
+    })
+
+    it('una persona fuera del ámbito es false aunque la ficha esté completa', async () => {
+      doble.lecturas.set('employees', { data: [], error: null })
+      doble.lecturas.set('rrhh_expediente', { data: [FICHA], error: null })
+      expect((await getRealidad(ambitoUna('emp-mpl'), PERSONA)).expedienteCompleto).toBe(false)
+    })
+
+    it('lee solo esas seis columnas de la persona (nunca *) y acota la persona por el ámbito', async () => {
+      conFicha(FICHA)
+      await getRealidad(ambitoUna('emp-mpl'), PERSONA)
+      const [lectura] = doble.de('rrhh_expediente', 'select')
+      expect(lectura!.columnas.split(',').sort()).toEqual([...CAMPOS].sort())
+      expect(lectura!.columnas).not.toContain('*')
+      expect(lectura!.filtros).toContain(`eq:employee_id=${PERSONA}`)
+      const [emp] = doble.de('employees', 'select')
+      expect(emp!.filtros).toEqual(expect.arrayContaining([`eq:id=${PERSONA}`]))
+    })
+
+    it('un error de la base lanza en vez de devolver "ficha incompleta"', async () => {
+      doble.lecturas.set('employees', { data: [{ id: PERSONA }], error: null })
+      doble.lecturas.set('rrhh_expediente', { data: null, error: { message: 'boom' } })
+      await expect(getRealidad(ambitoUna('emp-mpl'), PERSONA)).rejects.toThrow('boom')
+    })
+  })
+
+  describe('getRealidad.contrato', () => {
+    const CONTRATO = 'c-1'
+    const contrato = async () => (await getRealidad(ambitoUna('emp-mpl'), PERSONA)).contrato
+
+    function conContrato(contratos: { id: string; vigente: boolean }[], documento: { estado: string } | null) {
+      doble.lecturas.set('employees', { data: [{ id: PERSONA }], error: null })
+      doble.lecturas.set('rrhh_contratos', { data: contratos, error: null })
+      doble.lecturas.set('rrhh_contratos_documento', { data: documento ? [documento] : [], error: null })
+    }
+
+    it('vigente con documento firmado es "firmado"', async () => {
+      conContrato([{ id: CONTRATO, vigente: true }], { estado: 'firmado' })
+      expect(await contrato()).toBe('firmado')
+    })
+
+    it('vigente con documento enviado es "sin_firmar"', async () => {
+      conContrato([{ id: CONTRATO, vigente: true }], { estado: 'enviado' })
+      expect(await contrato()).toBe('sin_firmar')
+    })
+
+    it('vigente sin documento es "sin_documento"', async () => {
+      conContrato([{ id: CONTRATO, vigente: true }], null)
+      expect(await contrato()).toBe('sin_documento')
+    })
+
+    it('sin contratos es "sin_contrato" y no lee el documento', async () => {
+      conContrato([], null)
+      expect(await contrato()).toBe('sin_contrato')
+      expect(doble.de('rrhh_contratos_documento', 'select')).toEqual([])
+    })
+
+    it('solo contratos no vigentes es "sin_contrato"', async () => {
+      conContrato([{ id: CONTRATO, vigente: false }], { estado: 'firmado' })
+      expect(await contrato()).toBe('sin_contrato')
+    })
+
+    it('una persona fuera del ámbito es "sin_contrato" y no lee rrhh_contratos', async () => {
+      conContrato([{ id: CONTRATO, vigente: true }], { estado: 'firmado' })
+      doble.lecturas.set('employees', { data: [], error: null })
+      expect(await contrato()).toBe('sin_contrato')
+      expect(doble.de('rrhh_contratos', 'select')).toEqual([])
+    })
+
+    it('lee columnas explícitas, acota por persona y vigente, y el documento por contrato', async () => {
+      conContrato([{ id: CONTRATO, vigente: true }], { estado: 'firmado' })
+      await contrato()
+      const [c] = doble.de('rrhh_contratos', 'select')
+      expect(c!.columnas).not.toContain('*')
+      expect(c!.filtros).toEqual(expect.arrayContaining([`eq:employee_id=${PERSONA}`, 'eq:vigente=true']))
+      const [d] = doble.de('rrhh_contratos_documento', 'select')
+      expect(d!.columnas).toBe('estado')
+      expect(d!.filtros).toContain(`eq:contrato_id=${CONTRATO}`)
+    })
+
+    it('un error en rrhh_contratos lanza', async () => {
+      conContrato([], null)
+      doble.lecturas.set('rrhh_contratos', { data: null, error: { message: 'boom' } })
+      await expect(contrato()).rejects.toThrow('boom')
+    })
+
+    it('un error en rrhh_contratos_documento lanza', async () => {
+      conContrato([{ id: CONTRATO, vigente: true }], null)
+      doble.lecturas.set('rrhh_contratos_documento', { data: null, error: { message: 'boom' } })
+      await expect(contrato()).rejects.toThrow('boom')
+    })
+  })
+
+  describe('getProcesosAbiertosParaIt y el carril de RRHH', () => {
+    const tarea = (id: string, carril: 'rrhh' | 'it', clave: string, clase: string) => ({
+      id, carril, clase, clave, titulo: clave, orden: 1, obligatoria: true, bloquea_cierre: false,
+      completada: false, completada_el: null, completada_por_email: '', ticket_id: null,
+      ticket_type: '', tipo_documento: null, plantilla_firma_id: null, ticket: null,
+    })
+
+    it('no expone ninguna tarea de RRHH ni valores de la ficha', async () => {
+      doble.lecturas.set('rrhh_procesos', {
+        data: [{
+          id: 'proc-1', employee_id: PERSONA, tipo: 'onboarding', fecha_objetivo: null,
+          empleado: { first_name: 'Ana', last_name: 'Pérez', sede: 'SPS' },
+        }],
+        error: null,
+      })
+      doble.lecturas.set('rrhh_proceso_tareas', {
+        data: [
+          tarea('t-exp', 'rrhh', 'expediente_completo', 'derivada'),
+          tarea('t-ihss', 'rrhh', 'alta_ihss', 'subida'),
+          tarea('t-eq', 'it', 'equipo_asignado', 'derivada'),
+        ],
+        error: null,
+      })
+      doble.lecturas.set('employees', { data: [{ id: PERSONA }], error: null })
+      doble.lecturas.set('rrhh_expediente', {
+        data: [{
+          identidad: '0801-1990-00001', rtn: '08011990000012', banco: 'Banpais', cuenta_bancaria: '21-000-123',
+          contacto_emergencia_nombre: 'Luisa Pérez', contacto_emergencia_telefono: '9999-0000',
+        }],
+        error: null,
+      })
+      const r = await getProcesosAbiertosParaIt(ambitoUna('emp-mpl'), '2026-12-15')
+      expect(r).toHaveLength(1)
+      // Solo cuenta la tarea de IT: la de RRHH (aunque su ficha esté completa) no entra en el total.
+      expect(r[0]!.totalIt).toBe(1)
+      expect(r[0]!.pendientesIt).toBe(1)
+      const texto = JSON.stringify(r)
+      for (const dato of ['0801-1990-00001', '08011990000012', 'Banpais', '21-000-123', 'Luisa', '9999-0000']) {
+        expect(texto).not.toContain(dato)
+      }
+      for (const nombre of ['expediente_completo', 'alta_ihss', 'expedienteCompleto', '"tareas"', 'realidad']) {
+        expect(texto).not.toContain(nombre)
+      }
+      // La tarjeta de IT lleva solo la tarea de IT, con su forma exacta.
+      expect(r[0]!.tareasIt).toEqual([{
+        id: 't-eq', clave: 'equipo_asignado', titulo: 'equipo_asignado', clase: 'derivada',
+        estado: 'pendiente', comprobacion: expect.any(String), ticket_numero: null, valor: '',
+      }])
+    })
+
+    it('tareasIt trae número de ticket y el valor solo si la tarea está completada', async () => {
+      doble.lecturas.set('rrhh_procesos', {
+        data: [{
+          id: 'proc-1', employee_id: PERSONA, tipo: 'onboarding', fecha_objetivo: null,
+          empleado: { first_name: 'Ana', last_name: 'Pérez', sede: 'SPS' },
+        }],
+        error: null,
+      })
+      doble.lecturas.set('rrhh_proceso_tareas', {
+        data: [
+          { ...tarea('t-co', 'it', 'correo_creado', 'ticket'), orden: 1, ticket_id: 'tk-1', valor: 'ana@mpl.hn',
+            ticket: { status: 'resuelto', number: 41 } },
+          { ...tarea('t-ac', 'it', 'accesos_sistemas', 'ticket'), orden: 2, ticket_id: 'tk-2', valor: 'borrador',
+            ticket: { status: 'abierto', number: 42 } },
+        ],
+        error: null,
+      })
+      doble.lecturas.set('employees', { data: [{ id: PERSONA }], error: null })
+      doble.lecturas.set('rrhh_expediente', { data: [{}], error: null })
+      const [r] = await getProcesosAbiertosParaIt(ambitoUna('emp-mpl'), '2026-12-15')
+      expect(r!.tareasIt.map(t => [t.clave, t.estado, t.ticket_numero, t.valor])).toEqual([
+        ['correo_creado', 'completada', 41, 'ana@mpl.hn'],
+        ['accesos_sistemas', 'pendiente', 42, ''],
+      ])
+      const [lectura] = doble.de('rrhh_proceso_tareas', 'select')
+      expect(lectura!.columnas).toContain('valor')
+      expect(lectura!.columnas).not.toContain('*')
+    })
+  })
+
   describe('iniciarProceso y las tareas de firma', () => {
     const FIRMA_TAREA = { id: 't-firma', clave: 'reglamento', titulo: 'Firmar el reglamento', plantilla_firma_id: 'pl-1' }
 
@@ -579,6 +847,8 @@ describe('subida y firma no se marcan a mano', async () => {
     })
 
     it('crea la solicitud de cada tarea de firma, ligada a su tarea', async () => {
+      // Sin tareas de ticket: el proceso recién creado se relee para los tickets y no hay nada que crear.
+      doble.colas.set('rrhh_procesos', [{ data: [], error: null }, { data: [PROCESO], error: null }])
       const r = await iniciarProceso(PERSONA, 'onboarding', null, 'ana@gmail.com')
       expect(r.ok).toBe(true)
       expect(firma.crear).toHaveBeenCalledTimes(1)
@@ -632,6 +902,128 @@ describe('subida y firma no se marcan a mano', async () => {
       const r = await iniciarProceso(PERSONA, 'offboarding', '2026-12-31')
       expect(r.ok && r.avisos).toEqual([])
       expect(firma.crear).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('iniciarProceso y los tickets automáticos', () => {
+    const tareaTicket = (id: string, ticketId: string | null) => ({
+      id, carril: 'it', clase: 'ticket', clave: `k-${id}`, titulo: `Tarea ${id}`, orden: 1, obligatoria: true,
+      bloquea_cierre: false, completada: false, completada_el: null, completada_por_email: '',
+      ticket_id: ticketId, ticket_type: 'acceso', tipo_documento: null, plantilla_firma_id: null, ticket: null,
+    })
+
+    /** Lecturas en el orden de `iniciarProceso` (nuevo): sin proceso abierto, después el proceso recién creado. */
+    function preparar(tareas: unknown[], fecha: string | null = null) {
+      copiaRrhh.resultado = { ok: true }
+      doble.lecturas.set('employees', { data: [{ empresa_id: 'emp-mpl', email: CORPORATIVO }], error: null })
+      doble.colas.set('rrhh_procesos', [
+        { data: [], error: null },
+        { data: [{ ...PROCESO, fecha_objetivo: fecha }], error: null },
+      ])
+      // asegurarChecklist y pedirFirmasDelProceso leen las tareas antes de los tickets: sin ninguna.
+      doble.colas.set('rrhh_proceso_tareas', [{ data: [], error: null }, { data: [], error: null }])
+      doble.lecturas.set('rrhh_proceso_tareas', { data: tareas, error: null })
+    }
+
+    it('crea un ticket por cada tarea de ticket sin ticket y las vincula', async () => {
+      preparar([tareaTicket('t1', null), tareaTicket('t2', null)])
+      const r = await iniciarProceso(PERSONA, 'onboarding', null, 'ana@gmail.com')
+      expect(r.ok).toBe(true)
+      expect(r.ok && r.avisos).toEqual([])
+      const tickets = doble.de('tickets', 'insert')
+      expect(tickets).toHaveLength(2)
+      expect(tickets[0]!.payload).toMatchObject({ employee_id: PERSONA, status: 'abierto', type: 'acceso' })
+      // La cola de IT queda sin asignar.
+      expect(tickets[0]!.payload).not.toHaveProperty('assigned_to')
+      expect(doble.de('rrhh_proceso_tareas', 'update').map(u => u.payload))
+        .toEqual([{ ticket_id: 'nuevo' }, { ticket_id: 'nuevo' }])
+    })
+
+    it('sin fecha_objetivo también crea y el ticket dice «Sin fecha de ingreso definida»', async () => {
+      preparar([tareaTicket('t1', null)], null)
+      await iniciarProceso(PERSONA, 'onboarding', null, 'ana@gmail.com')
+      const [t] = doble.de('tickets', 'insert')
+      expect((t!.payload as { description: string }).description).toContain('Sin fecha de ingreso definida')
+    })
+
+    it('con fecha_objetivo el ticket la lleva escrita', async () => {
+      preparar([tareaTicket('t1', null)], '2027-01-10')
+      await iniciarProceso(PERSONA, 'onboarding', '2027-01-10', 'ana@gmail.com')
+      const [t] = doble.de('tickets', 'insert')
+      expect((t!.payload as { description: string }).description).toContain('Ingreso: 2027-01-10')
+    })
+
+    it('repetir la llamada no duplica: las tareas que ya tienen ticket no se tocan', async () => {
+      preparar([tareaTicket('t1', 'tk-1'), tareaTicket('t2', 'tk-manual')])
+      const r = await iniciarProceso(PERSONA, 'onboarding', null, 'ana@gmail.com')
+      expect(r.ok).toBe(true)
+      expect(doble.de('tickets', 'insert')).toEqual([])
+      expect(doble.de('rrhh_proceso_tareas', 'update')).toEqual([])
+    })
+
+    it('una tarea con ticket manual no se toca y las demás sí se crean', async () => {
+      preparar([tareaTicket('t1', 'tk-manual'), tareaTicket('t2', null)])
+      await iniciarProceso(PERSONA, 'onboarding', null, 'ana@gmail.com')
+      expect(doble.de('tickets', 'insert')).toHaveLength(1)
+      expect(doble.de('rrhh_proceso_tareas', 'update')).toHaveLength(1)
+      expect(doble.de('rrhh_proceso_tareas', 'update')[0]!.filtros).toContain('eq:id=t2')
+    })
+
+    it('si los tickets fallan el proceso queda creado y avisos lo dice', async () => {
+      preparar([tareaTicket('t1', null)])
+      doble.escrituras.set('tickets', { data: null, error: { message: 'boom' } })
+      const r = await iniciarProceso(PERSONA, 'onboarding', null, 'ana@gmail.com')
+      expect(r.ok).toBe(true)
+      expect(doble.de('rrhh_procesos', 'insert')).toHaveLength(1)
+      expect(r.ok && r.avisos.join(' ')).toContain('Los tickets de IT no se crearon')
+    })
+
+    it('el vínculo se escribe condicionado a ticket_id vacío', async () => {
+      preparar([tareaTicket('t1', null)])
+      await iniciarProceso(PERSONA, 'onboarding', null, 'ana@gmail.com')
+      const [vinculo] = doble.de('rrhh_proceso_tareas', 'update')
+      expect(vinculo!.filtros).toEqual(expect.arrayContaining(['eq:id=t1', 'is:ticket_id=null']))
+    })
+
+    it('si pierde la carrera (cero filas) cancela su ticket sobrante y no toca el vínculo del ganador', async () => {
+      preparar([tareaTicket('t1', null), tareaTicket('t2', null)])
+      // Otra ejecución vinculó las tareas primero: el update condicionado no afecta ninguna fila.
+      doble.escrituras.set('rrhh_proceso_tareas', { data: [], error: null })
+      const r = await iniciarProceso(PERSONA, 'onboarding', null, 'ana@gmail.com')
+      expect(r.ok).toBe(true)
+      expect(r.ok && r.avisos).toEqual([])
+      // Cada tarea intentó vincular una sola vez y solo con la condición: nunca pisó el ticket_id.
+      const vinculos = doble.de('rrhh_proceso_tareas', 'update')
+      expect(vinculos).toHaveLength(2)
+      for (const v of vinculos) expect(v.filtros).toContain('is:ticket_id=null')
+      // Los dos tickets creados se cancelan (el bucle sigue tras el primero) y ninguno se borra.
+      const cancelaciones = doble.de('tickets', 'update')
+      expect(cancelaciones.map(c => c.payload)).toEqual([{ status: 'cancelado' }, { status: 'cancelado' }])
+      expect(doble.de('tickets', 'delete')).toEqual([])
+    })
+
+    it('el fallo de la copia a RRHH no se muestra en avisos en el camino automático', async () => {
+      preparar([tareaTicket('t1', null)])
+      copiaRrhh.resultado = { error: 'dominio sin verificar' }
+      const r = await iniciarProceso(PERSONA, 'onboarding', null, 'ana@gmail.com')
+      expect(r.ok).toBe(true)
+      expect(r.ok && r.avisos).toEqual([])
+      expect(doble.de('tickets', 'insert')).toHaveLength(1)
+    })
+
+    it('el botón manual sí devuelve el aviso de la copia a RRHH', async () => {
+      preparar([tareaTicket('t1', null)])
+      copiaRrhh.resultado = { error: 'dominio sin verificar' }
+      doble.colas.delete('rrhh_proceso_tareas')
+      doble.colas.set('rrhh_procesos', [{ data: [PROCESO], error: null }])
+      const r = await materializarTickets(PROCESO.id)
+      expect(r.ok && r.avisoRrhh).toBe('dominio sin verificar')
+    })
+
+    it('un offboarding no crea tickets al iniciarse', async () => {
+      preparar([tareaTicket('t1', null)])
+      await iniciarProceso(PERSONA, 'offboarding', '2026-12-31')
+      expect(doble.de('tickets', 'insert')).toEqual([])
     })
   })
 

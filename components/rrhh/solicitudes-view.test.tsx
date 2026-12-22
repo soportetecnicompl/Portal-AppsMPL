@@ -274,7 +274,7 @@ describe('SolicitudesView: etapas de los permisos guiados', () => {
     expect(linea.textContent).not.toContain('2026-10-23')
   })
 
-  it('la pestaña Pendientes incluye la etapa de RRHH y el sueldo por confirmar', () => {
+  it('la pestaña «Para RRHH» incluye la etapa de RRHH y el sueldo por confirmar', () => {
     render(<SolicitudesView {...props({
       solicitudes: [
         beto({ estado: 'pendiente_rrhh' }),
@@ -295,7 +295,66 @@ describe('SolicitudesView: etapas de los permisos guiados', () => {
     expect(screen.getByText(/Carla Ruiz/, { selector: 'span.block' })).toBeTruthy()
     expect(screen.queryByText(/Dora Paz/, { selector: 'span.block' })).toBeNull()
     expect(screen.queryByText(/Elena Mejía/, { selector: 'span.block' })).toBeNull()
-    expect(screen.getByRole('button', { name: /Pendientes/ }).textContent).toContain('2')
+    expect(screen.getByRole('button', { name: /Para RRHH/ }).textContent).toContain('2')
+  })
+})
+
+describe('SolicitudesView: los tres grupos, el atraso y el recordatorio', () => {
+  const jefe = { id: 'j1', first_name: 'Luis', last_name: 'Mejía', email: 'luis@mpl.hn', jefe_id: null }
+  const ana = { id: '0c9a7d52-3b1e-4f68-a2d4-7e5c1b9f8a60', first_name: 'Ana', last_name: 'Pérez', email: 'ana@mpl.hn', jefe_id: 'j1' }
+  // Creada el 1 oct y hoy es el 16: lleva 15 días con la jefatura.
+  const conJefatura = (extra: Partial<SolicitudConPersona> = {}) =>
+    solicitud({ id: S2, flujo: 2, created_at: '2026-10-01T12:00:00Z', ...extra })
+
+  it('hay tres grupos más «Todas», cada uno con su cuenta', () => {
+    render(<SolicitudesView {...props({
+      solicitudes: [conJefatura(), solicitud({ id: S3, flujo: 2, estado: 'pendiente_rrhh' }), solicitud({ id: S4, flujo: 2, estado: 'aprobada' })],
+    })} />)
+    for (const [nombre, n] of [['Para RRHH', '1'], ['Con jefatura', '1'], ['Listas', '1'], ['Todas', '3']] as const) {
+      expect(screen.getByRole('button', { name: new RegExp(nombre) }).textContent).toContain(n)
+    }
+  })
+
+  it('RRHH abre en «Para RRHH»; una jefatura, en «Con jefatura»', () => {
+    const { unmount } = render(<SolicitudesView {...props()} />)
+    expect(screen.getByRole('button', { name: /Para RRHH/ })).toHaveAttribute('aria-current', 'page')
+    unmount()
+    render(<SolicitudesView {...props({ puedeEditar: false })} />)
+    expect(screen.getByRole('button', { name: /Con jefatura/ })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('una con la jefatura más de 3 días se marca Atrasada y RRHH puede recordarle al jefe', () => {
+    render(<SolicitudesView {...props({
+      grupoInicial: 'jefatura', colaboradores: [ana, jefe], solicitudes: [conJefatura()],
+    })} />)
+    expect(screen.getByText(/Atrasada · 15 días con la jefatura/)).toBeInTheDocument()
+    const enlace = screen.getByRole('link', { name: 'Recordarle a Luis Mejía' })
+    expect(enlace.getAttribute('href')).toMatch(/^mailto:luis@mpl\.hn\?subject=/)
+  })
+
+  it('una con la jefatura hace poco no está atrasada ni lleva recordatorio', () => {
+    render(<SolicitudesView {...props({
+      grupoInicial: 'jefatura', colaboradores: [ana, jefe],
+      solicitudes: [conJefatura({ created_at: '2026-10-15T12:00:00Z' })],
+    })} />)
+    expect(screen.queryByText(/Atrasada/)).toBeNull()
+    expect(screen.queryByRole('link', { name: /Recordarle/ })).toBeNull()
+  })
+
+  it('sin jefe conocido se marca Atrasada pero no se inventa a quién recordarle', () => {
+    render(<SolicitudesView {...props({
+      grupoInicial: 'jefatura', colaboradores: [{ ...ana, jefe_id: null }], solicitudes: [conJefatura()],
+    })} />)
+    expect(screen.getByText(/Atrasada/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Recordarle/ })).toBeNull()
+  })
+
+  it('quien no es RRHH ve que está atrasada pero no el botón de recordar', () => {
+    render(<SolicitudesView {...props({
+      puedeEditar: false, colaboradores: [ana, jefe], solicitudes: [conJefatura()],
+    })} />)
+    expect(screen.getByText(/Atrasada/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Recordarle/ })).toBeNull()
   })
 })
 
@@ -317,15 +376,13 @@ describe('SolicitudesView: pedir sin canEdit va por Nueva solicitud (NOTA I6)', 
     expect(screen.queryByRole('button', { name: /Solicitar/ })).toBeNull()
   })
 
-  it('la jefatura conserva el formulario solo con permisos y para otra persona de su equipo, más el enlace', () => {
+  it('la jefatura no tiene el formulario de cargar lo de otra persona: pide lo suyo por el enlace', () => {
     render(<SolicitudesView {...props({
       puedeCrear: true, puedeEditar: false, puedeAprobar: true, colaboradores: equipo, miColaboradorId: YO,
     })} />)
     expect(screen.getByRole('link', { name: 'Nueva solicitud' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Solicitar/ })).toBeTruthy()
-    const [persona, tipo] = screen.getAllByRole('combobox')
-    expect(opciones(persona!)).toEqual(['Colaborador…', 'Otro Pérez', 'Tercera Ruiz'])
-    expect(opciones(tipo!)).toEqual(['Permiso con sueldo', 'Permiso sin sueldo'])
+    expect(screen.queryByRole('button', { name: /Solicitar/ })).toBeNull()
+    expect(screen.queryAllByRole('combobox')).toHaveLength(0)
   })
 
   it('los selectores del formulario tienen nombre accesible', () => {

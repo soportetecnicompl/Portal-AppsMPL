@@ -294,6 +294,24 @@ describe('Firmas en el menú', () => {
   })
 })
 
+describe('Pasos de los procesos en el menú', () => {
+  it('aparece solo con la opción, en Procesos tras Plantillas, y nunca en el autoservicio', () => {
+    for (const tipo of TIPOS) expect(claves(menuDeAlcance(tipo))).not.toContain('pasos-proceso')
+    expect(claves(menuDeAlcance('todos', { pasosProceso: false }))).not.toContain('pasos-proceso')
+    expect(claves(menuDeAlcance('propio', { pasosProceso: true }))).not.toContain('pasos-proceso')
+    const procesos = menuDeAlcance('todos', { plantillas: true, pasosProceso: true }).find(s => s.title === 'Procesos')!
+    expect(procesos.items.map(i => i.clave)).toEqual(['procesos', 'plantillas', 'pasos-proceso'])
+    expect(procesos.items.at(-1)).toEqual(
+      { clave: 'pasos-proceso', label: 'Pasos de los procesos', href: '/portales/rrhh/plantillas-proceso' },
+    )
+  })
+
+  it('alcanceVe respeta la opción', () => {
+    expect(alcanceVe('todos', 'pasos-proceso')).toBe(false)
+    expect(alcanceVe('todos', 'pasos-proceso', { pasosProceso: true })).toBe(true)
+  })
+})
+
 describe('Plantillas en el menú', () => {
   it('aparece solo con la opción, en Procesos justo después de Firmas, y nunca en el autoservicio', () => {
     for (const tipo of TIPOS) expect(claves(menuDeAlcance(tipo))).not.toContain('plantillas')
@@ -368,9 +386,10 @@ describe('el colaborador sigue teniendo por dónde pedir vacaciones', () => {
   // /vacaciones salió del menú, y el formulario para solicitar vive SÓLO ahí. Sin un camino, el
   // colaborador se quedaría sin poder pedir — que es peor que el menú de más que se quitó. Las dos
   // pantallas que se lo dan quedan fijadas acá.
-  it('Mi espacio, en el inicio, enlaza al formulario', () => {
-    const s = sinComentarios(readFileSync('components/rrhh/mi-espacio.tsx', 'utf8'))
-    expect(s).toContain('/portales/rrhh/vacaciones"')
+  it('el Inicio enlaza al formulario guiado, no a la bandeja de la jefatura', () => {
+    const s = sinComentarios(readFileSync('components/rrhh/acciones-inicio.tsx', 'utf8'))
+    expect(s).toContain('/portales/rrhh/mis-vacaciones/nueva"')
+    expect(s).not.toContain('/portales/rrhh/vacaciones"')
   })
 
   it('la entrada de autoservicio se llama "Vacaciones y Permisos" con la misma ruta', () => {
@@ -392,7 +411,7 @@ describe('el colaborador sigue teniendo por dónde pedir vacaciones', () => {
   })
 
   it('"Mis vacaciones" enlaza al formulario guiado', () => {
-    const s = sinComentarios(readFileSync('app/portales/rrhh/mis-vacaciones/page.tsx', 'utf8'))
+    const s = sinComentarios(readFileSync('components/rrhh/mis-vacaciones-view.tsx', 'utf8'))
     expect(s).toContain('/portales/rrhh/mis-vacaciones/nueva"')
   })
 
@@ -455,9 +474,10 @@ describe('las rutas administrativas se defienden solas', () => {
     const s = sinComentarios(readFileSync('app/portales/rrhh/layout.tsx', 'utf8'))
     expect(s).toMatch(/puedePulse=\{puedeVerResultadosPulse\(perms\.role\)\}/)
     const barra = sinComentarios(readFileSync('components/rrhh/sidebar.tsx', 'utf8'))
-    expect(barra).toMatch(/menuDeAlcance\(alcance,\s*\{\s*analitica:\s*puedeAnalitica,\s*pulse:\s*puedePulse,\s*tramites:\s*puedeTramites,\s*misTramites:\s*puedeMisTramites,\s*evaluaciones:\s*puedeEvaluaciones,\s*firmas:\s*puedeFirmas,\s*plantillas:\s*puedePlantillas\s*\}\)/)
+    expect(barra).toMatch(/(?:menuDeAlcance|organizarMenu)\(alcance,\s*\{\s*analitica:\s*puedeAnalitica,\s*pulse:\s*puedePulse,\s*tramites:\s*puedeTramites,\s*misTramites:\s*puedeMisTramites,\s*evaluaciones:\s*puedeEvaluaciones,\s*firmas:\s*puedeFirmas,\s*plantillas:\s*puedePlantillas,\s*pasosProceso:\s*puedePasosProceso\s*\}\)/)
     expect(s).toMatch(/puedeFirmas=\{puedeGestionarFirmas\(perms\.role\)\}/)
     expect(s).toMatch(/puedePlantillas=\{puedePlantillas\}/)
+    expect(s).toMatch(/puedePasosProceso=\{perms\.canEdit\}/)
     expect(s).toMatch(/puedeTramites=\{puedeResolverTramites\(perms\.role\)\}/)
     expect(s).toMatch(/puedeMisTramites=\{puedePedirTramites\(perms\.role\)\}/)
   })

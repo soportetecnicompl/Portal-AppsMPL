@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation'
+import { ErrorModuloDeshabilitado } from '@/lib/portal-admin/modulos-server'
 import { AlertCircle, Lock } from 'lucide-react'
 import { ITManagerSidebar } from '@/components/it-manager/sidebar'
 import { sidebarColapsado } from '@/lib/sidebar-cookie'
@@ -9,6 +10,7 @@ import { requireITManagerPerms } from '@/lib/it-manager/guard'
 import { ROLE_COLORS } from '@/lib/portal-admin/types'
 import { ErrorEmpresa } from '@/lib/empresas/guard'
 import { FranjaEmpresa } from '@/components/empresas/franja-empresa'
+import { SelectorEmpresa } from '@/components/empresas/selector-empresa'
 import type { Perms } from '@/lib/it-manager/permissions'
 import type { PortalRoleDB } from '@/lib/portal-admin/types'
 import type { Ambito } from '@/lib/empresas/ambito'
@@ -30,6 +32,7 @@ export default async function ITManagerLayout({ children }: { children: React.Re
     empresas = datos.empresas
     puedeVerConsolidado = datos.puedeVerConsolidado
   } catch (e) {
+    if (e instanceof ErrorModuloDeshabilitado) redirect('/portales?deshabilitado=it-manager')
     // 'sin_empresas' es un problema de DATOS (un usuario del portal sin ninguna empresa asignada),
     // no de permisos: redirigir por eso mandaría a la persona a una pantalla que no explica nada.
     // Acá no hay un `ErrorITManager` con motivos propio, así que el error de empresas viaja tal
@@ -42,7 +45,8 @@ export default async function ITManagerLayout({ children }: { children: React.Re
     redirect('/portales?sin_acceso=it-manager')
   }
 
-  const colapsado = await sidebarColapsado()
+  // IT Manager arranca contraído (solo íconos) hasta que la persona elija: sus pantallas son listas anchas.
+  const colapsado = await sidebarColapsado(true)
   const isFullAdmin = perms.canCreate && perms.canEdit && perms.canDelete && perms.canTicket
   const bannerLabel = rolDB?.label ?? perms.role
   const bannerColor = rolDB ? (ROLE_COLORS[rolDB.color] ?? ROLE_COLORS.gray) : ROLE_COLORS.gray
@@ -55,15 +59,13 @@ export default async function ITManagerLayout({ children }: { children: React.Re
   return (
     <PermissionProvider perms={perms}>
       <div className="flex flex-col h-screen overflow-hidden bg-page">
-        <Header />
+        <Header selectorEmpresa={<SelectorEmpresa ambito={ambito} empresas={empresas} puedeVerConsolidado={puedeVerConsolidado} />} />
         <div className="flex flex-1 min-h-0">
         <ITManagerSidebar colapsadoInicial={colapsado} />
         <RealtimeProvider>
           <main className="flex-1 overflow-y-auto flex flex-col">
             <FranjaEmpresa
               ambito={ambito}
-              empresas={empresas}
-              puedeVerConsolidado={puedeVerConsolidado}
               modulo="IT Manager"
             />
             {!isFullAdmin && (

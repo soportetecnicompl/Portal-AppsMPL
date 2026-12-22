@@ -14,7 +14,11 @@ import { esPorResolver } from '@/lib/rrhh/permisos-guiado/presentacion'
 import { SolicitudesView } from '@/components/rrhh/solicitudes-view'
 import { PorConfirmar } from '@/components/rrhh/permisos/por-confirmar'
 
-export default async function VacacionesPage() {
+export default async function VacacionesPage({ searchParams }: {
+  searchParams: Promise<{ grupo?: string }>
+}) {
+  const { grupo } = await searchParams
+  const grupoInicial = grupo === 'rrhh' || grupo === 'jefatura' || grupo === 'listas' || grupo === 'todas' ? grupo : undefined
   const ctx = await requireRrhhPerms()
   const { email, perms, alcance, ambito } = ctx
   const hoy = fechaEnHonduras()
@@ -144,6 +148,7 @@ export default async function VacacionesPage() {
         comentarios={comentarios}
         acciones={guiadas.porId}
         miColaboradorId={miId}
+        grupoInicial={grupoInicial}
       />
     </div>
   )

@@ -189,6 +189,21 @@ describe('las acciones que tocan compensación piden el permiso', () => {
   })
 
   /**
+   * ── El ámbito, también en la excepción ──
+   *
+   * `alcanzaA` recorta de qué personas, no de qué empresas: con alcance 'todos' deja pasar el id de
+   * alguien de otra empresa y `rrhh_expediente` no tiene `empresa_id` que lo frene. Por eso
+   * `guardarContacto` resuelve a la persona por el ámbito antes de escribir, y solo se lo salta el
+   * propio colaborador sobre su propio expediente.
+   */
+  it('guardarContacto resuelve a la persona por el ámbito antes de escribir, salvo el propio', () => {
+    const { cuerpo } = funciones.find(f => f.nombre === 'guardarContacto')!
+    const c = cuerpo.replace(/\r\n/g, '\n')
+    expect(c).toMatch(/if \(!esPropio\) \{[\s\S]*empresaDelColaborador\(clienteConAmbito\(ambito\), employeeId\)/)
+    expect(c.indexOf('empresaDelColaborador(')).toBeLessThan(c.indexOf('escribirExpediente('))
+  })
+
+  /**
    * ── Un solo escritor del expediente ──
    *
    * `actualizado_por_email` sólo sirve si NINGUNA escritura se olvida de ponerlo, y la forma de

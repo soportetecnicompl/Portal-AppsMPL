@@ -172,7 +172,7 @@ function BloqueDeEmpresa({ bloque }: { bloque: BloqueEmpresa }) {
 function Lista({ titulo, vacia, children }: { titulo: string; vacia: string; children: React.ReactNode[] }) {
   return (
     <div>
-      <h3 className="text-sm font-medium text-ink-80">{titulo}</h3>
+      <h3 className="text-sm font-medium text-ink-100">{titulo}</h3>
       {children.length === 0
         ? <p className="mt-1 text-sm text-ink-60">{vacia}</p>
         : <ul className="mt-1 divide-y divide-brand-10 text-sm">{children}</ul>}

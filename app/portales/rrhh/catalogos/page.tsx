@@ -24,6 +24,8 @@ import { alcanzaAEmpresa } from '@/lib/empresas/ambito'
 import { esSuperAdminActivo, getCandidatosReceptor, getReceptores } from '@/lib/rrhh/casos/receptores-server'
 import type { CandidatoReceptor, ReceptorVisible } from '@/lib/rrhh/casos/tipos'
 import { ReceptoresCasosView } from '@/components/rrhh/casos/receptores-casos-view'
+import { SeccionesCatalogos } from '@/components/rrhh/secciones-catalogos'
+import { seccionActiva, seccionesVisibles } from '@/lib/rrhh/secciones-catalogos'
 
 /** Si la lista de receptores no se pudo leer: un aviso fijo, nunca el texto de la base. */
 const AVISO_RECEPTORES = 'No se pudo leer la lista de receptores de casos. Recarga la página para intentarlo de nuevo.'
@@ -36,7 +38,12 @@ const AVISO_RECEPTORES = 'No se pudo leer la lista de receptores de casos. Recar
  * que alguien escribió el nombre en el <input> de texto libre de IT Manager, así que después de
  * correrla quedan duplicados por acento y por mayúscula, y 31 de 44 personas sin departamento.
  */
-export default async function CatalogosPage() {
+export default async function CatalogosPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ seccion?: string }>
+} = {}) {
+  const { seccion } = (await searchParams) ?? {}
   const { email, perms, alcance, ambito, empresas: empresasDelAmbito } = await requireRrhhPerms()
 
   // Los catálogos administran departamentos, puestos, empresas y centros de costo: cosas que no
@@ -121,34 +128,58 @@ export default async function CatalogosPage() {
   // nunca necesitó más que el conteo, y un número no puede filtrar nada.
   const cantidadEmpresas = empresasDelAmbito.filter(e => alcanzaAEmpresa(ambito, e.id)).length
 
+  // Las pestañas: Clima y Casos solo existen para quien ya veía esas secciones. Qué se LEE y quién ve
+  // cada una sigue decidiéndolo lo de arriba (y las condiciones de cada sección, abajo); la pestaña
+  // solo agrupa y nunca da acceso a nada.
+  const visibles = seccionesVisibles({ clima: administraPulse, casos: superAdmin })
+
   return (
     <div className="p-6 space-y-5">
-      <CatalogosView
-        cantidadEmpresas={cantidadEmpresas}
-        empresaActiva={empresaActiva}
-        departamentos={departamentos}
-        centrosCosto={centrosCosto}
-        puestos={puestos}
-        conteos={conteos}
-        resumenPuestos={Object.fromEntries(resumen)}
-        colaboradores={colaboradores}
-        puedeEditar={perms.canEdit}
-        puedeEliminar={perms.canDelete}
+      <h1 className="text-title text-brand-100">Catálogos</h1>
+      <SeccionesCatalogos
+        inicial={seccionActiva(seccion, visibles)}
+        secciones={visibles.map(id => ({
+          id,
+          contenido: id === 'estructura' ? (
+            <CatalogosView
+              cantidadEmpresas={cantidadEmpresas}
+              empresaActiva={empresaActiva}
+              departamentos={departamentos}
+              centrosCosto={centrosCosto}
+              puestos={puestos}
+              conteos={conteos}
+              resumenPuestos={Object.fromEntries(resumen)}
+              colaboradores={colaboradores}
+              puedeEditar={perms.canEdit}
+              puedeEliminar={perms.canDelete}
+            />
+          ) : id === 'politicas' ? (
+            <>
+              <PoliticasView politicas={politicas} puedeEditar={perms.canEdit} />
+              <ParametrosLegalesView parametros={parametros} puedeEditar={perms.canEdit} />
+              {calendarios && <CalendarioConfig datos={calendarios} />}
+            </>
+          ) : id === 'plantillas' ? (
+            <>
+              <PlantillaContratoView plantillas={plantillas} puedeEditar={perms.canEdit} />
+              {resuelveTramites && <PlantillasConstanciaView plantillas={plantillasConstancia} />}
+            </>
+          ) : id === 'clima' ? (
+            <>{administraPulse && <PreguntasPulseView preguntas={preguntasPulse} />}</>
+          ) : (
+            <>
+              {superAdmin && (falloReceptores ? (
+                <section aria-label="Receptores de casos" className="bg-ink-0 border border-brand-10 rounded-md px-4 py-3">
+                  <h2 className="text-subtitle text-brand-100">Receptores de casos</h2>
+                  <p role="alert" className="text-sm text-error-150 mt-1">{AVISO_RECEPTORES}</p>
+                </section>
+              ) : (
+                <ReceptoresCasosView receptores={receptores} candidatos={candidatos} empresas={empresasDeReceptores} />
+              ))}
+            </>
+          ),
+        }))}
       />
-      <PoliticasView politicas={politicas} puedeEditar={perms.canEdit} />
-      {administraPulse && <PreguntasPulseView preguntas={preguntasPulse} />}
-      <ParametrosLegalesView parametros={parametros} puedeEditar={perms.canEdit} />
-      <PlantillaContratoView plantillas={plantillas} puedeEditar={perms.canEdit} />
-      {resuelveTramites && <PlantillasConstanciaView plantillas={plantillasConstancia} />}
-      {calendarios && <CalendarioConfig datos={calendarios} />}
-      {superAdmin && (falloReceptores ? (
-        <section aria-label="Receptores de casos" className="bg-ink-0 border border-brand-10 rounded-md px-4 py-3">
-          <h2 className="text-subtitle text-brand-100">Receptores de casos</h2>
-          <p role="alert" className="text-sm text-error-150 mt-1">{AVISO_RECEPTORES}</p>
-        </section>
-      ) : (
-        <ReceptoresCasosView receptores={receptores} candidatos={candidatos} empresas={empresasDeReceptores} />
-      ))}
     </div>
   )
 }

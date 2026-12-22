@@ -115,7 +115,7 @@ function Una({
                       aria-label={`${c.nombre}: ${n}`}
                       aria-pressed={mia?.calificacion === n}
                       onClick={() => onGuardar(c.id, n, mia?.comentario ?? '')}
-                      className={`w-8 h-8 rounded-sm text-sm font-semibold transition-colors disabled:opacity-60 ${
+                      className={`w-11 h-11 md:w-8 md:h-8 rounded-sm text-sm font-semibold transition-colors disabled:opacity-60 ${
                         mia?.calificacion === n
                           ? 'bg-brand-100 text-ink-0'
                           : 'bg-page text-ink-60 hover:bg-brand-10'

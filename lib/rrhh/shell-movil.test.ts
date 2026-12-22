@@ -28,12 +28,18 @@ describe('shell móvil de RRHH', () => {
     expect(base).not.toContain('BarraInferior')
   })
 
-  it('hay una sola llamada a menuDeAlcance en components/', () => {
-    const con = archivosFuente('components')
+  it('el menú sale de una sola función: organizarMenu (sidebar y franja del grupo), y ninguna llamada a menuDeAlcance en components/', () => {
+    const cuenta = (texto: string) => archivosFuente('components')
       .filter(f => !/\.test\.tsx?$/.test(f))
-      .map(f => ({ f: f.replace(/\\/g, '/'), n: sinComentarios(leer(f)).split('menuDeAlcance(').length - 1 }))
+      .map(f => ({ f: f.replace(/\\/g, '/'), n: sinComentarios(leer(f)).split(texto).length - 1 }))
       .filter(x => x.n > 0)
-    expect(con).toEqual([{ f: 'components/rrhh/sidebar.tsx', n: 1 }])
+    // `organizarMenu` llama a `menuDeAlcance` desde lib/: los componentes ya no lo llaman directo.
+    expect(cuenta('menuDeAlcance(')).toEqual([])
+    // El sidebar y la franja del grupo llaman a la MISMA función: no hay dos versiones del menú.
+    expect(cuenta('organizarMenu(')).toEqual([
+      { f: 'components/rrhh/franja-grupo.tsx', n: 1 },
+      { f: 'components/rrhh/sidebar.tsx', n: 1 },
+    ])
   })
 
   it('el layout de RRHH declara theme-color y el raíz no (IT Manager y el login no cambian)', () => {
@@ -45,7 +51,7 @@ describe('shell móvil de RRHH', () => {
     const s = sinComentarios(leer('app/portales/rrhh/layout.tsx'))
     // Con la barra superior el contenedor es una columna: Header arriba, menú y contenido debajo.
     expect(s).toMatch(/flex flex-col h-dvh overflow-hidden/)
-    expect(s).toContain('<Header />')
+    expect(s).toMatch(/<Header[ \/>]/)
     expect(s).not.toMatch(/(?<![-\w])h-screen/)
   })
 

@@ -168,7 +168,25 @@ export async function actualizarDepartamento(
   if (datos.centro_costo_id !== undefined) {
     parche.centro_costo_id = datos.centro_costo_id?.trim() || null
   }
-  if (datos.jefe_id !== undefined) parche.jefe_id = datos.jefe_id
+  if (datos.jefe_id !== undefined) {
+    // La jefatura de un departamento tiene que existir, estar activa y ser de la misma empresa. Sin
+    // esto se guardaba cualquier id, también el de alguien de otra empresa o dado de baja.
+    if (datos.jefe_id !== null) {
+      const dbJefe = clienteConAmbito(permitido.ambito)
+      const [{ data: depto }, { data: jefe }] = await Promise.all([
+        dbJefe.tabla('rrhh_departamentos', 'empresa_id').eq('id', id).maybeSingle(),
+        dbJefe.tabla('employees', 'empresa_id,status').eq('id', datos.jefe_id).maybeSingle(),
+      ])
+      if (!depto) return { error: 'Ese departamento no existe o está fuera de tu ámbito' }
+      if (!jefe) return { error: 'Esa jefatura no existe o está fuera de tu ámbito' }
+      const j = jefe as { empresa_id: string | null; status: string }
+      if (j.empresa_id !== (depto as { empresa_id: string | null }).empresa_id) {
+        return { error: 'La jefatura del departamento tiene que ser de la misma empresa' }
+      }
+      if (j.status !== 'active') return { error: 'Esa persona está dada de baja: no puede ser jefatura' }
+    }
+    parche.jefe_id = datos.jefe_id
+  }
   if (datos.activo !== undefined) parche.activo = datos.activo
 
   const sb = getSupabase()
@@ -379,9 +397,16 @@ export async function asignarPuesto(
   // quitar el puesto (`null`) o sacar a alguien de uno inactivo sigue siendo posible.
   if (puestoId) {
     const { data: destino, error: errorDestino } = await db
-      .tabla('rrhh_puestos', 'activo').eq('id', puestoId).maybeSingle()
+      .tabla('rrhh_puestos', 'activo,empresa_id').eq('id', puestoId).maybeSingle()
     if (errorDestino) return { error: `No se pudo leer el puesto: ${errorDestino.message}` }
-    if (destino && !(destino as { activo: boolean }).activo) {
+    // Un id que no existe (o de otra empresa, que el ámbito no deja ver) no se asigna: antes `destino`
+    // nulo seguía adelante y la persona quedaba apuntando a un puesto inexistente.
+    if (!destino) return { error: 'Ese puesto no existe o está fuera de tu ámbito' }
+    const puesto = destino as { activo: boolean; empresa_id: string | null }
+    if (puesto.empresa_id !== persona.empresa_id) {
+      return { error: 'El puesto tiene que ser de la misma empresa que el colaborador' }
+    }
+    if (!puesto.activo) {
       return { error: 'Ese puesto está desactivado: reactívalo en Catálogos para asignarlo' }
     }
   }

@@ -20,7 +20,7 @@ const INP = 'w-full px-3 py-2 rounded-sm border border-brand-20 bg-page text-sm 
  * servidor calculó en `acciones` (ver lib/rrhh/permisos-guiado/acciones.ts) y cada acción vuelve a
  * validar. El error de la acción se muestra tal cual.
  */
-export function AccionesGuiadas({ solicitud, acciones }: {
+export function AccionesGuiadas({ solicitud, acciones, etiquetaAprobar }: {
   solicitud: {
     id: string
     colaborador: string
@@ -28,6 +28,8 @@ export function AccionesGuiadas({ solicitud, acciones }: {
     sueldo_confirmado?: Sueldo | null
   }
   acciones: AccionesSolicitud
+  /** Cambia el texto de «Aprobar» en la etapa del jefe (p. ej. «Aprobar y pasar a RRHH»). */
+  etiquetaAprobar?: string
 }) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
@@ -75,7 +77,7 @@ export function AccionesGuiadas({ solicitud, acciones }: {
           <Button tamano="tactil" onClick={() => abrir('aprobar')} disabled={isPending}
             icono={<Check className="w-4 h-4" strokeWidth={2.5} aria-hidden />}
             aria-label={`Aprobar ${etapa === 'rrhh' ? 'en RRHH' : 'como jefe'} la solicitud de ${nombre}`}>
-            {etapa === 'rrhh' ? 'Aprobar en RRHH' : 'Aprobar'}
+            {etapa === 'rrhh' ? 'Aprobar en RRHH' : (etiquetaAprobar ?? 'Aprobar')}
           </Button>
         )}
         {tiene('rechazar') && (

@@ -1,5 +1,6 @@
 import { auth } from '@/auth'
 import { redirect } from 'next/navigation'
+import { getModulosDeshabilitados } from '@/lib/portal-admin/modulos-server'
 import { Header } from '@/components/header'
 import { getPortalUserByEmail, getPortalRoleByKey } from '@/lib/portal-admin/queries'
 import { buildPerms, type Perms, type PolizasRole } from '@/lib/polizas/permissions'
@@ -11,6 +12,9 @@ const PORTAL_ID = 'polizas'
 export default async function PolizasLayout({ children }: { children: React.ReactNode }) {
   const session = await auth()
   if (!session?.user?.email) redirect('/')
+
+  // Deshabilitado desde Administración → Módulos: no abre para nadie, ni super admin.
+  if ((await getModulosDeshabilitados()).has(PORTAL_ID)) redirect(`/portales?deshabilitado=${PORTAL_ID}`)
 
   const portalUser = await getPortalUserByEmail(session.user.email)
   // `active` revoca. Ver lib/rrhh/guard.ts. Este módulo no tiene guard propio —no hay server

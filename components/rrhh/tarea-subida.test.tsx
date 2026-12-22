@@ -92,3 +92,58 @@ describe('TareaSubida', () => {
     expect(m.refresh).not.toHaveBeenCalled()
   })
 })
+
+describe('TareaSubida con número de afiliación obligatorio', () => {
+  const conDato = (extra: Record<string, unknown> = {}) => render(
+    <TareaSubida
+      tarea={tarea({ tipoDocumento: 'carnet_ihss', dato_requerido: 'num_ihss', ...extra })}
+      employeeId={EMP} puedeEditar consolidado={false}
+    />,
+  )
+  const boton = () => screen.getByRole('button', { name: /subir/i }) as HTMLButtonElement
+  const campo = () => screen.getByLabelText('Número de afiliación') as HTMLInputElement
+
+  it('sin dato_requerido no muestra el campo', () => {
+    pintar()
+    expect(screen.queryByLabelText('Número de afiliación')).toBeNull()
+  })
+
+  it('muestra el campo obligatorio, tamaño táctil y 16 px en móvil, y bloquea subir mientras está vacío', () => {
+    conDato()
+    expect(campo().required).toBe(true)
+    expect(campo().className).toContain('min-h-11')
+    expect(campo().className).toContain('text-base')
+    expect(boton().disabled).toBe(true)
+  })
+
+  it('un valor de solo espacios sigue bloqueando', () => {
+    conDato()
+    fireEvent.change(campo(), { target: { value: '   ' } })
+    expect(boton().disabled).toBe(true)
+  })
+
+  it('con valor habilita el botón y manda el dato recortado al registrar', async () => {
+    m.crearUrlSubida.mockResolvedValue({ ok: true, path: 'p', url: 'https://subida.test/p', token: 't' })
+    m.registrarDocumento.mockResolvedValue({ ok: true, id: 'd1' })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200 }))
+    const { container } = conDato()
+    fireEvent.change(campo(), { target: { value: ' 0801-123 ' } })
+    expect(boton().disabled).toBe(false)
+    await elegir(container, pdf())
+    expect(m.registrarDocumento).toHaveBeenCalledWith(EMP, expect.objectContaining({
+      procesoTareaId: 't1', datoRequerido: { campo: 'num_ihss', valor: '0801-123' },
+    }))
+  })
+
+  it('con num_rap guarda en ese campo', async () => {
+    m.crearUrlSubida.mockResolvedValue({ ok: true, path: 'p', url: 'https://subida.test/p', token: 't' })
+    m.registrarDocumento.mockResolvedValue({ ok: true, id: 'd1' })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200 }))
+    const { container } = conDato({ dato_requerido: 'num_rap', tipoDocumento: 'constancia' })
+    fireEvent.change(campo(), { target: { value: 'R-1' } })
+    await elegir(container, pdf())
+    expect(m.registrarDocumento).toHaveBeenCalledWith(EMP, expect.objectContaining({
+      datoRequerido: { campo: 'num_rap', valor: 'R-1' },
+    }))
+  })
+})

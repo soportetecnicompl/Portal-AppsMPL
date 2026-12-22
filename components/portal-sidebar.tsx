@@ -45,7 +45,7 @@ export const COOKIE_SIDEBAR = 'mpl_sidebar'
 
 const UN_ANIO = 60 * 60 * 24 * 365
 
-function guardarPreferencia(colapsado: boolean) {
+export function guardarPreferencia(colapsado: boolean) {
   // `path=/` para que valga en los dos portales; sin él la cookie quedaría atada a la ruta actual y
   // contraer en RRHH no se notaría en IT Manager.
   document.cookie =

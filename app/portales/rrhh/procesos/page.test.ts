@@ -16,6 +16,7 @@ vi.mock('@/lib/rrhh/guard', () => ({
   }),
 }))
 vi.mock('@/lib/rrhh/procesos-server', () => ({ getProcesos: async () => [] }))
+vi.mock('@/lib/rrhh/queries', () => ({ getColaboradores: async () => [] }))
 vi.mock('@/components/rrhh/procesos-view', () => ({ ProcesosView: function ProcesosView() { return null } }))
 vi.mock('@/components/migaja', () => ({ Migaja: function Migaja() { return null } }))
 vi.mock('next/link', () => ({ default: function Link() { return null } }))

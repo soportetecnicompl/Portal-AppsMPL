@@ -6,7 +6,7 @@ import { motivoSinEmpresaActiva } from '@/lib/empresas/ambito'
 import { requireRrhhPerms, type ContextoRrhh } from '@/lib/rrhh/guard'
 import { notificar } from '@/lib/rrhh/notificaciones-server'
 import { getDisponible } from '@/lib/rrhh/saldo-server'
-import { diasDelRango } from '@/lib/rrhh/solicitudes-reglas-server'
+import { choqueDeAusencias, diasDelRango } from '@/lib/rrhh/solicitudes-reglas-server'
 import { esUuid, falloDelGuard } from '../tramites/guard-tramites'
 import { escribirAusenciasPorHoras } from './ausencias-server'
 import {
@@ -254,6 +254,11 @@ export async function aprobarComoRrhh(solicitudId: string, sueldoConfirmado?: Su
   try {
     const rango = await diasDelRango(fila.desde, fila.hasta)
     if (!rango.ok) return rango
+    // Entre pedirla y aprobarla pudo aprobarse otra para los mismos días (las propias no cuentan).
+    const choque = await choqueDeAusencias({
+      ambito: ctx.ambito, employeeId: fila.employee_id, tipo: fila.tipo, fechas: rango.fechas, exceptoSolicitudId: fila.id,
+    })
+    if (!choque.ok) return choque
     if (reglas.consumeSaldo) {
       const disponible = await getDisponible(ctx.ambito, ctx.alcance, fila.employee_id, fechaEnHonduras())
       if (rango.dias > disponible) {

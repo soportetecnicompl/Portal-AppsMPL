@@ -21,6 +21,8 @@
 
 import { agruparEnTramos, type TramoAusencia } from './calendario'
 import { EVALUACIONES_ANTERIORES_SOLO_LECTURA } from './desempeno'
+import { metaTipoAusencia } from './estados-solicitud'
+import { rangoCorto } from './solicitudes-recientes'
 
 /** Lo mínimo que el tablero necesita de una ausencia. Subconjunto de `AusenciaConPersona`. */
 export interface AusenciaDeTablero {
@@ -162,6 +164,8 @@ export interface Pendiente {
   etiqueta: string
   detalle: string
   href: string
+  /** En manos de quién está («Con tu jefe», «Con RRHH»). Solo lo llevan las solicitudes. */
+  etapa?: string
 }
 
 /**
@@ -173,7 +177,13 @@ export interface Pendiente {
  * quien espera son lo mismo: algo que mandó y que alguien tiene que resolver.
  */
 export function pendientesDe(entrada: {
-  solicitudes: readonly { id: string; estado: string; tipo: string; desde: string; hasta: string }[]
+  solicitudes: readonly {
+    id: string; estado: string; tipo: string; desde: string; hasta: string
+    /** Opcionales: con ellos la línea dice cuántos días son, en qué etapa va y cuánto lleva esperando. */
+    dias_habiles?: number | null; created_at?: string; flujo?: number
+  }[]
+  /** Hoy ('AAAA-MM-DD'), para decir «hace 3 días». Sin él no se dice cuánto lleva esperando. */
+  hoy?: string
   incapacidades: readonly { id: string; estado: string; desde: string; hasta: string }[]
   /** Contratos emitidos que esperan la firma de la persona. */
   contratos: readonly { contratoId: string; enviadoEl: string }[]
@@ -186,15 +196,29 @@ export function pendientesDe(entrada: {
   pulse?: readonly { rondaId: string; nombre: string; cierra: string | null }[]
 }, soloLectura: boolean = EVALUACIONES_ANTERIORES_SOLO_LECTURA): Pendiente[] {
   const p: Pendiente[] = []
+  // El orden de la lista es por fecha, no por el texto que se muestra: las solicitudes ahora dicen
+  // «Vacaciones · 12–13 ene», que no ordena. Cada una lleva su clave de orden aparte.
+  const orden = new Map<string, string>()
 
   for (const s of entrada.solicitudes) {
-    if (s.estado !== 'pendiente') continue
+    // `pendiente_rrhh` es la segunda etapa de un permiso guiado: sigue esperando, ahora a RRHH.
+    if (s.estado !== 'pendiente' && s.estado !== 'pendiente_rrhh') continue
+    const clave = `solicitud:${s.id}`
+    const dias = s.dias_habiles ?? null
+    const partes: string[] = []
+    if (dias !== null) partes.push(`${dias} ${dias === 1 ? 'día' : 'días'}`)
+    if (s.created_at && entrada.hoy) {
+      const hace = diferenciaEnDias(s.created_at.slice(0, 10), entrada.hoy)
+      partes.push(hace <= 0 ? 'enviada hoy' : `enviada hace ${hace} ${hace === 1 ? 'día' : 'días'}`)
+    }
     p.push({
-      clave: `solicitud:${s.id}`,
-      etiqueta: 'Solicitud pendiente',
-      detalle: `${s.desde} al ${s.hasta}`,
+      clave,
+      etiqueta: `${metaTipoAusencia(s.tipo).label} · ${rangoCorto(s.desde, s.hasta)}`,
+      detalle: partes.join(' · '),
       href: '/portales/rrhh/mis-vacaciones',
+      etapa: s.estado === 'pendiente_rrhh' ? 'Con RRHH' : s.flujo === 2 ? 'Con tu jefe' : 'Esperando aprobación',
     })
+    orden.set(clave, `${s.desde} al ${s.hasta}`)
   }
 
   for (const i of entrada.incapacidades) {
@@ -242,5 +266,5 @@ export function pendientesDe(entrada: {
     })
   }
 
-  return p.sort((a, b) => a.detalle.localeCompare(b.detalle))
+  return p.sort((a, b) => (orden.get(a.clave) ?? a.detalle).localeCompare(orden.get(b.clave) ?? b.detalle))
 }
