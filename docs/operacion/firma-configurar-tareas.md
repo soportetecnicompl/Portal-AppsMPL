@@ -38,6 +38,8 @@ del mismo `nombre`: subir una versión nueva no obliga a tocar la tarea.
 
 ## 2. Agregar una tarea de firma
 
+«Contrato firmado» del onboarding ya no se configura como tarea de firma por plantilla: es un paso derivado del contrato vigente y su firma (migración `20261222000000`).
+
 ```sql
 insert into rrhh_plantilla_tareas
   (tipo_proceso, carril, clase, clave, titulo, descripcion, orden, obligatoria, bloquea_cierre,

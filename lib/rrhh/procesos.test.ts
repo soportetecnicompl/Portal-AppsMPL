@@ -496,10 +496,27 @@ describe('el motor y la migración conocen las mismas claves derivadas', () => {
     return sql.slice(ini, fin)
   }
 
+  /**
+   * La migración 20261222 no inserta: hace un `update … set clase = 'derivada' … where … clave = '…'`
+   * sobre `contrato_firmado`. Se acota a esa sentencia (del `update` al `;`) y las claves se leen de su
+   * `where`, pero SOLO si la sentencia de verdad deja la clase en 'derivada'.
+   */
+  function clavesDeContratoDerivado(): string[] {
+    const sql = readFileSync('supabase/migrations/20261222000000_rrhh_onboarding_contrato_derivado.sql', 'utf8')
+    const ini = sql.indexOf('update rrhh_plantilla_tareas')
+    expect(ini).toBeGreaterThan(-1)
+    const fin = sql.indexOf(';', ini)
+    expect(fin).toBeGreaterThan(ini)
+    const update = sql.slice(ini, fin)
+    expect(update).toMatch(/set\s+clase\s*=\s*'derivada'/)
+    return [...update.matchAll(/clave\s*=\s*'([a-z_]+)'/g)].map(m => m[1])
+  }
+
   it('coinciden exactamente', () => {
-    const enSql = new Set(
-      [...(seedDeLaPlantilla() + seedDeOnboarding()).matchAll(/'derivada',\s*'([a-z_]+)'/g)].map(m => m[1]),
-    )
+    const enSql = new Set([
+      ...[...(seedDeLaPlantilla() + seedDeOnboarding()).matchAll(/'derivada',\s*'([a-z_]+)'/g)].map(m => m[1]),
+      ...clavesDeContratoDerivado(),
+    ])
     expect(enSql.size).toBeGreaterThan(0)
     expect([...enSql].sort()).toEqual([...CLAVES_DERIVADAS].sort())
   })
