@@ -30,11 +30,13 @@ interface Props {
   empresas: Empresa[]
   /** `esConsolidado(ambito)`, resuelto en el servidor. Apaga el alta y enciende la empresa por fila. */
   consolidado: boolean
+  /** Abre el modal de alta al entrar (`?nuevo=1`, desde el botón del dashboard). Sin permiso o en consolidado no hace nada. */
+  abrirCrear?: boolean
 }
 
 type StatusFilter = TicketStatus | 'todos' | 'activos'
 
-export function TicketsView({ tickets, feriados, aniosConMoviles, empresas, consolidado }: Props) {
+export function TicketsView({ tickets, feriados, aniosConMoviles, empresas, consolidado, abrirCrear = false }: Props) {
   const router = useRouter()
   const { canDelete, canTicket } = usePerms()
   const nombresEmpresa = useMemo(() => nombresDeEmpresa(empresas), [empresas])
@@ -51,7 +53,7 @@ export function TicketsView({ tickets, feriados, aniosConMoviles, empresas, cons
   const [q, setQ] = useState('')
 
   const [detailTicket, setDetailTicket] = useState<Ticket | null>(null)
-  const [showCreate, setShowCreate] = useState(false)
+  const [showCreate, setShowCreate] = useState(abrirCrear && canTicket && !consolidado)
 
   const activeStatuses: TicketStatus[] = ['abierto', 'en_progreso', 'pendiente', 'escalado']
 

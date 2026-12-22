@@ -10,8 +10,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
  * consumo vacío (la vista cae al conteo interno y lo etiqueta).
  */
 
-const { requireITManagerPerms, queries, tenantsDeEmpresas, asignacionesDeTenant, leerAsignacionesOFallar, vista } =
+const { getProcesosAbiertosParaIt, requireITManagerPerms, queries, tenantsDeEmpresas, asignacionesDeTenant, leerAsignacionesOFallar, vista } =
   vi.hoisted(() => ({
+    getProcesosAbiertosParaIt: vi.fn(async () => [] as unknown[]),
     requireITManagerPerms: vi.fn(),
     queries: { getLicenses: vi.fn(), getEmployees: vi.fn(), getAssets: vi.fn() },
     tenantsDeEmpresas: vi.fn(),
@@ -28,8 +29,8 @@ vi.mock('@/lib/google/licencias', async importOriginal => ({
   asignacionesDeTenant,
   leerAsignacionesOFallar,
 }))
-vi.mock('@/components/it-manager/onboarding-wizard', () => ({ OnboardingWizard: vista }))
-vi.mock('@/lib/rrhh/procesos-server', () => ({ getProcesosAbiertosParaIt: vi.fn(async () => []) }))
+vi.mock('@/components/it-manager/onboarding-tarjetas', () => ({ OnboardingTarjetas: vista }))
+vi.mock('@/lib/rrhh/procesos-server', () => ({ getProcesosAbiertosParaIt }))
 
 import Pagina from './page'
 
@@ -61,6 +62,7 @@ beforeEach(() => {
   requireITManagerPerms.mockResolvedValue({
     perms: { role: 'admin' }, ambito: { tipo: 'una', empresaId: 'emp-1' }, empresas: [],
   })
+  getProcesosAbiertosParaIt.mockResolvedValue([])
   queries.getLicenses.mockResolvedValue([])
   queries.getEmployees.mockResolvedValue([])
   queries.getAssets.mockResolvedValue([])
@@ -80,6 +82,21 @@ describe('página de Onboarding — consumo de Google', () => {
   it('le pasa a la vista el consumo por empresa', async () => {
     const props = await propsDeLaVista()
     expect(props?.consumo).toEqual({ 'emp-1': { 'SKU-1': 1 } })
+  })
+
+  it('le pasa a las tarjetas solo los ingresos y solo el inventario disponible', async () => {
+    getProcesosAbiertosParaIt.mockResolvedValue([
+      { id: 'p1', tipo: 'onboarding' }, { id: 'p2', tipo: 'offboarding' },
+    ])
+    queries.getAssets.mockResolvedValue([
+      { id: 'a1', status: 'available' }, { id: 'a2', status: 'assigned' },
+    ])
+
+    const props = await propsDeLaVista()
+
+    expect((props?.procesos as { id: string }[]).map(p => p.id)).toEqual(['p1'])
+    expect((props?.availableAssets as { id: string }[]).map(a => a.id)).toEqual(['a1'])
+    expect(typeof props?.hoy).toBe('string')
   })
 
   it('el viewer no ve Google: ni se pregunta, y la vista recibe consumo vacío', async () => {

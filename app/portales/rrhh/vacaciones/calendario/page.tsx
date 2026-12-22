@@ -80,7 +80,7 @@ export default async function CalendarioPage({
           </p>
         </div>
         <a href="/portales/rrhh/vacaciones"
-           className="text-sm font-medium text-brand-100 hover:text-brand-hover underline decoration-brand-30">
+           className="inline-flex items-center min-h-11 md:min-h-0 text-sm font-medium text-brand-100 hover:text-brand-hover underline decoration-brand-30">
           Solicitudes
         </a>
       </header>

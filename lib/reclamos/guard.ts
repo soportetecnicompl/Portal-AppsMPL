@@ -1,5 +1,6 @@
 import 'server-only'
 import { auth } from '@/auth'
+import { exigirModuloHabilitado } from '@/lib/portal-admin/modulos-server'
 import { getPortalUserByEmail, getPortalRoleByKey } from '@/lib/portal-admin/queries'
 import { buildPerms, type Perms, type ReclamosRole } from './permissions'
 
@@ -9,6 +10,9 @@ export async function requireReclamosPerms(): Promise<{ email: string; perms: Pe
   const session = await auth()
   const email = session?.user?.email
   if (!email) throw new Error('No autenticado')
+
+  // Un módulo deshabilitado desde Administración no abre para nadie. Va antes de resolver permisos.
+  await exigirModuloHabilitado(PORTAL_ID)
 
   const portalUser = await getPortalUserByEmail(email)
 

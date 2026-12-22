@@ -159,6 +159,8 @@ export function esTerminal(estado: EstadoSolicitud): boolean {
 export interface SolicitudParaDecidir {
   estado: EstadoSolicitud
   solicitante_email: string
+  /** La persona a quien corresponde la solicitud, para reconocer la propia aunque la haya capturado otro. */
+  employee_id?: string
 }
 
 /** Lo mínimo que hace falta saber de quien actúa. */
@@ -166,6 +168,8 @@ export interface ActorSolicitud {
   email: string
   canApprove: boolean
   canEdit: boolean
+  /** El colaborador que ES quien actúa (el vínculo por correo), si lo hay. */
+  employeeId?: string | null
 }
 
 type Decision = { ok: true } | { ok: false; error: string }
@@ -198,7 +202,11 @@ export function puedeAccionar(
     }
   }
 
-  const esPropia = norm(solicitud.solicitante_email) === norm(actor.email)
+  // Propia es la que pidió uno mismo O la que se pidió POR uno mismo: RRHH captura vacaciones de una
+  // jefatura con permiso de aprobar y, comparando solo el correo del solicitante, esa jefatura se
+  // aprobaba la suya.
+  const esPropia = norm(solicitud.solicitante_email) === norm(actor.email) ||
+    (!!solicitud.employee_id && !!actor.employeeId && solicitud.employee_id === actor.employeeId)
 
   if (siguiente === 'aprobada' || siguiente === 'rechazada') {
     /**

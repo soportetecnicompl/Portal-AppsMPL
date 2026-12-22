@@ -61,7 +61,7 @@ export default async function PulsePage() {
   return (
     <div className="p-6 space-y-5">
       <header>
-        <h1 className="text-title text-brand-100">Pulse</h1>
+        <h1 className="text-title text-brand-100">Clima (Pulse)</h1>
         <p className="text-sm text-ink-60 mt-1 max-w-2xl">
           Encuestas cortas de clima, anónimas, que se leen solo en grupos de 5 personas o más.
         </p>

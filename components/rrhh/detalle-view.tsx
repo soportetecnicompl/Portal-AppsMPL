@@ -12,7 +12,8 @@ import {
 } from '@/lib/rrhh/detalle-actions'
 import { Button } from '@/components/ui/button'
 
-const INP = 'px-3 py-2 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand transition-colors'
+// Celular: 44 px de alto y 16 px de letra (con menos, iOS hace zoom al tocar el campo).
+const INP = 'px-3 py-2 min-h-11 md:min-h-0 rounded-sm border border-brand-20 bg-page text-base md:text-sm text-ink-100 outline-none focus:border-brand transition-colors'
 
 const PARENTESCOS = [
   { v: 'conyuge', l: 'Cónyuge' }, { v: 'hijo', l: 'Hijo/a' }, { v: 'padre', l: 'Padre' },
@@ -110,7 +111,7 @@ export function DetalleView({
                   <button
                     onClick={() => correr(() => eliminarDependiente(employeeId, d.id), `${d.nombre} eliminado`)}
                     disabled={isPending}
-                    className="ml-auto text-ink-40 hover:text-error-150 transition-colors shrink-0"
+                    className="ml-auto min-w-11 min-h-11 md:min-w-0 md:min-h-0 inline-flex items-center justify-center text-ink-40 hover:text-error-150 transition-colors shrink-0"
                     aria-label={`Eliminar ${d.nombre}`}
                   >
                     <Trash2 className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
@@ -127,13 +128,13 @@ export function DetalleView({
         {puedeEditar && (
           <div className="px-4 py-3 border-t border-brand-10 bg-page/60 space-y-2">
             <div className="grid gap-2 sm:grid-cols-[1fr_9rem_10rem]">
-              <input className={INP} placeholder="Nombre completo" value={dep.nombre}
+              <input aria-label="Nombre completo" className={INP} placeholder="Nombre completo" value={dep.nombre}
                 onChange={e => setDep(d => ({ ...d, nombre: e.target.value }))} />
-              <select className={INP} value={dep.parentesco}
+              <select aria-label="Parentesco" className={INP} value={dep.parentesco}
                 onChange={e => setDep(d => ({ ...d, parentesco: e.target.value }))}>
                 {PARENTESCOS.map(p => <option key={p.v} value={p.v}>{p.l}</option>)}
               </select>
-              <input type="date" className={INP} value={dep.fecha_nacimiento}
+              <input type="date" aria-label="Fecha de nacimiento" className={INP} value={dep.fecha_nacimiento}
                 onChange={e => setDep(d => ({ ...d, fecha_nacimiento: e.target.value }))} />
             </div>
             <div className="flex flex-wrap items-center gap-3">
@@ -148,6 +149,7 @@ export function DetalleView({
                   onChange={e => setDep(d => ({ ...d, porcentaje: e.target.value }))} />
               )}
               <Button
+                tamano="tactil"
                 disabled={isPending || !dep.nombre.trim()}
                 className="ml-auto"
                 onClick={() => correr(
@@ -191,7 +193,7 @@ export function DetalleView({
         onEliminar={id => correr(() => eliminarEducacion(employeeId, id), 'Registro eliminado')}
         formulario={puedeEditar ? (
           <div className="grid gap-2 sm:grid-cols-[10rem_1fr_1fr_6rem_auto]">
-            <select className={INP} value={edu.nivel} onChange={e => setEdu(d => ({ ...d, nivel: e.target.value }))}>
+            <select aria-label="Nivel de estudio" className={INP} value={edu.nivel} onChange={e => setEdu(d => ({ ...d, nivel: e.target.value }))}>
               {NIVELES.map(n => <option key={n.v} value={n.v}>{n.l}</option>)}
             </select>
             <input className={INP} placeholder="Título" value={edu.titulo}
@@ -200,7 +202,7 @@ export function DetalleView({
               onChange={e => setEdu(d => ({ ...d, institucion: e.target.value }))} />
             <input type="number" className={INP} placeholder="Año" value={edu.anio}
               onChange={e => setEdu(d => ({ ...d, anio: e.target.value }))} />
-            <Button disabled={isPending} aria-label="Agregar estudio"
+            <Button tamano="tactil" disabled={isPending} aria-label="Agregar estudio"
               onClick={() => correr(
                 () => agregarEducacion(employeeId, {
                   nivel: edu.nivel, titulo: edu.titulo, institucion: edu.institucion,
@@ -209,7 +211,7 @@ export function DetalleView({
                 'Estudio agregado',
                 () => setEdu({ nivel: 'universitario', titulo: '', institucion: '', anio: '' }),
               )}>
-              <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden />
+              <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden /> <span className="md:sr-only">Agregar</span>
             </Button>
           </div>
         ) : null}
@@ -236,11 +238,11 @@ export function DetalleView({
               onChange={e => setEmp(d => ({ ...d, empresa: e.target.value }))} />
             <input className={INP} placeholder="Puesto" value={emp.puesto}
               onChange={e => setEmp(d => ({ ...d, puesto: e.target.value }))} />
-            <input type="date" className={INP} value={emp.desde}
+            <input type="date" aria-label="Desde" className={INP} value={emp.desde}
               onChange={e => setEmp(d => ({ ...d, desde: e.target.value }))} />
-            <input type="date" className={INP} value={emp.hasta}
+            <input type="date" aria-label="Hasta" className={INP} value={emp.hasta}
               onChange={e => setEmp(d => ({ ...d, hasta: e.target.value }))} />
-            <Button disabled={isPending || !emp.empresa.trim()} aria-label="Agregar empleo anterior"
+            <Button tamano="tactil" disabled={isPending || !emp.empresa.trim()} aria-label="Agregar empleo anterior"
               onClick={() => correr(
                 () => agregarEmpleoAnterior(employeeId, {
                   empresa: emp.empresa, puesto: emp.puesto,
@@ -249,7 +251,7 @@ export function DetalleView({
                 'Empleo agregado',
                 () => setEmp({ empresa: '', puesto: '', desde: '', hasta: '' }),
               )}>
-              <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden />
+              <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden /> <span className="md:sr-only">Agregar</span>
             </Button>
           </div>
         ) : null}
@@ -286,7 +288,7 @@ function Lista({ titulo, Icon, vacio, nota, items, puedeEliminar, isPending, onE
             {i.secundario && <span className="text-xs text-ink-60">{i.secundario}</span>}
             {puedeEliminar && (
               <button onClick={() => onEliminar(i.id)} disabled={isPending}
-                className="ml-auto text-ink-40 hover:text-error-150 transition-colors shrink-0"
+                className="ml-auto min-w-11 min-h-11 md:min-w-0 md:min-h-0 inline-flex items-center justify-center text-ink-40 hover:text-error-150 transition-colors shrink-0"
                 aria-label={`Eliminar ${i.principal}`}>
                 <Trash2 className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />
               </button>

@@ -73,6 +73,7 @@ export function ResultadosLiderView({ datos, titulo }: { datos: ResultadosVista;
   const conComentarios = resultado.secciones
     .flatMap(s => s.preguntas)
     .filter(p => p.comentarios.length > 0)
+  const hayOcultos = resultado.secciones.some(s => s.preguntas.some(p => p.comentariosOcultos > 0))
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
@@ -94,6 +95,13 @@ export function ResultadosLiderView({ datos, titulo }: { datos: ResultadosVista;
           {s.preguntas.map(p => <Tarjeta key={p.preguntaId} p={p} />)}
         </section>
       ))}
+
+      {hayOcultos && (
+        <p role="note" className="text-xs text-ink-60 bg-ink-10 rounded-md px-4 py-3">
+          Algunos comentarios no se muestran: una pregunta se enseña con sus comentarios solo si al menos 3
+          personas la contestaron. Así nadie se reconoce por su forma de escribir.
+        </p>
+      )}
 
       {conComentarios.length > 0 && (
         <section aria-labelledby="res-comentarios" className="space-y-3">

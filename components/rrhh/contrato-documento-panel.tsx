@@ -64,9 +64,11 @@ export function ContratoDocumentoPanel({
     })
   }
 
+  // La vista previa y lo que le falta son de quien genera. La persona del contrato ve solo el texto ya
+  // generado: un «no se puede generar» no le dice nada que pueda resolver, y la haría dudar al firmar.
+  const previa = puedeGenerar && documento?.estado !== 'firmado' ? vistaPrevia : null
   const faltaAlgo =
-    vistaPrevia !== null &&
-    (vistaPrevia.faltantes.length > 0 || vistaPrevia.desconocidos.length > 0)
+    previa !== null && (previa.faltantes.length > 0 || previa.desconocidos.length > 0)
 
   return (
     <section className="bg-ink-0 border border-brand-10 rounded-md overflow-hidden">
@@ -107,20 +109,21 @@ export function ContratoDocumentoPanel({
             <p className="text-xs text-ink-60 flex items-start gap-1.5 leading-relaxed">
               <TriangleAlert className="w-3.5 h-3.5 text-warning-150 shrink-0 mt-px" strokeWidth={2} aria-hidden />
               <span>
-                Este contrato no se puede generar todavía. En el texto de abajo, cada dato que
-                falta aparece marcado en su lugar.
+                {documento
+                  ? 'Este contrato no se puede regenerar todavía. El texto de abajo es el que ya se envió.'
+                  : 'Este contrato no se puede generar todavía. En el texto de abajo, cada dato que falta aparece marcado en su lugar.'}
               </span>
             </p>
-            {vistaPrevia!.faltantes.length > 0 && (
+            {previa!.faltantes.length > 0 && (
               <p className="text-xs text-ink-60 pl-5">
-                <strong>Faltan datos:</strong> {vistaPrevia!.faltantes.join(', ')} — se cargan en el
+                <strong>Faltan datos:</strong> {previa!.faltantes.join(', ')} — se cargan en el
                 expediente, en el catálogo o en el contrato.
               </p>
             )}
-            {vistaPrevia!.desconocidos.length > 0 && (
+            {previa!.desconocidos.length > 0 && (
               <p className="text-xs text-ink-60 pl-5">
                 <strong>La plantilla usa marcadores que no existen:</strong>{' '}
-                {vistaPrevia!.desconocidos.join(', ')} — casi siempre es un error de tecleo.
+                {previa!.desconocidos.join(', ')} — casi siempre es un error de tecleo.
               </p>
             )}
           </div>
@@ -131,10 +134,10 @@ export function ContratoDocumentoPanel({
           y no la vista previa: son dos cosas distintas y confundirlas haría que alguien firmara
           creyendo que firma lo que ve.
         */}
-        {(documento || vistaPrevia) && (
+        {(documento || previa) && (
           <article className="bg-page border border-brand-10 rounded-sm px-4 py-3 max-h-[28rem] overflow-y-auto">
             <pre className="text-sm text-ink-100 whitespace-pre-wrap font-sans leading-relaxed">
-              {documento ? documento.cuerpo : vistaPrevia!.cuerpo}
+              {documento ? documento.cuerpo : previa!.cuerpo}
             </pre>
           </article>
         )}
@@ -175,7 +178,7 @@ export function ContratoDocumentoPanel({
           <div className="bg-info-10 border border-info-150/25 rounded-sm px-3 py-3 space-y-2">
             <p className="text-xs text-ink-60 leading-relaxed">
               Al firmar quedan registrados tu nombre, tu correo y la fecha, junto con el texto
-              exacto de arriba. Escribí tu nombre completo tal como aparece en el contrato:{' '}
+              exacto de arriba. Escribe tu nombre completo tal como aparece en el contrato:{' '}
               <strong className="text-ink-100">{nombreDelColaborador}</strong>.
             </p>
             <div className="flex flex-wrap gap-2">

@@ -18,7 +18,7 @@ const pregunta = (o: Partial<ResultadoPregunta>): ResultadoPregunta => ({
     { valor: 2, etiqueta: 'A veces', cantidad: 2 },
     { valor: 3, etiqueta: 'Siempre', cantidad: 2 },
   ],
-  comentarios: [], ...o,
+  comentarios: [], comentariosOcultos: 0, ...o,
 })
 
 const conResultados: ResultadosVista = {

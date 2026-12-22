@@ -167,7 +167,8 @@ describe('asignarJefe', () => {
   it('la lectura de las dos personas SÍ va acotada', () => {
     // Desde el Incremento 2 (Task 2) la lectura pasa por `db.tabla(...)`, que ya viene filtrada
     // por ámbito: no hay un `aplicarAmbito` aparte que buscar.
-    expect(cuerpo).toContain(".tabla('employees', 'id,empresa_id,jefe_id')")
+    // `status` se lee en la misma consulta: una persona dada de baja no puede ser jefatura.
+    expect(cuerpo).toContain(".tabla('employees', 'id,empresa_id,jefe_id,status')")
   })
 
   it('el organigrama para detectar ciclos se lee COMPLETO', () => {
@@ -271,8 +272,9 @@ describe('los procesos de aviso reciben ámbito', () => {
   it('los dos lo llevan en la firma, y nulo es un valor explícito', () => {
     // Obligatorio-pero-anulable y no opcional: así el único camino sin filtro es un `null`
     // ESCRITO en el llamador, visible en la revisión, en vez de un argumento olvidado.
-    // Los dos procesos y `ambitoDeLaCorrida`, que resuelve el `null` del cron.
-    expect(FUENTES.avisosServidor.match(/ambito: Ambito \| null/g) ?? []).toHaveLength(3)
+    // Los dos procesos, los avisos de plazo de los onboardings y `ambitoDeLaCorrida`, que resuelve el
+    // `null` del cron.
+    expect(FUENTES.avisosServidor.match(/ambito: Ambito \| null/g) ?? []).toHaveLength(4)
     // `getSaldosDelPadron` ya no admite `null`: su ámbito es obligatorio.
     expect(FUENTES.saldo).not.toContain('ambito: Ambito | null')
   })

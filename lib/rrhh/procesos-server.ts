@@ -6,9 +6,9 @@ import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { getUltimasSolicitudesPorTarea, type UltimaSolicitud } from '@/lib/firma/server'
 import { alcanzaA, aplicarAlcance, type Alcance } from './alcance'
 import {
-  avance, bloqueos, diasHastaObjetivo, estadoDerivado, montoBloqueado, puedeCerrar, resolverTareas,
-  type Avance, type Bloqueo, type Carril, type ClaseTarea, type Decision, type EstadoProceso,
-  type EstadoTicket, type Realidad, type TareaProceso, type TareaResuelta,
+  avance, bloqueos, diasHastaObjetivo, estadoDerivado, faltanPorCarril, montoBloqueado, puedeCerrar, resolverTareas,
+  type Avance, type Bloqueo, type Carril, type ClaseTarea, type Decision, type EstadoContrato, type EstadoProceso,
+  type EstadoTarea, type EstadoTicket, type Realidad, type TareaProceso, type TareaResuelta,
 } from './procesos'
 
 /**
@@ -44,6 +44,8 @@ export interface Proceso {
 export interface TareaConTicket extends TareaProceso {
   ticket_numero: number | null
   ticket_type: string
+  /** Lo que IT anotó al completar una tarea de ticket (correo creado, accesos). '' si nada. */
+  valor: string
 }
 
 export interface ProcesoEnLista extends Proceso {
@@ -52,6 +54,8 @@ export interface ProcesoEnLista extends Proceso {
   /** Derivado del motor, no de la columna `estado`. Ver `estadoDerivado`. */
   estadoReal: EstadoProceso
   avance: Avance
+  /** Tareas obligatorias sin completar, por carril: qué falta y de quién. */
+  faltan: { rrhh: number; it: number }
   bloqueos: Bloqueo[]
   montoBloqueado: number
   diasRestantes: number | null
@@ -79,7 +83,7 @@ const COL_PROCESO =
 
 const COL_TAREA =
   'id,carril,clase,clave,titulo,orden,obligatoria,bloquea_cierre,completada,completada_el,' +
-  'completada_por_email,ticket_id,ticket_type,tipo_documento,plantilla_firma_id,plantilla_firma_nombre,' +
+  'completada_por_email,ticket_id,ticket_type,tipo_documento,dato_requerido,plantilla_firma_id,plantilla_firma_nombre,valor,' +
   'plantilla_firma_tipo,plantilla_firma_codigo'
 
 /** Una fila de la plantilla, para copiarla al iniciar un proceso. */
@@ -94,6 +98,8 @@ export interface FilaPlantilla {
   ticket_type: string
   /** Qué documento pide la tarea de subida o de firma; null en las demás. */
   tipo_documento: string | null
+  /** Qué número de afiliación exige la subida ('num_ihss' | 'num_rap'); '' si ninguno. */
+  dato_requerido?: string
   /** La plantilla PDF que pide una tarea de firma; null en las demás. */
   plantilla_firma_id: string | null
   /** El nombre del documento de firma: lo que manda; el id queda como legado. */
@@ -107,13 +113,26 @@ export interface FilaPlantilla {
 export async function getPlantilla(tipo: Proceso['tipo']): Promise<FilaPlantilla[]> {
   const { data, error } = await getSupabase()
     .from('rrhh_plantilla_tareas')
-    .select('carril,clase,clave,titulo,orden,obligatoria,bloquea_cierre,ticket_type,tipo_documento,plantilla_firma_id,plantilla_firma_nombre,plantilla_firma_tipo,plantilla_firma_codigo')
+    .select('carril,clase,clave,titulo,orden,obligatoria,bloquea_cierre,ticket_type,tipo_documento,dato_requerido,plantilla_firma_id,plantilla_firma_nombre,plantilla_firma_tipo,plantilla_firma_codigo')
     .eq('tipo_proceso', tipo)
     .eq('activo', true)
     .order('orden')
 
   if (error) throw new Error(`No se pudo leer la plantilla de tareas: ${error.message}`)
   return (data ?? []) as unknown as FilaPlantilla[]
+}
+
+/** Los campos de la ficha que `expediente_completo` exige no vacíos. */
+const CAMPOS_FICHA_REQUERIDA = [
+  'identidad', 'rtn', 'banco', 'cuenta_bancaria', 'contacto_emergencia_nombre', 'contacto_emergencia_telefono',
+] as const
+type CampoFicha = (typeof CAMPOS_FICHA_REQUERIDA)[number]
+const COL_FICHA_REQUERIDA = CAMPOS_FICHA_REQUERIDA.join(',')
+
+/** Un campo cuenta como lleno solo si es texto no vacío después de recortar espacios. */
+function fichaCompleta(fila: Partial<Record<CampoFicha, unknown>> | null): boolean {
+  if (!fila) return false
+  return CAMPOS_FICHA_REQUERIDA.every(c => typeof fila[c] === 'string' && fila[c].trim() !== '')
 }
 
 /**
@@ -134,6 +153,27 @@ export async function getRealidad(ambito: Ambito, employeeId: string): Promise<R
 }
 
 /**
+ * El estado del contrato vigente de la persona: sin contrato vigente, vigente sin documento, con
+ * documento enviado (sin firmar) o firmado. Se deriva de lo que hay en la base, no de una marca manual.
+ */
+async function leerEstadoContrato(db: ReturnType<typeof clienteConAmbito>, employeeId: string): Promise<EstadoContrato> {
+  const contratos = await db.tabla('rrhh_contratos', 'id,vigente')
+    .eq('employee_id', employeeId)
+    .eq('vigente', true)
+  if (contratos.error) throw new Error(`No se pudo leer el contrato de la persona: ${contratos.error.message}`)
+  const vigente = ((contratos.data ?? []) as unknown as { id: string; vigente: boolean }[]).find(c => c.vigente)
+  if (!vigente) return 'sin_contrato'
+
+  const documento = await db.tabla('rrhh_contratos_documento', 'estado')
+    .eq('contrato_id', vigente.id)
+    .maybeSingle()
+  if (documento.error) throw new Error(`No se pudo leer el documento del contrato: ${documento.error.message}`)
+  const estado = (documento.data as { estado: string } | null)?.estado
+  if (estado === undefined) return 'sin_documento'
+  return estado === 'firmado' ? 'firmado' : 'sin_firmar'
+}
+
+/**
  * `getRealidad` más las solicitudes de firma más recientes, que la pantalla del proceso necesita para
  * mostrar el estado de cada tarea de firma. Salen de la MISMA lectura que `tareasFirmadas`: dos
  * lecturas podrían discrepar.
@@ -144,7 +184,7 @@ async function leerRealidad(
 ): Promise<{ realidad: Realidad; solicitudesFirma: Record<string, UltimaSolicitud> }> {
   const db = clienteConAmbito(ambito)
 
-  const [equipos, licencias, documentos, solicitudesFirma] = await Promise.all([
+  const [equipos, licencias, documentos, solicitudesFirma, persona, ficha] = await Promise.all([
     db.tabla('assets', 'id,type,brand,model,serie,purchase_price')
       .eq('assigned_to_id', employeeId)
       .neq('status', 'retired'),
@@ -159,6 +199,16 @@ async function leerRealidad(
       .not('proceso_tarea_id', 'is', null),
     // Lanza si la base falla (mismo criterio que las demás): una tarea de firma no figura pendiente por un error de red.
     getUltimasSolicitudesPorTarea(ambito, employeeId),
+    // La persona, por el ámbito: `rrhh_expediente` no tiene `empresa_id`, así que es esta lectura la
+    // que impide mirar la ficha de alguien de otra empresa. Fuera del ámbito, la ficha no cuenta.
+    db.tabla('employees', 'id').eq('id', employeeId).maybeSingle(),
+    // Solo las seis columnas que decide `expediente_completo` (nunca `*`): los valores no salen de acá,
+    // solo el booleano.
+    getSupabase()
+      .from('rrhh_expediente')
+      .select(COL_FICHA_REQUERIDA)
+      .eq('employee_id', employeeId)
+      .maybeSingle(),
   ])
 
   // Un fallo de estas consultas NO puede devolver una realidad vacía: "sin equipos asignados" es
@@ -168,6 +218,14 @@ async function leerRealidad(
   if (licencias.error) throw new Error(`No se pudieron leer las licencias asignadas: ${licencias.error.message}`)
   // Mismo criterio: sin leer los documentos, una tarea de subida figuraría pendiente por un error de red.
   if (documentos.error) throw new Error(`No se pudieron leer los documentos del proceso: ${documentos.error.message}`)
+  // Y sin leer la ficha, `expediente_completo` figuraría «faltan datos» por un error de red.
+  if (persona.error) throw new Error(`No se pudo leer a la persona del proceso: ${persona.error.message}`)
+  if (ficha.error) throw new Error(`No se pudo leer la ficha del colaborador: ${ficha.error.message}`)
+
+  // El contrato vigente de la persona y el estado de su documento. Dos lecturas en serie: la segunda
+  // solo corre si hay contrato, y ninguna si la persona está fuera del ámbito (`persona.data` nulo).
+  // Lanzan si la base falla: un error de red no puede leerse como "sin contrato".
+  const contrato = persona.data === null ? 'sin_contrato' : await leerEstadoContrato(db, employeeId)
 
   type FilaAsset = {
     id: string; type: string; brand: string; model: string | null
@@ -207,6 +265,8 @@ async function leerRealidad(
     tareasFirmadas: Object.entries(solicitudesFirma)
       .filter(([, s]) => s.estado === 'firmada')
       .map(([tarea]) => tarea),
+    expedienteCompleto: persona.data !== null && fichaCompleta(ficha.data as Partial<Record<CampoFicha, unknown>> | null),
+    contrato,
   }
   return { realidad, solicitudesFirma }
 }
@@ -230,6 +290,7 @@ export async function getTareas(ambito: Ambito, procesoId: string): Promise<Tare
   // La columna es `tipo_documento`; el motor la llama `tipoDocumento`. Se renombra acá, en el borde.
   type Fila = Omit<TareaProceso, 'tipoDocumento'> & {
     ticket_type: string
+    valor?: string | null
     tipo_documento: string | null
     ticket: { status: string; number: number } | null
   }
@@ -238,6 +299,7 @@ export async function getTareas(ambito: Ambito, procesoId: string): Promise<Tare
     tipoDocumento: t.tipo_documento ?? '',
     ticket_estado: (t.ticket?.status as EstadoTicket | undefined) ?? null,
     ticket_numero: t.ticket?.number ?? null,
+    valor: t.valor ?? '',
   }))
 }
 
@@ -260,6 +322,7 @@ function armar(
     // licencia después de cerrar, el proceso se ve bloqueado otra vez, que es la verdad.
     estadoReal: proceso.estado === 'cancelado' ? 'cancelado' : estadoDerivado(resueltas, bl),
     avance: avance(resueltas),
+    faltan: faltanPorCarril(resueltas),
     bloqueos: bl,
     montoBloqueado: montoBloqueado(bl),
     diasRestantes: diasHastaObjetivo(proceso.fecha_objetivo, hoy),
@@ -418,6 +481,23 @@ export interface ProcesoParaIt {
   totalIt: number
   /** Las tareas de IT que todavía no tienen ticket. */
   sinMaterializar: number
+  /** Las tareas del carril de IT, para la tarjeta. */
+  tareasIt: TareaItTarjeta[]
+}
+
+/**
+ * Una tarea del carril de IT, tal como la dibuja la tarjeta de «Altas». Solo carril IT: nunca lleva
+ * una tarea de RRHH. `valor` se muestra únicamente cuando la tarea está completada.
+ */
+export interface TareaItTarjeta {
+  id: string
+  clave: string
+  titulo: string
+  clase: 'ticket' | 'derivada'
+  estado: EstadoTarea
+  comprobacion: string
+  ticket_numero: number | null
+  valor: string
 }
 
 /**
@@ -441,6 +521,7 @@ export async function getProcesosAbiertosParaIt(ambito: Ambito, hoy: string): Pr
   return Promise.all(((data ?? []) as unknown as Fila[]).map(async f => {
     const [tareas, realidad] = await Promise.all([getTareas(ambito, f.id), getRealidad(ambito, f.employee_id)])
     const soloIt = resolverTareas(tareas, realidad).filter(t => t.carril === 'it')
+    const porId = new Map(tareas.map(t => [t.id, t]))
     return {
       id: f.id,
       employee_id: f.employee_id,
@@ -452,6 +533,19 @@ export async function getProcesosAbiertosParaIt(ambito: Ambito, hoy: string): Pr
       pendientesIt: soloIt.filter(t => t.estado !== 'completada').length,
       totalIt: soloIt.length,
       sinMaterializar: soloIt.filter(t => t.clase === 'ticket' && t.ticket_id === null).length,
+      tareasIt: soloIt
+        .filter(t => t.clase === 'ticket' || t.clase === 'derivada')
+        .map(t => ({
+          id: t.id,
+          clave: t.clave,
+          titulo: t.titulo,
+          clase: t.clase as 'ticket' | 'derivada',
+          estado: t.estado,
+          comprobacion: t.comprobacion,
+          ticket_numero: porId.get(t.id)?.ticket_numero ?? null,
+          // Lo anotado solo viaja cuando la tarea está hecha.
+          valor: t.estado === 'completada' ? (porId.get(t.id)?.valor ?? '') : '',
+        })),
     }
   }))
 }

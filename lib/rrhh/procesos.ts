@@ -26,7 +26,7 @@ export type ClaseTarea = 'derivada' | 'ticket' | 'declarativa' | 'subida' | 'fir
 export type EstadoTicket = 'abierto' | 'en_progreso' | 'pendiente' | 'resuelto' | 'cancelado' | 'escalado'
 
 /**
- * Las cuatro claves derivadas que el motor sabe comprobar.
+ * Las seis claves derivadas que el motor sabe comprobar.
  *
  * La lista NO es decorativa: `COMPROBACIONES` tiene una fila por cada una y el compilador exige
  * que estén todas. Una clave derivada que no esté acá se reporta como **no comprobable**, nunca
@@ -35,9 +35,19 @@ export type EstadoTicket = 'abierto' | 'en_progreso' | 'pendiente' | 'resuelto' 
  */
 export const CLAVES_DERIVADAS = [
   'equipo_asignado', 'licencias_asignadas', 'equipos_devueltos', 'licencias_revocadas',
+  // Del carril de RRHH: se comprueba contra la ficha, no contra el inventario de IT.
+  'expediente_completo',
+  // También del carril de RRHH: sale del contrato de la persona y de su solicitud de firma.
+  'contrato_firmado',
 ] as const
 
 export type ClaveDerivada = (typeof CLAVES_DERIVADAS)[number]
+
+/**
+ * Dónde va el contrato de la persona. Solo `'firmado'` cumple el paso; los otros tres dicen qué
+ * falta: registrarlo, generar su documento o que la persona lo firme.
+ */
+export type EstadoContrato = 'sin_contrato' | 'sin_documento' | 'sin_firmar' | 'firmado'
 
 // ── Lo que el inventario de IT Manager dice ──────────────────────────────────────
 
@@ -76,6 +86,14 @@ export interface Realidad {
   tareasConDocumento: readonly string[]
   /** Ids de las tareas cuya solicitud de firma está `firmada`. Es la realidad de las de `firma`. */
   tareasFirmadas: readonly string[]
+  /**
+   * La ficha tiene identidad, RTN, banco y cuenta, y contacto de emergencia (nombre y teléfono), todos
+   * no vacíos. Es la realidad de `expediente_completo`, del carril de RRHH: el motor solo recibe el
+   * booleano, nunca los valores, y `getProcesosAbiertosParaIt` no lo manda a IT.
+   */
+  expedienteCompleto: boolean
+  /** Realidad de `contrato_firmado`, del carril de RRHH. Ver `EstadoContrato`. */
+  contrato: EstadoContrato
 }
 
 // ── Las tareas ───────────────────────────────────────────────────────────────────
@@ -102,6 +120,8 @@ export interface TareaProceso {
   plantilla_firma_nombre?: string | null
   plantilla_firma_tipo?: string | null
   plantilla_firma_codigo?: string | null
+  /** Qué número de afiliación exige una tarea de subida ('num_ihss' | 'num_rap'); '' u omitido si ninguno. */
+  dato_requerido?: string
   /**
    * El estado REAL del ticket, traído por la consulta. No es una copia guardada: viene del join.
    *
@@ -133,6 +153,8 @@ const COMPROBACIONES: Record<ClaveDerivada, (r: Realidad) => boolean> = {
   licencias_asignadas: r => r.licencias.length > 0,
   equipos_devueltos:   r => r.equipos.length === 0,
   licencias_revocadas: r => r.licencias.length === 0,
+  expediente_completo: r => r.expedienteCompleto,
+  contrato_firmado:    r => r.contrato === 'firmado',
 }
 
 /** Cómo se lee cada comprobación en pantalla. Mismo `Record` completo, mismo motivo. */
@@ -149,6 +171,15 @@ const TEXTO_COMPROBACION: Record<ClaveDerivada, (r: Realidad) => string> = {
   licencias_revocadas: r => r.licencias.length === 0
     ? 'Ninguna licencia sigue asignada'
     : `${r.licencias.length} ${r.licencias.length === 1 ? 'licencia sigue' : 'licencias siguen'} asignadas`,
+  expediente_completo: r => r.expedienteCompleto ? 'Ficha completa' : 'Faltan datos en la ficha',
+  contrato_firmado: r => {
+    switch (r.contrato) {
+      case 'sin_contrato':  return 'Falta registrar el contrato'
+      case 'sin_documento': return 'Falta generar el documento del contrato'
+      case 'sin_firmar':    return 'Falta que la persona lo firme'
+      case 'firmado':       return 'Contrato firmado'
+    }
+  },
 }
 
 export function esClaveDerivada(clave: string): clave is ClaveDerivada {
@@ -311,6 +342,18 @@ export function avance(resueltas: readonly TareaResuelta[]): Avance {
       it: cuenta(resueltas.filter(t => t.carril === 'it')),
     },
   }
+}
+
+/**
+ * Cuántas tareas obligatorias le faltan a cada carril. Una `no_comprobable` cuenta como faltante:
+ * el sistema no puede afirmar que esté hecha.
+ */
+export function faltanPorCarril(tareas: readonly TareaResuelta[]): { rrhh: number; it: number } {
+  const faltan = { rrhh: 0, it: 0 }
+  for (const t of tareas) {
+    if (t.obligatoria && t.estado !== 'completada') faltan[t.carril] += 1
+  }
+  return faltan
 }
 
 /**
@@ -524,12 +567,14 @@ export function diasHastaObjetivo(fechaObjetivo: string | null, hoy: string): nu
  * preguntas distintas, y "¿qué está trabado?" merece su propia pestaña sin dejar de contar en
  * "¿qué está abierto?".
  */
-export const FILTROS_PROCESO = ['en_curso', 'bloqueados', 'cerrados', 'todos'] as const
+export const FILTROS_PROCESO = ['en_curso', 'ingresos', 'salidas', 'bloqueados', 'cerrados', 'todos'] as const
 
 export type FiltroProceso = (typeof FILTROS_PROCESO)[number]
 
 export const ETIQUETA_FILTRO: Record<FiltroProceso, string> = {
   en_curso: 'En curso',
+  ingresos: 'Ingresos',
+  salidas: 'Salidas',
   bloqueados: 'Bloqueados',
   cerrados: 'Cerrados',
   todos: 'Todos',
@@ -542,6 +587,8 @@ export function esFiltroProceso(v: string | undefined): v is FiltroProceso {
 /** Lo mínimo que hace falta de un proceso para clasificarlo. */
 export interface ProcesoClasificable {
   estadoReal: EstadoProceso
+  /** Alta (`onboarding`) o baja (`offboarding`). Sin él, la persona no cae ni en «Ingresos» ni en «Salidas». */
+  tipo?: 'onboarding' | 'offboarding'
 }
 
 /**
@@ -557,8 +604,119 @@ export function agruparProcesos<T extends ProcesoClasificable>(
   const abierto = (p: T) => p.estadoReal === 'abierto' || p.estadoReal === 'bloqueado'
   return {
     en_curso: procesos.filter(abierto),
+    // Por tipo y en CUALQUIER estado: «Ingresos» y «Salidas» no esconden lo ya cerrado.
+    ingresos: procesos.filter(p => p.tipo === 'onboarding'),
+    salidas: procesos.filter(p => p.tipo === 'offboarding'),
     bloqueados: procesos.filter(p => p.estadoReal === 'bloqueado'),
     cerrados: procesos.filter(p => !abierto(p)),
     todos: [...procesos],
   }
+}
+
+// ── Las pestañas de la pantalla «Altas» ─────────────────────────────────────────
+
+export const PESTANAS_ALTA = ['entra_pronto', 'en_curso', 'cerradas'] as const
+
+export type PestanaAlta = (typeof PESTANAS_ALTA)[number]
+
+export const ETIQUETA_PESTANA_ALTA: Record<PestanaAlta, string> = {
+  entra_pronto: 'Entra pronto',
+  en_curso: 'En curso',
+  cerradas: 'Cerradas',
+}
+
+export function esPestanaAlta(v: string | undefined): v is PestanaAlta {
+  return (PESTANAS_ALTA as readonly string[]).includes(v ?? '')
+}
+
+/** Lo mínimo que hace falta de un proceso para repartirlo en las pestañas de Altas. */
+export interface AltaClasificable {
+  tipo: 'onboarding' | 'offboarding'
+  estadoReal: EstadoProceso
+  /** Días hasta el ingreso (negativo si ya pasó); null si no tiene fecha. */
+  diasRestantes: number | null
+  /** Fecha o timestamp ISO del cierre; null si sigue abierto. */
+  cerrado_el: string | null
+}
+
+/** Una alta que entra en 14 días o menos (o que ya debió entrar) va en «Entra pronto». */
+const DIAS_ENTRA_PRONTO = 14
+/** «Cerradas» muestra por defecto solo lo cerrado en los últimos 90 días. */
+const DIAS_VENTANA_CERRADAS = 90
+
+/**
+ * Las altas repartidas en tres pestañas: lo que entra pronto, lo que sigue en curso y lo cerrado.
+ *
+ * Las bajas (`offboarding`) no entran en ninguna. «Entra pronto» no mira cuántas tareas faltan: una
+ * alta a punto de ingresar con todo listo sigue ahí hasta que se cierre (`cerrado_el` null). Orden: por `diasRestantes`
+ * ascendente con `null` al final; en «Cerradas», la más reciente primero. Sin `new Date()`: la
+ * fecha de referencia entra por parámetro.
+ */
+export function agruparAltas<T extends AltaClasificable>(
+  altas: readonly T[],
+  hoy: string,
+  verTodas = false,
+): Record<PestanaAlta, T[]> {
+  const delTipo = altas.filter(a => a.tipo === 'onboarding')
+  // Abierta = RRHH aún no la cerró. Un proceso con todo hecho deriva `completado` mientras
+  // `cerrado_el` sigue null: espera el botón Cerrar y debe seguir visible (con «Todo listo para
+  // cerrar»), no esconderse en «Cerradas». Cerrar y cancelar fijan `cerrado_el`.
+  const abierta = (a: T) =>
+    a.estadoReal === 'abierto' || a.estadoReal === 'bloqueado'
+    || (a.estadoReal === 'completado' && a.cerrado_el === null)
+
+  const porDias = (a: T, b: T) =>
+    a.diasRestantes === b.diasRestantes ? 0
+      : a.diasRestantes === null ? 1
+      : b.diasRestantes === null ? -1
+      : a.diasRestantes - b.diasRestantes
+
+  const diasDesdeCierre = (a: T) => -(diasHastaObjetivo(a.cerrado_el?.slice(0, 10) ?? null, hoy) ?? Number.NEGATIVE_INFINITY)
+
+  return {
+    entra_pronto: delTipo
+      .filter(a => abierta(a) && a.diasRestantes !== null && a.diasRestantes <= DIAS_ENTRA_PRONTO)
+      .sort(porDias),
+    en_curso: delTipo
+      .filter(a => abierta(a) && (a.diasRestantes === null || a.diasRestantes > DIAS_ENTRA_PRONTO))
+      .sort(porDias),
+    cerradas: delTipo
+      .filter(a => !abierta(a) && (verTodas || diasDesdeCierre(a) <= DIAS_VENTANA_CERRADAS))
+      // Más reciente primero: menos días desde el cierre. Sin fecha de cierre, al final.
+      .sort((a, b) => (diasDesdeCierre(a) === diasDesdeCierre(b) ? 0 : diasDesdeCierre(a) < diasDesdeCierre(b) ? -1 : 1)),
+  }
+}
+
+/** Qué pantalla de procesos toca: pestaña resaltada, lista a mostrar y su etiqueta. */
+export interface VistaProcesos {
+  /** Pestaña resaltada; null cuando se llegó con un filtro heredado que no tiene pestaña. */
+  activa: PestanaAlta | 'bajas' | null
+  /** Filtro heredado cuya lista se muestra; null cuando se muestra una pestaña de Altas. */
+  filtro: FiltroProceso | null
+  /** Si «Cerradas» incluye las de hace más de 90 días. */
+  verTodas: boolean
+  etiqueta: string
+}
+
+/**
+ * Resuelve `?pestana=` y `?ver=` en una sola vista. Pura: no lee la URL ni la fecha.
+ *
+ * `pestana` gana sobre `ver`. `?ver=todas` no es un filtro heredado: solo ensancha «Cerradas».
+ * Los `?ver=` heredados (en_curso, ingresos, salidas, bloqueados, cerrados, todos) siguen
+ * resolviendo para que los enlaces viejos no se rompan; `salidas` resalta «Bajas», los demás
+ * ninguna pestaña. Cualquier otro valor cae en el predeterminado: «Entra pronto» si tiene filas,
+ * si no «En curso».
+ */
+export function resolverVista(
+  { ver, pestana, entraProntoCuenta }: { ver?: string; pestana?: string; entraProntoCuenta: number },
+): VistaProcesos {
+  const verTodas = ver === 'todas'
+  if (esPestanaAlta(pestana)) {
+    return { activa: pestana, filtro: null, verTodas, etiqueta: ETIQUETA_PESTANA_ALTA[pestana] }
+  }
+  if (esFiltroProceso(ver)) {
+    return { activa: ver === 'salidas' ? 'bajas' : null, filtro: ver, verTodas: false, etiqueta: ETIQUETA_FILTRO[ver] }
+  }
+  const predeterminada: PestanaAlta = entraProntoCuenta > 0 ? 'entra_pronto' : 'en_curso'
+  return { activa: predeterminada, filtro: null, verTodas, etiqueta: ETIQUETA_PESTANA_ALTA[predeterminada] }
 }

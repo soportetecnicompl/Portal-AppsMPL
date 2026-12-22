@@ -164,11 +164,50 @@ describe('agregarResultadosLider', () => {
     expect(res.secciones[0].preguntas[0].promedio).toBeNull()
     expect(respuestas.map((x) => x.comentario)).toEqual(entrada)
 
+    // Un comentario largo se conserva entero (con tres personas que contestaron la pregunta).
     const largo = 'x'.repeat(2000)
     const res2 = suficiente(
-      agregarResultadosLider([texto], [r('t1', null, { comentario: largo })], 3, sinMezclar),
+      agregarResultadosLider(
+        [texto],
+        [r('t1', null, { comentario: largo }), r('t1', null, { comentario: 'a' }), r('t1', null, { comentario: 'b' })],
+        3,
+        sinMezclar,
+      ),
     )
-    expect(res2.secciones[0].preguntas[0].comentarios).toEqual([largo])
+    expect(res2.secciones[0].preguntas[0].comentarios).toEqual([largo, 'a', 'b'])
+  })
+
+  /**
+   * El umbral de 3 cuenta evaluaciones enviadas, no respuestas a la pregunta. Una pregunta de texto
+   * contestada por una sola persona mostraba su comentario tal cual: con la forma de escribir de por
+   * medio, quien lo lee reconoce a su autor.
+   */
+  it('los comentarios de una pregunta contestada por menos de 3 personas se retienen y se cuentan', () => {
+    const texto = pregunta({ id: 't1', tipo: 'texto', niveles: [], permiteSinInfo: false })
+    const res = suficiente(
+      agregarResultadosLider(
+        [texto],
+        [r('t1', null, { comentario: 'solo yo lo escribí' }), r('t1', null, { comentario: 'otro' })],
+        5,
+        sinMezclar,
+      ),
+    )
+    expect(res.secciones[0].preguntas[0].comentarios).toEqual([])
+    expect(res.secciones[0].preguntas[0].comentariosOcultos).toBe(2)
+  })
+
+  it('con 3 personas que contestaron, los comentarios se muestran y no hay ocultos', () => {
+    const texto = pregunta({ id: 't1', tipo: 'texto', niveles: [], permiteSinInfo: false })
+    const res = suficiente(
+      agregarResultadosLider(
+        [texto],
+        [r('t1', null, { comentario: 'a' }), r('t1', null, { comentario: 'b' }), r('t1', null, { comentario: 'c' })],
+        3,
+        sinMezclar,
+      ),
+    )
+    expect(res.secciones[0].preguntas[0].comentarios).toEqual(['a', 'b', 'c'])
+    expect(res.secciones[0].preguntas[0].comentariosOcultos).toBe(0)
   })
 
   it('la salida no contiene ningún campo de autoría ni de tiempo', () => {
@@ -231,7 +270,9 @@ describe('agregarResultadosLider', () => {
     const p1 = res.secciones[0].preguntas[0]
     expect(p1.respondieron).toBe(3)
     expect(p1.promedio).toBe(2)
-    expect(res.secciones[0].preguntas[1].comentarios).toEqual(['valido'])
+    // Una sola persona contestó la pregunta de texto: su comentario se retiene.
+    expect(res.secciones[0].preguntas[1].comentarios).toEqual([])
+    expect(res.secciones[0].preguntas[1].comentariosOcultos).toBe(1)
     expect(() => agregarResultadosLider(preguntas, undefined as unknown as RespuestaAnonima[], 3)).not.toThrow()
     expect(() => agregarResultadosLider(preguntas, [], NaN)).not.toThrow()
     expect(agregarResultadosLider(preguntas, [], NaN)).toEqual({

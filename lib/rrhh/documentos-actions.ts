@@ -128,16 +128,17 @@ async function tareaDeSubida(
   ambito: Ambito,
   employeeId: string,
   tareaId: string,
-): Promise<{ ok: true; tipoDocumento: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; tipoDocumento: string; datoRequerido: CampoAfiliacion | '' } | { ok: false; error: string }> {
   const { data, error } = await clienteConAmbito(ambito)
-    .tabla('rrhh_proceso_tareas', 'clase,tipo_documento,proceso:rrhh_procesos(employee_id)')
+    .tabla('rrhh_proceso_tareas', 'clase,tipo_documento,dato_requerido,proceso:rrhh_procesos(employee_id)')
     .eq('id', tareaId)
     .maybeSingle()
   if (error) return { ok: false, error: `No se pudo leer la tarea: ${error.message}` }
 
   type Proceso = { employee_id: string }
   const fila = data as unknown as {
-    clase: string; tipo_documento: string | null; proceso: Proceso | Proceso[] | null
+    clase: string; tipo_documento: string | null; dato_requerido?: string | null
+    proceso: Proceso | Proceso[] | null
   } | null
   const proceso = Array.isArray(fila?.proceso) ? fila?.proceso[0] : fila?.proceso
   if (!fila || proceso?.employee_id !== employeeId) {
@@ -146,7 +147,33 @@ async function tareaDeSubida(
   if (fila.clase !== 'subida' || !fila.tipo_documento) {
     return { ok: false, error: 'Esa tarea no pide un documento' }
   }
-  return { ok: true, tipoDocumento: fila.tipo_documento }
+  const dato = fila.dato_requerido
+  return {
+    ok: true,
+    tipoDocumento: fila.tipo_documento,
+    datoRequerido: dato === 'num_ihss' || dato === 'num_rap' ? dato : '',
+  }
+}
+
+/** Los números de afiliación que una tarea de subida puede exigir; viven en `rrhh_expediente`. */
+type CampoAfiliacion = 'num_ihss' | 'num_rap'
+const MAX_AFILIACION = 30
+
+/**
+ * El número que acompaña al documento, comprobado contra lo que la TAREA pide (el cliente no decide
+ * qué campo se escribe). Recortado, no vacío y de a lo sumo 30 caracteres.
+ */
+function validarAfiliacion(
+  pedido: CampoAfiliacion,
+  dato: { campo: CampoAfiliacion; valor: string } | undefined,
+): { ok: true; valor: string } | { ok: false; error: string } {
+  const valor = typeof dato?.valor === 'string' ? dato.valor.trim() : ''
+  if (!valor) return { ok: false, error: 'Escribe el número de afiliación' }
+  if (dato?.campo !== pedido) return { ok: false, error: 'El número de afiliación no corresponde a esta tarea' }
+  if (valor.length > MAX_AFILIACION) {
+    return { ok: false, error: `El número de afiliación no puede pasar de ${MAX_AFILIACION} caracteres` }
+  }
+  return { ok: true, valor }
 }
 
 export async function registrarDocumento(
@@ -162,6 +189,11 @@ export async function registrarDocumento(
     notas?: string
     /** La tarea de subida de un proceso que este documento cumple. Ver `tareaDeSubida`. */
     procesoTareaId?: string
+    /**
+     * El número que pide la tarea (IHSS o RAP). Solo cuenta si la TAREA lo exige: el servidor decide
+     * qué campo se escribe y lo guarda en `rrhh_expediente` antes de crear el documento.
+     */
+    datoRequerido?: { campo: CampoAfiliacion; valor: string }
   },
 ): Promise<Resultado<{ id: string }>> {
   const permitido = await exigir(employeeId)
@@ -184,11 +216,18 @@ export async function registrarDocumento(
   // colaborador y de clase `subida`, y de ella toma el tipo: el que mande el cliente no cuenta.
   let tipo = datos.tipo
   let procesoTareaId: string | null = null
+  let afiliacion: { campo: CampoAfiliacion; valor: string } | null = null
   if (datos.procesoTareaId) {
     const tarea = await tareaDeSubida(permitido.ambito, employeeId, datos.procesoTareaId)
     if (!tarea.ok) return tarea
     tipo = tarea.tipoDocumento
     procesoTareaId = datos.procesoTareaId
+    // Si la tarea exige un número, se valida ANTES de tocar el bucket o la base.
+    if (tarea.datoRequerido) {
+      const v = validarAfiliacion(tarea.datoRequerido, datos.datoRequerido)
+      if (!v.ok) return v
+      afiliacion = { campo: tarea.datoRequerido, valor: v.valor }
+    }
   }
 
   // El tipo de los documentos firmados electrónicamente lo pone solo el flujo de firma.
@@ -202,6 +241,22 @@ export async function registrarDocumento(
   // (b) El objeto real del bucket, no lo que dijo el navegador.
   const verificado = await verificarObjetoSubido(datos.storagePath, datos.bytes, datos.tipoMime)
   if (!verificado.ok) return { ok: false, error: verificado.error }
+
+  // El número va ANTES que el documento: si el expediente falla se avisa y no queda un documento
+  // colgado que cierre la tarea sin su número. Si el que falla después es el documento, el número ya
+  // guardado es un dato válido de la persona y la subida se puede repetir sin perder nada.
+  // `rrhh_expediente` no tiene `empresa_id`: la persona ya pasó por el ámbito en `exigir`.
+  if (afiliacion) {
+    const { error: errorExpediente } = await getSupabase()
+      .from('rrhh_expediente')
+      .upsert(
+        { employee_id: employeeId, [afiliacion.campo]: afiliacion.valor, actualizado_por_email: permitido.email },
+        { onConflict: 'employee_id' },
+      )
+    if (errorExpediente) {
+      return { ok: false, error: `No se pudo guardar el número de afiliación: ${errorExpediente.message}` }
+    }
+  }
 
   // La empresa del documento es la de la PERSONA —la que resolvió `exigir` leyendo `employees` con
   // ámbito—, NO la activa de la franja. No es un matiz: el chequeo 4 del verificador de la

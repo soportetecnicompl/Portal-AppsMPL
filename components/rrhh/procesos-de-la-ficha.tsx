@@ -84,7 +84,7 @@ export function ProcesosDeLaFicha({
           <button
             disabled={isPending}
             onClick={() => { setPidiendoAlta(true); setCorreo(correoPersonal); setError('') }}
-            className="px-3 py-1.5 rounded-sm border border-brand-20 text-brand-100 hover:bg-brand-10 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+            className="min-h-11 md:min-h-0 px-4 py-2 md:px-3 md:py-1.5 rounded-sm border border-brand-20 text-brand-100 hover:bg-brand-10 text-sm md:text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
           >
             <UserPlus className="w-3.5 h-3.5" strokeWidth={2.5} aria-hidden />
             Iniciar onboarding
@@ -95,7 +95,7 @@ export function ProcesosDeLaFicha({
           <button
             disabled={isPending}
             onClick={() => { setPidiendoBaja(true); setFechaSalida(hoy) }}
-            className="px-3 py-1.5 rounded-sm border border-brand-20 text-ink-60 hover:bg-error-10 hover:text-error-150 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+            className="min-h-11 md:min-h-0 w-full sm:w-auto px-4 py-2 md:px-3 md:py-1.5 rounded-sm border border-error-100 text-error-150 hover:bg-error-10 text-sm md:text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
           >
             <UserMinus className="w-3.5 h-3.5" strokeWidth={2.5} aria-hidden />
             Iniciar baja
@@ -143,7 +143,7 @@ export function ProcesosDeLaFicha({
           <label className="text-xs text-ink-60">
             <span className="block mb-1 font-medium">Fecha de salida de {nombre}</span>
             <input type="date" value={fechaSalida} onChange={e => setFechaSalida(e.target.value)}
-                   className="px-3 py-2 rounded-sm border border-brand-20 bg-ink-0 text-sm text-ink-100 outline-none focus:border-brand" />
+                   className="min-h-11 px-3 py-2 rounded-sm border border-brand-20 bg-ink-0 text-base md:text-sm text-ink-100 outline-none focus:border-brand" />
           </label>
           <Button
             disabled={isPending || !fechaSalida}

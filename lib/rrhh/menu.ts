@@ -64,6 +64,8 @@ export interface OpcionesMenu {
    * habilitados como gestores en la empresa. No sale de `opcionesDeRol` porque depende de una consulta.
    */
   plantillas?: boolean
+  /** Incluye Pasos de los procesos (en Procesos, tras Plantillas): solo para quien tiene `canEdit`. */
+  pasosProceso?: boolean
 }
 
 const RAIZ = '/portales/rrhh'
@@ -167,6 +169,7 @@ function gestion(tipo: Exclude<TipoAlcance, 'propio'>, opciones: OpcionesMenu): 
         { clave: 'procesos', label: 'Altas y bajas', href: `${RAIZ}/procesos` },
         ...(opciones.firmas ? [{ clave: 'firmas', label: 'Firmas', href: `${RAIZ}/firmas` }] : []),
         ...(opciones.plantillas ? [{ clave: 'plantillas', label: 'Plantillas', href: `${RAIZ}/plantillas` }] : []),
+        ...(opciones.pasosProceso ? [{ clave: 'pasos-proceso', label: 'Pasos de los procesos', href: `${RAIZ}/plantillas-proceso` }] : []),
       ],
     },
     {

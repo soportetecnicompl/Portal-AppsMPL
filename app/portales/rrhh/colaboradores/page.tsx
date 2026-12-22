@@ -6,7 +6,12 @@ import { describirAlcance } from '@/lib/rrhh/alcance'
 import { ColaboradoresView } from '@/components/rrhh/colaboradores-view'
 import { AltaColaborador } from '@/components/rrhh/alta-colaborador'
 
-export default async function ColaboradoresPage() {
+export default async function ColaboradoresPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ nuevo?: string }>
+}) {
+  const { nuevo } = (await searchParams) ?? {}
   const { perms, alcance, ambito, empresas } = await requireRrhhPerms()
   const hoy = fechaEnHonduras()
 
@@ -50,6 +55,7 @@ export default async function ColaboradoresPage() {
             id: c.id, first_name: c.first_name, last_name: c.last_name,
           }))}
           hoy={hoy}
+          abiertoInicial={nuevo === '1'}
         />
       )}
       <ColaboradoresView

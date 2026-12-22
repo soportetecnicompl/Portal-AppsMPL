@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  PERIODOS_ACUMULABLES, agruparTomas, calcularSaldo, periodosDe, proximoVencimiento,
+  PERIODOS_ACUMULABLES, agruparTomas, calcularSaldo, periodosDe, periodosVigentes, proximoVencimiento,
 } from './saldo'
 
 const HOY = '2026-08-21'
@@ -435,8 +435,17 @@ describe('proximoVencimiento', () => {
     // Los vivos son el 2 y el 3 (PERIODOS_ACUMULABLES = 2), así que el que se cae es el 2.
     expect(v!.numero).toBe(2)
     expect(v!.dias).toBe(saldo.detalle.find(d => d.numero === 2)!.disponible)
-    // El último período cierra el 2026-03-14, así que el siguiente abre el 2026-03-15.
-    expect(v!.fecha).toBe('2026-03-15')
+    // El período 2 se abrió el 2025-03-15 y se cae cuando abre el 4, dos aniversarios después: el
+    // 2027-03-15. (Antes salía el 2026-03-15, una fecha que ya había pasado, y por eso los avisos de
+    // 60, 30 y 15 días nunca se disparaban.)
+    expect(v!.fecha).toBe('2027-03-15')
+  })
+
+  it('la fecha de vencimiento siempre queda en el futuro', () => {
+    for (const hoy of ['2026-06-01', '2026-03-14', '2026-03-15', '2026-12-31']) {
+      const v = proximoVencimiento(calcularSaldo({ periodos: periodosDe('2023-03-15', hoy), tomas: [] }))
+      if (v) expect(v.fecha > hoy, `hoy ${hoy}, vence ${v.fecha}`).toBe(true)
+    }
   })
 
   /** Sin días disponibles no hay nada que perder: avisar enseñaría a ignorar el aviso. */
@@ -458,13 +467,46 @@ describe('proximoVencimiento', () => {
   })
 
   /**
-   * La fecha del aviso es SIEMPRE el día después del cierre del último período, sin importar
-   * cuántos períodos vencidos haya atrás. Un vencido no mueve el próximo aniversario.
+   * La fecha del aviso es SIEMPRE el próximo aniversario de ingreso (el día en que se abre el período
+   * que releva al más viejo de los vivos), sin importar cuántos períodos vencidos haya atrás. Un
+   * vencido no mueve el próximo aniversario.
    */
   it('los períodos ya vencidos no corren la fecha', () => {
     const cinco = periodosDe('2021-03-15', '2026-06-01')
     const saldo = calcularSaldo({ periodos: cinco, tomas: [] })
     expect(saldo.detalle.filter(d => d.vencido_total).length).toBe(cinco.length - PERIODOS_ACUMULABLES)
-    expect(proximoVencimiento(saldo)!.fecha).toBe('2026-03-15')
+    expect(proximoVencimiento(saldo)!.fecha).toBe('2027-03-15')
+  })
+})
+
+describe('periodosVigentes', () => {
+  const cargado = (numero: number, dias_iniciales = 0) => {
+    const p = periodosDe('2023-03-15', '2026-06-01').find(x => x.numero === numero)!
+    return { ...p, dias_iniciales }
+  }
+
+  it('sin períodos guardados, todos los derivados', () => {
+    expect(periodosVigentes([], '2023-03-15', '2026-06-01')).toEqual(periodosDe('2023-03-15', '2026-06-01'))
+  })
+
+  it('con períodos guardados, lo guardado manda y se agregan los que vinieron después', () => {
+    // RRHH cargó los períodos 1 y 2 (con 4 días de ajuste en el 2) cuando era 2025-06-01.
+    const guardados = [cargado(1), cargado(2, 4)]
+    const r = periodosVigentes(guardados, '2023-03-15', '2026-06-01')
+    expect(r.map(p => p.numero)).toEqual([1, 2, 3])
+    // Lo guardado no se toca: el ajuste sigue donde RRHH lo puso.
+    expect(r.find(p => p.numero === 2)!.dias_iniciales).toBe(4)
+  })
+
+  it('con todo guardado no inventa períodos', () => {
+    const guardados = [cargado(1), cargado(2), cargado(3)]
+    expect(periodosVigentes(guardados, '2023-03-15', '2026-06-01')).toHaveLength(3)
+  })
+
+  it('el saldo de quien tiene períodos cargados crece al cumplir un nuevo año', () => {
+    const guardados = [cargado(1), cargado(2)]
+    const antes = calcularSaldo({ periodos: periodosVigentes(guardados, '2023-03-15', '2026-03-14'), tomas: [] })
+    const despues = calcularSaldo({ periodos: periodosVigentes(guardados, '2023-03-15', '2026-03-15'), tomas: [] })
+    expect(despues.detalle).toHaveLength(antes.detalle.length + 1)
   })
 })

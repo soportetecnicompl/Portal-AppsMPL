@@ -59,7 +59,12 @@ export function PendientesView({ porResolver, porResolverIncompleto = false, mio
               {mios.map(p => (
                 <li key={p.clave}>
                   <Link href={p.href} className={ENLACE}>
-                    <span className={TITULO}>{p.etiqueta}</span>
+                    <span className={TITULO}>
+                      {p.etiqueta}
+                      {p.etapa && (
+                        <span className="ml-2 rounded-full bg-warning-10 px-2 py-0.5 text-xs text-warning-150">{p.etapa}</span>
+                      )}
+                    </span>
                     <span className={DETALLE}>{p.detalle}</span>
                   </Link>
                 </li>
