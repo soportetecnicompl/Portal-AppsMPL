@@ -9,7 +9,7 @@ import { antiguedad, diasVacacionesPorAntiguedad, textoAntiguedad } from '@/lib/
 import { getComentariosDeSolicitudes } from '@/lib/rrhh/comentarios-server'
 import { viaDeCancelar } from '@/lib/rrhh/permisos-guiado/acciones'
 import { MisVacacionesView } from '@/components/rrhh/mis-vacaciones-view'
-import { CalendarPlus, UserX } from 'lucide-react'
+import { UserX } from 'lucide-react'
 
 /**
  * Autoservicio: mi saldo y mi historial.
@@ -22,7 +22,11 @@ import { CalendarPlus, UserX } from 'lucide-react'
  * Pedir no se hace acá sino en /mis-vacaciones/nueva (el flujo guiado); esta pantalla lleva a él y
  * permite cancelar lo propio cuando las reglas lo dejan.
  */
-export default async function MisVacacionesPage() {
+export default async function MisVacacionesPage({ searchParams }: {
+  searchParams: Promise<{ vista?: string }>
+}) {
+  const { vista: vistaPedida } = await searchParams
+  const vista = vistaPedida === 'saldo' ? 'saldo' : 'solicitudes'
   const { email, perms, alcance, ambito } = await requireRrhhPerms()
   const hoy = fechaEnHonduras()
 
@@ -80,8 +84,7 @@ export default async function MisVacacionesPage() {
 
   return (
     <div className="p-6 space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+      <header>
         <h1 className="text-title text-brand-100">Vacaciones y Permisos</h1>
         <p className="text-sm text-ink-60 mt-1">
           {yo ? `${yo.first_name} ${yo.last_name}` : email}
@@ -93,13 +96,6 @@ export default async function MisVacacionesPage() {
           */}
           {anios && ` · ${diasVacacionesPorAntiguedad(anios.anios + 1)} días al cumplir el próximo año`}
         </p>
-        </div>
-        {/* Pedir es el flujo guiado de /mis-vacaciones/nueva (vacaciones, Home Office, diligencia, salida). */}
-        <a href="/portales/rrhh/mis-vacaciones/nueva"
-           className="inline-flex items-center gap-1.5 min-h-11 md:min-h-0 px-3.5 py-2 rounded-sm bg-brand-100 text-ink-0 text-sm font-medium hover:bg-brand-hover transition-colors shrink-0">
-          <CalendarPlus className="w-4 h-4" strokeWidth={2} aria-hidden />
-          Nueva solicitud
-        </a>
       </header>
       <MisVacacionesView
         miEmail={email}
@@ -110,6 +106,7 @@ export default async function MisVacacionesPage() {
         directas={directas}
         startDate={yo?.start_date ?? null}
         cancelables={cancelables}
+        vista={vista}
       />
     </div>
   )

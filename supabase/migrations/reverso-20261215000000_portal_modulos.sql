@@ -1,0 +1,12 @@
+-- REVERSO de 20261215000000_portal_modulos.sql
+--
+-- NO es una migración (por eso empieza con `reverso-`): se pega en el SQL Editor solo si hay que
+-- volver atrás. Antes de borrar la tabla, reponer cualquier módulo que se haya dejado deshabilitado,
+-- porque el código nuevo lee esta tabla y el viejo no la conoce:
+--
+--   update portal_modulos set habilitado = true;
+--
+-- Con el código anterior al cambio la tabla no hace nada, así que dejarla no estorba. Borrarla solo
+-- si se quiere limpiar del todo:
+--
+--   drop table if exists portal_modulos;

@@ -57,7 +57,7 @@ export default async function IncapacidadesPage({
           {([['', 'Vigentes'], ['todas', 'Todas']] as const).map(([v, l]) => (
             <a key={l} href={v ? `/portales/rrhh/incapacidades?ver=${v}` : '/portales/rrhh/incapacidades'}
                aria-current={(v === 'todas') === !soloVigentes ? 'page' : undefined}
-               className={`px-3 py-1.5 text-xs font-medium transition-colors ${
+               className={`inline-flex items-center min-h-11 md:min-h-0 px-4 md:px-3 py-1.5 text-sm md:text-xs font-medium transition-colors ${
                  (v === 'todas') === !soloVigentes
                    ? 'bg-brand-10 text-brand-100' : 'text-ink-60 hover:text-ink-100'
                }`}>
@@ -74,11 +74,13 @@ export default async function IncapacidadesPage({
           nombre: `${c.first_name} ${c.last_name}`.trim(),
         }))}
         puedeEditar={perms.canEdit}
-        // Quien no administra RRHH pero SÍ es una persona del padrón puede avisar de la suya. El
-        // alcance 'propio' es exactamente eso: alguien que sólo se alcanza a sí mismo. La acción
-        // resuelve el employee_id del correo de la sesión, así que este flag decide si se OFRECE
-        // el formulario, no a quién puede afectar.
-        puedeReportar={!perms.canEdit && alcance.tipo === 'propio'}
+        // Cualquiera que no administre RRHH pero SEA una persona del padrón —colaborador, jefatura,
+        // auditor— avisa de la suya. Antes solo el alcance 'propio' lo ofrecía y una jefatura no podía
+        // reportar su propia incapacidad. La acción resuelve el employee_id del correo de la sesión, así
+        // que este flag decide si se OFRECE el formulario, no a quién puede afectar. Las de otras
+        // personas solo las registra RRHH (`puedeEditar`).
+        puedeReportar={perms.canCreate && !perms.canEdit && miEmployeeId !== null}
+        sinEmpresaActiva={ambito.tipo === 'varias'}
         miEmail={email}
         miEmployeeId={miEmployeeId}
         comentarios={comentarios}

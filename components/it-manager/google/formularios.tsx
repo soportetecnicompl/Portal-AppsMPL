@@ -66,7 +66,7 @@ export function FormularioSuspender({
   return (
     <div className="rounded border border-error-100/20 bg-error-10 p-3 space-y-3 text-sm">
       <label className="block">
-        <span className="text-ink-80">Motivo de la suspensión</span>
+        <span className="text-ink-100">Motivo de la suspensión</span>
         <textarea value={valores.nota} rows={2} maxLength={LARGO_MAXIMO_NOTA}
           onChange={e => onCambiar({ ...valores, nota: e.target.value })}
           className="mt-1 w-full border border-error-100/20 rounded-sm px-2 py-1" />

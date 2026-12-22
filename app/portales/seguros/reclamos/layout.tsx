@@ -1,5 +1,6 @@
 import { auth } from '@/auth'
 import { redirect } from 'next/navigation'
+import { getModulosDeshabilitados } from '@/lib/portal-admin/modulos-server'
 import { Header } from '@/components/header'
 import { getPortalUserByEmail, getPortalRoleByKey } from '@/lib/portal-admin/queries'
 import { buildPerms, type Perms, type ReclamosRole } from '@/lib/reclamos/permissions'
@@ -11,6 +12,9 @@ const PORTAL_ID = 'reclamos'
 export default async function ReclamosLayout({ children }: { children: React.ReactNode }) {
   const session = await auth()
   if (!session?.user?.email) redirect('/')
+
+  // Deshabilitado desde Administración → Módulos: no abre para nadie, ni super admin.
+  if ((await getModulosDeshabilitados()).has(PORTAL_ID)) redirect(`/portales?deshabilitado=${PORTAL_ID}`)
 
   const portalUser = await getPortalUserByEmail(session.user.email)
   // `active` revoca, igual que en el guard. El layout hace su propio chequeo porque la página se

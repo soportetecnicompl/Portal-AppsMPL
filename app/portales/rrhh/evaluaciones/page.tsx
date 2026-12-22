@@ -6,7 +6,6 @@ import { puedeAdministrarEvaluaciones } from '@/lib/rrhh/permissions'
 import { destinoDePortada } from '@/lib/rrhh/portada'
 import { getCiclos } from '@/lib/rrhh/evaluaciones/ciclos-server'
 import { CiclosView } from '@/components/rrhh/evaluaciones/ciclos-view'
-import { Migaja } from '@/components/migaja'
 import { clasesBoton } from '@/components/ui/button'
 
 /**
@@ -23,10 +22,9 @@ export default async function EvaluacionesPage() {
 
   return (
     <div className="p-6 space-y-5">
-      <Migaja />
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-title text-brand-100">Evaluaciones</h1>
+          <h1 className="text-title text-brand-100">Evaluaciones 360</h1>
           <p className="text-sm text-ink-60 mt-1 max-w-2xl">
             Evaluaciones 360: autoevaluación, evaluación al líder y al equipo.
           </p>

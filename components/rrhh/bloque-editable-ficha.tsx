@@ -68,15 +68,15 @@ export function BloqueEditableFicha({
   }
 
   return (
-    <section className="bg-ink-0 border border-brand-10 rounded-md p-4">
+    <section className="bg-ink-0 border border-brand-10 rounded-md shadow-2 p-4">
       <header className="flex items-baseline justify-between gap-2 mb-3">
-        <h2 className="text-xs font-semibold uppercase tracking-wide text-brand-60 flex items-center gap-1.5">
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-brand-100 flex items-center gap-1.5">
           <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden />
           {titulo}
         </h2>
         {puedeEditar && !editando && (
           <button type="button" onClick={abrir}
-                  className="text-xs font-medium text-brand-100 hover:text-brand-hover inline-flex items-center gap-1">
+                  className="min-h-11 md:min-h-0 px-2 -mr-2 text-sm md:text-xs font-medium text-brand-100 hover:text-brand-hover inline-flex items-center gap-1">
             <Pencil className="w-3 h-3" strokeWidth={2} aria-hidden /> Editar
           </button>
         )}
@@ -108,7 +108,7 @@ export function BloqueEditableFicha({
                 <select
                   value={valores[c.clave] ?? ''}
                   onChange={e => setValores(v => ({ ...v, [c.clave]: e.target.value }))}
-                  className="w-full px-2 py-1.5 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand"
+                  className="w-full min-h-11 md:min-h-0 px-3 py-2 rounded-sm border border-brand-20 bg-page text-base md:text-sm text-ink-100 outline-none focus:border-brand"
                 >
                   <option value="">Sin especificar</option>
                   {(c.opciones ?? []).map(o => (
@@ -120,7 +120,7 @@ export function BloqueEditableFicha({
                   type={c.tipo === 'date' ? 'date' : 'text'}
                   value={valores[c.clave] ?? ''}
                   onChange={e => setValores(v => ({ ...v, [c.clave]: e.target.value }))}
-                  className="w-full px-2 py-1.5 rounded-sm border border-brand-20 bg-page text-sm text-ink-100 outline-none focus:border-brand"
+                  className="w-full min-h-11 md:min-h-0 px-3 py-2 rounded-sm border border-brand-20 bg-page text-base md:text-sm text-ink-100 outline-none focus:border-brand"
                 />
               )}
               {c.ayuda && <span className="block text-[10px] text-ink-40 mt-0.5">{c.ayuda}</span>}
@@ -132,11 +132,11 @@ export function BloqueEditableFicha({
           )}
 
           <div className="flex items-center gap-2 pt-0.5">
-            <Button tamano="sm" onClick={guardar} disabled={isPending}>
+            <Button tamano="tactil" onClick={guardar} disabled={isPending}>
               {isPending ? 'Guardando…' : 'Guardar'}
             </Button>
             <button type="button" onClick={() => { setEditando(false); setError(null) }}
-                    className="px-3 py-1.5 rounded-sm text-xs font-medium text-ink-60 hover:text-ink-100">
+                    className="min-h-11 md:min-h-0 px-3 py-1.5 rounded-sm text-sm md:text-xs font-medium text-ink-60 hover:text-ink-100">
               Cancelar
             </button>
           </div>

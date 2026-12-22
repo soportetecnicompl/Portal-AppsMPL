@@ -152,7 +152,9 @@ describe('resultados-server', () => {
       ['Comentarios', null, [['q3', 'Mi líder v3']]],
     ])
     expect(res.secciones[0]!.preguntas[0]!.respondieron).toBe(3)
-    expect([...res.secciones[1]!.preguntas[0]!.comentarios].sort()).toEqual(['Apoya', 'Escucha'])
+    // Dos personas contestaron la pregunta de texto: menos de 3, así que sus comentarios se retienen.
+    expect(res.secciones[1]!.preguntas[0]!.comentarios).toEqual([])
+    expect(res.secciones[1]!.preguntas[0]!.comentariosOcultos).toBe(2)
 
     // Las asignaciones se pidieron con los cuatro filtros a la base, y las respuestas solo de las enviadas.
     const [l] = doble.de('rrhh_eval_asignaciones', 'select')

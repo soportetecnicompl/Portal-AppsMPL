@@ -5,17 +5,22 @@ import { alcanzaA } from './alcance'
 import { validarCorreoPersonal } from './correo-personal'
 import { empresaDelColaborador } from './empresa-del-colaborador'
 import { requireRrhhPerms } from './guard'
-import type { Ambito } from '@/lib/empresas/ambito'
+import { mensajeSinFilas } from '@/lib/empresas/escritura'
+import { motivoSinEmpresaActiva, type Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
-import { bloqueos, puedeCerrar, resolverTareas } from './procesos'
+import { bloqueos, faltanPorCarril, puedeCerrar, resolverTareas } from './procesos'
 import {
   getPlantilla, getProceso, getProcesoAbierto, getRealidad, getTareas, type Proceso,
 } from './procesos-server'
-import { avisarOnboardingARrhh } from './avisos-server'
+import { avisarFechaDeProcesoAIt, avisarOnboardingARrhh } from './avisos-server'
+import { getSupabase } from '@/lib/supabase/server'
+import { getPortalUserByEmail, getPortalUsers } from '@/lib/portal-admin/queries'
+import { quitariaElUltimoSuperAdmin, MENSAJE_ULTIMO_SUPER_ADMIN } from '@/lib/portal-admin/super-admin'
 import { crearSolicitudFirma } from '@/lib/firma/actions'
 import type { EstadoLaboral } from './types'
 
 const RUTA = '/portales/rrhh'
+const SUJETO_TAREA = 'La tarea'
 
 // El último de ESTADOS_LABORALES es la baja, pero se escribe el literal y se valida con
 // `satisfies`: leer «el último del ciclo de vida» en medio de un `update` obliga a ir a buscar la
@@ -83,6 +88,7 @@ async function asegurarChecklist(
       bloquea_cierre: p.bloquea_cierre,
       ticket_type: p.ticket_type,
       tipo_documento: p.tipo_documento,
+      dato_requerido: p.dato_requerido ?? '',
       plantilla_firma_id: p.plantilla_firma_id,
     })),
     { onConflict: 'proceso_id,clave', ignoreDuplicates: true },
@@ -202,6 +208,7 @@ export async function iniciarProceso(
     const r = await asegurarChecklist(ambito, abierto.empresa_id, abierto.id, tipo)
     if (!r.ok) return r
     const avisos = await pedirFirmasDelProceso(ambito, employeeId, abierto.id)
+    if (tipo === 'onboarding') avisos.push(...await ticketsDelOnboarding(abierto.id))
     revalidar()
     return { ok: true, id: abierto.id, yaExistia: true, avisos }
   }
@@ -245,9 +252,96 @@ export async function iniciarProceso(
 
   // Al final: el proceso, su checklist y su bitácora ya están, pase lo que pase con los correos.
   const avisos = await pedirFirmasDelProceso(ambito, employeeId, id)
+  // Los tickets de IT salen solos, con o sin fecha: IT no debería depender de que RRHH recuerde un
+  // botón. Un fallo es un aviso, no un error: el proceso y su checklist ya existen.
+  if (tipo === 'onboarding') avisos.push(...await ticketsDelOnboarding(id))
+  // A IT también se le avisa de la fecha: es con la que ordena su cola. Best-effort, nunca falla el alta.
+  if (tipo === 'onboarding') await avisarFechaAIt(ambito, id, colaborador.empresaId, employeeId, fechaObjetivo)
 
   revalidar()
   return { ok: true, id, yaExistia: false, avisos }
+}
+
+/**
+ * Le avisa a IT que un onboarding empezó o cambió de fecha. Solo si a IT le quedan tareas pendientes.
+ *
+ * «Pendiente» lo decide el motor (`resolverTareas`), nunca la columna `completada`: en las tareas de
+ * IT (ticket, derivada) esa columna es siempre false, porque su estado sale del ticket o del
+ * inventario. Quien ya tiene `faltan.it` calculado (`getProceso`) lo pasa en `faltanIt` y se evita
+ * releer; si no, se calcula aquí con las tareas y la realidad.
+ *
+ * Best-effort y NUNCA lanza ni falla la acción: el proceso y su fecha ya están guardados. El fallo se
+ * registra (sin datos de la persona) y nada más.
+ */
+async function avisarFechaAIt(
+  ambito: Ambito, procesoId: string, empresaId: string, employeeId: string, fechaObjetivo: string | null,
+  faltanIt?: number,
+): Promise<void> {
+  if (!fechaObjetivo) return
+  try {
+    const db = clienteConAmbito(ambito)
+    const [pendientesIt, { data }] = await Promise.all([
+      faltanIt !== undefined
+        ? Promise.resolve(faltanIt)
+        : Promise.all([getTareas(ambito, procesoId), getRealidad(ambito, employeeId)])
+            .then(([tareas, realidad]) => faltanPorCarril(resolverTareas(tareas, realidad)).it),
+      db.tabla('employees', 'first_name,last_name').eq('id', employeeId).maybeSingle(),
+    ])
+    // Solo si a IT todavía le queda algo por hacer: avisarle la fecha a quien ya terminó es ruido.
+    if (pendientesIt === 0) return
+    const fila = data as { first_name: string; last_name: string } | null
+    const aviso = await avisarFechaDeProcesoAIt({
+      empresaId,
+      colaborador: fila ? `${fila.first_name} ${fila.last_name}`.trim() : 'Un colaborador',
+      fechaObjetivo,
+    })
+    if ('error' in aviso) console.error('[rrhh] el aviso a IT de la fecha del proceso no salió')
+  } catch {
+    console.error('[rrhh] no se pudo avisar a IT de la fecha del proceso')
+  }
+}
+
+/**
+ * Cambia la fecha de ingreso (o salida) de un proceso abierto y, si es un onboarding con tareas de
+ * IT, le avisa a IT. La fecha vacía no se admite: quitarla dejaría al proceso sin plazo y sin avisos.
+ */
+export async function cambiarFechaProceso(procesoId: string, fechaObjetivo: string): Promise<Resultado> {
+  const { perms, alcance, ambito } = await requireRrhhPerms()
+  if (!perms.canEdit) return { ok: false, error: 'No tienes permiso para cambiar la fecha del proceso' }
+
+  const fecha = fechaObjetivo.trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || Number.isNaN(Date.parse(`${fecha}T00:00:00Z`))) {
+    return { ok: false, error: 'Escribe una fecha válida (AAAA-MM-DD)' }
+  }
+  // El consolidado es de solo lectura: la pantalla no ofrece el cambio, y el servidor tampoco lo acepta.
+  const sinEmpresa = motivoSinEmpresaActiva(ambito)
+  if (sinEmpresa) return { ok: false, error: sinEmpresa }
+
+  const proceso = await getProceso(alcance, ambito, procesoId, fechaEnHonduras())
+  if (!proceso) return { ok: false, error: 'El proceso no existe o está fuera de tu alcance' }
+  if (proceso.estadoReal === 'completado' || proceso.estadoReal === 'cancelado') {
+    return { ok: false, error: 'Un proceso cerrado no cambia de fecha' }
+  }
+  if (proceso.fecha_objetivo === fecha) return { ok: true }
+
+  const error = await clienteConAmbito(ambito).escribir(
+    'rrhh_procesos', procesoId, { fecha_objetivo: fecha }, 'El proceso',
+  )
+  if (error) return { ok: false, error: `No se pudo cambiar la fecha: ${error}` }
+
+  // Bitácora, como en `iniciarProceso`: best-effort, el cambio ya se guardó.
+  const { error: errorLog } = await clienteConAmbito(ambito).insertarEnEmpresa('activity_log', proceso.empresaId, {
+    type: proceso.tipo,
+    description: `Fecha objetivo cambiada de ${proceso.fecha_objetivo ?? 'sin fecha'} a ${fecha}`,
+    employee_id: proceso.employee_id,
+  })
+  if (errorLog) console.error('[rrhh] no se pudo registrar la actividad', errorLog)
+
+  if (proceso.tipo === 'onboarding') {
+    await avisarFechaAIt(ambito, procesoId, proceso.empresaId, proceso.employee_id, fecha, proceso.faltan.it)
+  }
+  revalidar()
+  return { ok: true }
 }
 
 // ── Materializar los tickets del carril de IT ───────────────────────────────────
@@ -268,12 +362,34 @@ export async function iniciarProceso(
 export async function materializarTickets(
   procesoId: string,
 ): Promise<Resultado<{ creados: number; avisoRrhh?: string }>> {
-  const { email, perms, alcance, ambito } = await requireRrhhPerms()
+  const { perms } = await requireRrhhPerms()
 
   // `canTicket` es el permiso que la matriz de roles reserva para esto desde el Incremento 0.
   if (!perms.canTicket) {
     return { ok: false, error: 'No tenés permiso para abrir tickets en la cola de IT' }
   }
+
+  const r = await crearTicketsPendientes(procesoId)
+  if (r.ok) revalidar()
+  return r
+}
+
+/**
+ * Crea los tickets pendientes de un proceso. Es el cuerpo que antes vivía en `materializarTickets`,
+ * sin cambios de comportamiento para quien lo llama a mano.
+ *
+ * NO comprueba `canTicket`: lo hace cada puerta de entrada. `materializarTickets` lo exige; el
+ * camino automático corre dentro de `iniciarProceso` (que exige `canCreate`) o de
+ * `asegurarTicketsDelDetalle` (que exige `canTicket`). Sí resuelve el proceso con el alcance y el
+ * ámbito de la sesión, así que nunca toca un proceso ajeno.
+ *
+ * Tampoco revalida: se puede llamar mientras se renderiza una página, donde `revalidatePath` está
+ * prohibido; cada llamador revalida si le toca.
+ */
+async function crearTicketsPendientes(
+  procesoId: string,
+): Promise<Resultado<{ creados: number; avisoRrhh?: string }>> {
+  const { email, alcance, ambito } = await requireRrhhPerms()
 
   const hoy = fechaEnHonduras()
   const proceso = await getProceso(alcance, ambito, procesoId, hoy)
@@ -293,6 +409,7 @@ export async function materializarTickets(
     : `Sin fecha ${esAlta ? 'de ingreso' : 'de salida'} definida`
 
   let creados = 0
+  const fallos: string[] = []
   for (const t of pendientes) {
     // La empresa del ticket es la del COLABORADOR del proceso (§2 del diseño: el ticket es de
     // quien lo necesita, no de quien lo pide) — `proceso.empresaId`, ya resuelto por `getProceso`
@@ -318,28 +435,53 @@ export async function materializarTickets(
     })
 
     if (error || data.length === 0) {
-      return {
-        ok: false,
-        error: `Se crearon ${creados} de ${pendientes.length} tickets y falló "${t.titulo}": ` +
-          `${error ?? 'sin datos'}. Reintentá: los ya creados no se duplican.`,
-      }
+      fallos.push(`"${t.titulo}": ${error ?? 'sin datos'}`)
+      continue
     }
+    const ticketId = (data[0] as { id: string }).id
 
+    // ── La guarda contra la carrera ──
+    // Dos ejecuciones paralelas (doble clic, el botón justo después de la creación automática, dos
+    // personas abriendo el detalle) pueden leer la misma tarea como pendiente y crear cada una su
+    // ticket. El vínculo se escribe CONDICIONADO a `ticket_id IS NULL`: solo una gana. La que
+    // pierde (cero filas) cancela el ticket que acaba de crear —así se descartan los tickets en
+    // este repo: nunca se borran— y la tarea conserva el del ganador. Una tarea que falla no aborta
+    // las demás: sus problemas se juntan y se reportan al final.
     const errorVinculo = await db.escribir(
       'rrhh_proceso_tareas',
       t.id,
-      { ticket_id: (data[0] as { id: string }).id },
-      'La tarea',
+      { ticket_id: ticketId },
+      SUJETO_TAREA,
+      { ticket_id: null },
     )
 
-    if (errorVinculo) {
-      return {
-        ok: false,
-        error: `El ticket de "${t.titulo}" se creó pero no quedó vinculado a la tarea: ` +
-          `${errorVinculo}. Reintentá; el ticket suelto se puede cancelar en IT.`,
+    if (errorVinculo === mensajeSinFilas(SUJETO_TAREA)) {
+      const errorCancelar = await db.escribir('tickets', ticketId, { status: 'cancelado' }, 'El ticket')
+      if (errorCancelar) {
+        console.error('[rrhh] ticket huérfano tras perder la carrera', ticketId, errorCancelar)
+        fallos.push(
+          `"${t.titulo}": otro proceso la vinculó antes y el ticket sobrante no se pudo cancelar ` +
+            `(${errorCancelar}); cancélalo en IT`,
+        )
       }
+      continue
+    }
+    if (errorVinculo) {
+      fallos.push(
+        `El ticket de "${t.titulo}" se creó pero no quedó vinculado a la tarea: ${errorVinculo}; ` +
+          'el ticket suelto se puede cancelar en IT',
+      )
+      continue
     }
     creados++
+  }
+
+  if (fallos.length > 0) {
+    return {
+      ok: false,
+      error: `Se crearon ${creados} de ${pendientes.length} tickets. ${fallos.join('. ')}. ` +
+        'Reintenta: los ya creados no se duplican.',
+    }
   }
 
   // ── La copia a RRHH ──
@@ -364,8 +506,44 @@ export async function materializarTickets(
     if ('error' in aviso) avisoRrhh = aviso.error
   }
 
-  revalidar()
   return { ok: true, creados, avisoRrhh }
+}
+
+/**
+ * Reintento al abrir el detalle: si un onboarding abierto tiene tareas de ticket sin ticket (la
+ * creación automática de `iniciarProceso` falló, o es un proceso anterior a ella), se crean ahora.
+ *
+ * Solo para quien puede abrir tickets (`canTicket`): IT y los roles de solo lectura abren el detalle
+ * sin que se les cree nada. Nunca lanza: el detalle se abre igual aunque el reintento falle.
+ * No revalida (corre durante el render); la página relee el proceso después.
+ */
+export async function asegurarTicketsDelDetalle(procesoId: string): Promise<void> {
+  try {
+    const { perms, alcance, ambito } = await requireRrhhPerms()
+    if (!perms.canTicket) return
+    const proceso = await getProceso(alcance, ambito, procesoId, fechaEnHonduras())
+    if (!proceso || proceso.tipo !== 'onboarding' || proceso.estado !== 'abierto') return
+    const r = await crearTicketsPendientes(procesoId)
+    if (!r.ok) console.error('[rrhh] reintento de tickets del onboarding', r.error)
+    else if (r.avisoRrhh) console.error('[rrhh] la copia a RRHH del reintento de tickets no salió', r.avisoRrhh)
+  } catch (e) {
+    console.error('[rrhh] no se pudo reintentar la creación de tickets', e)
+  }
+}
+
+/** Crea los tickets del onboarding recién iniciado; un fallo vuelve como aviso, nunca como error. */
+async function ticketsDelOnboarding(procesoId: string): Promise<string[]> {
+  try {
+    const r = await crearTicketsPendientes(procesoId)
+    if (!r.ok) return [`Los tickets de IT no se crearon: ${r.error.replace(/\.$/, '')}. Puedes reintentarlo desde el detalle del proceso.`]
+    // La copia a RRHH es un extra: con el correo sin verificar cada onboarding la fallaría y un éxito
+    // se leería como fallo parcial. Se registra; el aviso visible queda para el botón manual.
+    if (r.avisoRrhh) console.error('[rrhh] la copia a RRHH de los tickets del onboarding no salió', r.avisoRrhh)
+    return []
+  } catch (e) {
+    console.error('[rrhh] no se pudieron crear los tickets del onboarding', e)
+    return ['Los tickets de IT no se crearon. Puedes reintentarlo desde el detalle del proceso.']
+  }
 }
 
 // ── Las tareas declarativas ─────────────────────────────────────────────────────
@@ -394,6 +572,10 @@ async function tareaDelAlcance(
   const hoy = fechaEnHonduras()
   const proceso = await getProceso(alcance, ambito, fila.proceso_id, hoy)
   if (!proceso) return { ok: false, error: 'Esa tarea pertenece a un proceso fuera de tu alcance' }
+  // Un proceso cerrado o cancelado es historia: marcar o desmarcar sus tareas reescribiría la
+  // checklist de algo que ya se dio por terminado.
+  if (proceso.estado === 'completado') return { ok: false, error: 'El proceso ya está cerrado: sus tareas no se modifican' }
+  if (proceso.estado === 'cancelado') return { ok: false, error: 'El proceso está cancelado: sus tareas no se modifican' }
 
   return { ok: true, email, ambito, proceso: fila.proceso_id, clase: fila.clase, titulo: fila.titulo }
 }
@@ -506,6 +688,12 @@ export async function cerrarProceso(procesoId: string): Promise<Resultado> {
   if (proceso.estado === 'completado') return { ok: false, error: 'El proceso ya está cerrado' }
   if (proceso.estado === 'cancelado') return { ok: false, error: 'El proceso está cancelado' }
 
+  // La checklist se completa ANTES de mirar los bloqueos. Un proceso que quedó con la checklist a
+  // medias (la copia se cortó, o la plantilla ganó tareas después) no tiene las tareas que bloquean:
+  // sin esto `bloqueos` solo recorre las que existen y una baja con equipos sin devolver se cerraba.
+  const checklist = await asegurarChecklist(ambito, proceso.empresaId, procesoId, proceso.tipo)
+  if (!checklist.ok) return checklist
+
   // Se recalcula todo acá, contra la base. No se usa nada de lo que trajo la pantalla.
   const [tareas, realidad] = await Promise.all([getTareas(ambito, procesoId), getRealidad(ambito, proceso.employee_id)])
   const bl = bloqueos(tareas, realidad)
@@ -513,6 +701,24 @@ export async function cerrarProceso(procesoId: string): Promise<Resultado> {
   if (!decision.ok) return { ok: false, error: decision.error }
 
   const db = clienteConAmbito(ambito)
+
+  // ── La baja también cierra el acceso al portal ──
+  // Sin esto la persona quedaba inactiva en el padrón pero `portal_users.active` seguía en true y el
+  // guard de cada módulo la dejaba entrar. Se comprueba ANTES de escribir nada: dar de baja al único
+  // super administrador activo dejaría el portal sin nadie que lo administre (la base lo impide con
+  // un trigger), y es mejor frenar aquí con un mensaje claro que a medio camino.
+  let accesoADesactivar: string | null = null
+  if (proceso.tipo === 'offboarding') {
+    const { data: emp } = await db.tabla('employees', 'email').eq('id', proceso.employee_id).maybeSingle()
+    const correo = (emp?.email as string | null | undefined)?.trim().toLowerCase()
+    const usuario = correo ? await getPortalUserByEmail(correo) : null
+    if (usuario && usuario.active) {
+      if (quitariaElUltimoSuperAdmin(await getPortalUsers(), usuario.id, { active: false })) {
+        return { ok: false, error: `${MENSAJE_ULTIMO_SUPER_ADMIN} (Es el único super administrador activo.)` }
+      }
+      accesoADesactivar = usuario.id
+    }
+  }
 
   // ── El orden, elegido por cómo falla ──
   // Primero la persona, después el proceso. Si se corta en medio queda alguien inactivo con su
@@ -533,6 +739,18 @@ export async function cerrarProceso(procesoId: string): Promise<Resultado> {
       'El colaborador de este proceso',
     )
     if (errorBaja) return { ok: false, error: `No se pudo dar de baja al colaborador: ${errorBaja}` }
+
+    if (accesoADesactivar) {
+      const { error: errorAcceso } = await getSupabase()
+        .from('portal_users')
+        .update({ active: false, updated_at: new Date().toISOString() })
+        .eq('id', accesoADesactivar)
+      // El proceso sigue abierto: reintentar cierra el acceso (la baja del padrón es idempotente).
+      if (errorAcceso) {
+        console.error('[rrhh] no se pudo desactivar el acceso al portal', errorAcceso.message)
+        return { ok: false, error: 'El colaborador quedó dado de baja pero no se pudo desactivar su acceso al portal. Vuelve a intentar el cierre.' }
+      }
+    }
   }
 
   const error = await db.escribir(
@@ -578,6 +796,10 @@ export async function cancelarProceso(procesoId: string, motivo: string): Promis
   if (!proceso) return { ok: false, error: 'El proceso no existe o está fuera de tu alcance' }
   if (proceso.estado === 'completado') {
     return { ok: false, error: 'Un proceso ya completado no se cancela' }
+  }
+  // Cancelar de nuevo pisaría el motivo y la fecha de la primera cancelación.
+  if (proceso.estado === 'cancelado') {
+    return { ok: false, error: 'El proceso ya está cancelado' }
   }
 
   const error = await clienteConAmbito(ambito).escribir(

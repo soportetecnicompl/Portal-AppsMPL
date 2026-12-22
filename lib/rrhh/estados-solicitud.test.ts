@@ -220,3 +220,21 @@ describe('TIPO_AUSENCIA_META', () => {
       .toEqual(['vacaciones', 'permiso_con_sueldo', 'permiso_sin_sueldo', 'home_office'])
   })
 })
+
+describe('puedeAccionar: la solicitud propia incluye la que se pidió POR uno', () => {
+  const pendiente = { estado: 'pendiente' as const, solicitante_email: 'rrhh@mpl.hn', employee_id: 'emp-jefa' }
+  const actor = { email: 'jefa@mpl.hn', canApprove: true, canEdit: false, employeeId: 'emp-jefa' }
+
+  it('quien aprueba no resuelve una solicitud capturada por otro a su nombre', () => {
+    const r = puedeAccionar(pendiente, 'aprobada', actor)
+    expect(r.ok).toBe(false)
+  })
+
+  it('otra persona con permiso sí la resuelve', () => {
+    expect(puedeAccionar(pendiente, 'aprobada', { ...actor, email: 'otra@mpl.hn', employeeId: 'emp-otra' }).ok).toBe(true)
+  })
+
+  it('sin employeeId se comporta como antes: solo cuenta el correo del solicitante', () => {
+    expect(puedeAccionar(pendiente, 'aprobada', { ...actor, employeeId: null }).ok).toBe(true)
+  })
+})

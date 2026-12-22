@@ -21,6 +21,7 @@
 // que cualquiera puede fijar sin consultar a nadie.
 
 import { diferenciaEnDias } from './tablero'
+import type { Carril, EstadoProceso } from './procesos'
 
 /** Días antes del vencimiento en los que se manda un aviso. De más lejano a más cercano. */
 export const UMBRALES_AVISO = [60, 30, 15] as const
@@ -432,6 +433,153 @@ export function correoDeFirmaPendiente(
     html,
     texto: lineas.join('\n'),
   }
+}
+
+// ── Avisos de plazo de un proceso de ingreso ────────────────────────────────────
+//
+// Dos momentos, y siempre al CARRIL entero (todas las personas con ese rol en la empresa del
+// proceso), no a una persona: la tarea pendiente es de «IT» o de «Recursos Humanos», no de quien
+// hoy tenga el turno.
+//
+//   · `proceso_ingreso_pendiente`     — faltan de 1 a 3 días y el carril tiene tareas obligatorias
+//                                        sin hacer. Solo al carril al que le faltan.
+//   · `proceso_ingresa_hoy_sin_listo` — la persona ingresa hoy y al carril aún le faltan tareas.
+//   · `proceso_fecha_cambiada`        — a IT, cuando se inicia un onboarding o se mueve su fecha.
+//
+// Un proceso vencido (fecha pasada) no genera aviso nuevo: ya se ve en la pantalla de altas, y
+// repetirlo cada día es el camino a que se ignoren los correos. Los umbrales son una decisión
+// OPERATIVA (como los de vacaciones), no un dato legal.
+
+/** Días antes del ingreso desde los que se avisa (1 a este número, ambos incluidos). */
+export const DIAS_AVISO_PROCESO = 3
+
+export type TipoAvisoProceso =
+  | 'proceso_ingreso_pendiente'
+  | 'proceso_ingresa_hoy_sin_listo'
+  | 'proceso_fecha_cambiada'
+
+export interface AvisoDeProceso {
+  tipo: TipoAvisoProceso
+  carril: Carril
+}
+
+const CARRILES: readonly Carril[] = ['rrhh', 'it']
+
+/**
+ * Qué avisos de plazo le tocan hoy a un proceso. Puro: `diasRestantes` ya viene calculado
+ * (positivo = faltan días, 0 = hoy, negativo = ya pasó; ver `diasHastaObjetivo`).
+ */
+export function avisosDeProceso(proceso: {
+  diasRestantes: number | null
+  faltan: { rrhh: number; it: number }
+  estadoReal: EstadoProceso
+}): AvisoDeProceso[] {
+  if (proceso.estadoReal !== 'abierto' && proceso.estadoReal !== 'bloqueado') return []
+  const dias = proceso.diasRestantes
+  if (dias === null || dias < 0 || dias > DIAS_AVISO_PROCESO) return []
+
+  const tipo: TipoAvisoProceso = dias === 0 ? 'proceso_ingresa_hoy_sin_listo' : 'proceso_ingreso_pendiente'
+  return CARRILES.filter(c => proceso.faltan[c] > 0).map(carril => ({ tipo, carril }))
+}
+
+/** La identidad de un aviso de plazo: un proceso, un tipo, un carril, un día. */
+export function claveAvisoProceso(
+  procesoId: string, tipo: TipoAvisoProceso, carril: Carril, hoy: string,
+): string {
+  return `proceso:${procesoId}:${tipo}:${carril}:${hoy}`
+}
+
+/** Una persona con acceso a algún portal, tal como la lee el servidor. */
+export interface UsuarioConAcceso {
+  email: string
+  activo: boolean
+  superAdmin: boolean
+  /** Rol en el portal del carril; null si no tiene fila de acceso. */
+  rol: string | null
+  /** Empresas en las que puede operar (`user_empresa_access`). */
+  empresas: readonly string[]
+}
+
+/** Los roles de cada portal que cuentan como «el carril». */
+export const ROLES_DE_CARRIL: Record<Carril, readonly string[]> = {
+  rrhh: ['admin_rrhh', 'analista_rrhh'],
+  it: ['admin', 'tecnico'],
+}
+
+/**
+ * Los correos de un carril para una empresa: activos, con correo, con el rol del carril y con
+ * acceso a la empresa del proceso (el super admin entra a todas, como en el guard). Normalizados,
+ * sin repetidos y ordenados.
+ */
+export function destinatariosDeCarril(
+  usuarios: readonly UsuarioConAcceso[], carril: Carril, empresaId: string,
+): string[] {
+  const correos = usuarios
+    .filter(u => u.activo)
+    .filter(u => u.superAdmin || (u.rol !== null && ROLES_DE_CARRIL[carril].includes(u.rol)))
+    .filter(u => u.superAdmin || u.empresas.includes(empresaId))
+    .map(u => u.email.trim().toLowerCase())
+    .filter(e => e !== '')
+  return [...new Set(correos)].sort()
+}
+
+const NOMBRE_CARRIL: Record<Carril, string> = { rrhh: 'Recursos Humanos', it: 'IT' }
+
+export interface DatosAvisoProceso {
+  colaborador: string
+  fechaObjetivo: string | null
+  diasRestantes: number | null
+  /** Tareas obligatorias que le faltan al carril. */
+  faltan: number
+}
+
+/**
+ * El correo de un aviso de proceso. Solo nombre, fecha y cuántas tareas faltan: nada de datos
+ * personales ni de lo que contiene cada tarea.
+ */
+export function correoDeAvisoProceso(
+  aviso: AvisoDeProceso, datos: DatosAvisoProceso, urlPortal: string | null,
+): CorreoAviso {
+  const carril = NOMBRE_CARRIL[aviso.carril]
+  const fecha = datos.fechaObjetivo ?? 'sin fecha'
+  const cuantas = datos.faltan === 1 ? 'falta 1 tarea' : `faltan ${datos.faltan} tareas`
+  const ruta = aviso.carril === 'it' ? '/portales/it-manager' : '/portales/rrhh/procesos'
+  const enlace = urlPortal ? `${urlPortal}${ruta}` : null
+
+  let asunto: string
+  let frase: string
+  switch (aviso.tipo) {
+    case 'proceso_ingresa_hoy_sin_listo':
+      asunto = `${datos.colaborador} ingresa hoy y aún no está todo listo`
+      frase = `${datos.colaborador} ingresa hoy (${fecha}) y todavía ${cuantas} de ${carril}.`
+      break
+    case 'proceso_ingreso_pendiente': {
+      const d = datos.diasRestantes ?? 0
+      asunto = `${datos.colaborador} ingresa en ${d} ${d === 1 ? 'día' : 'días'}: ${cuantas} de ${carril}`
+      frase = `${datos.colaborador} ingresa el ${fecha} y ${cuantas} de ${carril}.`
+      break
+    }
+    case 'proceso_fecha_cambiada':
+      asunto = `Cambió la fecha de ingreso de ${datos.colaborador}`
+      frase = `La fecha de ingreso de ${datos.colaborador} es ahora el ${fecha}.`
+      break
+  }
+
+  const texto = [
+    frase, '',
+    enlace ? `Revísalo aquí: ${enlace}` : `Revísalo en el portal de ${carril}.`,
+  ].join('\n')
+
+  const html = [
+    '<div style="font-family:system-ui,-apple-system,sans-serif;font-size:15px;line-height:1.6;color:#1e1e1e">',
+    `<p>${escapar(frase)}</p>`,
+    enlace
+      ? `<p><a href="${enlace}" style="color:#11327b">Revisarlo en el portal</a></p>`
+      : `<p>Revísalo en el portal de ${carril}.</p>`,
+    '</div>',
+  ].join('')
+
+  return { asunto, html, texto }
 }
 
 /**

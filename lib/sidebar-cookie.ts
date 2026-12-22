@@ -9,10 +9,14 @@ import { COOKIE_SIDEBAR } from '@/components/portal-sidebar'
  * carga: sin esto el servidor renderizaba el menú expandido y el cliente lo corregía después de
  * montar, porque `localStorage` no existe del lado del servidor.
  *
- * Cualquier valor que no sea exactamente '1' cuenta como expandido. Es una cookie que el navegador
- * puede traer con cualquier contenido, y "expandido" es el estado que no esconde nada.
+ * `'1'` es contraído y `'0'` expandido: lo que la persona eligió. SIN cookie (no ha elegido nada) manda
+ * `porDefecto`, que cada portal decide: IT Manager arranca contraído, con sus pantallas anchas de
+ * listas, y los demás expandidos. Cualquier OTRO valor cuenta como expandido: es una cookie que el
+ * navegador puede traer con cualquier contenido, y "expandido" es el estado que no esconde nada.
  */
-export async function sidebarColapsado(): Promise<boolean> {
+export async function sidebarColapsado(porDefecto = false): Promise<boolean> {
   const almacen = await cookies()
-  return almacen.get(COOKIE_SIDEBAR)?.value === '1'
+  const valor = almacen.get(COOKIE_SIDEBAR)?.value
+  if (valor === undefined) return porDefecto
+  return valor === '1'
 }

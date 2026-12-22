@@ -243,6 +243,52 @@ poder escribir— pero si alguna licencia tenía otra razón social, se perdió.
 
 ---
 
+## Módulos del portal (`portal_modulos`)
+
+La migración `20261215000000_portal_modulos.sql` crea una tabla nueva y no toca ninguna existente. El
+código anterior no la conoce, así que dejarla no estorba. Antes de borrarla hay que reponer cualquier
+módulo que se haya dejado deshabilitado, porque el código nuevo lee esta tabla. Es este reverso:
+
+```
+supabase/migrations/reverso-20261215000000_portal_modulos.sql
+```
+
+## Onboarding con soportes (`rrhh_plantilla_tareas` y `rrhh_proceso_tareas`)
+
+La migración `20261216000000_rrhh_onboarding_soportes.sql` agrega `dato_requerido` (plantilla y tarea) y
+`valor` (tarea), suelta las dos restricciones «una derivada es del carril IT» y resiembra cuatro pasos
+de RRHH del onboarding (se corre ANTES de desplegar el código de la reforma, PR 182 en adelante: el código nuevo lee estas columnas). El reverso las restaura tal cual estaban y devuelve esos pasos a `declarativa`.
+Ojo: borra la columna `valor`, donde IT anota cuentas de correo y accesos; el propio archivo trae el
+`select` para respaldarla antes.
+
+```
+supabase/migrations/reverso-20261216-rrhh-onboarding-soportes.sql
+```
+
+## Onboarding: pasos extra de RRHH (`rrhh_plantilla_tareas`)
+
+La migración `20261221000000_rrhh_onboarding_pasos_extra.sql` solo agrega tres filas a la plantilla del
+onboarding (`examen_medico`, `seguro_privado` y `registro_secretaria_trabajo`, casillas de RRHH). No
+cambia columnas ni restricciones y el código no depende de ella, así que dejarla no estorba. El reverso
+borra esas tres filas de la plantilla; no toca las tareas de procesos ya creados:
+
+```
+supabase/migrations/reverso-20261221-rrhh-onboarding-pasos-extra.sql
+```
+
+## Onboarding: «Contrato firmado» derivado (`rrhh_plantilla_tareas`)
+
+La migración `20261222000000_rrhh_onboarding_contrato_derivado.sql` cambia una sola fila de la plantilla: el paso
+`contrato_firmado` del onboarding pasa a `derivada` (sin tipo de documento ni plantilla de firma). Se corre DESPUÉS de
+desplegar el código que la lee, y no se debe volver a correr `20261216000000` después de ella. No cambia columnas ni
+restricciones. El reverso devuelve el paso a `declarativa`; no toca las tareas de procesos ya creados:
+
+```
+supabase/migrations/reverso-20261222-rrhh-onboarding-contrato-derivado.sql
+```
+
+---
+
 ## Cómo sé que esto funciona
 
 No está escrito de memoria. El 2026-11-21 se levantó un Postgres 16 limpio, se le aplicaron las 62

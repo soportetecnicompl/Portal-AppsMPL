@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import { ROLE_COLORS } from '@/lib/portal-admin/types'
+import { esCopiaDeConflicto } from '@/lib/copias-de-conflicto'
 
 /**
  * Los colores de rol salen de los tokens de la plataforma, no de la paleta cruda de Tailwind
@@ -27,5 +29,22 @@ describe('colores de rol con tokens', () => {
     ]) {
       expect(readFileSync(ruta, 'utf8'), ruta).not.toMatch(CRUDA)
     }
+  })
+})
+
+describe('clases de color que existen', () => {
+  const fuentes = (dir: string): string[] => readdirSync(dir).flatMap(n => {
+    // Ver lib/copias-de-conflicto.ts: las copias de OneDrive no son código del proyecto.
+    if (esCopiaDeConflicto(n)) return []
+    const r = join(dir, n)
+    if (n === 'node_modules' || n === '.next') return []
+    if (statSync(r).isDirectory()) return fuentes(r)
+    return /\.(ts|tsx)$/.test(n) && !/\.test\./.test(n) ? [r] : []
+  })
+
+  it('ninguna pantalla usa ink-20, ink-70 ni ink-80: la escala solo tiene 0, 10, 40, 60 y 100', () => {
+    const mal = /\b(bg|text|border|ring)-ink-(20|70|80)\b/
+    const culpables = ['app', 'components', 'lib'].flatMap(fuentes).filter(f => mal.test(readFileSync(f, 'utf8')))
+    expect(culpables).toEqual([])
   })
 })

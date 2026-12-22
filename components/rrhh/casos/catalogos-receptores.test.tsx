@@ -85,11 +85,14 @@ beforeEach(() => {
   m.getCandidatosReceptor.mockResolvedValue(CANDIDATOS)
 })
 
-const catalogosSigue = () => expect(screen.getByRole('region', { name: 'Catálogos' })).toBeInTheDocument()
+// Catálogos sigue en pie aunque su pestaña no sea la abierta (queda montada, oculta).
+const catalogosSigue = () => expect(screen.getByRole('region', { name: 'Catálogos', hidden: true })).toBeInTheDocument()
+// Los receptores viven en la pestaña «Casos».
+const pestanaCasos = { searchParams: Promise.resolve({ seccion: 'casos' }) }
 
 describe('Catálogos: receptores de casos', () => {
   it('el super admin activo ve la sección con la lista, los candidatos y las empresas de su ámbito', async () => {
-    render(await CatalogosPage())
+    render(await CatalogosPage(pestanaCasos))
     expect(m.esSuperAdminActivo).toHaveBeenCalledWith('super@mpl.hn')
     expect(m.getReceptores).toHaveBeenCalledWith(AMBITO)
     expect(m.getCandidatosReceptor).toHaveBeenCalledWith(AMBITO, 'super@mpl.hn')
@@ -112,7 +115,7 @@ describe('Catálogos: receptores de casos', () => {
 
   it('si una lectura falla, el super admin ve el aviso fijo y Catálogos sigue', async () => {
     m.getCandidatosReceptor.mockRejectedValue(new Error('Failing row contains (ana@mpl.hn)'))
-    render(await CatalogosPage())
+    render(await CatalogosPage(pestanaCasos))
     expect(screen.getByRole('alert')).toHaveTextContent(AVISO)
     expect(document.body).not.toHaveTextContent('ana@mpl.hn')
     expect(screen.queryByRole('region', { name: 'Vista de receptores' })).toBeNull()
@@ -126,5 +129,23 @@ describe('Catálogos: receptores de casos', () => {
     expect(screen.queryByText(/receptores de casos/i)).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
     catalogosSigue()
+  })
+})
+
+describe('Catálogos: las pestañas', () => {
+  it('el super admin tiene la pestaña Casos; quien no lo es, no', async () => {
+    const { unmount } = render(await CatalogosPage())
+    expect(screen.getByRole('button', { name: 'Casos' })).toBeInTheDocument()
+    unmount()
+    m.esSuperAdminActivo.mockResolvedValue(false)
+    render(await CatalogosPage())
+    expect(screen.queryByRole('button', { name: 'Casos' })).toBeNull()
+  })
+
+  it('pedir ?seccion=casos sin ser super admin abre la primera pestaña, no la de casos', async () => {
+    m.esSuperAdminActivo.mockResolvedValue(false)
+    render(await CatalogosPage(pestanaCasos))
+    expect(screen.getByRole('button', { name: 'Estructura' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByRole('region', { name: 'Vista de receptores' })).toBeNull()
   })
 })

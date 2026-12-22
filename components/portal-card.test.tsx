@@ -25,4 +25,29 @@ describe('PortalCard', () => {
     expect(screen.getByText('Próximamente')).toBeInTheDocument()
     expect(screen.queryByText('Abrir')).toBeNull()
   })
+
+  it('sin novedades el círculo del ícono no lleva punto', () => {
+    render(<PortalCard portal={base} />)
+    expect(screen.queryByText(/novedad/)).toBeNull()
+    render(<PortalCard portal={base} novedades={0} />)
+    expect(screen.queryByText(/novedad/)).toBeNull()
+  })
+
+  it('con novedades lleva el punto y avisa cuántas', () => {
+    render(<PortalCard portal={base} novedades={4} />)
+    expect(screen.getByText('4 novedades')).toBeInTheDocument()
+  })
+
+  it('un módulo sin construir no lleva punto aunque se le pasen novedades', () => {
+    render(<PortalCard portal={{ ...base, url: '#' }} novedades={4} />)
+    expect(screen.queryByText(/novedad/)).toBeNull()
+  })
+
+  it('un módulo deshabilitado no es un enlace, dice "Deshabilitado" y no lleva punto de novedad', () => {
+    render(<PortalCard portal={base} deshabilitado novedades={5} />)
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(screen.getByText('Deshabilitado')).toBeInTheDocument()
+    expect(screen.queryByText('Abrir')).toBeNull()
+    expect(screen.queryByText(/novedad/)).toBeNull()
+  })
 })

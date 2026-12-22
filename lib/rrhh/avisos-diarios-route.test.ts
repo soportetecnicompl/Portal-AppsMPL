@@ -6,10 +6,12 @@ const m = vi.hoisted(() => ({
   mezcla: vi.fn(),
   purga: vi.fn(),
   casos: vi.fn(),
+  plazos: vi.fn(),
 }))
 vi.mock('@/lib/rrhh/avisos-server', () => ({
   correrAvisosDeVencimiento: m.vencimientos,
   correrRecordatoriosDeFirma: m.firmas,
+  correrAvisosDePlazoDeProcesos: m.plazos,
 }))
 vi.mock('@/lib/rrhh/pulse/mezcla-server', () => ({ mezclarRondasVencidas: m.mezcla }))
 vi.mock('@/lib/rrhh/notificaciones-server', () => ({ purgarNotificacionesLeidas: m.purga }))
@@ -27,6 +29,7 @@ beforeEach(() => {
   m.mezcla.mockReset().mockResolvedValue({ mezcladas: 3, fallidas: [] })
   m.purga.mockReset().mockResolvedValue({ borradas: 0 })
   m.casos.mockReset().mockResolvedValue({ casos: 2, avisos: 1 })
+  m.plazos.mockReset().mockResolvedValue({ enviados: 0, fallidos: [], yaAvisados: 0, evaluados: 0 })
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 afterEach(() => {
@@ -287,5 +290,31 @@ describe('GET /api/rrhh/avisos-diarios', () => {
     expect(res.status).toBe(500)
     expect(m.casos).toHaveBeenCalledTimes(1)
     expect((await res.json()).casos).toEqual({ casos: 2, avisos: 1 })
+  })
+})
+
+describe('los avisos de plazo de los procesos (sexto paso)', () => {
+  it('corren con el hoy del servidor y para todo el grupo (ámbito null), y van en el cuerpo', async () => {
+    m.plazos.mockResolvedValue({ enviados: 2, fallidos: [], yaAvisados: 1, evaluados: 4 })
+    const res = await llamar('Bearer s3creto')
+    const cuerpo = await res.json()
+    expect(res.status).toBe(200)
+    expect(m.plazos).toHaveBeenCalledWith(cuerpo.hoy, null)
+    expect(cuerpo.plazos).toEqual({ enviados: 2, fallidos: [], yaAvisados: 1, evaluados: 4 })
+  })
+
+  it('si lanzan, la respuesta sigue 200, el cuerpo lleva un texto genérico y el log solo la etapa', async () => {
+    m.plazos.mockRejectedValue(new Error('relation "rrhh_procesos" does not exist'))
+    const res = await llamar('Bearer s3creto')
+    const cuerpo = await res.json()
+    expect(res.status).toBe(200)
+    expect(cuerpo.plazos).toEqual({ error: 'Los avisos de plazo de los procesos fallaron' })
+    expect(cuerpo.vencimientos).toBeDefined()
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain('rrhh_procesos')
+  })
+
+  it('sin el secreto no corren', async () => {
+    await llamar('Bearer otro')
+    expect(m.plazos).not.toHaveBeenCalled()
   })
 })

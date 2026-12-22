@@ -5,13 +5,20 @@ import { getColaborador } from '@/lib/rrhh/queries'
 import { getSaldoParaPantalla } from '@/lib/rrhh/saldo-pantalla'
 import { getMisPendientes } from '@/lib/rrhh/pendientes-server'
 import { proximoVencimiento } from '@/lib/rrhh/saldo'
-import { getAusenciasDelDepartamento, getAusenciasDelRango, getFeriados } from '@/lib/rrhh/solicitudes'
+import { getAusenciasDelDepartamento, getAusenciasDelRango, getFeriados, getSolicitudes } from '@/lib/rrhh/solicitudes'
 import { construirMes, mesDe, rangoVisible } from '@/lib/rrhh/calendario'
 import { antiguedad, diasVacacionesPorAntiguedad, textoAntiguedad } from '@/lib/rrhh/organigrama'
 import { ausentesHoy, proximasSalidas, sumarDias } from '@/lib/rrhh/tablero'
 import { TableroView } from '@/components/rrhh/tablero-view'
-import { MiEspacio } from '@/components/rrhh/mi-espacio'
+import { AccionesInicio } from '@/components/rrhh/acciones-inicio'
+import { PorResolverEquipoView } from '@/components/rrhh/por-resolver-equipo'
+import { contextoDeItems } from '@/lib/rrhh/por-resolver-contexto-server'
+import { accionesDeSolicitudes } from '@/lib/rrhh/permisos-guiado/acciones-server'
+import { porResolverDelEquipo } from '@/lib/rrhh/por-resolver-equipo'
+import { SolicitudesRecientes } from '@/components/rrhh/solicitudes-recientes'
+import { solicitudesRecientes } from '@/lib/rrhh/solicitudes-recientes'
 import { puedePedirTramites } from '@/lib/rrhh/permissions'
+import { fechaLarga, saludoSegunHora } from '@/lib/rrhh/saludo'
 
 /**
  * El tablero: la primera pantalla de quien entra a RRHH sin administrarlo.
@@ -33,7 +40,8 @@ import { puedePedirTramites } from '@/lib/rrhh/permissions'
 const VENTANA_DIAS = 14
 
 export default async function InicioPage() {
-  const { email, perms, alcance, ambito } = await requireRrhhPerms()
+  const ctx = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = ctx
   const hoy = fechaEnHonduras()
 
   const employeeId = await miColaboradorId(email)
@@ -65,7 +73,7 @@ export default async function InicioPage() {
   // en el mes siguiente, y acotarla al mes la escondería justo los últimos días de cada mes.
   const hasta = sumarDias(hoy, VENTANA_DIAS) > visible.hasta ? sumarDias(hoy, VENTANA_DIAS) : visible.hasta
 
-  const [yo, saldo, pendientes, ausencias, feriados] = await Promise.all([
+  const [yo, saldo, pendientes, ausencias, feriados, misSolicitudes] = await Promise.all([
     getColaborador(ambito, alcance, employeeId),
     // No lanza: si el saldo no se pudo calcular, la tarjeta lo dice y el resto del tablero sigue.
     getSaldoParaPantalla(ambito, alcance, employeeId, hoy),
@@ -76,7 +84,21 @@ export default async function InicioPage() {
       ? getAusenciasDelDepartamento(ambito, employeeId, visible.desde, hasta)
       : getAusenciasDelRango(ambito, alcance, visible.desde, hasta),
     getFeriados(),
+    // Solo las MÍAS, aunque el alcance deje ver más: esta lista es "lo que yo pedí".
+    getSolicitudes(ambito, alcance, { employeeId }),
   ])
+
+  // La franja de la jefatura: solo quien aprueba y su alcance es un equipo. RRHH (alcance «todos») tiene
+  // su propia bandeja; un colaborador no aprueba nada.
+  const equipo = perms.canApprove && alcance.tipo === 'equipo'
+    ? await getSolicitudes(ambito, alcance, { estado: 'pendiente' })
+    : null
+  const accionesEquipo = equipo ? await accionesDeSolicitudes(ctx, equipo, hoy) : null
+  const porResolver = equipo && accionesEquipo
+    ? porResolverDelEquipo(equipo, accionesEquipo.porId, hoy)
+    : null
+
+  const contextoEquipo = porResolver ? await contextoDeItems({ ambito, alcance }, porResolver.items, hoy) : {}
 
   const anios = antiguedad(yo?.start_date, hoy)
   const semanas = construirMes(mes, ausencias, { feriados: feriados.fechas, hoy })
@@ -85,15 +107,21 @@ export default async function InicioPage() {
     <div className="p-6 space-y-5">
       <header>
         <h1 className="text-title text-brand-100">
-          Hola{yo ? `, ${yo.first_name}` : ''}
+          {saludoSegunHora()}{yo ? `, ${yo.first_name}` : ''}
         </h1>
         <p className="text-sm text-ink-60 mt-1">
+          <span className="capitalize">{fechaLarga()}</span>
+          {anios && ' · '}
           {anios && `${textoAntiguedad(anios)} en la empresa · `}
           {anios && `${diasVacacionesPorAntiguedad(anios.anios + 1)} días al cumplir el próximo año`}
         </p>
       </header>
 
-      <MiEspacio
+      {porResolver && accionesEquipo && (
+        <PorResolverEquipoView datos={porResolver} acciones={accionesEquipo.porId} contexto={contextoEquipo} />
+      )}
+
+      <AccionesInicio
         puedeReportarIncapacidad={!perms.canEdit}
         puedeTramites={puedePedirTramites(perms.role)}
       />
@@ -111,6 +139,8 @@ export default async function InicioPage() {
         mes={mes}
         hoy={hoy}
       />
+
+      <SolicitudesRecientes solicitudes={solicitudesRecientes(misSolicitudes)} />
     </div>
   )
 }

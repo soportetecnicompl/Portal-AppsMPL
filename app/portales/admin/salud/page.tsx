@@ -41,7 +41,7 @@ export default function AdminSaludPage() {
           </p>
           <ul className="mt-2 space-y-1">
             {faltanReclamables.map(({ variable }) => (
-              <li key={variable.nombre} className="text-sm text-ink-70">
+              <li key={variable.nombre} className="text-sm text-ink-60">
                 <span className="font-mono text-xs">{variable.nombre}</span> — {variable.rompe}
               </li>
             ))}
@@ -53,9 +53,9 @@ export default function AdminSaludPage() {
         <table className="w-full text-sm">
           <thead className="bg-page text-left">
             <tr>
-              <th className="px-4 py-2 font-semibold text-ink-70">Variable</th>
-              <th className="px-4 py-2 font-semibold text-ink-70 w-28">Estado</th>
-              <th className="px-4 py-2 font-semibold text-ink-70">Qué se rompe si falta</th>
+              <th className="px-4 py-2 font-semibold text-ink-60">Variable</th>
+              <th className="px-4 py-2 font-semibold text-ink-60 w-28">Estado</th>
+              <th className="px-4 py-2 font-semibold text-ink-60">Qué se rompe si falta</th>
             </tr>
           </thead>
           <tbody>
@@ -80,7 +80,7 @@ export default function AdminSaludPage() {
                     </span>
                   )}
                 </td>
-                <td className="px-4 py-2.5 text-xs text-ink-70">{variable.rompe}</td>
+                <td className="px-4 py-2.5 text-xs text-ink-60">{variable.rompe}</td>
               </tr>
             ))}
           </tbody>

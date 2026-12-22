@@ -1,17 +1,8 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { FranjaEmpresa } from './franja-empresa'
 import { ambitoUna, ambitoVarias } from '@/lib/empresas/ambito'
-
-vi.mock('@/lib/empresas/actions', () => ({ cambiarEmpresaActiva: vi.fn() }))
-
-const empresas = [
-  { id: 'e-mpl', nombre: 'MPL Asesores', codigo: 'MPL' },
-  { id: 'e-aisa', nombre: 'AISA Asistencias', codigo: 'AISA' },
-].map(e => ({
-  ...e, razon_social: '', rtn: '', es_principal: false, activo: true, created_at: '', updated_at: '',
-}))
 
 const AVISO = /Consolidado del grupo: solo lectura/
 
@@ -20,8 +11,6 @@ describe('FranjaEmpresa en el celular', () => {
     render(
       <FranjaEmpresa
         ambito={ambitoVarias(['e-mpl', 'e-aisa'])}
-        empresas={empresas}
-        puedeVerConsolidado
         modulo="Recursos Humanos"
       />,
     )
@@ -33,8 +22,6 @@ describe('FranjaEmpresa en el celular', () => {
     const { container } = render(
       <FranjaEmpresa
         ambito={ambitoVarias(['e-mpl', 'e-aisa'])}
-        empresas={empresas}
-        puedeVerConsolidado
         modulo="Recursos Humanos"
       />,
     )
@@ -43,7 +30,7 @@ describe('FranjaEmpresa en el celular', () => {
 
   it('con una sola empresa no hay aviso de consolidado', () => {
     render(
-      <FranjaEmpresa ambito={ambitoUna('e-mpl')} empresas={empresas} puedeVerConsolidado={false} modulo="Recursos Humanos" />,
+      <FranjaEmpresa ambito={ambitoUna('e-mpl')} modulo="Recursos Humanos" />,
     )
     expect(screen.queryByText(AVISO)).toBeNull()
   })
@@ -52,8 +39,6 @@ describe('FranjaEmpresa en el celular', () => {
     render(
       <FranjaEmpresa
         ambito={ambitoVarias(['e-mpl', 'e-aisa'])}
-        empresas={empresas}
-        puedeVerConsolidado
         modulo="Recursos Humanos"
         etiquetaRol="Jefatura"
         detalle=" · tu equipo"
@@ -61,5 +46,15 @@ describe('FranjaEmpresa en el celular', () => {
     )
     expect(screen.getByText('Jefatura')).toBeInTheDocument()
     expect(screen.getByText(AVISO)).toBeInTheDocument()
+  })
+
+  it('sin rol ni consolidado no pinta franja: el nombre de la empresa vive en la barra superior', () => {
+    const { container } = render(<FranjaEmpresa ambito={ambitoUna('e-mpl')} modulo="IT Manager" />)
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('la franja ya no trae el selector: es la píldora de la barra superior', () => {
+    render(<FranjaEmpresa ambito={ambitoVarias(['e-mpl', 'e-aisa'])} modulo="IT Manager" />)
+    expect(screen.queryByRole('combobox')).toBeNull()
   })
 })
