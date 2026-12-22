@@ -11,6 +11,14 @@ const codigo = z
   .transform(normalizarCodigo)
   .refine(c => c.length <= 8, 'El código no puede pasar de 8 caracteres')
 
+const correo = z
+  .string()
+  .trim()
+  .max(120)
+  .refine(c => c === '' || z.email().safeParse(c).success, 'El correo de la empresa no es válido')
+const corto = z.string().trim().max(120)
+const direccion = z.string().trim().max(300)
+
 /**
  * Alta de empresa.
  *
@@ -24,6 +32,13 @@ export const empresaCrearSchema = z.object({
   rtn: z.string().trim().max(40).default(''),
   codigo: codigo.default(''),
   activo: z.boolean().default(true),
+  direccion: direccion.default(''),
+  ciudad: corto.default(''),
+  telefono: corto.default(''),
+  correo: correo.default(''),
+  representante_nombre: corto.default(''),
+  representante_identidad: corto.default(''),
+  representante_cargo: corto.default(''),
 })
 
 /**
@@ -39,4 +54,11 @@ export const empresaEditarSchema = z.object({
   razon_social: z.string().trim().max(200).optional(),
   rtn: z.string().trim().max(40).optional(),
   codigo: codigo.optional(),
+  direccion: direccion.optional(),
+  ciudad: corto.optional(),
+  telefono: corto.optional(),
+  correo: correo.optional(),
+  representante_nombre: corto.optional(),
+  representante_identidad: corto.optional(),
+  representante_cargo: corto.optional(),
 })

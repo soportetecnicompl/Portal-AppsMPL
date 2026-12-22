@@ -18,5 +18,19 @@ export interface Empresa {
   updated_at: string
 }
 
+/**
+ * La empresa con sus datos legales y de contacto. Aparte de `COLUMNAS_EMPRESA` a propósito: esa lista
+ * la lee todo el portal, y estos campos solo los necesita la pantalla de administración.
+ */
+export interface EmpresaCompleta extends Empresa {
+  direccion?: string
+  ciudad?: string
+  telefono?: string
+  correo?: string
+  representante_nombre?: string
+  representante_identidad?: string
+  representante_cargo?: string
+}
+
 export const COLUMNAS_EMPRESA =
   'id,nombre,razon_social,rtn,codigo,es_principal,activo,created_at,updated_at'

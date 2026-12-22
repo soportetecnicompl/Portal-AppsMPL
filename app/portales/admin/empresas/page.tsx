@@ -1,8 +1,8 @@
-import { getEmpresas } from '@/lib/empresas/queries'
+import { getEmpresasParaAdmin } from '@/lib/empresas/queries'
 import { EmpresasView } from '@/components/portal-admin/empresas-view'
 
 export default async function AdminEmpresasPage() {
-  const empresas = await getEmpresas({ incluirInactivas: true })
+  const empresas = await getEmpresasParaAdmin()
   const activas = empresas.filter(e => e.activo).length
 
   return (
