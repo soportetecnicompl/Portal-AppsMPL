@@ -99,7 +99,7 @@ function Ficha({ seleccionada, onClick, etiquetaAccesible, numero, children, gri
       className={`inline-flex items-center gap-2 min-h-11 md:min-h-0 px-3 py-2 rounded-md border text-sm text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
         seleccionada
           ? 'bg-brand-100 text-ink-0 border-brand-100'
-          : gris ? 'bg-ink-10 text-ink-60 border-ink-20 hover:bg-ink-20' : 'bg-ink-0 text-brand-100 border-brand-20 hover:bg-brand-10'
+          : gris ? 'bg-ink-10 text-ink-60 border-ink-40/30 hover:bg-ink-40/20' : 'bg-ink-0 text-brand-100 border-brand-20 hover:bg-brand-10'
       }`}
     >
       {numero !== undefined && (
@@ -160,7 +160,7 @@ function TarjetaPregunta({ p, indice, total, r, editable, deLaPersona, onValor, 
             <textarea
               aria-label={`Tu respuesta a: ${p.texto}`} value={comentario} maxLength={COMENTARIO_MAX} rows={4}
               onChange={e => onTexto(e.target.value)} onBlur={onSalir}
-              className="w-full rounded-md border border-brand-20 bg-ink-0 px-3 py-2 text-sm text-ink-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              className="w-full rounded-md border border-brand-20 bg-ink-0 px-3 py-2 text-base md:text-sm text-ink-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             />
             <div className="flex items-start justify-between gap-2 text-xs text-ink-60">
               <span>{p.obligatoria ? 'Esta pregunta es obligatoria.' : 'Puedes dejarlo en blanco si no tienes nada que agregar.'}</span>
@@ -208,7 +208,7 @@ function CampoNota({ etiqueta, valor, editable, onCambio, onSalir }: {
           {etiqueta}
           <textarea
             value={valor} maxLength={COMENTARIO_MAX} rows={4} onChange={e => onCambio(e.target.value)} onBlur={onSalir}
-            className="mt-1 w-full rounded-md border border-brand-20 bg-ink-0 px-3 py-2 text-sm font-normal text-ink-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            className="mt-1 w-full rounded-md border border-brand-20 bg-ink-0 px-3 py-2 text-base md:text-sm font-normal text-ink-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
           />
         </label>
       ) : (

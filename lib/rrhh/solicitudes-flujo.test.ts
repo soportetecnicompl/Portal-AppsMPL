@@ -34,6 +34,7 @@ vi.mock('./guard', async () => {
     requireRrhhPerms: async () => ({
       email: m.email, perms: buildPerms('jefatura'), alcance: alcanceTodos(), ambito: ambitoUna('emp-mpl'),
     }),
+    miColaboradorId: async () => null,
   }
 })
 vi.mock('./solicitudes', () => ({

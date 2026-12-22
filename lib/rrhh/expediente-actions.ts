@@ -141,7 +141,7 @@ export async function guardarContacto(
     contacto_emergencia_parentesco?: string
   },
 ): Promise<Resultado> {
-  const { email, perms, alcance } = await requireRrhhPerms()
+  const { email, perms, alcance, ambito } = await requireRrhhPerms()
 
   // El alcance PRIMERO, y para todos: sin esto, "es mi expediente" sería la única barrera y un
   // employeeId ajeno pasaría a la comprobación de permisos con la puerta ya abierta.
@@ -156,6 +156,15 @@ export async function guardarContacto(
     return {
       error: 'Sólo el propio colaborador o Recursos Humanos pueden cambiar estos datos de contacto',
     }
+  }
+
+  // Y el ÁMBITO, que `alcanzaA` no corta: con alcance 'todos' pasa el id de cualquiera, también el de
+  // alguien de otra empresa, y `rrhh_expediente` no tiene `empresa_id` que lo frene. Sin esta lectura
+  // un admin de RRHH de una empresa escribía el teléfono y la dirección de personas de otra. El
+  // propio colaborador no pasa por aquí: su expediente es suyo sin importar qué empresa mire.
+  if (!esPropio) {
+    const empresa = await empresaDelColaborador(clienteConAmbito(ambito), employeeId)
+    if (!empresa.ok) return { error: 'Ese colaborador está fuera de tu alcance' }
   }
 
   const saneado = sanearContacto(datos)
@@ -459,11 +468,11 @@ export async function asignarJefe(
 
   // Las dos personas de la operación, en una sola lectura acotada por ámbito.
   const { data: personas, error: errorPersonas } = await db
-    .tabla('employees', 'id,empresa_id,jefe_id')
+    .tabla('employees', 'id,empresa_id,jefe_id,status')
     .in('id', jefeId ? [employeeId, jefeId] : [employeeId])
   if (errorPersonas) return { error: `No se pudo leer el padrón: ${errorPersonas.message}` }
 
-  type FilaPersona = { id: string; empresa_id: string | null; jefe_id: string | null }
+  type FilaPersona = { id: string; empresa_id: string | null; jefe_id: string | null; status?: string }
   const filas = (personas ?? []) as unknown as FilaPersona[]
   const colaborador = filas.find(f => f.id === employeeId)
   if (!colaborador) return { error: 'Ese colaborador no existe o está fuera de tu ámbito' }
@@ -471,6 +480,10 @@ export async function asignarJefe(
   if (jefeId) {
     const jefe = filas.find(f => f.id === jefeId)
     if (!jefe) return { error: 'Esa jefatura no existe o está fuera de tu ámbito' }
+    // Una persona dada de baja no puede quedar al mando de nadie: su equipo se vería huérfano.
+    if (jefe.status !== undefined && jefe.status !== 'active') {
+      return { error: 'Esa persona está dada de baja: no puede ser jefatura' }
+    }
     if (jefe.empresa_id !== colaborador.empresa_id) {
       return {
         error: 'Una jefatura tiene que ser de la misma empresa que su equipo. Si la persona se ' +

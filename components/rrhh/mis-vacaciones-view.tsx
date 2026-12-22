@@ -11,6 +11,10 @@ import { LibroMayorSaldo } from '@/components/rrhh/libro-mayor-saldo'
 import { CancelarSolicitud } from '@/components/rrhh/permisos/cancelar-solicitud'
 import { EtiquetaSueldo } from '@/components/rrhh/permisos/etiqueta-sueldo'
 import { clasesBoton } from '@/components/ui/button'
+import { SeguimientoSolicitud } from '@/components/rrhh/seguimiento-solicitud'
+
+/** Las dos vistas de la pantalla. Van en la URL (`?vista=saldo`) para que se puedan enlazar y para no hidratar nada. */
+export type VistaMisVacaciones = 'solicitudes' | 'saldo'
 
 interface Props {
   miEmail: string
@@ -27,6 +31,8 @@ interface Props {
    * las acciones; una que no está no muestra el botón.
    */
   cancelables?: Record<string, 1 | 2>
+  /** Qué pestaña se muestra. Sin ella, "Mis solicitudes". */
+  vista?: VistaMisVacaciones
 }
 
 /**
@@ -39,6 +45,7 @@ interface Props {
  */
 export function MisVacacionesView({
   miEmail, comentarios, saldo, vencimiento, solicitudes, directas, startDate, cancelables = {},
+  vista = 'solicitudes',
 }: Props) {
   // El saldo y lo que depende de él van en su propio bloque: si no se pudo calcular, el error se acota ahí
   // y el resto de la pantalla (pedir, el historial, las ausencias de RRHH) sigue viva.
@@ -46,14 +53,10 @@ export function MisVacacionesView({
 
   return (
     <div className="space-y-4">
-      {saldo === null
-        ? <SaldoNoCalculado />
-        : <BloqueSaldo saldo={saldo} vencimiento={vencimiento} startDate={startDate} />}
-
       <div className="flex flex-wrap items-center gap-3">
         <Link href="/portales/rrhh/mis-vacaciones/nueva"
               className={clasesBoton({ tamano: 'tactil' })}>
-          <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden /> Nueva solicitud
+          <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden /> Pedir vacaciones o permiso
         </Link>
         <Link href="/portales/rrhh/vacaciones/calendario"
               className="inline-flex items-center min-h-11 text-sm font-medium text-brand-100 hover:text-brand-hover underline decoration-brand-30">
@@ -61,6 +64,18 @@ export function MisVacacionesView({
         </Link>
       </div>
 
+      <nav aria-label="Vistas" className="flex gap-1 border-b border-brand-10">
+        <PestanaVista href="/portales/rrhh/mis-vacaciones" activa={vista === 'solicitudes'}>Mis solicitudes</PestanaVista>
+        <PestanaVista href="/portales/rrhh/mis-vacaciones?vista=saldo" activa={vista === 'saldo'}>Mi saldo y mi historial</PestanaVista>
+      </nav>
+
+      {vista === 'saldo' && (
+        saldo === null
+          ? <SaldoNoCalculado />
+          : <BloqueSaldo saldo={saldo} vencimiento={vencimiento} startDate={startDate} />
+      )}
+
+      {vista === 'solicitudes' && (<>
       <section className="bg-ink-0 border border-brand-10 rounded-md">
         <header className="px-4 py-3 border-b border-brand-10">
           <h2 className="text-xs font-semibold uppercase tracking-wide text-brand-60">
@@ -117,6 +132,7 @@ export function MisVacacionesView({
                   </span>
                   {viaCancelar && <CancelarSolicitud solicitudId={sol.id} flujo={viaCancelar} />}
                   </div>
+                  <div className="mt-2"><SeguimientoSolicitud estado={sol.estado} /></div>
                   {/*
                     El hilo de la conversación, acá también. Es donde el colaborador entra a ver en
                     qué va lo que pidió: si la respuesta de su jefatura vive sólo en la bandeja de
@@ -172,7 +188,18 @@ export function MisVacacionesView({
           No hay ausencias registradas a tu nombre.
         </p>
       )}
+      </>)}
     </div>
+  )
+}
+
+function PestanaVista({ href, activa, children }: { href: string; activa: boolean; children: React.ReactNode }) {
+  return (
+    <Link href={href} aria-current={activa ? 'page' : undefined}
+          className={`min-h-11 inline-flex items-center px-4 text-sm font-semibold border-b-2 -mb-px transition-colors ${
+            activa ? 'border-accent text-brand-100' : 'border-transparent text-ink-60 hover:text-brand-100'}`}>
+      {children}
+    </Link>
   )
 }
 

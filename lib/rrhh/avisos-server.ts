@@ -10,11 +10,16 @@ import { getSaldosDelPadron } from './saldo-server'
 import { proximoVencimiento, type Saldo } from './saldo'
 import { registrarFallo, type ClaseFalloAviso } from './registro-avisos'
 import { leerPaginado } from './paginar'
+import { alcanceTodos } from './alcance'
+import { getProcesos } from './procesos-server'
+import type { Carril } from './procesos'
 import { EVALUACIONES_ANTERIORES_SOLO_LECTURA } from './desempeno'
 import {
+  avisosDeProceso, claveAvisoProceso, correoDeAvisoProceso, destinatariosDeCarril,
   correoDeAviso, correoDeEvaluacion, correoDeFirmaPendiente, correoDeOnboarding,
   evaluacionesPorRecordar, repartirAvisos,
   type Aviso, type EvaluacionParaAvisar, type Omitido, type PersonaConVencimiento,
+  type TipoAvisoProceso, type UsuarioConAcceso,
 } from './avisos'
 
 /**
@@ -565,4 +570,169 @@ export async function correrRecordatoriosDeFirma(
   }
 
   return { enviados, fallidos, omitidos, evaluados: enviadas.length }
+}
+
+// ── Avisos de plazo de los procesos de ingreso ──────────────────────────────────
+//
+// Van a un CARRIL (todas las personas con ese rol en la empresa del proceso), por correo: es el único
+// canal que existe para IT, que no ve la campana de RRHH (`rrhh_notificaciones` es del portal de RRHH
+// y su CHECK de tipos no incluye estos). Los correos no salen hasta verificar el dominio en Resend
+// (pendiente a propósito); la lógica y la reserva diaria funcionan igual.
+
+const PORTAL_DEL_CARRIL: Record<Carril, string> = { rrhh: 'rrhh', it: 'it-manager' }
+
+/**
+ * Las personas con acceso al portal de un carril, más los super admin (que entran a todo).
+ * Lanza si una lectura falla: una lista incompleta dejaría a un carril sin su aviso sin que se note.
+ */
+async function getUsuariosConAcceso(carril: Carril): Promise<UsuarioConAcceso[]> {
+  const sb = getSupabase()
+  const [accesos, usuarios, empresas] = await Promise.all([
+    sb.from('user_portal_access').select('user_id,role').eq('portal_id', PORTAL_DEL_CARRIL[carril]),
+    sb.from('portal_users').select('id,email,active,is_super_admin'),
+    sb.from('user_empresa_access').select('user_id,empresa_id'),
+  ])
+  for (const [nombre, r] of [
+    ['los accesos al portal', accesos], ['los usuarios del portal', usuarios], ['los accesos a empresas', empresas],
+  ] as const) {
+    if (r.error) throw new Error(`No se pudieron leer ${nombre}: ${r.error.message}`)
+  }
+
+  const rolDe = new Map(
+    ((accesos.data ?? []) as unknown as { user_id: string; role: string | null }[]).map(a => [a.user_id, a.role]),
+  )
+  const empresasDe = new Map<string, string[]>()
+  for (const f of (empresas.data ?? []) as unknown as { user_id: string; empresa_id: string }[]) {
+    empresasDe.set(f.user_id, [...(empresasDe.get(f.user_id) ?? []), f.empresa_id])
+  }
+  type U = { id: string; email: string | null; active: boolean; is_super_admin: boolean }
+  return ((usuarios.data ?? []) as unknown as U[]).map(u => ({
+    email: u.email ?? '',
+    activo: u.active,
+    superAdmin: u.is_super_admin,
+    rol: rolDe.get(u.id) ?? null,
+    empresas: empresasDe.get(u.id) ?? [],
+  }))
+}
+
+async function correosDelCarril(carril: Carril, empresaId: string): Promise<string[]> {
+  return destinatariosDeCarril(await getUsuariosConAcceso(carril), carril, empresaId)
+}
+
+/**
+ * Le avisa a IT que un onboarding empezó o cambió de fecha.
+ *
+ * Best-effort y NUNCA lanza: el proceso y su fecha ya quedaron guardados, y un correo que no sale no
+ * puede deshacerlos. Devuelve el error para que quien llama pueda decirlo; sin reserva diaria, porque
+ * cada cambio de fecha es un hecho nuevo y no un recordatorio periódico.
+ */
+export async function avisarFechaDeProcesoAIt(datos: {
+  empresaId: string
+  colaborador: string
+  fechaObjetivo: string | null
+}): Promise<{ enviados: number } | { error: string }> {
+  try {
+    const destinatarios = await correosDelCarril('it', datos.empresaId)
+    if (destinatarios.length === 0) return { enviados: 0 }
+    const contenido = correoDeAvisoProceso(
+      { tipo: 'proceso_fecha_cambiada', carril: 'it' },
+      { colaborador: datos.colaborador, fechaObjetivo: datos.fechaObjetivo, diasRestantes: null, faltan: 0 },
+      urlDelPortal(),
+    )
+    let enviados = 0
+    const errores: string[] = []
+    for (const to of destinatarios) {
+      const envio = await enviarCorreo({ to, subject: contenido.asunto, html: contenido.html, text: contenido.texto })
+      if ('error' in envio) errores.push(envio.error)
+      else enviados++
+    }
+    if (enviados === 0 && errores.length > 0) return { error: errores.join(' · ') }
+    return { enviados }
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : 'No se pudo avisar a IT del cambio de fecha' }
+  }
+}
+
+export interface ResultadoAvisosDeProcesos {
+  /** Avisos de carril que salieron (un aviso = un carril, aunque lleguen a varias personas). */
+  enviados: number
+  /** Los que fallaron, sin nombres ni correos: son datos del log del cron. */
+  fallidos: { tipo: TipoAvisoProceso; carril: Carril; clase: ClaseFalloAviso | 'sin-destinatarios' }[]
+  /** Ya reservados hoy (otra corrida o un reintento). */
+  yaAvisados: number
+  /** Procesos de ingreso abiertos que se evaluaron. */
+  evaluados: number
+}
+
+/**
+ * Los avisos diarios de plazo de los procesos de ingreso abiertos.
+ *
+ * Qué avisar lo decide `avisosDeProceso` (puro). Acá está el IO: leer los procesos, reservar la
+ * clave del día (`proceso:<id>:<tipo>:<carril>:<hoy>`) ANTES de enviar y liberarla si el envío falla,
+ * igual que los demás avisos, así que correr el job dos veces el mismo día no repite ningún correo.
+ * Solo onboardings: los nombres de los avisos son de ingreso.
+ *
+ * `ambito` es `null` solo para el cron (ver `ambitoDeLaCorrida`). Lanza si no se pueden leer los
+ * procesos: en el cron eso se tiene que ver.
+ */
+export async function correrAvisosDePlazoDeProcesos(
+  hoy: string,
+  ambito: Ambito | null,
+): Promise<ResultadoAvisosDeProcesos> {
+  const delaCorrida = await ambitoDeLaCorrida(ambito)
+  const db = clienteConAmbito(delaCorrida)
+  // Job del sistema, sin sesión: ve todos los procesos del ámbito de la corrida.
+  const procesos = (await getProcesos(alcanceTodos(), delaCorrida, hoy, { abiertos: true }))
+    .filter(p => p.tipo === 'onboarding')
+
+  const resultado: ResultadoAvisosDeProcesos = { enviados: 0, fallidos: [], yaAvisados: 0, evaluados: procesos.length }
+  const urlPortal = urlDelPortal()
+  const correosPorCarril = new Map<string, string[]>()
+
+  for (const p of procesos) {
+    for (const aviso of avisosDeProceso(p)) {
+      const falla = (clase: ClaseFalloAviso | 'sin-destinatarios') =>
+        resultado.fallidos.push({ tipo: aviso.tipo, carril: aviso.carril, clase })
+
+      const llave = `${p.empresa_id}:${aviso.carril}`
+      let correos = correosPorCarril.get(llave)
+      if (!correos) {
+        try {
+          correos = await correosDelCarril(aviso.carril, p.empresa_id)
+        } catch {
+          registrarFallo('corrida')
+          falla('envio')
+          continue
+        }
+        correosPorCarril.set(llave, correos)
+      }
+      // Sin nadie a quien avisar no se reserva: cuando alguien tenga el rol, el próximo día avisa.
+      if (correos.length === 0) { falla('sin-destinatarios'); continue }
+
+      const clave = claveAvisoProceso(p.id, aviso.tipo, aviso.carril, hoy)
+      const reserva = await reservarClave(db, clave, p.employee_id, p.empresa_id, `carril:${aviso.carril}`)
+      if (reserva === 'duplicada') { resultado.yaAvisados++; continue }
+      if (reserva === 'fallo') { falla('reserva'); continue }
+
+      const contenido = correoDeAvisoProceso(
+        aviso,
+        { colaborador: p.colaborador, fechaObjetivo: p.fecha_objetivo, diasRestantes: p.diasRestantes, faltan: p.faltan[aviso.carril] },
+        urlPortal,
+      )
+      let salio = 0
+      for (const to of correos) {
+        const envio = await enviarCorreo({ to, subject: contenido.asunto, html: contenido.html, text: contenido.texto })
+        if (!('error' in envio)) salio++
+      }
+      if (salio === 0) {
+        await liberar(db, clave)
+        falla('envio')
+        continue
+      }
+      await confirmar(db, clave)
+      resultado.enviados++
+    }
+  }
+
+  return resultado
 }

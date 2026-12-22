@@ -2,9 +2,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { CircleCheck, Eye, FilePlus2, Plus, Save, TriangleAlert } from 'lucide-react'
+import { CircleCheck, Eye, FilePlus2, Plus, Save, Send, TriangleAlert } from 'lucide-react'
 import { crearPlantillaLibre, guardarVersionTexto, vistaPreviaTexto } from '@/lib/plantillas/actions'
 import type { PlantillaTexto } from '@/lib/plantillas/server'
+import type { PersonaAplicable } from '@/lib/plantillas/aplicar-server'
+import { AplicarPlantilla } from './aplicar-plantilla'
 import { MAX_TITULO, marcadoresDe, validarTexto } from '@/lib/plantillas/texto'
 import { Button } from '@/components/ui/button'
 import { EstadoVacio } from '@/components/ui/estado-vacio'
@@ -22,7 +24,13 @@ const CLASE_CAMPO =
  * y las acciones del servidor (`validarTexto` se repite aquí solo para avisar mientras se escribe).
  * Cada acción puede lanzar, así que todas van en try/catch y el error sale en un `role="alert"`.
  */
-export function EditorPlantillas({ plantillas }: { plantillas: PlantillaTexto[] }) {
+export function EditorPlantillas({
+  plantillas, personas,
+}: {
+  plantillas: PlantillaTexto[]
+  /** Las personas a quienes se puede pedir firma; sin ellas (o con error al leerlas) no hay botón «Aplicar». */
+  personas?: PersonaAplicable[] | null
+}) {
   const [seleccion, setSeleccion] = useState<string | null>(plantillas[0]?.codigo ?? null)
   const [creando, setCreando] = useState(false)
   const actual = plantillas.find(p => p.codigo === seleccion) ?? plantillas[0] ?? null
@@ -76,7 +84,7 @@ export function EditorPlantillas({ plantillas }: { plantillas: PlantillaTexto[] 
               onCreada={codigo => { setSeleccion(codigo); setCreando(false) }}
             />
           ) : actual ? (
-            <Editor key={actual.codigo} plantilla={actual} />
+            <Editor key={actual.codigo} plantilla={actual} personas={personas ?? null} />
           ) : (
             <EstadoVacio icono={FilePlus2} titulo="No hay plantillas"
               texto="Crea la primera con «Nueva plantilla de texto»." />
@@ -159,8 +167,10 @@ function Aviso({ msg, ok }: { msg: string; ok: boolean }) {
   )
 }
 
-function Editor({ plantilla }: { plantilla: PlantillaTexto }) {
+function Editor({ plantilla, personas }: { plantilla: PlantillaTexto; personas: PersonaAplicable[] | null }) {
   const router = useRouter()
+  const [aplicando, setAplicando] = useState(false)
+  const puedeAplicar = personas !== null && !plantilla.deSistema && plantilla.version > 0
   const [titulo, setTitulo] = useState(plantilla.titulo)
   const [texto, setTexto] = useState(plantilla.texto)
   // Lo último guardado: el texto «sin cambios» se compara contra esto, no contra las props, que se
@@ -237,8 +247,25 @@ function Editor({ plantilla }: { plantilla: PlantillaTexto }) {
           icono={<Save className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />}>
           Guardar nueva versión
         </Button>
+        {puedeAplicar && (
+          <Button variante="secundario" tamano="tactil" onClick={() => setAplicando(true)} disabled={aplicando}
+            icono={<Send className="w-3.5 h-3.5" strokeWidth={2} aria-hidden />}>
+            Aplicar
+          </Button>
+        )}
         {sinCambios && errores.length === 0 && <span className="text-xs text-ink-60">No hay cambios por guardar.</span>}
       </div>
+      {puedeAplicar && aplicando && (
+        <>
+          {!sinCambios && (
+            <p className="text-xs text-ink-60">
+              Se aplica la última versión guardada (versión {plantilla.version}), no los cambios sin guardar.
+            </p>
+          )}
+          <AplicarPlantilla origen={{ tipo: 'texto', codigo: plantilla.codigo }} nombre={plantilla.titulo}
+            personas={personas!} onCerrar={() => setAplicando(false)} />
+        </>
+      )}
 
       {pdfUrl && (
         <iframe src={pdfUrl} title={`Vista previa de ${titulo}`}

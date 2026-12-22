@@ -3,9 +3,14 @@ import { ArrowRight } from "lucide-react"
 import type { Portal } from "@/lib/portales"
 import { PortalIcon } from "@/components/portal-icon"
 import { Insignia } from "@/components/ui/insignia"
+import { PuntoNovedad } from "@/components/ui/punto-novedad"
 
 interface PortalCardProps {
   portal: Portal
+  /** Cuántas novedades tiene el módulo. El punto del ícono solo se pinta si hay (>0). */
+  novedades?: number
+  /** El módulo está deshabilitado desde Administración → Módulos: se ve apagado y no abre. */
+  deshabilitado?: boolean
 }
 
 /**
@@ -13,11 +18,11 @@ interface PortalCardProps {
  * ve la tarjeta (ver `portalesRaizVisibles` / `portalesDeSegurosVisibles`), así
  * que aquí el único estado apagado es el de un módulo todavía sin construir.
  *
- * El ícono va dentro de un círculo azul claro con un punto de acento sobre el borde: es el
- * círculo de la marca MPL (anillo y punto), el mismo recurso del isotipo.
+ * El ícono va dentro de un círculo azul claro. El punto de acento sobre su borde NO es adorno: es
+ * un aviso de novedades y solo aparece cuando las hay (prop `novedades`).
  */
-export function PortalCard({ portal }: PortalCardProps) {
-  const isAvailable = portal.url !== "#"
+export function PortalCard({ portal, novedades = 0, deshabilitado = false }: PortalCardProps) {
+  const isAvailable = portal.url !== "#" && !deshabilitado
 
   const content = (
     <>
@@ -28,14 +33,12 @@ export function PortalCard({ portal }: PortalCardProps) {
           }`}
         >
           <PortalIcon name={portal.icon} className="w-6 h-6" strokeWidth={1.75} />
-          {isAvailable && (
-            <span className="absolute top-0.5 right-1 w-2.5 h-2.5 rounded-full bg-accent" aria-hidden />
-          )}
+          {isAvailable && <PuntoNovedad novedades={novedades} className="top-0 right-0.5 w-3 h-3" />}
         </span>
         {isAvailable ? (
           <Insignia variante="neutro">{portal.categoria}</Insignia>
         ) : (
-          <Insignia variante="neutro" className="text-ink-40">Próximamente</Insignia>
+          <Insignia variante="neutro" className="text-ink-40">{deshabilitado ? "Deshabilitado" : "Próximamente"}</Insignia>
         )}
       </div>
 

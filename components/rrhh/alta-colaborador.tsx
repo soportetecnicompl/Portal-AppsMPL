@@ -29,6 +29,8 @@ const TIPOS_CONTRATO = [
 ] as const
 
 interface Props {
+  /** Abre el formulario al entrar (el botón «Nuevo ingreso» de Ingresos y salidas lo pide con `?nuevo=1`). */
+  abiertoInicial?: boolean
   /**
    * El NOMBRE de la empresa donde va a quedar la persona, o `null` si quien mira está en el
    * consolidado. No es una lista para elegir: es el dato que decide el ámbito, mostrado.
@@ -64,10 +66,10 @@ const VACIO: Partial<DatosAlta> = {
  * decir nada. Un dato silenciosamente equivocado es peor que uno que no se puede tocar, así que
  * ahora se muestra como texto el lugar donde la persona va a quedar.
  */
-export function AltaColaborador({ empresaActiva, departamentos, puestos, jefaturas, hoy }: Props) {
+export function AltaColaborador({ empresaActiva, departamentos, puestos, jefaturas, hoy, abiertoInicial = false }: Props) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
-  const [abierto, setAbierto] = useState(false)
+  const [abierto, setAbierto] = useState(abiertoInicial)
   const [datos, setDatos] = useState<Partial<DatosAlta>>(VACIO)
   const [conOnboarding, setConOnboarding] = useState(true)
   const [aviso, setAviso] = useState<{ msg: string; ok: boolean; ficha?: string } | null>(null)
@@ -100,7 +102,7 @@ export function AltaColaborador({ empresaActiva, departamentos, puestos, jefatur
       const nombre = `${r.colaborador.first_name} ${r.colaborador.last_name}`
       setAviso({
         msg: conOnboarding
-          ? `${nombre} quedó en el padrón. El proceso de onboarding se inicia desde su ficha.`
+          ? `${nombre} quedó en el padrón. Falta iniciar su onboarding: se hace desde su ficha, donde se pide su correo personal.`
           : `${nombre} quedó en el padrón.`,
         ok: true,
         ficha: r.colaborador.id,
@@ -260,8 +262,9 @@ export function AltaColaborador({ empresaActiva, departamentos, puestos, jefatur
             <input type="checkbox" className="mt-0.5 accent-brand" checked={conOnboarding}
                    onChange={e => setConOnboarding(e.target.checked)} />
             <span className="text-sm text-ink-60 leading-relaxed">
-              <strong className="text-ink-100">Iniciar el proceso de onboarding</strong> — genera la
-              checklist de los dos carriles y la solicitud a IT para equipo y licencias.
+              <strong className="text-ink-100">Recordarme iniciar el onboarding</strong> — el alta solo
+              registra a la persona. El proceso (la checklist de los dos carriles y la solicitud a IT
+              para equipo y licencias) se inicia desde su ficha, donde se pide su correo personal.
               {datos.start_date && !debeIniciarOnboarding(datos.start_date, hoy) && (
                 <span className="block text-xs text-ink-40 mt-0.5">
                   La fecha de ingreso es anterior a hoy, así que viene desmarcada: si estás

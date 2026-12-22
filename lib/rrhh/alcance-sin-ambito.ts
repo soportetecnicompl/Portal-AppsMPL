@@ -303,9 +303,9 @@ export const LECTURAS_SOLO_POR_ALCANCE: readonly LecturaSoloPorAlcance[] = [
     apariciones: 1,
     categoria: 'c',
     porQue:
-      'guardarContacto no destructura `ambito` del guard: toma el employeeId como primer argumento ' +
-      'de la server action y escribe `rrhh_expediente`, que no tiene `empresa_id`. El ' +
-      '`miColaboradorId` solo calcula `esPropio`; no reemplaza al parámetro.',
+      'guardarContacto escribe `rrhh_expediente`, que no tiene `empresa_id`, con el cliente sin ámbito. ' +
+      'La persona SÍ se resuelve por el ámbito antes de escribir (`empresaDelColaborador`) salvo cuando ' +
+      'es el propio colaborador, que edita su expediente sin importar qué empresa mire.',
   },
   {
     ruta: 'lib/rrhh/detalle-server.ts',

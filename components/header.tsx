@@ -17,12 +17,13 @@ import { Migaja } from "@/components/migaja"
  *  - el lanzador de aplicaciones (rejilla): lleva al catálogo de módulos, estilo Odoo;
  *  - el isotipo y el nombre del portal;
  *  - la migaja, derivada de la ruta (`Migaja`);
- *  - a la derecha, quién está dentro y la salida.
+ *  - a la derecha, la empresa activa (`selectorEmpresa`, solo en los módulos que la tienen), quién
+ *    está dentro y la salida.
  *
  * Ocupa todo el ancho (el contenido de cada página se centra o no por su cuenta) y mide 56px, la
  * altura que descuentan los layouts de RRHH e IT Manager con su menú lateral.
  */
-export async function Header() {
+export async function Header({ selectorEmpresa }: { selectorEmpresa?: React.ReactNode } = {}) {
   const session = await auth()
   if (!session?.user) return null
 
@@ -47,8 +48,9 @@ export async function Header() {
           <Migaja />
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
-          <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          {selectorEmpresa}
+          <div className="flex items-center gap-3 shrink-0">
             {image ? (
               <Image
                 src={image}

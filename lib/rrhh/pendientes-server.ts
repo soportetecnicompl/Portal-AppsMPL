@@ -49,6 +49,7 @@ export async function getMisPendientes(
 
   return pendientesDe({
     solicitudes,
+    hoy,
     incapacidades,
     contratos,
     // Sólo las que todavía no envió: una ya enviada no espera nada de la persona.

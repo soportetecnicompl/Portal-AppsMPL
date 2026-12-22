@@ -73,8 +73,11 @@ describe('crearSolicitud y los tipos de los permisos guiados', () => {
     expect(doble.de('rrhh_solicitudes', 'insert')).toEqual([])
   })
 
-  it('la jefatura (canApprove sin canEdit) registra un permiso de OTRA persona de su equipo', async () => {
-    expect(await crearSolicitud(datos('permiso_con_sueldo'))).toEqual({ ok: true, id: T1 })
+  // Subir el permiso de otra persona es de RRHH: la jefatura pide el suyo por «Nueva solicitud».
+  it('la jefatura (canApprove sin canEdit) NO registra un permiso de OTRA persona de su equipo', async () => {
+    const r = await crearSolicitud(datos('permiso_con_sueldo'))
+    expect(!r.ok && r.error).toContain('Nueva solicitud')
+    expect(doble.de('rrhh_solicitudes', 'insert')).toEqual([])
   })
 
   it('la jefatura no se registra un permiso a sí misma por esta vía', async () => {

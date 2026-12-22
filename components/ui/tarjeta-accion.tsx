@@ -1,6 +1,7 @@
 import type { ComponentType, ReactNode } from 'react'
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
+import { PuntoNovedad } from '@/components/ui/punto-novedad'
 
 /**
  * Tarjeta de acción: un acceso directo con ícono, título y una línea de ayuda ("Solicitar
@@ -11,7 +12,8 @@ import { ArrowRight } from 'lucide-react'
  * `group-data-[…]/rej`. Así las tarjetas siguen siendo componentes de servidor (sin estado, sin
  * hidratar una por una) y el ajuste es solo CSS.
  *
- * Es el círculo de la marca: el ícono va en un círculo azul claro con un punto de acento.
+ * El ícono va en un círculo azul claro. El punto de acento solo aparece si hay novedades
+ * (`novedades`): no es adorno, avisa de que algo espera.
  */
 interface Props {
   href: string
@@ -22,9 +24,11 @@ interface Props {
   nota?: ReactNode
   /** La acción principal de la pantalla: fondo de acento, para que se vea primero. */
   destacada?: boolean
+  /** Cuántas novedades tiene lo que abre esta tarjeta. Sin ellas (0 o sin el prop) no hay punto. */
+  novedades?: number
 }
 
-export function TarjetaAccion({ href, titulo, descripcion, Icon, nota, destacada = false }: Props) {
+export function TarjetaAccion({ href, titulo, descripcion, Icon, nota, destacada = false, novedades = 0 }: Props) {
   return (
     <Link
       href={href}
@@ -47,10 +51,7 @@ export function TarjetaAccion({ href, titulo, descripcion, Icon, nota, destacada
         ].join(' ')}
       >
         <Icon className="w-5 h-5 group-data-[tamano=grande]/rej:w-7 group-data-[tamano=grande]/rej:h-7" strokeWidth={1.75} />
-        <span
-          className={`absolute top-0 right-0.5 w-2 h-2 rounded-full ${destacada ? 'bg-ink-0' : 'bg-accent'}`}
-          aria-hidden
-        />
+        <PuntoNovedad novedades={novedades} sobreFondoDeAcento={destacada} />
       </span>
 
       <span className="min-w-0 flex-1">

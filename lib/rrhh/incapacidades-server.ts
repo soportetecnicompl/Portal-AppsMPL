@@ -1,6 +1,7 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
 import type { Ambito } from '@/lib/empresas/ambito'
+import { leerPaginado } from './paginar'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { aplicarAlcance, type Alcance } from './alcance'
 import {
@@ -164,15 +165,23 @@ async function contarDias(ambito: Ambito, ids: readonly string[]): Promise<Map<s
   const cuenta = new Map<string, number>()
   if (ids.length === 0) return cuenta
 
-  const { data, error } = await clienteConAmbito(ambito)
-    .tabla('rrhh_ausencias', 'incapacidad_id')
-    .in('incapacidad_id', ids as string[])
-
-  if (error) throw new Error(`No se pudieron leer los días de las incapacidades: ${error.message}`)
-
-  for (const fila of (data ?? []) as unknown as { incapacidad_id: string | null }[]) {
-    if (fila.incapacidad_id === null) continue
-    cuenta.set(fila.incapacidad_id, (cuenta.get(fila.incapacidad_id) ?? 0) + 1)
+  // En trozos y paginado. Con todos los ids en un solo `.in()` la URL se desbordaba con muchos casos, y
+  // sin paginar la respuesta se cortaba en las 1000 filas del tope de PostgREST: los últimos casos
+  // aparecían con menos días de los que tienen (marcados como incompletos, o confirmados mal).
+  const TROZO = 50
+  for (let i = 0; i < ids.length; i += TROZO) {
+    const trozo = ids.slice(i, i + TROZO) as string[]
+    const filas = await leerPaginado<{ incapacidad_id: string | null }>(
+      () => clienteConAmbito(ambito)
+        .tabla('rrhh_ausencias', 'incapacidad_id')
+        .in('incapacidad_id', trozo),
+      'id',
+      'No se pudieron leer los días de las incapacidades',
+    )
+    for (const fila of filas) {
+      if (fila.incapacidad_id === null) continue
+      cuenta.set(fila.incapacidad_id, (cuenta.get(fila.incapacidad_id) ?? 0) + 1)
+    }
   }
   return cuenta
 }

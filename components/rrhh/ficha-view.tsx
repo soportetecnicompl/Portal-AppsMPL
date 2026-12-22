@@ -1,8 +1,8 @@
 'use client'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
-  Banknote, Briefcase, EyeOff, FileText, FolderTree, History, IdCard, Laptop, Lock,
-  Monitor, Package, Phone, Plug, Smartphone, TriangleAlert, Users,
+  Banknote, Briefcase, CalendarOff, EyeOff, FileText, FolderTree, History, IdCard, Laptop, Lock,
+  Monitor, Package, Phone, Plug, Smartphone, Target, TriangleAlert,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { ContratoVisible, ExpedienteVisible, MovimientoVisible } from '@/lib/rrhh/compensacion'
@@ -14,6 +14,7 @@ import { agruparPorVencimiento } from '@/lib/rrhh/documentos'
 import { DocumentosDrop } from './documentos-drop'
 import type { Dependiente, Educacion, EmpleoAnterior } from '@/lib/rrhh/detalle-server'
 import { DetalleView } from './detalle-view'
+import { pestaniaInicial as resolverPestaniaInicial, pestaniasDeLaFicha, type Pestania } from '@/lib/rrhh/pestanias-ficha'
 import { CampoCatalogoFicha } from '@/components/rrhh/campo-catalogo-ficha'
 import { BloqueEditableFicha } from '@/components/rrhh/bloque-editable-ficha'
 import { ContratoDocumentoPanel } from '@/components/rrhh/contrato-documento-panel'
@@ -27,9 +28,18 @@ const ICONO_EQUIPO: Record<string, LucideIcon> = {
   phone: Smartphone, accessory: Plug, other: Package,
 }
 
-type Pestania = 'expediente' | 'contrato' | 'detalle' | 'documentos' | 'equipos' | 'trayectoria'
-
 interface Props {
+  /**
+   * Los bloques que antes iban apilados ARRIBA de la ficha, ahora cada uno donde corresponde. Los arma
+   * el servidor (son componentes de servidor) y la ficha solo los coloca: `procesos` bajo el
+   * encabezado, `ausencias` y `desempeno` en su pestaña.
+   */
+  procesos?: ReactNode
+  ausencias?: ReactNode
+  desempeno?: ReactNode
+  /** Cuántas incapacidades y cuántas evaluaciones y amonestaciones, para el número de la pestaña. */
+  cuentaAusencias?: number
+  cuentaDesempeno?: number
   colaborador: Colaborador
   /** Los catálogos activos, para poder cambiar los de esta persona desde el encabezado. */
   departamentos: { id: string; nombre: string }[]
@@ -67,6 +77,8 @@ interface Props {
   esPropio: boolean
   /** Vista de varias empresas a la vez (ámbito 'varias'): ahí no se puede subir documentos. */
   consolidado: boolean
+  /** `?pestania=` de la URL, sin validar: la ficha lo valida contra las pestañas que la persona ve. */
+  pestaniaInicial?: string
 }
 
 export function FichaView({
@@ -74,35 +86,45 @@ export function FichaView({
   equipos, licencias, documentos, dependientes, educacion, empleos, hoy, costo,
   puedeVerCompensacion, puedeEditar, puedeEditarContacto, correoPersonal, puedeEliminar,
   contratoDocumento, contratoVistaPrevia, hayPlantillaContrato, esPropio, consolidado,
+  procesos, ausencias, desempeno, cuentaAusencias = 0, cuentaDesempeno = 0, pestaniaInicial,
 }: Props) {
-  const [pestania, setPestania] = useState<Pestania>('expediente')
+  const [pestania, setPestania] = useState<Pestania>(() => resolverPestaniaInicial(
+    pestaniaInicial,
+    pestaniasDeLaFicha({ esPropio, puedeVerCompensacion }).map(p => p.k),
+  ))
 
-  const PESTANIAS: { k: Pestania; label: string; Icon: LucideIcon; n?: number }[] = [
-    { k: 'expediente', label: 'Expediente', Icon: IdCard },
-    // La pestaña de contrato solo existe con el permiso. Y no es una decisión visual: sin el
-    // permiso el salario NO LLEGÓ al servidor de render, porque la consulta pidió la lista base.
-    ...(puedeVerCompensacion
-      ? [{ k: 'contrato' as const, label: 'Contrato', Icon: Banknote, n: contratos.length }]
-      : []),
-    { k: 'detalle', label: 'Familia y trayectoria previa', Icon: Users,
-      n: dependientes.filter(d => d.activo).length + educacion.length + empleos.length },
-    { k: 'documentos', label: 'Documentos', Icon: FileText, n: documentos.length },
-    { k: 'equipos', label: 'Equipos y licencias', Icon: Laptop, n: equipos.length + licencias.length },
-    { k: 'trayectoria', label: 'Trayectoria', Icon: History, n: movimientos.length },
-  ]
+  const ICONOS: Record<Pestania, LucideIcon> = {
+    datos: IdCard, contrato: Banknote, ausencias: CalendarOff, desempeno: Target,
+    documentos: FileText, equipos: Laptop, historial: History,
+  }
+  const CUENTAS: Partial<Record<Pestania, number>> = {
+    contrato: contratos.length, ausencias: cuentaAusencias, desempeno: cuentaDesempeno,
+    documentos: documentos.length, equipos: equipos.length + licencias.length, historial: movimientos.length,
+  }
+  // Los nombres y el orden los decide `pestaniasDeLaFicha` (puro y con tests). La de contrato solo
+  // existe con el permiso, y no es una decisión visual: sin él el salario NO LLEGÓ al servidor de
+  // render, porque la consulta pidió la lista base.
+  const PESTANIAS = pestaniasDeLaFicha({ esPropio, puedeVerCompensacion }).map(p => ({
+    ...p, Icon: ICONOS[p.k], n: CUENTAS[p.k],
+  }))
 
   const vigente = contratos.find(x => x.vigente)
 
   return (
     <div className="space-y-5">
       {/* Encabezado */}
-      <header className="bg-ink-0 border border-brand-10 rounded-md p-5 flex flex-wrap items-start gap-4">
-        <span className="w-14 h-14 rounded-full bg-brand-10 text-brand-100 text-lg font-semibold grid place-items-center shrink-0">
+      <header className="bg-ink-0 border border-brand-10 rounded-md shadow-2 p-5 flex flex-wrap items-start gap-4">
+        <span className="w-14 h-14 rounded-full bg-accent-20 text-brand-100 text-lg font-semibold grid place-items-center shrink-0">
           {(c.first_name[0] ?? '') + (c.last_name[0] ?? '')}
         </span>
         <div className="min-w-0 flex-1">
-          <h1 className="text-title text-brand-100 leading-tight">{c.first_name} {c.last_name}</h1>
-          <p className="text-sm text-ink-60 mt-0.5">{c.email}</p>
+          {/* Quien abre SU ficha ve «Mi expediente»; el nombre pasa a la línea de abajo. */}
+          <h1 className="text-title text-brand-100 leading-tight">
+            {esPropio ? 'Mi expediente' : `${c.first_name} ${c.last_name}`}
+          </h1>
+          <p className="text-sm text-ink-60 mt-0.5">
+            {esPropio ? `${c.first_name} ${c.last_name} · ` : ''}{c.email}
+          </p>
           <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2 text-xs text-ink-60">
             {/*
               El departamento y el puesto se editan ACÁ y no en Catálogos: allá se administra la
@@ -133,45 +155,59 @@ export function FichaView({
             />
             {c.sede && <span>{c.sede}</span>}
             {c.start_date && <span>Desde {c.start_date}</span>}
-            <span className={`px-2 py-0.5 rounded-full font-semibold ${
-              c.status === 'active' ? 'bg-success-10 text-success-150' : 'bg-ink-10 text-ink-40'
-            }`}>
-              {c.status === 'active' ? 'Activo' : 'Inactivo'}
-            </span>
           </div>
         </div>
-        <CostoTarjeta costo={costo} />
+        <div className="flex flex-col items-end gap-3 ml-auto">
+          <BarraEstado activo={c.status === 'active'} />
+          {/* El costo para la empresa es de IT y RRHH; quien mira su propio expediente sin poder editar no lo ve. */}
+          {!(esPropio && !puedeEditar) && <CostoTarjeta costo={costo} />}
+        </div>
       </header>
 
+      {/* Procesos de alta o baja: bajo el encabezado, no encima de él. Sin nada que decir, no pinta. */}
+      {procesos}
+
       {/* Pestañas */}
-      <nav className="flex flex-wrap gap-1 border-b border-brand-10" aria-label="Secciones del expediente">
+      <nav className="flex md:flex-wrap gap-1 border-b border-brand-10 overflow-x-auto" aria-label="Secciones del expediente">
         {PESTANIAS.map(p => (
           <button
             key={p.k}
             onClick={() => setPestania(p.k)}
             aria-current={pestania === p.k ? 'page' : undefined}
-            className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
+            className={`flex items-center gap-1.5 shrink-0 whitespace-nowrap min-h-11 md:min-h-0 px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
               pestania === p.k
-                ? 'border-brand text-brand-100'
+                ? 'border-accent text-accent font-semibold'
                 : 'border-transparent text-ink-60 hover:text-ink-100'
             }`}
           >
             <p.Icon className="w-4 h-4" strokeWidth={2} aria-hidden />
             {p.label}
-            {p.n !== undefined && <span className="text-xs text-ink-40 tabular-nums">{p.n}</span>}
+            {p.n !== undefined && <span className={`text-xs tabular-nums px-1.5 rounded-full ${pestania === p.k ? 'bg-accent-10 text-accent' : 'bg-ink-10 text-ink-60'}`}>{p.n}</span>}
           </button>
         ))}
       </nav>
 
-      {pestania === 'expediente' && (
-        <Expediente
-          employeeId={c.id}
-          expediente={expediente}
-          puedeVerCompensacion={puedeVerCompensacion}
-          puedeEditar={puedeEditar}
-          puedeEditarContacto={puedeEditarContacto}
-          correoPersonal={correoPersonal}
-        />
+      {pestania === 'datos' && (
+        <div className="space-y-5">
+          <Expediente
+            employeeId={c.id}
+            expediente={expediente}
+            puedeVerCompensacion={puedeVerCompensacion}
+            puedeEditar={puedeEditar}
+            puedeEditarContacto={puedeEditarContacto}
+            correoPersonal={correoPersonal}
+          />
+          {/* Familia, estudios y empleos anteriores: antes una pestaña aparte, ahora una sección de «Datos». */}
+          <DetalleView
+            employeeId={c.id}
+            dependientes={dependientes}
+            educacion={educacion}
+            empleos={empleos}
+            hoy={hoy}
+            puedeEditar={puedeEditar}
+            puedeEliminar={puedeEliminar}
+          />
+        </div>
       )}
       {pestania === 'contrato' && (
         <Contratos
@@ -185,17 +221,8 @@ export function FichaView({
           esPropio={esPropio}
         />
       )}
-      {pestania === 'detalle' && (
-        <DetalleView
-          employeeId={c.id}
-          dependientes={dependientes}
-          educacion={educacion}
-          empleos={empleos}
-          hoy={hoy}
-          puedeEditar={puedeEditar}
-          puedeEliminar={puedeEliminar}
-        />
-      )}
+      {pestania === 'ausencias' && ausencias}
+      {pestania === 'desempeno' && desempeno}
       {pestania === 'documentos' && (
         <div className="space-y-3">
           <Vencimientos documentos={documentos} hoy={hoy} />
@@ -210,7 +237,27 @@ export function FichaView({
         </div>
       )}
       {pestania === 'equipos' && <EquiposYLicencias equipos={equipos} licencias={licencias} />}
-      {pestania === 'trayectoria' && <Trayectoria movimientos={movimientos} />}
+      {pestania === 'historial' && <Trayectoria movimientos={movimientos} />}
+    </div>
+  )
+}
+
+/**
+ * El estado de la persona como la barra segmentada del mockup. Solo MUESTRA: cambiar el estado
+ * (dar de baja, reactivar) es un proceso con sus pasos, que se inicia desde `ProcesosDeLaFicha`.
+ * El padrón solo conoce dos estados (activo / inactivo), así que no se inventan más segmentos.
+ */
+function BarraEstado({ activo }: { activo: boolean }) {
+  const segmento = (encendido: boolean) =>
+    `px-4 py-1.5 text-xs font-semibold ${encendido ? 'bg-accent text-ink-0' : 'text-ink-60'}`
+  return (
+    <div
+      role="img"
+      aria-label={`Estado: ${activo ? 'Activo' : 'Inactivo'}`}
+      className="inline-flex overflow-hidden rounded-full border border-brand-20 bg-ink-0"
+    >
+      <span aria-hidden className={segmento(activo)}>Activo</span>
+      <span aria-hidden className={segmento(!activo)}>Inactivo</span>
     </div>
   )
 }
@@ -558,8 +605,8 @@ function Vencimientos({ documentos, hoy }: { documentos: Documento[]; hoy: strin
 
 function Bloque({ titulo, Icon, children }: { titulo: string; Icon: LucideIcon; children: React.ReactNode }) {
   return (
-    <section className="bg-ink-0 border border-brand-10 rounded-md p-4">
-      <h2 className="text-xs font-semibold uppercase tracking-wide text-brand-60 flex items-center gap-1.5 mb-3">
+    <section className="bg-ink-0 border border-brand-10 rounded-md shadow-2 p-4">
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-brand-100 flex items-center gap-1.5 mb-3">
         <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden />
         {titulo}
       </h2>

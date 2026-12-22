@@ -10,6 +10,8 @@ const MAX_TEXTO = 20000
 const MAX_CODIGO = 60
 /** Largo máximo del título/nombre de una plantilla; lo usan la validación y los inputs del editor. */
 export const MAX_TITULO = 120
+/** Tope de personas por pedido de firma (lo usan el panel y el servidor). */
+export const MAX_PERSONAS_POR_PEDIDO = 50
 
 export function esDeSistema(codigo: string): boolean {
   return (CODIGOS_SISTEMA as readonly string[]).includes(codigo)

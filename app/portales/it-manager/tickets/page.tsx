@@ -4,7 +4,8 @@ import { requireITManagerPerms } from '@/lib/it-manager/guard'
 import { TicketsView } from '@/components/it-manager/tickets-view'
 import { esConsolidado } from '@/lib/empresas/ambito'
 
-export default async function TicketsPage() {
+export default async function TicketsPage({ searchParams }: { searchParams: Promise<{ nuevo?: string }> }) {
+  const { nuevo } = await searchParams
   const { ambito, empresas } = await requireITManagerPerms()
 
   // Los catálogos de empleados, equipos y licencias ya no se precargan aquí:
@@ -44,6 +45,7 @@ export default async function TicketsPage() {
         aniosConMoviles={[...feriados.aniosConMoviles]}
         empresas={empresas}
         consolidado={esConsolidado(ambito)}
+        abrirCrear={nuevo === '1'}
       />
     </div>
   )

@@ -31,6 +31,12 @@ export interface ResultadoPregunta {
   respondieron: number | null
   distribucion: { valor: number; etiqueta: string; cantidad: number }[] | null
   comentarios: string[]
+  /**
+   * Cuántos comentarios se retuvieron porque menos de `MINIMO_RESPUESTAS` personas contestaron esa
+   * pregunta. Con tres evaluadores y un solo comentario, quien lo lee reconoce a su autor por la forma
+   * de escribir: el anonimato de las cifras no alcanza para el texto libre.
+   */
+  comentariosOcultos: number
 }
 
 export type ResultadoLider =
@@ -95,6 +101,18 @@ export function agregarResultadosLider(
       if (c.length > 0) comentariosLimpios.push(c)
     }
 
+    // Cuántas personas contestaron ESTA pregunta (con un valor válido o con un comentario). El texto
+    // libre solo se muestra si fueron al menos `MINIMO_RESPUESTAS`: el umbral de arriba cuenta
+    // evaluaciones enviadas, no respuestas a la pregunta, y una pregunta de texto contestada por una
+    // sola persona mostraba su comentario tal cual.
+    const contestaron = dadas.filter(r => {
+      if (r === null || typeof r !== 'object' || r.sinInfo === true) return false
+      const v = r.valor
+      const conValor = typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= max
+      return conValor || (typeof r.comentario === 'string' && r.comentario.trim().length > 0)
+    }).length
+    const comentariosVisibles = contestaron >= MINIMO_RESPUESTAS
+
     const conDatos = valores.length >= MINIMO_RESPUESTAS
     let promedio: number | null = null
     let distribucion: ResultadoPregunta['distribucion'] = null
@@ -119,7 +137,8 @@ export function agregarResultadosLider(
       promedio,
       respondieron: conDatos ? valores.length : null,
       distribucion,
-      comentarios: comentariosLimpios.length > 0 ? mezclar([...comentariosLimpios]) : [],
+      comentarios: comentariosVisibles && comentariosLimpios.length > 0 ? mezclar([...comentariosLimpios]) : [],
+      comentariosOcultos: comentariosVisibles ? 0 : comentariosLimpios.length,
     }
 
     let idx = indiceSeccion.get(p.seccion)

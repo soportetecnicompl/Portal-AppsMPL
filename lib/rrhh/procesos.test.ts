@@ -1,13 +1,14 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
-  CLAVES_DERIVADAS, ETIQUETA_FILTRO, FILTROS_PROCESO, agruparProcesos, avance, bloqueos,
-  comprobarDerivada, diasHastaObjetivo, esClaveDerivada, esFiltroProceso, estadoDerivado,
+  CLAVES_DERIVADAS, ETIQUETA_FILTRO, FILTROS_PROCESO, agruparAltas, agruparProcesos, avance, bloqueos,
+  comprobarDerivada, diasHastaObjetivo, esClaveDerivada, esFiltroProceso, estadoDerivado, faltanPorCarril,
   montoBloqueado, puedeCerrar, resolverTareas,
-  type EstadoProceso, type Realidad, type TareaProceso,
+  ETIQUETA_PESTANA_ALTA, PESTANAS_ALTA, esPestanaAlta, resolverVista,
+  type EstadoProceso, type Realidad, type TareaProceso, type TareaResuelta,
 } from './procesos'
 
-const VACIA: Realidad = { equipos: [], licencias: [], tareasConDocumento: [], tareasFirmadas: [] }
+const VACIA: Realidad = { equipos: [], licencias: [], tareasConDocumento: [], tareasFirmadas: [], expedienteCompleto: false, contrato: 'sin_contrato' }
 
 const CON_EQUIPO: Realidad = {
   equipos: [
@@ -17,6 +18,8 @@ const CON_EQUIPO: Realidad = {
   licencias: [],
   tareasConDocumento: [],
   tareasFirmadas: [],
+  expedienteCompleto: false,
+  contrato: 'sin_contrato',
 }
 
 const CON_LICENCIAS: Realidad = {
@@ -27,6 +30,8 @@ const CON_LICENCIAS: Realidad = {
   ],
   tareasConDocumento: [],
   tareasFirmadas: [],
+  expedienteCompleto: false,
+  contrato: 'sin_contrato',
 }
 
 const CON_TODO: Realidad = { ...CON_EQUIPO, licencias: CON_LICENCIAS.licencias }
@@ -83,13 +88,61 @@ describe('comprobarDerivada', () => {
   it('una clave que el motor no conoce es no_comprobable, nunca completada', () => {
     expect(comprobarDerivada('suspension_temporal', VACIA)).toBe('no_comprobable')
     expect(comprobarDerivada('', VACIA)).toBe('no_comprobable')
-    expect(comprobarDerivada('contrato_firmado', VACIA)).toBe('no_comprobable')
+    expect(comprobarDerivada('contrato_vigente', VACIA)).toBe('no_comprobable')
   })
 
-  it('esClaveDerivada reconoce exactamente las cuatro', () => {
+  it('esClaveDerivada reconoce exactamente las seis', () => {
     for (const c of CLAVES_DERIVADAS) expect(esClaveDerivada(c)).toBe(true)
     expect(esClaveDerivada('otra')).toBe(false)
-    expect(CLAVES_DERIVADAS).toHaveLength(4)
+    expect(CLAVES_DERIVADAS).toHaveLength(6)
+  })
+
+  /** La ficha completa es del carril de RRHH: se comprueba contra `expedienteCompleto`, no contra el inventario. */
+  it('expediente_completo sigue a la ficha: pendiente si falta algo, completada si está todo', () => {
+    expect(comprobarDerivada('expediente_completo', VACIA)).toBe('pendiente')
+    expect(comprobarDerivada('expediente_completo', { ...VACIA, expedienteCompleto: true })).toBe('completada')
+  })
+
+  it('expediente_completo no depende del inventario', () => {
+    expect(comprobarDerivada('expediente_completo', CON_TODO)).toBe('pendiente')
+    expect(comprobarDerivada('expediente_completo', { ...CON_TODO, expedienteCompleto: true })).toBe('completada')
+  })
+
+  it('el texto de la comprobación dice «Faltan datos en la ficha» o «Ficha completa»', () => {
+    const t = tarea({ carril: 'rrhh', clase: 'derivada', clave: 'expediente_completo', titulo: 'Expediente completo' })
+    const [falta] = resolverTareas([t], VACIA)
+    expect(falta!.estado).toBe('pendiente')
+    expect(falta!.comprobacion).toBe('Faltan datos en la ficha')
+    const [lista] = resolverTareas([t], { ...VACIA, expedienteCompleto: true })
+    expect(lista!.estado).toBe('completada')
+    expect(lista!.comprobacion).toBe('Ficha completa')
+  })
+})
+
+describe('contrato_firmado — paso derivado del carril de RRHH', () => {
+  const t = tarea({ carril: 'rrhh', clase: 'derivada', clave: 'contrato_firmado', titulo: 'Contrato firmado' })
+  const CASOS = [
+    ['sin_contrato', 'pendiente', 'Falta registrar el contrato'],
+    ['sin_documento', 'pendiente', 'Falta generar el documento del contrato'],
+    ['sin_firmar', 'pendiente', 'Falta que la persona lo firme'],
+    ['firmado', 'completada', 'Contrato firmado'],
+  ] as const
+
+  for (const [contrato, estado, texto] of CASOS) {
+    it(`con contrato «${contrato}» la tarea está ${estado}: «${texto}»`, () => {
+      const [r] = resolverTareas([t], { ...VACIA, contrato })
+      expect(r!.estado).toBe(estado)
+      expect(r!.comprobacion).toBe(texto)
+      expect(comprobarDerivada('contrato_firmado', { ...VACIA, contrato })).toBe(estado)
+    })
+  }
+
+  it('faltanPorCarril lo cuenta en RRHH mientras no esté firmado', () => {
+    for (const [contrato, estado] of CASOS) {
+      const resueltas = resolverTareas([t], { ...VACIA, contrato })
+      expect(resueltas[0]!.estado).toBe(estado)
+      expect(faltanPorCarril(resueltas)).toEqual({ rrhh: contrato === 'firmado' ? 0 : 1, it: 0 })
+    }
   })
 })
 
@@ -282,6 +335,8 @@ describe('bloqueos — la razón de ser del incremento', () => {
       licencias: [],
       tareasConDocumento: [],
       tareasFirmadas: [],
+      expedienteCompleto: false,
+      contrato: 'sin_contrato',
     })
     expect(b[0]!.cantidad).toBe(1)
     expect(b[0]!.monto).toBe(0)
@@ -428,10 +483,40 @@ describe('el motor y la migración conocen las mismas claves derivadas', () => {
     return sql.slice(ini, fin)
   }
 
+  /**
+   * La migración de onboarding (20261216) resiembra pasos y agrega `expediente_completo` como derivada
+   * del carril de RRHH. Se acota igual: solo el `insert … select … from (values …)`.
+   */
+  function seedDeOnboarding(): string {
+    const sql = readFileSync('supabase/migrations/20261216000000_rrhh_onboarding_soportes.sql', 'utf8')
+    const ini = sql.indexOf('insert into rrhh_plantilla_tareas')
+    expect(ini).toBeGreaterThan(-1)
+    const fin = sql.indexOf('on conflict', ini)
+    expect(fin).toBeGreaterThan(ini)
+    return sql.slice(ini, fin)
+  }
+
+  /**
+   * La migración 20261222 no inserta: hace un `update … set clase = 'derivada' … where … clave = '…'`
+   * sobre `contrato_firmado`. Se acota a esa sentencia (del `update` al `;`) y las claves se leen de su
+   * `where`, pero SOLO si la sentencia de verdad deja la clase en 'derivada'.
+   */
+  function clavesDeContratoDerivado(): string[] {
+    const sql = readFileSync('supabase/migrations/20261222000000_rrhh_onboarding_contrato_derivado.sql', 'utf8')
+    const ini = sql.indexOf('update rrhh_plantilla_tareas')
+    expect(ini).toBeGreaterThan(-1)
+    const fin = sql.indexOf(';', ini)
+    expect(fin).toBeGreaterThan(ini)
+    const update = sql.slice(ini, fin)
+    expect(update).toMatch(/set\s+clase\s*=\s*'derivada'/)
+    return [...update.matchAll(/clave\s*=\s*'([a-z_]+)'/g)].map(m => m[1])
+  }
+
   it('coinciden exactamente', () => {
-    const enSql = new Set(
-      [...seedDeLaPlantilla().matchAll(/'derivada',\s*'([a-z_]+)'/g)].map(m => m[1]),
-    )
+    const enSql = new Set([
+      ...[...(seedDeLaPlantilla() + seedDeOnboarding()).matchAll(/'derivada',\s*'([a-z_]+)'/g)].map(m => m[1]),
+      ...clavesDeContratoDerivado(),
+    ])
     expect(enSql.size).toBeGreaterThan(0)
     expect([...enSql].sort()).toEqual([...CLAVES_DERIVADAS].sort())
   })
@@ -463,6 +548,16 @@ describe('agruparProcesos', () => {
     const g = agruparProcesos(LISTA)
     expect(g.bloqueados).toHaveLength(1)
     expect(g.en_curso.length).toBeGreaterThan(g.bloqueados.length)
+  })
+
+  it('"ingresos" y "salidas" reparten por tipo, en cualquier estado', () => {
+    const t = (tipo: 'onboarding' | 'offboarding', estadoReal: EstadoProceso) => ({ tipo, estadoReal })
+    const g = agruparProcesos([
+      t('onboarding', 'abierto'), t('onboarding', 'completado'), t('offboarding', 'bloqueado'), t('offboarding', 'cancelado'),
+    ])
+    expect(g.ingresos).toHaveLength(2)
+    expect(g.salidas).toHaveLength(2)
+    expect(g.todos).toHaveLength(4)
   })
 
   it('"cerrados" son los completados y los cancelados', () => {
@@ -565,5 +660,127 @@ describe('subida y firma — el documento y la firma son la realidad', () => {
     if (!r.ok) expect(r.error).toContain('Copia del DNI')
     const ok = puedeCerrar(resolverTareas([t], { ...VACIA, tareasConDocumento: [t.id] }), [])
     expect(ok.ok).toBe(true)
+  })
+})
+
+describe('agruparAltas', () => {
+  const HOY = '2026-12-15'
+  const alta = (id: string, estadoReal: EstadoProceso, diasRestantes: number | null, cerrado_el: string | null = null, tipo: 'onboarding' | 'offboarding' = 'onboarding') =>
+    ({ id, tipo, estadoReal, diasRestantes, cerrado_el })
+  const ids = (l: { id: string }[]) => l.map(x => x.id)
+
+  it('expone las pestañas, sus etiquetas y su guarda', () => {
+    expect([...PESTANAS_ALTA]).toEqual(['entra_pronto', 'en_curso', 'cerradas'])
+    expect(ETIQUETA_PESTANA_ALTA).toEqual({ entra_pronto: 'Entra pronto', en_curso: 'En curso', cerradas: 'Cerradas' })
+    expect(esPestanaAlta('cerradas')).toBe(true)
+    expect(esPestanaAlta('todos')).toBe(false)
+    expect(esPestanaAlta(undefined)).toBe(false)
+  })
+
+  it('ignora las bajas', () => {
+    const g = agruparAltas([alta('b', 'abierto', 1, null, 'offboarding'), alta('c', 'completado', null, '2026-12-01', 'offboarding')], HOY)
+    expect(PESTANAS_ALTA.flatMap(p => g[p])).toEqual([])
+  })
+
+  it('entra_pronto: abierto o bloqueado a 14 días o menos, incluidos los vencidos', () => {
+    const g = agruparAltas([
+      alta('a', 'abierto', 14), alta('b', 'bloqueado', -3), alta('c', 'abierto', 15), alta('d', 'abierto', 0),
+    ], HOY)
+    expect(ids(g.entra_pronto)).toEqual(['b', 'd', 'a'])
+    expect(ids(g.en_curso)).toEqual(['c'])
+  })
+
+  it('en_curso: más de 14 días o sin fecha, con la sin fecha al final', () => {
+    const g = agruparAltas([alta('n', 'abierto', null), alta('z', 'bloqueado', 40), alta('y', 'abierto', 20)], HOY)
+    expect(ids(g.en_curso)).toEqual(['y', 'z', 'n'])
+    expect(g.entra_pronto).toEqual([])
+  })
+
+  it('cerradas: completadas o canceladas dentro de 90 días; verTodas incluye las viejas', () => {
+    const lista = [
+      alta('r', 'completado', null, '2026-12-01T10:00:00Z'),
+      alta('l', 'cancelado', null, '2026-09-16'),
+      alta('v', 'completado', null, '2026-09-15'),
+      alta('s', 'cancelado', null, null),
+    ]
+    expect(ids(agruparAltas(lista, HOY).cerradas)).toEqual(['r', 'l'])
+    expect(ids(agruparAltas(lista, HOY, true).cerradas)).toEqual(['r', 'l', 'v', 's'])
+  })
+
+  it('una alta con todo listo pero sin cerrar sigue abierta: espera el botón Cerrar de RRHH', () => {
+    const g = agruparAltas([
+      alta('vencida', 'completado', -2),
+      alta('lejana', 'completado', 30),
+      alta('sinfecha', 'completado', null),
+      alta('cerrada', 'completado', 5, '2026-12-10'),
+    ], HOY)
+    expect(ids(g.entra_pronto)).toEqual(['vencida'])
+    expect(ids(g.en_curso)).toEqual(['lejana', 'sinfecha'])
+    expect(ids(g.cerradas)).toEqual(['cerrada'])
+    expect(ids(agruparAltas([alta('vencida', 'completado', -2)], HOY, true).cerradas)).toEqual([])
+  })
+
+  it('una cancelada sin fecha de cierre no aparece como abierta', () => {
+    const g = agruparAltas([alta('x', 'cancelado', -2, null)], HOY)
+    expect(PESTANAS_ALTA.flatMap(p => g[p])).toEqual([])
+  })
+
+  it('cerradas: la más reciente primero', () => {
+    const g = agruparAltas([alta('a', 'completado', null, '2026-10-01'), alta('b', 'completado', null, '2026-12-10')], HOY)
+    expect(ids(g.cerradas)).toEqual(['b', 'a'])
+  })
+})
+
+describe('faltanPorCarril', () => {
+  const r = (carril: 'rrhh' | 'it', obligatoria: boolean, estado: TareaResuelta['estado']) =>
+    ({ ...tarea({ carril, obligatoria }), estado }) as TareaResuelta
+
+  it('sin tareas no falta nada', () => {
+    expect(faltanPorCarril([])).toEqual({ rrhh: 0, it: 0 })
+  })
+
+  it('cuenta solo obligatorias no completadas, por carril', () => {
+    const lista = [
+      r('rrhh', true, 'pendiente'), r('rrhh', true, 'completada'), r('rrhh', false, 'pendiente'),
+      r('it', true, 'pendiente'), r('it', true, 'pendiente'), r('it', false, 'completada'),
+    ]
+    expect(faltanPorCarril(lista)).toEqual({ rrhh: 1, it: 2 })
+  })
+
+  it('una tarea no comprobable cuenta como faltante', () => {
+    expect(faltanPorCarril([r('it', true, 'no_comprobable')])).toEqual({ rrhh: 0, it: 1 })
+  })
+})
+
+describe('resolverVista', () => {
+  const r = (ver?: string, pestana?: string, n = 0) => resolverVista({ ver, pestana, entraProntoCuenta: n })
+
+  it('por defecto abre «Entra pronto» si tiene filas, si no «En curso»', () => {
+    expect(r(undefined, undefined, 2)).toMatchObject({ activa: 'entra_pronto', filtro: null, etiqueta: 'Entra pronto' })
+    expect(r(undefined, undefined, 0)).toMatchObject({ activa: 'en_curso', filtro: null, etiqueta: 'En curso' })
+  })
+
+  it('pestana gana sobre ver', () => {
+    expect(r('salidas', 'cerradas', 0)).toMatchObject({ activa: 'cerradas', filtro: null })
+    expect(r('bloqueados', 'en_curso', 5)).toMatchObject({ activa: 'en_curso', filtro: null })
+  })
+
+  it('ver=salidas abre Bajas', () => {
+    expect(r('salidas')).toMatchObject({ activa: 'bajas', filtro: 'salidas', etiqueta: 'Salidas' })
+  })
+
+  it('ver=todas no es un filtro heredado: solo ensancha Cerradas y se conserva con pestana=cerradas', () => {
+    expect(r('todas', 'cerradas')).toMatchObject({ activa: 'cerradas', filtro: null, verTodas: true })
+    expect(r(undefined, 'cerradas').verTodas).toBe(false)
+    expect(r('todas', undefined, 0)).toMatchObject({ activa: 'en_curso', filtro: null, verTodas: true })
+  })
+
+  it.each(['bloqueados', 'cerrados', 'todos', 'ingresos', 'en_curso'] as const)('el filtro heredado %s sigue resolviendo, sin pestaña resaltada', v => {
+    expect(r(v, undefined, 3)).toMatchObject({ activa: null, filtro: v, etiqueta: ETIQUETA_FILTRO[v] })
+  })
+
+  it('un valor desconocido cae en el predeterminado', () => {
+    expect(r('zzz', 'yyy', 1)).toMatchObject({ activa: 'entra_pronto', filtro: null })
+    expect(r('zzz', undefined, 0)).toMatchObject({ activa: 'en_curso', filtro: null })
   })
 })
