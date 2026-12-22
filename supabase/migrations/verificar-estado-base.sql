@@ -137,6 +137,7 @@ from (
     ('20261204000003_rrhh_documentos_descargo_firmado.sql', 'el CHECK de tipo admite descargo_firmado', (exists (select 1 from pg_constraint where conname='rrhh_documentos_tipo_check' and pg_get_constraintdef(oid) like '%descargo_firmado%'))),
     ('20261205000000_hoja_equipos.sql', 'assets.condicion existe', (exists (select 1 from information_schema.columns where table_schema='public' and table_name='assets' and column_name='condicion'))),
     ('20261209000000_plantillas_modulo.sql', 'tabla rrhh_plantillas_gestores', (to_regclass('public.rrhh_plantillas_gestores') is not null)),
+    ('20261210100000_devolucion_equipos.sql', 'rrhh_solicitud_equipos.tipo existe', (exists (select 1 from information_schema.columns where table_schema='public' and table_name='rrhh_solicitud_equipos' and column_name='tipo'))),
     ('20261211000000_evaluaciones360_banco_ciclos.sql', 'tabla rrhh_eval_asignaciones (la última de las seis)', (to_regclass('public.rrhh_eval_asignaciones') is not null)),
     ('20261211000001_evaluaciones360_respuestas.sql', 'tabla rrhh_eval_respuestas (Evaluaciones 360, parte 2)', (to_regclass('public.rrhh_eval_respuestas') is not null)),
     ('20261211000002_evaluaciones360_hacia_abajo_firma.sql', 'rrhh_eval_asignaciones.firmada_el existe (Evaluaciones 360, parte 3a)', (exists (select 1 from information_schema.columns where table_schema='public' and table_name='rrhh_eval_asignaciones' and column_name='firmada_el'))),

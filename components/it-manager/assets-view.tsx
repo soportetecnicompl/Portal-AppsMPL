@@ -7,6 +7,7 @@ import { empName } from '@/lib/it-manager/types'
 import { etiquetaCondicion, type Condicion } from '@/lib/firma/hoja-equipos'
 import { pedirHojaEquipos } from '@/lib/firma/hoja-equipos-actions'
 import { avisoHoja, hojaSinProblema } from '@/lib/firma/hoja-equipos-avisos'
+import { avisoDevolucion, devolucionSinProblema } from '@/lib/firma/devolucion-avisos'
 import type { RespuestaHoja } from '@/lib/firma/hoja-equipos-server'
 import type { Asset, Employee, AssetType, AssetStatus } from '@/lib/it-manager/types'
 import { AsyncActivityFeed } from './activity-feed'
@@ -237,6 +238,13 @@ export function AssetsView({ assets, employees, empresas, consolidado }: Props) 
     }
   }
 
+  /** El aviso de la constancia de devolución al liberar: aparte de la hoja, no toca `hojaPedida`. */
+  function avisarDevolucion(devolucion: RespuestaHoja | undefined, correo?: string) {
+    if (!devolucion) return
+    const aviso = avisoDevolucion(devolucion, correo)
+    if (aviso) show(aviso, devolucionSinProblema(devolucion))
+  }
+
   function handlePedirHoja() {
     const personaId = selected?.assigned_to_id
     if (!personaId) return
@@ -271,6 +279,7 @@ export function AssetsView({ assets, employees, empresas, consolidado }: Props) 
         if (res.error) { show(res.error, false); return }
         show(destino ? 'Equipo asignado' : 'Equipo liberado')
         avisarHoja(res.descargo, destino, employees.find(e => e.id === destino)?.email)
+        avisarDevolucion(res.devolucion)
         closeModal(); router.refresh()
       })
       return
@@ -286,6 +295,7 @@ export function AssetsView({ assets, employees, empresas, consolidado }: Props) 
         if (res.error) { show(res.error, false); return }
         show(destino ? 'Conjunto asignado' : 'Conjunto liberado')
         avisarHoja(res.descargo, destino, employees.find(e => e.id === destino)?.email)
+        avisarDevolucion(res.devolucion)
         closeModal(); router.refresh()
       }),
     })

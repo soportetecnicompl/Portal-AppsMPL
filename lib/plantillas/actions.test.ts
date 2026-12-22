@@ -200,6 +200,15 @@ describe('getPlantillasTexto', () => {
     expect(hoja).toMatchObject({ codigo: HOJA, version: 0, texto: '', deSistema: true, versiones: [] })
   })
 
+  it('un código de sistema sin versión aparece con su título de sistema', async () => {
+    doble.lecturas.set(T, { data: [], error: null })
+    const r = await getPlantillasTexto(ambitoUna(MPL))
+    const dev = (r as { plantillas: { codigo: string }[] }).plantillas.find(p => p.codigo === 'devolucion_equipos')
+    expect(dev).toMatchObject({
+      titulo: 'Constancia de devolución de equipos', version: 0, texto: '', deSistema: true, versiones: [],
+    })
+  })
+
   it('devuelve la versión activa y el historial, y las libres', async () => {
     doble.lecturas.set(T, {
       data: [
@@ -218,6 +227,10 @@ describe('getPlantillasTexto', () => {
           { version: 2, activa: true, creada: '2026-02-01T00:00:00Z' },
           { version: 1, activa: false, creada: '2026-01-01T00:00:00Z' },
         ],
+      },
+      {
+        codigo: 'devolucion_equipos', titulo: 'Constancia de devolución de equipos', texto: '', version: 0,
+        deSistema: true, versiones: [],
       },
       {
         codigo: 'libre_carta', titulo: 'Carta', texto: 'hola', version: 1, deSistema: false,

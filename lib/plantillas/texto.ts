@@ -2,22 +2,27 @@
 // Las reglas de parseo viven en armarBloques; aquí solo se arma la lista de errores.
 import { armarBloques, ErrorHoja, type DatosHoja } from '@/lib/firma/hoja-equipos'
 
-export const CODIGOS_SISTEMA = ['hoja_responsabilidad_equipos'] as const
+export const CODIGOS_SISTEMA = ['hoja_responsabilidad_equipos', 'devolucion_equipos'] as const
 
 const CODIGO_HOJA = 'hoja_responsabilidad_equipos'
+const CODIGO_DEVOLUCION = 'devolucion_equipos'
 const MAX_TEXTO = 20000
 const MAX_CODIGO = 60
 /** Largo máximo del título/nombre de una plantilla; lo usan la validación y los inputs del editor. */
 export const MAX_TITULO = 120
+/** Tope de personas por pedido de firma (lo usan el panel y el servidor). */
+export const MAX_PERSONAS_POR_PEDIDO = 50
 
 export function esDeSistema(codigo: string): boolean {
   return (CODIGOS_SISTEMA as readonly string[]).includes(codigo)
 }
 
 export function marcadoresDe(codigo: string): string[] {
-  return codigo === CODIGO_HOJA
-    ? ['fecha', 'persona_nombre', 'empresa_nombre', 'departamento_cobro', 'equipos', 'encargado_nombre']
-    : ['fecha', 'persona_nombre', 'empresa_nombre']
+  if (codigo === CODIGO_HOJA) {
+    return ['fecha', 'persona_nombre', 'empresa_nombre', 'departamento_cobro', 'equipos', 'encargado_nombre']
+  }
+  if (codigo === CODIGO_DEVOLUCION) return ['fecha', 'persona_nombre', 'empresa_nombre', 'equipos', 'encargado_nombre']
+  return ['fecha', 'persona_nombre', 'empresa_nombre']
 }
 
 export const DATOS_DE_MUESTRA: DatosHoja = {
@@ -42,9 +47,11 @@ export function validarTexto(codigo: string, titulo: string, texto: string): str
   if (texto.length > MAX_TEXTO) errores.push('El texto no puede pasar de 20 000 caracteres')
   if (!texto.trim() || texto.length > MAX_TEXTO) return errores
 
-  const esHoja = codigo === CODIGO_HOJA
-  if (!esHoja) {
-    // armarBloques acepta los marcadores de la hoja; en un texto libre no aplican.
+  // La hoja acepta todos los marcadores de armarBloques; las demás se validan contra su propia lista.
+  const revisaMarcadores = codigo !== CODIGO_HOJA
+  // Las plantillas de sistema llevan la tabla de equipos; las libres no pueden usarla.
+  const exigeEquipos = esDeSistema(codigo)
+  if (revisaMarcadores) {
     const permitidos = marcadoresDe(codigo)
     const fuera = new Set<string>()
     for (const m of texto.matchAll(/\{\{\s*([^{}]*?)\s*\}\}/g)) {
@@ -56,11 +63,11 @@ export function validarTexto(codigo: string, titulo: string, texto: string): str
   }
 
   try {
-    armarBloques(texto, DATOS_DE_MUESTRA, { equipos: esHoja ? 'exigido' : 'prohibido' })
+    armarBloques(texto, DATOS_DE_MUESTRA, { equipos: exigeEquipos ? 'exigido' : 'prohibido' })
   } catch (e) {
     if (!(e instanceof ErrorHoja)) throw e
     // Evita duplicar el aviso de un marcador desconocido ya listado arriba.
-    if (!(!esHoja && /Marcador desconocido/.test(e.message) && errores.length > 0)) {
+    if (!(revisaMarcadores && /Marcador desconocido/.test(e.message) && errores.length > 0)) {
       errores.push(traducir(e.message))
     }
   }
