@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { GET } from './route'
@@ -38,6 +38,14 @@ describe('GET /presentacion', () => {
     expect(ids[ids.indexOf('decision') + 1]).toBe('cierre')
     expect(ids.at(-1)).toBe('cierre-anexo')
     expect(html.match(/<a class="ir" href="\/">Ir al portal<\/a>/g)).toHaveLength(2)
+  })
+
+  it('trae el contador, el avance y los botones que usa el visor', async () => {
+    const html = await pedir('a').text()
+    const visor = readFileSync(path.join(process.cwd(), 'public/presentacion/visor.js'), 'utf8')
+    const ids = [...new Set([...visor.matchAll(/\$\('([a-z]+)'\)/g)].map(m => m[1]))]
+    expect(ids).toEqual(expect.arrayContaining(['c', 'v', 'p']))
+    expect(ids.filter(id => !html.includes(`id="${id}"`))).toEqual([])
   })
 
   it('todos los archivos que usa existen en public/', async () => {
