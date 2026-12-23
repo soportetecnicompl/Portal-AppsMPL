@@ -27,7 +27,7 @@ export function GET(req: Request): Response {
 ${DIAPOSITIVAS}
 </div></main>
 <p id="gire">Gire el teléfono para ver la presentación más grande.</p>
-<nav id="barra" aria-label="Controles de la presentación"><button id="a">Anterior</button><span id="n" aria-live="polite"></span><button id="s">Siguiente</button><button id="pc">Pantalla completa</button></nav>
+<nav id="barra" aria-label="Controles de la presentación"><div id="riel"><div id="v"></div></div><span id="c"></span><button id="p">Pausar</button><button id="a">Anterior</button><span id="n" aria-live="polite"></span><button id="s">Siguiente</button><button id="pc">Pantalla completa</button></nav>
 </body>
 </html>`
 
