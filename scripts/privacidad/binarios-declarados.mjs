@@ -47,6 +47,111 @@ export const BINARIOS_DECLARADOS = {
       'Eso NO prueba que no haya un correo impreso en alguna página; lo que se afirma es que no ' +
       'hay motivo para que lo tenga, no que se haya comprobado.',
   },
+  // La presentación de /presentacion es PÚBLICA: todo lo que entre acá lo ve cualquiera con el enlace.
+  'public/presentacion/dm-sans.woff2': {
+    que: 'La letra DM Sans, subconjunto latino, descargada de Google Fonts.',
+    revisado: '2026-12-22, por su firma woff2 y viéndola en pantalla. No lleva datos.',
+  },
+  'public/presentacion/i/analitica.png': {
+    que: 'Captura de Analítica: plantilla y movimiento, solo cifras agregadas.',
+    revisado: '2026-12-23, abriéndola y buscando metadatos: solo datos de demostración, sin metadatos.',
+  },
+  'public/presentacion/i/ausentismo.png': {
+    que: 'Captura de Analítica: ausentismo por mes, solo cifras agregadas.',
+    revisado: '2026-12-23, abriéndola y buscando metadatos: solo datos de demostración, sin metadatos.',
+  },
+  'public/presentacion/i/caso.png': {
+    que: 'Captura del formulario vacío para reportar un caso confidencial.',
+    revisado: '2026-12-23, abriéndola y buscando metadatos: solo datos de demostración, sin metadatos.',
+  },
+  'public/presentacion/i/clima.png': {
+    que: 'Captura de los resultados agregados de una encuesta de clima.',
+    revisado: '2026-12-23, abriéndola y buscando metadatos: solo datos de demostración, sin metadatos.',
+  },
+  'public/presentacion/i/costos.png': {
+    que: 'Captura del reporte de costos de licencias de IT Manager.',
+    revisado: '2026-12-23, abriéndola y buscando metadatos: solo datos de demostración, sin metadatos.',
+  },
+  'public/presentacion/i/equipos.png': {
+    que: 'Captura del inventario de equipos, con series DEMO y correos mpl.example.',
+    revisado: '2026-12-23, abriéndola y buscando metadatos: solo datos de demostración, sin metadatos.',
+  },
+  'public/presentacion/i/eval-shot.png': {
+    que: 'Captura de una evaluación comparada, de una persona ficticia.',
+    revisado: '2026-12-23, abriéndola y buscando metadatos: solo datos de demostración, sin metadatos.',
+  },
+  'public/presentacion/i/evaluaciones2.mp4': {
+    que: 'Video del recorrido de evaluaciones 360, de 97 segundos.',
+    revisado: '2026-12-23, viendo 24 cuadros repartidos en todo el video, no cuadro a cuadro: solo datos de demostración.',
+  },
+  'public/presentacion/i/ficha.png': {
+    que: 'Captura de la ficha de una persona ficticia, con identidad en ceros.',
+    revisado: '2026-12-23, abriéndola y buscando metadatos: solo datos de demostración, sin metadatos.',
+  },
+  'public/presentacion/i/inicio.png': {
+    que: 'Captura del inicio de una colaboradora ficticia.',
+    revisado: '2026-12-23, abriéndola y buscando metadatos: solo datos de demostración, sin metadatos.',
+  },
+  'public/presentacion/i/onboarding.png': {
+    que: 'Captura del ingreso de una persona ficticia.',
+    revisado: '2026-12-23, abriéndola y buscando metadatos: solo datos de demostración, sin metadatos.',
+  },
+  'public/presentacion/i/poster-eval.jpg': {
+    que: 'Portada del video de evaluaciones, solo texto y logo.',
+    revisado: '2026-12-23, abriéndola y buscando metadatos: solo datos de demostración, sin metadatos.',
+  },
+  'public/presentacion/i/poster-vac.jpg': {
+    que: 'Portada del video de vacaciones, solo texto y logo.',
+    revisado: '2026-12-23, abriéndola y buscando metadatos: solo datos de demostración, sin metadatos.',
+  },
+  'public/presentacion/i/procesos.png': {
+    que: 'Captura de la lista de ingresos y salidas, con personas ficticias.',
+    revisado: '2026-12-23, abriéndola y buscando metadatos: solo datos de demostración, sin metadatos.',
+  },
+  'public/presentacion/i/salida-bloqueo.png': {
+    que: 'Captura del bloqueo de una baja, con una persona ficticia.',
+    revisado: '2026-12-23, abriéndola y buscando metadatos: solo datos de demostración, sin metadatos.',
+  },
+  'public/presentacion/i/salida-carriles.png': {
+    que: 'Captura de las tareas de una baja, sin nombre del colaborador.',
+    revisado: '2026-12-23, abriéndola y buscando metadatos: solo datos de demostración, sin metadatos.',
+  },
+  'public/presentacion/i/soporte.png': {
+    que: 'Captura del formulario vacío de soporte de IT.',
+    revisado: '2026-12-23, abriéndola y buscando metadatos: solo datos de demostración, sin metadatos.',
+  },
+  'public/presentacion/i/tramites.png': {
+    que: 'Captura de los trámites recibidos, con personas ficticias.',
+    revisado: '2026-12-23, abriéndola y buscando metadatos: solo datos de demostración, sin metadatos.',
+  },
+  'public/presentacion/i/vacaciones2.mp4': {
+    que: 'Video del recorrido de vacaciones, de 69 segundos.',
+    revisado: '2026-12-23, viendo 24 cuadros repartidos en todo el video, no cuadro a cuadro: solo datos de demostración.',
+  },
+  'public/presentacion/i/z-cal.png': {
+    que: 'Recorte del calendario de ausencias, con personas ficticias.',
+    revisado: '2026-12-23, abriéndola y buscando metadatos: solo datos de demostración, sin metadatos.',
+  },
+  'public/presentacion/i/z-colab.png': {
+    que: 'Recorte del inicio de una colaboradora ficticia.',
+    revisado: '2026-12-23, abriéndola y buscando metadatos: solo datos de demostración, sin metadatos.',
+  },
+  'public/presentacion/i/z-estado.png': {
+    que: 'Recorte del estado de una solicitud de vacaciones, sin nombres.',
+    revisado: '2026-12-23, abriéndola y buscando metadatos: solo datos de demostración, sin metadatos.',
+  },
+  'public/presentacion/i/z-form.png': {
+    que: 'Recorte del formulario de vacaciones, sin nombres.',
+    revisado: '2026-12-23, abriéndola y buscando metadatos: solo datos de demostración, sin metadatos.',
+  },
+  'public/presentacion/i/z-jefe.png': {
+    que: 'Recorte de la bandeja de la jefatura, con una persona ficticia.',
+    revisado: '2026-12-23, abriéndola y buscando metadatos: solo datos de demostración, sin metadatos.',
+  },
+  'public/presentacion/i/z-rrhh.png': {
+    que: 'Recorte de Analítica, solo cifras agregadas.',
+    revisado: '2026-12-23, abriéndola y buscando metadatos: solo datos de demostración, sin metadatos.',
+  },
 }
 
 /**
