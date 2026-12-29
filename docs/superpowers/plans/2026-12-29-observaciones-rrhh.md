@@ -1,6 +1,6 @@
 # Observaciones de RRHH: plan de desarrollo
 
-Fecha: 2026-12-29. Estado: borrador para aprobación. Origen: consultas de la responsable de RRHH sobre la presentación.
+Fecha: 2026-12-29. Estado: aprobado (entregas 1 a 4). Origen: consultas de la responsable de RRHH sobre la presentación.
 
 Cada entrega va sola: un PR, su migración idempotente, su `verificar-*.sql` y su registro en
 `docs/operacion/migraciones-corridas.md` y `verificar-estado-base.sql`. La migración se corre a mano
@@ -25,9 +25,14 @@ antes de desplegar. Lo marcado **[supuesto]** es un valor por defecto que RRHH p
   período: quien no cumple un año no tiene período abierto, y así no vence con él. No vence, y se gasta
   después de los días que sí vencen **[supuesto]**. Primero salda deuda, igual que una apertura.
 - Lectura: `getSaldo` **y** `getSaldosDelPadron`. Si solo cambia uno, la pantalla y los avisos discrepan.
-- Permiso: `canEdit` con alcance a todos; nadie se acredita días a sí mismo.
+- Permiso para agregar directo, aprobar, rechazar y anular: solo `admin_rrhh`, y nunca sobre sí mismo.
+  El analista ve los movimientos y no los cambia.
+- Solicitud de la jefatura: elige a alguien de su equipo o a sí misma, con fecha trabajada, horas, días
+  y motivo. Nace `pendiente` y no suma. `admin_rrhh` la aprueba (puede ajustar los días) o la rechaza con
+  motivo; solo `aprobada` entra al saldo. Un `admin_rrhh` pide para sí por la misma vía y aprueba otro.
+  El colaborador no pide: lo hace su jefatura. Avisa a RRHH al crear, y al jefe y a la persona al resolver.
 - Anular un crédito ya gastado se rechaza si dejaría a la persona con días tomados de más.
-- Pantalla: «Agregar días» en la ficha, y el renglón con su motivo en el libro mayor que ve la persona.
+- Pantallas: «Días por compensación» en Ausencias (pedir y bandeja); «Agregar días» en la ficha, pestaña Ausencias, y el renglón con su motivo en el libro mayor que ve la persona.
 - Carga inicial: advertir al recargar a alguien con créditos, para no contarlos dos veces.
 - Pruebas: crédito antes del año, consumo en orden, vencimiento que no lo toca, medios días, deuda,
   anulación, otra empresa, igualdad entre las dos lecturas.
