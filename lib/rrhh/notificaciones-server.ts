@@ -3,7 +3,7 @@ import { getSupabase } from '@/lib/supabase/server'
 import { enviarCorreo, validarConfigCorreo } from '@/lib/correo'
 import { resolverUrlBase } from '@/lib/portal-admin/bienvenida'
 import { alcanzaAEmpresa, type Ambito } from '@/lib/empresas/ambito'
-import { clienteConAmbito } from '@/lib/empresas/cliente'
+import { clienteConAmbito, type ClienteConAmbito } from '@/lib/empresas/cliente'
 import { normalizarEmail, tipoAlcanceDeRol } from './alcance'
 import { getAristasMando, getEmployeeIdsPorEmails } from './guard'
 import {
@@ -11,6 +11,7 @@ import {
   type AvisoNotificacion, type CandidatoRrhh, type TipoNotificacion,
 } from './notificaciones'
 import { componerPerms, rolDeClave, type FilaPermisosDb, type RrhhRole } from './permissions'
+import type { CorreoAviso } from './avisos'
 import { registrarFallo } from './registro-avisos'
 
 // El IO de las notificaciones: quién puede enterarse (con los permisos reales), la fila de la
@@ -48,6 +49,7 @@ const MAX_TITULO = 200
  */
 const NUEVOS: readonly TipoNotificacion[] = [
   'solicitud_nueva', 'solicitud_paso_rrhh', 'salida_registrada', 'incapacidad_nueva', 'tramite_nuevo',
+  'credito_nuevo',
 ]
 
 /**
@@ -174,6 +176,80 @@ function esDuplicado(mensaje: string): boolean {
   return /duplicate key value violates unique constraint/i.test(mensaje)
 }
 
+/** Si el correo está configurado, y si no, por qué. */
+export function configDeCorreo(): ReturnType<typeof validarConfigCorreo> {
+  return validarConfigCorreo({
+    RESEND_API_KEY: process.env.RESEND_API_KEY,
+    CORREO_REMITENTE: process.env.CORREO_REMITENTE,
+  })
+}
+
+/**
+ * Un destinatario: la fila de la campana primero y el correo después.
+ *
+ * Lo usan `notificar` y la alerta a la jefatura (./alerta-jefatura-server), que no es de UNA persona y
+ * por eso no cabe en `AvisoNotificacion`. `registrar` recibe el detalle de lo que falló.
+ *  - `repetida`: este evento ya se le había avisado; no se manda otro correo.
+ *  - `sin-fila`: no se pudo guardar; tampoco se manda correo.
+ *  - los demás: la fila quedó, y así terminó el correo.
+ */
+export async function entregarNotificacion(d: {
+  db: ClienteConAmbito
+  empresaId: string
+  destinatario: string
+  tipo: TipoNotificacion
+  referenciaId: string
+  correo: CorreoAviso
+  config: ReturnType<typeof validarConfigCorreo>
+  registrar: (mensaje: string) => void
+}): Promise<'repetida' | 'sin-fila' | 'enviado' | 'fallido' | 'deshabilitado'> {
+  const { db, destinatario, tipo, correo, config, registrar } = d
+  const alta = await db.insertarEnEmpresa('rrhh_notificaciones', d.empresaId, {
+    destinatario_email: destinatario,
+    tipo,
+    referencia_id: d.referenciaId,
+    titulo: correo.asunto.slice(0, MAX_TITULO),
+    href: hrefDe(tipo),
+    correo_estado: 'pendiente',
+  })
+  const id = (alta.data[0] as { id?: string } | undefined)?.id
+  // El índice único dice que este evento ya se le avisó (un reintento): es lo esperado, no un fallo,
+  // así que no se registra nada (y menos el correo del destinatario). Ver lib/rrhh/registro-avisos.ts.
+  if (alta.error && esDuplicado(alta.error)) return 'repetida'
+  if (alta.error || !id) {
+    registrar(`sin fila ni correo para ${destinatario} (${tipo} ${d.referenciaId}): ${alta.error ?? 'el alta no devolvió id'}`)
+    return 'sin-fila'
+  }
+
+  let estado: { correo_estado: 'enviado' | 'fallido' | 'deshabilitado'; correo_error: string }
+  if ('error' in config) {
+    estado = { correo_estado: 'deshabilitado', correo_error: config.error.slice(0, MAX_ERROR_CORREO) }
+  } else {
+    let fallo: string | null
+    try {
+      const envio = await enviarCorreo({ to: destinatario, subject: correo.asunto, html: correo.html, text: correo.texto })
+      fallo = 'error' in envio ? envio.error : null
+    } catch (err) {
+      fallo = mensajeDe(err) || 'No se pudo contactar al servicio de correo'
+    }
+    if (fallo === null) {
+      estado = { correo_estado: 'enviado', correo_error: '' }
+    } else {
+      registrar(`el correo a ${destinatario} no salió: ${fallo}`)
+      estado = { correo_estado: 'fallido', correo_error: fallo.slice(0, MAX_ERROR_CORREO) }
+    }
+  }
+
+  // La fila ya existe: que falle anotar el estado del correo no cambia que el aviso quedó.
+  try {
+    const errorEstado = await db.escribir('rrhh_notificaciones', id, estado, 'La notificación')
+    if (errorEstado) registrar(`no se pudo guardar el estado del correo a ${destinatario}: ${errorEstado}`)
+  } catch (err) {
+    registrar(`no se pudo guardar el estado del correo a ${destinatario}: ${mensajeDe(err)}`)
+  }
+  return estado.correo_estado
+}
+
 /**
  * Crea la fila de la campana y manda el correo, una por destinatario. NUNCA lanza.
  *
@@ -236,62 +312,21 @@ export async function notificar(e: EventoNotificable): Promise<ResultadoNotifica
     if (destinatarios.length === 0) return resultado
 
     const correo = correoDeNotificacion(e.aviso, persona || 'un colaborador', urlDelPortal())
-    const config = validarConfigCorreo({
-      RESEND_API_KEY: process.env.RESEND_API_KEY,
-      CORREO_REMITENTE: process.env.CORREO_REMITENTE,
-    })
+    const config = configDeCorreo()
     // Una vez por llamada y no por destinatario: el motivo es el mismo para todos.
     if ('error' in config) console.warn(`[notificaciones] correo deshabilitado: ${config.error}`)
 
     // En serie, por el límite de tasa de Resend (ver los avisos de vencimiento).
     for (const destinatario of destinatarios) {
       try {
-        const alta = await db.insertarEnEmpresa('rrhh_notificaciones', empresaId, {
-          destinatario_email: destinatario,
-          tipo,
-          referencia_id: e.referenciaId,
-          titulo: correo.asunto.slice(0, MAX_TITULO),
-          href: hrefDe(tipo),
-          correo_estado: 'pendiente',
+        const r = await entregarNotificacion({
+          db, empresaId, destinatario, tipo, referenciaId: e.referenciaId, correo, config, registrar,
         })
-        const id = (alta.data[0] as { id?: string } | undefined)?.id
-        if (alta.error && esDuplicado(alta.error)) {
-          // El índice único dice que este evento ya se le avisó (un reintento): es lo esperado, no
-          // un fallo, así que no se registra nada. Antes se imprimía un `console.info` con el
-          // correo del destinatario: un aviso de que todo salió bien que dejaba una dirección en
-          // los logs de Vercel todos los días. Ver lib/rrhh/registro-avisos.ts.
-          continue
-        }
-        if (alta.error || !id) {
-          registrar(`sin fila ni correo para ${destinatario} (${tipo} ${e.referenciaId}): ${alta.error ?? 'el alta no devolvió id'}`)
-          continue
-        }
+        if (r === 'repetida' || r === 'sin-fila') continue
         resultado.filas++
-
-        let estado: { correo_estado: 'enviado' | 'fallido' | 'deshabilitado'; correo_error: string }
-        if ('error' in config) {
-          resultado.deshabilitado = true
-          estado = { correo_estado: 'deshabilitado', correo_error: config.error.slice(0, MAX_ERROR_CORREO) }
-        } else {
-          let fallo: string | null
-          try {
-            const envio = await enviarCorreo({ to: destinatario, subject: correo.asunto, html: correo.html, text: correo.texto })
-            fallo = 'error' in envio ? envio.error : null
-          } catch (err) {
-            fallo = mensajeDe(err) || 'No se pudo contactar al servicio de correo'
-          }
-          if (fallo === null) {
-            resultado.enviados++
-            estado = { correo_estado: 'enviado', correo_error: '' }
-          } else {
-            resultado.fallidos++
-            registrar(`el correo a ${destinatario} no salió: ${fallo}`)
-            estado = { correo_estado: 'fallido', correo_error: fallo.slice(0, MAX_ERROR_CORREO) }
-          }
-        }
-
-        const errorEstado = await db.escribir('rrhh_notificaciones', id, estado, 'La notificación')
-        if (errorEstado) registrar(`no se pudo guardar el estado del correo a ${destinatario}: ${errorEstado}`)
+        if (r === 'deshabilitado') resultado.deshabilitado = true
+        else if (r === 'enviado') resultado.enviados++
+        else resultado.fallidos++
       } catch (err) {
         registrar(`falló el aviso a ${destinatario}: ${mensajeDe(err)}`)
       }

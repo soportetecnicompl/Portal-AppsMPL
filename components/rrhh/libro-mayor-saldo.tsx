@@ -1,4 +1,4 @@
-import { ArrowDownRight, ArrowUpRight, Hourglass, Upload } from 'lucide-react'
+import { ArrowDownRight, ArrowUpRight, CalendarPlus, Hourglass, Upload } from 'lucide-react'
 import { PERIODOS_ACUMULABLES, type Movimiento, type TipoMovimiento } from '@/lib/rrhh/saldo'
 
 /**
@@ -27,6 +27,7 @@ interface Props {
 const ICONO: Record<TipoMovimiento, typeof ArrowUpRight> = {
   apertura: ArrowUpRight,
   carga_inicial: Upload,
+  credito: CalendarPlus,
   toma: ArrowDownRight,
   vencimiento: Hourglass,
 }
@@ -116,6 +117,8 @@ function titulo(m: Movimiento): string {
       return m.dias >= 0
         ? 'Días que Recursos Humanos declaró en la carga inicial'
         : 'Días usados antes del portal, declarados en la carga inicial'
+    case 'credito':
+      return 'Días por compensación que agregó Recursos Humanos'
     case 'toma':
       return m.hasta && m.hasta !== m.fecha
         ? `Vacaciones del ${m.fecha} al ${m.hasta}`

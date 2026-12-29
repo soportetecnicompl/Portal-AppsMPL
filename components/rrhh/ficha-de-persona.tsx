@@ -15,6 +15,10 @@ import { costoAnual } from '@/lib/rrhh/costo'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
 import { FichaView } from '@/components/rrhh/ficha-view'
 import { ProcesosDeLaFicha } from '@/components/rrhh/procesos-de-la-ficha'
+import { getCreditosDe } from '@/lib/rrhh/creditos-server'
+import { estadoInicial, puedeRegistrarCreditos, puedeResolverEste } from '@/lib/rrhh/creditos'
+import { getSaldoParaPantalla } from '@/lib/rrhh/saldo-pantalla'
+import { CreditosDeLaFicha } from '@/components/rrhh/creditos-de-la-ficha'
 import { IncapacidadesDeLaFicha } from '@/components/rrhh/incapacidades-de-la-ficha'
 import { DesempenoDeLaFicha } from '@/components/rrhh/desempeno-de-la-ficha'
 
@@ -52,7 +56,8 @@ export async function FichaDePersona({ id, pestania }: { id: string; pestania?: 
     nunca por el id de la URL. Es la misma comprobación que vuelve a hacer `guardarContacto` en el
     servidor: ésta decide si se dibuja el lápiz, aquélla decide si la escritura ocurre.
   */
-  const esPropio = (await miColaboradorId(email)) === id
+  const miId = await miColaboradorId(email)
+  const esPropio = miId === id
 
   /*
     ── El documento del contrato vigente ──
@@ -61,7 +66,7 @@ export async function FichaDePersona({ id, pestania }: { id: string; pestania?: 
     sin el permiso sería la puerta de atrás al dato que el resto del módulo protege por columnas.
   */
 
-  const [expediente, contratos, vigente, movimientos, equipos, licencias, documentos, detalle, departamentos, puestosCatalogo, procesos, incapacidades, evaluaciones, amonestaciones] =
+  const [expediente, contratos, vigente, movimientos, equipos, licencias, documentos, detalle, departamentos, puestosCatalogo, procesos, incapacidades, evaluaciones, amonestaciones, creditos, saldo] =
     await Promise.all([
       getExpediente(alcance, verComp, id),
       getContratos(ambito, alcance, verComp, id),
@@ -81,6 +86,9 @@ export async function FichaDePersona({ id, pestania }: { id: string; pestania?: 
       getIncapacidadesDe(ambito, alcance, id),
       getEvaluaciones(ambito, alcance, email, { employeeId: id }),
       getAmonestaciones(ambito, alcance, { employeeId: id }),
+      // Ninguno de los dos tumba la ficha: su bloque dice que no se pudo leer.
+      getCreditosDe(ambito, alcance, id).catch(() => null),
+      getSaldoParaPantalla(ambito, alcance, id, hoy),
     ])
 
   // El salario solo entra al cálculo si el contrato vigente vino con compensación. La unión
@@ -126,7 +134,24 @@ export async function FichaDePersona({ id, pestania }: { id: string; pestania?: 
             correoPersonal={perms.canCreate ? correoPersonal : ''}
           />
         }
-        ausencias={<IncapacidadesDeLaFicha incapacidades={incapacidades} />}
+        ausencias={
+          <div className="space-y-5">
+            <CreditosDeLaFicha
+              creditos={creditos && creditos.map(c => ({
+                ...c, puedeResolver: puedeResolverEste(perms.role, miId, c.employee_id),
+              }))}
+              disponible={saldo?.saldo.disponible ?? null}
+              persona={puedeRegistrarCreditos(perms.role) && colaborador.status === 'active'
+                ? {
+                    id, nombre: `${colaborador.first_name} ${colaborador.last_name}`.trim(),
+                    directo: estadoInicial(perms.role, miId, id) === 'aprobada',
+                  }
+                : null}
+              hoy={hoy}
+            />
+            <IncapacidadesDeLaFicha incapacidades={incapacidades} />
+          </div>
+        }
         desempeno={
           <DesempenoDeLaFicha
             evaluaciones={evaluaciones}

@@ -158,6 +158,7 @@ function gestion(tipo: Exclude<TipoAlcance, 'propio'>, opciones: OpcionesMenu): 
       items: [
         { clave: 'vacaciones',     label: 'Vacaciones',     href: `${RAIZ}/vacaciones` },
         { clave: 'calendario',     label: 'Calendario',     href: `${RAIZ}/vacaciones/calendario` },
+        { clave: 'compensacion',   label: 'Días por compensación', href: `${RAIZ}/vacaciones/compensacion` },
         { clave: 'mis-vacaciones', label: 'Vacaciones y Permisos', href: `${RAIZ}/mis-vacaciones` },
         ...(opciones.misTramites ? [{ clave: 'mis-tramites', label: 'Mis trámites', href: `${RAIZ}/mis-tramites` }] : []),
         { clave: 'incapacidades',  label: 'Incapacidades',  href: `${RAIZ}/incapacidades` },

@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { TABLAS_CON_EMPRESA } from '@/lib/empresas/tablas'
-import { TIPOS_NOTIFICACION } from '@/lib/rrhh/notificaciones'
 
 /**
  * La migración de los permisos guiados, leída como texto (además se prueba en Docker Postgres). Lo que
@@ -179,13 +178,14 @@ describe('la migración de los permisos guiados', () => {
     for (const t of NUEVAS) expect(TABLAS_CON_EMPRESA, t).toContain(t)
   })
 
-  it('el CHECK de rrhh_notificaciones se recrea con TIPOS_NOTIFICACION más caso_novedad (de la migración de casos)', () => {
-    expect(TIPOS_NOTIFICACION).toContain('solicitud_paso_rrhh')
-    expect(TIPOS_NOTIFICACION).toContain('salida_registrada')
+  it('el CHECK de rrhh_notificaciones se recrea con sus nueve tipos, caso_novedad (de la migración de casos) incluido', () => {
     // 20261022 (casos, PR #108) agrega `caso_novedad` al mismo CHECK y corre ANTES: si este no lo
-    // incluyera, la campana de casos dejaría de guardar avisos. Exactamente esa diferencia, ninguna otra.
+    // incluyera, la campana de casos dejaría de guardar avisos. La lista es la de ESTA migración: las
+    // posteriores suman tipos, y que la última coincida con TIPOS_NOTIFICACION lo mira
+    // lib/rrhh/migracion-notificaciones.test.ts.
     expect(valoresDelCheck('rrhh_notificaciones', 'rrhh_notificaciones_tipo_check', 'tipo')).toEqual(
-      [...new Set([...TIPOS_NOTIFICACION, 'caso_novedad'])].sort(),
+      ['caso_novedad', 'incapacidad_nueva', 'incapacidad_resuelta', 'salida_registrada', 'solicitud_nueva',
+        'solicitud_paso_rrhh', 'solicitud_resuelta', 'tramite_nuevo', 'tramite_resuelto'],
     )
   })
 

@@ -13,7 +13,10 @@ import { leerPadronVisible } from '@/lib/rrhh/padron-visible-server'
 import {
   comoPorResolver, leeConfirmaciones, leerFilasEtapaJefe, leerFilasPorConfirmar, porConfirmar,
 } from '@/lib/rrhh/permisos-guiado/pendientes'
-import { loMio, pendientesPorResolver, type ItemPropio, type PendienteDeResolver } from '@/lib/rrhh/pendientes'
+import {
+  loMio, pendientesPorResolver, type FilaCreditoPorResolver, type ItemPropio, type PendienteDeResolver,
+} from '@/lib/rrhh/pendientes'
+import { puedeResolverCreditos } from '@/lib/rrhh/creditos'
 import { puedeResolverTramites } from '@/lib/rrhh/permissions'
 import { getRondasPendientes } from '@/lib/rrhh/pulse/pulse-server'
 import { getSolicitudes } from '@/lib/rrhh/solicitudes'
@@ -80,6 +83,8 @@ const COL_INCAPACIDADES = 'id,employee_id,estado,desde,hasta,created_at'
 /** Solo lo que decide si le toca y arma la línea: nada de asunto, descripción, datos ni resolución. */
 const COL_TRAMITES = 'id,empresa_id,employee_id,tipo,estado,solicitante_email,created_at'
 
+const COL_CREDITOS = 'id,employee_id,estado,fecha,dias,created_at'
+
 /** Lo que se usa de un builder de PostgREST: estructural, como en el buscador. */
 interface Consulta extends PromiseLike<{ data: unknown[] | null; error: { message: string } | null }> {
   eq(columna: string, valor: string | number): Consulta
@@ -115,7 +120,8 @@ export async function getPorResolver(
   const leeTramites = puedeResolverTramites(perms.role)
   // Los permisos guiados que esperan a RRHH (etapa de RRHH y sueldo por confirmar): solo admin_rrhh.
   const leeGuiadas = leeConfirmaciones(perms)
-  if (!leeSolicitudes && !leeIncapacidades && !leeTramites) return { items: [], errores }
+  const leeCreditos = puedeResolverCreditos(perms.role)
+  if (!leeSolicitudes && !leeIncapacidades && !leeTramites && !leeCreditos) return { items: [], errores }
 
   async function leer<T>(activa: boolean, nombre: string, lectura: () => Promise<T[]>): Promise<T[]> {
     if (!activa) return []
@@ -130,7 +136,7 @@ export async function getPorResolver(
   // Primero las tres tablas: lo normal es que vengan vacías, y entonces el padrón (la lectura más
   // cara, por páginas) no hace falta. Con alguna fila sí se pide, y el filtro de empresa y alcance
   // en memoria de `pendientesPorResolver` se aplica igual: sin padrón no se cuenta nada.
-  const [solicitudes, incapacidades, tramites, guiadas, etapaJefe] = await Promise.all([
+  const [solicitudes, incapacidades, tramites, guiadas, etapaJefe, creditos] = await Promise.all([
     // Solo flujo 1: `puedeAccionar` no conoce el flujo, y una guiada se decide con sus etapas (abajo).
     leer(leeSolicitudes, 'las solicitudes', async () => {
       const q = aplicarAlcance(leerTabla(ambito, 'rrhh_solicitudes', COL_SOLICITUDES).eq('estado', 'pendiente').eq('flujo', 1), alcance, 'employee_id')
@@ -153,12 +159,18 @@ export async function getPorResolver(
     leer(leeGuiadas, 'los permisos guiados', () => leerFilasPorConfirmar(ctx.ambito, alcance)),
     // La etapa del jefe de los guiados (jefatura, o admin_rrhh sin jefe vigente): con su cadena de mando.
     leer(leeSolicitudes, 'la etapa del jefe de los permisos guiados', async () => [await leerFilasEtapaJefe(ctx)]),
+    leer(leeCreditos, 'los días por compensación', async () => {
+      const { data, error } = await aplicarAlcance(
+        leerTabla(ambito, 'rrhh_creditos_vacaciones', COL_CREDITOS).eq('estado', 'pendiente'), alcance, 'employee_id')
+      if (error) throw new Error(error.message)
+      return (data ?? []) as FilaCreditoPorResolver[]
+    }),
   ])
   const jefe = etapaJefe[0] ?? { filas: [], mandos: new Map(), incompleto: false }
   // Las que no se pudieron comprobar no cuentan; las demás sí.
   if (jefe.incompleto) registrar('no se pudo comprobar la cadena de mando de algunas solicitudes guiadas')
   if (solicitudes.length === 0 && incapacidades.length === 0 && tramites.length === 0 && guiadas.length === 0
-    && jefe.filas.length === 0) {
+    && jefe.filas.length === 0 && creditos.length === 0) {
     return { items: [], errores }
   }
 
@@ -179,7 +191,7 @@ export async function getPorResolver(
   }).map(comoPorResolver)
   const items = [
     ...pendientesPorResolver({
-      solicitudes, incapacidades, tramites,
+      solicitudes, incapacidades, tramites, creditos,
       actor: { email, employeeId: miEmployeeId, perms },
       alcance,
       nombres,

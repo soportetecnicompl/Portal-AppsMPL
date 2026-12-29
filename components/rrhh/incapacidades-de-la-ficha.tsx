@@ -15,6 +15,8 @@ import type { IncapacidadResuelta } from '@/lib/rrhh/incapacidades-server'
 
 const LABEL: Record<TipoIncapacidad, string> = {
   enfermedad: 'Enfermedad',
+  prenatal: 'Prenatal',
+  postnatal: 'Postnatal',
   maternidad: 'Maternidad',
   riesgo_profesional: 'Riesgo profesional',
 }

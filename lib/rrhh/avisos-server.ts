@@ -85,7 +85,7 @@ export interface ResultadoAvisos {
  * se queja es peor que una que falla, porque nadie se entera en meses. El mensaje dice que es
  * configuración, no un error del proceso.
  */
-async function ambitoDeLaCorrida(ambito: Ambito | null): Promise<Ambito> {
+export async function ambitoDeLaCorrida(ambito: Ambito | null): Promise<Ambito> {
   if (ambito) return ambito
   const ids = (await getEmpresas()).map(e => e.id)
   if (ids.length === 0) {
@@ -203,7 +203,7 @@ const RESERVA_FALLIDA = 'No se pudo reservar el aviso por un error de la base, a
 
 /** Saldo neutro para alguien que no aparece en el mapa. No tiene nada que vencer. */
 const VACIO: Saldo = {
-  detalle: [], movimientos: [], disponible: 0, tomado: 0, vencido: 0, excedido: 0,
+  detalle: [], creditos: { otorgado: 0, tomado: 0, disponible: 0 }, movimientos: [], disponible: 0, tomado: 0, vencido: 0, excedido: 0,
 }
 
 /**
@@ -213,7 +213,7 @@ const VACIO: Saldo = {
  * proceso, así que si sigue ahí es porque el borrado también falló — y volver a intentarla sin
  * saberlo es justo el camino al correo repetido.
  */
-async function getClavesEnviadas(db: ClienteConAmbito): Promise<Set<string>> {
+export async function getClavesEnviadas(db: ClienteConAmbito): Promise<Set<string>> {
   // Paginada y ordenada por `clave`, no por `id`: esta tabla NO tiene columna `id` — su llave
   // primaria es la clave misma (ver IDENTIDAD_DE_LA_TABLA en lib/empresas/tablas.ts), y pedir un
   // `order=id` haría que PostgREST respondiera con error. Una página recortada acá es leve —la
@@ -233,7 +233,7 @@ async function getClavesEnviadas(db: ClienteConAmbito): Promise<Set<string>> {
  * Está factorizada porque la usan los cuatro correos del módulo, y porque leer el entorno en
  * cuatro lugares es cuatro lugares donde uno puede quedarse con la variable vieja.
  */
-function urlDelPortal(): string | null {
+export function urlDelPortal(): string | null {
   return resolverUrlBase({
     NEXTAUTH_URL: process.env.NEXTAUTH_URL,
     VERCEL_PROJECT_PRODUCTION_URL: process.env.VERCEL_PROJECT_PRODUCTION_URL,
@@ -259,14 +259,14 @@ const CLAVE_DUPLICADA = '23505'
  * hacía que una causa nueva de fallo (una columna que no existe, un permiso, la base caída) se leyera
  * como «ya salió» y el cron dejara de mandar avisos sin una sola queja.
  */
-type Reserva = 'reservada' | 'duplicada' | 'fallo'
+export type Reserva = 'reservada' | 'duplicada' | 'fallo'
 
 /**
  * `insertarEnEmpresa` y NO `insertar`: en el cron el ámbito son varias empresas, y `insertar` lanza
  * en el consolidado porque no hay una activa a la que atribuir la fila. La empresa es la de la
  * persona avisada, que se leyó con este mismo ámbito (el cliente lo vuelve a comprobar).
  */
-async function reservarClave(
+export async function reservarClave(
   db: ClienteConAmbito,
   clave: string,
   employeeId: string,
@@ -289,7 +289,7 @@ async function reservarClave(
  * Anotar que el envío salió. Si falla se registra y sigue: el correo ya se mandó, y la fila ya está
  * reservada, así que lo único que se pierde es la hora de envío.
  */
-async function confirmar(db: ClienteConAmbito, clave: string): Promise<void> {
+export async function confirmar(db: ClienteConAmbito, clave: string): Promise<void> {
   const error = await db.escribir(
     'rrhh_avisos_enviados', clave, { enviado_el: new Date().toISOString() }, 'El aviso',
   )
@@ -297,7 +297,7 @@ async function confirmar(db: ClienteConAmbito, clave: string): Promise<void> {
 }
 
 /** Libera una reserva cuyo envío falló, para que el próximo intento la reintente. */
-async function liberar(db: ClienteConAmbito, clave: string): Promise<void> {
+export async function liberar(db: ClienteConAmbito, clave: string): Promise<void> {
   const error = await db.borrar('rrhh_avisos_enviados', clave, 'El aviso')
   // Una reserva que no se liberó no se reintenta: se registra para que alguien lo vea.
   if (error) registrarFallo('liberar-reserva')

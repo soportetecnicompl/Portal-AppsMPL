@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server'
 import {
   correrAvisosDeVencimiento, correrRecordatoriosDeFirma, correrAvisosDePlazoDeProcesos,
 } from '@/lib/rrhh/avisos-server'
+import { correrAlertaJefatura } from '@/lib/rrhh/alerta-jefatura-server'
 import { mezclarRondasVencidas } from '@/lib/rrhh/pulse/mezcla-server'
 import { purgarNotificacionesLeidas } from '@/lib/rrhh/notificaciones-server'
 // La única excepción del guardián de aislamiento de casos (lib/rrhh/casos/aislamiento.test.ts).
@@ -15,7 +16,7 @@ import {
 /**
  * El disparador automático de los avisos diarios del módulo.
  *
- * Hoy son seis trabajos, en este orden:
+ * Hoy son siete trabajos, en este orden:
  *  1. el aviso de vencimiento de vacaciones;
  *  2. el recordatorio de las evaluaciones enviadas sin firmar (apagado, devuelve ceros, mientras
  *     `EVALUACIONES_ANTERIORES_SOLO_LECTURA` sea `true`: nadie puede firmar el flujo anterior);
@@ -29,7 +30,11 @@ import {
  *     obligatorias sin hacer): un correo al carril (RRHH o IT) con pendientes, una vez por día y
  *     proceso (reserva en `rrhh_avisos_enviados`). Ver docs/operacion/avisos-de-plazo-onboarding.md.
  *
- * Van en UN endpoint y no en cinco porque el plan de Vercel limita cuántos crons se pueden
+ *  7. la alerta a la jefatura por días de vacaciones acumulados (apagada mientras la política
+ *     `vacaciones.alerta_jefatura_dias` esté vacía): un aviso por jefatura con su lista, una vez por
+ *     persona, umbral y año de servicio.
+ *
+ * Van en UN endpoint y no en siete porque el plan de Vercel limita cuántos crons se pueden
  * declarar, y porque todos corren a la misma hora: partirlos gastaría cupos para no ganar nada. La
  * mezcla y la purga son independientes de los avisos y entre sí: cada una corre aunque las otras
  * fallen, y su fallo no cancela la respuesta de las demás.
@@ -51,6 +56,7 @@ export const dynamic = 'force-dynamic'
 
 const PURGA_FALLO = 'La purga de notificaciones falló'
 const CASOS_FALLO = 'Los avisos de casos fallaron'
+const JEFATURAS_FALLO = 'La alerta a las jefaturas falló'
 const PLAZOS_FALLO = 'Los avisos de plazo de los procesos fallaron'
 
 export async function GET(request: Request) {
@@ -168,9 +174,19 @@ export async function GET(request: Request) {
     plazos = { error: PLAZOS_FALLO }
   }
 
-  if (!avisos.ok) return NextResponse.json({ error: avisos.error, mezcla, notificaciones, casos, plazos }, { status: 500 })
+  // Séptimo paso: la alerta a la jefatura. Envuelto como los anteriores; el resultado son solo conteos.
+  let jefaturas: Awaited<ReturnType<typeof correrAlertaJefatura>> | { error: string }
+  try {
+    jefaturas = await correrAlertaJefatura(hoy, null)
+  } catch {
+    registrarFallo('corrida')
+    jefaturas = { error: JEFATURAS_FALLO }
+  }
+
+  if (!avisos.ok) return NextResponse.json({ error: avisos.error, mezcla, notificaciones, casos, plazos, jefaturas }, { status: 500 })
   return NextResponse.json({
     hoy, vencimientos: avisos.vencimientos, firmas: avisos.firmas, mezcla, notificaciones, casos, plazos,
+    jefaturas,
   })
 }
 

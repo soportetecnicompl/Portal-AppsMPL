@@ -124,7 +124,7 @@ const TABLAS_CUBIERTAS_POR_EL_REVOKE_MASIVO = [
 
 /**
  * Las tablas NUEVAS declaradas con el archivo que las crea (a diferencia de las 50 viejas, éstas sí
- * traen sus tres sentencias, y el test de más abajo las exige). Hoy: las siete de evaluaciones 360 y portal_modulos.
+ * traen sus tres sentencias, y el test de más abajo las exige). Hoy: las siete de evaluaciones 360, portal_modulos y los días por compensación.
  */
 const TABLAS_NUEVAS_DECLARADAS = [
   { tabla: 'rrhh_eval_secciones',          creadaEn: '20261211000000_evaluaciones360_banco_ciclos.sql' },
@@ -135,6 +135,7 @@ const TABLAS_NUEVAS_DECLARADAS = [
   { tabla: 'rrhh_eval_asignaciones',       creadaEn: '20261211000000_evaluaciones360_banco_ciclos.sql' },
   { tabla: 'rrhh_eval_respuestas',         creadaEn: '20261211000001_evaluaciones360_respuestas.sql' },
   { tabla: 'portal_modulos',               creadaEn: '20261215000000_portal_modulos.sql' },
+  { tabla: 'rrhh_creditos_vacaciones',     creadaEn: '20261229000001_rrhh_creditos_vacaciones.sql' },
 ] as const
 
 /** Sin comentarios: lo que un comentario diga no lo ejecuta Postgres. */
@@ -196,7 +197,7 @@ describe('toda tabla nueva trae RLS, revoke y grant', () => {
     // Sin esto, todo lo de abajo pasaría por vacío el día que cambie el nombre del directorio o la
     // forma de escribir un `create table`. Es el molde de no-vacuidad de motor/pureza.test.ts.
     expect(MIGRACIONES.length).toBeGreaterThan(50)
-    expect(CREADA_EN.size).toBe(93)
+    expect(CREADA_EN.size).toBe(94)
   })
 
   it('las tablas nuevas declaradas son las que existen desde el corte, con su archivo', () => {
@@ -207,11 +208,11 @@ describe('toda tabla nueva trae RLS, revoke y grant', () => {
     }
   })
 
-  it('el corte parte las tablas en 50 viejas y 43 nuevas', () => {
+  it('el corte parte las tablas en 50 viejas y 44 nuevas', () => {
     // Conteos EXACTOS y no `>=`: una tabla nueva sin declarar tiene que romper este test. El plan
     // decía 31 viejas; eran 50, y ese número nunca se había comprobado contra las migraciones.
     expect(viejas.length, 'cambió el conteo de tablas anteriores al corte').toBe(50)
-    expect(nuevas.length, 'se creó (o se borró) una tabla desde el corte').toBe(43)
+    expect(nuevas.length, 'se creó (o se borró) una tabla desde el corte').toBe(44)
   })
 
   it('las 50 viejas declaradas son exactamente las 50 que existen, con su archivo', () => {

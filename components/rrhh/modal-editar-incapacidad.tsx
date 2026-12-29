@@ -3,7 +3,7 @@ import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { TriangleAlert } from 'lucide-react'
 import type { IncapacidadResuelta } from '@/lib/rrhh/incapacidades-server'
-import { TIPOS_INCAPACIDAD, type TipoIncapacidad } from '@/lib/rrhh/incapacidades'
+import { TIPOS_INCAPACIDAD, TIPOS_INCAPACIDAD_OFRECIDOS, type TipoIncapacidad } from '@/lib/rrhh/incapacidades'
 import { puedeEditarIncapacidad } from '@/lib/rrhh/edicion'
 import { editarIncapacidad } from '@/lib/rrhh/incapacidades-actions'
 import { Button } from '@/components/ui/button'
@@ -12,6 +12,8 @@ const INP = 'px-3 py-2 rounded-sm border border-brand-20 bg-page text-sm text-in
 
 const ETIQUETA: Record<TipoIncapacidad, string> = {
   enfermedad: 'Enfermedad',
+  prenatal: 'Prenatal',
+  postnatal: 'Postnatal',
   maternidad: 'Maternidad',
   riesgo_profesional: 'Riesgo profesional',
 }
@@ -109,7 +111,8 @@ export function ModalEditarIncapacidad({
             <span className="block text-ink-60 mb-1">Tipo</span>
             <select className={INP} value={datos.tipo}
                     onChange={e => setDatos({ ...datos, tipo: e.target.value as TipoIncapacidad })}>
-              {TIPOS_INCAPACIDAD.map(t => <option key={t} value={t}>{ETIQUETA[t]}</option>)}
+              {/* El tipo que ya tenía sigue en la lista aunque hoy no se ofrezca en casos nuevos (maternidad). */}
+              {TIPOS_INCAPACIDAD.filter(t => t === incapacidad.tipo || TIPOS_INCAPACIDAD_OFRECIDOS.includes(t)).map(t => <option key={t} value={t}>{ETIQUETA[t]}</option>)}
             </select>
           </label>
 

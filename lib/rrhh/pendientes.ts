@@ -9,6 +9,7 @@
 // columnas sueltas y los tipos de salida no tienen dónde ponerlos.
 
 import { alcanzaA, type Alcance } from './alcance'
+import { RUTA_CREDITOS, puedeResolverEste, textoDias } from './creditos'
 import { ESTADO_SOLICITUD_META, metaTipoAusencia, puedeAccionar, type EstadoSolicitud } from './estados-solicitud'
 import { transicionIncapacidadValida, type EstadoIncapacidad } from './incapacidades'
 import type { ClaseNotificable } from './notificaciones'
@@ -67,9 +68,20 @@ type FilaTramitePorResolver = Pick<
   FilaTramite, 'id' | 'empresa_id' | 'employee_id' | 'tipo' | 'estado' | 'solicitante_email' | 'created_at'
 >
 
+export interface FilaCreditoPorResolver {
+  id: string
+  employee_id: string
+  estado: string
+  fecha: string
+  dias: number | string
+  created_at: string
+}
+
 export function pendientesPorResolver(
   e: Omit<Filas, 'tramites'> & {
     tramites: readonly FilaTramitePorResolver[]
+    /** Los días por compensación pendientes. */
+    creditos?: readonly FilaCreditoPorResolver[]
     actor: {
       email: string
       employeeId: string | null
@@ -139,6 +151,20 @@ export function pendientesPorResolver(
       detalle: `Pedido el ${fechaEnHonduras(new Date(t.created_at))}`,
       href: '/portales/rrhh/tramites',
       creada: t.created_at,
+    })
+  }
+
+  for (const c of e.creditos ?? []) {
+    if (c.estado !== 'pendiente' || !visible(c.employee_id)) continue
+    if (!puedeResolverEste(actor.perms.role, actor.employeeId, c.employee_id)) continue
+    salida.push({
+      clave: `credito:${c.id}`,
+      clase: 'credito',
+      etiqueta: 'Días por compensación por aprobar',
+      persona: persona(c.employee_id),
+      detalle: `${textoDias(Number(c.dias))} · ${c.fecha}`,
+      href: RUTA_CREDITOS,
+      creada: c.created_at,
     })
   }
 

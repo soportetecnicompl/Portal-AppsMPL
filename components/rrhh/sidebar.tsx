@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { usePathname } from 'next/navigation'
 import {
-  Activity, BarChart3, Building2, BookUser, CalendarDays, CalendarRange, CheckSquare, ClipboardCheck, ClipboardList, FileText, FileType2,
+  Activity, BarChart3, Building2, BookUser, CalendarDays, CalendarPlus, CalendarRange, CheckSquare, ClipboardCheck, ClipboardList, FileText, FileType2,
   FolderTree, HeartPulse, Inbox, LayoutDashboard, Library, LifeBuoy, ListChecks, Network, PenLine, Settings, ShieldAlert,
   UserCheck, UserCircle, Users, Workflow, type LucideIcon,
 } from 'lucide-react'
@@ -31,6 +31,7 @@ const ICONOS: Record<string, LucideIcon> = {
   organigrama: Network,
   vacaciones: CalendarDays,
   calendario: CalendarRange,
+  compensacion: CalendarPlus,
   'mis-vacaciones': UserCheck,
   incapacidades: HeartPulse,
   procesos: Workflow,

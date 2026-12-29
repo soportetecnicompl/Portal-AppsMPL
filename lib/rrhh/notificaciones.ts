@@ -7,6 +7,7 @@
 //   solicitud    → `canApprove` (admin_rrhh y jefatura), dentro de su alcance
 //   incapacidad  → `canEdit` (admin_rrhh y analista_rrhh), lo que exige confirmarIncapacidad
 //   trámite      → `puedeResolverTramites` (admin_rrhh y analista_rrhh)
+//   crédito      → `puedeResolverCreditos` (admin_rrhh): días por compensación
 //
 // ── Lo sensible no puede pasar por acá ──
 // `AvisoNotificacion` no tiene ningún campo para motivo, resolución, asunto, descripción, notas,
@@ -15,6 +16,7 @@
 
 import { cadenaDeMando, normalizarEmail, tipoAlcanceDeRol } from './alcance'
 import { escapar, type CorreoAviso } from './avisos'
+import { RUTA_CREDITOS, puedeResolverCreditos, textoDias } from './creditos'
 import { metaTipoAusencia } from './estados-solicitud'
 import { puedeResolverTramites, type Perms, type RrhhRole } from './permissions'
 import { TIPO_TRAMITE_META, type TipoTramite } from './tramites/tipos'
@@ -34,11 +36,18 @@ export const TIPOS_NOTIFICACION = [
   // Casos (C3): el aviso genérico. NO está en `AvisoNotificacion` a propósito: `notificar()` registra el
   // id de referencia y no puede usarse para casos; sus avisos los arma lib/rrhh/casos.
   'caso_novedad',
+  // Días por compensación: a RRHH (hay uno por aprobar), a quien lo pidió y a la persona.
+  'credito_nuevo',
+  'credito_resuelto',
+  'credito_propio',
+  // La lista de quienes acumulan muchos días, a su jefatura. Tampoco está en `AvisoNotificacion`: no es
+  // de UNA persona. La arma lib/rrhh/alerta-jefatura.
+  'alerta_vacaciones',
 ] as const
 
 export type TipoNotificacion = (typeof TIPOS_NOTIFICACION)[number]
 
-export type ClaseNotificable = 'solicitud' | 'incapacidad' | 'tramite'
+export type ClaseNotificable = 'solicitud' | 'incapacidad' | 'tramite' | 'credito'
 
 /** Una persona con acceso a RRHH que podría tener que enterarse. */
 export interface CandidatoRrhh {
@@ -63,6 +72,8 @@ export function puedeResolverClase(
       return c.perms.canEdit
     case 'tramite':
       return puedeResolverTramites(c.role)
+    case 'credito':
+      return puedeResolverCreditos(c.role)
   }
 }
 
@@ -163,6 +174,10 @@ export type AvisoNotificacion =
       rango: { desde: string; hasta: string } | null
     }
   | { tipo: 'tramite_resuelto'; tipoTramite: TipoTramite; resultado: 'aprobada' | 'rechazada' }
+  /** Días por compensación, sin el motivo: a RRHH, a quien los pidió y a la persona. */
+  | { tipo: 'credito_nuevo'; dias: number; fecha: string }
+  | { tipo: 'credito_resuelto'; resultado: 'aprobada' | 'rechazada'; dias: number }
+  | { tipo: 'credito_propio'; resultado: 'aprobada' | 'rechazada'; dias: number }
 
 // Una tabla y no el prefijo del nombre: `salida_registrada` es una solicitud aunque no lo diga, y un
 // tipo nuevo de `AvisoNotificacion` sin clase no compila. Solo esos tipos: `caso_novedad` no tiene
@@ -176,6 +191,9 @@ const CLASE_DE: Record<AvisoNotificacion['tipo'], ClaseNotificable> = {
   incapacidad_resuelta: 'incapacidad',
   tramite_nuevo: 'tramite',
   tramite_resuelto: 'tramite',
+  credito_nuevo: 'credito',
+  credito_resuelto: 'credito',
+  credito_propio: 'credito',
 }
 
 /** Solo para los tipos de `AvisoNotificacion`: `caso_novedad` no tiene clase (no pasa por `notificar()`). */
@@ -201,6 +219,13 @@ export function hrefDe(tipo: TipoNotificacion): string {
       return '/portales/rrhh/mis-tramites'
     case 'caso_novedad':
       return '/portales/rrhh/casos'
+    case 'credito_nuevo':
+    case 'credito_resuelto':
+      return RUTA_CREDITOS
+    case 'credito_propio':
+      return '/portales/rrhh/mis-vacaciones?vista=saldo'
+    case 'alerta_vacaciones':
+      return '/portales/rrhh/vacaciones'
   }
 }
 
@@ -260,6 +285,28 @@ function textosDe(aviso: AvisoNotificacion, persona: string): { asunto: string; 
         cuerpo: `Tu trámite «${T}» fue ${resultado}.`,
       }
     }
+    case 'credito_nuevo':
+      return {
+        asunto: `Días por compensación por aprobar: ${persona}`,
+        cuerpo: `Pidieron ${textoDias(aviso.dias)} por compensación para ${persona}, por el ${aviso.fecha}.`,
+      }
+    case 'credito_resuelto':
+      return {
+        asunto: `Días por compensación de ${persona}: ${aviso.resultado}`,
+        cuerpo: aviso.resultado === 'aprobada'
+          ? `Recursos Humanos aprobó ${textoDias(aviso.dias)} por compensación para ${persona}.`
+          : `Recursos Humanos rechazó la solicitud de días por compensación para ${persona}. El motivo está en el portal.`,
+      }
+    case 'credito_propio':
+      return aviso.resultado === 'aprobada'
+        ? {
+            asunto: `Se te sumaron ${textoDias(aviso.dias)} de vacaciones por compensación`,
+            cuerpo: `Recursos Humanos agregó ${textoDias(aviso.dias)} por compensación a tu saldo de vacaciones.`,
+          }
+        : {
+            asunto: 'Una solicitud de días por compensación para vos fue rechazada',
+            cuerpo: 'Recursos Humanos rechazó una solicitud de días por compensación a tu nombre. El motivo está en el portal, en tu saldo de vacaciones.',
+          }
   }
 }
 
@@ -275,11 +322,20 @@ export function correoDeNotificacion(
   // El asunto es también el título de la campana: ni saltos de línea ni tabs en el nombre.
   const nombre = persona.replace(/\s+/g, ' ').trim()
   const { asunto, cuerpo } = textosDe(aviso, nombre)
+  return armarCorreo({ asunto, cuerpo, href: hrefDe(aviso.tipo) }, urlPortal)
+}
+
+/** El cuerpo común de los correos de la campana: un párrafo, una lista opcional y el enlace. */
+export function armarCorreo(
+  { asunto, cuerpo, lista = [], href }: { asunto: string; cuerpo: string; lista?: readonly string[]; href: string },
+  urlPortal: string | null,
+): CorreoAviso {
   const base = urlPortal ? urlPortal.replace(/\/+$/, '') : null
-  const enlace = base ? `${base}${hrefDe(aviso.tipo)}` : null
+  const enlace = base ? `${base}${href}` : null
 
   const texto = [
     cuerpo,
+    ...lista.map(l => `- ${l}`),
     '',
     enlace ? `Abrirlo en el portal: ${enlace}` : 'Entrá al portal, en Recursos Humanos.',
   ].join('\n')
@@ -287,6 +343,7 @@ export function correoDeNotificacion(
   const html = [
     '<div style="font-family:system-ui,-apple-system,sans-serif;font-size:15px;line-height:1.6;color:#1e1e1e">',
     `<p>${escapar(cuerpo)}</p>`,
+    ...(lista.length > 0 ? [`<ul>${lista.map(l => `<li>${escapar(l)}</li>`).join('')}</ul>`] : []),
     enlace
       ? `<p><a href="${escapar(enlace)}" style="color:#11327b">Abrirlo en el portal</a></p>`
       : '<p>Entrá al portal, en Recursos Humanos.</p>',

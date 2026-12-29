@@ -18,13 +18,17 @@ export default async function CargaSaldosPage() {
 
   const hoy = fechaEnHonduras()
 
-  const [colaboradores, { data: yaCargados }] = await Promise.all([
+  const [colaboradores, { data: yaCargados }, creditos] = await Promise.all([
     getColaboradores(ambito, alcance),
     // Los períodos de la empresa del ámbito: en la carga de saldos, «ya cargado» es un dato de ESTA empresa.
     clienteConAmbito(ambito)
       .tabla('rrhh_periodos_vacaciones', 'employee_id,dias_iniciales')
       .eq('numero', '1'),
+    clienteConAmbito(ambito).tabla('rrhh_creditos_vacaciones', 'employee_id').eq('estado', 'aprobada'),
   ])
+
+  if (creditos.error) throw new Error(`No se pudieron leer los días por compensación: ${creditos.error.message}`)
+  const conCreditos = new Set(((creditos.data ?? []) as unknown as { employee_id: string }[]).map(c => c.employee_id))
 
   // Quiénes ya tienen períodos escritos, para no re-cargar sin darse cuenta.
   const cargados = new Set(
@@ -45,6 +49,7 @@ export default async function CargaSaldosPage() {
           nombre: `${c.first_name} ${c.last_name}`,
           start_date: c.start_date,
           yaCargado: cargados.has(c.id),
+          tieneCreditos: conCreditos.has(c.id),
         }))}
         hoy={hoy}
       />

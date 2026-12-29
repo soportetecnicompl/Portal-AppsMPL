@@ -94,6 +94,7 @@ beforeEach(() => {
     rrhh_periodos_vacaciones: [],
     rrhh_ausencias: [],
     rrhh_solicitudes: [],
+    rrhh_creditos_vacaciones: [],
   }
 })
 
@@ -288,5 +289,38 @@ describe('la pantalla de carga inicial de saldos', () => {
     expect(pagina).toContain("'rrhh_periodos_vacaciones'")
     expect(pagina).not.toContain('getSupabase')
     expect(pagina).toContain('requireRrhhPerms()')
+  })
+})
+
+describe('los días por compensación en el saldo', () => {
+  const credito = (extra: Fila = {}): Fila => ({
+    id: 'c1', empresa_id: A, employee_id: ANA, fecha: '2026-05-02', dias: '1.5', motivo: 'inventario', estado: 'aprobada', ...extra,
+  })
+
+  it('solo suman los aprobados de su empresa, y las dos lecturas dan el mismo saldo', async () => {
+    const antes = (await getSaldo(ambitoUna(A), alcanceTodos(), ANA, HOY))!.saldo.disponible
+    e.tablas.rrhh_creditos_vacaciones = [
+      credito(),
+      credito({ id: 'c2', estado: 'pendiente' }), credito({ id: 'c3', estado: 'rechazada' }),
+      credito({ id: 'c4', estado: 'anulada' }), credito({ id: 'c5', empresa_id: B }), credito({ id: 'c6', employee_id: 'otra' }),
+    ]
+    const uno = (await getSaldo(ambitoUna(A), alcanceTodos(), ANA, HOY))!.saldo
+    expect(uno.disponible).toBe(antes + 1.5)
+    expect(uno.creditos).toEqual({ otorgado: 1.5, tomado: 0, disponible: 1.5 })
+    const padron = (await getSaldosDelPadron(HOY, ambitoUna(A))).get(ANA)!.saldo
+    expect(padron.disponible).toBe(uno.disponible)
+    expect(padron.creditos).toEqual(uno.creditos)
+  })
+
+  it('sinCredito calcula como si ese no existiera', async () => {
+    e.tablas.rrhh_creditos_vacaciones = [credito()]
+    const s = await getSaldo(ambitoUna(A), alcanceTodos(), ANA, HOY, { sinCredito: 'c1' })
+    expect(s!.saldo.creditos.otorgado).toBe(0)
+  })
+
+  it('si no se pueden leer, las dos lecturas lanzan en vez de dar un saldo menor', async () => {
+    e.errores = { rrhh_creditos_vacaciones: 'caída' }
+    await expect(getSaldo(ambitoUna(A), alcanceTodos(), ANA, HOY)).rejects.toThrow('compensación')
+    await expect(getSaldosDelPadron(HOY, ambitoUna(A))).rejects.toThrow('compensación')
   })
 })

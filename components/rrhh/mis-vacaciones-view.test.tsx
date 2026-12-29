@@ -9,6 +9,7 @@ import { fechaDeDia } from '@/lib/rrhh/permisos-guiado/presentacion'
 
 // El hilo arrastra server actions y next-auth: no es lo que se prueba acá.
 vi.mock('@/components/rrhh/conversacion-solicitud', () => ({ ConversacionSolicitud: () => null }))
+vi.mock('@/lib/rrhh/creditos-actions', () => ({ aprobarCredito: vi.fn(), rechazarCredito: vi.fn(), anularCredito: vi.fn() }))
 const acc = vi.hoisted(() => ({ cancelarGuiada: vi.fn(), resolverSolicitud: vi.fn(), refresh: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: acc.refresh }) }))
 vi.mock('@/lib/rrhh/permisos-guiado/etapas-actions', () => ({ cancelarGuiada: acc.cancelarGuiada }))
@@ -17,7 +18,7 @@ vi.mock('@/lib/rrhh/solicitudes-actions', () => ({ resolverSolicitud: acc.resolv
 const saldo = {
   origen: 'calculados',
   saldo: {
-    disponible: 17, tomado: 3, vencido: 10, excedido: 0, movimientos: [],
+    disponible: 17, tomado: 3, vencido: 10, excedido: 0, movimientos: [], creditos: { otorgado: 0, tomado: 0, disponible: 0 },
     detalle: [
       { numero: 7, desde: '2023-01-10', hasta: '2024-01-09', derecho: 10, tomado: 0, disponible: 0, vencido_total: true },
       { numero: 8, desde: '2024-01-10', hasta: '2025-01-09', derecho: 20, tomado: 3, disponible: 17, vencido_total: false },

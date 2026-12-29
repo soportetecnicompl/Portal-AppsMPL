@@ -1,5 +1,6 @@
 import 'server-only'
 import { getSupabase } from '@/lib/supabase/server'
+import { CLAVE_ALERTA_JEFATURA } from './alerta-jefatura'
 import { CLAVE_ANTICIPACION, type PoliticaAnticipacion, type UnidadAnticipacion } from './anticipacion'
 import type { PoliticaAutoevaluacion } from './autoevaluacion'
 
@@ -74,6 +75,21 @@ export async function getPoliticaAnticipacion(): Promise<PoliticaAnticipacion> {
   const unidad: UnidadAnticipacion =
     fila.unidad === 'dias_calendario' ? 'dias_calendario' : 'dias_habiles'
   return { dias: Number(fila.valor), unidad }
+}
+
+/**
+ * Con cuántos días disponibles se le avisa a la jefatura, o null si está apagada (sin la fila, vacía o
+ * en cero). Nace apagada: el número lo pone Recursos Humanos.
+ */
+export async function getUmbralAlertaJefatura(): Promise<number | null> {
+  const { data, error } = await getSupabase()
+    .from('rrhh_politicas')
+    .select('valor')
+    .eq('clave', CLAVE_ALERTA_JEFATURA)
+    .maybeSingle()
+  if (error) throw new Error(`No se pudo leer la política de alerta a la jefatura: ${error.message}`)
+  const valor = Number((data as { valor: number | string | null } | null)?.valor ?? 0)
+  return Number.isFinite(valor) && valor > 0 ? valor : null
 }
 
 /**

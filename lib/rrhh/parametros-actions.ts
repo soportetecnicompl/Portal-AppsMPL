@@ -12,7 +12,7 @@ import { planDeCarga, type EntradaCarga, type Intencion } from './parametros'
  * legal no es la fila de nadie: rige el reparto de las incapacidades de las 44 personas, así que
  * no lo carga alguien que sólo alcanza a su equipo.
  *
- * Que esto exista NO cambia de dónde salen los números: los sigue diciendo el contador, con la
+ * Que esto exista NO cambia de dónde salen los números: los sigue diciendo Recursos Humanos, con la
  * norma citada. Lo único que se quita del medio es el SQL Editor.
  *
  * ── La decisión vive en `planDeCarga` ──

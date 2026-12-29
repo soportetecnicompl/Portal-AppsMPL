@@ -31,7 +31,7 @@ describe('la migración de rrhh_notificaciones', () => {
 
   it('la última migración que recrea el CHECK de tipo tiene exactamente TIPOS_NOTIFICACION', () => {
     // Cada migración que suma un tipo recrea el CHECK entero: la que vale en la base es la de nombre
-    // más alto (hoy la de permisos guiados, 20261023000000, con los 9 tipos).
+    // más alto (hoy la de la alerta a la jefatura, 20261229000002, con los 13 tipos).
     const ultima = readdirSync('supabase/migrations')
       // Ver lib/copias-de-conflicto.ts. Acá importa el orden, no solo el conteo: una copia
       // `2026…_x-NEFI-PC.sql` pasa el patrón de arriba y puede quedar última al ordenar, y

@@ -287,6 +287,21 @@ restricciones. El reverso devuelve el paso a `declarativa`; no toca las tareas d
 supabase/migrations/reverso-20261222-rrhh-onboarding-contrato-derivado.sql
 ```
 
+## Observaciones de RRHH de diciembre (salida, compensación, alerta, prenatal y postnatal)
+
+Son cuatro migraciones, `20261229000000` a `20261229000003`. Los reversos se corren DESPUÉS de volver al código
+anterior y en este orden (la alerta antes que la compensación: las dos recrean el CHECK de avisos):
+
+- **Compensación**: BORRA los días por compensación registrados. Exportar `rrhh_creditos_vacaciones` antes.
+- **Prenatal y postnatal**: falla a propósito si ya hay casos con esos tipos. Hay que reclasificarlos primero.
+
+```
+supabase/migrations/reverso-20261229-rrhh-prenatal-postnatal.sql
+supabase/migrations/reverso-20261229-rrhh-alerta-jefatura.sql
+supabase/migrations/reverso-20261229-rrhh-creditos-vacaciones.sql
+supabase/migrations/reverso-20261229-rrhh-salida-carta-referencia.sql
+```
+
 ---
 
 ## Cómo sé que esto funciona
