@@ -2,7 +2,7 @@ import 'server-only'
 import { alcanzaA, type Alcance } from './alcance'
 import { type Ambito } from '@/lib/empresas/ambito'
 import { clienteConAmbito } from '@/lib/empresas/cliente'
-import { agruparTomas, calcularSaldo, periodosVigentes, type Periodo, type Saldo } from './saldo'
+import { agruparTomas, calcularSaldo, periodosVigentes, type Credito, type Periodo, type Saldo } from './saldo'
 import { leerPaginado } from './paginar'
 
 /**
@@ -45,6 +45,18 @@ interface PeriodoFila {
   dias_iniciales: number
 }
 
+interface CreditoFila {
+  id: string
+  fecha: string
+  dias: number | string
+  motivo?: string
+}
+
+/** Una sola traducción para las dos lecturas (`getSaldo` y `getSaldosDelPadron`): no pueden discrepar. */
+const aCredito = (c: CreditoFila): Credito => ({
+  fecha: c.fecha, dias: Number(c.dias), ...(c.motivo ? { motivo: c.motivo } : {}),
+})
+
 /**
  * El saldo de una persona, o null si está fuera del alcance o del ámbito.
  *
@@ -64,6 +76,8 @@ export async function getSaldo(
   alcance: Alcance,
   employeeId: string,
   hoy: string,
+  /** Calcula como si este crédito no existiera: es la pregunta de quien va a anularlo. */
+  opciones: { sinCredito?: string } = {},
 ): Promise<SaldoDeColaborador | null> {
   if (!alcanzaA(alcance, employeeId)) return null
 
@@ -73,6 +87,7 @@ export async function getSaldo(
     { data: emp, error: eEmp },
     { data: filas, error: ePeriodos },
     { data: ausencias, error: eAusencias },
+    { data: creditos, error: eCreditos },
   ] = await Promise.all([
     qEmp.maybeSingle(),
     db.tabla('rrhh_periodos_vacaciones', 'id,numero,desde,hasta,dias_derecho,dias_iniciales')
@@ -80,6 +95,9 @@ export async function getSaldo(
     db.tabla('rrhh_ausencias', 'fecha,periodo_id,solicitud_id')
       .eq('employee_id', employeeId)
       .eq('tipo', 'vacaciones'),
+    db.tabla('rrhh_creditos_vacaciones', 'id,fecha,dias,motivo')
+      .eq('employee_id', employeeId)
+      .eq('estado', 'aprobada'),
   ])
 
   // Una lectura que falla LANZA: no se calcula con lo que llegó. Sin las ausencias el saldo saldría
@@ -89,6 +107,8 @@ export async function getSaldo(
   if (eEmp) throw new Error(`No se pudo leer la ficha para el saldo: ${eEmp.message}`)
   if (ePeriodos) throw new Error(`No se pudieron leer los períodos de vacaciones: ${ePeriodos.message}`)
   if (eAusencias) throw new Error(`No se pudieron leer las ausencias de vacaciones: ${eAusencias.message}`)
+
+  if (eCreditos) throw new Error(`No se pudieron leer los días por compensación: ${eCreditos.message}`)
 
   // Fuera del ÁMBITO se devuelve null por la misma razón que fuera del alcance, y hace falta
   // decirlo aparte: el `maybeSingle` acotado devuelve `null` sin error, así que sin este corte la
@@ -143,8 +163,12 @@ export async function getSaldo(
     motivo: a.solicitud_id ? (motivoPorSolicitud.get(a.solicitud_id) ?? null) : null,
   })))
 
+  const otorgados = ((creditos ?? []) as unknown as CreditoFila[])
+    .filter(c => c.id !== opciones.sinCredito)
+    .map(aCredito)
+
   return {
-    saldo: calcularSaldo({ periodos, tomas }),
+    saldo: calcularSaldo({ periodos, tomas, creditos: otorgados }),
     origen: guardados.length > 0 ? 'cargados' : 'derivados',
     start_date,
   }
@@ -167,7 +191,7 @@ export async function getDisponible(
 }
 
 /**
- * El saldo de TODO el padrón activo, en tres consultas.
+ * El saldo de TODO el padrón activo, en cuatro consultas.
  *
  * ── Por qué no se llama a `getSaldo` en un bucle ──
  * Serían tres consultas por persona: con 44 colaboradores, 132 viajes a la base para responder
@@ -202,7 +226,7 @@ export async function getSaldosDelPadron(
   )
   if (emps.length === 0) return new Map()
 
-  const [filas, ausencias] = await Promise.all([
+  const [filas, ausencias, creditos] = await Promise.all([
     leerPaginado<PeriodoFila & { employee_id: string }>(
       () => db.tabla('rrhh_periodos_vacaciones', 'id,employee_id,numero,desde,hasta,dias_derecho,dias_iniciales'),
       'id',
@@ -219,6 +243,11 @@ export async function getSaldosDelPadron(
       'id',
       'No se pudieron leer las ausencias',
     ),
+    leerPaginado<CreditoFila & { employee_id: string }>(
+      () => db.tabla('rrhh_creditos_vacaciones', 'id,employee_id,fecha,dias').eq('estado', 'aprobada'),
+      'id',
+      'No se pudieron leer los días por compensación',
+    ),
   ])
 
   const periodosPorEmpleado = new Map<string, (PeriodoFila & { employee_id: string })[]>()
@@ -233,6 +262,11 @@ export async function getSaldosDelPadron(
     const lista = ausenciasPorEmpleado.get(a.employee_id)
     if (lista) lista.push(a)
     else ausenciasPorEmpleado.set(a.employee_id, [a])
+  }
+
+  const creditosPorEmpleado = new Map<string, Credito[]>()
+  for (const c of creditos) {
+    creditosPorEmpleado.set(c.employee_id, [...(creditosPorEmpleado.get(c.employee_id) ?? []), aCredito(c)])
   }
 
   const saldos = new Map<string, SaldoDeColaborador>()
@@ -262,7 +296,7 @@ export async function getSaldosDelPadron(
     })))
 
     saldos.set(emp.id, {
-      saldo: calcularSaldo({ periodos, tomas }),
+      saldo: calcularSaldo({ periodos, tomas, creditos: creditosPorEmpleado.get(emp.id) ?? [] }),
       origen: guardados.length > 0 ? 'cargados' : 'derivados',
       start_date: emp.start_date,
     })

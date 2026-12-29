@@ -6,6 +6,9 @@ Cada entrega va sola: un PR, su migración idempotente, su `verificar-*.sql` y s
 `docs/operacion/migraciones-corridas.md` y `verificar-estado-base.sql`. La migración se corre a mano
 antes de desplegar. Lo marcado **[supuesto]** es un valor por defecto que RRHH puede cambiar.
 
+> **Estado (2026-12-29):** entregas 1 a 4 programadas en la rama. Faltan correr las cuatro migraciones `20261229*` y
+> desplegar. La 5 espera el formato de la carta.
+
 ## Entrega 1. Salida de personal y textos
 
 - Migración: en la plantilla de `offboarding`, renombrar `constancia_entregada` a «Carta de referencia

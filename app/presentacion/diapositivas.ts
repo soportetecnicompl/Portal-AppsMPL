@@ -77,7 +77,7 @@ export const DIAPOSITIVAS = `<section id="portada" class="noche" data-transition
 
 <section id="salida" class="marino" data-transition="push">
 <h2>La salida de una persona, igual de ordenada</h2>
-<div class="lado"><div class="txt"><p class="lead2">RRHH indica quién sale y en qué fecha. El portal reparte las tareas.</p><h3>Recursos Humanos</h3><p>Renuncia o carta de despido, baja en IHSS y RAP, y constancia de trabajo.</p><h3>IT</h3><p>Cierre de accesos, devolución del equipo y licencias.</p><p class="ben">Cada área ve qué le falta.</p></div><img class="shot" src="/presentacion/i/salida-carriles.png" width="1080" height="452" alt="Proceso de salida con las tareas de RRHH y las de IT, y el botón de cierre bloqueado"></div>
+<div class="lado"><div class="txt"><p class="lead2">RRHH indica quién sale y en qué fecha. El portal reparte las tareas.</p><h3>Recursos Humanos</h3><p>Renuncia o carta de despido, baja en IHSS, RAP y seguro privado, y carta de referencia laboral.</p><h3>IT</h3><p>Cierre de accesos, devolución del equipo y licencias.</p><p class="ben">Cada área ve qué le falta.</p></div><img class="shot" src="/presentacion/i/salida-carriles.png" width="1080" height="452" alt="Proceso de salida con las tareas de RRHH y las de IT, y el botón de cierre bloqueado"></div>
 <div class="foot"><p>Pantallas reales con datos de demostración</p><p>10</p></div>
 </section>
 
@@ -133,7 +133,7 @@ export const DIAPOSITIVAS = `<section id="portada" class="noche" data-transition
 <h2>Qué está listo y qué falta</h2>
 <div class="tres alto">
 <div class="col"><p class="et2">Listo</p><ul class="lista"><li>Expediente y directorio</li><li>Vacaciones, permisos e incapacidades</li><li>Ingresos y salidas</li><li>Trámites y constancias</li><li>Evaluaciones 360 y clima laboral</li><li>Analítica con exportación</li></ul></div>
-<div class="col"><p class="et2">Antes de arrancar</p><ul class="lista"><li>Revisar personal, jefaturas y saldos</li><li>Activar los correos automáticos</li><li>Confirmar con contabilidad las reglas de incapacidades</li><li>Validar con legal la firma en pantalla</li></ul></div>
+<div class="col"><p class="et2">Antes de arrancar</p><ul class="lista"><li>Revisar personal, jefaturas y saldos</li><li>Activar los correos automáticos</li><li>Confirmar con Recursos Humanos las reglas de incapacidades, prenatal y postnatal</li><li>Validar con legal la firma en pantalla</li></ul></div>
 <div class="col"><p class="et2">Siguiente etapa</p><ul class="lista"><li>ACC y AISA</li><li>Vista de solo consulta para dirección</li><li>Nómina</li></ul></div>
 </div>
 <div class="foot"><p>Portal MPL</p><p>18</p></div>

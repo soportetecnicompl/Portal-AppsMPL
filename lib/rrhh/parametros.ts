@@ -152,7 +152,7 @@ export function planDeCarga(
  * incapacidad no reparte queda a dos pantallas de distancia.
  */
 export function loQueFalta(p: { valor: number | null; fuente: string }): string | null {
-  if (p.valor === null) return 'Falta confirmarlo con el contador'
+  if (p.valor === null) return 'Falta que Recursos Humanos lo confirme'
   if (p.fuente.trim() === '') return 'Cargado sin decir de qué norma sale'
   return null
 }

@@ -7,12 +7,14 @@ const m = vi.hoisted(() => ({
   purga: vi.fn(),
   casos: vi.fn(),
   plazos: vi.fn(),
+  jefaturas: vi.fn(),
 }))
 vi.mock('@/lib/rrhh/avisos-server', () => ({
   correrAvisosDeVencimiento: m.vencimientos,
   correrRecordatoriosDeFirma: m.firmas,
   correrAvisosDePlazoDeProcesos: m.plazos,
 }))
+vi.mock('@/lib/rrhh/alerta-jefatura-server', () => ({ correrAlertaJefatura: m.jefaturas }))
 vi.mock('@/lib/rrhh/pulse/mezcla-server', () => ({ mezclarRondasVencidas: m.mezcla }))
 vi.mock('@/lib/rrhh/notificaciones-server', () => ({ purgarNotificacionesLeidas: m.purga }))
 vi.mock('@/lib/rrhh/casos/avisos-casos-server', () => ({ correrAvisosDeCasos: m.casos }))
@@ -30,6 +32,7 @@ beforeEach(() => {
   m.purga.mockReset().mockResolvedValue({ borradas: 0 })
   m.casos.mockReset().mockResolvedValue({ casos: 2, avisos: 1 })
   m.plazos.mockReset().mockResolvedValue({ enviados: 0, fallidos: [], yaAvisados: 0, evaluados: 0 })
+  m.jefaturas.mockReset().mockResolvedValue({ umbral: null, avisos: 0, personas: 0, sinDestinatario: 0, fallidos: 0 })
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 afterEach(() => {
@@ -62,6 +65,15 @@ describe('GET /api/rrhh/avisos-diarios', () => {
     expect(cuerpo.vencimientos).toBeDefined()
     expect(cuerpo.firmas).toBeDefined()
     expect(m.mezcla).toHaveBeenCalledWith(cuerpo.hoy)
+  })
+
+  it('la alerta a las jefaturas corre para todas las empresas, y si falla no tumba lo demás', async () => {
+    const cuerpo = await (await llamar('Bearer s3creto')).json()
+    expect(m.jefaturas).toHaveBeenCalledWith(cuerpo.hoy, null)
+    m.jefaturas.mockRejectedValue(new Error('Ana Prueba'))
+    const res = await llamar('Bearer s3creto')
+    expect(res.status).toBe(200)
+    expect((await res.json()).jefaturas).toEqual({ error: 'La alerta a las jefaturas falló' })
   })
 
   it('si la mezcla lanza, igual devuelve 200 con los avisos y el error de la mezcla', async () => {

@@ -85,8 +85,11 @@ export interface LecturaSoloPorAlcance {
  * `expediente.ts:28` («Cada función comprueba `alcanzaA()` antes de consultar»), que está dentro
  * de un comentario y no ejecuta nada. Es justamente por lo que este censo quita los comentarios
  * antes de contar.
+ *
+ * Pasó a 47 con los días por compensación (`creditos-actions.ts` y `creditos-server.ts`), los tres de
+ * categoría (a).
  */
-export const LINEA_BASE = 44
+export const LINEA_BASE = 47
 
 export const LECTURAS_SOLO_POR_ALCANCE: readonly LecturaSoloPorAlcance[] = [
   // ── (a) El ámbito está en la firma y se usa ───────────────────────────────────
@@ -274,6 +277,22 @@ export const LECTURAS_SOLO_POR_ALCANCE: readonly LecturaSoloPorAlcance[] = [
     porQue:
       'getProcesoAbierto recibe `Ambito` desde C-B3 y lee `rrhh_procesos` por `clienteConAmbito`: el ' +
       'corte de empresa vive en la consulta, y un proceso ajeno devuelve `null`.',
+  },
+  {
+    ruta: 'lib/rrhh/creditos-actions.ts',
+    apariciones: 2,
+    categoria: 'a',
+    porQue:
+      'registrarCredito lee a la persona por `clienteConAmbito` antes de escribir, y usa esa empresa; ' +
+      'aprobar, rechazar y anular leen el registro con `getCredito`, que va por el mismo cliente.',
+  },
+  {
+    ruta: 'lib/rrhh/creditos-server.ts',
+    apariciones: 1,
+    categoria: 'a',
+    porQue:
+      'getCreditosDe recibe `Ambito` y lee por `clienteConAmbito`: el corte de empresa vive en la ' +
+      'consulta. El `alcanzaA` es el filtro de personas.',
   },
 
   // ── (b) El id es el de la sesión ──────────────────────────────────────────────

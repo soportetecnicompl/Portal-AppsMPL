@@ -141,7 +141,7 @@ describe('diaAnterior', () => {
 
 describe('loQueFalta', () => {
   it('sin valor, falta confirmarlo', () => {
-    expect(loQueFalta({ valor: null, fuente: 'x' })).toContain('contador')
+    expect(loQueFalta({ valor: null, fuente: 'x' })).toContain('Recursos Humanos')
   })
 
   /** Un valor cargado sin fuente no bloquea el cálculo, pero sí es un dato que no se puede defender. */

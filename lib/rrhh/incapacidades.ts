@@ -35,16 +35,24 @@ import { aniosIncompletos, contarDiasHabiles, expandirDias } from './habiles'
 
 const MS_DIA = 86_400_000
 
-export type TipoIncapacidad = 'enfermedad' | 'maternidad' | 'riesgo_profesional'
+export type TipoIncapacidad = 'enfermedad' | 'prenatal' | 'postnatal' | 'maternidad' | 'riesgo_profesional'
 
 /**
- * Los tres tipos, como lista. Espejo del CHECK de `rrhh_incapacidades.tipo`.
+ * Los tipos, como lista. Espejo del CHECK de `rrhh_incapacidades.tipo`.
  * Existe para que las validaciones no tengan que repetir el arreglo: había una copia en
  * lib/rrhh/incapacidades-actions.ts y ahora las dos leen de acá.
  */
 export const TIPOS_INCAPACIDAD: readonly TipoIncapacidad[] = [
-  'enfermedad', 'maternidad', 'riesgo_profesional',
+  'enfermedad', 'prenatal', 'postnatal', 'maternidad', 'riesgo_profesional',
 ]
+
+/**
+ * Los que se pueden elegir en un caso NUEVO. `maternidad` quedó partida en prenatal y postnatal, que
+ * tienen plazos y boletas distintas: sigue siendo un tipo válido para los casos que ya la usan, pero
+ * no se ofrece ni se acepta en uno nuevo.
+ */
+export const TIPOS_INCAPACIDAD_OFRECIDOS: readonly TipoIncapacidad[] =
+  TIPOS_INCAPACIDAD.filter(t => t !== 'maternidad')
 
 /**
  * Una fila de `rrhh_parametros_legales`.
@@ -372,7 +380,7 @@ export type ValidacionReporte =
  * El pasado, en cambio, es lo normal: la gente avisa cuando vuelve.
  */
 export function validarReporte(r: ReporteIncapacidad, hoy: string): ValidacionReporte {
-  if (!TIPOS_INCAPACIDAD.includes(r.tipo)) {
+  if (!TIPOS_INCAPACIDAD_OFRECIDOS.includes(r.tipo)) {
     return { ok: false, campo: 'tipo', error: 'Elegí el tipo de incapacidad' }
   }
   if (!r.desde || !r.hasta) {

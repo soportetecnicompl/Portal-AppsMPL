@@ -136,12 +136,26 @@ export interface Toma {
 }
 
 /**
+ * Días por compensación (horas o días extra trabajados) que aprobó Recursos Humanos.
+ *
+ * No pertenecen a ningún período, y de ahí salen sus tres reglas: los puede tener quien todavía no
+ * cumple un año, no se vencen con el período abierto, y se gastan DESPUÉS de los días que sí vencen.
+ */
+export interface Credito {
+  /** El día trabajado que se compensa: desde ahí cuenta. */
+  fecha: string
+  /** De medio en medio día. */
+  dias: number
+  motivo?: string
+}
+
+/**
  * Qué le pasó al saldo y cuándo.
  *
- * `apertura` y `carga_inicial` suman; `toma` y `vencimiento` restan. Nunca hay un movimiento de
+ * `apertura`, `carga_inicial` y `credito` suman; `toma` y `vencimiento` restan. Nunca hay un movimiento de
  * cero días: un renglón que dice "se vencieron 0 días" es ruido que enseña a no leer el libro.
  */
-export type TipoMovimiento = 'apertura' | 'carga_inicial' | 'toma' | 'vencimiento'
+export type TipoMovimiento = 'apertura' | 'carga_inicial' | 'credito' | 'toma' | 'vencimiento'
 
 export interface Movimiento {
   fecha: string
@@ -172,6 +186,8 @@ export interface DetallePeriodo {
 
 export interface Saldo {
   detalle: DetallePeriodo[]
+  /** Los días por compensación, aparte de los períodos: `disponible` es la suma de los dos. */
+  creditos: { otorgado: number; tomado: number; disponible: number }
   /**
    * El libro mayor: cada movimiento en orden, con el saldo corriente.
    *
@@ -199,11 +215,12 @@ export interface Saldo {
 const ORDEN: Record<TipoMovimiento, number> = {
   apertura: 0,
   carga_inicial: 1,
+  credito: 2,
   // Una toma el mismo día en que abre un período usa ese período; una el día en que otro se vence
   // todavía alcanza a usar el que se está cayendo. Las dos cosas son favorables al colaborador y
   // las dos salen de poner la toma en el medio.
-  toma: 2,
-  vencimiento: 3,
+  toma: 3,
+  vencimiento: 4,
 }
 
 interface Evento {
@@ -213,6 +230,7 @@ interface Evento {
   periodo?: DetallePeriodo
   dias?: number
   toma?: Toma
+  credito?: Credito
 }
 
 /**
@@ -244,6 +262,8 @@ interface Evento {
 export function calcularSaldo(entrada: {
   periodos: readonly Periodo[]
   tomas: readonly Toma[]
+  /** Solo los aprobados: los pendientes, rechazados y anulados no llegan hasta acá. */
+  creditos?: readonly Credito[]
 }): Saldo {
   const ordenados = [...entrada.periodos].sort((a, b) => a.numero - b.numero)
 
@@ -285,10 +305,16 @@ export function calcularSaldo(entrada: {
     eventos.push({ fecha: t.fecha, tipo: 'toma', orden: ORDEN.toma, toma: t })
   }
 
+  for (const c of entrada.creditos ?? []) {
+    eventos.push({ fecha: c.fecha, tipo: 'credito', orden: ORDEN.credito, credito: c })
+  }
+
   eventos.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.orden - b.orden)
 
   /** Lo que queda en cada período abierto, en orden de apertura. El primero es el más viejo. */
   const abiertos: { d: DetallePeriodo; restante: number }[] = []
+  /** El fondo de los días por compensación: uno solo, no vence y se cobra al final. */
+  const fondo = { otorgado: 0, tomado: 0, disponible: 0 }
   let deuda = 0
   let saldo = 0
   const movimientos: Movimiento[] = []
@@ -311,7 +337,8 @@ export function calcularSaldo(entrada: {
   }
 
   /**
-   * Cobra días de los períodos abiertos, del más VIEJO al más nuevo, y devuelve lo que no alcanzó
+   * Cobra días de los períodos abiertos, del más VIEJO al más nuevo, después de los días por
+   * compensación (que no vencen: gastarlos antes haría vencer los otros), y devuelve lo que no alcanzó
    * a cubrirse. Lo usan las tomas y también el ajuste negativo de la carga inicial: los dos son
    * días consumidos, y cobrarlos con la misma regla es lo que evita que un período quede con
    * `derecho - tomado` distinto de su `disponible`.
@@ -327,12 +354,31 @@ export function calcularSaldo(entrada: {
       a.d.tomado += usa
       porCobrar -= usa
     }
-    return porCobrar
+    const delFondo = Math.min(fondo.disponible, porCobrar)
+    fondo.disponible -= delFondo
+    fondo.tomado += delFondo
+    return porCobrar - delFondo
   }
 
   for (const e of eventos) {
     if (e.tipo === 'apertura' || (e.tipo === 'carga_inicial' && e.dias! > 0)) {
       abrir(e.fecha, e.periodo!, e.dias!, e.tipo)
+      continue
+    }
+
+    if (e.tipo === 'credito') {
+      const c = e.credito!
+      // Igual que una apertura: primero salda lo que ya se tomó de más.
+      const paga = Math.min(deuda, c.dias)
+      deuda -= paga
+      fondo.otorgado += c.dias
+      fondo.tomado += paga
+      fondo.disponible += c.dias - paga
+      saldo += c.dias
+      movimientos.push({
+        fecha: c.fecha, tipo: 'credito', dias: c.dias, saldo, periodo: null,
+        rango: null, hasta: null, motivo: c.motivo ?? null,
+      })
       continue
     }
 
@@ -394,6 +440,7 @@ export function calcularSaldo(entrada: {
 
   return {
     detalle,
+    creditos: fondo,
     movimientos,
     // El saldo corriente al final del libro. Negativo significa que se tomó de más.
     disponible: Math.max(0, saldo),

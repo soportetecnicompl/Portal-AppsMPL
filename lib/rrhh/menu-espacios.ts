@@ -91,6 +91,7 @@ const ADMINISTRAR: Record<string, Destino> = {
   vacaciones: { grupo: 'a-ausencias', etiqueta: 'Solicitudes' },
   incapacidades: { grupo: 'a-ausencias', etiqueta: 'Incapacidades' },
   calendario: { grupo: 'a-ausencias', etiqueta: 'Calendario' },
+  compensacion: { grupo: 'a-ausencias', etiqueta: 'Días por compensación' },
   procesos: { grupo: 'ingresos', etiqueta: 'Altas y bajas' },
   desempeno: { grupo: 'desempeno', etiqueta: 'Desempeño' },
   evaluaciones: { grupo: 'desempeno', etiqueta: 'Evaluaciones 360' },

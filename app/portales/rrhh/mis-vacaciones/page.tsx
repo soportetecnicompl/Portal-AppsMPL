@@ -9,6 +9,7 @@ import { antiguedad, diasVacacionesPorAntiguedad, textoAntiguedad } from '@/lib/
 import { getComentariosDeSolicitudes } from '@/lib/rrhh/comentarios-server'
 import { viaDeCancelar } from '@/lib/rrhh/permisos-guiado/acciones'
 import { MisVacacionesView } from '@/components/rrhh/mis-vacaciones-view'
+import { getCreditosDe } from '@/lib/rrhh/creditos-server'
 import { UserX } from 'lucide-react'
 
 /**
@@ -54,13 +55,14 @@ export default async function MisVacacionesPage({ searchParams }: {
     )
   }
 
-  const [yo, saldo, solicitudes, ausencias, feriados] = await Promise.all([
+  const [yo, saldo, solicitudes, ausencias, feriados, creditos] = await Promise.all([
     getColaborador(ambito, alcance, employeeId),
     // No lanza: si el saldo no se pudo calcular, el bloque lo dice y el historial sigue.
     getSaldoParaPantalla(ambito, alcance, employeeId, hoy),
     getSolicitudes(ambito, alcance, { employeeId }),
     getAusencias(ambito, alcance, employeeId),
     getFeriados(),
+    getCreditosDe(ambito, alcance, employeeId).catch(() => null),
   ])
 
   const comentarios = Object.fromEntries(
@@ -107,6 +109,7 @@ export default async function MisVacacionesPage({ searchParams }: {
         startDate={yo?.start_date ?? null}
         cancelables={cancelables}
         vista={vista}
+        creditos={creditos}
       />
     </div>
   )

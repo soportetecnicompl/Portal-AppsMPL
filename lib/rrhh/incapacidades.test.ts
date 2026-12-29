@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
-  ESTADOS_INCAPACIDAD, TIPOS_INCAPACIDAD,
+  ESTADOS_INCAPACIDAD, TIPOS_INCAPACIDAD, TIPOS_INCAPACIDAD_OFRECIDOS,
   claveDelTipo, contrasteBoleta, diasDeIncapacidad, esVigente, parametroVigente, repartir,
   tieneDiasMaterializados, transicionIncapacidadValida, validarReporte,
   type ParametroLegal,
@@ -527,10 +527,13 @@ describe('validarReporte', () => {
     expect(r.ok === false && r.campo).toBe('tipo')
   })
 
-  it('acepta los tres tipos reales', () => {
-    for (const tipo of TIPOS_INCAPACIDAD) {
+  it('acepta los tipos que se ofrecen, y maternidad ya no en un caso nuevo', () => {
+    expect(TIPOS_INCAPACIDAD_OFRECIDOS).toEqual(['enfermedad', 'prenatal', 'postnatal', 'riesgo_profesional'])
+    for (const tipo of TIPOS_INCAPACIDAD_OFRECIDOS) {
       expect(validarReporte({ ...base, tipo }, HOY).ok).toBe(true)
     }
+    expect(TIPOS_INCAPACIDAD).toContain('maternidad')
+    expect(validarReporte({ ...base, tipo: 'maternidad' }, HOY).ok).toBe(false)
   })
 
   it('null en días de boleta es válido: no toda boleta los dice', () => {

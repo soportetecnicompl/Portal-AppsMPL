@@ -8,7 +8,7 @@ import { alcanzaA } from './alcance'
 import { empresaDelColaborador } from './empresa-del-colaborador'
 import { miColaboradorId, requireRrhhPerms } from './guard'
 import {
-  TIPOS_INCAPACIDAD, diasDeIncapacidad, transicionIncapacidadValida, validarReporte,
+  TIPOS_INCAPACIDAD, TIPOS_INCAPACIDAD_OFRECIDOS, diasDeIncapacidad, transicionIncapacidadValida, validarReporte,
   type TipoIncapacidad,
 } from './incapacidades'
 import { puedeEditarIncapacidad } from './edicion'
@@ -215,7 +215,7 @@ export async function registrarIncapacidad(datos: {
     return { ok: false, error: 'Ese colaborador está fuera de tu alcance' }
   }
 
-  if (!TIPOS.includes(datos.tipo)) return { ok: false, error: 'Tipo de incapacidad no válido' }
+  if (!TIPOS_INCAPACIDAD_OFRECIDOS.includes(datos.tipo)) return { ok: false, error: 'Tipo de incapacidad no válido' }
   if (!datos.desde || !datos.hasta) return { ok: false, error: 'Faltan las fechas de la incapacidad' }
   if (datos.hasta < datos.desde) {
     return { ok: false, error: 'La fecha de fin es anterior a la de inicio' }
@@ -674,7 +674,11 @@ export async function editarIncapacidad(
     }
   }
 
-  if (!TIPOS.includes(datos.tipo)) return { ok: false, error: 'Tipo de incapacidad no válido' }
+  // El tipo que ya tenía se conserva aunque hoy no se ofrezca (maternidad): editar las fechas no obliga a
+  // reclasificar un caso viejo. Cambiar HACIA uno que no se ofrece, no.
+  if (!TIPOS.includes(datos.tipo) || (datos.tipo !== caso.tipo && !TIPOS_INCAPACIDAD_OFRECIDOS.includes(datos.tipo))) {
+    return { ok: false, error: 'Tipo de incapacidad no válido' }
+  }
   if (!datos.desde || !datos.hasta) return { ok: false, error: 'Faltan las fechas de la incapacidad' }
   if (datos.hasta < datos.desde) {
     return { ok: false, error: 'La fecha de fin es anterior a la de inicio' }

@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 import { crearUrlSubida, registrarDocumento } from '@/lib/rrhh/documentos-actions'
 import { validarDocumento } from '@/lib/rrhh/documentos'
-import type { Reparto, TipoIncapacidad } from '@/lib/rrhh/incapacidades'
+import { TIPOS_INCAPACIDAD_OFRECIDOS, type Reparto, type TipoIncapacidad } from '@/lib/rrhh/incapacidades'
 import type { IncapacidadResuelta } from '@/lib/rrhh/incapacidades-server'
 import {
   anularIncapacidad, confirmarIncapacidad, registrarIncapacidad, reportarIncapacidad, repararDias,
@@ -26,7 +26,7 @@ import { EstadoVacio } from '@/components/ui/estado-vacio'
  * ── Lo que esta pantalla NO hace, y es la decisión de diseño del incremento ──
  * No muestra un reparto entre patrono e IHSS cuando no puede justificarlo. En su lugar dice POR QUÉ
  * no puede, con el nombre de lo que falta. Hoy falta el parámetro —los días a cargo de cada parte no
- * están confirmados con el contador— así que eso es lo que se va a ver.
+ * están confirmados por Recursos Humanos— así que eso es lo que se va a ver.
  *
  * Un reparto inventado se vería igual de bien que uno correcto, y saldría plausible. La incapacidad
  * se registra completa igual: los días, el tipo, la boleta, el médico. Nada de eso depende del
@@ -48,6 +48,8 @@ const INP = 'px-3 py-2 min-h-11 md:min-h-0 md:px-2 md:py-1.5 rounded-sm border b
 
 const TIPO_META: Record<TipoIncapacidad, { label: string; chip: string }> = {
   enfermedad:         { label: 'Enfermedad',          chip: 'bg-info-10 text-info-150' },
+  prenatal:           { label: 'Prenatal',            chip: 'bg-brand-10 text-brand-100' },
+  postnatal:          { label: 'Postnatal',           chip: 'bg-brand-10 text-brand-100' },
   maternidad:         { label: 'Maternidad',          chip: 'bg-brand-10 text-brand-100' },
   riesgo_profesional: { label: 'Riesgo profesional',  chip: 'bg-warning-10 text-warning-150' },
 }
@@ -62,7 +64,7 @@ function explicarMotivo(r: Extract<Reparto, { ok: false }>): { titulo: string; d
       return {
         titulo: 'Falta el parámetro de días',
         detalle: `Los días a cargo del patrono para este tipo no están confirmados. Hay que ` +
-          `cargar "${r.clave}" en los parámetros legales, con el dato del contador.`,
+          `cargar "${r.clave}" en los parámetros legales, con la norma que lo respalda.`,
       }
     case 'valor_invalido':
       return {
@@ -319,8 +321,8 @@ export function IncapacidadesView({
           <div className="text-sm text-ink-60 leading-relaxed">
             <p>
               <strong className="text-warning-200">El reparto entre patrono e IHSS no se está calculando.</strong>{' '}
-              Los días a cargo de cada parte son un parámetro, y todavía no están confirmados con el
-              contador. Las incapacidades se registran completas igual; lo único que no se muestra es
+              Los días a cargo de cada parte son un parámetro, y Recursos Humanos todavía no
+              los confirma. Las incapacidades se registran completas igual; lo único que no se muestra es
               el reparto.
             </p>
             <ul className="mt-2 space-y-0.5">
@@ -391,7 +393,7 @@ export function IncapacidadesView({
                 <span className="block text-ink-60 mb-1">Tipo</span>
                 <select className={INP} value={reporte.tipo}
                         onChange={e => setReporte({ ...reporte, tipo: e.target.value as TipoIncapacidad })}>
-                  {(Object.keys(TIPO_META) as TipoIncapacidad[]).map(t => (
+                  {TIPOS_INCAPACIDAD_OFRECIDOS.map(t => (
                     <option key={t} value={t}>{TIPO_META[t].label}</option>
                   ))}
                 </select>
@@ -480,7 +482,7 @@ export function IncapacidadesView({
                 <span className="block text-ink-60 mb-1">Tipo</span>
                 <select className={INP} value={nueva.tipo}
                         onChange={e => setNueva({ ...nueva, tipo: e.target.value as TipoIncapacidad })}>
-                  {(Object.keys(TIPO_META) as TipoIncapacidad[]).map(t => (
+                  {TIPOS_INCAPACIDAD_OFRECIDOS.map(t => (
                     <option key={t} value={t}>{TIPO_META[t].label}</option>
                   ))}
                 </select>

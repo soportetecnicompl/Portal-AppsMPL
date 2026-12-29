@@ -510,3 +510,46 @@ describe('periodosVigentes', () => {
     expect(despues.detalle).toHaveLength(antes.detalle.length + 1)
   })
 })
+
+describe('calcularSaldo: días por compensación', () => {
+  const credito = (fecha: string, dias: number) => ({ fecha, dias, motivo: 'inventario' })
+  const unAnio = periodosDe('2025-08-21', HOY) // un período de 10, abierto el 2026-08-21
+
+  it('quien no cumple un año los tiene igual, y los puede gastar', () => {
+    const s = calcularSaldo({ periodos: [], tomas: [toma('2026-05-04', 1)], creditos: [credito('2026-04-01', 2.5)] })
+    expect(s).toMatchObject({ disponible: 1.5, tomado: 1, excedido: 0, detalle: [] })
+    expect(s.creditos).toEqual({ otorgado: 2.5, tomado: 1, disponible: 1.5 })
+    expect(s.movimientos.map(m => [m.tipo, m.saldo])).toEqual([['credito', 2.5], ['toma', 1.5]])
+    expect(s.movimientos[0]!.motivo).toBe('inventario')
+  })
+
+  it('se gastan después de los días del período', () => {
+    const base = { periodos: unAnio, creditos: [credito('2026-08-21', 2)] }
+    expect(calcularSaldo({ ...base, tomas: [toma('2026-08-24', 10)] }).creditos.disponible).toBe(2)
+    const s = calcularSaldo({ ...base, tomas: [toma('2026-08-24', 11)] })
+    expect(s.creditos).toEqual({ otorgado: 2, tomado: 1, disponible: 1 })
+    expect(s).toMatchObject({ disponible: 1, excedido: 0 })
+  })
+
+  it('un período que vence no se los lleva', () => {
+    const periodos = periodosDe('2020-08-21', HOY)
+    const sin = calcularSaldo({ periodos, tomas: [] })
+    const con = calcularSaldo({ periodos, tomas: [], creditos: [credito('2020-10-01', 3)] })
+    expect(sin.vencido).toBeGreaterThan(0)
+    expect(con.vencido).toBe(sin.vencido)
+    expect(con.disponible).toBe(sin.disponible + 3)
+    expect(proximoVencimiento(con)).toEqual(proximoVencimiento(sin))
+  })
+
+  it('primero saldan lo que ya se tomó de más', () => {
+    const s = calcularSaldo({ periodos: [], tomas: [toma('2026-03-02', 2)], creditos: [credito('2026-04-01', 3)] })
+    expect(s).toMatchObject({ disponible: 1, excedido: 0 })
+    expect(s.creditos).toEqual({ otorgado: 3, tomado: 2, disponible: 1 })
+  })
+
+  it('el disponible es la suma de los períodos y los créditos, y el último saldo del libro mayor', () => {
+    const s = calcularSaldo({ periodos: unAnio, tomas: [toma('2026-08-24', 4)], creditos: [credito('2026-01-05', 0.5)] })
+    expect(s.detalle.reduce((n, d) => n + d.disponible, 0) + s.creditos.disponible).toBe(s.disponible)
+    expect(s.movimientos.at(-1)!.saldo).toBe(s.disponible)
+  })
+})

@@ -76,6 +76,8 @@ export const TABLAS_CON_EMPRESA = [
   'rrhh_periodos_vacaciones',
   'rrhh_comentarios',
   'rrhh_avisos_enviados',
+  // Días de vacaciones por compensación: entra el día en que se crea, como las otras de ausencias.
+  'rrhh_creditos_vacaciones',
   // Los tres catálogos de RRHH (departamentos, puestos y centros de costo). Son los más viejos de
   // esta lista y entran los últimos, que es justamente el problema que cierran: tienen `empresa_id`
   // NOT NULL desde el Incremento 1 (20260910000000_multiempresa_cimientos.sql:201-203) y aun así
@@ -230,6 +232,7 @@ const IDENTIDAD_DE_LA_TABLA: Record<TablaConEmpresa, Identidad> = {
   rrhh_solicitudes: ID,
   rrhh_incapacidades: ID,
   rrhh_periodos_vacaciones: ID,
+  rrhh_creditos_vacaciones: ID,
   rrhh_comentarios: ID,
   rrhh_avisos_enviados: { columna: 'clave' },
   rrhh_departamentos: ID,

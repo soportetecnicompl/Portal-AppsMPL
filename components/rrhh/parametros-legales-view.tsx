@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button'
  *
  * ── Qué cambia y qué NO ──
  * Esta pantalla saca el SQL Editor del medio. No cambia de dónde salen los números: los sigue
- * diciendo el contador, con la norma citada. Por eso la fuente es un campo obligatorio y no un
+ * diciendo quien tiene la norma (Recursos Humanos), y queda citada. Por eso la fuente es un campo obligatorio y no un
  * comentario opcional — un parámetro legal sin la norma de la que sale no se puede revisar después,
  * y si no se sabe de dónde viene, lo correcto es dejarlo sin confirmar.
  *
@@ -29,7 +29,9 @@ const INP = 'px-2.5 py-1.5 rounded-sm border border-brand-20 bg-page text-sm tex
 
 const ETIQUETAS: Record<string, string> = {
   'incapacidad.enfermedad.dias_patrono': 'Enfermedad — días que paga el patrono',
-  'incapacidad.maternidad.dias_patrono': 'Maternidad — días que paga el patrono',
+  'incapacidad.maternidad.dias_patrono': 'Maternidad (casos anteriores) — días que paga el patrono',
+  'incapacidad.prenatal.dias_patrono': 'Prenatal — días que paga el patrono',
+  'incapacidad.postnatal.dias_patrono': 'Postnatal — días que paga el patrono',
   'incapacidad.riesgo_profesional.dias_patrono': 'Riesgo profesional — días que paga el patrono',
 }
 
@@ -106,7 +108,7 @@ export function ParametrosLegalesView({
         </h2>
         <p className="text-xs text-ink-60 mt-0.5 leading-relaxed max-w-3xl">
           Cuántos días de una incapacidad paga el patrono antes de que entre el subsidio del IHSS.
-          Los dice el contador con la norma en la mano: acá sólo se cargan. Mientras un parámetro
+          Los confirma Recursos Humanos con la norma en la mano: acá sólo se cargan. Mientras un parámetro
           esté sin confirmar, la pantalla de incapacidades registra el caso y avisa, en vez de
           repartir con un número inventado.
         </p>

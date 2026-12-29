@@ -26,6 +26,8 @@ interface Fila {
   nombre: string
   start_date: string | null
   yaCargado: boolean
+  /** Tiene días por compensación aprobados: se suman aparte y no van en el saldo declarado. */
+  tieneCreditos?: boolean
 }
 
 export function CargaSaldosView({ colaboradores, hoy }: { colaboradores: Fila[]; hoy: string }) {
@@ -167,6 +169,11 @@ export function CargaSaldosView({ colaboradores, hoy }: { colaboradores: Fila[];
                     </span>
                     {info?.yaCargado && (
                       <span className="ml-1.5 text-[10px] text-ink-40">ya cargado</span>
+                    )}
+                    {info?.tieneCreditos && (
+                      <span className="block mt-1 text-xs text-warning-150">
+                        Tiene días por compensación: se suman aparte, no los incluyas en el saldo.
+                      </span>
                     )}
                   </td>
                   <td className="px-4 py-2 text-right">

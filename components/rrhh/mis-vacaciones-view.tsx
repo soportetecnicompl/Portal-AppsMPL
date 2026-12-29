@@ -7,6 +7,8 @@ import { ESTADO_SOLICITUD_META, metaTipoAusencia } from '@/lib/rrhh/estados-soli
 import type { Comentario } from '@/lib/rrhh/comentarios-server'
 import { rangoDeSolicitud, textoDiasHabiles } from '@/lib/rrhh/permisos-guiado/presentacion'
 import { ConversacionSolicitud } from '@/components/rrhh/conversacion-solicitud'
+import type { Credito } from '@/lib/rrhh/creditos'
+import { CreditosLista } from '@/components/rrhh/creditos-lista'
 import { LibroMayorSaldo } from '@/components/rrhh/libro-mayor-saldo'
 import { CancelarSolicitud } from '@/components/rrhh/permisos/cancelar-solicitud'
 import { EtiquetaSueldo } from '@/components/rrhh/permisos/etiqueta-sueldo'
@@ -33,6 +35,8 @@ interface Props {
   cancelables?: Record<string, 1 | 2>
   /** Qué pestaña se muestra. Sin ella, "Mis solicitudes". */
   vista?: VistaMisVacaciones
+  /** Mis días por compensación, con los rechazados y anulados. null: no se pudieron leer. */
+  creditos?: Credito[] | null
 }
 
 /**
@@ -45,7 +49,7 @@ interface Props {
  */
 export function MisVacacionesView({
   miEmail, comentarios, saldo, vencimiento, solicitudes, directas, startDate, cancelables = {},
-  vista = 'solicitudes',
+  vista = 'solicitudes', creditos = [],
 }: Props) {
   // El saldo y lo que depende de él van en su propio bloque: si no se pudo calcular, el error se acota ahí
   // y el resto de la pantalla (pedir, el historial, las ausencias de RRHH) sigue viva.
@@ -73,6 +77,17 @@ export function MisVacacionesView({
         saldo === null
           ? <SaldoNoCalculado />
           : <BloqueSaldo saldo={saldo} vencimiento={vencimiento} startDate={startDate} />
+      )}
+      {vista === 'saldo' && creditos === null && (
+        <p role="alert" className="text-sm text-error-150">No se pudieron leer tus días por compensación. Recargá en un momento.</p>
+      )}
+      {vista === 'saldo' && creditos !== null && creditos.length > 0 && (
+        <section className="bg-ink-0 border border-brand-10 rounded-md">
+          <h2 className="px-4 py-3 border-b border-brand-10 text-xs font-semibold uppercase tracking-wide text-brand-60">
+            Mis días por compensación
+          </h2>
+          <CreditosLista creditos={creditos.map(c => ({ ...c, puedeResolver: false }))} vacio="" etiqueta="Mis días por compensación" />
+        </section>
       )}
 
       {vista === 'solicitudes' && (<>
@@ -313,6 +328,16 @@ function BloqueSaldo({ saldo, vencimiento, startDate }: {
             </ul>
           </section>
         </>
+      )}
+
+      {s.creditos.otorgado > 0 && (
+        <p className="bg-ink-0 border border-brand-10 rounded-md px-4 py-3 text-sm text-ink-60 leading-relaxed">
+          <strong className="text-ink-100">Días por compensación:</strong>{' '}
+          <span className="tabular-nums">{s.creditos.otorgado}</span> agregados,{' '}
+          <span className="tabular-nums">{s.creditos.tomado}</span> tomados,{' '}
+          <strong className="text-ink-100 tabular-nums">{s.creditos.disponible}</strong> disponibles. No
+          se vencen y se usan después de los de tus períodos.
+        </p>
       )}
 
       {/*

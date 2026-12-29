@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import { CircleCheck, SlidersHorizontal, TriangleAlert } from 'lucide-react'
 import type { Politica } from '@/lib/rrhh/politicas'
 import { guardarPolitica } from '@/lib/rrhh/politicas-actions'
+import { CLAVE_ALERTA_JEFATURA } from '@/lib/rrhh/alerta-jefatura'
 import { CLAVE_ANTICIPACION } from '@/lib/rrhh/anticipacion'
 import { Button } from '@/components/ui/button'
 
@@ -99,7 +100,7 @@ export function PoliticasView({
         </h2>
         <p className="text-xs text-ink-60 mt-0.5">
           Las reglas que decide MPL, no las que manda la ley. Los parámetros legales —IHSS, RAP,
-          días de incapacidad— viven aparte y los carga el contador.
+          días de incapacidad— viven aparte y los confirma Recursos Humanos con la norma en la mano.
         </p>
       </div>
 
@@ -121,7 +122,7 @@ export function PoliticasView({
           return (
             <li key={p.clave} className="px-4 py-3.5">
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 basis-60">
                   <p className="text-sm text-ink-100 font-medium">{p.etiqueta || p.clave}</p>
                   {p.descripcion && (
                     <p className="text-xs text-ink-60 mt-1 leading-relaxed max-w-2xl">{p.descripcion}</p>
@@ -149,18 +150,23 @@ export function PoliticasView({
                       <>
                         <input
                           type="number" min={0} max={365} className={`${INP} w-20`}
-                          placeholder="Sin exigir"
+                          placeholder={esAlerta(p) ? '—' : 'Sin exigir'}
                           aria-label={`Valor de ${p.etiqueta || p.clave}`}
                           value={valorDe(p)}
                           onChange={e => tocar(p, 'valor', e.target.value)}
                         />
-                        <select
-                          className={INP} value={unidadDe(p)}
-                          aria-label={`Unidad de ${p.etiqueta || p.clave}`}
-                          onChange={e => tocar(p, 'unidad', e.target.value)}
-                        >
-                          {UNIDADES.map(u => <option key={u.valor} value={u.valor}>{u.label}</option>)}
-                        </select>
+                        {/* El saldo se cuenta siempre en días hábiles: esa unidad no se elige. */}
+                        {esAlerta(p) ? (
+                          <span className="text-sm text-ink-60">días hábiles</span>
+                        ) : (
+                          <select
+                            className={INP} value={unidadDe(p)}
+                            aria-label={`Unidad de ${p.etiqueta || p.clave}`}
+                            onChange={e => tocar(p, 'unidad', e.target.value)}
+                          >
+                            {UNIDADES.map(u => <option key={u.valor} value={u.valor}>{u.label}</option>)}
+                          </select>
+                        )}
                       </>
                     )}
                     <Button tamano="sm" disabled={!sucia || isPending} onClick={() => guardar(p)}
@@ -172,7 +178,7 @@ export function PoliticasView({
                   <span className="text-sm text-ink-60 tabular-nums shrink-0">
                     {esSiNo(p.unidad)
                       ? (Number(p.valor ?? 0) === 0 ? 'No' : 'Sí')
-                      : p.valor === null ? 'Sin exigir' : `${p.valor} ${etiquetaUnidad(p.unidad)}`}
+                      : p.valor === null ? (esAlerta(p) ? 'Apagada' : 'Sin exigir') : `${p.valor} ${etiquetaUnidad(p.unidad)}`}
                   </span>
                 )}
               </div>
@@ -192,12 +198,19 @@ export function PoliticasView({
                   Así configurada no se exige nada: cualquiera puede pedir vacaciones para hoy.
                 </p>
               )}
+              {puedeEditar && apagada && esAlerta(p) && (
+                <p className="text-xs text-warning-150 mt-2">Apagada: no se le avisa a ninguna jefatura.</p>
+              )}
             </li>
           )
         })}
       </ul>
     </section>
   )
+}
+
+function esAlerta(p: Politica): boolean {
+  return p.clave === CLAVE_ALERTA_JEFATURA
 }
 
 function etiquetaUnidad(unidad: string): string {
